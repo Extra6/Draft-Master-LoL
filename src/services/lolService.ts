@@ -1,0 +1,156 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { Champion } from '../types';
+import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
+
+let championCache: Champion[] | null = null;
+let versionCache: string | null = null;
+let isUsingFallbackSet = false;
+
+const FALLBACK_VERSION = '16.18.1';
+const CACHE_KEY_CHAMPS = 'lol_champs_cache_v16';
+const CACHE_KEY_VERSION = 'lol_version_cache_v16';
+
+export function isRestrictedMode(): boolean {
+  return isUsingFallbackSet;
+}
+
+async function fetchWithRetry(url: string, options: RequestInit = {}, retries = 2, backoff = 500): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutToken = setTimeout(() => controller.abort(), 8000);
+  
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    clearTimeout(timeoutToken);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response;
+  } catch (error) {
+    clearTimeout(timeoutToken);
+    if (retries > 0) {
+      await new Promise(resolve => setTimeout(resolve, backoff));
+      return fetchWithRetry(url, options, retries - 1, backoff * 2);
+    }
+    throw error;
+  }
+}
+
+export async function getLatestVersion(): Promise<string> {
+  if (versionCache) return versionCache;
+  
+  // Try to get from localStorage first
+  const savedVersion = localStorage.getItem(CACHE_KEY_VERSION);
+  if (savedVersion) {
+    versionCache = savedVersion;
+  }
+
+  try {
+    // Query our secure server-side proxy instead of ddragon directly to avoid CORS/sandbox blocks
+    const response = await fetchWithRetry('/api/lol/versions');
+    const data = await response.json();
+    versionCache = data[0];
+    localStorage.setItem(CACHE_KEY_VERSION, versionCache!);
+    return versionCache!;
+  } catch (error) {
+    if (versionCache) {
+      console.info('League metadata connection limited, using cached version:', versionCache);
+      return versionCache;
+    }
+    console.warn('Network restricted, using static fallback version.');
+    versionCache = FALLBACK_VERSION;
+    return versionCache;
+  }
+}
+
+export const CORE_TACTICAL_CHAMPIONS: Champion[] = OFFICIAL_173_CHAMPIONS;
+export const ALL_OFFICIAL_CHAMPIONS: Champion[] = OFFICIAL_173_CHAMPIONS;
+
+function generateMockStats(champId: string) {
+  let hash = 0;
+  for (let i = 0; i < champId.length; i++) {
+    hash = champId.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  
+  const winRate = 47 + (Math.abs(hash) % 80) / 10; // 47% - 55%
+  const pickRate = 1 + (Math.abs(hash * 7) % 190) / 10; // 1% - 20%
+  return { 
+    winRate: parseFloat(winRate.toFixed(1)), 
+    pickRate: parseFloat(pickRate.toFixed(1)) 
+  };
+}
+
+export async function getAllChampions(): Promise<Champion[]> {
+  if (championCache && championCache.length >= 173) return championCache;
+
+  // Try to load from localStorage first if valid full roster
+  const savedChamps = localStorage.getItem(CACHE_KEY_CHAMPS);
+  if (savedChamps) {
+    try {
+      const parsed = JSON.parse(savedChamps);
+      if (Array.isArray(parsed) && parsed.length >= 173) {
+        championCache = parsed;
+      }
+    } catch (e) {
+      console.error('Failed to parse cached champions', e);
+    }
+  }
+
+  try {
+    const v = await getLatestVersion();
+    // Use our secure server-side proxy route instead of directly querying ddragon to prevent sandbox/CORS issues
+    const response = await fetchWithRetry(`/api/lol/champions/${v}`);
+    const data = await response.json();
+    
+    if (data && data.data && Object.keys(data.data).length >= 173) {
+      const freshChamps = Object.values(data.data).map((champ: any) => {
+        const stats = generateMockStats(champ.id);
+        return {
+          id: champ.id,
+          name: champ.name,
+          title: champ.title,
+          image: `/api/lol/img/champion/${v}/${champ.id}`,
+          tags: champ.tags,
+          ...stats
+        };
+      });
+      
+      championCache = freshChamps;
+      localStorage.setItem(CACHE_KEY_CHAMPS, JSON.stringify(freshChamps));
+      isUsingFallbackSet = false;
+      
+      return championCache;
+    }
+    throw new Error('Incomplete data received from server');
+  } catch (error) {
+    const v = versionCache || FALLBACK_VERSION;
+    
+    if (championCache && championCache.length >= OFFICIAL_173_CHAMPIONS.length) {
+      console.info('Champion database loaded from local cache.');
+      return championCache;
+    }
+
+    console.info('Network restricted, loading full 173 official champion set.');
+    isUsingFallbackSet = true;
+    
+    championCache = OFFICIAL_173_CHAMPIONS.map(c => {
+      const stats = generateMockStats(c.id);
+      return {
+        ...c,
+        image: `/api/lol/img/champion/${v}/${c.id}`,
+        ...stats
+      };
+    });
+    
+    return championCache;
+  }
+}
+
+export function getChampionSplash(championId: string): string {
+  return `/api/lol/img/splash/${championId}`;
+}
+
+export function getChampIconUrl(champId: string): string {
+  return `/api/lol/img/champion/${versionCache || FALLBACK_VERSION}/${champId}`;
+}

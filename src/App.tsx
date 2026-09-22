@@ -1,0 +1,4944 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import {
+  Search,
+  Trophy,
+  ChevronRight,
+  Info,
+  RotateCcw,
+  CheckCircle2,
+  XCircle,
+  Brain,
+  Sparkles,
+  Sword,
+  Swords,
+  Shield,
+  Zap,
+  Settings,
+  Star,
+  Shuffle,
+  X,
+  ArrowLeft,
+  GraduationCap,
+  TrendingUp,
+  AlertTriangle,
+} from "lucide-react";
+import {
+  Champion,
+  DraftState,
+  DraftEvaluation,
+  Role,
+  DraftSlot,
+  Side,
+  DRAFT_ORDER,
+  DebateResponse,
+  TurnType,
+  CompositionAnalysis,
+  UserSettings,
+  ActiveSlot,
+  isTurnCompleted,
+  advanceToNextUncompletedTurn,
+  BuilderRecommendation,
+  DraftLearningSummary,
+  DraftDecisionHistoryItem,
+  TacticalDecisionRecord,
+} from "./types";
+import {
+  getAllChampions,
+  getChampionSplash,
+  getChampIconUrl,
+  getLatestVersion,
+  isRestrictedMode,
+} from "./services/lolService";
+import {
+  evaluateDraft,
+  evaluateBan,
+  generateScenario,
+  handleDebate,
+  analyzeComposition,
+  simulateAiTurn as simulateAiTurnService,
+  getBuilderRecommendations,
+  generateDraftLearningSummary,
+} from "./services/geminiService";
+import {
+  loadTacticalHistory,
+  saveTacticalHistory,
+  clearTacticalHistory,
+  buildTacticalDecisionRecord,
+} from "./services/tacticalHistoryService";
+import { SynergyMatchupVisualizer } from "./components/SynergyMatchupVisualizer";
+import { evaluateChampionRelation } from "./utils/relationshipEngine";
+import CodexModal from "./components/CodexModal";
+import DecisionInsightCard from "./components/DecisionInsightCard";
+import DraftLearningSummaryModal from "./components/DraftLearningSummaryModal";
+import { TacticalProgressModal } from "./components/TacticalProgressModal";
+
+import {
+  getChampRoles,
+  getChampionRoleProfile,
+  isChampionFlex,
+  resolveTeamRoleAssignments,
+} from "./utils/championRoles";
+
+export { getChampRoles };
+
+const ROLES: Role[] = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
+
+export default function App() {
+  const [champions, setChampions] = useState<Champion[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [scenario, setScenario] = useState<any>(null);
+  const [draft, _rawSetDraft] = useState<DraftState | null>(null);
+  const [draftHistory, setDraftHistory] = useState<DraftState[]>([]);
+  const [selectedCodexChamp, setSelectedCodexChamp] = useState<Champion | null>(null);
+
+  const setDraft = React.useCallback((updater: React.SetStateAction<DraftState | null>) => {
+    _rawSetDraft((prev) => {
+      const next = typeof updater === "function" ? (updater as any)(prev) : updater;
+      if (prev && next && prev !== next) {
+        setDraftHistory((h) => {
+          const last = h[h.length - 1];
+          if (last && JSON.stringify(last) === JSON.stringify(prev)) {
+            return h;
+          }
+          return [...h, prev].slice(-50);
+        });
+      }
+      return next;
+    });
+  }, []);
+
+  const handleUndo = React.useCallback(() => {
+    if (draftHistory.length === 0) return;
+    setDraftHistory((h) => {
+      const rest = h.slice(0, -1);
+      const lastState = h[h.length - 1];
+      _rawSetDraft(lastState || null);
+      return rest;
+    });
+    setEvaluation(null);
+    setPreviewChamp(null);
+    setSelectedChamp(null);
+  }, [draftHistory]);
+
+  const draftRef = React.useRef<DraftState | null>(null);
+  draftRef.current = draft;
+  const [previewChamp, setPreviewChamp] = useState<Champion | null>(null);
+  const [selectedChamp, setSelectedChamp] = useState<Champion | null>(null);
+  const [evaluation, setEvaluation] = useState<DraftEvaluation | null>(null);
+  const [evaluating, setEvaluating] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [activeTab, setActiveTab] = useState<
+    "all" | "tank" | "mage" | "assassin" | "marksman" | "support" | "fighter"
+  >("all");
+  const [activeRoleFilter, setActiveRoleFilter] = useState<Role | "all">("all");
+  const [lastPhaseType, setLastPhaseType] = useState<TurnType | null>(null);
+  const [showPhaseBanner, setShowPhaseBanner] = useState(false);
+  const [isAiThinking, setIsAiThinking] = useState(false);
+  const [isDataRestricted, setIsDataRestricted] = useState(false);
+  const [activeSlot, setActiveSlot] = useState<ActiveSlot | null>(null);
+  const [builderRecommendations, setBuilderRecommendations] = useState<
+    BuilderRecommendation[]
+  >([]);
+  const [fetchingRecommendations, setFetchingRecommendations] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [compositionAnalysis, setCompositionAnalysis] =
+    useState<CompositionAnalysis | null>(null);
+  const [isAnalyzingComp, setIsAnalyzingComp] = useState(false);
+  const [showCompPanel, setShowCompPanel] = useState(false);
+  const [isFinalAnalysis, setIsFinalAnalysis] = useState(false);
+
+  // Debate State
+  const [debateText, setDebateText] = useState("");
+  const [isDebating, setIsDebating] = useState(false);
+  const [debateResponse, setDebateResponse] = useState<DebateResponse | null>(
+    null,
+  );
+
+  const [showConfig, setShowConfig] = useState(false);
+  const [configSearchTerm, setConfigSearchTerm] = useState("");
+  const [isBuilderMode, setIsBuilderMode] = useState(false);
+  const [showSynergyOverlay, setShowSynergyOverlay] = useState(false);
+
+  // Post-Draft Learning Summary States
+  const [learningSummary, setLearningSummary] = useState<DraftLearningSummary | null>(null);
+  const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
+  const [showLearningModal, setShowLearningModal] = useState(false);
+  const [userDecisionLogs, setUserDecisionLogs] = useState<DraftDecisionHistoryItem[]>([]);
+
+  // Longitudinal Tactical Decision History (Persisted across sessions via localStorage)
+  const [tacticalHistory, setTacticalHistory] = useState<TacticalDecisionRecord[]>(() => loadTacticalHistory());
+  const [showTacticalProgressModal, setShowTacticalProgressModal] = useState(false);
+  const recordedScenarioTurnsRef = useRef<Set<string>>(new Set());
+
+  function handleClearTacticalHistory() {
+    clearTacticalHistory();
+    setTacticalHistory([]);
+    recordedScenarioTurnsRef.current.clear();
+  }
+
+  // Synergy overlay memo computation
+  const teammateIds = useMemo(() => {
+    const sidePicks =
+      draft?.playerSide === "BLUE" ? draft?.bluePicks : draft?.redPicks;
+    return (sidePicks || [])
+      .map((p) => p.championId)
+      .filter(Boolean) as string[];
+  }, [draft, draft?.playerSide]);
+
+  const gridChampSynergies = useMemo(() => {
+    const mappings: Record<
+      string,
+      { teammate: Champion; description: string; intensity: number }[]
+    > = {};
+    if (!showSynergyOverlay || teammateIds.length === 0 || !champions.length)
+      return mappings;
+
+    const teammates = teammateIds
+      .map((id) => champions.find((c) => c.id === id))
+      .filter(Boolean) as Champion[];
+
+    champions.forEach((champ) => {
+      const list: {
+        teammate: Champion;
+        description: string;
+        intensity: number;
+      }[] = [];
+      teammates.forEach((teammate) => {
+        const rel = evaluateChampionRelation(champ, teammate);
+        if (rel.type === "SYNERGY") {
+          list.push({
+            teammate,
+            description: rel.description,
+            intensity: rel.intensity,
+          });
+        }
+      });
+      if (list.length > 0) {
+        mappings[champ.id] = list;
+      }
+    });
+    return mappings;
+  }, [showSynergyOverlay, teammateIds, champions]);
+
+  // Relation helper for banned champions and the main stage board
+  const getBanRelations = useMemo(() => {
+    return (banChampId: string) => {
+      if (!banChampId || !champions.length || !draft) return [];
+      const banChamp = champions.find((c) => c.id === banChampId);
+      if (!banChamp) return [];
+
+      const relations: {
+        champ: Champion;
+        side: "BLUE" | "RED";
+        rel: ReturnType<typeof evaluateChampionRelation>;
+      }[] = [];
+
+      // Blue picks
+      draft.bluePicks.forEach((p) => {
+        if (p.championId) {
+          const pickedChamp = champions.find((c) => c.id === p.championId);
+          if (pickedChamp) {
+            const rel = evaluateChampionRelation(banChamp, pickedChamp);
+            if (rel.type !== "NONE") {
+              relations.push({ champ: pickedChamp, side: "BLUE", rel });
+            }
+          }
+        }
+      });
+
+      // Red picks
+      draft.redPicks.forEach((p) => {
+        if (p.championId) {
+          const pickedChamp = champions.find((c) => c.id === p.championId);
+          if (pickedChamp) {
+            const rel = evaluateChampionRelation(banChamp, pickedChamp);
+            if (rel.type !== "NONE") {
+              relations.push({ champ: pickedChamp, side: "RED", rel });
+            }
+          }
+        }
+      });
+
+      return relations;
+    };
+  }, [champions, draft]);
+
+  // Lobby Staging States
+  const [showLobby, setShowLobby] = useState(true);
+  const [selectedFormat, setSelectedFormat] = useState<
+    "TOURNAMENT" | "SCENARIO" | "BUILDER"
+  >("TOURNAMENT");
+  const [selectedSide, setSelectedSide] = useState<Side | "RANDOM">("BLUE");
+  const [selectedScenarioType, setSelectedScenarioType] = useState<
+    "RANDOM" | "PICK" | "BAN"
+  >("RANDOM");
+  const [isScenarioComplete, setIsScenarioComplete] = useState(false);
+  const [scenarioEvaluationRecord, setScenarioEvaluationRecord] = useState<{
+    evaluation: DraftEvaluation;
+    champ: Champion;
+    role?: Role;
+    type: TurnType;
+    side: Side;
+  } | null>(null);
+
+  const [userSettings, setUserSettings] = useState<UserSettings>({
+    preferredRoles: [],
+    comfortChampions: [],
+    autoBanChampions: [],
+  });
+
+  function handleClearComposition() {
+    setDraftHistory([]);
+    setDraft({
+      bluePicks: ROLES.map((role) => ({
+        championId: null,
+        role,
+        isAssigned: false,
+      })),
+      redPicks: ROLES.map((role) => ({
+        championId: null,
+        role,
+        isAssigned: false,
+      })),
+      blueBans: [],
+      redBans: [],
+      turnIndex: 0,
+      playerSide: "BLUE",
+    });
+    setPreviewChamp(null);
+    setEvaluation(null);
+    setCompositionAnalysis(null);
+    setShowCompPanel(false);
+    setActiveSlot(null);
+    setBuilderRecommendations([]);
+    setIsAiThinking(false);
+    setLearningSummary(null);
+    setShowLearningModal(false);
+    setUserDecisionLogs([]);
+  }
+
+  function handleClearSlot(side: "BLUE" | "RED", role: Role) {
+    setDraft((prev) => {
+      if (!prev) return null;
+      const targetSide = side === "BLUE" ? "bluePicks" : "redPicks";
+      const newDraft = { ...prev };
+      newDraft[targetSide] = newDraft[targetSide].map((p) =>
+        p.role === role
+          ? {
+              ...p,
+              championId: null,
+              isAssigned: false,
+              typicalRoles: undefined,
+            }
+          : p,
+      );
+      return newDraft;
+    });
+    setPreviewChamp(null);
+  }
+
+  function handleClearBan(side: "BLUE" | "RED", index: number) {
+    setDraft((prev) => {
+      if (!prev) return null;
+      const targetSide = side === "BLUE" ? "blueBans" : "redBans";
+      const newDraft = { ...prev };
+      const newBans = [...newDraft[targetSide]];
+      if (newBans[index]) {
+        newBans[index] = "";
+        newDraft[targetSide] = newBans;
+      }
+      return newDraft;
+    });
+  }
+
+  function selectActiveSlot(
+    type: "PICK" | "BAN",
+    field: Role | number,
+    side: Side,
+  ) {
+    if (isBuilderMode) {
+      setDraft((prev) => (prev ? { ...prev, playerSide: side } : null));
+    }
+    if (type === "PICK") {
+      setActiveSlot({ type: "PICK", role: field as Role, side });
+    } else {
+      setActiveSlot({ type: "BAN", index: field as number, side });
+    }
+  }
+
+  function getNextActiveSlotInBuilder(
+    currDraft: DraftState,
+    currActiveSlot: ActiveSlot,
+  ): ActiveSlot | null {
+    if (currActiveSlot.type === "PICK") {
+      const side = currActiveSlot.side;
+      const picks = side === "BLUE" ? currDraft.bluePicks : currDraft.redPicks;
+      const nextEmpty = picks.find((p) => !p.championId);
+      if (nextEmpty) {
+        return { type: "PICK", role: nextEmpty.role as Role, side };
+      }
+
+      const otherSide = side === "BLUE" ? "RED" : "BLUE";
+      const otherPicks =
+        otherSide === "BLUE" ? currDraft.bluePicks : currDraft.redPicks;
+      const nextOtherEmpty = otherPicks.find((p) => !p.championId);
+      if (nextOtherEmpty) {
+        return {
+          type: "PICK",
+          role: nextOtherEmpty.role as Role,
+          side: otherSide,
+        };
+      }
+
+      const blueBansFilled = (currDraft.blueBans || []).filter(Boolean).length;
+      if (blueBansFilled < 5) {
+        return { type: "BAN", index: blueBansFilled, side: "BLUE" };
+      }
+      const redBansFilled = (currDraft.redBans || []).filter(Boolean).length;
+      if (redBansFilled < 5) {
+        return { type: "BAN", index: redBansFilled, side: "RED" };
+      }
+    } else {
+      const side = currActiveSlot.side;
+      const nextBanIdx = currActiveSlot.index + 1;
+      if (nextBanIdx < 5) {
+        return { type: "BAN", index: nextBanIdx, side };
+      }
+
+      const otherSide = side === "BLUE" ? "RED" : "BLUE";
+      const otherBansFilled = (
+        (otherSide === "BLUE" ? currDraft.blueBans : currDraft.redBans) || []
+      ).filter(Boolean).length;
+      if (otherBansFilled < 5) {
+        return { type: "BAN", index: otherBansFilled, side: otherSide };
+      }
+
+      const allPicks = [
+        ...currDraft.bluePicks.map((p) => ({ ...p, side: "BLUE" as Side })),
+        ...currDraft.redPicks.map((p) => ({ ...p, side: "RED" as Side })),
+      ];
+      const firstEmptyPick = allPicks.find((p) => !p.championId);
+      if (firstEmptyPick) {
+        return {
+          type: "PICK",
+          role: firstEmptyPick.role as Role,
+          side: firstEmptyPick.side,
+        };
+      }
+    }
+    return null;
+  }
+
+  function applyTurnInBuilder(champ: Champion) {
+    if (!activeSlot) return;
+    let nextActiveSlot: ActiveSlot | null = null;
+
+    setDraft((prev) => {
+      if (!prev) return null;
+      const newDraft = { ...prev };
+      if (activeSlot.type === "PICK") {
+        const side = activeSlot.side === "BLUE" ? "bluePicks" : "redPicks";
+        const slotIndex = newDraft[side].findIndex(
+          (p) => p.role === activeSlot.role,
+        );
+        if (slotIndex !== -1) {
+          newDraft[side] = [...newDraft[side]];
+          newDraft[side][slotIndex] = {
+            ...newDraft[side][slotIndex],
+            championId: champ.id,
+            isAssigned: true,
+          };
+        }
+      } else {
+        const side = activeSlot.side === "BLUE" ? "blueBans" : "redBans";
+        const newBans = [...(newDraft[side] || [])];
+        newBans[activeSlot.index] = champ.id;
+        newDraft[side] = newBans;
+      }
+
+      nextActiveSlot = getNextActiveSlotInBuilder(newDraft, activeSlot);
+      return newDraft;
+    });
+
+    if (nextActiveSlot !== undefined) {
+      setActiveSlot(nextActiveSlot);
+    }
+    setPreviewChamp(null);
+  }
+
+  async function toggleBuilderMode() {
+    const nextMode = !isBuilderMode;
+    setIsBuilderMode(nextMode);
+
+    if (nextMode) {
+      // Toggle to Sandbox (Builder Mode)
+      setDraft((prev) => {
+        if (!prev) {
+          return {
+            bluePicks: ROLES.map((role) => ({
+              championId: null,
+              role,
+              isAssigned: false,
+            })),
+            redPicks: ROLES.map((role) => ({
+              championId: null,
+              role,
+              isAssigned: false,
+            })),
+            blueBans: ROLES.map(() => ""),
+            redBans: ROLES.map(() => ""),
+            turnIndex: 0,
+            playerSide: "BLUE",
+          };
+        }
+
+        // Convert current picks and bans into builder-friendly 5-slot bans
+        const paddedBlueBans = [...prev.blueBans];
+        while (paddedBlueBans.length < 5) paddedBlueBans.push("");
+
+        const paddedRedBans = [...prev.redBans];
+        while (paddedRedBans.length < 5) paddedRedBans.push("");
+
+        return {
+          ...prev,
+          blueBans: paddedBlueBans,
+          redBans: paddedRedBans,
+        };
+      });
+
+      // Focus on first empty slot in Sandbox safely
+      setTimeout(() => {
+        const currentDraft = draftRef.current || draft;
+        if (currentDraft) {
+          const firstEmpty = currentDraft.bluePicks.find((p) => !p.championId);
+          if (firstEmpty) {
+            setActiveSlot({
+              type: "PICK",
+              role: firstEmpty.role as Role,
+              side: "BLUE",
+            });
+          } else {
+            setActiveSlot({ type: "BAN", index: 0, side: "BLUE" });
+          }
+        }
+      }, 50);
+
+      setEvaluation(null);
+      setBuilderRecommendations([]);
+    } else {
+      // Toggle back to Guided Draft (Tournament / Challenge Mode)
+      setDraft((prev) => {
+        if (!prev) return null;
+
+        // Clean out empty string padded bans in sandbox mode
+        const cleanedBlueBans = prev.blueBans.filter(Boolean);
+        const cleanedRedBans = prev.redBans.filter(Boolean);
+
+        const baseDraft = {
+          ...prev,
+          blueBans: cleanedBlueBans,
+          redBans: cleanedRedBans,
+        };
+
+        // Recalibrate turnIndex using order-independent completed turn checking
+        const nextState = advanceToNextUncompletedTurn(baseDraft);
+        return nextState;
+      });
+
+      setEvaluation(null);
+      setBuilderRecommendations([]);
+    }
+  }
+
+  function handleAutoFillRandom() {
+    if (!draft || !champions || champions.length === 0) return;
+
+    const nextDraft = { ...draft };
+    const usedIds = new Set<string>();
+
+    // Collect pre-existing picks to preserve them if users have already placed some manual picks
+    nextDraft.bluePicks.forEach((p) => {
+      if (p.championId) usedIds.add(p.championId);
+    });
+    nextDraft.redPicks.forEach((p) => {
+      if (p.championId) usedIds.add(p.championId);
+    });
+    nextDraft.blueBans.forEach((b) => {
+      if (b) usedIds.add(b);
+    });
+    nextDraft.redBans.forEach((b) => {
+      if (b) usedIds.add(b);
+    });
+
+    const getUnusedChampId = (role?: Role): string => {
+      let candidates = champions.filter((c) => !usedIds.has(c.id));
+      if (role) {
+        // Find champions of that role
+        const roleCandidates = candidates.filter((c) =>
+          getChampRoles(c).includes(role),
+        );
+        if (roleCandidates.length > 0) {
+          candidates = roleCandidates;
+        }
+      }
+      if (candidates.length === 0) {
+        // Fallback to absolute unused champions
+        candidates = champions.filter((c) => !usedIds.has(c.id));
+      }
+      if (candidates.length === 0) {
+        // Fallback to all champions
+        candidates = champions;
+      }
+      const randomIndex = Math.floor(Math.random() * candidates.length);
+      const chosen = candidates[randomIndex];
+      usedIds.add(chosen.id);
+      return chosen.id;
+    };
+
+    // Fill empty bluePicks with their respective roles
+    nextDraft.bluePicks = nextDraft.bluePicks.map((p) => {
+      if (!p.championId) {
+        return {
+          ...p,
+          championId: getUnusedChampId(p.role || undefined),
+          isAssigned: true,
+        };
+      }
+      return p;
+    });
+
+    // Fill empty redPicks with their respective roles
+    nextDraft.redPicks = nextDraft.redPicks.map((p) => {
+      if (!p.championId) {
+        return {
+          ...p,
+          championId: getUnusedChampId(p.role || undefined),
+          isAssigned: true,
+        };
+      }
+      return p;
+    });
+
+    // Fill draft blueBans to 5 slots
+    const newBlueBans = [...nextDraft.blueBans];
+    for (let i = 0; i < 5; i++) {
+      if (!newBlueBans[i]) {
+        newBlueBans[i] = getUnusedChampId();
+      }
+    }
+    nextDraft.blueBans = newBlueBans;
+
+    // Fill draft redBans to 5 slots
+    const newRedBans = [...nextDraft.redBans];
+    for (let i = 0; i < 5; i++) {
+      if (!newRedBans[i]) {
+        newRedBans[i] = getUnusedChampId();
+      }
+    }
+    nextDraft.redBans = newRedBans;
+
+    const calibratedDraft = advanceToNextUncompletedTurn(nextDraft);
+    setDraft(calibratedDraft);
+    setPreviewChamp(null);
+    setSelectedChamp(null);
+    setEvaluation(null);
+    setCompositionAnalysis(null);
+    setActiveSlot(null);
+    setBuilderRecommendations([]);
+  }
+
+  // Sync active slot and auto-fetch recommendations when player turn changes
+  useEffect(() => {
+    if (!draft || isAiThinking || evaluation || evaluating) return;
+
+    const currentTurn =
+      draft.turnIndex < DRAFT_ORDER.length
+        ? DRAFT_ORDER[draft.turnIndex]
+        : null;
+    if (!currentTurn) return;
+
+    if (!isBuilderMode) {
+      if (currentTurn.side === draft.playerSide) {
+        if (currentTurn.type === "PICK") {
+          const side = draft.playerSide === "BLUE" ? "bluePicks" : "redPicks";
+          const firstEmpty = draft[side].find((p) => !p.championId);
+          setActiveSlot({
+            type: "PICK",
+            role: (firstEmpty?.role as Role) || "MID",
+            side: draft.playerSide,
+          });
+        } else {
+          const side = draft.playerSide === "BLUE" ? "blueBans" : "redBans";
+          setActiveSlot({
+            type: "BAN",
+            index: draft[side].length,
+            side: draft.playerSide,
+          });
+        }
+      } else {
+        setActiveSlot(null);
+      }
+    }
+  }, [
+    draft?.turnIndex,
+    isBuilderMode,
+    draft?.playerSide,
+    evaluating,
+    evaluation,
+    isAiThinking,
+  ]);
+
+  async function fetchRecommendations() {
+    if (!draft || !activeSlot || isAiThinking) return;
+    setFetchingRecommendations(true);
+    try {
+      const result = await getBuilderRecommendations(
+        draft,
+        activeSlot.type === "PICK" ? activeSlot.role : "BAN",
+        champions,
+        userSettings,
+        activeSlot.side,
+      );
+      if (result && Array.isArray(result.recommendations)) {
+        setBuilderRecommendations(result.recommendations);
+      } else {
+        setBuilderRecommendations([]);
+      }
+    } catch (err) {
+      console.error("Failed to fetch builder recommendations:", err);
+      setBuilderRecommendations([]);
+    } finally {
+      setFetchingRecommendations(false);
+    }
+  }
+
+  // Auto-fetch recommendations whenever activeSlot details change or turnIndex updates on player side
+  useEffect(() => {
+    if (!draft || !activeSlot) return;
+
+    const currentTurn =
+      draft.turnIndex < DRAFT_ORDER.length
+        ? DRAFT_ORDER[draft.turnIndex]
+        : null;
+    const isOurTurn = currentTurn && currentTurn.side === draft.playerSide;
+
+    if (isOurTurn || isBuilderMode) {
+      fetchRecommendations();
+    }
+  }, [draft?.turnIndex, isBuilderMode, activeSlot]);
+
+  useEffect(() => {
+    async function init() {
+      try {
+        setLoading(true);
+        setIsSyncing(true);
+        await getLatestVersion();
+        const champs = await getAllChampions();
+        setChampions(champs);
+        setIsDataRestricted(isRestrictedMode());
+
+        // Initialize template draft state so the application is ready and lobby displays beautifully
+        setDraft({
+          bluePicks: ROLES.map((role) => ({
+            championId: null,
+            role,
+            isAssigned: false,
+          })),
+          redPicks: ROLES.map((role) => ({
+            championId: null,
+            role,
+            isAssigned: false,
+          })),
+          blueBans: [],
+          redBans: [],
+          turnIndex: 0,
+          playerSide: "BLUE",
+        });
+      } catch (error) {
+        console.warn(
+          "Network environment limited, operating in restricted data mode:",
+          error,
+        );
+        setChampions([]);
+      } finally {
+        setLoading(false);
+        setIsSyncing(false);
+      }
+    }
+    init();
+  }, []);
+
+  // Pre-load icons for offline use when a large set is loaded
+  useEffect(() => {
+    if (champions.length > 100) {
+      const preloadIcons = () => {
+        // Only preload a batch to not saturate the network immediately
+        const batchSize = 20;
+        let index = 0;
+
+        const loadNextBatch = () => {
+          const batch = champions.slice(index, index + batchSize);
+          if (batch.length === 0) return;
+
+          batch.forEach((c) => {
+            const img = new Image();
+            img.src = getChampIconUrl(c.id);
+          });
+
+          index += batchSize;
+          setTimeout(loadNextBatch, 1000); // Wait a bit between batches
+        };
+
+        loadNextBatch();
+      };
+      preloadIcons();
+    }
+  }, [champions]);
+
+  useEffect(() => {
+    if (!draft) return;
+    const currentTurn = DRAFT_ORDER[draft.turnIndex];
+    if (currentTurn && currentTurn.type !== lastPhaseType) {
+      setLastPhaseType(currentTurn.type);
+      setShowPhaseBanner(true);
+    }
+  }, [draft?.turnIndex, lastPhaseType]);
+
+  useEffect(() => {
+    if (showPhaseBanner) {
+      const timer = setTimeout(() => {
+        setShowPhaseBanner(false);
+      }, 2000);
+      return () => clearTimeout(timer);
+    }
+  }, [showPhaseBanner]);
+
+  async function startNewDraft(
+    champs: Champion[],
+    forceFormat?: "TOURNAMENT" | "SCENARIO" | "BUILDER",
+    forceSide?: Side | "RANDOM",
+  ) {
+    setLoading(true);
+    setEvaluation(null);
+    setCompositionAnalysis(null);
+    setShowCompPanel(false);
+    setSelectedChamp(null);
+    setPreviewChamp(null);
+    setDebateResponse(null);
+    setDebateText("");
+    setIsFinalAnalysis(false);
+    setActiveSlot(null);
+    setBuilderRecommendations([]);
+    setDraftHistory([]);
+    setLearningSummary(null);
+    setShowLearningModal(false);
+    lastSimulatedTurn.current = -1;
+
+    const format = forceFormat || selectedFormat;
+    const sidePref = forceSide || selectedSide;
+
+    // Do not clear decision history when starting or resetting a Tactical Scenario Challenge
+    if (format !== "SCENARIO") {
+      setUserDecisionLogs([]);
+    }
+
+    if (format === "BUILDER") {
+      setIsBuilderMode(true);
+      setDraft({
+        bluePicks: ROLES.map((role) => ({
+          championId: null,
+          role,
+          isAssigned: false,
+        })),
+        redPicks: ROLES.map((role) => ({
+          championId: null,
+          role,
+          isAssigned: false,
+        })),
+        blueBans: ROLES.map(() => ""),
+        redBans: ROLES.map(() => ""),
+        turnIndex: 0,
+        playerSide: "BLUE",
+      });
+      setScenario(null);
+      setEvaluation(null);
+      setCompositionAnalysis(null);
+      setShowCompPanel(false);
+      setActiveSlot({ type: "PICK", role: "TOP", side: "BLUE" });
+      setBuilderRecommendations([]);
+      setIsAiThinking(false);
+      setShowLobby(false);
+      setLoading(false);
+      return;
+    }
+
+    setIsBuilderMode(false);
+    setIsScenarioComplete(false);
+    setScenarioEvaluationRecord(null);
+
+    let finalPlayerSide: Side = "BLUE";
+    if (sidePref === "RANDOM") {
+      finalPlayerSide = Math.random() > 0.5 ? "BLUE" : "RED";
+    } else {
+      finalPlayerSide = sidePref;
+    }
+
+    let newScenario = null;
+    if (format === "SCENARIO") {
+      newScenario = await generateScenario(
+        champs,
+        sidePref,
+        selectedScenarioType === "RANDOM" ? undefined : selectedScenarioType
+      );
+      setScenario(newScenario);
+      if (newScenario?.initialState?.currentTurn) {
+        finalPlayerSide = newScenario.initialState.currentTurn;
+      }
+    } else {
+      setScenario(null);
+    }
+
+    let initialState = {
+      bluePicks: ROLES.map((role) => ({
+        championId: null,
+        role,
+        isAssigned: false,
+      })),
+      redPicks: ROLES.map((role) => ({
+        championId: null,
+        role,
+        isAssigned: false,
+      })),
+      blueBans: [] as string[],
+      redBans: [] as string[],
+      turnIndex: 0,
+    };
+
+    if (format === "SCENARIO" && newScenario?.initialState) {
+      const is = newScenario.initialState;
+      initialState.blueBans = is.blueBans || [];
+      initialState.redBans = is.redBans || [];
+
+      const mapPicks = (picks: any[], sidePicks: DraftSlot[]) => {
+        const ROLE_MAP: Record<string, Role> = {
+          BOT: "ADC",
+          BOTTOM: "ADC",
+          SUPP: "SUPPORT",
+          JNG: "JUNGLE",
+          JUNGLER: "JUNGLE",
+        };
+
+        picks?.forEach((p: any, pickOrderIdx: number) => {
+          let roleStr = p.role?.toUpperCase();
+          if (ROLE_MAP[roleStr]) roleStr = ROLE_MAP[roleStr];
+
+          const targetRole = ROLES.find((r) => r === roleStr);
+
+          // Try to find the champion in our list to get the correct ID casing
+          const champion = p.championId
+            ? champs.find(
+                (c) =>
+                  c.id.toLowerCase() === p.championId.toLowerCase() ||
+                  c.name.toLowerCase() === p.championId.toLowerCase(),
+              )
+            : null;
+
+          const finalChampId = champion ? champion.id : p.championId;
+
+          if (targetRole) {
+            const slot = sidePicks.find((s) => s.role === targetRole);
+            if (slot) {
+              slot.championId = finalChampId;
+              slot.isAssigned = true;
+              slot.pickNumber = pickOrderIdx;
+            }
+          } else {
+            // Find first empty
+            const slot = sidePicks.find((s) => !s.championId);
+            if (slot) {
+              slot.championId = finalChampId;
+              slot.isAssigned = true;
+              slot.pickNumber = pickOrderIdx;
+            }
+          }
+        });
+      };
+
+      mapPicks(is.bluePicks, initialState.bluePicks);
+      mapPicks(is.redPicks, initialState.redPicks);
+
+      // Calibrate turnIndex using our exact, order-independent completed turn checkers
+      const tempState = { ...initialState, playerSide: finalPlayerSide };
+      const calibratedState = advanceToNextUncompletedTurn(tempState);
+      initialState.turnIndex = calibratedState.turnIndex;
+    }
+
+    setDraft({
+      ...initialState,
+      playerSide: finalPlayerSide,
+    });
+    setLoading(false);
+    setShowLobby(false);
+  }
+
+  // Effect to auto-select the first empty role when it's the player's turn to pick
+  // Redundant - removed in favor of unified auto-selection logic
+
+  // Effect to handle AI turns
+  useEffect(() => {
+    if (!draft) return;
+
+    const turnIndex = draft.turnIndex;
+    const currentTurn = DRAFT_ORDER[turnIndex];
+    if (!currentTurn) return;
+
+    const isAiTurn = currentTurn.side !== draft.playerSide;
+
+    console.log(
+      `[AI-Check] TurnIndex: ${turnIndex}, Type: ${currentTurn.type}, Side: ${currentTurn.side}, IsAiTurn: ${isAiTurn}, isAiThinking: ${isAiThinking}, isBuilderMode: ${isBuilderMode}, showPhaseBanner: ${showPhaseBanner}, hasEvaluation: ${!!evaluation}, evaluating: ${evaluating}`,
+    );
+
+    if (
+      isBuilderMode ||
+      isScenarioComplete ||
+      turnIndex >= DRAFT_ORDER.length ||
+      showPhaseBanner ||
+      evaluation ||
+      evaluating
+    ) {
+      console.log(
+        `[AI-Check] Aborting AI simulation trigger because of visual blocks, active evaluations, completed scenario, or Builder Mode.`,
+      );
+      return;
+    }
+
+    if (isAiTurn && !isAiThinking) {
+      console.log(
+        `[AI] Turn ${turnIndex} (${currentTurn.type} ${currentTurn.side}) assigned to AI. Scheduling simulation in 1000ms...`,
+      );
+      const timer = setTimeout(() => {
+        const latestDraft = draftRef.current || draft;
+        console.log(
+          `[AI] Timeout fired! Simulating Turn ${latestDraft.turnIndex}. Expected Turn ${turnIndex}.`,
+        );
+        simulateAiTurn(latestDraft);
+      }, 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [
+    draft,
+    evaluation,
+    evaluating,
+    showPhaseBanner,
+    isAiThinking,
+    isBuilderMode,
+    champions,
+  ]);
+
+  // Automatic Final Analysis trigger
+  useEffect(() => {
+    if (
+      draft &&
+      draft.turnIndex === DRAFT_ORDER.length &&
+      !isAnalyzingComp &&
+      !isFinalAnalysis &&
+      !scenario
+    ) {
+      // If the draft is finished in tournament/builder mode, show the final analysis
+      setIsFinalAnalysis(true);
+      handleAnalyzeComp();
+    }
+  }, [draft?.turnIndex, isAnalyzingComp, isFinalAnalysis, scenario]);
+
+  const lastSimulatedTurn = React.useRef<number>(-1);
+  const isAiThinkingRef = React.useRef(isAiThinking);
+  isAiThinkingRef.current = isAiThinking;
+
+  async function simulateAiTurn(targetDraft: DraftState) {
+    const activeDraft = draftRef.current || targetDraft;
+    if (!activeDraft || !champions.length || isAiThinkingRef.current || isScenarioComplete || (scenario && isScenarioComplete)) {
+      console.log(
+        "[AI] Blocked: draft exists?",
+        !!activeDraft,
+        "champs?",
+        champions.length,
+        "already thinking?",
+        isAiThinkingRef.current,
+        "isScenarioComplete?",
+        isScenarioComplete,
+      );
+      return;
+    }
+
+    const turnIndexToSimulate = activeDraft.turnIndex;
+    const currentTurn = DRAFT_ORDER[turnIndexToSimulate];
+
+    if (!currentTurn) {
+      console.warn("[AI] Aborting simulation: Draft is already complete.");
+      return;
+    }
+
+    if (currentTurn?.side === activeDraft.playerSide) {
+      console.warn(
+        "[AI] Aborting simulation: index",
+        turnIndexToSimulate,
+        "belongs to player side",
+        activeDraft.playerSide,
+      );
+      return;
+    }
+
+    if (lastSimulatedTurn.current === turnIndexToSimulate) {
+      console.log(
+        "[AI] Already simulated or simulating turn",
+        turnIndexToSimulate,
+      );
+      return;
+    }
+
+    try {
+      setIsAiThinking(true);
+      lastSimulatedTurn.current = turnIndexToSimulate;
+      console.log(
+        `[AI] >>> Starting simulation for Turn ${turnIndexToSimulate} (${currentTurn?.label} ${currentTurn?.side})`,
+      );
+
+      const result = await simulateAiTurnService(
+        activeDraft,
+        champions,
+        scenario,
+        userSettings,
+      );
+
+      if (!result || !result.championId) {
+        throw new Error("AI returned invalid result (no championId)");
+      }
+
+      console.log(
+        `[AI] <<< Received result for Turn ${turnIndexToSimulate}: ${result.championId}`,
+      );
+
+      setDraft((currentDraft) => {
+        if (!currentDraft) return null;
+
+        // Match check to ensure we are applying to the correct state
+        if (currentDraft.turnIndex !== turnIndexToSimulate) {
+          console.warn(
+            `[AI] State mismatch at Update: Expected turn ${turnIndexToSimulate}, but current draft is at ${currentDraft.turnIndex}. Aborting update and resetting lastSimulatedTurn.`,
+          );
+          lastSimulatedTurn.current = -1; // Reset to allow retry on next schedule!
+          return currentDraft;
+        }
+
+        const champ = champions.find(
+          (c) =>
+            c.id.toLowerCase() === result.championId.toLowerCase() ||
+            c.name.toLowerCase() === result.championId.toLowerCase(),
+        );
+
+        if (!champ) {
+          console.error(
+            `[AI] Critical Error: Champion "${result.championId}" not found in master champion list.`,
+          );
+          // Fallback to first available if something went wrong
+          const allTaken = [
+            ...currentDraft.bluePicks.map((p) => p.championId),
+            ...currentDraft.redPicks.map((p) => p.championId),
+            ...currentDraft.blueBans,
+            ...currentDraft.redBans,
+          ].filter(Boolean);
+          const fallback =
+            champions.find((c) => !allTaken.includes(c.id)) || champions[0];
+          console.log(
+            `[AI] Applying emergency fallback pick: ${fallback.name}`,
+          );
+          return applyPickToDraft(currentDraft, fallback.id);
+        }
+
+        console.log(
+          `[AI] Successfully applying choice: ${champ.name} for role: ${result.intendedRole || "Default"}`,
+        );
+        return applyPickToDraft(currentDraft, champ.id, result.intendedRole);
+      });
+    } catch (error) {
+      console.error("[AI] Error during turn simulation:", error);
+      lastSimulatedTurn.current = -1; // Allow retry on failure
+      // Fail-safe random pick
+      setDraft((currentDraft) => {
+        if (!currentDraft || currentDraft.turnIndex !== turnIndexToSimulate)
+          return currentDraft;
+        const allTaken = [
+          ...currentDraft.bluePicks.map((p) => p.championId),
+          ...currentDraft.redPicks.map((p) => p.championId),
+          ...currentDraft.blueBans,
+          ...currentDraft.redBans,
+        ].filter(Boolean);
+        const fallback = champions.find((c) => !allTaken.includes(c.id));
+        if (fallback) {
+          console.log(
+            `[AI] Recovery Mode: Applying random available pick ${fallback.name} to avoid hang.`,
+          );
+          return applyPickToDraft(currentDraft, fallback.id);
+        }
+        return currentDraft;
+      });
+    } finally {
+      setIsAiThinking(false);
+    }
+  }
+
+  // Helper to assign role metadata to a newly picked champion slot
+  function assignRoleToNewPick(
+    picks: DraftSlot[],
+    slotIndex: number,
+    champ: Champion,
+    preferredRole?: Role,
+  ) {
+    const profile = getChampionRoleProfile(champ.id || champ.name);
+    // If preferredRole is specified and differs from current slot, set it
+    if (preferredRole && picks[slotIndex].role !== preferredRole) {
+      picks[slotIndex].role = preferredRole;
+    }
+    picks[slotIndex].typicalRoles = [...profile.plausibleRoles];
+  }
+
+  function swapChampionRole(
+    side: "BLUE" | "RED",
+    slotIndex: number,
+    newRole: Role,
+  ) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const picksKey = side === "BLUE" ? "bluePicks" : "redPicks";
+      const nextPicks = [...prev[picksKey]];
+
+      const targetIdx = nextPicks.findIndex((p) => p.role === newRole);
+      if (targetIdx !== -1) {
+        const currentRole = nextPicks[slotIndex].role;
+        nextPicks[slotIndex] = { ...nextPicks[slotIndex], role: newRole };
+        nextPicks[targetIdx] = { ...nextPicks[targetIdx], role: currentRole };
+      } else {
+        nextPicks[slotIndex] = { ...nextPicks[slotIndex], role: newRole };
+      }
+
+      return { ...prev, [picksKey]: nextPicks };
+    });
+  }
+
+  // Common helper to apply a pick/ban to a draft state
+  function applyPickToDraft(
+    state: DraftState,
+    champId: string,
+    intendedRole?: Role,
+  ): DraftState {
+    const nextDraft = { ...state };
+    const turn = DRAFT_ORDER[nextDraft.turnIndex];
+
+    if (!turn) {
+      console.warn("[Draft] Cannot apply pick: Draft is already complete.");
+      return state;
+    }
+
+    if (turn.type === "BAN") {
+      const side = turn.side === "BLUE" ? "blueBans" : "redBans";
+      nextDraft[side] = [...nextDraft[side], champId];
+    } else {
+      const side = turn.side === "BLUE" ? "bluePicks" : "redPicks";
+
+      let slotIndex = -1;
+
+      // If AI specified a role, try to put it there first
+      if (intendedRole) {
+        slotIndex = nextDraft[side].findIndex(
+          (p) => p.role === intendedRole && !p.championId,
+        );
+      }
+
+      // Fallback to first available empty slot
+      if (slotIndex === -1) {
+        slotIndex = nextDraft[side].findIndex((p) => !p.championId);
+      }
+
+      if (slotIndex !== -1) {
+        nextDraft[side] = [...nextDraft[side]];
+        nextDraft[side][slotIndex] = {
+          ...nextDraft[side][slotIndex],
+          championId: champId,
+          isAssigned: true,
+          pickNumber: nextDraft.turnIndex,
+        };
+        const champObj = champions.find((c) => c.id === champId);
+        if (champObj) {
+          assignRoleToNewPick(
+            nextDraft[side],
+            slotIndex,
+            champObj,
+            intendedRole,
+          );
+        }
+      }
+    }
+
+    nextDraft.turnIndex += 1;
+    return advanceToNextUncompletedTurn(nextDraft);
+  }
+
+  function applyTurn(champ: Champion) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+
+      const newDraft = { ...prev };
+
+      if (isBuilderMode) {
+        if (!activeSlot) return prev;
+
+        if (activeSlot.type === "PICK") {
+          const side = activeSlot.side === "BLUE" ? "bluePicks" : "redPicks";
+          const slotIndex = newDraft[side].findIndex(
+            (p) => p.role === activeSlot.role,
+          );
+          if (slotIndex !== -1) {
+            newDraft[side] = [...newDraft[side]];
+            newDraft[side][slotIndex] = {
+              ...newDraft[side][slotIndex],
+              championId: champ.id,
+              isAssigned: true,
+              pickNumber: newDraft[side].filter((p) => p.championId).length,
+            };
+            assignRoleToNewPick(
+              newDraft[side],
+              slotIndex,
+              champ,
+              activeSlot.role,
+            );
+          }
+        } else {
+          const side = activeSlot.side === "BLUE" ? "blueBans" : "redBans";
+          const newBans = [...newDraft[side]];
+          newBans[activeSlot.index] = champ.id;
+          newDraft[side] = newBans;
+        }
+        return newDraft;
+      }
+
+      if (prev.turnIndex >= DRAFT_ORDER.length) return prev;
+      const currentTurn = DRAFT_ORDER[prev.turnIndex];
+
+      if (currentTurn.type === "BAN") {
+        const side = currentTurn.side === "BLUE" ? "blueBans" : "redBans";
+        // Verify not already banned
+        if (!newDraft[side].includes(champ.id)) {
+          newDraft[side] = [...newDraft[side], champ.id];
+        }
+      } else {
+        const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
+
+        // Use activeSlot if it's set and the slot is empty on the correct side
+        let slotIndex = -1;
+        if (
+          activeSlot?.type === "PICK" &&
+          activeSlot.side === currentTurn.side
+        ) {
+          slotIndex = newDraft[side].findIndex(
+            (p) => p.role === activeSlot.role && !p.championId,
+          );
+        }
+
+        // Fallback to first empty if activeRole isn't applicable or slot was filled
+        if (slotIndex === -1) {
+          slotIndex = newDraft[side].findIndex((p) => !p.championId);
+        }
+
+        if (slotIndex !== -1) {
+          newDraft[side] = [...newDraft[side]];
+          newDraft[side][slotIndex] = {
+            ...newDraft[side][slotIndex],
+            championId: champ.id,
+            isAssigned: true,
+            pickNumber: prev.turnIndex,
+          };
+          assignRoleToNewPick(
+            newDraft[side],
+            slotIndex,
+            champ,
+            activeSlot?.type === "PICK" ? activeSlot.role : undefined,
+          );
+        }
+      }
+
+      newDraft.turnIndex += 1;
+      return advanceToNextUncompletedTurn(newDraft);
+    });
+    setPreviewChamp(null);
+  }
+
+  function recordTacticalScenarioDecision(
+    evalResult: DraftEvaluation,
+    champ: Champion,
+    type: "PICK" | "BAN",
+    side: Side,
+    role?: Role
+  ) {
+    if (!scenario || !draft || evalResult.isUnavailable) return;
+
+    const record = buildTacticalDecisionRecord({
+      scenario,
+      draft,
+      champ,
+      role,
+      type,
+      side,
+      evaluation: evalResult,
+    });
+
+    if (!record) return;
+
+    if (recordedScenarioTurnsRef.current.has(record.id)) {
+      return;
+    }
+    recordedScenarioTurnsRef.current.add(record.id);
+
+    setTacticalHistory((prev) => {
+      if (prev.some((r) => r.id === record.id)) return prev;
+      const updated = [...prev, record];
+      saveTacticalHistory(updated);
+      return updated;
+    });
+  }
+
+  async function handleLockIn() {
+    if (!previewChamp || evaluation || evaluating || !draft) return;
+
+    if (isBuilderMode) {
+      applyTurn(previewChamp);
+      return;
+    }
+
+    const currentTurn = DRAFT_ORDER[draft.turnIndex];
+    if (!currentTurn) return;
+
+    setSelectedChamp(previewChamp);
+    setEvaluating(true);
+
+    try {
+      if (currentTurn.type === "PICK") {
+        const goalContext = scenario
+          ? `${scenario.title}: ${scenario.description}. Goal: ${scenario.goal}`
+          : "Standard Competitive Tournament Draft. Pick high-synergy champions, secure lane matchups, and optimize composition balance.";
+        
+        const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
+        let targetRole: Role = "MID";
+        if (activeSlot?.type === "PICK" && activeSlot.side === currentTurn.side && activeSlot.role) {
+          targetRole = activeSlot.role;
+        } else {
+          const firstUnfilled = draft[side]?.find(p => !p.championId);
+          if (firstUnfilled?.role) {
+            targetRole = firstUnfilled.role;
+          }
+        }
+
+        const result = await evaluateDraft(
+          draft,
+          previewChamp.name,
+          targetRole,
+          goalContext,
+          champions,
+          userSettings,
+        );
+        setEvaluation(result);
+        if (scenario) {
+          setIsScenarioComplete(true);
+          setScenarioEvaluationRecord({
+            evaluation: result,
+            champ: previewChamp,
+            role: targetRole,
+            type: currentTurn.type,
+            side: currentTurn.side,
+          });
+          if (!result.isUnavailable) {
+            recordTacticalScenarioDecision(
+              result,
+              previewChamp,
+              currentTurn.type,
+              currentTurn.side,
+              targetRole
+            );
+          }
+        }
+      } else {
+        const result = await evaluateBan(draft, previewChamp.name, champions);
+        setEvaluation(result);
+        if (scenario) {
+          setIsScenarioComplete(true);
+          setScenarioEvaluationRecord({
+            evaluation: result,
+            champ: previewChamp,
+            type: currentTurn.type,
+            side: currentTurn.side,
+          });
+          if (!result.isUnavailable) {
+            recordTacticalScenarioDecision(
+              result,
+              previewChamp,
+              currentTurn.type,
+              currentTurn.side
+            );
+          }
+        }
+      }
+    } catch (err: any) {
+      console.error("Critical evaluation error:", err);
+      let errorMsg = "Our Strategic Analysis Engine encountered a problem.";
+      try {
+        const data = JSON.parse(err.message);
+        if (data.error) errorMsg = data.error;
+      } catch (e) {
+        errorMsg = err.message || errorMsg;
+      }
+
+      const fallbackEval: DraftEvaluation = {
+        score: 0,
+        isUnavailable: true,
+        explanation: `[Live AI Evaluation Unavailable] ${errorMsg}. El motor de análisis no se encuentra disponible temporalmente.`,
+        pros: ["Selección confirmada en el tablero"],
+        cons: ["Revisión táctica no disponible temporalmente"],
+        alternativeSuggestions: [],
+        tacticalTips: [
+          "Mantener equilibrio de composición.",
+          "Verificar cobertura de roles clave.",
+        ],
+      };
+      setEvaluation(fallbackEval);
+      if (scenario && currentTurn) {
+        setIsScenarioComplete(true);
+        setScenarioEvaluationRecord({
+          evaluation: fallbackEval,
+          champ: previewChamp,
+          type: currentTurn.type,
+          side: currentTurn.side,
+        });
+      }
+    } finally {
+      setEvaluating(false);
+    }
+  }
+
+  async function handleRetryEvaluation() {
+    if (!selectedChamp || evaluating || !draft) return;
+    const currentTurn = DRAFT_ORDER[draft.turnIndex];
+    if (!currentTurn) return;
+
+    setEvaluating(true);
+    setEvaluation(null);
+
+    try {
+      if (currentTurn.type === "PICK") {
+        const goalContext = scenario
+          ? `${scenario.title}: ${scenario.description}. Goal: ${scenario.goal}`
+          : "Standard Competitive Tournament Draft. Pick high-synergy champions, secure lane matchups, and optimize composition balance.";
+        
+        const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
+        let targetRole: Role = "MID";
+        if (activeSlot?.type === "PICK" && activeSlot.side === currentTurn.side && activeSlot.role) {
+          targetRole = activeSlot.role;
+        } else {
+          const firstUnfilled = draft[side]?.find(p => !p.championId);
+          if (firstUnfilled?.role) {
+            targetRole = firstUnfilled.role;
+          }
+        }
+
+        const result = await evaluateDraft(
+          draft,
+          selectedChamp.name,
+          targetRole,
+          goalContext,
+          champions,
+          userSettings,
+        );
+        setEvaluation(result);
+        if (scenario) {
+          setIsScenarioComplete(true);
+          setScenarioEvaluationRecord({
+            evaluation: result,
+            champ: selectedChamp,
+            role: targetRole,
+            type: currentTurn.type,
+            side: currentTurn.side,
+          });
+          if (!result.isUnavailable) {
+            recordTacticalScenarioDecision(
+              result,
+              selectedChamp,
+              currentTurn.type,
+              currentTurn.side,
+              targetRole
+            );
+          }
+        }
+      } else {
+        const result = await evaluateBan(draft, selectedChamp.name, champions);
+        setEvaluation(result);
+        if (scenario) {
+          setIsScenarioComplete(true);
+          setScenarioEvaluationRecord({
+            evaluation: result,
+            champ: selectedChamp,
+            type: currentTurn.type,
+            side: currentTurn.side,
+          });
+          if (!result.isUnavailable) {
+            recordTacticalScenarioDecision(
+              result,
+              selectedChamp,
+              currentTurn.type,
+              currentTurn.side
+            );
+          }
+        }
+      }
+    } catch (err: any) {
+      console.error("Critical evaluation retry error:", err);
+      let errorMsg = "Our Strategic Analysis Engine encountered a problem.";
+      try {
+        const data = JSON.parse(err.message);
+        if (data.error) errorMsg = data.error;
+      } catch (e) {
+        errorMsg = err.message || errorMsg;
+      }
+
+      const fallbackEval: DraftEvaluation = {
+        score: 0,
+        isUnavailable: true,
+        explanation: `[Live AI Evaluation Unavailable] ${errorMsg}. El motor de análisis no se encuentra disponible temporalmente.`,
+        pros: ["Selección confirmada en el tablero"],
+        cons: ["Revisión táctica no disponible temporalmente"],
+        alternativeSuggestions: [],
+        tacticalTips: [
+          "Mantener equilibrio de composición.",
+          "Verificar cobertura de roles clave.",
+        ],
+      };
+      setEvaluation(fallbackEval);
+      if (scenario && currentTurn) {
+        setIsScenarioComplete(true);
+        setScenarioEvaluationRecord({
+          evaluation: fallbackEval,
+          champ: selectedChamp,
+          type: currentTurn.type,
+          side: currentTurn.side,
+        });
+      }
+    } finally {
+      setEvaluating(false);
+    }
+  }
+
+  function handleRetryDilemma() {
+    setEvaluation(null);
+    setSelectedChamp(null);
+    setDebateResponse(null);
+    setDebateText("");
+    setIsScenarioComplete(false);
+    setScenarioEvaluationRecord(null);
+    setPreviewChamp(null);
+  }
+
+  function handleInspectScenarioBoard() {
+    if (selectedChamp && draft) {
+      const currentTurn = DRAFT_ORDER[draft.turnIndex];
+      if (currentTurn && evaluation) {
+        const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
+        let role: Role | undefined;
+        if (currentTurn.type === "PICK") {
+          if (activeSlot?.type === "PICK" && activeSlot.side === currentTurn.side && activeSlot.role) {
+            role = activeSlot.role;
+          } else {
+            const firstUnfilled = draft[side]?.find((p) => !p.championId);
+            role = firstUnfilled?.role;
+          }
+        }
+        setUserDecisionLogs((prev) => [
+          ...prev,
+          {
+            turnIndex: draft.turnIndex,
+            type: currentTurn.type,
+            side: currentTurn.side,
+            championId: selectedChamp.name,
+            role,
+            score: evaluation.score,
+            laneValue: evaluation.laneValue,
+            compositionValue: evaluation.compositionValue,
+            insight: evaluation.insight,
+          },
+        ]);
+      }
+      applyTurn(selectedChamp);
+    }
+    setEvaluation(null);
+    setSelectedChamp(null);
+    setDebateResponse(null);
+    setDebateText("");
+    setIsScenarioComplete(true);
+  }
+
+  function handleNewScenarioFromEvaluation() {
+    setEvaluation(null);
+    setSelectedChamp(null);
+    setDebateResponse(null);
+    setDebateText("");
+    startNewDraft(champions, "SCENARIO");
+  }
+
+  async function proceedAfterEvaluation() {
+    if (!selectedChamp) return;
+
+    if (scenario) {
+      handleInspectScenarioBoard();
+      return;
+    }
+
+    // Record decision for post-draft learning summary (only if evaluation was available)
+    if (evaluation && !evaluation.isUnavailable && draft) {
+      const currentTurn = DRAFT_ORDER[draft.turnIndex];
+      const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
+      let role: Role | undefined;
+      if (currentTurn.type === "PICK") {
+        if (activeSlot?.type === "PICK" && activeSlot.side === currentTurn.side && activeSlot.role) {
+          role = activeSlot.role;
+        } else {
+          const firstUnfilled = draft[side]?.find((p) => !p.championId);
+          role = firstUnfilled?.role;
+        }
+      }
+      setUserDecisionLogs((prev) => [
+        ...prev,
+        {
+          turnIndex: draft.turnIndex,
+          type: currentTurn.type,
+          side: currentTurn.side,
+          championId: selectedChamp.name,
+          role,
+          score: evaluation.score,
+          laneValue: evaluation.laneValue,
+          compositionValue: evaluation.compositionValue,
+          insight: evaluation.insight,
+        },
+      ]);
+    }
+
+    applyTurn(selectedChamp);
+    setEvaluation(null);
+    setSelectedChamp(null);
+    setDebateResponse(null);
+    setDebateText("");
+  }
+
+  async function handleFetchLearningSummary() {
+    if (!draft || isGeneratingSummary) return;
+    setIsGeneratingSummary(true);
+    setShowLearningModal(true);
+    try {
+      const summary = await generateDraftLearningSummary(
+        userDecisionLogs,
+        draft,
+        champions
+      );
+      setLearningSummary(summary);
+    } catch (err) {
+      console.error("Failed to generate learning summary:", err);
+      setLearningSummary({
+        strongestDecision: null,
+        biggestMistake: null,
+        recurringPattern: "Tactical review engine is currently offline. Review individual decision evaluations for historical feedback.",
+        keyLesson: "Drafting Mastery: Balance direct lane control with cohesive 5v5 team win conditions in every pick.",
+        isUnavailable: true
+      });
+    } finally {
+      setIsGeneratingSummary(false);
+    }
+  }
+
+  async function handleDebateSubmit() {
+    if (!selectedChamp || !evaluation || !debateText || isDebating) return;
+    setIsDebating(true);
+    try {
+      const response = await handleDebate(
+        draft!,
+        selectedChamp.name,
+        debateText,
+        evaluation,
+      );
+      setDebateResponse(response);
+    } catch (error: any) {
+      console.error("Debate error:", error);
+      setDebateResponse({
+        finalScore: evaluation.score,
+        aiVerdict:
+          "Strategic Debate Offline: Unable to evaluate defense argument at this time. The original score remains unchanged.",
+        agreesWithUser: false,
+      });
+    } finally {
+      setIsDebating(false);
+    }
+  }
+
+  async function handleAnalyzeComp() {
+    if (!draft || isAnalyzingComp) return;
+    setIsAnalyzingComp(true);
+    setShowCompPanel(true);
+    try {
+      const analysis = await analyzeComposition(draft, scenario);
+      setCompositionAnalysis(analysis);
+    } catch (err: any) {
+      console.error("Comp analysis failed:", err);
+      let errorMsg = "Strategic Engine encountered a connection error.";
+      try {
+        const data = JSON.parse(err.message);
+        if (data.error) errorMsg = data.error;
+      } catch (e) {
+        errorMsg = err.message || errorMsg;
+      }
+      setCompositionAnalysis({
+        blueTeam: {
+          synergy: "Limited",
+          strengths: ["Analysis Offline"],
+          weaknesses: ["Check connection"],
+          archetype: "Unknown",
+        },
+        redTeam: {
+          synergy: "Limited",
+          strengths: ["Analysis Offline"],
+          weaknesses: ["Check connection"],
+          archetype: "Unknown",
+        },
+        overallVerdict: `${errorMsg} Detailed composition synergy is currently unavailable. Using local tactical indicators instead.`,
+      });
+    } finally {
+      setIsAnalyzingComp(false);
+    }
+  }
+
+  const filteredChampions = useMemo(() => {
+    return champions.filter((champ) => {
+      const matchesSearch = champ.name
+        .toLowerCase()
+        .includes(searchTerm.toLowerCase());
+      const matchesTab =
+        activeTab === "all" ||
+        champ.tags.some((tag) => tag.toLowerCase() === activeTab);
+
+      let matchesRole = true;
+      if (activeRoleFilter !== "all") {
+        const roles = getChampRoles(champ);
+        matchesRole = roles.includes(activeRoleFilter);
+      }
+
+      return matchesSearch && matchesTab && matchesRole;
+    });
+  }, [champions, searchTerm, activeTab, activeRoleFilter]);
+
+  function handleChampClick(champ: Champion) {
+    if (evaluation || evaluating || !draft) return;
+    if (isBuilderMode) {
+      if (activeSlot) {
+        // Prevent duplicate picks or bans
+        const isBanned =
+          (draft.blueBans || []).includes(champ.id) ||
+          (draft.redBans || []).includes(champ.id);
+        const isPicked =
+          (draft.bluePicks || []).some((p) => p && p.championId === champ.id) ||
+          (draft.redPicks || []).some((p) => p && p.championId === champ.id);
+        if (isBanned || isPicked) return;
+        applyTurnInBuilder(champ);
+      } else {
+        setPreviewChamp(champ);
+      }
+      return;
+    }
+    const currentTurn = DRAFT_ORDER[draft.turnIndex];
+    if (currentTurn?.side !== draft.playerSide) return;
+    setPreviewChamp(champ);
+  }
+
+  if (loading && !champions.length) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0a] text-white flex flex-col items-center justify-center p-8 font-sans">
+        <motion.div
+          animate={{ rotate: 360 }}
+          transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
+          className="w-16 h-16 border-t-2 border-r-2 border-orange-500 rounded-full mb-4"
+        />
+        <p className="text-gray-400 font-mono tracking-widest text-sm uppercase">
+          Initializing Strategic Engine...
+        </p>
+      </div>
+    );
+  }
+
+  const getOrderedPicks = (picks: DraftSlot[]) => {
+    const isCompleted = draft ? draft.turnIndex >= DRAFT_ORDER.length : false;
+    
+    if (isCompleted) {
+      const roleOrder: Role[] = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
+      return [...picks].sort((a, b) => {
+        const idxA = a.role ? roleOrder.indexOf(a.role) : 0;
+        const idxB = b.role ? roleOrder.indexOf(b.role) : 0;
+        return idxA - idxB;
+      });
+    }
+
+    const filled = picks
+      .filter((p) => p.championId)
+      .sort((a, b) => {
+        const orderA = a.pickNumber ?? 0;
+        const orderB = b.pickNumber ?? 0;
+        return orderA - orderB;
+      });
+
+    const empty = picks.filter((p) => !p.championId);
+    return [...filled, ...empty];
+  };
+
+  const currentTurn =
+    draft && draft.turnIndex < DRAFT_ORDER.length
+      ? DRAFT_ORDER[draft.turnIndex]
+      : null;
+  const isPlayerTurn =
+    draft && currentTurn && currentTurn.side === draft.playerSide;
+  const isBanPhase = currentTurn?.type === "BAN";
+  const isDraftComplete = draft ? draft.turnIndex >= DRAFT_ORDER.length : false;
+
+  const previewTurnType = isBuilderMode
+    ? activeSlot?.type || "PICK"
+    : currentTurn?.type || "PICK";
+  const previewSide = isBuilderMode
+    ? activeSlot?.side || "BLUE"
+    : currentTurn?.side || "BLUE";
+  const isPickType = previewTurnType === "PICK";
+
+  const matchRec = previewChamp
+    ? builderRecommendations.find(
+        (r) =>
+          (r.championId || "").toLowerCase() === previewChamp.id.toLowerCase() ||
+          (r.championId || "").toLowerCase() === previewChamp.name.toLowerCase()
+      )
+    : null;
+
+  return (
+    <div className="h-screen h-[100dvh] bg-lo-deep text-lo-beige font-sans selection:bg-lo-gold/30 flex flex-col overflow-hidden border-2 sm:border-4 border-lo-border text-xs sm:text-base">
+      <nav className="h-auto lg:h-20 flex flex-col lg:flex-row items-center justify-between px-3 lg:px-8 border-b border-lo-border bg-lo-deep/90 backdrop-blur-md sticky top-0 z-50 py-2 lg:py-0 gap-2 lg:gap-0 shrink-0">
+        <div className="flex items-center justify-between w-full lg:w-auto gap-4">
+          <div className="flex items-center gap-3">
+            {!showLobby ? (
+              <button
+                onClick={() => {
+                  setShowLobby(true);
+                }}
+                title="Return to Arena Lounge"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-xl text-lo-gold hover:bg-lo-gold/20 transition-all text-[9.5px] font-bold uppercase tracking-widest shrink-0 shadow-[0_0_15px_rgba(200,170,110,0.1)] hover:scale-105 active:scale-95"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Lobby
+              </button>
+            ) : (
+              <div className="w-8 h-8 lg:w-10 lg:h-10 flex items-center justify-center text-lo-gold border border-lo-gold rounded-full bg-lo-gold/5 shrink-0">
+                <Trophy className="w-4 h-4 lg:w-5 lg:h-5 text-lo-gold" />
+              </div>
+            )}
+            <div className="flex flex-col gap-0.5">
+              <div className="text-[10px] lg:text-[14px] font-bold leading-none text-lo-beige">
+                Draftmaster
+              </div>
+              <div className="text-[7px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold">
+                Rank V
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1 flex-1 max-w-[120px] lg:max-w-none">
+            {showLobby ? (
+              <div className="flex items-center gap-2 px-3 py-1 bg-lo-gold/5 border border-lo-gold/20 rounded-full">
+                <Trophy className="w-3 h-3 text-lo-gold" />
+                <span className="text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold">
+                  Arena Drafting Lounge
+                </span>
+              </div>
+            ) : isBuilderMode ? (
+              <div className="flex items-center gap-2 px-3 py-1 bg-lo-gold/5 border border-lo-gold/20 rounded-full">
+                <Sparkles className="w-3 h-3 text-lo-gold animate-pulse" />
+                <span className="text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-[#00a3db]">
+                  Freeform Sandbox Coach
+                </span>
+              </div>
+            ) : (
+              <div className="w-full lg:w-64 duo-progress h-1 lg:h-1.5">
+                <div
+                  className="duo-progress-bar transition-all duration-500"
+                  style={{
+                    width: `${((draft?.turnIndex || 0) / DRAFT_ORDER.length) * 100}%`,
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between w-full lg:w-auto gap-2">
+          {!showLobby && (
+            <button
+              onClick={handleUndo}
+              disabled={draftHistory.length === 0}
+              className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-lo-red/10 border border-lo-red/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-[#ee5a5a] hover:bg-lo-red/20 disabled:opacity-30 disabled:pointer-events-none transition-all"
+              title="Undo last pick or ban draft state"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Undo
+            </button>
+          )}
+          {!showLobby && isBuilderMode && (
+            <button
+              onClick={handleAutoFillRandom}
+              className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-lo-blue/10 border border-lo-blue/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-[#00a3db] hover:bg-lo-blue/20 transition-all shadow-[0_0_15px_rgba(0,163,219,0.15)]"
+              title="Randomly fill all remaining empty picks and bans on the board"
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+              Auto-Fill
+            </button>
+          )}
+          {!showLobby && (
+            <button
+              onClick={toggleBuilderMode}
+              className={`flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 border rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest transition-all ${
+                isBuilderMode
+                  ? "bg-lo-blue/10 text-[#00a3db] border-lo-blue/30 hover:bg-lo-blue/20"
+                  : "bg-white/5 text-lo-silver border-white/5 hover:bg-white/10"
+              }`}
+              title={
+                isBuilderMode
+                  ? "Switch back to Guided Tactical Turn Draft"
+                  : "Unlock Freeform Sandbox Editing"
+              }
+            >
+              <Sword className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
+              {isBuilderMode ? "Sandbox" : "Comp Builder"}
+            </button>
+          )}
+          {!showLobby && (
+            <button
+              onClick={handleAnalyzeComp}
+              className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold hover:bg-lo-gold/20 transition-all"
+              title="Analyze composition synergies and matchups"
+            >
+              <Brain className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
+              AI Synergy
+            </button>
+          )}
+          {!showLobby && draft && draft.turnIndex >= DRAFT_ORDER.length && (
+            <button
+              onClick={handleFetchLearningSummary}
+              className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-emerald-400 hover:bg-emerald-500/20 transition-all shadow-[0_0_15px_rgba(16,185,129,0.15)]"
+              title="Review pedagogical draft summary and tactical principles"
+            >
+              <GraduationCap className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
+              Draft Mastery
+            </button>
+          )}
+          <button
+            onClick={() => setShowConfig(true)}
+            className="w-8 h-8 lg:w-10 lg:h-10 border-2 border-lo-gold rounded-full bg-lo-gray shadow-[0_0_10px_rgba(200,170,110,0.3)] shrink-0 flex items-center justify-center hover:bg-lo-gold/10 transition-all"
+            title="Scribe Configuration"
+          >
+            <Settings className="w-4 h-4 lg:w-5 lg:h-5 text-lo-gold" />
+          </button>
+        </div>
+      </nav>
+
+      <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative bg-lo-deep">
+        {showLobby ? (
+          <div className="flex-1 overflow-y-auto p-4 lg:p-12 flex items-center justify-center bg-[#0a0a0c] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-lo-gold/10 via-[#0a0a0c] to-[#050507]">
+            <motion.div
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="max-w-4xl w-full bg-lo-deep/95 border-2 border-lo-gold/20 p-6 lg:p-12 rounded-3xl backdrop-blur-md shadow-[0_0_50px_rgba(0,0,0,0.8)] relative overflow-hidden"
+            >
+              <div className="absolute top-0 right-0 w-80 h-80 bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-lo-gold/10 via-transparent to-transparent pointer-events-none opacity-60" />
+              <div className="absolute -bottom-10 -left-10 w-96 h-96 bg-[radial-gradient(circle_at_bottom_left,_var(--tw-gradient-stops))] from-lo-blue/5 via-transparent to-transparent pointer-events-none opacity-40" />
+
+              <div className="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-lo-gold/25" />
+              <div className="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-lo-gold/25" />
+              <div className="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-lo-gold/25" />
+              <div className="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-lo-gold/25" />
+
+              <div className="text-center mb-8 relative">
+                <div className="inline-flex items-center gap-2 px-3 py-1 bg-lo-gold/5 border border-lo-gold/20 rounded-full mb-3 shadow-[0_0_15px_rgba(200,170,110,0.1)]">
+                  <Trophy className="w-3.5 h-3.5 text-lo-gold animate-bounce" />
+                  <span className="text-[9px] font-bold uppercase tracking-[0.25em] text-lo-gold">
+                    Configuración de Sala
+                  </span>
+                </div>
+                <h2 className="text-2xl lg:text-4xl font-serif italic text-lo-gold tracking-tight mb-2">
+                  Sala de Preparación Táctica
+                </h2>
+                <p className="text-[10px] text-lo-silver/60 uppercase tracking-[0.2em] font-mono">
+                  Configura tu modo y lado antes de iniciar el draft
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 mb-8">
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-lo-border/40">
+                    <div className="w-1.5 h-1.5 rounded-full bg-lo-gold" />
+                    <label className="text-[10px] font-bold uppercase tracking-widest text-lo-silver">
+                      1. Selecciona Modo de Draft
+                    </label>
+                  </div>
+                  <div className="space-y-4">
+                    <button
+                      onClick={() => setSelectedFormat("TOURNAMENT")}
+                      className={`w-full text-left p-4 rounded-2xl border transition-all relative overflow-hidden group ${
+                        selectedFormat === "TOURNAMENT"
+                          ? "border-lo-gold bg-lo-gold/10 shadow-[0_0_20px_rgba(200,170,110,0.15)] ring-1 ring-lo-gold/30"
+                          : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 mb-2">
+                        <div
+                          className={`p-2 rounded-xl transition-colors ${selectedFormat === "TOURNAMENT" ? "bg-lo-gold/20 text-lo-gold" : "bg-white/5 text-lo-silver"}`}
+                        >
+                          <Sword className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
+                            Tournament Scratch Draft
+                          </h4>
+                          <span className="text-[8px] text-[#00a3db] uppercase font-mono font-bold">
+                            Formato Oficial 10 Bans
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[10px] text-lo-silver/70 leading-relaxed font-serif italic">
+                        Flujo competitivo oficial de League of Legends desde el turno 0 contra el Coach IA.
+                      </p>
+                    </button>
+
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedFormat("SCENARIO")}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedFormat("SCENARIO");
+                        }
+                      }}
+                      className={`w-full text-left p-4 rounded-2xl border transition-all relative overflow-hidden group cursor-pointer select-none ${
+                        selectedFormat === "SCENARIO"
+                          ? "border-lo-gold bg-lo-gold/10 shadow-[0_0_20px_rgba(200,170,110,0.15)] ring-1 ring-lo-gold/30"
+                          : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 mb-2">
+                        <div
+                          className={`p-2 rounded-xl transition-colors ${selectedFormat === "SCENARIO" ? "bg-lo-gold/20 text-lo-gold" : "bg-white/5 text-lo-silver"}`}
+                        >
+                          <Trophy className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
+                            Tactical Scenario Challenge
+                          </h4>
+                          <span className="text-[8px] text-lo-gold uppercase font-mono font-bold">
+                            Resolución Situacional
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[10px] text-lo-silver/70 leading-relaxed font-serif italic">
+                        Enfréntate a tableros preconfigurados en momentos críticos para resolver dilemas de counterpick y sinergia.
+                      </p>
+                      <div className="mt-3 pt-2 border-t border-white/5 flex items-center justify-between">
+                        <span className="text-[9px] text-lo-silver/60">
+                          {tacticalHistory.length} decisiones registradas
+                        </span>
+                        <button
+                          id="open-tactical-progress-lobby-btn"
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowTacticalProgressModal(true);
+                          }}
+                          className="text-[9px] text-lo-gold hover:text-white font-bold uppercase tracking-wider flex items-center gap-1 transition-colors z-10"
+                        >
+                          <TrendingUp className="w-3 h-3" />
+                          Mi Progreso
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => setSelectedFormat("BUILDER")}
+                      className={`w-full text-left p-4 rounded-2xl border transition-all relative overflow-hidden group ${
+                        selectedFormat === "BUILDER"
+                          ? "border-lo-gold bg-lo-gold/10 shadow-[0_0_20px_rgba(200,170,110,0.15)] ring-1 ring-lo-gold/30"
+                          : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 mb-2">
+                        <div
+                          className={`p-2 rounded-xl transition-colors ${selectedFormat === "BUILDER" ? "bg-lo-gold/20 text-lo-gold" : "bg-white/5 text-lo-silver"}`}
+                        >
+                          <Sparkles className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
+                            Freeform Sandbox Coach
+                          </h4>
+                          <span className="text-[8px] text-[#00a3db] uppercase font-mono font-bold">
+                            Composición Libre
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[10px] text-lo-silver/70 leading-relaxed font-serif italic">
+                        Arma cualquier alineación libremente, intercambia roles y consulta diagnósticos de sinergia en tiempo real.
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-lo-border/40">
+                    <div className="w-1.5 h-1.5 rounded-full bg-lo-gold" />
+                    <label className="text-[10px] font-bold uppercase tracking-widest text-lo-silver">
+                      2. Choose side alignment (Draft Choice)
+                    </label>
+                  </div>
+                  {selectedFormat === "BUILDER" ? (
+                    <div className="h-[calc(100%-2.5rem)] flex flex-col justify-center items-center text-center p-6 bg-lo-gold/5 border border-lo-gold/10 rounded-2xl relative">
+                      <Sparkles className="w-8 h-8 text-lo-gold mb-3 animate-pulse" />
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-lo-gold mb-1">
+                        Modo Libre Habilitado
+                      </h4>
+                      <p className="text-[10px] text-lo-silver/60 max-w-xs leading-relaxed font-serif italic">
+                        En modo libre el orden y lados están desbloqueados. Puedes seleccionar para ambos equipos y probar composiciones dinámicamente.
+                      </p>
+                    </div>
+                  ) : selectedFormat === "SCENARIO" ? (
+                    <div className="flex flex-col gap-4">
+                      <div>
+                        <label className="block text-[9px] font-bold uppercase tracking-widest text-lo-gold mb-2">
+                          Tipo de Dilema
+                        </label>
+                        <div className="grid grid-cols-3 gap-2">
+                          <button
+                            onClick={() => setSelectedScenarioType("RANDOM")}
+                            className={`p-3 rounded-xl border text-left transition-all ${
+                              selectedScenarioType === "RANDOM"
+                                ? "border-lo-gold bg-lo-gold/15 shadow-[0_0_15px_rgba(200,170,110,0.2)] ring-1 ring-lo-gold/30"
+                                : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold uppercase text-lo-gold">Cualquiera</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Dilema de Pick o Ban</div>
+                          </button>
+                          <button
+                            onClick={() => setSelectedScenarioType("PICK")}
+                            className={`p-3 rounded-xl border text-left transition-all ${
+                              selectedScenarioType === "PICK"
+                                ? "border-lo-blue bg-lo-blue/15 shadow-[0_0_15px_rgba(0,163,219,0.2)] ring-1 ring-lo-blue/30"
+                                : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold uppercase text-[#00a3db]">Dilema de Pick</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Prioridad o counterpick</div>
+                          </button>
+                          <button
+                            onClick={() => setSelectedScenarioType("BAN")}
+                            className={`p-3 rounded-xl border text-left transition-all ${
+                              selectedScenarioType === "BAN"
+                                ? "border-lo-red bg-lo-red/15 shadow-[0_0_15px_rgba(238,90,90,0.2)] ring-1 ring-lo-red/30"
+                                : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold uppercase text-[#ee5a5a]">Dilema de Ban</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Denegación de amenaza</div>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-white/5">
+                        <label className="block text-[9px] font-bold uppercase tracking-widest text-lo-gold mb-2">
+                          Lado en Escenario
+                        </label>
+                        <div className="grid grid-cols-3 gap-2">
+                          <button
+                            onClick={() => setSelectedSide("BLUE")}
+                            className={`p-3 rounded-xl border text-left transition-all ${
+                              selectedSide === "BLUE"
+                                ? "border-lo-blue bg-lo-blue/15 shadow-[0_0_15px_rgba(0,163,219,0.2)] ring-1 ring-lo-blue/30"
+                                : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold uppercase text-[#00a3db]">Lado Azul</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Prioridad First Pick</div>
+                          </button>
+                          <button
+                            onClick={() => setSelectedSide("RED")}
+                            className={`p-3 rounded-xl border text-left transition-all ${
+                              selectedSide === "RED"
+                                ? "border-lo-red bg-lo-red/15 shadow-[0_0_15px_rgba(238,90,90,0.2)] ring-1 ring-lo-red/30"
+                                : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold uppercase text-[#ee5a5a]">Lado Rojo</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Counterpick R5</div>
+                          </button>
+                          <button
+                            onClick={() => setSelectedSide("RANDOM")}
+                            className={`p-3 rounded-xl border text-left transition-all ${
+                              selectedSide === "RANDOM"
+                                ? "border-lo-silver bg-lo-silver/15 shadow-[0_0_15px_rgba(180,180,180,0.2)] ring-1 ring-lo-silver/30"
+                                : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold uppercase text-white">Aleatorio</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Sorteo competitivo</div>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-4">
+                      <button
+                        onClick={() => setSelectedSide("BLUE")}
+                        className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center justify-between group ${
+                          selectedSide === "BLUE"
+                            ? "border-lo-blue bg-lo-blue/10 shadow-[0_0_20px_rgba(0,163,219,0.15)] ring-1 ring-lo-blue/30"
+                            : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`p-2 rounded-xl transition-all ${selectedSide === "BLUE" ? "bg-lo-blue/20 text-lo-blue shadow-[0_0_15px_rgba(0,163,219,0.3)]" : "bg-white/5 text-lo-silver"}`}
+                          >
+                            <Zap className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
+                              Lado Azul (First Pick B1)
+                            </h4>
+                            <span className="text-[9px] font-mono text-lo-silver/60">
+                              Prioridad en la primera selección para asegurar el campeón clave.
+                            </span>
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-lo-silver opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
+                      </button>
+
+                      <button
+                        onClick={() => setSelectedSide("RED")}
+                        className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center justify-between group ${
+                          selectedSide === "RED"
+                            ? "border-lo-red bg-lo-red/10 shadow-[0_0_20px_rgba(238,90,90,0.15)] ring-1 ring-lo-red/30"
+                            : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`p-2 rounded-xl transition-all ${selectedSide === "RED" ? "bg-lo-red/20 text-lo-red shadow-[0_0_15px_rgba(238,90,90,0.3)]" : "bg-white/5 text-lo-silver"}`}
+                          >
+                            <Shield className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
+                              Lado Rojo (Counter Pick R5)
+                            </h4>
+                            <span className="text-[9px] font-mono text-lo-silver/60">
+                              Selecciones dobles y la última respuesta táctica en R5.
+                            </span>
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-lo-silver opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
+                      </button>
+
+                      <button
+                        onClick={() => setSelectedSide("RANDOM")}
+                        className={`w-full text-left p-4 rounded-2xl border transition-all flex items-center justify-between group ${
+                          selectedSide === "RANDOM"
+                            ? "border-lo-silver bg-lo-silver/10 shadow-[0_0_20px_rgba(180,180,180,0.15)] ring-1 ring-lo-silver/30"
+                            : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`p-2 rounded-xl transition-all ${selectedSide === "RANDOM" ? "bg-lo-silver/20 text-lo-white" : "bg-white/5 text-lo-silver"}`}
+                          >
+                            <Shuffle className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
+                              Asignación Aleatoria
+                            </h4>
+                            <span className="text-[9px] font-mono text-lo-silver/60">
+                              Asignación aleatoria de lado para equilibrio competitivo.
+                            </span>
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-lo-silver opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <button
+                onClick={() => champions.length && startNewDraft(champions)}
+                disabled={loading}
+                className="w-full py-5 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.25em] text-xs lg:text-sm rounded-2xl hover:bg-white transition-all shadow-[0_0_30px_rgba(200,170,110,0.2)] hover:scale-[1.01] active:scale-95 flex items-center justify-center gap-3 group relative overflow-hidden disabled:opacity-50"
+              >
+                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent -translate-x-full group-hover:animate-shine" />
+                {loading ? (
+                  <span className="flex items-center gap-2">
+                    <span className="w-4 h-4 border-2 border-lo-deep border-t-transparent rounded-full animate-spin" />
+                    INICIANDO SALA DE DRAFT...
+                  </span>
+                ) : (
+                  <>
+                    INICIAR SESIÓN DE DRAFT
+                    <ChevronRight className="w-4 h-4 lg:w-5 lg:h-5 group-hover:translate-x-1.5 transition-transform" />
+                  </>
+                )}
+              </button>
+            </motion.div>
+          </div>
+        ) : (
+          <>
+            {/* Mobile-only Team Status Bar */}
+            <div className="lg:hidden flex flex-col border-b border-lo-border/50 bg-lo-deep shadow-lg z-20 shrink-0">
+              <div className="flex border-b border-lo-border/30">
+                <div
+                  className={`flex-1 p-2 border-r border-lo-border/30 transition-colors ${isPlayerTurn && currentTurn?.side === "BLUE" ? "bg-lo-blue/10 shadow-[inner_0_0_10px_rgba(0,163,219,0.2)]" : currentTurn?.side === "BLUE" ? "bg-lo-blue/5" : ""}`}
+                >
+                  <div className="flex items-center gap-1 mb-1.5">
+                    <div
+                      className={`w-1 h-1 rounded-full bg-lo-blue ${currentTurn?.side === "BLUE" ? "shadow-[0_0_8px_#00a3db] animate-pulse" : "opacity-20"}`}
+                    />
+                    <span className="text-[8px] font-black uppercase text-lo-blue tracking-widest">
+                      EQUIPO AZUL
+                    </span>
+                    {isPlayerTurn && currentTurn?.side === "BLUE" && (
+                      <span className="text-[6px] font-bold text-lo-gold animate-pulse ml-auto">
+                        TU TURNO
+                      </span>
+                    )}
+                    {isAiThinking && currentTurn?.side === "BLUE" && (
+                      <span className="text-[6px] font-bold text-lo-red animate-pulse ml-auto">
+                        PENSANDO...
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex gap-1">
+                    {getOrderedPicks(draft?.bluePicks || []).map((slot, i) => (
+                      <button
+                        key={i}
+                        onClick={() => {
+                          if (isBuilderMode) {
+                            setDraft((prev) =>
+                              prev ? { ...prev, playerSide: "BLUE" } : null,
+                            );
+                            setActiveSlot({
+                              type: "PICK",
+                              role: slot.role as Role,
+                              side: "BLUE",
+                            });
+                          } else if (
+                            draft.playerSide === "BLUE" &&
+                            !slot.championId
+                          ) {
+                            setActiveSlot({
+                              type: "PICK",
+                              role: slot.role as Role,
+                              side: "BLUE",
+                            });
+                          }
+                        }}
+                        className={`w-7 h-7 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "BLUE" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
+                      >
+                        {slot.championId ? (
+                          <img
+                            src={getChampIconUrl(slot.championId)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="text-[8px] font-bold text-lo-silver/40">
+                            {isDraftComplete
+                              ? slot.role
+                                ? slot.role[0]
+                                : "?"
+                              : i + 1}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div
+                  className={`flex-1 p-2 transition-colors ${isPlayerTurn && currentTurn?.side === "RED" ? "bg-lo-red/10 shadow-[inner_0_0_10px_rgba(238,90,90,0.2)]" : currentTurn?.side === "RED" ? "bg-lo-red/5" : ""}`}
+                >
+                  <div className="flex items-center gap-1 mb-1.5 justify-end">
+                    {isPlayerTurn && currentTurn?.side === "RED" && (
+                      <span className="text-[6px] font-bold text-lo-gold animate-pulse mr-auto">
+                        TU TURNO
+                      </span>
+                    )}
+                    {isAiThinking && currentTurn?.side === "RED" && (
+                      <span className="text-[6px] font-bold text-lo-red animate-pulse mr-auto">
+                        PENSANDO...
+                      </span>
+                    )}
+                    <span className="text-[8px] font-black uppercase text-lo-red tracking-widest">
+                      EQUIPO ROJO
+                    </span>
+                    <div
+                      className={`w-1 h-1 rounded-full bg-lo-red ${currentTurn?.side === "RED" ? "shadow-[0_0_8px_#ee5a5a] animate-pulse" : "opacity-20"}`}
+                    />
+                  </div>
+                  <div className="flex gap-1 justify-end">
+                    {getOrderedPicks(draft?.redPicks || []).map((slot, i) => (
+                      <button
+                        key={i}
+                        onClick={() => {
+                          if (isBuilderMode) {
+                            setDraft((prev) =>
+                              prev ? { ...prev, playerSide: "RED" } : null,
+                            );
+                            setActiveSlot({
+                              type: "PICK",
+                              role: slot.role as Role,
+                              side: "RED",
+                            });
+                          } else if (
+                            draft.playerSide === "RED" &&
+                            !slot.championId
+                          ) {
+                            setActiveSlot({
+                              type: "PICK",
+                              role: slot.role as Role,
+                              side: "RED",
+                            });
+                          }
+                        }}
+                        className={`w-7 h-7 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "RED" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
+                      >
+                        {slot.championId ? (
+                          <img
+                            src={getChampIconUrl(slot.championId)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="text-[8px] font-bold text-lo-silver/40">
+                            {isDraftComplete
+                              ? slot.role
+                                ? slot.role[0]
+                                : "?"
+                              : i + 1}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="h-1 w-full bg-lo-border/20">
+                <motion.div
+                  className={`h-full ${currentTurn?.side === "BLUE" ? "bg-lo-blue shadow-[0_0_10px_#00a3db]" : "bg-lo-red shadow-[0_0_10px_#ee5a5a]"}`}
+                  initial={{ width: 0 }}
+                  animate={{
+                    width: `${((draft?.turnIndex || 0) / DRAFT_ORDER.length) * 100}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            <aside className="hidden lg:flex w-64 bg-lo-deep flex-col p-4 h-full border-r border-lo-border/50 shrink-0 overflow-hidden">
+              <div className="flex items-center gap-2 mb-2 shrink-0">
+                <div className="w-2 h-2 rounded-full bg-lo-blue shadow-[0_0_8px_#00a3db]" />
+                <h3 className="text-lo-blue text-[10px] font-bold uppercase tracking-widest">
+                  Lado Azul
+                </h3>
+              </div>
+
+              <div className="flex flex-col gap-2 flex-1 min-h-0">
+                {getOrderedPicks(draft?.bluePicks || []).map((slot, i) => (
+                  <div key={i} className="flex-1 min-h-0">
+                    <DraftCard
+                      isBuilderMode={isBuilderMode}
+                      onClear={() => handleClearSlot("BLUE", slot.role as Role)}
+                      slot={slot}
+                      side="blue"
+                      champions={champions}
+                      isThinking={
+                        isAiThinking &&
+                        currentTurn?.side === "BLUE" &&
+                        !slot.championId
+                      }
+                      isActive={
+                        activeSlot?.type === "PICK" &&
+                        activeSlot.role === slot.role &&
+                        activeSlot.side === "BLUE"
+                      }
+                      previewChamp={previewChamp || undefined}
+                      isDraftComplete={isDraftComplete}
+                      index={i}
+                      playerSide={draft?.playerSide || "BLUE"}
+                      onRoleSwap={(newRole) =>
+                        swapChampionRole(
+                          "BLUE",
+                          (draft?.bluePicks || []).findIndex(
+                            (p) => p.role === slot.role,
+                          ),
+                          newRole,
+                        )
+                      }
+                      onClick={() => {
+                        if (isBuilderMode) {
+                          setDraft((prev) =>
+                            prev
+                              ? { ...prev, playerSide: "BLUE" as Side }
+                              : null,
+                          );
+                          setActiveSlot({
+                            type: "PICK",
+                            role: slot.role as Role,
+                            side: "BLUE",
+                          });
+                        } else if (
+                          draft.playerSide === "BLUE" &&
+                          !slot.championId
+                        ) {
+                          setActiveSlot({
+                            type: "PICK",
+                            role: slot.role as Role,
+                            side: "BLUE",
+                          });
+                        }
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </aside>
+
+            <section className="flex-1 flex flex-col min-h-0 overflow-hidden relative bg-[radial-gradient(circle_at_center,_rgba(0,163,219,0.03)_0%,_transparent_70%)]">
+              {/* Global Ban Bar */}
+              <div className="min-h-[3.5rem] lg:min-h-[4rem] border-b border-lo-border/50 bg-lo-deep/40 backdrop-blur-sm flex flex-col lg:flex-row items-center justify-between px-4 lg:px-8 py-2 lg:py-0 shrink-0 shadow-inner gap-2 lg:gap-0">
+                <div className="flex items-center gap-2 w-full lg:w-auto">
+                  <span className="text-[7px] lg:text-[9px] font-black uppercase tracking-[0.2em] text-lo-blue px-2 lg:px-3 py-1 bg-lo-blue/10 rounded-full border border-lo-blue/20">
+                    Bans Azul
+                  </span>
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    {Array.from({ length: 5 }).map((_, i) => {
+                      const ban = draft?.blueBans[i];
+                      const isActive =
+                        isBuilderMode &&
+                        activeSlot?.type === "BAN" &&
+                        activeSlot.index === i &&
+                        activeSlot.side === "BLUE";
+                      const relations = ban ? getBanRelations(ban) : [];
+                      const hasSynergy = relations.some(
+                        (r) => r.rel.type === "SYNERGY",
+                      );
+                      const hasCounter = relations.some(
+                        (r) => r.rel.type === "COUNTER",
+                      );
+
+                      return (
+                        <button
+                          key={`blue-ban-${i}`}
+                          onClick={() => {
+                            if (isBuilderMode) {
+                              if (ban) {
+                                handleClearBan("BLUE", i);
+                              } else {
+                                selectActiveSlot("BAN", i, "BLUE");
+                              }
+                            }
+                          }}
+                          className={`w-7 h-7 lg:w-10 lg:h-10 lol-card overflow-visible border relative group shrink-0 transition-all ${
+                            isActive
+                              ? "border-lo-red shadow-[0_0_10px_#ee5a5a] scale-110 z-20"
+                              : ban
+                                ? "grayscale-[0.4] brightness-90 border-white/10 hover:grayscale-0 hover:border-lo-gold"
+                                : "border-dashed border-lo-border/20 rounded-lg flex items-center justify-center"
+                          }`}
+                        >
+                          {ban ? (
+                            <div className="relative w-full h-full rounded-md overflow-hidden">
+                              <img
+                                src={getChampIconUrl(ban)}
+                                alt={ban}
+                                className="w-full h-full object-cover"
+                              />
+                              <div className="absolute inset-x-0 bottom-0 h-0.5 bg-lo-red shadow-[0_0_10px_#ee5a5a]" />
+
+                              {/* Board relation indicators */}
+                              <div className="absolute top-0.5 right-0.5 flex gap-0.5 z-20 pointer-events-none">
+                                {hasSynergy && (
+                                  <div
+                                    className="w-2 h-2 rounded-full bg-lo-gold animate-pulse border border-lo-deep"
+                                    title="Sinergia con selección activa"
+                                  />
+                                )}
+                                {hasCounter && (
+                                  <div
+                                    className="w-2 h-2 rounded-full bg-lo-red border border-lo-deep"
+                                    title="Counter de selección activa"
+                                  />
+                                )}
+                              </div>
+
+                              {/* Float-up Tooltip on Hover */}
+                              {relations.length > 0 && (
+                                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-52 bg-lo-border border border-lo-gold/30 rounded-xl p-3 shadow-[0_10px_30px_rgba(0,0,0,0.95)] opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-300 z-50 text-left backdrop-blur-md">
+                                  <div className="text-[7.5px] font-black text-lo-gold uppercase tracking-[0.2em] mb-1.5 border-b border-white/5 pb-1">
+                                    Relaciones de Draft
+                                  </div>
+                                  <div className="space-y-2 max-h-40 overflow-y-auto no-scrollbar">
+                                    {relations.map((r, rIdx) => (
+                                      <div
+                                        key={rIdx}
+                                        className="text-[9px] leading-tight flex flex-col gap-0.5"
+                                      >
+                                        <div className="flex items-center gap-1.5">
+                                          <span
+                                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${r.rel.type === "SYNERGY" ? "bg-lo-gold" : "bg-lo-red"}`}
+                                          />
+                                          <span
+                                            className={
+                                              r.rel.type === "SYNERGY"
+                                                ? "text-lo-gold font-bold uppercase text-[7.5px]"
+                                                : "text-lo-red font-bold uppercase text-[7.5px]"
+                                            }
+                                          >
+                                            {r.rel.type === "SYNERGY" ? "Sinergia con" : "Counter de"} {r.champ.name}
+                                          </span>
+                                        </div>
+                                        <p className="text-[8px] text-lo-silver leading-relaxed font-serif italic pl-3">
+                                          {r.rel.description}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="w-0.5 h-0.5 bg-lo-border/40 rounded-full" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="hidden lg:flex flex-col items-center">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.5em] text-lo-silver/40">
+                    Fase de Bloqueos / Bans
+                  </div>
+                  <div className="w-24 h-px bg-gradient-to-r from-transparent via-lo-gold/20 to-transparent mt-1" />
+                </div>
+
+                <div className="flex flex-row items-center gap-2 w-full lg:w-auto justify-end">
+                  <span className="text-[7px] lg:text-[9px] font-black uppercase tracking-[0.2em] text-lo-red px-2 lg:px-3 py-1 bg-lo-red/10 rounded-full border border-lo-red/20 order-2 lg:order-none">
+                    Bans Rojo
+                  </span>
+                  <div className="flex flex-row items-center gap-1 overflow-x-auto no-scrollbar">
+                    {Array.from({ length: 5 }).map((_, i) => {
+                      const ban = draft?.redBans[i];
+                      const isActive =
+                        isBuilderMode &&
+                        activeSlot?.type === "BAN" &&
+                        activeSlot.index === i &&
+                        activeSlot.side === "RED";
+                      const relations = ban ? getBanRelations(ban) : [];
+                      const hasSynergy = relations.some(
+                        (r) => r.rel.type === "SYNERGY",
+                      );
+                      const hasCounter = relations.some(
+                        (r) => r.rel.type === "COUNTER",
+                      );
+
+                      return (
+                        <button
+                          key={`red-ban-${i}`}
+                          onClick={() => {
+                            if (isBuilderMode) {
+                              if (ban) {
+                                handleClearBan("RED", i);
+                              } else {
+                                selectActiveSlot("BAN", i, "RED");
+                              }
+                            }
+                          }}
+                          className={`w-7 h-7 lg:w-10 lg:h-10 lol-card overflow-visible border relative group shrink-0 transition-all ${
+                            isActive
+                              ? "border-lo-red shadow-[0_0_10px_#ee5a5a] scale-110 z-20"
+                              : ban
+                                ? "grayscale-[0.4] brightness-90 border-white/10 hover:grayscale-0 hover:border-lo-gold"
+                                : "border-dashed border-lo-border/20 rounded-lg flex items-center justify-center"
+                          }`}
+                        >
+                          {ban ? (
+                            <div className="relative w-full h-full rounded-md overflow-hidden">
+                              <img
+                                src={getChampIconUrl(ban)}
+                                alt={ban}
+                                className="w-full h-full object-cover"
+                              />
+                              <div className="absolute inset-x-0 bottom-0 h-0.5 bg-lo-red shadow-[0_0_10px_#ee5a5a]" />
+
+                              {/* Board relation indicators */}
+                              <div className="absolute top-0.5 right-0.5 flex gap-0.5 z-20 pointer-events-none">
+                                {hasSynergy && (
+                                  <div
+                                    className="w-2 h-2 rounded-full bg-lo-gold animate-pulse border border-lo-deep"
+                                    title="Sinergia con selección activa"
+                                  />
+                                )}
+                                {hasCounter && (
+                                  <div
+                                    className="w-2 h-2 rounded-full bg-lo-red border border-lo-deep"
+                                    title="Counter de selección activa"
+                                  />
+                                )}
+                              </div>
+
+                              {/* Float-up Tooltip on Hover */}
+                              {relations.length > 0 && (
+                                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-52 bg-lo-border border border-lo-gold/30 rounded-xl p-3 shadow-[0_10px_30px_rgba(0,0,0,0.95)] opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-300 z-50 text-left backdrop-blur-md">
+                                  <div className="text-[7.5px] font-black text-lo-gold uppercase tracking-[0.2em] mb-1.5 border-b border-white/5 pb-1">
+                                    Relaciones de Draft
+                                  </div>
+                                  <div className="space-y-2 max-h-40 overflow-y-auto no-scrollbar">
+                                    {relations.map((r, rIdx) => (
+                                      <div
+                                        key={rIdx}
+                                        className="text-[9px] leading-tight flex flex-col gap-0.5"
+                                      >
+                                        <div className="flex items-center gap-1.5">
+                                          <span
+                                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${r.rel.type === "SYNERGY" ? "bg-lo-gold" : "bg-lo-red"}`}
+                                          />
+                                          <span
+                                            className={
+                                              r.rel.type === "SYNERGY"
+                                                ? "text-lo-gold font-bold uppercase text-[7.5px]"
+                                                : "text-lo-red font-bold uppercase text-[7.5px]"
+                                            }
+                                          >
+                                            {r.rel.type === "SYNERGY" ? "Sinergia con" : "Counter de"} {r.champ.name}
+                                          </span>
+                                        </div>
+                                        <p className="text-[8px] text-lo-silver leading-relaxed font-serif italic pl-3">
+                                          {r.rel.description}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="w-0.5 h-0.5 bg-lo-border/40 rounded-full" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar p-3 lg:p-8 min-h-0">
+                {showCompPanel && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    className="mb-4 lg:mb-10 max-w-5xl mx-auto"
+                  >
+                    <div className="bg-lo-border/90 border border-lo-gold/30 rounded-2xl lg:rounded-3xl p-4 lg:p-6 backdrop-blur-xl relative overflow-hidden">
+                      <div className="flex items-center justify-between mb-6">
+                        <div className="flex items-center gap-3">
+                          <Sparkles className="w-5 h-5 text-lo-gold" />
+                          <h3 className="text-[12px] font-bold uppercase tracking-[.3em] text-lo-gold">
+                            Composition Synergy Analysis
+                          </h3>
+                        </div>
+                        <button
+                          onClick={() => setShowCompPanel(false)}
+                          className="p-2 hover:bg-white/5 rounded-full"
+                        >
+                          <XCircle className="w-5 h-5 text-lo-silver" />
+                        </button>
+                      </div>
+
+                      {isAnalyzingComp ? (
+                        <div className="py-20 flex flex-col items-center gap-4">
+                          <div className="w-12 h-12 border-2 border-lo-gold border-t-transparent rounded-full animate-spin" />
+                          <span className="text-[10px] font-bold uppercase tracking-widest text-lo-gold/60 animate-pulse">
+                            Running Composition Heuristics...
+                          </span>
+                        </div>
+                      ) : compositionAnalysis ? (
+                        <div className="space-y-8">
+                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <CompSummaryCard
+                              team="Blue"
+                              data={compositionAnalysis.blueTeam}
+                            />
+                            <CompSummaryCard
+                              team="Red"
+                              data={compositionAnalysis.redTeam}
+                            />
+                          </div>
+
+                          {/* Synergy and Cross-Team Matchups Visualizer */}
+                          {draft && (
+                            <SynergyMatchupVisualizer
+                              draft={draft}
+                              analysis={compositionAnalysis}
+                              champions={champions}
+                            />
+                          )}
+
+                          <div className="bg-lo-gold/5 border border-lo-gold/20 p-6 rounded-2xl">
+                            <h4 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
+                              <Brain className="w-3 h-3" />
+                              Strategic Summary
+                            </h4>
+                            <p className="text-sm font-serif italic text-lo-beige/90 leading-relaxed">
+                              {compositionAnalysis.overallVerdict}
+                            </p>
+                          </div>
+
+                          {compositionAnalysis.winner && (
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.95 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              className={`p-8 rounded-3xl border-2 flex flex-col items-center text-center gap-6 ${
+                                compositionAnalysis.winner === "BLUE"
+                                  ? "bg-lo-blue/10 border-lo-blue/40 shadow-[0_0_50px_rgba(50,150,255,0.2)]"
+                                  : "bg-lo-red/10 border-lo-red/40 shadow-[0_0_50px_rgba(255,50,50,0.2)]"
+                              }`}
+                            >
+                              <div
+                                className={`w-16 h-16 lg:w-20 lg:h-20 rounded-full flex items-center justify-center ${
+                                  compositionAnalysis.winner === "BLUE"
+                                    ? "bg-lo-blue/20 text-lo-blue"
+                                    : "bg-lo-red/20 text-lo-red"
+                                }`}
+                              >
+                                <Trophy className="w-8 h-8 lg:w-10 lg:h-10" />
+                              </div>
+                              <div>
+                                <h4
+                                  className={`text-xl lg:text-4xl font-serif italic mb-2 ${
+                                    compositionAnalysis.winner === "BLUE"
+                                      ? "text-lo-blue"
+                                      : "text-lo-red"
+                                  }`}
+                                >
+                                  {compositionAnalysis.winner} TEAM PROJECTED
+                                  VICTORY
+                                </h4>
+                                <p className="max-w-3xl text-lo-beige/90 text-xs lg:text-sm leading-relaxed font-serif italic">
+                                  {compositionAnalysis.winningReason}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-center gap-4">
+                                <button
+                                  onClick={handleFetchLearningSummary}
+                                  className="px-8 py-3 bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 rounded-full text-xs font-bold uppercase tracking-widest hover:bg-emerald-500 hover:text-black transition-all flex items-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.2)]"
+                                >
+                                  <GraduationCap className="w-4 h-4" />
+                                  Review Draft Learning Summary
+                                </button>
+                                <button
+                                  onClick={() =>
+                                    champions.length && startNewDraft(champions)
+                                  }
+                                  className="px-8 py-3 bg-lo-gold text-lo-deep rounded-full text-xs font-bold uppercase tracking-widest hover:bg-white transition-colors"
+                                >
+                                  Initiate New Draft Cycle
+                                </button>
+                              </div>
+                            </motion.div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="py-10 text-center text-lo-silver text-sm italic">
+                          Analysis failed. Please try again.
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+
+                {isBuilderMode && (
+                  <div className="mb-6 max-w-4xl mx-auto w-full px-4 lg:px-0">
+                    <div className="bg-lo-deep/80 border border-lo-gold/30 rounded-2xl p-4 backdrop-blur-md shadow-2xl flex flex-col lg:flex-row gap-6">
+                      <div className="lg:w-1/3 flex flex-col gap-3">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <div className="w-2 h-2 rounded-full bg-lo-gold shadow-[0_0_8px_#c8aa6e]" />
+                            <h3 className="text-lo-gold text-[10px] font-bold uppercase tracking-widest">
+                              Tactical Suggestions
+                            </h3>
+                          </div>
+                          {activeSlot && (
+                            <button
+                              onClick={fetchRecommendations}
+                              disabled={fetchingRecommendations}
+                              className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-lo-gold text-lo-deep text-[9px] font-bold uppercase tracking-widest hover:bg-white transition-all disabled:opacity-50 shadow-[0_0_15px_rgba(200,170,110,0.3)]"
+                            >
+                              <Sparkles
+                                className={`w-3 h-3 ${fetchingRecommendations ? "animate-spin" : ""}`}
+                              />
+                              {fetchingRecommendations
+                                ? "Scaling Pool..."
+                                : "Get Analysis"}
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex flex-col gap-2 min-h-[120px] max-h-[200px] overflow-y-auto custom-scrollbar">
+                          {builderRecommendations.length > 0 ? (
+                            builderRecommendations.map((rec, i) => {
+                              const champIdStr = (
+                                rec?.championId || ""
+                              ).toLowerCase();
+                              if (!champIdStr) return null;
+                              const champ = champions.find((c) => {
+                                const cId = (c?.id || "").toLowerCase();
+                                const cName = (c?.name || "").toLowerCase();
+                                return (
+                                  cId === champIdStr || cName === champIdStr
+                                );
+                              });
+                              if (!champ) return null;
+                              return (
+                                <button
+                                  key={i}
+                                  onClick={() => setPreviewChamp(champ)}
+                                  className="bg-white/5 border border-white/10 rounded-xl p-2.5 flex items-center gap-3 hover:border-lo-gold/50 transition-all text-left group"
+                                >
+                                  <img
+                                    src={getChampIconUrl(champ.id)}
+                                    className="w-10 h-10 rounded-lg border border-white/10 group-hover:scale-105 transition-transform"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="text-[11px] font-bold text-lo-gold truncate uppercase tracking-tighter">
+                                      {champ.name}
+                                    </div>
+                                    <div className="text-[9px] text-lo-silver/60 line-clamp-2 leading-tight font-serif italic">
+                                      {rec.reasoning}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <div className="flex flex-col items-center justify-center h-full py-10 text-center opacity-30">
+                              <Brain className="w-8 h-8 mb-2" />
+                              <p className="text-[9px] font-bold uppercase tracking-[0.2em]">
+                                {activeSlot
+                                  ? "Request AI Strategy"
+                                  : "Select a Slot first"}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex-1 bg-white/5 border border-white/10 rounded-xl p-4 flex flex-col justify-center">
+                        <div className="flex items-center gap-3 mb-3">
+                          <Sword className="w-4 h-4 text-lo-gold" />
+                          <span className="text-[10px] font-bold uppercase tracking-widest text-lo-gold">
+                            Composition Builder Manual
+                          </span>
+                        </div>
+                        <ul className="space-y-2">
+                          <li className="flex items-start gap-2 text-[10px] text-lo-silver/80">
+                            <div className="w-1 h-1 rounded-full bg-lo-gold mt-1.5 shrink-0" />
+                            <span>
+                              Select any{" "}
+                              <span className="text-lo-gold">Blue</span> or{" "}
+                              <span className="text-lo-red">Red</span> slot in
+                              the sidebars to focus.
+                            </span>
+                          </li>
+                          <li className="flex items-start gap-2 text-[10px] text-lo-silver/80">
+                            <div className="w-1 h-1 rounded-full bg-lo-gold mt-1.5 shrink-0" />
+                            <span>
+                              Click on <span className="text-lo-red">Bans</span>{" "}
+                              in the top bar to simulate targeted exclusions.
+                            </span>
+                          </li>
+                          <li className="flex items-start gap-2 text-[10px] text-lo-silver/80">
+                            <div className="w-1 h-1 rounded-full bg-lo-gold mt-1.5 shrink-0" />
+                            <span>
+                              Use{" "}
+                              <span className="text-lo-gold">Get Analysis</span>{" "}
+                              to receive context-aware picks for the active
+                              slot.
+                            </span>
+                          </li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {scenario &&
+                  !previewChamp &&
+                  !evaluation &&
+                  !evaluating &&
+                  !showCompPanel &&
+                  !isBuilderMode && (
+                    <div className="mb-6 max-w-2xl mx-auto p-4 lg:p-0">
+                      <div
+                        className={`p-4 rounded-xl backdrop-blur-sm border ${
+                          isScenarioComplete
+                            ? "bg-lo-gold/10 border-lo-gold/40 shadow-[0_0_25px_rgba(200,170,110,0.15)]"
+                            : "bg-lo-border/40 border-lo-gray/30"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-2">
+                              <span
+                                className={`text-[8px] font-bold uppercase tracking-widest px-2 py-0.5 rounded ${
+                                  isScenarioComplete
+                                    ? "bg-lo-gold text-lo-deep font-bold"
+                                    : "bg-lo-gold/10 border border-lo-gold/30 text-lo-gold"
+                                }`}
+                              >
+                                {isScenarioComplete
+                                  ? "Desafío Táctico Completado"
+                                  : "Desafío de Escenario Táctico"}
+                              </span>
+                              <h2 className="text-sm lg:text-xl font-serif italic text-lo-gold tracking-tight">
+                                {scenario.title}
+                              </h2>
+                            </div>
+                            <p className="text-lo-silver text-[10px] lg:text-xs leading-relaxed mb-3">
+                              {scenario.description}
+                            </p>
+
+                            {isScenarioComplete && scenarioEvaluationRecord ? (
+                              <div className="space-y-3 mt-3 pt-3 border-t border-lo-gold/20">
+                                <div className="flex items-center justify-between bg-black/40 p-3 rounded-lg border border-lo-gold/20">
+                                  <div className="flex items-center gap-3">
+                                    <img
+                                      src={getChampIconUrl(
+                                        scenarioEvaluationRecord.champ.id,
+                                      )}
+                                      className="w-10 h-10 rounded-lg border border-lo-gold/50"
+                                    />
+                                    <div>
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-xs font-bold text-lo-beige">
+                                          {scenarioEvaluationRecord.champ.name}
+                                        </span>
+                                        <span
+                                          className={`text-[8px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                                            scenarioEvaluationRecord.evaluation
+                                              .insight?.verdict === "EXCELLENT"
+                                              ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
+                                              : scenarioEvaluationRecord
+                                                    .evaluation.insight
+                                                    ?.verdict === "SOLID"
+                                                ? "bg-blue-500/20 text-blue-400 border border-blue-500/40"
+                                                : scenarioEvaluationRecord
+                                                      .evaluation.insight
+                                                      ?.verdict === "RISKY"
+                                                  ? "bg-amber-500/20 text-amber-400 border border-amber-500/40"
+                                                  : "bg-red-500/20 text-red-400 border border-red-500/40"
+                                          }`}
+                                        >
+                                          {scenarioEvaluationRecord.evaluation
+                                            .insight?.verdict ||
+                                            "DECISIÓN REGISTRADA"}
+                                        </span>
+                                      </div>
+                                      <span className="text-[9px] text-lo-silver/70">
+                                        {scenarioEvaluationRecord.type === "PICK" ? "Pick" : "Ban"} para equipo{" "}
+                                        {scenarioEvaluationRecord.side === "BLUE" ? "Azul" : "Rojo"}{" "}
+                                        {scenarioEvaluationRecord.role
+                                          ? `(${scenarioEvaluationRecord.role})`
+                                          : ""}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div className="text-right">
+                                    <div className="text-lg font-mono font-black text-lo-gold">
+                                      {scenarioEvaluationRecord.evaluation.score}
+                                      <span className="text-[10px] text-lo-silver/50 font-normal">
+                                        /100
+                                      </span>
+                                    </div>
+                                    <div className="text-[8px] uppercase tracking-widest text-lo-silver/60">
+                                      Valor de Decisión
+                                    </div>
+                                  </div>
+                                </div>
+                                {scenarioEvaluationRecord.evaluation.insight
+                                  ?.keyReason && (
+                                  <p className="text-[10px] text-lo-beige/90 italic bg-white/5 p-2.5 rounded border border-white/5">
+                                    "
+                                    {
+                                      scenarioEvaluationRecord.evaluation.insight
+                                        .keyReason
+                                    }
+                                    "
+                                  </p>
+                                )}
+                                <div className="flex flex-wrap gap-2 pt-1">
+                                  <button
+                                    onClick={() =>
+                                      setEvaluation(
+                                        scenarioEvaluationRecord.evaluation,
+                                      )
+                                    }
+                                    className="px-3 py-1.5 bg-lo-gold text-lo-deep text-[9px] font-bold uppercase tracking-wider rounded-lg hover:bg-white transition-all shadow-md"
+                                  >
+                                    Ver Evaluación Completa
+                                  </button>
+                                  <button
+                                    id="open-tactical-progress-btn"
+                                    onClick={() => setShowTacticalProgressModal(true)}
+                                    className="px-3 py-1.5 bg-lo-gold/20 border border-lo-gold/40 text-lo-gold text-[9px] font-bold uppercase tracking-wider rounded-lg hover:bg-lo-gold/30 transition-all flex items-center gap-1"
+                                  >
+                                    <TrendingUp className="w-3 h-3" />
+                                    Mi Progreso Táctico ({tacticalHistory.length})
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      startNewDraft(champions, "SCENARIO")
+                                    }
+                                    className="px-3 py-1.5 bg-white/10 border border-lo-gold/30 text-lo-gold text-[9px] font-bold uppercase tracking-wider rounded-lg hover:bg-lo-gold/20 transition-all flex items-center gap-1"
+                                  >
+                                    <Sparkles className="w-3 h-3" />
+                                    Nuevo Escenario
+                                  </button>
+                                  <button
+                                    onClick={() => setShowLobby(true)}
+                                    className="px-3 py-1.5 bg-white/5 border border-white/10 text-lo-silver text-[9px] font-bold uppercase tracking-wider rounded-lg hover:bg-white/10 transition-all"
+                                  >
+                                    Sala Principal
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="bg-lo-gold/5 border border-lo-gold/10 px-3 py-2 rounded-lg">
+                                <p className="text-lo-beige/70 text-[9px] lg:text-[10px] italic">
+                                  Objetivo: {scenario.goal}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              id="open-tactical-progress-banner-btn"
+                              onClick={() => setShowTacticalProgressModal(true)}
+                              className="px-2.5 py-1 bg-white/5 hover:bg-white/10 border border-white/10 text-lo-silver text-[9px] font-bold uppercase tracking-wider rounded-lg transition-all flex items-center gap-1"
+                              title="Ver progreso táctico longitudinal"
+                            >
+                              <TrendingUp className="w-3 h-3 text-lo-gold" />
+                              Progreso ({tacticalHistory.length})
+                            </button>
+                            {!isScenarioComplete && (
+                              <button
+                                onClick={() => setScenario(null)}
+                                className="p-1 hover:bg-white/5 rounded text-lo-silver/50"
+                                title="Cerrar Escenario"
+                              >
+                                <XCircle className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                <AnimatePresence mode="wait">
+                  {previewChamp && !evaluation && !evaluating && (
+                    <motion.div
+                      key={previewChamp.id}
+                      initial={{ opacity: 0, y: 15 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -15 }}
+                      className="mb-4 lg:mb-6 p-4 lg:p-6 bg-lo-border/90 border border-lo-gold/50 rounded-2xl relative overflow-hidden backdrop-blur-xl max-w-4xl mx-auto w-full shadow-2xl"
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-r from-lo-deep via-transparent to-lo-deep z-0" />
+                      <img
+                        src={getChampionSplash(previewChamp.id)}
+                        className="absolute inset-0 w-full h-full object-cover object-[center_20%] opacity-30"
+                      />
+
+                      <div className="relative z-10 flex flex-col md:flex-row items-center gap-4 lg:gap-6">
+                        <div className="w-20 h-20 lg:w-28 lg:h-28 rounded-xl overflow-hidden border-2 border-lo-gold shadow-[0_0_25px_rgba(200,170,110,0.35)] shrink-0">
+                          <img
+                            src={getChampIconUrl(previewChamp.id)}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+
+                        <div className="flex-1 text-center md:text-left min-w-0">
+                          <div className="flex items-center gap-2 mb-1 justify-center md:justify-start">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[7px] lg:text-[8px] font-bold uppercase tracking-widest ${isPickType ? "bg-lo-blue text-white" : "bg-lo-red text-white"}`}
+                            >
+                              {previewTurnType}
+                            </span>
+                            <div className="w-1 h-1 bg-lo-gray rounded-full" />
+                            <span className="text-[8px] lg:text-[9px] font-bold uppercase tracking-[0.2em] text-lo-gold">
+                              {previewChamp.tags.join(" / ")}
+                            </span>
+                          </div>
+                          <h2 className="text-2xl lg:text-4xl font-serif italic text-lo-gold mb-0.5 tracking-tighter">
+                            {previewChamp.name}
+                          </h2>
+                          <p className="text-lo-silver text-[9px] lg:text-xs uppercase tracking-widest mb-3 font-mono">
+                            {previewChamp.title}
+                          </p>
+
+                          {/* Rich Strategic Analytics for Competitive Play */}
+                          {isBuilderMode && matchRec && (
+                            <div className="mb-4 bg-white/5 border border-white/10 rounded-xl p-3 text-left">
+                              <div className="flex items-center gap-1.5 mb-2 border-b border-white/5 pb-1.5">
+                                <Sparkles className="w-3.5 h-3.5 text-lo-gold animate-pulse" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono">Análisis del Coach Táctico</span>
+                              </div>
+                              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-2 font-mono text-[9px]">
+                                <div className="bg-white/5 rounded p-2 border border-white/5">
+                                  <div className="text-lo-silver/40 uppercase mb-0.5">Tier</div>
+                                  <div className="text-lo-gold font-bold text-[11px]">{matchRec.tier || 'S'}</div>
+                                </div>
+                                <div className="bg-white/5 rounded p-2 border border-white/5">
+                                  <div className="text-lo-silver/40 uppercase mb-0.5">Ajuste Táctico</div>
+                                  <div className="text-lo-silver font-bold uppercase tracking-tighter text-[10px]">{matchRec.playstyle || 'Flex'}</div>
+                                </div>
+                                <div className="bg-white/5 rounded p-2 border border-white/5">
+                                  <div className="text-lo-silver/40 uppercase mb-0.5">Tipo de Daño</div>
+                                  <div className={`font-bold text-[10px] ${matchRec.damageType === 'AP' ? 'text-[#00a3db]' : matchRec.damageType === 'AD' ? 'text-[#ff4c4c]' : 'text-lo-silver'}`}>{matchRec.damageType || 'Hybrid'}</div>
+                                </div>
+                                <div className="bg-white/5 rounded p-2 border border-white/5">
+                                  <div className="text-lo-silver/40 uppercase mb-0.5">Dificultad</div>
+                                  <div className="text-lo-silver font-bold text-[10px]">{matchRec.difficulty || 'Media'}</div>
+                                </div>
+                              </div>
+                              <div className="flex flex-col gap-1.5 mt-1.5">
+                                {matchRec.winCondition && (
+                                  <div className="text-[9px] text-lo-silver/80">
+                                    <strong className="text-lo-gold text-[8px] uppercase font-mono tracking-wider block mb-0.5">Condición de Victoria:</strong>
+                                    {matchRec.winCondition}
+                                  </div>
+                                )}
+                                {matchRec.countersWhat && (
+                                  <div className="text-[9px] text-lo-silver/80">
+                                    <strong className="text-[#ff4c4c] text-[8px] uppercase font-mono tracking-wider block mb-0.5">Contención de Amenazas:</strong>
+                                    {matchRec.countersWhat}
+                                  </div>
+                                )}
+                                {matchRec.synergizesWithWord && (
+                                  <div className="text-[9px] text-lo-silver/80">
+                                    <strong className="text-[#00a3db] text-[8px] uppercase font-mono tracking-wider block mb-0.5">Sinergia Directa:</strong>
+                                    {matchRec.synergizesWithWord}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {isPickType && (
+                            <div className="mb-3 text-center md:text-left">
+                              <div className="flex items-center gap-2 mb-1.5 justify-center md:justify-start">
+                                <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold/70">
+                                  Seleccionar Rol Asignado:
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-2 justify-center md:justify-start">
+                                {ROLES.map((role) => {
+                                  const side =
+                                    previewSide === "BLUE"
+                                      ? "bluePicks"
+                                      : "redPicks";
+                                  const isTaken = draft[side].some(
+                                    (p) => p.role === role && p.championId,
+                                  );
+                                  return (
+                                    <button
+                                      key={role}
+                                      onClick={() =>
+                                        setActiveSlot({
+                                          type: "PICK",
+                                          role,
+                                          side: previewSide,
+                                        })
+                                      }
+                                      disabled={isTaken}
+                                      className={`px-3 py-1 rounded-lg text-[9px] font-bold uppercase tracking-widest border transition-all ${
+                                        activeSlot?.type === "PICK" &&
+                                        activeSlot.role === role &&
+                                        activeSlot.side === previewSide
+                                          ? "bg-lo-gold border-lo-gold text-lo-deep shadow-[0_0_10px_rgba(200,170,110,0.5)]"
+                                          : isTaken
+                                            ? "bg-lo-gray/10 border-lo-gray/20 text-lo-gray/40 cursor-not-allowed opacity-30 shadow-none"
+                                            : "bg-white/5 border-white/10 text-lo-silver hover:border-lo-gold/50"
+                                      }`}
+                                    >
+                                      {role}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex flex-col sm:flex-row gap-2.5 justify-center md:justify-start w-full pt-1">
+                            <button
+                              onClick={handleLockIn}
+                              className={`w-full sm:w-auto px-8 py-2.5 lg:px-10 lg:py-3 rounded-xl font-bold uppercase tracking-[0.25em] text-[10px] lg:text-xs transition-all flex items-center justify-center gap-2 group ${
+                                isPickType
+                                  ? "bg-lo-blue text-white hover:bg-[#00b8f5] shadow-[0_0_25px_rgba(0,163,219,0.35)]"
+                                  : "bg-lo-red text-white hover:bg-[#ff7a7a] shadow-[0_0_25px_rgba(238,90,90,0.35)]"
+                              }`}
+                            >
+                              {isPickType ? "LOCK IN" : "BAN"}
+                              <CheckCircle2 className="w-4 h-4 group-hover:scale-110 transition-transform" />
+                            </button>
+                            <button
+                              onClick={() => setPreviewChamp(null)}
+                              className="w-full sm:w-auto px-5 py-2.5 lg:px-6 lg:py-3 bg-lo-gray/20 border border-lo-gray/50 rounded-xl font-bold uppercase tracking-[0.1em] text-[9px] lg:text-xs text-lo-silver hover:bg-lo-gray/40 transition-all font-mono"
+                            >
+                              CANCELAR
+                            </button>
+                            <button
+                              onClick={() => setSelectedCodexChamp(previewChamp)}
+                              className="w-full sm:w-auto px-5 py-2.5 lg:px-6 lg:py-3 bg-lo-gold/10 border border-lo-gold/30 rounded-xl font-bold uppercase tracking-[0.1em] text-[10px] text-lo-gold hover:bg-lo-gold/20 hover:border-lo-gold transition-all flex items-center justify-center gap-1.5 font-mono"
+                              title="Ver habilidades, estadísticas completas y consejos estratégicos"
+                            >
+                              <Info className="w-3.5 h-3.5" />
+                              VER CÓDEX
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {!evaluation && !evaluating && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.98 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="flex-1 flex flex-col"
+                  >
+                    <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 mb-4 lg:mb-8 bg-lo-border/50 border border-lo-border p-3 lg:p-4 rounded-xl lg:rounded-2xl items-center backdrop-blur-sm">
+                      <div
+                        className={`w-full lg:w-auto px-4 py-2 lg:px-5 lg:py-3 rounded-lg lg:rounded-xl border flex items-center gap-3 lg:gap-4 shrink-0 shadow-lg ${isBuilderMode ? "border-lo-gold bg-lo-gold/10" : isPlayerTurn ? (isBanPhase ? "border-lo-red bg-lo-red/10" : "border-lo-gold bg-lo-gold/10") : "border-lo-gray/30 bg-lo-deep/80"}`}
+                      >
+                        <Sword
+                          className={`w-4 h-4 lg:w-5 lg:h-5 ${isBuilderMode ? "text-lo-gold" : isPlayerTurn ? (isBanPhase ? "text-lo-red" : "text-lo-gold animate-pulse") : "text-lo-silver opacity-30"}`}
+                        />
+                        <div>
+                          <div className="text-[8px] lg:text-[9px] font-bold uppercase tracking-widest text-lo-silver mb-0.5">
+                            {isBuilderMode
+                              ? "Composición Libre"
+                              : "Fase Táctica"}
+                          </div>
+                          <div
+                            className={`text-[10px] lg:text-sm font-bold uppercase tracking-widest ${isBuilderMode ? "text-lo-gold" : isPlayerTurn ? (isBanPhase ? "text-lo-red" : "text-lo-gold") : "text-lo-beige"}`}
+                          >
+                            {isBuilderMode
+                              ? `COMPOSICIÓN ${draft?.playerSide === "BLUE" ? "AZUL" : "ROJA"}`
+                              : `${currentTurn?.type === "BAN" ? "BAN" : "PICK"} ${currentTurn?.side === "BLUE" ? "AZUL" : "ROJO"}`}
+                          </div>
+                        </div>
+                      </div>
+
+                      {isAiThinking && (
+                        <div className="flex items-center gap-2 px-3 py-1.5 bg-lo-red/5 border border-lo-red/20 rounded-lg shadow-[0_0_15px_rgba(238,90,90,0.1)]">
+                          <div className="w-1.5 h-1.5 bg-lo-red rounded-full animate-pulse shadow-[0_0_5px_#ee5a5a]" />
+                          <span className="text-[9px] font-bold uppercase tracking-widest text-lo-red italic">
+                            Rival pensando...
+                          </span>
+                        </div>
+                      )}
+
+                      {isPlayerTurn && !evaluating && !isAiThinking && (
+                        <div className="flex items-center gap-2 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-lg shadow-[0_0_10px_rgba(200,170,110,0.2)]">
+                          <div className="w-1.5 h-1.5 bg-lo-gold rounded-full animate-pulse shadow-[0_0_5px_#c8aa6e]" />
+                          <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold">
+                            Tu Turno
+                          </span>
+                        </div>
+                      )}
+
+                      {evaluating && (
+                        <div className="flex items-center gap-2 px-3 py-1.5 bg-lo-gold/5 border border-lo-gold/20 rounded-lg">
+                          <div className="w-1.5 h-1.5 bg-lo-gold rounded-full animate-spin" />
+                          <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold italic">
+                            Analizando Estrategia...
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="relative flex-1 w-full">
+                        <Search className="absolute left-3 lg:left-4 top-1/2 -translate-y-1/2 w-3 h-3 lg:w-4 lg:h-4 text-lo-silver" />
+                        <input
+                          type="text"
+                          placeholder="Buscar campeón..."
+                          value={searchTerm}
+                          onChange={(e) => setSearchTerm(e.target.value)}
+                          disabled={!isPlayerTurn && !isBuilderMode}
+                          className="w-full bg-lo-deep/60 border border-lo-gray/50 rounded-lg lg:rounded-xl py-2 lg:py-3.5 pl-10 lg:pl-12 pr-4 text-[10px] lg:text-sm focus:outline-none focus:ring-2 focus:ring-lo-gold/50 transition-all font-mono placeholder:opacity-30"
+                        />
+                      </div>
+
+                      <button
+                        onClick={() =>
+                          setShowSynergyOverlay(!showSynergyOverlay)
+                        }
+                        disabled={teammateIds.length === 0}
+                        title={
+                          teammateIds.length === 0
+                            ? "Selecciona al menos un compañero para ver mapa de sinergias"
+                            : "Resaltar sinergias directas"
+                        }
+                        className={`flex items-center gap-2 px-4 py-2 lg:py-3.5 rounded-lg lg:rounded-xl border text-[9px] lg:text-xs font-bold uppercase tracking-[0.15em] transition-all shadow-md shrink-0 cursor-pointer ${
+                          showSynergyOverlay && teammateIds.length > 0
+                            ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_15px_rgba(200,170,110,0.35)] font-black"
+                            : teammateIds.length === 0
+                              ? "opacity-40 border-lo-gray/20 text-lo-silver/40 cursor-not-allowed bg-transparent"
+                              : "bg-lo-deep/40 border-lo-gray/50 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
+                        }`}
+                      >
+                        <Sparkles
+                          className={`w-3.5 h-3.5 ${showSynergyOverlay && teammateIds.length > 0 ? "animate-pulse text-lo-gold" : "text-lo-silver/60"}`}
+                        />
+                        <span>Mapa de Sinergias</span>
+                      </button>
+                    </div>
+
+                    {/* AI Strategic Counsel Panel */}
+                    {(isPlayerTurn || (isBuilderMode && activeSlot)) && (
+                      <div
+                        id="ai-strategic-counsel"
+                        className="mb-6 p-4 rounded-xl bg-lo-border/30 border border-lo-gold/25 shadow-xl relative overflow-hidden backdrop-blur-md"
+                      >
+                        <div className="absolute top-0 right-0 w-32 h-32 bg-radial from-lo-gold/5 via-transparent to-transparent opacity-40 pointer-events-none" />
+
+                        <div className="flex items-center justify-between mb-3">
+                          <div className="flex items-center gap-2">
+                            <Sparkles className="w-4 h-4 text-lo-gold" />
+                            <h4 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold">
+                              {activeSlot?.type === "BAN"
+                                ? "Bans Recomendados: Amenazas Clave"
+                                : "Consejo de Draft: Opciones Óptimas"}
+                            </h4>
+                          </div>
+                          {fetchingRecommendations && (
+                            <span className="text-[8px] uppercase tracking-widest font-mono text-lo-gold/70 animate-pulse">
+                              Analizando contexto del draft...
+                            </span>
+                          )}
+                        </div>
+
+                        {fetchingRecommendations ? (
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            {[1, 2, 3].map((n) => (
+                              <div
+                                key={n}
+                                className="bg-white/5 border border-white/10 rounded-xl p-2.5 animate-pulse flex items-center gap-3"
+                              >
+                                <div className="w-10 h-10 rounded-lg bg-white/10 shrink-0" />
+                                <div className="space-y-1.5 flex-1 select-none">
+                                  <div className="h-3 w-1/2 bg-white/10 rounded" />
+                                  <div className="h-2.5 w-5/6 bg-white/5 rounded" />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : builderRecommendations &&
+                          builderRecommendations.length > 0 ? (
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            {builderRecommendations.map(
+                              (rec: any, i: number) => {
+                                const champIdStr = (
+                                  rec?.championId || ""
+                                ).toLowerCase();
+                                if (!champIdStr) return null;
+                                const champ = champions.find((c) => {
+                                  const cId = (c?.id || "").toLowerCase();
+                                  const cName = (c?.name || "").toLowerCase();
+                                  return (
+                                    cId === champIdStr || cName === champIdStr
+                                  );
+                                });
+                                if (!champ) return null;
+                                return (
+                                  <button
+                                    key={i}
+                                    onClick={() => setPreviewChamp(champ)}
+                                    className="bg-white/5 border border-white/10 hover:border-lo-gold/40 hover:bg-lo-gold/5 transition-all text-left p-2.5 rounded-xl flex items-start gap-3 group relative overflow-hidden cursor-pointer"
+                                  >
+                                    <div className="relative shrink-0 mt-0.5">
+                                      <img
+                                        src={getChampIconUrl(champ.id)}
+                                        className="w-11 h-11 rounded-lg border border-white/10 group-hover:scale-105 transition-transform object-cover"
+                                      />
+                                      {rec.tier && (
+                                        <div className="absolute -top-1.5 -left-1.5 bg-lo-gold text-lo-deep font-mono font-bold text-[8px] px-1 rounded-md border border-lo-gold shadow-md">
+                                          {rec.tier}
+                                        </div>
+                                      )}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center justify-between gap-1 mb-0.5">
+                                        <span className="text-[10px] font-bold text-lo-gold uppercase tracking-tighter truncate block">
+                                          {champ.name}
+                                        </span>
+                                        {rec.damageType && (
+                                          <span className={`text-[7px] px-1 font-mono rounded font-bold uppercase ${rec.damageType === 'AP' ? 'bg-lo-blue/25 text-[#00a3db]' : rec.damageType === 'AD' ? 'bg-lo-red/25 text-[#ff4c4c]' : 'bg-lo-silver/25 text-lo-silver'}`}>
+                                            {rec.damageType}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="text-[8px] text-lo-silver/70 tracking-normal line-clamp-2 leading-tight block font-serif italic mb-1">
+                                        {rec.reasoning}
+                                      </span>
+                                      <div className="flex flex-wrap gap-1">
+                                        {rec.playstyle && (
+                                          <span className="text-[7px] font-mono text-lo-silver/40 px-1 py-0.2 rounded border border-white/5 lowercase">
+                                            #{rec.playstyle}
+                                          </span>
+                                        )}
+                                        {rec.difficulty && (
+                                          <span className="text-[7px] font-mono text-lo-silver/40 px-1 py-0.2 rounded border border-white/5">
+                                            Dif: {rec.difficulty}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <div className="absolute top-1 right-2 w-1.5 h-1.5 rounded-full bg-lo-gold opacity-40 group-hover:scale-150 transition-all" />
+                                  </button>
+                                );
+                              },
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-[9px] text-lo-silver/40 font-mono italic">
+                            Esperando fase de draft o selección para sugerencias tácticas.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-col gap-3 mb-6">
+                      {/* Lane / Role Filter Row */}
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/40 shrink-0 select-none mr-2">
+                          Líneas:
+                        </span>
+                        {["all", "TOP", "JUNGLE", "MID", "ADC", "SUPPORT"].map(
+                          (role) => (
+                            <button
+                              key={role}
+                              onClick={() => setActiveRoleFilter(role as any)}
+                              className={`px-3 py-1.5 rounded-md text-[8px] font-bold uppercase tracking-[0.15em] transition-all whitespace-nowrap border ${
+                                activeRoleFilter === role
+                                  ? "bg-lo-blue/20 border-lo-blue text-[#00a3db] shadow-[0_0_12px_rgba(0,163,219,0.25)]"
+                                  : "bg-transparent border-lo-gray/20 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
+                              }`}
+                            >
+                              {role === "all" ? "Todas" : role}
+                            </button>
+                          ),
+                        )}
+                      </div>
+
+                      {/* Class / Type Tag Filter Row */}
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/40 shrink-0 select-none mr-2">
+                          Clases:
+                        </span>
+                        {[
+                          { id: "all", label: "Todas" },
+                          { id: "tank", label: "Tanque" },
+                          { id: "mage", label: "Mago" },
+                          { id: "assassin", label: "Asesino" },
+                          { id: "marksman", label: "Tirador" },
+                          { id: "support", label: "Soporte" },
+                          { id: "fighter", label: "Luchador" },
+                        ].map((tab) => (
+                          <button
+                            key={tab.id}
+                            onClick={() => setActiveTab(tab.id as any)}
+                            className={`px-3 py-1.5 rounded-md text-[8px] font-bold uppercase tracking-[0.15em] transition-all whitespace-nowrap border ${
+                              activeTab === tab.id
+                                ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_12px_rgba(200,170,110,0.25)]"
+                                : "bg-transparent border-lo-gray/20 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-3">
+                      {filteredChampions.length === 0 ? (
+                        <div className="col-span-full py-10 text-center">
+                          <p className="text-lo-silver text-sm italic">
+                            No hay campeones que coincidan con la búsqueda.
+                          </p>
+                          <button
+                            onClick={() => {
+                              setSearchTerm("");
+                              setActiveTab("all");
+                              setActiveRoleFilter("all");
+                            }}
+                            className="mt-4 text-lo-gold text-[10px] font-bold uppercase tracking-widest underline underline-offset-4"
+                          >
+                            Restablecer Filtros
+                          </button>
+                        </div>
+                      ) : (
+                        filteredChampions.map((champ) => {
+                          const isBanned =
+                            (draft?.blueBans || []).includes(champ.id) ||
+                            (draft?.redBans || []).includes(champ.id);
+                          const isPicked =
+                            (draft?.bluePicks || []).some(
+                              (p) => p && p.championId === champ.id,
+                            ) ||
+                            (draft?.redPicks || []).some(
+                              (p) => p && p.championId === champ.id,
+                            );
+                          const isDisabled =
+                            (!isPlayerTurn && !isBuilderMode) ||
+                            isBanned ||
+                            isPicked;
+
+                          const hasGridSynergy =
+                            showSynergyOverlay && gridChampSynergies[champ.id];
+
+                          return (
+                            <div
+                              key={champ.id}
+                              onClick={() => !isDisabled && handleChampClick(champ)}
+                              className={`group relative aspect-square rounded-lg overflow-hidden border-2 transition-all duration-300 ${
+                                isDisabled
+                                  ? "opacity-40 grayscale-[0.8] border-transparent cursor-not-allowed"
+                                  : previewChamp?.id === champ.id
+                                    ? "border-lo-gold scale-110 z-10 shadow-[0_0_25px_rgba(200,170,110,0.6)] cursor-pointer"
+                                    : hasGridSynergy
+                                      ? "border-lo-gold scale-[1.02] shadow-[0_0_15px_rgba(200,170,110,0.5)] z-10 cursor-pointer"
+                                      : "border-lo-gray/40 hover:border-lo-silver hover:scale-105 shadow-md cursor-pointer"
+                              }`}
+                            >
+                              {champ.image && (
+                                <img
+                                  src={champ.image}
+                                  alt={champ.name}
+                                  className="w-full h-full object-cover pointer-events-none"
+                                />
+                              )}
+
+                              {/* Hover over-layer absolute info click icon */}
+                              {!isDisabled && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedCodexChamp(champ);
+                                  }}
+                                  className="absolute top-1.5 left-1.5 z-40 bg-lo-deep/90 border border-lo-gold/30 hover:border-lo-gold hover:bg-lo-gold hover:text-lo-deep text-lo-gold p-1.5 rounded-md transition-all opacity-0 group-hover:opacity-100 shadow-md"
+                                  title={`Ver ficha de ${champ.name} en el Códice`}
+                                >
+                                  <Info className="w-3 h-3" />
+                                </button>
+                              )}
+
+                              {/* Synergy indicator sparkle badge */}
+                              {hasGridSynergy && (
+                                <div className="absolute top-1 right-1 z-10 bg-lo-gold text-lo-deep p-0.5 rounded-full shadow-[0_0_8px_#c8aa6e]">
+                                  <Sparkles className="w-2.5 h-2.5 animate-pulse" />
+                                </div>
+                              )}
+
+                              <div className="absolute inset-0 bg-gradient-to-t from-lo-deep/95 via-lo-deep/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-2 pb-1.5 backdrop-blur-[1px]">
+                                <span className="text-[8px] font-bold uppercase truncate w-full text-center text-lo-gold mb-0.5">
+                                  {champ.name}
+                                </span>
+
+                                {hasGridSynergy ? (
+                                  <div className="text-center">
+                                    <span className="text-[6.5px] font-bold text-lo-gold block tracking-wider animate-pulse mb-0.5">
+                                      SINERGIA
+                                    </span>
+                                    <div className="text-[6px] leading-tight text-lo-silver font-serif italic line-clamp-2">
+                                      Combina con{" "}
+                                      {gridChampSynergies[champ.id]
+                                        .map((s) => s.teammate.name)
+                                        .join(", ")}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex justify-center gap-2 opacity-80">
+                                    <span className="text-[6px] font-bold text-green-400">
+                                      {champ.winRate}% WR
+                                    </span>
+                                    <span className="text-[6px] font-bold text-lo-silver">
+                                      {champ.pickRate}% PR
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+
+                {evaluating && (
+                  <div className="flex-1 flex flex-col items-center justify-center">
+                    <motion.div
+                      animate={{ rotate: 360, scale: [1, 1.2, 1] }}
+                      transition={{ duration: 3, repeat: Infinity }}
+                      className="w-32 h-32 relative flex items-center justify-center p-8 bg-lo-gold/10 border border-lo-gold/30 rounded-full mb-8 shadow-[0_0_50px_rgba(200,170,110,0.2)]"
+                    >
+                      <Brain className="w-16 h-16 text-lo-gold" />
+                    </motion.div>
+                    <div className="text-center">
+                      <h3 className="text-2xl font-serif italic text-lo-gold mb-3">
+                        Evaluación Táctica de IA
+                      </h3>
+                      <p className="text-lo-silver font-mono text-xs tracking-[0.3em] uppercase">
+                        Calculando Probabilidad Táctica...
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {evaluation && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 30 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="max-w-5xl mx-auto w-full space-y-10 pb-20"
+                  >
+                    <div className="bg-lo-border/90 border-2 border-lo-gold/30 p-6 lg:p-10 rounded-3xl lg:rounded-[2.5rem] relative overflow-hidden backdrop-blur-2xl shadow-2xl">
+                      <div className="flex flex-col md:flex-row gap-6 lg:gap-12 items-start relative z-10">
+                        <div className="flex flex-col items-center gap-6 shrink-0 w-full md:w-auto">
+                          <div className="relative w-32 h-32 lg:w-48 lg:h-48 flex items-center justify-center scale-100 lg:scale-110">
+                            <svg className="w-full h-full transform -rotate-90">
+                              <circle
+                                cx="64"
+                                cy="64"
+                                r="60"
+                                stroke="currentColor"
+                                strokeWidth="6"
+                                fill="transparent"
+                                className="text-lo-deep/50 lg:hidden"
+                              />
+                              <circle
+                                cx="96"
+                                cy="96"
+                                r="90"
+                                stroke="currentColor"
+                                strokeWidth="10"
+                                fill="transparent"
+                                className="text-lo-deep/50 hidden lg:block"
+                              />
+
+                              <circle
+                                cx="64"
+                                cy="64"
+                                r="60"
+                                stroke="currentColor"
+                                strokeWidth="6"
+                                fill="transparent"
+                                strokeDasharray={377}
+                                strokeDashoffset={
+                                  evaluation.isUnavailable
+                                    ? 377
+                                    : 377 -
+                                      (377 *
+                                        (debateResponse?.finalScore ??
+                                          evaluation.score)) /
+                                        100
+                                }
+                                className={`${evaluation.isUnavailable ? "text-lo-silver/30" : (debateResponse?.finalScore ?? evaluation.score) > 75 ? "text-green-500" : (debateResponse?.finalScore ?? evaluation.score) > 50 ? "text-lo-gold" : "text-lo-red"} transition-all duration-1000 shadow-[0_0_10px_currentColor] lg:hidden`}
+                              />
+                              <circle
+                                cx="96"
+                                cy="96"
+                                r="90"
+                                stroke="currentColor"
+                                strokeWidth="10"
+                                fill="transparent"
+                                strokeDasharray={565}
+                                strokeDashoffset={
+                                  evaluation.isUnavailable
+                                    ? 565
+                                    : 565 -
+                                      (565 *
+                                        (debateResponse?.finalScore ??
+                                          evaluation.score)) /
+                                        100
+                                }
+                                className={`${evaluation.isUnavailable ? "text-lo-silver/30" : (debateResponse?.finalScore ?? evaluation.score) > 75 ? "text-green-500" : (debateResponse?.finalScore ?? evaluation.score) > 50 ? "text-lo-gold" : "text-lo-red"} transition-all duration-1000 shadow-[0_0_10px_currentColor] hidden lg:block`}
+                              />
+                            </svg>
+                            <div className="absolute flex flex-col items-center">
+                              <span className="text-4xl lg:text-6xl font-bold font-mono tracking-tighter italic">
+                                {evaluation.isUnavailable ? "N/A" : (debateResponse?.finalScore ?? evaluation.score)}
+                              </span>
+                              <span className="text-[8px] lg:text-[10px] font-bold uppercase tracking-[0.4em] text-lo-silver mt-[-5px]">
+                                {evaluation.isUnavailable ? "Offline" : "OVERALL PICK VALUE"}
+                              </span>
+                            </div>
+                          </div>
+
+                          {selectedChamp && (
+                            <div className="text-center">
+                              <div className="w-24 h-24 rounded-2xl overflow-hidden border-2 border-lo-gold/30 mb-3 mx-auto">
+                                <img
+                                  src={getChampIconUrl(selectedChamp.id)}
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                              <h4 className="text-lg font-serif italic text-lo-gold">
+                                {selectedChamp.name}
+                              </h4>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex-1 space-y-6">
+                          <div className="flex flex-col sm:flex-row items-center gap-4">
+                            <div className={`px-4 py-1.5 text-lo-deep text-[10px] font-bold uppercase tracking-[0.3em] rounded-lg ${
+                              evaluation.isUnavailable ? "bg-lo-silver text-lo-deep" : "bg-lo-gold text-lo-deep"
+                            }`}>
+                              {evaluation.isUnavailable ? "Evaluation Offline" : "Tactical Analysis"}
+                            </div>
+                            {debateResponse && (
+                              <div
+                                className={`px-4 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-[0.2em] border ${debateResponse.agreesWithUser ? "bg-green-500/10 border-green-500/30 text-green-400" : "bg-lo-red/10 border-lo-red/30 text-lo-red"}`}
+                              >
+                                Debate Result:{" "}
+                                {debateResponse.agreesWithUser
+                                  ? "Opinion Respected"
+                                  : "Verdict Maintained"}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Dual-Dimension Strategic Evaluation Panels: Lane Value vs Composition Value */}
+                          {!evaluation.isUnavailable && (typeof evaluation.laneValue === "number" || typeof evaluation.compositionValue === "number") && (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {/* Lane Value Dimension */}
+                              <div className="p-4 rounded-2xl bg-lo-deep/60 border border-lo-gray/30 space-y-2 relative overflow-hidden">
+                                <div className="flex items-center justify-between">
+                                  <div className="flex items-center gap-2">
+                                    <Swords className="w-4 h-4 text-amber-400" />
+                                    <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400 font-mono">
+                                      LANE VALUE
+                                    </span>
+                                  </div>
+                                  <span className={`text-base font-bold font-mono px-2.5 py-0.5 rounded-md border ${
+                                    (evaluation.laneValue ?? 0) >= 73
+                                      ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/30"
+                                      : (evaluation.laneValue ?? 0) >= 56
+                                      ? "text-amber-400 bg-amber-500/10 border-amber-500/30"
+                                      : "text-rose-400 bg-rose-500/10 border-rose-500/30"
+                                  }`}>
+                                    {evaluation.laneValue ?? "—"}/100
+                                  </span>
+                                </div>
+                                <p className="text-[9px] uppercase tracking-wider text-lo-silver/60 font-mono">
+                                  Direct Matchup & Early Laning Phase
+                                </p>
+                                {evaluation.laneAnalysis && (
+                                  <p className="text-xs text-lo-beige/90 leading-relaxed font-serif italic pt-1">
+                                    {evaluation.laneAnalysis}
+                                  </p>
+                                )}
+                              </div>
+
+                              {/* Composition Value Dimension */}
+                              <div className="p-4 rounded-2xl bg-lo-deep/60 border border-lo-gray/30 space-y-2 relative overflow-hidden">
+                                <div className="flex items-center justify-between">
+                                  <div className="flex items-center gap-2">
+                                    <Shield className="w-4 h-4 text-cyan-400" />
+                                    <span className="text-[10px] font-bold uppercase tracking-widest text-cyan-400 font-mono">
+                                      COMPOSITION VALUE
+                                    </span>
+                                  </div>
+                                  <span className={`text-base font-bold font-mono px-2.5 py-0.5 rounded-md border ${
+                                    (evaluation.compositionValue ?? 0) >= 73
+                                      ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/30"
+                                      : (evaluation.compositionValue ?? 0) >= 56
+                                      ? "text-cyan-400 bg-cyan-500/10 border-cyan-500/30"
+                                      : "text-rose-400 bg-rose-500/10 border-rose-500/30"
+                                  }`}>
+                                    {evaluation.compositionValue ?? "—"}/100
+                                  </span>
+                                </div>
+                                <p className="text-[9px] uppercase tracking-wider text-lo-silver/60 font-mono">
+                                  5v5 Synergies & Match Win Conditions
+                                </p>
+                                {evaluation.compositionAnalysis && (
+                                  <p className="text-xs text-lo-beige/90 leading-relaxed font-serif italic pt-1">
+                                    {evaluation.compositionAnalysis}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {evaluation.isUnavailable ? (
+                            <div className="p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-left space-y-3">
+                              <div className="flex items-center gap-2 text-amber-400 font-mono font-bold uppercase tracking-wider text-xs">
+                                <AlertTriangle className="w-4 h-4 shrink-0" />
+                                Evaluación no disponible temporalmente
+                              </div>
+                              <p className="text-xs lg:text-sm text-lo-beige/90 leading-relaxed font-sans not-italic">
+                                El motor de análisis estratégico no pudo evaluar esta decisión debido a una indisponibilidad temporal del servicio.
+                                Esto <span className="text-amber-300 font-semibold">no representa una mala jugada ni una calificación de error</span>.
+                                Esta decisión <span className="text-amber-300 font-semibold">no fue registrada como BLUNDER ni afectará tus estadísticas de progreso</span>.
+                              </p>
+                              {evaluation.explanation && (
+                                <p className="text-xs text-lo-silver/70 font-mono italic">
+                                  {evaluation.explanation}
+                                </p>
+                              )}
+                              <div className="pt-1">
+                                <button
+                                  type="button"
+                                  onClick={handleRetryEvaluation}
+                                  disabled={evaluating}
+                                  className="px-4 py-2.5 bg-lo-gold text-lo-deep font-bold uppercase tracking-wider text-[11px] rounded-xl hover:bg-white transition-all flex items-center gap-2 disabled:opacity-50"
+                                >
+                                  <RotateCcw className={`w-3.5 h-3.5 ${evaluating ? "animate-spin" : ""}`} />
+                                  {evaluating ? "Reintentando..." : "Reintentar Evaluación"}
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="prose prose-invert max-w-none text-lo-beige/90 text-sm lg:text-lg leading-relaxed font-serif italic space-y-4 whitespace-pre-line text-center lg:text-left">
+                              {debateResponse ? (
+                                debateResponse.aiVerdict
+                              ) : (
+                                <div className="space-y-4 not-prose">
+                                  {evaluation.overallAnalysis && (
+                                    <div className="p-4 rounded-xl bg-lo-gold/5 border border-lo-gold/20 text-xs lg:text-sm font-sans not-italic text-lo-beige/90 space-y-1.5 text-left">
+                                      <div className="text-[10px] font-bold uppercase tracking-widest text-lo-gold font-mono">
+                                        OVERALL STRATEGIC SYNTHESIS
+                                      </div>
+                                      <p className="leading-relaxed">{evaluation.overallAnalysis}</p>
+                                    </div>
+                                  )}
+                                  <div className="text-sm lg:text-base leading-relaxed font-serif italic text-lo-beige/90 text-left">
+                                    {evaluation.explanation}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Debate System */}
+                          {!debateResponse && !evaluation.isUnavailable && (
+                            <div className="mt-10 pt-8 border-t border-white/5 space-y-4">
+                              <div className="flex items-center gap-3">
+                                <Brain className="w-4 h-4 text-lo-gold" />
+                                <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-lo-gold">
+                                  Disagree with this analysis? Defend your
+                                  strategy.
+                                </span>
+                              </div>
+                              <div className="flex gap-4">
+                                <textarea
+                                  value={debateText}
+                                  onChange={(e) =>
+                                    setDebateText(e.target.value)
+                                  }
+                                  placeholder="Explain your tactical reasoning (e.g., 'This allows for a better 1-3-1 split during mid-game'...)"
+                                  className="flex-1 bg-white/5 border border-white/10 rounded-xl p-4 text-sm focus:outline-none focus:ring-1 focus:ring-lo-gold/50 transition-all min-h-[100px] font-serif"
+                                />
+                                <button
+                                  onClick={handleDebateSubmit}
+                                  disabled={!debateText || isDebating}
+                                  className="self-end px-6 py-4 bg-lo-border border border-lo-gold/30 rounded-xl text-xs font-bold uppercase tracking-widest hover:bg-lo-gold/10 disabled:opacity-30 disabled:grayscale transition-all h-full"
+                                >
+                                  {isDebating ? "COACHING..." : "DEBATE"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                      <AnalysisPanel
+                        title="Strategic Strengths"
+                        items={evaluation.pros}
+                        icon={
+                          <CheckCircle2 className="w-5 h-5 text-green-500" />
+                        }
+                        color="green"
+                      />
+                      <AnalysisPanel
+                        title="Critical Vulnerabilities"
+                        items={evaluation.cons}
+                        icon={<XCircle className="w-5 h-5 text-lo-red" />}
+                        color="red"
+                      />
+                    </div>
+
+                    {/* Pedagogical Principle & Learning Insight */}
+                    {evaluation.insight && (
+                      <DecisionInsightCard insight={evaluation.insight} />
+                    )}
+
+                    <div className="bg-lo-gold/5 border border-lo-gold/20 p-6 lg:p-10 rounded-3xl lg:rounded-[2.5rem] space-y-8">
+                      <div className="flex items-center gap-4">
+                        <Zap className="w-6 h-6 text-lo-gold" />
+                        <h4 className="text-xs lg:text-sm font-bold uppercase tracking-[0.3em] text-lo-gold underline decoration-lo-gold/30 underline-offset-8">
+                          High-Level Execution Protocol
+                        </h4>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                        {evaluation.tacticalTips.map((tip, i) => (
+                          <div key={i} className="flex flex-col gap-4">
+                            <div className="flex items-center justify-center w-10 h-10 rounded-full bg-lo-gold/10 border border-lo-gold/40 text-lo-gold font-mono text-sm font-bold shrink-0">
+                              {i + 1}
+                            </div>
+                            <p className="text-xs lg:text-sm text-lo-beige/80 leading-relaxed font-serif italic">
+                              {tip}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col md:flex-row gap-8 items-center bg-lo-border/30 p-6 lg:p-10 rounded-3xl lg:rounded-[2.5rem] border border-white/5">
+                      {evaluation.alternativeSuggestions && evaluation.alternativeSuggestions.length > 0 && (
+                        <div className="flex-1 w-full space-y-4">
+                          <div className="flex items-center gap-3 mb-2">
+                            <Sword className="w-4 h-4 text-lo-gold" />
+                            <div className="text-[10px] font-bold uppercase tracking-widest text-lo-gold">
+                              Alternativas Tácticas
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-3">
+                            {evaluation.alternativeSuggestions.map((alt, i) => (
+                              <div
+                                key={i}
+                                className="px-5 py-2.5 bg-lo-deep/60 border border-lo-gold/30 rounded-xl text-xs font-bold text-lo-gold uppercase tracking-widest hover:border-lo-gold shadow-lg transition-all cursor-default"
+                              >
+                                {alt}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {scenario ? (
+                        <div className="flex flex-wrap gap-3 w-full md:w-auto items-center">
+                          {evaluation.isUnavailable && (
+                            <button
+                              onClick={handleRetryEvaluation}
+                              disabled={evaluating}
+                              className="px-5 py-5 bg-amber-500/20 border border-amber-500/50 text-amber-300 font-bold uppercase tracking-[0.2em] text-xs rounded-2xl hover:bg-amber-500/30 active:scale-95 transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
+                            >
+                              <RotateCcw className={`w-4 h-4 ${evaluating ? "animate-spin" : ""}`} />
+                              REINTENTAR EVALUACIÓN
+                            </button>
+                          )}
+                          <button
+                            id="retry-scenario-decision-btn"
+                            onClick={handleRetryDilemma}
+                            className="px-5 py-5 bg-lo-blue/10 border border-lo-blue/40 text-[#00a3db] font-bold uppercase tracking-[0.2em] text-xs rounded-2xl hover:bg-lo-blue/20 active:scale-95 transition-all shadow-lg flex items-center justify-center gap-2"
+                            title="Probar otra selección para este mismo dilema táctico"
+                          >
+                            <RotateCcw className="w-4 h-4" />
+                            REINTENTAR DECISIÓN
+                          </button>
+                          <button
+                            onClick={handleNewScenarioFromEvaluation}
+                            className="px-6 py-5 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.25em] text-xs rounded-2xl hover:bg-white hover:scale-[1.02] active:scale-95 transition-all shadow-xl flex items-center justify-center gap-2 group"
+                          >
+                            <Sparkles className="w-4 h-4" />
+                            NUEVO ESCENARIO
+                            <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                          </button>
+                          <button
+                            onClick={handleInspectScenarioBoard}
+                            className="px-5 py-5 bg-white/5 border border-lo-gold/40 text-lo-gold font-bold uppercase tracking-[0.2em] text-xs rounded-2xl hover:bg-lo-gold/10 hover:border-lo-gold active:scale-95 transition-all shadow-lg flex items-center justify-center gap-2"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            VER TABLERO
+                          </button>
+                          <button
+                            onClick={() => {
+                              setEvaluation(null);
+                              setSelectedChamp(null);
+                              setShowLobby(true);
+                            }}
+                            className="px-4 py-5 bg-white/5 border border-white/10 text-lo-silver font-bold uppercase tracking-widest text-[10px] rounded-2xl hover:bg-white/10 hover:text-white transition-all"
+                          >
+                            SALA PRINCIPAL
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+                          {evaluation.isUnavailable && (
+                            <button
+                              onClick={handleRetryEvaluation}
+                              disabled={evaluating}
+                              className="px-6 py-5 bg-amber-500/20 border border-amber-500/50 text-amber-300 font-bold uppercase tracking-[0.2em] text-xs rounded-2xl hover:bg-amber-500/30 active:scale-95 transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
+                            >
+                              <RotateCcw className={`w-4 h-4 ${evaluating ? "animate-spin" : ""}`} />
+                              REINTENTAR EVALUACIÓN
+                            </button>
+                          )}
+                          <button
+                            onClick={proceedAfterEvaluation}
+                            className={`w-full ${evaluation.alternativeSuggestions && evaluation.alternativeSuggestions.length > 0 ? "md:w-80" : "w-full"} py-8 bg-lo-gold text-lo-deep font-bold uppercase tracking-[0.4em] text-sm rounded-3xl hover:bg-lo-beige hover:scale-[1.02] active:scale-95 transition-all shadow-2xl flex items-center justify-center gap-4 group`}
+                          >
+                            CONTINUAR DRAFT
+                            <ChevronRight className="w-6 h-6 group-hover:translate-x-2 transition-transform" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </div>
+            </section>
+
+            <aside className="hidden lg:flex w-64 bg-lo-deep flex-col p-4 h-full border-l border-lo-border/50 shrink-0 overflow-hidden">
+              <div className="flex items-center justify-between lg:justify-start gap-2 mb-2 shrink-0">
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-lo-red shadow-[0_0_8px_#ee5a5a]" />
+                  <h3 className="text-lo-red text-[10px] font-bold uppercase tracking-widest">
+                    Lado Rojo
+                  </h3>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 flex-1 min-h-0">
+                {getOrderedPicks(draft?.redPicks || []).map((slot, i) => (
+                  <div key={i} className="flex-1 min-h-0">
+                    <DraftCard
+                      slot={slot}
+                      side="red"
+                      champions={champions}
+                      isThinking={
+                        isAiThinking &&
+                        currentTurn?.side === "RED" &&
+                        !slot.championId
+                      }
+                      isActive={
+                        activeSlot?.type === "PICK" &&
+                        activeSlot.role === slot.role &&
+                        activeSlot.side === "RED"
+                      }
+                      previewChamp={previewChamp || undefined}
+                      isDraftComplete={isDraftComplete}
+                      index={i}
+                      playerSide={draft?.playerSide || "BLUE"}
+                      isBuilderMode={isBuilderMode}
+                      onClear={() =>
+                        handleClearSlot("RED", slot.role as Role)
+                      }
+                      onRoleSwap={(newRole) =>
+                        swapChampionRole(
+                          "RED",
+                          (draft?.redPicks || []).findIndex(
+                            (p) => p.role === slot.role,
+                          ),
+                          newRole,
+                        )
+                      }
+                      onClick={() => {
+                        if (isBuilderMode) {
+                          setDraft((prev) =>
+                            prev
+                              ? { ...prev, playerSide: "RED" as Side }
+                              : null,
+                          );
+                          setActiveSlot({
+                            type: "PICK",
+                            role: slot.role as Role,
+                            side: "RED",
+                          });
+                        } else if (
+                          draft.playerSide === "RED" &&
+                          !slot.championId
+                        ) {
+                          setActiveSlot({
+                            type: "PICK",
+                            role: slot.role as Role,
+                            side: "RED",
+                          });
+                        }
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </aside>
+          </>
+        )}
+      </main>
+
+      {/* Settings Modal */}
+      {showConfig && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <motion.div
+            initial={{ scale: 0.95, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="w-full max-w-2xl bg-lo-deep border border-lo-gold/30 p-6 rounded-2xl shadow-2xl overflow-y-auto max-h-[90vh]"
+          >
+            <div className="flex items-center justify-between mb-6 border-b border-lo-gold/20 pb-4">
+              <div className="flex items-center gap-2">
+                <Settings className="w-5 h-5 text-lo-gold" />
+                <h2 className="text-xl font-serif text-lo-gold italic">
+                  Tactical Preferences
+                </h2>
+              </div>
+              <button
+                onClick={() => setShowConfig(false)}
+                className="p-1 hover:bg-white/10 rounded-full transition-colors"
+              >
+                <X className="w-6 h-6 text-lo-silver" />
+              </button>
+            </div>
+
+            <div className="space-y-8">
+              {/* Preferred Roles */}
+              <div>
+                <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
+                  <Sword className="w-3 h-3" /> Preferred Role Specialization
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  {ROLES.map((role) => (
+                    <button
+                      key={role}
+                      onClick={() => {
+                        const next = userSettings.preferredRoles.includes(role)
+                          ? userSettings.preferredRoles.filter(
+                              (r) => r !== role,
+                            )
+                          : [...userSettings.preferredRoles, role];
+                        setUserSettings({
+                          ...userSettings,
+                          preferredRoles: next,
+                        });
+                      }}
+                      className={`px-4 py-2 rounded-lg text-[10px] font-bold uppercase tracking-widest border transition-all ${
+                        userSettings.preferredRoles.includes(role)
+                          ? "bg-lo-blue border-lo-blue text-white shadow-[0_0_15px_rgba(0,163,219,0.3)]"
+                          : "bg-white/5 border-white/10 text-lo-silver hover:border-lo-blue/30"
+                      }`}
+                    >
+                      {role}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[9px] text-lo-silver/50 mt-2 italic">
+                  The AI Strategy Engine will prioritize these roles in its
+                  tactical derivations.
+                </p>
+              </div>
+
+              {/* Comfort Champions */}
+              <div>
+                <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
+                  <Star className="w-3 h-3" /> Primary Comfort Pool
+                </h3>
+                <div className="flex flex-wrap gap-2 p-3 bg-white/5 border border-white/10 rounded-xl min-h-[60px] mb-3">
+                  {userSettings.comfortChampions.map((champId) => (
+                    <div
+                      key={champId}
+                      className="flex items-center gap-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded px-2 py-1"
+                    >
+                      <img
+                        src={getChampIconUrl(champId)}
+                        className="w-4 h-4 rounded-sm"
+                      />
+                      <span className="text-[9px] font-bold text-lo-gold">
+                        {champId}
+                      </span>
+                      <button
+                        onClick={() =>
+                          setUserSettings({
+                            ...userSettings,
+                            comfortChampions:
+                              userSettings.comfortChampions.filter(
+                                (c) => c !== champId,
+                              ),
+                          })
+                        }
+                      >
+                        <X className="w-3 h-3 text-lo-gold/50 hover:text-lo-gold" />
+                      </button>
+                    </div>
+                  ))}
+                  {userSettings.comfortChampions.length === 0 && (
+                    <span className="text-[10px] text-lo-silver/30 self-center">
+                      No champions selected...
+                    </span>
+                  )}
+                </div>
+
+                <div className="relative mb-3">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3 h-3 text-lo-silver" />
+                  <input
+                    type="text"
+                    placeholder="Search comfort pool..."
+                    value={configSearchTerm}
+                    onChange={(e) => setConfigSearchTerm(e.target.value)}
+                    className="w-full bg-white/5 border border-white/10 rounded-lg py-2 pl-9 pr-4 text-[10px] focus:outline-none focus:ring-1 focus:ring-lo-gold/50 transition-all font-mono"
+                  />
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 max-h-[200px] overflow-y-auto p-1 custom-scrollbar">
+                  {champions
+                    .filter(
+                      (c) =>
+                        !userSettings.comfortChampions.includes(c.id) &&
+                        c.name
+                          .toLowerCase()
+                          .includes(configSearchTerm.toLowerCase()),
+                    )
+                    .slice(0, 50)
+                    .map((c) => (
+                      <button
+                        key={c.id}
+                        onClick={() => {
+                          setUserSettings({
+                            ...userSettings,
+                            comfortChampions: [
+                              ...userSettings.comfortChampions,
+                              c.id,
+                            ],
+                          });
+                          setConfigSearchTerm("");
+                        }}
+                        className="flex items-center gap-2 p-1.5 bg-white/5 border border-white/5 hover:border-lo-gold/30 rounded text-[9px] text-lo-silver transition-all text-left"
+                      >
+                        <img
+                          src={getChampIconUrl(c.id)}
+                          className="w-5 h-5 rounded-sm"
+                        />
+                        <span className="truncate">{c.name}</span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              {/* Auto Ban Targets */}
+              <div>
+                <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-red/80 mb-3 flex items-center gap-2">
+                  <XCircle className="w-3 h-3" /> Tactical Exclusion List
+                </h3>
+                <div className="flex flex-wrap gap-2 p-3 bg-white/5 border border-white/10 rounded-xl min-h-[60px] mb-3">
+                  {userSettings.autoBanChampions.map((champId) => (
+                    <div
+                      key={champId}
+                      className="flex items-center gap-1.5 bg-lo-red/10 border border-lo-red/30 rounded px-2 py-1"
+                    >
+                      <img
+                        src={getChampIconUrl(champId)}
+                        className="w-4 h-4 rounded-sm"
+                      />
+                      <span className="text-[9px] font-bold text-lo-red">
+                        {champId}
+                      </span>
+                      <button
+                        onClick={() =>
+                          setUserSettings({
+                            ...userSettings,
+                            autoBanChampions:
+                              userSettings.autoBanChampions.filter(
+                                (c) => c !== champId,
+                              ),
+                          })
+                        }
+                      >
+                        <X className="w-3 h-3 text-lo-red/50 hover:text-lo-red" />
+                      </button>
+                    </div>
+                  ))}
+                  {userSettings.autoBanChampions.length === 0 && (
+                    <span className="text-[10px] text-lo-silver/30 self-center">
+                      No champions selected...
+                    </span>
+                  )}
+                </div>
+
+                <div className="relative mb-3">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3 h-3 text-lo-silver" />
+                  <input
+                    type="text"
+                    placeholder="Search ban list..."
+                    value={configSearchTerm}
+                    onChange={(e) => setConfigSearchTerm(e.target.value)}
+                    className="w-full bg-white/5 border border-white/10 rounded-lg py-2 pl-9 pr-4 text-[10px] focus:outline-none focus:ring-1 focus:ring-lo-gold/50 transition-all font-mono"
+                  />
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 max-h-[200px] overflow-y-auto p-1 custom-scrollbar">
+                  {champions
+                    .filter(
+                      (c) =>
+                        !userSettings.autoBanChampions.includes(c.id) &&
+                        c.name
+                          .toLowerCase()
+                          .includes(configSearchTerm.toLowerCase()),
+                    )
+                    .slice(0, 50)
+                    .map((c) => (
+                      <button
+                        key={c.id}
+                        onClick={() => {
+                          setUserSettings({
+                            ...userSettings,
+                            autoBanChampions: [
+                              ...userSettings.autoBanChampions,
+                              c.id,
+                            ],
+                          });
+                          setConfigSearchTerm("");
+                        }}
+                        className="flex items-center gap-2 p-1.5 bg-white/5 border border-white/5 hover:border-lo-red/30 rounded text-[9px] text-lo-silver transition-all text-left"
+                      >
+                        <img
+                          src={getChampIconUrl(c.id)}
+                          className="w-5 h-5 rounded-sm"
+                        />
+                        <span className="truncate">{c.name}</span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-white/5 flex gap-4">
+                <button
+                  onClick={() => setShowConfig(false)}
+                  className="flex-1 py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.2em] text-xs rounded-xl hover:bg-white transition-all shadow-[0_0_30px_rgba(200,170,110,0.2)] active:scale-95"
+                >
+                  Apply Strategic Filters
+                </button>
+                <button
+                  onClick={() => {
+                    setUserSettings({
+                      preferredRoles: [],
+                      comfortChampions: [],
+                      autoBanChampions: [],
+                    });
+                  }}
+                  className="px-6 py-4 border border-lo-silver/20 text-lo-silver font-bold uppercase tracking-widest text-[9px] rounded-xl hover:bg-white/5"
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      )}
+
+      <AnimatePresence>
+        {selectedCodexChamp && (
+          <CodexModal
+            champion={selectedCodexChamp}
+            allChampions={champions}
+            onClose={() => setSelectedCodexChamp(null)}
+            onSelectAsDraft={isBuilderMode ? (c) => handleChampClick(c) : undefined}
+            canDraft={isBuilderMode}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Post-Draft Learning Summary Modal */}
+      <DraftLearningSummaryModal
+        isOpen={showLearningModal}
+        isLoading={isGeneratingSummary}
+        summary={learningSummary}
+        history={userDecisionLogs}
+        onClose={() => setShowLearningModal(false)}
+        onStartNewDraft={() => {
+          setShowLearningModal(false);
+          if (champions.length) startNewDraft(champions);
+        }}
+      />
+
+      {/* Longitudinal Tactical Decision Progress Modal */}
+      <TacticalProgressModal
+        isOpen={showTacticalProgressModal}
+        onClose={() => setShowTacticalProgressModal(false)}
+        history={tacticalHistory}
+        onClearHistory={handleClearTacticalHistory}
+      />
+
+      <style>{`
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(200,170,110,0.1); border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(200,170,110,0.2); }
+        .animate-spin-slow { animation: spin 10s linear infinite; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+      `}</style>
+    </div>
+  );
+}
+
+function CompSummaryCard({ team, data }: { team: string; data: any }) {
+  return (
+    <div
+      className={`p-5 rounded-2xl border ${team === "Blue" ? "bg-lo-blue/5 border-lo-blue/20" : "bg-lo-red/5 border-lo-red/20"}`}
+    >
+      <div className="flex items-center justify-between mb-4">
+        <h4
+          className={`text-xs font-bold uppercase tracking-widest ${team === "Blue" ? "text-lo-blue" : "text-lo-red"}`}
+        >
+          {team} Composition
+        </h4>
+        <span className="px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-widest bg-white/5 border border-white/10 text-lo-silver">
+          {data.archetype}
+        </span>
+      </div>
+
+      <p className="text-xs text-lo-beige/80 italic mb-6 leading-relaxed">
+        "{data.synergy}"
+      </p>
+
+      <div className="grid grid-cols-2 gap-4 mb-6">
+        <div>
+          <h5 className="text-[9px] font-bold uppercase tracking-widest text-green-400/70 mb-2">
+            Fortalezas Clave
+          </h5>
+          <ul className="space-y-1.5">
+            {data.strengths.map((s: string, i: number) => (
+              <li key={i} className="text-[10px] text-lo-beige/60 flex gap-2">
+                <span className="text-green-500">•</span>
+                {s}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h5 className="text-[9px] font-bold uppercase tracking-widest text-lo-red/70 mb-2">
+            Vulnerabilities
+          </h5>
+          <ul className="space-y-1.5">
+            {data.weaknesses.map((w: string, i: number) => (
+              <li key={i} className="text-[10px] text-lo-beige/60 flex gap-2">
+                <span className="text-lo-red">•</span>
+                {w}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {data.pairSynergies && data.pairSynergies.length > 0 && (
+        <div className="border-t border-white/5 pt-4">
+          <h5 className="text-[9px] font-bold uppercase tracking-widest text-lo-gold/70 mb-3">
+            Interconexión y Sinergias
+          </h5>
+          <div className="space-y-2">
+            {data.pairSynergies.map((synergy: any, i: number) => (
+              <div
+                key={i}
+                className="flex items-center gap-3 bg-white/5 p-2 rounded-lg border border-white/5"
+              >
+                <div className="flex -space-x-2">
+                  <div className="w-6 h-6 rounded-full border border-lo-gold/30 overflow-hidden bg-lo-deep">
+                    <img
+                      src={getChampIconUrl(synergy.champA)}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="w-6 h-6 rounded-full border border-lo-gold/30 overflow-hidden bg-lo-deep">
+                    <img
+                      src={getChampIconUrl(synergy.champB)}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                </div>
+                <div className="flex-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[8px] font-bold uppercase text-lo-gold">
+                      {synergy.type}
+                    </span>
+                    <div className="flex gap-0.5">
+                      {Array.from({ length: 5 }).map((_, idx) => (
+                        <div
+                          key={idx}
+                          className={`w-1 h-1 rounded-full ${idx < synergy.intensity ? (synergy.type === "SYNERGY" ? "bg-green-500" : "bg-lo-red") : "bg-white/10"}`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-[8px] text-lo-silver/80 italic line-clamp-1">
+                    {synergy.description}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AnalysisPanel({
+  title,
+  items,
+  icon,
+  color,
+}: {
+  title: string;
+  items: string[];
+  icon: React.ReactNode;
+  color: "green" | "red";
+}) {
+  return (
+    <div
+      className={`bg-lo-border border border-lo-gray/50 p-4 lg:p-6 rounded-2xl space-y-4`}
+    >
+      <div className="flex items-center gap-3 border-b border-lo-border pb-3">
+        {icon}
+        <h4 className="text-[9px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-silver">
+          {title}
+        </h4>
+      </div>
+      <ul className="space-y-3">
+        {items.map((item, i) => (
+          <li
+            key={i}
+            className="text-xs lg:text-sm text-lo-beige/70 flex gap-3 leading-relaxed"
+          >
+            <div
+              className={`w-1 h-1 rounded-full mt-2 shrink-0 ${color === "green" ? "bg-green-500" : "bg-lo-red"}`}
+            />
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function DraftCard({
+  slot,
+  side,
+  isActive,
+  onClick,
+  previewChamp,
+  champions,
+  isThinking,
+  isBuilderMode,
+  onClear,
+  isDraftComplete,
+  index,
+  playerSide,
+  onRoleSwap,
+}: {
+  slot: DraftSlot;
+  side: "blue" | "red";
+  isActive?: boolean;
+  onClick?: () => void;
+  previewChamp?: Champion;
+  champions: Champion[];
+  isThinking?: boolean;
+  isBuilderMode?: boolean;
+  onClear?: (e: React.MouseEvent) => void;
+  isDraftComplete?: boolean;
+  index: number;
+  playerSide: "BLUE" | "RED";
+  onRoleSwap?: (newRole: Role) => void;
+}) {
+  const isFilled = slot.championId !== null;
+  const champId = slot.championId;
+  const showPreview = isActive && previewChamp && !isFilled;
+
+  const isOurTeam = side.toUpperCase() === playerSide;
+  const canSeeRole = Boolean(isBuilderMode || isOurTeam || isDraftComplete);
+
+  const displayRoleLabel = () => {
+    if (canSeeRole) {
+      return slot.role;
+    }
+    return `PICK ${index + 1}`;
+  };
+
+  return (
+    <div
+      onClick={onClick}
+      className={`relative h-12 lg:h-24 xl:h-full min-h-[40px] rounded-lg lg:rounded-xl overflow-hidden border transition-all duration-500 cursor-pointer ${
+        isFilled
+          ? "border-lo-border bg-lo-border shadow-lg"
+          : isActive
+            ? "border-lo-gold bg-lo-gold/15 shadow-[0_0_20px_rgba(200,170,110,0.35)] opacity-100 scale-[1.02] ring-2 ring-lo-gold/60 z-10"
+            : isThinking
+              ? "border-lo-red/50 bg-lo-red/5 shadow-[0_0_15px_rgba(238,90,90,0.2)] opacity-80"
+              : "border-lo-border/30 border-dashed bg-transparent opacity-40 hover:opacity-60"
+      }`}
+    >
+      {isBuilderMode && isFilled && onClear && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onClear(e);
+          }}
+          className="absolute top-1 right-1 lg:top-2 lg:right-2 z-30 w-4 h-4 lg:w-5 lg:h-5 bg-lo-red/80 hover:bg-lo-red text-white flex items-center justify-center rounded-full transition-all border border-white/20 shadow-md hover:scale-110 active:scale-95"
+          title={`Clear ${slot.role} composition selection`}
+        >
+          <X className="w-2.5 h-2.5 lg:w-3" />
+        </button>
+      )}
+      {isThinking && !isFilled && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: [0.2, 0.5, 0.2] }}
+          transition={{ duration: 1.5, repeat: Infinity }}
+          className="absolute inset-0 bg-lo-red/10 overflow-hidden"
+        >
+          <motion.div
+            animate={{ x: ["-100%", "200%"] }}
+            transition={{ duration: 1.5, repeat: Infinity, ease: "linear" }}
+            className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent w-1/2 -skew-x-12"
+          />
+        </motion.div>
+      )}
+
+      {isActive && !isFilled && (
+        <motion.div
+          layoutId="active-bracket"
+          className="absolute inset-0 border-2 border-lo-gold rounded-lg lg:rounded-xl z-20 pointer-events-none"
+          animate={{ opacity: [0.5, 1, 0.5] }}
+          transition={{ duration: 2, repeat: Infinity }}
+        />
+      )}
+
+      {((isFilled && champId) || showPreview) && (
+        <>
+          <motion.img
+            initial={{ opacity: 0, x: side === "blue" ? -15 : 15 }}
+            animate={{ opacity: isFilled ? 0.4 : 0.2, x: 0 }}
+            transition={{ duration: 0.65, ease: "easeOut" }}
+            key={isFilled ? champId! : previewChamp!.id}
+            src={
+              isFilled
+                ? `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champId}_0.jpg`
+                : getChampionSplash(previewChamp!.id)
+            }
+            alt=""
+            className={`absolute inset-0 w-full h-full object-cover object-[center_20%] group-hover:scale-105 transition-transform duration-700`}
+            onError={(e) => {
+              (e.target as HTMLImageElement).style.opacity = "0";
+            }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-lo-deep via-lo-deep/60 to-transparent" />
+        </>
+      )}
+
+      <div
+        className={`relative z-10 h-full flex items-center px-2 lg:px-4 gap-2 lg:gap-4 ${side === "red" ? "flex-row-reverse text-right" : ""}`}
+      >
+        <div
+          className={`w-8 h-8 lg:w-12 lg:h-12 rounded overflow-hidden border shadow-xl ${isFilled ? "border-lo-gold/30" : showPreview ? "border-lo-gold/50" : "border-lo-gray/30 bg-lo-deep/80"} shrink-0`}
+        >
+          {((isFilled && champId) || showPreview) && (
+            <motion.img
+              initial={{ scale: 0.1, rotate: -15, opacity: 0 }}
+              animate={{ scale: 1, rotate: 0, opacity: 1 }}
+              transition={{ type: "spring", stiffness: 220, damping: 14 }}
+              key={isFilled ? champId! : previewChamp!.id}
+              src={getChampIconUrl(isFilled ? champId! : previewChamp!.id)}
+              alt=""
+              className="w-full h-full object-cover"
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = "none";
+              }}
+            />
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div
+            className={`text-[7px] lg:text-[9px] font-bold uppercase tracking-[0.15em] ${
+              side === "blue"
+                ? "text-lo-blue"
+                : "text-lo-red"
+            }`}
+          >
+            {displayRoleLabel()}
+          </div>
+          <div
+            className={`font-bold truncate tracking-tight uppercase text-[10px] lg:text-sm ${showPreview ? "text-lo-gold animate-pulse" : "text-lo-beige"}`}
+          >
+            {isFilled && champId
+              ? champions.find(
+                  (c) => c.id.toLowerCase() === champId.toLowerCase(),
+                )?.name || champId
+              : showPreview
+                ? previewChamp!.name
+                : "En espera..."}
+          </div>
+        </div>
+      </div>
+
+      {isFilled && canSeeRole && (isBuilderMode || (!isDraftComplete && isOurTeam)) && (
+        <div
+          className="absolute bottom-1 right-2 left-2 z-20 flex gap-1 justify-end"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {(["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"] as Role[]).map((r) => {
+            const isCurrent = slot.role === r;
+            return (
+              <button
+                key={r}
+                onClick={() => onRoleSwap?.(r)}
+                className={`text-[8px] font-bold h-4 w-4 flex items-center justify-center rounded border transition-all ${
+                  isCurrent
+                    ? "bg-lo-gold text-lo-deep border-lo-gold font-black scale-105"
+                    : "bg-lo-deep/80 text-lo-silver/60 hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
+                }`}
+                title={`Cambiar rol a ${r}`}
+              >
+                {r[0]}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

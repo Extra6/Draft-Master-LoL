@@ -1,0 +1,6 @@
+{
+  "name": "DraftMaster LoL",
+  "description": "Master the art of the draft with gamified League of Legends picks and AI-powered coaching.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

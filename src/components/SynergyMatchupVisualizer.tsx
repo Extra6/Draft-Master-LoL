@@ -1,0 +1,697 @@
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { DraftState, CompositionAnalysis, Champion, Side, Role } from '../types';
+import { getChampIconUrl } from '../services/lolService';
+import { Swords, Sparkles, AlertTriangle, ShieldCheck, HelpCircle, Activity, ArrowRight, Layers, Zap, Info, ShieldAlert } from 'lucide-react';
+import { evaluateChampionRelation } from '../utils/relationshipEngine';
+
+interface SynergyMatchupVisualizerProps {
+  draft: DraftState;
+  analysis: CompositionAnalysis;
+  champions: Champion[];
+}
+
+export function SynergyMatchupVisualizer({ draft, analysis, champions }: SynergyMatchupVisualizerProps) {
+  const [selectedChampId, setSelectedChampId] = useState<string | null>(null);
+  const [hoveredChampId, setHoveredChampId] = useState<string | null>(null);
+
+  // Helper to match champion safely
+  const findChampion = (nameOrId: string | null): Champion | undefined => {
+    if (!nameOrId) return undefined;
+    return champions.find(
+      c => c.id.toLowerCase() === nameOrId.toLowerCase() || 
+           c.name.toLowerCase() === nameOrId.toLowerCase()
+    );
+  };
+
+  const isDraftComplete = draft.turnIndex >= 22;
+
+  const bluePicks = draft.bluePicks.filter(p => p.championId).map(p => ({
+    champ: findChampion(p.championId)!,
+    role: p.role,
+    side: 'BLUE' as Side
+  })).filter(p => p.champ);
+
+  const redPicks = draft.redPicks.filter(p => p.championId).map(p => ({
+    champ: findChampion(p.championId)!,
+    role: p.role,
+    side: 'RED' as Side
+  })).filter(p => p.champ);
+
+  const allPicks = [...bluePicks, ...redPicks];
+
+  // Selected champion details
+  const selectedRecord = allPicks.find(p => p.champ.id === selectedChampId);
+  const selectedChamp = selectedRecord?.champ;
+  const selectedSide = selectedRecord?.side;
+
+  // Gathering same-team synergies
+  const sameTeamSynergies = [
+    ...(analysis.blueTeam?.pairSynergies || []),
+    ...(analysis.redTeam?.pairSynergies || [])
+  ];
+
+  // Gathering cross-team counters
+  const crossCounters = analysis.crossCounters || [];
+
+  // Find relationships for the selected champion dynamically using relationshipEngine + AI analysis
+  const activeSynergies: any[] = [];
+  const activeCounters: any[] = [];
+
+  if (selectedChampId && selectedChamp) {
+    // 1. Calculate and populate same-team synergies using local relationship engine
+    const sameTeamPicks = selectedSide === 'BLUE' ? bluePicks : redPicks;
+    sameTeamPicks.forEach(p => {
+      if (p.champ.id !== selectedChampId) {
+        const rel = evaluateChampionRelation(selectedChamp, p.champ);
+        if (rel.type === 'SYNERGY' && rel.intensity > 0) {
+          activeSynergies.push({
+            champA: selectedChamp.name,
+            champB: p.champ.name,
+            type: 'SYNERGY',
+            intensity: rel.intensity,
+            description: rel.description
+          });
+        }
+      }
+    });
+
+    // 2. Calculate and populate cross-team counters using local relationship engine
+    const opposingTeamPicks = selectedSide === 'BLUE' ? redPicks : bluePicks;
+    opposingTeamPicks.forEach(p => {
+      const rel = evaluateChampionRelation(selectedChamp, p.champ);
+      if (rel.type === 'COUNTER' && rel.intensity > 0) {
+        activeCounters.push({
+          champA: selectedChamp.name,
+          champB: p.champ.name,
+          type: 'COUNTER',
+          intensity: rel.intensity,
+          description: rel.description
+        });
+      } else {
+        const revRel = evaluateChampionRelation(p.champ, selectedChamp);
+        if (revRel.type === 'COUNTER' && revRel.intensity > 0) {
+          activeCounters.push({
+            champA: p.champ.name,
+            champB: selectedChamp.name,
+            type: 'COUNTER',
+            intensity: revRel.intensity,
+            description: revRel.description
+          });
+        }
+      }
+    });
+  }
+
+  // Merge in AI generated synergies and counters to enrich empty nodes of unmapped pairings
+  const aiSynergies = selectedChampId ? sameTeamSynergies.filter(s => {
+    const champA = findChampion(s.champA);
+    const champB = findChampion(s.champB);
+    return champA?.id === selectedChampId || champB?.id === selectedChampId;
+  }) : [];
+
+  aiSynergies.forEach(as => {
+    const isIncluded = activeSynergies.some(s => 
+      (s.champA.toLowerCase() === as.champA.toLowerCase() && s.champB.toLowerCase() === as.champB.toLowerCase()) ||
+      (s.champA.toLowerCase() === as.champB.toLowerCase() && s.champB.toLowerCase() === as.champA.toLowerCase())
+    );
+    if (!isIncluded && as.intensity > 0) {
+      activeSynergies.push(as);
+    }
+  });
+
+  const aiCounters = selectedChampId ? crossCounters.filter(s => {
+    const champA = findChampion(s.champA);
+    const champB = findChampion(s.champB);
+    return champA?.id === selectedChampId || champB?.id === selectedChampId;
+  }) : [];
+
+  aiCounters.forEach(ac => {
+    const isIncluded = activeCounters.some(c => 
+      (c.champA.toLowerCase() === ac.champA.toLowerCase() && c.champB.toLowerCase() === ac.champB.toLowerCase()) ||
+      (c.champA.toLowerCase() === ac.champB.toLowerCase() && c.champB.toLowerCase() === ac.champA.toLowerCase())
+    );
+    if (!isIncluded && ac.intensity > 0) {
+      activeCounters.push(ac);
+    }
+  });
+
+  // Calculate global active combos & threat vectors for the visual grid dashboard
+  const activeTeamCombos: { side: Side; champA: Champion; champB: Champion; title: string; description: string; intensity: number }[] = [];
+  const activeThreatVectors: { hunter: Champion; prey: Champion; hunterSide: Side; description: string; intensity: number }[] = [];
+
+  const scanTeamSynergies = (teamPicks: typeof bluePicks, side: Side) => {
+    for (let i = 0; i < teamPicks.length; i++) {
+      for (let j = i + 1; j < teamPicks.length; j++) {
+        const cA = teamPicks[i].champ;
+        const cB = teamPicks[j].champ;
+        const rel = evaluateChampionRelation(cA, cB);
+        if (rel.type === 'SYNERGY' && rel.intensity >= 4) {
+          activeTeamCombos.push({
+            side,
+            champA: cA,
+            champB: cB,
+            title: `${cA.name} + ${cB.name}`,
+            description: rel.description,
+            intensity: rel.intensity
+          });
+        }
+      }
+    }
+  };
+
+  scanTeamSynergies(bluePicks, 'BLUE');
+  scanTeamSynergies(redPicks, 'RED');
+
+  // Cross team counter scanner
+  bluePicks.forEach(bp => {
+    redPicks.forEach(rp => {
+      const bToR = evaluateChampionRelation(bp.champ, rp.champ);
+      if (bToR.type === 'COUNTER' && bToR.intensity >= 4) {
+        activeThreatVectors.push({
+          hunter: bp.champ,
+          prey: rp.champ,
+          hunterSide: 'BLUE',
+          description: bToR.description,
+          intensity: bToR.intensity
+        });
+      }
+      const rToB = evaluateChampionRelation(rp.champ, bp.champ);
+      if (rToB.type === 'COUNTER' && rToB.intensity >= 4) {
+        activeThreatVectors.push({
+          hunter: rp.champ,
+          prey: bp.champ,
+          hunterSide: 'RED',
+          description: rToB.description,
+          intensity: rToB.intensity
+        });
+      }
+    });
+  });
+
+  const getIntensityStars = (intensity: number) => {
+    return Array.from({ length: 5 }).map((_, i) => (
+      <span 
+        key={i} 
+        className={`inline-block w-1.5 h-1.5 rounded-full mr-0.5 ${
+          i < intensity ? 'bg-amber-400 shadow-[0_0_4px_rgba(245,158,11,0.6)]' : 'bg-white/10'
+        }`}
+      />
+    ));
+  };
+
+  const hasPicks = allPicks.length > 0;
+
+  return (
+    <div id="synergy-matchup-panel" className="bg-[#121217] border border-white/15 rounded-2xl p-5 lg:p-7 shadow-2xl relative overflow-hidden my-6">
+      <div className="absolute top-0 right-0 w-80 h-80 bg-radial from-lo-gold/5 via-transparent to-transparent opacity-40 pointer-events-none" />
+      <div className="absolute bottom-0 left-0 w-80 h-80 bg-radial from-lo-blue/5 via-transparent to-transparent opacity-20 pointer-events-none" />
+
+      {/* Header section with instructions */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4 border-b border-white/5 pb-5">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <Layers className="w-5 h-5 text-lo-gold" />
+            <h4 className="text-[14px] font-extrabold uppercase tracking-[0.25em] text-lo-gold">A.I. Draft Synergy & Threat Decrypter</h4>
+          </div>
+          <p className="text-[11px] text-lo-silver/70 mt-1 max-w-2xl leading-relaxed">
+            Draft with tactical superiority. Click on any locked champion below to decode intricate lane counters, core damage synergies, and active tactical combination engines.
+          </p>
+        </div>
+        {hasPicks && (
+          <span className="text-[10px] font-mono uppercase text-lo-gold bg-lo-gold/10 px-3 py-1.5 rounded-full border border-lo-gold/20 flex items-center gap-2 self-start md:self-center shrink-0">
+            <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+            Combat Matrix Operational
+          </span>
+        )}
+      </div>
+
+      {!hasPicks ? (
+        <div className="h-60 flex flex-col items-center justify-center text-center">
+          <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-4 text-lo-silver/30">
+            <Swords className="w-8 h-8" />
+          </div>
+          <p className="text-[12px] uppercase font-bold tracking-widest text-lo-silver">Draft State is Empty</p>
+          <p className="text-[10px] mt-1.5 text-lo-silver/50 max-w-xs leading-normal">
+            Lock in search candidates or draft champions to launch the real-time visual synergy maps.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-8">
+          
+          {/* Main Network Layout Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            
+            {/* Left Column: Blue Team Node List */}
+            <div className="lg:col-span-3 space-y-3">
+              <div className="flex items-center justify-between px-1 mb-2">
+                <span className="text-[10px] font-black uppercase tracking-[0.15em] text-lo-blue flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-lo-blue shadow-[0_0_8px_#00a3db]" />
+                  Blue Lineup
+                </span>
+                <span className="text-[9px] font-mono text-lo-blue bg-lo-blue/10 px-2 py-0.5 rounded border border-lo-blue/20">BLUE SIDE</span>
+              </div>
+              
+              <div className="space-y-2">
+                {draft.bluePicks.map((slot, i) => {
+                  const champ = findChampion(slot.championId);
+                  const isSelected = champ?.id === selectedChampId;
+                  
+                  let relationship: 'SYNERGY' | 'COUNTER' | null = null;
+                  let intensity = 0;
+                  if (selectedChampId && champ && !isSelected) {
+                    const syn = activeSynergies.find(s => 
+                      findChampion(s.champA)?.id === champ.id || findChampion(s.champB)?.id === champ.id
+                    );
+                    const ctr = activeCounters.find(s => 
+                      findChampion(s.champA)?.id === champ.id || findChampion(s.champB)?.id === champ.id
+                    );
+                    if (syn) {
+                      relationship = 'SYNERGY';
+                      intensity = syn.intensity;
+                    } else if (ctr) {
+                      relationship = 'COUNTER';
+                      intensity = ctr.intensity;
+                    }
+                  }
+
+                  return (
+                    <button
+                      key={`blue-${i}`}
+                      onClick={() => champ && setSelectedChampId(isSelected ? null : champ.id)}
+                      onMouseEnter={() => champ && setHoveredChampId(champ.id)}
+                      onMouseLeave={() => setHoveredChampId(null)}
+                      disabled={!slot.championId}
+                      className={`w-full text-left rounded-xl p-2.5 border transition-all flex items-center gap-3 relative overflow-hidden group ${
+                        !slot.championId ? 'border-dashed border-white/5 bg-transparent opacity-30 cursor-not-allowed' :
+                        isSelected ? 'bg-lo-blue/15 border-lo-blue shadow-[0_0_12px_rgba(0,163,219,0.2)]' :
+                        relationship === 'SYNERGY' ? 'bg-emerald-500/5 border-emerald-500/40 hover:border-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.1)]' :
+                        relationship === 'COUNTER' ? 'bg-rose-500/5 border-rose-500/40 hover:border-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.1)]' :
+                        'bg-white/5 border-white/10 hover:border-lo-silver hover:bg-white/10'
+                      }`}
+                    >
+                      {slot.championId ? (
+                        <>
+                          <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/10 shrink-0 relative">
+                            <img src={getChampIconUrl(slot.championId)} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                            {isSelected && <div className="absolute inset-0 border-2 border-lo-blue rounded-lg z-10" />}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[11px] font-extrabold text-lo-beige truncate uppercase tracking-tight">{champ?.name || slot.championId}</div>
+                            <div className="text-[8px] font-mono uppercase text-lo-blue mt-0.5 font-bold">
+                              {slot.role || 'FLEX'}
+                            </div>
+                          </div>
+                          
+                          {relationship && (
+                            <div className={`text-[8px] font-mono font-bold uppercase px-2 py-0.5 rounded flex flex-col items-center shrink-0 ${
+                              relationship === 'SYNERGY' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/25' : 'bg-rose-500/20 text-rose-400 border border-rose-500/25'
+                            }`}>
+                              <span>{relationship}</span>
+                              <span className="text-[7px] text-white/50">Lvl {intensity}</span>
+                            </div>
+                          )}
+                          
+                          <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${
+                            isSelected ? 'bg-lo-blue shadow-[0_0_8px_#00a3db]' :
+                            relationship === 'SYNERGY' ? 'bg-emerald-500' :
+                            relationship === 'COUNTER' ? 'bg-rose-500' : 'bg-transparent'
+                          }`} />
+                        </>
+                      ) : (
+                        <div className="flex items-center gap-3 py-1.5 opacity-40">
+                          <div className="w-11 h-11 rounded-lg border border-dashed border-white/15 bg-white/5 flex items-center justify-center shrink-0">
+                            <span className="text-[10px] text-lo-silver/40 font-mono">?</span>
+                          </div>
+                          <div className="text-[10px] text-lo-silver/40 font-mono uppercase italic">Awaiting Pick {i+1}</div>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Central Interactive Decoder Core Panel */}
+            <div className="lg:col-span-6 flex flex-col">
+              <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-5 flex flex-col justify-between flex-1 min-h-[360px] relative overflow-hidden shadow-inner">
+                <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-lo-blue/20 via-lo-gold/30 to-lo-red/20" />
+                
+                <AnimatePresence mode="wait">
+                  {!selectedChampId ? (
+                    <motion.div 
+                      key="no-selection"
+                      initial={{ opacity: 0, scale: 0.98 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.98 }}
+                      className="flex flex-col items-center justify-center text-center py-10 flex-grow h-full"
+                    >
+                      <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-4 shadow-[0_0_15px_rgba(255,255,255,0.02)]">
+                        <Activity className="w-6 h-6 text-lo-gold stroke-[1.5] animate-pulse" />
+                      </div>
+                      <span className="text-[11px] uppercase font-black tracking-[0.2em] text-lo-gold/90 mb-2">Select a Champion to Decrypt</span>
+                      <p className="text-[10px] text-lo-silver/60 leading-relaxed max-w-[280px]">
+                        Click on any locked hero in the Blue or Red roster. This will load detail connections, analyze synergies, and show tactical tips.
+                      </p>
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key={selectedChampId}
+                      initial={{ opacity: 0, y: 5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -5 }}
+                      className="flex flex-col flex-grow justify-between gap-5 h-full"
+                    >
+                      {/* Champion Header card */}
+                      <div>
+                        <div className="flex items-center gap-4 relative pb-4 border-b border-white/10">
+                          <div className="w-14 h-14 rounded-xl overflow-hidden border border-white/15 bg-[#09090c] relative">
+                            <img src={getChampIconUrl(selectedChampId)} className="w-full h-full object-cover" />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
+                          </div>
+                          <div className="flex-1">
+                            <div className="flex items-center justify-between">
+                              <div className="text-[13px] font-black text-lo-gold uppercase tracking-wider">{selectedChamp?.name}</div>
+                              <span className={`text-[8px] font-black uppercase tracking-[0.1em] px-2 py-0.5 rounded border ${
+                                selectedSide === 'BLUE' ? 'bg-lo-blue/15 text-lo-blue border-lo-blue/20' : 'bg-lo-red/15 text-lo-red border-lo-red/20'
+                              }`}>
+                                {selectedSide} SIDE
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-lo-silver/80 font-serif italic line-clamp-1 mt-0.5">{selectedChamp?.title}</div>
+                            
+                            <div className="flex flex-wrap gap-1.5 mt-2">
+                              {selectedChamp?.tags?.map(t => (
+                                <span key={t} className="text-[7.5px] font-mono tracking-widest bg-white/5 border border-white/10 px-1.5 py-0.5 rounded-md text-lo-silver/80 uppercase">
+                                  {t}
+                                </span>
+                              ))}
+                              {selectedRecord?.role && (
+                                <span className="text-[7.5px] font-mono tracking-widest bg-lo-gold/15 border border-lo-gold/10 px-1.5 py-0.5 rounded-md text-lo-gold uppercase font-bold">
+                                  {selectedRecord.role}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Analysis Lists Scrollbar details */}
+                        <div className="mt-4 space-y-4 max-h-[250px] overflow-y-auto custom-scrollbar pr-2">
+                          
+                          {/* Synergies subsection */}
+                          <div>
+                            <div className="text-[9px] font-extrabold uppercase tracking-widest text-emerald-400 mb-2.5 flex items-center gap-2">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981]" />
+                              Roster Synergies & Power Links
+                            </div>
+                            
+                            {activeSynergies.length > 0 ? (
+                              <div className="space-y-2">
+                                {activeSynergies.map((s, idx) => {
+                                  const targetName = s.champA.toLowerCase() === selectedChamp?.name.toLowerCase() ? s.champB : s.champA;
+                                  const targetChamp = findChampion(targetName);
+                                  return (
+                                    <div key={idx} className="bg-emerald-500/[0.03] border border-emerald-500/20 hover:border-emerald-500/40 transition-colors p-3 rounded-xl flex gap-3">
+                                      {targetChamp && (
+                                        <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 shrink-0 my-auto">
+                                          <img src={getChampIconUrl(targetChamp.id)} className="w-full h-full object-cover" />
+                                        </div>
+                                      )}
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center justify-between">
+                                          <span className="text-[10px] font-black text-lo-beige uppercase tracking-tight truncate">{targetChamp?.name || targetName}</span>
+                                          <div className="flex items-center gap-1.5">
+                                            <span className="text-[8px] text-lo-silver/50 font-mono">Synergy</span>
+                                            <span className="flex items-center">{getIntensityStars(s.intensity)}</span>
+                                          </div>
+                                        </div>
+                                        <p className="text-[9.5px] text-lo-silver/80 leading-relaxed font-sans mt-1 bg-white/[0.01] p-1.5 rounded border border-white/5">{s.description}</p>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <p className="text-[9px] text-lo-silver/40 font-mono italic p-2 bg-white/5 border border-white/5 rounded-lg text-center">
+                                No direct strategic combo linkages found in the current draft list.
+                              </p>
+                            )}
+                          </div>
+
+                          {/* Matchups hazards (counters) section */}
+                          <div>
+                            <div className="text-[9px] font-extrabold uppercase tracking-widest text-rose-400 mb-2.5 flex items-center gap-2">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_#f43f5e]" />
+                              Volatile Counter Matchups
+                            </div>
+                            
+                            {activeCounters.length > 0 ? (
+                              <div className="space-y-2">
+                                {activeCounters.map((s, idx) => {
+                                  const isCounterPickedSide = s.champA.toLowerCase() === selectedChamp?.name.toLowerCase() || s.champA.toLowerCase() === selectedChamp?.id.toLowerCase();
+                                  const counterpartName = isCounterPickedSide ? s.champB : s.champA;
+                                  const counterpartChamp = findChampion(counterpartName);
+                                  return (
+                                    <div key={idx} className={`border p-3 rounded-xl flex gap-3 hover:bg-white/[0.01] transition-colors ${
+                                      isCounterPickedSide 
+                                        ? 'bg-rose-500/[0.03] border-rose-500/20 hover:border-rose-500/35' 
+                                        : 'bg-amber-500/[0.03] border-amber-500/20 hover:border-amber-500/35'
+                                    }`}>
+                                      {counterpartChamp && (
+                                        <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 shrink-0 my-auto">
+                                          <img src={getChampIconUrl(counterpartChamp.id)} className="w-full h-full object-cover" />
+                                        </div>
+                                      )}
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center justify-between">
+                                          <span className="text-[10px] font-black text-lo-beige uppercase tracking-tight truncate flex items-center gap-1.5">
+                                            {isCounterPickedSide ? (
+                                              <>
+                                                <Zap className="w-3 h-3 text-rose-400 shrink-0" />
+                                                <span>Counters {counterpartChamp?.name || counterpartName}</span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <ShieldAlert className="w-3 h-3 text-amber-400 shrink-0" />
+                                                <span>Countered by {counterpartChamp?.name || counterpartName}</span>
+                                              </>
+                                            )}
+                                          </span>
+                                          <div className="flex items-center gap-1.5">
+                                            <span className="text-[8px] text-lo-silver/50 font-mono">Threat</span>
+                                            <span className="flex items-center">{getIntensityStars(s.intensity)}</span>
+                                          </div>
+                                        </div>
+                                        <p className="text-[9.5px] text-lo-silver/80 leading-relaxed font-sans mt-1 bg-white/[0.01] p-1.5 rounded border border-white/5">{s.description}</p>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <p className="text-[9px] text-lo-silver/40 font-mono italic p-2 bg-white/5 border border-white/5 rounded-lg text-center">
+                                No direct counter interaction threats identified in active picks.
+                              </p>
+                            )}
+                          </div>
+
+                        </div>
+                      </div>
+
+                      <button 
+                        onClick={() => setSelectedChampId(null)}
+                        className="w-full text-center py-2 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 hover:text-white text-lo-silver text-[10px] font-bold uppercase tracking-widest transition-all mt-2 cursor-pointer"
+                      >
+                        Clear Tactical Overview
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+
+            {/* Right Column: Red Team Node List */}
+            <div className="lg:col-span-3 space-y-3">
+              <div className="flex items-center justify-between px-1 mb-2">
+                <span className="text-[9px] font-mono text-lo-red bg-lo-red/10 px-2 py-0.5 rounded border border-lo-red/20">RED SIDE</span>
+                <span className="text-[10px] font-black uppercase tracking-[0.15em] text-lo-red flex items-center gap-2">
+                  Red Lineup
+                  <span className="w-2 h-2 rounded-full bg-lo-red shadow-[0_0_8px_#ee5a5a]" />
+                </span>
+              </div>
+              
+              <div className="space-y-2">
+                {draft.redPicks.map((slot, i) => {
+                  const champ = findChampion(slot.championId);
+                  const isSelected = champ?.id === selectedChampId;
+
+                  let relationship: 'SYNERGY' | 'COUNTER' | null = null;
+                  let intensity = 0;
+                  if (selectedChampId && champ && !isSelected) {
+                    const syn = activeSynergies.find(s => 
+                      findChampion(s.champA)?.id === champ.id || findChampion(s.champB)?.id === champ.id
+                    );
+                    const ctr = activeCounters.find(s => 
+                      findChampion(s.champA)?.id === champ.id || findChampion(s.champB)?.id === champ.id
+                    );
+                    if (syn) {
+                      relationship = 'SYNERGY';
+                      intensity = syn.intensity;
+                    } else if (ctr) {
+                      relationship = 'COUNTER';
+                      intensity = ctr.intensity;
+                    }
+                  }
+
+                  return (
+                    <button
+                      key={`red-${i}`}
+                      onClick={() => champ && setSelectedChampId(isSelected ? null : champ.id)}
+                      onMouseEnter={() => champ && setHoveredChampId(champ.id)}
+                      onMouseLeave={() => setHoveredChampId(null)}
+                      disabled={!slot.championId}
+                      className={`w-full text-right rounded-xl p-2.5 border transition-all flex items-center gap-3 relative overflow-hidden group ${
+                        !slot.championId ? 'border-dashed border-white/5 bg-transparent opacity-30 cursor-not-allowed' :
+                        isSelected ? 'bg-lo-red/15 border-lo-red shadow-[0_0_12px_rgba(238,90,90,0.2)]' :
+                        relationship === 'SYNERGY' ? 'bg-emerald-500/5 border-emerald-500/40 hover:border-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.1)]' :
+                        relationship === 'COUNTER' ? 'bg-rose-500/5 border-rose-500/40 hover:border-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.1)]' :
+                        'bg-white/5 border-white/10 hover:border-lo-silver hover:bg-white/10'
+                      }`}
+                    >
+                      {slot.championId ? (
+                        <>
+                          <div className={`absolute right-0 top-0 bottom-0 w-1.5 ${
+                            isSelected ? 'bg-lo-red shadow-[0_0_8px_#ee5a5a]' : 
+                            relationship === 'SYNERGY' ? 'bg-emerald-500' : 
+                            relationship === 'COUNTER' ? 'bg-rose-500' : 'bg-transparent'
+                          }`} />
+                          
+                          {relationship && (
+                            <div className={`text-[8px] font-mono font-bold uppercase px-2 py-0.5 rounded flex flex-col items-center shrink-0 ${
+                              relationship === 'SYNERGY' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/25' : 'bg-rose-500/20 text-rose-400 border border-rose-500/25'
+                            }`}>
+                              <span>{relationship}</span>
+                              <span className="text-[7px] text-white/50">Lvl {intensity}</span>
+                            </div>
+                          )}
+
+                          <div className="min-w-0 flex-1 text-right">
+                            <div className="text-[11px] font-extrabold text-lo-beige truncate uppercase tracking-tight">{champ?.name || slot.championId}</div>
+                            <div className="text-[8px] font-mono uppercase text-lo-red font-bold mt-0.5">
+                              {slot.role || 'FLEX'}
+                            </div>
+                          </div>
+                          
+                          <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/10 shrink-0 relative">
+                            <img src={getChampIconUrl(slot.championId)} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                            {isSelected && <div className="absolute inset-0 border-2 border-lo-red rounded-lg z-10" />}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="flex items-center justify-end gap-3 py-1.5 opacity-40 w-full">
+                          <div className="text-[10px] text-lo-silver/40 font-mono uppercase italic">Awaiting pick {i + 1}</div>
+                          <div className="w-11 h-11 rounded-lg border border-dashed border-white/15 bg-white/5 flex items-center justify-center shrink-0">
+                            <span className="text-[10px] text-lo-silver/40 font-mono">?</span>
+                          </div>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+          </div>
+
+          {/* Expanded Bottom Dashboard: Detected Combination Engines & Volatile Threats */}
+          <div className="border-t border-white/10 pt-6">
+            <h5 className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-lo-gold mb-4 flex items-center gap-2">
+              <span className="w-2.5 h-1 bg-lo-gold rounded-full" />
+              Roster Combos & Threat Indicators
+            </h5>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              
+              {/* Synergies detected */}
+              <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-4">
+                <div className="flex items-center gap-2 mb-3 border-b border-white/5 pb-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400">Team Combos Activated ({activeTeamCombos.length})</span>
+                </div>
+                
+                {activeTeamCombos.length > 0 ? (
+                  <div className="space-y-3">
+                    {activeTeamCombos.map((combo, idx) => (
+                      <div key={idx} className="bg-emerald-500/[0.02] border border-emerald-500/10 p-3 rounded-xl flex items-start gap-3">
+                        <div className="flex -space-x-2 border-r border-white/5 pr-2.5 shrink-0">
+                          <img src={getChampIconUrl(combo.champA.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
+                          <img src={getChampIconUrl(combo.champB.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10.5px] font-extrabold text-lo-beige uppercase">{combo.title}</span>
+                            <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded ${
+                              combo.side === 'BLUE' ? 'bg-lo-blue/15 text-lo-blue' : 'bg-lo-red/15 text-lo-red'
+                            }`}>
+                              {combo.side} Team
+                            </span>
+                          </div>
+                          <p className="text-[9.5px] text-lo-silver/80 leading-relaxed mt-1">{combo.description}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[9.5px] text-lo-silver/50 italic p-3 text-center bg-white/[0.02] border border-dashed border-white/5 rounded-xl">
+                    No iconic high-tier combinations (intensity 4+) unlocked yet. Add synergistic champions (e.g., LuLu + Jinx, Yasuo + Knockup, Orianna + Ball Carrier).
+                  </p>
+                )}
+              </div>
+
+              {/* Counter threats detected */}
+              <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-4">
+                <div className="flex items-center gap-2 mb-3 border-b border-white/5 pb-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-400 animate-pulse" />
+                  <span className="text-[10px] font-black uppercase tracking-wider text-rose-400">Lethal Cross-Matchup Threats ({activeThreatVectors.length})</span>
+                </div>
+                
+                {activeThreatVectors.length > 0 ? (
+                  <div className="space-y-3">
+                    {activeThreatVectors.map((threat, idx) => (
+                      <div key={idx} className="bg-rose-500/[0.02] border border-rose-500/10 p-3 rounded-xl flex items-start gap-4">
+                        <div className="flex items-center gap-1.5 border-r border-white/5 pr-2 shrink-0">
+                          <img src={getChampIconUrl(threat.hunter.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
+                          <ArrowRight className="w-3.5 h-3.5 text-rose-500" />
+                          <img src={getChampIconUrl(threat.prey.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10.5px] font-extrabold text-[#f43f5e] uppercase">MATCHUP RISK</span>
+                            <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded ${
+                              threat.hunterSide === 'BLUE' ? 'bg-lo-blue/15 text-lo-blue' : 'bg-lo-red/15 text-lo-red'
+                            }`}>
+                              {threat.hunterSide} holds edge
+                            </span>
+                          </div>
+                          <p className="text-[9.5px] text-lo-silver/80 leading-relaxed mt-1">
+                            <span className="font-extrabold text-lo-beige">{threat.hunter.name}</span> counter-checks <span className="font-extrabold text-lo-silver">{threat.prey.name}</span>: {threat.description}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[9.5px] text-lo-silver/50 italic p-3 text-center bg-white/[0.02] border border-dashed border-white/5 rounded-xl">
+                    No critical cross-team counter pressure matchups (intensity 4+) registered.
+                  </p>
+                )}
+              </div>
+
+            </div>
+          </div>
+
+        </div>
+      )}
+    </div>
+  );
+}
