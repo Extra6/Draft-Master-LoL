@@ -175,6 +175,8 @@ export default function App() {
   const [tacticalHistory, setTacticalHistory] = useState<TacticalDecisionRecord[]>(() => loadTacticalHistory());
   const [showTacticalProgressModal, setShowTacticalProgressModal] = useState(false);
   const recordedScenarioTurnsRef = useRef<Set<string>>(new Set());
+  const isEvaluatingRef = useRef(false);
+  const [goalValidationError, setGoalValidationError] = useState<string | null>(null);
 
   function handleClearTacticalHistory() {
     clearTacticalHistory();
@@ -1413,7 +1415,7 @@ export default function App() {
   }
 
   async function handleLockIn() {
-    if (!previewChamp || evaluation || evaluating || !draft) return;
+    if (!previewChamp || evaluation || evaluating || isEvaluatingRef.current || !draft) return;
 
     if (isBuilderMode) {
       applyTurn(previewChamp);
@@ -1425,12 +1427,24 @@ export default function App() {
 
     setSelectedChamp(previewChamp);
     setEvaluating(true);
+    isEvaluatingRef.current = true;
 
     try {
       if (currentTurn.type === "PICK") {
-        const goalContext = scenario
-          ? `${scenario.title}: ${scenario.description}. Goal: ${scenario.goal}`
-          : "Standard Competitive Tournament Draft. Pick high-synergy champions, secure lane matchups, and optimize composition balance.";
+        const goal = scenario?.goal?.trim() || "Draft a balanced, high-synergy team composition and secure lane matchups.";
+
+        console.log(`[evaluateDraft] Goal source: ${scenario ? "scenario" : "standard"}, length: ${goal.length} chars`);
+
+        if (goal.length > 500) {
+          console.warn(`[evaluateDraft] Goal validation failed: ${goal.length} chars exceeds 500 chars limit.`);
+          setGoalValidationError(
+            `El objetivo supera el límite máximo permitido de 500 caracteres (longitud actual: ${goal.length}). Por favor, reducí el objetivo para poder evaluarlo.`
+          );
+          setEvaluating(false);
+          isEvaluatingRef.current = false;
+          return;
+        }
+        setGoalValidationError(null);
         
         const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
         let targetRole: Role = "MID";
@@ -1447,7 +1461,7 @@ export default function App() {
           draft,
           previewChamp.name,
           targetRole,
-          goalContext,
+          goal,
           champions,
           userSettings,
         );
@@ -1526,22 +1540,35 @@ export default function App() {
       }
     } finally {
       setEvaluating(false);
+      isEvaluatingRef.current = false;
     }
   }
 
   async function handleRetryEvaluation() {
-    if (!selectedChamp || evaluating || !draft) return;
+    if (!selectedChamp || evaluating || isEvaluatingRef.current || !draft) return;
     const currentTurn = DRAFT_ORDER[draft.turnIndex];
     if (!currentTurn) return;
 
     setEvaluating(true);
+    isEvaluatingRef.current = true;
     setEvaluation(null);
 
     try {
       if (currentTurn.type === "PICK") {
-        const goalContext = scenario
-          ? `${scenario.title}: ${scenario.description}. Goal: ${scenario.goal}`
-          : "Standard Competitive Tournament Draft. Pick high-synergy champions, secure lane matchups, and optimize composition balance.";
+        const goal = scenario?.goal?.trim() || "Draft a balanced, high-synergy team composition and secure lane matchups.";
+
+        console.log(`[evaluateDraft] Goal source: ${scenario ? "scenario" : "standard"}, length: ${goal.length} chars`);
+
+        if (goal.length > 500) {
+          console.warn(`[evaluateDraft] Goal validation failed: ${goal.length} chars exceeds 500 chars limit.`);
+          setGoalValidationError(
+            `El objetivo supera el límite máximo permitido de 500 caracteres (longitud actual: ${goal.length}). Por favor, reducí el objetivo para poder evaluarlo.`
+          );
+          setEvaluating(false);
+          isEvaluatingRef.current = false;
+          return;
+        }
+        setGoalValidationError(null);
         
         const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
         let targetRole: Role = "MID";
@@ -1558,7 +1585,7 @@ export default function App() {
           draft,
           selectedChamp.name,
           targetRole,
-          goalContext,
+          goal,
           champions,
           userSettings,
         );
@@ -1637,6 +1664,7 @@ export default function App() {
       }
     } finally {
       setEvaluating(false);
+      isEvaluatingRef.current = false;
     }
   }
 
@@ -1648,6 +1676,7 @@ export default function App() {
     setIsScenarioComplete(false);
     setScenarioEvaluationRecord(null);
     setPreviewChamp(null);
+    setGoalValidationError(null);
   }
 
   function handleInspectScenarioBoard() {
@@ -3408,6 +3437,16 @@ export default function App() {
                                     </button>
                                   );
                                 })}
+                              </div>
+                            </div>
+                          )}
+
+                          {goalValidationError && (
+                            <div className="mb-3 p-3 bg-lo-red/15 border border-lo-red/40 rounded-xl text-left flex items-start gap-2.5">
+                              <AlertTriangle className="w-4 h-4 text-lo-red shrink-0 mt-0.5" />
+                              <div className="flex-1 text-[11px] text-lo-beige leading-snug">
+                                <span className="font-semibold text-lo-red block mb-0.5">Objetivo demasiado extenso</span>
+                                {goalValidationError}
                               </div>
                             </div>
                           )}

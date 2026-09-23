@@ -189,7 +189,11 @@ async function startServer() {
   app.post("/api/gemini/evaluateDraft", async (req, res) => {
     try {
       const { state, selectedChamp, role, goal, allChampions, settings } = req.body;
+      const goalLength = typeof goal === "string" ? goal.length : 0;
+      console.log(`[Server evaluateDraft] Goal received - length: ${goalLength} chars`);
+
       if (typeof goal === "string" && goal.length > 500) {
+        console.warn(`[Server evaluateDraft] Goal rejected: ${goalLength} chars exceeds 500 chars limit.`);
         res.status(400).json({ error: "Goal exceeds maximum allowed length of 500 characters." });
         return;
       }

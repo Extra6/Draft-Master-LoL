@@ -139,6 +139,19 @@ export async function evaluateDraft(
   allChampions: Champion[],
   settings?: UserSettings
 ): Promise<DraftEvaluation> {
+  if (typeof goal === 'string' && goal.length > 500) {
+    console.warn(`[Client evaluateDraft] Goal validation failed: exceeds 500 characters (${goal.length}). Aborting request.`);
+    return {
+      score: 0,
+      isUnavailable: true,
+      explanation: `[Validación de Objetivo] El objetivo estratégico supera el límite permitido de 500 caracteres (longitud actual: ${goal.length}). Por favor, reduzca la longitud del objetivo para continuar.`,
+      pros: [],
+      cons: ["El objetivo configurado excede los 500 caracteres"],
+      alternativeSuggestions: [],
+      tacticalTips: ["Reduzca la longitud del objetivo a menos de 500 caracteres antes de evaluar."]
+    };
+  }
+
   try {
     return await callServerApi('evaluateDraft', { state, selectedChamp, role, goal, allChampions, settings });
   } catch (error) {
