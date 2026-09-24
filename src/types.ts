@@ -65,6 +65,7 @@ export interface DecisionInsight {
   betterAlternative: {
     championId: string;
     reason: string;
+    isClearlySuperior?: boolean;
   } | null;
   strategicConcept: string;
 }
@@ -85,6 +86,16 @@ export interface DraftDecisionHistoryItem {
 }
 
 export interface DraftLearningSummary {
+  overallDraftValue?: number;
+  whatYouDidWell?: string[];
+  keyMistakes?: string[];
+  draftEvolution?: string;
+  winConditions?: {
+    blue: string;
+    red: string;
+  };
+  keyDecisions?: string[];
+  nextFocus?: string[];
   strongestDecision: {
     championId: string;
     role?: Role;

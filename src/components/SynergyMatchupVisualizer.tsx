@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { DraftState, CompositionAnalysis, Champion, Side, Role } from '../types';
 import { getChampIconUrl } from '../services/lolService';
-import { Swords, Sparkles, AlertTriangle, ShieldCheck, HelpCircle, Activity, ArrowRight, Layers, Zap, Info, ShieldAlert } from 'lucide-react';
-import { evaluateChampionRelation } from '../utils/relationshipEngine';
+import { Swords, Sparkles, AlertTriangle, ShieldCheck, HelpCircle, Activity, ArrowRight, Layers, Zap, Info, ShieldAlert, Target, Compass } from 'lucide-react';
+import { getPairRelation, evaluateChampionRelation, detectTeamWinConditions, RelationCategory } from '../utils/relationshipEngine';
 
 interface SynergyMatchupVisualizerProps {
   draft: DraftState;
@@ -45,30 +45,21 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
   const selectedChamp = selectedRecord?.champ;
   const selectedSide = selectedRecord?.side;
 
-  // Gathering same-team synergies
-  const sameTeamSynergies = [
-    ...(analysis.blueTeam?.pairSynergies || []),
-    ...(analysis.redTeam?.pairSynergies || [])
-  ];
-
-  // Gathering cross-team counters
-  const crossCounters = analysis.crossCounters || [];
-
   // Find relationships for the selected champion dynamically using relationshipEngine + AI analysis
   const activeSynergies: any[] = [];
   const activeCounters: any[] = [];
 
   if (selectedChampId && selectedChamp) {
-    // 1. Calculate and populate same-team synergies using local relationship engine
+    // 1. Calculate same-team synergies
     const sameTeamPicks = selectedSide === 'BLUE' ? bluePicks : redPicks;
     sameTeamPicks.forEach(p => {
       if (p.champ.id !== selectedChampId) {
-        const rel = evaluateChampionRelation(selectedChamp, p.champ);
-        if (rel.type === 'SYNERGY' && rel.intensity > 0) {
+        const rel = getPairRelation(selectedChamp, p.champ);
+        if (rel.category === 'SYNERGY' && rel.intensity > 0) {
           activeSynergies.push({
             champA: selectedChamp.name,
             champB: p.champ.name,
-            type: 'SYNERGY',
+            category: 'SYNERGY',
             intensity: rel.intensity,
             description: rel.description
           });
@@ -76,77 +67,35 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
       }
     });
 
-    // 2. Calculate and populate cross-team counters using local relationship engine
+    // 2. Calculate cross-team matchups and threats
     const opposingTeamPicks = selectedSide === 'BLUE' ? redPicks : bluePicks;
     opposingTeamPicks.forEach(p => {
-      const rel = evaluateChampionRelation(selectedChamp, p.champ);
-      if (rel.type === 'COUNTER' && rel.intensity > 0) {
+      const rel = getPairRelation(selectedChamp, p.champ);
+      if ((rel.category === 'MATCHUP' || rel.category === 'THREAT') && rel.intensity > 0) {
+        const isSelfAdvantaged = rel.advantagedChampId?.toLowerCase() === selectedChamp.id.toLowerCase();
         activeCounters.push({
           champA: selectedChamp.name,
           champB: p.champ.name,
-          type: 'COUNTER',
+          category: rel.category,
+          isSelfAdvantaged,
           intensity: rel.intensity,
           description: rel.description
         });
-      } else {
-        const revRel = evaluateChampionRelation(p.champ, selectedChamp);
-        if (revRel.type === 'COUNTER' && revRel.intensity > 0) {
-          activeCounters.push({
-            champA: p.champ.name,
-            champB: selectedChamp.name,
-            type: 'COUNTER',
-            intensity: revRel.intensity,
-            description: revRel.description
-          });
-        }
       }
     });
   }
 
-  // Merge in AI generated synergies and counters to enrich empty nodes of unmapped pairings
-  const aiSynergies = selectedChampId ? sameTeamSynergies.filter(s => {
-    const champA = findChampion(s.champA);
-    const champB = findChampion(s.champB);
-    return champA?.id === selectedChampId || champB?.id === selectedChampId;
-  }) : [];
-
-  aiSynergies.forEach(as => {
-    const isIncluded = activeSynergies.some(s => 
-      (s.champA.toLowerCase() === as.champA.toLowerCase() && s.champB.toLowerCase() === as.champB.toLowerCase()) ||
-      (s.champA.toLowerCase() === as.champB.toLowerCase() && s.champB.toLowerCase() === as.champA.toLowerCase())
-    );
-    if (!isIncluded && as.intensity > 0) {
-      activeSynergies.push(as);
-    }
-  });
-
-  const aiCounters = selectedChampId ? crossCounters.filter(s => {
-    const champA = findChampion(s.champA);
-    const champB = findChampion(s.champB);
-    return champA?.id === selectedChampId || champB?.id === selectedChampId;
-  }) : [];
-
-  aiCounters.forEach(ac => {
-    const isIncluded = activeCounters.some(c => 
-      (c.champA.toLowerCase() === ac.champA.toLowerCase() && c.champB.toLowerCase() === ac.champB.toLowerCase()) ||
-      (c.champA.toLowerCase() === ac.champB.toLowerCase() && c.champB.toLowerCase() === ac.champA.toLowerCase())
-    );
-    if (!isIncluded && ac.intensity > 0) {
-      activeCounters.push(ac);
-    }
-  });
-
   // Calculate global active combos & threat vectors for the visual grid dashboard
   const activeTeamCombos: { side: Side; champA: Champion; champB: Champion; title: string; description: string; intensity: number }[] = [];
-  const activeThreatVectors: { hunter: Champion; prey: Champion; hunterSide: Side; description: string; intensity: number }[] = [];
+  const activeThreatVectors: { hunter: Champion; prey: Champion; hunterSide: Side; category: RelationCategory; description: string; intensity: number }[] = [];
 
   const scanTeamSynergies = (teamPicks: typeof bluePicks, side: Side) => {
     for (let i = 0; i < teamPicks.length; i++) {
       for (let j = i + 1; j < teamPicks.length; j++) {
         const cA = teamPicks[i].champ;
         const cB = teamPicks[j].champ;
-        const rel = evaluateChampionRelation(cA, cB);
-        if (rel.type === 'SYNERGY' && rel.intensity >= 4) {
+        const rel = getPairRelation(cA, cB);
+        if (rel.category === 'SYNERGY' && rel.intensity >= 3) {
           activeTeamCombos.push({
             side,
             champA: cA,
@@ -163,31 +112,38 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
   scanTeamSynergies(bluePicks, 'BLUE');
   scanTeamSynergies(redPicks, 'RED');
 
-  // Cross team counter scanner
+  // Cross-team matchup & threat scanner - guarantees each pair is evaluated once without contradictions
+  const processedPairs = new Set<string>();
   bluePicks.forEach(bp => {
     redPicks.forEach(rp => {
-      const bToR = evaluateChampionRelation(bp.champ, rp.champ);
-      if (bToR.type === 'COUNTER' && bToR.intensity >= 4) {
+      const pairKey = [bp.champ.id, rp.champ.id].sort().join('::');
+      if (processedPairs.has(pairKey)) return;
+      processedPairs.add(pairKey);
+
+      const rel = getPairRelation(bp.champ, rp.champ);
+      if ((rel.category === 'MATCHUP' || rel.category === 'THREAT') && rel.intensity >= 3 && rel.advantagedChampId) {
+        const isBlueFavored = rel.advantagedChampId.toLowerCase() === bp.champ.id.toLowerCase();
+        const hunter = isBlueFavored ? bp.champ : rp.champ;
+        const prey = isBlueFavored ? rp.champ : bp.champ;
+        const hunterSide: Side = isBlueFavored ? 'BLUE' : 'RED';
+
         activeThreatVectors.push({
-          hunter: bp.champ,
-          prey: rp.champ,
-          hunterSide: 'BLUE',
-          description: bToR.description,
-          intensity: bToR.intensity
-        });
-      }
-      const rToB = evaluateChampionRelation(rp.champ, bp.champ);
-      if (rToB.type === 'COUNTER' && rToB.intensity >= 4) {
-        activeThreatVectors.push({
-          hunter: rp.champ,
-          prey: bp.champ,
-          hunterSide: 'RED',
-          description: rToB.description,
-          intensity: rToB.intensity
+          hunter,
+          prey,
+          hunterSide,
+          category: rel.category,
+          description: rel.description,
+          intensity: rel.intensity
         });
       }
     });
   });
+
+  // Calculate composition win conditions
+  const teamWinConditions = detectTeamWinConditions(
+    bluePicks.map(p => p.champ),
+    redPicks.map(p => p.champ)
+  );
 
   const getIntensityStars = (intensity: number) => {
     return Array.from({ length: 5 }).map((_, i) => (
@@ -440,21 +396,21 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
 
                           {/* Matchups hazards (counters) section */}
                           <div>
-                            <div className="text-[9px] font-extrabold uppercase tracking-widest text-rose-400 mb-2.5 flex items-center gap-2">
-                              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_#f43f5e]" />
-                              Volatile Counter Matchups
+                            <div className="text-[9px] font-extrabold uppercase tracking-widest text-amber-400 mb-2.5 flex items-center gap-2">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_#f59e0b]" />
+                              Interacciones y Amenazas Rivales
                             </div>
                             
                             {activeCounters.length > 0 ? (
                               <div className="space-y-2">
                                 {activeCounters.map((s, idx) => {
-                                  const isCounterPickedSide = s.champA.toLowerCase() === selectedChamp?.name.toLowerCase() || s.champA.toLowerCase() === selectedChamp?.id.toLowerCase();
-                                  const counterpartName = isCounterPickedSide ? s.champB : s.champA;
+                                  const isAdvantaged = s.isSelfAdvantaged;
+                                  const counterpartName = s.champB;
                                   const counterpartChamp = findChampion(counterpartName);
                                   return (
                                     <div key={idx} className={`border p-3 rounded-xl flex gap-3 hover:bg-white/[0.01] transition-colors ${
-                                      isCounterPickedSide 
-                                        ? 'bg-rose-500/[0.03] border-rose-500/20 hover:border-rose-500/35' 
+                                      isAdvantaged 
+                                        ? 'bg-emerald-500/[0.03] border-emerald-500/20 hover:border-emerald-500/35' 
                                         : 'bg-amber-500/[0.03] border-amber-500/20 hover:border-amber-500/35'
                                     }`}>
                                       {counterpartChamp && (
@@ -464,21 +420,21 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                                       )}
                                       <div className="min-w-0 flex-1">
                                         <div className="flex items-center justify-between">
-                                          <span className="text-[10px] font-black text-lo-beige uppercase tracking-tight truncate flex items-center gap-1.5">
-                                            {isCounterPickedSide ? (
+                                          <span className="text-[10px] font-black text-lo-beige uppercase tracking-tight flex items-center gap-1.5">
+                                            {isAdvantaged ? (
                                               <>
-                                                <Zap className="w-3 h-3 text-rose-400 shrink-0" />
-                                                <span>Counters {counterpartChamp?.name || counterpartName}</span>
+                                                <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
+                                                <span className="text-emerald-300">Ventaja frente a {counterpartChamp?.name || counterpartName}</span>
                                               </>
                                             ) : (
                                               <>
                                                 <ShieldAlert className="w-3 h-3 text-amber-400 shrink-0" />
-                                                <span>Countered by {counterpartChamp?.name || counterpartName}</span>
+                                                <span className="text-amber-300">Desventaja frente a {counterpartChamp?.name || counterpartName}</span>
                                               </>
                                             )}
                                           </span>
                                           <div className="flex items-center gap-1.5">
-                                            <span className="text-[8px] text-lo-silver/50 font-mono">Threat</span>
+                                            <span className="text-[8px] text-lo-silver/60 font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 bg-white/5 rounded border border-white/10">{s.category}</span>
                                             <span className="flex items-center">{getIntensityStars(s.intensity)}</span>
                                           </div>
                                         </div>
@@ -490,7 +446,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                               </div>
                             ) : (
                               <p className="text-[9px] text-lo-silver/40 font-mono italic p-2 bg-white/5 border border-white/5 rounded-lg text-center">
-                                No direct counter interaction threats identified in active picks.
+                                No se registran interacciones directas críticas de kit con las selecciones rivales activas.
                               </p>
                             )}
                           </div>
@@ -603,20 +559,25 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
 
           </div>
 
-          {/* Expanded Bottom Dashboard: Detected Combination Engines & Volatile Threats */}
-          <div className="border-t border-white/10 pt-6">
-            <h5 className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-lo-gold mb-4 flex items-center gap-2">
-              <span className="w-2.5 h-1 bg-lo-gold rounded-full" />
-              Roster Combos & Threat Indicators
+          {/* Expanded Bottom Dashboard: Matchups, Sinergias y Condiciones de Victoria */}
+          <div className="border-t border-white/10 pt-6 space-y-6">
+            <h5 className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-lo-gold flex items-center gap-2">
+              <Compass className="w-4 h-4 text-lo-gold" />
+              Dinámica Táctica del Draft
             </h5>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               
               {/* Synergies detected */}
               <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-4">
-                <div className="flex items-center gap-2 mb-3 border-b border-white/5 pb-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400">Team Combos Activated ({activeTeamCombos.length})</span>
+                <div className="flex items-center justify-between mb-3 border-b border-white/5 pb-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                    <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400">Sinergias Aliadas ({activeTeamCombos.length})</span>
+                  </div>
+                  <span className="text-[8px] font-bold uppercase tracking-wider text-emerald-400/80 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">
+                    SYNERGY
+                  </span>
                 </div>
                 
                 {activeTeamCombos.length > 0 ? (
@@ -633,7 +594,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                             <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded ${
                               combo.side === 'BLUE' ? 'bg-lo-blue/15 text-lo-blue' : 'bg-lo-red/15 text-lo-red'
                             }`}>
-                              {combo.side} Team
+                              Equipo {combo.side === 'BLUE' ? 'Azul' : 'Rojo'}
                             </span>
                           </div>
                           <p className="text-[9.5px] text-lo-silver/80 leading-relaxed mt-1">{combo.description}</p>
@@ -643,38 +604,45 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                   </div>
                 ) : (
                   <p className="text-[9.5px] text-lo-silver/50 italic p-3 text-center bg-white/[0.02] border border-dashed border-white/5 rounded-xl">
-                    No iconic high-tier combinations (intensity 4+) unlocked yet. Add synergistic champions (e.g., LuLu + Jinx, Yasuo + Knockup, Orianna + Ball Carrier).
+                    No se registran combinaciones icónicas de kit en los picks actuales.
                   </p>
                 )}
               </div>
 
-              {/* Counter threats detected */}
+              {/* Counter threats and matchups detected */}
               <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-4">
-                <div className="flex items-center gap-2 mb-3 border-b border-white/5 pb-2">
-                  <AlertTriangle className="w-4 h-4 text-rose-400 animate-pulse" />
-                  <span className="text-[10px] font-black uppercase tracking-wider text-rose-400">Lethal Cross-Matchup Threats ({activeThreatVectors.length})</span>
+                <div className="flex items-center justify-between mb-3 border-b border-white/5 pb-2">
+                  <div className="flex items-center gap-2">
+                    <Swords className="w-4 h-4 text-amber-400" />
+                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-400">Interacciones Rivales y Amenazas ({activeThreatVectors.length})</span>
+                  </div>
+                  <span className="text-[8px] font-bold uppercase tracking-wider text-amber-400/80 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">
+                    MATCHUP / THREAT
+                  </span>
                 </div>
                 
                 {activeThreatVectors.length > 0 ? (
                   <div className="space-y-3">
                     {activeThreatVectors.map((threat, idx) => (
-                      <div key={idx} className="bg-rose-500/[0.02] border border-rose-500/10 p-3 rounded-xl flex items-start gap-4">
+                      <div key={idx} className="bg-amber-500/[0.02] border border-amber-500/10 p-3 rounded-xl flex items-start gap-4">
                         <div className="flex items-center gap-1.5 border-r border-white/5 pr-2 shrink-0">
                           <img src={getChampIconUrl(threat.hunter.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
-                          <ArrowRight className="w-3.5 h-3.5 text-rose-500" />
+                          <ArrowRight className="w-3.5 h-3.5 text-amber-500" />
                           <img src={getChampIconUrl(threat.prey.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between">
-                            <span className="text-[10.5px] font-extrabold text-[#f43f5e] uppercase">MATCHUP RISK</span>
+                            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 uppercase tracking-wider border border-amber-500/30">
+                              {threat.category}
+                            </span>
                             <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded ${
                               threat.hunterSide === 'BLUE' ? 'bg-lo-blue/15 text-lo-blue' : 'bg-lo-red/15 text-lo-red'
                             }`}>
-                              {threat.hunterSide} holds edge
+                              Ventaja {threat.hunterSide === 'BLUE' ? 'Azul' : 'Roja'}
                             </span>
                           </div>
                           <p className="text-[9.5px] text-lo-silver/80 leading-relaxed mt-1">
-                            <span className="font-extrabold text-lo-beige">{threat.hunter.name}</span> counter-checks <span className="font-extrabold text-lo-silver">{threat.prey.name}</span>: {threat.description}
+                            <span className="font-extrabold text-lo-beige">{threat.hunter.name}</span> vs <span className="font-extrabold text-lo-silver">{threat.prey.name}</span>: {threat.description}
                           </p>
                         </div>
                       </div>
@@ -682,12 +650,42 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                   </div>
                 ) : (
                   <p className="text-[9.5px] text-lo-silver/50 italic p-3 text-center bg-white/[0.02] border border-dashed border-white/5 rounded-xl">
-                    No critical cross-team counter pressure matchups (intensity 4+) registered.
+                    No se registran interacciones directas dominantes en las elecciones actuales.
                   </p>
                 )}
               </div>
 
             </div>
+
+            {/* Strategic Win Conditions */}
+            {teamWinConditions.length > 0 && (
+              <div className="bg-white/[0.02] border border-white/5 rounded-2xl p-4">
+                <div className="flex items-center justify-between mb-3 border-b border-white/5 pb-2">
+                  <div className="flex items-center gap-2">
+                    <Target className="w-4 h-4 text-lo-gold" />
+                    <span className="text-[10px] font-black uppercase tracking-wider text-lo-gold">Condiciones Estratégicas de Victoria</span>
+                  </div>
+                  <span className="text-[8px] font-bold uppercase tracking-wider text-lo-gold/80 bg-lo-gold/10 border border-lo-gold/20 px-2 py-0.5 rounded">
+                    WIN CONDITION
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {teamWinConditions.map((cond, idx) => (
+                    <div key={idx} className="bg-lo-gold/[0.02] border border-lo-gold/15 p-3.5 rounded-xl">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-[11px] font-black text-lo-beige uppercase">{cond.title}</span>
+                        <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded ${
+                          cond.side === 'BLUE' ? 'bg-lo-blue/15 text-lo-blue' : 'bg-lo-red/15 text-lo-red'
+                        }`}>
+                          Equipo {cond.side === 'BLUE' ? 'Azul' : 'Rojo'}
+                        </span>
+                      </div>
+                      <p className="text-[9.5px] text-lo-silver/85 leading-relaxed">{cond.description}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
         </div>

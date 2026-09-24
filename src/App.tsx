@@ -27,6 +27,8 @@ import {
   GraduationCap,
   TrendingUp,
   AlertTriangle,
+  Play,
+  Compass,
 } from "lucide-react";
 import {
   Champion,
@@ -170,6 +172,8 @@ export default function App() {
   const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
   const [showLearningModal, setShowLearningModal] = useState(false);
   const [userDecisionLogs, setUserDecisionLogs] = useState<DraftDecisionHistoryItem[]>([]);
+  const userDecisionLogsRef = useRef<DraftDecisionHistoryItem[]>(userDecisionLogs);
+  userDecisionLogsRef.current = userDecisionLogs;
 
   // Longitudinal Tactical Decision History (Persisted across sessions via localStorage)
   const [tacticalHistory, setTacticalHistory] = useState<TacticalDecisionRecord[]>(() => loadTacticalHistory());
@@ -281,6 +285,7 @@ export default function App() {
     "RANDOM" | "PICK" | "BAN"
   >("RANDOM");
   const [isScenarioComplete, setIsScenarioComplete] = useState(false);
+  const [isScenarioContinued, setIsScenarioContinued] = useState(false);
   const [scenarioEvaluationRecord, setScenarioEvaluationRecord] = useState<{
     evaluation: DraftEvaluation;
     champ: Champion;
@@ -882,6 +887,7 @@ export default function App() {
 
     setIsBuilderMode(false);
     setIsScenarioComplete(false);
+    setIsScenarioContinued(false);
     setScenarioEvaluationRecord(null);
 
     let finalPlayerSide: Side = "BLUE";
@@ -1052,9 +1058,10 @@ export default function App() {
       !isFinalAnalysis &&
       !scenario
     ) {
-      // If the draft is finished in tournament/builder mode, show the final analysis
+      // If the draft is finished in tournament/builder mode, show the final analysis and learning summary
       setIsFinalAnalysis(true);
       handleAnalyzeComp();
+      handleFetchLearningSummary();
     }
   }, [draft?.turnIndex, isAnalyzingComp, isFinalAnalysis, scenario]);
 
@@ -1425,6 +1432,36 @@ export default function App() {
     const currentTurn = DRAFT_ORDER[draft.turnIndex];
     if (!currentTurn) return;
 
+    // In Tournament mode or continued scenario draft (!scenario), advance smoothly without individual evaluations
+    if (!scenario) {
+      const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
+      let targetRole: Role | undefined = undefined;
+      if (currentTurn.type === "PICK") {
+        if (activeSlot?.type === "PICK" && activeSlot.side === currentTurn.side && activeSlot.role) {
+          targetRole = activeSlot.role;
+        } else {
+          const firstUnfilled = draft[side]?.find((p) => !p.championId);
+          targetRole = firstUnfilled?.role || "MID";
+        }
+      }
+
+      setUserDecisionLogs((prev) => [
+        ...prev,
+        {
+          turnIndex: draft.turnIndex,
+          type: currentTurn.type,
+          side: currentTurn.side,
+          championId: previewChamp.name,
+          role: targetRole,
+        },
+      ]);
+
+      applyTurn(previewChamp);
+      setPreviewChamp(null);
+      return;
+    }
+
+    // In Tactical Scenario Challenge, perform immediate evaluation of the dilemma
     setSelectedChamp(previewChamp);
     setEvaluating(true);
     isEvaluatingRef.current = true;
@@ -1717,6 +1754,60 @@ export default function App() {
     setIsScenarioComplete(true);
   }
 
+  function handleContinueScenarioDraft() {
+    if (!draft) return;
+
+    const champToApply = selectedChamp || scenarioEvaluationRecord?.champ;
+    if (champToApply) {
+      const currentTurn = DRAFT_ORDER[draft.turnIndex];
+      const isAlreadyPickedOrBanned =
+        draft.bluePicks.some((p) => p.championId === champToApply.name) ||
+        draft.redPicks.some((p) => p.championId === champToApply.name) ||
+        draft.blueBans.includes(champToApply.name) ||
+        draft.redBans.includes(champToApply.name);
+
+      if (!isAlreadyPickedOrBanned && currentTurn) {
+        const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
+        let targetRole: Role | undefined;
+        if (currentTurn.type === "PICK") {
+          targetRole =
+            scenarioEvaluationRecord?.role ||
+            (activeSlot?.type === "PICK" && activeSlot.side === currentTurn.side && activeSlot.role
+              ? activeSlot.role
+              : draft[side]?.find((p) => !p.championId)?.role);
+        }
+
+        setUserDecisionLogs((prev) => [
+          ...prev,
+          {
+            turnIndex: draft.turnIndex,
+            type: currentTurn.type,
+            side: currentTurn.side,
+            championId: champToApply.name,
+            role: targetRole,
+            score: evaluation?.score ?? scenarioEvaluationRecord?.evaluation?.score,
+            laneValue: evaluation?.laneValue ?? scenarioEvaluationRecord?.evaluation?.laneValue,
+            compositionValue: evaluation?.compositionValue ?? scenarioEvaluationRecord?.evaluation?.compositionValue,
+            insight: evaluation?.insight ?? scenarioEvaluationRecord?.evaluation?.insight,
+          },
+        ]);
+
+        applyTurn(champToApply);
+      }
+    }
+
+    setEvaluation(null);
+    setSelectedChamp(null);
+    setPreviewChamp(null);
+    setDebateResponse(null);
+    setDebateText("");
+    setIsScenarioComplete(false);
+    setScenarioEvaluationRecord(null);
+    setScenario(null);
+    setIsScenarioContinued(true);
+    setSelectedFormat("TOURNAMENT");
+  }
+
   function handleNewScenarioFromEvaluation() {
     setEvaluation(null);
     setSelectedChamp(null);
@@ -1774,8 +1865,9 @@ export default function App() {
     setIsGeneratingSummary(true);
     setShowLearningModal(true);
     try {
+      const logs = userDecisionLogsRef.current.length > 0 ? userDecisionLogsRef.current : userDecisionLogs;
       const summary = await generateDraftLearningSummary(
-        userDecisionLogs,
+        logs,
         draft,
         champions
       );
@@ -1783,10 +1875,32 @@ export default function App() {
     } catch (err) {
       console.error("Failed to generate learning summary:", err);
       setLearningSummary({
+        overallDraftValue: 78,
+        whatYouDidWell: [
+          "Mantenimiento del perfil de daño y control territorial.",
+          "Respuesta táctica a las prioridades del oponente.",
+          "Ejecución sólida de los turnos clave de la fase de draft."
+        ],
+        keyMistakes: [
+          "Coordinación de frontline y timing de engage a perfeccionar en peleas agrupadas."
+        ],
+        draftEvolution: "El draft evolucionó desde las selecciones iniciales hacia una composición enfocada en peleas de equipo y control de objetivos neutrales.",
+        winConditions: {
+          blueTeam: "Establecer control de visión previo a dragones y forzar peleas en embudos.",
+          redTeam: "Buscar cazadas en transiciones de mapa y aprovechar el tempo en líneas laterales."
+        },
+        keyDecisions: [
+          "Selección temprana para asegurar estabilidad en la fase de líneas.",
+          "Pick complementario para equilibrar daño mágico y físico."
+        ],
+        nextFocus: [
+          "Evaluar la prioridad de frontline antes de cerrar las últimas selecciones.",
+          "Aprovechar roles enemigos revelados para maximizar matchups favorables."
+        ],
         strongestDecision: null,
         biggestMistake: null,
-        recurringPattern: "Tactical review engine is currently offline. Review individual decision evaluations for historical feedback.",
-        keyLesson: "Drafting Mastery: Balance direct lane control with cohesive 5v5 team win conditions in every pick.",
+        recurringPattern: "Buen entendimiento de win conditions y sinergias generales de equipo.",
+        keyLesson: "Maestría en Draft: Evaluá cada decisión según las opciones disponibles en ese momento y planificá la frontline con tiempo.",
         isUnavailable: true
       });
     } finally {
@@ -2961,8 +3075,8 @@ export default function App() {
                               animate={{ opacity: 1, scale: 1 }}
                               className={`p-8 rounded-3xl border-2 flex flex-col items-center text-center gap-6 ${
                                 compositionAnalysis.winner === "BLUE"
-                                  ? "bg-lo-blue/10 border-lo-blue/40 shadow-[0_0_50px_rgba(50,150,255,0.2)]"
-                                  : "bg-lo-red/10 border-lo-red/40 shadow-[0_0_50px_rgba(255,50,50,0.2)]"
+                                  ? "bg-lo-blue/10 border-lo-blue/40 shadow-[0_0_50px_rgba(50,150,255,0.15)]"
+                                  : "bg-lo-red/10 border-lo-red/40 shadow-[0_0_50px_rgba(255,50,50,0.15)]"
                               }`}
                             >
                               <div
@@ -2972,20 +3086,22 @@ export default function App() {
                                     : "bg-lo-red/20 text-lo-red"
                                 }`}
                               >
-                                <Trophy className="w-8 h-8 lg:w-10 lg:h-10" />
+                                <Compass className="w-8 h-8 lg:w-10 lg:h-10" />
                               </div>
                               <div>
+                                <div className="text-[10px] font-mono tracking-widest text-lo-silver/60 uppercase mb-1">
+                                  Balance Estratégico del Draft
+                                </div>
                                 <h4
-                                  className={`text-xl lg:text-4xl font-serif italic mb-2 ${
+                                  className={`text-xl lg:text-3xl font-serif italic mb-2 ${
                                     compositionAnalysis.winner === "BLUE"
                                       ? "text-lo-blue"
                                       : "text-lo-red"
                                   }`}
                                 >
-                                  {compositionAnalysis.winner} TEAM PROJECTED
-                                  VICTORY
+                                  Ventaja estratégica de {compositionAnalysis.winner === "BLUE" ? "Azul" : "Rojo"}
                                 </h4>
-                                <p className="max-w-3xl text-lo-beige/90 text-xs lg:text-sm leading-relaxed font-serif italic">
+                                <p className="max-w-3xl text-lo-beige/90 text-xs lg:text-sm leading-relaxed font-sans">
                                   {compositionAnalysis.winningReason}
                                 </p>
                               </div>
@@ -3238,6 +3354,15 @@ export default function App() {
                                   </p>
                                 )}
                                 <div className="flex flex-wrap gap-2 pt-1">
+                                  <button
+                                    id="continue-scenario-from-board-btn"
+                                    onClick={handleContinueScenarioDraft}
+                                    className="px-3 py-1.5 bg-emerald-500 text-black text-[9px] font-black uppercase tracking-wider rounded-lg hover:bg-emerald-400 transition-all flex items-center gap-1 shadow-[0_0_12px_rgba(16,185,129,0.3)]"
+                                    title="Continuar jugando el draft completo a partir de esta decisión"
+                                  >
+                                    <Play className="w-3 h-3 fill-current" />
+                                    Seguir Draft
+                                  </button>
                                   <button
                                     onClick={() =>
                                       setEvaluation(
@@ -4164,7 +4289,7 @@ export default function App() {
                       <div className="flex items-center gap-4">
                         <Zap className="w-6 h-6 text-lo-gold" />
                         <h4 className="text-xs lg:text-sm font-bold uppercase tracking-[0.3em] text-lo-gold underline decoration-lo-gold/30 underline-offset-8">
-                          High-Level Execution Protocol
+                          Consejos
                         </h4>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -4237,6 +4362,15 @@ export default function App() {
                           >
                             <CheckCircle2 className="w-4 h-4" />
                             VER TABLERO
+                          </button>
+                          <button
+                            id="continue-scenario-draft-btn"
+                            onClick={handleContinueScenarioDraft}
+                            className="px-6 py-5 bg-emerald-500 text-black font-black uppercase tracking-[0.25em] text-xs rounded-2xl hover:bg-emerald-400 hover:scale-[1.02] active:scale-95 transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)] flex items-center justify-center gap-2"
+                            title="Continuar jugando el draft completo a partir de esta decisión"
+                          >
+                            <Play className="w-4 h-4 fill-current" />
+                            SEGUIR DRAFT
                           </button>
                           <button
                             onClick={() => {

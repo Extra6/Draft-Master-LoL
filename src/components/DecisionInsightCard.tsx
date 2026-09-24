@@ -200,7 +200,9 @@ export default function DecisionInsightCard({
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold font-mono">
-                      Alternativa de mayor impacto:
+                      {insight.betterAlternative.isClearlySuperior
+                        ? "Alternativa claramente superior:"
+                        : "Otra opción viable:"}
                     </span>
                     <span className="text-xs font-bold text-lo-gold uppercase">
                       {insight.betterAlternative.championId}

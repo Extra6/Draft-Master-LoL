@@ -12,6 +12,11 @@ import {
   Repeat,
   X,
   Sparkles,
+  CheckCircle2,
+  TrendingUp,
+  Target,
+  Compass,
+  Swords,
 } from "lucide-react";
 import { DraftLearningSummary, DraftDecisionHistoryItem } from "../types";
 import { getChampIconUrl } from "../services/lolService";
@@ -34,12 +39,23 @@ export default function DraftLearningSummaryModal({
   onStartNewDraft,
 }: DraftLearningSummaryModalProps) {
   if (!isOpen) return null;
+
+  const score = typeof summary?.overallDraftValue === "number" ? summary.overallDraftValue : 80;
+  const scoreColor =
+    score >= 85
+      ? "text-emerald-400 border-emerald-500/40 bg-emerald-500/10"
+      : score >= 70
+      ? "text-lo-gold border-lo-gold/40 bg-lo-gold/10"
+      : score >= 50
+      ? "text-amber-400 border-amber-500/40 bg-amber-500/10"
+      : "text-rose-400 border-rose-500/40 bg-rose-500/10";
+
   return (
     <div
       id="draft-learning-summary-modal"
       className="fixed inset-0 z-[160] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md overflow-y-auto animate-in fade-in"
     >
-      <div className="relative w-full max-w-3xl bg-lo-deep/95 border-2 border-lo-gold/40 rounded-3xl p-6 lg:p-8 shadow-[0_0_60px_rgba(0,0,0,0.9)] max-h-[90vh] overflow-y-auto custom-scrollbar space-y-6">
+      <div className="relative w-full max-w-4xl bg-lo-deep/95 border-2 border-lo-gold/40 rounded-3xl p-6 lg:p-8 shadow-[0_0_60px_rgba(0,0,0,0.9)] max-h-[92vh] overflow-y-auto custom-scrollbar space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-lo-gold/20 pb-4">
           <div className="flex items-center gap-3">
@@ -48,19 +64,32 @@ export default function DraftLearningSummaryModal({
             </div>
             <div>
               <div className="text-[10px] font-mono uppercase tracking-[0.25em] text-lo-gold font-bold">
-                Síntesis Pedagógica del Draft
+                Evaluación General Post-Draft
               </div>
               <h2 className="text-xl lg:text-2xl font-serif italic text-lo-beige">
-                Evaluación Estratégica Post-Draft
+                Evaluación del Draft
               </h2>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-white/5 rounded-full text-lo-silver hover:text-white transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          <div className="flex items-center gap-4">
+            {summary && (
+              <div
+                className={`px-4 py-1.5 rounded-2xl border flex items-center gap-2 font-mono text-xs font-bold ${scoreColor}`}
+              >
+                <span className="text-[10px] tracking-wider uppercase opacity-80">
+                  Overall Draft Value:
+                </span>
+                <span className="text-base font-black">{score}/100</span>
+              </div>
+            )}
+            <button
+              onClick={onClose}
+              className="p-2 hover:bg-white/5 rounded-full text-lo-silver hover:text-white transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Loading State */}
@@ -68,10 +97,10 @@ export default function DraftLearningSummaryModal({
           <div className="py-20 flex flex-col items-center justify-center gap-4 text-center">
             <div className="w-12 h-12 border-2 border-lo-gold border-t-transparent rounded-full animate-spin" />
             <div className="text-xs font-mono uppercase tracking-widest text-lo-gold font-bold animate-pulse">
-              Sintetizando patrones tácticos y resultados de decisión...
+              Analizando el draft completo y su evolución estratégica...
             </div>
             <p className="text-xs text-lo-silver/60 font-serif italic max-w-md">
-              Analizando balances de fase de líneas, sinergias 5v5 y decisiones tomadas en cada turno.
+              Evaluando calidad de picks, bans, sinergias, matchups de línea, tempo y condiciones de victoria.
             </p>
           </div>
         )}
@@ -80,120 +109,227 @@ export default function DraftLearningSummaryModal({
         {!isLoading && summary && (
           <div className="space-y-6">
             {/* Key Takeaway Banner */}
-            <div className="p-5 rounded-2xl bg-gradient-to-r from-lo-gold/15 via-lo-gold/5 to-transparent border border-lo-gold/30 space-y-2">
-              <div className="flex items-center gap-2 text-lo-gold font-mono text-[10px] font-bold uppercase tracking-widest">
-                <Sparkles className="w-4 h-4 text-lo-gold" />
-                Lección Táctica Principal
-              </div>
-              <p className="text-sm lg:text-base text-lo-beige font-serif italic leading-relaxed">
-                "{summary.keyLesson}"
-              </p>
-            </div>
-
-            {/* Recurring Cognitive Pattern */}
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-2">
-              <div className="flex items-center gap-2 text-cyan-400 font-mono text-[10px] font-bold uppercase tracking-widest">
-                <Repeat className="w-4 h-4 text-cyan-400" />
-                Tendencia de Draft Observada
-              </div>
-              <p className="text-xs lg:text-sm text-lo-silver/90 leading-relaxed font-sans">
-                {summary.recurringPattern}
-              </p>
-            </div>
-
-            {/* Grid: Strongest Decision vs Biggest Blindspot */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Strongest Decision */}
-              {summary.strongestDecision ? (
-                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-emerald-400 font-mono text-[10px] font-bold uppercase tracking-wider">
-                      <Trophy className="w-4 h-4" />
-                      Decisión de Mayor Impacto
-                    </div>
-                    {summary.strongestDecision.role && (
-                      <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
-                        {summary.strongestDecision.role}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-xl overflow-hidden border border-emerald-500/40 shrink-0 bg-lo-deep">
-                      <img
-                        src={getChampIconUrl(summary.strongestDecision.championId)}
-                        alt={summary.strongestDecision.championId}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-lo-beige uppercase">
-                        {summary.strongestDecision.championId}
-                      </div>
-                      <div className="text-[9px] font-mono text-emerald-400">
-                        Principio: {summary.strongestDecision.conceptMastered}
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-lo-silver/90 leading-relaxed font-sans">
-                    {summary.strongestDecision.whyItWorked}
-                  </p>
+            {summary.keyLesson && (
+              <div className="p-5 rounded-2xl bg-gradient-to-r from-lo-gold/15 via-lo-gold/5 to-transparent border border-lo-gold/30 space-y-2">
+                <div className="flex items-center gap-2 text-lo-gold font-mono text-[10px] font-bold uppercase tracking-widest">
+                  <Sparkles className="w-4 h-4 text-lo-gold" />
+                  Lección Táctica Principal
                 </div>
-              ) : (
-                <div className="p-4 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-xs text-lo-silver/50 font-mono italic">
-                  No se registraron decisiones destacadas.
+                <p className="text-sm lg:text-base text-lo-beige font-serif italic leading-relaxed">
+                  "{summary.keyLesson}"
+                </p>
+              </div>
+            )}
+
+            {/* Grid: Lo que hiciste bien vs Principales errores */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Lo que hiciste bien */}
+              <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
+                <div className="flex items-center gap-2 text-emerald-400 font-mono text-[11px] font-bold uppercase tracking-wider">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Lo que hiciste bien
+                </div>
+                {summary.whatYouDidWell && summary.whatYouDidWell.length > 0 ? (
+                  <ul className="space-y-2.5">
+                    {summary.whatYouDidWell.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5 text-xs text-lo-silver/90 leading-relaxed font-sans">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0 mt-1.5" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-lo-silver/70 italic">
+                    Buenas selecciones individuales y mantenimiento de equilibrio de daño.
+                  </p>
+                )}
+              </div>
+
+              {/* Principales errores */}
+              <div className="p-5 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-3">
+                <div className="flex items-center gap-2 text-rose-400 font-mono text-[11px] font-bold uppercase tracking-wider">
+                  <AlertTriangle className="w-4 h-4" />
+                  Principales errores
+                </div>
+                {summary.keyMistakes && summary.keyMistakes.length > 0 ? (
+                  <ul className="space-y-2.5">
+                    {summary.keyMistakes.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5 text-xs text-lo-silver/90 leading-relaxed font-sans">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0 mt-1.5" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-emerald-400/80 italic font-mono">
+                    Ejecución limpia. No se detectaron errores críticos en la toma de decisiones.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Cómo evolucionó tu draft */}
+            {summary.draftEvolution && (
+              <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-2">
+                <div className="flex items-center gap-2 text-lo-gold font-mono text-[10px] font-bold uppercase tracking-widest">
+                  <TrendingUp className="w-4 h-4 text-lo-gold" />
+                  Cómo evolucionó tu draft
+                </div>
+                <p className="text-xs lg:text-sm text-lo-silver/90 leading-relaxed font-sans">
+                  {summary.draftEvolution}
+                </p>
+              </div>
+            )}
+
+            {/* Condiciones de victoria */}
+            {summary.winConditions && (
+              <div className="p-5 rounded-2xl bg-lo-border/40 border border-lo-gold/20 space-y-3">
+                <div className="flex items-center gap-2 text-cyan-400 font-mono text-[10px] font-bold uppercase tracking-widest">
+                  <Target className="w-4 h-4 text-cyan-400" />
+                  Condiciones de victoria
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-3.5 rounded-xl bg-lo-blue/10 border border-lo-blue/30 space-y-1">
+                    <div className="text-[10px] font-mono font-bold text-[#00a3db] uppercase tracking-wider">
+                      Equipo Azul
+                    </div>
+                    <p className="text-xs text-lo-beige/90 leading-relaxed font-sans">
+                      {summary.winConditions.blue}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-lo-red/10 border border-lo-red/30 space-y-1">
+                    <div className="text-[10px] font-mono font-bold text-lo-red uppercase tracking-wider">
+                      Equipo Rojo
+                    </div>
+                    <p className="text-xs text-lo-beige/90 leading-relaxed font-sans">
+                      {summary.winConditions.red}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Puntos clave y Próximo enfoque */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Puntos clave */}
+              {summary.keyDecisions && summary.keyDecisions.length > 0 && (
+                <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                  <div className="flex items-center gap-2 text-lo-gold font-mono text-[10px] font-bold uppercase tracking-widest">
+                    <Swords className="w-4 h-4 text-lo-gold" />
+                    Puntos clave
+                  </div>
+                  <ul className="space-y-2">
+                    {summary.keyDecisions.map((pt, i) => (
+                      <li key={i} className="flex items-start gap-2 text-xs text-lo-silver/90 font-sans leading-relaxed">
+                        <span className="font-mono text-lo-gold font-bold text-[10px] shrink-0 mt-0.5">{i + 1}.</span>
+                        <span>{pt}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
 
-              {/* Biggest Mistake */}
-              {summary.biggestMistake ? (
-                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-rose-400 font-mono text-[10px] font-bold uppercase tracking-wider">
-                      <AlertTriangle className="w-4 h-4" />
-                      Punto Ciego Crítico
-                    </div>
-                    {summary.biggestMistake.role && (
-                      <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold">
-                        {summary.biggestMistake.role}
-                      </span>
-                    )}
+              {/* Próximo enfoque */}
+              {summary.nextFocus && summary.nextFocus.length > 0 && (
+                <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                  <div className="flex items-center gap-2 text-cyan-400 font-mono text-[10px] font-bold uppercase tracking-widest">
+                    <Compass className="w-4 h-4 text-cyan-400" />
+                    Próximo enfoque (Consejos prácticos)
                   </div>
+                  <ul className="space-y-2">
+                    {summary.nextFocus.map((focus, i) => (
+                      <li key={i} className="flex items-start gap-2 text-xs text-lo-silver/90 font-sans leading-relaxed">
+                        <Lightbulb className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
+                        <span>{focus}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
 
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-xl overflow-hidden border border-rose-500/40 shrink-0 bg-lo-deep">
-                      <img
-                        src={getChampIconUrl(summary.biggestMistake.championId)}
-                        alt={summary.biggestMistake.championId}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-lo-beige uppercase">
-                        {summary.biggestMistake.championId}
+            {/* Strongest Decision & Biggest Mistake Spotlight (if available) */}
+            {(summary.strongestDecision || summary.biggestMistake) && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {summary.strongestDecision && (
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-emerald-400 font-mono text-[10px] font-bold uppercase tracking-wider">
+                        <Trophy className="w-4 h-4" />
+                        Decisión de Mayor Impacto
                       </div>
-                      {summary.biggestMistake.betterPick && (
-                        <div className="text-[9px] font-mono text-lo-gold">
-                          Opción Superior: {summary.biggestMistake.betterPick}
-                        </div>
+                      {summary.strongestDecision.role && (
+                        <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
+                          {summary.strongestDecision.role}
+                        </span>
                       )}
                     </div>
-                  </div>
 
-                  <p className="text-xs text-lo-silver/90 leading-relaxed font-sans">
-                    {summary.biggestMistake.whatWentWrong}
-                  </p>
-                  <div className="text-[10px] text-rose-300/80 font-mono italic">
-                    Factor omitido: {summary.biggestMistake.criticalBlindspot}
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-xl overflow-hidden border border-emerald-500/40 shrink-0 bg-lo-deep">
+                        <img
+                          src={getChampIconUrl(summary.strongestDecision.championId)}
+                          alt={summary.strongestDecision.championId}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div>
+                        <div className="text-sm font-bold text-lo-beige uppercase">
+                          {summary.strongestDecision.championId}
+                        </div>
+                        <div className="text-[9px] font-mono text-emerald-400">
+                          Principio: {summary.strongestDecision.conceptMastered}
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-lo-silver/90 leading-relaxed font-sans">
+                      {summary.strongestDecision.whyItWorked}
+                    </p>
                   </div>
-                </div>
-              ) : (
-                <div className="p-4 rounded-2xl bg-emerald-500/5 border border-emerald-500/20 flex items-center justify-center text-xs text-emerald-400/70 font-mono text-center p-6">
-                  Ejecución de draft limpia. No se detectaron errores críticos en tus selecciones.
-                </div>
-              )}
-            </div>
+                )}
+
+                {summary.biggestMistake && (
+                  <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-rose-400 font-mono text-[10px] font-bold uppercase tracking-wider">
+                        <AlertTriangle className="w-4 h-4" />
+                        Punto Ciego de la Selección
+                      </div>
+                      {summary.biggestMistake.role && (
+                        <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold">
+                          {summary.biggestMistake.role}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-xl overflow-hidden border border-rose-500/40 shrink-0 bg-lo-deep">
+                        <img
+                          src={getChampIconUrl(summary.biggestMistake.championId)}
+                          alt={summary.biggestMistake.championId}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div>
+                        <div className="text-sm font-bold text-lo-beige uppercase">
+                          {summary.biggestMistake.championId}
+                        </div>
+                        {summary.biggestMistake.betterPick && (
+                          <div className="text-[9px] font-mono text-lo-gold">
+                            Opción sugerida: {summary.biggestMistake.betterPick}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-lo-silver/90 leading-relaxed font-sans">
+                      {summary.biggestMistake.whatWentWrong}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Decision Log Mini-Timeline */}
             {history.length > 0 && (
