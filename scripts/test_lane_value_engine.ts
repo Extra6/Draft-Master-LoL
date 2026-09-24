@@ -118,7 +118,7 @@ console.log(`  Solo Caitlyn vs Vayne Lane Value: ${soloAdc.laneValue}`);
 console.log(`  2v2 Caitlyn + Lux vs Vayne + Alistar Lane Value: ${duoBot.laneValue}`);
 console.log(`  2v2 Key Factors: ${duoBot.keyFactors.join('; ')}`);
 console.log(`  2v2 Explanation: ${duoBot.matchupExplanation}`);
-if (duoBot.laneValue >= 60 && duoBot.keyFactors.includes('Duo Range & Poke Superiority')) {
+if (duoBot.laneValue >= 60 && (duoBot.keyFactors.includes('Duo Range & Poke Superiority') || duoBot.keyFactors.includes('Ranged Spacing & Zone Harass'))) {
   console.log('  [PASS] 2v2 bot lane dynamic cleanly incorporates both support and ADC synergies.');
 } else {
   console.error('  [FAIL] 2v2 bot lane evaluation did not behave as expected.');

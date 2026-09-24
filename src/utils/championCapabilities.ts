@@ -20,6 +20,7 @@ export interface ChampionCapabilities {
     hasBlinks: boolean;
     dashIntensity: 'NONE' | 'LOW' | 'HIGH';
     hasLinearCharge?: boolean; // Hecarim E, Sion R, Nunu W
+    requiresAllyTarget?: boolean; // Dash/mobility strictly requires an allied champion target (Yuumi W, Braum W)
   };
 
   // Crowd Control & Disruption
@@ -70,6 +71,7 @@ export interface ChampionCapabilities {
     hasEnchanterSteroid: boolean;
     inflatedResistancesTank: boolean;
     lowMobilitySquishy: boolean;
+    requiresAttachedHost?: boolean; // Kit fundamentally functions as an attached symbiont requiring a host ally (Yuumi)
   };
 }
 
@@ -1102,7 +1104,8 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "mobility": {
       "hasDashes": true,
       "hasBlinks": false,
-      "dashIntensity": "LOW"
+      "dashIntensity": "LOW",
+      "requiresAllyTarget": true
     },
     "crowdControl": {
       "hasKnockup": true,
@@ -7846,7 +7849,8 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "mobility": {
       "hasDashes": true,
       "hasBlinks": false,
-      "dashIntensity": "LOW"
+      "dashIntensity": "LOW",
+      "requiresAllyTarget": true
     },
     "crowdControl": {
       "hasKnockup": false,
@@ -7883,7 +7887,8 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasStealth": false,
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
-      "lowMobilitySquishy": false
+      "lowMobilitySquishy": true,
+      "requiresAttachedHost": true
     }
   },
   "zaahen": {
