@@ -70,9 +70,16 @@ function rangeTierToLevel(tier?: EffectiveRangeTier): number {
   }
 }
 
-interface InteractionFactor {
+export interface InteractionFactor {
   impact: number; // Positive favors Ally, negative favors Opponent (-15 to +15)
   category: string;
+  advantage?: string;
+  disadvantage?: string;
+  counterplay?: string;
+}
+
+export interface DirectionalShift {
+  shift: number;
   advantage?: string;
   disadvantage?: string;
   counterplay?: string;
@@ -108,822 +115,510 @@ function hasEngageOrPull(cap: ChampionCapabilities | null): boolean {
   );
 }
 
-/**
- * Evaluates the directional range, spacing, and kiting interaction between two champions.
- * Completely generalizable: no hardcoded champion names.
- */
-function evaluateRangeAndSpacing(
-  allyProfile: ChampionLaneProfile,
-  allyCap: ChampionCapabilities | null,
-  oppProfile: ChampionLaneProfile,
-  oppCap: ChampionCapabilities | null
-): InteractionFactor | null {
-  const allyRange = rangeTierToLevel(allyProfile.effectiveRange);
-  const oppRange = rangeTierToLevel(oppProfile.effectiveRange);
-  const rangeDiff = allyRange - oppRange;
-
-  if (rangeDiff === 0) {
-    if (allyCap && oppCap) {
-      const attackRangeDiff = allyCap.attackRange - oppCap.attackRange;
-      // Ranged vs Ranged reach disparity (e.g. 550 vs 525, 550 vs 425, 650 vs 500)
-      if (!allyCap.isMelee && !oppCap.isMelee && Math.abs(attackRangeDiff) >= 25) {
-        const impact = attackRangeDiff >= 100 ? 3.0 : (attackRangeDiff <= -100 ? -3.0 : (attackRangeDiff >= 50 ? 1.8 : (attackRangeDiff <= -50 ? -1.8 : (attackRangeDiff > 0 ? 1.0 : -1.0))));
-        const favorsAlly = impact > 0;
-        return {
-          impact,
-          category: 'Attack Range Spacing Disparity',
-          advantage: favorsAlly ? `${allyProfile.championId} commands an attack range advantage (${allyCap.attackRange} vs ${oppCap.attackRange}), creating safe auto-harass on minion last-hits.` : undefined,
-          disadvantage: !favorsAlly ? `${oppProfile.championId} out-ranges ${allyProfile.championId} on basic attacks (${oppCap.attackRange} vs ${allyCap.attackRange}), pressuring every last hit.` : undefined,
-          counterplay: favorsAlly ? `${oppProfile.championId} must use ability reach or wave cover to avoid free basic attack poke.` : `${allyProfile.championId} must use ability reach or wave cover.`
-        };
-      }
-      // Melee vs Melee reach disparity (e.g. 150/175/200 vs 125)
-      if (allyCap.isMelee && oppCap.isMelee && Math.abs(attackRangeDiff) >= 25) {
-        const impact = attackRangeDiff >= 75 ? 2.0 : (attackRangeDiff <= -75 ? -2.0 : (attackRangeDiff >= 50 ? 1.4 : (attackRangeDiff <= -50 ? -1.4 : (attackRangeDiff > 0 ? 1.0 : -1.0))));
-        const favorsAlly = impact > 0;
-        return {
-          impact,
-          category: 'Melee Spacing & Tethering',
-          advantage: favorsAlly ? `${allyProfile.championId} holds a melee reach advantage (${allyCap.attackRange} vs ${oppCap.attackRange}), permitting first-strike spacing in close trades.` : undefined,
-          disadvantage: !favorsAlly ? `${oppProfile.championId} holds superior melee reach (${oppCap.attackRange} vs ${allyCap.attackRange}).` : undefined
-        };
-      }
-    }
-    return null;
-  }
-
-  const isMeleeRangedMismatch = (allyRange > 0 && oppRange === 0) || (allyRange === 0 && oppRange > 0);
-
-  if (rangeDiff > 0) {
-    if (!isMeleeRangedMismatch) {
-      return {
-        impact: rangeDiff * 1.5,
-        category: 'Minor Ranged Spacing Advantage',
-        advantage: `${allyProfile.championId} has a slight attack/ability range advantage over ${oppProfile.championId}, allowing slight spacing priority on neutral minions.`,
-        disadvantage: `${oppProfile.championId} must respect the minor range margin during trade exchanges.`,
-        counterplay: `${oppProfile.championId} can close the small range delta during minion last-hit animations.`
-      };
-    }
-
-    let impact = rangeDiff * 3.0;
-    const oppHasEngage = hasEngageOrPull(oppCap);
-    const allyHasPeel = hasDisengageOrPeelCapability(allyCap);
-
-    if (oppHasEngage && allyHasPeel) {
-      impact += 4.5;
-      return {
-        impact,
-        category: 'Range & Spacing Control',
-        advantage: `${allyProfile.championId} possesses superior effective range (${allyProfile.effectiveRange}) and defensive peel/disengage to reliably deny ${oppProfile.championId}'s gap-close attempts.`,
-        disadvantage: `${oppProfile.championId} is forced to take continuous minion-contested poke without guaranteed gap-close connection.`,
-        counterplay: `${oppProfile.championId} must bait out ${allyProfile.championId}'s primary disengage tool or utilize brush/flash ambushes to close distance without eating free harass.`
-      };
-    } else if (oppHasEngage && !allyHasPeel) {
-      const allyHasThreat = (allyCap?.mobility.hasDashes || allyRange >= 3) && ratingToLevel(allyProfile.earlyPower) >= 2;
-      const oppHasKillThreat = ratingToLevel(oppProfile.allIn) >= 2 || ratingToLevel(oppProfile.earlyPower) >= 2;
-
-      if (!allyHasThreat && oppHasKillThreat) {
-        return {
-          impact: -7.5,
-          category: 'Range with Gap-Close Vulnerability',
-          advantage: undefined,
-          disadvantage: `${oppProfile.championId}'s engage reach envelopes ${allyProfile.championId}'s attack range, turning spacing into lethal all-in angles.`,
-          counterplay: `${allyProfile.championId} cannot step forward to auto-attack without immediately entering ${oppProfile.championId}'s engage radius.`
-        };
-      } else {
-        impact = Math.max(1.0, impact - 4.5);
-        return {
-          impact,
-          category: 'Range with Gap-Close Vulnerability',
-          advantage: `${allyProfile.championId} has range superiority to harass during neutral wave states.`,
-          disadvantage: `${oppProfile.championId} has reliable gap-close tools to bypass the range gap if ${allyProfile.championId} missteps.`,
-          counterplay: `${oppProfile.championId} can aggressively trade whenever gap-close abilities are off cooldown.`
-        };
-      }
-    } else {
-      const allyHasZeroHarassThreat = (ratingToLevel(allyProfile.poke) <= 1 && ratingToLevel(allyProfile.earlyPower) <= 1 && (allyCap?.attackRange ?? 0) < 500) || allyProfile.waveclear === 'NONE';
-
-      if (allyHasZeroHarassThreat) {
-        if (ratingToLevel(oppProfile.poke) >= 2) {
-          return {
-            impact: -6.5,
-            category: 'Ranged Ability Harass vs Low Reach',
-            disadvantage: `${oppProfile.championId}'s ranged abilities out-reach and out-damage ${allyProfile.championId}'s short basic attacks.`,
-            counterplay: `${oppProfile.championId} can poke down ${allyProfile.championId} with zero fear of retaliation.`
-          };
-        } else if (ratingToLevel(oppProfile.laneSustain) >= 3 || ratingToLevel(oppProfile.laneNeutralization) >= 3) {
-          return {
-            impact: -5.5,
-            category: 'Innate Sustain Absorbs Short Harass',
-            disadvantage: `${oppProfile.championId}'s innate sustain and neutralization absorb ${allyProfile.championId}'s weak short-range harass completely.`,
-            counterplay: `${oppProfile.championId} can sustain through any trade and walk down ${allyProfile.championId}.`
-          };
-        } else {
-          return {
-            impact: -4.0,
-            category: 'Ineffective Spacing in Long Lane',
-            disadvantage: `${allyProfile.championId} lacks the reach, mobility, and damage to prevent ${oppProfile.championId} from closing distance in a solo lane.`,
-            counterplay: `${oppProfile.championId} can run down ${allyProfile.championId} across the long lane.`
-          };
-        }
-      }
-
-      return {
-        impact: impact + 5.0,
-        category: 'Uncontested Kiting & Spacing',
-        advantage: `${allyProfile.championId} holds a massive spacing advantage against an immobile melee opponent, enabling one-sided trades on every CS.`,
-        disadvantage: `${oppProfile.championId} lacks gap-close mobility to reach ${allyProfile.championId} without flash.`,
-        counterplay: `${oppProfile.championId} must concede early push, rely on Doran's Shield/Second Wind, and coordinate with the jungler.`
-      };
-    }
-  }
-
-  // Opponent has the range advantage
-  const oppRangeDiff = oppRange - allyRange;
-
-  if (!isMeleeRangedMismatch) {
-    return {
-      impact: -(oppRangeDiff * 1.5),
-      category: 'Minor Ranged Spacing Disadvantage',
-      advantage: `${oppProfile.championId} holds a slight range margin over ${allyProfile.championId}.`,
-      disadvantage: `${allyProfile.championId} operates at a slight range disadvantage in basic spacing.`,
-      counterplay: `${allyProfile.championId} can neutralize the small range delta through wave positioning.`
-    };
-  }
-
-  let penalty = -(oppRangeDiff * 3.0);
-  const allyHasEngage = hasEngageOrPull(allyCap);
-  const oppHasPeel = hasDisengageOrPeelCapability(oppCap);
-
-  if (allyHasEngage && oppHasPeel) {
-    return {
-      impact: penalty - 4.5,
-      category: 'Range Disparity & Denied Gap-Close',
-      advantage: `${oppProfile.championId} controls the spacing and can cancel or peel ${allyProfile.championId}'s approach tools.`,
-      disadvantage: `${allyProfile.championId} is heavily restricted in melee range and risks taking one-sided damage when stepping up to last hit.`,
-      counterplay: `${allyProfile.championId} must wait for ${oppProfile.championId} to burn their disengage skill, freeze near turret, or rely on jungle ganks.`
-    };
-  } else if (allyHasEngage && !oppHasPeel) {
-    const oppHasThreat = (oppCap?.mobility.hasDashes || oppRange >= 3) && ratingToLevel(oppProfile.earlyPower) >= 2;
-    const allyHasKillThreat = ratingToLevel(allyProfile.allIn) >= 2 || ratingToLevel(allyProfile.earlyPower) >= 2;
-
-    if (!oppHasThreat && allyHasKillThreat) {
-      return {
-        impact: 7.5,
-        category: 'Engage Threat vs Vulnerable Ranged Target',
-        advantage: `${allyProfile.championId}'s engage reach envelopes ${oppProfile.championId}'s attack range, turning spacing into lethal all-in angles.`,
-        disadvantage: undefined,
-        counterplay: `${oppProfile.championId} cannot step forward to auto-attack without immediately entering ${allyProfile.championId}'s engage radius.`
-      };
-    } else {
-      return {
-        impact: -Math.max(1.0, -penalty - 4.5),
-        category: 'Range vs Gap-Close Pressure',
-        advantage: `${oppProfile.championId} has early range harass, but is vulnerable once ${allyProfile.championId} closes the distance.`,
-        disadvantage: `${allyProfile.championId} absorbs harass at range before finding an engage window.`,
-        counterplay: `${allyProfile.championId} can win trades decisively by holding gap-close for all-in commitments.`
-      };
-    }
-  } else {
-    const oppHasZeroHarassThreat = (ratingToLevel(oppProfile.poke) <= 1 && ratingToLevel(oppProfile.earlyPower) <= 1 && (oppCap?.attackRange ?? 0) < 500) || oppProfile.waveclear === 'NONE';
-
-    if (oppHasZeroHarassThreat) {
-      if (ratingToLevel(allyProfile.poke) >= 2) {
-        return {
-          impact: 6.5,
-          category: 'Ranged Ability Harass vs Low Reach',
-          advantage: `${allyProfile.championId}'s ranged abilities out-reach and out-damage ${oppProfile.championId}'s short basic attacks.`,
-          counterplay: `${allyProfile.championId} can poke down ${oppProfile.championId} with zero fear of retaliation.`
-        };
-      } else if (ratingToLevel(allyProfile.laneSustain) >= 3 || ratingToLevel(allyProfile.laneNeutralization) >= 3) {
-        return {
-          impact: 5.5,
-          category: 'Innate Sustain Absorbs Short Harass',
-          advantage: `${allyProfile.championId}'s innate sustain and neutralization absorb ${oppProfile.championId}'s weak short-range harass completely.`,
-          counterplay: `${allyProfile.championId} can sustain through any trade and walk down ${oppProfile.championId}.`
-        };
-      } else {
-        return {
-          impact: 4.0,
-          category: 'Long Lane Approach Dominance',
-          advantage: `${oppProfile.championId} lacks the reach, mobility, and damage to prevent ${allyProfile.championId} from closing distance in a solo lane.`,
-          counterplay: `${allyProfile.championId} can run down ${oppProfile.championId} across the long lane.`
-        };
-      }
-    }
-
-    return {
-      impact: penalty - 5.0,
-      category: 'Severe Kiting Mismatch',
-      advantage: `${oppProfile.championId} completely out-ranges ${allyProfile.championId} with zero threat of retaliation.`,
-      disadvantage: `${allyProfile.championId} cannot interact in lane without taking heavy attrition.`,
-      counterplay: `${allyProfile.championId} must maximize defensive sustain and farm under turret.`
-    };
-  }
+function hasReliableGapClose(cap: ChampionCapabilities | null, prof: ChampionLaneProfile): boolean {
+  if (!cap) return false;
+  return Boolean(
+    cap.mobility.hasBlinks ||
+    (cap.mobility.hasDashes && cap.mobility.dashIntensity === 'HIGH') ||
+    cap.crowdControl.hasHook ||
+    (cap.isMelee && ratingToLevel(prof.allIn) >= 3 && cap.mobility.hasDashes)
+  );
 }
 
-/**
- * Evaluates poke attrition vs lane sustain, defensive neutralization, effective range, and all-in threat.
- * Causal & contextual: no unconditional poke bonuses.
- */
-function evaluatePokeVsSustain(
+function hasDisengagePeel(cap: ChampionCapabilities | null): boolean {
+  if (!cap) return false;
+  return Boolean(
+    cap.crowdControl.hasDisengagePeel ||
+    cap.crowdControl.createsAntiDashZone ||
+    cap.crowdControl.hasGrounding
+  );
+}
+
+export function isPureEnchanterOrSupport(cap: ChampionCapabilities | null, prof: ChampionLaneProfile): boolean {
+  if (!cap) return false;
+  if (cap.utility.requiresAttachedHost) return true;
+  if (cap.mobility.requiresAllyTarget && !cap.mobility.hasBlinks) return true;
+
+  const hasAutonomousDPS = Boolean(
+    cap.offensive.isAutoAttackReliant ||
+    cap.offensive.hasPercentMaxHp ||
+    cap.offensive.hasTrueDamage ||
+    cap.offensive.isOnHitHypercarry
+  );
+  const hasWaveContestation = prof.waveclear === 'MEDIUM' || prof.waveclear === 'HIGH' || prof.waveclear === 'VERY_HIGH';
+  const hasSoloBurst = prof.earlyPower === 'HIGH' || prof.earlyPower === 'VERY_HIGH';
+
+  if (hasAutonomousDPS || hasWaveContestation || hasSoloBurst) {
+    return false;
+  }
+
+  return Boolean(
+    cap.utility.hasEnchanterSteroid ||
+    cap.utility.inflatedResistancesTank ||
+    cap.crowdControl.hasHook ||
+    (cap.crowdControl.hasKnockup && prof.resourceDependence !== 'NONE') ||
+    cap.defensive.hasAllyRescue
+  );
+}
+
+// -----------------------------------------------------------------------------
+// DIRECTIONAL EVALUATION FUNCTIONS (Compute A's directional edge over B)
+// -----------------------------------------------------------------------------
+
+function getDirectionalRangeShift(
+  aProf: ChampionLaneProfile,
+  aCap: ChampionCapabilities | null,
+  bProf: ChampionLaneProfile,
+  bCap: ChampionCapabilities | null
+): DirectionalShift {
+  let shift = 0;
+  let adv: string | undefined;
+  let disadv: string | undefined;
+
+  const aRange = rangeTierToLevel(aProf.effectiveRange);
+  const bRange = rangeTierToLevel(bProf.effectiveRange);
+
+  // 1. Ranged vs Melee interaction
+  if (aCap?.utility.requiresAttachedHost) {
+    return { shift: 0 };
+  }
+  if (bCap?.utility.requiresAttachedHost) {
+    shift += rangeTierToLevel(aProf.effectiveRange) * 3.0 + 8.0;
+    adv = `${aProf.championId} holds absolute spacing and positioning control against ${bProf.championId}'s lack of an attached host.`;
+    return { shift, advantage: adv };
+  }
+
+  if (aRange > 0 && bRange === 0) {
+    const rangeDelta = aRange;
+    const bHasGapClose = hasReliableGapClose(bCap, bProf);
+    const aHasPeel = hasDisengagePeel(aCap);
+    const bIsUntargetableOrBlinker = Boolean((bCap?.defensive.hasInvulnerability || bCap?.mobility.hasBlinks) && (ratingToLevel(bProf.allIn) >= 3 || ratingToLevel(bProf.earlyPower) >= 3));
+
+    if (bIsUntargetableOrBlinker && aCap?.utility.lowMobilitySquishy) {
+      // Untargetable / blinking burst assassins bypass ranged spacing
+      shift -= 2.5;
+      disadv = `${bProf.championId}'s gap-close and untargetability bypasses ${aProf.championId}'s spacing, threatening lethal burst.`;
+    } else if (bHasGapClose && aHasPeel) {
+      // Ranged with peel shuts down melee gap-close (e.g. Quinn vs Renekton)
+      shift += rangeDelta * 3.0 + 4.5;
+      adv = `${aProf.championId} possesses superior effective range (${aProf.effectiveRange}) and defensive peel to reliably deny ${bProf.championId}'s gap-close attempts.`;
+    } else if (bHasGapClose && !aHasPeel) {
+      // Melee has gap-close on vulnerable ranged
+      const bKillThreat = ratingToLevel(bProf.allIn) >= 3 && ratingToLevel(bProf.earlyPower) >= 2 && ratingToLevel(bProf.earlyPower) >= ratingToLevel(aProf.earlyPower);
+      if (bKillThreat) {
+        shift -= 5.5;
+        disadv = `${bProf.championId}'s engage reach envelopes ${aProf.championId}'s attack range, turning spacing into lethal all-in angles.`;
+      } else {
+        shift += rangeDelta * 1.5 + 1.0;
+        adv = `${aProf.championId} maintains range superiority and punishes ${bProf.championId}'s weak early engage reach.`;
+      }
+    } else {
+      // Melee lacks gap-close: uncontested kiting
+      const bHasRangedTools = bProf.effectiveRange !== 'MELEE' || ratingToLevel(bProf.poke) >= 3 || Boolean(bCap?.mobility.hasBlinks);
+      if (bHasRangedTools) {
+        shift += 3.0;
+        adv = `${aProf.championId} holds attack range priority against ${bProf.championId}'s ability-based spacing.`;
+      } else {
+        shift += rangeDelta * 3.0 + 5.0;
+        adv = `${aProf.championId} holds a massive spacing advantage against an immobile melee opponent, enabling one-sided trades on every CS.`;
+      }
+    }
+  } else if (aRange > 0 && bRange > 0 && aRange !== bRange) {
+    // Ranged vs Ranged tier disparity
+    const rangeDelta = aRange - bRange;
+    shift += rangeDelta * 2.0;
+    adv = `${aProf.championId} holds an effective ability/attack range tier advantage over ${bProf.championId}.`;
+  } else if (aRange === bRange && aCap && bCap) {
+    // Same tier: check attack range delta
+    const attackDelta = aCap.attackRange - bCap.attackRange;
+    if (!aCap.isMelee && !bCap.isMelee && Math.abs(attackDelta) >= 25) {
+      const rShift = attackDelta >= 100 ? 3.0 : (attackDelta >= 50 ? 2.0 : 1.0);
+      shift += attackDelta > 0 ? rShift : -rShift;
+      if (attackDelta > 0) adv = `${aProf.championId} commands an attack range advantage (${aCap.attackRange} vs ${bCap.attackRange}), enabling tethered auto-attack harass.`;
+    } else if (aCap.isMelee && bCap.isMelee && Math.abs(attackDelta) >= 25) {
+      const bHasGapClose = (bCap.mobility.hasDashes || bCap.mobility.hasBlinks) && (bCap.crowdControl.hasPointAndClickCC || bCap.crowdControl.hasKnockup || bCap.offensive.isAutoAttackReliant);
+      if (!(attackDelta > 0 && bHasGapClose)) {
+        const mShift = attackDelta >= 75 ? 2.0 : (attackDelta >= 50 ? 1.4 : 1.0);
+        shift += attackDelta > 0 ? mShift : -mShift;
+        if (attackDelta > 0) adv = `${aProf.championId} holds a melee reach advantage (${aCap.attackRange} vs ${bCap.attackRange}), permitting first-strike spacing in close trades.`;
+      }
+    }
+  }
+
+  return { shift, advantage: adv, disadvantage: disadv };
+}
+
+function getDirectionalPokeShift(
+  aProf: ChampionLaneProfile,
+  aCap: ChampionCapabilities | null,
+  bProf: ChampionLaneProfile,
+  bCap: ChampionCapabilities | null
+): DirectionalShift {
+  let shift = 0;
+  let adv: string | undefined;
+  let disadv: string | undefined;
+
+  const aPoke = ratingToLevel(aProf.poke);
+  const bSustain = ratingToLevel(bProf.laneSustain) + (ratingToLevel(bProf.laneNeutralization) >= 3 ? 1 : 0);
+  const aRange = rangeTierToLevel(aProf.effectiveRange);
+  const bRange = rangeTierToLevel(bProf.effectiveRange);
+
+  if (aCap?.utility.requiresAttachedHost) {
+    return { shift: 0 };
+  }
+  if (bCap?.utility.requiresAttachedHost) {
+    shift += 6.0;
+    adv = `${aProf.championId}'s poke lands uncontested against ${bProf.championId}'s vulnerable isolated position.`;
+    return { shift, advantage: adv };
+  }
+
+  const aIsSupport = isPureEnchanterOrSupport(aCap, aProf);
+  const bIsSupport = isPureEnchanterOrSupport(bCap, bProf);
+
+  const bIsUntargetableAssassin = Boolean(bCap?.defensive.hasInvulnerability && (ratingToLevel(bProf.allIn) >= 3 || ratingToLevel(bProf.earlyPower) >= 3));
+  const aCanPokeSafely = aPoke >= 3 && (aRange >= bRange || aRange >= 2) && !bIsUntargetableAssassin && !(aIsSupport && !bIsSupport);
+  const bHasAllInCounter = ratingToLevel(bProf.allIn) >= 3 && (bCap?.mobility.hasDashes || bCap?.mobility.hasBlinks) && !hasDisengagePeel(aCap);
+
+  if (aCanPokeSafely) {
+    if (bSustain <= 1) {
+      if (bHasAllInCounter) {
+        shift += 3.5;
+        adv = `${aProf.championId} can consistently whittle down ${bProf.championId}, but must maintain spacing against all-in threats.`;
+      } else {
+        shift += 6.0;
+        adv = `${aProf.championId}'s poke reliably chunks ${bProf.championId}, who lacks innate sustain to absorb continuous damage.`;
+      }
+    } else if (bSustain >= 3) {
+      shift += bHasAllInCounter ? -1.5 : 2.0;
+      if (!bHasAllInCounter) {
+        adv = `${aProf.championId} consistently chips away at ${bProf.championId}'s high sustain, maintaining lane priority.`;
+      }
+    } else {
+      shift += bHasAllInCounter ? 1.5 : 3.0;
+      adv = `${aProf.championId}'s poke gradually wears down ${bProf.championId}'s health bar.`;
+    }
+  }
+
+  // Innate sustain attrition in prolonged laning
+  const aSustain = ratingToLevel(aProf.laneSustain) + (ratingToLevel(aProf.laneNeutralization) >= 3 ? 1 : 0);
+  const sustainDiff = aSustain - bSustain;
+  const bHasBurst = ratingToLevel(bProf.earlyPower) >= 3 && ratingToLevel(bProf.allIn) >= 3;
+
+  if (sustainDiff >= 2 && !bHasBurst) {
+    shift += 3.0;
+    adv = adv || `${aProf.championId}'s superior innate lane sustain allows them to naturally recover health between trade windows, winning the war of attrition against ${bProf.championId}.`;
+  }
+
+  return { shift, advantage: adv, disadvantage: disadv };
+}
+
+function getDirectionalAllInShift(
+  aProf: ChampionLaneProfile,
+  aCap: ChampionCapabilities | null,
+  bProf: ChampionLaneProfile,
+  bCap: ChampionCapabilities | null,
+  isSoloLane = true
+): DirectionalShift {
+  let shift = 0;
+  const advs: string[] = [];
+  const disadvs: string[] = [];
+
+  const aIsSupport = isPureEnchanterOrSupport(aCap, aProf);
+  const bIsSupport = isPureEnchanterOrSupport(bCap, bProf);
+
+  // 1. Projectile Wall vs Projectile kits
+  const bReliesOnProjectiles = bCap?.offensive.hasMajorProjectileUlt || (bProf.effectiveRange !== 'MELEE' && !bCap?.offensive.isAutoAttackReliant);
+  if (aCap?.defensive.hasProjectileWall && bReliesOnProjectiles) {
+    shift += 4.5;
+    advs.push(`${aProf.championId}'s projectile denial wall completely blocks ${bProf.championId}'s primary abilities and ranged damage.`);
+  }
+
+  // 2. Spell Shield vs Decisive Single Spell
+  const bHasDecisiveSpell = Boolean(bCap?.crowdControl.hasHook || bCap?.crowdControl.hasKnockup || bCap?.crowdControl.hasSuppression);
+  if (aCap?.defensive.hasSpellShield && bHasDecisiveSpell) {
+    shift += 3.5;
+    advs.push(`${aProf.championId}'s spell shield reliably absorbs ${bProf.championId}'s primary initiation or crowd control.`);
+  }
+
+  // 3. Basic Attack Immunity vs Autoattack-Reliant Champions
+  if (aCap?.defensive.hasBasicAttackImmunity && bCap?.offensive.isAutoAttackReliant) {
+    shift += 7.0;
+    advs.push(`${aProf.championId}'s basic attack immunity completely shuts down ${bProf.championId}'s auto-attack damage engine and on-hit trades.`);
+  }
+
+  // 4. Disengage Peel vs Melee Dash Initiation (e.g. Quinn E vs Renekton E)
+  if (aCap && bCap) {
+    if (!aCap.isMelee && bCap.isMelee && aCap.crowdControl.hasDisengagePeel && (bCap.mobility.hasDashes || bCap.mobility.hasLinearCharge) && !bCap.defensive.hasInvulnerability) {
+      shift += 4.5;
+      advs.push(`${aProf.championId}'s targeted disengage peel reliably cancels ${bProf.championId}'s melee dash initiation, denying all-in trades.`);
+    }
+  }
+
+  // 5. Point-and-Click CC vs High-Mobility Dashes (only if reachable!)
+  const aCanReachBWithPointAndClick = !(aCap?.isMelee && bCap && !bCap.isMelee && bCap.crowdControl.hasDisengagePeel);
+  if (aCap?.crowdControl.hasPointAndClickCC && bCap?.mobility.dashIntensity === 'HIGH' && aCanReachBWithPointAndClick) {
+    shift += 3.0;
+    advs.push(`${aProf.championId}'s point-and-click crowd control reliably locks down ${bProf.championId}'s evasive mobility.`);
+  }
+
+  // 6. Suppression (Warwick R, Malzahar R)
+  if (aCap?.crowdControl.hasSuppression && !bCap?.defensive.hasCCImmunity) {
+    shift += 3.0;
+    advs.push(`${aProf.championId}'s suppression crowd control immobilizes ${bProf.championId}, bypassing standard cleanse.`);
+  }
+
+  // 7. Temporary Damage Immunity / Parry Frames (Fizz E, Vladimir W, Fiora W, Kayle R)
+  if (aCap?.defensive.hasInvulnerability) {
+    const isMageMatchup = bCap?.utility.lowMobilitySquishy && bProf.cooldownDependence === 'HIGH';
+    const invulnShift = isMageMatchup ? 4.5 : 2.5;
+    shift += invulnShift;
+    advs.push(`${aProf.championId} commands temporary damage immunity / parry frames to absorb burst and dodge decisive abilities.`);
+  }
+
+  // 8. Recurring Passive Shield (Camille, Malphite, Yasuo, Sett)
+  if (aCap?.defensive.hasPassiveShield && !bCap?.offensive.hasShieldBreak) {
+    shift += 2.0;
+    advs.push(`${aProf.championId}'s recurring passive shield absorbs trade damage and grants free effective health in short trades.`);
+  }
+
+  // 9. Grounding CC vs Mobility
+  const bIsMobile = Boolean(bCap?.mobility.hasDashes || bCap?.mobility.hasBlinks);
+  if (aCap?.crowdControl.hasGrounding && bIsMobile) {
+    shift += 3.5;
+    advs.push(`${aProf.championId}'s grounding zone disables ${bProf.championId}'s dash and blink mobility.`);
+  }
+
+  // 10. Hook Mechanics
+  const bIsMeleeCombatant = bCap?.isMelee && (ratingToLevel(bProf.earlyPower) >= 2 || ratingToLevel(bProf.allIn) >= 2 || bCap?.offensive.isAutoAttackReliant);
+  if (aCap?.crowdControl.hasHook) {
+    if (isSoloLane && bIsMeleeCombatant) {
+      shift -= 2.5;
+      disadvs.push(`${aProf.championId}'s hook pulls ${bProf.championId} directly into lethal melee trade range, severely disadvantaging ${aProf.championId} in 1v1 combat.`);
+    } else {
+      shift += 2.0;
+      advs.push(`${aProf.championId} possesses hook displacement to force aggressive trades.`);
+    }
+  }
+
+  // 11. Channeled Ultimate Interruption (Level 6 Interaction)
+  // Only applies to genuine combat channeled ultimates
+  const aHasHardCC = Boolean(aCap?.crowdControl.hasKnockup || aCap?.crowdControl.hasSilence || aCap?.crowdControl.hasSuppression || aCap?.crowdControl.hasHook || aCap?.crowdControl.hasPointAndClickCC);
+  if (bCap?.offensive.isChanneledUlt && aHasHardCC) {
+    const isPureDefensiveChannel = Boolean(bCap?.offensive.isDefensiveChannelUlt);
+    const ultShift = isPureDefensiveChannel ? 0.8 : 1.8;
+    shift += ultShift;
+    advs.push(`${aProf.championId} holds reliable crowd control to interrupt ${bProf.championId}'s post-6 channeled ultimate.`);
+  }
+
+  // 12. Percentage Max HP / True Damage vs high HP or tank sustain
+  const aHpShred = Boolean((aCap?.offensive.hasPercentMaxHp || aCap?.offensive.hasTrueDamage) && (bProf.laneSustain === 'HIGH' || bProf.laneSustain === 'VERY_HIGH' || bCap?.utility.inflatedResistancesTank));
+  if (aHpShred) {
+    shift += 2.5;
+    advs.push(`${aProf.championId}'s percentage maximum health or true damage cuts through ${bProf.championId}'s defensive durability.`);
+  }
+
+  // 13. Solo Combatant vs Non-Autonomous Support Dueling Power
+  const aEffectivePower = (isSoloLane && aIsSupport) ? 1 : ratingToLevel(aProf.earlyPower);
+  const bEffectivePower = (isSoloLane && bIsSupport) ? 1 : ratingToLevel(bProf.earlyPower);
+  const powerDelta = aEffectivePower - bEffectivePower;
+  if (powerDelta > 0) {
+    shift += powerDelta * 1.8;
+    advs.push(`${aProf.championId} possesses stronger early stat-check dueling power in direct trades.`);
+  }
+
+  return { shift, advantage: advs.join(' '), disadvantage: disadvs.join(' ') };
+}
+
+function getDirectionalWaveShift(
+  aProf: ChampionLaneProfile,
+  aCap: ChampionCapabilities | null,
+  bProf: ChampionLaneProfile,
+  bCap: ChampionCapabilities | null
+): DirectionalShift {
+  let shift = 0;
+  let adv: string | undefined;
+  let disadv: string | undefined;
+
+  const aWave = ratingToLevel(aProf.waveclear);
+  const bWave = ratingToLevel(bProf.waveclear);
+  const aRange = rangeTierToLevel(aProf.effectiveRange);
+  const bRange = rangeTierToLevel(bProf.effectiveRange);
+
+  const waveDelta = aWave - bWave;
+  if (waveDelta >= 2) {
+    const bHasHarass = (ratingToLevel(bProf.poke) >= 2 || ratingToLevel(bProf.earlyPower) >= 2) && bRange >= 2;
+    if (aRange === 0 && bRange > 0 && bHasHarass) {
+      shift += 2.0;
+      adv = `${aProf.championId} has waveclear tools, but must respect ${bProf.championId}'s ranged harass when stepping up to hit minion waves.`;
+    } else {
+      shift += 5.5;
+      adv = `${aProf.championId} maintains dominant waveclear and push priority, dictating lane tempo and river rotations.`;
+    }
+  } else if (waveDelta === 1) {
+    shift += 2.0;
+    adv = `${aProf.championId} holds a slight waveclear advantage, granting faster level spikes and minion push tempo.`;
+  }
+
+  const priorityDelta = ratingToLevel(aProf.lanePriority) - ratingToLevel(bProf.lanePriority);
+  if (priorityDelta >= 2) {
+    shift += 1.8;
+    adv = (adv ? adv + ' ' : '') + `${aProf.championId} establishes superior lane priority for early river and jungle skirmishes.`;
+  }
+
+  return { shift, advantage: adv, disadvantage: disadv };
+}
+
+function getDirectionalViabilityShift(
+  aProf: ChampionLaneProfile,
+  aCap: ChampionCapabilities | null,
+  bProf: ChampionLaneProfile,
+  bCap: ChampionCapabilities | null,
+  isSoloLane = true
+): DirectionalShift {
+  if (!isSoloLane) return { shift: 0 };
+
+  let shift = 0;
+  let adv: string | undefined;
+  let disadv: string | undefined;
+
+  const aIsSupport = isPureEnchanterOrSupport(aCap, aProf);
+  const bIsSupport = isPureEnchanterOrSupport(bCap, bProf);
+
+  // Attached host dependency (Yuumi)
+  if (aCap?.utility.requiresAttachedHost && !bCap?.utility.requiresAttachedHost) {
+    shift -= 14.0;
+    disadv = `${aProf.championId}'s kit fundamentally requires an attached host, leaving them completely dysfunctional in isolated solo lane combat.`;
+  } else if (!aCap?.utility.requiresAttachedHost && bCap?.utility.requiresAttachedHost) {
+    shift += 14.0;
+    adv = `${aProf.championId} completely exploits ${bProf.championId}'s host-dependency, controlling every wave and trade in solo isolation.`;
+  }
+
+  // Pure Support facing a Solo Combatant
+  if (aIsSupport && !bIsSupport) {
+    const bHasSustainOrFarming = ratingToLevel(bProf.laneSustain) >= 3 || ratingToLevel(bProf.laneNeutralization) >= 3 || bCap?.offensive.isAutoAttackReliant;
+    if (bHasSustainOrFarming) {
+      shift -= 10.5;
+      disadv = `${aProf.championId} lacks autonomous solo combat damage and waveclear to contest ${bProf.championId}. ${bProf.championId} secures completely uncontested minion farming, freely sustaining through trades and dictating lane freezes.`;
+    } else {
+      shift -= 8.5;
+      disadv = `${aProf.championId} lacks autonomous solo combat agency and cannot contest minion waves against ${bProf.championId}'s combat profile.`;
+    }
+  } else if (!aIsSupport && bIsSupport) {
+    const aHasSustainOrFarming = ratingToLevel(aProf.laneSustain) >= 3 || ratingToLevel(aProf.laneNeutralization) >= 3 || aCap?.offensive.isAutoAttackReliant;
+    if (aHasSustainOrFarming) {
+      shift += 10.5;
+      adv = `${aProf.championId} secures completely uncontested minion farming and wave control against ${bProf.championId}'s non-combatant profile, sustaining freely through trades.`;
+    } else {
+      shift += 8.5;
+      adv = `${aProf.championId} dominates wave control and trades against ${bProf.championId}'s lack of solo combat agency.`;
+    }
+  }
+
+  // Zero waveclear freeze penalty
+  if (aProf.waveclear === 'NONE' && bProf.waveclear !== 'NONE') {
+    shift -= 6.0;
+    disadv = (disadv ? disadv + ' ' : '') + `${bProf.championId} can permanently freeze minion waves against ${aProf.championId}'s lack of waveclear.`;
+  } else if (bProf.waveclear === 'NONE' && aProf.waveclear !== 'NONE') {
+    shift += 6.0;
+    adv = (adv ? adv + ' ' : '') + `${aProf.championId} can freeze waves at will, completely starving ${bProf.championId} of gold and minion experience.`;
+  }
+
+  return { shift, advantage: adv, disadvantage: disadv };
+}
+
+// -----------------------------------------------------------------------------
+// PUBLIC EVALUATION FACTOR FUNCTIONS (Strict Mathematical Anti-Symmetry)
+// -----------------------------------------------------------------------------
+
+export function evaluateRangeAndSpacing(
   allyProfile: ChampionLaneProfile,
   allyCap: ChampionCapabilities | null,
   oppProfile: ChampionLaneProfile,
   oppCap: ChampionCapabilities | null
 ): InteractionFactor | null {
-  const allyPoke = ratingToLevel(allyProfile.poke);
-  const oppPoke = ratingToLevel(oppProfile.poke);
-  const allyRange = rangeTierToLevel(allyProfile.effectiveRange);
-  const oppRange = rangeTierToLevel(oppProfile.effectiveRange);
+  const fwd = getDirectionalRangeShift(allyProfile, allyCap, oppProfile, oppCap);
+  const rev = getDirectionalRangeShift(oppProfile, oppCap, allyProfile, allyCap);
+  const impact = (fwd.shift - rev.shift) / 2;
 
-  const allySustain = ratingToLevel(allyProfile.laneSustain) + ratingToLevel(allyProfile.laneNeutralization) * 0.5;
-  const oppSustain = ratingToLevel(oppProfile.laneSustain) + ratingToLevel(oppProfile.laneNeutralization) * 0.5;
+  if (Math.abs(impact) < 1.0) return null;
+  const favorsAlly = impact > 0;
 
-  let impact = 0;
-  let advText = '';
-  let disadvText = '';
-  let counterText = '';
+  return {
+    impact,
+    category: 'Range & Spacing Control',
+    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
+    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage,
+    counterplay: favorsAlly ? fwd.counterplay : rev.counterplay
+  };
+}
 
-  const allyCanApplyPokeSafely = allyPoke >= 3 && (allyRange >= oppRange || allyRange >= 2);
-  const oppHasAllInCounter = ratingToLevel(oppProfile.allIn) >= 3 && (oppCap?.mobility.hasDashes || oppCap?.mobility.hasBlinks) && !hasDisengageOrPeelCapability(allyCap);
+export function evaluatePokeVsSustain(
+  allyProfile: ChampionLaneProfile,
+  allyCap: ChampionCapabilities | null,
+  oppProfile: ChampionLaneProfile,
+  oppCap: ChampionCapabilities | null
+): InteractionFactor | null {
+  const fwd = getDirectionalPokeShift(allyProfile, allyCap, oppProfile, oppCap);
+  const rev = getDirectionalPokeShift(oppProfile, oppCap, allyProfile, allyCap);
+  const impact = (fwd.shift - rev.shift) / 2;
 
-  if (allyCanApplyPokeSafely) {
-    if (oppSustain <= 1) {
-      if (oppHasAllInCounter) {
-        impact += 3.5;
-        advText = `${allyProfile.championId} possesses strong poke against ${oppProfile.championId}'s low sustain, but must respect ${oppProfile.championId}'s all-in threat if over-extending.`;
-        disadvText = `${oppProfile.championId} absorbs heavy poke damage unless they find an all-in opening.`;
-        counterText = `${oppProfile.championId} should look for all-ins before HP drops below the execution threshold.`;
-      } else {
-        impact += 6.0;
-        advText = `${allyProfile.championId}'s poke reliably chunks ${oppProfile.championId}, who lacks innate sustain to absorb continuous damage.`;
-        disadvText = `${oppProfile.championId} will be forced into defensive recalls or lethal all-in thresholds.`;
-        counterText = `${oppProfile.championId} must concede lane priority or rush early sustain items (Doran's Shield, Second Wind).`;
-      }
-    } else if (oppSustain >= 3) {
-      impact += oppHasAllInCounter ? -2.0 : 1.5;
-      if (oppHasAllInCounter) {
-        advText = `${allyProfile.championId} has ranged poke tools, but they are significantly mitigated by ${oppProfile.championId}'s innate sustain and neutralization.`;
-        disadvText = `${allyProfile.championId} risks exhausting resources without achieving a kill threshold.`;
-        counterText = `${oppProfile.championId} can comfortably neutralize the lane by sustaining through early harass.`;
-      } else {
-        advText = `${allyProfile.championId} consistently chips away at ${oppProfile.championId}'s high sustain, maintaining lane priority.`;
-        counterText = `${oppProfile.championId} must conserve health under turret.`;
-      }
-    } else {
-      // Intermediate sustain (1 < oppSustain < 3)
-      impact += oppHasAllInCounter ? 1.5 : 3.0;
-      advText = `${allyProfile.championId}'s continuous poke gradually strains ${oppProfile.championId}'s moderate sustain in extended laning.`;
-      disadvText = `${oppProfile.championId} expends resources and defensive cooldowns to mitigate poke damage.`;
-      counterText = `${oppProfile.championId} should look for proactive trades rather than absorbing free harass.`;
-    }
-  }
-
-  const oppCanApplyPokeSafely = oppPoke >= 3 && (oppRange >= allyRange || oppRange >= 2);
-  const allyHasAllInCounter = ratingToLevel(allyProfile.allIn) >= 3 && (allyCap?.mobility.hasDashes || allyCap?.mobility.hasBlinks) && !hasDisengageOrPeelCapability(oppCap);
-
-  if (oppCanApplyPokeSafely) {
-    if (allySustain <= 1) {
-      if (allyHasAllInCounter) {
-        impact -= 3.5;
-        disadvText = `${allyProfile.championId} takes continuous poke from ${oppProfile.championId}, but retains kill threat if an all-in engage is landed.`;
-        counterText = `${allyProfile.championId} must trade aggressively before HP is whittled away.`;
-      } else {
-        impact -= 6.0;
-        disadvText = `${allyProfile.championId} lacks the sustain to withstand ${oppProfile.championId}'s consistent poke attrition.`;
-        counterText = `${allyProfile.championId} must minimize poke damage, avoid overstaying on low HP, and look for decisive engages.`;
-      }
-      advText = advText || `${oppProfile.championId} can establish high lane pressure through ranged harass.`;
-    } else if (allySustain >= 3) {
-      impact -= allyHasAllInCounter ? -2.0 : 1.5;
-      if (allyHasAllInCounter) {
-        advText = advText || `${allyProfile.championId}'s sustain and neutralization absorb ${oppProfile.championId}'s poke effectively.`;
-        counterText = counterText || `${allyProfile.championId} can outlast ${oppProfile.championId}'s mana pool by sustaining through trades.`;
-      } else {
-        disadvText = disadvText || `${oppProfile.championId} consistently chips away at ${allyProfile.championId}'s high sustain, maintaining lane priority.`;
-        counterText = counterText || `${allyProfile.championId} must conserve health under turret.`;
-      }
-    } else {
-      // Intermediate sustain (1 < allySustain < 3)
-      impact -= allyHasAllInCounter ? 1.5 : 3.0;
-      disadvText = `${allyProfile.championId} absorbs consistent poke damage from ${oppProfile.championId}, straining defensive resources.`;
-      advText = advText || `${oppProfile.championId}'s poke gradually wears down ${allyProfile.championId}'s health bar.`;
-      counterText = counterText || `${allyProfile.championId} must time trades around minion waves to minimize chip damage.`;
-    }
-  }
-
-  // Moderate poke (level 2) vs low sustain (<= 1)
-  if (!allyCanApplyPokeSafely && allyPoke === 2 && oppSustain <= 1 && (allyRange > oppRange || allyRange >= 2)) {
-    impact += 2.0;
-    advText = advText || `${allyProfile.championId} chips away with moderate ability poke against ${oppProfile.championId}'s lack of sustain.`;
-    disadvText = disadvText || `${oppProfile.championId} absorbs incremental poke damage without innate recovery tools.`;
-  }
-  if (!oppCanApplyPokeSafely && oppPoke === 2 && allySustain <= 1 && (oppRange > allyRange || oppRange >= 2)) {
-    impact -= 2.0;
-    disadvText = disadvText || `${oppProfile.championId} chips away with moderate ability poke against ${allyProfile.championId}'s lack of sustain.`;
-    advText = advText || `${oppProfile.championId} chips away with moderate ability poke.`;
-  }
-
-  // Attrition recovery disparity in prolonged laning when all-ins are not decisive
-  const sustainDiff = allySustain - oppSustain;
-  const allInDiff = ratingToLevel(allyProfile.allIn) - ratingToLevel(oppProfile.allIn);
-  if (Math.abs(sustainDiff) >= 1.5 && Math.abs(allInDiff) <= 1 && Math.abs(impact) < 4.0) {
-    const sustainImpact = sustainDiff > 0 ? 2.5 : -2.5;
-    impact += sustainImpact;
-    if (sustainImpact > 0) {
-      advText = advText || `${allyProfile.championId}'s superior innate lane sustain allows them to naturally recover health between trade windows, winning the war of attrition against ${oppProfile.championId}.`;
-      disadvText = disadvText || `${oppProfile.championId} lacks comparable sustain to recover from equal trades.`;
-      counterText = counterText || `${oppProfile.championId} must rely on short, burst-heavy trades or all-ins rather than extended trade attrition.`;
-    } else {
-      disadvText = disadvText || `${allyProfile.championId} lacks comparable sustain, steadily losing HP advantage against ${oppProfile.championId}'s natural recovery.`;
-      advText = advText || `${oppProfile.championId}'s superior sustain out-recovers damage taken in trades.`;
-      counterText = counterText || `${allyProfile.championId} must avoid passive attrition and seek decisive all-in windows.`;
-    }
-  }
-
-  if (Math.abs(impact) < 1.0) {
-    return null;
-  }
+  if (Math.abs(impact) < 1.0) return null;
+  const favorsAlly = impact > 0;
 
   return {
     impact,
     category: 'Poke vs Sustain Dynamic',
-    advantage: advText || undefined,
-    disadvantage: disadvText || undefined,
-    counterplay: counterText || undefined
+    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
+    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage,
+    counterplay: favorsAlly ? fwd.counterplay : rev.counterplay
   };
 }
 
-/**
- * Evaluates all-in lethality and factual mechanical kit hard-counters.
- * Fully generalized: operates on ChampionCapabilities flags (anti-dash zones, shield breaks, basic attack immunity, spell shields).
- */
-function evaluateAllInAndDefensiveTools(
+export function evaluateAllInAndDefensiveTools(
   allyProfile: ChampionLaneProfile,
   allyCap: ChampionCapabilities | null,
   oppProfile: ChampionLaneProfile,
-  oppCap: ChampionCapabilities | null
+  oppCap: ChampionCapabilities | null,
+  isSoloLane = true
 ): InteractionFactor | null {
-  const allyPower = ratingToLevel(allyProfile.earlyPower);
-  const oppPower = ratingToLevel(oppProfile.earlyPower);
-  const allyAllIn = ratingToLevel(allyProfile.allIn);
-  const oppAllIn = ratingToLevel(oppProfile.allIn);
+  const fwd = getDirectionalAllInShift(allyProfile, allyCap, oppProfile, oppCap, isSoloLane);
+  const rev = getDirectionalAllInShift(oppProfile, oppCap, allyProfile, allyCap, isSoloLane);
+  const impact = (fwd.shift - rev.shift) / 2;
 
-  let impact = 0;
-  const advs: string[] = [];
-  const disadvs: string[] = [];
-  const counters: string[] = [];
-
-  // 1. Anti-Dash Zone vs Dashing Champions (e.g. Poppy W Steadfast Presence, Vex)
-  const oppIsDashReliant = Boolean(oppCap?.mobility.hasDashes || oppCap?.mobility.dashIntensity === 'HIGH');
-  const allyIsDashReliant = Boolean(allyCap?.mobility.hasDashes || allyCap?.mobility.dashIntensity === 'HIGH');
-
-  if (allyCap?.crowdControl.createsAntiDashZone && oppIsDashReliant) {
-    impact += 7.0;
-    advs.push(`${allyProfile.championId}'s anti-dash zone actively blocks and grounds ${oppProfile.championId}'s dashes, interrupting their core mobility combo.`);
-    counters.push(`${oppProfile.championId} must bait out the anti-dash zone before committing mobility spells.`);
-  } else if (oppCap?.crowdControl.createsAntiDashZone && allyIsDashReliant) {
-    impact -= 7.0;
-    disadvs.push(`${oppProfile.championId}'s anti-dash zone counters ${allyProfile.championId}'s dash-reliant all-in.`);
-    counters.push(`${allyProfile.championId} cannot use mobility spells while ${oppProfile.championId} holds their anti-dash zone.`);
-  }
-
-  // 2. Spell Shield vs single decisive hook/engage
-  if (allyCap?.defensive.hasSpellShield && (oppCap?.crowdControl.hasHook || oppCap?.offensive.hasMajorProjectileUlt)) {
-    impact += 4.5;
-    advs.push(`${allyProfile.championId}'s spell shield absorbs ${oppProfile.championId}'s primary CC initiation.`);
-    counters.push(`${oppProfile.championId} must pop the spell shield with secondary abilities before using primary CC.`);
-  } else if (oppCap?.defensive.hasSpellShield && (allyCap?.crowdControl.hasHook || allyCap?.offensive.hasMajorProjectileUlt)) {
-    impact -= 4.5;
-    disadvs.push(`${oppProfile.championId}'s spell shield protects against ${allyProfile.championId}'s key engagement ability.`);
-    counters.push(`${allyProfile.championId} must trigger the spell shield prior to firing primary crowd control.`);
-  }
-
-  // 3. Basic Attack Immunity (Jax E, Shen W, Nilah) vs autoattack-reliant champions
-  if (allyCap?.defensive.hasBasicAttackImmunity && oppCap?.defensive.hasBasicAttackImmunity) {
-    advs.push(`${allyProfile.championId} and ${oppProfile.championId} both possess autoattack evasion tools that neutralize each other's basic attack bursts.`);
-  } else if (allyCap?.defensive.hasBasicAttackImmunity && oppCap?.offensive.isAutoAttackReliant) {
-    impact += 5.5;
-    advs.push(`${allyProfile.championId}'s basic attack immunity completely negates ${oppProfile.championId}'s primary damage source during all-ins.`);
-    counters.push(`${oppProfile.championId} must disengage during the defensive immunity window.`);
-  } else if (oppCap?.defensive.hasBasicAttackImmunity && allyCap?.offensive.isAutoAttackReliant) {
-    impact -= 5.5;
-    disadvs.push(`${oppProfile.championId}'s basic attack immunity shuts down ${allyProfile.championId}'s autoattack trades.`);
-    counters.push(`${allyProfile.championId} must kite backwards when ${oppProfile.championId} activates autoattack evasion.`);
-  }
-
-  // 4. Projectile Wall (Yasuo W, Samira W, Braum E) vs major projectiles
-  if (allyCap?.defensive.hasProjectileWall && oppCap?.defensive.hasProjectileWall) {
-    // neutral
-  } else if (allyCap?.defensive.hasProjectileWall && oppCap?.offensive.hasMajorProjectileUlt) {
-    impact += 4.0;
-    advs.push(`${allyProfile.championId}'s projectile wall neutralizes ${oppProfile.championId}'s ranged projectile threat.`);
-  } else if (oppCap?.defensive.hasProjectileWall && allyCap?.offensive.hasMajorProjectileUlt) {
-    impact -= 4.0;
-    disadvs.push(`${oppProfile.championId}'s projectile wall can intercept ${allyProfile.championId}'s projectile abilities.`);
-  }
-
-  // 5. Shield Break & Point-and-Click CC vs Passive Shields & High-Mobility Skirmishers
-  if (allyCap?.offensive.hasShieldBreak && oppCap?.defensive.hasPassiveShield) {
-    impact += 4.5;
-    advs.push(`${allyProfile.championId}'s shield break mechanic shatters ${oppProfile.championId}'s innate defensive shield.`);
-    counters.push(`${oppProfile.championId} must respect the shield-break cooldown and avoid relying on shields in extended trades.`);
-  } else if (oppCap?.offensive.hasShieldBreak && allyCap?.defensive.hasPassiveShield) {
-    impact -= 4.5;
-    disadvs.push(`${oppProfile.championId}'s shield-break tool destroys ${allyProfile.championId}'s defensive shield.`);
-    counters.push(`${allyProfile.championId} must play defensively when ${oppProfile.championId} holds shield-break tools.`);
-  }
-
-  if (allyCap?.crowdControl.hasPointAndClickCC && oppCap?.mobility.dashIntensity === 'HIGH') {
-    impact += 3.5;
-    advs.push(`${allyProfile.championId}'s point-and-click crowd control reliably locks down ${oppProfile.championId}'s evasive mobility.`);
-  } else if (oppCap?.crowdControl.hasPointAndClickCC && allyCap?.mobility.dashIntensity === 'HIGH') {
-    impact -= 3.5;
-    disadvs.push(`${oppProfile.championId}'s targeted crowd control restricts ${allyProfile.championId}'s freedom to dash and weave through waves.`);
-  }
-
-  // 6. Suppression (Warwick R, Malzahar R) vs Cleanse/Un-cleansable lockdown
-  const allyHasSupp = Boolean(allyCap?.crowdControl.hasSuppression && !oppCap?.defensive.hasCCImmunity);
-  const oppHasSupp = Boolean(oppCap?.crowdControl.hasSuppression && !allyCap?.defensive.hasCCImmunity);
-  if (allyHasSupp && !oppHasSupp) {
-    impact += 3.0;
-    advs.push(`${allyProfile.championId}'s suppression crowd control immobilizes ${oppProfile.championId}, bypassing standard cleanse.`);
-  } else if (oppHasSupp && !allyHasSupp) {
-    impact -= 3.0;
-    disadvs.push(`${oppProfile.championId}'s suppression crowd control immobilizes ${allyProfile.championId}.`);
-  }
-
-  // 7. Defensive Resistance Steal (Trundle R) in 1v1 melee duels
-  const allyHasResistSteal = Boolean(allyCap?.offensive.hasResistanceSteal);
-  const oppHasResistSteal = Boolean(oppCap?.offensive.hasResistanceSteal);
-  if (allyHasResistSteal && !oppHasResistSteal) {
-    impact += 3.5;
-    advs.push(`${allyProfile.championId} steals defensive resistances, weakening ${oppProfile.championId}'s durability while fortifying their own.`);
-  } else if (oppHasResistSteal && !allyHasResistSteal) {
-    impact -= 3.5;
-    disadvs.push(`${oppProfile.championId} steals defensive resistances during all-ins.`);
-  }
-
-  // 8. Impassable Terrain Creation (Trundle E, Anivia W, Yorick W) vs Immobile Targets
-  const allyCreatesTerr = Boolean(allyCap?.utility.createsTerrain && !oppCap?.mobility.hasBlinks && !oppCap?.mobility.hasDashes);
-  const oppCreatesTerr = Boolean(oppCap?.utility.createsTerrain && !allyCap?.mobility.hasBlinks && !allyCap?.mobility.hasDashes);
-  if (allyCreatesTerr && !oppCreatesTerr) {
-    impact += 2.0;
-    advs.push(`${allyProfile.championId}'s terrain creation restricts ${oppProfile.championId}'s pathing in the lane.`);
-  } else if (oppCreatesTerr && !allyCreatesTerr) {
-    impact -= 2.0;
-    disadvs.push(`${oppProfile.championId}'s terrain creation restricts pathing.`);
-  }
-
-  // 9. CC Immunity (Warwick Q/R, Olaf R, Sion R, Fiora W) vs Heavy CC Opponents
-  const oppHasHeavyCC = Boolean(oppCap?.crowdControl.hasKnockup || oppCap?.crowdControl.hasHook || oppCap?.crowdControl.hasSuppression);
-  const allyHasHeavyCC = Boolean(allyCap?.crowdControl.hasKnockup || allyCap?.crowdControl.hasHook || allyCap?.crowdControl.hasSuppression);
-  const allyHasCCImmuneAdv = Boolean(allyCap?.defensive.hasCCImmunity && oppHasHeavyCC);
-  const oppHasCCImmuneAdv = Boolean(oppCap?.defensive.hasCCImmunity && allyHasHeavyCC);
-  if (allyHasCCImmuneAdv && !oppHasCCImmuneAdv) {
-    impact += 3.0;
-    advs.push(`${allyProfile.championId}'s CC immunity can negate ${oppProfile.championId}'s primary crowd control abilities during duels.`);
-  } else if (oppHasCCImmuneAdv && !allyHasCCImmuneAdv) {
-    impact -= 3.0;
-    disadvs.push(`${oppProfile.championId}'s CC immunity can negate ${allyProfile.championId}'s crowd control.`);
-  }
-
-  // 10. Instant Silence (Soraka E, Cho'Gath W, Garen Q, Malzahar Q) vs Spell-Reliant Casters
-  const oppReliesOnSpells = oppProfile.cooldownDependence === 'HIGH' || !oppCap?.offensive.isAutoAttackReliant;
-  const allyReliesOnSpells = allyProfile.cooldownDependence === 'HIGH' || !allyCap?.offensive.isAutoAttackReliant;
-  const allySilenceAdv = Boolean(allyCap?.crowdControl.hasSilence && oppReliesOnSpells);
-  const oppSilenceAdv = Boolean(oppCap?.crowdControl.hasSilence && allyReliesOnSpells);
-  if (allySilenceAdv && !oppSilenceAdv) {
-    impact += 2.5;
-    advs.push(`${allyProfile.championId}'s silence interrupts ${oppProfile.championId}'s spell combos and ability rotations.`);
-  } else if (oppSilenceAdv && !allySilenceAdv) {
-    impact -= 2.5;
-    disadvs.push(`${oppProfile.championId}'s silence halts ${allyProfile.championId}'s ability combos.`);
-  }
-
-  // 11. High Dash Intensity vs Skillshot reliance (dodging sweetspots)
-  const allyDashAdv = Boolean(allyCap?.mobility.dashIntensity === 'HIGH' && oppProfile.cooldownDependence === 'HIGH' && !oppCap?.crowdControl.hasPointAndClickCC);
-  const oppDashAdv = Boolean(oppCap?.mobility.dashIntensity === 'HIGH' && allyProfile.cooldownDependence === 'HIGH' && !allyCap?.crowdControl.hasPointAndClickCC);
-  if (allyDashAdv && !oppDashAdv) {
-    impact += 2.0;
-    advs.push(`${allyProfile.championId}'s frequent dashes allow dodging ${oppProfile.championId}'s skillshot hitboxes.`);
-  } else if (oppDashAdv && !allyDashAdv) {
-    impact -= 2.0;
-    disadvs.push(`${oppProfile.championId}'s high dash mobility enables dodging ${allyProfile.championId}'s skillshots.`);
-  }
-
-  // 12. Percentage Max HP / True Damage vs high HP or tank/juggernaut sustain
-  const allyHpShred = Boolean((allyCap?.offensive.hasPercentMaxHp || allyCap?.offensive.hasTrueDamage) && (oppProfile.laneSustain === 'HIGH' || oppProfile.laneSustain === 'VERY_HIGH' || oppCap?.utility.inflatedResistancesTank));
-  const oppHpShred = Boolean((oppCap?.offensive.hasPercentMaxHp || oppCap?.offensive.hasTrueDamage) && (allyProfile.laneSustain === 'HIGH' || allyProfile.laneSustain === 'VERY_HIGH' || allyCap?.utility.inflatedResistancesTank));
-  if (allyHpShred && !oppHpShred) {
-    impact += 2.5;
-    advs.push(`${allyProfile.championId}'s percentage maximum health or true damage bypasses ${oppProfile.championId}'s defensive sustain and itemization.`);
-  } else if (oppHpShred && !allyHpShred) {
-    impact -= 2.5;
-    disadvs.push(`${oppProfile.championId}'s percentage maximum health or true damage cuts through ${allyProfile.championId}'s durability.`);
-  }
-
-  // 13. Stealth Concealment & Target Drop (Akali, Shaco, Kha'Zix, Wukong, Teemo)
-  const allyStealthAdv = Boolean(allyCap?.utility.hasStealth && !oppCap?.utility.hasTrueSight);
-  const oppStealthAdv = Boolean(oppCap?.utility.hasStealth && !allyCap?.utility.hasTrueSight);
-  if (allyStealthAdv && !oppStealthAdv) {
-    const sImpact = oppCap?.offensive.isAutoAttackReliant ? 3.0 : 2.0;
-    impact += sImpact;
-    advs.push(`${allyProfile.championId}'s stealth concealment drops minion aggro, resets trade tempo, and denies targeted retaliation.`);
-    counters.push(`${oppProfile.championId} must disengage or rely on ground-targeted abilities while ${allyProfile.championId} is cloaked.`);
-  } else if (oppStealthAdv && !allyStealthAdv) {
-    const sImpact = allyCap?.offensive.isAutoAttackReliant ? 3.0 : 2.0;
-    impact -= sImpact;
-    disadvs.push(`${oppProfile.championId}'s stealth concealment breaks target acquisition and drops minion aggro during trades.`);
-    counters.push(`${allyProfile.championId} must disengage or rely on ground-targeted abilities.`);
-  }
-
-  // 14. True Sight Reveal vs Stealth
-  const allyTrueSightAdv = Boolean(allyCap?.utility.hasTrueSight && oppCap?.utility.hasStealth);
-  const oppTrueSightAdv = Boolean(oppCap?.utility.hasTrueSight && allyCap?.utility.hasStealth);
-  if (allyTrueSightAdv && !oppTrueSightAdv) {
-    impact += 2.5;
-    advs.push(`${allyProfile.championId}'s true sight reveals ${oppProfile.championId}, nullifying stealth trade evasion.`);
-  } else if (oppTrueSightAdv && !allyTrueSightAdv) {
-    impact -= 2.5;
-    disadvs.push(`${oppProfile.championId}'s true sight reveals stealth concealment.`);
-  }
-
-  // 15. Execute Finisher in close all-in duels
-  const allyExecAdv = Boolean(allyCap?.offensive.hasDelayedExecute);
-  const oppExecAdv = Boolean(oppCap?.offensive.hasDelayedExecute);
-  if (allyExecAdv && !oppExecAdv) {
-    impact += 2.0;
-    advs.push(`${allyProfile.championId} possesses an execute finisher threshold in close all-in duels.`);
-  } else if (oppExecAdv && !allyExecAdv) {
-    impact -= 2.0;
-    disadvs.push(`${oppProfile.championId} commands an execute finisher threshold in close all-ins.`);
-  }
-
-  // 16. Temporary Damage Immunity / Parry Frames (Fiora W, Fizz E, Vladimir W, Kayle R)
-  const allyInvuln = Boolean(allyCap?.defensive.hasInvulnerability);
-  const oppInvuln = Boolean(oppCap?.defensive.hasInvulnerability);
-  if (allyInvuln && !oppInvuln) {
-    impact += 2.5;
-    advs.push(`${allyProfile.championId} commands temporary damage immunity / parry frames to absorb burst and dodge decisive abilities.`);
-    counters.push(`${oppProfile.championId} must bait out the immunity window before committing decisive cooldowns.`);
-  } else if (oppInvuln && !allyInvuln) {
-    impact -= 2.5;
-    disadvs.push(`${oppProfile.championId} commands temporary damage immunity / parry frames to absorb key burst during trades.`);
-    counters.push(`${allyProfile.championId} must bait out the immunity window before committing decisive cooldowns.`);
-  }
-
-  // 17. Recurring Innate Passive Shield (Camille, Malphite, Yasuo, Galio, Blitzcrank, Sett)
-  const allyPassiveShield = Boolean(allyCap?.defensive.hasPassiveShield && !oppCap?.offensive.hasShieldBreak);
-  const oppPassiveShield = Boolean(oppCap?.defensive.hasPassiveShield && !allyCap?.offensive.hasShieldBreak);
-  if (allyPassiveShield && !oppPassiveShield) {
-    impact += 2.0;
-    advs.push(`${allyProfile.championId}'s recurring passive shield absorbs trade damage and grants free effective health in short trades.`);
-    counters.push(`${oppProfile.championId} should proc the passive shield with low-cost harass and wait for it to expire before committing.`);
-  } else if (oppPassiveShield && !allyPassiveShield) {
-    impact -= 2.0;
-    disadvs.push(`${oppProfile.championId}'s recurring passive shield absorbs incoming trade damage.`);
-    counters.push(`${allyProfile.championId} must break the passive shield before committing to an extended trade.`);
-  }
-
-  // 18. Grounding CC (Cassiopeia W, Singed W) vs Mobility
-  const oppIsMobile = Boolean(oppCap?.mobility.hasDashes || oppCap?.mobility.hasBlinks);
-  const allyIsMobile = Boolean(allyCap?.mobility.hasDashes || allyCap?.mobility.hasBlinks);
-  if (allyCap?.crowdControl.hasGrounding && oppIsMobile) {
-    impact += 3.5;
-    advs.push(`${allyProfile.championId}'s grounding zone completely disables ${oppProfile.championId}'s dashes and blinks, denying their escape and gap-close.`);
-    counters.push(`${oppProfile.championId} cannot use mobility spells while standing on grounded terrain.`);
-  } else if (oppCap?.crowdControl.hasGrounding && allyIsMobile) {
-    impact -= 3.5;
-    disadvs.push(`${oppProfile.championId}'s grounding zone disables ${allyProfile.championId}'s dash and blink mobility.`);
-    counters.push(`${allyProfile.championId} must immediately path out of grounded zones before attempting to dash.`);
-  }
-
-  // 19. Wall-Stun / Terrain Collision CC (Poppy E, Vayne E, Gnar R, Qiyana R) vs Melee Approach
-  if (allyCap?.crowdControl.hasWallStun && oppCap?.isMelee) {
-    impact += 2.0;
-    advs.push(`${allyProfile.championId} commands wall-collision crowd control, creating lethal stun threats near lane walls and terrain.`);
-    counters.push(`${oppProfile.championId} must maintain lane center positioning to avoid being pinned against walls.`);
-  } else if (oppCap?.crowdControl.hasWallStun && allyCap?.isMelee) {
-    impact -= 2.0;
-    disadvs.push(`${oppProfile.championId} commands wall-stun CC, punishing approaches near lane boundary walls.`);
-    counters.push(`${allyProfile.championId} must avoid fighting near walls.`);
-  }
-
-  // 20. Channeled Ultimate Interruption via Hard Crowd Control
-  const oppHasHardCC = Boolean(oppCap?.crowdControl.hasKnockup || oppCap?.crowdControl.hasSilence || oppCap?.crowdControl.hasSuppression || oppCap?.crowdControl.hasHook || oppCap?.crowdControl.hasPointAndClickCC);
-  const allyHasHardCC = Boolean(allyCap?.crowdControl.hasKnockup || allyCap?.crowdControl.hasSilence || allyCap?.crowdControl.hasSuppression || allyCap?.crowdControl.hasHook || allyCap?.crowdControl.hasPointAndClickCC);
-  if (oppCap?.offensive.isChanneledUlt && allyHasHardCC) {
-    impact += 3.0;
-    advs.push(`${allyProfile.championId} holds reliable crowd control to interrupt ${oppProfile.championId}'s high-damage channeled ultimate.`);
-    counters.push(`${oppProfile.championId} must wait for ${allyProfile.championId}'s CC abilities to be on cooldown before channeling.`);
-  } else if (allyCap?.offensive.isChanneledUlt && oppHasHardCC) {
-    impact -= 3.0;
-    disadvs.push(`${oppProfile.championId} can easily interrupt ${allyProfile.championId}'s channeled ultimate with hard CC.`);
-    counters.push(`${allyProfile.championId} must track ${oppProfile.championId}'s crowd control cooldowns before committing.`);
-  }
-
-  // 21. Isolated Death Realm Banish (Mordekaiser R)
-  if (allyCap?.crowdControl.hasBanishToRealm && !oppCap?.defensive.hasSpellShield && !oppCap?.defensive.hasCCImmunity) {
-    impact += 2.5;
-    advs.push(`${allyProfile.championId}'s isolated realm banish forces an unavoidable 1v1 duel while siphoning core stats.`);
-  } else if (oppCap?.crowdControl.hasBanishToRealm && !allyCap?.defensive.hasSpellShield && !allyCap?.defensive.hasCCImmunity) {
-    impact -= 2.5;
-    disadvs.push(`${oppProfile.championId}'s realm banish traps ${allyProfile.championId} in an isolated duel with stolen combat stats.`);
-  }
-
-  // 22. Hard Crowd Control Command vs Zero Crowd Control Opponents
-  const allyHasHardCCDueling = Boolean(allyCap?.crowdControl.hasKnockup || allyCap?.crowdControl.hasPointAndClickCC || allyCap?.crowdControl.hasSuppression || allyCap?.crowdControl.hasHook);
-  const oppHasHardCCDueling = Boolean(oppCap?.crowdControl.hasKnockup || oppCap?.crowdControl.hasPointAndClickCC || oppCap?.crowdControl.hasSuppression || oppCap?.crowdControl.hasHook);
-  if (allyHasHardCCDueling && !oppHasHardCCDueling) {
-    impact += 2.0;
-    advs.push(`${allyProfile.championId} commands hard crowd control to initiate or disengage trade windows, whereas ${oppProfile.championId} lacks crowd control to halt enemy movement.`);
-    counters.push(`${oppProfile.championId} must avoid fighting when ${allyProfile.championId}'s crowd control spells are ready.`);
-  } else if (oppHasHardCCDueling && !allyHasHardCCDueling) {
-    impact -= 2.0;
-    disadvs.push(`${oppProfile.championId} commands hard crowd control to dictate trades, while ${allyProfile.championId} lacks crowd control.`);
-    counters.push(`${allyProfile.championId} must track ${oppProfile.championId}'s crowd control cooldowns.`);
-  }
-
-  // 23. Unpunished Hyper-Scaling vs Low Kill Threat
-  const allyScalesFreely = allyProfile.scaling === 'VERY_HIGH' && (oppPower <= 1 && oppAllIn <= 1) && (oppProfile.waveclear === 'NONE' || oppProfile.waveclear === 'LOW');
-  const oppScalesFreely = oppProfile.scaling === 'VERY_HIGH' && (allyPower <= 1 && allyAllIn <= 1) && (allyProfile.waveclear === 'NONE' || allyProfile.waveclear === 'LOW');
-  if (allyScalesFreely && !oppScalesFreely) {
-    impact += 3.5;
-    advs.push(`${allyProfile.championId}'s extreme late-game scaling proceeds completely unpunished against ${oppProfile.championId}'s negligible kill pressure.`);
-    counters.push(`${oppProfile.championId} cannot generate enough lane threat to delay ${allyProfile.championId}'s power spikes.`);
-  } else if (oppScalesFreely && !allyScalesFreely) {
-    impact -= 3.5;
-    disadvs.push(`${oppProfile.championId}'s extreme late-game scaling proceeds unpunished due to ${allyProfile.championId}'s lack of kill threat.`);
-    counters.push(`${allyProfile.championId} must request jungle intervention to pressure ${oppProfile.championId}.`);
-  }
-
-  // Combatant vs Non-Combatant stat-check mismatch in solo lane
-  const allyIsCombatant = allyPower >= 3 || allyAllIn >= 3;
-  const oppIsCombatant = oppPower >= 3 || oppAllIn >= 3;
-  const allyIsNonCombatant = (allyPower <= 1 && allyAllIn <= 1) && !allyCap?.offensive.isAutoAttackReliant && !allyCap?.offensive.hasPercentMaxHp && !allyCap?.offensive.hasTrueDamage;
-  const oppIsNonCombatant = (oppPower <= 1 && oppAllIn <= 1) && !oppCap?.offensive.isAutoAttackReliant && !oppCap?.offensive.hasPercentMaxHp && !oppCap?.offensive.hasTrueDamage;
-
-  if (allyIsCombatant && oppIsNonCombatant) {
-    impact += 9.5;
-    advs.push(`${allyProfile.championId} possesses overwhelming base combat and dueling power, completely out-stat-checking ${oppProfile.championId} in direct combat.`);
-    counters.push(`${oppProfile.championId} must completely avoid direct combat engagements.`);
-  } else if (oppIsCombatant && allyIsNonCombatant) {
-    impact -= 9.5;
-    disadvs.push(`${oppProfile.championId} commands overwhelming base combat and dueling power, completely out-stat-checking ${allyProfile.championId} in direct combat.`);
-    counters.push(`${allyProfile.championId} must completely avoid direct combat engagements.`);
-  } else {
-    const powerDiff = allyPower - oppPower;
-    if (powerDiff !== 0) {
-      impact += powerDiff * 1.8;
-      if (powerDiff > 0) {
-        advs.push(`${allyProfile.championId} possesses stronger early stat-check dueling power in direct trades.`);
-        counters.push(`${oppProfile.championId} should avoid extended trades and rely on short hit-and-run interactions.`);
-      } else {
-        disadvs.push(`${oppProfile.championId} has superior base combat power in prolonged trades.`);
-        counters.push(`${allyProfile.championId} must respect ${oppProfile.championId}'s early trade dominance and play around cooldowns.`);
-      }
-    }
-  }
-
-  if (Math.abs(impact) < 1.0) {
-    return null;
-  }
+  if (Math.abs(impact) < 1.0) return null;
+  const favorsAlly = impact > 0;
 
   return {
-    impact: Math.max(-18, Math.min(18, impact)),
+    impact,
     category: 'All-In & Kit Counterplay',
-    advantage: advs.length > 0 ? advs.join(' ') : undefined,
-    disadvantage: disadvs.length > 0 ? disadvs.join(' ') : undefined,
-    counterplay: counters.length > 0 ? counters.join(' ') : undefined
+    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
+    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage,
+    counterplay: favorsAlly ? fwd.counterplay : rev.counterplay
   };
 }
 
-/**
- * Evaluates wave management, lane priority, freeze denial, and contextual resource management.
- */
-function evaluateWaveAndPriority(
+export function evaluateWaveAndPriority(
   allyProfile: ChampionLaneProfile,
   allyCap: ChampionCapabilities | null,
   oppProfile: ChampionLaneProfile,
   oppCap: ChampionCapabilities | null
 ): InteractionFactor | null {
-  const allyWave = ratingToLevel(allyProfile.waveclear);
-  const oppWave = ratingToLevel(oppProfile.waveclear);
-  const allyRange = rangeTierToLevel(allyProfile.effectiveRange);
-  const oppRange = rangeTierToLevel(oppProfile.effectiveRange);
+  const fwd = getDirectionalWaveShift(allyProfile, allyCap, oppProfile, oppCap);
+  const rev = getDirectionalWaveShift(oppProfile, oppCap, allyProfile, allyCap);
+  const impact = (fwd.shift - rev.shift) / 2;
 
-  let impact = 0;
-  const advs: string[] = [];
-  const disadvs: string[] = [];
-  const counters: string[] = [];
-
-  const waveDiff = allyWave - oppWave;
-
-  if (waveDiff >= 2) {
-    const oppHasHarassThreat = (ratingToLevel(oppProfile.poke) >= 2 || ratingToLevel(oppProfile.earlyPower) >= 2) && oppRange >= 2;
-    const allyCanPunishOrFreeze = (allyCap?.mobility.hasDashes || allyCap?.crowdControl.hasHook || allyRange > 0) && ratingToLevel(allyProfile.allIn) >= 2;
-
-    if (allyRange === 0 && oppRange > 0 && oppHasHarassThreat) {
-      impact += 2.0;
-      advs.push(`${allyProfile.championId} has waveclear tools, but must respect ${oppProfile.championId}'s ranged harass when stepping up to hit minion waves.`);
-      counters.push(`${oppProfile.championId} can harass ${allyProfile.championId} whenever they approach the wave to clear.`);
-    } else if (allyCanPunishOrFreeze && waveDiff >= 2 && oppWave === 0) {
-      impact += 9.0;
-      advs.push(`Overwhelming waveclear disparity allows ${allyProfile.championId} to permanently freeze waves or execute devastating tower dives against ${oppProfile.championId}.`);
-      disadvs.push(`${oppProfile.championId} possesses zero waveclear to break freezes or defend incoming turret crashes.`);
-      counters.push(`${oppProfile.championId} requires continuous jungler intervention to break minion freezes.`);
-    } else {
-      impact += 5.5;
-      advs.push(`${allyProfile.championId} maintains dominant waveclear and push priority, dictating lane tempo and river rotations.`);
-      disadvs.push(`${oppProfile.championId} is regularly forced under turret, losing priority for early neutral objectives.`);
-      counters.push(`${oppProfile.championId} must thin incoming waves before they crash to prevent tower plate chip damage.`);
-    }
-  } else if (waveDiff <= -2) {
-    const allyHasHarassThreat = (ratingToLevel(allyProfile.poke) >= 2 || ratingToLevel(allyProfile.earlyPower) >= 2) && allyRange >= 2;
-    const oppCanPunishOrFreeze = (oppCap?.mobility.hasDashes || oppCap?.crowdControl.hasHook || oppRange > 0) && ratingToLevel(oppProfile.allIn) >= 2;
-
-    if (oppRange === 0 && allyRange > 0 && allyHasHarassThreat) {
-      impact -= 2.0;
-      disadvs.push(`${oppProfile.championId} has waveclear tools, but must step into ${allyProfile.championId}'s range to touch the wave.`);
-      counters.push(`${allyProfile.championId} can harass ${oppProfile.championId} whenever they commit to the wave.`);
-    } else if (oppCanPunishOrFreeze && waveDiff <= -2 && allyWave === 0) {
-      impact -= 9.0;
-      disadvs.push(`${oppProfile.championId} commands overwhelming waveclear, freezing the lane or diving ${allyProfile.championId} under turret with stacked waves.`);
-      counters.push(`${allyProfile.championId} cannot break the minion freeze alone and must concede farm.`);
-    } else {
-      impact -= 5.5;
-      disadvs.push(`${allyProfile.championId} gets out-pushed by ${oppProfile.championId}'s superior waveclear, conceding lane priority.`);
-      counters.push(`${allyProfile.championId} can set up safe freezes outside turret range to draw out the pushing opponent.`);
-    }
-  } else if (waveDiff === 1) {
-    // 1-tier waveclear advantage (e.g. LOW vs NONE, MEDIUM vs LOW, HIGH vs MEDIUM)
-    impact += 2.0;
-    advs.push(`${allyProfile.championId} holds a slight waveclear advantage, granting faster level spikes and minion push tempo.`);
-    disadvs.push(`${oppProfile.championId} takes longer to clear incoming minions, conceding slight lane tempo.`);
-    counters.push(`${oppProfile.championId} can utilize auto-attack resets to match minion push speed.`);
-  } else if (waveDiff === -1) {
-    impact -= 2.0;
-    disadvs.push(`${allyProfile.championId} has slightly slower waveclear, yielding early minion push tempo to ${oppProfile.championId}.`);
-    advs.push(`${oppProfile.championId} commands slightly faster waveclear, dictating early level timing.`);
-    counters.push(`${allyProfile.championId} can utilize auto-attack resets to match minion push speed.`);
-  }
-
-  // Priority difference
-  const priorityDiff = ratingToLevel(allyProfile.lanePriority) - ratingToLevel(oppProfile.lanePriority);
-  if (priorityDiff >= 2) {
-    impact += 1.8;
-    advs.push(`${allyProfile.championId} establishes superior lane priority for early river and jungle skirmishes.`);
-  } else if (priorityDiff <= -2) {
-    impact -= 1.8;
-    disadvs.push(`${oppProfile.championId} commands superior lane priority for early river rotations.`);
-  }
-
-  // Early pressure posturing on even minion waves
-  const pressureDiff = ratingToLevel(allyProfile.earlyPressure) - ratingToLevel(oppProfile.earlyPressure);
-  if (waveDiff === 0 && Math.abs(pressureDiff) >= 2) {
-    const pImpact = pressureDiff > 0 ? 1.8 : -1.8;
-    impact += pImpact;
-    if (pImpact > 0) {
-      advs.push(`${allyProfile.championId} asserts dominant early lane pressure, posturing aggressively on contested minion waves.`);
-    } else {
-      disadvs.push(`${oppProfile.championId} asserts dominant early lane pressure, denying minion contestation.`);
-    }
-  }
-
-  // Contextual Resource Management:
-  if (allyProfile.resourceDependence === 'NONE' && oppProfile.resourceDependence === 'VERY_HIGH') {
-    impact += 3.0;
-    advs.push(`${allyProfile.championId}'s resourceless kit can outlast ${oppProfile.championId}'s heavy mana pool in sustained wave exchanges.`);
-    counters.push(`${oppProfile.championId} must conserve mana for decisive trades rather than wave-clearing.`);
-  } else if (allyProfile.resourceDependence === 'VERY_HIGH' && oppProfile.resourceDependence === 'NONE') {
-    impact -= 3.0;
-    disadvs.push(`${allyProfile.championId} is heavily mana-constrained while ${oppProfile.championId} has zero resource limitations.`);
-    counters.push(`${allyProfile.championId} must prioritize mana-conservative last-hitting and back on item timings.`);
-  }
-
-  if (Math.abs(impact) < 1.0) {
-    return null;
-  }
+  if (Math.abs(impact) < 1.0) return null;
+  const favorsAlly = impact > 0;
 
   return {
-    impact: Math.max(-14, Math.min(14, impact)),
+    impact,
     category: 'Wave Control & Resource Management',
-    advantage: advs.length > 0 ? advs.join(' ') : undefined,
-    disadvantage: disadvs.length > 0 ? disadvs.join(' ') : undefined,
-    counterplay: counters.length > 0 ? counters.join(' ') : undefined
+    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
+    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage
   };
 }
 
-/**
- * Evaluates contextual viability in a solo lane (TOP or MID).
- * Causal & contextual: checks whether a champion's kit fundamentally requires an attached host,
- * relies on ally-targeted mobility that is absent in solo lane, or lacks solo lane survivability
- * against active combatants capable of freeze denial and turret dive execution.
- * Completely general: zero hardcoded champion IDs or class whitelist strings.
- */
-function evaluateContextualSoloViability(
+export function evaluateContextualSoloViability(
   allyParticipant: LaneParticipant,
   allyProfile: ChampionLaneProfile,
   allyCap: ChampionCapabilities | null,
@@ -934,102 +629,24 @@ function evaluateContextualSoloViability(
   const isSoloRole = allyParticipant.role === 'TOP' || allyParticipant.role === 'MID';
   if (!isSoloRole) return null;
 
-  let impact = 0;
-  const advs: string[] = [];
-  const disadvs: string[] = [];
-  const counters: string[] = [];
-
-  // Factual kit properties: attached host dependency or isolated enchanter with no combat tools
-  const allyIsAttachDependent = Boolean(
-    allyCap?.utility.requiresAttachedHost ||
-    (allyCap?.mobility.requiresAllyTarget && !allyCap?.mobility.hasBlinks) ||
-    (allyCap?.utility.hasEnchanterSteroid && allyCap?.utility.lowMobilitySquishy && allyProfile.waveclear === 'NONE' && allyProfile.sideLanePressure === 'NONE')
-  );
-  const oppIsAttachDependent = Boolean(
-    oppCap?.utility.requiresAttachedHost ||
-    (oppCap?.mobility.requiresAllyTarget && !oppCap?.mobility.hasBlinks) ||
-    (oppCap?.utility.hasEnchanterSteroid && oppCap?.utility.lowMobilitySquishy && oppProfile.waveclear === 'NONE' && oppProfile.sideLanePressure === 'NONE')
-  );
-
-  const oppCanExploitIsolation = ratingToLevel(oppProfile.allIn) >= 2 || ratingToLevel(oppProfile.earlyPower) >= 2 || ratingToLevel(oppProfile.waveclear) >= 2;
-  const allyCanExploitIsolation = ratingToLevel(allyProfile.allIn) >= 2 || ratingToLevel(allyProfile.earlyPower) >= 2 || ratingToLevel(allyProfile.waveclear) >= 2;
-
-  // 1. Core kit isolation and lack of host/ally in solo lane
-  if (allyIsAttachDependent && !oppIsAttachDependent) {
-    if (oppCanExploitIsolation) {
-      impact -= 9.0;
-      disadvs.push(`${allyProfile.championId}'s kit relies on an allied champion host or ally targets, leaving them dysfunctional in isolated solo lane combat.`);
-      counters.push(`${allyProfile.championId} cannot lane solo against active combat champions without immense disadvantage.`);
-    } else {
-      // Opponent is not an aggressive diver (e.g. Sona, Soraka, Janna), but is fully autonomous/self-sufficient
-      impact -= 6.0;
-      disadvs.push(`${allyProfile.championId}'s dependence on an attached host leaves them without core abilities in 1v1 laning against ${oppProfile.championId}'s autonomous kit.`);
-      advs.push(`${oppProfile.championId} operates with fully autonomous kit tools, freely zoning and trading against ${allyProfile.championId}'s host-less isolation.`);
-      counters.push(`${allyProfile.championId} cannot contest neutral minion trades in isolation.`);
-    }
-  } else if (oppIsAttachDependent && !allyIsAttachDependent) {
-    if (allyCanExploitIsolation) {
-      impact += 9.0;
-      advs.push(`${allyProfile.championId} fully exploits ${oppProfile.championId}'s lack of solo lane functionality.`);
-    } else {
-      impact += 6.0;
-      advs.push(`${allyProfile.championId} operates with fully autonomous kit tools, freely zoning and trading against ${oppProfile.championId}'s host-less isolation.`);
-      disadvs.push(`${oppProfile.championId}'s dependence on an attached host leaves them without core abilities in 1v1 laning.`);
-      counters.push(`${oppProfile.championId} cannot contest neutral minion trades in isolation.`);
-    }
-  }
-
-  // 2. Permanent Minion Freeze & Experience Starvation in Solo Lane
-  if (allyProfile.waveclear === 'NONE' && allyProfile.sideLanePressure === 'NONE' && oppProfile.waveclear !== 'NONE') {
-    if (ratingToLevel(oppProfile.allIn) >= 2) {
-      impact -= 6.0;
-      disadvs.push(`${oppProfile.championId} can permanently freeze minion waves, completely denying farm and experience to ${allyProfile.championId} with zero waveclear to break it.`);
-      counters.push(`${allyProfile.championId} cannot break minion freezes alone and requires jungler assistance.`);
-    } else {
-      // Even without combatant all-in, having waveclear vs NONE enables slow push wave crash and zone control
-      impact -= 3.5;
-      disadvs.push(`${oppProfile.championId}'s minion waveclear enables slow pushing and wave crashes, forcing ${allyProfile.championId} under turret.`);
-      advs.push(`${oppProfile.championId} dictates wave state against ${allyProfile.championId}'s zero wave interaction.`);
-      counters.push(`${allyProfile.championId} struggles to farm under turret with low base stats and zero waveclear.`);
-    }
-  } else if (oppProfile.waveclear === 'NONE' && oppProfile.sideLanePressure === 'NONE' && allyProfile.waveclear !== 'NONE') {
-    if (ratingToLevel(allyProfile.allIn) >= 2) {
-      impact += 6.0;
-      advs.push(`${allyProfile.championId} can freeze waves at will, completely starving ${oppProfile.championId} of gold and minion experience.`);
-    } else {
-      impact += 3.5;
-      advs.push(`${allyProfile.championId}'s minion waveclear enables slow pushing and wave crashes, forcing ${oppProfile.championId} under turret.`);
-      disadvs.push(`${allyProfile.championId} dictates wave state against ${oppProfile.championId}'s zero wave interaction.`);
-      counters.push(`${oppProfile.championId} struggles to farm under turret with low base stats and zero waveclear.`);
-    }
-  }
-
-  // 3. Repeatable Turret Dive Execution on Crashed Waves
-  const allyIsDiveVulnerable = allyProfile.waveclear === 'NONE' && Boolean(allyCap?.utility.lowMobilitySquishy) && !hasDisengageOrPeelCapability(allyCap) && !allyCap?.defensive.hasInvulnerability && !allyCap?.defensive.hasSpellShield;
-  const oppHasDiveTools = ratingToLevel(oppProfile.waveclear) >= 2 && (ratingToLevel(oppProfile.allIn) >= 3 || ratingToLevel(oppProfile.earlyPower) >= 3) && hasEngageOrPull(oppCap);
-
-  const oppIsDiveVulnerable = oppProfile.waveclear === 'NONE' && Boolean(oppCap?.utility.lowMobilitySquishy) && !hasDisengageOrPeelCapability(oppCap) && !oppCap?.defensive.hasInvulnerability && !oppCap?.defensive.hasSpellShield;
-  const allyHasDiveTools = ratingToLevel(allyProfile.waveclear) >= 2 && (ratingToLevel(allyProfile.allIn) >= 3 || ratingToLevel(allyProfile.earlyPower) >= 3) && hasEngageOrPull(allyCap);
-
-  if (allyIsDiveVulnerable && oppHasDiveTools) {
-    impact -= 6.5;
-    disadvs.push(`Stacked minion wave crashes allow ${oppProfile.championId} to execute lethal, repeatable turret dives against ${allyProfile.championId}.`);
-    counters.push(`${allyProfile.championId} must abandon tower plates when large waves crash.`);
-  } else if (oppIsDiveVulnerable && allyHasDiveTools) {
-    impact += 6.5;
-    advs.push(`Stacked minion wave crashes enable ${allyProfile.championId} to execute lethal turret dives under ${oppProfile.championId}'s tower.`);
-  }
+  const fwd = getDirectionalViabilityShift(allyProfile, allyCap, oppProfile, oppCap, true);
+  const rev = getDirectionalViabilityShift(oppProfile, oppCap, allyProfile, allyCap, true);
+  const impact = (fwd.shift - rev.shift) / 2;
 
   if (Math.abs(impact) < 1.0) return null;
+  const favorsAlly = impact > 0;
 
   return {
     impact,
     category: 'Solo Lane Viability & Kit Isolation',
-    advantage: advs.length > 0 ? advs.join(' ') : undefined,
-    disadvantage: disadvs.length > 0 ? disadvs.join(' ') : undefined,
-    counterplay: counters.length > 0 ? counters.join(' ') : undefined
+    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
+    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage
   };
 }
+
+// -----------------------------------------------------------------------------
+// UNIFIED ANTI-SYMMETRIC PROTOTYPE ENGINE
+// -----------------------------------------------------------------------------
 
 /**
  * Computes lane volatility (LOW, MEDIUM, HIGH) as an independent descriptive metric.
@@ -2027,27 +1644,31 @@ export function evaluateDuoLaneValue(
     oppAdcCap?.crowdControl.hasKnockup || oppAdcCap?.crowdControl.hasDisengagePeel
   );
   if (oppHasChanneledUlt && allyHasHardCC && !ledger.getEntries().some(e => e.interactionId === 'ALLY_INTERRUPT_OPP_CHANNELED_ULT')) {
+    const isDefensiveOnly = Boolean(oppSuppCap?.offensive.isDefensiveChannelUlt && !oppAdcCap?.offensive.isChanneledUlt);
+    const ultShift = isDefensiveOnly ? 0.8 : 1.8;
     ledger.recordInteraction({
       category: 'MECHANICAL_NULLIFICATION',
       interactionId: 'ALLY_INTERRUPT_OPP_CHANNELED_ULT',
       sourceKit: `${allyAdc.championId} + ${allySupp.championId}`,
       targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-      causalEvent: `Allied crowd control reliably interrupts enemy channeled ultimates, cancelling their full damage/heal channel.`,
+      causalEvent: `Allied crowd control provides reliable post-6 windows to interrupt enemy channeled ultimates.`,
       counterplay: `Enemy channeled ultimates must be held until allied crowd control cooldowns are exhausted.`,
-      netShift: 3.0,
+      netShift: ultShift,
       keyFactor: 'Channeled Ultimate Interruption',
       advantage: `Allied crowd control reliably interrupts enemy channeled ultimates.`
     });
   }
   if (allyHasChanneledUlt && oppHasHardCC && !ledger.getEntries().some(e => e.interactionId === 'OPP_INTERRUPT_ALLY_CHANNELED_ULT')) {
+    const isDefensiveOnly = Boolean(allySuppCap?.offensive.isDefensiveChannelUlt && !allyAdcCap?.offensive.isChanneledUlt);
+    const ultShift = isDefensiveOnly ? 0.8 : 1.8;
     ledger.recordInteraction({
       category: 'MECHANICAL_NULLIFICATION',
       interactionId: 'OPP_INTERRUPT_ALLY_CHANNELED_ULT',
       sourceKit: `${oppAdc.championId} + ${oppSupp.championId}`,
       targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
-      causalEvent: `Enemy crowd control reliably interrupts allied channeled ultimates.`,
+      causalEvent: `Enemy crowd control provides post-6 opportunities to interrupt allied channeled ultimates.`,
       counterplay: `Allied channeled abilities must be delayed until enemy crowd control is on cooldown.`,
-      netShift: -3.0,
+      netShift: -ultShift,
       keyFactor: 'Opposing Channeled Ultimate Interruption',
       disadvantage: `Enemy crowd control reliably interrupts allied channeled ultimates.`
     });

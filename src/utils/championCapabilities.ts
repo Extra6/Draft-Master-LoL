@@ -58,6 +58,7 @@ export interface ChampionCapabilities {
     isAutoAttackReliant: boolean;
     isOnHitHypercarry?: boolean; // Kog'Maw, Twitch, Lucian, Vayne (enchanter targets)
     isChanneledUlt: boolean;
+    isDefensiveChannelUlt?: boolean; // Channeling is purely defensive/utility healing/reset rather than offensive lethal damage
     hasMajorProjectileUlt: boolean;
     hasAOEInitiation: boolean;
     hasShieldBreak?: boolean; // Renekton W, Blitzcrank R, Rell Q
@@ -81,7 +82,7 @@ export const DEFAULT_CAPABILITIES: ChampionCapabilities = {
   mobility: { hasDashes: false, hasBlinks: false, dashIntensity: 'NONE' },
   crowdControl: { hasKnockup: false, hasSuppression: false, hasSilence: false, hasGrounding: false, hasHook: false, hasWallStun: false },
   defensive: { hasSpellShield: false, hasProjectileWall: false, hasInvulnerability: false, hasCCImmunity: false, hasBasicAttackImmunity: false },
-  offensive: { hasPercentMaxHp: false, hasTrueDamage: false, hasDelayedExecute: false, isAutoAttackReliant: false, isOnHitHypercarry: false, isChanneledUlt: false, hasMajorProjectileUlt: false, hasAOEInitiation: false },
+  offensive: { hasPercentMaxHp: false, hasTrueDamage: false, hasDelayedExecute: false, isAutoAttackReliant: false, isOnHitHypercarry: false, isChanneledUlt: false, isDefensiveChannelUlt: false, hasMajorProjectileUlt: false, hasAOEInitiation: false },
   utility: { createsTerrain: false, hasTrueSight: false, hasStealth: false, hasEnchanterSteroid: false, inflatedResistancesTank: false, lowMobilitySquishy: false }
 };
 
@@ -1673,7 +1674,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
-      "hasInvulnerability": false,
+      "hasInvulnerability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1775,7 +1776,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasTrueDamage": false,
       "hasDelayedExecute": false,
       "isAutoAttackReliant": true,
-      "isChanneledUlt": true,
+      "isChanneledUlt": false,
       "hasMajorProjectileUlt": true,
       "hasAOEInitiation": false,
       "hasShieldBreak": false
@@ -1903,7 +1904,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
-      "hasInvulnerability": false,
+      "hasInvulnerability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2559,6 +2560,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasDelayedExecute": false,
       "isAutoAttackReliant": false,
       "isChanneledUlt": true,
+      "isDefensiveChannelUlt": true,
       "hasMajorProjectileUlt": false,
       "hasAOEInitiation": false,
       "hasShieldBreak": false
@@ -4318,7 +4320,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasTrueDamage": false,
       "hasDelayedExecute": true,
       "isAutoAttackReliant": false,
-      "isChanneledUlt": true,
+      "isChanneledUlt": false,
       "hasMajorProjectileUlt": false,
       "hasAOEInitiation": false,
       "hasShieldBreak": false
@@ -4964,7 +4966,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasTrueDamage": false,
       "hasDelayedExecute": false,
       "isAutoAttackReliant": false,
-      "isChanneledUlt": true,
+      "isChanneledUlt": false,
       "hasMajorProjectileUlt": false,
       "hasAOEInitiation": false,
       "hasShieldBreak": false
@@ -5102,7 +5104,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasTrueDamage": false,
       "hasDelayedExecute": false,
       "isAutoAttackReliant": true,
-      "isChanneledUlt": true,
+      "isChanneledUlt": false,
       "hasMajorProjectileUlt": false,
       "hasAOEInitiation": false,
       "hasShieldBreak": false
@@ -5886,7 +5888,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasTrueDamage": false,
       "hasDelayedExecute": false,
       "isAutoAttackReliant": true,
-      "isChanneledUlt": true,
+      "isChanneledUlt": false,
       "hasMajorProjectileUlt": false,
       "hasAOEInitiation": false,
       "hasShieldBreak": false
@@ -6026,7 +6028,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasTrueDamage": false,
       "hasDelayedExecute": false,
       "isAutoAttackReliant": false,
-      "isChanneledUlt": true,
+      "isChanneledUlt": false,
       "hasMajorProjectileUlt": false,
       "hasAOEInitiation": false,
       "hasShieldBreak": false
@@ -7405,7 +7407,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
-      "hasInvulnerability": false,
+      "hasInvulnerability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7876,7 +7878,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasTrueDamage": false,
       "hasDelayedExecute": false,
       "isAutoAttackReliant": false,
-      "isChanneledUlt": true,
+      "isChanneledUlt": false,
       "hasMajorProjectileUlt": false,
       "hasAOEInitiation": false,
       "hasShieldBreak": false
