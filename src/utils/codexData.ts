@@ -3916,7 +3916,7 @@ export const CANONICAL_CHAMPION_DETAILS: Record<string, ChampionDetails> = {
     "difficulty": "Hard",
     "stats": {
       "baseHp": 605,
-      "baseArmor": 22,
+      "baseArmor": 24,
       "baseMr": 32,
       "attackRange": 325,
       "resourceType": "Mana"

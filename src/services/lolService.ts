@@ -10,9 +10,9 @@ let championCache: Champion[] | null = null;
 let versionCache: string | null = null;
 let isUsingFallbackSet = false;
 
-const FALLBACK_VERSION = '16.18.1';
-const CACHE_KEY_CHAMPS = 'lol_champs_cache_v16';
-const CACHE_KEY_VERSION = 'lol_version_cache_v16';
+const FALLBACK_VERSION = '16.19.1';
+const CACHE_KEY_CHAMPS = 'lol_champs_cache_v16_19';
+const CACHE_KEY_VERSION = 'lol_version_cache_v16_19';
 
 export function isRestrictedMode(): boolean {
   return isUsingFallbackSet;

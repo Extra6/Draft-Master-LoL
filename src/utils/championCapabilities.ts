@@ -3,24 +3,47 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+export type DamageCategory = 'PHYSICAL' | 'MAGIC' | 'MIXED' | 'TRUE';
+
+export interface AbilityDamageDetail {
+  physical: ('P' | 'Q' | 'W' | 'E' | 'R' | 'AA')[];
+  magic: ('P' | 'Q' | 'W' | 'E' | 'R' | 'AA')[];
+  true: ('P' | 'Q' | 'W' | 'E' | 'R' | 'AA')[];
+}
+
+export interface ChampionDamageProfile {
+  primaryStyle: DamageCategory;
+  dealsPhysical: boolean;
+  dealsMagic: boolean;
+  dealsTrue: boolean;
+  sources: AbilityDamageDetail;
+  hasPercentMaxHp?: boolean;
+  hasOnHit?: boolean;
+}
+
 /**
  * Champion Capability Profile.
  * Represents factual, reusable mechanical kit properties across all 173 League of Legends champions.
  * Enables generalizable analysis without relying on hardcoded ID arrays or pair whitelists.
  */
-
 export interface ChampionCapabilities {
-  // Range
+  // Range & Dynamic Attack Profile
   attackRange: number;
   isMelee: boolean;
+  attackProfile?: {
+    earlyRange: number;
+    teamfightRange: number;
+    isMeleeEarly: boolean;
+    isMeleeTeamfight: boolean;
+  };
 
   // Mobility
   mobility: {
     hasDashes: boolean;
     hasBlinks: boolean;
     dashIntensity: 'NONE' | 'LOW' | 'HIGH';
-    hasLinearCharge?: boolean; // Hecarim E, Sion R, Nunu W
-    requiresAllyTarget?: boolean; // Dash/mobility strictly requires an allied champion target (Yuumi W, Braum W)
+    hasLinearCharge?: boolean;
+    requiresAllyTarget?: boolean;
   };
 
   // Crowd Control & Disruption
@@ -32,10 +55,11 @@ export interface ChampionCapabilities {
     hasHook: boolean;
     hasWallStun: boolean;
     hasPerimeterStun?: boolean;
-    hasBanishToRealm?: boolean; // Mordekaiser R
-    hasDisengagePeel?: boolean; // Knockback/fling/push peel (Quinn, Vayne, Tristana, Janna, Jayce, Caitlyn, Gragas, Syndra, Lee Sin, Alistar, Thresh, Milio, Draven)
-    createsAntiDashZone?: boolean; // Poppy W, Vex Passive
-    hasPointAndClickCC?: boolean; // Targeted stun/suppress/polymorph (Renekton W, Pantheon W, Malzahar R, Lissandra R, TF W, Maokai W, Vi R, Nautilus R, Lulu W)
+    hasBanishToRealm?: boolean;
+    hasDisengagePeel?: boolean;
+    createsAntiDashZone?: boolean;
+    hasPointAndClickCC?: boolean;
+    hasBlind?: boolean;
   };
 
   // Defensive & Counterplay Tools
@@ -43,10 +67,13 @@ export interface ChampionCapabilities {
     hasSpellShield: boolean;
     hasProjectileWall: boolean;
     hasInvulnerability: boolean;
+    hasUntargetability: boolean;
     hasCCImmunity: boolean;
     hasBasicAttackImmunity: boolean;
-    hasAllyRescue?: boolean; // Tahm Kench R, Kalista R
-    hasPassiveShield?: boolean; // Yasuo, Malphite, Galio, Blitzcrank, Camille, Sett, Rell
+    hasAllyRescue?: boolean;
+    hasPassiveShield?: boolean;
+    hasPerimeterDamageImmunitySelf?: boolean;
+    hasDeathPrevention?: boolean;
   };
 
   // Damage & Combos
@@ -54,14 +81,14 @@ export interface ChampionCapabilities {
     hasPercentMaxHp: boolean;
     hasTrueDamage: boolean;
     hasDelayedExecute: boolean;
-    hasResistanceSteal?: boolean; // Trundle R
+    hasResistanceSteal?: boolean;
     isAutoAttackReliant: boolean;
-    isOnHitHypercarry?: boolean; // Kog'Maw, Twitch, Lucian, Vayne (enchanter targets)
+    isOnHitHypercarry?: boolean;
     isChanneledUlt: boolean;
-    isDefensiveChannelUlt?: boolean; // Channeling is purely defensive/utility healing/reset rather than offensive lethal damage
+    isDefensiveChannelUlt?: boolean;
     hasMajorProjectileUlt: boolean;
     hasAOEInitiation: boolean;
-    hasShieldBreak?: boolean; // Renekton W, Blitzcrank R, Rell Q
+    hasShieldBreak?: boolean;
   };
 
   // Utility & Geometry
@@ -72,8 +99,11 @@ export interface ChampionCapabilities {
     hasEnchanterSteroid: boolean;
     inflatedResistancesTank: boolean;
     lowMobilitySquishy: boolean;
-    requiresAttachedHost?: boolean; // Kit fundamentally functions as an attached symbiont requiring a host ally (Yuumi)
+    requiresAttachedHost?: boolean;
   };
+
+  // Damage Profile
+  damageProfile: ChampionDamageProfile;
 }
 
 export const DEFAULT_CAPABILITIES: ChampionCapabilities = {
@@ -81,13 +111,20 @@ export const DEFAULT_CAPABILITIES: ChampionCapabilities = {
   isMelee: true,
   mobility: { hasDashes: false, hasBlinks: false, dashIntensity: 'NONE' },
   crowdControl: { hasKnockup: false, hasSuppression: false, hasSilence: false, hasGrounding: false, hasHook: false, hasWallStun: false },
-  defensive: { hasSpellShield: false, hasProjectileWall: false, hasInvulnerability: false, hasCCImmunity: false, hasBasicAttackImmunity: false },
+  defensive: { hasSpellShield: false, hasProjectileWall: false, hasInvulnerability: false, hasUntargetability: false, hasCCImmunity: false, hasBasicAttackImmunity: false },
   offensive: { hasPercentMaxHp: false, hasTrueDamage: false, hasDelayedExecute: false, isAutoAttackReliant: false, isOnHitHypercarry: false, isChanneledUlt: false, isDefensiveChannelUlt: false, hasMajorProjectileUlt: false, hasAOEInitiation: false },
-  utility: { createsTerrain: false, hasTrueSight: false, hasStealth: false, hasEnchanterSteroid: false, inflatedResistancesTank: false, lowMobilitySquishy: false }
+  utility: { createsTerrain: false, hasTrueSight: false, hasStealth: false, hasEnchanterSteroid: false, inflatedResistancesTank: false, lowMobilitySquishy: false },
+  damageProfile: {
+    primaryStyle: 'PHYSICAL',
+    dealsPhysical: true,
+    dealsMagic: false,
+    dealsTrue: false,
+    sources: { physical: ['AA'], magic: [], true: [] }
+  }
 };
 
 /**
- * Verified base attack ranges for all 173 champions from official Riot Data Dragon (16.18.1).
+ * Verified base attack ranges for all 173 champions from official Riot Data Dragon 16.19.1 (Patch 26.19).
  */
 export const CANONICAL_ATTACK_RANGES: Record<string, number> = {
   "aatrox": 175,
@@ -293,6 +330,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -314,6 +352,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "ahri": {
@@ -339,6 +393,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -360,6 +415,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": [
+          "Q"
+        ]
+      }
     }
   },
   "akali": {
@@ -385,6 +460,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -406,6 +482,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "R"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "akshan": {
@@ -431,6 +526,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -452,6 +548,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "alistar": {
@@ -477,6 +590,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -498,6 +612,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "ambessa": {
@@ -523,6 +654,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -544,6 +676,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "amumu": {
@@ -569,6 +719,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -590,6 +741,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": [
+          "P"
+        ]
+      }
     }
   },
   "anivia": {
@@ -615,6 +786,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -636,6 +808,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "annie": {
@@ -661,6 +850,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -682,6 +872,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "aphelios": {
@@ -707,6 +915,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -729,6 +938,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "Q"
+        ],
+        "true": []
+      }
     }
   },
   "ashe": {
@@ -754,6 +981,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -775,6 +1003,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W"
+        ],
+        "magic": [
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "aurelionsol": {
@@ -800,6 +1046,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -821,6 +1068,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "aurora": {
@@ -846,6 +1111,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -867,6 +1133,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "azir": {
@@ -878,13 +1162,13 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "dashIntensity": "LOW"
     },
     "crowdControl": {
-      "hasKnockup": false,
+      "hasKnockup": true,
       "hasSuppression": false,
       "hasSilence": false,
       "hasGrounding": false,
       "hasHook": false,
       "hasWallStun": false,
-      "hasDisengagePeel": false,
+      "hasDisengagePeel": true,
       "createsAntiDashZone": false,
       "hasPointAndClickCC": false
     },
@@ -892,6 +1176,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -913,6 +1198,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "bard": {
@@ -938,6 +1241,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": true,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -959,6 +1263,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q"
+        ],
+        "true": []
+      }
     }
   },
   "belveth": {
@@ -984,6 +1304,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1005,6 +1326,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "W"
+        ],
+        "true": [
+          "P",
+          "R"
+        ]
+      }
     }
   },
   "blitzcrank": {
@@ -1030,6 +1371,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": true
@@ -1051,6 +1393,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "E"
+        ],
+        "magic": [
+          "Q",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "brand": {
@@ -1076,6 +1435,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1097,6 +1457,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "braum": {
@@ -1123,6 +1502,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": true,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1144,6 +1524,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "briar": {
@@ -1169,6 +1566,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1190,6 +1588,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "caitlyn": {
@@ -1215,6 +1633,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1236,6 +1655,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "camille": {
@@ -1261,6 +1698,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": true
@@ -1282,6 +1720,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "TRUE",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "E"
+        ],
+        "magic": [
+          "R"
+        ],
+        "true": [
+          "Q"
+        ]
+      }
     }
   },
   "cassiopeia": {
@@ -1307,6 +1765,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1328,6 +1787,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "chogath": {
@@ -1353,6 +1830,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1374,6 +1852,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E"
+        ],
+        "true": [
+          "R"
+        ]
+      }
     }
   },
   "corki": {
@@ -1399,6 +1896,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1420,6 +1918,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "E",
+          "R"
+        ],
+        "magic": [
+          "Q",
+          "W"
+        ],
+        "true": [
+          "P"
+        ]
+      }
     }
   },
   "darius": {
@@ -1445,6 +1963,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1466,6 +1985,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W"
+        ],
+        "magic": [],
+        "true": [
+          "R"
+        ]
+      }
     }
   },
   "diana": {
@@ -1491,6 +2028,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1512,6 +2050,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "draven": {
@@ -1537,6 +2094,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1558,6 +2116,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "drmundo": {
@@ -1583,6 +2157,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": true,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1604,6 +2179,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "E"
+        ],
+        "magic": [
+          "Q",
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "ekko": {
@@ -1629,6 +2221,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1650,6 +2243,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "elise": {
@@ -1674,7 +2285,8 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
-      "hasInvulnerability": true,
+      "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1696,6 +2308,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "evelynn": {
@@ -1721,6 +2350,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1742,6 +2372,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "ezreal": {
@@ -1767,6 +2414,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1788,6 +2436,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q"
+        ],
+        "magic": [
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "fiddlesticks": {
@@ -1813,6 +2479,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1834,6 +2501,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "fiora": {
@@ -1859,6 +2544,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": true,
+      "hasUntargetability": false,
       "hasCCImmunity": true,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1880,6 +2566,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "TRUE",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "W"
+        ],
+        "true": [
+          "P",
+          "R"
+        ]
+      }
     }
   },
   "fizz": {
@@ -1904,7 +2610,8 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
-      "hasInvulnerability": true,
+      "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1926,6 +2633,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "galio": {
@@ -1951,6 +2677,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": true
@@ -1972,6 +2699,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "gangplank": {
@@ -1997,6 +2743,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2018,6 +2765,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "R"
+        ],
+        "true": [
+          "P"
+        ]
+      }
     }
   },
   "garen": {
@@ -2043,6 +2809,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2064,6 +2831,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [],
+        "true": [
+          "R"
+        ]
+      }
     }
   },
   "gnar": {
@@ -2089,6 +2873,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2110,6 +2895,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "magic": [
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "gragas": {
@@ -2135,6 +2939,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2156,6 +2961,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "graves": {
@@ -2181,6 +3004,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2202,6 +3026,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "gwen": {
@@ -2227,6 +3069,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2248,6 +3091,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "E",
+          "R"
+        ],
+        "true": [
+          "Q"
+        ]
+      },
+      "hasPercentMaxHp": true
     }
   },
   "hecarim": {
@@ -2274,6 +3137,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2295,6 +3159,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "heimerdinger": {
@@ -2320,6 +3202,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2341,6 +3224,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "hwei": {
@@ -2366,6 +3267,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2387,6 +3289,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "illaoi": {
@@ -2412,6 +3332,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2433,6 +3354,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "irelia": {
@@ -2458,6 +3397,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2479,6 +3419,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W"
+        ],
+        "magic": [
+          "P",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "ivern": {
@@ -2504,6 +3463,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2525,6 +3485,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "janna": {
@@ -2550,6 +3528,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2560,10 +3539,10 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasDelayedExecute": false,
       "isAutoAttackReliant": false,
       "isChanneledUlt": true,
-      "isDefensiveChannelUlt": true,
       "hasMajorProjectileUlt": false,
       "hasAOEInitiation": false,
-      "hasShieldBreak": false
+      "hasShieldBreak": false,
+      "isDefensiveChannelUlt": true
     },
     "utility": {
       "createsTerrain": false,
@@ -2572,6 +3551,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "jarvaniv": {
@@ -2597,6 +3593,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2618,6 +3615,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "jax": {
@@ -2643,6 +3658,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": true,
       "hasPassiveShield": false
@@ -2664,6 +3680,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "jayce": {
@@ -2689,6 +3723,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2710,6 +3745,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W"
+        ],
+        "magic": [
+          "W",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "jhin": {
@@ -2735,6 +3788,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2756,6 +3810,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "jinx": {
@@ -2781,6 +3854,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2803,6 +3877,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "kaisa": {
@@ -2828,6 +3920,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2850,6 +3943,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q"
+        ],
+        "magic": [
+          "P",
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "kalista": {
@@ -2875,6 +3985,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false,
@@ -2898,6 +4009,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "karma": {
@@ -2923,6 +4052,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2944,6 +4074,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "karthus": {
@@ -2969,6 +4115,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -2990,6 +4137,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "kassadin": {
@@ -3015,6 +4179,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3036,6 +4201,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "katarina": {
@@ -3061,6 +4244,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3082,6 +4266,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "R"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "kayle": {
@@ -3107,6 +4310,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": true,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3129,6 +4333,31 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      },
+      "hasOnHit": true
+    },
+    "attackProfile": {
+      "earlyRange": 175,
+      "teamfightRange": 525,
+      "isMeleeEarly": true,
+      "isMeleeTeamfight": false
     }
   },
   "kayn": {
@@ -3154,6 +4383,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3175,6 +4405,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [
+          "P"
+        ],
+        "true": []
+      }
     }
   },
   "kennen": {
@@ -3200,6 +4449,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3221,6 +4471,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "khazix": {
@@ -3246,6 +4514,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3267,6 +4536,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "E"
+        ],
+        "magic": [
+          "P"
+        ],
+        "true": []
+      }
     }
   },
   "kindred": {
@@ -3291,10 +4578,12 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
-      "hasInvulnerability": true,
+      "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
-      "hasPassiveShield": false
+      "hasPassiveShield": false,
+      "hasDeathPrevention": true
     },
     "offensive": {
       "hasPercentMaxHp": false,
@@ -3313,6 +4602,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "kled": {
@@ -3339,6 +4646,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3360,6 +4668,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "kogmaw": {
@@ -3385,6 +4710,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3407,6 +4733,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": [
+          "P"
+        ]
+      }
     }
   },
   "ksante": {
@@ -3432,6 +4778,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": true,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3453,6 +4800,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [],
+        "true": [
+          "P"
+        ]
+      }
     }
   },
   "leblanc": {
@@ -3478,6 +4844,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3499,6 +4866,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "leesin": {
@@ -3524,6 +4909,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3545,6 +4931,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "leona": {
@@ -3564,12 +4967,13 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasWallStun": false,
       "hasDisengagePeel": false,
       "createsAntiDashZone": false,
-      "hasPointAndClickCC": false
+      "hasPointAndClickCC": true
     },
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3591,6 +4995,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "lillia": {
@@ -3616,6 +5039,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3637,6 +5061,27 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": [
+          "Q"
+        ]
+      }
     }
   },
   "lissandra": {
@@ -3662,6 +5107,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": true,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3683,6 +5129,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "locke": {
@@ -3690,12 +5155,12 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "isMelee": true,
     "mobility": {
       "hasDashes": true,
-      "hasBlinks": false,
-      "dashIntensity": "LOW"
+      "hasBlinks": true,
+      "dashIntensity": "HIGH"
     },
     "crowdControl": {
       "hasKnockup": false,
-      "hasSuppression": true,
+      "hasSuppression": false,
       "hasSilence": false,
       "hasGrounding": false,
       "hasHook": false,
@@ -3708,6 +5173,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3715,7 +5181,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "offensive": {
       "hasPercentMaxHp": false,
       "hasTrueDamage": false,
-      "hasDelayedExecute": false,
+      "hasDelayedExecute": true,
       "isAutoAttackReliant": false,
       "isChanneledUlt": false,
       "hasMajorProjectileUlt": false,
@@ -3729,6 +5195,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "lucian": {
@@ -3754,6 +5239,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3776,6 +5262,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "P",
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "lulu": {
@@ -3801,6 +5306,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3822,6 +5328,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "lux": {
@@ -3847,6 +5370,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3868,6 +5392,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "malphite": {
@@ -3894,6 +5436,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": true
@@ -3915,6 +5458,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "W"
+        ],
+        "magic": [
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "malzahar": {
@@ -3940,6 +5501,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": true,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": true,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -3961,6 +5523,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "maokai": {
@@ -3986,6 +5566,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4007,6 +5588,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "masteryi": {
@@ -4032,6 +5631,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4054,6 +5654,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "TRUE",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q"
+        ],
+        "magic": [],
+        "true": [
+          "E"
+        ]
+      }
     }
   },
   "mel": {
@@ -4079,6 +5696,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4100,6 +5718,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "milio": {
@@ -4125,6 +5761,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4146,6 +5783,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q"
+        ],
+        "true": []
+      }
     }
   },
   "missfortune": {
@@ -4171,6 +5824,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4192,6 +5846,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "monkeyking": {
@@ -4217,6 +5889,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4238,6 +5911,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "W",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "mordekaiser": {
@@ -4264,6 +5955,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4286,6 +5978,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "morgana": {
@@ -4311,6 +6021,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": true,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": true,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4332,6 +6043,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "naafiri": {
@@ -4357,6 +6085,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4378,6 +6107,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "E"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "nami": {
@@ -4403,6 +6149,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4424,6 +6171,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "nasus": {
@@ -4449,6 +6214,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4470,6 +6236,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q"
+        ],
+        "magic": [
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "nautilus": {
@@ -4495,6 +6278,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4516,6 +6300,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "neeko": {
@@ -4541,6 +6344,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4562,6 +6366,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "nidalee": {
@@ -4587,6 +6409,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4608,6 +6431,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "nilah": {
@@ -4633,6 +6473,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": true,
       "hasPassiveShield": false
@@ -4654,6 +6495,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "nocturne": {
@@ -4680,6 +6537,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": true,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4701,6 +6559,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "nunu": {
@@ -4727,6 +6603,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4748,6 +6625,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": [
+          "Q"
+        ]
+      }
     }
   },
   "olaf": {
@@ -4773,6 +6670,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": true,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4794,6 +6692,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q"
+        ],
+        "magic": [],
+        "true": [
+          "E"
+        ]
+      }
     }
   },
   "orianna": {
@@ -4819,6 +6733,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4840,6 +6755,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "ornn": {
@@ -4865,6 +6799,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": true,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4886,6 +6821,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "pantheon": {
@@ -4911,6 +6864,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": true,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4932,6 +6886,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "E"
+        ],
+        "magic": [
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "poppy": {
@@ -4949,7 +6921,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasGrounding": true,
       "hasHook": false,
       "hasWallStun": true,
-      "hasDisengagePeel": false,
+      "hasDisengagePeel": true,
       "createsAntiDashZone": true,
       "hasPointAndClickCC": false
     },
@@ -4957,6 +6929,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -4978,6 +6951,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E",
+          "R"
+        ],
+        "magic": [
+          "P",
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "pyke": {
@@ -5003,13 +6995,14 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
     },
     "offensive": {
       "hasPercentMaxHp": false,
-      "hasTrueDamage": false,
+      "hasTrueDamage": true,
       "hasDelayedExecute": true,
       "isAutoAttackReliant": false,
       "isChanneledUlt": false,
@@ -5024,6 +7017,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [],
+        "true": [
+          "R"
+        ]
+      }
     }
   },
   "qiyana": {
@@ -5049,6 +7059,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5070,6 +7081,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "quinn": {
@@ -5095,6 +7123,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5116,6 +7145,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "rakan": {
@@ -5141,6 +7187,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5162,6 +7209,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "rammus": {
@@ -5188,6 +7252,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5209,6 +7274,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "reksai": {
@@ -5234,6 +7317,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5255,6 +7339,27 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "magic": [
+          "Q"
+        ],
+        "true": [
+          "E"
+        ]
+      }
     }
   },
   "rell": {
@@ -5280,6 +7385,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": true
@@ -5302,6 +7408,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "renata": {
@@ -5327,6 +7452,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5348,6 +7474,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "renekton": {
@@ -5373,6 +7516,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5394,6 +7538,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "E"
+        ],
+        "magic": [
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "rengar": {
@@ -5419,6 +7581,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5440,6 +7603,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "riven": {
@@ -5465,6 +7645,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5486,6 +7667,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "rumble": {
@@ -5511,6 +7709,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5532,6 +7731,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "ryze": {
@@ -5557,6 +7774,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5578,6 +7796,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "samira": {
@@ -5603,6 +7838,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": true,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5624,6 +7860,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [
+          "P",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "sejuani": {
@@ -5649,6 +7904,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5670,6 +7926,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "W"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "senna": {
@@ -5695,6 +7971,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5716,6 +7993,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "seraphine": {
@@ -5741,6 +8035,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5762,6 +8057,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "sett": {
@@ -5787,6 +8100,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": true
@@ -5808,6 +8122,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": [
+          "W"
+        ]
+      }
     }
   },
   "shaco": {
@@ -5833,6 +8167,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5854,6 +8189,27 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "P",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "shen": {
@@ -5879,6 +8235,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": true,
       "hasPassiveShield": false
@@ -5900,6 +8257,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "E"
+        ],
+        "magic": [
+          "Q"
+        ],
+        "true": []
+      }
     }
   },
   "shyvana": {
@@ -5926,6 +8299,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5947,6 +8321,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "singed": {
@@ -5972,6 +8365,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -5993,6 +8387,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "sion": {
@@ -6019,6 +8429,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": true,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6040,6 +8451,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "W",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "sivir": {
@@ -6065,6 +8495,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": true,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6086,6 +8517,21 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "skarner": {
@@ -6112,6 +8558,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6133,6 +8580,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "P",
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "smolder": {
@@ -6158,6 +8624,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6179,6 +8646,28 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "magic": [
+          "W"
+        ],
+        "true": [
+          "P",
+          "Q"
+        ]
+      }
     }
   },
   "sona": {
@@ -6204,6 +8693,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6225,6 +8715,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "soraka": {
@@ -6250,6 +8757,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6271,6 +8779,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "swain": {
@@ -6296,6 +8820,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6317,6 +8842,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "sylas": {
@@ -6342,6 +8885,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6363,6 +8907,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "syndra": {
@@ -6388,6 +8951,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6409,6 +8973,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": [
+          "W"
+        ]
+      }
     }
   },
   "tahmkench": {
@@ -6434,6 +9018,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false,
@@ -6456,6 +9041,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "taliyah": {
@@ -6481,6 +9084,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6502,6 +9106,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "talon": {
@@ -6527,6 +9148,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6548,6 +9170,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "taric": {
@@ -6573,6 +9212,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": true,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6594,6 +9234,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "teemo": {
@@ -6613,12 +9269,14 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasWallStun": false,
       "hasDisengagePeel": false,
       "createsAntiDashZone": false,
-      "hasPointAndClickCC": false
+      "hasPointAndClickCC": false,
+      "hasBlind": true
     },
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6631,7 +9289,8 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "isChanneledUlt": false,
       "hasMajorProjectileUlt": false,
       "hasAOEInitiation": false,
-      "hasShieldBreak": false
+      "hasShieldBreak": false,
+      "isOnHitHypercarry": true
     },
     "utility": {
       "createsTerrain": false,
@@ -6640,6 +9299,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      },
+      "hasOnHit": true
     }
   },
   "thresh": {
@@ -6665,6 +9342,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false,
@@ -6687,6 +9365,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "tristana": {
@@ -6712,6 +9407,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6734,6 +9430,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "E"
+        ],
+        "magic": [
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "trundle": {
@@ -6759,6 +9472,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6781,6 +9495,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q"
+        ],
+        "magic": [
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "tryndamere": {
@@ -6805,10 +9535,12 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
-      "hasInvulnerability": true,
+      "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
-      "hasPassiveShield": false
+      "hasPassiveShield": false,
+      "hasDeathPrevention": true
     },
     "offensive": {
       "hasPercentMaxHp": false,
@@ -6827,6 +9559,20 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "E"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "twistedfate": {
@@ -6852,6 +9598,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6873,6 +9620,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "twitch": {
@@ -6898,6 +9662,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6920,6 +9685,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "E",
+          "R"
+        ],
+        "magic": [
+          "W",
+          "E"
+        ],
+        "true": [
+          "P"
+        ]
+      }
     }
   },
   "udyr": {
@@ -6945,6 +9730,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": true,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -6966,6 +9752,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q"
+        ],
+        "magic": [
+          "Q",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "urgot": {
@@ -6991,13 +9794,14 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
     },
     "offensive": {
       "hasPercentMaxHp": true,
-      "hasTrueDamage": false,
+      "hasTrueDamage": true,
       "hasDelayedExecute": true,
       "isAutoAttackReliant": true,
       "isChanneledUlt": false,
@@ -7012,6 +9816,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": [
+          "R"
+        ]
+      }
     }
   },
   "varus": {
@@ -7037,6 +9861,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7059,6 +9884,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "vayne": {
@@ -7084,6 +9927,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7106,6 +9950,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "TRUE",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E"
+        ],
+        "magic": [],
+        "true": [
+          "W"
+        ]
+      }
     }
   },
   "veigar": {
@@ -7132,6 +9993,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7153,6 +10015,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "velkoz": {
@@ -7178,6 +10057,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7199,6 +10079,27 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "TRUE",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": [
+          "P",
+          "R"
+        ]
+      }
     }
   },
   "vex": {
@@ -7224,6 +10125,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7245,6 +10147,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "vi": {
@@ -7257,7 +10178,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     },
     "crowdControl": {
       "hasKnockup": true,
-      "hasSuppression": true,
+      "hasSuppression": false,
       "hasSilence": false,
       "hasGrounding": false,
       "hasHook": false,
@@ -7270,6 +10191,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7291,6 +10213,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "viego": {
@@ -7316,6 +10255,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": true,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7337,6 +10277,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "W"
+        ],
+        "true": []
+      }
     }
   },
   "viktor": {
@@ -7362,6 +10319,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7383,6 +10341,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "vladimir": {
@@ -7407,7 +10382,8 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
-      "hasInvulnerability": true,
+      "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7429,6 +10405,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "volibear": {
@@ -7448,12 +10442,13 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasWallStun": false,
       "hasDisengagePeel": false,
       "createsAntiDashZone": false,
-      "hasPointAndClickCC": false
+      "hasPointAndClickCC": true
     },
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7475,6 +10470,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [
+          "P",
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "warwick": {
@@ -7500,6 +10514,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": true,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7521,6 +10536,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "xayah": {
@@ -7546,6 +10578,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7567,6 +10600,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "xerath": {
@@ -7592,6 +10643,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7613,6 +10665,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "xinzhao": {
@@ -7636,11 +10706,13 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     },
     "defensive": {
       "hasSpellShield": false,
-      "hasProjectileWall": true,
-      "hasInvulnerability": true,
+      "hasProjectileWall": false,
+      "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
-      "hasPassiveShield": false
+      "hasPassiveShield": false,
+      "hasPerimeterDamageImmunitySelf": true
     },
     "offensive": {
       "hasPercentMaxHp": false,
@@ -7659,6 +10731,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "yasuo": {
@@ -7684,6 +10775,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": true,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": true
@@ -7705,6 +10797,23 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "R"
+        ],
+        "magic": [
+          "E"
+        ],
+        "true": []
+      }
     }
   },
   "yone": {
@@ -7730,6 +10839,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7751,6 +10861,29 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "R"
+        ],
+        "magic": [
+          "P",
+          "W",
+          "R"
+        ],
+        "true": [
+          "E"
+        ]
+      }
     }
   },
   "yorick": {
@@ -7776,6 +10909,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7797,6 +10931,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q"
+        ],
+        "magic": [
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "yunara": {
@@ -7822,6 +10974,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7843,6 +10996,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MIXED",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "yuumi": {
@@ -7869,6 +11041,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7891,6 +11064,22 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true,
       "requiresAttachedHost": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "zaahen": {
@@ -7917,6 +11106,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7938,6 +11128,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": false,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "magic": [],
+        "true": []
+      }
     }
   },
   "zac": {
@@ -7963,6 +11171,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -7984,6 +11193,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "zed": {
@@ -8009,6 +11236,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -8030,6 +11258,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "E",
+          "R"
+        ],
+        "magic": [
+          "P"
+        ],
+        "true": []
+      }
     }
   },
   "zeri": {
@@ -8055,6 +11301,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -8077,6 +11324,24 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": false
+    },
+    "damageProfile": {
+      "primaryStyle": "PHYSICAL",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA",
+          "Q",
+          "W"
+        ],
+        "magic": [
+          "Q",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "ziggs": {
@@ -8102,6 +11367,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -8123,6 +11389,25 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   },
   "zilean": {
@@ -8148,6 +11433,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false,
@@ -8170,6 +11456,21 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": true,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "Q"
+        ],
+        "true": []
+      }
     }
   },
   "zoe": {
@@ -8195,6 +11496,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -8216,6 +11518,26 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": true,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "W",
+          "E"
+        ],
+        "true": [
+          "E"
+        ]
+      }
     }
   },
   "zyra": {
@@ -8241,6 +11563,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
+      "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -8262,21 +11585,36 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
       "lowMobilitySquishy": true
+    },
+    "damageProfile": {
+      "primaryStyle": "MAGIC",
+      "dealsPhysical": true,
+      "dealsMagic": true,
+      "dealsTrue": false,
+      "sources": {
+        "physical": [
+          "AA"
+        ],
+        "magic": [
+          "P",
+          "Q",
+          "E",
+          "R"
+        ],
+        "true": []
+      }
     }
   }
 };
 
-/**
- * Normalizes a champion ID to lowercase alphanumeric format.
- */
 export function normalizeId(id?: string): string {
   if (!id) return '';
   return id.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
 }
 
 /**
- * Retrieves the capability profile for any champion.
- * Returns safe defaults if specific mechanical capabilities are undefined/unknown.
+ * Returns factual mechanical capabilities for a given champion ID.
+ * Falls back safely to default melee baseline if champion is unmapped.
  */
 export function getChampionCapabilities(champId?: string): ChampionCapabilities {
   const norm = normalizeId(champId);
@@ -8297,6 +11635,7 @@ export function getChampionCapabilities(champId?: string): ChampionCapabilities 
   return {
     attackRange: knownRange,
     isMelee,
+    attackProfile: registered.attackProfile,
     mobility: {
       ...DEFAULT_CAPABILITIES.mobility,
       ...(registered.mobility || {})
@@ -8316,6 +11655,7 @@ export function getChampionCapabilities(champId?: string): ChampionCapabilities 
     utility: {
       ...DEFAULT_CAPABILITIES.utility,
       ...(registered.utility || {})
-    }
+    },
+    damageProfile: registered.damageProfile || DEFAULT_CAPABILITIES.damageProfile
   };
 }

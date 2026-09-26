@@ -1,7 +1,7 @@
 /**
  * Strategic Lane and Wave Profiles for all 173 League of Legends Champions.
  * 
- * Factual, canonical competitive definitions based on Riot Data Dragon 16.18.1
+ * Factual, canonical competitive definitions based on Riot Data Dragon 16.19.1 (Patch 26.19)
  * and mechanical kit attributes.
  * 
  * This file serves as the Strategic Lane Profile layer:
@@ -1537,7 +1537,7 @@ export const LANE_PROFILES_REGISTRY: Record<string, ChampionLaneProfile> = {
     "laneNeutralization": "HIGH",
     "sideLanePressure": "MEDIUM",
     "profileStatus": "COMPLETE",
-    "notes": "Balanced control kit with reliable crowd control and steady lane presence.",
+    "notes": "Melee AP skirmisher/assassin with missing-health on-hit damage (P), teleport-dash engagement (E), and lethal execute sealing (R).",
     "championId": "Locke"
   },
   "lucian": {

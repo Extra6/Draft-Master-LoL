@@ -2,8 +2,10 @@ import sys
 import json
 import re
 
-with open('scripts/championFull_16.18.1.json') as f:
+with open('scripts/championFull_16.19.1.json') as f:
     dd = json.load(f)
+if 'data' in dd:
+    dd = dd['data']
 
 def clean_html(text):
     if not text:
