@@ -54,7 +54,13 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
     const sameTeamPicks = selectedSide === 'BLUE' ? bluePicks : redPicks;
     sameTeamPicks.forEach(p => {
       if (p.champ.id !== selectedChampId) {
-        const rel = getPairRelation(selectedChamp, p.champ);
+        const rel = getPairRelation(selectedChamp, p.champ, {
+          relationshipType: 'ALLY',
+          roleA: selectedRecord?.role,
+          roleB: p.role,
+          sideA: selectedSide,
+          sideB: selectedSide
+        });
         if (rel.category === 'SYNERGY' && rel.intensity > 0) {
           activeSynergies.push({
             champA: selectedChamp.name,
@@ -69,8 +75,15 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
 
     // 2. Calculate cross-team matchups and threats
     const opposingTeamPicks = selectedSide === 'BLUE' ? redPicks : bluePicks;
+    const opposingSide: Side = selectedSide === 'BLUE' ? 'RED' : 'BLUE';
     opposingTeamPicks.forEach(p => {
-      const rel = getPairRelation(selectedChamp, p.champ);
+      const rel = getPairRelation(selectedChamp, p.champ, {
+        relationshipType: 'ENEMY',
+        roleA: selectedRecord?.role,
+        roleB: p.role,
+        sideA: selectedSide,
+        sideB: opposingSide
+      });
       if ((rel.category === 'MATCHUP' || rel.category === 'THREAT') && rel.intensity > 0) {
         const isSelfAdvantaged = rel.advantagedChampId?.toLowerCase() === selectedChamp.id.toLowerCase();
         activeCounters.push({
@@ -94,7 +107,13 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
       for (let j = i + 1; j < teamPicks.length; j++) {
         const cA = teamPicks[i].champ;
         const cB = teamPicks[j].champ;
-        const rel = getPairRelation(cA, cB);
+        const rel = getPairRelation(cA, cB, {
+          relationshipType: 'ALLY',
+          roleA: teamPicks[i].role,
+          roleB: teamPicks[j].role,
+          sideA: side,
+          sideB: side
+        });
         if (rel.category === 'SYNERGY' && rel.intensity >= 3) {
           activeTeamCombos.push({
             side,
@@ -120,7 +139,13 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
       if (processedPairs.has(pairKey)) return;
       processedPairs.add(pairKey);
 
-      const rel = getPairRelation(bp.champ, rp.champ);
+      const rel = getPairRelation(bp.champ, rp.champ, {
+        relationshipType: 'ENEMY',
+        roleA: bp.role,
+        roleB: rp.role,
+        sideA: 'BLUE',
+        sideB: 'RED'
+      });
       if ((rel.category === 'MATCHUP' || rel.category === 'THREAT') && rel.intensity >= 3 && rel.advantagedChampId) {
         const isBlueFavored = rel.advantagedChampId.toLowerCase() === bp.champ.id.toLowerCase();
         const hunter = isBlueFavored ? bp.champ : rp.champ;

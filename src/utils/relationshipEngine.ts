@@ -4,7 +4,11 @@
  */
 
 import { Champion } from '../types';
-import { evaluateDynamicKitRelation } from './dynamicKitAnalysis';
+import { evaluateDynamicKitRelation, evaluateAllDynamicKitRelations } from './dynamicKitAnalysis';
+import { getChampionCapabilities } from './championCapabilities';
+import { getChampionLaneProfile } from './championLaneProfiles';
+import { getAbilityEffectProfile } from './abilityEffectProfiles';
+import { getChampRoles } from './championRoles';
 
 export type RelationCategory = 'MATCHUP' | 'SYNERGY' | 'THREAT' | 'WIN_CONDITION' | 'NONE';
 
@@ -14,6 +18,225 @@ export interface RelationDetails {
   intensity: number; // 1-5
   description: string;
   advantagedChampId?: string; // Champion ID holding the edge for MATCHUP and THREAT
+  secondaryRelations?: RelationDetails[];
+}
+
+export interface RelationContext {
+  relationshipType?: 'ALLY' | 'ENEMY' | 'AUTO';
+  roleA?: string;
+  roleB?: string;
+  sideA?: 'BLUE' | 'RED';
+  sideB?: 'BLUE' | 'RED';
+}
+
+export function areSameLane(roleA?: string, roleB?: string): boolean {
+  if (!roleA || !roleB) return false;
+  const rA = roleA.toUpperCase();
+  const rB = roleB.toUpperCase();
+  if (rA === rB) return true;
+  // Shared bot lane
+  if ((rA === 'ADC' || rA === 'SUPPORT' || rA === 'BOT') && (rB === 'ADC' || rB === 'SUPPORT' || rB === 'BOT')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Evaluates whether two champions directly contest the same lane/role combat space.
+ * Distinguishes direct lane MATCHUPs from cross-lane / macro strategic THREATs.
+ */
+export function isDirectLaneCombat(
+  champA: Champion,
+  champB: Champion,
+  context?: RelationContext | 'ALLY' | 'ENEMY'
+): boolean {
+  if (typeof context === 'object' && context.roleA && context.roleB) {
+    return areSameLane(context.roleA, context.roleB);
+  }
+
+  // Fallback to competitive champion roles if explicit roles are not specified
+  const rolesA = getChampRoles(champA);
+  const rolesB = getChampRoles(champB);
+
+  // Check if they share any common competitive role (e.g. both TOP, both MID)
+  const sharedRole = rolesA.some(r => rolesB.includes(r));
+  if (sharedRole) return true;
+
+  // Check if one is ADC/BOT and the other is SUPPORT (direct 2v2 bot lane contest)
+  const isBotA = rolesA.includes('ADC') || rolesA.includes('SUPPORT');
+  const isBotB = rolesB.includes('ADC') || rolesB.includes('SUPPORT');
+  if (isBotA && isBotB) return true;
+
+  return false;
+}
+
+export type TacticalRating = 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH';
+
+export interface ChampionTacticalProfile {
+  frontline: TacticalRating;
+  engage: TacticalRating;
+}
+
+/**
+ * Generalized evaluator for dedicated side-lane split pushers.
+ * Derived from factual lane profiles and kit capabilities without hardcoded champion arrays.
+ */
+export function isGeneralizedSplitPusher(champId: string): boolean {
+  const cap = getChampionCapabilities(champId);
+  const lane = getChampionLaneProfile(champId);
+  if (!cap || !lane) return false;
+
+  // Pure tanks with inflated resistances are teamfight vanguards/wardens, not committed split pushers
+  if (cap.utility?.inflatedResistancesTank) return false;
+
+  // Must have high or very high side lane pressure
+  const isHighSideLane = lane.sideLanePressure === 'HIGH' || lane.sideLanePressure === 'VERY_HIGH';
+  if (!isHighSideLane) return false;
+
+  // Must scale well into mid/late game to threaten towers/duels independently
+  const isScaling = lane.scaling === 'HIGH' || lane.scaling === 'VERY_HIGH' || lane.latePower === 'HIGH' || lane.latePower === 'VERY_HIGH';
+  if (!isScaling) return false;
+
+  // Must possess 1v1 dueling, tower destruction, structural pressure, or anti-gank survivability
+  const hasDuelingOrStructure = Boolean(
+    cap.offensive?.hasTrueDamage ||
+    cap.offensive?.hasPercentMaxHp ||
+    cap.offensive?.hasResistanceSteal ||
+    cap.offensive?.isOnHitHypercarry ||
+    cap.defensive?.hasBasicAttackImmunity ||
+    cap.defensive?.hasDeathPrevention ||
+    cap.crowdControl?.hasWallStun ||
+    cap.utility?.createsTerrain ||
+    (cap.offensive?.isAutoAttackReliant && cap.isMelee && isScaling)
+  );
+
+  return hasDuelingOrStructure;
+}
+
+/**
+ * Generalized evaluator for dedicated peelers and protectors.
+ * Requires concrete evidence of ally-directed protection, rescue, or defensive space control.
+ * Strictly separates self-peel (Vayne), selfish barriers (Yasuo Wind Wall), and aggressive engage (Malphite).
+ */
+export function isPeelerChampion(champId: string): boolean {
+  const caps = getChampionCapabilities(champId);
+  if (!caps) return false;
+
+  // Primary carries use self-peel, not ally peel
+  const isPrimaryCarry = Boolean(
+    caps.offensive?.isOnHitHypercarry ||
+    (!caps.isMelee && caps.offensive?.isAutoAttackReliant && caps.attackRange >= 525 && !caps.utility?.hasEnchanterSteroid)
+  );
+  if (isPrimaryCarry) return false;
+
+  // Melee skirmishers / assassins / duelists are not peelers
+  const isSelfishSkirmisherOrAssassin = Boolean(
+    caps.isMelee && !caps.utility?.inflatedResistancesTank && !caps.utility?.hasEnchanterSteroid && !caps.defensive?.hasAllyRescue
+  );
+  if (isSelfishSkirmisherOrAssassin) return false;
+
+  const hasAllyRescue = Boolean(caps.defensive?.hasAllyRescue);
+  const hasEnchanterSteroid = Boolean(caps.utility?.hasEnchanterSteroid);
+  const hasAntiDashZone = Boolean(caps.crowdControl?.createsAntiDashZone);
+  const hasProtectiveInvulnerability = Boolean(caps.defensive?.hasInvulnerability && caps.utility?.inflatedResistancesTank);
+  const hasProtectiveInterception = Boolean(caps.defensive?.hasProjectileWall && caps.utility?.inflatedResistancesTank);
+  const hasDedicatedDisengage = Boolean(
+    caps.crowdControl?.hasDisengagePeel && (caps.utility?.inflatedResistancesTank || !caps.isMelee)
+  );
+
+  return hasAllyRescue || hasEnchanterSteroid || hasAntiDashZone || hasProtectiveInvulnerability || hasProtectiveInterception || hasDedicatedDisengage;
+}
+
+export function getChampionTacticalProfile(champId: string): ChampionTacticalProfile {
+  const caps = getChampionCapabilities(champId);
+  const lane = getChampionLaneProfile(champId);
+  if (!caps) return { frontline: 'NONE', engage: 'NONE' };
+
+  let frontline: TacticalRating = 'NONE';
+  let engage: TacticalRating = 'NONE';
+
+  const isTank = Boolean(caps.utility?.inflatedResistancesTank);
+  const isMelee = Boolean(caps.isMelee);
+  const isLowMobilitySquishy = Boolean(caps.utility?.lowMobilitySquishy);
+
+  // Frontline:
+  // Pure tanks with inflated resistances: HIGH
+  // Durable melee bruisers / juggernauts with sustain / shields / damage mitigation: MEDIUM
+  // Fragile melee assassins / skirmishers: LOW
+  // Ranged backline / squishies: NONE
+  if (isTank) {
+    frontline = 'HIGH';
+  } else if (!isMelee) {
+    frontline = 'NONE';
+  } else {
+    const hasDurableMechanic = Boolean(
+      caps.defensive?.hasPassiveShield ||
+      caps.defensive?.hasCCImmunity ||
+      caps.defensive?.hasBasicAttackImmunity ||
+      caps.defensive?.hasDeathPrevention ||
+      caps.offensive?.hasResistanceSteal ||
+      (lane && (lane.laneSustain === 'HIGH' || lane.laneSustain === 'VERY_HIGH'))
+    );
+
+    const isFragileCarryOrAssassin = Boolean(
+      caps.offensive?.isOnHitHypercarry ||
+      caps.utility?.hasStealth ||
+      caps.mobility?.hasBlinks ||
+      (caps.mobility?.dashIntensity === 'HIGH' && !caps.defensive?.hasPassiveShield && !caps.defensive?.hasCCImmunity && (lane?.laneSustain !== 'HIGH' && lane?.laneSustain !== 'VERY_HIGH')) ||
+      caps.utility?.lowMobilitySquishy
+    );
+
+    if (isFragileCarryOrAssassin) {
+      frontline = 'LOW';
+    } else if (hasDurableMechanic) {
+      frontline = 'MEDIUM';
+    } else {
+      frontline = 'LOW';
+    }
+  }
+
+  // Engage:
+  // HIGH: Dedicated AoE initiators or Hook champions on frontline/tanks, or linear charging tanks
+  // MEDIUM: Secondary divers / skirmishers with mobility/CC, OR ranged champions with major projectile initiation ultimates containing hard CC (e.g. Ashe R)
+  // LOW: Defensive / disruptive tanks that lack AoE hard engage, or melee gap closers
+  // NONE: No engage tools, or ranged carries with escape/kiting dashes (Caitlyn, Lucian, Vayne)
+  const abilityProfile = getAbilityEffectProfile(champId);
+  const hasRangedHardCCUlt = Boolean(
+    abilityProfile?.appliesStates?.some(s =>
+      (s.state === 'STUN' || s.state === 'SUPPRESSION' || s.state === 'KNOCKUP' || s.state === 'SLEEP') &&
+      s.abilityKey === 'R'
+    )
+  );
+
+  const hasAoEInit = Boolean(caps.offensive?.hasAOEInitiation);
+  const hasHook = Boolean(caps.crowdControl?.hasHook);
+  const hasCharge = Boolean(caps.mobility?.hasLinearCharge);
+  const hasDashes = Boolean(caps.mobility?.hasDashes);
+  const hasMajorProjUlt = Boolean(caps.offensive?.hasMajorProjectileUlt);
+  const hasHardCC = Boolean(
+    caps.crowdControl?.hasKnockup ||
+    caps.crowdControl?.hasSuppression ||
+    caps.crowdControl?.hasPointAndClickCC ||
+    hasRangedHardCCUlt
+  );
+
+  if (hasAoEInit || (hasHook && (isMelee || isTank))) {
+    engage = 'HIGH';
+  } else if (hasCharge && isMelee) {
+    engage = 'HIGH';
+  } else if (!isMelee && hasMajorProjUlt && (hasHardCC || hasRangedHardCCUlt)) {
+    engage = 'MEDIUM';
+  } else if (isMelee && hasDashes && hasHardCC) {
+    engage = 'MEDIUM';
+  } else if (isTank) {
+    engage = 'LOW';
+  } else if ((isMelee && hasDashes) || (hasMajorProjUlt && hasAoEInit)) {
+    engage = 'LOW';
+  } else {
+    engage = 'NONE';
+  }
+
+  return { frontline, engage };
 }
 
 export interface WinConditionDefinition {
@@ -23,326 +246,90 @@ export interface WinConditionDefinition {
   keyChampions: string[];
 }
 
-interface ExplicitRelationEntry {
-  category: 'MATCHUP' | 'SYNERGY' | 'THREAT';
-  advantagedChampId?: string;
-  intensity: number;
-  description: string;
-}
+/**
+ * Evaluates ALL valid mechanical interactions and synergies between two champions.
+ * Sanitizes according to alignment and lane context, returning them sorted by priority.
+ */
+export function evaluateChampionRelations(
+  champA: Champion,
+  champB: Champion,
+  context?: RelationContext | 'ALLY' | 'ENEMY'
+): RelationDetails[] {
+  if (!champA || !champB || champA.id === champB.id) {
+    return [];
+  }
 
-// Canonical database of verified, kit-specific competitive interactions
-const VERIFIED_RELATIONS: Record<string, Record<string, ExplicitRelationEntry>> = {
-  Fiora: {
-    Malphite: {
-      category: 'MATCHUP',
-      advantagedChampId: 'Fiora',
-      intensity: 4,
-      description: 'Fiora genera una condición favorable de side lane contra Malphite: el daño verdadero porcentual (Duelist\'s Dance) ignora la acumulación de armadura y Riposte puede neutralizar el control de masas.'
-    },
-    Darius: {
-      category: 'MATCHUP',
-      advantagedChampId: 'Fiora',
-      intensity: 4,
-      description: 'Fiora mantiene un matchup favorable de intercambios: Riposte (W) permite mitigar el golpe de Decimate (Q) o el agarre de Darius, asegurando ventajas en duelos prolongados.'
+  const relType: 'ALLY' | 'ENEMY' | 'AUTO' = typeof context === 'string'
+    ? context
+    : (context?.relationshipType || (context?.sideA && context?.sideB ? (context.sideA === context.sideB ? 'ALLY' : 'ENEMY') : 'AUTO'));
+
+  const roleA = typeof context === 'object' ? context.roleA : undefined;
+  const roleB = typeof context === 'object' ? context.roleB : undefined;
+
+  const sanitizeRelation = (rel: RelationDetails): RelationDetails | null => {
+    if (!rel || rel.category === 'NONE') {
+      return null;
     }
-  },
-  Jax: {
-    Camille: {
-      category: 'MATCHUP',
-      advantagedChampId: 'Jax',
-      intensity: 5,
-      description: 'Jax tiene una ventaja directa en intercambios: Counter Strike (E) bloquea por completo el barrido de daño verdadero de Precision Protocol (Q2) de Camille.'
-    },
-    Fiora: {
-      category: 'MATCHUP',
-      advantagedChampId: 'Jax',
-      intensity: 4,
-      description: 'Counter Strike (E) de Jax mitiga los golpes de puntos vitales de Fiora y condiciona el uso de su Riposte, inclinando los intercambios a favor de Jax.'
+
+    // 1. Team alignment filter:
+    if (relType === 'ALLY' && rel.category !== 'SYNERGY') {
+      return null;
     }
-  },
-  Vex: {
-    Yasuo: {
-      category: 'MATCHUP',
-      advantagedChampId: 'Vex',
-      intensity: 5,
-      description: 'Vex castiga de forma natural la movilidad de Yasuo: su pasiva de Penumbra marca los constantes desplazamientos con daño mágico adicional y temor que frena su ritmo.'
-    },
-    Irelia: {
-      category: 'MATCHUP',
-      advantagedChampId: 'Vex',
-      intensity: 4,
-      description: 'La movilidad de Irelia con Bladesurge (Q) activa continuamente la pasiva de Vex, provocando interrupciones por temor en sus cadenas de ataques.'
-    },
-    Katarina: {
-      category: 'MATCHUP',
-      advantagedChampId: 'Vex',
-      intensity: 5,
-      description: 'El temor pasivo de Vex interrumpe de inmediato la canalización de Death Lotus (R) de Katarina, neutralizando su principal ventana de daño grupal.'
+    if (relType === 'ENEMY' && rel.category === 'SYNERGY') {
+      return null;
     }
-  },
-  Sylas: {
-    Malphite: {
-      category: 'THREAT',
-      advantagedChampId: 'Sylas',
-      intensity: 5,
-      description: 'Sylas convierte la mayor herramienta de Malphite en su contra al robar Unstoppable Force (R) y ejecutarla con altos escalados de AP, superando el impacto de Malphite en peleas.'
-    },
-    Alistar: {
-      category: 'THREAT',
-      advantagedChampId: 'Sylas',
-      intensity: 4,
-      description: 'Sylas puede robar Unbreakable Will de Alistar, obteniendo limpieza de control y 75% de reducción de daño para resistir prolongadamente en primera línea.'
-    },
-    Gnar: {
-      category: 'THREAT',
-      advantagedChampId: 'Sylas',
-      intensity: 4,
-      description: 'Sylas puede robar la definitiva de Mega Gnar y ejecutar aturdimientos masivos contra muros en zonas de objetivos neutrales.'
-    },
-    Vi: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Sinergia de iniciación focalizada: Cease and Desist (R) de Vi proporciona un derribo aéreo garantizado punto por punto, permitiendo que Sylas encadene sus cadenas (E2) y descargue su daño sin margen de fallo.'
+
+    // 2. Lane Matchup filter:
+    if (roleA && roleB && rel.category === 'MATCHUP' && !areSameLane(roleA, roleB)) {
+      return null;
     }
-  },
-  Vi: {
-    Sylas: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Sinergia de iniciación focalizada: Cease and Desist (R) de Vi proporciona un derribo aéreo garantizado punto por punto, permitiendo que Sylas encadene sus cadenas (E2) y descargue su daño sin margen de fallo.'
-    },
-    Yunara: {
-      category: 'THREAT',
-      advantagedChampId: 'Vi',
-      intensity: 4,
-      description: 'Vi representa una amenaza de iniciación directa contra Yunara con Cease and Desist (R) para sobrepasar la línea frontal y fijar a un tirador sin movilidad defensiva.'
-    },
-    Jinx: {
-      category: 'THREAT',
-      advantagedChampId: 'Vi',
-      intensity: 4,
-      description: 'Iniciación directa sobre hipercarry inmóvil: Cease and Desist (R) de Vi neutraliza a Jinx sin permitirle utilizar sus trampas ni distanciarse antes de ser alcanzada.'
-    },
-    Aphelios: {
-      category: 'THREAT',
-      advantagedChampId: 'Vi',
-      intensity: 4,
-      description: 'Iniciación focalizada: Vi supera el rango de Aphelios con su definitiva imparable, forzando recursos defensivos inmediatos de su equipo de apoyo.'
-    },
-    Varus: {
-      category: 'THREAT',
-      advantagedChampId: 'Vi',
-      intensity: 4,
-      description: 'Amenaza de bloqueo: La inmunidad al CC durante la definitiva de Vi ignora Chains of Corruption de Varus y asegura el derribo aéreo sobre el tirador.'
-    },
-    Orianna: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Iniciación con portador de esfera: Cease and Desist (R) de Vi transporta la esfera de Orianna directo al objetivo de mayor prioridad para un Command: Shockwave garantizado.'
+
+    // 3. Absolute Identity Invariant:
+    if (rel.advantagedChampId && (
+      (rel.advantagedChampId.toLowerCase() === champA.id.toLowerCase() &&
+       rel.description.includes(`de ${champA.name} mitiga la ventaja de vida y armadura de ${champA.name}`)) ||
+      (rel.advantagedChampId.toLowerCase() === champB.id.toLowerCase() &&
+       rel.description.includes(`de ${champB.name} mitiga la ventaja de vida y armadura de ${champB.name}`))
+    )) {
+      return null;
     }
-  },
-  Yasuo: {
-    Malphite: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Sinergia de derribo masivo: Unstoppable Force (R) de Malphite derriba en área a la formación enemiga, habilitando a Yasuo para ejecutar Last Breath (R) de manera inmediata.'
-    },
-    Alistar: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Iniciación continua: El combo Headbutt-Pulverize de Alistar proporciona derribos aéreos de bajo enfriamiento que habilitan la definitiva de Yasuo.'
-    },
-    Yone: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Sinergia de hermanos del viento: Fate Sealed (R) y Mortal Steel (Q3) de Yone agrupan y derriban objetivos para Yasuo, compartiendo presión de daño crítico.'
-    },
-    Nautilus: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Cadena de derribos: Depth Charge (R) y Dredge Line de Nautilus ofrecen derribos dirigidos que aseguran la activación de Last Breath para Yasuo.'
-    }
-  },
-  Malphite: {
-    Orianna: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Portador de esfera de alto impacto: Malphite entra con Unstoppable Force portando la esfera de Orianna para colocar Command: Shockwave en el núcleo del equipo rival.'
-    },
-    Vayne: {
-      category: 'MATCHUP',
-      advantagedChampId: 'Vayne',
-      intensity: 4,
-      description: 'Vayne posee daño verdadero porcentual (Silver Bolts) que desgasta de forma efectiva la acumulación de armadura de Malphite en combates extendidos.'
-    }
-  },
-  Orianna: {
-    JarvanIV: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Entrega de esfera en área: Jarvan IV se desliza con E-Q y encierra con Cataclysm portando la esfera de Orianna para un Command: Shockwave coordinado.'
-    },
-    Hecarim: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Iniciación veloz: Onslaught of Shadows de Hecarim dispersa a la línea trasera enemiga transportando la esfera de Orianna para un impacto en área.'
-    }
-  },
-  Lulu: {
-    Jinx: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Habilitación de hipercarry: Los aumentos de velocidad de ataque (Whimsy) y la vida adicional de Wild Growth (R) protegen a Jinx para que active su pasiva Get Excited!.'
-    },
-    KogMaw: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Protección y daño al impacto: Lulu proporciona escudos constantes y daño mágico al impacto a Kog\'Maw para desgastar formaciones rivales desde rango seguro.'
-    },
-    Vayne: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Protección de tirador de corto alcance: Wild Growth y escudos de Lulu garantizan supervivencia en escaramuzas cerradas para Vayne.'
-    }
-  },
-  Samira: {
-    Nautilus: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Acumulación rápida de pasiva: El control de masas de Nautilus activa el desplazamiento pasivo de Samira y facilita alcanzar el rango S para Inferno Trigger.'
-    },
-    Alistar: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Iniciación en área: Pulverize de Alistar derriba a objetivos agrupados, abriendo una ventana segura para que Samira canalice Inferno Trigger.'
-    },
-    Leona: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Cadena de aturdimientos solares: La triple inmovilización de Leona asegura que Samira pueda ejecutar su combo sin interrupciones tempranas.'
-    },
-    Rell: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Atracción magnética masiva: Magnet Storm de Rell agrupa y aturde a los rivales, creando la disposición ideal para la definitiva en área de Samira.'
-    }
-  },
-  Lucian: {
-    Nami: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Sinergia de ráfaga en fase de líneas: Tidecaller\'s Blessing de Nami se aplica de forma instantánea con el doble disparo de Lucian, generando una presión letal temprana.'
-    }
-  },
-  Xayah: {
-    Rakan: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Sinergia de dúo coordinado: Rakan posee mayor rango de salto con Battle Dance hacia Xayah, y sus entradas con Grand Entrance facilitan alinear plumas para Bladecaller.'
-    }
-  },
-  Caitlyn: {
-    Lux: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Cadena de inmovilizaciones a distancia: Light Binding de Lux asegura la colocación de trampas (Snap Trap) de Caitlyn para disparos a la cabeza garantizados.'
-    },
-    Morgana: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Cadena de trampas: La larga duración de Dark Binding permite encadenar trampas de Caitlyn y ejercer fuerte asedio bajo torre.'
-    }
-  },
-  Ashe: {
-    Braum: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Acumulación segura de aturdimiento: Los ataques con ralentización de Ashe facilitan aplicar y detonar las acumulaciones de Concussive Blows de Braum desde distancia segura.'
-    }
-  },
-  Kaisa: {
-    Nautilus: {
-      category: 'SYNERGY',
-      intensity: 5,
-      description: 'Carga inmediata de plasma: Cada inmovilización de Nautilus añade acumulaciones automáticas de plasma a Kai\'Sa, acelerando la detonación de daño porcentual.'
-    },
-    Alistar: {
-      category: 'SYNERGY',
-      intensity: 4,
-      description: 'Facilitación de plasma y seguimiento: Los derribos de Alistar acumulan plasma y crean ventanas para que Kai\'Sa se desplace con Killer Instinct (R).'
-    }
-  },
-  Poppy: {
-    Riven: {
-      category: 'MATCHUP',
-      advantagedChampId: 'Poppy',
-      intensity: 4,
-      description: 'Interrupción de movilidad: Steadfast Presence (W) de Poppy bloquea los saltos de Broken Wings (Q) y desplazamientos de Riven, neutralizando sus cadenas de daño.'
-    },
-    JarvanIV: {
-      category: 'THREAT',
-      advantagedChampId: 'Poppy',
-      intensity: 4,
-      description: 'Negación de iniciación: Poppy detiene el desplazamiento del combo bandera-dragón (E-Q) de Jarvan IV con su presencia inquebrantable, frenando la iniciación rival.'
-    },
-    LeeSin: {
-      category: 'THREAT',
-      advantagedChampId: 'Poppy',
-      intensity: 4,
-      description: 'Bloqueo de zambullidas: Steadfast Presence detiene la segunda activación de Resonating Strike de Lee Sin al intentar alcanzar a objetivos aliados.'
-    }
-  },
-  Renekton: {
-    Yasuo: {
-      category: 'MATCHUP',
-      advantagedChampId: 'Renekton',
-      intensity: 4,
-      description: 'Ventaja en intercambios cortos: El aturdimiento con clic directo de Ruthless Predator (W) de Renekton frena la movilidad de Yasuo y gana intercambios tempranos.'
+
+    return rel;
+  };
+
+  const dynamicRels = evaluateAllDynamicKitRelations(champA, champB, context);
+  const sanitized: RelationDetails[] = [];
+  for (const r of dynamicRels) {
+    const s = sanitizeRelation(r);
+    if (s && s.category !== 'NONE') {
+      sanitized.push(s);
     }
   }
-};
+
+  return sanitized;
+}
 
 /**
- * Returns the verified relationship between two champions symmetrically.
+ * Returns the primary verified relationship between two champions symmetrically.
  * Always produces a single, non-contradictory verdict.
+ * Stores secondary interactions in `secondaryRelations` without data loss.
+ * Takes optional context to strictly enforce ALLY vs ENEMY and Lane Matchup integrity.
  */
-export function getPairRelation(champA: Champion, champB: Champion): RelationDetails {
-  if (!champA || !champB || champA.id === champB.id) {
+export function getPairRelation(
+  champA: Champion,
+  champB: Champion,
+  context?: RelationContext | 'ALLY' | 'ENEMY'
+): RelationDetails {
+  const all = evaluateChampionRelations(champA, champB, context);
+  if (all.length === 0) {
     return { type: 'NONE', category: 'NONE', intensity: 0, description: '' };
   }
 
-  // 1. Direct registry lookup (A -> B)
-  if (VERIFIED_RELATIONS[champA.id]?.[champB.id]) {
-    const rel = VERIFIED_RELATIONS[champA.id][champB.id];
-    return {
-      type: rel.category === 'SYNERGY' ? 'SYNERGY' : 'COUNTER',
-      category: rel.category,
-      intensity: rel.intensity,
-      description: rel.description,
-      advantagedChampId: rel.advantagedChampId
-    };
-  }
-
-  // 2. Symmetric registry lookup (B -> A)
-  if (VERIFIED_RELATIONS[champB.id]?.[champA.id]) {
-    const rel = VERIFIED_RELATIONS[champB.id][champA.id];
-    return {
-      type: rel.category === 'SYNERGY' ? 'SYNERGY' : 'COUNTER',
-      category: rel.category,
-      intensity: rel.intensity,
-      description: rel.description,
-      advantagedChampId: rel.advantagedChampId
-    };
-  }
-
-  // 3. Dynamic Kit & Mechanics Analysis Engine (analyzes specific kit interactions without generic boilerplate)
-  const dynamicRel = evaluateDynamicKitRelation(champA, champB);
-  if (dynamicRel && dynamicRel.category !== 'NONE') {
-    return dynamicRel;
-  }
-
-  // 4. Return NONE strictly when no genuine mechanical interaction exists
-  return { type: 'NONE', category: 'NONE', intensity: 0, description: '' };
+  const primary: RelationDetails = {
+    ...all[0],
+    secondaryRelations: all.slice(1)
+  };
+  return primary;
 }
 
 /**
@@ -350,41 +337,49 @@ export function getPairRelation(champA: Champion, champB: Champion): RelationDet
  * Preserves backwards compatibility while guaranteeing matchup consistency.
  * Champ A is the reference unit (e.g., candidate pick or banned champion).
  * Champ B is the active target on the board.
+ * Secondary relations are preserved and formatted for perspective.
  */
-export function evaluateChampionRelation(champA: Champion, champB: Champion): RelationDetails {
-  const pairRel = getPairRelation(champA, champB);
+export function evaluateChampionRelation(
+  champA: Champion,
+  champB: Champion,
+  context?: RelationContext | 'ALLY' | 'ENEMY'
+): RelationDetails {
+  const pairRel = getPairRelation(champA, champB, context);
   if (pairRel.category === 'NONE') {
     return pairRel;
   }
 
-  if (pairRel.category === 'SYNERGY') {
-    return pairRel;
-  }
-
-  // For MATCHUP or THREAT: check who holds the advantage
-  if (pairRel.advantagedChampId) {
-    if (pairRel.advantagedChampId.toLowerCase() === champA.id.toLowerCase()) {
-      // Champ A holds the advantage over Champ B
-      return {
-        type: 'COUNTER',
-        category: pairRel.category,
-        intensity: pairRel.intensity,
-        description: pairRel.description,
-        advantagedChampId: champA.id
-      };
-    } else {
-      // Champ B holds the advantage over Champ A -> Champ A does NOT counter Champ B
-      return {
-        type: 'NONE',
-        category: pairRel.category,
-        intensity: pairRel.intensity,
-        description: pairRel.description,
-        advantagedChampId: pairRel.advantagedChampId
-      };
+  const formatForPerspective = (rel: RelationDetails): RelationDetails => {
+    if (rel.category === 'NONE' || rel.category === 'SYNERGY') {
+      return rel;
     }
-  }
+    if (rel.advantagedChampId) {
+      if (rel.advantagedChampId.toLowerCase() === champA.id.toLowerCase()) {
+        return {
+          type: 'COUNTER',
+          category: rel.category,
+          intensity: rel.intensity,
+          description: rel.description,
+          advantagedChampId: champA.id
+        };
+      } else {
+        return {
+          type: 'NONE',
+          category: rel.category,
+          intensity: rel.intensity,
+          description: rel.description,
+          advantagedChampId: rel.advantagedChampId
+        };
+      }
+    }
+    return rel;
+  };
 
-  return pairRel;
+  const formattedPrimary = formatForPerspective(pairRel);
+  if (pairRel.secondaryRelations && pairRel.secondaryRelations.length > 0) {
+    formattedPrimary.secondaryRelations = pairRel.secondaryRelations.map(formatForPerspective);
+  }
+  return formattedPrimary;
 }
 
 /**
@@ -397,14 +392,17 @@ export function detectTeamWinConditions(
   const conditions: WinConditionDefinition[] = [];
 
   const checkTeam = (champs: Champion[], side: 'BLUE' | 'RED') => {
-    const ids = new Set(champs.map(c => c.id));
+    // 1. Side Lane Split-Push Condition (Generalized split pusher + skirmishers)
+    const isSplitPusher = (c: Champion) => isGeneralizedSplitPusher(c.id);
+    const isSkirmisher = (c: Champion) => {
+      const caps = getChampionCapabilities(c.id);
+      return Boolean(caps?.mobility?.hasDashes && (caps?.crowdControl?.hasKnockup || caps?.crowdControl?.hasPointAndClickCC || caps?.offensive?.hasDelayedExecute || caps?.offensive?.hasAOEInitiation) && !caps?.utility?.inflatedResistancesTank);
+    };
 
-    // 1. Side Lane Split-Push Condition (Fiora / Camille / Jax + Skirmishers)
-    const hasSplitPusher = champs.some(c => ['Fiora', 'Camille', 'Jax', 'Tryndamere'].includes(c.id));
-    const hasSkirmishCore = champs.some(c => ['Vi', 'Sylas', 'Ahri', 'XinZhao', 'LeeSin'].includes(c.id));
+    const hasSplitPusher = champs.some(isSplitPusher);
     if (hasSplitPusher) {
-      const splitChamp = champs.find(c => ['Fiora', 'Camille', 'Jax', 'Tryndamere'].includes(c.id))!;
-      const skirmishChamps = champs.filter(c => ['Vi', 'Sylas', 'Ahri', 'XinZhao', 'LeeSin'].includes(c.id));
+      const splitChamp = champs.find(isSplitPusher)!;
+      const skirmishChamps = champs.filter(c => c.id !== splitChamp.id && isSkirmisher(c));
       const keyChamps = [splitChamp.id, ...skirmishChamps.map(c => c.id)].slice(0, 3);
       conditions.push({
         side,
@@ -414,12 +412,16 @@ export function detectTeamWinConditions(
       });
     }
 
-    // 2. Area Hard Engage / Wombo Combo (Malphite, Jarvan, Amumu + Orianna, Yasuo, Miss Fortune)
-    const hasInitiator = champs.some(c => ['Malphite', 'JarvanIV', 'Amumu', 'Nautilus', 'Rell', 'Leona'].includes(c.id));
-    const hasAoeFollowup = champs.some(c => ['Orianna', 'Yasuo', 'MissFortune', 'Samira', 'Rumble'].includes(c.id));
+    // 2. Area Hard Engage / Wombo Combo (High engage rating + AOE follow-up)
+    const isAoeFollowup = (c: Champion) => {
+      const caps = getChampionCapabilities(c.id);
+      return Boolean(caps?.offensive?.hasAOEInitiation || caps?.offensive?.hasMajorProjectileUlt);
+    };
+    const hasInitiator = champs.some(c => getChampionTacticalProfile(c.id).engage === 'HIGH');
+    const hasAoeFollowup = champs.some(isAoeFollowup);
     if (hasInitiator && hasAoeFollowup) {
-      const initChamp = champs.find(c => ['Malphite', 'JarvanIV', 'Amumu', 'Nautilus', 'Rell', 'Leona'].includes(c.id))!;
-      const aoeChamp = champs.find(c => ['Orianna', 'Yasuo', 'MissFortune', 'Samira', 'Rumble'].includes(c.id))!;
+      const initChamp = champs.find(c => getChampionTacticalProfile(c.id).engage === 'HIGH')!;
+      const aoeChamp = champs.find(c => c.id !== initChamp.id && isAoeFollowup(c)) || initChamp;
       conditions.push({
         side,
         title: 'Iniciación Frontal Coordinada (Wombo Combo)',
@@ -428,32 +430,60 @@ export function detectTeamWinConditions(
       });
     }
 
-    // 3. Protect the Hypercarry (Lulu/Braum/Janna/Milivo + Jinx/KogMaw/Vayne/Zeri)
-    const hasPeeler = champs.some(c => ['Lulu', 'Braum', 'Janna', 'Milio', 'Thresh'].includes(c.id));
-    const hasCarry = champs.some(c => ['Jinx', 'KogMaw', 'Vayne', 'Zeri', 'Aphelios'].includes(c.id));
+    // 3. Protect the Hypercarry (Dedicated Peeler + Hypercarry)
+    const isPeeler = (c: Champion) => isPeelerChampion(c.id);
+
+    const isHypercarry = (c: Champion) => {
+      const caps = getChampionCapabilities(c.id);
+      if (!caps || caps.utility?.inflatedResistancesTank) return false;
+      const lane = getChampionLaneProfile(c.id);
+      if (!lane) return false;
+      if (lane.earlyPower === 'VERY_HIGH' && lane.latePower !== 'VERY_HIGH') return false;
+
+      const isLateMonster = lane.latePower === 'VERY_HIGH' && (lane.scaling === 'HIGH' || lane.scaling === 'VERY_HIGH');
+      const isDedicatedOnHit = Boolean(caps.offensive?.isOnHitHypercarry);
+
+      return isLateMonster || isDedicatedOnHit;
+    };
+
+    const hasPeeler = champs.some(isPeeler);
+    const hasCarry = champs.some(isHypercarry);
     if (hasPeeler && hasCarry) {
-      const peeler = champs.find(c => ['Lulu', 'Braum', 'Janna', 'Milio', 'Thresh'].includes(c.id))!;
-      const carry = champs.find(c => ['Jinx', 'KogMaw', 'Vayne', 'Zeri', 'Aphelios'].includes(c.id))!;
-      conditions.push({
-        side,
-        title: `Protección de Hipercarry (${carry.name})`,
-        description: `Mantener una formación frontal defensiva con ${peeler.name} absorbiendo la presión enemiga, permitiendo que ${carry.name} alcance sus picos de daño sostenido en peleas front-to-back.`,
-        keyChampions: [peeler.id, carry.id]
-      });
+      const peeler = champs.find(isPeeler)!;
+      const carry = champs.find(c => c.id !== peeler.id && isHypercarry(c));
+      if (carry) {
+        conditions.push({
+          side,
+          title: `Protección de Hipercarry (${carry.name})`,
+          description: `Mantener una formación frontal defensiva con ${peeler.name} absorbiendo la presión enemiga, permitiendo que ${carry.name} alcance sus picos de daño sostenido en peleas front-to-back.`,
+          keyChampions: [peeler.id, carry.id]
+        });
+      }
     }
 
-    // 4. Targeted Pick & Dive (Vi, Lissandra, Nautilus + Assassins/Divers)
-    const hasPointClickLockdown = champs.some(c => ['Vi', 'Lissandra', 'Nautilus', 'Skarner'].includes(c.id));
-    const hasBurstDiver = champs.some(c => ['Sylas', 'Ahri', 'Akali', 'Yone', 'KhaZix'].includes(c.id));
+    // 4. Targeted Pick & Dive (Lockdown initiator + Assassins/Divers)
+    const isPointClickLockdown = (c: Champion) => {
+      const caps = getChampionCapabilities(c.id);
+      return Boolean(caps?.crowdControl?.hasPointAndClickCC || caps?.crowdControl?.hasSuppression || (caps?.crowdControl?.hasHook && caps?.isMelee));
+    };
+    const isBurstDiver = (c: Champion) => {
+      const caps = getChampionCapabilities(c.id);
+      return Boolean(caps?.mobility?.dashIntensity === 'HIGH' && (caps?.offensive?.hasDelayedExecute || caps?.offensive?.hasPercentMaxHp || caps?.offensive?.hasTrueDamage || caps?.crowdControl?.hasKnockup || caps?.damageProfile?.primaryStyle === 'MAGIC') && !caps?.utility?.inflatedResistancesTank && !caps?.offensive?.isOnHitHypercarry);
+    };
+
+    const hasPointClickLockdown = champs.some(isPointClickLockdown);
+    const hasBurstDiver = champs.some(isBurstDiver);
     if (hasPointClickLockdown && hasBurstDiver && !conditions.some(c => c.side === side && c.title.includes('Side Lane'))) {
-      const lock = champs.find(c => ['Vi', 'Lissandra', 'Nautilus', 'Skarner'].includes(c.id))!;
-      const diver = champs.find(c => ['Sylas', 'Ahri', 'Akali', 'Yone', 'KhaZix'].includes(c.id))!;
-      conditions.push({
-        side,
-        title: 'Caza Focalizada y Control de Visión',
-        description: `Aislar y neutralizar objetivos prioritarios mediante el control punto por punto de ${lock.name} junto al daño de seguimiento de ${diver.name} antes de que comience una pelea grupal.`,
-        keyChampions: [lock.id, diver.id]
-      });
+      const lock = champs.find(isPointClickLockdown)!;
+      const diver = champs.find(c => c.id !== lock.id && isBurstDiver(c));
+      if (diver) {
+        conditions.push({
+          side,
+          title: 'Caza Focalizada y Control de Visión',
+          description: `Aislar y neutralizar objetivos prioritarios mediante el control punto por punto de ${lock.name} junto al daño de seguimiento de ${diver.name} antes de que comience una pelea grupal.`,
+          keyChampions: [lock.id, diver.id]
+        });
+      }
     }
   };
 

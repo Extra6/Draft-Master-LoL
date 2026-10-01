@@ -1643,7 +1643,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasTrueDamage": false,
       "hasDelayedExecute": false,
       "isAutoAttackReliant": true,
-      "isChanneledUlt": true,
+      "isChanneledUlt": false,
       "hasMajorProjectileUlt": true,
       "hasAOEInitiation": false,
       "hasShieldBreak": false
@@ -2543,7 +2543,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "defensive": {
       "hasSpellShield": false,
       "hasProjectileWall": false,
-      "hasInvulnerability": true,
+      "hasInvulnerability": false,
       "hasUntargetability": false,
       "hasCCImmunity": true,
       "hasBasicAttackImmunity": false,
@@ -2817,7 +2817,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "offensive": {
       "hasPercentMaxHp": false,
       "hasTrueDamage": true,
-      "hasDelayedExecute": true,
+      "hasDelayedExecute": false,
       "isAutoAttackReliant": true,
       "isChanneledUlt": false,
       "hasMajorProjectileUlt": false,
@@ -3834,6 +3834,12 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
   "jinx": {
     "attackRange": 525,
     "isMelee": false,
+    "attackProfile": {
+      "earlyRange": 525,
+      "teamfightRange": 725,
+      "isMeleeEarly": false,
+      "isMeleeTeamfight": false
+    },
     "mobility": {
       "hasDashes": false,
       "hasBlinks": false,
@@ -4761,7 +4767,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     "mobility": {
       "hasDashes": true,
       "hasBlinks": false,
-      "dashIntensity": "LOW"
+      "dashIntensity": "HIGH"
     },
     "crowdControl": {
       "hasKnockup": true,
@@ -7334,7 +7340,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
     },
     "utility": {
       "createsTerrain": false,
-      "hasTrueSight": false,
+      "hasTrueSight": true,
       "hasStealth": false,
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
@@ -7377,7 +7383,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasGrounding": false,
       "hasHook": false,
       "hasWallStun": false,
-      "hasDisengagePeel": false,
+      "hasDisengagePeel": true,
       "createsAntiDashZone": false,
       "hasPointAndClickCC": false
     },
@@ -8238,7 +8244,8 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": true,
-      "hasPassiveShield": false
+      "hasPassiveShield": true,
+      "hasAllyRescue": true
     },
     "offensive": {
       "hasPercentMaxHp": true,
@@ -9021,7 +9028,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
-      "hasPassiveShield": false,
+      "hasPassiveShield": true,
       "hasAllyRescue": true
     },
     "offensive": {

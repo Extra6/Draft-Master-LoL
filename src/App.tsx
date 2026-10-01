@@ -216,7 +216,7 @@ export default function App() {
         intensity: number;
       }[] = [];
       teammates.forEach((teammate) => {
-        const rel = evaluateChampionRelation(champ, teammate);
+        const rel = evaluateChampionRelation(champ, teammate, 'ALLY');
         if (rel.type === "SYNERGY") {
           list.push({
             teammate,
@@ -234,44 +234,88 @@ export default function App() {
 
   // Relation helper for banned champions and the main stage board
   const getBanRelations = useMemo(() => {
-    return (banChampId: string) => {
+    return (
+      banChampId: string,
+      banSide: "BLUE" | "RED",
+    ): {
+      champ: Champion;
+      side: "BLUE" | "RED";
+      impactType: "PROTECTION" | "DENIAL";
+      title: string;
+      description: string;
+    }[] => {
       if (!banChampId || !champions.length || !draft) return [];
-      const banChamp = champions.find((c) => c.id === banChampId);
+      const banChamp = champions.find(
+        (c) => c.id.toLowerCase() === banChampId.toLowerCase(),
+      );
       if (!banChamp) return [];
 
-      const relations: {
+      const impacts: {
         champ: Champion;
         side: "BLUE" | "RED";
-        rel: ReturnType<typeof evaluateChampionRelation>;
+        impactType: "PROTECTION" | "DENIAL";
+        title: string;
+        description: string;
       }[] = [];
 
-      // Blue picks
-      draft.bluePicks.forEach((p) => {
+      const allyPicks = banSide === "BLUE" ? draft.bluePicks : draft.redPicks;
+      const enemyPicks = banSide === "BLUE" ? draft.redPicks : draft.bluePicks;
+      const enemySide: "BLUE" | "RED" = banSide === "BLUE" ? "RED" : "BLUE";
+
+      // 1. Protective ban: Did this ban eliminate a direct counter or threat to an active ally pick?
+      allyPicks.forEach((p) => {
         if (p.championId) {
-          const pickedChamp = champions.find((c) => c.id === p.championId);
-          if (pickedChamp) {
-            const rel = evaluateChampionRelation(banChamp, pickedChamp);
-            if (rel.type !== "NONE") {
-              relations.push({ champ: pickedChamp, side: "BLUE", rel });
+          const allyChamp = champions.find((c) => c.id === p.championId);
+          if (allyChamp) {
+            const rel = evaluateChampionRelation(banChamp, allyChamp, {
+              relationshipType: "ENEMY",
+              roleA: undefined,
+              roleB: p.role,
+              sideA: enemySide,
+              sideB: banSide,
+            });
+            if (
+              rel.type === "COUNTER" &&
+              (rel.category === "MATCHUP" || rel.category === "THREAT")
+            ) {
+              impacts.push({
+                champ: allyChamp,
+                side: banSide,
+                impactType: "PROTECTION",
+                title: `Protege a ${allyChamp.name}`,
+                description: `Elimina una amenaza directa para ${allyChamp.name}: ${rel.description}`,
+              });
             }
           }
         }
       });
 
-      // Red picks
-      draft.redPicks.forEach((p) => {
+      // 2. Denial ban: Did this ban deny a strong synergy with an active enemy pick?
+      enemyPicks.forEach((p) => {
         if (p.championId) {
-          const pickedChamp = champions.find((c) => c.id === p.championId);
-          if (pickedChamp) {
-            const rel = evaluateChampionRelation(banChamp, pickedChamp);
-            if (rel.type !== "NONE") {
-              relations.push({ champ: pickedChamp, side: "RED", rel });
+          const enemyChamp = champions.find((c) => c.id === p.championId);
+          if (enemyChamp) {
+            const rel = evaluateChampionRelation(banChamp, enemyChamp, {
+              relationshipType: "ALLY",
+              roleA: undefined,
+              roleB: p.role,
+              sideA: enemySide,
+              sideB: enemySide,
+            });
+            if (rel.type === "SYNERGY" && rel.intensity >= 3) {
+              impacts.push({
+                champ: enemyChamp,
+                side: enemySide,
+                impactType: "DENIAL",
+                title: `Deniega combo con ${enemyChamp.name}`,
+                description: `Impide que el rival combine a ${banChamp.name} con ${enemyChamp.name}: ${rel.description}`,
+              });
             }
           }
         }
       });
 
-      return relations;
+      return impacts;
     };
   }, [champions, draft]);
 
@@ -2793,12 +2837,12 @@ export default function App() {
                         activeSlot?.type === "BAN" &&
                         activeSlot.index === i &&
                         activeSlot.side === "BLUE";
-                      const relations = ban ? getBanRelations(ban) : [];
-                      const hasSynergy = relations.some(
-                        (r) => r.rel.type === "SYNERGY",
+                      const relations = ban ? getBanRelations(ban, "BLUE") : [];
+                      const hasProtection = relations.some(
+                        (r) => r.impactType === "PROTECTION",
                       );
-                      const hasCounter = relations.some(
-                        (r) => r.rel.type === "COUNTER",
+                      const hasDenial = relations.some(
+                        (r) => r.impactType === "DENIAL",
                       );
 
                       return (
@@ -2832,27 +2876,32 @@ export default function App() {
 
                               {/* Board relation indicators */}
                               <div className="absolute top-0.5 right-0.5 flex gap-0.5 z-20 pointer-events-none">
-                                {hasSynergy && (
+                                {hasProtection && (
                                   <div
-                                    className="w-2 h-2 rounded-full bg-lo-gold animate-pulse border border-lo-deep"
-                                    title="Sinergia con selección activa"
+                                    className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse border border-lo-deep"
+                                    title="Protección táctica para aliado"
                                   />
                                 )}
-                                {hasCounter && (
+                                {hasDenial && (
                                   <div
-                                    className="w-2 h-2 rounded-full bg-lo-red border border-lo-deep"
-                                    title="Counter de selección activa"
+                                    className="w-2 h-2 rounded-full bg-lo-gold border border-lo-deep"
+                                    title="Denegación de sinergia al rival"
                                   />
                                 )}
                               </div>
 
                               {/* Float-up Tooltip on Hover */}
-                              {relations.length > 0 && (
-                                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-52 bg-lo-border border border-lo-gold/30 rounded-xl p-3 shadow-[0_10px_30px_rgba(0,0,0,0.95)] opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-300 z-50 text-left backdrop-blur-md">
-                                  <div className="text-[7.5px] font-black text-lo-gold uppercase tracking-[0.2em] mb-1.5 border-b border-white/5 pb-1">
-                                    Relaciones de Draft
-                                  </div>
-                                  <div className="space-y-2 max-h-40 overflow-y-auto no-scrollbar">
+                              <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-56 bg-lo-border border border-lo-gold/30 rounded-xl p-3 shadow-[0_10px_30px_rgba(0,0,0,0.95)] opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-300 z-50 text-left backdrop-blur-md">
+                                <div className="flex items-center justify-between border-b border-white/5 pb-1 mb-1.5">
+                                  <span className="text-[7.5px] font-black text-lo-gold uppercase tracking-[0.2em]">
+                                    Impacto del Ban (Hipotético)
+                                  </span>
+                                  <span className="text-[7px] text-lo-silver/60 uppercase">
+                                    {ban}
+                                  </span>
+                                </div>
+                                {relations.length > 0 ? (
+                                  <div className="space-y-2 max-h-44 overflow-y-auto no-scrollbar">
                                     {relations.map((r, rIdx) => (
                                       <div
                                         key={rIdx}
@@ -2860,26 +2909,34 @@ export default function App() {
                                       >
                                         <div className="flex items-center gap-1.5">
                                           <span
-                                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${r.rel.type === "SYNERGY" ? "bg-lo-gold" : "bg-lo-red"}`}
+                                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                              r.impactType === "PROTECTION"
+                                                ? "bg-cyan-400"
+                                                : "bg-lo-gold"
+                                            }`}
                                           />
                                           <span
                                             className={
-                                              r.rel.type === "SYNERGY"
-                                                ? "text-lo-gold font-bold uppercase text-[7.5px]"
-                                                : "text-lo-red font-bold uppercase text-[7.5px]"
+                                              r.impactType === "PROTECTION"
+                                                ? "text-cyan-300 font-bold uppercase text-[7.5px]"
+                                                : "text-lo-gold font-bold uppercase text-[7.5px]"
                                             }
                                           >
-                                            {r.rel.type === "SYNERGY" ? "Sinergia con" : "Counter de"} {r.champ.name}
+                                            {r.title}
                                           </span>
                                         </div>
                                         <p className="text-[8px] text-lo-silver leading-relaxed font-serif italic pl-3">
-                                          {r.rel.description}
+                                          {r.description}
                                         </p>
                                       </div>
                                     ))}
                                   </div>
-                                </div>
-                              )}
+                                ) : (
+                                  <p className="text-[8px] text-lo-silver/60 italic font-serif leading-relaxed">
+                                    Bloqueo preventivo de fase (sin amenaza directa o combo activo contra las selecciones actuales).
+                                  </p>
+                                )}
+                              </div>
                             </div>
                           ) : (
                             <div className="w-0.5 h-0.5 bg-lo-border/40 rounded-full" />
@@ -2909,12 +2966,12 @@ export default function App() {
                         activeSlot?.type === "BAN" &&
                         activeSlot.index === i &&
                         activeSlot.side === "RED";
-                      const relations = ban ? getBanRelations(ban) : [];
-                      const hasSynergy = relations.some(
-                        (r) => r.rel.type === "SYNERGY",
+                      const relations = ban ? getBanRelations(ban, "RED") : [];
+                      const hasProtection = relations.some(
+                        (r) => r.impactType === "PROTECTION",
                       );
-                      const hasCounter = relations.some(
-                        (r) => r.rel.type === "COUNTER",
+                      const hasDenial = relations.some(
+                        (r) => r.impactType === "DENIAL",
                       );
 
                       return (
@@ -2948,27 +3005,32 @@ export default function App() {
 
                               {/* Board relation indicators */}
                               <div className="absolute top-0.5 right-0.5 flex gap-0.5 z-20 pointer-events-none">
-                                {hasSynergy && (
+                                {hasProtection && (
                                   <div
-                                    className="w-2 h-2 rounded-full bg-lo-gold animate-pulse border border-lo-deep"
-                                    title="Sinergia con selección activa"
+                                    className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse border border-lo-deep"
+                                    title="Protección táctica para aliado"
                                   />
                                 )}
-                                {hasCounter && (
+                                {hasDenial && (
                                   <div
-                                    className="w-2 h-2 rounded-full bg-lo-red border border-lo-deep"
-                                    title="Counter de selección activa"
+                                    className="w-2 h-2 rounded-full bg-lo-gold border border-lo-deep"
+                                    title="Denegación de sinergia al rival"
                                   />
                                 )}
                               </div>
 
                               {/* Float-up Tooltip on Hover */}
-                              {relations.length > 0 && (
-                                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-52 bg-lo-border border border-lo-gold/30 rounded-xl p-3 shadow-[0_10px_30px_rgba(0,0,0,0.95)] opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-300 z-50 text-left backdrop-blur-md">
-                                  <div className="text-[7.5px] font-black text-lo-gold uppercase tracking-[0.2em] mb-1.5 border-b border-white/5 pb-1">
-                                    Relaciones de Draft
-                                  </div>
-                                  <div className="space-y-2 max-h-40 overflow-y-auto no-scrollbar">
+                              <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 w-56 bg-lo-border border border-lo-gold/30 rounded-xl p-3 shadow-[0_10px_30px_rgba(0,0,0,0.95)] opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-300 z-50 text-left backdrop-blur-md">
+                                <div className="flex items-center justify-between border-b border-white/5 pb-1 mb-1.5">
+                                  <span className="text-[7.5px] font-black text-lo-gold uppercase tracking-[0.2em]">
+                                    Impacto del Ban (Hipotético)
+                                  </span>
+                                  <span className="text-[7px] text-lo-silver/60 uppercase">
+                                    {ban}
+                                  </span>
+                                </div>
+                                {relations.length > 0 ? (
+                                  <div className="space-y-2 max-h-44 overflow-y-auto no-scrollbar">
                                     {relations.map((r, rIdx) => (
                                       <div
                                         key={rIdx}
@@ -2976,26 +3038,34 @@ export default function App() {
                                       >
                                         <div className="flex items-center gap-1.5">
                                           <span
-                                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${r.rel.type === "SYNERGY" ? "bg-lo-gold" : "bg-lo-red"}`}
+                                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                              r.impactType === "PROTECTION"
+                                                ? "bg-cyan-400"
+                                                : "bg-lo-gold"
+                                            }`}
                                           />
                                           <span
                                             className={
-                                              r.rel.type === "SYNERGY"
-                                                ? "text-lo-gold font-bold uppercase text-[7.5px]"
-                                                : "text-lo-red font-bold uppercase text-[7.5px]"
+                                              r.impactType === "PROTECTION"
+                                                ? "text-cyan-300 font-bold uppercase text-[7.5px]"
+                                                : "text-lo-gold font-bold uppercase text-[7.5px]"
                                             }
                                           >
-                                            {r.rel.type === "SYNERGY" ? "Sinergia con" : "Counter de"} {r.champ.name}
+                                            {r.title}
                                           </span>
                                         </div>
                                         <p className="text-[8px] text-lo-silver leading-relaxed font-serif italic pl-3">
-                                          {r.rel.description}
+                                          {r.description}
                                         </p>
                                       </div>
                                     ))}
                                   </div>
-                                </div>
-                              )}
+                                ) : (
+                                  <p className="text-[8px] text-lo-silver/60 italic font-serif leading-relaxed">
+                                    Bloqueo preventivo de fase (sin amenaza directa o combo activo contra las selecciones actuales).
+                                  </p>
+                                )}
+                              </div>
                             </div>
                           ) : (
                             <div className="w-0.5 h-0.5 bg-lo-border/40 rounded-full" />

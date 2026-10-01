@@ -12,6 +12,8 @@ import {
   formatCompositionForPrompt,
   ALL_ROLES
 } from "../src/utils/championRoles";
+import { buildDraftEvidencePackage } from "../src/utils/draftEvidenceBuilder";
+import { DraftEvidencePackage } from "../src/types/draftEvidence";
 
 export { getChampRoles, getChampionRoleProfile, isChampionFlex, resolveTeamRoleAssignments, resolveTeamRoleAssignmentsWithSummary, formatCompositionForPrompt };
 
@@ -324,6 +326,50 @@ function generateHeuristicResponse(prompt: string, schema: any): string {
     prompt.includes('Evaluate if this pick') ||
     prompt.includes('BAN EVALUATION')
   ) {
+    // Check if prompt embeds a deterministic evidence package
+    const evidenceMatch = prompt.match(/<<<DRAFT_EVIDENCE_PACKAGE_START>>>([\s\S]*?)<<<DRAFT_EVIDENCE_PACKAGE_END>>>/);
+    if (evidenceMatch) {
+      try {
+        const pkg: DraftEvidencePackage = JSON.parse(evidenceMatch[1]);
+        const overall = pkg.scoreAuthority.calculatedOverallValue;
+        const lane = pkg.scoreAuthority.engineLaneValue;
+        const comp = pkg.scoreAuthority.engineCompositionValue;
+
+        const bestAlt = pkg.evaluatedAlternatives.find(a => a.isClearlySuperior) || pkg.evaluatedAlternatives[0];
+
+        return JSON.stringify({
+          score: overall,
+          overallValue: overall,
+          laneValue: lane,
+          compositionValue: comp,
+          isUnavailable: false,
+          laneAnalysis: pkg.laneEvidence.matchupExplanation,
+          compositionAnalysis: `Evaluación de composición con condición de victoria orientada a ${pkg.compositionEvidence.primaryWinCondition} y balance estratégico ${pkg.compositionEvidence.verdict}.`,
+          overallAnalysis: `La selección de ${pkg.selectedChampion.championName} en ${pkg.selectedChampion.role} entrega un balance con valor de línea de ${lane}/100 y valor de composición de ${comp}/100 (Overall: ${overall}/100).`,
+          explanation: `Análisis estratégico fundamentado: ${pkg.selectedChampion.championName} en ${pkg.selectedChampion.role} obtiene un Lane Value de ${lane}/100 (${pkg.laneEvidence.verdict}) y un Composition Value de ${comp}/100 (${pkg.compositionEvidence.verdict}). ${pkg.laneEvidence.matchupExplanation}`,
+          pros: (pkg.compositionEvidence.strategicAdvantages.slice(0, 3).concat(pkg.laneEvidence.advantages.slice(0, 2))).slice(0, 4),
+          cons: (pkg.compositionEvidence.strategicDisadvantages.slice(0, 3).concat(pkg.laneEvidence.disadvantages.slice(0, 2))).slice(0, 4),
+          alternativeSuggestions: pkg.evaluatedAlternatives.map(a => a.championId),
+          tacticalTips: (pkg.laneEvidence.counterplay.concat(pkg.compositionEvidence.executionDependencies)).slice(0, 3),
+          insight: {
+            verdict: overall >= 85 ? 'EXCELLENT' : overall >= 70 ? 'SOLID' : overall >= 50 ? 'RISKY' : 'BLUNDER',
+            keyReason: `Selección orientada a ${pkg.compositionEvidence.primaryWinCondition} con desempeño de carril evaluado como ${pkg.laneEvidence.verdict}.`,
+            whatYouSawRight: pkg.laneEvidence.advantages[0] || 'Aporte coherente a la estructura del equipo.',
+            whatYouMissed: pkg.compositionEvidence.strategicDisadvantages[0] || pkg.laneEvidence.disadvantages[0] || 'Vulnerabilidad ante presión o counterpicks rivales.',
+            betterAlternative: bestAlt ? {
+              championId: bestAlt.championId,
+              reason: bestAlt.strategicDifferences[0] || 'Alternativa con diferente perfil táctico.',
+              isClearlySuperior: bestAlt.isClearlySuperior
+            } : null,
+            strategicConcept: 'Equilibrio de Línea y Composición'
+          },
+          evidencePackage: pkg
+        });
+      } catch (e) {
+        console.error('Failed to parse evidence package in heuristic fallback:', e);
+      }
+    }
+
     // Determine the role from the prompt
     let detectedRole: Role = 'MID';
     if (prompt.includes('for the TOP role') || prompt.includes('for TOP role')) detectedRole = 'TOP';
@@ -1244,6 +1290,18 @@ export async function evaluateDraft(
     takenChampNames.add(selectedChamp.toLowerCase());
   }
 
+  // Build the Authoritative Deterministic Evidence Package
+  const evidencePackage = buildDraftEvidencePackage(
+    state,
+    selectedChamp,
+    role,
+    allChampions,
+    goal,
+    settings
+  );
+
+  const { scoreAuthority, laneEvidence, compositionEvidence, mechanicalInteractions, evaluatedAlternatives, selectedChampion } = evidencePackage;
+
   const prompt = `
     Context: League of Legends Professional Drafting Phase - DUAL-DIMENSION PICK EVALUATION.
     You are an impartial, demanding professional League of Legends draft coach and analyst.
@@ -1273,78 +1331,75 @@ ${enemy5Positions}
     - Direct Enemy Lane Opponent for ${role}: ${enemyDirectOpponent ? `${enemyDirectOpponent} (locked in ${role})` : 'Not yet revealed / blind pick or ambiguous'}
     ${alliedBotPartner ? `- Allied Bot Lane Partner: ${alliedBotPartner}` : ''}
     ${enemyBotPartner ? `- Enemy Bot Lane Partner: ${enemyBotPartner}` : ''}
-    - Primary Standard Role (Contextual metadata only): ${selectedProfile.primaryRole}
-    - Typical Competitive Roles (Contextual metadata only): [${selectedProfile.plausibleRoles.join(', ')}]
+    - Primary Standard Role: ${selectedProfile.primaryRole}
+    - Typical Competitive Roles: [${selectedProfile.plausibleRoles.join(', ')}]
     - Is Recognized Flex Pick: ${selectedProfile.isFlex ? 'YES' : 'NO'}
     - Position Status: ${selectedProfile.plausibleRoles.includes(role) ? `Standard meta position for ${selectedChamp}` : `Unconventional / off-meta position for ${selectedChamp} in competitive play`}
 
+    ========================================================================
+    DETERMINISTIC EVIDENCE PACKAGE (AUTHORITATIVE SYSTEM BASELINE):
+    ========================================================================
+    The deterministic strategic simulation engines have analyzed the verified mechanical capabilities, direct matchups, and composition interactions at this exact turn:
+
+    1. SELECTED CHAMPION MECHANICAL CAPABILITIES:
+       - Attack Range: ${selectedChampion.capabilitiesSummary.attackRange} (${selectedChampion.capabilitiesSummary.isMelee ? 'Melee' : 'Ranged'})
+       - Damage Style: ${selectedChampion.capabilitiesSummary.damageStyle}
+       - Mobility: Dashes=${selectedChampion.capabilitiesSummary.hasDashes ? 'YES' : 'NO'}, Linear Charge=${selectedChampion.capabilitiesSummary.hasLinearCharge ? 'YES' : 'NO'}, Blinks=${selectedChampion.capabilitiesSummary.hasBlinks ? 'YES' : 'NO'}
+       - Crowd Control: Hard CC=${selectedChampion.capabilitiesSummary.hasHardCC ? 'YES' : 'NO'}, Disengage Peel=${selectedChampion.capabilitiesSummary.hasDisengagePeel ? 'YES' : 'NO'}
+       - Teamfight Profile: AOE Initiate=${selectedChampion.capabilitiesSummary.hasAOEInitiation ? 'YES' : 'NO'}, Major Projectile Ult=${selectedChampion.capabilitiesSummary.hasMajorProjectileUlt ? 'YES' : 'NO'}, Tank Durability=${selectedChampion.capabilitiesSummary.isTank ? 'YES' : 'NO'}
+
+    2. DETERMINISTIC LANE EVIDENCE:
+       - Opponent Status: ${laneEvidence.isOpponentRevealed ? `Direct Opponent: ${laneEvidence.directOpponent}` : 'Blind Pick (Opponent unrevealed)'}
+       - Engine Baseline Lane Score: ${scoreAuthority.engineLaneValue} / 100
+       - Lane Verdict: ${laneEvidence.verdict} (Volatility: ${laneEvidence.volatility})
+       - Key Factors: ${laneEvidence.keyFactors.join(', ')}
+       - Tactical Advantages: ${laneEvidence.advantages.join('; ') || 'None prominent'}
+       - Vulnerabilities: ${laneEvidence.disadvantages.join('; ') || 'None prominent'}
+       - Recommended Counterplay: ${laneEvidence.counterplay.join('; ')}
+       - Grounded Explanation: ${laneEvidence.matchupExplanation}
+
+    3. DETERMINISTIC COMPOSITION EVIDENCE:
+       - Engine Baseline Composition Score: ${scoreAuthority.engineCompositionValue} / 100
+       - Composition Verdict: ${compositionEvidence.verdict}
+       - Allied Primary Win Condition: ${compositionEvidence.primaryWinCondition}${compositionEvidence.secondaryWinCondition ? ` (Secondary: ${compositionEvidence.secondaryWinCondition})` : ''}
+       - Enemy Primary Win Condition: ${compositionEvidence.enemyWinCondition}
+       - Strategic Advantages: ${compositionEvidence.strategicAdvantages.slice(0, 4).join('; ')}
+       - Strategic Disadvantages: ${compositionEvidence.strategicDisadvantages.slice(0, 4).join('; ')}
+       - Key Systemic Interactions: ${compositionEvidence.keyInteractions.join('; ')}
+       ${compositionEvidence.notableMechanicalEvents.length > 0 ? `- Mechanical Trace Events: ${compositionEvidence.notableMechanicalEvents.map(e => `[${e.id}] ${e.consequence} (${e.netShift > 0 ? '+' : ''}${e.netShift})`).join('; ')}` : ''}
+
+    4. LEVEL 3 CROSS-CHAMPION MECHANICAL INTERACTIONS:
+       - Allied Synergies: ${mechanicalInteractions.alliedSynergies.map(s => `(${s.sourceChampion} + ${s.targetChampion}): ${s.description}`).join('; ') || 'No critical cross-ability combination triggered'}
+       - Enemy Counters (Holding edge): ${mechanicalInteractions.enemyCounters.map(c => `(${c.sourceChampion} vs ${c.targetChampion}): ${c.description}`).join('; ') || 'No direct mechanical invalidation advantage'}
+       - Enemy Threats (Facing hazard): ${mechanicalInteractions.enemyThreats.map(t => `(${t.sourceChampion} vs ${t.targetChampion}): ${t.description}`).join('; ') || 'No lethal mechanic threat detected'}
+
+    5. DETERMINISTICALLY EVALUATED CANDIDATE ALTERNATIVES:
+${evaluatedAlternatives.map(a => `       * ${a.championName} (${a.championId}): Lane=${a.laneScore}, Comp=${a.compositionScore}, Overall=${a.overallScore}. Clearly Superior=${a.isClearlySuperior ? 'YES' : 'NO'}. Differences: ${a.strategicDifferences.join(', ')}`).join('\n')}
+
+    6. MANDATORY SCORE AUTHORITY BOUNDS:
+       - Deterministic Engine Lane Value: ${scoreAuthority.engineLaneValue} (Allowed bound: ${scoreAuthority.laneBounds.min} - ${scoreAuthority.laneBounds.max})
+       - Deterministic Engine Composition Value: ${scoreAuthority.engineCompositionValue} (Allowed bound: ${scoreAuthority.compositionBounds.min} - ${scoreAuthority.compositionBounds.max})
+       - Overall Score: The backend deterministically calculates overallValue = round(laneValue * 0.4 + compositionValue * 0.6).
+
+    <<<DRAFT_EVIDENCE_PACKAGE_START>>>
+${JSON.stringify(evidencePackage)}
+    <<<DRAFT_EVIDENCE_PACKAGE_END>>>
+
+    CRITICAL RULES OF COGNITIVE AUTHORITY FOR GEMINI:
+    1. YOUR ROLE IS INTERPRETATION, EDUCATION, AND SYNTHESIS:
+       - You are responsible for explaining WHY the mechanical interactions matter, teaching high-level draft concepts, explaining execution trade-offs, and contextualizing the temporal decision.
+    2. STRICT PROHIBITION ON HALLUCINATION & CONTRADICTION:
+       - You MUST NOT invent abilities, mechanics, or buffs not present in the evidence package (e.g. do NOT claim a champion dashes if hasDashes is false; do NOT invent attack speed buffs unless modeled).
+       - You MUST NOT contradict the deterministic evidence facts provided above.
+    3. BOUNDED SCORE FIDELITY:
+       - Your output 'laneValue' MUST be within [${scoreAuthority.laneBounds.min}, ${scoreAuthority.laneBounds.max}].
+       - Your output 'compositionValue' MUST be within [${scoreAuthority.compositionBounds.min}, ${scoreAuthority.compositionBounds.max}].
+    4. NO HINDSIGHT BIAS:
+       - Evaluate the decision solely with the information available on the board at this turn. Do not praise or penalize based on future turns.
+
     MANDATORY STRUCTURAL PRINCIPLES:
-    - The selected role represents the player's intentional draft assignment. A champion's typical roles are contextual information only and are NOT hard constraints. Never classify a pick as structurally invalid merely because the selected role is unconventional. Evaluate the actual strategic consequences of that champion operating in the selected role.
-    - Do not reward or punish a pick merely because it is meta or off-meta. Reward or penalize the concrete strategic consequences that result from the selected champion, selected role, matchup, and compositions.
-
-    MANDATORY CAUSAL RESPONSIBILITY & TEMPORAL DISCIPLINE:
-    - Strictly differentiate between:
-      A. INHERENT WEAKNESS OF CURRENT DECISION (Penalize in score):
-         - Weakness against already revealed enemy picks or known matchup.
-         - Clear lane disadvantage against the enemy champion already locked or strongly committed to this role.
-         - Critical lack of a core necessity that this pick fails to provide AND cannot reasonably be solved by remaining picks.
-      B. CONDITIONAL RISK DEPENDENT ON FUTURE DECISIONS (DO NOT PENALIZE):
-         - Example: "If the next pick is also squishy, the composition might lack frontline."
-         - This is a FUTURE RISK / ADVICE. It MUST be placed in 'tacticalTips' ("Consejos"), NOT in 'cons' ("Vulnerabilidades Críticas"), and MUST NOT reduce the pick's score!
-         - The system must NEVER punish a current decision for hypothetical future bad decisions that have not occurred yet.
-         - Fundamental evaluation rule: Answer solely: "How good is this decision given the options and information available AT THIS EXACT MOMENT?" Never: "What could go wrong if all future decisions are bad?"
-
-    ROLE DENIAL, COMMITTED ENEMY ROLES & FLEX CONSIDERATIONS:
-    - Explicitly evaluate whether the player is leveraging an enemy role that has already been committed:
-      * If the enemy has already locked in a champion in this role (or clearly destined for it):
-        - Reward leveraging revealed enemy information (locking a direct counter, securing lane priority, or neutralizing enemy win condition).
-        - Value denying counterpick options: by locking in against an already revealed role, the player takes away the enemy's chance to counterpick that lane later.
-      * Flex champion considerations:
-        - Analyze plausible roles of revealed champions. If an enemy champion could flex, consider whether this pick restricts enemy flex options or forces them into a specific lane.
-      * Role denial note: Explicitly mention role denial, flex restriction, or counterpick advantage in 'pros' or 'explanation' ONLY when it genuinely impacts the current draft state (do not artificially invent it for every pick).
-
-    YOU MUST EVALUATE TWO STRICTLY INDEPENDENT STRATEGIC DIMENSIONS:
-
-    ========================================================================
-    DIMENSION 1: LANE VALUE (0-100)
-    ========================================================================
-    Answers solely: "How good is this pick in THIS role (${role}) against THIS direct lane rival during the laning phase?"
-    - Evaluate only the direct lane matchup and laning phase. Do not use unrelated late-game composition considerations to inflate or deflate the Lane Value.
-    - Elements to consider:
-      * Direct matchup interactions, trade patterns, auto/ability range differentials.
-      * All-in kill pressure vs disengage.
-      * Wave control, pushing power, ability to contest CS under tower or safely farm.
-      * Sustain, poke resistance, survivability against ganks/dives.
-      * Key early level and 1-item power spikes.
-      * Direct counterpick advantage or disadvantage.
-      * Bot lane 2v2 synergy and trade dynamics if role is ADC or SUPPORT.
-      * If opposing opponent is unrevealed: evaluate blind-pick safety, versatile matchup coverage, and general stability against the role's common archetypes.
-    - REGLA CRÍTICA PARA LANE VALUE:
-      Lane Value CANNOT use "off-role" as a sufficient reason to reduce score. You must explain the concrete mechanical consequence in the laning phase (range deficit, wave management, access to resources, unfavorable trading patterns, all-in vs poke, sustain). The score must be derived from the real matchup characteristics.
-      For example, if Malphite ADC faces Caitlyn ADC: explain the concrete range deficit, wave pressure disadvantage, and inability to farm without eating poke before level 6, rather than saying "it is off-meta".
-      DO NOT contaminate Lane Value with teamfight combos, late-game scaling, or whole-team synergy!
-
-    ========================================================================
-    DIMENSION 2: COMPOSITION VALUE (0-100)
-    ========================================================================
-    Answers solely: "How valuable is this pick within the broader game considering the composition state established UP TO THIS EXACT TURN?"
-    - NO HINDSIGHT BIAS & NO SPECULATION ON FUTURE TURNS:
-      * Judge the pick strictly with the information available on the draft board at this exact turn.
-      * Do NOT assume, project, or speculate on champions that might be picked in future turns.
-      * Do NOT assume a complete 5v5 composition if fewer than 5 picks have been locked per side. When fewer than 5 champions are locked, evaluate how effectively this pick anchors or supports the team's emerging archetype, synergizes with existing allies, addresses enemy threats revealed so far, and maintains tactical flexibility for remaining unfilled roles.
-    - Evaluates systemic multi-champion interactions among currently locked picks:
-      * Synergy with locked allies: combos, ultimate combinations, chain CC, engage setup, follow-up burst, peel for primary carries, frontline/backline geometry, complementary damage types (AP/AD balance).
-      * Team win conditions: front-to-back teamfighting, dive execution, 1-3-1 or 1-4 split-push threat, pick comp setups, neutral objective control (Dragon/Baron space control).
-      * Interaction against locked enemies: threats neutralised, backline access, dive survival, peeling enemy assassins/divers, ability negation (e.g. windwalls, grounding, silences, taunts), utility against enemy teamfight core.
-      * Full systemic composition value: Composition Value is NOT simply an average of "how good it is against each enemy". Analyze the systemic interactions. Even if Lane Value is low (e.g. Malphite ADC), if the allied composition has Yasuo Mid and Diana Jungle turning his ultimate into an unstoppable teamfight win condition against a squishy immobile enemy team, Composition Value MUST reflect this high value!
-      * Conversely, even if Lane Value is high (dominant lane counter), if the pick ruins team damage profile, leaves zero frontline, or offers zero teamfight contribution, Composition Value MUST be low!
-
-    ========================================================================
-    DIMENSION 3: OVERALL STRATEGIC SYNTHESIS (EXPLANATION ONLY)
-    ========================================================================
-    Provide a concise overall strategic synthesis (overallAnalysis) explaining how the lane phase and composition fit interact to determine the pick's real match viability.
-    - Highlight trade-offs between laning execution and whole-game team composition.
-    - Note: The numerical Overall Value is calculated deterministically by the system backend (40% Lane + 60% Composition); you provide the strategic qualitative synthesis (overallAnalysis) and overall explanation.
+    - The selected role represents the player's intentional draft assignment. A champion's typical roles are contextual information only and are NOT hard constraints.
+    - Strictly differentiate between inherent current weaknesses (penalize) and future conditional risks (advise in tacticalTips only).
 
     OBJECTIVE SCORING RUBRIC (Applies to laneValue and compositionValue 0-100):
     - 0-35 (Critical Failure): Catastrophic lane matchup or severe systemic anti-synergy / draft collapse.
@@ -1354,29 +1409,17 @@ ${enemy5Positions}
     - 85-94 (Excellent / High-Impact): High tactical execution. Decisive counter, exceptional synergy, or clean win condition.
     - 95-100 (Exceptional / Masterclass): Flawless draft read. Dominates its role and simultaneously solves core composition demands.
 
-    STRICT EVIDENCE & GROUNDED ANALYSIS RULES:
-    1. Every claim must cite concrete champion names and specific skills/abilities.
-    2. Do NOT output generic statements like "This pick has good synergy." Explain: which ability/interaction generates the synergy, with whom, against whom, and in what situation it matters.
-    3. Do NOT invent abilities, non-existent stats, fake interactions, or champion data. If certain info is unknown, acknowledge uncertainty. Differentiate known facts from strategic inferences.
-    4. NO score inflation or artificial baselines. Scores must be mathematically derived from real matchup and composition mechanics without artificial floors.
-    5. STRICT RULES FOR ALTERNATIVES AND BETTER ALTERNATIVE:
-       - Every unpicked and unbanned champion is structurally eligible to be considered for this role (${role}). Role profiles represent typical frequency, not hard locks.
-       - CRITICAL LEGALITY CONSTRAINT: Under NO circumstances recommend a champion that has ALREADY been picked by either team or ALREADY banned. Candidates MUST be currently available on the draft board.
-       - alternativeSuggestions: Provide exactly 3 valid, unpicked, unbanned champion names that would be strong alternative picks for this turn.
-       - betterAlternative: An alternative must ONLY be presented as clearly superior (isClearlySuperior: true) when there is decisive, obvious strategic evidence at THIS exact draft state (e.g., hard direct counter, neutralizes an already present lethal threat, prevents a critical failure mode the current pick cannot solve, avoids a fatal draft contradiction).
-       - If there is NO clear superiority: do NOT declare the alternative as superior. Set isClearlySuperior: false ("Otra opción viable") and explain what different utility or style it provides.
-       - If the current pick is already optimal or top tier, set betterAlternative to null.
-       - THE EXISTENCE OF AN ALTERNATIVE MUST NOT AUTOMATICALLY REDUCE THE CURRENT PICK'S SCORE. Do not turn legitimate strategic trade-offs into score penalties. Both choices can be viable (e.g. Rumble 85 and Gragas 83).
-    6. SEPARATION OF VULNERABILITIES VS CONSEJOS:
-       - 'cons' (Vulnerabilidades Críticas): ONLY contain real problems and vulnerabilities attributable directly to the current decision based on the current board state (existing matchup disadvantage, vulnerability to already locked enemies, severe self-inflicted damage imbalance).
-       - 'tacticalTips' (Consejos): Forward-looking advice for upcoming turns and in-game execution (e.g. "The remaining picks should prioritize frontline and engage to round out teamfights"). NEVER use 'cons' to warn about future hypothetical draft needs.
-    7. GENERATE A DEEP DECISION INSIGHT (insight):
-       - verdict: 'EXCELLENT' (Overall >= 85), 'SOLID' (70-84), 'RISKY' (50-69), or 'BLUNDER' (<50).
-       - keyReason: One crisp, analytical sentence explaining why this selection succeeds or falls short.
-       - whatYouSawRight: What the user correctly evaluated (e.g., recognizing strong lane trades, answering a specific damage requirement, identifying team combo potential).
-       - whatYouMissed: The critical trade-off or blindspot the user overlooked based strictly on the current board state at this turn (e.g. conceding cross-map wave control, creating an all-AD damage profile, picking with zero disengage into heavy dive). STRICTLY FORBIDDEN from evaluating with hindsight or speculating on future turns.
-       - betterAlternative: If a candidate is provided, include { championId, reason, isClearlySuperior }. Set isClearlySuperior: true ONLY if there is decisive evidence of superiority; set isClearlySuperior: false if it is another viable option solving different needs. If current pick is already optimal or no candidate is clearly superior, set betterAlternative to null.
-       - strategicConcept: The formal competitive drafting concept at play (e.g., "Frontline/Backline Equilibrium", "Tempo and Lane Priority", "Damage Profile Monoculture", "Anti-Dive Disengage Cushion", "Cross-Role Synergy Anchor").
+    STRICT RULES FOR ALTERNATIVES AND BETTER ALTERNATIVE:
+    - alternativeSuggestions: Provide exactly 3 valid, unpicked, unbanned champion names (you may use the evaluated alternatives above: [${evaluatedAlternatives.map(a => a.championName).join(', ')}]).
+    - betterAlternative: An alternative must ONLY be presented as clearly superior (isClearlySuperior: true) when there is decisive, obvious strategic evidence (e.g. candidate marked as clearly superior in evidence). If none is superior, set isClearlySuperior: false or null.
+
+    GENERATE A DEEP DECISION INSIGHT (insight):
+    - verdict: 'EXCELLENT' (Overall >= 85), 'SOLID' (70-84), 'RISKY' (50-69), or 'BLUNDER' (<50).
+    - keyReason: One crisp, analytical sentence explaining why this selection succeeds or falls short.
+    - whatYouSawRight: What the user correctly evaluated.
+    - whatYouMissed: The critical trade-off or blindspot the user overlooked based strictly on the current board state.
+    - betterAlternative: If provided, { championId, reason, isClearlySuperior }.
+    - strategicConcept: The formal competitive drafting concept at play.
 
     USER EXPERIENCE CONTEXT:
     ${settings ? `- User prefers roles: ${(settings.preferredRoles || []).join(', ')}
@@ -1458,31 +1501,37 @@ ${enemy5Positions}
     const text = await generateAIContent(prompt, schema);
     const parsed = JSON.parse(text);
     
-    // Normalize and clamp numerical scores, and deterministically calculate overallValue in backend
+    // Normalize and clamp numerical scores within Score Authority bounds, and deterministically calculate overallValue
     if (parsed) {
-      if (typeof parsed.laneValue === 'number') {
-        parsed.laneValue = Math.min(100, Math.max(0, Math.round(parsed.laneValue)));
-      } else {
-        parsed.laneValue = 50;
-      }
+      const { laneBounds, compositionBounds, engineLaneValue, engineCompositionValue } = scoreAuthority;
 
-      if (typeof parsed.compositionValue === 'number') {
-        parsed.compositionValue = Math.min(100, Math.max(0, Math.round(parsed.compositionValue)));
-      } else {
-        parsed.compositionValue = 50;
-      }
+      // Bound Gemini's laneValue to the deterministic score authority range
+      let laneVal = typeof parsed.laneValue === 'number' ? Math.round(parsed.laneValue) : engineLaneValue;
+      laneVal = Math.min(laneBounds.max, Math.max(laneBounds.min, laneVal));
+
+      // Bound Gemini's compositionValue to the deterministic score authority range
+      let compVal = typeof parsed.compositionValue === 'number' ? Math.round(parsed.compositionValue) : engineCompositionValue;
+      compVal = Math.min(compositionBounds.max, Math.max(compositionBounds.min, compVal));
 
       // Backend deterministic authority: overallValue is round(laneValue * 0.4 + compositionValue * 0.6) clamped 0-100
       const overallValue = Math.min(
         100,
         Math.max(
           0,
-          Math.round(parsed.laneValue * 0.4 + parsed.compositionValue * 0.6)
+          Math.round(laneVal * 0.4 + compVal * 0.6)
         )
       );
 
+      parsed.laneValue = laneVal;
+      parsed.compositionValue = compVal;
       parsed.overallValue = overallValue;
       parsed.score = overallValue;
+      parsed.evidencePackage = evidencePackage;
+
+      // Harmonize insight.verdict with final overall score
+      if (parsed.insight) {
+        parsed.insight.verdict = overallValue >= 85 ? 'EXCELLENT' : overallValue >= 70 ? 'SOLID' : overallValue >= 50 ? 'RISKY' : 'BLUNDER';
+      }
 
       // Sanitize betterAlternative to ensure it is not already taken/banned
       if (parsed.insight?.betterAlternative?.championId) {
@@ -1502,10 +1551,13 @@ ${enemy5Positions}
   } catch (error: any) {
     console.error("[Server AI] evaluateDraft failed, returning offline fallback:", error?.message || error);
     const fallback = JSON.parse(generateHeuristicResponse(prompt, schema));
-    if (fallback?.insight?.betterAlternative?.championId) {
-      const alt = fallback.insight.betterAlternative.championId.toLowerCase();
-      if (takenChampNames.has(alt)) {
-        fallback.insight.betterAlternative = null;
+    if (fallback) {
+      fallback.evidencePackage = evidencePackage;
+      if (fallback?.insight?.betterAlternative?.championId) {
+        const alt = fallback.insight.betterAlternative.championId.toLowerCase();
+        if (takenChampNames.has(alt)) {
+          fallback.insight.betterAlternative = null;
+        }
       }
     }
     return fallback;
