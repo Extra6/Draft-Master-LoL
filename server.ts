@@ -177,8 +177,8 @@ async function startServer() {
 
   app.post("/api/gemini/getBuilderRecommendations", async (req, res) => {
     try {
-      const { state, targetSlot, allChampions, settings, targetSide } = req.body;
-      const result = await geminiService.getBuilderRecommendations(state, targetSlot, allChampions, settings, targetSide);
+      const { state, targetSlot, allChampions, settings, targetSide, scenarioContext } = req.body;
+      const result = await geminiService.getBuilderRecommendations(state, targetSlot, allChampions, settings, targetSide, scenarioContext);
       res.json(result);
     } catch (error: any) {
       console.error("Error in /api/gemini/getBuilderRecommendations:", error);

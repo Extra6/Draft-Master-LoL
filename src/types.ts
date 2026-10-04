@@ -33,12 +33,31 @@ export interface ChampionRoleProfile {
   isFlex: boolean;
 }
 
+export type DecisionActor = 'USER' | 'AI' | 'OPPONENT' | 'PRE_REVEALED';
+
+export type BanEfficiency = 'EFFICIENT' | 'NEUTRAL' | 'LOW_IMPACT';
+
+export interface UserBanFeedback {
+  championId: string;
+  turnIndex: number;
+  inferredMotivation: string;
+  mechanicalJustification: string;
+  impactLevel: 'HIGH' | 'MEDIUM' | 'LOW';
+  efficiency: BanEfficiency;
+  relevantAlternativeLeftOpen: string;
+  temporalContext: {
+    inferableAtBanTime: string;
+    hindsightOutcome?: string;
+  };
+}
+
 export interface DraftSlot {
   championId: string | null;
   role: Role | null;
   isAssigned: boolean;
   pickNumber?: number;
   typicalRoles?: Role[];
+  actor?: DecisionActor;
 }
 
 export type Side = 'BLUE' | 'RED';
@@ -57,6 +76,7 @@ export interface DraftState {
   redBans: string[];
   turnIndex: number; // Current index in the DRAFT_ORDER
   playerSide: Side;
+  banAttributions?: Record<string, DecisionActor>;
 }
 
 export interface DecisionInsight {
@@ -85,6 +105,8 @@ export interface DraftDecisionHistoryItem {
   insight?: DecisionInsight | null;
   scenarioId?: string;
   archetype?: string;
+  actor?: DecisionActor;
+  banFeedback?: UserBanFeedback;
 }
 
 export interface DraftLearningSummary {
@@ -92,6 +114,7 @@ export interface DraftLearningSummary {
   whatYouDidWell?: string[];
   keyMistakes?: string[];
   draftEvolution?: string;
+  compositionEvolution?: string;
   winConditions?: {
     blue: string;
     red: string;
@@ -104,6 +127,7 @@ export interface DraftLearningSummary {
     turnIndex: number;
     whyItWorked: string;
     conceptMastered: string;
+    actor?: DecisionActor;
   } | null;
   biggestMistake: {
     championId: string;
@@ -112,7 +136,9 @@ export interface DraftLearningSummary {
     whatWentWrong: string;
     criticalBlindspot: string;
     betterPick: string | null;
+    actor?: DecisionActor;
   } | null;
+  userBansFeedback?: UserBanFeedback[];
   recurringPattern: string;
   keyLesson: string;
   isUnavailable?: boolean;
@@ -263,6 +289,9 @@ export interface DraftScenario {
   decisionPhase?: 'EARLY' | 'MID' | 'LATE';
   targetTurnIndex?: number;
   targetRole?: Role;
+  targetEnemyChampionId?: string;
+  targetEnemyRole?: Role;
+  playerSide?: Side;
   initialState: {
     bluePicks: { championId: string; role: Role }[];
     redPicks: { championId: string; role: Role }[];

@@ -79,7 +79,25 @@ export interface WinConditionEvidence {
   name: string;
   realizable: boolean;
   score: number;
+  responsibleChampions?: string[];
+  plan?: string;
+  prerequisites?: string[];
+  counterplay?: string[];
   reasons: string[];
+}
+
+export interface RoleResourceEconomyEvidence {
+  unconventionalAssignments: {
+    championId: string;
+    role: Role;
+    lostFunctions: string[];
+    gainedFunctions: string[];
+    resourceImpact: string;
+    demandsOnOtherPositions: string[];
+  }[];
+  coherenceVerdict: 'COHERENT_COMPENSATION' | 'STRUCTURALLY_COSTLY' | 'STANDARD_DISTRIBUTION';
+  missingCoreFunctions: string[];
+  explanation: string;
 }
 
 export interface CompositionEvidence {
@@ -104,6 +122,23 @@ export interface CompositionEvidence {
     netShift: number;
   }[];
   executionDependencies: string[];
+  mechanicalAdvantageCount?: number;
+  mechanicalIntensitySum?: number;
+  roleEconomy?: RoleResourceEconomyEvidence;
+  executionConstraints?: string[];
+  winConditionRealizability?: Record<string, boolean>;
+  draftCompleteness?: {
+    knownPicks: number;
+    unknownSlots: number;
+    knownEnemyPicks: number;
+    unknownEnemySlots: number;
+    draftPhase: 'EARLY' | 'MID' | 'LATE' | 'COMPLETE';
+    isDraftComplete: boolean;
+  };
+  confirmedAspects?: string[];
+  unresolvedAspects?: string[];
+  conditionalRisks?: string[];
+  winConditionState?: 'UNRESOLVED' | 'NO_WAR_CONDITION_YET' | 'WEAK_WIN_CONDITION' | 'CLEAR_WIN_CONDITION';
 }
 
 export interface ContextualMechanicalInteraction {
@@ -117,6 +152,11 @@ export interface ContextualMechanicalInteraction {
   description: string;
   triggerState?: string;
   resultingState?: string;
+  mechanicalEvidence?: string;
+  strategicSignificance?: string;
+  strategicWeight?: 'HIGH' | 'MODERATE' | 'LOW' | 'SITUATIONAL';
+  isConditional?: boolean;
+  conditionalityDescription?: string;
 }
 
 export interface EvaluatedCandidateAlternative {

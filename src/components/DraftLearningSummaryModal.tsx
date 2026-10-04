@@ -331,49 +331,152 @@ export default function DraftLearningSummaryModal({
               </div>
             )}
 
-            {/* Decision Log Mini-Timeline */}
-            {history.length > 0 && (
-              <div className="space-y-2">
-                <div className="text-[10px] font-mono uppercase tracking-widest text-lo-silver/60 font-bold">
-                  Tus Decisiones de Draft en Secuencia
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
-                  {history.map((h, i) => (
-                    <div
-                      key={i}
-                      className="p-2.5 rounded-xl bg-white/5 border border-white/5 flex items-center gap-2"
-                    >
-                      <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 shrink-0 bg-lo-deep">
-                        <img
-                          src={getChampIconUrl(h.championId)}
-                          alt={h.championId}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[9px] font-bold text-lo-beige truncate uppercase">
-                          {h.championId}
-                        </div>
-                        <div className="text-[8px] font-mono text-lo-silver/60">
-                          {h.type} {h.role ? `• ${h.role}` : ""}
-                        </div>
-                        {typeof h.score === "number" && (
-                          <div
-                            className={`text-[8px] font-mono font-bold ${
-                              h.score >= 75
-                                ? "text-emerald-400"
-                                : h.score >= 50
-                                ? "text-amber-400"
-                                : "text-rose-400"
-                            }`}
-                          >
-                            {h.score}/100
-                          </div>
-                        )}
-                      </div>
+            {/* Decision Log Mini-Timeline - STRICTLY USER DECISIONS */}
+            {(() => {
+              const userHistory = history.filter(h => h.actor === 'USER' || (!h.actor && (h.type === 'PICK' || h.type === 'BAN')));
+              if (userHistory.length === 0) return null;
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold">
+                      Tus Decisiones de Draft en Secuencia
                     </div>
-                  ))}
+                    <span className="text-[9px] font-mono text-lo-silver/60">
+                      {userHistory.length} acción(es) del usuario
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                    {userHistory.map((h, i) => (
+                      <div
+                        key={i}
+                        className="p-2.5 rounded-xl bg-white/5 border border-white/5 flex items-center gap-2"
+                      >
+                        <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 shrink-0 bg-lo-deep">
+                          <img
+                            src={getChampIconUrl(h.championId)}
+                            alt={h.championId}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[9px] font-bold text-lo-beige truncate uppercase">
+                            {h.championId}
+                          </div>
+                          <div className="text-[8px] font-mono text-lo-silver/60">
+                            {h.type} {h.role ? `• ${h.role}` : ""}
+                          </div>
+                          {typeof h.score === "number" && (
+                            <div
+                              className={`text-[8px] font-mono font-bold ${
+                                h.score >= 75
+                                  ? "text-emerald-400"
+                                  : h.score >= 50
+                                  ? "text-amber-400"
+                                  : "text-rose-400"
+                              }`}
+                            >
+                              {h.score}/100
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
+              );
+            })()}
+
+            {/* Structured User Bans Feedback */}
+            {summary.userBansFeedback && summary.userBansFeedback.length > 0 && (
+              <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-lo-gold font-mono text-[10px] font-bold uppercase tracking-widest">
+                    <X className="w-4 h-4 text-rose-400" />
+                    Impacto y Eficiencia de tus Bans
+                  </div>
+                  <span className="text-[9px] font-mono text-lo-silver/60">
+                    Evaluación contextual libre de sesgo retrospectivo
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {summary.userBansFeedback.map((ban, idx) => {
+                    const badgeColor =
+                      ban.efficiency === 'EFFICIENT'
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        : ban.efficiency === 'NEUTRAL'
+                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                        : 'bg-rose-500/15 border-rose-500/40 text-rose-300';
+                    const badgeLabel =
+                      ban.efficiency === 'EFFICIENT'
+                        ? 'Ban Eficiente'
+                        : ban.efficiency === 'NEUTRAL'
+                        ? 'Ban Estándar / Neutral'
+                        : 'Bajo Impacto / Coste de Oportunidad';
+
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3.5 rounded-xl bg-lo-deep/60 border border-white/10 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-lg overflow-hidden border border-rose-500/30 shrink-0 bg-black/40">
+                              <img
+                                src={getChampIconUrl(ban.championId)}
+                                alt={ban.championId}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <div>
+                              <div className="text-xs font-bold text-lo-beige uppercase">
+                                {ban.championId}
+                              </div>
+                              <div className="text-[8px] font-mono text-lo-silver/60">
+                                Turno {ban.turnIndex + 1}
+                              </div>
+                            </div>
+                          </div>
+                          <span className={`text-[8px] font-mono px-2 py-0.5 rounded-md border font-bold ${badgeColor}`}>
+                            {badgeLabel}
+                          </span>
+                        </div>
+
+                        <p className="text-xs text-lo-silver/90 leading-relaxed font-sans">
+                          {ban.inferredMotivation}
+                        </p>
+
+                        <div className="text-[9px] font-mono text-lo-silver/70 space-y-1 border-t border-white/5 pt-2">
+                          <div>
+                            <span className="text-lo-gold/90 font-bold">Evidencia mecánica: </span>
+                            {ban.mechanicalJustification}
+                          </div>
+                          <div>
+                            <span className="text-cyan-400 font-bold">Alternativa relevante abierta: </span>
+                            {ban.relevantAlternativeLeftOpen}
+                          </div>
+                          {ban.temporalContext?.hindsightOutcome && (
+                            <div className="text-lo-silver/60 italic font-serif text-[10px]">
+                              {ban.temporalContext.hindsightOutcome}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Evolución General de la Composición (Neutral 5v5 Context) */}
+            {summary.compositionEvolution && (
+              <div className="p-4 rounded-xl bg-white/[0.02] border border-white/5 space-y-1.5">
+                <div className="text-[9px] font-mono uppercase tracking-widest text-lo-silver/60 font-bold">
+                  Evolución Global de la Composición (Contexto Neutral 5v5)
+                </div>
+                <p className="text-xs text-lo-silver/80 leading-relaxed font-sans">
+                  {summary.compositionEvolution}
+                </p>
               </div>
             )}
           </div>

@@ -48,6 +48,7 @@ import {
   BuilderRecommendation,
   DraftLearningSummary,
   DraftDecisionHistoryItem,
+  DecisionActor,
   TacticalDecisionRecord,
 } from "./types";
 import {
@@ -86,6 +87,7 @@ import {
   isChampionFlex,
   resolveTeamRoleAssignments,
 } from "./utils/championRoles";
+import { ensureScenarioConsistency } from "./utils/scenarioValidationEngine";
 
 export { getChampRoles };
 
@@ -755,6 +757,12 @@ export default function App() {
         champions,
         userSettings,
         activeSlot.side,
+        scenario ? {
+          goal: scenario.goal,
+          targetRole: scenario.targetRole,
+          targetEnemyChampionId: scenario.targetEnemyChampionId,
+          targetEnemyRole: scenario.targetEnemyRole,
+        } : undefined
       );
       if (result && Array.isArray(result.recommendations)) {
         setBuilderRecommendations(result.recommendations);
@@ -948,6 +956,9 @@ export default function App() {
         sidePref,
         selectedScenarioType === "RANDOM" ? undefined : selectedScenarioType
       );
+      if (newScenario) {
+        newScenario = ensureScenarioConsistency(newScenario, champs);
+      }
       setScenario(newScenario);
       if (newScenario?.initialState?.currentTurn) {
         finalPlayerSide = newScenario.initialState.currentTurn;
@@ -970,12 +981,15 @@ export default function App() {
       blueBans: [] as string[],
       redBans: [] as string[],
       turnIndex: 0,
+      banAttributions: {} as Record<string, DecisionActor>,
     };
 
     if (format === "SCENARIO" && newScenario?.initialState) {
       const is = newScenario.initialState;
       initialState.blueBans = is.blueBans || [];
       initialState.redBans = is.redBans || [];
+      is.blueBans?.forEach((b: string) => { initialState.banAttributions[b] = 'PRE_REVEALED'; });
+      is.redBans?.forEach((b: string) => { initialState.banAttributions[b] = 'PRE_REVEALED'; });
 
       const mapPicks = (picks: any[], sidePicks: DraftSlot[]) => {
         const ROLE_MAP: Record<string, Role> = {
@@ -1009,6 +1023,7 @@ export default function App() {
               slot.championId = finalChampId;
               slot.isAssigned = true;
               slot.pickNumber = pickOrderIdx;
+              slot.actor = 'PRE_REVEALED';
             }
           } else {
             // Find first empty
@@ -1017,6 +1032,7 @@ export default function App() {
               slot.championId = finalChampId;
               slot.isAssigned = true;
               slot.pickNumber = pickOrderIdx;
+              slot.actor = 'PRE_REVEALED';
             }
           }
         });
@@ -1029,6 +1045,14 @@ export default function App() {
       const tempState = { ...initialState, playerSide: finalPlayerSide };
       const calibratedState = advanceToNextUncompletedTurn(tempState);
       initialState.turnIndex = calibratedState.turnIndex;
+
+      if (newScenario?.targetRole) {
+        setActiveSlot({
+          type: "PICK",
+          role: newScenario.targetRole,
+          side: finalPlayerSide,
+        });
+      }
     }
 
     setDraft({
@@ -1298,9 +1322,12 @@ export default function App() {
       return state;
     }
 
+    const actor: DecisionActor = (turn.side === nextDraft.playerSide) ? 'AI' : 'OPPONENT';
+
     if (turn.type === "BAN") {
       const side = turn.side === "BLUE" ? "blueBans" : "redBans";
       nextDraft[side] = [...nextDraft[side], champId];
+      nextDraft.banAttributions = { ...(nextDraft.banAttributions || {}), [champId]: actor };
     } else {
       const side = turn.side === "BLUE" ? "bluePicks" : "redPicks";
 
@@ -1325,6 +1352,7 @@ export default function App() {
           championId: champId,
           isAssigned: true,
           pickNumber: nextDraft.turnIndex,
+          actor,
         };
         const champObj = champions.find((c) => c.id === champId);
         if (champObj) {
@@ -1388,6 +1416,7 @@ export default function App() {
         // Verify not already banned
         if (!newDraft[side].includes(champ.id)) {
           newDraft[side] = [...newDraft[side], champ.id];
+          newDraft.banAttributions = { ...(newDraft.banAttributions || {}), [champ.id]: 'USER' };
         }
       } else {
         const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
@@ -1415,6 +1444,7 @@ export default function App() {
             championId: champ.id,
             isAssigned: true,
             pickNumber: prev.turnIndex,
+            actor: 'USER',
           };
           assignRoleToNewPick(
             newDraft[side],
@@ -1497,6 +1527,7 @@ export default function App() {
           side: currentTurn.side,
           championId: previewChamp.name,
           role: targetRole,
+          actor: 'USER',
         },
       ]);
 
@@ -1786,6 +1817,7 @@ export default function App() {
             laneValue: evaluation.laneValue,
             compositionValue: evaluation.compositionValue,
             insight: evaluation.insight,
+            actor: 'USER',
           },
         ]);
       }
@@ -1833,6 +1865,7 @@ export default function App() {
             laneValue: evaluation?.laneValue ?? scenarioEvaluationRecord?.evaluation?.laneValue,
             compositionValue: evaluation?.compositionValue ?? scenarioEvaluationRecord?.evaluation?.compositionValue,
             insight: evaluation?.insight ?? scenarioEvaluationRecord?.evaluation?.insight,
+            actor: 'USER',
           },
         ]);
 
@@ -1893,6 +1926,7 @@ export default function App() {
           laneValue: evaluation.laneValue,
           compositionValue: evaluation.compositionValue,
           insight: evaluation.insight,
+          actor: 'USER',
         },
       ]);
     }

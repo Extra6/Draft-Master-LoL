@@ -29,6 +29,8 @@ export interface MechanicalInteractionResult {
   intensity: number;
   description: string;
   advantagedChampId?: string;
+  isConditional?: boolean;
+  conditionalityDescription?: string;
   interactionType:
     | 'MECHANICAL_UPGRADE'
     | 'STATE_REACTION'
@@ -306,11 +308,22 @@ function checkStateReactions(
 
     // Airborne execution (Yasuo R)
     if (reaction.conditionType === 'TARGET_AIRBORNE' && reaction.abilityKey === 'R') {
+      const isConditional = applied.reliability === 'CONDITIONAL';
+      const conditionalityDescription = isConditional
+        ? `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} puede proveer suspensión aérea condicionalmente (sujeto a acumulación de cargas/preparación de habilidad), no de forma incondicional.`
+        : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} provee derribo aéreo en impacto sin requisitos de acumulación previa.`;
+
+      const prepNote = isConditional
+        ? ` (Aviso de condicionalidad: ${applied.abilityName} requiere preparación previa de cargas para proyectar la suspensión, por lo que la habilitación es condicional)`
+        : ` (Habilitación directa sin preparación de cargas)`;
+
       return {
         category: 'SYNERGY',
-        intensity: reaction.intensity || 5,
+        intensity: isConditional ? 4 : (reaction.intensity || 5),
         interactionType: 'STATE_REACTION',
-        description: `Habilitación mecánica de definitiva aérea: El derribo aéreo (${applied.abilityName} [${applied.abilityKey}]) de ${champA.name} habilita inmediatamente la activación de ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name}, prolongando la suspensión en el aire y otorgando penetración de armadura sin requerir preparar tornados de Tempestad de Acero.`
+        isConditional,
+        conditionalityDescription,
+        description: `Habilitación mecánica de definitiva aérea: El derribo aéreo (${applied.abilityName} [${applied.abilityKey}]) de ${champA.name} puede habilitar la activación de ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name}, prolongando la suspensión en el aire y otorgando penetración de armadura.${prepNote}`
       };
     }
 
@@ -324,26 +337,56 @@ function checkStateReactions(
         category: 'SYNERGY',
         intensity: reaction.intensity || 4,
         interactionType: 'STATE_REACTION',
-        description: `Sinergia de veneno cruzado: ${sourceText} envenena continuamente a los objetivos; esto permite a ${champB.name} ejecutar ${reaction.abilityName} (${reaction.abilityKey}) con daño mágico potenciado y enfriamiento reducido a 0.75s inmediatamente desde el inicio del combate sin depender de acertar su propia Q o W.`
+        isConditional: applied.reliability === 'CONDITIONAL',
+        conditionalityDescription: `${applied.abilityName} aplica veneno para satisfacer el prerrequisito.`,
+        description: `Sinergia de veneno cruzado: ${sourceText} envenena a los objetivos; esto permite a ${champB.name} ejecutar ${reaction.abilityName} (${reaction.abilityKey}) con daño mágico potenciado y enfriamiento reducido a 0.75s inmediatamente desde el inicio del combate sin depender de acertar su propia Q o W.`
       };
     }
 
-    // Displacement trigger on ground traps (Taliyah E)
+    // Displacement trigger on ground traps (e.g. traps reacting to forced enemy movement)
     if (reaction.conditionType === 'ALLY_PROVIDES_DISPLACEMENT') {
+      const capsA = getChampionCapabilities(champA.id);
+      // Geometric Trajectory Discipline:
+      // A displacement only interacts with an ally's ground zone if there is a validated trajectory
+      // driving the target through the zone (e.g. directional vector shove/knockback).
+      // Displacements that pull toward the caster (hooks/anchors) or vertical knockups in place
+      // cannot guarantee trajectory through a ground hazard without dynamic map positioning.
+      const isHookOrPull = Boolean(
+        capsA?.crowdControl?.hasHook ||
+        applied.description.toLowerCase().includes('hacia') ||
+        applied.description.toLowerCase().includes('ancla') ||
+        applied.description.toLowerCase().includes('arrastra')
+      );
+      const isVerticalKnockup = applied.state === 'KNOCKUP';
+
+      // If trajectory cannot be geometrically determined, do NOT invent that displacement forces enemies through the zone
+      if (isHookOrPull || isVerticalKnockup) {
+        continue;
+      }
+
       return {
         category: 'SYNERGY',
-        intensity: reaction.intensity || 4,
+        intensity: reaction.intensity || 3,
         interactionType: 'STATE_REACTION',
-        description: `Detonación forzada de trampas: El desplazamiento de ${applied.abilityName} (${applied.abilityKey}) de ${champA.name} fuerza a los rivales a través del campo de rocas de ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name}, detonando múltiples minas y causando daño mágico masivo instantáneo.`
+        isConditional: true,
+        conditionalityDescription: `Desplazamiento forzado sobre área condicionado a alineación geométrica favorable.`,
+        description: `Detonación forzada de trampas: El empuje direccional de ${applied.abilityName} (${applied.abilityKey}) de ${champA.name} puede potencialmente desplazar a un rival hacia ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name} si el ángulo de impacto alinea la trayectoria con el área.`
       };
     }
 
     // General state reaction
+    const isConditional = applied.reliability === 'CONDITIONAL';
+    const conditionText = isConditional
+      ? `puede proveer condicionalmente ${applied.state.toLowerCase()} (sujeto a acumulación de cargas o impacto)`
+      : `aplica ${applied.state.toLowerCase()}`;
+
     return {
       category: 'SYNERGY',
       intensity: reaction.intensity || 4,
       interactionType: 'STATE_REACTION',
-      description: `Sinergia mecánica de control de masas: ${applied.abilityName} (${applied.abilityKey}) de ${champA.name} aplica ${applied.state.toLowerCase()}, facilitando la ejecución de ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name} (${reaction.description}).`
+      isConditional,
+      conditionalityDescription: isConditional ? `${applied.abilityName} puede proveer ${applied.state} condicionalmente tras cumplir requisitos previos.` : `${applied.abilityName} aplica ${applied.state} directamente.`,
+      description: `Sinergia mecánica de control de masas: ${applied.abilityName} (${applied.abilityKey}) de ${champA.name} ${conditionText}, facilitando la ejecución de ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name} (${reaction.description}).`
     };
   }
 
@@ -860,18 +903,31 @@ export function checkGroundingAntiDashCounter(
 
   const toolName = antiDash.abilityName;
   const toolKey = antiDash.abilityKey;
-  const toolType = antiDash.type === 'GROUNDING'
-    ? 'anclaje (Grounding) que inhabilita desplazamientos y destellos'
-    : (antiDash.type === 'ANTI_DASH_ZONE'
-        ? 'zona defensiva de interrupción activa contra embestidas'
-        : 'detonación punitiva contra deslizamientos');
+  const isGrounding = antiDash.type === 'GROUNDING';
+  const isAntiDashZone = antiDash.type === 'ANTI_DASH_ZONE';
+
+  let toolType = '';
+  let impactDesc = '';
+  let counterplayDesc = '';
+
+  if (isGrounding) {
+    toolType = 'anclaje directo (Grounding) que inhabilita el casteo de desplazamientos y destellos';
+    impactDesc = `Anclaje e inhabilitación de movilidad: ${toolName} (${toolKey}) de ${champA.name} aplica ${toolType}, impidiendo que ${champB.name} active sus habilidades de deslizamiento o parpadeo mientras permanezca en la zona.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede salir a pie del área afectada o esperar a que ${toolName} expire antes de comprometer sus cargas de movilidad.`;
+  } else if (isAntiDashZone) {
+    toolType = 'perímetro defensivo activo que interrumpe e intercepta embestidas al colisionar';
+    impactDesc = `Interrupción perimetral de embestidas: ${toolName} (${toolKey}) de ${champA.name} despliega ${toolType}, deteniendo e interrumpiendo en seco a ${champB.name} si intenta deslizarse a través del área.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede reservar sus habilidades de deslizamiento y reposicionarse a pie para eludir el perímetro de interrupción.`;
+  } else {
+    // DASH_PUNISH (e.g. Taliyah E): Does NOT apply a grounding hazard; enemies CAN still cast dashes, but take conditional detonation damage and stun
+    toolType = 'campo reactivo contra deslizamientos (Dash Punish)';
+    impactDesc = `Castigo reactivo contra deslizamientos: ${toolName} (${toolKey}) de ${champA.name} no aplica un anclaje inmovilizador (GROUND), sino un campo reactivo que detona e inflige daño condicional masivo y aturdimiento si ${champB.name} ejecuta un deslizamiento que cruce la zona.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede conservar sus herramientas de movilidad o combatir a pie para no detonar las rocas reactivas.`;
+  }
 
   const isExtreme = dashIntensity === 'HIGH';
   const intensity = isExtreme ? 4 : 3;
   const category = getEnemyRelationCategory(champA, champB, context);
-
-  const impactDesc = `Bloqueo e interrupción de movilidad rápida: ${toolName} (${toolKey}) de ${champA.name} aplica ${toolType}, inhabilitando las herramientas de deslizamiento de ${champB.name} y castigando severamente sus patrones de entrada y salida en combate.`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede salir a pie del área afectada o esperar a que ${toolName} expire (2-2.5s) antes de comprometer sus cargas de movilidad ofensivas.`;
 
   return {
     category,
@@ -933,8 +989,8 @@ export function checkProjectileInterceptionCounter(
     }
   }
 
-  const impactDesc = `Intercepción y destrucción de proyectiles: ${toolName} (${toolKey}) de ${champA.name} proporciona ${toolType}, neutralizando ${targetDesc} y protegiendo a su equipo de ráfagas masivas en escaramuzas frontales.${beamClarification}`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede reposicionarse para buscar ángulos no cubiertos por la barrera, amagar habilidades clave forzando el extenso enfriamiento de ${toolName} (18-30s), o coordinar con aliados que apliquen daño cuerpo a cuerpo o no basado en proyectiles.`;
+  const impactDesc = `Intercepción táctica de proyectiles: ${toolName} (${toolKey}) de ${champA.name} proporciona ${toolType}, con capacidad de bloquear o interceptar ${targetDesc} si estos colisionan con su trayectoria o área de cobertura, reduciendo la efectividad del cast frontal en escaramuzas.${beamClarification}`;
+  const counterplayDesc = ` No obstante, la intercepción no es absoluta: ${champB.name} puede reposicionarse para buscar ángulos no cubiertos por la barrera, amagar habilidades clave forzando el extenso enfriamiento de ${toolName} (18-30s), o coordinar con aliados que apliquen daño cuerpo a cuerpo o habilidades que no sean proyectiles.`;
 
   return {
     category,
@@ -1464,6 +1520,7 @@ export function checkRapidAttackBuffSynergy(
 
 /**
  * Evaluates Concussive Blows attack stacking synergy (e.g. Braum P + ranged attack carries).
+ * Strictly distinguishes basic attack stack application from auxiliary stickiness (e.g. slows).
  */
 export function checkConcussiveStackingSynergy(
   champA: Champion,
@@ -1474,11 +1531,16 @@ export function checkConcussiveStackingSynergy(
   if (profileA.stackingProcAbility) {
     const capsB = getChampionCapabilities(champB.id);
     if (!capsB?.isMelee && capsB?.offensive?.isAutoAttackReliant) {
+      const hasContinuousSlow = profileB.appliesStates?.some(s => s.state === 'SLOW');
+      const stickinessNote = hasContinuousSlow
+        ? ` Distinción causal: Son exclusivamente los ataques básicos de ${champB.name} los que aplican y acumulan marcas pasivas sobre el objetivo; su ralentización actúa únicamente como utilidad de espaciado y retención para mantener el rango de autoataque, pero NO genera marcas de forma autónoma.`
+        : ` Son sus ataques básicos los que aplican y acumulan las 4 marcas requeridas para detonar el aturdimiento.`;
+
       return {
         category: 'SYNERGY',
         intensity: 4,
         interactionType: 'CONCUSSIVE_STACKING_SYNERGY',
-        description: `Detonación remota de marcas de aturdimiento: Los ataques a distancia continua de ${champB.name} acumulan y detonan rápidamente las marcas pasivas de ${champA.name} (Concussive Blows) desde rango seguro, garantizando aturdimientos sin exponer al equipo.`
+        description: `Acumulación remota de marcas pasivas: Los ataques básicos a distancia de ${champB.name} aplican y acumulan marcas pasivas de ${champA.name} hasta completar las 4 acumulaciones de aturdimiento.${stickinessNote}`
       };
     }
   }

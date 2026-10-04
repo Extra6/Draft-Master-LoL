@@ -4,6 +4,7 @@
  */
 
 import { DraftState, DraftEvaluation, Champion, CompositionAnalysis, Role, UserSettings, Side, BuilderRecommendation } from '../types';
+import { ensureScenarioConsistency } from '../utils/scenarioValidationEngine';
 
 /**
  * Currently active Google Gemini models for the Strategic Engine.
@@ -107,10 +108,16 @@ export async function getBuilderRecommendations(
   targetSlot: Role | 'BAN',
   allChampions: Champion[],
   settings?: UserSettings,
-  targetSide?: Side
+  targetSide?: Side,
+  scenarioContext?: {
+    goal?: string;
+    targetRole?: Role;
+    targetEnemyChampionId?: string;
+    targetEnemyRole?: Role;
+  }
 ): Promise<{ recommendations: BuilderRecommendation[] }> {
   try {
-    return await callServerApi('getBuilderRecommendations', { state, targetSlot, allChampions, settings, targetSide });
+    return await callServerApi('getBuilderRecommendations', { state, targetSlot, allChampions, settings, targetSide, scenarioContext });
   } catch (error) {
     console.error('Client getBuilderRecommendations failed:', error);
     const pool = allChampions.slice(0, 3).map(c => ({ 
@@ -174,13 +181,15 @@ export async function evaluateDraft(
 export async function generateScenario(
   allChampions: Champion[],
   playerSide?: Side | 'RANDOM',
-  decisionType?: 'PICK' | 'BAN' | 'RANDOM'
+  decisionType?: 'PICK' | 'BAN' | 'RANDOM',
+  phase?: 'EARLY' | 'MID' | 'LATE' | 'RANDOM'
 ): Promise<any> {
   try {
-    return await callServerApi('generateScenario', { allChampions, playerSide, decisionType });
+    const raw = await callServerApi('generateScenario', { allChampions, playerSide, decisionType, phase });
+    return ensureScenarioConsistency(raw, allChampions);
   } catch (error) {
     console.error('Client generateScenario failed, using default offline challenge:', error);
-    return {
+    const fallback: any = {
       id: "fallback-1",
       archetype: "anti-dive",
       title: "Tactical Response: Anti-Dive Composition",
@@ -191,6 +200,7 @@ export async function generateScenario(
         tacticalDilemma: "Counter enemy engage without compromising team damage balance"
       },
       goal: "Counter the enemy's Vi/Alistar engage while maintaining team synergy.",
+      decisionType: "PICK",
       initialState: {
         bluePicks: [
           { championId: "Aatrox", role: "TOP" },
@@ -207,6 +217,7 @@ export async function generateScenario(
         currentTurn: "BLUE"
       }
     };
+    return ensureScenarioConsistency(fallback, allChampions);
   }
 }
 

@@ -78,7 +78,63 @@ export interface ChampionTacticalProfile {
 }
 
 /**
- * Generalized evaluator for dedicated side-lane split pushers.
+ * Evaluates whether a champion possesses general side-lane wave-management, farming, or holding capability.
+ * Distinct from being a dedicated 1v1 duelist or split-push win condition.
+ */
+export function hasSideLaneCapability(champId: string): boolean {
+  const cap = getChampionCapabilities(champId);
+  const lane = getChampionLaneProfile(champId);
+  if (!cap || !lane) return false;
+  if (cap.utility?.inflatedResistancesTank) return false;
+
+  const isHighOrVeryHigh = lane.sideLanePressure === 'HIGH' || lane.sideLanePressure === 'VERY_HIGH';
+  const isScaling = lane.scaling === 'HIGH' || lane.scaling === 'VERY_HIGH' || lane.latePower === 'HIGH' || lane.latePower === 'VERY_HIGH';
+
+  return isHighOrVeryHigh && isScaling;
+}
+
+/**
+ * Evaluates 1v1 dueling prowess in isolated combat.
+ */
+export function has1v1DuelingCapability(champId: string): boolean {
+  const cap = getChampionCapabilities(champId);
+  const lane = getChampionLaneProfile(champId);
+  if (!cap || !lane) return false;
+  if (cap.utility?.inflatedResistancesTank) return false;
+
+  const hasDuelingSteroid = Boolean(
+    cap.offensive?.hasTrueDamage ||
+    cap.offensive?.hasPercentMaxHp ||
+    cap.offensive?.isOnHitHypercarry ||
+    cap.offensive?.hasResistanceSteal ||
+    cap.defensive?.hasBasicAttackImmunity ||
+    cap.defensive?.hasDeathPrevention
+  );
+
+  return hasDuelingSteroid && (lane.allIn === 'HIGH' || lane.allIn === 'VERY_HIGH');
+}
+
+/**
+ * Evaluates whether a champion provides rapid structural / turret demolition threat.
+ */
+export function hasStructurePressure(champId: string): boolean {
+  const cap = getChampionCapabilities(champId);
+  const lane = getChampionLaneProfile(champId);
+  if (!cap || !lane) return false;
+  if (cap.utility?.inflatedResistancesTank) return false;
+
+  // Structural siege requires high auto-attack reliance or terrain/pet summons combined with high side pressure
+  const isMeleeStructureShredder = cap.isMelee && cap.offensive?.isAutoAttackReliant && (lane.sideLanePressure === 'HIGH' || lane.sideLanePressure === 'VERY_HIGH');
+  const hasStructureSummons = Boolean(cap.utility?.createsTerrain);
+  const hasIsolatedLethality = Boolean(lane.sideLanePressure === 'VERY_HIGH' && (cap.offensive?.hasTrueDamage || cap.offensive?.hasPercentMaxHp));
+
+  return isMeleeStructureShredder || hasStructureSummons || hasIsolatedLethality;
+}
+
+/**
+ * Evaluates whether a champion is a dedicated committed side-lane split pusher.
+ * Strictly separates dedicated split-push win conditions from general side-lane dueling,
+ * waveclear farming, or scaling (e.g. separates Fiora/Jax/Camille from Yasuo/Kai'Sa/Yone).
  * Derived from factual lane profiles and kit capabilities without hardcoded champion arrays.
  */
 export function isGeneralizedSplitPusher(champId: string): boolean {
@@ -89,29 +145,39 @@ export function isGeneralizedSplitPusher(champId: string): boolean {
   // Pure tanks with inflated resistances are teamfight vanguards/wardens, not committed split pushers
   if (cap.utility?.inflatedResistancesTank) return false;
 
-  // Must have high or very high side lane pressure
-  const isHighSideLane = lane.sideLanePressure === 'HIGH' || lane.sideLanePressure === 'VERY_HIGH';
-  if (!isHighSideLane) return false;
+  // Primary ranged marksmen / bot carries are teamfight backline anchors, not dedicated split pushers
+  if (!cap.isMelee) return false;
+
+  // Must have VERY_HIGH side lane pressure, or HIGH with dedicated anti-collapse/duel survival mechanics
+  const isVeryHighSide = lane.sideLanePressure === 'VERY_HIGH';
+  const isHighSide = lane.sideLanePressure === 'HIGH';
+  if (!isVeryHighSide && !isHighSide) return false;
 
   // Must scale well into mid/late game to threaten towers/duels independently
   const isScaling = lane.scaling === 'HIGH' || lane.scaling === 'VERY_HIGH' || lane.latePower === 'HIGH' || lane.latePower === 'VERY_HIGH';
   if (!isScaling) return false;
 
-  // Must possess 1v1 dueling, tower destruction, structural pressure, or anti-gank survivability
-  const hasDuelingOrStructure = Boolean(
-    cap.offensive?.hasTrueDamage ||
-    cap.offensive?.hasPercentMaxHp ||
-    cap.offensive?.hasResistanceSteal ||
-    cap.offensive?.isOnHitHypercarry ||
+  // Must have structure pressure
+  if (!hasStructurePressure(champId)) return false;
+
+  // Dedicated split pushers require structural turret threat and isolated duel/collapse survival:
+  // - Defensive unconstrained immunity/death prevention (Jax E, Tryndamere R, Fiora W)
+  // - Massive single-target true damage / %maxHP shred against towers/tanks in high isolation (Camille Q, Fiora passive, Gwen)
+  // - Terrain / pet structure siege (Yorick, Trundle)
+  const hasDedicatedSplitPusherMechanics = Boolean(
     cap.defensive?.hasBasicAttackImmunity ||
     cap.defensive?.hasDeathPrevention ||
-    cap.crowdControl?.hasWallStun ||
     cap.utility?.createsTerrain ||
-    (cap.offensive?.isAutoAttackReliant && cap.isMelee && isScaling)
+    (isVeryHighSide && (cap.offensive?.hasTrueDamage || cap.offensive?.hasPercentMaxHp))
   );
 
-  return hasDuelingOrStructure;
+  if (isVeryHighSide && hasDedicatedSplitPusherMechanics) return true;
+  if (isHighSide && (cap.defensive?.hasBasicAttackImmunity || cap.defensive?.hasDeathPrevention || cap.utility?.createsTerrain)) return true;
+
+  return false;
 }
+
+export const isSplitPushViableChampion = isGeneralizedSplitPusher;
 
 /**
  * Generalized evaluator for dedicated peelers and protectors.
@@ -392,30 +458,10 @@ export function detectTeamWinConditions(
   const conditions: WinConditionDefinition[] = [];
 
   const checkTeam = (champs: Champion[], side: 'BLUE' | 'RED') => {
-    // 1. Side Lane Split-Push Condition (Generalized split pusher + skirmishers)
-    const isSplitPusher = (c: Champion) => isGeneralizedSplitPusher(c.id);
-    const isSkirmisher = (c: Champion) => {
-      const caps = getChampionCapabilities(c.id);
-      return Boolean(caps?.mobility?.hasDashes && (caps?.crowdControl?.hasKnockup || caps?.crowdControl?.hasPointAndClickCC || caps?.offensive?.hasDelayedExecute || caps?.offensive?.hasAOEInitiation) && !caps?.utility?.inflatedResistancesTank);
-    };
-
-    const hasSplitPusher = champs.some(isSplitPusher);
-    if (hasSplitPusher) {
-      const splitChamp = champs.find(isSplitPusher)!;
-      const skirmishChamps = champs.filter(c => c.id !== splitChamp.id && isSkirmisher(c));
-      const keyChamps = [splitChamp.id, ...skirmishChamps.map(c => c.id)].slice(0, 3);
-      conditions.push({
-        side,
-        title: `Presión de Side Lane (${splitChamp.name})`,
-        description: `${splitChamp.name} crea una condición favorable de avance lateral continuo; el equipo debe asegurar visión en río y disputar objetivos neutrales para evitar que el rival fuerce peleas 5v5 antes de que la presión lateral desorganice sus líneas.`,
-        keyChampions: keyChamps
-      });
-    }
-
-    // 2. Area Hard Engage / Wombo Combo (High engage rating + AOE follow-up)
+    // 1. Area Hard Engage / Wombo Combo (High engage rating + AOE follow-up)
     const isAoeFollowup = (c: Champion) => {
       const caps = getChampionCapabilities(c.id);
-      return Boolean(caps?.offensive?.hasAOEInitiation || caps?.offensive?.hasMajorProjectileUlt);
+      return Boolean(caps?.offensive?.hasAOEInitiation || caps?.offensive?.hasMajorProjectileUlt || caps?.crowdControl?.hasKnockup);
     };
     const hasInitiator = champs.some(c => getChampionTacticalProfile(c.id).engage === 'HIGH');
     const hasAoeFollowup = champs.some(isAoeFollowup);
@@ -428,6 +474,27 @@ export function detectTeamWinConditions(
         description: `Buscar peleas agrupadas en cuellos de botella de río mediante la iniciación de ${initChamp.name} coordinada con el impacto en área de ${aoeChamp.name} antes de que el rival pueda dispersarse.`,
         keyChampions: [initChamp.id, aoeChamp.id]
       });
+    }
+
+    // 2. Side Lane Split-Push Condition (Dedicated split pusher + waveclear/stall in 4-man core)
+    const isSplitPusher = (c: Champion) => isGeneralizedSplitPusher(c.id);
+    const splitChamp = champs.find(isSplitPusher);
+    if (splitChamp) {
+      const remaining4Man = champs.filter(c => c.id !== splitChamp.id);
+      const has4ManStall = remaining4Man.some(c => {
+        const caps = getChampionCapabilities(c.id);
+        return (!caps?.isMelee && (caps?.attackRange ?? 0) >= 500) || Boolean(caps?.crowdControl?.hasDisengagePeel);
+      });
+
+      // Split push is viable only if 4-man has stall and team isn't purely 5v5 wombo all-in
+      if (has4ManStall) {
+        conditions.push({
+          side,
+          title: `Presión de Side Lane (${splitChamp.name})`,
+          description: `${splitChamp.name} crea una condición favorable de avance lateral continuo; el núcleo de 4 miembros debe asegurar visión en río y demorar líneas con control de oleadas para evitar que el rival fuerce un 5v4.`,
+          keyChampions: [splitChamp.id]
+        });
+      }
     }
 
     // 3. Protect the Hypercarry (Dedicated Peeler + Hypercarry)

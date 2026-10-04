@@ -39,10 +39,75 @@ import {
   evaluateCompositionValue,
   identifyTeamWinConditions,
   TeamSystemProfile,
-  TeamCompositionParticipant
+  TeamCompositionParticipant,
+  CompositionValueAnalysis
 } from './compositionValueEngine';
-import { evaluateAllMechanicalInteractions } from './mechanicalInteractions';
+import { evaluateAllMechanicalInteractions, MechanicalInteractionResult } from './mechanicalInteractions';
 import { OFFICIAL_173_CHAMPIONS } from './officialChampionsData';
+
+/**
+ * Distinguishes concrete mechanical interaction evidence from strategic composition value.
+ * Contextualizes whether a mechanical synergy solves or compounds draft demands.
+ */
+export function evaluateStrategicSignificance(
+  sourceChampId: string,
+  targetChampId: string,
+  inter: MechanicalInteractionResult,
+  comp: CompositionValueAnalysis,
+  allyParticipants: TeamCompositionParticipant[]
+): { significance: string; weight: 'HIGH' | 'MODERATE' | 'LOW' | 'SITUATIONAL' } {
+  const sourceCap = getChampionCapabilities(sourceChampId);
+  const targetCap = getChampionCapabilities(targetChampId);
+
+  // Check melee AD duplication without ranged siege (e.g. Yasuo + Yone)
+  const bothMeleeCarries = Boolean(
+    sourceCap?.isMelee && targetCap?.isMelee &&
+    (sourceCap?.offensive.isAutoAttackReliant || sourceCap?.offensive.isOnHitHypercarry) &&
+    (targetCap?.offensive.isAutoAttackReliant || targetCap?.offensive.isOnHitHypercarry)
+  );
+
+  const compLacksRangedCarry = !allyParticipants.some(p => {
+    const c = getChampionCapabilities(p.championId);
+    return c && !c.isMelee && (p.role === 'ADC' || p.role === 'MID') && c.attackRange >= 500;
+  });
+
+  if (bothMeleeCarries && compLacksRangedCarry) {
+    return {
+      weight: 'SITUATIONAL',
+      significance: `Interacción mecánicamente funcional pero estratégicamente situacional: ${sourceChampId} y ${targetChampId} duplican daño físico cuerpo a cuerpo sin aportar asedio a distancia ni rango seguro, aumentando la exigencia de ejecución ante formaciones rivales con desenganche o acumulación de armadura.`
+    };
+  }
+
+  // Check Hypercarry enable (e.g. peel / enchanter on hypercarry)
+  const isTargetHypercarry = Boolean(targetCap?.offensive.isOnHitHypercarry || (!targetCap?.isMelee && targetCap?.offensive.isAutoAttackReliant && targetCap?.attackRange >= 525));
+  const isSourcePeeler = Boolean(sourceCap?.utility.hasEnchanterSteroid || sourceCap?.crowdControl.hasDisengagePeel || sourceCap?.utility.inflatedResistancesTank);
+  if (isTargetHypercarry && isSourcePeeler) {
+    return {
+      weight: 'HIGH',
+      significance: `Valoración estratégica alta: La interacción protege y habilita directamente la condición de victoria de daño sostenido del equipo, garantizando la continuidad de impacto del tirador.`
+    };
+  }
+
+  // Check Teamfight AoE layered combo
+  if (comp.primaryWinCondition === 'WOMBO_COMBO' && inter.category === 'SYNERGY') {
+    return {
+      weight: 'HIGH',
+      significance: `Valoración estratégica alta: Refuerza la condición primaria de pelea agrupada 5v5 al encadenar control masivo con seguimiento letal.`
+    };
+  }
+
+  if (inter.intensity >= 4) {
+    return {
+      weight: 'MODERATE',
+      significance: `Valoración estratégica moderada: Sinergia táctica relevante que aporta ventaja en escaramuzas coordinadas.`
+    };
+  }
+
+  return {
+    weight: 'LOW',
+    significance: `Valoración estratégica baja: Beneficio mecánico menor con impacto limitado en la condición de victoria global.`
+  };
+}
 
 /**
  * Derives current draft phase from turn index.
@@ -469,6 +534,10 @@ export function buildDraftEvidencePackage(
     name: p.winCondition,
     realizable: p.realizable,
     score: p.score,
+    responsibleChampions: p.responsibleChampions,
+    plan: p.plan,
+    prerequisites: p.prerequisites,
+    counterplay: p.counterplay,
     reasons: p.reasons
   }));
 
@@ -486,11 +555,16 @@ export function buildDraftEvidencePackage(
       netShift: t.netShift
     }));
 
+  const winConditionRealizability: Record<string, boolean> = {};
+  for (const plan of winConPlans) {
+    winConditionRealizability[plan.winCondition] = plan.realizable;
+  }
+
   const compositionEvidence: CompositionEvidence = {
     score: compAnalysis.compositionValue,
     verdict: compAnalysis.verdict,
     primaryWinCondition: compAnalysis.primaryWinCondition,
-    secondaryWinCondition: compAnalysis.potentialWinConditions.find(w => w !== compAnalysis.primaryWinCondition),
+    secondaryWinCondition: compAnalysis.secondaryWinCondition || compAnalysis.potentialWinConditions.find(w => w !== compAnalysis.primaryWinCondition),
     enemyWinCondition: compAnalysis.enemyWinCondition,
     enemyCounterCondition: compAnalysis.enemyCounterCondition,
     detectedWinConditions,
@@ -498,7 +572,17 @@ export function buildDraftEvidencePackage(
     strategicDisadvantages: compAnalysis.strategicDisadvantages,
     keyInteractions: compAnalysis.keyInteractions,
     notableMechanicalEvents,
-    executionDependencies: compAnalysis.executionDependencies
+    executionDependencies: compAnalysis.executionDependencies,
+    mechanicalAdvantageCount: compAnalysis.mechanicalAdvantageCount,
+    mechanicalIntensitySum: compAnalysis.mechanicalIntensitySum,
+    roleEconomy: compAnalysis.roleEconomy,
+    executionConstraints: compAnalysis.executionConstraints,
+    winConditionRealizability,
+    draftCompleteness: compAnalysis.draftCompleteness,
+    confirmedAspects: compAnalysis.confirmedAspects,
+    unresolvedAspects: compAnalysis.unresolvedAspects,
+    conditionalRisks: compAnalysis.conditionalRisks,
+    winConditionState: compAnalysis.winConditionState
   };
 
   // ---------------------------------------------------------------------------
@@ -518,13 +602,19 @@ export function buildDraftEvidencePackage(
     const allyInteractions = evaluateAllMechanicalInteractions(selectedChampObj, allyChampObj, 'ALLY');
     for (const inter of allyInteractions) {
       if (inter.category === 'SYNERGY' || inter.interactionType.includes('SYNERGY') || inter.interactionType.includes('UPGRADE')) {
+        const evalSig = evaluateStrategicSignificance(selectedChamp, allySlot.championId, inter, compAnalysis, allyTeamInput);
         alliedSynergies.push({
           interactionType: inter.interactionType,
           category: 'SYNERGY',
           intensity: inter.intensity,
           sourceChampion: selectedChamp,
           targetChampion: allySlot.championId,
-          description: inter.description
+          description: inter.description,
+          mechanicalEvidence: inter.description,
+          strategicSignificance: evalSig.significance,
+          strategicWeight: evalSig.weight,
+          isConditional: inter.isConditional,
+          conditionalityDescription: inter.conditionalityDescription
         });
       }
     }

@@ -558,7 +558,7 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
       "abilityName": "Unbreakable",
       "type": "DAMAGE_ABSORPTION_SHIELD",
       "blocksProjectiles": true,
-      "description": "Escudo móvil que intercepta y niega el primer proyectil enemigo y mitiga sustancialmente los proyectiles posteriores."
+      "description": "Escudo móvil que intercepta el primer proyectil enemigo que colisione y mitiga el daño de proyectiles subsiguientes desde esa dirección."
     },
     "stackingProcAbility": true
   },
@@ -3865,7 +3865,7 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
       "abilityName": "Blade Whirl",
       "type": "SPIN_INTERCEPTION",
       "blocksProjectiles": true,
-      "description": "Giro de espadas circundante en 360 grados que destruye todos los proyectiles hostiles en su área."
+      "description": "Giro de espadas circundante en 360 grados que puede interceptar proyectiles hostiles que cruzan su área durante su breve activación."
     },
     "channeledSpell": {
       "abilityKey": "R",
@@ -5556,7 +5556,7 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
       "abilityName": "Wind Wall",
       "type": "WIND_WALL",
       "blocksProjectiles": true,
-      "description": "Muro de viento que bloquea y disuelve en el impacto el 100% de los proyectiles y proyectiles de definitiva hostiles."
+      "description": "Barrera direccional que puede interceptar proyectiles hostiles que colisionan con su trayectoria durante su vigencia."
     }
   },
   "yone": {
@@ -5568,10 +5568,10 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
         "state": "KNOCKUP",
         "source": "ABILITY_Q",
         "abilityKey": "Q",
-        "abilityName": "Mortal Steel",
-        "reliability": "BASIC_ABILITY",
+        "abilityName": "Mortal Steel (Q3)",
+        "reliability": "CONDITIONAL",
         "areaOfEffect": true,
-        "description": "Mortal Steel (Q) lanza o suspende a los enemigos por el aire."
+        "description": "Mortal Steel (Q3 tras 2 acumulaciones de Tempestad Recolectora) desata una ráfaga con desplazamiento que suspende en el aire (KNOCKUP)."
       },
       {
         "state": "KNOCKUP",
