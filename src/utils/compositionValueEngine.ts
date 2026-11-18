@@ -1617,19 +1617,19 @@ export function evaluateDirectionalCompositionAdvantage(
     const primaryTank = enemyTanks[0];
     const isMonoPhysicalChamp = (a: EvaluatedParticipant) => {
       const dp = a.cap.damageProfile;
-      if (dp) return dp.dealsPhysical && !dp.dealsMagic && !dp.dealsTrue;
+      if (dp?.primaryStyle) return dp.primaryStyle === 'PHYSICAL';
       return a.damageType === 'PHYSICAL';
     };
 
     const isMonoMagicChamp = (a: EvaluatedParticipant) => {
       const dp = a.cap.damageProfile;
-      if (dp) return dp.dealsMagic && !dp.dealsPhysical && !dp.dealsTrue;
+      if (dp?.primaryStyle) return dp.primaryStyle === 'MAGIC';
       return a.damageType === 'MAGIC';
     };
 
     const isMixedOrTrueChamp = (a: EvaluatedParticipant) => {
       const dp = a.cap.damageProfile;
-      if (dp) return dp.dealsTrue || (dp.dealsPhysical && dp.dealsMagic);
+      if (dp?.primaryStyle) return dp.primaryStyle === 'MIXED' || dp.primaryStyle === 'TRUE';
       return a.damageType === 'MIXED' || a.damageType === 'TRUE';
     };
 
@@ -1844,9 +1844,12 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   const ledgerAB = new CompositionLedger();
   evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB);
 
-  // Evaluate Role and Resource Economy
+  // Evaluate Role and Resource Economy (deduplicated against existing DAMAGE_PROFILE_RESISTANCE penalties)
   const roleEconomy = evaluateRoleAndResourceEconomy(allySquad);
-  if (roleEconomy.coherenceVerdict === 'STRUCTURALLY_COSTLY' && allySquad.length === 5) {
+  const alreadyPenalizedDamageEconomyAB = ledgerAB
+    .getAcceptedEvents()
+    .some(e => e.category === 'DAMAGE_PROFILE_RESISTANCE' && e.netShift < 0);
+  if (roleEconomy.coherenceVerdict === 'STRUCTURALLY_COSTLY' && allySquad.length === 5 && !alreadyPenalizedDamageEconomyAB) {
     ledgerAB.record({
       mechanicalEventId: `UNCONVENTIONAL_ROLE_STRUCTURAL_DEFICIT_${roleEconomy.unconventionalAssignments.map(u => u.championId).join('_')}`,
       category: 'DAMAGE_PROFILE_RESISTANCE',
@@ -1881,7 +1884,10 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   evaluateDirectionalCompositionAdvantage(enemySquad, allySquad, ledgerBA);
 
   const enemyRoleEconomy = evaluateRoleAndResourceEconomy(enemySquad);
-  if (enemyRoleEconomy.coherenceVerdict === 'STRUCTURALLY_COSTLY' && enemySquad.length === 5) {
+  const alreadyPenalizedDamageEconomyBA = ledgerBA
+    .getAcceptedEvents()
+    .some(e => e.category === 'DAMAGE_PROFILE_RESISTANCE' && e.netShift < 0);
+  if (enemyRoleEconomy.coherenceVerdict === 'STRUCTURALLY_COSTLY' && enemySquad.length === 5 && !alreadyPenalizedDamageEconomyBA) {
     ledgerBA.record({
       mechanicalEventId: `UNCONVENTIONAL_ROLE_STRUCTURAL_DEFICIT_${enemyRoleEconomy.unconventionalAssignments.map(u => u.championId).join('_')}`,
       category: 'DAMAGE_PROFILE_RESISTANCE',

@@ -8,6 +8,48 @@ import { LaneVerdict, LaneVolatility } from '../utils/laneValueEngine';
 
 export type DraftPhase = 'FIRST_BAN' | 'FIRST_PICK' | 'SECOND_BAN' | 'SECOND_PICK' | 'COMPLETE';
 
+export type AnalysisOrigin = 'INTERNAL_ENGINE' | 'AI_ENHANCED';
+
+/**
+ * Single mathematical source of truth for Overall Draft Value across UI, server, and fallbacks.
+ */
+export function computeOverallValue(laneValue: number, compositionValue: number): number {
+  const safeLane = Number.isFinite(laneValue) ? laneValue : 50;
+  const safeComp = Number.isFinite(compositionValue) ? compositionValue : 50;
+  return Math.max(0, Math.min(100, Math.round(safeLane * 0.4 + safeComp * 0.6)));
+}
+
+export interface BlindPickBreakdown {
+  individualSafety: number;
+  roleViabilityScore: number;
+  viabilityTier: RoleViabilityTier;
+  matchupUncertainty: 'LOW' | 'MEDIUM' | 'HIGH';
+  structuralCost: string | null;
+  executionRisk: string;
+}
+
+export interface DecisionTraceability {
+  dataSourcesUsed: string[];
+  relevantAbilities: { championId: string; ability: string; effect: string }[];
+  satisfiedConditions: string[];
+  hiddenOrUnknownInfo: string[];
+  assumptions: string[];
+  appliedRules: string[];
+  uncertainAspects: string[];
+  whatWouldChangeConclusion: string[];
+}
+
+export interface StrategicReasoningSummary {
+  teamNeeds: string[];
+  problemSolved: string;
+  problemCreated: string;
+  functioningConditions: string[];
+  exploitableWeaknesses: string[];
+  threatsToAvoid: string[];
+  nextPickPriorities: string[];
+  tradeOffSummary: string;
+}
+
 export interface EvaluationConfidence {
   score: number; // 0-100 independent epistemic confidence, separate from pick score
   level: 'HIGH' | 'MEDIUM' | 'LOW';
@@ -89,6 +131,7 @@ export interface LaneEvidence {
   disadvantages: string[];
   counterplay: string[];
   matchupExplanation: string;
+  blindPickBreakdown?: BlindPickBreakdown;
 }
 
 export interface WinConditionEvidence {
@@ -228,6 +271,122 @@ export interface ScoreAuthority {
   };
 }
 
+export type WinConditionStatusV2 =
+  | 'VIABLE'
+  | 'VIABLE_WITH_REQUIREMENTS'
+  | 'SECONDARY'
+  | 'CONTRADICTORY'
+  | 'UNRESOLVED';
+
+export interface WinConditionAssessment {
+  winCondition: string;
+  labelEs: string;
+  status: WinConditionStatusV2;
+  score: number;
+  responsibleChampions: string[];
+  requiredTools: string[];
+  missingTools: string[];
+  executionDependencies: string[];
+  futureStrengtheners: string[];
+  summary: string;
+}
+
+export interface TeamIdentityCoherence {
+  primaryIdentity: string;
+  secondaryIdentities: string[];
+  structuralSupport: 'STRONG' | 'EMERGING' | 'FRAGMENTED' | 'UNRESOLVED';
+  contradictions: string[];
+  summary: string;
+}
+
+export interface TempoScalingProfile {
+  earlyScore: number;
+  midScore: number;
+  lateScore: number;
+  dominantWindow: 'EARLY' | 'MID' | 'LATE' | 'BALANCED' | 'UNRESOLVED';
+  spikeDependencies: string[];
+  snowballVsStabilization: string;
+}
+
+export type EngageDeliveryMode =
+  | 'DASH'
+  | 'BLINK'
+  | 'LINEAR_CHARGE'
+  | 'LONG_RANGE_CATCH'
+  | 'HOOK'
+  | 'WALK_APPROACH';
+
+export interface EngageToolTaxonomy {
+  championId: string;
+  role: Role;
+  mode: EngageDeliveryMode;
+  reliable: boolean;
+  description: string;
+}
+
+export interface AccessAndControlProfile {
+  engageTaxonomy: EngageToolTaxonomy[];
+  primaryEngageCount: number;
+  secondaryFollowupCount: number;
+  peelDisengageCount: number;
+  backlineAccessRating: 'HIGH' | 'MODERATE' | 'LOW' | 'UNRESOLVED';
+  damageProtectionNote: string;
+}
+
+export interface ClassifiedNeed {
+  id: string;
+  label: string;
+  urgency: 'COVERED' | 'URGENT' | 'DEFERRABLE';
+  reason: string;
+  openRolesEligible: Role[];
+}
+
+export interface TeamStrategicState {
+  side: Side;
+  knownCount: number;
+  openRoles: Role[];
+  confirmedPicksSummary: string[];
+  unconfirmedEnemyRoles: string[];
+  identity: TeamIdentityCoherence;
+  tempo: TempoScalingProfile;
+  accessAndControl: AccessAndControlProfile;
+  damageBalance: {
+    distribution: 'ALL_PHYSICAL' | 'ALL_MAGIC' | 'DUAL' | 'MIXED' | 'UNRESOLVED';
+    tankShredAvailable: boolean;
+    sustainedDpsAvailable: boolean;
+    backlineAccessNote: string;
+  };
+  classifiedNeeds: ClassifiedNeed[];
+  urgentThreats: string[];
+  enemyChokeRisks: string[];
+  waitingRisk: {
+    level: 'LOW' | 'MEDIUM' | 'HIGH';
+    reason: string;
+  };
+  winConditions: WinConditionAssessment[];
+}
+
+export interface CounterfactualImpact {
+  whatChanged: string;
+  deltaLane: number;
+  deltaComp: number;
+  deltaOverall: number;
+  resolvedNeeds: string[];
+  createdOrRemainingWeaknesses: string[];
+  winConditionShift: string;
+  opportunityClosed: string;
+  enemyBestResponseNow: string;
+  highestPriorityNextPick: string;
+  alternativeComparison?: string;
+}
+
+export interface InteractionClassificationSummary {
+  confirmedMechanical: string[];
+  probableStrategic: string[];
+  conditionalSynergy: string[];
+  lowRelevance: string[];
+}
+
 export interface DraftEvidencePackage {
   draftContext: DraftTemporalContext;
   selectedChampion: SelectedChampionEvidence;
@@ -242,4 +401,11 @@ export interface DraftEvidencePackage {
   confidence?: EvaluationConfidence;
   evaluatedAlternatives: EvaluatedCandidateAlternative[];
   damageContribution?: DamageContributionEvidence;
+  strategicReasoning?: StrategicReasoningSummary;
+  decisionTrace?: DecisionTraceability;
+  analysisOrigin?: AnalysisOrigin;
+  teamStrategicState?: TeamStrategicState;
+  enemyStrategicState?: TeamStrategicState;
+  pickEvolutionDelta?: CounterfactualImpact;
+  interactionClassification?: InteractionClassificationSummary;
 }

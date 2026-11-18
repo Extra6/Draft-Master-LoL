@@ -3,21 +3,26 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import {
   X,
   Shield,
-  Zap,
   Sparkles,
   Trophy,
   Brain,
   Info,
   TrendingUp,
+  Layers,
+  Database,
 } from "lucide-react";
-import { Champion } from "../types";
-import { getChampionCodexDetails } from "../utils/codexData";
-import { getChampIconUrl, getChampionSplash } from "../services/lolService";
+import { Champion, Role } from "../types";
+import type { ChampionDetails } from "../utils/codexData";
+import { getChampIconUrl, getChampionSplash, getActivePatchVersionSync, isRestrictedMode } from "../services/lolService";
+import { getChampionCapabilities } from "../utils/championCapabilities";
+import { getRoleViabilityAssessment, ALL_ROLES } from "../utils/championRoles";
+import { evaluateAllMechanicalInteractions } from "../utils/mechanicalInteractions";
+import { getDataProvenanceReport } from "../utils/patchKnowledgeService";
 
 interface CodexModalProps {
   champion: Champion;
@@ -34,9 +39,68 @@ export default function CodexModal({
   onSelectAsDraft,
   canDraft = false,
 }: CodexModalProps) {
-  const details = getChampionCodexDetails(champion);
+  const [details, setDetails] = useState<ChampionDetails | null>(null);
 
-  // Stats max ranges for styling percentage bars guide:
+  // Lazy-load 351KB codex dataset only when CodexModal opens
+  useEffect(() => {
+    let active = true;
+    import("../utils/codexData").then((mod) => {
+      if (active) {
+        setDetails(mod.getChampionCodexDetails(champion));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [champion]);
+
+  const capabilities = useMemo(() => getChampionCapabilities(champion.id), [champion.id]);
+
+  const roleMatrix = useMemo(() => {
+    return ALL_ROLES.map((r: Role) => ({
+      role: r,
+      assessment: getRoleViabilityAssessment(champion.id, r, champion.tags),
+    }));
+  }, [champion.id, champion.tags]);
+
+  const mechanicalOverview = useMemo(() => {
+    const synergies: { champ: Champion; description: string; intensity: number }[] = [];
+    const counters: { champ: Champion; description: string; intensity: number }[] = [];
+    const threats: { champ: Champion; description: string; intensity: number }[] = [];
+
+    for (const peer of allChampions) {
+      if (peer.id === champion.id) continue;
+      const allyRels = evaluateAllMechanicalInteractions(champion, peer, "ALLY");
+      if (allyRels[0] && allyRels[0].intensity >= 4) {
+        synergies.push({
+          champ: peer,
+          description: allyRels[0].description,
+          intensity: allyRels[0].intensity,
+        });
+      }
+      const enemyRels = evaluateAllMechanicalInteractions(champion, peer, "ENEMY");
+      for (const rel of enemyRels) {
+        if (rel.intensity < 3) continue;
+        if (rel.advantagedChampId?.toLowerCase() === champion.id.toLowerCase()) {
+          counters.push({ champ: peer, description: rel.description, intensity: rel.intensity });
+        } else {
+          threats.push({ champ: peer, description: rel.description, intensity: rel.intensity });
+        }
+      }
+    }
+
+    return {
+      synergies: synergies.sort((a, b) => b.intensity - a.intensity).slice(0, 5),
+      counters: counters.sort((a, b) => b.intensity - a.intensity).slice(0, 5),
+      threats: threats.sort((a, b) => b.intensity - a.intensity).slice(0, 5),
+    };
+  }, [champion, allChampions]);
+
+  const provenance = useMemo(
+    () => getDataProvenanceReport(getActivePatchVersionSync(), isRestrictedMode()),
+    []
+  );
+
   const statMax = {
     hp: 750,
     armor: 50,
@@ -48,13 +112,15 @@ export default function CodexModal({
     return Math.min(100, Math.max(10, (val / max) * 100));
   };
 
-  const difficultyColor = {
-    Easy: "bg-green-500/20 text-green-400 border-green-500/30",
-    Medium: "bg-blue-500/20 text-blue-400 border-blue-500/30",
-    Hard: "bg-orange-500/20 text-orange-400 border-orange-500/30",
-    Extreme: "bg-red-500/20 text-red-400 border-red-500/30",
-    Vanguard: "bg-lo-gold/20 text-lo-gold border-lo-gold/30",
-  }[details.difficulty] || "bg-lo-gold/20 text-lo-gold border-lo-gold/30";
+  const difficultyKey = details?.difficulty || "Medium";
+  const difficultyColor =
+    {
+      Easy: "bg-green-500/20 text-green-400 border-green-500/30",
+      Medium: "bg-blue-500/20 text-blue-400 border-blue-500/30",
+      Hard: "bg-orange-500/20 text-orange-400 border-orange-500/30",
+      Extreme: "bg-red-500/20 text-red-400 border-red-500/30",
+      Vanguard: "bg-lo-gold/20 text-lo-gold border-lo-gold/30",
+    }[difficultyKey] || "bg-lo-gold/20 text-lo-gold border-lo-gold/30";
 
   const difficultyTranslation: Record<string, string> = {
     Easy: "Fácil",
@@ -88,7 +154,7 @@ export default function CodexModal({
           <div className="flex items-center gap-2 px-3 py-1 bg-lo-gold/10 border border-lo-gold/30 rounded-lg">
             <Sparkles className="w-3.5 h-3.5 text-lo-gold" />
             <span className="text-[9px] font-bold text-lo-gold uppercase tracking-[0.2em] font-mono">
-              CÓDEX COMPETITIVO DE CAMPEONES
+              CÓDICE COMPETITIVO • PATCH {provenance.activePatchVersion}
             </span>
           </div>
           <button
@@ -102,7 +168,6 @@ export default function CodexModal({
 
         {/* Info Grid Content */}
         <div className="relative z-10 p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 max-h-[80vh] overflow-y-auto custom-scrollbar">
-          
           {/* Column A: Left overview & Stats (Lg Space 5) */}
           <div className="col-span-1 lg:col-span-5 space-y-6">
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-left">
@@ -116,10 +181,10 @@ export default function CodexModal({
               <div className="space-y-1.5 flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2 justify-center sm:justify-start">
                   <span className={`px-2.5 py-0.5 rounded-full border text-[8px] font-bold lowercase font-mono ${difficultyColor}`}>
-                    {difficultyTranslation[details.difficulty] || details.difficulty}
+                    {difficultyTranslation[difficultyKey] || difficultyKey}
                   </span>
                   <span className="text-[9px] font-bold text-lo-blue/80 uppercase font-mono tracking-wider">
-                    {details.laneRole}
+                    {details?.laneRole || champion.tags.join(" / ")}
                   </span>
                 </div>
                 <h2 className="text-3xl lg:text-4xl font-serif italic text-lo-gold tracking-tighter">
@@ -128,256 +193,279 @@ export default function CodexModal({
                 <p className="text-lo-silver/60 text-[10px] lg:text-xs uppercase tracking-widest font-mono">
                   {champion.title}
                 </p>
-                <div className="flex items-center gap-3 mt-1 justify-center sm:justify-start">
-                  <span className="text-[10px] text-lo-silver/50">
-                    Win Rate: <strong className="text-green-400">{champion.winRate || 50}%</strong>
+                <div className="flex flex-wrap items-center gap-2 mt-1 justify-center sm:justify-start text-[10px] font-mono">
+                  <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-cyan-300">
+                    Daño: {capabilities.damageProfile.primaryStyle}
                   </span>
-                  <div className="w-1 h-1 bg-white/10 rounded-full" />
-                  <span className="text-[10px] text-lo-silver/50">
-                    Pick Rate: <strong className="text-lo-gold">{champion.pickRate || 5}%</strong>
+                  <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-lo-silver">
+                    Rango: {capabilities.attackRange} ({capabilities.isMelee ? "Melee" : "Ranged"})
                   </span>
                 </div>
+              </div>
+            </div>
+
+            {/* 5-Role Viability Matrix */}
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-2.5">
+              <h3 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5" />
+                Viabilidad Posicional en 5 Carriles
+              </h3>
+              <div className="grid grid-cols-5 gap-1.5 font-mono text-center">
+                {roleMatrix.map(({ role, assessment }) => {
+                  const tone =
+                    assessment.tier === "VIABLE_FLEX"
+                      ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
+                      : assessment.tier === "SITUATIONAL_FLEX"
+                      ? "bg-cyan-500/15 border-cyan-500/30 text-cyan-300"
+                      : assessment.tier === "OFF_META_PLAYABLE"
+                      ? "bg-amber-500/15 border-amber-500/30 text-amber-300"
+                      : "bg-white/5 border-white/10 text-lo-silver/60";
+                  return (
+                    <div
+                      key={role}
+                      className={`p-1.5 rounded-lg border ${tone}`}
+                      title={assessment.justification}
+                    >
+                      <div className="text-[8px] font-bold">{role === "SUPPORT" ? "SUP" : role === "JUNGLE" ? "JGL" : role}</div>
+                      <div className="text-[11px] font-black tabular-nums">{assessment.flexScore}</div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
             {/* Strategic Attributes Matrix */}
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3.5">
+            {details && (
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3.5">
+                <h3 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5" />
+                  Estadísticas Base (Riot Data Dragon)
+                </h3>
+
+                <div className="space-y-3 font-mono text-[9px] text-lo-silver">
+                  <div className="space-y-1">
+                    <div className="flex justify-between items-center text-[10px]">
+                      <span>Vida Base</span>
+                      <span className="text-lo-beige font-bold">{details.stats.baseHp} HP</span>
+                    </div>
+                    <div className="h-1.5 bg-lo-deep rounded-full overflow-hidden border border-white/5">
+                      <div
+                        className="h-full bg-green-500 rounded-full"
+                        style={{ width: `${getStatPercent(details.stats.baseHp, statMax.hp)}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-[10px]">
+                        <span className="flex items-center gap-1">
+                          <Shield className="w-3 h-3 text-lo-blue" /> Armadura
+                        </span>
+                        <span className="font-bold text-lo-beige">{details.stats.baseArmor}</span>
+                      </div>
+                      <div className="h-1 bg-lo-deep rounded-full overflow-hidden border border-white/5">
+                        <div
+                          className="h-full bg-lo-blue rounded-full"
+                          style={{ width: `${getStatPercent(details.stats.baseArmor, statMax.armor)}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-[10px]">
+                        <span className="flex items-center gap-1">
+                          <Shield className="w-3 h-3 text-purple-400" /> Resistencia Mágica
+                        </span>
+                        <span className="font-bold text-lo-beige">{details.stats.baseMr}</span>
+                      </div>
+                      <div className="h-1 bg-lo-deep rounded-full overflow-hidden border border-white/5">
+                        <div
+                          className="h-full bg-purple-500 rounded-full"
+                          style={{ width: `${getStatPercent(details.stats.baseMr, statMax.mr)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex justify-between items-center text-[10px]">
+                      <span>Rango de Ataque</span>
+                      <span className="text-lo-gold font-bold">{details.stats.attackRange}</span>
+                    </div>
+                    <div className="h-1.5 bg-lo-deep rounded-full overflow-hidden border border-white/5">
+                      <div
+                        className="h-full bg-lo-gold rounded-full"
+                        style={{ width: `${getStatPercent(details.stats.attackRange, statMax.attackRange)}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1 font-mono">
+                    <span>Recurso</span>
+                    <span className="px-2 py-0.5 rounded font-black uppercase text-[8px] tracking-widest bg-white/10 text-lo-beige border border-white/10">
+                      {details.stats.resourceType === "Mana" ? "Maná" : details.stats.resourceType === "Energy" ? "Energía" : details.stats.resourceType}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Mechanical Interactions Overview (computed from real kit engine) */}
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-4">
               <h3 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
-                <TrendingUp className="w-3.5 h-3.5" />
-                Estadísticas Base & Escalado
+                <Trophy className="w-3.5 h-3.5" />
+                Interacciones Mecánicas Verificadas (Motor Interno)
               </h3>
-              
-              <div className="space-y-3 font-mono text-[9px] text-lo-silver">
-                {/* HP */}
-                <div className="space-y-1">
-                  <div className="flex justify-between items-center text-[10px]">
-                    <span>Vida Base</span>
-                    <span className="text-lo-beige font-bold">{details.stats.baseHp} HP</span>
+
+              <div className="space-y-3 text-[10px]">
+                <div>
+                  <div className="text-lo-gold font-bold font-mono tracking-wider uppercase mb-1.5 text-[8.5px]">
+                    Sinergias Destacadas:
                   </div>
-                  <div className="h-1.5 bg-lo-deep rounded-full overflow-hidden border border-white/5">
-                    <div 
-                      className="h-full bg-green-500 rounded-full" 
-                      style={{ width: `${getStatPercent(details.stats.baseHp, statMax.hp)}%` }}
-                    />
+                  <div className="flex flex-wrap gap-2">
+                    {mechanicalOverview.synergies.length > 0 ? (
+                      mechanicalOverview.synergies.map(({ champ, description }) => (
+                        <div
+                          key={champ.id}
+                          title={description}
+                          className="flex items-center gap-1 bg-white/5 border border-white/10 p-1.5 rounded-lg pr-2 text-[9px] text-lo-silver"
+                        >
+                          <img src={getChampIconUrl(champ.id)} className="w-4 h-4 rounded-md object-cover" alt="" />
+                          <span>{champ.name}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <span className="text-lo-silver/60 italic">Sinergia versátil estándar con múltiples composiciones.</span>
+                    )}
                   </div>
                 </div>
 
-                {/* Armor & MR grid */}
-                <div className="grid grid-cols-2 gap-3 pt-1">
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-[10px]">
-                      <span className="flex items-center gap-1">
-                        <Shield className="w-3 h-3 text-lo-blue" /> Armadura
-                      </span>
-                      <span className="font-bold text-lo-beige">{details.stats.baseArmor}</span>
-                    </div>
-                    <div className="h-1 bg-lo-deep rounded-full overflow-hidden border border-white/5">
-                      <div 
-                        className="h-full bg-lo-blue rounded-full" 
-                        style={{ width: `${getStatPercent(details.stats.baseArmor, statMax.armor)}%` }}
-                      />
-                    </div>
+                <div>
+                  <div className="text-green-400 font-bold font-mono tracking-wider uppercase mb-1.5 text-[8.5px]">
+                    Ventaja Mecánica Sobre:
                   </div>
-                  
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-[10px]">
-                      <span className="flex items-center gap-1">
-                        <Shield className="w-3 h-3 text-purple-400" /> Resistencia Mágica
-                      </span>
-                      <span className="font-bold text-lo-beige">{details.stats.baseMr}</span>
-                    </div>
-                    <div className="h-1 bg-lo-deep rounded-full overflow-hidden border border-white/5">
-                      <div 
-                        className="h-full bg-purple-500 rounded-full" 
-                        style={{ width: `${getStatPercent(details.stats.baseMr, statMax.mr)}%` }}
-                      />
-                    </div>
+                  <div className="flex flex-wrap gap-2">
+                    {mechanicalOverview.counters.length > 0 ? (
+                      mechanicalOverview.counters.map(({ champ, description }) => (
+                        <div
+                          key={champ.id}
+                          title={description}
+                          className="flex items-center gap-1 bg-green-500/5 border border-green-500/20 p-1.5 rounded-lg pr-2 text-[9px] text-green-300"
+                        >
+                          <img src={getChampIconUrl(champ.id)} className="w-4 h-4 rounded-md object-cover" alt="" />
+                          <span>{champ.name}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <span className="text-lo-silver/60 italic">Sin anulaciones duras exclusivas; depende de ejecución en carril.</span>
+                    )}
                   </div>
                 </div>
 
-                {/* Attack Range */}
-                <div className="space-y-1.5 pt-1">
-                  <div className="flex justify-between items-center text-[10px]">
-                    <span>Rango de Ataque</span>
-                    <span className="text-lo-gold font-bold">{details.stats.attackRange}</span>
+                <div>
+                  <div className="text-lo-red font-bold font-mono tracking-wider uppercase mb-1.5 text-[8.5px]">
+                    Amenazas Mecánicas Clave:
                   </div>
-                  <div className="h-1.5 bg-lo-deep rounded-full overflow-hidden border border-white/5">
-                    <div 
-                      className="h-full bg-lo-gold rounded-full" 
-                      style={{ width: `${getStatPercent(details.stats.attackRange, statMax.attackRange)}%` }}
-                    />
+                  <div className="flex flex-wrap gap-2">
+                    {mechanicalOverview.threats.length > 0 ? (
+                      mechanicalOverview.threats.map(({ champ, description }) => (
+                        <div
+                          key={champ.id}
+                          title={description}
+                          className="flex items-center gap-1 bg-red-500/5 border border-red-500/20 p-1.5 rounded-lg pr-2 text-[9px] text-red-300"
+                        >
+                          <img src={getChampIconUrl(champ.id)} className="w-4 h-4 rounded-md object-cover" alt="" />
+                          <span>{champ.name}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <span className="text-lo-silver/60 italic">Perfil estable frente a herramientas de interrupción comunes.</span>
+                    )}
                   </div>
-                </div>
-
-                {/* Resource Type */}
-                <div className="flex items-center justify-between pt-1 font-mono">
-                  <span>Recurso</span>
-                  <span className={`px-2 py-0.5 rounded font-black uppercase text-[8px] tracking-widest ${details.stats.resourceType === "Mana" ? "bg-lo-blue/20 text-[#00a3db] border border-lo-blue/20" : details.stats.resourceType === "Energy" ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/20" : "bg-neutral-800 text-neutral-400 border border-neutral-700"}`}>
-                    {details.stats.resourceType === "Mana" ? "Maná" : details.stats.resourceType === "Energy" ? "Energía" : details.stats.resourceType}
-                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Tactical drafting correlations */}
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-4">
-              <h3 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
-                <Trophy className="w-3.5 h-3.5" />
-                Relaciones Estratégicas en Draft
-              </h3>
-              
-              <div className="space-y-3 text-[10px]">
-                {/* Synergies */}
-                <div>
-                  <div className="text-lo-gold font-bold font-mono tracking-wider uppercase mb-1.5 text-[8.5px]">Sinergia Directa:</div>
-                  <div className="flex flex-wrap gap-2">
-                    {details.synergizesWith.map((c) => {
-                      const found = allChampions.find((item) => item.id === c);
-                      return found ? (
-                        <div key={c} className="flex items-center gap-1 bg-white/5 border border-white/10 p-1.5 rounded-lg pr-2 text-[9px] text-lo-silver hover:border-lo-gold/30 transition-all">
-                          <img src={getChampIconUrl(found.id)} className="w-4 h-4 rounded-md object-cover" alt="" />
-                          <span>{found.name}</span>
-                        </div>
-                      ) : null;
-                    })}
-                  </div>
-                </div>
-
-                {/* Strong Against */}
-                <div>
-                  <div className="text-green-400 font-bold font-mono tracking-wider uppercase mb-1.5 text-[8.5px]">Ventaja Táctica / Counter Sobre:</div>
-                  <div className="flex flex-wrap gap-2">
-                    {details.counters.map((c) => {
-                      const found = allChampions.find((item) => item.id === c);
-                      return found ? (
-                        <div key={c} className="flex items-center gap-1 bg-green-500/5 border border-green-500/20 p-1.5 rounded-lg pr-2 text-[9px] text-green-300 hover:border-green-400 transition-all">
-                          <img src={getChampIconUrl(found.id)} className="w-4 h-4 rounded-md object-cover" alt="" />
-                          <span>{found.name}</span>
-                        </div>
-                      ) : null;
-                    })}
-                  </div>
-                </div>
-
-                {/* Countered By */}
-                <div>
-                  <div className="text-lo-red font-bold font-mono tracking-wider uppercase mb-1.5 text-[8.5px]">Vulnerable Frente a / Amenazas:</div>
-                  <div className="flex flex-wrap gap-2">
-                    {details.counteredBy.map((c) => {
-                      const found = allChampions.find((item) => item.id === c);
-                      return found ? (
-                        <div key={c} className="flex items-center gap-1 bg-red-500/5 border border-red-500/20 p-1.5 rounded-lg pr-2 text-[9px] text-red-300 hover:border-red-400 transition-all">
-                          <img src={getChampIconUrl(found.id)} className="w-4 h-4 rounded-md object-cover" alt="" />
-                          <span>{found.name}</span>
-                        </div>
-                      ) : null;
-                    })}
-                  </div>
-                </div>
+            {/* Data Provenance Transparency */}
+            <div className="bg-black/30 border border-white/10 rounded-2xl p-3.5 space-y-1.5 text-[10px] font-mono">
+              <div className="flex items-center gap-1.5 text-cyan-300 font-bold uppercase text-[9px]">
+                <Database className="w-3.5 h-3.5" />
+                Procedencia de Conocimiento
               </div>
+              <p className="text-lo-silver/80">• Datos oficiales: {provenance.layers.officialData.source} (v{provenance.layers.officialData.patch})</p>
+              <p className="text-lo-silver/80">• Cobertura mecánica: {provenance.layers.mechanicalProfiles.coveredCount}/{provenance.layers.mechanicalProfiles.totalCount} campeones</p>
+              <p className="text-amber-300/80">• Estadísticas externas (WR/PR/BR): No disponibles (cero métricas simuladas).</p>
             </div>
           </div>
 
           {/* Column B: Abilities description detail cards & Mastery tips (Lg Space 7) */}
           <div className="col-span-1 lg:col-span-7 space-y-6">
-            
-            {/* Ability Grid Stack */}
-            <div className="bg-white/5 border border-white/15 rounded-3xl p-5 space-y-4">
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5 border-b border-white/5 pb-2">
-                <Brain className="w-4 h-4 text-lo-gold" />
-                Habilidades & Mecánicas del Kit
-              </h3>
-              
-              <div className="space-y-3.5">
-                {/* Passive */}
-                <div className="bg-white/5 hover:bg-white/10 p-3 rounded-2xl border border-white/5 transition-all flex gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-indigo-950 flex items-center justify-center border border-indigo-400/30 text-indigo-400 font-mono text-[10px] uppercase font-black shrink-0">
-                    P
-                  </div>
-                  <div className="min-w-0">
-                    <h5 className="text-[10px] font-bold uppercase text-lo-gold">{details.abilities.passive.name}</h5>
-                    <p className="text-[9px] leading-relaxed text-lo-silver/80 mt-0.5">{details.abilities.passive.description}</p>
-                  </div>
-                </div>
-
-                {/* Q */}
-                <div className="bg-white/5 hover:bg-white/10 p-3 rounded-2xl border border-white/5 transition-all flex gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-orange-950 flex items-center justify-center border border-orange-400/30 text-orange-400 font-mono text-[10px] uppercase font-black shrink-0">
-                    Q
-                  </div>
-                  <div className="min-w-0">
-                    <h5 className="text-[10px] font-bold uppercase text-lo-gold">{details.abilities.q.name}</h5>
-                    <p className="text-[9px] leading-relaxed text-lo-silver/80 mt-0.5">{details.abilities.q.description}</p>
-                  </div>
-                </div>
-
-                {/* W */}
-                <div className="bg-white/5 hover:bg-white/10 p-3 rounded-2xl border border-white/5 transition-all flex gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-950 flex items-center justify-center border border-emerald-400/30 text-emerald-400 font-mono text-[10px] uppercase font-black shrink-0">
-                    W
-                  </div>
-                  <div className="min-w-0">
-                    <h5 className="text-[10px] font-bold uppercase text-lo-gold">{details.abilities.w.name}</h5>
-                    <p className="text-[9px] leading-relaxed text-lo-silver/80 mt-0.5">{details.abilities.w.description}</p>
-                  </div>
-                </div>
-
-                {/* E */}
-                <div className="bg-white/5 hover:bg-white/10 p-3 rounded-2xl border border-white/5 transition-all flex gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-cyan-950 flex items-center justify-center border border-cyan-400/30 text-cyan-400 font-mono text-[10px] uppercase font-black shrink-0">
-                    E
-                  </div>
-                  <div className="min-w-0">
-                    <h5 className="text-[10px] font-bold uppercase text-lo-gold">{details.abilities.e.name}</h5>
-                    <p className="text-[9px] leading-relaxed text-lo-silver/80 mt-0.5">{details.abilities.e.description}</p>
-                  </div>
-                </div>
-
-                {/* Ultimate */}
-                <div className="bg-lo-gold/5 hover:bg-lo-gold/10 p-3.5 rounded-2xl border border-lo-gold/20 transition-all flex gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-yellow-950 flex items-center justify-center border border-lo-gold/40 text-lo-gold font-mono text-[10px] uppercase font-black shrink-0 shadow-[0_0_10px_rgba(200,170,110,0.2)]">
-                    R
-                  </div>
-                  <div className="min-w-0">
-                    <h5 className="text-[10px] font-black uppercase text-lo-gold">{details.abilities.r.name}</h5>
-                    <p className="text-[9px] leading-relaxed text-lo-silver/80 mt-0.5">{details.abilities.r.description}</p>
-                  </div>
-                </div>
+            {!details ? (
+              <div className="bg-white/5 border border-white/10 rounded-3xl p-10 text-center font-mono text-xs text-lo-gold animate-pulse">
+                Cargando detalles del kit e interacciones...
               </div>
-            </div>
+            ) : (
+              <>
+                <div className="bg-white/5 border border-white/15 rounded-3xl p-5 space-y-4">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5 border-b border-white/5 pb-2">
+                    <Brain className="w-4 h-4 text-lo-gold" />
+                    Habilidades & Mecánicas del Kit
+                  </h3>
 
-            {/* Coach Mastery Directives */}
-            <div className="bg-lo-border border border-lo-gold/30 rounded-3xl p-5 space-y-4">
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
-                <Info className="w-4 h-4 text-lo-gold" />
-                Consejos Clave del Coach Táctico
-              </h3>
-              <ul className="space-y-3 font-serif">
-                {details.masteryTips.map((tip, i) => (
-                  <li key={i} className="text-xs text-lo-silver flex gap-3.5 leading-relaxed">
-                    <div className="w-5 h-5 rounded-full bg-lo-gold/10 border border-lo-gold/30 text-lo-gold text-[9.3px] font-mono flex items-center justify-center font-bold shrink-0">
-                      {i + 1}
-                    </div>
-                    <span className="italic">{tip}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+                  <div className="space-y-3.5">
+                    {[
+                      { key: "P", badge: "bg-indigo-950 border-indigo-400/30 text-indigo-400", data: details.abilities.passive },
+                      { key: "Q", badge: "bg-orange-950 border-orange-400/30 text-orange-400", data: details.abilities.q },
+                      { key: "W", badge: "bg-emerald-950 border-emerald-400/30 text-emerald-400", data: details.abilities.w },
+                      { key: "E", badge: "bg-cyan-950 border-cyan-400/30 text-cyan-400", data: details.abilities.e },
+                      { key: "R", badge: "bg-yellow-950 border-lo-gold/40 text-lo-gold", data: details.abilities.r },
+                    ].map((ab) => (
+                      <div key={ab.key} className="bg-white/5 hover:bg-white/10 p-3 rounded-2xl border border-white/5 transition-all flex gap-3">
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center border font-mono text-[10px] uppercase font-black shrink-0 ${ab.badge}`}>
+                          {ab.key}
+                        </div>
+                        <div className="min-w-0">
+                          <h5 className="text-[10px] font-bold uppercase text-lo-gold">{ab.data.name}</h5>
+                          <p className="text-[9px] leading-relaxed text-lo-silver/80 mt-0.5">{ab.data.description}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
 
-            {/* Draft lock in option directly from details codex */}
-            {canDraft && onSelectAsDraft && (
-              <div className="pt-2">
-                <button
-                  onClick={() => {
-                    onSelectAsDraft(champion);
-                    onClose();
-                  }}
-                  className="w-full py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.25em] text-xs rounded-2xl hover:bg-white hover:scale-[1.01] active:scale-95 transition-all shadow-[0_0_30px_rgba(200,170,110,0.25)] flex items-center justify-center gap-2.5"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  Confirmar {champion.name} en el Tablero
-                </button>
-              </div>
+                <div className="bg-lo-border border border-lo-gold/30 rounded-3xl p-5 space-y-4">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
+                    <Info className="w-4 h-4 text-lo-gold" />
+                    Consejos Clave del Motor Estratégico
+                  </h3>
+                  <ul className="space-y-3 font-serif">
+                    {details.masteryTips.map((tip, i) => (
+                      <li key={i} className="text-xs text-lo-silver flex gap-3.5 leading-relaxed">
+                        <div className="w-5 h-5 rounded-full bg-lo-gold/10 border border-lo-gold/30 text-lo-gold text-[9.3px] font-mono flex items-center justify-center font-bold shrink-0">
+                          {i + 1}
+                        </div>
+                        <span className="italic">{tip}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {canDraft && onSelectAsDraft && (
+                  <div className="pt-2">
+                    <button
+                      onClick={() => {
+                        onSelectAsDraft(champion);
+                        onClose();
+                      }}
+                      className="w-full py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.25em] text-xs rounded-2xl hover:bg-white hover:scale-[1.01] active:scale-95 transition-all shadow-[0_0_30px_rgba(200,170,110,0.25)] flex items-center justify-center gap-2.5"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      Confirmar {champion.name} en el Tablero
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

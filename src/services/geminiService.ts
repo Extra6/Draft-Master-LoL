@@ -1,14 +1,40 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Capa 4 — Cliente de Inteligencia Mixta (IA Opcional + Fallback Autónomo 100%).
+ * Nunca bloquea ni falla ante desconexión, rate limit, timeout o salida inválida de Gemini:
+ * el Motor Determinista Autónomo (Capas 1–3) garantiza continuidad total end-to-end.
  */
 
-import { DraftState, DraftEvaluation, Champion, CompositionAnalysis, Role, UserSettings, Side, BuilderRecommendation } from '../types';
-import { ensureScenarioConsistency } from '../utils/scenarioValidationEngine';
+import {
+  DraftState,
+  DraftEvaluation,
+  Champion,
+  CompositionAnalysis,
+  Role,
+  UserSettings,
+  Side,
+  BuilderRecommendation,
+  DebateResponse,
+  DraftLearningSummary,
+  DraftDecisionHistoryItem,
+} from '../types';
+import { computeOverallValue, AnalysisOrigin } from '../types/draftEvidence';
+import { ensureScenarioConsistency, validateCandidateMatchupExplanation } from '../utils/scenarioValidationEngine';
+import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
+import {
+  evaluateDraftDeterministic,
+  evaluateBanDeterministic,
+  getBuilderRecommendationsDeterministic,
+  analyzeCompositionDeterministic,
+  simulateAiTurnDeterministic,
+  generateScenarioDeterministic,
+  handleDebateDeterministic,
+  generateDraftLearningSummaryDeterministic,
+} from '../engines/autonomousDraftEngine';
+import { buildStrategicReasoning, buildDecisionTraceability } from '../engines/strategicReasoningEngine';
 
-/**
- * Currently active Google Gemini models for the Strategic Engine.
- */
 export const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
 export const FALLBACK_GEMINI_MODEL = 'gemini-3.1-flash-lite';
 export const SUPPORTED_GEMINI_MODELS = [PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL] as const;
@@ -16,91 +42,148 @@ export const SUPPORTED_GEMINI_MODELS = [PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MO
 export const PRIMARY_MODEL = PRIMARY_GEMINI_MODEL;
 export const FALLBACK_MODEL = FALLBACK_GEMINI_MODEL;
 
-// Helper to make POST requests to our secure server-side Gemini endpoints
-async function callServerApi(endpoint: string, bodyObj: any): Promise<any> {
-  const response = await fetch(`/api/gemini/${endpoint}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(bodyObj),
-  });
+const OFFLINE_MODE_STORAGE_KEY = 'draftmaster_autonomous_offline_mode_v1';
+const CLIENT_API_TIMEOUT_MS = 14000;
 
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Server API returned error: ${response.status} - ${errText}`);
+export function isAutonomousOfflineMode(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    return window.localStorage.getItem(OFFLINE_MODE_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setAutonomousOfflineMode(enabled: boolean): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(OFFLINE_MODE_STORAGE_KEY, enabled ? 'true' : 'false');
+    }
+  } catch {
+    // ignore storage limits
+  }
+}
+
+function getTakenChampionIds(state: DraftState): Set<string> {
+  const taken = new Set<string>();
+  (state?.bluePicks || []).forEach(p => { if (p?.championId) taken.add(p.championId.toLowerCase()); });
+  (state?.redPicks || []).forEach(p => { if (p?.championId) taken.add(p.championId.toLowerCase()); });
+  (state?.blueBans || []).forEach(b => { if (b) taken.add(b.toLowerCase()); });
+  (state?.redBans || []).forEach(b => { if (b) taken.add(b.toLowerCase()); });
+  return taken;
+}
+
+function isValidRosterId(champId: string, allChampions?: Champion[]): boolean {
+  const lower = (champId || '').toLowerCase();
+  if (!lower) return false;
+  const list = allChampions && allChampions.length > 0 ? allChampions : OFFICIAL_173_CHAMPIONS;
+  return list.some(c => c.id.toLowerCase() === lower || c.name.toLowerCase() === lower);
+}
+
+async function callServerApi(endpoint: string, bodyObj: any): Promise<any> {
+  if (isAutonomousOfflineMode()) {
+    throw new Error('AUTONOMOUS_OFFLINE_MODE_ENABLED');
   }
 
-  return response.json();
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), CLIENT_API_TIMEOUT_MS) : null;
+
+  try {
+    const response = await fetch(`/api/gemini/${endpoint}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(bodyObj),
+      signal: controller?.signal,
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Server API returned error: ${response.status} - ${errText}`);
+    }
+
+    return await response.json();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /**
- * Sends entire current draft state to the server to perform rich composition analysis
+ * Analiza la composición actual (IA opcional + motor determinista autónomo).
  */
 export async function analyzeComposition(state: DraftState, scenario?: any): Promise<CompositionAnalysis | null> {
   try {
-    return await callServerApi('analyzeComposition', { state, scenario });
-  } catch (error) {
-    console.error('Client composition analysis failed, using fallback:', error);
+    const res = await callServerApi('analyzeComposition', { state, scenario });
+    if (!res || !res.blueTeam || !res.redTeam || typeof res.overallVerdict !== 'string') {
+      throw new Error('Invalid composition analysis payload');
+    }
+    const fallbackComp = analyzeCompositionDeterministic(state);
     return {
-      blueTeam: { synergy: "Engine Disconnected", strengths: ["Analysis Unavailable"], weaknesses: ["Check connection"], archetype: "Offline" },
-      redTeam: { synergy: "Engine Disconnected", strengths: ["Analysis Unavailable"], weaknesses: ["Check connection"], archetype: "Offline" },
-      overallVerdict: "The Strategic Engine encountered a connection error. Please proceed with manual draft."
+      ...fallbackComp,
+      ...res,
+      analysisOrigin: (res.analysisOrigin as AnalysisOrigin) || 'AI_ENHANCED',
     };
+  } catch {
+    return analyzeCompositionDeterministic(state);
   }
 }
 
 /**
- * Simulates a professional AI draft pick or ban based on current state
+ * Simula turno de pick/ban de la IA rival o aliada.
  */
 export async function simulateAiTurn(
-  state: DraftState, 
-  allChampions: Champion[], 
-  scenario?: any, 
+  state: DraftState,
+  allChampions: Champion[],
+  scenario?: any,
   settings?: UserSettings
 ): Promise<{ championId: string; intendedRole?: Role }> {
+  const taken = getTakenChampionIds(state);
   try {
-    return await callServerApi('simulateAiTurn', { state, allChampions, scenario, settings });
-  } catch (error) {
-    console.error('Client simulateAiTurn failed, falling back to first available champion:', error);
-    // client-side fail-safe fallback
-    const allTaken = [
-      ...state.bluePicks.map(p => p.championId),
-      ...state.redPicks.map(p => p.championId),
-      ...state.blueBans,
-      ...state.redBans
-    ].filter((id): id is string => !!id);
-    const available = allChampions.filter(c => !allTaken.includes(c.id));
-    return { championId: available[0]?.id || 'Garen' };
+    const res = await callServerApi('simulateAiTurn', { state, allChampions, scenario, settings });
+    if (
+      res &&
+      typeof res.championId === 'string' &&
+      isValidRosterId(res.championId, allChampions) &&
+      !taken.has(res.championId.toLowerCase())
+    ) {
+      return res;
+    }
+    throw new Error('Invalid or duplicate AI turn champion');
+  } catch {
+    return simulateAiTurnDeterministic(state, allChampions, settings);
   }
 }
 
 /**
- * Submits player ban to server for strategic rating and tip generation
+ * Evalúa un ban táctico en su turno exacto sin sesgo posterior.
  */
 export async function evaluateBan(
   state: DraftState,
   bannedChamp: string,
-  allChampions: Champion[]
+  allChampions: Champion[],
+  settings?: UserSettings
 ): Promise<DraftEvaluation> {
   try {
-    return await callServerApi('evaluateBan', { state, bannedChamp, allChampions });
-  } catch (error) {
-    console.error('Client evaluateBan failed:', error);
+    const res = await callServerApi('evaluateBan', { state, bannedChamp, allChampions, settings });
+    if (!res || res.isUnavailable || typeof res.score !== 'number' || res.score <= 0) {
+      throw new Error('Ban evaluation unavailable or invalid');
+    }
+    const det = evaluateBanDeterministic(state, bannedChamp, allChampions, settings);
     return {
-      score: 0,
-      isUnavailable: true,
-      explanation: "[Live AI Evaluation Unavailable] Ban recorded. Tactical reasoning engine is currently unreachable. You may proceed with the draft.",
-      pros: ["Ban recorded"],
-      cons: ["Live AI review unavailable offline"],
-      alternativeSuggestions: [],
-      tacticalTips: []
+      ...det,
+      ...res,
+      isUnavailable: false,
+      decisionTrace: res.decisionTrace || det.decisionTrace,
+      analysisOrigin: (res.analysisOrigin as AnalysisOrigin) || 'AI_ENHANCED',
     };
+  } catch {
+    return evaluateBanDeterministic(state, bannedChamp, allChampions, settings);
   }
 }
 
 /**
- * Asks server-side AI for builder recommendations based on the target role/slot
+ * Sugerencias estratégicas de picks o bans para el slot activo.
  */
 export async function getBuilderRecommendations(
   state: DraftState,
@@ -114,20 +197,86 @@ export async function getBuilderRecommendations(
     targetEnemyChampionId?: string;
     targetEnemyRole?: Role;
   }
-): Promise<{ recommendations: BuilderRecommendation[]; isUnavailable?: boolean }> {
+): Promise<{ recommendations: BuilderRecommendation[]; isUnavailable?: boolean; analysisOrigin?: AnalysisOrigin }> {
+  const taken = getTakenChampionIds(state);
+  const side = targetSide || state.playerSide || 'BLUE';
+  const enemyPicks = (side === 'BLUE' ? state.redPicks : state.bluePicks || [])
+    .filter(p => Boolean(p?.championId && p?.role))
+    .map(p => ({ championId: p.championId!, role: p.role! }));
+
+  const detBaseline = getBuilderRecommendationsDeterministic(
+    state,
+    targetSlot,
+    allChampions,
+    settings,
+    targetSide,
+    scenarioContext
+  );
+  const detRecMap = new Map<string, BuilderRecommendation>();
+  for (const d of detBaseline.recommendations) {
+    if (d?.championId) detRecMap.set(d.championId.toLowerCase(), d);
+  }
+
   try {
-    return await callServerApi('getBuilderRecommendations', { state, targetSlot, allChampions, settings, targetSide, scenarioContext });
-  } catch (error) {
-    console.error('Client getBuilderRecommendations failed:', error);
+    const res = await callServerApi('getBuilderRecommendations', {
+      state,
+      targetSlot,
+      allChampions,
+      settings,
+      targetSide,
+      scenarioContext,
+    });
+
+    if (res && Array.isArray(res.recommendations)) {
+      const valid = res.recommendations
+        .filter((rec: BuilderRecommendation) => {
+          if (!rec || !rec.championId) return false;
+          if (!isValidRosterId(rec.championId, allChampions)) return false;
+          if (taken.has(rec.championId.toLowerCase())) return false;
+          if (targetSlot !== 'BAN') {
+            const check = validateCandidateMatchupExplanation(rec, targetSlot, enemyPicks);
+            if (!check.isValid) return false;
+          }
+          return true;
+        })
+        .map((rec: BuilderRecommendation) => {
+          const detMatch = detRecMap.get(rec.championId.toLowerCase());
+          return {
+            ...detMatch,
+            ...rec,
+            overallScore: typeof rec.overallScore === 'number' ? rec.overallScore : detMatch?.overallScore,
+            deltaLane: typeof rec.deltaLane === 'number' ? rec.deltaLane : detMatch?.deltaLane,
+            deltaComp: typeof rec.deltaComp === 'number' ? rec.deltaComp : detMatch?.deltaComp,
+            deltaOverall: typeof rec.deltaOverall === 'number' ? rec.deltaOverall : detMatch?.deltaOverall,
+            resolvedNeeds: rec.resolvedNeeds || detMatch?.resolvedNeeds,
+            unresolvedWeaknesses: rec.unresolvedWeaknesses || detMatch?.unresolvedWeaknesses,
+            enemyResponseRisk: rec.enemyResponseRisk || detMatch?.enemyResponseRisk,
+            timingCost: rec.timingCost || detMatch?.timingCost,
+            marginalTradeOff: rec.marginalTradeOff || detMatch?.marginalTradeOff,
+            equivalenceNote: rec.equivalenceNote || detMatch?.equivalenceNote,
+          };
+        });
+
+      if (valid.length >= 2) {
+        return {
+          recommendations: valid,
+          isUnavailable: false,
+          analysisOrigin: (res.analysisOrigin as AnalysisOrigin) || 'AI_ENHANCED',
+        };
+      }
+    }
+    throw new Error('Recommendations empty or rejected by integrity check');
+  } catch {
     return {
-      recommendations: [],
-      isUnavailable: true
+      recommendations: detBaseline.recommendations,
+      isUnavailable: false,
+      analysisOrigin: detBaseline.analysisOrigin,
     };
   }
 }
 
 /**
- * Sends a newly locked-in champion to the server for a full review against the current draft
+ * Evalúa una selección en su doble dimensión (Línea + Composición) con trazabilidad completa.
  */
 export async function evaluateDraft(
   state: DraftState,
@@ -138,36 +287,71 @@ export async function evaluateDraft(
   settings?: UserSettings
 ): Promise<DraftEvaluation> {
   if (typeof goal === 'string' && goal.length > 500) {
-    console.warn(`[Client evaluateDraft] Goal validation failed: exceeds 500 characters (${goal.length}). Aborting request.`);
-    return {
-      score: 0,
-      isUnavailable: true,
-      explanation: `[Validación de Objetivo] El objetivo estratégico supera el límite permitido de 500 caracteres (longitud actual: ${goal.length}). Por favor, reduzca la longitud del objetivo para continuar.`,
-      pros: [],
-      cons: ["El objetivo configurado excede los 500 caracteres"],
-      alternativeSuggestions: [],
-      tacticalTips: ["Reduzca la longitud del objetivo a menos de 500 caracteres antes de evaluar."]
-    };
+    return evaluateDraftDeterministic(state, selectedChamp, role, goal, allChampions, settings);
   }
 
+  const deterministicBaseline = evaluateDraftDeterministic(
+    state,
+    selectedChamp,
+    role,
+    goal,
+    allChampions,
+    settings
+  );
+
   try {
-    return await callServerApi('evaluateDraft', { state, selectedChamp, role, goal, allChampions, settings });
-  } catch (error) {
-    console.error('Client evaluateDraft failed:', error);
+    const res = await callServerApi('evaluateDraft', {
+      state,
+      selectedChamp,
+      role,
+      goal,
+      allChampions,
+      settings,
+    });
+
+    if (!res || res.isUnavailable || typeof res.laneValue !== 'number' || typeof res.compositionValue !== 'number') {
+      throw new Error('Evaluation payload incomplete or unavailable');
+    }
+
+    const overall = computeOverallValue(res.laneValue, res.compositionValue);
+    const evPkg = res.evidencePackage || deterministicBaseline.evidencePackage;
+    const strategicReasoning =
+      res.strategicReasoning ||
+      (evPkg ? buildStrategicReasoning(evPkg, goal) : deterministicBaseline.strategicReasoning);
+    const decisionTrace =
+      res.decisionTrace ||
+      (evPkg ? buildDecisionTraceability(evPkg) : deterministicBaseline.decisionTrace);
+
     return {
-      score: 0,
-      isUnavailable: true,
-      explanation: "[Live AI Evaluation Unavailable] Selection recorded. Tactical reasoning engine is currently unreachable. You may proceed to the next draft phase.",
-      pros: ["Champion locked in successfully"],
-      cons: ["Live AI tactical review unavailable offline"],
-      alternativeSuggestions: [],
-      tacticalTips: []
+      ...deterministicBaseline,
+      ...res,
+      score: overall,
+      overallValue: overall,
+      isUnavailable: false,
+      evidencePackage: evPkg,
+      strategicReasoning,
+      decisionTrace,
+      blindPickBreakdown:
+        res.blindPickBreakdown ||
+        evPkg?.laneEvidence?.blindPickBreakdown ||
+        deterministicBaseline.blindPickBreakdown,
+      teamStrategicState:
+        res.teamStrategicState ||
+        evPkg?.teamStrategicState ||
+        deterministicBaseline.teamStrategicState,
+      pickEvolutionDelta:
+        res.pickEvolutionDelta ||
+        evPkg?.pickEvolutionDelta ||
+        deterministicBaseline.pickEvolutionDelta,
+      analysisOrigin: (res.analysisOrigin as AnalysisOrigin) || 'AI_ENHANCED',
     };
+  } catch {
+    return deterministicBaseline;
   }
 }
 
 /**
- * Creates dynamic LoL drafting scenario challenges on the server
+ * Genera un escenario táctico consistente y validado.
  */
 export async function generateScenario(
   allChampions: Champion[],
@@ -176,82 +360,78 @@ export async function generateScenario(
   phase?: 'EARLY' | 'MID' | 'LATE' | 'RANDOM'
 ): Promise<any> {
   try {
-    const raw = await callServerApi('generateScenario', { allChampions, playerSide, decisionType, phase });
-    return ensureScenarioConsistency(raw, allChampions);
-  } catch (error) {
-    console.error('Client generateScenario failed, using default offline challenge:', error);
-    const fallback: any = {
-      id: "fallback-1",
-      archetype: "anti-dive",
-      title: "Tactical Response: Anti-Dive Composition",
-      description: "The enemy has drafted a powerful hard-engage frontline. You need to secure a pick that can survive or disrupt their dive.",
-      draftComplexity: {
-        decisionClarity: "HIGH_TRADE_OFFS",
-        synergyProfile: "OBVIOUS_COMBO",
-        tacticalDilemma: "Counter enemy engage without compromising team damage balance"
-      },
-      goal: "Counter the enemy's Vi/Alistar engage while maintaining team synergy.",
-      decisionType: "PICK",
-      initialState: {
-        bluePicks: [
-          { championId: "Aatrox", role: "TOP" },
-          { championId: "Jinx", role: "ADC" },
-          { championId: "Thresh", role: "SUPPORT" }
-        ],
-        redPicks: [
-          { championId: "Vi", role: "JUNGLE" },
-          { championId: "Alistar", role: "SUPPORT" },
-          { championId: "Ahri", role: "MID" }
-        ],
-        blueBans: ["Draven", "Leona", "Zac", "Yasuo", "Yone"],
-        redBans: ["Caitlyn", "Lulu", "Nautilus", "Maokai", "KSante"],
-        currentTurn: "BLUE"
-      }
+    const raw = await callServerApi('generateScenario', {
+      allChampions,
+      playerSide,
+      decisionType,
+      phase,
+    });
+    const checked = ensureScenarioConsistency(raw, allChampions);
+    return {
+      ...checked,
+      analysisOrigin: raw?.analysisOrigin || 'AI_ENHANCED',
     };
-    return ensureScenarioConsistency(fallback, allChampions);
+  } catch {
+    const localScenario = generateScenarioDeterministic(
+      allChampions,
+      playerSide,
+      decisionType,
+      phase
+    );
+    return {
+      ...localScenario,
+      analysisOrigin: 'INTERNAL_ENGINE',
+    };
   }
 }
 
 /**
- * Handles post-pick strategic defense debate submissions
+ * Evalúa el argumento de defensa del jugador sobre su selección.
  */
 export async function handleDebate(
   state: DraftState,
   selectedChamp: string,
   userDefense: string,
   originalEvaluation: DraftEvaluation
-): Promise<{ finalScore: number, aiVerdict: string, agreesWithUser: boolean }> {
+): Promise<DebateResponse> {
   try {
-    return await callServerApi('handleDebate', { state, selectedChamp, userDefense, originalEvaluation });
-  } catch (error) {
-    console.error('Client handleDebate failed:', error);
-    return {
-      finalScore: originalEvaluation.score,
-      aiVerdict: "Strategic debate service is temporarily unreachable. The original score remains unchanged.",
-      agreesWithUser: false
-    };
+    const res = await callServerApi('handleDebate', {
+      state,
+      selectedChamp,
+      userDefense,
+      originalEvaluation,
+    });
+    if (!res || typeof res.finalScore !== 'number' || typeof res.aiVerdict !== 'string') {
+      throw new Error('Invalid debate payload');
+    }
+    return res;
+  } catch {
+    return handleDebateDeterministic(state, selectedChamp, userDefense, originalEvaluation);
   }
 }
 
 /**
- * Requests an end-of-draft learning summary across all user draft decisions
+ * Genera el resumen pedagógico de aprendizaje post-draft sin atribuir jugadas ajenas.
  */
 export async function generateDraftLearningSummary(
-  history: any[],
+  history: DraftDecisionHistoryItem[],
   finalDraftState: DraftState,
   allChampions: Champion[]
-): Promise<any> {
+): Promise<DraftLearningSummary> {
   try {
-    return await callServerApi('generateDraftLearningSummary', { history, finalDraftState, allChampions });
-  } catch (error) {
-    console.error('Client generateDraftLearningSummary failed:', error);
+    const res = await callServerApi('generateDraftLearningSummary', {
+      history,
+      finalDraftState,
+      allChampions,
+    });
+    if (!res || res.isUnavailable || !res.keyLesson) {
+      throw new Error('Summary payload unavailable or incomplete');
+    }
     return {
-      strongestDecision: null,
-      biggestMistake: null,
-      recurringPattern: "Tactical review engine is currently offline. Review individual decision evaluations for historical feedback.",
-      keyLesson: "Drafting Mastery: Balance direct lane control with cohesive 5v5 team win conditions in every pick.",
-      isUnavailable: true
+      ...res,
+      isUnavailable: false,
     };
+  } catch {
+    return generateDraftLearningSummaryDeterministic(history, finalDraftState, allChampions);
   }
 }
-

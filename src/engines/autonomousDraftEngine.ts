@@ -1,0 +1,1423 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Capa 2 + Capa 3 — Motor Autónomo de Inteligencia de Draft.
+ * Funciona 100% determinista y sin conexión a Gemini o APIs externas,
+ * operando de manera idéntica en el navegador y en el servidor Node.
+ */
+
+import {
+  Champion,
+  DraftState,
+  DraftEvaluation,
+  CompositionAnalysis,
+  Role,
+  UserSettings,
+  Side,
+  BuilderRecommendation,
+  DraftScenario,
+  DebateResponse,
+  DraftLearningSummary,
+  DraftDecisionHistoryItem,
+  UserBanFeedback,
+  DecisionActor,
+  DRAFT_ORDER,
+} from '../types';
+import {
+  DraftEvidencePackage,
+  AnalysisOrigin,
+  computeOverallValue,
+  StrategicReasoningSummary,
+  DecisionTraceability,
+} from '../types/draftEvidence';
+import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
+import {
+  getChampionRoleProfile,
+  getRoleViabilityAssessment,
+  ALL_ROLES,
+} from '../utils/championRoles';
+import { getChampionCapabilities } from '../utils/championCapabilities';
+import { getChampionLaneProfile } from '../utils/championLaneProfiles';
+import { calculateLaneValue } from '../utils/laneValueEngine';
+import {
+  evaluateCompositionValue,
+  WinConditionType,
+  TeamCompositionParticipant,
+} from '../utils/compositionValueEngine';
+import { evaluateAllMechanicalInteractions, MechanicalInteractionResult } from '../utils/mechanicalInteractions';
+import {
+  buildDraftEvidencePackage,
+  calculateDeterministicBlindPickLaneValue,
+} from '../utils/draftEvidenceBuilder';
+import {
+  evaluateContextualBan,
+  buildBoardStateAtTurn,
+} from '../utils/banEvaluationEngine';
+import {
+  CANONICAL_SCENARIO_ARCHETYPES,
+  createPristineTacticalScenario,
+  ensureScenarioConsistency,
+  validateCandidateMatchupExplanation,
+} from '../utils/scenarioValidationEngine';
+import {
+  buildStrategicReasoning,
+  buildDecisionTraceability,
+} from './strategicReasoningEngine';
+import {
+  computeTeamStrategicState,
+  computePickEvolutionDelta,
+} from './strategicStateEngine';
+
+const HYPERBOLE_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/\bunstoppable\b/gi, 'difícil de interrumpir'],
+  [/\bexceptional\b/gi, 'sólido'],
+  [/\bfundamentally superior\b/gi, 'estructuralmente favorable'],
+  [/\bcompletely negates\b/gi, 'mitiga significativamente'],
+  [/\bneutraliza por completo\b/gi, 'reduce la efectividad de'],
+  [/\bcritical weakness\b/gi, 'riesgo estructural identificado'],
+  [/\bsevere vulnerability\b/gi, 'vulnerabilidad condicional'],
+  [/\bunparalleled\b/gi, 'destacado'],
+  [/\bwill win\b/gi, 'mantiene ventaja condicional'],
+  [/\bguaranteed victory\b/gi, 'condición favorable de victoria'],
+  [/\beffortless win\b/gi, 'ejecución directa favorable'],
+  [/\bunbeatable\b/gi, 'altamente resiliente'],
+];
+
+export function sanitizeCompetitiveProse(txt: string, allowUnstoppable = false): string {
+  if (typeof txt !== 'string') return txt;
+  let out = txt;
+  for (const [pattern, replacement] of HYPERBOLE_REPLACEMENTS) {
+    if (allowUnstoppable && pattern.source.includes('unstoppable')) continue;
+    out = out.replace(pattern, replacement);
+  }
+  return out.trim();
+}
+
+function resolveChampList(allChampions?: Champion[]): Champion[] {
+  return allChampions && allChampions.length > 0 ? allChampions : OFFICIAL_173_CHAMPIONS;
+}
+
+function findChamp(idOrName: string, roster: Champion[]): Champion | undefined {
+  const lower = idOrName.toLowerCase();
+  return (
+    roster.find(c => c.id.toLowerCase() === lower || c.name.toLowerCase() === lower) ||
+    OFFICIAL_173_CHAMPIONS.find(c => c.id.toLowerCase() === lower || c.name.toLowerCase() === lower)
+  );
+}
+
+/**
+ * 1. EVALUACIÓN AUTÓNOMA DE PICK (Capa 2 + Capa 3 + Trazabilidad)
+ */
+export function evaluateDraftDeterministic(
+  state: DraftState,
+  selectedChamp: string,
+  role: Role,
+  goal: string,
+  allChampions?: Champion[],
+  settings?: UserSettings
+): DraftEvaluation {
+  if (typeof goal === 'string' && goal.length > 500) {
+    return {
+      score: 0,
+      isUnavailable: true,
+      explanation: `[Validación de Objetivo] El objetivo estratégico supera el límite permitido de 500 caracteres (longitud actual: ${goal.length}). Reduce la longitud del objetivo para continuar.`,
+      pros: [],
+      cons: ['El objetivo configurado excede los 500 caracteres'],
+      alternativeSuggestions: [],
+      tacticalTips: ['Reduce la longitud del objetivo a menos de 500 caracteres antes de evaluar.'],
+      analysisOrigin: 'INTERNAL_ENGINE',
+    };
+  }
+
+  const effectiveChampions = resolveChampList(allChampions);
+  const rawPkg = buildDraftEvidencePackage(
+    state,
+    selectedChamp,
+    role,
+    effectiveChampions,
+    goal,
+    settings
+  );
+
+  const strategicReasoning: StrategicReasoningSummary = buildStrategicReasoning(rawPkg, goal);
+  const decisionTrace: DecisionTraceability = buildDecisionTraceability(rawPkg);
+  const origin: AnalysisOrigin = 'INTERNAL_ENGINE';
+
+  const pkg: DraftEvidencePackage = {
+    ...rawPkg,
+    strategicReasoning,
+    decisionTrace,
+    analysisOrigin: origin,
+  };
+
+  const lane = pkg.scoreAuthority.engineLaneValue;
+  const comp = pkg.scoreAuthority.engineCompositionValue;
+  const overall = computeOverallValue(lane, comp);
+
+  const allowUnstoppable = Boolean(getChampionCapabilities(selectedChamp)?.defensive?.hasCCImmunity);
+  const bestAlt = pkg.evaluatedAlternatives.find(a => a.isClearlySuperior) || pkg.evaluatedAlternatives[0];
+  const champContrib =
+    pkg.damageContribution?.championContribution.damageDescription ||
+    `${pkg.selectedChampion.championName} aporta su perfil base de daño.`;
+  const compContrib = pkg.damageContribution?.compositionContribution.summary || '';
+  const isPartial = Boolean(
+    pkg.compositionEvidence.draftCompleteness && !pkg.compositionEvidence.draftCompleteness.isDraftComplete
+  );
+  const knownCount = pkg.compositionEvidence.draftCompleteness?.knownPicks ?? 1;
+
+  const laneAnalysis = sanitizeCompetitiveProse(pkg.laneEvidence.matchupExplanation, allowUnstoppable);
+
+  const compAnalysis = sanitizeCompetitiveProse(
+    isPartial
+      ? `Draft parcial (${knownCount}/5 aliados): ${champContrib} ${compContrib} Estado de condición de victoria (${pkg.compositionEvidence.winConditionState || 'UNRESOLVED'}): ${pkg.compositionEvidence.primaryWinCondition}.`
+      : `Composición completa: ${champContrib} ${compContrib} Plan principal: ${pkg.compositionEvidence.primaryWinCondition} (${pkg.compositionEvidence.verdict}).`,
+    allowUnstoppable
+  );
+
+  const altCompare = bestAlt
+    ? ` Alternativa comparativa: ${bestAlt.championName} (${bestAlt.overallScore}/100), que ${bestAlt.improves?.[0] || 'ofrece otro perfil'} a costa de ${bestAlt.sacrifices?.[0] || 'distinto enfoque'}.`
+    : '';
+
+  const confNote = pkg.confidence
+    ? ` Confianza epistémica: ${pkg.confidence.level} (${pkg.confidence.score}%).`
+    : '';
+
+  const blindPickNote = pkg.laneEvidence.blindPickBreakdown
+    ? ` Desglose blind pick — Seguridad individual: ${pkg.laneEvidence.blindPickBreakdown.individualSafety}/100, Viabilidad en ${role}: ${pkg.laneEvidence.blindPickBreakdown.roleViabilityScore}/100 (${pkg.laneEvidence.blindPickBreakdown.viabilityTier}).`
+    : '';
+
+  const pros = Array.from(
+    new Set([
+      ...pkg.compositionEvidence.strategicAdvantages.slice(0, 2),
+      ...pkg.laneEvidence.advantages.slice(0, 2),
+      strategicReasoning.problemSolved,
+    ].filter(Boolean))
+  )
+    .slice(0, 4)
+    .map(s => sanitizeCompetitiveProse(s, allowUnstoppable));
+
+  const cons = Array.from(
+    new Set([
+      ...pkg.compositionEvidence.strategicDisadvantages.slice(0, 2),
+      ...pkg.laneEvidence.disadvantages.slice(0, 2),
+      strategicReasoning.problemCreated,
+    ].filter(Boolean))
+  )
+    .slice(0, 4)
+    .map(s => sanitizeCompetitiveProse(s, allowUnstoppable));
+
+  const tacticalTips = Array.from(
+    new Set([
+      ...pkg.laneEvidence.counterplay.slice(0, 2),
+      ...strategicReasoning.nextPickPriorities.slice(0, 2),
+      ...strategicReasoning.functioningConditions.slice(0, 1),
+    ].filter(Boolean))
+  )
+    .slice(0, 3)
+    .map(s => sanitizeCompetitiveProse(s, allowUnstoppable));
+
+  const verdict: 'EXCELLENT' | 'SOLID' | 'RISKY' | 'BLUNDER' =
+    overall >= 85 ? 'EXCELLENT' : overall >= 70 ? 'SOLID' : overall >= 50 ? 'RISKY' : 'BLUNDER';
+
+  return {
+    score: overall,
+    overallValue: overall,
+    laneValue: lane,
+    compositionValue: comp,
+    isUnavailable: false,
+    laneAnalysis,
+    compositionAnalysis: compAnalysis,
+    overallAnalysis: sanitizeCompetitiveProse(
+      `${pkg.selectedChampion.championName} (${role}) obtiene ${lane}/100 en línea (${pkg.laneEvidence.verdict}) y ${comp}/100 en composición (${pkg.compositionEvidence.verdict}), con Valor Global ${overall}/100.${confNote}${blindPickNote}${altCompare}`,
+      allowUnstoppable
+    ),
+    explanation: sanitizeCompetitiveProse(
+      `${strategicReasoning.problemSolved} Coste / fricción principal: ${strategicReasoning.problemCreated} Síntesis: ${strategicReasoning.tradeOffSummary}`,
+      allowUnstoppable
+    ),
+    pros: pros.length > 0 ? pros : ['Aporte estructural coherente con los picks actualmente revelados.'],
+    cons: cons.length > 0 ? cons : ['Sujeto a ajustes tácticos según las respuestas restantes del draft.'],
+    alternativeSuggestions: pkg.evaluatedAlternatives.map(a => a.championId),
+    tacticalTips:
+      tacticalTips.length > 0
+        ? tacticalTips
+        : ['Ajustar control de visión y rotaciones a los picos de poder confirmados.'],
+    insight: {
+      verdict,
+      keyReason: sanitizeCompetitiveProse(
+        `${strategicReasoning.problemSolved} ${strategicReasoning.tradeOffSummary}`,
+        allowUnstoppable
+      ),
+      whatYouSawRight: sanitizeCompetitiveProse(
+        pkg.laneEvidence.advantages[0] ||
+          pkg.compositionEvidence.confirmedAspects?.[0] ||
+          strategicReasoning.problemSolved,
+        allowUnstoppable
+      ),
+      whatYouMissed: sanitizeCompetitiveProse(
+        pkg.compositionEvidence.conditionalRisks?.[0] ||
+          strategicReasoning.problemCreated ||
+          pkg.laneEvidence.disadvantages[0] ||
+          'Dependencia de las elecciones restantes para consolidar el 5v5.',
+        allowUnstoppable
+      ),
+      betterAlternative: bestAlt
+        ? {
+            championId: bestAlt.championId,
+            reason: sanitizeCompetitiveProse(
+              `${bestAlt.improves?.[0] || bestAlt.strategicDifferences[0] || 'Perfil alternativo viable'} (${bestAlt.overallScore}/100).`,
+              allowUnstoppable
+            ),
+            isClearlySuperior: bestAlt.isClearlySuperior,
+          }
+        : null,
+      strategicConcept: isPartial
+        ? 'Lectura de Draft Parcial y Trazabilidad Causal'
+        : 'Coherencia Línea-Composición y Economía de Roles',
+    },
+    evidencePackage: pkg,
+    confidence: pkg.confidence,
+    analysisOrigin: origin,
+    strategicReasoning,
+    decisionTrace,
+    blindPickBreakdown: pkg.laneEvidence.blindPickBreakdown,
+    teamStrategicState: pkg.teamStrategicState,
+    pickEvolutionDelta: pkg.pickEvolutionDelta,
+  };
+}
+
+/**
+ * 2. EVALUACIÓN AUTÓNOMA DE BAN
+ */
+export function evaluateBanDeterministic(
+  state: DraftState,
+  bannedChamp: string,
+  allChampions?: Champion[],
+  settings?: UserSettings
+): DraftEvaluation {
+  const effectiveChampions = resolveChampList(allChampions);
+  const currentTurn = DRAFT_ORDER[state.turnIndex];
+  const playerSide = currentTurn?.side || state.playerSide || 'BLUE';
+
+  const banEvidence = evaluateContextualBan({
+    bannedChampId: bannedChamp,
+    turnIndex: state.turnIndex,
+    banningSide: playerSide,
+    playerSide,
+    stateAtBanTime: state,
+    allChampions: effectiveChampions,
+    comfortTargets: settings?.autoBanChampions || [],
+  });
+
+  const takenNames = new Set<string>();
+  (state.bluePicks || []).forEach(p => { if (p?.championId) takenNames.add(p.championId.toLowerCase()); });
+  (state.redPicks || []).forEach(p => { if (p?.championId) takenNames.add(p.championId.toLowerCase()); });
+  (state.blueBans || []).forEach(b => { if (b) takenNames.add(b.toLowerCase()); });
+  (state.redBans || []).forEach(b => { if (b) takenNames.add(b.toLowerCase()); });
+  if (bannedChamp) takenNames.add(bannedChamp.toLowerCase());
+
+  const baseScore =
+    banEvidence.classification === 'DIRECT_THREAT' ? 86 :
+    banEvidence.classification === 'SYNERGY_DENIAL' ? 84 :
+    banEvidence.classification === 'PREVENTIVE' && banEvidence.efficiency === 'EFFICIENT' ? 78 :
+    banEvidence.classification === 'PREVENTIVE' ? 66 :
+    banEvidence.classification === 'COMFORT_EXCLUSION' ? 58 :
+    banEvidence.efficiency === 'NEUTRAL' ? 52 : 34;
+
+  const altPeers = effectiveChampions
+    .filter(c => !takenNames.has(c.id.toLowerCase()) && !takenNames.has(c.name.toLowerCase()))
+    .map(c => {
+      const r = getChampionRoleProfile(c.id);
+      const lp = getChampionLaneProfile(c.id);
+      const sc = (r.isFlex ? 25 : 0) + (lp?.lanePriority === 'VERY_HIGH' ? 20 : lp?.lanePriority === 'HIGH' ? 12 : 0);
+      return { id: c.id, sc };
+    })
+    .sort((a, b) => b.sc - a.sc)
+    .slice(0, 3)
+    .map(a => a.id);
+
+  const verdict: 'EXCELLENT' | 'SOLID' | 'RISKY' | 'BLUNDER' =
+    baseScore >= 85 ? 'EXCELLENT' : baseScore >= 70 ? 'SOLID' : baseScore >= 50 ? 'RISKY' : 'BLUNDER';
+
+  const classLabelMap: Record<string, string> = {
+    DIRECT_THREAT: 'Ban de amenaza directa',
+    SYNERGY_DENIAL: 'Ban de sinergia',
+    PREVENTIVE: 'Ban preventivo',
+    COMFORT_EXCLUSION: 'Ban de comodidad',
+    LOW_EFFICIENCY: 'Ban de baja eficiencia',
+  };
+
+  const cap = getChampionCapabilities(bannedChamp);
+  const decisionTrace: DecisionTraceability = {
+    dataSourcesUsed: [
+      'BanEvaluationEngine (Cero sesgo de futuro / Estado estricto al turno)',
+      `ChampionCapabilities (${bannedChamp}: daño ${cap.damageProfile.primaryStyle})`,
+      'MechanicalInteractions (verificación contra aliados y rivales visibles)',
+    ],
+    relevantAbilities: [],
+    satisfiedConditions: [banEvidence.mechanicalJustification, banEvidence.inferredMotivation],
+    hiddenOrUnknownInfo: [
+      'Los picks rivales aún por cerrar determinarán si la denegación protege líneas vulnerables.',
+    ],
+    assumptions: [
+      'Evaluado estrictamente con las selecciones visibles al momento del turno (sin hindsight).',
+    ],
+    appliedRules: [
+      `Clasificación de Ban: ${banEvidence.classification} (${banEvidence.efficiency})`,
+    ],
+    uncertainAspects: [
+      `Prioridad paralela dejada abierta: ${banEvidence.relevantAlternativeLeftOpen}`,
+    ],
+    whatWouldChangeConclusion: [
+      `Si el rival fija ${banEvidence.relevantAlternativeLeftOpen} en la rotación inmediata, aumentaría el coste de oportunidad de este bloqueo.`,
+    ],
+  };
+
+  return {
+    score: baseScore,
+    isUnavailable: false,
+    explanation: sanitizeCompetitiveProse(
+      `${banEvidence.inferredMotivation} ${banEvidence.mechanicalJustification} ${banEvidence.temporalContext.inferableAtBanTime}`
+    ),
+    pros: [
+      sanitizeCompetitiveProse(banEvidence.mechanicalJustification),
+      sanitizeCompetitiveProse(banEvidence.inferredMotivation),
+    ],
+    cons:
+      banEvidence.classification === 'LOW_EFFICIENCY' || banEvidence.classification === 'COMFORT_EXCLUSION'
+        ? [`Deja abierta una prioridad superior como ${banEvidence.relevantAlternativeLeftOpen}.`]
+        : [`Coste de oportunidad frente a ${banEvidence.relevantAlternativeLeftOpen}.`],
+    alternativeSuggestions: altPeers,
+    tacticalTips: [
+      sanitizeCompetitiveProse(banEvidence.temporalContext.inferableAtBanTime),
+      `Monitorea si el rival responde asegurando ${banEvidence.relevantAlternativeLeftOpen}.`,
+    ],
+    insight: {
+      verdict,
+      keyReason: sanitizeCompetitiveProse(banEvidence.inferredMotivation),
+      whatYouSawRight: sanitizeCompetitiveProse(banEvidence.mechanicalJustification),
+      whatYouMissed:
+        banEvidence.classification === 'LOW_EFFICIENCY'
+          ? `Falta de justificación táctica directa sobre las prioridades abiertas (${banEvidence.relevantAlternativeLeftOpen}).`
+          : `Alternativa de prioridad paralela disponible: ${banEvidence.relevantAlternativeLeftOpen}.`,
+      betterAlternative:
+        baseScore < 70 && banEvidence.relevantAlternativeLeftOpen
+          ? {
+              championId: banEvidence.relevantAlternativeLeftOpen,
+              reason: `Mayor impacto estratégico sobre los carriles abiertos respecto a ${bannedChamp}.`,
+              isClearlySuperior: baseScore < 45,
+            }
+          : null,
+      strategicConcept: classLabelMap[banEvidence.classification || 'PREVENTIVE'] || 'Evaluación Contextual de Ban',
+    },
+    decisionTrace,
+    analysisOrigin: 'INTERNAL_ENGINE',
+  };
+}
+
+/**
+ * 3. RECOMENDACIONES AUTÓNOMAS POR SLOT / BAN (sobre el roster completo de 173 campeones)
+ */
+export function getBuilderRecommendationsDeterministic(
+  state: DraftState,
+  targetSlot: Role | 'BAN',
+  allChampions?: Champion[],
+  settings?: UserSettings,
+  targetSide?: Side,
+  scenarioContext?: {
+    goal?: string;
+    targetRole?: Role;
+    targetEnemyChampionId?: string;
+    targetEnemyRole?: Role;
+  }
+): { recommendations: BuilderRecommendation[]; analysisOrigin: AnalysisOrigin } {
+  const effectiveChampions = resolveChampList(allChampions);
+  const side = targetSide || state.playerSide || 'BLUE';
+  const enemyPicks = side === 'BLUE' ? state.redPicks || [] : state.bluePicks || [];
+  const yourPicks = side === 'BLUE' ? state.bluePicks || [] : state.redPicks || [];
+
+  const takenIds = new Set<string>();
+  (state.bluePicks || []).forEach(p => { if (p?.championId) takenIds.add(p.championId.toLowerCase()); });
+  (state.redPicks || []).forEach(p => { if (p?.championId) takenIds.add(p.championId.toLowerCase()); });
+  (state.blueBans || []).forEach(b => { if (b) takenIds.add(b.toLowerCase()); });
+  (state.redBans || []).forEach(b => { if (b) takenIds.add(b.toLowerCase()); });
+
+  const availablePool = effectiveChampions.filter(
+    c => !takenIds.has(c.id.toLowerCase()) && !takenIds.has(c.name.toLowerCase())
+  );
+
+  if (targetSlot === 'BAN') {
+    const scoredBans = availablePool
+      .map(c => {
+        const fb = evaluateContextualBan({
+          bannedChampId: c.id,
+          turnIndex: state.turnIndex,
+          banningSide: side,
+          playerSide: side,
+          stateAtBanTime: state,
+          allChampions: effectiveChampions,
+          comfortTargets: settings?.autoBanChampions || [],
+        });
+        const r = getChampionRoleProfile(c.id);
+        const cap = getChampionCapabilities(c.id);
+        const s =
+          (fb.efficiency === 'EFFICIENT' ? 35 : fb.efficiency === 'NEUTRAL' ? 18 : 5) +
+          (r.isFlex ? 15 : 0) +
+          (cap.offensive?.hasAOEInitiation ? 10 : 0);
+        return { champ: c, fb, s };
+      })
+      .sort((a, b) => b.s - a.s)
+      .slice(0, 4);
+
+    return {
+      analysisOrigin: 'INTERNAL_ENGINE',
+      recommendations: scoredBans.map(({ champ, fb }) => ({
+        championId: champ.id,
+        reasoning: sanitizeCompetitiveProse(fb.inferredMotivation),
+        tier: fb.efficiency === 'EFFICIENT' ? 'S' : 'A',
+        playstyle: fb.classification || 'PREVENTIVE',
+        winCondition: sanitizeCompetitiveProse(fb.temporalContext.inferableAtBanTime),
+        difficulty: 'Media',
+        damageType: getChampionCapabilities(champ.id).damageProfile?.primaryStyle || 'Adaptive',
+        countersWhat: sanitizeCompetitiveProse(fb.mechanicalJustification),
+        synergizesWithWord: 'Denegación táctica',
+      })),
+    };
+  }
+
+  const directOpponentSlot = enemyPicks.find(
+    p => p && p.role === targetSlot && Boolean(p.championId) && p.isAssigned !== false
+  );
+  const directOpponent = directOpponentSlot?.championId || null;
+
+  const allyBotPartner =
+    targetSlot === 'ADC'
+      ? yourPicks.find(p => p?.role === 'SUPPORT' && p.championId)?.championId
+      : targetSlot === 'SUPPORT'
+      ? yourPicks.find(p => p?.role === 'ADC' && p.championId)?.championId
+      : undefined;
+  const enemyBotPartner =
+    targetSlot === 'ADC'
+      ? enemyPicks.find(p => p?.role === 'SUPPORT' && p.championId && p.isAssigned !== false)?.championId
+      : targetSlot === 'SUPPORT'
+      ? enemyPicks.find(p => p?.role === 'ADC' && p.championId && p.isAssigned !== false)?.championId
+      : undefined;
+
+  const allyKnown = yourPicks
+    .filter(p => p && p.championId && p.role && p.role !== targetSlot)
+    .map(p => ({ championId: p.championId!, role: p.role! }));
+  const enemyKnown = enemyPicks
+    .filter(p => p && p.championId && p.role && p.isAssigned !== false)
+    .map(p => ({ championId: p.championId!, role: p.role! }));
+
+  const baselineState = computeTeamStrategicState({
+    allyTeam: allyKnown,
+    enemyTeam: enemyKnown,
+    side,
+    roster: effectiveChampions,
+  });
+
+  const urgentNeedIds = new Set(
+    baselineState.classifiedNeeds.filter(n => n.urgency === 'URGENT').map(n => n.id)
+  );
+  const goalLower = (scenarioContext?.goal || '').toLowerCase();
+
+  // Pre-screen across full 173-champ roster incorporating urgent structural needs & goal alignment
+  const preScreenedPool = availablePool
+    .map(c => {
+      const roleAssess = getRoleViabilityAssessment(c.id, targetSlot, c.tags);
+      if (roleAssess.tier === 'NON_VIABLE') return null;
+
+      const cap = getChampionCapabilities(c.id);
+      const lp = getChampionLaneProfile(c.id);
+
+      let screenScore = roleAssess.flexScore;
+      if (roleAssess.tier === 'VIABLE_FLEX') screenScore += 18;
+      else if (roleAssess.tier === 'SITUATIONAL_FLEX') screenScore += 10;
+      else if (roleAssess.tier === 'STRUCTURALLY_COSTLY') screenScore -= 18;
+
+      if (urgentNeedIds.has('MAGIC_DAMAGE') && (cap.damageProfile.primaryStyle === 'MAGIC' || cap.damageProfile.primaryStyle === 'MIXED')) {
+        screenScore += 16;
+      }
+      if (urgentNeedIds.has('PHYSICAL_DAMAGE') && cap.damageProfile.primaryStyle === 'PHYSICAL') {
+        screenScore += 16;
+      }
+      if (urgentNeedIds.has('FRONTLINE') && cap.utility.inflatedResistancesTank) {
+        screenScore += 16;
+      }
+      if (urgentNeedIds.has('ENGAGE') && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasHook || cap.crowdControl.hasKnockup)) {
+        screenScore += 14;
+      }
+      if (urgentNeedIds.has('RANGED_DPS') && !cap.isMelee && cap.attackRange >= 500 && (cap.offensive.isAutoAttackReliant || lp?.waveclear === 'HIGH' || lp?.waveclear === 'VERY_HIGH')) {
+        screenScore += 14;
+      }
+      if (/flex|ambigu|ocult/i.test(goalLower) && roleAssess.isFlexAmbiguityRelevant) {
+        screenScore += 16;
+      }
+      if (/frontline|tanque|durab/i.test(goalLower) && cap.utility.inflatedResistancesTank) {
+        screenScore += 14;
+      }
+      if (/peel|util|protect|disengage/i.test(goalLower) && (cap.crowdControl.hasDisengagePeel || cap.utility.hasEnchanterSteroid || cap.crowdControl.createsAntiDashZone)) {
+        screenScore += 14;
+      }
+      if (/engage|initiat|wombo/i.test(goalLower) && cap.offensive.hasAOEInitiation) {
+        screenScore += 14;
+      }
+      if (directOpponent) {
+        const oppCap = getChampionCapabilities(directOpponent);
+        if (oppCap.mobility.hasDashes && (cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding || cap.crowdControl.hasPointAndClickCC)) {
+          screenScore += 14;
+        }
+        if (oppCap.offensive.isAutoAttackReliant && cap.defensive.hasBasicAttackImmunity) {
+          screenScore += 14;
+        }
+      }
+
+      return { champ: c, roleAssess, cap, lp, screenScore };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x))
+    .sort((a, b) => b.screenScore - a.screenScore)
+    .slice(0, 26);
+
+  const scoredCandidates = preScreenedPool
+    .map(({ champ, roleAssess, cap, lp }) => {
+      const laneRes = directOpponent
+        ? calculateLaneValue({
+            ally: { championId: champ.id, role: targetSlot },
+            opponent: { championId: directOpponent, role: targetSlot },
+            allySupport: allyBotPartner ? { championId: allyBotPartner, role: targetSlot === 'ADC' ? 'SUPPORT' : 'ADC' } : undefined,
+            opponentSupport: enemyBotPartner ? { championId: enemyBotPartner, role: targetSlot === 'ADC' ? 'SUPPORT' : 'ADC' } : undefined,
+          })
+        : (() => {
+            const bp = calculateDeterministicBlindPickLaneValue(champ.id, targetSlot, cap);
+            return {
+              laneValue: bp.score,
+              advantages: bp.advantages,
+            };
+          })();
+
+      const allyTeamAfter = [...allyKnown, { championId: champ.id, role: targetSlot }];
+      const compRes = evaluateCompositionValue({
+        allyTeam: allyTeamAfter,
+        enemyTeam: enemyKnown,
+      });
+
+      const delta = computePickEvolutionDelta({
+        allyTeamBefore: allyKnown,
+        allyTeamAfter,
+        enemyTeam: enemyKnown,
+        side,
+        pickedChampId: champ.id,
+        pickedRole: targetSlot,
+        laneScore: laneRes.laneValue,
+        compScoreAfter: compRes.compositionValue,
+        roster: effectiveChampions,
+      });
+
+      const afterState = computeTeamStrategicState({
+        allyTeam: allyTeamAfter,
+        enemyTeam: enemyKnown,
+        side,
+        roster: effectiveChampions,
+      });
+
+      const overall = computeOverallValue(laneRes.laneValue, compRes.compositionValue);
+      const flexBonus = /flex|ambigu|ocult/i.test(goalLower) && roleAssess.isFlexAmbiguityRelevant ? 8 : 0;
+      const comfortBonus = settings?.comfortChampions?.includes(champ.id) ? 3 : 0;
+      const urgentResolutionBonus = delta.resolvedNeeds.length * 3.5;
+      const contradictionPenalty = afterState.identity.contradictions.length * 4;
+      const compDeltaBonus = Math.max(-5, Math.min(8, delta.deltaComp * 0.4));
+
+      return {
+        champ,
+        roleAssess,
+        cap,
+        lp,
+        laneRes,
+        compRes,
+        delta,
+        afterState,
+        overall,
+        sortScore: overall + flexBonus + comfortBonus + urgentResolutionBonus + compDeltaBonus - contradictionPenalty,
+      };
+    })
+    .sort((a, b) => b.sortScore - a.sortScore);
+
+  const validRecs: BuilderRecommendation[] = [];
+  const acceptedItems: typeof scoredCandidates = [];
+
+  for (const item of scoredCandidates) {
+    if (validRecs.length >= 4) break;
+    const { champ, roleAssess, cap, lp, laneRes, compRes, delta, afterState, overall } = item;
+    const dmg =
+      cap.damageProfile?.dealsPhysical && cap.damageProfile?.dealsMagic
+        ? 'Hybrid'
+        : cap.damageProfile?.primaryStyle === 'MAGIC'
+        ? 'AP'
+        : 'AD';
+
+    const resolvedTag = delta.resolvedNeeds.length > 0 ? `Cubre: ${delta.resolvedNeeds.join(', ')}. ` : '';
+    const reasoningRaw = directOpponent
+      ? `En ${targetSlot} vs ${directOpponent} (${laneRes.laneValue}/100 línea, ${compRes.compositionValue}/100 comp): ${resolvedTag}${laneRes.advantages[0] || delta.whatChanged}`
+      : `En ${targetSlot} (${roleAssess.label}): ${resolvedTag}${delta.whatChanged} (Global ${overall}/100).`;
+
+    const peer = acceptedItems[acceptedItems.length - 1];
+    const isComparableTie = peer && Math.abs(peer.sortScore - item.sortScore) <= 2.2;
+    const equivalenceNote = isComparableTie
+      ? `Valor equivalente a ${peer.champ.name} (${peer.overall} vs ${overall}): elegir según preferencia de ritmo (${lp?.earlyPower === 'HIGH' || lp?.earlyPower === 'VERY_HIGH' ? 'presión temprana' : 'escalado/utilidad'}).`
+      : undefined;
+
+    const marginalTradeOff =
+      delta.createdOrRemainingWeaknesses[0]
+        ? `Aporta ${delta.resolvedNeeds[0] || afterState.identity.primaryIdentity}; a vigilar: ${delta.createdOrRemainingWeaknesses[0]}`
+        : `Aporta ${delta.resolvedNeeds[0] || afterState.identity.primaryIdentity} manteniendo flexibilidad estructural.`;
+
+    const candidate: BuilderRecommendation = {
+      championId: champ.id,
+      reasoning: sanitizeCompetitiveProse(reasoningRaw),
+      tier: overall >= 75 ? 'S' : overall >= 62 ? 'A' : 'B',
+      playstyle: afterState.identity.primaryIdentity || compRes.primaryWinCondition.replace(/_/g, ' '),
+      winCondition: afterState.winConditions[0]?.summary || compRes.primaryWinCondition,
+      difficulty: lp?.cooldownDependence === 'VERY_HIGH' ? 'Alta' : 'Media',
+      damageType: dmg,
+      countersWhat: directOpponent
+        ? `Matchup en ${targetSlot} contra ${directOpponent}`
+        : roleAssess.isFlexAmbiguityRelevant
+        ? 'Ambigüedad de líneas abiertas (Flex)'
+        : `Estabilidad a ciegas en ${targetSlot}`,
+      synergizesWithWord: compRes.strategicAdvantages[0] || afterState.identity.summary,
+      overallScore: overall,
+      deltaLane: delta.deltaLane,
+      deltaComp: delta.deltaComp,
+      deltaOverall: delta.deltaOverall,
+      resolvedNeeds: delta.resolvedNeeds,
+      unresolvedWeaknesses: delta.createdOrRemainingWeaknesses,
+      enemyResponseRisk: delta.enemyBestResponseNow,
+      timingCost: afterState.waitingRisk.level !== 'LOW' ? afterState.waitingRisk.reason : undefined,
+      marginalTradeOff: sanitizeCompetitiveProse(marginalTradeOff),
+      equivalenceNote,
+    };
+
+    const matchupGuard = validateCandidateMatchupExplanation(
+      candidate,
+      targetSlot,
+      enemyPicks.filter(e => e?.championId && e?.role).map(e => ({ championId: e.championId!, role: e.role! }))
+    );
+    if (matchupGuard.isValid) {
+      validRecs.push(candidate);
+      acceptedItems.push(item);
+    }
+  }
+
+  // Also annotate the first card if the second is equivalent so the user immediately sees why it's a tie
+  if (validRecs.length >= 2 && validRecs[1].equivalenceNote && !validRecs[0].equivalenceNote) {
+    validRecs[0].equivalenceNote = `Empate técnico con ${acceptedItems[1].champ.name} (${acceptedItems[0].overall} vs ${acceptedItems[1].overall}): diferencia principal en perfil de riesgo y picos de tiempo.`;
+  }
+
+  return {
+    analysisOrigin: 'INTERNAL_ENGINE',
+    recommendations: validRecs,
+  };
+}
+
+/**
+ * 4. ANÁLISIS AUTÓNOMO DE COMPOSICIÓN 5V5 (o parcial)
+ */
+export function analyzeCompositionDeterministic(
+  state: DraftState,
+  allChampions?: Champion[]
+): CompositionAnalysis {
+  const effectiveChampions = resolveChampList(allChampions);
+  const isDraftComplete = state.turnIndex >= DRAFT_ORDER.length;
+
+  const hasAnyPicks =
+    (state.bluePicks || []).some(p => p?.championId) ||
+    (state.redPicks || []).some(p => p?.championId);
+
+  if (!hasAnyPicks) {
+    return {
+      analysisOrigin: 'INTERNAL_ENGINE',
+      blueTeam: {
+        synergy: 'Draft recién iniciado',
+        strengths: [
+          'Máxima adaptabilidad estratégica abierta',
+          'Todas las líneas disponibles para flex picks',
+          'Sin debilidades expuestas aún en el tablero',
+        ],
+        weaknesses: ['Sin identidad de composición fijada todavía'],
+        archetype: 'Tablero Inicial Abierto',
+      },
+      redTeam: {
+        synergy: 'Draft recién iniciado',
+        strengths: [
+          'Máxima adaptabilidad estratégica abierta',
+          'Conserva respuesta de contra-selección tardía (R5)',
+          'Sin debilidades expuestas aún en el tablero',
+        ],
+        weaknesses: ['Sin identidad de composición fijada todavía'],
+        archetype: 'Tablero Inicial Abierto',
+      },
+      overallVerdict:
+        'Asegura tus primeros bloqueos prioritarios y define el núcleo inicial de la composición antes de exponer líneas.',
+    };
+  }
+
+  const bluePicked: TeamCompositionParticipant[] = (state.bluePicks || [])
+    .filter(p => Boolean(p?.championId))
+    .map(p => ({
+      championId: p.championId!,
+      role: (p.role || 'MID') as Role,
+      roleConfirmed: p.isAssigned !== false,
+    }));
+
+  const redPicked: TeamCompositionParticipant[] = (state.redPicks || [])
+    .filter(p => Boolean(p?.championId))
+    .map(p => ({
+      championId: p.championId!,
+      role: (p.role || 'MID') as Role,
+      roleConfirmed: p.isAssigned !== false,
+    }));
+
+  const blueEval = evaluateCompositionValue({ allyTeam: bluePicked, enemyTeam: redPicked });
+  const redEval = evaluateCompositionValue({ allyTeam: redPicked, enemyTeam: bluePicked });
+
+  const collectSynergies = (team: TeamCompositionParticipant[]) => {
+    const out: any[] = [];
+    for (let i = 0; i < team.length; i++) {
+      for (let j = i + 1; j < team.length; j++) {
+        const cA = findChamp(team[i].championId, effectiveChampions);
+        const cB = findChamp(team[j].championId, effectiveChampions);
+        if (!cA || !cB) continue;
+        const inter = evaluateAllMechanicalInteractions(cA, cB, 'ALLY')[0];
+        if (inter) {
+          out.push({
+            champA: cA.id,
+            champB: cB.id,
+            type: 'SYNERGY',
+            description: sanitizeCompetitiveProse(inter.description),
+            intensity: inter.intensity,
+          });
+        }
+      }
+    }
+    return out.slice(0, 4);
+  };
+
+  const crossCounters: any[] = [];
+  for (const b of bluePicked) {
+    for (const r of redPicked) {
+      const cB = findChamp(b.championId, effectiveChampions);
+      const cR = findChamp(r.championId, effectiveChampions);
+      if (!cB || !cR) continue;
+      const inter = evaluateAllMechanicalInteractions(cB, cR, {
+        relationshipType: 'ENEMY',
+        roleA: b.role,
+        roleB: r.role,
+      })[0];
+      if (inter && inter.intensity >= 3 && inter.advantagedChampId) {
+        const loser = inter.advantagedChampId.toLowerCase() === cB.id.toLowerCase() ? cR.id : cB.id;
+        crossCounters.push({
+          champA: inter.advantagedChampId,
+          champB: loser,
+          type: 'COUNTER',
+          description: sanitizeCompetitiveProse(inter.description),
+          intensity: inter.intensity,
+        });
+      }
+    }
+  }
+
+  let winner: 'BLUE' | 'RED' | undefined;
+  let winningReason: string | undefined;
+  if (bluePicked.length === 5 && redPicked.length === 5) {
+    winner = blueEval.compositionValue >= redEval.compositionValue ? 'BLUE' : 'RED';
+    const fav = winner === 'BLUE' ? blueEval : redEval;
+    const opp = winner === 'BLUE' ? redEval : blueEval;
+    winningReason = sanitizeCompetitiveProse(
+      `Ventaja estructural para ${winner === 'BLUE' ? 'Lado Azul' : 'Lado Rojo'} (${fav.compositionValue} vs ${opp.compositionValue}) basada en ${fav.primaryWinCondition}. El equipo opuesto puede disputar la partida ejecutando alrededor de ${opp.primaryWinCondition} y castigando ${fav.strategicDisadvantages[0] || 'las ventanas de enfriamiento'}.`
+    );
+  }
+
+  return {
+    analysisOrigin: 'INTERNAL_ENGINE',
+    blueWinConditions: blueEval.realizableWinConditions.slice(0, 3),
+    redWinConditions: redEval.realizableWinConditions.slice(0, 3),
+    blueTeam: {
+      synergy:
+        bluePicked.length < 2
+          ? 'En definición (draft parcial)'
+          : `${blueEval.verdict} (${blueEval.compositionValue}/100)`,
+      strengths: (blueEval.strategicAdvantages.length > 0
+        ? blueEval.strategicAdvantages
+        : blueEval.confirmedAspects || ['Estructura inicial en construcción']
+      )
+        .slice(0, 3)
+        .map(s => sanitizeCompetitiveProse(s)),
+      weaknesses: (blueEval.strategicDisadvantages.length > 0
+        ? blueEval.strategicDisadvantages
+        : blueEval.unresolvedAspects || ['Condición definitiva sujeta a picks pendientes']
+      )
+        .slice(0, 3)
+        .map(s => sanitizeCompetitiveProse(s)),
+      archetype: blueEval.primaryWinCondition,
+      pairSynergies: collectSynergies(bluePicked),
+    },
+    redTeam: {
+      synergy:
+        redPicked.length < 2
+          ? 'En definición (draft parcial)'
+          : `${redEval.verdict} (${redEval.compositionValue}/100)`,
+      strengths: (redEval.strategicAdvantages.length > 0
+        ? redEval.strategicAdvantages
+        : redEval.confirmedAspects || ['Estructura inicial en construcción']
+      )
+        .slice(0, 3)
+        .map(s => sanitizeCompetitiveProse(s)),
+      weaknesses: (redEval.strategicDisadvantages.length > 0
+        ? redEval.strategicDisadvantages
+        : redEval.unresolvedAspects || ['Condición definitiva sujeta a picks pendientes']
+      )
+        .slice(0, 3)
+        .map(s => sanitizeCompetitiveProse(s)),
+      archetype: redEval.primaryWinCondition,
+      pairSynergies: collectSynergies(redPicked),
+    },
+    overallVerdict: sanitizeCompetitiveProse(
+      isDraftComplete
+        ? `Lectura estructural 5v5: Azul (${blueEval.primaryWinCondition}, ${blueEval.compositionValue}/100) frente a Rojo (${redEval.primaryWinCondition}, ${redEval.compositionValue}/100).`
+        : `Evaluación parcial (${bluePicked.length}/5 Azul vs ${redPicked.length}/5 Rojo): las condiciones definitivas dependen de las selecciones restantes.`
+    ),
+    winner,
+    winningReason,
+    crossCounters: crossCounters.slice(0, 4),
+  };
+}
+
+/**
+ * 5. SIMULACIÓN AUTÓNOMA DE TURNO RIVAL / ALIADO IA
+ */
+export function simulateAiTurnDeterministic(
+  state: DraftState,
+  allChampions?: Champion[],
+  settings?: UserSettings
+): { championId: string; intendedRole?: Role } {
+  const effectiveChampions = resolveChampList(allChampions);
+  const turn = DRAFT_ORDER[state.turnIndex];
+  if (!turn) {
+    return { championId: effectiveChampions[0]?.id || 'Garen' };
+  }
+
+  const side = turn.side;
+  const isBan = turn.type === 'BAN';
+  const myPicks = side === 'BLUE' ? state.bluePicks || [] : state.redPicks || [];
+  const enemyPicks = side === 'BLUE' ? state.redPicks || [] : state.bluePicks || [];
+
+  const takenIds = new Set<string>();
+  (state.bluePicks || []).forEach(p => { if (p?.championId) takenIds.add(p.championId.toLowerCase()); });
+  (state.redPicks || []).forEach(p => { if (p?.championId) takenIds.add(p.championId.toLowerCase()); });
+  (state.blueBans || []).forEach(b => { if (b) takenIds.add(b.toLowerCase()); });
+  (state.redBans || []).forEach(b => { if (b) takenIds.add(b.toLowerCase()); });
+
+  const available = effectiveChampions.filter(
+    c => !takenIds.has(c.id.toLowerCase()) && !takenIds.has(c.name.toLowerCase())
+  );
+  if (available.length === 0) return { championId: 'Garen' };
+
+  if (isBan) {
+    const scored = available
+      .map(c => {
+        const fb = evaluateContextualBan({
+          bannedChampId: c.id,
+          turnIndex: state.turnIndex,
+          banningSide: side,
+          playerSide: state.playerSide || side,
+          stateAtBanTime: state,
+          allChampions: effectiveChampions,
+          comfortTargets: settings?.autoBanChampions || [],
+        });
+        const eff = fb.efficiency === 'EFFICIENT' ? 35 : fb.efficiency === 'NEUTRAL' ? 16 : 2;
+        const flex = getChampionRoleProfile(c.id).isFlex ? 12 : 0;
+        const lp = getChampionLaneProfile(c.id);
+        const prio = lp?.lanePriority === 'VERY_HIGH' ? 14 : lp?.lanePriority === 'HIGH' ? 8 : 0;
+        return { id: c.id, score: eff + flex + prio };
+      })
+      .sort((a, b) => b.score - a.score);
+
+    const topSlice = scored.slice(0, 6);
+    const chosen = topSlice[Math.floor(Math.random() * Math.max(1, topSlice.length))];
+    return { championId: chosen.id };
+  }
+
+  const filledRoles = new Set<Role>(
+    myPicks.filter(p => Boolean(p?.championId && p?.role)).map(p => p.role!)
+  );
+  const openRoles = ALL_ROLES.filter(r => !filledRoles.has(r));
+  const targetRole: Role = openRoles[0] || 'MID';
+
+  const allyKnown = myPicks
+    .filter(p => Boolean(p?.championId && p?.role))
+    .map(p => ({ championId: p.championId!, role: p.role! }));
+  const enemyKnown = enemyPicks
+    .filter(p => Boolean(p?.championId && p?.role && p.isAssigned !== false))
+    .map(p => ({ championId: p.championId!, role: p.role! }));
+  const directOpp = enemyKnown.find(e => e.role === targetRole)?.championId || null;
+
+  const aiState = computeTeamStrategicState({
+    allyTeam: allyKnown,
+    enemyTeam: enemyKnown,
+    side,
+    roster: effectiveChampions,
+  });
+  const aiUrgentNeeds = new Set(
+    aiState.classifiedNeeds.filter(n => n.urgency === 'URGENT').map(n => n.id)
+  );
+
+  // Screen across full available roster incorporating urgent strategic needs
+  const candidates = available
+    .map(c => {
+      const assess = getRoleViabilityAssessment(c.id, targetRole, c.tags);
+      if (assess.tier === 'NON_VIABLE') return null;
+      const lp = getChampionLaneProfile(c.id);
+      const cap = getChampionCapabilities(c.id);
+      const prio = lp?.lanePriority === 'VERY_HIGH' ? 12 : lp?.lanePriority === 'HIGH' ? 6 : 0;
+      let needFit = 0;
+      if (aiUrgentNeeds.has('MAGIC_DAMAGE') && (cap.damageProfile.primaryStyle === 'MAGIC' || cap.damageProfile.primaryStyle === 'MIXED')) needFit += 14;
+      if (aiUrgentNeeds.has('PHYSICAL_DAMAGE') && cap.damageProfile.primaryStyle === 'PHYSICAL') needFit += 14;
+      if (aiUrgentNeeds.has('FRONTLINE') && cap.utility.inflatedResistancesTank) needFit += 14;
+      if (aiUrgentNeeds.has('ENGAGE') && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup)) needFit += 12;
+      const preScore = assess.flexScore + prio + needFit;
+      return { champ: c, assess, preScore, needFit };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x))
+    .sort((a, b) => b.preScore - a.preScore)
+    .slice(0, 20);
+
+  const scoredPicks = candidates
+    .map(({ champ, assess, needFit }) => {
+      const cap = getChampionCapabilities(champ.id);
+      const laneScore = directOpp
+        ? calculateLaneValue({
+            ally: { championId: champ.id, role: targetRole },
+            opponent: { championId: directOpp, role: targetRole },
+          }).laneValue
+        : calculateDeterministicBlindPickLaneValue(champ.id, targetRole, cap).score;
+
+      const compScore = evaluateCompositionValue({
+        allyTeam: [...allyKnown, { championId: champ.id, role: targetRole }],
+        enemyTeam: enemyKnown,
+      }).compositionValue;
+
+      const overall =
+        computeOverallValue(laneScore, compScore) +
+        (assess.isFlexAmbiguityRelevant && allyKnown.length < 2 ? 4 : 0) +
+        Math.round(needFit * 0.25);
+      return { id: champ.id, overall };
+    })
+    .sort((a, b) => b.overall - a.overall);
+
+  const topSlice = scoredPicks.slice(0, 4);
+  const chosen = topSlice[Math.floor(Math.random() * Math.max(1, topSlice.length))];
+  return {
+    championId: chosen?.id || available[0].id,
+    intendedRole: targetRole,
+  };
+}
+
+/**
+ * 6. GENERACIÓN AUTÓNOMA DE ESCENARIOS TÁCTICOS
+ */
+export function generateScenarioDeterministic(
+  allChampions?: Champion[],
+  playerSide?: Side | 'RANDOM',
+  requestedType?: 'PICK' | 'BAN' | 'RANDOM',
+  requestedPhase?: 'EARLY' | 'MID' | 'LATE' | 'RANDOM'
+): DraftScenario {
+  const effectiveChamps = resolveChampList(allChampions);
+  const resolvedSide: Side =
+    playerSide && playerSide !== 'RANDOM'
+      ? playerSide
+      : Math.random() < 0.5
+      ? 'BLUE'
+      : 'RED';
+
+  const resolvedType: 'PICK' | 'BAN' =
+    requestedType && requestedType !== 'RANDOM'
+      ? requestedType
+      : Math.random() < 0.7
+      ? 'PICK'
+      : 'BAN';
+
+  const resolvedPhase: 'EARLY' | 'MID' | 'LATE' =
+    requestedPhase && requestedPhase !== 'RANDOM'
+      ? requestedPhase
+      : (['EARLY', 'MID', 'LATE'] as const)[Math.floor(Math.random() * 3)];
+
+  const arch =
+    CANONICAL_SCENARIO_ARCHETYPES[
+      Math.floor(Math.random() * CANONICAL_SCENARIO_ARCHETYPES.length)
+    ];
+
+  const scenario = createPristineTacticalScenario(
+    effectiveChamps,
+    resolvedSide,
+    arch.id,
+    resolvedType,
+    resolvedPhase
+  );
+  return ensureScenarioConsistency(scenario, effectiveChamps);
+}
+
+/**
+ * 7. DEBATE TÁCTICO AUTÓNOMO (Evalúa argumentos reales sobre flex, daño, frontline y línea)
+ */
+export function handleDebateDeterministic(
+  state: DraftState,
+  selectedChamp: string,
+  userDefense: string,
+  originalEvaluation: DraftEvaluation
+): DebateResponse {
+  const currentScore = Math.min(100, Math.max(0, Math.round(originalEvaluation.score || 50)));
+  const text = (userDefense || '').toLowerCase();
+
+  if (userDefense && userDefense.length > 300) {
+    return {
+      finalScore: currentScore,
+      aiVerdict: 'La defensa supera el límite de 300 caracteres; se mantiene la evaluación original.',
+      agreesWithUser: false,
+    };
+  }
+
+  const profile = getChampionRoleProfile(selectedChamp);
+  const caps = getChampionCapabilities(selectedChamp);
+  const ev = originalEvaluation.evidencePackage;
+  const playerSide = ev?.draftContext.playerSide || state.playerSide || 'BLUE';
+  const alliedPicks = (playerSide === 'BLUE' ? state.bluePicks : state.redPicks) || [];
+  const openRoles = ALL_ROLES.filter(r => !alliedPicks.some(p => p.championId && p.role === r));
+
+  // Flex argument validation
+  if (/flex|ambig|ocult|rotar|línea/i.test(text)) {
+    const isLateTurn = state.turnIndex >= 16;
+    const hasOpenAltRole = profile.isFlex && profile.plausibleRoles.some(r => openRoles.includes(r));
+    if (profile.isFlex && !isLateTurn && hasOpenAltRole && currentScore < 82) {
+      const adjusted = Math.min(92, currentScore + 5);
+      return {
+        finalScore: adjusted,
+        agreesWithUser: true,
+        aiVerdict: `Argumento táctico válido: ${selectedChamp} conserva flexibilidad real entre (${profile.plausibleRoles.join('/')}) con slots aliados aún abiertos en este turno temprano, dificultando la respuesta directa rival. Se ajusta la puntuación a ${adjusted}/100.`,
+      };
+    }
+    return {
+      finalScore: currentScore,
+      agreesWithUser: false,
+      aiVerdict: isLateTurn
+        ? `La ambigüedad flex no aplica en fase tardía del draft cuando las líneas ya están prácticamente definidas. Se mantiene ${currentScore}/100.`
+        : `${selectedChamp} no cuenta con ambigüedad multi-rol suficiente sobre los carriles aliados abiertos en este estado del tablero. Se mantiene ${currentScore}/100.`,
+    };
+  }
+
+  // Frontline / engage / peel argument
+  if (/frontline|tanque|peel|pelado|iniciaci|engage|desenganche/i.test(text)) {
+    const reallyHasTool =
+      caps.utility.inflatedResistancesTank ||
+      caps.offensive.hasAOEInitiation ||
+      caps.crowdControl.hasDisengagePeel ||
+      caps.crowdControl.createsAntiDashZone;
+    if (reallyHasTool && ev?.compositionEvidence.roleEconomy?.coherenceVerdict === 'COHERENT_COMPENSATION' && currentScore < 80) {
+      const adjusted = Math.min(88, currentScore + 4);
+      return {
+        finalScore: adjusted,
+        agreesWithUser: true,
+        aiVerdict: `Coherencia estructural confirmada: ${selectedChamp} efectivamente aporta la herramienta solicitada y el resto de la composición compensa el recurso en otro carril. Puntuación ajustada a ${adjusted}/100.`,
+      };
+    }
+    return {
+      finalScore: currentScore,
+      agreesWithUser: false,
+      aiVerdict: `Las propiedades mecánicas verificadas de ${selectedChamp} y el estado de la composición ya fueron ponderadas en la evaluación base. El veredicto de ${currentScore}/100 se mantiene.`,
+    };
+  }
+
+  return {
+    finalScore: currentScore,
+    agreesWithUser: false,
+    aiVerdict: `Lectura registrada: la evaluación determinista pondera tanto el emparejamiento directo (${ev?.scoreAuthority.engineLaneValue ?? currentScore}/100) como la estructura 5v5 (${ev?.scoreAuthority.engineCompositionValue ?? currentScore}/100). Se mantiene ${currentScore}/100.`,
+  };
+}
+
+/**
+ * 8. RESUMEN PEDAGÓGICO POST-DRAFT AUTÓNOMO (Cero atribución ajena, Cero sesgo futuro)
+ */
+export function generateDraftLearningSummaryDeterministic(
+  history: DraftDecisionHistoryItem[],
+  finalDraftState: DraftState,
+  allChampions?: Champion[]
+): DraftLearningSummary {
+  const effectiveChampions = resolveChampList(allChampions);
+  const playerSide = finalDraftState?.playerSide || 'BLUE';
+
+  let userDecisions = (history || []).filter(h => h.actor === 'USER');
+  if (userDecisions.length === 0 && history && history.length > 0) {
+    userDecisions = history.filter(h => {
+      if (h.actor && h.actor !== 'USER') return false;
+      if (h.side !== playerSide) return false;
+      const slot = [...(finalDraftState?.bluePicks || []), ...(finalDraftState?.redPicks || [])].find(
+        p => p.championId?.toLowerCase() === h.championId.toLowerCase()
+      );
+      if (slot && slot.actor && slot.actor !== 'USER') return false;
+      if (finalDraftState?.banAttributions?.[h.championId] && finalDraftState.banAttributions[h.championId] !== 'USER') {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  if (userDecisions.length === 0 && finalDraftState) {
+    const myPicks = (playerSide === 'BLUE' ? finalDraftState.bluePicks : finalDraftState.redPicks) || [];
+    const myBans = (playerSide === 'BLUE' ? finalDraftState.blueBans : finalDraftState.redBans) || [];
+    const userPicks = myPicks.filter(p => p.championId && p.actor === 'USER');
+    const userBans = myBans.filter(b => b && finalDraftState.banAttributions?.[b] === 'USER');
+    userDecisions = [
+      ...userBans.map((b, i) => ({
+        turnIndex: i,
+        type: 'BAN' as const,
+        side: playerSide,
+        championId: b,
+        actor: 'USER' as DecisionActor,
+      })),
+      ...userPicks.map((p, i) => ({
+        turnIndex: i + 10,
+        type: 'PICK' as const,
+        side: playerSide,
+        championId: p.championId!,
+        role: p.role || undefined,
+        actor: 'USER' as DecisionActor,
+      })),
+    ];
+  }
+
+  const userBans = userDecisions.filter(d => d.type === 'BAN');
+  const userBansFeedback: UserBanFeedback[] = userBans.map(b =>
+    evaluateContextualBan({
+      bannedChampId: b.championId,
+      turnIndex: b.turnIndex,
+      banningSide: b.side,
+      playerSide,
+      stateAtBanTime: buildBoardStateAtTurn(finalDraftState, b.turnIndex),
+      allChampions: effectiveChampions,
+      finalDraftState,
+    })
+  );
+
+  if (userDecisions.length === 0) {
+    return {
+      overallDraftValue: 75,
+      whatYouDidWell: [
+        'No se registraron selecciones directas del usuario en esta sesión (escenario de inspección o tablero automático).',
+      ],
+      keyMistakes: ['Sin turnos individuales ejecutados por el usuario.'],
+      draftEvolution: 'Tablero completado sin intervención manual directa.',
+      compositionEvolution: 'Estructura desarrollada a partir del estado inicial del escenario.',
+      winConditions: {
+        blue: 'Ejecutar alrededor de objetivos neutrales.',
+        red: 'Buscar ventajas según sus picos de poder.',
+      },
+      keyDecisions: [],
+      nextFocus: ['Participar en los turnos de pick y ban para generar diagnóstico personalizado.'],
+      strongestDecision: null,
+      biggestMistake: null,
+      userBansFeedback: [],
+      recurringPattern: 'Sesión sin decisiones activas atribuidas al usuario.',
+      keyLesson: 'Interactúa con los turnos de selección y bloqueo para obtener un desglose estratégico completo.',
+    };
+  }
+
+  const blueTeam = (finalDraftState.bluePicks || [])
+    .filter(p => Boolean(p?.championId))
+    .map(p => ({ championId: p.championId!, role: (p.role || 'MID') as Role }));
+  const redTeam = (finalDraftState.redPicks || [])
+    .filter(p => Boolean(p?.championId))
+    .map(p => ({ championId: p.championId!, role: (p.role || 'MID') as Role }));
+  const blueComp = evaluateCompositionValue({ allyTeam: blueTeam, enemyTeam: redTeam });
+  const redComp = evaluateCompositionValue({ allyTeam: redTeam, enemyTeam: blueTeam });
+
+  const bestUserAction = [...userDecisions].sort((a, b) => (b.score ?? 70) - (a.score ?? 70))[0];
+  const worstUserAction = [...userDecisions].sort((a, b) => (a.score ?? 70) - (b.score ?? 70))[0];
+
+  const strongestDecision = bestUserAction
+    ? {
+        championId: bestUserAction.championId,
+        role: bestUserAction.role,
+        turnIndex: bestUserAction.turnIndex,
+        whyItWorked: sanitizeCompetitiveProse(
+          bestUserAction.insight?.keyReason ||
+            `Decisión destacada del usuario en Turno ${bestUserAction.turnIndex + 1} (${bestUserAction.type} de ${bestUserAction.championId}) que fortaleció el plan del equipo.`
+        ),
+        conceptMastered:
+          bestUserAction.insight?.strategicConcept ||
+          (bestUserAction.type === 'BAN' ? 'Denegación Contextual de Amenazas' : 'Coherencia de Prioridad en Draft'),
+        actor: 'USER' as DecisionActor,
+      }
+    : null;
+
+  const biggestMistake =
+    worstUserAction && typeof worstUserAction.score === 'number' && worstUserAction.score < 65
+      ? {
+          championId: worstUserAction.championId,
+          role: worstUserAction.role,
+          turnIndex: worstUserAction.turnIndex,
+          whatWentWrong: sanitizeCompetitiveProse(
+            worstUserAction.insight?.whatYouMissed ||
+              `Selección comprometida en Turno ${worstUserAction.turnIndex + 1} con fricciones estructurales frente al tablero rival.`
+          ),
+          criticalBlindspot:
+            worstUserAction.insight?.strategicConcept || 'Compromiso posicional frente a demandas globales del 5v5',
+          betterPick: worstUserAction.insight?.betterAlternative?.championId || null,
+          actor: 'USER' as DecisionActor,
+        }
+      : null;
+
+  const scoredDecisions = userDecisions.map(d => d.score).filter((s): s is number => typeof s === 'number');
+  const avgUserScore =
+    scoredDecisions.length > 0
+      ? Math.round(scoredDecisions.reduce((acc, v) => acc + v, 0) / scoredDecisions.length)
+      : playerSide === 'BLUE'
+      ? blueComp.compositionValue
+      : redComp.compositionValue;
+
+  return {
+    overallDraftValue: avgUserScore,
+    whatYouDidWell: [
+      ...(playerSide === 'BLUE' ? blueComp.strategicAdvantages : redComp.strategicAdvantages).slice(0, 2),
+      `Ejecución de ${userDecisions.length} decisión(es) propia(s) evaluadas estrictamente en su ventana temporal.`,
+    ]
+      .slice(0, 4)
+      .map(s => sanitizeCompetitiveProse(s)),
+    keyMistakes: (biggestMistake
+      ? [biggestMistake.whatWentWrong]
+      : (playerSide === 'BLUE' ? blueComp.strategicDisadvantages : redComp.strategicDisadvantages).slice(0, 2)
+    ).map(s => sanitizeCompetitiveProse(s)),
+    draftEvolution: `El usuario ejecutó ${userDecisions.length} turno(s) clave (${userDecisions.map(u => `${u.type} ${u.championId}`).join(', ')}) moldeando la estructura sin atribuir jugadas automáticas o previas.`,
+    compositionEvolution: `Azul (${blueComp.primaryWinCondition}, ${blueComp.compositionValue}/100) frente a Rojo (${redComp.primaryWinCondition}, ${redComp.compositionValue}/100).`,
+    winConditions: {
+      blue: `${blueComp.primaryWinCondition}: ${blueComp.strategicAdvantages[0] || 'ejecutar alrededor de objetivos neutrales.'}`,
+      red: `${redComp.primaryWinCondition}: ${redComp.strategicAdvantages[0] || 'presionar según sus picos de poder.'}`,
+    },
+    keyDecisions: userDecisions
+      .slice(0, 5)
+      .map(
+        u =>
+          `${u.type} de ${u.championId}${u.role ? ` (${u.role})` : ''} en Turno ${u.turnIndex + 1}${typeof u.score === 'number' ? ` (${u.score}/100)` : ''}`
+      ),
+    nextFocus: [
+      'Verificar condiciones previas reales antes de comprometer una condición de victoria.',
+      'Justificar cada bloqueo con amenazas directas o sinergias observables en ese turno exacto.',
+    ],
+    strongestDecision,
+    biggestMistake,
+    userBansFeedback,
+    recurringPattern:
+      avgUserScore >= 75
+        ? 'Lectura táctica consistente orientada a cohesión estructural y respeto de ventanas de turno.'
+        : 'Margen de mejora al ponderar alternativas comparativas frente a la presión de línea y el 5v5.',
+    keyLesson:
+      'Cada decisión debe responder estrictamente al tablero visible en su turno exacto, separando sinergia mecánica aislada del valor estructural de la composición.',
+  };
+}
+
+/**
+ * 9. UTILIDADES PARA LABORATORIOS COMPETITIVOS (Counterpick Lab, Mechanical Lab, Comp Builder Lab)
+ */
+export interface CounterpickLabCandidate {
+  champion: Champion;
+  laneValue: number;
+  verdict: string;
+  volatility: string;
+  viabilityTier: string;
+  advantages: string[];
+  disadvantages: string[];
+  counterplay: string[];
+  matchupExplanation: string;
+  mechanicalEdges: MechanicalInteractionResult[];
+}
+
+export function findCounterpicksDeterministic(params: {
+  role: Role;
+  enemyChampionId: string;
+  allyBotPartnerId?: string;
+  enemyBotPartnerId?: string;
+  excludeIds?: string[];
+  limit?: number;
+}): CounterpickLabCandidate[] {
+  const { role, enemyChampionId, allyBotPartnerId, enemyBotPartnerId, excludeIds = [], limit = 12 } = params;
+  const exclude = new Set(excludeIds.map(e => e.toLowerCase()));
+  exclude.add(enemyChampionId.toLowerCase());
+  const enemyChamp = findChamp(enemyChampionId, OFFICIAL_173_CHAMPIONS);
+  if (!enemyChamp) return [];
+
+  const results: CounterpickLabCandidate[] = [];
+
+  for (const cand of OFFICIAL_173_CHAMPIONS) {
+    if (exclude.has(cand.id.toLowerCase())) continue;
+    const viability = getRoleViabilityAssessment(cand.id, role, cand.tags);
+    if (viability.tier === 'NON_VIABLE') continue;
+
+    const laneRes = calculateLaneValue({
+      ally: { championId: cand.id, role },
+      opponent: { championId: enemyChamp.id, role },
+      allySupport:
+        (role === 'ADC' || role === 'SUPPORT') && allyBotPartnerId
+          ? { championId: allyBotPartnerId, role: role === 'ADC' ? 'SUPPORT' : 'ADC' }
+          : undefined,
+      opponentSupport:
+        (role === 'ADC' || role === 'SUPPORT') && enemyBotPartnerId
+          ? { championId: enemyBotPartnerId, role: role === 'ADC' ? 'SUPPORT' : 'ADC' }
+          : undefined,
+    });
+
+    const allMech = evaluateAllMechanicalInteractions(cand, enemyChamp, {
+      relationshipType: 'ENEMY',
+      roleA: role,
+      roleB: role,
+    });
+    const edges = allMech.filter(m => m.advantagedChampId?.toLowerCase() === cand.id.toLowerCase());
+
+    results.push({
+      champion: cand,
+      laneValue: laneRes.laneValue,
+      verdict: laneRes.laneVerdict,
+      volatility: laneRes.laneVolatility,
+      viabilityTier: viability.label,
+      advantages: laneRes.advantages,
+      disadvantages: laneRes.disadvantages,
+      counterplay: laneRes.counterplay,
+      matchupExplanation: sanitizeCompetitiveProse(laneRes.matchupExplanation),
+      mechanicalEdges: edges,
+    });
+  }
+
+  return results
+    .sort((a, b) => {
+      const bonusA = a.mechanicalEdges.length * 2.5;
+      const bonusB = b.mechanicalEdges.length * 2.5;
+      return b.laneValue + bonusB - (a.laneValue + bonusA);
+    })
+    .slice(0, limit);
+}
+
+export const WIN_CONDITION_CATALOG: { id: WinConditionType; label: string; description: string }[] = [
+  { id: 'FRONT_TO_BACK_TEAMFIGHT', label: 'Pelea Agrupada Front-to-Back', description: 'Primera línea sólida protegiendo daño sostenido a distancia en choques 5v5.' },
+  { id: 'DIVE_ASSASSINATION', label: 'Dive Coordinado a Retaguardia', description: 'Iniciación móvil múltiple para colapsar sobre carries inmóviles rivales.' },
+  { id: 'ANTI_DIVE_PEEL', label: 'Anti-Dive y Pelado Defensivo', description: 'Anclaje contra saltos, desenganche y rescate para castigar embestidas enemigas.' },
+  { id: 'WOMBO_COMBO', label: 'Wombo Combo en Área', description: 'Cadena de control masivo en área sincronizada con daño explosivo AoE.' },
+  { id: 'POKE_SIEGE', label: 'Poke y Asedio a Distancia', description: 'Desgaste a largo alcance y limpieza de oleadas para controlar asedios y entradas.' },
+  { id: 'SPLIT_PUSH_PRESSURE', label: 'Presión Lateral 1-3-1 (Split Push)', description: 'Duelista autónomo en banda lateral apoyado por núcleo de 4 jugadores con desenganche.' },
+  { id: 'PICK_ISOLATION', label: 'Aislamiento y Picks en Rotación', description: 'Control puntual de largo alcance y ráfaga rápida para capturar objetivos fuera de posición.' },
+  { id: 'CATCH_COLLAPSE', label: 'Emboscada y Colapso Numérico', description: 'Herramientas de iniciación sorpresiva para forzar superioridad numérica antes del objetivo.' },
+  { id: 'PROTECT_THE_HYPERCARRY', label: 'Protección de Hipercarry', description: 'Escudos, esteroides y múltiple capa defensiva centrada en un tirador de escalado extremo.' },
+  { id: 'SCALING_INSURANCE', label: 'Seguro de Escalado Tardío', description: 'Curva superior de crecimiento hacia minuto 25+ compensada con limpieza defensiva temprana.' },
+  { id: 'OBJECTIVE_CONTROL', label: 'Control de Foso y Objetivos', description: 'Zonificación de accesos estrechos y DPS sostenido constante sobre Dragón y Barón.' },
+  { id: 'EARLY_TEMPO_SNOWBALL', label: 'Tempo Temprano y Snowball', description: 'Prioridad inmediata en múltiples carriles y escaramuzas fuertes en primeros 15 minutos.' },
+  { id: 'DISENGAGE_COUNTER_ENGAGE', label: 'Desenganche y Contra-Iniciación', description: 'Neutraliza la entrada enemiga reiniciando la pelea para castigar en el contraataque.' },
+  { id: 'SIDE_LANE_PRESSURE', label: 'Presión Constante de Carriles Laterales', description: 'Generación continua de ventajas de oleada y rotación en bandas para dividir al rival.' },
+];

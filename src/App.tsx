@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Search,
@@ -29,6 +29,10 @@ import {
   AlertTriangle,
   Play,
   Compass,
+  Cpu,
+  Layers,
+  Clock,
+  WifiOff,
 } from "lucide-react";
 import {
   Champion,
@@ -67,6 +71,8 @@ import {
   simulateAiTurn as simulateAiTurnService,
   getBuilderRecommendations,
   generateDraftLearningSummary,
+  isAutonomousOfflineMode,
+  setAutonomousOfflineMode,
 } from "./services/geminiService";
 import {
   loadTacticalHistory,
@@ -76,10 +82,26 @@ import {
 } from "./services/tacticalHistoryService";
 import { SynergyMatchupVisualizer } from "./components/SynergyMatchupVisualizer";
 import { evaluateChampionRelation } from "./utils/relationshipEngine";
-import CodexModal from "./components/CodexModal";
 import DecisionInsightCard from "./components/DecisionInsightCard";
-import DraftLearningSummaryModal from "./components/DraftLearningSummaryModal";
-import { TacticalProgressModal } from "./components/TacticalProgressModal";
+import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/StrategicDraftHud";
+import {
+  computePickEvolutionDelta,
+  computeTeamStrategicState,
+  extractSideParticipants,
+} from "./engines/strategicStateEngine";
+import { calculateLaneValue } from "./utils/laneValueEngine";
+import { calculateDeterministicBlindPickLaneValue } from "./utils/draftEvidenceBuilder";
+import { getChampionCapabilities } from "./utils/championCapabilities";
+
+const CodexModal = lazy(() => import("./components/CodexModal"));
+const DraftLearningSummaryModal = lazy(() => import("./components/DraftLearningSummaryModal"));
+const TacticalProgressModal = lazy(() =>
+  import("./components/TacticalProgressModal").then((m) => ({ default: m.TacticalProgressModal }))
+);
+const MechanicalLabModal = lazy(() => import("./components/MechanicalLabModal"));
+const CounterpickLabModal = lazy(() => import("./components/CounterpickLabModal"));
+const CompositionBuilderLabModal = lazy(() => import("./components/CompositionBuilderLabModal"));
+const DraftReplayModal = lazy(() => import("./components/DraftReplayModal"));
 
 import {
   getChampRoles,
@@ -150,6 +172,8 @@ export default function App() {
     BuilderRecommendation[]
   >([]);
   const [fetchingRecommendations, setFetchingRecommendations] = useState(false);
+  const [lastPickEvolution, setLastPickEvolution] = useState<LivePickEvolutionRecord | null>(null);
+  const prevEvolutionDraftRef = useRef<DraftState | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [compositionAnalysis, setCompositionAnalysis] =
     useState<CompositionAnalysis | null>(null);
@@ -180,9 +204,20 @@ export default function App() {
   // Longitudinal Tactical Decision History (Persisted across sessions via localStorage)
   const [tacticalHistory, setTacticalHistory] = useState<TacticalDecisionRecord[]>(() => loadTacticalHistory());
   const [showTacticalProgressModal, setShowTacticalProgressModal] = useState(false);
+  const [showMechanicalLab, setShowMechanicalLab] = useState(false);
+  const [showCounterpickLab, setShowCounterpickLab] = useState(false);
+  const [showCompBuilderLab, setShowCompBuilderLab] = useState(false);
+  const [showDraftReplay, setShowDraftReplay] = useState(false);
+  const [offlineMode, setOfflineMode] = useState<boolean>(() => isAutonomousOfflineMode());
   const recordedScenarioTurnsRef = useRef<Set<string>>(new Set());
   const isEvaluatingRef = useRef(false);
   const [goalValidationError, setGoalValidationError] = useState<string | null>(null);
+
+  function toggleOfflineMode() {
+    const next = !offlineMode;
+    setOfflineMode(next);
+    setAutonomousOfflineMode(next);
+  }
 
   function handleClearTacticalHistory() {
     clearTacticalHistory();
@@ -895,6 +930,8 @@ export default function App() {
     setActiveSlot(null);
     setBuilderRecommendations([]);
     setDraftHistory([]);
+    setLastPickEvolution(null);
+    prevEvolutionDraftRef.current = null;
     setLearningSummary(null);
     setShowLearningModal(false);
     lastSimulatedTurn.current = -1;
@@ -2143,6 +2180,91 @@ export default function App() {
     : currentTurn?.side || "BLUE";
   const isPickType = previewTurnType === "PICK";
 
+  // Live unified 5v5 Strategic State (computed deterministically from current board)
+  const liveBlueStrategicState = useMemo(() => {
+    if (!draft) return null;
+    return computeTeamStrategicState({
+      allyTeam: extractSideParticipants(draft, "BLUE"),
+      enemyTeam: extractSideParticipants(draft, "RED"),
+      side: "BLUE",
+      roster: champions,
+    });
+  }, [draft, champions]);
+
+  const liveRedStrategicState = useMemo(() => {
+    if (!draft) return null;
+    return computeTeamStrategicState({
+      allyTeam: extractSideParticipants(draft, "RED"),
+      enemyTeam: extractSideParticipants(draft, "BLUE"),
+      side: "RED",
+      roster: champions,
+    });
+  }, [draft, champions]);
+
+  // Automatic per-pick evolution & counterfactual delta tracker (both User and AI picks)
+  useEffect(() => {
+    if (!draft) {
+      prevEvolutionDraftRef.current = null;
+      return;
+    }
+    const prev = prevEvolutionDraftRef.current;
+    prevEvolutionDraftRef.current = draft;
+    if (!prev) return;
+
+    const findAddedPick = (prevSlots: DraftSlot[], nextSlots: DraftSlot[]) => {
+      const prevCount = prevSlots.filter((s) => Boolean(s?.championId)).length;
+      const nextCount = nextSlots.filter((s) => Boolean(s?.championId)).length;
+      if (nextCount !== prevCount + 1) return null;
+      const prevSet = new Set(prevSlots.filter((s) => s?.championId).map((s) => s.championId!));
+      return nextSlots.find((s) => s?.championId && !prevSet.has(s.championId)) || null;
+    };
+
+    const blueAdded = findAddedPick(prev.bluePicks || [], draft.bluePicks || []);
+    const redAdded = !blueAdded ? findAddedPick(prev.redPicks || [], draft.redPicks || []) : null;
+    const addedSlot = blueAdded || redAdded;
+    const addedSide: Side | null = blueAdded ? "BLUE" : redAdded ? "RED" : null;
+
+    if (!addedSlot || !addedSlot.championId || !addedSide) return;
+
+    const role = (addedSlot.role || "MID") as Role;
+    const enemySide: Side = addedSide === "BLUE" ? "RED" : "BLUE";
+    const allyBefore = extractSideParticipants(prev, addedSide);
+    const allyAfter = extractSideParticipants(draft, addedSide);
+    const enemyAfter = extractSideParticipants(draft, enemySide);
+    const directOpp = enemyAfter.find((e) => e.role === role && e.roleConfirmed !== false);
+    const cap = getChampionCapabilities(addedSlot.championId);
+
+    const laneScore = directOpp
+      ? calculateLaneValue({
+          ally: { championId: addedSlot.championId, role },
+          opponent: { championId: directOpp.championId, role },
+        }).laneValue
+      : calculateDeterministicBlindPickLaneValue(addedSlot.championId, role, cap).score;
+
+    const delta = computePickEvolutionDelta({
+      allyTeamBefore: allyBefore,
+      allyTeamAfter: allyAfter,
+      enemyTeam: enemyAfter,
+      side: addedSide,
+      pickedChampId: addedSlot.championId,
+      pickedRole: role,
+      laneScore,
+      roster: champions,
+    });
+
+    const champObj = champions.find(
+      (c) => c.id.toLowerCase() === addedSlot.championId!.toLowerCase()
+    );
+
+    setLastPickEvolution({
+      champId: addedSlot.championId,
+      champName: champObj?.name || addedSlot.championId,
+      role,
+      side: addedSide,
+      delta,
+    });
+  }, [draft, champions]);
+
   const matchRec = previewChamp
     ? builderRecommendations.find(
         (r) =>
@@ -2161,11 +2283,11 @@ export default function App() {
                 onClick={() => {
                   setShowLobby(true);
                 }}
-                title="Return to Arena Lounge"
+                title="Volver a la Sala de Draft"
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-xl text-lo-gold hover:bg-lo-gold/20 transition-all text-[9.5px] font-bold uppercase tracking-widest shrink-0 shadow-[0_0_15px_rgba(200,170,110,0.1)] hover:scale-105 active:scale-95"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                Lobby
+                Sala
               </button>
             ) : (
               <div className="w-8 h-8 lg:w-10 lg:h-10 flex items-center justify-center text-lo-gold border border-lo-gold rounded-full bg-lo-gold/5 shrink-0">
@@ -2177,7 +2299,7 @@ export default function App() {
                 Draftmaster
               </div>
               <div className="text-[7px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold">
-                Rank V
+                Motor Autónomo · 16.19.1
               </div>
             </div>
           </div>
@@ -2187,14 +2309,14 @@ export default function App() {
               <div className="flex items-center gap-2 px-3 py-1 bg-lo-gold/5 border border-lo-gold/20 rounded-full">
                 <Trophy className="w-3 h-3 text-lo-gold" />
                 <span className="text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold">
-                  Arena Drafting Lounge
+                  Arena de Preparación Táctica
                 </span>
               </div>
             ) : isBuilderMode ? (
               <div className="flex items-center gap-2 px-3 py-1 bg-lo-gold/5 border border-lo-gold/20 rounded-full">
                 <Sparkles className="w-3 h-3 text-lo-gold" />
                 <span className="text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-[#00a3db]">
-                  Freeform Sandbox Coach
+                  Modo Constructor Libre
                 </span>
               </div>
             ) : (
@@ -2210,26 +2332,43 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center justify-between w-full lg:w-auto gap-2">
+        <div className="flex items-center justify-between w-full lg:w-auto gap-1.5 flex-wrap">
+          <button
+            onClick={toggleOfflineMode}
+            className={`flex items-center gap-1 px-2.5 py-1.5 border rounded-lg text-[8px] lg:text-[9.5px] font-mono font-bold uppercase tracking-wider transition-all ${
+              offlineMode
+                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                : "bg-lo-gold/10 border-lo-gold/30 text-lo-gold hover:bg-lo-gold/20"
+            }`}
+            title={
+              offlineMode
+                ? "Motor determinista local activo (100% offline, sin llamadas externas)"
+                : "Modo híbrido: motor determinista + enriquecimiento IA opcional"
+            }
+          >
+            {offlineMode ? <WifiOff className="w-3 h-3" /> : <Cpu className="w-3 h-3" />}
+            {offlineMode ? "Offline Autónomo" : "Híbrido IA"}
+          </button>
+
           {!showLobby && (
             <button
               onClick={handleUndo}
               disabled={draftHistory.length === 0}
               className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-lo-red/10 border border-lo-red/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-[#ee5a5a] hover:bg-lo-red/20 disabled:opacity-30 disabled:pointer-events-none transition-all"
-              title="Undo last pick or ban draft state"
+              title="Deshacer último pick o bloqueo"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Undo
+              Deshacer
             </button>
           )}
           {!showLobby && isBuilderMode && (
             <button
               onClick={handleAutoFillRandom}
               className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-lo-blue/10 border border-lo-blue/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-[#00a3db] hover:bg-lo-blue/20 transition-all shadow-[0_0_15px_rgba(0,163,219,0.15)]"
-              title="Randomly fill all remaining empty picks and bans on the board"
+              title="Completar aleatoriamente los espacios vacíos"
             >
               <Shuffle className="w-3.5 h-3.5" />
-              Auto-Fill
+              Autocompletar
             </button>
           )}
           {!showLobby && (
@@ -2242,38 +2381,48 @@ export default function App() {
               }`}
               title={
                 isBuilderMode
-                  ? "Switch back to Guided Tactical Turn Draft"
-                  : "Unlock Freeform Sandbox Editing"
+                  ? "Volver al flujo guiado por turnos"
+                  : "Desbloquear edición libre del tablero"
               }
             >
               <Sword className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
-              {isBuilderMode ? "Sandbox" : "Comp Builder"}
+              {isBuilderMode ? "Edición Libre" : "Constructor"}
             </button>
           )}
           {!showLobby && (
             <button
               onClick={handleAnalyzeComp}
               className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold hover:bg-lo-gold/20 transition-all"
-              title="Analyze composition synergies and matchups"
+              title="Analizar sinergias y condiciones de victoria 5v5"
             >
               <Brain className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
-              AI Synergy
+              Sinergia 5v5
+            </button>
+          )}
+          {!showLobby && draft && draft.turnIndex > 0 && (
+            <button
+              onClick={() => setShowDraftReplay(true)}
+              className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-cyan-300 hover:bg-cyan-500/20 transition-all"
+              title="Revisar el draft turno por turno sin sesgo futuro"
+            >
+              <Clock className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
+              Replay
             </button>
           )}
           {!showLobby && draft && draft.turnIndex >= DRAFT_ORDER.length && (
             <button
               onClick={handleFetchLearningSummary}
               className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-emerald-400 hover:bg-emerald-500/20 transition-all shadow-[0_0_15px_rgba(16,185,129,0.15)]"
-              title="Review pedagogical draft summary and tactical principles"
+              title="Revisar resumen pedagógico y decisiones clave"
             >
               <GraduationCap className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
-              Draft Mastery
+              Resumen
             </button>
           )}
           <button
             onClick={() => setShowConfig(true)}
             className="w-8 h-8 lg:w-10 lg:h-10 border-2 border-lo-gold rounded-full bg-lo-gray shadow-[0_0_10px_rgba(200,170,110,0.3)] shrink-0 flex items-center justify-center hover:bg-lo-gold/10 transition-all"
-            title="Scribe Configuration"
+            title="Configuración Táctica"
           >
             <Settings className="w-4 h-4 lg:w-5 lg:h-5 text-lo-gold" />
           </button>
@@ -2417,7 +2566,7 @@ export default function App() {
                         </div>
                         <div>
                           <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
-                            Freeform Sandbox Coach
+                            Constructor Libre (Sandbox)
                           </h4>
                           <span className="text-[8px] text-[#00a3db] uppercase font-mono font-bold">
                             Composición Libre
@@ -2435,7 +2584,7 @@ export default function App() {
                   <div className="flex items-center gap-2 pb-2 border-b border-lo-border/40">
                     <div className="w-1.5 h-1.5 rounded-full bg-lo-gold" />
                     <label className="text-[10px] font-bold uppercase tracking-widest text-lo-silver">
-                      2. Choose side alignment (Draft Choice)
+                      2. Elige Lado y Parámetros
                     </label>
                   </div>
                   {selectedFormat === "BUILDER" ? (
@@ -2634,6 +2783,67 @@ export default function App() {
                   </>
                 )}
               </button>
+
+              {/* Competitive Training Labs */}
+              <div className="mt-6 pt-5 border-t border-white/10 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-lo-gold">
+                    Laboratorios de Entrenamiento Autónomo (100% Offline)
+                  </span>
+                  <span className="text-[9px] font-mono text-lo-silver/60">
+                    173 Campeones · 5 Roles · Cero Datos Simulados
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <button
+                    id="open-mechanical-lab-btn"
+                    type="button"
+                    onClick={() => setShowMechanicalLab(true)}
+                    disabled={loading}
+                    className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 hover:border-lo-gold/50 text-left transition-all flex items-center gap-3 disabled:opacity-40"
+                  >
+                    <div className="p-2 rounded-lg bg-lo-gold/15 text-lo-gold shrink-0">
+                      <Cpu className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-lo-beige">Lab. de Mecánicas</div>
+                      <div className="text-[10px] text-lo-silver/65">Cadenas causales y estados</div>
+                    </div>
+                  </button>
+
+                  <button
+                    id="open-counterpick-lab-btn"
+                    type="button"
+                    onClick={() => setShowCounterpickLab(true)}
+                    disabled={loading}
+                    className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 hover:border-lo-red/50 text-left transition-all flex items-center gap-3 disabled:opacity-40"
+                  >
+                    <div className="p-2 rounded-lg bg-lo-red/15 text-[#ee5a5a] shrink-0">
+                      <Swords className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-lo-beige">Lab. de Counterpicks</div>
+                      <div className="text-[10px] text-lo-silver/65">Duelos directos por carril</div>
+                    </div>
+                  </button>
+
+                  <button
+                    id="open-comp-builder-lab-btn"
+                    type="button"
+                    onClick={() => setShowCompBuilderLab(true)}
+                    disabled={loading}
+                    className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 hover:border-lo-blue/50 text-left transition-all flex items-center gap-3 disabled:opacity-40"
+                  >
+                    <div className="p-2 rounded-lg bg-lo-blue/15 text-[#00a3db] shrink-0">
+                      <Layers className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-lo-beige">Constructor 5v5</div>
+                      <div className="text-[10px] text-lo-silver/65">Win conditions y comparador</div>
+                    </div>
+                  </button>
+                </div>
+              </div>
             </motion.div>
           </div>
         ) : (
@@ -3123,7 +3333,7 @@ export default function App() {
                         <div className="flex items-center gap-3">
                           <Sparkles className="w-5 h-5 text-lo-gold" />
                           <h3 className="text-[12px] font-bold uppercase tracking-[.3em] text-lo-gold">
-                            Composition Synergy Analysis
+                            Análisis de Sinergia de Composición
                           </h3>
                         </div>
                         <button
@@ -3138,18 +3348,18 @@ export default function App() {
                         <div className="py-20 flex flex-col items-center gap-4">
                           <div className="w-12 h-12 border-2 border-lo-gold border-t-transparent rounded-full animate-spin" />
                           <span className="text-[10px] font-bold uppercase tracking-widest text-lo-gold/60 animate-pulse">
-                            Running Composition Heuristics...
+                            Ejecutando heurísticas de composición...
                           </span>
                         </div>
                       ) : compositionAnalysis ? (
                         <div className="space-y-8">
                           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                             <CompSummaryCard
-                              team="Blue"
+                              team="Azul"
                               data={compositionAnalysis.blueTeam}
                             />
                             <CompSummaryCard
-                              team="Red"
+                              team="Rojo"
                               data={compositionAnalysis.redTeam}
                             />
                           </div>
@@ -3166,7 +3376,7 @@ export default function App() {
                           <div className="bg-lo-gold/5 border border-lo-gold/20 p-6 rounded-2xl">
                             <h4 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
                               <Brain className="w-3 h-3" />
-                              Strategic Summary
+                              Síntesis Estratégica
                             </h4>
                             <p className="text-sm font-serif italic text-lo-beige/90 leading-relaxed">
                               {compositionAnalysis.overallVerdict}
@@ -3215,7 +3425,14 @@ export default function App() {
                                   className="px-8 py-3 bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 rounded-full text-xs font-bold uppercase tracking-widest hover:bg-emerald-500 hover:text-black transition-all flex items-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.2)]"
                                 >
                                   <GraduationCap className="w-4 h-4" />
-                                  Review Draft Learning Summary
+                                  Ver Resumen Pedagógico
+                                </button>
+                                <button
+                                  onClick={() => setShowDraftReplay(true)}
+                                  className="px-7 py-3 bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 rounded-full text-xs font-bold uppercase tracking-widest hover:bg-cyan-500/25 transition-all flex items-center gap-2"
+                                >
+                                  <Clock className="w-4 h-4" />
+                                  Replay del Draft
                                 </button>
                                 <button
                                   onClick={() =>
@@ -3223,7 +3440,7 @@ export default function App() {
                                   }
                                   className="px-8 py-3 bg-lo-gold text-lo-deep rounded-full text-xs font-bold uppercase tracking-widest hover:bg-white transition-colors"
                                 >
-                                  Initiate New Draft Cycle
+                                  Iniciar Nuevo Draft
                                 </button>
                               </div>
                             </motion.div>
@@ -3231,7 +3448,7 @@ export default function App() {
                         </div>
                       ) : (
                         <div className="py-10 text-center text-lo-silver text-sm italic">
-                          Analysis failed. Please try again.
+                          No se pudo generar el análisis. Intenta nuevamente.
                         </div>
                       )}
                     </div>
@@ -3246,7 +3463,7 @@ export default function App() {
                           <div className="flex items-center gap-2">
                             <div className="w-2 h-2 rounded-full bg-lo-gold shadow-[0_0_8px_#c8aa6e]" />
                             <h3 className="text-lo-gold text-[10px] font-bold uppercase tracking-widest">
-                              Tactical Suggestions
+                              Sugerencias Tácticas
                             </h3>
                           </div>
                           {activeSlot && (
@@ -3259,8 +3476,8 @@ export default function App() {
                                 className={`w-3 h-3 ${fetchingRecommendations ? "animate-spin" : ""}`}
                               />
                               {fetchingRecommendations
-                                ? "Scaling Pool..."
-                                : "Get Analysis"}
+                                ? "Analizando..."
+                                : "Sugerir Picks"}
                             </button>
                           )}
                         </div>
@@ -3306,8 +3523,8 @@ export default function App() {
                               <Brain className="w-8 h-8 mb-2" />
                               <p className="text-[9px] font-bold uppercase tracking-[0.2em]">
                                 {activeSlot
-                                  ? "Request AI Strategy"
-                                  : "Select a Slot first"}
+                                  ? "Solicitar Sugerencias"
+                                  : "Selecciona un carril primero"}
                               </p>
                             </div>
                           )}
@@ -3318,33 +3535,28 @@ export default function App() {
                         <div className="flex items-center gap-3 mb-3">
                           <Sword className="w-4 h-4 text-lo-gold" />
                           <span className="text-[10px] font-bold uppercase tracking-widest text-lo-gold">
-                            Composition Builder Manual
+                            Guía del Constructor Libre
                           </span>
                         </div>
                         <ul className="space-y-2">
                           <li className="flex items-start gap-2 text-[10px] text-lo-silver/80">
                             <div className="w-1 h-1 rounded-full bg-lo-gold mt-1.5 shrink-0" />
                             <span>
-                              Select any{" "}
-                              <span className="text-lo-gold">Blue</span> or{" "}
-                              <span className="text-lo-red">Red</span> slot in
-                              the sidebars to focus.
+                              Selecciona cualquier espacio{" "}
+                              <span className="text-lo-gold">Azul</span> o{" "}
+                              <span className="text-lo-red">Rojo</span> en las columnas laterales para enfocarlo.
                             </span>
                           </li>
                           <li className="flex items-start gap-2 text-[10px] text-lo-silver/80">
                             <div className="w-1 h-1 rounded-full bg-lo-gold mt-1.5 shrink-0" />
                             <span>
-                              Click on <span className="text-lo-red">Bans</span>{" "}
-                              in the top bar to simulate targeted exclusions.
+                              Pulsa en <span className="text-lo-red">Bans</span> en la barra superior para simular bloqueos dirigidos.
                             </span>
                           </li>
                           <li className="flex items-start gap-2 text-[10px] text-lo-silver/80">
                             <div className="w-1 h-1 rounded-full bg-lo-gold mt-1.5 shrink-0" />
                             <span>
-                              Use{" "}
-                              <span className="text-lo-gold">Get Analysis</span>{" "}
-                              to receive context-aware picks for the active
-                              slot.
+                              Usa <span className="text-lo-gold">Sugerir Picks</span> para recibir recomendaciones contextuales offline o híbridas para el rol seleccionado.
                             </span>
                           </li>
                         </ul>
@@ -3578,47 +3790,64 @@ export default function App() {
                           </p>
 
                           {/* Rich Strategic Analytics for Competitive Play */}
-                          {isBuilderMode && matchRec && (
+                          {matchRec && (
                             <div className="mb-4 bg-white/5 border border-white/10 rounded-xl p-3 text-left">
-                              <div className="flex items-center gap-1.5 mb-2 border-b border-white/5 pb-1.5">
-                                <Sparkles className="w-3.5 h-3.5 text-lo-gold animate-pulse" />
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono">Análisis del Coach Táctico</span>
+                              <div className="flex items-center justify-between gap-2 mb-2 border-b border-white/10 pb-1.5">
+                                <div className="flex items-center gap-1.5">
+                                  <Sparkles className="w-3.5 h-3.5 text-lo-gold" />
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono">
+                                    Lectura Estratégica del Candidato
+                                  </span>
+                                </div>
+                                {typeof matchRec.overallScore === 'number' && (
+                                  <span className="text-[10px] font-mono font-bold text-lo-gold tabular-nums">
+                                    Global {matchRec.overallScore}/100
+                                    {typeof matchRec.deltaComp === 'number' &&
+                                      ` (${matchRec.deltaComp >= 0 ? `+${matchRec.deltaComp}` : matchRec.deltaComp} comp)`}
+                                  </span>
+                                )}
                               </div>
                               <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-2 font-mono text-[9px]">
                                 <div className="bg-white/5 rounded p-2 border border-white/5">
-                                  <div className="text-lo-silver/40 uppercase mb-0.5">Tier</div>
+                                  <div className="text-lo-silver/50 uppercase mb-0.5">Tier</div>
                                   <div className="text-lo-gold font-bold text-[11px]">{matchRec.tier || 'S'}</div>
                                 </div>
                                 <div className="bg-white/5 rounded p-2 border border-white/5">
-                                  <div className="text-lo-silver/40 uppercase mb-0.5">Ajuste Táctico</div>
-                                  <div className="text-lo-silver font-bold uppercase tracking-tighter text-[10px]">{matchRec.playstyle || 'Flex'}</div>
+                                  <div className="text-lo-silver/50 uppercase mb-0.5">Identidad</div>
+                                  <div className="text-lo-silver font-bold uppercase tracking-tighter text-[10px] truncate">{matchRec.playstyle || 'Flex'}</div>
                                 </div>
                                 <div className="bg-white/5 rounded p-2 border border-white/5">
-                                  <div className="text-lo-silver/40 uppercase mb-0.5">Tipo de Daño</div>
+                                  <div className="text-lo-silver/50 uppercase mb-0.5">Tipo de Daño</div>
                                   <div className={`font-bold text-[10px] ${matchRec.damageType === 'AP' ? 'text-[#00a3db]' : matchRec.damageType === 'AD' ? 'text-[#ff4c4c]' : 'text-lo-silver'}`}>{matchRec.damageType || 'Hybrid'}</div>
                                 </div>
                                 <div className="bg-white/5 rounded p-2 border border-white/5">
-                                  <div className="text-lo-silver/40 uppercase mb-0.5">Dificultad</div>
+                                  <div className="text-lo-silver/50 uppercase mb-0.5">Dificultad</div>
                                   <div className="text-lo-silver font-bold text-[10px]">{matchRec.difficulty || 'Media'}</div>
                                 </div>
                               </div>
                               <div className="flex flex-col gap-1.5 mt-1.5">
+                                {matchRec.marginalTradeOff && (
+                                  <div className="text-[9.5px] text-lo-beige/90">
+                                    <strong className="text-emerald-300 text-[8px] uppercase font-mono tracking-wider block mb-0.5">Impacto y Trade-off:</strong>
+                                    {matchRec.marginalTradeOff}
+                                  </div>
+                                )}
                                 {matchRec.winCondition && (
-                                  <div className="text-[9px] text-lo-silver/80">
+                                  <div className="text-[9px] text-lo-silver/85">
                                     <strong className="text-lo-gold text-[8px] uppercase font-mono tracking-wider block mb-0.5">Condición de Victoria:</strong>
                                     {matchRec.winCondition}
                                   </div>
                                 )}
                                 {matchRec.countersWhat && (
-                                  <div className="text-[9px] text-lo-silver/80">
-                                    <strong className="text-[#ff4c4c] text-[8px] uppercase font-mono tracking-wider block mb-0.5">Contención de Amenazas:</strong>
+                                  <div className="text-[9px] text-lo-silver/85">
+                                    <strong className="text-[#ff4c4c] text-[8px] uppercase font-mono tracking-wider block mb-0.5">Enfrentamiento Directo:</strong>
                                     {matchRec.countersWhat}
                                   </div>
                                 )}
-                                {matchRec.synergizesWithWord && (
-                                  <div className="text-[9px] text-lo-silver/80">
-                                    <strong className="text-[#00a3db] text-[8px] uppercase font-mono tracking-wider block mb-0.5">Sinergia Directa:</strong>
-                                    {matchRec.synergizesWithWord}
+                                {matchRec.enemyResponseRisk && (
+                                  <div className="text-[9px] text-amber-300/90">
+                                    <strong className="text-amber-300 text-[8px] uppercase font-mono tracking-wider block mb-0.5">Respuesta Rival Posible:</strong>
+                                    {matchRec.enemyResponseRisk}
                                   </div>
                                 )}
                               </div>
@@ -3806,33 +4035,41 @@ export default function App() {
                       </button>
                     </div>
 
+                    {/* Live Unified Strategic Draft HUD */}
+                    {liveBlueStrategicState && liveRedStrategicState && (
+                      <StrategicDraftHud
+                        blueState={liveBlueStrategicState}
+                        redState={liveRedStrategicState}
+                        playerSide={draft?.playerSide || "BLUE"}
+                        lastEvolution={lastPickEvolution}
+                      />
+                    )}
+
                     {/* AI Strategic Counsel Panel */}
                     {(isPlayerTurn || (isBuilderMode && activeSlot)) && (
                       <div
                         id="ai-strategic-counsel"
                         className="mb-6 p-4 rounded-xl bg-lo-border/30 border border-lo-gold/25 shadow-xl relative overflow-hidden backdrop-blur-md"
                       >
-                        <div className="absolute top-0 right-0 w-32 h-32 bg-radial from-lo-gold/5 via-transparent to-transparent opacity-40 pointer-events-none" />
-
                         <div className="flex items-center justify-between mb-3">
                           <div className="flex items-center gap-2">
                             <Sparkles className="w-4 h-4 text-lo-gold" />
                             <h4 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold">
                               {activeSlot?.type === "BAN"
                                 ? "Bans Recomendados: Amenazas Clave"
-                                : "Consejo de Draft: Opciones Óptimas"}
+                                : "Consejo de Draft: Impacto Marginal y Alternativas"}
                             </h4>
                           </div>
                           {fetchingRecommendations && (
-                            <span className="text-[8px] uppercase tracking-widest font-mono text-lo-gold/70 animate-pulse">
-                              Analizando contexto del draft...
+                            <span className="text-[9px] uppercase tracking-widest font-mono text-lo-gold/80">
+                              Evaluando impacto estratégico...
                             </span>
                           )}
                         </div>
 
                         {fetchingRecommendations ? (
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                            {[1, 2, 3].map((n) => (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {[1, 2, 3, 4].map((n) => (
                               <div
                                 key={n}
                                 className="bg-white/5 border border-white/10 rounded-xl p-2.5 animate-pulse flex items-center gap-3"
@@ -3847,9 +4084,9 @@ export default function App() {
                           </div>
                         ) : builderRecommendations &&
                           builderRecommendations.length > 0 ? (
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {builderRecommendations.map(
-                              (rec: any, i: number) => {
+                              (rec: BuilderRecommendation, i: number) => {
                                 const champIdStr = (
                                   rec?.championId || ""
                                 ).toLowerCase();
@@ -3866,54 +4103,82 @@ export default function App() {
                                   <button
                                     key={i}
                                     onClick={() => setPreviewChamp(champ)}
-                                    className="bg-white/5 border border-white/10 hover:border-lo-gold/40 hover:bg-lo-gold/5 transition-all text-left p-2.5 rounded-xl flex items-start gap-3 group relative overflow-hidden cursor-pointer"
+                                    className="bg-black/25 border border-white/10 hover:border-lo-gold/50 hover:bg-lo-gold/5 transition-all text-left p-3 rounded-xl flex items-start gap-3 group relative overflow-hidden cursor-pointer"
                                   >
                                     <div className="relative shrink-0 mt-0.5">
                                       <img
                                         src={getChampIconUrl(champ.id)}
-                                        className="w-11 h-11 rounded-lg border border-white/10 group-hover:scale-105 transition-transform object-cover"
+                                        className="w-11 h-11 rounded-lg border border-white/15 object-cover"
                                       />
                                       {rec.tier && (
-                                        <div className="absolute -top-1.5 -left-1.5 bg-lo-gold text-lo-deep font-mono font-bold text-[8px] px-1 rounded-md border border-lo-gold shadow-md">
+                                        <div className="absolute -top-1.5 -left-1.5 bg-lo-gold text-lo-deep font-mono font-bold text-[8.5px] px-1 rounded border border-lo-gold shadow-md">
                                           {rec.tier}
                                         </div>
                                       )}
                                     </div>
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex items-center justify-between gap-1 mb-0.5">
-                                        <span className="text-[10px] font-bold text-lo-gold uppercase tracking-tighter truncate block">
-                                          {champ.name}
-                                        </span>
-                                        {rec.damageType && (
-                                          <span className={`text-[7px] px-1 font-mono rounded font-bold uppercase ${rec.damageType === 'AP' ? 'bg-lo-blue/25 text-[#00a3db]' : rec.damageType === 'AD' ? 'bg-lo-red/25 text-[#ff4c4c]' : 'bg-lo-silver/25 text-lo-silver'}`}>
-                                            {rec.damageType}
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <span className="text-[11px] font-bold text-lo-gold uppercase tracking-tight truncate">
+                                            {champ.name}
                                           </span>
-                                        )}
+                                          {rec.damageType && (
+                                            <span
+                                              className={`text-[8px] px-1 font-mono rounded font-bold uppercase ${
+                                                rec.damageType === "AP"
+                                                  ? "bg-lo-blue/25 text-[#00a3db]"
+                                                  : rec.damageType === "AD"
+                                                  ? "bg-lo-red/25 text-[#ff4c4c]"
+                                                  : "bg-white/10 text-lo-silver"
+                                              }`}
+                                            >
+                                              {rec.damageType}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="flex items-center gap-1.5 font-mono text-[9.5px] tabular-nums shrink-0">
+                                          {typeof rec.deltaComp === "number" && (
+                                            <span className={rec.deltaComp >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                                              {rec.deltaComp >= 0 ? `+${rec.deltaComp}` : rec.deltaComp} comp
+                                            </span>
+                                          )}
+                                          {typeof rec.overallScore === "number" && (
+                                            <span className="text-lo-gold font-bold">
+                                              {rec.overallScore}/100
+                                            </span>
+                                          )}
+                                        </div>
                                       </div>
-                                      <span className="text-[8px] text-lo-silver/70 tracking-normal line-clamp-2 leading-tight block font-serif italic mb-1">
+
+                                      <p className="text-[10.5px] text-lo-beige/90 line-clamp-2 leading-snug">
                                         {rec.reasoning}
-                                      </span>
-                                      <div className="flex flex-wrap gap-1">
-                                        {rec.playstyle && (
-                                          <span className="text-[7px] font-mono text-lo-silver/40 px-1 py-0.2 rounded border border-white/5 lowercase">
-                                            #{rec.playstyle}
-                                          </span>
+                                      </p>
+
+                                      <div className="text-[9.5px] text-lo-silver/80 leading-snug space-y-0.5 pt-0.5 border-t border-white/5">
+                                        {rec.resolvedNeeds && rec.resolvedNeeds.length > 0 && (
+                                          <div className="text-emerald-300/90 truncate">
+                                            Cubre: {rec.resolvedNeeds.join(", ")}
+                                          </div>
                                         )}
-                                        {rec.difficulty && (
-                                          <span className="text-[7px] font-mono text-lo-silver/40 px-1 py-0.2 rounded border border-white/5">
-                                            Dif: {rec.difficulty}
-                                          </span>
+                                        {rec.marginalTradeOff && (
+                                          <div className="text-lo-silver/80 line-clamp-1">
+                                            {rec.marginalTradeOff}
+                                          </div>
+                                        )}
+                                        {rec.equivalenceNote && (
+                                          <div className="text-cyan-300/90 line-clamp-2">
+                                            {rec.equivalenceNote}
+                                          </div>
                                         )}
                                       </div>
                                     </div>
-                                    <div className="absolute top-1 right-2 w-1.5 h-1.5 rounded-full bg-lo-gold opacity-40 group-hover:scale-150 transition-all" />
                                   </button>
                                 );
                               },
                             )}
                           </div>
                         ) : (
-                          <p className="text-[9px] text-lo-silver/40 font-mono italic">
+                          <p className="text-[10px] text-lo-silver/60 font-mono">
                             Esperando fase de draft o selección para sugerencias tácticas.
                           </p>
                         )}
@@ -4070,12 +4335,12 @@ export default function App() {
                                     </div>
                                   </div>
                                 ) : (
-                                  <div className="flex justify-center gap-2 opacity-80">
-                                    <span className="text-[6px] font-bold text-green-400">
-                                      {champ.winRate}% WR
+                                  <div className="flex justify-center gap-1.5 opacity-85">
+                                    <span className="text-[6.5px] font-mono font-bold text-lo-beige uppercase">
+                                      {getChampionRoleProfile(champ.id).primaryRole}
                                     </span>
-                                    <span className="text-[6px] font-bold text-lo-silver">
-                                      {champ.pickRate}% PR
+                                    <span className="text-[6.5px] text-lo-silver truncate">
+                                      {champ.tags.slice(0, 1).join("")}
                                     </span>
                                   </div>
                                 )}
@@ -4207,8 +4472,23 @@ export default function App() {
                             <div className={`px-4 py-1.5 text-lo-deep text-[10px] font-bold uppercase tracking-[0.25em] rounded-lg whitespace-nowrap ${
                               evaluation.isUnavailable ? "bg-lo-silver text-lo-deep" : "bg-lo-gold text-lo-deep"
                             }`}>
-                              {evaluation.isUnavailable ? "Motor Fuera de Línea" : "Evaluación Táctica"}
+                              {evaluation.isUnavailable ? "Evaluación No Disponible" : "Evaluación Táctica"}
                             </div>
+                            {!evaluation.isUnavailable && (() => {
+                              const origin = evaluation.analysisOrigin || evaluation.evidencePackage?.analysisOrigin || "INTERNAL_ENGINE";
+                              const isAi = origin === "AI_ENHANCED";
+                              return (
+                                <div
+                                  className={`px-3 py-1.5 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider border whitespace-nowrap ${
+                                    isAi
+                                      ? "bg-lo-blue/10 border-lo-blue/30 text-[#00a3db]"
+                                      : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                                  }`}
+                                >
+                                  {isAi ? "Motor + IA" : "Motor Determinista"}
+                                </div>
+                              );
+                            })()}
                             {(() => {
                               const conf = evaluation.confidence || evaluation.evidencePackage?.confidence;
                               if (!conf || evaluation.isUnavailable) return null;
@@ -4221,7 +4501,7 @@ export default function App() {
                               return (
                                 <div
                                   className={`px-3 py-1.5 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider border tabular-nums whitespace-nowrap ${confStyles}`}
-                                  title={conf.caveats?.join(" ") || conf.basis}
+                                  title={conf.caveats?.join(" ") || conf.factors?.join(" ") || ""}
                                 >
                                   Confianza: {confLabel} ({conf.score}%)
                                 </div>
@@ -4407,6 +4687,10 @@ export default function App() {
                         insight={evaluation.insight}
                         evidencePackage={evaluation.evidencePackage}
                         confidence={evaluation.confidence}
+                        analysisOrigin={evaluation.analysisOrigin}
+                        strategicReasoning={evaluation.strategicReasoning}
+                        decisionTrace={evaluation.decisionTrace}
+                        blindPickBreakdown={evaluation.blindPickBreakdown}
                       />
                     )}
 
@@ -4624,7 +4908,7 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <Settings className="w-5 h-5 text-lo-gold" />
                 <h2 className="text-xl font-serif text-lo-gold italic">
-                  Tactical Preferences
+                  Preferencias Tácticas
                 </h2>
               </div>
               <button
@@ -4636,10 +4920,34 @@ export default function App() {
             </div>
 
             <div className="space-y-8">
+              {/* Autonomous Engine Mode */}
+              <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold flex items-center gap-2">
+                    <Cpu className="w-3.5 h-3.5" /> Modo de Motor Estratégico
+                  </h3>
+                  <p className="text-[10px] text-lo-silver/70 mt-1">
+                    {offlineMode
+                      ? "Motor Autónomo Local activo: 100% determinista sin depender de IA externa."
+                      : "Modo Híbrido: motor determinista como autoridad + enriquecimiento IA opcional cuando esté disponible."}
+                  </p>
+                </div>
+                <button
+                  onClick={toggleOfflineMode}
+                  className={`px-3.5 py-2 rounded-lg text-[10px] font-mono font-bold uppercase border shrink-0 transition-all ${
+                    offlineMode
+                      ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
+                      : "bg-lo-gold/15 border-lo-gold/40 text-lo-gold"
+                  }`}
+                >
+                  {offlineMode ? "Solo Offline" : "Híbrido IA"}
+                </button>
+              </div>
+
               {/* Preferred Roles */}
               <div>
                 <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
-                  <Sword className="w-3 h-3" /> Preferred Role Specialization
+                  <Sword className="w-3 h-3" /> Carriles de Especialización
                 </h3>
                 <div className="flex flex-wrap gap-2">
                   {ROLES.map((role) => (
@@ -4667,15 +4975,14 @@ export default function App() {
                   ))}
                 </div>
                 <p className="text-[9px] text-lo-silver/50 mt-2 italic">
-                  The AI Strategy Engine will prioritize these roles in its
-                  tactical derivations.
+                  El motor estratégico priorizará estos roles en sus recomendaciones y derivaciones.
                 </p>
               </div>
 
               {/* Comfort Champions */}
               <div>
                 <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
-                  <Star className="w-3 h-3" /> Primary Comfort Pool
+                  <Star className="w-3 h-3" /> Pool de Comodidad Principal
                 </h3>
                 <div className="flex flex-wrap gap-2 p-3 bg-white/5 border border-white/10 rounded-xl min-h-[60px] mb-3">
                   {userSettings.comfortChampions.map((champId) => (
@@ -4707,7 +5014,7 @@ export default function App() {
                   ))}
                   {userSettings.comfortChampions.length === 0 && (
                     <span className="text-[10px] text-lo-silver/30 self-center">
-                      No champions selected...
+                      Ningún campeón seleccionado...
                     </span>
                   )}
                 </div>
@@ -4716,7 +5023,7 @@ export default function App() {
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3 h-3 text-lo-silver" />
                   <input
                     type="text"
-                    placeholder="Search comfort pool..."
+                    placeholder="Buscar en pool de comodidad..."
                     value={configSearchTerm}
                     onChange={(e) => setConfigSearchTerm(e.target.value)}
                     className="w-full bg-white/5 border border-white/10 rounded-lg py-2 pl-9 pr-4 text-[10px] focus:outline-none focus:ring-1 focus:ring-lo-gold/50 transition-all font-mono"
@@ -4761,7 +5068,7 @@ export default function App() {
               {/* Auto Ban Targets */}
               <div>
                 <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-red/80 mb-3 flex items-center gap-2">
-                  <XCircle className="w-3 h-3" /> Tactical Exclusion List
+                  <XCircle className="w-3 h-3" /> Lista de Exclusión Táctica
                 </h3>
                 <div className="flex flex-wrap gap-2 p-3 bg-white/5 border border-white/10 rounded-xl min-h-[60px] mb-3">
                   {userSettings.autoBanChampions.map((champId) => (
@@ -4793,7 +5100,7 @@ export default function App() {
                   ))}
                   {userSettings.autoBanChampions.length === 0 && (
                     <span className="text-[10px] text-lo-silver/30 self-center">
-                      No champions selected...
+                      Ningún campeón seleccionado...
                     </span>
                   )}
                 </div>
@@ -4802,7 +5109,7 @@ export default function App() {
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3 h-3 text-lo-silver" />
                   <input
                     type="text"
-                    placeholder="Search ban list..."
+                    placeholder="Buscar para lista de bloqueos..."
                     value={configSearchTerm}
                     onChange={(e) => setConfigSearchTerm(e.target.value)}
                     className="w-full bg-white/5 border border-white/10 rounded-lg py-2 pl-9 pr-4 text-[10px] focus:outline-none focus:ring-1 focus:ring-lo-gold/50 transition-all font-mono"
@@ -4849,7 +5156,7 @@ export default function App() {
                   onClick={() => setShowConfig(false)}
                   className="flex-1 py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.2em] text-xs rounded-xl hover:bg-white transition-all shadow-[0_0_30px_rgba(200,170,110,0.2)] active:scale-95"
                 >
-                  Apply Strategic Filters
+                  Aplicar Preferencias
                 </button>
                 <button
                   onClick={() => {
@@ -4861,7 +5168,7 @@ export default function App() {
                   }}
                   className="px-6 py-4 border border-lo-silver/20 text-lo-silver font-bold uppercase tracking-widest text-[9px] rounded-xl hover:bg-white/5"
                 >
-                  Reset
+                  Restablecer
                 </button>
               </div>
             </div>
@@ -4869,38 +5176,79 @@ export default function App() {
         </div>
       )}
 
-      <AnimatePresence>
-        {selectedCodexChamp && (
-          <CodexModal
-            champion={selectedCodexChamp}
-            allChampions={champions}
-            onClose={() => setSelectedCodexChamp(null)}
-            onSelectAsDraft={isBuilderMode ? (c) => handleChampClick(c) : undefined}
-            canDraft={isBuilderMode}
+      <Suspense fallback={null}>
+        <AnimatePresence>
+          {selectedCodexChamp && (
+            <CodexModal
+              champion={selectedCodexChamp}
+              allChampions={champions}
+              onClose={() => setSelectedCodexChamp(null)}
+              onSelectAsDraft={isBuilderMode ? (c) => handleChampClick(c) : undefined}
+              canDraft={isBuilderMode}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Post-Draft Learning Summary Modal */}
+        {showLearningModal && (
+          <DraftLearningSummaryModal
+            isOpen={showLearningModal}
+            isLoading={isGeneratingSummary}
+            summary={learningSummary}
+            history={userDecisionLogs}
+            onClose={() => setShowLearningModal(false)}
+            onStartNewDraft={() => {
+              setShowLearningModal(false);
+              if (champions.length) startNewDraft(champions);
+            }}
           />
         )}
-      </AnimatePresence>
 
-      {/* Post-Draft Learning Summary Modal */}
-      <DraftLearningSummaryModal
-        isOpen={showLearningModal}
-        isLoading={isGeneratingSummary}
-        summary={learningSummary}
-        history={userDecisionLogs}
-        onClose={() => setShowLearningModal(false)}
-        onStartNewDraft={() => {
-          setShowLearningModal(false);
-          if (champions.length) startNewDraft(champions);
-        }}
-      />
+        {/* Longitudinal Tactical Decision Progress Modal */}
+        {showTacticalProgressModal && (
+          <TacticalProgressModal
+            isOpen={showTacticalProgressModal}
+            onClose={() => setShowTacticalProgressModal(false)}
+            history={tacticalHistory}
+            onClearHistory={handleClearTacticalHistory}
+          />
+        )}
 
-      {/* Longitudinal Tactical Decision Progress Modal */}
-      <TacticalProgressModal
-        isOpen={showTacticalProgressModal}
-        onClose={() => setShowTacticalProgressModal(false)}
-        history={tacticalHistory}
-        onClearHistory={handleClearTacticalHistory}
-      />
+        {/* Competitive Training Labs & Draft Replay */}
+        {showMechanicalLab && (
+          <MechanicalLabModal
+            isOpen={showMechanicalLab}
+            onClose={() => setShowMechanicalLab(false)}
+            allChampions={champions}
+          />
+        )}
+
+        {showCounterpickLab && (
+          <CounterpickLabModal
+            isOpen={showCounterpickLab}
+            onClose={() => setShowCounterpickLab(false)}
+            allChampions={champions}
+          />
+        )}
+
+        {showCompBuilderLab && (
+          <CompositionBuilderLabModal
+            isOpen={showCompBuilderLab}
+            onClose={() => setShowCompBuilderLab(false)}
+            allChampions={champions}
+          />
+        )}
+
+        {showDraftReplay && (
+          <DraftReplayModal
+            isOpen={showDraftReplay}
+            onClose={() => setShowDraftReplay(false)}
+            draft={draft}
+            decisionLogs={userDecisionLogs}
+            allChampions={champions}
+          />
+        )}
+      </Suspense>
 
       <style>{`
         .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -4917,15 +5265,16 @@ export default function App() {
 }
 
 function CompSummaryCard({ team, data }: { team: string; data: any }) {
+  const isBlue = team === "Azul" || team === "Blue";
   return (
     <div
-      className={`p-5 rounded-2xl border ${team === "Blue" ? "bg-lo-blue/5 border-lo-blue/20" : "bg-lo-red/5 border-lo-red/20"}`}
+      className={`p-5 rounded-2xl border ${isBlue ? "bg-lo-blue/5 border-lo-blue/20" : "bg-lo-red/5 border-lo-red/20"}`}
     >
       <div className="flex items-center justify-between mb-4">
         <h4
-          className={`text-xs font-bold uppercase tracking-widest ${team === "Blue" ? "text-lo-blue" : "text-lo-red"}`}
+          className={`text-xs font-bold uppercase tracking-widest ${isBlue ? "text-lo-blue" : "text-lo-red"}`}
         >
-          {team} Composition
+          Composición {team}
         </h4>
         <span className="px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-widest bg-white/5 border border-white/10 text-lo-silver">
           {data.archetype}
@@ -4952,7 +5301,7 @@ function CompSummaryCard({ team, data }: { team: string; data: any }) {
         </div>
         <div>
           <h5 className="text-[9px] font-bold uppercase tracking-widest text-lo-red/70 mb-2">
-            Vulnerabilities
+            Vulnerabilidades
           </h5>
           <ul className="space-y-1.5">
             {data.weaknesses.map((w: string, i: number) => (

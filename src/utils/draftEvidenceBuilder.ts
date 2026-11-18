@@ -25,7 +25,9 @@ import {
   RevealedSlot,
   DraftPhase,
   DamageContributionEvidence,
-  EvaluationConfidence
+  EvaluationConfidence,
+  BlindPickBreakdown,
+  computeOverallValue
 } from '../types/draftEvidence';
 import {
   getChampionRoleProfile,
@@ -51,6 +53,11 @@ import {
 } from './compositionValueEngine';
 import { evaluateAllMechanicalInteractions, MechanicalInteractionResult } from './mechanicalInteractions';
 import { OFFICIAL_173_CHAMPIONS } from './officialChampionsData';
+import {
+  computeTeamStrategicState,
+  computePickEvolutionDelta,
+  classifyMechanicalInteractions,
+} from '../engines/strategicStateEngine';
 
 /**
  * Distinguishes concrete mechanical interaction evidence from strategic composition value.
@@ -190,8 +197,12 @@ function getRevealedPicksForSide(
 
 /**
  * Calculates deterministic blind pick lane stability when the direct opponent is not yet revealed.
+ * Explicitly separates:
+ * - individualSafety: waveclear, escape/neutralization, range
+ * - roleViabilityScore: factual positional suitability in `role`
+ * - executionRisk & structuralCost: concrete positional hazards when blind-picking
  */
-function calculateDeterministicBlindPickLaneValue(
+export function calculateDeterministicBlindPickLaneValue(
   championId: string,
   role: Role,
   caps: ChampionCapabilities | null
@@ -204,70 +215,107 @@ function calculateDeterministicBlindPickLaneValue(
   disadvantages: string[];
   counterplay: string[];
   matchupExplanation: string;
+  blindPickBreakdown: BlindPickBreakdown;
 } {
   const laneProfile = getChampionLaneProfile(championId);
   const roleProfile = getChampionRoleProfile(championId);
+  const viability = getRoleViabilityAssessment(championId, role);
 
-  let baseline = 62;
+  let individualSafety = 58;
   const advantages: string[] = [];
   const disadvantages: string[] = [];
   const keyFactors: string[] = [];
 
-  // Wave clear
+  // 1. Wave clear
   if (laneProfile?.waveclear === 'VERY_HIGH' || laneProfile?.waveclear === 'HIGH') {
-    baseline += 5;
+    individualSafety += 6;
     advantages.push('Control y velocidad de oleada consistente para resetear líneas y mantener tempo');
     keyFactors.push('Fuerte gestión de oleada autónoma');
-  } else if (laneProfile?.waveclear === 'LOW') {
-    baseline -= 5;
+  } else if (laneProfile?.waveclear === 'LOW' || laneProfile?.waveclear === 'NONE') {
+    individualSafety -= 6;
     disadvantages.push('Limpieza de oleada lenta que cede iniciativa y control bajo torre ante empujes');
     keyFactors.push('Vulnerabilidad a ser asediado bajo torre');
   }
 
-  // Survivability / escape
+  // 2. Survivability / escape
   if (laneProfile?.laneNeutralization === 'HIGH' || caps?.mobility?.hasBlinks || caps?.mobility?.dashIntensity === 'HIGH') {
-    baseline += 5;
+    individualSafety += 5;
     advantages.push('Herramientas de escape o desenganche que amortiguan emboscadas enemigas tempranas');
     keyFactors.push('Alta seguridad frente a presión de jungla');
   } else if (laneProfile?.laneNeutralization === 'LOW' || caps?.utility?.lowMobilitySquishy) {
-    baseline -= 6;
+    individualSafety -= 6;
     disadvantages.push('Baja movilidad y fragilidad que facilitan gankeos y all-in coordinados del rival');
     keyFactors.push('Susceptible a ganks y control coordinado');
   }
 
-  // Range and trading
+  // 3. Range and trading
   if (caps && !caps.isMelee && caps.attackRange >= 550) {
-    baseline += 3;
+    individualSafety += 4;
     advantages.push('Rango de ataque cómodo para cosechar súbditos con bajo riesgo en fase neutral');
     keyFactors.push('Ventaja de alcance básico');
   } else if (caps?.isMelee && (!caps.mobility?.hasDashes && !caps.mobility?.hasLinearCharge)) {
-    baseline -= 4;
-    disadvantages.push('Cuerpo a cuerpo sin desplazamiento rápido expuesto a hostigamiento aéreo');
+    individualSafety -= 5;
+    disadvantages.push('Perfil cuerpo a cuerpo sin desplazamiento básico expuesto a hostigamiento a distancia');
     keyFactors.push('Dificultad ante hostigamiento a distancia');
   }
 
-  // Flex versatility
-  if (roleProfile.isFlex) {
-    baseline += 4;
-    advantages.push('Naturaleza flex que oculta la asignación de carril definitiva e induce errores al rival');
+  individualSafety = Math.min(84, Math.max(32, individualSafety));
+
+  // 4. Real flex ambiguity bonus ONLY if the assigned role itself is part of a genuine flex matrix
+  const isTrueFlexInRole = roleProfile.isFlex && roleProfile.plausibleRoles.includes(role);
+  const flexBlindBonus = isTrueFlexInRole ? 4 : 0;
+  if (isTrueFlexInRole) {
+    advantages.push(`Naturaleza flex (${roleProfile.plausibleRoles.join('/')}) que oculta la asignación definitiva e induce errores al rival`);
     keyFactors.push('Flexibilidad táctica de carril');
   }
 
-  // Clamping
-  const score = Math.min(84, Math.max(45, baseline));
+  // 5. Positional viability & execution risk in `role` (without blanket universal bans)
+  let positionalAdjustment = 0;
+  let executionRisk = 'Riesgo estándar de selección a ciegas; sujeto a counterpick directo.';
+
+  if (viability.tier === 'NON_VIABLE') {
+    positionalAdjustment = -20;
+    executionRisk = `Riesgo crítico de ejecución en ${role}: ${viability.justification}`;
+    disadvantages.push(executionRisk);
+    keyFactors.push(`Alta fricción posicional en ${role}`);
+  } else if (viability.tier === 'STRUCTURALLY_COSTLY') {
+    positionalAdjustment = -15;
+    executionRisk = `Riesgo elevado en selección a ciegas de ${role}: ${viability.justification}`;
+    disadvantages.push(executionRisk);
+    keyFactors.push(`Coste posicional en ${role}`);
+  } else if (viability.tier === 'OFF_META_PLAYABLE') {
+    positionalAdjustment = -4;
+    executionRisk = `Pick off-meta jugable en ${role}: depende de ejecutar su condición específica (${viability.justification}).`;
+    keyFactors.push(`Ejecución off-meta situacional en ${role}`);
+  } else if (viability.tier === 'VIABLE_FLEX') {
+    positionalAdjustment = 3;
+    executionRisk = `Bajo riesgo estructural en ${role}: kit versátil con estabilidad probada en selección temprana.`;
+  }
+
+  const score = Math.min(84, Math.max(22, individualSafety + flexBlindBonus + positionalAdjustment));
+
   let verdict: LaneVerdict = 'NEUTRAL';
   if (score >= 70) verdict = 'FAVORABLE';
   else if (score >= 58) verdict = 'SLIGHTLY_FAVORABLE';
-  else if (score <= 48) verdict = 'SLIGHTLY_UNFAVORABLE';
+  else if (score < 42) verdict = 'UNFAVORABLE';
+  else if (score <= 49) verdict = 'SLIGHTLY_UNFAVORABLE';
 
-  const volatility: LaneVolatility = caps?.utility?.lowMobilitySquishy ? 'HIGH' : 'MEDIUM';
+  const volatility: LaneVolatility =
+    (caps?.utility?.lowMobilitySquishy || viability.tier === 'NON_VIABLE' || viability.tier === 'STRUCTURALLY_COSTLY')
+      ? 'HIGH'
+      : 'MEDIUM';
+
+  const matchupUncertainty: BlindPickBreakdown['matchupUncertainty'] =
+    (viability.tier === 'NON_VIABLE' || viability.tier === 'STRUCTURALLY_COSTLY' || role === 'ADC' || role === 'SUPPORT')
+      ? 'HIGH'
+      : 'MEDIUM';
 
   const counterplay = [
-    'Establecer control de visión en accesos de río para prevenir intervenciones',
+    'Establecer control de visión en accesos de río para prevenir intervenciones tempranas',
     'Administrar oleadas cerca del sector seguro propio antes de comprometer recursos'
   ];
 
-  const matchupExplanation = `Selección a ciegas (blind pick) para ${championId} en ${role}. La estabilidad de la línea se evalúa con una base determinística de ${score}/100 debido a su ${laneProfile?.waveclear === 'HIGH' ? 'sólido despeje' : 'perfil de combate'} y ${roleProfile.isFlex ? 'valor flex de draft' : 'estabilidad general'}.`;
+  const matchupExplanation = `Selección a ciegas (blind pick) para ${championId} en ${role} (${viability.label}). Seguridad individual: ${individualSafety}/100; encaje posicional: ${viability.flexScore}/100; valor resultante de línea: ${score}/100.`;
 
   return {
     score,
@@ -277,7 +325,15 @@ function calculateDeterministicBlindPickLaneValue(
     advantages: advantages.length > 0 ? advantages : ['Mantiene opciones abiertas en el draft'],
     disadvantages: disadvantages.length > 0 ? disadvantages : ['Expuesto a counterpicks en selecciones posteriores'],
     counterplay,
-    matchupExplanation
+    matchupExplanation,
+    blindPickBreakdown: {
+      individualSafety,
+      roleViabilityScore: viability.flexScore,
+      viabilityTier: viability.tier,
+      matchupUncertainty,
+      structuralCost: viability.costSummary,
+      executionRisk
+    }
   };
 }
 
@@ -510,7 +566,8 @@ export function buildDraftEvidencePackage(
       advantages: blindPick.advantages,
       disadvantages: blindPick.disadvantages,
       counterplay: blindPick.counterplay,
-      matchupExplanation: blindPick.matchupExplanation
+      matchupExplanation: blindPick.matchupExplanation,
+      blindPickBreakdown: blindPick.blindPickBreakdown
     };
   }
 
@@ -693,10 +750,7 @@ export function buildDraftEvidencePackage(
   // ---------------------------------------------------------------------------
   const engineLaneValue = laneEvidence.score;
   const engineCompositionValue = compositionEvidence.score;
-  const calculatedOverallValue = Math.min(
-    100,
-    Math.max(0, Math.round(engineLaneValue * 0.4 + engineCompositionValue * 0.6))
-  );
+  const calculatedOverallValue = computeOverallValue(engineLaneValue, engineCompositionValue);
 
   const hasUnconfirmedEnemyRoles = enemyRevealed.some(p => p.isRoleConfirmed === false || p.role === null);
   const confFactors: string[] = [];
@@ -958,7 +1012,7 @@ export function buildDraftEvidencePackage(
       enemyTeam: enemyTeamInput
     });
 
-    const candOverall = Math.round(candLaneScore * 0.4 + candComp.compositionValue * 0.6);
+    const candOverall = computeOverallValue(candLaneScore, candComp.compositionValue);
 
     // Count mechanical edges against known enemies & synergies with allies
     let mechAdvantageCount = 0;
@@ -1092,6 +1146,49 @@ export function buildDraftEvidencePackage(
     supportingEvidence: c.supportingEvidence
   }));
 
+  const teamStrategicState = computeTeamStrategicState({
+    allyTeam: allyTeamInput,
+    enemyTeam: enemyTeamInput,
+    side: playerSide,
+    roster: allChampions,
+  });
+
+  const enemyStrategicState = computeTeamStrategicState({
+    allyTeam: enemyTeamInput,
+    enemyTeam: allyTeamInput,
+    side: playerSide === 'BLUE' ? 'RED' : 'BLUE',
+    roster: allChampions,
+  });
+
+  const interactionClassification = classifyMechanicalInteractions(
+    alliedSynergies,
+    allyTeamInput.map(p => ({
+      championId: p.championId,
+      championName: p.championId,
+      role: p.role,
+      roleConfirmed: p.roleConfirmed !== false,
+      cap: getChampionCapabilities(p.championId),
+      prof: getChampionLaneProfile(p.championId),
+    })),
+    teamStrategicState.identity
+  );
+
+  const allyTeamBefore = allyTeamInput.filter(p => p.role !== role);
+  const topAlternative = evaluatedAlternatives[0];
+  const pickEvolutionDelta = computePickEvolutionDelta({
+    allyTeamBefore,
+    allyTeamAfter: allyTeamInput,
+    enemyTeam: enemyTeamInput,
+    side: playerSide,
+    pickedChampId: selectedChamp,
+    pickedRole: role,
+    laneScore: engineLaneValue,
+    compScoreAfter: engineCompositionValue,
+    bestAlternativeName: topAlternative?.championName,
+    bestAlternativeOverall: topAlternative?.overallScore,
+    roster: allChampions,
+  });
+
   return {
     draftContext,
     selectedChampion,
@@ -1105,6 +1202,10 @@ export function buildDraftEvidencePackage(
     scoreAuthority,
     confidence,
     evaluatedAlternatives,
-    damageContribution
+    damageContribution,
+    teamStrategicState,
+    enemyStrategicState,
+    pickEvolutionDelta,
+    interactionClassification,
   };
 }

@@ -1,5 +1,5 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import { DraftState, DraftEvaluation, Champion, CompositionAnalysis, DRAFT_ORDER, Role, UserSettings, Side, DraftSlot, TurnType, DecisionActor, UserBanFeedback, getTurnSequenceNumber } from "../src/types";
+import { DraftState, DraftEvaluation, Champion, CompositionAnalysis, DRAFT_ORDER, Role, UserSettings, Side, DraftSlot, TurnType, DecisionActor, UserBanFeedback, BuilderRecommendation, getTurnSequenceNumber } from "../src/types";
 import { PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL } from "../src/services/geminiService";
 import { OFFICIAL_173_CHAMPIONS } from "../src/utils/officialChampionsData";
 import {
@@ -13,7 +13,7 @@ import {
   ALL_ROLES
 } from "../src/utils/championRoles";
 import { buildDraftEvidencePackage } from "../src/utils/draftEvidenceBuilder";
-import { DraftEvidencePackage } from "../src/types/draftEvidence";
+import { DraftEvidencePackage, computeOverallValue } from "../src/types/draftEvidence";
 import { evaluateContextualBan, buildBoardStateAtTurn } from "../src/utils/banEvaluationEngine";
 import { getChampionCapabilities } from "../src/utils/championCapabilities";
 import { getChampionLaneProfile } from "../src/utils/championLaneProfiles";
@@ -27,6 +27,19 @@ import {
   validateCandidateMatchupExplanation,
   createPristineTacticalScenario
 } from "../src/utils/scenarioValidationEngine";
+import {
+  evaluateDraftDeterministic,
+  evaluateBanDeterministic,
+  getBuilderRecommendationsDeterministic,
+  analyzeCompositionDeterministic,
+  simulateAiTurnDeterministic,
+  handleDebateDeterministic,
+  generateDraftLearningSummaryDeterministic
+} from "../src/engines/autonomousDraftEngine";
+import {
+  buildStrategicReasoning,
+  buildDecisionTraceability
+} from "../src/engines/strategicReasoningEngine";
 
 export { getChampRoles, getChampionRoleProfile, isChampionFlex, resolveTeamRoleAssignments, resolveTeamRoleAssignmentsWithSummary, formatCompositionForPrompt };
 
@@ -423,21 +436,7 @@ export async function analyzeComposition(state: DraftState, scenario?: any): Pro
 
   const hasAnyPicks = state.bluePicks.some(p => p.championId) || state.redPicks.some(p => p.championId);
   if (!hasAnyPicks) {
-    return {
-      blueTeam: {
-        synergy: "Draft Just Started",
-        strengths: ["Highly adaptable strategy profile", "Flexible role assignments", "All counter-pick lanes open"],
-        weaknesses: ["No active team composition archetype defined yet"],
-        archetype: "Universal Strategy Canvas"
-      },
-      redTeam: {
-        synergy: "Draft Just Started",
-        strengths: ["Highly adaptable strategy profile", "Flexible role assignments", "All counter-pick lanes open"],
-        weaknesses: ["No active team composition archetype defined yet"],
-        archetype: "Universal Strategy Canvas"
-      },
-      overallVerdict: "Lock in your first champion selections to initialize real-time composition analysis. Start by banning high-impact comfort picks, then secure key utility flex agents."
-    };
+    return analyzeCompositionDeterministic(state);
   }
 
   // Anti-hallucination tracking sets
@@ -666,12 +665,13 @@ export async function analyzeComposition(state: DraftState, scenario?: any): Pro
 
   try {
     const text = await generateAIContentOrNull(prompt, schema);
-    if (!text) return buildDeterministicCompositionAnalysis();
+    if (!text) return analyzeCompositionDeterministic(state);
     const parsed = JSON.parse(text);
-    return filterHallucinations(parsed);
+    const cleaned = filterHallucinations(parsed);
+    return { ...cleaned, analysisOrigin: 'AI_ENHANCED' };
   } catch (error: any) {
     console.error('Composition analysis failed:', error);
-    return buildDeterministicCompositionAnalysis();
+    return analyzeCompositionDeterministic(state);
   }
 }
 
@@ -818,7 +818,7 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     };
     
     const text = await generateAIContentOrNull(prompt, schema);
-    if (!text) return pickDeterministicAiAction();
+    if (!text) return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
 
     let result: any;
     try {
@@ -826,7 +826,7 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     } catch (e) {
       const match = text.match(/"championId":\s*"([^"]+)"/);
       if (match) result = { championId: match[1] };
-      else return pickDeterministicAiAction();
+      else return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
     }
 
     const found = poolToRecommendFrom.find(c => 
@@ -835,7 +835,7 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     );
 
     if (!found) {
-       return pickDeterministicAiAction();
+       return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
     }
 
     return { 
@@ -844,7 +844,7 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     };
   } catch (error) {
     console.error("[AI] Strategic simulation failed:", error);
-    return pickDeterministicAiAction();
+    return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
   }
 }
 
@@ -1011,9 +1011,10 @@ export async function evaluateBan(
 
   try {
     const text = await generateAIContentOrNull(prompt, schema);
-    if (!text) return deterministicBanResponse();
+    if (!text) return evaluateBanDeterministic(state, bannedChamp, effectiveChampions, settings);
 
     const parsed = JSON.parse(text);
+    const detBan = evaluateBanDeterministic(state, bannedChamp, effectiveChampions, settings);
     if (parsed) {
       const minB = Math.max(0, baseScoreFromClass - 8);
       const maxB = Math.min(100, baseScoreFromClass + 8);
@@ -1028,25 +1029,17 @@ export async function evaluateBan(
         );
       }
       parsed.explanation = sanitizeSec14Prose(parsed.explanation);
+      parsed.decisionTrace = detBan.decisionTrace;
+      parsed.analysisOrigin = 'AI_ENHANCED';
     }
-    return parsed;
+    return parsed || detBan;
   } catch (error) {
     console.error("[Server AI] evaluateBan failed, returning deterministic ban analysis:", error);
-    return deterministicBanResponse();
+    return evaluateBanDeterministic(state, bannedChamp, effectiveChampions, settings);
   }
 }
 
-export interface BuilderRecommendation {
-  championId: string;
-  reasoning: string;
-  tier?: string;
-  playstyle?: string;
-  winCondition?: string;
-  difficulty?: string;
-  damageType?: string;
-  countersWhat?: string;
-  synergizesWithWord?: string;
-}
+export type { BuilderRecommendation };
 
 export async function getBuilderRecommendations(
   state: DraftState,
@@ -1227,15 +1220,32 @@ export async function getBuilderRecommendations(
       required: ["recommendations"]
     };
 
+    const validRosterIds = new Set(effectiveChampions.map(c => c.id.toLowerCase()));
+    const deterministicRecsResult = getBuilderRecommendationsDeterministic(
+      state,
+      targetSlot,
+      effectiveChampions,
+      settings,
+      targetSide,
+      scenarioContext
+    );
+
     const text = await generateAIContentOrNull(prompt, schema);
-    if (!text) return { recommendations: deterministicRecs };
+    if (!text) return deterministicRecsResult;
+
+    const detRecMap = new Map<string, BuilderRecommendation>();
+    for (const d of deterministicRecsResult.recommendations || []) {
+      if (d?.championId) detRecMap.set(d.championId.toLowerCase(), d);
+    }
 
     const parsed = JSON.parse(text);
 
     if (parsed && Array.isArray(parsed.recommendations)) {
       const sanitizedRecs: BuilderRecommendation[] = [];
       for (const rec of parsed.recommendations) {
-        if (!rec || !rec.championId || takenIds.has(rec.championId.toLowerCase())) continue;
+        if (!rec || !rec.championId) continue;
+        const lowerId = rec.championId.toLowerCase();
+        if (takenIds.has(lowerId) || !validRosterIds.has(lowerId)) continue;
         if (targetSlot !== 'BAN') {
           const check = validateCandidateMatchupExplanation(rec, targetSlot, enemyPicks.map(e => ({ championId: e.championId || '', role: (e.role || 'MID') as Role })));
           if (!check.isValid) {
@@ -1249,14 +1259,37 @@ export async function getBuilderRecommendations(
           }
         }
         rec.reasoning = sanitizeSec14Prose(rec.reasoning);
-        sanitizedRecs.push(rec);
+        const detMatch = detRecMap.get(lowerId);
+        sanitizedRecs.push({
+          ...detMatch,
+          ...rec,
+          overallScore: typeof rec.overallScore === 'number' ? rec.overallScore : detMatch?.overallScore,
+          deltaLane: typeof rec.deltaLane === 'number' ? rec.deltaLane : detMatch?.deltaLane,
+          deltaComp: typeof rec.deltaComp === 'number' ? rec.deltaComp : detMatch?.deltaComp,
+          deltaOverall: typeof rec.deltaOverall === 'number' ? rec.deltaOverall : detMatch?.deltaOverall,
+          resolvedNeeds: rec.resolvedNeeds || detMatch?.resolvedNeeds,
+          unresolvedWeaknesses: rec.unresolvedWeaknesses || detMatch?.unresolvedWeaknesses,
+          enemyResponseRisk: rec.enemyResponseRisk || detMatch?.enemyResponseRisk,
+          timingCost: rec.timingCost || detMatch?.timingCost,
+          marginalTradeOff: rec.marginalTradeOff || detMatch?.marginalTradeOff,
+          equivalenceNote: rec.equivalenceNote || detMatch?.equivalenceNote,
+        });
       }
-      return { recommendations: sanitizedRecs.length > 0 ? sanitizedRecs : deterministicRecs };
+      if (sanitizedRecs.length > 0) {
+        return { recommendations: sanitizedRecs, analysisOrigin: 'AI_ENHANCED' } as any;
+      }
     }
 
-    return { recommendations: deterministicRecs };
+    return deterministicRecsResult;
   } catch (error) {
-    return { recommendations: deterministicRecs };
+    return getBuilderRecommendationsDeterministic(
+      state,
+      targetSlot,
+      effectiveChampions,
+      settings,
+      targetSide,
+      scenarioContext
+    );
   }
 }
 
@@ -1605,10 +1638,13 @@ ${JSON.stringify(evidencePackage)}
     ],
   };
 
+  const buildFullDeterministicEvaluation = (): DraftEvaluation =>
+    evaluateDraftDeterministic(state, selectedChamp, role, goal, allChampions, settings);
+
   try {
     const text = await generateAIContentOrNull(prompt, schema);
     if (!text) {
-      return buildDeterministicEvaluationFromPackage(evidencePackage);
+      return buildFullDeterministicEvaluation();
     }
     const parsed = JSON.parse(text);
 
@@ -1622,7 +1658,13 @@ ${JSON.stringify(evidencePackage)}
       let compVal = typeof parsed.compositionValue === 'number' ? Math.round(parsed.compositionValue) : engineCompositionValue;
       compVal = Math.min(compositionBounds.max, Math.max(compositionBounds.min, compVal));
 
-      const overallValue = Math.min(100, Math.max(0, Math.round(laneVal * 0.4 + compVal * 0.6)));
+      const overallValue = computeOverallValue(laneVal, compVal);
+
+      const strategicReasoning = buildStrategicReasoning(evidencePackage, goal);
+      const decisionTrace = buildDecisionTraceability(evidencePackage);
+      evidencePackage.strategicReasoning = strategicReasoning;
+      evidencePackage.decisionTrace = decisionTrace;
+      evidencePackage.analysisOrigin = 'AI_ENHANCED';
 
       parsed.laneValue = laneVal;
       parsed.compositionValue = compVal;
@@ -1630,6 +1672,12 @@ ${JSON.stringify(evidencePackage)}
       parsed.score = overallValue;
       parsed.evidencePackage = evidencePackage;
       parsed.confidence = evidencePackage.confidence;
+      parsed.strategicReasoning = strategicReasoning;
+      parsed.decisionTrace = decisionTrace;
+      parsed.blindPickBreakdown = evidencePackage.laneEvidence.blindPickBreakdown;
+      parsed.teamStrategicState = evidencePackage.teamStrategicState;
+      parsed.pickEvolutionDelta = evidencePackage.pickEvolutionDelta;
+      parsed.analysisOrigin = 'AI_ENHANCED';
 
       if (parsed.insight) {
         parsed.insight.verdict = overallValue >= 85 ? 'EXCELLENT' : overallValue >= 70 ? 'SOLID' : overallValue >= 50 ? 'RISKY' : 'BLUNDER';
@@ -1745,10 +1793,10 @@ ${JSON.stringify(evidencePackage)}
       }
       return parsed;
     }
-    return buildDeterministicEvaluationFromPackage(evidencePackage);
+    return buildFullDeterministicEvaluation();
   } catch (error: any) {
     console.error("[Server AI] evaluateDraft failed, returning grounded deterministic evaluation:", error?.message || error);
-    return buildDeterministicEvaluationFromPackage(evidencePackage);
+    return buildFullDeterministicEvaluation();
   }
 }
 
@@ -2145,11 +2193,7 @@ export async function handleDebate(
     try {
         const text = await generateAIContentOrNull(prompt, schema);
         if (!text) {
-            return {
-                finalScore: currentScore,
-                aiVerdict: "Servicio de debate estratégico temporalmente fuera de línea; se mantiene la puntuación original.",
-                agreesWithUser: false
-            };
+            return handleDebateDeterministic(state, selectedChamp, userDefense, originalEvaluation);
         }
         const parsed = JSON.parse(text);
         if (parsed && typeof parsed.finalScore === 'number') {
@@ -2157,12 +2201,8 @@ export async function handleDebate(
         }
         return parsed;
     } catch (error) {
-        console.error("[Server AI] handleDebate failed, maintaining original score:", error);
-        return {
-            finalScore: currentScore,
-            aiVerdict: "Servicio de debate estratégico temporalmente fuera de línea; se mantiene la puntuación original.",
-            agreesWithUser: false
-        };
+        console.error("[Server AI] handleDebate failed, using deterministic debate evaluation:", error);
+        return handleDebateDeterministic(state, selectedChamp, userDefense, originalEvaluation);
     }
 }
 
@@ -2469,7 +2509,7 @@ export async function generateDraftLearningSummary(
     try {
         const text = await generateAIContentOrNull(prompt, schema);
         if (!text) {
-            return buildDeterministicSummaryFallback();
+            return generateDraftLearningSummaryDeterministic(history as any, finalDraftState, allChampions);
         }
         const parsed = JSON.parse(text);
         if (typeof parsed.overallDraftValue === 'number') {
@@ -2493,7 +2533,7 @@ export async function generateDraftLearningSummary(
         return parsed;
     } catch (error) {
         console.error("[Server AI] generateDraftLearningSummary failed, returning deterministic summary:", error);
-        return buildDeterministicSummaryFallback();
+        return generateDraftLearningSummaryDeterministic(history as any, finalDraftState, allChampions);
     }
 }
 

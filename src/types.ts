@@ -13,7 +13,16 @@ export interface Champion {
   pickRate?: number;
 }
 
-import { DraftEvidencePackage, EvaluationConfidence } from './types/draftEvidence';
+import {
+  DraftEvidencePackage,
+  EvaluationConfidence,
+  AnalysisOrigin,
+  DecisionTraceability,
+  StrategicReasoningSummary,
+  BlindPickBreakdown,
+  TeamStrategicState,
+  CounterfactualImpact,
+} from './types/draftEvidence';
 
 export type Role = 'TOP' | 'JUNGLE' | 'MID' | 'ADC' | 'SUPPORT';
 
@@ -185,6 +194,12 @@ export interface DraftEvaluation {
   insight?: DecisionInsight | null; // Post-decision deep educational learning insight
   evidencePackage?: DraftEvidencePackage; // Authoritative deterministic evidence package
   confidence?: EvaluationConfidence; // Explicitly decoupled evaluation confidence
+  analysisOrigin?: AnalysisOrigin;
+  strategicReasoning?: StrategicReasoningSummary;
+  decisionTrace?: DecisionTraceability;
+  blindPickBreakdown?: BlindPickBreakdown;
+  teamStrategicState?: TeamStrategicState;
+  pickEvolutionDelta?: CounterfactualImpact;
 }
 
 export interface DebateResponse {
@@ -219,6 +234,16 @@ export interface BuilderRecommendation {
   damageType?: string;
   countersWhat?: string;
   synergizesWithWord?: string;
+  overallScore?: number;
+  deltaLane?: number;
+  deltaComp?: number;
+  deltaOverall?: number;
+  resolvedNeeds?: string[];
+  unresolvedWeaknesses?: string[];
+  enemyResponseRisk?: string;
+  timingCost?: string;
+  marginalTradeOff?: string;
+  equivalenceNote?: string;
 }
 
 export interface CompositionAnalysis {
@@ -228,6 +253,20 @@ export interface CompositionAnalysis {
   winner?: 'BLUE' | 'RED';
   winningReason?: string;
   crossCounters?: SynergyIndicator[];
+  analysisOrigin?: AnalysisOrigin;
+  blueWinConditions?: string[];
+  redWinConditions?: string[];
+}
+
+export interface SavedComposition {
+  id: string;
+  name: string;
+  createdAt: string;
+  bluePicks: DraftSlot[];
+  redPicks: DraftSlot[];
+  blueBans: string[];
+  redBans: string[];
+  overallVerdict?: string;
 }
 
 export interface TacticalDecisionRecord {

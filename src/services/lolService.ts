@@ -37,11 +37,28 @@ async function fetchWithRetry(url: string, options: RequestInit = {}, retries = 
   }
 }
 
+const safeStorage = {
+  get(key: string): string | null {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+    } catch {
+      return null;
+    }
+  },
+  set(key: string, val: string): void {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(key, val);
+    } catch {
+      // ignore storage errors
+    }
+  }
+};
+
 export async function getLatestVersion(): Promise<string> {
   if (versionCache) return versionCache;
   
   // Try to get from localStorage first
-  const savedVersion = localStorage.getItem(CACHE_KEY_VERSION);
+  const savedVersion = safeStorage.get(CACHE_KEY_VERSION);
   if (savedVersion) {
     versionCache = savedVersion;
   }
@@ -51,7 +68,7 @@ export async function getLatestVersion(): Promise<string> {
     const response = await fetchWithRetry('/api/lol/versions');
     const data = await response.json();
     versionCache = data[0];
-    localStorage.setItem(CACHE_KEY_VERSION, versionCache!);
+    safeStorage.set(CACHE_KEY_VERSION, versionCache!);
     return versionCache!;
   } catch (error) {
     if (versionCache) {
@@ -67,30 +84,23 @@ export async function getLatestVersion(): Promise<string> {
 export const CORE_TACTICAL_CHAMPIONS: Champion[] = OFFICIAL_173_CHAMPIONS;
 export const ALL_OFFICIAL_CHAMPIONS: Champion[] = OFFICIAL_173_CHAMPIONS;
 
-function generateMockStats(champId: string) {
-  let hash = 0;
-  for (let i = 0; i < champId.length; i++) {
-    hash = champId.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  
-  const winRate = 47 + (Math.abs(hash) % 80) / 10; // 47% - 55%
-  const pickRate = 1 + (Math.abs(hash * 7) % 190) / 10; // 1% - 20%
-  return { 
-    winRate: parseFloat(winRate.toFixed(1)), 
-    pickRate: parseFloat(pickRate.toFixed(1)) 
-  };
-}
-
 export async function getAllChampions(): Promise<Champion[]> {
   if (championCache && championCache.length >= 173) return championCache;
 
   // Try to load from localStorage first if valid full roster
-  const savedChamps = localStorage.getItem(CACHE_KEY_CHAMPS);
+  const savedChamps = safeStorage.get(CACHE_KEY_CHAMPS);
   if (savedChamps) {
     try {
       const parsed = JSON.parse(savedChamps);
       if (Array.isArray(parsed) && parsed.length >= 173) {
-        championCache = parsed;
+        // Strip any legacy simulated stats from older cached entries
+        championCache = parsed.map((c: Champion) => ({
+          id: c.id,
+          name: c.name,
+          title: c.title,
+          image: c.image,
+          tags: c.tags || []
+        }));
       }
     } catch (e) {
       console.error('Failed to parse cached champions', e);
@@ -104,20 +114,16 @@ export async function getAllChampions(): Promise<Champion[]> {
     const data = await response.json();
     
     if (data && data.data && Object.keys(data.data).length >= 173) {
-      const freshChamps = Object.values(data.data).map((champ: any) => {
-        const stats = generateMockStats(champ.id);
-        return {
-          id: champ.id,
-          name: champ.name,
-          title: champ.title,
-          image: `/api/lol/img/champion/${v}/${champ.id}`,
-          tags: champ.tags,
-          ...stats
-        };
-      });
+      const freshChamps: Champion[] = Object.values(data.data).map((champ: any) => ({
+        id: champ.id,
+        name: champ.name,
+        title: champ.title,
+        image: `/api/lol/img/champion/${v}/${champ.id}`,
+        tags: champ.tags || []
+      }));
       
       championCache = freshChamps;
-      localStorage.setItem(CACHE_KEY_CHAMPS, JSON.stringify(freshChamps));
+      safeStorage.set(CACHE_KEY_CHAMPS, JSON.stringify(freshChamps));
       isUsingFallbackSet = false;
       
       return championCache;
@@ -134,17 +140,17 @@ export async function getAllChampions(): Promise<Champion[]> {
     console.info('Network restricted, loading full 173 official champion set.');
     isUsingFallbackSet = true;
     
-    championCache = OFFICIAL_173_CHAMPIONS.map(c => {
-      const stats = generateMockStats(c.id);
-      return {
-        ...c,
-        image: `/api/lol/img/champion/${v}/${c.id}`,
-        ...stats
-      };
-    });
+    championCache = OFFICIAL_173_CHAMPIONS.map(c => ({
+      ...c,
+      image: `/api/lol/img/champion/${v}/${c.id}`
+    }));
     
     return championCache;
   }
+}
+
+export function getActivePatchVersionSync(): string {
+  return versionCache || FALLBACK_VERSION;
 }
 
 export function getChampionSplash(championId: string): string {
