@@ -85,8 +85,8 @@ export default function CodexModal({
 
         {/* Close Button Header */}
         <div className="relative z-10 flex items-center justify-between p-6 pb-0">
-          <div className="flex items-center gap-2 px-3 py-1 bg-lo-gold/10 border border-lo-gold/30 rounded-full">
-            <Sparkles className="w-3.5 h-3.5 text-lo-gold animate-pulse" />
+          <div className="flex items-center gap-2 px-3 py-1 bg-lo-gold/10 border border-lo-gold/30 rounded-lg">
+            <Sparkles className="w-3.5 h-3.5 text-lo-gold" />
             <span className="text-[9px] font-bold text-lo-gold uppercase tracking-[0.2em] font-mono">
               CÓDEX COMPETITIVO DE CAMPEONES
             </span>
@@ -284,7 +284,7 @@ export default function CodexModal({
             {/* Ability Grid Stack */}
             <div className="bg-white/5 border border-white/15 rounded-3xl p-5 space-y-4">
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5 border-b border-white/5 pb-2">
-                <Brain className="w-4 h-4 text-lo-gold animate-pulse" />
+                <Brain className="w-4 h-4 text-lo-gold" />
                 Habilidades & Mecánicas del Kit
               </h3>
               
@@ -349,7 +349,7 @@ export default function CodexModal({
             {/* Coach Mastery Directives */}
             <div className="bg-lo-border border border-lo-gold/30 rounded-3xl p-5 space-y-4">
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
-                <Info className="w-4 h-4 text-lo-gold animate-bounce" />
+                <Info className="w-4 h-4 text-lo-gold" />
                 Consejos Clave del Coach Táctico
               </h3>
               <ul className="space-y-3 font-serif">
@@ -374,7 +374,7 @@ export default function CodexModal({
                   }}
                   className="w-full py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.25em] text-xs rounded-2xl hover:bg-white hover:scale-[1.01] active:scale-95 transition-all shadow-[0_0_30px_rgba(200,170,110,0.25)] flex items-center justify-center gap-2.5"
                 >
-                  <Sparkles className="w-4 h-4 animate-spin-slow" />
+                  <Sparkles className="w-4 h-4" />
                   Confirmar {champion.name} en el Tablero
                 </button>
               </div>

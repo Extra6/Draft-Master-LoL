@@ -30,7 +30,30 @@ export type MechanicalState =
   | 'ARMOR_REDUCTION'
   | 'MR_REDUCTION'
   | 'DAMAGE_AMPLIFICATION'
-  | 'STEALTH';
+  | 'STEALTH'
+  | 'ANTI_HEAL'
+  | 'TRUE_DAMAGE'
+  | 'PERCENT_HP_DAMAGE'
+  | 'SHIELD';
+
+export type ConditionalityType =
+  | 'ALWAYS_ACTIVE'
+  | 'MANUAL_ACTIVATION'
+  | 'HIT_CONDITION'
+  | 'PROXIMITY_CONDITION'
+  | 'MARKED_TARGET_DEPENDENCE'
+  | 'PRIOR_ABILITY_DEPENDENCE'
+  | 'TRANSFORMATION_DEPENDENCE'
+  | 'ENEMY_STATE_DEPENDENCE'
+  | 'ULTIMATE_DEPENDENCE';
+
+export interface MechanicalTraceability {
+  sourceAbility: string;
+  activationCondition: string;
+  conditionality?: ConditionalityType;
+  confidence: 'VERIFIED' | 'CONDITIONAL' | 'UNVERIFIED';
+  interactionScope: 'LANE_LOCAL' | 'SKIRMISH' | 'TEAMFIGHT' | 'GLOBAL';
+}
 
 /**
  * Source of ability or attack generating the effect.
@@ -65,6 +88,8 @@ export interface StateApplication {
   reliability: EffectReliability | string;
   areaOfEffect: boolean;
   description: string;
+  conditionality?: ConditionalityType;
+  traceability?: MechanicalTraceability;
 }
 
 /**
@@ -262,6 +287,7 @@ export interface AbilityEffectProfile {
   championId: string;
   championName: string;
   profileCompleteness?: ProfileCompleteness;
+  dataConfidence?: 'VERIFIED' | 'CONDITIONAL' | 'UNVERIFIED';
   appliesStates: StateApplication[];
   reactsToStates: StateReaction[];
   conditionalEffects: ConditionalEffectUpgrade[];

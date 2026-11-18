@@ -740,9 +740,11 @@ export function evaluateSoloLaneValue(
   const isAllySolo = ally.role === 'TOP' || ally.role === 'MID';
   const isOppSolo = opponent.role === 'TOP' || opponent.role === 'MID';
 
-  // Contextual capability adaptation: ally-targeted mobility cannot be executed in solo isolation
+  // Contextual capability adaptation: early transform lane range + solo-lane ally-targeted mobility guard
   const allyCap: ChampionCapabilities | null = allyCapRaw ? {
     ...allyCapRaw,
+    attackRange: allyCapRaw.attackProfile?.earlyRange ?? allyCapRaw.attackRange,
+    isMelee: allyCapRaw.attackProfile ? allyCapRaw.attackProfile.isMeleeEarly : allyCapRaw.isMelee,
     mobility: {
       ...allyCapRaw.mobility,
       hasDashes: (isAllySolo && allyCapRaw.mobility.requiresAllyTarget && !allyCapRaw.mobility.hasBlinks) ? false : allyCapRaw.mobility.hasDashes
@@ -751,6 +753,8 @@ export function evaluateSoloLaneValue(
 
   const oppCap: ChampionCapabilities | null = oppCapRaw ? {
     ...oppCapRaw,
+    attackRange: oppCapRaw.attackProfile?.earlyRange ?? oppCapRaw.attackRange,
+    isMelee: oppCapRaw.attackProfile ? oppCapRaw.attackProfile.isMeleeEarly : oppCapRaw.isMelee,
     mobility: {
       ...oppCapRaw.mobility,
       hasDashes: (isOppSolo && oppCapRaw.mobility.requiresAllyTarget && !oppCapRaw.mobility.hasBlinks) ? false : oppCapRaw.mobility.hasDashes

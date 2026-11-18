@@ -75,10 +75,10 @@ export default function DraftLearningSummaryModal({
           <div className="flex items-center gap-4">
             {summary && (
               <div
-                className={`px-4 py-1.5 rounded-2xl border flex items-center gap-2 font-mono text-xs font-bold ${scoreColor}`}
+                className={`px-4 py-1.5 rounded-xl border flex items-center gap-2 font-mono text-xs font-bold tabular-nums ${scoreColor}`}
               >
-                <span className="text-[10px] tracking-wider uppercase opacity-80">
-                  Overall Draft Value:
+                <span className="text-[10px] tracking-wider uppercase opacity-80 whitespace-nowrap">
+                  Valor Global del Draft:
                 </span>
                 <span className="text-base font-black">{score}/100</span>
               </div>

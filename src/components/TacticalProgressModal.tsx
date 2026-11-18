@@ -82,7 +82,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
               <span className="text-[10px] font-bold uppercase tracking-wider text-lo-silver/80">
                 Decisiones
               </span>
-              <div className="text-2xl font-mono font-black text-white mt-1">
+              <div className="text-2xl font-mono font-black text-white mt-1 tabular-nums">
                 {summary.totalDecisions}
               </div>
               <span className="text-[9px] text-lo-gold/90 mt-1 font-mono">
@@ -94,7 +94,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
               <span className="text-[10px] font-bold uppercase tracking-wider text-lo-silver/80">
                 Escenarios
               </span>
-              <div className="text-2xl font-mono font-black text-white mt-1">
+              <div className="text-2xl font-mono font-black text-white mt-1 tabular-nums">
                 {summary.totalScenarios}
               </div>
               <span className="text-[9px] text-lo-silver/80 mt-1">
@@ -106,7 +106,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
               <span className="text-[10px] font-bold uppercase tracking-wider text-lo-silver/80">
                 Score Promedio
               </span>
-              <div className="text-2xl font-mono font-black text-lo-gold mt-1">
+              <div className="text-2xl font-mono font-black text-lo-gold mt-1 tabular-nums">
                 {summary.totalDecisions > 0 ? summary.overallAverageScore : "—"}
                 {summary.totalDecisions > 0 && (
                   <span className="text-xs text-lo-silver/70 font-normal"> /100</span>
@@ -201,7 +201,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                       <div className="flex items-center gap-2 flex-wrap">
                         {dim.temporalTrend && dim.temporalTrend !== "INSUFFICIENT_DATA" && (
                           <span
-                            className={`text-[9px] px-2 py-0.5 rounded-full font-mono font-bold uppercase tracking-wider ${
+                            className={`text-[9px] px-2 py-0.5 rounded-md font-mono font-bold uppercase tracking-wider tabular-nums ${
                               dim.temporalTrend === "IMPROVING"
                                 ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40"
                                 : dim.temporalTrend === "DECLINING"
@@ -253,6 +253,36 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                         </ul>
                       </div>
                     )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Behavioral Patterns Section (Evidence-Gated >= 8 decisions) */}
+          {summary.behavioralPatterns && summary.behavioralPatterns.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-cyan-400" />
+                <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                  Patrones de Decisión Observados (Basado en Evidencia)
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {summary.behavioralPatterns.map((bp) => (
+                  <div
+                    key={bp.id}
+                    className="p-4 rounded-xl bg-cyan-500/5 border border-cyan-500/20 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-lo-beige">{bp.label}</span>
+                      <span className="text-[10px] font-mono font-bold text-cyan-300 tabular-nums whitespace-nowrap">
+                        {bp.evidenceCount}/{bp.totalRelevant} ({bp.ratePct}%)
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-lo-silver/90 leading-relaxed font-sans">
+                      {bp.observation}
+                    </p>
                   </div>
                 ))}
               </div>

@@ -8,10 +8,9 @@ import { ensureScenarioConsistency } from '../utils/scenarioValidationEngine';
 
 /**
  * Currently active Google Gemini models for the Strategic Engine.
- * Deprecated models (gemini-2.0-flash, gemini-2.5-flash-lite) have been removed.
  */
-export const PRIMARY_GEMINI_MODEL = 'gemini-2.5-flash';
-export const FALLBACK_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
+export const FALLBACK_GEMINI_MODEL = 'gemini-3.1-flash-lite';
 export const SUPPORTED_GEMINI_MODELS = [PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL] as const;
 
 export const PRIMARY_MODEL = PRIMARY_GEMINI_MODEL;
@@ -115,23 +114,15 @@ export async function getBuilderRecommendations(
     targetEnemyChampionId?: string;
     targetEnemyRole?: Role;
   }
-): Promise<{ recommendations: BuilderRecommendation[] }> {
+): Promise<{ recommendations: BuilderRecommendation[]; isUnavailable?: boolean }> {
   try {
     return await callServerApi('getBuilderRecommendations', { state, targetSlot, allChampions, settings, targetSide, scenarioContext });
   } catch (error) {
     console.error('Client getBuilderRecommendations failed:', error);
-    const pool = allChampions.slice(0, 3).map(c => ({ 
-      championId: c.id, 
-      reasoning: "Strong baseline choice.",
-      tier: "S",
-      playstyle: "Teamfight",
-      winCondition: "Balanced mid-to-late teamfight execution",
-      difficulty: "Medium",
-      damageType: "Hybrid",
-      countersWhat: "General front-liners",
-      synergizesWithWord: "Standard setups"
-    }));
-    return { recommendations: pool };
+    return {
+      recommendations: [],
+      isUnavailable: true
+    };
   }
 }
 

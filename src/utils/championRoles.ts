@@ -3,7 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Champion, ChampionRoleProfile, DraftSlot, Role, Side } from '../types';
+import { Champion, ChampionRoleProfile, DraftSlot, Role, RoleViabilityAssessment, RoleViabilityTier, Side } from '../types';
+import { getChampionCapabilities } from './championCapabilities';
+import { getChampionLaneProfile } from './championLaneProfiles';
+import { getAbilityEffectProfile } from './abilityEffectProfiles';
 
 export const ALL_ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
@@ -260,6 +263,240 @@ export function getChampRoles(
 export function isChampionFlex(champIdOrName: string): boolean {
   const profile = getChampionRoleProfile(champIdOrName);
   return profile.isFlex;
+}
+
+/**
+ * Evaluates structural viability of ANY champion (173) in ANY of the 5 positions (865 combinations)
+ * using factual kit capabilities and lane profile metrics — zero rigid allowlists.
+ */
+export function getRoleViabilityAssessment(
+  champIdOrName: string,
+  role: Role,
+  tags?: string[]
+): RoleViabilityAssessment {
+  const profile = getChampionRoleProfile(champIdOrName, tags);
+  const caps = getChampionCapabilities(champIdOrName);
+  const laneProf = getChampionLaneProfile(champIdOrName);
+  const abProf = getAbilityEffectProfile(champIdOrName);
+
+  const isPrimary = profile.primaryRole === role;
+  const isPlausible = profile.plausibleRoles.includes(role);
+  const hasHardCC = Boolean(
+    caps.crowdControl.hasKnockup ||
+    caps.crowdControl.hasSuppression ||
+    caps.crowdControl.hasHook ||
+    caps.crowdControl.hasWallStun ||
+    caps.crowdControl.hasPointAndClickCC ||
+    abProf.appliesStates.some(s => ['STUN', 'ROOT', 'KNOCKUP', 'SUPPRESSION', 'CHARM', 'TAUNT', 'FEAR', 'SLEEP'].includes(s.state))
+  );
+  const hasUtilityOrPeel = Boolean(
+    caps.utility.hasEnchanterSteroid ||
+    caps.crowdControl.hasDisengagePeel ||
+    caps.defensive.hasAllyRescue ||
+    caps.defensive.hasPassiveShield
+  );
+  const isRanged = !caps.isMelee || Boolean(caps.attackProfile && !caps.attackProfile.isMeleeEarly);
+  const hasWaveclear = laneProf?.waveclear === 'HIGH' || laneProf?.waveclear === 'VERY_HIGH' || laneProf?.waveclear === 'MEDIUM';
+  const hasSustain = laneProf?.laneSustain === 'HIGH' || laneProf?.laneSustain === 'VERY_HIGH' || laneProf?.laneSustain === 'MEDIUM';
+  const hasPoke = laneProf?.poke === 'HIGH' || laneProf?.poke === 'VERY_HIGH' || laneProf?.poke === 'MEDIUM';
+
+  // Tier 1 & Tier 2: Established primary / competitive flex roles
+  if (isPrimary && profile.isFlex && profile.plausibleRoles.length >= 2) {
+    return {
+      tier: 'VIABLE_FLEX',
+      label: 'Flex viable',
+      flexScore: Math.min(100, 74 + (profile.plausibleRoles.length - 1) * 10),
+      isFlexAmbiguityRelevant: true,
+      justification: `${role} es posición primaria dentro de un perfil competitivo flexible (${profile.plausibleRoles.join('/')}) que mantiene ambigüedad real en draft.`,
+      costSummary: null
+    };
+  }
+
+  if (isPlausible && !isPrimary) {
+    const ambiguityStrong = profile.plausibleRoles.length >= 2;
+    return {
+      tier: 'VIABLE_FLEX',
+      label: 'Flex viable',
+      flexScore: ambiguityStrong ? 82 : 70,
+      isFlexAmbiguityRelevant: ambiguityStrong,
+      justification: `${role} forma parte de las posiciones competitivas establecidas (${profile.plausibleRoles.join('/')}) con base mecánica validada.`,
+      costSummary: null
+    };
+  }
+
+  if (isPrimary) {
+    return {
+      tier: 'SITUATIONAL_FLEX',
+      label: 'Posición estándar focalizada',
+      flexScore: 52,
+      isFlexAmbiguityRelevant: false,
+      justification: `${role} es la asignación principal de este campeón; no oculta el rol ante el rival, pero maximiza su economía de kit.`,
+      costSummary: 'No aporta ambigüedad de carril al quedar fijado su rol principal.'
+    };
+  }
+
+  // Attached-host enchanters in solo/jungle roles: structurally non-viable
+  if (caps.utility.requiresAttachedHost && role !== 'SUPPORT') {
+    return {
+      tier: 'NON_VIABLE',
+      label: 'Pick no viable',
+      flexScore: 8,
+      isFlexAmbiguityRelevant: false,
+      justification: `Requiere aliado anfitrión para operar eficientemente; fuera de SUPPORT pierde presencia de línea, limpieza y control de mapa.`,
+      costSummary: `Déficit crítico de waveclear, presión y duelo en ${role}.`
+    };
+  }
+
+  // Evaluate off-meta feasibility dynamically per role
+  if (role === 'TOP' || role === 'MID') {
+    const canSoloLane = isRanged || hasWaveclear || hasSustain || caps.offensive.isAutoAttackReliant || caps.mobility.hasDashes;
+    if (canSoloLane && (hasWaveclear || hasSustain || hasPoke || caps.mobility.dashIntensity !== 'NONE')) {
+      const adjacentSolo = (profile.primaryRole === 'TOP' && role === 'MID') || (profile.primaryRole === 'MID' && role === 'TOP');
+      if (adjacentSolo && (hasWaveclear || hasPoke || hasSustain)) {
+        return {
+          tier: 'SITUATIONAL_FLEX',
+          label: 'Flex situacional',
+          flexScore: 64,
+          isFlexAmbiguityRelevant: true,
+          justification: `Puede operar entre líneas solitarias (${profile.primaryRole}/${role}) gracias a su limpieza de oleadas o capacidad de intercambio.`,
+          costSummary: `Vulnerabilidad condicional según el alcance o presión de jungla en ${role}.`
+        };
+      }
+      return {
+        tier: 'OFF_META_PLAYABLE',
+        label: 'Off-meta jugable',
+        flexScore: 48,
+        isFlexAmbiguityRelevant: false,
+        justification: `Asignación no convencional en ${role}, jugable cuando se busca explotar un matchup específico gracias a su presión/limpieza.`,
+        costSummary: `Sacrifica funciones clásicas de ${role} (p. ej. rango o prioridad temprana estándar).`
+      };
+    }
+    return {
+      tier: 'STRUCTURALLY_COSTLY',
+      label: 'Pick estructuralmente costoso',
+      flexScore: 26,
+      isFlexAmbiguityRelevant: false,
+      justification: `Carece de limpieza consistente o herramientas de supervivencia autónoma para estabilizar ${role}.`,
+      costSummary: `Alto coste estructural en control de oleada y economía de experiencia en ${role}.`
+    };
+  }
+
+  if (role === 'JUNGLE') {
+    const hasClearAndGank = (hasWaveclear || caps.offensive.isAutoAttackReliant) && (hasHardCC || caps.mobility.hasDashes || hasSustain);
+    if (hasClearAndGank) {
+      return {
+        tier: 'OFF_META_PLAYABLE',
+        label: 'Off-meta jugable',
+        flexScore: 46,
+        isFlexAmbiguityRelevant: false,
+        justification: `Posee herramientas mecánicas de limpieza, sostenimiento o control para ejecutar rutas de jungla en contextos específicos.`,
+        costSummary: `Ritmo de primer despeje e invasión más frágil que un jungla nativo.`
+      };
+    }
+    if (!hasSustain && caps.utility.lowMobilitySquishy && !hasHardCC) {
+      return {
+        tier: 'NON_VIABLE',
+        label: 'Pick no viable',
+        flexScore: 14,
+        isFlexAmbiguityRelevant: false,
+        justification: `Sin sostenimiento, despeje en área ni movilidad para rotar/contestar campamentos en JUNGLE.`,
+        costSummary: `Riesgo severo de invasión y atraso de nivel en jungla.`
+      };
+    }
+    return {
+      tier: 'STRUCTURALLY_COSTLY',
+      label: 'Pick estructuralmente costoso',
+      flexScore: 28,
+      isFlexAmbiguityRelevant: false,
+      justification: `Despeje o presión de emboscadas insuficiente frente a junglas dedicados.`,
+      costSummary: `Cede prioridad en cangrejos y objetivos neutrales tempranos.`
+    };
+  }
+
+  if (role === 'ADC') {
+    const canBotCarry = isRanged && (caps.offensive.isAutoAttackReliant || hasWaveclear || hasPoke);
+    if (canBotCarry) {
+      return {
+        tier: isRanged && !caps.offensive.isAutoAttackReliant ? 'OFF_META_PLAYABLE' : 'SITUATIONAL_FLEX',
+        label: !caps.offensive.isAutoAttackReliant ? 'Off-meta jugable' : 'Flex situacional',
+        flexScore: !caps.offensive.isAutoAttackReliant ? 54 : 62,
+        isFlexAmbiguityRelevant: hasWaveclear && hasPoke,
+        justification: !caps.offensive.isAutoAttackReliant
+          ? `Aporta despeje seguro y daño de habilidades en botlane (APC), viable si el equipo cubre DPS físico en otro carril.`
+          : `Tirador a distancia viable para sostener daño sostenido en carril inferior.`,
+        costSummary: !caps.offensive.isAutoAttackReliant ? `Reduce el DPS físico continuo contra objetivos épicos y tanques.` : null
+      };
+    }
+    if (caps.isMelee && caps.defensive.hasBasicAttackImmunity) {
+      return {
+        tier: 'OFF_META_PLAYABLE',
+        label: 'Off-meta jugable',
+        flexScore: 44,
+        isFlexAmbiguityRelevant: false,
+        justification: `Peleador cuerpo a cuerpo con mitigación de ataques capaz de emparejar 2v2 si cuenta con soporte adecuado.`,
+        costSummary: `Exige compensar alcance de asedio en otra posición.`
+      };
+    }
+    return {
+      tier: caps.utility.inflatedResistancesTank ? 'STRUCTURALLY_COSTLY' : 'NON_VIABLE',
+      label: caps.utility.inflatedResistancesTank ? 'Pick estructuralmente costoso' : 'Pick no viable',
+      flexScore: caps.utility.inflatedResistancesTank ? 24 : 15,
+      isFlexAmbiguityRelevant: false,
+      justification: `Carece de rango y escalado de daño sostenido para cumplir la función de acarreador en carril inferior.`,
+      costSummary: `Compromete gravemente el DPS sostenido del equipo frente a líneas frontales y torres.`
+    };
+  }
+
+  // SUPPORT
+  if (hasHardCC || hasUtilityOrPeel || hasPoke) {
+    return {
+      tier: (hasHardCC && hasUtilityOrPeel) ? 'SITUATIONAL_FLEX' : 'OFF_META_PLAYABLE',
+      label: (hasHardCC && hasUtilityOrPeel) ? 'Flex situacional' : 'Off-meta jugable',
+      flexScore: (hasHardCC && hasUtilityOrPeel) ? 58 : 45,
+      isFlexAmbiguityRelevant: profile.plausibleRoles.length >= 2,
+      justification: `Puede operar con bajos recursos en SUPPORT mediante ${hasHardCC ? 'control de masas fiable' : (hasUtilityOrPeel ? 'utilidad/protección' : 'presión de poke')}.`,
+      costSummary: `Economía reducida de soporte limita su escalado si depende de objetos costosos.`
+    };
+  }
+
+  return {
+    tier: 'STRUCTURALLY_COSTLY',
+    label: 'Pick estructuralmente costoso',
+    flexScore: 22,
+    isFlexAmbiguityRelevant: false,
+    justification: `Depende de oro y experiencia sin aportar control fiable ni protección para funcionar con ingresos de SUPPORT.`,
+    costSummary: `Bajo rendimiento sin recursos y escasa utilidad defensiva para el dúo de bot.`
+  };
+}
+
+export function getRoleViabilityTier(champIdOrName: string, role: Role, tags?: string[]): RoleViabilityTier {
+  return getRoleViabilityAssessment(champIdOrName, role, tags).tier;
+}
+
+/**
+ * Evaluates whether picking this champion early preserves real strategic ambiguity
+ * given known allied and enemy picks.
+ */
+export function evaluateFlexAmbiguityValue(
+  champIdOrName: string,
+  assignedRole: Role,
+  draftContext?: { openAllyRoles?: Role[]; knownEnemyPicksCount?: number }
+): { score: number; preservesAmbiguity: boolean; reason: string } {
+  const profile = getChampionRoleProfile(champIdOrName);
+  const assessment = getRoleViabilityAssessment(champIdOrName, assignedRole);
+  const openRoles = draftContext?.openAllyRoles || [];
+  const plausibleOpenMatches = profile.plausibleRoles.filter(r => openRoles.includes(r) || r === assignedRole);
+  const earlyPhase = (draftContext?.knownEnemyPicksCount ?? 0) <= 3;
+
+  const preservesAmbiguity = profile.isFlex && plausibleOpenMatches.length >= 2 && earlyPhase;
+  const bonus = preservesAmbiguity ? (plausibleOpenMatches.length - 1) * 14 : 0;
+  return {
+    score: Math.min(100, assessment.flexScore + bonus),
+    preservesAmbiguity,
+    reason: preservesAmbiguity
+      ? `Conserva ambigüedad real entre ${plausibleOpenMatches.join('/')} mientras el rival aún no completa sus asignaciones.`
+      : assessment.justification
+  };
 }
 
 export interface ResolvedRoleAssignment {

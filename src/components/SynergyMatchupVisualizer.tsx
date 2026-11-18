@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { DraftState, CompositionAnalysis, Champion, Side, Role } from '../types';
+import { DraftState, CompositionAnalysis, Champion, Side, DRAFT_ORDER } from '../types';
 import { getChampIconUrl } from '../services/lolService';
-import { Swords, Sparkles, AlertTriangle, ShieldCheck, HelpCircle, Activity, ArrowRight, Layers, Zap, Info, ShieldAlert, Target, Compass } from 'lucide-react';
-import { getPairRelation, evaluateChampionRelation, detectTeamWinConditions, RelationCategory } from '../utils/relationshipEngine';
+import { Swords, Sparkles, ShieldCheck, Activity, ArrowRight, Layers, Zap, ShieldAlert, Target, Compass } from 'lucide-react';
+import { getPairRelation, detectTeamWinConditions, RelationCategory } from '../utils/relationshipEngine';
 
 interface SynergyMatchupVisualizerProps {
   draft: DraftState;
@@ -24,17 +24,20 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
     );
   };
 
-  const isDraftComplete = draft.turnIndex >= 22;
+  const isDraftComplete = draft.turnIndex >= DRAFT_ORDER.length;
+  const playerSide = draft.playerSide || 'BLUE';
 
   const bluePicks = draft.bluePicks.filter(p => p.championId).map(p => ({
     champ: findChampion(p.championId)!,
-    role: p.role,
+    role: (playerSide === 'BLUE' || isDraftComplete || p.isAssigned !== false) ? p.role : null,
+    isRoleHidden: playerSide !== 'BLUE' && !isDraftComplete && p.isAssigned === false,
     side: 'BLUE' as Side
   })).filter(p => p.champ);
 
   const redPicks = draft.redPicks.filter(p => p.championId).map(p => ({
     champ: findChampion(p.championId)!,
-    role: p.role,
+    role: (playerSide === 'RED' || isDraftComplete || p.isAssigned !== false) ? p.role : null,
+    isRoleHidden: playerSide !== 'RED' && !isDraftComplete && p.isAssigned === false,
     side: 'RED' as Side
   })).filter(p => p.champ);
 
@@ -193,16 +196,16 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
         <div>
           <div className="flex items-center gap-2.5">
             <Layers className="w-5 h-5 text-lo-gold" />
-            <h4 className="text-[14px] font-extrabold uppercase tracking-[0.25em] text-lo-gold">A.I. Draft Synergy & Threat Decrypter</h4>
+            <h4 className="text-[14px] font-extrabold uppercase tracking-[0.22em] text-lo-gold">Matriz de Sinergias e Interacciones Mecánicas</h4>
           </div>
-          <p className="text-[11px] text-lo-silver/70 mt-1 max-w-2xl leading-relaxed">
-            Draft with tactical superiority. Click on any locked champion below to decode intricate lane counters, core damage synergies, and active tactical combination engines.
+          <p className="text-[11px] text-lo-silver/80 mt-1 max-w-2xl leading-relaxed">
+            Selecciona cualquier campeón bloqueado para inspeccionar sinergias verificadas de kit, emparejamientos confirmados y riesgos condicionales.
           </p>
         </div>
         {hasPicks && (
-          <span className="text-[10px] font-mono uppercase text-lo-gold bg-lo-gold/10 px-3 py-1.5 rounded-full border border-lo-gold/20 flex items-center gap-2 self-start md:self-center shrink-0">
-            <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-            Combat Matrix Operational
+          <span className="text-[10px] font-mono uppercase text-lo-gold bg-lo-gold/10 px-3 py-1.5 rounded-lg border border-lo-gold/20 flex items-center gap-2 self-start md:self-center shrink-0 whitespace-nowrap">
+            <Sparkles className="w-3.5 h-3.5" />
+            Matriz Operativa
           </span>
         )}
       </div>
@@ -212,9 +215,9 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
           <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-4 text-lo-silver/30">
             <Swords className="w-8 h-8" />
           </div>
-          <p className="text-[12px] uppercase font-bold tracking-widest text-lo-silver">Draft State is Empty</p>
-          <p className="text-[10px] mt-1.5 text-lo-silver/50 max-w-xs leading-normal">
-            Lock in search candidates or draft champions to launch the real-time visual synergy maps.
+          <p className="text-[12px] uppercase font-bold tracking-widest text-lo-silver">Tablero sin selecciones</p>
+          <p className="text-[10px] mt-1.5 text-lo-silver/60 max-w-xs leading-normal">
+            Bloquea campeones en el draft para activar el mapa mecánico de sinergias y amenazas.
           </p>
         </div>
       ) : (
@@ -227,10 +230,9 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
             <div className="lg:col-span-3 space-y-3">
               <div className="flex items-center justify-between px-1 mb-2">
                 <span className="text-[10px] font-black uppercase tracking-[0.15em] text-lo-blue flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-lo-blue shadow-[0_0_8px_#00a3db]" />
-                  Blue Lineup
+                  Alineación Azul
                 </span>
-                <span className="text-[9px] font-mono text-lo-blue bg-lo-blue/10 px-2 py-0.5 rounded border border-lo-blue/20">BLUE SIDE</span>
+                <span className="text-[9px] font-mono text-lo-blue bg-lo-blue/10 px-2 py-0.5 rounded border border-lo-blue/20 whitespace-nowrap">LADO AZUL</span>
               </div>
               
               <div className="space-y-2">
@@ -280,7 +282,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                           <div className="min-w-0 flex-1">
                             <div className="text-[11px] font-extrabold text-lo-beige truncate uppercase tracking-tight">{champ?.name || slot.championId}</div>
                             <div className="text-[8px] font-mono uppercase text-lo-blue mt-0.5 font-bold">
-                              {slot.role || 'FLEX'}
+                              {(playerSide === 'BLUE' || isDraftComplete || slot.isAssigned !== false) ? (slot.role || 'FLEX') : 'FLEX / OCULTO'}
                             </div>
                           </div>
                           
@@ -327,12 +329,12 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                       exit={{ opacity: 0, scale: 0.98 }}
                       className="flex flex-col items-center justify-center text-center py-10 flex-grow h-full"
                     >
-                      <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-4 shadow-[0_0_15px_rgba(255,255,255,0.02)]">
-                        <Activity className="w-6 h-6 text-lo-gold stroke-[1.5] animate-pulse" />
+                      <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-4">
+                        <Activity className="w-6 h-6 text-lo-gold stroke-[1.5]" />
                       </div>
-                      <span className="text-[11px] uppercase font-black tracking-[0.2em] text-lo-gold/90 mb-2">Select a Champion to Decrypt</span>
-                      <p className="text-[10px] text-lo-silver/60 leading-relaxed max-w-[280px]">
-                        Click on any locked hero in the Blue or Red roster. This will load detail connections, analyze synergies, and show tactical tips.
+                      <span className="text-[11px] uppercase font-black tracking-[0.2em] text-lo-gold/90 mb-2">Selecciona un Campeón para Analizar</span>
+                      <p className="text-[10px] text-lo-silver/70 leading-relaxed max-w-[280px]">
+                        Haz clic sobre cualquier selección del Lado Azul o Lado Rojo para inspeccionar sus interacciones mecánicas verificadas.
                       </p>
                     </motion.div>
                   ) : (
@@ -361,17 +363,13 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                             </div>
                             <div className="text-[10px] text-lo-silver/80 font-serif italic line-clamp-1 mt-0.5">{selectedChamp?.title}</div>
                             
-                            <div className="flex flex-wrap gap-1.5 mt-2">
-                              {selectedChamp?.tags?.map(t => (
-                                <span key={t} className="text-[7.5px] font-mono tracking-widest bg-white/5 border border-white/10 px-1.5 py-0.5 rounded-md text-lo-silver/80 uppercase">
-                                  {t}
-                                </span>
-                              ))}
-                              {selectedRecord?.role && (
-                                <span className="text-[7.5px] font-mono tracking-widest bg-lo-gold/15 border border-lo-gold/10 px-1.5 py-0.5 rounded-md text-lo-gold uppercase font-bold">
-                                  {selectedRecord.role}
-                                </span>
-                              )}
+                            <div className="flex flex-wrap gap-2 mt-2 text-[9px] font-mono text-lo-silver/80">
+                              <span>
+                                Rol:{" "}
+                                <strong className="text-lo-gold">
+                                  {selectedRecord?.isRoleHidden ? "FLEX / OCULTO" : (selectedRecord?.role || "FLEX")}
+                                </strong>
+                              </span>
                             </div>
                           </div>
                         </div>
@@ -494,10 +492,9 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
             {/* Right Column: Red Team Node List */}
             <div className="lg:col-span-3 space-y-3">
               <div className="flex items-center justify-between px-1 mb-2">
-                <span className="text-[9px] font-mono text-lo-red bg-lo-red/10 px-2 py-0.5 rounded border border-lo-red/20">RED SIDE</span>
+                <span className="text-[9px] font-mono text-lo-red bg-lo-red/10 px-2 py-0.5 rounded border border-lo-red/20 whitespace-nowrap">LADO ROJO</span>
                 <span className="text-[10px] font-black uppercase tracking-[0.15em] text-lo-red flex items-center gap-2">
-                  Red Lineup
-                  <span className="w-2 h-2 rounded-full bg-lo-red shadow-[0_0_8px_#ee5a5a]" />
+                  Alineación Roja
                 </span>
               </div>
               
@@ -559,7 +556,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                           <div className="min-w-0 flex-1 text-right">
                             <div className="text-[11px] font-extrabold text-lo-beige truncate uppercase tracking-tight">{champ?.name || slot.championId}</div>
                             <div className="text-[8px] font-mono uppercase text-lo-red font-bold mt-0.5">
-                              {slot.role || 'FLEX'}
+                              {(playerSide === 'RED' || isDraftComplete || slot.isAssigned !== false) ? (slot.role || 'FLEX') : 'FLEX / OCULTO'}
                             </div>
                           </div>
                           

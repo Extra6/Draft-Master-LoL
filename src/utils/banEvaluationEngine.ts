@@ -3,20 +3,65 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Champion, DraftState, Role, Side, DRAFT_ORDER, UserBanFeedback, BanEfficiency } from '../types';
+import {
+  Champion,
+  DraftState,
+  Role,
+  Side,
+  DRAFT_ORDER,
+  UserBanFeedback,
+  BanEfficiency,
+  BanClassification
+} from '../types';
 import { getChampionCapabilities } from './championCapabilities';
 import { getChampionLaneProfile } from './championLaneProfiles';
 import { getChampionRoleProfile } from './championRoles';
+import { getAbilityEffectProfile } from './abilityEffectProfiles';
+import { evaluateAllMechanicalInteractions } from './mechanicalInteractions';
+import { OFFICIAL_173_CHAMPIONS } from './officialChampionsData';
 
 /**
  * Deterministic Contextual Ban Evaluation Engine.
- * 
+ *
  * Strict Grounding & No-Hindsight Rules:
  * 1. At turnIndex, ONLY information revealed at or prior to turnIndex is used for inferableAtBanTime.
- * 2. Phase 1 bans (turns 0-5) occur when zero picks are locked: evaluated on flex-priority denial and power-pick presence.
- * 3. Phase 2 bans (turns 12-15) occur when each team has 3 picks locked: evaluated on targeted role pinch and counter-threat removal.
+ * 2. Distinguishes 5 canonical ban classifications:
+ *    - DIRECT_THREAT: Removes direct mechanical counter/threat against locked allies or unfilled enemy lanes.
+ *    - SYNERGY_DENIAL: Breaks a concrete mechanical synergy/combo with already revealed enemy champions.
+ *    - PREVENTIVE: Opening/early flex-priority or high-presence anchor denial before enemy reveals picks.
+ *    - COMFORT_EXCLUSION: Niche/personal-comfort matchup ban not backed by broad meta priority or mechanical counter.
+ *    - LOW_EFFICIENCY: Targets roles already locked by enemy or lacks demonstrable tactical justification while high-priority threats remain open.
+ * 3. Zero invented combos or threats on unrevealed enemy slots.
  * 4. Zero hardcoded champion whitelists or exceptions.
  */
+/**
+ * Reconstructs the exact board state visible prior to targetTurnIdx without hindsight leakage.
+ * Preserves chronological pick order using slot.pickNumber when available.
+ */
+export function buildBoardStateAtTurn(state: DraftState, targetTurnIdx: number): DraftState {
+  const prior = DRAFT_ORDER.slice(0, Math.max(0, targetTurnIdx));
+  const blueBansCount = prior.filter(t => t.side === 'BLUE' && t.type === 'BAN').length;
+  const redBansCount = prior.filter(t => t.side === 'RED' && t.type === 'BAN').length;
+  const bluePicksCount = prior.filter(t => t.side === 'BLUE' && t.type === 'PICK').length;
+  const redPicksCount = prior.filter(t => t.side === 'RED' && t.type === 'PICK').length;
+
+  const sortChronological = (picks: DraftState['bluePicks']) =>
+    (picks || [])
+      .map((p, idx) => ({ p, idx }))
+      .filter(({ p }) => Boolean(p?.championId))
+      .sort((a, b) => (a.p.pickNumber ?? (100 + a.idx)) - (b.p.pickNumber ?? (100 + b.idx)))
+      .map(({ p }) => p);
+
+  return {
+    ...state,
+    turnIndex: targetTurnIdx,
+    blueBans: (state.blueBans || []).filter(Boolean).slice(0, blueBansCount),
+    redBans: (state.redBans || []).filter(Boolean).slice(0, redBansCount),
+    bluePicks: sortChronological(state.bluePicks).slice(0, bluePicksCount),
+    redPicks: sortChronological(state.redPicks).slice(0, redPicksCount)
+  };
+}
+
 export function evaluateContextualBan(params: {
   bannedChampId: string;
   turnIndex: number;
@@ -25,18 +70,31 @@ export function evaluateContextualBan(params: {
   stateAtBanTime: DraftState;
   allChampions: Champion[];
   finalDraftState?: DraftState;
+  comfortTargets?: string[];
 }): UserBanFeedback {
-  const { bannedChampId, turnIndex, banningSide, stateAtBanTime, allChampions, finalDraftState } = params;
+  const {
+    bannedChampId,
+    turnIndex,
+    banningSide,
+    stateAtBanTime,
+    allChampions,
+    finalDraftState,
+    comfortTargets = []
+  } = params;
+
+  const effectiveChampions = (allChampions && allChampions.length > 0) ? allChampions : OFFICIAL_173_CHAMPIONS;
   const isPhase1 = turnIndex < 6;
   const enemySide: Side = banningSide === 'BLUE' ? 'RED' : 'BLUE';
 
-  const bannedChamp = allChampions.find(
+  const bannedChamp = effectiveChampions.find(
     c => c.id.toLowerCase() === bannedChampId.toLowerCase() || c.name.toLowerCase() === bannedChampId.toLowerCase()
   );
   const champName = bannedChamp ? bannedChamp.name : bannedChampId;
-  const caps = getChampionCapabilities(bannedChampId);
-  const laneProf = getChampionLaneProfile(bannedChampId);
-  const roleProf = getChampionRoleProfile(bannedChampId);
+  const canonicalId = bannedChamp ? bannedChamp.id : bannedChampId;
+  const caps = getChampionCapabilities(canonicalId);
+  const effectProf = getAbilityEffectProfile(canonicalId, champName);
+  const laneProf = getChampionLaneProfile(canonicalId);
+  const roleProf = getChampionRoleProfile(canonicalId);
 
   // 1. Identify which picks were already revealed at turnIndex
   const myPicksKey = banningSide === 'BLUE' ? 'bluePicks' : 'redPicks';
@@ -46,165 +104,251 @@ export function evaluateContextualBan(params: {
   const enemyLockedAtTurn = (stateAtBanTime[enemyPicksKey] || []).filter(p => Boolean(p.championId));
 
   // 2. Identify remaining unfilled enemy roles at turnIndex
-  const enemyLockedRoles = new Set<Role>(enemyLockedAtTurn.map(p => p.role));
+  const enemyLockedRoles = new Set<Role>(enemyLockedAtTurn.map(p => p.role).filter((r): r is Role => Boolean(r)));
   const ALL_ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
   const enemyUnfilledRoles = ALL_ROLES.filter(r => !enemyLockedRoles.has(r));
 
   // 3. Mechanical Justification: Extract concrete toolkit threats removed
   const mechanicalTraits: string[] = [];
   if (caps.crowdControl?.hasKnockup || caps.crowdControl?.hasSuppression) {
-    mechanicalTraits.push('control de masas duro no mitigable (derribo/supresión)');
+    mechanicalTraits.push('control de masas duro (derribo o supresión)');
   }
   if (caps.offensive?.hasTrueDamage) {
-    mechanicalTraits.push('daño verdadero que sobrepasa mitigación de armadura/resistencia mágica');
+    mechanicalTraits.push('daño verdadero capaz de eludir resistencias acumuladas');
+  } else if (caps.offensive?.hasPercentMaxHp) {
+    mechanicalTraits.push('daño porcentual sobre vida máxima contra primera línea');
   }
   if (caps.offensive?.isOnHitHypercarry) {
-    mechanicalTraits.push('escalado de hipercarry de daño sostenido continuo');
+    mechanicalTraits.push('escalado de daño sostenido continuo (hipercarry)');
   }
   if (caps.defensive?.hasProjectileWall) {
-    mechanicalTraits.push('muro/intercepción direccional de proyectiles');
+    mechanicalTraits.push('muro direccional capaz de interceptar proyectiles clave');
   }
-  if (caps.crowdControl?.createsAntiDashZone) {
-    mechanicalTraits.push('bloqueo y castigo activo de desplazamientos');
+  if (caps.crowdControl?.createsAntiDashZone || caps.crowdControl?.hasGrounding) {
+    mechanicalTraits.push('bloqueo o anclaje activo contra desplazamientos');
   }
   if (caps.offensive?.hasAOEInitiation) {
     mechanicalTraits.push('iniciación masiva en área');
   }
   if (caps.mobility?.dashIntensity === 'HIGH') {
-    mechanicalTraits.push('alta capacidad de zambullida y reubicación ágil');
+    mechanicalTraits.push('alta movilidad y capacidad de acceso hacia retaguardia');
   }
   if (caps.defensive?.hasUntargetability || caps.defensive?.hasInvulnerability) {
-    mechanicalTraits.push('ventanas de invulnerabilidad temporal');
+    mechanicalTraits.push('ventanas temporales de invulnerabilidad o intargetabilidad');
   }
+  if (effectProf.appliesStates?.some(s => s.state === 'ANTI_HEAL')) {
+    mechanicalTraits.push('reducción directa de curación');
+  }
+  if (effectProf.trueSight) {
+    mechanicalTraits.push('revelación de sigilo mediante visión verdadera');
+  }
+
   if (mechanicalTraits.length === 0) {
     if (laneProf?.earlyPressure === 'VERY_HIGH' || laneProf?.allIn === 'VERY_HIGH') {
-      mechanicalTraits.push('presión asfixiante de línea y amenaza de choque temprano');
+      mechanicalTraits.push('presión temprana de línea y amenaza de intercambio agresivo');
     } else if (laneProf?.poke === 'VERY_HIGH') {
-      mechanicalTraits.push('hostigamiento de largo alcance de desgaste continuo');
+      mechanicalTraits.push('desgaste continuo a larga distancia');
     } else {
-      mechanicalTraits.push('estabilidad táctica en su rol y perfil competitivo consolidado');
+      mechanicalTraits.push('perfil estándar de ejecución en carril sin mecánicas disruptivas críticas');
     }
   }
 
   const mechanicalJustification = `Elimina del pool ${mechanicalTraits.slice(0, 2).join(' y ')}.`;
 
-  // 4. Inferred Motivation & Efficiency calculation
-  let efficiency: BanEfficiency = 'NEUTRAL';
-  let impactLevel: 'HIGH' | 'MEDIUM' | 'LOW' = 'MEDIUM';
-  let inferredMotivation = '';
-  let inferableAtBanTime = '';
-
-  if (isPhase1) {
-    // Phase 1: Opening bans. Zero picks locked.
-    const isFlex = (roleProf?.plausibleRoles?.length || 1) >= 2;
-    const isHighPriorityAnchor = laneProf?.lanePriority === 'HIGH' || laneProf?.lanePriority === 'VERY_HIGH' || laneProf?.allIn === 'VERY_HIGH';
-
-    if (isFlex && isHighPriorityAnchor) {
-      efficiency = 'EFFICIENT';
-      impactLevel = 'HIGH';
-      inferredMotivation = `Denegación de flex-pick dominante (${roleProf?.plausibleRoles.join('/')}) para restringir el primer turno de selección rival sin revelar intenciones propias.`;
-      inferableAtBanTime = `En la apertura de draft, ${champName} representaba una amenaza de primera rotación con flexibilidad multirrol, impidiendo que el oponente asegure un ancla de línea sin comprometer posición.`;
-    } else if (isHighPriorityAnchor) {
-      efficiency = 'EFFICIENT';
-      impactLevel = 'HIGH';
-      inferredMotivation = `Bloqueo de ancla de alta presencia en carril para impedir una fase temprana dominante del rival.`;
-      inferableAtBanTime = `Fase de apertura a ciegas: remueve un campeón con fuerte prioridad de línea y presión de choque antes de que se defina la estructura del draft.`;
-    } else {
-      efficiency = 'NEUTRAL';
-      impactLevel = 'MEDIUM';
-      inferredMotivation = `Bloqueo preventivo de confort o arquetipo para reducir variantes complejas en la primera rotación.`;
-      inferableAtBanTime = `Fase de apertura: ban estándar de control de amenazas generales sin comprometer roles específicos.`;
-    }
-  } else {
-    // Phase 2: Targeted bans. 3 picks locked per side.
-    const targetRoles = roleProf?.plausibleRoles || [];
-    const targetsUnfilledRole = targetRoles.some(r => enemyUnfilledRoles.includes(r));
-    const onlyTargetsFilledRole = targetRoles.length > 0 && targetRoles.every(r => enemyLockedRoles.has(r));
-
-    // Check if banned champ poses direct mechanical threat to ally's locked champions
-    let countersLockedAlly = false;
-    let allyCounteredName = '';
+  // 4. Inspect concrete mechanical threats to locked allies & synergies with revealed enemies
+  let directThreatReason: string | null = null;
+  if (bannedChamp && allyLockedAtTurn.length > 0) {
     for (const ally of allyLockedAtTurn) {
-      const allyCap = getChampionCapabilities(ally.championId);
-      // If ally is tank and banned champ has true damage / tank buster
-      if (allyCap.utility?.inflatedResistancesTank && (caps.offensive?.hasTrueDamage || caps.offensive?.isOnHitHypercarry)) {
-        countersLockedAlly = true;
-        allyCounteredName = ally.championId;
+      if (!ally.championId) continue;
+      const allyChamp = effectiveChampions.find(
+        c => c.id.toLowerCase() === ally.championId!.toLowerCase() || c.name.toLowerCase() === ally.championId!.toLowerCase()
+      );
+      if (!allyChamp) continue;
+      const rels = evaluateAllMechanicalInteractions(bannedChamp, allyChamp, {
+        relationshipType: 'ENEMY',
+        roleA: roleProf?.primaryRole,
+        roleB: ally.role || undefined
+      });
+      const highCounter = rels.find(r => r.advantagedChampId?.toLowerCase() === bannedChamp.id.toLowerCase() && r.intensity >= 3);
+      if (highCounter) {
+        directThreatReason = `protege a ${allyChamp.name} frente a ${highCounter.interactionType.toLowerCase().replace(/_/g, ' ')} (${highCounter.sourceAbility || champName})`;
         break;
       }
-      // If ally has high dash dependency and banned champ has anti-dash
-      if (allyCap.mobility?.hasDashes && caps.crowdControl?.createsAntiDashZone) {
-        countersLockedAlly = true;
-        allyCounteredName = ally.championId;
-        break;
-      }
-      // If ally relies on projectiles and banned champ has projectile wall
-      if (allyCap.offensive?.hasMajorProjectileUlt && caps.defensive?.hasProjectileWall) {
-        countersLockedAlly = true;
-        allyCounteredName = ally.championId;
-        break;
-      }
-    }
-
-    if (onlyTargetsFilledRole) {
-      efficiency = 'LOW_IMPACT';
-      impactLevel = 'LOW';
-      const filledList = Array.from(enemyLockedRoles).join(', ');
-      inferredMotivation = `Bloqueo hacia un rol que el rival ya había asegurado (${filledList}), reduciendo la presión sobre sus carriles vacantes.`;
-      inferableAtBanTime = `Al Turno ${turnIndex + 1}, el oponente ya tenía fijados sus picks en ${targetRoles.join('/')}; el bloqueo no limitó las dos posiciones restantes que aún debían seleccionar.`;
-    } else if (targetsUnfilledRole && countersLockedAlly) {
-      efficiency = 'EFFICIENT';
-      impactLevel = 'HIGH';
-      inferredMotivation = `Target-ban directo al rol pendiente del rival (${enemyUnfilledRoles.join('/')}), protegiendo a ${allyCounteredName} de un counter mecánico severo.`;
-      inferableAtBanTime = `Con 3 picks asegurados, este bloqueo cerró una respuesta crítica contra ${allyCounteredName} en los carriles que el enemigo aún no había cubierto.`;
-    } else if (targetsUnfilledRole) {
-      efficiency = 'EFFICIENT';
-      impactLevel = 'HIGH';
-      inferredMotivation = `Pinch de rol enfocado en las posiciones pendientes del rival (${enemyUnfilledRoles.join('/')}) para forzar opciones secundarias.`;
-      inferableAtBanTime = `Restringe el abanico de selecciones en las líneas vacantes del enemigo antes de la segunda fase de selección.`;
-    } else {
-      efficiency = 'NEUTRAL';
-      impactLevel = 'MEDIUM';
-      inferredMotivation = `Bloqueo de arquetipo secundario para limitar sinergias de seguimiento del rival.`;
-      inferableAtBanTime = `Bloqueo complementario de sinergias generales basado en los 3 primeros campeones visibles.`;
     }
   }
 
-  // 5. Relevant Alternative Left Open (Finding an unbanned, unpicked peer)
+  let synergyDenialReason: string | null = null;
+  if (bannedChamp && enemyLockedAtTurn.length > 0) {
+    for (const enemy of enemyLockedAtTurn) {
+      if (!enemy.championId) continue;
+      const enemyChamp = effectiveChampions.find(
+        c => c.id.toLowerCase() === enemy.championId!.toLowerCase() || c.name.toLowerCase() === enemy.championId!.toLowerCase()
+      );
+      if (!enemyChamp) continue;
+      const allyRels = evaluateAllMechanicalInteractions(bannedChamp, enemyChamp, 'ALLY');
+      const strongCombo = allyRels.find(r => r.category === 'SYNERGY' && r.intensity >= 4);
+      if (strongCombo) {
+        synergyDenialReason = `corta la sinergia directa con ${enemyChamp.name} ya revelado (${strongCombo.description.split(':')[0]})`;
+        break;
+      }
+    }
+  }
+
+  // 5. Relevant Alternative Left Open (Score unbanned, unpicked candidates objectively)
   const bannedRole = roleProf?.primaryRole || 'MID';
   const takenNames = new Set<string>();
   (stateAtBanTime.bluePicks || []).forEach(p => { if (p.championId) takenNames.add(p.championId.toLowerCase()); });
   (stateAtBanTime.redPicks || []).forEach(p => { if (p.championId) takenNames.add(p.championId.toLowerCase()); });
   (stateAtBanTime.blueBans || []).forEach(b => { if (b) takenNames.add(b.toLowerCase()); });
   (stateAtBanTime.redBans || []).forEach(b => { if (b) takenNames.add(b.toLowerCase()); });
-  takenNames.add(bannedChampId.toLowerCase());
+  takenNames.add(canonicalId.toLowerCase());
+  takenNames.add(champName.toLowerCase());
 
-  const alternative = allChampions.find(c => {
-    if (takenNames.has(c.id.toLowerCase()) || takenNames.has(c.name.toLowerCase())) return false;
+  const priorityScore = (c: Champion): number => {
     const r = getChampionRoleProfile(c.id);
-    return r.primaryRole === bannedRole || r.plausibleRoles.includes(bannedRole);
-  });
-  const relevantAlternativeLeftOpen = alternative ? alternative.name : 'Alternativas de rol estándar';
+    const lp = getChampionLaneProfile(c.id);
+    const cap = getChampionCapabilities(c.id);
+    let sc = 0;
+    if (r.isFlex) sc += 25;
+    if (lp?.lanePriority === 'VERY_HIGH') sc += 22;
+    else if (lp?.lanePriority === 'HIGH') sc += 14;
+    if (lp?.earlyPressure === 'VERY_HIGH') sc += 12;
+    if (lp?.scaling === 'VERY_HIGH') sc += 10;
+    if (cap.offensive?.hasAOEInitiation) sc += 8;
+    if (cap.crowdControl?.createsAntiDashZone || cap.crowdControl?.hasGrounding) sc += 8;
+    if (!isPhase1 && enemyUnfilledRoles.length > 0) {
+      if (r.plausibleRoles.some(pr => enemyUnfilledRoles.includes(pr))) sc += 20;
+    }
+    if (r.primaryRole === bannedRole || r.plausibleRoles.includes(bannedRole)) sc += 10;
+    return sc;
+  };
 
-  // 6. Hindsight Outcome (if final draft is available)
+  const availablePeers = effectiveChampions
+    .filter(c => !takenNames.has(c.id.toLowerCase()) && !takenNames.has(c.name.toLowerCase()))
+    .sort((a, b) => priorityScore(b) - priorityScore(a));
+
+  const alternative = availablePeers[0];
+  const relevantAlternativeLeftOpen = alternative ? alternative.name : 'Alternativas de rol estándar';
+  const bannedSelfPriority = bannedChamp ? priorityScore(bannedChamp) : 20;
+
+  // 6. Classification, Motivation & Efficiency Calculation
+  let classification: BanClassification = 'PREVENTIVE';
+  let efficiency: BanEfficiency = 'NEUTRAL';
+  let impactLevel: 'HIGH' | 'MEDIUM' | 'LOW' = 'MEDIUM';
+  let inferredMotivation = '';
+  let inferableAtBanTime = '';
+
+  const isComfortTarget = comfortTargets.some(
+    t => t.toLowerCase() === canonicalId.toLowerCase() || t.toLowerCase() === champName.toLowerCase()
+  );
+  const isFlex = (roleProf?.plausibleRoles?.length || 1) >= 2;
+  const isHighPriorityAnchor =
+    laneProf?.lanePriority === 'HIGH' ||
+    laneProf?.lanePriority === 'VERY_HIGH' ||
+    laneProf?.allIn === 'VERY_HIGH' ||
+    laneProf?.earlyPressure === 'VERY_HIGH';
+
+  if (isPhase1 && enemyLockedAtTurn.length === 0 && allyLockedAtTurn.length === 0) {
+    // Phase 1: Opening bans. Zero picks revealed on either side. Never invent combos!
+    if (isFlex && isHighPriorityAnchor) {
+      classification = 'PREVENTIVE';
+      efficiency = 'EFFICIENT';
+      impactLevel = 'HIGH';
+      inferredMotivation = `Ban preventivo de flex-pick prioritario (${roleProf?.plausibleRoles.join('/')}) para restringir la primera rotación rival sin exponer plan propio.`;
+      inferableAtBanTime = `En fase de apertura a ciegas (sin picks revelados), bloquear a ${champName} niega versatilidad multirrol antes del primer turno.`;
+    } else if (isHighPriorityAnchor) {
+      classification = 'PREVENTIVE';
+      efficiency = 'EFFICIENT';
+      impactLevel = 'HIGH';
+      inferredMotivation = `Ban preventivo de ancla con alta presencia en carril para limitar aperturas dominantes en primera rotación.`;
+      inferableAtBanTime = `En fase de apertura a ciegas (sin composiciones reveladas), remueve una selección de alta prioridad temprana mientras ${relevantAlternativeLeftOpen} permanece disponible.`;
+    } else if (isComfortTarget) {
+      classification = 'COMFORT_EXCLUSION';
+      efficiency = 'NEUTRAL';
+      impactLevel = 'MEDIUM';
+      inferredMotivation = `Ban de comodidad personal dirigido a evitar un enfrentamiento específico, cediendo prioridad sobre amenazas globales abiertas como ${relevantAlternativeLeftOpen}.`;
+      inferableAtBanTime = `Fase de apertura: bloqueo de confort personal sin evidencia composicional aún revelada en el tablero.`;
+    } else if (bannedSelfPriority < 18) {
+      classification = 'LOW_EFFICIENCY';
+      efficiency = 'LOW_IMPACT';
+      impactLevel = 'LOW';
+      inferredMotivation = `Ban de baja eficiencia: ${champName} presenta prioridad competitiva limitada en apertura a ciegas mientras opciones de alto impacto como ${relevantAlternativeLeftOpen} siguen abiertas.`;
+      inferableAtBanTime = `Con cero picks revelados, no existe amenaza demostrada que justifique gastar una prohibición de apertura antes que negar picks prioritarios.`;
+    } else {
+      classification = 'PREVENTIVE';
+      efficiency = 'NEUTRAL';
+      impactLevel = 'MEDIUM';
+      inferredMotivation = `Ban preventivo estándar para reducir variantes de enfrentamiento sin comprometer información propia.`;
+      inferableAtBanTime = `Fase de apertura a ciegas: denegación preventiva general; no existen combos rivales ni counters activos que predecir en este turno.`;
+    }
+  } else {
+    // Mid/Late Ban Phase (or scenario with revealed picks)
+    const targetRoles = roleProf?.plausibleRoles || [];
+    const targetsUnfilledRole = enemyUnfilledRoles.length === 0 || targetRoles.some(r => enemyUnfilledRoles.includes(r));
+    const onlyTargetsFilledRole = enemyUnfilledRoles.length > 0 && targetRoles.length > 0 && targetRoles.every(r => enemyLockedRoles.has(r));
+
+    if (onlyTargetsFilledRole && !directThreatReason && !synergyDenialReason) {
+      classification = 'LOW_EFFICIENCY';
+      efficiency = 'LOW_IMPACT';
+      impactLevel = 'LOW';
+      const filledList = Array.from(enemyLockedRoles).join(', ');
+      inferredMotivation = `Ban de baja eficiencia: apunta a roles (${targetRoles.join('/')}) que el rival ya ocupó (${filledList}), sin justificación táctica sobre los carriles vacantes (${enemyUnfilledRoles.join('/')}).`;
+      inferableAtBanTime = `Al Turno ${turnIndex + 1}, el oponente ya tenía ocupados esos roles; el ban no restringe sus selecciones pendientes ni corta combos confirmados.`;
+    } else if (targetsUnfilledRole && directThreatReason) {
+      classification = 'DIRECT_THREAT';
+      efficiency = 'EFFICIENT';
+      impactLevel = 'HIGH';
+      inferredMotivation = `Ban de amenaza directa hacia los roles vacantes del rival (${enemyUnfilledRoles.join('/') || bannedRole}): ${directThreatReason}.`;
+      inferableAtBanTime = `Con los picks actuales en tablero, ${champName} representaba una respuesta mecánica verificada contra tus selecciones ya fijadas.`;
+    } else if (targetsUnfilledRole && synergyDenialReason) {
+      classification = 'SYNERGY_DENIAL';
+      efficiency = 'EFFICIENT';
+      impactLevel = 'HIGH';
+      inferredMotivation = `Ban de sinergia dirigido: ${synergyDenialReason} en las posiciones aún abiertas del rival (${enemyUnfilledRoles.join('/') || bannedRole}).`;
+      inferableAtBanTime = `Basado estrictamente en los campeones enemigos ya revelados, este bloqueo impide completar una combinación mecánica de alto impacto.`;
+    } else if (targetsUnfilledRole && (isHighPriorityAnchor || isFlex)) {
+      classification = 'PREVENTIVE';
+      efficiency = 'EFFICIENT';
+      impactLevel = 'HIGH';
+      inferredMotivation = `Ban preventivo de reducción de opciones en las líneas pendientes del rival (${enemyUnfilledRoles.join('/') || bannedRole}), reduciendo respuestas estables disponibles.`;
+      inferableAtBanTime = `Limita el pool competitivo disponible para los carriles aún sin cerrar del rival antes de la siguiente rotación.`;
+    } else if (isComfortTarget) {
+      classification = 'COMFORT_EXCLUSION';
+      efficiency = 'NEUTRAL';
+      impactLevel = 'MEDIUM';
+      inferredMotivation = `Ban de comodidad en ${targetRoles.join('/')} sin contrarrestar una amenaza mecánica crítica ya expuesta; deja abierta una alternativa de mayor impacto como ${relevantAlternativeLeftOpen}.`;
+      inferableAtBanTime = `Decisión orientada a comodidad individual que no aborda las principales sinergias ni amenazas visibles del tablero actual.`;
+    } else {
+      classification = 'LOW_EFFICIENCY';
+      efficiency = bannedSelfPriority >= 22 ? 'NEUTRAL' : 'LOW_IMPACT';
+      impactLevel = bannedSelfPriority >= 22 ? 'MEDIUM' : 'LOW';
+      inferredMotivation = bannedSelfPriority >= 22
+        ? `Ban de impacto moderado sobre perfil secundario sin evidencia de combo directo ni counter crítico en los picks ya revelados.`
+        : `Ban sin justificación táctica demostrable en el tablero actual: no protege contra counters activos ni niega sinergias visibles del rival (alternativa abierta: ${relevantAlternativeLeftOpen}).`;
+      inferableAtBanTime = `En el estado visible del Turno ${turnIndex + 1}, no existía amenaza directa ni sinergia enemiga confirmada que justificara priorizar este bloqueo sobre ${relevantAlternativeLeftOpen}.`;
+    }
+  }
+
+  // 7. Hindsight Outcome (ONLY for post-draft temporal reflection; strictly separated from inferableAtBanTime)
   let hindsightOutcome: string | undefined = undefined;
   if (finalDraftState && finalDraftState.turnIndex >= DRAFT_ORDER.length) {
     const finalEnemyPicks = (enemySide === 'BLUE' ? finalDraftState.bluePicks : finalDraftState.redPicks) || [];
     const enemyDraftedAlt = alternative && finalEnemyPicks.some(p => p.championId?.toLowerCase() === alternative.id.toLowerCase());
     if (enemyDraftedAlt) {
-      hindsightOutcome = `El oponente terminó respondiendo con ${alternative?.name}, validando que buscaba ese arquetipo.`;
+      hindsightOutcome = `Con el draft completo, el rival terminó asegurando ${alternative?.name} como alternativa en esa rotación.`;
     } else if (efficiency === 'EFFICIENT') {
-      hindsightOutcome = `El rival se vio forzado a recurrir a opciones con menor presión directa sobre tu composición.`;
+      hindsightOutcome = `Con el draft completo, el rival recurrió a opciones con menor presión directa sobre tus selecciones.`;
     } else if (efficiency === 'LOW_IMPACT') {
-      hindsightOutcome = `El bloqueo no condicionó las selecciones finales del rival al no presionar sus roles libres.`;
+      hindsightOutcome = `El bloqueo no condicionó el cierre de draft del rival al no presionar sus carriles vacantes.`;
     } else {
-      hindsightOutcome = `El draft rival se resolvió dentro de los parámetros esperados sin depender del campeón bloqueado.`;
+      hindsightOutcome = `El draft rival cerró dentro de parámetros estándar sin depender del campeón bloqueado.`;
     }
   }
 
   return {
     championId: champName,
     turnIndex,
+    classification,
     inferredMotivation,
     mechanicalJustification,
     impactLevel,

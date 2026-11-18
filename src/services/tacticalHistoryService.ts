@@ -73,11 +73,23 @@ export function clearTacticalHistory(): void {
 }
 
 export const CANONICAL_TACTICAL_ARCHETYPES = [
-  "anti-dive",
-  "split-push",
-  "wombo-combo",
-  "poke-siege",
   "flex-ambiguity",
+  "blind-pick-safety",
+  "counterpick",
+  "lane-matchup",
+  "composition-building",
+  "damage-distribution",
+  "anti-dive",
+  "dive",
+  "poke-vs-engage",
+  "poke-siege",
+  "split-push",
+  "front-to-back",
+  "wombo-combo",
+  "scaling-vs-early",
+  "protect-the-carry",
+  "objective-control",
+  "mechanical-counterplay",
   "off-meta-counter",
 ] as const;
 

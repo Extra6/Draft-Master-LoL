@@ -31,6 +31,13 @@ export interface MechanicalInteractionResult {
   advantagedChampId?: string;
   isConditional?: boolean;
   conditionalityDescription?: string;
+  sourceAbility?: string;
+  targetCapability?: string;
+  directness?: 'DIRECT' | 'INDIRECT';
+  phaseScope?: 'LANE' | 'SKIRMISH' | 'TEAMFIGHT' | 'ALL_PHASES';
+  frequency?: 'CONSTANT' | 'ROTATIONAL' | 'ULTIMATE_CD';
+  avoidability?: string;
+  strategicWeight?: 'HIGH' | 'MODERATE' | 'LOW' | 'SITUATIONAL';
   interactionType:
     | 'MECHANICAL_UPGRADE'
     | 'STATE_REACTION'
@@ -41,13 +48,20 @@ export interface MechanicalInteractionResult {
     | 'BLIND_ANTI_ATTACK'
     | 'CC_IMMUNITY_COUNTER'
     | 'SILENCE_CHANNEL_INTERRUPT'
+    | 'SILENCE_LINEAR_CHARGE'
+    | 'PERIMETER_STUN_VS_CHARGE'
+    | 'ALLY_RESCUE_VS_SUPPRESSION'
+    | 'RANGE_SPACING_ADVANTAGE'
     | 'GROUNDING_ANTI_DASH'
     | 'PROJECTILE_INTERCEPTION'
     | 'INVULNERABILITY_BURST_COUNTER'
+    | 'UNTARGETABILITY_ACCESS'
     | 'TRUE_SIGHT_STEALTH_REVEAL'
     | 'RESISTANCE_SHRED_TANK'
     | 'PERCENT_TRUE_DAMAGE_COUNTER'
     | 'TANK_BUSTING_COUNTER'
+    | 'ANTI_HEAL_COUNTER'
+    | 'MOBILITY_RESET_INTERRUPTION'
     | 'BRUSH_CREATION_LEAP_SYNERGY'
     | 'BALL_DELIVERY_SYNERGY'
     | 'RAPID_ON_HIT_SYNERGY'
@@ -59,6 +73,7 @@ export interface MechanicalInteractionResult {
     | 'ENCHANTER_HYPERCARRY_SYNERGY'
     | 'LOVERS_DUO_SYNERGY'
     | 'LOCK_AND_BURST_SYNERGY'
+    | 'AOE_WOMBO_SYNERGY'
     | 'ULTIMATE_STEAL_THREAT'
     | 'POINT_CLICK_DIVE_THREAT'
     | 'POINT_CLICK_SKIRMISHER_LOCKDOWN'
@@ -109,12 +124,18 @@ export function evaluateAllMechanicalInteractions(
       'RANGE_AMPLIFICATION_SYNERGY',
       'SPELL_SHIELD_COUNTER',
       'CC_IMMUNITY_COUNTER',
+      'GROUNDING_ANTI_DASH',
+      'PROJECTILE_INTERCEPTION',
+      'TRUE_SIGHT_STEALTH_REVEAL',
+      'RESISTANCE_SHRED_TANK',
       'PERCENT_TRUE_DAMAGE_COUNTER',
       'TANK_BUSTING_COUNTER',
       'INVULNERABILITY_BURST_COUNTER',
       'SILENCE_CHANNEL_INTERRUPT',
       'CHANNEL_INTERRUPT',
       'BASIC_ATTACK_DENIAL',
+      'ANTI_HEAL_COUNTER',
+      'SHIELD_BREAK_COUNTER',
       'BRUSH_CREATION_LEAP_SYNERGY',
       'BALL_DELIVERY_SYNERGY',
       'RAPID_ON_HIT_SYNERGY',
@@ -122,6 +143,9 @@ export function evaluateAllMechanicalInteractions(
       'ULTIMATE_STEAL_THREAT'
     ].includes(cand.interactionType)) {
       score += 30;
+    }
+    if (!cand.isConditional) {
+      score += 15;
     }
     return score;
   };
@@ -155,6 +179,9 @@ export function evaluateAllMechanicalInteractions(
     testSynergy(checkStateReactions);
     testSynergy(checkTerrainCombos);
 
+    const aoeWombo = checkAOEWomboSynergy(champA, profileA, champB, profileB);
+    if (aoeWombo) allyCandidates.push(aoeWombo);
+
     const pokeInteraction = checkDualPokeSiege(champA, profileA, champB, profileB);
     if (pokeInteraction) allyCandidates.push(pokeInteraction);
 
@@ -163,7 +190,7 @@ export function evaluateAllMechanicalInteractions(
 
   // =========================================================================
   // 2. ENEMY CONTEXT: Mechanical Counters & State Lockdowns
-  // Generalized across all factual mechanical families without champion pair lists
+  // Generalized across all 17 factual mechanical families without champion pair lists
   // =========================================================================
   if (!isAlly) {
     const enemyCandidates: MechanicalInteractionResult[] = [];
@@ -175,15 +202,20 @@ export function evaluateAllMechanicalInteractions(
       checkGroundingAntiDashCounter,
       checkProjectileInterceptionCounter,
       checkInvulnerabilityBurstCounter,
+      checkUntargetabilityAccessCounter,
       checkTrueSightStealthCounter,
       checkResistanceShredTankCounter,
       checkTankBustingCounter,
+      checkAntiHealSustainCounter,
       checkShieldBreakCounter,
       checkBacklineDiveAccessThreat,
       checkGlobalInterventionCounter,
       checkUltimateStealThreat,
       checkPointAndClickDiveThreat,
-      checkPointAndClickCCSkirmisherThreat
+      checkPointAndClickCCSkirmisherThreat,
+      checkSilenceLinearChargeCounter,
+      checkPerimeterStunVsChargeCounter,
+      checkAllyRescueVsSuppressionCounter
     ];
 
     for (const evalFn of enemyEvaluators) {
@@ -193,16 +225,25 @@ export function evaluateAllMechanicalInteractions(
       if (counterB) enemyCandidates.push(counterB);
     }
 
+    const rangeAdvantage = checkLaneRangeAdvantage(champA, profileA, champB, profileB, context);
+    if (rangeAdvantage) enemyCandidates.push(rangeAdvantage);
+
     results.push(...enemyCandidates);
   }
 
-  // Deduplicate by interactionType + advantagedChampId
+  // Deduplicate by interactionType + advantagedChampId and enrich causal metadata
   const seen = new Set<string>();
   const uniqueResults: MechanicalInteractionResult[] = [];
   for (const cand of results) {
     const key = `${cand.interactionType}_${cand.advantagedChampId || ''}_${cand.category}`;
     if (!seen.has(key)) {
       seen.add(key);
+      if (!cand.strategicWeight) {
+        cand.strategicWeight = cand.intensity >= 4 ? 'HIGH' : (cand.intensity === 3 ? 'MODERATE' : 'SITUATIONAL');
+      }
+      if (!cand.directness) {
+        cand.directness = cand.category === 'MATCHUP' || cand.category === 'SYNERGY' ? 'DIRECT' : 'INDIRECT';
+      }
       uniqueResults.push(cand);
     }
   }
@@ -1846,6 +1887,310 @@ export function checkPointAndClickCCSkirmisherThreat(
     advantagedChampId: champA.id,
     intensity: 4,
     interactionType: 'POINT_CLICK_SKIRMISHER_LOCKDOWN',
+    sourceAbility: `Control de objetivo directo (${champA.name})`,
+    targetCapability: `Movilidad por deslizamientos (${champB.name})`,
+    directness: category === 'MATCHUP' ? 'DIRECT' : 'INDIRECT',
+    phaseScope: 'ALL_PHASES',
+    frequency: 'ROTATIONAL',
+    strategicWeight: 'HIGH',
     description: `Bloqueo directo de movilidad en intercambios: El control de masas con objetivo directo de ${champA.name} frena en seco las secuencias de deslizamientos de ${champB.name}, asegurando intercambios favorables antes de que pueda reposicionarse.`
+  };
+}
+
+/**
+ * Evaluates native Healing Reduction (ANTI_HEAL / Grievous Wounds) against sustain-dependent champions.
+ */
+export function checkAntiHealSustainCounter(
+  champA: Champion,
+  profileA: AbilityEffectProfile,
+  champB: Champion,
+  profileB: AbilityEffectProfile,
+  context?: RelationContext | 'ALLY' | 'ENEMY'
+): MechanicalInteractionResult | null {
+  const antiHeal = profileA.appliesStates?.find(s => s.state === 'ANTI_HEAL');
+  if (!antiHeal) return null;
+
+  const lpB = getChampionLaneProfile(champB.id);
+  const capsB = getChampionCapabilities(champB.id);
+  const hasHeavySustain = Boolean(
+    lpB && (lpB.laneSustain === 'VERY_HIGH' || (lpB.laneSustain === 'HIGH' && !capsB.utility?.lowMobilitySquishy))
+  );
+  if (!hasHeavySustain) return null;
+
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const isUltOnly = antiHeal.reliability === 'ULTIMATE' || antiHeal.abilityKey === 'R';
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: isUltOnly ? 3 : 4,
+    isConditional: true,
+    interactionType: 'ANTI_HEAL_COUNTER',
+    sourceAbility: `${antiHeal.abilityName} (${antiHeal.abilityKey})`,
+    targetCapability: 'Sostenimiento y curación en combate',
+    directness: category === 'MATCHUP' ? 'DIRECT' : 'INDIRECT',
+    phaseScope: isUltOnly ? 'TEAMFIGHT' : 'ALL_PHASES',
+    frequency: isUltOnly ? 'ULTIMATE_CD' : 'ROTATIONAL',
+    avoidability: `${champB.name} puede espaciar sus curaciones o salir del área mientras ${antiHeal.abilityName} esté activa.`,
+    conditionalityDescription: `Aplicado únicamente al impactar o permanecer dentro de ${antiHeal.abilityName} (${antiHeal.abilityKey}).`,
+    strategicWeight: isUltOnly ? 'MODERATE' : 'HIGH',
+    description: `Reducción nativa de curación: ${antiHeal.abilityName} (${antiHeal.abilityKey}) de ${champA.name} aplica Heridas Graves de forma condicional, mitigando la regeneración y robo de vida de ${champB.name} sin requerir inversión temprana de oro. No obstante, ${champB.name} puede salir de la zona o retrasar su curación hasta que el efecto expire.`
+  };
+}
+
+/**
+ * Evaluates Untargetability evading delayed executes, targeted single-spell lockdowns, or projectile ultimates.
+ */
+export function checkUntargetabilityAccessCounter(
+  champA: Champion,
+  profileA: AbilityEffectProfile,
+  champB: Champion,
+  profileB: AbilityEffectProfile,
+  context?: RelationContext | 'ALLY' | 'ENEMY'
+): MechanicalInteractionResult | null {
+  const capsA = getChampionCapabilities(champA.id);
+  const capsB = getChampionCapabilities(champB.id);
+  const untargetable = profileA.invulnerability?.type === 'UNTARGETABLE'
+    ? profileA.invulnerability
+    : (capsA?.defensive?.hasUntargetability ? {
+        abilityKey: 'Kit' as any,
+        abilityName: 'Ventana de intargetabilidad',
+        type: 'UNTARGETABLE' as const,
+        durationSeconds: 1.5,
+        description: 'Vuelve temporalmente inseleccionable al usuario para esquivar proyectiles o remates dirigidos.'
+      } : null);
+
+  if (!untargetable) return null;
+
+  const hasTargetedThreat = Boolean(
+    capsB?.offensive?.hasDelayedExecute ||
+    capsB?.crowdControl?.hasPointAndClickCC ||
+    capsB?.offensive?.hasMajorProjectileUlt
+  );
+  if (!hasTargetedThreat) return null;
+
+  const category = getEnemyRelationCategory(champA, champB, context);
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 3,
+    isConditional: true,
+    interactionType: 'UNTARGETABILITY_ACCESS',
+    sourceAbility: `${untargetable.abilityName} (${untargetable.abilityKey})`,
+    targetCapability: 'Habilidades dirigidas / proyectiles clave / remates retardados',
+    directness: category === 'MATCHUP' ? 'DIRECT' : 'INDIRECT',
+    phaseScope: 'ALL_PHASES',
+    frequency: 'ROTATIONAL',
+    avoidability: `${champB.name} puede forzar primero la intargetabilidad antes de comprometer su habilidad principal.`,
+    conditionalityDescription: 'Depende del reflejo y sincronización temporal durante el lanzamiento enemigo.',
+    strategicWeight: 'MODERATE',
+    description: `Evasión por intargetabilidad: ${untargetable.abilityName} (${untargetable.abilityKey}) de ${champA.name} permite esquivar proyectiles decisivos, controles dirigidos o detonaciones de ${champB.name} si se sincroniza exactamente con su lanzamiento. No obstante, tras consumir esa ventana defensiva, ${champA.name} queda expuesto durante el enfriamiento.`
+  };
+}
+
+/**
+ * Evaluates Silence vs Linear Charge (e.g. Soraka vs Nunu).
+ */
+export function checkSilenceLinearChargeCounter(
+  champA: Champion,
+  profileA: AbilityEffectProfile,
+  champB: Champion,
+  _profileB: AbilityEffectProfile,
+  context?: RelationContext | 'ALLY' | 'ENEMY'
+): MechanicalInteractionResult | null {
+  const capsA = getChampionCapabilities(champA.id);
+  const capsB = getChampionCapabilities(champB.id);
+  if (!capsA?.crowdControl?.hasSilence || !capsB?.mobility?.hasLinearCharge) return null;
+
+  const silenceState = profileA.appliesStates?.find(s => s.state === 'SILENCE');
+  const category = getEnemyRelationCategory(champA, champB, context);
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 3,
+    isConditional: true,
+    interactionType: 'SILENCE_LINEAR_CHARGE',
+    sourceAbility: silenceState ? `${silenceState.abilityName} (${silenceState.abilityKey})` : `Silencio (${champA.name})`,
+    targetCapability: 'Embestida / carga lineal',
+    directness: category === 'MATCHUP' ? 'DIRECT' : 'INDIRECT',
+    phaseScope: 'SKIRMISH',
+    frequency: 'ROTATIONAL',
+    avoidability: 'El iniciador puede rodear la zona de silencio o esperar su enfriamiento.',
+    strategicWeight: 'MODERATE',
+    description: `Interrupción de carga frontal: El silencio de ${champA.name} corta inmediatamente la aceleración y conducción de la embestida de ${champB.name}. El iniciador debe rodear la zona de control o esperar a que la habilidad defensiva sea gastada.`
+  };
+}
+
+/**
+ * Evaluates Perimeter Stun Cage vs Linear Charge (e.g. Veigar vs Hecarim).
+ */
+export function checkPerimeterStunVsChargeCounter(
+  champA: Champion,
+  _profileA: AbilityEffectProfile,
+  champB: Champion,
+  _profileB: AbilityEffectProfile,
+  context?: RelationContext | 'ALLY' | 'ENEMY'
+): MechanicalInteractionResult | null {
+  const capsA = getChampionCapabilities(champA.id);
+  const capsB = getChampionCapabilities(champB.id);
+  if (!capsA?.crowdControl?.hasPerimeterStun || !capsB?.mobility?.hasLinearCharge) return null;
+
+  const category = getEnemyRelationCategory(champA, champB, context);
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 3,
+    isConditional: true,
+    interactionType: 'PERIMETER_STUN_VS_CHARGE',
+    sourceAbility: `Perímetro de aturdimiento (${champA.name})`,
+    targetCapability: 'Embestida lineal',
+    directness: category === 'MATCHUP' ? 'DIRECT' : 'INDIRECT',
+    phaseScope: 'TEAMFIGHT',
+    frequency: 'ROTATIONAL',
+    avoidability: 'Buscar flanqueo o activar inmunidad a desplazamientos (si posee) para cruzar el muro.',
+    strategicWeight: 'MODERATE',
+    description: `Barrera perimetral contra embestida: El perímetro de aturdimiento de ${champA.name} frena en seco las carreras lineales de ${champB.name}. El campeón de embestida debe buscar ángulos de flanqueo con visión o esperar a que la jaula sea colocada.`
+  };
+}
+
+/**
+ * Evaluates Ally Rescue vs Suppression (e.g. Tahm Kench vs Skarner / Malzahar).
+ */
+export function checkAllyRescueVsSuppressionCounter(
+  champA: Champion,
+  _profileA: AbilityEffectProfile,
+  champB: Champion,
+  _profileB: AbilityEffectProfile,
+  context?: RelationContext | 'ALLY' | 'ENEMY'
+): MechanicalInteractionResult | null {
+  const capsA = getChampionCapabilities(champA.id);
+  const capsB = getChampionCapabilities(champB.id);
+  if (!capsA?.defensive?.hasAllyRescue || !capsB?.crowdControl?.hasSuppression) return null;
+
+  const category = getEnemyRelationCategory(champA, champB, context);
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 4,
+    interactionType: 'ALLY_RESCUE_VS_SUPPRESSION',
+    sourceAbility: `Rescate aliado (${champA.name})`,
+    targetCapability: 'Supresión de objetivo único',
+    directness: category === 'MATCHUP' ? 'DIRECT' : 'INDIRECT',
+    phaseScope: 'ALL_PHASES',
+    frequency: 'ROTATIONAL',
+    avoidability: 'El supresor debe aislar primero al protector antes de comprometer la supresión.',
+    strategicWeight: 'HIGH',
+    description: `Rescate ante control terminal: La habilidad de absorción o rescate aliado de ${champA.name} permite extraer o blindar a un compañero atrapado por la supresión de ${champB.name}, neutralizando el aislamiento. El supresor debe intentar aislar al protector primero.`
+  };
+}
+
+/**
+ * Evaluates Dual AOE Wombo Combo Synergy (allies only).
+ */
+export function checkAOEWomboSynergy(
+  champA: Champion,
+  _profileA: AbilityEffectProfile,
+  champB: Champion,
+  _profileB: AbilityEffectProfile
+): MechanicalInteractionResult | null {
+  const capsA = getChampionCapabilities(champA.id);
+  const capsB = getChampionCapabilities(champB.id);
+  if (capsA?.offensive?.hasAOEInitiation && capsB?.offensive?.hasAOEInitiation && champA.id !== champB.id) {
+    return {
+      category: 'SYNERGY',
+      intensity: 4,
+      interactionType: 'AOE_WOMBO_SYNERGY',
+      sourceAbility: 'Iniciación en área coordinada',
+      targetCapability: 'Cadena de control y daño en área',
+      directness: 'DIRECT',
+      phaseScope: 'TEAMFIGHT',
+      frequency: 'ULTIMATE_CD',
+      strategicWeight: 'HIGH',
+      description: `Iniciación y daño concentrado en área: Las capacidades de control e impacto masivo de ${champA.name} y ${champB.name} se complementan en peleas agrupadas para ejecutar una cadena de daño en área coordinada.`
+    };
+  }
+  return null;
+}
+
+/**
+ * Evaluates Meaningful Range Advantage in Lane, properly respecting transform profiles (attackProfile.earlyRange).
+ */
+export function checkLaneRangeAdvantage(
+  champA: Champion,
+  _profileA: AbilityEffectProfile,
+  champB: Champion,
+  _profileB: AbilityEffectProfile,
+  context?: RelationContext | 'ALLY' | 'ENEMY'
+): MechanicalInteractionResult | null {
+  const capA = getChampionCapabilities(champA.id);
+  const capB = getChampionCapabilities(champB.id);
+
+  const earlyRangeA = capA.attackProfile ? capA.attackProfile.earlyRange : capA.attackRange;
+  const earlyRangeB = capB.attackProfile ? capB.attackProfile.earlyRange : capB.attackRange;
+  const meleeEarlyA = capA.attackProfile ? capA.attackProfile.isMeleeEarly : capA.isMelee;
+  const meleeEarlyB = capB.attackProfile ? capB.attackProfile.isMeleeEarly : capB.isMelee;
+
+  if (meleeEarlyA || meleeEarlyB) return null;
+
+  const isDifferentLane = typeof context === 'object' && context.roleA && context.roleB && !areSameLane(context.roleA, context.roleB);
+  if (isDifferentLane) return null;
+
+  const isAttachedOrDependent = Boolean(capA.mobility?.requiresAllyTarget || capB.mobility?.requiresAllyTarget);
+  const roleA = typeof context === 'object' ? context.roleA?.toUpperCase() : undefined;
+  const roleB = typeof context === 'object' ? context.roleB?.toUpperCase() : undefined;
+  const isDuoCrossRole = (roleA === 'ADC' && roleB === 'SUPPORT') || (roleA === 'SUPPORT' && roleB === 'ADC');
+  if (isAttachedOrDependent || isDuoCrossRole) return null;
+
+  const higher = earlyRangeA > earlyRangeB ? champA : champB;
+  const lower = earlyRangeA > earlyRangeB ? champB : champA;
+  const higherRange = Math.max(earlyRangeA, earlyRangeB);
+  const lowerRange = Math.min(earlyRangeA, earlyRangeB);
+  const higherCap = earlyRangeA > earlyRangeB ? capA : capB;
+  const lowerCap = earlyRangeA > earlyRangeB ? capB : capA;
+  const rangeDiff = higherRange - lowerRange;
+
+  if (rangeDiff < 100 || lowerRange > 550 || higher.id === lower.id) return null;
+
+  const profileLower = getAbilityEffectProfile(lower.id);
+  const hasLowerDynamicRangeExtension = Boolean(
+    (lowerCap.attackProfile && lowerCap.attackProfile.teamfightRange >= higherRange) ||
+    profileLower?.grantsBonusRange
+  );
+  if (hasLowerDynamicRangeExtension) return null;
+
+  if (higherCap.crowdControl?.hasBlind || lowerCap.crowdControl?.hasBlind) return null;
+
+  const higherLane = getChampionLaneProfile(higher.id);
+  const lowerLane = getChampionLaneProfile(lower.id);
+
+  const bothSpellcasters = !higherCap.offensive?.isAutoAttackReliant &&
+    !lowerCap.offensive?.isAutoAttackReliant &&
+    higherCap.damageProfile?.primaryStyle === 'MAGIC' &&
+    lowerCap.damageProfile?.primaryStyle === 'MAGIC';
+
+  const lowerHasEqualOrGreaterAbilityRange = bothSpellcasters && (
+    lowerLane?.effectiveRange === 'LONG' ||
+    lowerLane?.poke === 'HIGH' ||
+    lowerLane?.poke === 'VERY_HIGH'
+  );
+  if (bothSpellcasters && lowerHasEqualOrGreaterAbilityRange) return null;
+
+  const higherTradesWithBasicAttacks = Boolean(
+    higherCap.offensive?.isAutoAttackReliant ||
+    (higherRange >= 650 && higherLane?.poke !== 'NONE')
+  );
+  if (!higherTradesWithBasicAttacks) return null;
+
+  return {
+    category: 'MATCHUP',
+    advantagedChampId: higher.id,
+    intensity: 3,
+    interactionType: 'RANGE_SPACING_ADVANTAGE',
+    sourceAbility: `Alcance base en línea (${higherRange} vs ${lowerRange})`,
+    targetCapability: 'Espaciado temprano en línea',
+    directness: 'DIRECT',
+    phaseScope: 'LANE',
+    frequency: 'CONSTANT',
+    strategicWeight: 'MODERATE',
+    description: `Ventaja de rango y presión de hostigamiento: El mayor alcance de ataques básicos de ${higher.name} (${higherRange}) le permite desgastar y zonear a ${lower.name} (${lowerRange}) en fases tempranas. No obstante, ${lower.name} puede responder con all-in si ${higher.name} gasta sus recursos de desenganche.`
   };
 }

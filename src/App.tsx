@@ -991,7 +991,7 @@ export default function App() {
       is.blueBans?.forEach((b: string) => { initialState.banAttributions[b] = 'PRE_REVEALED'; });
       is.redBans?.forEach((b: string) => { initialState.banAttributions[b] = 'PRE_REVEALED'; });
 
-      const mapPicks = (picks: any[], sidePicks: DraftSlot[]) => {
+      const mapPicks = (picks: any[], sidePicks: DraftSlot[], hideRolesForThisSide: boolean) => {
         const ROLE_MAP: Record<string, Role> = {
           BOT: "ADC",
           BOTTOM: "ADC",
@@ -1006,7 +1006,6 @@ export default function App() {
 
           const targetRole = ROLES.find((r) => r === roleStr);
 
-          // Try to find the champion in our list to get the correct ID casing
           const champion = p.championId
             ? champs.find(
                 (c) =>
@@ -1021,16 +1020,15 @@ export default function App() {
             const slot = sidePicks.find((s) => s.role === targetRole);
             if (slot) {
               slot.championId = finalChampId;
-              slot.isAssigned = true;
+              slot.isAssigned = !hideRolesForThisSide;
               slot.pickNumber = pickOrderIdx;
               slot.actor = 'PRE_REVEALED';
             }
           } else {
-            // Find first empty
             const slot = sidePicks.find((s) => !s.championId);
             if (slot) {
               slot.championId = finalChampId;
-              slot.isAssigned = true;
+              slot.isAssigned = !hideRolesForThisSide;
               slot.pickNumber = pickOrderIdx;
               slot.actor = 'PRE_REVEALED';
             }
@@ -1038,8 +1036,9 @@ export default function App() {
         });
       };
 
-      mapPicks(is.bluePicks, initialState.bluePicks);
-      mapPicks(is.redPicks, initialState.redPicks);
+      const hideEnemy = Boolean(newScenario?.hideEnemyRoles);
+      mapPicks(is.bluePicks, initialState.bluePicks, hideEnemy && finalPlayerSide !== 'BLUE');
+      mapPicks(is.redPicks, initialState.redPicks, hideEnemy && finalPlayerSide !== 'RED');
 
       // Calibrate turnIndex using our exact, order-independent completed turn checkers
       const tempState = { ...initialState, playerSide: finalPlayerSide };
@@ -2193,7 +2192,7 @@ export default function App() {
               </div>
             ) : isBuilderMode ? (
               <div className="flex items-center gap-2 px-3 py-1 bg-lo-gold/5 border border-lo-gold/20 rounded-full">
-                <Sparkles className="w-3 h-3 text-lo-gold animate-pulse" />
+                <Sparkles className="w-3 h-3 text-lo-gold" />
                 <span className="text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-[#00a3db]">
                   Freeform Sandbox Coach
                 </span>
@@ -2299,7 +2298,7 @@ export default function App() {
 
               <div className="text-center mb-8 relative">
                 <div className="inline-flex items-center gap-2 px-3 py-1 bg-lo-gold/5 border border-lo-gold/20 rounded-full mb-3 shadow-[0_0_15px_rgba(200,170,110,0.1)]">
-                  <Trophy className="w-3.5 h-3.5 text-lo-gold animate-bounce" />
+                  <Trophy className="w-3.5 h-3.5 text-lo-gold" />
                   <span className="text-[9px] font-bold uppercase tracking-[0.25em] text-lo-gold">
                     Configuración de Sala
                   </span>
@@ -2818,6 +2817,7 @@ export default function App() {
                       isDraftComplete={isDraftComplete}
                       index={i}
                       playerSide={draft?.playerSide || "BLUE"}
+                      revealEnemyRole={Boolean(scenario && !scenario.hideEnemyRoles && slot.isAssigned !== false)}
                       onRoleSwap={(newRole) =>
                         swapChampionRole(
                           "BLUE",
@@ -2912,7 +2912,7 @@ export default function App() {
                               <div className="absolute top-0.5 right-0.5 flex gap-0.5 z-20 pointer-events-none">
                                 {hasProtection && (
                                   <div
-                                    className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse border border-lo-deep"
+                                    className="w-2 h-2 rounded-full bg-cyan-400 border border-lo-deep"
                                     title="Protección táctica para aliado"
                                   />
                                 )}
@@ -3041,7 +3041,7 @@ export default function App() {
                               <div className="absolute top-0.5 right-0.5 flex gap-0.5 z-20 pointer-events-none">
                                 {hasProtection && (
                                   <div
-                                    className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse border border-lo-deep"
+                                    className="w-2 h-2 rounded-full bg-cyan-400 border border-lo-deep"
                                     title="Protección táctica para aliado"
                                   />
                                 )}
@@ -4178,11 +4178,11 @@ export default function App() {
                               />
                             </svg>
                             <div className="absolute flex flex-col items-center">
-                              <span className="text-4xl lg:text-6xl font-bold font-mono tracking-tighter italic">
+                              <span className="text-4xl lg:text-6xl font-bold font-mono tracking-tighter italic tabular-nums">
                                 {evaluation.isUnavailable ? "N/A" : (debateResponse?.finalScore ?? evaluation.score)}
                               </span>
-                              <span className="text-[8px] lg:text-[10px] font-bold uppercase tracking-[0.4em] text-lo-silver mt-[-5px]">
-                                {evaluation.isUnavailable ? "Offline" : "OVERALL PICK VALUE"}
+                              <span className="text-[8px] lg:text-[10px] font-bold uppercase tracking-[0.3em] text-lo-silver mt-[-5px] whitespace-nowrap">
+                                {evaluation.isUnavailable ? "Fuera de línea" : "Valor Global"}
                               </span>
                             </div>
                           </div>
@@ -4203,20 +4203,38 @@ export default function App() {
                         </div>
 
                         <div className="flex-1 space-y-6">
-                          <div className="flex flex-col sm:flex-row items-center gap-4">
-                            <div className={`px-4 py-1.5 text-lo-deep text-[10px] font-bold uppercase tracking-[0.3em] rounded-lg ${
+                          <div className="flex flex-wrap items-center gap-3">
+                            <div className={`px-4 py-1.5 text-lo-deep text-[10px] font-bold uppercase tracking-[0.25em] rounded-lg whitespace-nowrap ${
                               evaluation.isUnavailable ? "bg-lo-silver text-lo-deep" : "bg-lo-gold text-lo-deep"
                             }`}>
-                              {evaluation.isUnavailable ? "Evaluation Offline" : "Tactical Analysis"}
+                              {evaluation.isUnavailable ? "Motor Fuera de Línea" : "Evaluación Táctica"}
                             </div>
+                            {(() => {
+                              const conf = evaluation.confidence || evaluation.evidencePackage?.confidence;
+                              if (!conf || evaluation.isUnavailable) return null;
+                              const confStyles = conf.level === "HIGH"
+                                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                                : conf.level === "MEDIUM"
+                                ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                                : "bg-rose-500/10 border-rose-500/30 text-rose-300";
+                              const confLabel = conf.level === "HIGH" ? "Alta" : conf.level === "MEDIUM" ? "Media" : "Baja";
+                              return (
+                                <div
+                                  className={`px-3 py-1.5 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider border tabular-nums whitespace-nowrap ${confStyles}`}
+                                  title={conf.caveats?.join(" ") || conf.basis}
+                                >
+                                  Confianza: {confLabel} ({conf.score}%)
+                                </div>
+                              );
+                            })()}
                             {debateResponse && (
                               <div
-                                className={`px-4 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-[0.2em] border ${debateResponse.agreesWithUser ? "bg-green-500/10 border-green-500/30 text-green-400" : "bg-lo-red/10 border-lo-red/30 text-lo-red"}`}
+                                className={`px-4 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-[0.15em] border whitespace-nowrap ${debateResponse.agreesWithUser ? "bg-green-500/10 border-green-500/30 text-green-400" : "bg-lo-red/10 border-lo-red/30 text-lo-red"}`}
                               >
-                                Debate Result:{" "}
+                                Debate:{" "}
                                 {debateResponse.agreesWithUser
-                                  ? "Opinion Respected"
-                                  : "Verdict Maintained"}
+                                  ? "Criterio Ajustado"
+                                  : "Veredicto Mantenido"}
                               </div>
                             )}
                           </div>
@@ -4230,10 +4248,10 @@ export default function App() {
                                   <div className="flex items-center gap-2">
                                     <Swords className="w-4 h-4 text-amber-400" />
                                     <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400 font-mono">
-                                      LANE VALUE
+                                      Valor de Línea
                                     </span>
                                   </div>
-                                  <span className={`text-base font-bold font-mono px-2.5 py-0.5 rounded-md border ${
+                                  <span className={`text-base font-bold font-mono px-2.5 py-0.5 rounded-md border tabular-nums ${
                                     (evaluation.laneValue ?? 0) >= 73
                                       ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/30"
                                       : (evaluation.laneValue ?? 0) >= 56
@@ -4243,8 +4261,8 @@ export default function App() {
                                     {evaluation.laneValue ?? "—"}/100
                                   </span>
                                 </div>
-                                <p className="text-[9px] uppercase tracking-wider text-lo-silver/60 font-mono">
-                                  Direct Matchup & Early Laning Phase
+                                <p className="text-[9px] uppercase tracking-wider text-lo-silver/70 font-mono">
+                                  Matchup Directo y Fase Temprana
                                 </p>
                                 {evaluation.laneAnalysis && (
                                   <p className="text-xs text-lo-beige/90 leading-relaxed font-serif italic pt-1">
@@ -4259,10 +4277,10 @@ export default function App() {
                                   <div className="flex items-center gap-2">
                                     <Shield className="w-4 h-4 text-cyan-400" />
                                     <span className="text-[10px] font-bold uppercase tracking-widest text-cyan-400 font-mono">
-                                      COMPOSITION VALUE
+                                      Valor de Composición
                                     </span>
                                   </div>
-                                  <span className={`text-base font-bold font-mono px-2.5 py-0.5 rounded-md border ${
+                                  <span className={`text-base font-bold font-mono px-2.5 py-0.5 rounded-md border tabular-nums ${
                                     (evaluation.compositionValue ?? 0) >= 73
                                       ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/30"
                                       : (evaluation.compositionValue ?? 0) >= 56
@@ -4272,8 +4290,8 @@ export default function App() {
                                     {evaluation.compositionValue ?? "—"}/100
                                   </span>
                                 </div>
-                                <p className="text-[9px] uppercase tracking-wider text-lo-silver/60 font-mono">
-                                  5v5 Synergies & Match Win Conditions
+                                <p className="text-[9px] uppercase tracking-wider text-lo-silver/70 font-mono">
+                                  Sinergias 5v5 y Condiciones de Victoria
                                 </p>
                                 {evaluation.compositionAnalysis && (
                                   <p className="text-xs text-lo-beige/90 leading-relaxed font-serif italic pt-1">
@@ -4321,7 +4339,7 @@ export default function App() {
                                   {evaluation.overallAnalysis && (
                                     <div className="p-4 rounded-xl bg-lo-gold/5 border border-lo-gold/20 text-xs lg:text-sm font-sans not-italic text-lo-beige/90 space-y-1.5 text-left">
                                       <div className="text-[10px] font-bold uppercase tracking-widest text-lo-gold font-mono">
-                                        OVERALL STRATEGIC SYNTHESIS
+                                        Síntesis Estratégica Global
                                       </div>
                                       <p className="leading-relaxed">{evaluation.overallAnalysis}</p>
                                     </div>
@@ -4340,8 +4358,7 @@ export default function App() {
                               <div className="flex items-center gap-3">
                                 <Brain className="w-4 h-4 text-lo-gold" />
                                 <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-lo-gold">
-                                  Disagree with this analysis? Defend your
-                                  strategy.
+                                  ¿En desacuerdo con el análisis? Defiende tu criterio estratégico.
                                 </span>
                               </div>
                               <div className="flex gap-4">
@@ -4350,15 +4367,15 @@ export default function App() {
                                   onChange={(e) =>
                                     setDebateText(e.target.value)
                                   }
-                                  placeholder="Explain your tactical reasoning (e.g., 'This allows for a better 1-3-1 split during mid-game'...)"
+                                  placeholder="Argumenta tu lectura táctica (ej. 'Este pick conserva ambigüedad de líneas para evitar counter directo en mid')..."
                                   className="flex-1 bg-white/5 border border-white/10 rounded-xl p-4 text-sm focus:outline-none focus:ring-1 focus:ring-lo-gold/50 transition-all min-h-[100px] font-serif"
                                 />
                                 <button
                                   onClick={handleDebateSubmit}
                                   disabled={!debateText || isDebating}
-                                  className="self-end px-6 py-4 bg-lo-border border border-lo-gold/30 rounded-xl text-xs font-bold uppercase tracking-widest hover:bg-lo-gold/10 disabled:opacity-30 disabled:grayscale transition-all h-full"
+                                  className="self-end px-6 py-4 bg-lo-border border border-lo-gold/30 rounded-xl text-xs font-bold uppercase tracking-widest hover:bg-lo-gold/10 disabled:opacity-30 disabled:grayscale transition-all h-full whitespace-nowrap"
                                 >
-                                  {isDebating ? "COACHING..." : "DEBATE"}
+                                  {isDebating ? "EVALUANDO..." : "DEBATIR"}
                                 </button>
                               </div>
                             </div>
@@ -4369,7 +4386,7 @@ export default function App() {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                       <AnalysisPanel
-                        title="Strategic Strengths"
+                        title="Fortalezas Estratégicas"
                         items={evaluation.pros}
                         icon={
                           <CheckCircle2 className="w-5 h-5 text-green-500" />
@@ -4377,7 +4394,7 @@ export default function App() {
                         color="green"
                       />
                       <AnalysisPanel
-                        title="Critical Vulnerabilities"
+                        title="Riesgos y Vulnerabilidades"
                         items={evaluation.cons}
                         icon={<XCircle className="w-5 h-5 text-lo-red" />}
                         color="red"
@@ -4386,7 +4403,11 @@ export default function App() {
 
                     {/* Pedagogical Principle & Learning Insight */}
                     {evaluation.insight && (
-                      <DecisionInsightCard insight={evaluation.insight} />
+                      <DecisionInsightCard
+                        insight={evaluation.insight}
+                        evidencePackage={evaluation.evidencePackage}
+                        confidence={evaluation.confidence}
+                      />
                     )}
 
                     <div className="bg-lo-gold/5 border border-lo-gold/20 p-6 lg:p-10 rounded-3xl lg:rounded-[2.5rem] space-y-8">
@@ -4545,6 +4566,7 @@ export default function App() {
                       isDraftComplete={isDraftComplete}
                       index={i}
                       playerSide={draft?.playerSide || "BLUE"}
+                      revealEnemyRole={Boolean(scenario && !scenario.hideEnemyRoles && slot.isAssigned !== false)}
                       isBuilderMode={isBuilderMode}
                       onClear={() =>
                         handleClearSlot("RED", slot.role as Role)
@@ -5046,6 +5068,7 @@ function DraftCard({
   isDraftComplete,
   index,
   playerSide,
+  revealEnemyRole = false,
   onRoleSwap,
 }: {
   slot: DraftSlot;
@@ -5060,6 +5083,7 @@ function DraftCard({
   isDraftComplete?: boolean;
   index: number;
   playerSide: "BLUE" | "RED";
+  revealEnemyRole?: boolean;
   onRoleSwap?: (newRole: Role) => void;
 }) {
   const isFilled = slot.championId !== null;
@@ -5067,11 +5091,19 @@ function DraftCard({
   const showPreview = isActive && previewChamp && !isFilled;
 
   const isOurTeam = side.toUpperCase() === playerSide;
-  const canSeeRole = Boolean(isBuilderMode || isOurTeam || isDraftComplete);
+  const canSeeRole = Boolean(
+    isBuilderMode ||
+    isOurTeam ||
+    isDraftComplete ||
+    (revealEnemyRole && slot.isAssigned !== false)
+  );
 
   const displayRoleLabel = () => {
     if (canSeeRole) {
       return slot.role;
+    }
+    if (isFilled && slot.isAssigned === false) {
+      return "FLEX / OCULTO";
     }
     return `PICK ${index + 1}`;
   };
@@ -5132,11 +5164,7 @@ function DraftCard({
             animate={{ opacity: isFilled ? 0.4 : 0.2, x: 0 }}
             transition={{ duration: 0.65, ease: "easeOut" }}
             key={isFilled ? champId! : previewChamp!.id}
-            src={
-              isFilled
-                ? `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champId}_0.jpg`
-                : getChampionSplash(previewChamp!.id)
-            }
+            src={getChampionSplash(isFilled ? champId! : previewChamp!.id)}
             alt=""
             className={`absolute inset-0 w-full h-full object-cover object-[center_20%] group-hover:scale-105 transition-transform duration-700`}
             onError={(e) => {

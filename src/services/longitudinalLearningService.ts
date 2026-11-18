@@ -1,4 +1,4 @@
-import { TacticalDecisionRecord, LongitudinalDimensionSummary, LongitudinalLearningSummary } from "../types";
+import { TacticalDecisionRecord, LongitudinalDimensionSummary, LongitudinalLearningSummary, BehavioralPatternObservation } from "../types";
 
 const MINIMUM_SAMPLE_SIZE = 8;
 
@@ -24,20 +24,41 @@ function getDraftPhaseFromTurnIndex(turnIndex: number, type: "PICK" | "BAN"): { 
  */
 function formatArchetypeLabel(archetypeId: string): string {
   switch (archetypeId.toLowerCase()) {
-    case "anti-dive":
-      return "Arquetipo: Anti-Dive & Resiliencia";
-    case "split-push":
-      return "Arquetipo: Split-Push & 1-3-1 Tempo";
-    case "wombo-combo":
-      return "Arquetipo: Front-to-Back Teamfight (Wombo Combo)";
-    case "poke-siege":
-      return "Arquetipo: Poke & Asedio a Distancia";
     case "flex-ambiguity":
-      return "Arquetipo: Flex Picks & Ambigüedad";
+      return "Flex Picks & Ambigüedad de Carriles";
+    case "blind-pick-safety":
+      return "Estabilidad en Selección a Ciegas";
+    case "counterpick":
+      return "Respuesta Directa (Counterpick)";
+    case "lane-matchup":
+      return "Dinámica de Enfrentamiento 1v1 / 2v2";
+    case "composition-building":
+      return "Construcción Estructural de Composición";
+    case "damage-distribution":
+      return "Distribución de Perfil de Daño";
+    case "anti-dive":
+      return "Anti-Dive & Protección de Retaguardia";
+    case "dive":
+      return "Zambullida Coordinada (Dive)";
+    case "poke-vs-engage":
+    case "poke-siege":
+      return "Poke & Asedio vs Iniciación";
+    case "split-push":
+      return "Split-Push & Presión Lateral";
+    case "front-to-back":
+    case "wombo-combo":
+      return "Front-to-Back & Peleas Agrupadas";
+    case "scaling-vs-early":
+      return "Curva de Escalado vs Ritmo Temprano";
+    case "protect-the-carry":
+      return "Protección de Hipercarry";
+    case "objective-control":
+      return "Control de Zonas & Objetivos Épicos";
+    case "mechanical-counterplay":
     case "off-meta-counter":
-      return "Arquetipo: Pocket Counters Poco Convencionales";
+      return "Contrajuego Mecánico Específico";
     default:
-      return `Arquetipo: ${archetypeId}`;
+      return `Escenario: ${archetypeId}`;
   }
 }
 
@@ -282,6 +303,109 @@ export function generateLongitudinalLearningSummary(
     globalNotice = `Análisis longitudinal activo con ${qualifiedDimensions.length} dimensión(es) que cuentan con muestra suficiente (≥${MINIMUM_SAMPLE_SIZE} decisiones).`;
   }
 
+  // Verifiable Behavioral Patterns (Sec 16: Evidence-gated >= MINIMUM_SAMPLE_SIZE, zero psychological labels)
+  const behavioralPatterns: BehavioralPatternObservation[] = [];
+  if (totalDecisions >= MINIMUM_SAMPLE_SIZE) {
+    const pickRecords = validRecords.filter(r => r.decisionType === "PICK");
+
+    // 1. Blind pick preference / performance
+    const blindPicks = pickRecords.filter(r => r.turnIndex <= 8 || /blind|ciegas/i.test(r.strategicConcept || "") || (r.archetype || "") === "blind-pick-safety");
+    if (blindPicks.length >= 4) {
+      const ratePct = Math.round((blindPicks.length / Math.max(1, pickRecords.length)) * 100);
+      const blindAvg = Math.round(blindPicks.reduce((s, r) => s + r.score, 0) / blindPicks.length);
+      behavioralPatterns.push({
+        id: "blind-pick-tendency",
+        label: "Frecuencia en selecciones a ciegas",
+        evidenceCount: blindPicks.length,
+        totalRelevant: pickRecords.length,
+        ratePct,
+        observation: `${blindPicks.length} de ${pickRecords.length} picks (${ratePct}%) se ejecutaron sin oponente directo revelado, con un promedio de ${blindAvg}/100.`
+      });
+    }
+
+    // 2. Comfort champion repetition
+    if (pickRecords.length >= MINIMUM_SAMPLE_SIZE) {
+      const counts = new Map<string, number>();
+      for (const r of pickRecords) {
+        counts.set(r.championId, (counts.get(r.championId) || 0) + 1);
+      }
+      const maxRepeat = Math.max(...Array.from(counts.values()));
+      const repeatedTop = Array.from(counts.entries()).filter(([, c]) => c >= 3);
+      if (repeatedTop.length > 0 && maxRepeat >= 3) {
+        const totalRepeated = repeatedTop.reduce((s, [, c]) => s + c, 0);
+        const ratePct = Math.round((totalRepeated / pickRecords.length) * 100);
+        behavioralPatterns.push({
+          id: "comfort-repetition",
+          label: "Recurrencia en campeones habituales",
+          evidenceCount: totalRepeated,
+          totalRelevant: pickRecords.length,
+          ratePct,
+          observation: `${totalRepeated} de ${pickRecords.length} selecciones (${ratePct}%) se concentraron en los mismos ${repeatedTop.length} campeón(es) (${repeatedTop.map(([n, c]) => `${n}: ${c}`).join(", ")}).`
+        });
+      }
+    }
+
+    // 3. Damage distribution oversights
+    const damageBlindspots = validRecords.filter(r => /dañ[oa]\s*(físic|mágic|único)|resistencia|armadura|perfil\s*de\s*daño/i.test(r.missedBlindspot || ""));
+    if (damageBlindspots.length >= 3) {
+      const ratePct = Math.round((damageBlindspots.length / totalDecisions) * 100);
+      behavioralPatterns.push({
+        id: "damage-distribution-oversight",
+        label: "Descuido en distribución de daño",
+        evidenceCount: damageBlindspots.length,
+        totalRelevant: totalDecisions,
+        ratePct,
+        observation: `En ${damageBlindspots.length} de ${totalDecisions} decisiones (${ratePct}%) se registró desequilibrio de daño físico/mágico en la composición.`
+      });
+    }
+
+    // 4. Lane matchup underestimation (solid team value but weak lane value)
+    const picksWithDualScores = pickRecords.filter(r => typeof r.laneValue === "number" && typeof r.compositionValue === "number");
+    const underestimatedLane = picksWithDualScores.filter(r => (r.laneValue ?? 50) < 48 && (r.compositionValue ?? 50) >= 62);
+    if (picksWithDualScores.length >= 4 && underestimatedLane.length >= 3) {
+      const ratePct = Math.round((underestimatedLane.length / picksWithDualScores.length) * 100);
+      behavioralPatterns.push({
+        id: "lane-matchup-underestimation",
+        label: "Concesión frecuente de prioridad en línea",
+        evidenceCount: underestimatedLane.length,
+        totalRelevant: picksWithDualScores.length,
+        ratePct,
+        observation: `En ${underestimatedLane.length} de ${picksWithDualScores.length} picks (${ratePct}%) la elección privilegió encaje grupal (Comp ≥62) asumiendo un enfrentamiento directo desfavorable (Lane <48).`
+      });
+    }
+
+    // 5. Over-prioritizing isolated combos over team structure
+    const comboOverStructure = picksWithDualScores.filter(r =>
+      (r.compositionValue ?? 50) < 55 &&
+      /sinergia|combo|wombo|interacción/i.test(`${r.strategicConcept || ""} ${r.missedBlindspot || ""}`)
+    );
+    if (picksWithDualScores.length >= 4 && comboOverStructure.length >= 3) {
+      const ratePct = Math.round((comboOverStructure.length / picksWithDualScores.length) * 100);
+      behavioralPatterns.push({
+        id: "synergy-over-structure",
+        label: "Priorización de sinergia aislada sobre estructura",
+        evidenceCount: comboOverStructure.length,
+        totalRelevant: picksWithDualScores.length,
+        ratePct,
+        observation: `En ${comboOverStructure.length} de ${picksWithDualScores.length} selecciones (${ratePct}%) se priorizó una combinación específica por encima de las necesidades estructurales del 5v5.`
+      });
+    }
+
+    // 6. Win condition oversight
+    const winConBlindspots = validRecords.filter(r => /condición\s*de\s*victoria|win\s*condition|split|iniciación|objetivo/i.test(r.missedBlindspot || ""));
+    if (winConBlindspots.length >= 3) {
+      const ratePct = Math.round((winConBlindspots.length / totalDecisions) * 100);
+      behavioralPatterns.push({
+        id: "win-condition-oversight",
+        label: "Brechas en consolidación de condición de victoria",
+        evidenceCount: winConBlindspots.length,
+        totalRelevant: totalDecisions,
+        ratePct,
+        observation: `En ${winConBlindspots.length} de ${totalDecisions} decisiones (${ratePct}%) el punto pendiente señalado involucró el plan principal o la condición de victoria del equipo.`
+      });
+    }
+  }
+
   return {
     totalScenarios: uniqueScenarios,
     totalDecisions,
@@ -291,5 +415,6 @@ export function generateLongitudinalLearningSummary(
     globalNotice,
     qualifiedDimensions,
     unqualifiedDimensions,
+    behavioralPatterns,
   };
 }

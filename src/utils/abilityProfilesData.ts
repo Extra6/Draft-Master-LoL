@@ -50,7 +50,28 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
     "championId": "akali",
     "championName": "Akali",
     "profileCompleteness": "EXPLICIT_COMPLETE",
-    "appliesStates": [],
+    "appliesStates": [
+      {
+        "state": "SLOW",
+        "source": "ABILITY_Q",
+        "abilityKey": "Q",
+        "abilityName": "Five Point Strike",
+        "reliability": "CONDITIONAL",
+        "areaOfEffect": true,
+        "conditionality": "HIT_CONDITION",
+        "description": "Five Point Strike (Q) ralentiza un 50% durante 0.5s únicamente a los objetivos golpeados en el borde exterior."
+      },
+      {
+        "state": "STEALTH",
+        "source": "ABILITY_W",
+        "abilityKey": "W",
+        "abilityName": "Twilight Shroud",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": true,
+        "conditionality": "MANUAL_ACTIVATION",
+        "description": "Twilight Shroud (W) crea una nube de humo que otorga invisibilidad táctica dentro del área."
+      }
+    ],
     "reactsToStates": [],
     "conditionalEffects": []
   },
@@ -58,7 +79,18 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
     "championId": "akshan",
     "championName": "Akshan",
     "profileCompleteness": "EXPLICIT_COMPLETE",
-    "appliesStates": [],
+    "appliesStates": [
+      {
+        "state": "STEALTH",
+        "source": "ABILITY_W",
+        "abilityKey": "W",
+        "abilityName": "Going Rogue",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": false,
+        "conditionality": "PROXIMITY_CONDITION",
+        "description": "Going Rogue (W) otorga camuflaje prolongado junto a muros o maleza para emboscadas y rotaciones."
+      }
+    ],
     "reactsToStates": [],
     "conditionalEffects": [],
     "trueSight": {
@@ -1094,7 +1126,18 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
     "championId": "ezreal",
     "championName": "Ezreal",
     "profileCompleteness": "EXPLICIT_COMPLETE",
-    "appliesStates": [],
+    "appliesStates": [
+      {
+        "state": "MARK",
+        "source": "ABILITY_W",
+        "abilityKey": "W",
+        "abilityName": "Essence Flux",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": false,
+        "conditionality": "HIT_CONDITION",
+        "description": "Essence Flux (W) adhiere un orbe que marca a campeones o estructuras para detonar daño mágico adicional al impactar con ataque o habilidad."
+      }
+    ],
     "reactsToStates": [],
     "conditionalEffects": []
   },
@@ -1835,7 +1878,28 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
     "championId": "kaisa",
     "championName": "Kai'Sa",
     "profileCompleteness": "EXPLICIT_COMPLETE",
-    "appliesStates": [],
+    "appliesStates": [
+      {
+        "state": "MARK",
+        "source": "PASSIVE",
+        "abilityKey": "P",
+        "abilityName": "Caustic Wounds",
+        "reliability": "ON_HIT",
+        "areaOfEffect": false,
+        "conditionality": "HIT_CONDITION",
+        "description": "Caustic Wounds (P) aplica acumulaciones de Plasma que detonan a 5 cargas infligiendo daño mágico según vida faltante."
+      },
+      {
+        "state": "STEALTH",
+        "source": "ABILITY_E",
+        "abilityKey": "E",
+        "abilityName": "Supercharge (Evolucionada)",
+        "reliability": "CONDITIONAL",
+        "areaOfEffect": false,
+        "conditionality": "TRANSFORMATION_DEPENDENCE",
+        "description": "Supercharge (E) otorga invisibilidad breve al evolucionar con velocidad de ataque."
+      }
+    ],
     "reactsToStates": [
       {
         "requiredState": "IMMOBILIZED",
@@ -2007,7 +2071,18 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
     "championId": "katarina",
     "championName": "Katarina",
     "profileCompleteness": "EXPLICIT_COMPLETE",
-    "appliesStates": [],
+    "appliesStates": [
+      {
+        "state": "ANTI_HEAL",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Death Lotus",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "conditionality": "ULTIMATE_DEPENDENCE",
+        "description": "Death Lotus (R) aplica Heridas Graves (reducción de curación) sobre los objetivos alcanzados por las dagas."
+      }
+    ],
     "reactsToStates": [],
     "conditionalEffects": [],
     "channeledSpell": {
@@ -2178,6 +2253,16 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
         "description": "Chaaaaaaaarge!!! (R) lanza o suspende a los enemigos por el aire."
+      },
+      {
+        "state": "ANTI_HEAL",
+        "source": "ABILITY_Q",
+        "abilityKey": "Q",
+        "abilityName": "Bear Trap on a Rope",
+        "reliability": "CONDITIONAL",
+        "areaOfEffect": false,
+        "conditionality": "HIT_CONDITION",
+        "description": "Bear Trap on a Rope (Q) aplica Heridas Graves (reducción de curación) al completar el tirón de la trampa."
       }
     ],
     "tankBusting": {
@@ -2460,7 +2545,18 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
     "championId": "locke",
     "championName": "Locke",
     "profileCompleteness": "EXPLICIT_COMPLETE",
-    "appliesStates": [],
+    "appliesStates": [
+      {
+        "state": "MARK",
+        "source": "ABILITY_Q",
+        "abilityKey": "Q",
+        "abilityName": "Ritual Nails",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": false,
+        "conditionality": "HIT_CONDITION",
+        "description": "Ritual Nails (Q) marca a los objetivos impactados; los ataques consumen la marca para infligir daño mágico adicional."
+      }
+    ],
     "reactsToStates": [],
     "conditionalEffects": []
   },
@@ -2468,7 +2564,18 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
     "championId": "lucian",
     "championName": "Lucian",
     "profileCompleteness": "EXPLICIT_COMPLETE",
-    "appliesStates": [],
+    "appliesStates": [
+      {
+        "state": "MARK",
+        "source": "ABILITY_W",
+        "abilityKey": "W",
+        "abilityName": "Ardent Blaze",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": true,
+        "conditionality": "HIT_CONDITION",
+        "description": "Ardent Blaze (W) marca brevemente a los enemigos; dañar objetivos marcados otorga velocidad de movimiento."
+      }
+    ],
     "reactsToStates": [],
     "conditionalEffects": [],
     "channeledSpell": {
@@ -2638,6 +2745,13 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
       "abilityName": "Void Shift",
       "shieldType": "SPELL_SHIELD",
       "description": "Otorga un escudo de anulación pasivo que absorbe efectos de control y reduce drásticamente el daño recibido durante una breve ventana tras activarse."
+    },
+    "ccImmunity": {
+      "abilityKey": "P",
+      "abilityName": "Void Shift",
+      "type": "PASSIVE_ABSORPTION",
+      "blocksAirborne": true,
+      "description": "Protección pasiva que absorbe el primer efecto de control entrante y reduce el daño brevemente hasta ser retirada por daño o habilidad."
     },
     "channeledSpell": {
       "abilityKey": "R",
@@ -3087,7 +3201,18 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
     "championId": "nidalee",
     "championName": "Nidalee",
     "profileCompleteness": "EXPLICIT_COMPLETE",
-    "appliesStates": [],
+    "appliesStates": [
+      {
+        "state": "MARK",
+        "source": "ABILITY_Q",
+        "abilityKey": "Q",
+        "abilityName": "Javelin Toss / Bushwhack (Hunted)",
+        "reliability": "CONDITIONAL",
+        "areaOfEffect": false,
+        "conditionality": "HIT_CONDITION",
+        "description": "Javelin Toss (Q) y Bushwhack (W) aplican la marca de Caza, revelando al objetivo y potenciando el salto de Pounce en forma felina."
+      }
+    ],
     "reactsToStates": [],
     "conditionalEffects": [],
     "pokeProfile": {
@@ -3314,6 +3439,13 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
       "abilityKey": "Q",
       "abilityName": "Volcanic Fissure",
       "description": "Pilar volcánico de terreno que emerge tras una fisura."
+    },
+    "ccImmunity": {
+      "abilityKey": "W",
+      "abilityName": "Bellows Breath",
+      "type": "UNSTOPPABLE_DURING_CAST",
+      "blocksAirborne": true,
+      "description": "Estado imparable durante la exhalación de fuego, evitando desplazamientos mientras canaliza la dirección."
     }
   },
   "pantheon": {
@@ -4975,7 +5107,14 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "ccImmunity": {
+      "abilityKey": "E",
+      "abilityName": "Blazing Stampede (Despertada)",
+      "type": "UNSTOPPABLE_DURING_CAST",
+      "blocksAirborne": true,
+      "description": "Al potenciar Estampida Ardiente con la pasiva despertada, Udyr obtiene inmunidad breve a desplazamientos y control de masas."
+    }
   },
   "urgot": {
     "championId": "urgot",
@@ -5052,7 +5191,17 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
         "abilityName": "Hail of Arrows",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": true,
-        "description": "Hail of Arrows (E) ralentiza a los enemigos en el área profanada un 30-46% y aplica Heridas Graves."
+        "description": "Hail of Arrows (E) ralentiza a los enemigos en el área profanada un 30-46%."
+      },
+      {
+        "state": "ANTI_HEAL",
+        "source": "ABILITY_E",
+        "abilityKey": "E",
+        "abilityName": "Hail of Arrows",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": true,
+        "conditionality": "HIT_CONDITION",
+        "description": "Hail of Arrows (E) aplica Heridas Graves reduciendo la curación en el área profanada."
       }
     ],
     "reactsToStates": [],
@@ -5418,6 +5567,13 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = {
     ],
     "reactsToStates": [],
     "conditionalEffects": [],
+    "ccImmunity": {
+      "abilityKey": "R",
+      "abilityName": "Infinite Duress",
+      "type": "UNSTOPPABLE_DURING_CAST",
+      "blocksAirborne": true,
+      "description": "Imparable durante el salto inicial de Infinite Duress (R) y resistente a desplazamientos durante el agarre de Q."
+    },
     "channeledSpell": {
       "abilityKey": "R",
       "abilityName": "Infinite Duress",

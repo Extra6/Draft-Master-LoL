@@ -2853,6 +2853,12 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
   "gnar": {
     "attackRange": 175,
     "isMelee": true,
+    "attackProfile": {
+      "earlyRange": 400,
+      "teamfightRange": 175,
+      "isMeleeEarly": false,
+      "isMeleeTeamfight": true
+    },
     "mobility": {
       "hasDashes": true,
       "hasBlinks": false,
@@ -3703,6 +3709,12 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
   "jayce": {
     "attackRange": 125,
     "isMelee": true,
+    "attackProfile": {
+      "earlyRange": 500,
+      "teamfightRange": 125,
+      "isMeleeEarly": false,
+      "isMeleeTeamfight": true
+    },
     "mobility": {
       "hasDashes": true,
       "hasBlinks": false,
@@ -10125,7 +10137,7 @@ export const CAPABILITY_REGISTRY: Record<string, ChampionCapabilities> = {
       "hasHook": false,
       "hasWallStun": false,
       "hasDisengagePeel": false,
-      "createsAntiDashZone": true,
+      "createsAntiDashZone": false,
       "hasPointAndClickCC": false
     },
     "defensive": {

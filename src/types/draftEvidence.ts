@@ -3,16 +3,24 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Role, Side } from '../types';
+import { Role, RoleViabilityTier, Side } from '../types';
 import { LaneVerdict, LaneVolatility } from '../utils/laneValueEngine';
 
 export type DraftPhase = 'FIRST_BAN' | 'FIRST_PICK' | 'SECOND_BAN' | 'SECOND_PICK' | 'COMPLETE';
 
+export interface EvaluationConfidence {
+  score: number; // 0-100 independent epistemic confidence, separate from pick score
+  level: 'HIGH' | 'MEDIUM' | 'LOW';
+  factors: string[];
+  caveats: string[];
+}
+
 export interface RevealedSlot {
   championId: string;
-  role: Role;
+  role: Role | null;
   turnIndex: number;
   isCurrentPick?: boolean;
+  isRoleConfirmed?: boolean;
 }
 
 export interface DraftTemporalContext {
@@ -44,6 +52,8 @@ export interface SelectedChampionEvidence {
   plausibleRoles: Role[];
   isStandardPosition: boolean;
   isFlex: boolean;
+  viabilityTier?: RoleViabilityTier;
+  flexScore?: number;
   capabilitiesSummary: {
     attackRange: number;
     isMelee: boolean;
@@ -57,6 +67,12 @@ export interface SelectedChampionEvidence {
     hasDisengagePeel: boolean;
     hasEnchanterSteroid: boolean;
     isTank: boolean;
+  };
+  damageProfile?: {
+    primaryStyle: 'PHYSICAL' | 'MAGIC' | 'MIXED' | 'TRUE';
+    dealsPhysical: boolean;
+    dealsMagic: boolean;
+    dealsTrue: boolean;
   };
 }
 
@@ -78,10 +94,13 @@ export interface LaneEvidence {
 export interface WinConditionEvidence {
   name: string;
   realizable: boolean;
+  status?: 'UNRESOLVED' | 'WEAK' | 'VIABLE' | 'STRONG';
   score: number;
   responsibleChampions?: string[];
   plan?: string;
   prerequisites?: string[];
+  limitations?: string[];
+  counterEvidence?: string[];
   counterplay?: string[];
   reasons: string[];
 }
@@ -168,6 +187,29 @@ export interface EvaluatedCandidateAlternative {
   primaryWinCondition: string;
   isClearlySuperior: boolean;
   strategicDifferences: string[];
+  viabilityTier?: RoleViabilityTier;
+  flexScore?: number;
+  improves?: string[];
+  sacrifices?: string[];
+  bestContext?: string;
+  supportingEvidence?: string[];
+}
+
+export interface DamageContributionEvidence {
+  championContribution: {
+    championId: string;
+    role: Role;
+    primaryStyle: 'PHYSICAL' | 'MAGIC' | 'MIXED' | 'TRUE';
+    isHybridChampion: boolean;
+    damageDescription: string;
+  };
+  compositionContribution: {
+    distributionType: 'ALL_PHYSICAL' | 'ALL_MAGIC' | 'DUAL_PHYSICAL_MAGIC' | 'MIXED_HYBRID' | 'UNRESOLVED';
+    knownPhysicalCarries: string[];
+    knownMagicCarries: string[];
+    knownMixedCarries: string[];
+    summary: string;
+  };
 }
 
 export interface ScoreAuthority {
@@ -176,6 +218,14 @@ export interface ScoreAuthority {
   calculatedOverallValue: number;
   laneBounds: { min: number; max: number };
   compositionBounds: { min: number; max: number };
+  confidence?: EvaluationConfidence;
+  breakdown?: {
+    pickFit: number;
+    matchup: number;
+    composition: number;
+    flexibility: number;
+    strategicRisk: number;
+  };
 }
 
 export interface DraftEvidencePackage {
@@ -189,5 +239,7 @@ export interface DraftEvidencePackage {
     enemyThreats: ContextualMechanicalInteraction[];
   };
   scoreAuthority: ScoreAuthority;
+  confidence?: EvaluationConfidence;
   evaluatedAlternatives: EvaluatedCandidateAlternative[];
+  damageContribution?: DamageContributionEvidence;
 }
