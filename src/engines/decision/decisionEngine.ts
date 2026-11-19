@@ -285,7 +285,23 @@ function explain(
     if (a.kind === 'PICK' && m.resolvedNeeds.length && !best.marginal.resolvedNeeds.some(n => m.resolvedNeeds.includes(n))) parts.push(`si la prioridad es ${m.resolvedNeeds.join(' y ')}`);
     whenToChoose = parts.length ? cap(parts.join('; ')) + '.' : `Si el contexto cambia (p. ej. el rival ya no puede responder con ${worst?.championName || 'su mejor opción'}).`;
   }
-  return { main, advantage, risk, whenToChoose, pros: pros.slice(0, 4), cons: cons.slice(0, 4) };
+  const evidence: string[] = [];
+  evidence.push(`Valor robusto ${fmt(c.searchValue)} (peor respuesta rival plausible), esperado ${fmt(c.expectedValue)}, inmediato ${fmt(c.immediateValue)}; profundidad ${c.searchedDepth}.`);
+  if (a.kind === 'PICK') {
+    const oppPick = filledPicks(draft, a.side === 'BLUE' ? 'RED' : 'BLUE').find(p => p.role === a.role);
+    evidence.push(oppPick && oppPick.isAssigned !== false
+      ? `Línea ${a.role}: ${name} vs ${championName(oppPick.championId!, roster)} (rol confirmado) → ${c.laneValue}.`
+      : `Línea ${a.role}: sin rival confirmado en ese rol; se usa seguridad de pick ciego (${c.laneValue}), no un matchup.`);
+    evidence.push(`Composición ${c.compositionValue} (Δ ${m.deltaComp >= 0 ? '+' : ''}${fmt(m.deltaComp)}), línea Δ ${m.deltaLane >= 0 ? '+' : ''}${fmt(m.deltaLane)}, global ${c.overallValue}.`);
+    evidence.push(m.remainingNeeds.length || m.resolvedNeeds.length
+      ? `Necesidades urgentes: resuelve [${m.resolvedNeeds.join(', ') || '—'}], quedan [${m.remainingNeeds.join(', ') || '—'}].`
+      : 'Sin necesidades urgentes detectadas en el estado actual.');
+  } else {
+    evidence.push(`Efecto del ban en el potencial restante: rival −${fmt(m.denialValue || 0)}, propio −${fmt(m.selfLoss || 0)} (simulación del orden de picks restante).`);
+    if (m.banClassification) evidence.push(`Evidencia contextual del motor de bans: ${m.banClassification}.`);
+  }
+  evidence.push('Los matchups dependen del rol, la línea y la composición de este estado; no se asumen counters universales.');
+  return { main, advantage, risk, whenToChoose, pros: pros.slice(0, 4), cons: cons.slice(0, 4), evidence };
 }
 
 /* ───────────────────────── Informe ───────────────────────── */
@@ -435,7 +451,7 @@ function buildOutcomes(
       rivalResponses: lines,
       marginal,
       lossRiskIfWaiting: 0,
-      explanation: { main: '', advantage: '', risk: '', whenToChoose: '', pros: [], cons: [] },
+      explanation: { main: '', advantage: '', risk: '', whenToChoose: '', pros: [], cons: [], evidence: [] },
     };
   });
   // orden: ya viene ordenado por el buscador (máxima profundidad primero)
@@ -452,6 +468,7 @@ function buildOutcomes(
   });
   classify(outs);
   outs.forEach(o => { o.explanation = explain(ctx, draft, o, roster, best || null); });
+  if (best && best.classification === 'EQUIVALENTE') best.explanation.main = 'Sin ventaja significativa sobre otras opciones. ' + best.explanation.main;
   return outs;
 }
 
@@ -467,8 +484,29 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
   const comparable = all.filter(o => !o.prunedEarly);
   const alternatives = comparable.filter(o => o !== best && o.classification !== 'DOMINADA').slice(0, 5);
   const confidence = best ? computeConfidence(all, outcome.coverage, state, side) : emptyConfidence('Sin candidatos.');
+  const emptyBoard = state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0;
+  if (best && emptyBoard) {
+    confidence.value = Math.min(confidence.value, 35);
+    confidence.label = 'BAJA';
+    confidence.reasons.unshift('Tablero sin picks: no existe información estratégica sobre la que apoyar la decisión.');
+  }
+  if (best && best.classification === 'EQUIVALENTE') {
+    confidence.value = Math.min(confidence.value, 55);
+    if (confidence.label === 'ALTA') confidence.label = 'MEDIA';
+    confidence.reasons.push('La mejor opción no se distingue significativamente de otras.');
+  }
   const cur = realizedValue(draft, side);
   const warnings: string[] = [...state.issues];
+  const uninformedBoard =
+    state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0 &&
+    state.sides.BLUE.bans.length + state.sides.RED.bans.length === 0;
+  if (uninformedBoard) {
+    warnings.push('Tablero sin picks ni bans: no hay matchups ni composición que evaluar. La sugerencia solo refleja perfiles estructurales de rol y pool; tomala como orientación débil.');
+  }
+  const differencesNotSignificant = Boolean(best && best.classification === 'EQUIVALENTE');
+  if (differencesNotSignificant) {
+    warnings.push('Las diferencias entre las mejores opciones no son significativas: tratalas como equivalentes y decidí por criterios que el motor no ve (pool, comodidad, comunicación).');
+  }
   if (outcome.coverage.budgetStop !== 'NINGUNO') warnings.push('El presupuesto de búsqueda se agotó antes de completar la profundidad pedida.');
 
   let consequences: FutureConsequences | null = null;
@@ -510,6 +548,8 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
     options,
     currentValue: { lane: Math.round(cur.lane), composition: Math.round(cur.comp), overall: Math.round(cur.overall) },
     warnings,
+    uninformedBoard,
+    differencesNotSignificant,
   };
 }
 
@@ -528,6 +568,8 @@ function emptyReport(draft: DraftState, roster: Champion[], options: SearchOptio
     options,
     currentValue: { lane: 50, composition: 50, overall: 50 },
     warnings: [why, ...state.issues],
+    uninformedBoard: false,
+    differencesNotSignificant: false,
   };
 }
 

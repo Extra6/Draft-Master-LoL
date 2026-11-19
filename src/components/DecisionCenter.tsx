@@ -142,6 +142,12 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
             <p className="text-[11px] text-white/90 leading-snug">{o.explanation.main}</p>
             {primary ? (
               <>
+                {o.explanation.evidence.length > 0 && (
+                  <details className="text-[10px] text-lo-silver">
+                    <summary className="cursor-pointer font-bold uppercase tracking-wider">Evidencia</summary>
+                    {o.explanation.evidence.map((e, i) => <p key={i}>• {e}</p>)}
+                  </details>
+                )}
                 <p className="text-[10.5px] text-emerald-300/90 leading-snug"><b>Ventaja:</b> {o.explanation.advantage}</p>
                 <p className="text-[10.5px] text-amber-300/90 leading-snug"><b>Riesgo:</b> {o.explanation.risk}</p>
               </>
@@ -210,6 +216,13 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
             </span>
           </div>
 
+          {report.state.unknownInformation.length > 0 && (
+            <details className="text-[10px] text-lo-silver">
+              <summary className="cursor-pointer font-bold uppercase tracking-wider">Información conocida / desconocida</summary>
+              {report.state.knownInformation.map((k, i) => <p key={'k' + i}>✓ {k}</p>)}
+              {report.state.unknownInformation.map((k, i) => <p key={'u' + i}>? {k}</p>)}
+            </details>
+          )}
           {renderRow(report.best, true)}
 
           {report.alternatives.length > 0 && (

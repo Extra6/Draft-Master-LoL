@@ -193,6 +193,8 @@ export interface CandidateOutcome {
     whenToChoose: string;
     pros: string[];
     cons: string[];
+    /** Evidencia concreta (números y fuentes del motor) detrás de la recomendación. */
+    evidence: string[];
   };
 }
 
@@ -225,6 +227,10 @@ export interface DecisionReport {
   /** Evaluación del estado actual antes de decidir (valor realizado del lado en perspectiva). */
   currentValue: { lane: number; composition: number; overall: number };
   warnings: string[];
+  /** true si el tablero no tiene picks ni bans: no hay información estratégica real todavía. */
+  uninformedBoard: boolean;
+  /** true si la mejor opción no se distingue de otras (diferencias no significativas). */
+  differencesNotSignificant: boolean;
 }
 
 export interface ComparisonReport {

@@ -83,6 +83,16 @@ ok(cf1.verdict !== 'NO_EVALUABLE' && cf1.actual !== null, 'contrafactual evalúa
 ok(cf1.engineBest?.championName === cf2.engineBest?.championName && cf1.valueGap === cf2.valueGap, 'cambiar información posterior no altera el análisis (sin hindsight)');
 ok(ids(cf1.boardAtTurn).length < ids(fin).length, 'tablero reconstruido excluye decisiones posteriores');
 
+// 9b. Tablero vacío y diferencias no significativas
+const emptyRep = recommendDecision(mk([], [], [], [], 6), undefined, { preset: 'RAPIDO' });
+ok(emptyRep.uninformedBoard && emptyRep.confidence.label === 'BAJA', 'tablero vacío: advertencia y confianza BAJA');
+ok(emptyRep.all.every(o => o.classification !== 'SUPERIOR'), 'tablero vacío: ninguna opción se presenta como superior');
+ok(rep.best!.explanation.evidence.length >= 3, 'cada recomendación trae evidencia concreta');
+const roleCheck = recommendDecision(mk([['Ornn', 'TOP']], [], ['Zed'], [], 9), undefined, { preset: 'RAPIDO' });
+ok(roleCheck.all.every(o => o.action.role !== 'TOP'), 'respeta slot.role: no ofrece picks en roles ya asignados');
+const sideCheck = recommendDecision(mk([], [['Renekton', 'TOP']], [], [], 8), undefined, { preset: 'RAPIDO' });
+ok(sideCheck.turn?.side === 'RED' && sideCheck.all.every(o => o.action.side === 'RED'), 'respeta lado y orden de selección (turno rojo)');
+
 // 10. Draft completo y funcionamiento sin red
 ok(recommendDecision(fin, undefined, { preset: 'RAPIDO' }).best === null, 'draft completo ⇒ sin decisión pendiente');
 import('node:fs').then(fs => {

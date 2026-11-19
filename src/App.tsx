@@ -2126,62 +2126,7 @@ export default function App() {
     setPreviewChamp(champ);
   }
 
-  if (loading && !champions.length) {
-    return (
-      <div className="min-h-screen bg-[#0a0a0a] text-white flex flex-col items-center justify-center p-8 font-sans">
-        <motion.div
-          animate={{ rotate: 360 }}
-          transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-          className="w-16 h-16 border-t-2 border-r-2 border-orange-500 rounded-full mb-4"
-        />
-        <p className="text-gray-400 font-mono tracking-widest text-sm uppercase">
-          Initializing Strategic Engine...
-        </p>
-      </div>
-    );
-  }
-
-  const getOrderedPicks = (picks: DraftSlot[]) => {
-    const isCompleted = draft ? draft.turnIndex >= DRAFT_ORDER.length : false;
-    
-    if (isCompleted) {
-      const roleOrder: Role[] = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
-      return [...picks].sort((a, b) => {
-        const idxA = a.role ? roleOrder.indexOf(a.role) : 0;
-        const idxB = b.role ? roleOrder.indexOf(b.role) : 0;
-        return idxA - idxB;
-      });
-    }
-
-    const filled = picks
-      .filter((p) => p.championId)
-      .sort((a, b) => {
-        const orderA = a.pickNumber ?? 0;
-        const orderB = b.pickNumber ?? 0;
-        return orderA - orderB;
-      });
-
-    const empty = picks.filter((p) => !p.championId);
-    return [...filled, ...empty];
-  };
-
-  const currentTurn =
-    draft && draft.turnIndex < DRAFT_ORDER.length
-      ? DRAFT_ORDER[draft.turnIndex]
-      : null;
-  const isPlayerTurn =
-    draft && currentTurn && currentTurn.side === draft.playerSide;
-  const isBanPhase = currentTurn?.type === "BAN";
-  const isDraftComplete = draft ? draft.turnIndex >= DRAFT_ORDER.length : false;
-
-  const previewTurnType = isBuilderMode
-    ? activeSlot?.type || "PICK"
-    : currentTurn?.type || "PICK";
-  const previewSide = isBuilderMode
-    ? activeSlot?.side || "BLUE"
-    : currentTurn?.side || "BLUE";
-  const isPickType = previewTurnType === "PICK";
-
+  // Hooks: siempre antes de cualquier retorno temprano (orden estable entre renders).
   // Live unified 5v5 Strategic State (computed deterministically from current board)
   // Estado competitivo unificado: única fuente para HUD, Decision Center y motor de búsqueda.
   const competitiveState = useMemo(
@@ -2254,6 +2199,63 @@ export default function App() {
       delta,
     });
   }, [draft, champions]);
+
+  if (loading && !champions.length) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0a] text-white flex flex-col items-center justify-center p-8 font-sans">
+        <motion.div
+          animate={{ rotate: 360 }}
+          transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
+          className="w-16 h-16 border-t-2 border-r-2 border-orange-500 rounded-full mb-4"
+        />
+        <p className="text-gray-400 font-mono tracking-widest text-sm uppercase">
+          Initializing Strategic Engine...
+        </p>
+      </div>
+    );
+  }
+
+  const getOrderedPicks = (picks: DraftSlot[]) => {
+    const isCompleted = draft ? draft.turnIndex >= DRAFT_ORDER.length : false;
+    
+    if (isCompleted) {
+      const roleOrder: Role[] = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
+      return [...picks].sort((a, b) => {
+        const idxA = a.role ? roleOrder.indexOf(a.role) : 0;
+        const idxB = b.role ? roleOrder.indexOf(b.role) : 0;
+        return idxA - idxB;
+      });
+    }
+
+    const filled = picks
+      .filter((p) => p.championId)
+      .sort((a, b) => {
+        const orderA = a.pickNumber ?? 0;
+        const orderB = b.pickNumber ?? 0;
+        return orderA - orderB;
+      });
+
+    const empty = picks.filter((p) => !p.championId);
+    return [...filled, ...empty];
+  };
+
+  const currentTurn =
+    draft && draft.turnIndex < DRAFT_ORDER.length
+      ? DRAFT_ORDER[draft.turnIndex]
+      : null;
+  const isPlayerTurn =
+    draft && currentTurn && currentTurn.side === draft.playerSide;
+  const isBanPhase = currentTurn?.type === "BAN";
+  const isDraftComplete = draft ? draft.turnIndex >= DRAFT_ORDER.length : false;
+
+  const previewTurnType = isBuilderMode
+    ? activeSlot?.type || "PICK"
+    : currentTurn?.type || "PICK";
+  const previewSide = isBuilderMode
+    ? activeSlot?.side || "BLUE"
+    : currentTurn?.side || "BLUE";
+  const isPickType = previewTurnType === "PICK";
+
 
   const matchRec = previewChamp
     ? builderRecommendations.find(

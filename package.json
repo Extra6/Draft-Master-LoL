@@ -11,6 +11,8 @@
     "lint": "tsc --noEmit",
     "test:integrity": "tsx scripts/testRelationshipIntegrity.ts",
     "test:decision": "tsx scripts/test_decision_engine.ts",
+    "test:hooks": "tsx scripts/test_app_hooks.tsx",
+    "test": "npm run test:integrity && npm run test:decision && npm run test:hooks",
     "package": "npm run build && pkg dist-server/server.cjs --target node18-win-x64,node18-linux-x64 --out-path dist"
   },
   "pkg": {
@@ -33,9 +35,11 @@
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^22.14.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "jsdom": "^31.0.1",
     "pkg": "^5.8.1",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
