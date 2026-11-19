@@ -1328,6 +1328,9 @@ export function generateDraftLearningSummaryDeterministic(
 /**
  * 9. UTILIDADES PARA LABORATORIOS COMPETITIVOS (Counterpick Lab, Mechanical Lab, Comp Builder Lab)
  */
+import { assessCounter, type CounterVerdict } from './counterpickVerdict';
+import { evaluatePair } from './interactions';
+
 export interface CounterpickLabCandidate {
   champion: Champion;
   laneValue: number;
@@ -1339,6 +1342,12 @@ export interface CounterpickLabCandidate {
   counterplay: string[];
   matchupExplanation: string;
   mechanicalEdges: MechanicalInteractionResult[];
+  /** Evidencia causal (interacciones de nivel 1-2 de la habilidad que responde a algo del rival) */
+  causalEvidence?: string[];
+  counterVerdict?: CounterVerdict;
+  counterVerdictLabel?: string;
+  concreteEvidence?: string[];
+  concreteCosts?: string[];
 }
 
 export function findCounterpicksDeterministic(params: {
@@ -1393,15 +1402,31 @@ export function findCounterpicksDeterministic(params: {
       counterplay: laneRes.counterplay,
       matchupExplanation: sanitizeCompetitiveProse(laneRes.matchupExplanation),
       mechanicalEdges: edges,
+      causalEvidence: evaluatePair(cand.id, enemyChamp.id, 'ENEMY')
+        .relevant.filter(i => i.tier <= 2 && i.kind !== 'IMPARABLE')
+        .map(i => i.headline),
     });
   }
 
-  return results
-    .sort((a, b) => {
-      const bonusA = a.mechanicalEdges.length * 2.5;
-      const bonusB = b.mechanicalEdges.length * 2.5;
-      return b.laneValue + bonusB - (a.laneValue + bonusA);
-    })
+  const RANK: Record<CounterVerdict, number> = {
+    COUNTER_SOLIDO: 5, FAVORABLE_SITUACIONAL: 4, FLEX_RAZONABLE: 3, RESPUESTA_FUNCIONAL: 2, OFF_META_CON_COSTES: 1, NO_RECOMENDABLE: 0,
+  };
+  const assessed: CounterpickLabCandidate[] = [];
+  for (const r of results) {
+    const a = assessCounter(r);
+    if (a.verdict === 'NO_RECOMENDABLE') continue;
+    assessed.push({
+      ...r,
+      counterVerdict: a.verdict,
+      counterVerdictLabel: a.label,
+      concreteEvidence: a.evidence,
+      concreteCosts: a.costs,
+      advantages: a.evidence,
+      matchupExplanation: a.evidence[0] ?? '',
+    });
+  }
+  return assessed
+    .sort((a, b) => RANK[b.counterVerdict!] - RANK[a.counterVerdict!] || b.laneValue - a.laneValue || a.champion.id.localeCompare(b.champion.id))
     .slice(0, limit);
 }
 

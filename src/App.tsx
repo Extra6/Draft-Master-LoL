@@ -2758,9 +2758,21 @@ export default function App() {
               </div>
 
               <button
+                id="start-sandbox-btn"
+                type="button"
+                onClick={() => champions.length && startNewDraft(champions, "BUILDER")}
+                disabled={loading}
+                className="w-full mb-3 py-5 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.2em] text-xs lg:text-sm rounded-2xl hover:bg-white transition-all flex flex-col items-center gap-1 disabled:opacity-50"
+              >
+                ABRIR SANDBOX COMPETITIVO
+                <span className="text-[10px] font-mono font-normal normal-case tracking-normal opacity-80">
+                  Armá o editá cualquier draft parcial y obtené la mejor próxima decisión y por qué
+                </span>
+              </button>
+              <button
                 onClick={() => champions.length && startNewDraft(champions)}
                 disabled={loading}
-                className="w-full py-5 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.25em] text-xs lg:text-sm rounded-2xl hover:bg-white transition-all shadow-[0_0_30px_rgba(200,170,110,0.2)] hover:scale-[1.01] active:scale-95 flex items-center justify-center gap-3 group relative overflow-hidden disabled:opacity-50"
+                className="w-full py-3 bg-white/10 text-lo-beige border border-white/15 font-bold uppercase tracking-[0.2em] text-[11px] rounded-2xl hover:bg-white/20 transition-all active:scale-95 flex items-center justify-center gap-3 group relative overflow-hidden disabled:opacity-50"
               >
                 <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent -translate-x-full group-hover:animate-shine" />
                 {loading ? (
@@ -2777,8 +2789,11 @@ export default function App() {
               </button>
 
               {/* Competitive Training Labs */}
-              <div className="mt-6 pt-5 border-t border-white/10 space-y-3">
-                <div className="flex items-center justify-between">
+              <details className="mt-6 pt-5 border-t border-white/10 space-y-3" id="secondary-labs">
+                <summary className="cursor-pointer text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-lo-silver">
+                  Herramientas secundarias (laboratorios offline)
+                </summary>
+                <div className="flex items-center justify-between mt-3">
                   <span className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-lo-gold">
                     Laboratorios de Entrenamiento Autónomo (100% Offline)
                   </span>
@@ -2835,7 +2850,7 @@ export default function App() {
                     </div>
                   </button>
                 </div>
-              </div>
+              </details>
             </motion.div>
           </div>
         ) : (

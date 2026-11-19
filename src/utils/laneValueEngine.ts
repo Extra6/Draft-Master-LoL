@@ -201,7 +201,10 @@ function getDirectionalRangeShift(
     } else if (bHasGapClose && aHasPeel) {
       // Ranged with peel shuts down melee gap-close (e.g. Quinn vs Renekton)
       shift += rangeDelta * 3.0 + 4.5;
-      adv = `${aProf.championId} possesses superior effective range (${aProf.effectiveRange}) and defensive peel to reliably deny ${bProf.championId}'s gap-close attempts.`;
+      const peelTool = aCap?.crowdControl.hasGrounding ? 'su anclaje (grounding)' : aCap?.crowdControl.createsAntiDashZone ? 'su zona anti-dash' : null;
+      adv = peelTool
+        ? `${aProf.championId} corta el gap-close de ${bProf.championId} con ${peelTool}, que cancela la entrada antes de llegar a rango melee.`
+        : `${aProf.championId} gana espaciado genérico por rango frente al gap-close de ${bProf.championId} (sin herramienta específica de desenganche).`;
     } else if (bHasGapClose && !aHasPeel) {
       // Melee has gap-close on vulnerable ranged
       const bKillThreat = ratingToLevel(bProf.allIn) >= 3 && ratingToLevel(bProf.earlyPower) >= 2 && ratingToLevel(bProf.earlyPower) >= ratingToLevel(aProf.earlyPower);

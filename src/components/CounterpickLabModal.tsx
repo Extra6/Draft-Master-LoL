@@ -261,7 +261,7 @@ export default function CounterpickLabModal({
                             {cand.champion.name}
                           </span>
                           <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-lo-silver">
-                            {cand.viabilityTier}
+                            {cand.counterVerdictLabel ?? cand.viabilityTier}
                           </span>
                         </div>
                         <div className="text-[10px] text-lo-silver/75 truncate">
@@ -298,7 +298,7 @@ export default function CounterpickLabModal({
                           {activeCandidate.champion.name} ({role}) vs {enemyChamp?.name}
                         </h3>
                         <div className="flex flex-wrap gap-2 text-[10px] font-mono text-lo-silver">
-                          <span>Veredicto: {activeCandidate.verdict}</span>
+                          <span>Veredicto: {activeCandidate.counterVerdictLabel ?? activeCandidate.verdict} · {activeCandidate.viabilityTier}</span>
                           <span>·</span>
                           <span>Volatilidad: {activeCandidate.volatility}</span>
                         </div>

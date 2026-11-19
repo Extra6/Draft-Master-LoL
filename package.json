@@ -10,9 +10,10 @@
     "clean": "rm -rf dist dist-server server.js",
     "lint": "tsc --noEmit",
     "test:integrity": "tsx scripts/testRelationshipIntegrity.ts",
+    "test:interactions": "tsx scripts/test_interactions.ts",
     "test:decision": "tsx scripts/test_decision_engine.ts",
     "test:hooks": "tsx scripts/test_app_hooks.tsx",
-    "test": "npm run test:integrity && npm run test:decision && npm run test:hooks",
+    "test": "npm run test:integrity && npm run test:interactions && npm run test:decision && npm run test:hooks",
     "package": "npm run build && pkg dist-server/server.cjs --target node18-win-x64,node18-linux-x64 --out-path dist"
   },
   "pkg": {

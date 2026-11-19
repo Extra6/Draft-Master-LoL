@@ -9,6 +9,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Brain, ChevronDown, ChevronUp, GitCompare, Loader2, Search, ShieldAlert, Target } from 'lucide-react';
 import { Champion, DraftState, Role, Side } from '../types';
+import InteractionsPanel from './InteractionsPanel';
 import { getChampIconUrl } from '../services/lolService';
 import {
   CandidateOutcome,
@@ -294,6 +295,7 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
           {report.warnings.length > 0 && <p className="text-[10px] text-amber-300">{report.warnings.join(' ')}</p>}
         </>
       )}
+      <InteractionsPanel draft={draft} perspective={report?.turn?.side ?? forcedTurn?.side ?? draft.playerSide} />
     </div>
   );
 }
