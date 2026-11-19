@@ -1,0 +1,261 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Competitive Draft Decision Engine — tipos públicos.
+ * Todo el motor es determinista y local (sin red, sin telemetría).
+ */
+
+import type { Champion, DraftState, Role, Side, TurnType } from '../../types';
+import type { TeamStrategicState, WinConditionAssessment } from '../../types/draftEvidence';
+
+export type { Role, Side, TurnType };
+
+export interface DecisionAction {
+  kind: TurnType;
+  side: Side;
+  championId: string;
+  /** Solo para PICK. Rol sobre el que se registra el pick (slot.role). */
+  role?: Role;
+}
+
+export interface ActiveTurn {
+  side: Side;
+  type: TurnType;
+  /** Índice en DRAFT_ORDER (-1 si el turno fue forzado manualmente en modo libre). */
+  index: number;
+  label: string;
+  forced: boolean;
+}
+
+/* ───────────────────────── Estado competitivo unificado ───────────────────────── */
+
+export interface SidePickInfo {
+  championId: string;
+  role: Role;
+  /** false = el rol todavía no fue confirmado (información oculta). */
+  roleConfirmed: boolean;
+  plausibleRoles: Role[];
+  isFlex: boolean;
+}
+
+export interface SideState {
+  side: Side;
+  picks: SidePickInfo[];
+  bans: string[];
+  openRoles: Role[];
+  /** Picks cuyo rol aún no está confirmado. */
+  unknownRoleSlots: string[];
+  /** Picks con más de un rol plausible y rol no confirmado. */
+  flexPicks: { championId: string; plausibleRoles: Role[] }[];
+  strategic: TeamStrategicState;
+  urgentNeeds: string[];
+  deferrableNeeds: string[];
+  threats: string[];
+  winConditions: WinConditionAssessment[];
+}
+
+export type DraftPhase = 'BANS_1' | 'PICKS_1' | 'BANS_2' | 'PICKS_2' | 'COMPLETO';
+
+export interface CompetitiveDraftState {
+  turn: ActiveTurn | null;
+  phase: DraftPhase;
+  /** Turnos pendientes (incluye el activo) en orden cronológico. */
+  remainingTurns: { side: Side; type: TurnType; label: string }[];
+  playerSide: Side;
+  availableIds: string[];
+  unavailableIds: string[];
+  sides: Record<Side, SideState>;
+  /** Información pública conocida / información que todavía no se conoce. */
+  knownInformation: string[];
+  unknownInformation: string[];
+  /** Problemas de legalidad detectados (duplicados, roles repetidos, etc.). */
+  issues: string[];
+  /** Clave canónica del estado (misma clave que usa el caché de búsqueda). */
+  key: string;
+}
+
+/* ───────────────────────── Búsqueda ───────────────────────── */
+
+export interface SearchOptions {
+  /** Profundidad máxima en plies (acción raíz = ply 1). */
+  maxDepth: number;
+  /** Candidatos raíz generados (se podan progresivamente en cada profundidad). */
+  rootCandidates: number;
+  /** Candidatos propios expandidos por ply (índice 0 = ply 2). */
+  beamWidth: number[];
+  /** Respuestas rivales plausibles por ply (índice 0 = primer nodo rival). */
+  rivalBreadth: number[];
+  /** Máximo de evaluaciones de estado (cache-miss) — presupuesto determinista. */
+  evalBudget: number;
+  nodeBudget: number;
+  /** Presupuesto de tiempo opcional. Rompe la reproducibilidad estricta si se activa. */
+  timeLimitMs?: number;
+  /** Margen de poda de candidatos raíz poco prometedores entre profundidades. */
+  pruneMargin: number;
+  /** Cuántos candidatos reciben análisis profundo de respuestas rivales. */
+  explainTop: number;
+  /** Fuerza el turno (modo libre / sandbox). */
+  forcedTurn?: { side: Side; type: TurnType };
+  /** Restringe los roles considerados al generar picks. */
+  onlyRoles?: Role[];
+  /** Restringe los candidatos raíz a estos campeones (comparación directa; quedan fijados, sin poda). */
+  restrictChampions?: string[];
+  /** Acciones que deben evaluarse sí o sí (p. ej. la decisión real en un análisis contrafactual). */
+  includeActions?: DecisionAction[];
+}
+
+export type SearchPresetId = 'RAPIDO' | 'EQUILIBRADO' | 'PROFUNDO';
+
+export type BudgetStop = 'NINGUNO' | 'EVALUACIONES' | 'NODOS' | 'TIEMPO';
+
+export interface SearchCoverage {
+  requestedDepth: number;
+  completedDepth: number;
+  /** Acciones legales en la raíz (antes de generar candidatos). */
+  legalActions: number;
+  candidatesGenerated: number;
+  /** Candidatos buscados a la profundidad completada más alta. */
+  candidatesSearchedAtMaxDepth: number;
+  nodesVisited: number;
+  evaluations: number;
+  cacheHits: number;
+  transpositionHits: number;
+  prunedAlphaBeta: number;
+  prunedByBeam: number;
+  budgetStop: BudgetStop;
+  /** (búsquedas raíz completadas) / (búsquedas raíz planificadas), 0-100. */
+  coveragePct: number;
+  /** Siempre false: la búsqueda es selectiva, nunca exhaustiva. */
+  exhaustive: false;
+  elapsedMs: number;
+  /** Texto honesto para la UI. */
+  summary: string;
+  rivalLinesPartial: boolean;
+}
+
+/* ───────────────────────── Resultados ───────────────────────── */
+
+export interface RivalReplyLine {
+  action: DecisionAction;
+  championName: string;
+  probability: number;
+  kind: 'MEJOR_RESPUESTA_PLAUSIBLE' | 'ESTRATEGICA_PROBABLE' | 'DENEGACION' | 'ALTERNATIVA';
+  /** Valor (para nuestro lado) del estado resultante tras la mejor continuación propia. */
+  valueForUs: number;
+  rationale: string;
+}
+
+export interface MarginalImpact {
+  /** Cambio medido sobre el valor realizado (picks ya fijados). */
+  deltaLane: number;
+  deltaComp: number;
+  deltaOverall: number;
+  resolvedNeeds: string[];
+  remainingNeeds: string[];
+  createdNeeds: string[];
+  winConditionShifts: string[];
+  /** Solo bans: cuánto pierde el rival / nosotros en opciones disponibles. */
+  denialValue?: number;
+  selfLoss?: number;
+  banClassification?: string;
+  similarAlternatives?: string[];
+}
+
+export type CandidateClass = 'SUPERIOR' | 'EQUIVALENTE' | 'ALTERNATIVA' | 'DOMINADA';
+
+export interface CandidateOutcome {
+  action: DecisionAction;
+  championName: string;
+  rank: number;
+  classification: CandidateClass;
+  dominatedBy?: string;
+  /** Valor robusto: peor respuesta rival plausible dentro del alcance buscado. */
+  searchValue: number;
+  /** Valor esperado según el modelo de respuesta rival (primer nodo rival). */
+  expectedValue: number;
+  /** Valor tras evaluar solo el estado inmediato (sin lookahead). */
+  immediateValue: number;
+  laneValue: number;
+  compositionValue: number;
+  overallValue: number;
+  searchedDepth: number;
+  prunedEarly: boolean;
+  principalVariation: { action: DecisionAction; championName: string }[];
+  rivalResponses: RivalReplyLine[];
+  marginal: MarginalImpact;
+  /** Probabilidad (modelo) de que el rival se lleve este campeón antes de nuestro próximo turno si esperamos. */
+  lossRiskIfWaiting: number;
+  explanation: {
+    main: string;
+    advantage: string;
+    risk: string;
+    whenToChoose: string;
+    pros: string[];
+    cons: string[];
+  };
+}
+
+export interface ConfidenceInfo {
+  value: number; // 0-100, independiente del puntaje
+  label: 'ALTA' | 'MEDIA' | 'BAJA';
+  reasons: string[];
+}
+
+export interface FutureConsequences {
+  plausibleRivalResponses: RivalReplyLine[];
+  picksAtRisk: { championId: string; championName: string; probability: number }[];
+  openNeedsAfter: string[];
+  winConditionsEnabled: string[];
+  waitingRisk: string;
+  hiddenInfoScenarios: string[];
+}
+
+export interface DecisionReport {
+  state: CompetitiveDraftState;
+  turn: ActiveTurn | null;
+  perspective: Side;
+  best: CandidateOutcome | null;
+  alternatives: CandidateOutcome[];
+  all: CandidateOutcome[];
+  consequences: FutureConsequences | null;
+  confidence: ConfidenceInfo;
+  coverage: SearchCoverage;
+  options: SearchOptions;
+  /** Evaluación del estado actual antes de decidir (valor realizado del lado en perspectiva). */
+  currentValue: { lane: number; composition: number; overall: number };
+  warnings: string[];
+}
+
+export interface ComparisonReport {
+  report: DecisionReport;
+  compared: CandidateOutcome[];
+  verdict: string;
+  differences: string[];
+}
+
+export interface CounterfactualReport {
+  turnIndex: number;
+  turnLabel: string;
+  side: Side;
+  kind: TurnType;
+  /** Tablero reconstruido sin información futura. */
+  boardAtTurn: DraftState;
+  actual: CandidateOutcome | null;
+  engineBest: CandidateOutcome | null;
+  /** Diferencia de valor robusto (mejor − real). */
+  valueGap: number;
+  verdict: 'DECISION_OPTIMA' | 'EQUIVALENTE' | 'MEJORABLE' | 'COSTOSA' | 'NO_EVALUABLE';
+  whatWouldHaveChanged: string[];
+  opportunitiesLost: string[];
+  threatsRivalCanUse: string[];
+  optionsLeftOpen: string[];
+  futureDecisionsImproved: string[];
+  winConditionShifts: string[];
+  coverage: SearchCoverage | null;
+  informationNote: string;
+}
+
+export interface SearchContextRoster {
+  roster: Champion[];
+}

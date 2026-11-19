@@ -38,6 +38,8 @@ import { calculateLaneValue } from '../utils/laneValueEngine';
 import { calculateDeterministicBlindPickLaneValue } from '../utils/draftEvidenceBuilder';
 import { getChampionCapabilities } from '../utils/championCapabilities';
 
+import CounterfactualPanel from './CounterfactualPanel';
+
 interface DraftReplayModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -349,6 +351,10 @@ export default function DraftReplayModal({
               </div>
             </div>
           </div>
+
+          {draft && actedChampion && (
+            <CounterfactualPanel draft={draft} turnIndex={clampedStep} champions={allChampions} />
+          )}
 
           {/* Turn Action Analysis */}
           {actedChampion && (

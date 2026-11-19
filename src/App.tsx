@@ -84,6 +84,8 @@ import { SynergyMatchupVisualizer } from "./components/SynergyMatchupVisualizer"
 import { evaluateChampionRelation } from "./utils/relationshipEngine";
 import DecisionInsightCard from "./components/DecisionInsightCard";
 import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/StrategicDraftHud";
+import DecisionCenter from "./components/DecisionCenter";
+import { buildCompetitiveState } from "./engines/decision";
 import {
   computePickEvolutionDelta,
   computeTeamStrategicState,
@@ -2181,25 +2183,13 @@ export default function App() {
   const isPickType = previewTurnType === "PICK";
 
   // Live unified 5v5 Strategic State (computed deterministically from current board)
-  const liveBlueStrategicState = useMemo(() => {
-    if (!draft) return null;
-    return computeTeamStrategicState({
-      allyTeam: extractSideParticipants(draft, "BLUE"),
-      enemyTeam: extractSideParticipants(draft, "RED"),
-      side: "BLUE",
-      roster: champions,
-    });
-  }, [draft, champions]);
-
-  const liveRedStrategicState = useMemo(() => {
-    if (!draft) return null;
-    return computeTeamStrategicState({
-      allyTeam: extractSideParticipants(draft, "RED"),
-      enemyTeam: extractSideParticipants(draft, "BLUE"),
-      side: "RED",
-      roster: champions,
-    });
-  }, [draft, champions]);
+  // Estado competitivo unificado: única fuente para HUD, Decision Center y motor de búsqueda.
+  const competitiveState = useMemo(
+    () => (draft ? buildCompetitiveState(draft, champions) : null),
+    [draft, champions],
+  );
+  const liveBlueStrategicState = competitiveState?.sides.BLUE.strategic ?? null;
+  const liveRedStrategicState = competitiveState?.sides.RED.strategic ?? null;
 
   // Automatic per-pick evolution & counterfactual delta tracker (both User and AI picks)
   useEffect(() => {
@@ -4042,6 +4032,18 @@ export default function App() {
                         redState={liveRedStrategicState}
                         playerSide={draft?.playerSide || "BLUE"}
                         lastEvolution={lastPickEvolution}
+                      />
+                    )}
+
+                    {/* Competitive Draft Decision Engine */}
+                    {draft && !isDraftComplete && (isPlayerTurn || (isBuilderMode && activeSlot)) && (
+                      <DecisionCenter
+                        draft={draft}
+                        champions={champions}
+                        autoRun={Boolean(isPlayerTurn) && !isBuilderMode}
+                        forcedTurn={isBuilderMode && activeSlot ? { side: activeSlot.side, type: activeSlot.type } : null}
+                        onlyRole={isBuilderMode && activeSlot?.type === "PICK" ? activeSlot.role : null}
+                        onSelectChampion={(c) => setPreviewChamp(c)}
                       />
                     )}
 

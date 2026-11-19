@@ -10,6 +10,7 @@
     "clean": "rm -rf dist dist-server server.js",
     "lint": "tsc --noEmit",
     "test:integrity": "tsx scripts/testRelationshipIntegrity.ts",
+    "test:decision": "tsx scripts/test_decision_engine.ts",
     "package": "npm run build && pkg dist-server/server.cjs --target node18-win-x64,node18-linux-x64 --out-path dist"
   },
   "pkg": {
