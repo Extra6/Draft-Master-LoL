@@ -1,6 +1,14 @@
 import { ALL_173_ABILITY_PROFILES } from '../../utils/abilityProfilesData';
 import type { AbilityEffectProfile, StateApplication } from '../../utils/abilityEffectProfiles';
-import type { AbilityKey, AbilityModel } from './types';
+import DD from '../../data/ddragonAbilityFacts.json';
+import type { AbilityKey, AbilityModel, ModelFact, FactConfidence } from './types';
+
+interface DdFact { prop: string; value: string; method: string; confidence: FactConfidence; evidence: string; condition?: string }
+interface DdAbility { slot: string; name: string; ref: string; description: string; facts: DdFact[] }
+interface DdChampion { abilities: DdAbility[] }
+const DD_DATA = DD as unknown as { version: string; champions: Record<string, DdChampion> };
+export const DATA_DRAGON_VERSION = DD_DATA.version;
+const DD_BY_NORM = new Map(Object.entries(DD_DATA.champions).map(([id, c]) => [id.toLowerCase().replace(/[^a-z0-9]/g, ''), c]));
 
 const HARD_CC = new Set(['STUN', 'ROOT', 'SUPPRESSION', 'KNOCKUP', 'POLYMORPH', 'FEAR', 'CHARM', 'TAUNT', 'SLEEP']);
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -19,9 +27,6 @@ const CURATED: Record<string, Curated> = {
     note: 'Requiere completar el lanzamiento; la dirección la decide Briar al apuntar.' },
   'poppy:E': { name: 'Heroic Charge', delivery: 'POINT_CLICK', selfDash: true,
     displacement: { kind: 'PUSH', direction: 'AWAY_FROM_SOURCE', sourceDashesToTarget: true, distance: 'SHORT', wallStun: true } },
-  'poppy:W': { name: 'Steadfast Presence', delivery: 'SELF',
-    zone: { shape: 'AREA', durationSeconds: 2, interruptsEnemyDashes: true },
-    note: 'Intercepta dashes enemigos dentro del área; no aplica aturdimiento.' },
   'anivia:W': { name: 'Crystallize', delivery: 'GROUND_AREA', zone: { shape: 'LINE_WALL', actsAsTerrain: true, durationSeconds: 5 } },
   'anivia:R': { name: 'Glacial Storm', delivery: 'GROUND_AREA',
     zone: { shape: 'AREA', slows: true, damages: true, durationSeconds: 5 },
@@ -57,7 +62,7 @@ function fromProfile(p: AbilityEffectProfile): AbilityModel[] {
   const get = (k: AbilityKey, name: string): AbilityModel => {
     let m = map.get(k);
     if (!m) {
-      m = { championId: id, key: k, name, layer: 'INFERENCIA_MECANICA', hardCc: [], appliesKnockup: false, aoe: false, reliable: false };
+      m = { championId: id, key: k, name, layer: 'INFERENCIA_MECANICA', hardCc: [], appliesKnockup: false, aoe: false, reliable: false, facts: [] };
       map.set(k, m);
     }
     return m;
@@ -97,7 +102,7 @@ function fromProfile(p: AbilityEffectProfile): AbilityModel[] {
   }
   if (p.antiDash) {
     const m = get(p.antiDash.abilityKey, p.antiDash.abilityName);
-    m.zone = { ...(m.zone ?? { shape: 'AREA' }), interruptsEnemyDashes: p.antiDash.blocksDashes };
+    m.zone = { ...(m.zone ?? { shape: 'AREA' }), interceptsDashes: p.antiDash.blocksDashes };
   }
   return [...map.values()];
 }
@@ -109,16 +114,20 @@ function build(): Map<string, AbilityModel[]> {
   for (const p of Object.values(ALL_173_ABILITY_PROFILES)) {
     const id = norm(p.championId);
     const models = fromProfile(p);
+    for (const m of models) for (const st of profileStates(p, m.key)) m.facts.push({ prop: 'STATUS', value: st, source: 'PERFIL_MECANICO', version: 'local', ref: `abilityProfilesData#${id}.${m.key}`, method: 'PERFIL_EXISTENTE', confidence: 'MEDIA', validation: 'UNA_FUENTE' });
+    overlayDataDragon(id, models);
     // Aplicar anotaciones explícitas sobre/además de lo derivado
     for (const [ck, cv] of Object.entries(CURATED)) {
       const [cid, key] = ck.split(':');
       if (cid !== id) continue;
       let m = models.find(x => x.key === key);
       if (!m) {
-        m = { championId: id, key: key as AbilityKey, name: cv.name ?? key, layer: 'MECANICA_CONFIRMADA', hardCc: [], appliesKnockup: false, aoe: false, reliable: false };
+        m = { championId: id, key: key as AbilityKey, name: cv.name ?? key, layer: 'MECANICA_CONFIRMADA', hardCc: [], appliesKnockup: false, aoe: false, reliable: false, facts: [] };
         models.push(m);
       }
-      Object.assign(m, { ...cv, layer: 'MECANICA_CONFIRMADA' as const, name: cv.name ?? m.name });
+      const keepFacts = m.facts;
+      Object.assign(m, { ...cv, layer: 'MECANICA_CONFIRMADA' as const, name: cv.name ?? m.name, facts: keepFacts });
+      for (const prop of ['displacement', 'zone', 'ccGuard', 'selfDash', 'delivery'] as const) if ((cv as any)[prop] !== undefined) m.facts.push({ prop: prop.toUpperCase(), value: JSON.stringify((cv as any)[prop]), source: 'ENRIQUECIMIENTO_MANUAL', version: DATA_DRAGON_VERSION, ref: `abilityModels.ts#CURATED[${ck}]`, method: 'ANOTACION_POR_HABILIDAD', confidence: 'MEDIA', validation: 'NO_VERIFICADO' });
       if (cv.displacement && m.displacement && cv.displacement !== m.displacement) m.displacement = { ...cv.displacement };
     }
     out.set(id, models);
@@ -129,4 +138,52 @@ function build(): Map<string, AbilityModel[]> {
 export function getAbilityModels(championId: string): AbilityModel[] {
   cache ??= build();
   return cache.get(norm(championId)) ?? [];
+}
+
+function profileStates(p: AbilityEffectProfile, key: AbilityKey): string[] {
+  return [...new Set(p.appliesStates.filter(a => a.abilityKey === key).map(a => String(a.state)))];
+}
+
+/** Superpone hechos de Data Dragon sobre el modelo: reglas generales, sin nombres de campeón. */
+function overlayDataDragon(id: string, models: AbilityModel[]) {
+  const dd = DD_BY_NORM.get(id);
+  if (!dd) return;
+  for (const ab of dd.abilities) {
+    if (ab.slot === 'P') continue;
+    const key = ab.slot as AbilityKey;
+    let m = models.find(x => x.key === key);
+    if (!m) {
+      m = { championId: id, key, name: ab.name, layer: 'INFERENCIA_MECANICA', hardCc: [], appliesKnockup: false, aoe: false, reliable: false, facts: [] };
+      models.push(m);
+    }
+    m.official = { spellName: ab.name, description: ab.description, ref: ab.ref, version: DATA_DRAGON_VERSION };
+    const profileHas = new Set(m.facts.filter(f => f.source === 'PERFIL_MECANICO' && f.prop === 'STATUS').map(f => f.value));
+    for (const f of ab.facts) {
+      const base = { prop: f.prop, value: f.value, source: 'DATA_DRAGON' as const, version: DATA_DRAGON_VERSION, ref: ab.ref, method: f.method, confidence: f.confidence, condition: f.condition };
+      const validation = f.prop === 'STATUS' && !f.condition && profileHas.has(f.value) ? 'CONFIRMADO_POR_DOS_FUENTES' as const : 'UNA_FUENTE' as const;
+      m.facts.push({ ...base, validation });
+      if (f.prop === 'STATUS' && f.condition === 'INTERCEPTA_DASH') {
+        m.zone = { ...(m.zone ?? { shape: 'AREA' as const }), interceptsDashes: true, onIntercept: [...new Set([...(m.zone?.onIntercept ?? []), `STATUS:${f.value}`])] };
+      } else if (f.prop === 'DAMAGE' && f.condition === 'INTERCEPTA_DASH') {
+        m.zone = { ...(m.zone ?? { shape: 'AREA' as const }), interceptsDashes: true, onIntercept: [...new Set([...(m.zone?.onIntercept ?? []), `DAMAGE:${f.value}`])] };
+      } else if (f.prop === 'STATUS' && !f.condition) {
+        if (HARD_CC.has(f.value) && !m.hardCc.includes(f.value)) m.hardCc.push(f.value);
+        if (f.value === 'KNOCKUP') m.appliesKnockup = true;
+        if (f.value === 'DISPLACEMENT' && !m.displacement) m.displacement = { kind: 'PUSH', direction: 'UNKNOWN', distance: 'UNKNOWN' };
+        if (f.value === 'SLOW' && m.zone) m.zone.slows = true;
+      } else if (f.prop === 'INTERCEPTS_DASHES') {
+        m.zone = { ...(m.zone ?? { shape: 'AREA' as const }), interceptsDashes: true };
+      } else if (f.prop === 'DASHES_SELF' && m.selfDash === undefined) {
+        m.selfDash = true;
+      } else if (f.prop === 'UNTARGETABLE') m.untargetable = true;
+      else if (f.prop === 'UNSTOPPABLE' && !m.ccGuard) m.ccGuard = { mode: 'UNSTOPPABLE' };
+      else if (f.prop === 'SPELL_SHIELD' && !m.ccGuard) m.ccGuard = { mode: 'SPELL_SHIELD' };
+      else if (f.prop === 'COLLISION_STUN' && m.displacement) m.displacement.wallStun = true;
+    }
+  }
+}
+
+/** Hechos de un modelo para un conjunto de propiedades (procedencia verificable). */
+export function factsOf(m: AbilityModel, props: string[]): ModelFact[] {
+  return m.facts.filter(f => props.includes(f.prop));
 }

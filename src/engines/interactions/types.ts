@@ -39,8 +39,10 @@ export interface ZoneSpec {
   actsAsTerrain?: boolean;
   slows?: boolean;
   damages?: boolean;
-  /** Interrumpe dashes enemigos que ocurren dentro */
-  interruptsEnemyDashes?: boolean;
+  /** Intercepta/interrumpe dashes enemigos que ocurren dentro */
+  interceptsDashes?: boolean;
+  /** Efectos que la fuente atribuye al intento interceptado (solo los que los datos demuestran) */
+  onIntercept?: string[];
 }
 
 export interface CcGuardSpec {
@@ -48,6 +50,21 @@ export interface CcGuardSpec {
   windowSeconds?: number;
   /** Devuelve el control bloqueado a la fuente */
   returnsStunToSource?: boolean;
+}
+
+export type FactConfidence = 'ALTA' | 'MEDIA' | 'BAJA';
+export type FactValidation = 'CONFIRMADO_POR_DOS_FUENTES' | 'UNA_FUENTE' | 'NO_VERIFICADO';
+/** Propiedad mecánica con procedencia completa. */
+export interface ModelFact {
+  prop: string;
+  value: string;
+  source: 'DATA_DRAGON' | 'PERFIL_MECANICO' | 'ENRIQUECIMIENTO_MANUAL' | 'COMMUNITY_DRAGON';
+  version: string;
+  ref: string;
+  method: string;
+  confidence: FactConfidence;
+  validation: FactValidation;
+  condition?: string;
 }
 
 export interface AbilityModel {
@@ -67,7 +84,12 @@ export interface AbilityModel {
   ccGuard?: CcGuardSpec;
   /** Estados que necesita en el objetivo para activarse (p.ej. AIRBORNE) */
   requiresTargetState?: string[];
+  untargetable?: boolean;
   note?: string;
+  /** Procedencia de cada propiedad usada por el modelo */
+  facts: ModelFact[];
+  /** Datos oficiales de origen */
+  official?: { spellName: string; description: string; ref: string; version: string };
 }
 
 export interface Executability {
@@ -94,6 +116,9 @@ export interface CausalInteraction {
   window?: string;
   responses: string[];
   executability?: Executability;
+  /** Hechos (con procedencia) que sostienen la conclusión */
+  sources: ModelFact[];
+  limitations: string[];
   difficulty: 1 | 2 | 3;
   importance: 1 | 2 | 3;
   weight: number;

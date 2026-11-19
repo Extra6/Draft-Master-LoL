@@ -69,7 +69,6 @@ import {
   handleDebate,
   analyzeComposition,
   simulateAiTurn as simulateAiTurnService,
-  getBuilderRecommendations,
   generateDraftLearningSummary,
   isAutonomousOfflineMode,
   setAutonomousOfflineMode,
@@ -84,6 +83,9 @@ import { SynergyMatchupVisualizer } from "./components/SynergyMatchupVisualizer"
 import { evaluateChampionRelation } from "./utils/relationshipEngine";
 import DecisionInsightCard from "./components/DecisionInsightCard";
 import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/StrategicDraftHud";
+import { recommendDecisionAsync, decisionToBuilderRecommendations } from "./engines/decision";
+import { DATA_DRAGON_VERSION } from "./engines/interactions/abilityModels";
+import { getActivePatchVersionSync } from "./services/lolService";
 import DecisionCenter from "./components/DecisionCenter";
 import { buildCompetitiveState } from "./engines/decision";
 import {
@@ -784,30 +786,19 @@ export default function App() {
     isAiThinking,
   ]);
 
+  /** Única fuente de recomendaciones: el Decision Engine (local, determinista, sin red). */
   async function fetchRecommendations() {
     if (!draft || !activeSlot || isAiThinking) return;
     setFetchingRecommendations(true);
     try {
-      const result = await getBuilderRecommendations(
-        draft,
-        activeSlot.type === "PICK" ? activeSlot.role : "BAN",
-        champions,
-        userSettings,
-        activeSlot.side,
-        scenario ? {
-          goal: scenario.goal,
-          targetRole: scenario.targetRole,
-          targetEnemyChampionId: scenario.targetEnemyChampionId,
-          targetEnemyRole: scenario.targetEnemyRole,
-        } : undefined
-      );
-      if (result && Array.isArray(result.recommendations)) {
-        setBuilderRecommendations(result.recommendations);
-      } else {
-        setBuilderRecommendations([]);
-      }
+      const report = await recommendDecisionAsync(draft, champions, {
+        preset: "EQUILIBRADO",
+        forcedTurn: { side: activeSlot.side, type: activeSlot.type },
+        onlyRoles: activeSlot.type === "PICK" ? [activeSlot.role] : undefined,
+      });
+      setBuilderRecommendations(decisionToBuilderRecommendations(report));
     } catch (err) {
-      console.error("Failed to fetch builder recommendations:", err);
+      console.error("Decision engine failed:", err);
       setBuilderRecommendations([]);
     } finally {
       setFetchingRecommendations(false);
@@ -2291,7 +2282,7 @@ export default function App() {
                 Draftmaster
               </div>
               <div className="text-[7px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold">
-                Motor Autónomo · 16.19.1
+                Motor Autónomo · Datos {DATA_DRAGON_VERSION}{getActivePatchVersionSync() !== DATA_DRAGON_VERSION ? ` · imágenes ${getActivePatchVersionSync()}` : ""}
               </div>
             </div>
           </div>

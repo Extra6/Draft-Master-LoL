@@ -1,19 +1,28 @@
-import { getAbilityModels } from './abilityModels';
-import type { AbilityModel, CausalInteraction, InteractionScan, InteractionTier } from './types';
+import { getAbilityModels, factsOf } from './abilityModels';
+import type { AbilityModel, CausalInteraction, InteractionScan, InteractionTier, ModelFact } from './types';
 
 const TIER_WEIGHT: Record<InteractionTier, number> = { 1: 1, 2: 0.6, 3: 0.25, 4: 0.05, 5: 0 };
 const nm = (m: AbilityModel) => `${m.name} (${m.key})`;
 
-function mk(
-  rel: 'ALLY' | 'ENEMY',
-  a: AbilityModel,
-  b: AbilityModel,
-  p: Omit<CausalInteraction, 'id' | 'relation' | 'championA' | 'abilityA' | 'championB' | 'abilityB' | 'weight' | 'layer'>,
-): CausalInteraction {
+type Draft = Omit<CausalInteraction, 'id' | 'relation' | 'championA' | 'abilityA' | 'championB' | 'abilityB' | 'weight' | 'layer' | 'sources' | 'limitations'>;
+
+function mk(rel: 'ALLY' | 'ENEMY', a: AbilityModel, b: AbilityModel, p: Draft, relied: ModelFact[] = []): CausalInteraction {
+  // Una conclusión no puede ser más fuerte que su evidencia más débil: texto léxico de baja confianza → situacional como máximo.
+  const weak = relied.filter(f => f.confidence === 'BAJA');
+  let tier = p.tier;
+  const limitations: string[] = [];
+  if (weak.length && tier < 3) { tier = 3; }
+  for (const f of weak) limitations.push(`${f.prop} proviene de un patrón léxico de la descripción (confianza baja)`);
+  for (const f of relied.filter(x => x.validation === 'NO_VERIFICADO' && x.source === 'ENRIQUECIMIENTO_MANUAL')) limitations.push(`${f.prop} es anotación manual sin verificación cruzada`);
+  if (tier === 4) limitations.push('Evidencia incompleta: no demuestra la interacción ni la descarta');
+  if (tier === 3) limitations.push('Depende del contexto de la partida');
   const ease = 1 / Math.sqrt(p.difficulty);
-  const weight = +(TIER_WEIGHT[p.tier] * (p.importance / 3) * ease).toFixed(3);
+  const weight = +(TIER_WEIGHT[tier] * (p.importance / 3) * ease).toFixed(3);
   const layer = a.layer === 'MECANICA_CONFIRMADA' && b.layer === 'MECANICA_CONFIRMADA' ? 'MECANICA_CONFIRMADA' : 'INFERENCIA_MECANICA';
-  return { id: `${rel}:${a.championId}${a.key}>${b.championId}${b.key}:${p.kind}`, relation: rel, championA: a.championId, abilityA: nm(a), championB: b.championId, abilityB: nm(b), weight, layer, ...p };
+  const sources = [...relied, ...factsOf(a, ['STATUS', 'INTERCEPTS_DASHES']).filter(f => !f.condition || p.kind === 'INTERRUPCION_DE_DASH'), ...factsOf(b, ['DASHES_SELF'])]
+    .filter((f, i, arr) => arr.findIndex(x => x.prop === f.prop && x.value === f.value && x.ref === f.ref && x.condition === f.condition) === i)
+    .slice(0, 8);
+  return { id: `${rel}:${a.championId}${a.key}>${b.championId}${b.key}:${p.kind}`, relation: rel, championA: a.championId, abilityA: nm(a), championB: b.championId, abilityB: nm(b), weight, layer, ...p, tier, sources, limitations };
 }
 
 /** Reglas genéricas sobre primitivas. A es la habilidad "causa" y B la que recibe/aporta el contexto. */
@@ -92,15 +101,18 @@ function allyRules(a: AbilityModel, b: AbilityModel, out: CausalInteraction[], r
 
 function enemyRules(a: AbilityModel, b: AbilityModel, out: CausalInteraction[], rej: CausalInteraction[]) {
   // a pertenece a quien responde; b es la habilidad rival
-  // E1: zona que intercepta dashes contra habilidades con dash propio
-  if (a.zone?.interruptsEnemyDashes && b.selfDash) {
-    out.push(mk('ENEMY', a, b, { tier: 2, kind: 'INTERRUPCION_DE_DASH', difficulty: 1, importance: 2,
-      headline: `${nm(a)} interrumpe ${nm(b)} si el dash ocurre dentro de su área`,
-      chain: [`${nm(b)} requiere desplazar a su dueño`, `${nm(a)} intercepta dashes dentro del área`, 'El dash se interrumpe (no se atribuye aturdimiento)'],
-      preconditions: ['El dash debe iniciarse dentro del área activa', `${nm(a)} debe estar disponible`],
-      window: `Mientras ${nm(a)} esté activo`,
-      responses: ['Iniciar el dash desde fuera del área', 'Forzar a gastar la habilidad antes'],
-      executability: { success: 'Condicionado a posición', trajectory: 'No aplica', collision: 'No aplica', immunity: 'No depende de inmunidad a CC', avoidability: 'Evitable respetando el área' } }));
+  // E1: zona que intercepta desplazamientos propios (dash) del rival
+  if (a.zone?.interceptsDashes && b.selfDash) {
+    const effects = a.zone.onIntercept ?? [];
+    const effTxt = effects.length ? `; según los datos oficiales, el intento interceptado produce: ${effects.map(e => e.replace('STATUS:', '').replace('DAMAGE:', 'daño ').toLowerCase()).join(', ')}` : '; los datos no especifican efectos adicionales';
+    out.push(mk('ENEMY', a, b, { tier: 2, kind: 'INTERCEPTACION_DE_DESPLAZAMIENTO', difficulty: 1, importance: 2,
+      headline: `${nm(a)} puede interceptar ${nm(b)} si el desplazamiento ocurre dentro de su zona${effTxt}`,
+      chain: [`${nm(b)} mueve a su dueño (dash)`, `${nm(a)} proyecta una zona que detiene dashes enemigos`, 'El desplazamiento se interrumpe', ...effects.map(e => `Efecto atribuido al intento interceptado: ${e}`)],
+      preconditions: ['El dash debe iniciarse o atravesar la zona mientras está activa', `${nm(a)} debe estar disponible`, 'Los efectos solo aplican si el dash es realmente detenido'],
+      window: `Mientras la zona de ${nm(a)} esté activa`,
+      responses: ['Iniciar el dash desde fuera de la zona o esperar a que expire', 'Forzar a gastar la habilidad antes', 'Usar movilidad no catalogada como dash si existe'],
+      executability: { success: 'Condicionado a posición y a que el dash entre en la zona', trajectory: 'El dash debe atravesar la zona', collision: 'No aplica', immunity: 'Las inmunidades a control no están demostradas como protección frente a esta interrupción: sin datos', avoidability: 'Evitable respetando el área' } },
+      [...factsOf(a, ['INTERCEPTS_DASHES', 'STATUS', 'DAMAGE']), ...factsOf(b, ['DASHES_SELF'])]));
   }
   // E2: perímetro que aturde al cruzar contra dash que cruza el borde
   if (a.zone?.crossingStun && b.selfDash) {

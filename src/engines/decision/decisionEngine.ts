@@ -11,6 +11,7 @@
  * Mantiene separados Lane Value, Composition Value, Overall Value, Confidence y Search Coverage.
  */
 
+import { scanBoardInteractions } from '../interactions';
 import {
   Champion,
   DraftState,
@@ -299,6 +300,20 @@ function explain(
   } else {
     evidence.push(`Efecto del ban en el potencial restante: rival −${fmt(m.denialValue || 0)}, propio −${fmt(m.selfLoss || 0)} (simulación del orden de picks restante).`);
     if (m.banClassification) evidence.push(`Evidencia contextual del motor de bans: ${m.banClassification}.`);
+  }
+  if (a.kind === 'PICK') {
+    // Evidencia mecánica del motor causal con el estado COMPLETO del tablero; filtro de relevancia: solo nivel 1-2 o peso ≥ 0.2.
+    const mine = filledPicks(draft, a.side).map(p => p.championId!).filter(Boolean);
+    const theirs = filledPicks(draft, a.side === 'BLUE' ? 'RED' : 'BLUE').map(p => p.championId!).filter(Boolean);
+    const cid = a.championId.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const scan = scanBoardInteractions([...mine.filter(x => x.toLowerCase() !== a.championId.toLowerCase()), a.championId], theirs, { max: 12 });
+    const rel = scan.relevant.filter(i => (i.championA === cid || i.championB === cid) && (i.tier <= 2 || i.weight >= 0.2)).slice(0, 2);
+    for (const i of rel) {
+      const tag = `[nivel ${i.tier}${i.layer === 'MECANICA_CONFIRMADA' ? '' : ', inferido'}]`;
+      evidence.push(`Mecánica ${tag}: ${i.headline}. Requiere: ${i.preconditions[0] ?? 'ver detalle'}.`);
+      if (i.relation === 'ALLY' || i.championA === cid) pros.push(`${i.kind.toLowerCase().replace(/_/g, ' ')} (${i.headline.split(' ').slice(0, 6).join(' ')}…)`);
+      else cons.push(`Expuesto a: ${i.headline.split(' ').slice(0, 8).join(' ')}…`);
+    }
   }
   evidence.push('Los matchups dependen del rol, la línea y la composición de este estado; no se asumen counters universales.');
   return { main, advantage, risk, whenToChoose, pros: pros.slice(0, 4), cons: cons.slice(0, 4), evidence };

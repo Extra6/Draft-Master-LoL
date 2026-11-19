@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { evaluatePair, scanBoardInteractions } from '../src/engines/interactions';
 import { findCounterpicksDeterministic } from '../src/engines/autonomousDraftEngine';
 import { isGenericAdvantage } from '../src/engines/counterpickVerdict';
@@ -27,8 +28,8 @@ ok('Malphite R + Yasuo R: habilitación directa nivel 1', () => {
   assert.equal(tiers('malphite', 'yasuo', 'ALLY').find(i => i.kind === 'HABILITACION_AEREA')?.tier, 1);
 });
 ok('Poppy W interrumpe dash, no aturde; Poppy E aturde por terreno/borde', () => {
-  const w = tiers('poppy', 'alistar', 'ENEMY').find(i => i.kind === 'INTERRUPCION_DE_DASH');
-  assert.ok(w && !/aturd/i.test(w.headline) && w.chain.some(c => /no se atribuye aturdimiento/.test(c)));
+  const w = tiers('poppy', 'alistar', 'ENEMY').find(i => i.kind === 'INTERCEPTACION_DE_DESPLAZAMIENTO');
+  assert.ok(w && !/aturd/i.test(w.headline) && !w.chain.join(' ').includes('STUN'));
   assert.ok(tiers('poppy', 'anivia', 'ALLY').some(i => i.abilityA.includes('Heroic Charge') && i.kind === 'ESTAMPA_EN_TERRENO'));
   assert.ok(!tiers('poppy', 'veigar', 'ALLY').some(i => i.abilityA.includes('Steadfast')));
 });
@@ -50,5 +51,23 @@ ok('Counterpicks TOP vs Aatrox: sin counters solo por rango ni frases genéricas
     assert.ok(![...c.advantages, c.matchupExplanation].some(isGenericAdvantage), c.champion.id);
     assert.ok(![...c.advantages, c.matchupExplanation].some(t => /Possesses superior effective range/i.test(t)));
   }
+});
+ok('Poppy W: intercepta dash con efectos SOLO los que dice Data Dragon (grounded, slow, daño); sin stun', () => {
+  const x = tiers('poppy', 'alistar', 'ENEMY').find(i => i.kind === 'INTERCEPTACION_DE_DESPLAZAMIENTO')!;
+  assert.ok(x);
+  const t = x.chain.join(' ');
+  assert.ok(/GROUND/.test(t) && /SLOW/.test(t) && /DAMAGE:MAGIC/.test(t) && !/STUN/.test(t));
+  assert.ok(x.sources.some(f => f.source === 'DATA_DRAGON' && f.version === '16.23.1' && f.ref.includes('Poppy.json#spells[1]')));
+});
+ok('Reglas generales: ni deriver ni extractor mencionan campeones', () => {
+
+  const ids = ['poppy', 'veigar', 'alistar', 'fiora', 'yasuo', 'malphite', 'briar', 'anivia'];
+  for (const f of ['src/engines/interactions/deriver.ts', 'src/engines/knowledge/textFacts.ts']) {
+    const src = fs.readFileSync(f, 'utf8').toLowerCase();
+    for (const id of ids) assert.ok(!src.includes(id), `${f} menciona ${id}`);
+  }
+});
+ok('Un dash de baja confianza léxica no genera conclusión nivel 1-2', () => {
+  for (const i of tiers('poppy', 'fiora', 'ENEMY')) assert.ok(i.tier >= 3);
 });
 console.log(`\n${n} checks OK`);
