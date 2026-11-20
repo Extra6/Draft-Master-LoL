@@ -29,6 +29,7 @@ import { calculateLaneValue } from '../../utils/laneValueEngine';
 import { evaluateCompositionValue, TeamCompositionParticipant } from '../../utils/compositionValueEngine';
 import { calculateDeterministicBlindPickLaneValue } from '../../utils/draftEvidenceBuilder';
 import { computeTeamStrategicState, extractSideParticipants } from '../strategicStateEngine';
+import { scanBoardInteractions, type CausalInteraction } from '../interactions';
 import { draftKey, filledPicks, nextTurn, norm, openRolesOf, takenSet } from './draftModel';
 
 /** Peso del potencial pendiente frente al valor ya realizado. */
@@ -80,7 +81,7 @@ function boundedSet<K, V>(m: Map<K, V>, k: K, v: V) {
 }
 
 export function clearPureCaches() {
-  [compCache, laneCache, needsCache, quickCache, counterCache, staticRankCache, needPoolCache].forEach(m => m.clear());
+  [mechCache, compCache, laneCache, needsCache, quickCache, counterCache, staticRankCache, needPoolCache].forEach(m => m.clear());
 }
 
 const teamKey = (t: TeamCompositionParticipant[]) =>
@@ -373,6 +374,74 @@ export function potentialOf(ctx: EvalContext, draft: DraftState, side: Side): nu
   return simulatePotentials(ctx, draft)[side];
 }
 
+
+/* ───────────────────── Evidencia mecánica (término único, sin doble conteo) ───────────────────── */
+
+export interface MechanicalItem {
+  id: string;
+  headline: string;
+  tier: number;
+  /** Puntos de valor (en escala global) otorgados al lado que se beneficia */
+  points: number;
+  benefits: 'US' | 'THEM';
+  champions: [string, string];
+  why: string;
+}
+export interface MechanicalAssessment { net: number; items: MechanicalItem[] }
+
+const MECH_CAP = 3;                 // tope absoluto del término neto (puntos globales)
+const MECH_DIMINISH = [1, 0.5, 0.25]; // valor estratégico ≠ cantidad: solo cuentan las 3 mejores por lado, con rendimientos decrecientes
+const mechCache = new Map<string, MechanicalAssessment>();
+
+/**
+ * Peso de una interacción causal. Solo participan niveles 1-3 (las hipótesis y las inexistentes valen 0).
+ * puntos = 2.0 · importancia/3 · P(condiciones) · factor de roles · (1 − contrajuego)
+ *  - Nivel 1: P alta; nivel 2: P media según dificultad de ejecución; nivel 3: peso explícitamente limitado (≤ 0.3).
+ */
+export function mechanicalPoints(i: CausalInteraction, rolesConfirmed: boolean): { points: number; why: string } {
+  if (i.tier >= 4) return { points: 0, why: 'hipótesis o incompatible: no aporta ventaja' };
+  const pBase = i.tier === 1 ? 0.9 : i.tier === 2 ? 0.5 : 0.2;
+  const pDiff = i.difficulty === 3 ? 1.6 : i.difficulty === 2 ? 1.15 : 1;
+  const p = pBase / pDiff;
+  const counter = 1 - 0.08 * Math.min(3, i.responses.length);
+  const roleF = rolesConfirmed ? 1 : 0.5;
+  let pts = 2.0 * (i.importance / 3) * p * roleF * counter;
+  if (i.tier === 3) pts = Math.min(pts, 0.3);
+  const why = `nivel ${i.tier}, P(condiciones)≈${Math.round(p * 100)}%, importancia ${i.importance}/3, contrajuego −${Math.round((1 - counter) * 100)}%${rolesConfirmed ? '' : ', roles sin confirmar ×0.5'}`;
+  return { points: +pts.toFixed(3), why };
+}
+
+export function mechanicalAssessment(draft: DraftState, perspective: Side): MechanicalAssessment {
+  const other: Side = perspective === 'BLUE' ? 'RED' : 'BLUE';
+  const mine = filledPicks(draft, perspective);
+  const theirs = filledPicks(draft, other);
+  const key = `${perspective}|${mine.map(p => `${norm(p.championId!)}@${p.role}${p.isAssigned === false ? '?' : ''}`).sort().join(',')}|${theirs.map(p => `${norm(p.championId!)}@${p.role}${p.isAssigned === false ? '?' : ''}`).sort().join(',')}`;
+  const hit = mechCache.get(key);
+  if (hit) return hit;
+  const confirmed = new Map<string, boolean>();
+  for (const p of [...mine, ...theirs]) confirmed.set(norm(p.championId!), p.isAssigned !== false);
+  const ids = (a: typeof mine) => a.map(p => p.championId!);
+  const mineSet = new Set(mine.map(p => norm(p.championId!)));
+  const scanUs = scanBoardInteractions(ids(mine), ids(theirs), { max: 200 });
+  const scanThem = scanBoardInteractions(ids(theirs), ids(mine), { max: 200 });
+  const bucket: Record<'US' | 'THEM', MechanicalItem[]> = { US: [], THEM: [] };
+  const add = (i: CausalInteraction, benefits: 'US' | 'THEM') => {
+    const rc = (confirmed.get(i.championA) ?? false) && (confirmed.get(i.championB) ?? false);
+    const { points, why } = mechanicalPoints(i, rc);
+    if (points > 0) bucket[benefits].push({ id: i.id, headline: i.headline, tier: i.tier, points, benefits, champions: [i.championA, i.championB], why });
+  };
+  for (const i of scanUs.relevant) add(i, i.relation === 'ALLY' || mineSet.has(i.championA) ? 'US' : 'THEM');
+  for (const i of scanThem.relevant) if (i.relation === 'ALLY') add(i, 'THEM');
+  const seen = new Set<string>();
+  const top = (arr: MechanicalItem[]) => arr.filter(x => (seen.has(x.id) ? false : (seen.add(x.id), true))).sort((a, b) => b.points - a.points || a.id.localeCompare(b.id)).slice(0, 3);
+  const us = top(bucket.US), them = top(bucket.THEM);
+  const sum = (arr: MechanicalItem[]) => arr.reduce((t, x, k) => t + x.points * MECH_DIMINISH[k], 0);
+  const net = Math.max(-MECH_CAP, Math.min(MECH_CAP, sum(us) - sum(them)));
+  const out = { net: +net.toFixed(3), items: [...us, ...them] };
+  boundedSet(mechCache, key, out);
+  return out;
+}
+
 /* ───────────────────── Valor de estado ───────────────────── */
 
 export function stateValue(ctx: EvalContext, draft: DraftState, perspective: Side): number {
@@ -390,7 +459,9 @@ export function stateValue(ctx: EvalContext, draft: DraftState, perspective: Sid
   const potO = pots[other];
   const f = (openRolesOf(draft, perspective).length + openRolesOf(draft, other).length) / 10;
   const term = potP !== null && potO !== null ? POTENTIAL_WEIGHT * f * (potP - potO) : 0;
-  const v = Math.max(0, Math.min(100, real.overall + term));
+  // Evidencia mecánica: término único y acotado, aparte de línea/composición (no se duplica en Lane ni Composition).
+  const mech = mechanicalAssessment(draft, perspective).net;
+  const v = Math.max(0, Math.min(100, real.overall + term + mech));
   if (ctx.valueCache.size > 40000) ctx.valueCache.clear();
   ctx.valueCache.set(key, v);
   return v;

@@ -46,8 +46,15 @@ export function extractFacts(description: string, tooltip: string): ExtractedFac
 
   for (const sent of sentences) {
     const cond = INTERCEPT_CLAUSE.test(plain(sent)) && /(stopped|interrupted|intercepted)/i.test(plain(sent)) ? 'INTERCEPTA_DASH' : undefined;
+    const negated = /\b(immune|removes?|cleanses?|cannot be|can't be|ignores?|unaffected|resists?|reduces? the duration of)\b/i.test(plain(sent));
     for (const m of sent.matchAll(/<status>([^<]+)<\/status>/gi)) {
       const v = normalizeStatus(m[1]);
+      if (v && negated) { push({ prop: 'REMOVES_OR_RESISTS_STATUS', value: v, method: 'TOOLTIP_STATUS_TAG', confidence: 'BAJA', evidence: plain(sent).slice(0, 160) }); continue; }
+      if (v === 'DISPLACEMENT') {
+        const t = m[1].toLowerCase();
+        const dir = /pull|drag/.test(t) ? 'TOWARD_SOURCE' : /back/.test(t) ? 'AWAY_FROM_SOURCE' : null;
+        if (dir) push({ prop: 'DISPLACE_DIRECTION', value: dir, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plain(sent).slice(0, 160), condition: cond });
+      }
       if (v) push({ prop: 'STATUS', value: v, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plain(sent).slice(0, 160), condition: cond });
     }
     for (const m of sent.matchAll(/<(magicDamage|physicalDamage|trueDamage)>/gi)) {
@@ -74,5 +81,27 @@ export function extractFacts(description: string, tooltip: string): ExtractedFac
   pat('COLLISION_STUN', /\b(collid(e|es|ing) with|slams? (them )?into|into (a |any )?(wall|terrain))\b[^.]*\b(stun|stunned|stunning)/i);
   pat('CHANNELED', /\b(channel(s|ed|ing)?)\b/i);
   pat('REQUIRES_CAST_DELAY', /\b(after a (short )?delay|delayed)\b/i);
+  // Estados nombrados en texto plano (sin tag). Confianza baja: se excluyen cláusulas de inmunidad/remoción.
+  const WORDS: Array<[RegExp, string]> = [
+    [/\bstun(s|ning|ned)?\b/i, 'STUN'], [/\bknock(s|ing|ed)? (\w+ ){0,3}up\b|\bairborne\b/i, 'KNOCKUP'],
+    [/\bknock(s|ing|ed)? (\w+ ){0,3}(back|away|aside)\b/i, 'DISPLACEMENT'], [/\b(pull|pulls|pulling|drags?|dragging)\b/i, 'DISPLACEMENT'],
+    [/\broot(s|ed|ing)?\b/i, 'ROOT'], [/\bslow(s|ed|ing)?\b/i, 'SLOW'], [/\bsilenc(e|es|ed|ing)\b/i, 'SILENCE'],
+    [/\bcharm(s|ed|ing)?\b/i, 'CHARM'], [/\bfear(s|ed|ing)?\b|\bflee\b/i, 'FEAR'], [/\btaunt(s|ed|ing)?\b/i, 'TAUNT'],
+    [/\bsuppress(es|ed|ing)?\b/i, 'SUPPRESSION'], [/\bground(s|ed|ing)?\b/i, 'GROUND'], [/\bpolymorph/i, 'POLYMORPH'], [/\bsleep|\bdrowsy/i, 'SLEEP'], [/\bblind(s|ed|ing)?\b/i, 'BLIND'],
+  ];
+  for (const sent of plain(description).split(/(?<=[.!?])\s+/)) {
+    if (/\b(immune|removes?|cleanses?|cannot be|can't be|ignores?|unaffected|resists?)\b/i.test(sent)) continue;
+    for (const [re, v] of WORDS) if (re.test(sent)) push({ prop: 'STATUS_TEXT', value: v, method: 'DESCRIPTION_PATTERN', confidence: 'BAJA', evidence: sent.slice(0, 120), condition: /\b(if|when|while|after|next|empowered|enhanced|bonus|second|recast)\b/i.test(sent) ? 'CONDICIONAL_EN_TEXTO' : undefined });
+  }
+  // Tipo de aplicación (puede haber varios; no se elige entre ellos)
+  pat('DELIVERY_PROJECTILE', /\b(fires?|launch(es)?|throws?|hurls?|shoots?|skillshot|projectile|bolt|missile|sends? (out )?an?)\b/i);
+  pat('DELIVERY_TARGETED', /\b(target(ed)? (enemy|ally|champion|unit)|on(to)? (an? )?(target|enemy)|at (an? )?(target|enemy)|the target)\b/i);
+  pat('DELIVERY_AREA', /\b(in an? (large |small )?(area|radius)|around (her|him|them|itself|the target)|nearby (enemies|units)|explodes?|area)\b/i);
+  pat('DELIVERY_LINE', /\b(in a line|beam|cone|straight line|forward)\b/i);
+  pat('DELIVERY_AURA', /\baura\b/i);
+  pat('DELIVERY_TRAP', /\b(trap|mine|plants?|places?|deploys?)\b/i);
+  pat('INTERRUPTS_TARGET', /\binterrupts?\b/i);
+  pat('RECAST', /\b(recast|second cast|can be reactivated|reactivat)/i);
+  pat('ACTIVATION_CONDITION', /\b(if|when|while|against|on) (the )?(target|enemy|enemies|she|he|it)[^.]{0,60}\b(is|are|has|have|hit|marked|below|above)\b/i);
   return facts;
 }

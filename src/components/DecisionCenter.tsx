@@ -28,6 +28,8 @@ interface Props {
   onlyRole?: Role | null;
   /** Ejecutar automáticamente cuando cambia el estado. */
   autoRun: boolean;
+  /** Sandbox sin espacio activo: no hay decisión que calcular, solo lectura del tablero. */
+  idle?: boolean;
   onSelectChampion?: (champ: Champion) => void;
 }
 
@@ -58,7 +60,7 @@ const KIND_LABEL: Record<string, string> = {
 
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
 
-export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole, autoRun, onSelectChampion }: Props) {
+export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole, autoRun, idle, onSelectChampion }: Props) {
   const [preset, setPreset] = useState<SearchPresetId>('EQUILIBRADO');
   const [report, setReport] = useState<DecisionReport | null>(null);
   const [running, setRunning] = useState(false);
@@ -176,6 +178,16 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
   const matches = compareQuery.trim().length >= 2
     ? champions.filter(c => c.name.toLowerCase().includes(compareQuery.trim().toLowerCase())).slice(0, 5)
     : [];
+
+  if (idle) {
+    return (
+      <div className="mb-6 p-4 rounded-xl bg-lo-border/30 border border-lo-gold/25 shadow-xl backdrop-blur-md space-y-3" id="decision-center">
+        <div className="flex items-center gap-2 text-lo-gold text-[10px] font-bold uppercase tracking-wider"><Brain className="w-4 h-4" /> Decision Center</div>
+        <p className="text-[10.5px] text-lo-silver">Elegí un espacio de pick o ban (Azul o Rojo) para obtener la mejor decisión y su motivo. Mientras tanto se muestran las interacciones relevantes del tablero actual.</p>
+        <InteractionsPanel draft={draft} perspective="BOTH" />
+      </div>
+    );
+  }
 
   return (
     <div className="mb-6 p-4 rounded-xl bg-lo-border/30 border border-lo-gold/25 shadow-xl backdrop-blur-md space-y-3" id="decision-center">

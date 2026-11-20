@@ -85,6 +85,12 @@ export interface AbilityModel {
   /** Estados que necesita en el objetivo para activarse (p.ej. AIRBORNE) */
   requiresTargetState?: string[];
   untargetable?: boolean;
+  /** Formas de aplicación sugeridas por la fuente (pueden ser varias; no se elige una) */
+  deliveryKinds?: string[];
+  selfCast?: boolean;
+  interruptsTarget?: boolean;
+  recastable?: boolean;
+  hasActivationCondition?: boolean;
   note?: string;
   /** Procedencia de cada propiedad usada por el modelo */
   facts: ModelFact[];

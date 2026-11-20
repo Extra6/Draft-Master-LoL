@@ -4,7 +4,7 @@ import DD from '../../data/ddragonAbilityFacts.json';
 import type { AbilityKey, AbilityModel, ModelFact, FactConfidence } from './types';
 
 interface DdFact { prop: string; value: string; method: string; confidence: FactConfidence; evidence: string; condition?: string }
-interface DdAbility { slot: string; name: string; ref: string; description: string; facts: DdFact[] }
+interface DdAbility { selfCast?: boolean; slot: string; name: string; ref: string; description: string; facts: DdFact[] }
 interface DdChampion { abilities: DdAbility[] }
 const DD_DATA = DD as unknown as { version: string; champions: Record<string, DdChampion> };
 export const DATA_DRAGON_VERSION = DD_DATA.version;
@@ -156,6 +156,7 @@ function overlayDataDragon(id: string, models: AbilityModel[]) {
       m = { championId: id, key, name: ab.name, layer: 'INFERENCIA_MECANICA', hardCc: [], appliesKnockup: false, aoe: false, reliable: false, facts: [] };
       models.push(m);
     }
+    if (ab.selfCast) { m.selfCast = true; m.facts.push({ prop: 'SELF_CAST', value: 'true', source: 'DATA_DRAGON', version: DATA_DRAGON_VERSION, ref: ab.ref, method: 'RANGE_ARRAY_ALL_ZERO', confidence: 'MEDIA', validation: 'UNA_FUENTE' }); }
     m.official = { spellName: ab.name, description: ab.description, ref: ab.ref, version: DATA_DRAGON_VERSION };
     const profileHas = new Set(m.facts.filter(f => f.source === 'PERFIL_MECANICO' && f.prop === 'STATUS').map(f => f.value));
     for (const f of ab.facts) {
@@ -175,7 +176,15 @@ function overlayDataDragon(id: string, models: AbilityModel[]) {
         m.zone = { ...(m.zone ?? { shape: 'AREA' as const }), interceptsDashes: true };
       } else if (f.prop === 'DASHES_SELF' && m.selfDash === undefined) {
         m.selfDash = true;
-      } else if (f.prop === 'UNTARGETABLE') m.untargetable = true;
+      } else if (f.prop.startsWith('DELIVERY_')) {
+        m.deliveryKinds = [...new Set([...(m.deliveryKinds ?? []), f.prop.slice(9)])];
+      } else if (f.prop === 'DISPLACE_DIRECTION' && !f.condition) {
+        if (!m.displacement) m.displacement = { kind: 'PUSH', direction: 'UNKNOWN', distance: 'UNKNOWN' };
+        if (m.displacement.direction === 'UNKNOWN') { m.displacement.direction = f.value as 'AWAY_FROM_SOURCE' | 'TOWARD_SOURCE'; m.displacement.kind = f.value === 'TOWARD_SOURCE' ? 'PULL' : 'PUSH'; }
+      } else if (f.prop === 'INTERRUPTS_TARGET') m.interruptsTarget = true;
+      else if (f.prop === 'RECAST') m.recastable = true;
+      else if (f.prop === 'ACTIVATION_CONDITION') m.hasActivationCondition = true;
+      else if (f.prop === 'UNTARGETABLE') m.untargetable = true;
       else if (f.prop === 'UNSTOPPABLE' && !m.ccGuard) m.ccGuard = { mode: 'UNSTOPPABLE' };
       else if (f.prop === 'SPELL_SHIELD' && !m.ccGuard) m.ccGuard = { mode: 'SPELL_SHIELD' };
       else if (f.prop === 'COLLISION_STUN' && m.displacement) m.displacement.wallStun = true;

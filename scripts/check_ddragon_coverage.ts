@@ -23,8 +23,7 @@ for (const d of ddNorm.keys()) if (!rosterIds.includes(d)) problems.push(`DD fue
 for (const p of Object.keys(ALL_173_ABILITY_PROFILES)) if (!ddNorm.has(norm(p))) problems.push(`perfil sin DD: ${p}`);
 for (const d of ddNorm.keys()) if (!ALL_173_ABILITY_PROFILES[d] && !Object.keys(ALL_173_ABILITY_PROFILES).some(k => norm(k) === d)) problems.push(`DD sin perfil: ${d}`);
 
-let abilities = 0, withOfficial = 0, statusBoth = 0, statusProfileOnly = 0, statusDdOnly = 0;
-const discrepancies: string[] = [];
+let abilities = 0, withOfficial = 0, delivery = 0, dispAbilities = 0, dispWithDir = 0, selfCast = 0, zones = 0, guards = 0;
 for (const id of ddNorm.keys()) {
   const models = getAbilityModels(id);
   for (const slot of ['Q', 'W', 'E', 'R']) {
@@ -32,15 +31,17 @@ for (const id of ddNorm.keys()) {
     const m = models.find(x => x.key === slot);
     if (m?.official) withOfficial++; else problems.push(`sin habilidad oficial enlazada: ${id} ${slot}`);
     if (!m) continue;
-    const prof = new Set(m.facts.filter(f => f.source === 'PERFIL_MECANICO').map(f => f.value));
-    const ddS = new Set(m.facts.filter(f => f.source === 'DATA_DRAGON' && f.prop === 'STATUS' && !f.condition).map(f => f.value));
-    for (const v of prof) (ddS.has(v) ? statusBoth++ : (statusProfileOnly++, discrepancies.push(`${id} ${slot}: perfil dice ${v}, DD no lo marca`)));
-    for (const v of ddS) if (!prof.has(v)) statusDdOnly++;
+    if (m.deliveryKinds?.length || m.delivery) delivery++;
+    if (m.selfCast) selfCast++;
+    if (m.zone) zones++;
+    if (m.ccGuard) guards++;
+    if (m.displacement) { dispAbilities++; if (m.displacement.direction !== 'UNKNOWN') dispWithDir++; }
   }
 }
+const audit = JSON.parse(fs.readFileSync('src/data/ddragonDiscrepancies.json', 'utf8'));
+for (const i of audit.items) if (!i.class || !i.evidence || !i.resolution) problems.push(`discrepancia sin clasificar: ${i.champion} ${i.slot} ${i.state}`);
 console.log(`Versión de origen: ${dd.version} · campeones DD ${ddIds.length} · habilidades Q/W/E/R ${abilities} · enlazadas a fuente oficial ${withOfficial}`);
-console.log(`Estados: confirmados por ambas fuentes ${statusBoth} · solo perfil ${statusProfileOnly} · solo DD ${statusDdOnly}`);
-fs.writeFileSync('src/data/ddragonDiscrepancies.json', JSON.stringify({ version: dd.version, note: 'Estados del perfil mecánico que Data Dragon (tags <status>) no marca. No implica que sean falsos: requieren validación adicional.', items: discrepancies }, null, 1));
-console.log(`Discrepancias registradas: ${discrepancies.length} → src/data/ddragonDiscrepancies.json`);
+console.log(`Cobertura mecánica: forma de aplicación ${delivery}/${abilities} · lanzamiento propio ${selfCast} · zonas ${zones} · guardias de CC ${guards} · desplazamientos ${dispAbilities} (con dirección ${dispWithDir})`);
+console.log(`Discrepancias perfil↔Data Dragon clasificadas: ${audit.total}`, audit.byClass);
 if (problems.length) { console.error('PROBLEMAS:\n' + problems.slice(0, 30).join('\n')); process.exit(1); }
 console.log('Cobertura OK');

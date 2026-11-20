@@ -5,6 +5,7 @@
  * Suite de Verificación Integral — Evolución Autónoma de Draftmaster (Capas 1–4 + Labs)
  */
 
+import { recommendDecision } from '../src/engines/decision';
 import assert from 'node:assert/strict';
 import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
 import { ALL_ROLES } from '../src/utils/championRoles';
@@ -355,14 +356,9 @@ async function main() {
       assert.equal(evFail.isUnavailable, false);
       assert.equal(evFail.analysisOrigin, 'INTERNAL_ENGINE');
 
-      const recsFail = await geminiClient.getBuilderRecommendations(
-        board,
-        'MID',
-        OFFICIAL_173_CHAMPIONS,
-        undefined,
-        'BLUE'
-      );
-      assert.ok(recsFail.recommendations.length >= 3);
+      // Las recomendaciones de picks las produce únicamente el Decision Engine local (sin red).
+      const recsFail = recommendDecision(board, OFFICIAL_173_CHAMPIONS, { preset: 'RAPIDO', forcedTurn: { side: 'BLUE', type: 'PICK' }, onlyRoles: ['MID'] });
+      assert.ok(recsFail.best && recsFail.alternatives.length >= 1);
 
       const compFail = await geminiClient.analyzeComposition(board);
       assert.equal(compFail.analysisOrigin, 'INTERNAL_ENGINE');

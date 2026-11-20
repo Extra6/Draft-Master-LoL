@@ -22,6 +22,7 @@ for (const f of files) {
     const abilities = c.spells.map((s: any, i: number) => ({
       slot: SLOTS[i], spellId: s.id, name: s.name, ref: `${SRC}/${f}#spells[${i}]`,
       description: s.description, maxrank: s.maxrank, cooldown: s.cooldown, range: s.range, rangeBurn: s.rangeBurn,
+      selfCast: Array.isArray(s.range) && s.range.every((r: number) => r === 0) ? true : undefined,
       facts: extractFacts(s.description, s.tooltip),
     }));
     abilities.push({ slot: 'P', spellId: c.passive.image?.full ?? '', name: c.passive.name, ref: `${SRC}/${f}#passive`, description: c.passive.description, facts: extractFacts(c.passive.description, c.passive.description) });

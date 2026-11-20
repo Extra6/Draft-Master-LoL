@@ -50,10 +50,11 @@ function allyRules(a: AbilityModel, b: AbilityModel, out: CausalInteraction[], r
         executability: { success: 'No garantizado: depende del cast completo', trajectory: 'Elegida por el lanzador, requiere alineación con el borde', collision: 'Aturde solo si el cruce ocurre', immunity: 'Bloqueable por inmunidad a CC', avoidability: 'Evitable interrumpiendo o esquivando el cast' } }));
     } else {
       const dirTxt = d.direction === 'AWAY_FROM_SOURCE' ? 'alejándolo de quien lo lanza' : 'acercándolo a quien lo lanza';
-      out.push(mk('ALLY', a, b, { ...common, tier: 2, difficulty: 2,
+      const unknownDist = d.distance === 'UNKNOWN';
+      out.push(mk('ALLY', a, b, { ...common, tier: unknownDist ? 3 : 2, difficulty: 2,
         chain: [`${nm(a)} desplaza al objetivo ${dirTxt}`, `Si la línea de desplazamiento atraviesa el borde de ${ring}, el objetivo es aturdido`],
-        preconditions: [`El objetivo debe estar dentro o junto al perímetro con el borde en la línea de desplazamiento`, 'El borde ya debe estar formado'],
-        executability: { success: d.sourceDashesToTarget ? 'Requiere llegar al objetivo (dash propio)' : 'Requiere impactar al objetivo', trajectory: `Dirección ${d.direction === 'AWAY_FROM_SOURCE' ? 'opuesta al lanzador' : 'hacia el lanzador'}: define de qué lado debe estar el borde`, collision: 'Aturde al cruzar el borde, no por chocar con él', immunity: 'Bloqueable por inmunidad a CC', avoidability: 'El rival puede evitarlo saliendo de la línea o saltando antes de formarse el borde' } }));
+        preconditions: [`El objetivo debe estar dentro o junto al perímetro con el borde en la línea de desplazamiento`, 'El borde ya debe estar formado', ...(unknownDist ? ['La distancia del desplazamiento no está en los datos: no se puede demostrar que alcance el borde'] : [])],
+        executability: { success: d.sourceDashesToTarget ? 'Requiere llegar al objetivo (dash propio)' : 'Requiere impactar al objetivo', trajectory: `Dirección ${d.direction === 'AWAY_FROM_SOURCE' ? 'opuesta al lanzador' : 'hacia el lanzador'}: define de qué lado debe estar el borde`, collision: 'Aturde al cruzar el borde, no por chocar con él', immunity: 'Bloqueable por inmunidad a CC', avoidability: 'El rival puede evitarlo saliendo de la línea o saltando antes de formarse el borde' } }, factsOf(a, ['DISPLACE_DIRECTION', 'DISPLACEMENT', 'STATUS']).filter(f => !f.condition)));
     }
   }
   // R2: desplazamiento con estampa + terreno creado por aliado
@@ -134,13 +135,8 @@ function enemyRules(a: AbilityModel, b: AbilityModel, out: CausalInteraction[], 
         window: `${g.windowSeconds ?? '?'}s`,
         responses: ['Retrasar el control hasta que termine la ventana', 'Usar un control que no sea de impacto único'],
         executability: { success: 'Exige timing preciso', trajectory: 'No aplica', collision: 'No aplica', immunity: 'Funciona como inmunidad temporal', avoidability: 'Contrajuego por timing' } }));
-    } else if (g.mode === 'UNSTOPPABLE') {
-      out.push(mk('ENEMY', a, b, { tier: 2, kind: 'IMPARABLE', difficulty: 1, importance: 2,
-        headline: `${nm(b)} no interrumpe ${nm(a)} mientras está activo (imparable)`,
-        chain: [`${nm(a)} ignora control durante su ejecución`], preconditions: ['Solo durante la ejecución'],
-        responses: ['Controlar antes de que empiece o después de que termine'], window: 'Durante la ejecución',
-        executability: { success: 'Directo', trajectory: 'No aplica', collision: 'No aplica', immunity: 'Es la inmunidad', avoidability: 'Contrajuego previo/posterior' } }));
     }
+    // Imparable/inmunidad temporal: es una propiedad de la habilidad, no una interacción estratégica; no invalida rotaciones completas.
   }
   // E4: se descarta (tier 5) que una zona sin control "aturda" a un objetivo
   if (a.zone && !a.zone.crossingStun && !a.hardCc.length && (a.zone.slows || a.zone.damages) && b.requiresTargetState?.includes('AIRBORNE')) {
@@ -193,6 +189,9 @@ export function scanBoardInteractions(allies: string[], enemies: string[], opts:
   const totals: Record<InteractionTier, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: rejected.length };
   for (const i of all) totals[i.tier]++;
   const ranked = [...all].sort((a, b) => b.weight - a.weight || a.tier - b.tier || a.id.localeCompare(b.id));
-  const strategicImportance = +((ranked[0]?.weight ?? 0) + 0.3 * (ranked[1]?.weight ?? 0)).toFixed(3);
-  return { relevant: ranked.slice(0, opts.max ?? 6), rejected, strategicImportance, totals };
+  // Una interacción por (par, tipo); para respuestas al rival, una por campeón que responde y tipo (una parada no neutraliza varias habilidades)
+  const seenKinds = new Set<string>();
+  const unique = ranked.filter(i => { const k = i.relation === 'ENEMY' ? `ENEMY:${i.championA}:${i.kind}` : `ALLY:${i.championA}:${i.championB}:${i.kind}`; if (seenKinds.has(k)) return false; seenKinds.add(k); return true; });
+  const strategicImportance = +((unique[0]?.weight ?? 0) + 0.3 * (unique[1]?.weight ?? 0)).toFixed(3);
+  return { relevant: unique.slice(0, opts.max ?? 6), rejected, strategicImportance, totals };
 }

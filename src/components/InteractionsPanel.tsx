@@ -10,15 +10,23 @@ const TIER_STYLE: Record<number, string> = {
   4: 'text-lo-silver border-white/15', 5: 'text-lo-silver border-white/10',
 };
 
-interface Props { draft: DraftState; perspective: Side }
+interface Props { draft: DraftState; perspective: Side | 'BOTH' }
 
 /** Interacciones relevantes del tablero: pocas, ordenadas por peso causal; el detalle se abre a demanda. */
 export default function InteractionsPanel({ draft, perspective }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const scan = useMemo(() => {
     const ids = (picks: DraftState['bluePicks']) => picks.filter(p => p.championId).map(p => p.championId as string);
-    const mine = perspective === 'BLUE' ? ids(draft.bluePicks) : ids(draft.redPicks);
-    const theirs = perspective === 'BLUE' ? ids(draft.redPicks) : ids(draft.bluePicks);
+    const blue = ids(draft.bluePicks), red = ids(draft.redPicks);
+    if (perspective === 'BOTH') {
+      // Vista de Sandbox sin espacio activo: interacciones de ambos equipos, sin sesgo de perspectiva
+      const a = scanBoardInteractions(blue, red, { max: 8 }), b = scanBoardInteractions(red, blue, { max: 8 });
+      const seen = new Set<string>();
+      const relevant = [...a.relevant, ...b.relevant].filter(i => (seen.has(i.id) ? false : (seen.add(i.id), true))).sort((x, y) => y.weight - x.weight || x.id.localeCompare(y.id)).slice(0, 5);
+      return { ...a, relevant };
+    }
+    const mine = perspective === 'BLUE' ? blue : red;
+    const theirs = perspective === 'BLUE' ? red : blue;
     return scanBoardInteractions(mine, theirs, { max: 4 });
   }, [draft.bluePicks, draft.redPicks, perspective]);
 

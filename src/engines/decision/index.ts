@@ -14,4 +14,3 @@ export {
   analyzeCounterfactual,
   type RecommendParams,
 } from './decisionEngine';
-export { decisionToBuilderRecommendations } from './legacyAdapter';

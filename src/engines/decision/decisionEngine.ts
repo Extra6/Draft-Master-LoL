@@ -11,7 +11,6 @@
  * Mantiene separados Lane Value, Composition Value, Overall Value, Confidence y Search Coverage.
  */
 
-import { scanBoardInteractions } from '../interactions';
 import {
   Champion,
   DraftState,
@@ -38,6 +37,7 @@ import {
 } from './draftModel';
 import {
   EvalContext,
+  mechanicalAssessment,
   optionTable,
   potentialOf,
   realizedValue,
@@ -302,17 +302,21 @@ function explain(
     if (m.banClassification) evidence.push(`Evidencia contextual del motor de bans: ${m.banClassification}.`);
   }
   if (a.kind === 'PICK') {
-    // Evidencia mecánica del motor causal con el estado COMPLETO del tablero; filtro de relevancia: solo nivel 1-2 o peso ≥ 0.2.
-    const mine = filledPicks(draft, a.side).map(p => p.championId!).filter(Boolean);
-    const theirs = filledPicks(draft, a.side === 'BLUE' ? 'RED' : 'BLUE').map(p => p.championId!).filter(Boolean);
-    const cid = a.championId.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const scan = scanBoardInteractions([...mine.filter(x => x.toLowerCase() !== a.championId.toLowerCase()), a.championId], theirs, { max: 12 });
-    const rel = scan.relevant.filter(i => (i.championA === cid || i.championB === cid) && (i.tier <= 2 || i.weight >= 0.2)).slice(0, 2);
-    for (const i of rel) {
-      const tag = `[nivel ${i.tier}${i.layer === 'MECANICA_CONFIRMADA' ? '' : ', inferido'}]`;
-      evidence.push(`Mecánica ${tag}: ${i.headline}. Requiere: ${i.preconditions[0] ?? 'ver detalle'}.`);
-      if (i.relation === 'ALLY' || i.championA === cid) pros.push(`${i.kind.toLowerCase().replace(/_/g, ' ')} (${i.headline.split(' ').slice(0, 6).join(' ')}…)`);
-      else cons.push(`Expuesto a: ${i.headline.split(' ').slice(0, 8).join(' ')}…`);
+    // Evidencia mecánica que efectivamente entró en la valoración (mismo término que usa la búsqueda).
+    const after = applyAction(draft, a);
+    if (after) {
+      const before = mechanicalAssessment(draft, a.side);
+      const now = mechanicalAssessment(after, a.side);
+      const prev = new Set(before.items.map(i => i.id));
+      const fresh = now.items.filter(i => !prev.has(i.id));
+      const delta = now.net - before.net;
+      for (const i of fresh.slice(0, 2)) {
+        evidence.push(`Mecánica ${i.benefits === 'US' ? 'a favor' : 'en contra'} [nivel ${i.tier}] (${i.points >= 0 ? '+' : ''}${i.points} pts): ${i.headline}. Peso: ${i.why}.`);
+        if (i.benefits === 'US') pros.push(i.headline.split(' puede ')[0] + ': ventaja mecánica ' + (i.tier === 1 ? 'confirmada' : i.tier === 2 ? 'condicional' : 'situacional'));
+        else cons.push('Expuesto: ' + i.headline.split(' puede ')[0]);
+      }
+      if (fresh.length) evidence.push(`Efecto neto de la evidencia mecánica sobre la valoración: ${delta >= 0 ? '+' : ''}${fmt(delta)} pts (tope ±3, solo niveles 1-3).`);
+      else evidence.push('Sin interacción mecánica con peso suficiente: la valoración no se modificó por mecánica.');
     }
   }
   evidence.push('Los matchups dependen del rol, la línea y la composición de este estado; no se asumen counters universales.');
