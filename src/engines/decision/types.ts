@@ -140,7 +140,7 @@ export interface RivalReplyLine {
   action: DecisionAction;
   championName: string;
   probability: number;
-  kind: 'MEJOR_RESPUESTA_PLAUSIBLE' | 'ESTRATEGICA_PROBABLE' | 'DENEGACION' | 'ALTERNATIVA';
+  kind: 'MEJOR_RESPUESTA_PLAUSIBLE' | 'ESTRATEGICA_PROBABLE' | 'MEJOR_PARA_RIVAL' | 'DENEGACION' | 'ALTERNATIVA';
   /** Valor (para nuestro lado) del estado resultante tras la mejor continuación propia. */
   valueForUs: number;
   rationale: string;

@@ -6,6 +6,7 @@
 import { OFFICIAL_173_CHAMPIONS } from './officialChampionsData';
 import { getChampionCapabilities, ChampionCapabilities } from './championCapabilities';
 import { getChampionLaneProfile, ChampionLaneProfile, LaneRating } from './championLaneProfiles';
+import { calculateLaneValue } from './laneValueEngine';
 import { isGeneralizedSplitPusher, isPeelerChampion } from './relationshipEngine';
 import { getChampionRoleProfile } from './championRoles';
 
@@ -84,7 +85,9 @@ export type WinConditionType =
   | 'OBJECTIVE_CONTROL'
   | 'EARLY_TEMPO_SNOWBALL'
   | 'DISENGAGE_COUNTER_ENGAGE'
-  | 'SIDE_LANE_PRESSURE';
+  | 'SIDE_LANE_PRESSURE'
+  | 'ZONE_CONTROL'
+  | 'SKIRMISH_PRESSURE';
 
 export type LedgerCategory =
   | 'WIN_CONDITION_EXECUTION'
@@ -344,6 +347,7 @@ export class CompositionLedger {
 export interface EvaluatedParticipant {
   championId: string;
   role: Role;
+  roleConfirmed: boolean;
   cap: ChampionCapabilities;
   prof: ChampionLaneProfile;
   damageType: DamageType;
@@ -361,6 +365,7 @@ export function evaluateParticipants(team: TeamCompositionParticipant[]): Evalua
     return {
       championId: p.championId,
       role: p.role,
+      roleConfirmed: p.roleConfirmed !== false,
       cap,
       prof,
       damageType,
@@ -1901,6 +1906,100 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
       strategicConsequence: enemyRoleEconomy.explanation,
       netShift: -3.0
     });
+  } else if (enemyRoleEconomy.coherenceVerdict === 'COHERENT_COMPENSATION') {
+    ledgerBA.record({
+      mechanicalEventId: `UNCONVENTIONAL_ROLE_COHERENT_COMPENSATION_${enemyRoleEconomy.unconventionalAssignments.map(u => u.championId).join('_')}`,
+      category: 'DAMAGE_PROFILE_RESISTANCE',
+      sourceChampions: enemyRoleEconomy.unconventionalAssignments.map(u => u.championId),
+      sourceMechanics: ['unconventionalFlexCoverage'],
+      targetChampions: allySquad.map(b => b.championId).slice(0, 2),
+      targetMechanics: ['compensatedDraft'],
+      context: { formationContext: 'Team composition flex allocation' },
+      counterplay: { available: true, mechanics: ['Castigar posibles desajustes tempranos de emparejamiento antes del escalado'] },
+      immediateConsequence: `Asignación no convencional (${enemyRoleEconomy.unconventionalAssignments.map(u => `${u.championId} ${u.role}`).join(', ')}) compensada estructuralmente por el resto de posiciones`,
+      strategicConsequence: enemyRoleEconomy.explanation,
+      netShift: 1.5
+    });
+  }
+
+  // Systemic strategic layers (Win Condition Coherence, Temporal Curve, Jungle-Lane Coupling)
+  // Applied symmetrically on both AB and BA so mirror === 50 and fwd + rev === 100.
+  const applySystemicStrategicLayer = (
+    own: EvaluatedParticipant[],
+    opp: EvaluatedParticipant[],
+    ledger: CompositionLedger
+  ) => {
+    if (own.length < 2) return;
+    const wcSys = evaluateWinConditionSystem(own, opp);
+    for (const s of wcSys.synergies.slice(0, 1)) {
+      ledger.record({
+        mechanicalEventId: s.id,
+        category: 'WIN_CONDITION_EXECUTION',
+        sourceChampions: s.champions.slice(0, 3),
+        sourceMechanics: ['compatibleWinConditions'],
+        targetChampions: opp.slice(0, 2).map(o => o.championId),
+        targetMechanics: ['singleVectorPressure'],
+        context: { formationContext: 'Multi-vector win condition coherence' },
+        counterplay: { available: true, mechanics: ['Adaptar visión y control de ritmo para bloquear el vector principal'] },
+        immediateConsequence: s.description,
+        strategicConsequence: s.description,
+        netShift: s.shift,
+      });
+    }
+    for (const c of wcSys.conflicts.slice(0, 2)) {
+      ledger.record({
+        mechanicalEventId: c.id,
+        category: c.id.startsWith('REDUNDANCY_') ? 'EXECUTION_REDUNDANCY' : 'WIN_CONDITION_EXECUTION',
+        sourceChampions: c.champions.slice(0, 3),
+        sourceMechanics: ['structuralTension'],
+        targetChampions: opp.slice(0, 2).map(o => o.championId),
+        targetMechanics: ['coherentStructure'],
+        context: { formationContext: 'Composition execution coherence' },
+        counterplay: { available: true, mechanics: ['Completar herramientas faltantes en los slots abiertos o forzar escaramuzas aisladas'] },
+        immediateConsequence: c.description,
+        strategicConsequence: c.description,
+        netShift: c.shift,
+      });
+    }
+
+    const temporal = evaluateTemporalComparison(own, opp);
+    for (const t of temporal.events.slice(0, 1)) {
+      ledger.record({
+        mechanicalEventId: t.id,
+        category: 'TEMPORAL_SCALING_TRANSITION',
+        sourceChampions: t.champions.slice(0, 3),
+        sourceMechanics: ['powerCurveAlignment'],
+        targetChampions: opp.slice(0, 2).map(o => o.championId),
+        targetMechanics: ['temporalWindow'],
+        context: { formationContext: 'Early / Mid / Late power transition' },
+        counterplay: { available: true, mechanics: ['Controlar objetivos neutrales antes del punto de inflexión rival'] },
+        immediateConsequence: t.description,
+        strategicConsequence: t.description,
+        netShift: t.shift,
+      });
+    }
+
+    const jgLane = analyzeJungleLaneDependencies(own, opp);
+    for (const j of jgLane.events.slice(0, 1)) {
+      ledger.record({
+        mechanicalEventId: j.id,
+        category: 'WAVE_OBJECTIVE_TEMPO',
+        sourceChampions: j.champions.slice(0, 3),
+        sourceMechanics: ['jungleLaneDependency'],
+        targetChampions: opp.slice(0, 2).map(o => o.championId),
+        targetMechanics: ['riverPriority'],
+        context: { formationContext: 'Jungle–Lane priority, CC setup and river control' },
+        counterplay: { available: true, mechanics: ['Proteger entradas de jungla y empatar rotación temprana en río'] },
+        immediateConsequence: j.description,
+        strategicConsequence: j.description,
+        netShift: j.shift,
+      });
+    }
+  };
+
+  if (enemySquad.length > 0) {
+    applySystemicStrategicLayer(allySquad, enemySquad, ledgerAB);
+    applySystemicStrategicLayer(enemySquad, allySquad, ledgerBA);
   }
 
   // Reconcile mutually exclusive opposing events
@@ -2649,29 +2748,74 @@ export function identifyTeamWinConditions(
     ]
   });
 
-  // 14. SIDE_LANE_PRESSURE
-  const sideLaners = allySquad.filter(a => (a.role === 'TOP' || a.role === 'MID') && (a.prof?.sideLanePressure === 'HIGH' || a.prof?.sideLanePressure === 'VERY_HIGH' || isGeneralizedSplitPusher(a.championId)));
-  const roamEnablers = allySquad.filter(a => a.prof?.waveclear === 'HIGH' || a.prof?.waveclear === 'VERY_HIGH' || a.cap.mobility.dashIntensity === 'HIGH' || (!a.cap.isMelee && a.cap.attackRange >= 500));
-  let sidePressureScore = (sideLaners.length * 26) + (roamEnablers.length >= 1 ? 20 : 0) - (oppDuelists.length * 10);
-  sidePressureScore = Math.max(10, Math.min(86, sidePressureScore));
-  const sidePressureRealizable = sidePressureScore >= 60 && sideLaners.length >= 2 && roamEnablers.length >= 1 && !isAllInWomboComp;
+  // 15. ZONE_CONTROL
+  const dedicatedZoneControllers = allySquad.filter(a =>
+    a.cap.utility.createsTerrain ||
+    a.cap.crowdControl.hasPerimeterStun ||
+    a.cap.crowdControl.createsAntiDashZone ||
+    a.cap.crowdControl.hasGrounding ||
+    (!a.cap.isMelee && a.cap.offensive.hasAOEInitiation && a.cap.damageProfile.dealsMagic)
+  );
+  const zonePayoff = allySquad.filter(a =>
+    !a.cap.isMelee && a.cap.attackRange >= 500 && (a.prof?.waveclear === 'HIGH' || a.prof?.waveclear === 'VERY_HIGH' || a.cap.offensive.isAutoAttackReliant)
+  );
+  const enemyZoneBypassers = enemySquad.filter(b => b.cap.mobility.hasBlinks || b.cap.defensive.hasCCImmunity);
+  let zoneScore = (dedicatedZoneControllers.length * 24) + (zonePayoff.length > 0 ? 18 : 0) - (enemyZoneBypassers.length * 10);
+  zoneScore = Math.max(10, Math.min(88, zoneScore));
+  const zoneRealizable = zoneScore >= 60 && dedicatedZoneControllers.length >= 2 && zonePayoff.length >= 1;
   plans.push({
-    winCondition: 'SIDE_LANE_PRESSURE',
-    realizable: sidePressureRealizable,
-    status: deriveStatus(sidePressureRealizable, sidePressureScore, sideLaners.length >= 1),
-    score: sidePressureScore,
-    responsibleChampions: sideLaners.map(s => s.championId),
-    plan: 'Empujar simultáneamente carriles laterales con dos líneas independientes para estirar las rotaciones rivales antes de objetivos mayores.',
-    prerequisites: ['Al menos 2 amenazas en carriles solitarios (TOP y MID) con presión lateral', 'Rotación o limpieza central segura para conectar ventajas'],
-    limitations: [
-      ...(sideLaners.length < 2 ? ['Se requieren dos amenazas laterales para ejecutar presión 1-3-1 real'] : []),
-      ...(roamEnablers.length === 0 ? ['Falta movilidad global o limpieza central para sostener rotaciones'] : [])
+    winCondition: 'ZONE_CONTROL',
+    realizable: zoneRealizable,
+    status: deriveStatus(zoneRealizable, zoneScore, dedicatedZoneControllers.length >= 1),
+    score: zoneScore,
+    responsibleChampions: dedicatedZoneControllers.map(z => z.championId).slice(0, 4),
+    plan: 'Sellar accesos estrechos, terreno y cuellos de botella de río para denegar entradas rivales y forzar combates en zonas favorables.',
+    prerequisites: [
+      'Al menos 2 fuentes de control de área, terreno o perímetro defensivo',
+      'Limpieza de oleadas o daño sostenido para capitalizar la retención de zona'
     ],
-    counterEvidence: oppDuelists.map(o => `${o.championId} frena una de las líneas laterales en 1v1`),
-    counterplay: ['Agrupar 5 jugadores en medio y forzar torre o Barón'],
+    limitations: [
+      ...(dedicatedZoneControllers.length < 2 ? ['Control de zona insuficiente para cerrar múltiples ángulos de río'] : []),
+      ...(zonePayoff.length === 0 ? ['Falta daño a distancia para castigar a quienes queden atrapados fuera de zona'] : [])
+    ],
+    counterEvidence: enemyZoneBypassers.map(e => `${e.championId} puede cruzar barreras con parpadeo o inmunidad a CC`),
+    counterplay: ['Flanquear con parpadeos antes de que se fije la posición', 'Desgaste a distancia superior fuera de la zona'],
     reasons: [
-      sideLaners.length >= 2 ? `Doble presión lateral activa (${sideLaners.map(s => s.championId).join(', ')})` : 'Presión lateral insuficiente en ambos carriles solitarios',
-      roamEnablers.length > 0 ? 'Herramientas de rotación/limpieza central presentes' : 'Rotación limitada para 1-3-1'
+      dedicatedZoneControllers.length >= 2 ? `${dedicatedZoneControllers.length} controladores de área/terreno (${dedicatedZoneControllers.map(z => z.championId).join(', ')})` : 'Control de área y perímetro limitado',
+      zonePayoff.length > 0 ? 'Retaguardia con alcance para castigar los accesos bloqueados' : 'Falta seguimiento sostenido sobre las zonas cerradas'
+    ]
+  });
+
+  // 16. SKIRMISH_PRESSURE
+  const skirmishPieces = allySquad.filter(a =>
+    (a.role === 'TOP' || a.role === 'JUNGLE' || a.role === 'MID' || a.role === 'SUPPORT') &&
+    (ratingToLevel(a.prof?.earlyPower) >= 3 || ratingToLevel(a.prof?.midPower) >= 3) &&
+    (a.cap.mobility.dashIntensity === 'HIGH' || a.cap.crowdControl.hasPointAndClickCC || a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasDisengagePeel || a.prof?.allIn === 'HIGH' || a.prof?.allIn === 'VERY_HIGH')
+  );
+  const prioSupportLanes = allySquad.filter(a => a.role !== 'JUNGLE' && ratingToLevel(a.prof?.lanePriority) >= 3);
+  let skirmishScore = (skirmishPieces.length * 22) + (prioSupportLanes.length * 14) - (enemyAntiSnowball.length * 8);
+  skirmishScore = Math.max(10, Math.min(88, skirmishScore));
+  const skirmishRealizable = skirmishScore >= 60 && skirmishPieces.length >= 2 && prioSupportLanes.length >= 1;
+  plans.push({
+    winCondition: 'SKIRMISH_PRESSURE',
+    realizable: skirmishRealizable,
+    status: deriveStatus(skirmishRealizable, skirmishScore, skirmishPieces.length >= 1),
+    score: skirmishScore,
+    responsibleChampions: skirmishPieces.map(s => s.championId).slice(0, 4),
+    plan: 'Dominar escaramuzas 2v2 y 3v3 en río y jungla aprovechando prioridad de líneas para rotar primero y romper el mapa antes del 5v5.',
+    prerequisites: [
+      'Al menos 2 campeones fuertes en escaramuza temprana/media (río 2v2 / 3v3)',
+      'Prioridad real en al menos una línea adyacente para rotar primero'
+    ],
+    limitations: [
+      ...(skirmishPieces.length < 2 ? ['Falta fuerza combinada en escaramuzas de río'] : []),
+      ...(prioSupportLanes.length === 0 ? ['Sin líneas con prioridad para acompañar invasiones o cangrejos'] : [])
+    ],
+    counterEvidence: enemyAntiSnowball.map(e => `${e.championId} absorbe oleadas bajo torre y niega escaramuzas tempranas`),
+    counterplay: ['Ceder el primer río, wardear entradas de jungla y forzar 5v5 más tarde'],
+    reasons: [
+      skirmishPieces.length >= 2 ? `${skirmishPieces.length} piezas activas de escaramuza (${skirmishPieces.map(s => s.championId).join(', ')})` : 'Presión insuficiente en 2v2 / 3v3',
+      prioSupportLanes.length > 0 ? `Respaldado por prioridad en ${prioSupportLanes.map(l => l.role).join(', ')}` : 'Líneas sin prioridad para respaldar rotaciones de río'
     ]
   });
 
@@ -2685,3 +2829,560 @@ export function identifyTeamWinConditions(
 
   return plans;
 }
+
+/* ───────────────────── Systemic Strategic Evaluators (No Fixed Label Bonuses) ───────────────────── */
+
+export interface SystemicLedgerDelta {
+  id: string;
+  description: string;
+  shift: number;
+  champions: string[];
+}
+
+export interface WinConditionSystemAnalysis {
+  plans: PlanViability[];
+  synergies: SystemicLedgerDelta[];
+  conflicts: SystemicLedgerDelta[];
+  missingExecutionTools: string[];
+}
+
+/**
+ * Evalúa compatibilidad, requisitos, redundancias dañinas y contradicciones entre condiciones de victoria.
+ * Cero bonos planos por etiqueta: todo desplazamiento parte de requisitos reales cumplidos o faltantes.
+ */
+export function evaluateWinConditionSystem(
+  allyInput: EvaluatedParticipant[] | TeamCompositionParticipant[],
+  enemyInput: EvaluatedParticipant[] | TeamCompositionParticipant[]
+): WinConditionSystemAnalysis {
+  const allySquad: EvaluatedParticipant[] =
+    allyInput.length > 0 && 'cap' in allyInput[0]
+      ? (allyInput as EvaluatedParticipant[])
+      : evaluateParticipants(allyInput as TeamCompositionParticipant[]);
+  const enemySquad: EvaluatedParticipant[] =
+    enemyInput.length > 0 && 'cap' in enemyInput[0]
+      ? (enemyInput as EvaluatedParticipant[])
+      : evaluateParticipants(enemyInput as TeamCompositionParticipant[]);
+
+  const plans = identifyTeamWinConditions(
+    allySquad.map(a => ({ championId: a.championId, role: a.role, roleConfirmed: a.roleConfirmed })),
+    enemySquad.map(e => ({ championId: e.championId, role: e.role, roleConfirmed: e.roleConfirmed }))
+  );
+
+  const synergies: SystemicLedgerDelta[] = [];
+  const conflicts: SystemicLedgerDelta[] = [];
+  const missingExecutionTools: string[] = [];
+
+  if (allySquad.length < 2) {
+    return { plans, synergies, conflicts, missingExecutionTools };
+  }
+
+  const openRoles = (['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as Role[]).filter(
+    r => !allySquad.some(a => a.role === r)
+  );
+  const tankCount = allySquad.filter(a => a.cap.utility.inflatedResistancesTank).length;
+  const engageTools = allySquad.filter(
+    a =>
+      a.cap.offensive.hasAOEInitiation ||
+      a.cap.crowdControl.hasHook ||
+      a.cap.crowdControl.hasKnockup ||
+      a.cap.crowdControl.hasSuppression ||
+      (a.cap.isMelee && a.cap.crowdControl.hasPointAndClickCC && a.cap.mobility.hasDashes)
+  );
+  const carrySquishies = allySquad.filter(
+    a => !a.cap.utility.inflatedResistancesTank && !a.cap.isMelee && !isPeelerChampion(a.championId)
+  );
+  const peelCount = allySquad.filter(
+    a => isPeelerChampion(a.championId) || a.cap.crowdControl.hasDisengagePeel || a.cap.defensive.hasAllyRescue || a.cap.crowdControl.createsAntiDashZone
+  ).length;
+  const hasRealDisengage = allySquad.some(
+    a => a.cap.crowdControl.hasDisengagePeel || a.cap.crowdControl.createsAntiDashZone || a.cap.defensive.hasAllyRescue
+  );
+
+  // 1. High-damage composition without frontline AND without reliable engage
+  if (allySquad.length >= 3 && tankCount === 0 && engageTools.length === 0 && carrySquishies.length >= 2) {
+    const frontlineRolesOpen = openRoles.filter(r => r === 'TOP' || r === 'JUNGLE' || r === 'SUPPORT').length;
+    const isCritical = allySquad.length >= 4 || frontlineRolesOpen <= 1;
+    missingExecutionTools.push('Sin frontline ni iniciación confiable para habilitar peleas');
+    conflicts.push({
+      id: `NO_FRONTLINE_OR_ENGAGE_HIGH_DAMAGE_${allySquad.map(a => a.championId).slice(0, 3).join('_')}`,
+      description: `Mucho daño en ${carrySquishies.map(c => c.championId).join(', ')}, pero sin frontline ni iniciación confiable: nadie absorbe el primer choque ni abre peleas.`,
+      shift: isCritical ? -3.0 : -1.5,
+      champions: carrySquishies.map(c => c.championId),
+    });
+  }
+
+  // 2. Harmful redundancy: 3+ fragile backline carries without frontline or peel
+  if (carrySquishies.length >= 3 && tankCount === 0 && peelCount === 0 && allySquad.length >= 4) {
+    conflicts.push({
+      id: `REDUNDANCY_EXPOSED_BACKLINE_CARRIES_${carrySquishies.map(c => c.championId).slice(0, 3).join('_')}`,
+      description: `Redundancia dañina de retaguardia frágil (${carrySquishies.map(c => c.championId).join(', ')}) sin primera línea ni pelado para sostenerla.`,
+      shift: -2.0,
+      champions: carrySquishies.map(c => c.championId),
+    });
+  }
+
+  // 3. Split-push vs 5v5 Wombo contradiction
+  const splitPlan = plans.find(p => p.winCondition === 'SPLIT_PUSH_PRESSURE');
+  const womboPlan = plans.find(p => p.winCondition === 'WOMBO_COMBO');
+  const splitDuelists = allySquad.filter(a => (a.role === 'TOP' || a.role === 'MID') && isGeneralizedSplitPusher(a.championId));
+  const womboSetups = allySquad.filter(a => a.cap.offensive.hasAOEInitiation && (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasSuppression));
+  if (splitDuelists.length >= 1 && womboSetups.length >= 2) {
+    conflicts.push({
+      id: `SPLIT_VS_WOMBO_CONTRADICTION_${splitDuelists[0].championId}_${womboSetups[0].championId}`,
+      description: `Contradicción estratégica: ${splitDuelists[0].championId} exige dividir el mapa 1-4 mientras ${womboSetups.map(w => w.championId).join(' + ')} depende de agrupar 5v5.`,
+      shift: -2.0,
+      champions: [splitDuelists[0].championId, womboSetups[0].championId],
+    });
+  } else if (splitDuelists.length >= 1 && allySquad.length >= 4 && splitPlan && !splitPlan.realizable && womboPlan && womboPlan.score < 55) {
+    missingExecutionTools.push('Split push sin 4-man stall con rango y desenganche');
+  }
+
+  // 4. Poke vs Hard-Dive friction (without disengage reset)
+  const pokeThreats = allySquad.filter(a => !a.cap.isMelee && a.cap.attackRange >= 575 && (ratingToLevel(a.prof?.poke) >= 3 || a.cap.offensive.hasMajorProjectileUlt));
+  const meleeDivers = allySquad.filter(a => a.cap.isMelee && (a.cap.mobility.dashIntensity === 'HIGH' || a.cap.offensive.hasAOEInitiation) && !a.cap.utility.inflatedResistancesTank);
+  if (allySquad.length >= 4 && pokeThreats.length >= 2 && meleeDivers.length >= 2 && !hasRealDisengage) {
+    conflicts.push({
+      id: `POKE_VS_DIVE_TENSION_${pokeThreats[0].championId}_${meleeDivers[0].championId}`,
+      description: `Tensión Poke vs Dive: ${pokeThreats.map(p => p.championId).join(', ')} necesita desgaste previo, pero ${meleeDivers.map(d => d.championId).join(', ')} fuerza entradas rápidas sin desenganche.`,
+      shift: -2.0,
+      champions: [pokeThreats[0].championId, meleeDivers[0].championId],
+    });
+  }
+
+  // 5. No coherent win condition left with >=4 picks
+  const realizablePlans = plans.filter(p => p.realizable);
+  if (allySquad.length >= 4 && realizablePlans.length === 0 && (plans[0]?.score ?? 0) < 55) {
+    missingExecutionTools.push('Ninguna condición de victoria alcanza sus prerrequisitos completos');
+    conflicts.push({
+      id: `NO_REALIZABLE_WIN_CONDITION_${allySquad.map(a => a.championId).slice(0, 3).join('_')}`,
+      description: 'La composición carece de una condición de victoria plenamente realizable en 4+ selecciones.',
+      shift: -2.0,
+      champions: allySquad.slice(0, 3).map(a => a.championId),
+    });
+  }
+
+  // 6. Compatible multi-vector synergies (strictly bounded and deduplicated)
+  const hasWC = (w: WinConditionType) => plans.some(p => p.winCondition === w && (p.realizable || p.score >= 62));
+  if (allySquad.length >= 3 && conflicts.length === 0) {
+    if (hasWC('POKE_SIEGE') && (hasWC('ZONE_CONTROL') || hasWC('DISENGAGE_COUNTER_ENGAGE'))) {
+      synergies.push({
+        id: `COMPATIBLE_POKE_ZONE_DISENGAGE_${allySquad.map(a => a.championId).slice(0, 2).join('_')}`,
+        description: 'Sinergia estructural: el poke/asedio se protege con control de zona o desenganche, forzando al rival a entrar en desventaja.',
+        shift: 2.0,
+        champions: allySquad.slice(0, 3).map(a => a.championId),
+      });
+    } else if (hasWC('FRONT_TO_BACK_TEAMFIGHT') && (hasWC('PROTECT_THE_HYPERCARRY') || hasWC('OBJECTIVE_CONTROL'))) {
+      synergies.push({
+        id: `COMPATIBLE_FRONT_TO_BACK_SYSTEM_${allySquad.map(a => a.championId).slice(0, 2).join('_')}`,
+        description: 'Sinergia estructural: primera línea sólida, control de objetivos y daño sostenido protegido convergen en el mismo plan 5v5.',
+        shift: 2.0,
+        champions: allySquad.slice(0, 3).map(a => a.championId),
+      });
+    } else if (hasWC('SKIRMISH_PRESSURE') && (hasWC('EARLY_TEMPO_SNOWBALL') || hasWC('PICK_ISOLATION'))) {
+      synergies.push({
+        id: `COMPATIBLE_SKIRMISH_PICK_TEMPO_${allySquad.map(a => a.championId).slice(0, 2).join('_')}`,
+        description: 'Sinergia estructural: las líneas con prioridad y herramientas de captura alimentan escaramuzas tempranas y control del río.',
+        shift: 1.5,
+        champions: allySquad.slice(0, 3).map(a => a.championId),
+      });
+    }
+  }
+
+  return { plans, synergies, conflicts, missingExecutionTools };
+}
+
+export interface TemporalCurveWindow {
+  early: number;
+  mid: number;
+  late: number;
+  window: 'EARLY' | 'MID' | 'LATE' | 'BALANCED' | 'UNRESOLVED';
+}
+
+export interface TemporalComparisonAnalysis {
+  allyCurve: TemporalCurveWindow;
+  enemyCurve: TemporalCurveWindow;
+  closingCapability: 'HIGH' | 'MODERATE' | 'LOW';
+  stallingResilience: 'HIGH' | 'MODERATE' | 'LOW';
+  throwRisk: 'HIGH' | 'MODERATE' | 'LOW';
+  spikeDependencies: string[];
+  comparativeSummary: string;
+  events: SystemicLedgerDelta[];
+}
+
+function computeCurveWindow(squad: EvaluatedParticipant[]): TemporalCurveWindow {
+  if (squad.length === 0) return { early: 50, mid: 50, late: 50, window: 'UNRESOLVED' };
+  const avg = (xs: number[]) => Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 25);
+  const early = avg(squad.map(a => ratingToLevel(a.prof?.earlyPower)));
+  const mid = avg(squad.map(a => ratingToLevel(a.prof?.midPower)));
+  const late = avg(squad.map(a => Math.max(ratingToLevel(a.prof?.latePower), ratingToLevel(a.prof?.scaling))));
+  let window: TemporalCurveWindow['window'] = 'BALANCED';
+  if (squad.length <= 1) window = 'UNRESOLVED';
+  else if (early >= late + 12 && early >= mid + 4) window = 'EARLY';
+  else if (late >= early + 12 && late >= mid) window = 'LATE';
+  else if (mid >= early + 8 && mid >= late + 6) window = 'MID';
+  return { early, mid, late, window };
+}
+
+/**
+ * Compara curvas de poder (early / mid / late), capacidad de cierre vs contención,
+ * asincronía temporal, riesgo de perder ventaja (throw risk) y dependencia de picos.
+ */
+export function evaluateTemporalComparison(
+  allyInput: EvaluatedParticipant[] | TeamCompositionParticipant[],
+  enemyInput: EvaluatedParticipant[] | TeamCompositionParticipant[]
+): TemporalComparisonAnalysis {
+  const allySquad: EvaluatedParticipant[] =
+    allyInput.length > 0 && 'cap' in allyInput[0]
+      ? (allyInput as EvaluatedParticipant[])
+      : evaluateParticipants(allyInput as TeamCompositionParticipant[]);
+  const enemySquad: EvaluatedParticipant[] =
+    enemyInput.length > 0 && 'cap' in enemyInput[0]
+      ? (enemyInput as EvaluatedParticipant[])
+      : evaluateParticipants(enemyInput as TeamCompositionParticipant[]);
+
+  const allyCurve = computeCurveWindow(allySquad);
+  const enemyCurve = computeCurveWindow(enemySquad);
+
+  const waveclearHighCount = allySquad.filter(a => ratingToLevel(a.prof?.waveclear) >= 3).length;
+  const disengageOrZone = allySquad.some(
+    a => a.cap.crowdControl.hasDisengagePeel || a.cap.crowdControl.createsAntiDashZone || a.cap.utility.createsTerrain
+  );
+  const siegeOrTowerDps = allySquad.some(
+    a => (!a.cap.isMelee && a.cap.attackRange >= 550 && (a.cap.offensive.isAutoAttackReliant || ratingToLevel(a.prof?.poke) >= 3)) || a.prof?.sideLanePressure === 'VERY_HIGH'
+  );
+  const hardDiveEngage = allySquad.filter(
+    a => a.cap.offensive.hasAOEInitiation && (a.cap.mobility.hasDashes || a.cap.mobility.hasLinearCharge || a.cap.mobility.hasBlinks)
+  ).length;
+
+  const closingCapability: 'HIGH' | 'MODERATE' | 'LOW' =
+    (siegeOrTowerDps && hardDiveEngage >= 1) || hardDiveEngage >= 2
+      ? 'HIGH'
+      : siegeOrTowerDps || hardDiveEngage >= 1
+      ? 'MODERATE'
+      : 'LOW';
+
+  const stallingResilience: 'HIGH' | 'MODERATE' | 'LOW' =
+    waveclearHighCount >= 2 && (disengageOrZone || allySquad.some(a => a.cap.utility.inflatedResistancesTank))
+      ? 'HIGH'
+      : waveclearHighCount >= 1 || disengageOrZone
+      ? 'MODERATE'
+      : 'LOW';
+
+  const enemyWaveclearHigh = enemySquad.filter(b => ratingToLevel(b.prof?.waveclear) >= 3).length;
+  const enemyStallStrong =
+    enemyWaveclearHigh >= 2 &&
+    enemySquad.some(b => b.cap.crowdControl.hasDisengagePeel || b.cap.utility.inflatedResistancesTank || b.cap.utility.createsTerrain);
+
+  const highCdCount = allySquad.filter(a => a.prof?.cooldownDependence === 'HIGH' || a.prof?.cooldownDependence === 'VERY_HIGH').length;
+  const highManaCount = allySquad.filter(a => a.prof?.resourceDependence === 'HIGH' || a.prof?.resourceDependence === 'VERY_HIGH').length;
+
+  const throwRisk: 'HIGH' | 'MODERATE' | 'LOW' =
+    allySquad.length >= 3 &&
+    allyCurve.early >= 62 &&
+    closingCapability === 'LOW' &&
+    (enemyCurve.late >= allyCurve.late + 10 || enemyStallStrong)
+      ? 'HIGH'
+      : allyCurve.window === 'EARLY' && highCdCount >= 2 && enemyCurve.late >= allyCurve.late + 10
+      ? 'MODERATE'
+      : 'LOW';
+
+  const spikeDependencies: string[] = [];
+  if (highCdCount >= 2) spikeDependencies.push(`Alta dependencia de definitivas (${highCdCount} piezas)`);
+  if (highManaCount >= 2) spikeDependencies.push(`Demanda elevada de maná en peleas prolongadas (${highManaCount} piezas)`);
+  if (allySquad.some(a => ratingToLevel(a.prof?.scaling) >= 4)) spikeDependencies.push('Picos críticos tras 2–3 objetos');
+
+  const events: SystemicLedgerDelta[] = [];
+  if (allySquad.length >= 3) {
+    // Early-skewed without closing tools vs high-waveclear scaling enemy -> risk of stalling & falling off
+    if (allyCurve.early >= allyCurve.late + 10 && closingCapability === 'LOW' && (enemyStallStrong || enemyCurve.late >= allyCurve.late + 10)) {
+      events.push({
+        id: `TEMPORAL_NO_CLOSING_VS_STALL_${allySquad.map(a => a.championId).slice(0, 2).join('_')}`,
+        description: 'Presión temprana sin herramientas claras de asedio ni cierre frente a defensa de oleadas y mejor escalado rival (alto riesgo de perder la ventaja).',
+        shift: -2.5,
+        champions: allySquad.slice(0, 3).map(a => a.championId),
+      });
+    } else if (
+      allyCurve.late >= allyCurve.early + 10 &&
+      stallingResilience === 'LOW' &&
+      enemySquad.length >= 2 &&
+      enemyCurve.early >= allyCurve.early + 12
+    ) {
+      events.push({
+        id: `TEMPORAL_FRAGILE_SCALING_NO_STALL_${allySquad.map(a => a.championId).slice(0, 2).join('_')}`,
+        description: 'Escalado tardío con baja limpieza de oleadas y poco aguante frente a una curva temprana agresiva del rival.',
+        shift: -2.0,
+        champions: allySquad.slice(0, 3).map(a => a.championId),
+      });
+    } else if (
+      allySquad.filter(a => ratingToLevel(a.prof?.earlyPower) >= 3 && ratingToLevel(a.prof?.latePower) <= 1).length >= 2 &&
+      allySquad.filter(a => ratingToLevel(a.prof?.earlyPower) <= 1 && ratingToLevel(a.prof?.latePower) >= 4).length >= 2
+    ) {
+      events.push({
+        id: `TEMPORAL_ASYNCHRONY_${allySquad.map(a => a.championId).slice(0, 2).join('_')}`,
+        description: 'Asincronía temporal interna: combina piezas que deben acelerar temprano con escaladores que necesitan ceder prioridad inicial.',
+        shift: -2.0,
+        champions: allySquad.slice(0, 3).map(a => a.championId),
+      });
+    } else if (
+      allyCurve.early >= enemyCurve.early + 10 &&
+      closingCapability === 'HIGH' &&
+      !enemyStallStrong &&
+      enemySquad.length >= 2
+    ) {
+      events.push({
+        id: `TEMPORAL_EARLY_CLOSING_EDGE_${allySquad.map(a => a.championId).slice(0, 2).join('_')}`,
+        description: 'Superioridad de tempo temprano respaldada por herramientas reales de asedio/iniciación para cerrar objetivos antes del escalado rival.',
+        shift: 2.0,
+        champions: allySquad.slice(0, 3).map(a => a.championId),
+      });
+    } else if (
+      allyCurve.late >= enemyCurve.late + 10 &&
+      stallingResilience === 'HIGH' &&
+      enemySquad.length >= 2
+    ) {
+      events.push({
+        id: `TEMPORAL_STALL_SECURES_SCALING_${allySquad.map(a => a.championId).slice(0, 2).join('_')}`,
+        description: 'Techo de escalado superior protegido por limpieza segura de oleadas y contención defensiva para estabilizar desde atrás.',
+        shift: 2.0,
+        champions: allySquad.slice(0, 3).map(a => a.championId),
+      });
+    }
+  }
+
+  let comparativeSummary = `Ventana propia ${allyCurve.window} (${allyCurve.early}/${allyCurve.mid}/${allyCurve.late}) vs rival ${enemyCurve.window} (${enemyCurve.early}/${enemyCurve.mid}/${enemyCurve.late}).`;
+  if (events[0]) comparativeSummary = events[0].description;
+
+  return {
+    allyCurve,
+    enemyCurve,
+    closingCapability,
+    stallingResilience,
+    throwRisk,
+    spikeDependencies,
+    comparativeSummary,
+    events,
+  };
+}
+
+/**
+ * Deriva prioridad real de línea (0..4) usando matchup confirmado cuando existe,
+ * limpieza de oleadas, alcance/presión temprana y sostenibilidad de recursos (NO solo earlyPower).
+ */
+export function deriveEffectiveLanePriority(
+  p: EvaluatedParticipant,
+  enemyOpp?: EvaluatedParticipant,
+  allySupport?: EvaluatedParticipant,
+  enemySupport?: EvaluatedParticipant
+): number {
+  const basePrio = ratingToLevel(p.prof?.lanePriority);
+  const wave = ratingToLevel(p.prof?.waveclear);
+  const manaPenalty = p.prof?.resourceDependence === 'VERY_HIGH' ? 0.5 : p.prof?.resourceDependence === 'HIGH' ? 0.25 : 0;
+  const cdPenalty = p.prof?.cooldownDependence === 'VERY_HIGH' ? 0.35 : 0;
+  let derived = 0.55 * basePrio + 0.35 * wave + 0.1 * ratingToLevel(p.prof?.earlyPower) - manaPenalty - cdPenalty;
+
+  if (enemyOpp && p.roleConfirmed && enemyOpp.roleConfirmed && p.role !== 'JUNGLE') {
+    const laneRes = calculateLaneValue({
+      ally: { championId: p.championId, role: p.role },
+      opponent: { championId: enemyOpp.championId, role: enemyOpp.role },
+      allySupport: p.role === 'ADC' && allySupport?.roleConfirmed ? { championId: allySupport.championId, role: 'SUPPORT' } : undefined,
+      opponentSupport: p.role === 'ADC' && enemySupport?.roleConfirmed ? { championId: enemySupport.championId, role: 'SUPPORT' } : undefined,
+    }).laneValue;
+    derived += (laneRes - 50) / 15; // e.g. +12 lane -> +0.8 priority; -12 lane -> -0.8 priority
+  }
+  return Math.max(0, Math.min(4, derived));
+}
+
+export interface JungleLaneDependencyAnalysis {
+  junglerArchetype: 'INVADE_SKIRMISHER' | 'NO_CC_CARRY_GANKER' | 'FARM_SCALER' | 'CC_SETUP_ENABLER' | 'UNRESOLVED';
+  lanePriorities: Partial<Record<Role, number>>;
+  strongPrioLanes: Role[];
+  setupCCCount: number;
+  synergyNotes: string[];
+  frictionNotes: string[];
+  summary: string;
+  events: SystemicLedgerDelta[];
+}
+
+/**
+ * Analiza dependencias causales jungla–líneas:
+ * - prioridad real de líneas adyacentes para invasión/cangrejo/objetivos;
+ * - setup de CC para junglas dependientes de enganche aliado (Nidalee, Graves, Karthus, Kindred);
+ * - protección frente a invasiones enemigas si el jungla escala lento;
+ * - cobertura/hover hacia líneas vulnerables.
+ */
+export function analyzeJungleLaneDependencies(
+  allyInput: EvaluatedParticipant[] | TeamCompositionParticipant[],
+  enemyInput: EvaluatedParticipant[] | TeamCompositionParticipant[]
+): JungleLaneDependencyAnalysis {
+  const allySquad: EvaluatedParticipant[] =
+    allyInput.length > 0 && 'cap' in allyInput[0]
+      ? (allyInput as EvaluatedParticipant[])
+      : evaluateParticipants(allyInput as TeamCompositionParticipant[]);
+  const enemySquad: EvaluatedParticipant[] =
+    enemyInput.length > 0 && 'cap' in enemyInput[0]
+      ? (enemyInput as EvaluatedParticipant[])
+      : evaluateParticipants(enemyInput as TeamCompositionParticipant[]);
+
+  const allySup = allySquad.find(a => a.role === 'SUPPORT');
+  const enemySup = enemySquad.find(e => e.role === 'SUPPORT');
+
+  const lanePriorities: Partial<Record<Role, number>> = {};
+  const strongPrioLanes: Role[] = [];
+  for (const a of allySquad) {
+    if (a.role === 'JUNGLE') continue;
+    const opp = enemySquad.find(e => e.role === a.role && e.roleConfirmed);
+    const prio = deriveEffectiveLanePriority(a, opp, a.role === 'ADC' ? allySup : undefined, a.role === 'ADC' ? enemySup : undefined);
+    lanePriorities[a.role] = Math.round(prio * 100) / 100;
+    if (prio >= 2.65) strongPrioLanes.push(a.role);
+  }
+
+  const laners = allySquad.filter(a => a.role !== 'JUNGLE');
+  const setupCCLanes = laners.filter(
+    a =>
+      a.cap.crowdControl.hasPointAndClickCC ||
+      a.cap.crowdControl.hasKnockup ||
+      a.cap.crowdControl.hasHook ||
+      a.cap.crowdControl.hasSuppression ||
+      a.cap.crowdControl.hasPerimeterStun ||
+      a.cap.crowdControl.hasWallStun
+  );
+  const fragileZeroPrioLanes = laners.filter(a => (lanePriorities[a.role] ?? 2) <= 1.5 && !a.cap.utility.inflatedResistancesTank);
+
+  const jg = allySquad.find(a => a.role === 'JUNGLE');
+  const enemyJg = enemySquad.find(e => e.role === 'JUNGLE');
+
+  const hasReliableSetup = (p: EvaluatedParticipant) =>
+    Boolean(
+      p.cap.crowdControl.hasPointAndClickCC ||
+      p.cap.crowdControl.hasKnockup ||
+      p.cap.crowdControl.hasHook ||
+      p.cap.crowdControl.hasSuppression ||
+      p.cap.crowdControl.hasPerimeterStun ||
+      p.cap.offensive.hasAOEInitiation
+    );
+
+  let junglerArchetype: JungleLaneDependencyAnalysis['junglerArchetype'] = 'UNRESOLVED';
+  if (jg) {
+    const earlyLv = ratingToLevel(jg.prof?.earlyPower);
+    const jgSetup = hasReliableSetup(jg);
+    if (!jgSetup && (jg.cap.damageProfile.primaryStyle === 'MAGIC' || !jg.cap.isMelee || jg.prof?.scaling === 'HIGH' || jg.prof?.scaling === 'VERY_HIGH')) {
+      junglerArchetype = earlyLv >= 3 && !jgSetup ? 'NO_CC_CARRY_GANKER' : earlyLv <= 1 ? 'FARM_SCALER' : 'NO_CC_CARRY_GANKER';
+    } else if (earlyLv >= 3 && (ratingToLevel(jg.prof?.roamPressure) >= 3 || jg.cap.mobility.dashIntensity === 'HIGH')) {
+      junglerArchetype = 'INVADE_SKIRMISHER';
+    } else if (earlyLv <= 1 || (ratingToLevel(jg.prof?.scaling) >= 4 && earlyLv <= 2)) {
+      junglerArchetype = 'FARM_SCALER';
+    } else if (jgSetup) {
+      junglerArchetype = 'CC_SETUP_ENABLER';
+    }
+  }
+
+  const enemyIsAggressiveInvader = Boolean(
+    enemyJg &&
+    ratingToLevel(enemyJg.prof?.earlyPower) >= 3 &&
+    (ratingToLevel(enemyJg.prof?.roamPressure) >= 3 || enemyJg.cap.mobility.dashIntensity === 'HIGH' || enemyJg.cap.isMelee)
+  );
+
+  const enemyStrongPrioCount = enemySquad.filter(e => {
+    if (e.role === 'JUNGLE') return false;
+    const myOpp = allySquad.find(a => a.role === e.role && a.roleConfirmed);
+    return deriveEffectiveLanePriority(e, myOpp) >= 2.65;
+  }).length;
+
+  const synergyNotes: string[] = [];
+  const frictionNotes: string[] = [];
+  const events: SystemicLedgerDelta[] = [];
+
+  if (jg && laners.length >= 1) {
+    if (junglerArchetype === 'NO_CC_CARRY_GANKER') {
+      if (setupCCLanes.length >= 2 && strongPrioLanes.length >= 1) {
+        const msg = `${jg.championId} (jungla sin CC duro propio) encuentra preparación confiable en ${setupCCLanes.map(l => l.championId).join(' y ')} con prioridad para forzar jugadas.`;
+        synergyNotes.push(msg);
+        events.push({
+          id: `JG_NO_CC_WITH_SETUP_${jg.championId}_${setupCCLanes[0].championId}`,
+          description: msg,
+          shift: 2.0,
+          champions: [jg.championId, setupCCLanes[0].championId],
+        });
+      } else if (laners.length >= 2 && setupCCLanes.length === 0) {
+        const msg = `${jg.championId} carece de CC duro propio para ganks y ninguna línea confirmada (${laners.map(l => l.championId).join(', ')}) aporta iniciación/CC confiable para habilitarlo.`;
+        frictionNotes.push(msg);
+        events.push({
+          id: `JG_NO_CC_NO_LANE_SETUP_${jg.championId}_${laners[0].championId}`,
+          description: msg,
+          shift: laners.length >= 3 ? -3.0 : -2.0,
+          champions: [jg.championId, ...laners.slice(0, 2).map(l => l.championId)],
+        });
+      }
+    } else if (junglerArchetype === 'INVADE_SKIRMISHER') {
+      if (strongPrioLanes.length >= 2) {
+        const msg = `${jg.championId} capitaliza prioridad real en ${strongPrioLanes.join(' y ')} para invadir jungla y controlar cangrejos/objetivos.`;
+        synergyNotes.push(msg);
+        events.push({
+          id: `JG_INVADE_SUPPORTED_BY_PRIO_${jg.championId}_${strongPrioLanes.join('_')}`,
+          description: msg,
+          shift: 2.5,
+          champions: [jg.championId, ...laners.slice(0, 2).map(l => l.championId)],
+        });
+      } else if (laners.length >= 2 && strongPrioLanes.length === 0 && (fragileZeroPrioLanes.length >= 2 || enemyStrongPrioCount >= 2)) {
+        const msg = `${jg.championId} necesita pelear río/invasiones temprano, pero las líneas (${laners.map(l => l.championId).join(', ')}) ceden empuje y prioridad al rival.`;
+        frictionNotes.push(msg);
+        events.push({
+          id: `JG_INVADE_NO_LANE_PRIO_${jg.championId}_${laners[0].championId}`,
+          description: msg,
+          shift: -2.5,
+          champions: [jg.championId, ...laners.slice(0, 2).map(l => l.championId)],
+        });
+      }
+    } else if (junglerArchetype === 'FARM_SCALER') {
+      if (enemyIsAggressiveInvader && strongPrioLanes.length === 0 && laners.length >= 2) {
+        const msg = `${jg.championId} es vulnerable a invasiones tempranas de ${enemyJg?.championId || 'la jungla rival'} sin prioridad en líneas para asistirlo.`;
+        frictionNotes.push(msg);
+        events.push({
+          id: `JG_SCALER_EXPOSED_NO_PRIO_${jg.championId}`,
+          description: msg,
+          shift: -2.5,
+          champions: [jg.championId, laners[0].championId],
+        });
+      } else if (strongPrioLanes.length >= 2) {
+        const msg = `La prioridad de ${strongPrioLanes.join(' y ')} protege el ritmo de limpieza y escalado de ${jg.championId}.`;
+        synergyNotes.push(msg);
+        events.push({
+          id: `JG_SCALER_PROTECTED_BY_PRIO_${jg.championId}`,
+          description: msg,
+          shift: 1.5,
+          champions: [jg.championId, laners[0].championId],
+        });
+      }
+    } else if (junglerArchetype === 'CC_SETUP_ENABLER') {
+      if (fragileZeroPrioLanes.length >= 1 && laners.length >= 2) {
+        const msg = `${jg.championId} aporta control confiable y cobertura de contragank para estabilizar la línea vulnerable de ${fragileZeroPrioLanes[0].championId}.`;
+        synergyNotes.push(msg);
+        events.push({
+          id: `JG_ENABLER_STABILIZES_LANE_${jg.championId}_${fragileZeroPrioLanes[0].championId}`,
+          description: msg,
+          shift: 1.5,
+          champions: [jg.championId, fragileZeroPrioLanes[0].championId],
+        });
+      }
+    }
+  }
+
+  const summary =
+    frictionNotes[0] ||
+    synergyNotes[0] ||
+    (jg
+      ? `${jg.championId} con ${strongPrioLanes.length} línea(s) de prioridad y ${setupCCLanes.length} línea(s) con setup de CC.`
+      : `Sin jungla asignado aún; ${strongPrioLanes.length} línea(s) con prioridad temprana.`);
+
+  return {
+    junglerArchetype,
+    lanePriorities,
+    strongPrioLanes,
+    setupCCCount: setupCCLanes.length,
+    synergyNotes,
+    frictionNotes,
+    summary,
+    events,
+  };
+}
+

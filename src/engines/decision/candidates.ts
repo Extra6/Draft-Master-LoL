@@ -9,11 +9,12 @@
  */
 
 import { DraftState, Role, Side, TurnType } from '../../types';
-import { getChampionRoleProfile, getRoleViabilityAssessment } from '../../utils/championRoles';
+import { getRoleViabilityAssessment } from '../../utils/championRoles';
 import { norm, openRolesOf, takenSet } from './draftModel';
 import {
   EvalContext,
   OptionEntry,
+  contextualFlexValuation,
   optionTable,
   quickGain,
   shortlistFor,
@@ -89,7 +90,7 @@ export function generateCandidates(
       : shortlistFor(ctx, draft, side, role, needs, taken);
     for (const id of ids) {
       if (getRoleViabilityAssessment(id, role, []).tier === 'NON_VIABLE' && !restrict) continue;
-      const flex = getChampionRoleProfile(id).isFlex ? 1.5 : 0; // desempate: preserva opciones de rol
+      const flex = contextualFlexValuation(draft, side, id, role).bonus;
       all.push({
         action: { kind: 'PICK', side, championId: id, role },
         pre: quickGain(draft, side, id, role, needs) + flex,

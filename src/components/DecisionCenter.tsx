@@ -52,8 +52,9 @@ const CONF_STYLE: Record<string, string> = {
   ALTA: 'text-emerald-300', MEDIA: 'text-amber-300', BAJA: 'text-rose-300',
 };
 const KIND_LABEL: Record<string, string> = {
-  MEJOR_RESPUESTA_PLAUSIBLE: 'Peor para vos',
+  MEJOR_RESPUESTA_PLAUSIBLE: 'Más peligrosa para vos',
   ESTRATEGICA_PROBABLE: 'Más probable (modelo)',
+  MEJOR_PARA_RIVAL: 'Mejor estratégica (rival)',
   DENEGACION: 'Denegación',
   ALTERNATIVA: 'Alternativa',
 };

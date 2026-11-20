@@ -21,6 +21,11 @@ import {
 } from '../../types';
 import { WinConditionAssessment, WinConditionStatusV2 } from '../../types/draftEvidence';
 import { evaluateContextualBan, buildBoardStateAtTurn } from '../../utils/banEvaluationEngine';
+import {
+  analyzeJungleLaneDependencies,
+  evaluateTemporalComparison,
+  evaluateWinConditionSystem,
+} from '../../utils/compositionValueEngine';
 import { computeTeamStrategicState, extractSideParticipants } from '../strategicStateEngine';
 import {
   applyAction,
@@ -37,11 +42,13 @@ import {
 } from './draftModel';
 import {
   EvalContext,
+  contextualFlexValuation,
   mechanicalAssessment,
   optionTable,
   potentialOf,
   realizedValue,
   stateValue,
+  unconfirmedEnemyCandidatesAt,
   urgentNeedsOf,
 } from './evaluator';
 import { banSwing, generateCandidates } from './candidates';
@@ -233,25 +240,56 @@ function explain(
 
   if (a.kind === 'PICK') {
     const opp = filledPicks(draft, a.side === 'BLUE' ? 'RED' : 'BLUE').find(p => p.role === a.role && p.isAssigned !== false);
+    const flexInfo = contextualFlexValuation(draft, a.side, a.championId, a.role!);
+    const afterPick = applyAction(draft, a);
+    const enemySide: Side = a.side === 'BLUE' ? 'RED' : 'BLUE';
+    const sys = afterPick
+      ? (() => {
+          const allyP = extractSideParticipants(afterPick, a.side);
+          const enemyP = extractSideParticipants(afterPick, enemySide);
+          return {
+            wc: evaluateWinConditionSystem(allyP, enemyP),
+            jg: analyzeJungleLaneDependencies(allyP, enemyP),
+            temp: evaluateTemporalComparison(allyP, enemyP),
+          };
+        })()
+      : null;
+
     const bits: string[] = [];
     if (m.resolvedNeeds.length) bits.push(`cubre ${m.resolvedNeeds.join(' y ')}`);
     if (opp && m.deltaLane >= 2) bits.push(`gana ventaja de línea contra ${championName(opp.championId!, roster)} en ${a.role}`);
     if (m.deltaComp >= 1) bits.push(`mejora la composición (+${fmt(m.deltaComp)})`);
+    if (sys?.jg.synergyNotes[0] && bits.length < 3) bits.push(`habilita sinergia jungla-línea`);
     main = bits.length
       ? cap(bits.join('; ')) + '.'
       : `Mejor valor de búsqueda para ${a.role}: ${name} mantiene la estructura sin abrir debilidades nuevas.`;
     pros.push(...m.resolvedNeeds.map(n => `Cubre ${n}`));
     if (opp && m.deltaLane >= 2) pros.push(`Línea favorable vs ${championName(opp.championId!, roster)} (+${fmt(m.deltaLane)})`);
+    if (flexInfo.bonus >= 0.6 && flexInfo.viableOpenRoles.length > 0) {
+      pros.push(`Mantiene flex real (${[a.role!, ...flexInfo.viableOpenRoles].join('/')})`);
+    }
+    if (sys?.jg.synergyNotes[0]) pros.push(sys.jg.synergyNotes[0]);
+
     advantage = m.winConditionShifts.length
       ? `Condiciones de victoria: ${m.winConditionShifts.slice(0, 2).join('; ')}.`
+      : sys?.wc.synergies[0]
+      ? sys.wc.synergies[0].description
+      : flexInfo.summary
+      ? flexInfo.summary
       : `Deja ${openRolesOf(draft, a.side).length - 1} rol(es) abiertos con opciones disponibles.`;
     if (m.winConditionShifts.length) pros.push(...m.winConditionShifts.slice(0, 2));
+
     const riskBits: string[] = [];
     if (worst) riskBits.push(`si el rival responde ${worst.championName} el valor queda en ${fmt(worst.valueForUs)}`);
+    if (sys?.wc.conflicts[0]) riskBits.push(sys.wc.conflicts[0].description);
+    if (sys?.jg.frictionNotes[0]) riskBits.push(sys.jg.frictionNotes[0]);
     if (m.createdNeeds.length) riskBits.push(`abre la necesidad de ${m.createdNeeds.join(' y ')}`);
     if (c.lossRiskIfWaiting >= 0.25) riskBits.push(`reservarlo es riesgoso (${Math.round(c.lossRiskIfWaiting * 100)}% de que el rival lo tome)`);
-    risk = riskBits.length ? cap(riskBits.join('; ')) + '.' : 'Sin riesgo estructural destacable dentro del alcance buscado.';
+    risk = riskBits.length ? cap(riskBits.slice(0, 3).join('; ')) + '.' : 'Sin riesgo estructural destacable dentro del alcance buscado.';
     cons.push(...m.createdNeeds.map(n => `Abre necesidad de ${n}`));
+    if (sys?.wc.conflicts[0]) cons.push(sys.wc.conflicts[0].description);
+    if (sys?.jg.frictionNotes[0]) cons.push(sys.jg.frictionNotes[0]);
+    if (sys?.temp.throwRisk === 'HIGH') cons.push('Riesgo elevado de no cerrar la ventaja temprana');
     if (worst) cons.push(`Mejor respuesta rival: ${worst.championName} → ${fmt(worst.valueForUs)}`);
   } else {
     const bc = banContext(ctx, draft, a.side, a.championId);
@@ -289,22 +327,40 @@ function explain(
   const evidence: string[] = [];
   evidence.push(`Valor robusto ${fmt(c.searchValue)} (peor respuesta rival plausible), esperado ${fmt(c.expectedValue)}, inmediato ${fmt(c.immediateValue)}; profundidad ${c.searchedDepth}.`);
   if (a.kind === 'PICK') {
-    const oppPick = filledPicks(draft, a.side === 'BLUE' ? 'RED' : 'BLUE').find(p => p.role === a.role);
-    evidence.push(oppPick && oppPick.isAssigned !== false
+    const oppPick = filledPicks(draft, a.side === 'BLUE' ? 'RED' : 'BLUE').find(p => p.role === a.role && p.isAssigned !== false);
+    const unconf = oppPick ? [] : unconfirmedEnemyCandidatesAt(draft, a.side, a.role!);
+    evidence.push(oppPick
       ? `Línea ${a.role}: ${name} vs ${championName(oppPick.championId!, roster)} (rol confirmado) → ${c.laneValue}.`
+      : unconf.length
+      ? `Línea ${a.role}: sin rival confirmado; expectativa ponderada ante roles ocultos [${unconf.map(u => `${championName(u.championId, roster)} ~${Math.round(u.weight * 100)}%`).join(', ')}] → ${c.laneValue}.`
       : `Línea ${a.role}: sin rival confirmado en ese rol; se usa seguridad de pick ciego (${c.laneValue}), no un matchup.`);
     evidence.push(`Composición ${c.compositionValue} (Δ ${m.deltaComp >= 0 ? '+' : ''}${fmt(m.deltaComp)}), línea Δ ${m.deltaLane >= 0 ? '+' : ''}${fmt(m.deltaLane)}, global ${c.overallValue}.`);
     evidence.push(m.remainingNeeds.length || m.resolvedNeeds.length
       ? `Necesidades urgentes: resuelve [${m.resolvedNeeds.join(', ') || '—'}], quedan [${m.remainingNeeds.join(', ') || '—'}].`
       : 'Sin necesidades urgentes detectadas en el estado actual.');
+    const flexInfo = contextualFlexValuation(draft, a.side, a.championId, a.role!);
+    if (flexInfo.summary) evidence.push(`Flexibilidad contextual: ${flexInfo.summary}`);
   } else {
     evidence.push(`Efecto del ban en el potencial restante: rival −${fmt(m.denialValue || 0)}, propio −${fmt(m.selfLoss || 0)} (simulación del orden de picks restante).`);
     if (m.banClassification) evidence.push(`Evidencia contextual del motor de bans: ${m.banClassification}.`);
   }
   if (a.kind === 'PICK') {
-    // Evidencia mecánica que efectivamente entró en la valoración (mismo término que usa la búsqueda).
+    // Evidencia contextual sistémica + evidencia mecánica del estado
     const after = applyAction(draft, a);
     if (after) {
+      const enemySide: Side = a.side === 'BLUE' ? 'RED' : 'BLUE';
+      const allyP = extractSideParticipants(after, a.side);
+      const enemyP = extractSideParticipants(after, enemySide);
+      const wcSys = evaluateWinConditionSystem(allyP, enemyP);
+      const jgDep = analyzeJungleLaneDependencies(allyP, enemyP);
+      const tempCmp = evaluateTemporalComparison(allyP, enemyP);
+      if (wcSys.synergies[0]) evidence.push(`Sinergia estratégica: ${wcSys.synergies[0].description}`);
+      if (wcSys.conflicts[0]) evidence.push(`Conflicto estratégico: ${wcSys.conflicts[0].description}`);
+      if (jgDep.frictionNotes[0] || jgDep.synergyNotes[0]) {
+        evidence.push(`Dependencia jungla–líneas: ${jgDep.frictionNotes[0] || jgDep.synergyNotes[0]}`);
+      }
+      evidence.push(`Curva temporal: ${tempCmp.comparativeSummary} (cierre ${tempCmp.closingCapability}, contención ${tempCmp.stallingResilience}, riesgo de pérdida ${tempCmp.throwRisk}).`);
+
       const before = mechanicalAssessment(draft, a.side);
       const now = mechanicalAssessment(after, a.side);
       const prev = new Set(before.items.map(i => i.id));
@@ -334,17 +390,39 @@ function toLines(outcome: SearchOutcome, cand: SearchedCandidate, roster: Champi
   const raw = outcome.rivalLines.get(actKey(cand.action)) || [];
   if (!raw.length) return [];
   const minV = Math.min(...raw.map(l => l.value));
+  const worstIdx = raw.findIndex(x => x.value === minV);
   const topProbIdx = raw.reduce((bi, l, i) => (l.reply.probability > raw[bi].reply.probability ? i : bi), 0);
+  const bestRivalIdx = raw.reduce((bi, l, i) => (l.reply.rivalOwnScore > raw[bi].reply.rivalOwnScore ? i : bi), 0);
+
   return raw
     .map((l, i) => {
-      const isWorst = l.value === minV && raw.findIndex(x => x.value === minV) === i;
+      let kind: RivalReplyLine['kind'];
+      let suffix = '';
+      if (i === worstIdx) {
+        kind = 'MEJOR_RESPUESTA_PLAUSIBLE';
+        if (i === topProbIdx && i === bestRivalIdx) {
+          suffix = ' (coincide: también la más probable y mejor estratégica para el rival)';
+        } else if (i === topProbIdx) {
+          suffix = ' (también la más probable según el modelo)';
+        } else if (i === bestRivalIdx) {
+          suffix = ' (también la mejor estratégica propia para el rival)';
+        }
+      } else if (i === bestRivalIdx && bestRivalIdx !== topProbIdx) {
+        kind = 'MEJOR_PARA_RIVAL';
+        suffix = ' (mejor ganancia estratégica propia para el rival)';
+      } else if (i === topProbIdx) {
+        kind = 'ESTRATEGICA_PROBABLE';
+        if (i === bestRivalIdx) suffix = ' (coincide con la mejor estratégica propia para el rival)';
+      } else {
+        kind = l.reply.kind === 'ESTRATEGICA_PROBABLE' ? 'ALTERNATIVA' : l.reply.kind;
+      }
       return {
         action: l.reply.action,
         championName: championName(l.reply.action.championId, roster) + (l.reply.action.role ? ` (${l.reply.action.role})` : ''),
         probability: Math.round(l.reply.probability * 100) / 100,
-        kind: isWorst ? 'MEJOR_RESPUESTA_PLAUSIBLE' : l.reply.kind,
+        kind,
         valueForUs: Math.round(l.value * 10) / 10,
-        rationale: l.reply.rationale + (isWorst && i === topProbIdx ? ' (también la más probable según el modelo)' : ''),
+        rationale: l.reply.rationale + suffix,
       } as RivalReplyLine;
     })
     .sort((a, b) => a.valueForUs - b.valueForUs);
