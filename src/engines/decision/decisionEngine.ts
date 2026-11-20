@@ -582,6 +582,10 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
   const state = buildCompetitiveState(draft, roster, options.forcedTurn);
   const side = outcome.perspective;
   const all = buildOutcomes(outcome, draft, roster);
+  // Sin picks ni bans no hay información para declarar una opción superior
+  if (state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0 && (state.sides.BLUE.bans?.length ?? 0) + (state.sides.RED.bans?.length ?? 0) === 0) {
+    for (const o of all) if (o.classification === 'SUPERIOR') o.classification = 'EQUIVALENTE';
+  }
   const best = all[0] || null;
   const comparable = all.filter(o => !o.prunedEarly);
   const alternatives = comparable.filter(o => o !== best && o.classification !== 'DOMINADA').slice(0, 5);
