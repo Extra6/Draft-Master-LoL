@@ -1,88 +1,302 @@
-// Verificación E2E opcional con Chrome real (sin dependencias): npm run build && PORT=3111 npm start & luego npm run test:e2e
-// Requiere google-chrome en PATH. Escribe capturas y resultado en /tmp/e2e.
+// Verificación E2E con Chrome/Chromium real (sin dependencias): npm run build && PORT=3111 npm start & luego npm run test:e2e
+// Escribe capturas y resultado en /tmp/e2e.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+
+fs.mkdirSync('/tmp/e2e', { recursive: true });
+const chromeCandidates = [
+  process.env.CHROME_BIN,
+  '/ms-playwright/chromium_headless_shell-1247/chrome-headless-shell-linux64/chrome-headless-shell',
+  'google-chrome',
+  'chromium',
+  'chromium-browser',
+].filter(Boolean);
+const chromeBin = chromeCandidates.find(p => !p.startsWith('/') || fs.existsSync(p)) || 'google-chrome';
+
 const port = 9333;
-const chrome = spawn('google-chrome', ['--headless=new','--no-sandbox','--disable-gpu',`--remote-debugging-port=${port}`,'--window-size=1500,1000','--user-data-dir=/tmp/e2e/profile','about:blank'], { stdio: 'ignore' });
+const chrome = spawn(
+  chromeBin,
+  [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-gpu',
+    `--remote-debugging-port=${port}`,
+    '--window-size=1500,1000',
+    '--user-data-dir=/tmp/e2e/profile',
+    'about:blank',
+  ],
+  { stdio: 'ignore' }
+);
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let ws, id = 0; const pending = new Map(); const logs = [];
+let ws;
+let id = 0;
+const pending = new Map();
+const logs = [];
+
 async function connect() {
-  for (let i = 0; i < 40; i++) { try { const t = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); const pg = t.find(x => x.type === 'page'); if (pg) { ws = new WebSocket(pg.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r); break; } } catch {} await sleep(250); }
-  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } else if (m.method === 'Runtime.exceptionThrown') logs.push('EXC: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text)); else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') logs.push('console.error: ' + m.params.args.map(a => a.value ?? a.description).join(' ').slice(0, 200)); };
+  for (let i = 0; i < 40; i++) {
+    try {
+      const t = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+      const pg = t.find(x => x.type === 'page');
+      if (pg) {
+        ws = new WebSocket(pg.webSocketDebuggerUrl);
+        await new Promise(r => (ws.onopen = r));
+        return;
+      }
+    } catch {}
+    await sleep(250);
+  }
+  throw new Error(`No se pudo conectar a CDP (${chromeBin})`);
 }
-const send = (method, params = {}) => new Promise(r => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
-const ev = async expr => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) return 'ERR ' + r.result.exceptionDetails.text; return r.result?.result?.value; };
-const shot = async name => { const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(`/tmp/e2e/${name}.png`, Buffer.from(r.result.data, 'base64')); };
-const waitFor = async (expr, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await ev(expr)) return true; await sleep(300); } return false; };
+
+const send = (method, params = {}) =>
+  new Promise(r => {
+    const i = ++id;
+    pending.set(i, r);
+    ws.send(JSON.stringify({ id: i, method, params }));
+  });
+
+const ev = async expr => {
+  const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+  if (r.result?.exceptionDetails) return 'ERR ' + (r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text);
+  return r.result?.result?.value;
+};
+
+const shot = async name => {
+  const r = await send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(`/tmp/e2e/${name}.png`, Buffer.from(r.result.data, 'base64'));
+};
+
+const waitFor = async (expr, ms = 25000) => {
+  const t = Date.now();
+  while (Date.now() - t < ms) {
+    if (await ev(expr)) return true;
+    await sleep(250);
+  }
+  return false;
+};
+
 const out = [];
-const step = (n, v) => { out.push(`${n}: ${v}`); console.log(`${n}: ${v}`); };
+let failures = 0;
+const step = (name, ok, detail = '') => {
+  const line = `${ok ? 'PASS' : 'FAIL'} | ${name}${detail ? ` (${detail})` : ''}`;
+  out.push(line);
+  console.log(line);
+  if (!ok) failures++;
+};
+
 try {
-  await connect(); await send('Runtime.enable'); await send('Page.enable');
+  await connect();
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.id && pending.has(m.id)) {
+      pending.get(m.id)(m);
+      pending.delete(m.id);
+    } else if (m.method === 'Runtime.exceptionThrown') {
+      logs.push('EXC: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
+    } else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
+      logs.push('console.error: ' + m.params.args.map(a => a.value ?? a.description).join(' ').slice(0, 200));
+    }
+  };
+
+  await send('Runtime.enable');
+  await send('Page.enable');
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
-  step('home carga botón Sandbox', await waitFor(`!!document.querySelector('#start-sandbox-btn')`, 45000));
+
+  step('01. Home carga botón Sandbox', await waitFor(`!!document.querySelector('#start-sandbox-btn')`, 45000));
   await shot('01_home');
-  step('labs en <details> colapsado', await ev(`(()=>{const d=document.querySelector('#secondary-labs');return !!d && !d.open})()`));
-  step('botón sandbox habilitado', await ev(`!document.querySelector('#start-sandbox-btn').disabled`));
   await ev(`document.querySelector('#start-sandbox-btn').click()`);
-  step('entra al Sandbox (Decision Center)', await waitFor(`!!document.querySelector('#decision-center') || [...document.querySelectorAll('h3,h4,span')].some(e=>/Decision Center|Centro de Decisi/i.test(e.textContent))`, 20000));
-  await sleep(800); await shot('02_sandbox_vacio');
-  step('un solo panel de decisión', await ev(`document.querySelectorAll('#decision-center').length`));
-  step('sin panel duplicado ai-strategic-counsel', await ev(`!document.querySelector('#ai-strategic-counsel')`));
-  step('sin "Sugerencias Tácticas"', await ev(`!document.body.innerText.includes('Sugerencias Tácticas')`));
-  const btn = `[...document.querySelectorAll('button')].find(b=>/Analizar/i.test(b.textContent))`;
-  step('botón Analizar presente', await ev(`!!(${btn})`));
-  await ev(`(${btn}).click()`);
+  step('02. Entra al Sandbox con único Decision Center', await waitFor(`document.querySelectorAll('#decision-center').length === 1`, 20000));
+  step('03. Sin panel duplicado ai-strategic-counsel', await ev(`!document.querySelector('#ai-strategic-counsel')`));
 
-  const click = async expr => { const r = await ev(`(()=>{const e=(${expr});if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]})()`); if (!r || r === null || typeof r === 'string') return false; for (const t of ['mousePressed','mouseReleased']) await send('Input.dispatchMouseEvent', { type: t, x: r[0], y: r[1], button: 'left', clickCount: 1 }); await sleep(250); return true; };
-  const setSearch = v => ev(`(()=>{const i=document.querySelector('input[placeholder^="Buscar camp"]');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,${JSON.stringify(v)});i.dispatchEvent(new Event('input',{bubbles:true}));return !!i})()`);
-  const slotExpr = (side, role) => `[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();const t=(e.innerText||'');return r.width>150&&r.width<260&&r.height>40&&r.height<300&&(${side==='BLUE'?'r.x<260':'r.x>1240'})&&t.trim().toUpperCase().startsWith(${JSON.stringify(role)})}).sort((a,b)=>a.getBoundingClientRect().width*a.getBoundingClientRect().height-b.getBoundingClientRect().width*b.getBoundingClientRect().height)[0]`;
-  const pickChamp = async (name) => { await setSearch(name); await sleep(500); return click(`document.querySelector('img[alt="${name}"]')`); };
-  const place = async (side, role, name) => { const a = await click(slotExpr(side, role)); const b = await pickChamp(name); await sleep(500); return a && b; };
+  const click = async expr => {
+    const r = await ev(`(()=>{const e=(${expr});if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]})()`);
+    if (!r || typeof r === 'string') return false;
+    for (const t of ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type: t, x: r[0], y: r[1], button: 'left', clickCount: 1 });
+    }
+    await sleep(220);
+    return true;
+  };
+  const setInput = (selector, val) =>
+    ev(`(()=>{const i=document.querySelector(${JSON.stringify(selector)});if(!i)return false;const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,${JSON.stringify(val)});i.dispatchEvent(new Event('input',{bubbles:true}));return true})()`);
+
+  const slotExpr = (side, role) =>
+    `[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();const t=(e.innerText||'');return r.width>140&&r.width<280&&r.height>40&&r.height<260&&(${side === 'BLUE' ? 'r.x<300' : 'r.x>1180'})&&t.trim().toUpperCase().startsWith(${JSON.stringify(role)})}).sort((a,b)=>a.getBoundingClientRect().width*a.getBoundingClientRect().height-b.getBoundingClientRect().width*b.getBoundingClientRect().height)[0]`;
+
+  const pickChamp = async name => {
+    await setInput('input[placeholder^="Buscar camp"]', name);
+    await waitFor(`!!document.querySelector('img[alt="${name}"]')`, 5000);
+    return click(`document.querySelector('img[alt="${name}"]')`);
+  };
+  const place = async (side, role, name) => {
+    const a = await click(slotExpr(side, role));
+    const b = await pickChamp(name);
+    await sleep(350);
+    return a && b;
+  };
+  const slotCardExpr = (side, role, requireSelector) =>
+    `[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();const t=(e.innerText||'');return r.width>140&&r.width<280&&r.height>40&&r.height<260&&(${side === 'BLUE' ? 'r.x<300' : 'r.x>1180'})&&t.trim().toUpperCase().startsWith(${JSON.stringify(role)})${requireSelector ? `&&!!e.querySelector(${JSON.stringify(requireSelector)})` : ''}}).sort((a,b)=>a.getBoundingClientRect().width*a.getBoundingClientRect().height-b.getBoundingClientRect().width*b.getBoundingClientRect().height)[0]`;
+
+  const clearSlot = async (side, role) => {
+    const ok = await click(`(${slotCardExpr(side, role, 'button[title^="Clear "]')})?.querySelector('button[title^="Clear "]')`);
+    await sleep(300);
+    return ok;
+  };
+
   const text = () => ev(`document.body.innerText`);
-  const analyze = async () => { await click(`[...document.querySelectorAll('button')].find(b=>/^\\s*Analizar\\s*$/i.test(b.textContent))`); await sleep(1500); await waitFor(`!/Analizando|Profundidad \\d/.test(document.body.innerText)`, 30000); return text(); };
-  const slotDump = () => ev(`[...document.querySelectorAll('div')].filter(e=>{const r=e.getBoundingClientRect();return r.width>150&&r.width<260&&r.height>40&&r.height<120&&(r.x<260||r.x>1240)}).map(e=>e.innerText.replace(/\\n+/g,' ').slice(0,40)).filter((v,i,a)=>a.indexOf(v)===i).slice(0,12)`);
+  const dcText = () => ev(`document.querySelector('#decision-center')?.innerText || ''`);
+  const analyze = async (label = '') => {
+    const r1 = await click(`[...document.querySelectorAll('#decision-center button')].find(b=>/^\\s*Rápido\\s*$/i.test(b.textContent))`);
+    await sleep(120);
+    const r2 = await click(`[...document.querySelectorAll('#decision-center button')].find(b=>/Analizar/i.test(b.textContent))`);
+    const ok = await waitFor(`!/Analizando|Profundidad \\d|Iniciando búsqueda/.test(document.querySelector('#decision-center')?.innerText || '') && /Confianza (BAJA|MEDIA|ALTA)/i.test(document.querySelector('#decision-center')?.innerText || '')`, 15000);
+    if (!ok) console.log('DEBUG analyze failed:', label, { r1, r2, dc: (await dcText()).slice(0, 220) });
+    return dcText();
+  };
+  const compareTwo = async (c1, c2) => {
+    await setInput('#decision-center input[placeholder^="Agregar campeón"]', c1);
+    const f1 = await waitFor(`[...document.querySelectorAll('#decision-center button')].some(b=>b.textContent.trim()===${JSON.stringify(c1)})`, 4000);
+    await click(`[...document.querySelectorAll('#decision-center button')].find(b=>b.textContent.trim()===${JSON.stringify(c1)})`);
+    await setInput('#decision-center input[placeholder^="Agregar campeón"]', c2);
+    const f2 = await waitFor(`[...document.querySelectorAll('#decision-center button')].some(b=>b.textContent.trim()===${JSON.stringify(c2)})`, 4000);
+    await click(`[...document.querySelectorAll('#decision-center button')].find(b=>b.textContent.trim()===${JSON.stringify(c2)})`);
+    const ok = await waitFor(`/Valor robusto \\(peor respuesta rival plausible\\):/i.test(document.querySelector('#decision-center')?.innerText || '')`, 8000);
+    if (!ok) console.log('DEBUG compareTwo failed:', { c1, c2, f1, f2, dc: (await dcText()).slice(-300) });
+    return dcText();
+  };
+  const extractRobust = (str, champ) => {
+    const line = str.split('\n').find(l => /Valor robusto \(peor respuesta rival plausible\):/i.test(l)) || '';
+    const m = line.match(new RegExp(`${champ}\\s+(\\d+(?:\\.\\d+)?)`, 'i'));
+    return m ? Number(m[1]) : null;
+  };
 
-  // 2. Primeros picks
-  step('1er pick: Malphite TOP azul', await place('BLUE','TOP','Malphite'));
-  let t = await text(); step('slot azul TOP muestra Malphite', /MALPHITE/i.test(t));
-  // 3. draft parcial con interacción de nivel 1: Yasuo MID azul
-  step('Yasuo MID azul', await place('BLUE','MID','Yasuo'));
-  step('Fiora TOP rojo', await place('RED','TOP','Fiora'));
-  step('Veigar ADC rojo', await place('RED','ADC','Veigar'));
-  await sleep(800); await shot('06_parcial');
+  // Escenario 1 y 7: Campeón con información mecánica insuficiente / sin penalización por falta de datos
+  await place('BLUE', 'TOP', 'Garen');
+  await place('RED', 'MID', 'Annie');
+  await click(slotExpr('BLUE', 'JUNGLE'));
+  let t = await analyze('s1');
+  await click(`[...document.querySelectorAll('#decision-center details summary')].find(s=>/Evidencia/i.test(s.textContent))`);
+  await sleep(250);
+  t = await dcText();
+  step(
+    '04. Campeones sin interacción mecánica no reciben penalización y lo declaran explícitamente',
+    /Sin interacción mecánica con peso suficiente: la valoración no se modificó por mecánica/i.test(t)
+  );
+  await shot('02_sin_penalizacion_mecanica');
+
+  // Escenario 2: Comparación de alternativas desde el mismo estado
+  t = await compareTwo('Vi', 'Jarvan IV');
+  step(
+    '05. Comparador directo muestra veredicto, valor robusto y valor inmediato',
+    /(supera a|son equivalentes)/i.test(t) && /Valor inmediato:/i.test(t) && /Valor robusto/i.test(t)
+  );
+  await shot('03_comparador');
+
+  // Escenario 4: Interacción condicionada por posición y trayectoria (Alistar W + Veigar E)
+  await clearSlot('BLUE', 'TOP');
+  await clearSlot('RED', 'MID');
+  await place('BLUE', 'SUPPORT', 'Alistar');
+  await place('BLUE', 'ADC', 'Veigar');
+  await waitFor(`!!document.querySelector('#interactions-panel')`, 5000);
+  await click(`document.querySelector('#interactions-panel button')`);
+  await sleep(250);
+  const ip = await ev(`document.querySelector('#interactions-panel')?.innerText || ''`);
+  step(
+    '06. Interacción condicionada por trayectoria (Alistar+Veigar) muestra requisitos, trayectoria y advertencia No verificado',
+    /Condicional ejecutable/i.test(ip) && /No verificado/i.test(ip) && /Trayectoria:/i.test(ip) && /Limitaciones:/i.test(ip)
+  );
+  await shot('04_trayectoria_no_verificada');
+
+  // Escenario 5 y 6: Cambio de valoración al cambiar composición y al existir alternativa superior (Malphite vs Alistar con Yasuo)
+  await clearSlot('BLUE', 'ADC');
+  await place('BLUE', 'MID', 'Yasuo'); // BLUE: Yasuo (MID) + Alistar (SUPPORT)
+  await place('RED', 'MID', 'Ahri');
+  await click(slotExpr('BLUE', 'TOP'));
+  await analyze('s5a');
+  const cmpBefore = await compareTwo('Malphite', 'Ornn');
+  const malBefore = extractRobust(cmpBefore, 'Malphite');
+
+  // Agregar contrajuego real en Red (Morgana + Sivir) -> cambia valoración
+  await place('RED', 'SUPPORT', 'Morgana');
+  await place('RED', 'ADC', 'Sivir');
+  await click(slotExpr('BLUE', 'TOP'));
+  await analyze('s5b');
+  const cmpAfter = await compareTwo('Malphite', 'Ornn');
+  const malAfter = extractRobust(cmpAfter, 'Malphite');
+  step(
+    '07. Cambio de composición rival (Morgana+Sivir) altera la valoración',
+    Number.isFinite(malBefore) && Number.isFinite(malAfter) && malBefore !== malAfter,
+    `Malphite robusto ${malBefore} -> ${malAfter}`
+  );
+
+  // Al existir ya Malphite en TOP con Yasuo en MID, comparar Alistar vs Leona con y sin Malphite
+  await clearSlot('BLUE', 'SUPPORT');
+  await place('BLUE', 'TOP', 'Malphite');
+  await click(slotExpr('BLUE', 'SUPPORT'));
+  await analyze('s6a');
+  const cmpWithMal = await compareTwo('Alistar', 'Leona');
+  const alistarWithMal = extractRobust(cmpWithMal, 'Alistar');
+
+  await clearSlot('BLUE', 'TOP');
+  await click(slotExpr('BLUE', 'SUPPORT'));
+  await analyze('s6b');
+  const cmpWithoutMal = await compareTwo('Alistar', 'Leona');
+  const alistarWithoutMal = extractRobust(cmpWithoutMal, 'Alistar');
+  step(
+    '08. Presencia de alternativa superior (Malphite) modifica valoración de Alistar',
+    Number.isFinite(alistarWithMal) && Number.isFinite(alistarWithoutMal) && alistarWithMal !== alistarWithoutMal,
+    `Alistar con Malphite=${alistarWithMal} vs sin Malphite=${alistarWithoutMal}`
+  );
+  await shot('05_cambio_comp_y_alternativa');
+
+  // Escenario 3: Roles desconocidos / sin confirmar mediante el toggle '?' en Sandbox
+  const toggleOk = await click(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.querySelector('button[data-testid="toggle-role-confirmed"]')`);
+  const redCardText = await ev(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.innerText || ''`);
+  await click(slotExpr('BLUE', 'TOP'));
+  await analyze();
+  await click(`[...document.querySelectorAll('#decision-center details summary')].find(s=>/Información conocida/i.test(s.textContent))`);
+  await sleep(250);
+  const tUnknown = await dcText();
+  step(
+    '09. Rol desconocido (?): tarjeta marca SIN CONFIRMAR y el Decision Center lo refleja como información desconocida',
+    toggleOk && /SIN CONFIRMAR/i.test(redCardText) && /rol sin confirmar/i.test(tUnknown)
+  );
+  await shot('06_roles_desconocidos');
+
+  // Escenario 8: Cambio de rol, deshacer, bans (Azul y Rojo) y autocompletar hasta draft completo
+  await place('BLUE', 'TOP', 'Poppy');
+  const roleSwapOk = await click(`[...document.querySelectorAll('button')].filter(b=>b.textContent.trim()==='J'&&b.getBoundingClientRect().x<300).sort((a,b)=>a.getBoundingClientRect().y-b.getBoundingClientRect().y)[0]`);
+  await sleep(400);
+  const poppyInJng = await ev(`(${slotExpr('BLUE', 'JUNGLE')})?.innerText || ''`);
+  step('10. Cambio de rol mueve Poppy TOP -> JUNGLE', roleSwapOk && /POPPY/i.test(poppyInJng));
+
+  const undoOk = await click(`document.querySelector('button[title="Deshacer último pick o bloqueo"]')`);
+  await sleep(400);
+  const poppyBackTop = await ev(`(${slotExpr('BLUE', 'TOP')})?.innerText || ''`);
+  step('11. Deshacer revierte el cambio de rol', undoOk && /POPPY/i.test(poppyBackTop));
+
+  const banBlueOk = await click(`[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>28&&r.width<64&&r.height>28&&r.height<64&&r.y<150&&r.x>360&&r.x<700})[0]`);
+  await pickChamp('Zed');
+  await sleep(300);
+  const banRedOk = await click(`[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>28&&r.width<64&&r.height>28&&r.height<64&&r.y<150&&r.x>780&&r.x<1150})[0]`);
+  await pickChamp('Syndra');
+  await sleep(300);
+  step('12. Bans Azul y Rojo colocados correctamente', banBlueOk && banRedOk);
+  await shot('07_bans_y_roles');
+
+  // Autocompletar → draft completo
+  await click(`document.querySelector('button[title="Completar aleatoriamente los espacios vacíos"]')`);
+  await waitFor(`/Evaluación del Draft|VALOR GLOBAL/i.test(document.body.innerText)`, 20000);
   t = await text();
-  step('panel Interacciones relevantes visible (sandbox sin slot activo)', await waitFor(`!!document.querySelector('#interactions-panel')`, 5000));
-  t = await text();
-  step('Malphite+Yasuo: interacción confirmada (nivel 1)', /Confirmada[\s\S]{0,160}en el aire/i.test(t));
-  step('texto panel', JSON.stringify(await ev(`document.querySelector('#interactions-panel')?.innerText.slice(0,400)`)));
-  // seleccionar JUNGLE azul y analizar
-  await click(slotExpr('BLUE','JUNGLE'));
-  t = await analyze(); await shot('07_analisis_parcial');
-  step('análisis de pick JUNGLE azul', /Pick Azul/i.test(t) && /JUNGLE/i.test(t));
-  step('evidencia mecánica mencionada o declarada sin efecto', /Mecánica|mecánica/i.test(t) || await (async()=>{ await click(`[...document.querySelectorAll('summary')].find(s=>/Evidencia/i.test(s.textContent))`); return /mecánica/i.test(await text()); })());
-  step('confianza separada del score', /Confianza (BAJA|MEDIA|ALTA)/i.test(t));
-  // comparación de alternativas
-  const cmpBtns = await ev(`document.querySelectorAll('button[title*="omparar"], button[aria-label*="omparar"]').length`);
-  step('botones de comparar', cmpBtns);
-  // consecuencias / respuesta rival
-  await shot('07b_consecuencias'); step('botones DC', JSON.stringify(await ev(`[...document.querySelectorAll('#decision-center button')].map(b=>b.textContent.trim().slice(0,30))`)));
-  step('dbg showCons', JSON.stringify(await ev(`(()=>{const t=document.querySelector('#decision-center').innerText;const i=t.search(/CONSECUENCIAS/i);return t.slice(i,i+500)})()`)));
-  t = await text(); step('respuestas rivales plausibles visibles', /Respuestas rivales plausibles/i.test(t));
-  step('aclara que son probabilidades del modelo', /no predicciones/i.test(t));
-  // cambio de rol: Malphite a JUNGLE con botón J del slot TOP azul
-  const roleBtn = await click(`[...document.querySelectorAll('button')].filter(b=>b.textContent.trim()==='J'&&b.getBoundingClientRect().x<260).sort((a,b)=>a.getBoundingClientRect().y-b.getBoundingClientRect().y)[0]`);
-  await sleep(600); const sd = await slotDump(); step('cambio de rol (botón J) ejecutado', roleBtn); step('slots tras cambio', JSON.stringify(sd));
-  await shot('08_cambio_rol');
-  // ban
-  const banOk = await click(`[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>30&&r.width<60&&r.height>30&&r.height<60&&r.y<140&&r.x>380&&r.x<700})[0]`);
-  await pickChamp('Ahri'); await sleep(600); step('ban azul colocado (Ahri)', banOk);
-  t = await analyze(); step('análisis tras ban responde sin romper', /Decision Center/i.test(t));
-  await shot('09_ban');
-  // autocompletar → draft completo
-  await click(`[...document.querySelectorAll('button')].find(b=>/Autocompletar/i.test(b.textContent))`); await sleep(6000);
-  t = await text(); await shot('10_completo');
-  step('draft completo: aparece evaluación post-draft', /Evaluación del Draft|VALOR GLOBAL/i.test(t));
-} catch (e) { step('ERROR del script', e.message); }
-step('errores de consola/excepciones', logs.length ? logs.slice(0, 6).join(' | ') : 'ninguno');
-fs.writeFileSync('/tmp/e2e/result.txt', out.join('\n'));
-chrome.kill(); process.exit(0);
+  await shot('08_completo');
+  step('13. Autocompletar completa el draft y muestra evaluación final', /Evaluación del Draft|VALOR GLOBAL/i.test(t));
+} catch (e) {
+  step('ERROR fatal del script E2E', false, e.message);
+}
+
+step('14. Errores de consola o excepciones JS', logs.length === 0, logs.length ? logs.slice(0, 6).join(' | ') : 'ninguno');
+fs.writeFileSync('/tmp/e2e/result.txt', out.join('\n') + '\n');
+chrome.kill();
+process.exit(failures > 0 ? 1 : 0);

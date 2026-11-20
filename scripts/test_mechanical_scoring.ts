@@ -75,4 +75,54 @@ ok('Estado compartido: el mismo estado produce el mismo informe (determinista)',
   assert.equal(a.best?.action.championId, b.best?.action.championId);
   assert.equal(a.best?.searchValue, b.best?.searchValue);
 });
+ok('Evidencia pendiente (Orianna+Yasuo) pesa estrictamente menos que confirmada (Malphite+Yasuo)', () => {
+  const conf = evaluatePair('malphite', 'yasuo', 'ALLY').relevant.find(i => i.kind === 'HABILITACION_AEREA')!;
+  const pend = evaluatePair('orianna', 'yasuo', 'ALLY').relevant.find(i => i.kind === 'HABILITACION_AEREA')!;
+  assert.ok(mechanicalPoints(pend, true).points < mechanicalPoints(conf, true).points);
+  assert.ok(mechanicalPoints(pend, true).points <= 0.3);
+  assert.equal(mechanicalPoints(pend, true).unverified, true);
+});
+ok('Roles sin confirmar atenúan la valoración en tablero y mantienen simetría suma cero', () => {
+  const confirmed = board({ TOP: 'Malphite', MID: 'Yasuo' }, { MID: 'Ahri' });
+  const unconfirmed: DraftState = {
+    ...confirmed,
+    bluePicks: confirmed.bluePicks.map(p => p.championId === 'Yasuo' ? { ...p, isAssigned: false } : p),
+  };
+  const mConf = mechanicalAssessment(confirmed, 'BLUE');
+  const mUnconf = mechanicalAssessment(unconfirmed, 'BLUE');
+  assert.ok(mUnconf.net < mConf.net);
+  assert.ok(Math.abs(mUnconf.net + mechanicalAssessment(unconfirmed, 'RED').net) < 1e-6);
+});
+ok('Contrajuego en tablero (Morgana / Sivir) reduce ventaja mecánica de combo rival', () => {
+  const noCounter = board({ TOP: 'Malphite', MID: 'Yasuo' }, { MID: 'Ahri', ADC: 'Jinx' });
+  const withCounter = board({ TOP: 'Malphite', MID: 'Yasuo' }, { MID: 'Ahri', ADC: 'Sivir', SUPPORT: 'Morgana' });
+  const a = mechanicalAssessment(noCounter, 'BLUE');
+  const b = mechanicalAssessment(withCounter, 'BLUE');
+  assert.ok(b.net < a.net, `con contrajuego ${b.net} debe ser < sin contrajuego ${a.net}`);
+  assert.ok(b.items.some(x => /contrajuego en tablero/i.test(x.why)));
+});
+ok('Alternativa superior ya presente (Malphite) reduce el valor marginal de añadir otro knockup (Alistar)', () => {
+  const yasOnly = board({ MID: 'Yasuo' }, { MID: 'Ahri' });
+  const yasAli = board({ MID: 'Yasuo', SUPPORT: 'Alistar' }, { MID: 'Ahri' });
+  const yasMal = board({ TOP: 'Malphite', MID: 'Yasuo' }, { MID: 'Ahri' });
+  const yasMalAli = board({ TOP: 'Malphite', MID: 'Yasuo', SUPPORT: 'Alistar' }, { MID: 'Ahri' });
+  const gainWithoutMal = mechanicalAssessment(yasAli, 'BLUE').net - mechanicalAssessment(yasOnly, 'BLUE').net;
+  const gainWithMal = mechanicalAssessment(yasMalAli, 'BLUE').net - mechanicalAssessment(yasMal, 'BLUE').net;
+  assert.ok(gainWithMal < gainWithoutMal, `con Malphite (${gainWithMal}) debe ser < sin Malphite (${gainWithoutMal})`);
+});
+ok('Fase/ventana y relevancia: habilidad básica en mismo carril >= carriles distintos; baja relevancia vs rival sin dive', () => {
+  const sameLane = board({ SUPPORT: 'Poppy' }, { SUPPORT: 'Alistar', MID: 'Ahri', ADC: 'Lucian' });
+  const diffLane = board({ TOP: 'Poppy' }, { SUPPORT: 'Alistar', MID: 'Ahri', ADC: 'Lucian' });
+  assert.ok(mechanicalAssessment(sameLane, 'BLUE').net >= mechanicalAssessment(diffLane, 'BLUE').net);
+  const lowDive = board({ TOP: 'Poppy' }, { TOP: 'Ornn', JUNGLE: 'Karthus', MID: 'Orianna', ADC: 'Jinx', SUPPORT: 'Alistar' });
+  const item = mechanicalAssessment(lowDive, 'BLUE').items.find(x => x.benefits === 'US');
+  if (item) {
+    assert.ok(item.why.includes('carriles distintos') || item.why.includes('baja dependencia rival'));
+  }
+});
+ok('Información insuficiente no penaliza la puntuación (net = 0)', () => {
+  const noData = board({ TOP: 'Garen', MID: 'Annie' }, { TOP: 'Nasus', MID: 'Lux' });
+  const m = mechanicalAssessment(noData, 'BLUE');
+  assert.equal(m.net, 0);
+});
 console.log(`\n${n} checks OK`);

@@ -29,7 +29,7 @@ import { calculateLaneValue } from '../../utils/laneValueEngine';
 import { evaluateCompositionValue, TeamCompositionParticipant } from '../../utils/compositionValueEngine';
 import { calculateDeterministicBlindPickLaneValue } from '../../utils/draftEvidenceBuilder';
 import { computeTeamStrategicState, extractSideParticipants } from '../strategicStateEngine';
-import { scanBoardInteractions, type CausalInteraction } from '../interactions';
+import { getAbilityModels, scanBoardInteractions, type CausalInteraction } from '../interactions';
 import { draftKey, filledPicks, nextTurn, norm, openRolesOf, takenSet } from './draftModel';
 
 /** Peso del potencial pendiente frente al valor ya realizado. */
@@ -69,6 +69,7 @@ export function createEvalContext(roster: Champion[]): EvalContext {
 const MAX_CACHE = 60000;
 const compCache = new Map<string, number>();
 const laneCache = new Map<string, number>();
+const strategicCache = new Map<string, ReturnType<typeof computeTeamStrategicState>>();
 const needsCache = new Map<string, string[]>();
 const quickCache = new Map<string, number>();
 const counterCache = new Map<string, { id: string; lane: number }[]>();
@@ -81,7 +82,7 @@ function boundedSet<K, V>(m: Map<K, V>, k: K, v: V) {
 }
 
 export function clearPureCaches() {
-  [mechCache, compCache, laneCache, needsCache, quickCache, counterCache, staticRankCache, needPoolCache].forEach(m => m.clear());
+  [mechCache, strategicCache, compCache, laneCache, needsCache, quickCache, counterCache, staticRankCache, needPoolCache].forEach(m => m.clear());
 }
 
 const teamKey = (t: TeamCompositionParticipant[]) =>
@@ -160,6 +161,20 @@ export function realizedValue(draft: DraftState, side: Side): RealizedValue {
 
 /* ───────────────────── Necesidades y ganancia rápida ───────────────────── */
 
+function teamStrategicCached(
+  ally: TeamCompositionParticipant[],
+  enemy: TeamCompositionParticipant[],
+  side: Side,
+  roster?: Champion[]
+): ReturnType<typeof computeTeamStrategicState> {
+  const k = `${side}|${teamKey(ally)}|${teamKey(enemy)}`;
+  const hit = strategicCache.get(k);
+  if (hit) return hit;
+  const st = computeTeamStrategicState({ allyTeam: ally, enemyTeam: enemy, side, roster });
+  boundedSet(strategicCache, k, st);
+  return st;
+}
+
 export function urgentNeedsOf(draft: DraftState, side: Side, roster?: Champion[]): string[] {
   const enemySide: Side = side === 'BLUE' ? 'RED' : 'BLUE';
   const ally = extractSideParticipants(draft, side);
@@ -167,7 +182,7 @@ export function urgentNeedsOf(draft: DraftState, side: Side, roster?: Champion[]
   const k = `${side}|${teamKey(ally)}|${teamKey(enemy)}`;
   const hit = needsCache.get(k);
   if (hit) return hit;
-  const st = computeTeamStrategicState({ allyTeam: ally, enemyTeam: enemy, side, roster });
+  const st = teamStrategicCached(ally, enemy, side, roster);
   const ids = st.classifiedNeeds.filter(n => n.urgency === 'URGENT').map(n => n.id).sort();
   boundedSet(needsCache, k, ids);
   return ids;
@@ -386,55 +401,288 @@ export interface MechanicalItem {
   benefits: 'US' | 'THEM';
   champions: [string, string];
   why: string;
+  unverified?: boolean;
 }
 export interface MechanicalAssessment { net: number; items: MechanicalItem[] }
+
+export interface MechanicalContext {
+  allyCount: number;
+  enemyCount: number;
+  enemyOpenRolesCount: number;
+  enemyUnconfirmedRolesCount: number;
+  beneficiaryTempo?: 'EARLY' | 'MID' | 'LATE' | 'BALANCED' | 'UNRESOLVED';
+  beneficiaryContradictions?: string[];
+  enemyBacklineAccess?: 'HIGH' | 'MODERATE' | 'LOW' | 'UNRESOLVED';
+  enemyDashChampionsCount?: number;
+  sameConfirmedLane?: boolean;
+  boardCounterTools?: string[];
+  alternativeRedundancyFactor?: number;
+}
 
 const MECH_CAP = 3;                 // tope absoluto del término neto (puntos globales)
 const MECH_DIMINISH = [1, 0.5, 0.25]; // valor estratégico ≠ cantidad: solo cuentan las 3 mejores por lado, con rendimientos decrecientes
 const mechCache = new Map<string, MechanicalAssessment>();
 
+const CC_CONTESTABLE_KINDS = new Set([
+  'HABILITACION_AEREA',
+  'DESPLAZAMIENTO_A_BORDE',
+  'ESTAMPA_EN_TERRENO',
+  'ZONA_Y_PERIMETRO',
+  'CADENA_DE_CONTROL',
+]);
+
+function detectBoardCounterTools(i: CausalInteraction, opposingIds: string[]): string[] {
+  const tools: string[] = [];
+  if (CC_CONTESTABLE_KINDS.has(i.kind)) {
+    for (const opp of opposingIds) {
+      const cap = getChampionCapabilities(opp);
+      const models = getAbilityModels(opp);
+      if (models.some(m => m.ccGuard?.mode === 'SPELL_SHIELD') || cap.defensive.hasSpellShield) {
+        tools.push(`${opp} (escudo de hechizos)`);
+      } else if (cap.defensive.hasAllyRescue || cap.defensive.hasCCImmunity || models.some(m => m.ccGuard?.mode === 'CLEANSE' || m.ccGuard?.mode === 'IMMUNE')) {
+        tools.push(`${opp} (inmunidad/limpieza)`);
+      }
+      if (tools.length >= 2) break;
+    }
+  } else if (i.kind === 'INTERCEPTACION_DE_DESPLAZAMIENTO' || i.kind === 'CASTIGO_DE_CRUCE') {
+    const capB = getChampionCapabilities(i.championB);
+    const modelsB = getAbilityModels(i.championB);
+    if (capB.mobility.hasBlinks) {
+      tools.push(`${i.championB} (blink)`);
+    } else if (modelsB.some(m => m.ccGuard?.mode === 'UNSTOPPABLE') || capB.defensive.hasCCImmunity) {
+      tools.push(`${i.championB} (imparable)`);
+    }
+  } else if (i.kind === 'PARADA_DE_CONTROL') {
+    let hardCcAbilities = 0;
+    for (const opp of opposingIds) {
+      for (const m of getAbilityModels(opp)) {
+        if (m.key !== 'P' && m.hardCc.length > 0) hardCcAbilities++;
+      }
+    }
+    if (hardCcAbilities >= 2) {
+      tools.push('múltiples controles duros en tablero');
+    }
+  }
+  return tools;
+}
+
 /**
- * Peso de una interacción causal. Solo participan niveles 1-3 (las hipótesis y las inexistentes valen 0).
- * puntos = 2.0 · importancia/3 · P(condiciones) · factor de roles · (1 − contrajuego)
- *  - Nivel 1: P alta; nivel 2: P media según dificultad de ejecución; nivel 3: peso explícitamente limitado (≤ 0.3).
+ * Peso causal de una interacción mecánica.
+ * Solo participan niveles 1-3 con evidencia trazable (las hipótesis y la información insuficiente valen 0).
+ * Ningún factor aplica bonificaciones automáticas (todos los moduladores son <= 1.0).
  */
-export function mechanicalPoints(i: CausalInteraction, rolesConfirmed: boolean): { points: number; why: string } {
-  if (i.tier >= 4) return { points: 0, why: 'hipótesis o incompatible: no aporta ventaja' };
+export function mechanicalPoints(
+  i: CausalInteraction,
+  rolesConfirmed: boolean,
+  ctx?: MechanicalContext
+): { points: number; why: string; unverified: boolean } {
+  if (i.tier >= 4) return { points: 0, why: 'hipótesis o incompatible: no aporta ventaja', unverified: true };
+  if (i.sources.length === 0 && i.layer !== 'MECANICA_CONFIRMADA') {
+    return { points: 0, why: 'sin evidencia verificable en fuentes: excluida', unverified: true };
+  }
+
   const pBase = i.tier === 1 ? 0.9 : i.tier === 2 ? 0.5 : 0.2;
   const pDiff = i.difficulty === 3 ? 1.6 : i.difficulty === 2 ? 1.15 : 1;
   const p = pBase / pDiff;
-  const counter = 1 - 0.08 * Math.min(3, i.responses.length);
+
+  // 1. Nivel de evidencia y condiciones de ejecución
+  const hasPending = i.sources.some(f => f.validation === 'NO_VERIFICADO' && f.source !== 'ENRIQUECIMIENTO_MANUAL');
+  const hasManualUnverified = i.sources.some(f => f.validation === 'NO_VERIFICADO' && f.source === 'ENRIQUECIMIENTO_MANUAL');
+  const hasLowConf = i.sources.some(f => f.confidence === 'BAJA');
+  const unverified = hasPending || hasManualUnverified;
+  const evidF = hasPending ? 0.55 : hasManualUnverified ? 0.8 : hasLowConf ? 0.75 : 1;
+
+  const execText = `${i.preconditions.join(' ')} ${i.executability?.success ?? ''} ${i.executability?.avoidability ?? ''}`;
+  const execIncomplete = /sin datos|no está en los datos|falta confirmar/i.test(execText) || i.limitations.some(l => /no demuestra|sin datos/i.test(l));
+  const condF = execIncomplete ? 0.75 : 1;
+
+  // 2. Roles confirmados y roles todavía desconocidos
   const roleF = rolesConfirmed ? 1 : 0.5;
-  let pts = 2.0 * (i.importance / 3) * p * roleF * counter;
+  const unknownEnemyF = ctx && rolesConfirmed && i.relation === 'ENEMY' && ctx.enemyUnconfirmedRolesCount >= 2 ? 0.85 : 1;
+
+  // 3. Contrajuego disponible (estático + herramientas concretas del tablero rival)
+  const baseCounter = 1 - 0.08 * Math.min(3, i.responses.length);
+  const boardTools = ctx?.boardCounterTools ?? [];
+  const boardCounterF = boardTools.length ? Math.max(0.65, 1 - 0.15 * Math.min(2, boardTools.length)) : 1;
+  const counter = baseCounter * boardCounterF;
+
+  // 4. Fase de partida y ventana temporal de relevancia
+  const usesUlt = /\(R\)/.test(i.abilityA) || /\(R\)/.test(i.abilityB);
+  let phaseF = 1;
+  let phaseNote = '';
+  if (ctx) {
+    if (usesUlt) {
+      if (ctx.allyCount + ctx.enemyCount < 4) {
+        phaseF = 0.9;
+        phaseNote = ', ventana (R) en draft temprano ×0.9';
+      } else if (ctx.beneficiaryTempo === 'EARLY') {
+        phaseF = 0.9;
+        phaseNote = ', ventana tardía (R) en comp. EARLY ×0.9';
+      }
+    } else if (i.relation === 'ENEMY' && rolesConfirmed && ctx.sameConfirmedLane === false) {
+      phaseF = 0.85;
+      phaseNote = ', carriles distintos (post-línea) ×0.85';
+    }
+  }
+
+  // 5. Disponibilidad de alternativas estratégicas (redundancia en tablero + slots abiertos rivales)
+  const openAltF = ctx && ctx.enemyOpenRolesCount >= 3 ? 0.85 : 1;
+  const redundancyF = ctx?.alternativeRedundancyFactor ?? 1;
+  const altF = openAltF * redundancyF;
+
+  // 6. Relevancia real de la interacción para la composición actual
+  let relF = 1;
+  let relNote = '';
+  if (ctx) {
+    if (i.relation === 'ALLY') {
+      if (ctx.allyCount < 2) {
+        relF = 0;
+        relNote = ', menos de 2 aliados';
+      } else if ((ctx.beneficiaryContradictions?.length ?? 0) > 0) {
+        relF = 0.85;
+        relNote = ', contradicción estratégica ×0.85';
+      } else if (ctx.beneficiaryTempo === 'UNRESOLVED' && ctx.allyCount <= 2) {
+        relF = 0.9;
+        relNote = ', comp. aún incompleta ×0.9';
+      }
+    } else if (
+      (i.kind === 'INTERCEPTACION_DE_DESPLAZAMIENTO' || i.kind === 'CASTIGO_DE_CRUCE') &&
+      ctx.enemyBacklineAccess === 'LOW' &&
+      (ctx.enemyDashChampionsCount ?? 0) <= 1
+    ) {
+      relF = 0.7;
+      relNote = ', baja dependencia rival de dive/dash ×0.7';
+    }
+  }
+
+  let pts = 2.0 * (i.importance / 3) * p * evidF * condF * roleF * unknownEnemyF * counter * phaseF * altF * relF;
   if (i.tier === 3) pts = Math.min(pts, 0.3);
-  const why = `nivel ${i.tier}, P(condiciones)≈${Math.round(p * 100)}%, importancia ${i.importance}/3, contrajuego −${Math.round((1 - counter) * 100)}%${rolesConfirmed ? '' : ', roles sin confirmar ×0.5'}`;
-  return { points: +pts.toFixed(3), why };
+
+  const mods: string[] = [
+    `nivel ${i.tier}`,
+    `P(condiciones)≈${Math.round(p * 100)}%`,
+    `importancia ${i.importance}/3`,
+    `contrajuego −${Math.round((1 - baseCounter) * 100)}%`,
+  ];
+  if (hasPending) mods.push('pendiente verificación ×0.55');
+  else if (hasManualUnverified) mods.push('anotación manual ×0.8');
+  else if (hasLowConf) mods.push('evidencia baja ×0.75');
+  if (execIncomplete) mods.push('condición incompleta ×0.75');
+  if (!rolesConfirmed) mods.push('roles sin confirmar ×0.5');
+  else if (unknownEnemyF < 1) mods.push('roles rivales ambiguos ×0.85');
+  if (boardTools.length) mods.push(`contrajuego en tablero [${boardTools.join(', ')}] ×${boardCounterF.toFixed(2)}`);
+  if (phaseNote) mods.push(phaseNote.slice(2));
+  if (openAltF < 1) mods.push('rival con ≥3 picks abiertos ×0.85');
+  if (redundancyF < 1) mods.push(`alternativa ya presente en tablero ×${redundancyF}`);
+  if (relNote) mods.push(relNote.slice(2));
+
+  return { points: +pts.toFixed(3), why: mods.join(', '), unverified };
+}
+
+function redundancyKey(i: CausalInteraction): string {
+  if (i.relation === 'ALLY') {
+    if (i.kind === 'HABILITACION_AEREA') return `ALLY:${norm(i.championA)}:HABILITACION_AEREA`;
+    if (i.kind === 'DESPLAZAMIENTO_A_BORDE') return `ALLY:${norm(i.championB)}:DESPLAZAMIENTO_A_BORDE`;
+    return `ALLY:${i.kind}:${[norm(i.championA), norm(i.championB)].sort().join('~')}`;
+  }
+  return `ENEMY:${norm(i.championB)}:${i.kind}`;
 }
 
 export function mechanicalAssessment(draft: DraftState, perspective: Side): MechanicalAssessment {
   const other: Side = perspective === 'BLUE' ? 'RED' : 'BLUE';
-  const mine = filledPicks(draft, perspective);
-  const theirs = filledPicks(draft, other);
-  const key = `${perspective}|${mine.map(p => `${norm(p.championId!)}@${p.role}${p.isAssigned === false ? '?' : ''}`).sort().join(',')}|${theirs.map(p => `${norm(p.championId!)}@${p.role}${p.isAssigned === false ? '?' : ''}`).sort().join(',')}`;
+  const blueSlots = filledPicks(draft, 'BLUE');
+  const redSlots = filledPicks(draft, 'RED');
+  const keySide = (slots: typeof blueSlots) =>
+    slots.map(p => `${norm(p.championId!)}@${p.role}${p.isAssigned === false ? '?' : ''}`).sort().join(',');
+  const key = `${perspective}|${keySide(blueSlots)}|${keySide(redSlots)}`;
   const hit = mechCache.get(key);
   if (hit) return hit;
+
   const confirmed = new Map<string, boolean>();
-  for (const p of [...mine, ...theirs]) confirmed.set(norm(p.championId!), p.isAssigned !== false);
-  const ids = (a: typeof mine) => a.map(p => p.championId!);
-  const mineSet = new Set(mine.map(p => norm(p.championId!)));
-  const scanUs = scanBoardInteractions(ids(mine), ids(theirs), { max: 200 });
-  const scanThem = scanBoardInteractions(ids(theirs), ids(mine), { max: 200 });
-  const bucket: Record<'US' | 'THEM', MechanicalItem[]> = { US: [], THEM: [] };
-  const add = (i: CausalInteraction, benefits: 'US' | 'THEM') => {
-    const rc = (confirmed.get(i.championA) ?? false) && (confirmed.get(i.championB) ?? false);
-    const { points, why } = mechanicalPoints(i, rc);
-    if (points > 0) bucket[benefits].push({ id: i.id, headline: i.headline, tier: i.tier, points, benefits, champions: [i.championA, i.championB], why });
+  const roleOf = new Map<string, Role>();
+  for (const p of [...blueSlots, ...redSlots]) {
+    confirmed.set(norm(p.championId!), p.isAssigned !== false);
+    if (p.role) roleOf.set(norm(p.championId!), p.role as Role);
+  }
+
+  const scoreSide = (beneficiarySide: Side, opposingSide: Side): Omit<MechanicalItem, 'benefits'>[] => {
+    const mine = beneficiarySide === 'BLUE' ? blueSlots : redSlots;
+    const theirs = opposingSide === 'BLUE' ? blueSlots : redSlots;
+    if (mine.length === 0) return [];
+    const mineIds = mine.map(p => p.championId!);
+    const theirIds = theirs.map(p => p.championId!);
+    const mineSet = new Set(mineIds.map(norm));
+
+    const allyParticipants = extractSideParticipants(draft, beneficiarySide);
+    const enemyParticipants = extractSideParticipants(draft, opposingSide);
+    const allyState = teamStrategicCached(allyParticipants, enemyParticipants, beneficiarySide);
+    const enemyState = teamStrategicCached(enemyParticipants, allyParticipants, opposingSide);
+
+    const enemyUnconfirmedRolesCount = theirs.filter(p => p.isAssigned === false).length;
+    const enemyOpenRolesCount = Math.max(0, 5 - theirs.length);
+    const enemyDashChampionsCount = theirIds.filter(id => getChampionCapabilities(id).mobility.hasDashes).length;
+
+    const scan = scanBoardInteractions(mineIds, theirIds, { max: 200 });
+    const candidates = scan.relevant.filter(i => i.relation === 'ALLY' || mineSet.has(norm(i.championA)));
+
+    // Deduplicar por id y ordenar primero por fuerza base para detectar redundancia respecto a la mejor alternativa en tablero
+    const dedup = new Map<string, CausalInteraction>();
+    for (const i of candidates) if (!dedup.has(i.id)) dedup.set(i.id, i);
+
+    const preScored = [...dedup.values()].map(i => {
+      const rc = (confirmed.get(norm(i.championA)) ?? false) && (confirmed.get(norm(i.championB)) ?? false);
+      const roleA = roleOf.get(norm(i.championA));
+      const roleB = roleOf.get(norm(i.championB));
+      const sameConfirmedLane = rc && roleA && roleB ? roleA === roleB : undefined;
+      const boardCounterTools = detectBoardCounterTools(i, theirIds);
+      const baseCtx: MechanicalContext = {
+        allyCount: mine.length,
+        enemyCount: theirs.length,
+        enemyOpenRolesCount,
+        enemyUnconfirmedRolesCount,
+        beneficiaryTempo: allyState.tempo.dominantWindow,
+        beneficiaryContradictions: allyState.identity.contradictions,
+        enemyBacklineAccess: enemyState.accessAndControl.backlineAccessRating,
+        enemyDashChampionsCount,
+        sameConfirmedLane,
+        boardCounterTools,
+      };
+      const base = mechanicalPoints(i, rc, baseCtx);
+      return { i, rc, baseCtx, basePts: base.points };
+    }).filter(x => x.basePts > 0)
+      .sort((a, b) => b.basePts - a.basePts || a.i.id.localeCompare(b.i.id));
+
+    const seenRedundancy = new Set<string>();
+    const outItems: Omit<MechanicalItem, 'benefits'>[] = [];
+    for (const entry of preScored) {
+      const rKey = redundancyKey(entry.i);
+      const redundant = seenRedundancy.has(rKey);
+      seenRedundancy.add(rKey);
+      const finalCtx: MechanicalContext = {
+        ...entry.baseCtx,
+        alternativeRedundancyFactor: redundant ? 0.55 : 1,
+      };
+      const { points, why, unverified } = mechanicalPoints(entry.i, entry.rc, finalCtx);
+      if (points > 0) {
+        outItems.push({
+          id: entry.i.id,
+          headline: entry.i.headline,
+          tier: entry.i.tier,
+          points,
+          champions: [entry.i.championA, entry.i.championB],
+          why,
+          unverified,
+        });
+      }
+    }
+    return outItems.sort((a, b) => b.points - a.points || a.id.localeCompare(b.id)).slice(0, 3);
   };
-  for (const i of scanUs.relevant) add(i, i.relation === 'ALLY' || mineSet.has(i.championA) ? 'US' : 'THEM');
-  for (const i of scanThem.relevant) if (i.relation === 'ALLY') add(i, 'THEM');
-  const seen = new Set<string>();
-  const top = (arr: MechanicalItem[]) => arr.filter(x => (seen.has(x.id) ? false : (seen.add(x.id), true))).sort((a, b) => b.points - a.points || a.id.localeCompare(b.id)).slice(0, 3);
-  const us = top(bucket.US), them = top(bucket.THEM);
+
+  // Cálculo simétrico: garantiza suma cero net(BLUE) + net(RED) === 0
+  const usRaw = scoreSide(perspective, other);
+  const themRaw = scoreSide(other, perspective);
+  const us: MechanicalItem[] = usRaw.map(x => ({ ...x, benefits: 'US' }));
+  const them: MechanicalItem[] = themRaw.map(x => ({ ...x, benefits: 'THEM' }));
   const sum = (arr: MechanicalItem[]) => arr.reduce((t, x, k) => t + x.points * MECH_DIMINISH[k], 0);
   const net = Math.max(-MECH_CAP, Math.min(MECH_CAP, sum(us) - sum(them)));
   const out = { net: +net.toFixed(3), items: [...us, ...them] };

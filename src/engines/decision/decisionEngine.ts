@@ -311,9 +311,14 @@ function explain(
       const fresh = now.items.filter(i => !prev.has(i.id));
       const delta = now.net - before.net;
       for (const i of fresh.slice(0, 2)) {
-        evidence.push(`Mecánica ${i.benefits === 'US' ? 'a favor' : 'en contra'} [nivel ${i.tier}] (${i.points >= 0 ? '+' : ''}${i.points} pts): ${i.headline}. Peso: ${i.why}.`);
-        if (i.benefits === 'US') pros.push(i.headline.split(' puede ')[0] + ': ventaja mecánica ' + (i.tier === 1 ? 'confirmada' : i.tier === 2 ? 'condicional' : 'situacional'));
-        else cons.push('Expuesto: ' + i.headline.split(' puede ')[0]);
+        const tag = i.unverified ? ' [sin verificar]' : '';
+        evidence.push(`Mecánica ${i.benefits === 'US' ? 'a favor' : 'en contra'} [nivel ${i.tier}${tag}] (${i.points >= 0 ? '+' : ''}${i.points} pts): ${i.headline}. Peso: ${i.why}.`);
+        if (i.benefits === 'US') {
+          const strength = i.unverified ? 'sin verificar' : i.tier === 1 ? 'confirmada' : i.tier === 2 ? 'condicional' : 'situacional';
+          pros.push(i.headline.split(' puede ')[0] + ': ventaja mecánica ' + strength);
+        } else {
+          cons.push('Expuesto: ' + i.headline.split(' puede ')[0]);
+        }
       }
       if (fresh.length) evidence.push(`Efecto neto de la evidencia mecánica sobre la valoración: ${delta >= 0 ? '+' : ''}${fmt(delta)} pts (tope ±3, solo niveles 1-3).`);
       else evidence.push('Sin interacción mecánica con peso suficiente: la valoración no se modificó por mecánica.');
@@ -658,6 +663,8 @@ export function compareCandidates(
     compared.forEach(c => {
       if (c.marginal.resolvedNeeds.length) differences.push(`${c.championName} cubre ${c.marginal.resolvedNeeds.join(' y ')}.`);
       if (c.lossRiskIfWaiting >= 0.2) differences.push(`${c.championName}: ${Math.round(c.lossRiskIfWaiting * 100)}% de riesgo de perderlo si se espera.`);
+      const mechEv = c.explanation.evidence.find(e => e.startsWith('Efecto neto de la evidencia mecánica') || e.startsWith('Sin interacción mecánica'));
+      if (mechEv) differences.push(`${c.championName}: ${mechEv}`);
     });
   } else if (compared.length === 1) {
     verdict = `Solo ${compared[0].championName} es legal en este estado.`;

@@ -70,4 +70,27 @@ ok('Reglas generales: ni deriver ni extractor mencionan campeones', () => {
 ok('Un dash de baja confianza léxica no genera conclusión nivel 1-2', () => {
   for (const i of tiers('poppy', 'fiora', 'ENEMY')) assert.ok(i.tier >= 3);
 });
+ok('Discrepancia pendiente (Orianna R KNOCKUP) no puede ser tier 1 ni MECANICA_CONFIRMADA', () => {
+  const x = tiers('orianna', 'yasuo', 'ALLY').find(i => i.kind === 'HABILITACION_AEREA');
+  assert.ok(x, 'debe existir interacción inferida');
+  assert.ok(x!.tier >= 3, `tier esperado >= 3, recibido ${x!.tier}`);
+  assert.equal(x!.layer, 'INFERENCIA_MECANICA');
+  assert.ok(x!.limitations.some(l => /pendiente de verificación|NO_VERIFICADO/i.test(l)));
+});
+ok('Geometría/dirección manual (Alistar W + Veigar E) nunca se marca como MECANICA_CONFIRMADA', () => {
+  const x = tiers('alistar', 'veigar', 'ALLY').find(i => i.kind === 'DESPLAZAMIENTO_A_BORDE')!;
+  assert.equal(x.tier, 2);
+  assert.equal(x.layer, 'INFERENCIA_MECANICA');
+  assert.ok(x.limitations.some(l => /NO_VERIFICADO/i.test(l)));
+});
+ok('Malphite R + Yasuo R usa KNOCKUP confirmado por dos fuentes, no CCGUARD manual', () => {
+  const x = tiers('malphite', 'yasuo', 'ALLY').find(i => i.kind === 'HABILITACION_AEREA')!;
+  assert.equal(x.tier, 1);
+  assert.equal(x.layer, 'MECANICA_CONFIRMADA');
+});
+ok('Poppy E + Anivia W (poppy:E:DISPLACEMENT en REQUIERE_VERIFICACION) queda en tier 3 e INFERENCIA_MECANICA', () => {
+  const x = tiers('poppy', 'anivia', 'ALLY').find(i => i.kind === 'ESTAMPA_EN_TERRENO')!;
+  assert.ok(x.tier >= 3);
+  assert.equal(x.layer, 'INFERENCIA_MECANICA');
+});
 console.log(`\n${n} checks OK`);

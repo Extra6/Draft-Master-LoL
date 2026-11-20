@@ -1293,6 +1293,18 @@ export default function App() {
     });
   }
 
+  function toggleRoleConfirmed(side: "BLUE" | "RED", slotIndex: number) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const picksKey = side === "BLUE" ? "bluePicks" : "redPicks";
+      const nextPicks = [...prev[picksKey]];
+      const cur = nextPicks[slotIndex];
+      if (!cur || !cur.championId) return prev;
+      nextPicks[slotIndex] = { ...cur, isAssigned: cur.isAssigned === false };
+      return { ...prev, [picksKey]: nextPicks };
+    });
+  }
+
   // Common helper to apply a pick/ban to a draft state
   function applyPickToDraft(
     state: DraftState,
@@ -2985,6 +2997,14 @@ export default function App() {
                           newRole,
                         )
                       }
+                      onToggleRoleConfirmed={() =>
+                        toggleRoleConfirmed(
+                          "BLUE",
+                          (draft?.bluePicks || []).findIndex(
+                            (p) => p.role === slot.role,
+                          ),
+                        )
+                      }
                       onClick={() => {
                         if (isBuilderMode) {
                           setDraft((prev) =>
@@ -4550,6 +4570,14 @@ export default function App() {
                           newRole,
                         )
                       }
+                      onToggleRoleConfirmed={() =>
+                        toggleRoleConfirmed(
+                          "RED",
+                          (draft?.redPicks || []).findIndex(
+                            (p) => p.role === slot.role,
+                          ),
+                        )
+                      }
                       onClick={() => {
                         if (isBuilderMode) {
                           setDraft((prev) =>
@@ -5105,6 +5133,7 @@ function DraftCard({
   playerSide,
   revealEnemyRole = false,
   onRoleSwap,
+  onToggleRoleConfirmed,
 }: {
   slot: DraftSlot;
   side: "blue" | "red";
@@ -5120,6 +5149,7 @@ function DraftCard({
   playerSide: "BLUE" | "RED";
   revealEnemyRole?: boolean;
   onRoleSwap?: (newRole: Role) => void;
+  onToggleRoleConfirmed?: () => void;
 }) {
   const isFilled = slot.championId !== null;
   const champId = slot.championId;
@@ -5135,7 +5165,7 @@ function DraftCard({
 
   const displayRoleLabel = () => {
     if (canSeeRole) {
-      return slot.role;
+      return isFilled && slot.isAssigned === false ? `${slot.role} · SIN CONFIRMAR` : slot.role;
     }
     if (isFilled && slot.isAssigned === false) {
       return "FLEX / OCULTO";
@@ -5260,6 +5290,20 @@ function DraftCard({
           className="absolute bottom-1 right-2 left-2 z-20 flex gap-1 justify-end"
           onClick={(e) => e.stopPropagation()}
         >
+          {isBuilderMode && onToggleRoleConfirmed && (
+            <button
+              onClick={() => onToggleRoleConfirmed()}
+              data-testid="toggle-role-confirmed"
+              className={`text-[8px] font-bold h-4 px-1 flex items-center justify-center rounded border transition-all ${
+                slot.isAssigned === false
+                  ? "bg-amber-400 text-lo-deep border-amber-400 font-black"
+                  : "bg-lo-deep/80 text-lo-silver/60 hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
+              }`}
+              title={slot.isAssigned === false ? "Marcar rol como confirmado" : "Marcar rol como sin confirmar (oculto/flex)"}
+            >
+              ?
+            </button>
+          )}
           {(["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"] as Role[]).map((r) => {
             const isCurrent = slot.role === r;
             return (

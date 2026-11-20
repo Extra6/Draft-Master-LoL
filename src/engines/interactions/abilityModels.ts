@@ -1,6 +1,7 @@
 import { ALL_173_ABILITY_PROFILES } from '../../utils/abilityProfilesData';
 import type { AbilityEffectProfile, StateApplication } from '../../utils/abilityEffectProfiles';
 import DD from '../../data/ddragonAbilityFacts.json';
+import DD_DISCREPANCIES from '../../data/ddragonDiscrepancies.json';
 import type { AbilityKey, AbilityModel, ModelFact, FactConfidence } from './types';
 
 interface DdFact { prop: string; value: string; method: string; confidence: FactConfidence; evidence: string; condition?: string }
@@ -10,6 +11,12 @@ const DD_DATA = DD as unknown as { version: string; champions: Record<string, Dd
 export const DATA_DRAGON_VERSION = DD_DATA.version;
 const DD_BY_NORM = new Map(Object.entries(DD_DATA.champions).map(([id, c]) => [id.toLowerCase().replace(/[^a-z0-9]/g, ''), c]));
 
+const UNVERIFIED_DISCREPANCY_KEYS = new Set(
+  ((DD_DISCREPANCIES as { items?: Array<{ champion: string; slot: string; state: string; class: string }> }).items || [])
+    .filter(i => i.class === 'REQUIERE_VERIFICACION' || i.class === 'DATO_DESACTUALIZADO')
+    .map(i => `${i.champion.toLowerCase().replace(/[^a-z0-9]/g, '')}:${i.slot}:${i.state}`)
+);
+
 const HARD_CC = new Set(['STUN', 'ROOT', 'SUPPRESSION', 'KNOCKUP', 'POLYMORPH', 'FEAR', 'CHARM', 'TAUNT', 'SLEEP']);
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -18,6 +25,7 @@ type Curated = Partial<Omit<AbilityModel, 'championId' | 'key' | 'name' | 'layer
 /**
  * Anotaciones por HABILIDAD (datos de mecánica propios de cada campeón).
  * No contienen pares ni sinergias: las interacciones se derivan por reglas.
+ * Todas las geometrías/direcciones manuales permanecen marcadas NO_VERIFICADO.
  */
 const CURATED: Record<string, Curated> = {
   'alistar:W': { name: 'Headbutt', delivery: 'POINT_CLICK', selfDash: true,
@@ -82,7 +90,19 @@ function fromProfile(p: AbilityEffectProfile): AbilityModel[] {
   for (const r of p.reactsToStates) {
     const k = r.abilityKey === 'AA' ? null : r.abilityKey; if (!k) continue;
     const m = get(k, r.abilityName);
-    if (r.conditionType === 'TARGET_AIRBORNE') m.requiresTargetState = [...(m.requiresTargetState ?? []), 'AIRBORNE'];
+    if (r.conditionType === 'TARGET_AIRBORNE') {
+      m.requiresTargetState = [...(m.requiresTargetState ?? []), 'AIRBORNE'];
+      m.facts.push({
+        prop: 'REQUIRES_TARGET_STATE',
+        value: 'AIRBORNE',
+        source: 'PERFIL_MECANICO',
+        version: 'local',
+        ref: `abilityProfilesData#${id}.${k}`,
+        method: 'PERFIL_EXISTENTE',
+        confidence: 'MEDIA',
+        validation: 'UNA_FUENTE',
+      });
+    }
     if (r.resultingEffect === 'WALL_STUN' && m.displacement) m.displacement.wallStun = true;
     if (r.resultingEffect === 'WALL_STUN' && !m.displacement) m.displacement = { kind: 'PUSH', direction: 'UNKNOWN', distance: 'UNKNOWN', wallStun: true };
   }
@@ -114,21 +134,44 @@ function build(): Map<string, AbilityModel[]> {
   for (const p of Object.values(ALL_173_ABILITY_PROFILES)) {
     const id = norm(p.championId);
     const models = fromProfile(p);
-    for (const m of models) for (const st of profileStates(p, m.key)) m.facts.push({ prop: 'STATUS', value: st, source: 'PERFIL_MECANICO', version: 'local', ref: `abilityProfilesData#${id}.${m.key}`, method: 'PERFIL_EXISTENTE', confidence: 'MEDIA', validation: 'UNA_FUENTE' });
+    for (const m of models) {
+      for (const st of profileStates(p, m.key)) {
+        const isPending = UNVERIFIED_DISCREPANCY_KEYS.has(`${id}:${m.key}:${st}`);
+        m.facts.push({
+          prop: 'STATUS',
+          value: st,
+          source: 'PERFIL_MECANICO',
+          version: 'local',
+          ref: `abilityProfilesData#${id}.${m.key}`,
+          method: 'PERFIL_EXISTENTE',
+          confidence: isPending ? 'BAJA' : 'MEDIA',
+          validation: isPending ? 'NO_VERIFICADO' : 'UNA_FUENTE',
+          ...(isPending ? { condition: 'PENDIENTE_VERIFICACION_DDRAGON' } : {}),
+        });
+      }
+    }
     overlayDataDragon(id, models);
-    // Aplicar anotaciones explícitas sobre/además de lo derivado
+    // Aplicar anotaciones explícitas sobre/además de lo derivado: las propiedades geométricas manuales siguen NO_VERIFICADO
     for (const [ck, cv] of Object.entries(CURATED)) {
       const [cid, key] = ck.split(':');
       if (cid !== id) continue;
       let m = models.find(x => x.key === key);
       if (!m) {
-        m = { championId: id, key: key as AbilityKey, name: cv.name ?? key, layer: 'MECANICA_CONFIRMADA', hardCc: [], appliesKnockup: false, aoe: false, reliable: false, facts: [] };
+        m = { championId: id, key: key as AbilityKey, name: cv.name ?? key, layer: 'INFERENCIA_MECANICA', hardCc: [], appliesKnockup: false, aoe: false, reliable: false, facts: [] };
         models.push(m);
       }
       const keepFacts = m.facts;
-      Object.assign(m, { ...cv, layer: 'MECANICA_CONFIRMADA' as const, name: cv.name ?? m.name, facts: keepFacts });
+      const hasConfirmedStatus = keepFacts.some(f => f.validation === 'CONFIRMADO_POR_DOS_FUENTES');
+      const hasOnlyManualSpatial = ['displacement', 'zone', 'ccGuard', 'selfDash', 'delivery'].some(prop => (cv as any)[prop] !== undefined);
+      const nextLayer = hasConfirmedStatus && !hasOnlyManualSpatial ? 'MECANICA_CONFIRMADA' as const : 'INFERENCIA_MECANICA' as const;
+      Object.assign(m, { ...cv, layer: nextLayer, name: cv.name ?? m.name, facts: keepFacts });
       for (const prop of ['displacement', 'zone', 'ccGuard', 'selfDash', 'delivery'] as const) if ((cv as any)[prop] !== undefined) m.facts.push({ prop: prop.toUpperCase(), value: JSON.stringify((cv as any)[prop]), source: 'ENRIQUECIMIENTO_MANUAL', version: DATA_DRAGON_VERSION, ref: `abilityModels.ts#CURATED[${ck}]`, method: 'ANOTACION_POR_HABILIDAD', confidence: 'MEDIA', validation: 'NO_VERIFICADO' });
       if (cv.displacement && m.displacement && cv.displacement !== m.displacement) m.displacement = { ...cv.displacement };
+    }
+    for (const m of models) {
+      if (m.facts.some(f => f.validation === 'CONFIRMADO_POR_DOS_FUENTES') && !m.facts.some(f => f.validation === 'NO_VERIFICADO' && f.source === 'ENRIQUECIMIENTO_MANUAL')) {
+        m.layer = 'MECANICA_CONFIRMADA';
+      }
     }
     out.set(id, models);
   }
@@ -161,7 +204,8 @@ function overlayDataDragon(id: string, models: AbilityModel[]) {
     const profileHas = new Set(m.facts.filter(f => f.source === 'PERFIL_MECANICO' && f.prop === 'STATUS').map(f => f.value));
     for (const f of ab.facts) {
       const base = { prop: f.prop, value: f.value, source: 'DATA_DRAGON' as const, version: DATA_DRAGON_VERSION, ref: ab.ref, method: f.method, confidence: f.confidence, condition: f.condition };
-      const validation = f.prop === 'STATUS' && !f.condition && profileHas.has(f.value) ? 'CONFIRMADO_POR_DOS_FUENTES' as const : 'UNA_FUENTE' as const;
+      const isPending = f.prop === 'STATUS' && UNVERIFIED_DISCREPANCY_KEYS.has(`${id}:${key}:${f.value}`);
+      const validation = f.prop === 'STATUS' && !f.condition && profileHas.has(f.value) && !isPending ? 'CONFIRMADO_POR_DOS_FUENTES' as const : 'UNA_FUENTE' as const;
       m.facts.push({ ...base, validation });
       if (f.prop === 'STATUS' && f.condition === 'INTERCEPTA_DASH') {
         m.zone = { ...(m.zone ?? { shape: 'AREA' as const }), interceptsDashes: true, onIntercept: [...new Set([...(m.zone?.onIntercept ?? []), `STATUS:${f.value}`])] };
