@@ -87,7 +87,7 @@ function boundedSet<K, V>(m: Map<K, V>, k: K, v: V) {
 export function clearPureCaches() {
   [
     mechCache, strategicCache, compCache, laneCache, needsCache, quickCache,
-    counterCache, staticRankCache, needPoolCache, contextPoolCache, contextFitCache,
+    counterCache, staticRankCache, needPoolCache, contextPoolCache, contextFitCache, claimsCache,
   ].forEach(m => m.clear());
 }
 
@@ -418,6 +418,24 @@ function contextPool(ctx: EvalContext, role: Role, bucket: ContextBucket): strin
 }
 
 /** Oponente confirmado en el mismo rol (si existe). */
+export type RoleStanding = 'ESTABLECIDO' | 'FLEX_VIABLE' | 'SITUACIONAL' | 'EXPERIMENTAL' | 'INCOMPATIBLE';
+
+/**
+ * Estatus del rol de un pick según los perfiles existentes (sin datos nuevos):
+ *  ESTABLECIDO  = rol primario del campeón; FLEX_VIABLE = otro rol plausible del perfil flex;
+ *  SITUACIONAL  = rol fuera de sus roles plausibles pero con herramientas (tier situacional);
+ *  EXPERIMENTAL = fuera de meta jugable; INCOMPATIBLE = estructuralmente costoso o no viable.
+ */
+export function roleStanding(champId: string, role: Role): RoleStanding {
+  const prof = getChampionRoleProfile(champId);
+  const tier = getRoleViabilityAssessment(champId, role, []).tier;
+  if (tier === 'NON_VIABLE' || tier === 'STRUCTURALLY_COSTLY') return 'INCOMPATIBLE';
+  if (tier === 'OFF_META_PLAYABLE') return 'EXPERIMENTAL';
+  if (prof.primaryRole === role) return 'ESTABLECIDO';
+  if (prof.plausibleRoles.includes(role)) return 'FLEX_VIABLE';
+  return 'SITUACIONAL';
+}
+
 export function confirmedOpponentAt(draft: DraftState, side: Side, role: Role): string | null {
   const enemy: Side = side === 'BLUE' ? 'RED' : 'BLUE';
   const e = filledPicks(draft, enemy).find(p => p.role === role && p.isAssigned !== false);
@@ -920,7 +938,50 @@ export interface MechanicalItem {
   why: string;
   unverified?: boolean;
 }
-export interface MechanicalAssessment { net: number; items: MechanicalItem[] }
+export interface MechanicalAssessment {
+  net: number;
+  items: MechanicalItem[];
+  /** Interacciones causales NO sumadas porque Composition Value ya contabiliza el mismo hecho (sin doble conteo). */
+  alreadyInComposition?: { id: string; reason: string }[];
+}
+
+/**
+ * Hechos que Composition Value ya cuenta en su ledger, por par de campeones:
+ *  - ANTI_DASH: zona anti-desplazamiento contra un dasher (ANTI_DASH_* / DISPLACEMENT_RESETS_DASH_*).
+ *  - WOMBO: cadena de iniciación + seguimiento en área (…WOMBO…).
+ * El término mecánico solo aporta lo que Composition y Lane NO modelan (borde/perímetro, habilitación aérea, etc.).
+ */
+const COMP_CLAIM_KIND: Record<string, 'ANTI_DASH' | 'WOMBO'> = {
+  INTERCEPTACION_DE_DESPLAZAMIENTO: 'ANTI_DASH',
+  CADENA_DE_CONTROL: 'WOMBO',
+};
+const claimsCache = new Map<string, Set<string>>();
+function compositionClaims(draft: DraftState): Set<string> {
+  const blue = extractSideParticipants(draft, 'BLUE');
+  const red = extractSideParticipants(draft, 'RED');
+  const k = `${teamKey(blue)}|${teamKey(red)}`;
+  const hit = claimsCache.get(k);
+  if (hit) return hit;
+  const out = new Set<string>();
+  if (blue.length && red.length) {
+    const r = evaluateCompositionValue({ allyTeam: blue, enemyTeam: red });
+    for (const t of r.trace) {
+      if (!t.accepted || !t.netShift) continue;
+      const mech = [...(t.sourceMechanics || []), ...(t.targetMechanics || [])];
+      const kind = /ANTI_DASH|DISPLACEMENT_RESETS_DASH|DISPLACEMENT_RESETS_DIVER/.test(t.mechanicalEventId) || mech.includes('createsAntiDashZone')
+        ? 'ANTI_DASH' : /WOMBO/.test(t.mechanicalEventId) ? 'WOMBO' : null;
+      if (!kind) continue;
+      for (const a of t.sourceChampions) for (const b of t.targetChampions) {
+        const [x, y] = [norm(a), norm(b)].sort();
+        out.add(`${kind}|${x}|${y}`);
+      }
+    }
+  }
+  if (claimsCache.size > 2000) claimsCache.clear();
+  claimsCache.set(k, out);
+  return out;
+}
+
 
 export interface MechanicalContext {
   allyCount: number;
@@ -1122,6 +1183,8 @@ export function mechanicalAssessment(draft: DraftState, perspective: Side): Mech
     if (p.role) roleOf.set(norm(p.championId!), p.role as Role);
   }
 
+  const claims = compositionClaims(draft);
+  const alreadyAll: { id: string; reason: string }[] = [];
   const scoreSide = (beneficiarySide: Side, opposingSide: Side): Omit<MechanicalItem, 'benefits'>[] => {
     const mine = beneficiarySide === 'BLUE' ? blueSlots : redSlots;
     const theirs = opposingSide === 'BLUE' ? blueSlots : redSlots;
@@ -1146,7 +1209,17 @@ export function mechanicalAssessment(draft: DraftState, perspective: Side): Mech
     const dedup = new Map<string, CausalInteraction>();
     for (const i of candidates) if (!dedup.has(i.id)) dedup.set(i.id, i);
 
-    const preScored = [...dedup.values()].map(i => {
+    const alreadyCounted: { id: string; reason: string }[] = [];
+    const preScored = [...dedup.values()].filter(i => {
+      const kind = COMP_CLAIM_KIND[i.kind];
+      if (!kind) return true;
+      const [x, y] = [norm(i.championA), norm(i.championB)].sort();
+      if (claims.has(`${kind}|${x}|${y}`)) {
+        alreadyCounted.push({ id: i.id, reason: `Composition Value ya contabiliza este hecho (${kind}) para ${i.championA}/${i.championB}: no se suma de nuevo.` });
+        return false;
+      }
+      return true;
+    }).map(i => {
       const rc = (confirmed.get(norm(i.championA)) ?? false) && (confirmed.get(norm(i.championB)) ?? false);
       const roleA = roleOf.get(norm(i.championA));
       const roleB = roleOf.get(norm(i.championB));
@@ -1192,6 +1265,7 @@ export function mechanicalAssessment(draft: DraftState, perspective: Side): Mech
         });
       }
     }
+    alreadyAll.push(...alreadyCounted);
     return outItems.sort((a, b) => b.points - a.points || a.id.localeCompare(b.id)).slice(0, 3);
   };
 
@@ -1202,7 +1276,7 @@ export function mechanicalAssessment(draft: DraftState, perspective: Side): Mech
   const them: MechanicalItem[] = themRaw.map(x => ({ ...x, benefits: 'THEM' }));
   const sum = (arr: MechanicalItem[]) => arr.reduce((t, x, k) => t + x.points * MECH_DIMINISH[k], 0);
   const net = Math.max(-MECH_CAP, Math.min(MECH_CAP, sum(us) - sum(them)));
-  const out = { net: +net.toFixed(3), items: [...us, ...them] };
+  const out = { net: +net.toFixed(3), items: [...us, ...them], alreadyInComposition: alreadyAll };
   boundedSet(mechCache, key, out);
   return out;
 }

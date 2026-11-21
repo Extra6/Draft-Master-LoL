@@ -181,6 +181,8 @@ export interface CandidateOutcome {
   overallValue: number;
   searchedDepth: number;
   prunedEarly: boolean;
+  /** Solo picks: estatus del rol (establecido, flex viable, situacional, experimental, incompatible). */
+  roleStanding?: 'ESTABLECIDO' | 'FLEX_VIABLE' | 'SITUACIONAL' | 'EXPERIMENTAL' | 'INCOMPATIBLE';
   principalVariation: { action: DecisionAction; championName: string }[];
   rivalResponses: RivalReplyLine[];
   marginal: MarginalImpact;

@@ -136,6 +136,11 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold uppercase tracking-tight text-lo-gold">{o.championName}</span>
               <span className="text-[9px] font-mono text-lo-silver uppercase">{o.action.kind === 'BAN' ? 'Ban' : o.action.role}</span>
+              {o.roleStanding && o.roleStanding !== 'ESTABLECIDO' && o.roleStanding !== 'FLEX_VIABLE' && (
+                <span className="text-[8.5px] font-mono px-1 py-0.5 rounded border border-amber-500/30 text-amber-300/90 uppercase">
+                  rol {o.roleStanding === 'SITUACIONAL' ? 'situacional' : o.roleStanding === 'EXPERIMENTAL' ? 'experimental' : 'incompatible'}
+                </span>
+              )}
               <span className={`text-[8.5px] uppercase font-bold px-1.5 py-0.5 rounded border ${CLASS_STYLE[o.classification]}`}>
                 {CLASS_LABEL[o.classification]}{o.dominatedBy ? ` · ${o.dominatedBy}` : ''}
               </span>

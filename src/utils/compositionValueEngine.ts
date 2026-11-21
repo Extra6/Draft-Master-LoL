@@ -118,6 +118,8 @@ export interface MechanicalTraceEvent {
   counterplay: string;
   consequence: string;
   netShift: number;
+  /** Contribución marginal tras descontar ventajas ya cubiertas (ver CompositionLedger.getEffectiveShifts). */
+  effectiveShift?: number;
   accepted: boolean;
   rejectionReason?: string;
 }
@@ -260,6 +262,83 @@ export function mapShiftToCompositionValue(totalShift: number, saturationThresho
   return Math.max(0, Math.min(100, 50 + shift));
 }
 
+
+// -----------------------------------------------------------------------------
+// CARRY PROTECTION: cobertura por amenaza concreta
+// -----------------------------------------------------------------------------
+
+export interface CarryThreatCoverage {
+  id: 'DIVE' | 'LOCKDOWN';
+  /** Enemigos reveladas que generan la amenaza. */
+  enemies: string[];
+  /** Aliados que cubren (distintos del carry). */
+  coveredBy: string[];
+  tools: string[];
+  /** 0..1: fracción de la amenaza cubierta por las herramientas concretas disponibles. */
+  coveredFraction: number;
+}
+
+export interface CarryProtectionAssessment {
+  threats: CarryThreatCoverage[];
+  /** Aliados que cubren al menos una amenaza. */
+  coverers: string[];
+  /** Fracción media de cobertura (0..1) o null si no hay amenazas reveladas (desconocido, no "cubierto"). */
+  coverage: number | null;
+}
+
+/**
+ * Protección del carry medida contra las amenazas REALES del rival revelado, con herramientas concretas:
+ *  - DIVE (melee con dash/blink no tanque): una zona anti-dash cubre todas; control duro o desenganche cubre
+ *    un diver por herramienta; el rescate aliado cubre un diver; un melee sin alcance no cubre si hay varios divers.
+ *  - LOCKDOWN (gancho, supresión, destierro): lo cubren el muro de proyectiles, el rescate aliado, el control duro
+ *    de un aliado a distancia, o el propio carry (escudo de hechizo, invulnerabilidad, intangibilidad, blink).
+ * Una herramienta que cubre una amenaza ya cubierta por otro aliado NO suma (redundancia). Sin amenazas
+ * reveladas devuelve coverage=null: no se asume protección ni desprotección.
+ */
+export function assessCarryProtection(
+  hyper: EvaluatedParticipant,
+  allySquad: EvaluatedParticipant[],
+  enemySquad: EvaluatedParticipant[]
+): CarryProtectionAssessment {
+  const divers = enemySquad.filter(b => b.cap.isMelee && (b.cap.mobility.dashIntensity === 'HIGH' || b.cap.mobility.hasBlinks) && !b.cap.utility.inflatedResistancesTank);
+  const lockers = enemySquad.filter(b => b.cap.crowdControl.hasHook || b.cap.crowdControl.hasSuppression || b.cap.crowdControl.hasBanishToRealm);
+  const allies = allySquad.filter(p => p !== hyper);
+  const threats: CarryThreatCoverage[] = [];
+
+  if (divers.length) {
+    const zone = allies.filter(p => p.cap.crowdControl.createsAntiDashZone);
+    const hard = allies.filter(p =>
+      !p.cap.crowdControl.createsAntiDashZone &&
+      (p.cap.crowdControl.hasDisengagePeel || p.cap.crowdControl.hasPointAndClickCC || p.cap.crowdControl.hasSuppression || p.cap.defensive.hasAllyRescue) &&
+      (divers.length <= 1 || !p.cap.isMelee)
+    );
+    const selfCover = hyper.cap.defensive.hasSpellShield || hyper.cap.defensive.hasInvulnerability || hyper.cap.defensive.hasUntargetability;
+    const coverCount = zone.length ? divers.length : Math.min(divers.length, hard.length + (selfCover ? 1 : 0));
+    const coveredBy = [...zone, ...hard].map(p => p.championId);
+    const tools = [...new Set([...zone.map(() => 'createsAntiDashZone'), ...hard.map(p => p.cap.defensive.hasAllyRescue ? 'hasAllyRescue' : p.cap.crowdControl.hasDisengagePeel ? 'hasDisengagePeel' : 'hardCC')])];
+    threats.push({ id: 'DIVE', enemies: divers.map(d => d.championId), coveredBy, tools, coveredFraction: divers.length ? Math.min(1, coverCount / divers.length) : 0 });
+  }
+
+  if (lockers.length) {
+    const selfCover = hyper.cap.defensive.hasSpellShield || hyper.cap.defensive.hasInvulnerability || hyper.cap.defensive.hasUntargetability || hyper.cap.mobility.hasBlinks;
+    const cov = allies.filter(p =>
+      p.cap.defensive.hasProjectileWall || p.cap.defensive.hasAllyRescue ||
+      (!p.cap.isMelee && (p.cap.crowdControl.hasPointAndClickCC || p.cap.crowdControl.hasSuppression))
+    );
+    const covered = selfCover ? 1 : cov.length ? Math.min(1, cov.length / lockers.length) : 0;
+    threats.push({
+      id: 'LOCKDOWN', enemies: lockers.map(d => d.championId),
+      coveredBy: cov.map(p => p.championId),
+      tools: [...new Set(cov.map(p => p.cap.defensive.hasProjectileWall ? 'hasProjectileWall' : p.cap.defensive.hasAllyRescue ? 'hasAllyRescue' : 'rangedHardCC'))],
+      coveredFraction: covered,
+    });
+  }
+
+  const coverers = [...new Set(threats.flatMap(t => t.coveredFraction > 0 ? t.coveredBy : []))];
+  const coverage = threats.length ? threats.reduce((sum, t) => sum + t.coveredFraction, 0) / threats.length : null;
+  return { threats, coverers, coverage };
+}
+
 // -----------------------------------------------------------------------------
 // MECHANICAL COMPOSITION LEDGER
 // -----------------------------------------------------------------------------
@@ -315,8 +394,44 @@ export class CompositionLedger {
     return this.events.filter(e => e.accepted);
   }
 
-  public calculateTotalShift(): number {
+  /** Suma bruta (anterior): cada evento aceptado cuenta completo. Se conserva solo para comparar y para pruebas. */
+  public calculateRawShift(): number {
     return this.getAcceptedEvents().reduce((sum, e) => sum + e.netShift, 0);
+  }
+
+  /**
+   * Contribución estratégica MARGINAL de cada evento aceptado.
+   *
+   * Un evento no aporta por existir sino por la ventaja que añade a las ya contabilizadas. Cada evento
+   * toca "átomos" de ventaja = (categoría estratégica × campeón involucrado). Los eventos se procesan de
+   * mayor a menor magnitud (las decisivas primero, determinista por id) y cada uno aporta solo la fracción
+   * de sus átomos que ninguno anterior (del mismo signo) había cubierto:
+   *   efectivo = netShift × (átomos nuevos / átomos totales)
+   * Así, varias facetas de la misma herramienta contra la misma amenaza (interrumpe dash, resetea dash,
+   * frena la entrada) y varios campeones que resuelven el mismo problema no se suman como ventajas distintas,
+   * mientras que una ventaja sobre una amenaza o dimensión nueva sí cuenta completa. Sin constantes arbitrarias.
+   */
+  public getEffectiveShifts(): Map<MechanicalCompositionEvent, number> {
+    const out = new Map<MechanicalCompositionEvent, number>();
+    const covered = { pos: new Set<string>(), neg: new Set<string>() };
+    const events = this.getAcceptedEvents()
+      .filter(e => e.netShift !== 0)
+      .sort((a, b) => Math.abs(b.netShift) - Math.abs(a.netShift) || a.mechanicalEventId.localeCompare(b.mechanicalEventId));
+    for (const e of events) {
+      const pool = e.netShift > 0 ? covered.pos : covered.neg;
+      const champs = [...new Set([...e.sourceChampions, ...e.targetChampions])];
+      const atoms = champs.length ? champs.map(c => `${e.category}|${c}`) : [`${e.category}|SELF`];
+      const fresh = atoms.filter(a => !pool.has(a));
+      atoms.forEach(a => pool.add(a));
+      out.set(e, e.netShift * (fresh.length / atoms.length));
+    }
+    return out;
+  }
+
+  public calculateTotalShift(): number {
+    let t = 0;
+    for (const v of this.getEffectiveShifts().values()) t += v;
+    return t;
   }
 
   public getAdvantages(): string[] {
@@ -1569,13 +1684,10 @@ export function evaluateDirectionalCompositionAdvantage(
       p.cap.defensive.hasProjectileWall
     );
 
-    const protector = allySquad.find(p => p !== hyper && (
-      (oppDivers.length <= 1 && hasHardPeel(p)) ||
-      (oppDivers.length > 1 && (p.cap.crowdControl.createsAntiDashZone || !p.cap.isMelee) && hasHardPeel(p)) ||
-      (oppDivers.length === 0 && p.cap.utility.hasEnchanterSteroid)
-    ));
-    if (!protector) continue;
-
+    // Protección por AMENAZA concreta (no por categoría del campeón): ver assessCarryProtection.
+    const protection = assessCarryProtection(hyper, allySquad, enemySquad);
+    // Sin amenazas reveladas cubiertas no hay protección demostrable (la ausencia de datos no es protección).
+    if (!protection.threats.some(t => t.coveredFraction > 0)) continue;
     const oppIsolator = enemySquad.find(b => 
       b.cap.crowdControl.hasBanishToRealm || 
       (b.cap.crowdControl.hasSuppression && (!b.cap.isMelee || b.cap.mobility.hasLinearCharge))
@@ -1597,19 +1709,25 @@ export function evaluateDirectionalCompositionAdvantage(
         netShift: -3.5
       });
     } else {
-      ledger.record({
-        mechanicalEventId: `PROTECTED_HYPERCARRY_DPS_${hyper.championId}_PRESERVED_BY_${protector.championId}_AGAINST_${primaryEnemyCarry.championId}`,
-        category: 'BACKLINE_ACCESS_PROTECTION',
-        sourceChampions: [protector.championId, hyper.championId],
-        sourceMechanics: ['protectiveBuffs', 'antiDiveCC'],
-        targetChampions: [primaryEnemyCarry.championId],
-        targetMechanics: ['sustainedDamageOutput'],
-        context: { formationContext: '5v5 front-to-back standoff' },
-        counterplay: { available: true, mechanics: ['Enemy team must coordinate multi-angle simultaneous dives to deplete protective shields'] },
-        immediateConsequence: `Allied protective peel layers (${protector.championId}) preserve hypercarry ${hyper.championId}, enabling uninhibited sustained DPS output`,
-        strategicConsequence: `Allied hypercarry is preserved by dedicated protective layers to output decisive sustained damage`,
-        netShift: 3.5
-      });
+      // Un evento por amenaza REALMENTE cubierta, con las herramientas concretas que la cubren.
+      // Una herramienta redundante (amenaza ya cubierta por otra) no crea un evento nuevo.
+      const nThreats = Math.max(1, protection.threats.length);
+      for (const t of protection.threats) {
+        if (t.coveredFraction <= 0) continue;
+        ledger.record({
+          mechanicalEventId: `PROTECTED_HYPERCARRY_${hyper.championId}_FROM_${t.id}_BY_${t.coveredBy.join('+')}`,
+          category: 'BACKLINE_ACCESS_PROTECTION',
+          sourceChampions: [...t.coveredBy, hyper.championId],
+          sourceMechanics: t.tools,
+          targetChampions: t.enemies,
+          targetMechanics: [t.id === 'DIVE' ? 'hasDashes' : 'lockdownThreat'],
+          context: { formationContext: t.id === 'DIVE' ? 'Enemy dive onto backline carry' : 'Enemy lockdown/pick onto carry' },
+          counterplay: { available: true, mechanics: ['Enemy team must coordinate multi-angle simultaneous dives to deplete protective tools'] },
+          immediateConsequence: `Protección concreta de ${hyper.championId} frente a ${t.id === 'DIVE' ? 'dive' : 'bloqueo/pick'} de ${t.enemies.join(', ')}: ${t.coveredBy.join(', ')} (${t.tools.join(', ')})`,
+          strategicConsequence: `Allied hypercarry is preserved by dedicated protective layers to output decisive sustained damage`,
+          netShift: +(3.5 * t.coveredFraction / nThreats).toFixed(3)
+        });
+      }
     }
   }
 
@@ -2061,6 +2179,8 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   else if (compositionValue <= 40) verdict = 'DISADVANTAGED';
   else if (compositionValue <= 46) verdict = 'SLIGHTLY_DISADVANTAGED';
 
+  const effAB = ledgerAB.getEffectiveShifts();
+  const effBA = ledgerBA.getEffectiveShifts();
   // Merge trace events with backward-compatible typing
   const allTraces: MechanicalTraceEvent[] = [
     ...ledgerAB.getEvents().map(e => ({
@@ -2078,6 +2198,7 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
       counterplay: e.counterplay.mechanics.join(', '),
       consequence: e.immediateConsequence,
       netShift: e.netShift,
+      effectiveShift: effAB.get(e) ?? 0,
       accepted: Boolean(e.accepted),
       rejectionReason: e.rejectionReason
     })),
@@ -2096,6 +2217,7 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
       counterplay: e.counterplay.mechanics.join(', '),
       consequence: e.immediateConsequence,
       netShift: -e.netShift, // Inverted for enemy perspective
+      effectiveShift: -(effBA.get(e) ?? 0),
       accepted: Boolean(e.accepted),
       rejectionReason: e.rejectionReason
     }))
@@ -2340,11 +2462,21 @@ export function identifyTeamWinConditions(
   const hasEnchanter = peelers.some(pe => pe.cap.utility.hasEnchanterSteroid);
   let protectScore = 0;
   const hasProtectFrontline = allySquad.some(a => a.cap.utility.inflatedResistancesTank || a.cap.offensive.hasAOEInitiation);
+  let protectionCoverage: number | null = null;
   if (hypercarries.length > 0) {
-    protectScore = 30 + (peelers.length * 18) + (hasEnchanter ? 25 : 0) + (hasProtectFrontline ? 15 : -15) - (enemyFlankers.length * 5);
+    // Con amenazas rivales reveladas la protección se mide por cobertura concreta (assessCarryProtection):
+    // las capas redundantes no suman y un aliado "de categoría peel" sin herramienta aplicable no cuenta.
+    protectionCoverage = assessCarryProtection(hypercarries[0], allySquad, enemySquad).coverage;
+    if (protectionCoverage !== null) {
+      protectScore = 30 + Math.round(50 * protectionCoverage) + (hasProtectFrontline ? 15 : -15) - (enemyFlankers.length * 5) + (hasEnchanter ? 5 : 0);
+    } else {
+      // Sin amenazas reveladas: criterio anterior por herramientas (no se afirma cobertura real)
+      protectScore = 30 + (peelers.length * 18) + (hasEnchanter ? 25 : 0) + (hasProtectFrontline ? 15 : -15) - (enemyFlankers.length * 5);
+    }
     protectScore = Math.max(10, Math.min(95, protectScore));
   }
-  const protectRealizable = protectScore >= 60 && hypercarries.length > 0 && peelers.length >= 2 && hasProtectFrontline;
+  const protectRealizable = protectScore >= 60 && hypercarries.length > 0 && hasProtectFrontline &&
+    (protectionCoverage !== null ? protectionCoverage >= 0.5 : peelers.length >= 2);
 
   if (protectRealizable && hasEnchanter && womboScore > 0) {
     womboScore = Math.max(10, womboScore - 25);

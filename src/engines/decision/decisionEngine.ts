@@ -11,7 +11,6 @@
  * Mantiene separados Lane Value, Composition Value, Overall Value, Confidence y Search Coverage.
  */
 
-import { getRoleViabilityAssessment } from '../../utils/championRoles';
 import {
   Champion,
   DraftState,
@@ -45,6 +44,7 @@ import {
   EvalContext,
   contextualFlexValuation,
   mechanicalAssessment,
+  roleStanding,
   optionTable,
   potentialOf,
   realizedValue,
@@ -344,9 +344,10 @@ function explain(
       : 'Sin necesidades urgentes detectadas en el estado actual.');
     const flexInfo = contextualFlexValuation(draft, a.side, a.championId, a.role!);
     if (flexInfo.summary) evidence.push(`Flexibilidad contextual: ${flexInfo.summary}`);
-    const viab = getRoleViabilityAssessment(a.championId, a.role!, []);
-    if (viab.tier === 'OFF_META_PLAYABLE' || viab.tier === 'STRUCTURALLY_COSTLY') {
-      evidence.push(`Rol fuera de meta (${viab.label}): el valor de línea y composición no modela la viabilidad de ${a.championId} en ${a.role}; puede estar sobreestimado.`);
+    const standing = roleStanding(a.championId, a.role!);
+    if (standing === 'SITUACIONAL' || standing === 'EXPERIMENTAL' || standing === 'INCOMPATIBLE') {
+      const what = standing === 'SITUACIONAL' ? 'situacional (fuera de sus roles habituales)' : standing === 'EXPERIMENTAL' ? 'experimental / fuera de meta' : 'incompatible o estructuralmente costoso';
+      evidence.push(`Rol ${what}: ${a.championId} en ${a.role} se presenta como alternativa, no como opción establecida; el valor de línea y composición no modela por completo su viabilidad en ese rol.`);
     }
   } else {
     evidence.push(`Efecto del ban en el potencial restante: rival −${fmt(m.denialValue || 0)}, propio −${fmt(m.selfLoss || 0)} (simulación del orden de picks restante).`);
@@ -436,13 +437,11 @@ function toLines(outcome: SearchOutcome, cand: SearchedCandidate, roster: Champi
     .sort((a, b) => a.valueForUs - b.valueForUs);
 }
 
-function hiddenInfoScenarios(
-  ctx: EvalContext,
-  draft: DraftState,
-  best: CandidateOutcome,
-  roster: Champion[]
-): string[] {
-  const out: string[] = [];
+interface HiddenHypothesis { text: string; base: number; value: number }
+
+/** Valor realizado de la mejor opción bajo cada hipótesis de rol de los picks rivales sin confirmar. */
+function hiddenInfoHypotheses(draft: DraftState, best: CandidateOutcome, roster: Champion[]): HiddenHypothesis[] {
+  const out: HiddenHypothesis[] = [];
   const side = best.action.side;
   const rival: Side = side === 'BLUE' ? 'RED' : 'BLUE';
   const child = applyAction(draft, best.action);
@@ -458,17 +457,27 @@ function hiddenInfoScenarios(
       if (!target) continue;
       const moved = slots.map(x => (x === s ? { ...x, championId: null } : x === target ? { ...x, championId: s.championId, isAssigned: false } : x));
       const v = realizedValue({ ...child, [key]: moved } as DraftState, side).overall;
-      out.push(`Si ${championName(s.championId, roster)} (rol sin confirmar) termina en ${alt}: tu valor realizado pasa de ${fmt(base)} a ${fmt(v)} (${v - base >= 0 ? '+' : ''}${fmt(v - base)}).`);
+      out.push({ base, value: v, text: `Si ${championName(s.championId, roster)} (rol sin confirmar) termina en ${alt}: tu valor realizado pasa de ${fmt(base)} a ${fmt(v)} (${v - base >= 0 ? '+' : ''}${fmt(v - base)}).` });
     }
   }
-  return out.slice(0, 4);
+  return out;
+}
+
+function hiddenInfoScenarios(
+  _ctx: EvalContext,
+  draft: DraftState,
+  best: CandidateOutcome,
+  roster: Champion[]
+): string[] {
+  return hiddenInfoHypotheses(draft, best, roster).map(h => h.text).slice(0, 4);
 }
 
 function computeConfidence(
   outcomes: CandidateOutcome[],
   coverage: DecisionReport['coverage'],
   state: DecisionReport['state'],
-  side: Side
+  side: Side,
+  hypothesisSpread = 0
 ): ConfidenceInfo {
   const reasons: string[] = [];
   const best = outcomes[0];
@@ -476,11 +485,15 @@ function computeConfidence(
   const depthF = coverage.requestedDepth ? coverage.completedDepth / coverage.requestedDepth : 0;
   const second = outcomes.find(o => !o.prunedEarly && o !== best);
   const margin = second ? best.searchValue - second.searchValue : 6;
-  const marginF = Math.max(0, Math.min(1, margin / 6));
+  // La ventaja solo cuenta por encima de lo que las hipótesis de rol sin confirmar pueden mover el valor.
+  const marginF = Math.max(0, Math.min(1, (margin - hypothesisSpread) / 6));
   const immRank = [...outcomes].filter(o => !o.prunedEarly).sort((a, b) => b.immediateValue - a.immediateValue).findIndex(o => o === best);
   const agreeF = immRank <= 0 ? 1 : immRank === 1 ? 0.8 : immRank === 2 ? 0.65 : 0.5;
   const vals = best.rivalResponses.map(r => r.valueForUs);
-  const spread = vals.length > 1 ? Math.max(...vals) - Math.min(...vals) : 0;
+  const replySpread = vals.length > 1 ? Math.max(...vals) - Math.min(...vals) : 0;
+  // Con roles rivales sin confirmar el valor se promedia entre hipótesis, lo que APLANA las respuestas y puede
+  // subir la confianza por falta de información. La dispersión entre hipótesis de rol es incertidumbre real.
+  const spread = Math.max(replySpread, hypothesisSpread);
   const volF = 1 - Math.min(0.4, spread / 10);
   const enemy: Side = side === 'BLUE' ? 'RED' : 'BLUE';
   const unknownSlots = state.sides[enemy].openRoles.length;
@@ -490,7 +503,8 @@ function computeConfidence(
   reasons.push(`Profundidad completada ${coverage.completedDepth}/${coverage.requestedDepth}.`);
   reasons.push(second ? `Ventaja sobre la segunda opción: ${fmt(margin)} puntos.` : 'No hay una segunda opción comparable a la misma profundidad.');
   if (immRank > 0) reasons.push('El ranking inmediato y el del lookahead no coinciden: depende de las respuestas rivales.');
-  if (spread >= 3) reasons.push(`Las respuestas rivales plausibles dispersan el valor (${fmt(spread)} puntos).`);
+  if (replySpread >= 3) reasons.push(`Las respuestas rivales plausibles dispersan el valor (${fmt(replySpread)} puntos).`);
+  if (hypothesisSpread >= 1.5) reasons.push(`El rol sin confirmar de picks rivales cambia el valor hasta ${fmt(hypothesisSpread)} puntos según la hipótesis.`);
   if (unknownSlots > 0) reasons.push(`El rival tiene ${unknownSlots} pick(s) por revelar${unconfirmed ? ` y ${unconfirmed} rol(es) sin confirmar` : ''}.`);
   if (coverage.budgetStop !== 'NINGUNO') reasons.push('La búsqueda se detuvo por presupuesto.');
 
@@ -528,6 +542,14 @@ function classify(outcomes: CandidateOutcome[]) {
     else if (best.searchValue - o.searchValue < eps) o.classification = 'EQUIVALENTE';
     else o.classification = 'ALTERNATIVA';
   });
+  // Un pick en rol situacional, experimental o incompatible nunca se presenta como superior ni equivalente
+  // a las opciones establecidas: es, como máximo, una alternativa declarada como tal (no se prohíbe ni se cambia su valor).
+  outcomes.forEach(o => {
+    if (o.roleStanding && o.roleStanding !== 'ESTABLECIDO' && o.roleStanding !== 'FLEX_VIABLE' &&
+        (o.classification === 'SUPERIOR' || o.classification === 'EQUIVALENTE')) {
+      o.classification = 'ALTERNATIVA';
+    }
+  });
 }
 
 function buildOutcomes(
@@ -557,6 +579,7 @@ function buildOutcomes(
       overallValue: Math.round(real.overall),
       searchedDepth: sc.searchedDepth,
       prunedEarly: sc.prunedEarly,
+      ...(sc.action.kind === 'PICK' && sc.action.role ? { roleStanding: roleStanding(sc.action.championId, sc.action.role) } : {}),
       principalVariation: sc.pv.map(a => ({ action: a, championName: championName(a.championId, roster) })),
       rivalResponses: lines,
       marginal,
@@ -597,7 +620,9 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
   const best = all[0] || null;
   const comparable = all.filter(o => !o.prunedEarly);
   const alternatives = comparable.filter(o => o !== best && o.classification !== 'DOMINADA').slice(0, 5);
-  const confidence = best ? computeConfidence(all, outcome.coverage, state, side) : emptyConfidence('Sin candidatos.');
+  const hyp = best ? hiddenInfoHypotheses(draft, best, roster) : [];
+  const hypothesisSpread = hyp.length ? Math.max(...hyp.map(h => h.value), hyp[0].base) - Math.min(...hyp.map(h => h.value), hyp[0].base) : 0;
+  const confidence = best ? computeConfidence(all, outcome.coverage, state, side, hypothesisSpread) : emptyConfidence('Sin candidatos.');
   const emptyBoard = state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0;
   if (best && emptyBoard) {
     confidence.value = Math.min(confidence.value, 35);
