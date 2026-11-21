@@ -319,7 +319,9 @@ function counterRank(role: Role, oppId: string): { id: string; lane: number }[] 
   const list: { id: string; lane: number }[] = [];
   for (const c of OFFICIAL_173_CHAMPIONS) {
     if (norm(c.id) === norm(oppId)) continue;
-    if (getRoleViabilityAssessment(c.id, role, c.tags).tier === 'NON_VIABLE') continue;
+    // Un "counter" de línea en un rol fuera de meta no está respaldado: el valor de línea no modela su viabilidad.
+    const tier = getRoleViabilityAssessment(c.id, role, c.tags).tier;
+    if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
     list.push({ id: c.id, lane: laneValueCached(c.id, role, oppId) });
   }
   list.sort((a, b) => b.lane - a.lane || a.id.localeCompare(b.id));

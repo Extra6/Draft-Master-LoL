@@ -93,6 +93,29 @@ ok(roleCheck.all.every(o => o.action.role !== 'TOP'), 'respeta slot.role: no ofr
 const sideCheck = recommendDecision(mk([], [['Renekton', 'TOP']], [], [], 8), undefined, { preset: 'RAPIDO' });
 ok(sideCheck.turn?.side === 'RED' && sideCheck.all.every(o => o.action.side === 'RED'), 'respeta lado y orden de selección (turno rojo)');
 
+// 9. Auditoría estratégica: regresiones demostradas
+{
+  const BB5 = ['Zed', 'Yone', 'Aatrox', 'Draven', 'Syndra'], RB5 = ['Jax', 'Camille', 'Varus', 'Ahri', 'Kaisa'];
+  const redFour: [string, Role][] = [['Renekton', 'TOP'], ['Lee Sin', 'JUNGLE'], ['Veigar', 'MID'], ['Ezreal', 'ADC']];
+  // (a) un "counter" de línea en un rol fuera de meta no entra como candidato destacado (Caitlyn/JUNGLE vs Lee Sin)
+  const dJ = mk([['Ornn', 'TOP'], ['Orianna', 'MID'], ['Jinx', 'ADC']], redFour, BB5, RB5, 17);
+  const rJ = recommendDecision(dJ, undefined, { preset: 'EQUILIBRADO' });
+  ok(rJ.all.filter(o => !o.prunedEarly).every(o => !(['Caitlyn', 'Tristana', 'Quinn'].includes(o.championName) && o.action.role === 'JUNGLE')), 'rol fuera de meta (ADC en JUNGLA) no se recomienda como counter de línea');
+  // (b) bans: la etiqueta contextual solo aparece si el motor mide efecto; el mejor ban tiene efecto medible
+  const dBan = mk([['Ornn', 'TOP'], ['Orianna', 'MID'], ['Jinx', 'ADC']], [['Renekton', 'TOP'], ['Lee Sin', 'JUNGLE'], ['Veigar', 'MID']], ['Zed', 'Yone', 'Aatrox'], ['Jax', 'Camille', 'Varus'], 13);
+  const rBan = recommendDecision(dBan, undefined, { preset: 'EQUILIBRADO' });
+  ok(rBan.all.every(o => !o.marginal.banClassification || Math.abs(o.marginal.denialValue || 0) >= 0.2 || Math.abs(o.marginal.selfLoss || 0) >= 0.2 || o.marginal.similarAlternatives !== undefined && o.marginal.banClassification !== undefined && (o.marginal.denialValue || 0) >= 0.2), 'ningún ban sin efecto medible se presenta con clasificación de denegación');
+  ok((rBan.best!.marginal.denialValue || 0) >= 0.2, 'el ban recomendado tiene denegación medible (no uno sin efecto)');
+  // (c) el contexto rival cambia la recomendación
+  const ally3: [string, Role][] = [['Ornn', 'TOP'], ['Orianna', 'MID'], ['Jinx', 'ADC']];
+  const rAD = recommendDecision(mk(ally3, [['Renekton', 'TOP'], ['Lee Sin', 'JUNGLE'], ['Zed', 'MID'], ['Draven', 'ADC']], BB5, RB5, 17), undefined, { preset: 'RAPIDO' });
+  const rAP = recommendDecision(mk(ally3, [['Karma', 'TOP'], ['Elise', 'JUNGLE'], ['Syndra', 'MID'], ['Brand', 'ADC']], BB5, RB5, 17), undefined, { preset: 'RAPIDO' });
+  ok(JSON.stringify(rAD.all.slice(0, 3).map(o => [o.championName, o.action.role, o.searchValue])) !== JSON.stringify(rAP.all.slice(0, 3).map(o => [o.championName, o.action.role, o.searchValue])), 'rival AD vs AP: la recomendación cambia con el contexto');
+  // (d) respuestas rivales: se distinguen más probable / más peligrosa / mejor estratégica sin duplicar etiquetas peligrosas
+  const withReplies = rJ.all.find(o => o.rivalResponses.length >= 2);
+  ok(!withReplies || withReplies.rivalResponses.filter(l => l.kind === 'MEJOR_RESPUESTA_PLAUSIBLE').length === 1, 'exactamente una respuesta rival marcada como la más peligrosa');
+}
+
 // 10. Draft completo y funcionamiento sin red
 ok(recommendDecision(fin, undefined, { preset: 'RAPIDO' }).best === null, 'draft completo ⇒ sin decisión pendiente');
 import('node:fs').then(fs => {

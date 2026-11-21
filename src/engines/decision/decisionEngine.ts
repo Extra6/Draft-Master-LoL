@@ -11,6 +11,7 @@
  * Mantiene separados Lane Value, Composition Value, Overall Value, Confidence y Search Coverage.
  */
 
+import { getRoleViabilityAssessment } from '../../utils/championRoles';
 import {
   Champion,
   DraftState,
@@ -209,7 +210,10 @@ function computeMarginal(
           stateAtBanTime: draft,
           allChampions: roster,
         });
-        marginal.banClassification = fb.classification ? BAN_CLASS_LABEL[fb.classification] || fb.classification : undefined;
+        // La clasificación contextual es un valor por defecto (PREVENTIVE) cuando no hay evidencia específica:
+        // solo se muestra si el propio motor mide un efecto del ban (denegación o costo propio).
+        const measured = Math.abs(marginal.denialValue || 0) >= 0.2 || Math.abs(marginal.selfLoss || 0) >= 0.2 || Boolean(bc.role);
+        marginal.banClassification = measured && fb.classification ? BAN_CLASS_LABEL[fb.classification] || fb.classification : undefined;
       } catch { /* evidencia complementaria: nunca bloquea la recomendación */ }
     }
   }
@@ -301,7 +305,7 @@ function explain(
     if (bc.role) pros.push(`Brecha de reemplazo ${fmt(bc.drop)} en ${bc.role}`);
     advantage = m.banClassification
       ? `Clasificación contextual: ${m.banClassification}.`
-      : `Reduce el potencial rival en ${fmt(m.denialValue || 0)} puntos.`;
+      : (m.denialValue || 0) >= 0.2 ? `Reduce el potencial rival en ${fmt(m.denialValue || 0)} puntos.` : 'Sin efecto medible sobre las opciones de ningún lado en este estado.';
     if (m.similarAlternatives?.length) cons.push(`Quedan alternativas similares: ${m.similarAlternatives.join(', ')}`);
     const rb: string[] = [];
     if ((m.selfLoss || 0) >= 0.3) rb.push(`te cuesta una opción propia (−${fmt(m.selfLoss || 0)} de potencial)`);
@@ -340,6 +344,10 @@ function explain(
       : 'Sin necesidades urgentes detectadas en el estado actual.');
     const flexInfo = contextualFlexValuation(draft, a.side, a.championId, a.role!);
     if (flexInfo.summary) evidence.push(`Flexibilidad contextual: ${flexInfo.summary}`);
+    const viab = getRoleViabilityAssessment(a.championId, a.role!, []);
+    if (viab.tier === 'OFF_META_PLAYABLE' || viab.tier === 'STRUCTURALLY_COSTLY') {
+      evidence.push(`Rol fuera de meta (${viab.label}): el valor de línea y composición no modela la viabilidad de ${a.championId} en ${a.role}; puede estar sobreestimado.`);
+    }
   } else {
     evidence.push(`Efecto del ban en el potencial restante: rival −${fmt(m.denialValue || 0)}, propio −${fmt(m.selfLoss || 0)} (simulación del orden de picks restante).`);
     if (m.banClassification) evidence.push(`Evidencia contextual del motor de bans: ${m.banClassification}.`);
