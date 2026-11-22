@@ -27,6 +27,7 @@ import { Candidate, generateCandidates } from './candidates';
 import {
   EvalContext,
   confirmedOpponentAt,
+  contextualFlexValuation,
   needFit,
   optionTable,
   quickGain,
@@ -92,6 +93,8 @@ function punishScoreOf(
   const pLowWave = pCaps.filter(p => ratingToLevel(p.prof?.waveclear) >= 3).length === 0;
   const pEarlyWeak = pCaps.length >= 2 && (pCaps.reduce((s, p) => s + ratingToLevel(p.prof?.earlyPower), 0) / pCaps.length) <= 1.8;
 
+  const pTanks = pCaps.filter(p => p.cap.utility.inflatedResistancesTank).length;
+
   let bonus = 0;
   const reasons: string[] = [];
 
@@ -113,7 +116,17 @@ function punishScoreOf(
     reasons.push('castiga retaguardia sin peel');
   }
 
-  if (pWombo >= 2 && (cap.crowdControl.hasDisengagePeel || cap.defensive.hasAllyRescue)) {
+  if (pTanks === 0 && pSquishies >= 3 && cap.offensive.hasAOEInitiation && (cap.mobility.hasDashes || cap.mobility.hasLinearCharge || cap.mobility.hasBlinks)) {
+    bonus += 2.0;
+    reasons.push('fuerza iniciación sobre composición sin frontline');
+  }
+
+  if (pTanks >= 2 && (cap.offensive.hasPercentMaxHp || cap.offensive.hasTrueDamage || cap.offensive.isOnHitHypercarry)) {
+    bonus += 1.8;
+    reasons.push('tritura doble frontline');
+  }
+
+  if (pWombo >= 2 && (cap.crowdControl.hasDisengagePeel || cap.crowdControl.createsAntiDashZone || cap.defensive.hasAllyRescue)) {
     bonus += 2.0;
     reasons.push('desactiva iniciación agrupada');
   }
@@ -124,7 +137,7 @@ function punishScoreOf(
   }
 
   return {
-    bonus: Math.min(4.5, bonus),
+    bonus: Math.min(4.8, bonus),
     reason: reasons[0] || null,
   };
 }
@@ -199,6 +212,9 @@ export function modelRivalReplies(
   const probs = softmax(scored.map(s => s.score), PICK_TEMPERATURE);
   const bestOwnIdx = scored.reduce((bi, s, i) => (s.rivalOwnScore > scored[bi].rivalOwnScore ? i : bi), 0);
 
+  const perspUnconf = extractSideParticipants(draft, perspective).filter(p => !p.roleConfirmed);
+  const perspHasActiveFlex = perspUnconf.some(p => contextualFlexValuation(draft, perspective, p.championId, p.role).viableOpenRoles.length > 0);
+
   return scored.map((s, i) => {
     const { action } = s.c;
     const role = action.role!;
@@ -208,6 +224,7 @@ export function modelRivalReplies(
     if (covers.length) bits.push(`cubre ${covers.slice(0, 2).join(' y ')}`);
     if (s.punish.reason) bits.push(s.punish.reason);
     if (opp) bits.push(`matchup directo contra ${name(opp)} en ${role}`);
+    else if (perspHasActiveFlex) bits.push(`sujeto a incertidumbre flex en tu lado`);
     if (s.steal > 0.4) bits.push(`te quita ${name(action.championId)}, tu mejor opción${bestRoleOf(action.championId) ? ' para ' + bestRoleOf(action.championId) : ''}`);
     const kind: RivalModelReply['kind'] =
       i === 0 ? 'ESTRATEGICA_PROBABLE'

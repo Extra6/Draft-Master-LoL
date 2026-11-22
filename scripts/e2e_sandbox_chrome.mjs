@@ -127,8 +127,8 @@ try {
 
   const pickChamp = async name => {
     await setInput('input[placeholder^="Buscar camp"]', name);
-    await waitFor(`!!document.querySelector('img[alt="${name}"]')`, 5000);
-    return click(`document.querySelector('img[alt="${name}"]')`);
+    await waitFor(`!![...document.querySelectorAll('img')].find(img=>img.alt===${JSON.stringify(name)}&&!img.closest('#decision-center'))`, 5000);
+    return click(`[...document.querySelectorAll('img')].find(img=>img.alt===${JSON.stringify(name)}&&!img.closest('#decision-center'))`);
   };
   const place = async (side, role, name) => {
     const a = await click(slotExpr(side, role));
@@ -171,6 +171,14 @@ try {
     const m = line.match(new RegExp(`${champ}\\s+(\\d+(?:\\.\\d+)?)`, 'i'));
     return m ? Number(m[1]) : null;
   };
+
+  // Escenario 0: Tablero vacío -> Confianza BAJA y advertencia explícita
+  await click(slotExpr('BLUE', 'TOP'));
+  const tEmpty = await analyze('s0_empty');
+  step(
+    '03b. Tablero vacío informa confianza BAJA y advertencia sin picks',
+    /Confianza BAJA/i.test(tEmpty) && /Tablero sin picks ni bans/i.test(tEmpty)
+  );
 
   // Escenario 1 y 7: Campeón con información mecánica insuficiente / sin penalización por falta de datos
   await place('BLUE', 'TOP', 'Garen');
@@ -251,23 +259,101 @@ try {
   );
   await shot('05_cambio_comp_y_alternativa');
 
-  // Escenario 3: Roles desconocidos / sin confirmar mediante el toggle '?' en Sandbox
+  // Escenario 3: Roles desconocidos / sin confirmar mediante el toggle '?' en Sandbox + Vista de 6 partes y Rama flex
   const toggleOk = await click(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.querySelector('button[data-testid="toggle-role-confirmed"]')`);
   const redCardText = await ev(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.innerText || ''`);
   await click(slotExpr('BLUE', 'TOP'));
-  await analyze();
+  await analyze('s3_hidden_roles');
   await click(`[...document.querySelectorAll('#decision-center details summary')].find(s=>/Información conocida/i.test(s.textContent))`);
   await sleep(250);
   const tUnknown = await dcText();
+  const hasSixParts =
+    /2\. Alternativas competitivas/i.test(tUnknown) &&
+    /3\. Motivo estratégico/i.test(tUnknown) &&
+    /4\. Riesgos y tradeoffs/i.test(tUnknown) &&
+    /5\. Respuesta rival probable/i.test(tUnknown) &&
+    /6\. Consecuencias futuras/i.test(tUnknown) &&
+    /Orden de turno:/i.test(tUnknown);
+  const hasRivalFlexBranch = /Rama flex/i.test(tUnknown);
   step(
     '09. Rol desconocido (?): tarjeta marca SIN CONFIRMAR y el Decision Center lo refleja como información desconocida',
     toggleOk && /SIN CONFIRMAR/i.test(redCardText) && /rol sin confirmar/i.test(tUnknown)
   );
+  step(
+    '09b. Decision Center muestra arquitectura compacta de 6 bloques, orden de turno y Rama flex',
+    hasSixParts && hasRivalFlexBranch,
+    `6partes=${hasSixParts}, ramaFlex=${hasRivalFlexBranch}`
+  );
   await shot('06_roles_desconocidos');
 
-  // Escenario 8: Cambio de rol, deshacer, bans (Azul y Rojo) y autocompletar hasta draft completo
+  // Escenario 9c: Bot 2v2 (compañero SUPPORT altera valoración del ADC)
+  await clearSlot('BLUE', 'MID');
+  await clearSlot('RED', 'MID');
+  await clearSlot('RED', 'ADC');
+  await clearSlot('RED', 'SUPPORT');
+  await place('BLUE', 'SUPPORT', 'Nautilus');
+  await place('RED', 'SUPPORT', 'Sona');
+  await place('RED', 'ADC', "Kog'Maw");
+  await click(slotExpr('BLUE', 'ADC'));
+  await analyze('s9c_bot_a');
+  const cmpBotA = await compareTwo('Draven', 'Ezreal');
+  const dravenWithNaut = extractRobust(cmpBotA, 'Draven');
+
+  await clearSlot('BLUE', 'SUPPORT');
+  await place('BLUE', 'SUPPORT', 'Yuumi');
+  await click(slotExpr('BLUE', 'ADC'));
+  await analyze('s9c_bot_b');
+  const cmpBotB = await compareTwo('Draven', 'Ezreal');
+  const dravenWithYuumi = extractRobust(cmpBotB, 'Draven');
+  step(
+    '09c. Bot 2v2: cambiar compañero SUPPORT (Nautilus -> Yuumi) altera valor de Draven ADC',
+    Number.isFinite(dravenWithNaut) && Number.isFinite(dravenWithYuumi) && dravenWithNaut !== dravenWithYuumi,
+    `Draven con Nautilus=${dravenWithNaut} vs Yuumi=${dravenWithYuumi}`
+  );
+
+  // Escenario 9d: Acoplamiento jungla–líneas + Contradicción de win condition en UI
+  await clearSlot('BLUE', 'SUPPORT');
+  await clearSlot('RED', 'SUPPORT');
+  await clearSlot('RED', 'ADC');
+  await place('BLUE', 'TOP', 'Kayle');
+  await place('BLUE', 'JUNGLE', 'Karthus');
+  await place('BLUE', 'MID', 'Kassadin');
+  await place('BLUE', 'ADC', 'Smolder');
+  await place('RED', 'JUNGLE', 'Lee Sin');
+  await place('RED', 'TOP', 'Camille');
+  await place('RED', 'MID', 'Nocturne');
+  await click(slotExpr('BLUE', 'SUPPORT'));
+  await analyze('s9d_jg');
+  const cmpJg = await compareTwo('Poppy', 'Yuumi');
+  const poppyJgSupp = extractRobust(cmpJg, 'Poppy');
+  const yuumiJgSupp = extractRobust(cmpJg, 'Yuumi');
+
+  await clearSlot('BLUE', 'TOP');
+  await clearSlot('BLUE', 'JUNGLE');
+  await clearSlot('BLUE', 'MID');
+  await clearSlot('BLUE', 'ADC');
+  await clearSlot('RED', 'MID');
+  await place('BLUE', 'TOP', 'Corki');
+  await place('BLUE', 'JUNGLE', 'Nidalee');
+  await place('BLUE', 'MID', 'Xerath');
+  await place('BLUE', 'ADC', 'Ziggs');
+  await click(slotExpr('BLUE', 'SUPPORT'));
+  await analyze('s9d_wc');
+  const cmpWc = await compareTwo('Tahm Kench', 'Brand');
+  const tkWcSupp = extractRobust(cmpWc, 'Tahm Kench');
+  const brandWcSupp = extractRobust(cmpWc, 'Brand');
+  step(
+    '09d. Jungla-líneas y contradicción WC: compara cobertura real vs trampa sin prio/peel',
+    Number.isFinite(poppyJgSupp) && Number.isFinite(yuumiJgSupp) && poppyJgSupp > yuumiJgSupp + 4 &&
+    Number.isFinite(tkWcSupp) && Number.isFinite(brandWcSupp) && tkWcSupp > brandWcSupp + 4,
+    `Jg(Poppy=${poppyJgSupp} vs Yuumi=${yuumiJgSupp}), WC(TK=${tkWcSupp} vs Brand=${brandWcSupp})`
+  );
+
+  // Escenario 8: Cambio de rol, deshacer, análisis de ban, bans (Azul y Rojo) y autocompletar hasta draft completo
+  await clearSlot('BLUE', 'TOP');
+  await clearSlot('BLUE', 'JUNGLE');
   await place('BLUE', 'TOP', 'Poppy');
-  const roleSwapOk = await click(`[...document.querySelectorAll('button')].filter(b=>b.textContent.trim()==='J'&&b.getBoundingClientRect().x<300).sort((a,b)=>a.getBoundingClientRect().y-b.getBoundingClientRect().y)[0]`);
+  const roleSwapOk = await click(`(${slotCardExpr('BLUE', 'TOP', 'button[title="Cambiar rol a JUNGLE"]')})?.querySelector('button[title="Cambiar rol a JUNGLE"]')`);
   await sleep(400);
   const poppyInJng = await ev(`(${slotExpr('BLUE', 'JUNGLE')})?.innerText || ''`);
   step('10. Cambio de rol mueve Poppy TOP -> JUNGLE', roleSwapOk && /POPPY/i.test(poppyInJng));
@@ -278,12 +364,20 @@ try {
   step('11. Deshacer revierte el cambio de rol', undoOk && /POPPY/i.test(poppyBackTop));
 
   const banBlueOk = await click(`[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>28&&r.width<64&&r.height>28&&r.height<64&&r.y<150&&r.x>360&&r.x<700})[0]`);
+  const tBan = await analyze('s12_ban');
+  await click(`[...document.querySelectorAll('#decision-center details summary')].find(s=>/Evidencia/i.test(s.textContent))`);
+  await sleep(200);
+  const tBanEv = await dcText();
+  step(
+    '12a. Análisis en turno de BAN evalúa denegación y sustitutos rivales',
+    /Ban\s*·/i.test(tBan) && /Efecto del ban en el potencial restante/i.test(tBanEv) && /Orden de turno:/i.test(tBanEv)
+  );
   await pickChamp('Zed');
   await sleep(300);
   const banRedOk = await click(`[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>28&&r.width<64&&r.height>28&&r.height<64&&r.y<150&&r.x>780&&r.x<1150})[0]`);
   await pickChamp('Syndra');
   await sleep(300);
-  step('12. Bans Azul y Rojo colocados correctamente', banBlueOk && banRedOk);
+  step('12b. Bans Azul y Rojo colocados correctamente', banBlueOk && banRedOk);
   await shot('07_bans_y_roles');
 
   // Autocompletar → draft completo

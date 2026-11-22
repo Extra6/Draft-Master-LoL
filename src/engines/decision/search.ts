@@ -41,22 +41,24 @@ export const SEARCH_PRESETS: Record<SearchPresetId, SearchOptions> = {
   },
   EQUILIBRADO: {
     maxDepth: 4,
-    rootCandidates: 16,
+    rootCandidates: 14,
     beamWidth: [5, 4, 3],
-    rivalBreadth: [4, 3, 2],
-    evalBudget: 900,
-    nodeBudget: 40000,
-    pruneMargin: 6,
+    rivalBreadth: [3, 3, 2],
+    evalBudget: 750,
+    nodeBudget: 35000,
+    timeLimitMs: 2250,
+    pruneMargin: 5.5,
     explainTop: 3,
   },
   PROFUNDO: {
     maxDepth: 6,
-    rootCandidates: 20,
-    beamWidth: [6, 5, 4],
-    rivalBreadth: [4, 4, 3],
-    evalBudget: 2600,
-    nodeBudget: 150000,
-    pruneMargin: 7,
+    rootCandidates: 18,
+    beamWidth: [6, 5, 4, 3],
+    rivalBreadth: [4, 3, 3, 2],
+    evalBudget: 2200,
+    nodeBudget: 120000,
+    timeLimitMs: 9500,
+    pruneMargin: 6.5,
     explainTop: 4,
   },
 };
@@ -142,7 +144,7 @@ export class DecisionSearch {
   checkBudget() {
     if (this.ctx.stats.evaluations >= this.evalLimit) throw new BudgetExceeded('EVALUACIONES');
     if (this.nodes >= this.opts.nodeBudget) throw new BudgetExceeded('NODOS');
-    if (this.opts.timeLimitMs && (this.nodes & 63) === 0 && performance.now() - this.startTime > this.opts.timeLimitMs) {
+    if (this.opts.timeLimitMs && (this.nodes & 15) === 0 && performance.now() - this.startTime > this.opts.timeLimitMs) {
       throw new BudgetExceeded('TIEMPO');
     }
   }
@@ -189,10 +191,17 @@ export class DecisionSearch {
     }
 
     const maximizing = t.side === this.persp;
-    const moves: { action: DecisionAction }[] = maximizing
+    const rawMoves: { action: DecisionAction }[] = maximizing
       ? this.ownMoves(node, t.side, t.type, ply)
       : this.rivalMoves(node, t.side, t.type, ply);
-    if (!moves.length) return stateValue(this.ctx, node, this.persp);
+    if (!rawMoves.length) return stateValue(this.ctx, node, this.persp);
+    let moves = rawMoves;
+    if (e?.best) {
+      const bi = rawMoves.findIndex(m => actKey(m.action) === actKey(e.best!));
+      if (bi > 0) {
+        moves = [rawMoves[bi], ...rawMoves.slice(0, bi), ...rawMoves.slice(bi + 1)];
+      }
+    }
 
     const a0 = alpha, b0 = beta;
     let best = maximizing ? -Infinity : Infinity;
@@ -318,7 +327,7 @@ export function* searchSteps(
     if (!ranked.length) break;
     const bestPrev = ranked[0].value;
     const keepSet = new Set(
-      ranked.filter((r, i) => r.pinned || (i < rootBeams(d) && r.value >= bestPrev - opts.pruneMargin)).map(r => actKey(r.action))
+      ranked.filter((r, i) => r.pinned || i < 3 || (i < rootBeams(d) && r.value >= bestPrev - opts.pruneMargin)).map(r => actKey(r.action))
     );
     const keep = ranked.filter(r => keepSet.has(actKey(r.action)));
     s.prunedBeam += ranked.length - keep.length;
@@ -340,6 +349,33 @@ export function* searchSteps(
     });
     completedDepth = d;
     yield { depth: d, total: opts.maxDepth };
+  }
+
+  // Rescate acotado: si la profundidad máxima hizo caer al líder por debajo de algún candidato podado antes,
+  // reevaluar hasta 3 candidatos podados competitivos a profundidad máxima para evitar inversiones de ranking.
+  const preSortMaxD = Math.max(...live.map(r => r.searchedDepth), 0);
+  if (preSortMaxD >= 2 && s.stop === 'NINGUNO') {
+    const topMax = live
+      .filter(r => r.searchedDepth === preSortMaxD)
+      .sort((a, b) => b.value - a.value || b.immediate - a.immediate)[0];
+    if (topMax) {
+      const rescueList = live
+        .filter(r => r.prunedEarly && r.searchedDepth < preSortMaxD && r.value >= topMax.value - 1.5)
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 3);
+      if (rescueList.length) {
+        run(() => {
+          for (const r of rescueList) {
+            const v = s.ab(children.get(actKey(r.action))!, preSortMaxD - 1, -Infinity, Infinity, 2);
+            r.value = v;
+            r.searchedDepth = preSortMaxD;
+            r.prunedEarly = false;
+            done++;
+          }
+          return true;
+        });
+      }
+    }
   }
 
   // Orden final: candidatos buscados a mayor profundidad primero; luego por valor.

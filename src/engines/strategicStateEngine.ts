@@ -32,11 +32,12 @@ import {
   evaluateCompositionValue,
   evaluateRoleAndResourceEconomy,
   evaluateTemporalComparison,
-  identifyTeamWinConditions,
+  evaluateWinConditionSystem,
   ratingToLevel,
   PlanViability,
   TeamCompositionParticipant,
   WinConditionType,
+  WinConditionSystemAnalysis,
 } from '../utils/compositionValueEngine';
 import { evaluateAllMechanicalInteractions } from '../utils/mechanicalInteractions';
 import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
@@ -341,8 +342,17 @@ function buildWinConditionAssessments(
 ): WinConditionAssessment[] {
   const isPartial = allySquad.length < 4;
 
-  // Pick top 4 non-redundant plans + any strong/viable plans
+  // Pick top 4 non-redundant plans + any plan affected by an active contradiction
   const topPlans = plans.slice(0, 4);
+  for (const p of plans.slice(4)) {
+    const matchesConflict =
+      ((p.winCondition === 'POKE_SIEGE' && contradictions.some(c => /poke|asedio/i.test(c))) ||
+        (p.winCondition === 'PROTECT_THE_HYPERCARRY' && contradictions.some(c => /cobertura|hipercarry|dive múltiple/i.test(c))) ||
+        (p.winCondition === 'OBJECTIVE_CONTROL' && contradictions.some(c => /barón|dragón|foso|epic/i.test(c))));
+    if (matchesConflict) {
+      topPlans.push(p);
+    }
+  }
 
   return topPlans.map((plan, idx) => {
     const labelEs = WIN_CONDITION_LABELS_ES[plan.winCondition] || plan.winCondition;
@@ -368,8 +378,12 @@ function buildWinConditionAssessments(
       contradictions.some(c => /split|lateral/i.test(c));
     const isPokeConflict =
       plan.winCondition === 'POKE_SIEGE' && contradictions.some(c => /poke|asedio/i.test(c));
+    const isProtectConflict =
+      plan.winCondition === 'PROTECT_THE_HYPERCARRY' && contradictions.some(c => /cobertura|hipercarry|dive múltiple/i.test(c));
+    const isObjectiveConflict =
+      plan.winCondition === 'OBJECTIVE_CONTROL' && contradictions.some(c => /barón|dragón|foso|epic/i.test(c));
 
-    if (isSplitConflict || isPokeConflict) {
+    if (isSplitConflict || isPokeConflict || isProtectConflict || isObjectiveConflict) {
       status = 'CONTRADICTORY';
     } else if (plan.realizable) {
       if (idx === 0 && missingTools.length === 0 && !isPartial) {
@@ -417,7 +431,8 @@ function buildIdentityCoherence(
   allySquad: HydratedSlot[],
   plans: PlanViability[],
   access: AccessAndControlProfile,
-  tempo: TempoScalingProfile
+  tempo: TempoScalingProfile,
+  wcSystem?: WinConditionSystemAnalysis
 ): TeamIdentityCoherence {
   if (allySquad.length === 0) {
     return {
@@ -490,6 +505,19 @@ function buildIdentityCoherence(
     );
   }
 
+  if (wcSystem) {
+    for (const c of wcSystem.conflicts) {
+      if (
+        (c.id.startsWith('POKE_SIEGE_EXPOSED') ||
+          c.id.startsWith('HYPERCARRY_EXPOSED') ||
+          c.id.startsWith('OBJECTIVE_ZONE_NO_EPIC_DPS')) &&
+        !contradictions.includes(c.description)
+      ) {
+        contradictions.push(c.description);
+      }
+    }
+  }
+
   const viablePlans = plans.filter(p => p.realizable || p.score >= 62);
   const topPlan = viablePlans[0] || plans[0];
 
@@ -553,7 +581,12 @@ function classifyIncompleteNeeds(
   const hasFrontline = allySquad.some(a => a.cap.utility.inflatedResistancesTank);
   const hasPrimaryEngage = access.primaryEngageCount > 0;
   const hasSustainedDps = allySquad.some(
-    a => !a.cap.isMelee && a.cap.attackRange >= 500 && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry)
+    a =>
+      !a.cap.isMelee &&
+      a.cap.attackRange >= 500 &&
+      (a.cap.offensive.isAutoAttackReliant ||
+        a.cap.offensive.isOnHitHypercarry ||
+        (a.role === 'ADC' && a.cap.damageProfile.primaryStyle === 'PHYSICAL'))
   );
   const hasRangedWaveclear = allySquad.some(a => !a.cap.isMelee && a.cap.attackRange >= 500);
 
@@ -839,7 +872,8 @@ export function computeTeamStrategicState(params: {
   const openRoles = ALL_ROLES.filter(r => !filledRoles.has(r));
   const enemyOpenSlotsCount = Math.max(0, 5 - enemySquad.length);
 
-  const plans = identifyTeamWinConditions(allyTeam, enemyTeam);
+  const wcSystem = evaluateWinConditionSystem(allyTeam, enemyTeam);
+  const plans = wcSystem.plans;
   const tempo = buildTempoProfile(allySquad, openRoles);
   const tempComp = evaluateTemporalComparison(allyTeam, enemyTeam);
   if (allySquad.length >= 2 && enemySquad.length >= 2 && tempComp.events[0]) {
@@ -850,7 +884,7 @@ export function computeTeamStrategicState(params: {
     tempo.spikeDependencies.push(jgLane.frictionNotes[0]);
   }
   const accessAndControl = buildAccessAndControlProfile(allySquad, enemySquad);
-  const identity = buildIdentityCoherence(allySquad, plans, accessAndControl, tempo);
+  const identity = buildIdentityCoherence(allySquad, plans, accessAndControl, tempo, wcSystem);
   const winConditions = buildWinConditionAssessments(plans, allySquad, enemySquad, identity.contradictions);
 
   const { classifiedNeeds, enemyChokeRisks, waitingRisk } = classifyIncompleteNeeds(

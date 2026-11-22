@@ -162,6 +162,20 @@ export interface MarginalImpact {
   similarAlternatives?: string[];
 }
 
+export interface TurnOrderAnalysis {
+  oppPicksBeforeNext: number;
+  oppBansBeforeNext: number;
+  hasConsecutiveTurn: boolean;
+  hasLaterResponseSlot: boolean;
+  substituteDrop: number;
+  bestSubstituteName?: string;
+  waitingCost: number;
+  earlyRevealCost: number;
+  netReservationValue: number;
+  timing: 'ASEGURAR_AHORA' | 'APLAZAR_SI_CONVIENE' | 'NEUTRO';
+  reason: string;
+}
+
 export type CandidateClass = 'SUPERIOR' | 'EQUIVALENTE' | 'ALTERNATIVA' | 'DOMINADA';
 
 export interface CandidateOutcome {
@@ -183,6 +197,10 @@ export interface CandidateOutcome {
   prunedEarly: boolean;
   /** Solo picks: estatus del rol (establecido, flex viable, situacional, experimental, incompatible). */
   roleStanding?: 'ESTABLECIDO' | 'FLEX_VIABLE' | 'SITUACIONAL' | 'EXPERIMENTAL' | 'INCOMPATIBLE';
+  /** Análisis comparativo de orden de turno, sustitutos y costo de revelar vs esperar. */
+  turnOrder?: TurnOrderAnalysis;
+  /** Impacto de ambigüedad flex o cierre de rol frente a las respuestas rivales. */
+  flexImpact?: string;
   principalVariation: { action: DecisionAction; championName: string }[];
   rivalResponses: RivalReplyLine[];
   marginal: MarginalImpact;
@@ -213,6 +231,12 @@ export interface FutureConsequences {
   winConditionsEnabled: string[];
   waitingRisk: string;
   hiddenInfoScenarios: string[];
+  rivalBranches?: {
+    championName: string;
+    candidateRoles: { role: Role; impact: string }[];
+    certaintyNote: string;
+  }[];
+  deferrableWindow?: string;
 }
 
 export interface DecisionReport {

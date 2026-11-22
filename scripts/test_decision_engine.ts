@@ -47,7 +47,8 @@ ok(tiny.coverage.budgetStop !== 'NINGUNO' && tiny.coverage.completedDepth < tiny
 ok(tiny.coverage.exhaustive === false && /no exhaustiva/i.test(tiny.coverage.summary), 'nunca se presenta como búsqueda exhaustiva');
 ok(tiny.best !== null, 'degradación progresiva: sigue entregando una recomendación');
 const t0 = performance.now(); recommendDecision(mid, undefined, { preset: 'EQUILIBRADO' });
-ok(performance.now() - t0 < 5000, `EQUILIBRADO responde en <5s (${Math.round(performance.now() - t0)} ms)`);
+const eqElapsed = performance.now() - t0;
+ok(eqElapsed < 3000, `EQUILIBRADO responde en <3s (${Math.round(eqElapsed)} ms)`);
 
 // 5. Confianza separada de puntaje; cobertura presente
 ok(rep.confidence.value >= 0 && rep.confidence.value <= 100 && rep.coverage.coveragePct >= 0, 'Confidence y Search Coverage reportados por separado');
@@ -69,7 +70,12 @@ ok(cmp.compared.length === 3 && cmp.differences.length > 0, 'compareCandidates e
 const hidden = mk(mid.bluePicks.filter(p => p.championId).map(p => [p.championId!, p.role as Role]) as any, [['Renekton', 'TOP'], ['Lee Sin', 'JUNGLE'], ['Ahri', 'MID']], ['Zed', 'Yone', 'Aatrox', 'Draven'], ['Syndra', 'Jax', 'Camille', 'Varus'], 17, true);
 const st = buildCompetitiveState(hidden);
 ok(st.sides.RED.unknownRoleSlots.length === 3 && st.unknownInformation.length > 0, 'estado marca roles rivales sin confirmar como información desconocida');
-ok(recommendDecision(hidden, undefined, { preset: 'RAPIDO' }).best !== null, 'recomienda con información oculta');
+const hiddenRep = recommendDecision(hidden, undefined, { preset: 'RAPIDO' });
+ok(hiddenRep.best !== null, 'recomienda con información oculta');
+ok(
+  Boolean(hiddenRep.consequences?.rivalBranches && hiddenRep.consequences.rivalBranches.length > 0),
+  'información oculta expone rivalBranches con hipótesis de rol (?)'
+);
 
 // 9. Contrafactual sin información futura
 const fin = mk([['Ornn', 'TOP'], ['Viego', 'JUNGLE'], ['Orianna', 'MID'], ['Jinx', 'ADC'], ['Lulu', 'SUPPORT']], [['Renekton', 'TOP'], ['Lee Sin', 'JUNGLE'], ['Ahri', 'MID'], ['Kaisa', 'ADC'], ['Nautilus', 'SUPPORT']], ['Zed', 'Yone', 'Aatrox', 'Draven', 'Kalista'], ['Syndra', 'Jax', 'Camille', 'Varus', 'Ashe'], 20);
@@ -93,6 +99,29 @@ ok(roleCheck.all.every(o => o.action.role !== 'TOP'), 'respeta slot.role: no ofr
 const sideCheck = recommendDecision(mk([], [['Renekton', 'TOP']], [], [], 8), undefined, { preset: 'RAPIDO' });
 ok(sideCheck.turn?.side === 'RED' && sideCheck.all.every(o => o.action.side === 'RED'), 'respeta lado y orden de selección (turno rojo)');
 
+// 9c. Turn-order comparativo: turno consecutivo vs ventana con picks rivales en medio
+{
+  const b1Gap = mk([], [], ['Zed', 'Yone', 'Aatrox'], ['Syndra', 'Jax', 'Camille'], 6); // B1 antes de R1+R2
+  const rB1 = recommendDecision(b1Gap, undefined, { preset: 'RAPIDO' });
+  const toB1 = rB1.best?.turnOrder;
+  ok(
+    Boolean(toB1 && !toB1.hasConsecutiveTurn && toB1.oppPicksBeforeNext === 2 && toB1.hasLaterResponseSlot),
+    `B1 modela ventana comparativa correcta (oppPicks=${toB1?.oppPicksBeforeNext}, hasLaterResponseSlot=${toB1?.hasLaterResponseSlot})`
+  );
+
+  const consecR1 = mk([['Ornn', 'TOP']], [], ['Zed', 'Yone', 'Aatrox'], ['Syndra', 'Jax', 'Camille'], 7); // R1 antes de R2
+  const rR1 = recommendDecision(consecR1, undefined, { preset: 'RAPIDO' });
+  const toR1 = rR1.best?.turnOrder;
+  ok(
+    Boolean(toR1 && toR1.hasConsecutiveTurn && toR1.waitingCost === 0),
+    `R1 consecutivo ante R2 tiene waitingCost=0 (${toR1?.waitingCost})`
+  );
+  ok(
+    Boolean(rR1.best?.flexImpact && rR1.best.roleStanding),
+    `expone roleStanding (${rR1.best?.roleStanding}) y flexImpact`
+  );
+}
+
 // 9. Auditoría estratégica: regresiones demostradas
 {
   const BB5 = ['Zed', 'Yone', 'Aatrox', 'Draven', 'Syndra'], RB5 = ['Jax', 'Camille', 'Varus', 'Ahri', 'Kaisa'];
@@ -106,6 +135,7 @@ ok(sideCheck.turn?.side === 'RED' && sideCheck.all.every(o => o.action.side === 
   const rBan = recommendDecision(dBan, undefined, { preset: 'EQUILIBRADO' });
   ok(rBan.all.every(o => !o.marginal.banClassification || Math.abs(o.marginal.denialValue || 0) >= 0.2 || Math.abs(o.marginal.selfLoss || 0) >= 0.2 || o.marginal.similarAlternatives !== undefined && o.marginal.banClassification !== undefined && (o.marginal.denialValue || 0) >= 0.2), 'ningún ban sin efecto medible se presenta con clasificación de denegación');
   ok((rBan.best!.marginal.denialValue || 0) >= 0.2, 'el ban recomendado tiene denegación medible (no uno sin efecto)');
+  ok(Boolean(rBan.best?.turnOrder && rBan.best.turnOrder.substituteDrop >= 0), 'ban expone turnOrder con substituteDrop comparativo');
   // (c) el contexto rival cambia la recomendación
   const ally3: [string, Role][] = [['Ornn', 'TOP'], ['Orianna', 'MID'], ['Jinx', 'ADC']];
   const rAD = recommendDecision(mk(ally3, [['Renekton', 'TOP'], ['Lee Sin', 'JUNGLE'], ['Zed', 'MID'], ['Draven', 'ADC']], BB5, RB5, 17), undefined, { preset: 'RAPIDO' });

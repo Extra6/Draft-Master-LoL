@@ -103,18 +103,33 @@ export interface RealizedValue {
   lanePairs: number;
 }
 
-function laneValueCached(a: string, role: Role, o: string, aSup?: string, oSup?: string): number {
-  const k = `${norm(a)}@${role}|${norm(o)}|${norm(aSup)}|${norm(oSup)}`;
+function laneValueCached(a: string, role: Role, o: string, aPartner?: string, oPartner?: string): number {
+  const k = `${norm(a)}@${role}|${norm(o)}|${norm(aPartner)}|${norm(oPartner)}`;
   const hit = laneCache.get(k);
   if (hit !== undefined) return hit;
   const v = calculateLaneValue({
     ally: { championId: a, role },
     opponent: { championId: o, role },
-    allySupport: aSup ? { championId: aSup, role: 'SUPPORT' } : undefined,
-    opponentSupport: oSup ? { championId: oSup, role: 'SUPPORT' } : undefined,
+    allySupport: role === 'ADC' && aPartner ? { championId: aPartner, role: 'SUPPORT' } : undefined,
+    opponentSupport: role === 'ADC' && oPartner ? { championId: oPartner, role: 'SUPPORT' } : undefined,
+    allyAdc: role === 'SUPPORT' && aPartner ? { championId: aPartner, role: 'ADC' } : undefined,
+    opponentAdc: role === 'SUPPORT' && oPartner ? { championId: oPartner, role: 'ADC' } : undefined,
   }).laneValue;
   boundedSet(laneCache, k, v);
   return v;
+}
+
+function confirmedBotPartners(
+  draft: DraftState,
+  side: Side,
+  role: Role
+): { allyPartner?: string; oppPartner?: string } {
+  if (role !== 'ADC' && role !== 'SUPPORT') return {};
+  const partnerRole: Role = role === 'ADC' ? 'SUPPORT' : 'ADC';
+  const enemy: Side = side === 'BLUE' ? 'RED' : 'BLUE';
+  const aP = filledPicks(draft, side).find(p => p.role === partnerRole && p.isAssigned !== false)?.championId;
+  const oP = filledPicks(draft, enemy).find(p => p.role === partnerRole && p.isAssigned !== false)?.championId;
+  return aP && oP ? { allyPartner: aP, oppPartner: oP } : {};
 }
 
 /**
@@ -156,19 +171,27 @@ export function unconfirmedEnemyCandidatesAt(
   return raw.map(x => ({ championId: x.championId, weight: x.w * scale }));
 }
 
+function calibratedBlindScore(champId: string, role: Role): number {
+  const raw = calculateDeterministicBlindPickLaneValue(champId, role, getChampionCapabilities(champId)).score;
+  // BlindPick scores range ~35-78 around 62; map gently onto the 50-centered matchup scale (40..53.5)
+  // so real confirmed counters (58..63) properly outrank unopposed blind picks.
+  return Math.max(40, Math.min(53.5, 49 + (raw - 62) * 0.25));
+}
+
 function expectedLaneVsBoard(draft: DraftState, side: Side, champId: string, role: Role): { lane: number; knownSource: 'CONFIRMED' | 'INFERRED' | 'BLIND' } {
   const opp = confirmedOpponentAt(draft, side, role);
+  const { allyPartner, oppPartner } = confirmedBotPartners(draft, side, role);
   if (opp) {
-    return { lane: laneValueCached(champId, role, opp), knownSource: 'CONFIRMED' };
+    return { lane: laneValueCached(champId, role, opp, allyPartner, oppPartner), knownSource: 'CONFIRMED' };
   }
-  const blind = calculateDeterministicBlindPickLaneValue(champId, role, getChampionCapabilities(champId)).score;
+  const blind = calibratedBlindScore(champId, role);
   const unconf = unconfirmedEnemyCandidatesAt(draft, side, role);
   if (!unconf.length) return { lane: blind, knownSource: 'BLIND' };
 
   let totalW = 0;
   let weightedOppLane = 0;
   for (const u of unconf) {
-    weightedOppLane += u.weight * laneValueCached(champId, role, u.championId);
+    weightedOppLane += u.weight * laneValueCached(champId, role, u.championId, allyPartner, oppPartner);
     totalW += u.weight;
   }
   const blended = weightedOppLane + Math.max(0, 1 - totalW) * blind;
@@ -227,7 +250,7 @@ export function realizedValue(draft: DraftState, side: Side): RealizedValue {
     // Rival con picks sin confirmar que pueden caer en este carril (asignación probabilística acotada)
     const unconf = unconfirmedEnemyCandidatesAt(draft, side, role);
     if (unconf.length > 0) {
-      const blind = calculateDeterministicBlindPickLaneValue(a.championId, role, getChampionCapabilities(a.championId)).score;
+      const blind = calibratedBlindScore(a.championId, role);
       let totalW = 0;
       let wLane = 0;
       for (const u of unconf) {
@@ -294,9 +317,21 @@ const PRIORITY_SCORE: Record<string, number> = { VERY_HIGH: 100, HIGH: 75, MEDIU
 function staticScore(id: string, role: Role, tags: string[]): number | null {
   const a = getRoleViabilityAssessment(id, role, tags);
   if (a.tier === 'NON_VIABLE') return null;
+  const prof = getChampionRoleProfile(id);
   const lp = getChampionLaneProfile(id);
   const prio = PRIORITY_SCORE[lp?.lanePriority || 'MEDIUM'] ?? 50;
-  return 0.6 * a.flexScore + 0.4 * prio;
+  // Estabilidad estructural del rol (sin inflar estáticamente a picks flex sobre especialistas;
+  // la ambigüedad flex real se valora contextualmente en contextualFlexValuation).
+  const roleBase = prof.primaryRole === role
+    ? 78
+    : prof.plausibleRoles.includes(role)
+      ? 72
+      : a.tier === 'SITUATIONAL_FLEX'
+        ? 50
+        : a.tier === 'OFF_META_PLAYABLE'
+          ? 34
+          : 18;
+  return 0.78 * roleBase + 0.22 * prio;
 }
 
 function staticRank(ctx: EvalContext, role: Role): { id: string; s: number }[] {
@@ -312,8 +347,8 @@ function staticRank(ctx: EvalContext, role: Role): { id: string; s: number }[] {
   return list;
 }
 
-function counterRank(role: Role, oppId: string): { id: string; lane: number }[] {
-  const k = `${role}|${norm(oppId)}`;
+function counterRank(role: Role, oppId: string, allyPartner?: string, oppPartner?: string): { id: string; lane: number }[] {
+  const k = `${role}|${norm(oppId)}|${norm(allyPartner)}|${norm(oppPartner)}`;
   const hit = counterCache.get(k);
   if (hit) return hit;
   const list: { id: string; lane: number }[] = [];
@@ -322,11 +357,44 @@ function counterRank(role: Role, oppId: string): { id: string; lane: number }[] 
     // Un "counter" de línea en un rol fuera de meta no está respaldado: el valor de línea no modela su viabilidad.
     const tier = getRoleViabilityAssessment(c.id, role, c.tags).tier;
     if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
-    list.push({ id: c.id, lane: laneValueCached(c.id, role, oppId) });
+    list.push({ id: c.id, lane: laneValueCached(c.id, role, oppId, allyPartner, oppPartner) });
   }
   list.sort((a, b) => b.lane - a.lane || a.id.localeCompare(b.id));
   boundedSet(counterCache, k, list);
   return list;
+}
+
+/**
+ * Mide el costo estratégico de revelar `champId` temprano en `role` cuando el rival aún no fijó esa línea:
+ * usa los mejores counters disponibles en `counterRank(role, champId)`, descontado si `champId` conserva
+ * ocultamiento flex real hacia otros carriles abiertos. Devuelve costo en escala [0..4] + nombre del mayor counter.
+ */
+export function earlyRevealExposure(
+  draft: DraftState,
+  side: Side,
+  champId: string,
+  role: Role
+): { cost: number; worstCounterId?: string; worstCounterScore?: number } {
+  if (role === 'JUNGLE') return { cost: 0 };
+  if (confirmedOpponentAt(draft, side, role)) return { cost: 0 };
+  const enemy: Side = side === 'BLUE' ? 'RED' : 'BLUE';
+  const enemyFilled = filledPicks(draft, enemy);
+  if (enemyFilled.length >= 5) return { cost: 0 };
+
+  const taken = takenSet(draft);
+  const { allyPartner, oppPartner } = confirmedBotPartners(draft, side, role);
+  const counters = counterRank(role, champId, oppPartner, allyPartner);
+  const topOpenCounter = counters.find(c => !taken.has(norm(c.id)));
+  if (!topOpenCounter || topOpenCounter.lane <= 53) return { cost: 0 };
+
+  const flex = contextualFlexValuation(draft, side, champId, role);
+  const flexDiscount = flex.viableOpenRoles.length >= 2 ? 0.45 : flex.viableOpenRoles.length === 1 ? 0.65 : 1.0;
+  const rawExposure = Math.max(0, topOpenCounter.lane - 53) * 0.25 * flexDiscount;
+  return {
+    cost: Math.min(4.0, Math.round(rawExposure * 100) / 100),
+    worstCounterId: topOpenCounter.id,
+    worstCounterScore: Math.round(topOpenCounter.lane * 10) / 10,
+  };
 }
 
 function needPool(ctx: EvalContext, role: Role, need: string): string[] {
@@ -335,6 +403,8 @@ function needPool(ctx: EvalContext, role: Role, need: string): string[] {
   if (hit) return hit;
   const out: string[] = [];
   for (const e of staticRank(ctx, role)) {
+    const tier = getRoleViabilityAssessment(e.id, role, []).tier;
+    if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
     if (needFit(e.id, [need]) === 100) out.push(e.id);
     if (out.length >= 8) break;
   }
@@ -342,7 +412,7 @@ function needPool(ctx: EvalContext, role: Role, need: string): string[] {
   return out;
 }
 
-type ContextBucket = 'PEEL' | 'TANK_ENGAGE' | 'CC_PRIO' | 'ANTI_DASH' | 'SHRED' | 'WAVECLEAR' | 'EARLY_CLOSE';
+type ContextBucket = 'PEEL' | 'TANK_ENGAGE' | 'CC_PRIO' | 'ANTI_DASH' | 'SHRED' | 'WAVECLEAR' | 'EARLY_CLOSE' | 'WOMBO_FOLLOWUP' | 'HYPERCARRY_DPS';
 
 function contextPool(ctx: EvalContext, role: Role, bucket: ContextBucket): string[] {
   const k = `${role}|${bucket}`;
@@ -351,6 +421,8 @@ function contextPool(ctx: EvalContext, role: Role, bucket: ContextBucket): strin
 
   const list: { id: string; score: number }[] = [];
   for (const e of staticRank(ctx, role)) {
+    const tier = getRoleViabilityAssessment(e.id, role, []).tier;
+    if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
     const cap = getChampionCapabilities(e.id);
     const prof = getChampionLaneProfile(e.id);
     let match = false;
@@ -359,17 +431,19 @@ function contextPool(ctx: EvalContext, role: Role, bucket: ContextBucket): strin
       case 'PEEL':
         match = Boolean(
           isPeelerChampion(e.id) ||
-          cap.crowdControl.hasDisengagePeel ||
           cap.defensive.hasAllyRescue ||
           cap.utility.hasEnchanterSteroid ||
           cap.crowdControl.createsAntiDashZone
         );
-        if (match && (cap.defensive.hasAllyRescue || cap.utility.hasEnchanterSteroid || cap.crowdControl.createsAntiDashZone)) priority += 20;
+        if (match) {
+          if (cap.crowdControl.createsAntiDashZone || (cap.crowdControl.hasDisengagePeel && isPeelerChampion(e.id))) priority += 26;
+          else if (cap.defensive.hasAllyRescue || cap.utility.hasEnchanterSteroid) priority += 18;
+        }
         break;
       case 'TANK_ENGAGE':
         match = Boolean(
           cap.utility.inflatedResistancesTank ||
-          cap.offensive.hasAOEInitiation ||
+          (cap.isMelee && cap.offensive.hasAOEInitiation) ||
           cap.crowdControl.hasHook
         );
         if (match && cap.utility.inflatedResistancesTank && cap.offensive.hasAOEInitiation) priority += 20;
@@ -389,8 +463,8 @@ function contextPool(ctx: EvalContext, role: Role, bucket: ContextBucket): strin
         break;
       }
       case 'ANTI_DASH':
-        match = Boolean(cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding || cap.crowdControl.hasDisengagePeel);
-        if (match && (cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding)) priority += 25;
+        match = Boolean(cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding || (cap.crowdControl.hasDisengagePeel && isPeelerChampion(e.id)));
+        if (match && (cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding || cap.crowdControl.hasDisengagePeel)) priority += 25;
         break;
       case 'SHRED':
         match = Boolean(
@@ -408,11 +482,28 @@ function contextPool(ctx: EvalContext, role: Role, bucket: ContextBucket): strin
       case 'EARLY_CLOSE':
         match = ratingToLevel(prof?.earlyPower) >= 3 && (cap.offensive.hasAOEInitiation || (!cap.isMelee && cap.attackRange >= 550));
         break;
+      case 'WOMBO_FOLLOWUP':
+        match = Boolean(
+          cap.offensive.hasAOEInitiation &&
+          !cap.utility.inflatedResistancesTank &&
+          (cap.offensive.hasMajorProjectileUlt || cap.offensive.isChanneledUlt || cap.damageProfile.primaryStyle === 'MAGIC' || cap.utility.hasEnchanterSteroid || cap.isMelee)
+        );
+        if (match && (cap.offensive.isChanneledUlt || cap.utility.hasEnchanterSteroid || cap.crowdControl.hasKnockup)) priority += 18;
+        break;
+      case 'HYPERCARRY_DPS':
+        match = Boolean(
+          !cap.isMelee &&
+          cap.attackRange >= 525 &&
+          cap.offensive.isAutoAttackReliant &&
+          (cap.offensive.isOnHitHypercarry || ratingToLevel(prof?.latePower) >= 4)
+        );
+        if (match && cap.offensive.isOnHitHypercarry) priority += 20;
+        break;
     }
     if (match) list.push({ id: e.id, score: priority });
   }
   list.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
-  const ids = list.slice(0, 8).map(x => x.id);
+  const ids = list.slice(0, 10).map(x => x.id);
   contextPoolCache.set(k, ids);
   return ids;
 }
@@ -547,62 +638,112 @@ export function contextualFitScore(
   const allyCaps = ally.map(a => ({ p: a, cap: getChampionCapabilities(a.championId), prof: getChampionLaneProfile(a.championId) }));
   const enemyCaps = enemy.map(e => ({ p: e, cap: getChampionCapabilities(e.championId), prof: getChampionLaneProfile(e.championId) }));
 
+const hardCcUltCache = new Map<string, boolean>();
+function hasHardCcUlt(id: string): boolean {
+  const k = id.toLowerCase();
+  const hit = hardCcUltCache.get(k);
+  if (hit !== undefined) return hit;
+  const v = getAbilityModels(id).some(m => m.key === 'R' && m.hardCc.length > 0);
+  hardCcUltCache.set(k, v);
+  return v;
+}
+  const hasRealEngageCap = (id: string, c: ReturnType<typeof getChampionCapabilities>) => Boolean(
+    (c.isMelee && (c.offensive.hasAOEInitiation || c.crowdControl.hasKnockup || c.crowdControl.hasSuppression || (c.crowdControl.hasPointAndClickCC && c.mobility.hasDashes))) ||
+    c.crowdControl.hasHook ||
+    (!c.isMelee && c.offensive.hasMajorProjectileUlt && hasHardCcUlt(id))
+  );
   const hasTank = allyCaps.some(a => a.cap.utility.inflatedResistancesTank);
-  const hasEngage = allyCaps.some(a =>
-    a.cap.offensive.hasAOEInitiation || a.cap.crowdControl.hasHook || a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasSuppression
-  );
+  const hasEngage = allyCaps.some(a => hasRealEngageCap(a.p.championId, a.cap));
   const hasPeel = allyCaps.some(a =>
-    isPeelerChampion(a.p.championId) || a.cap.crowdControl.hasDisengagePeel || a.cap.defensive.hasAllyRescue || a.cap.crowdControl.createsAntiDashZone
+    isPeelerChampion(a.p.championId) || a.cap.defensive.hasAllyRescue || a.cap.crowdControl.createsAntiDashZone
   );
-  const squishyCarries = allyCaps.filter(a => !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank && !isPeelerChampion(a.p.championId));
+  const squishyCarries = allyCaps.filter(a => !isMeleeTfOf(a.p.championId, a.cap) && !a.cap.utility.inflatedResistancesTank && !isPeelerChampion(a.p.championId));
   const physCount = allyCaps.filter(a => a.cap.damageProfile.primaryStyle === 'PHYSICAL').length;
   const magicCount = allyCaps.filter(a => a.cap.damageProfile.primaryStyle === 'MAGIC').length;
-  const mixedCount = allyCaps.filter(a => a.cap.damageProfile.primaryStyle === 'MIXED' || a.cap.damageProfile.primaryStyle === 'TRUE').length;
-  const hasRangedDps = allyCaps.some(a => !a.cap.isMelee && a.cap.attackRange >= 500 && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry));
-  const hasHypercarry = allyCaps.some(a => !a.cap.isMelee && (a.cap.offensive.isOnHitHypercarry || (a.cap.offensive.isAutoAttackReliant && a.prof?.latePower === 'VERY_HIGH')));
+  const mixedCarryCount = allyCaps.filter(a => !a.cap.utility.inflatedResistancesTank && (a.cap.damageProfile.primaryStyle === 'MIXED' || a.cap.damageProfile.primaryStyle === 'TRUE')).length;
+  const hasRangedDps = allyCaps.some(
+    a =>
+      !isMeleeTfOf(a.p.championId, a.cap) &&
+      (a.cap.attackProfile?.teamfightRange ?? a.cap.attackRange) >= 500 &&
+      (a.cap.offensive.isAutoAttackReliant ||
+        a.cap.offensive.isOnHitHypercarry ||
+        (a.p.role === 'ADC' && a.cap.damageProfile.primaryStyle === 'PHYSICAL'))
+  );
+  const hasHypercarry = allyCaps.some(a => !isMeleeTfOf(a.p.championId, a.cap) && (a.cap.offensive.isOnHitHypercarry || (a.cap.offensive.isAutoAttackReliant && a.prof?.latePower === 'VERY_HIGH')));
 
+  const candRoleProf = getChampionRoleProfile(champId);
   const candIsTank = Boolean(cap.utility.inflatedResistancesTank);
-  const candIsEngage = Boolean(cap.offensive.hasAOEInitiation || cap.crowdControl.hasHook || cap.crowdControl.hasKnockup || cap.crowdControl.hasSuppression);
-  const candIsPeel = Boolean(isPeelerChampion(champId) || cap.crowdControl.hasDisengagePeel || cap.defensive.hasAllyRescue || cap.utility.hasEnchanterSteroid || cap.crowdControl.createsAntiDashZone);
-  const candIsSquishyCarry = !cap.isMelee && !candIsTank && !isPeelerChampion(champId);
+  const candIsEngage = hasRealEngageCap(champId, cap);
+  const candIsPeel = Boolean(isPeelerChampion(champId) || cap.defensive.hasAllyRescue || cap.utility.hasEnchanterSteroid || cap.crowdControl.createsAntiDashZone);
+  const candIsHardDisengage = Boolean(
+    cap.crowdControl.createsAntiDashZone ||
+    cap.defensive.hasAllyRescue ||
+    (cap.crowdControl.hasDisengagePeel && isPeelerChampion(champId) && (candIsTank || cap.utility.hasEnchanterSteroid || candRoleProf.primaryRole === 'SUPPORT'))
+  );
+  const candIsSquishyCarry = !isMeleeTfOf(champId, cap) && !candIsTank && !isPeelerChampion(champId);
   const candIsMagic = cap.damageProfile.primaryStyle === 'MAGIC' || cap.damageProfile.primaryStyle === 'MIXED';
   const candIsPhys = cap.damageProfile.primaryStyle === 'PHYSICAL';
   const candHasHardCC = Boolean(
     cap.crowdControl.hasPointAndClickCC || cap.crowdControl.hasKnockup || cap.crowdControl.hasHook ||
     cap.crowdControl.hasPerimeterStun || cap.crowdControl.hasWallStun || cap.crowdControl.hasSuppression || cap.offensive.hasAOEInitiation
   );
+  const utilityEngageAllyCount = allyCaps.filter(a => a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid || (a.cap.isMelee && a.cap.offensive.hasAOEInitiation)).length;
 
   // 1. Cobertura de funciones faltantes & penalización por redundancia dañina
   if (ally.length >= 2) {
     if (!hasTank && squishyCarries.length >= 1) {
-      if (candIsTank) score += 12;
-      else if (candIsSquishyCarry && squishyCarries.length >= 2) score -= 14;
+      if (candIsTank) score += ally.length >= 4 && !hasEngage ? 16 : 12;
+      else if (candIsSquishyCarry && squishyCarries.length >= 2) score -= ally.length >= 4 ? 17 : 14;
     }
     if (!hasEngage && ally.length >= 2) {
-      if (candIsEngage) score += 10;
-      else if (candIsSquishyCarry && !candIsPeel && ally.length >= 3) score -= 10;
+      if (candIsEngage) score += ally.length >= 4 ? 13 : 10;
+      else if (candIsSquishyCarry && !candIsPeel && ally.length >= 3) score -= ally.length >= 4 ? 13 : 10;
     }
     if ((hasHypercarry || squishyCarries.length >= 2) && !hasPeel) {
-      if (candIsPeel) score += 12;
+      if (candIsHardDisengage) score += 14;
+      else if (candIsPeel) score += 10;
     }
-    if (physCount >= 2 && magicCount === 0 && mixedCount === 0) {
-      if (candIsMagic) score += 11;
-      else if (candIsPhys && ally.length >= 3) score -= 11;
+    if (physCount >= 2 && magicCount === 0 && mixedCarryCount === 0) {
+      const dmgW = ally.length >= 4 ? 17 : 11;
+      if (candIsMagic) score += dmgW;
+      else if (candIsPhys && ally.length >= 3) score -= dmgW;
     }
-    if (magicCount >= 2 && physCount === 0 && mixedCount === 0) {
-      if (candIsPhys) score += 11;
-      else if (candIsMagic && ally.length >= 3) score -= 11;
+    if (magicCount >= 2 && physCount === 0 && mixedCarryCount === 0) {
+      const dmgW = ally.length >= 4 ? 17 : 11;
+      if (candIsPhys) score += dmgW;
+      else if (candIsMagic && ally.length >= 3) score -= dmgW;
     }
-    if (!hasRangedDps && role === 'ADC' && !cap.isMelee && cap.attackRange >= 500 && cap.offensive.isAutoAttackReliant) {
-      score += 10;
+    if (!hasRangedDps && role === 'ADC') {
+      if (!cap.isMelee && cap.attackRange >= 500 && cap.offensive.isAutoAttackReliant) {
+        score += utilityEngageAllyCount >= 3 ? 16 : 10;
+      } else if (utilityEngageAllyCount >= 3 && !cap.offensive.isAutoAttackReliant) {
+        score -= 16;
+      }
     }
-    // Redundancia de tanques sin DPS sostenido
-    if (hasTank && candIsTank && !hasRangedDps && ally.length >= 3 && role !== 'SUPPORT') score -= 6;
+    // Redundancia de tanques/utilidad sin DPS sostenido
+    if (hasTank && (candIsTank || cap.utility.hasEnchanterSteroid) && !hasRangedDps && ally.length >= 3 && role !== 'SUPPORT') {
+      score -= 8;
+    }
+    // Economía de SUPPORT: carry auto-atacante sin tanque ni esteroide de enchanter sufre déficit de oro
+    if (role === 'SUPPORT' && !candRoleProf.plausibleRoles.includes('SUPPORT') && cap.offensive.isAutoAttackReliant && !candIsTank && !cap.utility.hasEnchanterSteroid) {
+      score -= 16;
+    }
   }
 
-  // 2. Contradicciones entre identidades
+  // 2. Sinergias de win condition y contradicciones entre identidades
   const allyWomboSetups = allyCaps.filter(a => a.cap.offensive.hasAOEInitiation && (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasSuppression)).length;
   const allySplitPushers = allyCaps.filter(a => (a.p.role === 'TOP' || a.p.role === 'MID') && isGeneralizedSplitPusher(a.p.championId)).length;
+  if (allyWomboSetups >= 2) {
+    if (!candIsTank && (cap.crowdControl.hasKnockup || cap.offensive.isChanneledUlt || hasHardCcUlt(champId)) && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup)) {
+      score += 16;
+    } else if (candIsTank && cap.offensive.hasAOEInitiation && (cap.crowdControl.hasKnockup || hasHardCcUlt(champId))) {
+      score += 12;
+    } else if (!candIsTank && cap.offensive.hasAOEInitiation && (cap.utility.hasEnchanterSteroid || cap.offensive.hasMajorProjectileUlt || cap.damageProfile.primaryStyle === 'MAGIC')) {
+      score += 9;
+    } else if (candIsTank && !cap.offensive.hasAOEInitiation) {
+      score -= 6;
+    }
+  }
   if ((role === 'TOP' || role === 'MID') && isGeneralizedSplitPusher(champId) && allyWomboSetups >= 2) {
     score -= 13;
   }
@@ -614,24 +755,31 @@ export function contextualFitScore(
     score -= 10;
   }
 
-  // 3. Dependencias Jungla–Línea
+  // 3. Dependencias Jungla–Línea (enfatizando MID + líneas adyacentes y setups de CC)
   const allyJg = allyCaps.find(a => a.p.role === 'JUNGLE');
   const allyLaners = allyCaps.filter(a => a.p.role !== 'JUNGLE');
+  const allyMid = allyLaners.find(a => a.p.role === 'MID');
+  const midHasPrio = Boolean(allyMid && ratingToLevel(allyMid.prof?.lanePriority) >= 3);
   const lanePrioCount = allyLaners.filter(a => ratingToLevel(a.prof?.lanePriority) >= 3).length;
   const laneCCCount = allyLaners.filter(a =>
     a.cap.crowdControl.hasPointAndClickCC || a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasHook || a.cap.crowdControl.hasPerimeterStun
   ).length;
   if (role === 'JUNGLE') {
-    const isCarryNoCCJg = !candHasHardCC && (ratingToLevel(prof?.earlyPower) >= 3 || ratingToLevel(prof?.scaling) >= 3);
-    const isInvadeJg = ratingToLevel(prof?.earlyPower) >= 3 && (ratingToLevel(prof?.roamPressure) >= 3 || cap.mobility.dashIntensity === 'HIGH');
-    if (isCarryNoCCJg && allyLaners.length >= 2) {
+    const isEnchanterPassiveJg = cap.utility.hasEnchanterSteroid && ratingToLevel(prof?.earlyPower) <= 1 && !cap.offensive.isAutoAttackReliant;
+    const isCarryNoCCJg = !isEnchanterPassiveJg && !candHasHardCC && (ratingToLevel(prof?.earlyPower) >= 3 || ratingToLevel(prof?.scaling) >= 3);
+    const isInvadeJg = !isEnchanterPassiveJg && ratingToLevel(prof?.earlyPower) >= 3 && (ratingToLevel(prof?.roamPressure) >= 3 || cap.mobility.dashIntensity === 'HIGH');
+    if (isEnchanterPassiveJg && allyLaners.length >= 2) {
+      if (lanePrioCount >= 2 && enemyCaps.some(e => ratingToLevel(e.prof?.latePower) >= 4)) score -= 14;
+      else if (lanePrioCount >= 2) score -= 8;
+    } else if (isCarryNoCCJg && allyLaners.length >= 2) {
       if (laneCCCount === 0) score -= 14;
-      else if (laneCCCount >= 2 && lanePrioCount >= 1) score += 9;
+      else if ((laneCCCount >= 2 && lanePrioCount >= 1) || (laneCCCount >= 1 && lanePrioCount >= 2 && midHasPrio)) score += 12;
     } else if (isInvadeJg && allyLaners.length >= 2) {
-      if (lanePrioCount === 0) score -= 11;
+      if (lanePrioCount === 0) score -= 12;
+      else if (lanePrioCount >= 2 && midHasPrio) score += 13;
       else if (lanePrioCount >= 2) score += 9;
     } else if (candHasHardCC && allyLaners.length >= 2 && laneCCCount === 0) {
-      score += 8;
+      score += 9;
     }
   } else if (allyJg) {
     const jgHasCC = Boolean(
@@ -643,10 +791,14 @@ export function contextualFitScore(
       if (candHasHardCC && candPrio >= 2) score += 9;
       else if (!candHasHardCC && laneCCCount === 0) score -= 7;
     }
-    if (ratingToLevel(allyJg.prof?.earlyPower) >= 3 && candPrio >= 3) score += 5;
+    if (ratingToLevel(allyJg.prof?.earlyPower) >= 3 && candPrio >= 3) {
+      score += role === 'MID' ? 7 : 5;
+    } else if (ratingToLevel(allyJg.prof?.earlyPower) <= 1 && candPrio <= 1 && allyLaners.length >= 2) {
+      score -= 6;
+    }
   }
 
-  // 4. Respuesta al tablero rival (contrajuego + amenazas)
+  // 4. Respuesta al tablero rival (contrajuego + amenazas + bot 2v2)
   const enemyDivers = enemyCaps.filter(e =>
     (e.cap.mobility.dashIntensity === 'HIGH' || e.cap.mobility.hasBlinks || e.cap.mobility.hasLinearCharge) && !e.cap.utility.inflatedResistancesTank
   ).length;
@@ -654,19 +806,42 @@ export function contextualFitScore(
   const enemyHardEngage = enemyCaps.filter(e => e.cap.offensive.hasAOEInitiation).length;
 
   if (enemyDivers >= 1) {
-    if (cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding || cap.crowdControl.hasDisengagePeel || cap.defensive.hasAllyRescue) {
-      score += enemyDivers >= 2 ? 11 : 7;
+    if (candIsHardDisengage) {
+      score += enemyDivers >= 2 ? 14 : 9;
+    } else if (isPeelerChampion(champId)) {
+      score += enemyDivers >= 2 ? 7 : 5;
     }
     // Hook que atrae divers hacia carries propios sin peel es riesgoso
-    if (cap.crowdControl.hasHook && squishyCarries.length >= 1 && !hasPeel) {
+    if (cap.crowdControl.hasHook && squishyCarries.length >= 1 && !hasPeel && allyPokers >= 2) {
       score -= 10;
     }
   }
   if (enemyTanks >= 2 && (cap.offensive.hasPercentMaxHp || cap.offensive.hasTrueDamage || cap.offensive.isOnHitHypercarry)) {
     score += 9;
   }
-  if (enemyHardEngage >= 2 && (cap.crowdControl.hasDisengagePeel || cap.defensive.hasAllyRescue)) {
-    score += 7;
+  if (enemyHardEngage >= 2 && (candIsHardDisengage || isPeelerChampion(champId))) {
+    score += candIsHardDisengage ? 9 : 6;
+  }
+
+  if (role === 'SUPPORT') {
+    const allyAdc = allyCaps.find(a => a.p.role === 'ADC');
+    const enemyBotAdc = enemyCaps.find(e => e.p.role === 'ADC');
+    const enemyBotSup = enemyCaps.find(e => e.p.role === 'SUPPORT');
+    if (allyAdc && (ratingToLevel(allyAdc.prof?.allIn) >= 3 || ratingToLevel(allyAdc.prof?.earlyPower) >= 3)) {
+      const oppBotFragileNoDisengage = Boolean(
+        enemyBotAdc &&
+        !enemyBotAdc.cap.mobility.hasDashes &&
+        !enemyBotAdc.cap.mobility.hasBlinks &&
+        (!enemyBotSup || (!enemyBotSup.cap.utility.inflatedResistancesTank && !enemyBotSup.cap.crowdControl.hasDisengagePeel && !enemyBotSup.cap.crowdControl.createsAntiDashZone))
+      );
+      if (oppBotFragileNoDisengage) {
+        if (cap.isMelee && (cap.crowdControl.hasHook || cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup || cap.crowdControl.hasPointAndClickCC)) {
+          score += 10;
+        } else if (cap.utility.hasEnchanterSteroid && !cap.crowdControl.hasHook && !cap.offensive.hasAOEInitiation) {
+          score -= 5;
+        }
+      }
+    }
   }
 
   // 5. Alineación temporal & waveclear
@@ -690,7 +865,7 @@ export function contextualFitScore(
     }
   }
 
-  const clamped = Math.max(15, Math.min(90, Math.round(score)));
+  const clamped = Math.max(10, Math.min(95, Math.round(score)));
   boundedSet(contextFitCache, k, clamped);
   return clamped;
 }
@@ -741,12 +916,13 @@ export function shortlistFor(
   addPool(staticRank(ctx, role).map(e => e.id), sizes.statics);
 
   const opp = confirmedOpponentAt(draft, side, role);
+  const { allyPartner, oppPartner } = confirmedBotPartners(draft, side, role);
   if (opp) {
-    addPool(counterRank(role, opp).map(e => e.id), sizes.counters);
+    addPool(counterRank(role, opp, allyPartner, oppPartner).map(e => e.id), sizes.counters);
   } else {
     const unconf = unconfirmedEnemyCandidatesAt(draft, side, role).sort((a, b) => b.weight - a.weight);
     if (unconf[0]) {
-      addPool(counterRank(role, unconf[0].championId).map(e => e.id), 3);
+      addPool(counterRank(role, unconf[0].championId, allyPartner, oppPartner).map(e => e.id), 3);
     }
   }
 
@@ -771,29 +947,38 @@ export function shortlistFor(
   const hasHyperOrMultipleSquishies =
     allyCaps.some(a => !a.cap.isMelee && a.cap.offensive.isOnHitHypercarry) ||
     allyCaps.filter(a => !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank && !isPeelerChampion(a.id)).length >= 2;
-  const hasPeel = allyCaps.some(a => isPeelerChampion(a.id) || a.cap.crowdControl.hasDisengagePeel || a.cap.defensive.hasAllyRescue);
+  const hasPeel = allyCaps.some(a => isPeelerChampion(a.id) || a.cap.defensive.hasAllyRescue || a.cap.crowdControl.createsAntiDashZone);
 
-  if (hasHyperOrMultipleSquishies && !hasPeel && (role === 'SUPPORT' || role === 'JUNGLE' || role === 'TOP')) {
-    addPool(contextPool(ctx, role, 'PEEL'), sizes.perContext);
-  }
-  if ((!hasTank || !hasEngage) && (role === 'TOP' || role === 'JUNGLE' || role === 'SUPPORT')) {
-    addPool(contextPool(ctx, role, 'TANK_ENGAGE'), sizes.perContext);
-  }
-  if (role === 'JUNGLE' || allyCaps.some(a => a.r === 'JUNGLE')) {
-    addPool(contextPool(ctx, role, 'CC_PRIO'), 2);
-  }
-  if (st.tempo.dominantWindow === 'LATE') {
-    addPool(contextPool(ctx, role, 'WAVECLEAR'), 2);
-  } else if (st.tempo.dominantWindow === 'EARLY') {
-    addPool(contextPool(ctx, role, 'EARLY_CLOSE'), 2);
-  }
   const enemyDashCount = enemyCaps.filter(e => e.cap.mobility.dashIntensity === 'HIGH' || e.cap.mobility.hasBlinks).length;
   const enemyTankCount = enemyCaps.filter(e => e.cap.utility.inflatedResistancesTank).length;
+  const womboSetupsCount = allyCaps.filter(a => a.cap.offensive.hasAOEInitiation && (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasSuppression)).length;
+  const hasRangedDps = allyCaps.some(a => !a.cap.isMelee && a.cap.attackRange >= 500 && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry));
+
+  if ((hasHyperOrMultipleSquishies || enemyDashCount >= 2) && !hasPeel && (role === 'SUPPORT' || role === 'JUNGLE' || role === 'TOP')) {
+    addPool(contextPool(ctx, role, 'PEEL'), 6);
+  }
+  if ((!hasTank || !hasEngage) && (role === 'TOP' || role === 'JUNGLE' || role === 'SUPPORT')) {
+    addPool(contextPool(ctx, role, 'TANK_ENGAGE'), 5);
+  }
+  if (womboSetupsCount >= 2 && (role === 'MID' || role === 'ADC' || role === 'SUPPORT' || role === 'JUNGLE')) {
+    addPool(contextPool(ctx, role, 'WOMBO_FOLLOWUP'), 5);
+  }
+  if (!hasRangedDps && role === 'ADC') {
+    addPool(contextPool(ctx, role, 'HYPERCARRY_DPS'), 5);
+  }
+  if (role === 'JUNGLE' || allyCaps.some(a => a.r === 'JUNGLE')) {
+    addPool(contextPool(ctx, role, 'CC_PRIO'), 3);
+  }
+  if (st.tempo.dominantWindow === 'LATE') {
+    addPool(contextPool(ctx, role, 'WAVECLEAR'), 3);
+  } else if (st.tempo.dominantWindow === 'EARLY') {
+    addPool(contextPool(ctx, role, 'EARLY_CLOSE'), 3);
+  }
   if (enemyDashCount >= 1) {
-    addPool(contextPool(ctx, role, 'ANTI_DASH'), 3);
+    addPool(contextPool(ctx, role, 'ANTI_DASH'), 5);
   }
   if (enemyTankCount >= 2) {
-    addPool(contextPool(ctx, role, 'SHRED'), 3);
+    addPool(contextPool(ctx, role, 'SHRED'), 4);
   }
 
   return [...out];
@@ -818,56 +1003,14 @@ export function optionTable(ctx: EvalContext, draft: DraftState, side: Side): Op
   return entries;
 }
 
-interface SimCoverage {
-  tank: boolean;
-  engage: boolean;
-  magic: boolean;
-  physical: boolean;
-  rangedDps: boolean;
-  peel: boolean;
-}
-
-function initialSimCoverage(draft: DraftState, side: Side): SimCoverage {
-  const picks = filledPicks(draft, side);
-  let tank = false, engage = false, magic = false, physical = false, rangedDps = false, peel = false;
-  for (const p of picks) {
-    const cap = getChampionCapabilities(p.championId!);
-    if (cap.utility.inflatedResistancesTank) tank = true;
-    if (cap.offensive.hasAOEInitiation || cap.crowdControl.hasHook || cap.crowdControl.hasKnockup) engage = true;
-    if (cap.damageProfile.primaryStyle === 'MAGIC' || cap.damageProfile.primaryStyle === 'MIXED') magic = true;
-    if (cap.damageProfile.primaryStyle === 'PHYSICAL' || cap.damageProfile.primaryStyle === 'MIXED') physical = true;
-    if (!cap.isMelee && cap.attackRange >= 500 && (cap.offensive.isAutoAttackReliant || cap.offensive.isOnHitHypercarry)) rangedDps = true;
-    if (isPeelerChampion(p.championId!) || cap.crowdControl.hasDisengagePeel || cap.defensive.hasAllyRescue) peel = true;
-  }
-  return { tank, engage, magic, physical, rangedDps, peel };
-}
-
-function simIncrementalDelta(id: string, cov: SimCoverage): number {
-  const cap = getChampionCapabilities(id);
-  let adj = 0;
-  if (!cov.tank && cap.utility.inflatedResistancesTank) adj += 3;
-  if (!cov.engage && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasHook || cap.crowdControl.hasKnockup)) adj += 2;
-  if (!cov.magic && (cap.damageProfile.primaryStyle === 'MAGIC' || cap.damageProfile.primaryStyle === 'MIXED')) adj += 3;
-  if (!cov.physical && cap.damageProfile.primaryStyle === 'PHYSICAL') adj += 2.5;
-  if (!cov.rangedDps && !cap.isMelee && cap.attackRange >= 500 && cap.offensive.isAutoAttackReliant) adj += 2.5;
-  if (!cov.peel && (isPeelerChampion(id) || cap.crowdControl.hasDisengagePeel)) adj += 1.5;
-  return adj;
-}
-
-function updateSimCoverage(id: string, cov: SimCoverage) {
-  const cap = getChampionCapabilities(id);
-  if (cap.utility.inflatedResistancesTank) cov.tank = true;
-  if (cap.offensive.hasAOEInitiation || cap.crowdControl.hasHook || cap.crowdControl.hasKnockup) cov.engage = true;
-  if (cap.damageProfile.primaryStyle === 'MAGIC' || cap.damageProfile.primaryStyle === 'MIXED') cov.magic = true;
-  if (cap.damageProfile.primaryStyle === 'PHYSICAL' || cap.damageProfile.primaryStyle === 'MIXED') cov.physical = true;
-  if (!cap.isMelee && cap.attackRange >= 500 && (cap.offensive.isAutoAttackReliant || cap.offensive.isOnHitHypercarry)) cov.rangedDps = true;
-  if (isPeelerChampion(id) || cap.crowdControl.hasDisengagePeel || cap.defensive.hasAllyRescue) cov.peel = true;
-}
+const ROLE_POTENTIAL_WEIGHTS = [0.68, 0.20, 0.08, 0.04];
 
 /**
- * Simula, de forma greedy y determinista, los picks que quedan según DRAFT_ORDER:
- * en cada turno el lado toma la mejor opción disponible considerando las funciones
- * ya cubiertas en el draft real + los turnos previos de la propia simulación.
+ * Potencial monotónico de un lado sobre sus roles abiertos:
+ * pondera las top-4 alternativas disponibles en cada rol abierto (`W = [0.68, 0.20, 0.08, 0.04]`)
+ * y otorga mayor peso estratégico (×2.0) a roles donde el rival ya fijó su campeón
+ * (exposición real a counterpick). Garantiza monotonicidad estricta respecto a `exclude`
+ * (banear un campeón nunca puede aumentar el potencial del rival).
  */
 export function simulatePotentials(
   ctx: EvalContext,
@@ -875,48 +1018,48 @@ export function simulatePotentials(
   exclude?: Set<string>
 ): Record<Side, number | null> {
   const idx = nextTurn(draft)?.index ?? DRAFT_ORDER.length;
-  const turns = DRAFT_ORDER.slice(idx).filter(t => t.type === 'PICK');
-  const tables: Record<Side, OptionEntry[]> = {
-    BLUE: optionTable(ctx, draft, 'BLUE'),
-    RED: optionTable(ctx, draft, 'RED'),
-  };
-  const open: Record<Side, Set<Role>> = {
-    BLUE: new Set(openRolesOf(draft, 'BLUE')),
-    RED: new Set(openRolesOf(draft, 'RED')),
-  };
-  const cov: Record<Side, SimCoverage> = {
-    BLUE: initialSimCoverage(draft, 'BLUE'),
-    RED: initialSimCoverage(draft, 'RED'),
-  };
-  const used = new Set<string>();
-  if (exclude) exclude.forEach(id => used.add(norm(id)));
-  const got: Record<Side, number[]> = { BLUE: [], RED: [] };
-  for (const t of turns) {
-    if (!open[t.side].size) continue;
-    let bestEntry: OptionEntry | undefined;
-    let bestScore = -Infinity;
-    let inspected = 0;
-    for (const e of tables[t.side]) {
-      if (!open[t.side].has(e.role) || used.has(norm(e.id))) continue;
-      const sc = e.q + simIncrementalDelta(e.id, cov[t.side]);
-      if (sc > bestScore) {
-        bestScore = sc;
-        bestEntry = e;
+  if (idx >= DRAFT_ORDER.length) return { BLUE: null, RED: null };
+
+  const normEx = exclude ? new Set([...exclude].map(norm)) : null;
+
+  const evalSide = (side: Side): number | null => {
+    const roles = openRolesOf(draft, side);
+    if (!roles.length) return null;
+    const table = optionTable(ctx, draft, side);
+    let wSum = 0;
+    let wTot = 0;
+
+    for (const role of roles) {
+      const top: number[] = [];
+      const seen = new Set<string>();
+      for (const e of table) {
+        if (e.role !== role) continue;
+        const nid = norm(e.id);
+        if (seen.has(nid) || (normEx && normEx.has(nid))) continue;
+        seen.add(nid);
+        top.push(e.q);
+        if (top.length >= ROLE_POTENTIAL_WEIGHTS.length) break;
       }
-      if (++inspected >= 8) break;
+      if (!top.length) {
+        wSum += 40;
+        wTot += 1;
+        continue;
+      }
+      let rp = 0;
+      let rw = 0;
+      for (let i = 0; i < top.length; i++) {
+        rp += ROLE_POTENTIAL_WEIGHTS[i] * top[i];
+        rw += ROLE_POTENTIAL_WEIGHTS[i];
+      }
+      const roleW = confirmedOpponentAt(draft, side, role) ? 2.0 : 1.0;
+      wSum += roleW * (rp / rw);
+      wTot += roleW;
     }
-    if (bestEntry) {
-      used.add(norm(bestEntry.id));
-      open[t.side].delete(bestEntry.role);
-      updateSimCoverage(bestEntry.id, cov[t.side]);
-      got[t.side].push(bestEntry.q);
-    } else {
-      open[t.side].delete([...open[t.side]][0]);
-      got[t.side].push(40);
-    }
-  }
-  const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
-  return { BLUE: mean(got.BLUE), RED: mean(got.RED) };
+
+    return wTot > 0 ? wSum / wTot : null;
+  };
+
+  return { BLUE: evalSide('BLUE'), RED: evalSide('RED') };
 }
 
 /** Potencial medio del lado (ver simulatePotentials). null si no tiene picks pendientes. */
