@@ -35,6 +35,7 @@ import {
   nextTurn,
   norm,
   openRolesOf,
+  takenSet,
   resolveRoster,
   picksOf,
   bansOf,
@@ -617,7 +618,16 @@ function hiddenInfoScenarios(
   best: CandidateOutcome,
   roster: Champion[]
 ): string[] {
-  return hiddenInfoHypotheses(draft, best, roster).map(h => h.text).slice(0, 4);
+  const lines = hiddenInfoHypotheses(draft, best, roster).map(h => h.text);
+  const child = applyAction(draft, best.action);
+  const bh = child ? realizedValue(child, best.action.side).botHidden : undefined;
+  if (bh) {
+    const rolEs = bh.missingRole === 'SUPPORT' ? 'soporte' : 'ADC';
+    const lo = [...bh.hypotheses].sort((a, b) => a.lane - b.lane);
+    const worst = lo.slice(0, 1)[0], bestH = lo[lo.length - 1];
+    lines.unshift(`El ${rolEs} rival sigue oculto: valor esperado del dúo ${fmt(bh.duoLane)} (sin el dúo, ${fmt(bh.soloLane)}); entre las hipótesis va de ${fmt(worst.lane)} (${championName(worst.id, roster)}) a ${fmt(bestH.lane)} (${championName(bestH.id, roster)}).`);
+  }
+  return lines.slice(0, 4);
 }
 
 function buildRivalBranches(
@@ -681,7 +691,8 @@ function computeConfidence(
   coverage: DecisionReport['coverage'],
   state: DecisionReport['state'],
   side: Side,
-  hypothesisSpread = 0
+  hypothesisSpread = 0,
+  botSpread = 0
 ): ConfidenceInfo {
   const reasons: string[] = [];
   const best = outcomes[0];
@@ -690,14 +701,14 @@ function computeConfidence(
   const second = outcomes.find(o => !o.prunedEarly && o !== best);
   const margin = second ? best.searchValue - second.searchValue : 6;
   // La ventaja solo cuenta por encima de lo que las hipótesis de rol sin confirmar pueden mover el valor.
-  const marginF = Math.max(0, Math.min(1, (margin - hypothesisSpread) / 6));
+  const marginF = Math.max(0, Math.min(1, (margin - Math.max(hypothesisSpread, botSpread)) / 6));
   const immRank = [...outcomes].filter(o => !o.prunedEarly).sort((a, b) => b.immediateValue - a.immediateValue).findIndex(o => o === best);
   const agreeF = immRank <= 0 ? 1 : immRank === 1 ? 0.8 : immRank === 2 ? 0.65 : 0.5;
   const vals = best.rivalResponses.map(r => r.valueForUs);
   const replySpread = vals.length > 1 ? Math.max(...vals) - Math.min(...vals) : 0;
   // Con roles rivales sin confirmar el valor se promedia entre hipótesis, lo que APLANA las respuestas y puede
   // subir la confianza por falta de información. La dispersión entre hipótesis de rol es incertidumbre real.
-  const spread = Math.max(replySpread, hypothesisSpread);
+  const spread = Math.max(replySpread, hypothesisSpread, botSpread);
   const volF = 1 - Math.min(0.4, spread / 10);
   const enemy: Side = side === 'BLUE' ? 'RED' : 'BLUE';
   const unknownSlots = state.sides[enemy].openRoles.length;
@@ -708,6 +719,7 @@ function computeConfidence(
   reasons.push(second ? `Ventaja sobre la segunda opción: ${fmt(margin)} puntos.` : 'No hay una segunda opción comparable a la misma profundidad.');
   if (immRank > 0) reasons.push('El ranking inmediato y el del lookahead no coinciden: depende de las respuestas rivales.');
   if (replySpread >= 3) reasons.push(`Las respuestas rivales plausibles dispersan el valor (${fmt(replySpread)} puntos).`);
+  if (botSpread >= 1.5) reasons.push(`El soporte/ADC rival aún oculto cambia el valor global hasta ${fmt(botSpread)} puntos según su identidad.`);
   if (hypothesisSpread >= 1.5) reasons.push(`El rol sin confirmar de picks rivales cambia el valor hasta ${fmt(hypothesisSpread)} puntos según la hipótesis.`);
   if (unknownSlots > 0 || unconfirmed > 0) {
     reasons.push(`El rival tiene ${unknownSlots} pick(s) por revelar${unconfirmed ? ` y ${unconfirmed} rol(es) sin confirmar` : ''}.`);
@@ -829,7 +841,17 @@ function buildOutcomes(
   if (outs.some(isReliableRole)) {
     const lead = outs.filter(o => !o.prunedEarly);
     const rest = outs.filter(o => o.prunedEarly);
-    const ordered = [...lead.filter(isReliableRole), ...lead.filter(o => !isReliableRole(o)), ...rest];
+    // desempate exacto (mismo valor robusto, tramos consecutivos): rol establecido antes que flex, luego mayor valor inmediato
+    const reliableLead = lead.filter(isReliableRole);
+    const tieRank = (o: CandidateOutcome) => (o.roleStanding === 'FLEX_VIABLE' ? 1 : 0);
+    const tied: CandidateOutcome[] = [];
+    for (let i = 0; i < reliableLead.length;) {
+      let j = i + 1;
+      while (j < reliableLead.length && Math.abs(reliableLead[j].searchValue - reliableLead[i].searchValue) < 0.01) j++;
+      tied.push(...reliableLead.slice(i, j).sort((x, y) => tieRank(x) - tieRank(y) || y.immediateValue - x.immediateValue));
+      i = j;
+    }
+    const ordered = [...tied, ...lead.filter(o => !isReliableRole(o)), ...rest];
     outs.splice(0, outs.length, ...ordered);
   }
   const best = outs[0];
@@ -875,7 +897,10 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
   const alternatives = comparable.filter(o => o !== best && o.classification !== 'DOMINADA').slice(0, 5);
   const hyp = best ? hiddenInfoHypotheses(draft, best, roster) : [];
   const hypothesisSpread = hyp.length ? Math.max(...hyp.map(h => h.value), hyp[0].base) - Math.min(...hyp.map(h => h.value), hyp[0].base) : 0;
-  const confidence = best ? computeConfidence(all, outcome.coverage, state, side, hypothesisSpread) : emptyConfidence('Sin candidatos.');
+  const bestChild = best ? applyAction(draft, best.action) : null;
+  const botHidden = bestChild && best ? realizedValue(bestChild, side).botHidden : undefined;
+  const botSpread = botHidden?.overallSpread ?? 0;
+  const confidence = best ? computeConfidence(all, outcome.coverage, state, side, hypothesisSpread, botSpread) : emptyConfidence('Sin candidatos.');
   const emptyBoard = state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0;
   if (best && emptyBoard) {
     confidence.value = Math.min(confidence.value, 35);
@@ -998,24 +1023,44 @@ export function compareCandidates(
   const options = buildOptions(params);
   const turn = getActiveTurn(draft, options.forcedTurn);
   const ids = [...new Set(championIds.map(norm))];
-  const roles = Math.max(1, turn ? openRolesOf(draft, turn.side).length : 5);
-  const opts = mergeOptions(options, {
-    restrictChampions: ids,
-    rootCandidates: Math.max(options.rootCandidates, ids.length * roles),
-    pruneMargin: Infinity,
-  });
   if (!turn) {
-    const r = emptyReport(draft, champs, opts, 'El draft ya está completo: no hay decisión pendiente.');
+    const r = emptyReport(draft, champs, options, 'El draft ya está completo: no hay decisión pendiente.');
     return { report: r, compared: [], verdict: r.warnings[0], differences: [] };
   }
+  // Comparar = MISMA búsqueda que recomendar (misma shortlist, poda y profundidad) con los campeones pedidos
+  // añadidos y fijados a profundidad completa. Así `compare` y `recommend` trabajan sobre el mismo problema y
+  // sus valores son comparables; la presupuesto crece con los candidatos añadidos (no se degrada la profundidad).
+  const taken = takenSet(draft);
+  const extraActions: DecisionAction[] = [];
+  const idToChamp = new Map(champs.map(c => [norm(c.id), c]));
+  for (const id of ids) {
+    const champ = idToChamp.get(id) || champs.find(c => norm(c.name) === id);
+    if (!champ || taken.has(norm(champ.id))) continue;
+    if (turn.type === 'BAN') { extraActions.push({ kind: 'BAN', side: turn.side, championId: champ.id }); continue; }
+    const open = openRolesOf(draft, turn.side);
+    const standings = open.map(r => ({ r, st: roleStanding(champ.id, r) }));
+    const reliable = standings.filter(x => x.st === 'ESTABLECIDO' || x.st === 'FLEX_VIABLE');
+    const usable = reliable.length ? reliable : standings.filter(x => x.st !== 'INCOMPATIBLE');
+    for (const x of (usable.length ? usable : standings)) extraActions.push({ kind: 'PICK', side: turn.side, championId: champ.id, role: x.r });
+  }
+  const scale = 1 + extraActions.length / Math.max(1, options.rootCandidates);
+  const opts = mergeOptions(options, {
+    includeActions: [...(options.includeActions || []), ...extraActions],
+    evalBudget: Math.ceil(options.evalBudget * scale),
+    nodeBudget: Math.ceil(options.nodeBudget * scale),
+    ...(options.timeLimitMs ? { timeLimitMs: Math.ceil(options.timeLimitMs * scale) } : {}),
+  });
   const outcome = runSearch(draft, champs, turn, opts);
   const report = assemble(outcome, draft, champs, opts);
-  // mejor rol por campeón
+  // mejor rol por campeón pedido: primero rol confiable y luego mayor valor (un rol incompatible no gana por puntaje)
+  const wanted = new Set(ids);
+  const isRel = (o: CandidateOutcome) => !o.roleStanding || o.roleStanding === 'ESTABLECIDO' || o.roleStanding === 'FLEX_VIABLE';
   const byChamp = new Map<string, CandidateOutcome>();
   for (const o of report.all) {
     const k = norm(o.action.championId);
+    if (!wanted.has(k) && !wanted.has(norm(championName(o.action.championId, champs)))) continue;
     const prev = byChamp.get(k);
-    if (!prev || o.searchValue > prev.searchValue) byChamp.set(k, o);
+    if (!prev || (isRel(o) && !isRel(prev)) || (isRel(o) === isRel(prev) && o.searchValue > prev.searchValue)) byChamp.set(k, o);
   }
   const compared = [...byChamp.values()].sort((a, b) => b.searchValue - a.searchValue);
   compared.forEach((o, i) => (o.rank = i + 1));

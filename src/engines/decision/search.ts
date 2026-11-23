@@ -44,22 +44,24 @@ export const SEARCH_PRESETS: Record<SearchPresetId, SearchOptions> = {
     rootCandidates: 14,
     beamWidth: [5, 4, 3],
     rivalBreadth: [3, 3, 2],
-    evalBudget: 750,
-    nodeBudget: 35000,
-    timeLimitMs: 2250,
+    evalBudget: 900,
+    nodeBudget: 42000,
+    timeLimitMs: 4500, // red de seguridad: los presupuestos de evaluaciones/nodos (deterministas) acotan el trabajo normal
     pruneMargin: 5.5,
     explainTop: 3,
+    screenExtra: 3,
   },
   PROFUNDO: {
     maxDepth: 6,
     rootCandidates: 18,
     beamWidth: [6, 5, 4, 3],
     rivalBreadth: [4, 3, 3, 2],
-    evalBudget: 2200,
-    nodeBudget: 120000,
-    timeLimitMs: 9500,
+    evalBudget: 2800,
+    nodeBudget: 150000,
+    timeLimitMs: 12000,
     pruneMargin: 6.5,
     explainTop: 4,
+    screenExtra: 5,
   },
 };
 
@@ -269,6 +271,7 @@ export function* searchSteps(
   const rootCands = generateCandidates(s.ctx, draft, side, turn.type, opts.rootCandidates, {
     onlyRoles: opts.onlyRoles,
     restrictChampions: opts.restrictChampions,
+    screenExtra: opts.restrictChampions?.length ? 0 : (opts.screenExtra ?? 0),
   });
   const legalActions = countLegalActions(draft, champs, side, turn.type);
 

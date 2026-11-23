@@ -10,6 +10,7 @@
 
 import { DraftState, Role, Side, TurnType } from '../../types';
 import { getRoleViabilityAssessment } from '../../utils/championRoles';
+import { applyAction } from './draftModel';
 import { norm, openRolesOf, takenSet } from './draftModel';
 import {
   EvalContext,
@@ -18,6 +19,8 @@ import {
   optionTable,
   quickGain,
   shortlistFor,
+  realizedValue,
+  roleStanding,
   simulatePotentials,
   urgentNeedsOf,
 } from './evaluator';
@@ -32,6 +35,8 @@ export interface Candidate {
 export interface CandidateOptions {
   onlyRoles?: Role[];
   restrictChampions?: string[];
+  /** Cribado de valor inmediato sobre todo el pool viable: añade hasta N candidatos que la shortlist omitió. */
+  screenExtra?: number;
 }
 
 /**
@@ -109,6 +114,29 @@ export function generateCandidates(
     counts.set(c.action.role!, n + 1);
     out.push(c);
     if (out.length >= limit) break;
+  }
+  // Cribado de recall: la shortlist es heurística y puede omitir opciones fuertes. Se evalúa el valor inmediato
+  // (realizado, con caché) de todo el pool viable del rol y se añaden las mejores que no entraron.
+  // Con 4-5 roles abiertos el tablero casi no aporta información (los valores inmediatos son casi planos) y el cribado
+  // costaría ~2 s: se aplica cuando quedan ≤3 roles, donde sí discrimina.
+  if (opts.screenExtra && opts.screenExtra > 0 && roles.length <= 3) {
+    const inSet = new Set(out.map(c => `${norm(c.action.championId)}@${c.action.role}`));
+    const screened: Candidate[] = [];
+    for (const role of roles) {
+      for (const champ of ctx.roster) {
+        if (taken.has(norm(champ.id)) || inSet.has(`${norm(champ.id)}@${role}`)) continue;
+        // solo roles confiables: un rol situacional/experimental nunca sería recomendación principal (ver classify)
+        const st = roleStanding(champ.id, role);
+        if (st !== 'ESTABLECIDO' && st !== 'FLEX_VIABLE') continue;
+        const action = { kind: 'PICK', side, championId: champ.id, role } as DecisionAction;
+        const child = applyAction(draft, action);
+        if (!child) continue;
+        screened.push({ action, pre: realizedValue(child, side).overall });
+      }
+    }
+    screened.sort((a, b) => b.pre - a.pre || a.action.championId.localeCompare(b.action.championId) || String(a.action.role).localeCompare(String(b.action.role)));
+    // el orden raíz es por `pre`; los añadidos usan su valor inmediato como `pre` (misma escala 0-100 aprox.)
+    out.push(...screened.slice(0, opts.screenExtra));
   }
   return out;
 }

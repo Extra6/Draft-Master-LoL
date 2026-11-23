@@ -87,7 +87,7 @@ function boundedSet<K, V>(m: Map<K, V>, k: K, v: V) {
 export function clearPureCaches() {
   [
     mechCache, strategicCache, compCache, laneCache, needsCache, quickCache,
-    counterCache, staticRankCache, needPoolCache, contextPoolCache, contextFitCache, claimsCache,
+    counterCache, staticRankCache, needPoolCache, contextPoolCache, contextFitCache, claimsCache, hiddenDuoCache,
   ].forEach(m => m.clear());
 }
 
@@ -96,11 +96,30 @@ const teamKey = (t: TeamCompositionParticipant[]) =>
 
 /* ───────────────────── Valor realizado + roles no confirmados ───────────────────── */
 
+/** Hipótesis ponderadas sobre el integrante rival aún oculto del dúo de bot lane. */
+export interface HiddenBotLane {
+  /** Rol rival que todavía no se reveló. */
+  missingRole: 'ADC' | 'SUPPORT';
+  /** Valor de línea del ADC sin el efecto del dúo (esperado según las hipótesis). */
+  soloLane: number;
+  /** Valor esperado del dúo completo contra las hipótesis. */
+  duoLane: number;
+  /** Rango (máx − mín) del valor de línea entre hipótesis con peso relevante: incertidumbre real. */
+  spread: number;
+  laneLow: number;
+  laneHigh: number;
+  /** Cambio del valor global (lane+comp) entre el percentil 10 y el 90 de las hipótesis; se completa en realizedValue. */
+  overallSpread?: number;
+  hypotheses: { id: string; weight: number; lane: number }[];
+}
+
 export interface RealizedValue {
   lane: number;
   comp: number;
   overall: number;
   lanePairs: number;
+  /** Presente cuando el dúo propio está completo y un integrante rival del dúo sigue oculto. */
+  botHidden?: HiddenBotLane;
 }
 
 function laneValueCached(a: string, role: Role, o: string, aPartner?: string, oPartner?: string): number {
@@ -117,6 +136,74 @@ function laneValueCached(a: string, role: Role, o: string, aPartner?: string, oP
   }).laneValue;
   boundedSet(laneCache, k, v);
   return v;
+}
+
+
+const hiddenDuoCache = new Map<string, HiddenBotLane | null>();
+const hypothesisPools = new Map<Role, string[]>();
+
+/** Campeones con rol principal `role` y viabilidad real en él (hipótesis razonables, sin tasas de elección). */
+function hypothesisPoolFor(role: Role): string[] {
+  const hit = hypothesisPools.get(role);
+  if (hit) return hit;
+  const out: string[] = [];
+  for (const c of OFFICIAL_173_CHAMPIONS) {
+    if (getChampionRoleProfile(c.id).primaryRole !== role) continue;
+    const tier = getRoleViabilityAssessment(c.id, role, c.tags).tier;
+    if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
+    out.push(c.id);
+  }
+  out.sort();
+  hypothesisPools.set(role, out);
+  return out;
+}
+
+/**
+ * Valor esperado del dúo de bot lane cuando uno de los dos integrantes rivales sigue oculto.
+ * No finge conocer su identidad: pondera hipótesis (campeones viables del rol, sin bans/picks) con un prior
+ * de rival racional (prefiere dúos que le sean favorables, con temperatura alta para no colapsar al peor caso).
+ * La diferencia entre `duoLane` y `soloLane` es el valor que aporta el dúo; `spread` mide cuánto cambia el
+ * resultado según la identidad oculta (insumo directo de la confianza).
+ */
+export function hiddenDuoLane(draft: DraftState, side: Side, ourAdc: string, ourSup: string): HiddenBotLane | null {
+  const enemy: Side = side === 'BLUE' ? 'RED' : 'BLUE';
+  const conf = (r: Role) => filledPicks(draft, enemy).find(p => p.role === r && p.isAssigned !== false)?.championId;
+  const eAdc = conf('ADC'), eSup = conf('SUPPORT');
+  if (Boolean(eAdc) === Boolean(eSup)) return null; // ambos conocidos (dúo completo) o ambos ocultos (sin ancla)
+  const missingRole: 'ADC' | 'SUPPORT' = eAdc ? 'SUPPORT' : 'ADC';
+  // si hay picks rivales sin confirmar que pueden caer ahí, ya existe un tratamiento probabilístico propio
+  if (unconfirmedEnemyCandidatesAt(draft, side, missingRole).length) return null;
+
+  const taken = takenSet(draft);
+  const pool = hypothesisPoolFor(missingRole).filter(id => !taken.has(norm(id)));
+  if (!pool.length) return null;
+  const k = `${norm(ourAdc)}|${norm(ourSup)}|${norm(eAdc)}|${norm(eSup)}|${pool.length}|${pool.join(',')}`;
+  const hit = hiddenDuoCache.get(k);
+  if (hit !== undefined) return hit;
+
+  const rows = pool.map(id => {
+    const lane = missingRole === 'SUPPORT'
+      ? laneValueCached(ourAdc, 'ADC', eAdc!, ourSup, id)
+      : laneValueCached(ourAdc, 'ADC', id, ourSup, eSup!);
+    const solo = missingRole === 'SUPPORT'
+      ? laneValueCached(ourAdc, 'ADC', eAdc!)
+      : laneValueCached(ourAdc, 'ADC', id);
+    return { id, lane, solo };
+  });
+  // prior uniforme (50%) + rival racional (50%): prefiere dúos que le sean favorables, sin colapsar al peor caso
+  const raw = rows.map(r => Math.exp(-(r.lane - 50) / 12));
+  const tot = raw.reduce((x, y) => x + y, 0);
+  const n = rows.length;
+  const hypotheses = rows.map((r, i) => ({ id: r.id, weight: 0.5 / n + 0.5 * raw[i] / tot, lane: r.lane }));
+  const duoLane = hypotheses.reduce((x, h) => x + h.weight * h.lane, 0);
+  const soloLane = rows.reduce((x, r, i) => x + hypotheses[i].weight * r.solo, 0);
+  // dispersión robusta: rango entre los percentiles ponderados 10 y 90 del valor de línea
+  const byLane = [...hypotheses].sort((x, y) => x.lane - y.lane);
+  const quant = (q: number) => { let c = 0; for (const h of byLane) { c += h.weight; if (c >= q) return h.lane; } return byLane[byLane.length - 1].lane; };
+  const spread = quant(0.9) - quant(0.1);
+  const out: HiddenBotLane = { missingRole, soloLane, duoLane, spread, laneLow: quant(0.1), laneHigh: quant(0.9), hypotheses: [...hypotheses].sort((x, y) => y.weight - x.weight) };
+  boundedSet(hiddenDuoCache, k, out);
+  return out;
 }
 
 function confirmedBotPartners(
@@ -181,6 +268,13 @@ function calibratedBlindScore(champId: string, role: Role): number {
 function expectedLaneVsBoard(draft: DraftState, side: Side, champId: string, role: Role): { lane: number; knownSource: 'CONFIRMED' | 'INFERRED' | 'BLIND' } {
   const opp = confirmedOpponentAt(draft, side, role);
   const { allyPartner, oppPartner } = confirmedBotPartners(draft, side, role);
+  if (role === 'ADC' || role === 'SUPPORT') {
+    const partner = filledPicks(draft, side).find(p => p.role === (role === 'ADC' ? 'SUPPORT' : 'ADC') && p.isAssigned !== false)?.championId;
+    if (partner) {
+      const hd = hiddenDuoLane(draft, side, role === 'ADC' ? champId : partner, role === 'ADC' ? partner : champId);
+      if (hd) return { lane: hd.duoLane, knownSource: 'INFERRED' };
+    }
+  }
   if (opp) {
     return { lane: laneValueCached(champId, role, opp, allyPartner, oppPartner), knownSource: 'CONFIRMED' };
   }
@@ -223,6 +317,7 @@ export function realizedValue(draft: DraftState, side: Side): RealizedValue {
   const E = by(enemy);
   const lanes: number[] = [];
   let botCounted = false;
+  let botHidden: HiddenBotLane | undefined;
   for (const role of ALL_ROLES) {
     const a = A.get(role);
     if (!a || a.roleConfirmed === false) continue;
@@ -235,9 +330,16 @@ export function realizedValue(draft: DraftState, side: Side): RealizedValue {
         const aAdc = A.get('ADC'), eAdc = E.get('ADC'), aSup = A.get('SUPPORT'), eSup = E.get('SUPPORT');
         const duoReady = aAdc && eAdc && aSup && eSup &&
           [aAdc, eAdc, aSup, eSup].every(p => p.roleConfirmed !== false);
+        const hd = !duoReady && aAdc && aSup && [aAdc, aSup].every(p => p.roleConfirmed !== false)
+          ? hiddenDuoLane(draft, side, aAdc.championId, aSup.championId)
+          : null;
         if (duoReady) {
           lanes.push(laneValueCached(aAdc!.championId, 'ADC', eAdc!.championId, aSup!.championId, eSup!.championId));
           botCounted = true;
+        } else if (hd) {
+          lanes.push(hd.duoLane);
+          botCounted = true;
+          botHidden = hd;
         } else {
           lanes.push(laneValueCached(a.championId, role, e.championId));
         }
@@ -261,7 +363,12 @@ export function realizedValue(draft: DraftState, side: Side): RealizedValue {
     }
   }
   const lane = lanes.length ? lanes.reduce((s, v) => s + v, 0) / lanes.length : 50;
-  return { lane, comp, overall: computeOverallValue(lane, comp), lanePairs: lanes.length };
+  if (botHidden) {
+    // impacto de la incertidumbre del dúo en el valor global: solo cambia 1 de los carriles promediados
+    const laneAt = (x: number) => lane + (x - botHidden!.duoLane) / lanes.length;
+    botHidden = { ...botHidden, overallSpread: Math.abs(computeOverallValue(laneAt(botHidden.laneHigh), comp) - computeOverallValue(laneAt(botHidden.laneLow), comp)) };
+  }
+  return { lane, comp, overall: computeOverallValue(lane, comp), lanePairs: lanes.length, ...(botHidden ? { botHidden } : {}) };
 }
 
 /* ───────────────────── Necesidades y ganancia rápida ───────────────────── */
@@ -334,7 +441,7 @@ function staticScore(id: string, role: Role, tags: string[]): number | null {
   return 0.78 * roleBase + 0.22 * prio;
 }
 
-function staticRank(ctx: EvalContext, role: Role): { id: string; s: number }[] {
+function staticRank(_ctx: EvalContext | undefined, role: Role): { id: string; s: number }[] {
   const hit = staticRankCache.get(role);
   if (hit) return hit;
   const list: { id: string; s: number }[] = [];

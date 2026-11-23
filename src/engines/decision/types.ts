@@ -95,6 +95,8 @@ export interface SearchOptions {
   pruneMargin: number;
   /** Cuántos candidatos reciben análisis profundo de respuestas rivales. */
   explainTop: number;
+  /** Candidatos extra del cribado de valor inmediato sobre TODO el pool viable (solo en la raíz; 0 = desactivado). */
+  screenExtra?: number;
   /** Fuerza el turno (modo libre / sandbox). */
   forcedTurn?: { side: Side; type: TurnType };
   /** Restringe los roles considerados al generar picks. */

@@ -780,6 +780,116 @@ export const SCENARIOS: ScenarioCheck[] = [
       return { pass: strongDenial && oriBeatsYuumi, notes };
     },
   },
+
+  // 20. Bot lane con soporte rival OCULTO: la incertidumbre debe reflejarse en confianza/explicación sin castigar el valor propio
+  {
+    id: '20_BOT_HIDDEN_SUPPORT_UNCERTAINTY',
+    title: 'Soporte rival oculto: confianza y explicación reflejan la dispersión de hipótesis; el valor del ADC no se castiga',
+    draft: makeDraft({
+      blue: [
+        { id: 'Ornn', role: 'TOP' },
+        { id: 'Viego', role: 'JUNGLE' },
+        { id: 'Orianna', role: 'MID' },
+        { id: 'Draven', role: 'ADC' },
+      ],
+      red: [
+        { id: 'Gnar', role: 'TOP' },
+        { id: 'Sejuani', role: 'JUNGLE' },
+        { id: 'Viktor', role: 'MID' },
+        { id: 'KogMaw', role: 'ADC' },
+      ],
+      blueBans: ['Zed', 'Yone', 'Aatrox', 'Lulu', 'Braum'],
+      redBans: ['Syndra', 'Jax', 'Camille', 'Varus', 'Ahri'],
+      turnIndex: 18,
+      playerSide: 'BLUE',
+    }),
+    evaluate: (rep) => {
+      const notes: string[] = [];
+      const b = rep.best;
+      if (!b) return { pass: false, notes: ['Sin recomendación'] };
+      const explained = rep.confidence.reasons.some(r => /aún oculto/.test(r)) || (rep.consequences?.hiddenInfoScenarios ?? []).some((t: string) => /oculto/.test(t));
+      const solid = b.roleStanding === 'ESTABLECIDO' || b.roleStanding === 'FLEX_VIABLE';
+      if (!explained) notes.push('La incertidumbre del soporte oculto no aparece en confianza ni escenarios');
+      if (!solid) notes.push(`Recomendación en rol ${b.roleStanding}`);
+      return { pass: explained && solid, notes };
+    },
+  },
+
+  // 21. Bot lane con soporte rival REVELADO: cambiar solo el soporte rival debe poder cambiar valores (misma estructura, distinta amenaza)
+  {
+    id: '21_BOT_REVEALED_SUPPORT_UPDATES',
+    title: 'Soporte rival revelado (Nautilus vs Yuumi) cambia la evaluación de los soportes comparados con el resto del draft idéntico',
+    draft: makeDraft({
+      blue: [
+        { id: 'Ornn', role: 'TOP' },
+        { id: 'Viego', role: 'JUNGLE' },
+        { id: 'Draven', role: 'ADC' },
+      ],
+      red: [
+        { id: 'Gnar', role: 'TOP' },
+        { id: 'Sejuani', role: 'JUNGLE' },
+        { id: 'Viktor', role: 'MID' },
+        { id: 'Nautilus', role: 'SUPPORT' },
+      ],
+      blueBans: ['Zed', 'Yone', 'Aatrox', 'Lulu', 'Braum'],
+      redBans: ['Syndra', 'Jax', 'Camille', 'Varus', 'Ahri'],
+      turnIndex: 17,
+      playerSide: 'BLUE',
+    }),
+    compare: ['Alistar', 'Soraka', 'Janna', 'Thresh'],
+    evaluate: (rep, cmp) => {
+      const notes: string[] = [];
+      if (!rep.best || !cmp) return { pass: false, notes: ['Sin datos'] };
+      // Mismo estado con Yuumi como soporte rival: el análisis debe reaccionar a la amenaza revelada.
+      const swapped = makeDraft({
+        blue: [{ id: 'Ornn', role: 'TOP' }, { id: 'Viego', role: 'JUNGLE' }, { id: 'Draven', role: 'ADC' }],
+        red: [{ id: 'Gnar', role: 'TOP' }, { id: 'Sejuani', role: 'JUNGLE' }, { id: 'Viktor', role: 'MID' }, { id: 'Yuumi', role: 'SUPPORT' }],
+        blueBans: ['Zed', 'Yone', 'Aatrox', 'Lulu', 'Braum'],
+        redBans: ['Syndra', 'Jax', 'Camille', 'Varus', 'Ahri'],
+        turnIndex: 17,
+        playerSide: 'BLUE',
+      });
+      const cmp2 = compareCandidates(swapped, ['Alistar', 'Soraka', 'Janna', 'Thresh'], undefined, { preset: 'EQUILIBRADO' });
+      const diffs = cmp.compared.map(c => {
+        const o = cmp2.compared.find(x => x.action.championId === c.action.championId);
+        return o ? Math.abs(o.searchValue - c.searchValue) : 0;
+      });
+      const reacts = Math.max(...diffs) >= 1;
+      if (!reacts) notes.push(`Cambiar Nautilus→Yuumi rival no movió ningún valor (≥1): ${diffs.map(d => d.toFixed(1)).join(', ')}`);
+      return { pass: reacts && (rep.best.roleStanding === 'ESTABLECIDO' || rep.best.roleStanding === 'FLEX_VIABLE'), notes };
+    },
+  },
+
+  // 22. Ban tardío (B5, turno 15) con picks parciales: ban legal, no dominado, con efecto medible o declarado sin efecto
+  {
+    id: '22_LATE_BAN_B5_PARTIAL_PICKS',
+    title: 'Ban B5 con 3 picks por lado: recomendación legal, coherente y con efecto medible',
+    draft: makeDraft({
+      blue: [
+        { id: 'Renekton', role: 'TOP' },
+        { id: 'LeeSin', role: 'JUNGLE' },
+        { id: 'Ahri', role: 'MID' },
+      ],
+      red: [
+        { id: 'Malphite', role: 'TOP' },
+        { id: 'JarvanIV', role: 'JUNGLE' },
+        { id: 'MissFortune', role: 'ADC' },
+      ],
+      blueBans: ['Zed', 'Yone', 'Aatrox', 'Orianna'],
+      redBans: ['Syndra', 'Jax', 'Camille', 'Varus', 'Ashe'],
+      turnIndex: 15,
+      playerSide: 'BLUE',
+    }),
+    evaluate: (rep) => {
+      const notes: string[] = [];
+      const b = rep.best;
+      if (!b) return { pass: false, notes: ['Sin recomendación'] };
+      const measurable = (b.marginal.denialValue ?? 0) >= 0.2 || (b.marginal.selfLoss ?? 0) >= 0.2 || (b.marginal.banClassification ?? null) === null;
+      if (b.action.kind !== 'BAN') notes.push('El turno es de ban');
+      if (!measurable) notes.push('Ban con etiqueta de efecto sin efecto medible');
+      return { pass: b.action.kind === 'BAN' && measurable, notes };
+    },
+  },
 ];
 
 /** Coherencia del escenario: el turno declarado, el lado y los conteos de picks/bans deben ser los de un draft real. */
@@ -830,6 +940,13 @@ function checkInvariants(sc: ScenarioCheck, rep: DecisionReport, cmp: Comparison
     // Solo cuentan opciones con rol confiable (un pick fuera de rol puede puntuar alto pero se declara alternativa).
     for (const c of cmp.compared.filter(x => !x.roleStanding || x.roleStanding === 'ESTABLECIDO' || x.roleStanding === 'FLEX_VIABLE')) {
       if (c.searchValue > b.searchValue + 1.5) errs.push(`${c.championName} (${c.searchValue}) supera a la recomendación ${b.championName} (${b.searchValue})`);
+    }
+  }
+  if (cmp) {
+    // compare y recommend resuelven el mismo problema: un candidato presente en ambos debe tener el mismo valor
+    for (const c of cmp.compared) {
+      const same = rep.all.find(o => o.action.championId === c.action.championId && o.action.role === c.action.role && !o.prunedEarly);
+      if (same && Math.abs(same.searchValue - c.searchValue) > 0.75) errs.push(`${c.championName}: recommend=${same.searchValue} vs compare=${c.searchValue}`);
     }
   }
   clearPureCaches();
@@ -884,6 +1001,7 @@ function sweepDrafts(count: number): { failures: string[]; maxMs: number; n: num
     const rep = recommendDecision(d, undefined, { preset: 'EQUILIBRADO' });
     const ms = Math.round(performance.now() - t0);
     maxMs = Math.max(maxMs, ms);
+    if (ms > 2000) console.log(`  (lento) SWEEP_${k}: turno ${nt.index} ${nt.type} ${nt.side}, ${ms} ms, depth ${rep.coverage.completedDepth}/${rep.coverage.requestedDepth}, stop=${rep.coverage.budgetStop}`);
     if (process.env.SWEEP_DEBUG === String(k)) { console.log(JSON.stringify({ blue: d.bluePicks.map(p => p.championId + '@' + p.role), red: d.redPicks.map(p => p.championId + '@' + p.role), bb: d.blueBans, rb: d.redBans })); console.log(rep.all.slice(0, 8).map(o => `${o.championName}@${o.action.role} ${o.searchValue} ${o.roleStanding} ${o.classification}`).join('\n')); }
     const errs = checkInvariants(sc, rep, null);
     const unreliableTop = rep.all.filter(o => o.roleStanding && !['ESTABLECIDO', 'FLEX_VIABLE'].includes(o.roleStanding) && (o.classification === 'SUPERIOR' || o.classification === 'EQUIVALENTE'));
@@ -902,7 +1020,9 @@ async function runBenchmark() {
 
   console.log('=== BENCHMARK COMPETITIVO DE DRAFTMASTER (PRESET EQUILIBRADO) ===\n');
 
+  const only = process.env.BENCH_ONLY;
   for (const sc of SCENARIOS) {
+    if (only && !sc.id.startsWith(only)) continue;
     clearPureCaches();
     const t0 = performance.now();
     const rep = recommendDecision(sc.draft, undefined, { preset: 'EQUILIBRADO' });
@@ -943,13 +1063,13 @@ async function runBenchmark() {
     console.log('');
   }
 
-  const sw = sweepDrafts(Number(process.env.SWEEP_N) || 24);
+  const sw = sweepDrafts(only ? 0 : Number(process.env.SWEEP_N) || 24);
   console.log(`\nBarrido determinista: ${sw.n} drafts aleatorios legales, ${sw.failures.length} con violaciones, máx ${sw.maxMs} ms`);
   sw.failures.forEach(f => { console.log('  -', f); failures.push(f); });
 
-  const avgTime = Math.round(totalTime / SCENARIOS.length);
+  const avgTime = Math.round(totalTime / Math.max(1, SCENARIOS.filter(x => !only || x.id.startsWith(only)).length));
   console.log('=== RESUMEN BENCHMARK ===');
-  console.log(`Aprobados: ${passed}/${SCENARIOS.length}`);
+  console.log(`Aprobados: ${passed}/${SCENARIOS.filter(x => !only || x.id.startsWith(only)).length}`);
   console.log(`Latencia EQUILIBRADO: promedio=${avgTime} ms, máximo=${maxTime} ms (objetivo < 3000 ms)`);
   if (failures.length) {
     console.log('\nFallas detectadas:');
