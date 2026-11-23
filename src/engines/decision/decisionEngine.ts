@@ -725,6 +725,12 @@ function computeConfidence(
     value = Math.min(value, 66);
     reasons.push('Confianza acotada: el rival aún tiene al menos 3 picks ocultos por revelar.');
   }
+  // Con roles rivales sin confirmar, una ventaja que no supera la dispersión entre hipótesis (más un margen mínimo)
+  // no es distinguible de la incertidumbre de rol: se trata igual que una diferencia no significativa.
+  if (unconfirmed > 0 && second && margin - spread < 1) {
+    value = Math.min(value, 55);
+    reasons.push('La ventaja no supera lo que cambian las hipótesis de rol sin confirmar.');
+  }
   if (best.roleStanding && best.roleStanding !== 'ESTABLECIDO' && best.roleStanding !== 'FLEX_VIABLE') {
     value = Math.min(value, 54);
     reasons.push(`Confianza acotada: ${best.championName} aparece en rol ${best.roleStanding.toLowerCase()}.`);
@@ -816,7 +822,16 @@ function buildOutcomes(
       explanation: { main: '', advantage: '', risk: '', whenToChoose: '', pros: [], cons: [], evidence: [] },
     };
   });
-  // orden: ya viene ordenado por el buscador (máxima profundidad primero)
+  // orden: ya viene ordenado por el buscador (máxima profundidad primero). Los picks en rol situacional/experimental/
+  // incompatible no se recomiendan como opción principal habiendo opciones confiables: el valor no modela su viabilidad
+  // de rol (ver classify), así que pasan detrás de las confiables manteniendo el orden relativo (sort estable).
+  const isReliableRole = (o: CandidateOutcome) => !o.roleStanding || o.roleStanding === 'ESTABLECIDO' || o.roleStanding === 'FLEX_VIABLE';
+  if (outs.some(isReliableRole)) {
+    const lead = outs.filter(o => !o.prunedEarly);
+    const rest = outs.filter(o => o.prunedEarly);
+    const ordered = [...lead.filter(isReliableRole), ...lead.filter(o => !isReliableRole(o)), ...rest];
+    outs.splice(0, outs.length, ...ordered);
+  }
   const best = outs[0];
   const second = outs.find(o => o !== best && !o.prunedEarly);
   const riskFrom = (src?: CandidateOutcome) => (id: string) =>

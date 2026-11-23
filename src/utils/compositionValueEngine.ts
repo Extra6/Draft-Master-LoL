@@ -265,6 +265,26 @@ export function mapShiftToCompositionValue(totalShift: number, saturationThresho
 
 
 // -----------------------------------------------------------------------------
+// HELPERS COMPARTIDOS (módulo único: composición y evaluador usan la misma definición)
+// -----------------------------------------------------------------------------
+
+const hardCcUltCache = new Map<string, boolean>();
+/** true si el ultimate (R) del campeón aplica control duro según su modelo de habilidades. */
+export function hasHardCcUlt(id: string): boolean {
+  const k = id.toLowerCase();
+  const hit = hardCcUltCache.get(k);
+  if (hit !== undefined) return hit;
+  const v = getAbilityModels(id).some(m => m.key === 'R' && m.hardCc.length > 0);
+  hardCcUltCache.set(k, v);
+  return v;
+}
+
+/** Melee en peleas de equipo (usa el perfil de ataque cuando existe). */
+export function isMeleeTfOf(_id: string, cap: ChampionCapabilities): boolean {
+  return cap.attackProfile ? cap.attackProfile.isMeleeTeamfight : cap.isMelee;
+}
+
+// -----------------------------------------------------------------------------
 // CARRY PROTECTION: cobertura por amenaza concreta
 // -----------------------------------------------------------------------------
 
@@ -3171,7 +3191,7 @@ export function evaluateWinConditionSystem(
         (a.cap.crowdControl.hasPointAndClickCC && a.cap.mobility.hasDashes)
       )) ||
       a.cap.crowdControl.hasHook ||
-      (!a.cap.isMelee && a.cap.offensive.hasMajorProjectileUlt && hasHardCcUltCached(a.championId))
+      (!a.cap.isMelee && a.cap.offensive.hasMajorProjectileUlt && hasHardCcUlt(a.championId))
   );
   const carrySquishies = allySquad.filter(
     a => !a.cap.utility.inflatedResistancesTank && !isMeleeTf(a) && !isPeelerChampion(a.championId)

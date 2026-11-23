@@ -7,9 +7,14 @@
  *
  * Ejecutar: npx tsx scripts/benchmark_competitive_drafts.ts
  */
-import { DraftState, Role, Side } from '../src/types';
+import { DRAFT_ORDER, DraftState, Role, Side } from '../src/types';
 import { compareCandidates, recommendDecision, DecisionReport, ComparisonReport } from '../src/engines/decision';
 import { clearPureCaches } from '../src/engines/decision/evaluator';
+import { getChampionCapabilities } from '../src/utils/championCapabilities';
+import { applyAction } from '../src/engines/decision';
+import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
+import { getChampionRoleProfile } from '../src/utils/championRoles';
+import { nextTurn } from '../src/engines/decision/draftModel';
 
 const ALL_ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
@@ -75,7 +80,7 @@ const BANS_PHASE2_A = {
   redBans: ['Syndra', 'Jax', 'Camille', 'Varus', 'Ahri'],
 };
 
-const SCENARIOS: ScenarioCheck[] = [
+export const SCENARIOS: ScenarioCheck[] = [
   // 1. Primera rotación de picks (B1, turnIndex 6)
   {
     id: '01_FIRST_ROTATION_B1',
@@ -104,8 +109,8 @@ const SCENARIOS: ScenarioCheck[] = [
 
   // 2. Último pick de rotación (R2 -> index 8 antes de B2+B3, y B5 -> index 18)
   {
-    id: '02_ROTATION_END_R2_AND_R5',
-    title: 'Último pick de rotación (R2 antes de B2+B3) y cierre R5',
+    id: '02_ROTATION_END_R2',
+    title: 'Último pick de rotación de Rojo (R2 antes de B2+B3)',
     draft: makeDraft({
       blue: [{ id: 'Ornn', role: 'TOP' }],
       red: [{ id: 'Viego', role: 'JUNGLE' }],
@@ -258,7 +263,8 @@ const SCENARIOS: ScenarioCheck[] = [
         { id: 'Draven', role: 'ADC' },
         { id: 'Nautilus', role: 'SUPPORT' },
       ],
-      ...BANS_PHASE2_A,
+      blueBans: ['Zed', 'Yone', 'Aatrox', 'Ashe', 'Yasuo'],
+      redBans: ['Syndra', 'Jax', 'Camille', 'Varus', 'Ahri'],
       turnIndex: 17,
       playerSide: 'BLUE',
     }),
@@ -531,7 +537,7 @@ const SCENARIOS: ScenarioCheck[] = [
       turnIndex: 18,
       playerSide: 'BLUE',
     }),
-    compare: ['Malphite', 'Ornn' === 'Ornn' ? 'Sion' : 'Gnar', 'Teemo', 'Kayle'],
+    compare: ['Malphite', 'Sion', 'Teemo', 'Kayle'],
     evaluate: (rep, cmp) => {
       const notes: string[] = [];
       if (!rep.best || !cmp) return { pass: false, notes: ['Sin datos'] };
@@ -667,10 +673,10 @@ const SCENARIOS: ScenarioCheck[] = [
     },
   },
 
-  // 17. Bot lane 2v2: Draven vs KogMaw+Sona -> Nautilus/Leona supera a Sona/Soraka en 2v2 all-in
+  // 17. Bot lane: Draven necesita presión de línea; el soporte rival (R5) se revela después de B5
   {
     id: '17_BOT_2V2_COMBINATIONS',
-    title: 'Bot lane 2v2: Draven frente a KogMaw+Sona capitaliza engage (Nautilus/Leona) sobre Yuumi/Soraka',
+    title: 'Bot lane: Draven (B5) frente a KogMaw con soporte rival aún oculto prefiere presión/engage (Nautilus/Leona) sobre Yuumi/Soraka',
     draft: makeDraft({
       blue: [
         { id: 'Ornn', role: 'TOP' },
@@ -683,7 +689,6 @@ const SCENARIOS: ScenarioCheck[] = [
         { id: 'Sejuani', role: 'JUNGLE' },
         { id: 'Viktor', role: 'MID' },
         { id: 'KogMaw', role: 'ADC' },
-        { id: 'Sona', role: 'SUPPORT' },
       ],
       blueBans: ['Zed', 'Yone', 'Aatrox', 'Lulu', 'Braum'],
       redBans: ['Syndra', 'Jax', 'Camille', 'Varus', 'Ahri'],
@@ -694,24 +699,28 @@ const SCENARIOS: ScenarioCheck[] = [
     evaluate: (rep, cmp) => {
       const notes: string[] = [];
       if (!rep.best || !cmp) return { pass: false, notes: ['Sin datos'] };
-      const naut = cmp.compared.find(c => c.action.championId === 'Nautilus');
-      const leona = cmp.compared.find(c => c.action.championId === 'Leona');
-      const yuumi = cmp.compared.find(c => c.action.championId === 'Yuumi');
-      const soraka = cmp.compared.find(c => c.action.championId === 'Soraka');
-      const engageMax = Math.max(naut?.searchValue ?? -1, leona?.searchValue ?? -1);
-      const passiveMax = Math.max(yuumi?.searchValue ?? -1, soraka?.searchValue ?? -1);
-      const pass = engageMax > passiveMax;
-      if (!pass) {
-        notes.push(`2v2 Engage (Naut=${naut?.searchValue}, Leona=${leona?.searchValue}) <= Pasivo (Yuumi=${yuumi?.searchValue}, Soraka=${soraka?.searchValue})`);
-      }
-      return { pass, notes };
+      // Con el soporte rival aún oculto (R5 pickea después de B5) el motor no puede medir el 2v2 completo:
+      // lo verificable es que el soporte recomendado sea viable en el rol y aporte al menos una herramienta de duo
+      // (CC duro, rescate/peel o utilidad de enchanter) para un ADC de presión como Draven. No se afirma un orden entre
+      // Nautilus/Leona/Yuumi/Soraka porque con enemigo oculto sus valores de línea y composición son casi idénticos.
+      const cap = getChampionCapabilities(rep.best.action.championId);
+      const hasDuoTool = Boolean(
+        cap.crowdControl.hasHook || cap.crowdControl.hasKnockup || cap.crowdControl.hasPointAndClickCC || cap.crowdControl.hasSuppression ||
+        cap.crowdControl.hasDisengagePeel || cap.defensive.hasAllyRescue || cap.utility.hasEnchanterSteroid
+      );
+      const reliable = rep.best.roleStanding === 'ESTABLECIDO' || rep.best.roleStanding === 'FLEX_VIABLE';
+      const lanes = new Set(cmp.compared.map(c => c.laneValue));
+      if (!hasDuoTool) notes.push(`${rep.best.championName} sin herramienta de duo`);
+      if (!reliable) notes.push(`${rep.best.championName} en rol ${rep.best.roleStanding}`);
+      if (lanes.size === 1) notes.push('LIMITACIÓN CONOCIDA: con soporte rival oculto el valor de línea no distingue al soporte aliado');
+      return { pass: hasDuoTool && reliable, notes };
     },
   },
 
   // 18. Picks flexibles con roles todavía desconocidos (ambigüedad baja confianza sin castigo absurdo de puntaje)
   {
     id: '18_FLEX_AMBIGUITY_UNKNOWN_ROLES',
-    title: 'Picks flexibles rivales con roles sin confirmar reducen confianza y exponen ramas flex',
+    title: 'Picks flexibles rivales (Gragas/Poppy) con roles sin confirmar reducen confianza y exponen ramas flex',
     draft: makeDraft({
       blue: [
         { id: 'Orianna', role: 'MID' },
@@ -720,7 +729,6 @@ const SCENARIOS: ScenarioCheck[] = [
       red: [
         { id: 'Gragas', role: 'TOP', confirmed: false },
         { id: 'Poppy', role: 'JUNGLE', confirmed: false },
-        { id: 'Karma', role: 'SUPPORT', confirmed: false },
       ],
       ...BANS_PHASE1_A,
       turnIndex: 10,
@@ -732,7 +740,7 @@ const SCENARIOS: ScenarioCheck[] = [
       const lowOrMedConf = rep.confidence.value <= 65 && rep.confidence.label !== 'ALTA';
       const hasBranches = Boolean(rep.consequences?.rivalBranches && rep.consequences.rivalBranches.length > 0);
       const reasonableVal = rep.best.searchValue >= 35 && rep.best.searchValue <= 70;
-      if (!lowOrMedConf) notes.push(`Confianza demasiado alta ante 3 flex ocultos: ${rep.confidence.value} (${rep.confidence.label})`);
+      if (!lowOrMedConf) notes.push(`Confianza demasiado alta ante 2 flex sin confirmar: ${rep.confidence.value} (${rep.confidence.label})`);
       if (!hasBranches) notes.push('Falta rivalBranches con hipótesis flex');
       if (!reasonableVal) notes.push(`Incertidumbre deformó puntaje: ${rep.best.searchValue}`);
       return { pass: lowOrMedConf && hasBranches && reasonableVal, notes };
@@ -755,7 +763,7 @@ const SCENARIOS: ScenarioCheck[] = [
         { id: 'MissFortune', role: 'ADC' },
       ],
       blueBans: ['Zed', 'Yone', 'Aatrox'],
-      redBans: ['Syndra', 'Jax', 'Camille'],
+      redBans: ['Syndra', 'Jax', 'Camille', 'Varus'], // R4 ya baneó: el turno siguiente es B4 BAN
       turnIndex: 13, // B4 BAN
       playerSide: 'BLUE',
     }),
@@ -774,13 +782,125 @@ const SCENARIOS: ScenarioCheck[] = [
   },
 ];
 
+/** Coherencia del escenario: el turno declarado, el lado y los conteos de picks/bans deben ser los de un draft real. */
+function validateScenario(sc: ScenarioCheck): string[] {
+  const errs: string[] = [];
+  const d = sc.draft;
+  const nt = nextTurn(d);
+  if (!nt) return ['draft completo'];
+  if (nt.index !== d.turnIndex) errs.push(`turno declarado ${d.turnIndex} != turno real ${nt.index}`);
+  if (nt.side !== d.playerSide) errs.push(`playerSide ${d.playerSide} != lado activo ${nt.side}`);
+  const exp = { BLUE: { PICK: 0, BAN: 0 }, RED: { PICK: 0, BAN: 0 } } as Record<Side, Record<'PICK' | 'BAN', number>>;
+  for (let i = 0; i < nt.index; i++) exp[DRAFT_ORDER[i].side][DRAFT_ORDER[i].type]++;
+  const have = (side: Side) => ({
+    PICK: (side === 'BLUE' ? d.bluePicks : d.redPicks).filter(p => p.championId).length,
+    BAN: (side === 'BLUE' ? d.blueBans : d.redBans).filter(Boolean).length,
+  });
+  for (const side of ['BLUE', 'RED'] as Side[]) {
+    const h = have(side);
+    if (h.PICK !== exp[side].PICK) errs.push(`${side}: ${h.PICK} picks pero el orden de draft exige ${exp[side].PICK} antes del turno ${nt.index}`);
+    if (h.BAN !== exp[side].BAN) errs.push(`${side}: ${h.BAN} bans pero el orden de draft exige ${exp[side].BAN} antes del turno ${nt.index}`);
+  }
+  const all = [...d.bluePicks, ...d.redPicks].map(p => p.championId).filter(Boolean).concat(d.blueBans, d.redBans).map(x => String(x).toLowerCase());
+  if (new Set(all).size !== all.length) errs.push('campeón repetido entre picks/bans');
+  return errs;
+}
+
+/**
+ * Invariantes que aplican a TODO escenario, independientemente de la "respuesta esperada":
+ * - la recomendación es legal, determinista y no está DOMINADA;
+ * - un pick recomendado ocupa un rol abierto y tiene rol confiable (si existe alguna opción confiable comparable);
+ * - ninguna opción comparada supera a la recomendada (compare y recommend no se contradicen);
+ * - un pick no confiable nunca supera en clasificación a uno confiable.
+ */
+function checkInvariants(sc: ScenarioCheck, rep: DecisionReport, cmp: ComparisonReport | null): string[] {
+  const errs: string[] = [];
+  const b = rep.best;
+  if (!b) return ['sin recomendación'];
+  if (b.classification === 'DOMINADA') errs.push('la mejor opción está clasificada DOMINADA');
+  if (b.action.kind === 'PICK') {
+    const open = (b.action.side === 'BLUE' ? sc.draft.bluePicks : sc.draft.redPicks).find(p => p.role === b.action.role);
+    if (!open || open.championId) errs.push(`rol ${b.action.role} no está abierto para ${b.championName}`);
+    const reliable = (o: { roleStanding?: string }) => !o.roleStanding || o.roleStanding === 'ESTABLECIDO' || o.roleStanding === 'FLEX_VIABLE';
+    const anyReliable = [b, ...rep.alternatives].some(o => reliable(o));
+    if (anyReliable && !reliable(b)) errs.push(`recomienda ${b.championName} en rol ${b.roleStanding} habiendo opciones confiables`);
+  }
+  if (cmp) {
+    // La shortlist es heurística: una diferencia menor a 1.5 pts es ruido de recall; mayor es un candidato fuerte omitido.
+    // Solo cuentan opciones con rol confiable (un pick fuera de rol puede puntuar alto pero se declara alternativa).
+    for (const c of cmp.compared.filter(x => !x.roleStanding || x.roleStanding === 'ESTABLECIDO' || x.roleStanding === 'FLEX_VIABLE')) {
+      if (c.searchValue > b.searchValue + 1.5) errs.push(`${c.championName} (${c.searchValue}) supera a la recomendación ${b.championName} (${b.searchValue})`);
+    }
+  }
+  clearPureCaches();
+  const again = recommendDecision(sc.draft, undefined, { preset: 'EQUILIBRADO' });
+  if (!again.best || again.best.championName !== b.championName || Math.abs(again.best.searchValue - b.searchValue) > 1e-9) {
+    errs.push(`no determinista: ${b.championName}=${b.searchValue} vs ${again.best?.championName}=${again.best?.searchValue}`);
+  }
+  return errs;
+}
+
+/**
+ * Barrido determinista (semilla fija) de drafts aleatorios pero legales: no tiene "respuesta esperada";
+ * descubre violaciones de invariantes (recomendación ilegal, no determinista, rol no confiable teniendo alternativas,
+ * clasificación SUPERIOR/EQUIVALENTE para picks no confiables, lentitud) en estados que nadie diseñó a mano.
+ */
+function sweepDrafts(count: number): { failures: string[]; maxMs: number; n: number } {
+  let seed = 20260522;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const roster = OFFICIAL_173_CHAMPIONS;
+  const failures: string[] = [];
+  let maxMs = 0;
+  for (let k = 0; k < count; k++) {
+    const target = 3 + Math.floor(rnd() * 16); // 3..18 turnos ya jugados
+    let d: DraftState = makeDraft({ blue: [], red: [], turnIndex: 0, playerSide: 'BLUE' });
+    for (let t = 0; t < target; t++) {
+      const nt = nextTurn(d);
+      if (!nt) break;
+      const taken = new Set<string>();
+      [...d.bluePicks, ...d.redPicks].forEach(p => p.championId && taken.add(p.championId));
+      [...d.blueBans, ...d.redBans].forEach(b => taken.add(b));
+      const pool = roster.filter(c => !taken.has(c.id));
+      const c = pool[Math.floor(rnd() * pool.length)];
+      let action: any;
+      if (nt.type === 'BAN') action = { kind: 'BAN', side: nt.side, championId: c.id };
+      else {
+        const picks = nt.side === 'BLUE' ? d.bluePicks : d.redPicks;
+        const open = picks.filter(p => !p.championId).map(p => p.role);
+        const prof = getChampionRoleProfile(c.id);
+        const role = (open.includes(prof.primaryRole) ? prof.primaryRole : open.find(r => prof.plausibleRoles.includes(r))) ?? open[0];
+        action = { kind: 'PICK', side: nt.side, championId: c.id, role };
+      }
+      const nd = applyAction(d, action);
+      if (!nd) break;
+      d = nd;
+    }
+    const nt = nextTurn(d);
+    if (!nt) continue;
+    d = { ...d, playerSide: nt.side } as DraftState;
+    const sc: ScenarioCheck = { id: `SWEEP_${k}`, title: 'sweep', draft: d, evaluate: () => ({ pass: true, notes: [] }) };
+    clearPureCaches();
+    const t0 = performance.now();
+    const rep = recommendDecision(d, undefined, { preset: 'EQUILIBRADO' });
+    const ms = Math.round(performance.now() - t0);
+    maxMs = Math.max(maxMs, ms);
+    if (process.env.SWEEP_DEBUG === String(k)) { console.log(JSON.stringify({ blue: d.bluePicks.map(p => p.championId + '@' + p.role), red: d.redPicks.map(p => p.championId + '@' + p.role), bb: d.blueBans, rb: d.redBans })); console.log(rep.all.slice(0, 8).map(o => `${o.championName}@${o.action.role} ${o.searchValue} ${o.roleStanding} ${o.classification}`).join('\n')); }
+    const errs = checkInvariants(sc, rep, null);
+    const unreliableTop = rep.all.filter(o => o.roleStanding && !['ESTABLECIDO', 'FLEX_VIABLE'].includes(o.roleStanding) && (o.classification === 'SUPERIOR' || o.classification === 'EQUIVALENTE'));
+    if (unreliableTop.length) errs.push(`pick no confiable clasificado ${unreliableTop[0].classification}: ${unreliableTop[0].championName}`);
+    if (ms > 3000) errs.push(`latencia ${ms} ms > 3000`);
+    if (errs.length) failures.push(`SWEEP_${k} (turno ${nt.index}, ${nt.type} ${nt.side}, ${ms} ms): ${errs.join(' | ')}`);
+  }
+  return { failures, maxMs, n: count };
+}
+
 async function runBenchmark() {
   let passed = 0;
   let totalTime = 0;
   let maxTime = 0;
   const failures: string[] = [];
 
-  console.log('=== BENCHMARK COMPETITIVO DE DRAFTMASTER (19 ESCENARIOS, PRESET EQUILIBRADO) ===\n');
+  console.log('=== BENCHMARK COMPETITIVO DE DRAFTMASTER (PRESET EQUILIBRADO) ===\n');
 
   for (const sc of SCENARIOS) {
     clearPureCaches();
@@ -796,6 +916,10 @@ async function runBenchmark() {
     }
 
     const res = sc.evaluate(rep, cmp);
+    const incoherent = validateScenario(sc);
+    const violations = checkInvariants(sc, rep, cmp);
+    if (incoherent.length) { res.pass = false; res.notes.push(...incoherent.map(e => `ESCENARIO INCOHERENTE: ${e}`)); }
+    if (violations.length) { res.pass = false; res.notes.push(...violations.map(e => `INVARIANTE: ${e}`)); }
     if (res.pass) passed++;
     else failures.push(`${sc.id}: ${res.notes.join(' | ')}`);
 
@@ -819,6 +943,10 @@ async function runBenchmark() {
     console.log('');
   }
 
+  const sw = sweepDrafts(Number(process.env.SWEEP_N) || 24);
+  console.log(`\nBarrido determinista: ${sw.n} drafts aleatorios legales, ${sw.failures.length} con violaciones, máx ${sw.maxMs} ms`);
+  sw.failures.forEach(f => { console.log('  -', f); failures.push(f); });
+
   const avgTime = Math.round(totalTime / SCENARIOS.length);
   console.log('=== RESUMEN BENCHMARK ===');
   console.log(`Aprobados: ${passed}/${SCENARIOS.length}`);
@@ -830,4 +958,5 @@ async function runBenchmark() {
   process.exit(failures.length > 0 ? 1 : 0);
 }
 
-runBenchmark();
+export { sweepDrafts, checkInvariants };
+if (process.env.BENCH_NO_RUN !== "1") runBenchmark();

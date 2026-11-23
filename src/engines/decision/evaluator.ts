@@ -26,7 +26,7 @@ import { ALL_ROLES, getChampionRoleProfile, getRoleViabilityAssessment } from '.
 import { getChampionCapabilities } from '../../utils/championCapabilities';
 import { getChampionLaneProfile } from '../../utils/championLaneProfiles';
 import { calculateLaneValue } from '../../utils/laneValueEngine';
-import { evaluateCompositionValue, ratingToLevel, TeamCompositionParticipant } from '../../utils/compositionValueEngine';
+import { assessCarryProtection, evaluateCompositionValue, evaluateParticipants, hasHardCcUlt, isMeleeTfOf, ratingToLevel, TeamCompositionParticipant } from '../../utils/compositionValueEngine';
 import { isGeneralizedSplitPusher, isPeelerChampion } from '../../utils/relationshipEngine';
 import { calculateDeterministicBlindPickLaneValue } from '../../utils/draftEvidenceBuilder';
 import { computeTeamStrategicState, extractSideParticipants } from '../strategicStateEngine';
@@ -638,15 +638,6 @@ export function contextualFitScore(
   const allyCaps = ally.map(a => ({ p: a, cap: getChampionCapabilities(a.championId), prof: getChampionLaneProfile(a.championId) }));
   const enemyCaps = enemy.map(e => ({ p: e, cap: getChampionCapabilities(e.championId), prof: getChampionLaneProfile(e.championId) }));
 
-const hardCcUltCache = new Map<string, boolean>();
-function hasHardCcUlt(id: string): boolean {
-  const k = id.toLowerCase();
-  const hit = hardCcUltCache.get(k);
-  if (hit !== undefined) return hit;
-  const v = getAbilityModels(id).some(m => m.key === 'R' && m.hardCc.length > 0);
-  hardCcUltCache.set(k, v);
-  return v;
-}
   const hasRealEngageCap = (id: string, c: ReturnType<typeof getChampionCapabilities>) => Boolean(
     (c.isMelee && (c.offensive.hasAOEInitiation || c.crowdControl.hasKnockup || c.crowdControl.hasSuppression || (c.crowdControl.hasPointAndClickCC && c.mobility.hasDashes))) ||
     c.crowdControl.hasHook ||
@@ -954,6 +945,30 @@ export function shortlistFor(
   const womboSetupsCount = allyCaps.filter(a => a.cap.offensive.hasAOEInitiation && (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasSuppression)).length;
   const hasRangedDps = allyCaps.some(a => !a.cap.isMelee && a.cap.attackRange >= 500 && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry));
 
+  // Brecha de protección medida por amenaza concreta: un hypercarry aliado con amenazas reveladas sin cubrir
+  // necesita protectores aunque otro aliado tenga "algo de peel" (la categoría gruesa hasPeel no lo mide).
+  // Se añaden los campeones del rol que, sumados al equipo, REDUCEN la brecha (cobertura medida, no etiqueta).
+  if (enemy.length && (role === 'SUPPORT' || role === 'JUNGLE' || role === 'TOP')) {
+    const evAlly = evaluateParticipants(ally);
+    const evEnemy = evaluateParticipants(enemy);
+    const hypers = evAlly.filter(p => !p.cap.isMelee && p.cap.offensive?.isOnHitHypercarry);
+    const covOf = (squad: typeof evAlly) => hypers.length
+      ? Math.min(...hypers.map(h => assessCarryProtection(h, squad, evEnemy).coverage ?? 1))
+      : 1;
+    const baseCov = covOf(evAlly);
+    if (baseCov < 1) {
+      const fixers: { id: string; gain: number; s: number }[] = [];
+      for (const e of staticRank(ctx, role)) {
+        if (!ok(e.id)) continue;
+        const tier = getRoleViabilityAssessment(e.id, role, []).tier;
+        if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
+        const gain = covOf([...evAlly, ...evaluateParticipants([{ championId: e.id, role } as any])]) - baseCov;
+        if (gain > 0) fixers.push({ id: e.id, gain, s: e.s });
+      }
+      fixers.sort((a, b) => b.gain - a.gain || b.s - a.s || a.id.localeCompare(b.id));
+      addPool(fixers.map(f => f.id), 6);
+    }
+  }
   if ((hasHyperOrMultipleSquishies || enemyDashCount >= 2) && !hasPeel && (role === 'SUPPORT' || role === 'JUNGLE' || role === 'TOP')) {
     addPool(contextPool(ctx, role, 'PEEL'), 6);
   }
