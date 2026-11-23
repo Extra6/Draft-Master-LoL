@@ -318,7 +318,8 @@ export type EngageDeliveryMode =
 
 export interface EngageToolTaxonomy {
   championId: string;
-  role: Role;
+  /** 'UNKNOWN' cuando el rol del campeón aún no está confirmado. */
+  role: Role | 'UNKNOWN';
   mode: EngageDeliveryMode;
   reliable: boolean;
   description: string;

@@ -22,6 +22,7 @@ import {
   realizedValue,
   roleStanding,
   simulatePotentials,
+  structuralPriority,
   urgentNeedsOf,
 } from './evaluator';
 import type { DecisionAction } from './types';
@@ -78,7 +79,7 @@ export function generateCandidates(
       pre: banSwing(ctx, draft, side, id, base).swing,
     }));
     if (restrict) list = list.filter(c => restrict.includes(norm(c.action.championId)));
-    list.sort((a, b) => b.pre - a.pre || a.action.championId.localeCompare(b.action.championId));
+    list.sort((a, b) => b.pre - a.pre || structuralPriority(b.action.championId) - structuralPriority(a.action.championId) || a.action.championId.localeCompare(b.action.championId));
     return list.slice(0, limit);
   }
 

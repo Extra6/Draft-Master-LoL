@@ -52,9 +52,11 @@ import {
   potentialOf,
   realizedValue,
   stateValue,
+  structuralPriority,
   unconfirmedEnemyCandidatesAt,
   urgentNeedsOf,
 } from './evaluator';
+import { getChampionRoleProfile } from '../../utils/championRoles';
 import { banSwing, generateCandidates } from './candidates';
 import { needLabel } from './rivalModel';
 import {
@@ -284,7 +286,12 @@ function computeTurnOrderAnalysis(
   if (!hasNextPick) {
     reason = `Último turno de selección disponible para ${side === 'BLUE' ? 'Azul' : 'Rojo'}: cierra el rol sin ventana de aplazamiento.`;
   } else if (hasConsecutiveTurn) {
-    reason = `Turnos consecutivos sin picks/bans rivales en medio: no existe riesgo de perderlo si invertís el orden de estos dos picks.`;
+    const partner = c.principalVariation.find((v, i) => i > 0 && v.action.kind === 'PICK' && v.action.side === side);
+    reason = partner
+      ? `Doble pick (${c.championName} + ${partner.championName}, línea principal): el rival no puede intervenir entre ambos, así que el combo se asegura sin riesgo de robo; el costo es que el rival responde a los dos revelados a la vez${hasLaterResponseSlot ? ', con picks posteriores a su favor' : ''}.`
+      : `Turnos consecutivos sin picks/bans rivales en medio: no hay riesgo de perderlo si invertís el orden de estos dos picks.`;
+  } else if (oppPicksRemaining > 0 && draft.bluePicks.concat(draft.redPicks).every(p => !p.championId) && c.action.side === 'BLUE') {
+    reason = `Primer pick de la partida: el rival responde con tu elección ya visible. ${earlyRevealCost >= 1 ? `Costo de revelarlo temprano: expone a ${exposure.worstCounterId ? championName(exposure.worstCounterId, roster) : 'counters abiertos'}. ` : ''}Criterio estructural (flexibilidad y robustez en blind), sin datos de meta.`;
   } else if (timing === 'ASEGURAR_AHORA') {
     reason = `Conviene asegurar ahora: hay ${oppPicksBeforeNext} pick(s) y ${oppBansBeforeNext} ban(s) rivales antes de tu siguiente turno${bestSubstituteName ? `, y caerías ${fmt(substituteDrop)} pts hacia ${bestSubstituteName}` : ''}.`;
   } else if (timing === 'APLAZAR_SI_CONVIENE') {
@@ -445,7 +452,12 @@ function explain(
     if (worst) cons.push(`Mejor respuesta rival: ${worst.championName} → ${fmt(worst.valueForUs)}`);
   } else {
     const bc = banContext(ctx, draft, a.side, a.championId, roster);
-    main = bc.role
+    // Una interacción mecánica posible (contextualDetail) no basta: hace falta una pérdida medida de opciones rivales.
+    const concrete = (bc.role !== undefined && bc.drop >= 3) || bc.denial >= 0.5;
+    c.banKind = concrete ? 'CONCRETA' : 'PREVENTIVA_INCIERTA';
+    main = !concrete
+      ? 'Ban preventivo de impacto incierto: no hay una amenaza ni una sinergia concreta que este ban remueva en el estado actual.'
+      : bc.role
       ? `Quita al rival su mejor opción para ${bc.role}${bc.replacement ? `; el reemplazo (${championName(bc.replacement, roster)}) rinde ${fmt(bc.drop)} puntos menos` : ''}.`
       : bc.denial >= 0.2
         ? `Reduce lo que el rival puede conseguir con el orden de picks restante (−${fmt(bc.denial)} de potencial).`
@@ -848,7 +860,7 @@ function buildOutcomes(
     for (let i = 0; i < reliableLead.length;) {
       let j = i + 1;
       while (j < reliableLead.length && Math.abs(reliableLead[j].searchValue - reliableLead[i].searchValue) < 0.01) j++;
-      tied.push(...reliableLead.slice(i, j).sort((x, y) => tieRank(x) - tieRank(y) || y.immediateValue - x.immediateValue));
+      tied.push(...reliableLead.slice(i, j).sort((x, y) => tieRank(x) - tieRank(y) || y.immediateValue - x.immediateValue || structuralPriority(y.action.championId) - structuralPriority(x.action.championId) || x.championName.localeCompare(y.championName)));
       i = j;
     }
     const ordered = [...tied, ...lead.filter(o => !isReliableRole(o)), ...rest];
@@ -861,6 +873,7 @@ function buildOutcomes(
   const riskFromBest = riskFrom(best);
   const riskFromSecond = riskFrom(second);
   outs.forEach(o => {
+    if (o.action.kind === 'BAN') o.structuralPriority = structuralPriority(o.action.championId);
     // riesgo de perderlo si elegimos otra opción: usamos la respuesta modelada a la mejor
     // (o a la segunda, cuando el candidato es el mejor).
     o.lossRiskIfWaiting = Math.round((o === best ? riskFromSecond(o.action.championId) : riskFromBest(o.action.championId)) * 100) / 100;
@@ -1069,9 +1082,14 @@ export function compareCandidates(
   if (compared.length >= 2) {
     const [a, b] = compared;
     const gap = a.searchValue - b.searchValue;
+    const tag = (c: CandidateOutcome) => (c.action.kind === 'PICK' && c.action.role ? `${c.championName} (${c.action.role}${c.roleStanding && c.roleStanding !== 'ESTABLECIDO' ? ', ' + (c.roleStanding === 'FLEX_VIABLE' ? 'flex viable' : c.roleStanding === 'SITUACIONAL' ? 'rol situacional' : c.roleStanding === 'EXPERIMENTAL' ? 'rol experimental' : 'rol incompatible') : ''})` : c.championName);
+    const noInfo = report.uninformedBoard || state0NoPicks(report);
     verdict = gap < EQUIVALENCE_EPS
-      ? `${a.championName} y ${b.championName} son equivalentes dentro del alcance buscado (diferencia ${fmt(gap)}).`
-      : `${a.championName} supera a ${b.championName} por ${fmt(gap)} puntos de valor robusto.`;
+      ? `El motor no distingue entre ${tag(a)} y ${tag(b)} (diferencia ${fmt(gap)})${noInfo ? ': no hay información suficiente en el tablero para separarlos, y eso no significa que sean equivalentes en la práctica' : ''}.`
+      : `${tag(a)} supera a ${tag(b)} por ${fmt(gap)} puntos de valor robusto.`;
+    if (gap < EQUIVALENCE_EPS) {
+      differences.push(`Diferencias estructurales (no estadísticas de meta): ${compared.map(c => `${c.championName} roles plausibles ${getChampionRoleProfile(c.action.championId).plausibleRoles.join('/')}, prioridad estructural ${structuralPriority(c.action.championId)}`).join(' · ')}.`);
+    }
     differences.push(`Valor inmediato: ${compared.map(c => `${c.championName} ${fmt(c.immediateValue)}`).join(' · ')}.`);
     differences.push(`Valor robusto (peor respuesta rival plausible): ${compared.map(c => `${c.championName} ${fmt(c.searchValue)}`).join(' · ')}.`);
     differences.push(`Valor esperado según el modelo rival: ${compared.map(c => `${c.championName} ${fmt(c.expectedValue)}`).join(' · ')}.`);
@@ -1085,6 +1103,10 @@ export function compareCandidates(
     verdict = `Solo ${compared[0].championName} es legal en este estado.`;
   }
   return { report, compared, verdict, differences };
+}
+
+function state0NoPicks(report: DecisionReport): boolean {
+  return report.state.sides.BLUE.picks.length + report.state.sides.RED.picks.length === 0;
 }
 
 /* ───────────────────────── Contrafactual ───────────────────────── */

@@ -14,3 +14,4 @@ export {
   analyzeCounterfactual,
   type RecommendParams,
 } from './decisionEngine';
+export { buildTacticalView, type TacticalView, type TacticalAlternative } from './tacticalView';

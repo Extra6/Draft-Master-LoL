@@ -31,6 +31,7 @@ import {
   StrategicReasoningSummary,
   DecisionTraceability,
 } from '../types/draftEvidence';
+import { WIN_CONDITION_LABELS_ES } from './strategicStateEngine';
 import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
 import {
   getChampionRoleProfile,
@@ -1285,43 +1286,56 @@ export function generateDraftLearningSummaryDeterministic(
       ? blueComp.compositionValue
       : redComp.compositionValue;
 
+  // Lectura ejecutiva: estructura lograda, ejecutabilidad real, vulnerabilidades decisivas, decisiones y aprendizaje.
+  const readTeam = (comp: typeof blueComp) => {
+    const plans = comp.detailedPlans || [];
+    const primary = plans.find(pl => pl.winCondition === comp.primaryWinCondition) || [...plans].sort((x, y) => y.score - x.score)[0];
+    const label = primary ? WIN_CONDITION_LABELS_ES[primary.winCondition] || primary.winCondition : 'sin plan definido';
+    const executable = Boolean(primary?.realizable);
+    const gaps = (primary?.limitations || []).slice(0, 2);
+    const realizableLabels = plans.filter(pl => pl.realizable).map(pl => WIN_CONDITION_LABELS_ES[pl.winCondition] || pl.winCondition);
+    return { primary, label, executable, gaps, realizableLabels };
+  };
+  const bt = readTeam(blueComp);
+  const rt = readTeam(redComp);
+  const mine = playerSide === 'BLUE' ? bt : rt;
+  const theirs = playerSide === 'BLUE' ? rt : bt;
+  const describe = (t: ReturnType<typeof readTeam>) =>
+    t.executable
+      ? `${t.label}: ejecutable con las herramientas presentes${t.realizableLabels.length > 1 ? ` (también: ${t.realizableLabels.filter(l => l !== t.label).slice(0, 2).join(', ')})` : ''}.`
+      : `${t.label}: incompleta, no está respaldada${t.gaps.length ? ` — ${t.gaps.join('; ')}` : ''}.`;
+  // Solo se acredita lo que tenía respaldo del propio análisis de ese turno (insight del turno), nunca por el resultado final.
+  const wellDone = userDecisions
+    .filter(d => typeof d.score === 'number' && d.score >= 75 && d.insight?.keyReason)
+    .slice(0, 2)
+    .map(d => `${d.type === 'BAN' ? 'Ban' : 'Pick'} ${d.championId}: ${sanitizeCompetitiveProse(d.insight!.keyReason!)}`);
+  const strengths = mine.executable ? [`Plan ejecutable: ${mine.label}.`] : [];
+  const credit = [...strengths, ...wellDone].slice(0, 4);
+  const vulnerabilities = [
+    ...(!mine.executable ? [`El plan principal (${mine.label}) no está respaldado${mine.gaps.length ? `: ${mine.gaps.join('; ')}` : ''}.`] : []),
+    ...((playerSide === 'BLUE' ? blueComp : redComp).strategicDisadvantages || []).filter(x => /Tensión|Falta|Sin |[áéíóúñ]/.test(x)).slice(0, 1),
+  ];
+  const mistakes = (biggestMistake ? [biggestMistake.whatWentWrong] : []).concat(vulnerabilities).slice(0, 3);
   return {
     overallDraftValue: avgUserScore,
-    whatYouDidWell: [
-      ...(playerSide === 'BLUE' ? blueComp.strategicAdvantages : redComp.strategicAdvantages).slice(0, 2),
-      `Ejecución de ${userDecisions.length} decisión(es) propia(s) evaluadas estrictamente en su ventana temporal.`,
-    ]
-      .slice(0, 4)
-      .map(s => sanitizeCompetitiveProse(s)),
-    keyMistakes: (biggestMistake
-      ? [biggestMistake.whatWentWrong]
-      : (playerSide === 'BLUE' ? blueComp.strategicDisadvantages : redComp.strategicDisadvantages).slice(0, 2)
-    ).map(s => sanitizeCompetitiveProse(s)),
-    draftEvolution: `El usuario ejecutó ${userDecisions.length} turno(s) clave (${userDecisions.map(u => `${u.type} ${u.championId}`).join(', ')}) moldeando la estructura sin atribuir jugadas automáticas o previas.`,
-    compositionEvolution: `Azul (${blueComp.primaryWinCondition}, ${blueComp.compositionValue}/100) frente a Rojo (${redComp.primaryWinCondition}, ${redComp.compositionValue}/100).`,
-    winConditions: {
-      blue: `${blueComp.primaryWinCondition}: ${blueComp.strategicAdvantages[0] || 'ejecutar alrededor de objetivos neutrales.'}`,
-      red: `${redComp.primaryWinCondition}: ${redComp.strategicAdvantages[0] || 'presionar según sus picos de poder.'}`,
-    },
+    whatYouDidWell: credit.length ? credit : ['Ninguna decisión tuvo respaldo suficiente en su turno como para destacarla.'],
+    keyMistakes: mistakes.length ? mistakes : ['No se identificó un error estratégico atribuible con la información disponible en cada turno.'],
+    draftEvolution: `Decisiones del usuario: ${userDecisions.map(u => `${u.type === 'BAN' ? 'ban' : 'pick'} ${u.championId}`).join(', ')}.`,
+    compositionEvolution: `Azul: ${describe(bt)} Rojo: ${describe(rt)}`,
+    winConditions: { blue: describe(bt), red: describe(rt) },
     keyDecisions: userDecisions
       .slice(0, 5)
-      .map(
-        u =>
-          `${u.type} de ${u.championId}${u.role ? ` (${u.role})` : ''} en Turno ${u.turnIndex + 1}${typeof u.score === 'number' ? ` (${u.score}/100)` : ''}`
-      ),
-    nextFocus: [
-      'Verificar condiciones previas reales antes de comprometer una condición de victoria.',
-      'Justificar cada bloqueo con amenazas directas o sinergias observables en ese turno exacto.',
-    ],
-    strongestDecision,
+      .map(u => `${u.type === 'BAN' ? 'Ban' : 'Pick'} ${u.championId}${u.role ? ` (${u.role})` : ''}, turno ${u.turnIndex + 1}${typeof u.score === 'number' ? ` — ${u.score}/100` : ''}`),
+    nextFocus: mine.executable
+      ? [`Asegurar que el rival no pueda desarmar ${mine.label}: revisá sus respuestas (${theirs.label}).`]
+      : [`Antes de apostar por ${mine.label}, verificá que estén las herramientas: ${mine.gaps[0] || 'faltan piezas confirmadas'}.`],
+    strongestDecision: strongestDecision && typeof bestUserAction?.score === 'number' && bestUserAction.score >= 75 ? strongestDecision : null,
     biggestMistake,
     userBansFeedback,
-    recurringPattern:
-      avgUserScore >= 75
-        ? 'Lectura táctica consistente orientada a cohesión estructural y respeto de ventanas de turno.'
-        : 'Margen de mejora al ponderar alternativas comparativas frente a la presión de línea y el 5v5.',
-    keyLesson:
-      'Cada decisión debe responder estrictamente al tablero visible en su turno exacto, separando sinergia mecánica aislada del valor estructural de la composición.',
+    recurringPattern: 'Una sola partida: no hay patrón recurrente que afirmar.',
+    keyLesson: mine.executable
+      ? `Tu composición tiene un plan ejecutable (${mine.label}); el rival responde con ${theirs.label}${theirs.executable ? '' : ', que no está respaldada'}.`
+      : `El plan principal (${mine.label}) no estaba respaldado por la composición final${mine.gaps[0] ? `: ${mine.gaps[0]}` : ''}.`,
   };
 }
 

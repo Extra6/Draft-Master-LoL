@@ -203,6 +203,10 @@ export interface CandidateOutcome {
   turnOrder?: TurnOrderAnalysis;
   /** Impacto de ambigüedad flex o cierre de rol frente a las respuestas rivales. */
   flexImpact?: string;
+  /** Solo bans: 'CONCRETA' si remueve una amenaza/sinergia medible; 'PREVENTIVA_INCIERTA' si el efecto no es medible en este estado. */
+  banKind?: 'CONCRETA' | 'PREVENTIVA_INCIERTA';
+  /** Prioridad estructural 0-100 (criterio de diseño, no estadística de meta). Usada solo para desempatar/orientar. */
+  structuralPriority?: number;
   principalVariation: { action: DecisionAction; championName: string }[];
   rivalResponses: RivalReplyLine[];
   marginal: MarginalImpact;

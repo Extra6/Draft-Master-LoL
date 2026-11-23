@@ -146,7 +146,13 @@ try {
   };
 
   const text = () => ev(`document.body.innerText`);
-  const dcText = () => ev(`document.querySelector('#decision-center')?.innerText || ''`);
+  // Texto completo del Decision Center: abre los niveles expandibles (detalle estratégico y evidencia técnica) antes de leer.
+  const dcTextClosed = () => ev(`document.querySelector('#decision-center')?.innerText || ''`);
+  const dcText = async () => {
+    await ev(`document.querySelectorAll('#decision-center details').forEach(d => { d.open = true; })`);
+    await sleep(60);
+    return dcTextClosed();
+  };
   const analyze = async (label = '') => {
     const r1 = await click(`[...document.querySelectorAll('#decision-center button')].find(b=>/^\\s*Rápido\\s*$/i.test(b.textContent))`);
     await sleep(120);
@@ -198,7 +204,7 @@ try {
   t = await compareTwo('Vi', 'Jarvan IV');
   step(
     '05. Comparador directo muestra veredicto, valor robusto y valor inmediato',
-    /(supera a|son equivalentes)/i.test(t) && /Valor inmediato:/i.test(t) && /Valor robusto/i.test(t)
+    /(supera a|no distingue)/i.test(t) && /Valor inmediato:/i.test(t) && /Valor robusto/i.test(t)
   );
   await shot('03_comparador');
 
@@ -264,25 +270,26 @@ try {
   const redCardText = await ev(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.innerText || ''`);
   await click(slotExpr('BLUE', 'TOP'));
   await analyze('s3_hidden_roles');
-  await click(`[...document.querySelectorAll('#decision-center details summary')].find(s=>/Información conocida/i.test(s.textContent))`);
-  await sleep(250);
+  await ev(`document.querySelectorAll('#decision-center details').forEach(d => { d.open = false; })`);
+  await sleep(80);
+  const tUnknownClosed = await dcTextClosed();
   const tUnknown = await dcText();
-  const hasSixParts =
-    /2\. Alternativas competitivas/i.test(tUnknown) &&
-    /3\. Motivo estratégico/i.test(tUnknown) &&
-    /4\. Riesgos y tradeoffs/i.test(tUnknown) &&
-    /5\. Respuesta rival probable/i.test(tUnknown) &&
-    /6\. Consecuencias futuras/i.test(tUnknown) &&
-    /Orden de turno:/i.test(tUnknown);
+  const hasTiers =
+    /RECOMENDACIÓN|BANEAR/.test(tUnknownClosed) &&
+    /Riesgo/.test(tUnknownClosed) &&
+    !/Valores y búsqueda|Trazabilidad del motor/.test(tUnknownClosed) &&
+    /Detalle estratégico/i.test(tUnknown) &&
+    /Evidencia técnica/i.test(tUnknown) &&
+    /Costo de reservar|orden de turnos/i.test(tUnknown);
   const hasRivalFlexBranch = /Rama flex/i.test(tUnknown);
   step(
     '09. Rol desconocido (?): tarjeta marca SIN CONFIRMAR y el Decision Center lo refleja como información desconocida',
     toggleOk && /SIN CONFIRMAR/i.test(redCardText) && /rol sin confirmar/i.test(tUnknown)
   );
   step(
-    '09b. Decision Center muestra arquitectura compacta de 6 bloques, orden de turno y Rama flex',
-    hasSixParts && hasRivalFlexBranch,
-    `6partes=${hasSixParts}, ramaFlex=${hasRivalFlexBranch}`
+    '09b. Decision Center: vista táctica visible, detalle estratégico y evidencia técnica colapsados por defecto; orden de turno y Rama flex disponibles',
+    hasTiers && hasRivalFlexBranch,
+    `niveles=${hasTiers}, ramaFlex=${hasRivalFlexBranch}`
   );
   await shot('06_roles_desconocidos');
 
@@ -365,12 +372,10 @@ try {
 
   const banBlueOk = await click(`[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>28&&r.width<64&&r.height>28&&r.height<64&&r.y<150&&r.x>360&&r.x<700})[0]`);
   const tBan = await analyze('s12_ban');
-  await click(`[...document.querySelectorAll('#decision-center details summary')].find(s=>/Evidencia/i.test(s.textContent))`);
-  await sleep(200);
   const tBanEv = await dcText();
   step(
     '12a. Análisis en turno de BAN evalúa denegación y sustitutos rivales',
-    /Ban\s*·/i.test(tBan) && /Efecto del ban en el potencial restante/i.test(tBanEv) && /Orden de turno:/i.test(tBanEv)
+    /BANEAR/.test(tBan) && /Efecto del ban en el potencial restante/i.test(tBanEv) && /Costo de reservar|orden de turnos/i.test(tBanEv)
   );
   await pickChamp('Zed');
   await sleep(300);

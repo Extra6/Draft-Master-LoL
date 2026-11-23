@@ -441,6 +441,30 @@ function staticScore(id: string, role: Role, tags: string[]): number | null {
   return 0.78 * roleBase + 0.22 * prio;
 }
 
+/**
+ * Prioridad estructural (0-100) de un campeón: centralidad de su mejor rol, prioridad de línea y versatilidad (roles plausibles).
+ * Es un criterio de diseño del motor, NO una estadística competitiva: sirve para ordenar de forma honesta y no alfabética
+ * cuando el estado no permite distinguir por valor (p. ej. primer ban sin información).
+ */
+const structuralPriorityCache = new Map<string, number>();
+export function structuralPriority(champId: string): number {
+  const hitSP = structuralPriorityCache.get(champId);
+  if (hitSP !== undefined) return hitSP;
+  const prof = getChampionRoleProfile(champId);
+  const lp = getChampionLaneProfile(champId);
+  const prio = PRIORITY_SCORE[lp?.lanePriority || 'MEDIUM'] ?? 50;
+  let best = 0;
+  for (const r of prof.plausibleRoles) {
+    const a = getRoleViabilityAssessment(champId, r, []);
+    if (a.tier === 'NON_VIABLE') continue;
+    best = Math.max(best, staticScore(champId, r, []) ?? 0);
+  }
+  const versatility = Math.min(3, Math.max(0, prof.plausibleRoles.length - 1)) * 2;
+  const sp = Math.round((0.6 * best + 0.25 * prio + versatility) * 10) / 10;
+  structuralPriorityCache.set(champId, sp);
+  return sp;
+}
+
 function staticRank(_ctx: EvalContext | undefined, role: Role): { id: string; s: number }[] {
   const hit = staticRankCache.get(role);
   if (hit) return hit;

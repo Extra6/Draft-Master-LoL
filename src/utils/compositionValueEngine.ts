@@ -503,9 +503,12 @@ export class CompositionLedger {
 // PARTICIPANT ANALYSIS HELPERS
 // -----------------------------------------------------------------------------
 
+/** Rol efectivo para las reglas: un pick con rol sin confirmar NO tiene rol (solo capacidades), para no filtrar información oculta. */
+export type ParticipantRole = Role | 'UNKNOWN';
+
 export interface EvaluatedParticipant {
   championId: string;
-  role: Role;
+  role: ParticipantRole;
   roleConfirmed: boolean;
   cap: ChampionCapabilities;
   prof: ChampionLaneProfile;
@@ -523,7 +526,7 @@ export function evaluateParticipants(team: TeamCompositionParticipant[]): Evalua
 
     return {
       championId: p.championId,
-      role: p.role,
+      role: p.roleConfirmed === false ? 'UNKNOWN' : p.role,
       roleConfirmed: p.roleConfirmed !== false,
       cap,
       prof,
@@ -2000,6 +2003,7 @@ export function evaluateRoleAndResourceEconomy(allySquad: EvaluatedParticipant[]
 
   for (const p of allySquad) {
     const prof = getChampionRoleProfile(p.championId);
+    if (p.role === 'UNKNOWN') continue; // rol sin confirmar: no hay asignación que evaluar
     const isStandard = prof.plausibleRoles.includes(p.role);
     if (isStandard) continue;
 
@@ -2635,7 +2639,16 @@ export function identifyTeamWinConditions(
     }
     protectScore = Math.max(10, Math.min(95, protectScore));
   }
-  const protectRealizable = protectScore >= 60 && hypercarries.length > 0 && hasProtectFrontline &&
+  // Tensión protección/iniciación: una pieza que debe iniciar no está proteccionando a la vez. Un plan de "proteger al
+  // hipercarry" con ≥2 iniciadores/divers comprometidos y ≤1 pieza de peel dedicada es contradictorio, no ejecutable.
+  const committedInitiators = allySquad.filter(a =>
+    !hypercarries.includes(a) &&
+    (a.cap.offensive.hasAOEInitiation || (a.cap.isMelee && (a.cap.mobility.dashIntensity === 'HIGH' || a.cap.mobility.hasBlinks) && !a.cap.utility.inflatedResistancesTank))
+  );
+  const dedicatedPeelers = peelers.filter(pe => !committedInitiators.includes(pe));
+  const protectInitiationConflict = hypercarries.length > 0 && committedInitiators.length >= 2 && dedicatedPeelers.length <= 1;
+  if (protectInitiationConflict) protectScore = Math.min(protectScore, 45);
+  const protectRealizable = !protectInitiationConflict && protectScore >= 60 && hypercarries.length > 0 && hasProtectFrontline &&
     (protectionCoverage !== null ? protectionCoverage >= 0.5 : peelers.length >= 2);
 
   if (protectRealizable && hasEnchanter && womboScore > 0) {
@@ -2689,7 +2702,8 @@ export function identifyTeamWinConditions(
     limitations: [
       ...(hypercarries.length === 0 ? ['No existe hipercarry a distancia confirmado'] : []),
       ...(peelers.length < 2 ? ['Capas de pelado insuficientes (<2)'] : []),
-      ...(!hasProtectFrontline ? ['Falta ancla frontal que absorba la primera oleada'] : [])
+      ...(!hasProtectFrontline ? ['Falta ancla frontal que absorba la primera oleada'] : []),
+      ...(protectInitiationConflict ? [`Contradicción interna: ${committedInitiators.map(c => c.championId).join(', ')} deben iniciar y no pueden proteger a la vez; solo ${dedicatedPeelers.length} pieza(s) de peel dedicada(s)`] : [])
     ],
     counterEvidence: enemyFlankers.map(f => `${f.championId} aporta flanqueo/acceso de alta movilidad sobre la retaguardia`),
     counterplay: ['Flanqueo multi-ángulo para sobrepasar la línea frontal', 'Daño de hostigamiento de largo alcance', 'Asesinos con invulnerabilidad'],
@@ -3164,8 +3178,8 @@ export function evaluateWinConditionSystem(
       : evaluateParticipants(enemyInput as TeamCompositionParticipant[]);
 
   const plans = identifyTeamWinConditions(
-    allySquad.map(a => ({ championId: a.championId, role: a.role, roleConfirmed: a.roleConfirmed })),
-    enemySquad.map(e => ({ championId: e.championId, role: e.role, roleConfirmed: e.roleConfirmed }))
+    allySquad.map(a => ({ championId: a.championId, role: a.role as Role, roleConfirmed: a.roleConfirmed })),
+    enemySquad.map(e => ({ championId: e.championId, role: e.role as Role, roleConfirmed: e.roleConfirmed }))
   );
 
   const synergies: SystemicLedgerDelta[] = [];
@@ -3572,7 +3586,7 @@ export function deriveEffectiveLanePriority(
   const cdPenalty = p.prof?.cooldownDependence === 'VERY_HIGH' ? 0.35 : 0;
   let derived = 0.55 * basePrio + 0.35 * wave + 0.1 * ratingToLevel(p.prof?.earlyPower) - manaPenalty - cdPenalty;
 
-  if (enemyOpp && p.roleConfirmed && enemyOpp.roleConfirmed && p.role !== 'JUNGLE') {
+  if (enemyOpp && p.roleConfirmed && enemyOpp.roleConfirmed && p.role !== 'JUNGLE' && p.role !== 'UNKNOWN' && enemyOpp.role !== 'UNKNOWN') {
     const laneRes = calculateLaneValue({
       ally: { championId: p.championId, role: p.role },
       opponent: { championId: enemyOpp.championId, role: enemyOpp.role },
@@ -3621,14 +3635,14 @@ export function analyzeJungleLaneDependencies(
   const lanePriorities: Partial<Record<Role, number>> = {};
   const strongPrioLanes: Role[] = [];
   for (const a of allySquad) {
-    if (a.role === 'JUNGLE') continue;
+    if (a.role === 'JUNGLE' || a.role === 'UNKNOWN') continue;
     const opp = enemySquad.find(e => e.role === a.role && e.roleConfirmed);
     const prio = deriveEffectiveLanePriority(a, opp, a.role === 'ADC' ? allySup : undefined, a.role === 'ADC' ? enemySup : undefined);
     lanePriorities[a.role] = Math.round(prio * 100) / 100;
     if (prio >= 2.65) strongPrioLanes.push(a.role);
   }
 
-  const laners = allySquad.filter(a => a.role !== 'JUNGLE');
+  const laners = allySquad.filter(a => a.role !== 'JUNGLE' && a.role !== 'UNKNOWN');
   const setupCCLanes = laners.filter(
     a =>
       a.cap.crowdControl.hasPointAndClickCC ||

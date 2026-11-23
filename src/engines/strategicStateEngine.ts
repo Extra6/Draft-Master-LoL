@@ -43,7 +43,7 @@ import { evaluateAllMechanicalInteractions } from '../utils/mechanicalInteractio
 import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
 import { isGeneralizedSplitPusher, isPeelerChampion } from '../utils/relationshipEngine';
 
-const WIN_CONDITION_LABELS_ES: Record<WinConditionType, string> = {
+export const WIN_CONDITION_LABELS_ES: Record<WinConditionType, string> = {
   FRONT_TO_BACK_TEAMFIGHT: 'Pelea Frontal (Front-to-Back)',
   DIVE_ASSASSINATION: 'Dive y Acceso a Retaguardia',
   ANTI_DIVE_PEEL: 'Anti-Dive y Pelado Defensivo',
@@ -81,7 +81,10 @@ function resolveChampionObj(idOrName: string, roster?: Champion[]): Champion {
 interface HydratedSlot {
   championId: string;
   championName: string;
-  role: Role;
+  /** 'UNKNOWN' cuando el rol no está confirmado: no se usa como información conocida. */
+  role: Role | 'UNKNOWN';
+  /** Rol declarado en el slot (no confirmado); solo para mostrar posibilidades, nunca como dato. */
+  slotRole?: Role;
   roleConfirmed: boolean;
   cap: ChampionCapabilities;
   prof: ChampionLaneProfile;
@@ -98,7 +101,8 @@ function hydrateTeam(
       return {
         championId: obj.id,
         championName: obj.name || obj.id,
-        role: p.role,
+        role: p.roleConfirmed === false ? 'UNKNOWN' : p.role,
+        slotRole: p.role,
         roleConfirmed: p.roleConfirmed !== false,
         cap: getChampionCapabilities(obj.id),
         prof: getChampionLaneProfile(obj.id),
@@ -923,7 +927,12 @@ export function computeTeamStrategicState(params: {
     side,
     knownCount: allySquad.length,
     openRoles,
-    confirmedPicksSummary: allySquad.map(a => `${a.championName} (${a.role})`),
+    // Solo los roles confirmados se muestran como dato; un pick sin confirmar lista sus roles POSIBLES, no uno inferido.
+    confirmedPicksSummary: allySquad.map(a =>
+      a.roleConfirmed
+        ? `${a.championName} (${a.role})`
+        : `${a.championName} (rol sin confirmar${getChampionRoleProfile(a.championId).plausibleRoles.length ? `; posibles: ${getChampionRoleProfile(a.championId).plausibleRoles.join('/')}` : ''})`
+    ),
     unconfirmedEnemyRoles: enemySquad.filter(e => !e.roleConfirmed).map(e => e.championName),
     identity,
     tempo,
