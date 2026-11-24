@@ -478,16 +478,25 @@ function staticRank(_ctx: EvalContext | undefined, role: Role): { id: string; s:
   return list;
 }
 
+const viableRolePoolCache = new Map<Role, Champion[]>();
+function viableRolePool(role: Role): Champion[] {
+  const hit = viableRolePoolCache.get(role);
+  if (hit) return hit;
+  const out = OFFICIAL_173_CHAMPIONS.filter(c => {
+    const tier = getRoleViabilityAssessment(c.id, role, c.tags).tier;
+    return tier !== 'NON_VIABLE' && tier !== 'OFF_META_PLAYABLE' && tier !== 'STRUCTURALLY_COSTLY';
+  });
+  viableRolePoolCache.set(role, out);
+  return out;
+}
+
 function counterRank(role: Role, oppId: string, allyPartner?: string, oppPartner?: string): { id: string; lane: number }[] {
   const k = `${role}|${norm(oppId)}|${norm(allyPartner)}|${norm(oppPartner)}`;
   const hit = counterCache.get(k);
   if (hit) return hit;
   const list: { id: string; lane: number }[] = [];
-  for (const c of OFFICIAL_173_CHAMPIONS) {
+  for (const c of viableRolePool(role)) {
     if (norm(c.id) === norm(oppId)) continue;
-    // Un "counter" de línea en un rol fuera de meta no está respaldado: el valor de línea no modela su viabilidad.
-    const tier = getRoleViabilityAssessment(c.id, role, c.tags).tier;
-    if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
     list.push({ id: c.id, lane: laneValueCached(c.id, role, oppId, allyPartner, oppPartner) });
   }
   list.sort((a, b) => b.lane - a.lane || a.id.localeCompare(b.id));
@@ -789,7 +798,7 @@ export function contextualFitScore(
       (a.cap.attackProfile?.teamfightRange ?? a.cap.attackRange) >= 500 &&
       (a.cap.offensive.isAutoAttackReliant ||
         a.cap.offensive.isOnHitHypercarry ||
-        (a.p.role === 'ADC' && a.cap.damageProfile.primaryStyle === 'PHYSICAL'))
+        (a.p.roleConfirmed !== false && a.p.role === 'ADC' && a.cap.damageProfile.primaryStyle === 'PHYSICAL'))
   );
   const hasHypercarry = allyCaps.some(a => !isMeleeTfOf(a.p.championId, a.cap) && (a.cap.offensive.isOnHitHypercarry || (a.cap.offensive.isAutoAttackReliant && a.prof?.latePower === 'VERY_HIGH')));
 
@@ -854,7 +863,7 @@ export function contextualFitScore(
 
   // 2. Sinergias de win condition y contradicciones entre identidades
   const allyWomboSetups = allyCaps.filter(a => a.cap.offensive.hasAOEInitiation && (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasSuppression)).length;
-  const allySplitPushers = allyCaps.filter(a => (a.p.role === 'TOP' || a.p.role === 'MID') && isGeneralizedSplitPusher(a.p.championId)).length;
+  const allySplitPushers = allyCaps.filter(a => a.p.roleConfirmed !== false && (a.p.role === 'TOP' || a.p.role === 'MID') && isGeneralizedSplitPusher(a.p.championId)).length;
   if (allyWomboSetups >= 2) {
     if (!candIsTank && (cap.crowdControl.hasKnockup || cap.offensive.isChanneledUlt || hasHardCcUlt(champId)) && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup)) {
       score += 16;
@@ -877,9 +886,9 @@ export function contextualFitScore(
     score -= 10;
   }
 
-  // 3. Dependencias Jungla–Línea (enfatizando MID + líneas adyacentes y setups de CC)
-  const allyJg = allyCaps.find(a => a.p.role === 'JUNGLE');
-  const allyLaners = allyCaps.filter(a => a.p.role !== 'JUNGLE');
+  // 3. Dependencias Jungla–Línea (enfatizando MID + líneas adyacentes y setups de CC, solo con rol confirmado)
+  const allyJg = allyCaps.find(a => a.p.roleConfirmed !== false && a.p.role === 'JUNGLE');
+  const allyLaners = allyCaps.filter(a => a.p.roleConfirmed !== false && a.p.role !== 'JUNGLE');
   const allyMid = allyLaners.find(a => a.p.role === 'MID');
   const midHasPrio = Boolean(allyMid && ratingToLevel(allyMid.prof?.lanePriority) >= 3);
   const lanePrioCount = allyLaners.filter(a => ratingToLevel(a.prof?.lanePriority) >= 3).length;
@@ -946,9 +955,9 @@ export function contextualFitScore(
   }
 
   if (role === 'SUPPORT') {
-    const allyAdc = allyCaps.find(a => a.p.role === 'ADC');
-    const enemyBotAdc = enemyCaps.find(e => e.p.role === 'ADC');
-    const enemyBotSup = enemyCaps.find(e => e.p.role === 'SUPPORT');
+    const allyAdc = allyCaps.find(a => a.p.roleConfirmed !== false && a.p.role === 'ADC');
+    const enemyBotAdc = enemyCaps.find(e => e.p.roleConfirmed !== false && e.p.role === 'ADC');
+    const enemyBotSup = enemyCaps.find(e => e.p.roleConfirmed !== false && e.p.role === 'SUPPORT');
     if (allyAdc && (ratingToLevel(allyAdc.prof?.allIn) >= 3 || ratingToLevel(allyAdc.prof?.earlyPower) >= 3)) {
       const oppBotFragileNoDisengage = Boolean(
         enemyBotAdc &&
@@ -1061,7 +1070,7 @@ export function shortlistFor(
     addPool(needPool(ctx, role, defNeed.id), 2);
   }
 
-  const allyCaps = ally.map(a => ({ id: a.championId, r: a.role, cap: getChampionCapabilities(a.championId), prof: getChampionLaneProfile(a.championId) }));
+  const allyCaps = ally.map(a => ({ id: a.championId, r: a.role, roleConfirmed: a.roleConfirmed !== false, cap: getChampionCapabilities(a.championId), prof: getChampionLaneProfile(a.championId) }));
   const enemyCaps = enemy.map(e => ({ id: e.championId, cap: getChampionCapabilities(e.championId) }));
 
   const hasTank = allyCaps.some(a => a.cap.utility.inflatedResistancesTank);
@@ -1112,7 +1121,7 @@ export function shortlistFor(
   if (!hasRangedDps && role === 'ADC') {
     addPool(contextPool(ctx, role, 'HYPERCARRY_DPS'), 5);
   }
-  if (role === 'JUNGLE' || allyCaps.some(a => a.r === 'JUNGLE')) {
+  if (role === 'JUNGLE' || allyCaps.some(a => a.roleConfirmed && a.r === 'JUNGLE')) {
     addPool(contextPool(ctx, role, 'CC_PRIO'), 3);
   }
   if (st.tempo.dominantWindow === 'LATE') {
@@ -1131,15 +1140,18 @@ export function shortlistFor(
 }
 
 /** Tabla de mejores opciones (ganancia rápida) por rol abierto de `side`, ordenada desc. */
-export function optionTable(ctx: EvalContext, draft: DraftState, side: Side): OptionEntry[] {
-  const k = `${draftKey(draft)}|${side}`;
+export function optionTable(ctx: EvalContext, draft: DraftState, side: Side, compact = false): OptionEntry[] {
+  const k = `${draftKey(draft)}|${side}|${compact ? 'c' : 'f'}`;
   const hit = ctx.tableCache.get(k);
   if (hit) return hit;
   const needs = urgentNeedsOf(draft, side, ctx.roster);
   const taken = takenSet(draft);
+  const sizes = compact
+    ? { statics: 5, counters: 3, perNeed: 2, perContext: 2 }
+    : { statics: 8, counters: 5, perNeed: 3, perContext: 3 };
   const entries: OptionEntry[] = [];
   for (const role of openRolesOf(draft, side)) {
-    for (const id of shortlistFor(ctx, draft, side, role, needs, taken)) {
+    for (const id of shortlistFor(ctx, draft, side, role, needs, taken, sizes)) {
       entries.push({ id, role, q: quickGain(draft, side, id, role, needs) });
     }
   }
@@ -1163,15 +1175,17 @@ export function simulatePotentials(
   draft: DraftState,
   exclude?: Set<string>
 ): Record<Side, number | null> {
-  const idx = nextTurn(draft)?.index ?? DRAFT_ORDER.length;
+  const nt = nextTurn(draft);
+  const idx = nt?.index ?? DRAFT_ORDER.length;
   if (idx >= DRAFT_ORDER.length) return { BLUE: null, RED: null };
 
   const normEx = exclude ? new Set([...exclude].map(norm)) : null;
+  const useCompact = !exclude && nt?.type === 'PICK';
 
   const evalSide = (side: Side): number | null => {
     const roles = openRolesOf(draft, side);
     if (!roles.length) return null;
-    const table = optionTable(ctx, draft, side);
+    const table = optionTable(ctx, draft, side, useCompact);
     let wSum = 0;
     let wTot = 0;
 
@@ -1585,7 +1599,7 @@ export function stateValue(ctx: EvalContext, draft: DraftState, perspective: Sid
   const pots = simulatePotentials(ctx, draft);
   const potP = pots[perspective];
   const potO = pots[other];
-  const f = (openRolesOf(draft, perspective).length + openRolesOf(draft, other).length) / 10;
+  const f = (Math.max(0, 5 - filledPicks(draft, perspective).length) + Math.max(0, 5 - filledPicks(draft, other).length)) / 10;
   const term = potP !== null && potO !== null ? POTENTIAL_WEIGHT * f * (potP - potO) : 0;
   // Evidencia mecánica: término único y acotado, aparte de línea/composición (no se duplica en Lane ni Composition).
   const mech = mechanicalAssessment(draft, perspective).net;

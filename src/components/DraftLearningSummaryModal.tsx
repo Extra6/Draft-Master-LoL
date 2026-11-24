@@ -40,9 +40,13 @@ export default function DraftLearningSummaryModal({
 }: DraftLearningSummaryModalProps) {
   if (!isOpen) return null;
 
-  const score = typeof summary?.overallDraftValue === "number" ? summary.overallDraftValue : 80;
+  const isSimulationOnly = summary?.sessionMode === "SIMULATION_ONLY";
+  const hasScore = !isSimulationOnly && typeof summary?.overallDraftValue === "number";
+  const score = hasScore ? summary!.overallDraftValue! : null;
   const scoreColor =
-    score >= 85
+    score === null
+      ? "text-lo-silver border-white/20 bg-white/5"
+      : score >= 85
       ? "text-emerald-400 border-emerald-500/40 bg-emerald-500/10"
       : score >= 70
       ? "text-lo-gold border-lo-gold/40 bg-lo-gold/10"
@@ -77,10 +81,20 @@ export default function DraftLearningSummaryModal({
               <div
                 className={`px-4 py-1.5 rounded-xl border flex items-center gap-2 font-mono text-xs font-bold tabular-nums ${scoreColor}`}
               >
-                <span className="text-[10px] tracking-wider uppercase opacity-80 whitespace-nowrap">
-                  Valor Global del Draft:
-                </span>
-                <span className="text-base font-black">{score}/100</span>
+                {hasScore && score !== null ? (
+                  <>
+                    <span className="text-[10px] tracking-wider uppercase opacity-80 whitespace-nowrap">
+                      {summary.sessionMode === "PARTIAL_USER"
+                        ? `Evaluación Parcial (${summary.userActionCount ?? 0}/${summary.expectedUserActionCount ?? 10}):`
+                        : "Valor Global del Draft:"}
+                    </span>
+                    <span className="text-base font-black">{score}/100</span>
+                  </>
+                ) : (
+                  <span className="text-[10px] tracking-wider uppercase whitespace-nowrap">
+                    {isSimulationOnly ? "Simulación sin puntaje personal" : "Sin puntaje evaluable"}
+                  </span>
+                )}
               </div>
             )}
             <button
@@ -108,6 +122,12 @@ export default function DraftLearningSummaryModal({
         {/* Content */}
         {!isLoading && summary && (
           <div className="space-y-6">
+            {summary.sessionNotice && (
+              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200 leading-relaxed font-sans">
+                {summary.sessionNotice}
+              </div>
+            )}
+
             {/* Key Takeaway Banner */}
             {summary.keyLesson && (
               <div className="p-5 rounded-2xl bg-gradient-to-r from-lo-gold/15 via-lo-gold/5 to-transparent border border-lo-gold/30 space-y-2">
@@ -140,7 +160,9 @@ export default function DraftLearningSummaryModal({
                   </ul>
                 ) : (
                   <p className="text-xs text-lo-silver/70 italic">
-                    Buenas selecciones individuales y mantenimiento de equilibrio de daño.
+                    {isSimulationOnly
+                      ? "Sin decisiones reales del usuario: no se atribuyen aciertos propios."
+                      : "Sin aciertos individuales destacados en los turnos del usuario."}
                   </p>
                 )}
               </div>
@@ -161,8 +183,10 @@ export default function DraftLearningSummaryModal({
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-xs text-emerald-400/80 italic font-mono">
-                    Ejecución limpia. No se detectaron errores críticos en la toma de decisiones.
+                  <p className="text-xs text-lo-silver/70 italic font-mono">
+                    {isSimulationOnly
+                      ? "Sin decisiones reales del usuario: no se atribuyen errores."
+                      : "Sin errores individuales críticos registrados en tus turnos."}
                   </p>
                 )}
               </div>
@@ -333,7 +357,7 @@ export default function DraftLearningSummaryModal({
 
             {/* Decision Log Mini-Timeline - STRICTLY USER DECISIONS */}
             {(() => {
-              const userHistory = history.filter(h => h.actor === 'USER' || (!h.actor && (h.type === 'PICK' || h.type === 'BAN')));
+              const userHistory = history.filter(h => h.actor === 'USER');
               if (userHistory.length === 0) return null;
               return (
                 <div className="space-y-2">

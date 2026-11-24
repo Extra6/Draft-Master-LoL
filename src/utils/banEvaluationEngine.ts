@@ -103,10 +103,17 @@ export function evaluateContextualBan(params: {
   const allyLockedAtTurn = (stateAtBanTime[myPicksKey] || []).filter(p => Boolean(p.championId));
   const enemyLockedAtTurn = (stateAtBanTime[enemyPicksKey] || []).filter(p => Boolean(p.championId));
 
-  // 2. Identify remaining unfilled enemy roles at turnIndex
-  const enemyLockedRoles = new Set<Role>(enemyLockedAtTurn.map(p => p.role).filter((r): r is Role => Boolean(r)));
+  // 2. Identify remaining unfilled/unconfirmed enemy roles at turnIndex
+  const enemyLockedRoles = new Set<Role>(
+    enemyLockedAtTurn
+      .filter(p => p.isAssigned !== false)
+      .map(p => p.role)
+      .filter((r): r is Role => Boolean(r))
+  );
   const ALL_ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
-  const enemyUnfilledRoles = ALL_ROLES.filter(r => !enemyLockedRoles.has(r));
+  const enemyUnfilledRoles = enemyLockedAtTurn.length >= 5
+    ? []
+    : ALL_ROLES.filter(r => !enemyLockedRoles.has(r));
 
   // 3. Mechanical Justification: Extract concrete toolkit threats removed
   const mechanicalTraits: string[] = [];
@@ -157,6 +164,10 @@ export function evaluateContextualBan(params: {
 
   // 4. Inspect concrete mechanical threats to locked allies & synergies with revealed enemies
   let directThreatReason: string | null = null;
+  let conditionalThreatCaveat: string | null = null;
+  const isUnconditionalDirectRel = (r: { intensity: number; isConditional?: boolean; strategicWeight?: string; directness?: string }) =>
+    !r.isConditional && r.strategicWeight !== 'LOW' && r.strategicWeight !== 'SITUATIONAL' && r.directness !== 'INDIRECT';
+
   if (bannedChamp && allyLockedAtTurn.length > 0) {
     for (const ally of allyLockedAtTurn) {
       if (!ally.championId) continue;
@@ -166,13 +177,23 @@ export function evaluateContextualBan(params: {
       if (!allyChamp) continue;
       const rels = evaluateAllMechanicalInteractions(bannedChamp, allyChamp, {
         relationshipType: 'ENEMY',
-        roleA: roleProf?.primaryRole,
-        roleB: ally.role || undefined
+        roleA: roleProf?.isFlex ? undefined : roleProf?.primaryRole,
+        roleB: ally.isAssigned !== false ? (ally.role || undefined) : undefined
       });
-      const highCounter = rels.find(r => r.advantagedChampId?.toLowerCase() === bannedChamp.id.toLowerCase() && r.intensity >= 3);
+      const highCounter = rels.find(
+        r => r.advantagedChampId?.toLowerCase() === bannedChamp.id.toLowerCase() && r.intensity >= 3 && isUnconditionalDirectRel(r)
+      );
       if (highCounter) {
         directThreatReason = `protege a ${allyChamp.name} frente a ${highCounter.interactionType.toLowerCase().replace(/_/g, ' ')} (${highCounter.sourceAbility || champName})`;
         break;
+      }
+      if (!conditionalThreatCaveat) {
+        const condCounter = rels.find(
+          r => r.advantagedChampId?.toLowerCase() === bannedChamp.id.toLowerCase() && r.intensity >= 3
+        );
+        if (condCounter) {
+          conditionalThreatCaveat = `interacción condicional/situacional con ${allyChamp.name} (${condCounter.sourceAbility || champName}), insuficiente por sí sola para confirmar amenaza directa`;
+        }
       }
     }
   }
@@ -186,7 +207,7 @@ export function evaluateContextualBan(params: {
       );
       if (!enemyChamp) continue;
       const allyRels = evaluateAllMechanicalInteractions(bannedChamp, enemyChamp, 'ALLY');
-      const strongCombo = allyRels.find(r => r.category === 'SYNERGY' && r.intensity >= 4);
+      const strongCombo = allyRels.find(r => r.category === 'SYNERGY' && r.intensity >= 4 && isUnconditionalDirectRel(r));
       if (strongCombo) {
         synergyDenialReason = `corta la sinergia directa con ${enemyChamp.name} ya revelado (${strongCombo.description.split(':')[0]})`;
         break;
@@ -272,8 +293,8 @@ export function evaluateContextualBan(params: {
       classification = 'LOW_EFFICIENCY';
       efficiency = 'LOW_IMPACT';
       impactLevel = 'LOW';
-      inferredMotivation = `Ban de baja eficiencia: ${champName} presenta prioridad competitiva limitada en apertura a ciegas mientras opciones de alto impacto como ${relevantAlternativeLeftOpen} siguen abiertas.`;
-      inferableAtBanTime = `Con cero picks revelados, no existe amenaza demostrada que justifique gastar una prohibición de apertura antes que negar picks prioritarios.`;
+      inferredMotivation = `Ban de baja eficiencia: ${champName} presenta prioridad estructural limitada en apertura a ciegas mientras opciones de mayor peso estructural como ${relevantAlternativeLeftOpen} siguen abiertas.`;
+      inferableAtBanTime = `Con cero picks revelados, no existe amenaza demostrada que justifique gastar una prohibición de apertura antes que negar picks con mayor impacto estructural.`;
     } else {
       classification = 'PREVENTIVE';
       efficiency = 'NEUTRAL';
@@ -308,10 +329,10 @@ export function evaluateContextualBan(params: {
       inferableAtBanTime = `Basado estrictamente en los campeones enemigos ya revelados, este bloqueo impide completar una combinación mecánica de alto impacto.`;
     } else if (targetsUnfilledRole && (isHighPriorityAnchor || isFlex)) {
       classification = 'PREVENTIVE';
-      efficiency = 'EFFICIENT';
-      impactLevel = 'HIGH';
-      inferredMotivation = `Ban preventivo de reducción de opciones en las líneas pendientes del rival (${enemyUnfilledRoles.join('/') || bannedRole}), reduciendo respuestas estables disponibles.`;
-      inferableAtBanTime = `Limita el pool competitivo disponible para los carriles aún sin cerrar del rival antes de la siguiente rotación.`;
+      efficiency = 'NEUTRAL';
+      impactLevel = 'MEDIUM';
+      inferredMotivation = `Ban preventivo especulativo de reducción de opciones hacia líneas abiertas/sin confirmar (${enemyUnfilledRoles.join('/') || bannedRole}): no remueve una amenaza ni sinergia confirmada en el tablero actual${conditionalThreatCaveat ? ` (${conditionalThreatCaveat})` : ''}.`;
+      inferableAtBanTime = `Limita opciones estructurales para posiciones pendientes del rival, sin evidencia confirmada de amenaza directa en los picks revelados.`;
     } else if (isComfortTarget) {
       classification = 'COMFORT_EXCLUSION';
       efficiency = 'NEUTRAL';

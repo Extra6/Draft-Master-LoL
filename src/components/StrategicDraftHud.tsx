@@ -27,6 +27,7 @@ export interface LivePickEvolutionRecord {
   champId: string;
   champName: string;
   role: Role;
+  roleConfirmed?: boolean;
   side: Side;
   turnLabel?: string;
   delta: CounterfactualImpact;
@@ -426,7 +427,7 @@ export default function StrategicDraftHud({
                       <Activity className="w-3.5 h-3.5 text-lo-gold" />
                       <span className="font-semibold text-lo-beige">
                         Último Pick ({lastEvolution.side === 'BLUE' ? 'Azul' : 'Rojo'}):{' '}
-                        {lastEvolution.champName} ({lastEvolution.role})
+                        {lastEvolution.champName} ({lastEvolution.roleConfirmed === false ? 'Rol sin confirmar' : lastEvolution.role})
                       </span>
                     </div>
                     <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums">

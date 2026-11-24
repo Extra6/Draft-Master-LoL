@@ -3190,9 +3190,11 @@ export function evaluateWinConditionSystem(
     return { plans, synergies, conflicts, missingExecutionTools };
   }
 
-  const openRoles = (['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as Role[]).filter(
-    r => !allySquad.some(a => a.role === r)
-  );
+  const openRoles = allySquad.length >= 5
+    ? []
+    : (['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as Role[]).filter(
+        r => !allySquad.some(a => a.roleConfirmed !== false && a.role === r)
+      );
   const isMeleeTf = (a: EvaluatedParticipant) =>
     a.cap.attackProfile ? a.cap.attackProfile.isMeleeTeamfight : a.cap.isMelee;
   const tankCount = allySquad.filter(a => a.cap.utility.inflatedResistancesTank).length;

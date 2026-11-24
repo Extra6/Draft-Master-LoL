@@ -29,15 +29,15 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
 
   const bluePicks = draft.bluePicks.filter(p => p.championId).map(p => ({
     champ: findChampion(p.championId)!,
-    role: (playerSide === 'BLUE' || isDraftComplete || p.isAssigned !== false) ? p.role : null,
-    isRoleHidden: playerSide !== 'BLUE' && !isDraftComplete && p.isAssigned === false,
+    role: p.isAssigned !== false ? p.role : null,
+    isRoleHidden: p.isAssigned === false,
     side: 'BLUE' as Side
   })).filter(p => p.champ);
 
   const redPicks = draft.redPicks.filter(p => p.championId).map(p => ({
     champ: findChampion(p.championId)!,
-    role: (playerSide === 'RED' || isDraftComplete || p.isAssigned !== false) ? p.role : null,
-    isRoleHidden: playerSide !== 'RED' && !isDraftComplete && p.isAssigned === false,
+    role: p.isAssigned !== false ? p.role : null,
+    isRoleHidden: p.isAssigned === false,
     side: 'RED' as Side
   })).filter(p => p.champ);
 

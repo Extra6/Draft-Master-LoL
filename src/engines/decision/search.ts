@@ -42,9 +42,9 @@ export const SEARCH_PRESETS: Record<SearchPresetId, SearchOptions> = {
   EQUILIBRADO: {
     maxDepth: 4,
     rootCandidates: 14,
-    beamWidth: [5, 4, 3],
-    rivalBreadth: [3, 3, 2],
-    evalBudget: 900,
+    beamWidth: [4, 4, 3],
+    rivalBreadth: [3, 2, 2],
+    evalBudget: 320,
     nodeBudget: 42000,
     timeLimitMs: 4500, // red de seguridad: los presupuestos de evaluaciones/nodos (deterministas) acotan el trabajo normal
     pruneMargin: 5.5,

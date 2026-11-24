@@ -118,7 +118,9 @@ function buildAlternatives(report: DecisionReport, best: CandidateOutcome) {
     o => o.action.championId.toLowerCase() !== best.action.championId.toLowerCase()
   );
   const e = eps(best);
-  const equivalents = pool.filter(o => Math.abs(best.searchValue - o.searchValue) < e);
+  const equivalents = pool.filter(
+    o => Math.abs(best.searchValue - o.searchValue) < e || (best.classification === 'EQUIVALENTE' && o.classification === 'EQUIVALENTE')
+  );
   const seen = new Set<string>([best.action.championId.toLowerCase()]);
   const picks: CandidateOutcome[] = [];
   // 1) prefiere alternativas estratégicamente distintas (otro rol) a clones del mismo rol/valor
@@ -143,7 +145,10 @@ function buildAlternatives(report: DecisionReport, best: CandidateOutcome) {
   if (equivalents.length >= 2 || (best.classification === 'EQUIVALENTE' && equivalents.length >= 1)) {
     const names = [best, ...equivalents].slice(0, 6).map(o => (o.action.kind === 'PICK' && o.action.role ? `${o.championName} (${o.action.role})` : o.championName));
     const spread = Math.max(...[best, ...equivalents].map(o => o.searchValue)) - Math.min(...[best, ...equivalents].map(o => o.searchValue));
-    equivalenceNote = `El motor no distingue entre ${names.join(', ')}: la diferencia de valor es ${f1(spread)} (< ${e}). No se debe leer como ventaja; decidí por criterios fuera del motor (pool, comodidad, plan de comunicación).`;
+    const gapText = spread < e
+      ? `la diferencia de valor es ${f1(spread)} (< ${e})`
+      : 'la evidencia disponible no muestra diferencia causal en amenaza ni sinergia';
+    equivalenceNote = `El motor no distingue entre ${names.join(', ')}: ${gapText}. No se debe leer como ventaja; decidí por criterios fuera del motor (pool, comodidad, plan de comunicación).`;
   }
   return { alts, equivalenceNote };
 }
@@ -164,7 +169,13 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
   const second = report.all.find(o => o !== best && !o.prunedEarly);
   const gap = second ? best.searchValue - second.searchValue : null;
   const verdict: TacticalView['verdict'] =
-    best.classification === 'SUPERIOR' ? 'CLARA' : best.classification === 'EQUIVALENTE' || report.differencesNotSignificant ? 'SIN_DIFERENCIA' : 'LEVE';
+    isBan && best.banKind === 'PREVENTIVA_INCIERTA'
+      ? (best.classification === 'EQUIVALENTE' || report.differencesNotSignificant ? 'SIN_DIFERENCIA' : 'LEVE')
+      : best.classification === 'SUPERIOR'
+      ? 'CLARA'
+      : best.classification === 'EQUIVALENTE' || report.differencesNotSignificant
+      ? 'SIN_DIFERENCIA'
+      : 'LEVE';
 
   let reasons = buildReasons(best);
   let banNote: string | undefined;

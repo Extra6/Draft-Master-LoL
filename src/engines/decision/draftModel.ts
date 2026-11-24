@@ -73,8 +73,12 @@ export function filledPicks(draft: DraftState, side: Side): DraftSlot[] {
 }
 
 export function openRolesOf(draft: DraftState, side: Side): Role[] {
-  const filled = new Set<Role>(filledPicks(draft, side).map(p => p.role as Role));
-  return ALL_ROLES.filter(r => !filled.has(r));
+  const filled = filledPicks(draft, side);
+  if (filled.length >= 5) return [];
+  const confirmed = new Set<Role>(
+    filled.filter(p => p.isAssigned !== false && p.role).map(p => p.role as Role)
+  );
+  return ALL_ROLES.filter(r => !confirmed.has(r));
 }
 
 export function takenSet(draft: DraftState): Set<string> {
@@ -144,15 +148,38 @@ export function applyAction(draft: DraftState, action: DecisionAction): DraftSta
   if (!action.role) return null;
   const key = action.side === 'BLUE' ? 'bluePicks' : 'redPicks';
   const slots = picksOf(draft, action.side);
+  const count = slots.filter(s => Boolean(s?.championId)).length;
+  if (count >= 5) return null;
+
   let slotIdx = slots.findIndex(s => s.role === action.role && !s.championId);
-  let base = slots;
+  let base = [...slots];
   if (slotIdx < 0) {
-    // Tableros reconstruidos (Draft Replay) pueden traer solo los slots ocupados: se agrega el slot del rol libre.
-    if (slots.some(s => s.role === action.role && s.championId)) return null;
-    base = [...slots, { championId: null, role: action.role, isAssigned: false }];
-    slotIdx = base.length - 1;
+    const occupiedIdx = base.findIndex(s => s.role === action.role && Boolean(s.championId));
+    if (occupiedIdx >= 0) {
+      const displaced = base[occupiedIdx];
+      // Si el rol ya está confirmado por otro campeón, es ilegal sobreescribirlo.
+      if (displaced.isAssigned !== false) return null;
+      // Si es un pick con rol SIN confirmar, lo reubicamos en un slot/rol libre manteniendo isAssigned: false.
+      const plausible = displaced.typicalRoles?.length
+        ? displaced.typicalRoles
+        : getChampionRoleProfile(displaced.championId!).plausibleRoles;
+      let emptyIdx = base.findIndex(s => !s.championId && s.role && plausible.includes(s.role));
+      if (emptyIdx < 0) emptyIdx = base.findIndex(s => !s.championId);
+      if (emptyIdx >= 0) {
+        base[emptyIdx] = { ...displaced, role: base[emptyIdx].role, isAssigned: false };
+      } else {
+        const usedRoles = new Set<Role>(base.map(s => s.role).filter((r): r is Role => Boolean(r)));
+        const fallbackRole = plausible.find(r => !usedRoles.has(r)) || ALL_ROLES.find(r => !usedRoles.has(r));
+        if (!fallbackRole) return null;
+        base.push({ ...displaced, role: fallbackRole, isAssigned: false });
+      }
+      slotIdx = occupiedIdx;
+    } else {
+      // Tableros reconstruidos (Draft Replay) pueden traer solo los slots ocupados: se agrega el slot del rol libre.
+      base.push({ championId: null, role: action.role, isAssigned: false });
+      slotIdx = base.length - 1;
+    }
   }
-  const count = base.filter(s => s.championId).length;
   const nextSlots = base.map((s, i) =>
     i === slotIdx
       ? { ...s, championId: action.championId, isAssigned: true, pickNumber: count + 1, typicalRoles: getChampionRoleProfile(action.championId).plausibleRoles }
@@ -226,10 +253,11 @@ function buildSideState(
   });
   const picks: SidePickInfo[] = filledPicks(draft, side).map(p => {
     const prof = getChampionRoleProfile(p.championId!);
+    const roleConfirmed = p.isAssigned !== false;
     return {
       championId: p.championId!,
-      role: (p.role || 'MID') as Role,
-      roleConfirmed: p.isAssigned !== false,
+      role: roleConfirmed ? ((p.role || 'MID') as Role) : 'UNKNOWN',
+      roleConfirmed,
       plausibleRoles: prof.plausibleRoles,
       isFlex: prof.isFlex,
     };

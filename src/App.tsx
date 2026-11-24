@@ -72,6 +72,7 @@ import {
   isAutonomousOfflineMode,
   setAutonomousOfflineMode,
 } from "./services/geminiService";
+import { generateDraftLearningSummaryDeterministic } from "./engines/autonomousDraftEngine";
 import {
   loadTacticalHistory,
   saveTacticalHistory,
@@ -684,35 +685,42 @@ export default function App() {
       return chosen.id;
     };
 
-    // Fill empty bluePicks with their respective roles
+    const pSide = nextDraft.playerSide || "BLUE";
+    // Fill empty bluePicks with their respective roles attributed to AI/OPPONENT (never USER)
     nextDraft.bluePicks = nextDraft.bluePicks.map((p) => {
       if (!p.championId) {
         return {
           ...p,
           championId: getUnusedChampId(p.role || undefined),
           isAssigned: true,
+          actor: pSide === "BLUE" ? "AI" : "OPPONENT",
         };
       }
       return p;
     });
 
-    // Fill empty redPicks with their respective roles
+    // Fill empty redPicks with their respective roles attributed to AI/OPPONENT (never USER)
     nextDraft.redPicks = nextDraft.redPicks.map((p) => {
       if (!p.championId) {
         return {
           ...p,
           championId: getUnusedChampId(p.role || undefined),
           isAssigned: true,
+          actor: pSide === "RED" ? "AI" : "OPPONENT",
         };
       }
       return p;
     });
 
+    const nextBanAttributions = { ...(nextDraft.banAttributions || {}) };
+
     // Fill draft blueBans to 5 slots
     const newBlueBans = [...nextDraft.blueBans];
     for (let i = 0; i < 5; i++) {
       if (!newBlueBans[i]) {
-        newBlueBans[i] = getUnusedChampId();
+        const bId = getUnusedChampId();
+        newBlueBans[i] = bId;
+        nextBanAttributions[bId] = pSide === "BLUE" ? "AI" : "OPPONENT";
       }
     }
     nextDraft.blueBans = newBlueBans;
@@ -721,10 +729,13 @@ export default function App() {
     const newRedBans = [...nextDraft.redBans];
     for (let i = 0; i < 5; i++) {
       if (!newRedBans[i]) {
-        newRedBans[i] = getUnusedChampId();
+        const bId = getUnusedChampId();
+        newRedBans[i] = bId;
+        nextBanAttributions[bId] = pSide === "RED" ? "AI" : "OPPONENT";
       }
     }
     nextDraft.redBans = newRedBans;
+    nextDraft.banAttributions = nextBanAttributions;
 
     const calibratedDraft = advanceToNextUncompletedTurn(nextDraft);
     setDraft(calibratedDraft);
@@ -1949,35 +1960,9 @@ export default function App() {
       setLearningSummary(summary);
     } catch (err) {
       console.error("Failed to generate learning summary:", err);
-      setLearningSummary({
-        overallDraftValue: 78,
-        whatYouDidWell: [
-          "Mantenimiento del perfil de daño y control territorial.",
-          "Respuesta táctica a las prioridades del oponente.",
-          "Ejecución sólida de los turnos clave de la fase de draft."
-        ],
-        keyMistakes: [
-          "Coordinación de frontline y timing de engage a perfeccionar en peleas agrupadas."
-        ],
-        draftEvolution: "El draft evolucionó desde las selecciones iniciales hacia una composición enfocada en peleas de equipo y control de objetivos neutrales.",
-        winConditions: {
-          blueTeam: "Establecer control de visión previo a dragones y forzar peleas en embudos.",
-          redTeam: "Buscar cazadas en transiciones de mapa y aprovechar el tempo en líneas laterales."
-        },
-        keyDecisions: [
-          "Selección temprana para asegurar estabilidad en la fase de líneas.",
-          "Pick complementario para equilibrar daño mágico y físico."
-        ],
-        nextFocus: [
-          "Evaluar la prioridad de frontline antes de cerrar las últimas selecciones.",
-          "Aprovechar roles enemigos revelados para maximizar matchups favorables."
-        ],
-        strongestDecision: null,
-        biggestMistake: null,
-        recurringPattern: "Buen entendimiento de win conditions y sinergias generales de equipo.",
-        keyLesson: "Maestría en Draft: Evaluá cada decisión según las opciones disponibles en ese momento y planificá la frontline con tiempo.",
-        isUnavailable: true
-      });
+      const logs = userDecisionLogsRef.current.length > 0 ? userDecisionLogsRef.current : userDecisionLogs;
+      const fallback = generateDraftLearningSummaryDeterministic(logs, draft, champions);
+      setLearningSummary({ ...fallback, isUnavailable: true });
     } finally {
       setIsGeneratingSummary(false);
     }
@@ -2120,15 +2105,18 @@ export default function App() {
 
     if (!addedSlot || !addedSlot.championId || !addedSide) return;
 
+    const roleConfirmed = addedSlot.isAssigned !== false;
     const role = (addedSlot.role || "MID") as Role;
     const enemySide: Side = addedSide === "BLUE" ? "RED" : "BLUE";
     const allyBefore = extractSideParticipants(prev, addedSide);
     const allyAfter = extractSideParticipants(draft, addedSide);
     const enemyAfter = extractSideParticipants(draft, enemySide);
-    const directOpp = enemyAfter.find((e) => e.role === role && e.roleConfirmed !== false);
+    const directOpp = roleConfirmed ? enemyAfter.find((e) => e.role === role && e.roleConfirmed !== false) : undefined;
     const cap = getChampionCapabilities(addedSlot.championId);
 
-    const laneScore = directOpp
+    const laneScore = !roleConfirmed
+      ? 50
+      : directOpp
       ? calculateLaneValue({
           ally: { championId: addedSlot.championId, role },
           opponent: { championId: directOpp.championId, role },
@@ -2142,6 +2130,7 @@ export default function App() {
       side: addedSide,
       pickedChampId: addedSlot.championId,
       pickedRole: role,
+      roleConfirmed,
       laneScore,
       roster: champions,
     });
@@ -2154,6 +2143,7 @@ export default function App() {
       champId: addedSlot.championId,
       champName: champObj?.name || addedSlot.championId,
       role,
+      roleConfirmed,
       side: addedSide,
       delta,
     });

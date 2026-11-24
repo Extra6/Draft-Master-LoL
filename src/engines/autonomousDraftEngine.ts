@@ -507,10 +507,10 @@ export function getBuilderRecommendationsDeterministic(
 
   const allyKnown = yourPicks
     .filter(p => p && p.championId && p.role && p.role !== targetSlot)
-    .map(p => ({ championId: p.championId!, role: p.role! }));
+    .map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: p.isAssigned !== false }));
   const enemyKnown = enemyPicks
     .filter(p => p && p.championId && p.role && p.isAssigned !== false)
-    .map(p => ({ championId: p.championId!, role: p.role! }));
+    .map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: true }));
 
   const baselineState = computeTeamStrategicState({
     allyTeam: allyKnown,
@@ -703,7 +703,7 @@ export function getBuilderRecommendationsDeterministic(
     const matchupGuard = validateCandidateMatchupExplanation(
       candidate,
       targetSlot,
-      enemyPicks.filter(e => e?.championId && e?.role).map(e => ({ championId: e.championId!, role: e.role! }))
+      enemyPicks.filter(e => e?.championId && e?.role && e.isAssigned !== false).map(e => ({ championId: e.championId!, role: e.role! }))
     );
     if (matchupGuard.isValid) {
       validRecs.push(candidate);
@@ -813,8 +813,8 @@ export function analyzeCompositionDeterministic(
       if (!cB || !cR) continue;
       const inter = evaluateAllMechanicalInteractions(cB, cR, {
         relationshipType: 'ENEMY',
-        roleA: b.role,
-        roleB: r.role,
+        roleA: b.roleConfirmed !== false ? b.role : undefined,
+        roleB: r.roleConfirmed !== false ? r.role : undefined,
       })[0];
       if (inter && inter.intensity >= 3 && inter.advantagedChampId) {
         const loser = inter.advantagedChampId.toLowerCase() === cB.id.toLowerCase() ? cR.id : cB.id;
@@ -951,17 +951,17 @@ export function simulateAiTurnDeterministic(
   }
 
   const filledRoles = new Set<Role>(
-    myPicks.filter(p => Boolean(p?.championId && p?.role)).map(p => p.role!)
+    myPicks.filter(p => Boolean(p?.championId && p?.role && p.isAssigned !== false)).map(p => p.role!)
   );
-  const openRoles = ALL_ROLES.filter(r => !filledRoles.has(r));
+  const openRoles = myPicks.filter(p => Boolean(p?.championId)).length >= 5 ? [] : ALL_ROLES.filter(r => !filledRoles.has(r));
   const targetRole: Role = openRoles[0] || 'MID';
 
   const allyKnown = myPicks
     .filter(p => Boolean(p?.championId && p?.role))
-    .map(p => ({ championId: p.championId!, role: p.role! }));
+    .map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: p.isAssigned !== false }));
   const enemyKnown = enemyPicks
     .filter(p => Boolean(p?.championId && p?.role && p.isAssigned !== false))
-    .map(p => ({ championId: p.championId!, role: p.role! }));
+    .map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: true }));
   const directOpp = enemyKnown.find(e => e.role === targetRole)?.championId || null;
 
   const aiState = computeTeamStrategicState({
@@ -1210,37 +1210,85 @@ export function generateDraftLearningSummaryDeterministic(
     })
   );
 
-  if (userDecisions.length === 0) {
-    return {
-      overallDraftValue: 75,
-      whatYouDidWell: [
-        'No se registraron selecciones directas del usuario en esta sesión (escenario de inspección o tablero automático).',
-      ],
-      keyMistakes: ['Sin turnos individuales ejecutados por el usuario.'],
-      draftEvolution: 'Tablero completado sin intervención manual directa.',
-      compositionEvolution: 'Estructura desarrollada a partir del estado inicial del escenario.',
-      winConditions: {
-        blue: 'Ejecutar alrededor de objetivos neutrales.',
-        red: 'Buscar ventajas según sus picos de poder.',
-      },
-      keyDecisions: [],
-      nextFocus: ['Participar en los turnos de pick y ban para generar diagnóstico personalizado.'],
-      strongestDecision: null,
-      biggestMistake: null,
-      userBansFeedback: [],
-      recurringPattern: 'Sesión sin decisiones activas atribuidas al usuario.',
-      keyLesson: 'Interactúa con los turnos de selección y bloqueo para obtener un desglose estratégico completo.',
-    };
-  }
+  const myPicksSlots = (playerSide === 'BLUE' ? finalDraftState?.bluePicks : finalDraftState?.redPicks) || [];
+  const myBansList = (playerSide === 'BLUE' ? finalDraftState?.blueBans : finalDraftState?.redBans) || [];
+  const preRevealedUserTurns =
+    myPicksSlots.filter(p => Boolean(p?.championId && p.actor === 'PRE_REVEALED')).length +
+    myBansList.filter(b => Boolean(b && finalDraftState?.banAttributions?.[b] === 'PRE_REVEALED')).length;
+  const totalSideTurns = DRAFT_ORDER.filter(t => t.side === playerSide).length;
+  const expectedUserActionCount = Math.max(1, totalSideTurns - preRevealedUserTurns);
+  const sessionMode: DraftLearningSummary['sessionMode'] =
+    userDecisions.length === 0
+      ? 'SIMULATION_ONLY'
+      : userDecisions.length < expectedUserActionCount
+      ? 'PARTIAL_USER'
+      : 'COMPLETE_USER';
 
   const blueTeam = (finalDraftState.bluePicks || [])
     .filter(p => Boolean(p?.championId))
-    .map(p => ({ championId: p.championId!, role: (p.role || 'MID') as Role }));
+    .map(p => ({ championId: p.championId!, role: (p.role || 'MID') as Role, roleConfirmed: p.isAssigned !== false }));
   const redTeam = (finalDraftState.redPicks || [])
     .filter(p => Boolean(p?.championId))
-    .map(p => ({ championId: p.championId!, role: (p.role || 'MID') as Role }));
+    .map(p => ({ championId: p.championId!, role: (p.role || 'MID') as Role, roleConfirmed: p.isAssigned !== false }));
+  const hasBoardPicks = blueTeam.length > 0 || redTeam.length > 0;
   const blueComp = evaluateCompositionValue({ allyTeam: blueTeam, enemyTeam: redTeam });
   const redComp = evaluateCompositionValue({ allyTeam: redTeam, enemyTeam: blueTeam });
+
+  // Lectura ejecutiva: estructura lograda, ejecutabilidad real, vulnerabilidades decisivas, decisiones y aprendizaje.
+  const readTeam = (comp: typeof blueComp, count: number) => {
+    if (count === 0) {
+      return { primary: undefined, label: 'sin selecciones suficientes', executable: false, gaps: [] as string[], realizableLabels: [] as string[] };
+    }
+    const plans = comp.detailedPlans || [];
+    const primary = plans.find(pl => pl.winCondition === comp.primaryWinCondition) || [...plans].sort((x, y) => y.score - x.score)[0];
+    const label = primary ? WIN_CONDITION_LABELS_ES[primary.winCondition] || primary.winCondition : 'sin plan definido';
+    const executable = Boolean(primary?.realizable);
+    const gaps = (primary?.limitations || []).slice(0, 2);
+    const realizableLabels = plans.filter(pl => pl.realizable).map(pl => WIN_CONDITION_LABELS_ES[pl.winCondition] || pl.winCondition);
+    return { primary, label, executable, gaps, realizableLabels };
+  };
+  const bt = readTeam(blueComp, blueTeam.length);
+  const rt = readTeam(redComp, redTeam.length);
+  const mine = playerSide === 'BLUE' ? bt : rt;
+  const theirs = playerSide === 'BLUE' ? rt : bt;
+  const describe = (t: ReturnType<typeof readTeam>, simulatedPrefix = false) => {
+    if (t.label === 'sin selecciones suficientes') {
+      return 'Sin selecciones suficientes en el tablero para proyectar una condición de victoria.';
+    }
+    const body = t.executable
+      ? `${t.label}: ejecutable con las herramientas presentes${t.realizableLabels.length > 1 ? ` (también: ${t.realizableLabels.filter(l => l !== t.label).slice(0, 2).join(', ')})` : ''}.`
+      : `${t.label}: incompleta, no está respaldada${t.gaps.length ? ` — ${t.gaps.join('; ')}` : ''}.`;
+    return simulatedPrefix ? `[Simulación automática] ${body}` : body;
+  };
+
+  if (sessionMode === 'SIMULATION_ONLY') {
+    const sessionNotice =
+      'Simulación automática sin decisiones reales del usuario (0 turnos propios): no se calcula puntaje personal ni se atribuyen picks o bans automáticos al jugador.';
+    return {
+      overallDraftValue: undefined,
+      sessionMode: 'SIMULATION_ONLY',
+      userActionCount: 0,
+      expectedUserActionCount,
+      sessionNotice,
+      whatYouDidWell: [],
+      keyMistakes: [],
+      draftEvolution: 'Tablero completado automáticamente o desde escenario base sin turnos manuales del usuario (0 decisiones registradas).',
+      compositionEvolution: hasBoardPicks
+        ? `Lectura estructural del tablero simulado (sin autoría del usuario) — Azul: ${describe(bt)} Rojo: ${describe(rt)}`
+        : 'Tablero sin selecciones suficientes para lectura de composición.',
+      winConditions: {
+        blue: describe(bt, true),
+        red: describe(rt, true),
+      },
+      keyDecisions: [],
+      nextFocus: ['Jugá tus turnos manualmente para generar un diagnóstico y evaluación personal real.'],
+      strongestDecision: null,
+      biggestMistake: null,
+      userBansFeedback: [],
+      recurringPattern: 'Sesión automática sin decisiones registradas del usuario.',
+      keyLesson: 'Simulación automática sin decisiones del usuario: el estado final no evalúa desempeño personal.',
+    };
+  }
 
   const bestUserAction = [...userDecisions].sort((a, b) => (b.score ?? 70) - (a.score ?? 70))[0];
   const worstUserAction = [...userDecisions].sort((a, b) => (a.score ?? 70) - (b.score ?? 70))[0];
@@ -1282,45 +1330,44 @@ export function generateDraftLearningSummaryDeterministic(
   const avgUserScore =
     scoredDecisions.length > 0
       ? Math.round(scoredDecisions.reduce((acc, v) => acc + v, 0) / scoredDecisions.length)
-      : playerSide === 'BLUE'
-      ? blueComp.compositionValue
-      : redComp.compositionValue;
+      : sessionMode === 'COMPLETE_USER'
+      ? playerSide === 'BLUE'
+        ? blueComp.compositionValue
+        : redComp.compositionValue
+      : undefined;
 
-  // Lectura ejecutiva: estructura lograda, ejecutabilidad real, vulnerabilidades decisivas, decisiones y aprendizaje.
-  const readTeam = (comp: typeof blueComp) => {
-    const plans = comp.detailedPlans || [];
-    const primary = plans.find(pl => pl.winCondition === comp.primaryWinCondition) || [...plans].sort((x, y) => y.score - x.score)[0];
-    const label = primary ? WIN_CONDITION_LABELS_ES[primary.winCondition] || primary.winCondition : 'sin plan definido';
-    const executable = Boolean(primary?.realizable);
-    const gaps = (primary?.limitations || []).slice(0, 2);
-    const realizableLabels = plans.filter(pl => pl.realizable).map(pl => WIN_CONDITION_LABELS_ES[pl.winCondition] || pl.winCondition);
-    return { primary, label, executable, gaps, realizableLabels };
-  };
-  const bt = readTeam(blueComp);
-  const rt = readTeam(redComp);
-  const mine = playerSide === 'BLUE' ? bt : rt;
-  const theirs = playerSide === 'BLUE' ? rt : bt;
-  const describe = (t: ReturnType<typeof readTeam>) =>
-    t.executable
-      ? `${t.label}: ejecutable con las herramientas presentes${t.realizableLabels.length > 1 ? ` (también: ${t.realizableLabels.filter(l => l !== t.label).slice(0, 2).join(', ')})` : ''}.`
-      : `${t.label}: incompleta, no está respaldada${t.gaps.length ? ` — ${t.gaps.join('; ')}` : ''}.`;
+  const sessionNotice =
+    sessionMode === 'PARTIAL_USER'
+      ? `Draft parcial: solo ${userDecisions.length} de ${expectedUserActionCount} turnos fueron ejecutados por el usuario; los turnos restantes fueron simulados o pre-cargados y no se atribuyen al usuario.`
+      : undefined;
+
   // Solo se acredita lo que tenía respaldo del propio análisis de ese turno (insight del turno), nunca por el resultado final.
   const wellDone = userDecisions
     .filter(d => typeof d.score === 'number' && d.score >= 75 && d.insight?.keyReason)
     .slice(0, 2)
     .map(d => `${d.type === 'BAN' ? 'Ban' : 'Pick'} ${d.championId}: ${sanitizeCompetitiveProse(d.insight!.keyReason!)}`);
-  const strengths = mine.executable ? [`Plan ejecutable: ${mine.label}.`] : [];
+  const strengths = sessionMode === 'COMPLETE_USER' && mine.executable ? [`Plan ejecutable: ${mine.label}.`] : [];
   const credit = [...strengths, ...wellDone].slice(0, 4);
-  const vulnerabilities = [
-    ...(!mine.executable ? [`El plan principal (${mine.label}) no está respaldado${mine.gaps.length ? `: ${mine.gaps.join('; ')}` : ''}.`] : []),
-    ...((playerSide === 'BLUE' ? blueComp : redComp).strategicDisadvantages || []).filter(x => /Tensión|Falta|Sin |[áéíóúñ]/.test(x)).slice(0, 1),
-  ];
+  const vulnerabilities =
+    sessionMode === 'COMPLETE_USER'
+      ? [
+          ...(!mine.executable ? [`El plan principal (${mine.label}) no está respaldado${mine.gaps.length ? `: ${mine.gaps.join('; ')}` : ''}.`] : []),
+          ...((playerSide === 'BLUE' ? blueComp : redComp).strategicDisadvantages || []).filter(x => /Tensión|Falta|Sin |[áéíóúñ]/.test(x)).slice(0, 1),
+        ]
+      : [];
   const mistakes = (biggestMistake ? [biggestMistake.whatWentWrong] : []).concat(vulnerabilities).slice(0, 3);
   return {
     overallDraftValue: avgUserScore,
-    whatYouDidWell: credit.length ? credit : ['Ninguna decisión tuvo respaldo suficiente en su turno como para destacarla.'],
-    keyMistakes: mistakes.length ? mistakes : ['No se identificó un error estratégico atribuible con la información disponible en cada turno.'],
-    draftEvolution: `Decisiones del usuario: ${userDecisions.map(u => `${u.type === 'BAN' ? 'ban' : 'pick'} ${u.championId}`).join(', ')}.`,
+    sessionMode,
+    userActionCount: userDecisions.length,
+    expectedUserActionCount,
+    sessionNotice,
+    whatYouDidWell: credit.length ? credit : ['Ninguna decisión del usuario tuvo respaldo suficiente en su turno como para destacarla.'],
+    keyMistakes: mistakes.length ? mistakes : ['No se identificó un error estratégico atribuible al usuario con la información disponible en sus turnos.'],
+    draftEvolution:
+      sessionMode === 'PARTIAL_USER'
+        ? `Evaluación parcial (${userDecisions.length}/${expectedUserActionCount} turnos propios): ${userDecisions.map(u => `${u.type === 'BAN' ? 'ban' : 'pick'} ${u.championId}`).join(', ')}.`
+        : `Decisiones del usuario: ${userDecisions.map(u => `${u.type === 'BAN' ? 'ban' : 'pick'} ${u.championId}`).join(', ')}.`,
     compositionEvolution: `Azul: ${describe(bt)} Rojo: ${describe(rt)}`,
     winConditions: { blue: describe(bt), red: describe(rt) },
     keyDecisions: userDecisions
@@ -1333,9 +1380,12 @@ export function generateDraftLearningSummaryDeterministic(
     biggestMistake,
     userBansFeedback,
     recurringPattern: 'Una sola partida: no hay patrón recurrente que afirmar.',
-    keyLesson: mine.executable
-      ? `Tu composición tiene un plan ejecutable (${mine.label}); el rival responde con ${theirs.label}${theirs.executable ? '' : ', que no está respaldada'}.`
-      : `El plan principal (${mine.label}) no estaba respaldado por la composición final${mine.gaps[0] ? `: ${mine.gaps[0]}` : ''}.`,
+    keyLesson:
+      sessionMode === 'PARTIAL_USER'
+        ? `Diagnóstico parcial sobre ${userDecisions.length} de ${expectedUserActionCount} turnos propios: en el tablero final, el plan principal (${mine.label}) ${mine.executable ? 'cuenta con respaldo estructural' : `queda incompleto${mine.gaps[0] ? ` (${mine.gaps[0]})` : ''}`}.`
+        : mine.executable
+        ? `Tu composición tiene un plan ejecutable (${mine.label}); el rival responde con ${theirs.label}${theirs.executable ? '' : ', que no está respaldada'}.`
+        : `El plan principal (${mine.label}) no estaba respaldado por la composición final${mine.gaps[0] ? `: ${mine.gaps[0]}` : ''}.`,
   };
 }
 

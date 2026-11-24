@@ -450,8 +450,9 @@ function buildIdentityCoherence(
 
   if (allySquad.length === 1) {
     const only = allySquad[0];
+    const roleText = only.roleConfirmed ? only.role : 'rol sin confirmar';
     return {
-      primaryIdentity: `En definición (base: ${only.championName} ${only.role})`,
+      primaryIdentity: `En definición (base: ${only.championName} · ${roleText})`,
       secondaryIdentities: [],
       structuralSupport: 'UNRESOLVED',
       contradictions: [],
@@ -872,8 +873,8 @@ export function computeTeamStrategicState(params: {
   const allySquad = hydrateTeam(allyTeam, roster);
   const enemySquad = hydrateTeam(enemyTeam, roster);
 
-  const filledRoles = new Set(allySquad.map(a => a.role));
-  const openRoles = ALL_ROLES.filter(r => !filledRoles.has(r));
+  const filledRoles = new Set(allySquad.filter(a => a.roleConfirmed).map(a => a.role));
+  const openRoles = allySquad.length >= 5 ? [] : ALL_ROLES.filter(r => !filledRoles.has(r));
   const enemyOpenSlotsCount = Math.max(0, 5 - enemySquad.length);
 
   const wcSystem = evaluateWinConditionSystem(allyTeam, enemyTeam);
@@ -979,6 +980,7 @@ export function computePickEvolutionDelta(params: {
   side: Side;
   pickedChampId: string;
   pickedRole: Role;
+  roleConfirmed?: boolean;
   laneScore: number;
   compScoreAfter?: number;
   bestAlternativeName?: string;
@@ -992,6 +994,7 @@ export function computePickEvolutionDelta(params: {
     side,
     pickedChampId,
     pickedRole,
+    roleConfirmed = true,
     laneScore,
     compScoreAfter,
     bestAlternativeName,
@@ -1057,7 +1060,9 @@ export function computePickEvolutionDelta(params: {
   // Opportunity closed
   const pickedProf = getChampionRoleProfile(pickedObj.id, pickedObj.tags);
   const opportunityClosed =
-    stateAfter.openRoles.length === 0
+    !roleConfirmed
+      ? `${pickedName} queda registrado con rol sin confirmar (${pickedProf.plausibleRoles.join('/') || 'flex'}); su línea definitiva sigue siendo hipótesis hasta confirmación explícita.`
+      : stateAfter.openRoles.length === 0
       ? `Completa el quinteto cerrando ${pickedRole}; ya no quedan huecos abiertos para corregir debilidades.`
       : !pickedProf.isFlex
       ? `Fija ${pickedRole} con ${pickedName}; cierra la ambigüedad flex sobre ese carril y reduce las posiciones abiertas a ${stateAfter.openRoles.join(', ')}.`
@@ -1083,10 +1088,11 @@ export function computePickEvolutionDelta(params: {
     ? `Consolidar ${primaryAfter?.labelEs || 'el plan principal'} en ${stateAfter.openRoles.join(', ')}.`
     : 'Draft completo: enfocar ejecución en control de oleadas, visión y picos de poder.';
 
+  const roleTag = roleConfirmed ? pickedRole : 'rol sin confirmar';
   const whatChanged =
     resolvedNeeds.length > 0
-      ? `${pickedName} (${pickedRole}) resuelve ${resolvedNeeds.join(', ')} (${deltaComp >= 0 ? '+' : ''}${deltaComp} pts comp) y orienta el equipo hacia ${primaryAfter?.labelEs || stateAfter.identity.primaryIdentity}.`
-      : `${pickedName} (${pickedRole}) ajusta el perfil colectivo (${deltaComp >= 0 ? '+' : ''}${deltaComp} pts comp) hacia ${stateAfter.identity.primaryIdentity}.`;
+      ? `${pickedName} (${roleTag}) resuelve ${resolvedNeeds.join(', ')} (${deltaComp >= 0 ? '+' : ''}${deltaComp} pts comp) y orienta el equipo hacia ${primaryAfter?.labelEs || stateAfter.identity.primaryIdentity}.`
+      : `${pickedName} (${roleTag}) ajusta el perfil colectivo (${deltaComp >= 0 ? '+' : ''}${deltaComp} pts comp) hacia ${stateAfter.identity.primaryIdentity}.`;
 
   const alternativeComparison = bestAlternativeName
     ? typeof bestAlternativeOverall === 'number'

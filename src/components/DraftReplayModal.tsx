@@ -29,14 +29,10 @@ import {
 } from '../utils/banEvaluationEngine';
 import { computeOverallValue } from '../types/draftEvidence';
 import {
-  computePickEvolutionDelta,
-  computeTeamStrategicState,
-  extractSideParticipants,
-} from '../engines/strategicStateEngine';
-import { evaluateCompositionValue } from '../utils/compositionValueEngine';
-import { calculateLaneValue } from '../utils/laneValueEngine';
-import { calculateDeterministicBlindPickLaneValue } from '../utils/draftEvidenceBuilder';
-import { getChampionCapabilities } from '../utils/championCapabilities';
+  computeReplayTurnSnapshot,
+  formatReplaySlotRole,
+  resolveReplayActedChampion,
+} from '../utils/replaySnapshot';
 
 import CounterfactualPanel from './CounterfactualPanel';
 
@@ -78,40 +74,17 @@ export default function DraftReplayModal({
     [decisionLogs, clampedStep]
   );
 
-  // Determine which champion was acted at clampedStep chronologically
-  const actedChampion = useMemo(() => {
-    if (!boardAtTurn || !turnMeta) return null;
-    if (logEntry) {
-      return {
-        championId: logEntry.championId,
-        role: logEntry.role || null,
-        actor: logEntry.actor || 'USER',
-      };
-    }
-    if (turnMeta.type === 'BAN') {
-      const idx =
-        DRAFT_ORDER.slice(0, clampedStep + 1).filter(
-          (t) => t.side === turnMeta.side && t.type === 'BAN'
-        ).length - 1;
-      const bans = turnMeta.side === 'BLUE' ? boardAtTurn.blueBans : boardAtTurn.redBans;
-      const champId = bans[idx];
-      return champId ? { championId: champId, role: null, actor: 'AI' as const } : null;
-    } else {
-      const idx =
-        DRAFT_ORDER.slice(0, clampedStep + 1).filter(
-          (t) => t.side === turnMeta.side && t.type === 'PICK'
-        ).length - 1;
-      const picks = turnMeta.side === 'BLUE' ? boardAtTurn.bluePicks : boardAtTurn.redPicks;
-      const slot = picks[idx];
-      return slot?.championId
-        ? {
-            championId: slot.championId,
-            role: slot.role,
-            actor: slot.actor || 'AI',
-          }
-        : null;
-    }
-  }, [boardAtTurn, turnMeta, clampedStep, logEntry]);
+  // Determine which champion was acted at clampedStep chronologically without leaking unconfirmed roles
+  const actedChampion = useMemo(
+    () =>
+      resolveReplayActedChampion({
+        boardAtTurn,
+        turnMeta,
+        step: clampedStep,
+        logEntry,
+      }),
+    [boardAtTurn, turnMeta, clampedStep, logEntry]
+  );
 
   const banContextualEval = useMemo(() => {
     if (!boardBeforeTurn || !actedChampion || !turnMeta || turnMeta.type !== 'BAN') return null;
@@ -128,57 +101,18 @@ export default function DraftReplayModal({
   }, [boardBeforeTurn, actedChampion, turnMeta, logEntry, clampedStep, draft, allChampions]);
 
   // Zero-hindsight strategic reconstruction using ONLY boardAtTurn / boardBeforeTurn
-  const strategicTurnSnapshot = useMemo(() => {
-    if (!boardAtTurn || !turnMeta) return null;
-    const activeSide = turnMeta.side;
-    const enemySide = activeSide === 'BLUE' ? 'RED' : 'BLUE';
-    const allyAfter = extractSideParticipants(boardAtTurn, activeSide);
-    const enemyAfter = extractSideParticipants(boardAtTurn, enemySide);
-
-    const stateAfter = computeTeamStrategicState({
-      allyTeam: allyAfter,
-      enemyTeam: enemyAfter,
-      side: activeSide,
-      roster: allChampions,
-    });
-
-    let pickDelta = null;
-    if (turnMeta.type === 'PICK' && actedChampion?.championId && actedChampion.role && boardBeforeTurn) {
-      const allyBefore = extractSideParticipants(boardBeforeTurn, activeSide);
-      const role = actedChampion.role as Role;
-      const directOpp = enemyAfter.find(e => e.role === role && e.roleConfirmed !== false);
-      const cap = getChampionCapabilities(actedChampion.championId);
-      const laneScore =
-        typeof logEntry?.laneValue === 'number'
-          ? logEntry.laneValue
-          : directOpp
-          ? calculateLaneValue({
-              ally: { championId: actedChampion.championId, role },
-              opponent: { championId: directOpp.championId, role },
-            }).laneValue
-          : calculateDeterministicBlindPickLaneValue(actedChampion.championId, role, cap).score;
-
-      const compAfterScore =
-        typeof logEntry?.compositionValue === 'number'
-          ? logEntry.compositionValue
-          : evaluateCompositionValue({ allyTeam: allyAfter, enemyTeam: enemyAfter }).compositionValue;
-
-      pickDelta = computePickEvolutionDelta({
-        allyTeamBefore: allyBefore,
-        allyTeamAfter: allyAfter,
-        enemyTeam: enemyAfter,
-        side: activeSide,
-        pickedChampId: actedChampion.championId,
-        pickedRole: role,
-        laneScore,
-        compScoreAfter: compAfterScore,
-        bestAlternativeName: logEntry?.insight?.betterAlternative?.championId,
-        roster: allChampions,
-      });
-    }
-
-    return { stateAfter, pickDelta };
-  }, [boardAtTurn, boardBeforeTurn, turnMeta, actedChampion, logEntry, allChampions]);
+  const strategicTurnSnapshot = useMemo(
+    () =>
+      computeReplayTurnSnapshot({
+        boardAtTurn,
+        boardBeforeTurn,
+        turnMeta,
+        actedChampion,
+        logEntry,
+        allChampions,
+      }),
+    [boardAtTurn, boardBeforeTurn, turnMeta, actedChampion, logEntry, allChampions]
+  );
 
   if (!isOpen || !draft || !boardAtTurn) return null;
 
@@ -308,7 +242,7 @@ export default function DraftReplayModal({
                     )}
                     <span className="text-xs font-bold text-lo-beige">{p.championId}</span>
                     <span className="text-[10px] font-mono text-[#00a3db] ml-auto">
-                      {p.role || 'FLEX'}
+                      {formatReplaySlotRole(p)}
                     </span>
                   </div>
                 ))}
@@ -344,7 +278,7 @@ export default function DraftReplayModal({
                     )}
                     <span className="text-xs font-bold text-lo-beige">{p.championId}</span>
                     <span className="text-[10px] font-mono text-[#ee5a5a] ml-auto">
-                      {p.role || 'FLEX'}
+                      {formatReplaySlotRole(p)}
                     </span>
                   </div>
                 ))}
@@ -369,7 +303,11 @@ export default function DraftReplayModal({
                   <div>
                     <div className="text-sm font-serif italic text-lo-gold">
                       Acción en {turnMeta?.label}: {turnMeta?.type} de {actedChampion.championId}
-                      {actedChampion.role ? ` (${actedChampion.role})` : ''}
+                      {turnMeta?.type === 'PICK'
+                        ? actedChampion.roleConfirmed && actedChampion.role
+                          ? ` (${actedChampion.role})`
+                          : ' (Rol sin confirmar)'
+                        : ''}
                     </div>
                     <div className="text-[10px] font-mono text-lo-silver/70 uppercase">
                       Ejecutado por: {actedChampion.actor === 'USER' ? 'Jugador' : actedChampion.actor}

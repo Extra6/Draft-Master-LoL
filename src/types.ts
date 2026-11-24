@@ -175,6 +175,10 @@ export interface DraftLearningSummary {
   recurringPattern: string;
   keyLesson: string;
   isUnavailable?: boolean;
+  sessionMode?: 'COMPLETE_USER' | 'PARTIAL_USER' | 'SIMULATION_ONLY';
+  userActionCount?: number;
+  expectedUserActionCount?: number;
+  sessionNotice?: string;
 }
 
 export interface DraftEvaluation {

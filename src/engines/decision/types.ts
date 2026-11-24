@@ -32,7 +32,7 @@ export interface ActiveTurn {
 
 export interface SidePickInfo {
   championId: string;
-  role: Role;
+  role: Role | 'UNKNOWN';
   /** false = el rol todavía no fue confirmado (información oculta). */
   roleConfirmed: boolean;
   plausibleRoles: Role[];

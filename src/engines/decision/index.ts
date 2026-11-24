@@ -5,7 +5,7 @@
  * Competitive Draft Decision Engine — punto de entrada.
  */
 export * from './types';
-export { buildCompetitiveState, applyAction, validateDraft, draftKey, getActiveTurn } from './draftModel';
+export { buildCompetitiveState, applyAction, validateDraft, draftKey, getActiveTurn, openRolesOf } from './draftModel';
 export { SEARCH_PRESETS, DEFAULT_SEARCH_OPTIONS } from './search';
 export {
   recommendDecision,

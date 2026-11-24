@@ -2272,17 +2272,18 @@ export async function generateDraftLearningSummary(
         ];
     }
 
-    // 2. Identify and categorize Non-User context
+    // 2. Identify and categorize Non-User context without leaking unconfirmed roles
     const allPicks = [...(finalDraftState?.bluePicks || []), ...(finalDraftState?.redPicks || [])];
+    const fmtRole = (p: DraftSlot) => (p.isAssigned !== false && p.role ? p.role : 'rol sin confirmar');
     const preRevealedList = allPicks
         .filter(p => p.championId && p.actor === 'PRE_REVEALED')
-        .map(p => `${p.championId} (${p.role})`);
+        .map(p => `${p.championId} (${fmtRole(p)})`);
     const aiList = allPicks
         .filter(p => p.championId && p.actor === 'AI')
-        .map(p => `${p.championId} (${p.role})`);
-    const oppList = (playerSide === 'BLUE' ? finalDraftState?.redPicks : finalDraftState?.bluePicks || [])
+        .map(p => `${p.championId} (${fmtRole(p)})`);
+    const oppList = ((playerSide === 'BLUE' ? finalDraftState?.redPicks : finalDraftState?.bluePicks) || [])
         .filter(p => p.championId)
-        .map(p => `${p.championId} (${p.role})`);
+        .map(p => `${p.championId} (${fmtRole(p)})`);
 
     // 3. Generate deterministic User Bans Feedback using strict chronological snapshot (zero hindsight leak)
     const userBans = userDecisions.filter(d => d.type === 'BAN');
@@ -2296,25 +2297,9 @@ export async function generateDraftLearningSummary(
         finalDraftState
     }));
 
+    const detSummary = generateDraftLearningSummaryDeterministic(history as any, finalDraftState, allChampions);
     if (userDecisions.length === 0) {
-        return {
-            overallDraftValue: 75,
-            whatYouDidWell: ["No se registraron elecciones directas del usuario para evaluar (ejercicio con selecciones pre-configuradas o simuladas por IA)."],
-            keyMistakes: ["El usuario no ejecutó turnos individuales en esta sesión."],
-            draftEvolution: "Draft completado con selecciones automáticas o pre-existentes.",
-            compositionEvolution: "La composición final se desarrolló a partir del estado base pre-establecido.",
-            winConditions: {
-                blue: "Ejecutar peleas agrupadas alrededor de objetivos neutrales.",
-                red: "Buscar picks individuales y presión en líneas laterales."
-            },
-            keyDecisions: [],
-            nextFocus: ["Participar activamente en los turnos de selección y bloqueo del usuario."],
-            strongestDecision: null,
-            biggestMistake: null,
-            userBansFeedback: [],
-            recurringPattern: "Sesión sin acciones activas registradas por el usuario.",
-            keyLesson: "Interactuá con los turnos de pick y ban para recibir un diagnóstico táctico personalizado."
-        };
+        return detSummary;
     }
 
     const bestUserAction = [...userDecisions].sort((a, b) => (b.score ?? 70) - (a.score ?? 70))[0];
@@ -2343,46 +2328,7 @@ export async function generateDraftLearningSummary(
         betterPick: worstUserAction.insight?.betterAlternative?.championId || null
     } : null;
 
-    const buildDeterministicSummaryFallback = () => {
-        const blueTeam = (finalDraftState.bluePicks || []).filter(p => Boolean(p?.championId)).map(p => ({ championId: p.championId!, role: (p.role || 'MID') as Role }));
-        const redTeam = (finalDraftState.redPicks || []).filter(p => Boolean(p?.championId)).map(p => ({ championId: p.championId!, role: (p.role || 'MID') as Role }));
-        const blueComp = evaluateCompositionValue({ allyTeam: blueTeam, enemyTeam: redTeam });
-        const redComp = evaluateCompositionValue({ allyTeam: redTeam, enemyTeam: blueTeam });
-        const scoredDecisions = userDecisions.map(d => d.score).filter((s): s is number => typeof s === 'number');
-        const avgUserScore = scoredDecisions.length > 0
-            ? Math.round(scoredDecisions.reduce((acc, v) => acc + v, 0) / scoredDecisions.length)
-            : (playerSide === 'BLUE' ? blueComp.compositionValue : redComp.compositionValue);
-
-        return {
-            overallDraftValue: avgUserScore,
-            whatYouDidWell: [
-                ...(playerSide === 'BLUE' ? blueComp.strategicAdvantages : redComp.strategicAdvantages).slice(0, 2),
-                `Ejecución de ${userDecisions.length} decisión(es) propia(s) respetando roles y contexto temporal.`
-            ].slice(0, 4).map(s => sanitizeSec14Prose(s)),
-            keyMistakes: (deterministicMistake
-                ? [deterministicMistake.whatWentWrong]
-                : (playerSide === 'BLUE' ? blueComp.strategicDisadvantages : redComp.strategicDisadvantages).slice(0, 2)
-            ).map(s => sanitizeSec14Prose(s)),
-            draftEvolution: `El usuario ejecutó ${userDecisions.length} turno(s) clave (${userDecisions.map(u => `${u.type} ${u.championId}`).join(', ')}) moldeando el plan de equipo sin atribuciones ajenas.`,
-            compositionEvolution: `Blue (${blueComp.primaryWinCondition}, ${blueComp.compositionValue}/100) frente a Red (${redComp.primaryWinCondition}, ${redComp.compositionValue}/100).`,
-            winConditions: {
-                blue: `${blueComp.primaryWinCondition}: ${blueComp.strategicAdvantages[0] || 'ejecutar alrededor de objetivos neutrales.'}`,
-                red: `${redComp.primaryWinCondition}: ${redComp.strategicAdvantages[0] || 'presionar según sus picos de poder.'}`
-            },
-            keyDecisions: userDecisions.slice(0, 4).map(u => `${u.type} de ${u.championId} en Turno ${u.turnIndex + 1}${typeof u.score === 'number' ? ` (${u.score}/100)` : ''}`),
-            nextFocus: [
-                "Verificar condiciones previas reales antes de comprometer una condición de victoria.",
-                "Justificar cada ban con amenazas directas o sinergias comprobables en el tablero visible."
-            ],
-            strongestDecision: deterministicStrongest,
-            biggestMistake: deterministicMistake,
-            userBansFeedback,
-            recurringPattern: scoredDecisions.length > 0 && avgUserScore >= 75
-                ? "Lectura táctica consistente orientada a cohesión estructural y respeto de turnos."
-                : "Margen de mejora al ponderar alternativas comparativas frente a la presión de línea y composición.",
-            keyLesson: "Cada decisión debe responder estrictamente al tablero visible en ese turno, diferenciando sinergia mecánica aislada de valor estratégico real."
-        };
-    };
+    const buildDeterministicSummaryFallback = () => detSummary;
 
     const isComplete = (finalDraftState.turnIndex || 0) >= DRAFT_ORDER.length;
     const blueCompFormatted = formatCompositionForPrompt(finalDraftState.bluePicks || [], 'BLUE', isComplete);
@@ -2526,14 +2472,21 @@ export async function generateDraftLearningSummary(
         }
 
         parsed.userBansFeedback = userBansFeedback;
+        parsed.sessionMode = detSummary.sessionMode;
+        parsed.userActionCount = detSummary.userActionCount;
+        parsed.expectedUserActionCount = detSummary.expectedUserActionCount;
+        if (detSummary.sessionNotice) parsed.sessionNotice = detSummary.sessionNotice;
+        if (detSummary.sessionMode === 'PARTIAL_USER') {
+            parsed.overallDraftValue = detSummary.overallDraftValue;
+        }
         if (!parsed.compositionEvolution) {
-            parsed.compositionEvolution = `Evolución composicional: ${playerSide === 'BLUE' ? 'Blue' : 'Red'} consolidó su plan de juego frente a la respuesta táctica del rival.`;
+            parsed.compositionEvolution = detSummary.compositionEvolution;
         }
 
         return parsed;
     } catch (error) {
         console.error("[Server AI] generateDraftLearningSummary failed, returning deterministic summary:", error);
-        return generateDraftLearningSummaryDeterministic(history as any, finalDraftState, allChampions);
+        return detSummary;
     }
 }
 
