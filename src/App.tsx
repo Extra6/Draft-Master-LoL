@@ -49,7 +49,6 @@ import {
   ActiveSlot,
   isTurnCompleted,
   advanceToNextUncompletedTurn,
-  BuilderRecommendation,
   DraftLearningSummary,
   DraftDecisionHistoryItem,
   DecisionActor,
@@ -69,7 +68,6 @@ import {
   handleDebate,
   analyzeComposition,
   simulateAiTurn as simulateAiTurnService,
-  getBuilderRecommendations,
   generateDraftLearningSummary,
   isAutonomousOfflineMode,
   setAutonomousOfflineMode,
@@ -84,6 +82,8 @@ import { SynergyMatchupVisualizer } from "./components/SynergyMatchupVisualizer"
 import { evaluateChampionRelation } from "./utils/relationshipEngine";
 import DecisionInsightCard from "./components/DecisionInsightCard";
 import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/StrategicDraftHud";
+import { DATA_DRAGON_VERSION } from "./engines/interactions/abilityModels";
+import { getActivePatchVersionSync } from "./services/lolService";
 import DecisionCenter from "./components/DecisionCenter";
 import { buildCompetitiveState } from "./engines/decision";
 import {
@@ -170,10 +170,6 @@ export default function App() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [isDataRestricted, setIsDataRestricted] = useState(false);
   const [activeSlot, setActiveSlot] = useState<ActiveSlot | null>(null);
-  const [builderRecommendations, setBuilderRecommendations] = useState<
-    BuilderRecommendation[]
-  >([]);
-  const [fetchingRecommendations, setFetchingRecommendations] = useState(false);
   const [lastPickEvolution, setLastPickEvolution] = useState<LivePickEvolutionRecord | null>(null);
   const prevEvolutionDraftRef = useRef<DraftState | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -406,7 +402,6 @@ export default function App() {
     setCompositionAnalysis(null);
     setShowCompPanel(false);
     setActiveSlot(null);
-    setBuilderRecommendations([]);
     setIsAiThinking(false);
     setLearningSummary(null);
     setShowLearningModal(false);
@@ -620,7 +615,6 @@ export default function App() {
       }, 50);
 
       setEvaluation(null);
-      setBuilderRecommendations([]);
     } else {
       // Toggle back to Guided Draft (Tournament / Challenge Mode)
       setDraft((prev) => {
@@ -642,7 +636,6 @@ export default function App() {
       });
 
       setEvaluation(null);
-      setBuilderRecommendations([]);
     }
   }
 
@@ -740,7 +733,6 @@ export default function App() {
     setEvaluation(null);
     setCompositionAnalysis(null);
     setActiveSlot(null);
-    setBuilderRecommendations([]);
   }
 
   // Sync active slot and auto-fetch recommendations when player turn changes
@@ -784,50 +776,7 @@ export default function App() {
     isAiThinking,
   ]);
 
-  async function fetchRecommendations() {
-    if (!draft || !activeSlot || isAiThinking) return;
-    setFetchingRecommendations(true);
-    try {
-      const result = await getBuilderRecommendations(
-        draft,
-        activeSlot.type === "PICK" ? activeSlot.role : "BAN",
-        champions,
-        userSettings,
-        activeSlot.side,
-        scenario ? {
-          goal: scenario.goal,
-          targetRole: scenario.targetRole,
-          targetEnemyChampionId: scenario.targetEnemyChampionId,
-          targetEnemyRole: scenario.targetEnemyRole,
-        } : undefined
-      );
-      if (result && Array.isArray(result.recommendations)) {
-        setBuilderRecommendations(result.recommendations);
-      } else {
-        setBuilderRecommendations([]);
-      }
-    } catch (err) {
-      console.error("Failed to fetch builder recommendations:", err);
-      setBuilderRecommendations([]);
-    } finally {
-      setFetchingRecommendations(false);
-    }
-  }
 
-  // Auto-fetch recommendations whenever activeSlot details change or turnIndex updates on player side
-  useEffect(() => {
-    if (!draft || !activeSlot) return;
-
-    const currentTurn =
-      draft.turnIndex < DRAFT_ORDER.length
-        ? DRAFT_ORDER[draft.turnIndex]
-        : null;
-    const isOurTurn = currentTurn && currentTurn.side === draft.playerSide;
-
-    if (isOurTurn || isBuilderMode) {
-      fetchRecommendations();
-    }
-  }, [draft?.turnIndex, isBuilderMode, activeSlot]);
 
   useEffect(() => {
     async function init() {
@@ -930,7 +879,6 @@ export default function App() {
     setDebateText("");
     setIsFinalAnalysis(false);
     setActiveSlot(null);
-    setBuilderRecommendations([]);
     setDraftHistory([]);
     setLastPickEvolution(null);
     prevEvolutionDraftRef.current = null;
@@ -969,7 +917,6 @@ export default function App() {
       setCompositionAnalysis(null);
       setShowCompPanel(false);
       setActiveSlot({ type: "PICK", role: "TOP", side: "BLUE" });
-      setBuilderRecommendations([]);
       setIsAiThinking(false);
       setShowLobby(false);
       setLoading(false);
@@ -1342,6 +1289,18 @@ export default function App() {
         nextPicks[slotIndex] = { ...nextPicks[slotIndex], role: newRole };
       }
 
+      return { ...prev, [picksKey]: nextPicks };
+    });
+  }
+
+  function toggleRoleConfirmed(side: "BLUE" | "RED", slotIndex: number) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const picksKey = side === "BLUE" ? "bluePicks" : "redPicks";
+      const nextPicks = [...prev[picksKey]];
+      const cur = nextPicks[slotIndex];
+      if (!cur || !cur.championId) return prev;
+      nextPicks[slotIndex] = { ...cur, isAssigned: cur.isAssigned === false };
       return { ...prev, [picksKey]: nextPicks };
     });
   }
@@ -2257,13 +2216,7 @@ export default function App() {
   const isPickType = previewTurnType === "PICK";
 
 
-  const matchRec = previewChamp
-    ? builderRecommendations.find(
-        (r) =>
-          (r.championId || "").toLowerCase() === previewChamp.id.toLowerCase() ||
-          (r.championId || "").toLowerCase() === previewChamp.name.toLowerCase()
-      )
-    : null;
+
 
   return (
     <div className="h-screen h-[100dvh] bg-lo-deep text-lo-beige font-sans selection:bg-lo-gold/30 flex flex-col overflow-hidden border-2 sm:border-4 border-lo-border text-xs sm:text-base">
@@ -2291,7 +2244,7 @@ export default function App() {
                 Draftmaster
               </div>
               <div className="text-[7px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold">
-                Motor Autónomo · 16.19.1
+                Motor Autónomo · Datos {DATA_DRAGON_VERSION}{getActivePatchVersionSync() !== DATA_DRAGON_VERSION ? ` · imágenes ${getActivePatchVersionSync()}` : ""}
               </div>
             </div>
           </div>
@@ -3044,6 +2997,14 @@ export default function App() {
                           newRole,
                         )
                       }
+                      onToggleRoleConfirmed={() =>
+                        toggleRoleConfirmed(
+                          "BLUE",
+                          (draft?.bluePicks || []).findIndex(
+                            (p) => p.role === slot.role,
+                          ),
+                        )
+                      }
                       onClick={() => {
                         if (isBuilderMode) {
                           setDraft((prev) =>
@@ -3465,79 +3426,6 @@ export default function App() {
                 {isBuilderMode && (
                   <div className="mb-6 max-w-4xl mx-auto w-full px-4 lg:px-0">
                     <div className="bg-lo-deep/80 border border-lo-gold/30 rounded-2xl p-4 backdrop-blur-md shadow-2xl flex flex-col lg:flex-row gap-6">
-                      <div className="lg:w-1/3 flex flex-col gap-3">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <div className="w-2 h-2 rounded-full bg-lo-gold shadow-[0_0_8px_#c8aa6e]" />
-                            <h3 className="text-lo-gold text-[10px] font-bold uppercase tracking-widest">
-                              Sugerencias Tácticas
-                            </h3>
-                          </div>
-                          {activeSlot && (
-                            <button
-                              onClick={fetchRecommendations}
-                              disabled={fetchingRecommendations}
-                              className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-lo-gold text-lo-deep text-[9px] font-bold uppercase tracking-widest hover:bg-white transition-all disabled:opacity-50 shadow-[0_0_15px_rgba(200,170,110,0.3)]"
-                            >
-                              <Sparkles
-                                className={`w-3 h-3 ${fetchingRecommendations ? "animate-spin" : ""}`}
-                              />
-                              {fetchingRecommendations
-                                ? "Analizando..."
-                                : "Sugerir Picks"}
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="flex flex-col gap-2 min-h-[120px] max-h-[200px] overflow-y-auto custom-scrollbar">
-                          {builderRecommendations.length > 0 ? (
-                            builderRecommendations.map((rec, i) => {
-                              const champIdStr = (
-                                rec?.championId || ""
-                              ).toLowerCase();
-                              if (!champIdStr) return null;
-                              const champ = champions.find((c) => {
-                                const cId = (c?.id || "").toLowerCase();
-                                const cName = (c?.name || "").toLowerCase();
-                                return (
-                                  cId === champIdStr || cName === champIdStr
-                                );
-                              });
-                              if (!champ) return null;
-                              return (
-                                <button
-                                  key={i}
-                                  onClick={() => setPreviewChamp(champ)}
-                                  className="bg-white/5 border border-white/10 rounded-xl p-2.5 flex items-center gap-3 hover:border-lo-gold/50 transition-all text-left group"
-                                >
-                                  <img
-                                    src={getChampIconUrl(champ.id)}
-                                    className="w-10 h-10 rounded-lg border border-white/10 group-hover:scale-105 transition-transform"
-                                  />
-                                  <div className="min-w-0">
-                                    <div className="text-[11px] font-bold text-lo-gold truncate uppercase tracking-tighter">
-                                      {champ.name}
-                                    </div>
-                                    <div className="text-[9px] text-lo-silver/60 line-clamp-2 leading-tight font-serif italic">
-                                      {rec.reasoning}
-                                    </div>
-                                  </div>
-                                </button>
-                              );
-                            })
-                          ) : (
-                            <div className="flex flex-col items-center justify-center h-full py-10 text-center opacity-30">
-                              <Brain className="w-8 h-8 mb-2" />
-                              <p className="text-[9px] font-bold uppercase tracking-[0.2em]">
-                                {activeSlot
-                                  ? "Solicitar Sugerencias"
-                                  : "Selecciona un carril primero"}
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
                       <div className="flex-1 bg-white/5 border border-white/10 rounded-xl p-4 flex flex-col justify-center">
                         <div className="flex items-center gap-3 mb-3">
                           <Sword className="w-4 h-4 text-lo-gold" />
@@ -3563,7 +3451,7 @@ export default function App() {
                           <li className="flex items-start gap-2 text-[10px] text-lo-silver/80">
                             <div className="w-1 h-1 rounded-full bg-lo-gold mt-1.5 shrink-0" />
                             <span>
-                              Usa <span className="text-lo-gold">Sugerir Picks</span> para recibir recomendaciones contextuales offline o híbridas para el rol seleccionado.
+                              El panel de decisión recomienda el mejor pick o ban para el espacio activo y explica el porqué.
                             </span>
                           </li>
                         </ul>
@@ -3797,69 +3685,6 @@ export default function App() {
                           </p>
 
                           {/* Rich Strategic Analytics for Competitive Play */}
-                          {matchRec && (
-                            <div className="mb-4 bg-white/5 border border-white/10 rounded-xl p-3 text-left">
-                              <div className="flex items-center justify-between gap-2 mb-2 border-b border-white/10 pb-1.5">
-                                <div className="flex items-center gap-1.5">
-                                  <Sparkles className="w-3.5 h-3.5 text-lo-gold" />
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono">
-                                    Lectura Estratégica del Candidato
-                                  </span>
-                                </div>
-                                {typeof matchRec.overallScore === 'number' && (
-                                  <span className="text-[10px] font-mono font-bold text-lo-gold tabular-nums">
-                                    Global {matchRec.overallScore}/100
-                                    {typeof matchRec.deltaComp === 'number' &&
-                                      ` (${matchRec.deltaComp >= 0 ? `+${matchRec.deltaComp}` : matchRec.deltaComp} comp)`}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-2 font-mono text-[9px]">
-                                <div className="bg-white/5 rounded p-2 border border-white/5">
-                                  <div className="text-lo-silver/50 uppercase mb-0.5">Tier</div>
-                                  <div className="text-lo-gold font-bold text-[11px]">{matchRec.tier || 'S'}</div>
-                                </div>
-                                <div className="bg-white/5 rounded p-2 border border-white/5">
-                                  <div className="text-lo-silver/50 uppercase mb-0.5">Identidad</div>
-                                  <div className="text-lo-silver font-bold uppercase tracking-tighter text-[10px] truncate">{matchRec.playstyle || 'Flex'}</div>
-                                </div>
-                                <div className="bg-white/5 rounded p-2 border border-white/5">
-                                  <div className="text-lo-silver/50 uppercase mb-0.5">Tipo de Daño</div>
-                                  <div className={`font-bold text-[10px] ${matchRec.damageType === 'AP' ? 'text-[#00a3db]' : matchRec.damageType === 'AD' ? 'text-[#ff4c4c]' : 'text-lo-silver'}`}>{matchRec.damageType || 'Hybrid'}</div>
-                                </div>
-                                <div className="bg-white/5 rounded p-2 border border-white/5">
-                                  <div className="text-lo-silver/50 uppercase mb-0.5">Dificultad</div>
-                                  <div className="text-lo-silver font-bold text-[10px]">{matchRec.difficulty || 'Media'}</div>
-                                </div>
-                              </div>
-                              <div className="flex flex-col gap-1.5 mt-1.5">
-                                {matchRec.marginalTradeOff && (
-                                  <div className="text-[9.5px] text-lo-beige/90">
-                                    <strong className="text-emerald-300 text-[8px] uppercase font-mono tracking-wider block mb-0.5">Impacto y Trade-off:</strong>
-                                    {matchRec.marginalTradeOff}
-                                  </div>
-                                )}
-                                {matchRec.winCondition && (
-                                  <div className="text-[9px] text-lo-silver/85">
-                                    <strong className="text-lo-gold text-[8px] uppercase font-mono tracking-wider block mb-0.5">Condición de Victoria:</strong>
-                                    {matchRec.winCondition}
-                                  </div>
-                                )}
-                                {matchRec.countersWhat && (
-                                  <div className="text-[9px] text-lo-silver/85">
-                                    <strong className="text-[#ff4c4c] text-[8px] uppercase font-mono tracking-wider block mb-0.5">Enfrentamiento Directo:</strong>
-                                    {matchRec.countersWhat}
-                                  </div>
-                                )}
-                                {matchRec.enemyResponseRisk && (
-                                  <div className="text-[9px] text-amber-300/90">
-                                    <strong className="text-amber-300 text-[8px] uppercase font-mono tracking-wider block mb-0.5">Respuesta Rival Posible:</strong>
-                                    {matchRec.enemyResponseRisk}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          )}
 
                           {isPickType && (
                             <div className="mb-3 text-center md:text-left">
@@ -4053,8 +3878,9 @@ export default function App() {
                     )}
 
                     {/* Competitive Draft Decision Engine */}
-                    {draft && !isDraftComplete && (isPlayerTurn || (isBuilderMode && activeSlot)) && (
+                    {draft && !isDraftComplete && (isPlayerTurn || isBuilderMode) && (
                       <DecisionCenter
+                        idle={isBuilderMode && !activeSlot}
                         draft={draft}
                         champions={champions}
                         autoRun={Boolean(isPlayerTurn) && !isBuilderMode}
@@ -4064,145 +3890,6 @@ export default function App() {
                       />
                     )}
 
-                    {/* AI Strategic Counsel Panel */}
-                    {(isPlayerTurn || (isBuilderMode && activeSlot)) && (
-                      <div
-                        id="ai-strategic-counsel"
-                        className="mb-6 p-4 rounded-xl bg-lo-border/30 border border-lo-gold/25 shadow-xl relative overflow-hidden backdrop-blur-md"
-                      >
-                        <div className="flex items-center justify-between mb-3">
-                          <div className="flex items-center gap-2">
-                            <Sparkles className="w-4 h-4 text-lo-gold" />
-                            <h4 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold">
-                              {activeSlot?.type === "BAN"
-                                ? "Bans Recomendados: Amenazas Clave"
-                                : "Consejo de Draft: Impacto Marginal y Alternativas"}
-                            </h4>
-                          </div>
-                          {fetchingRecommendations && (
-                            <span className="text-[9px] uppercase tracking-widest font-mono text-lo-gold/80">
-                              Evaluando impacto estratégico...
-                            </span>
-                          )}
-                        </div>
-
-                        {fetchingRecommendations ? (
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            {[1, 2, 3, 4].map((n) => (
-                              <div
-                                key={n}
-                                className="bg-white/5 border border-white/10 rounded-xl p-2.5 animate-pulse flex items-center gap-3"
-                              >
-                                <div className="w-10 h-10 rounded-lg bg-white/10 shrink-0" />
-                                <div className="space-y-1.5 flex-1 select-none">
-                                  <div className="h-3 w-1/2 bg-white/10 rounded" />
-                                  <div className="h-2.5 w-5/6 bg-white/5 rounded" />
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : builderRecommendations &&
-                          builderRecommendations.length > 0 ? (
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            {builderRecommendations.map(
-                              (rec: BuilderRecommendation, i: number) => {
-                                const champIdStr = (
-                                  rec?.championId || ""
-                                ).toLowerCase();
-                                if (!champIdStr) return null;
-                                const champ = champions.find((c) => {
-                                  const cId = (c?.id || "").toLowerCase();
-                                  const cName = (c?.name || "").toLowerCase();
-                                  return (
-                                    cId === champIdStr || cName === champIdStr
-                                  );
-                                });
-                                if (!champ) return null;
-                                return (
-                                  <button
-                                    key={i}
-                                    onClick={() => setPreviewChamp(champ)}
-                                    className="bg-black/25 border border-white/10 hover:border-lo-gold/50 hover:bg-lo-gold/5 transition-all text-left p-3 rounded-xl flex items-start gap-3 group relative overflow-hidden cursor-pointer"
-                                  >
-                                    <div className="relative shrink-0 mt-0.5">
-                                      <img
-                                        src={getChampIconUrl(champ.id)}
-                                        className="w-11 h-11 rounded-lg border border-white/15 object-cover"
-                                      />
-                                      {rec.tier && (
-                                        <div className="absolute -top-1.5 -left-1.5 bg-lo-gold text-lo-deep font-mono font-bold text-[8.5px] px-1 rounded border border-lo-gold shadow-md">
-                                          {rec.tier}
-                                        </div>
-                                      )}
-                                    </div>
-                                    <div className="min-w-0 flex-1 space-y-1">
-                                      <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          <span className="text-[11px] font-bold text-lo-gold uppercase tracking-tight truncate">
-                                            {champ.name}
-                                          </span>
-                                          {rec.damageType && (
-                                            <span
-                                              className={`text-[8px] px-1 font-mono rounded font-bold uppercase ${
-                                                rec.damageType === "AP"
-                                                  ? "bg-lo-blue/25 text-[#00a3db]"
-                                                  : rec.damageType === "AD"
-                                                  ? "bg-lo-red/25 text-[#ff4c4c]"
-                                                  : "bg-white/10 text-lo-silver"
-                                              }`}
-                                            >
-                                              {rec.damageType}
-                                            </span>
-                                          )}
-                                        </div>
-                                        <div className="flex items-center gap-1.5 font-mono text-[9.5px] tabular-nums shrink-0">
-                                          {typeof rec.deltaComp === "number" && (
-                                            <span className={rec.deltaComp >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                                              {rec.deltaComp >= 0 ? `+${rec.deltaComp}` : rec.deltaComp} comp
-                                            </span>
-                                          )}
-                                          {typeof rec.overallScore === "number" && (
-                                            <span className="text-lo-gold font-bold">
-                                              {rec.overallScore}/100
-                                            </span>
-                                          )}
-                                        </div>
-                                      </div>
-
-                                      <p className="text-[10.5px] text-lo-beige/90 line-clamp-2 leading-snug">
-                                        {rec.reasoning}
-                                      </p>
-
-                                      <div className="text-[9.5px] text-lo-silver/80 leading-snug space-y-0.5 pt-0.5 border-t border-white/5">
-                                        {rec.resolvedNeeds && rec.resolvedNeeds.length > 0 && (
-                                          <div className="text-emerald-300/90 truncate">
-                                            Cubre: {rec.resolvedNeeds.join(", ")}
-                                          </div>
-                                        )}
-                                        {rec.marginalTradeOff && (
-                                          <div className="text-lo-silver/80 line-clamp-1">
-                                            {rec.marginalTradeOff}
-                                          </div>
-                                        )}
-                                        {rec.equivalenceNote && (
-                                          <div className="text-cyan-300/90 line-clamp-2">
-                                            {rec.equivalenceNote}
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </button>
-                                );
-                              },
-                            )}
-                          </div>
-                        ) : (
-                          <p className="text-[10px] text-lo-silver/60 font-mono">
-                            Esperando fase de draft o selección para sugerencias tácticas.
-                          </p>
-                        )}
-                      </div>
-                    )}
 
                     <div className="flex flex-col gap-3 mb-6">
                       {/* Lane / Role Filter Row */}
@@ -4883,6 +4570,14 @@ export default function App() {
                           newRole,
                         )
                       }
+                      onToggleRoleConfirmed={() =>
+                        toggleRoleConfirmed(
+                          "RED",
+                          (draft?.redPicks || []).findIndex(
+                            (p) => p.role === slot.role,
+                          ),
+                        )
+                      }
                       onClick={() => {
                         if (isBuilderMode) {
                           setDraft((prev) =>
@@ -5438,6 +5133,7 @@ function DraftCard({
   playerSide,
   revealEnemyRole = false,
   onRoleSwap,
+  onToggleRoleConfirmed,
 }: {
   slot: DraftSlot;
   side: "blue" | "red";
@@ -5453,6 +5149,7 @@ function DraftCard({
   playerSide: "BLUE" | "RED";
   revealEnemyRole?: boolean;
   onRoleSwap?: (newRole: Role) => void;
+  onToggleRoleConfirmed?: () => void;
 }) {
   const isFilled = slot.championId !== null;
   const champId = slot.championId;
@@ -5468,7 +5165,7 @@ function DraftCard({
 
   const displayRoleLabel = () => {
     if (canSeeRole) {
-      return slot.role;
+      return isFilled && slot.isAssigned === false ? `${slot.role} · SIN CONFIRMAR` : slot.role;
     }
     if (isFilled && slot.isAssigned === false) {
       return "FLEX / OCULTO";
@@ -5593,6 +5290,20 @@ function DraftCard({
           className="absolute bottom-1 right-2 left-2 z-20 flex gap-1 justify-end"
           onClick={(e) => e.stopPropagation()}
         >
+          {isBuilderMode && onToggleRoleConfirmed && (
+            <button
+              onClick={() => onToggleRoleConfirmed()}
+              data-testid="toggle-role-confirmed"
+              className={`text-[8px] font-bold h-4 px-1 flex items-center justify-center rounded border transition-all ${
+                slot.isAssigned === false
+                  ? "bg-amber-400 text-lo-deep border-amber-400 font-black"
+                  : "bg-lo-deep/80 text-lo-silver/60 hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
+              }`}
+              title={slot.isAssigned === false ? "Marcar rol como confirmado" : "Marcar rol como sin confirmar (oculto/flex)"}
+            >
+              ?
+            </button>
+          )}
           {(["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"] as Role[]).map((r) => {
             const isCurrent = slot.role === r;
             return (

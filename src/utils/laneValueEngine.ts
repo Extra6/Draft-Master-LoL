@@ -16,9 +16,11 @@ export interface LaneParticipant {
 export interface LaneMatchupInput {
   ally: LaneParticipant;
   opponent: LaneParticipant;
-  // Bot lane 2v2 support participants:
+  // Bot lane 2v2 partner participants:
   allySupport?: LaneParticipant;
   opponentSupport?: LaneParticipant;
+  allyAdc?: LaneParticipant;
+  opponentAdc?: LaneParticipant;
 }
 
 export type LaneVerdict = 
@@ -1971,6 +1973,14 @@ export function calculateLaneValue(input: LaneMatchupInput): LaneValueAnalysis {
       input.allySupport,
       input.opponent,
       input.opponentSupport
+    );
+  }
+  if (input.ally.role === 'SUPPORT' && input.allyAdc && input.opponentAdc) {
+    return evaluateDuoLaneValue(
+      input.allyAdc,
+      input.ally,
+      input.opponentAdc,
+      input.opponent
     );
   }
 

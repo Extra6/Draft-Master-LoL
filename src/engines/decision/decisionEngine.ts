@@ -21,6 +21,11 @@ import {
 } from '../../types';
 import { WinConditionAssessment, WinConditionStatusV2 } from '../../types/draftEvidence';
 import { evaluateContextualBan, buildBoardStateAtTurn } from '../../utils/banEvaluationEngine';
+import {
+  analyzeJungleLaneDependencies,
+  evaluateTemporalComparison,
+  evaluateWinConditionSystem,
+} from '../../utils/compositionValueEngine';
 import { computeTeamStrategicState, extractSideParticipants } from '../strategicStateEngine';
 import {
   applyAction,
@@ -30,6 +35,7 @@ import {
   nextTurn,
   norm,
   openRolesOf,
+  takenSet,
   resolveRoster,
   picksOf,
   bansOf,
@@ -37,12 +43,20 @@ import {
 } from './draftModel';
 import {
   EvalContext,
+  confirmedOpponentAt,
+  contextualFlexValuation,
+  earlyRevealExposure,
+  mechanicalAssessment,
+  roleStanding,
   optionTable,
   potentialOf,
   realizedValue,
   stateValue,
+  structuralPriority,
+  unconfirmedEnemyCandidatesAt,
   urgentNeedsOf,
 } from './evaluator';
+import { getChampionRoleProfile } from '../../utils/championRoles';
 import { banSwing, generateCandidates } from './candidates';
 import { needLabel } from './rivalModel';
 import {
@@ -68,6 +82,7 @@ import type {
   RivalReplyLine,
   SearchOptions,
   SearchPresetId,
+  TurnOrderAnalysis,
 } from './types';
 
 export interface RecommendParams {
@@ -119,7 +134,7 @@ function winConditionShifts(before: WinConditionAssessment[], after: WinConditio
   return { all, improved };
 }
 
-function banContext(ctx: EvalContext, draft: DraftState, side: Side, id: string) {
+function banContext(ctx: EvalContext, draft: DraftState, side: Side, id: string, roster?: Champion[]) {
   const rival: Side = side === 'BLUE' ? 'RED' : 'BLUE';
   const rolesR = openRolesOf(draft, rival);
   const table = optionTable(ctx, draft, rival);
@@ -137,10 +152,29 @@ function banContext(ctx: EvalContext, draft: DraftState, side: Side, id: string)
       break;
     }
   }
+  const sw = banSwing(ctx, draft, side, id);
+  let contextualDetail: string | undefined;
+  try {
+    const fb = evaluateContextualBan({
+      bannedChampId: id,
+      turnIndex: nextTurn(draft)?.index ?? draft.turnIndex,
+      banningSide: side,
+      playerSide: side,
+      stateAtBanTime: draft,
+      allChampions: roster || ctx.roster,
+    });
+    if (fb.classification === 'SYNERGY_DENIAL' || fb.classification === 'DIRECT_THREAT') {
+      contextualDetail = fb.inferredMotivation || fb.mechanicalJustification;
+    }
+  } catch { /* non-blocking */ }
   return {
-    role, replacement, drop,
+    role,
+    replacement,
+    drop,
     similar,
-    ...(() => { const sw = banSwing(ctx, draft, side, id); return { denial: sw.denial, selfLoss: sw.selfLoss }; })(),
+    denial: sw.denial,
+    selfLoss: sw.selfLoss,
+    contextualDetail,
   };
 }
 
@@ -151,6 +185,136 @@ const BAN_CLASS_LABEL: Record<string, string> = {
   COMFORT_EXCLUSION: 'exclusión de comodidad',
   LOW_EFFICIENCY: 'baja eficiencia',
 };
+
+const ROLE_STANDING_LABEL: Record<NonNullable<CandidateOutcome['roleStanding']>, string> = {
+  ESTABLECIDO: 'Rol establecido',
+  FLEX_VIABLE: 'Flex viable',
+  SITUACIONAL: 'Flex situacional',
+  EXPERIMENTAL: 'Rol experimental',
+  INCOMPATIBLE: 'Rol incompatible',
+};
+
+function computeTurnOrderAnalysis(
+  ctx: EvalContext,
+  draft: DraftState,
+  c: CandidateOutcome,
+  roster: Champion[]
+): TurnOrderAnalysis {
+  const side = c.action.side;
+  const rival: Side = side === 'BLUE' ? 'RED' : 'BLUE';
+  const nt = nextTurn(draft);
+  const startIdx = nt ? nt.index : Math.min(draft.turnIndex, DRAFT_ORDER.length - 1);
+  const tail = startIdx >= 0 ? DRAFT_ORDER.slice(startIdx + 1) : [];
+
+  const nextOurPickIdx = tail.findIndex(t => t.side === side && t.type === 'PICK');
+  const sliceBeforeNextPick = nextOurPickIdx >= 0 ? tail.slice(0, nextOurPickIdx) : tail;
+  const oppPicksBeforeNext = sliceBeforeNextPick.filter(t => t.side === rival && t.type === 'PICK').length;
+  const oppBansBeforeNext = sliceBeforeNextPick.filter(t => t.side === rival && t.type === 'BAN').length;
+  const hasNextPick = nextOurPickIdx >= 0;
+  const hasConsecutiveTurn = hasNextPick && oppPicksBeforeNext === 0 && oppBansBeforeNext === 0;
+
+  const lastOurPickIdx = (() => {
+    for (let i = tail.length - 1; i >= 0; i--) {
+      if (tail[i].side === side && tail[i].type === 'PICK') return i;
+    }
+    return -1;
+  })();
+  const oppPicksRemaining = tail.filter(t => t.side === rival && t.type === 'PICK').length;
+  const hasLaterResponseSlot = tail.some(
+    (t, i) => t.side === rival && t.type === 'PICK' && lastOurPickIdx > i
+  );
+
+  if (c.action.kind === 'BAN') {
+    const bc = banContext(ctx, draft, side, c.action.championId, roster);
+    const waitingCost = Math.round(Math.max(0, bc.denial) * 100) / 100;
+    const earlyRevealCost = Math.round(Math.max(0, bc.selfLoss) * 100) / 100;
+    const netReservationValue = Math.round((waitingCost - earlyRevealCost) * 100) / 100;
+    const timing: TurnOrderAnalysis['timing'] =
+      bc.drop >= 3.0 || netReservationValue >= 0.8 ? 'ASEGURAR_AHORA' : 'NEUTRO';
+    return {
+      oppPicksBeforeNext,
+      oppBansBeforeNext,
+      hasConsecutiveTurn,
+      hasLaterResponseSlot,
+      substituteDrop: Math.round(Math.max(0, bc.drop) * 10) / 10,
+      bestSubstituteName: bc.replacement ? championName(bc.replacement, roster) : undefined,
+      waitingCost,
+      earlyRevealCost,
+      netReservationValue,
+      timing,
+      reason: bc.role
+        ? `Quita la opción principal rival en ${bc.role}${bc.replacement ? ` (siguiente alternativa: ${championName(bc.replacement, roster)}, −${fmt(bc.drop)} pts)` : ''}.`
+        : 'Impacto limitado: el rival conserva sustitutos cercanos o ya cerró esa posición.',
+    };
+  }
+
+  const role = c.action.role!;
+  const table = optionTable(ctx, draft, side).filter(e => e.role === role);
+  const selfEntry = table.find(e => norm(e.id) === norm(c.action.championId));
+  const subEntry = table.find(e => norm(e.id) !== norm(c.action.championId));
+  const substituteDrop =
+    selfEntry && subEntry ? Math.max(0, Math.round((selfEntry.q - subEntry.q) * 10) / 10) : 0;
+  const bestSubstituteName = subEntry ? championName(subEntry.id, roster) : undefined;
+
+  const oppRoleConfirmed = Boolean(confirmedOpponentAt(draft, side, role));
+  const exposure = oppPicksRemaining > 0 && !oppRoleConfirmed
+    ? earlyRevealExposure(draft, side, c.action.championId, role)
+    : { cost: 0 };
+  const earlyRevealCost = exposure.cost;
+
+  let waitingCost = 0;
+  if (hasNextPick && !hasConsecutiveTurn) {
+    const gapFactor = Math.min(1.6, 0.35 + oppPicksBeforeNext * 0.4 + oppBansBeforeNext * 0.25);
+    const riskFactor = Math.max(0.15, c.lossRiskIfWaiting + 0.15 * Math.min(2, oppPicksBeforeNext));
+    waitingCost = Math.min(5.0, riskFactor * Math.min(10, Math.max(1.0, substituteDrop)) * gapFactor * 0.45);
+    waitingCost = Math.round(waitingCost * 100) / 100;
+  }
+
+  const netReservationValue = Math.round((waitingCost - earlyRevealCost) * 100) / 100;
+  let timing: TurnOrderAnalysis['timing'] = 'NEUTRO';
+  if (!hasNextPick) {
+    timing = 'ASEGURAR_AHORA';
+  } else if (hasConsecutiveTurn) {
+    timing = 'NEUTRO';
+  } else if (netReservationValue >= 1.0 && substituteDrop >= 2.0) {
+    timing = 'ASEGURAR_AHORA';
+  } else if ((earlyRevealCost - waitingCost >= 0.6 && hasLaterResponseSlot) || (earlyRevealCost >= 1.2 && substituteDrop <= 1.8)) {
+    timing = 'APLAZAR_SI_CONVIENE';
+  }
+
+  let reason = '';
+  if (!hasNextPick) {
+    reason = `Último turno de selección disponible para ${side === 'BLUE' ? 'Azul' : 'Rojo'}: cierra el rol sin ventana de aplazamiento.`;
+  } else if (hasConsecutiveTurn) {
+    const partner = c.principalVariation.find((v, i) => i > 0 && v.action.kind === 'PICK' && v.action.side === side);
+    reason = partner
+      ? `Doble pick (${c.championName} + ${partner.championName}, línea principal): el rival no puede intervenir entre ambos, así que el combo se asegura sin riesgo de robo; el costo es que el rival responde a los dos revelados a la vez${hasLaterResponseSlot ? ', con picks posteriores a su favor' : ''}.`
+      : `Turnos consecutivos sin picks/bans rivales en medio: no hay riesgo de perderlo si invertís el orden de estos dos picks.`;
+  } else if (oppPicksRemaining > 0 && draft.bluePicks.concat(draft.redPicks).every(p => !p.championId) && c.action.side === 'BLUE') {
+    reason = `Primer pick de la partida: el rival responde con tu elección ya visible. ${earlyRevealCost >= 1 ? `Costo de revelarlo temprano: expone a ${exposure.worstCounterId ? championName(exposure.worstCounterId, roster) : 'counters abiertos'}. ` : ''}Criterio estructural (flexibilidad y robustez en blind), sin datos de meta.`;
+  } else if (timing === 'ASEGURAR_AHORA') {
+    reason = `Conviene asegurar ahora: hay ${oppPicksBeforeNext} pick(s) y ${oppBansBeforeNext} ban(s) rivales antes de tu siguiente turno${bestSubstituteName ? `, y caerías ${fmt(substituteDrop)} pts hacia ${bestSubstituteName}` : ''}.`;
+  } else if (timing === 'APLAZAR_SI_CONVIENE') {
+    const worstName = exposure.worstCounterId ? championName(exposure.worstCounterId, roster) : 'counters abiertos';
+    reason = `Podés aplazarlo: revelarlo temprano expone a ${worstName}${bestSubstituteName ? ` y conservás sustitutos cercanos (${bestSubstituteName}, Δ ${fmt(substituteDrop)})` : ''}${hasLaterResponseSlot ? ' con respuesta posterior abierta' : ''}.`;
+  } else {
+    reason = `Balance neutro de turno (${oppPicksBeforeNext} pick(s) y ${oppBansBeforeNext} ban(s) rivales antes de volver a elegir${bestSubstituteName ? `; sustituto ${bestSubstituteName} a ${fmt(substituteDrop)} pts` : ''}).`;
+  }
+
+  return {
+    oppPicksBeforeNext,
+    oppBansBeforeNext,
+    hasConsecutiveTurn,
+    hasLaterResponseSlot,
+    substituteDrop,
+    bestSubstituteName,
+    waitingCost,
+    earlyRevealCost,
+    netReservationValue,
+    timing,
+    reason,
+  };
+}
 
 function computeMarginal(
   ctx: EvalContext,
@@ -201,7 +365,10 @@ function computeMarginal(
           stateAtBanTime: draft,
           allChampions: roster,
         });
-        marginal.banClassification = fb.classification ? BAN_CLASS_LABEL[fb.classification] || fb.classification : undefined;
+        // La clasificación contextual es un valor por defecto (PREVENTIVE) cuando no hay evidencia específica:
+        // solo se muestra si el propio motor mide un efecto del ban (denegación o costo propio).
+        const measured = Math.abs(marginal.denialValue || 0) >= 0.2 || Math.abs(marginal.selfLoss || 0) >= 0.2 || Boolean(bc.role);
+        marginal.banClassification = measured && fb.classification ? BAN_CLASS_LABEL[fb.classification] || fb.classification : undefined;
       } catch { /* evidencia complementaria: nunca bloquea la recomendación */ }
     }
   }
@@ -232,37 +399,74 @@ function explain(
 
   if (a.kind === 'PICK') {
     const opp = filledPicks(draft, a.side === 'BLUE' ? 'RED' : 'BLUE').find(p => p.role === a.role && p.isAssigned !== false);
+    const flexInfo = contextualFlexValuation(draft, a.side, a.championId, a.role!);
+    const afterPick = applyAction(draft, a);
+    const enemySide: Side = a.side === 'BLUE' ? 'RED' : 'BLUE';
+    const sys = afterPick
+      ? (() => {
+          const allyP = extractSideParticipants(afterPick, a.side);
+          const enemyP = extractSideParticipants(afterPick, enemySide);
+          return {
+            wc: evaluateWinConditionSystem(allyP, enemyP),
+            jg: analyzeJungleLaneDependencies(allyP, enemyP),
+            temp: evaluateTemporalComparison(allyP, enemyP),
+          };
+        })()
+      : null;
+
     const bits: string[] = [];
     if (m.resolvedNeeds.length) bits.push(`cubre ${m.resolvedNeeds.join(' y ')}`);
     if (opp && m.deltaLane >= 2) bits.push(`gana ventaja de línea contra ${championName(opp.championId!, roster)} en ${a.role}`);
     if (m.deltaComp >= 1) bits.push(`mejora la composición (+${fmt(m.deltaComp)})`);
+    if (sys?.jg.synergyNotes[0] && bits.length < 3) bits.push(`habilita sinergia jungla-línea`);
     main = bits.length
       ? cap(bits.join('; ')) + '.'
       : `Mejor valor de búsqueda para ${a.role}: ${name} mantiene la estructura sin abrir debilidades nuevas.`;
     pros.push(...m.resolvedNeeds.map(n => `Cubre ${n}`));
     if (opp && m.deltaLane >= 2) pros.push(`Línea favorable vs ${championName(opp.championId!, roster)} (+${fmt(m.deltaLane)})`);
+    if (flexInfo.bonus >= 0.6 && flexInfo.viableOpenRoles.length > 0) {
+      pros.push(`Mantiene flex real (${[a.role!, ...flexInfo.viableOpenRoles].join('/')})`);
+    }
+    if (sys?.jg.synergyNotes[0]) pros.push(sys.jg.synergyNotes[0]);
+
     advantage = m.winConditionShifts.length
       ? `Condiciones de victoria: ${m.winConditionShifts.slice(0, 2).join('; ')}.`
+      : sys?.wc.synergies[0]
+      ? sys.wc.synergies[0].description
+      : flexInfo.summary
+      ? flexInfo.summary
       : `Deja ${openRolesOf(draft, a.side).length - 1} rol(es) abiertos con opciones disponibles.`;
     if (m.winConditionShifts.length) pros.push(...m.winConditionShifts.slice(0, 2));
+
     const riskBits: string[] = [];
     if (worst) riskBits.push(`si el rival responde ${worst.championName} el valor queda en ${fmt(worst.valueForUs)}`);
+    if (sys?.wc.conflicts[0]) riskBits.push(sys.wc.conflicts[0].description);
+    if (sys?.jg.frictionNotes[0]) riskBits.push(sys.jg.frictionNotes[0]);
     if (m.createdNeeds.length) riskBits.push(`abre la necesidad de ${m.createdNeeds.join(' y ')}`);
     if (c.lossRiskIfWaiting >= 0.25) riskBits.push(`reservarlo es riesgoso (${Math.round(c.lossRiskIfWaiting * 100)}% de que el rival lo tome)`);
-    risk = riskBits.length ? cap(riskBits.join('; ')) + '.' : 'Sin riesgo estructural destacable dentro del alcance buscado.';
+    risk = riskBits.length ? cap(riskBits.slice(0, 3).join('; ')) + '.' : 'Sin riesgo estructural destacable dentro del alcance buscado.';
     cons.push(...m.createdNeeds.map(n => `Abre necesidad de ${n}`));
+    if (sys?.wc.conflicts[0]) cons.push(sys.wc.conflicts[0].description);
+    if (sys?.jg.frictionNotes[0]) cons.push(sys.jg.frictionNotes[0]);
+    if (sys?.temp.throwRisk === 'HIGH') cons.push('Riesgo elevado de no cerrar la ventaja temprana');
     if (worst) cons.push(`Mejor respuesta rival: ${worst.championName} → ${fmt(worst.valueForUs)}`);
   } else {
-    const bc = banContext(ctx, draft, a.side, a.championId);
-    main = bc.role
+    const bc = banContext(ctx, draft, a.side, a.championId, roster);
+    // Una interacción mecánica posible (contextualDetail) no basta: hace falta una pérdida medida de opciones rivales.
+    const concrete = (bc.role !== undefined && bc.drop >= 3) || bc.denial >= 0.5;
+    c.banKind = concrete ? 'CONCRETA' : 'PREVENTIVA_INCIERTA';
+    main = !concrete
+      ? 'Ban preventivo de impacto incierto: no hay una amenaza ni una sinergia concreta que este ban remueva en el estado actual.'
+      : bc.role
       ? `Quita al rival su mejor opción para ${bc.role}${bc.replacement ? `; el reemplazo (${championName(bc.replacement, roster)}) rinde ${fmt(bc.drop)} puntos menos` : ''}.`
       : bc.denial >= 0.2
         ? `Reduce lo que el rival puede conseguir con el orden de picks restante (−${fmt(bc.denial)} de potencial).`
         : `Su valor para el plan rival es bajo en este estado: banearlo casi no cambia las opciones del rival.`;
     if (bc.role) pros.push(`Brecha de reemplazo ${fmt(bc.drop)} en ${bc.role}`);
+    if (bc.contextualDetail) pros.push(bc.contextualDetail);
     advantage = m.banClassification
-      ? `Clasificación contextual: ${m.banClassification}.`
-      : `Reduce el potencial rival en ${fmt(m.denialValue || 0)} puntos.`;
+      ? `Clasificación contextual: ${m.banClassification}${bc.contextualDetail ? ` — ${bc.contextualDetail}` : ''}.`
+      : (m.denialValue || 0) >= 0.2 ? `Reduce el potencial rival en ${fmt(m.denialValue || 0)} puntos.` : 'Sin efecto medible sobre las opciones de ningún lado en este estado.';
     if (m.similarAlternatives?.length) cons.push(`Quedan alternativas similares: ${m.similarAlternatives.join(', ')}`);
     const rb: string[] = [];
     if ((m.selfLoss || 0) >= 0.3) rb.push(`te cuesta una opción propia (−${fmt(m.selfLoss || 0)} de potencial)`);
@@ -288,17 +492,63 @@ function explain(
   const evidence: string[] = [];
   evidence.push(`Valor robusto ${fmt(c.searchValue)} (peor respuesta rival plausible), esperado ${fmt(c.expectedValue)}, inmediato ${fmt(c.immediateValue)}; profundidad ${c.searchedDepth}.`);
   if (a.kind === 'PICK') {
-    const oppPick = filledPicks(draft, a.side === 'BLUE' ? 'RED' : 'BLUE').find(p => p.role === a.role);
-    evidence.push(oppPick && oppPick.isAssigned !== false
+    const oppPick = filledPicks(draft, a.side === 'BLUE' ? 'RED' : 'BLUE').find(p => p.role === a.role && p.isAssigned !== false);
+    const unconf = oppPick ? [] : unconfirmedEnemyCandidatesAt(draft, a.side, a.role!);
+    evidence.push(oppPick
       ? `Línea ${a.role}: ${name} vs ${championName(oppPick.championId!, roster)} (rol confirmado) → ${c.laneValue}.`
+      : unconf.length
+      ? `Línea ${a.role}: sin rival confirmado; expectativa ponderada ante roles ocultos [${unconf.map(u => `${championName(u.championId, roster)} ~${Math.round(u.weight * 100)}%`).join(', ')}] → ${c.laneValue}.`
       : `Línea ${a.role}: sin rival confirmado en ese rol; se usa seguridad de pick ciego (${c.laneValue}), no un matchup.`);
     evidence.push(`Composición ${c.compositionValue} (Δ ${m.deltaComp >= 0 ? '+' : ''}${fmt(m.deltaComp)}), línea Δ ${m.deltaLane >= 0 ? '+' : ''}${fmt(m.deltaLane)}, global ${c.overallValue}.`);
     evidence.push(m.remainingNeeds.length || m.resolvedNeeds.length
       ? `Necesidades urgentes: resuelve [${m.resolvedNeeds.join(', ') || '—'}], quedan [${m.remainingNeeds.join(', ') || '—'}].`
       : 'Sin necesidades urgentes detectadas en el estado actual.');
+    const flexInfo = contextualFlexValuation(draft, a.side, a.championId, a.role!);
+    if (flexInfo.summary) evidence.push(`Flexibilidad contextual: ${flexInfo.summary}`);
+    const standing = roleStanding(a.championId, a.role!);
+    if (standing === 'SITUACIONAL' || standing === 'EXPERIMENTAL' || standing === 'INCOMPATIBLE') {
+      const what = standing === 'SITUACIONAL' ? 'situacional (fuera de sus roles habituales)' : standing === 'EXPERIMENTAL' ? 'experimental / fuera de meta' : 'incompatible o estructuralmente costoso';
+      evidence.push(`Rol ${what}: ${a.championId} en ${a.role} se presenta como alternativa, no como opción establecida; el valor de línea y composición no modela por completo su viabilidad en ese rol.`);
+    }
   } else {
     evidence.push(`Efecto del ban en el potencial restante: rival −${fmt(m.denialValue || 0)}, propio −${fmt(m.selfLoss || 0)} (simulación del orden de picks restante).`);
     if (m.banClassification) evidence.push(`Evidencia contextual del motor de bans: ${m.banClassification}.`);
+  }
+  if (a.kind === 'PICK') {
+    // Evidencia contextual sistémica + evidencia mecánica del estado
+    const after = applyAction(draft, a);
+    if (after) {
+      const enemySide: Side = a.side === 'BLUE' ? 'RED' : 'BLUE';
+      const allyP = extractSideParticipants(after, a.side);
+      const enemyP = extractSideParticipants(after, enemySide);
+      const wcSys = evaluateWinConditionSystem(allyP, enemyP);
+      const jgDep = analyzeJungleLaneDependencies(allyP, enemyP);
+      const tempCmp = evaluateTemporalComparison(allyP, enemyP);
+      if (wcSys.synergies[0]) evidence.push(`Sinergia estratégica: ${wcSys.synergies[0].description}`);
+      if (wcSys.conflicts[0]) evidence.push(`Conflicto estratégico: ${wcSys.conflicts[0].description}`);
+      if (jgDep.frictionNotes[0] || jgDep.synergyNotes[0]) {
+        evidence.push(`Dependencia jungla–líneas: ${jgDep.frictionNotes[0] || jgDep.synergyNotes[0]}`);
+      }
+      evidence.push(`Curva temporal: ${tempCmp.comparativeSummary} (cierre ${tempCmp.closingCapability}, contención ${tempCmp.stallingResilience}, riesgo de pérdida ${tempCmp.throwRisk}).`);
+
+      const before = mechanicalAssessment(draft, a.side);
+      const now = mechanicalAssessment(after, a.side);
+      const prev = new Set(before.items.map(i => i.id));
+      const fresh = now.items.filter(i => !prev.has(i.id));
+      const delta = now.net - before.net;
+      for (const i of fresh.slice(0, 2)) {
+        const tag = i.unverified ? ' [sin verificar]' : '';
+        evidence.push(`Mecánica ${i.benefits === 'US' ? 'a favor' : 'en contra'} [nivel ${i.tier}${tag}] (${i.points >= 0 ? '+' : ''}${i.points} pts): ${i.headline}. Peso: ${i.why}.`);
+        if (i.benefits === 'US') {
+          const strength = i.unverified ? 'sin verificar' : i.tier === 1 ? 'confirmada' : i.tier === 2 ? 'condicional' : 'situacional';
+          pros.push(i.headline.split(' puede ')[0] + ': ventaja mecánica ' + strength);
+        } else {
+          cons.push('Expuesto: ' + i.headline.split(' puede ')[0]);
+        }
+      }
+      if (fresh.length) evidence.push(`Efecto neto de la evidencia mecánica sobre la valoración: ${delta >= 0 ? '+' : ''}${fmt(delta)} pts (tope ±3, solo niveles 1-3).`);
+      else evidence.push('Sin interacción mecánica con peso suficiente: la valoración no se modificó por mecánica.');
+    }
   }
   evidence.push('Los matchups dependen del rol, la línea y la composición de este estado; no se asumen counters universales.');
   return { main, advantage, risk, whenToChoose, pros: pros.slice(0, 4), cons: cons.slice(0, 4), evidence };
@@ -310,29 +560,49 @@ function toLines(outcome: SearchOutcome, cand: SearchedCandidate, roster: Champi
   const raw = outcome.rivalLines.get(actKey(cand.action)) || [];
   if (!raw.length) return [];
   const minV = Math.min(...raw.map(l => l.value));
+  const worstIdx = raw.findIndex(x => x.value === minV);
   const topProbIdx = raw.reduce((bi, l, i) => (l.reply.probability > raw[bi].reply.probability ? i : bi), 0);
+  const bestRivalIdx = raw.reduce((bi, l, i) => (l.reply.rivalOwnScore > raw[bi].reply.rivalOwnScore ? i : bi), 0);
+
   return raw
     .map((l, i) => {
-      const isWorst = l.value === minV && raw.findIndex(x => x.value === minV) === i;
+      let kind: RivalReplyLine['kind'];
+      let suffix = '';
+      if (i === worstIdx) {
+        kind = 'MEJOR_RESPUESTA_PLAUSIBLE';
+        if (i === topProbIdx && i === bestRivalIdx) {
+          suffix = ' (coincide: también la más probable y mejor estratégica para el rival)';
+        } else if (i === topProbIdx) {
+          suffix = ' (también la más probable según el modelo)';
+        } else if (i === bestRivalIdx) {
+          suffix = ' (también la mejor estratégica propia para el rival)';
+        }
+      } else if (i === bestRivalIdx && bestRivalIdx !== topProbIdx) {
+        kind = 'MEJOR_PARA_RIVAL';
+        suffix = ' (mejor ganancia estratégica propia para el rival)';
+      } else if (i === topProbIdx) {
+        kind = 'ESTRATEGICA_PROBABLE';
+        if (i === bestRivalIdx) suffix = ' (coincide con la mejor estratégica propia para el rival)';
+      } else {
+        kind = l.reply.kind === 'ESTRATEGICA_PROBABLE' ? 'ALTERNATIVA' : l.reply.kind;
+      }
       return {
         action: l.reply.action,
         championName: championName(l.reply.action.championId, roster) + (l.reply.action.role ? ` (${l.reply.action.role})` : ''),
         probability: Math.round(l.reply.probability * 100) / 100,
-        kind: isWorst ? 'MEJOR_RESPUESTA_PLAUSIBLE' : l.reply.kind,
+        kind,
         valueForUs: Math.round(l.value * 10) / 10,
-        rationale: l.reply.rationale + (isWorst && i === topProbIdx ? ' (también la más probable según el modelo)' : ''),
+        rationale: l.reply.rationale + suffix,
       } as RivalReplyLine;
     })
     .sort((a, b) => a.valueForUs - b.valueForUs);
 }
 
-function hiddenInfoScenarios(
-  ctx: EvalContext,
-  draft: DraftState,
-  best: CandidateOutcome,
-  roster: Champion[]
-): string[] {
-  const out: string[] = [];
+interface HiddenHypothesis { text: string; base: number; value: number }
+
+/** Valor realizado de la mejor opción bajo cada hipótesis de rol de los picks rivales sin confirmar. */
+function hiddenInfoHypotheses(draft: DraftState, best: CandidateOutcome, roster: Champion[]): HiddenHypothesis[] {
+  const out: HiddenHypothesis[] = [];
   const side = best.action.side;
   const rival: Side = side === 'BLUE' ? 'RED' : 'BLUE';
   const child = applyAction(draft, best.action);
@@ -348,17 +618,93 @@ function hiddenInfoScenarios(
       if (!target) continue;
       const moved = slots.map(x => (x === s ? { ...x, championId: null } : x === target ? { ...x, championId: s.championId, isAssigned: false } : x));
       const v = realizedValue({ ...child, [key]: moved } as DraftState, side).overall;
-      out.push(`Si ${championName(s.championId, roster)} (rol sin confirmar) termina en ${alt}: tu valor realizado pasa de ${fmt(base)} a ${fmt(v)} (${v - base >= 0 ? '+' : ''}${fmt(v - base)}).`);
+      out.push({ base, value: v, text: `Si ${championName(s.championId, roster)} (rol sin confirmar) termina en ${alt}: tu valor realizado pasa de ${fmt(base)} a ${fmt(v)} (${v - base >= 0 ? '+' : ''}${fmt(v - base)}).` });
     }
   }
-  return out.slice(0, 4);
+  return out;
+}
+
+function hiddenInfoScenarios(
+  _ctx: EvalContext,
+  draft: DraftState,
+  best: CandidateOutcome,
+  roster: Champion[]
+): string[] {
+  const lines = hiddenInfoHypotheses(draft, best, roster).map(h => h.text);
+  const child = applyAction(draft, best.action);
+  const bh = child ? realizedValue(child, best.action.side).botHidden : undefined;
+  if (bh) {
+    const rolEs = bh.missingRole === 'SUPPORT' ? 'soporte' : 'ADC';
+    const lo = [...bh.hypotheses].sort((a, b) => a.lane - b.lane);
+    const worst = lo.slice(0, 1)[0], bestH = lo[lo.length - 1];
+    lines.unshift(`El ${rolEs} rival sigue oculto: valor esperado del dúo ${fmt(bh.duoLane)} (sin el dúo, ${fmt(bh.soloLane)}); entre las hipótesis va de ${fmt(worst.lane)} (${championName(worst.id, roster)}) a ${fmt(bestH.lane)} (${championName(bestH.id, roster)}).`);
+  }
+  return lines.slice(0, 4);
+}
+
+function buildRivalBranches(
+  draft: DraftState,
+  best: CandidateOutcome,
+  roster: Champion[]
+): NonNullable<FutureConsequences['rivalBranches']> {
+  const side = best.action.side;
+  const rival: Side = side === 'BLUE' ? 'RED' : 'BLUE';
+  const child = applyAction(draft, best.action);
+  if (!child) return [];
+  const base = realizedValue(child, side).overall;
+  const key = rival === 'BLUE' ? 'bluePicks' : 'redPicks';
+  const slots = picksOf(child, rival);
+  const branches: NonNullable<FutureConsequences['rivalBranches']> = [];
+
+  for (const s of slots) {
+    if (!s.championId || s.isAssigned !== false) continue;
+    const candidates: Role[] = [];
+    if (s.role) candidates.push(s.role as Role);
+    for (const r of s.typicalRoles || []) {
+      if (!candidates.includes(r) && !slots.some(x => x.role === r && x.championId && x !== s)) {
+        candidates.push(r);
+      }
+    }
+    const candidateRoles: { role: Role; impact: string }[] = [];
+    let minV = base;
+    let maxV = base;
+    for (const r of candidates.slice(0, 3)) {
+      let v = base;
+      if (r !== s.role) {
+        const target = slots.find(x => x.role === r && !x.championId);
+        if (!target) continue;
+        const moved = slots.map(x => (x === s ? { ...x, championId: null } : x === target ? { ...x, championId: s.championId, isAssigned: false } : x));
+        v = realizedValue({ ...child, [key]: moved } as DraftState, side).overall;
+      }
+      minV = Math.min(minV, v);
+      maxV = Math.max(maxV, v);
+      const diff = v - base;
+      candidateRoles.push({
+        role: r,
+        impact: `Valor ${fmt(v)} (${diff >= 0 ? '+' : ''}${fmt(diff)})`,
+      });
+    }
+    if (candidateRoles.length > 0) {
+      const spread = Math.round((maxV - minV) * 10) / 10;
+      branches.push({
+        championName: championName(s.championId, roster),
+        candidateRoles,
+        certaintyNote: spread >= 1.5
+          ? `Rol sin confirmar (?): su asignación mueve tu valor en ${fmt(spread)} pts.`
+          : 'Rol sin confirmar (?): impacto moderado entre carriles plausibles.',
+      });
+    }
+  }
+  return branches.slice(0, 2);
 }
 
 function computeConfidence(
   outcomes: CandidateOutcome[],
   coverage: DecisionReport['coverage'],
   state: DecisionReport['state'],
-  side: Side
+  side: Side,
+  hypothesisSpread = 0,
+  botSpread = 0
 ): ConfidenceInfo {
   const reasons: string[] = [];
   const best = outcomes[0];
@@ -366,47 +712,84 @@ function computeConfidence(
   const depthF = coverage.requestedDepth ? coverage.completedDepth / coverage.requestedDepth : 0;
   const second = outcomes.find(o => !o.prunedEarly && o !== best);
   const margin = second ? best.searchValue - second.searchValue : 6;
-  const marginF = Math.max(0, Math.min(1, margin / 6));
+  // La ventaja solo cuenta por encima de lo que las hipótesis de rol sin confirmar pueden mover el valor.
+  const marginF = Math.max(0, Math.min(1, (margin - Math.max(hypothesisSpread, botSpread)) / 6));
   const immRank = [...outcomes].filter(o => !o.prunedEarly).sort((a, b) => b.immediateValue - a.immediateValue).findIndex(o => o === best);
   const agreeF = immRank <= 0 ? 1 : immRank === 1 ? 0.8 : immRank === 2 ? 0.65 : 0.5;
   const vals = best.rivalResponses.map(r => r.valueForUs);
-  const spread = vals.length > 1 ? Math.max(...vals) - Math.min(...vals) : 0;
+  const replySpread = vals.length > 1 ? Math.max(...vals) - Math.min(...vals) : 0;
+  // Con roles rivales sin confirmar el valor se promedia entre hipótesis, lo que APLANA las respuestas y puede
+  // subir la confianza por falta de información. La dispersión entre hipótesis de rol es incertidumbre real.
+  const spread = Math.max(replySpread, hypothesisSpread, botSpread);
   const volF = 1 - Math.min(0.4, spread / 10);
   const enemy: Side = side === 'BLUE' ? 'RED' : 'BLUE';
   const unknownSlots = state.sides[enemy].openRoles.length;
   const unconfirmed = state.sides[enemy].unknownRoleSlots.length;
-  const hiddenF = Math.max(0.5, 1 - 0.04 * unknownSlots - 0.06 * unconfirmed);
+  const hiddenF = Math.max(0.15, 1 - 0.08 * unknownSlots - 0.14 * unconfirmed);
 
   reasons.push(`Profundidad completada ${coverage.completedDepth}/${coverage.requestedDepth}.`);
   reasons.push(second ? `Ventaja sobre la segunda opción: ${fmt(margin)} puntos.` : 'No hay una segunda opción comparable a la misma profundidad.');
   if (immRank > 0) reasons.push('El ranking inmediato y el del lookahead no coinciden: depende de las respuestas rivales.');
-  if (spread >= 3) reasons.push(`Las respuestas rivales plausibles dispersan el valor (${fmt(spread)} puntos).`);
-  if (unknownSlots > 0) reasons.push(`El rival tiene ${unknownSlots} pick(s) por revelar${unconfirmed ? ` y ${unconfirmed} rol(es) sin confirmar` : ''}.`);
+  if (replySpread >= 3) reasons.push(`Las respuestas rivales plausibles dispersan el valor (${fmt(replySpread)} puntos).`);
+  if (botSpread >= 1.5) reasons.push(`El soporte/ADC rival aún oculto cambia el valor global hasta ${fmt(botSpread)} puntos según su identidad.`);
+  if (hypothesisSpread >= 1.5) reasons.push(`El rol sin confirmar de picks rivales cambia el valor hasta ${fmt(hypothesisSpread)} puntos según la hipótesis.`);
+  if (unknownSlots > 0 || unconfirmed > 0) {
+    reasons.push(`El rival tiene ${unknownSlots} pick(s) por revelar${unconfirmed ? ` y ${unconfirmed} rol(es) sin confirmar` : ''}.`);
+  }
   if (coverage.budgetStop !== 'NINGUNO') reasons.push('La búsqueda se detuvo por presupuesto.');
 
-  const value = Math.round(100 * (0.3 * depthF + 0.25 * marginF + 0.15 * agreeF + 0.15 * volF + 0.15 * hiddenF));
+  let value = Math.round(100 * (0.3 * depthF + 0.25 * marginF + 0.15 * agreeF + 0.15 * volF + 0.15 * hiddenF));
+  if (unconfirmed >= 2) {
+    value = Math.min(value, 62);
+    reasons.push('Confianza acotada: múltiples roles rivales sin confirmar impiden proyectar los enfrentamientos reales.');
+  } else if (unconfirmed === 1 && unknownSlots >= 2) {
+    value = Math.min(value, 67);
+    reasons.push('Confianza acotada: rol rival sin confirmar con varios picks abiertos.');
+  } else if (unknownSlots >= 3) {
+    value = Math.min(value, 66);
+    reasons.push('Confianza acotada: el rival aún tiene al menos 3 picks ocultos por revelar.');
+  }
+  // Con roles rivales sin confirmar, una ventaja que no supera la dispersión entre hipótesis (más un margen mínimo)
+  // no es distinguible de la incertidumbre de rol: se trata igual que una diferencia no significativa.
+  if (unconfirmed > 0 && second && margin - spread < 1) {
+    value = Math.min(value, 55);
+    reasons.push('La ventaja no supera lo que cambian las hipótesis de rol sin confirmar.');
+  }
+  if (best.roleStanding && best.roleStanding !== 'ESTABLECIDO' && best.roleStanding !== 'FLEX_VIABLE') {
+    value = Math.min(value, 54);
+    reasons.push(`Confianza acotada: ${best.championName} aparece en rol ${best.roleStanding.toLowerCase()}.`);
+  }
   return { value, label: value >= 70 ? 'ALTA' : value >= 50 ? 'MEDIA' : 'BAJA', reasons };
 }
 
 function classify(outcomes: CandidateOutcome[]) {
   if (!outcomes.length) return;
   const comparable = outcomes.filter(o => !o.prunedEarly);
-  const best = comparable[0] || outcomes[0];
+  const isReliable = (o: CandidateOutcome) =>
+    !o.roleStanding || o.roleStanding === 'ESTABLECIDO' || o.roleStanding === 'FLEX_VIABLE';
+  const reliableComparable = comparable.filter(isReliable);
+  const best = reliableComparable[0] || comparable[0] || outcomes[0];
   const eps = epsFor(best);
   outcomes.forEach((o, i) => {
     o.rank = i + 1;
     if (o === best) {
-      const tied = comparable.some(x => x !== best && best.searchValue - x.searchValue < eps);
+      const tied = reliableComparable.some(x => x !== best && Math.abs(best.searchValue - x.searchValue) < eps);
       o.classification = tied ? 'EQUIVALENTE' : 'SUPERIOR';
       return;
     }
     if (o.prunedEarly) {
-      // Podada por poco prometedora: solo es "dominada" si ya era claramente inferior de forma inmediata.
-      if (best.immediateValue - o.immediateValue >= domFor(o)) { o.classification = 'DOMINADA'; o.dominatedBy = best.championName; }
-      else o.classification = 'ALTERNATIVA';
+      // Podada por poco prometedora: solo es "dominada" si supera el umbral tanto en valor inmediato como en el valor final de `best`.
+      if (best.immediateValue - o.immediateValue >= domFor(o) && best.searchValue - o.searchValue >= domFor(o)) {
+        o.classification = 'DOMINADA';
+        o.dominatedBy = best.championName;
+      } else {
+        o.classification = 'ALTERNATIVA';
+      }
       return;
     }
-    const dominator = comparable.find(
+    // Un pick situacional, experimental o incompatible nunca domina a una opción establecida/flex viable.
+    const dominatorPool = isReliable(o) ? reliableComparable : comparable;
+    const dominator = dominatorPool.find(
       x => x !== o && x.searchValue >= o.searchValue + domFor(o) && x.immediateValue >= o.immediateValue - eps / 2
     );
     // un ban sin efecto medible sobre las opciones de ningún lado nunca es equivalente a uno que sí lo tiene
@@ -415,8 +798,16 @@ function classify(outcomes: CandidateOutcome[]) {
       ((best.marginal.denialValue || 0) - (best.marginal.selfLoss || 0)) >= 0.5;
     if (dominator) { o.classification = 'DOMINADA'; o.dominatedBy = dominator.championName; }
     else if (noEffectBan) { o.classification = 'DOMINADA'; o.dominatedBy = best.championName; }
-    else if (best.searchValue - o.searchValue < eps) o.classification = 'EQUIVALENTE';
+    else if (Math.abs(best.searchValue - o.searchValue) < eps) o.classification = 'EQUIVALENTE';
+    else if (o.searchValue > best.searchValue) o.classification = 'ALTERNATIVA';
     else o.classification = 'ALTERNATIVA';
+  });
+  // Un pick en rol situacional, experimental o incompatible nunca se presenta como superior ni equivalente
+  // a las opciones establecidas: es, como máximo, una alternativa declarada como tal (no se prohíbe ni se cambia su valor).
+  outcomes.forEach(o => {
+    if (!isReliable(o) && (o.classification === 'SUPERIOR' || o.classification === 'EQUIVALENTE')) {
+      o.classification = 'ALTERNATIVA';
+    }
   });
 }
 
@@ -447,6 +838,7 @@ function buildOutcomes(
       overallValue: Math.round(real.overall),
       searchedDepth: sc.searchedDepth,
       prunedEarly: sc.prunedEarly,
+      ...(sc.action.kind === 'PICK' && sc.action.role ? { roleStanding: roleStanding(sc.action.championId, sc.action.role) } : {}),
       principalVariation: sc.pv.map(a => ({ action: a, championName: championName(a.championId, roster) })),
       rivalResponses: lines,
       marginal,
@@ -454,7 +846,26 @@ function buildOutcomes(
       explanation: { main: '', advantage: '', risk: '', whenToChoose: '', pros: [], cons: [], evidence: [] },
     };
   });
-  // orden: ya viene ordenado por el buscador (máxima profundidad primero)
+  // orden: ya viene ordenado por el buscador (máxima profundidad primero). Los picks en rol situacional/experimental/
+  // incompatible no se recomiendan como opción principal habiendo opciones confiables: el valor no modela su viabilidad
+  // de rol (ver classify), así que pasan detrás de las confiables manteniendo el orden relativo (sort estable).
+  const isReliableRole = (o: CandidateOutcome) => !o.roleStanding || o.roleStanding === 'ESTABLECIDO' || o.roleStanding === 'FLEX_VIABLE';
+  if (outs.some(isReliableRole)) {
+    const lead = outs.filter(o => !o.prunedEarly);
+    const rest = outs.filter(o => o.prunedEarly);
+    // desempate exacto (mismo valor robusto, tramos consecutivos): rol establecido antes que flex, luego mayor valor inmediato
+    const reliableLead = lead.filter(isReliableRole);
+    const tieRank = (o: CandidateOutcome) => (o.roleStanding === 'FLEX_VIABLE' ? 1 : 0);
+    const tied: CandidateOutcome[] = [];
+    for (let i = 0; i < reliableLead.length;) {
+      let j = i + 1;
+      while (j < reliableLead.length && Math.abs(reliableLead[j].searchValue - reliableLead[i].searchValue) < 0.01) j++;
+      tied.push(...reliableLead.slice(i, j).sort((x, y) => tieRank(x) - tieRank(y) || y.immediateValue - x.immediateValue || structuralPriority(y.action.championId) - structuralPriority(x.action.championId) || x.championName.localeCompare(y.championName)));
+      i = j;
+    }
+    const ordered = [...tied, ...lead.filter(o => !isReliableRole(o)), ...rest];
+    outs.splice(0, outs.length, ...ordered);
+  }
   const best = outs[0];
   const second = outs.find(o => o !== best && !o.prunedEarly);
   const riskFrom = (src?: CandidateOutcome) => (id: string) =>
@@ -462,13 +873,23 @@ function buildOutcomes(
   const riskFromBest = riskFrom(best);
   const riskFromSecond = riskFrom(second);
   outs.forEach(o => {
+    if (o.action.kind === 'BAN') o.structuralPriority = structuralPriority(o.action.championId);
     // riesgo de perderlo si elegimos otra opción: usamos la respuesta modelada a la mejor
     // (o a la segunda, cuando el candidato es el mejor).
     o.lossRiskIfWaiting = Math.round((o === best ? riskFromSecond(o.action.championId) : riskFromBest(o.action.championId)) * 100) / 100;
+    o.turnOrder = computeTurnOrderAnalysis(ctx, draft, o, roster);
+    if (o.action.kind === 'PICK' && o.action.role) {
+      const flexInfo = contextualFlexValuation(draft, o.action.side, o.action.championId, o.action.role);
+      const standingLabel = o.roleStanding ? ROLE_STANDING_LABEL[o.roleStanding] : 'Rol establecido';
+      o.flexImpact = flexInfo.summary
+        ? `${standingLabel} · ${flexInfo.summary}`
+        : standingLabel;
+    }
   });
   classify(outs);
-  outs.forEach(o => { o.explanation = explain(ctx, draft, o, roster, best || null); });
-  if (best && best.classification === 'EQUIVALENTE') best.explanation.main = 'Sin ventaja significativa sobre otras opciones. ' + best.explanation.main;
+  const topBest = outs[0];
+  outs.forEach(o => { o.explanation = explain(ctx, draft, o, roster, topBest || null); });
+  if (topBest && topBest.classification === 'EQUIVALENTE') topBest.explanation.main = 'Sin ventaja significativa sobre otras opciones. ' + topBest.explanation.main;
   return outs;
 }
 
@@ -480,10 +901,19 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
   const state = buildCompetitiveState(draft, roster, options.forcedTurn);
   const side = outcome.perspective;
   const all = buildOutcomes(outcome, draft, roster);
+  // Sin picks ni bans no hay información para declarar una opción superior
+  if (state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0 && (state.sides.BLUE.bans?.length ?? 0) + (state.sides.RED.bans?.length ?? 0) === 0) {
+    for (const o of all) if (o.classification === 'SUPERIOR') o.classification = 'EQUIVALENTE';
+  }
   const best = all[0] || null;
   const comparable = all.filter(o => !o.prunedEarly);
   const alternatives = comparable.filter(o => o !== best && o.classification !== 'DOMINADA').slice(0, 5);
-  const confidence = best ? computeConfidence(all, outcome.coverage, state, side) : emptyConfidence('Sin candidatos.');
+  const hyp = best ? hiddenInfoHypotheses(draft, best, roster) : [];
+  const hypothesisSpread = hyp.length ? Math.max(...hyp.map(h => h.value), hyp[0].base) - Math.min(...hyp.map(h => h.value), hyp[0].base) : 0;
+  const bestChild = best ? applyAction(draft, best.action) : null;
+  const botHidden = bestChild && best ? realizedValue(bestChild, side).botHidden : undefined;
+  const botSpread = botHidden?.overallSpread ?? 0;
+  const confidence = best ? computeConfidence(all, outcome.coverage, state, side, hypothesisSpread, botSpread) : emptyConfidence('Sin candidatos.');
   const emptyBoard = state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0;
   if (best && emptyBoard) {
     confidence.value = Math.min(confidence.value, 35);
@@ -532,6 +962,8 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
       winConditionsEnabled: best.marginal.winConditionShifts,
       waitingRisk: sb.waitingRisk.reason ? `${sb.waitingRisk.level === 'HIGH' ? 'Alto' : sb.waitingRisk.level === 'MEDIUM' ? 'Medio' : 'Bajo'}: ${sb.waitingRisk.reason}` : 'Sin riesgo de espera identificado.',
       hiddenInfoScenarios: best.action.kind === 'PICK' ? hiddenInfoScenarios(outcome.ctx, draft, best, roster) : [],
+      rivalBranches: best.action.kind === 'PICK' ? buildRivalBranches(draft, best, roster) : [],
+      deferrableWindow: best.turnOrder?.reason,
     };
   }
 
@@ -604,24 +1036,44 @@ export function compareCandidates(
   const options = buildOptions(params);
   const turn = getActiveTurn(draft, options.forcedTurn);
   const ids = [...new Set(championIds.map(norm))];
-  const roles = Math.max(1, turn ? openRolesOf(draft, turn.side).length : 5);
-  const opts = mergeOptions(options, {
-    restrictChampions: ids,
-    rootCandidates: Math.max(options.rootCandidates, ids.length * roles),
-    pruneMargin: Infinity,
-  });
   if (!turn) {
-    const r = emptyReport(draft, champs, opts, 'El draft ya está completo: no hay decisión pendiente.');
+    const r = emptyReport(draft, champs, options, 'El draft ya está completo: no hay decisión pendiente.');
     return { report: r, compared: [], verdict: r.warnings[0], differences: [] };
   }
+  // Comparar = MISMA búsqueda que recomendar (misma shortlist, poda y profundidad) con los campeones pedidos
+  // añadidos y fijados a profundidad completa. Así `compare` y `recommend` trabajan sobre el mismo problema y
+  // sus valores son comparables; la presupuesto crece con los candidatos añadidos (no se degrada la profundidad).
+  const taken = takenSet(draft);
+  const extraActions: DecisionAction[] = [];
+  const idToChamp = new Map(champs.map(c => [norm(c.id), c]));
+  for (const id of ids) {
+    const champ = idToChamp.get(id) || champs.find(c => norm(c.name) === id);
+    if (!champ || taken.has(norm(champ.id))) continue;
+    if (turn.type === 'BAN') { extraActions.push({ kind: 'BAN', side: turn.side, championId: champ.id }); continue; }
+    const open = openRolesOf(draft, turn.side);
+    const standings = open.map(r => ({ r, st: roleStanding(champ.id, r) }));
+    const reliable = standings.filter(x => x.st === 'ESTABLECIDO' || x.st === 'FLEX_VIABLE');
+    const usable = reliable.length ? reliable : standings.filter(x => x.st !== 'INCOMPATIBLE');
+    for (const x of (usable.length ? usable : standings)) extraActions.push({ kind: 'PICK', side: turn.side, championId: champ.id, role: x.r });
+  }
+  const scale = 1 + extraActions.length / Math.max(1, options.rootCandidates);
+  const opts = mergeOptions(options, {
+    includeActions: [...(options.includeActions || []), ...extraActions],
+    evalBudget: Math.ceil(options.evalBudget * scale),
+    nodeBudget: Math.ceil(options.nodeBudget * scale),
+    ...(options.timeLimitMs ? { timeLimitMs: Math.ceil(options.timeLimitMs * scale) } : {}),
+  });
   const outcome = runSearch(draft, champs, turn, opts);
   const report = assemble(outcome, draft, champs, opts);
-  // mejor rol por campeón
+  // mejor rol por campeón pedido: primero rol confiable y luego mayor valor (un rol incompatible no gana por puntaje)
+  const wanted = new Set(ids);
+  const isRel = (o: CandidateOutcome) => !o.roleStanding || o.roleStanding === 'ESTABLECIDO' || o.roleStanding === 'FLEX_VIABLE';
   const byChamp = new Map<string, CandidateOutcome>();
   for (const o of report.all) {
     const k = norm(o.action.championId);
+    if (!wanted.has(k) && !wanted.has(norm(championName(o.action.championId, champs)))) continue;
     const prev = byChamp.get(k);
-    if (!prev || o.searchValue > prev.searchValue) byChamp.set(k, o);
+    if (!prev || (isRel(o) && !isRel(prev)) || (isRel(o) === isRel(prev) && o.searchValue > prev.searchValue)) byChamp.set(k, o);
   }
   const compared = [...byChamp.values()].sort((a, b) => b.searchValue - a.searchValue);
   compared.forEach((o, i) => (o.rank = i + 1));
@@ -630,20 +1082,31 @@ export function compareCandidates(
   if (compared.length >= 2) {
     const [a, b] = compared;
     const gap = a.searchValue - b.searchValue;
+    const tag = (c: CandidateOutcome) => (c.action.kind === 'PICK' && c.action.role ? `${c.championName} (${c.action.role}${c.roleStanding && c.roleStanding !== 'ESTABLECIDO' ? ', ' + (c.roleStanding === 'FLEX_VIABLE' ? 'flex viable' : c.roleStanding === 'SITUACIONAL' ? 'rol situacional' : c.roleStanding === 'EXPERIMENTAL' ? 'rol experimental' : 'rol incompatible') : ''})` : c.championName);
+    const noInfo = report.uninformedBoard || state0NoPicks(report);
     verdict = gap < EQUIVALENCE_EPS
-      ? `${a.championName} y ${b.championName} son equivalentes dentro del alcance buscado (diferencia ${fmt(gap)}).`
-      : `${a.championName} supera a ${b.championName} por ${fmt(gap)} puntos de valor robusto.`;
+      ? `El motor no distingue entre ${tag(a)} y ${tag(b)} (diferencia ${fmt(gap)})${noInfo ? ': no hay información suficiente en el tablero para separarlos, y eso no significa que sean equivalentes en la práctica' : ''}.`
+      : `${tag(a)} supera a ${tag(b)} por ${fmt(gap)} puntos de valor robusto.`;
+    if (gap < EQUIVALENCE_EPS) {
+      differences.push(`Diferencias estructurales (no estadísticas de meta): ${compared.map(c => `${c.championName} roles plausibles ${getChampionRoleProfile(c.action.championId).plausibleRoles.join('/')}, prioridad estructural ${structuralPriority(c.action.championId)}`).join(' · ')}.`);
+    }
     differences.push(`Valor inmediato: ${compared.map(c => `${c.championName} ${fmt(c.immediateValue)}`).join(' · ')}.`);
     differences.push(`Valor robusto (peor respuesta rival plausible): ${compared.map(c => `${c.championName} ${fmt(c.searchValue)}`).join(' · ')}.`);
     differences.push(`Valor esperado según el modelo rival: ${compared.map(c => `${c.championName} ${fmt(c.expectedValue)}`).join(' · ')}.`);
     compared.forEach(c => {
       if (c.marginal.resolvedNeeds.length) differences.push(`${c.championName} cubre ${c.marginal.resolvedNeeds.join(' y ')}.`);
       if (c.lossRiskIfWaiting >= 0.2) differences.push(`${c.championName}: ${Math.round(c.lossRiskIfWaiting * 100)}% de riesgo de perderlo si se espera.`);
+      const mechEv = c.explanation.evidence.find(e => e.startsWith('Efecto neto de la evidencia mecánica') || e.startsWith('Sin interacción mecánica'));
+      if (mechEv) differences.push(`${c.championName}: ${mechEv}`);
     });
   } else if (compared.length === 1) {
     verdict = `Solo ${compared[0].championName} es legal en este estado.`;
   }
   return { report, compared, verdict, differences };
+}
+
+function state0NoPicks(report: DecisionReport): boolean {
+  return report.state.sides.BLUE.picks.length + report.state.sides.RED.picks.length === 0;
 }
 
 /* ───────────────────────── Contrafactual ───────────────────────── */

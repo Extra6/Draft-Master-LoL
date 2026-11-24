@@ -31,6 +31,8 @@ export interface ChampionLaneProfile {
   cooldownDependence: LaneRating;
   laneNeutralization: LaneRating;
   sideLanePressure: LaneRating;
+  /** Sin datos en ningún perfil actual: ausencia = desconocido (no "bajo"); no usar para concluir nada hasta poblarlo con evidencia. */
+  roamPressure?: LaneRating;
   profileStatus: ProfileStatus;
   notes?: string;
 }

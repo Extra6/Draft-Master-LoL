@@ -1,0 +1,1716 @@
+{
+ "version": "16.23.1",
+ "note": "Clasificación automática por reglas generales con evidencia textual. No sobrescribe perfiles.",
+ "total": 189,
+ "byClass": {
+  "DIFERENCIA_DE_ALCANCE": 70,
+  "EFECTO_IMPLICITO_O_CONDICIONAL": 59,
+  "REQUIERE_VERIFICACION": 24,
+  "TOOLTIP_INCOMPLETO": 18,
+  "ERROR_DEL_PERFIL": 15,
+  "DATO_DESACTUALIZADO": 3
+ },
+ "items": [
+  {
+   "champion": "aatrox",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Aatrox fires a chain, Slowing the first enemy hit by #% for # seconds and dealing # physical damage.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "aatrox",
+   "slot": "W",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Champions and large jungle monsters have # seconds to leave the impact area or be Pulled back to the center and damaged again for the same amount.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "aatrox",
+   "slot": "R",
+   "state": "FEAR",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Aatrox reveals his true demonic form, Fearing nearby minions for # seconds and gaining #% Move Speed decaying over # seconds.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "ahri",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan SLOW",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "akali",
+   "slot": "W",
+   "state": "STEALTH",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "STEALTH no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "akshan",
+   "slot": "W",
+   "state": "STEALTH",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "STEALTH no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "alistar",
+   "slot": "W",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Alistar rams a target with his head, dealing damage and knocking the target back.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "ambessa",
+   "slot": "R",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Active: Ambessa becomes Unstoppable and blinks to the farthest enemy champion in a line, Suppressing the target for # seconds and then slamming them into the gr\"; el perfil cubre el 72% de los casos de STUN, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "anivia",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Anivia fires a massive chunk of ice, dealing # magic damage and Chilling enemies for # seconds, Slowing them by #%.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "aphelios",
+   "slot": "Q",
+   "state": "ROOT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Gravitum (Cannon): Root all enemies slowed by this weapon.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "aphelios",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Gravitum (Cannon): Root all enemies slowed by this weapon.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "belveth",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"While casting, Bel'Veth Slows nearby enemies before exploding, dealing # + #% missing-Health true damage.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "blitzcrank",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Afterwards, Blitzcrank is Slowed by #% for # seconds.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "braum",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Braum propels freezing ice from his shield, dealing # magic damage to the first enemy hit and Slowing them by #% decaying over # seconds.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "briar",
+   "slot": "Q",
+   "state": "STUN",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Briar leaps to a unit and hits enemies with The Heel Wheel (of Pain), stunning them and breaking their Armor.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "briar",
+   "slot": "Q",
+   "state": "ARMOR_REDUCTION",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "ARMOR_REDUCTION no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "briar",
+   "slot": "E",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"When fully charged, the scream Knocks Back enemies, dealing # magic damage to those who hit a wall and Stunning them for # seconds.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "cassiopeia",
+   "slot": "Q",
+   "state": "POISON",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "POISON no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "cassiopeia",
+   "slot": "W",
+   "state": "POISON",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "POISON no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "corki",
+   "slot": "E",
+   "state": "ARMOR_REDUCTION",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "ARMOR_REDUCTION no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "darius",
+   "slot": "E",
+   "state": "KNOCKUP",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Active: Darius hooks with his axe, Pulling, and Knocking Up and Slowing by #% for # second.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "darius",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Active: Darius hooks with his axe, Pulling, and Knocking Up and Slowing by #% for # second.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "draven",
+   "slot": "E",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Draven chucks a sideways axe that deals # physical damage, Knocks Back, and Slows by #% for # seconds.#\"; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "evelynn",
+   "slot": "W",
+   "state": "CHARM",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan CHARM",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "evelynn",
+   "slot": "W",
+   "state": "MR_REDUCTION",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "MR_REDUCTION no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "ezreal",
+   "slot": "W",
+   "state": "MARK",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "MARK no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "fiora",
+   "slot": "W",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"If Fiora parries an Immobilizing effect, the stabbed enemy is Stunned rather than Slowed.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "fiora",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"The first Attack Slows by #% for # second.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "fizz",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Fizz hops onto his trident, becoming Untargetable for 0.75 seconds, after which he deals # magic damage to nearby enemies and Slows them by #% for # seconds.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "fizz",
+   "slot": "R",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"After # seconds a shark erupts on the target, Knocking Up the target with the fish for 1 second, Knocking Back everything else, and dealing between # to # magic\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "galio",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Begin Charging: Galio reduces incoming magic damage by # and incoming physical damage by # and Slows himself by #%.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "galio",
+   "slot": "W",
+   "state": "TAUNT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente TAUNT (67% de cobertura); tag: \"Release: Galio Taunts enemy champions for between # to # seconds, deals between # and # magic damage, and refreshes the damage reduction for # seconds.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "gangplank",
+   "slot": "W",
+   "state": "DISABLE",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente DISABLE (0% de cobertura); tag: \"Gangplank consumes a large amount of citrus fruit, removing all Disabling effects and restoring # plus #% missing Health.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "gnar",
+   "slot": "W",
+   "state": "STUN",
+   "direction": "SOLO_PERFIL",
+   "class": "DATO_DESACTUALIZADO",
+   "evidence": "Nombre en perfil \"Wallop\" ≠ 16.23.1 \"Hyper / Wallop\"",
+   "resolution": "Requiere revisar el perfil contra el parche 16.23.1"
+  },
+  {
+   "champion": "gnar",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Bouncing off an enemy deals # physical damage and briefly Slows by #%.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "gnar",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Mega Gnar: Gnar tosses nearby enemies, dealing # physical damage, Knocking Back, and Slowing them by #% for # seconds.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "gnar",
+   "slot": "R",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Enemies that hit a wall instead take # physical damage and are Stunned.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "gragas",
+   "slot": "E",
+   "state": "STUN",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Gragas charges to a location and collides with the first enemy unit he comes across, dealing damage to all nearby enemy \"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "gragas",
+   "slot": "E",
+   "state": "KNOCKUP",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Gragas charges forward, colliding with the first enemy, Knocking Up nearby enemies for # second and dealing # magic damage to them.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "gragas",
+   "slot": "R",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Gragas hurls his cask to a location, dealing damage and knocking back enemies caught in the blast radius.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "heimerdinger",
+   "slot": "R",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"The Stun and Slow areas are larger.\"; el perfil cubre el 72% de los casos de STUN, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "heimerdinger",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"The Stun and Slow areas are larger.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "hwei",
+   "slot": "Q",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente ROOT (67% de cobertura); tag: \"Hitting an Isolated or Immobilized target increases the damage up to # magic damage, based on the target's missing health.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "hwei",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Molten Fissure Hwei unleashes a path of eruptions, dealing # magic damage in an area and leaving behind pools of lava that Slow enemies by #% and deal # magic d\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "hwei",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Crushing Maw Hwei paints a set of jaws at a target location that Drags enemies to the center dealing # magic damage and Slowing enemies caught by #% decaying ov\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "ivern",
+   "slot": "R",
+   "state": "KNOCKUP",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Daisy, Slam!: Daisy's 3rd consecutive Attack on the same champion or epic monster will launch a shockwave, dealing # magic damage to all enemies hit as well as \"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "janna",
+   "slot": "Q",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"On release this storm will fly towards the direction it was cast in, dealing damage and knocking away any enemies in its\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "kaisa",
+   "slot": "E",
+   "state": "STEALTH",
+   "direction": "SOLO_PERFIL",
+   "class": "DATO_DESACTUALIZADO",
+   "evidence": "Nombre en perfil \"Supercharge (Evolucionada)\" ≠ 16.23.1 \"Supercharge\"",
+   "resolution": "Requiere revisar el perfil contra el parche 16.23.1"
+  },
+  {
+   "champion": "karma",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Karma fires a blast of energy, dealing # magic damage to the first target hit and surrounding enemies, and Slowing them by #% for # seconds.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "karma",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Inner Flame: Deals an additional # magic damage and leaves behind a circle of flame, Slowing enemies and dealing an additional # magic damage.Focused Resolve: K\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "karma",
+   "slot": "R",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente ROOT (67% de cobertura); tag: \"Inner Flame: Deals an additional # magic damage and leaves behind a circle of flame, Slowing enemies and dealing an additional # magic damage.Focused Resolve: K\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "karthus",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan SLOW",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "karthus",
+   "slot": "W",
+   "state": "MR_REDUCTION",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "MR_REDUCTION no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "kassadin",
+   "slot": "Q",
+   "state": "SILENCE",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan SILENCE",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "katarina",
+   "slot": "R",
+   "state": "ANTI_HEAL",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "ANTI_HEAL no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "kayle",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Kayle conjures a portal, summoning a celestial sword that pierces through enemies, slowing, damaging, and reducing the r\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "kayn",
+   "slot": "E",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Being Immobilized and spending more than # consecutive seconds outside of Terrain ends this Ability early.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "kayn",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Shadow Assassin: Gain #% Move Speed, Slow immunity, and reduce the Cooldown to # seconds.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "khazix",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_PERFIL",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"If he chooses to Evolve Spike Racks, Void Spike now fires three spikes in a cone, slow enemies hit, and reveals enemy ch\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "khazix",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Passive: Leveling up this Ability allows Kha'zix to Evolve one of his Abilities, granting it additional effects.Taste Their Fear: Gain Ability range, Attack ran\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "kled",
+   "slot": "Q",
+   "state": "ANTI_HEAL",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "ANTI_HEAL no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "kled",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"If Kled stays near a hooked enemy for # seconds, he yanks out the trap, dealing # physical damage, Pulling them, and Slowing by #% for # seconds.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "kled",
+   "slot": "R",
+   "state": "KNOCKUP",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan KNOCKUP",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "kled",
+   "slot": "R",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Skaarl rams the first enemy champion encountered, dealing # to # max Health magic damage (based on distance travelled) and briefly Knocking Back.#\"; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "ksante",
+   "slot": "Q",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"At 2 stacks, he instead fires a shockwave that Stuns and Pulls enemies for # second.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "leblanc",
+   "slot": "R",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Mimicked Ethereal Chains deals # magic damage when shackled and # magic damage when Rooting.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "leesin",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Recast: Lee Sin Slows nearby enemies struck by the shockwave by #% decaying over # seconds.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "leesin",
+   "slot": "R",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Lee Sin performs a powerful roundhouse kick Knocking Back an enemy champion and dealing # physical damage.\"; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "locke",
+   "slot": "Q",
+   "state": "MARK",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "MARK no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "locke",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Nails apply a #/#/#% Slow for #/#/# seconds, stacking with the amount of nails hit.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "locke",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Locke throws a binding artifact to a location, dealing # magic damage and Slowing enemies in the area by #%, decaying over # seconds.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "lucian",
+   "slot": "W",
+   "state": "MARK",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "MARK no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "lulu",
+   "slot": "W",
+   "state": "POLYMORPH",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"When used on an enemy, Lulu Polymorphs them for # seconds.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "malphite",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Malphite launches a shard of earth at an enemy, dealing # magic damage and Slowing them by #% for # seconds.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "masteryi",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Active: Master Yi enters a trance, gaining #% Move Speed, #% Attack Speed, and immunity to Slows for # seconds.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "milio",
+   "slot": "R",
+   "state": "DISABLE",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Milio unleashes a wave of soothing flames on nearby ally champions, cleansing Disabling and Immobilizing effects, restoring # Health, and granting #% Tenacity f\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "milio",
+   "slot": "R",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Milio unleashes a wave of soothing flames on nearby ally champions, cleansing Disabling and Immobilizing effects, restoring # Health, and granting #% Tenacity f\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "monkeyking",
+   "slot": "Q",
+   "state": "ARMOR_REDUCTION",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "ARMOR_REDUCTION no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "mordekaiser",
+   "slot": "E",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Mordekaiser pulls all enemies in an area.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "morgana",
+   "slot": "E",
+   "state": "DISABLE",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente DISABLE (0% de cobertura); tag: \"The shield prevents Disabling and Immobilizing effects until it breaks.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "morgana",
+   "slot": "E",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente ROOT (67% de cobertura); tag: \"The shield prevents Disabling and Immobilizing effects until it breaks.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "naafiri",
+   "slot": "Q",
+   "state": "BLEED",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "BLEED no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "naafiri",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan SLOW",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "naafiri",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Naafiri dashes at an enemy champion, dealing # physical damage and briefly Slowing them.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "nami",
+   "slot": "R",
+   "state": "KNOCKUP",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Nami summons a tidal wave, Knocking Up for 0.5 seconds, Slowing by #%, and dealing # magic damage.\"; el perfil cubre el 79% de los casos de KNOCKUP, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "nasus",
+   "slot": "E",
+   "state": "ARMOR_REDUCTION",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "ARMOR_REDUCTION no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "nautilus",
+   "slot": "Q",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Colliding with an enemy pulls them and Nautilus together, dealing magic damage.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "nautilus",
+   "slot": "Q",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"If it hits an enemy, Nautilus drags himself and the target together, dealing # magic damage and Stunning them briefly.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "nidalee",
+   "slot": "Q",
+   "state": "MARK",
+   "direction": "SOLO_PERFIL",
+   "class": "DATO_DESACTUALIZADO",
+   "evidence": "Nombre en perfil \"Javelin Toss / Bushwhack (Hunted)\" ≠ 16.23.1 \"Javelin Toss / Takedown\"",
+   "resolution": "Requiere revisar el perfil contra el parche 16.23.1"
+  },
+  {
+   "champion": "orianna",
+   "slot": "R",
+   "state": "KNOCKUP",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan KNOCKUP",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "orianna",
+   "slot": "R",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan DISPLACEMENT",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "ornn",
+   "slot": "W",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente ROOT (67% de cobertura); tag: \"Immobilizing effects on Brittle targets have their duration increased by 30% and deal an additional # max Health magic damage.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "pantheon",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"He throws his spear from above which in a small area deals # physical damage and Slows by #% for # seconds.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "poppy",
+   "slot": "W",
+   "state": "GROUND",
+   "direction": "SOLO_PERFIL",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"If a dash is stopped, the enemy is slowed and grounded.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "poppy",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "El tag aparece solo en una cláusula condicional: \"Enemies who are stopped by the field are Grounded and Slowed by #% for # seconds and take # magic damage.#\"",
+   "resolution": "El modelo lo trata como efecto condicional (zona/intercepción), no como control base"
+  },
+  {
+   "champion": "poppy",
+   "slot": "E",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan DISPLACEMENT",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "poppy",
+   "slot": "E",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"If Poppy tackles them into terrain, the enemy is Stunned for # seconds and take an additional # physical damage.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "poppy",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Begin Casting: Poppy begins charging her hammer for up to # seconds, Slowing herself by #%.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "pyke",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"They are then Slowed by #% for # second.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "qiyana",
+   "slot": "R",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"The explosion follows the entire edge of the terrain, Stunning for between 0.5 and # seconds and dealing # plus # max Health physical damage.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "rakan",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan SLOW",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "rammus",
+   "slot": "R",
+   "state": "KNOCKUP",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"If used during Powerball, enemies in the center take an additional # magic damage and are Knocked Up for # seconds.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "reksai",
+   "slot": "W",
+   "state": "KNOCKUP",
+   "direction": "SOLO_PERFIL",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"While Burrowed, Rek'Sai may cast Unburrow to knock up and damage nearby enemies.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "rell",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan SLOW",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "rell",
+   "slot": "R",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Rell explodes in a magnetic fury, violently Pulling nearby enemies towards herself.\"; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "renata",
+   "slot": "Q",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Recast: Renata Pulls the enemy in a direction, dealing # magic damage to enemies they are thrown into and Stunning for # seconds if the thrown enemy is a champi\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "renata",
+   "slot": "Q",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Recast: Renata Pulls the enemy in a direction, dealing # magic damage to enemies they are thrown into and Stunning for # seconds if the thrown enemy is a champi\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "riven",
+   "slot": "Q",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"This ability can be reactivated three times in a short time frame with the third hit knocking back nearby enemies.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "riven",
+   "slot": "Q",
+   "state": "KNOCKUP",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"The first Recast is the same as the original, but the second has a different effect: Recast: Riven leaps forward and slams, dealing # physical damage and Knocks\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "rumble",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_PERFIL",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"While in Danger Zone the damage and slow percentage is increased.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "sejuani",
+   "slot": "Q",
+   "state": "KNOCKUP",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan KNOCKUP",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "sejuani",
+   "slot": "W",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Sejuani swings her flail, dealing # physical damage and Knocking Back minions and jungle monsters.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "senna",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Senna shoots a bolt of piercing shadow through an ally or enemy, dealing # physical damage to enemies and Slowing them by # for # second(s).\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "seraphine",
+   "slot": "E",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Enemies that are already Slowed are Rooted instead, and Immobilized enemies are Stunned.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "seraphine",
+   "slot": "E",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Enemies that are already Slowed are Rooted instead, and Immobilized enemies are Stunned.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "seraphine",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan SLOW",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "sett",
+   "slot": "R",
+   "state": "SUPPRESSION",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Sett grabs an enemy champion and Suppresses them as he carries them forward, then slams them into the ground, dealing # plus #% of the grabbed enemy's bonus Hea\"; el perfil cubre el 83% de los casos de SUPPRESSION, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "shaco",
+   "slot": "R",
+   "state": "FEAR",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Mini Jack in the Boxes deal # magic damage, or # magic damage if firing at only one enemy, and Fear for # second.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "shyvana",
+   "slot": "R",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan DISPLACEMENT",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "shyvana",
+   "slot": "R",
+   "state": "FEAR",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Active: Shyvana transforms into her Dragon Form, becoming Unstoppable, and flying to the target location breathing fire on enemies below dealing # magic damage \"; el perfil cubre el 73% de los casos de FEAR, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "singed",
+   "slot": "Q",
+   "state": "POISON",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "POISON no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "singed",
+   "slot": "E",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan DISPLACEMENT",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "singed",
+   "slot": "E",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"If Singed flings a target into his Mega Adhesive, they are Rooted for # seconds.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "sion",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Release: Sion slams his axe down, briefly Slowing and dealing between # and # physical damage based on charge time.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "sion",
+   "slot": "R",
+   "state": "KNOCKUP",
+   "direction": "SOLO_PERFIL",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"When he collides with an enemy he deals damage and knocks them up based on the distance he has charged.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "sion",
+   "slot": "R",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Enemies close to Sion are Stunned for between # and # seconds based on distance travelled.\"; el perfil cubre el 72% de los casos de STUN, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "sion",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Enemies in a larger area are Slowed by #% for 3 seconds.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "skarner",
+   "slot": "E",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan DISPLACEMENT",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "skarner",
+   "slot": "E",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Colliding into a wall with an enemy in tow deals # physical damage to the enemy and Stuns them for #s.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "skarner",
+   "slot": "R",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan DISPLACEMENT",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "smolder",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Smolder lets out an adorable flaming sneeze, dealing # physical damage and Slowing by #% for # seconds.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "sona",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Power Chord - Tempo: Power Chord also Slows the target by # for # seconds.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "swain",
+   "slot": "E",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Swain can then choose to pull all rooted champions closer.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "sylas",
+   "slot": "E",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Sylas can recast the ability to throw his chains out, pulling himself to an enemy he hits.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "sylas",
+   "slot": "E",
+   "state": "STUN",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan STUN",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "sylas",
+   "slot": "E",
+   "state": "KNOCKUP",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Recast: Sylas throws his chains, pulling himself to the first enemy hit, dealing # magic damage, and Knocking Up for # seconds.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "syndra",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"# Splinters of Wrath: This Ability's width is increased and Slows enemies by #% for # seconds.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "tahmkench",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Tahm Kench is Slowed by #% and Grounded during this effect.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "tahmkench",
+   "slot": "R",
+   "state": "GROUND",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente GROUND (67% de cobertura); tag: \"Tahm Kench is Grounded during this effect, but can cast Abyssal Dive and gains #% Move Speed for # seconds.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "taliyah",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Casts on worked ground cost # Mana and have #% less Cooldown, consume the Worked Ground, and hurl a boulder that Slows enemies it hits by #% for # seconds, deal\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "taliyah",
+   "slot": "Q",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Monsters hit by the boulder are Stunned for # seconds.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "taliyah",
+   "slot": "W",
+   "state": "KNOCKUP",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan KNOCKUP",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "taliyah",
+   "slot": "W",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan DISPLACEMENT",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "taliyah",
+   "slot": "E",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"The stones detonate when enemies dash or are Knocked through them, Stunning for the remaining movement duration + # seconds and dealing # magic damage.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "teemo",
+   "slot": "E",
+   "state": "POISON",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "POISON no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "teemo",
+   "slot": "R",
+   "state": "POISON",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "POISON no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "thresh",
+   "slot": "Q",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Thresh throws out his scythe, Stunning the first unit hit and Pulling them towards Thresh for # seconds.\"; el perfil cubre el 72% de los casos de STUN, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "thresh",
+   "slot": "E",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Active: Thresh whips his chains, Pulling or Pushing enemies in the direction of the swing.\"; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "thresh",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Enemies hit are also Slowed by #% for # second and take # magic damage.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "thresh",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Thresh creates a prison of spectral walls, Slowing champions by #% for # seconds and dealing # magic damage.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "tristana",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Tristana launches herself, dealing # magic damage and Slowing by #% for # seconds upon landing.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "tristana",
+   "slot": "R",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Tristana fires a massive cannonball, dealing # magic damage to the target, Knocking Back and Stunning them and surrounding enemies for # seconds.#\"; el perfil cubre el 72% de los casos de STUN, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "trundle",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Trundle's next Attack deals # physical damage and briefly Slows by #%, then Trundle gains # Attack Damage for # seconds and the enemy loses # Attack Damage for \"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "trundle",
+   "slot": "E",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Trundle creates an icy pillar for # seconds, briefly Knocking Back enemies directly over it and Slowing nearby enemies by #%.#\"; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "twitch",
+   "slot": "W",
+   "state": "POISON",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "POISON no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "udyr",
+   "slot": "E",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente ROOT (67% de cobertura); tag: \"Awaken: Grants immunity to Immobilizing and Disabling effects and an additional # Move Speed for # seconds.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "udyr",
+   "slot": "E",
+   "state": "DISABLE",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente DISABLE (0% de cobertura); tag: \"Awaken: Grants immunity to Immobilizing and Disabling effects and an additional # Move Speed for # seconds.#\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "urgot",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Urgot can move while firing and has #% Slow resistance, but loses # Move Speed.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "urgot",
+   "slot": "E",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan DISPLACEMENT",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "urgot",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Urgot fires a chem-drill, impaling the first champion hit, dealing # physical damage and Slowing for # seconds by 1% per 1% missing Health, up to #%.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "varus",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Begin Charging: Varus draws back his next shot, Slowing himself by #%.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "varus",
+   "slot": "E",
+   "state": "ANTI_HEAL",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "ANTI_HEAL no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "vayne",
+   "slot": "E",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"If the target collides with terrain, they take # bonus physical damage and become Stunned for # seconds.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "velkoz",
+   "slot": "E",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Enemies close to Vel'Koz will be Knocked Back instead of Knocked Up.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "velkoz",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Vel'Koz channels a ray of energy that follows the cursor, dealing a total of # magic damage over 2.5 seconds and Slowing by #%.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "vi",
+   "slot": "Q",
+   "state": "KNOCKUP",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan KNOCKUP",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "vi",
+   "slot": "Q",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Enemies she hits are knocked back and receive a stack of Denting Blows.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "vi",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Begin Charging: Vi begins charging a powerful punch, Slowing herself by #%.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "vi",
+   "slot": "R",
+   "state": "KNOCKUP",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan KNOCKUP",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "vi",
+   "slot": "R",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Vi runs down an enemy, knocking aside anyone in the way.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "vi",
+   "slot": "R",
+   "state": "STUN",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Any other enemies Vi collides with are dealt damage, knocked aside, and Stunned for # seconds.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "viego",
+   "slot": "W",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Begin Charging: Viego begins gathering Mist, Slowing himself by #%.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "viego",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"On arrival he Attacks the champion with the lowest percent Health, briefly Slowing them by #% and dealing # + #% missing Health physical damage.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "viego",
+   "slot": "R",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "ERROR_DEL_PERFIL",
+   "evidence": "Tag <status> incondicional de Riot: \"Other nearby enemies are Knocked Back and take # physical damage.#\"; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisión",
+   "resolution": "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe automáticamente"
+  },
+  {
+   "champion": "vladimir",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"While at full charge, Vladimir is Slowed by 20%.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "volibear",
+   "slot": "Q",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Volibear becomes enraged if an enemy Immobilizes him before he Stuns a target, ending the Ability early but refreshing its Cooldown.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "volibear",
+   "slot": "R",
+   "state": "DISABLE",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente DISABLE (0% de cobertura); tag: \"Upon landing, Volibear cracks the earth, Disabling nearby towers for # seconds and dealing # physical damage to them.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "xerath",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Begin Charging: Xerath begins charging an arcane beam, Slowing himself gradually up to 50%.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "yasuo",
+   "slot": "R",
+   "state": "KNOCKUP",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Yasuo teleports to an Airborne enemy champion, dealing # physical damage and holding all nearby Airborne enemies up for an additional # second.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "yone",
+   "slot": "R",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Yone blinks behind the last champion in a line with a slash so powerful it pulls all enemies hit towards him.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "yuumi",
+   "slot": "W",
+   "state": "ROOT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"Immobilizing effects on Yuumi place this Ability on a # second Cooldown.#\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "yuumi",
+   "slot": "R",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Enemies struck are dealt # magic damage and Slowed by #% for # seconds, increased by #% per wave hit.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "zac",
+   "slot": "Q",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Zac stretches his arm out, attaching it to the first enemy hit to deal # magic damage and briefly Slow them.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  },
+  {
+   "champion": "zac",
+   "slot": "Q",
+   "state": "KNOCKUP",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "Tag con condición en la misma frase: \"If Zac hits a different enemy with this Attack, he Knocks Up both towards each other.\"",
+   "resolution": "El modelo incorpora el estado como hecho de Data Dragon; la condición queda en la evidencia"
+  },
+  {
+   "champion": "zac",
+   "slot": "R",
+   "state": "KNOCKUP",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Zac bounces four times, knocking up enemies hit and slowing them.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "ziggs",
+   "slot": "W",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"The explosion deals magic damage to enemies, knocking them away.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "zoe",
+   "slot": "E",
+   "state": "SLEEP",
+   "direction": "SOLO_PERFIL",
+   "class": "TOOLTIP_INCOMPLETO",
+   "evidence": "La descripción oficial lo nombra sin tag <status>: \"Causes the target to become drowsy, then fall asleep.\"",
+   "resolution": "Confirmado por texto (confianza baja); se conserva el estado del perfil"
+  },
+  {
+   "champion": "zoe",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_PERFIL",
+   "class": "REQUIERE_VERIFICACION",
+   "evidence": "Ni la descripción ni los tags de 16.23.1 mencionan SLOW",
+   "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "zyra",
+   "slot": "E",
+   "state": "SLOW",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "El perfil no sigue sistemáticamente SLOW (71% de cobertura); tag: \"Vine Lashers have 400 range, and their Attacks Slow by #% for # seconds.\"",
+   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
+  }
+ ]
+}

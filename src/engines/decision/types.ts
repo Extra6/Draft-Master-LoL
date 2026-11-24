@@ -95,6 +95,8 @@ export interface SearchOptions {
   pruneMargin: number;
   /** Cuántos candidatos reciben análisis profundo de respuestas rivales. */
   explainTop: number;
+  /** Candidatos extra del cribado de valor inmediato sobre TODO el pool viable (solo en la raíz; 0 = desactivado). */
+  screenExtra?: number;
   /** Fuerza el turno (modo libre / sandbox). */
   forcedTurn?: { side: Side; type: TurnType };
   /** Restringe los roles considerados al generar picks. */
@@ -140,7 +142,7 @@ export interface RivalReplyLine {
   action: DecisionAction;
   championName: string;
   probability: number;
-  kind: 'MEJOR_RESPUESTA_PLAUSIBLE' | 'ESTRATEGICA_PROBABLE' | 'DENEGACION' | 'ALTERNATIVA';
+  kind: 'MEJOR_RESPUESTA_PLAUSIBLE' | 'ESTRATEGICA_PROBABLE' | 'MEJOR_PARA_RIVAL' | 'DENEGACION' | 'ALTERNATIVA';
   /** Valor (para nuestro lado) del estado resultante tras la mejor continuación propia. */
   valueForUs: number;
   rationale: string;
@@ -162,6 +164,20 @@ export interface MarginalImpact {
   similarAlternatives?: string[];
 }
 
+export interface TurnOrderAnalysis {
+  oppPicksBeforeNext: number;
+  oppBansBeforeNext: number;
+  hasConsecutiveTurn: boolean;
+  hasLaterResponseSlot: boolean;
+  substituteDrop: number;
+  bestSubstituteName?: string;
+  waitingCost: number;
+  earlyRevealCost: number;
+  netReservationValue: number;
+  timing: 'ASEGURAR_AHORA' | 'APLAZAR_SI_CONVIENE' | 'NEUTRO';
+  reason: string;
+}
+
 export type CandidateClass = 'SUPERIOR' | 'EQUIVALENTE' | 'ALTERNATIVA' | 'DOMINADA';
 
 export interface CandidateOutcome {
@@ -181,6 +197,16 @@ export interface CandidateOutcome {
   overallValue: number;
   searchedDepth: number;
   prunedEarly: boolean;
+  /** Solo picks: estatus del rol (establecido, flex viable, situacional, experimental, incompatible). */
+  roleStanding?: 'ESTABLECIDO' | 'FLEX_VIABLE' | 'SITUACIONAL' | 'EXPERIMENTAL' | 'INCOMPATIBLE';
+  /** Análisis comparativo de orden de turno, sustitutos y costo de revelar vs esperar. */
+  turnOrder?: TurnOrderAnalysis;
+  /** Impacto de ambigüedad flex o cierre de rol frente a las respuestas rivales. */
+  flexImpact?: string;
+  /** Solo bans: 'CONCRETA' si remueve una amenaza/sinergia medible; 'PREVENTIVA_INCIERTA' si el efecto no es medible en este estado. */
+  banKind?: 'CONCRETA' | 'PREVENTIVA_INCIERTA';
+  /** Prioridad estructural 0-100 (criterio de diseño, no estadística de meta). Usada solo para desempatar/orientar. */
+  structuralPriority?: number;
   principalVariation: { action: DecisionAction; championName: string }[];
   rivalResponses: RivalReplyLine[];
   marginal: MarginalImpact;
@@ -211,6 +237,12 @@ export interface FutureConsequences {
   winConditionsEnabled: string[];
   waitingRisk: string;
   hiddenInfoScenarios: string[];
+  rivalBranches?: {
+    championName: string;
+    candidateRoles: { role: Role; impact: string }[];
+    certaintyNote: string;
+  }[];
+  deferrableWindow?: string;
 }
 
 export interface DecisionReport {

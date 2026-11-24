@@ -16,12 +16,18 @@
  */
 
 import { Champion, DraftState, Role, Side, TurnType } from '../../types';
+import { getChampionCapabilities } from '../../utils/championCapabilities';
+import { getChampionLaneProfile } from '../../utils/championLaneProfiles';
 import { getRoleViabilityAssessment } from '../../utils/championRoles';
+import { ratingToLevel } from '../../utils/compositionValueEngine';
+import { isPeelerChampion } from '../../utils/relationshipEngine';
+import { extractSideParticipants } from '../strategicStateEngine';
 import { championName, norm, openRolesOf, takenSet } from './draftModel';
-import { Candidate, banSwing, generateCandidates } from './candidates';
+import { Candidate, generateCandidates } from './candidates';
 import {
   EvalContext,
   confirmedOpponentAt,
+  contextualFlexValuation,
   needFit,
   optionTable,
   quickGain,
@@ -33,8 +39,10 @@ import type { DecisionAction } from './types';
 export interface RivalModelReply {
   action: DecisionAction;
   probability: number;
-  kind: 'ESTRATEGICA_PROBABLE' | 'DENEGACION' | 'ALTERNATIVA';
+  kind: 'ESTRATEGICA_PROBABLE' | 'MEJOR_PARA_RIVAL' | 'DENEGACION' | 'ALTERNATIVA';
   score: number;
+  /** Valor estratégico propio para el rival (encaje + castigo de vulnerabilidad), sin peso de robo. */
+  rivalOwnScore: number;
   rationale: string;
 }
 
@@ -58,6 +66,81 @@ const NEED_LABELS: Record<string, string> = {
   PEEL_DISENGAGE: 'peel/disengage',
 };
 export const needLabel = (id: string) => NEED_LABELS[id] || id.toLowerCase();
+
+function punishScoreOf(
+  draft: DraftState,
+  perspective: Side,
+  champId: string
+): { bonus: number; reason: string | null } {
+  const persp = extractSideParticipants(draft, perspective);
+  if (persp.length === 0) return { bonus: 0, reason: null };
+
+  const cap = getChampionCapabilities(champId);
+  const prof = getChampionLaneProfile(champId);
+  const pCaps = persp.map(p => ({
+    id: p.championId,
+    cap: getChampionCapabilities(p.championId),
+    prof: getChampionLaneProfile(p.championId),
+  }));
+
+  const pPhys = pCaps.filter(p => p.cap.damageProfile.primaryStyle === 'PHYSICAL').length;
+  const pMagic = pCaps.filter(p => p.cap.damageProfile.primaryStyle === 'MAGIC').length;
+  const pMixed = pCaps.some(p => p.cap.damageProfile.primaryStyle === 'MIXED' || p.cap.damageProfile.primaryStyle === 'TRUE');
+  const pDashes = pCaps.filter(p => p.cap.mobility.hasDashes && (p.cap.mobility.dashIntensity === 'HIGH' || p.cap.mobility.hasLinearCharge)).length;
+  const pSquishies = pCaps.filter(p => !p.cap.isMelee && !p.cap.utility.inflatedResistancesTank && !isPeelerChampion(p.id)).length;
+  const pHasPeel = pCaps.some(p => isPeelerChampion(p.id) || p.cap.crowdControl.hasDisengagePeel || p.cap.defensive.hasAllyRescue);
+  const pWombo = pCaps.filter(p => p.cap.offensive.hasAOEInitiation).length;
+  const pLowWave = pCaps.filter(p => ratingToLevel(p.prof?.waveclear) >= 3).length === 0;
+  const pEarlyWeak = pCaps.length >= 2 && (pCaps.reduce((s, p) => s + ratingToLevel(p.prof?.earlyPower), 0) / pCaps.length) <= 1.8;
+
+  const pTanks = pCaps.filter(p => p.cap.utility.inflatedResistancesTank).length;
+
+  let bonus = 0;
+  const reasons: string[] = [];
+
+  if (pPhys >= 2 && pMagic === 0 && !pMixed && (cap.utility.inflatedResistancesTank || cap.offensive.hasResistanceSteal)) {
+    bonus += 2.2;
+    reasons.push('castiga exceso de daño físico');
+  } else if (pMagic >= 2 && pPhys === 0 && !pMixed && cap.utility.inflatedResistancesTank) {
+    bonus += 2.0;
+    reasons.push('absorbe exceso de daño mágico');
+  }
+
+  if (pDashes >= 2 && (cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding || cap.crowdControl.hasPointAndClickCC)) {
+    bonus += 2.4;
+    reasons.push('frena entradas con movilidad');
+  }
+
+  if (pSquishies >= 1 && !pHasPeel && cap.isMelee && (cap.mobility.dashIntensity === 'HIGH' || cap.mobility.hasBlinks || cap.crowdControl.hasPointAndClickCC) && !cap.utility.inflatedResistancesTank) {
+    bonus += 2.2;
+    reasons.push('castiga retaguardia sin peel');
+  }
+
+  if (pTanks === 0 && pSquishies >= 3 && cap.offensive.hasAOEInitiation && (cap.mobility.hasDashes || cap.mobility.hasLinearCharge || cap.mobility.hasBlinks)) {
+    bonus += 2.0;
+    reasons.push('fuerza iniciación sobre composición sin frontline');
+  }
+
+  if (pTanks >= 2 && (cap.offensive.hasPercentMaxHp || cap.offensive.hasTrueDamage || cap.offensive.isOnHitHypercarry)) {
+    bonus += 1.8;
+    reasons.push('tritura doble frontline');
+  }
+
+  if (pWombo >= 2 && (cap.crowdControl.hasDisengagePeel || cap.crowdControl.createsAntiDashZone || cap.defensive.hasAllyRescue)) {
+    bonus += 2.0;
+    reasons.push('desactiva iniciación agrupada');
+  }
+
+  if (pEarlyWeak && pLowWave && ratingToLevel(prof?.earlyPower) >= 3 && ratingToLevel(prof?.roamPressure) >= 3) {
+    bonus += 1.6;
+    reasons.push('acelera el ritmo antes de tu escalado');
+  }
+
+  return {
+    bonus: Math.min(4.8, bonus),
+    reason: reasons[0] || null,
+  };
+}
 
 export function modelRivalReplies(
   ctx: EvalContext,
@@ -91,6 +174,7 @@ export function modelRivalReplies(
         probability: probs[i],
         kind: i === 0 ? 'ESTRATEGICA_PROBABLE' : c.pre > 0 ? 'DENEGACION' : 'ALTERNATIVA',
         score: c.pre,
+        rivalOwnScore: c.pre,
         rationale: role
           ? `Banea ${name(c.action.championId)}, tu mejor opción para ${role}: el reemplazo disponible rinde menos.`
           : `Banea ${name(c.action.championId)} para reducir tus opciones en el orden de picks restante.`,
@@ -118,12 +202,19 @@ export function modelRivalReplies(
   const scored = [...pool.values()]
     .map(c => {
       const steal = stealOf(c.action.championId);
-      return { c, steal, score: c.pre + STEAL_WEIGHT * steal };
+      const punish = punishScoreOf(draft, perspective, c.action.championId);
+      const rivalOwnScore = c.pre + punish.bonus;
+      return { c, steal, punish, rivalOwnScore, score: rivalOwnScore + STEAL_WEIGHT * steal };
     })
     .sort((a, b) => b.score - a.score || a.c.action.championId.localeCompare(b.c.action.championId))
     .slice(0, breadth);
   if (!scored.length) return [];
   const probs = softmax(scored.map(s => s.score), PICK_TEMPERATURE);
+  const bestOwnIdx = scored.reduce((bi, s, i) => (s.rivalOwnScore > scored[bi].rivalOwnScore ? i : bi), 0);
+
+  const perspUnconf = extractSideParticipants(draft, perspective).filter(p => !p.roleConfirmed);
+  const perspHasActiveFlex = perspUnconf.some(p => contextualFlexValuation(draft, perspective, p.championId, p.role).viableOpenRoles.length > 0);
+
   return scored.map((s, i) => {
     const { action } = s.c;
     const role = action.role!;
@@ -131,13 +222,21 @@ export function modelRivalReplies(
     const covers = needsR.filter(n => needFit(action.championId, [n]) === 100).map(needLabel);
     const bits: string[] = [];
     if (covers.length) bits.push(`cubre ${covers.slice(0, 2).join(' y ')}`);
+    if (s.punish.reason) bits.push(s.punish.reason);
     if (opp) bits.push(`matchup directo contra ${name(opp)} en ${role}`);
+    else if (perspHasActiveFlex) bits.push(`sujeto a incertidumbre flex en tu lado`);
     if (s.steal > 0.4) bits.push(`te quita ${name(action.championId)}, tu mejor opción${bestRoleOf(action.championId) ? ' para ' + bestRoleOf(action.championId) : ''}`);
+    const kind: RivalModelReply['kind'] =
+      i === 0 ? 'ESTRATEGICA_PROBABLE'
+        : i === bestOwnIdx ? 'MEJOR_PARA_RIVAL'
+        : s.steal > 0.4 ? 'DENEGACION'
+        : 'ALTERNATIVA';
     return {
       action,
       probability: probs[i],
-      kind: i === 0 ? 'ESTRATEGICA_PROBABLE' : s.steal > 0.4 ? 'DENEGACION' : 'ALTERNATIVA',
+      kind,
       score: s.score,
+      rivalOwnScore: Math.round(s.rivalOwnScore * 100) / 100,
       rationale: `${name(action.championId)} (${role}): ${bits.length ? bits.join('; ') : 'encaje estructural en un rol abierto'}.`,
     } as RivalModelReply;
   });

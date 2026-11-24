@@ -28,19 +28,22 @@ import { getChampionCapabilities, ChampionCapabilities } from '../utils/champion
 import { getChampionLaneProfile, ChampionLaneProfile } from '../utils/championLaneProfiles';
 import { getChampionRoleProfile, ALL_ROLES } from '../utils/championRoles';
 import {
+  analyzeJungleLaneDependencies,
   evaluateCompositionValue,
-  identifyTeamWinConditions,
   evaluateRoleAndResourceEconomy,
+  evaluateTemporalComparison,
+  evaluateWinConditionSystem,
   ratingToLevel,
   PlanViability,
   TeamCompositionParticipant,
   WinConditionType,
+  WinConditionSystemAnalysis,
 } from '../utils/compositionValueEngine';
 import { evaluateAllMechanicalInteractions } from '../utils/mechanicalInteractions';
 import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
 import { isGeneralizedSplitPusher, isPeelerChampion } from '../utils/relationshipEngine';
 
-const WIN_CONDITION_LABELS_ES: Record<WinConditionType, string> = {
+export const WIN_CONDITION_LABELS_ES: Record<WinConditionType, string> = {
   FRONT_TO_BACK_TEAMFIGHT: 'Pelea Frontal (Front-to-Back)',
   DIVE_ASSASSINATION: 'Dive y Acceso a Retaguardia',
   ANTI_DIVE_PEEL: 'Anti-Dive y Pelado Defensivo',
@@ -55,6 +58,8 @@ const WIN_CONDITION_LABELS_ES: Record<WinConditionType, string> = {
   EARLY_TEMPO_SNOWBALL: 'Tempo Temprano y Bola de Nieve',
   DISENGAGE_COUNTER_ENGAGE: 'Desenganche y Contraataque',
   SIDE_LANE_PRESSURE: 'Doble Presión Lateral (1-3-1)',
+  ZONE_CONTROL: 'Control de Zonas y Terreno',
+  SKIRMISH_PRESSURE: 'Escaramuza y Presión de Río',
 };
 
 function resolveChampionObj(idOrName: string, roster?: Champion[]): Champion {
@@ -76,7 +81,10 @@ function resolveChampionObj(idOrName: string, roster?: Champion[]): Champion {
 interface HydratedSlot {
   championId: string;
   championName: string;
-  role: Role;
+  /** 'UNKNOWN' cuando el rol no está confirmado: no se usa como información conocida. */
+  role: Role | 'UNKNOWN';
+  /** Rol declarado en el slot (no confirmado); solo para mostrar posibilidades, nunca como dato. */
+  slotRole?: Role;
   roleConfirmed: boolean;
   cap: ChampionCapabilities;
   prof: ChampionLaneProfile;
@@ -93,7 +101,8 @@ function hydrateTeam(
       return {
         championId: obj.id,
         championName: obj.name || obj.id,
-        role: p.role,
+        role: p.roleConfirmed === false ? 'UNKNOWN' : p.role,
+        slotRole: p.role,
         roleConfirmed: p.roleConfirmed !== false,
         cap: getChampionCapabilities(obj.id),
         prof: getChampionLaneProfile(obj.id),
@@ -337,8 +346,17 @@ function buildWinConditionAssessments(
 ): WinConditionAssessment[] {
   const isPartial = allySquad.length < 4;
 
-  // Pick top 4 non-redundant plans + any strong/viable plans
+  // Pick top 4 non-redundant plans + any plan affected by an active contradiction
   const topPlans = plans.slice(0, 4);
+  for (const p of plans.slice(4)) {
+    const matchesConflict =
+      ((p.winCondition === 'POKE_SIEGE' && contradictions.some(c => /poke|asedio/i.test(c))) ||
+        (p.winCondition === 'PROTECT_THE_HYPERCARRY' && contradictions.some(c => /cobertura|hipercarry|dive múltiple/i.test(c))) ||
+        (p.winCondition === 'OBJECTIVE_CONTROL' && contradictions.some(c => /barón|dragón|foso|epic/i.test(c))));
+    if (matchesConflict) {
+      topPlans.push(p);
+    }
+  }
 
   return topPlans.map((plan, idx) => {
     const labelEs = WIN_CONDITION_LABELS_ES[plan.winCondition] || plan.winCondition;
@@ -364,8 +382,12 @@ function buildWinConditionAssessments(
       contradictions.some(c => /split|lateral/i.test(c));
     const isPokeConflict =
       plan.winCondition === 'POKE_SIEGE' && contradictions.some(c => /poke|asedio/i.test(c));
+    const isProtectConflict =
+      plan.winCondition === 'PROTECT_THE_HYPERCARRY' && contradictions.some(c => /cobertura|hipercarry|dive múltiple/i.test(c));
+    const isObjectiveConflict =
+      plan.winCondition === 'OBJECTIVE_CONTROL' && contradictions.some(c => /barón|dragón|foso|epic/i.test(c));
 
-    if (isSplitConflict || isPokeConflict) {
+    if (isSplitConflict || isPokeConflict || isProtectConflict || isObjectiveConflict) {
       status = 'CONTRADICTORY';
     } else if (plan.realizable) {
       if (idx === 0 && missingTools.length === 0 && !isPartial) {
@@ -413,7 +435,8 @@ function buildIdentityCoherence(
   allySquad: HydratedSlot[],
   plans: PlanViability[],
   access: AccessAndControlProfile,
-  tempo: TempoScalingProfile
+  tempo: TempoScalingProfile,
+  wcSystem?: WinConditionSystemAnalysis
 ): TeamIdentityCoherence {
   if (allySquad.length === 0) {
     return {
@@ -486,6 +509,19 @@ function buildIdentityCoherence(
     );
   }
 
+  if (wcSystem) {
+    for (const c of wcSystem.conflicts) {
+      if (
+        (c.id.startsWith('POKE_SIEGE_EXPOSED') ||
+          c.id.startsWith('HYPERCARRY_EXPOSED') ||
+          c.id.startsWith('OBJECTIVE_ZONE_NO_EPIC_DPS')) &&
+        !contradictions.includes(c.description)
+      ) {
+        contradictions.push(c.description);
+      }
+    }
+  }
+
   const viablePlans = plans.filter(p => p.realizable || p.score >= 62);
   const topPlan = viablePlans[0] || plans[0];
 
@@ -549,7 +585,12 @@ function classifyIncompleteNeeds(
   const hasFrontline = allySquad.some(a => a.cap.utility.inflatedResistancesTank);
   const hasPrimaryEngage = access.primaryEngageCount > 0;
   const hasSustainedDps = allySquad.some(
-    a => !a.cap.isMelee && a.cap.attackRange >= 500 && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry)
+    a =>
+      !a.cap.isMelee &&
+      a.cap.attackRange >= 500 &&
+      (a.cap.offensive.isAutoAttackReliant ||
+        a.cap.offensive.isOnHitHypercarry ||
+        (a.role === 'ADC' && a.cap.damageProfile.primaryStyle === 'PHYSICAL'))
   );
   const hasRangedWaveclear = allySquad.some(a => !a.cap.isMelee && a.cap.attackRange >= 500);
 
@@ -615,13 +656,17 @@ function classifyIncompleteNeeds(
       openRolesEligible: [],
     });
   } else if (allySquad.length >= 1) {
-    const isUrgent = tankRolesOpen.length <= 1 && allySquad.length >= 3;
+    const squishyCount = allySquad.filter(a => !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank).length;
+    const isUrgent =
+      (tankRolesOpen.length <= 1 && allySquad.length >= 3) ||
+      (squishyCount >= 2 && tankRolesOpen.length <= 2 && allySquad.length >= 3) ||
+      (squishyCount >= 2 && enemySquad.some(e => e.cap.offensive.hasAOEInitiation) && allySquad.length >= 2);
     needs.push({
       id: 'FRONTLINE',
       label: 'Primera línea resistente',
       urgency: isUrgent ? 'URGENT' : 'DEFERRABLE',
       reason: isUrgent
-        ? `Última oportunidad en ${tankRolesOpen.join(', ') || 'carriles abiertos'} para no quedar sin absorción frontal.`
+        ? `Última oportunidad en ${tankRolesOpen.join(', ') || 'carriles abiertos'} para proteger daño frágil y no quedar sin absorción frontal.`
         : `Todavía diferible mientras queden ${tankRolesOpen.join(', ')}.`,
       openRolesEligible: tankRolesOpen,
     });
@@ -674,17 +719,25 @@ function classifyIncompleteNeeds(
     });
   }
 
-  // 6. Contextual Peel / Anti-Dive when ranged carries face confirmed enemy divers
+  // 6. Contextual Peel / Anti-Dive when ranged carries or a scaling hypercarry face confirmed enemy divers/engage
   const squishyCarries = allySquad.filter(
-    a => !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank
+    a => !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank && !isPeelerChampion(a.championId)
+  );
+  const hasHypercarry = allySquad.some(
+    a =>
+      !a.cap.isMelee &&
+      !a.cap.utility.inflatedResistancesTank &&
+      (a.cap.offensive.isOnHitHypercarry || (a.cap.offensive.isAutoAttackReliant && a.prof?.latePower === 'VERY_HIGH'))
   );
   const enemyDivers = enemySquad.filter(
     e =>
-      (e.cap.mobility.dashIntensity === 'HIGH' || e.cap.mobility.hasBlinks || e.cap.mobility.hasLinearCharge) &&
-      !e.cap.utility.inflatedResistancesTank
+      e.cap.mobility.dashIntensity === 'HIGH' ||
+      e.cap.mobility.hasBlinks ||
+      e.cap.mobility.hasLinearCharge ||
+      (e.cap.isMelee && e.cap.offensive.hasAOEInitiation && e.cap.crowdControl.hasPointAndClickCC)
   );
-  if (squishyCarries.length >= 2 && enemyDivers.length >= 1 && access.peelDisengageCount === 0) {
-    const isUrgent = openRoles.length <= 2 || enemyDivers.length >= 2;
+  if ((squishyCarries.length >= 2 || (hasHypercarry && squishyCarries.length >= 1)) && enemyDivers.length >= 1 && access.peelDisengageCount === 0) {
+    const isUrgent = openRoles.length <= 2 || enemyDivers.length >= 2 || (hasHypercarry && openRoles.length <= 2);
     needs.push({
       id: 'PEEL_DISENGAGE',
       label: 'Pelado y desenganche anti-dive',
@@ -823,10 +876,19 @@ export function computeTeamStrategicState(params: {
   const openRoles = ALL_ROLES.filter(r => !filledRoles.has(r));
   const enemyOpenSlotsCount = Math.max(0, 5 - enemySquad.length);
 
-  const plans = identifyTeamWinConditions(allyTeam, enemyTeam);
+  const wcSystem = evaluateWinConditionSystem(allyTeam, enemyTeam);
+  const plans = wcSystem.plans;
   const tempo = buildTempoProfile(allySquad, openRoles);
+  const tempComp = evaluateTemporalComparison(allyTeam, enemyTeam);
+  if (allySquad.length >= 2 && enemySquad.length >= 2 && tempComp.events[0]) {
+    tempo.snowballVsStabilization = `${tempComp.comparativeSummary} ${tempo.snowballVsStabilization}`;
+  }
+  const jgLane = analyzeJungleLaneDependencies(allyTeam, enemyTeam);
+  if (jgLane.frictionNotes[0] && !tempo.spikeDependencies.includes(jgLane.frictionNotes[0])) {
+    tempo.spikeDependencies.push(jgLane.frictionNotes[0]);
+  }
   const accessAndControl = buildAccessAndControlProfile(allySquad, enemySquad);
-  const identity = buildIdentityCoherence(allySquad, plans, accessAndControl, tempo);
+  const identity = buildIdentityCoherence(allySquad, plans, accessAndControl, tempo, wcSystem);
   const winConditions = buildWinConditionAssessments(plans, allySquad, enemySquad, identity.contradictions);
 
   const { classifiedNeeds, enemyChokeRisks, waitingRisk } = classifyIncompleteNeeds(
@@ -865,7 +927,12 @@ export function computeTeamStrategicState(params: {
     side,
     knownCount: allySquad.length,
     openRoles,
-    confirmedPicksSummary: allySquad.map(a => `${a.championName} (${a.role})`),
+    // Solo los roles confirmados se muestran como dato; un pick sin confirmar lista sus roles POSIBLES, no uno inferido.
+    confirmedPicksSummary: allySquad.map(a =>
+      a.roleConfirmed
+        ? `${a.championName} (${a.role})`
+        : `${a.championName} (rol sin confirmar${getChampionRoleProfile(a.championId).plausibleRoles.length ? `; posibles: ${getChampionRoleProfile(a.championId).plausibleRoles.join('/')}` : ''})`
+    ),
     unconfirmedEnemyRoles: enemySquad.filter(e => !e.roleConfirmed).map(e => e.championName),
     identity,
     tempo,

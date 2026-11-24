@@ -292,8 +292,7 @@ export function getRoleViabilityAssessment(
   const hasUtilityOrPeel = Boolean(
     caps.utility.hasEnchanterSteroid ||
     caps.crowdControl.hasDisengagePeel ||
-    caps.defensive.hasAllyRescue ||
-    caps.defensive.hasPassiveShield
+    caps.defensive.hasAllyRescue
   );
   const isRanged = !caps.isMelee || Boolean(caps.attackProfile && !caps.attackProfile.isMeleeEarly);
   const hasWaveclear = laneProf?.waveclear === 'HIGH' || laneProf?.waveclear === 'VERY_HIGH' || laneProf?.waveclear === 'MEDIUM';
@@ -448,11 +447,37 @@ export function getRoleViabilityAssessment(
   }
 
   // SUPPORT
-  if (hasHardCC || hasUtilityOrPeel || hasPoke) {
+  const isGoldReliantCarry = Boolean(
+    caps.offensive.isAutoAttackReliant &&
+    !caps.utility.inflatedResistancesTank &&
+    !caps.utility.hasEnchanterSteroid
+  );
+  if (isGoldReliantCarry) {
+    if (hasHardCC || hasPoke || hasUtilityOrPeel) {
+      return {
+        tier: 'OFF_META_PLAYABLE',
+        label: 'Off-meta jugable',
+        flexScore: 36,
+        isFlexAmbiguityRelevant: false,
+        justification: `Acarreador dependiente de oro colocado fuera de rol en SUPPORT; su economía reducida compromete su escalado.`,
+        costSummary: `Economía de soporte insuficiente para sostener objetos de acarreador.`
+      };
+    }
     return {
-      tier: (hasHardCC && hasUtilityOrPeel) ? 'SITUATIONAL_FLEX' : 'OFF_META_PLAYABLE',
-      label: (hasHardCC && hasUtilityOrPeel) ? 'Flex situacional' : 'Off-meta jugable',
-      flexScore: (hasHardCC && hasUtilityOrPeel) ? 58 : 45,
+      tier: 'STRUCTURALLY_COSTLY',
+      label: 'Pick estructuralmente costoso',
+      flexScore: 22,
+      isFlexAmbiguityRelevant: false,
+      justification: `Depende de oro y ataques básicos sin control fiable ni protección para funcionar con ingresos de SUPPORT.`,
+      costSummary: `Bajo rendimiento sin recursos y escasa utilidad defensiva para el dúo de bot.`
+    };
+  }
+  if (hasHardCC || hasUtilityOrPeel || hasPoke) {
+    const validSituationalSupport = (hasHardCC && hasUtilityOrPeel) || (hasHardCC && caps.utility.inflatedResistancesTank);
+    return {
+      tier: validSituationalSupport ? 'SITUATIONAL_FLEX' : 'OFF_META_PLAYABLE',
+      label: validSituationalSupport ? 'Flex situacional' : 'Off-meta jugable',
+      flexScore: validSituationalSupport ? 56 : 45,
       isFlexAmbiguityRelevant: profile.plausibleRoles.length >= 2,
       justification: `Puede operar con bajos recursos en SUPPORT mediante ${hasHardCC ? 'control de masas fiable' : (hasUtilityOrPeel ? 'utilidad/protección' : 'presión de poke')}.`,
       costSummary: `Economía reducida de soporte limita su escalado si depende de objetos costosos.`

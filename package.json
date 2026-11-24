@@ -10,8 +10,11 @@
     "clean": "rm -rf dist dist-server server.js",
     "lint": "tsc --noEmit",
     "test:integrity": "tsx scripts/testRelationshipIntegrity.ts",
-    "test:interactions": "tsx scripts/test_interactions.ts",
-    "test:decision": "tsx scripts/test_decision_engine.ts",
+    "test:interactions": "tsx scripts/test_interactions.ts && tsx scripts/audit_ddragon_discrepancies.ts && tsx scripts/check_ddragon_coverage.ts && tsx scripts/test_mechanical_scoring.ts",
+    "test:e2e": "mkdir -p /tmp/e2e && node scripts/e2e_sandbox_chrome.mjs",
+    "build:knowledge": "tsx scripts/build_ddragon_knowledge.ts",
+    "test:decision": "tsx scripts/test_decision_engine.ts && tsx scripts/test_structural_scoring.ts && tsx scripts/test_causal_win_conditions.ts && tsx scripts/test_bot_lane_hidden.ts && tsx scripts/test_search_consistency.ts && tsx scripts/test_tactical_view.ts",
+    "benchmark:decision": "tsx scripts/benchmark_competitive_drafts.ts",
     "test:hooks": "tsx scripts/test_app_hooks.tsx",
     "test": "npm run test:integrity && npm run test:interactions && npm run test:decision && npm run test:hooks",
     "package": "npm run build && pkg dist-server/server.cjs --target node18-win-x64,node18-linux-x64 --out-path dist"
