@@ -40,12 +40,14 @@ import {
   createId,
   createInitialWorkspaceState,
   normalizeMatchRecord,
+  normalizeTeamProfile,
   parseImportedWorkspaceJson,
 } from '../src/teamPrep/storage';
-import { SeriesPrep } from '../src/teamPrep/types';
+import { MatchRecord, SeriesPrep } from '../src/teamPrep/types';
 import { OFFICIAL_173_CHAMPIONS as C } from '../src/utils/officialChampionsData';
 
 let failed = 0;
+const ROLES5 = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const;
 const assert = (cond: boolean, msg: string) => {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   if (!cond) failed++;
@@ -557,6 +559,41 @@ testRofl().then(() => {
       bundle.proEvidenceSource === null,
     'Contrato SandboxTeamIntelligenceBundle separa estrictamente pools individuales y evidencia pro'
   );
+
+
+  // --- Auditoría: regresiones ---
+  const noKda = normalizeMatchRecord({
+    id: 'nokda', source: 'MANUAL_IMPORT', result: 'WIN', recordKind: 'PLAYED_MATCH',
+    participants: Array.from({ length: 10 }, (_, i) => ({
+      side: i < 5 ? 'BLUE' : 'RED', role: ROLES5[i % 5], playerName: 'x', championId: 'ahri', kills: null, deaths: null, assists: null,
+    })) as MatchRecord['participants'],
+  });
+  assert(noKda.verificationStatus === 'PARTIAL_DATA', 'Partida con 10 participantes pero sin KDA ni duración NO es VERIFIED_STATS');
+
+  const auditDraft = createEmptyDraftForSide('BLUE');
+  auditDraft.bluePicks[0].championId = 'ahri'; auditDraft.bluePicks[0].isAssigned = false;
+  const ownT = createBlankTeamProfile({ name: 'Own', tag: 'O', sideType: 'OWN' });
+  ownT.roster[0].displayName = 'Jugador Top';
+  const rec = draftStateToMatchRecord(auditDraft, { ownTeam: ownT, rivalTeam: null, series: null, result: 'WIN', durationSec: 1800 });
+  assert(rec.participants[0].playerName === 'Azul TOP', 'Rol no confirmado no se atribuye a un jugador del roster');
+  assert(rec.verificationStatus === 'PARTIAL_DATA', 'Registro creado desde sandbox nunca es VERIFIED_STATS (no tiene KDA)');
+
+  const bad = normalizeTeamProfile({ id: 't1', sideType: 'RIVAL', roster: [{ position: 'MID', pool: [{ championId: 'ahri' }] }, null, { position: 'XXX' }] });
+  assert(
+    !!bad && bad.roster.length === 5 && bad.roster.find((p) => p.position === 'MID')!.pool[0].tier === 'SITUATIONAL' && Array.isArray(bad.members),
+    'normalizeTeamProfile completa un equipo importado malformado sin romper'
+  );
+  assert(parseImportedWorkspaceJson(JSON.stringify({ version: 1, teams: [null, 3] })) === null, 'Importación sin equipos válidos se rechaza');
+
+  const subTeam = createBlankTeamProfile({ name: 'Rival', tag: 'R', sideType: 'RIVAL' });
+  subTeam.roster.find((p) => p.position === 'MID')!.displayName = 'Titular';
+  const mkPart = (name: string, champ: string) => ({ side: 'RED', role: 'MID', playerName: name, championId: champ, kills: null, deaths: null, assists: null });
+  const subMatch = normalizeMatchRecord({
+    id: 'sub1', source: 'MANUAL_IMPORT', recordKind: 'PLAYED_MATCH', result: 'WIN', ownSide: 'BLUE',
+    participants: [mkPart('Suplente', 'zed'), mkPart('Suplente', 'zed'), mkPart('Suplente', 'zed'), mkPart('Suplente', 'zed'), mkPart('Suplente', 'zed'), mkPart('Suplente', 'zed')] as MatchRecord['participants'],
+  });
+  const rp = buildTeamRoleProfiles(subTeam, [subMatch]);
+  assert(!rp.byRole.MID['zed'] || rp.byRole.MID['zed'].gamesCount === 0, 'Historial de un suplente con nombre propio no se atribuye al titular');
 
   console.log(failed ? `\n${failed} prueba(s) de Team Prep fallaron` : '\nTodas las pruebas de Team Prep pasaron');
   process.exit(failed ? 1 : 0);

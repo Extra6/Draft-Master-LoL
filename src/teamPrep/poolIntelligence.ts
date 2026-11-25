@@ -67,8 +67,14 @@ function collectPlayedMatchStatsForTeam(
     for (const p of relevant) {
       if (!p.championId) continue;
       const cid = normId(p.championId);
-      const keys = [`role:${p.role}`];
-      if (p.playerName?.trim()) keys.push(`name:${p.playerName.trim().toLowerCase()}`);
+      const pName = p.playerName?.trim().toLowerCase() || '';
+      const generic = !pName || /^(azul|rojo|blue|red)\b/.test(pName);
+      const starterName = getStarterForRole(team, p.role)?.displayName?.trim().toLowerCase() || '';
+      const keys: string[] = [];
+      // Clave por rol solo si no se puede atribuir a otra persona: jugador anónimo/genérico, titular sin nombre,
+      // o el propio titular. Un suplente con nombre propio no contamina el historial del titular.
+      if (generic || !starterName || pName === starterName) keys.push(`role:${p.role}`);
+      if (!generic) keys.push(`name:${pName}`);
 
       const won =
         m.result === 'UNKNOWN'

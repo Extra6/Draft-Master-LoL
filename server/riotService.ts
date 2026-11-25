@@ -99,6 +99,7 @@ const TTL_MATCH_DETAIL_MS = 24 * 60 * 60 * 1000;
 const TTL_DDRAGON_MAP_MS = 6 * 60 * 60 * 1000;
 
 const MAX_RETRY_WAIT_MS = 4500;
+const FETCH_TIMEOUT_MS = 10_000;
 const PUUID_REGEX = /^[a-zA-Z0-9_-]{30,140}$/;
 const MATCH_ID_REGEX = /^[A-Z0-9]{2,8}_\d{1,20}$/;
 
@@ -328,6 +329,7 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
               'X-Riot-Token': apiKey,
               Accept: 'application/json',
             },
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
           });
         } catch (err: any) {
           lastError = new RiotApiError(
@@ -444,7 +446,7 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
     if (cached) return cached;
 
     try {
-      const versionsRes = await fetchImpl('https://ddragon.leagueoflegends.com/api/versions.json');
+      const versionsRes = await fetchImpl('https://ddragon.leagueoflegends.com/api/versions.json', { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
       if (versionsRes.ok) {
         const versions = (await versionsRes.json()) as string[];
         const latest = Array.isArray(versions) && versions[0] ? versions[0] : null;
@@ -698,10 +700,16 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
 
     // Obtener detalles de partidas con concurrencia acotada (lotes de 4) para respetar rate limit
     const matches: RiotMatchDto[] = [];
+    let matchesFailed = 0;
     for (let i = 0; i < matchIds.length; i += 4) {
       const batch = matchIds.slice(i, i + 4);
       const settled = await Promise.all(
-        batch.map((mid) => getMatchById(mid, routing.region).catch(() => null))
+        batch.map((mid) =>
+          getMatchById(mid, routing.region).catch(() => {
+            matchesFailed++;
+            return null;
+          })
+        )
       );
       for (const m of settled) {
         if (m) matches.push(m);
@@ -858,15 +866,18 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
         riotStats,
       });
 
-      if (masteryHighlights.length < 12) {
-        masteryHighlights.push({
-          championId: champId,
-          numericChampionId: m.championId,
-          masteryLevel: m.championLevel,
-          masteryPoints: m.championPoints,
-          lastPlayTime: m.lastPlayTime ? new Date(m.lastPlayTime).toISOString() : null,
-        });
-      }
+    }
+
+    for (const m of [...masteries].sort((a, b) => b.championPoints - a.championPoints)) {
+      const champId = resolveDraftmasterChampionId({ numericKey: m.championId, dynamicKeyMap: keyMap });
+      if (!champId || masteryHighlights.length >= 12) continue;
+      masteryHighlights.push({
+        championId: champId,
+        numericChampionId: m.championId,
+        masteryLevel: m.championLevel,
+        masteryPoints: m.championPoints,
+        lastPlayTime: m.lastPlayTime ? new Date(m.lastPlayTime).toISOString() : null,
+      });
     }
 
     championSummaries.sort(
@@ -880,6 +891,7 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
       analyzedMatchesCount,
       remakesSkipped,
       nonSrSkipped,
+      matchesFailed,
       totalMasteryCount: masteries.length,
       championSummaries,
       masteryHighlights,

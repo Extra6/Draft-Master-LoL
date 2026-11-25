@@ -96,15 +96,12 @@ export default function MatchHistoryView({
 
   const handleSaveSandboxDraft = () => {
     if (!currentSandboxDraft) return;
-    let updatedExisting = false;
-    onUpdateWorkspace((prev) => {
-      const res = upsertSandboxDraftToHistory(prev, currentSandboxDraft, {
-        sandboxSessionId: activeSessionId,
-        tag: 'Scrim',
-      });
-      updatedExisting = res.updatedExisting;
-      return res.workspace;
+    const res = upsertSandboxDraftToHistory(workspace, currentSandboxDraft, {
+      sandboxSessionId: activeSessionId,
+      tag: 'Scrim',
     });
+    const updatedExisting = res.updatedExisting;
+    onUpdateWorkspace(() => res.workspace);
     setSaveFeedback(updatedExisting ? 'Draft actualizado (sin duplicar).' : 'Draft guardado como borrador.');
     setTimeout(() => setSaveFeedback(null), 2500);
   };

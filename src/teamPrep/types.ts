@@ -121,6 +121,8 @@ export interface RiotSyncPlayerResult {
   analyzedMatchesCount: number;
   remakesSkipped: number;
   nonSrSkipped: number;
+  /** Partidas que no pudieron descargarse (error/404); no se contabilizan como analizadas. */
+  matchesFailed?: number;
   totalMasteryCount: number;
   championSummaries: RiotSyncedChampionSummary[];
   masteryHighlights: RiotMasteryHighlight[];

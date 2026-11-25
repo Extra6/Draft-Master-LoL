@@ -102,6 +102,8 @@ try {
 
   await send('Runtime.enable');
   await send('Page.enable');
+  // Aislamiento: el perfil de Chrome persiste entre ejecuciones; se limpia el origen para que Team Prep arranque vacío.
+  await send('Storage.clearDataForOrigin', { origin: `http://localhost:${process.env.PORT || 3111}`, storageTypes: 'local_storage,indexeddb,cache_storage' }).catch(() => {});
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
 
   step('01. Entra directo al Sandbox con único Decision Center', await waitFor(`document.querySelectorAll('#decision-center').length === 1`, 45000));

@@ -78,7 +78,7 @@ export function normalizeMatchRecord(raw: Partial<MatchRecord>): MatchRecord {
       ? 'UNPARSED_REPLAY'
       : inferredKind === 'SAVED_DRAFT'
         ? 'DRAFT_ONLY'
-        : result !== 'UNKNOWN' && (hasVerifiedMetrics || participants.length >= 6)
+        : result !== 'UNKNOWN' && hasVerifiedMetrics
           ? 'VERIFIED_STATS'
           : 'PARTIAL_DATA');
 
@@ -105,6 +105,60 @@ export function normalizeMatchRecord(raw: Partial<MatchRecord>): MatchRecord {
     notes: typeof raw.notes === 'string' ? raw.notes : undefined,
     roflMeta: raw.roflMeta ?? null,
   };
+}
+
+/** Sanea un equipo importado/persistido: garantiza estructuras iteradas por la UI y el motor (roster, pool, members...). */
+export function normalizeTeamProfile(raw: any): TeamProfile | null {
+  if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id) return null;
+  const sideType = raw.sideType === 'RIVAL' ? 'RIVAL' : 'OWN';
+  const roleOk = (r: unknown): r is Role => ROLES_ORDER.includes(r as Role);
+  const rosterRaw: any[] = Array.isArray(raw.roster) ? raw.roster : [];
+  const roster: RosterPlayer[] = rosterRaw
+    .filter((p) => p && typeof p === 'object' && roleOk(p.position))
+    .map((p) => ({
+      ...p,
+      id: typeof p.id === 'string' && p.id ? p.id : createId('plr'),
+      displayName: typeof p.displayName === 'string' ? p.displayName : '',
+      isStarter: p.isStarter !== false,
+      riotAccount: p.riotAccount && typeof p.riotAccount === 'object' ? p.riotAccount : null,
+      claimedByMemberId: p.claimedByMemberId ?? null,
+      notes: typeof p.notes === 'string' ? p.notes : '',
+      pool: (Array.isArray(p.pool) ? p.pool : [])
+        .filter((e: any) => e && typeof e.championId === 'string' && e.championId)
+        .map((e: any) => ({
+          ...e,
+          id: typeof e.id === 'string' && e.id ? e.id : createId('pool'),
+          primaryRole: roleOk(e.primaryRole) ? e.primaryRole : p.position,
+          plausibleRoles: (Array.isArray(e.plausibleRoles) ? e.plausibleRoles : []).filter(roleOk),
+          tier: ['SIGNATURE', 'COMFORT', 'FLEX', 'SITUATIONAL', 'LEARNING'].includes(e.tier) ? e.tier : 'SITUATIONAL',
+        })),
+    }));
+  for (const position of ROLES_ORDER) {
+    if (!roster.some((p) => p.position === position)) {
+      roster.push({
+        id: createId(`plr_${position.toLowerCase()}`),
+        displayName: '',
+        position,
+        isStarter: true,
+        riotAccount: null,
+        claimedByMemberId: null,
+        pool: [],
+        notes: '',
+      });
+    }
+  }
+  return {
+    ...raw,
+    sideType,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : sideType === 'OWN' ? 'Mi Equipo' : 'Equipo Rival',
+    tag: typeof raw.tag === 'string' ? raw.tag : '',
+    region: typeof raw.region === 'string' ? raw.region : 'LA1',
+    members: Array.isArray(raw.members) ? raw.members : [],
+    invitations: Array.isArray(raw.invitations) ? raw.invitations : [],
+    staff: Array.isArray(raw.staff) ? raw.staff : [],
+    notes: typeof raw.notes === 'string' ? raw.notes : '',
+    roster,
+  } as TeamProfile;
 }
 
 export function createBlankTeamProfile(params: {
@@ -197,11 +251,16 @@ export function loadTeamPrepWorkspace(): TeamPrepWorkspaceState {
       return createInitialWorkspaceState();
     }
     const fallback = createInitialWorkspaceState();
-    const teams = parsed.teams.length > 0 ? parsed.teams : fallback.teams;
+    const cleaned = parsed.teams.map(normalizeTeamProfile).filter((t): t is TeamProfile => t !== null);
+    const teams = cleaned.length > 0 ? cleaned : fallback.teams;
     return {
       version: 1,
-      activeOwnTeamId: parsed.activeOwnTeamId ?? teams.find((t) => t.sideType === 'OWN')?.id ?? null,
-      activeRivalTeamId: parsed.activeRivalTeamId ?? teams.find((t) => t.sideType === 'RIVAL')?.id ?? null,
+      activeOwnTeamId: teams.some((t) => t.id === parsed.activeOwnTeamId)
+        ? (parsed.activeOwnTeamId as string)
+        : teams.find((t) => t.sideType === 'OWN')?.id ?? null,
+      activeRivalTeamId: teams.some((t) => t.id === parsed.activeRivalTeamId)
+        ? (parsed.activeRivalTeamId as string)
+        : teams.find((t) => t.sideType === 'RIVAL')?.id ?? null,
       activeSeriesId: parsed.activeSeriesId ?? null,
       activeGameNumber: typeof parsed.activeGameNumber === 'number' && parsed.activeGameNumber >= 1 ? parsed.activeGameNumber : 1,
       teams,
@@ -214,13 +273,15 @@ export function loadTeamPrepWorkspace(): TeamPrepWorkspaceState {
   }
 }
 
-export function saveTeamPrepWorkspace(state: TeamPrepWorkspaceState): void {
+/** Devuelve false si no pudo persistir (sin storage o cuota excedida) para que la UI pueda avisarlo. */
+export function saveTeamPrepWorkspace(state: TeamPrepWorkspaceState): boolean {
   const storage = getSafeStorage();
-  if (!storage) return;
+  if (!storage) return false;
   try {
     storage.setItem(TEAM_PREP_STORAGE_KEY, JSON.stringify(state));
+    return true;
   } catch {
-    // Ignore quota errors gracefully
+    return false;
   }
 }
 
@@ -230,13 +291,15 @@ export function parseImportedWorkspaceJson(raw: string): TeamPrepWorkspaceState 
     if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.teams)) {
       return null;
     }
+    const importedTeams = parsed.teams.map(normalizeTeamProfile).filter((t): t is TeamProfile => t !== null);
+    if (importedTeams.length === 0) return null;
     return {
       version: 1,
-      activeOwnTeamId: parsed.activeOwnTeamId ?? null,
-      activeRivalTeamId: parsed.activeRivalTeamId ?? null,
+      activeOwnTeamId: importedTeams.some((t) => t.id === parsed.activeOwnTeamId) ? (parsed.activeOwnTeamId as string) : importedTeams.find((t) => t.sideType === 'OWN')?.id ?? null,
+      activeRivalTeamId: importedTeams.some((t) => t.id === parsed.activeRivalTeamId) ? (parsed.activeRivalTeamId as string) : null,
       activeSeriesId: parsed.activeSeriesId ?? null,
-      activeGameNumber: typeof parsed.activeGameNumber === 'number' ? parsed.activeGameNumber : 1,
-      teams: parsed.teams,
+      activeGameNumber: typeof parsed.activeGameNumber === 'number' && parsed.activeGameNumber >= 1 ? parsed.activeGameNumber : 1,
+      teams: importedTeams,
       series: Array.isArray(parsed.series) ? parsed.series : [],
       matches: Array.isArray(parsed.matches) ? parsed.matches.map(normalizeMatchRecord) : [],
       calendar: Array.isArray(parsed.calendar) ? parsed.calendar : [],

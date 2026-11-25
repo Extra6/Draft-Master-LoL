@@ -251,7 +251,9 @@ export default function ChampionPoolsView({
         ...prev,
         [targetPlayerId]: `Sincronizado: ${result.analyzedMatchesCount} partidas SR analizadas${
           result.remakesSkipped > 0 ? `, ${result.remakesSkipped} remake(s) excl.` : ''
-        }${result.nonSrSkipped > 0 ? `, ${result.nonSrSkipped} no-SR excl.` : ''}.`,
+        }${result.nonSrSkipped > 0 ? `, ${result.nonSrSkipped} no-SR excl.` : ''}${
+          result.matchesFailed ? `, ${result.matchesFailed} no descargada(s)` : ''
+        }.`,
       }));
     } catch (err: any) {
       const msg = err?.message || 'Error al sincronizar con Riot API.';

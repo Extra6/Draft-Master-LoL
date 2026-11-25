@@ -1201,15 +1201,12 @@ export default function App() {
 
   function handleSaveCurrentDraftToHistory() {
     if (!draft) return;
-    let wasUpdated = false;
-    setTeamPrepWorkspace((prev) => {
-      const res = upsertSandboxDraftToHistory(prev, draft, {
-        sandboxSessionId,
-        tag: "Scrim",
-      });
-      wasUpdated = res.updatedExisting;
-      return res.workspace;
+    const res = upsertSandboxDraftToHistory(teamPrepWorkspace, draft, {
+      sandboxSessionId,
+      tag: "Scrim",
     });
+    const wasUpdated = res.updatedExisting;
+    setTeamPrepWorkspace(res.workspace);
     setJustSavedHistoryMsg(
       wasUpdated ? "Draft actualizado en Historial" : "Draft guardado en Historial",
     );

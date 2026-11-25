@@ -415,7 +415,9 @@ export function draftStateToMatchRecord(
       ? opts.ownTeam?.name || 'Equipo Rojo'
       : opts.rivalTeam?.name || 'Equipo Rojo';
 
-  const resolvePlayerName = (side: Side, role: Role): string => {
+  // Solo se atribuye un jugador del roster a un slot con rol confirmado; un rol hipotético no identifica al jugador.
+  const resolvePlayerName = (side: Side, role: Role, confirmed: boolean): string => {
+    if (!confirmed) return `${side === 'BLUE' ? 'Azul' : 'Rojo'} ${role}`;
     const team = side === ownSide ? opts.ownTeam : opts.rivalTeam;
     const starter = team?.roster.find((p) => p.position === role && p.isStarter);
     return starter?.displayName?.trim() || `${side === 'BLUE' ? 'Azul' : 'Rojo'} ${role}`;
@@ -427,7 +429,7 @@ export function draftStateToMatchRecord(
       participants.push({
         side: 'BLUE',
         role: slot.role,
-        playerName: resolvePlayerName('BLUE', slot.role),
+        playerName: resolvePlayerName('BLUE', slot.role, Boolean(slot.isAssigned)),
         championId: slot.championId,
         kills: null,
         deaths: null,
@@ -440,7 +442,7 @@ export function draftStateToMatchRecord(
       participants.push({
         side: 'RED',
         role: slot.role,
-        playerName: resolvePlayerName('RED', slot.role),
+        playerName: resolvePlayerName('RED', slot.role, Boolean(slot.isAssigned)),
         championId: slot.championId,
         kills: null,
         deaths: null,
@@ -454,11 +456,7 @@ export function draftStateToMatchRecord(
     opts.recordKind || (resolvedResult === 'UNKNOWN' ? 'SAVED_DRAFT' : 'PLAYED_MATCH');
   const verificationStatus: MatchVerificationStatus =
     opts.verificationStatus ||
-    (recordKind === 'SAVED_DRAFT'
-      ? 'DRAFT_ONLY'
-      : opts.durationSec && participants.length >= 6
-        ? 'VERIFIED_STATS'
-        : 'PARTIAL_DATA');
+    (recordKind === 'SAVED_DRAFT' ? 'DRAFT_ONLY' : 'PARTIAL_DATA'); // el sandbox nunca aporta KDA: no puede ser 'VERIFIED_STATS'
 
   return {
     id: opts.existingId || createId('match_sbx'),
@@ -551,7 +549,9 @@ export function promoteSavedDraftToPlayedMatch(
     if (m.id !== matchId) return m;
     const durationSec = opts.durationSec ?? m.durationSec ?? null;
     const verificationStatus: MatchVerificationStatus =
-      durationSec && m.participants.length >= 6 ? 'VERIFIED_STATS' : 'PARTIAL_DATA';
+      durationSec && m.participants.some((p) => p.kills !== null && p.kills !== undefined)
+        ? 'VERIFIED_STATS'
+        : 'PARTIAL_DATA';
     return {
       ...m,
       recordKind: 'PLAYED_MATCH' as const,
