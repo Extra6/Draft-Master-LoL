@@ -487,7 +487,8 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
         const latest = Array.isArray(versions) && versions[0] ? versions[0] : null;
         if (latest) {
           const champRes = await fetchImpl(
-            `https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(latest)}/data/en_US/champion.json`
+            `https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(latest)}/data/en_US/champion.json`,
+            { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }
           );
           if (champRes.ok) {
             const champJson = await champRes.json();

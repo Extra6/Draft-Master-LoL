@@ -84,6 +84,7 @@ export interface RiotAccountRef {
   syncState?: RiotSyncState;
   syncError?: string | null;
   analyzedMatchesCount?: number | null;
+  masteryHighlights?: RiotMasteryHighlight[];
 }
 
 export interface RiotResolveAccountResult {

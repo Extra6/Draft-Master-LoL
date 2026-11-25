@@ -120,7 +120,15 @@ export function normalizeTeamProfile(raw: any): TeamProfile | null {
       id: typeof p.id === 'string' && p.id ? p.id : createId('plr'),
       displayName: typeof p.displayName === 'string' ? p.displayName : '',
       isStarter: p.isStarter !== false,
-      riotAccount: p.riotAccount && typeof p.riotAccount === 'object' ? p.riotAccount : null,
+      riotAccount:
+        p.riotAccount && typeof p.riotAccount === 'object'
+          ? {
+              ...p.riotAccount,
+              masteryHighlights: Array.isArray(p.riotAccount.masteryHighlights)
+                ? p.riotAccount.masteryHighlights
+                : undefined,
+            }
+          : null,
       claimedByMemberId: p.claimedByMemberId ?? null,
       notes: typeof p.notes === 'string' ? p.notes : '',
       pool: (Array.isArray(p.pool) ? p.pool : [])
@@ -322,6 +330,7 @@ export function applyRiotResolveToPlayer(
 
   return {
     ...player,
+    displayName: player.displayName?.trim() ? player.displayName : resolved.gameName || '',
     riotAccount: {
       gameName: resolved.gameName,
       tagLine: resolved.tagLine,
@@ -338,6 +347,7 @@ export function applyRiotResolveToPlayer(
       syncState: player.riotAccount?.lastSyncedAt ? 'UPDATED' : 'IDLE',
       syncError: null,
       syncNote: 'PUUID resuelto vía Riot API (consulta pública; propiedad no verificada).',
+      masteryHighlights: player.riotAccount?.masteryHighlights,
     },
   };
 }
@@ -401,6 +411,7 @@ export function mergeRiotSyncIntoPlayer(
           syncState: 'UPDATED',
           syncError: null,
           analyzedMatchesCount: sync.analyzedMatchesCount,
+          masteryHighlights: sync.masteryHighlights,
         }
       : null,
     pool: [...updatedExisting, ...newlyDiscovered],

@@ -10,7 +10,11 @@ import dotenv from "dotenv";
 import { exec } from "child_process";
 import rateLimit from "express-rate-limit";
 import * as geminiService from "./server/geminiService";
-import { createRiotService, RiotApiError } from "./server/riotService";
+import {
+  getCapabilitiesPayload,
+  getSharedRiotService,
+  sendRiotError,
+} from "./server/riotHttp";
 
 dotenv.config();
 
@@ -53,7 +57,7 @@ async function startServer() {
   app.use("/api/gemini/generateScenario", geminiHeavyLimiter);
   app.use("/api/gemini/handleDebate", geminiHeavyLimiter);
 
-  const riotService = createRiotService();
+  const riotService = getSharedRiotService();
   const riotLimiter = rateLimit({
     windowMs: 60 * 1000,
     max: 30,
@@ -67,30 +71,10 @@ async function startServer() {
   });
   app.use("/api/riot", riotLimiter);
 
-  const sendRiotError = (res: express.Response, err: unknown) => {
-    if (err instanceof RiotApiError) {
-      res.status(err.status).json({
-        code: err.code,
-        error: err.message,
-        ...(err.retryAfterSec ? { retryAfterSec: err.retryAfterSec } : {}),
-      });
-      return;
-    }
-    console.error("Unexpected Riot API route error");
-    res.status(500).json({
-      code: "RIOT_INTERNAL_ERROR",
-      error: "Error interno al procesar la consulta a Riot API.",
-    });
-  };
-
   // Server integration capabilities (never leaks secrets)
   app.get("/api/capabilities", (_req, res) => {
-    res.json({
-      googleOAuthConfigured: false,
-      riotApiConfigured: riotService.isConfigured(),
-      roflBinaryParserConfigured: false,
-      workspaceStorageMode: "LOCAL_BROWSER_STORAGE",
-    });
+    res.setHeader("Cache-Control", "no-store");
+    res.json(getCapabilitiesPayload(riotService));
   });
 
   // Official Riot Games API endpoints (server-side RIOT_API_KEY only)

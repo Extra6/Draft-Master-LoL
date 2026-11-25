@@ -14,6 +14,7 @@ import {
   AlertCircle,
   BookOpen,
   CheckCircle2,
+  Link2,
   Loader2,
   Plus,
   RefreshCw,
@@ -23,13 +24,19 @@ import {
 import { Champion, Role } from '../../types';
 import { getChampIconUrl, handleChampIconError } from '../../services/lolService';
 import { syncRiotPlayer } from '../../services/riotClient';
-import { ROLES_ORDER, createId, mergeRiotSyncIntoPlayer } from '../../teamPrep/storage';
+import {
+  RIOT_REGIONS,
+  ROLES_ORDER,
+  createId,
+  mergeRiotSyncIntoPlayer,
+} from '../../teamPrep/storage';
 import { aggregateTeamPoolStats, buildScoutingComparison } from '../../teamPrep/statsAggregator';
 import {
   ChampionPoolEntry,
   IntegrationCapabilities,
   PoolTier,
   RiotMasteryHighlight,
+  RiotRegion,
   RiotSyncPlayerResult,
   RosterPlayer,
   TeamPrepWorkspaceState,
@@ -86,6 +93,8 @@ export default function ChampionPoolsView({
   const [masteryHighlightsByPlayer, setMasteryHighlightsByPlayer] = useState<
     Record<string, RiotMasteryHighlight[]>
   >({});
+  const [inlineRiotIdByPlayer, setInlineRiotIdByPlayer] = useState<Record<string, string>>({});
+  const [inlineRegionByPlayer, setInlineRegionByPlayer] = useState<Record<string, RiotRegion>>({});
 
   const selectedPlayer: RosterPlayer | undefined =
     selectedTeam?.roster.find((p) => p.id === selectedPlayerId) || selectedTeam?.roster[0];
@@ -281,6 +290,79 @@ export default function ChampionPoolsView({
     }
   };
 
+  const handleLinkAndSyncInline = async () => {
+    if (!selectedTeam || !selectedPlayer || syncingPlayerId) return;
+    const raw =
+      inlineRiotIdByPlayer[selectedPlayer.id] ??
+      (selectedPlayer.riotAccount?.gameName
+        ? `${selectedPlayer.riotAccount.gameName}${selectedPlayer.riotAccount.tagLine ? `#${selectedPlayer.riotAccount.tagLine}` : ''}`
+        : '');
+    const idx = raw.lastIndexOf('#');
+    if (idx <= 0 || idx >= raw.length - 1) {
+      setSyncNoticeByPlayer((prev) => ({
+        ...prev,
+        [selectedPlayer.id]: 'Ingresá un Riot ID completo en formato Nombre#TAG antes de vincular.',
+      }));
+      return;
+    }
+    const gameName = raw.slice(0, idx).trim();
+    const tagLine = raw.slice(idx + 1).trim();
+    const region =
+      inlineRegionByPlayer[selectedPlayer.id] ||
+      selectedPlayer.riotAccount?.region ||
+      selectedTeam.region;
+
+    const targetTeamId = selectedTeam.id;
+    const targetPlayerId = selectedPlayer.id;
+    setSyncingPlayerId(targetPlayerId);
+
+    try {
+      const result: RiotSyncPlayerResult = await syncRiotPlayer({
+        gameName,
+        tagLine,
+        region,
+        matchCount: 15,
+        forceRefresh: false,
+      });
+
+      onUpdateWorkspace((prev) => ({
+        ...prev,
+        teams: prev.teams.map((t) =>
+          t.id === targetTeamId
+            ? {
+                ...t,
+                updatedAt: result.syncedAt,
+                roster: t.roster.map((p) =>
+                  p.id === targetPlayerId ? mergeRiotSyncIntoPlayer(p, result) : p
+                ),
+              }
+            : t
+        ),
+      }));
+
+      setInlineRiotIdByPlayer((prev) => {
+        const next = { ...prev };
+        delete next[targetPlayerId];
+        return next;
+      });
+      setMasteryHighlightsByPlayer((prev) => ({
+        ...prev,
+        [targetPlayerId]: result.masteryHighlights,
+      }));
+      setSyncNoticeByPlayer((prev) => ({
+        ...prev,
+        [targetPlayerId]: `Cuenta vinculada y guardada: ${result.analyzedMatchesCount} partidas SR analizadas, ${result.masteryHighlights.length} maestrías top.`,
+      }));
+    } catch (err: any) {
+      setSyncNoticeByPlayer((prev) => ({
+        ...prev,
+        [targetPlayerId]: err?.message || 'No se pudo vincular el Riot ID.',
+      }));
+    } finally {
+      setSyncingPlayerId(null);
+    }
+  };
+
   const toggleFlexRole = (role: Role) => {
     setNewFlexRoles((prev) =>
       prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role]
@@ -290,8 +372,12 @@ export default function ChampionPoolsView({
   const champNameOf = (id: string) =>
     champions.find((c) => c.id.toLowerCase() === id.toLowerCase())?.name || id;
 
+  const persistedHighlights = selectedPlayer
+    ? masteryHighlightsByPlayer[selectedPlayer.id] || selectedPlayer.riotAccount?.masteryHighlights || []
+    : [];
+
   const selectedHighlights = selectedPlayer
-    ? (masteryHighlightsByPlayer[selectedPlayer.id] || []).filter(
+    ? persistedHighlights.filter(
         (h) =>
           !selectedPlayer.pool.some(
             (e) => e.championId.toLowerCase() === h.championId.toLowerCase()
@@ -517,24 +603,90 @@ export default function ChampionPoolsView({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={
-                      !capabilities.riotApiConfigured ||
-                      syncingPlayerId === selectedPlayer.id ||
-                      !selectedPlayer.riotAccount?.gameName
-                    }
-                    onClick={() => handleSyncSelectedPlayer(false)}
-                    className="px-3 py-1.5 rounded border border-emerald-400/40 text-xs text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5"
-                  >
-                    {syncingPlayerId === selectedPlayer.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <RefreshCw className="w-3.5 h-3.5" />
-                    )}
-                    {syncingPlayerId === selectedPlayer.id ? 'Sincronizando...' : 'Sincronizar Riot'}
-                  </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!selectedPlayer.riotAccount?.puuid && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="GameName#TAG"
+                        value={
+                          inlineRiotIdByPlayer[selectedPlayer.id] ??
+                          (selectedPlayer.riotAccount?.gameName
+                            ? `${selectedPlayer.riotAccount.gameName}${selectedPlayer.riotAccount.tagLine ? `#${selectedPlayer.riotAccount.tagLine}` : ''}`
+                            : '')
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && capabilities.riotApiConfigured && !syncingPlayerId) {
+                            e.preventDefault();
+                            handleLinkAndSyncInline();
+                          }
+                        }}
+                        onChange={(e) =>
+                          setInlineRiotIdByPlayer((prev) => ({
+                            ...prev,
+                            [selectedPlayer.id]: e.target.value,
+                          }))
+                        }
+                        className="w-36 px-2 py-1 rounded bg-lo-deep border border-white/15 text-[11px] font-mono text-lo-beige focus:outline-none focus:border-lo-gold"
+                      />
+                      <select
+                        value={
+                          inlineRegionByPlayer[selectedPlayer.id] ||
+                          selectedPlayer.riotAccount?.region ||
+                          selectedTeam.region
+                        }
+                        onChange={(e) =>
+                          setInlineRegionByPlayer((prev) => ({
+                            ...prev,
+                            [selectedPlayer.id]: e.target.value as RiotRegion,
+                          }))
+                        }
+                        className="px-2 py-1 rounded bg-lo-deep border border-white/15 text-[11px] font-mono text-lo-beige"
+                      >
+                        {RIOT_REGIONS.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={!capabilities.riotApiConfigured || syncingPlayerId === selectedPlayer.id}
+                        onClick={handleLinkAndSyncInline}
+                        title={
+                          capabilities.riotApiConfigured
+                            ? 'Vincular cuenta Riot y guardar Champion Pool automáticamente'
+                            : 'Configurá RIOT_API_KEY en el servidor para vincular'
+                        }
+                        className="px-2.5 py-1 rounded border border-cyan-400/40 text-[11px] text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
+                      >
+                        {syncingPlayerId === selectedPlayer.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Link2 className="w-3 h-3" />
+                        )}
+                        Vincular y guardar
+                      </button>
+                    </div>
+                  )}
+                  {selectedPlayer.riotAccount?.puuid && (
+                    <button
+                      type="button"
+                      disabled={
+                        !capabilities.riotApiConfigured ||
+                        syncingPlayerId === selectedPlayer.id
+                      }
+                      onClick={() => handleSyncSelectedPlayer(true)}
+                      className="px-3 py-1.5 rounded border border-emerald-400/40 text-xs text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5"
+                    >
+                      {syncingPlayerId === selectedPlayer.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      )}
+                      {syncingPlayerId === selectedPlayer.id ? 'Sincronizando...' : 'Sincronizar Riot'}
+                    </button>
+                  )}
                   <span className="text-xs font-mono text-lo-gold tabular-nums">
                     {selectedPlayer.pool.length} campeones
                   </span>

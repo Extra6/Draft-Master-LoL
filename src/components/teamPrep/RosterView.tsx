@@ -19,6 +19,7 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  Unlink,
   Users,
 } from 'lucide-react';
 import { Role } from '../../types';
@@ -169,11 +170,13 @@ export default function RosterView({
     }));
 
     try {
-      const resolved = await resolveRiotAccount({
+      const syncResult = await syncRiotPlayer({
         gameName: parsed?.gameName,
         tagLine: parsed?.tagLine,
         puuid: parsed ? undefined : player.riotAccount?.puuid || undefined,
         region,
+        matchCount: 15,
+        forceRefresh: false,
       });
 
       setRiotDraftInputs((prev) => {
@@ -181,9 +184,43 @@ export default function RosterView({
         delete next[player.id];
         return next;
       });
-      updatePlayerById(team.id, player.id, (p) => applyRiotResolveToPlayer(p, resolved));
-    } catch (err: any) {
-      const msg = err?.message || 'No se pudo vincular el Riot ID.';
+      updatePlayerById(team.id, player.id, (p) => mergeRiotSyncIntoPlayer(p, syncResult));
+    } catch (syncErr: any) {
+      const status = typeof syncErr?.status === 'number' ? syncErr.status : 0;
+      const shouldFallbackResolveOnly = status === 429 || status >= 500 || status === 0;
+      if (shouldFallbackResolveOnly && status !== 503) {
+        try {
+          const resolved = await resolveRiotAccount({
+            gameName: parsed?.gameName,
+            tagLine: parsed?.tagLine,
+            puuid: parsed ? undefined : player.riotAccount?.puuid || undefined,
+            region,
+          });
+          setRiotDraftInputs((prev) => {
+            const next = { ...prev };
+            delete next[player.id];
+            return next;
+          });
+          updatePlayerById(team.id, player.id, (p) => {
+            const base = applyRiotResolveToPlayer(p, resolved);
+            return {
+              ...base,
+              riotAccount: base.riotAccount
+                ? {
+                    ...base.riotAccount,
+                    syncState: 'ERROR',
+                    syncError:
+                      'Cuenta vinculada, pero falló la carga de partidas/maestrías. Reintentá con Sync.',
+                  }
+                : null,
+            };
+          });
+          return;
+        } catch {
+          // continue to standard error handler
+        }
+      }
+      const msg = syncErr?.message || 'No se pudo vincular el Riot ID.';
       updatePlayerById(team.id, player.id, (p) => ({
         ...p,
         riotAccount: p.riotAccount
@@ -242,6 +279,7 @@ export default function RosterView({
         puuid: parsed ? undefined : player.riotAccount?.puuid || undefined,
         region,
         matchCount: 15,
+        forceRefresh: true,
       });
 
       setRiotDraftInputs((prev) => {
@@ -413,6 +451,12 @@ export default function RosterView({
                         type="text"
                         placeholder="GameName#TAG"
                         value={inputVal}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && capabilities.riotApiConfigured && !busyState) {
+                            e.preventDefault();
+                            handleResolvePlayerRiot(player);
+                          }
+                        }}
                         onChange={(e) => {
                           const raw = e.target.value;
                           setRiotDraftInputs((prev) => ({ ...prev, [player.id]: raw }));
@@ -525,7 +569,7 @@ export default function RosterView({
                           onClick={() => handleResolvePlayerRiot(player)}
                           title={
                             capabilities.riotApiConfigured
-                              ? 'Resolver Riot ID a PUUID vía Account-V1 / Summoner-V4'
+                              ? 'Vincular Riot ID y guardar Ranked, Maestría y Champion Pool'
                               : 'Configurá RIOT_API_KEY en el servidor para vincular'
                           }
                           className="px-2 py-1 rounded border border-cyan-400/35 text-[11px] text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
@@ -539,7 +583,7 @@ export default function RosterView({
                           onClick={() => handleSyncPlayerRiot(player)}
                           title={
                             capabilities.riotApiConfigured
-                              ? 'Sincronizar maestría, rango y partidas recientes hacia Champion Pool'
+                              ? 'Forzar actualización de maestría, rango y partidas recientes hacia Champion Pool'
                               : 'Configurá RIOT_API_KEY en el servidor para sincronizar'
                           }
                           className="px-2 py-1 rounded border border-emerald-400/35 text-[11px] text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
@@ -547,6 +591,24 @@ export default function RosterView({
                           <RefreshCw className={`w-3 h-3 ${busyState === 'SYNCING' ? 'animate-spin' : ''}`} />
                           Sync
                         </button>
+                        {player.riotAccount?.puuid && (
+                          <button
+                            type="button"
+                            disabled={Boolean(busyState)}
+                            onClick={() => {
+                              setRiotDraftInputs((prev) => {
+                                const next = { ...prev };
+                                delete next[player.id];
+                                return next;
+                              });
+                              updatePlayer(player.id, (p) => ({ ...p, riotAccount: null }));
+                            }}
+                            className="p-1 text-lo-silver hover:text-amber-300 cursor-pointer"
+                            title="Desvincular cuenta Riot (conserva tu pool cargado)"
+                          >
+                            <Unlink className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onOpenPoolsForPlayer(team.id, player.id)}

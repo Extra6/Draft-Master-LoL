@@ -8,6 +8,16 @@
  *  - Fusión honesta en Team Prep (propiedad no verificada, remakes, ARAM, maestría sin partidas)
  */
 
+import { Readable } from 'node:stream';
+import type { ServerResponse } from 'node:http';
+import capabilitiesHandler from '../api/capabilities';
+import riotHandler from '../api/riot';
+import {
+  createSlidingWindowRateLimiter,
+  dispatchRiotApiRequest,
+  getCapabilitiesPayload,
+  HttpLikeRequest,
+} from '../server/riotHttp';
 import { createRiotService, RiotApiError } from '../server/riotService';
 import { buildTeamRoleProfiles } from '../src/teamPrep/poolIntelligence';
 import { getRiotRoutingForRegion, SUPPORTED_RIOT_REGIONS } from '../src/teamPrep/riotRegions';
@@ -16,7 +26,10 @@ import {
   applyRiotResolveToPlayer,
   createBlankTeamProfile,
   createId,
+  createInitialWorkspaceState,
+  loadTeamPrepWorkspace,
   mergeRiotSyncIntoPlayer,
+  saveTeamPrepWorkspace,
 } from '../src/teamPrep/storage';
 import {
   buildChampionKeyMapFromDdragonData,
@@ -478,6 +491,234 @@ async function runTests() {
         threshIntel.smallSampleWinRate === true,
       'poolIntelligence mantiene masteryOnlyWarning=true (prepDelta=0) y señala muestra pequeña (n<5)'
     );
+
+    // 8. Persistencia completa al linkear cuenta Riot (nombre, ranked, pool y masteryHighlights en localStorage)
+    {
+      const memStore = new Map<string, string>();
+      const prevStorage = (globalThis as any).localStorage;
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => memStore.get(k) ?? null,
+        setItem: (k: string, v: string) => memStore.set(k, String(v)),
+        removeItem: (k: string) => memStore.delete(k),
+      };
+      try {
+        const ws = createInitialWorkspaceState();
+        const blankSupport = ws.teams[0].roster[4];
+        blankSupport.displayName = '';
+        ws.teams[0].roster[4] = mergeRiotSyncIntoPlayer(blankSupport, syncRes);
+        const savedOk = saveTeamPrepWorkspace(ws);
+        const reloaded = loadTeamPrepWorkspace();
+        const persistedSupport = reloaded.teams[0].roster[4];
+        assert(
+          savedOk &&
+            persistedSupport.displayName === 'Keria' &&
+            persistedSupport.riotAccount?.puuid === puuid &&
+            persistedSupport.riotAccount?.rankedSolo?.tier === 'CHALLENGER' &&
+            persistedSupport.pool.some((e) => e.championId === 'Thresh' && e.riotStats?.games === 1) &&
+            Boolean(persistedSupport.riotAccount?.masteryHighlights?.length),
+          'Linkear cuenta Riot guarda displayName, ranked, champion pool y masteryHighlights tras recargar storage'
+        );
+      } finally {
+        (globalThis as any).localStorage = prevStorage;
+      }
+    }
+
+    // 9. Capa HTTP compartida y Vercel Serverless Functions (/api/capabilities y /api/riot/*)
+    {
+      const makeReq = (opts: {
+        method: string;
+        url: string;
+        body?: unknown;
+        rawBody?: string;
+        query?: Record<string, string | string[] | undefined>;
+        ip?: string;
+      }): HttpLikeRequest => {
+        const stream = opts.rawBody !== undefined ? Readable.from([opts.rawBody]) : Readable.from([]);
+        return Object.assign(stream, {
+          method: opts.method,
+          url: opts.url,
+          headers: opts.ip ? { 'x-forwarded-for': opts.ip } : {},
+          socket: { remoteAddress: '127.0.0.1' },
+          body: opts.body,
+          query: opts.query,
+        }) as unknown as HttpLikeRequest;
+      };
+
+      const makeRes = () => {
+        const headers: Record<string, string> = {};
+        let body = '';
+        const resObj = {
+          statusCode: 200,
+          setHeader(k: string, v: string) {
+            headers[k.toLowerCase()] = String(v);
+          },
+          getHeader(k: string) {
+            return headers[k.toLowerCase()];
+          },
+          end(chunk?: string | Buffer) {
+            if (chunk) body += chunk.toString();
+          },
+        };
+        return {
+          res: resObj as unknown as ServerResponse,
+          getStatus: () => resObj.statusCode,
+          getHeaders: () => headers,
+          getJson: () => (body ? JSON.parse(body) : null),
+        };
+      };
+
+      // Capabilities sin exponer clave y con Cache-Control: no-store
+      const prevEnvKey = process.env.RIOT_API_KEY;
+      delete process.env.RIOT_API_KEY;
+      try {
+        const capGet = makeRes();
+        capabilitiesHandler(makeReq({ method: 'GET', url: '/api/capabilities' }), capGet.res);
+        assert(
+          capGet.getStatus() === 200 &&
+            capGet.getJson()?.riotApiConfigured === false &&
+            capGet.getHeaders()['cache-control'] === 'no-store',
+          'Vercel /api/capabilities GET responde 200 no-store y riotApiConfigured=false sin RIOT_API_KEY'
+        );
+
+        const capPost = makeRes();
+        capabilitiesHandler(makeReq({ method: 'POST', url: '/api/capabilities' }), capPost.res);
+        assert(capPost.getStatus() === 405, 'Vercel /api/capabilities rechaza POST con 405');
+
+        const riotNoKey = makeRes();
+        await riotHandler(
+          makeReq({
+            method: 'POST',
+            url: '/api/riot?__riotPath=resolve-account',
+            query: { __riotPath: 'resolve-account' },
+            body: { gameName: 'Keria', tagLine: 'KR1', region: 'KR' },
+            ip: '203.0.113.10',
+          }),
+          riotNoKey.res
+        );
+        assert(
+          riotNoKey.getStatus() === 503 && riotNoKey.getJson()?.code === 'RIOT_API_NOT_CONFIGURED',
+          'Vercel /api/riot sin RIOT_API_KEY responde 503 RIOT_API_NOT_CONFIGURED limpio'
+        );
+      } finally {
+        if (prevEnvKey !== undefined) process.env.RIOT_API_KEY = prevEnvKey;
+        else delete process.env.RIOT_API_KEY;
+      }
+
+      assert(
+        getCapabilitiesPayload({ isConfigured: () => true }).riotApiConfigured === true,
+        'getCapabilitiesPayload reporta riotApiConfigured=true cuando RIOT_API_KEY está presente'
+      );
+
+      // Todas las rutas /api/riot/* vía dispatchRiotApiRequest (tanto path directo como rewrite ?__riotPath=)
+      const rResolve = makeRes();
+      await dispatchRiotApiRequest(
+        makeReq({
+          method: 'POST',
+          url: '/api/riot?__riotPath=resolve-account',
+          query: { __riotPath: 'resolve-account' },
+          body: { gameName: 'Keria', tagLine: 'KR1', region: 'KR' },
+        }),
+        rResolve.res,
+        svc
+      );
+      assert(rResolve.getStatus() === 200 && rResolve.getJson()?.puuid === puuid, 'Serverless rewrite POST /api/riot/resolve-account -> 200');
+
+      const rSync = makeRes();
+      await dispatchRiotApiRequest(
+        makeReq({
+          method: 'POST',
+          url: '/api/riot/sync-player',
+          body: { gameName: 'Keria', tagLine: 'KR1', region: 'KR', matchCount: 5 },
+        }),
+        rSync.res,
+        svc
+      );
+      assert(
+        rSync.getStatus() === 200 && Array.isArray(rSync.getJson()?.championSummaries),
+        'POST /api/riot/sync-player -> 200 con championSummaries'
+      );
+
+      const rAcc = makeRes();
+      await dispatchRiotApiRequest(
+        makeReq({
+          method: 'GET',
+          url: `/api/riot?__riotPath=account/by-puuid/KR/${puuid}`,
+          query: { __riotPath: `account/by-puuid/KR/${puuid}` },
+        }),
+        rAcc.res,
+        svc
+      );
+      assert(rAcc.getStatus() === 200 && rAcc.getJson()?.gameName === 'Keria', 'GET /api/riot/account/by-puuid/:region/:puuid -> 200');
+
+      const rMastAll = makeRes();
+      await dispatchRiotApiRequest(
+        makeReq({ method: 'GET', url: `/api/riot/mastery/KR/${puuid}` }),
+        rMastAll.res,
+        svc
+      );
+      assert(rMastAll.getStatus() === 200 && Array.isArray(rMastAll.getJson()?.masteries), 'GET /api/riot/mastery/:region/:puuid -> 200');
+
+      const rMastOne = makeRes();
+      await dispatchRiotApiRequest(
+        makeReq({ method: 'GET', url: `/api/riot/mastery/KR/${puuid}/412` }),
+        rMastOne.res,
+        svc
+      );
+      assert(rMastOne.getStatus() === 200 && rMastOne.getJson()?.championPoints === 450000, 'GET /api/riot/mastery/:region/:puuid/:championId -> 200');
+
+      const rRanked = makeRes();
+      await dispatchRiotApiRequest(
+        makeReq({ method: 'GET', url: `/api/riot/ranked/KR/${puuid}` }),
+        rRanked.res,
+        svc
+      );
+      assert(rRanked.getStatus() === 200 && Array.isArray(rRanked.getJson()?.entries), 'GET /api/riot/ranked/:region/:puuid -> 200');
+
+      const rMatches = makeRes();
+      await dispatchRiotApiRequest(
+        makeReq({ method: 'GET', url: `/api/riot/matches/KR/${puuid}?count=5&queue=420` }),
+        rMatches.res,
+        svc
+      );
+      assert(rMatches.getStatus() === 200 && Array.isArray(rMatches.getJson()?.matchIds), 'GET /api/riot/matches/:region/:puuid -> 200');
+
+      // Errores HTTP: 400 JSON inválido, 400 encoding inválido, 404 ruta desconocida, 405 método, 413 payload grande, 429 rate limit
+      const rBadJson = makeRes();
+      await dispatchRiotApiRequest(
+        makeReq({ method: 'POST', url: '/api/riot/resolve-account', rawBody: '{not-json' }),
+        rBadJson.res,
+        svc
+      );
+      assert(rBadJson.getStatus() === 400 && rBadJson.getJson()?.code === 'RIOT_INVALID_JSON', 'JSON inválido retorna 400 RIOT_INVALID_JSON');
+
+      const rBig = makeRes();
+      await dispatchRiotApiRequest(
+        makeReq({ method: 'POST', url: '/api/riot/resolve-account', rawBody: 'x'.repeat(510 * 1024) }),
+        rBig.res,
+        svc
+      );
+      assert(rBig.getStatus() === 413 && rBig.getJson()?.code === 'PAYLOAD_TOO_LARGE', 'Cuerpo >500KB retorna 413 PAYLOAD_TOO_LARGE');
+
+      const rBadMethod = makeRes();
+      await dispatchRiotApiRequest(makeReq({ method: 'GET', url: '/api/riot/sync-player' }), rBadMethod.res, svc);
+      assert(rBadMethod.getStatus() === 405, 'Método inválido en endpoint Riot retorna 405');
+
+      const rUnknown = makeRes();
+      await dispatchRiotApiRequest(makeReq({ method: 'GET', url: '/api/riot/unknown/path' }), rUnknown.res, svc);
+      assert(rUnknown.getStatus() === 404, 'Ruta Riot desconocida retorna 404');
+
+      const rBadPercent = makeRes();
+      await dispatchRiotApiRequest(makeReq({ method: 'GET', url: '/api/riot/ranked/KR/%E0%A4%A' }), rBadPercent.res, svc);
+      assert(rBadPercent.getStatus() === 400 && rBadPercent.getJson()?.code === 'RIOT_INVALID_INPUT', 'URI mal codificada retorna 400');
+
+      const limiter = createSlidingWindowRateLimiter({ windowMs: 60_000, max: 30, nowFn: () => 10_000 });
+      let allowedCount = 0;
+      for (let i = 0; i < 30; i++) {
+        if (limiter.check('198.51.100.2').allowed) allowedCount++;
+      }
+      const blocked = limiter.check('198.51.100.2');
+      assert(allowedCount === 30 && blocked.allowed === false && blocked.resetSec >= 1, 'Rate limiter serverless permite 30 req/min y bloquea la 31');
+    }
   }
 
   console.log(failed ? `\n${failed} prueba(s) de Riot API fallaron` : '\nTodas las pruebas de Riot API pasaron');
