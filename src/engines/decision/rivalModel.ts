@@ -16,6 +16,7 @@
  */
 
 import { Champion, DraftState, Role, Side, TurnType } from '../../types';
+import type { SandboxDecisionContext } from '../../teamPrep/types';
 import { getChampionCapabilities } from '../../utils/championCapabilities';
 import { getChampionLaneProfile } from '../../utils/championLaneProfiles';
 import { getRoleViabilityAssessment } from '../../utils/championRoles';
@@ -148,10 +149,13 @@ export function modelRivalReplies(
   rival: Side,
   perspective: Side,
   type: TurnType,
-  breadth: number
+  breadth: number,
+  teamPrep?: SandboxDecisionContext
 ): RivalModelReply[] {
   const roster = ctx.roster;
   const name = (id: string) => championName(id, roster);
+  const useRivalScouting = Boolean(teamPrep && rival !== teamPrep.ownSide && teamPrep.hasRivalData);
+  const useOwnComfortBanAwareness = Boolean(teamPrep && rival !== teamPrep.ownSide && teamPrep.hasOwnData);
 
   const tableP = optionTable(ctx, draft, perspective);
   const baseP = simulatePotentials(ctx, draft);
@@ -163,20 +167,34 @@ export function modelRivalReplies(
   const bestRoleOf = (id: string): Role | undefined => tableP.find(e => norm(e.id) === norm(id))?.role;
 
   if (type === 'BAN') {
-    const cands = generateCandidates(ctx, draft, rival, 'BAN', breadth + 4);
-    const top = cands.slice(0, breadth);
+    const cands = generateCandidates(ctx, draft, rival, 'BAN', breadth + 4, { teamPrep });
+    const adjusted = cands.map(c => {
+      let comfortDelta = 0;
+      if (useOwnComfortBanAwareness && teamPrep) {
+        const openPersp = openRolesOf(draft, perspective);
+        for (const r of openPersp) {
+          const ownProf = teamPrep.ownRoleProfiles[r]?.[norm(c.action.championId)];
+          if (ownProf && ownProf.prepDelta > 0) {
+            comfortDelta = Math.max(comfortDelta, Math.min(0.65, ownProf.prepDelta * 0.28));
+          }
+        }
+      }
+      return { action: c.action, score: c.pre + comfortDelta, comfortDelta };
+    });
+    adjusted.sort((a, b) => b.score - a.score);
+    const top = adjusted.slice(0, breadth);
     if (!top.length) return [];
-    const probs = softmax(top.map(c => c.pre), BAN_TEMPERATURE);
+    const probs = softmax(top.map(c => c.score), BAN_TEMPERATURE);
     return top.map((c, i) => {
       const role = bestRoleOf(c.action.championId);
       return {
         action: c.action,
         probability: probs[i],
-        kind: i === 0 ? 'ESTRATEGICA_PROBABLE' : c.pre > 0 ? 'DENEGACION' : 'ALTERNATIVA',
-        score: c.pre,
-        rivalOwnScore: c.pre,
+        kind: i === 0 ? 'ESTRATEGICA_PROBABLE' : c.score > 0 ? 'DENEGACION' : 'ALTERNATIVA',
+        score: c.score,
+        rivalOwnScore: c.score,
         rationale: role
-          ? `Banea ${name(c.action.championId)}, tu mejor opción para ${role}: el reemplazo disponible rinde menos.`
+          ? `Banea ${name(c.action.championId)}, tu mejor opción para ${role}: el reemplazo disponible rinde menos${c.comfortDelta > 0.25 ? ' (además figura en tu pool preparado)' : ''}.`
           : `Banea ${name(c.action.championId)} para reducir tus opciones en el orden de picks restante.`,
       };
     });
@@ -187,9 +205,10 @@ export function modelRivalReplies(
   const rolesR = openRolesOf(draft, rival);
   if (!rolesR.length) return [];
   const taken = takenSet(draft);
+  const rosterSet = new Set(roster.map(c => norm(c.id)));
   const pool = new Map<string, Candidate>();
   const keyOf = (a: DecisionAction) => `${norm(a.championId)}@${a.role}`;
-  generateCandidates(ctx, draft, rival, 'PICK', breadth + 8).forEach(c => pool.set(keyOf(c.action), c));
+  generateCandidates(ctx, draft, rival, 'PICK', breadth + 8, { teamPrep }).forEach(c => pool.set(keyOf(c.action), c));
   // robos: nuestras mejores opciones que el rival también puede jugar en un rol abierto
   for (const e of tableP.slice(0, 6)) {
     if (taken.has(norm(e.id))) continue;
@@ -199,12 +218,30 @@ export function modelRivalReplies(
       if (!pool.has(keyOf(action))) pool.set(keyOf(action), { action, pre: quickGain(draft, rival, e.id, r, needsR) });
     }
   }
+  // scouting rival: añadir candidatos probables de su pool / flex por rol abierto
+  if (useRivalScouting && teamPrep) {
+    for (const r of rolesR) {
+      for (const sig of teamPrep.rivalTopCandidatesByRole[r].slice(0, 4)) {
+        if (!rosterSet.has(norm(sig.championId)) || taken.has(norm(sig.championId))) continue;
+        if (getRoleViabilityAssessment(sig.championId, r, []).tier === 'NON_VIABLE') continue;
+        const action: DecisionAction = { kind: 'PICK', side: rival, championId: sig.championId, role: r };
+        if (!pool.has(keyOf(action))) {
+          pool.set(keyOf(action), { action, pre: quickGain(draft, rival, sig.championId, r, needsR) });
+        }
+      }
+    }
+  }
   const scored = [...pool.values()]
     .map(c => {
       const steal = stealOf(c.action.championId);
       const punish = punishScoreOf(draft, perspective, c.action.championId);
-      const rivalOwnScore = c.pre + punish.bonus;
-      return { c, steal, punish, rivalOwnScore, score: rivalOwnScore + STEAL_WEIGHT * steal };
+      const scoutingSig =
+        useRivalScouting && teamPrep && c.action.role
+          ? teamPrep.rivalScoutingByRole[c.action.role]?.[norm(c.action.championId)] || null
+          : null;
+      const scoutingWeight = scoutingSig ? scoutingSig.weightDelta : 0;
+      const rivalOwnScore = c.pre + punish.bonus + scoutingWeight;
+      return { c, steal, punish, scoutingSig, scoutingWeight, rivalOwnScore, score: rivalOwnScore + STEAL_WEIGHT * steal };
     })
     .sort((a, b) => b.score - a.score || a.c.action.championId.localeCompare(b.c.action.championId))
     .slice(0, breadth);
@@ -223,6 +260,9 @@ export function modelRivalReplies(
     const bits: string[] = [];
     if (covers.length) bits.push(`cubre ${covers.slice(0, 2).join(' y ')}`);
     if (s.punish.reason) bits.push(s.punish.reason);
+    if (s.scoutingSig && s.scoutingWeight > 0.15) {
+      bits.push(`scouting rival (${s.scoutingSig.experienceBand === 'FREQUENT' ? 'frecuente' : 'ocasional'}${s.scoutingSig.isFlexCandidate ? ', flex plausible' : ''})`);
+    }
     if (opp) bits.push(`matchup directo contra ${name(opp)} en ${role}`);
     else if (perspHasActiveFlex) bits.push(`sujeto a incertidumbre flex en tu lado`);
     if (s.steal > 0.4) bits.push(`te quita ${name(action.championId)}, tu mejor opción${bestRoleOf(action.championId) ? ' para ' + bestRoleOf(action.championId) : ''}`);

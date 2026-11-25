@@ -1,0 +1,933 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Champion Pools:
+ *  - Vistas: Por Jugador | Por Equipo | Por Rol | Scouting Rival
+ *  - Edición manual de campeones, roles plausibles, flex, prioridad (Signature/Comfort/Flex/Situacional/Learning) y notas
+ *  - Sincronización real con Riot Games API (maestría, ranked, partidas recientes SR) sin inventar datos
+ *  - Separación estricta: maestría sin partidas recientes ≠ experiencia competitiva actual
+ */
+
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+} from 'lucide-react';
+import { Champion, Role } from '../../types';
+import { getChampIconUrl } from '../../services/lolService';
+import { syncRiotPlayer } from '../../services/riotClient';
+import { ROLES_ORDER, createId, mergeRiotSyncIntoPlayer } from '../../teamPrep/storage';
+import { aggregateTeamPoolStats, buildScoutingComparison } from '../../teamPrep/statsAggregator';
+import {
+  ChampionPoolEntry,
+  IntegrationCapabilities,
+  PoolTier,
+  RiotMasteryHighlight,
+  RiotSyncPlayerResult,
+  RosterPlayer,
+  TeamPrepWorkspaceState,
+  TeamProfile,
+} from '../../teamPrep/types';
+
+interface ChampionPoolsViewProps {
+  workspace: TeamPrepWorkspaceState;
+  champions: Champion[];
+  capabilities: IntegrationCapabilities;
+  initialTeamId?: string | null;
+  initialPlayerId?: string | null;
+  onUpdateWorkspace: (updater: (prev: TeamPrepWorkspaceState) => TeamPrepWorkspaceState) => void;
+}
+
+type PoolSubView = 'PLAYER' | 'TEAM' | 'ROLE' | 'SCOUTING';
+
+const TIER_OPTIONS: { id: PoolTier; label: string; cls: string }[] = [
+  { id: 'SIGNATURE', label: 'Signature', cls: 'text-lo-gold' },
+  { id: 'COMFORT', label: 'Comfort', cls: 'text-emerald-300' },
+  { id: 'FLEX', label: 'Flex', cls: 'text-cyan-300' },
+  { id: 'SITUATIONAL', label: 'Situacional', cls: 'text-lo-beige' },
+  { id: 'LEARNING', label: 'En práctica', cls: 'text-lo-silver' },
+];
+
+export default function ChampionPoolsView({
+  workspace,
+  champions,
+  capabilities,
+  initialTeamId,
+  initialPlayerId,
+  onUpdateWorkspace,
+}: ChampionPoolsViewProps) {
+  const [subView, setSubView] = useState<PoolSubView>('PLAYER');
+  const [selectedTeamId, setSelectedTeamId] = useState<string>(
+    initialTeamId || workspace.activeOwnTeamId || workspace.teams[0]?.id || ''
+  );
+
+  const selectedTeam: TeamProfile | undefined =
+    workspace.teams.find((t) => t.id === selectedTeamId) || workspace.teams[0];
+
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string>(
+    initialPlayerId || selectedTeam?.roster[0]?.id || ''
+  );
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState<Role>('TOP');
+
+  const [champQuery, setChampQuery] = useState('');
+  const [newTier, setNewTier] = useState<PoolTier>('COMFORT');
+  const [newNotes, setNewNotes] = useState('');
+  const [newFlexRoles, setNewFlexRoles] = useState<Role[]>([]);
+
+  const [syncingPlayerId, setSyncingPlayerId] = useState<string | null>(null);
+  const [syncNoticeByPlayer, setSyncNoticeByPlayer] = useState<Record<string, string>>({});
+  const [masteryHighlightsByPlayer, setMasteryHighlightsByPlayer] = useState<
+    Record<string, RiotMasteryHighlight[]>
+  >({});
+
+  const selectedPlayer: RosterPlayer | undefined =
+    selectedTeam?.roster.find((p) => p.id === selectedPlayerId) || selectedTeam?.roster[0];
+
+  const champMatches = useMemo(() => {
+    const q = champQuery.trim().toLowerCase();
+    if (!q) return champions.slice(0, 12);
+    return champions.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 12);
+  }, [champions, champQuery]);
+
+  const teamPoolRows = useMemo(
+    () => aggregateTeamPoolStats(selectedTeam || null, workspace.matches),
+    [selectedTeam, workspace.matches]
+  );
+
+  const ownTeam = workspace.teams.find((t) => t.id === workspace.activeOwnTeamId) || null;
+  const rivalTeam = workspace.teams.find((t) => t.id === workspace.activeRivalTeamId) || null;
+  const scoutingRows = useMemo(
+    () => buildScoutingComparison(ownTeam, rivalTeam),
+    [ownTeam, rivalTeam]
+  );
+
+  const addChampToPlayer = (champ: Champion, overrideTier?: PoolTier, overrideNotes?: string) => {
+    if (!selectedTeam || !selectedPlayer) return;
+    const roles = Array.from(new Set<Role>([selectedPlayer.position, ...newFlexRoles]));
+    const tierToUse = overrideTier ?? newTier;
+    const notesToUse = overrideNotes ?? newNotes.trim();
+    const entry: ChampionPoolEntry = {
+      id: createId('pool'),
+      championId: champ.id,
+      primaryRole: selectedPlayer.position,
+      plausibleRoles: roles,
+      tier: tierToUse,
+      isFlex: tierToUse === 'FLEX' || roles.length > 1,
+      notes: notesToUse || undefined,
+      updatedAt: new Date().toISOString(),
+      riotStats: null,
+    };
+
+    onUpdateWorkspace((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) => {
+        if (t.id !== selectedTeam.id) return t;
+        return {
+          ...t,
+          updatedAt: new Date().toISOString(),
+          roster: t.roster.map((p) => {
+            if (p.id !== selectedPlayer.id) return p;
+            const filtered = p.pool.filter((e) => e.championId !== champ.id);
+            return { ...p, pool: [...filtered, entry] };
+          }),
+        };
+      }),
+    }));
+
+    if (!overrideTier) {
+      setChampQuery('');
+      setNewNotes('');
+      setNewFlexRoles([]);
+    }
+  };
+
+  const removePoolEntry = (teamId: string, playerId: string, entryId: string) => {
+    onUpdateWorkspace((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) => {
+        if (t.id !== teamId) return t;
+        return {
+          ...t,
+          updatedAt: new Date().toISOString(),
+          roster: t.roster.map((p) =>
+            p.id === playerId ? { ...p, pool: p.pool.filter((e) => e.id !== entryId) } : p
+          ),
+        };
+      }),
+    }));
+  };
+
+  const updatePoolTier = (teamId: string, playerId: string, entryId: string, tier: PoolTier) => {
+    onUpdateWorkspace((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) => {
+        if (t.id !== teamId) return t;
+        return {
+          ...t,
+          updatedAt: new Date().toISOString(),
+          roster: t.roster.map((p) =>
+            p.id === playerId
+              ? {
+                  ...p,
+                  pool: p.pool.map((e) =>
+                    e.id === entryId ? { ...e, tier, updatedAt: new Date().toISOString() } : e
+                  ),
+                }
+              : p
+          ),
+        };
+      }),
+    }));
+  };
+
+  const handleSyncSelectedPlayer = async (forceRefresh = false) => {
+    if (!selectedTeam || !selectedPlayer || syncingPlayerId) return;
+    const acc = selectedPlayer.riotAccount;
+    if (!acc || (!acc.puuid && (!acc.gameName || !acc.tagLine))) {
+      setSyncNoticeByPlayer((prev) => ({
+        ...prev,
+        [selectedPlayer.id]: 'Cargá un Riot ID (Nombre#TAG) en Roster antes de sincronizar.',
+      }));
+      return;
+    }
+
+    const targetTeamId = selectedTeam.id;
+    const targetPlayerId = selectedPlayer.id;
+    setSyncingPlayerId(targetPlayerId);
+
+    onUpdateWorkspace((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) =>
+        t.id === targetTeamId
+          ? {
+              ...t,
+              roster: t.roster.map((p) =>
+                p.id === targetPlayerId && p.riotAccount
+                  ? { ...p, riotAccount: { ...p.riotAccount, syncState: 'SYNCING', syncError: null } }
+                  : p
+              ),
+            }
+          : t
+      ),
+    }));
+
+    try {
+      const result: RiotSyncPlayerResult = await syncRiotPlayer({
+        puuid: acc.puuid || undefined,
+        gameName: acc.gameName || undefined,
+        tagLine: acc.tagLine || undefined,
+        region: acc.region || selectedTeam.region,
+        matchCount: 15,
+        forceRefresh,
+      });
+
+      onUpdateWorkspace((prev) => ({
+        ...prev,
+        teams: prev.teams.map((t) =>
+          t.id === targetTeamId
+            ? {
+                ...t,
+                updatedAt: result.syncedAt,
+                roster: t.roster.map((p) =>
+                  p.id === targetPlayerId ? mergeRiotSyncIntoPlayer(p, result) : p
+                ),
+              }
+            : t
+        ),
+      }));
+
+      setMasteryHighlightsByPlayer((prev) => ({
+        ...prev,
+        [targetPlayerId]: result.masteryHighlights,
+      }));
+      setSyncNoticeByPlayer((prev) => ({
+        ...prev,
+        [targetPlayerId]: `Sincronizado: ${result.analyzedMatchesCount} partidas SR analizadas${
+          result.remakesSkipped > 0 ? `, ${result.remakesSkipped} remake(s) excl.` : ''
+        }${result.nonSrSkipped > 0 ? `, ${result.nonSrSkipped} no-SR excl.` : ''}.`,
+      }));
+    } catch (err: any) {
+      const msg = err?.message || 'Error al sincronizar con Riot API.';
+      onUpdateWorkspace((prev) => ({
+        ...prev,
+        teams: prev.teams.map((t) =>
+          t.id === targetTeamId
+            ? {
+                ...t,
+                roster: t.roster.map((p) =>
+                  p.id === targetPlayerId && p.riotAccount
+                    ? { ...p, riotAccount: { ...p.riotAccount, syncState: 'ERROR', syncError: msg } }
+                    : p
+                ),
+              }
+            : t
+        ),
+      }));
+      setSyncNoticeByPlayer((prev) => ({
+        ...prev,
+        [targetPlayerId]: msg,
+      }));
+    } finally {
+      setSyncingPlayerId(null);
+    }
+  };
+
+  const toggleFlexRole = (role: Role) => {
+    setNewFlexRoles((prev) =>
+      prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role]
+    );
+  };
+
+  const champNameOf = (id: string) =>
+    champions.find((c) => c.id.toLowerCase() === id.toLowerCase())?.name || id;
+
+  const selectedHighlights = selectedPlayer
+    ? (masteryHighlightsByPlayer[selectedPlayer.id] || []).filter(
+        (h) =>
+          !selectedPlayer.pool.some(
+            (e) => e.championId.toLowerCase() === h.championId.toLowerCase()
+          )
+      )
+    : [];
+
+  return (
+    <div className="space-y-5">
+      {/* Barra superior de sub-vistas y equipo */}
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-lg border border-lo-border bg-[#060f19]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'PLAYER', label: 'Por Jugador' },
+              { id: 'TEAM', label: 'Por Equipo' },
+              { id: 'ROLE', label: 'Por Rol' },
+              { id: 'SCOUTING', label: 'Scouting Rival' },
+            ] as { id: PoolSubView; label: string }[]
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubView(tab.id)}
+              className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors cursor-pointer ${
+                subView === tab.id
+                  ? 'border-lo-gold/50 bg-lo-gold/12 text-lo-gold'
+                  : 'border-white/10 text-lo-silver hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-lo-silver">Equipo:</span>
+          <select
+            value={selectedTeam?.id || ''}
+            onChange={(e) => {
+              const id = e.target.value;
+              setSelectedTeamId(id);
+              const t = workspace.teams.find((x) => x.id === id);
+              if (t?.roster[0]) setSelectedPlayerId(t.roster[0].id);
+            }}
+            className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
+          >
+            {workspace.teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                [{t.tag}] {t.name} ({t.sideType === 'OWN' ? 'Propio' : 'Rival'})
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Contrato Riot API */}
+      <div className="p-3 rounded-lg border border-white/10 bg-[#060f19] flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-2.5">
+          {capabilities.riotApiConfigured ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-cyan-300 shrink-0" />
+          )}
+          <div className="text-[11px] text-lo-silver">
+            <span className="font-semibold text-lo-beige">Sincronización Riot API:</span>{' '}
+            {capabilities.riotApiConfigured
+              ? 'Activa en servidor. Sincroniza maestría, rango y partidas recientes SR por jugador.'
+              : 'Pendiente de RIOT_API_KEY en el servidor. Podés cargar pools manualmente sin inventar maestría ni winrates.'}
+          </div>
+        </div>
+        <span className="text-[10px] font-mono text-lo-silver">
+          Separación estricta: experiencia personal ≠ evidencia pro · maestría ≠ partidas recientes
+        </span>
+      </div>
+
+      {/* VISTA 1: POR JUGADOR */}
+      {subView === 'PLAYER' && selectedTeam && selectedPlayer && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Selector de jugador y formulario */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-2">
+              <div className="text-[11px] font-mono uppercase text-lo-silver mb-2">
+                Jugadores de [{selectedTeam.tag}] {selectedTeam.name}
+              </div>
+              <div className="space-y-1">
+                {selectedTeam.roster.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSelectedPlayerId(p.id)}
+                    className={`w-full px-3 py-2 rounded border text-left text-xs flex items-center justify-between cursor-pointer ${
+                      selectedPlayer.id === p.id
+                        ? 'border-lo-gold/50 bg-lo-gold/10 text-lo-beige'
+                        : 'border-white/10 bg-black/20 text-lo-silver hover:text-white'
+                    }`}
+                  >
+                    <span>
+                      <strong className="font-mono text-lo-gold mr-2">{p.position}</strong>
+                      {p.displayName.trim() || 'Sin nombre'}
+                    </span>
+                    <span className="font-mono tabular-nums text-[11px]">
+                      {p.pool.length} champs
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3 text-xs">
+              <div className="font-semibold text-lo-gold flex items-center gap-1.5">
+                <Plus className="w-3.5 h-3.5" />
+                Agregar campeón a {selectedPlayer.displayName.trim() || selectedPlayer.position}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-mono text-lo-silver mb-1">
+                    Prioridad / Comfort
+                  </label>
+                  <select
+                    value={newTier}
+                    onChange={(e) => setNewTier(e.target.value as PoolTier)}
+                    className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
+                  >
+                    {TIER_OPTIONS.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono text-lo-silver mb-1">
+                    Notas (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Blind B1 / Solo vs dive"
+                    value={newNotes}
+                    onChange={(e) => setNewNotes(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[10px] font-mono text-lo-silver mb-1">
+                  Roles flex adicionales (opcional):
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ROLES_ORDER.filter((r) => r !== selectedPlayer.position).map((role) => (
+                    <button
+                      key={role}
+                      type="button"
+                      onClick={() => toggleFlexRole(role)}
+                      className={`px-2 py-1 rounded border text-[10px] font-mono cursor-pointer ${
+                        newFlexRoles.includes(role)
+                          ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300'
+                          : 'border-white/10 text-lo-silver'
+                      }`}
+                    >
+                      {role}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-lo-silver absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Buscar campeón para agregar..."
+                  value={champQuery}
+                  onChange={(e) => setChampQuery(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 max-h-48 overflow-y-auto">
+                {champMatches.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => addChampToPlayer(c)}
+                    className="p-1.5 rounded border border-white/10 bg-black/25 hover:border-lo-gold/50 flex items-center gap-1.5 text-left cursor-pointer"
+                  >
+                    <img
+                      src={getChampIconUrl(c.id)}
+                      alt={c.name}
+                      className="w-6 h-6 rounded object-cover shrink-0"
+                    />
+                    <span className="truncate text-[11px] text-lo-beige">{c.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Pool actual del jugador */}
+          <div className="lg:col-span-7 space-y-4">
+            <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-lo-beige">
+                    {selectedPlayer.position} · {selectedPlayer.displayName.trim() || 'Jugador sin nombre'}
+                  </h3>
+                  <div className="text-[11px] font-mono text-lo-silver">
+                    {selectedPlayer.riotAccount?.gameName
+                      ? `${selectedPlayer.riotAccount.gameName}#${selectedPlayer.riotAccount.tagLine} (${selectedPlayer.riotAccount.region}) · Estado: ${selectedPlayer.riotAccount.status}`
+                      : 'Cuenta Riot sin vincular'}
+                  </div>
+                  {selectedPlayer.riotAccount?.rankedSolo && (
+                    <div className="text-[11px] font-mono text-cyan-300 mt-0.5">
+                      SoloQ: {selectedPlayer.riotAccount.rankedSolo.tier}{' '}
+                      {selectedPlayer.riotAccount.rankedSolo.rank} (
+                      {selectedPlayer.riotAccount.rankedSolo.leaguePoints} LP ·{' '}
+                      {selectedPlayer.riotAccount.rankedSolo.wins}W-
+                      {selectedPlayer.riotAccount.rankedSolo.losses}L)
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={
+                      !capabilities.riotApiConfigured ||
+                      syncingPlayerId === selectedPlayer.id ||
+                      !selectedPlayer.riotAccount?.gameName
+                    }
+                    onClick={() => handleSyncSelectedPlayer(false)}
+                    className="px-3 py-1.5 rounded border border-emerald-400/40 text-xs text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1.5"
+                  >
+                    {syncingPlayerId === selectedPlayer.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    {syncingPlayerId === selectedPlayer.id ? 'Sincronizando...' : 'Sincronizar Riot'}
+                  </button>
+                  <span className="text-xs font-mono text-lo-gold tabular-nums">
+                    {selectedPlayer.pool.length} campeones
+                  </span>
+                </div>
+              </div>
+
+              {(syncNoticeByPlayer[selectedPlayer.id] || selectedPlayer.riotAccount?.syncError) && (
+                <div
+                  className={`p-2 rounded border text-[11px] font-mono ${
+                    selectedPlayer.riotAccount?.syncState === 'ERROR'
+                      ? 'border-lo-red/40 bg-lo-red/10 text-lo-red'
+                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                  }`}
+                >
+                  {selectedPlayer.riotAccount?.syncState === 'ERROR'
+                    ? selectedPlayer.riotAccount.syncError
+                    : syncNoticeByPlayer[selectedPlayer.id]}
+                </div>
+              )}
+
+              {selectedPlayer.pool.length === 0 ? (
+                <div className="py-12 text-center space-y-2">
+                  <BookOpen className="w-6 h-6 text-lo-silver/40 mx-auto" />
+                  <p className="text-xs text-lo-silver">
+                    Este jugador aún no tiene campeones registrados en su pool.
+                  </p>
+                  <p className="text-[11px] text-lo-silver/70">
+                    Agregá picks manualmente desde el buscador de la izquierda o sincronizá su cuenta Riot vinculada.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
+                        <th className="py-2 pr-3">Campeón</th>
+                        <th className="py-2 px-2">Tier</th>
+                        <th className="py-2 px-2">Roles</th>
+                        <th className="py-2 px-2">Riot Stats</th>
+                        <th className="py-2 px-2">Notas</th>
+                        <th className="py-2 pl-2 text-right">Quitar</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedPlayer.pool.map((entry) => {
+                        const rs = entry.riotStats;
+                        const decided = rs ? rs.wins + rs.losses : 0;
+                        const wrPct = decided > 0 && rs ? Math.round((rs.wins / decided) * 100) : null;
+                        const isMasteryOnly = Boolean(
+                          rs && rs.games === 0 && (rs.masteryPoints || 0) > 0
+                        );
+
+                        return (
+                          <tr key={entry.id} className="border-b border-white/5">
+                            <td className="py-2 pr-3 font-medium text-lo-beige">
+                              <div className="flex items-center gap-2">
+                                <img
+                                  src={getChampIconUrl(entry.championId)}
+                                  alt={champNameOf(entry.championId)}
+                                  className="w-7 h-7 rounded object-cover"
+                                />
+                                <span>{champNameOf(entry.championId)}</span>
+                              </div>
+                            </td>
+                            <td className="py-2 px-2">
+                              <select
+                                value={entry.tier}
+                                onChange={(e) =>
+                                  updatePoolTier(
+                                    selectedTeam.id,
+                                    selectedPlayer.id,
+                                    entry.id,
+                                    e.target.value as PoolTier
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-lo-deep border border-white/15 text-[11px] text-lo-beige"
+                              >
+                                {TIER_OPTIONS.map((o) => (
+                                  <option key={o.id} value={o.id}>
+                                    {o.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-2 px-2 font-mono text-[11px] text-lo-silver">
+                              {entry.plausibleRoles.join(' / ')}
+                            </td>
+                            <td className="py-2 px-2 font-mono text-[11px] tabular-nums">
+                              {rs ? (
+                                isMasteryOnly ? (
+                                  <div className="text-amber-300">
+                                    Solo maestría · 0J recientes
+                                    <div className="text-[10px] text-lo-silver">
+                                      M{rs.masteryLevel ?? '?'} ({Math.round((rs.masteryPoints || 0) / 1000)}k pts)
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="text-lo-beige">
+                                    {rs.games}J · {rs.wins}W-{rs.losses}L
+                                    {wrPct !== null ? ` (${wrPct}%${rs.games < 5 ? ' · n<5' : ''})` : ''}
+                                    {(rs.kda || rs.masteryPoints) && (
+                                      <div className="text-[10px] text-lo-silver">
+                                        {rs.kda ? `${rs.kda} KDA` : ''}
+                                        {rs.kda && rs.masteryPoints ? ' · ' : ''}
+                                        {rs.masteryPoints
+                                          ? `${Math.round(rs.masteryPoints / 1000)}k pts`
+                                          : ''}
+                                      </div>
+                                    )}
+                                  </div>
+                                )
+                              ) : (
+                                <span className="text-lo-silver">Sin sync Riot</span>
+                              )}
+                            </td>
+                            <td className="py-2 px-2 text-[11px] text-lo-silver max-w-[180px] truncate">
+                              {entry.notes || '—'}
+                            </td>
+                            <td className="py-2 pl-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  removePoolEntry(selectedTeam.id, selectedPlayer.id, entry.id)
+                                }
+                                className="p-1 text-lo-silver hover:text-lo-red cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {selectedHighlights.length > 0 && (
+              <div className="p-4 rounded-lg border border-amber-500/25 bg-amber-500/5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-amber-200">
+                    Maestrías históricas en Riot (0 partidas recientes)
+                  </div>
+                  <span className="text-[10px] font-mono text-amber-300/80">
+                    No equivalen a práctica actual
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {selectedHighlights.slice(0, 8).map((h) => {
+                    const champObj = champions.find(
+                      (c) => c.id.toLowerCase() === h.championId.toLowerCase()
+                    );
+                    return (
+                      <div
+                        key={h.championId}
+                        className="px-2.5 py-1.5 rounded border border-white/10 bg-black/30 flex items-center gap-2 text-[11px]"
+                      >
+                        <img
+                          src={getChampIconUrl(h.championId)}
+                          alt={champNameOf(h.championId)}
+                          className="w-5 h-5 rounded object-cover"
+                        />
+                        <span className="text-lo-beige">{champNameOf(h.championId)}</span>
+                        <span className="font-mono text-lo-silver">
+                          M{h.masteryLevel} · {Math.round(h.masteryPoints / 1000)}k
+                        </span>
+                        {champObj && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              addChampToPlayer(champObj, 'SITUATIONAL', 'Agregado desde maestría Riot')
+                            }
+                            className="text-lo-gold hover:text-white font-mono cursor-pointer"
+                            title="Agregar manualmente como Situacional"
+                          >
+                            +Pool
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* VISTA 2: POR EQUIPO */}
+      {subView === 'TEAM' && selectedTeam && (
+        <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
+              Pool consolidado de [{selectedTeam.tag}] {selectedTeam.name}
+            </h3>
+            <span className="text-[11px] font-mono text-lo-silver tabular-nums">
+              {teamPoolRows.length} campeones únicos
+            </span>
+          </div>
+          {teamPoolRows.length === 0 ? (
+            <p className="text-xs text-lo-silver py-6 text-center">
+              No hay campeones cargados en el roster de este equipo.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse tabular-nums">
+                <thead>
+                  <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
+                    <th className="py-2 pr-3">Campeón</th>
+                    <th className="py-2 px-2">Prioridad máxima</th>
+                    <th className="py-2 px-2">Roles</th>
+                    <th className="py-2 px-2">Jugadores</th>
+                    <th className="py-2 px-2">Historial local</th>
+                    <th className="py-2 px-2">Riot reciente</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {teamPoolRows.map((row) => (
+                    <tr key={row.championId} className="border-b border-white/5">
+                      <td className="py-2 pr-3 font-medium text-lo-beige flex items-center gap-2">
+                        <img
+                          src={getChampIconUrl(row.championId)}
+                          alt={champNameOf(row.championId)}
+                          className="w-6 h-6 rounded object-cover"
+                        />
+                        {champNameOf(row.championId)}
+                      </td>
+                      <td className="py-2 px-2 font-mono text-[11px] text-lo-gold">
+                        {row.highestTier}
+                        {row.isFlexInTeam ? ' · FLEX' : ''}
+                      </td>
+                      <td className="py-2 px-2 font-mono text-[11px] text-lo-silver">
+                        {row.roles.join(' / ')}
+                      </td>
+                      <td className="py-2 px-2 text-lo-beige">{row.playerNames.join(', ')}</td>
+                      <td className="py-2 px-2 font-mono text-[11px] text-lo-silver">
+                        {row.loggedGames > 0
+                          ? `${row.loggedGames}J (${row.winRatePct !== null ? `${row.winRatePct}% WR` : 'resultado N/D'})`
+                          : 'Sin partidas registradas'}
+                      </td>
+                      <td className="py-2 px-2 font-mono text-[11px] text-cyan-300">
+                        {row.riotGamesTotal !== null
+                          ? row.riotGamesTotal > 0
+                            ? `${row.riotGamesTotal}J`
+                            : 'Solo maestría'
+                          : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* VISTA 3: POR ROL */}
+      {subView === 'ROLE' && selectedTeam && (
+        <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {ROLES_ORDER.map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setSelectedRoleFilter(r)}
+                className={`px-3 py-1.5 rounded border text-xs font-mono cursor-pointer ${
+                  selectedRoleFilter === r
+                    ? 'border-lo-gold/50 bg-lo-gold/15 text-lo-gold'
+                    : 'border-white/10 text-lo-silver'
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {selectedTeam.roster
+              .filter(
+                (p) =>
+                  p.position === selectedRoleFilter ||
+                  p.pool.some((e) => e.plausibleRoles.includes(selectedRoleFilter))
+              )
+              .map((player) => (
+                <div
+                  key={player.id}
+                  className="p-3 rounded border border-white/10 bg-black/25 space-y-2 text-xs"
+                >
+                  <div className="font-semibold text-lo-beige flex items-center justify-between">
+                    <span>
+                      {player.displayName.trim() || 'Sin nombre'} ({player.position})
+                    </span>
+                    <span className="font-mono text-[11px] text-lo-silver tabular-nums">
+                      {player.pool.length} champs
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {player.pool
+                      .filter(
+                        (e) =>
+                          e.primaryRole === selectedRoleFilter ||
+                          e.plausibleRoles.includes(selectedRoleFilter)
+                      )
+                      .map((e) => (
+                        <span
+                          key={e.id}
+                          className="px-2 py-1 rounded border border-white/10 bg-lo-deep text-[11px] text-lo-beige font-mono"
+                        >
+                          {champNameOf(e.championId)} · {e.tier}
+                          {e.riotStats && e.riotStats.games > 0 ? ` (${e.riotStats.games}J)` : ''}
+                        </span>
+                      ))}
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* VISTA 4: SCOUTING RIVAL */}
+      {subView === 'SCOUTING' && (
+        <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
+                Comparativa Scouting: Propio vs Rival
+              </h3>
+              <p className="text-[11px] text-lo-silver">
+                {ownTeam ? ownTeam.name : 'Sin equipo propio activo'} vs{' '}
+                {rivalTeam ? rivalTeam.name : 'Sin equipo rival activo (creá o activá uno en Team)'}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            {scoutingRows.map((row) => (
+              <div
+                key={row.role}
+                className="p-3 rounded border border-white/10 bg-black/25 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"
+              >
+                <div>
+                  <div className="text-[10px] font-mono text-lo-blue uppercase">
+                    {row.role} Propio · {row.ownPlayerName || 'Sin asignar'}
+                  </div>
+                  <div className="mt-1 text-lo-beige">
+                    {row.ownPool.length > 0
+                      ? row.ownPool
+                          .map((e) => {
+                            const rg = e.riotStats?.games;
+                            return `${champNameOf(e.championId)} (${e.tier}${rg ? ` · ${rg}J` : ''})`;
+                          })
+                          .join(', ')
+                      : 'Pool vacío'}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[10px] font-mono text-lo-red uppercase">
+                    {row.role} Rival · {row.rivalPlayerName || 'Sin asignar'}
+                  </div>
+                  <div className="mt-1 text-lo-beige">
+                    {row.rivalPool.length > 0
+                      ? row.rivalPool
+                          .map((e) => {
+                            const rg = e.riotStats?.games;
+                            return `${champNameOf(e.championId)} (${e.tier}${rg ? ` · ${rg}J` : ''})`;
+                          })
+                          .join(', ')
+                      : 'Sin scouting registrado'}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[10px] font-mono text-lo-gold uppercase">
+                    Solapamiento y amenazas
+                  </div>
+                  <div className="mt-1 text-[11px] text-lo-silver space-y-0.5">
+                    <div>
+                      Contested:{' '}
+                      {row.contestedChampions.length > 0
+                        ? row.contestedChampions.map(champNameOf).join(', ')
+                        : 'Ninguno'}
+                    </div>
+                    <div>
+                      Prioridad rival:{' '}
+                      {row.rivalPriorityChampions.length > 0
+                        ? row.rivalPriorityChampions.map(champNameOf).join(', ')
+                        : 'Sin datos'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

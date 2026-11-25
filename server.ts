@@ -10,6 +10,7 @@ import dotenv from "dotenv";
 import { exec } from "child_process";
 import rateLimit from "express-rate-limit";
 import * as geminiService from "./server/geminiService";
+import { createRiotService, RiotApiError } from "./server/riotService";
 
 dotenv.config();
 
@@ -51,6 +52,149 @@ async function startServer() {
   app.use("/api/gemini/analyzeComposition", geminiHeavyLimiter);
   app.use("/api/gemini/generateScenario", geminiHeavyLimiter);
   app.use("/api/gemini/handleDebate", geminiHeavyLimiter);
+
+  const riotService = createRiotService();
+  const riotLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+      code: "CLIENT_RATE_LIMITED",
+      error: "Demasiadas solicitudes a Riot API desde este cliente. Esperá un momento.",
+    },
+    statusCode: 429,
+  });
+  app.use("/api/riot", riotLimiter);
+
+  const sendRiotError = (res: express.Response, err: unknown) => {
+    if (err instanceof RiotApiError) {
+      res.status(err.status).json({
+        code: err.code,
+        error: err.message,
+        ...(err.retryAfterSec ? { retryAfterSec: err.retryAfterSec } : {}),
+      });
+      return;
+    }
+    console.error("Unexpected Riot API route error");
+    res.status(500).json({
+      code: "RIOT_INTERNAL_ERROR",
+      error: "Error interno al procesar la consulta a Riot API.",
+    });
+  };
+
+  // Server integration capabilities (never leaks secrets)
+  app.get("/api/capabilities", (_req, res) => {
+    res.json({
+      googleOAuthConfigured: false,
+      riotApiConfigured: riotService.isConfigured(),
+      roflBinaryParserConfigured: false,
+      workspaceStorageMode: "LOCAL_BROWSER_STORAGE",
+    });
+  });
+
+  // Official Riot Games API endpoints (server-side RIOT_API_KEY only)
+  app.post("/api/riot/resolve-account", async (req, res) => {
+    try {
+      const { gameName, tagLine, puuid, region, forceRefresh } = req.body ?? {};
+      const result = await riotService.resolveAccount({
+        gameName,
+        tagLine,
+        puuid,
+        region,
+        forceRefresh: Boolean(forceRefresh),
+      });
+      res.json(result);
+    } catch (err) {
+      sendRiotError(res, err);
+    }
+  });
+
+  app.post("/api/riot/sync-player", async (req, res) => {
+    try {
+      const { gameName, tagLine, puuid, region, matchCount, forceRefresh } = req.body ?? {};
+      const parsedCount =
+        typeof matchCount === "number" && Number.isFinite(matchCount) ? matchCount : undefined;
+      const result = await riotService.syncPlayer({
+        gameName,
+        tagLine,
+        puuid,
+        region,
+        matchCount: parsedCount,
+        forceRefresh: Boolean(forceRefresh),
+      });
+      res.json(result);
+    } catch (err) {
+      sendRiotError(res, err);
+    }
+  });
+
+  app.get("/api/riot/account/by-puuid/:region/:puuid", async (req, res) => {
+    try {
+      const result = await riotService.resolveAccount({
+        region: req.params.region,
+        puuid: req.params.puuid,
+      });
+      res.json(result);
+    } catch (err) {
+      sendRiotError(res, err);
+    }
+  });
+
+  app.get("/api/riot/mastery/:region/:puuid", async (req, res) => {
+    try {
+      const masteries = await riotService.getChampionMasteriesByPuuid(
+        req.params.puuid,
+        req.params.region
+      );
+      res.json({ masteries });
+    } catch (err) {
+      sendRiotError(res, err);
+    }
+  });
+
+  app.get("/api/riot/mastery/:region/:puuid/:championId", async (req, res) => {
+    try {
+      const mastery = await riotService.getChampionMasteryByChampion(
+        req.params.puuid,
+        req.params.region,
+        req.params.championId
+      );
+      if (!mastery) {
+        res.status(404).json({ code: "RIOT_NOT_FOUND", error: "Sin maestría para ese campeón." });
+        return;
+      }
+      res.json(mastery);
+    } catch (err) {
+      sendRiotError(res, err);
+    }
+  });
+
+  app.get("/api/riot/ranked/:region/:puuid", async (req, res) => {
+    try {
+      const entries = await riotService.getLeagueEntriesByPuuid(
+        req.params.puuid,
+        req.params.region
+      );
+      res.json({ entries });
+    } catch (err) {
+      sendRiotError(res, err);
+    }
+  });
+
+  app.get("/api/riot/matches/:region/:puuid", async (req, res) => {
+    try {
+      const countRaw = typeof req.query.count === "string" ? Number(req.query.count) : undefined;
+      const queueRaw = typeof req.query.queue === "string" ? Number(req.query.queue) : undefined;
+      const ids = await riotService.getMatchIdsByPuuid(req.params.puuid, req.params.region, {
+        count: Number.isFinite(countRaw) ? countRaw : undefined,
+        queue: Number.isFinite(queueRaw) ? queueRaw : undefined,
+      });
+      res.json({ matchIds: ids });
+    } catch (err) {
+      sendRiotError(res, err);
+    }
+  });
 
   // API Proxy for LoL Data Dragon to avoid CORS/Network issues in client
   app.get("/api/lol/versions", async (req, res) => {
@@ -269,6 +413,7 @@ async function startServer() {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
     console.log(`Environment GEMINI_API_KEY presence: ${!!process.env.GEMINI_API_KEY}`);
+    console.log(`Environment RIOT_API_KEY presence: ${riotService.isConfigured()}`);
     
     // Automatically open browser on standalone execution
     if ((process as any).pkg) {

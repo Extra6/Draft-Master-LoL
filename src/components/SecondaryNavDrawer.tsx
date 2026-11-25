@@ -1,0 +1,264 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Menú secundario discreto e inicialmente oculto para Team Prep y herramientas tácticas.
+ * El Sandbox permanece como superficie principal inmediata.
+ */
+
+import React from 'react';
+import {
+  BarChart3,
+  Calendar,
+  Clock,
+  Compass,
+  Cpu,
+  History,
+  Layers,
+  Shield,
+  Swords,
+  TrendingUp,
+  Users,
+  X,
+  ClipboardList,
+  BookOpen,
+} from 'lucide-react';
+import { AppSection } from '../teamPrep/types';
+
+interface SecondaryNavDrawerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  activeSection: AppSection;
+  isLobbyOpen: boolean;
+  onSelectSection: (section: AppSection) => void;
+  onOpenDraftLobby: () => void;
+  onOpenMechanicalLab: () => void;
+  onOpenCounterpickLab: () => void;
+  onOpenCompBuilderLab: () => void;
+  onOpenTacticalProgress: () => void;
+  onOpenDraftReplay: () => void;
+  canOpenReplay: boolean;
+  activeSeriesTitle?: string | null;
+  activeOwnTeamName?: string | null;
+}
+
+const TEAM_PREP_ITEMS: {
+  id: Exclude<AppSection, 'SANDBOX'>;
+  label: string;
+  hint: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'DRAFT_PREP', label: 'Draft Prep', hint: 'Series y Fearless', icon: ClipboardList },
+  { id: 'TEAM', label: 'Team', hint: 'Miembros, roles y permisos', icon: Shield },
+  { id: 'ROSTER', label: 'Roster', hint: 'Titulares, Riot ID y staff', icon: Users },
+  { id: 'CHAMPION_POOLS', label: 'Champion Pools', hint: 'Jugador, equipo y scouting', icon: BookOpen },
+  { id: 'MATCH_HISTORY', label: 'Match History', hint: 'Scrims, oficiales y ROFL', icon: History },
+  { id: 'STATS', label: 'Stats', hint: 'Pools, scouting y matches', icon: BarChart3 },
+  { id: 'CALENDAR', label: 'Calendar', hint: 'Scrims y agenda', icon: Calendar },
+];
+
+export default function SecondaryNavDrawer({
+  isOpen,
+  onClose,
+  activeSection,
+  isLobbyOpen,
+  onSelectSection,
+  onOpenDraftLobby,
+  onOpenMechanicalLab,
+  onOpenCounterpickLab,
+  onOpenCompBuilderLab,
+  onOpenTacticalProgress,
+  onOpenDraftReplay,
+  canOpenReplay,
+  activeSeriesTitle,
+  activeOwnTeamName,
+}: SecondaryNavDrawerProps) {
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Menú de preparación y herramientas"
+      id="secondary-nav-drawer"
+    >
+      <div
+        className="fixed inset-0 bg-black/65"
+        onClick={onClose}
+      />
+      <aside className="relative z-10 w-[264px] max-w-[85vw] h-full bg-[#060f19] border-r border-lo-border flex flex-col overflow-y-auto custom-scrollbar">
+        <div className="px-4 py-3.5 border-b border-lo-border flex items-center justify-between">
+          <div>
+            <div className="text-xs font-bold tracking-wide text-lo-beige">
+              Draftmaster
+            </div>
+            <div className="text-[10px] font-mono text-lo-silver">
+              {activeOwnTeamName ? activeOwnTeamName : 'Preparación competitiva'}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar menú"
+            className="p-1.5 rounded border border-white/10 text-lo-silver hover:text-white hover:border-white/25 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-3 space-y-5 flex-1">
+          {/* Principal */}
+          <div>
+            <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-wider text-lo-silver/60">
+              Principal
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onSelectSection('SANDBOX');
+                onClose();
+              }}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left text-xs transition-colors cursor-pointer ${
+                activeSection === 'SANDBOX' && !isLobbyOpen
+                  ? 'bg-lo-gold/12 text-lo-gold border border-lo-gold/30 font-semibold'
+                  : 'text-lo-beige hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              <Compass className="w-4 h-4 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div>Sandbox de Draft</div>
+                <div className="text-[10px] text-lo-silver/70 font-normal">
+                  Espacio principal de decisión
+                </div>
+              </div>
+            </button>
+          </div>
+
+          {/* Team Prep */}
+          <div>
+            <div className="px-2 pb-1.5 flex items-center justify-between">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-lo-silver/60">
+                Team Prep
+              </span>
+              {activeSeriesTitle && (
+                <span className="text-[9px] font-mono text-lo-gold truncate max-w-[120px]">
+                  {activeSeriesTitle}
+                </span>
+              )}
+            </div>
+            <div className="space-y-0.5">
+              {TEAM_PREP_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = activeSection === item.id && !isLobbyOpen;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`nav-${item.id.toLowerCase()}`}
+                    onClick={() => {
+                      onSelectSection(item.id);
+                      onClose();
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left text-xs transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-lo-gold/12 text-lo-gold border border-lo-gold/30 font-semibold'
+                        : 'text-lo-beige/90 hover:bg-white/5 border border-transparent'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0 text-lo-silver" />
+                    <div className="min-w-0 flex-1">
+                      <div>{item.label}</div>
+                      <div className="text-[10px] text-lo-silver/65">{item.hint}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Modos y Laboratorios */}
+          <div>
+            <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-wider text-lo-silver/60">
+              Modos y Laboratorios
+            </div>
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenDraftLobby();
+                  onClose();
+                }}
+                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs transition-colors cursor-pointer ${
+                  isLobbyOpen
+                    ? 'bg-lo-gold/12 text-lo-gold border border-lo-gold/30 font-semibold'
+                    : 'text-lo-silver hover:text-lo-beige hover:bg-white/5 border border-transparent'
+                }`}
+              >
+                <Swords className="w-3.5 h-3.5 shrink-0" />
+                <span>Torneo y Escenarios Tácticos</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenMechanicalLab();
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
+              >
+                <Cpu className="w-3.5 h-3.5 shrink-0" />
+                <span>Lab. de Mecánicas</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCounterpickLab();
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
+              >
+                <Swords className="w-3.5 h-3.5 shrink-0" />
+                <span>Lab. de Counterpicks</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCompBuilderLab();
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
+              >
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span>Constructor 5v5</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenTacticalProgress();
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
+              >
+                <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                <span>Progreso Táctico</span>
+              </button>
+              {canOpenReplay && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenDraftReplay();
+                    onClose();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
+                >
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>Replay del Draft</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}

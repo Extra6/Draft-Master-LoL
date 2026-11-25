@@ -87,6 +87,9 @@ export function takenSet(draft: DraftState): Set<string> {
     filledPicks(draft, side).forEach(p => s.add(norm(p.championId)));
     bansOf(draft, side).forEach(b => s.add(norm(b)));
   }
+  for (const locked of draft.fearlessLockedIds || []) {
+    if (locked) s.add(norm(locked));
+  }
   return s;
 }
 
@@ -201,9 +204,13 @@ export function validateDraft(draft: DraftState, roster?: Champion[]): string[] 
   const issues: string[] = [];
   const known = championIndex(resolveRoster(roster));
   const seen = new Map<string, string>();
+  const fearless = new Set((draft.fearlessLockedIds || []).filter(Boolean).map(norm));
   const note = (id: string, where: string) => {
     if (!id) return;
     const k = norm(id);
+    if (fearless.has(k)) {
+      issues.push(`Campeón bloqueado por Fearless Draft: ${id} (${where}).`);
+    }
     if (seen.has(k)) issues.push(`Campeón repetido: ${id} (${seen.get(k)} y ${where}).`);
     else seen.set(k, where);
     if (!known.has(k)) issues.push(`Campeón desconocido: ${id}.`);
@@ -234,7 +241,9 @@ export function draftKey(draft: DraftState): string {
       .sort()
       .join(',');
   const bans = (s: Side) => bansOf(draft, s).map(norm).sort().join(',');
-  return `B[${side('BLUE')}]R[${side('RED')}]bb[${bans('BLUE')}]rb[${bans('RED')}]`;
+  const fl = (draft.fearlessLockedIds || []).filter(Boolean).map(norm);
+  const flPart = fl.length ? `fl[${[...new Set(fl)].sort().join(',')}]` : '';
+  return `B[${side('BLUE')}]R[${side('RED')}]bb[${bans('BLUE')}]rb[${bans('RED')}]${flPart}`;
 }
 
 /* ───────────────────────── Estado competitivo unificado ───────────────────────── */
@@ -309,6 +318,10 @@ export function buildCompetitiveState(
       unknown.push(`${label}: picks futuros desconocidos para ${sides[s].openRoles.join(', ')}.`);
     }
   });
+  const fearlessIds = (draft.fearlessLockedIds || []).filter(Boolean);
+  if (fearlessIds.length) {
+    known.push(`Fearless Draft: ${fearlessIds.length} campeón(es) bloqueado(s) globalmente (${fearlessIds.map(id => championName(id, champs)).join(', ')}).`);
+  }
   unknown.push('Preferencias personales y pools de los jugadores rivales (no se asumen).');
 
   return {

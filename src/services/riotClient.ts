@@ -1,0 +1,98 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Cliente frontend para consultar capacidades del servidor y las rutas seguras `/api/riot/*`.
+ * Nunca maneja claves ni llama directamente a riotgames.com.
+ */
+
+import {
+  IntegrationCapabilities,
+  RiotRegion,
+  RiotResolveAccountResult,
+  RiotSyncPlayerResult,
+} from '../teamPrep/types';
+import { getIntegrationCapabilities } from '../teamPrep/storage';
+
+export class RiotClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly retryAfterSec?: number;
+
+  constructor(status: number, code: string, message: string, retryAfterSec?: number) {
+    super(message);
+    this.name = 'RiotClientError';
+    this.status = status;
+    this.code = code;
+    this.retryAfterSec = retryAfterSec;
+  }
+}
+
+async function parseJsonOrThrow<T>(res: Response): Promise<T> {
+  let body: any = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+
+  if (!res.ok) {
+    const code = typeof body?.code === 'string' ? body.code : `HTTP_${res.status}`;
+    const msg =
+      typeof body?.error === 'string'
+        ? body.error
+        : `Error al consultar el servidor (HTTP ${res.status}).`;
+    const retryAfterSec =
+      typeof body?.retryAfterSec === 'number' ? body.retryAfterSec : undefined;
+    throw new RiotClientError(res.status, code, msg, retryAfterSec);
+  }
+
+  return body as T;
+}
+
+export async function fetchIntegrationCapabilities(): Promise<IntegrationCapabilities> {
+  try {
+    const res = await fetch('/api/capabilities', { method: 'GET' });
+    if (!res.ok) return getIntegrationCapabilities();
+    const data = (await res.json()) as Partial<IntegrationCapabilities>;
+    return {
+      googleOAuthConfigured: Boolean(data.googleOAuthConfigured),
+      riotApiConfigured: Boolean(data.riotApiConfigured),
+      roflBinaryParserConfigured: Boolean(data.roflBinaryParserConfigured),
+      workspaceStorageMode: 'LOCAL_BROWSER_STORAGE',
+    };
+  } catch {
+    return getIntegrationCapabilities();
+  }
+}
+
+export async function resolveRiotAccount(params: {
+  gameName?: string;
+  tagLine?: string;
+  puuid?: string;
+  region: RiotRegion;
+  forceRefresh?: boolean;
+}): Promise<RiotResolveAccountResult> {
+  const res = await fetch('/api/riot/resolve-account', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  return parseJsonOrThrow<RiotResolveAccountResult>(res);
+}
+
+export async function syncRiotPlayer(params: {
+  gameName?: string;
+  tagLine?: string;
+  puuid?: string;
+  region: RiotRegion;
+  matchCount?: number;
+  forceRefresh?: boolean;
+}): Promise<RiotSyncPlayerResult> {
+  const res = await fetch('/api/riot/sync-player', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  return parseJsonOrThrow<RiotSyncPlayerResult>(res);
+}

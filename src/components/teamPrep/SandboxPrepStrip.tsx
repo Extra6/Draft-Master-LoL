@@ -1,0 +1,216 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Franja discreta y colapsable en el Sandbox para conectar con Team Prep:
+ *  - Muestra serie activa, equipos y bloqueos Fearless Draft
+ *  - Separa explícitamente el scouting personal de jugadores de la capacidad general o estadística pro
+ *  - Permite guardar el draft actual del Sandbox en Match History o volver a Draft Prep
+ */
+
+import React, { useState } from 'react';
+import { ChevronDown, ChevronUp, ClipboardList, Lock, Save, Unlink, Users } from 'lucide-react';
+import { SandboxTeamPrepContext } from '../../teamPrep/sandboxBridge';
+import { Role } from '../../types';
+
+interface SandboxPrepStripProps {
+  context: SandboxTeamPrepContext;
+  activeSlotRole?: Role | null;
+  onOpenDraftPrep: () => void;
+  onOpenPools: () => void;
+  onSaveDraftToHistory: () => void;
+  onDetachSeries?: () => void;
+  justSavedMessage?: string | null;
+}
+
+export default function SandboxPrepStrip({
+  context,
+  activeSlotRole,
+  onOpenDraftPrep,
+  onOpenPools,
+  onSaveDraftToHistory,
+  onDetachSeries,
+  justSavedMessage,
+}: SandboxPrepStripProps) {
+  const [expanded, setExpanded] = useState(false);
+
+  const hasContext = Boolean(context.activeSeries || context.rivalTeam || context.ownTeam);
+  if (!hasContext) return null;
+
+  const activeRivalAdvisory = activeSlotRole
+    ? context.rivalRoleAdvisories.find((r) => r.role === activeSlotRole)
+    : null;
+  const activeOwnAdvisory = activeSlotRole
+    ? context.ownRoleAdvisories.find((r) => r.role === activeSlotRole)
+    : null;
+
+  return (
+    <div
+      className="mb-4 rounded-lg border border-lo-border bg-[#060f19] text-xs"
+      data-testid="sandbox-prep-strip"
+    >
+      <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <Users className="w-3.5 h-3.5 text-lo-gold shrink-0" />
+          <span className="font-semibold text-lo-beige truncate">
+            {context.ownTeam?.name || 'Equipo Propio'}
+          </span>
+          {context.rivalTeam && (
+            <>
+              <span className="text-lo-silver/60">vs</span>
+              <span className="font-semibold text-lo-red truncate">
+                {context.rivalTeam.name}
+              </span>
+            </>
+          )}
+          {context.activeSeries && context.activeGame && (
+            <span className="font-mono text-[11px] text-lo-silver tabular-nums">
+              · {context.activeSeries.title} · Juego {context.activeGame.gameNumber}/{context.activeSeries.bestOf}
+              {context.activeSeries.mode === 'FEARLESS' ? ' (Fearless)' : ''}
+            </span>
+          )}
+          {context.fearlessLocked.length > 0 && (
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-amber-300 tabular-nums">
+              <Lock className="w-3 h-3" />
+              {context.fearlessLocked.length} bloqueados por Fearless
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {justSavedMessage && (
+            <span className="text-[11px] text-emerald-300 font-mono mr-1">
+              {justSavedMessage}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onSaveDraftToHistory}
+            className="px-2.5 py-1 rounded border border-white/10 text-[11px] text-lo-beige hover:border-lo-gold/50 hover:text-lo-gold transition-colors flex items-center gap-1 cursor-pointer"
+            title="Guardar el estado actual del draft en Match History"
+          >
+            <Save className="w-3 h-3" />
+            Guardar en Historial
+          </button>
+          {context.activeSeries && onDetachSeries && (
+            <button
+              type="button"
+              onClick={onDetachSeries}
+              className="px-2.5 py-1 rounded border border-white/10 text-[11px] text-amber-300/90 hover:border-amber-400/50 hover:text-amber-200 transition-colors flex items-center gap-1 cursor-pointer"
+              title="Desvincular serie activa y limpiar bloqueos Fearless del Sandbox"
+              data-testid="detach-series-btn"
+            >
+              <Unlink className="w-3 h-3" />
+              Desvincular serie
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenDraftPrep}
+            className="px-2.5 py-1 rounded border border-white/10 text-[11px] text-lo-silver hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
+          >
+            <ClipboardList className="w-3 h-3" />
+            Draft Prep
+          </button>
+          <button
+            type="button"
+            onClick={() => setExpanded((e) => !e)}
+            className="p-1 rounded border border-white/10 text-lo-silver hover:text-white cursor-pointer"
+            aria-label={expanded ? 'Ocultar detalle de Team Prep' : 'Ver detalle de Team Prep'}
+          >
+            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5 text-[11px]">
+          <div className="text-[10px] font-mono text-lo-silver/80">
+            Capa de datos: {context.evidenceBoundaryNote}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="p-2.5 rounded border border-white/10 bg-black/25">
+              <div className="font-semibold text-lo-blue mb-1">
+                Pool propio {activeSlotRole ? `(${activeSlotRole})` : ''}
+              </div>
+              {activeOwnAdvisory ? (
+                activeOwnAdvisory.entries.length > 0 ? (
+                  <div className="space-y-1">
+                    <div className="text-lo-beige">
+                      {activeOwnAdvisory.playerName || activeOwnAdvisory.role}:{' '}
+                      {activeOwnAdvisory.entries
+                        .slice(0, 6)
+                        .map((e) => `${e.championId} (${e.tier})`)
+                        .join(', ')}
+                    </div>
+                    {activeOwnAdvisory.uncertaintyReason && (
+                      <div className="text-amber-300/85 text-[10px]">
+                        Incertidumbre: {activeOwnAdvisory.uncertaintyReason}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-lo-silver">
+                    {activeOwnAdvisory.uncertaintyReason || 'Sin campeones cargados en el pool.'}
+                  </div>
+                )
+              ) : (
+                <div className="text-lo-silver">
+                  Seleccioná un rol en el tablero o abrí{' '}
+                  <button type="button" onClick={onOpenPools} className="text-lo-gold underline cursor-pointer">
+                    Champion Pools
+                  </button>
+                  .
+                </div>
+              )}
+            </div>
+
+            <div className="p-2.5 rounded border border-white/10 bg-black/25">
+              <div className="font-semibold text-lo-red mb-1">
+                Scouting rival {activeSlotRole ? `(${activeSlotRole})` : ''}
+              </div>
+              {activeRivalAdvisory ? (
+                activeRivalAdvisory.entries.length > 0 ? (
+                  <div className="space-y-1">
+                    <div className="text-lo-beige">
+                      {activeRivalAdvisory.playerName || activeRivalAdvisory.role}:{' '}
+                      {activeRivalAdvisory.entries
+                        .slice(0, 6)
+                        .map((e) => `${e.championId} (${e.tier})`)
+                        .join(', ')}
+                    </div>
+                    {activeRivalAdvisory.uncertaintyReason && (
+                      <div className="text-amber-300/85 text-[10px]">
+                        Incertidumbre: {activeRivalAdvisory.uncertaintyReason}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-lo-silver">
+                    {activeRivalAdvisory.uncertaintyReason || 'Sin scouting registrado para este rol.'}
+                  </div>
+                )
+              ) : (
+                <div className="text-lo-silver">
+                  Sin equipo rival o rol seleccionado.
+                </div>
+              )}
+            </div>
+          </div>
+
+          {context.fearlessLocked.length > 0 && (
+            <div className="p-2 rounded border border-amber-500/25 bg-amber-500/5 text-amber-200">
+              <span className="font-semibold">Bloqueo Fearless activo (juegos previos): </span>
+              <span className="font-mono">
+                {context.fearlessLocked
+                  .map((f) => `${f.championId} (J${f.usedInGame})`)
+                  .join(' · ')}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

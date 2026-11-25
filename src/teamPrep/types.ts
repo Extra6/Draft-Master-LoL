@@ -1,0 +1,434 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Modelos de dominio de Team Prep para Draftmaster.
+ * Separan estrictamente:
+ *  - Identidad y cuentas Riot / equipo
+ *  - Champion pools personales / experiencia de jugador
+ *  - Scouting rival e incertidumbre
+ *  - Historial de partidas (incluyendo ingesta honesta de .rofl)
+ *  - Preparación de series (incluyendo Fearless Draft)
+ *  - Contratos listos para infraestructura futura (Google OAuth, Riot API, Oracle's Elixir externo)
+ */
+
+import { DraftSlot, Role, Side } from '../types';
+
+export type TeamRole =
+  | 'Owner'
+  | 'Coach'
+  | 'Assistant Coach'
+  | 'Analyst'
+  | 'Manager'
+  | 'Player'
+  | 'View Only';
+
+export interface TeamPermissions {
+  canManageTeamSettings: boolean;
+  canManageMembersAndInvites: boolean;
+  canEditRoster: boolean;
+  canEditChampionPools: boolean;
+  canEditDraftPrep: boolean;
+  canManageMatches: boolean;
+  canManageCalendar: boolean;
+  canLaunchSandbox: boolean;
+}
+
+export type RiotRegion =
+  | 'LA1'
+  | 'LA2'
+  | 'NA1'
+  | 'EUW1'
+  | 'EUN1'
+  | 'KR'
+  | 'BR1'
+  | 'JP1'
+  | 'OC1'
+  | 'TR1'
+  | 'RU'
+  | 'PH2'
+  | 'SG2'
+  | 'TH2'
+  | 'TW2'
+  | 'VN2';
+
+export type RiotLinkStatus = 'UNLINKED' | 'REGISTERED' | 'LINKED' | 'CLAIMED';
+
+export type RiotSyncState = 'IDLE' | 'SYNCING' | 'UPDATED' | 'ERROR';
+
+export interface RiotRankedEntry {
+  queueType: string;
+  tier: string;
+  rank: string;
+  leaguePoints: number;
+  wins: number;
+  losses: number;
+  hotStreak?: boolean;
+}
+
+export interface RiotAccountRef {
+  gameName: string;
+  tagLine: string;
+  region: RiotRegion;
+  status: RiotLinkStatus;
+  puuid?: string | null;
+  linkedAt?: string | null;
+  syncNote?: string;
+  /** La resolución pública de un Riot ID a PUUID nunca demuestra propiedad de la cuenta. */
+  ownershipVerified?: boolean;
+  summonerLevel?: number | null;
+  profileIconId?: number | null;
+  rankedSolo?: RiotRankedEntry | null;
+  rankedFlex?: RiotRankedEntry | null;
+  lastSyncedAt?: string | null;
+  syncState?: RiotSyncState;
+  syncError?: string | null;
+  analyzedMatchesCount?: number | null;
+}
+
+export interface RiotResolveAccountResult {
+  puuid: string;
+  gameName: string;
+  tagLine: string;
+  region: RiotRegion;
+  accountRouting: string;
+  matchRouting: string;
+  summonerLevel: number | null;
+  profileIconId: number | null;
+  rankedSolo: RiotRankedEntry | null;
+  rankedFlex: RiotRankedEntry | null;
+  resolvedAt: string;
+  ownershipVerified: false;
+}
+
+export interface RiotSyncedChampionSummary {
+  championId: string;
+  numericChampionId: number;
+  observedRoles: Role[];
+  riotStats: PlayerRiotStats;
+}
+
+export interface RiotMasteryHighlight {
+  championId: string;
+  numericChampionId: number;
+  masteryLevel: number;
+  masteryPoints: number;
+  lastPlayTime: string | null;
+}
+
+export interface RiotSyncPlayerResult {
+  account: RiotResolveAccountResult;
+  analyzedMatchesCount: number;
+  remakesSkipped: number;
+  nonSrSkipped: number;
+  totalMasteryCount: number;
+  championSummaries: RiotSyncedChampionSummary[];
+  masteryHighlights: RiotMasteryHighlight[];
+  syncedAt: string;
+}
+
+export type PoolTier =
+  | 'SIGNATURE'
+  | 'COMFORT'
+  | 'FLEX'
+  | 'SITUATIONAL'
+  | 'LEARNING';
+
+export interface PlayerRiotStats {
+  source: 'RIOT_API';
+  syncedAt: string;
+  lastPlayedAt?: string | null;
+  games: number;
+  wins: number;
+  losses: number;
+  kda?: string | null;
+  masteryLevel?: number | null;
+  masteryPoints?: number | null;
+  recentTrend?: string | null;
+  byRole: Partial<Record<Role, { games: number; wins: number }>>;
+}
+
+export interface PlayerScrimStats {
+  source: 'MATCH_HISTORY';
+  games: number;
+  wins: number;
+  losses: number;
+  byRole: Partial<Record<Role, { games: number; wins: number }>>;
+}
+
+export interface ChampionPoolEntry {
+  id: string;
+  championId: string;
+  primaryRole: Role;
+  plausibleRoles: Role[];
+  tier: PoolTier;
+  isFlex: boolean;
+  notes?: string;
+  updatedAt: string;
+  /** Solo presente cuando exista sincronización real con Riot API. Nunca se inventa. */
+  riotStats?: PlayerRiotStats | null;
+}
+
+export interface RosterPlayer {
+  id: string;
+  displayName: string;
+  position: Role;
+  isStarter: boolean;
+  riotAccount: RiotAccountRef | null;
+  claimedByMemberId?: string | null;
+  pool: ChampionPoolEntry[];
+  notes?: string;
+}
+
+export interface StaffMember {
+  id: string;
+  displayName: string;
+  role: Exclude<TeamRole, 'Player' | 'View Only'>;
+  handleOrEmail?: string;
+  notes?: string;
+}
+
+export interface TeamMember {
+  id: string;
+  displayName: string;
+  role: TeamRole;
+  authProvider: 'LOCAL_WORKSPACE' | 'GOOGLE_OAUTH_PENDING';
+  claimedPlayerId?: string | null;
+  joinedAt: string;
+}
+
+export interface TeamInvitation {
+  id: string;
+  targetHandleOrEmail: string;
+  assignedRole: TeamRole;
+  targetPlayerId?: string | null;
+  status: 'LOCAL_DRAFT' | 'AWAITING_BACKEND_DELIVERY' | 'CLAIMED';
+  deliveryChannel: 'UNCONFIGURED_LOCAL_ONLY';
+  claimCode: string;
+  createdAt: string;
+}
+
+export interface TeamProfile {
+  id: string;
+  name: string;
+  tag: string;
+  sideType: 'OWN' | 'RIVAL';
+  region: RiotRegion;
+  ownerMemberId?: string | null;
+  members: TeamMember[];
+  invitations: TeamInvitation[];
+  roster: RosterPlayer[];
+  staff: StaffMember[];
+  notes: string;
+  updatedAt: string;
+}
+
+export type SeriesDraftMode = 'STANDARD' | 'FEARLESS';
+
+export interface SeriesGamePrep {
+  id: string;
+  gameNumber: number;
+  ourSide: Side;
+  plannedBansBlue: string[];
+  plannedBansRed: string[];
+  targetEnemyChampions: string[];
+  keyMatchupNotes: string;
+  sandboxSnapshot?: {
+    bluePicks: DraftSlot[];
+    redPicks: DraftSlot[];
+    blueBans: string[];
+    redBans: string[];
+  } | null;
+  linkedMatchId?: string | null;
+}
+
+export interface SeriesPrep {
+  id: string;
+  title: string;
+  ownTeamId: string;
+  rivalTeamId: string;
+  bestOf: 1 | 3 | 5;
+  mode: SeriesDraftMode;
+  scheduledDate?: string;
+  scoutingSummary: string;
+  games: SeriesGamePrep[];
+  updatedAt: string;
+}
+
+export type MatchTag = 'Scrim' | 'Official' | 'Untagged';
+
+export type MatchSource =
+  | 'SANDBOX_DRAFT'
+  | 'MANUAL_IMPORT'
+  | 'COMPATIBLE_JSON'
+  | 'ROFL_METADATA_ONLY';
+
+/** Distinción estricta entre borrador de planificación, partida disputada y replay sin parsear. */
+export type MatchRecordKind = 'SAVED_DRAFT' | 'PLAYED_MATCH' | 'IMPORTED_REPLAY';
+
+export type MatchVerificationStatus =
+  | 'VERIFIED_STATS'
+  | 'PARTIAL_DATA'
+  | 'DRAFT_ONLY'
+  | 'UNPARSED_REPLAY';
+
+export interface MatchParticipant {
+  side: Side;
+  role: Role;
+  playerName: string;
+  championId: string;
+  kills?: number | null;
+  deaths?: number | null;
+  assists?: number | null;
+}
+
+export interface RoflFileMetadata {
+  fileName: string;
+  fileSizeBytes: number;
+  lastModified: string;
+  hasRiotHeaderMagic: boolean;
+  parserStatus: 'UNSUPPORTED_BINARY_PARSER';
+  notice: string;
+}
+
+export interface MatchRecord {
+  id: string;
+  date: string;
+  tag: MatchTag;
+  source: MatchSource;
+  recordKind: MatchRecordKind;
+  verificationStatus: MatchVerificationStatus;
+  result: 'WIN' | 'LOSS' | 'UNKNOWN';
+  blueTeamName: string;
+  redTeamName: string;
+  ownSide?: Side | null;
+  durationSec?: number | null;
+  participants: MatchParticipant[];
+  blueBans: string[];
+  redBans: string[];
+  seriesId?: string | null;
+  gameNumber?: number | null;
+  sandboxSessionId?: string | null;
+  draftSignature?: string | null;
+  updatedAt?: string;
+  notes?: string;
+  roflMeta?: RoflFileMetadata | null;
+}
+
+export type CalendarEventType = 'Scrim' | 'Practice' | 'Official';
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  type: CalendarEventType;
+  date: string;
+  time?: string;
+  opponentTeamId?: string | null;
+  seriesPrepId?: string | null;
+  notes?: string;
+}
+
+export interface TeamPrepWorkspaceState {
+  version: 1;
+  activeOwnTeamId: string | null;
+  activeRivalTeamId: string | null;
+  activeSeriesId: string | null;
+  activeGameNumber: number;
+  teams: TeamProfile[];
+  series: SeriesPrep[];
+  matches: MatchRecord[];
+  calendar: CalendarEvent[];
+}
+
+export interface IntegrationCapabilities {
+  googleOAuthConfigured: boolean;
+  riotApiConfigured: boolean;
+  roflBinaryParserConfigured: boolean;
+  workspaceStorageMode: 'LOCAL_BROWSER_STORAGE';
+}
+
+export type AppSection =
+  | 'SANDBOX'
+  | 'DRAFT_PREP'
+  | 'TEAM'
+  | 'ROSTER'
+  | 'CHAMPION_POOLS'
+  | 'MATCH_HISTORY'
+  | 'STATS'
+  | 'CALENDAR';
+
+/* ──────────────── Inteligencia contextual para Sandbox / Decision Engine ──────────────── */
+
+export type PlayerExperienceBand =
+  | 'FREQUENT'
+  | 'OCCASIONAL'
+  | 'INSUFFICIENT'
+  | 'NO_DATA';
+
+export type PoolEvidenceQuality =
+  | 'VERIFIED_HIGH'
+  | 'VERIFIED_LOW_SAMPLE'
+  | 'MASTERY_ONLY_CAVEAT'
+  | 'MANUAL_DECLARED'
+  | 'LOCAL_MATCH_ONLY'
+  | 'NONE';
+
+export interface PlayerChampionProfile {
+  championId: string;
+  role: Role;
+  playerName: string | null;
+  experienceBand: PlayerExperienceBand;
+  evidenceQuality: PoolEvidenceQuality;
+  gamesCount: number;
+  wins: number;
+  losses: number;
+  winRatePct: number | null;
+  smallSampleWinRate: boolean;
+  relativePoolShare: number; // 0..1
+  recencyFactor: number; // 0.4..1.0
+  daysSinceLastPlayed: number | null;
+  masteryOnlyWarning: boolean;
+  isPrimaryRole: boolean;
+  isFlex: boolean;
+  manualTier: PoolTier | null;
+  /** Ajuste estrictamente acotado sobre la valoración del candidato (nunca reemplaza viabilidad estructural). */
+  prepDelta: number;
+  reason: string;
+}
+
+export interface RivalScoutingSignal {
+  championId: string;
+  role: Role;
+  rivalPlayerName: string | null;
+  experienceBand: PlayerExperienceBand;
+  evidenceQuality: PoolEvidenceQuality;
+  /** Peso acotado [0..2.2] para modular el softmax del modelo rival (nunca certeza 100%). */
+  weightDelta: number;
+  /** Prioridad de denegación/ban si el rival aún tiene ese rol abierto. */
+  banThreatDelta: number;
+  lineupCertainty: number; // 0..1
+  isFlexCandidate: boolean;
+  reason: string;
+}
+
+export interface SandboxDecisionContext {
+  ownSide: Side;
+  ownTeamName: string | null;
+  rivalTeamName: string | null;
+  seriesTitle: string | null;
+  gameNumber: number | null;
+  mode: SeriesDraftMode | null;
+  fearlessLockedIds: string[];
+  hasOwnData: boolean;
+  hasRivalData: boolean;
+  ownPlayersKnownCount: number;
+  rivalPlayersKnownCount: number;
+  /** 0 = alineación y pools rivales completos; 1 = sin datos o muy incompletos. */
+  rivalLineupUncertainty: number;
+  rivalUncertaintyNotes: string[];
+  ownRoleProfiles: Record<Role, Record<string, PlayerChampionProfile>>;
+  ownTopChampionsByRole: Record<Role, PlayerChampionProfile[]>;
+  rivalScoutingByRole: Record<Role, Record<string, RivalScoutingSignal>>;
+  rivalTopCandidatesByRole: Record<Role, RivalScoutingSignal[]>;
+  signature: string;
+}

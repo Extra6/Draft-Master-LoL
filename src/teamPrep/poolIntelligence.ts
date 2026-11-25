@@ -1,0 +1,573 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Inteligencia real de Champion Pools y Scouting Rival para Draftmaster.
+ *
+ * Reglas estrictas:
+ *  1. Solo cuenta partidas realmente jugadas (recordKind === 'PLAYED_MATCH') + Riot stats reales.
+ *     Nunca mezcla drafts guardados (SAVED_DRAFT) ni archivos .rofl sin parsear (IMPORTED_REPLAY).
+ *  2. Nunca equipara puntos de maestría por sí solos (games === 0) con competencia real.
+ *  3. Nunca trata winrates de muestra pequeña (n < 5) como evidencia sólida.
+ *  4. Clasifica explícitamente en: FREQUENT | OCCASIONAL | INSUFFICIENT | NO_DATA.
+ *  5. Mantiene acotado el ajuste de preparación personal para que no anule la viabilidad
+ *     estructural ni las dependencias reales del draft.
+ *  6. Modela al rival como señales probabilísticas ponderadas con incertidumbre explícita,
+ *     nunca como certezas deterministas.
+ */
+
+import { Role } from '../types';
+import { ROLES_ORDER } from './storage';
+import {
+  ChampionPoolEntry,
+  MatchRecord,
+  PlayerChampionProfile,
+  PlayerExperienceBand,
+  PoolEvidenceQuality,
+  PoolTier,
+  RivalScoutingSignal,
+  RosterPlayer,
+  TeamProfile,
+} from './types';
+
+const normId = (id: string) => id.trim().toLowerCase();
+
+const MANUAL_TIER_BASE: Record<PoolTier, number> = {
+  SIGNATURE: 1.15,
+  COMFORT: 0.8,
+  FLEX: 0.75,
+  SITUATIONAL: 0.35,
+  LEARNING: 0.0,
+};
+
+interface AggregatedLocalChampStats {
+  games: number;
+  wins: number;
+  losses: number;
+  byRole: Partial<Record<Role, number>>;
+  latestDate: string | null;
+}
+
+function collectPlayedMatchStatsForTeam(
+  team: TeamProfile | null,
+  matches: MatchRecord[]
+): Map<string, Map<string, AggregatedLocalChampStats>> {
+  // Map<playerOrRoleKey, Map<normChampId, stats>>
+  const out = new Map<string, Map<string, AggregatedLocalChampStats>>();
+  if (!team) return out;
+
+  const playedMatches = matches.filter((m) => m.recordKind === 'PLAYED_MATCH');
+  for (const m of playedMatches) {
+    const relevant = m.participants.filter((p) => {
+      if (m.ownSide) return team.sideType === 'OWN' ? p.side === m.ownSide : p.side !== m.ownSide;
+      const teamName = p.side === 'BLUE' ? m.blueTeamName : m.redTeamName;
+      return teamName.trim().toLowerCase() === team.name.trim().toLowerCase();
+    });
+
+    for (const p of relevant) {
+      if (!p.championId) continue;
+      const cid = normId(p.championId);
+      const keys = [`role:${p.role}`];
+      if (p.playerName?.trim()) keys.push(`name:${p.playerName.trim().toLowerCase()}`);
+
+      const won =
+        m.result === 'UNKNOWN'
+          ? null
+          : m.ownSide
+            ? (p.side === m.ownSide && m.result === 'WIN') ||
+              (p.side !== m.ownSide && m.result === 'LOSS')
+            : m.result === 'WIN';
+
+      for (const k of keys) {
+        let cmap = out.get(k);
+        if (!cmap) {
+          cmap = new Map();
+          out.set(k, cmap);
+        }
+        const curr = cmap.get(cid) || {
+          games: 0,
+          wins: 0,
+          losses: 0,
+          byRole: {},
+          latestDate: null,
+        };
+        curr.games += 1;
+        if (won === true) curr.wins += 1;
+        else if (won === false) curr.losses += 1;
+        curr.byRole[p.role] = (curr.byRole[p.role] || 0) + 1;
+        if (m.date && (!curr.latestDate || m.date > curr.latestDate)) {
+          curr.latestDate = m.date;
+        }
+        cmap.set(cid, curr);
+      }
+    }
+  }
+  return out;
+}
+
+function daysBetween(isoOrDate: string | null | undefined, nowMs: number): number | null {
+  if (!isoOrDate) return null;
+  const parsed = Date.parse(isoOrDate);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.max(0, Math.floor((nowMs - parsed) / (1000 * 60 * 60 * 24)));
+}
+
+function recencyMultiplier(days: number | null): number {
+  if (days === null) return 0.78; // Manual sin fecha reciente comprobable: neutral conservador
+  if (days <= 21) return 1.0;
+  if (days <= 60) return 0.88;
+  if (days <= 120) return 0.68;
+  return 0.45;
+}
+
+function getStarterForRole(team: TeamProfile | null, role: Role): RosterPlayer | null {
+  if (!team) return null;
+  const candidates = team.roster
+    .filter((p) => p.position === role)
+    .sort((a, b) => Number(b.isStarter) - Number(a.isStarter));
+  return candidates[0] || null;
+}
+
+function playerTotalPoolGames(
+  player: RosterPlayer | null,
+  localRoleMap: Map<string, AggregatedLocalChampStats> | undefined
+): number {
+  let total = 0;
+  const counted = new Set<string>();
+  if (player) {
+    for (const e of player.pool) {
+      const cid = normId(e.championId);
+      counted.add(cid);
+      const local = localRoleMap?.get(cid)?.games || 0;
+      const riot = e.riotStats?.games || 0;
+      total += riot + local;
+    }
+  }
+  if (localRoleMap) {
+    for (const [cid, st] of localRoleMap.entries()) {
+      if (!counted.has(cid)) total += st.games;
+    }
+  }
+  return total;
+}
+
+export function evaluatePlayerChampionProfile(opts: {
+  championId: string;
+  role: Role;
+  player: RosterPlayer | null;
+  entry: ChampionPoolEntry | null;
+  localStats: AggregatedLocalChampStats | null;
+  totalPoolGames: number;
+  nowMs?: number;
+}): PlayerChampionProfile {
+  const { championId, role, player, entry, localStats, totalPoolGames } = opts;
+  const nowMs = opts.nowMs ?? Date.now();
+  const playerName = player?.displayName?.trim() || null;
+
+  const riotGames = entry?.riotStats?.games ?? 0;
+  const riotWins = entry?.riotStats?.wins ?? 0;
+  const riotLosses = entry?.riotStats?.losses ?? 0;
+  const masteryPoints = entry?.riotStats?.masteryPoints ?? 0;
+
+  const localGames = localStats?.games ?? 0;
+  const localWins = localStats?.wins ?? 0;
+  const localLosses = localStats?.losses ?? 0;
+
+  const gamesCount = riotGames + localGames;
+  const wins = riotWins + localWins;
+  const losses = riotLosses + localLosses;
+  const decided = wins + losses;
+  const winRatePct = decided > 0 ? Math.round((wins / decided) * 100) : null;
+
+  // Regla estricta: maestría alta sin partidas reales NUNCA equivale a competencia actual
+  const masteryOnlyWarning = Boolean(entry?.riotStats && riotGames === 0 && localGames === 0 && masteryPoints > 0);
+  // Regla estricta: n < 5 nunca se toma como evidencia sólida de rendimiento
+  const smallSampleWinRate = gamesCount > 0 && gamesCount < 5;
+
+  const relativePoolShare =
+    totalPoolGames > 0 && gamesCount > 0 ? Math.min(1, gamesCount / totalPoolGames) : 0;
+
+  const latestRef =
+    entry?.riotStats?.lastPlayedAt ||
+    (localStats?.latestDate && (!entry?.riotStats?.syncedAt || localStats.latestDate > entry.riotStats.syncedAt)
+      ? localStats.latestDate
+      : entry?.riotStats?.syncedAt) ||
+    null;
+  const daysSinceLastPlayed = daysBetween(latestRef, nowMs);
+  const recencyFactor = recencyMultiplier(daysSinceLastPlayed);
+
+  const isPrimaryRole = entry
+    ? entry.primaryRole === role || (player?.position === role && entry.plausibleRoles.includes(role))
+    : player?.position === role;
+  const isFlex = Boolean(entry && (entry.isFlex || entry.plausibleRoles.length > 1));
+
+  // Si no está en el pool ni tiene partidas jugadas en ese rol/jugador -> NO_DATA
+  if (!entry && gamesCount === 0) {
+    return {
+      championId,
+      role,
+      playerName,
+      experienceBand: 'NO_DATA',
+      evidenceQuality: 'NONE',
+      gamesCount: 0,
+      wins: 0,
+      losses: 0,
+      winRatePct: null,
+      smallSampleWinRate: false,
+      relativePoolShare: 0,
+      recencyFactor: 0.78,
+      daysSinceLastPlayed: null,
+      masteryOnlyWarning: false,
+      isPrimaryRole: false,
+      isFlex: false,
+      manualTier: null,
+      prepDelta: 0,
+      reason: playerName
+        ? `Sin datos de ${championId} en el pool ni historial de ${playerName} (${role}).`
+        : `Sin jugador ni historial registrado para ${role}.`,
+    };
+  }
+
+  // Determinar calidad de evidencia y banda de experiencia
+  let evidenceQuality: PoolEvidenceQuality = 'MANUAL_DECLARED';
+  if (masteryOnlyWarning) {
+    evidenceQuality = 'MASTERY_ONLY_CAVEAT';
+  } else if (riotGames >= 5 || (riotGames > 0 && gamesCount >= 5)) {
+    evidenceQuality = 'VERIFIED_HIGH';
+  } else if (riotGames > 0) {
+    evidenceQuality = 'VERIFIED_LOW_SAMPLE';
+  } else if (localGames > 0) {
+    evidenceQuality = 'LOCAL_MATCH_ONLY';
+  } else if (entry) {
+    evidenceQuality = 'MANUAL_DECLARED';
+  }
+
+  let experienceBand: PlayerExperienceBand = 'NO_DATA';
+  const stale = daysSinceLastPlayed !== null && daysSinceLastPlayed > 120;
+
+  if (masteryOnlyWarning) {
+    experienceBand = 'INSUFFICIENT';
+  } else if (gamesCount >= 12 || (gamesCount >= 8 && relativePoolShare >= 0.18 && !stale)) {
+    experienceBand = stale ? 'OCCASIONAL' : 'FREQUENT';
+  } else if (gamesCount >= 5) {
+    experienceBand =
+      entry?.tier === 'SIGNATURE' && !stale && relativePoolShare >= 0.15 ? 'FREQUENT' : 'OCCASIONAL';
+  } else if (gamesCount >= 1) {
+    // n < 5 con respaldo manual fuerte (SIGNATURE/COMFORT) queda como OCCASIONAL declarada pero advirtiendo muestra baja;
+    // sin respaldo o LEARNING queda como INSUFFICIENT
+    experienceBand =
+      entry && (entry.tier === 'SIGNATURE' || entry.tier === 'COMFORT' || entry.tier === 'FLEX')
+        ? 'OCCASIONAL'
+        : 'INSUFFICIENT';
+  } else if (entry) {
+    // Solo registro manual (0 partidas jugadas reales)
+    if (entry.tier === 'LEARNING') {
+      experienceBand = 'INSUFFICIENT';
+    } else {
+      experienceBand = 'OCCASIONAL';
+    }
+  }
+
+  // Calcular ajuste acotado (prepDelta) estrictamente dentro de [-1.2, +2.4]
+  let prepDelta = 0;
+  const reasons: string[] = [];
+
+  if (masteryOnlyWarning) {
+    prepDelta = 0;
+    reasons.push(
+      `Solo maestría acumulada (${Math.round(masteryPoints / 1000)}k pts) sin partidas recientes reales: no equivale a preparación actual`
+    );
+  } else if (experienceBand === 'FREQUENT') {
+    const volBonus = 1.0 + Math.min(0.8, (gamesCount - 8) / 25) + Math.min(0.35, relativePoolShare * 1.2);
+    let perfAdj = 0;
+    if (!smallSampleWinRate && winRatePct !== null) {
+      const sampleWeight = Math.min(1, decided / 20);
+      perfAdj = Math.max(-0.55, Math.min(0.55, ((winRatePct - 50) / 25) * sampleWeight));
+    }
+    prepDelta = (volBonus + perfAdj) * recencyFactor;
+    if (entry && entry.tier === 'SIGNATURE') prepDelta += 0.25;
+    reasons.push(
+      `Uso frecuente (${gamesCount}J${relativePoolShare >= 0.1 ? `, ${Math.round(relativePoolShare * 100)}% del pool` : ''})`
+    );
+    if (winRatePct !== null && !smallSampleWinRate) {
+      reasons.push(`${winRatePct}% WR en ${decided}J`);
+    }
+  } else if (experienceBand === 'OCCASIONAL') {
+    if (gamesCount >= 5) {
+      const base = 0.65 + Math.min(0.45, (gamesCount - 5) / 15);
+      let perfAdj = 0;
+      if (winRatePct !== null) {
+        const sampleWeight = Math.min(0.75, decided / 20);
+        perfAdj = Math.max(-0.4, Math.min(0.35, ((winRatePct - 50) / 25) * sampleWeight));
+      }
+      prepDelta = (base + perfAdj) * recencyFactor;
+      reasons.push(`Uso ocasional comprobado (${gamesCount}J)`);
+    } else if (entry) {
+      prepDelta = MANUAL_TIER_BASE[entry.tier] * (gamesCount > 0 ? 1.0 : 0.88);
+      reasons.push(
+        gamesCount > 0
+          ? `Declarado ${entry.tier} con muestra pequeña (${gamesCount}J, n<5: WR no ponderado)`
+          : `Declarado manualmente como ${entry.tier} (sin partidas registradas aún)`
+      );
+    }
+  } else if (experienceBand === 'INSUFFICIENT') {
+    prepDelta = entry?.tier === 'LEARNING' ? -0.3 : 0;
+    reasons.push(
+      gamesCount > 0
+        ? `Experiencia insuficiente (${gamesCount}J, muestra < 5)`
+        : 'En práctica / experiencia insuficiente'
+    );
+  }
+
+  // Rol habitual vs secundario/off-role
+  if (entry && !entry.plausibleRoles.includes(role) && entry.primaryRole !== role) {
+    prepDelta = Math.min(prepDelta, 0) * 0.5;
+    reasons.push(`fuera de su rol habitual (${entry.primaryRole})`);
+  } else if (!isPrimaryRole && prepDelta > 0) {
+    prepDelta *= 0.72;
+    reasons.push(`flex fuera de posición primaria`);
+  }
+
+  if (stale && gamesCount > 0) {
+    reasons.push(`sin actividad reciente (${daysSinceLastPlayed}d)`);
+  }
+
+  const bounded = Math.round(Math.max(-1.2, Math.min(2.4, prepDelta)) * 100) / 100;
+
+  return {
+    championId,
+    role,
+    playerName,
+    experienceBand,
+    evidenceQuality,
+    gamesCount,
+    wins,
+    losses,
+    winRatePct,
+    smallSampleWinRate,
+    relativePoolShare: Math.round(relativePoolShare * 1000) / 1000,
+    recencyFactor,
+    daysSinceLastPlayed,
+    masteryOnlyWarning,
+    isPrimaryRole,
+    isFlex,
+    manualTier: entry?.tier || null,
+    prepDelta: bounded,
+    reason: reasons.join(' · ') || 'Sin evidencia suficiente.',
+  };
+}
+
+export function buildTeamRoleProfiles(
+  team: TeamProfile | null,
+  matches: MatchRecord[],
+  nowMs = Date.now()
+): {
+  byRole: Record<Role, Record<string, PlayerChampionProfile>>;
+  topByRole: Record<Role, PlayerChampionProfile[]>;
+  playersKnownCount: number;
+} {
+  const byRole: Record<Role, Record<string, PlayerChampionProfile>> = {
+    TOP: {},
+    JUNGLE: {},
+    MID: {},
+    ADC: {},
+    SUPPORT: {},
+  };
+  const topByRole: Record<Role, PlayerChampionProfile[]> = {
+    TOP: [],
+    JUNGLE: [],
+    MID: [],
+    ADC: [],
+    SUPPORT: [],
+  };
+
+  if (!team) {
+    return { byRole, topByRole, playersKnownCount: 0 };
+  }
+
+  const localStatsAll = collectPlayedMatchStatsForTeam(team, matches);
+  let playersKnownCount = 0;
+
+  for (const role of ROLES_ORDER) {
+    const starter = getStarterForRole(team, role);
+    if (starter && (starter.displayName.trim() || starter.pool.length > 0)) {
+      playersKnownCount++;
+    }
+    const localRoleMap = localStatsAll.get(`role:${role}`);
+    const localNameMap = starter?.displayName?.trim()
+      ? localStatsAll.get(`name:${starter.displayName.trim().toLowerCase()}`)
+      : undefined;
+
+    // Combinar entradas explícitas del starter + otros jugadores con flex plausible en este rol + historial local del rol
+    const candidateEntries = new Map<string, { player: RosterPlayer | null; entry: ChampionPoolEntry | null }>();
+
+    if (starter) {
+      for (const e of starter.pool) {
+        if (e.primaryRole === role || e.plausibleRoles.includes(role)) {
+          candidateEntries.set(normId(e.championId), { player: starter, entry: e });
+        }
+      }
+    }
+    for (const p of team.roster) {
+      if (p === starter) continue;
+      for (const e of p.pool) {
+        if (e.plausibleRoles.includes(role) && !candidateEntries.has(normId(e.championId))) {
+          candidateEntries.set(normId(e.championId), { player: p, entry: e });
+        }
+      }
+    }
+    if (localRoleMap) {
+      for (const cid of localRoleMap.keys()) {
+        if (!candidateEntries.has(cid)) {
+          candidateEntries.set(cid, { player: starter, entry: null });
+        }
+      }
+    }
+
+    const totalGames = playerTotalPoolGames(starter, localRoleMap);
+    const profiles: PlayerChampionProfile[] = [];
+
+    for (const [cid, { player, entry }] of candidateEntries.entries()) {
+      const local = localNameMap?.get(cid) || localRoleMap?.get(cid) || null;
+      const champId = entry?.championId || cid;
+      const profile = evaluatePlayerChampionProfile({
+        championId: champId,
+        role,
+        player,
+        entry,
+        localStats: local,
+        totalPoolGames: totalGames,
+        nowMs,
+      });
+      byRole[role][cid] = profile;
+      profiles.push(profile);
+    }
+
+    profiles.sort((a, b) => b.prepDelta - a.prepDelta || b.gamesCount - a.gamesCount);
+    topByRole[role] = profiles;
+  }
+
+  return { byRole, topByRole, playersKnownCount };
+}
+
+export function buildRivalScoutingSignals(
+  rivalTeam: TeamProfile | null,
+  matches: MatchRecord[],
+  nowMs = Date.now()
+): {
+  byRole: Record<Role, Record<string, RivalScoutingSignal>>;
+  topByRole: Record<Role, RivalScoutingSignal[]>;
+  lineupUncertainty: number;
+  uncertaintyNotes: string[];
+  playersKnownCount: number;
+} {
+  const byRole: Record<Role, Record<string, RivalScoutingSignal>> = {
+    TOP: {},
+    JUNGLE: {},
+    MID: {},
+    ADC: {},
+    SUPPORT: {},
+  };
+  const topByRole: Record<Role, RivalScoutingSignal[]> = {
+    TOP: [],
+    JUNGLE: [],
+    MID: [],
+    ADC: [],
+    SUPPORT: [],
+  };
+  const uncertaintyNotes: string[] = [];
+
+  if (!rivalTeam) {
+    return {
+      byRole,
+      topByRole,
+      lineupUncertainty: 1,
+      uncertaintyNotes: ['Sin equipo rival asignado en Team Prep: se conserva el modelo estructural base.'],
+      playersKnownCount: 0,
+    };
+  }
+
+  const { byRole: rivalProfiles, playersKnownCount } = buildTeamRoleProfiles(rivalTeam, matches, nowMs);
+
+  let missingPlayers = 0;
+  let emptyPools = 0;
+  let manualOnlyPools = 0;
+
+  for (const role of ROLES_ORDER) {
+    const starter = getStarterForRole(rivalTeam, role);
+    const hasName = Boolean(starter?.displayName?.trim());
+    const hasPool = Boolean(starter && starter.pool.length > 0);
+    const roleMap = rivalProfiles[role];
+    const hasLocal = Object.keys(roleMap).length > 0;
+
+    if (!hasName) missingPlayers++;
+    if (!hasPool && !hasLocal) emptyPools++;
+
+    const hasVerified = Object.values(roleMap).some(
+      (p) => p.evidenceQuality === 'VERIFIED_HIGH' || p.evidenceQuality === 'LOCAL_MATCH_ONLY'
+    );
+    if ((hasPool || hasLocal) && !hasVerified) manualOnlyPools++;
+
+    const lineupCertainty = !hasName && !hasLocal ? 0.35 : !hasPool && !hasLocal ? 0.45 : hasVerified ? 0.9 : 0.7;
+
+    const list: RivalScoutingSignal[] = [];
+    for (const [cid, prof] of Object.entries(roleMap)) {
+      if (prof.experienceBand === 'NO_DATA' || prof.masteryOnlyWarning) continue;
+
+      // Peso acotado para softmax rival (temperature = 5): +2.0 eleva probabilidad sin volverla certeza 100%
+      const evidenceAttenuation =
+        prof.evidenceQuality === 'VERIFIED_HIGH'
+          ? 1.0
+          : prof.evidenceQuality === 'LOCAL_MATCH_ONLY'
+            ? 0.9
+            : prof.evidenceQuality === 'MANUAL_DECLARED'
+              ? 0.72
+              : 0.45;
+
+      const rawWeight = Math.max(0, prof.prepDelta) * 0.9 * lineupCertainty * evidenceAttenuation;
+      const weightDelta = Math.round(Math.min(2.2, rawWeight) * 100) / 100;
+      const banThreatDelta = Math.round(Math.min(1.25, weightDelta * 0.55) * 100) / 100;
+
+      const signal: RivalScoutingSignal = {
+        championId: prof.championId,
+        role,
+        rivalPlayerName: prof.playerName,
+        experienceBand: prof.experienceBand,
+        evidenceQuality: prof.evidenceQuality,
+        weightDelta,
+        banThreatDelta,
+        lineupCertainty,
+        isFlexCandidate: prof.isFlex,
+        reason: `${prof.playerName || `Rival ${role}`}: ${prof.reason}${lineupCertainty < 0.8 ? ' (incertidumbre de alineación/muestra)' : ''}`,
+      };
+      byRole[role][cid] = signal;
+      list.push(signal);
+    }
+
+    list.sort((a, b) => b.weightDelta - a.weightDelta || b.banThreatDelta - a.banThreatDelta);
+    topByRole[role] = list;
+  }
+
+  if (missingPlayers > 0) {
+    uncertaintyNotes.push(`${missingPlayers} rol(es) rivales sin jugador confirmado.`);
+  }
+  if (emptyPools > 0) {
+    uncertaintyNotes.push(`${emptyPools} rol(es) rivales sin datos de pool ni historial: se preserva el modelo estructural.`);
+  }
+  if (manualOnlyPools > 0) {
+    uncertaintyNotes.push(`${manualOnlyPools} rol(es) con scouting manual sin partidas verificadas.`);
+  }
+
+  const lineupUncertainty = Math.min(
+    1,
+    Math.round(((missingPlayers * 0.12 + emptyPools * 0.14 + manualOnlyPools * 0.05) / 1.0) * 100) / 100
+  );
+
+  return {
+    byRole,
+    topByRole,
+    lineupUncertainty,
+    uncertaintyNotes,
+    playersKnownCount,
+  };
+}

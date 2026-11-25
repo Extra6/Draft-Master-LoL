@@ -96,6 +96,7 @@ export async function getAllChampions(): Promise<Champion[]> {
         // Strip any legacy simulated stats from older cached entries
         championCache = parsed.map((c: Champion) => ({
           id: c.id,
+          key: c.key ? String(c.key) : undefined,
           name: c.name,
           title: c.title,
           image: c.image,
@@ -116,6 +117,7 @@ export async function getAllChampions(): Promise<Champion[]> {
     if (data && data.data && Object.keys(data.data).length >= 173) {
       const freshChamps: Champion[] = Object.values(data.data).map((champ: any) => ({
         id: champ.id,
+        key: champ.key ? String(champ.key) : undefined,
         name: champ.name,
         title: champ.title,
         image: `/api/lol/img/champion/${v}/${champ.id}`,

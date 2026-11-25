@@ -104,10 +104,12 @@ try {
   await send('Page.enable');
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
 
-  step('01. Home carga botón Sandbox', await waitFor(`!!document.querySelector('#start-sandbox-btn')`, 45000));
-  await shot('01_home');
-  await ev(`document.querySelector('#start-sandbox-btn').click()`);
-  step('02. Entra al Sandbox con único Decision Center', await waitFor(`document.querySelectorAll('#decision-center').length === 1`, 20000));
+  step('01. Entra directo al Sandbox con único Decision Center', await waitFor(`document.querySelectorAll('#decision-center').length === 1`, 45000));
+  step(
+    '02. Menú secundario discreto presente e inicialmente oculto',
+    await ev(`!!document.querySelector('#secondary-menu-trigger') && !document.querySelector('#secondary-nav-drawer')`)
+  );
+  await shot('01_sandbox_direct');
   step('03. Sin panel duplicado ai-strategic-counsel', await ev(`!document.querySelector('#ai-strategic-counsel')`));
 
   const click = async expr => {
@@ -391,11 +393,109 @@ try {
   t = await text();
   await shot('08_completo');
   step('13. Autocompletar completa el draft y muestra evaluación final', /Evaluación del Draft|VALOR GLOBAL/i.test(t));
+
+  // Escenario 14: Menú secundario discreto -> Team Prep (Draft Prep, Team, Roster, Pools, Match History, Stats, Calendar) -> volver al Sandbox
+  await click(`[...document.querySelectorAll('button')].find(b=>/Ver Tablero/i.test(b.textContent))`);
+  await sleep(250);
+  await click(`document.querySelector('#secondary-menu-trigger')`);
+  const drawerOpened = await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
+  await click(`document.querySelector('[data-testid="nav-draft_prep"]')`);
+  const draftPrepLoaded = await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]') && /Fearless Draft/i.test(document.body.innerText)`, 5000);
+
+  // Crear serie Fearless y recorrer las 7 secciones
+  await setInput('[data-testid="team-prep-workspace"] input[placeholder^="Nombre de la serie"]', 'Scrim Bo3 Test');
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/Crear serie/i.test(b.textContent))`);
+  await sleep(200);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Team$/i.test(b.textContent.trim()))`);
+  const teamOk = await waitFor(`/Taxonomía de roles y permisos/i.test(document.body.innerText)`, 3000);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Roster$/i.test(b.textContent.trim()))`);
+  const rosterOk = await waitFor(`/Coaching y Staff/i.test(document.body.innerText)`, 3000);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Champion Pools$/i.test(b.textContent.trim()))`);
+  const poolsOk = await waitFor(`/Sincronización Riot API/i.test(document.body.innerText)`, 3000);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Match History$/i.test(b.textContent.trim()))`);
+  const historyOk = await waitFor(`/Subir \\.rofl/i.test(document.body.innerText)`, 3000);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Stats$/i.test(b.textContent.trim()))`);
+  const statsOk = await waitFor(`/Cobertura y desempeño de Pools/i.test(document.body.innerText)`, 3000);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Calendar$/i.test(b.textContent.trim()))`);
+  const calendarOk = await waitFor(`/Agenda competitiva/i.test(document.body.innerText)`, 3000);
+  await shot('09_team_prep');
+
+  // Volver a Draft Prep y lanzar Juego 1 al Sandbox
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Draft Prep$/i.test(b.textContent.trim()))`);
+  await waitFor(`/Abrir Juego 1 en Sandbox/i.test(document.body.innerText)`, 3000);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/Abrir Juego 1 en Sandbox/i.test(b.textContent))`);
+  const backToSandbox = await waitFor(`document.querySelectorAll('#decision-center').length === 1 && !!document.querySelector('[data-testid="sandbox-prep-strip"]')`, 5000);
+  await shot('10_sandbox_con_serie');
+  step(
+    '14. Menú secundario y módulos Team Prep funcionan y vuelven al Sandbox',
+    drawerOpened && draftPrepLoaded && teamOk && rosterOk && poolsOk && historyOk && statsOk && calendarOk && backToSandbox,
+    `drawer=${drawerOpened}, prep=${draftPrepLoaded}, team=${teamOk}, roster=${rosterOk}, pools=${poolsOk}, hist=${historyOk}, stats=${statsOk}, cal=${calendarOk}, back=${backToSandbox}`
+  );
+
+  // Escenario 14b: Fearless Draft J1 -> J2 (auto-sync, bloqueo en PICK y BAN, DecisionCenter y desvinculación)
+  await place('BLUE', 'TOP', 'Ornn');
+  await place('RED', 'TOP', 'Aatrox');
+  // Guardar dos veces el mismo draft en Match History (no debe duplicarse)
+  await click(`document.querySelector('[data-testid="sandbox-prep-strip"] button[title^="Guardar el estado actual"]')`);
+  await sleep(300);
+  await click(`document.querySelector('[data-testid="sandbox-prep-strip"] button[title^="Guardar el estado actual"]')`);
+  await sleep(300);
+
+  // Abrir Draft Prep -> Juego 2 -> Abrir Juego 2 en Sandbox
+  await click(`[...document.querySelectorAll('[data-testid="sandbox-prep-strip"] button')].find(b=>/Draft Prep/i.test(b.textContent))`);
+  await waitFor(`/Juego 2/i.test(document.body.innerText)`, 3000);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Juego 2 /i.test(b.textContent.trim()))`);
+  await waitFor(`/Abrir Juego 2 en Sandbox/i.test(document.body.innerText)`, 3000);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/Abrir Juego 2 en Sandbox/i.test(b.textContent))`);
+  const g2FearlessLoaded = await waitFor(`/2 bloqueados por Fearless/i.test(document.querySelector('[data-testid="sandbox-prep-strip"]')?.innerText || '')`, 5000);
+
+  // Comprobar bloqueo visual/funcional de Ornn tanto en PICK como en BAN
+  await setInput('input[placeholder^="Buscar camp"]', 'Ornn');
+  await sleep(200);
+  const ornnDisabledPick = await ev(`(()=>{const img=[...document.querySelectorAll('img')].find(i=>i.alt==='Ornn'&&!i.closest('#decision-center'));return !!img?.closest('.cursor-not-allowed')})()`);
+  await click(`[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>28&&r.width<64&&r.height>28&&r.height<64&&r.y<150&&r.x>360&&r.x<700})[0]`);
+  await sleep(200);
+  const ornnDisabledBan = await ev(`(()=>{const img=[...document.querySelectorAll('img')].find(i=>i.alt==='Ornn'&&!i.closest('#decision-center'));return !!img?.closest('.cursor-not-allowed')})()`);
+  await setInput('input[placeholder^="Buscar camp"]', '');
+  await click(slotExpr('BLUE', 'TOP'));
+  const tFearlessDc = await analyze('s14b_fearless');
+  const recNotLocked = !/RECOMENDACIÓN\s+(Ornn|Aatrox)\b/i.test(tFearlessDc) && /Fearless activo:/i.test(tFearlessDc);
+
+  // Desvincular serie y comprobar limpieza de bloqueos
+  await click(`document.querySelector('[data-testid="detach-series-btn"]')`);
+  await sleep(300);
+  await setInput('input[placeholder^="Buscar camp"]', 'Ornn');
+  await sleep(200);
+  const ornnUnlockedAfterDetach = await ev(`(()=>{const img=[...document.querySelectorAll('img')].find(i=>i.alt==='Ornn'&&!i.closest('#decision-center'));return !!img && !img.closest('.cursor-not-allowed')})()`);
+  await shot('11_fearless_sandbox');
+  step(
+    '14b. Fearless J1->J2 bloquea PICK y BAN, informa DecisionCenter y limpia al desvincular serie',
+    g2FearlessLoaded && ornnDisabledPick && ornnDisabledBan && recNotLocked && ornnUnlockedAfterDetach,
+    `g2=${g2FearlessLoaded}, disPick=${ornnDisabledPick}, disBan=${ornnDisabledBan}, dc=${recNotLocked}, detach=${ornnUnlockedAfterDetach}`
+  );
+
+  // Escenario 14c: Match History sin duplicados y promoción explícita SAVED_DRAFT -> PLAYED_MATCH
+  await click(`document.querySelector('#secondary-menu-trigger')`);
+  await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
+  await click(`document.querySelector('[data-testid="nav-match_history"]')`);
+  await waitFor(`/Draft guardado \\(sin resultado\\)/i.test(document.body.innerText)`, 4000);
+  const savedDraftCount = await ev(`(document.body.innerText.match(/Draft guardado \\(sin resultado\\)/gi) || []).length`);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/Reg\\. WIN/i.test(b.textContent))`);
+  const promotedOk = await waitFor(`/Partida disputada/i.test(document.body.innerText)`, 3000);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Stats$/i.test(b.textContent.trim()))`);
+  await waitFor(`/Partidas disputadas/i.test(document.body.innerText)`, 3000);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Matches$/i.test(b.textContent.trim()))`);
+  const statsMatchesOk = await waitFor(`/Partidas disputadas/i.test(document.body.innerText) && /1W - 0L/i.test(document.body.innerText)`, 3000);
+  step(
+    '14c. Match History evita duplicados de Sandbox, separa SAVED_DRAFT y actualiza Stats solo tras promoción',
+    savedDraftCount === 1 && promotedOk && statsMatchesOk,
+    `savedDrafts=${savedDraftCount}, promoted=${promotedOk}, stats=${statsMatchesOk}`
+  );
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }
 
-step('14. Errores de consola o excepciones JS', logs.length === 0, logs.length ? logs.slice(0, 6).join(' | ') : 'ninguno');
+step('15. Errores de consola o excepciones JS', logs.length === 0, logs.length ? logs.slice(0, 6).join(' | ') : 'ninguno');
 fs.writeFileSync('/tmp/e2e/result.txt', out.join('\n') + '\n');
 chrome.kill();
 process.exit(failures > 0 ? 1 : 0);

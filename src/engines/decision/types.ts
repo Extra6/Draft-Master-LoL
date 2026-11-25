@@ -8,6 +8,11 @@
 
 import type { Champion, DraftState, Role, Side, TurnType } from '../../types';
 import type { TeamStrategicState, WinConditionAssessment } from '../../types/draftEvidence';
+import type {
+  PlayerExperienceBand,
+  PoolEvidenceQuality,
+  SandboxDecisionContext,
+} from '../../teamPrep/types';
 
 export type { Role, Side, TurnType };
 
@@ -105,6 +110,8 @@ export interface SearchOptions {
   restrictChampions?: string[];
   /** Acciones que deben evaluarse sí o sí (p. ej. la decisión real en un análisis contrafactual). */
   includeActions?: DecisionAction[];
+  /** Contexto opcional de Team Prep (pools de jugadores, scouting rival e incertidumbre). */
+  teamPrep?: SandboxDecisionContext;
 }
 
 export type SearchPresetId = 'RAPIDO' | 'EQUILIBRADO' | 'PROFUNDO';
@@ -212,6 +219,23 @@ export interface CandidateOutcome {
   marginal: MarginalImpact;
   /** Probabilidad (modelo) de que el rival se lleve este campeón antes de nuestro próximo turno si esperamos. */
   lossRiskIfWaiting: number;
+  /** Valor estructural puro (sin ajuste de preparación de jugador) cuando Team Prep está activo. */
+  structuralSearchValue?: number;
+  /** Valor combinado acotado (searchValue + playerPrep.delta) cuando Team Prep está activo. */
+  effectiveValue?: number;
+  /** Perfil de preparación individual del jugador para este campeón/rol o amenaza de ban rival. */
+  playerPrep?: {
+    band: PlayerExperienceBand;
+    quality: PoolEvidenceQuality;
+    delta: number;
+    gamesCount: number;
+    winRatePct: number | null;
+    smallSampleWinRate: boolean;
+    masteryOnlyWarning: boolean;
+    isPrimaryRole: boolean;
+    reason: string;
+  };
+  rivalScoutingNote?: string;
   explanation: {
     main: string;
     advantage: string;

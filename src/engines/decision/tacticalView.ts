@@ -37,6 +37,8 @@ export interface TacticalView {
   banNote?: string;
   /** Ventaja sobre la segunda opción, solo si es informativa (supera el margen de equivalencia). */
   informativeGap?: number;
+  /** Separación explícita entre preparación del jugador / scouting rival (Team Prep) y capacidad estructural del draft. */
+  teamPrepNote?: string;
   confidence: { label: string; value: number; why: string };
   detail: { title: string; lines: string[] }[];
   evidence: { title: string; lines: string[] }[];
@@ -118,8 +120,9 @@ function buildAlternatives(report: DecisionReport, best: CandidateOutcome) {
     o => o.action.championId.toLowerCase() !== best.action.championId.toLowerCase()
   );
   const e = eps(best);
+  const rankOf = (o: CandidateOutcome) => o.effectiveValue ?? o.searchValue;
   const equivalents = pool.filter(
-    o => Math.abs(best.searchValue - o.searchValue) < e || (best.classification === 'EQUIVALENTE' && o.classification === 'EQUIVALENTE')
+    o => Math.abs(rankOf(best) - rankOf(o)) < e || (best.classification === 'EQUIVALENTE' && o.classification === 'EQUIVALENTE')
   );
   const seen = new Set<string>([best.action.championId.toLowerCase()]);
   const picks: CandidateOutcome[] = [];
@@ -144,7 +147,7 @@ function buildAlternatives(report: DecisionReport, best: CandidateOutcome) {
   let equivalenceNote: string | undefined;
   if (equivalents.length >= 2 || (best.classification === 'EQUIVALENTE' && equivalents.length >= 1)) {
     const names = [best, ...equivalents].slice(0, 6).map(o => (o.action.kind === 'PICK' && o.action.role ? `${o.championName} (${o.action.role})` : o.championName));
-    const spread = Math.max(...[best, ...equivalents].map(o => o.searchValue)) - Math.min(...[best, ...equivalents].map(o => o.searchValue));
+    const spread = Math.max(...[best, ...equivalents].map(rankOf)) - Math.min(...[best, ...equivalents].map(rankOf));
     const gapText = spread < e
       ? `la diferencia de valor es ${f1(spread)} (< ${e})`
       : 'la evidencia disponible no muestra diferencia causal en amenaza ni sinergia';
@@ -167,7 +170,7 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
   if (!best) return null;
   const isBan = best.action.kind === 'BAN';
   const second = report.all.find(o => o !== best && !o.prunedEarly);
-  const gap = second ? best.searchValue - second.searchValue : null;
+  const gap = second ? (best.effectiveValue ?? best.searchValue) - (second.effectiveValue ?? second.searchValue) : null;
   const verdict: TacticalView['verdict'] =
     isBan && best.banKind === 'PREVENTIVA_INCIERTA'
       ? (best.classification === 'EQUIVALENTE' || report.differencesNotSignificant ? 'SIN_DIFERENCIA' : 'LEVE')
@@ -246,6 +249,19 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
     });
   }
 
+  let teamPrepNote: string | undefined;
+  if (best.playerPrep) {
+    const bandEs: Record<string, string> = {
+      FREQUENT: 'Uso frecuente',
+      OCCASIONAL: 'Uso ocasional',
+      INSUFFICIENT: 'Experiencia insuficiente',
+      NO_DATA: 'Sin datos del jugador',
+    };
+    teamPrepNote = `Estructural ${f1(best.searchValue)} · Preparación (${bandEs[best.playerPrep.band] || best.playerPrep.band}): ${best.playerPrep.reason}`;
+  } else if (best.rivalScoutingNote) {
+    teamPrepNote = `Estructural ${f1(best.searchValue)} · Scouting rival: ${best.rivalScoutingNote}`;
+  }
+
   return {
     action: best.action.kind,
     championId: best.action.championId,
@@ -260,6 +276,7 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
     rivalThreat,
     banNote,
     informativeGap,
+    teamPrepNote,
     confidence: { label: report.confidence.label, value: report.confidence.value, why: report.confidence.reasons[0] || '' },
     detail,
     evidence,

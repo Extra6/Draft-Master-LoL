@@ -33,6 +33,8 @@ import {
   Layers,
   Clock,
   WifiOff,
+  Menu,
+  Lock,
 } from "lucide-react";
 import {
   Champion,
@@ -105,6 +107,27 @@ const MechanicalLabModal = lazy(() => import("./components/MechanicalLabModal"))
 const CounterpickLabModal = lazy(() => import("./components/CounterpickLabModal"));
 const CompositionBuilderLabModal = lazy(() => import("./components/CompositionBuilderLabModal"));
 const DraftReplayModal = lazy(() => import("./components/DraftReplayModal"));
+import SecondaryNavDrawer from "./components/SecondaryNavDrawer";
+import TeamPrepWorkspace from "./components/teamPrep/TeamPrepWorkspace";
+import SandboxPrepStrip from "./components/teamPrep/SandboxPrepStrip";
+import {
+  AppSection,
+  SeriesPrep,
+  TeamPrepWorkspaceState,
+} from "./teamPrep/types";
+import {
+  createId,
+  loadTeamPrepWorkspace,
+  saveTeamPrepWorkspace,
+} from "./teamPrep/storage";
+import {
+  buildSandboxDecisionContext,
+  buildSandboxTeamPrepContext,
+  getFearlessLockedChampions,
+  seriesGameToDraftState,
+  syncDraftSnapshotToWorkspace,
+  upsertSandboxDraftToHistory,
+} from "./teamPrep/sandboxBridge";
 
 import {
   getChampRoles,
@@ -170,7 +193,11 @@ export default function App() {
   const [showPhaseBanner, setShowPhaseBanner] = useState(false);
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [isDataRestricted, setIsDataRestricted] = useState(false);
-  const [activeSlot, setActiveSlot] = useState<ActiveSlot | null>(null);
+  const [activeSlot, setActiveSlot] = useState<ActiveSlot | null>({
+    type: "PICK",
+    role: "TOP",
+    side: "BLUE",
+  });
   const [lastPickEvolution, setLastPickEvolution] = useState<LivePickEvolutionRecord | null>(null);
   const prevEvolutionDraftRef = useRef<DraftState | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -189,8 +216,53 @@ export default function App() {
 
   const [showConfig, setShowConfig] = useState(false);
   const [configSearchTerm, setConfigSearchTerm] = useState("");
-  const [isBuilderMode, setIsBuilderMode] = useState(false);
+  const [isBuilderMode, setIsBuilderMode] = useState(true);
   const [showSynergyOverlay, setShowSynergyOverlay] = useState(false);
+
+  // Navigation & Team Prep Workspace (Sandbox is primary, menu is discrete & initially hidden)
+  const [activeSection, setActiveSection] = useState<AppSection>("SANDBOX");
+  const [secondaryMenuOpen, setSecondaryMenuOpen] = useState(false);
+  const [teamPrepWorkspace, setTeamPrepWorkspace] = useState<TeamPrepWorkspaceState>(() =>
+    loadTeamPrepWorkspace(),
+  );
+  const [justSavedHistoryMsg, setJustSavedHistoryMsg] = useState<string | null>(null);
+  const [sandboxSessionId, setSandboxSessionId] = useState<string>(() => createId("sbx_sess"));
+  const activeSeriesGameKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    saveTeamPrepWorkspace(teamPrepWorkspace);
+  }, [teamPrepWorkspace]);
+
+  const sandboxPrepContext = useMemo(
+    () => buildSandboxTeamPrepContext(teamPrepWorkspace),
+    [teamPrepWorkspace],
+  );
+
+  const decisionTeamPrepContext = useMemo(
+    () => buildSandboxDecisionContext(teamPrepWorkspace, draft),
+    [teamPrepWorkspace, draft],
+  );
+
+  useEffect(() => {
+    const nextLocked = sandboxPrepContext.fearlessLocked.map((f) => f.championId);
+    _rawSetDraft((prev) => {
+      if (!prev) return prev;
+      const prevKey = [...(prev.fearlessLockedIds || [])].sort().join(",");
+      const nextKey = [...nextLocked].sort().join(",");
+      if (prevKey === nextKey) return prev;
+      return {
+        ...prev,
+        fearlessLockedIds: nextLocked.length ? nextLocked : undefined,
+      };
+    });
+  }, [sandboxPrepContext.fearlessLocked]);
+
+  useEffect(() => {
+    if (!draft || !teamPrepWorkspace.activeSeriesId) return;
+    const key = `${teamPrepWorkspace.activeSeriesId}:${teamPrepWorkspace.activeGameNumber}`;
+    if (activeSeriesGameKeyRef.current !== key) return;
+    setTeamPrepWorkspace((prev) => syncDraftSnapshotToWorkspace(prev, draft));
+  }, [draft, teamPrepWorkspace.activeSeriesId, teamPrepWorkspace.activeGameNumber]);
 
   // Post-Draft Learning Summary States
   const [learningSummary, setLearningSummary] = useState<DraftLearningSummary | null>(null);
@@ -355,8 +427,8 @@ export default function App() {
     };
   }, [champions, draft]);
 
-  // Lobby Staging States
-  const [showLobby, setShowLobby] = useState(true);
+  // Lobby Staging States (direct entry into Sandbox by default)
+  const [showLobby, setShowLobby] = useState(false);
   const [selectedFormat, setSelectedFormat] = useState<
     "TOURNAMENT" | "SCENARIO" | "BUILDER"
   >("TOURNAMENT");
@@ -523,6 +595,7 @@ export default function App() {
 
   function applyTurnInBuilder(champ: Champion) {
     if (!activeSlot) return;
+    if (sandboxPrepContext.fearlessLockedLowerSet.has(champ.id.toLowerCase())) return;
     let nextActiveSlot: ActiveSlot | null = null;
 
     setDraft((prev) => {
@@ -645,8 +718,12 @@ export default function App() {
 
     const nextDraft = { ...draft };
     const usedIds = new Set<string>();
+    const lockedLower = sandboxPrepContext.fearlessLockedLowerSet;
 
-    // Collect pre-existing picks to preserve them if users have already placed some manual picks
+    // Collect pre-existing picks & Fearless lockouts to preserve legality
+    sandboxPrepContext.fearlessLocked.forEach((f) => {
+      if (f.championId) usedIds.add(f.championId);
+    });
     nextDraft.bluePicks.forEach((p) => {
       if (p.championId) usedIds.add(p.championId);
     });
@@ -661,7 +738,9 @@ export default function App() {
     });
 
     const getUnusedChampId = (role?: Role): string => {
-      let candidates = champions.filter((c) => !usedIds.has(c.id));
+      let candidates = champions.filter(
+        (c) => !usedIds.has(c.id) && !lockedLower.has(c.id.toLowerCase()),
+      );
       if (role) {
         // Find champions of that role
         const roleCandidates = candidates.filter((c) =>
@@ -672,11 +751,15 @@ export default function App() {
         }
       }
       if (candidates.length === 0) {
-        // Fallback to absolute unused champions
-        candidates = champions.filter((c) => !usedIds.has(c.id));
+        // Fallback to absolute unused champions (still respecting Fearless)
+        candidates = champions.filter(
+          (c) => !usedIds.has(c.id) && !lockedLower.has(c.id.toLowerCase()),
+        );
       }
       if (candidates.length === 0) {
-        // Fallback to all champions
+        candidates = champions.filter((c) => !lockedLower.has(c.id.toLowerCase()));
+      }
+      if (candidates.length === 0) {
         candidates = champions;
       }
       const randomIndex = Math.floor(Math.random() * candidates.length);
@@ -799,7 +882,7 @@ export default function App() {
         setChampions(champs);
         setIsDataRestricted(isRestrictedMode());
 
-        // Initialize template draft state so the application is ready and lobby displays beautifully
+        // Initialize Sandbox-ready draft state directly on load
         setDraft({
           bluePicks: ROLES.map((role) => ({
             championId: null,
@@ -811,8 +894,8 @@ export default function App() {
             role,
             isAssigned: false,
           })),
-          blueBans: [],
-          redBans: [],
+          blueBans: ROLES.map(() => ""),
+          redBans: ROLES.map(() => ""),
           turnIndex: 0,
           playerSide: "BLUE",
         });
@@ -896,6 +979,8 @@ export default function App() {
     setLearningSummary(null);
     setShowLearningModal(false);
     lastSimulatedTurn.current = -1;
+    setSandboxSessionId(createId("sbx_sess"));
+    activeSeriesGameKeyRef.current = null;
 
     const format = forceFormat || selectedFormat;
     const sidePref = forceSide || selectedSide;
@@ -906,6 +991,7 @@ export default function App() {
     }
 
     if (format === "BUILDER") {
+      const fearlessIds = sandboxPrepContext.fearlessLocked.map((f) => f.championId);
       setIsBuilderMode(true);
       setDraft({
         bluePicks: ROLES.map((role) => ({
@@ -922,6 +1008,7 @@ export default function App() {
         redBans: ROLES.map(() => ""),
         turnIndex: 0,
         playerSide: "BLUE",
+        ...(fearlessIds.length ? { fearlessLockedIds: fearlessIds } : {}),
       });
       setScenario(null);
       setEvaluation(null);
@@ -930,6 +1017,7 @@ export default function App() {
       setActiveSlot({ type: "PICK", role: "TOP", side: "BLUE" });
       setIsAiThinking(false);
       setShowLobby(false);
+      setActiveSection("SANDBOX");
       setLoading(false);
       return;
     }
@@ -1057,6 +1145,75 @@ export default function App() {
     });
     setLoading(false);
     setShowLobby(false);
+    setActiveSection("SANDBOX");
+  }
+
+  function handleLaunchSeriesGameInSandbox(series: SeriesPrep, gameNumber: number) {
+    const game =
+      series.games.find((g) => g.gameNumber === gameNumber) || series.games[0];
+    if (!game) return;
+    const fearlessIds = getFearlessLockedChampions(
+      series,
+      game.gameNumber,
+      teamPrepWorkspace.matches,
+    ).map((f) => f.championId);
+    activeSeriesGameKeyRef.current = `${series.id}:${game.gameNumber}`;
+    setSandboxSessionId(createId("sbx_sess"));
+    setTeamPrepWorkspace((prev) => ({
+      ...prev,
+      activeSeriesId: series.id,
+      activeGameNumber: game.gameNumber,
+      activeOwnTeamId: series.ownTeamId || prev.activeOwnTeamId,
+      activeRivalTeamId: series.rivalTeamId || prev.activeRivalTeamId,
+    }));
+    const nextDraft = seriesGameToDraftState(game, fearlessIds);
+    setIsBuilderMode(true);
+    setScenario(null);
+    setEvaluation(null);
+    setCompositionAnalysis(null);
+    setShowCompPanel(false);
+    setDraftHistory([]);
+    _rawSetDraft(nextDraft);
+    const firstEmpty =
+      (game.ourSide === "BLUE" ? nextDraft.bluePicks : nextDraft.redPicks).find(
+        (p) => !p.championId,
+      ) || null;
+    setActiveSlot({
+      type: "PICK",
+      role: (firstEmpty?.role as Role) || "TOP",
+      side: game.ourSide,
+    });
+    setShowLobby(false);
+    setActiveSection("SANDBOX");
+  }
+
+  function handleDetachSeriesFromSandbox() {
+    activeSeriesGameKeyRef.current = null;
+    setTeamPrepWorkspace((prev) => ({
+      ...prev,
+      activeSeriesId: null,
+      activeGameNumber: 1,
+    }));
+    _rawSetDraft((prev) =>
+      prev ? { ...prev, fearlessLockedIds: undefined } : prev,
+    );
+  }
+
+  function handleSaveCurrentDraftToHistory() {
+    if (!draft) return;
+    let wasUpdated = false;
+    setTeamPrepWorkspace((prev) => {
+      const res = upsertSandboxDraftToHistory(prev, draft, {
+        sandboxSessionId,
+        tag: "Scrim",
+      });
+      wasUpdated = res.updatedExisting;
+      return res.workspace;
+    });
+    setJustSavedHistoryMsg(
+      wasUpdated ? "Draft actualizado en Historial" : "Draft guardado en Historial",
+    );
+    setTimeout(() => setJustSavedHistoryMsg(null), 2500);
   }
 
   // Effect to auto-select the first empty role when it's the player's turn to pick
@@ -1182,8 +1339,13 @@ export default function App() {
         `[AI] >>> Starting simulation for Turn ${turnIndexToSimulate} (${currentTurn?.label} ${currentTurn?.side})`,
       );
 
+      const fearlessIds = sandboxPrepContext.fearlessLocked.map((f) => f.championId);
+      const draftWithLocks: DraftState =
+        fearlessIds.length > 0
+          ? { ...activeDraft, fearlessLockedIds: fearlessIds }
+          : activeDraft;
       const result = await simulateAiTurnService(
-        activeDraft,
+        draftWithLocks,
         champions,
         scenario,
         userSettings,
@@ -1379,6 +1541,7 @@ export default function App() {
   }
 
   function applyTurn(champ: Champion) {
+    if (sandboxPrepContext.fearlessLockedLowerSet.has(champ.id.toLowerCase())) return;
     setDraft((prev) => {
       if (!prev) return prev;
 
@@ -1505,6 +1668,7 @@ export default function App() {
 
   async function handleLockIn() {
     if (!previewChamp || evaluation || evaluating || isEvaluatingRef.current || !draft) return;
+    if (sandboxPrepContext.fearlessLockedLowerSet.has(previewChamp.id.toLowerCase())) return;
 
     if (isBuilderMode) {
       applyTurn(previewChamp);
@@ -2049,6 +2213,7 @@ export default function App() {
 
   function handleChampClick(champ: Champion) {
     if (evaluation || evaluating || !draft) return;
+    if (sandboxPrepContext.fearlessLockedLowerSet.has(champ.id.toLowerCase())) return;
     if (isBuilderMode) {
       if (activeSlot) {
         // Prevent duplicate picks or bans
@@ -2210,52 +2375,37 @@ export default function App() {
 
   return (
     <div className="h-screen h-[100dvh] bg-lo-deep text-lo-beige font-sans selection:bg-lo-gold/30 flex flex-col overflow-hidden border-2 sm:border-4 border-lo-border text-xs sm:text-base">
-      <nav className="h-auto lg:h-20 flex flex-col lg:flex-row items-center justify-between px-3 lg:px-8 border-b border-lo-border bg-lo-deep/90 backdrop-blur-md sticky top-0 z-50 py-2 lg:py-0 gap-2 lg:gap-0 shrink-0">
-        <div className="flex items-center justify-between w-full lg:w-auto gap-4">
+      <nav className="h-auto lg:h-16 flex flex-col lg:flex-row items-center justify-between px-3 lg:px-6 border-b border-lo-border bg-lo-deep/90 backdrop-blur-md sticky top-0 z-50 py-2 lg:py-0 gap-2 lg:gap-0 shrink-0">
+        <div className="flex items-center justify-between w-full lg:w-auto gap-3">
           <div className="flex items-center gap-3">
-            {!showLobby ? (
-              <button
-                onClick={() => {
-                  setShowLobby(true);
-                }}
-                title="Volver a la Sala de Draft"
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-xl text-lo-gold hover:bg-lo-gold/20 transition-all text-[9.5px] font-bold uppercase tracking-widest shrink-0 shadow-[0_0_15px_rgba(200,170,110,0.1)] hover:scale-105 active:scale-95"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Sala
-              </button>
-            ) : (
-              <div className="w-8 h-8 lg:w-10 lg:h-10 flex items-center justify-center text-lo-gold border border-lo-gold rounded-full bg-lo-gold/5 shrink-0">
-                <Trophy className="w-4 h-4 lg:w-5 lg:h-5 text-lo-gold" />
-              </div>
-            )}
+            <button
+              id="secondary-menu-trigger"
+              type="button"
+              onClick={() => setSecondaryMenuOpen(true)}
+              title="Abrir menú de Team Prep y herramientas"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/[0.04] border border-white/15 rounded-lg text-lo-beige hover:border-lo-gold/50 hover:text-lo-gold transition-colors text-[10px] font-semibold uppercase tracking-wider shrink-0 cursor-pointer"
+            >
+              <Menu className="w-4 h-4" />
+              <span>Menú</span>
+            </button>
+
             <div className="flex flex-col gap-0.5">
-              <div className="text-[10px] lg:text-[14px] font-bold leading-none text-lo-beige">
+              <div className="text-[11px] lg:text-[14px] font-bold leading-none text-lo-beige">
                 Draftmaster
               </div>
-              <div className="text-[7px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold">
-                Motor Autónomo · Datos {DATA_DRAGON_VERSION}{getActivePatchVersionSync() !== DATA_DRAGON_VERSION ? ` · imágenes ${getActivePatchVersionSync()}` : ""}
+              <div className="text-[8px] lg:text-[10px] font-mono text-lo-silver">
+                {activeSection === "SANDBOX" && !showLobby
+                  ? `Sandbox · Parche ${DATA_DRAGON_VERSION}`
+                  : activeSection !== "SANDBOX"
+                    ? `Team Prep · ${activeSection}`
+                    : `Sala de Draft · Parche ${DATA_DRAGON_VERSION}`}
               </div>
             </div>
           </div>
 
-          <div className="flex flex-col gap-1 flex-1 max-w-[120px] lg:max-w-none">
-            {showLobby ? (
-              <div className="flex items-center gap-2 px-3 py-1 bg-lo-gold/5 border border-lo-gold/20 rounded-full">
-                <Trophy className="w-3 h-3 text-lo-gold" />
-                <span className="text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold">
-                  Arena de Preparación Táctica
-                </span>
-              </div>
-            ) : isBuilderMode ? (
-              <div className="flex items-center gap-2 px-3 py-1 bg-lo-gold/5 border border-lo-gold/20 rounded-full">
-                <Sparkles className="w-3 h-3 text-lo-gold" />
-                <span className="text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-[#00a3db]">
-                  Modo Constructor Libre
-                </span>
-              </div>
-            ) : (
-              <div className="w-full lg:w-64 duo-progress h-1 lg:h-1.5">
+          <div className="flex flex-col gap-1 flex-1 max-w-[140px] lg:max-w-none">
+            {activeSection === "SANDBOX" && !showLobby && !isBuilderMode && (
+              <div className="w-full lg:w-56 duo-progress h-1 lg:h-1.5">
                 <div
                   className="duo-progress-bar transition-all duration-500"
                   style={{
@@ -2268,6 +2418,16 @@ export default function App() {
         </div>
 
         <div className="flex items-center justify-between w-full lg:w-auto gap-1.5 flex-wrap">
+          {activeSection !== "SANDBOX" && !showLobby && (
+            <button
+              type="button"
+              onClick={() => setActiveSection("SANDBOX")}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-lo-gold text-lo-deep rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-white transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Sandbox
+            </button>
+          )}
           <button
             onClick={toggleOfflineMode}
             className={`flex items-center gap-1 px-2.5 py-1.5 border rounded-lg text-[8px] lg:text-[9.5px] font-mono font-bold uppercase tracking-wider transition-all ${
@@ -2285,7 +2445,7 @@ export default function App() {
             {offlineMode ? "Offline Autónomo" : "Híbrido IA"}
           </button>
 
-          {!showLobby && (
+          {!showLobby && activeSection === "SANDBOX" && (
             <button
               onClick={handleUndo}
               disabled={draftHistory.length === 0}
@@ -2296,7 +2456,7 @@ export default function App() {
               Deshacer
             </button>
           )}
-          {!showLobby && isBuilderMode && (
+          {!showLobby && activeSection === "SANDBOX" && isBuilderMode && (
             <button
               onClick={handleAutoFillRandom}
               className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-lo-blue/10 border border-lo-blue/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-[#00a3db] hover:bg-lo-blue/20 transition-all shadow-[0_0_15px_rgba(0,163,219,0.15)]"
@@ -2306,7 +2466,7 @@ export default function App() {
               Autocompletar
             </button>
           )}
-          {!showLobby && (
+          {!showLobby && activeSection === "SANDBOX" && (
             <button
               onClick={toggleBuilderMode}
               className={`flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 border rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest transition-all ${
@@ -2324,7 +2484,7 @@ export default function App() {
               {isBuilderMode ? "Edición Libre" : "Constructor"}
             </button>
           )}
-          {!showLobby && (
+          {!showLobby && activeSection === "SANDBOX" && (
             <button
               onClick={handleAnalyzeComp}
               className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold hover:bg-lo-gold/20 transition-all"
@@ -2334,7 +2494,7 @@ export default function App() {
               Sinergia 5v5
             </button>
           )}
-          {!showLobby && draft && draft.turnIndex > 0 && (
+          {!showLobby && activeSection === "SANDBOX" && draft && draft.turnIndex > 0 && (
             <button
               onClick={() => setShowDraftReplay(true)}
               className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-cyan-300 hover:bg-cyan-500/20 transition-all"
@@ -2344,7 +2504,7 @@ export default function App() {
               Replay
             </button>
           )}
-          {!showLobby && draft && draft.turnIndex >= DRAFT_ORDER.length && (
+          {!showLobby && activeSection === "SANDBOX" && draft && draft.turnIndex >= DRAFT_ORDER.length && (
             <button
               onClick={handleFetchLearningSummary}
               className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-emerald-400 hover:bg-emerald-500/20 transition-all shadow-[0_0_15px_rgba(16,185,129,0.15)]"
@@ -2356,16 +2516,27 @@ export default function App() {
           )}
           <button
             onClick={() => setShowConfig(true)}
-            className="w-8 h-8 lg:w-10 lg:h-10 border-2 border-lo-gold rounded-full bg-lo-gray shadow-[0_0_10px_rgba(200,170,110,0.3)] shrink-0 flex items-center justify-center hover:bg-lo-gold/10 transition-all"
+            className="w-8 h-8 lg:w-9 lg:h-9 border border-lo-gold/60 rounded-full bg-lo-gray shrink-0 flex items-center justify-center hover:bg-lo-gold/10 transition-all"
             title="Configuración Táctica"
           >
-            <Settings className="w-4 h-4 lg:w-5 lg:h-5 text-lo-gold" />
+            <Settings className="w-4 h-4 text-lo-gold" />
           </button>
         </div>
       </nav>
 
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative bg-lo-deep">
-        {showLobby ? (
+        {!showLobby && activeSection !== "SANDBOX" ? (
+          <TeamPrepWorkspace
+            activeSection={activeSection}
+            workspace={teamPrepWorkspace}
+            champions={champions}
+            currentSandboxDraft={draft}
+            sandboxSessionId={sandboxSessionId}
+            onSelectSection={(sec) => setActiveSection(sec)}
+            onUpdateWorkspace={setTeamPrepWorkspace}
+            onLaunchGameInSandbox={handleLaunchSeriesGameInSandbox}
+          />
+        ) : showLobby ? (
           <div className="flex-1 overflow-y-auto p-4 lg:p-12 flex items-center justify-center bg-[#0a0a0c] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-lo-gold/10 via-[#0a0a0c] to-[#050507]">
             <motion.div
               initial={{ opacity: 0, y: 15 }}
@@ -3857,6 +4028,17 @@ export default function App() {
                       </button>
                     </div>
 
+                    {/* Contexto discreto de Team Prep / Serie / Fearless */}
+                    <SandboxPrepStrip
+                      context={sandboxPrepContext}
+                      activeSlotRole={activeSlot?.type === "PICK" ? activeSlot.role : null}
+                      onOpenDraftPrep={() => setActiveSection("DRAFT_PREP")}
+                      onOpenPools={() => setActiveSection("CHAMPION_POOLS")}
+                      onSaveDraftToHistory={handleSaveCurrentDraftToHistory}
+                      onDetachSeries={handleDetachSeriesFromSandbox}
+                      justSavedMessage={justSavedHistoryMsg}
+                    />
+
                     {/* Live Unified Strategic Draft HUD */}
                     {liveBlueStrategicState && liveRedStrategicState && (
                       <StrategicDraftHud
@@ -3876,6 +4058,7 @@ export default function App() {
                         autoRun={Boolean(isPlayerTurn) && !isBuilderMode}
                         forcedTurn={isBuilderMode && activeSlot ? { side: activeSlot.side, type: activeSlot.type } : null}
                         onlyRole={isBuilderMode && activeSlot?.type === "PICK" ? activeSlot.role : null}
+                        teamPrep={decisionTeamPrepContext}
                         onSelectChampion={(c) => setPreviewChamp(c)}
                       />
                     )}
@@ -3962,10 +4145,13 @@ export default function App() {
                             (draft?.redPicks || []).some(
                               (p) => p && p.championId === champ.id,
                             );
+                          const isFearlessLocked =
+                            sandboxPrepContext.fearlessLockedLowerSet.has(champ.id.toLowerCase());
                           const isDisabled =
                             (!isPlayerTurn && !isBuilderMode) ||
                             isBanned ||
-                            isPicked;
+                            isPicked ||
+                            isFearlessLocked;
 
                           const hasGridSynergy =
                             showSynergyOverlay && gridChampSynergies[champ.id];
@@ -3992,6 +4178,15 @@ export default function App() {
                                 />
                               )}
 
+                              {isFearlessLocked && (
+                                <div
+                                  className="absolute top-1 right-1 z-20 bg-amber-500/90 text-black p-0.5 rounded"
+                                  title="Bloqueado por Fearless Draft en esta serie"
+                                >
+                                  <Lock className="w-2.5 h-2.5" />
+                                </div>
+                              )}
+
                               {/* Hover over-layer absolute info click icon */}
                               {!isDisabled && (
                                 <button
@@ -4007,7 +4202,7 @@ export default function App() {
                               )}
 
                               {/* Synergy indicator sparkle badge */}
-                              {hasGridSynergy && (
+                              {hasGridSynergy && !isFearlessLocked && (
                                 <div className="absolute top-1 right-1 z-10 bg-lo-gold text-lo-deep p-0.5 rounded-full shadow-[0_0_8px_#c8aa6e]">
                                   <Sparkles className="w-2.5 h-2.5 animate-pulse" />
                                 </div>
@@ -4887,8 +5082,16 @@ export default function App() {
               champion={selectedCodexChamp}
               allChampions={champions}
               onClose={() => setSelectedCodexChamp(null)}
-              onSelectAsDraft={isBuilderMode ? (c) => handleChampClick(c) : undefined}
-              canDraft={isBuilderMode}
+              onSelectAsDraft={
+                isBuilderMode &&
+                !sandboxPrepContext.fearlessLockedLowerSet.has(selectedCodexChamp.id.toLowerCase())
+                  ? (c) => handleChampClick(c)
+                  : undefined
+              }
+              canDraft={
+                isBuilderMode &&
+                !sandboxPrepContext.fearlessLockedLowerSet.has(selectedCodexChamp.id.toLowerCase())
+              }
             />
           )}
         </AnimatePresence>
@@ -4953,6 +5156,29 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      <SecondaryNavDrawer
+        isOpen={secondaryMenuOpen}
+        onClose={() => setSecondaryMenuOpen(false)}
+        activeSection={activeSection}
+        isLobbyOpen={showLobby}
+        onSelectSection={(sec) => {
+          setShowLobby(false);
+          setActiveSection(sec);
+        }}
+        onOpenDraftLobby={() => {
+          setActiveSection("SANDBOX");
+          setShowLobby(true);
+        }}
+        onOpenMechanicalLab={() => setShowMechanicalLab(true)}
+        onOpenCounterpickLab={() => setShowCounterpickLab(true)}
+        onOpenCompBuilderLab={() => setShowCompBuilderLab(true)}
+        onOpenTacticalProgress={() => setShowTacticalProgressModal(true)}
+        onOpenDraftReplay={() => setShowDraftReplay(true)}
+        canOpenReplay={Boolean(draft && draft.turnIndex > 0)}
+        activeSeriesTitle={sandboxPrepContext.activeSeries?.title}
+        activeOwnTeamName={sandboxPrepContext.ownTeam?.name}
+      />
 
       <style>{`
         .no-scrollbar::-webkit-scrollbar { display: none; }

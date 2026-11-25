@@ -160,7 +160,10 @@ export class DecisionSearch {
     const k = `own|${this.ttKey(node)}|${side}|${type}|${width}`;
     let m = this.movesCache.get(k) as Candidate[] | undefined;
     if (!m) {
-      m = generateCandidates(this.ctx, node, side, type, width, { onlyRoles: this.opts.onlyRoles });
+      m = generateCandidates(this.ctx, node, side, type, width, {
+        onlyRoles: this.opts.onlyRoles,
+        teamPrep: this.opts.teamPrep,
+      });
       this.movesCache.set(k, m);
     }
     return m;
@@ -171,7 +174,7 @@ export class DecisionSearch {
     const k = `riv|${this.ttKey(node)}|${side}|${type}|${b}`;
     let m = this.movesCache.get(k) as RivalModelReply[] | undefined;
     if (!m) {
-      m = modelRivalReplies(this.ctx, node, side, this.persp, type, b);
+      m = modelRivalReplies(this.ctx, node, side, this.persp, type, b, this.opts.teamPrep);
       this.movesCache.set(k, m);
     }
     return m;
@@ -272,6 +275,7 @@ export function* searchSteps(
     onlyRoles: opts.onlyRoles,
     restrictChampions: opts.restrictChampions,
     screenExtra: opts.restrictChampions?.length ? 0 : (opts.screenExtra ?? 0),
+    teamPrep: opts.teamPrep,
   });
   const legalActions = countLegalActions(draft, champs, side, turn.type);
 

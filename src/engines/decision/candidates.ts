@@ -10,6 +10,7 @@
 
 import { DraftState, Role, Side, TurnType } from '../../types';
 import { getRoleViabilityAssessment } from '../../utils/championRoles';
+import type { SandboxDecisionContext } from '../../teamPrep/types';
 import { applyAction } from './draftModel';
 import { norm, openRolesOf, takenSet } from './draftModel';
 import {
@@ -38,6 +39,7 @@ export interface CandidateOptions {
   restrictChampions?: string[];
   /** Cribado de valor inmediato sobre todo el pool viable: añade hasta N candidatos que la shortlist omitió. */
   screenExtra?: number;
+  teamPrep?: SandboxDecisionContext;
 }
 
 /**
@@ -65,6 +67,7 @@ export function generateCandidates(
 ): Candidate[] {
   const taken = takenSet(draft);
   const rival: Side = side === 'BLUE' ? 'RED' : 'BLUE';
+  const tp = opts.teamPrep;
 
   if (type === 'BAN') {
     const tableR = optionTable(ctx, draft, rival);
@@ -72,11 +75,28 @@ export function generateCandidates(
     const base = simulatePotentials(ctx, draft);
     const ids = new Set<string>();
     [...tableR, ...tableS].forEach(e => { if (!taken.has(norm(e.id))) ids.add(e.id); });
+    const rolesR = openRolesOf(draft, rival);
+    if (tp && side === tp.ownSide && tp.hasRivalData) {
+      for (const r of rolesR) {
+        for (const sig of tp.rivalTopCandidatesByRole[r].slice(0, 4)) {
+          if (!taken.has(norm(sig.championId))) ids.add(sig.championId);
+        }
+      }
+    }
     (opts.restrictChampions || []).forEach(id => { if (!taken.has(norm(id))) ids.add(id); });
     const restrict = opts.restrictChampions?.map(norm);
+    const rivalBanBoost = (id: string) => {
+      if (!tp || side !== tp.ownSide || !tp.hasRivalData) return 0;
+      let best = 0;
+      for (const r of rolesR) {
+        const sig = tp.rivalScoutingByRole[r]?.[norm(id)];
+        if (sig && sig.banThreatDelta > best) best = sig.banThreatDelta;
+      }
+      return best;
+    };
     let list: Candidate[] = [...ids].map(id => ({
       action: { kind: 'BAN', side, championId: id } as DecisionAction,
-      pre: banSwing(ctx, draft, side, id, base).swing,
+      pre: banSwing(ctx, draft, side, id, base).swing + rivalBanBoost(id),
     }));
     if (restrict) list = list.filter(c => restrict.includes(norm(c.action.championId)));
     list.sort((a, b) => b.pre - a.pre || structuralPriority(b.action.championId) - structuralPriority(a.action.championId) || a.action.championId.localeCompare(b.action.championId));
@@ -89,17 +109,45 @@ export function generateCandidates(
   if (opts.onlyRoles?.length) roles = roles.filter(r => opts.onlyRoles!.includes(r));
   if (!roles.length) return [];
   const restrict = opts.restrictChampions?.map(norm);
+  const rosterIdx = new Set(ctx.roster.map(c => norm(c.id)));
   const all: Candidate[] = [];
   for (const role of roles) {
     const ids = restrict
       ? ctx.roster.map(c => c.id).filter(id => restrict.includes(norm(id)) && !taken.has(norm(id)))
       : shortlistFor(ctx, draft, side, role, needs, taken);
+    const idSet = new Set(ids.map(norm));
+    if (!restrict && tp && side === tp.ownSide && tp.hasOwnData) {
+      for (const prof of tp.ownTopChampionsByRole[role].slice(0, 4)) {
+        if (prof.experienceBand === 'NO_DATA' || prof.prepDelta <= 0) continue;
+        if (!rosterIdx.has(norm(prof.championId)) || taken.has(norm(prof.championId))) continue;
+        if (!idSet.has(norm(prof.championId))) {
+          ids.push(prof.championId);
+          idSet.add(norm(prof.championId));
+        }
+      }
+    }
+    if (!restrict && tp && side !== tp.ownSide && tp.hasRivalData) {
+      for (const sig of tp.rivalTopCandidatesByRole[role].slice(0, 4)) {
+        if (sig.weightDelta <= 0) continue;
+        if (!rosterIdx.has(norm(sig.championId)) || taken.has(norm(sig.championId))) continue;
+        if (!idSet.has(norm(sig.championId))) {
+          ids.push(sig.championId);
+          idSet.add(norm(sig.championId));
+        }
+      }
+    }
     for (const id of ids) {
       if (getRoleViabilityAssessment(id, role, []).tier === 'NON_VIABLE' && !restrict) continue;
       const flex = contextualFlexValuation(draft, side, id, role).bonus;
+      const prepNudge =
+        tp && side === tp.ownSide
+          ? (tp.ownRoleProfiles[role]?.[norm(id)]?.prepDelta ?? 0) * 0.65
+          : tp && side !== tp.ownSide
+            ? (tp.rivalScoutingByRole[role]?.[norm(id)]?.weightDelta ?? 0) * 0.55
+            : 0;
       all.push({
         action: { kind: 'PICK', side, championId: id, role },
-        pre: quickGain(draft, side, id, role, needs) + flex,
+        pre: quickGain(draft, side, id, role, needs) + flex + prepNudge,
       });
     }
   }

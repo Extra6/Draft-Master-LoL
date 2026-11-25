@@ -5,6 +5,7 @@
 
 export interface Champion {
   id: string;
+  key?: string;
   name: string;
   title: string;
   image: string;
@@ -110,6 +111,8 @@ export interface DraftState {
   turnIndex: number; // Current index in the DRAFT_ORDER
   playerSide: Side;
   banAttributions?: Record<string, DecisionActor>;
+  /** Campeones bloqueados globalmente por Fearless Draft en juegos previos de la serie (no elegibles ni baneables). */
+  fearlessLockedIds?: string[];
 }
 
 export interface DecisionInsight {

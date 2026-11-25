@@ -316,6 +316,7 @@ export function evaluateBanDeterministic(
   (state.redPicks || []).forEach(p => { if (p?.championId) takenNames.add(p.championId.toLowerCase()); });
   (state.blueBans || []).forEach(b => { if (b) takenNames.add(b.toLowerCase()); });
   (state.redBans || []).forEach(b => { if (b) takenNames.add(b.toLowerCase()); });
+  (state.fearlessLockedIds || []).forEach(f => { if (f) takenNames.add(f.toLowerCase()); });
   if (bannedChamp) takenNames.add(bannedChamp.toLowerCase());
 
   const baseScore =
@@ -443,6 +444,7 @@ export function getBuilderRecommendationsDeterministic(
   (state.redPicks || []).forEach(p => { if (p?.championId) takenIds.add(p.championId.toLowerCase()); });
   (state.blueBans || []).forEach(b => { if (b) takenIds.add(b.toLowerCase()); });
   (state.redBans || []).forEach(b => { if (b) takenIds.add(b.toLowerCase()); });
+  (state.fearlessLockedIds || []).forEach(f => { if (f) takenIds.add(f.toLowerCase()); });
 
   const availablePool = effectiveChampions.filter(
     c => !takenIds.has(c.id.toLowerCase()) && !takenIds.has(c.name.toLowerCase())
@@ -919,6 +921,7 @@ export function simulateAiTurnDeterministic(
   (state.redPicks || []).forEach(p => { if (p?.championId) takenIds.add(p.championId.toLowerCase()); });
   (state.blueBans || []).forEach(b => { if (b) takenIds.add(b.toLowerCase()); });
   (state.redBans || []).forEach(b => { if (b) takenIds.add(b.toLowerCase()); });
+  (state.fearlessLockedIds || []).forEach(f => { if (f) takenIds.add(f.toLowerCase()); });
 
   const available = effectiveChampions.filter(
     c => !takenIds.has(c.id.toLowerCase()) && !takenIds.has(c.name.toLowerCase())

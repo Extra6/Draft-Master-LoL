@@ -1,0 +1,571 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Puente limpio entre Team Prep y el Sandbox de Draftmaster.
+ * Mantiene separadas las capas de información:
+ *  1. Capacidad general del campeón (motor propio)
+ *  2. Viabilidad estratégica en el draft (motor propio)
+ *  3. Preferencia / experiencia personal y scouting de Team Prep (este módulo)
+ *  4. Evidencia competitiva pro (capa independiente)
+ *  5. Incertidumbre de información
+ */
+
+import { DraftSlot, DraftState, Role, Side } from '../types';
+import { buildRivalScoutingSignals, buildTeamRoleProfiles } from './poolIntelligence';
+import { ROLES_ORDER, createId } from './storage';
+import {
+  ChampionPoolEntry,
+  MatchParticipant,
+  MatchRecord,
+  MatchRecordKind,
+  MatchTag,
+  MatchVerificationStatus,
+  PoolTier,
+  SandboxDecisionContext,
+  SeriesGamePrep,
+  SeriesPrep,
+  TeamPrepWorkspaceState,
+  TeamProfile,
+} from './types';
+
+export interface RolePoolAdvisory {
+  role: Role;
+  playerName: string | null;
+  riotLinked: boolean;
+  entries: ChampionPoolEntry[];
+  hasUncertainty: boolean;
+  uncertaintyReason?: string;
+}
+
+export interface FearlessLockRecord {
+  championId: string;
+  usedInGame: number;
+  side: Side | 'BOTH';
+}
+
+export interface SandboxTeamPrepContext {
+  ownTeam: TeamProfile | null;
+  rivalTeam: TeamProfile | null;
+  activeSeries: SeriesPrep | null;
+  activeGame: SeriesGamePrep | null;
+  fearlessLocked: FearlessLockRecord[];
+  fearlessLockedSet: Set<string>;
+  fearlessLockedLowerSet: Set<string>;
+  ownRoleAdvisories: RolePoolAdvisory[];
+  rivalRoleAdvisories: RolePoolAdvisory[];
+  evidenceBoundaryNote: string;
+}
+
+const TIER_PRIORITY: Record<PoolTier, number> = {
+  SIGNATURE: 0,
+  COMFORT: 1,
+  FLEX: 2,
+  SITUATIONAL: 3,
+  LEARNING: 4,
+};
+
+function buildRoleAdvisories(team: TeamProfile | null): RolePoolAdvisory[] {
+  return ROLES_ORDER.map((role) => {
+    const players = team
+      ? team.roster.filter((p) => p.position === role).sort((a, b) => Number(b.isStarter) - Number(a.isStarter))
+      : [];
+    const primary = players[0] || null;
+    const entries = players
+      .flatMap((p) => p.pool)
+      .slice()
+      .sort((a, b) => TIER_PRIORITY[a.tier] - TIER_PRIORITY[b.tier]);
+
+    const riotLinked = Boolean(
+      primary?.riotAccount &&
+        (primary.riotAccount.status === 'LINKED' || primary.riotAccount.status === 'CLAIMED') &&
+        primary.riotAccount.puuid
+    );
+    const hasSyncedRiotGames = entries.some((e) => Boolean(e.riotStats && e.riotStats.games > 0));
+    const displayOrRiotName =
+      primary?.displayName?.trim() ||
+      (primary?.riotAccount?.gameName
+        ? `${primary.riotAccount.gameName}${primary.riotAccount.tagLine ? `#${primary.riotAccount.tagLine}` : ''}`
+        : null);
+
+    let uncertaintyReason: string | undefined;
+    if (!team) {
+      uncertaintyReason = 'Sin equipo asignado en Team Prep.';
+    } else if (!primary || !displayOrRiotName) {
+      uncertaintyReason = `Sin jugador registrado para ${role}.`;
+    } else if (entries.length === 0) {
+      uncertaintyReason = `Pool vacío para ${displayOrRiotName}.`;
+    } else if (!riotLinked) {
+      uncertaintyReason = 'Solo registro manual (sin vínculo Riot PUUID).';
+    } else if (!hasSyncedRiotGames) {
+      uncertaintyReason = 'PUUID vinculado sin partidas recientes sincronizadas aún.';
+    }
+
+    return {
+      role,
+      playerName: displayOrRiotName,
+      riotLinked,
+      entries,
+      hasUncertainty: Boolean(uncertaintyReason),
+      uncertaintyReason,
+    };
+  });
+}
+
+export function getFearlessLockedChampions(
+  series: SeriesPrep | null,
+  currentGameNumber: number,
+  matches: MatchRecord[] = []
+): FearlessLockRecord[] {
+  if (!series || series.mode !== 'FEARLESS' || series.bestOf <= 1 || currentGameNumber <= 1) {
+    return [];
+  }
+  const byChamp = new Map<string, FearlessLockRecord>();
+
+  const register = (champId: string, usedInGame: number, side: Side) => {
+    const trimmed = (champId || '').trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    const existing = byChamp.get(key);
+    if (!existing) {
+      byChamp.set(key, { championId: trimmed, usedInGame, side });
+    } else if (existing.side !== side) {
+      existing.side = 'BOTH';
+    }
+  };
+
+  series.games
+    .filter((g) => g.gameNumber < currentGameNumber)
+    .sort((a, b) => a.gameNumber - b.gameNumber)
+    .forEach((g) => {
+      if (g.sandboxSnapshot) {
+        g.sandboxSnapshot.bluePicks.forEach((p) => {
+          if (p.championId) register(p.championId, g.gameNumber, 'BLUE');
+        });
+        g.sandboxSnapshot.redPicks.forEach((p) => {
+          if (p.championId) register(p.championId, g.gameNumber, 'RED');
+        });
+      }
+      if (g.linkedMatchId) {
+        const match = matches.find((m) => m.id === g.linkedMatchId);
+        match?.participants.forEach((pt) => {
+          if (pt.championId) register(pt.championId, g.gameNumber, pt.side);
+        });
+      }
+    });
+
+  return Array.from(byChamp.values());
+}
+
+export function buildSandboxTeamPrepContext(
+  workspace: TeamPrepWorkspaceState
+): SandboxTeamPrepContext {
+  const activeSeries =
+    workspace.series.find((s) => s.id === workspace.activeSeriesId) || null;
+
+  const ownTeamId = activeSeries?.ownTeamId ?? workspace.activeOwnTeamId;
+  const rivalTeamId = activeSeries?.rivalTeamId ?? workspace.activeRivalTeamId;
+
+  const ownTeam = workspace.teams.find((t) => t.id === ownTeamId) || null;
+  const rivalTeam = workspace.teams.find((t) => t.id === rivalTeamId) || null;
+
+  const activeGame =
+    activeSeries?.games.find((g) => g.gameNumber === workspace.activeGameNumber) ||
+    activeSeries?.games[0] ||
+    null;
+
+  const fearlessLocked =
+    activeSeries && activeGame
+      ? getFearlessLockedChampions(activeSeries, activeGame.gameNumber, workspace.matches)
+      : [];
+
+  return {
+    ownTeam,
+    rivalTeam,
+    activeSeries,
+    activeGame,
+    fearlessLocked,
+    fearlessLockedSet: new Set(fearlessLocked.map((f) => f.championId)),
+    fearlessLockedLowerSet: new Set(fearlessLocked.map((f) => f.championId.toLowerCase())),
+    ownRoleAdvisories: buildRoleAdvisories(ownTeam),
+    rivalRoleAdvisories: buildRoleAdvisories(rivalTeam),
+    evidenceBoundaryNote:
+      'Preferencia personal y scouting local (separado de capacidad general del campeón y estadística pro).',
+  };
+}
+
+export function buildSandboxDecisionContext(
+  workspace: TeamPrepWorkspaceState,
+  draft?: DraftState | null,
+  nowMs?: number
+): SandboxDecisionContext | undefined {
+  const ctx = buildSandboxTeamPrepContext(workspace);
+  const { ownTeam, rivalTeam, activeSeries, activeGame, fearlessLocked } = ctx;
+
+  if (!ownTeam && !rivalTeam && !activeSeries) return undefined;
+
+  const ownSide: Side = draft?.playerSide || activeGame?.ourSide || 'BLUE';
+  const ownBuilt = buildTeamRoleProfiles(ownTeam, workspace.matches, nowMs);
+  const rivalBuilt = buildRivalScoutingSignals(rivalTeam, workspace.matches, nowMs);
+
+  const hasOwnData = ROLES_ORDER.some((r) => ownBuilt.topByRole[r].length > 0);
+  const hasRivalData = ROLES_ORDER.some((r) => rivalBuilt.topByRole[r].length > 0);
+
+  const fearlessLockedIds = Array.from(
+    new Set([
+      ...fearlessLocked.map((f) => f.championId),
+      ...((draft?.fearlessLockedIds || []).filter(Boolean)),
+    ])
+  );
+
+  const signature = JSON.stringify({
+    ownSide,
+    ownTeamId: ownTeam?.id || null,
+    ownUpdated: ownTeam?.updatedAt || null,
+    rivalTeamId: rivalTeam?.id || null,
+    rivalUpdated: rivalTeam?.updatedAt || null,
+    seriesId: activeSeries?.id || null,
+    gameNumber: activeGame?.gameNumber || null,
+    mode: activeSeries?.mode || null,
+    fearlessLockedIds: [...fearlessLockedIds].sort(),
+    playedMatchesCount: workspace.matches.filter((m) => m.recordKind === 'PLAYED_MATCH').length,
+  });
+
+  return {
+    ownSide,
+    ownTeamName: ownTeam?.name || null,
+    rivalTeamName: rivalTeam?.name || null,
+    seriesTitle: activeSeries?.title || null,
+    gameNumber: activeGame?.gameNumber || null,
+    mode: activeSeries?.mode || null,
+    fearlessLockedIds,
+    hasOwnData,
+    hasRivalData,
+    ownPlayersKnownCount: ownBuilt.playersKnownCount,
+    rivalPlayersKnownCount: rivalBuilt.playersKnownCount,
+    rivalLineupUncertainty: rivalBuilt.lineupUncertainty,
+    rivalUncertaintyNotes: rivalBuilt.uncertaintyNotes,
+    ownRoleProfiles: ownBuilt.byRole,
+    ownTopChampionsByRole: ownBuilt.topByRole,
+    rivalScoutingByRole: rivalBuilt.byRole,
+    rivalTopCandidatesByRole: rivalBuilt.topByRole,
+    signature,
+  };
+}
+
+export function createEmptyDraftForSide(ourSide: Side = 'BLUE'): DraftState {
+  return {
+    bluePicks: ROLES_ORDER.map((role) => ({
+      championId: null,
+      role,
+      isAssigned: false,
+    })),
+    redPicks: ROLES_ORDER.map((role) => ({
+      championId: null,
+      role,
+      isAssigned: false,
+    })),
+    blueBans: ['', '', '', '', ''],
+    redBans: ['', '', '', '', ''],
+    turnIndex: 0,
+    playerSide: ourSide,
+  };
+}
+
+export function seriesGameToDraftState(
+  game: SeriesGamePrep,
+  fearlessLockedIds: string[] = []
+): DraftState {
+  if (game.sandboxSnapshot) {
+    const padBans = (bans: string[]) => {
+      const next = [...(bans || [])].slice(0, 5);
+      while (next.length < 5) next.push('');
+      return next;
+    };
+    const normalizePicks = (slots: DraftSlot[]): DraftSlot[] =>
+      ROLES_ORDER.map((role) => {
+        const match = slots.find((s) => s.role === role);
+        return match
+          ? { ...match, role }
+          : { championId: null, role, isAssigned: false };
+      });
+    return {
+      bluePicks: normalizePicks(game.sandboxSnapshot.bluePicks),
+      redPicks: normalizePicks(game.sandboxSnapshot.redPicks),
+      blueBans: padBans(game.sandboxSnapshot.blueBans),
+      redBans: padBans(game.sandboxSnapshot.redBans),
+      turnIndex: 0,
+      playerSide: game.ourSide,
+      ...(fearlessLockedIds.length ? { fearlessLockedIds } : {}),
+    };
+  }
+
+  const base = createEmptyDraftForSide(game.ourSide);
+  const lockedLower = new Set(fearlessLockedIds.map((id) => id.toLowerCase()));
+  const padFromPlanned = (planned: string[]) => {
+    const out = ['', '', '', '', ''];
+    planned
+      .filter((id) => id && !lockedLower.has(id.toLowerCase()))
+      .slice(0, 5)
+      .forEach((id, idx) => {
+        out[idx] = id;
+      });
+    return out;
+  };
+  base.blueBans = padFromPlanned(game.plannedBansBlue);
+  base.redBans = padFromPlanned(game.plannedBansRed);
+  if (fearlessLockedIds.length) {
+    base.fearlessLockedIds = [...fearlessLockedIds];
+  }
+  return base;
+}
+
+export function syncDraftSnapshotToWorkspace(
+  workspace: TeamPrepWorkspaceState,
+  draft: DraftState
+): TeamPrepWorkspaceState {
+  if (!workspace.activeSeriesId) return workspace;
+  const seriesIdx = workspace.series.findIndex((s) => s.id === workspace.activeSeriesId);
+  if (seriesIdx < 0) return workspace;
+  const targetSeries = workspace.series[seriesIdx];
+  const gameIdx = targetSeries.games.findIndex((g) => g.gameNumber === workspace.activeGameNumber);
+  if (gameIdx < 0) return workspace;
+  const game = targetSeries.games[gameIdx];
+
+  const nextSnapshot = {
+    bluePicks: draft.bluePicks.map((p) => ({ ...p })),
+    redPicks: draft.redPicks.map((p) => ({ ...p })),
+    blueBans: draft.blueBans.filter(Boolean),
+    redBans: draft.redBans.filter(Boolean),
+  };
+
+  const prevSig = game.sandboxSnapshot ? JSON.stringify(game.sandboxSnapshot) : '';
+  const nextSig = JSON.stringify(nextSnapshot);
+  if (prevSig === nextSig && game.ourSide === draft.playerSide) {
+    return workspace;
+  }
+
+  const nextGames = targetSeries.games.map((g, idx) =>
+    idx === gameIdx
+      ? {
+          ...g,
+          ourSide: draft.playerSide,
+          sandboxSnapshot: nextSnapshot,
+        }
+      : g
+  );
+  const nextSeries = workspace.series.map((s, idx) =>
+    idx === seriesIdx
+      ? {
+          ...s,
+          games: nextGames,
+          updatedAt: new Date().toISOString(),
+        }
+      : s
+  );
+
+  return {
+    ...workspace,
+    series: nextSeries,
+  };
+}
+
+export function buildDraftSignature(draft: DraftState): string {
+  const normList = (arr: (string | null | undefined)[]) =>
+    arr.filter(Boolean).map((x) => x!.trim().toLowerCase());
+  const normPicks = (slots: DraftSlot[]) =>
+    slots
+      .filter((s) => Boolean(s.championId))
+      .map((s) => `${s.role || '?'}:${s.championId!.trim().toLowerCase()}`)
+      .sort()
+      .join(',');
+  return [
+    `side:${draft.playerSide}`,
+    `bp:${normPicks(draft.bluePicks)}`,
+    `rp:${normPicks(draft.redPicks)}`,
+    `bb:${normList(draft.blueBans).join(',')}`,
+    `rb:${normList(draft.redBans).join(',')}`,
+  ].join('|');
+}
+
+export function draftStateToMatchRecord(
+  draft: DraftState,
+  opts: {
+    ownTeam: TeamProfile | null;
+    rivalTeam: TeamProfile | null;
+    series: SeriesPrep | null;
+    gameNumber?: number | null;
+    result?: MatchRecord['result'];
+    tag?: MatchTag;
+    notes?: string;
+    durationSec?: number | null;
+    sandboxSessionId?: string | null;
+    recordKind?: MatchRecordKind;
+    verificationStatus?: MatchVerificationStatus;
+    existingId?: string;
+  }
+): MatchRecord {
+  const ownSide = draft.playerSide;
+  const blueTeamName =
+    ownSide === 'BLUE'
+      ? opts.ownTeam?.name || 'Equipo Azul'
+      : opts.rivalTeam?.name || 'Equipo Azul';
+  const redTeamName =
+    ownSide === 'RED'
+      ? opts.ownTeam?.name || 'Equipo Rojo'
+      : opts.rivalTeam?.name || 'Equipo Rojo';
+
+  const resolvePlayerName = (side: Side, role: Role): string => {
+    const team = side === ownSide ? opts.ownTeam : opts.rivalTeam;
+    const starter = team?.roster.find((p) => p.position === role && p.isStarter);
+    return starter?.displayName?.trim() || `${side === 'BLUE' ? 'Azul' : 'Rojo'} ${role}`;
+  };
+
+  const participants: MatchParticipant[] = [];
+  draft.bluePicks.forEach((slot) => {
+    if (slot.championId && slot.role) {
+      participants.push({
+        side: 'BLUE',
+        role: slot.role,
+        playerName: resolvePlayerName('BLUE', slot.role),
+        championId: slot.championId,
+        kills: null,
+        deaths: null,
+        assists: null,
+      });
+    }
+  });
+  draft.redPicks.forEach((slot) => {
+    if (slot.championId && slot.role) {
+      participants.push({
+        side: 'RED',
+        role: slot.role,
+        playerName: resolvePlayerName('RED', slot.role),
+        championId: slot.championId,
+        kills: null,
+        deaths: null,
+        assists: null,
+      });
+    }
+  });
+
+  const resolvedResult = opts.result || 'UNKNOWN';
+  const recordKind: MatchRecordKind =
+    opts.recordKind || (resolvedResult === 'UNKNOWN' ? 'SAVED_DRAFT' : 'PLAYED_MATCH');
+  const verificationStatus: MatchVerificationStatus =
+    opts.verificationStatus ||
+    (recordKind === 'SAVED_DRAFT'
+      ? 'DRAFT_ONLY'
+      : opts.durationSec && participants.length >= 6
+        ? 'VERIFIED_STATS'
+        : 'PARTIAL_DATA');
+
+  return {
+    id: opts.existingId || createId('match_sbx'),
+    date: new Date().toISOString().slice(0, 10),
+    tag: opts.tag || 'Scrim',
+    source: 'SANDBOX_DRAFT',
+    recordKind,
+    verificationStatus,
+    result: resolvedResult,
+    blueTeamName,
+    redTeamName,
+    ownSide,
+    durationSec: opts.durationSec ?? null,
+    participants,
+    blueBans: draft.blueBans.filter(Boolean),
+    redBans: draft.redBans.filter(Boolean),
+    seriesId: opts.series?.id ?? null,
+    gameNumber: opts.gameNumber ?? null,
+    sandboxSessionId: opts.sandboxSessionId ?? null,
+    draftSignature: buildDraftSignature(draft),
+    updatedAt: new Date().toISOString(),
+    notes: opts.notes?.trim() || undefined,
+    roflMeta: null,
+  };
+}
+
+export function upsertSandboxDraftToHistory(
+  workspace: TeamPrepWorkspaceState,
+  draft: DraftState,
+  opts: {
+    sandboxSessionId: string;
+    tag?: MatchTag;
+    notes?: string;
+  }
+): { workspace: TeamPrepWorkspaceState; record: MatchRecord; updatedExisting: boolean } {
+  const ctx = buildSandboxTeamPrepContext(workspace);
+  const sig = buildDraftSignature(draft);
+
+  const existing = workspace.matches.find((m) => {
+    if (m.recordKind !== 'SAVED_DRAFT') return false;
+    if (opts.sandboxSessionId && m.sandboxSessionId === opts.sandboxSessionId) return true;
+    if (ctx.activeSeries && ctx.activeGame) {
+      return (
+        m.seriesId === ctx.activeSeries.id &&
+        m.gameNumber === ctx.activeGame.gameNumber
+      );
+    }
+    return m.draftSignature === sig;
+  });
+
+  const record = draftStateToMatchRecord(draft, {
+    ownTeam: ctx.ownTeam,
+    rivalTeam: ctx.rivalTeam,
+    series: ctx.activeSeries,
+    gameNumber: ctx.activeGame?.gameNumber ?? null,
+    tag: opts.tag || existing?.tag || 'Scrim',
+    result: 'UNKNOWN',
+    notes: opts.notes ?? existing?.notes,
+    sandboxSessionId: opts.sandboxSessionId,
+    recordKind: 'SAVED_DRAFT',
+    verificationStatus: 'DRAFT_ONLY',
+    existingId: existing?.id,
+  });
+
+  const nextMatches = existing
+    ? workspace.matches.map((m) => (m.id === existing.id ? record : m))
+    : [record, ...workspace.matches];
+
+  return {
+    workspace: {
+      ...workspace,
+      matches: nextMatches,
+    },
+    record,
+    updatedExisting: Boolean(existing),
+  };
+}
+
+export function promoteSavedDraftToPlayedMatch(
+  workspace: TeamPrepWorkspaceState,
+  matchId: string,
+  opts: {
+    result: 'WIN' | 'LOSS';
+    tag?: MatchTag;
+    durationSec?: number | null;
+    notes?: string;
+  }
+): TeamPrepWorkspaceState {
+  const nextMatches = workspace.matches.map((m) => {
+    if (m.id !== matchId) return m;
+    const durationSec = opts.durationSec ?? m.durationSec ?? null;
+    const verificationStatus: MatchVerificationStatus =
+      durationSec && m.participants.length >= 6 ? 'VERIFIED_STATS' : 'PARTIAL_DATA';
+    return {
+      ...m,
+      recordKind: 'PLAYED_MATCH' as const,
+      verificationStatus,
+      result: opts.result,
+      tag: opts.tag || m.tag,
+      durationSec,
+      notes: opts.notes !== undefined ? opts.notes : m.notes,
+      updatedAt: new Date().toISOString(),
+    };
+  });
+
+  return {
+    ...workspace,
+    matches: nextMatches,
+  };
+}

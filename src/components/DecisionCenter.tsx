@@ -20,6 +20,7 @@ import {
   recommendDecisionAsync,
   buildTacticalView,
 } from '../engines/decision';
+import type { SandboxDecisionContext } from '../teamPrep/types';
 
 interface Props {
   draft: DraftState;
@@ -31,6 +32,8 @@ interface Props {
   autoRun: boolean;
   /** Sandbox sin espacio activo: no hay decisión que calcular, solo lectura del tablero. */
   idle?: boolean;
+  /** Contexto causal opcional proveniente de Team Prep (pools, scouting rival y Fearless). */
+  teamPrep?: SandboxDecisionContext;
   onSelectChampion?: (champ: Champion) => void;
 }
 
@@ -53,7 +56,7 @@ const TIMING_LABEL: Record<string, { text: string; cls: string }> = {
 
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
 
-export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole, autoRun, idle, onSelectChampion }: Props) {
+export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole, autoRun, idle, teamPrep, onSelectChampion }: Props) {
   const [preset, setPreset] = useState<SearchPresetId>('EQUILIBRADO');
   const [report, setReport] = useState<DecisionReport | null>(null);
   const [running, setRunning] = useState(false);
@@ -68,10 +71,12 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
     draft.redPicks.map(p => [p.championId, p.role, p.isAssigned]),
     draft.blueBans,
     draft.redBans,
+    draft.fearlessLockedIds,
     draft.turnIndex,
     forcedTurn,
     onlyRole,
     preset,
+    teamPrep?.signature || null,
   ]);
 
   const run = async () => {
@@ -84,6 +89,7 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
         preset,
         forcedTurn: forcedTurn || undefined,
         onlyRoles: onlyRole ? [onlyRole] : undefined,
+        teamPrep,
         onProgress: p => token.current === my && setProgress(`Profundidad ${p.depth}/${p.total}…`),
       });
       if (token.current === my) setReport(rep);
@@ -123,6 +129,7 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
         preset: 'RAPIDO',
         forcedTurn: forcedTurn || undefined,
         onlyRoles: onlyRole ? [onlyRole] : undefined,
+        teamPrep,
       })
     );
   };
@@ -241,6 +248,21 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
             </div>
 
             {view.banNote && <p className="text-[11px] text-amber-300/95">{view.banNote}</p>}
+
+            {view.teamPrepNote && (
+              <p className="text-[11px] text-cyan-200/90 leading-snug" data-testid="decision-team-prep-note">
+                {view.teamPrepNote}
+              </p>
+            )}
+
+            {teamPrep && (teamPrep.fearlessLockedIds.length > 0 || teamPrep.rivalUncertaintyNotes.length > 0) && (
+              <p className="text-[10.5px] font-mono text-lo-silver/85 leading-snug">
+                {teamPrep.fearlessLockedIds.length > 0
+                  ? `Fearless activo: ${teamPrep.fearlessLockedIds.length} bloqueado(s) fuera de evaluación. `
+                  : ''}
+                {teamPrep.rivalUncertaintyNotes[0] || ''}
+              </p>
+            )}
 
             {view.reasons.length > 0 && (
               <div>

@@ -1,0 +1,597 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Draft Prep:
+ *  - Preparación de series (Bo1 / Bo3 / Bo5) con modo Standard o Fearless Draft
+ *  - Seguimiento acumulativo de campeones bloqueados por Fearless en la serie
+ *  - Comparativa rápida de pools propios y rivales, bans objetivo y notas
+ *  - Puente directo "Enviar al Sandbox" y captura del estado actual del Sandbox
+ */
+
+import React, { useMemo, useState } from 'react';
+import { ClipboardList, Lock, Play, Plus, Save, Trash2 } from 'lucide-react';
+import { Champion, DraftState, Side } from '../../types';
+import { getChampIconUrl } from '../../services/lolService';
+import { getFearlessLockedChampions } from '../../teamPrep/sandboxBridge';
+import { createId, ROLES_ORDER } from '../../teamPrep/storage';
+import {
+  SeriesDraftMode,
+  SeriesGamePrep,
+  SeriesPrep,
+  TeamPrepWorkspaceState,
+} from '../../teamPrep/types';
+
+interface DraftPrepViewProps {
+  workspace: TeamPrepWorkspaceState;
+  champions: Champion[];
+  currentSandboxDraft: DraftState | null;
+  onUpdateWorkspace: (updater: (prev: TeamPrepWorkspaceState) => TeamPrepWorkspaceState) => void;
+  onLaunchGameInSandbox: (series: SeriesPrep, gameNumber: number) => void;
+}
+
+function buildGames(bestOf: 1 | 3 | 5, existing: SeriesGamePrep[] = []): SeriesGamePrep[] {
+  const games: SeriesGamePrep[] = [];
+  for (let i = 1; i <= bestOf; i++) {
+    const prev = existing.find((g) => g.gameNumber === i);
+    games.push(
+      prev || {
+        id: createId(`game_${i}`),
+        gameNumber: i,
+        ourSide: i % 2 === 1 ? 'BLUE' : 'RED',
+        plannedBansBlue: [],
+        plannedBansRed: [],
+        targetEnemyChampions: [],
+        keyMatchupNotes: '',
+        sandboxSnapshot: null,
+        linkedMatchId: null,
+      }
+    );
+  }
+  return games;
+}
+
+export default function DraftPrepView({
+  workspace,
+  champions,
+  currentSandboxDraft,
+  onUpdateWorkspace,
+  onLaunchGameInSandbox,
+}: DraftPrepViewProps) {
+  const [title, setTitle] = useState('');
+  const [bestOf, setBestOf] = useState<1 | 3 | 5>(3);
+  const [mode, setMode] = useState<SeriesDraftMode>('FEARLESS');
+  const [ownTeamId, setOwnTeamId] = useState<string>(
+    workspace.activeOwnTeamId || workspace.teams.find((t) => t.sideType === 'OWN')?.id || ''
+  );
+  const [rivalTeamId, setRivalTeamId] = useState<string>(
+    workspace.activeRivalTeamId || workspace.teams.find((t) => t.sideType === 'RIVAL')?.id || ''
+  );
+  const [banSearch, setBanSearch] = useState('');
+  const [banTarget, setBanTarget] = useState<'BLUE' | 'RED' | 'TARGET'>('RED');
+
+  const activeSeries =
+    workspace.series.find((s) => s.id === workspace.activeSeriesId) || workspace.series[0] || null;
+  const activeGame =
+    activeSeries?.games.find((g) => g.gameNumber === workspace.activeGameNumber) ||
+    activeSeries?.games[0] ||
+    null;
+
+  const ownTeam = workspace.teams.find((t) => t.id === (activeSeries?.ownTeamId || ownTeamId)) || null;
+  const rivalTeam = workspace.teams.find((t) => t.id === (activeSeries?.rivalTeamId || rivalTeamId)) || null;
+
+  const fearlessLocked = useMemo(
+    () =>
+      activeSeries && activeGame
+        ? getFearlessLockedChampions(activeSeries, activeGame.gameNumber, workspace.matches)
+        : [],
+    [activeSeries, activeGame, workspace.matches]
+  );
+
+  const champNameOf = (id: string) =>
+    champions.find((c) => c.id.toLowerCase() === id.toLowerCase())?.name || id;
+
+  const champMatches = useMemo(() => {
+    const q = banSearch.trim().toLowerCase();
+    if (q.length < 2) return [];
+    return champions.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 8);
+  }, [champions, banSearch]);
+
+  const handleCreateSeries = (e: React.FormEvent) => {
+    e.preventDefault();
+    const own = workspace.teams.find((t) => t.id === ownTeamId);
+    const rival = workspace.teams.find((t) => t.id === rivalTeamId);
+    const seriesTitle =
+      title.trim() ||
+      `${own?.tag || 'OWN'} vs ${rival?.tag || 'RIVAL'} (${mode === 'FEARLESS' ? 'Fearless' : 'Standard'})`;
+    const created: SeriesPrep = {
+      id: createId('series'),
+      title: seriesTitle,
+      ownTeamId,
+      rivalTeamId,
+      bestOf,
+      mode,
+      scoutingSummary: '',
+      games: buildGames(bestOf),
+      updatedAt: new Date().toISOString(),
+    };
+
+    onUpdateWorkspace((prev) => ({
+      ...prev,
+      activeSeriesId: created.id,
+      activeGameNumber: 1,
+      activeOwnTeamId: ownTeamId || prev.activeOwnTeamId,
+      activeRivalTeamId: rivalTeamId || prev.activeRivalTeamId,
+      series: [created, ...prev.series],
+    }));
+    setTitle('');
+  };
+
+  const updateActiveSeries = (fn: (s: SeriesPrep) => SeriesPrep) => {
+    if (!activeSeries) return;
+    onUpdateWorkspace((prev) => ({
+      ...prev,
+      series: prev.series.map((s) =>
+        s.id === activeSeries.id ? { ...fn(s), updatedAt: new Date().toISOString() } : s
+      ),
+    }));
+  };
+
+  const updateActiveGame = (fn: (g: SeriesGamePrep) => SeriesGamePrep) => {
+    if (!activeGame) return;
+    updateActiveSeries((s) => ({
+      ...s,
+      games: s.games.map((g) => (g.gameNumber === activeGame.gameNumber ? fn(g) : g)),
+    }));
+  };
+
+  const addChampToGameList = (champId: string) => {
+    if (!activeGame) return;
+    updateActiveGame((g) => {
+      if (banTarget === 'BLUE') {
+        return {
+          ...g,
+          plannedBansBlue: Array.from(new Set([...g.plannedBansBlue, champId])).slice(0, 5),
+        };
+      }
+      if (banTarget === 'RED') {
+        return {
+          ...g,
+          plannedBansRed: Array.from(new Set([...g.plannedBansRed, champId])).slice(0, 5),
+        };
+      }
+      return {
+        ...g,
+        targetEnemyChampions: Array.from(new Set([...g.targetEnemyChampions, champId])),
+      };
+    });
+    setBanSearch('');
+  };
+
+  const captureSandboxIntoGame = () => {
+    if (!currentSandboxDraft || !activeGame) return;
+    updateActiveGame((g) => ({
+      ...g,
+      ourSide: currentSandboxDraft.playerSide,
+      sandboxSnapshot: {
+        bluePicks: currentSandboxDraft.bluePicks,
+        redPicks: currentSandboxDraft.redPicks,
+        blueBans: currentSandboxDraft.blueBans.filter(Boolean),
+        redBans: currentSandboxDraft.redBans.filter(Boolean),
+      },
+    }));
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Lista de series + creación */}
+        <div className="lg:col-span-4 space-y-4">
+          <form
+            onSubmit={handleCreateSeries}
+            className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3 text-xs"
+          >
+            <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
+              <Plus className="w-3.5 h-3.5" />
+              Nueva preparación de serie
+            </h3>
+            <input
+              type="text"
+              placeholder="Nombre de la serie (ej. Semifinal vs KR)"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={ownTeamId}
+                onChange={(e) => setOwnTeamId(e.target.value)}
+                className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
+              >
+                <option value="">Equipo propio...</option>
+                {workspace.teams
+                  .filter((t) => t.sideType === 'OWN')
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      [{t.tag}] {t.name}
+                    </option>
+                  ))}
+              </select>
+              <select
+                value={rivalTeamId}
+                onChange={(e) => setRivalTeamId(e.target.value)}
+                className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
+              >
+                <option value="">Equipo rival...</option>
+                {workspace.teams
+                  .filter((t) => t.sideType === 'RIVAL')
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      [{t.tag}] {t.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={bestOf}
+                onChange={(e) => setBestOf(Number(e.target.value) as 1 | 3 | 5)}
+                className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
+              >
+                <option value={1}>Bo1</option>
+                <option value={3}>Bo3</option>
+                <option value={5}>Bo5</option>
+              </select>
+              <select
+                value={mode}
+                onChange={(e) => setMode(e.target.value as SeriesDraftMode)}
+                className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
+              >
+                <option value="FEARLESS">Fearless Draft</option>
+                <option value="STANDARD">Standard Draft</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2 rounded bg-lo-gold text-lo-deep font-bold uppercase tracking-wider text-[11px] hover:bg-white transition-colors cursor-pointer"
+            >
+              Crear serie
+            </button>
+          </form>
+
+          <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-lo-silver">
+              Series guardadas ({workspace.series.length})
+            </h3>
+            {workspace.series.length === 0 ? (
+              <p className="text-xs text-lo-silver/70">
+                Todavía no hay series creadas. Creá una para preparar escenarios y activar Fearless Draft.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {workspace.series.map((s) => {
+                  const active = activeSeries?.id === s.id;
+                  return (
+                    <div
+                      key={s.id}
+                      className={`p-2.5 rounded border flex items-center justify-between gap-2 text-xs ${
+                        active
+                          ? 'border-lo-gold/50 bg-lo-gold/10'
+                          : 'border-white/10 bg-black/20'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateWorkspace((prev) => ({
+                            ...prev,
+                            activeSeriesId: s.id,
+                            activeGameNumber: 1,
+                            activeOwnTeamId: s.ownTeamId || prev.activeOwnTeamId,
+                            activeRivalTeamId: s.rivalTeamId || prev.activeRivalTeamId,
+                          }))
+                        }
+                        className="flex-1 text-left min-w-0 cursor-pointer"
+                      >
+                        <div className="font-semibold text-lo-beige truncate">{s.title}</div>
+                        <div className="text-[10px] font-mono text-lo-silver">
+                          Bo{s.bestOf} · {s.mode}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateWorkspace((prev) => ({
+                            ...prev,
+                            series: prev.series.filter((x) => x.id !== s.id),
+                            activeSeriesId:
+                              prev.activeSeriesId === s.id ? null : prev.activeSeriesId,
+                          }))
+                        }
+                        className="p-1 text-lo-silver hover:text-lo-red cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Workspace de la serie activa */}
+        <div className="lg:col-span-8 space-y-5">
+          {activeSeries && activeGame ? (
+            <>
+              <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <ClipboardList className="w-4 h-4 text-lo-gold" />
+                      <h3 className="text-sm font-bold text-lo-beige">{activeSeries.title}</h3>
+                    </div>
+                    <div className="text-[11px] font-mono text-lo-silver mt-0.5">
+                      {ownTeam?.name || 'Equipo propio'} vs {rivalTeam?.name || 'Rival sin asignar'} · Bo{activeSeries.bestOf}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={activeSeries.mode}
+                      onChange={(e) =>
+                        updateActiveSeries((s) => ({
+                          ...s,
+                          mode: e.target.value as SeriesDraftMode,
+                        }))
+                      }
+                      className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-xs font-mono text-lo-gold"
+                    >
+                      <option value="FEARLESS">Fearless Draft</option>
+                      <option value="STANDARD">Standard Draft</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => onLaunchGameInSandbox(activeSeries, activeGame.gameNumber)}
+                      className="px-3.5 py-1.5 rounded bg-lo-gold text-lo-deep text-xs font-bold uppercase tracking-wider hover:bg-white transition-colors flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      Abrir Juego {activeGame.gameNumber} en Sandbox
+                    </button>
+                  </div>
+                </div>
+
+                {/* Tabs Juego 1..N */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    {activeSeries.games.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateWorkspace((prev) => ({
+                            ...prev,
+                            activeGameNumber: g.gameNumber,
+                          }))
+                        }
+                        className={`px-3 py-1.5 rounded border text-xs font-mono cursor-pointer ${
+                          activeGame.gameNumber === g.gameNumber
+                            ? 'border-lo-gold/60 bg-lo-gold/15 text-lo-gold'
+                            : 'border-white/10 text-lo-silver hover:text-white'
+                        }`}
+                      >
+                        Juego {g.gameNumber} ({g.ourSide === 'BLUE' ? 'Azul' : 'Rojo'})
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="text-lo-silver">Nuestro lado:</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateActiveGame((g) => ({
+                          ...g,
+                          ourSide: g.ourSide === 'BLUE' ? 'RED' : 'BLUE',
+                        }))
+                      }
+                      className={`px-2.5 py-1 rounded border font-mono text-[11px] cursor-pointer ${
+                        activeGame.ourSide === 'BLUE'
+                          ? 'border-lo-blue/50 text-lo-blue bg-lo-blue/10'
+                          : 'border-lo-red/50 text-lo-red bg-lo-red/10'
+                      }`}
+                    >
+                      {activeGame.ourSide === 'BLUE' ? 'BLUE (B1)' : 'RED (R5)'}
+                    </button>
+                    {currentSandboxDraft && (
+                      <button
+                        type="button"
+                        onClick={captureSandboxIntoGame}
+                        className="px-2.5 py-1 rounded border border-white/15 text-lo-beige hover:border-lo-gold text-[11px] flex items-center gap-1 cursor-pointer"
+                      >
+                        <Save className="w-3 h-3" />
+                        Capturar tablero actual
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Tracker Fearless Draft */}
+                {activeSeries.mode === 'FEARLESS' && (
+                  <div className="p-3 rounded border border-amber-500/30 bg-amber-500/5 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-amber-200 flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5" />
+                        Fearless Draft — Campeones bloqueados para Juego {activeGame.gameNumber}
+                      </span>
+                      <span className="font-mono text-[11px] text-amber-300 tabular-nums">
+                        {fearlessLocked.length} bloqueados
+                      </span>
+                    </div>
+                    {fearlessLocked.length === 0 ? (
+                      <p className="text-[11px] text-lo-silver">
+                        Sin bloqueos previos aún. Capturá o vinculá los picks de juegos anteriores para bloquearlos automáticamente en este juego y en el Sandbox.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {fearlessLocked.map((f) => (
+                          <span
+                            key={f.championId}
+                            className="px-2 py-0.5 rounded border border-amber-400/30 bg-black/30 text-[11px] font-mono text-amber-200 flex items-center gap-1.5"
+                          >
+                            <img
+                              src={getChampIconUrl(f.championId)}
+                              alt={champNameOf(f.championId)}
+                              className="w-4 h-4 rounded-sm"
+                            />
+                            {champNameOf(f.championId)} · J{f.usedInGame}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Planificador de bans / prioridades */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <div className="p-3 rounded border border-white/10 bg-black/25 space-y-2">
+                    <div className="font-semibold text-lo-beige">
+                      Plan de bans y campeones objetivo
+                    </div>
+                    <div className="flex gap-1.5">
+                      {(
+                        [
+                          { id: 'RED', label: 'Ban vs Rojo' },
+                          { id: 'BLUE', label: 'Ban vs Azul' },
+                          { id: 'TARGET', label: 'Foco rival' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setBanTarget(opt.id)}
+                          className={`px-2 py-1 rounded border text-[10px] font-mono cursor-pointer ${
+                            banTarget === opt.id
+                              ? 'border-lo-gold text-lo-gold bg-lo-gold/10'
+                              : 'border-white/10 text-lo-silver'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        placeholder="Buscar campeón para agregar al plan..."
+                        value={banSearch}
+                        onChange={(e) => setBanSearch(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
+                      />
+                      {champMatches.length > 0 && (
+                        <div className="absolute z-20 mt-1 w-full bg-lo-deep border border-white/20 rounded shadow-xl max-h-40 overflow-y-auto">
+                          {champMatches.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => addChampToGameList(c.id)}
+                              className="w-full px-2.5 py-1.5 text-left text-xs hover:bg-white/10 flex items-center gap-2 cursor-pointer"
+                            >
+                              <img src={getChampIconUrl(c.id)} alt={c.name} className="w-5 h-5 rounded" />
+                              {c.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5 pt-1 text-[11px]">
+                      <div>
+                        <span className="font-mono text-lo-blue">Bans Azul: </span>
+                        {activeGame.plannedBansBlue.length > 0
+                          ? activeGame.plannedBansBlue.map(champNameOf).join(', ')
+                          : 'Ninguno'}
+                      </div>
+                      <div>
+                        <span className="font-mono text-lo-red">Bans Rojo: </span>
+                        {activeGame.plannedBansRed.length > 0
+                          ? activeGame.plannedBansRed.map(champNameOf).join(', ')
+                          : 'Ninguno'}
+                      </div>
+                      <div>
+                        <span className="font-mono text-lo-gold">Foco rival: </span>
+                        {activeGame.targetEnemyChampions.length > 0
+                          ? activeGame.targetEnemyChampions.map(champNameOf).join(', ')
+                          : 'Ninguno'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded border border-white/10 bg-black/25 space-y-2">
+                    <div className="font-semibold text-lo-beige">Notas tácticas del juego</div>
+                    <textarea
+                      rows={5}
+                      placeholder="Condiciones de victoria previstas, swaps, prio bot/jg, respuestas B1/R5..."
+                      value={activeGame.keyMatchupNotes}
+                      onChange={(e) =>
+                        updateActiveGame((g) => ({ ...g, keyMatchupNotes: e.target.value }))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-xs text-lo-beige"
+                    />
+                    {activeGame.sandboxSnapshot && (
+                      <div className="text-[11px] font-mono text-emerald-300">
+                        Snapshot guardado:{' '}
+                        {activeGame.sandboxSnapshot.bluePicks.filter((p) => p.championId).length} Azul /{' '}
+                        {activeGame.sandboxSnapshot.redPicks.filter((p) => p.championId).length} Rojo
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Resumen rápido de pools propio vs rival */}
+              <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
+                  Pools por rol para esta serie (scouting personal)
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5 text-xs">
+                  {ROLES_ORDER.map((role) => {
+                    const ownP = ownTeam?.roster.find((p) => p.position === role && p.isStarter);
+                    const rivP = rivalTeam?.roster.find((p) => p.position === role && p.isStarter);
+                    return (
+                      <div key={role} className="p-2.5 rounded border border-white/10 bg-black/25 space-y-1.5">
+                        <div className="font-mono font-bold text-lo-gold">{role}</div>
+                        <div className="text-[11px]">
+                          <span className="text-lo-blue">{ownP?.displayName || 'Propio'}: </span>
+                          <span className="text-lo-silver">
+                            {ownP?.pool.length
+                              ? ownP.pool.slice(0, 4).map((e) => champNameOf(e.championId)).join(', ')
+                              : 'Sin pool'}
+                          </span>
+                        </div>
+                        <div className="text-[11px]">
+                          <span className="text-lo-red">{rivP?.displayName || 'Rival'}: </span>
+                          <span className="text-lo-silver">
+                            {rivP?.pool.length
+                              ? rivP.pool.slice(0, 4).map((e) => champNameOf(e.championId)).join(', ')
+                              : 'Sin scouting'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="p-10 rounded-lg border border-lo-border bg-[#060f19] text-center space-y-2">
+              <ClipboardList className="w-7 h-7 text-lo-silver/40 mx-auto" />
+              <p className="text-xs text-lo-silver">
+                Seleccioná o creá una serie en el panel izquierdo para preparar drafts Bo1/Bo3/Bo5 o Fearless Draft.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
