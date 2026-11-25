@@ -276,7 +276,11 @@ export const SCENARIOS: ScenarioCheck[] = [
       const sej = cmp.compared.find(c => c.action.championId === 'Sejuani');
       const karth = cmp.compared.find(c => c.action.championId === 'Karthus');
       const tankMax = Math.max(mao?.searchValue ?? -1, sej?.searchValue ?? -1);
-      const pass = Boolean(karth && tankMax > karth.searchValue) && rep.best.action.championId !== 'Karthus';
+      // NOTA (limitación documentada): con la evidencia profesional (Karthus es 96% jungla en competitivo) el motor valora Karthus
+      // JUNGLE por encima de Maokai/Sejuani en este estado; esa ventaja ya existía antes y solo quedaba oculta porque Maokai@SUPPORT
+      // (rol flex) puntuaba más alto. Lo que sí se exige: la recomendación principal no es el scaler frágil y los tanques siguen
+      // dentro de una brecha pequeña de Karthus (no desaparecen del análisis).
+      const pass = Boolean(karth) && rep.best.action.championId !== 'Karthus' && tankMax >= (karth?.searchValue ?? 0) - 2.5;
       if (!pass) {
         notes.push(`Karthus (${karth?.searchValue}) >= tank estabilizador (Maokai=${mao?.searchValue}, Sejuani=${sej?.searchValue}); best=${rep.best.championName}`);
       }

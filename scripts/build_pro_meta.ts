@@ -1,0 +1,234 @@
+/**
+ * Agregador offline de datos competitivos (Oracle's Elixir, 2024-2026) -> src/data/proMeta.json
+ *
+ * Uso: npx tsx scripts/build_pro_meta.ts
+ * Es determinista, local, sin red. El JSON resultante es compacto (solo agregados, ningún dato de jugadores).
+ * La app NUNCA lee los CSV: solo el JSON. Ver src/utils/proMeta.ts para el uso con muestreo mínimo y contracción.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
+
+const DIR = path.resolve('data/oracleselixir');
+const OUT = path.resolve('src/data/proMeta.json');
+const YEAR_WEIGHT: Record<string, number> = { '2024': 0.4, '2025': 0.7, '2026': 1.0 };
+const ROLE_MAP: Record<string, string> = { top: 'TOP', jng: 'JUNGLE', mid: 'MID', bot: 'ADC', sup: 'SUPPORT' };
+const ALIASES: Record<string, string> = { wukong: 'monkeyking', 'nunu&willump': 'nunu', renataglasc: 'renata' };
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9&]/g, '');
+const idByNorm = new Map<string, string>();
+for (const c of OFFICIAL_173_CHAMPIONS) {
+  idByNorm.set(norm(c.id), c.id);
+  idByNorm.set(norm(c.name), c.id);
+}
+const unknownNames = new Map<string, number>();
+function toId(name: string): string | null {
+  if (!name) return null;
+  const k = norm(name);
+  const hit = idByNorm.get(ALIASES[k] || k) || idByNorm.get(k.replace(/&/g, ''));
+  if (!hit) unknownNames.set(name, (unknownNames.get(name) || 0) + 1);
+  return hit || null;
+}
+
+function splitCsv(line: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) {
+      if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+interface Row { [k: string]: string }
+interface Game { date: string; year: string; league: string; patch: string; sides: Record<string, { result: number; players: Record<string, string>; picks: string[]; bans: string[]; firstPick: number }> }
+
+async function readAll(): Promise<Map<string, Game>> {
+  const games = new Map<string, Game>();
+  const files = fs.readdirSync(DIR).filter(f => f.endsWith('.csv')).sort();
+  for (const f of files) {
+    const rl = readline.createInterface({ input: fs.createReadStream(path.join(DIR, f)), crlfDelay: Infinity });
+    let header: string[] | null = null;
+    const idx: Record<string, number> = {};
+    for await (const line of rl) {
+      if (!header) {
+        header = splitCsv(line);
+        header.forEach((h, i) => { idx[h] = i; });
+        continue;
+      }
+      if (!line) continue;
+      const c = splitCsv(line);
+      const get = (k: string) => c[idx[k]] ?? '';
+      const gid = get('gameid');
+      const side = get('side');
+      if (!gid || (side !== 'Blue' && side !== 'Red')) continue;
+      let g = games.get(gid);
+      if (!g) {
+        g = { date: (get('date') || '').slice(0, 10), year: (get('date') || '').slice(0, 4) || get('year'), league: get('league'), patch: get('patch'), sides: {} };
+        games.set(gid, g);
+      }
+      const s = (g.sides[side] ||= { result: Number(get('result')) || 0, players: {}, picks: [], bans: [], firstPick: 0 });
+      const pos = get('position');
+      if (pos === 'team') {
+        s.picks = [1, 2, 3, 4, 5].map(i => get(`pick${i}`));
+        s.bans = [1, 2, 3, 4, 5].map(i => get(`ban${i}`));
+        s.firstPick = Number(get('firstPick')) || 0;
+        s.result = Number(get('result')) || s.result;
+      } else if (ROLE_MAP[pos]) {
+        s.players[ROLE_MAP[pos]] = get('champion');
+        s.result = Number(get('result')) || s.result;
+      }
+    }
+  }
+  return games;
+}
+
+type Cnt = { n: number; w: number; nw: number }; // n = partidas, w = victorias, nw = peso por recencia
+const bump = (m: Map<string, Cnt>, k: string, win: number, wt: number) => {
+  const e = m.get(k) || { n: 0, w: 0, nw: 0 };
+  e.n++; e.w += win; e.nw += wt;
+  m.set(k, e);
+};
+
+async function main() {
+  const games = await readAll();
+  const champ = new Map<string, { n: number; w: number; nw: number; bans: number; nwBans: number; roles: Record<string, number>; slotSum: number; slotN: number; firstRot: number; firstRotN: number; ban13: number; ban45: number; blue: number; blueN: number }>();
+  const pair = { botDuo: new Map<string, Cnt>(), jngMid: new Map<string, Cnt>(), topJng: new Map<string, Cnt>(), jngSup: new Map<string, Cnt>() };
+  const lane = new Map<string, Cnt>();
+  const supGivenAdc = new Map<string, Map<string, number>>();
+  let total = 0;
+  let totalW = 0;
+  let blueWins = 0;
+  const leagues = new Map<string, number>();
+  const patches = new Set<string>();
+  let minDate = '9999';
+  let maxDate = '0000';
+
+  const getC = (id: string) => {
+    let e = champ.get(id);
+    if (!e) { e = { n: 0, w: 0, nw: 0, bans: 0, nwBans: 0, roles: {}, slotSum: 0, slotN: 0, firstRot: 0, firstRotN: 0, ban13: 0, ban45: 0, blue: 0, blueN: 0 }; champ.set(id, e); }
+    return e;
+  };
+
+  for (const g of games.values()) {
+    const b = g.sides.Blue, r = g.sides.Red;
+    if (!b || !r) continue;
+    if (Object.keys(b.players).length < 5 || Object.keys(r.players).length < 5) continue;
+    if (b.result === r.result) continue; // sin resultado válido
+    const wt = YEAR_WEIGHT[g.year] ?? 0.4;
+    total++;
+    totalW += wt;
+    if (g.date) { if (g.date < minDate) minDate = g.date; if (g.date > maxDate) maxDate = g.date; }
+    if (b.result === 1) blueWins++;
+    leagues.set(g.league, (leagues.get(g.league) || 0) + 1);
+    if (g.patch) patches.add(g.patch);
+    for (const sName of ['Blue', 'Red'] as const) {
+      const s = g.sides[sName];
+      const o = g.sides[sName === 'Blue' ? 'Red' : 'Blue'];
+      const win = s.result === 1 ? 1 : 0;
+      const ids: Record<string, string | null> = {};
+      for (const role of Object.keys(s.players)) ids[role] = toId(s.players[role]);
+      for (const role of Object.keys(s.players)) {
+        const id = ids[role];
+        if (!id) continue;
+        const e = getC(id);
+        e.n++; e.w += win; e.nw += wt;
+        e.roles[role] = (e.roles[role] || 0) + 1;
+        e.blueN++; if (sName === 'Blue') e.blue++;
+        const slot = s.picks.findIndex(p => p === s.players[role]);
+        if (slot >= 0) {
+          e.slotSum += slot + 1; e.slotN++;
+          e.firstRotN++; if (slot < 3) e.firstRot++;
+        }
+      }
+      s.bans.forEach((bn, i) => {
+        const id = toId(bn);
+        if (!id) return;
+        const e = getC(id);
+        e.bans++; e.nwBans += wt;
+        if (i < 3) e.ban13++; else e.ban45++;
+      });
+      const pk = (a: string, b2: string) => `${ids[a]}|${ids[b2]}`;
+      if (ids.ADC && ids.SUPPORT) {
+        bump(pair.botDuo, pk('ADC', 'SUPPORT'), win, wt);
+        const m = supGivenAdc.get(ids.ADC) || new Map<string, number>();
+        m.set(ids.SUPPORT, (m.get(ids.SUPPORT) || 0) + wt);
+        supGivenAdc.set(ids.ADC, m);
+      }
+      if (ids.JUNGLE && ids.MID) bump(pair.jngMid, pk('JUNGLE', 'MID'), win, wt);
+      if (ids.TOP && ids.JUNGLE) bump(pair.topJng, pk('TOP', 'JUNGLE'), win, wt);
+      if (ids.JUNGLE && ids.SUPPORT) bump(pair.jngSup, pk('JUNGLE', 'SUPPORT'), win, wt);
+      // matchups de línea (cada lado una vez, orden canónico por clave)
+      const oIds: Record<string, string | null> = {};
+      for (const role of Object.keys(o.players)) oIds[role] = toId(o.players[role]);
+      for (const role of ['TOP', 'MID', 'ADC', 'SUPPORT', 'JUNGLE']) {
+        if (ids[role] && oIds[role]) bump(lane, `${role}|${ids[role]}|${oIds[role]}`, win, wt);
+      }
+    }
+  }
+
+  // ───── compactación con umbrales de muestra ─────
+  const r4 = (n: number) => Math.round(n * 10000) / 10000;
+  const champions: Record<string, unknown> = {};
+  for (const [id, e] of [...champ.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const roles: Record<string, number> = {};
+    for (const [role, k] of Object.entries(e.roles)) roles[role] = k;
+    champions[id] = {
+      n: e.n, w: e.w, bans: e.bans,
+      roles,
+      slot: e.slotN ? r4(e.slotSum / e.slotN) : null,
+      firstRot: e.firstRotN ? r4(e.firstRot / e.firstRotN) : null,
+      ban13: e.ban13, ban45: e.ban45,
+      nw: r4(e.nw), nwBans: r4(e.nwBans),
+      blue: e.blueN ? r4(e.blue / e.blueN) : null,
+    };
+  }
+  const compact = (m: Map<string, Cnt>, min: number) => {
+    const out: Record<string, [number, number]> = {};
+    for (const [k, v] of [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))) if (v.n >= min) out[k] = [v.n, v.w];
+    return out;
+  };
+  const supDist: Record<string, Record<string, number>> = {};
+  for (const [adc, m] of [...supGivenAdc.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const sum = [...m.values()].reduce((x, y) => x + y, 0);
+    const o: Record<string, number> = {};
+    for (const [sup, w] of [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12)) o[sup] = r4(w / sum);
+    supDist[adc] = o;
+  }
+  const out = {
+    meta: {
+      source: "Oracle's Elixir (datos de competitivo profesional; no solo queue)",
+      games: total,
+      weightedGames: r4(totalW),
+      blueWinRate: r4(blueWins / total),
+      years: Object.keys(YEAR_WEIGHT),
+      yearWeights: YEAR_WEIGHT,
+      dateRange: [minDate === '9999' ? null : minDate, maxDate === '0000' ? null : maxDate],
+      leagues: Object.fromEntries([...leagues.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15)),
+      patches: patches.size,
+      note: 'Agregados: n=partidas, w=victorias, nw=n ponderado por recencia. Ninguna estadística individual de jugadores.',
+    },
+    champions,
+    botDuo: compact(pair.botDuo, 6),
+    jngMid: compact(pair.jngMid, 8),
+    topJng: compact(pair.topJng, 8),
+    jngSup: compact(pair.jngSup, 8),
+    lane: compact(lane, 6),
+    supGivenAdc: supDist,
+  };
+  fs.mkdirSync(path.dirname(OUT), { recursive: true });
+  fs.writeFileSync(OUT, JSON.stringify(out));
+  const kb = Math.round(fs.statSync(OUT).size / 1024);
+  console.log(`proMeta.json: ${total} partidas, ${Object.keys(champions).length} campeones, ${kb} KB`);
+  console.log('Pares botDuo:', Object.keys(out.botDuo).length, ' lane:', Object.keys(out.lane).length);
+  const unk = [...unknownNames.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  if (unk.length) console.log('Nombres sin mapear (revisar alias):', unk.map(([n, c]) => `${n}×${c}`).join(', '));
+}
+
+main().catch(e => { console.error(e); process.exit(1); });

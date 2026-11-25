@@ -11,6 +11,7 @@
 import { DraftState, Role, Side, TurnType } from '../../types';
 import { getRoleViabilityAssessment } from '../../utils/championRoles';
 import type { SandboxDecisionContext } from '../../teamPrep/types';
+import { proTopPriority } from '../../utils/proMeta';
 import { applyAction } from './draftModel';
 import { norm, openRolesOf, takenSet } from './draftModel';
 import {
@@ -23,7 +24,7 @@ import {
   realizedValue,
   roleStanding,
   simulatePotentials,
-  structuralPriority,
+  orderingPriority,
   urgentNeedsOf,
 } from './evaluator';
 import type { DecisionAction } from './types';
@@ -83,6 +84,8 @@ export function generateCandidates(
         }
       }
     }
+    // candidatos de alta prioridad competitiva real: un ban de prioridad no debe quedar fuera por no ser "mejor opción de rol" estática
+    proTopPriority(14).forEach(id => { if (!taken.has(norm(id))) ids.add(id); });
     (opts.restrictChampions || []).forEach(id => { if (!taken.has(norm(id))) ids.add(id); });
     const restrict = opts.restrictChampions?.map(norm);
     const rivalBanBoost = (id: string) => {
@@ -99,7 +102,7 @@ export function generateCandidates(
       pre: banSwing(ctx, draft, side, id, base).swing + rivalBanBoost(id),
     }));
     if (restrict) list = list.filter(c => restrict.includes(norm(c.action.championId)));
-    list.sort((a, b) => b.pre - a.pre || structuralPriority(b.action.championId) - structuralPriority(a.action.championId) || a.action.championId.localeCompare(b.action.championId));
+    list.sort((a, b) => b.pre - a.pre || orderingPriority(b.action.championId) - orderingPriority(a.action.championId) || a.action.championId.localeCompare(b.action.championId));
     return list.slice(0, limit);
   }
 

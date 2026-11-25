@@ -51,15 +51,23 @@ for (const [name, d] of [['rotación R2', early], ['cierre B5', late]] as const)
     `resultado determinista (${a.best?.championName}=${a.best?.searchValue}) sin cortar por tiempo`);
 }
 
-// 4. Recall: el cribado de valor inmediato recupera una opción fuerte que la shortlist omitía (Trundle TOP, valor completo > Sett)
+// 4. Recall: el cribado de valor inmediato recupera opciones fuertes que la shortlist sola omitía
+//    (la propiedad es general; el ejemplo concreto depende de los roles y datos vigentes, por eso no se fija un campeón).
 {
   const withScreen = recommendDecision(late, undefined, { preset: 'EQUILIBRADO' });
   const without = recommendDecision(late, undefined, { preset: 'EQUILIBRADO', overrides: { screenExtra: 0 } });
-  const has = (r: typeof withScreen) => r.all.some(o => o.action.championId === 'Trundle' && !o.prunedEarly);
-  ok(has(withScreen) && !has(without), 'con cribado Trundle entra a la búsqueda completa; sin cribado la shortlist lo omitía');
-  const full = compareCandidates(late, ['Trundle', 'Sett'], undefined, { preset: 'EQUILIBRADO' });
-  ok(full.compared[0].searchValue >= (without.best?.searchValue ?? 0) && withScreen.best!.searchValue >= without.best!.searchValue,
+  const ids = (r: typeof withScreen) => new Set(r.all.filter(o => !o.prunedEarly).map(o => `${o.action.championId}@${o.action.role}`));
+  const a = ids(withScreen), b = ids(without);
+  const recovered = withScreen.all.filter(o => !o.prunedEarly && !b.has(`${o.action.championId}@${o.action.role}`));
+  ok(recovered.length > 0, `el cribado incorpora a la búsqueda completa opciones que la shortlist omitía (${recovered.map(o => o.championName).join(', ')})`);
+  ok(withScreen.best!.searchValue >= without.best!.searchValue,
     `la recomendación (${withScreen.best?.championName}=${withScreen.best?.searchValue}) no queda por debajo de la de la shortlist sola (${without.best?.championName}=${without.best?.searchValue})`);
+  const top = recovered.sort((x, y) => y.searchValue - x.searchValue)[0];
+  if (top) {
+    const full = compareCandidates(late, [top.action.championId, without.best!.action.championId], undefined, { preset: 'EQUILIBRADO' });
+    const t = full.compared.find(c => c.action.championId === top.action.championId)!;
+    ok(Math.abs(t.searchValue - top.searchValue) <= 0.75, 'compare reproduce el valor de la opción recuperada por el cribado');
+  }
 }
 
 console.log(failed ? `\n${failed} prueba(s) fallaron` : '\nTodas las pruebas de consistencia de búsqueda pasaron');

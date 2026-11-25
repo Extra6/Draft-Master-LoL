@@ -19,6 +19,7 @@
  * No hay estadísticas inventadas: solo se combinan perfiles ya presentes en el repo.
  */
 
+import { proBotDuo, proLaneMatchup, proPriority, proRoleShare, proSupportGivenAdc } from '../../utils/proMeta';
 import { Champion, DraftState, DRAFT_ORDER, Role, Side } from '../../types';
 import { computeOverallValue } from '../../types/draftEvidence';
 import { OFFICIAL_173_CHAMPIONS } from '../../utils/officialChampionsData';
@@ -177,7 +178,7 @@ export function hiddenDuoLane(draft: DraftState, side: Side, ourAdc: string, our
   const taken = takenSet(draft);
   const pool = hypothesisPoolFor(missingRole).filter(id => !taken.has(norm(id)));
   if (!pool.length) return null;
-  const k = `${norm(ourAdc)}|${norm(ourSup)}|${norm(eAdc)}|${norm(eSup)}|${pool.length}|${pool.join(',')}`;
+  const k = `${norm(ourAdc)}|${norm(ourSup)}|${norm(eAdc)}|${norm(eSup)}|${pool.length}|${pool.join(',')}|pro`;
   const hit = hiddenDuoCache.get(k);
   if (hit !== undefined) return hit;
 
@@ -194,7 +195,12 @@ export function hiddenDuoLane(draft: DraftState, side: Side, ourAdc: string, our
   const raw = rows.map(r => Math.exp(-(r.lane - 50) / 12));
   const tot = raw.reduce((x, y) => x + y, 0);
   const n = rows.length;
-  const hypotheses = rows.map((r, i) => ({ id: r.id, weight: 0.5 / n + 0.5 * raw[i] / tot, lane: r.lane }));
+  // prior de qué Support acompaña a ese ADC en competitivo (si hay muestra); sino uniforme
+  const proSup = missingRole === 'SUPPORT' && eAdc ? proSupportGivenAdc(eAdc) : null;
+  const priorRaw = rows.map(r => 0.02 + (proSup?.find(x => norm(x.id) === norm(r.id))?.p ?? 0));
+  const priorTot = priorRaw.reduce((x, y) => x + y, 0);
+  const prior = rows.map((_, i) => (proSup ? 0.65 * (priorRaw[i] / priorTot) + 0.35 / n : 1 / n));
+  const hypotheses = rows.map((r, i) => ({ id: r.id, weight: 0.5 * prior[i] + 0.5 * raw[i] / tot, lane: r.lane }));
   const duoLane = hypotheses.reduce((x, h) => x + h.weight * h.lane, 0);
   const soloLane = rows.reduce((x, r, i) => x + hypotheses[i].weight * r.solo, 0);
   // dispersión robusta: rango entre los percentiles ponderados 10 y 90 del valor de línea
@@ -246,7 +252,14 @@ export function unconfirmedEnemyCandidatesAt(
       .filter(r => availableRolesForFlex.includes(r));
     const pool = candidates.length ? candidates : prof.plausibleRoles;
     if (!pool.includes(role)) continue;
-    raw.push({ championId: p.championId!, w: 1 / Math.max(1, pool.length) });
+    // P(rol | campeón): cuota real en competitivo (con muestra mínima) mezclada con un prior uniforme; sin datos, uniforme.
+    const shares = pool.map(r => proRoleShare(p.championId!, r)?.share);
+    let w = 1 / Math.max(1, pool.length);
+    if (pool.length > 1 && shares.every(x => x !== undefined)) {
+      const tot = (shares as number[]).reduce((a, b) => a + b, 0);
+      if (tot > 0) w = 0.75 * ((shares[pool.indexOf(role)] as number) / tot) + 0.25 / pool.length;
+    }
+    raw.push({ championId: p.championId!, w });
   }
   if (!raw.length) return [];
 
@@ -292,6 +305,19 @@ function expectedLaneVsBoard(draft: DraftState, side: Side, champId: string, rol
   return { lane: blended, knownSource: 'INFERRED' };
 }
 
+/** Ajuste acotado (±2) por evidencia profesional real del matchup directo, ya contraída hacia 50% y con muestra mínima. */
+export function empiricalLaneShift(role: Role, a: string, e: string): number {
+  const m = proLaneMatchup(role, a, e);
+  if (!m) return 0;
+  return Math.max(-2, Math.min(2, m.edge * 30));
+}
+function empiricalDuoShift(aAdc: string, aSup: string, eAdc: string, eSup: string): number {
+  const x = proBotDuo(aAdc, aSup), y = proBotDuo(eAdc, eSup);
+  // Solo comparación simétrica: si falta el dato de un dúo, sumar el del otro penalizaría/premiaría según qué opción tenga historial.
+  if (!x || !y) return 0;
+  return Math.max(-2, Math.min(2, (x.edge - y.edge) * 30));
+}
+
 export function realizedValue(draft: DraftState, side: Side): RealizedValue {
   const enemySide: Side = side === 'BLUE' ? 'RED' : 'BLUE';
   const ally = extractSideParticipants(draft, side);
@@ -334,18 +360,18 @@ export function realizedValue(draft: DraftState, side: Side): RealizedValue {
           ? hiddenDuoLane(draft, side, aAdc.championId, aSup.championId)
           : null;
         if (duoReady) {
-          lanes.push(laneValueCached(aAdc!.championId, 'ADC', eAdc!.championId, aSup!.championId, eSup!.championId));
+          lanes.push(laneValueCached(aAdc!.championId, 'ADC', eAdc!.championId, aSup!.championId, eSup!.championId) + empiricalDuoShift(aAdc!.championId, aSup!.championId, eAdc!.championId, eSup!.championId));
           botCounted = true;
         } else if (hd) {
           lanes.push(hd.duoLane);
           botCounted = true;
           botHidden = hd;
         } else {
-          lanes.push(laneValueCached(a.championId, role, e.championId));
+          lanes.push(laneValueCached(a.championId, role, e.championId) + empiricalLaneShift(role, a.championId, e.championId));
         }
         continue;
       }
-      lanes.push(laneValueCached(a.championId, role, e.championId));
+      lanes.push(laneValueCached(a.championId, role, e.championId) + empiricalLaneShift(role, a.championId, e.championId));
       continue;
     }
 
@@ -446,6 +472,12 @@ function staticScore(id: string, role: Role, tags: string[]): number | null {
  * Es un criterio de diseño del motor, NO una estadística competitiva: sirve para ordenar de forma honesta y no alfabética
  * cuando el estado no permite distinguir por valor (p. ej. primer ban sin información).
  */
+/** Orden de prioridad para desempatar bans/candidatos: presencia competitiva real si hay muestra; si no, criterio estructural atenuado. */
+export function orderingPriority(champId: string): number {
+  const p = proPriority(champId);
+  return p !== null ? 50 + p / 2 : structuralPriority(champId) / 2;
+}
+
 const structuralPriorityCache = new Map<string, number>();
 export function structuralPriority(champId: string): number {
   const hitSP = structuralPriorityCache.get(champId);

@@ -26,10 +26,10 @@ const BB = ['Zed', 'Yone', 'Aatrox', 'Ahri', 'Leblanc'], RB = ['Syndra', 'Camill
   const names = rep.all.filter(o => !o.prunedEarly).map(o => o.championName);
   const sorted = [...names].sort((a, b) => a.localeCompare(b));
   ok(JSON.stringify(names) !== JSON.stringify(sorted), 'ranking de bans sin información no es alfabético');
-  ok(rep.best!.banKind === 'PREVENTIVA_INCIERTA', 'ban inicial declarado preventivo de impacto incierto');
-  ok(/preventivo de impacto incierto/i.test(v.banNote || ''), 'vista táctica muestra ban preventivo');
-  ok(v.verdict === 'SIN_DIFERENCIA', 'primer ban: sin diferencia medible declarada');
-  ok(!v.reasons.some(r => /meta|winrate|tasa de victoria/i.test(r)) || v.reasons.some(r => /no estadística/i.test(r)), 'no inventa estadísticas de meta');
+  ok(rep.best!.banKind === 'PRIORIDAD_COMPETITIVA' && Boolean(rep.best!.proData), 'ban inicial respaldado por presencia competitiva real (no "amenaza")');
+  ok(/no es una amenaza específica/i.test(v.banNote || ''), 'vista táctica aclara que no es una amenaza específica del draft');
+  ok(/partidas pro/.test(v.reasons[0] || ''), 'el motivo cita presencia en partidas profesionales');
+  ok(v.evidence.some(e => /Evidencia competitiva real/.test(e.title)), 'la evidencia técnica declara la fuente de los datos competitivos');
 }
 
 // 2) Roles ocultos: Zaahen/Taliyah sin confirmar no aparecen con rol en el estado estratégico

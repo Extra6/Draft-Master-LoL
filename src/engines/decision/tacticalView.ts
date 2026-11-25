@@ -172,7 +172,9 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
   const second = report.all.find(o => o !== best && !o.prunedEarly);
   const gap = second ? (best.effectiveValue ?? best.searchValue) - (second.effectiveValue ?? second.searchValue) : null;
   const verdict: TacticalView['verdict'] =
-    isBan && best.banKind === 'PREVENTIVA_INCIERTA'
+    isBan && best.banKind === 'PRIORIDAD_COMPETITIVA'
+      ? 'LEVE'
+      : isBan && best.banKind === 'PREVENTIVA_INCIERTA'
       ? (best.classification === 'EQUIVALENTE' || report.differencesNotSignificant ? 'SIN_DIFERENCIA' : 'LEVE')
       : best.classification === 'SUPERIOR'
       ? 'CLARA'
@@ -183,12 +185,19 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
   let reasons = buildReasons(best);
   let banNote: string | undefined;
   if (isBan) {
-    if (best.banKind === 'PREVENTIVA_INCIERTA') {
+    if (best.banKind === 'PRIORIDAD_COMPETITIVA' && best.proData) {
+      const d = best.proData;
+      banNote = 'Ban de prioridad competitiva, respaldado por datos profesionales: no es una amenaza específica de este draft.';
+      reasons = [
+        `Presente en ${Math.round(d.presence * 100)}% de las partidas pro (pick ${Math.round(d.pickRate * 100)}%, ban ${Math.round(d.banRate * 100)}%)`,
+        ...(d.earlyBanShare !== null && d.earlyBanShare >= 0.4 ? [`${Math.round(d.earlyBanShare * 100)}% de sus bans ocurren en la primera fase`] : []),
+      ];
+    } else if (best.banKind === 'PREVENTIVA_INCIERTA') {
       banNote = 'Ban preventivo de impacto incierto: no remueve una amenaza ni una sinergia concreta en el estado actual.';
       reasons = [];
       const mech = best.explanation.pros.find(x => /protege|amenaza|sinergia|anula|habilita/i.test(x) && !/^Brecha/.test(x));
       if (mech) banNote += ` Posibilidad mecánica señalada (${mech.replace(/\.+$/, '')}): no prueba que el rival pueda ejecutarla ni que sea su prioridad.`;
-      if (best.structuralPriority !== undefined) reasons.push('Prioridad estructural (versatilidad y prioridad de línea), no estadística de meta');
+      if (best.structuralPriority !== undefined) reasons.push('Prioridad estructural (versatilidad y prioridad de línea), sin datos competitivos suficientes del campeón');
     } else {
       banNote = 'Ban con efecto concreto medido en el estado actual.';
       const m = best.marginal;
@@ -201,7 +210,9 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
     reasons = [verdict === 'SIN_DIFERENCIA' ? 'Sin razón estratégica concreta: el motor solo ve una estructura general equivalente' : best.explanation.main.replace(/^Sin ventaja significativa sobre otras opciones\.\s*/, '').replace(/\.$/, '')];
   }
 
-  const { alts, equivalenceNote } = buildAlternatives(report, best);
+  const alt = buildAlternatives(report, best);
+  const alts = alt.alts;
+  const equivalenceNote = isBan && best.banKind === 'PRIORIDAD_COMPETITIVA' ? undefined : alt.equivalenceNote;
   const rivalThreat = buildRivalThreat(best);
   const risk = buildRisk(report, best);
   const informativeGap = gap !== null && gap >= eps(best) ? gap : undefined;
@@ -242,6 +253,16 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
       `${report.coverage.summary} Cobertura ${report.coverage.coveragePct}% · ${report.coverage.elapsedMs} ms · local, sin red.`,
     ],
   });
+  if (best.proData) {
+    const d = best.proData;
+    evidence.push({
+      title: 'Evidencia competitiva real (profesional)',
+      lines: [
+        `${best.championName}: n=${d.n} partidas · presencia ${Math.round(d.presence * 100)}% · pick ${Math.round(d.pickRate * 100)}% · ban ${Math.round(d.banRate * 100)}% · winrate ${(d.winRate * 100).toFixed(1)}% (contraído hacia 50%)`,
+        `Fuente: ${d.source}. Es juego profesional de todas las ligas: no equivale a solo queue ni al rival concreto, y no entra al valor del motor salvo como orden/prior.`,
+      ],
+    });
+  }
   if (report.state.unknownInformation.length || report.state.knownInformation.length) {
     evidence.push({
       title: 'Información conocida / desconocida',

@@ -211,7 +211,11 @@ export interface CandidateOutcome {
   /** Impacto de ambigüedad flex o cierre de rol frente a las respuestas rivales. */
   flexImpact?: string;
   /** Solo bans: 'CONCRETA' si remueve una amenaza/sinergia medible; 'PREVENTIVA_INCIERTA' si el efecto no es medible en este estado. */
-  banKind?: 'CONCRETA' | 'PREVENTIVA_INCIERTA';
+  banKind?: 'CONCRETA' | 'PRIORIDAD_COMPETITIVA' | 'PREVENTIVA_INCIERTA';
+  /** Evidencia competitiva real (partidas profesionales) del campeón, si existe con muestra suficiente. */
+  /** Solo bans: bonus (≤0.15) por presencia competitiva real, ya incluido en searchValue. */
+  priorBonus?: number;
+  proData?: { n: number; presence: number; pickRate: number; banRate: number; winRate: number; earlyBanShare: number | null; source: string };
   /** Prioridad estructural 0-100 (criterio de diseño, no estadística de meta). Usada solo para desempatar/orientar. */
   structuralPriority?: number;
   principalVariation: { action: DecisionAction; championName: string }[];

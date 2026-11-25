@@ -7,6 +7,7 @@ import { Champion, ChampionRoleProfile, DraftSlot, Role, RoleViabilityAssessment
 import { getChampionCapabilities } from './championCapabilities';
 import { getChampionLaneProfile } from './championLaneProfiles';
 import { getAbilityEffectProfile } from './abilityEffectProfiles';
+import { proRoles } from './proMeta';
 
 export const ALL_ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
@@ -215,6 +216,41 @@ export const CHAMPION_ROLE_PROFILES: Record<string, ChampionRoleProfile> = {
  * conservative single-role profile based on champion tags without inventing false flex roles.
  */
 export function getChampionRoleProfile(
+  champIdOrName: string,
+  tags?: string[]
+): ChampionRoleProfile {
+  const base = getBaseRoleProfile(champIdOrName, tags);
+  return withProEvidence(champIdOrName, base);
+}
+
+const proProfileCache = new Map<string, ChampionRoleProfile>();
+/**
+ * Ajusta el perfil estructural con evidencia competitiva real (cuota de rol en partidas profesionales, con muestra mínima).
+ * Solo AGREGA roles con cuota relevante y puede cambiar el rol principal si otro rol domina claramente; nunca quita roles.
+ */
+function withProEvidence(id: string, base: ChampionRoleProfile): ChampionRoleProfile {
+  const k = normalizeChampionKey(id) + '|' + base.primaryRole;
+  const hit = proProfileCache.get(k);
+  if (hit) return hit;
+  const pro = proRoles(id, 0.08);
+  let out = base;
+  if (pro && pro.length) {
+    const plausible = [...base.plausibleRoles];
+    for (const r of pro) if (!plausible.includes(r.role)) plausible.push(r.role);
+    const primary = pro[0].share >= 0.6 ? pro[0].role : base.primaryRole;
+    const ordered = [primary, ...plausible.filter(r => r !== primary)];
+    const strong = pro.filter(r => r.share >= 0.15).length;
+    const second = pro[1]?.share ?? 0;
+    const isFlex = strong >= 2 ? true : base.isFlex && second >= 0.05;
+    if (primary !== base.primaryRole || ordered.length !== base.plausibleRoles.length || isFlex !== base.isFlex) {
+      out = { primaryRole: primary, plausibleRoles: ordered, isFlex };
+    }
+  }
+  proProfileCache.set(k, out);
+  return out;
+}
+
+function getBaseRoleProfile(
   champIdOrName: string,
   tags?: string[]
 ): ChampionRoleProfile {

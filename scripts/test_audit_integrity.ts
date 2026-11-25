@@ -360,7 +360,7 @@ const RB = ['Syndra', 'Camille', 'Sion', 'Vi', 'Kaisa'];
   const dEmpty = mk([], [], [], [], 0);
   const rep0 = recommendDecision(dEmpty, OFFICIAL_173_CHAMPIONS, { preset: 'RAPIDO' });
   const tv0 = buildTacticalView(rep0)!;
-  ok(rep0.best?.banKind === 'PREVENTIVA_INCIERTA' && rep0.best.classification !== 'SUPERIOR' && tv0.verdict !== 'CLARA', 'Caso 9a: ban preventivo sin amenaza nunca se declara SUPERIOR ni CLARA');
+  ok((rep0.best?.banKind === 'PREVENTIVA_INCIERTA' || rep0.best?.banKind === 'PRIORIDAD_COMPETITIVA') && rep0.best.classification !== 'SUPERIOR' && tv0.verdict !== 'CLARA' && (rep0.best.banKind !== 'PRIORIDAD_COMPETITIVA' || /no es una amenaza específica/i.test(tv0.banNote || '')), 'Caso 9a: ban sin amenaza (preventivo o de prioridad competitiva con datos reales) nunca se declara SUPERIOR ni CLARA ni amenaza específica');
 
   // Estado donde el enemigo tiene roles abiertos pero sin amenaza directa ni combo confirmado (ni condicional inflado)
   const dMidBan = mk(
@@ -411,7 +411,7 @@ const RB = ['Syndra', 'Camille', 'Sion', 'Vi', 'Kaisa'];
   const repB0 = recommendDecision(dB2, OFFICIAL_173_CHAMPIONS, { preset: 'RAPIDO' });
   const tvB0 = buildTacticalView(repB0)!;
   ok(
-    repB0.best?.classification === 'EQUIVALENTE' && tvB0.verdict === 'SIN_DIFERENCIA' && Boolean(tvB0.equivalenceNote),
+    repB0.best?.classification === 'EQUIVALENTE' && (repB0.best.banKind === 'PRIORIDAD_COMPETITIVA' ? tvB0.verdict === 'LEVE' && Boolean(repB0.best.proData) : tvB0.verdict === 'SIN_DIFERENCIA' && Boolean(tvB0.equivalenceNote)),
     'Caso 10b: recommendDecision + buildTacticalView emiten EQUIVALENTE, SIN_DIFERENCIA y equivalenceNote en bans indistinguibles'
   );
 }

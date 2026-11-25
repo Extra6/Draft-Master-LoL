@@ -53,10 +53,12 @@ import {
   realizedValue,
   stateValue,
   structuralPriority,
+  orderingPriority,
   unconfirmedEnemyCandidatesAt,
   urgentNeedsOf,
 } from './evaluator';
 import { getChampionRoleProfile } from '../../utils/championRoles';
+import { proChampion, proLaneMatchup, proPriority, PRO_SOURCE } from '../../utils/proMeta';
 import { banSwing, generateCandidates } from './candidates';
 import { needLabel } from './rivalModel';
 import {
@@ -371,7 +373,7 @@ function computeMarginal(
         });
         // La clasificación contextual es un valor por defecto (PREVENTIVE) cuando no hay evidencia específica:
         // solo se muestra si el propio motor mide un efecto del ban (denegación o costo propio).
-        const measured = Math.abs(marginal.denialValue || 0) >= 0.2 || Math.abs(marginal.selfLoss || 0) >= 0.2 || Boolean(bc.role);
+        const measured = Math.abs(marginal.denialValue || 0) >= 0.2 || Math.abs(marginal.selfLoss || 0) >= 0.2;
         marginal.banClassification = measured && fb.classification ? BAN_CLASS_LABEL[fb.classification] || fb.classification : undefined;
       } catch { /* evidencia complementaria: nunca bloquea la recomendación */ }
     }
@@ -458,8 +460,12 @@ function explain(
     const bc = banContext(ctx, draft, a.side, a.championId, roster);
     // Una interacción mecánica posible (contextualDetail) no basta: hace falta una pérdida medida de opciones rivales.
     const concrete = (bc.role !== undefined && bc.drop >= 3) || bc.denial >= 0.5;
-    c.banKind = concrete ? 'CONCRETA' : 'PREVENTIVA_INCIERTA';
-    main = !concrete
+    const pcb = proChampion(a.championId);
+    const hiPriority = !concrete && pcb && pcb.reliable && (proPriority(a.championId) ?? 0) >= 55;
+    c.banKind = concrete ? 'CONCRETA' : hiPriority ? 'PRIORIDAD_COMPETITIVA' : 'PREVENTIVA_INCIERTA';
+    main = hiPriority
+      ? `Ban de prioridad competitiva: ${name} está presente (pick o ban) en ${Math.round(pcb!.presence * 100)}% de ${PRO_SOURCE.games.toLocaleString('en-US')} partidas profesionales. No hay una amenaza específica de este draft.`
+      : !concrete
       ? 'Ban preventivo de impacto incierto: no hay una amenaza ni una sinergia concreta que este ban remueva en el estado actual.'
       : bc.role
       ? `Quita al rival su mejor opción para ${bc.role}${bc.replacement ? `; el reemplazo (${championName(bc.replacement, roster)}) rinde ${fmt(bc.drop)} puntos menos` : ''}.`
@@ -503,6 +509,10 @@ function explain(
       : unconf.length
       ? `Línea ${a.role}: sin rival confirmado; expectativa ponderada ante roles ocultos [${unconf.map(u => `${championName(u.championId, roster)} ~${Math.round(u.weight * 100)}%`).join(', ')}] → ${c.laneValue}.`
       : `Línea ${a.role}: sin rival confirmado en ese rol; se usa seguridad de pick ciego (${c.laneValue}), no un matchup.`);
+    if (oppPick) {
+      const pm = proLaneMatchup(a.role!, a.championId, oppPick.championId!);
+      if (pm) evidence.push(`Evidencia pro del matchup ${name} vs ${championName(oppPick.championId!, roster)} en ${a.role}: ${pm.n} partidas, winrate ${(pm.rawWinRate * 100).toFixed(0)}% (contraído ${(pm.winRate * 100).toFixed(1)}%); aporta como máximo ±2 al valor de línea. Es juego profesional, no tu rival concreto.`);
+    }
     evidence.push(`Composición ${c.compositionValue} (Δ ${m.deltaComp >= 0 ? '+' : ''}${fmt(m.deltaComp)}), línea Δ ${m.deltaLane >= 0 ? '+' : ''}${fmt(m.deltaLane)}, global ${c.overallValue}.`);
     evidence.push(m.remainingNeeds.length || m.resolvedNeeds.length
       ? `Necesidades urgentes: resuelve [${m.resolvedNeeds.join(', ') || '—'}], quedan [${m.remainingNeeds.join(', ') || '—'}].`
@@ -953,6 +963,28 @@ function buildOutcomes(
       explanation: { main: '', advantage: '', risk: '', whenToChoose: '', pros: [], cons: [], evidence: [] },
     };
   });
+  // Prior competitivo de bans (acotado a +0.15): un campeón muy disputado en partidas profesionales es una pick probable del rival
+  // que el modelo de respuesta rival (pool uniforme) no pondera. Es un desempate con respaldo de datos, no una amenaza medida.
+  if (outs.length && outs[0].action.kind === 'BAN') {
+    for (const o of outs) {
+      const pr = proPriority(o.action.championId);
+      if (pr !== null && !o.prunedEarly) {
+        const bonus = Math.round(0.15 * (pr / 100) * 100) / 100;
+        o.searchValue = Math.round((o.searchValue + bonus) * 100) / 100;
+        o.priorBonus = bonus;
+      }
+    }
+    const cmp = outs.filter(o => !o.prunedEarly).sort((a, b) => b.searchValue - a.searchValue);
+    // Entre bans prácticamente igualados en valor de búsqueda (≤0.25), manda el efecto medido (denegación − costo propio):
+    // un ban con efecto medible no debe perder contra uno sin efecto por centésimas de ruido de búsqueda.
+    if (cmp.length) {
+      const top = cmp[0].searchValue;
+      const swing = (o: CandidateOutcome) => (o.marginal.denialValue || 0) - (o.marginal.selfLoss || 0);
+      const near = cmp.filter(o => top - o.searchValue <= 0.25).sort((a, b) => swing(b) - swing(a) || b.searchValue - a.searchValue);
+      cmp.splice(0, near.length, ...near);
+    }
+    outs.splice(0, outs.length, ...cmp, ...outs.filter(o => o.prunedEarly));
+  }
   // orden: ya viene ordenado por el buscador (máxima profundidad primero). Los picks en rol situacional/experimental/
   // incompatible no se recomiendan como opción principal habiendo opciones confiables: el valor no modela su viabilidad
   // de rol (ver classify), así que pasan detrás de las confiables manteniendo el orden relativo (sort estable).
@@ -971,7 +1003,7 @@ function buildOutcomes(
         if (Math.abs(diff) >= 0.01) return diff;
         return (x.roleStanding === 'FLEX_VIABLE' ? 1 : 0) - (y.roleStanding === 'FLEX_VIABLE' ? 1 : 0)
           || y.immediateValue - x.immediateValue
-          || structuralPriority(y.action.championId) - structuralPriority(x.action.championId)
+          || orderingPriority(y.action.championId) - orderingPriority(x.action.championId)
           || x.championName.localeCompare(y.championName);
       });
       const ordered = [...reliableLead, ...lead.filter(o => !isReliableRole(o)), ...rest];
@@ -983,7 +1015,7 @@ function buildOutcomes(
       for (let i = 0; i < reliableLead.length;) {
         let j = i + 1;
         while (j < reliableLead.length && Math.abs(reliableLead[j].searchValue - reliableLead[i].searchValue) < 0.01) j++;
-        tied.push(...reliableLead.slice(i, j).sort((x, y) => tieRank(x) - tieRank(y) || y.immediateValue - x.immediateValue || structuralPriority(y.action.championId) - structuralPriority(x.action.championId) || x.championName.localeCompare(y.championName)));
+        tied.push(...reliableLead.slice(i, j).sort((x, y) => tieRank(x) - tieRank(y) || y.immediateValue - x.immediateValue || orderingPriority(y.action.championId) - orderingPriority(x.action.championId) || x.championName.localeCompare(y.championName)));
         i = j;
       }
       const ordered = [...tied, ...lead.filter(o => !isReliableRole(o)), ...rest];
@@ -998,6 +1030,10 @@ function buildOutcomes(
   const riskFromSecond = riskFrom(second);
   outs.forEach(o => {
     if (o.action.kind === 'BAN') o.structuralPriority = structuralPriority(o.action.championId);
+    const pc = proChampion(o.action.championId);
+    if (pc && pc.reliable) {
+      o.proData = { n: pc.n, presence: pc.presence, pickRate: pc.pickRate, banRate: pc.banRate, winRate: pc.winRate, earlyBanShare: pc.earlyBanShare, source: PRO_SOURCE.label };
+    }
     // riesgo de perderlo si elegimos otra opción: usamos la respuesta modelada a la mejor
     // (o a la segunda, cuando el candidato es el mejor).
     o.lossRiskIfWaiting = Math.round((o === best ? riskFromSecond(o.action.championId) : riskFromBest(o.action.championId)) * 100) / 100;
@@ -1081,7 +1117,9 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
     warnings.push('Tablero sin picks ni bans: no hay matchups ni composición que evaluar. La sugerencia solo refleja perfiles estructurales de rol y pool; tomala como orientación débil.');
   }
   const differencesNotSignificant = Boolean(best && best.classification === 'EQUIVALENTE');
-  if (differencesNotSignificant) {
+  if (differencesNotSignificant && best?.action.kind === 'BAN' && best.banKind === 'PRIORIDAD_COMPETITIVA') {
+    warnings.push('El tablero no muestra una amenaza específica: el orden de los bans se apoya en presencia competitiva profesional (dato real), no en una ventaja medida en este draft.');
+  } else if (differencesNotSignificant) {
     warnings.push('Las diferencias entre las mejores opciones no son significativas: tratalas como equivalentes y decidí por criterios que el motor no ve (pool, comodidad, comunicación).');
   }
   if (outcome.coverage.budgetStop !== 'NINGUNO') warnings.push('El presupuesto de búsqueda se agotó antes de completar la profundidad pedida.');
