@@ -75,6 +75,14 @@ export default function SandboxPrepStrip({
               {context.fearlessLocked.length} bloqueados por Fearless
             </span>
           )}
+          {(context.ownSqueezedRoles.length > 0 || context.rivalSqueezedRoles.length > 0) && (
+            <span
+              className="inline-flex items-center gap-1 font-mono text-[11px] text-rose-300 tabular-nums"
+              data-testid="fearless-squeeze-badge"
+            >
+              · {context.ownSqueezedRoles.length + context.rivalSqueezedRoles.length} rol(es) al límite en pool
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -200,13 +208,27 @@ export default function SandboxPrepStrip({
           </div>
 
           {context.fearlessLocked.length > 0 && (
-            <div className="p-2 rounded border border-amber-500/25 bg-amber-500/5 text-amber-200">
-              <span className="font-semibold">Bloqueo Fearless activo (juegos previos): </span>
-              <span className="font-mono">
-                {context.fearlessLocked
-                  .map((f) => `${f.championId} (J${f.usedInGame})`)
-                  .join(' · ')}
-              </span>
+            <div className="p-2 rounded border border-amber-500/25 bg-amber-500/5 text-amber-200 space-y-1">
+              <div>
+                <span className="font-semibold">Bloqueo Fearless activo (juegos previos): </span>
+                <span className="font-mono">
+                  {context.fearlessLocked
+                    .map((f) => `${f.championId} (J${f.usedInGame})`)
+                    .join(' · ')}
+                </span>
+              </div>
+              {context.ownSqueezedRoles.map((sq) => (
+                <div key={`own-sq-${sq.role}`} className="text-[10.5px] text-amber-100">
+                  <span className="font-semibold text-lo-blue">Alerta pool propio ({sq.role}): </span>
+                  {sq.note}
+                </div>
+              ))}
+              {context.rivalSqueezedRoles.map((sq) => (
+                <div key={`riv-sq-${sq.role}`} className="text-[10.5px] text-rose-200">
+                  <span className="font-semibold text-lo-red">Choke rival disponible ({sq.role}): </span>
+                  {sq.note}
+                </div>
+              ))}
             </div>
           )}
         </div>

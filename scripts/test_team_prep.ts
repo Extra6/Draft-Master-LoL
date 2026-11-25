@@ -4,6 +4,7 @@
 import {
   applyAction,
   buildCompetitiveState,
+  buildTacticalView,
   compareCandidates,
   recommendDecision,
   validateDraft,
@@ -594,6 +595,219 @@ testRofl().then(() => {
   });
   const rp = buildTeamRoleProfiles(subTeam, [subMatch]);
   assert(!rp.byRole.MID['zed'] || rp.byRole.MID['zed'].gamesCount === 0, 'Historial de un suplente con nombre propio no se atribuye al titular');
+
+  // 13. Priority 2: Fearless role pool squeeze (PICK urgency + BAN choke), TacticalView shift y prior pro en rivalModel
+  const wsSq = createInitialWorkspaceState();
+  const ownSq = wsSq.teams[0];
+  ownSq.roster[0].displayName = 'OwnTop';
+  ownSq.roster[0].pool = [
+    {
+      id: createId('p'),
+      championId: 'Garen',
+      primaryRole: 'TOP',
+      plausibleRoles: ['TOP'],
+      tier: 'SIGNATURE',
+      isFlex: false,
+      updatedAt: new Date(nowMs).toISOString(),
+      riotStats: {
+        source: 'RIOT_API',
+        syncedAt: new Date(nowMs).toISOString(),
+        lastPlayedAt: new Date(nowMs - 2 * 86400000).toISOString(),
+        games: 18,
+        wins: 11,
+        losses: 7,
+        masteryPoints: 120000,
+        byRole: { TOP: { games: 18, wins: 11 } },
+      },
+    },
+    {
+      id: createId('p'),
+      championId: 'Ornn',
+      primaryRole: 'TOP',
+      plausibleRoles: ['TOP'],
+      tier: 'COMFORT',
+      isFlex: false,
+      updatedAt: new Date(nowMs).toISOString(),
+      riotStats: {
+        source: 'RIOT_API',
+        syncedAt: new Date(nowMs).toISOString(),
+        lastPlayedAt: new Date(nowMs - 4 * 86400000).toISOString(),
+        games: 14,
+        wins: 8,
+        losses: 6,
+        masteryPoints: 95000,
+        byRole: { TOP: { games: 14, wins: 8 } },
+      },
+    },
+    // Solo maestría con 0 partidas: NO debe inflar opciones restantes en Fearless
+    {
+      id: createId('p'),
+      championId: 'Sion',
+      primaryRole: 'TOP',
+      plausibleRoles: ['TOP'],
+      tier: 'COMFORT',
+      isFlex: false,
+      updatedAt: new Date(nowMs).toISOString(),
+      riotStats: {
+        source: 'RIOT_API',
+        syncedAt: new Date(nowMs).toISOString(),
+        lastPlayedAt: null,
+        games: 0,
+        wins: 0,
+        losses: 0,
+        masteryPoints: 280000,
+        byRole: {},
+      },
+    },
+  ];
+  const rivSq = createBlankTeamProfile({ name: 'Rival Choke', tag: 'RCK', sideType: 'RIVAL' });
+  rivSq.roster[2].displayName = 'EnemyMidSq';
+  rivSq.roster[2].pool = [
+    {
+      id: createId('rp'),
+      championId: 'Orianna',
+      primaryRole: 'MID',
+      plausibleRoles: ['MID'],
+      tier: 'SIGNATURE',
+      isFlex: false,
+      updatedAt: new Date(nowMs).toISOString(),
+      riotStats: {
+        source: 'RIOT_API',
+        syncedAt: new Date(nowMs).toISOString(),
+        lastPlayedAt: new Date(nowMs - 2 * 86400000).toISOString(),
+        games: 20,
+        wins: 12,
+        losses: 8,
+        masteryPoints: 140000,
+        byRole: { MID: { games: 20, wins: 12 } },
+      },
+    },
+    {
+      id: createId('rp'),
+      championId: 'Azir',
+      primaryRole: 'MID',
+      plausibleRoles: ['MID'],
+      tier: 'COMFORT',
+      isFlex: false,
+      updatedAt: new Date(nowMs).toISOString(),
+      riotStats: {
+        source: 'RIOT_API',
+        syncedAt: new Date(nowMs).toISOString(),
+        lastPlayedAt: new Date(nowMs - 3 * 86400000).toISOString(),
+        games: 15,
+        wins: 9,
+        losses: 6,
+        masteryPoints: 110000,
+        byRole: { MID: { games: 15, wins: 9 } },
+      },
+    },
+  ];
+  wsSq.teams.push(rivSq);
+  wsSq.activeRivalTeamId = rivSq.id;
+  const g1Sq = createEmptyDraftForSide('BLUE');
+  g1Sq.bluePicks[0] = { championId: 'Garen', role: 'TOP', isAssigned: true };
+  g1Sq.redPicks[2] = { championId: 'Orianna', role: 'MID', isAssigned: true };
+  const sSq: SeriesPrep = {
+    id: createId('ser_sq'),
+    title: 'Fearless Squeeze Bo3',
+    ownTeamId: ownSq.id,
+    rivalTeamId: rivSq.id,
+    bestOf: 3,
+    mode: 'FEARLESS',
+    scoutingSummary: '',
+    games: [
+      {
+        id: 'sq1',
+        gameNumber: 1,
+        ourSide: 'BLUE',
+        plannedBansBlue: [],
+        plannedBansRed: [],
+        targetEnemyChampions: [],
+        keyMatchupNotes: '',
+        sandboxSnapshot: { bluePicks: g1Sq.bluePicks, redPicks: g1Sq.redPicks, blueBans: [], redBans: [] },
+      },
+      {
+        id: 'sq2',
+        gameNumber: 2,
+        ourSide: 'BLUE',
+        plannedBansBlue: [],
+        plannedBansRed: [],
+        targetEnemyChampions: [],
+        keyMatchupNotes: '',
+        sandboxSnapshot: null,
+      },
+    ],
+    updatedAt: new Date(nowMs).toISOString(),
+  };
+  wsSq.series.push(sSq);
+  wsSq.activeSeriesId = sSq.id;
+  wsSq.activeGameNumber = 2;
+
+  const sqDraft = seriesGameToDraftState(sSq.games[1], ['Garen', 'Orianna']);
+  sqDraft.bluePicks[1] = { championId: 'LeeSin', role: 'JUNGLE', isAssigned: true };
+  sqDraft.redPicks[0] = { championId: 'Aatrox', role: 'TOP', isAssigned: true };
+
+  const sqPrepCtx = buildSandboxDecisionContext(wsSq, sqDraft, nowMs)!;
+  const ownTopSq = sqPrepCtx.ownSqueezedRoles?.find((s) => s.role === 'TOP');
+  const rivMidSq = sqPrepCtx.rivalSqueezedRoles?.find((s) => s.role === 'MID');
+  assert(
+    Boolean(ownTopSq && ownTopSq.remainingProvenCount === 1 && ownTopSq.remainingProvenIds[0] === 'Ornn' && ownTopSq.severity === 'CRITICAL'),
+    'Fearless detecta squeeze CRITICAL en TOP propio ignorando maestría sin partidas (Sion)'
+  );
+  assert(
+    Boolean(rivMidSq && rivMidSq.remainingProvenCount === 1 && rivMidSq.remainingProvenIds[0] === 'Azir'),
+    'Fearless detecta choke CRITICAL en MID rival con solo Azir restante en pool probado'
+  );
+
+  // En PICK propio, Ornn recibe bono de urgencia Fearless en effectiveValue sin mutar searchValue estructural
+  const cmpSqPick = compareCandidates(sqDraft, ['Ornn'], C, {
+    preset: 'RAPIDO',
+    forcedTurn: { side: 'BLUE', type: 'PICK' },
+    onlyRoles: ['TOP'],
+    teamPrep: sqPrepCtx,
+  });
+  const cmpNoSqPick = compareCandidates(sqDraft, ['Ornn'], C, {
+    preset: 'RAPIDO',
+    forcedTurn: { side: 'BLUE', type: 'PICK' },
+    onlyRoles: ['TOP'],
+    teamPrep: { ...sqPrepCtx, ownSqueezedRoles: [] },
+  });
+  const ornnSq = cmpSqPick.compared[0];
+  const ornnNoSq = cmpNoSqPick.compared[0];
+  assert(
+    Math.abs(ornnSq.searchValue - ornnNoSq.searchValue) < 1e-6 &&
+      (ornnSq.effectiveValue ?? 0) > (ornnNoSq.effectiveValue ?? 0) &&
+      Boolean(ornnSq.playerPrep?.reason.includes('Prioridad Fearless')),
+    'Urgencia Fearless en PICK aumenta effectiveValue acotado sin alterar searchValue estructural'
+  );
+
+  // En BAN contra rival squeezed, Azir recibe bono de choke Fearless y trazabilidad en TacticalView
+  const cmpSqBan = compareCandidates(sqDraft, ['Azir'], C, {
+    preset: 'RAPIDO',
+    forcedTurn: { side: 'BLUE', type: 'BAN' },
+    teamPrep: sqPrepCtx,
+  });
+  const azirBanSq = cmpSqBan.compared[0];
+  assert(
+    (azirBanSq.effectiveValue ?? 0) > azirBanSq.searchValue &&
+      Boolean(azirBanSq.rivalScoutingNote?.includes('Choke Fearless')),
+    'Ban Fearless sobre último campeón probado del rival suma bono de choke y nota explícita'
+  );
+  const tvSq = buildTacticalView({ ...cmpSqBan.report, best: azirBanSq });
+  assert(
+    Boolean(
+      tvSq?.teamPrepNote?.includes('Efectivo') &&
+        tvSq.evidence.some((e) => e.title === 'Valores y búsqueda' && e.lines.some((l) => l.includes('Ajuste Team Prep:')))
+    ),
+    'TacticalView expone explícitamente estructural vs efectivo con Team Prep'
+  );
+
+  // rivalModel sin scouting usa prior competitivo pro suavizado y acotado
+  const unknownRivalReplies = modelRivalReplies(createEvalContext(C), draftRival, 'RED', 'BLUE', 'PICK', 6, undefined);
+  assert(
+    unknownRivalReplies.length >= 3 && unknownRivalReplies[0].probability < 0.8,
+    'rivalModel sin scouting aplica prior pro acotado sin volver determinista la predicción'
+  );
 
   console.log(failed ? `\n${failed} prueba(s) de Team Prep fallaron` : '\nTodas las pruebas de Team Prep pasaron');
   process.exit(failed ? 1 : 0);

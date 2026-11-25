@@ -11,7 +11,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Brain, GitCompare, Loader2, Search, ShieldAlert, Target } from 'lucide-react';
 import { Champion, DraftState, Role, Side } from '../types';
 import InteractionsPanel from './InteractionsPanel';
-import { getChampIconUrl } from '../services/lolService';
+import { getChampIconUrl, handleChampIconError } from '../services/lolService';
 import {
   ComparisonReport,
   DecisionReport,
@@ -218,7 +218,7 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
             <div className="flex items-start gap-3">
               {bestChamp ? (
                 <button onClick={() => onSelectChampion?.(bestChamp)} className="shrink-0 cursor-pointer" title={`Seleccionar ${view.championName}`}>
-                  <img src={getChampIconUrl(bestChamp.id)} alt={bestChamp.name} referrerPolicy="no-referrer" className="w-16 h-16 rounded-lg border-2 border-lo-gold/60 object-cover" />
+                  <img src={getChampIconUrl(bestChamp.id)} alt={bestChamp.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, bestChamp.id)} className="w-16 h-16 rounded-lg border-2 border-lo-gold/60 object-cover" />
                 </button>
               ) : (
                 <div className="w-16 h-16 rounded-lg border-2 border-lo-gold/60 bg-black/30 flex items-center justify-center text-sm font-semibold text-lo-gold shrink-0">
@@ -285,7 +285,7 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
                       <div key={a.championId + (a.role || '')} className="flex items-center gap-2 text-xs">
                         {ch && (
                           <button onClick={() => onSelectChampion?.(ch)} className="shrink-0 cursor-pointer" title={`Seleccionar ${a.championName}`}>
-                            <img src={getChampIconUrl(ch.id)} alt={ch.name} referrerPolicy="no-referrer" className="w-7 h-7 rounded border border-white/15 object-cover" />
+                            <img src={getChampIconUrl(ch.id)} alt={ch.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, ch.id)} className="w-7 h-7 rounded border border-white/15 object-cover" />
                           </button>
                         )}
                         <span className="min-w-0 flex-1 leading-snug">

@@ -51,6 +51,18 @@ const REGION_ROUTING_TABLE: Record<
   VN2: { platform: 'vn2', accountRouting: 'asia', matchRouting: 'sea' },
 };
 
+const REGION_ALIASES: Record<string, RiotRegion> = {
+  LAS: 'LA2',
+  LAN: 'LA1',
+  NA: 'NA1',
+  BR: 'BR1',
+  EUW: 'EUW1',
+  EUNE: 'EUN1',
+  JP: 'JP1',
+  OCE: 'OC1',
+  TR: 'TR1',
+};
+
 export const SUPPORTED_RIOT_REGIONS = Object.keys(REGION_ROUTING_TABLE) as RiotRegion[];
 
 export function normalizeRiotRegion(raw: unknown): RiotRegion | null {
@@ -58,6 +70,9 @@ export function normalizeRiotRegion(raw: unknown): RiotRegion | null {
   const upper = raw.trim().toUpperCase();
   if (upper in REGION_ROUTING_TABLE) {
     return upper as RiotRegion;
+  }
+  if (upper in REGION_ALIASES) {
+    return REGION_ALIASES[upper];
   }
   return null;
 }

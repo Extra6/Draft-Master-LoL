@@ -10,7 +10,7 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
 import { Champion } from '../../types';
-import { getChampIconUrl } from '../../services/lolService';
+import { getChampIconUrl, handleChampIconError } from '../../services/lolService';
 import {
   aggregateMatchHistoryStats,
   aggregateTeamPoolStats,
@@ -108,6 +108,8 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
                         <img
                           src={getChampIconUrl(row.championId)}
                           alt={champNameOf(row.championId)}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleChampIconError(e, row.championId)}
                           className="w-6 h-6 rounded"
                         />
                         {champNameOf(row.championId)}

@@ -18,7 +18,14 @@ import {
 } from "lucide-react";
 import { Champion, Role } from "../types";
 import type { ChampionDetails } from "../utils/codexData";
-import { getChampIconUrl, getChampionSplash, getActivePatchVersionSync, isRestrictedMode } from "../services/lolService";
+import {
+  getChampIconUrl,
+  getChampionSplash,
+  getActivePatchVersionSync,
+  handleChampIconError,
+  handleChampSplashError,
+  isRestrictedMode,
+} from "../services/lolService";
 import { getChampionCapabilities } from "../utils/championCapabilities";
 import { getRoleViabilityAssessment, ALL_ROLES } from "../utils/championRoles";
 import { evaluateAllMechanicalInteractions } from "../utils/mechanicalInteractions";
@@ -144,6 +151,8 @@ export default function CodexModal({
           <img
             src={getChampionSplash(champion.id)}
             alt=""
+            referrerPolicy="no-referrer"
+            onError={handleChampSplashError}
             className="w-full h-full object-cover object-[center_20%] opacity-25 filter blur-[2px]"
           />
           <div className="absolute inset-0 bg-gradient-to-b from-transparent via-lo-deep/80 to-lo-deep" />
@@ -174,8 +183,10 @@ export default function CodexModal({
               <div className="w-24 h-24 lg:w-32 lg:h-32 rounded-2xl border-2 border-lo-gold overflow-hidden shrink-0 shadow-[0_0_30px_rgba(200,170,110,0.3)] bg-lo-deep">
                 <img
                   src={getChampIconUrl(champion.id)}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => handleChampIconError(e, champion.id)}
                   className="w-full h-full object-cover"
-                  alt=""
+                  alt={champion.name}
                 />
               </div>
               <div className="space-y-1.5 flex-1 min-w-0">
@@ -331,7 +342,7 @@ export default function CodexModal({
                           title={description}
                           className="flex items-center gap-1 bg-white/5 border border-white/10 p-1.5 rounded-lg pr-2 text-[9px] text-lo-silver"
                         >
-                          <img src={getChampIconUrl(champ.id)} className="w-4 h-4 rounded-md object-cover" alt="" />
+                          <img src={getChampIconUrl(champ.id)} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, champ.id)} className="w-4 h-4 rounded-md object-cover" alt={champ.name} />
                           <span>{champ.name}</span>
                         </div>
                       ))
@@ -353,7 +364,7 @@ export default function CodexModal({
                           title={description}
                           className="flex items-center gap-1 bg-green-500/5 border border-green-500/20 p-1.5 rounded-lg pr-2 text-[9px] text-green-300"
                         >
-                          <img src={getChampIconUrl(champ.id)} className="w-4 h-4 rounded-md object-cover" alt="" />
+                          <img src={getChampIconUrl(champ.id)} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, champ.id)} className="w-4 h-4 rounded-md object-cover" alt={champ.name} />
                           <span>{champ.name}</span>
                         </div>
                       ))
@@ -375,7 +386,7 @@ export default function CodexModal({
                           title={description}
                           className="flex items-center gap-1 bg-red-500/5 border border-red-500/20 p-1.5 rounded-lg pr-2 text-[9px] text-red-300"
                         >
-                          <img src={getChampIconUrl(champ.id)} className="w-4 h-4 rounded-md object-cover" alt="" />
+                          <img src={getChampIconUrl(champ.id)} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, champ.id)} className="w-4 h-4 rounded-md object-cover" alt={champ.name} />
                           <span>{champ.name}</span>
                         </div>
                       ))

@@ -4,24 +4,85 @@
  */
 
 import { Champion } from '../types';
+import { resolveDraftmasterChampionId } from '../utils/championNumericKeys';
 import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
+
+const DDRAGON_ORIGIN = 'https://ddragon.leagueoflegends.com';
+const FALLBACK_VERSION = '16.23.1';
+const CACHE_KEY_CHAMPS = 'lol_champs_cache_v16_23_cdn';
+const CACHE_KEY_VERSION = 'lol_version_cache_v16_23';
+const LEGACY_CACHE_KEY_CHAMPS = 'lol_champs_cache_v16_19';
 
 let championCache: Champion[] | null = null;
 let versionCache: string | null = null;
 let isUsingFallbackSet = false;
-
-const FALLBACK_VERSION = '16.23.1';
-const CACHE_KEY_CHAMPS = 'lol_champs_cache_v16_19';
-const CACHE_KEY_VERSION = 'lol_version_cache_v16_23';
+let preferLocalProxy = false;
+let inFlightVersion: Promise<string> | null = null;
+let inFlightChampions: Promise<Champion[]> | null = null;
 
 export function isRestrictedMode(): boolean {
   return isUsingFallbackSet;
 }
 
-async function fetchWithRetry(url: string, options: RequestInit = {}, retries = 2, backoff = 500): Promise<Response> {
+export function canonicalizeDdragonChampionId(champId: string): string {
+  const trimmed = (champId || '').trim();
+  if (!trimmed) return '';
+  return resolveDraftmasterChampionId({ riotChampionName: trimmed }) || trimmed;
+}
+
+function buildDdragonIconUrl(version: string, champId: string): string {
+  const canonicalId = canonicalizeDdragonChampionId(champId);
+  const safeVersion = encodeURIComponent(version || FALLBACK_VERSION);
+  const safeId = encodeURIComponent(canonicalId);
+  if (preferLocalProxy) {
+    return `/api/lol/img/champion/${safeVersion}/${safeId}`;
+  }
+  return `${DDRAGON_ORIGIN}/cdn/${safeVersion}/img/champion/${safeId}.png`;
+}
+
+function buildDdragonSplashUrl(champId: string): string {
+  const canonicalId = canonicalizeDdragonChampionId(champId);
+  const safeId = encodeURIComponent(canonicalId);
+  if (preferLocalProxy) {
+    return `/api/lol/img/splash/${safeId}`;
+  }
+  return `${DDRAGON_ORIGIN}/cdn/img/champion/splash/${safeId}_0.jpg`;
+}
+
+export function getChampIconFallbackUrl(champId: string): string {
+  const canonical = canonicalizeDdragonChampionId(champId) || '?';
+  const initials = canonical
+    .replace(/[^A-Za-z0-9]/g, '')
+    .slice(0, 2)
+    .toUpperCase() || '?';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#0A1428"/><rect x="1.5" y="1.5" width="61" height="61" rx="8.5" stroke="#C8AA6E" stroke-opacity="0.55" stroke-width="2"/><text x="32" y="39" text-anchor="middle" font-family="system-ui,sans-serif" font-size="22" font-weight="700" fill="#C8AA6E">${initials}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function handleChampIconError(
+  event: { currentTarget: HTMLImageElement },
+  champId: string
+): void {
+  const img = event.currentTarget;
+  if (img.dataset.fallbackApplied === '1') return;
+  img.dataset.fallbackApplied = '1';
+  img.src = getChampIconFallbackUrl(champId);
+}
+
+export function handleChampSplashError(event: { currentTarget: HTMLImageElement }): void {
+  const img = event.currentTarget;
+  img.style.opacity = '0';
+}
+
+async function fetchWithRetry(
+  url: string,
+  options: RequestInit = {},
+  retries = 1,
+  backoff = 400
+): Promise<Response> {
   const controller = new AbortController();
-  const timeoutToken = setTimeout(() => controller.abort(), 8000);
-  
+  const timeoutToken = setTimeout(() => controller.abort(), 7000);
+
   try {
     const response = await fetch(url, { ...options, signal: controller.signal });
     clearTimeout(timeoutToken);
@@ -30,7 +91,7 @@ async function fetchWithRetry(url: string, options: RequestInit = {}, retries = 
   } catch (error) {
     clearTimeout(timeoutToken);
     if (retries > 0) {
-      await new Promise(resolve => setTimeout(resolve, backoff));
+      await new Promise((resolve) => setTimeout(resolve, backoff));
       return fetchWithRetry(url, options, retries - 1, backoff * 2);
     }
     throw error;
@@ -51,104 +112,142 @@ const safeStorage = {
     } catch {
       // ignore storage errors
     }
-  }
+  },
+  remove(key: string): void {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+    } catch {
+      // ignore storage errors
+    }
+  },
 };
 
 export async function getLatestVersion(): Promise<string> {
   if (versionCache) return versionCache;
-  
-  // Try to get from localStorage first
-  const savedVersion = safeStorage.get(CACHE_KEY_VERSION);
-  if (savedVersion) {
-    versionCache = savedVersion;
-  }
+  if (inFlightVersion) return inFlightVersion;
 
-  try {
-    // Query our secure server-side proxy instead of ddragon directly to avoid CORS/sandbox blocks
-    const response = await fetchWithRetry('/api/lol/versions');
-    const data = await response.json();
-    versionCache = data[0];
-    safeStorage.set(CACHE_KEY_VERSION, versionCache!);
-    return versionCache!;
-  } catch (error) {
-    if (versionCache) {
-      console.info('League metadata connection limited, using cached version:', versionCache);
-      return versionCache;
+  inFlightVersion = (async () => {
+    const savedVersion = safeStorage.get(CACHE_KEY_VERSION);
+    if (savedVersion) {
+      versionCache = savedVersion;
     }
-    console.warn('Network restricted, using static fallback version.');
-    versionCache = FALLBACK_VERSION;
-    return versionCache;
-  }
+
+    try {
+      // Primary: official CORS-enabled Data Dragon CDN (works on Vercel static & localhost)
+      const response = await fetchWithRetry(`${DDRAGON_ORIGIN}/api/versions.json`, {}, 1, 350);
+      const data = (await response.json()) as string[];
+      if (Array.isArray(data) && typeof data[0] === 'string' && data[0].trim()) {
+        preferLocalProxy = false;
+        versionCache = data[0].trim();
+        safeStorage.set(CACHE_KEY_VERSION, versionCache);
+        return versionCache;
+      }
+      throw new Error('Empty versions payload from Data Dragon');
+    } catch {
+      // Fallback: local Express proxy (useful in offline/iframe proxies where external CDN is blocked)
+      try {
+        const proxyRes = await fetchWithRetry('/api/lol/versions', {}, 0);
+        const proxyData = (await proxyRes.json()) as string[];
+        if (Array.isArray(proxyData) && typeof proxyData[0] === 'string' && proxyData[0].trim()) {
+          preferLocalProxy = true;
+          versionCache = proxyData[0].trim();
+          safeStorage.set(CACHE_KEY_VERSION, versionCache);
+          return versionCache;
+        }
+      } catch {
+        // Static Vercel deployments do not expose /api/lol/versions
+      }
+
+      if (versionCache) {
+        return versionCache;
+      }
+      versionCache = FALLBACK_VERSION;
+      return versionCache;
+    } finally {
+      inFlightVersion = null;
+    }
+  })();
+
+  return inFlightVersion;
 }
 
 export const CORE_TACTICAL_CHAMPIONS: Champion[] = OFFICIAL_173_CHAMPIONS;
 export const ALL_OFFICIAL_CHAMPIONS: Champion[] = OFFICIAL_173_CHAMPIONS;
 
+function normalizeChampionListImages(list: Champion[], version: string): Champion[] {
+  return list.map((c) => {
+    const canonicalId = canonicalizeDdragonChampionId(c.id) || c.id;
+    return {
+      id: canonicalId,
+      key: c.key ? String(c.key) : undefined,
+      name: c.name,
+      title: c.title,
+      image: buildDdragonIconUrl(version, canonicalId),
+      tags: c.tags || [],
+    };
+  });
+}
+
 export async function getAllChampions(): Promise<Champion[]> {
   if (championCache && championCache.length >= 173) return championCache;
+  if (inFlightChampions) return inFlightChampions;
 
-  // Try to load from localStorage first if valid full roster
-  const savedChamps = safeStorage.get(CACHE_KEY_CHAMPS);
-  if (savedChamps) {
-    try {
-      const parsed = JSON.parse(savedChamps);
-      if (Array.isArray(parsed) && parsed.length >= 173) {
-        // Strip any legacy simulated stats from older cached entries
-        championCache = parsed.map((c: Champion) => ({
-          id: c.id,
-          key: c.key ? String(c.key) : undefined,
-          name: c.name,
-          title: c.title,
-          image: c.image,
-          tags: c.tags || []
-        }));
+  inFlightChampions = (async () => {
+    safeStorage.remove(LEGACY_CACHE_KEY_CHAMPS);
+
+    const savedChamps = safeStorage.get(CACHE_KEY_CHAMPS);
+    if (savedChamps) {
+      try {
+        const parsed = JSON.parse(savedChamps);
+        if (Array.isArray(parsed) && parsed.length >= 173) {
+          const cachedVer = safeStorage.get(CACHE_KEY_VERSION) || FALLBACK_VERSION;
+          championCache = normalizeChampionListImages(parsed as Champion[], cachedVer);
+        }
+      } catch {
+        // ignore corrupted cache
       }
-    } catch (e) {
-      console.error('Failed to parse cached champions', e);
     }
-  }
 
-  try {
     const v = await getLatestVersion();
-    // Use our secure server-side proxy route instead of directly querying ddragon to prevent sandbox/CORS issues
-    const response = await fetchWithRetry(`/api/lol/champions/${v}`);
-    const data = await response.json();
-    
-    if (data && data.data && Object.keys(data.data).length >= 173) {
-      const freshChamps: Champion[] = Object.values(data.data).map((champ: any) => ({
-        id: champ.id,
-        key: champ.key ? String(champ.key) : undefined,
-        name: champ.name,
-        title: champ.title,
-        image: `/api/lol/img/champion/${v}/${champ.id}`,
-        tags: champ.tags || []
-      }));
-      
-      championCache = freshChamps;
-      safeStorage.set(CACHE_KEY_CHAMPS, JSON.stringify(freshChamps));
-      isUsingFallbackSet = false;
-      
-      return championCache;
-    }
-    throw new Error('Incomplete data received from server');
-  } catch (error) {
-    const v = versionCache || FALLBACK_VERSION;
-    
-    if (championCache && championCache.length >= OFFICIAL_173_CHAMPIONS.length) {
-      console.info('Champion database loaded from local cache.');
-      return championCache;
-    }
 
-    console.info('Network restricted, loading full 173 official champion set.');
-    isUsingFallbackSet = true;
-    
-    championCache = OFFICIAL_173_CHAMPIONS.map(c => ({
-      ...c,
-      image: `/api/lol/img/champion/${v}/${c.id}`
-    }));
-    
-    return championCache;
-  }
+    try {
+      const targetUrl = preferLocalProxy
+        ? `/api/lol/champions/${encodeURIComponent(v)}`
+        : `${DDRAGON_ORIGIN}/cdn/${encodeURIComponent(v)}/data/en_US/champion.json`;
+      const response = await fetchWithRetry(targetUrl, {}, 1, 350);
+      const data = await response.json();
+
+      if (data && data.data && Object.keys(data.data).length >= 173) {
+        const freshChamps: Champion[] = Object.values(data.data).map((champ: any) => ({
+          id: champ.id,
+          key: champ.key ? String(champ.key) : undefined,
+          name: champ.name,
+          title: champ.title,
+          image: buildDdragonIconUrl(v, champ.id),
+          tags: champ.tags || [],
+        }));
+
+        championCache = freshChamps;
+        safeStorage.set(CACHE_KEY_CHAMPS, JSON.stringify(freshChamps));
+        isUsingFallbackSet = false;
+        return championCache;
+      }
+      throw new Error('Incomplete champion payload');
+    } catch {
+      if (championCache && championCache.length >= OFFICIAL_173_CHAMPIONS.length) {
+        championCache = normalizeChampionListImages(championCache, v);
+        return championCache;
+      }
+
+      isUsingFallbackSet = true;
+      championCache = normalizeChampionListImages(OFFICIAL_173_CHAMPIONS, v);
+      return championCache;
+    } finally {
+      inFlightChampions = null;
+    }
+  })();
+
+  return inFlightChampions;
 }
 
 export function getActivePatchVersionSync(): string {
@@ -156,9 +255,9 @@ export function getActivePatchVersionSync(): string {
 }
 
 export function getChampionSplash(championId: string): string {
-  return `/api/lol/img/splash/${championId}`;
+  return buildDdragonSplashUrl(championId);
 }
 
 export function getChampIconUrl(champId: string): string {
-  return `/api/lol/img/champion/${versionCache || FALLBACK_VERSION}/${champId}`;
+  return buildDdragonIconUrl(versionCache || FALLBACK_VERSION, champId);
 }

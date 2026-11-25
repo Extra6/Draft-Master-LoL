@@ -33,7 +33,7 @@ import {
   DecisionTraceability,
   BlindPickBreakdown,
 } from "../types/draftEvidence";
-import { getChampIconUrl } from "../services/lolService";
+import { getChampIconUrl, handleChampIconError } from "../services/lolService";
 
 interface DecisionInsightCardProps {
   insight: DecisionInsight | null | undefined;
@@ -577,6 +577,8 @@ export default function DecisionInsightCard({
                   <img
                     src={getChampIconUrl(insight.betterAlternative.championId)}
                     alt={insight.betterAlternative.championId}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => handleChampIconError(e, insight.betterAlternative!.championId!)}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -621,6 +623,8 @@ export default function DecisionInsightCard({
                         <img
                           src={getChampIconUrl(alt.championId)}
                           alt={alt.championName}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleChampIconError(e, alt.championId)}
                           className="w-6 h-6 rounded object-cover border border-white/15 shrink-0"
                         />
                         <span className="text-[11px] font-bold text-lo-beige truncate uppercase">

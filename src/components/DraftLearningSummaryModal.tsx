@@ -19,7 +19,7 @@ import {
   Swords,
 } from "lucide-react";
 import { DraftLearningSummary, DraftDecisionHistoryItem } from "../types";
-import { getChampIconUrl } from "../services/lolService";
+import { getChampIconUrl, handleChampIconError } from "../services/lolService";
 
 interface DraftLearningSummaryModalProps {
   isOpen: boolean;
@@ -294,6 +294,8 @@ export default function DraftLearningSummaryModal({
                         <img
                           src={getChampIconUrl(summary.strongestDecision.championId)}
                           alt={summary.strongestDecision.championId}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleChampIconError(e, summary.strongestDecision!.championId)}
                           className="w-full h-full object-cover"
                         />
                       </div>
@@ -332,6 +334,8 @@ export default function DraftLearningSummaryModal({
                         <img
                           src={getChampIconUrl(summary.biggestMistake.championId)}
                           alt={summary.biggestMistake.championId}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleChampIconError(e, summary.biggestMistake!.championId)}
                           className="w-full h-full object-cover"
                         />
                       </div>
@@ -379,6 +383,8 @@ export default function DraftLearningSummaryModal({
                           <img
                             src={getChampIconUrl(h.championId)}
                             alt={h.championId}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => handleChampIconError(e, h.championId)}
                             className="w-full h-full object-cover"
                           />
                         </div>
@@ -449,6 +455,8 @@ export default function DraftLearningSummaryModal({
                               <img
                                 src={getChampIconUrl(ban.championId)}
                                 alt={ban.championId}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => handleChampIconError(e, ban.championId)}
                                 className="w-full h-full object-cover"
                               />
                             </div>

@@ -12,7 +12,7 @@
 import React, { useMemo, useState } from 'react';
 import { ClipboardList, Lock, Play, Plus, Save, Trash2 } from 'lucide-react';
 import { Champion, DraftState, Side } from '../../types';
-import { getChampIconUrl } from '../../services/lolService';
+import { getChampIconUrl, handleChampIconError } from '../../services/lolService';
 import { getFearlessLockedChampions } from '../../teamPrep/sandboxBridge';
 import { createId, ROLES_ORDER } from '../../teamPrep/storage';
 import {
@@ -441,6 +441,8 @@ export default function DraftPrepView({
                             <img
                               src={getChampIconUrl(f.championId)}
                               alt={champNameOf(f.championId)}
+                              referrerPolicy="no-referrer"
+                              onError={(e) => handleChampIconError(e, f.championId)}
                               className="w-4 h-4 rounded-sm"
                             />
                             {champNameOf(f.championId)} · J{f.usedInGame}
@@ -496,7 +498,7 @@ export default function DraftPrepView({
                               onClick={() => addChampToGameList(c.id)}
                               className="w-full px-2.5 py-1.5 text-left text-xs hover:bg-white/10 flex items-center gap-2 cursor-pointer"
                             >
-                              <img src={getChampIconUrl(c.id)} alt={c.name} className="w-5 h-5 rounded" />
+                              <img src={getChampIconUrl(c.id)} alt={c.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, c.id)} className="w-5 h-5 rounded" />
                               {c.name}
                             </button>
                           ))}

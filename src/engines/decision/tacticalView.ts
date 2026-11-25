@@ -244,10 +244,21 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
   if (mech.length) evidence.push({ title: 'Interacciones mecánicas y ejecución', lines: mech });
   const rest = ev.filter(e => !matchup.includes(e) && !comp.includes(e) && !mech.includes(e));
   if (rest.length) evidence.push({ title: 'Trazabilidad del motor', lines: rest });
+  const prepShiftLine =
+    best.effectiveValue !== undefined &&
+    best.structuralSearchValue !== undefined &&
+    Math.abs(best.effectiveValue - best.structuralSearchValue) >= 0.01
+      ? [
+          `Ajuste Team Prep: estructural ${f1(best.structuralSearchValue)} → efectivo ${f1(best.effectiveValue)} (${
+            best.effectiveValue >= best.structuralSearchValue ? '+' : ''
+          }${f1(best.effectiveValue - best.structuralSearchValue)})`,
+        ]
+      : [];
   evidence.push({
     title: 'Valores y búsqueda',
     lines: [
       `Robusto ${f1(best.searchValue)} · esperado ${f1(best.expectedValue)} · inmediato ${f1(best.immediateValue)}`,
+      ...prepShiftLine,
       ...(isBan ? [] : [`Línea ${best.laneValue} · composición ${best.compositionValue} · global ${best.overallValue}`]),
       `Estado actual: línea ${report.currentValue.lane} · composición ${report.currentValue.composition} · global ${report.currentValue.overall}`,
       `${report.coverage.summary} Cobertura ${report.coverage.coveragePct}% · ${report.coverage.elapsedMs} ms · local, sin red.`,
@@ -271,6 +282,12 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
   }
 
   let teamPrepNote: string | undefined;
+  const effSuffix =
+    best.effectiveValue !== undefined &&
+    best.structuralSearchValue !== undefined &&
+    Math.abs(best.effectiveValue - best.structuralSearchValue) >= 0.01
+      ? ` → Efectivo ${f1(best.effectiveValue)}`
+      : '';
   if (best.playerPrep) {
     const bandEs: Record<string, string> = {
       FREQUENT: 'Uso frecuente',
@@ -278,9 +295,9 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
       INSUFFICIENT: 'Experiencia insuficiente',
       NO_DATA: 'Sin datos del jugador',
     };
-    teamPrepNote = `Estructural ${f1(best.searchValue)} · Preparación (${bandEs[best.playerPrep.band] || best.playerPrep.band}): ${best.playerPrep.reason}`;
+    teamPrepNote = `Estructural ${f1(best.searchValue)}${effSuffix} · Preparación (${bandEs[best.playerPrep.band] || best.playerPrep.band}): ${best.playerPrep.reason}`;
   } else if (best.rivalScoutingNote) {
-    teamPrepNote = `Estructural ${f1(best.searchValue)} · Scouting rival: ${best.rivalScoutingNote}`;
+    teamPrepNote = `Estructural ${f1(best.searchValue)}${effSuffix} · Scouting rival: ${best.rivalScoutingNote}`;
   }
 
   return {

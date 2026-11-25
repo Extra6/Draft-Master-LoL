@@ -61,6 +61,8 @@ import {
   getChampionSplash,
   getChampIconUrl,
   getLatestVersion,
+  handleChampIconError,
+  handleChampSplashError,
   isRestrictedMode,
 } from "./services/lolService";
 import {
@@ -234,8 +236,8 @@ export default function App() {
   }, [teamPrepWorkspace]);
 
   const sandboxPrepContext = useMemo(
-    () => buildSandboxTeamPrepContext(teamPrepWorkspace),
-    [teamPrepWorkspace],
+    () => buildSandboxTeamPrepContext(teamPrepWorkspace, draft),
+    [teamPrepWorkspace, draft],
   );
 
   const decisionTeamPrepContext = useMemo(
@@ -913,32 +915,7 @@ export default function App() {
     init();
   }, []);
 
-  // Pre-load icons for offline use when a large set is loaded
-  useEffect(() => {
-    if (champions.length > 100) {
-      const preloadIcons = () => {
-        // Only preload a batch to not saturate the network immediately
-        const batchSize = 20;
-        let index = 0;
-
-        const loadNextBatch = () => {
-          const batch = champions.slice(index, index + batchSize);
-          if (batch.length === 0) return;
-
-          batch.forEach((c) => {
-            const img = new Image();
-            img.src = getChampIconUrl(c.id);
-          });
-
-          index += batchSize;
-          setTimeout(loadNextBatch, 1000); // Wait a bit between batches
-        };
-
-        loadNextBatch();
-      };
-      preloadIcons();
-    }
-  }, [champions]);
+  // Champion grid mounts portraits directly from Data Dragon CDN (no duplicate prefetch loop).
 
   useEffect(() => {
     if (!draft) return;
@@ -3020,6 +2997,9 @@ export default function App() {
                         {slot.championId ? (
                           <img
                             src={getChampIconUrl(slot.championId)}
+                            alt={slot.championId}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => handleChampIconError(e, slot.championId!)}
                             className="w-full h-full object-cover"
                           />
                         ) : (
@@ -3086,6 +3066,9 @@ export default function App() {
                         {slot.championId ? (
                           <img
                             src={getChampIconUrl(slot.championId)}
+                            alt={slot.championId}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => handleChampIconError(e, slot.championId!)}
                             className="w-full h-full object-cover"
                           />
                         ) : (
@@ -3240,6 +3223,8 @@ export default function App() {
                               <img
                                 src={getChampIconUrl(ban)}
                                 alt={ban}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => handleChampIconError(e, ban)}
                                 className="w-full h-full object-cover"
                               />
                               <div className="absolute inset-x-0 bottom-0 h-0.5 bg-lo-red shadow-[0_0_10px_#ee5a5a]" />
@@ -3369,6 +3354,8 @@ export default function App() {
                               <img
                                 src={getChampIconUrl(ban)}
                                 alt={ban}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => handleChampIconError(e, ban)}
                                 className="w-full h-full object-cover"
                               />
                               <div className="absolute inset-x-0 bottom-0 h-0.5 bg-lo-red shadow-[0_0_10px_#ee5a5a]" />
@@ -3812,6 +3799,9 @@ export default function App() {
                       <div className="absolute inset-0 bg-gradient-to-r from-lo-deep via-transparent to-lo-deep z-0" />
                       <img
                         src={getChampionSplash(previewChamp.id)}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        onError={handleChampSplashError}
                         className="absolute inset-0 w-full h-full object-cover object-[center_20%] opacity-30"
                       />
 
@@ -3819,6 +3809,9 @@ export default function App() {
                         <div className="w-20 h-20 lg:w-28 lg:h-28 rounded-xl overflow-hidden border-2 border-lo-gold shadow-[0_0_25px_rgba(200,170,110,0.35)] shrink-0">
                           <img
                             src={getChampIconUrl(previewChamp.id)}
+                            alt={previewChamp.name}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => handleChampIconError(e, previewChamp.id)}
                             className="w-full h-full object-cover"
                           />
                         </div>
@@ -4171,6 +4164,9 @@ export default function App() {
                                 <img
                                   src={champ.image}
                                   alt={champ.name}
+                                  decoding="async"
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => handleChampIconError(e, champ.id)}
                                   className="w-full h-full object-cover pointer-events-none"
                                 />
                               )}
@@ -4345,6 +4341,9 @@ export default function App() {
                               <div className="w-24 h-24 rounded-2xl overflow-hidden border-2 border-lo-gold/30 mb-3 mx-auto">
                                 <img
                                   src={getChampIconUrl(selectedChamp.id)}
+                                  alt={selectedChamp.name}
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => handleChampIconError(e, selectedChamp.id)}
                                   className="w-full h-full object-cover"
                                 />
                               </div>
@@ -4888,6 +4887,9 @@ export default function App() {
                     >
                       <img
                         src={getChampIconUrl(champId)}
+                        alt={champId}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleChampIconError(e, champId)}
                         className="w-4 h-4 rounded-sm"
                       />
                       <span className="text-[9px] font-bold text-lo-gold">
@@ -4953,6 +4955,9 @@ export default function App() {
                       >
                         <img
                           src={getChampIconUrl(c.id)}
+                          alt={c.name}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleChampIconError(e, c.id)}
                           className="w-5 h-5 rounded-sm"
                         />
                         <span className="truncate">{c.name}</span>
@@ -4974,6 +4979,9 @@ export default function App() {
                     >
                       <img
                         src={getChampIconUrl(champId)}
+                        alt={champId}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleChampIconError(e, champId)}
                         className="w-4 h-4 rounded-sm"
                       />
                       <span className="text-[9px] font-bold text-lo-red">
@@ -5039,6 +5047,9 @@ export default function App() {
                       >
                         <img
                           src={getChampIconUrl(c.id)}
+                          alt={c.name}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleChampIconError(e, c.id)}
                           className="w-5 h-5 rounded-sm"
                         />
                         <span className="truncate">{c.name}</span>
@@ -5256,12 +5267,18 @@ function CompSummaryCard({ team, data }: { team: string; data: any }) {
                   <div className="w-6 h-6 rounded-full border border-lo-gold/30 overflow-hidden bg-lo-deep">
                     <img
                       src={getChampIconUrl(synergy.champA)}
+                      alt={synergy.champA}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => handleChampIconError(e, synergy.champA)}
                       className="w-full h-full object-cover"
                     />
                   </div>
                   <div className="w-6 h-6 rounded-full border border-lo-gold/30 overflow-hidden bg-lo-deep">
                     <img
                       src={getChampIconUrl(synergy.champB)}
+                      alt={synergy.champB}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => handleChampIconError(e, synergy.champB)}
                       className="w-full h-full object-cover"
                     />
                   </div>
@@ -5444,10 +5461,9 @@ function DraftCard({
             key={isFilled ? champId! : previewChamp!.id}
             src={getChampionSplash(isFilled ? champId! : previewChamp!.id)}
             alt=""
+            referrerPolicy="no-referrer"
             className={`absolute inset-0 w-full h-full object-cover object-[center_20%] group-hover:scale-105 transition-transform duration-700`}
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.opacity = "0";
-            }}
+            onError={handleChampSplashError}
           />
           <div className="absolute inset-0 bg-gradient-to-r from-lo-deep via-lo-deep/60 to-transparent" />
         </>
@@ -5466,11 +5482,10 @@ function DraftCard({
               transition={{ type: "spring", stiffness: 220, damping: 14 }}
               key={isFilled ? champId! : previewChamp!.id}
               src={getChampIconUrl(isFilled ? champId! : previewChamp!.id)}
-              alt=""
+              alt={isFilled ? champId! : previewChamp!.name}
+              referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
-              onError={(e) => {
-                (e.target as HTMLImageElement).style.display = "none";
-              }}
+              onError={(e) => handleChampIconError(e, isFilled ? champId! : previewChamp!.id)}
             />
           )}
         </div>

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { DraftState, CompositionAnalysis, Champion, Side, DRAFT_ORDER } from '../types';
-import { getChampIconUrl } from '../services/lolService';
+import { getChampIconUrl, handleChampIconError } from '../services/lolService';
 import { Swords, Sparkles, ShieldCheck, Activity, ArrowRight, Layers, Zap, ShieldAlert, Target, Compass } from 'lucide-react';
 import { getPairRelation, detectTeamWinConditions, RelationCategory } from '../utils/relationshipEngine';
 
@@ -276,7 +276,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                       {slot.championId ? (
                         <>
                           <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/10 shrink-0 relative">
-                            <img src={getChampIconUrl(slot.championId)} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                            <img src={getChampIconUrl(slot.championId)} alt={slot.championId} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, slot.championId!)} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                             {isSelected && <div className="absolute inset-0 border-2 border-lo-blue rounded-lg z-10" />}
                           </div>
                           <div className="min-w-0 flex-1">
@@ -349,7 +349,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                       <div>
                         <div className="flex items-center gap-4 relative pb-4 border-b border-white/10">
                           <div className="w-14 h-14 rounded-xl overflow-hidden border border-white/15 bg-[#09090c] relative">
-                            <img src={getChampIconUrl(selectedChampId)} className="w-full h-full object-cover" />
+                            <img src={getChampIconUrl(selectedChampId)} alt={selectedChampId} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, selectedChampId)} className="w-full h-full object-cover" />
                             <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
                           </div>
                           <div className="flex-1">
@@ -393,7 +393,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                                     <div key={idx} className="bg-emerald-500/[0.03] border border-emerald-500/20 hover:border-emerald-500/40 transition-colors p-3 rounded-xl flex gap-3">
                                       {targetChamp && (
                                         <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 shrink-0 my-auto">
-                                          <img src={getChampIconUrl(targetChamp.id)} className="w-full h-full object-cover" />
+                                          <img src={getChampIconUrl(targetChamp.id)} alt={targetChamp.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, targetChamp.id)} className="w-full h-full object-cover" />
                                         </div>
                                       )}
                                       <div className="min-w-0 flex-1">
@@ -438,7 +438,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                                     }`}>
                                       {counterpartChamp && (
                                         <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 shrink-0 my-auto">
-                                          <img src={getChampIconUrl(counterpartChamp.id)} className="w-full h-full object-cover" />
+                                          <img src={getChampIconUrl(counterpartChamp.id)} alt={counterpartChamp.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, counterpartChamp.id)} className="w-full h-full object-cover" />
                                         </div>
                                       )}
                                       <div className="min-w-0 flex-1">
@@ -561,7 +561,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                           </div>
                           
                           <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/10 shrink-0 relative">
-                            <img src={getChampIconUrl(slot.championId)} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                            <img src={getChampIconUrl(slot.championId)} alt={slot.championId} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, slot.championId!)} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                             {isSelected && <div className="absolute inset-0 border-2 border-lo-red rounded-lg z-10" />}
                           </div>
                         </>
@@ -607,8 +607,8 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                     {activeTeamCombos.map((combo, idx) => (
                       <div key={idx} className="bg-emerald-500/[0.02] border border-emerald-500/10 p-3 rounded-xl flex items-start gap-3">
                         <div className="flex -space-x-2 border-r border-white/5 pr-2.5 shrink-0">
-                          <img src={getChampIconUrl(combo.champA.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
-                          <img src={getChampIconUrl(combo.champB.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
+                          <img src={getChampIconUrl(combo.champA.id)} alt={combo.champA.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, combo.champA.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
+                          <img src={getChampIconUrl(combo.champB.id)} alt={combo.champB.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, combo.champB.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between">
@@ -648,9 +648,9 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                     {activeThreatVectors.map((threat, idx) => (
                       <div key={idx} className="bg-amber-500/[0.02] border border-amber-500/10 p-3 rounded-xl flex items-start gap-4">
                         <div className="flex items-center gap-1.5 border-r border-white/5 pr-2 shrink-0">
-                          <img src={getChampIconUrl(threat.hunter.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
+                          <img src={getChampIconUrl(threat.hunter.id)} alt={threat.hunter.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, threat.hunter.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
                           <ArrowRight className="w-3.5 h-3.5 text-amber-500" />
-                          <img src={getChampIconUrl(threat.prey.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
+                          <img src={getChampIconUrl(threat.prey.id)} alt={threat.prey.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, threat.prey.id)} className="w-7 h-7 rounded-md object-cover border border-[#121217]" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between">

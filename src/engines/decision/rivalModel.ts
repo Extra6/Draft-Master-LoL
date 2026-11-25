@@ -23,6 +23,7 @@ import { getRoleViabilityAssessment } from '../../utils/championRoles';
 import { ratingToLevel } from '../../utils/compositionValueEngine';
 import { isPeelerChampion } from '../../utils/relationshipEngine';
 import { extractSideParticipants } from '../strategicStateEngine';
+import { proPriority } from '../../utils/proMeta';
 import { championName, norm, openRolesOf, takenSet } from './draftModel';
 import { Candidate, generateCandidates } from './candidates';
 import {
@@ -231,6 +232,7 @@ export function modelRivalReplies(
       }
     }
   }
+  const proScale = useRivalScouting && teamPrep ? Math.max(0.2, teamPrep.rivalLineupUncertainty) : 1.0;
   const scored = [...pool.values()]
     .map(c => {
       const steal = stealOf(c.action.championId);
@@ -240,13 +242,24 @@ export function modelRivalReplies(
           ? teamPrep.rivalScoutingByRole[c.action.role]?.[norm(c.action.championId)] || null
           : null;
       const scoutingWeight = scoutingSig ? scoutingSig.weightDelta : 0;
+      const proPr = proPriority(c.action.championId);
+      const proPriorBonus = proPr !== null ? Math.round(((proPr / 100) * 0.45 * proScale) * 100) / 100 : 0;
       const rivalOwnScore = c.pre + punish.bonus + scoutingWeight;
-      return { c, steal, punish, scoutingSig, scoutingWeight, rivalOwnScore, score: rivalOwnScore + STEAL_WEIGHT * steal };
+      return {
+        c,
+        steal,
+        punish,
+        scoutingSig,
+        scoutingWeight,
+        proPriorBonus,
+        rivalOwnScore,
+        score: rivalOwnScore + STEAL_WEIGHT * steal,
+      };
     })
     .sort((a, b) => b.score - a.score || a.c.action.championId.localeCompare(b.c.action.championId))
     .slice(0, breadth);
   if (!scored.length) return [];
-  const probs = softmax(scored.map(s => s.score), PICK_TEMPERATURE);
+  const probs = softmax(scored.map(s => s.score + s.proPriorBonus), PICK_TEMPERATURE);
   const bestOwnIdx = scored.reduce((bi, s, i) => (s.rivalOwnScore > scored[bi].rivalOwnScore ? i : bi), 0);
 
   const perspUnconf = extractSideParticipants(draft, perspective).filter(p => !p.roleConfirmed);
@@ -262,6 +275,8 @@ export function modelRivalReplies(
     if (s.punish.reason) bits.push(s.punish.reason);
     if (s.scoutingSig && s.scoutingWeight > 0.15) {
       bits.push(`scouting rival (${s.scoutingSig.experienceBand === 'FREQUENT' ? 'frecuente' : 'ocasional'}${s.scoutingSig.isFlexCandidate ? ', flex plausible' : ''})`);
+    } else if (s.proPriorBonus >= 0.28) {
+      bits.push('alta presencia pro en el meta');
     }
     if (opp) bits.push(`matchup directo contra ${name(opp)} en ${role}`);
     else if (perspHasActiveFlex) bits.push(`sujeto a incertidumbre flex en tu lado`);

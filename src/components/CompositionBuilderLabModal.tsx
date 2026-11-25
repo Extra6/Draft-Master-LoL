@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { Champion, DraftSlot, Role, SavedComposition } from '../types';
 import { ALL_ROLES, getRoleViabilityAssessment } from '../utils/championRoles';
-import { getChampIconUrl } from '../services/lolService';
+import { getChampIconUrl, handleChampIconError } from '../services/lolService';
 import {
   evaluateCompositionValue,
   identifyTeamWinConditions,
@@ -332,6 +332,8 @@ export default function CompositionBuilderLabModal({
                     <img
                       src={getChampIconUrl(allyMap[r])}
                       alt={allyMap[r]}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => handleChampIconError(e, allyMap[r])}
                       className="w-7 h-7 rounded border border-lo-gold/30 shrink-0"
                     />
                   ) : (
@@ -370,6 +372,8 @@ export default function CompositionBuilderLabModal({
                     <img
                       src={getChampIconUrl(enemyMap[r])}
                       alt={enemyMap[r]}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => handleChampIconError(e, enemyMap[r])}
                       className="w-7 h-7 rounded border border-lo-red/40 shrink-0"
                     />
                   ) : (
@@ -506,6 +510,8 @@ export default function CompositionBuilderLabModal({
                         <img
                           src={getChampIconUrl(sug.champion.id)}
                           alt={sug.champion.name}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleChampIconError(e, sug.champion.id)}
                           className="w-9 h-9 rounded-lg border border-lo-gold/30 shrink-0"
                         />
                         <div className="flex-1 min-w-0">
@@ -573,6 +579,8 @@ export default function CompositionBuilderLabModal({
                                 src={getChampIconUrl(p.championId)}
                                 alt={p.championId}
                                 title={`${p.role}: ${p.championId}`}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => handleChampIconError(e, p.championId!)}
                                 className="w-6 h-6 rounded border border-white/15"
                               />
                             )

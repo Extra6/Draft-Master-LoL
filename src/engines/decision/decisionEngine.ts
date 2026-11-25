@@ -896,7 +896,7 @@ function buildOutcomes(
     let effectiveValue: number | undefined;
 
     if (teamPrep && sc.action.side === teamPrep.ownSide) {
-      if (sc.action.kind === 'PICK' && sc.action.role && teamPrep.hasOwnData) {
+      if (sc.action.kind === 'PICK' && sc.action.role && (teamPrep.hasOwnData || (teamPrep.ownSqueezedRoles?.length ?? 0) > 0)) {
         const prof = teamPrep.ownRoleProfiles[sc.action.role]?.[norm(sc.action.championId)];
         playerPrep = prof
           ? {
@@ -921,8 +921,17 @@ function buildOutcomes(
               isPrimaryRole: false,
               reason: 'Sin historial ni pool registrado para este campeón en el rol.',
             };
+        let extraSqueeze = 0;
+        if (teamPrep.mode === 'FEARLESS' && teamPrep.ownSqueezedRoles?.length) {
+          const squeeze = teamPrep.ownSqueezedRoles.find((s) => s.role === sc.action.role);
+          if (squeeze && squeeze.remainingProvenIds.some((id) => norm(id) === norm(sc.action.championId))) {
+            extraSqueeze = squeeze.remainingProvenCount <= 1 ? 0.45 : 0.25;
+            playerPrep.delta = Math.round((playerPrep.delta + extraSqueeze) * 100) / 100;
+            playerPrep.reason = `${playerPrep.reason} Prioridad Fearless (+${extraSqueeze.toFixed(2)}): ${squeeze.note}`;
+          }
+        }
         effectiveValue = Math.round((baseSearch + playerPrep.delta) * 100) / 100;
-      } else if (sc.action.kind === 'BAN' && teamPrep.hasRivalData) {
+      } else if (sc.action.kind === 'BAN' && (teamPrep.hasRivalData || (teamPrep.rivalSqueezedRoles?.length ?? 0) > 0)) {
         let bestSig = null as (typeof teamPrep.rivalScoutingByRole)[Role][string] | null;
         for (const r of openRivalRoles) {
           const sig = teamPrep.rivalScoutingByRole[r]?.[norm(sc.action.championId)];
@@ -930,9 +939,26 @@ function buildOutcomes(
             bestSig = sig;
           }
         }
-        if (bestSig && bestSig.banThreatDelta > 0) {
-          effectiveValue = Math.round((baseSearch + bestSig.banThreatDelta) * 100) / 100;
-          rivalScoutingNote = bestSig.reason;
+        let banDelta = bestSig && bestSig.banThreatDelta > 0 ? bestSig.banThreatDelta : 0;
+        const notes: string[] = [];
+        if (bestSig && bestSig.banThreatDelta > 0) notes.push(bestSig.reason);
+        if (teamPrep.mode === 'FEARLESS' && teamPrep.rivalSqueezedRoles?.length) {
+          const matchedSqueeze = teamPrep.rivalSqueezedRoles
+            .filter(
+              (s) =>
+                openRivalRoles.includes(s.role) &&
+                s.remainingProvenIds.some((id) => norm(id) === norm(sc.action.championId))
+            )
+            .sort((a, b) => a.remainingProvenCount - b.remainingProvenCount)[0];
+          if (matchedSqueeze) {
+            const chokeBonus = matchedSqueeze.remainingProvenCount <= 1 ? 0.55 : 0.3;
+            banDelta += chokeBonus;
+            notes.push(`Choke Fearless en ${matchedSqueeze.role} (+${chokeBonus.toFixed(2)}): ${matchedSqueeze.note}`);
+          }
+        }
+        if (banDelta > 0) {
+          effectiveValue = Math.round((baseSearch + banDelta) * 100) / 100;
+          rivalScoutingNote = notes.join(' · ');
         } else {
           effectiveValue = baseSearch;
         }

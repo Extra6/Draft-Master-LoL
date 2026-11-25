@@ -18,7 +18,7 @@ import {
   Cpu,
 } from 'lucide-react';
 import { Champion, Role } from '../types';
-import { getChampIconUrl } from '../services/lolService';
+import { getChampIconUrl, handleChampIconError } from '../services/lolService';
 import { ALL_ROLES, getChampionRoleProfile } from '../utils/championRoles';
 import { getChampionCapabilities } from '../utils/championCapabilities';
 import { getAbilityEffectProfile } from '../utils/abilityEffectProfiles';
@@ -248,6 +248,8 @@ export default function MechanicalLabModal({
                           <img
                             src={getChampIconUrl(slot.champion.id)}
                             alt={slot.champion.name}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => handleChampIconError(e, slot.champion.id)}
                             className="w-9 h-9 rounded-lg border border-lo-gold/30 shrink-0"
                           />
                           <div className="min-w-0">
@@ -395,6 +397,8 @@ export default function MechanicalLabModal({
                     <img
                       src={getChampIconUrl(c.id)}
                       alt={c.name}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => handleChampIconError(e, c.id)}
                       className="w-6 h-6 rounded shrink-0"
                     />
                     <span className="text-[10px] truncate text-lo-beige">{c.name}</span>
@@ -446,6 +450,8 @@ export default function MechanicalLabModal({
                     <div className="flex items-center gap-2">
                       <img
                         src={getChampIconUrl(pair.slotA.champion.id)}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleChampIconError(e, pair.slotA.champion.id)}
                         className="w-7 h-7 rounded-md border border-white/20"
                         alt={pair.slotA.champion.name}
                       />
@@ -459,6 +465,8 @@ export default function MechanicalLabModal({
                     <div className="flex items-center gap-2">
                       <img
                         src={getChampIconUrl(pair.slotB.champion.id)}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleChampIconError(e, pair.slotB.champion.id)}
                         className="w-7 h-7 rounded-md border border-white/20"
                         alt={pair.slotB.champion.name}
                       />

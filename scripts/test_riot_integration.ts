@@ -72,6 +72,14 @@ async function runTests() {
     tr1?.accountRouting === 'europe' && tr1?.matchRouting === 'europe',
     'TR1 enruta a europe para account-v1 y match-v5'
   );
+  const lasAlias = getRiotRoutingForRegion('LAS');
+  const lanAlias = getRiotRoutingForRegion('lan');
+  assert(
+    lasAlias?.region === 'LA2' &&
+      lasAlias.accountRouting === 'americas' &&
+      lanAlias?.region === 'LA1',
+    'Alias LAS/LAN normalizan a LA2/LA1 con routing oficial'
+  );
   assert(
     getRiotRoutingForRegion('evil.com') === null && getRiotRoutingForRegion('../etc') === null,
     'Regiones no incluidas en allowlist son rechazadas (anti-SSRF)'

@@ -22,7 +22,7 @@ import {
   DraftState,
   Role,
 } from '../types';
-import { getChampIconUrl } from '../services/lolService';
+import { getChampIconUrl, handleChampIconError } from '../services/lolService';
 import {
   buildBoardStateAtTurn,
   evaluateContextualBan,
@@ -237,6 +237,8 @@ export default function DraftReplayModal({
                       <img
                         src={getChampIconUrl(p.championId)}
                         alt={p.championId}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleChampIconError(e, p.championId!)}
                         className="w-7 h-7 rounded border border-lo-blue/40"
                       />
                     )}
@@ -273,6 +275,8 @@ export default function DraftReplayModal({
                       <img
                         src={getChampIconUrl(p.championId)}
                         alt={p.championId}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleChampIconError(e, p.championId!)}
                         className="w-7 h-7 rounded border border-lo-red/40"
                       />
                     )}
@@ -298,6 +302,8 @@ export default function DraftReplayModal({
                   <img
                     src={getChampIconUrl(actedChampion.championId)}
                     alt={actedChampion.championId}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => handleChampIconError(e, actedChampion.championId)}
                     className="w-11 h-11 rounded-xl border border-lo-gold/40"
                   />
                   <div>

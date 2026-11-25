@@ -16,12 +16,15 @@ import { buildRivalScoutingSignals, buildTeamRoleProfiles } from './poolIntellig
 import { ROLES_ORDER, createId } from './storage';
 import {
   ChampionPoolEntry,
+  FearlessRoleSqueeze,
   MatchParticipant,
   MatchRecord,
   MatchRecordKind,
   MatchTag,
   MatchVerificationStatus,
+  PlayerChampionProfile,
   PoolTier,
+  RivalScoutingSignal,
   SandboxDecisionContext,
   SeriesGamePrep,
   SeriesPrep,
@@ -54,6 +57,8 @@ export interface SandboxTeamPrepContext {
   fearlessLockedLowerSet: Set<string>;
   ownRoleAdvisories: RolePoolAdvisory[];
   rivalRoleAdvisories: RolePoolAdvisory[];
+  ownSqueezedRoles: FearlessRoleSqueeze[];
+  rivalSqueezedRoles: FearlessRoleSqueeze[];
   evidenceBoundaryNote: string;
 }
 
@@ -157,8 +162,104 @@ export function getFearlessLockedChampions(
   return Array.from(byChamp.values());
 }
 
+function collectBoardTakenLowerSet(draft?: DraftState | null): Set<string> {
+  const taken = new Set<string>();
+  if (!draft) return taken;
+  for (const id of draft.blueBans || []) if (id) taken.add(id.trim().toLowerCase());
+  for (const id of draft.redBans || []) if (id) taken.add(id.trim().toLowerCase());
+  for (const s of draft.bluePicks || []) if (s.championId) taken.add(s.championId.trim().toLowerCase());
+  for (const s of draft.redPicks || []) if (s.championId) taken.add(s.championId.trim().toLowerCase());
+  for (const id of draft.fearlessLockedIds || []) if (id) taken.add(id.trim().toLowerCase());
+  return taken;
+}
+
+function collectOpenRolesForSide(draft: DraftState | null | undefined, side: Side): Set<Role> {
+  if (!draft) return new Set(ROLES_ORDER);
+  const picks = side === 'BLUE' ? draft.bluePicks : draft.redPicks;
+  const filledConfirmed = new Set(
+    picks.filter((p) => p.championId && p.isAssigned !== false && p.role).map((p) => p.role as Role)
+  );
+  const filledCount = picks.filter((p) => Boolean(p.championId)).length;
+  if (filledCount >= 5) return new Set();
+  return new Set(ROLES_ORDER.filter((r) => !filledConfirmed.has(r)));
+}
+
+export function computeFearlessRoleSqueezes(opts: {
+  mode: SeriesPrep['mode'] | null;
+  fearlessLockedLowerSet: Set<string>;
+  boardTakenLowerSet?: Set<string>;
+  openRoles?: Set<Role>;
+  ownTopByRole?: Record<Role, PlayerChampionProfile[]>;
+  rivalTopByRole?: Record<Role, RivalScoutingSignal[]>;
+  team?: TeamProfile | null;
+}): FearlessRoleSqueeze[] {
+  if (opts.mode !== 'FEARLESS' || opts.fearlessLockedLowerSet.size === 0) return [];
+  const boardTaken = opts.boardTakenLowerSet || new Set<string>();
+  const squeezes: FearlessRoleSqueeze[] = [];
+
+  for (const role of ROLES_ORDER) {
+    if (opts.openRoles && !opts.openRoles.has(role)) continue;
+    const starter = opts.team?.roster
+      .filter((p) => p.position === role)
+      .sort((a, b) => Number(b.isStarter) - Number(a.isStarter))[0];
+    const playerName = starter?.displayName?.trim() || null;
+
+    let provenIds: string[] = [];
+    if (opts.ownTopByRole) {
+      provenIds = (opts.ownTopByRole[role] || [])
+        .filter(
+          (p) =>
+            (p.experienceBand === 'FREQUENT' || p.experienceBand === 'OCCASIONAL') &&
+            !p.masteryOnlyWarning &&
+            p.evidenceQuality !== 'MASTERY_ONLY_CAVEAT'
+        )
+        .map((p) => p.championId);
+    } else if (opts.rivalTopByRole) {
+      provenIds = (opts.rivalTopByRole[role] || [])
+        .filter(
+          (p) =>
+            (p.experienceBand === 'FREQUENT' || p.experienceBand === 'OCCASIONAL') &&
+            p.evidenceQuality !== 'MASTERY_ONLY_CAVEAT'
+        )
+        .map((p) => p.championId);
+    }
+
+    if (provenIds.length === 0) continue;
+    const lockedProvenIds = provenIds.filter((id) => opts.fearlessLockedLowerSet.has(id.trim().toLowerCase()));
+    if (lockedProvenIds.length === 0) continue;
+
+    const remainingProvenIds = provenIds.filter((id) => {
+      const low = id.trim().toLowerCase();
+      return !opts.fearlessLockedLowerSet.has(low) && !boardTaken.has(low);
+    });
+    if (remainingProvenIds.length > 2) continue;
+
+    const severity: FearlessRoleSqueeze['severity'] = remainingProvenIds.length <= 1 ? 'CRITICAL' : 'TIGHT';
+    const label = playerName ? `${role} (${playerName})` : role;
+    const remText =
+      remainingProvenIds.length === 0
+        ? 'sin opciones probadas disponibles'
+        : remainingProvenIds.length === 1
+        ? `solo queda ${remainingProvenIds[0]} en el pool probado`
+        : `solo quedan ${remainingProvenIds.join(' y ')} en el pool probado`;
+    squeezes.push({
+      role,
+      playerName,
+      remainingProvenCount: remainingProvenIds.length,
+      remainingProvenIds,
+      lockedProvenIds,
+      severity,
+      note: `Fearless en ${label}: perdió ${lockedProvenIds.join(', ')} y ${remText}.`,
+    });
+  }
+
+  return squeezes;
+}
+
 export function buildSandboxTeamPrepContext(
-  workspace: TeamPrepWorkspaceState
+  workspace: TeamPrepWorkspaceState,
+  draft?: DraftState | null,
+  nowMs?: number
 ): SandboxTeamPrepContext {
   const activeSeries =
     workspace.series.find((s) => s.id === workspace.activeSeriesId) || null;
@@ -179,16 +280,53 @@ export function buildSandboxTeamPrepContext(
       ? getFearlessLockedChampions(activeSeries, activeGame.gameNumber, workspace.matches)
       : [];
 
+  const fearlessLockedSet = new Set(fearlessLocked.map((f) => f.championId));
+  const fearlessLockedLowerSet = new Set(fearlessLocked.map((f) => f.championId.toLowerCase()));
+  for (const id of draft?.fearlessLockedIds || []) {
+    if (id) {
+      fearlessLockedSet.add(id);
+      fearlessLockedLowerSet.add(id.toLowerCase());
+    }
+  }
+
+  let ownSqueezedRoles: FearlessRoleSqueeze[] = [];
+  let rivalSqueezedRoles: FearlessRoleSqueeze[] = [];
+  if (activeSeries?.mode === 'FEARLESS' && fearlessLockedLowerSet.size > 0) {
+    const ownBuilt = buildTeamRoleProfiles(ownTeam, workspace.matches, nowMs);
+    const rivalBuilt = buildRivalScoutingSignals(rivalTeam, workspace.matches, nowMs);
+    const boardTaken = collectBoardTakenLowerSet(draft);
+    const ownSide: Side = draft?.playerSide || activeGame?.ourSide || 'BLUE';
+    const rivalSide: Side = ownSide === 'BLUE' ? 'RED' : 'BLUE';
+    ownSqueezedRoles = computeFearlessRoleSqueezes({
+      mode: activeSeries.mode,
+      fearlessLockedLowerSet,
+      boardTakenLowerSet: boardTaken,
+      openRoles: draft ? collectOpenRolesForSide(draft, ownSide) : undefined,
+      ownTopByRole: ownBuilt.topByRole,
+      team: ownTeam,
+    });
+    rivalSqueezedRoles = computeFearlessRoleSqueezes({
+      mode: activeSeries.mode,
+      fearlessLockedLowerSet,
+      boardTakenLowerSet: boardTaken,
+      openRoles: draft ? collectOpenRolesForSide(draft, rivalSide) : undefined,
+      rivalTopByRole: rivalBuilt.topByRole,
+      team: rivalTeam,
+    });
+  }
+
   return {
     ownTeam,
     rivalTeam,
     activeSeries,
     activeGame,
     fearlessLocked,
-    fearlessLockedSet: new Set(fearlessLocked.map((f) => f.championId)),
-    fearlessLockedLowerSet: new Set(fearlessLocked.map((f) => f.championId.toLowerCase())),
+    fearlessLockedSet,
+    fearlessLockedLowerSet,
     ownRoleAdvisories: buildRoleAdvisories(ownTeam),
     rivalRoleAdvisories: buildRoleAdvisories(rivalTeam),
+    ownSqueezedRoles,
+    rivalSqueezedRoles,
     evidenceBoundaryNote:
       'Preferencia personal y scouting local (separado de capacidad general del campeón y estadística pro).',
   };
@@ -199,12 +337,13 @@ export function buildSandboxDecisionContext(
   draft?: DraftState | null,
   nowMs?: number
 ): SandboxDecisionContext | undefined {
-  const ctx = buildSandboxTeamPrepContext(workspace);
+  const ctx = buildSandboxTeamPrepContext(workspace, draft, nowMs);
   const { ownTeam, rivalTeam, activeSeries, activeGame, fearlessLocked } = ctx;
 
   if (!ownTeam && !rivalTeam && !activeSeries) return undefined;
 
   const ownSide: Side = draft?.playerSide || activeGame?.ourSide || 'BLUE';
+  const rivalSide: Side = ownSide === 'BLUE' ? 'RED' : 'BLUE';
   const ownBuilt = buildTeamRoleProfiles(ownTeam, workspace.matches, nowMs);
   const rivalBuilt = buildRivalScoutingSignals(rivalTeam, workspace.matches, nowMs);
 
@@ -217,6 +356,24 @@ export function buildSandboxDecisionContext(
       ...((draft?.fearlessLockedIds || []).filter(Boolean)),
     ])
   );
+  const fearlessLowerSet = new Set(fearlessLockedIds.map((id) => id.trim().toLowerCase()));
+  const boardTaken = collectBoardTakenLowerSet(draft);
+  const ownSqueezedRoles = computeFearlessRoleSqueezes({
+    mode: activeSeries?.mode || null,
+    fearlessLockedLowerSet: fearlessLowerSet,
+    boardTakenLowerSet: boardTaken,
+    openRoles: collectOpenRolesForSide(draft, ownSide),
+    ownTopByRole: ownBuilt.topByRole,
+    team: ownTeam,
+  });
+  const rivalSqueezedRoles = computeFearlessRoleSqueezes({
+    mode: activeSeries?.mode || null,
+    fearlessLockedLowerSet: fearlessLowerSet,
+    boardTakenLowerSet: boardTaken,
+    openRoles: collectOpenRolesForSide(draft, rivalSide),
+    rivalTopByRole: rivalBuilt.topByRole,
+    team: rivalTeam,
+  });
 
   const signature = JSON.stringify({
     ownSide,
@@ -249,6 +406,8 @@ export function buildSandboxDecisionContext(
     ownTopChampionsByRole: ownBuilt.topByRole,
     rivalScoutingByRole: rivalBuilt.byRole,
     rivalTopCandidatesByRole: rivalBuilt.topByRole,
+    ownSqueezedRoles,
+    rivalSqueezedRoles,
     signature,
   };
 }

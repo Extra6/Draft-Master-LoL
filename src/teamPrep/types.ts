@@ -413,6 +413,16 @@ export interface RivalScoutingSignal {
   reason: string;
 }
 
+export interface FearlessRoleSqueeze {
+  role: Role;
+  playerName: string | null;
+  remainingProvenCount: number;
+  remainingProvenIds: string[];
+  lockedProvenIds: string[];
+  severity: 'CRITICAL' | 'TIGHT';
+  note: string;
+}
+
 export interface SandboxDecisionContext {
   ownSide: Side;
   ownTeamName: string | null;
@@ -432,5 +442,7 @@ export interface SandboxDecisionContext {
   ownTopChampionsByRole: Record<Role, PlayerChampionProfile[]>;
   rivalScoutingByRole: Record<Role, Record<string, RivalScoutingSignal>>;
   rivalTopCandidatesByRole: Record<Role, RivalScoutingSignal[]>;
+  ownSqueezedRoles?: FearlessRoleSqueeze[];
+  rivalSqueezedRoles?: FearlessRoleSqueeze[];
   signature: string;
 }

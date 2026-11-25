@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Champion, Role } from '../types';
 import { ALL_ROLES } from '../utils/championRoles';
-import { getChampIconUrl } from '../services/lolService';
+import { getChampIconUrl, handleChampIconError } from '../services/lolService';
 import {
   findCounterpicksDeterministic,
   CounterpickLabCandidate,
@@ -211,6 +211,8 @@ export default function CounterpickLabModal({
                       <img
                         src={getChampIconUrl(c.id)}
                         alt={c.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleChampIconError(e, c.id)}
                         className="w-5 h-5 rounded"
                       />
                       <span>{c.name}</span>
@@ -253,6 +255,8 @@ export default function CounterpickLabModal({
                       <img
                         src={getChampIconUrl(cand.champion.id)}
                         alt={cand.champion.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleChampIconError(e, cand.champion.id)}
                         className="w-10 h-10 rounded-lg border border-lo-gold/30 shrink-0"
                       />
                       <div className="flex-1 min-w-0">
@@ -291,6 +295,8 @@ export default function CounterpickLabModal({
                       <img
                         src={getChampIconUrl(activeCandidate.champion.id)}
                         alt={activeCandidate.champion.name}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => handleChampIconError(e, activeCandidate.champion.id)}
                         className="w-12 h-12 rounded-xl border border-lo-gold/40"
                       />
                       <div>

@@ -262,12 +262,30 @@ export function parseRateLimitHeader(header: string | null): Array<{ count: numb
     .filter((x): x is { count: number; windowSec: number } => x !== null);
 }
 
+function normalizeRiotApiKey(raw: string): string {
+  let cleaned = raw.replace(/[\r\n]+/g, '').trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  cleaned = cleaned.replace(/^(?:RIOT_API_KEY\s*=\s*|X-Riot-Token\s*:\s*)/i, '').trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned;
+}
+
 export function createRiotService(opts: RiotServiceOptions = {}) {
   const cache = new BoundedTtlCache(2500);
   const inFlight = new Map<string, Promise<unknown>>();
   let globalCooldownUntilMs = 0;
 
-  const getApiKey = (): string => (opts.apiKey ?? process.env.RIOT_API_KEY ?? '').trim();
+  const getApiKey = (): string => normalizeRiotApiKey(opts.apiKey ?? process.env.RIOT_API_KEY ?? '');
   const fetchImpl: FetchLike = opts.fetchFn ?? ((url, init) => fetch(url, init));
   const nowFn = opts.nowFn ?? (() => Date.now());
   const sleepFn =
@@ -400,10 +418,27 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
         }
 
         if (status === 401 || status === 403) {
+          let upstreamMsg = '';
+          try {
+            const errBody = (await response.json()) as { status?: { message?: string } };
+            if (typeof errBody?.status?.message === 'string') {
+              upstreamMsg = sanitizeSecret(errBody.status.message, apiKey).slice(0, 120);
+            }
+          } catch {
+            upstreamMsg = '';
+          }
+          const hasRgapiFormat = /^RGAPI-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            apiKey
+          );
+          const formatHint = !hasRgapiFormat
+            ? ' El formato de RIOT_API_KEY no coincide con una clave RGAPI-<UUID>.'
+            : upstreamMsg
+              ? ` (${upstreamMsg}).`
+              : '.';
           throw new RiotApiError(
             status,
             'RIOT_AUTH_ERROR',
-            `Riot API rechazó la credencial del servidor (HTTP ${status}). Verificá que RIOT_API_KEY sea válida y esté vigente.`
+            `Riot API rechazó la credencial del servidor (HTTP ${status})${formatHint} Verificá que RIOT_API_KEY sea válida y esté vigente.`
           );
         }
 

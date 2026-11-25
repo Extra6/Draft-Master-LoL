@@ -21,7 +21,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Champion, Role } from '../../types';
-import { getChampIconUrl } from '../../services/lolService';
+import { getChampIconUrl, handleChampIconError } from '../../services/lolService';
 import { syncRiotPlayer } from '../../services/riotClient';
 import { ROLES_ORDER, createId, mergeRiotSyncIntoPlayer } from '../../teamPrep/storage';
 import { aggregateTeamPoolStats, buildScoutingComparison } from '../../teamPrep/statsAggregator';
@@ -482,6 +482,8 @@ export default function ChampionPoolsView({
                     <img
                       src={getChampIconUrl(c.id)}
                       alt={c.name}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => handleChampIconError(e, c.id)}
                       className="w-6 h-6 rounded object-cover shrink-0"
                     />
                     <span className="truncate text-[11px] text-lo-beige">{c.name}</span>
@@ -592,6 +594,8 @@ export default function ChampionPoolsView({
                                 <img
                                   src={getChampIconUrl(entry.championId)}
                                   alt={champNameOf(entry.championId)}
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => handleChampIconError(e, entry.championId)}
                                   className="w-7 h-7 rounded object-cover"
                                 />
                                 <span>{champNameOf(entry.championId)}</span>
@@ -694,6 +698,8 @@ export default function ChampionPoolsView({
                         <img
                           src={getChampIconUrl(h.championId)}
                           alt={champNameOf(h.championId)}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleChampIconError(e, h.championId)}
                           className="w-5 h-5 rounded object-cover"
                         />
                         <span className="text-lo-beige">{champNameOf(h.championId)}</span>
@@ -757,6 +763,8 @@ export default function ChampionPoolsView({
                         <img
                           src={getChampIconUrl(row.championId)}
                           alt={champNameOf(row.championId)}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => handleChampIconError(e, row.championId)}
                           className="w-6 h-6 rounded object-cover"
                         />
                         {champNameOf(row.championId)}
