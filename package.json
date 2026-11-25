@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist-server/server.cjs",
+    "build:api": "node scripts/build_api.mjs",
+    "test:serverless": "node scripts/build_api.mjs --check && tsx scripts/test_serverless_functions.ts",
+    "build": "node scripts/build_api.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist-server/server.cjs",
     "start": "node dist-server/server.cjs",
     "clean": "rm -rf dist dist-server server.js",
     "lint": "tsc --noEmit",
@@ -17,7 +19,7 @@
     "benchmark:decision": "tsx scripts/benchmark_competitive_drafts.ts",
     "test:hooks": "tsx scripts/test_app_hooks.tsx",
     "test:riot": "tsx scripts/test_riot_integration.ts && tsx scripts/test_team_prep.ts",
-    "test": "npm run test:integrity && npm run test:interactions && npm run test:decision && npm run test:hooks && npm run test:riot",
+    "test": "npm run test:integrity && npm run test:interactions && npm run test:decision && npm run test:hooks && npm run test:riot && npm run test:serverless",
     "package": "npm run build && pkg dist-server/server.cjs --target node18-win-x64,node18-linux-x64 --out-path dist"
   },
   "pkg": {

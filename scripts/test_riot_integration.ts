@@ -10,8 +10,8 @@
 
 import { Readable } from 'node:stream';
 import type { ServerResponse } from 'node:http';
-import capabilitiesHandler from '../api/capabilities';
-import riotHandler from '../api/riot';
+import capabilitiesHandler from '../server/functions/capabilities';
+import riotHandler from '../server/functions/riot';
 import {
   createSlidingWindowRateLimiter,
   dispatchRiotApiRequest,

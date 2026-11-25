@@ -11,7 +11,7 @@ import {
   getSharedRiotService,
   HttpLikeRequest,
   sendJson,
-} from '../server/riotHttp';
+} from '../riotHttp';
 import type { ServerResponse } from 'node:http';
 
 export default function handler(req: HttpLikeRequest, res: ServerResponse): void {

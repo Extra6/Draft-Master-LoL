@@ -15,7 +15,7 @@ export type RiotServiceInstance = ReturnType<typeof createRiotService>;
 
 export type HttpLikeRequest = IncomingMessage & {
   body?: unknown;
-  query?: Record<string, string | string[] | undefined>;
+  query?: Record<string, unknown>;
 };
 
 export const MAX_RIOT_BODY_BYTES = 500 * 1024;

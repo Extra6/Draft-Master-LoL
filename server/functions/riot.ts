@@ -15,7 +15,7 @@ import {
   getSharedRiotService,
   HttpLikeRequest,
   sendJson,
-} from '../server/riotHttp';
+} from '../riotHttp';
 
 const riotRateLimiter = createSlidingWindowRateLimiter({
   windowMs: 60 * 1000,
