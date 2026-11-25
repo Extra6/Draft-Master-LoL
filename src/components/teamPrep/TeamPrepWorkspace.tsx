@@ -12,6 +12,8 @@ import { fetchIntegrationCapabilities } from '../../services/riotClient';
 import {
   getIntegrationCapabilities,
   parseImportedWorkspaceJson,
+  stashPreImportBackup,
+  loadPreImportBackup,
 } from '../../teamPrep/storage';
 import {
   AppSection,
@@ -84,6 +86,7 @@ export default function TeamPrepWorkspace({
 }: TeamPrepWorkspaceProps) {
   const [poolTarget, setPoolTarget] = useState<{ teamId: string; playerId: string } | null>(null);
   const [importMsg, setImportMsg] = useState<string | null>(null);
+  const [canUndoImport, setCanUndoImport] = useState<boolean>(() => loadPreImportBackup() !== null);
   const [capabilities, setCapabilities] = useState<IntegrationCapabilities>(() =>
     getIntegrationCapabilities()
   );
@@ -120,11 +123,27 @@ export default function TeamPrepWorkspace({
         setImportMsg('El archivo no coincide con el esquema de Team Prep v1.');
         return;
       }
+      const stashed = stashPreImportBackup(workspace);
       onUpdateWorkspace(() => parsed);
-      setImportMsg('Backup de Team Prep restaurado.');
+      setCanUndoImport(stashed);
+      setImportMsg(
+        `Backup restaurado: ${parsed.teams.length} equipo(s), ${parsed.matches.length} partida(s)${stashed ? '' : ' (no se pudo guardar copia previa para deshacer)'}.`
+      );
     } catch {
       setImportMsg('Error al leer el archivo JSON.');
     }
+  };
+
+  const handleUndoImport = () => {
+    const previous = loadPreImportBackup();
+    if (!previous) {
+      setImportMsg('No hay copia previa para restaurar.');
+      setCanUndoImport(false);
+      return;
+    }
+    onUpdateWorkspace(() => previous);
+    setCanUndoImport(false);
+    setImportMsg('Importación deshecha: se restauró el workspace anterior.');
   };
 
   return (
@@ -158,6 +177,16 @@ export default function TeamPrepWorkspace({
               <Download className="w-3.5 h-3.5" />
               Exportar
             </button>
+            {canUndoImport && (
+              <button
+                type="button"
+                onClick={handleUndoImport}
+                data-testid="undo-import-btn"
+                className="px-3 py-1.5 rounded border border-white/15 text-xs text-lo-silver hover:text-white cursor-pointer"
+              >
+                Deshacer importación
+              </button>
+            )}
             <label className="px-3 py-1.5 rounded border border-white/15 text-xs text-lo-silver hover:text-white flex items-center gap-1.5 cursor-pointer">
               <Upload className="w-3.5 h-3.5" />
               Importar

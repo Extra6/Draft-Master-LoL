@@ -57,6 +57,24 @@ function collectPlayedMatchStatsForTeam(
   if (!team) return out;
 
   const playedMatches = matches.filter((m) => m.recordKind === 'PLAYED_MATCH');
+  // Deduplicación por procedencia: si Riot API ya contó una partida (matchIds) para ese jugador, el registro local
+  // con el mismo riotMatchId no se suma otra vez a ese jugador. Clave exacta: sin heurísticas que descarten registros legítimos.
+  const riotIdsByName = new Map<string, Set<string>>();
+  const riotIdsByRole = new Map<Role, Set<string>>();
+  for (const pl of team.roster) {
+    const ids = new Set<string>();
+    pl.pool.forEach((e) => e.riotStats?.matchIds?.forEach((id) => ids.add(id)));
+    if (!ids.size) continue;
+    if (pl.displayName.trim()) riotIdsByName.set(pl.displayName.trim().toLowerCase(), ids);
+    if (pl.isStarter) riotIdsByRole.set(pl.position, ids);
+  }
+  const coveredByRiot = (m: MatchRecord, p: { role: Role; playerName?: string | null }): boolean => {
+    if (!m.riotMatchId) return false;
+    const n = p.playerName?.trim().toLowerCase();
+    const namedInRoster = Boolean(n && team.roster.some((pl) => pl.displayName.trim().toLowerCase() === n));
+    const ids = namedInRoster ? riotIdsByName.get(n as string) : riotIdsByRole.get(p.role);
+    return Boolean(ids && ids.has(m.riotMatchId));
+  };
   for (const m of playedMatches) {
     const relevant = m.participants.filter((p) => {
       if (m.ownSide) return team.sideType === 'OWN' ? p.side === m.ownSide : p.side !== m.ownSide;
@@ -66,6 +84,7 @@ function collectPlayedMatchStatsForTeam(
 
     for (const p of relevant) {
       if (!p.championId) continue;
+      if (coveredByRiot(m, p)) continue;
       const cid = normId(p.championId);
       const pName = p.playerName?.trim().toLowerCase() || '';
       const generic = !pName || /^(azul|rojo|blue|red)\b/.test(pName);

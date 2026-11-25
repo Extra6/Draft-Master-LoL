@@ -1123,6 +1123,21 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
   if (options.teamPrep?.rivalUncertaintyNotes.length) {
     confidence.reasons.push(...options.teamPrep.rivalUncertaintyNotes.slice(0, 2));
   }
+  // La confianza no puede superar la calidad de la evidencia de Team Prep que efectivamente sostiene la recomendación:
+  // solo aplica si esa señal movió el valor de la opción (|ajuste| ≥ 0.3) y su respaldo es débil. Tope = MEDIA (69).
+  if (best && options.teamPrep && best.effectiveValue !== undefined && Math.abs(best.effectiveValue - best.searchValue) >= 0.3) {
+    const weakQuality = best.playerPrep && ['MANUAL_DECLARED', 'VERIFIED_LOW_SAMPLE', 'MASTERY_ONLY_CAVEAT'].includes(best.playerPrep.quality);
+    const weakScouting = Boolean(best.rivalScoutingNote) && options.teamPrep.rivalLineupUncertainty >= 0.3;
+    if ((weakQuality || weakScouting) && confidence.value > 69) {
+      confidence.value = 69;
+      confidence.label = 'MEDIA';
+      confidence.reasons.push(
+        weakQuality
+          ? 'La preparación individual que favorece esta opción es solo declarada o de muestra pequeña: la confianza no supera MEDIA.'
+          : `El scouting rival que favorece este ban descansa en una alineación incierta (${Math.round(options.teamPrep.rivalLineupUncertainty * 100)}%): la confianza no supera MEDIA.`
+      );
+    }
+  }
   const emptyBoard = state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0;
   if (best && emptyBoard) {
     confidence.value = Math.min(confidence.value, 35);

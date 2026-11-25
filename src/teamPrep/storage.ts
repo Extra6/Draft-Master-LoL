@@ -20,6 +20,10 @@ import {
 } from './types';
 
 export const TEAM_PREP_STORAGE_KEY = 'draftmaster.teamPrep.v1';
+/** Copia del último workspace reemplazado por una importación (permite deshacerla). */
+export const TEAM_PREP_BACKUP_KEY = 'draftmaster.teamPrep.v1.preImportBackup';
+/** Contenido ilegible rescatado antes de que el autoguardado lo sobrescriba. */
+export const TEAM_PREP_CORRUPT_KEY = 'draftmaster.teamPrep.v1.corrupt';
 
 export const ROLES_ORDER: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
@@ -100,6 +104,10 @@ export function normalizeMatchRecord(raw: Partial<MatchRecord>): MatchRecord {
     seriesId: raw.seriesId ?? null,
     gameNumber: typeof raw.gameNumber === 'number' ? raw.gameNumber : null,
     sandboxSessionId: raw.sandboxSessionId ?? null,
+    riotMatchId:
+      typeof raw.riotMatchId === 'string' && /^[A-Z0-9]{2,8}_\d{1,20}$/.test(raw.riotMatchId.trim())
+        ? raw.riotMatchId.trim()
+        : null,
     draftSignature: raw.draftSignature ?? null,
     updatedAt: raw.updatedAt,
     notes: typeof raw.notes === 'string' ? raw.notes : undefined,
@@ -248,16 +256,37 @@ function getSafeStorage(): Storage | null {
   return null;
 }
 
-export function loadTeamPrepWorkspace(): TeamPrepWorkspaceState {
+export type WorkspaceLoadStatus = 'OK' | 'EMPTY' | 'STORAGE_UNAVAILABLE' | 'RECOVERED_CORRUPT';
+
+export function loadTeamPrepWorkspaceWithStatus(): { workspace: TeamPrepWorkspaceState; status: WorkspaceLoadStatus } {
   const storage = getSafeStorage();
-  if (!storage) return createInitialWorkspaceState();
+  if (!storage) return { workspace: createInitialWorkspaceState(), status: 'STORAGE_UNAVAILABLE' };
+  let raw: string | null = null;
   try {
-    const raw = storage.getItem(TEAM_PREP_STORAGE_KEY);
-    if (!raw) return createInitialWorkspaceState();
+    raw = storage.getItem(TEAM_PREP_STORAGE_KEY);
+  } catch {
+    return { workspace: createInitialWorkspaceState(), status: 'STORAGE_UNAVAILABLE' };
+  }
+  if (!raw) return { workspace: createInitialWorkspaceState(), status: 'EMPTY' };
+  const parsed = parseStoredWorkspace(raw);
+  if (parsed) return { workspace: parsed, status: 'OK' };
+  // Datos presentes pero ilegibles: se preservan aparte para que el autoguardado no los destruya.
+  try {
+    storage.setItem(TEAM_PREP_CORRUPT_KEY, raw);
+  } catch {
+    /* sin espacio: se informa igualmente */
+  }
+  return { workspace: createInitialWorkspaceState(), status: 'RECOVERED_CORRUPT' };
+}
+
+export function loadTeamPrepWorkspace(): TeamPrepWorkspaceState {
+  return loadTeamPrepWorkspaceWithStatus().workspace;
+}
+
+function parseStoredWorkspace(raw: string): TeamPrepWorkspaceState | null {
+  try {
     const parsed = JSON.parse(raw) as Partial<TeamPrepWorkspaceState>;
-    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.teams)) {
-      return createInitialWorkspaceState();
-    }
+    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.teams)) return null;
     const fallback = createInitialWorkspaceState();
     const cleaned = parsed.teams.map(normalizeTeamProfile).filter((t): t is TeamProfile => t !== null);
     const teams = cleaned.length > 0 ? cleaned : fallback.teams;
@@ -277,19 +306,57 @@ export function loadTeamPrepWorkspace(): TeamPrepWorkspaceState {
       calendar: Array.isArray(parsed.calendar) ? parsed.calendar : [],
     };
   } catch {
-    return createInitialWorkspaceState();
+    return null;
   }
 }
 
-/** Devuelve false si no pudo persistir (sin storage o cuota excedida) para que la UI pueda avisarlo. */
-export function saveTeamPrepWorkspace(state: TeamPrepWorkspaceState): boolean {
+export type SaveFailureReason = 'NO_STORAGE' | 'QUOTA' | 'ERROR';
+export type SaveResult = { ok: true } | { ok: false; reason: SaveFailureReason };
+
+/** Persiste el workspace; informa el motivo del fallo para que la UI lo comunique (nunca falla en silencio). */
+export function saveTeamPrepWorkspace(state: TeamPrepWorkspaceState): SaveResult {
+  const storage = getSafeStorage();
+  if (!storage) return { ok: false, reason: 'NO_STORAGE' };
+  try {
+    storage.setItem(TEAM_PREP_STORAGE_KEY, JSON.stringify(state));
+    return { ok: true };
+  } catch (err: any) {
+    const quota = err?.name === 'QuotaExceededError' || err?.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err?.code === 22;
+    return { ok: false, reason: quota ? 'QUOTA' : 'ERROR' };
+  }
+}
+
+export function describeSaveFailure(reason: SaveFailureReason): string {
+  switch (reason) {
+    case 'NO_STORAGE':
+      return 'El navegador no permite almacenamiento local: los cambios de Team Prep no se están guardando. Exportá un respaldo JSON.';
+    case 'QUOTA':
+      return 'Almacenamiento local lleno: los últimos cambios de Team Prep NO se guardaron. Exportá un respaldo JSON y liberá espacio.';
+    default:
+      return 'Error al guardar Team Prep en el navegador: los últimos cambios podrían perderse. Exportá un respaldo JSON.';
+  }
+}
+
+/** Guarda el workspace actual como copia previa a una importación. */
+export function stashPreImportBackup(state: TeamPrepWorkspaceState): boolean {
   const storage = getSafeStorage();
   if (!storage) return false;
   try {
-    storage.setItem(TEAM_PREP_STORAGE_KEY, JSON.stringify(state));
+    storage.setItem(TEAM_PREP_BACKUP_KEY, JSON.stringify(state));
     return true;
   } catch {
     return false;
+  }
+}
+
+export function loadPreImportBackup(): TeamPrepWorkspaceState | null {
+  const storage = getSafeStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(TEAM_PREP_BACKUP_KEY);
+    return raw ? parseStoredWorkspace(raw) : null;
+  } catch {
+    return null;
   }
 }
 

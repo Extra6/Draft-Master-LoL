@@ -763,6 +763,7 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
       assists: number;
       lastPlayedMs: number;
       recentOutcomes: boolean[];
+      matchIds: string[];
       byRole: Partial<Record<Role, { games: number; wins: number }>>;
     }
 
@@ -816,6 +817,7 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
         assists: 0,
         lastPlayedMs: 0,
         recentOutcomes: [],
+        matchIds: [],
         byRole: {},
       };
 
@@ -826,6 +828,7 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
       acc.deaths += typeof me.deaths === 'number' ? me.deaths : 0;
       acc.assists += typeof me.assists === 'number' ? me.assists : 0;
       acc.recentOutcomes.push(won);
+      if (match.metadata?.matchId) acc.matchIds.push(match.metadata.matchId);
       if (endMs > acc.lastPlayedMs) acc.lastPlayedMs = endMs;
 
       const rawPos = (me.teamPosition || '').trim().toUpperCase();
@@ -868,6 +871,7 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
         masteryPoints: m?.championPoints ?? null,
         recentTrend,
         byRole: acc.byRole,
+        matchIds: acc.matchIds.slice(0, 25),
       };
 
       championSummaries.push({

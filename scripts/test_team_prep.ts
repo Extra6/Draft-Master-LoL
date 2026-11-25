@@ -42,6 +42,11 @@ import {
   createInitialWorkspaceState,
   normalizeMatchRecord,
   normalizeTeamProfile,
+  loadTeamPrepWorkspaceWithStatus,
+  saveTeamPrepWorkspace,
+  stashPreImportBackup,
+  loadPreImportBackup,
+  TEAM_PREP_STORAGE_KEY,
   parseImportedWorkspaceJson,
 } from '../src/teamPrep/storage';
 import { MatchRecord, SeriesPrep } from '../src/teamPrep/types';
@@ -808,6 +813,67 @@ testRofl().then(() => {
     unknownRivalReplies.length >= 3 && unknownRivalReplies[0].probability < 0.8,
     'rivalModel sin scouting aplica prior pro acotado sin volver determinista la predicción'
   );
+
+  // --- Etapa 2: deduplicación Riot/local por matchId exacto ---
+  const dupTeam = createBlankTeamProfile({ name: 'Dup', tag: 'D', sideType: 'OWN' });
+  dupTeam.roster[2].displayName = 'MidDup';
+  dupTeam.roster[2].pool.push({
+    id: 'p1', championId: 'Ahri', primaryRole: 'MID', plausibleRoles: ['MID'], tier: 'COMFORT', isFlex: false,
+    updatedAt: new Date(nowMs).toISOString(),
+    riotStats: { source: 'RIOT_API', syncedAt: new Date(nowMs).toISOString(), lastPlayedAt: new Date(nowMs - 86400000).toISOString(),
+      games: 3, wins: 2, losses: 1, byRole: { MID: { games: 3, wins: 2 } }, matchIds: ['LA2_111', 'LA2_222', 'LA2_333'] },
+  });
+  const mkLocal = (id: string, riotMatchId: string | null) => normalizeMatchRecord({
+    id, source: 'MANUAL_IMPORT', recordKind: 'PLAYED_MATCH', result: 'WIN', ownSide: 'BLUE', riotMatchId,
+    date: new Date(nowMs - 86400000).toISOString().slice(0, 10),
+    participants: [{ side: 'BLUE', role: 'MID', playerName: 'MidDup', championId: 'Ahri', kills: null, deaths: null, assists: null }] as MatchRecord['participants'],
+  });
+  const dupProf = buildTeamRoleProfiles(dupTeam, [mkLocal('l1', 'LA2_111'), mkLocal('l2', null), mkLocal('l3', 'LA2_999')], nowMs).byRole.MID['ahri'];
+  assert(dupProf.gamesCount === 3 + 2, 'Registro local con riotMatchId ya contado por Riot no se suma dos veces; registros sin ID o con otro ID se conservan (3 Riot + 2 locales)');
+  assert(normalizeMatchRecord({ riotMatchId: 'basura/../' } as any).riotMatchId === null, 'riotMatchId inválido se descarta al normalizar');
+
+  // --- Persistencia ---
+  const store = new Map<string, string>();
+  let failMode: 'none' | 'quota' = 'none';
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      if (failMode === 'quota') { const e: any = new Error('full'); e.name = 'QuotaExceededError'; throw e; }
+      store.set(k, v);
+    },
+    removeItem: (k: string) => { store.delete(k); },
+  };
+  const wsP = createInitialWorkspaceState();
+  assert(saveTeamPrepWorkspace(wsP).ok === true, 'saveTeamPrepWorkspace informa éxito');
+  failMode = 'quota';
+  const failed1 = saveTeamPrepWorkspace(wsP);
+  assert(!failed1.ok && (failed1 as any).reason === 'QUOTA', 'saveTeamPrepWorkspace informa fallo por cuota (no es silencioso)');
+  failMode = 'none';
+  store.set(TEAM_PREP_STORAGE_KEY, '{no es json');
+  const corruptLoad = loadTeamPrepWorkspaceWithStatus();
+  assert(corruptLoad.status === 'RECOVERED_CORRUPT' && store.get('draftmaster.teamPrep.v1.corrupt') === '{no es json', 'Datos corruptos se reportan y se preservan aparte antes del autoguardado');
+  store.delete(TEAM_PREP_STORAGE_KEY);
+  assert(loadTeamPrepWorkspaceWithStatus().status === 'EMPTY', 'Sin datos previos el estado es EMPTY');
+  assert(stashPreImportBackup(wsP) && loadPreImportBackup()?.teams.length === wsP.teams.length, 'Copia previa a importación se guarda y se recupera');
+  delete (globalThis as any).localStorage;
+
+  // --- Confianza limitada por evidencia débil de Team Prep ---
+  const wsC = createInitialWorkspaceState();
+  const draftC = createEmptyDraftForSide('BLUE');
+  draftC.bluePicks[0] = { championId: 'Ornn', role: 'TOP', isAssigned: true };
+  draftC.redPicks[0] = { championId: 'Aatrox', role: 'TOP', isAssigned: true };
+  const baseRec = recommendDecision(draftC, C, { preset: 'RAPIDO', forcedTurn: { side: 'BLUE', type: 'PICK' }, onlyRoles: ['MID'] });
+  const topMid = baseRec.best?.action.championId;
+  if (topMid) {
+    wsC.teams[0].roster[2].displayName = 'MidDecl';
+    wsC.teams[0].roster[2].pool.push({ id: 'pc', championId: topMid, primaryRole: 'MID', plausibleRoles: ['MID'], tier: 'SIGNATURE', isFlex: false, updatedAt: new Date(nowMs).toISOString() });
+    const ctxC = buildSandboxDecisionContext(wsC, draftC, nowMs);
+    const recC = recommendDecision(draftC, C, { preset: 'RAPIDO', forcedTurn: { side: 'BLUE', type: 'PICK' }, onlyRoles: ['MID'], teamPrep: ctxC });
+    const b = recC.best;
+    const infl = !!b && b.effectiveValue !== undefined && Math.abs(b.effectiveValue - b.searchValue) >= 0.3;
+    assert(infl && b!.playerPrep?.quality === 'MANUAL_DECLARED', 'Preparación solo declarada influye en el valor efectivo (precondición del test)');
+    assert(recC.confidence.label !== 'ALTA' && recC.confidence.value <= 69, 'Confianza no supera MEDIA si la opción depende de preparación solo declarada');
+  }
 
   console.log(failed ? `\n${failed} prueba(s) de Team Prep fallaron` : '\nTodas las pruebas de Team Prep pasaron');
   process.exit(failed ? 1 : 0);

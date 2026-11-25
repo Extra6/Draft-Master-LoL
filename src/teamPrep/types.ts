@@ -149,6 +149,8 @@ export interface PlayerRiotStats {
   masteryPoints?: number | null;
   recentTrend?: string | null;
   byRole: Partial<Record<Role, { games: number; wins: number }>>;
+  /** IDs Match-V5 de las partidas contadas en `games` (procedencia; permite deduplicar contra registros locales). */
+  matchIds?: string[];
 }
 
 export interface PlayerScrimStats {
@@ -312,6 +314,8 @@ export interface MatchRecord {
   seriesId?: string | null;
   gameNumber?: number | null;
   sandboxSessionId?: string | null;
+  /** ID Match-V5 de Riot si el registro local corresponde a una partida ya visible por Riot API (clave exacta de deduplicación). */
+  riotMatchId?: string | null;
   draftSignature?: string | null;
   updatedAt?: string;
   notes?: string;

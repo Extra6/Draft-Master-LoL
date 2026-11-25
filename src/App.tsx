@@ -119,8 +119,9 @@ import {
 } from "./teamPrep/types";
 import {
   createId,
-  loadTeamPrepWorkspace,
   saveTeamPrepWorkspace,
+  loadTeamPrepWorkspaceWithStatus,
+  describeSaveFailure,
 } from "./teamPrep/storage";
 import {
   buildSandboxDecisionContext,
@@ -224,15 +225,25 @@ export default function App() {
   // Navigation & Team Prep Workspace (Sandbox is primary, menu is discrete & initially hidden)
   const [activeSection, setActiveSection] = useState<AppSection>("SANDBOX");
   const [secondaryMenuOpen, setSecondaryMenuOpen] = useState(false);
-  const [teamPrepWorkspace, setTeamPrepWorkspace] = useState<TeamPrepWorkspaceState>(() =>
-    loadTeamPrepWorkspace(),
+  const [initialTeamPrepLoad] = useState(() => loadTeamPrepWorkspaceWithStatus());
+  const [teamPrepWorkspace, setTeamPrepWorkspace] = useState<TeamPrepWorkspaceState>(
+    () => initialTeamPrepLoad.workspace,
+  );
+  const [loadNotice, setLoadNotice] = useState<string | null>(() =>
+    initialTeamPrepLoad.status === "RECOVERED_CORRUPT"
+      ? "Los datos guardados de Team Prep estaban dañados: se conservó una copia aparte y se inició un workspace vacío."
+      : null,
+  );
+  const [saveFailure, setSaveFailure] = useState<string | null>(() =>
+    initialTeamPrepLoad.status === "STORAGE_UNAVAILABLE" ? describeSaveFailure("NO_STORAGE") : null,
   );
   const [justSavedHistoryMsg, setJustSavedHistoryMsg] = useState<string | null>(null);
   const [sandboxSessionId, setSandboxSessionId] = useState<string>(() => createId("sbx_sess"));
   const activeSeriesGameKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    saveTeamPrepWorkspace(teamPrepWorkspace);
+    const res = saveTeamPrepWorkspace(teamPrepWorkspace);
+    setSaveFailure("reason" in res ? describeSaveFailure(res.reason) : null);
   }, [teamPrepWorkspace]);
 
   const sandboxPrepContext = useMemo(
@@ -2498,6 +2509,20 @@ export default function App() {
         </div>
       </nav>
 
+      {(saveFailure || loadNotice) && (
+        <div
+          role="alert"
+          data-testid="persistence-banner"
+          className="px-4 py-2 bg-red-900/70 border-b border-red-400/40 text-xs text-red-100 flex items-center justify-between gap-3"
+        >
+          <span>{saveFailure || loadNotice}</span>
+          {!saveFailure && loadNotice && (
+            <button type="button" className="underline cursor-pointer" onClick={() => setLoadNotice(null)}>
+              Entendido
+            </button>
+          )}
+        </div>
+      )}
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative bg-lo-deep">
         {!showLobby && activeSection !== "SANDBOX" ? (
           <TeamPrepWorkspace
