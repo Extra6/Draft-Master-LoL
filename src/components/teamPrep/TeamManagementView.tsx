@@ -160,16 +160,20 @@ export default function TeamManagementView({
 
   return (
     <div className="space-y-6">
-      {/* Estado de infraestructura */}
-      <div className="p-3.5 rounded-lg border border-amber-500/30 bg-amber-500/5 flex items-start gap-3 text-xs">
-        <AlertCircle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+      {/* Estado real de infraestructura y cuentas */}
+      <div className="p-3.5 rounded-lg border border-white/15 bg-[#060f19] flex items-start gap-3 text-xs">
+        <AlertCircle className="w-4 h-4 text-lo-gold shrink-0 mt-0.5" />
         <div className="space-y-0.5">
-          <div className="font-semibold text-amber-200">
-            Persistencia local activa · Autenticación e invitaciones pendientes de infraestructura
+          <div className="font-semibold text-lo-beige">
+            {capabilities.databaseConfigured
+              ? `Persistencia en servidor disponible (${capabilities.databaseMode === 'POSTGRESQL' ? 'PostgreSQL' : 'SQLite local'})`
+              : 'Persistencia local del navegador (falta DATABASE_URL para sincronización multi-dispositivo)'}
           </div>
           <p className="text-lo-silver text-[11px] leading-relaxed">
-            Google OAuth ({capabilities.googleOAuthConfigured ? 'configurado' : 'sin Client ID configurado'}) y el envío remoto de invitaciones aún no están habilitados.
-            Los equipos, roles, invitaciones y vínculos de identidad se guardan localmente con su estructura lista para sincronizar.
+            Cuentas usuario/email: {capabilities.databaseConfigured ? 'habilitadas' : 'pendientes de BD'} · Google OAuth:{' '}
+            {capabilities.googleOAuthConfigured ? 'configurado' : 'requiere GOOGLE_CLIENT_ID / SECRET'} · Riot RSO:{' '}
+            {capabilities.riotRsoConfigured ? 'configurado' : 'pendiente de credenciales RSO'} · Envío remoto de emails:{' '}
+            {capabilities.emailDeliveryConfigured ? 'activo (Resend)' : 'sin configurar'}.
           </p>
         </div>
       </div>

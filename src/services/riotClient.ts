@@ -52,14 +52,28 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
 
 export async function fetchIntegrationCapabilities(): Promise<IntegrationCapabilities> {
   try {
-    const res = await fetch('/api/capabilities', { method: 'GET' });
+    const res = await fetch('/api/capabilities', {
+      method: 'GET',
+      credentials: 'include',
+    });
     if (!res.ok) return getIntegrationCapabilities();
     const data = (await res.json()) as Partial<IntegrationCapabilities>;
     return {
       googleOAuthConfigured: Boolean(data.googleOAuthConfigured),
       riotApiConfigured: Boolean(data.riotApiConfigured),
+      riotRsoConfigured: Boolean(data.riotRsoConfigured),
+      databaseConfigured: Boolean(data.databaseConfigured),
+      databaseMode:
+        data.databaseMode === 'POSTGRESQL' || data.databaseMode === 'LOCAL_SQLITE'
+          ? data.databaseMode
+          : 'UNCONFIGURED',
+      emailDeliveryConfigured: Boolean(data.emailDeliveryConfigured),
       roflBinaryParserConfigured: Boolean(data.roflBinaryParserConfigured),
-      workspaceStorageMode: 'LOCAL_BROWSER_STORAGE',
+      workspaceStorageMode:
+        data.workspaceStorageMode === 'CLOUD_POSTGRES' ||
+        data.workspaceStorageMode === 'LOCAL_SERVER_SQLITE'
+          ? data.workspaceStorageMode
+          : 'LOCAL_BROWSER_STORAGE',
     };
   } catch {
     return getIntegrationCapabilities();

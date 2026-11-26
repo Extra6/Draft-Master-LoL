@@ -1,0 +1,182 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Migraciones idempotentes compatibles con PostgreSQL 15+ y SQLite (Node 22 node:sqlite).
+ * Evita sintaxis propietaria para garantizar paridad exacta entre local y producción.
+ */
+
+export interface SqlExecutor {
+  query<T extends object = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[]
+  ): Promise<T[]>;
+  queryOne<T extends object = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[]
+  ): Promise<T | null>;
+  execute(sql: string, params?: unknown[]): Promise<{ rowCount: number }>;
+}
+
+interface MigrationDef {
+  version: number;
+  name: string;
+  statements: string[];
+}
+
+export const MIGRATIONS: MigrationDef[] = [
+  {
+    version: 1,
+    name: 'initial_accounts_sessions_workspace_riot',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        username_lower TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL,
+        email_lower TEXT NOT NULL UNIQUE,
+        email_verified INTEGER NOT NULL DEFAULT 0,
+        display_name TEXT NOT NULL DEFAULT '',
+        avatar_url TEXT,
+        preferred_role TEXT,
+        password_hash TEXT,
+        settings_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS auth_identities (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        provider_subject TEXT NOT NULL,
+        provider_email TEXT,
+        provider_display TEXT,
+        linked_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        UNIQUE (provider, provider_subject)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_auth_identities_user_id ON auth_identities (user_id)`,
+      `CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        csrf_secret TEXT NOT NULL,
+        user_agent TEXT,
+        ip_hash TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        last_seen_at INTEGER NOT NULL,
+        revoked_at INTEGER,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions (user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions (expires_at)`,
+      `CREATE TABLE IF NOT EXISTS verification_tokens (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        target_email TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used_at INTEGER,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_verification_tokens_user_id ON verification_tokens (user_id)`,
+      `CREATE TABLE IF NOT EXISTS oauth_states (
+        state_hash TEXT PRIMARY KEY,
+        provider TEXT NOT NULL,
+        intent TEXT NOT NULL,
+        user_id TEXT,
+        code_verifier TEXT NOT NULL,
+        nonce TEXT NOT NULL,
+        return_to TEXT NOT NULL DEFAULT '/',
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS user_workspaces (
+        user_id TEXT PRIMARY KEY,
+        workspace_json TEXT NOT NULL DEFAULT '{}',
+        tactical_history_json TEXT NOT NULL DEFAULT '[]',
+        saved_compositions_json TEXT NOT NULL DEFAULT '[]',
+        autonomous_offline_mode INTEGER NOT NULL DEFAULT 0,
+        revision INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      )`,
+      `CREATE TABLE IF NOT EXISTS claimed_riot_accounts (
+        puuid TEXT PRIMARY KEY,
+        owner_user_id TEXT NOT NULL,
+        game_name TEXT NOT NULL,
+        tag_line TEXT NOT NULL,
+        region TEXT NOT NULL,
+        ownership_verified INTEGER NOT NULL DEFAULT 0,
+        verification_method TEXT NOT NULL,
+        verified_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_claimed_riot_owner ON claimed_riot_accounts (owner_user_id)`,
+      `CREATE TABLE IF NOT EXISTS riot_player_profiles (
+        puuid TEXT PRIMARY KEY,
+        game_name TEXT NOT NULL,
+        tag_line TEXT NOT NULL,
+        region TEXT NOT NULL,
+        summoner_level INTEGER,
+        profile_icon_id INTEGER,
+        ranked_json TEXT,
+        masteries_json TEXT,
+        last_synced_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS riot_player_matches (
+        puuid TEXT NOT NULL,
+        match_id TEXT NOT NULL,
+        region TEXT NOT NULL,
+        queue_id INTEGER NOT NULL,
+        queue_category TEXT NOT NULL,
+        champion_id TEXT NOT NULL,
+        numeric_champion_id INTEGER NOT NULL,
+        role TEXT,
+        win INTEGER NOT NULL,
+        kills INTEGER NOT NULL DEFAULT 0,
+        deaths INTEGER NOT NULL DEFAULT 0,
+        assists INTEGER NOT NULL DEFAULT 0,
+        duration_sec INTEGER NOT NULL DEFAULT 0,
+        game_end_ms BIGINT NOT NULL,
+        downloaded_at TEXT NOT NULL,
+        PRIMARY KEY (puuid, match_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_riot_matches_puuid_end ON riot_player_matches (puuid, game_end_ms DESC)`,
+    ],
+  },
+];
+
+export async function runMigrations(db: SqlExecutor): Promise<void> {
+  await db.execute(
+    `CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    )`
+  );
+
+  const appliedRows = await db.query<{ version: number }>(
+    'SELECT version FROM schema_migrations'
+  );
+  const applied = new Set(appliedRows.map((r) => Number(r.version)));
+
+  for (const mig of MIGRATIONS) {
+    if (applied.has(mig.version)) continue;
+    for (const stmt of mig.statements) {
+      await db.execute(stmt);
+    }
+    await db.execute(
+      `INSERT INTO schema_migrations (version, name, applied_at)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (version) DO NOTHING`,
+      [mig.version, mig.name, new Date().toISOString()]
+    );
+  }
+}

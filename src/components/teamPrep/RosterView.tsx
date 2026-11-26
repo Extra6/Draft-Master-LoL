@@ -18,6 +18,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Trash2,
   Unlink,
   Users,
@@ -52,9 +53,9 @@ interface RosterViewProps {
 
 const RIOT_STATUS_LABELS: Record<RiotLinkStatus, { label: string; cls: string }> = {
   UNLINKED: { label: 'Sin vincular', cls: 'text-lo-silver' },
-  REGISTERED: { label: 'Registrado (sin verificar)', cls: 'text-amber-300' },
-  LINKED: { label: 'Vinculada (PUUID resuelto · no verificada)', cls: 'text-cyan-300' },
-  CLAIMED: { label: 'Reclamado en equipo', cls: 'text-emerald-300' },
+  REGISTERED: { label: 'Identificada (sin resolver PUUID)', cls: 'text-amber-300' },
+  LINKED: { label: 'Vinculada (consulta pública · sin verificar propiedad)', cls: 'text-cyan-300' },
+  CLAIMED: { label: 'Reclamada en equipo', cls: 'text-emerald-300' },
 };
 
 function formatRankedBadge(entry: RiotRankedEntry | null | undefined, label: string): string | null {
@@ -526,9 +527,36 @@ export default function RosterView({
                         ))}
                       </select>
                     </td>
-                    <td className="py-2.5 px-3 min-w-[230px] align-top space-y-1">
-                      <div className={`text-[11px] font-mono ${statusMeta.cls}`}>
-                        {statusMeta.label}
+                    <td className="py-2.5 px-3 min-w-[240px] align-top space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`text-[11px] font-mono ${
+                            player.riotAccount?.ownershipVerified ? 'text-emerald-300' : statusMeta.cls
+                          }`}
+                        >
+                          {player.riotAccount?.ownershipVerified
+                            ? 'Verificada vía Riot RSO'
+                            : statusMeta.label}
+                        </span>
+                        {player.riotAccount?.puuid && !player.riotAccount.ownershipVerified && (
+                          capabilities.riotRsoConfigured ? (
+                            <a
+                              href={`/api/auth/riot/start?region=${encodeURIComponent(player.riotAccount.region)}&returnTo=/`}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-400/35 text-[10px] font-mono text-emerald-300 hover:bg-emerald-500/10"
+                              title="Demostrar posesión oficial con Riot Sign On (RSO)"
+                            >
+                              <ShieldCheck className="w-3 h-3" />
+                              Verificar RSO
+                            </a>
+                          ) : (
+                            <span
+                              className="text-[10px] font-mono text-lo-silver/60"
+                              title="La verificación oficial de propiedad requiere credenciales RIOT_RSO_CLIENT_ID / SECRET"
+                            >
+                              (RSO pendiente)
+                            </span>
+                          )
+                        )}
                       </div>
                       {player.riotAccount?.summonerLevel ? (
                         <div className="text-[10px] font-mono text-lo-silver">
@@ -546,11 +574,29 @@ export default function RosterView({
                         </div>
                       )}
                       {!busyState && player.riotAccount?.syncState === 'UPDATED' && player.riotAccount.lastSyncedAt && (
-                        <div className="text-[10px] font-mono text-emerald-300/90">
-                          Actualizada {new Date(player.riotAccount.lastSyncedAt).toLocaleString()}
-                          {typeof player.riotAccount.analyzedMatchesCount === 'number'
-                            ? ` (${player.riotAccount.analyzedMatchesCount} partidas SR)`
-                            : ''}
+                        <div className="text-[10px] font-mono text-emerald-300/90 space-y-0.5">
+                          <div>
+                            Sync {new Date(player.riotAccount.lastSyncedAt).toLocaleString()}
+                            {typeof player.riotAccount.analyzedMatchesCount === 'number'
+                              ? ` · Muestra: ${player.riotAccount.analyzedMatchesCount}J SR`
+                              : ''}
+                          </div>
+                          {player.riotAccount.downloadedQueueBreakdown && (
+                            <div className="text-[10px] text-lo-silver/85">
+                              {[
+                                player.riotAccount.downloadedQueueBreakdown.SOLO_DUO &&
+                                  `SoloQ ${player.riotAccount.downloadedQueueBreakdown.SOLO_DUO.games}J`,
+                                player.riotAccount.downloadedQueueBreakdown.FLEX &&
+                                  `Flex ${player.riotAccount.downloadedQueueBreakdown.FLEX.games}J`,
+                                player.riotAccount.downloadedQueueBreakdown.NORMAL &&
+                                  `Normal ${player.riotAccount.downloadedQueueBreakdown.NORMAL.games}J`,
+                                player.riotAccount.downloadedQueueBreakdown.CLASH &&
+                                  `Clash ${player.riotAccount.downloadedQueueBreakdown.CLASH.games}J`,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          )}
                         </div>
                       )}
                       {!busyState && player.riotAccount?.syncState === 'ERROR' && player.riotAccount.syncError && (

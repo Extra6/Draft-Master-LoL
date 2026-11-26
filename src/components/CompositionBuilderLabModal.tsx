@@ -29,13 +29,15 @@ interface CompositionBuilderLabModalProps {
   isOpen: boolean;
   onClose: () => void;
   allChampions: Champion[];
+  savedCompositions?: SavedComposition[];
+  onSavedCompositionsChange?: (list: SavedComposition[]) => void;
 }
 
-const STORAGE_KEY = 'draftmaster_saved_compositions_v1';
+export const SAVED_COMPOSITIONS_STORAGE_KEY = 'draftmaster_saved_compositions_v1';
 
-function loadSavedComps(): SavedComposition[] {
+export function loadSavedComps(): SavedComposition[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(SAVED_COMPOSITIONS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -44,9 +46,9 @@ function loadSavedComps(): SavedComposition[] {
   }
 }
 
-function persistSavedComps(list: SavedComposition[]) {
+export function persistSavedComps(list: SavedComposition[]) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 20)));
+    localStorage.setItem(SAVED_COMPOSITIONS_STORAGE_KEY, JSON.stringify(list.slice(0, 30)));
   } catch {
     // ignore quota errors
   }
@@ -60,6 +62,8 @@ export default function CompositionBuilderLabModal({
   isOpen,
   onClose,
   allChampions,
+  savedCompositions,
+  onSavedCompositionsChange,
 }: CompositionBuilderLabModalProps) {
   const [allyMap, setAllyMap] = useState<Record<Role, string>>({
     TOP: 'Ornn',
@@ -71,7 +75,13 @@ export default function CompositionBuilderLabModal({
   const [enemyMap, setEnemyMap] = useState<Record<Role, string>>(emptyTeamMap);
   const [targetWinCon, setTargetWinCon] = useState<WinConditionType>('WOMBO_COMBO');
   const [compName, setCompName] = useState<string>('Composición Wombo En Construcción');
-  const [savedComps, setSavedComps] = useState<SavedComposition[]>(loadSavedComps);
+  const [localSavedComps, setLocalSavedComps] = useState<SavedComposition[]>(loadSavedComps);
+  const savedComps = savedCompositions ?? localSavedComps;
+  const updateSavedComps = (next: SavedComposition[]) => {
+    setLocalSavedComps(next);
+    persistSavedComps(next);
+    onSavedCompositionsChange?.(next);
+  };
   const [compareIds, setCompareIds] = useState<string[]>([]);
 
   const allyTeam = useMemo(
@@ -189,8 +199,7 @@ export default function CompositionBuilderLabModal({
         : 'En construcción',
     };
     const next = [item, ...savedComps];
-    setSavedComps(next);
-    persistSavedComps(next);
+    updateSavedComps(next);
   };
 
   const handleLoad = (saved: SavedComposition) => {
@@ -209,8 +218,7 @@ export default function CompositionBuilderLabModal({
 
   const handleDelete = (id: string) => {
     const next = savedComps.filter((c) => c.id !== id);
-    setSavedComps(next);
-    persistSavedComps(next);
+    updateSavedComps(next);
     setCompareIds((prev) => prev.filter((x) => x !== id));
   };
 

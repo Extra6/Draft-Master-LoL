@@ -22,8 +22,10 @@ import {
   X,
   ClipboardList,
   BookOpen,
+  User,
+  Cloud,
 } from 'lucide-react';
-import { AppSection } from '../teamPrep/types';
+import { AppSection, AuthUser } from '../teamPrep/types';
 
 interface SecondaryNavDrawerProps {
   isOpen: boolean;
@@ -37,6 +39,8 @@ interface SecondaryNavDrawerProps {
   onOpenCompBuilderLab: () => void;
   onOpenTacticalProgress: () => void;
   onOpenDraftReplay: () => void;
+  onOpenAccount?: () => void;
+  authUser?: AuthUser | null;
   canOpenReplay: boolean;
   activeSeriesTitle?: string | null;
   activeOwnTeamName?: string | null;
@@ -69,6 +73,8 @@ export default function SecondaryNavDrawer({
   onOpenCompBuilderLab,
   onOpenTacticalProgress,
   onOpenDraftReplay,
+  onOpenAccount,
+  authUser,
   canOpenReplay,
   activeSeriesTitle,
   activeOwnTeamName,
@@ -257,6 +263,33 @@ export default function SecondaryNavDrawer({
               )}
             </div>
           </div>
+
+          {onOpenAccount && (
+            <div className="pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenAccount();
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md border border-white/10 bg-black/25 hover:border-lo-gold/40 text-left text-xs transition-colors cursor-pointer"
+              >
+                {authUser ? (
+                  <Cloud className="w-4 h-4 text-emerald-300 shrink-0" />
+                ) : (
+                  <User className="w-4 h-4 text-lo-gold shrink-0" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="text-lo-beige font-medium truncate">
+                    {authUser ? `@${authUser.username}` : 'Iniciar sesión / Cuenta'}
+                  </div>
+                  <div className="text-[10px] text-lo-silver/70 truncate">
+                    {authUser ? 'Sincronización activa en servidor' : 'Sincronizar entre dispositivos'}
+                  </div>
+                </div>
+              </button>
+            </div>
+          )}
         </div>
       </aside>
     </div>

@@ -1,0 +1,565 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Dispatcher HTTP sin dependencias de Express para `/api/auth/*`.
+ * Reutilizable en `server.ts` y `api/auth.ts` (Vercel Serverless).
+ */
+
+import type { ServerResponse } from 'node:http';
+import { getSharedDatabase, SqlDatabase } from '../db/client';
+import {
+  createSlidingWindowRateLimiter,
+  getClientIp,
+  HttpLikeRequest,
+  readJsonBody,
+  sendJson,
+} from '../riotHttp';
+import { RIOT_REGIONS } from '../teamPrepHelpers';
+import type { RiotRegion } from '../../src/teamPrep/types';
+import {
+  clearSessionCookies,
+  parseCookies,
+  resolveRequestBaseUrl,
+  SESSION_COOKIE_NAME,
+  setSessionCookies,
+  verifyCsrfAndOrigin,
+} from './cookies';
+import { AuthError, AuthServiceInstance, createAuthService } from './service';
+
+const authStrictLimiter = createSlidingWindowRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  max: 25,
+});
+
+const authGeneralLimiter = createSlidingWindowRateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+});
+
+let cachedServiceDb: SqlDatabase | null = null;
+let cachedAuthService: AuthServiceInstance | null = null;
+
+export async function getSharedAuthService(): Promise<AuthServiceInstance | null> {
+  const db = await getSharedDatabase();
+  if (!db) return null;
+  if (cachedAuthService && cachedServiceDb === db) return cachedAuthService;
+  cachedServiceDb = db;
+  cachedAuthService = createAuthService(db);
+  return cachedAuthService;
+}
+
+export function resetAuthRateLimitersForTests(): void {
+  authStrictLimiter.reset();
+  authGeneralLimiter.reset();
+}
+
+export function sendAuthError(res: ServerResponse, err: unknown): void {
+  if (err instanceof AuthError) {
+    sendJson(res, err.status, { code: err.code, error: err.message });
+    return;
+  }
+  const anyErr = err as { status?: number; code?: string; message?: string };
+  if (anyErr && typeof anyErr.status === 'number' && typeof anyErr.code === 'string') {
+    sendJson(res, anyErr.status, { code: anyErr.code, error: anyErr.message || 'Error de solicitud.' });
+    return;
+  }
+  console.error('Unexpected auth route error:', err instanceof Error ? err.message : 'unknown');
+  sendJson(res, 500, {
+    code: 'AUTH_INTERNAL_ERROR',
+    error: 'Error interno del servidor de autenticación.',
+  });
+}
+
+function redirectResponse(res: ServerResponse, location: string): void {
+  res.statusCode = 302;
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Location', location);
+  res.end();
+}
+
+function resolveAuthSubpath(req: HttpLikeRequest): {
+  segments: string[];
+  searchParams: URLSearchParams;
+} {
+  const url = new URL(req.originalUrl || req.url || '/', 'http://localhost');
+  const queryPathRaw = req.query?.__authPath;
+  let subPath = '';
+  if (typeof queryPathRaw === 'string' && queryPathRaw.trim()) {
+    subPath = queryPathRaw.trim();
+  } else if (Array.isArray(queryPathRaw) && queryPathRaw.length > 0) {
+    subPath = queryPathRaw.join('/');
+  } else {
+    subPath = url.pathname.replace(/^\/api\/auth\/?/, '');
+  }
+  const segments = subPath
+    .split('/')
+    .filter(Boolean)
+    .map((s) => decodeURIComponent(s));
+  return { segments, searchParams: url.searchParams };
+}
+
+export async function resolveAuthenticatedSession(
+  req: HttpLikeRequest,
+  authService?: AuthServiceInstance | null
+) {
+  const service = authService ?? (await getSharedAuthService());
+  if (!service) return null;
+  const cookies = parseCookies(req);
+  const token = cookies[SESSION_COOKIE_NAME];
+  return service.getSessionContext(token);
+}
+
+export async function dispatchAuthRequest(
+  req: HttpLikeRequest,
+  res: ServerResponse,
+  injectedAuthService?: AuthServiceInstance | null
+): Promise<void> {
+  const method = (req.method || 'GET').toUpperCase();
+  const ip = getClientIp(req);
+
+  try {
+    const authService =
+      injectedAuthService !== undefined ? injectedAuthService : await getSharedAuthService();
+    if (!authService) {
+      sendJson(res, 503, {
+        code: 'DATABASE_NOT_CONFIGURED',
+        error:
+          'Las cuentas y el almacenamiento en la nube requieren configurar DATABASE_URL (PostgreSQL) en este entorno.',
+      });
+      return;
+    }
+
+    const { segments, searchParams } = resolveAuthSubpath(req);
+    const routeKey = segments.join('/');
+    const baseUrl = resolveRequestBaseUrl(req);
+    const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+
+    // Rate limiting estricto en endpoints sensibles de credenciales
+    const isSensitive =
+      routeKey === 'login' ||
+      routeKey === 'register' ||
+      routeKey === 'forgot-password' ||
+      routeKey === 'reset-password';
+
+    const limiter = isSensitive ? authStrictLimiter : authGeneralLimiter;
+    const verdict = limiter.check(ip);
+    res.setHeader('RateLimit-Limit', String(verdict.limit));
+    res.setHeader('RateLimit-Remaining', String(verdict.remaining));
+    if (!verdict.allowed) {
+      res.setHeader('Retry-After', String(verdict.resetSec));
+      sendJson(res, 429, {
+        code: 'AUTH_RATE_LIMITED',
+        error: 'Demasiados intentos de autenticación. Esperá unos minutos antes de reintentar.',
+        retryAfterSec: verdict.resetSec,
+      });
+      return;
+    }
+
+    // GET /api/auth/me
+    if (routeKey === 'me') {
+      if (method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá GET.' });
+        return;
+      }
+      const ctx = await resolveAuthenticatedSession(req, authService);
+      if (!ctx) {
+        sendJson(res, 200, { authenticated: false, user: null });
+        return;
+      }
+      sendJson(res, 200, {
+        authenticated: true,
+        user: ctx.user,
+        csrfToken: ctx.csrfSecret,
+      });
+      return;
+    }
+
+    // POST /api/auth/register
+    if (routeKey === 'register') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' });
+        return;
+      }
+      const csrf = verifyCsrfAndOrigin(req);
+      if (!csrf.ok) {
+        sendJson(res, 403, { code: csrf.code, error: csrf.error });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const created = await authService.register({
+        username: body.username,
+        email: body.email,
+        password: body.password,
+        displayName: body.displayName,
+        ip,
+        userAgent,
+        baseUrl,
+      });
+      setSessionCookies(req, res, created.sessionToken, created.csrfSecret);
+      sendJson(res, 201, {
+        authenticated: true,
+        user: created.user,
+        csrfToken: created.csrfSecret,
+        verificationEmailSent: created.verificationEmailSent,
+        emailDeliveryConfigured: created.emailDeliveryConfigured,
+      });
+      return;
+    }
+
+    // POST /api/auth/login
+    if (routeKey === 'login') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' });
+        return;
+      }
+      const csrf = verifyCsrfAndOrigin(req);
+      if (!csrf.ok) {
+        sendJson(res, 403, { code: csrf.code, error: csrf.error });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const logged = await authService.login({
+        identifier: body.identifier,
+        password: body.password,
+        ip,
+        userAgent,
+      });
+      setSessionCookies(req, res, logged.sessionToken, logged.csrfSecret);
+      sendJson(res, 200, {
+        authenticated: true,
+        user: logged.user,
+        csrfToken: logged.csrfSecret,
+      });
+      return;
+    }
+
+    // POST /api/auth/logout
+    if (routeKey === 'logout') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' });
+        return;
+      }
+      const ctx = await resolveAuthenticatedSession(req, authService);
+      if (ctx) {
+        const csrf = verifyCsrfAndOrigin(req, ctx.csrfSecret);
+        if (!csrf.ok) {
+          sendJson(res, 403, { code: csrf.code, error: csrf.error });
+          return;
+        }
+        const cookies = parseCookies(req);
+        await authService.logout(cookies[SESSION_COOKIE_NAME]);
+      }
+      clearSessionCookies(req, res);
+      sendJson(res, 200, { authenticated: false });
+      return;
+    }
+
+    // POST /api/auth/forgot-password
+    if (routeKey === 'forgot-password') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' });
+        return;
+      }
+      const csrf = verifyCsrfAndOrigin(req);
+      if (!csrf.ok) {
+        sendJson(res, 403, { code: csrf.code, error: csrf.error });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const out = await authService.requestPasswordReset(body.email, baseUrl);
+      sendJson(res, 200, out);
+      return;
+    }
+
+    // POST /api/auth/reset-password
+    if (routeKey === 'reset-password') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' });
+        return;
+      }
+      const csrf = verifyCsrfAndOrigin(req);
+      if (!csrf.ok) {
+        sendJson(res, 403, { code: csrf.code, error: csrf.error });
+        return;
+      }
+      const body = await readJsonBody(req);
+      await authService.resetPassword({ token: body.token, newPassword: body.newPassword });
+      clearSessionCookies(req, res);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // POST /api/auth/verify-email
+    if (routeKey === 'verify-email') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' });
+        return;
+      }
+      const csrf = verifyCsrfAndOrigin(req);
+      if (!csrf.ok) {
+        sendJson(res, 403, { code: csrf.code, error: csrf.error });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const out = await authService.verifyEmailToken(body.token);
+      sendJson(res, 200, out);
+      return;
+    }
+
+    // POST /api/auth/resend-verification
+    if (routeKey === 'resend-verification') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' });
+        return;
+      }
+      const ctx = await resolveAuthenticatedSession(req, authService);
+      if (!ctx) {
+        sendJson(res, 401, { code: 'AUTH_REQUIRED', error: 'Iniciá sesión para continuar.' });
+        return;
+      }
+      const csrf = verifyCsrfAndOrigin(req, ctx.csrfSecret);
+      if (!csrf.ok) {
+        sendJson(res, 403, { code: csrf.code, error: csrf.error });
+        return;
+      }
+      const out = await authService.resendEmailVerification(ctx.user.id, baseUrl);
+      sendJson(res, 200, out);
+      return;
+    }
+
+    // PATCH /api/auth/profile
+    if (routeKey === 'profile') {
+      if (method !== 'PATCH' && method !== 'PUT') {
+        res.setHeader('Allow', 'PATCH, PUT');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá PATCH.' });
+        return;
+      }
+      const ctx = await resolveAuthenticatedSession(req, authService);
+      if (!ctx) {
+        sendJson(res, 401, { code: 'AUTH_REQUIRED', error: 'Iniciá sesión para editar tu perfil.' });
+        return;
+      }
+      const csrf = verifyCsrfAndOrigin(req, ctx.csrfSecret);
+      if (!csrf.ok) {
+        sendJson(res, 403, { code: csrf.code, error: csrf.error });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const out = await authService.updateProfile(
+        ctx.user.id,
+        {
+          username: body.username,
+          displayName: body.displayName,
+          email: body.email,
+          preferredRole: body.preferredRole,
+          settings: body.settings,
+        },
+        baseUrl
+      );
+      sendJson(res, 200, out);
+      return;
+    }
+
+    // POST /api/auth/password
+    if (routeKey === 'password') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' });
+        return;
+      }
+      const ctx = await resolveAuthenticatedSession(req, authService);
+      if (!ctx) {
+        sendJson(res, 401, { code: 'AUTH_REQUIRED', error: 'Iniciá sesión para cambiar tu contraseña.' });
+        return;
+      }
+      const csrf = verifyCsrfAndOrigin(req, ctx.csrfSecret);
+      if (!csrf.ok) {
+        sendJson(res, 403, { code: csrf.code, error: csrf.error });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const user = await authService.changeOrSetPassword(ctx.user.id, {
+        currentPassword: body.currentPassword,
+        newPassword: body.newPassword,
+        currentSessionId: ctx.sessionId,
+      });
+      sendJson(res, 200, { user });
+      return;
+    }
+
+    // POST /api/auth/providers/unlink
+    if (routeKey === 'providers/unlink') {
+      if (method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' });
+        return;
+      }
+      const ctx = await resolveAuthenticatedSession(req, authService);
+      if (!ctx) {
+        sendJson(res, 401, { code: 'AUTH_REQUIRED', error: 'Iniciá sesión primero.' });
+        return;
+      }
+      const csrf = verifyCsrfAndOrigin(req, ctx.csrfSecret);
+      if (!csrf.ok) {
+        sendJson(res, 403, { code: csrf.code, error: csrf.error });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const user = await authService.unlinkProvider(
+        ctx.user.id,
+        body.provider,
+        typeof body.providerSubject === 'string' ? body.providerSubject : undefined
+      );
+      sendJson(res, 200, { user });
+      return;
+    }
+
+    // DELETE /api/auth/account
+    if (routeKey === 'account') {
+      if (method !== 'DELETE' && method !== 'POST') {
+        res.setHeader('Allow', 'DELETE');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá DELETE.' });
+        return;
+      }
+      const ctx = await resolveAuthenticatedSession(req, authService);
+      if (!ctx) {
+        sendJson(res, 401, { code: 'AUTH_REQUIRED', error: 'Iniciá sesión primero.' });
+        return;
+      }
+      const csrf = verifyCsrfAndOrigin(req, ctx.csrfSecret);
+      if (!csrf.ok) {
+        sendJson(res, 403, { code: csrf.code, error: csrf.error });
+        return;
+      }
+      const body = await readJsonBody(req);
+      await authService.deleteAccount(ctx.user.id, {
+        currentPassword: body.currentPassword,
+        confirmationText: body.confirmationText,
+      });
+      clearSessionCookies(req, res);
+      sendJson(res, 200, { deleted: true });
+      return;
+    }
+
+    // GET /api/auth/google/start
+    if (routeKey === 'google/start') {
+      if (method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá GET.' });
+        return;
+      }
+      const intentRaw = searchParams.get('intent');
+      const intent = intentRaw === 'link' ? 'link' : 'login';
+      const returnTo = searchParams.get('returnTo') || '/';
+      const ctx = intent === 'link' ? await resolveAuthenticatedSession(req, authService) : null;
+      const { authorizationUrl } = await authService.startGoogleOAuth({
+        intent,
+        userId: ctx?.user.id ?? null,
+        baseUrl,
+        returnTo,
+      });
+      redirectResponse(res, authorizationUrl);
+      return;
+    }
+
+    // GET /api/auth/google/callback
+    if (routeKey === 'google/callback') {
+      if (method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá GET.' });
+        return;
+      }
+      const oauthError = searchParams.get('error');
+      if (oauthError) {
+        redirectResponse(res, `/?authError=${encodeURIComponent(oauthError)}`);
+        return;
+      }
+      const code = searchParams.get('code') || '';
+      const state = searchParams.get('state') || '';
+      if (!code || !state) {
+        redirectResponse(res, '/?authError=missing_oauth_params');
+        return;
+      }
+      const done = await authService.completeGoogleOAuth({
+        code,
+        state,
+        baseUrl,
+        ip,
+        userAgent,
+      });
+      setSessionCookies(req, res, done.sessionToken, done.csrfSecret);
+      redirectResponse(res, done.returnTo || '/');
+      return;
+    }
+
+    // GET /api/auth/riot/start
+    if (routeKey === 'riot/start') {
+      if (method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá GET.' });
+        return;
+      }
+      const ctx = await resolveAuthenticatedSession(req, authService);
+      if (!ctx) {
+        sendJson(res, 401, {
+          code: 'AUTH_REQUIRED',
+          error: 'Iniciá sesión en Draftmaster antes de verificar tu cuenta con Riot Sign On (RSO).',
+        });
+        return;
+      }
+      const regionParam = searchParams.get('region') || 'LA1';
+      const region = (
+        RIOT_REGIONS.includes(regionParam as RiotRegion) ? regionParam : 'LA1'
+      ) as RiotRegion;
+      const returnTo = searchParams.get('returnTo') || '/';
+      const { authorizationUrl } = await authService.startRiotRso({
+        userId: ctx.user.id,
+        baseUrl,
+        region,
+        returnTo,
+      });
+      redirectResponse(res, authorizationUrl);
+      return;
+    }
+
+    // GET /api/auth/riot/callback
+    if (routeKey === 'riot/callback') {
+      if (method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá GET.' });
+        return;
+      }
+      const rsoError = searchParams.get('error');
+      if (rsoError) {
+        redirectResponse(res, `/?rsoError=${encodeURIComponent(rsoError)}`);
+        return;
+      }
+      const code = searchParams.get('code') || '';
+      const state = searchParams.get('state') || '';
+      if (!code || !state) {
+        redirectResponse(res, '/?rsoError=missing_rso_params');
+        return;
+      }
+      const done = await authService.completeRiotRso({ code, state, baseUrl });
+      const sep = done.returnTo.includes('?') ? '&' : '?';
+      redirectResponse(
+        res,
+        `${done.returnTo}${sep}rsoClaimed=${encodeURIComponent(done.claimed.puuid)}`
+      );
+      return;
+    }
+
+    sendJson(res, 404, { code: 'AUTH_ROUTE_NOT_FOUND', error: 'Ruta de autenticación no encontrada.' });
+  } catch (err) {
+    sendAuthError(res, err);
+  }
+}
