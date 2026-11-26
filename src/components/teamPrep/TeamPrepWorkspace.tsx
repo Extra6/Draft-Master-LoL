@@ -239,6 +239,7 @@ export default function TeamPrepWorkspace({
         )}
         {activeSection === 'ROSTER' && (
           <RosterView
+            champions={champions}
             workspace={workspace}
             capabilities={capabilities}
             onUpdateWorkspace={onUpdateWorkspace}

@@ -23,7 +23,9 @@ import {
   Unlink,
   Users,
 } from 'lucide-react';
-import { Role } from '../../types';
+import { Champion, Role } from '../../types';
+import { fetchOpggProfile } from '../../services/riotClient';
+import { applyOpggProfileToPlayer, describeOpggRank } from '../../teamPrep/opggImport';
 import { resolveRiotAccount, syncRiotPlayer } from '../../services/riotClient';
 import { syncRiotUntilComplete } from '../../teamPrep/riotSyncLoop';
 import { buildSyncKnowledge, QUEUE_GROUPS, QUEUE_GROUP_LABEL, summarizeLogByQueue } from '../../teamPrep/riotLog';
@@ -50,6 +52,7 @@ interface RosterViewProps {
   capabilities: IntegrationCapabilities;
   onUpdateWorkspace: (updater: (prev: TeamPrepWorkspaceState) => TeamPrepWorkspaceState) => void;
   onOpenPoolsForPlayer: (teamId: string, playerId: string) => void;
+  champions?: Champion[];
 }
 
 const RIOT_STATUS_LABELS: Record<RiotLinkStatus, { label: string; cls: string }> = {
@@ -71,7 +74,10 @@ export default function RosterView({
   capabilities,
   onUpdateWorkspace,
   onOpenPoolsForPlayer,
+  champions = [],
 }: RosterViewProps) {
+  const [opggBusy, setOpggBusy] = useState(false);
+  const [opggNotice, setOpggNotice] = useState<string | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState<string>(
     workspace.activeOwnTeamId || workspace.teams[0]?.id || ''
   );
@@ -327,6 +333,46 @@ export default function RosterView({
     }
   };
 
+  /** Trae op.gg de uno o varios jugadores con Riot ID cargado (sin API key de Riot). */
+  const handleOpggImport = async (targets: RosterPlayer[]) => {
+    if (!team || opggBusy) return;
+    const teamId = team.id;
+    setOpggBusy(true);
+    setOpggNotice(null);
+    const lines: string[] = [];
+    const refs = champions.map((c) => ({ id: c.id, name: c.name }));
+    try {
+      for (const pl of targets) {
+        const raw = getPlayerRiotInputValue(pl);
+        const parsed = parseRiotInput(raw);
+        const label = pl.displayName || raw || 'Jugador';
+        if (!parsed) {
+          lines.push(`${label}: falta Riot ID (Nombre#Tag).`);
+          continue;
+        }
+        try {
+          const profile = await fetchOpggProfile({
+            gameName: parsed.gameName,
+            tagLine: parsed.tagLine,
+            region: pl.riotAccount?.region || team.region,
+          });
+          const nowIso = new Date().toISOString();
+          const out = applyOpggProfileToPlayer(pl, profile, refs, nowIso);
+          updatePlayerById(teamId, pl.id, (p) => applyOpggProfileToPlayer(p, profile, refs, nowIso).player);
+          lines.push(
+            `${label}: ${describeOpggRank(profile)} · ${out.imported} campeones importados` +
+              (out.unknown.length ? ` (no reconocidos: ${out.unknown.join(', ')})` : '')
+          );
+        } catch (e: any) {
+          lines.push(`${label}: ${e?.message || 'error al consultar op.gg'}`);
+        }
+      }
+    } finally {
+      setOpggBusy(false);
+      setOpggNotice(lines.join('\n'));
+    }
+  };
+
   const handleAddSub = (e: React.FormEvent) => {
     e.preventDefault();
     if (!team || !subName.trim()) return;
@@ -417,10 +463,27 @@ export default function RosterView({
           <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
             Alineación y cuentas Riot
           </h3>
-          <span className="text-[11px] font-mono text-lo-silver tabular-nums">
-            {team.roster.filter((p) => p.displayName.trim()).length} jugadores cargados
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="opgg-team-btn"
+              disabled={opggBusy}
+              onClick={() => handleOpggImport(team.roster.filter((p) => getPlayerRiotInputValue(p).includes('#')))}
+              className="px-2.5 py-1 rounded border border-sky-400/40 text-[11px] text-sky-300 hover:bg-sky-500/10 disabled:opacity-40 cursor-pointer"
+              title="Trae rango, récord y campeones más jugados desde op.gg de todos los jugadores con Riot ID (no requiere API key de Riot)"
+            >
+              {opggBusy ? 'Consultando op.gg…' : 'Traer equipo de op.gg'}
+            </button>
+            <span className="text-[11px] font-mono text-lo-silver tabular-nums">
+              {team.roster.filter((p) => p.displayName.trim()).length} jugadores cargados
+            </span>
+          </div>
         </div>
+        {opggNotice && (
+          <div className="px-4 py-2 border-b border-white/10 text-[11px] font-mono text-sky-200 whitespace-pre-line">
+            {opggNotice}
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
@@ -625,6 +688,15 @@ export default function RosterView({
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap align-top">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={opggBusy || !getPlayerRiotInputValue(player).includes('#')}
+                          onClick={() => handleOpggImport([player])}
+                          className="px-2 py-1 rounded border border-sky-400/35 text-[11px] text-sky-300 hover:bg-sky-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          title="Traer datos de op.gg (solo con Riot ID; no requiere API key)"
+                        >
+                          op.gg
+                        </button>
                         <button
                           type="button"
                           disabled={Boolean(busyState) || !capabilities.riotApiConfigured}
