@@ -201,9 +201,26 @@ export default function ChampionPoolsView({
     }));
   };
 
+  const [poolFilter, setPoolFilter] = useState('');
   const [externalText, setExternalText] = useState('');
   const [externalLabel, setExternalLabel] = useState('op.gg');
   const [externalNotice, setExternalNotice] = useState<string | null>(null);
+
+  // Pool ordenado por experiencia real (partidas Riot / externas) y filtrable por nombre: con 100+ campeones es ilegible sin esto.
+  const sortedPool = useMemo((): ChampionPoolEntry[] => {
+    const q = poolFilter.trim().toLowerCase();
+    const nameOf = (id: string) => champions.find((c) => c.id.toLowerCase() === id.toLowerCase())?.name || id;
+    const games = (e: ChampionPoolEntry) => Math.max(e.riotStats?.games ?? 0, e.externalStats?.games ?? 0);
+    return [...(selectedPlayer?.pool ?? [])]
+      .filter((e) => !q || nameOf(e.championId).toLowerCase().includes(q))
+      .sort(
+        (a, b) =>
+          games(b) - games(a) ||
+          (b.riotStats?.masteryPoints ?? 0) - (a.riotStats?.masteryPoints ?? 0) ||
+          nameOf(a.championId).localeCompare(nameOf(b.championId))
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPlayer, poolFilter, champions]);
 
   const handleExternalImport = () => {
     if (!selectedTeam || !selectedPlayer) return;
@@ -793,6 +810,16 @@ export default function ChampionPoolsView({
                 </div>
               </details>
 
+              {selectedPlayer.pool.length > 8 && (
+                <input
+                  value={poolFilter}
+                  onChange={(e) => setPoolFilter(e.target.value)}
+                  placeholder={`Filtrar entre ${selectedPlayer.pool.length} campeones…`}
+                  data-testid="pool-filter"
+                  className="w-full sm:w-64 px-2 py-1 rounded bg-lo-deep border border-white/15 text-[11px] text-lo-beige"
+                />
+              )}
+
               {selectedPlayer.pool.length === 0 ? (
                 <div className="py-12 text-center space-y-2">
                   <BookOpen className="w-6 h-6 text-lo-silver/40 mx-auto" />
@@ -817,7 +844,7 @@ export default function ChampionPoolsView({
                       </tr>
                     </thead>
                     <tbody>
-                      {selectedPlayer.pool.map((entry) => {
+                      {sortedPool.map((entry) => {
                         const rs = entry.riotStats;
                         const decided = rs ? rs.wins + rs.losses : 0;
                         const wrPct = decided > 0 && rs ? Math.round((rs.wins / decided) * 100) : null;
@@ -872,7 +899,7 @@ export default function ChampionPoolsView({
                                     </div>
                                   </div>
                                 ) : (
-                                  <div className="text-lo-beige" title={rs.byQueue ? Object.entries(rs.byQueue).map(([k, v]) => `${k}: ${v.wins}W-${v.losses}L`).join(' · ') : undefined}>
+                                  <div className="text-lo-beige" title={rs.byQueue ? (Object.entries(rs.byQueue) as Array<[string, { wins: number; losses: number }]>).map(([k, v]) => `${k}: ${v.wins}W-${v.losses}L`).join(' · ') : undefined}>
                                     {rs.games}J · {rs.wins}W-{rs.losses}L
                                     {wrPct !== null ? ` (${wrPct}%${rs.games < 5 ? ' · n<5' : ''})` : ''}
                                     {(rs.kda || rs.masteryPoints) && (

@@ -117,7 +117,7 @@ import TeamPrepWorkspace from "./components/teamPrep/TeamPrepWorkspace";
 import SandboxPrepStrip from "./components/teamPrep/SandboxPrepStrip";
 import AccountModal, { AccountModalInitialTab } from "./components/auth/AccountModal";
 import MigrationModal from "./components/auth/MigrationModal";
-import { loadSavedComps, persistSavedComps } from "./components/CompositionBuilderLabModal";
+import { loadSavedComps, persistSavedComps } from "./utils/savedCompsStorage";
 import {
   CloudWorkspaceBundle,
   fetchCloudWorkspace,

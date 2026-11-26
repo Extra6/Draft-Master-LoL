@@ -25,6 +25,8 @@ import {
 } from '../utils/compositionValueEngine';
 import { WIN_CONDITION_CATALOG } from '../engines/autonomousDraftEngine';
 
+import { SAVED_COMPOSITIONS_STORAGE_KEY, loadSavedComps, persistSavedComps } from '../utils/savedCompsStorage';
+
 interface CompositionBuilderLabModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -33,26 +35,7 @@ interface CompositionBuilderLabModalProps {
   onSavedCompositionsChange?: (list: SavedComposition[]) => void;
 }
 
-export const SAVED_COMPOSITIONS_STORAGE_KEY = 'draftmaster_saved_compositions_v1';
-
-export function loadSavedComps(): SavedComposition[] {
-  try {
-    const raw = localStorage.getItem(SAVED_COMPOSITIONS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export function persistSavedComps(list: SavedComposition[]) {
-  try {
-    localStorage.setItem(SAVED_COMPOSITIONS_STORAGE_KEY, JSON.stringify(list.slice(0, 30)));
-  } catch {
-    // ignore quota errors
-  }
-}
+export { SAVED_COMPOSITIONS_STORAGE_KEY, loadSavedComps, persistSavedComps };
 
 function emptyTeamMap(): Record<Role, string> {
   return { TOP: '', JUNGLE: '', MID: '', ADC: '', SUPPORT: '' };
