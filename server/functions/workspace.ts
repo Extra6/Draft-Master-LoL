@@ -7,8 +7,8 @@
  */
 
 import type { ServerResponse } from 'node:http';
-import type { HttpLikeRequest } from '../server/riotHttp';
-import { dispatchWorkspaceRequest } from '../server/workspace/http';
+import type { HttpLikeRequest } from '../riotHttp';
+import { dispatchWorkspaceRequest } from '../workspace/http';
 
 export default async function handler(req: HttpLikeRequest, res: ServerResponse): Promise<void> {
   await dispatchWorkspaceRequest(req, res);

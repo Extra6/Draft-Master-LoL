@@ -51,6 +51,10 @@ export function getIntegrationCapabilities(): IntegrationCapabilities {
   return {
     googleOAuthConfigured: false,
     riotApiConfigured: false,
+    riotRsoConfigured: false,
+    databaseConfigured: false,
+    databaseMode: 'UNCONFIGURED',
+    emailDeliveryConfigured: false,
     roflBinaryParserConfigured: false,
     workspaceStorageMode: 'LOCAL_BROWSER_STORAGE',
   };

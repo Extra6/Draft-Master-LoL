@@ -19,7 +19,8 @@
     "benchmark:decision": "tsx scripts/benchmark_competitive_drafts.ts",
     "test:hooks": "tsx scripts/test_app_hooks.tsx",
     "test:riot": "tsx scripts/test_riot_integration.ts && tsx scripts/test_riot_history.ts && tsx scripts/test_team_prep.ts",
-    "test": "npm run test:integrity && npm run test:interactions && npm run test:decision && npm run test:hooks && npm run test:riot && npm run test:serverless",
+    "test:auth": "tsx scripts/test_auth_and_persistence.ts",
+    "test": "npm run test:integrity && npm run test:interactions && npm run test:decision && npm run test:hooks && npm run test:riot && npm run test:auth && npm run test:serverless",
     "package": "npm run build && pkg dist-server/server.cjs --target node18-win-x64,node18-linux-x64 --out-path dist"
   },
   "pkg": {
@@ -29,13 +30,17 @@
   },
   "dependencies": {
     "@google/genai": "^3.4.0",
+    "@noble/hashes": "^2.4.0",
     "@tailwindcss/vite": "^4.1.14",
+    "@types/pg": "^8.23.1",
     "@vitejs/plugin-react": "^5.0.4",
     "dotenv": "^17.2.3",
     "express": "^4.22.3",
     "express-rate-limit": "^8.7.0",
+    "jose": "^6.2.18",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "pg": "^8.23.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^6.4.3"

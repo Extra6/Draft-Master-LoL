@@ -1,5 +1,33 @@
 // GENERADO por scripts/build_api.mjs desde server/functions/capabilities.ts. No editar.
 
+// server/auth/email.ts
+function isEmailDeliveryConfigured() {
+  const key = (process.env.RESEND_API_KEY || "").trim();
+  const from = (process.env.EMAIL_FROM || "").trim();
+  return Boolean(key && from);
+}
+
+// server/db/client.ts
+import { Pool } from "pg";
+function resolvePostgresConnectionString() {
+  const raw = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || "";
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+function isVercelRuntime() {
+  return process.env.VERCEL === "1" || process.env.VERCEL === "true";
+}
+function getDatabaseConfigurationState() {
+  const pgUrl = resolvePostgresConnectionString();
+  if (pgUrl) {
+    return { configured: true, mode: "POSTGRESQL" };
+  }
+  if (isVercelRuntime()) {
+    return { configured: false, mode: "UNCONFIGURED" };
+  }
+  return { configured: true, mode: "LOCAL_SQLITE" };
+}
+
 // src/teamPrep/riotRegions.ts
 var REGION_ROUTING_TABLE = {
   LA1: { platform: "la1", accountRouting: "americas", matchRouting: "americas" },
@@ -2657,11 +2685,23 @@ function getSharedRiotService() {
   return sharedRiotService;
 }
 function getCapabilitiesPayload(riotService = getSharedRiotService()) {
+  const dbState = getDatabaseConfigurationState();
+  const googleOAuthConfigured = Boolean(
+    (process.env.GOOGLE_CLIENT_ID || "").trim() && (process.env.GOOGLE_CLIENT_SECRET || "").trim()
+  );
+  const riotRsoConfigured = Boolean(
+    (process.env.RIOT_RSO_CLIENT_ID || "").trim() && (process.env.RIOT_RSO_CLIENT_SECRET || "").trim()
+  );
+  const workspaceStorageMode = dbState.mode === "POSTGRESQL" ? "CLOUD_POSTGRES" : dbState.mode === "LOCAL_SQLITE" ? "LOCAL_SERVER_SQLITE" : "LOCAL_BROWSER_STORAGE";
   return {
-    googleOAuthConfigured: false,
+    googleOAuthConfigured,
     riotApiConfigured: riotService.isConfigured(),
+    riotRsoConfigured,
+    databaseConfigured: dbState.configured,
+    databaseMode: dbState.mode,
+    emailDeliveryConfigured: isEmailDeliveryConfigured(),
     roflBinaryParserConfigured: false,
-    workspaceStorageMode: "LOCAL_BROWSER_STORAGE"
+    workspaceStorageMode
   };
 }
 function setSecurityHeaders(res) {

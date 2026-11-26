@@ -36704,6 +36704,9 @@ async function generateDraftLearningSummary(history, finalDraftState, allChampio
   }
 }
 
+// server/db/client.ts
+import { Pool } from "pg";
+
 // src/teamPrep/riotRegions.ts
 var REGION_ROUTING_TABLE = {
   LA1: { platform: "la1", accountRouting: "americas", matchRouting: "americas" },

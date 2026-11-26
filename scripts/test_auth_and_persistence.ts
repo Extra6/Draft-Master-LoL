@@ -28,6 +28,8 @@ import { dispatchWorkspaceRequest } from '../server/workspace/http';
 import { createWorkspaceService } from '../server/workspace/service';
 import { createBlankServerWorkspace } from '../server/teamPrepHelpers';
 import { getCapabilitiesPayload } from '../server/riotHttp';
+import { buildSyncKnowledge, summarizeLogByQueue } from '../src/teamPrep/riotLog';
+import { createBlankTeamProfile, mergeRiotSyncIntoPlayer } from '../src/teamPrep/storage';
 
 interface CookieJar {
   cookies: Record<string, string>;
@@ -561,9 +563,10 @@ async function runTests() {
     );
     assert.equal(remainingClaim, null, 'Eliminar cuenta debe liberar claims Riot RSO');
 
-    // 10. Cumulative Riot Match Storage & Queue Separation (SOLO_DUO vs FLEX)
+    // 10. Cumulative Riot Match Log + Incremental Sync + Queue Separation + Cloud Persistence
     let matchFetchCalls = 0;
     let passNumber = 1;
+    const testPuuid = 'PUUID_CUMULATIVE_TEST_000000000000000000000000000000000000000000000001';
 
     const mockMatches: Record<string, any> = {
       LA2_101: {
@@ -573,7 +576,7 @@ async function runTests() {
           gameDuration: 1850,
           gameEndTimestamp: 1700001000000,
           participants: [
-            { puuid: 'PUUID_CUMULATIVE_TEST_000000000000000000000000000000000000000000000001', championId: 103, championName: 'Ahri', teamPosition: 'MIDDLE', win: true, kills: 8, deaths: 2, assists: 7 },
+            { puuid: testPuuid, championId: 103, championName: 'Ahri', teamPosition: 'MIDDLE', win: true, kills: 8, deaths: 2, assists: 7 },
           ],
         },
       },
@@ -584,18 +587,18 @@ async function runTests() {
           gameDuration: 1700,
           gameEndTimestamp: 1700002000000,
           participants: [
-            { puuid: 'PUUID_CUMULATIVE_TEST_000000000000000000000000000000000000000000000001', championId: 103, championName: 'Ahri', teamPosition: 'MIDDLE', win: false, kills: 3, deaths: 4, assists: 5 },
+            { puuid: testPuuid, championId: 103, championName: 'Ahri', teamPosition: 'MIDDLE', win: false, kills: 3, deaths: 4, assists: 5 },
           ],
         },
       },
       LA2_103: {
         metadata: { matchId: 'LA2_103' },
         info: {
-          queueId: 450, // ARAM -> excluded
+          queueId: 450, // ARAM -> excluded from SR & added to ignoredMatchIds
           gameDuration: 1100,
           gameEndTimestamp: 1700003000000,
           participants: [
-            { puuid: 'PUUID_CUMULATIVE_TEST_000000000000000000000000000000000000000000000001', championId: 103, championName: 'Ahri', teamPosition: '', win: true, kills: 10, deaths: 3, assists: 12 },
+            { puuid: testPuuid, championId: 103, championName: 'Ahri', teamPosition: '', win: true, kills: 10, deaths: 3, assists: 12 },
           ],
         },
       },
@@ -606,7 +609,7 @@ async function runTests() {
           gameDuration: 1920,
           gameEndTimestamp: 1700004000000,
           participants: [
-            { puuid: 'PUUID_CUMULATIVE_TEST_000000000000000000000000000000000000000000000001', championId: 61, championName: 'Orianna', teamPosition: 'MIDDLE', win: true, kills: 6, deaths: 1, assists: 11 },
+            { puuid: testPuuid, championId: 61, championName: 'Orianna', teamPosition: 'MIDDLE', win: true, kills: 6, deaths: 1, assists: 11 },
           ],
         },
       },
@@ -614,10 +617,12 @@ async function runTests() {
 
     const riotService = createRiotService({
       apiKey: 'RGAPI-TEST-DUMMY-KEY-NEVER-EXPOSED',
-      db,
       fetchFn: async (url) => {
+        if (url.includes('ddragon.leagueoflegends.com')) {
+          return new Response('', { status: 404 });
+        }
         if (url.includes('/riot/account/v1/accounts/by-riot-id/')) {
-          return new Response(JSON.stringify({ puuid: 'PUUID_CUMULATIVE_TEST_000000000000000000000000000000000000000000000001', gameName: 'TestPlayer', tagLine: 'LAS' }), { status: 200 });
+          return new Response(JSON.stringify({ puuid: testPuuid, gameName: 'TestPlayer', tagLine: 'LAS' }), { status: 200 });
         }
         if (url.includes('/lol/summoner/v4/summoners/by-puuid/')) {
           return new Response(JSON.stringify({ summonerLevel: 120, profileIconId: 29 }), { status: 200 });
@@ -640,11 +645,21 @@ async function runTests() {
           );
         }
         if (url.includes('/lol/match/v5/matches/by-puuid/')) {
-          const ids =
-            passNumber === 1
-              ? ['LA2_101', 'LA2_102', 'LA2_103']
-              : ['LA2_104', 'LA2_101', 'LA2_102'];
-          return new Response(JSON.stringify(ids), { status: 200 });
+          const parsedUrl = new URL(url);
+          const q = parsedUrl.searchParams.get('queue');
+          const t = parsedUrl.searchParams.get('type');
+          const start = Number(parsedUrl.searchParams.get('start') || '0');
+          if (start > 0) return new Response(JSON.stringify([]), { status: 200 });
+          if (q === '420') {
+            return new Response(JSON.stringify(passNumber === 1 ? ['LA2_101'] : ['LA2_104', 'LA2_101']), { status: 200 });
+          }
+          if (q === '440') {
+            return new Response(JSON.stringify(['LA2_102']), { status: 200 });
+          }
+          if (t === 'normal') {
+            return new Response(JSON.stringify(['LA2_103']), { status: 200 });
+          }
+          return new Response(JSON.stringify([]), { status: 200 });
         }
         if (url.includes('/lol/match/v5/matches/')) {
           matchFetchCalls += 1;
@@ -656,40 +671,73 @@ async function runTests() {
       },
     });
 
+    const baseTeam = createBlankTeamProfile({ name: 'Test Team', tag: 'TST', sideType: 'OWN', region: 'LA2' });
+    const midPlayer = baseTeam.roster.find((p) => p.position === 'MID')!;
+
     const sync1 = await riotService.syncPlayer({
       gameName: 'TestPlayer',
       tagLine: 'LAS',
       region: 'LA2',
-      matchCount: 5,
+      maxNewMatches: 10,
     });
     assert.equal(sync1.analyzedMatchesCount, 2, 'SoloQ + Flex = 2 partidas SR');
     assert.equal(sync1.nonSrSkipped, 1, 'ARAM debe excluirse de SR');
-    assert.equal(sync1.newlyDownloadedCount, 2);
-    assert.equal(sync1.queueBreakdown?.SOLO_DUO?.games, 1);
-    assert.equal(sync1.queueBreakdown?.FLEX?.games, 1);
+    assert.equal(sync1.newMatches.length, 2);
+    assert.ok(sync1.ignoredMatchIds.includes('LA2_103'));
 
-    const zedMastery = sync1.championSummaries.find((c) => c.championId === 'Zed');
-    assert.ok(zedMastery, 'Zed de maestría debe aparecer en resúmenes');
-    assert.equal(zedMastery!.riotStats.games, 0, 'Maestría sin partidas debe mantener games === 0');
+    const playerAfter1 = mergeRiotSyncIntoPlayer(midPlayer, sync1);
+    const q1 = summarizeLogByQueue(playerAfter1.riotAccount?.matchLog);
+    assert.equal(q1.SOLO.games, 1);
+    assert.equal(q1.FLEX.games, 1);
 
-    // Second pass: overlaps LA2_101 & LA2_102 + adds LA2_104. Only 1 new Match-V5 detail fetch should occur!
+    // Maestría pura (Zed con 0 partidas) queda en masteries, nunca inventa partidas en pool
+    assert.ok(playerAfter1.riotAccount?.masteries?.some((m) => m.championId === 'Zed'));
+    assert.equal(
+      playerAfter1.pool.some((e) => e.championId === 'Zed'),
+      false,
+      'Maestría sin partidas no se agrega como pick competitivo al pool'
+    );
+
+    // Second pass with buildSyncKnowledge: overlaps LA2_101, LA2_102 & ignored LA2_103 + adds LA2_104
     const callsBeforePass2 = matchFetchCalls;
     passNumber = 2;
+    const knowledge = buildSyncKnowledge(playerAfter1.riotAccount);
     const sync2 = await riotService.syncPlayer({
       gameName: 'TestPlayer',
       tagLine: 'LAS',
       region: 'LA2',
-      matchCount: 5,
+      ...knowledge,
       forceRefresh: true,
     });
-    assert.equal(matchFetchCalls - callsBeforePass2, 1, 'Solo debe descargar LA2_104 porque 101/102 ya están en BD');
-    assert.equal(sync2.totalAccumulatedCount, 3, 'Debe acumular 3 partidas SR en riot_player_matches');
-    assert.equal(sync2.queueBreakdown?.SOLO_DUO?.games, 2);
-    assert.equal(sync2.queueBreakdown?.FLEX?.games, 1);
-    const ahri = sync2.championSummaries.find((c) => c.championId === 'Ahri');
-    assert.ok(ahri?.riotStats.byQueue?.SOLO_DUO);
-    assert.equal(ahri!.riotStats.byQueue!.SOLO_DUO!.wins, 1);
-    assert.equal(ahri!.riotStats.byQueue!.FLEX!.losses, 1);
+    assert.equal(matchFetchCalls - callsBeforePass2, 1, 'Solo debe descargar LA2_104 porque 101/102/103 ya son conocidos');
+
+    const playerAfter2 = mergeRiotSyncIntoPlayer(playerAfter1, sync2);
+    const q2 = summarizeLogByQueue(playerAfter2.riotAccount?.matchLog);
+    assert.equal(playerAfter2.riotAccount?.matchLog?.length, 3, 'Debe acumular 3 partidas SR en matchLog');
+    assert.equal(q2.SOLO.games, 2);
+    assert.equal(q2.FLEX.games, 1);
+
+    const ahri = playerAfter2.pool.find((e) => e.championId === 'Ahri');
+    assert.ok(ahri?.riotStats?.byQueue?.SOLO);
+    assert.equal(ahri!.riotStats!.byQueue!.SOLO!.wins, 1);
+    assert.equal(ahri!.riotStats!.byQueue!.FLEX!.losses, 1);
+
+    // Verify accumulated matchLog & masteries survive cloud workspace save/load round-trip via HTTP + DB
+    const wsForSave = createBlankServerWorkspace();
+    wsForSave.teams[0].roster = wsForSave.teams[0].roster.map((p) =>
+      p.position === 'MID' ? playerAfter2 : p
+    );
+    const saveCumul = await apiReq(baseUrl, '/api/workspace', {
+      method: 'PUT',
+      jar: jarB,
+      body: { workspace: wsForSave },
+    });
+    assert.equal(saveCumul.status, 200);
+    const reloaded = await apiReq(baseUrl, '/api/workspace', { method: 'GET', jar: jarB });
+    assert.equal(reloaded.status, 200);
+    const reloadedMid = reloaded.data.workspace.teams[0].roster.find((p: any) => p.position === 'MID');
+    assert.equal(reloadedMid.riotAccount?.matchLog?.length, 3, 'matchLog acumulado persiste en nube');
+    assert.equal(reloadedMid.riotAccount?.ownershipVerified, false, 'Sigue sin verificar sin RSO');
 
     console.log('✅ Todas las pruebas de Auth, Seguridad, Propiedad RSO, Persistencia y Acumulación pasaron!');
   } finally {

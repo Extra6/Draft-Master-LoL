@@ -49,7 +49,7 @@ function applyRewrite(urlStr: string): { fn: string | null; url: string } {
 
 async function main() {
   const handlers: Record<string, (req: any, res: any) => unknown> = {};
-  for (const n of ['capabilities', 'riot', 'gemini', 'lol']) {
+  for (const n of ['capabilities', 'riot', 'gemini', 'lol', 'auth', 'workspace']) {
     assert(existsSync(`api/${n}.js`), `Existe el bundle api/${n}.js`);
     handlers[n] = (await import(pathToFileURL(join(process.cwd(), `api/${n}.js`)).href)).default;
     assert(typeof handlers[n] === 'function', `api/${n}.js exporta un handler por defecto`);
@@ -97,6 +97,16 @@ async function main() {
   assert(r.status === 200 && r.json?.riotApiConfigured === true && !r.text.includes(SECRET_RIOT), '/api/capabilities informa configuración sin exponer la clave');
   assert(r.headers.get('cache-control') === 'no-store', '/api/capabilities no se cachea');
   assert((await call('POST', '/api/capabilities', {})).status === 405, '/api/capabilities rechaza POST (405)');
+
+  // auth & workspace (rutas reescritas)
+  r = await call('POST', '/api/auth/me', {});
+  assert(r.status === 405, 'POST /api/auth/me → 405');
+  r = await call('GET', '/api/auth/noExiste');
+  assert(r.status === 404 && r.json?.code === 'AUTH_ROUTE_NOT_FOUND', 'Ruta auth inexistente → 404');
+  r = await call('GET', '/api/workspace');
+  assert(r.status === 401 && r.json?.code === 'AUTH_REQUIRED', 'GET /api/workspace sin sesión → 401');
+  r = await call('GET', '/api/user/state');
+  assert(r.status === 401 && r.json?.code === 'AUTH_REQUIRED', 'GET /api/user/state sin sesión → 401');
 
   // riot (rutas reescritas)
   r = await call('POST', '/api/riot/resolve-account', { gameName: 'a/b', tagLine: 'LAS', region: 'LA2' });

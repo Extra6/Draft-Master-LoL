@@ -11,8 +11,9 @@ import type {
   CalendarEvent,
   ChampionPoolEntry,
   MatchRecord,
-  RiotPlayerMatchRecord,
-  RiotQueueCategory,
+  RiotMasteryEntry,
+  RiotMatchLogEntry,
+  RiotQueueGroup,
   RiotRegion,
   RosterPlayer,
   SeriesPrep,
@@ -24,8 +25,8 @@ import type { Role, SavedComposition, TacticalDecisionRecord } from '../src/type
 export const RIOT_REGIONS: RiotRegion[] = SUPPORTED_RIOT_REGIONS;
 const VALID_ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
-export function categorizeRiotQueueId(queueId: number | undefined | null): RiotQueueCategory {
-  if (queueId === 420) return 'SOLO_DUO';
+export function categorizeRiotQueueId(queueId: number | undefined | null): RiotQueueGroup | 'OTHER' {
+  if (queueId === 420) return 'SOLO';
   if (queueId === 440) return 'FLEX';
   if (queueId === 400 || queueId === 430 || queueId === 490) return 'NORMAL';
   if (queueId === 700) return 'CLASH';
@@ -118,8 +119,17 @@ export function normalizeServerTeamProfile(
           verifiedAt: verifiedRecord ? verifiedRecord.verifiedAt : null,
           claimedByUserId: verifiedRecord ? verifiedRecord.ownerUserId : null,
           status: verifiedRecord ? 'CLAIMED' : puuid ? 'LINKED' : riotAccount.status || 'UNLINKED',
-          recentMatches: Array.isArray(riotAccount.recentMatches)
-            ? (riotAccount.recentMatches as RiotPlayerMatchRecord[]).slice(0, 100)
+          matchLog: Array.isArray(riotAccount.matchLog)
+            ? (riotAccount.matchLog as RiotMatchLogEntry[]).slice(0, 400)
+            : undefined,
+          ignoredMatchIds: Array.isArray(riotAccount.ignoredMatchIds)
+            ? riotAccount.ignoredMatchIds.filter((id: unknown): id is string => typeof id === 'string').slice(0, 400)
+            : undefined,
+          masteries: Array.isArray(riotAccount.masteries)
+            ? (riotAccount.masteries as RiotMasteryEntry[]).slice(0, 120)
+            : undefined,
+          masteryHighlights: Array.isArray(riotAccount.masteryHighlights)
+            ? riotAccount.masteryHighlights
             : undefined,
         };
       }

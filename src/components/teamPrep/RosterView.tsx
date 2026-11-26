@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { Role } from '../../types';
 import { resolveRiotAccount, syncRiotPlayer } from '../../services/riotClient';
-import { buildSyncKnowledge } from '../../teamPrep/riotLog';
+import { buildSyncKnowledge, QUEUE_GROUPS, QUEUE_GROUP_LABEL, summarizeLogByQueue } from '../../teamPrep/riotLog';
 import { STAFF_ROLES } from '../../teamPrep/permissions';
 import {
   RIOT_REGIONS,
@@ -573,32 +573,27 @@ export default function RosterView({
                           {busyState === 'LINKING' ? 'Resolviendo PUUID...' : 'Sincronizando Riot API...'}
                         </div>
                       )}
-                      {!busyState && player.riotAccount?.syncState === 'UPDATED' && player.riotAccount.lastSyncedAt && (
-                        <div className="text-[10px] font-mono text-emerald-300/90 space-y-0.5">
-                          <div>
-                            Sync {new Date(player.riotAccount.lastSyncedAt).toLocaleString()}
-                            {typeof player.riotAccount.analyzedMatchesCount === 'number'
-                              ? ` · Muestra: ${player.riotAccount.analyzedMatchesCount}J SR`
-                              : ''}
-                          </div>
-                          {player.riotAccount.downloadedQueueBreakdown && (
-                            <div className="text-[10px] text-lo-silver/85">
-                              {[
-                                player.riotAccount.downloadedQueueBreakdown.SOLO_DUO &&
-                                  `SoloQ ${player.riotAccount.downloadedQueueBreakdown.SOLO_DUO.games}J`,
-                                player.riotAccount.downloadedQueueBreakdown.FLEX &&
-                                  `Flex ${player.riotAccount.downloadedQueueBreakdown.FLEX.games}J`,
-                                player.riotAccount.downloadedQueueBreakdown.NORMAL &&
-                                  `Normal ${player.riotAccount.downloadedQueueBreakdown.NORMAL.games}J`,
-                                player.riotAccount.downloadedQueueBreakdown.CLASH &&
-                                  `Clash ${player.riotAccount.downloadedQueueBreakdown.CLASH.games}J`,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
+                      {!busyState && player.riotAccount?.syncState === 'UPDATED' && player.riotAccount.lastSyncedAt && (() => {
+                        const q = summarizeLogByQueue(player.riotAccount.matchLog);
+                        const queueParts = QUEUE_GROUPS.filter((g) => q[g].games > 0).map(
+                          (g) => `${QUEUE_GROUP_LABEL[g]} ${q[g].games}J`
+                        );
+                        return (
+                          <div className="text-[10px] font-mono text-emerald-300/90 space-y-0.5">
+                            <div>
+                              Sync {new Date(player.riotAccount.lastSyncedAt).toLocaleString()}
+                              {typeof player.riotAccount.analyzedMatchesCount === 'number'
+                                ? ` · Muestra: ${player.riotAccount.analyzedMatchesCount}J SR`
+                                : ''}
                             </div>
-                          )}
-                        </div>
-                      )}
+                            {queueParts.length > 0 && (
+                              <div className="text-[10px] text-lo-silver/85">
+                                {queueParts.join(' · ')}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                       {!busyState && player.riotAccount?.syncState === 'ERROR' && player.riotAccount.syncError && (
                         <div className="text-[10px] text-lo-red leading-snug">
                           {player.riotAccount.syncError}

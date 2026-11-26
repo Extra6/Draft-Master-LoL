@@ -15,9 +15,27 @@
     },
     "api/capabilities.js": {
       "maxDuration": 10
+    },
+    "api/auth.js": {
+      "maxDuration": 20
+    },
+    "api/workspace.js": {
+      "maxDuration": 20
     }
   },
   "rewrites": [
+    {
+      "source": "/api/auth/:path*",
+      "destination": "/api/auth?__authPath=:path*"
+    },
+    {
+      "source": "/api/workspace/:path*",
+      "destination": "/api/workspace?__wsPath=:path*"
+    },
+    {
+      "source": "/api/user/:path*",
+      "destination": "/api/workspace?__wsPath=user/:path*"
+    },
     {
       "source": "/api/riot/:path*",
       "destination": "/api/riot?__riotPath=:path*"

@@ -35,6 +35,8 @@ import {
   WifiOff,
   Menu,
   Lock,
+  Cloud,
+  User,
 } from "lucide-react";
 import {
   Champion,
@@ -55,6 +57,7 @@ import {
   DraftDecisionHistoryItem,
   DecisionActor,
   TacticalDecisionRecord,
+  SavedComposition,
 } from "./types";
 import {
   getAllChampions,
@@ -112,13 +115,31 @@ const DraftReplayModal = lazy(() => import("./components/DraftReplayModal"));
 import SecondaryNavDrawer from "./components/SecondaryNavDrawer";
 import TeamPrepWorkspace from "./components/teamPrep/TeamPrepWorkspace";
 import SandboxPrepStrip from "./components/teamPrep/SandboxPrepStrip";
+import AccountModal, { AccountModalInitialTab } from "./components/auth/AccountModal";
+import MigrationModal from "./components/auth/MigrationModal";
+import { loadSavedComps, persistSavedComps } from "./components/CompositionBuilderLabModal";
+import {
+  CloudWorkspaceBundle,
+  fetchCloudWorkspace,
+  fetchCurrentSession,
+  migrateLocalWorkspaceToCloud,
+  saveCloudUserAuxState,
+  saveCloudWorkspace,
+  updateUserProfile,
+  verifyEmailWithToken,
+  workspaceHasLocalData,
+} from "./services/authClient";
+import { fetchIntegrationCapabilities } from "./services/riotClient";
 import {
   AppSection,
+  AuthUser,
+  IntegrationCapabilities,
   SeriesPrep,
   TeamPrepWorkspaceState,
 } from "./teamPrep/types";
 import {
   createId,
+  getIntegrationCapabilities,
   saveTeamPrepWorkspace,
   loadTeamPrepWorkspaceWithStatus,
   describeSaveFailure,
@@ -308,9 +329,231 @@ export default function App() {
   const [showCompBuilderLab, setShowCompBuilderLab] = useState(false);
   const [showDraftReplay, setShowDraftReplay] = useState(false);
   const [offlineMode, setOfflineMode] = useState<boolean>(() => isAutonomousOfflineMode());
+  const [userSettings, setUserSettings] = useState<UserSettings>({
+    preferredRoles: [],
+    comfortChampions: [],
+    autoBanChampions: [],
+  });
+  const [capabilities, setCapabilities] = useState<IntegrationCapabilities>(() =>
+    getIntegrationCapabilities(),
+  );
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [cloudRevision, setCloudRevision] = useState<number | null>(null);
+  const [cloudUpdatedAt, setCloudUpdatedAt] = useState<string | null>(null);
+  const [savedCompositions, setSavedCompositions] = useState<SavedComposition[]>(() =>
+    loadSavedComps(),
+  );
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [accountModalTab, setAccountModalTab] = useState<AccountModalInitialTab>("LOGIN");
+  const [initialResetToken, setInitialResetToken] = useState<string | null>(null);
+  const [migrationState, setMigrationState] = useState<{
+    isOpen: boolean;
+    cloudBundle: CloudWorkspaceBundle;
+  } | null>(null);
+  const [authBanner, setAuthBanner] = useState<string | null>(null);
+
+  const cloudHydratingRef = useRef(false);
+  const cloudRevisionRef = useRef<number | null>(null);
+  cloudRevisionRef.current = cloudRevision;
+  const teamPrepRef = useRef(teamPrepWorkspace);
+  teamPrepRef.current = teamPrepWorkspace;
+  const tacticalHistoryRef = useRef(tacticalHistory);
+  tacticalHistoryRef.current = tacticalHistory;
+  const savedCompositionsRef = useRef(savedCompositions);
+  savedCompositionsRef.current = savedCompositions;
+
   const recordedScenarioTurnsRef = useRef<Set<string>>(new Set());
   const isEvaluatingRef = useRef(false);
   const [goalValidationError, setGoalValidationError] = useState<string | null>(null);
+
+  const applyCloudBundle = React.useCallback((bundle: CloudWorkspaceBundle) => {
+    cloudHydratingRef.current = true;
+    setTeamPrepWorkspace(bundle.workspace);
+    setTacticalHistory(bundle.tacticalHistory);
+    saveTacticalHistory(bundle.tacticalHistory);
+    setSavedCompositions(bundle.savedCompositions);
+    persistSavedComps(bundle.savedCompositions);
+    setOfflineMode(bundle.autonomousOfflineMode);
+    setAutonomousOfflineMode(bundle.autonomousOfflineMode);
+    setCloudRevision(bundle.revision);
+    setCloudUpdatedAt(bundle.updatedAt);
+    setTimeout(() => {
+      cloudHydratingRef.current = false;
+    }, 50);
+  }, []);
+
+  const applyAuthenticatedUserSettings = React.useCallback((user: AuthUser) => {
+    if (
+      user.settings &&
+      (user.settings.preferredRoles.length > 0 ||
+        user.settings.comfortChampions.length > 0 ||
+        user.settings.autoBanChampions.length > 0)
+    ) {
+      cloudHydratingRef.current = true;
+      setUserSettings(user.settings);
+      setTimeout(() => {
+        cloudHydratingRef.current = false;
+      }, 50);
+    }
+  }, []);
+
+  const hydrateCloudAfterLogin = React.useCallback(
+    async (user: AuthUser) => {
+      setAuthUser(user);
+      applyAuthenticatedUserSettings(user);
+      try {
+        const bundle = await fetchCloudWorkspace();
+        const hasLocal = workspaceHasLocalData(
+          teamPrepRef.current,
+          tacticalHistoryRef.current,
+          savedCompositionsRef.current,
+        );
+        if (hasLocal) {
+          setMigrationState({ isOpen: true, cloudBundle: bundle });
+          setCloudRevision(bundle.revision);
+          setCloudUpdatedAt(bundle.updatedAt);
+        } else {
+          applyCloudBundle(bundle);
+        }
+      } catch {
+        // Sin conectividad o BD no configurada: mantiene operación local
+      }
+    },
+    [applyAuthenticatedUserSettings, applyCloudBundle],
+  );
+
+  // Hidratación inicial de capacidades, sesión y parámetros de URL (OAuth / RSO / verificación / reset)
+  useEffect(() => {
+    let active = true;
+    const bootstrapAuth = async () => {
+      try {
+        const search = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+        const resetTokenParam = search?.get("resetToken");
+        const verifyEmailTokenParam = search?.get("verifyEmailToken");
+        const authErrorParam = search?.get("authError");
+        const rsoErrorParam = search?.get("rsoError");
+        const rsoClaimedParam = search?.get("rsoClaimed");
+
+        if (search && (resetTokenParam || verifyEmailTokenParam || authErrorParam || rsoErrorParam || rsoClaimedParam)) {
+          try {
+            window.history.replaceState({}, "", window.location.pathname || "/");
+          } catch {
+            // noop
+          }
+        }
+
+        if (resetTokenParam) {
+          setInitialResetToken(resetTokenParam);
+          setAccountModalTab("RESET");
+          setShowAccountModal(true);
+        } else if (authErrorParam) {
+          setAuthBanner(`Error de autenticación externa: ${authErrorParam}.`);
+        } else if (rsoErrorParam) {
+          setAuthBanner(`No se pudo completar Riot Sign On (RSO): ${rsoErrorParam}.`);
+        } else if (rsoClaimedParam) {
+          setAuthBanner("Cuenta Riot verificada oficialmente mediante Riot Sign On (RSO).");
+        }
+
+        if (verifyEmailTokenParam) {
+          try {
+            await verifyEmailWithToken(verifyEmailTokenParam);
+            if (active) setAuthBanner("Correo electrónico verificado correctamente.");
+          } catch (err: any) {
+            if (active) setAuthBanner(err?.message || "El enlace de verificación expiró o ya fue utilizado.");
+          }
+        }
+
+        const [caps, session] = await Promise.all([
+          fetchIntegrationCapabilities().catch(() => getIntegrationCapabilities()),
+          fetchCurrentSession().catch(() => ({ authenticated: false, user: null })),
+        ]);
+        if (!active) return;
+        setCapabilities(caps);
+
+        if (session.authenticated && session.user) {
+          setAuthUser(session.user);
+          applyAuthenticatedUserSettings(session.user);
+          try {
+            const bundle = await fetchCloudWorkspace();
+            if (!active) return;
+            const hasLocal = workspaceHasLocalData(
+              teamPrepRef.current,
+              tacticalHistoryRef.current,
+              savedCompositionsRef.current,
+            );
+            if (!bundle.hasMeaningfulCloudData && hasLocal) {
+              setMigrationState({ isOpen: true, cloudBundle: bundle });
+              setCloudRevision(bundle.revision);
+              setCloudUpdatedAt(bundle.updatedAt);
+            } else {
+              applyCloudBundle(bundle);
+            }
+          } catch {
+            // noop
+          }
+        }
+      } catch {
+        // Offline / test environment: mantener modo local sin errores
+      }
+    };
+    void bootstrapAuth();
+    return () => {
+      active = false;
+    };
+  }, [applyAuthenticatedUserSettings, applyCloudBundle]);
+
+  // Sincronización automática debounced de Team Prep Workspace hacia la nube
+  useEffect(() => {
+    if (!authUser || !capabilities.databaseConfigured) return;
+    if (cloudHydratingRef.current || migrationState?.isOpen) return;
+    const timer = setTimeout(() => {
+      if (cloudHydratingRef.current) return;
+      saveCloudWorkspace({
+        workspace: teamPrepWorkspace,
+        expectedRevision: cloudRevisionRef.current ?? undefined,
+      })
+        .then((bundle) => {
+          setCloudRevision(bundle.revision);
+          setCloudUpdatedAt(bundle.updatedAt);
+        })
+        .catch((err: any) => {
+          if (err?.code === "WORKSPACE_REVISION_CONFLICT" && err?.details?.cloudBundle) {
+            setAuthBanner("Tu workspace en la nube cambió desde otra sesión. Recargando versión más reciente...");
+            applyCloudBundle(err.details.cloudBundle as CloudWorkspaceBundle);
+          }
+        });
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [authUser, capabilities.databaseConfigured, teamPrepWorkspace, migrationState?.isOpen, applyCloudBundle]);
+
+  // Sincronización debounced de historial táctico, composiciones guardadas y modo autónomo
+  useEffect(() => {
+    if (!authUser || !capabilities.databaseConfigured) return;
+    if (cloudHydratingRef.current || migrationState?.isOpen) return;
+    const timer = setTimeout(() => {
+      if (cloudHydratingRef.current) return;
+      saveCloudUserAuxState({
+        tacticalHistory,
+        savedCompositions,
+        autonomousOfflineMode: offlineMode,
+      }).catch(() => {});
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [authUser, capabilities.databaseConfigured, tacticalHistory, savedCompositions, offlineMode, migrationState?.isOpen]);
+
+  // Sincronización de preferencias de usuario (roles/comfort/bans) al perfil autenticado
+  useEffect(() => {
+    if (!authUser || !capabilities.databaseConfigured) return;
+    if (cloudHydratingRef.current) return;
+    if (JSON.stringify(userSettings) === JSON.stringify(authUser.settings)) return;
+    const timer = setTimeout(() => {
+      if (cloudHydratingRef.current) return;
+      updateUserProfile({ settings: userSettings })
+        .then((res) => setAuthUser(res.user))
+        .catch(() => {});
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [authUser, capabilities.databaseConfigured, userSettings]);
 
   function toggleOfflineMode() {
     const next = !offlineMode;
@@ -473,12 +716,6 @@ export default function App() {
     type: TurnType;
     side: Side;
   } | null>(null);
-
-  const [userSettings, setUserSettings] = useState<UserSettings>({
-    preferredRoles: [],
-    comfortChampions: [],
-    autoBanChampions: [],
-  });
 
   function handleClearComposition() {
     setDraftHistory([]);
@@ -2515,6 +2752,23 @@ export default function App() {
             </button>
           )}
           <button
+            type="button"
+            onClick={() => {
+              setAccountModalTab(authUser ? "PROFILE" : "LOGIN");
+              setShowAccountModal(true);
+            }}
+            data-testid="account-trigger-btn"
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[9px] lg:text-[10px] font-semibold tracking-wider transition-all shrink-0 cursor-pointer ${
+              authUser
+                ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/20"
+                : "bg-white/[0.04] border-white/15 text-lo-silver hover:text-lo-beige hover:border-lo-gold/40"
+            }`}
+            title={authUser ? `Cuenta conectada: @${authUser.username}` : "Iniciar sesión y sincronizar en la nube"}
+          >
+            {authUser ? <Cloud className="w-3.5 h-3.5" /> : <User className="w-3.5 h-3.5 text-lo-gold" />}
+            <span className="max-w-[110px] truncate">{authUser ? `@${authUser.username}` : "Cuenta"}</span>
+          </button>
+          <button
             onClick={() => setShowConfig(true)}
             className="w-8 h-8 lg:w-9 lg:h-9 border border-lo-gold/60 rounded-full bg-lo-gray shrink-0 flex items-center justify-center hover:bg-lo-gold/10 transition-all"
             title="Configuración Táctica"
@@ -2523,6 +2777,18 @@ export default function App() {
           </button>
         </div>
       </nav>
+
+      {authBanner && (
+        <div
+          role="status"
+          className="px-4 py-2 bg-cyan-950/80 border-b border-cyan-400/35 text-xs text-cyan-100 flex items-center justify-between gap-3"
+        >
+          <span>{authBanner}</span>
+          <button type="button" className="underline cursor-pointer" onClick={() => setAuthBanner(null)}>
+            Cerrar
+          </button>
+        </div>
+      )}
 
       {(saveFailure || loadNotice) && (
         <div
@@ -5204,6 +5470,11 @@ export default function App() {
             isOpen={showCompBuilderLab}
             onClose={() => setShowCompBuilderLab(false)}
             allChampions={champions}
+            savedCompositions={savedCompositions}
+            onSavedCompositionsChange={(list) => {
+              setSavedCompositions(list);
+              persistSavedComps(list);
+            }}
           />
         )}
 
@@ -5236,10 +5507,58 @@ export default function App() {
         onOpenCompBuilderLab={() => setShowCompBuilderLab(true)}
         onOpenTacticalProgress={() => setShowTacticalProgressModal(true)}
         onOpenDraftReplay={() => setShowDraftReplay(true)}
+        onOpenAccount={() => {
+          setAccountModalTab(authUser ? "PROFILE" : "LOGIN");
+          setShowAccountModal(true);
+        }}
+        authUser={authUser}
         canOpenReplay={Boolean(draft && draft.turnIndex > 0)}
         activeSeriesTitle={sandboxPrepContext.activeSeries?.title}
         activeOwnTeamName={sandboxPrepContext.ownTeam?.name}
       />
+
+      <AccountModal
+        isOpen={showAccountModal}
+        onClose={() => setShowAccountModal(false)}
+        user={authUser}
+        capabilities={capabilities}
+        initialTab={accountModalTab}
+        initialResetToken={initialResetToken}
+        cloudRevision={cloudRevision}
+        cloudUpdatedAt={cloudUpdatedAt}
+        onAuthenticated={hydrateCloudAfterLogin}
+        onUserUpdated={(updated) => setAuthUser(updated)}
+        onLoggedOut={() => {
+          setAuthUser(null);
+          setCloudRevision(null);
+          setCloudUpdatedAt(null);
+          setMigrationState(null);
+        }}
+      />
+
+      {migrationState && (
+        <MigrationModal
+          isOpen={migrationState.isOpen}
+          localWorkspace={teamPrepWorkspace}
+          localTacticalCount={tacticalHistory.length}
+          localCompositionsCount={savedCompositions.length}
+          cloudWorkspace={migrationState.cloudBundle.workspace}
+          cloudTacticalCount={migrationState.cloudBundle.tacticalHistory.length}
+          cloudCompositionsCount={migrationState.cloudBundle.savedCompositions.length}
+          hasMeaningfulCloudData={migrationState.cloudBundle.hasMeaningfulCloudData}
+          onChooseStrategy={async (strategy) => {
+            const bundle = await migrateLocalWorkspaceToCloud({
+              strategy,
+              workspace: teamPrepWorkspace,
+              tacticalHistory,
+              savedCompositions,
+              autonomousOfflineMode: offlineMode,
+            });
+            applyCloudBundle(bundle);
+            setMigrationState(null);
+          }}
+        />
+      )}
 
       <style>{`
         .no-scrollbar::-webkit-scrollbar { display: none; }

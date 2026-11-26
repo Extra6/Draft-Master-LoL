@@ -9,11 +9,14 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { IntegrationCapabilities } from '../src/teamPrep/types';
+import { isEmailDeliveryConfigured } from './auth/email';
+import { getDatabaseConfigurationState } from './db/client';
 import { createRiotService, RiotApiError } from './riotService';
 
 export type RiotServiceInstance = ReturnType<typeof createRiotService>;
 
 export type HttpLikeRequest = IncomingMessage & {
+  originalUrl?: string;
   body?: unknown;
   query?: Record<string, unknown>;
 };
@@ -32,11 +35,31 @@ export function getSharedRiotService(): RiotServiceInstance {
 export function getCapabilitiesPayload(
   riotService: Pick<RiotServiceInstance, 'isConfigured'> = getSharedRiotService()
 ): IntegrationCapabilities {
+  const dbState = getDatabaseConfigurationState();
+  const googleOAuthConfigured = Boolean(
+    (process.env.GOOGLE_CLIENT_ID || '').trim() &&
+      (process.env.GOOGLE_CLIENT_SECRET || '').trim()
+  );
+  const riotRsoConfigured = Boolean(
+    (process.env.RIOT_RSO_CLIENT_ID || '').trim() &&
+      (process.env.RIOT_RSO_CLIENT_SECRET || '').trim()
+  );
+  const workspaceStorageMode =
+    dbState.mode === 'POSTGRESQL'
+      ? 'CLOUD_POSTGRES'
+      : dbState.mode === 'LOCAL_SQLITE'
+        ? 'LOCAL_SERVER_SQLITE'
+        : 'LOCAL_BROWSER_STORAGE';
+
   return {
-    googleOAuthConfigured: false,
+    googleOAuthConfigured,
     riotApiConfigured: riotService.isConfigured(),
+    riotRsoConfigured,
+    databaseConfigured: dbState.configured,
+    databaseMode: dbState.mode,
+    emailDeliveryConfigured: isEmailDeliveryConfigured(),
     roflBinaryParserConfigured: false,
-    workspaceStorageMode: 'LOCAL_BROWSER_STORAGE',
+    workspaceStorageMode,
   };
 }
 

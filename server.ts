@@ -9,6 +9,8 @@ import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import { exec } from "child_process";
 import rateLimit from "express-rate-limit";
+import { dispatchAuthRequest } from "./server/auth/http";
+import { getDatabaseConfigurationState } from "./server/db/client";
 import { dispatchGeminiRequest } from "./server/geminiHttp";
 import { dispatchLolRequest } from "./server/lolHttp";
 import {
@@ -16,6 +18,7 @@ import {
   dispatchRiotApiRequest,
   getSharedRiotService,
 } from "./server/riotHttp";
+import { dispatchWorkspaceRequest } from "./server/workspace/http";
 
 dotenv.config();
 
@@ -26,7 +29,8 @@ async function startServer() {
 
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-  // Reduced request body limit from 5mb to 500kb to mitigate DoS
+  // Workspace payloads with match logs can reach 2MB; keep 500kb cap on other routes
+  app.use(["/api/workspace", "/api/user"], express.json({ limit: "2mb" }));
   app.use(express.json({ limit: "500kb" }));
 
   // Rate limiters for AI endpoints
@@ -75,6 +79,14 @@ async function startServer() {
     res.json(getCapabilitiesPayload(riotService));
   });
 
+  // Auth, accounts, OAuth/RSO & user-scoped workspace persistence (shared HTTP layer with Vercel)
+  app.use("/api/auth", (req, res) => {
+    void dispatchAuthRequest(req, res);
+  });
+  app.use(["/api/workspace", "/api/user"], (req, res) => {
+    void dispatchWorkspaceRequest(req, res);
+  });
+
   // Official Riot Games API endpoints (server-side RIOT_API_KEY only). Misma capa HTTP que la función serverless api/riot.
   app.use("/api/riot", (req, res) => {
     void dispatchRiotApiRequest(req, res, riotService);
@@ -114,6 +126,7 @@ async function startServer() {
     console.log(`Server running on http://localhost:${PORT}`);
     console.log(`Environment GEMINI_API_KEY presence: ${!!process.env.GEMINI_API_KEY}`);
     console.log(`Environment RIOT_API_KEY presence: ${riotService.isConfigured()}`);
+    console.log(`Database mode: ${getDatabaseConfigurationState().mode}`);
     
     // Automatically open browser on standalone execution
     if ((process as any).pkg) {

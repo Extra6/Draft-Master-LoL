@@ -76,6 +76,9 @@ export interface RiotAccountRef {
   syncNote?: string;
   /** La resolución pública de un Riot ID a PUUID nunca demuestra propiedad de la cuenta. */
   ownershipVerified?: boolean;
+  verificationMethod?: 'RIOT_RSO' | 'PUBLIC_PUUID_LINK' | null;
+  verifiedAt?: string | null;
+  claimedByUserId?: string | null;
   summonerLevel?: number | null;
   profileIconId?: number | null;
   rankedSolo?: RiotRankedEntry | null;
@@ -385,11 +388,56 @@ export interface TeamPrepWorkspaceState {
   calendar: CalendarEvent[];
 }
 
+export type AuthProviderKind = 'password' | 'google' | 'riot_rso';
+
+export interface AuthProviderLink {
+  provider: AuthProviderKind;
+  providerSubject: string;
+  providerEmail?: string | null;
+  providerDisplay?: string | null;
+  linkedAt: string;
+}
+
+export interface ClaimedRiotAccount {
+  puuid: string;
+  gameName: string;
+  tagLine: string;
+  region: RiotRegion;
+  ownershipVerified: boolean;
+  verificationMethod: 'RIOT_RSO' | 'MANUAL_LINK_UNVERIFIED';
+  verifiedAt?: string | null;
+  updatedAt: string;
+}
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  email: string;
+  emailVerified: boolean;
+  displayName: string;
+  avatarUrl?: string | null;
+  preferredRole?: Role | null;
+  hasPassword: boolean;
+  providers: AuthProviderLink[];
+  claimedRiotAccounts: ClaimedRiotAccount[];
+  settings: {
+    preferredRoles: Role[];
+    comfortChampions: string[];
+    autoBanChampions: string[];
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface IntegrationCapabilities {
   googleOAuthConfigured: boolean;
   riotApiConfigured: boolean;
+  riotRsoConfigured: boolean;
+  databaseConfigured: boolean;
+  databaseMode: 'POSTGRESQL' | 'LOCAL_SQLITE' | 'UNCONFIGURED';
+  emailDeliveryConfigured: boolean;
   roflBinaryParserConfigured: boolean;
-  workspaceStorageMode: 'LOCAL_BROWSER_STORAGE';
+  workspaceStorageMode: 'CLOUD_POSTGRES' | 'LOCAL_SERVER_SQLITE' | 'LOCAL_BROWSER_STORAGE';
 }
 
 export type AppSection =

@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-const FUNCTIONS = ['capabilities', 'riot', 'gemini', 'lol'];
+const FUNCTIONS = ['capabilities', 'riot', 'gemini', 'lol', 'auth', 'workspace'];
 const check = process.argv.includes('--check');
 mkdirSync('api', { recursive: true });
 let stale = 0;

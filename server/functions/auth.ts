@@ -7,8 +7,8 @@
  */
 
 import type { ServerResponse } from 'node:http';
-import { dispatchAuthRequest } from '../server/auth/http';
-import type { HttpLikeRequest } from '../server/riotHttp';
+import { dispatchAuthRequest } from '../auth/http';
+import type { HttpLikeRequest } from '../riotHttp';
 
 export default async function handler(req: HttpLikeRequest, res: ServerResponse): Promise<void> {
   await dispatchAuthRequest(req, res);
