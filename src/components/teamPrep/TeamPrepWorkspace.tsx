@@ -26,6 +26,7 @@ import ChampionPoolsView from './ChampionPoolsView';
 import DraftPrepView from './DraftPrepView';
 import MatchHistoryView from './MatchHistoryView';
 import RosterView from './RosterView';
+import { useAutoRiotSync } from '../../teamPrep/useAutoRiotSync';
 import StatsView from './StatsView';
 import TeamManagementView from './TeamManagementView';
 
@@ -90,6 +91,7 @@ export default function TeamPrepWorkspace({
   const [capabilities, setCapabilities] = useState<IntegrationCapabilities>(() =>
     getIntegrationCapabilities()
   );
+  useAutoRiotSync(workspace, onUpdateWorkspace, capabilities.riotApiConfigured);
   const meta = SECTION_META[activeSection];
 
   useEffect(() => {

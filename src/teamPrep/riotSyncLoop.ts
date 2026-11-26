@@ -28,7 +28,7 @@ export async function syncRiotUntilComplete(
   opts: SyncLoopOptions
 ): Promise<{ player: RosterPlayer; rounds: number; completed: boolean; stoppedReason: string | null }> {
   const sleep = opts.sleep ?? defaultSleep;
-  const maxRounds = opts.maxRounds ?? 12;
+  const maxRounds = opts.maxRounds ?? 60;
   let player = initial;
   let rounds = 0;
   let retries = 0;
@@ -61,12 +61,13 @@ export async function syncRiotUntilComplete(
         stoppedReason = 'La sincronización no trajo partidas nuevas.';
         break;
       }
-      if (backlog <= 0 && result.moreHistoryPossible && rounds >= 4) break; // exploración abierta: acotada
-      await sleep(opts.interRoundDelayMs ?? 3000);
+      await sleep(opts.interRoundDelayMs ?? 400);
     } catch (err) {
-      if (isRateLimit(err) && retries < 2) {
+      if (isRateLimit(err) && retries < 6) {
         retries++;
-        const wait = opts.rateLimitWaitMs ?? 65_000;
+        // El servidor informa "Reintentá en Ns": se respeta (con margen); si no, la ventana de 2 min de Riot.
+        const hinted = Number(String((err as Error)?.message || '').match(/(\d{1,3})\s*s\b/)?.[1]);
+        const wait = opts.rateLimitWaitMs ?? (Number.isFinite(hinted) && hinted > 0 ? Math.min(130, hinted + 2) * 1000 : 65_000);
         opts.onProgress?.({
           round: rounds,
           player,

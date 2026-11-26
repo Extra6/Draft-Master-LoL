@@ -2065,7 +2065,7 @@ var ID_QUERIES = [
   { group: "CLASH", params: { queue: 700 } }
 ];
 var ID_PAGE_SIZE = 100;
-var ID_MAX_PAGES = 3;
+var ID_MAX_PAGES = 12;
 var DEFAULT_NEW_MATCH_BUDGET = 40;
 var MAX_NEW_MATCH_BUDGET = 60;
 var MAX_KNOWN_IDS = 1e3;
@@ -2650,155 +2650,7 @@ function createRiotService(opts = {}) {
   };
 }
 
-// server/opggService.ts
-var OpggError = class extends Error {
-  constructor(code, message, status = 502) {
-    super(message);
-    this.code = code;
-    this.status = status;
-  }
-};
-var REGION_SLUG = {
-  LA2: "las",
-  LA1: "lan",
-  NA1: "na",
-  BR1: "br",
-  EUW1: "euw",
-  EUN1: "eune",
-  KR: "kr",
-  JP1: "jp",
-  TR1: "tr",
-  RU: "ru",
-  OC1: "oce",
-  ME1: "me",
-  SG2: "sg",
-  TW2: "tw",
-  VN2: "vn",
-  PH2: "ph",
-  TH2: "th"
-};
-var KNOWN_SLUGS = new Set(Object.values(REGION_SLUG));
-function opggRegionSlug(region) {
-  const r = String(region || "").trim();
-  if (KNOWN_SLUGS.has(r.toLowerCase())) return r.toLowerCase();
-  return REGION_SLUG[r.toUpperCase()] || null;
-}
-function buildOpggProfileUrl(region, gameName, tagLine) {
-  const slug = opggRegionSlug(region);
-  if (!slug) throw new OpggError("BAD_REGION", `Regi\xF3n no soportada para op.gg: ${region}`, 400);
-  const name = String(gameName || "").trim();
-  const tag = String(tagLine || "").trim().replace(/^#/, "");
-  if (!name || !tag || name.length > 32 || tag.length > 10 || /[\/\\?#]/.test(name + tag)) {
-    throw new OpggError("BAD_RIOT_ID", "Riot ID inv\xE1lido (GameName#TAG).", 400);
-  }
-  return `https://op.gg/es/lol/summoners/${slug}/${encodeURIComponent(name)}-${encodeURIComponent(tag)}`;
-}
-var decodeEntities = (s) => s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
-function extractMetaDescription(html) {
-  const tags = html.match(/<meta\b[^>]*>/gi) || [];
-  for (const t of tags) {
-    if (/(?:name|property)\s*=\s*["'](?:og:)?description["']/i.test(t)) {
-      const m = t.match(/content\s*=\s*"([^"]*)"/i) || t.match(/content\s*=\s*'([^']*)'/i);
-      if (m) return decodeEntities(m[1]).trim();
-    }
-  }
-  return null;
-}
-var WL = /(\d+)\s*(?:Victorias?|Wins?|W)\b\s*(\d+)\s*(?:Derrotas?|Loss(?:es)?|L)\b/i;
-function parseOpggMetaDescription(desc) {
-  const parts = desc.split(/\s\/\s/).map((p) => p.trim()).filter(Boolean);
-  if (parts.length === 0) throw new OpggError("PARSE", "La descripci\xF3n de op.gg est\xE1 vac\xEDa.");
-  const displayName = parts[0];
-  let rank = null;
-  const champions = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const part of parts.slice(1)) {
-    const champ = part.match(/^(.+?)\s+-\s+(.*)$/);
-    if (champ) {
-      const wl2 = champ[2].match(WL);
-      if (wl2) {
-        const wins = Number(wl2[1]);
-        const losses = Number(wl2[2]);
-        const name = champ[1].trim();
-        if (wins + losses > 0 && !seen.has(name.toLowerCase())) {
-          seen.add(name.toLowerCase());
-          champions.push({ championName: name, games: wins + losses, wins, losses });
-        }
-      }
-      continue;
-    }
-    const lp = part.match(/^(.*?)\s+(\d+)\s*LP\b/i);
-    if (lp && !rank) {
-      rank = { label: lp[1].trim(), lp: Number(lp[2]), wins: null, losses: null };
-      continue;
-    }
-    const wl = part.match(WL);
-    if (wl && rank && rank.wins === null) {
-      rank.wins = Number(wl[1]);
-      rank.losses = Number(wl[2]);
-    }
-  }
-  return { displayName, rank, champions };
-}
-function createOpggService(opts = {}) {
-  const fetchFn = opts.fetchFn ?? ((url, init) => fetch(url, init));
-  const now = opts.nowFn ?? Date.now;
-  const timeoutMs = opts.timeoutMs ?? 12e3;
-  const ttl = opts.cacheTtlMs ?? 5 * 6e4;
-  const cache = /* @__PURE__ */ new Map();
-  async function getProfile(p) {
-    const url = buildOpggProfileUrl(p.region, p.gameName, p.tagLine);
-    const hit = cache.get(url);
-    if (hit && !p.forceRefresh && now() - hit.at < ttl) return hit.value;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-    let status = 0;
-    let html = "";
-    try {
-      const res = await fetchFn(url, {
-        signal: ctrl.signal,
-        headers: {
-          "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-          accept: "text/html,application/xhtml+xml",
-          "accept-language": "es-AR,es;q=0.9,en;q=0.5"
-        }
-      });
-      status = res.status;
-      html = await res.text();
-    } catch (e) {
-      throw new OpggError("UNREACHABLE", e?.name === "AbortError" ? "op.gg no respondi\xF3 a tiempo." : "No se pudo conectar con op.gg.", 502);
-    } finally {
-      clearTimeout(timer);
-    }
-    if (status === 404) throw new OpggError("NOT_FOUND", "op.gg no encontr\xF3 ese Riot ID en esa regi\xF3n.", 404);
-    if (status === 403 || status === 429 || status === 503) {
-      throw new OpggError("BLOCKED", `op.gg rechaz\xF3 la consulta del servidor (HTTP ${status}). Prob\xE1 m\xE1s tarde o peg\xE1 la tabla manualmente.`, 502);
-    }
-    if (status < 200 || status >= 300) throw new OpggError("UPSTREAM", `op.gg respondi\xF3 HTTP ${status}.`, 502);
-    const desc = extractMetaDescription(html);
-    if (!desc || !desc.includes("#")) {
-      throw new OpggError("PARSE", "No se pudo leer el perfil de op.gg (formato cambiado o perfil sin datos).", 502);
-    }
-    const parsed = parseOpggMetaDescription(desc);
-    const notes = [];
-    if (parsed.champions.length === 0) notes.push("op.gg no public\xF3 campeones para este perfil.");
-    notes.push("op.gg publica en su resumen solo los campeones m\xE1s jugados de clasificatoria; no es el historial completo.");
-    const value = {
-      source: "OPGG",
-      profileUrl: url,
-      fetchedAt: new Date(now()).toISOString(),
-      ...parsed,
-      notes
-    };
-    cache.set(url, { at: now(), value });
-    return value;
-  }
-  return { getProfile };
-}
-
 // server/riotHttp.ts
-var sharedOpgg = null;
-var getSharedOpgg = () => sharedOpgg ??= createOpggService();
 var MAX_RIOT_BODY_BYTES = 500 * 1024;
 var sharedRiotService = null;
 function getSharedRiotService() {
@@ -2997,30 +2849,6 @@ async function dispatchRiotApiRequest(req, res, riotService = getSharedRiotServi
         forceRefresh: Boolean(body.forceRefresh)
       });
       sendJson(res, 200, result);
-      return;
-    }
-    if (segments.length === 1 && segments[0] === "opgg-profile") {
-      if (method !== "POST") {
-        res.setHeader("Allow", "POST");
-        sendJson(res, 405, { code: "METHOD_NOT_ALLOWED", error: "M\xE9todo no permitido. Us\xE1 POST." });
-        return;
-      }
-      const body = await readJsonBody(req);
-      try {
-        const result = await getSharedOpgg().getProfile({
-          region: String(body.region || ""),
-          gameName: String(body.gameName || ""),
-          tagLine: String(body.tagLine || ""),
-          forceRefresh: Boolean(body.forceRefresh)
-        });
-        sendJson(res, 200, result);
-      } catch (e) {
-        if (e instanceof OpggError) {
-          sendJson(res, e.status, { code: e.code, error: e.message });
-          return;
-        }
-        throw e;
-      }
       return;
     }
     if (segments.length === 1 && segments[0] === "sync-player") {

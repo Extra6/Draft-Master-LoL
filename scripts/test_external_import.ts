@@ -39,5 +39,14 @@ assert(prof.gamesCount === 10, 'No duplica: usa el mayor entre Riot (5) y extern
 const mk = applied.pool.find((e) => e.championId === 'MonkeyKing')!;
 const pm = evaluatePlayerChampionProfile({ championId: 'MonkeyKing', role: 'SUPPORT', player: applied, entry: mk, localStats: null, totalPoolGames: 30, nowMs: Date.parse(now) });
 assert(pm.evidenceQuality !== 'VERIFIED_HIGH', 'Fuente externa no se presenta como evidencia verificada por Riot');
+import { opggProfileUrl, opggMultisearchUrl } from '../src/teamPrep/opggLinks';
+assert(opggProfileUrl('LA2', 'Zeet66', 'LAS') === 'https://op.gg/es/lol/summoners/las/Zeet66-LAS', 'Enlace de perfil op.gg se arma con región + nombre + tag');
+assert(opggProfileUrl('LA2', 'Äware', 'LAS')?.endsWith('/las/%C3%84ware-LAS') === true, 'Enlace codifica caracteres especiales');
+assert(
+  opggMultisearchUrl('LA2', [{ gameName: 'Zeet66', tagLine: 'LAS' }, { gameName: 'Äware', tagLine: 'LAS' }]) ===
+    'https://op.gg/es/lol/multisearch/las?summoners=Zeet66%23LAS%2C%2C%C3%84ware%23LAS',
+  'Multisearch del equipo coincide con el formato de op.gg'
+);
+assert(opggProfileUrl('XX', 'a', 'b') === null, 'Región desconocida no genera enlace');
 console.log(failed ? `\n${failed} fallaron` : '\nTodas las pruebas de importación externa pasaron');
 process.exit(failed ? 1 : 0);

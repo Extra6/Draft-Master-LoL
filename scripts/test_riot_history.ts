@@ -115,6 +115,37 @@ async function main() {
   assert(new Set(log.map((m) => m.matchId)).size === log.length, 'El loop no duplica partidas entre rondas');
   assert(res.rounds <= 12, 'El loop está acotado por maxRounds');
 }
+
+// --- Auto-sync: cuándo hace falta y espera ante 429 ---
+{
+  const { playerNeedsRiotSync } = await import('../src/teamPrep/useAutoRiotSync');
+  const { syncRiotUntilComplete } = await import('../src/teamPrep/riotSyncLoop');
+  const t = createBlankTeamProfile({ name: 'A', tag: 'A', sideType: 'OWN' });
+  const pl: any = { ...t.roster[0], riotAccount: { gameName: 'Yo', tagLine: 'LAS', region: 'LA2', puuid, status: 'LINKED', lastSyncedAt: new Date(NOW).toISOString(), backlogRemaining: 0, moreHistoryPossible: false } };
+  assert(!playerNeedsRiotSync(pl, NOW + 3600_000), 'Auto-sync: cuenta completa y reciente no se vuelve a sincronizar');
+  assert(playerNeedsRiotSync(pl, NOW + 13 * 3600_000), 'Auto-sync: cuenta vieja (>12 h) se actualiza sola');
+  assert(playerNeedsRiotSync({ ...pl, riotAccount: { ...pl.riotAccount, backlogRemaining: 30 } }, NOW), 'Auto-sync: backlog pendiente se completa solo');
+  assert(playerNeedsRiotSync({ ...pl, riotAccount: { ...pl.riotAccount, lastSyncedAt: null } }, NOW), 'Auto-sync: cuenta nunca sincronizada se sincroniza');
+  assert(!playerNeedsRiotSync({ ...pl, riotAccount: { gameName: 'Yo', tagLine: 'LAS', region: 'LA2', status: 'REGISTERED' } }, NOW), 'Auto-sync: sin PUUID no intenta');
+
+  const waits: number[] = [];
+  let n = 0;
+  const flaky = async (p: any) => {
+    n++;
+    if (n === 1) throw Object.assign(new Error('Límite de solicitudes de Riot API alcanzado (HTTP 429). Reintentá en 7s.'), { status: 429 });
+    return svc.syncPlayer(p);
+  };
+  const svc2 = createRiotService({ apiKey: 'RGAPI-rl', nowFn: () => NOW, sleepFn: async () => {}, fetchFn });
+  const base2 = createBlankTeamProfile({ name: 'B', tag: 'B', sideType: 'OWN' }).roster[2];
+  const r2 = await syncRiotUntilComplete(base2, {
+    gameName: 'Yo', tagLine: 'LAS', region: 'LA2' as any, interRoundDelayMs: 0,
+    sleep: async (ms) => { waits.push(ms); },
+    sync: (p) => (n++ === 0 ? Promise.reject(new Error('Límite de solicitudes de Riot API alcanzado (HTTP 429). Reintentá en 7s.')) : (svc2.syncPlayer(p as any) as any)),
+  });
+  assert(waits[0] === 9000, 'Loop espera lo que indica Riot (7s + margen) ante 429 y continúa');
+  assert((r2.player.riotAccount?.matchLog?.length || 0) > 60, 'Tras el 429 el loop sigue y completa el historial');
+  void flaky;
+}
 process.exit(failed ? 1 : 0);
 }
 main();

@@ -23,8 +23,8 @@ import {
 } from 'lucide-react';
 import { Champion, Role } from '../../types';
 import { getChampIconUrl, handleChampIconError } from '../../services/lolService';
-import { syncRiotPlayer, fetchOpggProfile } from '../../services/riotClient';
-import { applyOpggProfileToPlayer, describeOpggRank } from '../../teamPrep/opggImport';
+import { syncRiotPlayer } from '../../services/riotClient';
+import { opggProfileUrl } from '../../teamPrep/opggLinks';
 import { buildSyncKnowledge } from '../../teamPrep/riotLog';
 import { syncRiotUntilComplete } from '../../teamPrep/riotSyncLoop';
 import { parseExternalChampionStats, applyExternalStatsToPlayer } from '../../teamPrep/externalImport';
@@ -204,39 +204,6 @@ export default function ChampionPoolsView({
   const [externalText, setExternalText] = useState('');
   const [externalLabel, setExternalLabel] = useState('op.gg');
   const [externalNotice, setExternalNotice] = useState<string | null>(null);
-
-  const handleOpggFetch = async () => {
-    if (!selectedTeam || !selectedPlayer) return;
-    const acc = selectedPlayer.riotAccount;
-    if (!acc?.gameName || !acc.tagLine) {
-      setExternalNotice('Cargá el Riot ID (Nombre#Tag) del jugador en Roster para consultar op.gg.');
-      return;
-    }
-    const targetTeamId = selectedTeam.id;
-    const targetPlayerId = selectedPlayer.id;
-    setExternalNotice('Consultando op.gg…');
-    try {
-      const profile = await fetchOpggProfile({ gameName: acc.gameName, tagLine: acc.tagLine, region: acc.region || selectedTeam.region });
-      const nowIso = new Date().toISOString();
-      const refs = champions.map((c) => ({ id: c.id, name: c.name }));
-      const out = applyOpggProfileToPlayer(selectedPlayer, profile, refs, nowIso);
-      onUpdateWorkspace((prev) => ({
-        ...prev,
-        teams: prev.teams.map((t) =>
-          t.id === targetTeamId
-            ? { ...t, updatedAt: nowIso, roster: t.roster.map((p) => (p.id === targetPlayerId ? applyOpggProfileToPlayer(p, profile, refs, nowIso).player : p)) }
-            : t
-        ),
-      }));
-      setExternalNotice(
-        `op.gg: ${describeOpggRank(profile)} · ${out.imported} campeones importados.` +
-          (out.unknown.length ? `\nNo reconocidos: ${out.unknown.join(', ')}` : '') +
-          `\n${profile.notes.join(' ')}`
-      );
-    } catch (e: any) {
-      setExternalNotice(e?.message || 'No se pudo consultar op.gg.');
-    }
-  };
 
   const handleExternalImport = () => {
     if (!selectedTeam || !selectedPlayer) return;
@@ -787,16 +754,19 @@ export default function ChampionPoolsView({
                   Importar estadísticas de otra fuente (op.gg, u.gg, etc.)
                 </summary>
                 <div className="p-2 space-y-2">
-                  <button
-                    type="button"
-                    data-testid="opgg-fetch-btn"
-                    onClick={handleOpggFetch}
-                    className="px-3 py-1 rounded border border-sky-400/40 text-sky-300 hover:bg-sky-500/10 cursor-pointer"
-                  >
-                    Traer de op.gg (automático con Riot ID + región)
-                  </button>
+                  {selectedPlayer.riotAccount?.gameName && selectedPlayer.riotAccount?.tagLine && (
+                    <a
+                      data-testid="opgg-fetch-btn"
+                      href={opggProfileUrl(selectedPlayer.riotAccount.region || selectedTeam.region, selectedPlayer.riotAccount.gameName, selectedPlayer.riotAccount.tagLine) || '#'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block px-3 py-1 rounded border border-sky-400/40 text-sky-300 hover:bg-sky-500/10 cursor-pointer"
+                    >
+                      Abrir perfil en op.gg ↗
+                    </a>
+                  )}
                   <p className="text-lo-silver">
-                    O pegá la tabla de campeones (una fila por campeón, por ejemplo «Ziggs 8 5W 3L» o «Ziggs, 8, 5, 3»).
+                    Pegá la tabla de campeones (una fila por campeón, por ejemplo «Ziggs 8 5W 3L» o «Ziggs, 8, 5, 3»).
                     Se marca como dato no verificado y no se suma a lo de Riot: se usa el mayor de ambos.
                   </p>
                   <input

@@ -2090,7 +2090,7 @@ var ID_QUERIES = [
   { group: "CLASH", params: { queue: 700 } }
 ];
 var ID_PAGE_SIZE = 100;
-var ID_MAX_PAGES = 3;
+var ID_MAX_PAGES = 12;
 var DEFAULT_NEW_MATCH_BUDGET = 40;
 var MAX_NEW_MATCH_BUDGET = 60;
 var MAX_KNOWN_IDS = 1e3;
@@ -2674,28 +2674,6 @@ function createRiotService(opts = {}) {
     syncPlayer
   };
 }
-
-// server/opggService.ts
-var REGION_SLUG = {
-  LA2: "las",
-  LA1: "lan",
-  NA1: "na",
-  BR1: "br",
-  EUW1: "euw",
-  EUN1: "eune",
-  KR: "kr",
-  JP1: "jp",
-  TR1: "tr",
-  RU: "ru",
-  OC1: "oce",
-  ME1: "me",
-  SG2: "sg",
-  TW2: "tw",
-  VN2: "vn",
-  PH2: "ph",
-  TH2: "th"
-};
-var KNOWN_SLUGS = new Set(Object.values(REGION_SLUG));
 
 // server/riotHttp.ts
 var MAX_RIOT_BODY_BYTES = 500 * 1024;

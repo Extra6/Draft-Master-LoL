@@ -24,8 +24,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Champion, Role } from '../../types';
-import { fetchOpggProfile } from '../../services/riotClient';
-import { applyOpggProfileToPlayer, describeOpggRank } from '../../teamPrep/opggImport';
+import { opggRegionSlug } from '../../teamPrep/opggLinks';
 import { resolveRiotAccount, syncRiotPlayer } from '../../services/riotClient';
 import { syncRiotUntilComplete } from '../../teamPrep/riotSyncLoop';
 import { buildSyncKnowledge, QUEUE_GROUPS, QUEUE_GROUP_LABEL, summarizeLogByQueue } from '../../teamPrep/riotLog';
@@ -76,8 +75,6 @@ export default function RosterView({
   onOpenPoolsForPlayer,
   champions = [],
 }: RosterViewProps) {
-  const [opggBusy, setOpggBusy] = useState(false);
-  const [opggNotice, setOpggNotice] = useState<string | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState<string>(
     workspace.activeOwnTeamId || workspace.teams[0]?.id || ''
   );
@@ -301,21 +298,40 @@ export default function RosterView({
     }));
 
     try {
-      const syncResult = await syncRiotPlayer({
+      const loop = await syncRiotUntilComplete(player, {
         gameName: parsed?.gameName,
         tagLine: parsed?.tagLine,
-        puuid: parsed ? undefined : player.riotAccount?.puuid || undefined,
         region,
-        ...buildSyncKnowledge(player.riotAccount),
-        forceRefresh: true,
+        sync: (params) => syncRiotPlayer(params as any),
+        onProgress: ({ player: merged, backlogRemaining, waitingMs }) => {
+          updatePlayerById(team.id, player.id, () => ({
+            ...merged,
+            riotAccount: merged.riotAccount
+              ? {
+                  ...merged.riotAccount,
+                  syncState: 'SYNCING',
+                  syncNote: waitingMs
+                    ? `Límite de Riot alcanzado: esperando ${Math.round(waitingMs / 1000)}s para continuar…`
+                    : `Descargando historial… ${backlogRemaining} partidas pendientes`,
+                }
+              : null,
+          }));
+        },
       });
-
       setRiotDraftInputs((prev) => {
         const next = { ...prev };
         delete next[player.id];
         return next;
       });
-      updatePlayerById(team.id, player.id, (p) => mergeRiotSyncIntoPlayer(p, syncResult));
+      updatePlayerById(team.id, player.id, () => ({
+        ...loop.player,
+        riotAccount: loop.player.riotAccount
+          ? {
+              ...loop.player.riotAccount,
+              syncNote: loop.stoppedReason || (loop.completed ? 'Historial completo.' : loop.player.riotAccount.syncNote),
+            }
+          : null,
+      }));
     } catch (err: any) {
       const msg = err?.message || 'Error al sincronizar datos desde Riot API.';
       updatePlayerById(team.id, player.id, (p) => ({
@@ -333,44 +349,24 @@ export default function RosterView({
     }
   };
 
-  /** Trae op.gg de uno o varios jugadores con Riot ID cargado (sin API key de Riot). */
-  const handleOpggImport = async (targets: RosterPlayer[]) => {
-    if (!team || opggBusy) return;
-    const teamId = team.id;
-    setOpggBusy(true);
-    setOpggNotice(null);
-    const lines: string[] = [];
-    const refs = champions.map((c) => ({ id: c.id, name: c.name }));
-    try {
-      for (const pl of targets) {
-        const raw = getPlayerRiotInputValue(pl);
-        const parsed = parseRiotInput(raw);
-        const label = pl.displayName || raw || 'Jugador';
-        if (!parsed) {
-          lines.push(`${label}: falta Riot ID (Nombre#Tag).`);
-          continue;
-        }
-        try {
-          const profile = await fetchOpggProfile({
-            gameName: parsed.gameName,
-            tagLine: parsed.tagLine,
-            region: pl.riotAccount?.region || team.region,
-          });
-          const nowIso = new Date().toISOString();
-          const out = applyOpggProfileToPlayer(pl, profile, refs, nowIso);
-          updatePlayerById(teamId, pl.id, (p) => applyOpggProfileToPlayer(p, profile, refs, nowIso).player);
-          lines.push(
-            `${label}: ${describeOpggRank(profile)} · ${out.imported} campeones importados` +
-              (out.unknown.length ? ` (no reconocidos: ${out.unknown.join(', ')})` : '')
-          );
-        } catch (e: any) {
-          lines.push(`${label}: ${e?.message || 'error al consultar op.gg'}`);
-        }
-      }
-    } finally {
-      setOpggBusy(false);
-      setOpggNotice(lines.join('\n'));
-    }
+  /** op.gg ya no se importa automáticamente (solo publica unos pocos campeones): se abre el perfil / multisearch. */
+  const opggRegionOf = (pl: RosterPlayer) => opggRegionSlug(pl.riotAccount?.region || team?.region || 'LA2');
+  const opggProfileUrlOf = (pl: RosterPlayer): string | null => {
+    const parsed = parseRiotInput(getPlayerRiotInputValue(pl));
+    const slug = opggRegionOf(pl);
+    if (!parsed || !slug) return null;
+    return `https://op.gg/es/lol/summoners/${slug}/${encodeURIComponent(parsed.gameName)}-${encodeURIComponent(parsed.tagLine)}`;
+  };
+  const opggTeamUrl = (): string | null => {
+    if (!team) return null;
+    const entries = team.roster
+      .map((pl) => ({ pl, parsed: parseRiotInput(getPlayerRiotInputValue(pl)) }))
+      .filter((x) => x.parsed);
+    if (!entries.length) return null;
+    const slug = opggRegionOf(entries[0].pl);
+    if (!slug) return null;
+    const q = entries.map((x) => encodeURIComponent(`${x.parsed!.gameName}#${x.parsed!.tagLine}`)).join('%2C%2C');
+    return `https://op.gg/es/lol/multisearch/${slug}?summoners=${q}`;
   };
 
   const handleAddSub = (e: React.FormEvent) => {
@@ -464,26 +460,23 @@ export default function RosterView({
             Alineación y cuentas Riot
           </h3>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="opgg-team-btn"
-              disabled={opggBusy}
-              onClick={() => handleOpggImport(team.roster.filter((p) => getPlayerRiotInputValue(p).includes('#')))}
-              className="px-2.5 py-1 rounded border border-sky-400/40 text-[11px] text-sky-300 hover:bg-sky-500/10 disabled:opacity-40 cursor-pointer"
-              title="Trae rango, récord y campeones más jugados desde op.gg de todos los jugadores con Riot ID (no requiere API key de Riot)"
-            >
-              {opggBusy ? 'Consultando op.gg…' : 'Traer equipo de op.gg'}
-            </button>
+            {opggTeamUrl() && (
+              <a
+                data-testid="opgg-team-btn"
+                href={opggTeamUrl()!}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1 rounded border border-sky-400/40 text-[11px] text-sky-300 hover:bg-sky-500/10 cursor-pointer"
+                title="Abre el multisearch de op.gg con todos los jugadores del equipo"
+              >
+                Equipo en op.gg ↗
+              </a>
+            )}
             <span className="text-[11px] font-mono text-lo-silver tabular-nums">
               {team.roster.filter((p) => p.displayName.trim()).length} jugadores cargados
             </span>
           </div>
         </div>
-        {opggNotice && (
-          <div className="px-4 py-2 border-b border-white/10 text-[11px] font-mono text-sky-200 whitespace-pre-line">
-            {opggNotice}
-          </div>
-        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
@@ -688,15 +681,17 @@ export default function RosterView({
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap align-top">
                       <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={opggBusy || !getPlayerRiotInputValue(player).includes('#')}
-                          onClick={() => handleOpggImport([player])}
-                          className="px-2 py-1 rounded border border-sky-400/35 text-[11px] text-sky-300 hover:bg-sky-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                          title="Traer datos de op.gg (solo con Riot ID; no requiere API key)"
-                        >
-                          op.gg
-                        </button>
+                        {opggProfileUrlOf(player) && (
+                          <a
+                            href={opggProfileUrlOf(player)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2 py-1 rounded border border-sky-400/35 text-[11px] text-sky-300 hover:bg-sky-500/10 cursor-pointer"
+                            title="Abrir el perfil en op.gg"
+                          >
+                            op.gg ↗
+                          </a>
+                        )}
                         <button
                           type="button"
                           disabled={Boolean(busyState) || !capabilities.riotApiConfigured}

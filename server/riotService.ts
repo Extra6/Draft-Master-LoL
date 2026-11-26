@@ -123,7 +123,7 @@ const ID_QUERIES: Array<{ group: RiotQueueGroup; params: { queue?: number; type?
 ];
 
 const ID_PAGE_SIZE = 100;
-const ID_MAX_PAGES = 3;
+const ID_MAX_PAGES = 12; // Match-V5 expone hasta ~1000 IDs por cola: se pagina hasta agotarlos
 const DEFAULT_NEW_MATCH_BUDGET = 40;
 const MAX_NEW_MATCH_BUDGET = 60;
 const MAX_KNOWN_IDS = 1000;

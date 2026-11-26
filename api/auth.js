@@ -2148,28 +2148,6 @@ var TTL_MATCH_IDS_MS = 3 * 60 * 1e3;
 var TTL_MATCH_DETAIL_MS = 24 * 60 * 60 * 1e3;
 var TTL_DDRAGON_MAP_MS = 6 * 60 * 60 * 1e3;
 
-// server/opggService.ts
-var REGION_SLUG = {
-  LA2: "las",
-  LA1: "lan",
-  NA1: "na",
-  BR1: "br",
-  EUW1: "euw",
-  EUN1: "eune",
-  KR: "kr",
-  JP1: "jp",
-  TR1: "tr",
-  RU: "ru",
-  OC1: "oce",
-  ME1: "me",
-  SG2: "sg",
-  TW2: "tw",
-  VN2: "vn",
-  PH2: "ph",
-  TH2: "th"
-};
-var KNOWN_SLUGS = new Set(Object.values(REGION_SLUG));
-
 // server/riotHttp.ts
 var MAX_RIOT_BODY_BYTES = 500 * 1024;
 function setSecurityHeaders(res) {

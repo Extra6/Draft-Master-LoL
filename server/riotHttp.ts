@@ -12,10 +12,7 @@ import { IntegrationCapabilities } from '../src/teamPrep/types';
 import { isEmailDeliveryConfigured } from './auth/email';
 import { getDatabaseConfigurationState } from './db/client';
 import { createRiotService, RiotApiError } from './riotService';
-import { createOpggService, OpggError } from './opggService';
 
-let sharedOpgg: ReturnType<typeof createOpggService> | null = null;
-const getSharedOpgg = () => (sharedOpgg ??= createOpggService());
 
 export type RiotServiceInstance = ReturnType<typeof createRiotService>;
 
@@ -306,32 +303,6 @@ export async function dispatchRiotApiRequest(
         forceRefresh: Boolean(body.forceRefresh),
       });
       sendJson(res, 200, result);
-      return;
-    }
-
-    // POST /api/riot/opgg-profile  (segunda fuente: no requiere RIOT_API_KEY)
-    if (segments.length === 1 && segments[0] === 'opgg-profile') {
-      if (method !== 'POST') {
-        res.setHeader('Allow', 'POST');
-        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Método no permitido. Usá POST.' });
-        return;
-      }
-      const body = await readJsonBody(req);
-      try {
-        const result = await getSharedOpgg().getProfile({
-          region: String(body.region || ''),
-          gameName: String(body.gameName || ''),
-          tagLine: String(body.tagLine || ''),
-          forceRefresh: Boolean(body.forceRefresh),
-        });
-        sendJson(res, 200, result);
-      } catch (e) {
-        if (e instanceof OpggError) {
-          sendJson(res, e.status, { code: e.code, error: e.message });
-          return;
-        }
-        throw e;
-      }
       return;
     }
 

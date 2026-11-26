@@ -112,28 +112,3 @@ export async function syncRiotPlayer(params: {
   });
   return parseJsonOrThrow<RiotSyncPlayerResult>(res);
 }
-
-export interface OpggProfileResult {
-  source: 'OPGG';
-  profileUrl: string;
-  fetchedAt: string;
-  displayName: string;
-  rank: { label: string; lp: number | null; wins: number | null; losses: number | null } | null;
-  champions: Array<{ championName: string; games: number; wins: number; losses: number }>;
-  notes: string[];
-}
-
-/** Segunda fuente (op.gg) vía el servidor: no requiere RIOT_API_KEY; se arma solo con región + nombre + tag. */
-export async function fetchOpggProfile(params: {
-  gameName: string;
-  tagLine: string;
-  region: RiotRegion;
-  forceRefresh?: boolean;
-}): Promise<OpggProfileResult> {
-  const res = await fetch('/api/riot/opgg-profile', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  return parseJsonOrThrow<OpggProfileResult>(res);
-}
