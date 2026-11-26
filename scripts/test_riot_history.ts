@@ -96,6 +96,25 @@ async function main() {
   assert(swapped.riotAccount!.matchLog!.length === s1.newMatches.length, 'Al cambiar de cuenta (otro PUUID) se descarta el registro de la cuenta anterior');
 
   console.log(failed ? `\n${failed} prueba(s) de historial fallaron` : '\nTodas las pruebas de historial pasaron');
-  process.exit(failed ? 1 : 0);
+  
+// --- Sincronización completa por rondas ---
+{
+  const { syncRiotUntilComplete } = await import('../src/teamPrep/riotSyncLoop');
+  const svc = createRiotService({ apiKey: 'RGAPI-loop', nowFn: () => NOW, sleepFn: async () => {}, fetchFn });
+  const team = createBlankTeamProfile({ name: 'L', tag: 'L', sideType: 'OWN' });
+  const base = team.roster[2];
+  const progress: number[] = [];
+  const res = await syncRiotUntilComplete(base, {
+    gameName: 'Yo', tagLine: 'LAS', region: 'LA2' as any,
+    interRoundDelayMs: 0, sleep: async () => {},
+    sync: (p) => svc.syncPlayer(p as any) as any,
+    onProgress: (i) => progress.push(i.backlogRemaining),
+  });
+  const log = res.player.riotAccount?.matchLog || [];
+  assert(res.rounds > 1 && log.length > 60, `El loop descarga más de una tanda (${res.rounds} rondas, ${log.length} partidas)`);
+  assert(new Set(log.map((m) => m.matchId)).size === log.length, 'El loop no duplica partidas entre rondas');
+  assert(res.rounds <= 12, 'El loop está acotado por maxRounds');
+}
+process.exit(failed ? 1 : 0);
 }
 main();

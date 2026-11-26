@@ -464,7 +464,7 @@ export function mergeRiotSyncIntoPlayer(
   // 2. Agregar automáticamente campeones con partidas reales. La maestría pura (games === 0) NO se agrega
   //    como pick activo: no equivale a práctica; queda disponible como dato de maestría de por vida.
   // Con historial corto todo cuenta; con historial largo se omiten los campeones de una sola partida (ruido).
-  const minGamesForAutoEntry = matchLog.length >= 30 ? 2 : 1;
+  const minGamesForAutoEntry = 1; // todo campeón realmente jugado entra al pool (marcado como situacional si n<5)
   const newlyDiscovered: ChampionPoolEntry[] = [];
   for (const [championId, item] of aggregated.entries()) {
     if (item.stats.games < minGamesForAutoEntry) continue;

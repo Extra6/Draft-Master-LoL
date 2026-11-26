@@ -226,9 +226,15 @@ export function evaluatePlayerChampionProfile(opts: {
   const masteryLevel = opts.mastery?.level ?? entry?.riotStats?.masteryLevel ?? null;
   const masteryLastPlay = opts.mastery?.lastPlayTime ?? entry?.riotStats?.lastPlayedAt ?? null;
 
-  const localGames = localStats?.games ?? 0;
-  const localWins = localStats?.wins ?? 0;
-  const localLosses = localStats?.losses ?? 0;
+  // Fuente externa (op.gg, etc.): no se suma a Riot (podrían ser las mismas partidas); solo aporta el excedente.
+  const ext = entry?.externalStats;
+  const extGames = Math.max(0, (ext?.games ?? 0) - riotGames);
+  const extWins = Math.max(0, (ext?.wins ?? 0) - riotWins);
+  const extLosses = Math.max(0, (ext?.losses ?? 0) - riotLosses);
+
+  const localGames = (localStats?.games ?? 0) + extGames;
+  const localWins = (localStats?.wins ?? 0) + extWins;
+  const localLosses = (localStats?.losses ?? 0) + extLosses;
 
   const gamesCount = riotGames + localGames;
   const wins = riotWins + localWins;

@@ -25,6 +25,8 @@ import { Champion, Role } from '../../types';
 import { getChampIconUrl, handleChampIconError } from '../../services/lolService';
 import { syncRiotPlayer } from '../../services/riotClient';
 import { buildSyncKnowledge } from '../../teamPrep/riotLog';
+import { syncRiotUntilComplete } from '../../teamPrep/riotSyncLoop';
+import { parseExternalChampionStats, applyExternalStatsToPlayer } from '../../teamPrep/externalImport';
 import RiotAccountSummary from './RiotAccountSummary';
 import {
   RIOT_REGIONS,
@@ -198,6 +200,43 @@ export default function ChampionPoolsView({
     }));
   };
 
+  const [externalText, setExternalText] = useState('');
+  const [externalLabel, setExternalLabel] = useState('op.gg');
+  const [externalNotice, setExternalNotice] = useState<string | null>(null);
+
+  const handleExternalImport = () => {
+    if (!selectedTeam || !selectedPlayer) return;
+    const { rows, rejected } = parseExternalChampionStats(
+      externalText,
+      champions.map((c) => ({ id: c.id, name: c.name }))
+    );
+    if (rows.length === 0) {
+      setExternalNotice(`No se reconoció ninguna fila válida.${rejected.length ? `\nNo reconocidas: ${rejected.slice(0, 5).join(' | ')}` : ''}`);
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const targetTeamId = selectedTeam.id;
+    const targetPlayerId = selectedPlayer.id;
+    onUpdateWorkspace((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) =>
+        t.id === targetTeamId
+          ? {
+              ...t,
+              updatedAt: nowIso,
+              roster: t.roster.map((p) =>
+                p.id === targetPlayerId ? applyExternalStatsToPlayer(p, rows, externalLabel.trim() || 'Externa', nowIso) : p
+              ),
+            }
+          : t
+      ),
+    }));
+    setExternalNotice(
+      `Importados ${rows.length} campeones de «${externalLabel.trim() || 'Externa'}».${rejected.length ? `\nIgnoradas ${rejected.length} fila(s) no reconocidas: ${rejected.slice(0, 3).join(' | ')}` : ''}`
+    );
+    setExternalText('');
+  };
+
   const handleSyncSelectedPlayer = async (forceRefresh = false) => {
     if (!selectedTeam || !selectedPlayer || syncingPlayerId) return;
     const acc = selectedPlayer.riotAccount;
@@ -230,41 +269,49 @@ export default function ChampionPoolsView({
     }));
 
     try {
-      const result: RiotSyncPlayerResult = await syncRiotPlayer({
-        puuid: acc.puuid || undefined,
+      const loop = await syncRiotUntilComplete(selectedPlayer, {
         gameName: acc.gameName || undefined,
         tagLine: acc.tagLine || undefined,
         region: acc.region || selectedTeam.region,
-        ...buildSyncKnowledge(selectedPlayer.riotAccount),
-        forceRefresh,
+        sync: (params) => syncRiotPlayer(params as any),
+        onProgress: ({ player: merged, backlogRemaining, waitingMs }) => {
+          setSyncNoticeByPlayer((prev) => ({
+            ...prev,
+            [targetPlayerId]: waitingMs
+              ? `Límite de Riot alcanzado: esperando ${Math.round(waitingMs / 1000)}s para continuar…`
+              : `Descargando historial… ${merged.riotAccount?.analyzedMatchesCount ?? 0} partidas (${backlogRemaining} pendientes)`,
+          }));
+          onUpdateWorkspace((prev) => ({
+            ...prev,
+            teams: prev.teams.map((t) =>
+              t.id === targetTeamId
+                ? { ...t, roster: t.roster.map((p) => (p.id === targetPlayerId ? merged : p)) }
+                : t
+            ),
+          }));
+        },
       });
-
+      const finalAcc = loop.player.riotAccount;
+      const syncedAtNow = finalAcc?.lastSyncedAt || new Date().toISOString();
       onUpdateWorkspace((prev) => ({
         ...prev,
         teams: prev.teams.map((t) =>
           t.id === targetTeamId
-            ? {
-                ...t,
-                updatedAt: result.syncedAt,
-                roster: t.roster.map((p) =>
-                  p.id === targetPlayerId ? mergeRiotSyncIntoPlayer(p, result) : p
-                ),
-              }
+            ? { ...t, updatedAt: syncedAtNow, roster: t.roster.map((p) => (p.id === targetPlayerId ? loop.player : p)) }
             : t
         ),
+      }));
+      const result = { masteryHighlights: finalAcc?.masteryHighlights || [] };
+      setSyncNoticeByPlayer((prev) => ({
+        ...prev,
+        [targetPlayerId]: `Sincronizado en ${loop.rounds} ronda(s): ${finalAcc?.analyzedMatchesCount ?? 0} partidas en el registro${
+          (finalAcc?.backlogRemaining ?? 0) > 0 ? ` (${finalAcc?.backlogRemaining}+ pendientes)` : ''
+        }. ${loop.stoppedReason || (loop.completed ? 'Historial completo.' : '')}`,
       }));
 
       setMasteryHighlightsByPlayer((prev) => ({
         ...prev,
         [targetPlayerId]: result.masteryHighlights,
-      }));
-      setSyncNoticeByPlayer((prev) => ({
-        ...prev,
-        [targetPlayerId]: `Sincronizado: ${result.analyzedMatchesCount} partidas nuevas${result.backlogRemaining > 0 ? ` (${result.backlogRemaining}+ pendientes: sincronizá de nuevo)` : ''}${
-          result.remakesSkipped > 0 ? `, ${result.remakesSkipped} remake(s) excl.` : ''
-        }${result.nonSrSkipped > 0 ? `, ${result.nonSrSkipped} no-SR excl.` : ''}${
-          result.matchesFailed ? `, ${result.matchesFailed} no descargada(s)` : ''
-        }.`,
       }));
     } catch (err: any) {
       const msg = err?.message || 'Error al sincronizar con Riot API.';
@@ -701,6 +748,39 @@ export default function ChampionPoolsView({
                 </div>
               )}
 
+              <details className="rounded border border-sky-400/20 bg-sky-500/5 text-[11px]" data-testid="external-import">
+                <summary className="px-2 py-1.5 cursor-pointer text-sky-300">
+                  Importar estadísticas de otra fuente (op.gg, u.gg, etc.)
+                </summary>
+                <div className="p-2 space-y-2">
+                  <p className="text-lo-silver">
+                    Pegá la tabla de campeones (una fila por campeón, por ejemplo «Ziggs 8 5W 3L» o «Ziggs, 8, 5, 3»).
+                    Se marca como dato no verificado y no se suma a lo de Riot: se usa el mayor de ambos.
+                  </p>
+                  <input
+                    value={externalLabel}
+                    onChange={(e) => setExternalLabel(e.target.value)}
+                    className="px-2 py-1 rounded bg-lo-deep border border-white/15 text-lo-beige w-40"
+                    placeholder="Fuente (op.gg)"
+                  />
+                  <textarea
+                    value={externalText}
+                    onChange={(e) => setExternalText(e.target.value)}
+                    rows={5}
+                    className="w-full px-2 py-1 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
+                    placeholder={'Ziggs 8 5W 3L\nMilio 12 7W 5L'}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleExternalImport}
+                    className="px-3 py-1 rounded border border-sky-400/40 text-sky-300 hover:bg-sky-500/10 cursor-pointer"
+                  >
+                    Importar
+                  </button>
+                  {externalNotice && <div className="text-lo-silver whitespace-pre-line">{externalNotice}</div>}
+                </div>
+              </details>
+
               {selectedPlayer.pool.length === 0 ? (
                 <div className="py-12 text-center space-y-2">
                   <BookOpen className="w-6 h-6 text-lo-silver/40 mx-auto" />
@@ -796,6 +876,11 @@ export default function ChampionPoolsView({
                                 )
                               ) : (
                                 <span className="text-lo-silver">Sin sync Riot</span>
+                              )}
+                              {entry.externalStats && (
+                                <div className="text-[10px] text-sky-300" title="Importado manualmente; no verificado por Riot">
+                                  {entry.externalStats.label}: {entry.externalStats.games}J · {entry.externalStats.wins}W-{entry.externalStats.losses}L
+                                </div>
                               )}
                             </td>
                             <td className="py-2 px-2 text-[11px] text-lo-silver max-w-[180px] truncate">

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { Role } from '../../types';
 import { resolveRiotAccount, syncRiotPlayer } from '../../services/riotClient';
+import { syncRiotUntilComplete } from '../../teamPrep/riotSyncLoop';
 import { buildSyncKnowledge, QUEUE_GROUPS, QUEUE_GROUP_LABEL, summarizeLogByQueue } from '../../teamPrep/riotLog';
 import { STAFF_ROLES } from '../../teamPrep/permissions';
 import {
@@ -172,21 +173,40 @@ export default function RosterView({
     }));
 
     try {
-      const syncResult = await syncRiotPlayer({
+      const loop = await syncRiotUntilComplete(player, {
         gameName: parsed?.gameName,
         tagLine: parsed?.tagLine,
-        puuid: parsed ? undefined : player.riotAccount?.puuid || undefined,
         region,
-        ...buildSyncKnowledge(player.riotAccount),
-        forceRefresh: false,
+        sync: (params) => syncRiotPlayer(params as any),
+        onProgress: ({ player: merged, backlogRemaining, waitingMs }) => {
+          updatePlayerById(team.id, player.id, () => ({
+            ...merged,
+            riotAccount: merged.riotAccount
+              ? {
+                  ...merged.riotAccount,
+                  syncState: 'SYNCING',
+                  syncNote: waitingMs
+                    ? `Límite de Riot alcanzado: esperando ${Math.round(waitingMs / 1000)}s para continuar…`
+                    : `Descargando historial… ${backlogRemaining} partidas pendientes`,
+                }
+              : null,
+          }));
+        },
       });
-
       setRiotDraftInputs((prev) => {
         const next = { ...prev };
         delete next[player.id];
         return next;
       });
-      updatePlayerById(team.id, player.id, (p) => mergeRiotSyncIntoPlayer(p, syncResult));
+      updatePlayerById(team.id, player.id, () => ({
+        ...loop.player,
+        riotAccount: loop.player.riotAccount
+          ? {
+              ...loop.player.riotAccount,
+              syncNote: loop.stoppedReason || (loop.completed ? 'Historial completo.' : loop.player.riotAccount.syncNote),
+            }
+          : null,
+      }));
     } catch (syncErr: any) {
       const status = typeof syncErr?.status === 'number' ? syncErr.status : 0;
       const shouldFallbackResolveOnly = status === 429 || status >= 500 || status === 0;

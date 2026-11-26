@@ -194,6 +194,18 @@ export interface PlayerRiotStats {
   matchIds?: string[];
 }
 
+/** Estadísticas de una fuente externa (op.gg, u.gg, etc.) pegadas por el usuario: no verificadas por Riot. */
+export interface ExternalChampionStats {
+  source: 'EXTERNAL_IMPORT';
+  /** Etiqueta libre de la fuente indicada por el usuario (p. ej. "op.gg"). */
+  label: string;
+  importedAt: string;
+  games: number;
+  wins: number;
+  losses: number;
+  kda?: string | null;
+}
+
 export interface PlayerScrimStats {
   source: 'MATCH_HISTORY';
   games: number;
@@ -213,6 +225,8 @@ export interface ChampionPoolEntry {
   updatedAt: string;
   /** Solo presente cuando exista sincronización real con Riot API. Nunca se inventa. */
   riotStats?: PlayerRiotStats | null;
+  /** Datos importados de otra fuente (no verificados). Se combinan con Riot sin duplicar (máximo por campeón). */
+  externalStats?: ExternalChampionStats | null;
 }
 
 export interface RosterPlayer {
