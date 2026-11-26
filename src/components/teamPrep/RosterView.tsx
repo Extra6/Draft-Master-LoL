@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { Role } from '../../types';
 import { resolveRiotAccount, syncRiotPlayer } from '../../services/riotClient';
+import { buildSyncKnowledge } from '../../teamPrep/riotLog';
 import { STAFF_ROLES } from '../../teamPrep/permissions';
 import {
   RIOT_REGIONS,
@@ -175,7 +176,7 @@ export default function RosterView({
         tagLine: parsed?.tagLine,
         puuid: parsed ? undefined : player.riotAccount?.puuid || undefined,
         region,
-        matchCount: 15,
+        ...buildSyncKnowledge(player.riotAccount),
         forceRefresh: false,
       });
 
@@ -278,7 +279,7 @@ export default function RosterView({
         tagLine: parsed?.tagLine,
         puuid: parsed ? undefined : player.riotAccount?.puuid || undefined,
         region,
-        matchCount: 15,
+        ...buildSyncKnowledge(player.riotAccount),
         forceRefresh: true,
       });
 

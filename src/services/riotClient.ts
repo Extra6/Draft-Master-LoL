@@ -86,7 +86,9 @@ export async function syncRiotPlayer(params: {
   tagLine?: string;
   puuid?: string;
   region: RiotRegion;
-  matchCount?: number;
+  maxNewMatches?: number;
+  knownMatchIds?: string[];
+  expectedPuuid?: string;
   forceRefresh?: boolean;
 }): Promise<RiotSyncPlayerResult> {
   const res = await fetch('/api/riot/sync-player', {

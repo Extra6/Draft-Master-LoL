@@ -24,6 +24,8 @@ import {
 import { Champion, Role } from '../../types';
 import { getChampIconUrl, handleChampIconError } from '../../services/lolService';
 import { syncRiotPlayer } from '../../services/riotClient';
+import { buildSyncKnowledge } from '../../teamPrep/riotLog';
+import RiotAccountSummary from './RiotAccountSummary';
 import {
   RIOT_REGIONS,
   ROLES_ORDER,
@@ -233,7 +235,7 @@ export default function ChampionPoolsView({
         gameName: acc.gameName || undefined,
         tagLine: acc.tagLine || undefined,
         region: acc.region || selectedTeam.region,
-        matchCount: 15,
+        ...buildSyncKnowledge(selectedPlayer.riotAccount),
         forceRefresh,
       });
 
@@ -258,7 +260,7 @@ export default function ChampionPoolsView({
       }));
       setSyncNoticeByPlayer((prev) => ({
         ...prev,
-        [targetPlayerId]: `Sincronizado: ${result.analyzedMatchesCount} partidas SR analizadas${
+        [targetPlayerId]: `Sincronizado: ${result.analyzedMatchesCount} partidas nuevas${result.backlogRemaining > 0 ? ` (${result.backlogRemaining}+ pendientes: sincronizá de nuevo)` : ''}${
           result.remakesSkipped > 0 ? `, ${result.remakesSkipped} remake(s) excl.` : ''
         }${result.nonSrSkipped > 0 ? `, ${result.nonSrSkipped} no-SR excl.` : ''}${
           result.matchesFailed ? `, ${result.matchesFailed} no descargada(s)` : ''
@@ -321,7 +323,7 @@ export default function ChampionPoolsView({
         gameName,
         tagLine,
         region,
-        matchCount: 15,
+        ...buildSyncKnowledge(selectedPlayer.riotAccount),
         forceRefresh: false,
       });
 
@@ -351,7 +353,7 @@ export default function ChampionPoolsView({
       }));
       setSyncNoticeByPlayer((prev) => ({
         ...prev,
-        [targetPlayerId]: `Cuenta vinculada y guardada: ${result.analyzedMatchesCount} partidas SR analizadas, ${result.masteryHighlights.length} maestrías top.`,
+        [targetPlayerId]: `Cuenta vinculada y guardada: ${result.analyzedMatchesCount} partidas descargadas${result.backlogRemaining > 0 ? ` (${result.backlogRemaining}+ pendientes: sincronizá de nuevo)` : ''}, ${result.totalMasteryCount} campeones con maestría.`,
       }));
     } catch (err: any) {
       setSyncNoticeByPlayer((prev) => ({
@@ -592,15 +594,7 @@ export default function ChampionPoolsView({
                       ? `${selectedPlayer.riotAccount.gameName}#${selectedPlayer.riotAccount.tagLine} (${selectedPlayer.riotAccount.region}) · Estado: ${selectedPlayer.riotAccount.status}`
                       : 'Cuenta Riot sin vincular'}
                   </div>
-                  {selectedPlayer.riotAccount?.rankedSolo && (
-                    <div className="text-[11px] font-mono text-cyan-300 mt-0.5">
-                      SoloQ: {selectedPlayer.riotAccount.rankedSolo.tier}{' '}
-                      {selectedPlayer.riotAccount.rankedSolo.rank} (
-                      {selectedPlayer.riotAccount.rankedSolo.leaguePoints} LP ·{' '}
-                      {selectedPlayer.riotAccount.rankedSolo.wins}W-
-                      {selectedPlayer.riotAccount.rankedSolo.losses}L)
-                    </div>
-                  )}
+                  <RiotAccountSummary account={selectedPlayer.riotAccount} />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -786,7 +780,7 @@ export default function ChampionPoolsView({
                                     </div>
                                   </div>
                                 ) : (
-                                  <div className="text-lo-beige">
+                                  <div className="text-lo-beige" title={rs.byQueue ? Object.entries(rs.byQueue).map(([k, v]) => `${k}: ${v.wins}W-${v.losses}L`).join(' · ') : undefined}>
                                     {rs.games}J · {rs.wins}W-{rs.losses}L
                                     {wrPct !== null ? ` (${wrPct}%${rs.games < 5 ? ' · n<5' : ''})` : ''}
                                     {(rs.kda || rs.masteryPoints) && (

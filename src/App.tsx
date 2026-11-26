@@ -147,6 +147,21 @@ const ROLES: Role[] = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
 export default function App() {
   const [champions, setChampions] = useState<Champion[]>([]);
   const [loading, setLoading] = useState(true);
+  const [masteryAware, setMasteryAware] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("draftmaster.masteryAware") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleMasteryAware = (v: boolean) => {
+    setMasteryAware(v);
+    try {
+      localStorage.setItem("draftmaster.masteryAware", v ? "1" : "0");
+    } catch {
+      /* preferencia no persistida: solo afecta esta sesión */
+    }
+  };
   const [scenario, setScenario] = useState<any>(null);
   const [draft, _rawSetDraft] = useState<DraftState | null>(null);
   const [draftHistory, setDraftHistory] = useState<DraftState[]>([]);
@@ -252,8 +267,8 @@ export default function App() {
   );
 
   const decisionTeamPrepContext = useMemo(
-    () => buildSandboxDecisionContext(teamPrepWorkspace, draft),
-    [teamPrepWorkspace, draft],
+    () => buildSandboxDecisionContext(teamPrepWorkspace, draft, undefined, { masteryAware }),
+    [teamPrepWorkspace, draft, masteryAware],
   );
 
   useEffect(() => {
@@ -4042,6 +4057,19 @@ export default function App() {
                         <span>Mapa de Sinergias</span>
                       </button>
                     </div>
+
+                    <label
+                      className="mb-2 flex items-center gap-2 text-xs text-lo-silver cursor-pointer"
+                      title="Suma un bono acotado por maestría de por vida, solo a picks que ya son competitivos (no rescata counterpicks ni malas jugadas)."
+                    >
+                      <input
+                        type="checkbox"
+                        data-testid="mastery-aware-toggle"
+                        checked={masteryAware}
+                        onChange={(e) => toggleMasteryAware(e.target.checked)}
+                      />
+                      Considerar maestría en las recomendaciones
+                    </label>
 
                     {/* Contexto discreto de Team Prep / Serie / Fearless */}
                     <SandboxPrepStrip

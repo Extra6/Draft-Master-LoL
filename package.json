@@ -18,7 +18,7 @@
     "test:decision": "tsx scripts/test_decision_engine.ts && tsx scripts/test_structural_scoring.ts && tsx scripts/test_causal_win_conditions.ts && tsx scripts/test_bot_lane_hidden.ts && tsx scripts/test_search_consistency.ts && tsx scripts/test_tactical_view.ts && tsx scripts/test_audit_integrity.ts && tsx scripts/test_pro_meta.ts",
     "benchmark:decision": "tsx scripts/benchmark_competitive_drafts.ts",
     "test:hooks": "tsx scripts/test_app_hooks.tsx",
-    "test:riot": "tsx scripts/test_riot_integration.ts && tsx scripts/test_team_prep.ts",
+    "test:riot": "tsx scripts/test_riot_integration.ts && tsx scripts/test_riot_history.ts && tsx scripts/test_team_prep.ts",
     "test": "npm run test:integrity && npm run test:interactions && npm run test:decision && npm run test:hooks && npm run test:riot && npm run test:serverless",
     "package": "npm run build && pkg dist-server/server.cjs --target node18-win-x64,node18-linux-x64 --out-path dist"
   },

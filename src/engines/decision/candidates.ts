@@ -121,7 +121,7 @@ export function generateCandidates(
     const idSet = new Set(ids.map(norm));
     if (!restrict && tp && side === tp.ownSide && tp.hasOwnData) {
       for (const prof of tp.ownTopChampionsByRole[role].slice(0, 4)) {
-        if (prof.experienceBand === 'NO_DATA' || prof.prepDelta <= 0) continue;
+        if (prof.experienceBand === 'NO_DATA' || prof.prepDelta + (tp.masteryAware ? prof.masteryDelta ?? 0 : 0) <= 0) continue;
         if (!rosterIdx.has(norm(prof.championId)) || taken.has(norm(prof.championId))) continue;
         if (!idSet.has(norm(prof.championId))) {
           ids.push(prof.championId);
@@ -144,7 +144,8 @@ export function generateCandidates(
       const flex = contextualFlexValuation(draft, side, id, role).bonus;
       const prepNudge =
         tp && side === tp.ownSide
-          ? (tp.ownRoleProfiles[role]?.[norm(id)]?.prepDelta ?? 0) * 0.65
+          ? ((tp.ownRoleProfiles[role]?.[norm(id)]?.prepDelta ?? 0) +
+              (tp.masteryAware ? tp.ownRoleProfiles[role]?.[norm(id)]?.masteryDelta ?? 0 : 0)) * 0.65
           : tp && side !== tp.ownSide
             ? (tp.rivalScoutingByRole[role]?.[norm(id)]?.weightDelta ?? 0) * 0.55
             : 0;

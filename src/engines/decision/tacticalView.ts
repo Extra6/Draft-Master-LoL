@@ -295,7 +295,7 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
       INSUFFICIENT: 'Experiencia insuficiente',
       NO_DATA: 'Sin datos del jugador',
     };
-    teamPrepNote = `Estructural ${f1(best.searchValue)}${effSuffix} · Preparación (${bandEs[best.playerPrep.band] || best.playerPrep.band}): ${best.playerPrep.reason}`;
+    teamPrepNote = `Estructural ${f1(best.searchValue)}${effSuffix} · Preparación (${bandEs[best.playerPrep.band] || best.playerPrep.band}): ${best.playerPrep.reason}${best.playerPrep.mastery ? ` · ${best.playerPrep.mastery.note}` : ''}`;
   } else if (best.rivalScoutingNote) {
     teamPrepNote = `Estructural ${f1(best.searchValue)}${effSuffix} · Scouting rival: ${best.rivalScoutingNote}`;
   }

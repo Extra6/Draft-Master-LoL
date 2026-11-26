@@ -1,0 +1,101 @@
+/**
+ * Historial incremental de Riot por cola (simulado: valida la lógica, NO prueba contra Riot real):
+ *  - Más de 15 partidas / más de 15 campeones: el historial se completa en sincronizaciones sucesivas.
+ *  - SoloQ, Flex y Normales se contabilizan por separado; el récord oficial (League-V4) no se mezcla con el registro.
+ *  - IDs ya conocidos no se vuelven a descargar; un PUUID distinto invalida los IDs conocidos.
+ *  - El presupuesto por sincronización se respeta y lo pendiente se informa.
+ */
+import { createRiotService } from '../server/riotService';
+import { getKnownRiotMatchIds, summarizeLogByQueue, buildSyncKnowledge, aggregateRiotLogByChampion } from '../src/teamPrep/riotLog';
+import { createBlankTeamProfile, mergeRiotSyncIntoPlayer } from '../src/teamPrep/storage';
+
+let failed = 0;
+const assert = (c: boolean, m: string) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) failed++; };
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const puuid = 'c'.repeat(78);
+const NOW = 1_800_000_000_000;
+// IDs más recientes primero (como Match-V5). SOLO 120, FLEX 40, NORMAL 10.
+const mk = (prefix: number, n: number) => Array.from({ length: n }, (_, i) => `LA2_${prefix * 1000 + (n - i)}`);
+const SOLO = mk(1, 120), FLEX = mk(2, 40), NORMAL = mk(3, 10);
+const groupOf = (id: string) => (id.startsWith('LA2_1') && Number(id.slice(4)) < 2000 ? 'SOLO' : Number(id.slice(4)) < 3000 ? 'FLEX' : 'NORMAL');
+const queueOf: Record<string, number> = { SOLO: 420, FLEX: 440, NORMAL: 400 };
+let detailCalls = 0;
+
+const fetchFn = async (url: string): Promise<Response> => {
+  if (url.includes('ddragon')) return json(404, {});
+  if (url.includes('/accounts/by-riot-id/') || url.includes('/accounts/by-puuid/')) return json(200, { puuid, gameName: 'Yo', tagLine: 'LAS' });
+  if (url.includes('/summoners/by-puuid/')) return json(200, { puuid, summonerLevel: 300, profileIconId: 12 });
+  if (url.includes('/entries/by-puuid/')) {
+    return json(200, [
+      { queueType: 'RANKED_SOLO_5x5', tier: 'GOLD', rank: 'II', leaguePoints: 40, wins: 192, losses: 173 },
+      { queueType: 'RANKED_FLEX_SR', tier: 'SILVER', rank: 'I', leaguePoints: 10, wins: 30, losses: 20 },
+    ]);
+  }
+  if (url.includes('/champion-masteries/by-puuid/')) {
+    return json(200, Array.from({ length: 30 }, (_, i) => ({ championId: i + 1, championLevel: 7, championPoints: 100000 - i * 1000, lastPlayTime: NOW - i * 86400000 })));
+  }
+  if (url.includes('/matches/by-puuid/') && url.includes('/ids')) {
+    const u = new URL(url);
+    const start = Number(u.searchParams.get('start') || 0), count = Number(u.searchParams.get('count') || 20);
+    const list = u.searchParams.get('queue') === '420' ? SOLO : u.searchParams.get('queue') === '440' ? FLEX : u.searchParams.get('type') === 'normal' ? NORMAL : [];
+    return json(200, list.slice(start, start + count));
+  }
+  const m = url.match(/\/matches\/(LA2_\d+)$/);
+  if (m) {
+    detailCalls++;
+    const id = m[1], g = groupOf(id), idx = Number(id.slice(4));
+    return json(200, { info: { queueId: queueOf[g], gameDuration: 1700, gameEndTimestamp: NOW - (5000 - (idx % 1000)) * 60000 - (g === 'SOLO' ? 0 : 1), participants: [
+      { puuid, championId: (idx % 25) + 1, championName: '', teamPosition: 'MIDDLE', win: idx % 3 !== 0, kills: 5, deaths: 4, assists: 6 } ] } });
+  }
+  return json(404, {});
+};
+
+async function main() {
+  const svc = createRiotService({ apiKey: 'RGAPI-hist', nowFn: () => NOW, sleepFn: async () => {}, fetchFn });
+  const team = createBlankTeamProfile({ name: 'X', tag: 'X', sideType: 'OWN', region: 'LA2' });
+  let player = team.roster[2];
+
+  const s1 = await svc.syncPlayer({ gameName: 'Yo', tagLine: 'LAS', region: 'LA2', ...buildSyncKnowledge(player.riotAccount) });
+  assert(s1.newMatches.length === 40 && detailCalls === 40, 'La primera sincronización respeta el presupuesto de 40 descargas de detalle');
+  assert(s1.backlogRemaining === 110 && s1.moreHistoryPossible, 'Informa partidas pendientes (110) y que hay más historial posible');
+  assert(s1.account.rankedSolo?.wins === 192 && s1.account.rankedSolo?.losses === 173, 'El récord oficial de SoloQ (League-V4) se conserva tal cual (192W-173L)');
+
+  player = mergeRiotSyncIntoPlayer(player, s1);
+  let guard = 0;
+  while (guard++ < 10) {
+    const r = await svc.syncPlayer({ puuid, region: 'LA2', ...buildSyncKnowledge(player.riotAccount) });
+    player = mergeRiotSyncIntoPlayer(player, r);
+    if (r.backlogRemaining === 0 && !r.moreHistoryPossible) break;
+  }
+  const log = player.riotAccount!.matchLog!;
+  const ids = new Set(log.map((m) => m.matchId));
+  assert(log.length === 170 && ids.size === 170, 'Tras sincronizaciones sucesivas el registro tiene las 170 partidas, sin duplicados');
+  assert(detailCalls === 170, 'Nunca se descarga dos veces la misma partida (170 detalles en total)');
+  const q = summarizeLogByQueue(log);
+  assert(q.SOLO.games === 120 && q.FLEX.games === 40 && q.NORMAL.games === 10 && q.CLASH.games === 0, 'SoloQ, Flex y Normales se contabilizan por separado');
+  const solo = log.filter((m) => m.queueGroup === 'SOLO');
+  assert(q.SOLO.wins === solo.filter((m) => m.win).length && q.SOLO.wins + q.SOLO.losses === 120, 'Victorias/derrotas por cola coinciden con las partidas reales');
+  const distinct = aggregateRiotLogByChampion(log, player.riotAccount!.masteries, 'x');
+  const withGames = [...distinct.values()].filter((v) => v.stats.games > 0).length;
+  assert(withGames === 25, `Se reconocen los 25 campeones jugados (no solo los de una muestra de 15): ${withGames}`);
+  assert(player.pool.length >= 25 && player.pool.every((e) => (e.riotStats?.games || 0) > 0), 'El pool incorpora todos los campeones con partidas reales');
+  const mastery30 = player.riotAccount!.masteries!.length;
+  assert(mastery30 === 30, 'La maestría de por vida de los 30 campeones queda guardada (fuente independiente del historial)');
+  assert(player.riotAccount!.rankedSolo?.wins === 192, 'El récord oficial persiste en la cuenta, separado del registro de partidas');
+  const entry = player.pool.find((e) => e.riotStats?.byQueue?.FLEX);
+  assert(Boolean(entry && entry.riotStats!.byQueue!.SOLO), 'Cada campeón guarda su desglose por cola');
+
+  // IDs conocidos solo valen para la misma cuenta
+  const other = await svc.syncPlayer({ puuid, region: 'LA2', knownMatchIds: getKnownRiotMatchIds(player.riotAccount), expectedPuuid: 'z'.repeat(78), forceRefresh: true });
+  assert(other.newMatches.length === 40, 'Con otro PUUID esperado se ignoran los IDs conocidos (no se asume historial ajeno)');
+
+  // Cambiar de cuenta no mezcla registros
+  const otherPuuid = 'd'.repeat(78);
+  const swapped = mergeRiotSyncIntoPlayer(player, { ...s1, account: { ...s1.account, puuid: otherPuuid } });
+  assert(swapped.riotAccount!.matchLog!.length === s1.newMatches.length, 'Al cambiar de cuenta (otro PUUID) se descarta el registro de la cuenta anterior');
+
+  console.log(failed ? `\n${failed} prueba(s) de historial fallaron` : '\nTodas las pruebas de historial pasaron');
+  process.exit(failed ? 1 : 0);
+}
+main();

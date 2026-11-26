@@ -18,11 +18,12 @@
 
 import { getRiotRoutingForRegion, RiotRoutingInfo } from '../src/teamPrep/riotRegions';
 import {
-  PlayerRiotStats,
+  RiotMasteryEntry,
   RiotMasteryHighlight,
+  RiotMatchLogEntry,
+  RiotQueueGroup,
   RiotRankedEntry,
   RiotResolveAccountResult,
-  RiotSyncedChampionSummary,
   RiotSyncPlayerResult,
 } from '../src/teamPrep/types';
 import { Role } from '../src/types';
@@ -103,15 +104,29 @@ const FETCH_TIMEOUT_MS = 10_000;
 const PUUID_REGEX = /^[a-zA-Z0-9_-]{30,140}$/;
 const MATCH_ID_REGEX = /^[A-Z0-9]{2,8}_\d{1,20}$/;
 
-/** Colas estándar de Grieta del Invocador 5v5 relevantes para preparación competitiva. */
-const SR_RELEVANT_QUEUES = new Set([
-  400, // Normal Draft
-  420, // Ranked Solo/Duo
-  430, // Blind Pick
-  440, // Ranked Flex
-  490, // Quickplay
-  700, // Clash
-]);
+/** Cola → grupo. Solo colas 5v5 de Grieta relevantes para preparación competitiva. */
+const QUEUE_GROUP: Record<number, RiotQueueGroup> = {
+  420: 'SOLO', // Ranked Solo/Duo
+  440: 'FLEX', // Ranked Flex
+  400: 'NORMAL', // Normal Draft
+  430: 'NORMAL', // Blind Pick
+  490: 'NORMAL', // Quickplay
+  700: 'CLASH',
+};
+
+/** Consultas de IDs por grupo (Match-V5 filtra por `queue` o por `type`). */
+const ID_QUERIES: Array<{ group: RiotQueueGroup; params: { queue?: number; type?: string } }> = [
+  { group: 'SOLO', params: { queue: 420 } },
+  { group: 'FLEX', params: { queue: 440 } },
+  { group: 'NORMAL', params: { type: 'normal' } },
+  { group: 'CLASH', params: { queue: 700 } },
+];
+
+const ID_PAGE_SIZE = 100;
+const ID_MAX_PAGES = 3;
+const DEFAULT_NEW_MATCH_BUDGET = 40;
+const MAX_NEW_MATCH_BUDGET = 60;
+const MAX_KNOWN_IDS = 1000;
 
 const RIOT_POSITION_TO_ROLE: Record<string, Role> = {
   TOP: 'TOP',
@@ -594,11 +609,11 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
   async function getMatchIdsByPuuid(
     rawPuuid: unknown,
     rawRegion: unknown,
-    options: { count?: number; start?: number; queue?: number; forceRefresh?: boolean } = {}
+    options: { count?: number; start?: number; queue?: number; type?: string; forceRefresh?: boolean } = {}
   ): Promise<string[]> {
     const puuid = validatePuuidInput(rawPuuid);
     const routing = requireRouting(rawRegion);
-    const count = Math.max(1, Math.min(25, Math.floor(options.count ?? 15)));
+    const count = Math.max(1, Math.min(ID_PAGE_SIZE, Math.floor(options.count ?? 15)));
     const start = Math.max(0, Math.floor(options.start ?? 0));
     const params = new URLSearchParams({
       start: String(start),
@@ -606,6 +621,9 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
     });
     if (typeof options.queue === 'number' && Number.isInteger(options.queue) && options.queue > 0) {
       params.set('queue', String(options.queue));
+    }
+    if (typeof options.type === 'string' && ['ranked', 'normal', 'tourney', 'tutorial'].includes(options.type)) {
+      params.set('type', options.type);
     }
     const url = `${routing.matchHost}/lol/match/v5/matches/by-puuid/${encodeURIComponent(
       puuid
@@ -702,238 +720,197 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
     };
   }
 
+  function sanitizeKnownIds(raw: unknown): Set<string> {
+    const out = new Set<string>();
+    if (!Array.isArray(raw)) return out;
+    for (const id of raw.slice(0, MAX_KNOWN_IDS)) {
+      if (typeof id === 'string' && MATCH_ID_REGEX.test(id.trim())) out.add(id.trim());
+    }
+    return out;
+  }
+
+  /**
+   * Sincronización incremental y honesta:
+   *  - Récord oficial por cola (League-V4) y maestría de por vida de TODOS los campeones (Champion-Mastery-V4).
+   *  - Historial de partidas Match-V5 por grupo de cola; solo se descargan IDs que el cliente aún no conoce, con un
+   *    presupuesto por sincronización (límite de Riot). Lo pendiente se informa en `backlogRemaining`.
+   */
   async function syncPlayer(input: {
     gameName?: unknown;
     tagLine?: unknown;
     puuid?: unknown;
     region: unknown;
+    /** @deprecated usar maxNewMatches */
     matchCount?: number;
+    maxNewMatches?: number;
+    knownMatchIds?: unknown;
+    /** Los IDs conocidos solo valen si pertenecen a esta cuenta (PUUID). */
+    expectedPuuid?: unknown;
     forceRefresh?: boolean;
   }): Promise<RiotSyncPlayerResult> {
     const resolved = await resolveAccount(input);
     const routing = requireRouting(resolved.region);
     const force = Boolean(input.forceRefresh);
-    const count = Math.max(1, Math.min(20, Math.floor(input.matchCount ?? 15)));
+    const budget = Math.max(
+      1,
+      Math.min(MAX_NEW_MATCH_BUDGET, Math.floor(input.maxNewMatches ?? input.matchCount ?? DEFAULT_NEW_MATCH_BUDGET))
+    );
     const syncedAt = new Date(nowFn()).toISOString();
+    const known =
+      typeof input.expectedPuuid === 'string' && input.expectedPuuid === resolved.puuid
+        ? sanitizeKnownIds(input.knownMatchIds)
+        : new Set<string>();
 
-    const [masteries, matchIds, keyMap] = await Promise.all([
+    const [masteries, keyMap] = await Promise.all([
       getChampionMasteriesByPuuid(resolved.puuid, routing.region, force),
-      getMatchIdsByPuuid(resolved.puuid, routing.region, { count, forceRefresh: force }),
       getChampionKeyMap(),
     ]);
 
-    const masteryByChampId = new Map<string, RiotChampionMasteryDto>();
-    const masteryHighlights: RiotMasteryHighlight[] = [];
-
-    for (const m of masteries) {
-      const champId = resolveDraftmasterChampionId({
-        numericKey: m.championId,
-        dynamicKeyMap: keyMap,
-      });
+    const masteryEntries: RiotMasteryEntry[] = [];
+    const numericByChamp = new Map<string, number>();
+    for (const m of [...masteries].sort((a, b) => b.championPoints - a.championPoints)) {
+      const champId = resolveDraftmasterChampionId({ numericKey: m.championId, dynamicKeyMap: keyMap });
       if (!champId) continue;
-      masteryByChampId.set(champId, m);
+      numericByChamp.set(champId, m.championId);
+      masteryEntries.push({
+        championId: champId,
+        masteryLevel: m.championLevel,
+        masteryPoints: m.championPoints,
+        lastPlayTime: m.lastPlayTime ? new Date(m.lastPlayTime).toISOString() : null,
+      });
     }
+    const masteryHighlights: RiotMasteryHighlight[] = masteryEntries
+      .slice(0, 12)
+      .map((m) => ({ ...m, numericChampionId: numericByChamp.get(m.championId) ?? 0 }));
 
-    // Obtener detalles de partidas con concurrencia acotada (lotes de 4) para respetar rate limit
-    const matches: RiotMatchDto[] = [];
-    let matchesFailed = 0;
-    for (let i = 0; i < matchIds.length; i += 4) {
-      const batch = matchIds.slice(i, i + 4);
-      const settled = await Promise.all(
-        batch.map((mid) =>
-          getMatchById(mid, routing.region).catch(() => {
-            matchesFailed++;
-            return null;
-          })
-        )
-      );
-      for (const m of settled) {
-        if (m) matches.push(m);
+    // 1. Descubrir IDs por grupo de cola, paginando solo si todo lo anterior ya era conocido.
+    const pending: Array<{ id: string; group: RiotQueueGroup }> = [];
+    let moreHistoryPossible = false;
+    for (const q of ID_QUERIES) {
+      for (let page = 0; page < ID_MAX_PAGES; page++) {
+        let ids: string[] = [];
+        try {
+          ids = await getMatchIdsByPuuid(resolved.puuid, routing.region, {
+            count: ID_PAGE_SIZE,
+            start: page * ID_PAGE_SIZE,
+            ...q.params,
+            forceRefresh: force,
+          });
+        } catch (err) {
+          // Una cola sin historial o un fallo puntual no invalida el resto de la sincronización.
+          if (err instanceof RiotApiError && (err.status === 401 || err.status === 403 || err.status === 429)) throw err;
+          break;
+        }
+        const unknown = ids.filter((id) => !known.has(id));
+        unknown.forEach((id) => pending.push({ id, group: q.group }));
+        const fullPage = ids.length >= ID_PAGE_SIZE;
+        if (unknown.length > 0) {
+          if (fullPage) moreHistoryPossible = true;
+          break;
+        }
+        if (!fullPage) break;
+        if (page === ID_MAX_PAGES - 1 && fullPage) moreHistoryPossible = true;
       }
     }
 
-    interface ChampAcc {
-      championId: string;
-      numericChampionId: number;
-      games: number;
-      wins: number;
-      losses: number;
-      kills: number;
-      deaths: number;
-      assists: number;
-      lastPlayedMs: number;
-      recentOutcomes: boolean[];
-      matchIds: string[];
-      byRole: Partial<Record<Role, { games: number; wins: number }>>;
+    // 2. Orden de descarga: más reciente primero según el orden de Riot, intercalando grupos para no sesgar a una sola cola.
+    const byGroup = new Map<RiotQueueGroup, string[]>();
+    for (const p of pending) byGroup.set(p.group, [...(byGroup.get(p.group) || []), p.id]);
+    const order: Array<{ id: string }> = [];
+    let more = true;
+    for (let i = 0; more; i++) {
+      more = false;
+      for (const q of ID_QUERIES) {
+        const list = byGroup.get(q.group) || [];
+        if (i < list.length) {
+          order.push({ id: list[i] });
+          more = true;
+        }
+      }
+    }
+    const seen = new Set<string>();
+    const toFetch = order.filter((o) => (seen.has(o.id) ? false : (seen.add(o.id), true)));
+    const batchIds = toFetch.slice(0, budget).map((o) => o.id);
+    const backlogRemaining = Math.max(0, toFetch.length - batchIds.length);
+
+    // 3. Descargar detalles con concurrencia acotada.
+    const matches: Array<{ id: string; dto: RiotMatchDto }> = [];
+    let matchesFailed = 0;
+    for (let i = 0; i < batchIds.length; i += 4) {
+      const settled = await Promise.all(
+        batchIds.slice(i, i + 4).map((mid) =>
+          getMatchById(mid, routing.region)
+            .then((dto) => (dto ? { id: mid, dto } : null))
+            .catch(() => {
+              matchesFailed++;
+              return null;
+            })
+        )
+      );
+      for (const m of settled) if (m) matches.push(m);
     }
 
-    const byChamp = new Map<string, ChampAcc>();
-    let analyzedMatchesCount = 0;
+    const newMatches: RiotMatchLogEntry[] = [];
+    const ignoredMatchIds: string[] = [];
     let remakesSkipped = 0;
     let nonSrSkipped = 0;
 
-    for (const match of matches) {
+    for (const { id: requestedId, dto: match } of matches) {
       const info = match.info;
-      if (!info || !Array.isArray(info.participants)) continue;
-
-      if (typeof info.queueId === 'number' && !SR_RELEVANT_QUEUES.has(info.queueId)) {
+      const matchId = requestedId;
+      if ( !info || !Array.isArray(info.participants)) continue;
+      const group = typeof info.queueId === 'number' ? QUEUE_GROUP[info.queueId] : undefined;
+      if (!group) {
         nonSrSkipped++;
+        ignoredMatchIds.push(matchId);
         continue;
       }
-
       const duration = typeof info.gameDuration === 'number' ? info.gameDuration : 0;
       const me = info.participants.find((p) => p.puuid === resolved.puuid);
       if (!me) continue;
-
       if (duration < 300 || me.gameEndedInEarlySurrender) {
         remakesSkipped++;
+        ignoredMatchIds.push(matchId);
         continue;
       }
-
       const champId = resolveDraftmasterChampionId({
         numericKey: me.championId,
         riotChampionName: me.championName,
         dynamicKeyMap: keyMap,
       });
       if (!champId) continue;
-
-      analyzedMatchesCount++;
-      const won = Boolean(me.win);
       const endMs =
         typeof info.gameEndTimestamp === 'number'
           ? info.gameEndTimestamp
           : typeof info.gameCreation === 'number'
             ? info.gameCreation + duration * 1000
             : 0;
-
-      const acc = byChamp.get(champId) || {
+      newMatches.push({
+        matchId,
+        endMs,
+        queueGroup: group,
         championId: champId,
-        numericChampionId: typeof me.championId === 'number' ? me.championId : 0,
-        games: 0,
-        wins: 0,
-        losses: 0,
-        kills: 0,
-        deaths: 0,
-        assists: 0,
-        lastPlayedMs: 0,
-        recentOutcomes: [],
-        matchIds: [],
-        byRole: {},
-      };
-
-      acc.games += 1;
-      if (won) acc.wins += 1;
-      else acc.losses += 1;
-      acc.kills += typeof me.kills === 'number' ? me.kills : 0;
-      acc.deaths += typeof me.deaths === 'number' ? me.deaths : 0;
-      acc.assists += typeof me.assists === 'number' ? me.assists : 0;
-      acc.recentOutcomes.push(won);
-      if (match.metadata?.matchId) acc.matchIds.push(match.metadata.matchId);
-      if (endMs > acc.lastPlayedMs) acc.lastPlayedMs = endMs;
-
-      const rawPos = (me.teamPosition || '').trim().toUpperCase();
-      const mappedRole = RIOT_POSITION_TO_ROLE[rawPos];
-      if (mappedRole) {
-        const prevRole = acc.byRole[mappedRole] || { games: 0, wins: 0 };
-        acc.byRole[mappedRole] = {
-          games: prevRole.games + 1,
-          wins: prevRole.wins + (won ? 1 : 0),
-        };
-      }
-
-      byChamp.set(champId, acc);
-    }
-
-    const championSummaries: RiotSyncedChampionSummary[] = [];
-
-    // 1. Todos los campeones jugados en partidas recientes
-    for (const acc of byChamp.values()) {
-      const m = masteryByChampId.get(acc.championId);
-      const kda = ((acc.kills + acc.assists) / Math.max(1, acc.deaths)).toFixed(2);
-      const recentFive = acc.recentOutcomes.slice(0, 5);
-      const recentWins = recentFive.filter(Boolean).length;
-      const recentTrend =
-        acc.games >= 5 ? `${recentWins}W-${recentFive.length - recentWins}L últimos ${recentFive.length}J` : null;
-
-      const observedRoles = Object.entries(acc.byRole)
-        .sort((a, b) => (b[1]?.games || 0) - (a[1]?.games || 0))
-        .map(([role]) => role as Role);
-
-      const riotStats: PlayerRiotStats = {
-        source: 'RIOT_API',
-        syncedAt,
-        lastPlayedAt: acc.lastPlayedMs > 0 ? new Date(acc.lastPlayedMs).toISOString() : null,
-        games: acc.games,
-        wins: acc.wins,
-        losses: acc.losses,
-        kda,
-        masteryLevel: m?.championLevel ?? null,
-        masteryPoints: m?.championPoints ?? null,
-        recentTrend,
-        byRole: acc.byRole,
-        matchIds: acc.matchIds.slice(0, 25),
-      };
-
-      championSummaries.push({
-        championId: acc.championId,
-        numericChampionId: acc.numericChampionId || m?.championId || 0,
-        observedRoles,
-        riotStats,
+        role: RIOT_POSITION_TO_ROLE[(me.teamPosition || '').trim().toUpperCase()] ?? null,
+        win: Boolean(me.win),
+        kills: typeof me.kills === 'number' ? me.kills : 0,
+        deaths: typeof me.deaths === 'number' ? me.deaths : 0,
+        assists: typeof me.assists === 'number' ? me.assists : 0,
+        durationSec: duration,
       });
     }
-
-    // 2. Campeones con maestría (0 partidas recientes): mantener games = 0 para no confundir maestría con práctica actual
-    for (const [champId, m] of masteryByChampId.entries()) {
-      if (byChamp.has(champId)) continue;
-      const riotStats: PlayerRiotStats = {
-        source: 'RIOT_API',
-        syncedAt,
-        lastPlayedAt: null,
-        games: 0,
-        wins: 0,
-        losses: 0,
-        kda: null,
-        masteryLevel: m.championLevel,
-        masteryPoints: m.championPoints,
-        recentTrend: null,
-        byRole: {},
-      };
-
-      championSummaries.push({
-        championId: champId,
-        numericChampionId: m.championId,
-        observedRoles: [],
-        riotStats,
-      });
-
-    }
-
-    for (const m of [...masteries].sort((a, b) => b.championPoints - a.championPoints)) {
-      const champId = resolveDraftmasterChampionId({ numericKey: m.championId, dynamicKeyMap: keyMap });
-      if (!champId || masteryHighlights.length >= 12) continue;
-      masteryHighlights.push({
-        championId: champId,
-        numericChampionId: m.championId,
-        masteryLevel: m.championLevel,
-        masteryPoints: m.championPoints,
-        lastPlayTime: m.lastPlayTime ? new Date(m.lastPlayTime).toISOString() : null,
-      });
-    }
-
-    championSummaries.sort(
-      (a, b) =>
-        b.riotStats.games - a.riotStats.games ||
-        (b.riotStats.masteryPoints || 0) - (a.riotStats.masteryPoints || 0)
-    );
 
     return {
       account: resolved,
-      analyzedMatchesCount,
+      analyzedMatchesCount: newMatches.length,
       remakesSkipped,
       nonSrSkipped,
       matchesFailed,
       totalMasteryCount: masteries.length,
-      championSummaries,
+      newMatches,
+      ignoredMatchIds,
+      backlogRemaining,
+      moreHistoryPossible,
+      masteries: masteryEntries.slice(0, 80),
       masteryHighlights,
       syncedAt,
     };

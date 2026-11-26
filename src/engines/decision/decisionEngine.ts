@@ -57,7 +57,7 @@ import {
   unconfirmedEnemyCandidatesAt,
   urgentNeedsOf,
 } from './evaluator';
-import { getChampionRoleProfile } from '../../utils/championRoles';
+import { getChampionRoleProfile, getRoleViabilityAssessment } from '../../utils/championRoles';
 import { proChampion, proLaneMatchup, proPriority, PRO_SOURCE } from '../../utils/proMeta';
 import { banSwing, generateCandidates } from './candidates';
 import { needLabel } from './rivalModel';
@@ -874,6 +874,8 @@ function classify(outcomes: CandidateOutcome[]) {
   });
 }
 
+const MASTERY_GATE = 1.0;
+
 function buildOutcomes(
   outcome: SearchOutcome,
   draft: DraftState,
@@ -881,6 +883,7 @@ function buildOutcomes(
   teamPrep?: SandboxDecisionContext
 ): CandidateOutcome[] {
   const { ctx } = outcome;
+  const bestBase = outcome.candidates.reduce((m, c) => Math.max(m, c.value), -Infinity);
   const openRivalRoles = openRolesOf(draft, teamPrep ? (teamPrep.ownSide === 'BLUE' ? 'RED' : 'BLUE') : 'RED');
   const outs: CandidateOutcome[] = outcome.candidates.map(sc => {
     const child = applyAction(draft, sc.action)!;
@@ -909,6 +912,28 @@ function buildOutcomes(
               masteryOnlyWarning: prof.masteryOnlyWarning,
               isPrimaryRole: prof.isPrimaryRole,
               reason: prof.reason,
+              ...(prof.masteryPoints
+                ? (() => {
+                    const bonus = prof.masteryDelta ?? 0;
+                    // Puerta estructural: la maestría solo desempata entre jugadas ya buenas. Si el pick ya es peor que
+                    // la mejor opción (counterpick, mala sinergia, mal rol), la maestría no lo rescata.
+                    const nearBest = baseSearch >= bestBase - MASTERY_GATE;
+                    const viable =
+                      getRoleViabilityAssessment(sc.action.championId, sc.action.role!, []).tier !== 'NON_VIABLE';
+                    const applied = Boolean(teamPrep.masteryAware) && bonus > 0 && nearBest && viable;
+                    const pts = `${Math.round(prof.masteryPoints / 1000)}k pts`;
+                    const note = !teamPrep.masteryAware
+                      ? `Maestría ${pts} (opción de maestría desactivada).`
+                      : bonus <= 0
+                        ? `Maestría ${pts}: sin bono (puntos/recencia insuficientes).`
+                        : applied
+                          ? `Maestría ${pts}: +${bonus.toFixed(2)} sobre una jugada estructuralmente competitiva.`
+                          : `Maestría ${pts} NO aplicada: el pick está ${(bestBase - baseSearch).toFixed(2)} por debajo de la mejor opción (counterpick/estructura) o no es viable en el rol.`;
+                    return {
+                      mastery: { points: prof.masteryPoints, level: prof.masteryLevel ?? null, bonus: applied ? bonus : 0, applied, note },
+                    };
+                  })()
+                : {}),
             }
           : {
               band: 'NO_DATA',
@@ -930,7 +955,7 @@ function buildOutcomes(
             playerPrep.reason = `${playerPrep.reason} Prioridad Fearless (+${extraSqueeze.toFixed(2)}): ${squeeze.note}`;
           }
         }
-        effectiveValue = Math.round((baseSearch + playerPrep.delta) * 100) / 100;
+        effectiveValue = Math.round((baseSearch + playerPrep.delta + (playerPrep.mastery?.bonus ?? 0)) * 100) / 100;
       } else if (sc.action.kind === 'BAN' && (teamPrep.hasRivalData || (teamPrep.rivalSqueezedRoles?.length ?? 0) > 0)) {
         let bestSig = null as (typeof teamPrep.rivalScoutingByRole)[Role][string] | null;
         for (const r of openRivalRoles) {

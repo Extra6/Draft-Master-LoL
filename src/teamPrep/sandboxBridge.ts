@@ -335,7 +335,8 @@ export function buildSandboxTeamPrepContext(
 export function buildSandboxDecisionContext(
   workspace: TeamPrepWorkspaceState,
   draft?: DraftState | null,
-  nowMs?: number
+  nowMs?: number,
+  opts: { masteryAware?: boolean } = {}
 ): SandboxDecisionContext | undefined {
   const ctx = buildSandboxTeamPrepContext(workspace, draft, nowMs);
   const { ownTeam, rivalTeam, activeSeries, activeGame, fearlessLocked } = ctx;
@@ -344,7 +345,7 @@ export function buildSandboxDecisionContext(
 
   const ownSide: Side = draft?.playerSide || activeGame?.ourSide || 'BLUE';
   const rivalSide: Side = ownSide === 'BLUE' ? 'RED' : 'BLUE';
-  const ownBuilt = buildTeamRoleProfiles(ownTeam, workspace.matches, nowMs);
+  const ownBuilt = buildTeamRoleProfiles(ownTeam, workspace.matches, nowMs, { masteryAware: opts.masteryAware });
   const rivalBuilt = buildRivalScoutingSignals(rivalTeam, workspace.matches, nowMs);
 
   const hasOwnData = ROLES_ORDER.some((r) => ownBuilt.topByRole[r].length > 0);
@@ -385,6 +386,7 @@ export function buildSandboxDecisionContext(
     gameNumber: activeGame?.gameNumber || null,
     mode: activeSeries?.mode || null,
     fearlessLockedIds: [...fearlessLockedIds].sort(),
+    masteryAware: Boolean(opts.masteryAware),
     playedMatchesCount: workspace.matches.filter((m) => m.recordKind === 'PLAYED_MATCH').length,
   });
 
@@ -396,6 +398,7 @@ export function buildSandboxDecisionContext(
     gameNumber: activeGame?.gameNumber || null,
     mode: activeSeries?.mode || null,
     fearlessLockedIds,
+    masteryAware: Boolean(opts.masteryAware),
     hasOwnData,
     hasRivalData,
     ownPlayersKnownCount: ownBuilt.playersKnownCount,

@@ -300,6 +300,10 @@ export async function dispatchRiotApiRequest(
         puuid: body.puuid,
         region: body.region,
         matchCount: parsedCount,
+        maxNewMatches:
+          typeof body.maxNewMatches === 'number' && Number.isFinite(body.maxNewMatches) ? body.maxNewMatches : undefined,
+        knownMatchIds: body.knownMatchIds,
+        expectedPuuid: body.expectedPuuid,
         forceRefresh: Boolean(body.forceRefresh),
       });
       sendJson(res, 200, result);

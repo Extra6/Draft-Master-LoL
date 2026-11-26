@@ -875,6 +875,34 @@ testRofl().then(() => {
     assert(recC.confidence.label !== 'ALTA' && recC.confidence.value <= 69, 'Confianza no supera MEDIA si la opción depende de preparación solo declarada');
   }
 
+  // --- Maestría consciente del draft ---
+  if (topMid) {
+    const wsM = createInitialWorkspaceState();
+    wsM.teams[0].roster[2].displayName = 'MidMastery';
+    const poolIds = ['Teemo', 'Yuumi', 'Garen'].filter((id) => id !== topMid);
+    wsM.teams[0].roster[2].riotAccount = {
+      masteries: [
+        { championId: topMid, masteryLevel: 7, masteryPoints: 300000, lastPlayTime: new Date(nowMs - 5 * 86400000).toISOString() },
+        ...poolIds.map((id) => ({ championId: id, masteryLevel: 7, masteryPoints: 400000, lastPlayTime: new Date(nowMs - 5 * 86400000).toISOString() })),
+      ],
+    } as any;
+    const opts = { preset: 'RAPIDO' as const, forcedTurn: { side: 'BLUE' as const, type: 'PICK' as const }, onlyRoles: ['MID' as const] };
+    const ctxOff = buildSandboxDecisionContext(wsM, draftC, nowMs, { masteryAware: false });
+    const ctxOn = buildSandboxDecisionContext(wsM, draftC, nowMs, { masteryAware: true });
+    const ids = [topMid, ...poolIds];
+    const cmpOff = compareCandidates(draftC, ids, C, { ...opts, teamPrep: ctxOff });
+    const cmpOn = compareCandidates(draftC, ids, C, { ...opts, teamPrep: ctxOn });
+    const eff = (o: any) => o.effectiveValue ?? o.searchValue;
+    assert(cmpOff.compared.every((o: any) => Math.abs(eff(o) - o.searchValue) < 1e-6), 'Con la opción de maestría desactivada no cambia ningún valor efectivo');
+    const goodOn = cmpOn.compared.find((o: any) => o.action.championId === topMid)!;
+    assert(!!goodOn.playerPrep?.mastery?.applied && eff(goodOn) - goodOn.searchValue <= 0.75 + 1e-6 && eff(goodOn) > goodOn.searchValue, 'Maestría suma un bono acotado a un pick estructuralmente competitivo');
+    const bestBase = Math.max(...cmpOn.compared.map((o: any) => o.searchValue));
+    const bad = cmpOn.compared.filter((o: any) => o.action.championId !== topMid && o.searchValue < bestBase - 1.0);
+    assert(bad.length > 0 && bad.every((o: any) => !o.playerPrep?.mastery?.applied && Math.abs(eff(o) - o.searchValue) < 1e-6), 'Pick con mucha maestría pero mala jugada (counter/estructura) no recibe bono');
+    const recOn = recommendDecision(draftC, C, { ...opts, teamPrep: ctxOn });
+    assert(!bad.some((o: any) => o.action.championId === recOn.best?.action.championId), 'La recomendación no sugiere un pick malo solo por su maestría');
+  }
+
   console.log(failed ? `\n${failed} prueba(s) de Team Prep fallaron` : '\nTodas las pruebas de Team Prep pasaron');
   process.exit(failed ? 1 : 0);
 });

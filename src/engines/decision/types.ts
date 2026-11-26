@@ -238,6 +238,8 @@ export interface CandidateOutcome {
     masteryOnlyWarning: boolean;
     isPrimaryRole: boolean;
     reason: string;
+    /** Maestría de por vida y su tratamiento: aplicada, o descartada por no ser una opción viable. */
+    mastery?: { points: number; level: number | null; bonus: number; applied: boolean; note: string };
   };
   rivalScoutingNote?: string;
   explanation: {

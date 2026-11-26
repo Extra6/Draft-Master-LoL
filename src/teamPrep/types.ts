@@ -85,6 +85,16 @@ export interface RiotAccountRef {
   syncError?: string | null;
   analyzedMatchesCount?: number | null;
   masteryHighlights?: RiotMasteryHighlight[];
+  /** Registro acumulado de partidas reales descargadas (se completa en sincronizaciones sucesivas). */
+  matchLog?: RiotMatchLogEntry[];
+  /** IDs de remakes / colas no relevantes ya vistos (para no volver a descargarlos). */
+  ignoredMatchIds?: string[];
+  /** Maestría de por vida de todos los campeones (top 80 por puntos). */
+  masteries?: RiotMasteryEntry[];
+  totalMasteryCount?: number | null;
+  /** Partidas conocidas por Riot que aún no se descargaron (cota inferior): sincronizar de nuevo para completarlas. */
+  backlogRemaining?: number | null;
+  moreHistoryPossible?: boolean;
 }
 
 export interface RiotResolveAccountResult {
@@ -102,11 +112,29 @@ export interface RiotResolveAccountResult {
   ownershipVerified: false;
 }
 
-export interface RiotSyncedChampionSummary {
+/** Grupo de cola: SoloQ/DuoQ, Flex, partidas normales (Normal Draft/Blind/Quickplay) y Clash se contabilizan por separado. */
+export type RiotQueueGroup = 'SOLO' | 'FLEX' | 'NORMAL' | 'CLASH';
+
+/** Resumen compacto de una partida real descargada de Match-V5 (procedencia: Riot API). */
+export interface RiotMatchLogEntry {
+  matchId: string;
+  endMs: number;
+  queueGroup: RiotQueueGroup;
   championId: string;
-  numericChampionId: number;
-  observedRoles: Role[];
-  riotStats: PlayerRiotStats;
+  role: Role | null;
+  win: boolean;
+  kills: number;
+  deaths: number;
+  assists: number;
+  durationSec: number;
+}
+
+/** Maestría de por vida (Champion-Mastery-V4): cubre TODOS los campeones jugados, a diferencia del historial reciente. */
+export interface RiotMasteryEntry {
+  championId: string;
+  masteryLevel: number;
+  masteryPoints: number;
+  lastPlayTime: string | null;
 }
 
 export interface RiotMasteryHighlight {
@@ -125,7 +153,15 @@ export interface RiotSyncPlayerResult {
   /** Partidas que no pudieron descargarse (error/404); no se contabilizan como analizadas. */
   matchesFailed?: number;
   totalMasteryCount: number;
-  championSummaries: RiotSyncedChampionSummary[];
+  /** Partidas nuevas descargadas en esta sincronización (el cliente las acumula en `matchLog`). */
+  newMatches: RiotMatchLogEntry[];
+  /** IDs descartados (remakes / colas no relevantes) para no reintentarlos. */
+  ignoredMatchIds: string[];
+  /** Partidas descubiertas y todavía sin descargar por presupuesto de la sincronización. */
+  backlogRemaining: number;
+  /** Hay más historial por explorar más allá de lo descubierto (se revela al completar lo anterior). */
+  moreHistoryPossible: boolean;
+  masteries: RiotMasteryEntry[];
   masteryHighlights: RiotMasteryHighlight[];
   syncedAt: string;
 }
@@ -149,6 +185,8 @@ export interface PlayerRiotStats {
   masteryPoints?: number | null;
   recentTrend?: string | null;
   byRole: Partial<Record<Role, { games: number; wins: number }>>;
+  /** Desglose por cola de las partidas contadas en `games`. */
+  byQueue?: Partial<Record<RiotQueueGroup, { games: number; wins: number; losses: number }>>;
   /** IDs Match-V5 de las partidas contadas en `games` (procedencia; permite deduplicar contra registros locales). */
   matchIds?: string[];
 }
@@ -400,6 +438,15 @@ export interface PlayerChampionProfile {
   manualTier: PoolTier | null;
   /** Ajuste estrictamente acotado sobre la valoración del candidato (nunca reemplaza viabilidad estructural). */
   prepDelta: number;
+  /** Maestría de por vida (Champion-Mastery-V4) del jugador con este campeón; fuente distinta de las partidas. */
+  masteryPoints?: number | null;
+  masteryLevel?: number | null;
+  masteryDays?: number | null;
+  /**
+   * Bono de maestría acotado (≤ 0.75), SEPARADO de prepDelta. Solo el motor decide aplicarlo (opción activa y la
+   * opción es estructuralmente viable); nunca convierte una mala jugada en recomendable.
+   */
+  masteryDelta?: number;
   reason: string;
 }
 
@@ -436,6 +483,8 @@ export interface SandboxDecisionContext {
   gameNumber: number | null;
   mode: SeriesDraftMode | null;
   fearlessLockedIds: string[];
+  /** Si es true, la maestría de por vida puede sumar un bono acotado a picks viables (opción del usuario). */
+  masteryAware?: boolean;
   hasOwnData: boolean;
   hasRivalData: boolean;
   ownPlayersKnownCount: number;

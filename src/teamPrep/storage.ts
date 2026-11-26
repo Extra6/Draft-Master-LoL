@@ -7,6 +7,7 @@
  */
 
 import { Role } from '../types';
+import { aggregateRiotLogByChampion, mergeIgnoredIds, mergeMatchLog } from './riotLog';
 import {
   ChampionPoolEntry,
   IntegrationCapabilities,
@@ -414,7 +415,19 @@ export function applyRiotResolveToPlayer(
       syncState: player.riotAccount?.lastSyncedAt ? 'UPDATED' : 'IDLE',
       syncError: null,
       syncNote: 'PUUID resuelto vía Riot API (consulta pública; propiedad no verificada).',
-      masteryHighlights: player.riotAccount?.masteryHighlights,
+      // Datos acumulados: se conservan solo si la cuenta sigue siendo la misma (mismo PUUID).
+      ...(prevPuuid && prevPuuid === resolved.puuid
+        ? {
+            masteryHighlights: player.riotAccount?.masteryHighlights,
+            matchLog: player.riotAccount?.matchLog,
+            ignoredMatchIds: player.riotAccount?.ignoredMatchIds,
+            masteries: player.riotAccount?.masteries,
+            totalMasteryCount: player.riotAccount?.totalMasteryCount,
+            backlogRemaining: player.riotAccount?.backlogRemaining,
+            moreHistoryPossible: player.riotAccount?.moreHistoryPossible,
+            analyzedMatchesCount: player.riotAccount?.analyzedMatchesCount,
+          }
+        : {}),
     },
   };
 }
@@ -428,57 +441,62 @@ export function mergeRiotSyncIntoPlayer(
   sync: RiotSyncPlayerResult
 ): RosterPlayer {
   const resolvedPlayer = applyRiotResolveToPlayer(player, sync.account);
-  const summaryByChampLower = new Map(
-    sync.championSummaries.map((s) => [s.championId.toLowerCase(), s])
-  );
+  const prevAcc = resolvedPlayer.riotAccount;
+
+  // Registro acumulado (misma cuenta) + partidas nuevas; las estadísticas salen de TODO el registro, no de una muestra fija.
+  const matchLog = mergeMatchLog(prevAcc?.matchLog, sync.newMatches || []);
+  const ignoredMatchIds = mergeIgnoredIds(prevAcc?.ignoredMatchIds, sync.ignoredMatchIds || []);
+  const aggregated = aggregateRiotLogByChampion(matchLog, sync.masteries, sync.syncedAt);
 
   // 1. Actualizar entradas existentes preservando tier/notes/roles manuales
   const updatedExisting: ChampionPoolEntry[] = player.pool.map((entry) => {
-    const matched = summaryByChampLower.get(entry.championId.toLowerCase());
+    const matched = aggregated.get(entry.championId) ||
+      [...aggregated.entries()].find(([id]) => id.toLowerCase() === entry.championId.toLowerCase())?.[1];
     if (!matched) return entry;
-    return {
-      ...entry,
-      riotStats: matched.riotStats,
-      updatedAt: sync.syncedAt,
-    };
+    return { ...entry, riotStats: matched.stats, updatedAt: sync.syncedAt };
   });
-
   const existingLower = new Set(updatedExisting.map((e) => e.championId.toLowerCase()));
 
-  // 2. Agregar automáticamente solo campeones con partidas reales recientes (games > 0).
-  //    Los de maestría pura (games === 0) NO se agregan automáticamente como picks activos.
+  // 2. Agregar automáticamente campeones con partidas reales. La maestría pura (games === 0) NO se agrega
+  //    como pick activo: no equivale a práctica; queda disponible como dato de maestría de por vida.
+  // Con historial corto todo cuenta; con historial largo se omiten los campeones de una sola partida (ruido).
+  const minGamesForAutoEntry = matchLog.length >= 30 ? 2 : 1;
   const newlyDiscovered: ChampionPoolEntry[] = [];
-  for (const item of sync.championSummaries) {
-    if (item.riotStats.games <= 0) continue;
-    if (existingLower.has(item.championId.toLowerCase())) continue;
-
+  for (const [championId, item] of aggregated.entries()) {
+    if (item.stats.games < minGamesForAutoEntry) continue;
+    if (existingLower.has(championId.toLowerCase())) continue;
     const observed = item.observedRoles.length > 0 ? item.observedRoles : [player.position];
     const primaryRole = observed.includes(player.position) ? player.position : observed[0];
-    const isFlex = observed.length > 1;
-
     newlyDiscovered.push({
       id: createId('pool_riot'),
-      championId: item.championId,
+      championId,
       primaryRole,
       plausibleRoles: observed,
-      tier: item.riotStats.games >= 5 ? 'COMFORT' : 'SITUATIONAL',
-      isFlex,
-      notes: 'Sincronizado desde partidas recientes de Riot API',
+      tier: item.stats.games >= 5 ? 'COMFORT' : 'SITUATIONAL',
+      isFlex: observed.length > 1,
+      notes: 'Sincronizado desde el historial de partidas de Riot API',
       updatedAt: sync.syncedAt,
-      riotStats: item.riotStats,
+      riotStats: item.stats,
     });
   }
+  newlyDiscovered.sort((a, b) => (b.riotStats?.games || 0) - (a.riotStats?.games || 0));
 
   return {
     ...resolvedPlayer,
-    riotAccount: resolvedPlayer.riotAccount
+    riotAccount: prevAcc
       ? {
-          ...resolvedPlayer.riotAccount,
+          ...prevAcc,
           lastSyncedAt: sync.syncedAt,
           syncState: 'UPDATED',
           syncError: null,
-          analyzedMatchesCount: sync.analyzedMatchesCount,
+          analyzedMatchesCount: matchLog.length,
           masteryHighlights: sync.masteryHighlights,
+          masteries: sync.masteries,
+          totalMasteryCount: sync.totalMasteryCount,
+          matchLog,
+          ignoredMatchIds,
+          backlogRemaining: sync.backlogRemaining,
+          moreHistoryPossible: sync.moreHistoryPossible,
         }
       : null,
     pool: [...updatedExisting, ...newlyDiscovered],

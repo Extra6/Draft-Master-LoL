@@ -18,6 +18,7 @@
 
 import { Role } from '../types';
 import { ROLES_ORDER } from './storage';
+import { getChampionRoleProfile } from '../utils/championRoles';
 import {
   ChampionPoolEntry,
   MatchRecord,
@@ -176,6 +177,34 @@ function playerTotalPoolGames(
   return total;
 }
 
+export interface MasteryInput {
+  points: number;
+  level: number | null;
+  lastPlayTime: string | null;
+}
+
+const MASTERY_MIN_POINTS = 40_000;
+const MASTERY_MAX_DELTA = 0.75;
+
+/**
+ * Bono de maestría acotado [0, 0.75]. Escalonado por puntos (la maestría acumulada es un indicio de familiaridad, no de
+ * rendimiento actual), atenuado por recencia de la última partida y a la mitad si ya hay partidas reales registradas
+ * (la experiencia ya pesa en prepDelta: no se cuenta dos veces).
+ */
+export function masteryBonusFor(
+  points: number,
+  lastPlayTime: string | null,
+  gamesCount: number,
+  nowMs: number
+): { delta: number; days: number | null } {
+  const days = daysBetween(lastPlayTime, nowMs);
+  if (!Number.isFinite(points) || points < MASTERY_MIN_POINTS) return { delta: 0, days };
+  const tier = points >= 250_000 ? 0.75 : points >= 100_000 ? 0.5 : 0.25;
+  const recency = days === null ? 0.6 : days <= 90 ? 1 : days <= 365 ? 0.75 : 0.5;
+  const exp = gamesCount >= 5 ? 0.5 : 1;
+  return { delta: Math.round(Math.min(MASTERY_MAX_DELTA, tier * recency * exp) * 100) / 100, days };
+}
+
 export function evaluatePlayerChampionProfile(opts: {
   championId: string;
   role: Role;
@@ -184,6 +213,7 @@ export function evaluatePlayerChampionProfile(opts: {
   localStats: AggregatedLocalChampStats | null;
   totalPoolGames: number;
   nowMs?: number;
+  mastery?: MasteryInput | null;
 }): PlayerChampionProfile {
   const { championId, role, player, entry, localStats, totalPoolGames } = opts;
   const nowMs = opts.nowMs ?? Date.now();
@@ -192,7 +222,9 @@ export function evaluatePlayerChampionProfile(opts: {
   const riotGames = entry?.riotStats?.games ?? 0;
   const riotWins = entry?.riotStats?.wins ?? 0;
   const riotLosses = entry?.riotStats?.losses ?? 0;
-  const masteryPoints = entry?.riotStats?.masteryPoints ?? 0;
+  const masteryPoints = opts.mastery?.points ?? entry?.riotStats?.masteryPoints ?? 0;
+  const masteryLevel = opts.mastery?.level ?? entry?.riotStats?.masteryLevel ?? null;
+  const masteryLastPlay = opts.mastery?.lastPlayTime ?? entry?.riotStats?.lastPlayedAt ?? null;
 
   const localGames = localStats?.games ?? 0;
   const localWins = localStats?.wins ?? 0;
@@ -205,7 +237,7 @@ export function evaluatePlayerChampionProfile(opts: {
   const winRatePct = decided > 0 ? Math.round((wins / decided) * 100) : null;
 
   // Regla estricta: maestría alta sin partidas reales NUNCA equivale a competencia actual
-  const masteryOnlyWarning = Boolean(entry?.riotStats && riotGames === 0 && localGames === 0 && masteryPoints > 0);
+  const masteryOnlyWarning = Boolean((entry?.riotStats || opts.mastery) && riotGames === 0 && localGames === 0 && masteryPoints > 0);
   // Regla estricta: n < 5 nunca se toma como evidencia sólida de rendimiento
   const smallSampleWinRate = gamesCount > 0 && gamesCount < 5;
 
@@ -227,7 +259,7 @@ export function evaluatePlayerChampionProfile(opts: {
   const isFlex = Boolean(entry && (entry.isFlex || entry.plausibleRoles.length > 1));
 
   // Si no está en el pool ni tiene partidas jugadas en ese rol/jugador -> NO_DATA
-  if (!entry && gamesCount === 0) {
+  if (!entry && gamesCount === 0 && !(opts.mastery && opts.mastery.points > 0)) {
     return {
       championId,
       role,
@@ -378,6 +410,12 @@ export function evaluatePlayerChampionProfile(opts: {
     isFlex,
     manualTier: entry?.tier || null,
     prepDelta: bounded,
+    ...(masteryPoints > 0
+      ? (() => {
+          const mb = masteryBonusFor(masteryPoints, masteryLastPlay, gamesCount, nowMs);
+          return { masteryPoints, masteryLevel, masteryDays: mb.days, masteryDelta: mb.delta };
+        })()
+      : { masteryPoints: null, masteryLevel: null, masteryDays: null, masteryDelta: 0 }),
     reason: reasons.join(' · ') || 'Sin evidencia suficiente.',
   };
 }
@@ -385,7 +423,8 @@ export function evaluatePlayerChampionProfile(opts: {
 export function buildTeamRoleProfiles(
   team: TeamProfile | null,
   matches: MatchRecord[],
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  opts: { masteryAware?: boolean } = {}
 ): {
   byRole: Record<Role, Record<string, PlayerChampionProfile>>;
   topByRole: Record<Role, PlayerChampionProfile[]>;
@@ -449,6 +488,28 @@ export function buildTeamRoleProfiles(
       }
     }
 
+    // Maestría de por vida (Champion-Mastery-V4) del titular: fuente independiente de las partidas descargadas.
+    const masteryMap = new Map<string, MasteryInput>();
+    for (const m of starter?.riotAccount?.masteries ?? []) {
+      masteryMap.set(normId(m.championId), {
+        points: m.masteryPoints,
+        level: m.masteryLevel,
+        lastPlayTime: m.lastPlayTime,
+      });
+    }
+    if (opts.masteryAware && starter) {
+      // Campeones con mucha maestría fuera del pool: candidatos solo si su rol plausible incluye este rol.
+      const top = [...(starter.riotAccount?.masteries ?? [])]
+        .sort((a, b) => b.masteryPoints - a.masteryPoints)
+        .slice(0, 20);
+      for (const m of top) {
+        const cid = normId(m.championId);
+        if (candidateEntries.has(cid) || m.masteryPoints < MASTERY_MIN_POINTS) continue;
+        if (!getChampionRoleProfile(m.championId).plausibleRoles.includes(role)) continue;
+        candidateEntries.set(cid, { player: starter, entry: null });
+      }
+    }
+
     const totalGames = playerTotalPoolGames(starter, localRoleMap);
     const profiles: PlayerChampionProfile[] = [];
 
@@ -463,12 +524,17 @@ export function buildTeamRoleProfiles(
         localStats: local,
         totalPoolGames: totalGames,
         nowMs,
+        mastery: player && player === starter ? masteryMap.get(cid) ?? null : null,
       });
       byRole[role][cid] = profile;
       profiles.push(profile);
     }
 
-    profiles.sort((a, b) => b.prepDelta - a.prepDelta || b.gamesCount - a.gamesCount);
+    profiles.sort(
+      (a, b) =>
+        b.prepDelta + (opts.masteryAware ? b.masteryDelta ?? 0 : 0) - (a.prepDelta + (opts.masteryAware ? a.masteryDelta ?? 0 : 0)) ||
+        b.gamesCount - a.gamesCount
+    );
     topByRole[role] = profiles;
   }
 

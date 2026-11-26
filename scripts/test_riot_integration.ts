@@ -8,6 +8,7 @@
  *  - Fusión honesta en Team Prep (propiedad no verificada, remakes, ARAM, maestría sin partidas)
  */
 
+import { aggregateRiotLogByChampion } from '../src/teamPrep/riotLog';
 import { Readable } from 'node:stream';
 import type { ServerResponse } from 'node:http';
 import capabilitiesHandler from '../server/functions/capabilities';
@@ -407,8 +408,9 @@ async function runTests() {
       'syncPlayer filtra remakes y ARAM, conserva ownershipVerified=false y lee League-V4/Summoner-V4'
     );
 
-    const threshSummary = syncRes.championSummaries.find((c) => c.championId === 'Thresh');
-    const aatroxSummary = syncRes.championSummaries.find((c) => c.championId === 'Aatrox');
+    const aggregatedSync = aggregateRiotLogByChampion(syncRes.newMatches, syncRes.masteries, syncRes.syncedAt);
+    const threshSummary = aggregatedSync.get('Thresh') && { riotStats: aggregatedSync.get('Thresh')!.stats, observedRoles: aggregatedSync.get('Thresh')!.observedRoles };
+    const aatroxSummary = aggregatedSync.get('Aatrox') && { riotStats: aggregatedSync.get('Aatrox')!.stats, observedRoles: aggregatedSync.get('Aatrox')!.observedRoles };
     assert(
       Boolean(threshSummary) &&
         threshSummary!.riotStats.games === 1 &&
@@ -506,7 +508,7 @@ async function runTests() {
         const blankSupport = ws.teams[0].roster[4];
         blankSupport.displayName = '';
         ws.teams[0].roster[4] = mergeRiotSyncIntoPlayer(blankSupport, syncRes);
-        const savedOk = saveTeamPrepWorkspace(ws);
+        const savedOk = saveTeamPrepWorkspace(ws).ok;
         const reloaded = loadTeamPrepWorkspace();
         const persistedSupport = reloaded.teams[0].roster[4];
         assert(
@@ -634,8 +636,8 @@ async function runTests() {
         svc
       );
       assert(
-        rSync.getStatus() === 200 && Array.isArray(rSync.getJson()?.championSummaries),
-        'POST /api/riot/sync-player -> 200 con championSummaries'
+        rSync.getStatus() === 200 && Array.isArray(rSync.getJson()?.newMatches),
+        'POST /api/riot/sync-player -> 200 con newMatches'
       );
 
       const rAcc = makeRes();
