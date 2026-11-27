@@ -91,7 +91,7 @@ function privacyBlocks(): Block[] {
       ul: [
         'Signed-in users can unlink a sign-in provider (including a Riot account) and delete their account from the Account window (“Eliminar cuenta y datos”). Account deletion removes the account and the records linked to it in our database, including linked sign-in providers, sessions, claimed Riot accounts and the cloud workspace.',
         'Data stored in your browser is not removed by account deletion; you can clear it from your browser settings.',
-        'Sessions expire after up to 30 days or when you sign out (sign-out revokes the session). Expired or revoked session records are not purged automatically yet and are removed when you delete your account.',
+        'Sessions expire after up to 30 days or when you sign out (sign-out revokes the session). Expired or revoked session records, used or expired verification tokens and expired sign-in states are purged automatically on a rolling basis, and all of them are removed when you delete your account.',
         'Backups and logs kept by Neon, Vercel and other providers follow those providers’ own retention windows, which depend on the plan in use. We do not promise their immediate deletion, and we do not set separate retention periods for them. Legal retention obligations, if any apply, take precedence.',
       ],
     },

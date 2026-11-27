@@ -14,7 +14,8 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createSqliteDatabase } from '../server/db/client';
+import { createSqliteDatabase, type SqlDatabase } from '../server/db/client';
+import { runMigrations, type SqlExecutor } from '../server/db/migrations';
 import {
   buildCookieAttributes,
   SESSION_COOKIE_NAME,
@@ -30,6 +31,25 @@ import { createBlankServerWorkspace } from '../server/teamPrepHelpers';
 import { getCapabilitiesPayload } from '../server/riotHttp';
 import { buildSyncKnowledge, summarizeLogByQueue } from '../src/teamPrep/riotLog';
 import { createBlankTeamProfile, mergeRiotSyncIntoPlayer } from '../src/teamPrep/storage';
+
+/** Postgres real (PGlite/WASM) con int8 como string, igual que `pg`: TEST_DB=pglite npm run test:auth */
+async function createPgliteTestDb(): Promise<SqlDatabase> {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const pg = new PGlite({ parsers: { 20: (v: string) => v } });
+  const mk = (c: { query: (sql: string, params?: any[]) => Promise<any> }): SqlExecutor => ({
+    async query(sql, params = []) { return (await c.query(sql, params as any[])).rows as any[]; },
+    async queryOne(sql, params = []) { return ((await c.query(sql, params as any[])).rows[0] as any) ?? null; },
+    async execute(sql, params = []) { const r = await c.query(sql, params as any[]); return { rowCount: r.affectedRows ?? 0 }; },
+  });
+  const root = mk(pg as any);
+  await runMigrations(root, 'postgres');
+  return {
+    mode: 'POSTGRESQL',
+    ...root,
+    async transaction(fn) { return pg.transaction(async (tx) => fn(mk(tx as any))); },
+    async close() { await pg.close(); },
+  };
+}
 
 interface CookieJar {
   cookies: Record<string, string>;
@@ -175,7 +195,7 @@ async function runTests() {
   assert.equal(caps.emailDeliveryConfigured, false);
 
   // Prepare isolated SQLite :memory: + ephemeral HTTP server + debug token capture
-  const db = await createSqliteDatabase(':memory:');
+  const db = process.env.TEST_DB === 'pglite' ? await createPgliteTestDb() : await createSqliteDatabase(':memory:');
   const verificationTokens: string[] = [];
   const resetTokens: string[] = [];
 

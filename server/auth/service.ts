@@ -314,6 +314,21 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     };
   }
 
+
+  let lastPurgeAt = 0;
+  /** Limpieza oportunista (máx. 1 vez/hora por instancia): sesiones vencidas/revocadas, tokens usados/vencidos y estados OAuth vencidos. */
+  async function purgeExpiredAuthRecords(now: number): Promise<void> {
+    if (now - lastPurgeAt < 60 * 60 * 1000) return;
+    lastPurgeAt = now;
+    try {
+      await db.execute('DELETE FROM sessions WHERE expires_at <= $1 OR revoked_at IS NOT NULL', [now]);
+      await db.execute('DELETE FROM verification_tokens WHERE expires_at <= $1 OR used_at IS NOT NULL', [now]);
+      await db.execute('DELETE FROM oauth_states WHERE expires_at <= $1', [now]);
+    } catch (err) {
+      console.error('Auth purge failed (non fatal):', err instanceof Error ? err.message : err);
+    }
+  }
+
   async function createSession(
     executor: SqlExecutor,
     userId: string,
@@ -324,6 +339,8 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     const csrfSecret = generateOpaqueToken(24);
     const tokenHash = sha256Hex(sessionToken);
     const expiresAt = now + SESSION_TTL_SEC * 1000;
+
+    void purgeExpiredAuthRecords(now);
 
     await executor.execute(
       `INSERT INTO sessions (id, user_id, token_hash, csrf_secret, user_agent, ip_hash, created_at, expires_at, last_seen_at, revoked_at)

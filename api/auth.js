@@ -2737,12 +2737,25 @@ function createAuthService(db, opts = {}) {
       updatedAt: userRow.updated_at
     };
   }
+  let lastPurgeAt = 0;
+  async function purgeExpiredAuthRecords(now) {
+    if (now - lastPurgeAt < 60 * 60 * 1e3) return;
+    lastPurgeAt = now;
+    try {
+      await db.execute("DELETE FROM sessions WHERE expires_at <= $1 OR revoked_at IS NOT NULL", [now]);
+      await db.execute("DELETE FROM verification_tokens WHERE expires_at <= $1 OR used_at IS NOT NULL", [now]);
+      await db.execute("DELETE FROM oauth_states WHERE expires_at <= $1", [now]);
+    } catch (err) {
+      console.error("Auth purge failed (non fatal):", err instanceof Error ? err.message : err);
+    }
+  }
   async function createSession(executor, userId, meta) {
     const now = nowFn();
     const sessionToken = generateOpaqueToken(32);
     const csrfSecret = generateOpaqueToken(24);
     const tokenHash = sha256Hex(sessionToken);
     const expiresAt = now + SESSION_TTL_SEC * 1e3;
+    void purgeExpiredAuthRecords(now);
     await executor.execute(
       `INSERT INTO sessions (id, user_id, token_hash, csrf_secret, user_agent, ip_hash, created_at, expires_at, last_seen_at, revoked_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL)`,
