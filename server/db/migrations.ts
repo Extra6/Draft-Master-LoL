@@ -22,7 +22,11 @@ interface MigrationDef {
   version: number;
   name: string;
   statements: string[];
+  /** Solo se ejecuta en ese motor (SQLite no soporta ALTER COLUMN TYPE; su INTEGER ya es de 64 bits). */
+  only?: SqlDialect;
 }
+
+export type SqlDialect = 'postgres' | 'sqlite';
 
 export const MIGRATIONS: MigrationDef[] = [
   {
@@ -151,9 +155,21 @@ export const MIGRATIONS: MigrationDef[] = [
       `CREATE INDEX IF NOT EXISTS idx_riot_matches_puuid_end ON riot_player_matches (puuid, game_end_ms DESC)`,
     ],
   },
+  {
+    version: 2,
+    name: 'auth_timestamps_bigint',
+    only: 'postgres',
+    // Estas columnas guardan epoch en MILISEGUNDOS (Date.now() ~1.79e12), que desborda INTEGER (int4, máx 2.147e9).
+    // ALTER ... TYPE BIGINT es idempotente y conserva todas las filas existentes.
+    statements: [
+      `ALTER TABLE sessions ALTER COLUMN created_at TYPE BIGINT, ALTER COLUMN expires_at TYPE BIGINT, ALTER COLUMN last_seen_at TYPE BIGINT, ALTER COLUMN revoked_at TYPE BIGINT`,
+      `ALTER TABLE verification_tokens ALTER COLUMN created_at TYPE BIGINT, ALTER COLUMN expires_at TYPE BIGINT, ALTER COLUMN used_at TYPE BIGINT`,
+      `ALTER TABLE oauth_states ALTER COLUMN created_at TYPE BIGINT, ALTER COLUMN expires_at TYPE BIGINT`,
+    ],
+  },
 ];
 
-export async function runMigrations(db: SqlExecutor): Promise<void> {
+export async function runMigrations(db: SqlExecutor, dialect: SqlDialect = 'sqlite'): Promise<void> {
   await db.execute(
     `CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
@@ -169,6 +185,14 @@ export async function runMigrations(db: SqlExecutor): Promise<void> {
 
   for (const mig of MIGRATIONS) {
     if (applied.has(mig.version)) continue;
+    if (mig.only && mig.only !== dialect) {
+      // Se registra como aplicada para mantener el historial alineado entre motores.
+      await db.execute(
+        `INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING`,
+        [mig.version, mig.name, new Date().toISOString()]
+      );
+      continue;
+    }
     for (const stmt of mig.statements) {
       await db.execute(stmt);
     }

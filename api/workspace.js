@@ -322,9 +322,21 @@ var MIGRATIONS = [
       )`,
       `CREATE INDEX IF NOT EXISTS idx_riot_matches_puuid_end ON riot_player_matches (puuid, game_end_ms DESC)`
     ]
+  },
+  {
+    version: 2,
+    name: "auth_timestamps_bigint",
+    only: "postgres",
+    // Estas columnas guardan epoch en MILISEGUNDOS (Date.now() ~1.79e12), que desborda INTEGER (int4, máx 2.147e9).
+    // ALTER ... TYPE BIGINT es idempotente y conserva todas las filas existentes.
+    statements: [
+      `ALTER TABLE sessions ALTER COLUMN created_at TYPE BIGINT, ALTER COLUMN expires_at TYPE BIGINT, ALTER COLUMN last_seen_at TYPE BIGINT, ALTER COLUMN revoked_at TYPE BIGINT`,
+      `ALTER TABLE verification_tokens ALTER COLUMN created_at TYPE BIGINT, ALTER COLUMN expires_at TYPE BIGINT, ALTER COLUMN used_at TYPE BIGINT`,
+      `ALTER TABLE oauth_states ALTER COLUMN created_at TYPE BIGINT, ALTER COLUMN expires_at TYPE BIGINT`
+    ]
   }
 ];
-async function runMigrations(db) {
+async function runMigrations(db, dialect = "sqlite") {
   await db.execute(
     `CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
@@ -338,6 +350,13 @@ async function runMigrations(db) {
   const applied = new Set(appliedRows.map((r) => Number(r.version)));
   for (const mig of MIGRATIONS) {
     if (applied.has(mig.version)) continue;
+    if (mig.only && mig.only !== dialect) {
+      await db.execute(
+        `INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING`,
+        [mig.version, mig.name, (/* @__PURE__ */ new Date()).toISOString()]
+      );
+      continue;
+    }
     for (const stmt of mig.statements) {
       await db.execute(stmt);
     }
@@ -423,7 +442,7 @@ async function createPostgresDatabase(connectionString) {
     }
   });
   const root = execOn(pool);
-  await runMigrations(root);
+  await runMigrations(root, "postgres");
   return {
     mode: "POSTGRESQL",
     ...root,
@@ -483,7 +502,7 @@ async function createSqliteDatabase(filePath) {
       return { rowCount: Number(info.changes ?? 0) };
     }
   };
-  await runMigrations(executor);
+  await runMigrations(executor, "sqlite");
   return {
     mode: "LOCAL_SQLITE",
     ...executor,

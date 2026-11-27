@@ -19,7 +19,7 @@
     "benchmark:decision": "tsx scripts/benchmark_competitive_drafts.ts",
     "test:hooks": "tsx scripts/test_app_hooks.tsx",
     "test:riot": "tsx scripts/test_riot_integration.ts && tsx scripts/test_riot_history.ts && tsx scripts/test_external_import.ts && tsx scripts/test_team_prep.ts",
-    "test:auth": "tsx scripts/test_auth_and_persistence.ts",
+    "test:auth": "tsx scripts/test_auth_and_persistence.ts && tsx scripts/test_auth_timestamps_bigint.ts",
     "test": "npm run test:integrity && npm run test:interactions && npm run test:decision && npm run test:hooks && npm run test:riot && npm run test:auth && npm run test:serverless",
     "package": "npm run build && pkg dist-server/server.cjs --target node18-win-x64,node18-linux-x64 --out-path dist"
   },
@@ -48,6 +48,7 @@
     "vite": "^6.4.3"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.0",
     "@types/express": "^4.17.21",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^22.14.0",

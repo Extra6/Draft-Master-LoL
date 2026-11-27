@@ -121,7 +121,7 @@ export async function createPostgresDatabase(connectionString: string): Promise<
   });
 
   const root = execOn(pool);
-  await runMigrations(root);
+  await runMigrations(root, 'postgres');
 
   return {
     mode: 'POSTGRESQL',
@@ -185,7 +185,7 @@ export async function createSqliteDatabase(filePath: string): Promise<SqlDatabas
     },
   };
 
-  await runMigrations(executor);
+  await runMigrations(executor, 'sqlite');
 
   return {
     mode: 'LOCAL_SQLITE',
