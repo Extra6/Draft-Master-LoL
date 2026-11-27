@@ -460,6 +460,7 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
     teamPrep: otpCtx,
     competitiveMode: true,
     onlyRoles: ['MID'],
+    forcedTurn: { side: 'BLUE', type: 'PICK' },
   });
   const oriOut = cmpOtp.compared.find((c) => c.championName === 'Orianna');
   const talonOut = cmpOtp.compared.find((c) => c.championName === 'Talon');
@@ -642,7 +643,7 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
     redPicks: redFlexible,
     blueBans: ['Zed', 'Yone', 'Aatrox'],
     redBans: ['Varus', 'Thresh', 'Nautilus'],
-    turnIndex: 10, // Phase 2 ban turn
+    turnIndex: 12, // Phase 2 ban turn (índice 12 = B1 de bans de fase 2)
     playerSide: 'BLUE',
   };
 
@@ -658,13 +659,19 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
     ),
     `Ban fase 2 en Modo Competitivo evalúa contexto real del tablero (${banRep.best?.championName}, ${banRep.best?.banKind})`,
   );
+  // Exposición de aliados y proyección rival se evalúan en el turno de PICK previo (índice 10): un ban de fase 2
+  // bien elegido puede justamente neutralizar el counter que exponía al aliado.
+  const midPickRep = recommendDecision({ ...midBanDraft, turnIndex: 10 }, undefined, {
+    preset: 'RAPIDO',
+    competitiveMode: true,
+  });
   ok(
-    Boolean(banRep.consequences?.rivalArchetypeProjection?.length),
-    `Proyección de arquetipos rivales presente bajo picks ocultos (${banRep.consequences?.rivalArchetypeProjection?.[0] || 'none'})`,
+    Boolean(midPickRep.consequences?.rivalArchetypeProjection?.length),
+    `Proyección de arquetipos rivales presente bajo picks ocultos (${midPickRep.consequences?.rivalArchetypeProjection?.[0] || 'none'})`,
   );
   ok(
-    Boolean(banRep.consequences?.exposedAllies?.length),
-    `Detecta exposición estructural de aliados ya revelados (${banRep.consequences?.exposedAllies?.[0] || 'none'})`,
+    Boolean(midPickRep.consequences?.exposedAllies?.length),
+    `Detecta exposición estructural de aliados ya revelados (${midPickRep.consequences?.exposedAllies?.[0] || 'none'})`,
   );
 
   // First pick BLUE (turn 6): verify optionsLostIfSkipped & blind/turn-order awareness
@@ -704,6 +711,7 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   const scanRep = recommendDecision(fullScanDraft, undefined, {
     competitiveMode: true,
     onlyRoles: ['JUNGLE'],
+    forcedTurn: { side: 'BLUE', type: 'PICK' },
     overrides: { maxDepth: 2, evalBudget: 500, nodeBudget: 25000 },
   });
   ok(
