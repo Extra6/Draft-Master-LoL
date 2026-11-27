@@ -144,7 +144,7 @@ try {
     `[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();const t=(e.innerText||'');return r.width>140&&r.width<280&&r.height>40&&r.height<260&&(${side === 'BLUE' ? 'r.x<300' : 'r.x>1180'})&&t.trim().toUpperCase().startsWith(${JSON.stringify(role)})${requireSelector ? `&&!!e.querySelector(${JSON.stringify(requireSelector)})` : ''}}).sort((a,b)=>a.getBoundingClientRect().width*a.getBoundingClientRect().height-b.getBoundingClientRect().width*b.getBoundingClientRect().height)[0]`;
 
   const clearSlot = async (side, role) => {
-    const ok = await click(`(${slotCardExpr(side, role, 'button[title^="Clear "]')})?.querySelector('button[title^="Clear "]')`);
+    const ok = await click(`(${slotCardExpr(side, role, 'button[title="Limpiar selección"]')})?.querySelector('button[title="Limpiar selección"]')`);
     await sleep(300);
     return ok;
   };
@@ -232,7 +232,7 @@ try {
   await place('BLUE', 'MID', 'Yasuo'); // BLUE: Yasuo (MID) + Alistar (SUPPORT)
   await place('RED', 'MID', 'Ahri');
   await click(slotExpr('BLUE', 'TOP'));
-  await analyze('s5a');
+  await analyze("s5a");
   const cmpBefore = await compareTwo('Malphite', 'Ornn');
   const malBefore = extractRobust(cmpBefore, 'Malphite');
 

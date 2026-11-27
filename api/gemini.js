@@ -24627,22 +24627,29 @@ function calculateContextualAdcFollowUp(cap, prof, initiatorCap) {
 }
 function calculateSteroidSynergyFactor(cap, prof) {
   if (!cap) return 0;
-  if (!cap.offensive.isAutoAttackReliant && cap.mobility.dashIntensity !== "HIGH") {
-    return 0;
-  }
-  if (cap.mobility.dashIntensity === "HIGH" && cap.offensive.isAutoAttackReliant) {
+  const pokeLevel = ratingToLevel(prof.poke);
+  if (cap.offensive.isOnHitHypercarry) {
     return 1;
   }
   if (cap.offensive.isAutoAttackReliant) {
+    if (!cap.mobility.hasBlinks && pokeLevel <= 3) {
+      return 0.9;
+    }
+    if (cap.mobility.hasBlinks && pokeLevel >= 4) {
+      return 0.55;
+    }
     if (cap.mobility.hasDashes || cap.attackRange <= 525) {
       return 0.85;
     }
     if (cap.attackRange >= 600) {
       return 0.75;
     }
-    return 0.6;
+    return 0.7;
   }
-  return 0.4;
+  if (cap.mobility.dashIntensity === "HIGH") {
+    return 0.4;
+  }
+  return 0;
 }
 function calculateDuoLaneVolatility(allyAdcProf, allySuppProf, oppAdcProf, oppSuppProf) {
   const allyKillPotential = (ratingToLevel(allyAdcProf.allIn) + ratingToLevel(allySuppProf.allIn)) / 2;
@@ -24797,8 +24804,11 @@ function evaluateDuoLaneValue(allyAdc, allySupp, oppAdc, oppSupp) {
     const allyDuoPoke = ratingToLevel(allyAdcProf.poke) + ratingToLevel(allySuppProf.poke);
     const oppDuoPoke = ratingToLevel(oppAdcProf.poke) + ratingToLevel(oppSuppProf.poke);
     const pokeDiff = allyDuoPoke - oppDuoPoke;
-    if (Math.abs(pokeDiff) >= 2 && Math.abs(rawSpacingShift) < 3) {
-      rawSpacingShift += pokeDiff * 1.2;
+    if (Math.abs(pokeDiff) >= 2) {
+      const bonusCap = Math.abs(rawSpacingShift) >= 3 ? 0.55 : 1;
+      const allyDoublePokeTempo = allyDoubleRanged && ratingToLevel(allyAdcProf.poke) >= 3 && ratingToLevel(allySuppProf.poke) >= 3 ? oppTrueSustain <= 1 ? 1.5 : 0.7 : 0;
+      const oppDoublePokeTempo = oppDoubleRanged && ratingToLevel(oppAdcProf.poke) >= 3 && ratingToLevel(oppSuppProf.poke) >= 3 ? allyTrueSustain <= 1 ? 1.5 : 0.7 : 0;
+      rawSpacingShift += pokeDiff * 1.15 * bonusCap + (allyDoublePokeTempo - oppDoublePokeTempo);
     }
   }
   if (rawSpacingShift > 0 && oppTrueSustain >= 2) {
@@ -24981,8 +24991,12 @@ function evaluateDuoLaneValue(allyAdc, allySupp, oppAdc, oppSupp) {
       });
     }
   }
-  const allySteroidFactor = allySuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(allyAdcCap, allyAdcProf) : 0;
-  const oppSteroidFactor = oppSuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(oppAdcCap, oppAdcProf) : 0;
+  const allySuppEff = getAbilityEffectProfile(allySupp.championId);
+  const oppSuppEff = getAbilityEffectProfile(oppSupp.championId);
+  const allyOnHitMult = (allySuppEff?.onHitBuffProvider || allySuppEff?.grantsAttackSpeed) && allyAdcCap?.offensive.isAutoAttackReliant ? 1.22 : 1;
+  const oppOnHitMult = (oppSuppEff?.onHitBuffProvider || oppSuppEff?.grantsAttackSpeed) && oppAdcCap?.offensive.isAutoAttackReliant ? 1.22 : 1;
+  const allySteroidFactor = allySuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(allyAdcCap, allyAdcProf) * allyOnHitMult : 0;
+  const oppSteroidFactor = oppSuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(oppAdcCap, oppAdcProf) * oppOnHitMult : 0;
   if (allySteroidFactor > 0 || oppSteroidFactor > 0) {
     const steroidShift = 4.5 * (allySteroidFactor - oppSteroidFactor);
     if (Math.abs(steroidShift) >= 0.5) {
@@ -25000,6 +25014,39 @@ function evaluateDuoLaneValue(allyAdc, allySupp, oppAdc, oppSupp) {
         disadvantage: !favorsAlly ? `${oppSupp.championId}'s steroid buffs amplify ${oppAdc.championId}'s damage.` : void 0
       });
     }
+  }
+  const rescueTurnaroundScore = (adcCap, adcProf, suppCap, suppProf) => {
+    const adcDelivers = Boolean(adcCap?.defensive.hasAllyRescue);
+    const suppRescues = Boolean(suppCap?.defensive.hasAllyRescue);
+    const adcAggressiveClose = !adcCap?.isMelee && (adcCap?.attackRange ?? 550) <= 550 && (ratingToLevel(adcProf.allIn) >= 3 || ratingToLevel(adcProf.earlyPower) >= 3);
+    const suppTurnaroundKit = Boolean(
+      suppCap?.utility.hasEnchanterSteroid && (ratingToLevel(suppProf.poke) >= 2 || suppCap?.offensive.hasAOEInitiation || suppCap?.crowdControl.hasDisengagePeel || suppRescues)
+    );
+    if (adcDelivers && (suppTurnaroundKit || suppCap?.offensive.hasAOEInitiation || suppCap?.crowdControl.hasHook)) {
+      return 2.6;
+    }
+    if (suppRescues && adcAggressiveClose) {
+      return 2;
+    }
+    return 0;
+  };
+  const allyRescueSyn = rescueTurnaroundScore(allyAdcCap, allyAdcProf, allySuppCap, allySuppProf);
+  const oppRescueSyn = rescueTurnaroundScore(oppAdcCap, oppAdcProf, oppSuppCap, oppSuppProf);
+  const netRescueSyn = allyRescueSyn - oppRescueSyn;
+  if (Math.abs(netRescueSyn) >= 0.8) {
+    const favorsAlly = netRescueSyn > 0;
+    ledger.recordInteraction({
+      category: "STEROID_AMPLIFICATION",
+      interactionId: "RESCUE_TURNAROUND_BOT_DUO",
+      sourceKit: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId}` : `${oppAdc.championId} + ${oppSupp.championId}`,
+      targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
+      causalEvent: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} chain rescue/delivery mechanics with aggressive 2v2 turnaround trading.` : `${oppAdc.championId} + ${oppSupp.championId} chain rescue/delivery mechanics with aggressive 2v2 turnaround trading.`,
+      counterplay: "Bait rescue or delivery cooldowns before committing full 2v2 all-ins.",
+      netShift: netRescueSyn,
+      keyFactor: favorsAlly ? "Rescue-Delivery Turnaround Duo" : "Opposing Rescue-Delivery Duo",
+      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} enable aggressive all-in turnaround with safety net.` : void 0,
+      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} enable aggressive turnaround all-ins.` : void 0
+    });
   }
   const allyEarlyPower = ratingToLevel(allyAdcProf.earlyPower) + ratingToLevel(allySuppProf.earlyPower);
   const oppEarlyPower = ratingToLevel(oppAdcProf.earlyPower) + ratingToLevel(oppSuppProf.earlyPower);
@@ -30108,6 +30155,24 @@ function evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledger) 
         });
       }
     }
+    const trueDamageThreats = allySquad.filter(
+      (a) => a.cap.offensive.hasTrueDamage || a.cap.damageProfile?.primaryStyle === "TRUE"
+    );
+    if (trueDamageThreats.length > 0 && enemyTanks.length > 0 && magicCount + mixedOrTrueCount >= 1) {
+      ledger.record({
+        mechanicalEventId: `TRUE_DAMAGE_BYPASSES_TANK_MITIGATION_${trueDamageThreats[0].championId}_VS_${primaryTank.championId}`,
+        category: "DAMAGE_PROFILE_RESISTANCE",
+        sourceChampions: [trueDamageThreats[0].championId],
+        sourceMechanics: ["hasTrueDamage", "mitigationBypass"],
+        targetChampions: [primaryTank.championId],
+        targetMechanics: ["inflatedResistancesTank"],
+        context: { formationContext: "Extended front-to-back resistance check" },
+        counterplay: { available: true, mechanics: ["Build raw health pools and reduce combat uptime with crowd control"] },
+        immediateConsequence: `${trueDamageThreats[0].championId} aporta da\xF1o verdadero que ignora la acumulaci\xF3n de armadura/RM de ${primaryTank.championId}`,
+        strategicConsequence: `La l\xEDnea frontal rival pierde eficiencia de resistencias frente al da\xF1o verdadero aliado`,
+        netShift: enemyTanks.length >= 2 ? 2.4 : 1.6
+      });
+    }
   }
   const allyBotAdc = allySquad.find((a) => a.role === "ADC");
   const allyBotSup = allySquad.find((a) => a.role === "SUPPORT");
@@ -31552,6 +31617,43 @@ function analyzeJungleLaneDependencies(allyInput, enemyInput) {
           champions: [jg.championId, fragileZeroPrioLanes[0].championId]
         });
       }
+    }
+    const topOrMid = allySquad.filter((a) => a.role === "TOP" || a.role === "MID");
+    const jgHasCC = hasReliableSetup(jg);
+    const soloChainCC = topOrMid.filter((l) => hasReliableSetup(l));
+    const jgSkirmishStrong = ratingToLevel2(jg.prof?.earlyPower) >= 3 || ratingToLevel2(jg.prof?.midPower) >= 3;
+    const soloSkirmishStrong = topOrMid.filter((l) => ratingToLevel2(l.prof?.earlyPower) >= 3 || ratingToLevel2(l.prof?.midPower) >= 3);
+    const mixedTopJgMidDamage = topOrMid.some((l) => l.damageType !== jg.damageType && (l.damageType === "PHYSICAL" || l.damageType === "MAGIC"));
+    if (soloChainCC.length >= 1 && (jgHasCC || jgSkirmishStrong) && soloSkirmishStrong.length >= 1 && mixedTopJgMidDamage) {
+      const anchorSolo = soloChainCC[0];
+      const msg = `N\xFAcleo superior ${anchorSolo.championId} (${anchorSolo.role}) + ${jg.championId} (JG) encadena CC, da\xF1o mixto y fuerza de escaramuza 2v2/3v3 en r\xEDo y larvas.`;
+      synergyNotes.push(msg);
+      events.push({
+        id: `TOP_JG_MID_SKIRMISH_CC_CHAIN_${jg.championId}_${anchorSolo.championId}`,
+        description: msg,
+        shift: soloChainCC.length >= 2 && topOrMid.length >= 2 ? 2.2 : 1.5,
+        champions: [jg.championId, ...topOrMid.slice(0, 2).map((l) => l.championId)]
+      });
+    }
+  }
+  const objSustainedDps = allySquad.filter(
+    (a) => !a.cap.isMelee && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry) || a.cap.offensive.hasPercentMaxHp || a.role === "JUNGLE" && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.hasPercentMaxHp)
+  );
+  const objPitControl = allySquad.filter(
+    (a) => a.cap.utility.createsTerrain || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.utility.inflatedResistancesTank
+  );
+  if (allySquad.length >= 3 && objSustainedDps.length >= 1 && objPitControl.length >= 1) {
+    const dpsChamp = objSustainedDps[0];
+    const ctrlChamp = objPitControl.find((c) => c.championId !== dpsChamp.championId);
+    if (ctrlChamp) {
+      const msg = `Control de objetivos \xE9picos (Drag\xF3n/Bar\xF3n): ${ctrlChamp.championId} asegura el foso mientras ${dpsChamp.championId} aporta DPS sostenido para derretir objetivos.`;
+      synergyNotes.push(msg);
+      events.push({
+        id: `OBJECTIVE_PIT_CONTROL_DPS_${ctrlChamp.championId}_${dpsChamp.championId}`,
+        description: msg,
+        shift: objSustainedDps.length >= 2 ? 1.8 : 1.2,
+        champions: [ctrlChamp.championId, dpsChamp.championId]
+      });
     }
   }
   const summary = frictionNotes[0] || synergyNotes[0] || (jg ? `${jg.championId} con ${strongPrioLanes.length} l\xEDnea(s) de prioridad y ${setupCCLanes.length} l\xEDnea(s) con setup de CC.` : `Sin jungla asignado a\xFAn; ${strongPrioLanes.length} l\xEDnea(s) con prioridad temprana.`);
