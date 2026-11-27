@@ -369,7 +369,9 @@ try {
   const poppyInJng = await ev(`(${slotExpr('BLUE', 'JUNGLE')})?.innerText || ''`);
   step('10. Cambio de rol mueve Poppy TOP -> JUNGLE', roleSwapOk && /POPPY/i.test(poppyInJng));
 
-  const undoOk = await click(`document.querySelector('button[title="Deshacer último pick o bloqueo"]')`);
+  await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
+  await sleep(300);
+  const undoOk = await click(`[...document.querySelectorAll('[data-testid="settings-draft-actions"] button')].find(b=>/Deshacer/i.test(b.textContent))`);
   await sleep(400);
   const poppyBackTop = await ev(`(${slotExpr('BLUE', 'TOP')})?.innerText || ''`);
   step('11. Deshacer revierte el cambio de rol', undoOk && /POPPY/i.test(poppyBackTop));
@@ -390,7 +392,9 @@ try {
   await shot('07_bans_y_roles');
 
   // Autocompletar → draft completo
-  await click(`document.querySelector('button[title="Completar aleatoriamente los espacios vacíos"]')`);
+  await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
+  await sleep(300);
+  await click(`[...document.querySelectorAll('[data-testid="settings-draft-actions"] button')].find(b=>/Autocompletar/i.test(b.textContent))`);
   await waitFor(`/Evaluación del Draft|VALOR GLOBAL/i.test(document.body.innerText)`, 20000);
   t = await text();
   await shot('08_completo');

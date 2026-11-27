@@ -217,6 +217,19 @@ export default function App() {
     setSelectedChamp(null);
   }, [draftHistory]);
 
+  // Atajo Ctrl/Cmd+Z para deshacer (fuera de campos de texto).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      e.preventDefault();
+      handleUndo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handleUndo]);
+
   const draftRef = React.useRef<DraftState | null>(null);
   draftRef.current = draft;
   const [previewChamp, setPreviewChamp] = useState<Champion | null>(null);
@@ -2611,8 +2624,8 @@ export default function App() {
 
 
   return (
-    <div className="h-screen h-[100dvh] bg-lo-deep text-lo-beige font-sans selection:bg-lo-gold/30 flex flex-col overflow-hidden border-2 sm:border-4 border-lo-border text-xs sm:text-base">
-      <nav className="h-auto lg:h-16 flex flex-col lg:flex-row items-center justify-between px-3 lg:px-6 border-b border-lo-border bg-lo-deep/90 backdrop-blur-md sticky top-0 z-50 py-2 lg:py-0 gap-2 lg:gap-0 shrink-0">
+    <div className="h-screen h-[100dvh] bg-lo-deep text-lo-beige font-sans selection:bg-lo-gold/30 flex flex-col overflow-hidden text-xs sm:text-base app-shell">
+      <nav className="h-auto lg:h-14 flex flex-col lg:flex-row items-center justify-between px-3 lg:px-6 border-b border-white/10 bg-lo-deep/80 backdrop-blur-xl shadow-[0_1px_0_rgba(200,170,110,0.12)] sticky top-0 z-50 py-2 lg:py-0 gap-2 lg:gap-0 shrink-0">
         <div className="flex items-center justify-between w-full lg:w-auto gap-3">
           <div className="flex items-center gap-3">
             <button
@@ -2666,92 +2679,6 @@ export default function App() {
             </button>
           )}
           <button
-            onClick={toggleOfflineMode}
-            className={`flex items-center gap-1 px-2.5 py-1.5 border rounded-lg text-[8px] lg:text-[9.5px] font-mono font-bold uppercase tracking-wider transition-all ${
-              offlineMode
-                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                : "bg-lo-gold/10 border-lo-gold/30 text-lo-gold hover:bg-lo-gold/20"
-            }`}
-            title={
-              offlineMode
-                ? "Motor determinista local activo (100% offline, sin llamadas externas)"
-                : "Modo híbrido: motor determinista + enriquecimiento IA opcional"
-            }
-          >
-            {offlineMode ? <WifiOff className="w-3 h-3" /> : <Cpu className="w-3 h-3" />}
-            {offlineMode ? "Offline Autónomo" : "Híbrido IA"}
-          </button>
-
-          {!showLobby && activeSection === "SANDBOX" && (
-            <button
-              onClick={handleUndo}
-              disabled={draftHistory.length === 0}
-              className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-lo-red/10 border border-lo-red/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-[#ee5a5a] hover:bg-lo-red/20 disabled:opacity-30 disabled:pointer-events-none transition-all"
-              title="Deshacer último pick o bloqueo"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Deshacer
-            </button>
-          )}
-          {!showLobby && activeSection === "SANDBOX" && isBuilderMode && (
-            <button
-              onClick={handleAutoFillRandom}
-              className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-lo-blue/10 border border-lo-blue/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-[#00a3db] hover:bg-lo-blue/20 transition-all shadow-[0_0_15px_rgba(0,163,219,0.15)]"
-              title="Completar aleatoriamente los espacios vacíos"
-            >
-              <Shuffle className="w-3.5 h-3.5" />
-              Autocompletar
-            </button>
-          )}
-          {!showLobby && activeSection === "SANDBOX" && (
-            <button
-              onClick={toggleBuilderMode}
-              className={`flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 border rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest transition-all ${
-                isBuilderMode
-                  ? "bg-lo-blue/10 text-[#00a3db] border-lo-blue/30 hover:bg-lo-blue/20"
-                  : "bg-white/5 text-lo-silver border-white/5 hover:bg-white/10"
-              }`}
-              title={
-                isBuilderMode
-                  ? "Volver al flujo guiado por turnos"
-                  : "Desbloquear edición libre del tablero"
-              }
-            >
-              <Sword className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
-              {isBuilderMode ? "Edición Libre" : "Constructor"}
-            </button>
-          )}
-          {!showLobby && activeSection === "SANDBOX" && (
-            <button
-              onClick={handleAnalyzeComp}
-              className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-lo-gold hover:bg-lo-gold/20 transition-all"
-              title="Analizar sinergias y condiciones de victoria 5v5"
-            >
-              <Brain className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
-              Sinergia 5v5
-            </button>
-          )}
-          {!showLobby && activeSection === "SANDBOX" && draft && draft.turnIndex > 0 && (
-            <button
-              onClick={() => setShowDraftReplay(true)}
-              className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-cyan-300 hover:bg-cyan-500/20 transition-all"
-              title="Revisar el draft turno por turno sin sesgo futuro"
-            >
-              <Clock className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
-              Replay
-            </button>
-          )}
-          {!showLobby && activeSection === "SANDBOX" && draft && draft.turnIndex >= DRAFT_ORDER.length && (
-            <button
-              onClick={handleFetchLearningSummary}
-              className="flex-1 lg:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-[8px] lg:text-[10px] font-bold uppercase tracking-widest text-emerald-400 hover:bg-emerald-500/20 transition-all shadow-[0_0_15px_rgba(16,185,129,0.15)]"
-              title="Revisar resumen pedagógico y decisiones clave"
-            >
-              <GraduationCap className="w-3 h-3 lg:w-3.5 lg:h-3.5" />
-              Resumen
-            </button>
-          )}
-          <button
             type="button"
             onClick={() => {
               setAccountModalTab(authUser ? "PROFILE" : "LOGIN");
@@ -2770,10 +2697,12 @@ export default function App() {
           </button>
           <button
             onClick={() => setShowConfig(true)}
-            className="w-8 h-8 lg:w-9 lg:h-9 border border-lo-gold/60 rounded-full bg-lo-gray shrink-0 flex items-center justify-center hover:bg-lo-gold/10 transition-all"
-            title="Configuración Táctica"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/[0.04] text-lo-silver hover:text-lo-gold hover:border-lo-gold/50 transition-all shrink-0 cursor-pointer text-[10px] font-semibold uppercase tracking-wider"
+            title="Ajustes (modo de motor, deshacer, edición libre, sinergia 5v5…)"
+            data-testid="settings-trigger-btn"
           >
             <Settings className="w-4 h-4 text-lo-gold" />
+            <span>Ajustes</span>
           </button>
         </div>
       </nav>
@@ -5134,6 +5063,67 @@ export default function App() {
             </div>
 
             <div className="space-y-8">
+              {/* Acciones del draft (antes en la barra superior) */}
+              {activeSection === "SANDBOX" && !showLobby && (
+                <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10" data-testid="settings-draft-actions">
+                  <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
+                    <Sword className="w-3.5 h-3.5" /> Acciones del draft
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={draftHistory.length === 0}
+                      onClick={() => { setShowConfig(false); handleUndo(); }}
+                      className="settings-action disabled:opacity-30 disabled:pointer-events-none"
+                      title="Atajo: Ctrl+Z"
+                    >
+                      <RotateCcw className="w-4 h-4" /> Deshacer último pick o bloqueo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowConfig(false); void toggleBuilderMode(); }}
+                      className="settings-action"
+                    >
+                      <Sword className="w-4 h-4" /> {isBuilderMode ? "Volver al flujo guiado" : "Edición libre del tablero"}
+                    </button>
+                    {isBuilderMode && (
+                      <button
+                        type="button"
+                        onClick={() => { setShowConfig(false); handleAutoFillRandom(); }}
+                        className="settings-action"
+                      >
+                        <Shuffle className="w-4 h-4" /> Autocompletar espacios vacíos
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => { setShowConfig(false); handleAnalyzeComp(); }}
+                      className="settings-action"
+                    >
+                      <Brain className="w-4 h-4" /> Sinergia 5v5
+                    </button>
+                    {draft && draft.turnIndex > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => { setShowConfig(false); setShowDraftReplay(true); }}
+                        className="settings-action"
+                      >
+                        <Clock className="w-4 h-4" /> Replay del draft
+                      </button>
+                    )}
+                    {draft && draft.turnIndex >= DRAFT_ORDER.length && (
+                      <button
+                        type="button"
+                        onClick={() => { setShowConfig(false); handleFetchLearningSummary(); }}
+                        className="settings-action"
+                      >
+                        <GraduationCap className="w-4 h-4" /> Resumen pedagógico
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Autonomous Engine Mode */}
               <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-4">
                 <div>
