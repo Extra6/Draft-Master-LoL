@@ -17,7 +17,8 @@ function privacyBlocks(): Block[] {
       h: '1. Who we are',
       p: [
         `Draftmaster (“Draftmaster”, “we”, “us”) is a web application for League of Legends players and teams: it lets users link Riot accounts, view statistics, manage teams and rosters, analyze drafts, and prepare competitive strategy. It is available at ${LEGAL_CONFIG.siteUrl}.`,
-        `Operator: ${operator()}.`,
+        `Operator: ${operator()}. Draftmaster is run by an individual, not by a company. Country: Argentina.`,
+        PENDING('legal identity (full name) and domicile of the data controller, which Argentine Law 25.326 requires to be disclosed; to be provided by the operator'),
         `Contact for privacy requests: ${contact()}.`,
         DISCLAIMER,
       ],
@@ -70,12 +71,12 @@ function privacyBlocks(): Block[] {
       h: '7. Where data is stored and who processes it',
       ul: [
         'Your browser: local storage holds Team Prep data and preferences (for example draftmaster.teamPrep.v1) on your device.',
-        'Our database: account, session and (for signed-in users) workspace data are stored in a PostgreSQL database provided by a managed database provider.',
-        'Hosting: the application and its serverless functions run on Vercel.',
+        'Our database: account, session and (for signed-in users) workspace data are stored in a PostgreSQL database hosted by Neon (neon.com). Neon keeps a point-in-time restore history whose length depends on the plan in use, so deleted data may remain in provider backups until that window expires.',
+        'Hosting: the application and its serverless functions run on Vercel, which keeps runtime logs for a period that depends on its plan; these logs are managed by Vercel and are not deleted on request by individual account deletion.',
         'Google: if you use Google sign-in, Google processes the sign-in under its own privacy policy.',
         'Riot Games: Riot processes API requests and Riot Sign On under its own policies.',
-        'Email: if enabled, transactional emails are sent through an email delivery provider (Resend).',
-        'AI analysis: some draft-analysis features can send draft context (such as champion selections and analysis parameters) from our servers to Google’s Gemini API to produce suggestions. If the Gemini service is unavailable or not configured, a local deterministic engine is used instead. We do not intentionally send your email or password to this service.',
+        'Email: if enabled, transactional emails (containing your display name and a link) are sent through Resend, which states that it stores email and log data in the United States for 30 days.',
+        'AI analysis: some draft-analysis features can send draft context (such as champion selections, analysis settings and any free text you type into the debate feature) from our servers to Google’s Gemini API to produce suggestions. If the Gemini service is unavailable or not configured, a local deterministic engine is used instead. We do not send account identifiers, your email or your password. Depending on the Gemini API plan in use, Google may log prompts for abuse monitoring or, on unpaid tiers, use them to improve its products; do not enter personal or confidential information in free-text fields.',
         'Public content delivery: champion data and images are loaded from Riot’s Data Dragon CDN, which receives standard request information such as your IP address.',
       ],
     },
@@ -88,16 +89,16 @@ function privacyBlocks(): Block[] {
     {
       h: '9. Retention and deletion',
       ul: [
-        'Signed-in users can delete their account from the Account window (“Eliminar cuenta y datos”). This removes the account and the records linked to it in our database, including linked sign-in providers, sessions, claimed Riot accounts and the cloud workspace.',
+        'Signed-in users can unlink a sign-in provider (including a Riot account) and delete their account from the Account window (“Eliminar cuenta y datos”). Account deletion removes the account and the records linked to it in our database, including linked sign-in providers, sessions, claimed Riot accounts and the cloud workspace.',
         'Data stored in your browser is not removed by account deletion; you can clear it from your browser settings.',
-        'Sessions expire automatically (up to 30 days) or when you sign out.',
-        `We have not yet published fixed retention periods for server logs or backups maintained by our infrastructure providers. ${PENDING('retention periods for hosting/database provider logs and backups')}`,
+        'Sessions expire after up to 30 days or when you sign out (sign-out revokes the session). Expired or revoked session records are not purged automatically yet and are removed when you delete your account.',
+        'Backups and logs kept by Neon, Vercel and other providers follow those providers’ own retention windows, which depend on the plan in use. We do not promise their immediate deletion, and we do not set separate retention periods for them. Legal retention obligations, if any apply, take precedence.',
       ],
     },
     {
       h: '10. Your rights',
       p: [
-        'Depending on where you live, you may have rights to access, correct, delete, export or restrict the processing of your personal information, to object to processing, and to withdraw consent. You can already correct your profile data and delete your account in the app. For any other request, contact us using the details in Section 1.',
+        'Under Argentine Law 25.326 you may access your personal data free of charge at intervals of not less than six months, and request its correction, update or deletion. The Agency for Access to Public Information (AAIP), as the enforcement authority, handles complaints about non-compliance. Depending on where you live you may have additional rights. You can correct your profile and delete your account in the app; for any other request, contact us using the details in Section 1.',
         `Contact: ${contact()}.`,
       ],
     },
@@ -109,11 +110,11 @@ function privacyBlocks(): Block[] {
     },
     {
       h: '12. Children',
-      p: ['Draftmaster is not directed to children under 13 (or the minimum age required in your country). If you believe a child has provided personal information, contact us so we can delete it.'],
+      p: ['Draftmaster is intended for users aged 18 or older, or the age of majority in their country if higher, consistent with the age requirements of Google sign-in and the Gemini API; Riot Games’ own terms may impose further requirements for Riot accounts. If you believe a minor has provided personal information, contact us so we can delete it.'],
     },
     {
       h: '13. International transfers',
-      p: ['Our providers may process data in countries other than yours. By using Draftmaster you understand your information may be transferred to and processed in those countries.'],
+      p: ['Our providers (Vercel, Neon, Google, Riot Games, Resend) may process data outside Argentina, including in the United States. Where required by Argentine law, such transfers rely on adequate protection or your consent. By using Draftmaster you understand this transfer takes place.'],
     },
     {
       h: '14. Changes to this policy',
@@ -141,7 +142,7 @@ function termsBlocks(): Block[] {
         'You must provide accurate information and keep your credentials secure. You are responsible for activity under your account.',
         'You may sign in with a username and password, with Google, or link a Riot account via Riot Sign On when available.',
         'Linking a Riot account by public Riot ID does not verify ownership and is marked as unverified. Do not link accounts you do not own or are not authorized to use.',
-        'You must meet the minimum age required by the providers you sign in with and by the laws of your country.',
+        'You must be at least 18 years old, or the age of majority in your country if higher, and meet any age requirements of the providers you sign in with (Google, Riot Games).',
       ],
     },
     {
@@ -196,7 +197,7 @@ function termsBlocks(): Block[] {
     },
     {
       h: '13. Governing law',
-      p: [`These Terms are governed by: ${law()}.`],
+      p: [`These Terms are governed by ${law()}, without removing any mandatory consumer-protection rights you have under the laws of your country of residence. Disputes are subject to the competent courts of Argentina, except that consumers may bring claims before the courts of their domicile where the law grants them that right. If a provision is unenforceable in your jurisdiction, the rest of the Terms remain in effect and the provision applies to the extent permitted.`],
     },
     {
       h: '14. Contact',
