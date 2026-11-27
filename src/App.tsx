@@ -3714,7 +3714,7 @@ export default function App() {
               {/* Global Ban Bar */}
               <div className="min-h-[3.5rem] lg:min-h-[4rem] border-b border-lo-border/50 bg-lo-deep/40 backdrop-blur-sm flex flex-col lg:flex-row items-center justify-between px-4 lg:px-8 py-2 lg:py-0 shrink-0 shadow-inner gap-2 lg:gap-0">
                 <div className="flex items-center gap-2 w-full lg:w-auto">
-                  <span className="text-[7px] lg:text-[9px] font-black uppercase tracking-[0.2em] text-lo-blue px-2 lg:px-3 py-1 bg-lo-blue/10 rounded-full border border-lo-blue/20">
+                  <span className="text-[7px] lg:text-[9px] font-black uppercase tracking-[0.2em] text-lo-blue px-2 lg:px-3 py-1 bg-lo-blue/10 rounded-full border border-lo-blue/20 whitespace-nowrap shrink-0">
                     Bans Azul
                   </span>
                   <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
@@ -3839,7 +3839,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="hidden lg:flex flex-col items-center">
+                <div className="hidden 2xl:flex flex-col items-center shrink-0 whitespace-nowrap">
                   <div className="text-[10px] font-bold uppercase tracking-[0.5em] text-lo-silver/40">
                     Fase de Bloqueos / Bans
                   </div>
@@ -3847,7 +3847,7 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-row items-center gap-2 w-full lg:w-auto justify-end">
-                  <span className="text-[7px] lg:text-[9px] font-black uppercase tracking-[0.2em] text-lo-red px-2 lg:px-3 py-1 bg-lo-red/10 rounded-full border border-lo-red/20 order-2 lg:order-none">
+                  <span className="text-[7px] lg:text-[9px] font-black uppercase tracking-[0.2em] text-lo-red px-2 lg:px-3 py-1 bg-lo-red/10 rounded-full border border-lo-red/20 order-2 lg:order-none whitespace-nowrap shrink-0">
                     Bans Rojo
                   </span>
                   <div className="flex flex-row items-center gap-1 overflow-x-auto no-scrollbar">
@@ -4109,8 +4109,8 @@ export default function App() {
 
                 {isBuilderMode && (
                   <div className="mb-6 max-w-4xl mx-auto w-full px-4 lg:px-0">
-                    <div className="bg-lo-deep/80 border border-lo-gold/30 rounded-2xl p-4 backdrop-blur-md shadow-2xl flex flex-col lg:flex-row gap-6">
-                      <div className="flex-1 bg-white/5 border border-white/10 rounded-xl p-4 flex flex-col justify-center">
+                    <div className="bg-lo-deep/60 border border-white/10 rounded-2xl p-1 backdrop-blur-md flex flex-col lg:flex-row gap-6">
+                      <div className="flex-1 rounded-xl p-4 flex flex-col justify-center">
                         <div className="flex items-center gap-3 mb-3">
                           <Sword className="w-4 h-4 text-lo-gold" />
                           <span className="text-[10px] font-bold uppercase tracking-widest text-lo-gold">
