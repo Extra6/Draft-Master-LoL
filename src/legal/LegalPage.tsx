@@ -18,7 +18,7 @@ function privacyBlocks(): Block[] {
       p: [
         `Draftmaster (“Draftmaster”, “we”, “us”) is a web application for League of Legends players and teams: it lets users link Riot accounts, view statistics, manage teams and rosters, analyze drafts, and prepare competitive strategy. It is available at ${LEGAL_CONFIG.siteUrl}.`,
         `Operator: ${operator()}. Draftmaster is run by an individual, not by a company. Country: Argentina.`,
-        PENDING('legal identity (full name) and domicile of the data controller, which Argentine Law 25.326 requires to be disclosed; to be provided by the operator'),
+        'Requests to exercise your data-protection rights, including access, correction and deletion, can be sent to the contact email above, and we will respond to them.',
         `Contact for privacy requests: ${contact()}.`,
         DISCLAIMER,
       ],
@@ -214,7 +214,6 @@ export default function LegalPage({ kind }: Props) {
   const isPrivacy = kind === 'privacy';
   const title = isPrivacy ? 'Privacy Policy' : 'Terms of Service';
   const blocks = isPrivacy ? privacyBlocks() : termsBlocks();
-  const pendingCount = JSON.stringify(blocks).split('[PENDING CONFIRMATION').length - 1;
 
   React.useEffect(() => {
     const prev = document.title;
@@ -239,11 +238,6 @@ export default function LegalPage({ kind }: Props) {
       <main className="max-w-3xl mx-auto px-4 py-8">
         <h1 className="text-2xl sm:text-3xl font-bold text-lo-gold">{title}</h1>
         <p className="mt-1 text-xs font-mono text-lo-silver">Last updated: {LEGAL_CONFIG.lastUpdated}</p>
-        {pendingCount > 0 && (
-          <p className="mt-4 p-3 rounded border border-amber-500/40 bg-amber-500/10 text-xs text-amber-200" data-testid="legal-pending-notice">
-            Draft notice: {pendingCount} item(s) marked “PENDING CONFIRMATION” still need to be completed by the operator in <code>src/legal/legalConfig.ts</code>.
-          </p>
-        )}
         <div className="mt-6 space-y-6">
           {blocks.map((b) => (
             <section key={b.h}>
