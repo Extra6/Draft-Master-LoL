@@ -32,6 +32,7 @@ import {
   buildCompetitiveState,
   championName,
   getActiveTurn,
+  getSideRoleConstraintMap,
   nextTurn,
   norm,
   openRolesOf,
@@ -45,8 +46,12 @@ import {
   EvalContext,
   confirmedOpponentAt,
   contextualFlexValuation,
+  detectAllyVulnerabilities,
   earlyRevealExposure,
+  evaluateCompetitiveBanContext,
+  evaluateTeamFlexCoverage,
   mechanicalAssessment,
+  projectRivalArchetypes,
   roleStanding,
   optionTable,
   potentialOf,
@@ -62,6 +67,7 @@ import { proChampion, proLaneMatchup, proPriority, PRO_SOURCE } from '../../util
 import { banSwing, generateCandidates } from './candidates';
 import { needLabel } from './rivalModel';
 import {
+  COMPETITIVE_SEARCH_OPTIONS,
   DEFAULT_SEARCH_OPTIONS,
   SEARCH_PRESETS,
   SearchOutcome,
@@ -95,6 +101,7 @@ export interface RecommendParams {
   onlyRoles?: Role[];
   onProgress?: (p: { depth: number; total: number }) => void;
   teamPrep?: SandboxDecisionContext;
+  competitiveMode?: boolean;
 }
 
 const EQUIVALENCE_EPS = 1.25;
@@ -115,12 +122,17 @@ const STATUS_LABEL: Record<WinConditionStatusV2, string> = {
 };
 
 function buildOptions(params?: RecommendParams): SearchOptions {
-  const base = SEARCH_PRESETS[params?.preset || 'EQUILIBRADO'] || DEFAULT_SEARCH_OPTIONS;
+  const competitiveMode = Boolean(params?.competitiveMode ?? params?.overrides?.competitiveMode);
+  const base =
+    competitiveMode && !params?.preset
+      ? COMPETITIVE_SEARCH_OPTIONS
+      : SEARCH_PRESETS[params?.preset || 'EQUILIBRADO'] || DEFAULT_SEARCH_OPTIONS;
   return mergeOptions(base, {
     ...(params?.overrides || {}),
     forcedTurn: params?.forcedTurn ?? params?.overrides?.forcedTurn,
     onlyRoles: params?.onlyRoles ?? params?.overrides?.onlyRoles,
     teamPrep: params?.teamPrep ?? params?.overrides?.teamPrep,
+    competitiveMode,
   });
 }
 
@@ -204,7 +216,8 @@ function computeTurnOrderAnalysis(
   ctx: EvalContext,
   draft: DraftState,
   c: CandidateOutcome,
-  roster: Champion[]
+  roster: Champion[],
+  peerOutcomes: CandidateOutcome[] = []
 ): TurnOrderAnalysis {
   const side = c.action.side;
   const rival: Side = side === 'BLUE' ? 'RED' : 'BLUE';
@@ -237,6 +250,10 @@ function computeTurnOrderAnalysis(
     const netReservationValue = Math.round((waitingCost - earlyRevealCost) * 100) / 100;
     const timing: TurnOrderAnalysis['timing'] =
       bc.drop >= 3.0 || netReservationValue >= 0.8 ? 'ASEGURAR_AHORA' : 'NEUTRO';
+    const optionsLostIfSkipped: string[] = [];
+    if (bc.role && bc.drop >= 2.0) {
+      optionsLostIfSkipped.push(`Si no bloqueás a ${c.championName}, el rival mantiene su mejor pico de ${bc.role} (+${fmt(bc.drop)} pts sobre ${bc.replacement ? championName(bc.replacement, roster) : 'alternativa'}).`);
+    }
     return {
       oppPicksBeforeNext,
       oppBansBeforeNext,
@@ -251,6 +268,7 @@ function computeTurnOrderAnalysis(
       reason: bc.role
         ? `Quita la opción principal rival en ${bc.role}${bc.replacement ? ` (siguiente alternativa: ${championName(bc.replacement, roster)}, −${fmt(bc.drop)} pts)` : ''}.`
         : 'Impacto limitado: el rival conserva sustitutos cercanos o ya cerró esa posición.',
+      ...(optionsLostIfSkipped.length ? { optionsLostIfSkipped } : {}),
     };
   }
 
@@ -276,6 +294,21 @@ function computeTurnOrderAnalysis(
     waitingCost = Math.round(waitingCost * 100) / 100;
   }
 
+  const optionsLostIfSkipped: string[] = [];
+  if (!hasConsecutiveTurn && (oppPicksBeforeNext > 0 || oppBansBeforeNext > 0)) {
+    if (c.lossRiskIfWaiting >= 0.18) {
+      optionsLostIfSkipped.push(`${c.championName} (${Math.round(c.lossRiskIfWaiting * 100)}% riesgo de robo/ban antes de tu siguiente turno)`);
+    }
+    for (const peer of peerOutcomes) {
+      if (peer === c || peer.action.kind !== 'PICK' || peer.prunedEarly) continue;
+      if (norm(peer.action.championId) === norm(c.action.championId)) continue;
+      if (peer.lossRiskIfWaiting >= 0.20) {
+        optionsLostIfSkipped.push(`${peer.championName}${peer.action.role ? ` (${peer.action.role})` : ''} queda expuesto (${Math.round(peer.lossRiskIfWaiting * 100)}%) si se pospone`);
+      }
+      if (optionsLostIfSkipped.length >= 3) break;
+    }
+  }
+
   const netReservationValue = Math.round((waitingCost - earlyRevealCost) * 100) / 100;
   let timing: TurnOrderAnalysis['timing'] = 'NEUTRO';
   if (!hasNextPick) {
@@ -297,7 +330,7 @@ function computeTurnOrderAnalysis(
       ? `Doble pick (${c.championName} + ${partner.championName}, línea principal): el rival no puede intervenir entre ambos, así que el combo se asegura sin riesgo de robo; el costo es que el rival responde a los dos revelados a la vez${hasLaterResponseSlot ? ', con picks posteriores a su favor' : ''}.`
       : `Turnos consecutivos sin picks/bans rivales en medio: no hay riesgo de perderlo si invertís el orden de estos dos picks.`;
   } else if (oppPicksRemaining > 0 && draft.bluePicks.concat(draft.redPicks).every(p => !p.championId) && c.action.side === 'BLUE') {
-    reason = `Primer pick de la partida: el rival responde con tu elección ya visible. ${earlyRevealCost >= 1 ? `Costo de revelarlo temprano: expone a ${exposure.worstCounterId ? championName(exposure.worstCounterId, roster) : 'counters abiertos'}. ` : ''}Criterio estructural (flexibilidad y robustez en blind), sin datos de meta.`;
+    reason = `Primer pick de la partida: el rival responde con tu elección ya visible. ${earlyRevealCost >= 1 ? `Costo de revelarlo temprano: expone a ${exposure.worstCounterId ? championName(exposure.worstCounterId, roster) : 'counters abiertos'}. ` : ''}Criterio estructural (flexibilidad, escasez y robustez en blind).`;
   } else if (timing === 'ASEGURAR_AHORA') {
     reason = `Conviene asegurar ahora: hay ${oppPicksBeforeNext} pick(s) y ${oppBansBeforeNext} ban(s) rivales antes de tu siguiente turno${bestSubstituteName ? `, y caerías ${fmt(substituteDrop)} pts hacia ${bestSubstituteName}` : ''}.`;
   } else if (timing === 'APLAZAR_SI_CONVIENE') {
@@ -319,6 +352,7 @@ function computeTurnOrderAnalysis(
     netReservationValue,
     timing,
     reason,
+    ...(optionsLostIfSkipped.length ? { optionsLostIfSkipped } : {}),
   };
 }
 
@@ -391,7 +425,9 @@ function explain(
   draft: DraftState,
   c: CandidateOutcome,
   roster: Champion[],
-  best: CandidateOutcome | null
+  best: CandidateOutcome | null,
+  competitiveMode = false,
+  onlyRoles?: Role[]
 ): CandidateOutcome['explanation'] {
   const a = c.action;
   const m = c.marginal;
@@ -421,6 +457,7 @@ function explain(
       : null;
 
     const bits: string[] = [];
+    if (c.flexSwapNote) bits.push(c.flexSwapNote);
     if (m.resolvedNeeds.length) bits.push(`cubre ${m.resolvedNeeds.join(' y ')}`);
     if (opp && m.deltaLane >= 2) bits.push(`gana ventaja de línea contra ${championName(opp.championId!, roster)} en ${a.role}`);
     if (m.deltaComp >= 1) bits.push(`mejora la composición (+${fmt(m.deltaComp)})`);
@@ -428,6 +465,7 @@ function explain(
     main = bits.length
       ? cap(bits.join('; ')) + '.'
       : `Mejor valor de búsqueda para ${a.role}: ${name} mantiene la estructura sin abrir debilidades nuevas.`;
+    if (c.flexSwapNote) pros.push(c.flexSwapNote);
     pros.push(...m.resolvedNeeds.map(n => `Cubre ${n}`));
     if (opp && m.deltaLane >= 2) pros.push(`Línea favorable vs ${championName(opp.championId!, roster)} (+${fmt(m.deltaLane)})`);
     if (flexInfo.bonus >= 0.6 && flexInfo.viableOpenRoles.length > 0) {
@@ -458,22 +496,39 @@ function explain(
     if (worst) cons.push(`Mejor respuesta rival: ${worst.championName} → ${fmt(worst.valueForUs)}`);
   } else {
     const bc = banContext(ctx, draft, a.side, a.championId, roster);
-    // Una interacción mecánica posible (contextualDetail) no basta: hace falta una pérdida medida de opciones rivales.
-    const concrete = (bc.role !== undefined && bc.drop >= 3) || bc.denial >= 0.5;
-    const pcb = proChampion(a.championId);
-    const hiPriority = !concrete && pcb && pcb.reliable && (proPriority(a.championId) ?? 0) >= 55;
-    c.banKind = concrete ? 'CONCRETA' : hiPriority ? 'PRIORIDAD_COMPETITIVA' : 'PREVENTIVA_INCIERTA';
-    main = hiPriority
-      ? `Ban de prioridad competitiva: ${name} está presente (pick o ban) en ${Math.round(pcb!.presence * 100)}% de ${PRO_SOURCE.games.toLocaleString('en-US')} partidas profesionales. No hay una amenaza específica de este draft.`
-      : !concrete
-      ? 'Ban preventivo de impacto incierto: no hay una amenaza ni una sinergia concreta que este ban remueva en el estado actual.'
-      : bc.role
-      ? `Quita al rival su mejor opción para ${bc.role}${bc.replacement ? `; el reemplazo (${championName(bc.replacement, roster)}) rinde ${fmt(bc.drop)} puntos menos` : ''}.`
-      : bc.denial >= 0.2
-        ? `Reduce lo que el rival puede conseguir con el orden de picks restante (−${fmt(bc.denial)} de potencial).`
-        : `Su valor para el plan rival es bajo en este estado: banearlo casi no cambia las opciones del rival.`;
-    if (bc.role) pros.push(`Brecha de reemplazo ${fmt(bc.drop)} en ${bc.role}`);
-    if (bc.contextualDetail) pros.push(bc.contextualDetail);
+    if (competitiveMode) {
+      const compBan = evaluateCompetitiveBanContext(ctx, draft, a.side, a.championId, onlyRoles);
+      const concrete = compBan.concrete || (bc.role !== undefined && bc.drop >= 2.5) || bc.denial >= 0.35;
+      c.banKind = concrete ? 'CONCRETA' : 'PREVENTIVA_INCIERTA';
+      if (compBan.reasons.length > 0) {
+        main = `Bloqueo contextual contra este draft: ${compBan.reasons.join('; ')}.`;
+        compBan.reasons.forEach(r => pros.push(cap(r)));
+      } else if (bc.role) {
+        main = `Quita al rival una pieza clave para ${bc.role}${bc.replacement ? `; el reemplazo (${championName(bc.replacement, roster)}) rinde ${fmt(bc.drop)} puntos menos` : ''}.`;
+        pros.push(`Brecha de reemplazo ${fmt(bc.drop)} en ${bc.role}`);
+      } else if (bc.denial >= 0.2) {
+        main = `Reduce lo que el rival puede cerrar con los picks restantes (−${fmt(bc.denial)} de potencial).`;
+      } else {
+        main = 'Ban contextual de apertura para restringir flexibilidad rival sin amenazas cerradas aún en el tablero.';
+      }
+      if (bc.contextualDetail) pros.push(bc.contextualDetail);
+    } else {
+      const concrete = (bc.role !== undefined && bc.drop >= 3) || bc.denial >= 0.5;
+      const pcb = proChampion(a.championId);
+      const hiPriority = !concrete && pcb && pcb.reliable && (proPriority(a.championId) ?? 0) >= 55;
+      c.banKind = concrete ? 'CONCRETA' : hiPriority ? 'PRIORIDAD_COMPETITIVA' : 'PREVENTIVA_INCIERTA';
+      main = hiPriority
+        ? `Ban de prioridad competitiva: ${name} está presente (pick o ban) en ${Math.round(pcb!.presence * 100)}% de ${PRO_SOURCE.games.toLocaleString('en-US')} partidas profesionales. No hay una amenaza específica de este draft.`
+        : !concrete
+        ? 'Ban preventivo de impacto incierto: no hay una amenaza ni una sinergia concreta que este ban remueva en el estado actual.'
+        : bc.role
+        ? `Quita al rival su mejor opción para ${bc.role}${bc.replacement ? `; el reemplazo (${championName(bc.replacement, roster)}) rinde ${fmt(bc.drop)} puntos menos` : ''}.`
+        : bc.denial >= 0.2
+          ? `Reduce lo que el rival puede conseguir con el orden de picks restante (−${fmt(bc.denial)} de potencial).`
+          : `Su valor para el plan rival es bajo en este estado: banearlo casi no cambia las opciones del rival.`;
+      if (bc.role) pros.push(`Brecha de reemplazo ${fmt(bc.drop)} en ${bc.role}`);
+      if (bc.contextualDetail) pros.push(bc.contextualDetail);
+    }
     advantage = m.banClassification
       ? `Clasificación contextual: ${m.banClassification}${bc.contextualDetail ? ` — ${bc.contextualDetail}` : ''}.`
       : (m.denialValue || 0) >= 0.2 ? `Reduce el potencial rival en ${fmt(m.denialValue || 0)} puntos.` : 'Sin efecto medible sobre las opciones de ningún lado en este estado.';
@@ -579,6 +634,14 @@ function explain(
       cons.push(`Muestra pequeña (${c.playerPrep.gamesCount}J, n<5): WR no ponderado`);
     }
   }
+  if (c.teamFlex) {
+    evidence.push(
+      `Cobertura flex del equipo (${c.teamFlex.coveredCount}/${c.teamFlex.allViableRoles.length} roles abiertos, +${fmt(c.teamFlex.appliedBonus)}): ${c.teamFlex.summary}.`
+    );
+    if (c.teamFlex.coveredCount >= 2 && c.teamFlex.appliedBonus > 0) {
+      pros.push(`Flex real de equipo (${c.teamFlex.rolesCovered.join('/')})`);
+    }
+  }
   if (c.rivalScoutingNote) {
     evidence.push(`Scouting rival ponderado: ${c.rivalScoutingNote}.`);
   }
@@ -642,10 +705,12 @@ function hiddenInfoHypotheses(draft: DraftState, best: CandidateOutcome, roster:
   const base = realizedValue(child, side).overall;
   const key = rival === 'BLUE' ? 'bluePicks' : 'redPicks';
   const slots = picksOf(child, rival);
+  const constraintMap = getSideRoleConstraintMap(slots);
   for (const s of slots) {
     if (!s.championId || s.isAssigned !== false) continue;
     const prof = getChampionRoleProfile(s.championId);
-    const plausible = s.typicalRoles?.length ? s.typicalRoles : prof.plausibleRoles;
+    const constrained = constraintMap.get(norm(s.championId))?.possibleRoles;
+    const plausible = constrained?.length ? constrained : (s.typicalRoles?.length ? s.typicalRoles : prof.plausibleRoles);
     for (const alt of plausible) {
       let moved: typeof slots;
       if (alt === s.role) {
@@ -702,12 +767,14 @@ function buildRivalBranches(
   const base = realizedValue(child, side).overall;
   const key = rival === 'BLUE' ? 'bluePicks' : 'redPicks';
   const slots = picksOf(child, rival);
+  const constraintMap = getSideRoleConstraintMap(slots);
   const branches: NonNullable<FutureConsequences['rivalBranches']> = [];
 
   for (const s of slots) {
     if (!s.championId || s.isAssigned !== false) continue;
     const prof = getChampionRoleProfile(s.championId);
-    const baseRoles = s.typicalRoles?.length ? s.typicalRoles : prof.plausibleRoles;
+    const constrained = constraintMap.get(norm(s.championId))?.possibleRoles;
+    const baseRoles = constrained?.length ? constrained : (s.typicalRoles?.length ? s.typicalRoles : prof.plausibleRoles);
     const candidates: Role[] = [];
     for (const r of baseRoles) {
       if (!candidates.includes(r) && !slots.some(x => x.role === r && x.championId && x.isAssigned !== false && x !== s)) {
@@ -880,10 +947,21 @@ function buildOutcomes(
   outcome: SearchOutcome,
   draft: DraftState,
   roster: Champion[],
-  teamPrep?: SandboxDecisionContext
+  teamPrep?: SandboxDecisionContext,
+  competitiveMode = false,
+  onlyRoles?: Role[]
 ): CandidateOutcome[] {
   const { ctx } = outcome;
   const bestBase = outcome.candidates.reduce((m, c) => Math.max(m, c.value), -Infinity);
+  const bestBaseByRole = new Map<Role, number>();
+  for (const c of outcome.candidates) {
+    if (c.action.kind === 'PICK' && c.action.role) {
+      const prev = bestBaseByRole.get(c.action.role);
+      if (prev === undefined || c.value > prev) {
+        bestBaseByRole.set(c.action.role, c.value);
+      }
+    }
+  }
   const openRivalRoles = openRolesOf(draft, teamPrep ? (teamPrep.ownSide === 'BLUE' ? 'RED' : 'BLUE') : 'RED');
   const outs: CandidateOutcome[] = outcome.candidates.map(sc => {
     const child = applyAction(draft, sc.action)!;
@@ -895,11 +973,21 @@ function buildOutcomes(
     void improvedWC;
     const baseSearch = Math.round(sc.value * 100) / 100;
     let playerPrep: CandidateOutcome['playerPrep'];
+    let teamFlex: CandidateOutcome['teamFlex'];
     let rivalScoutingNote: string | undefined;
     let effectiveValue: number | undefined;
+    let flexSwapNote: string | undefined;
+
+    if (sc.action.kind === 'PICK' && sc.action.displacedRole && sc.action.role) {
+      const displacedSlot = picksOf(draft, sc.action.side).find(s => s.role === sc.action.role && s.championId);
+      if (displacedSlot?.championId) {
+        flexSwapNote = `Reubica a ${championName(displacedSlot.championId, roster)} de ${sc.action.role} → ${sc.action.displacedRole} para abrir ${sc.action.role}`;
+      }
+    }
 
     if (teamPrep && sc.action.side === teamPrep.ownSide) {
-      if (sc.action.kind === 'PICK' && sc.action.role && (teamPrep.hasOwnData || (teamPrep.ownSqueezedRoles?.length ?? 0) > 0)) {
+      const useMastery = Boolean(teamPrep.masteryAware || competitiveMode);
+      if (sc.action.kind === 'PICK' && sc.action.role && (teamPrep.hasOwnData || (teamPrep.ownSqueezedRoles?.length ?? 0) > 0 || competitiveMode)) {
         const prof = teamPrep.ownRoleProfiles[sc.action.role]?.[norm(sc.action.championId)];
         playerPrep = prof
           ? {
@@ -915,14 +1003,12 @@ function buildOutcomes(
               ...(prof.masteryPoints
                 ? (() => {
                     const bonus = prof.masteryDelta ?? 0;
-                    // Puerta estructural: la maestría solo desempata entre jugadas ya buenas. Si el pick ya es peor que
-                    // la mejor opción (counterpick, mala sinergia, mal rol), la maestría no lo rescata.
                     const nearBest = baseSearch >= bestBase - MASTERY_GATE;
                     const viable =
                       getRoleViabilityAssessment(sc.action.championId, sc.action.role!, []).tier !== 'NON_VIABLE';
-                    const applied = Boolean(teamPrep.masteryAware) && bonus > 0 && nearBest && viable;
+                    const applied = useMastery && bonus > 0 && nearBest && viable;
                     const pts = `${Math.round(prof.masteryPoints / 1000)}k pts`;
-                    const note = !teamPrep.masteryAware
+                    const note = !useMastery
                       ? `Maestría ${pts} (opción de maestría desactivada).`
                       : bonus <= 0
                         ? `Maestría ${pts}: sin bono (puntos/recencia insuficientes).`
@@ -955,7 +1041,26 @@ function buildOutcomes(
             playerPrep.reason = `${playerPrep.reason} Prioridad Fearless (+${extraSqueeze.toFixed(2)}): ${squeeze.note}`;
           }
         }
-        effectiveValue = Math.round((baseSearch + playerPrep.delta + (playerPrep.mastery?.bonus ?? 0)) * 100) / 100;
+        const rawFlex = evaluateTeamFlexCoverage(
+          draft,
+          sc.action.side,
+          sc.action.championId,
+          sc.action.role,
+          teamPrep,
+          competitiveMode
+        );
+        let appliedFlexBonus = 0;
+        if (rawFlex) {
+          const viable =
+            getRoleViabilityAssessment(sc.action.championId, sc.action.role, []).tier !== 'NON_VIABLE';
+          const bestInRole = bestBaseByRole.get(sc.action.role) ?? bestBase;
+          const nearBestForFlex = baseSearch >= bestInRole - (competitiveMode ? 3.0 : 1.5);
+          appliedFlexBonus = rawFlex.bonus > 0 && viable && nearBestForFlex ? rawFlex.bonus : 0;
+          teamFlex = { ...rawFlex, appliedBonus: appliedFlexBonus };
+        }
+        effectiveValue = Math.round(
+          (baseSearch + playerPrep.delta + (playerPrep.mastery?.bonus ?? 0) + appliedFlexBonus) * 100
+        ) / 100;
       } else if (sc.action.kind === 'BAN' && (teamPrep.hasRivalData || (teamPrep.rivalSqueezedRoles?.length ?? 0) > 0)) {
         let bestSig = null as (typeof teamPrep.rivalScoutingByRole)[Role][string] | null;
         for (const r of openRivalRoles) {
@@ -998,7 +1103,9 @@ function buildOutcomes(
       searchValue: baseSearch,
       ...(effectiveValue !== undefined ? { structuralSearchValue: baseSearch, effectiveValue } : {}),
       ...(playerPrep ? { playerPrep } : {}),
+      ...(teamFlex ? { teamFlex } : {}),
       ...(rivalScoutingNote ? { rivalScoutingNote } : {}),
+      ...(flexSwapNote ? { flexSwapNote } : {}),
       expectedValue: Math.round(expected * 100) / 100,
       immediateValue: Math.round(sc.immediate * 100) / 100,
       laneValue: Math.round(real.lane),
@@ -1014,20 +1121,20 @@ function buildOutcomes(
       explanation: { main: '', advantage: '', risk: '', whenToChoose: '', pros: [], cons: [], evidence: [] },
     };
   });
-  // Prior competitivo de bans (acotado a +0.15): un campeón muy disputado en partidas profesionales es una pick probable del rival
-  // que el modelo de respuesta rival (pool uniforme) no pondera. Es un desempate con respaldo de datos, no una amenaza medida.
+  // En modos estándar se conserva el prior competitivo pro (≤+0.15).
+  // En Modo Competitivo los bans responden 100% al contexto específico del draft (sin sesgo ciego de pro meta).
   if (outs.length && outs[0].action.kind === 'BAN') {
-    for (const o of outs) {
-      const pr = proPriority(o.action.championId);
-      if (pr !== null && !o.prunedEarly) {
-        const bonus = Math.round(0.15 * (pr / 100) * 100) / 100;
-        o.searchValue = Math.round((o.searchValue + bonus) * 100) / 100;
-        o.priorBonus = bonus;
+    if (!competitiveMode) {
+      for (const o of outs) {
+        const pr = proPriority(o.action.championId);
+        if (pr !== null && !o.prunedEarly) {
+          const bonus = Math.round(0.15 * (pr / 100) * 100) / 100;
+          o.searchValue = Math.round((o.searchValue + bonus) * 100) / 100;
+          o.priorBonus = bonus;
+        }
       }
     }
     const cmp = outs.filter(o => !o.prunedEarly).sort((a, b) => b.searchValue - a.searchValue);
-    // Entre bans prácticamente igualados en valor de búsqueda (≤0.25), manda el efecto medido (denegación − costo propio):
-    // un ban con efecto medible no debe perder contra uno sin efecto por centésimas de ruido de búsqueda.
     if (cmp.length) {
       const top = cmp[0].searchValue;
       const swing = (o: CandidateOutcome) => (o.marginal.denialValue || 0) - (o.marginal.selfLoss || 0);
@@ -1036,15 +1143,12 @@ function buildOutcomes(
     }
     outs.splice(0, outs.length, ...cmp, ...outs.filter(o => o.prunedEarly));
   }
-  // orden: ya viene ordenado por el buscador (máxima profundidad primero). Los picks en rol situacional/experimental/
-  // incompatible no se recomiendan como opción principal habiendo opciones confiables: el valor no modela su viabilidad
-  // de rol (ver classify), así que pasan detrás de las confiables manteniendo el orden relativo (sort estable).
   const isReliableRole = (o: CandidateOutcome) => !o.roleStanding || o.roleStanding === 'ESTABLECIDO' || o.roleStanding === 'FLEX_VIABLE';
   if (outs.some(isReliableRole)) {
     const lead = outs.filter(o => !o.prunedEarly);
     const rest = outs.filter(o => o.prunedEarly);
     const reliableLead = lead.filter(isReliableRole);
-    if (teamPrep && (teamPrep.hasOwnData || teamPrep.hasRivalData)) {
+    if (teamPrep && (teamPrep.hasOwnData || teamPrep.hasRivalData || competitiveMode)) {
       const maxD = Math.max(...reliableLead.map(o => o.searchedDepth), 0);
       reliableLead.sort((x, y) => {
         const dx = x.searchedDepth === maxD ? 1 : 0;
@@ -1060,7 +1164,6 @@ function buildOutcomes(
       const ordered = [...reliableLead, ...lead.filter(o => !isReliableRole(o)), ...rest];
       outs.splice(0, outs.length, ...ordered);
     } else {
-      // desempate exacto (mismo valor robusto, tramos consecutivos): rol establecido antes que flex, luego mayor valor inmediato
       const tieRank = (o: CandidateOutcome) => (o.roleStanding === 'FLEX_VIABLE' ? 1 : 0);
       const tied: CandidateOutcome[] = [];
       for (let i = 0; i < reliableLead.length;) {
@@ -1085,11 +1188,11 @@ function buildOutcomes(
     if (pc && pc.reliable) {
       o.proData = { n: pc.n, presence: pc.presence, pickRate: pc.pickRate, banRate: pc.banRate, winRate: pc.winRate, earlyBanShare: pc.earlyBanShare, source: PRO_SOURCE.label };
     }
-    // riesgo de perderlo si elegimos otra opción: usamos la respuesta modelada a la mejor
-    // (o a la segunda, cuando el candidato es el mejor).
     o.lossRiskIfWaiting = Math.round((o === best ? riskFromSecond(o.action.championId) : riskFromBest(o.action.championId)) * 100) / 100;
+  });
+  outs.forEach(o => {
     if (!o.prunedEarly) {
-      o.turnOrder = computeTurnOrderAnalysis(ctx, draft, o, roster);
+      o.turnOrder = computeTurnOrderAnalysis(ctx, draft, o, roster, outs);
     }
     if (o.action.kind === 'PICK' && o.action.role) {
       const flexInfo = contextualFlexValuation(draft, o.action.side, o.action.championId, o.action.role);
@@ -1101,9 +1204,7 @@ function buildOutcomes(
   });
   classify(outs);
   const topBest = outs[0];
-  outs.forEach(o => { o.explanation = explain(ctx, draft, o, roster, topBest || null); });
-  // Un ban preventivo de impacto incierto nunca puede declararse SUPERIOR; si existen otros preventivos sin diferencia
-  // medible en amenaza ni costo propio, se declaran EQUIVALENTE explícitamente.
+  outs.forEach(o => { o.explanation = explain(ctx, draft, o, roster, topBest || null, competitiveMode, onlyRoles); });
   if (topBest && topBest.action.kind === 'BAN' && topBest.banKind === 'PREVENTIVA_INCIERTA') {
     const compBans = outs.filter(o => !o.prunedEarly && o.action.kind === 'BAN' && o !== topBest);
     const sameUncertainPeers = compBans.filter(
@@ -1131,7 +1232,7 @@ function emptyConfidence(msg: string): ConfidenceInfo {
 function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[], options: SearchOptions): DecisionReport {
   const state = buildCompetitiveState(draft, roster, options.forcedTurn);
   const side = outcome.perspective;
-  const all = buildOutcomes(outcome, draft, roster, options.teamPrep);
+  const all = buildOutcomes(outcome, draft, roster, options.teamPrep, options.competitiveMode, options.onlyRoles);
   // Sin picks ni bans no hay información para declarar una opción superior
   if (state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0 && (state.sides.BLUE.bans?.length ?? 0) + (state.sides.RED.bans?.length ?? 0) === 0) {
     for (const o of all) if (o.classification === 'SUPERIOR') o.classification = 'EQUIVALENTE';
@@ -1148,8 +1249,6 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
   if (options.teamPrep?.rivalUncertaintyNotes.length) {
     confidence.reasons.push(...options.teamPrep.rivalUncertaintyNotes.slice(0, 2));
   }
-  // La confianza no puede superar la calidad de la evidencia de Team Prep que efectivamente sostiene la recomendación:
-  // solo aplica si esa señal movió el valor de la opción (|ajuste| ≥ 0.3) y su respaldo es débil. Tope = MEDIA (69).
   if (best && options.teamPrep && best.effectiveValue !== undefined && Math.abs(best.effectiveValue - best.searchValue) >= 0.3) {
     const weakQuality = best.playerPrep && ['MANUAL_DECLARED', 'VERIFIED_LOW_SAMPLE', 'MASTERY_ONLY_CAVEAT'].includes(best.playerPrep.quality);
     const weakScouting = Boolean(best.rivalScoutingNote) && options.teamPrep.rivalLineupUncertainty >= 0.3;
@@ -1183,7 +1282,7 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
     warnings.push('Tablero sin picks ni bans: no hay matchups ni composición que evaluar. La sugerencia solo refleja perfiles estructurales de rol y pool; tomala como orientación débil.');
   }
   const differencesNotSignificant = Boolean(best && best.classification === 'EQUIVALENTE');
-  if (differencesNotSignificant && best?.action.kind === 'BAN' && best.banKind === 'PRIORIDAD_COMPETITIVA') {
+  if (!options.competitiveMode && differencesNotSignificant && best?.action.kind === 'BAN' && best.banKind === 'PRIORIDAD_COMPETITIVA') {
     warnings.push('El tablero no muestra una amenaza específica: el orden de los bans se apoya en presencia competitiva profesional (dato real), no en una ventaja medida en este draft.');
   } else if (differencesNotSignificant) {
     warnings.push('Las diferencias entre las mejores opciones no son significativas: tratalas como equivalentes y decidí por criterios que el motor no ve (pool, comodidad, comunicación).');
@@ -1206,6 +1305,8 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
       .filter(x => x.probability > 0)
       .sort((a, b) => b.probability - a.probability)
       .slice(0, 4);
+    const rivalArchetypeProjection = projectRivalArchetypes(child, side, roster);
+    const exposedAllies = detectAllyVulnerabilities(child, side, roster);
     consequences = {
       plausibleRivalResponses: best.rivalResponses,
       picksAtRisk: atRisk,
@@ -1215,6 +1316,8 @@ function assemble(outcome: SearchOutcome, draft: DraftState, roster: Champion[],
       hiddenInfoScenarios: best.action.kind === 'PICK' ? hiddenInfoScenarios(outcome.ctx, draft, best, roster) : [],
       rivalBranches: best.action.kind === 'PICK' ? buildRivalBranches(draft, best, roster) : [],
       deferrableWindow: best.turnOrder?.reason,
+      ...(rivalArchetypeProjection.length ? { rivalArchetypeProjection } : {}),
+      ...(exposedAllies.length ? { exposedAllies } : {}),
     };
   }
 

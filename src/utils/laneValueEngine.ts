@@ -5,6 +5,7 @@
 
 import { getChampionCapabilities, ChampionCapabilities } from './championCapabilities';
 import { getChampionLaneProfile, ChampionLaneProfile, LaneRating, EffectiveRangeTier } from './championLaneProfiles';
+import { getAbilityEffectProfile } from './abilityEffectProfiles';
 
 export type Role = 'TOP' | 'JUNGLE' | 'MID' | 'ADC' | 'SUPPORT';
 
@@ -973,22 +974,31 @@ function calculateContextualAdcFollowUp(
  */
 function calculateSteroidSynergyFactor(cap: ChampionCapabilities | null, prof: ChampionLaneProfile): number {
   if (!cap) return 0;
-  if (!cap.offensive.isAutoAttackReliant && cap.mobility.dashIntensity !== 'HIGH') {
-    return 0;
-  }
-  if (cap.mobility.dashIntensity === 'HIGH' && cap.offensive.isAutoAttackReliant) {
+  const pokeLevel = ratingToLevel(prof.poke);
+  if (cap.offensive.isOnHitHypercarry) {
     return 1.0;
   }
   if (cap.offensive.isAutoAttackReliant) {
+    // Pure AA carries / hypercarries without blink-poke spellcaster identity benefit heavily from AS/on-hit steroids
+    if (!cap.mobility.hasBlinks && pokeLevel <= 3) {
+      return 0.90;
+    }
+    // High-poke blink spellcasters (e.g. Ezreal) weave abilities more than sustained AA steroids
+    if (cap.mobility.hasBlinks && pokeLevel >= 4) {
+      return 0.55;
+    }
     if (cap.mobility.hasDashes || cap.attackRange <= 525) {
       return 0.85;
     }
     if (cap.attackRange >= 600) {
       return 0.75;
     }
-    return 0.60;
+    return 0.70;
   }
-  return 0.40;
+  if (cap.mobility.dashIntensity === 'HIGH') {
+    return 0.40;
+  }
+  return 0;
 }
 
 /**
@@ -1240,8 +1250,11 @@ export function evaluateDuoLaneValue(
     const allyDuoPoke = ratingToLevel(allyAdcProf.poke) + ratingToLevel(allySuppProf.poke);
     const oppDuoPoke = ratingToLevel(oppAdcProf.poke) + ratingToLevel(oppSuppProf.poke);
     const pokeDiff = allyDuoPoke - oppDuoPoke;
-    if (Math.abs(pokeDiff) >= 2 && Math.abs(rawSpacingShift) < 3.0) {
-      rawSpacingShift += pokeDiff * 1.2;
+    if (Math.abs(pokeDiff) >= 2) {
+      const bonusCap = Math.abs(rawSpacingShift) >= 3.0 ? 0.55 : 1.0;
+      const allyDoublePokeTempo = allyDoubleRanged && ratingToLevel(allyAdcProf.poke) >= 3 && ratingToLevel(allySuppProf.poke) >= 3 ? (oppTrueSustain <= 1 ? 1.5 : 0.7) : 0;
+      const oppDoublePokeTempo = oppDoubleRanged && ratingToLevel(oppAdcProf.poke) >= 3 && ratingToLevel(oppSuppProf.poke) >= 3 ? (allyTrueSustain <= 1 ? 1.5 : 0.7) : 0;
+      rawSpacingShift += pokeDiff * 1.15 * bonusCap + (allyDoublePokeTempo - oppDoublePokeTempo);
     }
   }
 
@@ -1442,10 +1455,21 @@ export function evaluateDuoLaneValue(
   }
 
   // =========================================================================
-  // 3. ENCHANTER STEROID COMBAT AMPLIFICATION
+  // 3. ENCHANTER STEROID & RESCUE-TURNAROUND COMBAT AMPLIFICATION
   // =========================================================================
-  const allySteroidFactor = allySuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(allyAdcCap, allyAdcProf) : 0;
-  const oppSteroidFactor = oppSuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(oppAdcCap, oppAdcProf) : 0;
+  const allySuppEff = getAbilityEffectProfile(allySupp.championId);
+  const oppSuppEff = getAbilityEffectProfile(oppSupp.championId);
+  const allyOnHitMult =
+    (allySuppEff?.onHitBuffProvider || allySuppEff?.grantsAttackSpeed) && allyAdcCap?.offensive.isAutoAttackReliant
+      ? 1.22
+      : 1.0;
+  const oppOnHitMult =
+    (oppSuppEff?.onHitBuffProvider || oppSuppEff?.grantsAttackSpeed) && oppAdcCap?.offensive.isAutoAttackReliant
+      ? 1.22
+      : 1.0;
+
+  const allySteroidFactor = allySuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(allyAdcCap, allyAdcProf) * allyOnHitMult : 0;
+  const oppSteroidFactor = oppSuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(oppAdcCap, oppAdcProf) * oppOnHitMult : 0;
 
   if (allySteroidFactor > 0 || oppSteroidFactor > 0) {
     const steroidShift = 4.5 * (allySteroidFactor - oppSteroidFactor);
@@ -1468,6 +1492,49 @@ export function evaluateDuoLaneValue(
         disadvantage: !favorsAlly ? `${oppSupp.championId}'s steroid buffs amplify ${oppAdc.championId}'s damage.` : undefined
       });
     }
+  }
+
+  // Rescue / Delivery & Counter-Turnaround 2v2 Duo Synergy (strictly anti-symmetric)
+  const rescueTurnaroundScore = (
+    adcCap: ChampionCapabilities | null,
+    adcProf: ChampionLaneProfile,
+    suppCap: ChampionCapabilities | null,
+    suppProf: ChampionLaneProfile
+  ): number => {
+    const adcDelivers = Boolean(adcCap?.defensive.hasAllyRescue);
+    const suppRescues = Boolean(suppCap?.defensive.hasAllyRescue);
+    const adcAggressiveClose = !adcCap?.isMelee && (adcCap?.attackRange ?? 550) <= 550 && (ratingToLevel(adcProf.allIn) >= 3 || ratingToLevel(adcProf.earlyPower) >= 3);
+    const suppTurnaroundKit = Boolean(
+      suppCap?.utility.hasEnchanterSteroid &&
+      (ratingToLevel(suppProf.poke) >= 2 || suppCap?.offensive.hasAOEInitiation || suppCap?.crowdControl.hasDisengagePeel || suppRescues)
+    );
+    if (adcDelivers && (suppTurnaroundKit || suppCap?.offensive.hasAOEInitiation || suppCap?.crowdControl.hasHook)) {
+      return 2.6;
+    }
+    if (suppRescues && adcAggressiveClose) {
+      return 2.0;
+    }
+    return 0;
+  };
+  const allyRescueSyn = rescueTurnaroundScore(allyAdcCap, allyAdcProf, allySuppCap, allySuppProf);
+  const oppRescueSyn = rescueTurnaroundScore(oppAdcCap, oppAdcProf, oppSuppCap, oppSuppProf);
+  const netRescueSyn = allyRescueSyn - oppRescueSyn;
+  if (Math.abs(netRescueSyn) >= 0.8) {
+    const favorsAlly = netRescueSyn > 0;
+    ledger.recordInteraction({
+      category: 'STEROID_AMPLIFICATION',
+      interactionId: 'RESCUE_TURNAROUND_BOT_DUO',
+      sourceKit: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId}` : `${oppAdc.championId} + ${oppSupp.championId}`,
+      targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
+      causalEvent: favorsAlly
+        ? `${allyAdc.championId} + ${allySupp.championId} chain rescue/delivery mechanics with aggressive 2v2 turnaround trading.`
+        : `${oppAdc.championId} + ${oppSupp.championId} chain rescue/delivery mechanics with aggressive 2v2 turnaround trading.`,
+      counterplay: 'Bait rescue or delivery cooldowns before committing full 2v2 all-ins.',
+      netShift: netRescueSyn,
+      keyFactor: favorsAlly ? 'Rescue-Delivery Turnaround Duo' : 'Opposing Rescue-Delivery Duo',
+      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} enable aggressive all-in turnaround with safety net.` : undefined,
+      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} enable aggressive turnaround all-ins.` : undefined,
+    });
   }
 
   // =========================================================================

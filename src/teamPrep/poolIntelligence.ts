@@ -520,8 +520,30 @@ export function buildTeamRoleProfiles(
     const profiles: PlayerChampionProfile[] = [];
 
     for (const [cid, { player, entry }] of candidateEntries.entries()) {
-      const local = localNameMap?.get(cid) || localRoleMap?.get(cid) || null;
+      const playerNameMap = player?.displayName?.trim()
+        ? (player === starter
+            ? localNameMap
+            : localStatsAll.get(`name:${player.displayName.trim().toLowerCase()}`))
+        : undefined;
+      const local = playerNameMap?.get(cid) || localRoleMap?.get(cid) || null;
       const champId = entry?.championId || cid;
+
+      let masteryForPlayer: MasteryInput | null = null;
+      if (player) {
+        if (player === starter) {
+          masteryForPlayer = masteryMap.get(cid) ?? null;
+        } else {
+          const foundM = (player.riotAccount?.masteries ?? []).find(m => normId(m.championId) === cid);
+          if (foundM) {
+            masteryForPlayer = {
+              points: foundM.masteryPoints,
+              level: foundM.masteryLevel,
+              lastPlayTime: foundM.lastPlayTime,
+            };
+          }
+        }
+      }
+
       const profile = evaluatePlayerChampionProfile({
         championId: champId,
         role,
@@ -530,7 +552,7 @@ export function buildTeamRoleProfiles(
         localStats: local,
         totalPoolGames: totalGames,
         nowMs,
-        mastery: player && player === starter ? masteryMap.get(cid) ?? null : null,
+        mastery: masteryForPlayer,
       });
       byRole[role][cid] = profile;
       profiles.push(profile);

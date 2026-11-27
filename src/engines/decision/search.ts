@@ -65,6 +65,20 @@ export const SEARCH_PRESETS: Record<SearchPresetId, SearchOptions> = {
   },
 };
 
+export const COMPETITIVE_SEARCH_OPTIONS: SearchOptions = {
+  maxDepth: 6,
+  rootCandidates: 24,
+  beamWidth: [6, 5, 4, 3],
+  rivalBreadth: [4, 3, 3, 2],
+  evalBudget: 3600,
+  nodeBudget: 180000,
+  timeLimitMs: 14000,
+  pruneMargin: 7.0,
+  explainTop: 5,
+  screenExtra: 16,
+  competitiveMode: true,
+};
+
 export const DEFAULT_SEARCH_OPTIONS: SearchOptions = SEARCH_PRESETS.EQUILIBRADO;
 
 export function mergeOptions(base: SearchOptions, patch?: Partial<SearchOptions>): SearchOptions {
@@ -116,7 +130,7 @@ export interface SearchOutcome {
   searcher: DecisionSearch;
 }
 
-const actKey = (a: DecisionAction) => `${a.kind}:${a.championId.toLowerCase()}:${a.role || ''}`;
+const actKey = (a: DecisionAction) => `${a.kind}:${a.championId.toLowerCase()}:${a.role || ''}${a.displacedRole ? `->${a.displacedRole}` : ''}`;
 export { actKey };
 
 export class DecisionSearch {
@@ -163,6 +177,7 @@ export class DecisionSearch {
       m = generateCandidates(this.ctx, node, side, type, width, {
         onlyRoles: this.opts.onlyRoles,
         teamPrep: this.opts.teamPrep,
+        competitiveMode: this.opts.competitiveMode,
       });
       this.movesCache.set(k, m);
     }
@@ -276,6 +291,7 @@ export function* searchSteps(
     restrictChampions: opts.restrictChampions,
     screenExtra: opts.restrictChampions?.length ? 0 : (opts.screenExtra ?? 0),
     teamPrep: opts.teamPrep,
+    competitiveMode: opts.competitiveMode,
   });
   const legalActions = countLegalActions(draft, champs, side, turn.type);
 

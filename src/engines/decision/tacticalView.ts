@@ -15,6 +15,8 @@ export interface TacticalAlternative {
   championId: string;
   championName: string;
   role?: string;
+  displacedRole?: string;
+  flexSwapNote?: string;
   motive: string;
 }
 
@@ -39,6 +41,13 @@ export interface TacticalView {
   informativeGap?: number;
   /** Separación explícita entre preparación del jugador / scouting rival (Team Prep) y capacidad estructural del draft. */
   teamPrepNote?: string;
+  /** Cobertura flex multi-rol del equipo propio (jugadores, comodidad y maestría por rol abierto). */
+  teamFlexSummary?: string;
+  flexCoverage?: CandidateOutcome['teamFlex'];
+  flexSwapNote?: string;
+  optionsLostIfSkipped?: string[];
+  rivalArchetypeProjection?: string[];
+  exposedAllies?: string[];
   confidence: { label: string; value: number; why: string };
   detail: { title: string; lines: string[] }[];
   evidence: { title: string; lines: string[] }[];
@@ -142,6 +151,8 @@ function buildAlternatives(report: DecisionReport, best: CandidateOutcome) {
     championId: o.action.championId,
     championName: o.championName,
     role: o.action.kind === 'PICK' ? o.action.role : undefined,
+    displacedRole: o.action.kind === 'PICK' ? o.action.displacedRole : undefined,
+    flexSwapNote: o.flexSwapNote,
     motive: (o.explanation.whenToChoose || '').replace(/\.$/, ''),
   }));
   let equivalenceNote: string | undefined;
@@ -228,12 +239,14 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
   if (c) {
     const rivals = c.plausibleRivalResponses.slice(0, 3).map(l => `${l.championName} (p≈${Math.round(l.probability * 100)}%, valor ${f1(l.valueForUs)}): ${l.rationale.replace(/\s*\(coincide:.*\)\s*$/, '')}`);
     if (c.rivalBranches?.length) rivals.push(...c.rivalBranches.map(b => `Rama flex ${b.championName}: ${b.candidateRoles.map(r => `${r.role} (${r.impact})`).join(' · ')}. ${b.certaintyNote}`));
+    if (c.rivalArchetypeProjection?.length) rivals.push(...c.rivalArchetypeProjection);
     if (rivals.length) detail.push({ title: 'Respuestas rivales', lines: rivals });
-    const timing = [c.waitingRisk, best.turnOrder?.reason, c.deferrableWindow].filter(Boolean) as string[];
-    if (timing.length) detail.push({ title: 'Costo de reservar / orden de turnos', lines: uniq(timing, 3) });
+    const timing = [c.waitingRisk, best.turnOrder?.reason, c.deferrableWindow, ...(best.turnOrder?.optionsLostIfSkipped || [])].filter(Boolean) as string[];
+    if (timing.length) detail.push({ title: 'Costo de reservar / orden de turnos', lines: uniq(timing, 4) });
     const future: string[] = [];
     if (c.picksAtRisk.length) future.push(`Podrían perderse: ${c.picksAtRisk.map(p => `${p.championName} (${Math.round(p.probability * 100)}%)`).join(', ')}`);
     if (c.openNeedsAfter.length) future.push(`Necesidades abiertas: ${c.openNeedsAfter.join(', ')}`);
+    if (c.exposedAllies?.length) future.push(...c.exposedAllies);
     if (future.length) detail.push({ title: 'Qué queda abierto', lines: future });
     if (c.hiddenInfoScenarios.length) detail.push({ title: 'Supuestos e información oculta', lines: c.hiddenInfoScenarios });
   }
@@ -300,6 +313,8 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
     teamPrepNote = `Estructural ${f1(best.searchValue)}${effSuffix} · Scouting rival: ${best.rivalScoutingNote}`;
   }
 
+  const teamFlexSummary = best.teamFlex ? best.teamFlex.summary : undefined;
+
   return {
     action: best.action.kind,
     championId: best.action.championId,
@@ -315,6 +330,12 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
     banNote,
     informativeGap,
     teamPrepNote,
+    teamFlexSummary,
+    flexCoverage: best.teamFlex,
+    flexSwapNote: best.flexSwapNote,
+    optionsLostIfSkipped: best.turnOrder?.optionsLostIfSkipped,
+    rivalArchetypeProjection: report.consequences?.rivalArchetypeProjection,
+    exposedAllies: report.consequences?.exposedAllies,
     confidence: { label: report.confidence.label, value: report.confidence.value, why: report.confidence.reasons[0] || '' },
     detail,
     evidence,

@@ -9,15 +9,16 @@
  */
 
 import { DraftState, Role, Side, TurnType } from '../../types';
-import { getRoleViabilityAssessment } from '../../utils/championRoles';
+import { getChampionRoleProfile, getRoleViabilityAssessment } from '../../utils/championRoles';
 import type { SandboxDecisionContext } from '../../teamPrep/types';
 import { proTopPriority } from '../../utils/proMeta';
-import { applyAction } from './draftModel';
-import { norm, openRolesOf, takenSet } from './draftModel';
+import { applyAction, filledPicks, norm, openRolesOf, takenSet } from './draftModel';
 import {
   EvalContext,
   OptionEntry,
   contextualFlexValuation,
+  evaluateCompetitiveBanContext,
+  evaluateTeamFlexCoverage,
   optionTable,
   quickGain,
   shortlistFor,
@@ -41,6 +42,7 @@ export interface CandidateOptions {
   /** Cribado de valor inmediato sobre todo el pool viable: añade hasta N candidatos que la shortlist omitió. */
   screenExtra?: number;
   teamPrep?: SandboxDecisionContext;
+  competitiveMode?: boolean;
 }
 
 /**
@@ -84,8 +86,34 @@ export function generateCandidates(
         }
       }
     }
-    // candidatos de alta prioridad competitiva real: un ban de prioridad no debe quedar fuera por no ser "mejor opción de rol" estática
-    proTopPriority(14).forEach(id => { if (!taken.has(norm(id))) ids.add(id); });
+
+    if (opts.competitiveMode) {
+      // Modo Competitivo: ZERO prioridad ciega de pro meta; escaneo contextual sobre los 173 campeones
+      // buscando sinergias rivales emergentes, counters a líneas propias/en foco y amenazas de composición.
+      const rivalNeeds = urgentNeedsOf(draft, rival, ctx.roster);
+      const contextualRanked: { id: string; score: number }[] = [];
+      const focusTargetRoles = opts.onlyRoles?.length ? opts.onlyRoles : undefined;
+      for (const champ of ctx.roster) {
+        if (taken.has(norm(champ.id)) || ids.has(champ.id)) continue;
+        let bestQ = 0;
+        const scanRoles = focusTargetRoles && focusTargetRoles.some(r => rolesR.includes(r))
+          ? rolesR.filter(r => focusTargetRoles.includes(r) || getRoleViabilityAssessment(champ.id, r, champ.tags).tier !== 'NON_VIABLE')
+          : rolesR;
+        for (const r of scanRoles) {
+          const tier = getRoleViabilityAssessment(champ.id, r, champ.tags).tier;
+          if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
+          const q = quickGain(draft, rival, champ.id, r, rivalNeeds);
+          if (q > bestQ) bestQ = q;
+        }
+        if (bestQ >= 56) contextualRanked.push({ id: champ.id, score: bestQ });
+      }
+      contextualRanked.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+      contextualRanked.slice(0, 14).forEach(x => ids.add(x.id));
+    } else {
+      // candidatos de alta prioridad competitiva real (solo modos estándar): un ban de prioridad no debe quedar fuera por no ser "mejor opción de rol" estática
+      proTopPriority(14).forEach(id => { if (!taken.has(norm(id))) ids.add(id); });
+    }
+
     (opts.restrictChampions || []).forEach(id => { if (!taken.has(norm(id))) ids.add(id); });
     const restrict = opts.restrictChampions?.map(norm);
     const rivalBanBoost = (id: string) => {
@@ -97,10 +125,15 @@ export function generateCandidates(
       }
       return best;
     };
-    let list: Candidate[] = [...ids].map(id => ({
-      action: { kind: 'BAN', side, championId: id } as DecisionAction,
-      pre: banSwing(ctx, draft, side, id, base).swing + rivalBanBoost(id),
-    }));
+    let list: Candidate[] = [...ids].map(id => {
+      const preScore = opts.competitiveMode
+        ? evaluateCompetitiveBanContext(ctx, draft, side, id, opts.onlyRoles).score + rivalBanBoost(id)
+        : banSwing(ctx, draft, side, id, base).swing + rivalBanBoost(id);
+      return {
+        action: { kind: 'BAN', side, championId: id } as DecisionAction,
+        pre: preScore,
+      };
+    });
     if (restrict) list = list.filter(c => restrict.includes(norm(c.action.championId)));
     list.sort((a, b) => b.pre - a.pre || orderingPriority(b.action.championId) - orderingPriority(a.action.championId) || a.action.championId.localeCompare(b.action.championId));
     return list.slice(0, limit);
@@ -108,24 +141,65 @@ export function generateCandidates(
 
   // PICK
   const needs = urgentNeedsOf(draft, side, ctx.roster);
-  let roles = openRolesOf(draft, side);
-  if (opts.onlyRoles?.length) roles = roles.filter(r => opts.onlyRoles!.includes(r));
+  const allOpen = openRolesOf(draft, side);
+  const directRoles = opts.onlyRoles?.length ? allOpen.filter(r => opts.onlyRoles!.includes(r)) : allOpen;
+
+  // Soporte de reubicación flex cuando el rol elegido en "Foco rol propio" ya tiene un campeón flexible que puede rotar a un rol abierto
+  const swapTargets: { targetRole: Role; displacedRole: Role; displacedChampId: string }[] = [];
+  if (opts.onlyRoles?.length && allOpen.length > 0) {
+    const filled = filledPicks(draft, side);
+    for (const focusRole of opts.onlyRoles) {
+      if (allOpen.includes(focusRole)) continue;
+      const occupant = filled.find(p => p.role === focusRole && p.championId);
+      if (!occupant?.championId) continue;
+      const occProf = getChampionRoleProfile(occupant.championId);
+      const validDest = allOpen.find(openR => {
+        if (!occProf.plausibleRoles.includes(openR)) return false;
+        const tier = getRoleViabilityAssessment(occupant.championId!, openR, []).tier;
+        return tier !== 'NON_VIABLE' && tier !== 'STRUCTURALLY_COSTLY';
+      });
+      if (validDest) {
+        swapTargets.push({ targetRole: focusRole, displacedRole: validDest, displacedChampId: occupant.championId });
+      }
+    }
+  }
+
+  const roles: Role[] = [...directRoles];
+  for (const sw of swapTargets) {
+    if (!roles.includes(sw.targetRole)) roles.push(sw.targetRole);
+  }
   if (!roles.length) return [];
+
+  const swapByTargetRole = new Map<Role, Role>(swapTargets.map(s => [s.targetRole, s.displacedRole]));
   const restrict = opts.restrictChampions?.map(norm);
   const rosterIdx = new Set(ctx.roster.map(c => norm(c.id)));
   const all: Candidate[] = [];
   for (const role of roles) {
+    const displacedRole = swapByTargetRole.get(role);
     const ids = restrict
       ? ctx.roster.map(c => c.id).filter(id => restrict.includes(norm(id)) && !taken.has(norm(id)))
       : shortlistFor(ctx, draft, side, role, needs, taken);
     const idSet = new Set(ids.map(norm));
     if (!restrict && tp && side === tp.ownSide && tp.hasOwnData) {
+      const useMastery = Boolean(tp.masteryAware || opts.competitiveMode);
       for (const prof of tp.ownTopChampionsByRole[role].slice(0, 4)) {
-        if (prof.experienceBand === 'NO_DATA' || prof.prepDelta + (tp.masteryAware ? prof.masteryDelta ?? 0 : 0) <= 0) continue;
+        if (prof.experienceBand === 'NO_DATA' || prof.prepDelta + (useMastery ? prof.masteryDelta ?? 0 : 0) <= 0) continue;
         if (!rosterIdx.has(norm(prof.championId)) || taken.has(norm(prof.championId))) continue;
         if (!idSet.has(norm(prof.championId))) {
           ids.push(prof.championId);
           idSet.add(norm(prof.championId));
+        }
+      }
+      // Incluir picks flex que múltiples jugadores del equipo propio cubren en roles abiertos
+      if (allOpen.length >= 2) {
+        for (const prof of tp.ownTopChampionsByRole[role].slice(0, 8)) {
+          if (!rosterIdx.has(norm(prof.championId)) || taken.has(norm(prof.championId))) continue;
+          if (idSet.has(norm(prof.championId))) continue;
+          const cov = evaluateTeamFlexCoverage(draft, side, prof.championId, role, tp, opts.competitiveMode);
+          if (cov && cov.coveredCount >= 2 && cov.bonus > 0) {
+            ids.push(prof.championId);
+            idSet.add(norm(prof.championId));
+          }
         }
       }
     }
@@ -142,15 +216,20 @@ export function generateCandidates(
     for (const id of ids) {
       if (getRoleViabilityAssessment(id, role, []).tier === 'NON_VIABLE' && !restrict) continue;
       const flex = contextualFlexValuation(draft, side, id, role).bonus;
+      const useMastery = Boolean(tp?.masteryAware || opts.competitiveMode);
+      const teamFlexBonus =
+        tp && side === tp.ownSide
+          ? (evaluateTeamFlexCoverage(draft, side, id, role, tp, opts.competitiveMode)?.bonus ?? 0) * 0.6
+          : 0;
       const prepNudge =
         tp && side === tp.ownSide
           ? ((tp.ownRoleProfiles[role]?.[norm(id)]?.prepDelta ?? 0) +
-              (tp.masteryAware ? tp.ownRoleProfiles[role]?.[norm(id)]?.masteryDelta ?? 0 : 0)) * 0.65
+              (useMastery ? tp.ownRoleProfiles[role]?.[norm(id)]?.masteryDelta ?? 0 : 0)) * 0.65 + teamFlexBonus
           : tp && side !== tp.ownSide
             ? (tp.rivalScoutingByRole[role]?.[norm(id)]?.weightDelta ?? 0) * 0.55
             : 0;
       all.push({
-        action: { kind: 'PICK', side, championId: id, role },
+        action: { kind: 'PICK', side, championId: id, role, ...(displacedRole ? { displacedRole } : {}) },
         pre: quickGain(draft, side, id, role, needs) + flex + prepNudge,
       });
     }
@@ -168,27 +247,36 @@ export function generateCandidates(
     out.push(c);
     if (out.length >= limit) break;
   }
-  // Cribado de recall: la shortlist es heurística y puede omitir opciones fuertes. Se evalúa el valor inmediato
-  // (realizado, con caché) de todo el pool viable del rol y se añaden las mejores que no entraron.
-  // Con 4-5 roles abiertos el tablero casi no aporta información (los valores inmediatos son casi planos) y el cribado
-  // costaría ~2 s: se aplica cuando quedan ≤3 roles, donde sí discrimina.
-  if (opts.screenExtra && opts.screenExtra > 0 && roles.length <= 3) {
+  // Cribado de recall sobre TODO el pool viable del parche:
+  // En Modo Competitivo (`opts.competitiveMode === true`), se evalúan los 173 campeones sin la cota `roles.length <= 3`,
+  // prefiltrando rápidamente con `quickGain` antes de verificar valor realizado para mantener velocidad <80ms.
+  const canScreenFullPool = Boolean(opts.screenExtra && opts.screenExtra > 0 && (opts.competitiveMode || roles.length <= 3));
+  if (canScreenFullPool) {
     const inSet = new Set(out.map(c => `${norm(c.action.championId)}@${c.action.role}`));
-    const screened: Candidate[] = [];
+    const preFiltered: Candidate[] = [];
     for (const role of roles) {
+      const displacedRole = swapByTargetRole.get(role);
+      const roleScreen: Candidate[] = [];
       for (const champ of ctx.roster) {
         if (taken.has(norm(champ.id)) || inSet.has(`${norm(champ.id)}@${role}`)) continue;
-        // solo roles confiables: un rol situacional/experimental nunca sería recomendación principal (ver classify)
         const st = roleStanding(champ.id, role);
         if (st !== 'ESTABLECIDO' && st !== 'FLEX_VIABLE') continue;
-        const action = { kind: 'PICK', side, championId: champ.id, role } as DecisionAction;
-        const child = applyAction(draft, action);
-        if (!child) continue;
-        screened.push({ action, pre: realizedValue(child, side).overall });
+        const q = quickGain(draft, side, champ.id, role, needs) + contextualFlexValuation(draft, side, champ.id, role).bonus;
+        roleScreen.push({
+          action: { kind: 'PICK', side, championId: champ.id, role, ...(displacedRole ? { displacedRole } : {}) },
+          pre: q,
+        });
       }
+      roleScreen.sort((a, b) => b.pre - a.pre || a.action.championId.localeCompare(b.action.championId));
+      preFiltered.push(...roleScreen.slice(0, opts.competitiveMode ? 10 : roleScreen.length));
+    }
+    const screened: Candidate[] = [];
+    for (const cand of preFiltered) {
+      const child = applyAction(draft, cand.action);
+      if (!child) continue;
+      screened.push({ action: cand.action, pre: realizedValue(child, side).overall + (cand.pre - 50) * 0.2 });
     }
     screened.sort((a, b) => b.pre - a.pre || a.action.championId.localeCompare(b.action.championId) || String(a.action.role).localeCompare(String(b.action.role)));
-    // el orden raíz es por `pre`; los añadidos usan su valor inmediato como `pre` (misma escala 0-100 aprox.)
     out.push(...screened.slice(0, opts.screenExtra));
   }
   return out;

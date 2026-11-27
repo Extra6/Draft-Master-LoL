@@ -12,6 +12,7 @@
  */
 
 import { DraftSlot, DraftState, Role, Side } from '../types';
+import { getChampionRoleProfile } from '../utils/championRoles';
 import { buildRivalScoutingSignals, buildTeamRoleProfiles } from './poolIntelligence';
 import { ROLES_ORDER, createId } from './storage';
 import {
@@ -25,6 +26,7 @@ import {
   PlayerChampionProfile,
   PoolTier,
   RivalScoutingSignal,
+  RosterPlayer,
   SandboxDecisionContext,
   SeriesGamePrep,
   SeriesPrep,
@@ -332,14 +334,71 @@ export function buildSandboxTeamPrepContext(
   };
 }
 
+function buildVirtualTeamFromSettings(fallback?: {
+  preferredRoles?: Role[];
+  comfortChampions?: string[];
+}): TeamProfile | null {
+  const comfort = (fallback?.comfortChampions || []).map((c) => c.trim()).filter(Boolean);
+  if (comfort.length === 0) return null;
+  const prefRoles = new Set<Role>(fallback?.preferredRoles || []);
+
+  const roster: RosterPlayer[] = ROLES_ORDER.map((role) => {
+    const pool: ChampionPoolEntry[] = [];
+    for (const champId of comfort) {
+      const prof = getChampionRoleProfile(champId);
+      const covers =
+        prof.plausibleRoles.includes(role) ||
+        (prefRoles.has(role) && prof.primaryRole === role);
+      if (!covers) continue;
+      pool.push({
+        id: `virt_${role}_${champId}`,
+        championId: champId,
+        primaryRole: prof.primaryRole,
+        plausibleRoles: [...prof.plausibleRoles],
+        tier: 'COMFORT',
+        isFlex: prof.isFlex,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      });
+    }
+    return {
+      id: `virtual_${role}`,
+      displayName: `Preferencia ${role}`,
+      position: role,
+      isStarter: true,
+      riotAccount: null,
+      pool,
+    };
+  });
+
+  if (!roster.some((p) => p.pool.length > 0)) return null;
+
+  return {
+    id: 'virtual_settings_team',
+    name: 'Preferencias del Jugador',
+    tag: 'PROP',
+    sideType: 'OWN',
+    region: 'LA2',
+    members: [],
+    invitations: [],
+    roster,
+    staff: [],
+    notes: 'Respaldo automático desde Preferencias Tácticas (sin equipo activo en Team Prep).',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
 export function buildSandboxDecisionContext(
   workspace: TeamPrepWorkspaceState,
   draft?: DraftState | null,
   nowMs?: number,
-  opts: { masteryAware?: boolean } = {}
+  opts: {
+    masteryAware?: boolean;
+    userSettingsFallback?: { preferredRoles?: Role[]; comfortChampions?: string[] };
+  } = {}
 ): SandboxDecisionContext | undefined {
   const ctx = buildSandboxTeamPrepContext(workspace, draft, nowMs);
-  const { ownTeam, rivalTeam, activeSeries, activeGame, fearlessLocked } = ctx;
+  const { ownTeam: rawOwnTeam, rivalTeam, activeSeries, activeGame, fearlessLocked } = ctx;
+  const ownTeam = rawOwnTeam || buildVirtualTeamFromSettings(opts.userSettingsFallback);
 
   if (!ownTeam && !rivalTeam && !activeSeries) return undefined;
 
@@ -376,6 +435,13 @@ export function buildSandboxDecisionContext(
     team: rivalTeam,
   });
 
+  const fallbackSig = !rawOwnTeam && opts.userSettingsFallback
+    ? {
+        preferredRoles: [...(opts.userSettingsFallback.preferredRoles || [])].sort(),
+        comfortChampions: [...(opts.userSettingsFallback.comfortChampions || [])].sort(),
+      }
+    : null;
+
   const signature = JSON.stringify({
     ownSide,
     ownTeamId: ownTeam?.id || null,
@@ -387,6 +453,7 @@ export function buildSandboxDecisionContext(
     mode: activeSeries?.mode || null,
     fearlessLockedIds: [...fearlessLockedIds].sort(),
     masteryAware: Boolean(opts.masteryAware),
+    fallbackSig,
     playedMatchesCount: workspace.matches.filter((m) => m.recordKind === 'PLAYED_MATCH').length,
   });
 

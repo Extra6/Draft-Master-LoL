@@ -93,7 +93,11 @@ import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/Strateg
 import { DATA_DRAGON_VERSION } from "./engines/interactions/abilityModels";
 import { getActivePatchVersionSync } from "./services/lolService";
 import DecisionCenter from "./components/DecisionCenter";
-import { buildCompetitiveState } from "./engines/decision";
+import {
+  buildCompetitiveState,
+  getSideRoleConstraintMap,
+  ResolvedRoleConstraint,
+} from "./engines/decision";
 import {
   computePickEvolutionDelta,
   computeTeamStrategicState,
@@ -233,6 +237,11 @@ export default function App() {
   const draftRef = React.useRef<DraftState | null>(null);
   draftRef.current = draft;
   const [previewChamp, setPreviewChamp] = useState<Champion | null>(null);
+  const [pendingRoleSwap, setPendingRoleSwap] = useState<{
+    champId: string;
+    role: Role;
+    displacedRole: Role;
+  } | null>(null);
   const [selectedChamp, setSelectedChamp] = useState<Champion | null>(null);
   const [evaluation, setEvaluation] = useState<DraftEvaluation | null>(null);
   const [evaluating, setEvaluating] = useState(false);
@@ -269,6 +278,7 @@ export default function App() {
   const [showConfig, setShowConfig] = useState(false);
   const [configSearchTerm, setConfigSearchTerm] = useState("");
   const [isBuilderMode, setIsBuilderMode] = useState(true);
+  const [isCompetitiveMode, setIsCompetitiveMode] = useState(false);
   const [showSynergyOverlay, setShowSynergyOverlay] = useState(false);
 
   // Navigation & Team Prep Workspace (Sandbox is primary, menu is discrete & initially hidden)
@@ -298,11 +308,6 @@ export default function App() {
   const sandboxPrepContext = useMemo(
     () => buildSandboxTeamPrepContext(teamPrepWorkspace, draft),
     [teamPrepWorkspace, draft],
-  );
-
-  const decisionTeamPrepContext = useMemo(
-    () => buildSandboxDecisionContext(teamPrepWorkspace, draft, undefined, { masteryAware }),
-    [teamPrepWorkspace, draft, masteryAware],
   );
 
   useEffect(() => {
@@ -347,6 +352,21 @@ export default function App() {
     comfortChampions: [],
     autoBanChampions: [],
   });
+
+  const decisionTeamPrepContext = useMemo(
+    () =>
+      buildSandboxDecisionContext(teamPrepWorkspace, draft, undefined, {
+        masteryAware: isCompetitiveMode || masteryAware,
+        userSettingsFallback: isCompetitiveMode ? userSettings : undefined,
+      }),
+    [teamPrepWorkspace, draft, masteryAware, isCompetitiveMode, userSettings],
+  );
+
+  const enemyConstraintMap = useMemo(() => {
+    if (!draft || !isCompetitiveMode) return new Map<string, ResolvedRoleConstraint>();
+    const enemySlots = draft.playerSide === "BLUE" ? draft.redPicks : draft.bluePicks;
+    return getSideRoleConstraintMap(enemySlots);
+  }, [draft, isCompetitiveMode]);
   const [capabilities, setCapabilities] = useState<IntegrationCapabilities>(() =>
     getIntegrationCapabilities(),
   );
@@ -714,7 +734,7 @@ export default function App() {
   // Lobby Staging States (direct entry into Sandbox by default)
   const [showLobby, setShowLobby] = useState(false);
   const [selectedFormat, setSelectedFormat] = useState<
-    "TOURNAMENT" | "SCENARIO" | "BUILDER"
+    "TOURNAMENT" | "SCENARIO" | "BUILDER" | "COMPETITIVE"
   >("TOURNAMENT");
   const [selectedSide, setSelectedSide] = useState<Side | "RANDOM">("BLUE");
   const [selectedScenarioType, setSelectedScenarioType] = useState<
@@ -763,17 +783,27 @@ export default function App() {
     setDraft((prev) => {
       if (!prev) return null;
       const targetSide = side === "BLUE" ? "bluePicks" : "redPicks";
-      const newDraft = { ...prev };
+      const newDraft: DraftState = { ...prev };
       newDraft[targetSide] = newDraft[targetSide].map((p) =>
         p.role === role
           ? {
               ...p,
               championId: null,
               isAssigned: false,
+              pickNumber: undefined,
+              actor: undefined,
               typicalRoles: undefined,
             }
           : p,
       );
+      if (isCompetitiveMode) {
+        return advanceToNextUncompletedTurn({
+          ...newDraft,
+          blueBans: (newDraft.blueBans || []).filter(Boolean),
+          redBans: (newDraft.redBans || []).filter(Boolean),
+          turnIndex: 0,
+        });
+      }
       return newDraft;
     });
     setPreviewChamp(null);
@@ -783,8 +813,18 @@ export default function App() {
     setDraft((prev) => {
       if (!prev) return null;
       const targetSide = side === "BLUE" ? "blueBans" : "redBans";
-      const newDraft = { ...prev };
+      const newDraft: DraftState = { ...prev };
       const newBans = [...newDraft[targetSide]];
+      if (isCompetitiveMode) {
+        const filtered = newBans.filter((_, idx) => idx !== index).filter(Boolean);
+        newDraft[targetSide] = filtered;
+        return advanceToNextUncompletedTurn({
+          ...newDraft,
+          blueBans: (newDraft.blueBans || []).filter(Boolean),
+          redBans: (newDraft.redBans || []).filter(Boolean),
+          turnIndex: 0,
+        });
+      }
       if (newBans[index]) {
         newBans[index] = "";
         newDraft[targetSide] = newBans;
@@ -909,8 +949,70 @@ export default function App() {
     setPreviewChamp(null);
   }
 
+  function enterCompetitiveMode(sideOverride?: Side) {
+    setIsCompetitiveMode(true);
+    setIsBuilderMode(false);
+    setScenario(null);
+    setEvaluation(null);
+    setCompositionAnalysis(null);
+    setShowCompPanel(false);
+    setPreviewChamp(null);
+    setPendingRoleSwap(null);
+    setSelectedChamp(null);
+    setIsAiThinking(false);
+    setShowLobby(false);
+    setActiveSection("SANDBOX");
+    lastSimulatedTurn.current = -1;
+
+    setDraft((prev) => {
+      const targetOurSide: Side = sideOverride || prev?.playerSide || "BLUE";
+      const enemySide: Side = targetOurSide === "BLUE" ? "RED" : "BLUE";
+      if (!prev) {
+        return {
+          bluePicks: ROLES.map((role) => ({
+            championId: null,
+            role,
+            isAssigned: false,
+          })),
+          redPicks: ROLES.map((role) => ({
+            championId: null,
+            role,
+            isAssigned: false,
+          })),
+          blueBans: [],
+          redBans: [],
+          turnIndex: 0,
+          playerSide: targetOurSide,
+        };
+      }
+      const sanitizeEnemySlots = (slots: DraftSlot[]) =>
+        slots.map((s) => {
+          if (!s.championId) return { ...s, isAssigned: false };
+          const prof = getChampionRoleProfile(s.championId);
+          return {
+            ...s,
+            isAssigned: false,
+            typicalRoles: [...prof.plausibleRoles],
+            actor: "OPPONENT" as DecisionActor,
+          };
+        });
+      const base: DraftState = {
+        ...prev,
+        playerSide: targetOurSide,
+        blueBans: (prev.blueBans || []).filter(Boolean),
+        redBans: (prev.redBans || []).filter(Boolean),
+        bluePicks: enemySide === "BLUE" ? sanitizeEnemySlots(prev.bluePicks) : prev.bluePicks,
+        redPicks: enemySide === "RED" ? sanitizeEnemySlots(prev.redPicks) : prev.redPicks,
+        turnIndex: 0,
+      };
+      return advanceToNextUncompletedTurn(base);
+    });
+  }
+
   async function toggleBuilderMode() {
     const nextMode = !isBuilderMode;
+    setIsCompetitiveMode(false);
+    setPendingRoleSwap(null);
     setIsBuilderMode(nextMode);
 
     if (nextMode) {
@@ -1118,7 +1220,34 @@ export default function App() {
     if (!currentTurn) return;
 
     if (!isBuilderMode) {
-      if (currentTurn.side === draft.playerSide) {
+      if (isCompetitiveMode) {
+        if (currentTurn.type === "PICK") {
+          const sideKey = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
+          const firstEmpty = draft[sideKey].find((p) => !p.championId);
+          setActiveSlot((prev) => {
+            if (
+              currentTurn.side === draft.playerSide &&
+              prev?.type === "PICK" &&
+              prev.side === currentTurn.side &&
+              draft[sideKey].some((p) => p.role === prev.role && !p.championId)
+            ) {
+              return prev;
+            }
+            return {
+              type: "PICK",
+              role: (firstEmpty?.role as Role) || "MID",
+              side: currentTurn.side,
+            };
+          });
+        } else {
+          const sideKey = currentTurn.side === "BLUE" ? "blueBans" : "redBans";
+          setActiveSlot({
+            type: "BAN",
+            index: draft[sideKey].length,
+            side: currentTurn.side,
+          });
+        }
+      } else if (currentTurn.side === draft.playerSide) {
         if (currentTurn.type === "PICK") {
           const side = draft.playerSide === "BLUE" ? "bluePicks" : "redPicks";
           const firstEmpty = draft[side].find((p) => !p.championId);
@@ -1142,6 +1271,7 @@ export default function App() {
   }, [
     draft?.turnIndex,
     isBuilderMode,
+    isCompetitiveMode,
     draft?.playerSide,
     evaluating,
     evaluation,
@@ -1213,7 +1343,7 @@ export default function App() {
 
   async function startNewDraft(
     champs: Champion[],
-    forceFormat?: "TOURNAMENT" | "SCENARIO" | "BUILDER",
+    forceFormat?: "TOURNAMENT" | "SCENARIO" | "BUILDER" | "COMPETITIVE",
     forceSide?: Side | "RANDOM",
   ) {
     setLoading(true);
@@ -1245,6 +1375,7 @@ export default function App() {
 
     if (format === "BUILDER") {
       const fearlessIds = sandboxPrepContext.fearlessLocked.map((f) => f.championId);
+      setIsCompetitiveMode(false);
       setIsBuilderMode(true);
       setDraft({
         bluePicks: ROLES.map((role) => ({
@@ -1275,6 +1406,42 @@ export default function App() {
       return;
     }
 
+    if (format === "COMPETITIVE") {
+      const fearlessIds = sandboxPrepContext.fearlessLocked.map((f) => f.championId);
+      const compSide: Side =
+        sidePref === "RANDOM" ? (Math.random() > 0.5 ? "BLUE" : "RED") : sidePref;
+      setIsBuilderMode(false);
+      setIsCompetitiveMode(true);
+      setScenario(null);
+      setIsScenarioComplete(false);
+      setIsScenarioContinued(false);
+      setScenarioEvaluationRecord(null);
+      setIsAiThinking(false);
+      setDraft({
+        bluePicks: ROLES.map((role) => ({
+          championId: null,
+          role,
+          isAssigned: false,
+        })),
+        redPicks: ROLES.map((role) => ({
+          championId: null,
+          role,
+          isAssigned: false,
+        })),
+        blueBans: [],
+        redBans: [],
+        turnIndex: 0,
+        playerSide: compSide,
+        ...(fearlessIds.length ? { fearlessLockedIds: fearlessIds } : {}),
+      });
+      setActiveSlot({ type: "BAN", index: 0, side: "BLUE" });
+      setShowLobby(false);
+      setActiveSection("SANDBOX");
+      setLoading(false);
+      return;
+    }
+
+    setIsCompetitiveMode(false);
     setIsBuilderMode(false);
     setIsScenarioComplete(false);
     setIsScenarioContinued(false);
@@ -1420,6 +1587,7 @@ export default function App() {
       activeRivalTeamId: series.rivalTeamId || prev.activeRivalTeamId,
     }));
     const nextDraft = seriesGameToDraftState(game, fearlessIds);
+    setIsCompetitiveMode(false);
     setIsBuilderMode(true);
     setScenario(null);
     setEvaluation(null);
@@ -1485,6 +1653,7 @@ export default function App() {
 
     if (
       isBuilderMode ||
+      isCompetitiveMode ||
       isScenarioComplete ||
       turnIndex >= DRAFT_ORDER.length ||
       showPhaseBanner ||
@@ -1492,7 +1661,7 @@ export default function App() {
       evaluating
     ) {
       console.log(
-        `[AI-Check] Aborting AI simulation trigger because of visual blocks, active evaluations, completed scenario, or Builder Mode.`,
+        `[AI-Check] Aborting AI simulation trigger because of visual blocks, active evaluations, completed scenario, Builder Mode, or Competitive Mode.`,
       );
       return;
     }
@@ -1517,6 +1686,7 @@ export default function App() {
     showPhaseBanner,
     isAiThinking,
     isBuilderMode,
+    isCompetitiveMode,
     champions,
   ]);
 
@@ -1832,24 +2002,72 @@ export default function App() {
       if (prev.turnIndex >= DRAFT_ORDER.length) return prev;
       const currentTurn = DRAFT_ORDER[prev.turnIndex];
 
+      if (isCompetitiveMode) {
+        const alreadyTaken =
+          (newDraft.blueBans || []).includes(champ.id) ||
+          (newDraft.redBans || []).includes(champ.id) ||
+          (newDraft.bluePicks || []).some((p) => p && p.championId === champ.id) ||
+          (newDraft.redPicks || []).some((p) => p && p.championId === champ.id);
+        if (alreadyTaken) return prev;
+      }
+
+      const isEnemyTurnInComp = isCompetitiveMode && currentTurn.side !== newDraft.playerSide;
+
       if (currentTurn.type === "BAN") {
         const side = currentTurn.side === "BLUE" ? "blueBans" : "redBans";
         // Verify not already banned
         if (!newDraft[side].includes(champ.id)) {
           newDraft[side] = [...newDraft[side], champ.id];
-          newDraft.banAttributions = { ...(newDraft.banAttributions || {}), [champ.id]: 'USER' };
+          newDraft.banAttributions = {
+            ...(newDraft.banAttributions || {}),
+            [champ.id]: isEnemyTurnInComp ? 'OPPONENT' : 'USER',
+          };
         }
       } else {
         const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
+        const swapPlan =
+          !isEnemyTurnInComp &&
+          isCompetitiveMode &&
+          pendingRoleSwap &&
+          pendingRoleSwap.champId === champ.id
+            ? pendingRoleSwap
+            : null;
 
-        // Use activeSlot if it's set and the slot is empty on the correct side
+        if (swapPlan) {
+          const fromIdx = newDraft[side].findIndex((p) => p.role === swapPlan.role && p.championId);
+          const toIdx = newDraft[side].findIndex((p) => p.role === swapPlan.displacedRole && !p.championId);
+          if (fromIdx !== -1 && toIdx !== -1) {
+            newDraft[side] = [...newDraft[side]];
+            const displaced = newDraft[side][fromIdx];
+            newDraft[side][toIdx] = {
+              ...newDraft[side][toIdx],
+              championId: displaced.championId,
+              isAssigned: displaced.isAssigned !== false,
+              pickNumber: displaced.pickNumber,
+              typicalRoles: displaced.typicalRoles,
+              actor: displaced.actor,
+            };
+            newDraft[side][fromIdx] = {
+              ...newDraft[side][fromIdx],
+              championId: null,
+              isAssigned: false,
+              pickNumber: undefined,
+              typicalRoles: undefined,
+              actor: undefined,
+            };
+          }
+        }
+
+        // Use activeSlot or swap target if it's set and empty on our side (never assign enemy role in Competitive Mode)
+        const targetPickRole =
+          swapPlan?.role ||
+          (!isEnemyTurnInComp && activeSlot?.type === "PICK" && activeSlot.side === currentTurn.side
+            ? activeSlot.role
+            : undefined);
         let slotIndex = -1;
-        if (
-          activeSlot?.type === "PICK" &&
-          activeSlot.side === currentTurn.side
-        ) {
+        if (!isEnemyTurnInComp && targetPickRole) {
           slotIndex = newDraft[side].findIndex(
-            (p) => p.role === activeSlot.role && !p.championId,
+            (p) => p.role === targetPickRole && !p.championId,
           );
         }
 
@@ -1863,15 +2081,15 @@ export default function App() {
           newDraft[side][slotIndex] = {
             ...newDraft[side][slotIndex],
             championId: champ.id,
-            isAssigned: true,
+            isAssigned: !isEnemyTurnInComp,
             pickNumber: prev.turnIndex,
-            actor: 'USER',
+            actor: isEnemyTurnInComp ? 'OPPONENT' : 'USER',
           };
           assignRoleToNewPick(
             newDraft[side],
             slotIndex,
             champ,
-            activeSlot?.type === "PICK" ? activeSlot.role : undefined,
+            !isEnemyTurnInComp ? targetPickRole : undefined,
           );
         }
       }
@@ -1880,6 +2098,7 @@ export default function App() {
       return advanceToNextUncompletedTurn(newDraft);
     });
     setPreviewChamp(null);
+    setPendingRoleSwap(null);
   }
 
   function recordTacticalScenarioDecision(
@@ -2480,6 +2699,17 @@ export default function App() {
       }
       return;
     }
+    if (isCompetitiveMode) {
+      const isBanned =
+        (draft.blueBans || []).includes(champ.id) ||
+        (draft.redBans || []).includes(champ.id);
+      const isPicked =
+        (draft.bluePicks || []).some((p) => p && p.championId === champ.id) ||
+        (draft.redPicks || []).some((p) => p && p.championId === champ.id);
+      if (isBanned || isPicked) return;
+      setPreviewChamp(champ);
+      return;
+    }
     const currentTurn = DRAFT_ORDER[draft.turnIndex];
     if (currentTurn?.side !== draft.playerSide) return;
     setPreviewChamp(champ);
@@ -2579,10 +2809,10 @@ export default function App() {
     );
   }
 
-  const getOrderedPicks = (picks: DraftSlot[]) => {
+  const getOrderedPicks = (picks: DraftSlot[], keepPickOrder = false) => {
     const isCompleted = draft ? draft.turnIndex >= DRAFT_ORDER.length : false;
-    
-    if (isCompleted) {
+
+    if (isCompleted && !keepPickOrder) {
       const roleOrder: Role[] = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
       return [...picks].sort((a, b) => {
         const idxA = a.role ? roleOrder.indexOf(a.role) : 0;
@@ -2619,6 +2849,20 @@ export default function App() {
     ? activeSlot?.side || "BLUE"
     : currentTurn?.side || "BLUE";
   const isPickType = previewTurnType === "PICK";
+
+  const competitiveNextTurn: { side: Side; type: "PICK" | "BAN" } | null = (() => {
+    if (!draft || !isCompetitiveMode) return null;
+    if (currentTurn && currentTurn.side === draft.playerSide) {
+      return { side: currentTurn.side, type: currentTurn.type };
+    }
+    for (let idx = draft.turnIndex; idx < DRAFT_ORDER.length; idx++) {
+      const t = DRAFT_ORDER[idx];
+      if (t.side === draft.playerSide && !isTurnCompleted(draft, idx)) {
+        return { side: t.side, type: t.type };
+      }
+    }
+    return { side: draft.playerSide, type: "PICK" };
+  })();
 
 
 
@@ -2890,6 +3134,34 @@ export default function App() {
                       </div>
                       <p className="text-[10px] text-lo-silver/70 leading-relaxed font-serif italic">
                         Arma cualquier alineación libremente, intercambia roles y consulta diagnósticos de sinergia en tiempo real.
+                      </p>
+                    </button>
+
+                    <button
+                      onClick={() => setSelectedFormat("COMPETITIVE")}
+                      className={`w-full text-left p-4 rounded-2xl border transition-all relative overflow-hidden group ${
+                        selectedFormat === "COMPETITIVE"
+                          ? "border-lo-gold bg-lo-gold/10 shadow-[0_0_20px_rgba(200,170,110,0.15)] ring-1 ring-lo-gold/30"
+                          : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 mb-2">
+                        <div
+                          className={`p-2 rounded-xl transition-colors ${selectedFormat === "COMPETITIVE" ? "bg-lo-gold/20 text-lo-gold" : "bg-white/5 text-lo-silver"}`}
+                        >
+                          <Shield className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
+                            Modo Competitivo (En Vivo)
+                          </h4>
+                          <span className="text-[8px] text-emerald-300 uppercase font-mono font-bold">
+                            Asistente de Torneo
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[10px] text-lo-silver/70 leading-relaxed font-serif italic">
+                        Roles rivales ocultos como flex, recomendaciones dinámicas turno a turno, contexto de pools/maestría del equipo y prioridad a picks flex multi-rol.
                       </p>
                     </button>
                   </div>
@@ -3203,51 +3475,58 @@ export default function App() {
                     )}
                   </div>
                   <div className="flex gap-1">
-                    {getOrderedPicks(draft?.bluePicks || []).map((slot, i) => (
-                      <button
-                        key={i}
-                        onClick={() => {
-                          if (isBuilderMode) {
-                            setDraft((prev) =>
-                              prev ? { ...prev, playerSide: "BLUE" } : null,
-                            );
-                            setActiveSlot({
-                              type: "PICK",
-                              role: slot.role as Role,
-                              side: "BLUE",
-                            });
-                          } else if (
-                            draft.playerSide === "BLUE" &&
-                            !slot.championId
-                          ) {
-                            setActiveSlot({
-                              type: "PICK",
-                              role: slot.role as Role,
-                              side: "BLUE",
-                            });
-                          }
-                        }}
-                        className={`w-7 h-7 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "BLUE" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
-                      >
-                        {slot.championId ? (
-                          <img
-                            src={getChampIconUrl(slot.championId)}
-                            alt={slot.championId}
-                            referrerPolicy="no-referrer"
-                            onError={(e) => handleChampIconError(e, slot.championId!)}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="text-[8px] font-bold text-lo-silver/40">
-                            {isDraftComplete
-                              ? slot.role
-                                ? slot.role[0]
-                                : "?"
-                              : i + 1}
-                          </div>
-                        )}
-                      </button>
-                    ))}
+                    {getOrderedPicks(
+                      draft?.bluePicks || [],
+                      isCompetitiveMode && draft?.playerSide !== "BLUE",
+                    ).map((slot, i) => {
+                      const isHiddenEnemy =
+                        isCompetitiveMode && draft?.playerSide !== "BLUE";
+                      return (
+                        <button
+                          key={i}
+                          onClick={() => {
+                            if (isBuilderMode) {
+                              setDraft((prev) =>
+                                prev ? { ...prev, playerSide: "BLUE" } : null,
+                              );
+                              setActiveSlot({
+                                type: "PICK",
+                                role: slot.role as Role,
+                                side: "BLUE",
+                              });
+                            } else if (
+                              draft.playerSide === "BLUE" &&
+                              !slot.championId
+                            ) {
+                              setActiveSlot({
+                                type: "PICK",
+                                role: slot.role as Role,
+                                side: "BLUE",
+                              });
+                            }
+                          }}
+                          className={`w-7 h-7 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "BLUE" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
+                        >
+                          {slot.championId ? (
+                            <img
+                              src={getChampIconUrl(slot.championId)}
+                              alt={slot.championId}
+                              referrerPolicy="no-referrer"
+                              onError={(e) => handleChampIconError(e, slot.championId!)}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="text-[8px] font-bold text-lo-silver/40">
+                              {isDraftComplete && !isHiddenEnemy
+                                ? slot.role
+                                  ? slot.role[0]
+                                  : "?"
+                                : i + 1}
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
                 <div
@@ -3272,51 +3551,58 @@ export default function App() {
                     />
                   </div>
                   <div className="flex gap-1 justify-end">
-                    {getOrderedPicks(draft?.redPicks || []).map((slot, i) => (
-                      <button
-                        key={i}
-                        onClick={() => {
-                          if (isBuilderMode) {
-                            setDraft((prev) =>
-                              prev ? { ...prev, playerSide: "RED" } : null,
-                            );
-                            setActiveSlot({
-                              type: "PICK",
-                              role: slot.role as Role,
-                              side: "RED",
-                            });
-                          } else if (
-                            draft.playerSide === "RED" &&
-                            !slot.championId
-                          ) {
-                            setActiveSlot({
-                              type: "PICK",
-                              role: slot.role as Role,
-                              side: "RED",
-                            });
-                          }
-                        }}
-                        className={`w-7 h-7 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "RED" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
-                      >
-                        {slot.championId ? (
-                          <img
-                            src={getChampIconUrl(slot.championId)}
-                            alt={slot.championId}
-                            referrerPolicy="no-referrer"
-                            onError={(e) => handleChampIconError(e, slot.championId!)}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="text-[8px] font-bold text-lo-silver/40">
-                            {isDraftComplete
-                              ? slot.role
-                                ? slot.role[0]
-                                : "?"
-                              : i + 1}
-                          </div>
-                        )}
-                      </button>
-                    ))}
+                    {getOrderedPicks(
+                      draft?.redPicks || [],
+                      isCompetitiveMode && draft?.playerSide !== "RED",
+                    ).map((slot, i) => {
+                      const isHiddenEnemy =
+                        isCompetitiveMode && draft?.playerSide !== "RED";
+                      return (
+                        <button
+                          key={i}
+                          onClick={() => {
+                            if (isBuilderMode) {
+                              setDraft((prev) =>
+                                prev ? { ...prev, playerSide: "RED" } : null,
+                              );
+                              setActiveSlot({
+                                type: "PICK",
+                                role: slot.role as Role,
+                                side: "RED",
+                              });
+                            } else if (
+                              draft.playerSide === "RED" &&
+                              !slot.championId
+                            ) {
+                              setActiveSlot({
+                                type: "PICK",
+                                role: slot.role as Role,
+                                side: "RED",
+                              });
+                            }
+                          }}
+                          className={`w-7 h-7 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "RED" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
+                        >
+                          {slot.championId ? (
+                            <img
+                              src={getChampIconUrl(slot.championId)}
+                              alt={slot.championId}
+                              referrerPolicy="no-referrer"
+                              onError={(e) => handleChampIconError(e, slot.championId!)}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="text-[8px] font-bold text-lo-silver/40">
+                              {isDraftComplete && !isHiddenEnemy
+                                ? slot.role
+                                  ? slot.role[0]
+                                  : "?"
+                                : i + 1}
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -3341,72 +3627,86 @@ export default function App() {
               </div>
 
               <div className="flex flex-col gap-2 flex-1 min-h-0">
-                {getOrderedPicks(draft?.bluePicks || []).map((slot, i) => (
-                  <div key={i} className="flex-1 min-h-0">
-                    <DraftCard
-                      isBuilderMode={isBuilderMode}
-                      onClear={() => handleClearSlot("BLUE", slot.role as Role)}
-                      slot={slot}
-                      side="blue"
-                      champions={champions}
-                      isThinking={
-                        isAiThinking &&
-                        currentTurn?.side === "BLUE" &&
-                        !slot.championId
-                      }
-                      isActive={
-                        activeSlot?.type === "PICK" &&
-                        activeSlot.role === slot.role &&
-                        activeSlot.side === "BLUE"
-                      }
-                      previewChamp={previewChamp || undefined}
-                      isDraftComplete={isDraftComplete}
-                      index={i}
-                      playerSide={draft?.playerSide || "BLUE"}
-                      revealEnemyRole={Boolean(scenario && !scenario.hideEnemyRoles && slot.isAssigned !== false)}
-                      onRoleSwap={(newRole) =>
-                        swapChampionRole(
-                          "BLUE",
-                          (draft?.bluePicks || []).findIndex(
-                            (p) => p.role === slot.role,
-                          ),
-                          newRole,
-                        )
-                      }
-                      onToggleRoleConfirmed={() =>
-                        toggleRoleConfirmed(
-                          "BLUE",
-                          (draft?.bluePicks || []).findIndex(
-                            (p) => p.role === slot.role,
-                          ),
-                        )
-                      }
-                      onClick={() => {
-                        if (isBuilderMode) {
-                          setDraft((prev) =>
-                            prev
-                              ? { ...prev, playerSide: "BLUE" as Side }
-                              : null,
-                          );
-                          setActiveSlot({
-                            type: "PICK",
-                            role: slot.role as Role,
-                            side: "BLUE",
-                          });
-                        } else if (
-                          draft.playerSide === "BLUE" &&
+                {getOrderedPicks(
+                  draft?.bluePicks || [],
+                  isCompetitiveMode && draft?.playerSide !== "BLUE",
+                ).map((slot, i) => {
+                  const isHiddenEnemy =
+                    isCompetitiveMode && draft?.playerSide !== "BLUE";
+                  const constraint =
+                    isHiddenEnemy && slot.championId
+                      ? enemyConstraintMap.get(slot.championId.trim().toLowerCase())
+                      : undefined;
+                  return (
+                    <div key={i} className="flex-1 min-h-0">
+                      <DraftCard
+                        isBuilderMode={isBuilderMode}
+                        canClear={isBuilderMode || isCompetitiveMode}
+                        competitiveEnemyHidden={isHiddenEnemy}
+                        roleConstraint={constraint}
+                        onClear={() => handleClearSlot("BLUE", slot.role as Role)}
+                        slot={slot}
+                        side="blue"
+                        champions={champions}
+                        isThinking={
+                          isAiThinking &&
+                          currentTurn?.side === "BLUE" &&
                           !slot.championId
-                        ) {
-                          setActiveSlot({
-                            type: "PICK",
-                            role: slot.role as Role,
-                            side: "BLUE",
-                          });
                         }
-                      }}
-                    />
-                  </div>
-                ))}
+                        isActive={
+                          activeSlot?.type === "PICK" &&
+                          activeSlot.role === slot.role &&
+                          activeSlot.side === "BLUE"
+                        }
+                        previewChamp={previewChamp || undefined}
+                        isDraftComplete={isDraftComplete}
+                        index={i}
+                        playerSide={draft?.playerSide || "BLUE"}
+                        revealEnemyRole={Boolean(scenario && !scenario.hideEnemyRoles && slot.isAssigned !== false)}
+                        onRoleSwap={(newRole) =>
+                          swapChampionRole(
+                            "BLUE",
+                            (draft?.bluePicks || []).findIndex(
+                              (p) => p.role === slot.role,
+                            ),
+                            newRole,
+                          )
+                        }
+                        onToggleRoleConfirmed={() =>
+                          toggleRoleConfirmed(
+                            "BLUE",
+                            (draft?.bluePicks || []).findIndex(
+                              (p) => p.role === slot.role,
+                            ),
+                          )
+                        }
+                        onClick={() => {
+                          if (isBuilderMode) {
+                            setDraft((prev) =>
+                              prev
+                                ? { ...prev, playerSide: "BLUE" as Side }
+                                : null,
+                            );
+                            setActiveSlot({
+                              type: "PICK",
+                              role: slot.role as Role,
+                              side: "BLUE",
+                            });
+                          } else if (
+                            draft.playerSide === "BLUE" &&
+                            !slot.championId
+                          ) {
+                            setActiveSlot({
+                              type: "PICK",
+                              role: slot.role as Role,
+                              side: "BLUE",
+                            });
+                          }
+                        }}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </aside>
 
@@ -3421,7 +3721,7 @@ export default function App() {
                     {Array.from({ length: 5 }).map((_, i) => {
                       const ban = draft?.blueBans[i];
                       const isActive =
-                        isBuilderMode &&
+                        (isBuilderMode || isCompetitiveMode) &&
                         activeSlot?.type === "BAN" &&
                         activeSlot.index === i &&
                         activeSlot.side === "BLUE";
@@ -3443,6 +3743,8 @@ export default function App() {
                               } else {
                                 selectActiveSlot("BAN", i, "BLUE");
                               }
+                            } else if (isCompetitiveMode && ban) {
+                              handleClearBan("BLUE", i);
                             }
                           }}
                           className={`w-7 h-7 lg:w-10 lg:h-10 lol-card overflow-visible border relative group shrink-0 transition-all ${
@@ -3552,7 +3854,7 @@ export default function App() {
                     {Array.from({ length: 5 }).map((_, i) => {
                       const ban = draft?.redBans[i];
                       const isActive =
-                        isBuilderMode &&
+                        (isBuilderMode || isCompetitiveMode) &&
                         activeSlot?.type === "BAN" &&
                         activeSlot.index === i &&
                         activeSlot.side === "RED";
@@ -3574,6 +3876,8 @@ export default function App() {
                               } else {
                                 selectActiveSlot("BAN", i, "RED");
                               }
+                            } else if (isCompetitiveMode && ban) {
+                              handleClearBan("RED", i);
                             }
                           }}
                           className={`w-7 h-7 lg:w-10 lg:h-10 lol-card overflow-visible border relative group shrink-0 transition-all ${
@@ -4073,49 +4377,68 @@ export default function App() {
                           {/* Rich Strategic Analytics for Competitive Play */}
 
                           {isPickType && (
-                            <div className="mb-3 text-center md:text-left">
-                              <div className="flex items-center gap-2 mb-1.5 justify-center md:justify-start">
-                                <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold/70">
-                                  Seleccionar Rol Asignado:
+                            isCompetitiveMode && previewSide !== draft?.playerSide ? (
+                              <div className="mb-3 text-center md:text-left">
+                                <span className="text-[10px] font-mono text-amber-200/90">
+                                  Rol rival oculto — Flex plausible:{' '}
+                                  {getChampionRoleProfile(previewChamp.id || previewChamp.name).plausibleRoles.join(" / ")}{' '}
+                                  (se deducirá al completarse las restricciones del rival)
                                 </span>
                               </div>
-                              <div className="flex flex-wrap gap-2 justify-center md:justify-start">
-                                {ROLES.map((role) => {
-                                  const side =
-                                    previewSide === "BLUE"
-                                      ? "bluePicks"
-                                      : "redPicks";
-                                  const isTaken = draft[side].some(
-                                    (p) => p.role === role && p.championId,
-                                  );
-                                  return (
-                                    <button
-                                      key={role}
-                                      onClick={() =>
-                                        setActiveSlot({
-                                          type: "PICK",
-                                          role,
-                                          side: previewSide,
-                                        })
-                                      }
-                                      disabled={isTaken}
-                                      className={`px-3 py-1 rounded-lg text-[9px] font-bold uppercase tracking-widest border transition-all ${
-                                        activeSlot?.type === "PICK" &&
-                                        activeSlot.role === role &&
-                                        activeSlot.side === previewSide
-                                          ? "bg-lo-gold border-lo-gold text-lo-deep shadow-[0_0_10px_rgba(200,170,110,0.5)]"
-                                          : isTaken
-                                            ? "bg-lo-gray/10 border-lo-gray/20 text-lo-gray/40 cursor-not-allowed opacity-30 shadow-none"
-                                            : "bg-white/5 border-white/10 text-lo-silver hover:border-lo-gold/50"
-                                      }`}
-                                    >
-                                      {role}
-                                    </button>
-                                  );
-                                })}
+                            ) : (
+                              <div className="mb-3 text-center md:text-left">
+                                <div className="flex items-center gap-2 mb-1.5 justify-center md:justify-start">
+                                  <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold/70">
+                                    Seleccionar Rol Asignado:
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap gap-2 justify-center md:justify-start">
+                                  {ROLES.map((role) => {
+                                    const side =
+                                      previewSide === "BLUE"
+                                        ? "bluePicks"
+                                        : "redPicks";
+                                    const isTaken = draft[side].some(
+                                      (p) => p.role === role && p.championId,
+                                    );
+                                    return (
+                                      <button
+                                        key={role}
+                                        onClick={() =>
+                                          setActiveSlot({
+                                            type: "PICK",
+                                            role,
+                                            side: previewSide,
+                                          })
+                                        }
+                                        disabled={isTaken}
+                                        className={`px-3 py-1 rounded-lg text-[9px] font-bold uppercase tracking-widest border transition-all ${
+                                          activeSlot?.type === "PICK" &&
+                                          activeSlot.role === role &&
+                                          activeSlot.side === previewSide
+                                            ? "bg-lo-gold border-lo-gold text-lo-deep shadow-[0_0_10px_rgba(200,170,110,0.5)]"
+                                            : isTaken
+                                              ? "bg-lo-gray/10 border-lo-gray/20 text-lo-gray/40 cursor-not-allowed opacity-30 shadow-none"
+                                              : "bg-white/5 border-white/10 text-lo-silver hover:border-lo-gold/50"
+                                        }`}
+                                      >
+                                        {role}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                               </div>
-                            </div>
+                            )
                           )}
+
+                          {isCompetitiveMode &&
+                            isPickType &&
+                            pendingRoleSwap &&
+                            pendingRoleSwap.champId === previewChamp.id && (
+                              <div className="mb-3 px-3 py-2 rounded-lg bg-cyan-500/10 border border-cyan-400/35 text-[11px] font-mono text-cyan-200 text-left">
+                                Al confirmar, {previewChamp.name} ocupará {pendingRoleSwap.role} y el aliado actual rotará a {pendingRoleSwap.displacedRole}.
+                              </div>
+                            )}
 
                           {goalValidationError && (
                             <div className="mb-3 p-3 bg-lo-red/15 border border-lo-red/40 rounded-xl text-left flex items-start gap-2.5">
@@ -4140,7 +4463,10 @@ export default function App() {
                               <CheckCircle2 className="w-4 h-4 group-hover:scale-110 transition-transform" />
                             </button>
                             <button
-                              onClick={() => setPreviewChamp(null)}
+                              onClick={() => {
+                                setPreviewChamp(null);
+                                setPendingRoleSwap(null);
+                              }}
                               className="w-full sm:w-auto px-5 py-2.5 lg:px-6 lg:py-3 bg-lo-gray/20 border border-lo-gray/50 rounded-xl font-bold uppercase tracking-[0.1em] text-[9px] lg:text-xs text-lo-silver hover:bg-lo-gray/40 transition-all font-mono"
                             >
                               CANCELAR
@@ -4166,25 +4492,150 @@ export default function App() {
                     animate={{ opacity: 1, scale: 1 }}
                     className="flex-1 flex flex-col"
                   >
+                    {/* Selector de modo del Sandbox */}
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-2 mb-3 px-3 py-2 rounded-xl bg-lo-deep/70 border border-white/10"
+                      data-testid="sandbox-mode-switcher"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-mono uppercase tracking-wider text-lo-silver/80 mr-1">
+                          Modo:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!isBuilderMode) void toggleBuilderMode();
+                          }}
+                          className={`px-2.5 py-1 rounded border text-[10px] font-semibold uppercase tracking-wider cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                            isBuilderMode && !isCompetitiveMode
+                              ? "border-lo-gold bg-lo-gold/15 text-lo-gold"
+                              : "border-white/15 text-lo-silver hover:text-white"
+                          }`}
+                        >
+                          Sandbox Libre
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="mode-competitive-btn"
+                          onClick={() => enterCompetitiveMode()}
+                          className={`px-2.5 py-1 rounded border text-[10px] font-semibold uppercase tracking-wider cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                            isCompetitiveMode
+                              ? "border-emerald-400/70 bg-emerald-500/15 text-emerald-200"
+                              : "border-white/15 text-lo-silver hover:text-white"
+                          }`}
+                        >
+                          Modo Competitivo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isBuilderMode || isCompetitiveMode) {
+                              setIsCompetitiveMode(false);
+                              if (isBuilderMode) {
+                                void toggleBuilderMode();
+                              } else {
+                                setDraft((prev) =>
+                                  prev
+                                    ? advanceToNextUncompletedTurn({
+                                        ...prev,
+                                        blueBans: (prev.blueBans || []).filter(Boolean),
+                                        redBans: (prev.redBans || []).filter(Boolean),
+                                      })
+                                    : prev,
+                                );
+                              }
+                            }
+                          }}
+                          className={`px-2.5 py-1 rounded border text-[10px] font-semibold uppercase tracking-wider cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                            !isBuilderMode && !isCompetitiveMode
+                              ? "border-lo-blue bg-lo-blue/15 text-[#00a3db]"
+                              : "border-white/15 text-lo-silver hover:text-white"
+                          }`}
+                        >
+                          Guiado / vs IA
+                        </button>
+                      </div>
+
+                      {isCompetitiveMode && draft && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            data-testid="competitive-side-toggle"
+                            onClick={() =>
+                              enterCompetitiveMode(draft.playerSide === "BLUE" ? "RED" : "BLUE")
+                            }
+                            className={`px-2.5 py-1 rounded border text-[10px] font-mono font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                              draft.playerSide === "BLUE"
+                                ? "border-lo-blue/60 bg-lo-blue/15 text-[#66d1ff]"
+                                : "border-lo-red/60 bg-lo-red/15 text-[#ff8e8e]"
+                            }`}
+                          >
+                            Nuestro lado: {draft.playerSide === "BLUE" ? "AZUL" : "ROJO"}
+                          </button>
+                          <span className="text-[10px] font-mono text-lo-silver/80">
+                            Rival oculto/flex · Maestría activa
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
                     <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 mb-4 lg:mb-8 bg-lo-border/50 border border-lo-border p-3 lg:p-4 rounded-xl lg:rounded-2xl items-center backdrop-blur-sm">
                       <div
-                        className={`w-full lg:w-auto px-4 py-2 lg:px-5 lg:py-3 rounded-lg lg:rounded-xl border flex items-center gap-3 lg:gap-4 shrink-0 shadow-lg ${isBuilderMode ? "border-lo-gold bg-lo-gold/10" : isPlayerTurn ? (isBanPhase ? "border-lo-red bg-lo-red/10" : "border-lo-gold bg-lo-gold/10") : "border-lo-gray/30 bg-lo-deep/80"}`}
+                        className={`w-full lg:w-auto px-4 py-2 lg:px-5 lg:py-3 rounded-lg lg:rounded-xl border flex items-center gap-3 lg:gap-4 shrink-0 shadow-lg ${
+                          isCompetitiveMode
+                            ? currentTurn?.side === draft?.playerSide
+                              ? "border-emerald-400/60 bg-emerald-500/10"
+                              : "border-amber-400/50 bg-amber-500/10"
+                            : isBuilderMode
+                              ? "border-lo-gold bg-lo-gold/10"
+                              : isPlayerTurn
+                                ? isBanPhase
+                                  ? "border-lo-red bg-lo-red/10"
+                                  : "border-lo-gold bg-lo-gold/10"
+                                : "border-lo-gray/30 bg-lo-deep/80"
+                        }`}
                       >
                         <Sword
-                          className={`w-4 h-4 lg:w-5 lg:h-5 ${isBuilderMode ? "text-lo-gold" : isPlayerTurn ? (isBanPhase ? "text-lo-red" : "text-lo-gold animate-pulse") : "text-lo-silver opacity-30"}`}
+                          className={`w-4 h-4 lg:w-5 lg:h-5 ${
+                            isCompetitiveMode
+                              ? "text-emerald-300"
+                              : isBuilderMode
+                                ? "text-lo-gold"
+                                : isPlayerTurn
+                                  ? isBanPhase
+                                    ? "text-lo-red"
+                                    : "text-lo-gold animate-pulse"
+                                  : "text-lo-silver opacity-30"
+                          }`}
                         />
                         <div>
                           <div className="text-[8px] lg:text-[9px] font-bold uppercase tracking-widest text-lo-silver mb-0.5">
-                            {isBuilderMode
-                              ? "Composición Libre"
-                              : "Fase Táctica"}
+                            {isCompetitiveMode
+                              ? "Torneo en Vivo"
+                              : isBuilderMode
+                                ? "Composición Libre"
+                                : "Fase Táctica"}
                           </div>
                           <div
-                            className={`text-[10px] lg:text-sm font-bold uppercase tracking-widest ${isBuilderMode ? "text-lo-gold" : isPlayerTurn ? (isBanPhase ? "text-lo-red" : "text-lo-gold") : "text-lo-beige"}`}
+                            className={`text-[10px] lg:text-sm font-bold uppercase tracking-widest ${
+                              isCompetitiveMode
+                                ? "text-lo-beige"
+                                : isBuilderMode
+                                  ? "text-lo-gold"
+                                  : isPlayerTurn
+                                    ? isBanPhase
+                                      ? "text-lo-red"
+                                      : "text-lo-gold"
+                                    : "text-lo-beige"
+                            }`}
                           >
-                            {isBuilderMode
-                              ? `COMPOSICIÓN ${draft?.playerSide === "BLUE" ? "AZUL" : "ROJA"}`
-                              : `${currentTurn?.type === "BAN" ? "BAN" : "PICK"} ${currentTurn?.side === "BLUE" ? "AZUL" : "ROJO"}`}
+                            {isCompetitiveMode
+                              ? currentTurn
+                                ? `${currentTurn.type === "BAN" ? "BAN" : "PICK"} ${currentTurn.side === "BLUE" ? "AZUL" : "ROJO"}${currentTurn.side === draft?.playerSide ? " (TUYO)" : " (RIVAL)"}`
+                                : "DRAFT COMPLETO"
+                              : isBuilderMode
+                                ? `COMPOSICIÓN ${draft?.playerSide === "BLUE" ? "AZUL" : "ROJA"}`
+                                : `${currentTurn?.type === "BAN" ? "BAN" : "PICK"} ${currentTurn?.side === "BLUE" ? "AZUL" : "ROJO"}`}
                           </div>
                         </div>
                       </div>
@@ -4198,7 +4649,7 @@ export default function App() {
                         </div>
                       )}
 
-                      {isPlayerTurn && !evaluating && !isAiThinking && (
+                      {!isCompetitiveMode && isPlayerTurn && !evaluating && !isAiThinking && (
                         <div className="flex items-center gap-2 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-lg shadow-[0_0_10px_rgba(200,170,110,0.2)]">
                           <div className="w-1.5 h-1.5 bg-lo-gold rounded-full animate-pulse shadow-[0_0_5px_#c8aa6e]" />
                           <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold">
@@ -4220,10 +4671,14 @@ export default function App() {
                         <Search className="absolute left-3 lg:left-4 top-1/2 -translate-y-1/2 w-3 h-3 lg:w-4 lg:h-4 text-lo-silver" />
                         <input
                           type="text"
-                          placeholder="Buscar campeón..."
+                          placeholder={
+                            isCompetitiveMode
+                              ? "Buscar pick/ban propio o rival..."
+                              : "Buscar campeón..."
+                          }
                           value={searchTerm}
                           onChange={(e) => setSearchTerm(e.target.value)}
-                          disabled={!isPlayerTurn && !isBuilderMode}
+                          disabled={!isPlayerTurn && !isBuilderMode && !isCompetitiveMode}
                           className="w-full bg-lo-deep/60 border border-lo-gray/50 rounded-lg lg:rounded-xl py-2 lg:py-3.5 pl-10 lg:pl-12 pr-4 text-[10px] lg:text-sm focus:outline-none focus:ring-2 focus:ring-lo-gold/50 transition-all font-mono placeholder:opacity-30"
                         />
                       </div>
@@ -4260,10 +4715,13 @@ export default function App() {
                       <input
                         type="checkbox"
                         data-testid="mastery-aware-toggle"
-                        checked={masteryAware}
+                        checked={isCompetitiveMode || masteryAware}
+                        disabled={isCompetitiveMode}
                         onChange={(e) => toggleMasteryAware(e.target.checked)}
                       />
-                      Considerar maestría en las recomendaciones
+                      {isCompetitiveMode
+                        ? "Considerar maestría y experiencia del equipo (siempre activo en Modo Competitivo)"
+                        : "Considerar maestría en las recomendaciones"}
                     </label>
 
                     {/* Contexto discreto de Team Prep / Serie / Fearless */}
@@ -4288,16 +4746,56 @@ export default function App() {
                     )}
 
                     {/* Competitive Draft Decision Engine */}
-                    {draft && !isDraftComplete && (isPlayerTurn || isBuilderMode) && (
+                    {draft && !isDraftComplete && (isPlayerTurn || isBuilderMode || isCompetitiveMode) && (
                       <DecisionCenter
                         idle={isBuilderMode && !activeSlot}
                         draft={draft}
                         champions={champions}
-                        autoRun={Boolean(isPlayerTurn) && !isBuilderMode}
-                        forcedTurn={isBuilderMode && activeSlot ? { side: activeSlot.side, type: activeSlot.type } : null}
-                        onlyRole={isBuilderMode && activeSlot?.type === "PICK" ? activeSlot.role : null}
+                        autoRun={isCompetitiveMode || (Boolean(isPlayerTurn) && !isBuilderMode)}
+                        competitiveMode={isCompetitiveMode}
+                        forcedTurn={
+                          isCompetitiveMode
+                            ? competitiveNextTurn
+                            : isBuilderMode && activeSlot
+                              ? { side: activeSlot.side, type: activeSlot.type }
+                              : null
+                        }
+                        onlyRole={
+                          isCompetitiveMode
+                            ? null
+                            : isBuilderMode && activeSlot?.type === "PICK"
+                              ? activeSlot.role
+                              : null
+                        }
                         teamPrep={decisionTeamPrepContext}
-                        onSelectChampion={(c) => setPreviewChamp(c)}
+                        onSelectChampion={(c, roleMeta) => {
+                          setPreviewChamp(c);
+                          if (
+                            isCompetitiveMode &&
+                            roleMeta?.role &&
+                            currentTurn?.type === "PICK" &&
+                            currentTurn.side === draft.playerSide
+                          ) {
+                            setActiveSlot({
+                              type: "PICK",
+                              role: roleMeta.role,
+                              side: draft.playerSide,
+                            });
+                            if (roleMeta.displacedRole) {
+                              setPendingRoleSwap({
+                                champId: c.id,
+                                role: roleMeta.role,
+                                displacedRole: roleMeta.displacedRole,
+                              });
+                            } else {
+                              setPendingRoleSwap(null);
+                            }
+                          } else {
+                            setPendingRoleSwap(null);
+                          }
+                        }}
+                        onOpenTeamPrep={() => setActiveSection("ROSTER")}
+                        onOpenSettings={() => setShowConfig(true)}
                       />
                     )}
 
@@ -4386,7 +4884,7 @@ export default function App() {
                           const isFearlessLocked =
                             sandboxPrepContext.fearlessLockedLowerSet.has(champ.id.toLowerCase());
                           const isDisabled =
-                            (!isPlayerTurn && !isBuilderMode) ||
+                            (!isPlayerTurn && !isBuilderMode && !isCompetitiveMode) ||
                             isBanned ||
                             isPicked ||
                             isFearlessLocked;
@@ -4965,74 +5463,88 @@ export default function App() {
               </div>
 
               <div className="flex flex-col gap-2 flex-1 min-h-0">
-                {getOrderedPicks(draft?.redPicks || []).map((slot, i) => (
-                  <div key={i} className="flex-1 min-h-0">
-                    <DraftCard
-                      slot={slot}
-                      side="red"
-                      champions={champions}
-                      isThinking={
-                        isAiThinking &&
-                        currentTurn?.side === "RED" &&
-                        !slot.championId
-                      }
-                      isActive={
-                        activeSlot?.type === "PICK" &&
-                        activeSlot.role === slot.role &&
-                        activeSlot.side === "RED"
-                      }
-                      previewChamp={previewChamp || undefined}
-                      isDraftComplete={isDraftComplete}
-                      index={i}
-                      playerSide={draft?.playerSide || "BLUE"}
-                      revealEnemyRole={Boolean(scenario && !scenario.hideEnemyRoles && slot.isAssigned !== false)}
-                      isBuilderMode={isBuilderMode}
-                      onClear={() =>
-                        handleClearSlot("RED", slot.role as Role)
-                      }
-                      onRoleSwap={(newRole) =>
-                        swapChampionRole(
-                          "RED",
-                          (draft?.redPicks || []).findIndex(
-                            (p) => p.role === slot.role,
-                          ),
-                          newRole,
-                        )
-                      }
-                      onToggleRoleConfirmed={() =>
-                        toggleRoleConfirmed(
-                          "RED",
-                          (draft?.redPicks || []).findIndex(
-                            (p) => p.role === slot.role,
-                          ),
-                        )
-                      }
-                      onClick={() => {
-                        if (isBuilderMode) {
-                          setDraft((prev) =>
-                            prev
-                              ? { ...prev, playerSide: "RED" as Side }
-                              : null,
-                          );
-                          setActiveSlot({
-                            type: "PICK",
-                            role: slot.role as Role,
-                            side: "RED",
-                          });
-                        } else if (
-                          draft.playerSide === "RED" &&
+                {getOrderedPicks(
+                  draft?.redPicks || [],
+                  isCompetitiveMode && draft?.playerSide !== "RED",
+                ).map((slot, i) => {
+                  const isHiddenEnemy =
+                    isCompetitiveMode && draft?.playerSide !== "RED";
+                  const constraint =
+                    isHiddenEnemy && slot.championId
+                      ? enemyConstraintMap.get(slot.championId.trim().toLowerCase())
+                      : undefined;
+                  return (
+                    <div key={i} className="flex-1 min-h-0">
+                      <DraftCard
+                        slot={slot}
+                        side="red"
+                        champions={champions}
+                        isThinking={
+                          isAiThinking &&
+                          currentTurn?.side === "RED" &&
                           !slot.championId
-                        ) {
-                          setActiveSlot({
-                            type: "PICK",
-                            role: slot.role as Role,
-                            side: "RED",
-                          });
                         }
-                      }}
-                    />
-                  </div>
-                ))}
+                        isActive={
+                          activeSlot?.type === "PICK" &&
+                          activeSlot.role === slot.role &&
+                          activeSlot.side === "RED"
+                        }
+                        previewChamp={previewChamp || undefined}
+                        isDraftComplete={isDraftComplete}
+                        index={i}
+                        playerSide={draft?.playerSide || "BLUE"}
+                        revealEnemyRole={Boolean(scenario && !scenario.hideEnemyRoles && slot.isAssigned !== false)}
+                        isBuilderMode={isBuilderMode}
+                        canClear={isBuilderMode || isCompetitiveMode}
+                        competitiveEnemyHidden={isHiddenEnemy}
+                        roleConstraint={constraint}
+                        onClear={() =>
+                          handleClearSlot("RED", slot.role as Role)
+                        }
+                        onRoleSwap={(newRole) =>
+                          swapChampionRole(
+                            "RED",
+                            (draft?.redPicks || []).findIndex(
+                              (p) => p.role === slot.role,
+                            ),
+                            newRole,
+                          )
+                        }
+                        onToggleRoleConfirmed={() =>
+                          toggleRoleConfirmed(
+                            "RED",
+                            (draft?.redPicks || []).findIndex(
+                              (p) => p.role === slot.role,
+                            ),
+                          )
+                        }
+                        onClick={() => {
+                          if (isBuilderMode) {
+                            setDraft((prev) =>
+                              prev
+                                ? { ...prev, playerSide: "RED" as Side }
+                                : null,
+                            );
+                            setActiveSlot({
+                              type: "PICK",
+                              role: slot.role as Role,
+                              side: "RED",
+                            });
+                          } else if (
+                            draft.playerSide === "RED" &&
+                            !slot.championId
+                          ) {
+                            setActiveSlot({
+                              type: "PICK",
+                              role: slot.role as Role,
+                              side: "RED",
+                            });
+                          }
+                        }}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </aside>
           </>
@@ -5085,6 +5597,13 @@ export default function App() {
                       className="settings-action"
                     >
                       <Sword className="w-4 h-4" /> {isBuilderMode ? "Volver al flujo guiado" : "Edición libre del tablero"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowConfig(false); enterCompetitiveMode(); }}
+                      className="settings-action"
+                    >
+                      <Shield className="w-4 h-4" /> {isCompetitiveMode ? "Reiniciar Modo Competitivo" : "Modo Competitivo (En Vivo)"}
                     </button>
                     {isBuilderMode && (
                       <button
@@ -5400,13 +5919,13 @@ export default function App() {
               allChampions={champions}
               onClose={() => setSelectedCodexChamp(null)}
               onSelectAsDraft={
-                isBuilderMode &&
+                (isBuilderMode || isCompetitiveMode) &&
                 !sandboxPrepContext.fearlessLockedLowerSet.has(selectedCodexChamp.id.toLowerCase())
                   ? (c) => handleChampClick(c)
                   : undefined
               }
               canDraft={
-                isBuilderMode &&
+                (isBuilderMode || isCompetitiveMode) &&
                 !sandboxPrepContext.fearlessLockedLowerSet.has(selectedCodexChamp.id.toLowerCase())
               }
             />
@@ -5719,6 +6238,9 @@ function DraftCard({
   champions,
   isThinking,
   isBuilderMode,
+  canClear,
+  competitiveEnemyHidden = false,
+  roleConstraint,
   onClear,
   isDraftComplete,
   index,
@@ -5735,6 +6257,9 @@ function DraftCard({
   champions: Champion[];
   isThinking?: boolean;
   isBuilderMode?: boolean;
+  canClear?: boolean;
+  competitiveEnemyHidden?: boolean;
+  roleConstraint?: ResolvedRoleConstraint;
   onClear?: (e: React.MouseEvent) => void;
   isDraftComplete?: boolean;
   index: number;
@@ -5748,14 +6273,31 @@ function DraftCard({
   const showPreview = isActive && previewChamp && !isFilled;
 
   const isOurTeam = side.toUpperCase() === playerSide;
-  const canSeeRole = Boolean(
-    isBuilderMode ||
-    isOurTeam ||
-    isDraftComplete ||
-    (revealEnemyRole && slot.isAssigned !== false)
-  );
+  const canSeeRole = competitiveEnemyHidden && slot.isAssigned === false
+    ? false
+    : Boolean(
+        isBuilderMode ||
+        isOurTeam ||
+        isDraftComplete ||
+        (revealEnemyRole && slot.isAssigned !== false)
+      );
 
   const displayRoleLabel = () => {
+    if (competitiveEnemyHidden) {
+      if (!isFilled) return `PICK ${index + 1}`;
+      if (slot.isAssigned === false) {
+        if (roleConstraint?.determinedRole) {
+          return `PICK ${index + 1} · DEDUCIDO: ${roleConstraint.determinedRole}`;
+        }
+        const possible = roleConstraint?.possibleRoles?.length
+          ? roleConstraint.possibleRoles
+          : slot.typicalRoles || [];
+        return possible.length
+          ? `PICK ${index + 1} · FLEX (${possible.join(" / ")})`
+          : `PICK ${index + 1} · FLEX / OCULTO`;
+      }
+      return slot.role;
+    }
     if (canSeeRole) {
       return isFilled && slot.isAssigned === false ? `${slot.role} · SIN CONFIRMAR` : slot.role;
     }
@@ -5778,14 +6320,14 @@ function DraftCard({
               : "border-lo-border/30 border-dashed bg-transparent opacity-40 hover:opacity-60"
       }`}
     >
-      {isBuilderMode && isFilled && onClear && (
+      {(isBuilderMode || canClear) && isFilled && onClear && (
         <button
           onClick={(e) => {
             e.stopPropagation();
             onClear(e);
           }}
           className="absolute top-1 right-1 lg:top-2 lg:right-2 z-30 w-4 h-4 lg:w-5 lg:h-5 bg-lo-red/80 hover:bg-lo-red text-white flex items-center justify-center rounded-full transition-all border border-white/20 shadow-md hover:scale-110 active:scale-95"
-          title={`Clear ${slot.role} composition selection`}
+          title={`Limpiar selección`}
         >
           <X className="w-2.5 h-2.5 lg:w-3" />
         </button>

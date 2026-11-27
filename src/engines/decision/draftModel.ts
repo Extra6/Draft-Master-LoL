@@ -81,6 +81,109 @@ export function openRolesOf(draft: DraftState, side: Side): Role[] {
   return ALL_ROLES.filter(r => !confirmed.has(r));
 }
 
+export interface ResolvedRoleConstraint {
+  championId: string;
+  slotRole: Role | null;
+  roleConfirmed: boolean;
+  possibleRoles: Role[];
+  determinedRole: Role | null;
+}
+
+/**
+ * Propagación exacta de restricciones (backtracking bipartito sobre máx. 5 slots)
+ * para picks con rol sin confirmar (`isAssigned === false`).
+ * Determina qué roles siguen siendo posibles para cada campeón sin asumir posiciones
+ * arbitrariamente, y detecta cuándo un rol queda unívocamente determinado.
+ */
+export function resolveSideRoleConstraints(slots: DraftSlot[]): ResolvedRoleConstraint[] {
+  const filled = (slots || []).filter(p => Boolean(p?.championId));
+  if (!filled.length) return [];
+
+  const confirmedRoles = new Set<Role>(
+    filled.filter(p => p.isAssigned !== false && p.role).map(p => p.role as Role)
+  );
+  const openRoles = ALL_ROLES.filter(r => !confirmedRoles.has(r));
+
+  const unconfirmedEntries = filled
+    .map((slot, idx) => ({ slot, idx }))
+    .filter(({ slot }) => slot.isAssigned === false);
+
+  const possibleByIdx = new Map<number, Set<Role>>();
+  if (unconfirmedEntries.length > 0) {
+    const candidatesPerEntry = unconfirmedEntries.map(({ slot }) => {
+      const prof = getChampionRoleProfile(slot.championId!);
+      const raw = slot.typicalRoles?.length ? slot.typicalRoles : prof.plausibleRoles;
+      const inOpen = raw.filter(r => openRoles.includes(r));
+      return inOpen.length ? inOpen : openRoles;
+    });
+
+    unconfirmedEntries.forEach(({ idx }) => possibleByIdx.set(idx, new Set<Role>()));
+
+    const used = new Set<Role>();
+    const chosen: Role[] = new Array(unconfirmedEntries.length);
+    let foundAny = false;
+
+    const dfs = (pos: number) => {
+      if (pos === unconfirmedEntries.length) {
+        foundAny = true;
+        for (let i = 0; i < chosen.length; i++) {
+          possibleByIdx.get(unconfirmedEntries[i].idx)!.add(chosen[i]);
+        }
+        return;
+      }
+      for (const r of candidatesPerEntry[pos]) {
+        if (used.has(r)) continue;
+        used.add(r);
+        chosen[pos] = r;
+        dfs(pos + 1);
+        used.delete(r);
+      }
+    };
+    dfs(0);
+
+    // Respaldo si las etiquetas de roles plausibles chocan por pick exótico fuera de meta
+    if (!foundAny) {
+      unconfirmedEntries.forEach(({ idx }, pos) => {
+        const set = possibleByIdx.get(idx)!;
+        for (const r of candidatesPerEntry[pos]) set.add(r);
+      });
+    }
+  }
+
+  return filled.map((slot, idx) => {
+    const roleConfirmed = slot.isAssigned !== false;
+    if (roleConfirmed) {
+      const confirmedRole = (slot.role || null) as Role | null;
+      return {
+        championId: slot.championId!,
+        slotRole: confirmedRole,
+        roleConfirmed: true,
+        possibleRoles: confirmedRole ? [confirmedRole] : [],
+        determinedRole: confirmedRole,
+      };
+    }
+    const rawSet = possibleByIdx.get(idx);
+    const possibleRoles = rawSet && rawSet.size > 0
+      ? ALL_ROLES.filter(r => rawSet.has(r))
+      : getChampionRoleProfile(slot.championId!).plausibleRoles;
+    return {
+      championId: slot.championId!,
+      slotRole: (slot.role || null) as Role | null,
+      roleConfirmed: false,
+      possibleRoles,
+      determinedRole: possibleRoles.length === 1 ? possibleRoles[0] : null,
+    };
+  });
+}
+
+export function getSideRoleConstraintMap(slots: DraftSlot[]): Map<string, ResolvedRoleConstraint> {
+  const map = new Map<string, ResolvedRoleConstraint>();
+  for (const item of resolveSideRoleConstraints(slots)) {
+    map.set(norm(item.championId), item);
+  }
+  return map;
+}
+
 export function takenSet(draft: DraftState): Set<string> {
   const s = new Set<string>();
   for (const side of ['BLUE', 'RED'] as Side[]) {
@@ -160,23 +263,40 @@ export function applyAction(draft: DraftState, action: DecisionAction): DraftSta
     const occupiedIdx = base.findIndex(s => s.role === action.role && Boolean(s.championId));
     if (occupiedIdx >= 0) {
       const displaced = base[occupiedIdx];
-      // Si el rol ya está confirmado por otro campeón, es ilegal sobreescribirlo.
-      if (displaced.isAssigned !== false) return null;
-      // Si es un pick con rol SIN confirmar, lo reubicamos en un slot/rol libre manteniendo isAssigned: false.
-      const plausible = displaced.typicalRoles?.length
-        ? displaced.typicalRoles
-        : getChampionRoleProfile(displaced.championId!).plausibleRoles;
-      let emptyIdx = base.findIndex(s => !s.championId && s.role && plausible.includes(s.role));
-      if (emptyIdx < 0) emptyIdx = base.findIndex(s => !s.championId);
-      if (emptyIdx >= 0) {
-        base[emptyIdx] = { ...displaced, role: base[emptyIdx].role, isAssigned: false };
+      // Si el rol ya está confirmado por otro campeón, solo se reubica si la acción pide un swap flex explícito (`displacedRole`) hacia un rol abierto.
+      if (displaced.isAssigned !== false) {
+        if (!action.displacedRole || action.displacedRole === action.role) return null;
+        const alreadyTakenDest = base.some(s => s.role === action.displacedRole && Boolean(s.championId));
+        if (alreadyTakenDest) return null;
+        const destEmptyIdx = base.findIndex(s => !s.championId && s.role === action.displacedRole);
+        if (destEmptyIdx >= 0) {
+          base[destEmptyIdx] = { ...displaced, role: action.displacedRole, isAssigned: true };
+        } else {
+          const fallbackEmptyIdx = base.findIndex(s => !s.championId);
+          if (fallbackEmptyIdx >= 0) {
+            base[fallbackEmptyIdx] = { ...displaced, role: action.displacedRole, isAssigned: true };
+          } else {
+            base.push({ ...displaced, role: action.displacedRole, isAssigned: true });
+          }
+        }
+        slotIdx = occupiedIdx;
       } else {
-        const usedRoles = new Set<Role>(base.map(s => s.role).filter((r): r is Role => Boolean(r)));
-        const fallbackRole = plausible.find(r => !usedRoles.has(r)) || ALL_ROLES.find(r => !usedRoles.has(r));
-        if (!fallbackRole) return null;
-        base.push({ ...displaced, role: fallbackRole, isAssigned: false });
+        // Si es un pick con rol SIN confirmar, lo reubicamos en un slot/rol libre manteniendo isAssigned: false.
+        const plausible = displaced.typicalRoles?.length
+          ? displaced.typicalRoles
+          : getChampionRoleProfile(displaced.championId!).plausibleRoles;
+        let emptyIdx = base.findIndex(s => !s.championId && s.role && plausible.includes(s.role));
+        if (emptyIdx < 0) emptyIdx = base.findIndex(s => !s.championId);
+        if (emptyIdx >= 0) {
+          base[emptyIdx] = { ...displaced, role: base[emptyIdx].role, isAssigned: false };
+        } else {
+          const usedRoles = new Set<Role>(base.map(s => s.role).filter((r): r is Role => Boolean(r)));
+          const fallbackRole = plausible.find(r => !usedRoles.has(r)) || ALL_ROLES.find(r => !usedRoles.has(r));
+          if (!fallbackRole) return null;
+          base.push({ ...displaced, role: fallbackRole, isAssigned: false });
+        }
+        slotIdx = occupiedIdx;
       }
-      slotIdx = occupiedIdx;
     } else {
       // Tableros reconstruidos (Draft Replay) pueden traer solo los slots ocupados: se agrega el slot del rol libre.
       base.push({ championId: null, role: action.role, isAssigned: false });
@@ -260,14 +380,18 @@ function buildSideState(
     side,
     roster,
   });
-  const picks: SidePickInfo[] = filledPicks(draft, side).map(p => {
+  const filled = filledPicks(draft, side);
+  const constraintMap = getSideRoleConstraintMap(filled);
+  const picks: SidePickInfo[] = filled.map(p => {
     const prof = getChampionRoleProfile(p.championId!);
     const roleConfirmed = p.isAssigned !== false;
+    const c = constraintMap.get(norm(p.championId));
     return {
       championId: p.championId!,
       role: roleConfirmed ? ((p.role || 'MID') as Role) : 'UNKNOWN',
       roleConfirmed,
-      plausibleRoles: prof.plausibleRoles,
+      plausibleRoles: !roleConfirmed && c?.possibleRoles.length ? c.possibleRoles : prof.plausibleRoles,
+      determinedRole: roleConfirmed ? ((p.role || null) as Role | null) : (c?.determinedRole ?? null),
       isFlex: prof.isFlex,
     };
   });

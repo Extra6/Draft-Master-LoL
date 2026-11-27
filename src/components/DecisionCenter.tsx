@@ -12,6 +12,7 @@ import { Brain, GitCompare, Loader2, Search, ShieldAlert, Target } from 'lucide-
 import { Champion, DraftState, Role, Side } from '../types';
 import InteractionsPanel from './InteractionsPanel';
 import { getChampIconUrl, handleChampIconError } from '../services/lolService';
+import { getChampionRoleProfile } from '../utils/championRoles';
 import {
   ComparisonReport,
   DecisionReport,
@@ -22,20 +23,31 @@ import {
 } from '../engines/decision';
 import type { SandboxDecisionContext } from '../teamPrep/types';
 
+export interface DecisionSelectionMeta {
+  role?: Role;
+  displacedRole?: Role;
+}
+
 interface Props {
   draft: DraftState;
   champions: Champion[];
-  /** Turno forzado (modo libre / sandbox). */
+  /** Turno forzado (modo libre / sandbox / competitivo). */
   forcedTurn?: { side: Side; type: 'PICK' | 'BAN' } | null;
   onlyRole?: Role | null;
   /** Ejecutar automáticamente cuando cambia el estado. */
   autoRun: boolean;
+  /** Modo Competitivo en vivo: roles rivales ocultos/flex, maestría activa y picks flex del equipo. */
+  competitiveMode?: boolean;
   /** Sandbox sin espacio activo: no hay decisión que calcular, solo lectura del tablero. */
   idle?: boolean;
   /** Contexto causal opcional proveniente de Team Prep (pools, scouting rival y Fearless). */
   teamPrep?: SandboxDecisionContext;
-  onSelectChampion?: (champ: Champion) => void;
+  onSelectChampion?: (champ: Champion, roleMeta?: DecisionSelectionMeta) => void;
+  onOpenTeamPrep?: () => void;
+  onOpenSettings?: () => void;
 }
+
+const COMP_ROLES: ('ALL' | Role)[] = ['ALL', 'TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
 const PRESETS: { id: SearchPresetId; label: string }[] = [
   { id: 'RAPIDO', label: 'Rápido' },
@@ -56,8 +68,21 @@ const TIMING_LABEL: Record<string, { text: string; cls: string }> = {
 
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
 
-export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole, autoRun, idle, teamPrep, onSelectChampion }: Props) {
+export default function DecisionCenter({
+  draft,
+  champions,
+  forcedTurn,
+  onlyRole,
+  autoRun,
+  competitiveMode,
+  idle,
+  teamPrep,
+  onSelectChampion,
+  onOpenTeamPrep,
+  onOpenSettings,
+}: Props) {
   const [preset, setPreset] = useState<SearchPresetId>('EQUILIBRADO');
+  const [competitiveRoleFilter, setCompetitiveRoleFilter] = useState<'ALL' | Role>('ALL');
   const [report, setReport] = useState<DecisionReport | null>(null);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<string>('');
@@ -66,6 +91,14 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
   const [compareQuery, setCompareQuery] = useState('');
   const token = useRef(0);
 
+  const effectiveOnlyRoles = competitiveMode
+    ? competitiveRoleFilter !== 'ALL'
+      ? [competitiveRoleFilter]
+      : undefined
+    : onlyRole
+      ? [onlyRole]
+      : undefined;
+
   const stateSig = JSON.stringify([
     draft.bluePicks.map(p => [p.championId, p.role, p.isAssigned]),
     draft.redPicks.map(p => [p.championId, p.role, p.isAssigned]),
@@ -73,9 +106,12 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
     draft.redBans,
     draft.fearlessLockedIds,
     draft.turnIndex,
+    draft.playerSide,
     forcedTurn,
     onlyRole,
-    preset,
+    competitiveMode ? competitiveRoleFilter : null,
+    Boolean(competitiveMode),
+    competitiveMode ? 'COMP_MAX' : preset,
     teamPrep?.signature || null,
   ]);
 
@@ -86,10 +122,11 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
     setProgress('Iniciando búsqueda…');
     try {
       const rep = await recommendDecisionAsync(draft, champions, {
-        preset,
+        preset: competitiveMode ? undefined : preset,
         forcedTurn: forcedTurn || undefined,
-        onlyRoles: onlyRole ? [onlyRole] : undefined,
+        onlyRoles: effectiveOnlyRoles,
         teamPrep,
+        competitiveMode: Boolean(competitiveMode),
         onProgress: p => token.current === my && setProgress(`Profundidad ${p.depth}/${p.total}…`),
       });
       if (token.current === my) setReport(rep);
@@ -105,17 +142,25 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
   };
 
   useEffect(() => {
-    setReport(null);
+    if (!competitiveMode) {
+      setCompetitiveRoleFilter('ALL');
+    }
+  }, [competitiveMode]);
+
+  useEffect(() => {
+    if (!(competitiveMode && autoRun)) {
+      setReport(null);
+    }
     setComparison(null);
     setCompareIds([]);
-    if (!autoRun) return;
-    const h = setTimeout(run, 250);
+    if (!autoRun || idle) return;
+    const h = setTimeout(run, competitiveMode ? 180 : 250);
     return () => {
       clearTimeout(h);
       token.current++;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stateSig, autoRun]);
+  }, [stateSig, autoRun, idle]);
 
   const champOf = (id: string) => champions.find(c => c.id.toLowerCase() === id.toLowerCase());
 
@@ -126,10 +171,11 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
     }
     setComparison(
       compareCandidates(draft, ids, champions, {
-        preset: 'RAPIDO',
+        preset: competitiveMode ? undefined : 'RAPIDO',
         forcedTurn: forcedTurn || undefined,
-        onlyRoles: onlyRole ? [onlyRole] : undefined,
+        onlyRoles: effectiveOnlyRoles,
         teamPrep,
+        competitiveMode: Boolean(competitiveMode),
       })
     );
   };
@@ -164,24 +210,63 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
   const bestTiming = best?.turnOrder ? TIMING_LABEL[best.turnOrder.timing] : null;
   const view = report ? buildTacticalView(report) : null;
 
+  const ownSide: Side = forcedTurn?.side ?? draft.playerSide;
+  const ownPicks = ownSide === 'BLUE' ? draft.bluePicks : draft.redPicks;
+  const openOwnRoles = ownPicks.filter(p => !p.championId).map(p => p.role);
+  const compRoleStates = new Map<
+    Role,
+    { status: 'OPEN' | 'FLEX_SWAP' | 'FIXED'; champId?: string; swapTargets: Role[] }
+  >();
+  if (competitiveMode) {
+    for (const r of COMP_ROLES) {
+      if (r === 'ALL') continue;
+      const slot = ownPicks.find(p => p.role === r && p.championId);
+      if (!slot?.championId) {
+        compRoleStates.set(r, { status: 'OPEN', swapTargets: [] });
+      } else {
+        const prof = getChampionRoleProfile(slot.championId);
+        const swapTargets = openOwnRoles.filter(or => prof.plausibleRoles.includes(or));
+        compRoleStates.set(r, {
+          status: swapTargets.length > 0 ? 'FLEX_SWAP' : 'FIXED',
+          champId: slot.championId,
+          swapTargets,
+        });
+      }
+    }
+  }
+  const activeFocusState =
+    competitiveMode && competitiveRoleFilter !== 'ALL' ? compRoleStates.get(competitiveRoleFilter) : undefined;
+  const nextOwnTurnType = forcedTurn?.type ?? report?.turn?.type ?? 'PICK';
+
   return (
     <div className="mb-6 p-4 rounded-xl bg-lo-border/30 border border-lo-gold/25 space-y-4" id="decision-center">
       {/* Cabecera de control */}
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
         <Brain className="w-4 h-4 text-lo-gold shrink-0" />
-        <h4 className="text-xs font-semibold tracking-wide text-lo-gold">Decision Center</h4>
+        <h4 className="text-xs font-semibold tracking-wide text-lo-gold">
+          {competitiveMode ? 'Asistente Competitivo en Vivo' : 'Decision Center'}
+        </h4>
         <div className="ml-auto flex items-center gap-1.5">
-          {PRESETS.map(p => (
-            <button
-              key={p.id}
-              onClick={() => setPreset(p.id)}
-              className={`text-[10px] font-medium px-2.5 py-1 rounded border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                preset === p.id ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver hover:text-white'
-              }`}
+          {competitiveMode ? (
+            <span
+              className="text-[10px] font-mono px-2.5 py-1 rounded border border-emerald-400/30 bg-emerald-500/10 text-emerald-200 whitespace-nowrap shrink-0"
+              title="Análisis completo permanente del draft: evalúa todo el árbol estratégico sin degradar profundidad."
             >
-              {p.label}
-            </button>
-          ))}
+              Profundidad máxima activa
+            </span>
+          ) : (
+            PRESETS.map(p => (
+              <button
+                key={p.id}
+                onClick={() => setPreset(p.id)}
+                className={`text-[10px] font-medium px-2.5 py-1 rounded border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                  preset === p.id ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver hover:text-white'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))
+          )}
           <button
             onClick={run}
             disabled={running}
@@ -192,6 +277,84 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
           </button>
         </div>
       </div>
+
+      {competitiveMode && (
+        <div className="space-y-1.5 pb-1.5 border-b border-white/5" data-testid="competitive-role-scope">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[10px] font-mono text-lo-silver/80 mr-1">
+                {nextOwnTurnType === 'BAN' ? 'Foco rol propio (ban):' : 'Foco rol propio:'}
+              </span>
+              {COMP_ROLES.map((r) => {
+                const st = r === 'ALL' ? null : compRoleStates.get(r);
+                const selected = competitiveRoleFilter === r;
+                const suffix =
+                  st?.status === 'FLEX_SWAP' ? ' ⇄' : st?.status === 'FIXED' ? ' ·' : '';
+                const tip =
+                  r === 'ALL'
+                    ? 'Evalúa todos los roles abiertos del equipo'
+                    : st?.status === 'FLEX_SWAP'
+                      ? `${r}: ocupado por ${st.champId}, puede rotar flex a ${st.swapTargets.join('/')}`
+                      : st?.status === 'FIXED'
+                        ? `${r}: cubierto por ${st.champId} (útil para enfocar bans)`
+                        : `${r}: rol abierto`;
+                return (
+                  <button
+                    key={r}
+                    type="button"
+                    title={tip}
+                    onClick={() => setCompetitiveRoleFilter(r)}
+                    className={`text-[10px] font-mono px-2 py-0.5 rounded border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                      selected
+                        ? 'border-lo-gold text-lo-gold bg-lo-gold/10'
+                        : st?.status === 'FLEX_SWAP'
+                          ? 'border-cyan-400/35 text-cyan-200/90 hover:border-cyan-300'
+                          : st?.status === 'FIXED'
+                            ? 'border-white/10 text-lo-silver/50 hover:text-lo-silver'
+                            : 'border-white/10 text-lo-silver hover:text-white'
+                    }`}
+                  >
+                    {r === 'ALL' ? 'Todos' : `${r}${suffix}`}
+                  </button>
+                );
+              })}
+            </div>
+            {(!teamPrep || !teamPrep.hasOwnData) && (
+              <div className="text-[10px] text-amber-200/90 flex flex-wrap items-center gap-2">
+                <span>Sin pools propios vinculados: evaluando solo meta y estructura.</span>
+                {onOpenTeamPrep && (
+                  <button
+                    type="button"
+                    onClick={onOpenTeamPrep}
+                    className="underline text-lo-gold hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Cargar Team Prep
+                  </button>
+                )}
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="underline text-lo-silver hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Preferencias
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {activeFocusState?.status === 'FLEX_SWAP' && nextOwnTurnType === 'PICK' && (
+            <p className="text-[10.5px] font-mono text-cyan-200/90">
+              {competitiveRoleFilter} está ocupado por {activeFocusState.champId}; al recomendar este rol el motor evalúa rotarlo flex a {activeFocusState.swapTargets.join('/')}.
+            </p>
+          )}
+          {activeFocusState?.status === 'FIXED' && nextOwnTurnType === 'PICK' && (
+            <p className="text-[10.5px] font-mono text-amber-200/85">
+              {competitiveRoleFilter} está cubierto por {activeFocusState.champId} sin otro rol abierto viable; cambiá a «Todos» o a otro rol abierto para evaluar picks.
+            </p>
+          )}
+        </div>
+      )}
 
       {!report && !running && (
         <p className="text-[11px] text-lo-silver leading-relaxed">
@@ -204,9 +367,9 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
       )}
 
       {report && best && view && (
-        <div className="space-y-3" data-testid="decision-tactical">
+        <div className={`space-y-3 transition-opacity ${running && competitiveMode ? 'opacity-70' : ''}`} data-testid="decision-tactical">
           <p className="text-[10.5px] font-mono text-lo-silver">
-            Turno: {report.turn?.side === 'BLUE' ? 'Azul' : 'Rojo'} · {report.turn?.type === 'PICK' ? 'Pick' : 'Ban'} {report.turn?.label}
+            {competitiveMode && report.turn?.forced ? 'Siguiente turno propio' : 'Turno'}: {report.turn?.side === 'BLUE' ? 'Azul' : 'Rojo'} · {report.turn?.type === 'PICK' ? 'Pick' : 'Ban'} {report.turn?.label}
             {' · '}
             <span className={CONF_STYLE[view.confidence.label]} title={report.confidence.reasons.join('\n')}>
               Confianza {view.confidence.label}
@@ -217,7 +380,16 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
           <section aria-label="Recomendación" className="border-t border-white/10 pt-3 space-y-3">
             <div className="flex items-start gap-3">
               {bestChamp ? (
-                <button onClick={() => onSelectChampion?.(bestChamp)} className="shrink-0 cursor-pointer" title={`Seleccionar ${view.championName}`}>
+                <button
+                  onClick={() =>
+                    onSelectChampion?.(bestChamp, {
+                      role: best.action.kind === 'PICK' ? best.action.role : undefined,
+                      displacedRole: best.action.kind === 'PICK' ? best.action.displacedRole : undefined,
+                    })
+                  }
+                  className="shrink-0 cursor-pointer"
+                  title={`Seleccionar ${view.championName}`}
+                >
                   <img src={getChampIconUrl(bestChamp.id)} alt={bestChamp.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, bestChamp.id)} className="w-16 h-16 rounded-lg border-2 border-lo-gold/60 object-cover" />
                 </button>
               ) : (
@@ -231,7 +403,7 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
                   {view.championName}
                   {view.role && <span className="ml-2 text-xs font-mono text-lo-silver align-middle">{view.role}{view.roleNote ? ` · ${view.roleNote}` : ''}</span>}
                 </p>
-                <p className="text-[11px] mt-0.5">
+                <p className="text-[11px] mt-0.5 tabular-nums">
                   {view.verdict === 'CLARA' && <span className="text-emerald-300">Ventaja clara{view.informativeGap !== undefined ? ` (+${fmt(view.informativeGap)} sobre la siguiente)` : ''}</span>}
                   {view.verdict === 'LEVE' && <span className="text-lo-silver">Ventaja leve sobre las alternativas</span>}
                   {view.verdict === 'SIN_DIFERENCIA' && <span className="text-cyan-300">Sin diferencia medible frente a otras opciones</span>}
@@ -249,10 +421,37 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
 
             {view.banNote && <p className="text-[11px] text-amber-300/95">{view.banNote}</p>}
 
+            {view.flexSwapNote && (
+              <p className="text-[11px] text-cyan-200/95 leading-snug" data-testid="decision-flex-swap">
+                {view.flexSwapNote}
+              </p>
+            )}
+
             {view.teamPrepNote && (
-              <p className="text-[11px] text-cyan-200/90 leading-snug" data-testid="decision-team-prep-note">
+              <p className="text-[11px] text-cyan-200/90 leading-snug tabular-nums" data-testid="decision-team-prep-note">
                 {view.teamPrepNote}
               </p>
+            )}
+
+            {view.teamFlexSummary && (
+              <div className="text-[11px] text-emerald-200/90 leading-snug space-y-0.5 tabular-nums" data-testid="decision-team-flex">
+                <p>{view.teamFlexSummary}</p>
+                {view.flexCoverage && view.flexCoverage.playersByRole.length > 0 && (
+                  <p className="text-[10.5px] font-mono text-lo-silver">
+                    {view.flexCoverage.playersByRole
+                      .map((p) => {
+                        const meta = [
+                          p.gamesCount > 0 ? `${p.gamesCount}J` : p.manualTier || null,
+                          p.masteryPoints && p.masteryPoints > 0 ? `${Math.round(p.masteryPoints / 1000)}k pts` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(', ');
+                        return `${p.role} (${p.playerName || 'Titular'}${meta ? ` · ${meta}` : ''})`;
+                      })
+                      .join(' · ')}
+                  </p>
+                )}
+              </div>
             )}
 
             {teamPrep && (teamPrep.fearlessLockedIds.length > 0 || teamPrep.rivalUncertaintyNotes.length > 0) && (
@@ -282,15 +481,25 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
                   {view.alternatives.map(a => {
                     const ch = champOf(a.championId);
                     return (
-                      <div key={a.championId + (a.role || '')} className="flex items-center gap-2 text-xs">
+                      <div key={a.championId + (a.role || '') + (a.displacedRole || '')} className="flex items-center gap-2 text-xs">
                         {ch && (
-                          <button onClick={() => onSelectChampion?.(ch)} className="shrink-0 cursor-pointer" title={`Seleccionar ${a.championName}`}>
+                          <button
+                            onClick={() =>
+                              onSelectChampion?.(ch, {
+                                role: a.role as Role | undefined,
+                                displacedRole: a.displacedRole as Role | undefined,
+                              })
+                            }
+                            className="shrink-0 cursor-pointer"
+                            title={`Seleccionar ${a.championName}`}
+                          >
                             <img src={getChampIconUrl(ch.id)} alt={ch.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, ch.id)} className="w-7 h-7 rounded border border-white/15 object-cover" />
                           </button>
                         )}
                         <span className="min-w-0 flex-1 leading-snug">
                           <b className="text-white">{a.championName}</b>
                           {a.role && <span className="font-mono text-[10px] text-lo-silver"> {a.role}</span>}
+                          {a.displacedRole && <span className="font-mono text-[10px] text-cyan-300"> ⇄{a.displacedRole}</span>}
                           {a.motive && <span className="text-white/80"> — {a.motive}</span>}
                         </span>
                         <button
@@ -312,11 +521,34 @@ export default function DecisionCenter({ draft, champions, forcedTurn, onlyRole,
               <p className="text-xs text-amber-200/95 leading-snug">{view.risk}</p>
             </div>
 
+            {view.optionsLostIfSkipped && view.optionsLostIfSkipped.length > 0 && (
+              <p className="text-[11px] text-amber-200/90 leading-snug tabular-nums" data-testid="decision-options-lost">
+                <span className="font-semibold text-amber-300">Ventana de turno:</span> {view.optionsLostIfSkipped[0]}
+              </p>
+            )}
+
             {view.rivalThreat && (
               <p className="text-[11px] text-rose-300/95 leading-snug">
                 <ShieldAlert className="inline w-3 h-3 mr-1" />
                 {view.rivalThreat}
               </p>
+            )}
+
+            {competitiveMode && ((view.rivalArchetypeProjection?.length ?? 0) > 0 || (view.exposedAllies?.length ?? 0) > 0) && (
+              <div className="text-[11px] text-lo-silver leading-snug space-y-0.5 tabular-nums" data-testid="decision-competitive-outlook">
+                {view.rivalArchetypeProjection && view.rivalArchetypeProjection.length > 0 && (
+                  <p>
+                    <span className="font-semibold text-white/85">Lectura rival abierta:</span>{' '}
+                    {view.rivalArchetypeProjection[0]}
+                  </p>
+                )}
+                {view.exposedAllies && view.exposedAllies.length > 0 && (
+                  <p className="text-amber-200/90">
+                    <span className="font-semibold text-amber-300">Exposición propia:</span>{' '}
+                    {view.exposedAllies[0]}
+                  </p>
+                )}
+              </div>
             )}
           </section>
 

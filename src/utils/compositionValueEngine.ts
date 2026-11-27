@@ -1945,6 +1945,25 @@ export function evaluateDirectionalCompositionAdvantage(
         });
       }
     }
+
+    const trueDamageThreats = allySquad.filter(
+      a => a.cap.offensive.hasTrueDamage || a.cap.damageProfile?.primaryStyle === 'TRUE'
+    );
+    if (trueDamageThreats.length > 0 && enemyTanks.length > 0 && magicCount + mixedOrTrueCount >= 1) {
+      ledger.record({
+        mechanicalEventId: `TRUE_DAMAGE_BYPASSES_TANK_MITIGATION_${trueDamageThreats[0].championId}_VS_${primaryTank.championId}`,
+        category: 'DAMAGE_PROFILE_RESISTANCE',
+        sourceChampions: [trueDamageThreats[0].championId],
+        sourceMechanics: ['hasTrueDamage', 'mitigationBypass'],
+        targetChampions: [primaryTank.championId],
+        targetMechanics: ['inflatedResistancesTank'],
+        context: { formationContext: 'Extended front-to-back resistance check' },
+        counterplay: { available: true, mechanics: ['Build raw health pools and reduce combat uptime with crowd control'] },
+        immediateConsequence: `${trueDamageThreats[0].championId} aporta daño verdadero que ignora la acumulación de armadura/RM de ${primaryTank.championId}`,
+        strategicConsequence: `La línea frontal rival pierde eficiencia de resistencias frente al daño verdadero aliado`,
+        netShift: enemyTanks.length >= 2 ? 2.4 : 1.6
+      });
+    }
   }
 
   // Bot lane 2v2 all-in vs immobile unprotected scaling botlane
@@ -3807,6 +3826,50 @@ export function analyzeJungleLaneDependencies(
           champions: [jg.championId, fragileZeroPrioLanes[0].championId],
         });
       }
+    }
+    // TOP-JG-MID 2v2/3v3 skirmish + CC handoff + mixed threat profile
+    const topOrMid = allySquad.filter(a => a.role === 'TOP' || a.role === 'MID');
+    const jgHasCC = hasReliableSetup(jg);
+    const soloChainCC = topOrMid.filter(l => hasReliableSetup(l));
+    const jgSkirmishStrong = ratingToLevel(jg.prof?.earlyPower) >= 3 || ratingToLevel(jg.prof?.midPower) >= 3;
+    const soloSkirmishStrong = topOrMid.filter(l => ratingToLevel(l.prof?.earlyPower) >= 3 || ratingToLevel(l.prof?.midPower) >= 3);
+    const mixedTopJgMidDamage =
+      topOrMid.some(l => l.damageType !== jg.damageType && (l.damageType === 'PHYSICAL' || l.damageType === 'MAGIC'));
+
+    if (soloChainCC.length >= 1 && (jgHasCC || jgSkirmishStrong) && soloSkirmishStrong.length >= 1 && mixedTopJgMidDamage) {
+      const anchorSolo = soloChainCC[0];
+      const msg = `Núcleo superior ${anchorSolo.championId} (${anchorSolo.role}) + ${jg.championId} (JG) encadena CC, daño mixto y fuerza de escaramuza 2v2/3v3 en río y larvas.`;
+      synergyNotes.push(msg);
+      events.push({
+        id: `TOP_JG_MID_SKIRMISH_CC_CHAIN_${jg.championId}_${anchorSolo.championId}`,
+        description: msg,
+        shift: soloChainCC.length >= 2 && topOrMid.length >= 2 ? 2.2 : 1.5,
+        champions: [jg.championId, ...topOrMid.slice(0, 2).map(l => l.championId)],
+      });
+    }
+  }
+
+  // Neutral Objective Control (Dragon / Baron): sustained epic DPS paired with pit/zone/frontline control
+  const objSustainedDps = allySquad.filter(
+    a => !a.cap.isMelee && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry)
+      || a.cap.offensive.hasPercentMaxHp
+      || (a.role === 'JUNGLE' && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.hasPercentMaxHp))
+  );
+  const objPitControl = allySquad.filter(
+    a => a.cap.utility.createsTerrain || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.utility.inflatedResistancesTank
+  );
+  if (allySquad.length >= 3 && objSustainedDps.length >= 1 && objPitControl.length >= 1) {
+    const dpsChamp = objSustainedDps[0];
+    const ctrlChamp = objPitControl.find(c => c.championId !== dpsChamp.championId);
+    if (ctrlChamp) {
+      const msg = `Control de objetivos épicos (Dragón/Barón): ${ctrlChamp.championId} asegura el foso mientras ${dpsChamp.championId} aporta DPS sostenido para derretir objetivos.`;
+      synergyNotes.push(msg);
+      events.push({
+        id: `OBJECTIVE_PIT_CONTROL_DPS_${ctrlChamp.championId}_${dpsChamp.championId}`,
+        description: msg,
+        shift: objSustainedDps.length >= 2 ? 1.8 : 1.2,
+        champions: [ctrlChamp.championId, dpsChamp.championId],
+      });
     }
   }
 

@@ -11,6 +11,7 @@ import type { TeamStrategicState, WinConditionAssessment } from '../../types/dra
 import type {
   PlayerExperienceBand,
   PoolEvidenceQuality,
+  PoolTier,
   SandboxDecisionContext,
 } from '../../teamPrep/types';
 
@@ -22,6 +23,8 @@ export interface DecisionAction {
   championId: string;
   /** Solo para PICK. Rol sobre el que se registra el pick (slot.role). */
   role?: Role;
+  /** Solo para PICK con reubicación flex en modo competitivo: rol destino para el aliado desplazado. */
+  displacedRole?: Role;
 }
 
 export interface ActiveTurn {
@@ -41,6 +44,8 @@ export interface SidePickInfo {
   /** false = el rol todavía no fue confirmado (información oculta). */
   roleConfirmed: boolean;
   plausibleRoles: Role[];
+  /** Rol único deducido por propagación de restricciones entre picks del lado, o null si aún hay ambigüedad. */
+  determinedRole?: Role | null;
   isFlex: boolean;
 }
 
@@ -112,6 +117,8 @@ export interface SearchOptions {
   includeActions?: DecisionAction[];
   /** Contexto opcional de Team Prep (pools de jugadores, scouting rival e incertidumbre). */
   teamPrep?: SandboxDecisionContext;
+  /** Activa modo competitivo en vivo (maestría + cobertura flex multi-jugador del equipo propio). */
+  competitiveMode?: boolean;
 }
 
 export type SearchPresetId = 'RAPIDO' | 'EQUILIBRADO' | 'PROFUNDO';
@@ -183,6 +190,8 @@ export interface TurnOrderAnalysis {
   netReservationValue: number;
   timing: 'ASEGURAR_AHORA' | 'APLAZAR_SI_CONVIENE' | 'NEUTRO';
   reason: string;
+  /** Qué opciones clave o sinergias quedan expuestas a robo/ban rival si se posponen en este turno. */
+  optionsLostIfSkipped?: string[];
 }
 
 export type CandidateClass = 'SUPERIOR' | 'EQUIVALENTE' | 'ALTERNATIVA' | 'DOMINADA';
@@ -210,6 +219,8 @@ export interface CandidateOutcome {
   turnOrder?: TurnOrderAnalysis;
   /** Impacto de ambigüedad flex o cierre de rol frente a las respuestas rivales. */
   flexImpact?: string;
+  /** Nota explícita cuando el pick reubica a un aliado flex hacia otro rol abierto. */
+  flexSwapNote?: string;
   /** Solo bans: 'CONCRETA' si remueve una amenaza/sinergia medible; 'PREVENTIVA_INCIERTA' si el efecto no es medible en este estado. */
   banKind?: 'CONCRETA' | 'PRIORIDAD_COMPETITIVA' | 'PREVENTIVA_INCIERTA';
   /** Evidencia competitiva real (partidas profesionales) del campeón, si existe con muestra suficiente. */
@@ -240,6 +251,26 @@ export interface CandidateOutcome {
     reason: string;
     /** Maestría de por vida y su tratamiento: aplicada, o descartada por no ser una opción viable. */
     mastery?: { points: number; level: number | null; bonus: number; applied: boolean; note: string };
+  };
+  /** Valoración flex multi-rol considerando comodidad y maestría de los jugadores del equipo propio en cada rol abierto. */
+  teamFlex?: {
+    allViableRoles: Role[];
+    rolesCovered: Role[];
+    coveredCount: number;
+    playersByRole: {
+      role: Role;
+      playerName: string | null;
+      covered: boolean;
+      band: PlayerExperienceBand;
+      masteryPoints: number | null;
+      manualTier: PoolTier | null;
+      gamesCount: number;
+      winRatePct: number | null;
+      comfortScore: number;
+    }[];
+    bonus: number;
+    appliedBonus: number;
+    summary: string;
   };
   rivalScoutingNote?: string;
   explanation: {
@@ -273,6 +304,10 @@ export interface FutureConsequences {
     certaintyNote: string;
   }[];
   deferrableWindow?: string;
+  /** Arquetipos y amenazas que la composición rival ya proyecta o puede cerrar con sus roles abiertos. */
+  rivalArchetypeProjection?: string[];
+  /** Picks propios ya mostrados que quedan expuestos a respuestas abiertas del rival. */
+  exposedAllies?: string[];
 }
 
 export interface DecisionReport {

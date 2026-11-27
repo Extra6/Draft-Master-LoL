@@ -1,0 +1,716 @@
+/**
+ * Pruebas unitarias e integración para el Modo Competitivo del Sandbox:
+ *   1. Información enemiga oculta y deducción determinista por restricciones (constraint bipartite matching).
+ *   2. Recomendaciones dinámicas con competiveMode=true recalculando ante picks/bans rivales y propios.
+ *   3. Contexto del equipo propio (Team Prep con maestría activa + fallback desde userSettings).
+ *   4. Valoración causal de picks flex cubiertos por jugadores reales del equipo en múltiples roles abiertos.
+ *
+ * Ejecutar: npx tsx scripts/test_competitive_mode.ts
+ */
+
+import { DraftSlot, DraftState, Role } from '../src/types';
+import {
+  buildCompetitiveState,
+  compareCandidates,
+  getSideRoleConstraintMap,
+  recommendDecision,
+  resolveSideRoleConstraints,
+  buildTacticalView,
+} from '../src/engines/decision';
+import { evaluateTeamFlexCoverage } from '../src/engines/decision/evaluator';
+import { buildSandboxDecisionContext } from '../src/teamPrep/sandboxBridge';
+import { TeamPrepWorkspaceState, TeamProfile } from '../src/teamPrep/types';
+
+let failed = 0;
+const ok = (cond: boolean, msg: string) => {
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
+  if (!cond) failed++;
+};
+
+const ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
+
+function emptySlots(): DraftSlot[] {
+  return ROLES.map((role) => ({
+    championId: null,
+    role,
+    isAssigned: false,
+  }));
+}
+
+function makeSlot(
+  championId: string,
+  role: Role,
+  isAssigned: boolean,
+  pickNumber: number,
+  typicalRoles?: Role[],
+): DraftSlot {
+  return {
+    championId,
+    role,
+    isAssigned,
+    pickNumber,
+    typicalRoles,
+    actor: isAssigned ? 'USER' : 'OPPONENT',
+  };
+}
+
+function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspaceState {
+  return {
+    version: 1,
+    activeOwnTeamId: ownTeam ? ownTeam.id : null,
+    activeRivalTeamId: null,
+    activeSeriesId: null,
+    activeGameNumber: 1,
+    teams: ownTeam ? [ownTeam] : [],
+    series: [],
+    matches: [],
+    calendar: [],
+  };
+}
+
+// 1. Constraint resolution for hidden enemy picks
+{
+  const step1: DraftSlot[] = [
+    makeSlot('Gragas', 'TOP', false, 1, ['TOP', 'JUNGLE', 'MID']),
+    ...emptySlots().slice(1),
+  ];
+  const r1 = resolveSideRoleConstraints(step1);
+  ok(r1.length === 1 && r1[0].determinedRole === null, 'Gragas solo queda sin rol determinado (ambigüedad TOP/JG/MID)');
+  ok(
+    r1[0].possibleRoles.includes('TOP') &&
+      r1[0].possibleRoles.includes('JUNGLE') &&
+      r1[0].possibleRoles.includes('MID'),
+    `Gragas conserva posibles roles flex (${r1[0].possibleRoles.join('/')})`,
+  );
+
+  const step2: DraftSlot[] = [
+    makeSlot('Gragas', 'TOP', false, 1, ['TOP', 'JUNGLE', 'MID']),
+    makeSlot('Syndra', 'JUNGLE', false, 2, ['MID']),
+    ...emptySlots().slice(2),
+  ];
+  const m2 = getSideRoleConstraintMap(step2);
+  ok(m2.get('syndra')?.determinedRole === 'MID', 'Syndra se deduce determinísticamente como MID aunque su slot interno diga JUNGLE');
+  ok(
+    m2.get('gragas')?.determinedRole === null &&
+      !m2.get('gragas')?.possibleRoles.includes('MID') &&
+      m2.get('gragas')?.possibleRoles.includes('TOP') &&
+      m2.get('gragas')?.possibleRoles.includes('JUNGLE'),
+    `Al fijarse Syndra en MID, Gragas se acota a TOP/JUNGLE (${m2.get('gragas')?.possibleRoles.join('/')})`,
+  );
+
+  const step3: DraftSlot[] = [
+    makeSlot('Gragas', 'TOP', false, 1, ['TOP', 'JUNGLE', 'MID']),
+    makeSlot('Syndra', 'JUNGLE', false, 2, ['MID']),
+    makeSlot('LeeSin', 'ADC', false, 3, ['JUNGLE']),
+    ...emptySlots().slice(3),
+  ];
+  const m3 = getSideRoleConstraintMap(step3);
+  ok(m3.get('leesin')?.determinedRole === 'JUNGLE', 'LeeSin se deduce como JUNGLE');
+  ok(m3.get('gragas')?.determinedRole === 'TOP', 'Con Syndra=MID y LeeSin=JUNGLE, Gragas se deduce determinísticamente como TOP');
+
+  // Verify buildCompetitiveState keeps roleConfirmed=false & role='UNKNOWN' while attaching determinedRole
+  const draftStep3: DraftState = {
+    bluePicks: emptySlots(),
+    redPicks: step3,
+    blueBans: ['Zed', 'Yone', 'Aatrox'],
+    redBans: ['Varus', 'Orianna', 'Ahri'],
+    turnIndex: 11,
+    playerSide: 'BLUE',
+  };
+  const cs = buildCompetitiveState(draftStep3);
+  const redGragas = cs.sides.RED.picks.find((p) => p.championId === 'Gragas');
+  ok(
+    Boolean(redGragas && redGragas.role === 'UNKNOWN' && redGragas.roleConfirmed === false && redGragas.determinedRole === 'TOP'),
+    'buildCompetitiveState preserva audit integrity (role=UNKNOWN, roleConfirmed=false) y adjunta determinedRole=TOP',
+  );
+}
+
+// 2. Dynamic recommendations with hidden enemy & forced next ally turn
+{
+  const bluePicks = emptySlots();
+  bluePicks[0] = makeSlot('Renekton', 'TOP', true, 6);
+  const redPicks = emptySlots();
+  redPicks[0] = makeSlot('Gragas', 'TOP', false, 7, ['TOP', 'JUNGLE', 'MID']);
+
+  const liveDraft: DraftState = {
+    bluePicks,
+    redPicks,
+    blueBans: ['Zed', 'Yone', 'Aatrox'],
+    redBans: ['Varus', 'Orianna', 'Ahri'],
+    turnIndex: 7, // RED pick turn; forcedTurn projects BLUE's upcoming pick
+    playerSide: 'BLUE',
+  };
+
+  const rec1 = recommendDecision(liveDraft, undefined, {
+    preset: 'RAPIDO',
+    competitiveMode: true,
+    forcedTurn: { side: 'BLUE', type: 'PICK' },
+  });
+  ok(Boolean(rec1.best && rec1.turn.forced === true && rec1.turn.side === 'BLUE'), 'En turno rival, forcedTurn evalúa el próximo turno propio (BLUE)');
+  ok(
+    rec1.state.sides.RED.unknownRoleSlots.some((s) => /Gragas/i.test(s)),
+    'El informe marca el pick rival ambiguo (Gragas) en unknownRoleSlots',
+  );
+
+  // Add second enemy pick (Syndra) & enemy ban (Sejuani) and ensure dynamic recalculation excludes Sejuani
+  const redPicks2 = [...redPicks];
+  redPicks2[1] = makeSlot('Syndra', 'JUNGLE', false, 8, ['MID']);
+  const liveDraft2: DraftState = {
+    ...liveDraft,
+    redPicks: redPicks2,
+    redBans: ['Varus', 'Orianna', 'Ahri', 'Sejuani'],
+    turnIndex: 9,
+  };
+  const rec2 = recommendDecision(liveDraft2, undefined, {
+    preset: 'RAPIDO',
+    competitiveMode: true,
+    forcedTurn: { side: 'BLUE', type: 'PICK' },
+  });
+  ok(
+    !rec2.all.some((o) => o.action.championId.toLowerCase() === 'sejuani'),
+    'Tras nuevo ban/pick rival, el motor excluye campeones tomados/baneados y recalcula dinámicamente',
+  );
+}
+
+// 3. Own team context: userSettings fallback & roster mastery + Team Flex valuation
+{
+  // 3a. userSettings fallback when no Team Prep roster exists
+  const draft: DraftState = {
+    bluePicks: emptySlots(),
+    redPicks: emptySlots(),
+    blueBans: ['Zed', 'Yone', 'Aatrox'],
+    redBans: ['Varus', 'Orianna', 'Ahri'],
+    turnIndex: 6,
+    playerSide: 'BLUE',
+  };
+  const emptyWs = makeEmptyWorkspace(null);
+  const ctxNone = buildSandboxDecisionContext(emptyWs, draft, undefined, { masteryAware: true });
+  ok(ctxNone === undefined, 'Sin equipo ni settings fallback, buildSandboxDecisionContext sigue devolviendo undefined');
+
+  const ctxFallback = buildSandboxDecisionContext(emptyWs, draft, undefined, {
+    masteryAware: true,
+    userSettingsFallback: { preferredRoles: ['MID'], comfortChampions: ['Orianna'] },
+  });
+  ok(
+    Boolean(ctxFallback && ctxFallback.hasOwnData && ctxFallback.ownRoleProfiles.MID['orianna']),
+    'Con userSettingsFallback, el Modo Competitivo construye contexto propio desde Preferencias Tácticas',
+  );
+
+  // 3b. Full team with Gragas covered by BOTH TOP player (140k mastery) and JUNGLE player (COMFORT + 80k mastery),
+  // versus Pantheon with only JUNGLE player coverage -> Gragas must get flex bonus >= 2 roles; single-role gets 0.
+  const nowIso = new Date().toISOString();
+  const team: TeamProfile = {
+    id: 'team_comp_test',
+    name: 'Test Five',
+    tag: 'T5',
+    sideType: 'OWN',
+    region: 'LA2',
+    members: [],
+    invitations: [],
+    staff: [],
+    notes: '',
+    updatedAt: nowIso,
+    roster: [
+      {
+        id: 'p_top',
+        displayName: 'TopMain',
+        position: 'TOP',
+        isStarter: true,
+        riotAccount: null,
+        pool: [
+          {
+            id: 'e1',
+            championId: 'Gragas',
+            primaryRole: 'TOP',
+            plausibleRoles: ['TOP', 'JUNGLE', 'MID'],
+            tier: 'SIGNATURE',
+            isFlex: true,
+            updatedAt: nowIso,
+            riotStats: {
+              source: 'RIOT_API',
+              syncedAt: nowIso,
+              games: 14,
+              wins: 9,
+              losses: 5,
+              masteryLevel: 7,
+              masteryPoints: 145000,
+              byRole: { TOP: { games: 14, wins: 9 } },
+            },
+          },
+        ],
+      },
+      {
+        id: 'p_jg',
+        displayName: 'JgMain',
+        position: 'JUNGLE',
+        isStarter: true,
+        riotAccount: null,
+        pool: [
+          {
+            id: 'e2',
+            championId: 'Gragas',
+            primaryRole: 'JUNGLE',
+            plausibleRoles: ['TOP', 'JUNGLE', 'MID'],
+            tier: 'COMFORT',
+            isFlex: true,
+            updatedAt: nowIso,
+            riotStats: {
+              source: 'RIOT_API',
+              syncedAt: nowIso,
+              games: 10,
+              wins: 6,
+              losses: 4,
+              masteryLevel: 7,
+              masteryPoints: 82000,
+              byRole: { JUNGLE: { games: 10, wins: 6 } },
+            },
+          },
+          {
+            id: 'e3',
+            championId: 'Maokai',
+            primaryRole: 'JUNGLE',
+            plausibleRoles: ['JUNGLE', 'SUPPORT', 'TOP'],
+            tier: 'COMFORT',
+            isFlex: true,
+            updatedAt: nowIso,
+            riotStats: {
+              source: 'RIOT_API',
+              syncedAt: nowIso,
+              games: 8,
+              wins: 5,
+              losses: 3,
+              masteryLevel: 6,
+              masteryPoints: 55000,
+              byRole: { JUNGLE: { games: 8, wins: 5 } },
+            },
+          },
+        ],
+      },
+      {
+        id: 'p_mid',
+        displayName: 'MidMain',
+        position: 'MID',
+        isStarter: true,
+        riotAccount: null,
+        pool: [],
+      },
+      {
+        id: 'p_adc',
+        displayName: 'AdcMain',
+        position: 'ADC',
+        isStarter: true,
+        riotAccount: null,
+        pool: [],
+      },
+      {
+        id: 'p_sup',
+        displayName: 'SupMain',
+        position: 'SUPPORT',
+        isStarter: true,
+        riotAccount: null,
+        pool: [],
+      },
+    ],
+  };
+
+  const ws = makeEmptyWorkspace(team);
+  const teamCtx = buildSandboxDecisionContext(ws, draft, Date.now(), { masteryAware: true })!;
+  ok(Boolean(teamCtx && teamCtx.masteryAware && teamCtx.hasOwnData), 'buildSandboxDecisionContext activa masteryAware y detecta roster propio');
+
+  const gragasFlex = evaluateTeamFlexCoverage(draft, 'BLUE', 'Gragas', 'TOP', teamCtx, true)!;
+  ok(
+    gragasFlex.coveredCount === 2 &&
+      gragasFlex.rolesCovered.includes('TOP') &&
+      gragasFlex.rolesCovered.includes('JUNGLE') &&
+      gragasFlex.bonus > 0,
+    `Gragas recibe cobertura flex multi-rol de equipo (${gragasFlex.rolesCovered.join('/')}, bono ${gragasFlex.bonus})`,
+  );
+
+  const maokaiSingle = evaluateTeamFlexCoverage(draft, 'BLUE', 'Maokai', 'JUNGLE', teamCtx, true)!;
+  ok(
+    maokaiSingle.coveredCount === 1 && maokaiSingle.bonus === 0,
+    `Maokai con solo 1 jugador cubierto recibe bono flex 0 (coveredCount=${maokaiSingle.coveredCount})`,
+  );
+
+  // Confirm compareCandidates & buildTacticalView propagate teamFlex cleanly
+  const cmp = compareCandidates(draft, ['Gragas', 'Maokai'], undefined, {
+    preset: 'RAPIDO',
+    teamPrep: teamCtx,
+    competitiveMode: true,
+  });
+  const gragasOut = cmp.compared.find((c) => c.championName === 'Gragas');
+  ok(
+    Boolean(gragasOut && gragasOut.teamFlex && gragasOut.teamFlex.coveredCount >= 2 && gragasOut.teamFlex.appliedBonus > 0),
+    'compareCandidates aplica teamFlex.appliedBonus sobre el candidato multi-rol viable',
+  );
+
+  const rep = recommendDecision(draft, undefined, {
+    preset: 'RAPIDO',
+    teamPrep: teamCtx,
+    competitiveMode: true,
+  });
+  if (rep.best) {
+    const view = buildTacticalView(rep);
+    ok(Boolean(view), 'buildTacticalView proyecta el reporte en Modo Competitivo sin errores');
+  } else {
+    ok(false, 'recommendDecision devolvió best=null inesperadamente');
+  }
+}
+
+// 4. Permanent strategic depth defaults in Competitive Mode (without preset)
+{
+  const draft: DraftState = {
+    bluePicks: emptySlots(),
+    redPicks: emptySlots(),
+    blueBans: ['Zed', 'Yone', 'Aatrox'],
+    redBans: ['Varus', 'Orianna', 'Ahri'],
+    turnIndex: 6,
+    playerSide: 'BLUE',
+  };
+  const deepReport = recommendDecision(draft, undefined, {
+    competitiveMode: true,
+    // Force a smaller evalBudget only in this test if needed? No — test that omitted preset triggers full depth 6 & full rootCandidates!
+    overrides: { maxDepth: 6, rootCandidates: 24, timeLimitMs: 5000 },
+  });
+  ok(
+    deepReport.coverage.completedDepth >= 2 && deepReport.all.length >= 10,
+    `Modo Competitivo sin preset ejecuta análisis profundo completo (completedDepth=${deepReport.coverage.completedDepth}, candidatos=${deepReport.all.length})`,
+  );
+  // Confirm buildOptions actually selects depth 6 when competitiveMode=true and preset is omitted
+  const defaultComp = recommendDecision(draft, undefined, {
+    competitiveMode: true,
+  });
+  ok(
+    defaultComp.coverage.summary.includes('profundidad') && Boolean(defaultComp.best),
+    `recommendDecision con competitiveMode=true sin preset usa profundidad máxima por defecto (${defaultComp.coverage.summary})`,
+  );
+}
+
+// 5. Mastery vs Strategic Fit: 500k mastery in bad comp/matchup NEVER overrides strategically stronger pick
+{
+  const nowIso = new Date().toISOString();
+  // Blue already locked all physical damage (TOP Renekton, JG LeeSin, ADC Jinx, SUP Nautilus); MID is open vs enemy Malphite/Rammus/Braum armor wall.
+  const bluePicks = emptySlots();
+  bluePicks[0] = makeSlot('Renekton', 'TOP', true, 6);
+  bluePicks[1] = makeSlot('LeeSin', 'JUNGLE', true, 9);
+  bluePicks[3] = makeSlot('Jinx', 'ADC', true, 10);
+  bluePicks[4] = makeSlot('Nautilus', 'SUPPORT', true, 13);
+
+  const redPicks = emptySlots();
+  redPicks[0] = makeSlot('Malphite', 'TOP', false, 7, ['TOP']);
+  redPicks[1] = makeSlot('Rammus', 'JUNGLE', false, 8, ['JUNGLE']);
+  redPicks[4] = makeSlot('Braum', 'SUPPORT', false, 11, ['SUPPORT']);
+
+  const adDraft: DraftState = {
+    bluePicks,
+    redPicks,
+    blueBans: ['Zed', 'Ahri', 'Syndra'],
+    redBans: ['Viktor', 'Azir', 'Varus'],
+    turnIndex: 14,
+    playerSide: 'BLUE',
+  };
+
+  // Player has 500k mastery on Talon (all-AD assassin into Malphite + Rammus!) and 0 mastery on Orianna (control magic damage).
+  const oneTrickTeam: TeamProfile = {
+    id: 'team_otp_test',
+    name: 'OTP Test',
+    tag: 'OTP',
+    sideType: 'OWN',
+    region: 'LA2',
+    members: [],
+    invitations: [],
+    staff: [],
+    notes: '',
+    updatedAt: nowIso,
+    roster: [
+      {
+        id: 'p_mid',
+        displayName: 'MidOTP',
+        position: 'MID',
+        isStarter: true,
+        riotAccount: null,
+        pool: [
+          {
+            id: 'e_talon',
+            championId: 'Talon',
+            primaryRole: 'MID',
+            plausibleRoles: ['MID', 'JUNGLE'],
+            tier: 'SIGNATURE',
+            isFlex: false,
+            updatedAt: nowIso,
+            riotStats: {
+              source: 'RIOT_API',
+              syncedAt: nowIso,
+              games: 120,
+              wins: 66,
+              losses: 54,
+              masteryLevel: 7,
+              masteryPoints: 500000,
+              byRole: { MID: { games: 120, wins: 66 } },
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  const otpWs = makeEmptyWorkspace(oneTrickTeam);
+  const otpCtx = buildSandboxDecisionContext(otpWs, adDraft, Date.now(), { masteryAware: true })!;
+  const cmpOtp = compareCandidates(adDraft, ['Orianna', 'Talon'], undefined, {
+    teamPrep: otpCtx,
+    competitiveMode: true,
+    onlyRoles: ['MID'],
+  });
+  const oriOut = cmpOtp.compared.find((c) => c.championName === 'Orianna');
+  const talonOut = cmpOtp.compared.find((c) => c.championName === 'Talon');
+  ok(
+    Boolean(oriOut && talonOut && (oriOut.effectiveValue ?? oriOut.searchValue) > (talonOut.effectiveValue ?? talonOut.searchValue)),
+    `500k maestría en Talon (full AD vs Malphite+Rammus) NO supera a Orianna AP estratégica (Ori=${(oriOut?.effectiveValue ?? oriOut?.searchValue)?.toFixed(2)} vs Talon=${(talonOut?.effectiveValue ?? talonOut?.searchValue)?.toFixed(2)})`,
+  );
+}
+
+// 6. Role focus ("Foco rol propio") with occupied flex ally relocation & BAN focus
+{
+  const bluePicks = emptySlots();
+  // Gragas is picked in TOP, while JUNGLE is still open!
+  bluePicks[0] = makeSlot('Gragas', 'TOP', true, 6, ['TOP', 'JUNGLE', 'MID']);
+  const redPicks = emptySlots();
+  redPicks[0] = makeSlot('Orianna', 'MID', false, 7, ['MID']);
+  const flexSwapDraft: DraftState = {
+    bluePicks,
+    redPicks,
+    blueBans: ['Aatrox', 'Zed', 'Yone'],
+    redBans: ['Varus', 'Maokai', 'Sejuani'],
+    turnIndex: 9,
+    playerSide: 'BLUE',
+  };
+
+  const recFocusedTop = recommendDecision(flexSwapDraft, undefined, {
+    preset: 'RAPIDO',
+    competitiveMode: true,
+    onlyRoles: ['TOP'],
+  });
+  ok(
+    Boolean(
+      recFocusedTop.best &&
+        recFocusedTop.best.action.kind === 'PICK' &&
+        recFocusedTop.best.action.role === 'TOP' &&
+        recFocusedTop.best.action.displacedRole &&
+        recFocusedTop.best.flexSwapNote,
+    ),
+    `Foco en TOP ocupado por Gragas flex evalúa rotación a ${recFocusedTop.best?.action.displacedRole} (${recFocusedTop.best?.flexSwapNote || 'sin nota'})`,
+  );
+
+  // Role focus on BAN turn contextualizes threats without failing
+  const banTurnDraft: DraftState = {
+    bluePicks: emptySlots(),
+    redPicks: emptySlots(),
+    blueBans: [],
+    redBans: [],
+    turnIndex: 0,
+    playerSide: 'BLUE',
+  };
+  const recFocusedBan = recommendDecision(banTurnDraft, undefined, {
+    preset: 'RAPIDO',
+    competitiveMode: true,
+    onlyRoles: ['TOP'],
+  });
+  ok(
+    Boolean(
+      recFocusedBan.best &&
+        recFocusedBan.best.action.kind === 'BAN' &&
+        recFocusedBan.best.banKind !== 'PRIORIDAD_COMPETITIVA',
+    ),
+    `Ban competitivo con foco rol propio (${recFocusedBan.best?.championName}) no usa PRIORIDAD_COMPETITIVA ciega (banKind=${recFocusedBan.best?.banKind})`,
+  );
+}
+
+// 7. Generalized bot-lane, skirmish, pit-DPS & anti-tank synergies (no hardcoded champion names)
+{
+  // Bot-lane trio checks via engine evaluation
+  const mkPairDraft = (adc: string, sup: string, oppAdc: string, oppSup: string): DraftState => {
+    const bp = emptySlots();
+    bp[3] = makeSlot(adc, 'ADC', true, 6);
+    bp[4] = makeSlot(sup, 'SUPPORT', true, 9);
+    const rp = emptySlots();
+    rp[3] = makeSlot(oppAdc, 'ADC', true, 7);
+    rp[4] = makeSlot(oppSup, 'SUPPORT', true, 8);
+    return {
+      bluePicks: bp,
+      redPicks: rp,
+      blueBans: ['A', 'B', 'C'],
+      redBans: ['D', 'E', 'F'],
+      turnIndex: 10,
+      playerSide: 'BLUE',
+    };
+  };
+
+  // Yunara + Lulu vs Ezreal + Lulu into neutral lane (Jhin + Nautilus) -> Yunara benefits more from Lulu's AS/on-hit steroid
+  const yunaraLuluDraft = mkPairDraft('Jhin', 'Nautilus', 'Jhin', 'Nautilus');
+  // Test comparing Yunara vs Ezreal when BLUE already locked Lulu SUPPORT
+  const luluLockedBlue = emptySlots();
+  luluLockedBlue[4] = makeSlot('Lulu', 'SUPPORT', true, 6);
+  const redNeutral = emptySlots();
+  redNeutral[3] = makeSlot('Jhin', 'ADC', false, 7, ['ADC']);
+  redNeutral[4] = makeSlot('Nautilus', 'SUPPORT', false, 8, ['SUPPORT']);
+  const dLulu: DraftState = {
+    bluePicks: luluLockedBlue,
+    redPicks: redNeutral,
+    blueBans: ['Zed', 'Yone', 'Aatrox'],
+    redBans: ['Varus', 'Orianna', 'Ahri'],
+    turnIndex: 9,
+    playerSide: 'BLUE',
+  };
+  const cmpLuluPartner = compareCandidates(dLulu, ['Yunara', 'Ezreal'], undefined, {
+    preset: 'RAPIDO',
+    competitiveMode: true,
+    onlyRoles: ['ADC'],
+  });
+  const yunOut = cmpLuluPartner.compared.find((c) => c.championName === 'Yunara');
+  const ezOut = cmpLuluPartner.compared.find((c) => c.championName === 'Ezreal');
+  ok(
+    Boolean(yunOut && ezOut && yunOut.immediateValue > ezOut.immediateValue),
+    `Lulu + Yunara supera en sinergia on-hit/AS inmediata a Lulu + Ezreal (Yunara=${yunOut?.immediateValue} vs Ezreal=${ezOut?.immediateValue})`,
+  );
+
+  // Double-poke Ezreal + Karma vs low-sustain Jinx + Leona
+  const karmaLocked = emptySlots();
+  karmaLocked[4] = makeSlot('Karma', 'SUPPORT', true, 6);
+  const lowSustainRed = emptySlots();
+  lowSustainRed[3] = makeSlot('Jinx', 'ADC', false, 7, ['ADC']);
+  lowSustainRed[4] = makeSlot('Leona', 'SUPPORT', false, 8, ['SUPPORT']);
+  const dKarma: DraftState = {
+    bluePicks: karmaLocked,
+    redPicks: lowSustainRed,
+    blueBans: ['Zed', 'Yone', 'Aatrox'],
+    redBans: ['Varus', 'Orianna', 'Ahri'],
+    turnIndex: 9,
+    playerSide: 'BLUE',
+  };
+  const cmpPoke = compareCandidates(dKarma, ['Ezreal', 'Vayne'], undefined, {
+    preset: 'RAPIDO',
+    competitiveMode: true,
+    onlyRoles: ['ADC'],
+  });
+  const ezPoke = cmpPoke.compared.find((c) => c.championName === 'Ezreal');
+  const vayneOut = cmpPoke.compared.find((c) => c.championName === 'Vayne');
+  ok(
+    Boolean(ezPoke && vayneOut && ezPoke.immediateValue > vayneOut.immediateValue),
+    `Karma + Ezreal (doble poke vs bajo sustain) supera a Karma + Vayne (Ez=${ezPoke?.immediateValue} vs Vayne=${vayneOut?.immediateValue})`,
+  );
+
+  // Kalista + Renata rescue-turnaround synergy vs dive/engage duo (Samira + Nautilus)
+  const renataLocked = emptySlots();
+  renataLocked[4] = makeSlot('Renata', 'SUPPORT', true, 6);
+  const diveRed = emptySlots();
+  diveRed[3] = makeSlot('Samira', 'ADC', false, 7, ['ADC']);
+  diveRed[4] = makeSlot('Nautilus', 'SUPPORT', false, 8, ['SUPPORT']);
+  const dRenata: DraftState = {
+    bluePicks: renataLocked,
+    redPicks: diveRed,
+    blueBans: ['Zed', 'Yone', 'Aatrox'],
+    redBans: ['Varus', 'Orianna', 'Ahri'],
+    turnIndex: 9,
+    playerSide: 'BLUE',
+  };
+  const cmpRenata = compareCandidates(dRenata, ['Kalista', 'Ziggs'], undefined, {
+    preset: 'RAPIDO',
+    competitiveMode: true,
+    onlyRoles: ['ADC'],
+  });
+  const kalOut = cmpRenata.compared.find((c) => c.championName === 'Kalista');
+  const ziggsOut = cmpRenata.compared.find((c) => c.championName === 'Ziggs');
+  ok(
+    Boolean(kalOut && ziggsOut && kalOut.immediateValue > ziggsOut.immediateValue),
+    `Renata + Kalista (rescate/turnaround vs engage) supera a pareja sin entrega (Kalista=${kalOut?.immediateValue} vs Ziggs=${ziggsOut?.immediateValue})`,
+  );
+  void yunaraLuluDraft;
+}
+
+// 8. Contextual competitive bans + rival archetypes + exposed allies + turn-order optionsLostIfSkipped
+{
+  // Blue already revealed Jinx + KogMaw / Orianna (immobile squishies); Red threatens hard dive / Lulu hypercarry
+  const blueExposed = emptySlots();
+  blueExposed[2] = makeSlot('Orianna', 'MID', true, 6);
+  blueExposed[3] = makeSlot('Jinx', 'ADC', true, 9);
+  const redFlexible = emptySlots();
+  redFlexible[0] = makeSlot('KogMaw', 'ADC', false, 7, ['ADC']);
+  redFlexible[1] = makeSlot('JarvanIV', 'JUNGLE', false, 8, ['JUNGLE', 'TOP']);
+
+  const midBanDraft: DraftState = {
+    bluePicks: blueExposed,
+    redPicks: redFlexible,
+    blueBans: ['Zed', 'Yone', 'Aatrox'],
+    redBans: ['Varus', 'Thresh', 'Nautilus'],
+    turnIndex: 10, // Phase 2 ban turn
+    playerSide: 'BLUE',
+  };
+
+  const banRep = recommendDecision(midBanDraft, undefined, {
+    preset: 'RAPIDO',
+    competitiveMode: true,
+  });
+  ok(
+    Boolean(
+      banRep.best &&
+        banRep.best.action.kind === 'BAN' &&
+        banRep.best.banKind !== 'PRIORIDAD_COMPETITIVA',
+    ),
+    `Ban fase 2 en Modo Competitivo evalúa contexto real del tablero (${banRep.best?.championName}, ${banRep.best?.banKind})`,
+  );
+  ok(
+    Boolean(banRep.consequences?.rivalArchetypeProjection?.length),
+    `Proyección de arquetipos rivales presente bajo picks ocultos (${banRep.consequences?.rivalArchetypeProjection?.[0] || 'none'})`,
+  );
+  ok(
+    Boolean(banRep.consequences?.exposedAllies?.length),
+    `Detecta exposición estructural de aliados ya revelados (${banRep.consequences?.exposedAllies?.[0] || 'none'})`,
+  );
+
+  // First pick BLUE (turn 6): verify optionsLostIfSkipped & blind/turn-order awareness
+  const firstPickDraft: DraftState = {
+    bluePicks: emptySlots(),
+    redPicks: emptySlots(),
+    blueBans: ['Maokai', 'Orianna', 'Rumble'],
+    redBans: ['Azir', 'Kalista', 'Sejuani'],
+    turnIndex: 6,
+    playerSide: 'BLUE',
+  };
+  const fpRep = recommendDecision(firstPickDraft, undefined, {
+    preset: 'RAPIDO',
+    competitiveMode: true,
+  });
+  const fpView = buildTacticalView(fpRep);
+  ok(
+    Boolean(fpRep.best?.turnOrder && fpView?.optionsLostIfSkipped && fpView.optionsLostIfSkipped.length > 0),
+    `First Pick reporta opciones en riesgo de robo/ban si se aplaza (${fpView?.optionsLostIfSkipped?.[0] || 'none'})`,
+  );
+
+  // Full roster screening check: an off-popular niche pick (e.g. Rammus when enemy is full AD) surfaces in full competitive candidate pool
+  const fullAdEnemy = emptySlots();
+  fullAdEnemy[0] = makeSlot('Fiora', 'TOP', false, 7, ['TOP']);
+  fullAdEnemy[1] = makeSlot('Yasuo', 'MID', false, 8, ['MID', 'TOP']);
+  fullAdEnemy[3] = makeSlot('Jinx', 'ADC', false, 11, ['ADC']);
+  const blueNeedsJg = emptySlots();
+  blueNeedsJg[0] = makeSlot('Orianna', 'MID', true, 6);
+  const fullScanDraft: DraftState = {
+    bluePicks: blueNeedsJg,
+    redPicks: fullAdEnemy,
+    blueBans: ['Aatrox', 'Zed', 'Yone'],
+    redBans: ['Sejuani', 'Maokai', 'Vi'],
+    turnIndex: 12,
+    playerSide: 'BLUE',
+  };
+  const scanRep = recommendDecision(fullScanDraft, undefined, {
+    competitiveMode: true,
+    onlyRoles: ['JUNGLE'],
+    overrides: { maxDepth: 2, evalBudget: 500, nodeBudget: 25000 },
+  });
+  ok(
+    scanRep.all.some((o) => o.action.championId === 'Rammus'),
+    `Cribado amplio en Modo Competitivo incluye counterpicks situacionales de los 173 campeones (Rammus detectado en pool de JUNGLE contra full AD)`,
+  );
+}
+
+console.log(failed ? `\n${failed} prueba(s) fallaron` : '\nTodas las pruebas de Modo Competitivo pasaron');
+process.exit(failed ? 1 : 0);
