@@ -2869,9 +2869,9 @@ export default function App() {
 
   return (
     <div className="h-screen h-[100dvh] bg-lo-deep text-lo-beige font-sans selection:bg-lo-gold/30 flex flex-col overflow-hidden text-xs sm:text-base app-shell">
-      <nav className="h-auto lg:h-14 flex flex-col lg:flex-row items-center justify-between px-3 lg:px-6 border-b border-white/10 bg-lo-deep/80 backdrop-blur-xl shadow-[0_1px_0_rgba(200,170,110,0.12)] sticky top-0 z-50 py-2 lg:py-0 gap-2 lg:gap-0 shrink-0">
-        <div className="flex items-center justify-between w-full lg:w-auto gap-3">
-          <div className="flex items-center gap-3">
+      <nav className="h-12 lg:h-14 flex flex-row items-center justify-between px-2 sm:px-3 lg:px-6 border-b border-white/10 bg-lo-deep/80 backdrop-blur-xl shadow-[0_1px_0_rgba(200,170,110,0.12)] sticky top-0 z-50 gap-2 shrink-0">
+        <div className="flex items-center min-w-0 gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               id="secondary-menu-trigger"
               type="button"
@@ -2880,7 +2880,7 @@ export default function App() {
               className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/[0.04] border border-white/15 rounded-lg text-lo-beige hover:border-lo-gold/50 hover:text-lo-gold transition-colors text-[10px] font-semibold uppercase tracking-wider shrink-0 cursor-pointer"
             >
               <Menu className="w-4 h-4" />
-              <span>Menú</span>
+              <span className="hidden sm:inline">Menú</span>
             </button>
 
             <div className="flex flex-col gap-0.5">
@@ -2911,7 +2911,7 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center justify-between w-full lg:w-auto gap-1.5 flex-wrap">
+        <div className="flex items-center justify-end gap-1.5 shrink-0">
           {activeSection !== "SANDBOX" && !showLobby && (
             <button
               type="button"
@@ -2937,7 +2937,7 @@ export default function App() {
             title={authUser ? `Cuenta conectada: @${authUser.username}` : "Iniciar sesión y sincronizar en la nube"}
           >
             {authUser ? <Cloud className="w-3.5 h-3.5" /> : <User className="w-3.5 h-3.5 text-lo-gold" />}
-            <span className="max-w-[110px] truncate">{authUser ? `@${authUser.username}` : "Cuenta"}</span>
+            <span className="hidden sm:inline max-w-[110px] truncate">{authUser ? `@${authUser.username}` : "Cuenta"}</span>
           </button>
           <button
             onClick={() => setShowConfig(true)}
@@ -2946,7 +2946,7 @@ export default function App() {
             data-testid="settings-trigger-btn"
           >
             <Settings className="w-4 h-4 text-lo-gold" />
-            <span>Ajustes</span>
+            <span className="hidden sm:inline">Ajustes</span>
           </button>
         </div>
       </nav>
