@@ -145,6 +145,36 @@ async function main() {
   assert(waits[0] === 9000, 'Loop espera lo que indica Riot (7s + margen) ante 429 y continúa');
   assert((r2.player.riotAccount?.matchLog?.length || 0) > 60, 'Tras el 429 el loop sigue y completa el historial');
   void flaky;
+
+  // Ronda sin partidas por fallos de descarga (límite de Riot/timeouts): el loop espera y sigue, no se rinde.
+  const waits3: number[] = [];
+  let k = 0;
+  const svc3 = createRiotService({ apiKey: 'RGAPI-rl3', nowFn: () => NOW, sleepFn: async () => {}, fetchFn });
+  const base3 = createBlankTeamProfile({ name: 'C', tag: 'C', sideType: 'OWN' }).roster[3];
+  const r3 = await syncRiotUntilComplete(base3, {
+    gameName: 'Yo', tagLine: 'LAS', region: 'LA2' as any, interRoundDelayMs: 0,
+    sleep: async (ms) => { waits3.push(ms); },
+    sync: async (p) => {
+      const real: any = await svc3.syncPlayer(p as any);
+      // 2.ª y 3.ª llamada: Riot rechazó todas las descargas de partidas (nada nuevo, matchesFailed>0)
+      if (k++ === 1 || k === 3) return { ...real, newMatches: [], ignoredMatchIds: [], matchesFailed: 5, backlogRemaining: Math.max(real.backlogRemaining, 5), moreHistoryPossible: true };
+      return real;
+    },
+  });
+  assert(waits3.filter((w) => w >= 1000).length >= 2, 'Rondas vacías por fallos de descarga: el loop espera y reintenta');
+  assert((r3.player.riotAccount?.matchLog?.length || 0) > 60 && r3.completed, 'Tras rondas fallidas el loop agota el historial completo');
+
+  // Error transitorio (timeout de la función serverless / 504): se reintenta en vez de cortar.
+  const waits4: number[] = [];
+  let q = 0;
+  const svc4 = createRiotService({ apiKey: 'RGAPI-rl4', nowFn: () => NOW, sleepFn: async () => {}, fetchFn });
+  const base4 = createBlankTeamProfile({ name: 'D', tag: 'D', sideType: 'OWN' }).roster[4];
+  const r4 = await syncRiotUntilComplete(base4, {
+    gameName: 'Yo', tagLine: 'LAS', region: 'LA2' as any, interRoundDelayMs: 0,
+    sleep: async (ms) => { waits4.push(ms); },
+    sync: (p) => (q++ === 1 ? Promise.reject(new Error('HTTP 504 FUNCTION_INVOCATION_TIMEOUT')) : (svc4.syncPlayer(p as any) as any)),
+  });
+  assert(waits4.length >= 1 && (r4.player.riotAccount?.matchLog?.length || 0) > 60 && r4.completed, 'Un 504/timeout puntual se reintenta y el historial se completa');
 }
 process.exit(failed ? 1 : 0);
 }

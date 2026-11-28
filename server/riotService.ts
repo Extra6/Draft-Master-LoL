@@ -127,6 +127,9 @@ const ID_MAX_PAGES = 12; // Match-V5 expone hasta ~1000 IDs por cola: se pagina 
 const DEFAULT_NEW_MATCH_BUDGET = 40;
 const MAX_NEW_MATCH_BUDGET = 60;
 const MAX_KNOWN_IDS = 1000;
+/** Presupuesto de tiempo por llamada (la función serverless tiene maxDuration 30 s): lo que no entre queda como backlog. */
+const SYNC_DISCOVERY_BUDGET_MS = 11_000;
+const SYNC_TOTAL_BUDGET_MS = 22_000;
 
 const RIOT_POSITION_TO_ROLE: Record<string, Role> = {
   TOP: 'TOP',
@@ -783,34 +786,50 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
       .slice(0, 12)
       .map((m) => ({ ...m, numericChampionId: numericByChamp.get(m.championId) ?? 0 }));
 
-    // 1. Descubrir IDs por grupo de cola, paginando solo si todo lo anterior ya era conocido.
+    // 1. Descubrir IDs por grupo de cola (colas en paralelo), paginando solo si todo lo anterior ya era conocido.
+    //    Con un presupuesto de tiempo: si el historial conocido es enorme, se corta y se marca `moreHistoryPossible`
+    //    para que la próxima ronda continúe (en vez de agotar el tiempo de la función y fallar entera).
+    const startedAt = Date.now();
     const pending: Array<{ id: string; group: RiotQueueGroup }> = [];
     let moreHistoryPossible = false;
-    for (const q of ID_QUERIES) {
-      for (let page = 0; page < ID_MAX_PAGES; page++) {
-        let ids: string[] = [];
-        try {
-          ids = await getMatchIdsByPuuid(resolved.puuid, routing.region, {
-            count: ID_PAGE_SIZE,
-            start: page * ID_PAGE_SIZE,
-            ...q.params,
-            forceRefresh: force,
-          });
-        } catch (err) {
-          // Una cola sin historial o un fallo puntual no invalida el resto de la sincronización.
-          if (err instanceof RiotApiError && (err.status === 401 || err.status === 403 || err.status === 429)) throw err;
-          break;
+    const discovered = await Promise.all(
+      ID_QUERIES.map(async (q) => {
+        const items: Array<{ id: string; group: RiotQueueGroup }> = [];
+        let more = false;
+        for (let page = 0; page < ID_MAX_PAGES; page++) {
+          if (Date.now() - startedAt > SYNC_DISCOVERY_BUDGET_MS) {
+            more = true;
+            break;
+          }
+          let ids: string[] = [];
+          try {
+            ids = await getMatchIdsByPuuid(resolved.puuid, routing.region, {
+              count: ID_PAGE_SIZE,
+              start: page * ID_PAGE_SIZE,
+              ...q.params,
+              forceRefresh: force,
+            });
+          } catch (err) {
+            // Una cola sin historial o un fallo puntual no invalida el resto de la sincronización.
+            if (err instanceof RiotApiError && (err.status === 401 || err.status === 403 || err.status === 429)) throw err;
+            break;
+          }
+          const unknown = ids.filter((id) => !known.has(id));
+          unknown.forEach((id) => items.push({ id, group: q.group }));
+          const fullPage = ids.length >= ID_PAGE_SIZE;
+          if (unknown.length > 0) {
+            if (fullPage) more = true;
+            break;
+          }
+          if (!fullPage) break;
+          if (page === ID_MAX_PAGES - 1 && fullPage) more = true;
         }
-        const unknown = ids.filter((id) => !known.has(id));
-        unknown.forEach((id) => pending.push({ id, group: q.group }));
-        const fullPage = ids.length >= ID_PAGE_SIZE;
-        if (unknown.length > 0) {
-          if (fullPage) moreHistoryPossible = true;
-          break;
-        }
-        if (!fullPage) break;
-        if (page === ID_MAX_PAGES - 1 && fullPage) moreHistoryPossible = true;
-      }
+        return { items, more };
+      })
+    );
+    for (const d of discovered) {
+      pending.push(...d.items);
+      if (d.more) moreHistoryPossible = true;
     }
 
     // 2. Orden de descarga: más reciente primero según el orden de Riot, intercalando grupos para no sesgar a una sola cola.
@@ -831,24 +850,38 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
     const seen = new Set<string>();
     const toFetch = order.filter((o) => (seen.has(o.id) ? false : (seen.add(o.id), true)));
     const batchIds = toFetch.slice(0, budget).map((o) => o.id);
-    const backlogRemaining = Math.max(0, toFetch.length - batchIds.length);
 
     // 3. Descargar detalles con concurrencia acotada.
     const matches: Array<{ id: string; dto: RiotMatchDto }> = [];
     let matchesFailed = 0;
+    let rateLimitError: RiotApiError | null = null;
+    let timeBudgetHit = false;
     for (let i = 0; i < batchIds.length; i += 4) {
+      if (Date.now() - startedAt > SYNC_TOTAL_BUDGET_MS) {
+        timeBudgetHit = true;
+        break;
+      }
       const settled = await Promise.all(
         batchIds.slice(i, i + 4).map((mid) =>
           getMatchById(mid, routing.region)
             .then((dto) => (dto ? { id: mid, dto } : null))
-            .catch(() => {
+            .catch((err) => {
               matchesFailed++;
+              if (err instanceof RiotApiError && err.status === 429 && !rateLimitError) rateLimitError = err;
               return null;
             })
         )
       );
       for (const m of settled) if (m) matches.push(m);
+      // Límite de Riot alcanzado: no seguir golpeando la API; lo no descargado queda pendiente para la próxima ronda.
+      if (rateLimitError) break;
     }
+    // Si el límite impidió descargar CUALQUIER partida, se propaga el 429 (con su "Reintentá en Ns") en lugar de
+    // devolver una ronda vacía que el cliente interpretaría como "sin partidas nuevas".
+    if (rateLimitError && matches.length === 0) throw rateLimitError;
+    // Pendiente = todo lo descubierto que NO se llegó a descargar (por presupuesto de partidas, de tiempo o por fallo).
+    const backlogRemaining = Math.max(0, toFetch.length - matches.length);
+    if (timeBudgetHit && backlogRemaining > 0) moreHistoryPossible = true;
 
     const newMatches: RiotMatchLogEntry[] = [];
     const ignoredMatchIds: string[] = [];
@@ -858,7 +891,10 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
     for (const { id: requestedId, dto: match } of matches) {
       const info = match.info;
       const matchId = requestedId;
-      if ( !info || !Array.isArray(info.participants)) continue;
+      if (!info || !Array.isArray(info.participants)) {
+        ignoredMatchIds.push(requestedId);
+        continue;
+      }
       const group = typeof info.queueId === 'number' ? QUEUE_GROUP[info.queueId] : undefined;
       if (!group) {
         nonSrSkipped++;
@@ -867,7 +903,10 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
       }
       const duration = typeof info.gameDuration === 'number' ? info.gameDuration : 0;
       const me = info.participants.find((p) => p.puuid === resolved.puuid);
-      if (!me) continue;
+      if (!me) {
+        ignoredMatchIds.push(matchId);
+        continue;
+      }
       if (duration < 300 || me.gameEndedInEarlySurrender) {
         remakesSkipped++;
         ignoredMatchIds.push(matchId);
@@ -878,7 +917,10 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
         riotChampionName: me.championName,
         dynamicKeyMap: keyMap,
       });
-      if (!champId) continue;
+      if (!champId) {
+        ignoredMatchIds.push(matchId);
+        continue;
+      }
       const endMs =
         typeof info.gameEndTimestamp === 'number'
           ? info.gameEndTimestamp

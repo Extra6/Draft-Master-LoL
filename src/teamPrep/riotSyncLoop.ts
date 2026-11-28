@@ -21,6 +21,8 @@ export interface SyncLoopOptions {
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const isTransient = (e: unknown) =>
+  /\b50[0-4]\b|timeout|timed out|tiempo|network|failed to fetch|fetch failed|FUNCTION_INVOCATION|ECONNRESET|upstream/i.test(String((e as Error)?.message || e));
 const isRateLimit = (e: unknown) => /429|límite|limite|rate/i.test(String((e as Error)?.message || e));
 
 export async function syncRiotUntilComplete(
@@ -32,6 +34,8 @@ export async function syncRiotUntilComplete(
   let player = initial;
   let rounds = 0;
   let retries = 0;
+  let emptyRetries = 0;
+  let transientRetries = 0;
   let stoppedReason: string | null = null;
 
   while (rounds < maxRounds) {
@@ -52,10 +56,20 @@ export async function syncRiotUntilComplete(
       player = mergeRiotSyncIntoPlayer(player, result);
       rounds++;
       retries = 0;
+      transientRetries = 0;
       const backlog = result.backlogRemaining || 0;
       opts.onProgress?.({ round: rounds, player, backlogRemaining: backlog });
       const gotNew = (result.newMatches?.length || 0) + (result.ignoredMatchIds?.length || 0) > 0;
       if (backlog <= 0 && !result.moreHistoryPossible) return { player, rounds, completed: true, stoppedReason };
+      if (gotNew) emptyRetries = 0;
+      if (!gotNew && (result.matchesFailed || 0) > 0 && emptyRetries < 6) {
+        // Hubo partidas que no se pudieron descargar (típicamente límite de Riot): es transitorio, se espera y se reintenta.
+        emptyRetries++;
+        const wait = opts.rateLimitWaitMs ?? 65_000;
+        opts.onProgress?.({ round: rounds, player, backlogRemaining: backlog, waitingMs: wait });
+        await sleep(wait);
+        continue;
+      }
       if (!gotNew) {
         // Sin avance: no insistir (evita bucles infinitos si el upstream no devuelve nada nuevo).
         stoppedReason = 'La sincronización no trajo partidas nuevas.';
@@ -74,6 +88,14 @@ export async function syncRiotUntilComplete(
           backlogRemaining: player.riotAccount?.backlogRemaining ?? 0,
           waitingMs: wait,
         });
+        await sleep(wait);
+        continue;
+      }
+      if (isTransient(err) && transientRetries < 4) {
+        // Corte puntual (timeout de la función, red, 5xx): se reintenta con espera creciente antes de rendirse.
+        transientRetries++;
+        const wait = 2000 * transientRetries;
+        opts.onProgress?.({ round: rounds, player, backlogRemaining: player.riotAccount?.backlogRemaining ?? 0, waitingMs: wait });
         await sleep(wait);
         continue;
       }

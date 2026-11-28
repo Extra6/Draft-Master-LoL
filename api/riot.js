@@ -2069,6 +2069,8 @@ var ID_MAX_PAGES = 12;
 var DEFAULT_NEW_MATCH_BUDGET = 40;
 var MAX_NEW_MATCH_BUDGET = 60;
 var MAX_KNOWN_IDS = 1e3;
+var SYNC_DISCOVERY_BUDGET_MS = 11e3;
+var SYNC_TOTAL_BUDGET_MS = 22e3;
 var RIOT_POSITION_TO_ROLE = {
   TOP: "TOP",
   JUNGLE: "JUNGLE",
@@ -2517,32 +2519,46 @@ function createRiotService(opts = {}) {
       });
     }
     const masteryHighlights = masteryEntries.slice(0, 12).map((m) => ({ ...m, numericChampionId: numericByChamp.get(m.championId) ?? 0 }));
+    const startedAt = Date.now();
     const pending = [];
     let moreHistoryPossible = false;
-    for (const q of ID_QUERIES) {
-      for (let page = 0; page < ID_MAX_PAGES; page++) {
-        let ids = [];
-        try {
-          ids = await getMatchIdsByPuuid(resolved.puuid, routing.region, {
-            count: ID_PAGE_SIZE,
-            start: page * ID_PAGE_SIZE,
-            ...q.params,
-            forceRefresh: force
-          });
-        } catch (err) {
-          if (err instanceof RiotApiError && (err.status === 401 || err.status === 403 || err.status === 429)) throw err;
-          break;
+    const discovered = await Promise.all(
+      ID_QUERIES.map(async (q) => {
+        const items = [];
+        let more2 = false;
+        for (let page = 0; page < ID_MAX_PAGES; page++) {
+          if (Date.now() - startedAt > SYNC_DISCOVERY_BUDGET_MS) {
+            more2 = true;
+            break;
+          }
+          let ids = [];
+          try {
+            ids = await getMatchIdsByPuuid(resolved.puuid, routing.region, {
+              count: ID_PAGE_SIZE,
+              start: page * ID_PAGE_SIZE,
+              ...q.params,
+              forceRefresh: force
+            });
+          } catch (err) {
+            if (err instanceof RiotApiError && (err.status === 401 || err.status === 403 || err.status === 429)) throw err;
+            break;
+          }
+          const unknown = ids.filter((id) => !known.has(id));
+          unknown.forEach((id) => items.push({ id, group: q.group }));
+          const fullPage = ids.length >= ID_PAGE_SIZE;
+          if (unknown.length > 0) {
+            if (fullPage) more2 = true;
+            break;
+          }
+          if (!fullPage) break;
+          if (page === ID_MAX_PAGES - 1 && fullPage) more2 = true;
         }
-        const unknown = ids.filter((id) => !known.has(id));
-        unknown.forEach((id) => pending.push({ id, group: q.group }));
-        const fullPage = ids.length >= ID_PAGE_SIZE;
-        if (unknown.length > 0) {
-          if (fullPage) moreHistoryPossible = true;
-          break;
-        }
-        if (!fullPage) break;
-        if (page === ID_MAX_PAGES - 1 && fullPage) moreHistoryPossible = true;
-      }
+        return { items, more: more2 };
+      })
+    );
+    for (const d of discovered) {
+      pending.push(...d.items);
+      if (d.more) moreHistoryPossible = true;
     }
     const byGroup = /* @__PURE__ */ new Map();
     for (const p of pending) byGroup.set(p.group, [...byGroup.get(p.group) || [], p.id]);
@@ -2561,20 +2577,30 @@ function createRiotService(opts = {}) {
     const seen = /* @__PURE__ */ new Set();
     const toFetch = order.filter((o) => seen.has(o.id) ? false : (seen.add(o.id), true));
     const batchIds = toFetch.slice(0, budget).map((o) => o.id);
-    const backlogRemaining = Math.max(0, toFetch.length - batchIds.length);
     const matches = [];
     let matchesFailed = 0;
+    let rateLimitError = null;
+    let timeBudgetHit = false;
     for (let i = 0; i < batchIds.length; i += 4) {
+      if (Date.now() - startedAt > SYNC_TOTAL_BUDGET_MS) {
+        timeBudgetHit = true;
+        break;
+      }
       const settled = await Promise.all(
         batchIds.slice(i, i + 4).map(
-          (mid) => getMatchById(mid, routing.region).then((dto) => dto ? { id: mid, dto } : null).catch(() => {
+          (mid) => getMatchById(mid, routing.region).then((dto) => dto ? { id: mid, dto } : null).catch((err) => {
             matchesFailed++;
+            if (err instanceof RiotApiError && err.status === 429 && !rateLimitError) rateLimitError = err;
             return null;
           })
         )
       );
       for (const m of settled) if (m) matches.push(m);
+      if (rateLimitError) break;
     }
+    if (rateLimitError && matches.length === 0) throw rateLimitError;
+    const backlogRemaining = Math.max(0, toFetch.length - matches.length);
+    if (timeBudgetHit && backlogRemaining > 0) moreHistoryPossible = true;
     const newMatches = [];
     const ignoredMatchIds = [];
     let remakesSkipped = 0;
@@ -2582,7 +2608,10 @@ function createRiotService(opts = {}) {
     for (const { id: requestedId, dto: match } of matches) {
       const info = match.info;
       const matchId = requestedId;
-      if (!info || !Array.isArray(info.participants)) continue;
+      if (!info || !Array.isArray(info.participants)) {
+        ignoredMatchIds.push(requestedId);
+        continue;
+      }
       const group = typeof info.queueId === "number" ? QUEUE_GROUP[info.queueId] : void 0;
       if (!group) {
         nonSrSkipped++;
@@ -2591,7 +2620,10 @@ function createRiotService(opts = {}) {
       }
       const duration = typeof info.gameDuration === "number" ? info.gameDuration : 0;
       const me = info.participants.find((p) => p.puuid === resolved.puuid);
-      if (!me) continue;
+      if (!me) {
+        ignoredMatchIds.push(matchId);
+        continue;
+      }
       if (duration < 300 || me.gameEndedInEarlySurrender) {
         remakesSkipped++;
         ignoredMatchIds.push(matchId);
@@ -2602,7 +2634,10 @@ function createRiotService(opts = {}) {
         riotChampionName: me.championName,
         dynamicKeyMap: keyMap
       });
-      if (!champId) continue;
+      if (!champId) {
+        ignoredMatchIds.push(matchId);
+        continue;
+      }
       const endMs = typeof info.gameEndTimestamp === "number" ? info.gameEndTimestamp : typeof info.gameCreation === "number" ? info.gameCreation + duration * 1e3 : 0;
       newMatches.push({
         matchId,
