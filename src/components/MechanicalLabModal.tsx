@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   Search,
@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Cpu,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { Champion, Role } from '../types';
 import { getChampIconUrl, handleChampIconError } from '../services/lolService';
@@ -108,6 +109,16 @@ export default function MechanicalLabModal({
   const [search, setSearch] = useState('');
   const [pendingSide, setPendingSide] = useState<'ALLY' | 'ENEMY'>('ENEMY');
   const [filterMode, setFilterMode] = useState<'ALL' | 'CONFIRMED' | 'CONDITIONAL'>('ALL');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   const filteredRoster = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -221,6 +232,19 @@ export default function MechanicalLabModal({
                   Sujetos de Análisis ({slots.length}/6)
                 </span>
                 <div className="flex items-center gap-2 text-[10px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSlots((prev) =>
+                        prev.map((s) => ({ ...s, side: s.side === 'ALLY' ? 'ENEMY' : 'ALLY' }))
+                      )
+                    }
+                    disabled={slots.length === 0}
+                    className="px-2 py-0.5 rounded bg-white/5 border border-white/15 hover:border-lo-gold/50 text-lo-silver hover:text-lo-gold flex items-center gap-1 cursor-pointer disabled:opacity-40 transition-colors"
+                    title="Invertir bandos Aliado ↔ Rival"
+                  >
+                    <ArrowLeftRight className="w-3 h-3" /> Invertir
+                  </button>
                   <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
                     Confirmadas: {totalConfirmed}
                   </span>
