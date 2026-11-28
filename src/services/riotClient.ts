@@ -105,10 +105,24 @@ export async function syncRiotPlayer(params: {
   expectedPuuid?: string;
   forceRefresh?: boolean;
 }): Promise<RiotSyncPlayerResult> {
-  const res = await fetch('/api/riot/sync-player', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  return parseJsonOrThrow<RiotSyncPlayerResult>(res);
+  // Tiempo máximo por ronda: la función del servidor corta a los 30 s; si la red se cuelga, no se queda esperando para siempre
+  // (un fetch colgado dejaba la sincronización "en curso" sin avanzar nunca).
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 45_000);
+  try {
+    const res = await fetch('/api/riot/sync-player', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+      signal: ctrl.signal,
+    });
+    return await parseJsonOrThrow<RiotSyncPlayerResult>(res);
+  } catch (e) {
+    if ((e as Error)?.name === 'AbortError') {
+      throw new RiotClientError(504, 'TIMEOUT', 'Tiempo de espera agotado consultando Riot (timeout); se reintenta.');
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }

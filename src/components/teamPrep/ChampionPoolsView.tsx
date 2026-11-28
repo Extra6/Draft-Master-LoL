@@ -9,7 +9,7 @@
  *  - Separación estricta: maestría sin partidas recientes ≠ experiencia competitiva actual
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -26,7 +26,7 @@ import { getChampIconUrl, handleChampIconError } from '../../services/lolService
 import { syncRiotPlayer } from '../../services/riotClient';
 import { opggProfileUrl } from '../../teamPrep/opggLinks';
 import { buildSyncKnowledge } from '../../teamPrep/riotLog';
-import { syncRiotUntilComplete, activeRiotSyncs } from '../../teamPrep/riotSyncLoop';
+import { syncRiotUntilComplete, activeRiotSyncs, requestCancelRiotSync, waitRiotSyncIdle } from '../../teamPrep/riotSyncLoop';
 import { parseExternalChampionStats, applyExternalStatsToPlayer } from '../../teamPrep/externalImport';
 import RiotAccountSummary from './RiotAccountSummary';
 import {
@@ -297,10 +297,16 @@ export default function ChampionPoolsView({
     setExternalText('');
   };
 
+  const handleSyncRef = useRef<(f?: boolean) => Promise<void>>(async () => {});
   const handleSyncSelectedPlayer = async (forceRefresh = false) => {
     if (!selectedTeam || !selectedPlayer || syncingPlayerId) return;
     if (activeRiotSyncs.has(selectedPlayer.id)) {
-      setSyncNoticeByPlayer((prev) => ({ ...prev, [selectedPlayer.id]: 'Ya hay una sincronización en curso para este jugador (automática); se completa sola.' }));
+      // La automática puede estar esperando la ventana de Riot: se la detiene y esta toma el control de inmediato.
+      setSyncNoticeByPlayer((prev) => ({ ...prev, [selectedPlayer.id]: 'Deteniendo la sincronización automática para continuar manualmente…' }));
+      requestCancelRiotSync(selectedPlayer.id);
+      await waitRiotSyncIdle(selectedPlayer.id);
+      // Se vuelve a invocar tras el siguiente render para tomar el jugador ya actualizado por la automática.
+      setTimeout(() => handleSyncRef.current(forceRefresh), 350);
       return;
     }
     const acc = selectedPlayer.riotAccount;
@@ -475,6 +481,8 @@ export default function ChampionPoolsView({
       setSyncingPlayerId(null);
     }
   };
+
+  handleSyncRef.current = handleSyncSelectedPlayer;
 
   const toggleFlexRole = (role: Role) => {
     setNewFlexRoles((prev) =>
@@ -798,7 +806,7 @@ export default function ChampionPoolsView({
                 </div>
               </div>
 
-              {(syncNoticeByPlayer[selectedPlayer.id] || selectedPlayer.riotAccount?.syncError) && (
+              {(syncNoticeByPlayer[selectedPlayer.id] || selectedPlayer.riotAccount?.syncError || (activeRiotSyncs.has(selectedPlayer.id) && selectedPlayer.riotAccount?.syncNote)) && (
                 <div
                   className={`p-2 rounded border text-[11px] font-mono ${
                     selectedPlayer.riotAccount?.syncState === 'ERROR'
@@ -808,7 +816,7 @@ export default function ChampionPoolsView({
                 >
                   {selectedPlayer.riotAccount?.syncState === 'ERROR'
                     ? selectedPlayer.riotAccount.syncError
-                    : syncNoticeByPlayer[selectedPlayer.id]}
+                    : syncNoticeByPlayer[selectedPlayer.id] || selectedPlayer.riotAccount?.syncNote}
                 </div>
               )}
 

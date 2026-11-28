@@ -214,6 +214,8 @@ export function evaluatePlayerChampionProfile(opts: {
   totalPoolGames: number;
   nowMs?: number;
   mastery?: MasteryInput | null;
+  /** El jugador declaró este rol como flex de su posición: no se lo trata como "fuera de rol" por no ser su principal. */
+  playerFlexesRole?: boolean;
 }): PlayerChampionProfile {
   const { championId, role, player, entry, localStats, totalPoolGames } = opts;
   const nowMs = opts.nowMs ?? Date.now();
@@ -383,12 +385,12 @@ export function evaluatePlayerChampionProfile(opts: {
   }
 
   // Rol habitual vs secundario/off-role
-  if (entry && !entry.plausibleRoles.includes(role) && entry.primaryRole !== role) {
+  if (entry && !opts.playerFlexesRole && !entry.plausibleRoles.includes(role) && entry.primaryRole !== role) {
     prepDelta = Math.min(prepDelta, 0) * 0.5;
     reasons.push(`fuera de su rol habitual (${entry.primaryRole})`);
   } else if (!isPrimaryRole && prepDelta > 0) {
     prepDelta *= 0.72;
-    reasons.push(`flex fuera de posición primaria`);
+    reasons.push(opts.playerFlexesRole && player ? `flex declarado de ${player.displayName.trim() || 'el jugador'} (${player.position}→${role})` : `flex fuera de posición primaria`);
   }
 
   if (stale && gamesCount > 0) {
@@ -469,7 +471,7 @@ export function buildTeamRoleProfiles(
       : undefined;
 
     // Combinar entradas explícitas del starter + otros jugadores con flex plausible en este rol + historial local del rol
-    const candidateEntries = new Map<string, { player: RosterPlayer | null; entry: ChampionPoolEntry | null }>();
+    const candidateEntries = new Map<string, { player: RosterPlayer | null; entry: ChampionPoolEntry | null; viaFlex?: boolean }>();
 
     if (starter) {
       for (const e of starter.pool) {
@@ -483,6 +485,27 @@ export function buildTeamRoleProfiles(
       for (const e of p.pool) {
         if (e.plausibleRoles.includes(role) && !candidateEntries.has(normId(e.championId))) {
           candidateEntries.set(normId(e.championId), { player: p, entry: e });
+        }
+      }
+    }
+    // Flex declarado por jugador: quien juega otra posición pero flexea esta, aporta sus campeones aptos para el rol
+    // (según el perfil de rol del campeón, no solo lo que marcó el pool) y los de mayor maestría con rol plausible.
+    for (const p of team.roster) {
+      if (p === starter || !p.flexPositions?.includes(role)) continue;
+      for (const e of p.pool) {
+        const cid = normId(e.championId);
+        if (candidateEntries.has(cid)) continue;
+        if (e.plausibleRoles.includes(role) || getChampionRoleProfile(e.championId).plausibleRoles.includes(role)) {
+          candidateEntries.set(cid, { player: p, entry: e, viaFlex: true });
+        }
+      }
+      if (opts.masteryAware) {
+        const top = [...(p.riotAccount?.masteries ?? [])].sort((a, b) => b.masteryPoints - a.masteryPoints).slice(0, 20);
+        for (const m of top) {
+          const cid = normId(m.championId);
+          if (candidateEntries.has(cid) || m.masteryPoints < MASTERY_MIN_POINTS) continue;
+          if (!getChampionRoleProfile(m.championId).plausibleRoles.includes(role)) continue;
+          candidateEntries.set(cid, { player: p, entry: null, viaFlex: true });
         }
       }
     }
@@ -519,7 +542,7 @@ export function buildTeamRoleProfiles(
     const totalGames = playerTotalPoolGames(starter, localRoleMap);
     const profiles: PlayerChampionProfile[] = [];
 
-    for (const [cid, { player, entry }] of candidateEntries.entries()) {
+    for (const [cid, { player, entry, viaFlex }] of candidateEntries.entries()) {
       const playerNameMap = player?.displayName?.trim()
         ? (player === starter
             ? localNameMap
@@ -553,6 +576,7 @@ export function buildTeamRoleProfiles(
         totalPoolGames: totalGames,
         nowMs,
         mastery: masteryForPlayer,
+        playerFlexesRole: Boolean(viaFlex || (player && player !== starter && player.flexPositions?.includes(role))),
       });
       byRole[role][cid] = profile;
       profiles.push(profile);

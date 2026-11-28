@@ -22,8 +22,23 @@ export interface SyncLoopOptions {
 
 /** Jugadores con una sincronización en curso en ESTA sesión (un 'SYNCING' persistido de una sesión anterior no cuenta). */
 export const activeRiotSyncs = new Set<string>();
+const cancelRequests = new Set<string>();
+/** Pide detener la sincronización en curso de un jugador (se corta en el próximo punto de espera o ronda). */
+export function requestCancelRiotSync(playerId: string) {
+  if (activeRiotSyncs.has(playerId)) cancelRequests.add(playerId);
+}
+/** Espera hasta que no haya sincronización activa del jugador (o venza el plazo). */
+export async function waitRiotSyncIdle(playerId: string, maxMs = 15_000): Promise<boolean> {
+  const t0 = Date.now();
+  while (activeRiotSyncs.has(playerId) && Date.now() - t0 < maxMs) await new Promise((r) => setTimeout(r, 150));
+  return !activeRiotSyncs.has(playerId);
+}
 
-const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+// Espera interrumpible: si se pide cancelar mientras se aguarda la ventana de Riot, no hay que esperar los 65 s completos.
+const makeSleep = (playerId: string) => async (ms: number) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end && !cancelRequests.has(playerId)) await new Promise<void>((r) => setTimeout(r, Math.min(500, Math.max(0, end - Date.now()))));
+};
 const isTransient = (e: unknown) =>
   /\b50[0-4]\b|timeout|timed out|tiempo|network|failed to fetch|fetch failed|FUNCTION_INVOCATION|ECONNRESET|upstream/i.test(String((e as Error)?.message || e));
 const isRateLimit = (e: unknown) => /429|límite|limite|rate/i.test(String((e as Error)?.message || e));
@@ -33,10 +48,12 @@ export async function syncRiotUntilComplete(
   opts: SyncLoopOptions
 ): Promise<{ player: RosterPlayer; rounds: number; completed: boolean; stoppedReason: string | null }> {
   activeRiotSyncs.add(initial.id);
+  cancelRequests.delete(initial.id);
   try {
-    return await runLoop(initial, opts);
+    return await runLoop(initial, { ...opts, shouldCancel: () => cancelRequests.has(initial.id) || Boolean(opts.shouldCancel?.()), sleep: opts.sleep ?? makeSleep(initial.id) });
   } finally {
     activeRiotSyncs.delete(initial.id);
+    cancelRequests.delete(initial.id);
   }
 }
 
@@ -44,7 +61,7 @@ async function runLoop(
   initial: RosterPlayer,
   opts: SyncLoopOptions
 ): Promise<{ player: RosterPlayer; rounds: number; completed: boolean; stoppedReason: string | null }> {
-  const sleep = opts.sleep ?? defaultSleep;
+  const sleep = opts.sleep ?? makeSleep(initial.id);
   const maxRounds = opts.maxRounds ?? 60;
   let player = initial;
   let rounds = 0;

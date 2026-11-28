@@ -133,6 +133,7 @@ export function normalizeTeamProfile(raw: any): TeamProfile | null {
       id: typeof p.id === 'string' && p.id ? p.id : createId('plr'),
       displayName: typeof p.displayName === 'string' ? p.displayName : '',
       isStarter: p.isStarter !== false,
+      flexPositions: Array.from(new Set<Role>((Array.isArray(p.flexPositions) ? p.flexPositions : []).filter((r: any) => roleOk(r) && r !== p.position))),
       riotAccount:
         p.riotAccount && typeof p.riotAccount === 'object'
           ? {

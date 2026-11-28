@@ -139,6 +139,7 @@ export function normalizeServerTeamProfile(
         id: typeof p.id === 'string' && p.id ? p.id : createServerId('plr'),
         displayName: typeof p.displayName === 'string' ? p.displayName : '',
         isStarter: p.isStarter !== false,
+        flexPositions: Array.from(new Set<string>((Array.isArray(p.flexPositions) ? p.flexPositions : []).filter((r: any) => roleOk(r) && r !== p.position))),
         riotAccount,
         claimedByMemberId: p.claimedByMemberId ?? null,
         notes: typeof p.notes === 'string' ? p.notes : '',

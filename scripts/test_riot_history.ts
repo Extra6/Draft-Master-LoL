@@ -116,6 +116,25 @@ async function main() {
   assert(res.rounds <= 12, 'El loop está acotado por maxRounds');
 }
 
+// --- Cancelación de una sincronización que espera la ventana de Riot (no hay que esperar 65 s) ---
+{
+  const { syncRiotUntilComplete, requestCancelRiotSync, activeRiotSyncs, waitRiotSyncIdle } = await import('../src/teamPrep/riotSyncLoop');
+  const team = createBlankTeamProfile({ name: 'C', tag: 'C', sideType: 'OWN' });
+  const base = team.roster[1];
+  let calls = 0;
+  const t0 = Date.now();
+  const p = syncRiotUntilComplete(base, {
+    gameName: 'Yo', tagLine: 'LAS', region: 'LA2' as any, rateLimitWaitMs: 60_000,
+    sync: async () => { calls++; throw new Error('429 Límite de Riot alcanzado. Reintentá en 60s'); },
+  }).catch((e) => ({ error: e }));
+  await new Promise((r) => setTimeout(r, 300));
+  assert(activeRiotSyncs.has(base.id), 'Mientras espera la ventana de Riot, la sincronización figura como activa');
+  requestCancelRiotSync(base.id);
+  await waitRiotSyncIdle(base.id, 5000);
+  await p;
+  assert(!activeRiotSyncs.has(base.id) && Date.now() - t0 < 5000 && calls === 1, `Cancelar corta la espera de 60 s al instante (${Date.now() - t0} ms, ${calls} llamada)`);
+}
+
 // --- Auto-sync: cuándo hace falta y espera ante 429 ---
 {
   const { playerNeedsRiotSync } = await import('../src/teamPrep/useAutoRiotSync');

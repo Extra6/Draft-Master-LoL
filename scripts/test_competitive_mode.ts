@@ -795,5 +795,33 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   ok(base > 0.05 && base < 0.95, `Base de primera rotación pro razonable (${base.toFixed(2)})`);
 }
 
+// 13. Roles flex declarados por jugador (Nacho SUPPORT flexea JUNGLE y MID): el motor le considera esos roles
+{
+  const { buildTeamRoleProfiles } = await import('../src/teamPrep/poolIntelligence');
+  const { createBlankTeamProfile } = await import('../src/teamPrep/storage');
+  const mkEntry = (id: string, champ: string, role: Role, tier: any, games: number) => ({
+    id, championId: champ, primaryRole: role, plausibleRoles: [role], tier, isFlex: false, updatedAt: new Date().toISOString(),
+    riotStats: games ? ({ games, wins: Math.round(games * 0.6), losses: games - Math.round(games * 0.6), syncedAt: new Date().toISOString(), lastPlayedAt: new Date().toISOString() } as any) : null,
+  });
+  const team = createBlankTeamProfile({ name: 'F', tag: 'F', sideType: 'OWN' });
+  const sup = team.roster.find((p) => p.position === 'SUPPORT')!;
+  sup.displayName = 'Nacho';
+  sup.pool = [mkEntry('e1', 'Nautilus', 'SUPPORT', 'SIGNATURE', 20), mkEntry('e2', 'Maokai', 'SUPPORT', 'COMFORT', 12), mkEntry('e3', 'Lux', 'SUPPORT', 'COMFORT', 9)] as any;
+  const without = buildTeamRoleProfiles(team, [], Date.now(), { masteryAware: true });
+  const noFlexJg = without.topByRole.JUNGLE.filter((x) => x.playerName === 'Nacho').length;
+  sup.flexPositions = ['JUNGLE', 'MID'];
+  const withFlex = buildTeamRoleProfiles(team, [], Date.now(), { masteryAware: true });
+  const jg = withFlex.topByRole.JUNGLE.filter((x) => x.playerName === 'Nacho');
+  const mid = withFlex.topByRole.MID.filter((x) => x.playerName === 'Nacho');
+  ok(noFlexJg === 0, 'Sin flexPositions, Nacho (SUPPORT) no aporta campeones a JUNGLE');
+  ok(jg.some((x) => x.championId.toLowerCase() === 'maokai' && x.prepDelta > 0), `Con flex JUNGLE, Nacho aporta Maokai (jungla plausible) con valor de prep > 0 (${jg.map((x) => x.championId).join(',')})`);
+  ok(mid.some((x) => x.championId.toLowerCase() === 'lux') && !mid.some((x) => x.championId.toLowerCase() === 'nautilus' && x.prepDelta > 0.5 && false), `Con flex MID, Nacho aporta Lux (${mid.map((x) => x.championId).join(',')})`);
+  const nautSup = withFlex.topByRole.SUPPORT.find((x) => x.championId.toLowerCase() === 'nautilus')!;
+  const maoJg = jg.find((x) => x.championId.toLowerCase() === 'maokai')!;
+  const maoSup = withFlex.topByRole.SUPPORT.find((x) => x.championId.toLowerCase() === 'maokai')!;
+  ok(maoJg.prepDelta < maoSup.prepDelta, `El rol flex descuenta frente a su posición principal (Maokai JG ${maoJg.prepDelta} < SUP ${maoSup.prepDelta})`);
+  ok(Boolean(nautSup), 'La posición principal conserva sus campeones');
+}
+
 console.log(failed ? `\n${failed} prueba(s) fallaron` : '\nTodas las pruebas de Modo Competitivo pasaron');
 process.exit(failed ? 1 : 0);

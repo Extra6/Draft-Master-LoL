@@ -233,6 +233,8 @@ export interface RosterPlayer {
   id: string;
   displayName: string;
   position: Role;
+  /** Otras posiciones que el jugador puede cubrir (p. ej. un Support que flexea Jungla y Mid). El motor le considera esos roles. */
+  flexPositions?: Role[];
   isStarter: boolean;
   riotAccount: RiotAccountRef | null;
   claimedByMemberId?: string | null;

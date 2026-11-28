@@ -524,6 +524,30 @@ export default function RosterView({
                         }
                         className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige focus:outline-none focus:border-lo-gold"
                       />
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1" data-testid={`flex-positions-${player.position}`}>
+                        <span className="text-[9px] font-mono text-lo-silver/70 mr-0.5" title="Otras posiciones que este jugador puede cubrir: el motor le considera esos roles">Flexea:</span>
+                        {ROLES_ORDER.filter((r) => r !== player.position).map((r) => {
+                          const on = (player.flexPositions || []).includes(r);
+                          return (
+                            <button
+                              key={r}
+                              type="button"
+                              title={on ? `${player.displayName || 'El jugador'} flexea ${r} (clic para quitar)` : `Marcar ${r} como rol flex de ${player.displayName || 'este jugador'}`}
+                              onClick={() =>
+                                updatePlayer(player.id, (p) => ({
+                                  ...p,
+                                  flexPositions: on ? (p.flexPositions || []).filter((x) => x !== r) : [...(p.flexPositions || []), r],
+                                }))
+                              }
+                              className={`px-1.5 py-0.5 rounded border text-[9px] font-mono cursor-pointer ${
+                                on ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300' : 'border-white/10 text-lo-silver/50 hover:text-lo-silver'
+                              }`}
+                            >
+                              {r === 'SUPPORT' ? 'SUP' : r.slice(0, 3)}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 min-w-[180px] align-top">
                       <input
