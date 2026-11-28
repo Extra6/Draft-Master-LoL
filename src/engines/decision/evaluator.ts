@@ -1880,6 +1880,48 @@ export interface CompetitiveBanThreat {
  * Combina: (a) salto de sinergia/combo si lo toma el rival con sus picks actuales; (b) ruptura de nuestra
  * composición o counter directo sobre roles propios ya revelados o bajo foco; (c) brecha real de reemplazo.
  */
+/**
+ * Amenaza de un ban sobre los roles propios bajo "Foco rol propio": cuánto castiga el campeón (en esa línea) a lo que
+ * el equipo realmente jugaría ahí (el campeón ya asignado, o las mejores opciones propias abiertas del rol), descontando
+ * que si ya hay una buena respuesta propia el ban vale menos. Es contextual: depende de las opciones y del draft actual.
+ */
+export function focusLaneThreat(
+  ctx: EvalContext,
+  draft: DraftState,
+  side: Side,
+  champId: string,
+  focusRoles: Role[]
+): { threat: number; viable: boolean; role?: Role; vs?: string } {
+  const rival: Side = side === 'BLUE' ? 'RED' : 'BLUE';
+  const rivalOpen = openRolesOf(draft, rival);
+  const targetRoles = focusRoles.filter(r => rivalOpen.includes(r));
+  const tableS = optionTable(ctx, draft, side, true);
+  const mine = filledPicks(draft, side).filter(p => p.championId);
+  let best = { threat: 0, viable: false, role: undefined as Role | undefined, vs: undefined as string | undefined };
+  for (const r of targetRoles) {
+    const tier = getRoleViabilityAssessment(champId, r, []).tier;
+    if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
+    const occupant = mine.find(p => p.role === r && p.isAssigned !== false);
+    const refs = occupant?.championId
+      ? [occupant.championId]
+      : tableS.filter(e => e.role === r).slice(0, 3).map(e => e.id);
+    if (!refs.length) {
+      if (!best.viable) best = { threat: 0, viable: true, role: r, vs: undefined };
+      continue;
+    }
+    const edges = refs.map(ref => laneValueCached(champId, r, ref) - 50);
+    const meanEdge = edges.reduce((a, b) => a + b, 0) / edges.length;
+    const myBestAnswer = Math.max(...refs.map(ref => laneValueCached(ref, r, champId)));
+    const discount = 1 - Math.min(0.6, Math.max(0, (myBestAnswer - 50) / 25));
+    const threat = Math.max(0, meanEdge) * discount;
+    if (!best.viable || threat > best.threat) {
+      const worstRef = refs.reduce((a, b) => (laneValueCached(champId, r, a) >= laneValueCached(champId, r, b) ? a : b));
+      best = { threat, viable: true, role: r, vs: worstRef };
+    }
+  }
+  return best;
+}
+
 export function evaluateCompetitiveBanContext(
   ctx: EvalContext,
   draft: DraftState,
@@ -1995,11 +2037,18 @@ export function evaluateCompetitiveBanContext(
     }
   }
 
-  // (c) Foco rol propio cuando el ban apunta a proteger/habilitar ese carril
-  if (focusRoles && focusRoles.length > 0 && bestRole && focusRoles.includes(bestRole)) {
-    focusBoost += 0.75;
-    if (!reasons.length) {
-      reasons.push(`limita opciones rivales directas en el rol bajo foco (${bestRole})`);
+  // (c) Foco rol propio: el ban se mide contra lo que el equipo jugaría en ese rol; fuera del foco pierde prioridad.
+  if (focusRoles && focusRoles.length > 0) {
+    const f = focusLaneThreat(ctx, draft, side, champId, focusRoles);
+    if (f.viable) {
+      focusBoost += Math.min(4, 0.75 + f.threat * 0.4);
+      if (f.threat >= 1.5 && f.vs) {
+        reasons.unshift(`castiga en ${f.role} a ${championName(f.vs, ctx.roster)} (${Math.round(50 + f.threat)}/100 de ventaja de línea)`);
+      } else if (!reasons.length) {
+        reasons.push(`limita opciones rivales directas en el rol bajo foco (${f.role})`);
+      }
+    } else {
+      focusBoost -= 1.5;
     }
   }
 

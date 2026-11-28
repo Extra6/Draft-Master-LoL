@@ -20,12 +20,27 @@ export interface SyncLoopOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/** Jugadores con una sincronización en curso en ESTA sesión (un 'SYNCING' persistido de una sesión anterior no cuenta). */
+export const activeRiotSyncs = new Set<string>();
+
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const isTransient = (e: unknown) =>
   /\b50[0-4]\b|timeout|timed out|tiempo|network|failed to fetch|fetch failed|FUNCTION_INVOCATION|ECONNRESET|upstream/i.test(String((e as Error)?.message || e));
 const isRateLimit = (e: unknown) => /429|límite|limite|rate/i.test(String((e as Error)?.message || e));
 
 export async function syncRiotUntilComplete(
+  initial: RosterPlayer,
+  opts: SyncLoopOptions
+): Promise<{ player: RosterPlayer; rounds: number; completed: boolean; stoppedReason: string | null }> {
+  activeRiotSyncs.add(initial.id);
+  try {
+    return await runLoop(initial, opts);
+  } finally {
+    activeRiotSyncs.delete(initial.id);
+  }
+}
+
+async function runLoop(
   initial: RosterPlayer,
   opts: SyncLoopOptions
 ): Promise<{ player: RosterPlayer; rounds: number; completed: boolean; stoppedReason: string | null }> {

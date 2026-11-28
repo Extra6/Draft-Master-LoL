@@ -93,6 +93,7 @@ import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/Strateg
 import { DATA_DRAGON_VERSION } from "./engines/interactions/abilityModels";
 import { getActivePatchVersionSync } from "./services/lolService";
 import DecisionCenter from "./components/DecisionCenter";
+import InteractionsPanel from "./components/InteractionsPanel";
 import {
   buildCompetitiveState,
   getSideRoleConstraintMap,
@@ -4746,7 +4747,7 @@ export default function App() {
                     )}
 
                     {/* Competitive Draft Decision Engine */}
-                    {draft && !isDraftComplete && (isPlayerTurn || isBuilderMode || isCompetitiveMode) && (
+                    {draft && !isDraftComplete && isCompetitiveMode && (
                       <DecisionCenter
                         idle={isBuilderMode && !activeSlot}
                         draft={draft}
@@ -4799,6 +4800,13 @@ export default function App() {
                       />
                     )}
 
+
+                    {/* Sandbox: sin Decision Center; solo las interacciones causales del tablero (pocas, a demanda) */}
+                    {draft && !isDraftComplete && !isCompetitiveMode && (
+                      <div className="mb-4">
+                        <InteractionsPanel draft={draft} perspective="BOTH" />
+                      </div>
+                    )}
 
                     <div className="flex flex-col gap-3 mb-6">
                       {/* Lane / Role Filter Row */}

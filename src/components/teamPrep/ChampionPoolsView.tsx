@@ -26,7 +26,7 @@ import { getChampIconUrl, handleChampIconError } from '../../services/lolService
 import { syncRiotPlayer } from '../../services/riotClient';
 import { opggProfileUrl } from '../../teamPrep/opggLinks';
 import { buildSyncKnowledge } from '../../teamPrep/riotLog';
-import { syncRiotUntilComplete } from '../../teamPrep/riotSyncLoop';
+import { syncRiotUntilComplete, activeRiotSyncs } from '../../teamPrep/riotSyncLoop';
 import { parseExternalChampionStats, applyExternalStatsToPlayer } from '../../teamPrep/externalImport';
 import RiotAccountSummary from './RiotAccountSummary';
 import {
@@ -148,8 +148,20 @@ export default function ChampionPoolsView({
           updatedAt: new Date().toISOString(),
           roster: t.roster.map((p) => {
             if (p.id !== selectedPlayer.id) return p;
-            const filtered = p.pool.filter((e) => e.championId !== champ.id);
-            return { ...p, pool: [...filtered, entry] };
+            const prevEntry = p.pool.find((e) => e.championId.toLowerCase() === champ.id.toLowerCase());
+            const filtered = p.pool.filter((e) => e.championId.toLowerCase() !== champ.id.toLowerCase());
+            // Si ya existía (p. ej. venía de Riot), se conservan sus estadísticas y su id; se actualizan tier/roles/notas.
+            const merged: ChampionPoolEntry = prevEntry
+              ? {
+                  ...prevEntry,
+                  tier: tierToUse,
+                  plausibleRoles: Array.from(new Set<Role>([...prevEntry.plausibleRoles, ...roles])),
+                  isFlex: tierToUse === 'FLEX' || new Set([...prevEntry.plausibleRoles, ...roles]).size > 1,
+                  notes: notesToUse || prevEntry.notes,
+                  updatedAt: entry.updatedAt,
+                }
+              : entry;
+            return { ...p, pool: [...filtered, merged] };
           }),
         };
       }),
@@ -195,6 +207,35 @@ export default function ChampionPoolsView({
                   ),
                 }
               : p
+          ),
+        };
+      }),
+    }));
+  };
+
+  const togglePoolEntryRole = (teamId: string, playerId: string, entryId: string, role: Role) => {
+    const nowIso = new Date().toISOString();
+    onUpdateWorkspace((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) => {
+        if (t.id !== teamId) return t;
+        return {
+          ...t,
+          updatedAt: nowIso,
+          roster: t.roster.map((p) =>
+            p.id !== playerId
+              ? p
+              : {
+                  ...p,
+                  pool: p.pool.map((e) => {
+                    if (e.id !== entryId) return e;
+                    const has = e.plausibleRoles.includes(role);
+                    // El rol principal del jugador no se puede quitar: siempre queda al menos un rol.
+                    if (has && (role === e.primaryRole || e.plausibleRoles.length <= 1)) return e;
+                    const next = has ? e.plausibleRoles.filter((r) => r !== role) : [...e.plausibleRoles, role];
+                    return { ...e, plausibleRoles: next, isFlex: e.tier === 'FLEX' || next.length > 1, updatedAt: nowIso };
+                  }),
+                }
           ),
         };
       }),
@@ -257,6 +298,10 @@ export default function ChampionPoolsView({
 
   const handleSyncSelectedPlayer = async (forceRefresh = false) => {
     if (!selectedTeam || !selectedPlayer || syncingPlayerId) return;
+    if (activeRiotSyncs.has(selectedPlayer.id)) {
+      setSyncNoticeByPlayer((prev) => ({ ...prev, [selectedPlayer.id]: 'Ya hay una sincronización en curso para este jugador (automática); se completa sola.' }));
+      return;
+    }
     const acc = selectedPlayer.riotAccount;
     if (!acc || (!acc.puuid && (!acc.gameName || !acc.tagLine))) {
       setSyncNoticeByPlayer((prev) => ({
@@ -887,7 +932,24 @@ export default function ChampionPoolsView({
                               </select>
                             </td>
                             <td className="py-2 px-2 font-mono text-[11px] text-lo-silver">
-                              {entry.plausibleRoles.join(' / ')}
+                              <div className="flex flex-wrap gap-1">
+                                {ROLES_ORDER.map((role) => {
+                                  const on = entry.plausibleRoles.includes(role);
+                                  return (
+                                    <button
+                                      key={role}
+                                      type="button"
+                                      title={on ? `Quitar ${role} de los roles posibles` : `Agregar ${role} como rol flex`}
+                                      onClick={() => togglePoolEntryRole(selectedTeam.id, selectedPlayer.id, entry.id, role)}
+                                      className={`px-1 py-0.5 rounded border text-[9px] cursor-pointer ${
+                                        on ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300' : 'border-white/10 text-lo-silver/50 hover:text-lo-silver'
+                                      }`}
+                                    >
+                                      {role === 'SUPPORT' ? 'SUP' : role.slice(0, 3)}
+                                    </button>
+                                  );
+                                })}
+                              </div>
                             </td>
                             <td className="py-2 px-2 font-mono text-[11px] tabular-nums">
                               {rs ? (

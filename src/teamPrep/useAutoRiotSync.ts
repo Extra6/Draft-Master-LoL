@@ -2,18 +2,21 @@
  * Sincronización automática de Riot: al abrir Team Prep, los jugadores con cuenta vinculada se completan solos
  * (historial por rondas + maestría), sin tener que apretar "Sync". Un jugador a la vez; reintenta tras fallos.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RosterPlayer, TeamPrepWorkspaceState } from './types';
-import { syncRiotUntilComplete } from './riotSyncLoop';
+import { syncRiotUntilComplete, activeRiotSyncs } from './riotSyncLoop';
 import { syncRiotPlayer } from '../services/riotClient';
 
 export const AUTO_SYNC_STALE_MS = 12 * 60 * 60 * 1000;
 const RETRY_AFTER_FAILURE_MS = 5 * 60 * 1000;
+/** Con historial pendiente se reintenta apenas se renueva la ventana de Riot (~2 min), no a los 5 min. */
+const RETRY_WITH_BACKLOG_MS = 75 * 1000;
+const TICK_MS = 20 * 1000;
 
 export function playerNeedsRiotSync(p: RosterPlayer, nowMs: number): boolean {
   const acc = p.riotAccount;
   if (!acc?.puuid || !acc.gameName || !acc.tagLine) return false;
-  if (acc.syncState === 'SYNCING') return false;
+  if (activeRiotSyncs.has(p.id)) return false;
   if (!acc.lastSyncedAt) return true;
   if ((acc.backlogRemaining ?? 0) > 0 || acc.moreHistoryPossible) return true;
   const last = Date.parse(acc.lastSyncedAt);
@@ -27,6 +30,13 @@ export function useAutoRiotSync(
 ) {
   const busy = useRef(false);
   const attempted = useRef(new Map<string, number>());
+  // Reloj liviano: reevalúa periódicamente aunque el workspace no cambie (si no, tras el límite de Riot nada vuelve a disparar el efecto).
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const id = setInterval(() => setTick((n) => n + 1), TICK_MS);
+    return () => clearInterval(id);
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled || busy.current) return;
@@ -37,7 +47,8 @@ export function useAutoRiotSync(
     outer: for (const t of teams) {
       for (const p of t.roster) {
         const lastTry = attempted.current.get(p.id);
-        if (lastTry && now - lastTry < RETRY_AFTER_FAILURE_MS) continue;
+        const pending = (p.riotAccount?.backlogRemaining ?? 0) > 0 || Boolean(p.riotAccount?.moreHistoryPossible);
+        if (lastTry && now - lastTry < (pending ? RETRY_WITH_BACKLOG_MS : RETRY_AFTER_FAILURE_MS)) continue;
         if (playerNeedsRiotSync(p, now)) {
           target = { teamId: t.id, player: p, region: p.riotAccount?.region || t.region };
           break outer;
@@ -83,6 +94,7 @@ export function useAutoRiotSync(
         });
         apply(loop.player, loop.stoppedReason || (loop.completed ? 'Historial completo (sincronización automática).' : undefined));
         if (loop.completed) attempted.current.delete(player.id);
+        else attempted.current.set(player.id, Date.now());
       } catch (e: any) {
         onUpdateWorkspace((prev) => ({
           ...prev,
@@ -103,5 +115,5 @@ export function useAutoRiotSync(
         busy.current = false;
       }
     })();
-  }, [workspace, enabled, onUpdateWorkspace]);
+  }, [workspace, enabled, onUpdateWorkspace, tick]);
 }

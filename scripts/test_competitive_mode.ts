@@ -752,5 +752,31 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   ok(withKalista && !withZiggs, 'Retraso de muerte (Renata W) + baja que reinicia (Kalista E) se deriva por primitivas; sin habilidad de baja-reinicio no aparece');
 }
 
+// 11. "Foco rol propio": cambia de verdad las recomendaciones, tanto en BAN como en PICK
+{
+  const mk = (turnIndex: number, extra: Partial<DraftState> = {}): DraftState => ({
+    bluePicks: emptySlots(),
+    redPicks: emptySlots(),
+    blueBans: [],
+    redBans: [],
+    turnIndex,
+    playerSide: 'BLUE',
+    ...extra,
+  });
+  const top3 = (d: DraftState, role?: Role) =>
+    recommendDecision(d, undefined, {
+      competitiveMode: true,
+      onlyRoles: role ? [role] : undefined,
+      overrides: { maxDepth: 2, rootCandidates: 12, timeLimitMs: 3000 },
+    }).all.slice(0, 5).map((o) => o.championName).join(',');
+  const banDraft = mk(0);
+  const banSets = ROLES.map((r) => top3(banDraft, r));
+  ok(new Set(banSets).size === ROLES.length, `Foco rol propio en BAN: cada rol produce una lista distinta (${new Set(banSets).size}/5)`);
+  ok(banSets.every((x) => x !== top3(banDraft)), 'Foco rol propio en BAN: ninguna lista de foco repite la lista sin foco');
+  const pickDraft = mk(6, { blueBans: ['Zed', 'Yone', 'Aatrox'], redBans: ['Varus', 'Orianna', 'Ahri'] });
+  const pickSets = ROLES.map((r) => top3(pickDraft, r));
+  ok(new Set(pickSets).size === ROLES.length, `Foco rol propio en PICK: cada rol produce una lista distinta (${new Set(pickSets).size}/5)`);
+}
+
 console.log(failed ? `\n${failed} prueba(s) fallaron` : '\nTodas las pruebas de Modo Competitivo pasaron');
 process.exit(failed ? 1 : 0);

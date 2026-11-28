@@ -126,6 +126,7 @@ async function main() {
   assert(playerNeedsRiotSync(pl, NOW + 13 * 3600_000), 'Auto-sync: cuenta vieja (>12 h) se actualiza sola');
   assert(playerNeedsRiotSync({ ...pl, riotAccount: { ...pl.riotAccount, backlogRemaining: 30 } }, NOW), 'Auto-sync: backlog pendiente se completa solo');
   assert(playerNeedsRiotSync({ ...pl, riotAccount: { ...pl.riotAccount, lastSyncedAt: null } }, NOW), 'Auto-sync: cuenta nunca sincronizada se sincroniza');
+  assert(playerNeedsRiotSync({ ...pl, riotAccount: { ...pl.riotAccount, syncState: 'SYNCING', backlogRemaining: 30 } }, NOW), 'Auto-sync: un SYNCING persistido de una sesión anterior no bloquea la reanudación');
   assert(!playerNeedsRiotSync({ ...pl, riotAccount: { gameName: 'Yo', tagLine: 'LAS', region: 'LA2', status: 'REGISTERED' } }, NOW), 'Auto-sync: sin PUUID no intenta');
 
   const waits: number[] = [];

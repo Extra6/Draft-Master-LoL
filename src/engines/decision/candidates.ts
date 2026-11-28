@@ -18,6 +18,7 @@ import {
   OptionEntry,
   contextualFlexValuation,
   evaluateCompetitiveBanContext,
+  focusLaneThreat,
   evaluateTeamFlexCoverage,
   optionTable,
   quickGain,
@@ -114,6 +115,20 @@ export function generateCandidates(
       proTopPriority(14).forEach(id => { if (!taken.has(norm(id))) ids.add(id); });
     }
 
+    // Foco rol propio (ban): el conjunto candidato se arma desde las amenazas reales a ese rol, no desde la tabla global.
+    const focusRoles = opts.onlyRoles?.length ? opts.onlyRoles : undefined;
+    if (opts.competitiveMode && focusRoles && focusRoles.some(r => rolesR.includes(r))) {
+      const scored: { id: string; t: number }[] = [];
+      for (const champ of ctx.roster) {
+        if (taken.has(norm(champ.id))) continue;
+        const f = focusLaneThreat(ctx, draft, side, champ.id, focusRoles);
+        if (f.viable) scored.push({ id: champ.id, t: f.threat });
+      }
+      scored.sort((a, b) => b.t - a.t || orderingPriority(b.id) - orderingPriority(a.id) || a.id.localeCompare(b.id));
+      const keep = new Set(scored.slice(0, 40).map(x => x.id));
+      for (const id of [...ids]) if (!keep.has(id)) ids.delete(id);
+      scored.slice(0, 16).forEach(x => ids.add(x.id));
+    }
     (opts.restrictChampions || []).forEach(id => { if (!taken.has(norm(id))) ids.add(id); });
     const restrict = opts.restrictChampions?.map(norm);
     const rivalBanBoost = (id: string) => {
