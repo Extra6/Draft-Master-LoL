@@ -47,6 +47,7 @@ import {
   TeamPrepWorkspaceState,
   TeamProfile,
 } from '../../teamPrep/types';
+import { regionLabel } from '../../teamPrep/riotRegions';
 
 interface ChampionPoolsViewProps {
   workspace: TeamPrepWorkspaceState;
@@ -701,7 +702,7 @@ export default function ChampionPoolsView({
                   </h3>
                   <div className="text-[11px] font-mono text-lo-silver">
                     {selectedPlayer.riotAccount?.gameName
-                      ? `${selectedPlayer.riotAccount.gameName}#${selectedPlayer.riotAccount.tagLine} (${selectedPlayer.riotAccount.region}) · Estado: ${selectedPlayer.riotAccount.status}`
+                      ? `${selectedPlayer.riotAccount.gameName}#${selectedPlayer.riotAccount.tagLine} (${regionLabel(selectedPlayer.riotAccount.region)}) · Estado: ${selectedPlayer.riotAccount.status}`
                       : 'Cuenta Riot sin vincular'}
                   </div>
                   <RiotAccountSummary account={selectedPlayer.riotAccount} />
@@ -749,7 +750,7 @@ export default function ChampionPoolsView({
                       >
                         {RIOT_REGIONS.map((r) => (
                           <option key={r} value={r}>
-                            {r}
+                            {regionLabel(r)}
                           </option>
                         ))}
                       </select>

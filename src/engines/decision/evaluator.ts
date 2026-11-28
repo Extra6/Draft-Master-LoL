@@ -1913,7 +1913,11 @@ export function focusLaneThreat(
     const meanEdge = edges.reduce((a, b) => a + b, 0) / edges.length;
     const myBestAnswer = Math.max(...refs.map(ref => laneValueCached(ref, r, champId)));
     const discount = 1 - Math.min(0.6, Math.max(0, (myBestAnswer - 50) / 25));
-    const threat = Math.max(0, meanEdge) * discount;
+    // Cuán probable y fuerte es que el rival lo juegue en ESA línea: rol principal pesa más que un flex ocasional,
+    // y la calidad estructural del campeón en el rol (frente a lo que ya necesita el rival) suma amenaza.
+    const roleWeight = getChampionRoleProfile(champId).primaryRole === r ? 1 : 0.5;
+    const quality = Math.max(0, quickGain(draft, rival, champId, r, urgentNeedsOf(draft, rival, ctx.roster)) - 50) * 0.15;
+    const threat = (Math.max(0, meanEdge) * discount + quality) * roleWeight;
     if (!best.viable || threat > best.threat) {
       const worstRef = refs.reduce((a, b) => (laneValueCached(champId, r, a) >= laneValueCached(champId, r, b) ? a : b));
       best = { threat, viable: true, role: r, vs: worstRef };

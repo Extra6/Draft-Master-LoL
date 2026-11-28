@@ -26,6 +26,7 @@ import {
   TeamProfile,
   TeamRole,
 } from '../../teamPrep/types';
+import { regionLabel } from '../../teamPrep/riotRegions';
 
 interface TeamManagementViewProps {
   workspace: TeamPrepWorkspaceState;
@@ -214,7 +215,7 @@ export default function TeamManagementView({
                       </span>
                     </div>
                     <div className="mt-1 flex items-center justify-between text-[10px] text-lo-silver font-mono tabular-nums">
-                      <span>{team.region} · {team.roster.filter((p) => p.displayName.trim()).length}/5 jugadores</span>
+                      <span>{regionLabel(team.region)} · {team.roster.filter((p) => p.displayName.trim()).length}/5 jugadores</span>
                       {(isActiveOwn || isActiveRival) && (
                         <span className="text-lo-gold">Activo</span>
                       )}
@@ -264,7 +265,7 @@ export default function TeamManagementView({
                 >
                   {RIOT_REGIONS.map((r) => (
                     <option key={r} value={r}>
-                      {r}
+                      {regionLabel(r)}
                     </option>
                   ))}
                 </select>
@@ -291,7 +292,7 @@ export default function TeamManagementView({
                       [{selectedTeam.tag}] {selectedTeam.name}
                     </div>
                     <div className="text-[11px] text-lo-silver font-mono">
-                      Tipo: {selectedTeam.sideType === 'OWN' ? 'Equipo Propio' : 'Equipo Rival (Scouting)'} · Región {selectedTeam.region}
+                      Tipo: {selectedTeam.sideType === 'OWN' ? 'Equipo Propio' : 'Equipo Rival (Scouting)'} · Región {regionLabel(selectedTeam.region)}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -381,7 +382,7 @@ export default function TeamManagementView({
                     >
                       {RIOT_REGIONS.map((r) => (
                         <option key={r} value={r}>
-                          {r}
+                          {regionLabel(r)}
                         </option>
                       ))}
                     </select>

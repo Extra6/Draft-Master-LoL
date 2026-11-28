@@ -46,6 +46,7 @@ import type {
   RiotRegion,
 } from '../../teamPrep/types';
 import type { Role } from '../../types';
+import { regionLabel } from '../../teamPrep/riotRegions';
 
 export type AccountModalInitialTab = 'LOGIN' | 'REGISTER' | 'FORGOT' | 'RESET' | 'PROFILE' | 'SECURITY';
 
@@ -898,7 +899,7 @@ export default function AccountModal({
                         >
                           {RIOT_REGIONS.map((r) => (
                             <option key={r} value={r}>
-                              {r}
+                              {regionLabel(r)}
                             </option>
                           ))}
                         </select>

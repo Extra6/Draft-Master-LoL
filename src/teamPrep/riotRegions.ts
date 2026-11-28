@@ -63,6 +63,17 @@ const REGION_ALIASES: Record<string, RiotRegion> = {
   TR: 'TR1',
 };
 
+/** Nombre público de cada servidor (LA1 → LAN, LA2 → LAS...). Los códigos de plataforma de Riot solo se usan internamente. */
+const REGION_DISPLAY: Partial<Record<RiotRegion, string>> = {
+  LA1: 'LAN', LA2: 'LAS', NA1: 'NA', BR1: 'BR', EUW1: 'EUW', EUN1: 'EUNE', TR1: 'TR', JP1: 'JP', OC1: 'OCE',
+  PH2: 'PH', SG2: 'SG', TH2: 'TH', TW2: 'TW', VN2: 'VN',
+};
+export function regionLabel(region: string | null | undefined): string {
+  if (!region) return '';
+  const up = String(region).toUpperCase();
+  return REGION_DISPLAY[up as RiotRegion] ?? up;
+}
+
 export const SUPPORTED_RIOT_REGIONS = Object.keys(REGION_ROUTING_TABLE) as RiotRegion[];
 
 export function normalizeRiotRegion(raw: unknown): RiotRegion | null {

@@ -45,6 +45,7 @@ import {
   TeamPrepWorkspaceState,
   TeamProfile,
 } from '../../teamPrep/types';
+import { regionLabel } from '../../teamPrep/riotRegions';
 
 interface RosterViewProps {
   workspace: TeamPrepWorkspaceState;
@@ -598,7 +599,7 @@ export default function RosterView({
                       >
                         {RIOT_REGIONS.map((r) => (
                           <option key={r} value={r}>
-                            {r}
+                            {regionLabel(r)}
                           </option>
                         ))}
                       </select>
