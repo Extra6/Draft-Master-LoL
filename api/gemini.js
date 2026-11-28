@@ -28673,6 +28673,20 @@ var CURATED = {
     delivery: "POINT_CLICK",
     displacement: { kind: "PUSH", direction: "AWAY_FROM_SOURCE", distance: "MEDIUM" }
   },
+  // Retraso de muerte condicionado a baja (Data Dragon: "delaying their death and potentially saving them if they get a takedown").
+  "renata:W": {
+    name: "Bailout",
+    delivery: "POINT_CLICK",
+    delaysDeath: { savesOnTakedown: true },
+    note: "El aliado sigue luchando durante la ventana; una baja dentro de ella puede salvarlo."
+  },
+  // Rend: daño escalonado por lanzas acumuladas; la baja reinicia el enfriamiento (consejo de maestría del códice).
+  "kalista:E": {
+    name: "Rend",
+    delivery: "SELF",
+    takedownReset: true,
+    note: "Las lanzas se acumulan con ataques; si Rend consigue la baja, el enfriamiento se reinicia."
+  },
   "trundle:E": {
     delivery: "GROUND_AREA",
     zone: { shape: "LINE_WALL", actsAsTerrain: true, durationSeconds: 6 },
@@ -28779,10 +28793,10 @@ function build() {
       }
       const keepFacts = m.facts;
       const hasConfirmedStatus = keepFacts.some((f) => f.validation === "CONFIRMADO_POR_DOS_FUENTES");
-      const hasOnlyManualSpatial = ["displacement", "zone", "ccGuard", "selfDash", "delivery"].some((prop) => cv[prop] !== void 0);
+      const hasOnlyManualSpatial = ["displacement", "zone", "ccGuard", "selfDash", "delivery", "delaysDeath", "takedownReset"].some((prop) => cv[prop] !== void 0);
       const nextLayer = hasConfirmedStatus && !hasOnlyManualSpatial ? "MECANICA_CONFIRMADA" : "INFERENCIA_MECANICA";
       Object.assign(m, { ...cv, layer: nextLayer, name: cv.name ?? m.name, facts: keepFacts });
-      for (const prop of ["displacement", "zone", "ccGuard", "selfDash", "delivery"]) if (cv[prop] !== void 0) m.facts.push({ prop: prop.toUpperCase(), value: JSON.stringify(cv[prop]), source: "ENRIQUECIMIENTO_MANUAL", version: DATA_DRAGON_VERSION, ref: `abilityModels.ts#CURATED[${ck}]`, method: "ANOTACION_POR_HABILIDAD", confidence: "MEDIA", validation: "NO_VERIFICADO" });
+      for (const prop of ["displacement", "zone", "ccGuard", "selfDash", "delivery", "delaysDeath", "takedownReset"]) if (cv[prop] !== void 0) m.facts.push({ prop: prop.toUpperCase(), value: JSON.stringify(cv[prop]), source: "ENRIQUECIMIENTO_MANUAL", version: DATA_DRAGON_VERSION, ref: `abilityModels.ts#CURATED[${ck}]`, method: "ANOTACION_POR_HABILIDAD", confidence: "MEDIA", validation: "NO_VERIFICADO" });
       if (cv.displacement && m.displacement && cv.displacement !== m.displacement) m.displacement = { ...cv.displacement };
     }
     for (const m of models) {

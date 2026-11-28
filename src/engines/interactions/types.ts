@@ -91,6 +91,10 @@ export interface AbilityModel {
   interruptsTarget?: boolean;
   recastable?: boolean;
   hasActivationCondition?: boolean;
+  /** Retrasa la muerte del objetivo aliado; `savesOnTakedown`: si consigue una baja dentro de la ventana, sobrevive. */
+  delaysDeath?: { savesOnTakedown: boolean };
+  /** Obtener una baja con esta habilidad reinicia su enfriamiento (permite encadenar bajas dentro de una ventana corta). */
+  takedownReset?: boolean;
   note?: string;
   /** Procedencia de cada propiedad usada por el modelo */
   facts: ModelFact[];

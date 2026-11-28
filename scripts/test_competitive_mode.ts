@@ -726,8 +726,6 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   );
 }
 
-console.log(failed ? `\n${failed} prueba(s) fallaron` : '\nTodas las pruebas de Modo Competitivo pasaron');
-process.exit(failed ? 1 : 0);
 
 // 9. Lógica general (sin campeones fijos): el ADC se evalúa como dúo con su support y el rescate aliado mitiga la iniciación rival.
 {
@@ -745,3 +743,14 @@ process.exit(failed ? 1 : 0);
     `El valor de línea de un ADC contra dúo rival sin confirmar considera a su support (deltaLane Kalista=${kal?.marginal.deltaLane} vs Ziggs=${zig?.marginal.deltaLane})`,
   );
 }
+
+// 10. Interacción derivada por reglas (no un par fijo): retraso de muerte condicionado a baja + habilidad que reinicia con baja.
+{
+  const { scanBoardInteractions } = await import('../src/engines/interactions/deriver');
+  const withKalista = scanBoardInteractions(['Renata', 'Kalista'], []).relevant.some((i) => i.kind === 'SALVACION_POR_BAJA');
+  const withZiggs = scanBoardInteractions(['Renata', 'Ziggs'], []).relevant.some((i) => i.kind === 'SALVACION_POR_BAJA');
+  ok(withKalista && !withZiggs, 'Retraso de muerte (Renata W) + baja que reinicia (Kalista E) se deriva por primitivas; sin habilidad de baja-reinicio no aparece');
+}
+
+console.log(failed ? `\n${failed} prueba(s) fallaron` : '\nTodas las pruebas de Modo Competitivo pasaron');
+process.exit(failed ? 1 : 0);

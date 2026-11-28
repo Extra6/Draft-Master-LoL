@@ -118,6 +118,18 @@ function allyRules(a: AbilityModel, b: AbilityModel, out: CausalInteraction[], r
       headline: `${nm(a)} no aplica aturdimiento ni convierte la ralentización en control`,
       chain: [], preconditions: [], responses: [] }, reliedR4));
   }
+  // R6: retraso de muerte condicionado a baja + habilidad que asegura/encadena bajas.
+  // El aliado con muerte retrasada puede usar la ventana para conseguir la baja que lo salva; si su habilidad reinicia con la
+  // baja, la ventana permite encadenar más. Es condicional: depende de que la baja sea alcanzable dentro de la ventana.
+  if (a.delaysDeath?.savesOnTakedown && b.takedownReset && a.championId !== b.championId) {
+    const reliedR6 = [...factsOf(a, ['DELAYSDEATH']), ...factsOf(b, ['TAKEDOWNRESET'])];
+    out.push(mk('ALLY', a, b, { tier: 3, kind: 'SALVACION_POR_BAJA', difficulty: 2, importance: 3,
+      headline: `${nm(a)} retrasa la muerte de ${b.championId}; si ${nm(b)} consigue una baja en la ventana, sobrevive y puede encadenar otra`,
+      chain: [`${nm(a)} retrasa la muerte del aliado durante la ventana`, `${nm(b)} puede asegurar una baja (reinicia su enfriamiento)`, 'La baja salva al aliado y habilita seguir peleando'],
+      preconditions: [`${b.championId} debe tener objetivos al alcance durante la ventana`, 'Requiere ejecutar la baja antes de que la ventana termine'],
+      responses: ['Enfocar a otro objetivo y dejar morir tras la ventana', 'Control o corte de daño sobre el aliado antes de que consiga la baja', 'Mantener objetivos fuera de alcance'],
+      executability: { success: 'Depende de que la baja sea alcanzable en la ventana', trajectory: 'No aplica', collision: 'No aplica', immunity: 'Bloqueable', avoidability: 'Evitable' } }, reliedR6));
+  }
   // R5: cadena de controles duros: situacional, nunca sinergia automática
   if (a.hardCc.length && b.hardCc.length && a.key !== 'P' && b.key !== 'P' && !a.zone?.crossingStun && !b.zone?.crossingStun) {
     const reliedR5 = [
