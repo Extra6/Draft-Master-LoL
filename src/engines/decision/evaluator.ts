@@ -382,6 +382,37 @@ export function realizedValue(draft: DraftState, side: Side): RealizedValue {
       continue;
     }
 
+    // Dúo bot con compañero propio confirmado y rivales aún sin confirmar: se valora como DÚO (ADC+Support contra la
+    // distribución conjunta de pares rivales posibles), no como ADC aislado. Un ADC se juega con su support: ignorar
+    // al compañero (propio y rival) sobrevaloraba picks de rango/poke frente a dúos de all-in.
+    if (role === 'ADC' || role === 'SUPPORT') {
+      if (botCounted) continue;
+      const aAdc = A.get('ADC'), aSup = A.get('SUPPORT');
+      if (aAdc && aSup && aAdc.roleConfirmed !== false && aSup.roleConfirmed !== false) {
+        const adcC = unconfirmedEnemyCandidatesAt(draft, side, 'ADC');
+        const supC = unconfirmedEnemyCandidatesAt(draft, side, 'SUPPORT');
+        if (adcC.length && supC.length) {
+          let w = 0, acc = 0;
+          for (const u of adcC) {
+            for (const v of supC) {
+              if (norm(u.championId) === norm(v.championId)) continue;
+              const pw = u.weight * v.weight;
+              acc += pw * laneValueCached(aAdc.championId, 'ADC', u.championId, aSup.championId, v.championId);
+              w += pw;
+            }
+          }
+          if (w > 0) {
+            // La masa de probabilidad que no cae en un par concreto se valora como rival ciego (misma convención que el resto).
+            const blind = calibratedBlindScore(aAdc.championId, 'ADC');
+            const covered = Math.min(1, w);
+            lanes.push((acc / w) * covered + (1 - covered) * blind);
+            botCounted = true;
+            continue;
+          }
+        }
+      }
+    }
+
     // Rival con picks sin confirmar que pueden caer en este carril (asignación probabilística acotada)
     const unconf = unconfirmedEnemyCandidatesAt(draft, side, role);
     if (unconf.length > 0) {

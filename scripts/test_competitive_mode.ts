@@ -9,6 +9,7 @@
  */
 
 import { DraftSlot, DraftState, Role } from '../src/types';
+import { getChampionCapabilities } from '../src/utils/championCapabilities';
 import {
   buildCompetitiveState,
   compareCandidates,
@@ -714,11 +715,33 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
     forcedTurn: { side: 'BLUE', type: 'PICK' },
     overrides: { maxDepth: 2, evalBudget: 500, nodeBudget: 25000 },
   });
+  // Criterio por capacidades (no por un campeón concreto): contra un rival de daño físico el cribado amplio debe
+  // dejar disponibles opciones de resistencia/frontline en JUNGLE, y el pool no puede reducirse a la shortlist estática.
+  const tankOptions = scanRep.all.filter(
+    (o) => o.action.kind === 'PICK' && getChampionCapabilities(String(o.action.championId)).utility.inflatedResistancesTank,
+  );
   ok(
-    scanRep.all.some((o) => o.action.championId === 'Rammus'),
-    `Cribado amplio en Modo Competitivo incluye counterpicks situacionales de los 173 campeones (Rammus detectado en pool de JUNGLE contra full AD)`,
+    tankOptions.length > 0 && scanRep.all.length >= 16,
+    `Cribado amplio en Modo Competitivo conserva opciones de frontline/resistencia en JUNGLE contra rival de daño físico (${tankOptions.map((o) => o.championName).slice(0, 4).join(', ') || 'ninguna'}; pool=${scanRep.all.length})`,
   );
 }
 
 console.log(failed ? `\n${failed} prueba(s) fallaron` : '\nTodas las pruebas de Modo Competitivo pasaron');
 process.exit(failed ? 1 : 0);
+
+// 9. Lógica general (sin campeones fijos): el ADC se evalúa como dúo con su support y el rescate aliado mitiga la iniciación rival.
+{
+  const sup = emptySlots();
+  sup[4] = makeSlot('Renata', 'SUPPORT', true, 6);
+  const red = emptySlots();
+  red[3] = makeSlot('Samira', 'ADC', false, 7, ['ADC']);
+  red[4] = makeSlot('Nautilus', 'SUPPORT', false, 8, ['SUPPORT']);
+  const d: DraftState = { bluePicks: sup, redPicks: red, blueBans: ['Zed', 'Yone', 'Aatrox'], redBans: ['Varus', 'Orianna', 'Ahri'], turnIndex: 9, playerSide: 'BLUE' };
+  const c = compareCandidates(d, ['Kalista', 'Ziggs'], undefined, { preset: 'RAPIDO', competitiveMode: true, onlyRoles: ['ADC'] });
+  const kal = c.compared.find((x) => x.championName === 'Kalista');
+  const zig = c.compared.find((x) => x.championName === 'Ziggs');
+  ok(
+    Boolean(kal && zig && kal.marginal.deltaLane - zig.marginal.deltaLane > 0),
+    `El valor de línea de un ADC contra dúo rival sin confirmar considera a su support (deltaLane Kalista=${kal?.marginal.deltaLane} vs Ziggs=${zig?.marginal.deltaLane})`,
+  );
+}

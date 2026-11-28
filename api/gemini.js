@@ -29094,6 +29094,13 @@ function evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledger) 
   const enemyCommittedSplitPushers = findCommittedSplitPushers(enemySquad, allySquad);
   const enemySquishies = enemySquad.filter((b) => b.cap.utility.lowMobilitySquishy || !b.cap.isMelee && !b.cap.utility.inflatedResistancesTank);
   const primaryEnemyCarry = enemySquishies[0] || enemySquad[0];
+  const targetRescuers = enemySquad.filter((b) => b.championId !== primaryEnemyCarry.championId && b.cap.defensive.hasAllyRescue).length;
+  const initiatorCount = Math.max(
+    1,
+    allySquad.filter((p) => p.cap.crowdControl.hasHook || p.cap.isMelee && p.cap.mobility.dashIntensity === "HIGH").length
+  );
+  const rescueMitigation = Math.min(0.75, targetRescuers / initiatorCount);
+  const mitigateInitiation = (shift) => Math.round(shift * (1 - rescueMitigation) * 100) / 100;
   const allySquishies = allySquad.filter((a) => a.cap.utility.lowMobilitySquishy || !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank);
   const primaryAllyCarry = allySquishies[0] || allySquad[0];
   for (const a of allySquad) {
@@ -29198,7 +29205,7 @@ function evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledger) 
             counterplay: { available: true, mechanics: ["Maintain deep defensive tether spacing and ward flank choke points"] },
             immediateConsequence: `Allied initiation (${a.championId}) commands unobstructed forward gap-close onto ${primaryEnemyCarry.championId}`,
             strategicConsequence: `Allied forward initiation reliably dictates 5v5 fight starts against enemy formations`,
-            netShift: 3.5
+            netShift: mitigateInitiation(3.5)
           });
         }
       }
@@ -29411,7 +29418,7 @@ function evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledger) 
           counterplay: { available: true, mechanics: ["Carries must remain behind minions and avoid unwarded river brushes"] },
           immediateConsequence: `Allied projectile hook (${a.championId}) creates continuous pick threat onto ${primaryEnemyCarry.championId}`,
           strategicConsequence: `Allied projectile hooks command lethal pick threats into enemy river corridors`,
-          netShift: 3.5
+          netShift: mitigateInitiation(3.5)
         });
       }
     }

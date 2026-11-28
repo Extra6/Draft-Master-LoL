@@ -644,6 +644,17 @@ export function evaluateDirectionalCompositionAdvantage(
   const enemySquishies = enemySquad.filter(b => b.cap.utility.lowMobilitySquishy || (!b.cap.isMelee && !b.cap.utility.inflatedResistancesTank));
   const primaryEnemyCarry = enemySquishies[0] || enemySquad[0];
 
+  // Cobertura de rescate del defensor: una herramienta de rescate de aliado (hasAllyRescue) en un compañero distinto del
+  // objetivo cancela parte de la amenaza de iniciación/pick sobre ese objetivo. Cada rescate cubre una iniciación
+  // (proporción rescates / iniciadores), con tope < 1 porque el rescate es una habilidad con enfriamiento y puede evitarse.
+  const targetRescuers = enemySquad.filter(b => b.championId !== primaryEnemyCarry.championId && b.cap.defensive.hasAllyRescue).length;
+  const initiatorCount = Math.max(
+    1,
+    allySquad.filter(p => p.cap.crowdControl.hasHook || (p.cap.isMelee && p.cap.mobility.dashIntensity === 'HIGH')).length
+  );
+  const rescueMitigation = Math.min(0.75, targetRescuers / initiatorCount);
+  const mitigateInitiation = (shift: number): number => Math.round(shift * (1 - rescueMitigation) * 100) / 100;
+
   const allySquishies = allySquad.filter(a => a.cap.utility.lowMobilitySquishy || (!a.cap.isMelee && !a.cap.utility.inflatedResistancesTank));
   const primaryAllyCarry = allySquishies[0] || allySquad[0];
 
@@ -798,7 +809,7 @@ export function evaluateDirectionalCompositionAdvantage(
             counterplay: { available: true, mechanics: ['Maintain deep defensive tether spacing and ward flank choke points'] },
             immediateConsequence: `Allied initiation (${a.championId}) commands unobstructed forward gap-close onto ${primaryEnemyCarry.championId}`,
             strategicConsequence: `Allied forward initiation reliably dictates 5v5 fight starts against enemy formations`,
-            netShift: 3.5
+            netShift: mitigateInitiation(3.5)
           });
         }
       }
@@ -1025,7 +1036,7 @@ export function evaluateDirectionalCompositionAdvantage(
           counterplay: { available: true, mechanics: ['Carries must remain behind minions and avoid unwarded river brushes'] },
           immediateConsequence: `Allied projectile hook (${a.championId}) creates continuous pick threat onto ${primaryEnemyCarry.championId}`,
           strategicConsequence: `Allied projectile hooks command lethal pick threats into enemy river corridors`,
-          netShift: 3.5
+          netShift: mitigateInitiation(3.5)
         });
       }
     }
