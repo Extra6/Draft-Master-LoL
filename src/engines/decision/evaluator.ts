@@ -291,7 +291,7 @@ export function unconfirmedEnemyCandidatesAt(
 /** Ajuste acotado (±1.5) de seguridad a ciegas por evidencia pro: lo que los equipos se animan a elegir en la primera rotación. */
 function proBlindSafetyShift(champId: string): number {
   const c = proChampion(champId);
-  if (!c || c.n < 60 || c.firstRotationShare === null) return 0;
+  if (!c || c.effectiveGames < 15 || c.firstRotationShare === null) return 0;
   return Math.max(-1.5, Math.min(1.5, (c.firstRotationShare - proFirstRotationBaseline()) * 6));
 }
 
@@ -358,11 +358,11 @@ function proCompositionShift(ally: TeamCompositionParticipant[], enemy: TeamComp
   }
   const pairShift = pairEdges.reduce((a, b) => a + b, 0) * 15;
   const meanEdge = (team: TeamCompositionParticipant[]) => {
-    const xs = team.filter(p => p.roleConfirmed !== false).map(p => proChampion(p.championId)).filter(c => c && c.n >= 80).map(c => c!.winRate - 0.5);
+    const xs = team.filter(p => p.roleConfirmed !== false).map(p => proChampion(p.championId)).filter(c => c && c.effectiveGames >= 20).map(c => c!.winRate - 0.5);
     return xs.length >= 2 ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
   };
   const a = meanEdge(ally), e = meanEdge(enemy);
-  const wrShift = a !== null && e !== null ? (a - e) * 25 : 0;
+  const wrShift = a !== null && e !== null ? (a - e) * 12 : 0; // winrate pro: señal débil y ruidosa, por eso pesa poco
   return Math.max(-2, Math.min(2, pairShift + wrShift));
 }
 

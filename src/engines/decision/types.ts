@@ -226,7 +226,7 @@ export interface CandidateOutcome {
   /** Evidencia competitiva real (partidas profesionales) del campeón, si existe con muestra suficiente. */
   /** Solo bans: bonus (≤0.15) por presencia competitiva real, ya incluido en searchValue. */
   priorBonus?: number;
-  proData?: { n: number; presence: number; pickRate: number; banRate: number; winRate: number; earlyBanShare: number | null; source: string };
+  proData?: { n: number; effectiveGames?: number; presence: number; pickRate: number; banRate: number; winRate: number; earlyBanShare: number | null; source: string };
   /** Prioridad estructural 0-100 (criterio de diseño, no estadística de meta). Usada solo para desempatar/orientar. */
   structuralPriority?: number;
   principalVariation: { action: DecisionAction; championName: string }[];

@@ -566,7 +566,7 @@ function explain(
       : `Línea ${a.role}: sin rival confirmado en ese rol; se usa seguridad de pick ciego (${c.laneValue}), no un matchup.`);
     if (oppPick) {
       const pm = proLaneMatchup(a.role!, a.championId, oppPick.championId!);
-      if (pm) evidence.push(`Evidencia pro del matchup ${name} vs ${championName(oppPick.championId!, roster)} en ${a.role}: ${pm.n} partidas, winrate ${(pm.rawWinRate * 100).toFixed(0)}% (contraído ${(pm.winRate * 100).toFixed(1)}%); aporta como máximo ±2 al valor de línea. Es juego profesional, no tu rival concreto.`);
+      if (pm) evidence.push(`Evidencia pro del matchup ${name} vs ${championName(oppPick.championId!, roster)} en ${a.role}: ${pm.n.toFixed(1)} partidas efectivas (ponderadas por recencia), winrate ${(pm.rawWinRate * 100).toFixed(0)}% (contraído ${(pm.winRate * 100).toFixed(1)}%); aporta como máximo ±2 al valor de línea. Es juego profesional, no tu rival concreto.`);
     }
     evidence.push(`Composición ${c.compositionValue} (Δ ${m.deltaComp >= 0 ? '+' : ''}${fmt(m.deltaComp)}), línea Δ ${m.deltaLane >= 0 ? '+' : ''}${fmt(m.deltaLane)}, global ${c.overallValue}.`);
     evidence.push(m.remainingNeeds.length || m.resolvedNeeds.length
@@ -1186,7 +1186,7 @@ function buildOutcomes(
     if (o.action.kind === 'BAN') o.structuralPriority = structuralPriority(o.action.championId);
     const pc = proChampion(o.action.championId);
     if (pc && pc.reliable) {
-      o.proData = { n: pc.n, presence: pc.presence, pickRate: pc.pickRate, banRate: pc.banRate, winRate: pc.winRate, earlyBanShare: pc.earlyBanShare, source: PRO_SOURCE.label };
+      o.proData = { n: pc.n, effectiveGames: pc.effectiveGames, presence: pc.presence, pickRate: pc.pickRate, banRate: pc.banRate, winRate: pc.winRate, earlyBanShare: pc.earlyBanShare, source: PRO_SOURCE.label };
     }
     o.lossRiskIfWaiting = Math.round((o === best ? riskFromSecond(o.action.championId) : riskFromBest(o.action.championId)) * 100) / 100;
   });

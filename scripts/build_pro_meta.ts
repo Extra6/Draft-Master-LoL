@@ -12,7 +12,10 @@ import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
 
 const DIR = path.resolve('data/oracleselixir');
 const OUT = path.resolve('src/data/proMeta.json');
-const YEAR_WEIGHT: Record<string, number> = { '2024': 0.4, '2025': 0.7, '2026': 1.0 };
+// Recencia: peso exponencial continuo por antigüedad respecto de la partida más reciente (vida media en días).
+// Con 120 días: una partida de hace 1 año pesa ~0.12 y una de 2024 (≥2 años) ~0.01, es decir casi nada.
+const HALF_LIFE_DAYS = 120;
+const dayNum = (d: string) => Math.floor(Date.parse(d + 'T00:00:00Z') / 86400000);
 const ROLE_MAP: Record<string, string> = { top: 'TOP', jng: 'JUNGLE', mid: 'MID', bot: 'ADC', sup: 'SUPPORT' };
 const ALIASES: Record<string, string> = { wukong: 'monkeyking', 'nunu&willump': 'nunu', renataglasc: 'renata' };
 
@@ -89,16 +92,16 @@ async function readAll(): Promise<Map<string, Game>> {
   return games;
 }
 
-type Cnt = { n: number; w: number; nw: number }; // n = partidas, w = victorias, nw = peso por recencia
+type Cnt = { n: number; w: number; raw: number }; // n = partidas efectivas (ponderadas), w = victorias ponderadas, raw = partidas reales
 const bump = (m: Map<string, Cnt>, k: string, win: number, wt: number) => {
-  const e = m.get(k) || { n: 0, w: 0, nw: 0 };
-  e.n++; e.w += win; e.nw += wt;
+  const e = m.get(k) || { n: 0, w: 0, raw: 0 };
+  e.n += wt; e.w += win * wt; e.raw++;
   m.set(k, e);
 };
 
 async function main() {
   const games = await readAll();
-  const champ = new Map<string, { n: number; w: number; nw: number; bans: number; nwBans: number; roles: Record<string, number>; slotSum: number; slotN: number; firstRot: number; firstRotN: number; ban13: number; ban45: number; blue: number; blueN: number }>();
+  const champ = new Map<string, { n: number; w: number; ww: number; nw: number; bans: number; nwBans: number; roles: Record<string, number>; slotSum: number; slotN: number; firstRot: number; firstRotN: number; ban13: number; ban45: number; blue: number; blueN: number }>();
   const pair = { botDuo: new Map<string, Cnt>(), jngMid: new Map<string, Cnt>(), topJng: new Map<string, Cnt>(), jngSup: new Map<string, Cnt>() };
   const lane = new Map<string, Cnt>();
   const supGivenAdc = new Map<string, Map<string, number>>();
@@ -112,16 +115,19 @@ async function main() {
 
   const getC = (id: string) => {
     let e = champ.get(id);
-    if (!e) { e = { n: 0, w: 0, nw: 0, bans: 0, nwBans: 0, roles: {}, slotSum: 0, slotN: 0, firstRot: 0, firstRotN: 0, ban13: 0, ban45: 0, blue: 0, blueN: 0 }; champ.set(id, e); }
+    if (!e) { e = { n: 0, w: 0, ww: 0, nw: 0, bans: 0, nwBans: 0, roles: {}, slotSum: 0, slotN: 0, firstRot: 0, firstRotN: 0, ban13: 0, ban45: 0, blue: 0, blueN: 0 }; champ.set(id, e); }
     return e;
   };
+
+  let refDay = 0;
+  for (const g of games.values()) if (g.date) refDay = Math.max(refDay, dayNum(g.date));
 
   for (const g of games.values()) {
     const b = g.sides.Blue, r = g.sides.Red;
     if (!b || !r) continue;
     if (Object.keys(b.players).length < 5 || Object.keys(r.players).length < 5) continue;
     if (b.result === r.result) continue; // sin resultado válido
-    const wt = YEAR_WEIGHT[g.year] ?? 0.4;
+    const wt = g.date ? Math.pow(0.5, Math.max(0, refDay - dayNum(g.date)) / HALF_LIFE_DAYS) : 0.01;
     total++;
     totalW += wt;
     if (g.date) { if (g.date < minDate) minDate = g.date; if (g.date > maxDate) maxDate = g.date; }
@@ -138,13 +144,13 @@ async function main() {
         const id = ids[role];
         if (!id) continue;
         const e = getC(id);
-        e.n++; e.w += win; e.nw += wt;
-        e.roles[role] = (e.roles[role] || 0) + 1;
-        e.blueN++; if (sName === 'Blue') e.blue++;
+        e.n++; e.w += win; e.ww += win * wt; e.nw += wt;
+        e.roles[role] = (e.roles[role] || 0) + wt;
+        e.blueN += wt; if (sName === 'Blue') e.blue += wt;
         const slot = s.picks.findIndex(p => p === s.players[role]);
         if (slot >= 0) {
-          e.slotSum += slot + 1; e.slotN++;
-          e.firstRotN++; if (slot < 3) e.firstRot++;
+          e.slotSum += (slot + 1) * wt; e.slotN += wt;
+          e.firstRotN += wt; if (slot < 3) e.firstRot += wt;
         }
       }
       s.bans.forEach((bn, i) => {
@@ -152,7 +158,7 @@ async function main() {
         if (!id) return;
         const e = getC(id);
         e.bans++; e.nwBans += wt;
-        if (i < 3) e.ban13++; else e.ban45++;
+        if (i < 3) e.ban13 += wt; else e.ban45 += wt;
       });
       const pk = (a: string, b2: string) => `${ids[a]}|${ids[b2]}`;
       if (ids.ADC && ids.SUPPORT) {
@@ -178,20 +184,21 @@ async function main() {
   const champions: Record<string, unknown> = {};
   for (const [id, e] of [...champ.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     const roles: Record<string, number> = {};
-    for (const [role, k] of Object.entries(e.roles)) roles[role] = k;
+    for (const [role, k] of Object.entries(e.roles)) roles[role] = r4(k);
     champions[id] = {
-      n: e.n, w: e.w, bans: e.bans,
+      n: e.n, w: e.w, ww: r4(e.ww), bans: e.bans,
       roles,
       slot: e.slotN ? r4(e.slotSum / e.slotN) : null,
       firstRot: e.firstRotN ? r4(e.firstRot / e.firstRotN) : null,
-      ban13: e.ban13, ban45: e.ban45,
+      ban13: r4(e.ban13), ban45: r4(e.ban45),
       nw: r4(e.nw), nwBans: r4(e.nwBans),
       blue: e.blueN ? r4(e.blue / e.blueN) : null,
     };
   }
   const compact = (m: Map<string, Cnt>, min: number) => {
     const out: Record<string, [number, number]> = {};
-    for (const [k, v] of [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))) if (v.n >= min) out[k] = [v.n, v.w];
+    // [partidas efectivas ponderadas por recencia, victorias efectivas]; el umbral se aplica a la muestra efectiva.
+    for (const [k, v] of [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))) if (v.n >= min) out[k] = [r4(v.n), r4(v.w)];
     return out;
   };
   const supDist: Record<string, Record<string, number>> = {};
@@ -207,19 +214,19 @@ async function main() {
       games: total,
       weightedGames: r4(totalW),
       blueWinRate: r4(blueWins / total),
-      years: Object.keys(YEAR_WEIGHT),
-      yearWeights: YEAR_WEIGHT,
+      years: ['2024', '2025', '2026'],
+      recency: { halfLifeDays: HALF_LIFE_DAYS, refDate: new Date(refDay * 86400000).toISOString().slice(0, 10) },
       dateRange: [minDate === '9999' ? null : minDate, maxDate === '0000' ? null : maxDate],
       leagues: Object.fromEntries([...leagues.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15)),
       patches: patches.size,
-      note: 'Agregados: n=partidas, w=victorias, nw=n ponderado por recencia. Ninguna estadística individual de jugadores.',
+      note: 'Agregados: n=partidas, w=victorias, nw/ww/pares/lane = partidas y victorias ponderadas por recencia (decaimiento exponencial, vida media 120 días); n/bans = partidas reales. Ninguna estadística individual de jugadores.',
     },
     champions,
-    botDuo: compact(pair.botDuo, 6),
-    jngMid: compact(pair.jngMid, 8),
-    topJng: compact(pair.topJng, 8),
-    jngSup: compact(pair.jngSup, 8),
-    lane: compact(lane, 6),
+    botDuo: compact(pair.botDuo, 1.5),
+    jngMid: compact(pair.jngMid, 2),
+    topJng: compact(pair.topJng, 2),
+    jngSup: compact(pair.jngSup, 2),
+    lane: compact(lane, 1.5),
     supGivenAdc: supDist,
   };
   fs.mkdirSync(path.dirname(OUT), { recursive: true });

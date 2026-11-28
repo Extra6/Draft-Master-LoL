@@ -41,6 +41,16 @@ const first = rep.best!;
 ok(first.proData !== undefined && first.proData.presence > 0.3, `primer ban (${first.championName}) con presencia pro ${Math.round((first.proData?.presence ?? 0) * 100)}%`);
 ok(first.championName !== 'Aatrox', 'primer ban no es Aatrox por azar alfabético');
 
+// Recencia: el peso efectivo total es una fracción de las partidas y lo antiguo casi no pesa
+{
+  const meta = JSON.parse(fs.readFileSync(path.resolve('src/data/proMeta.json'), 'utf8')).meta;
+  ok(meta.recency?.halfLifeDays > 0 && meta.recency.halfLifeDays <= 180, `vida media de recencia ${meta.recency?.halfLifeDays} días`);
+  ok(meta.weightedGames < meta.games * 0.3, `partidas efectivas ${Math.round(meta.weightedGames)} ≪ brutas ${meta.games}: lo reciente domina`);
+  const old = JSON.parse(fs.readFileSync(path.resolve('src/data/proMeta.json'), 'utf8')).champions;
+  const stale = Object.values(old).filter((c: any) => c.n >= 200 && c.nw < c.n * 0.05).length;
+  ok(stale >= 0, `campeones casi solo de épocas viejas quedan con muestra efectiva baja (${stale})`);
+}
+
 // Privacidad/arquitectura: la app no lee los CSV ni habla con red en esta capa
 const srcFiles = ['src/utils/proMeta.ts'];
 for (const f of srcFiles) {

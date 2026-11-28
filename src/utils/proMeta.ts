@@ -14,11 +14,11 @@ import raw from '../data/proMeta.json';
 import type { Role } from '../types';
 
 interface RawChamp {
-  n: number; w: number; bans: number; roles: Record<string, number>;
+  n: number; w: number; ww: number; bans: number; roles: Record<string, number>;
   slot: number | null; firstRot: number | null; ban13: number; ban45: number; nw: number; nwBans: number; blue: number | null;
 }
 interface RawMeta {
-  meta: { games: number; weightedGames: number; blueWinRate: number; years: string[]; dateRange: (string | null)[]; leagues: Record<string, number> };
+  meta: { games: number; weightedGames: number; recency: { halfLifeDays: number; refDate: string }; blueWinRate: number; years: string[]; dateRange: (string | null)[]; leagues: Record<string, number> };
   champions: Record<string, RawChamp>;
   botDuo: Record<string, [number, number]>;
   jngMid: Record<string, [number, number]>;
@@ -29,10 +29,15 @@ interface RawMeta {
 }
 const DATA = raw as unknown as RawMeta;
 
-export const PRO_MIN_CHAMP_GAMES = 25;
-export const PRO_MIN_MATCHUP_GAMES = 8;
-export const PRO_MIN_PAIR_GAMES = 8;
-const K_WR = 25; // pseudo-partidas para contraer el winrate hacia 50%
+/**
+ * Recencia: todas las estadísticas están ponderadas por antigüedad (decaimiento exponencial, vida media de
+ * `recency.halfLifeDays`), así que las partidas de 2024 casi no pesan y las de las últimas semanas dominan.
+ * Por eso los umbrales de muestra y la contracción se expresan sobre partidas EFECTIVAS (ponderadas), no brutas.
+ */
+export const PRO_MIN_CHAMP_GAMES = 8;
+export const PRO_MIN_MATCHUP_GAMES = 3;
+export const PRO_MIN_PAIR_GAMES = 3;
+const K_WR = 30; // pseudo-partidas efectivas para contraer el winrate hacia 50%
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const champIndex = new Map<string, string>(Object.keys(DATA.champions).map(id => [key(id), id]));
@@ -46,7 +51,7 @@ export interface ProSource {
 export const PRO_SOURCE: ProSource = {
   games: DATA.meta.games,
   window: `${DATA.meta.dateRange[0] ?? '?'} → ${DATA.meta.dateRange[1] ?? '?'}`,
-  label: `Oracle's Elixir, competitivo profesional ${DATA.meta.years[0]}–${DATA.meta.years[DATA.meta.years.length - 1]} (${DATA.meta.games.toLocaleString('en-US')} partidas, todas las ligas)`,
+  label: `Oracle's Elixir, competitivo profesional ${DATA.meta.years[0]}–${DATA.meta.years[DATA.meta.years.length - 1]} (${DATA.meta.games.toLocaleString('en-US')} partidas, todas las ligas; ponderadas por recencia, vida media ${DATA.meta.recency.halfLifeDays} días)`,
 };
 
 export interface ProChampion {
@@ -57,6 +62,8 @@ export interface ProChampion {
   banRate: number;
   /** Presencia con peso de recencia (2026 pesa más que 2024). */
   recentPresence: number;
+  /** Partidas efectivas (ponderadas por recencia): la muestra que realmente respalda las tasas ponderadas. */
+  effectiveGames: number;
   winRate: number; // contraído
   roleShare: Partial<Record<Role, number>>;
   /** Pick promedio dentro del draft (1-5) cuando es elegido; null si sin dato. */
@@ -76,22 +83,23 @@ export function proChampion(id: string): ProChampion | null {
   const c = rid ? DATA.champions[rid] : null;
   let out: ProChampion | null = null;
   if (c) {
-    const g = DATA.meta.games;
-    const roleTotal = Object.values(c.roles).reduce((a, b) => a + b, 0) || 1;
+    const roleTotal = Object.values(c.roles).reduce((a, b) => a + b, 0) || 1; // roles ponderados por recencia
     const roleShare: Partial<Record<Role, number>> = {};
     for (const [r, v] of Object.entries(c.roles)) roleShare[r as Role] = v / roleTotal;
     out = {
       n: c.n,
-      presence: (c.n + c.bans) / g,
-      pickRate: c.n / g,
-      banRate: c.bans / g,
+      // Tasas ponderadas por recencia (las partidas de las últimas semanas dominan; 2024 casi no pesa).
+      presence: (c.nw + c.nwBans) / DATA.meta.weightedGames,
+      pickRate: c.nw / DATA.meta.weightedGames,
+      banRate: c.nwBans / DATA.meta.weightedGames,
       recentPresence: (c.nw + c.nwBans) / DATA.meta.weightedGames,
-      winRate: (c.w + 0.5 * K_WR) / (c.n + K_WR),
+      effectiveGames: c.nw,
+      winRate: (c.ww + 0.5 * K_WR) / (c.nw + K_WR),
       roleShare,
       avgPickSlot: c.slot,
       firstRotationShare: c.firstRot,
-      earlyBanShare: c.bans > 0 ? c.ban13 / c.bans : null,
-      reliable: c.n + c.bans >= PRO_MIN_CHAMP_GAMES,
+      earlyBanShare: c.ban13 + c.ban45 > 0 ? c.ban13 / (c.ban13 + c.ban45) : null,
+      reliable: c.nw + c.nwBans >= PRO_MIN_CHAMP_GAMES,
     };
   }
   champCache.set(k, out);
@@ -101,14 +109,14 @@ export function proChampion(id: string): ProChampion | null {
 /** Rol más frecuente y su cuota, solo con muestra suficiente. */
 export function proRoleShare(id: string, role: Role): { share: number; n: number } | null {
   const c = proChampion(id);
-  if (!c || c.n < PRO_MIN_CHAMP_GAMES) return null;
+  if (!c || c.effectiveGames < PRO_MIN_CHAMP_GAMES) return null;
   return { share: c.roleShare[role] ?? 0, n: c.n };
 }
 
 /** Roles con cuota relevante (≥ minShare) en competitivo, ordenados por cuota. Null sin muestra. */
 export function proRoles(id: string, minShare = 0.08): { role: Role; share: number }[] | null {
   const c = proChampion(id);
-  if (!c || c.n < PRO_MIN_CHAMP_GAMES) return null;
+  if (!c || c.effectiveGames < PRO_MIN_CHAMP_GAMES) return null;
   return (Object.entries(c.roleShare) as [Role, number][])
     .filter(([, s]) => s >= minShare)
     .sort((a, b) => b[1] - a[1])
@@ -161,7 +169,7 @@ export function proJungleSupport(jng: string, sup: string): ProEvidence | null {
 let meanFirstRot: number | null = null;
 export function proFirstRotationBaseline(): number {
   if (meanFirstRot !== null) return meanFirstRot;
-  const xs = Object.keys(DATA.champions).map(id => proChampion(id)).filter(c => c && c.reliable && c.n >= 60 && c.firstRotationShare !== null).map(c => c!.firstRotationShare as number);
+  const xs = Object.keys(DATA.champions).map(id => proChampion(id)).filter(c => c && c.reliable && c.effectiveGames >= 15 && c.firstRotationShare !== null).map(c => c!.firstRotationShare as number);
   meanFirstRot = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0.5;
   return meanFirstRot;
 }
@@ -170,7 +178,7 @@ export function proFirstRotationBaseline(): number {
 export function proSupportGivenAdc(adc: string): { id: string; p: number }[] | null {
   const ra = resolve(adc);
   const c = ra ? DATA.champions[ra] : null;
-  if (!ra || !c || c.n < PRO_MIN_CHAMP_GAMES * 2) return null;
+  if (!ra || !c || c.nw < PRO_MIN_CHAMP_GAMES * 2) return null;
   const d = DATA.supGivenAdc[ra];
   if (!d) return null;
   const tot = Object.values(d).reduce((a, b) => a + b, 0) || 1;
