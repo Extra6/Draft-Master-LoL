@@ -10,7 +10,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { ClipboardList, Lock, Play, Plus, Save, Trash2 } from 'lucide-react';
+import { Check, ClipboardList, Copy, Lock, Play, Plus, Save, Trash2 } from 'lucide-react';
 import { Champion, DraftState, Side } from '../../types';
 import { getChampIconUrl, handleChampIconError } from '../../services/lolService';
 import { getFearlessLockedChampions } from '../../teamPrep/sandboxBridge';
@@ -69,6 +69,7 @@ export default function DraftPrepView({
   );
   const [banSearch, setBanSearch] = useState('');
   const [banTarget, setBanTarget] = useState<'BLUE' | 'RED' | 'TARGET'>('RED');
+  const [copiedSeries, setCopiedSeries] = useState(false);
 
   const activeSeries =
     workspace.series.find((s) => s.id === workspace.activeSeriesId) || workspace.series[0] || null;
@@ -349,6 +350,32 @@ export default function DraftPrepView({
                       <option value="FEARLESS">Fearless Draft</option>
                       <option value="STANDARD">Standard Draft</option>
                     </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const lines = [
+                          `## ${activeSeries.title} (Bo${activeSeries.bestOf} · ${activeSeries.mode})`,
+                          `**Equipos:** ${ownTeam?.name || 'Equipo propio'} vs ${rivalTeam?.name || 'Rival'}`,
+                          activeSeries.scoutingSummary ? `**Scouting general:** ${activeSeries.scoutingSummary}` : '',
+                          ...activeSeries.games.map(g => [
+                            `\n### Juego ${g.gameNumber} (Nuestro lado: ${g.ourSide})`,
+                            `- **Bans planeados Azul:** ${g.plannedBansBlue.map(champNameOf).join(', ') || '—'}`,
+                            `- **Bans planeados Rojo:** ${g.plannedBansRed.map(champNameOf).join(', ') || '—'}`,
+                            `- **Objetivos rivales:** ${g.targetEnemyChampions.map(champNameOf).join(', ') || '—'}`,
+                            g.keyMatchupNotes ? `- **Notas:** ${g.keyMatchupNotes}` : '',
+                          ].filter(Boolean).join('\n')),
+                        ].filter(Boolean).join('\n');
+                        navigator.clipboard?.writeText(lines).then(() => {
+                          setCopiedSeries(true);
+                          setTimeout(() => setCopiedSeries(false), 1800);
+                        }).catch(() => {});
+                      }}
+                      className="px-2.5 py-1.5 rounded border border-white/15 bg-white/5 hover:border-lo-gold/50 text-xs font-mono text-lo-silver hover:text-lo-gold flex items-center gap-1.5 cursor-pointer transition-colors"
+                      title="Copiar plan completo de la serie en Markdown"
+                    >
+                      {copiedSeries ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedSeries ? 'Copiado' : 'Exportar'}
+                    </button>
                     <button
                       type="button"
                       onClick={() => onLaunchGameInSandbox(activeSeries, activeGame.gameNumber)}

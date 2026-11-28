@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   ChevronLeft,
@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   GitCompare,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   Champion,
@@ -53,8 +55,21 @@ export default function DraftReplayModal({
 }: DraftReplayModalProps) {
   const maxTurn = Math.min(DRAFT_ORDER.length - 1, Math.max(0, (draft?.turnIndex || 1) - 1));
   const [step, setStep] = useState<number>(maxTurn);
+  const [copiedTurn, setCopiedTurn] = useState<boolean>(false);
 
   const clampedStep = Math.max(0, Math.min(maxTurn, step));
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'ArrowLeft') setStep((s) => Math.max(0, s - 1));
+      else if (e.key === 'ArrowRight') setStep((s) => Math.min(maxTurn, s + 1));
+      else if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, maxTurn, onClose]);
 
   const boardAtTurn = useMemo(() => {
     if (!draft) return null;
@@ -121,6 +136,26 @@ export default function DraftReplayModal({
       ? computeOverallValue(logEntry.laneValue, logEntry.compositionValue)
       : logEntry?.score;
 
+  const handleCopyTurnSummary = () => {
+    const bluePicksStr = boardAtTurn.bluePicks.filter(p => p.championId).map(p => `${p.championId} (${formatReplaySlotRole(p)})`).join(', ') || 'Ninguno';
+    const redPicksStr = boardAtTurn.redPicks.filter(p => p.championId).map(p => `${p.championId} (${formatReplaySlotRole(p)})`).join(', ') || 'Ninguno';
+    const md = [
+      `### Replay Draft — Turno ${clampedStep + 1}/${maxTurn + 1} (${turnMeta?.label || ''})`,
+      actedChampion ? `- **Acción:** ${turnMeta?.side === 'BLUE' ? 'Azul' : 'Rojo'} ${turnMeta?.type} **${actedChampion.championId}**` : '',
+      `- **Bans Azul:** ${boardAtTurn.blueBans.filter(Boolean).join(', ') || '—'}`,
+      `- **Bans Rojo:** ${boardAtTurn.redBans.filter(Boolean).join(', ') || '—'}`,
+      `- **Picks Azul:** ${bluePicksStr}`,
+      `- **Picks Rojo:** ${redPicksStr}`,
+      strategicTurnSnapshot ? `- **Identidad:** ${strategicTurnSnapshot.stateAfter.identity.primaryIdentity} (E ${strategicTurnSnapshot.stateAfter.tempo.earlyScore} / M ${strategicTurnSnapshot.stateAfter.tempo.midScore} / L ${strategicTurnSnapshot.stateAfter.tempo.lateScore})` : '',
+      strategicTurnSnapshot?.pickDelta ? `- **Cambio estratégico:** ${strategicTurnSnapshot.pickDelta.whatChanged} (ΔGlobal ${strategicTurnSnapshot.pickDelta.deltaOverall > 0 ? '+' : ''}${strategicTurnSnapshot.pickDelta.deltaOverall})` : '',
+      banContextualEval ? `- **Evaluación Ban:** ${banContextualEval.classification} — ${banContextualEval.inferredMotivation}` : '',
+    ].filter(Boolean).join('\n');
+    navigator.clipboard?.writeText(md).then(() => {
+      setCopiedTurn(true);
+      setTimeout(() => setCopiedTurn(false), 1800);
+    }).catch(() => {});
+  };
+
   return (
     <div
       id="draft-replay-modal"
@@ -145,13 +180,24 @@ export default function DraftReplayModal({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-full hover:bg-white/10 text-lo-silver transition-colors"
-            title="Cerrar replay"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyTurnSummary}
+              className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/15 hover:border-lo-gold/50 text-[11px] font-mono text-lo-silver hover:text-lo-gold flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Copiar resumen del turno en Markdown (Atajos: ← / → navegar, Esc cerrar)"
+            >
+              {copiedTurn ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedTurn ? '¡Copiado!' : 'Copiar turno'}
+            </button>
+            <button
+              onClick={onClose}
+              className="p-2 rounded-full hover:bg-white/10 text-lo-silver transition-colors"
+              title="Cerrar replay (Esc)"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5 custom-scrollbar">
