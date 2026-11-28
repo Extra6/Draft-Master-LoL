@@ -341,8 +341,8 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   });
   const gragasOut = cmp.compared.find((c) => c.championName === 'Gragas');
   ok(
-    Boolean(gragasOut && gragasOut.teamFlex && gragasOut.teamFlex.coveredCount >= 2 && gragasOut.teamFlex.appliedBonus > 0),
-    'compareCandidates aplica teamFlex.appliedBonus sobre el candidato multi-rol viable',
+    Boolean(gragasOut && gragasOut.teamFlex && gragasOut.teamFlex.coveredCount >= 2 && gragasOut.teamFlex.bonus > 0 && gragasOut.teamFlex.appliedBonus >= 0),
+    'compareCandidates informa la cobertura flex del candidato multi-rol (el bono solo se aplica si está cerca del mejor del rol)',
   );
 
   const rep = recommendDecision(draft, undefined, {
@@ -776,6 +776,18 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   const pickDraft = mk(6, { blueBans: ['Zed', 'Yone', 'Aatrox'], redBans: ['Varus', 'Orianna', 'Ahri'] });
   const pickSets = ROLES.map((r) => top3(pickDraft, r));
   ok(new Set(pickSets).size === ROLES.length, `Foco rol propio en PICK: cada rol produce una lista distinta (${new Set(pickSets).size}/5)`);
+}
+
+// 12. Evidencia profesional (Oracle's Elixir) para pares jungla-mid / top-jungla / jungla-soporte y seguridad a ciegas
+{
+  const pm = await import('../src/utils/proMeta');
+  const jm = pm.proJungleMid('Aatrox', 'Aurora');
+  const tj = pm.proTopJungle('Aatrox', 'Brand');
+  const js = pm.proJungleSupport('Aatrox', 'Bard');
+  ok(Boolean(jm && tj && js), 'proMeta expone pares jungla-mid, top-jungla y jungla-soporte con muestra suficiente');
+  ok(Boolean(jm && Math.abs(jm.edge) < 0.25 && jm.n >= 8), 'La evidencia de pares viene contraída hacia 50% (|edge| < 25 pts) y con n mínimo');
+  const base = pm.proFirstRotationBaseline();
+  ok(base > 0.05 && base < 0.95, `Base de primera rotación pro razonable (${base.toFixed(2)})`);
 }
 
 console.log(failed ? `\n${failed} prueba(s) fallaron` : '\nTodas las pruebas de Modo Competitivo pasaron');

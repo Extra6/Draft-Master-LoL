@@ -19,7 +19,7 @@
  * No hay estadísticas inventadas: solo se combinan perfiles ya presentes en el repo.
  */
 
-import { proBotDuo, proLaneMatchup, proPriority, proRoleShare, proSupportGivenAdc } from '../../utils/proMeta';
+import { proBotDuo, proChampion, proFirstRotationBaseline, proJungleMid, proJungleSupport, proLaneMatchup, proPriority, proRoleShare, proSupportGivenAdc, proTopJungle } from '../../utils/proMeta';
 import { Champion, DraftState, DRAFT_ORDER, Role, Side } from '../../types';
 import { computeOverallValue } from '../../types/draftEvidence';
 import { OFFICIAL_173_CHAMPIONS } from '../../utils/officialChampionsData';
@@ -278,8 +278,15 @@ export function unconfirmedEnemyCandidatesAt(
   return raw.map(x => ({ championId: x.championId, weight: x.w * scale }));
 }
 
+/** Ajuste acotado (±1.5) de seguridad a ciegas por evidencia pro: lo que los equipos se animan a elegir en la primera rotación. */
+function proBlindSafetyShift(champId: string): number {
+  const c = proChampion(champId);
+  if (!c || c.n < 60 || c.firstRotationShare === null) return 0;
+  return Math.max(-1.5, Math.min(1.5, (c.firstRotationShare - proFirstRotationBaseline()) * 6));
+}
+
 function calibratedBlindScore(champId: string, role: Role): number {
-  const raw = calculateDeterministicBlindPickLaneValue(champId, role, getChampionCapabilities(champId)).score;
+  const raw = calculateDeterministicBlindPickLaneValue(champId, role, getChampionCapabilities(champId)).score + proBlindSafetyShift(champId);
   // BlindPick scores range ~35-78 around 62; map gently onto the 50-centered matchup scale (40..53.5)
   // so real confirmed counters (58..63) properly outrank unopposed blind picks.
   return Math.max(40, Math.min(53.5, 49 + (raw - 62) * 0.25));
@@ -325,6 +332,30 @@ function empiricalDuoShift(aAdc: string, aSup: string, eAdc: string, eSup: strin
   return Math.max(-2, Math.min(2, (x.edge - y.edge) * 30));
 }
 
+/**
+ * Evidencia profesional (Oracle's Elixir) sobre la composición, siempre acotada (±2) y contraída por muestra:
+ *  - rendimiento de los pares jungla-mid, top-jungla y jungla-soporte ya confirmados en el equipo propio (peso 0.5: sesgo de selección);
+ *  - diferencia de winrate contraído de los campeones con muestra (solo si ambos lados tienen datos: simétrico).
+ * No reemplaza el criterio estructural: lo ajusta cuando hay evidencia real.
+ */
+function proCompositionShift(ally: TeamCompositionParticipant[], enemy: TeamCompositionParticipant[]): number {
+  const at = (team: TeamCompositionParticipant[], r: Role) => team.find(p => p.role === r && p.roleConfirmed !== false)?.championId;
+  const pairEdges: number[] = [];
+  const j = at(ally, 'JUNGLE');
+  if (j) {
+    const m = at(ally, 'MID'), t = at(ally, 'TOP'), s = at(ally, 'SUPPORT');
+    for (const ev of [m ? proJungleMid(j, m) : null, t ? proTopJungle(t, j) : null, s ? proJungleSupport(j, s) : null]) if (ev) pairEdges.push(ev.edge);
+  }
+  const pairShift = pairEdges.reduce((a, b) => a + b, 0) * 15;
+  const meanEdge = (team: TeamCompositionParticipant[]) => {
+    const xs = team.filter(p => p.roleConfirmed !== false).map(p => proChampion(p.championId)).filter(c => c && c.n >= 80).map(c => c!.winRate - 0.5);
+    return xs.length >= 2 ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  };
+  const a = meanEdge(ally), e = meanEdge(enemy);
+  const wrShift = a !== null && e !== null ? (a - e) * 25 : 0;
+  return Math.max(-2, Math.min(2, pairShift + wrShift));
+}
+
 export function realizedValue(draft: DraftState, side: Side): RealizedValue {
   const enemySide: Side = side === 'BLUE' ? 'RED' : 'BLUE';
   const ally = extractSideParticipants(draft, side);
@@ -340,6 +371,8 @@ export function realizedValue(draft: DraftState, side: Side): RealizedValue {
       boundedSet(compCache, k, comp);
     }
   }
+
+  comp = Math.max(0, Math.min(100, comp + proCompositionShift(ally, enemy)));
 
   const by = (team: TeamCompositionParticipant[]) => {
     const m = new Map<Role, TeamCompositionParticipant>();

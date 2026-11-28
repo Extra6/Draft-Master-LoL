@@ -148,6 +148,24 @@ export function proJungleMid(jng: string, mid: string): ProEvidence | null {
   return a && b ? fromCounts(DATA.jngMid[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
 }
 
+export function proTopJungle(top: string, jng: string): ProEvidence | null {
+  const a = resolve(top), b = resolve(jng);
+  return a && b ? fromCounts(DATA.topJng[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
+}
+export function proJungleSupport(jng: string, sup: string): ProEvidence | null {
+  const a = resolve(jng), b = resolve(sup);
+  return a && b ? fromCounts(DATA.jngSup[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
+}
+
+/** Cuota media de primera rotación entre campeones con muestra: referencia para saber si uno es "seguro a ciegas" en pro. */
+let meanFirstRot: number | null = null;
+export function proFirstRotationBaseline(): number {
+  if (meanFirstRot !== null) return meanFirstRot;
+  const xs = Object.keys(DATA.champions).map(id => proChampion(id)).filter(c => c && c.reliable && c.n >= 60 && c.firstRotationShare !== null).map(c => c!.firstRotationShare as number);
+  meanFirstRot = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0.5;
+  return meanFirstRot;
+}
+
 /** Distribución (con suavizado) del Support que acompaña a un ADC en competitivo. Null si el ADC tiene poca muestra. */
 export function proSupportGivenAdc(adc: string): { id: string; p: number }[] | null {
   const ra = resolve(adc);
