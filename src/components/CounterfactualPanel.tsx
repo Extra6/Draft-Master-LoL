@@ -8,7 +8,7 @@
 import React, { useEffect, useState } from 'react';
 import { GitCompare, Loader2 } from 'lucide-react';
 import { Champion, DraftState } from '../types';
-import { CounterfactualReport, analyzeCounterfactual } from '../engines/decision';
+import { CounterfactualReport, SearchPresetId, analyzeCounterfactual } from '../engines/decision';
 
 const VERDICT: Record<CounterfactualReport['verdict'], { text: string; cls: string }> = {
   DECISION_OPTIMA: { text: 'Decisión óptima', cls: 'text-emerald-300' },
@@ -18,27 +18,51 @@ const VERDICT: Record<CounterfactualReport['verdict'], { text: string; cls: stri
   NO_EVALUABLE: { text: 'No evaluable', cls: 'text-lo-silver' },
 };
 
+const DEPTH_PRESETS: { id: SearchPresetId; label: string }[] = [
+  { id: 'RAPIDO', label: 'Rápido' },
+  { id: 'EQUILIBRADO', label: 'Equilibrado' },
+  { id: 'PROFUNDO', label: 'Profundo' },
+];
+
 export default function CounterfactualPanel({ draft, turnIndex, champions }: { draft: DraftState; turnIndex: number; champions: Champion[] }) {
   const [rep, setRep] = useState<CounterfactualReport | null>(null);
   const [busy, setBusy] = useState(false);
+  const [preset, setPreset] = useState<SearchPresetId>('EQUILIBRADO');
   useEffect(() => setRep(null), [turnIndex]);
 
   const run = () => {
     setBusy(true);
     setTimeout(() => {
-      try { setRep(analyzeCounterfactual(draft, turnIndex, champions, { preset: 'EQUILIBRADO' })); }
+      try { setRep(analyzeCounterfactual(draft, turnIndex, champions, { preset })); }
       finally { setBusy(false); }
     }, 20);
   };
 
   return (
     <div className="bg-white/[0.03] border border-lo-gold/20 rounded-2xl p-4 space-y-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <GitCompare className="w-4 h-4 text-lo-gold" />
         <span className="text-[10px] font-bold uppercase tracking-wider text-lo-gold">Análisis contrafactual del turno</span>
-        <button onClick={run} disabled={busy} className="ml-auto text-[9px] uppercase font-bold px-2.5 py-1 rounded border border-lo-gold/50 text-lo-gold hover:bg-lo-gold/10 cursor-pointer disabled:opacity-50 flex items-center gap-1">
-          {busy && <Loader2 className="w-3 h-3 animate-spin" />} Analizar
-        </button>
+        <div className="ml-auto flex items-center gap-1.5">
+          <div className="flex items-center rounded border border-white/10 overflow-hidden">
+            {DEPTH_PRESETS.map(p => (
+              <button
+                key={p.id}
+                type="button"
+                disabled={busy}
+                onClick={() => setPreset(p.id)}
+                className={`text-[9px] px-1.5 py-0.5 font-mono cursor-pointer transition-colors ${
+                  preset === p.id ? 'bg-lo-gold/25 text-lo-gold font-bold' : 'text-lo-silver hover:text-white hover:bg-white/5'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <button onClick={run} disabled={busy} className="text-[9px] uppercase font-bold px-2.5 py-1 rounded border border-lo-gold/50 text-lo-gold hover:bg-lo-gold/10 cursor-pointer disabled:opacity-50 flex items-center gap-1">
+            {busy && <Loader2 className="w-3 h-3 animate-spin" />} Analizar
+          </button>
+        </div>
       </div>
       {rep && (
         <div className="space-y-1.5 text-[11px] text-white/85">

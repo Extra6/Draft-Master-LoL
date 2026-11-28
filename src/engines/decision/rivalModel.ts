@@ -232,6 +232,11 @@ export function modelRivalReplies(
       }
     }
   }
+  const alternativesCount = tableP.filter(
+    e => getRoleViabilityAssessment(e.id, bestRoleOf(e.id) || 'TOP', []).tier !== 'NON_VIABLE'
+  ).length;
+  const dynamicStealWeight = Math.max(4, Math.min(9, STEAL_WEIGHT + (10 - Math.min(10, alternativesCount)) * 0.3));
+
   const proScale = useRivalScouting && teamPrep ? Math.max(0.2, teamPrep.rivalLineupUncertainty) : 1.0;
   const scored = [...pool.values()]
     .map(c => {
@@ -253,7 +258,7 @@ export function modelRivalReplies(
         scoutingWeight,
         proPriorBonus,
         rivalOwnScore,
-        score: rivalOwnScore + STEAL_WEIGHT * steal,
+        score: rivalOwnScore + dynamicStealWeight * steal,
       };
     })
     .sort((a, b) => b.score - a.score || a.c.action.championId.localeCompare(b.c.action.championId))

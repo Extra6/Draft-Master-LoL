@@ -7,7 +7,7 @@
  * Todo se calcula localmente; no se envía nada a servicios externos.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Brain, GitCompare, Loader2, Search, ShieldAlert, Target } from 'lucide-react';
 import { Champion, DraftState, Role, Side } from '../types';
 import InteractionsPanel from './InteractionsPanel';
@@ -99,21 +99,51 @@ export default function DecisionCenter({
       ? [onlyRole]
       : undefined;
 
-  const stateSig = JSON.stringify([
-    draft.bluePicks.map(p => [p.championId, p.role, p.isAssigned]),
-    draft.redPicks.map(p => [p.championId, p.role, p.isAssigned]),
-    draft.blueBans,
-    draft.redBans,
-    draft.fearlessLockedIds,
-    draft.turnIndex,
-    draft.playerSide,
-    forcedTurn,
-    onlyRole,
-    competitiveMode ? competitiveRoleFilter : null,
-    Boolean(competitiveMode),
-    competitiveMode ? 'COMP_MAX' : preset,
-    teamPrep?.signature || null,
-  ]);
+  const stateSig = useMemo(
+    () =>
+      JSON.stringify([
+        draft.bluePicks.map(p => [p.championId, p.role, p.isAssigned]),
+        draft.redPicks.map(p => [p.championId, p.role, p.isAssigned]),
+        draft.blueBans,
+        draft.redBans,
+        draft.fearlessLockedIds,
+        draft.turnIndex,
+        draft.playerSide,
+        forcedTurn,
+        onlyRole,
+        competitiveMode ? competitiveRoleFilter : null,
+        Boolean(competitiveMode),
+        competitiveMode ? 'COMP_MAX' : preset,
+        teamPrep?.signature || null,
+      ]),
+    [
+      draft.bluePicks,
+      draft.redPicks,
+      draft.blueBans,
+      draft.redBans,
+      draft.fearlessLockedIds,
+      draft.turnIndex,
+      draft.playerSide,
+      forcedTurn,
+      onlyRole,
+      competitiveMode,
+      competitiveRoleFilter,
+      preset,
+      teamPrep?.signature,
+    ]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && (compareQuery || compareIds.length > 0)) {
+        setCompareQuery('');
+        setCompareIds([]);
+        setComparison(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [compareQuery, compareIds.length]);
 
   const run = async () => {
     const my = ++token.current;
@@ -246,6 +276,14 @@ export default function DecisionCenter({
         <h4 className="text-xs font-semibold tracking-wide text-lo-gold">
           {competitiveMode ? 'Asistente Competitivo en Vivo' : 'Decision Center'}
         </h4>
+        {report && !running && (
+          <span
+            className="text-[10px] font-mono text-lo-silver/80 px-2 py-0.5 rounded bg-white/[0.04] border border-white/10 whitespace-nowrap"
+            title={report.coverage.summary}
+          >
+            Prof. {report.coverage.completedDepth}/{report.coverage.requestedDepth} · {report.coverage.elapsedMs}ms
+          </span>
+        )}
         <div className="ml-auto flex items-center gap-1.5">
           {competitiveMode ? (
             <span

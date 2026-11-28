@@ -84,7 +84,17 @@ const contextPoolCache = new Map<string, string[]>();
 const contextFitCache = new Map<string, number>();
 
 function boundedSet<K, V>(m: Map<K, V>, k: K, v: V) {
-  if (m.size > MAX_CACHE) m.clear();
+  if (m.has(k)) {
+    m.delete(k);
+  } else if (m.size >= MAX_CACHE) {
+    // Evicción parcial de las entradas más antiguas (20%) para evitar picos de latencia por clear() total
+    const evictCount = Math.floor(MAX_CACHE * 0.2);
+    let i = 0;
+    for (const oldKey of m.keys()) {
+      m.delete(oldKey);
+      if (++i >= evictCount) break;
+    }
+  }
   m.set(k, v);
 }
 

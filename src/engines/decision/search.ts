@@ -245,7 +245,10 @@ export class DecisionSearch {
     if (best === Infinity || best === -Infinity) return stateValue(this.ctx, node, this.persp);
     const flag = best <= a0 ? UPPER : best >= b0 ? LOWER : EXACT;
     const prev = this.tt.get(key);
-    if (!prev || prev.depth <= depthLeft) this.tt.set(key, { depth: depthLeft, value: best, flag, best: bestMove });
+    if (!prev || prev.depth <= depthLeft) {
+      if (this.tt.size >= 50000) this.tt.clear(); // evitar crecimiento ilimitado en búsquedas largas
+      this.tt.set(key, { depth: depthLeft, value: best, flag, best: bestMove });
+    }
     return best;
   }
 

@@ -73,7 +73,8 @@ function uniq(list: string[], max: number): string[] {
   }
   return out;
 }
-const eps = (o: CandidateOutcome) => (o.action.kind === 'BAN' ? EQ_BAN : EQ_PICK);
+const eps = (o: CandidateOutcome, filledCount = 0) =>
+  o.action.kind === 'BAN' ? EQ_BAN : Math.max(0.8, EQ_PICK - filledCount * 0.1);
 const f1 = (n: number) => (Math.round(n * 10) / 10).toString();
 
 const STANDING: Record<string, string> = {
@@ -124,11 +125,11 @@ function buildRisk(report: DecisionReport, best: CandidateOutcome): string {
   return u.length ? u.join('. ') : 'Sin riesgo estructural medible en el alcance buscado';
 }
 
-function buildAlternatives(report: DecisionReport, best: CandidateOutcome) {
+function buildAlternatives(report: DecisionReport, best: CandidateOutcome, filledCount: number) {
   const pool = (report.alternatives.length ? report.alternatives : report.all.filter(o => o !== best && !o.prunedEarly)).filter(
     o => o.action.championId.toLowerCase() !== best.action.championId.toLowerCase()
   );
-  const e = eps(best);
+  const e = eps(best, filledCount);
   const rankOf = (o: CandidateOutcome) => o.effectiveValue ?? o.searchValue;
   const equivalents = pool.filter(
     o => Math.abs(rankOf(best) - rankOf(o)) < e || (best.classification === 'EQUIVALENTE' && o.classification === 'EQUIVALENTE')
@@ -221,12 +222,13 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
     reasons = [verdict === 'SIN_DIFERENCIA' ? 'Sin razón estratégica concreta: el motor solo ve una estructura general equivalente' : best.explanation.main.replace(/^Sin ventaja significativa sobre otras opciones\.\s*/, '').replace(/\.$/, '')];
   }
 
-  const alt = buildAlternatives(report, best);
+  const filledCount = report.state.sides[report.perspective]?.picks?.length || 0;
+  const alt = buildAlternatives(report, best, filledCount);
   const alts = alt.alts;
   const equivalenceNote = isBan && best.banKind === 'PRIORIDAD_COMPETITIVA' ? undefined : alt.equivalenceNote;
   const rivalThreat = buildRivalThreat(best);
   const risk = buildRisk(report, best);
-  const informativeGap = gap !== null && gap >= eps(best) ? gap : undefined;
+  const informativeGap = gap !== null && gap >= eps(best, filledCount) ? gap : undefined;
 
   const detail: TacticalView['detail'] = [];
   const ev = best.explanation.evidence;
