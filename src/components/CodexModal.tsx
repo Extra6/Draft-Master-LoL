@@ -30,6 +30,7 @@ import { getChampionCapabilities } from "../utils/championCapabilities";
 import { getRoleViabilityAssessment, ALL_ROLES } from "../utils/championRoles";
 import { evaluateAllMechanicalInteractions } from "../utils/mechanicalInteractions";
 import { getDataProvenanceReport } from "../utils/patchKnowledgeService";
+import { proChampion, PRO_SOURCE } from "../utils/proMeta";
 
 interface CodexModalProps {
   champion: Champion;
@@ -61,7 +62,16 @@ export default function CodexModal({
     };
   }, [champion]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const capabilities = useMemo(() => getChampionCapabilities(champion.id), [champion.id]);
+  const proStats = useMemo(() => proChampion(champion.id), [champion.id]);
 
   const roleMatrix = useMemo(() => {
     return ALL_ROLES.map((r: Role) => ({
@@ -244,6 +254,42 @@ export default function CodexModal({
                 })}
               </div>
             </div>
+
+            {/* Pro Meta Competitive Evidence */}
+            {proStats && (
+              <div className="bg-white/5 border border-lo-gold/25 rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
+                    <Trophy className="w-3.5 h-3.5" />
+                    Evidencia Competitiva Pro ({proStats.n} partidas)
+                  </h3>
+                  <span className="text-[9px] font-mono text-lo-silver/70">
+                    {proStats.reliable ? 'Muestra confiable' : 'Muestra acotada'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-2 text-center font-mono">
+                  <div className="p-2 rounded-lg bg-black/35 border border-white/10">
+                    <div className="text-[8px] text-lo-silver uppercase">Presencia</div>
+                    <div className="text-xs font-bold text-lo-gold">{Math.round(proStats.presence * 100)}%</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-black/35 border border-white/10">
+                    <div className="text-[8px] text-lo-silver uppercase">Pick</div>
+                    <div className="text-xs font-bold text-lo-beige">{Math.round(proStats.pickRate * 100)}%</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-black/35 border border-white/10">
+                    <div className="text-[8px] text-lo-silver uppercase">Ban</div>
+                    <div className="text-xs font-bold text-rose-300">{Math.round(proStats.banRate * 100)}%</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-black/35 border border-white/10">
+                    <div className="text-[8px] text-lo-silver uppercase">Winrate*</div>
+                    <div className="text-xs font-bold text-emerald-300">{(proStats.winRate * 100).toFixed(1)}%</div>
+                  </div>
+                </div>
+                <p className="text-[9px] text-lo-silver/70 leading-snug">
+                  Fuente: {PRO_SOURCE.label}. *Winrate contraído hacia 50% para evitar sobreajuste por muestra pequeña.
+                </p>
+              </div>
+            )}
 
             {/* Strategic Attributes Matrix */}
             {details && (

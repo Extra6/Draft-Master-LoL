@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   Layers,
@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   HelpCircle,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { Champion, DraftSlot, Role, SavedComposition } from '../types';
 import { ALL_ROLES, getRoleViabilityAssessment } from '../utils/championRoles';
@@ -66,6 +68,17 @@ export default function CompositionBuilderLabModal({
     onSavedCompositionsChange?.(next);
   };
   const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [copiedComp, setCopiedComp] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   const allyTeam = useMemo(
     () =>
@@ -113,8 +126,7 @@ export default function CompositionBuilderLabModal({
       .filter((c) => {
         const tier = getRoleViabilityAssessment(c.id, nextOpenRole, c.tags).tier;
         return tier === 'VIABLE_FLEX' || tier === 'SITUATIONAL_FLEX';
-      })
-      .slice(0, 26);
+      });
 
     return pool
       .map((cand) => {
@@ -237,13 +249,36 @@ export default function CompositionBuilderLabModal({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-full hover:bg-white/10 text-lo-silver transition-colors"
-            title="Cerrar laboratorio"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const lines = [
+                  `### ${compName || 'Composición 5v5'}`,
+                  `- **Equipo Aliado:** ${ALL_ROLES.map(r => `${r}: ${allyMap[r] || '—'}`).join(' · ')}`,
+                  enemyTeam.length ? `- **Equipo Rival:** ${ALL_ROLES.filter(r => enemyMap[r]).map(r => `${r}: ${enemyMap[r]}`).join(' · ')}` : '',
+                  analysis ? `- **Valor de Composición:** ${analysis.compositionValue}/100` : '',
+                  winConditionMatrix.length ? `- **Win Conditions principales:** ${winConditionMatrix.slice(0, 3).map(w => `${w.type} (${w.score})`).join(', ')}` : '',
+                ].filter(Boolean).join('\n');
+                navigator.clipboard?.writeText(lines).then(() => {
+                  setCopiedComp(true);
+                  setTimeout(() => setCopiedComp(false), 1800);
+                }).catch(() => {});
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/15 hover:border-lo-gold/50 text-[11px] font-mono text-lo-silver hover:text-lo-gold flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Copiar composición en Markdown"
+            >
+              {copiedComp ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedComp ? '¡Copiado!' : 'Exportar'}
+            </button>
+            <button
+              onClick={onClose}
+              className="p-2 rounded-full hover:bg-white/10 text-lo-silver transition-colors"
+              title="Cerrar laboratorio (Esc)"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5 custom-scrollbar">

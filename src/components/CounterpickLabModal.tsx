@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   Swords,
@@ -40,6 +40,16 @@ export default function CounterpickLabModal({
   const [enemyBotPartnerId, setEnemyBotPartnerId] = useState<string>('');
   const [enemySearch, setEnemySearch] = useState<string>('');
   const [selectedCandidate, setSelectedCandidate] = useState<CounterpickLabCandidate | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   const isBotLane = role === 'ADC' || role === 'SUPPORT';
 
