@@ -16,8 +16,16 @@ import {
   RiotQueueGroup,
 } from './types';
 
-export const MATCH_LOG_CAP = 400;
-export const IGNORED_IDS_CAP = 400;
+/**
+ * Tope del registro de partidas con detalle. IMPORTANTE: antes era 400 y, al llenarse, las partidas más viejas recién
+ * descargadas se descartaban del registro sin quedar como "conocidas"; el servidor las volvía a ofrecer en cada ronda,
+ * se gastaba el presupuesto de descargas siempre en las mismas y el historial nunca se agotaba.
+ * Ahora lo que no entra en el registro se archiva como ID conocido (IGNORED_IDS_CAP) y no se vuelve a descargar.
+ */
+export const MATCH_LOG_CAP = 1000;
+export const IGNORED_IDS_CAP = 3500;
+/** IDs que el cliente informa al servidor como ya conocidos (registro + archivados). */
+export const KNOWN_IDS_SENT_CAP = MATCH_LOG_CAP + IGNORED_IDS_CAP;
 export const QUEUE_GROUPS: RiotQueueGroup[] = ['SOLO', 'FLEX', 'NORMAL', 'CLASH'];
 
 export const QUEUE_GROUP_LABEL: Record<RiotQueueGroup, string> = {
@@ -37,6 +45,21 @@ export function mergeMatchLog(
   return [...byId.values()].sort((a, b) => b.endMs - a.endMs).slice(0, MATCH_LOG_CAP);
 }
 
+/**
+ * Fusiona el registro con partidas nuevas respetando el tope y devuelve además los IDs que quedaron fuera por antigüedad,
+ * para archivarlos como conocidos (así no se vuelven a pedir ni a descargar).
+ */
+export function mergeMatchLogWithOverflow(
+  previous: RiotMatchLogEntry[] | undefined,
+  incoming: RiotMatchLogEntry[]
+): { log: RiotMatchLogEntry[]; overflowIds: string[] } {
+  const byId = new Map<string, RiotMatchLogEntry>();
+  for (const m of previous || []) byId.set(m.matchId, m);
+  for (const m of incoming) byId.set(m.matchId, m);
+  const sorted = [...byId.values()].sort((a, b) => b.endMs - a.endMs);
+  return { log: sorted.slice(0, MATCH_LOG_CAP), overflowIds: sorted.slice(MATCH_LOG_CAP).map((m) => m.matchId) };
+}
+
 export function mergeIgnoredIds(previous: string[] | undefined, incoming: string[]): string[] {
   return Array.from(new Set([...(incoming || []), ...(previous || [])])).slice(0, IGNORED_IDS_CAP);
 }
@@ -44,7 +67,7 @@ export function mergeIgnoredIds(previous: string[] | undefined, incoming: string
 /** IDs que el servidor no necesita volver a descargar. */
 export function getKnownRiotMatchIds(account: RiotAccountRef | null | undefined): string[] {
   if (!account) return [];
-  return [...(account.matchLog || []).map((m) => m.matchId), ...(account.ignoredMatchIds || [])].slice(0, 1000);
+  return [...(account.matchLog || []).map((m) => m.matchId), ...(account.ignoredMatchIds || [])].slice(0, KNOWN_IDS_SENT_CAP);
 }
 
 export interface QueueRecord {

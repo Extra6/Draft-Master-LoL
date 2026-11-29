@@ -2506,6 +2506,11 @@ async function readJsonBody(req, maxBytes = MAX_RIOT_BODY_BYTES) {
   });
 }
 
+// src/teamPrep/riotLog.ts
+var MATCH_LOG_CAP = 1e3;
+var IGNORED_IDS_CAP = 3500;
+var KNOWN_IDS_SENT_CAP = MATCH_LOG_CAP + IGNORED_IDS_CAP;
+
 // server/teamPrepHelpers.ts
 var RIOT_REGIONS = SUPPORTED_RIOT_REGIONS;
 var VALID_ROLES = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
@@ -2562,8 +2567,8 @@ function normalizeServerTeamProfile(raw, verifiedRsoByPuuid) {
         verifiedAt: verifiedRecord ? verifiedRecord.verifiedAt : null,
         claimedByUserId: verifiedRecord ? verifiedRecord.ownerUserId : null,
         status: verifiedRecord ? "CLAIMED" : puuid ? "LINKED" : riotAccount.status || "UNLINKED",
-        matchLog: Array.isArray(riotAccount.matchLog) ? riotAccount.matchLog.slice(0, 400) : void 0,
-        ignoredMatchIds: Array.isArray(riotAccount.ignoredMatchIds) ? riotAccount.ignoredMatchIds.filter((id) => typeof id === "string").slice(0, 400) : void 0,
+        matchLog: Array.isArray(riotAccount.matchLog) ? riotAccount.matchLog.slice(0, MATCH_LOG_CAP) : void 0,
+        ignoredMatchIds: Array.isArray(riotAccount.ignoredMatchIds) ? riotAccount.ignoredMatchIds.filter((id) => typeof id === "string").slice(0, IGNORED_IDS_CAP) : void 0,
         masteries: Array.isArray(riotAccount.masteries) ? riotAccount.masteries.slice(0, 120) : void 0,
         masteryHighlights: Array.isArray(riotAccount.masteryHighlights) ? riotAccount.masteryHighlights : void 0
       };

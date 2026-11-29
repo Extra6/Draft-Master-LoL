@@ -26,11 +26,13 @@ import { getChampIconUrl, handleChampIconError } from '../../services/lolService
 import { syncRiotPlayer } from '../../services/riotClient';
 import { opggProfileUrl } from '../../teamPrep/opggLinks';
 import { buildSyncKnowledge } from '../../teamPrep/riotLog';
+import { useRiotWaitSeconds } from '../../teamPrep/useRiotWait';
 import { syncRiotUntilComplete, activeRiotSyncs, requestCancelRiotSync, waitRiotSyncIdle } from '../../teamPrep/riotSyncLoop';
 import { parseExternalChampionStats, applyExternalStatsToPlayer } from '../../teamPrep/externalImport';
 import RiotAccountSummary from './RiotAccountSummary';
 import {
   RIOT_REGIONS,
+  carrySyncOnto,
   ROLES_ORDER,
   createId,
   mergeRiotSyncIntoPlayer,
@@ -310,6 +312,7 @@ export default function ChampionPoolsView({
     };
   }, []);
 
+  const waitSec = useRiotWaitSeconds(selectedPlayer?.id);
   const handleSyncRef = useRef<(f?: boolean) => Promise<void>>(async () => {});
   const handleSyncSelectedPlayer = async (forceRefresh = false) => {
     if (!selectedTeam || !selectedPlayer || syncingPlayerId) return;
@@ -375,7 +378,7 @@ export default function ChampionPoolsView({
             ...prev,
             teams: prev.teams.map((t) =>
               t.id === targetTeamId
-                ? { ...t, roster: t.roster.map((p) => (p.id === targetPlayerId ? merged : p)) }
+                ? { ...t, roster: t.roster.map((p) => (p.id === targetPlayerId ? carrySyncOnto(p, merged) : p)) }
                 : t
             ),
           }));
@@ -388,7 +391,7 @@ export default function ChampionPoolsView({
         ...prev,
         teams: prev.teams.map((t) =>
           t.id === targetTeamId
-            ? { ...t, updatedAt: syncedAtNow, roster: t.roster.map((p) => (p.id === targetPlayerId ? loop.player : p)) }
+            ? { ...t, updatedAt: syncedAtNow, roster: t.roster.map((p) => (p.id === targetPlayerId ? carrySyncOnto(p, loop.player) : p)) }
             : t
         ),
       }));
@@ -830,7 +833,7 @@ export default function ChampionPoolsView({
                 </div>
               </div>
 
-              {(syncNoticeByPlayer[selectedPlayer.id] || selectedPlayer.riotAccount?.syncError || (activeRiotSyncs.has(selectedPlayer.id) && selectedPlayer.riotAccount?.syncNote)) && (
+              {(waitSec > 0 || syncNoticeByPlayer[selectedPlayer.id] || selectedPlayer.riotAccount?.syncError || (activeRiotSyncs.has(selectedPlayer.id) && selectedPlayer.riotAccount?.syncNote)) && (
                 <div
                   className={`p-2 rounded border text-[11px] font-mono ${
                     selectedPlayer.riotAccount?.syncState === 'ERROR'
@@ -838,9 +841,11 @@ export default function ChampionPoolsView({
                       : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
                   }`}
                 >
-                  {selectedPlayer.riotAccount?.syncState === 'ERROR'
-                    ? selectedPlayer.riotAccount.syncError
-                    : syncNoticeByPlayer[selectedPlayer.id] || selectedPlayer.riotAccount?.syncNote}
+                  {waitSec > 0
+                    ? `Límite de Riot alcanzado: continúa solo en ${waitSec}s (la sincronización se reanuda automáticamente)…`
+                    : selectedPlayer.riotAccount?.syncState === 'ERROR'
+                      ? selectedPlayer.riotAccount.syncError
+                      : syncNoticeByPlayer[selectedPlayer.id] || selectedPlayer.riotAccount?.syncNote}
                 </div>
               )}
 

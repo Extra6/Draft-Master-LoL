@@ -32,6 +32,7 @@ import { buildSyncKnowledge, QUEUE_GROUPS, QUEUE_GROUP_LABEL, summarizeLogByQueu
 import { STAFF_ROLES } from '../../teamPrep/permissions';
 import {
   RIOT_REGIONS,
+  carrySyncOnto,
   ROLES_ORDER,
   applyRiotResolveToPlayer,
   createId,
@@ -209,7 +210,7 @@ export default function RosterView({
         region,
         sync: (params) => syncRiotPlayer(params as any),
         onProgress: ({ player: merged, backlogRemaining, waitingMs }) => {
-          updatePlayerById(team.id, player.id, () => ({
+          updatePlayerById(team.id, player.id, (cur) => carrySyncOnto(cur, {
             ...merged,
             riotAccount: merged.riotAccount
               ? {
@@ -228,7 +229,7 @@ export default function RosterView({
         delete next[player.id];
         return next;
       });
-      updatePlayerById(team.id, player.id, () => ({
+      updatePlayerById(team.id, player.id, (cur) => carrySyncOnto(cur, {
         ...loop.player,
         riotAccount: loop.player.riotAccount
           ? {
@@ -355,7 +356,7 @@ export default function RosterView({
         region,
         sync: (params) => syncRiotPlayer(params as any),
         onProgress: ({ player: merged, backlogRemaining, waitingMs }) => {
-          updatePlayerById(team.id, player.id, () => ({
+          updatePlayerById(team.id, player.id, (cur) => carrySyncOnto(cur, {
             ...merged,
             riotAccount: merged.riotAccount
               ? {
@@ -374,7 +375,7 @@ export default function RosterView({
         delete next[player.id];
         return next;
       });
-      updatePlayerById(team.id, player.id, () => ({
+      updatePlayerById(team.id, player.id, (cur) => carrySyncOnto(cur, {
         ...loop.player,
         riotAccount: loop.player.riotAccount
           ? {

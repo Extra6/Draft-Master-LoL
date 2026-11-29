@@ -116,9 +116,39 @@ async function main() {
   assert(res.rounds <= 12, 'El loop está acotado por maxRounds');
 }
 
+// --- Registro lleno: lo que no entra se archiva como conocido (antes se redescargaba en cada ronda y el historial no se agotaba) ---
+{
+  const { mergeMatchLogWithOverflow, MATCH_LOG_CAP, getKnownRiotMatchIds } = await import('../src/teamPrep/riotLog');
+  const mk = (i: number) => ({ matchId: `LA2_${i}`, endMs: 2_000_000_000_000 - i * 1000, queueGroup: 'SOLO' as const, championId: 'Ahri', role: 'MID' as const, win: true, kills: 1, deaths: 1, assists: 1, durationSec: 1800 });
+  const prev = Array.from({ length: MATCH_LOG_CAP }, (_, i) => mk(i));
+  const older = Array.from({ length: 30 }, (_, i) => mk(MATCH_LOG_CAP + 100 + i));
+  const { log, overflowIds } = mergeMatchLogWithOverflow(prev, older);
+  assert(log.length === MATCH_LOG_CAP && log[0].matchId === 'LA2_0', 'Con el registro lleno se conservan las partidas más recientes');
+  assert(overflowIds.length === 30 && overflowIds.every((id) => older.some((m) => m.matchId === id)), 'Las partidas viejas que no entran se devuelven para archivarlas');
+  const team = createBlankTeamProfile({ name: 'O', tag: 'O', sideType: 'OWN' });
+  const p0 = { ...team.roster[0], riotAccount: { gameName: 'Yo', tagLine: 'LAS', region: 'LA2' as any, status: 'LINKED' as any, puuid: 'P', matchLog: prev, ignoredMatchIds: [] } as any };
+  const merged = mergeRiotSyncIntoPlayer(p0 as any, { account: { puuid: 'P', gameName: 'Yo', tagLine: 'LAS', region: 'LA2' }, newMatches: older, ignoredMatchIds: [], masteries: [], masteryHighlights: [], totalMasteryCount: 0, backlogRemaining: 0, moreHistoryPossible: false, syncedAt: new Date().toISOString() } as any);
+  const known = new Set(getKnownRiotMatchIds(merged.riotAccount));
+  assert(older.every((m) => known.has(m.matchId)), 'Tras fusionar, las partidas archivadas figuran como conocidas y no se vuelven a pedir al servidor');
+}
+
+// --- La sincronización no pisa lo que el usuario editó mientras corría (roles flex, tiers) ---
+{
+  const { carrySyncOnto } = await import('../src/teamPrep/storage');
+  const team = createBlankTeamProfile({ name: 'K', tag: 'K', sideType: 'OWN' });
+  const old = { ...team.roster[4], displayName: 'Nacho', pool: [{ id: 'a', championId: 'Nautilus', primaryRole: 'SUPPORT', plausibleRoles: ['SUPPORT'], tier: 'COMFORT', isFlex: false, updatedAt: 'x', riotStats: null }] } as any;
+  const synced = { ...old, riotAccount: { gameName: 'Z', tagLine: 'LAS', region: 'LA2', status: 'LINKED', puuid: 'P', matchLog: [], syncState: 'UPDATED' }, pool: [{ ...old.pool[0], riotStats: { games: 9, wins: 5, losses: 4 } }, { id: 'b', championId: 'Lux', primaryRole: 'SUPPORT', plausibleRoles: ['SUPPORT'], tier: 'SITUATIONAL', isFlex: false, updatedAt: 'y', riotStats: { games: 3, wins: 1, losses: 2 } }] } as any;
+  const edited = { ...old, flexPositions: ['JUNGLE', 'MID'], pool: [{ ...old.pool[0], tier: 'SIGNATURE', plausibleRoles: ['SUPPORT', 'JUNGLE'] }] } as any;
+  const out = carrySyncOnto(edited, synced);
+  assert(out.flexPositions?.join() === 'JUNGLE,MID', 'Los roles flex editados durante la sync se conservan');
+  const naut = out.pool.find((e: any) => e.championId === 'Nautilus');
+  assert(naut.tier === 'SIGNATURE' && naut.plausibleRoles.includes('JUNGLE') && naut.riotStats.games === 9, 'Tier y roles editados se conservan y se actualizan las stats de Riot');
+  assert(out.pool.some((e: any) => e.championId === 'Lux') && out.riotAccount?.puuid === 'P', 'Se agregan campeones nuevos y la cuenta sincronizada');
+}
+
 // --- Cancelación de una sincronización que espera la ventana de Riot (no hay que esperar 65 s) ---
 {
-  const { syncRiotUntilComplete, requestCancelRiotSync, activeRiotSyncs, waitRiotSyncIdle } = await import('../src/teamPrep/riotSyncLoop');
+  const { syncRiotUntilComplete, requestCancelRiotSync, activeRiotSyncs, waitRiotSyncIdle, riotWaitRemainingMs } = await import('../src/teamPrep/riotSyncLoop');
   const team = createBlankTeamProfile({ name: 'C', tag: 'C', sideType: 'OWN' });
   const base = team.roster[1];
   let calls = 0;
@@ -129,8 +159,10 @@ async function main() {
   }).catch((e) => ({ error: e }));
   await new Promise((r) => setTimeout(r, 300));
   assert(activeRiotSyncs.has(base.id), 'Mientras espera la ventana de Riot, la sincronización figura como activa');
+  assert(riotWaitRemainingMs(base.id) > 50_000, `La espera por el límite de Riot expone cuenta regresiva (${Math.round(riotWaitRemainingMs(base.id) / 1000)}s)`);
   requestCancelRiotSync(base.id);
   await waitRiotSyncIdle(base.id, 5000);
+  assert(riotWaitRemainingMs(base.id) === 0, 'Al cancelar se limpia la cuenta regresiva');
   await p;
   assert(!activeRiotSyncs.has(base.id) && Date.now() - t0 < 5000 && calls === 1, `Cancelar corta la espera de 60 s al instante (${Date.now() - t0} ms, ${calls} llamada)`);
 }

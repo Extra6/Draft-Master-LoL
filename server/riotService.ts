@@ -126,7 +126,7 @@ const ID_PAGE_SIZE = 100;
 const ID_MAX_PAGES = 12; // Match-V5 expone hasta ~1000 IDs por cola: se pagina hasta agotarlos
 const DEFAULT_NEW_MATCH_BUDGET = 40;
 const MAX_NEW_MATCH_BUDGET = 60;
-const MAX_KNOWN_IDS = 1000;
+const MAX_KNOWN_IDS = 5000; // registro (1000) + archivados (3500), ver MATCH_LOG_CAP en src/teamPrep/riotLog.ts
 /** Presupuesto de tiempo por llamada (la función serverless tiene maxDuration 30 s): lo que no entre queda como backlog. */
 const SYNC_DISCOVERY_BUDGET_MS = 11_000;
 const SYNC_TOTAL_BUDGET_MS = 22_000;

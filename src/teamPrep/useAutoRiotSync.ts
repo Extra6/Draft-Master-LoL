@@ -4,7 +4,8 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { RosterPlayer, TeamPrepWorkspaceState } from './types';
-import { syncRiotUntilComplete, activeRiotSyncs } from './riotSyncLoop';
+import { syncRiotUntilComplete, activeRiotSyncs, requestCancelRiotSync } from './riotSyncLoop';
+import { carrySyncOnto } from './storage';
 import { syncRiotPlayer } from '../services/riotClient';
 
 export const AUTO_SYNC_STALE_MS = 12 * 60 * 60 * 1000;
@@ -30,12 +31,15 @@ export function useAutoRiotSync(
 ) {
   const busy = useRef(false);
   const mountedRef = useRef(true);
+  const currentPlayerRef = useRef<string | null>(null);
   const attempted = useRef(new Map<string, number>());
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      // Al salir de Team Prep no se sigue gastando cuota de Riot en una sincronización cuyo resultado ya no se aplica.
+      if (currentPlayerRef.current) requestCancelRiotSync(currentPlayerRef.current);
     };
   }, []);
 
@@ -72,6 +76,7 @@ export function useAutoRiotSync(
 
     const { teamId, player, region } = target;
     busy.current = true;
+    currentPlayerRef.current = player.id;
     attempted.current.set(player.id, now);
     const apply = (merged: RosterPlayer, note?: string) => {
       if (!mountedRef.current) return;
@@ -83,7 +88,7 @@ export function useAutoRiotSync(
                 ...t,
                 roster: t.roster.map((p) =>
                   p.id === player.id
-                    ? { ...merged, riotAccount: merged.riotAccount ? { ...merged.riotAccount, ...(note !== undefined ? { syncNote: note } : {}) } : null }
+                    ? carrySyncOnto(p, { ...merged, riotAccount: merged.riotAccount ? { ...merged.riotAccount, ...(note !== undefined ? { syncNote: note } : {}) } : null })
                     : p
                 ),
               }
@@ -129,6 +134,7 @@ export function useAutoRiotSync(
         }));
       } finally {
         busy.current = false;
+        currentPlayerRef.current = null;
       }
     })();
   }, [workspace, enabled, onUpdateWorkspace, tick]);

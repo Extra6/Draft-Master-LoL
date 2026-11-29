@@ -7,6 +7,7 @@
  */
 
 import { SUPPORTED_RIOT_REGIONS } from '../src/teamPrep/riotRegions';
+import { MATCH_LOG_CAP, IGNORED_IDS_CAP } from '../src/teamPrep/riotLog';
 import type {
   CalendarEvent,
   ChampionPoolEntry,
@@ -120,10 +121,10 @@ export function normalizeServerTeamProfile(
           claimedByUserId: verifiedRecord ? verifiedRecord.ownerUserId : null,
           status: verifiedRecord ? 'CLAIMED' : puuid ? 'LINKED' : riotAccount.status || 'UNLINKED',
           matchLog: Array.isArray(riotAccount.matchLog)
-            ? (riotAccount.matchLog as RiotMatchLogEntry[]).slice(0, 400)
+            ? (riotAccount.matchLog as RiotMatchLogEntry[]).slice(0, MATCH_LOG_CAP)
             : undefined,
           ignoredMatchIds: Array.isArray(riotAccount.ignoredMatchIds)
-            ? riotAccount.ignoredMatchIds.filter((id: unknown): id is string => typeof id === 'string').slice(0, 400)
+            ? riotAccount.ignoredMatchIds.filter((id: unknown): id is string => typeof id === 'string').slice(0, IGNORED_IDS_CAP)
             : undefined,
           masteries: Array.isArray(riotAccount.masteries)
             ? (riotAccount.masteries as RiotMasteryEntry[]).slice(0, 120)

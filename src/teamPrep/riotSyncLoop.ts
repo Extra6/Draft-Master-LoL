@@ -24,6 +24,12 @@ export interface SyncLoopOptions {
 /** Jugadores con una sincronización en curso en ESTA sesión (un 'SYNCING' persistido de una sesión anterior no cuenta). */
 export const activeRiotSyncs = new Set<string>();
 const cancelRequests = new Set<string>();
+/** Hasta cuándo (epoch ms) está esperando la ventana de Riot cada jugador: la UI muestra una cuenta regresiva real. */
+export const riotWaitUntil = new Map<string, number>();
+export function riotWaitRemainingMs(playerId: string, now = Date.now()): number {
+  const t = riotWaitUntil.get(playerId);
+  return t ? Math.max(0, t - now) : 0;
+}
 /** Pide detener la sincronización en curso de un jugador (se corta en el próximo punto de espera o ronda). */
 export function requestCancelRiotSync(playerId: string) {
   if (activeRiotSyncs.has(playerId)) cancelRequests.add(playerId);
@@ -55,6 +61,7 @@ export async function syncRiotUntilComplete(
   } finally {
     activeRiotSyncs.delete(initial.id);
     cancelRequests.delete(initial.id);
+    riotWaitUntil.delete(initial.id);
   }
 }
 
@@ -62,7 +69,16 @@ async function runLoop(
   initial: RosterPlayer,
   opts: SyncLoopOptions
 ): Promise<{ player: RosterPlayer; rounds: number; completed: boolean; stoppedReason: string | null }> {
-  const sleep = opts.sleep ?? makeSleep(initial.id);
+  const rawSleep = opts.sleep ?? makeSleep(initial.id);
+  // Toda espera larga queda registrada para mostrar la cuenta regresiva; al terminar se limpia.
+  const sleep = async (ms: number) => {
+    if (ms >= 1500) riotWaitUntil.set(initial.id, Date.now() + ms);
+    try {
+      await rawSleep(ms);
+    } finally {
+      riotWaitUntil.delete(initial.id);
+    }
+  };
   const maxRounds = opts.maxRounds ?? 60;
   let player = initial;
   let rounds = 0;

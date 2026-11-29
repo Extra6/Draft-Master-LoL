@@ -2310,6 +2310,11 @@ async function readJsonBody(req, maxBytes = MAX_RIOT_BODY_BYTES) {
   });
 }
 
+// src/teamPrep/riotLog.ts
+var MATCH_LOG_CAP = 1e3;
+var IGNORED_IDS_CAP = 3500;
+var KNOWN_IDS_SENT_CAP = MATCH_LOG_CAP + IGNORED_IDS_CAP;
+
 // server/teamPrepHelpers.ts
 var RIOT_REGIONS = SUPPORTED_RIOT_REGIONS;
 

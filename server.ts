@@ -30,7 +30,7 @@ async function startServer() {
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
   // Workspace payloads with match logs can reach 2MB; keep 500kb cap on other routes
-  app.use(["/api/workspace", "/api/user"], express.json({ limit: "2mb" }));
+  app.use(["/api/workspace", "/api/user"], express.json({ limit: "4mb" }));
   app.use(express.json({ limit: "500kb" }));
 
   // Rate limiters for AI endpoints

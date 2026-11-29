@@ -7,7 +7,7 @@
  */
 
 import { Role } from '../types';
-import { aggregateRiotLogByChampion, mergeIgnoredIds, mergeMatchLog } from './riotLog';
+import { aggregateRiotLogByChampion, mergeIgnoredIds, mergeMatchLogWithOverflow } from './riotLog';
 import {
   ChampionPoolEntry,
   IntegrationCapabilities,
@@ -449,8 +449,8 @@ export function mergeRiotSyncIntoPlayer(
   const prevAcc = resolvedPlayer.riotAccount;
 
   // Registro acumulado (misma cuenta) + partidas nuevas; las estadísticas salen de TODO el registro, no de una muestra fija.
-  const matchLog = mergeMatchLog(prevAcc?.matchLog, sync.newMatches || []);
-  const ignoredMatchIds = mergeIgnoredIds(prevAcc?.ignoredMatchIds, sync.ignoredMatchIds || []);
+  const { log: matchLog, overflowIds } = mergeMatchLogWithOverflow(prevAcc?.matchLog, sync.newMatches || []);
+  const ignoredMatchIds = mergeIgnoredIds(prevAcc?.ignoredMatchIds, [...(sync.ignoredMatchIds || []), ...overflowIds]);
   const aggregated = aggregateRiotLogByChampion(matchLog, sync.masteries, sync.syncedAt);
 
   // 1. Actualizar entradas existentes preservando tier/notes/roles manuales
@@ -506,4 +506,23 @@ export function mergeRiotSyncIntoPlayer(
       : null,
     pool: [...updatedExisting, ...newlyDiscovered],
   };
+}
+
+
+/**
+ * Aplica el resultado de una sincronización de Riot (calculado sobre una copia vieja del jugador, a veces minutos antes)
+ * sobre el jugador ACTUAL, sin pisar lo que el usuario editó mientras tanto (roles flex, nombre, tiers/notas/roles del pool).
+ * Toma de la sincronización solo lo que ella produce: la cuenta Riot (registro, maestría, estado) y las estadísticas del pool.
+ */
+export function carrySyncOnto(current: RosterPlayer, synced: RosterPlayer): RosterPlayer {
+  const syncedByChamp = new Map(synced.pool.map((e) => [e.championId.toLowerCase(), e]));
+  const seen = new Set<string>();
+  const pool = current.pool.map((e) => {
+    const k = e.championId.toLowerCase();
+    seen.add(k);
+    const s = syncedByChamp.get(k);
+    return s ? { ...e, riotStats: s.riotStats ?? e.riotStats, updatedAt: s.updatedAt ?? e.updatedAt } : e;
+  });
+  for (const e of synced.pool) if (!seen.has(e.championId.toLowerCase())) pool.push(e);
+  return { ...current, riotAccount: synced.riotAccount ?? current.riotAccount, pool };
 }
