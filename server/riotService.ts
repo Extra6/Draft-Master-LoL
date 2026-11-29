@@ -947,7 +947,8 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
       remakesSkipped,
       nonSrSkipped,
       matchesFailed,
-      totalMasteryCount: masteries.length,
+      // Solo campeones distintos que existen en el juego (la API puede devolver ids sin campeón jugable o repetidos).
+      totalMasteryCount: numericByChamp.size,
       newMatches,
       ignoredMatchIds,
       backlogRemaining,

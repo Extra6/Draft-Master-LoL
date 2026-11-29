@@ -54,7 +54,7 @@ export default function RiotAccountSummary({ account }: { account: RiotAccountRe
         ) : null}
       </div>
       <div className="text-lo-silver">
-        Maestría de por vida: {account.totalMasteryCount ?? account.masteries?.length ?? 0} campeones (independiente del historial reciente)
+        Maestría de por vida: {account.totalMasteryCount ?? account.masteries?.length ?? 0} campeones distintos con puntos (independiente del historial reciente)
       </div>
     </div>
   );
