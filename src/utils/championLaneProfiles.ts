@@ -4,6 +4,11 @@
  * Factual, canonical competitive definitions based on Riot Data Dragon 16.19.1 (Patch 26.19)
  * and mechanical kit attributes.
  * 
+ * IMPORTANTE: estos valores son un PRIOR de la fase de líneas (niveles 1-6, sin ítems core), NO reglas fijas.
+ * Waveclear, poke, sustain, presión y movilidad cambian con ítems, nivel, jugador y matchup. El motor no los lee
+ * directamente: usa contextualLaneProfile.ts, que los corrige con evidencia pro real (oro/CS/XP @10-15, escalado
+ * en partidas largas, ponderados por recencia) y con la fase de la partida.
+ *
  * This file serves as the Strategic Lane Profile layer:
  * 173 champions -> Factual/Mechanical Profile -> Strategic Lane Profile -> Analysis
  */

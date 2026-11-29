@@ -200,8 +200,10 @@ export function masteryBonusFor(
   const days = daysBetween(lastPlayTime, nowMs);
   if (!Number.isFinite(points) || points < MASTERY_MIN_POINTS) return { delta: 0, days };
   const tier = points >= 250_000 ? 0.75 : points >= 100_000 ? 0.5 : 0.25;
-  const recency = days === null ? 0.6 : days <= 90 ? 1 : days <= 365 ? 0.75 : 0.5;
-  const exp = gamesCount >= 5 ? 0.5 : 1;
+  // La maestría de por vida NO define el pool: las partidas recientes mandan. Sin práctica reciente, el bono se achica;
+  // con partidas reales ya contadas en prepDelta, la maestría casi no suma (no se cuenta dos veces).
+  const recency = days === null ? 0.5 : days <= 90 ? 1 : days <= 365 ? 0.6 : 0.35;
+  const exp = gamesCount >= 5 ? 0.4 : gamesCount >= 2 ? 0.7 : 1;
   return { delta: Math.round(Math.min(MASTERY_MAX_DELTA, tier * recency * exp) * 100) / 100, days };
 }
 

@@ -206,3 +206,25 @@ export function proTopPriority(n: number): string[] {
     .sort((a, b) => (proPriority(b) ?? 0) - (proPriority(a) ?? 0) || a.localeCompare(b))
     .slice(0, n);
 }
+
+/** Fase de línea empírica de un campeón en un rol (profesional, ponderada por recencia). Null sin muestra suficiente. */
+export interface ProLanePhase {
+  /** Muestra efectiva (partidas ponderadas) con diferenciales disponibles. */
+  n: number;
+  /** Diferencial de oro/xp/cs @10 y oro @15 contra el rival directo, contraído hacia 0. */
+  gd10: number; xpd10: number; csd10: number; gd15: number;
+  /** Winrate en partidas largas menos cortas (contraído); + = escala mejor. Null si falta muestra. */
+  longEdge: number | null;
+}
+export const PRO_MIN_PHASE_GAMES = 12;
+const K_PHASE = 25; // pseudo-partidas efectivas hacia diferencial 0
+export function proLanePhase(id: string, role: Role): ProLanePhase | null {
+  const cid = resolve(id);
+  const row = cid ? (DATA as unknown as { lanePhase?: Record<string, number[]> }).lanePhase?.[`${cid}|${role}`] : undefined;
+  if (!row || row[0] < PRO_MIN_PHASE_GAMES) return null;
+  const [n, gd10, csd10, xpd10, gd15, nS, wS, nL, wL] = row;
+  const sh = n / (n + K_PHASE);
+  const KL = 20;
+  const longEdge = nS >= 12 && nL >= 12 ? (wL + 0.5 * KL) / (nL + KL) - (wS + 0.5 * KL) / (nS + KL) : null;
+  return { n, gd10: gd10 * sh, xpd10: xpd10 * sh, csd10: csd10 * sh, gd15: gd15 * sh, longEdge };
+}

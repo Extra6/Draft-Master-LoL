@@ -4,7 +4,35 @@
  */
 
 import { getChampionCapabilities, ChampionCapabilities } from './championCapabilities';
-import { getChampionLaneProfile, ChampionLaneProfile, LaneRating, EffectiveRangeTier } from './championLaneProfiles';
+import { ChampionLaneProfile, LaneRating, EffectiveRangeTier } from './championLaneProfiles';
+import { getContextualLaneProfile, type LanePhase } from './contextualLaneProfile';
+
+/** Fase con la que se leen los perfiles durante una evaluación (ver contextualLaneProfile). */
+let activePhase: LanePhase = 'EARLY';
+/** Peso de la fase media en el valor final: la línea decide la salida, pero los ítems core ya cuentan. */
+const MID_PHASE_WEIGHT = 0.3;
+const verdictOf = (v: number): LaneVerdict => (v >= 62 ? 'FAVORABLE' : v >= 54 ? 'SLIGHTLY_FAVORABLE' : v <= 38 ? 'UNFAVORABLE' : v <= 46 ? 'SLIGHTLY_UNFAVORABLE' : 'NEUTRAL');
+
+function blendPhases(run: () => LaneValueAnalysis): LaneValueAnalysis {
+  const prev = activePhase;
+  try {
+    activePhase = 'EARLY';
+    const early = run();
+    activePhase = 'MID';
+    const mid = run();
+    if (Math.abs(mid.laneValue - early.laneValue) < 0.5) return early;
+    const blended = Math.round(((1 - MID_PHASE_WEIGHT) * early.laneValue + MID_PHASE_WEIGHT * mid.laneValue) * 100) / 100;
+    const dir = mid.laneValue > early.laneValue ? 'mejora' : 'empeora';
+    return {
+      ...early,
+      laneValue: blended,
+      laneVerdict: verdictOf(blended),
+      keyFactors: [...early.keyFactors, `Fase media: la línea ${dir} tras ítems core (${early.laneValue.toFixed(1)} → ${mid.laneValue.toFixed(1)})`],
+    };
+  } finally {
+    activePhase = prev;
+  }
+}
 import { getAbilityEffectProfile } from './abilityEffectProfiles';
 
 export type Role = 'TOP' | 'JUNGLE' | 'MID' | 'ADC' | 'SUPPORT';
@@ -720,12 +748,16 @@ export function mapShiftToLaneValue(totalShift: number, saturationThreshold = 36
  * Computes 1v1 Solo Lane Value (Top, Mid, or isolated analysis).
  * Completely contextual, zero power score.
  */
-export function evaluateSoloLaneValue(
+export function evaluateSoloLaneValue(ally: LaneParticipant, opponent: LaneParticipant): LaneValueAnalysis {
+  return blendPhases(() => evaluateSoloLaneValueAt(ally, opponent));
+}
+
+function evaluateSoloLaneValueAt(
   ally: LaneParticipant,
   opponent: LaneParticipant
 ): LaneValueAnalysis {
-  const allyProfile = getChampionLaneProfile(ally.championId);
-  const oppProfile = getChampionLaneProfile(opponent.championId);
+  const allyProfile = getContextualLaneProfile(ally.championId, ally.role, activePhase);
+  const oppProfile = getContextualLaneProfile(opponent.championId, opponent.role, activePhase);
   const allyCapRaw = getChampionCapabilities(ally.championId);
   const oppCapRaw = getChampionCapabilities(opponent.championId);
 
@@ -1092,10 +1124,19 @@ export function evaluateDuoLaneValue(
   oppAdc: LaneParticipant,
   oppSupp: LaneParticipant
 ): LaneValueAnalysis {
-  const allyAdcProf = getChampionLaneProfile(allyAdc.championId);
-  const allySuppProf = getChampionLaneProfile(allySupp.championId);
-  const oppAdcProf = getChampionLaneProfile(oppAdc.championId);
-  const oppSuppProf = getChampionLaneProfile(oppSupp.championId);
+  return blendPhases(() => evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp));
+}
+
+function evaluateDuoLaneValueAt(
+  allyAdc: LaneParticipant,
+  allySupp: LaneParticipant,
+  oppAdc: LaneParticipant,
+  oppSupp: LaneParticipant
+): LaneValueAnalysis {
+  const allyAdcProf = getContextualLaneProfile(allyAdc.championId, allyAdc.role, activePhase);
+  const allySuppProf = getContextualLaneProfile(allySupp.championId, allySupp.role, activePhase);
+  const oppAdcProf = getContextualLaneProfile(oppAdc.championId, oppAdc.role, activePhase);
+  const oppSuppProf = getContextualLaneProfile(oppSupp.championId, oppSupp.role, activePhase);
 
   const allyAdcCap = getChampionCapabilities(allyAdc.championId);
   const allySuppCap = getChampionCapabilities(allySupp.championId);

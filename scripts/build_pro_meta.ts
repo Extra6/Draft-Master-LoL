@@ -50,7 +50,8 @@ function splitCsv(line: string): string[] {
 }
 
 interface Row { [k: string]: string }
-interface Game { date: string; year: string; league: string; patch: string; sides: Record<string, { result: number; players: Record<string, string>; picks: string[]; bans: string[]; firstPick: number }> }
+interface Phase { gd10: number | null; xpd10: number | null; csd10: number | null; gd15: number | null }
+interface Game { date: string; year: string; league: string; patch: string; len: number; sides: Record<string, { result: number; players: Record<string, string>; phase: Record<string, Phase>; picks: string[]; bans: string[]; firstPick: number }> }
 
 async function readAll(): Promise<Map<string, Game>> {
   const games = new Map<string, Game>();
@@ -73,10 +74,10 @@ async function readAll(): Promise<Map<string, Game>> {
       if (!gid || (side !== 'Blue' && side !== 'Red')) continue;
       let g = games.get(gid);
       if (!g) {
-        g = { date: (get('date') || '').slice(0, 10), year: (get('date') || '').slice(0, 4) || get('year'), league: get('league'), patch: get('patch'), sides: {} };
+        g = { date: (get('date') || '').slice(0, 10), year: (get('date') || '').slice(0, 4) || get('year'), league: get('league'), patch: get('patch'), len: Number(get('gamelength')) || 0, sides: {} };
         games.set(gid, g);
       }
-      const s = (g.sides[side] ||= { result: Number(get('result')) || 0, players: {}, picks: [], bans: [], firstPick: 0 });
+      const s = (g.sides[side] ||= { result: Number(get('result')) || 0, players: {}, phase: {}, picks: [], bans: [], firstPick: 0 });
       const pos = get('position');
       if (pos === 'team') {
         s.picks = [1, 2, 3, 4, 5].map(i => get(`pick${i}`));
@@ -85,6 +86,9 @@ async function readAll(): Promise<Map<string, Game>> {
         s.result = Number(get('result')) || s.result;
       } else if (ROLE_MAP[pos]) {
         s.players[ROLE_MAP[pos]] = get('champion');
+        const num = (k: string) => { const v = get(k); return v === '' || !Number.isFinite(Number(v)) ? null : Number(v); };
+        s.phase[ROLE_MAP[pos]] = { gd10: num('golddiffat10'), xpd10: num('xpdiffat10'), csd10: num('csdiffat10'), gd15: num('golddiffat15') };
+        if (!g.len) g.len = Number(get('gamelength')) || 0;
         s.result = Number(get('result')) || s.result;
       }
     }
@@ -104,6 +108,8 @@ async function main() {
   const champ = new Map<string, { n: number; w: number; ww: number; nw: number; bans: number; nwBans: number; roles: Record<string, number>; slotSum: number; slotN: number; firstRot: number; firstRotN: number; ban13: number; ban45: number; blue: number; blueN: number }>();
   const pair = { botDuo: new Map<string, Cnt>(), jngMid: new Map<string, Cnt>(), topJng: new Map<string, Cnt>(), jngSup: new Map<string, Cnt>() };
   const lane = new Map<string, Cnt>();
+  // Fase de línea empírica por campeón+rol: diferenciales vs el rival directo (ya relativos, media 0) y rendimiento por duración.
+  const phaseAcc = new Map<string, { n: number; gd10: number; csd10: number; xpd10: number; gd15: number; nS: number; wS: number; nL: number; wL: number; nM: number }>();
   const supGivenAdc = new Map<string, Map<string, number>>();
   let total = 0;
   let totalW = 0;
@@ -145,6 +151,20 @@ async function main() {
         if (!id) continue;
         const e = getC(id);
         e.n++; e.w += win; e.ww += win * wt; e.nw += wt;
+        {
+          const ph = s.phase[role];
+          const k = `${id}|${role}`;
+          const a = phaseAcc.get(k) || { n: 0, gd10: 0, csd10: 0, xpd10: 0, gd15: 0, nS: 0, wS: 0, nL: 0, wL: 0, nM: 0 };
+          if (ph && ph.gd10 !== null && ph.csd10 !== null && ph.xpd10 !== null && ph.gd15 !== null) {
+            a.n += wt; a.gd10 += ph.gd10 * wt; a.csd10 += ph.csd10 * wt; a.xpd10 += ph.xpd10 * wt; a.gd15 += ph.gd15 * wt;
+          }
+          if (g.len > 0) {
+            if (g.len <= 1740) { a.nS += wt; a.wS += win * wt; }
+            else if (g.len >= 1980) { a.nL += wt; a.wL += win * wt; }
+            else a.nM += wt;
+          }
+          phaseAcc.set(k, a);
+        }
         e.roles[role] = (e.roles[role] || 0) + wt;
         e.blueN += wt; if (sName === 'Blue') e.blue += wt;
         const slot = s.picks.findIndex(p => p === s.players[role]);
@@ -208,6 +228,12 @@ async function main() {
     for (const [sup, w] of [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12)) o[sup] = r4(w / sum);
     supDist[adc] = o;
   }
+  // [n_eff, gd10, csd10, xpd10, gd15, nCortas, winsCortas, nLargas, winsLargas] — medias ponderadas por recencia.
+  const lanePhase: Record<string, number[]> = {};
+  for (const [k, a] of [...phaseAcc.entries()].sort((x, y) => x[0].localeCompare(y[0]))) {
+    if (a.n < 4) continue;
+    lanePhase[k] = [r4(a.n), Math.round(a.gd10 / a.n), r4(a.csd10 / a.n), Math.round(a.xpd10 / a.n), Math.round(a.gd15 / a.n), r4(a.nS), r4(a.wS), r4(a.nL), r4(a.wL)];
+  }
   const out = {
     meta: {
       source: "Oracle's Elixir (datos de competitivo profesional; no solo queue)",
@@ -227,6 +253,7 @@ async function main() {
     topJng: compact(pair.topJng, 2),
     jngSup: compact(pair.jngSup, 2),
     lane: compact(lane, 1.5),
+    lanePhase,
     supGivenAdc: supDist,
   };
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
