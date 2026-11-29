@@ -97,12 +97,16 @@ export async function createPostgresDatabase(connectionString: string): Promise<
     connectionString.includes('127.0.0.1') ||
     connectionString.includes('sslmode=disable');
 
+  const allowSelfSigned =
+    process.env.PG_ALLOW_SELF_SIGNED_DB === 'true' ||
+    connectionString.includes('sslmode=no-verify');
+
   const pool = new Pool({
     connectionString,
     max: isVercelRuntime() ? 3 : 8,
     idleTimeoutMillis: 15_000,
     connectionTimeoutMillis: 8_000,
-    ssl: isLocalHost ? undefined : { rejectUnauthorized: false },
+    ssl: isLocalHost ? undefined : { rejectUnauthorized: !allowSelfSigned },
   });
 
   const execOn = (client: { query: Pool['query'] }): SqlExecutor => ({

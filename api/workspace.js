@@ -109,35 +109,50 @@ function parseCookies(req) {
   }
   return result;
 }
+function extractTrustedHostSet() {
+  const trusted = /* @__PURE__ */ new Set();
+  const addHostOrUrl = (raw) => {
+    if (!raw) return;
+    for (const part of raw.split(",")) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      try {
+        const parsed = trimmed.includes("://") ? new URL(trimmed) : new URL(`https://${trimmed}`);
+        if (parsed.host) trusted.add(parsed.host.toLowerCase());
+      } catch {
+      }
+    }
+  };
+  addHostOrUrl(process.env.APP_BASE_URL);
+  addHostOrUrl(process.env.APP_URL);
+  addHostOrUrl(process.env.ALLOWED_HOSTS);
+  addHostOrUrl(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  addHostOrUrl(process.env.VERCEL_BRANCH_URL);
+  addHostOrUrl(process.env.VERCEL_URL);
+  return trusted;
+}
+function isValidHostHeader(host) {
+  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[::1\](:\d{1,5})?$/i.test(host);
+}
 function extractAllowedHosts(req) {
-  const allowed = /* @__PURE__ */ new Set();
+  const allowed = extractTrustedHostSet();
   const addHost = (raw) => {
     if (!raw) return;
     const h = raw.split(",")[0].trim().toLowerCase();
-    if (h) allowed.add(h);
+    if (h && isValidHostHeader(h)) allowed.add(h);
   };
   addHost(typeof req.headers.host === "string" ? req.headers.host : void 0);
   addHost(
     typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : void 0
   );
-  if (process.env.APP_BASE_URL) {
-    try {
-      allowed.add(new URL(process.env.APP_BASE_URL).host.toLowerCase());
-    } catch {
-    }
-  }
-  if (process.env.APP_URL) {
-    try {
-      allowed.add(new URL(process.env.APP_URL).host.toLowerCase());
-    } catch {
-    }
-  }
   return allowed;
 }
 function verifyCsrfAndOrigin(req, sessionCsrfSecret) {
   const allowedHosts = extractAllowedHosts(req);
   const originHeader = typeof req.headers.origin === "string" ? req.headers.origin : "";
   const refererHeader = typeof req.headers.referer === "string" ? req.headers.referer : "";
+  const csrfHeader = typeof req.headers["x-csrf-token"] === "string" ? req.headers["x-csrf-token"].trim() : "";
+  const requestedWithHeader = typeof req.headers["x-requested-with"] === "string" ? req.headers["x-requested-with"].trim() : "";
   if (originHeader) {
     try {
       const originHost = new URL(originHeader).host.toLowerCase();
@@ -164,9 +179,14 @@ function verifyCsrfAndOrigin(req, sessionCsrfSecret) {
     } catch {
       return { ok: false, code: "CSRF_INVALID_REFERER", error: "Encabezado Referer inv\xE1lido." };
     }
+  } else if (!csrfHeader && !requestedWithHeader) {
+    return {
+      ok: false,
+      code: "CSRF_ORIGIN_MISSING",
+      error: "Faltan encabezados de origen o seguridad CSRF."
+    };
   }
   const cookies = parseCookies(req);
-  const csrfHeader = typeof req.headers["x-csrf-token"] === "string" ? req.headers["x-csrf-token"].trim() : "";
   const csrfCookie = (cookies[CSRF_COOKIE_NAME] || "").trim();
   if (sessionCsrfSecret) {
     if (!csrfHeader || !timingSafeEqualString(csrfHeader, sessionCsrfSecret)) {
@@ -420,12 +440,13 @@ function isVercelRuntime() {
 }
 async function createPostgresDatabase(connectionString) {
   const isLocalHost = connectionString.includes("localhost") || connectionString.includes("127.0.0.1") || connectionString.includes("sslmode=disable");
+  const allowSelfSigned = process.env.PG_ALLOW_SELF_SIGNED_DB === "true" || connectionString.includes("sslmode=no-verify");
   const pool = new Pool({
     connectionString,
     max: isVercelRuntime() ? 3 : 8,
     idleTimeoutMillis: 15e3,
     connectionTimeoutMillis: 8e3,
-    ssl: isLocalHost ? void 0 : { rejectUnauthorized: false }
+    ssl: isLocalHost ? void 0 : { rejectUnauthorized: !allowSelfSigned }
   });
   const execOn = (client) => ({
     async query(sql, params = []) {
@@ -590,32 +611,42 @@ async function sendViaResend(params) {
   }
   return { delivered: true, provider: "RESEND" };
 }
+function escapeHtml(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function sanitizePlainTextName(value) {
+  return value.replace(/[\r\n<>]/g, "").trim() || "Coach";
+}
 async function sendVerificationEmail(params) {
-  const safeName = params.displayName.replace(/[<>&"]/g, "");
+  const plainName = sanitizePlainTextName(params.displayName);
+  const htmlName = escapeHtml(plainName);
+  const htmlUrl = escapeHtml(params.verifyUrl);
   return sendViaResend({
     to: params.to,
     subject: "Verific\xE1 tu email en Draftmaster",
-    text: `Hola ${safeName},
+    text: `Hola ${plainName},
 
 Confirm\xE1 tu direcci\xF3n de correo en Draftmaster usando este enlace (v\xE1lido por 24 horas):
 ${params.verifyUrl}
 
 Si no creaste esta cuenta, ignor\xE1 este mensaje.`,
-    html: `<p>Hola <strong>${safeName}</strong>,</p><p>Confirm\xE1 tu direcci\xF3n de correo en Draftmaster (enlace v\xE1lido por 24 horas):</p><p><a href="${params.verifyUrl}">${params.verifyUrl}</a></p><p>Si no creaste esta cuenta, pod\xE9s ignorar este mensaje.</p>`
+    html: `<p>Hola <strong>${htmlName}</strong>,</p><p>Confirm\xE1 tu direcci\xF3n de correo en Draftmaster (enlace v\xE1lido por 24 horas):</p><p><a href="${htmlUrl}">${htmlUrl}</a></p><p>Si no creaste esta cuenta, pod\xE9s ignorar este mensaje.</p>`
   });
 }
 async function sendPasswordResetEmail(params) {
-  const safeName = params.displayName.replace(/[<>&"]/g, "");
+  const plainName = sanitizePlainTextName(params.displayName);
+  const htmlName = escapeHtml(plainName);
+  const htmlUrl = escapeHtml(params.resetUrl);
   return sendViaResend({
     to: params.to,
     subject: "Recuperaci\xF3n de contrase\xF1a en Draftmaster",
-    text: `Hola ${safeName},
+    text: `Hola ${plainName},
 
 Recibimos una solicitud para restablecer tu contrase\xF1a en Draftmaster (enlace v\xE1lido por 30 minutos):
 ${params.resetUrl}
 
 Si no realizaste esta solicitud, ignor\xE1 este correo.`,
-    html: `<p>Hola <strong>${safeName}</strong>,</p><p>Para restablecer tu contrase\xF1a en Draftmaster (v\xE1lido por 30 minutos), us\xE1 el siguiente enlace:</p><p><a href="${params.resetUrl}">${params.resetUrl}</a></p><p>Si no realizaste esta solicitud, pod\xE9s ignorar este correo.</p>`
+    html: `<p>Hola <strong>${htmlName}</strong>,</p><p>Para restablecer tu contrase\xF1a en Draftmaster (v\xE1lido por 30 minutos), us\xE1 el siguiente enlace:</p><p><a href="${htmlUrl}">${htmlUrl}</a></p><p>Si no realizaste esta solicitud, pod\xE9s ignorar este correo.</p>`
   });
 }
 
@@ -1365,7 +1396,7 @@ var OFFICIAL_173_CHAMPIONS = [
     "id": "Locke",
     "name": "Locke",
     "title": "the Ashen Exorcist",
-    "image": "https://ddragon.leagueoflegends.com/cdn/16.19.1/img/champion/Locke.png",
+    "image": "",
     "tags": [
       "Assassin",
       "Mage"
@@ -2861,11 +2892,20 @@ function normalizeDisplayName(raw, fallback) {
   const trimmed = raw.trim().slice(0, 48);
   return trimmed || fallback;
 }
-function sanitizeReturnTo(raw) {
-  if (typeof raw !== "string") return "/";
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return "/";
-  return trimmed.slice(0, 200);
+function sanitizeReturnTo(raw, popup = false) {
+  let base = "/";
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+      base = trimmed.slice(0, 180) || "/";
+    }
+  }
+  if (!popup) return base;
+  const sep = base.includes("?") ? "&" : "?";
+  return base.includes("dm_oauth_popup=1") ? base : `${base}${sep}dm_oauth_popup=1`;
+}
+function isPopupReturnTo(returnTo) {
+  return typeof returnTo === "string" && returnTo.includes("dm_oauth_popup=1");
 }
 function createAuthService(db, opts = {}) {
   const nowFn = opts.nowFn ?? (() => Date.now());
@@ -3499,7 +3539,7 @@ function createAuthService(db, opts = {}) {
         params.userId ?? null,
         codeVerifier,
         nonce,
-        sanitizeReturnTo(params.returnTo),
+        sanitizeReturnTo(params.returnTo, Boolean(params.popup)),
         now,
         now + 10 * 60 * 1e3
       ]
@@ -3519,6 +3559,14 @@ function createAuthService(db, opts = {}) {
     return {
       authorizationUrl: `https://accounts.google.com/o/oauth2/v2/auth?${query.toString()}`
     };
+  }
+  async function peekOAuthPopupMode(state, provider) {
+    if (!state) return false;
+    const row = await db.queryOne(
+      "SELECT return_to FROM oauth_states WHERE state_hash = $1 AND provider = $2",
+      [sha256Hex(state), provider]
+    );
+    return isPopupReturnTo(row?.return_to);
   }
   async function completeGoogleOAuth(params) {
     const cfg = getGoogleOAuthConfig();
@@ -3675,7 +3723,8 @@ function createAuthService(db, opts = {}) {
     });
     return {
       ...result,
-      returnTo: stateRow.return_to || "/"
+      returnTo: stateRow.return_to || "/",
+      popup: isPopupReturnTo(stateRow.return_to)
     };
   }
   async function startRiotRso(params) {
@@ -3701,7 +3750,7 @@ function createAuthService(db, opts = {}) {
         params.userId,
         codeVerifier,
         nonce,
-        sanitizeReturnTo(params.returnTo),
+        sanitizeReturnTo(params.returnTo, Boolean(params.popup)),
         now,
         now + 10 * 60 * 1e3
       ]
@@ -3826,7 +3875,8 @@ function createAuthService(db, opts = {}) {
     });
     return {
       claimed,
-      returnTo: stateRow.return_to || "/"
+      returnTo: stateRow.return_to || "/",
+      popup: isPopupReturnTo(stateRow.return_to)
     };
   }
   return {
@@ -3842,6 +3892,7 @@ function createAuthService(db, opts = {}) {
     resetPassword,
     unlinkProvider,
     deleteAccount,
+    peekOAuthPopupMode,
     startGoogleOAuth,
     completeGoogleOAuth,
     startRiotRso,
@@ -3993,24 +4044,57 @@ function createWorkspaceService(db, nowFn = () => Date.now()) {
       };
     });
   }
+  function sanitizeAuxTacticalHistory(raw) {
+    if (!Array.isArray(raw)) {
+      throw new WorkspaceError(400, "INVALID_AUX_STATE", "El historial t\xE1ctico debe ser una lista v\xE1lida.");
+    }
+    return raw.filter((item) => Boolean(item && typeof item === "object")).slice(0, 200).map((item) => ({ ...item }));
+  }
+  function sanitizeAuxSavedCompositions(raw) {
+    if (!Array.isArray(raw)) {
+      throw new WorkspaceError(400, "INVALID_AUX_STATE", "Las composiciones guardadas deben ser una lista v\xE1lida.");
+    }
+    return raw.filter((item) => Boolean(item && typeof item === "object")).slice(0, 30).map((item) => ({
+      ...item,
+      id: typeof item.id === "string" && item.id.trim() ? item.id.trim().slice(0, 80) : `comp_${Date.now()}`,
+      name: typeof item.name === "string" ? item.name.trim().slice(0, 120) : "Composici\xF3n"
+    }));
+  }
   async function updateUserAuxState(userId, patch) {
+    if (patch.autonomousOfflineMode !== void 0 && typeof patch.autonomousOfflineMode !== "boolean") {
+      throw new WorkspaceError(400, "INVALID_AUX_STATE", "El modo offline aut\xF3nomo debe ser booleano.");
+    }
     return db.transaction(async (tx) => {
       const current = await hydrateBundle(tx, userId);
-      const nextTactical = Array.isArray(patch.tacticalHistory) ? patch.tacticalHistory.slice(0, 200) : current.tacticalHistory;
-      const nextComps = Array.isArray(patch.savedCompositions) ? patch.savedCompositions.slice(0, 30) : current.savedCompositions;
+      if (typeof patch.expectedRevision === "number" && Number.isInteger(patch.expectedRevision) && patch.expectedRevision !== current.revision) {
+        throw new WorkspaceError(
+          409,
+          "WORKSPACE_REVISION_CONFLICT",
+          "Tu estado en la nube fue actualizado desde otra sesi\xF3n o dispositivo.",
+          {
+            currentRevision: current.revision,
+            cloudBundle: current
+          }
+        );
+      }
+      const nextTactical = patch.tacticalHistory !== void 0 ? sanitizeAuxTacticalHistory(patch.tacticalHistory) : current.tacticalHistory;
+      const nextComps = patch.savedCompositions !== void 0 ? sanitizeAuxSavedCompositions(patch.savedCompositions) : current.savedCompositions;
       const nextOffline = typeof patch.autonomousOfflineMode === "boolean" ? patch.autonomousOfflineMode : current.autonomousOfflineMode;
+      const nextRevision = current.revision + 1;
       const nowIso = new Date(nowFn()).toISOString();
       await tx.execute(
         `UPDATE user_workspaces
          SET tactical_history_json = $1,
              saved_compositions_json = $2,
              autonomous_offline_mode = $3,
-             updated_at = $4
-         WHERE user_id = $5`,
+             revision = $4,
+             updated_at = $5
+         WHERE user_id = $6`,
         [
           JSON.stringify(nextTactical),
           JSON.stringify(nextComps),
           nextOffline ? 1 : 0,
+          nextRevision,
           nowIso,
           userId
         ]
@@ -4020,6 +4104,7 @@ function createWorkspaceService(db, nowFn = () => Date.now()) {
         tacticalHistory: nextTactical,
         savedCompositions: nextComps,
         autonomousOfflineMode: nextOffline,
+        revision: nextRevision,
         updatedAt: nowIso,
         hasMeaningfulCloudData: workspaceHasMeaningfulContent(current.workspace) || nextTactical.length > 0 || nextComps.length > 0
       };
@@ -4258,7 +4343,8 @@ async function dispatchWorkspaceRequest(req, res, deps) {
         const bundle = await workspaceService.updateUserAuxState(sessionCtx.user.id, {
           tacticalHistory: body.tacticalHistory,
           savedCompositions: body.savedCompositions,
-          autonomousOfflineMode: body.autonomousOfflineMode
+          autonomousOfflineMode: body.autonomousOfflineMode,
+          expectedRevision: typeof body.expectedRevision === "number" ? body.expectedRevision : void 0
         });
         sendJson(res, 200, bundle);
         return;

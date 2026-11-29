@@ -763,7 +763,7 @@ var OFFICIAL_173_CHAMPIONS = [
     "id": "Locke",
     "name": "Locke",
     "title": "the Ashen Exorcist",
-    "image": "https://ddragon.leagueoflegends.com/cdn/16.19.1/img/champion/Locke.png",
+    "image": "",
     "tags": [
       "Assassin",
       "Mage"
@@ -2126,35 +2126,37 @@ function validateCandidateMatchupExplanation(rec, candidateRole, enemyPicks) {
     return { isValid: true };
   }
   const combinedExplanation = `${rec.reasoning || ""} ${rec.countersWhat || ""}`.toLowerCase();
-  const directLaneMatchupPatterns = [
-    /dealing with (?:the )?enemy ([a-z0-9'-]+) (top|mid|jungle|adc|bot|support)/i,
-    /counters? ([a-z0-9'-]+) in lane/i,
-    /laning against ([a-z0-9'-]+)/i,
-    /lane matchup against ([a-z0-9'-]+)/i,
-    /lane counter (?:to|against) ([a-z0-9'-]+)/i,
-    /frena a ([a-z0-9'-]+) en l[íi]nea/i,
-    /enfrentar a ([a-z0-9'-]+) en fase de l[íi]neas/i,
-    /contra ([a-z0-9'-]+) en (top|mid|jungle|adc|bot|support)/i
+  const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const directLaneMatchupPrefixes = [
+    "dealing with (?:the )?enemy",
+    "counters?",
+    "laning against",
+    "lane matchup against",
+    "lane counter (?:to|against)",
+    "frena a",
+    "enfrentar a",
+    "contra",
+    "matchup en l[\xEDi]nea (?:contra|frente a)",
+    "le gana la l[\xEDi]nea a",
+    "enfrentamiento directo contra"
   ];
+  const prefixUnion = `(?:${directLaneMatchupPrefixes.join("|")})`;
   for (const enemy of enemyPicks) {
     if (!enemy.championId || enemy.role === candidateRole) continue;
     const enemyName = enemy.championId.toLowerCase();
     const champObj = OFFICIAL_173_CHAMPIONS.find((c) => c.id.toLowerCase() === enemyName);
     const displayName = champObj?.name?.toLowerCase() || enemyName;
-    for (const pattern of directLaneMatchupPatterns) {
-      const match = combinedExplanation.match(pattern);
-      if (match) {
-        const matchedName = match[1]?.toLowerCase();
-        const matchedRole = match[2]?.toUpperCase();
-        if (matchedName === enemyName || matchedName === displayName || matchedRole && matchedRole !== candidateRole) {
-          return {
-            isValid: false,
-            error: `La recomendaci\xF3n para ${rec.championId} (${candidateRole}) razona contra ${enemy.championId} (${enemy.role}) como si fuera su matchup directo de carril.`
-          };
-        }
-      }
+    const enemyTokens = Array.from(/* @__PURE__ */ new Set([enemyName, displayName])).map(escapeRegex);
+    const enemyGroup = `(?:${enemyTokens.join("|")})`;
+    const directPattern = new RegExp(`${prefixUnion}\\s+${enemyGroup}(?:\\s+en\\s+(?:top|jungle|mid|adc|bot|support)|\\s+in\\s+lane|\\b|$)`, "i");
+    if (directPattern.test(combinedExplanation)) {
+      return {
+        isValid: false,
+        error: `La recomendaci\xF3n para ${rec.championId} (${candidateRole}) razona contra ${enemy.championId} (${enemy.role}) como si fuera su matchup directo de carril.`
+      };
     }
-    const crossLanePattern = new RegExp(`\\b${enemyName}\\s+(${ALL_ROLES.filter((r) => r !== candidateRole).join("|")})\\b`, "i");
+    const otherRoles = ALL_ROLES.filter((r) => r !== candidateRole).map((r) => r === "ADC" ? "(?:adc|bot)" : r.toLowerCase());
+    const crossLanePattern = new RegExp(`(?:^|[^a-z0-9])${enemyGroup}\\s+(?:en\\s+)?(?:${otherRoles.join("|")})\\b`, "i");
     if (crossLanePattern.test(combinedExplanation) && !combinedExplanation.includes("teamfight") && !combinedExplanation.includes("5v5") && !combinedExplanation.includes("pelea")) {
       return {
         isValid: false,
@@ -33609,7 +33611,7 @@ function evaluateContextualBan(params) {
 }
 
 // src/utils/patchKnowledgeService.ts
-var BUNDLED_PATCH_VERSION = "16.19.1";
+var BUNDLED_PATCH_VERSION = "16.23.1";
 
 // src/engines/strategicReasoningEngine.ts
 function buildStrategicReasoning(ev, goal) {
@@ -34527,9 +34529,8 @@ function simulateAiTurnDeterministic(state, allChampions, settings) {
       const lp = getChampionLaneProfile(c.id);
       const prio = lp?.lanePriority === "VERY_HIGH" ? 14 : lp?.lanePriority === "HIGH" ? 8 : 0;
       return { id: c.id, score: eff + flex + prio };
-    }).sort((a, b) => b.score - a.score);
-    const topSlice2 = scored.slice(0, 6);
-    const chosen2 = topSlice2[Math.floor(Math.random() * Math.max(1, topSlice2.length))];
+    }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+    const chosen2 = scored[0];
     return { championId: chosen2.id };
   }
   const filledRoles = new Set(
@@ -34575,9 +34576,8 @@ function simulateAiTurnDeterministic(state, allChampions, settings) {
     }).compositionValue;
     const overall = computeOverallValue(laneScore, compScore) + (assess.isFlexAmbiguityRelevant && allyKnown.length < 2 ? 4 : 0) + Math.round(needFit * 0.25);
     return { id: champ.id, overall };
-  }).sort((a, b) => b.overall - a.overall);
-  const topSlice = scoredPicks.slice(0, 4);
-  const chosen = topSlice[Math.floor(Math.random() * Math.max(1, topSlice.length))];
+  }).sort((a, b) => b.overall - a.overall || a.id.localeCompare(b.id));
+  const chosen = scoredPicks[0];
   return {
     championId: chosen?.id || available[0].id,
     intendedRole: targetRole
@@ -34819,7 +34819,7 @@ var getAi = () => {
     apiKey,
     httpOptions: {
       headers: {
-        "User-Agent": "aistudio-build"
+        "User-Agent": "Draftmaster/1.0"
       }
     }
   });
@@ -34854,7 +34854,19 @@ var withTimeout = (promise, ms, timeoutError) => {
   });
 };
 var responseCache = /* @__PURE__ */ new Map();
+var MAX_RESPONSE_CACHE = 200;
 var CACHE_TTL_MS = 15 * 60 * 1e3;
+function setCachedResponse(key2, response, now) {
+  if (responseCache.has(key2)) {
+    responseCache.delete(key2);
+  }
+  responseCache.set(key2, { response, timestamp: now });
+  while (responseCache.size > MAX_RESPONSE_CACHE) {
+    const oldestKey = responseCache.keys().next().value;
+    if (oldestKey === void 0) break;
+    responseCache.delete(oldestKey);
+  }
+}
 var modelLockouts = /* @__PURE__ */ new Map();
 var LOCKOUT_DURATION_MS = 2 * 60 * 1e3;
 var isCircuitBroken = false;
@@ -34869,6 +34881,28 @@ function getCacheKey(prompt, schema) {
   const schemaStr = schema ? JSON.stringify(schema) : "";
   return `${normPrompt}__${schemaStr}`;
 }
+function buildTakenChampionSet(state, champions = OFFICIAL_173_CHAMPIONS, extraChampion) {
+  const taken = /* @__PURE__ */ new Set();
+  const addEntry = (raw) => {
+    if (!raw) return;
+    const lower = raw.toLowerCase();
+    taken.add(lower);
+    const match = champions.find(
+      (c) => c.id.toLowerCase() === lower || c.name.toLowerCase() === lower
+    );
+    if (match) {
+      taken.add(match.id.toLowerCase());
+      taken.add(match.name.toLowerCase());
+    }
+  };
+  (state?.bluePicks || []).forEach((p) => addEntry(p?.championId));
+  (state?.redPicks || []).forEach((p) => addEntry(p?.championId));
+  (state?.blueBans || []).forEach((b) => addEntry(b));
+  (state?.redBans || []).forEach((b) => addEntry(b));
+  (state?.fearlessLockedIds || []).forEach((f) => addEntry(f));
+  if (extraChampion) addEntry(extraChampion);
+  return taken;
+}
 async function generateAIContentOrNull(prompt, schema) {
   const cacheKey = getCacheKey(prompt, schema);
   const now = Date.now();
@@ -34876,9 +34910,14 @@ async function generateAIContentOrNull(prompt, schema) {
     return null;
   }
   const cached = responseCache.get(cacheKey);
-  if (cached && now - cached.timestamp < CACHE_TTL_MS) {
-    console.log(`[Server AI] Serving cached Strategic response.`);
-    return cached.response;
+  if (cached) {
+    if (now - cached.timestamp < CACHE_TTL_MS) {
+      responseCache.delete(cacheKey);
+      responseCache.set(cacheKey, cached);
+      console.log(`[Server AI] Serving cached Strategic response.`);
+      return cached.response;
+    }
+    responseCache.delete(cacheKey);
   }
   if (isCircuitBroken) {
     if (now - lastCircuitBrokenTime < CIRCUIT_RECOVERY_MS) {
@@ -35004,7 +35043,7 @@ async function generateAIContentOrNull(prompt, schema) {
     }
   }
   if (successfulResponse) {
-    responseCache.set(cacheKey, { response: successfulResponse, timestamp: Date.now() });
+    setCachedResponse(cacheKey, successfulResponse, Date.now());
     return successfulResponse;
   }
   let errorString = "";
@@ -35213,60 +35252,6 @@ async function analyzeComposition(state, scenario) {
     properties,
     required
   };
-  const buildDeterministicCompositionAnalysis = () => {
-    const bluePicked = (state.bluePicks || []).filter((p) => Boolean(p.championId)).map((p) => ({ championId: p.championId, role: p.role || "MID" }));
-    const redPicked = (state.redPicks || []).filter((p) => Boolean(p.championId)).map((p) => ({ championId: p.championId, role: p.role || "MID" }));
-    const blueEval = evaluateCompositionValue({ allyTeam: bluePicked, enemyTeam: redPicked });
-    const redEval = evaluateCompositionValue({ allyTeam: redPicked, enemyTeam: bluePicked });
-    const collectSynergies = (team) => {
-      const out = [];
-      for (let i = 0; i < team.length; i++) {
-        for (let j = i + 1; j < team.length; j++) {
-          const cA = OFFICIAL_173_CHAMPIONS.find((c) => c.id.toLowerCase() === team[i].championId.toLowerCase());
-          const cB = OFFICIAL_173_CHAMPIONS.find((c) => c.id.toLowerCase() === team[j].championId.toLowerCase());
-          if (!cA || !cB) continue;
-          const inter = evaluateAllMechanicalInteractions(cA, cB, "ALLY")[0];
-          if (inter) {
-            out.push({ champA: cA.id, champB: cB.id, type: "SYNERGY", description: sanitizeSec14Prose(inter.description), intensity: inter.intensity });
-          }
-        }
-      }
-      return out.slice(0, 3);
-    };
-    const crossCounters = [];
-    for (const b of bluePicked) {
-      for (const r of redPicked) {
-        const cB = OFFICIAL_173_CHAMPIONS.find((c) => c.id.toLowerCase() === b.championId.toLowerCase());
-        const cR = OFFICIAL_173_CHAMPIONS.find((c) => c.id.toLowerCase() === r.championId.toLowerCase());
-        if (!cB || !cR) continue;
-        const inter = evaluateAllMechanicalInteractions(cB, cR, { relationshipType: "ENEMY", roleA: b.role, roleB: r.role })[0];
-        if (inter && inter.intensity >= 3 && inter.advantagedChampId) {
-          const loser = inter.advantagedChampId === cB.id ? cR.id : cB.id;
-          crossCounters.push({ champA: inter.advantagedChampId, champB: loser, type: "COUNTER", description: sanitizeSec14Prose(inter.description), intensity: inter.intensity });
-        }
-      }
-    }
-    return {
-      blueTeam: {
-        synergy: bluePicked.length < 2 ? "En definici\xF3n" : `${blueEval.verdict} (${blueEval.compositionValue}/100)`,
-        strengths: blueEval.strategicAdvantages.slice(0, 3).map((s) => sanitizeSec14Prose(s)),
-        weaknesses: (blueEval.strategicDisadvantages.length > 0 ? blueEval.strategicDisadvantages : blueEval.unresolvedAspects).slice(0, 3).map((s) => sanitizeSec14Prose(s)),
-        archetype: blueEval.primaryWinCondition,
-        pairSynergies: collectSynergies(bluePicked)
-      },
-      redTeam: {
-        synergy: redPicked.length < 2 ? "En definici\xF3n" : `${redEval.verdict} (${redEval.compositionValue}/100)`,
-        strengths: redEval.strategicAdvantages.slice(0, 3).map((s) => sanitizeSec14Prose(s)),
-        weaknesses: (redEval.strategicDisadvantages.length > 0 ? redEval.strategicDisadvantages : redEval.unresolvedAspects).slice(0, 3).map((s) => sanitizeSec14Prose(s)),
-        archetype: redEval.primaryWinCondition,
-        pairSynergies: collectSynergies(redPicked)
-      },
-      overallVerdict: sanitizeSec14Prose(
-        isDraftComplete ? `Lectura estructural 5v5: Azul (${blueEval.primaryWinCondition}, ${blueEval.compositionValue}/100) frente a Rojo (${redEval.primaryWinCondition}, ${redEval.compositionValue}/100).` : `Evaluaci\xF3n parcial (${bluePicked.length}/5 Azul vs ${redPicked.length}/5 Rojo): las condiciones definitivas dependen de las selecciones restantes.`
-      ),
-      crossCounters: crossCounters.slice(0, 4)
-    };
-  };
   try {
     const text = await generateAIContentOrNull(prompt, schema);
     if (!text) return analyzeCompositionDeterministic(state);
@@ -35295,13 +35280,10 @@ async function simulateAiTurn(state, allChampions, scenario, settings) {
   const enemyComposition = formatCompositionForPrompt(enemyPicks, enemySide, isDraftComplete);
   const myBans = side === "BLUE" ? state.blueBans : state.redBans;
   const enemyBans = side === "BLUE" ? state.redBans : state.blueBans;
-  const allTaken = [
-    ...state.bluePicks.map((p) => p.championId),
-    ...state.redPicks.map((p) => p.championId),
-    ...state.blueBans,
-    ...state.redBans
-  ].filter((id) => !!id);
-  const availableChamps = effectiveAllChampions.filter((c) => !allTaken.includes(c.id));
+  const takenSet = buildTakenChampionSet(state, effectiveAllChampions);
+  const availableChamps = effectiveAllChampions.filter(
+    (c) => !takenSet.has(c.id.toLowerCase()) && !takenSet.has(c.name.toLowerCase())
+  );
   const filledRoles = new Set(
     myPicks.filter((p) => !!p.championId && !!p.role).map((p) => p.role)
   );
@@ -35320,35 +35302,6 @@ async function simulateAiTurn(state, allChampions, scenario, settings) {
   }
   const enemyFilledRoles = enemyPicks.filter((p) => !!p.championId && !!p.role).map((p) => p.role);
   const roleBanStrategy = isBan ? `Focus on banning one of the following unfilled roles: [${ALL_ROLES2.filter((r) => !enemyFilledRoles.includes(r)).join(", ")}]. Do not ban more than 2 champions for the same enemy role.` : "";
-  const pickDeterministicAiAction = () => {
-    if (isBan) {
-      const scoredBans = availableChamps.map((c) => {
-        const fb = evaluateContextualBan({
-          bannedChampId: c.id,
-          turnIndex: state.turnIndex,
-          banningSide: side,
-          playerSide: state.playerSide || side,
-          stateAtBanTime: state,
-          allChampions: effectiveAllChampions
-        });
-        const effPts = fb.efficiency === "EFFICIENT" ? 30 : fb.efficiency === "NEUTRAL" ? 15 : 0;
-        return { id: c.id, score: effPts + (getChampionRoleProfile(c.id).isFlex ? 15 : 0) };
-      }).sort((a, b) => b.score - a.score);
-      const topSlice2 = scoredBans.slice(0, 6);
-      const chosen2 = topSlice2[Math.floor(Math.random() * Math.max(1, topSlice2.length))];
-      return { championId: chosen2?.id || availableChamps[0].id };
-    }
-    const targetRole = neededRoles[0] || "MID";
-    const scoredPicks = availableChamps.map((c) => {
-      const assess = getRoleViabilityAssessment(c.id, targetRole);
-      const lp = getChampionLaneProfile(c.id);
-      const prio = lp?.lanePriority === "VERY_HIGH" ? 15 : lp?.lanePriority === "HIGH" ? 8 : 0;
-      return { id: c.id, score: assess.flexScore + prio + (getChampionRoleProfile(c.id).primaryRole === targetRole ? 20 : 0) };
-    }).sort((a, b) => b.score - a.score);
-    const topSlice = scoredPicks.slice(0, 5);
-    const chosen = topSlice[Math.floor(Math.random() * Math.max(1, topSlice.length))];
-    return { championId: chosen?.id || availableChamps[0].id, intendedRole: targetRole };
-  };
   const prompt = `
     You are a professional League of Legends drafting analyst for the ${side} team.
     Current Draft Phase: ${turn.label} (${isBan ? "BANNING" : "PICKING"})
@@ -35439,22 +35392,7 @@ async function evaluateBan(state, bannedChamp, allChampions, settings) {
     allChampions: effectiveChampions,
     comfortTargets: settings?.autoBanChampions || []
   });
-  const takenChampNames = /* @__PURE__ */ new Set();
-  (state.bluePicks || []).forEach((p) => {
-    if (p.championId) takenChampNames.add(p.championId.toLowerCase());
-  });
-  (state.redPicks || []).forEach((p) => {
-    if (p.championId) takenChampNames.add(p.championId.toLowerCase());
-  });
-  (state.blueBans || []).forEach((b) => {
-    if (b) takenChampNames.add(b.toLowerCase());
-  });
-  (state.redBans || []).forEach((b) => {
-    if (b) takenChampNames.add(b.toLowerCase());
-  });
-  if (bannedChamp) {
-    takenChampNames.add(bannedChamp.toLowerCase());
-  }
+  const takenChampNames = buildTakenChampionSet(state, effectiveChampions, bannedChamp);
   const baseScoreFromClass = banEvidence.classification === "DIRECT_THREAT" ? 86 : banEvidence.classification === "SYNERGY_DENIAL" ? 84 : banEvidence.classification === "PREVENTIVE" && banEvidence.efficiency === "EFFICIENT" ? 78 : banEvidence.classification === "PREVENTIVE" ? 66 : banEvidence.classification === "COMFORT_EXCLUSION" ? 58 : banEvidence.efficiency === "NEUTRAL" ? 52 : 34;
   const altPeers = effectiveChampions.filter((c) => !takenChampNames.has(c.id.toLowerCase()) && !takenChampNames.has(c.name.toLowerCase())).map((c) => {
     const r = getChampionRoleProfile(c.id);
@@ -35591,19 +35529,7 @@ async function getBuilderRecommendations(state, targetSlot, allChampions, settin
   const side = targetSide || state.playerSide || "BLUE";
   const enemyPicks = side === "BLUE" ? state.redPicks || [] : state.bluePicks || [];
   const yourPicks = side === "BLUE" ? state.bluePicks || [] : state.redPicks || [];
-  const takenIds = /* @__PURE__ */ new Set();
-  (state.bluePicks || []).forEach((p) => {
-    if (p?.championId) takenIds.add(p.championId.toLowerCase());
-  });
-  (state.redPicks || []).forEach((p) => {
-    if (p?.championId) takenIds.add(p.championId.toLowerCase());
-  });
-  (state.blueBans || []).forEach((b) => {
-    if (b) takenIds.add(b.toLowerCase());
-  });
-  (state.redBans || []).forEach((b) => {
-    if (b) takenIds.add(b.toLowerCase());
-  });
+  const takenIds = buildTakenChampionSet(state, effectiveChampions);
   const availablePool = effectiveChampions.filter((c) => !takenIds.has(c.id.toLowerCase()) && !takenIds.has(c.name.toLowerCase()));
   const directOpponentSlot = targetSlot !== "BAN" ? enemyPicks.find((p) => p && p.role === targetSlot && Boolean(p.championId) && p.isAssigned !== false) : null;
   const directOpponent = directOpponentSlot?.championId || null;
@@ -35841,22 +35767,7 @@ async function evaluateDraft(state, selectedChamp, role, goal, allChampions, set
   const enemy5Positions = format5Positions(enemySidePicks || [], enemySide, false);
   const blueCompFormatted = formatCompositionForPrompt(state.bluePicks || [], "BLUE", isDraftComplete);
   const redCompFormatted = formatCompositionForPrompt(state.redPicks || [], "RED", isDraftComplete);
-  const takenChampNames = /* @__PURE__ */ new Set();
-  (state.bluePicks || []).forEach((p) => {
-    if (p.championId) takenChampNames.add(p.championId.toLowerCase());
-  });
-  (state.redPicks || []).forEach((p) => {
-    if (p.championId) takenChampNames.add(p.championId.toLowerCase());
-  });
-  (state.blueBans || []).forEach((b) => {
-    if (b) takenChampNames.add(b.toLowerCase());
-  });
-  (state.redBans || []).forEach((b) => {
-    if (b) takenChampNames.add(b.toLowerCase());
-  });
-  if (selectedChamp) {
-    takenChampNames.add(selectedChamp.toLowerCase());
-  }
+  const takenChampNames = buildTakenChampionSet(state, allChampions?.length ? allChampions : OFFICIAL_173_CHAMPIONS, selectedChamp);
   const evidencePackage = buildDraftEvidencePackage(
     state,
     selectedChamp,

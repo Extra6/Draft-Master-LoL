@@ -118,7 +118,7 @@ const CounterpickLabModal = lazy(() => import("./components/CounterpickLabModal"
 const CompositionBuilderLabModal = lazy(() => import("./components/CompositionBuilderLabModal"));
 const DraftReplayModal = lazy(() => import("./components/DraftReplayModal"));
 import SecondaryNavDrawer from "./components/SecondaryNavDrawer";
-import TeamPrepWorkspace from "./components/teamPrep/TeamPrepWorkspace";
+const TeamPrepWorkspace = lazy(() => import("./components/teamPrep/TeamPrepWorkspace"));
 import SandboxPrepStrip from "./components/teamPrep/SandboxPrepStrip";
 import AccountModal, { AccountModalInitialTab } from "./components/auth/AccountModal";
 import MigrationModal from "./components/auth/MigrationModal";
@@ -277,7 +277,8 @@ export default function App() {
   );
 
   const [showConfig, setShowConfig] = useState(false);
-  const [configSearchTerm, setConfigSearchTerm] = useState("");
+  const [comfortSearchTerm, setComfortSearchTerm] = useState("");
+  const [autoBanSearchTerm, setAutoBanSearchTerm] = useState("");
   const [isBuilderMode, setIsBuilderMode] = useState(true);
   const [isCompetitiveMode, setIsCompetitiveMode] = useState(false);
   const [showSynergyOverlay, setShowSynergyOverlay] = useState(false);
@@ -389,6 +390,9 @@ export default function App() {
   const cloudHydratingRef = useRef(false);
   const cloudRevisionRef = useRef<number | null>(null);
   cloudRevisionRef.current = cloudRevision;
+  const lastSyncedWorkspaceJsonRef = useRef<string | null>(null);
+  const lastSyncedAuxJsonRef = useRef<string | null>(null);
+  const lastSyncedSettingsJsonRef = useRef<string | null>(null);
   const teamPrepRef = useRef(teamPrepWorkspace);
   teamPrepRef.current = teamPrepWorkspace;
   const tacticalHistoryRef = useRef(tacticalHistory);
@@ -402,6 +406,12 @@ export default function App() {
 
   const applyCloudBundle = React.useCallback((bundle: CloudWorkspaceBundle) => {
     cloudHydratingRef.current = true;
+    lastSyncedWorkspaceJsonRef.current = JSON.stringify(bundle.workspace);
+    lastSyncedAuxJsonRef.current = JSON.stringify({
+      tacticalHistory: bundle.tacticalHistory,
+      savedCompositions: bundle.savedCompositions,
+      autonomousOfflineMode: bundle.autonomousOfflineMode,
+    });
     setTeamPrepWorkspace(bundle.workspace);
     setTacticalHistory(bundle.tacticalHistory);
     saveTacticalHistory(bundle.tacticalHistory);
@@ -411,9 +421,9 @@ export default function App() {
     setAutonomousOfflineMode(bundle.autonomousOfflineMode);
     setCloudRevision(bundle.revision);
     setCloudUpdatedAt(bundle.updatedAt);
-    setTimeout(() => {
+    queueMicrotask(() => {
       cloudHydratingRef.current = false;
-    }, 50);
+    });
   }, []);
 
   const applyAuthenticatedUserSettings = React.useCallback((user: AuthUser) => {
@@ -424,10 +434,13 @@ export default function App() {
         user.settings.autoBanChampions.length > 0)
     ) {
       cloudHydratingRef.current = true;
+      lastSyncedSettingsJsonRef.current = JSON.stringify(user.settings);
       setUserSettings(user.settings);
-      setTimeout(() => {
+      queueMicrotask(() => {
         cloudHydratingRef.current = false;
-      }, 50);
+      });
+    } else if (user.settings) {
+      lastSyncedSettingsJsonRef.current = JSON.stringify(user.settings);
     }
   }, []);
 
@@ -540,6 +553,8 @@ export default function App() {
   useEffect(() => {
     if (!authUser || !capabilities.databaseConfigured) return;
     if (cloudHydratingRef.current || migrationState?.isOpen) return;
+    const serialized = JSON.stringify(teamPrepWorkspace);
+    if (serialized === lastSyncedWorkspaceJsonRef.current) return;
     const timer = setTimeout(() => {
       if (cloudHydratingRef.current) return;
       saveCloudWorkspace({
@@ -547,6 +562,7 @@ export default function App() {
         expectedRevision: cloudRevisionRef.current ?? undefined,
       })
         .then((bundle) => {
+          lastSyncedWorkspaceJsonRef.current = JSON.stringify(bundle.workspace);
           setCloudRevision(bundle.revision);
           setCloudUpdatedAt(bundle.updatedAt);
         })
@@ -564,26 +580,51 @@ export default function App() {
   useEffect(() => {
     if (!authUser || !capabilities.databaseConfigured) return;
     if (cloudHydratingRef.current || migrationState?.isOpen) return;
+    const auxPayload = {
+      tacticalHistory,
+      savedCompositions,
+      autonomousOfflineMode: offlineMode,
+    };
+    const serialized = JSON.stringify(auxPayload);
+    if (serialized === lastSyncedAuxJsonRef.current) return;
     const timer = setTimeout(() => {
       if (cloudHydratingRef.current) return;
       saveCloudUserAuxState({
-        tacticalHistory,
-        savedCompositions,
-        autonomousOfflineMode: offlineMode,
-      }).catch(() => {});
+        ...auxPayload,
+        expectedRevision: cloudRevisionRef.current ?? undefined,
+      })
+        .then((bundle) => {
+          lastSyncedAuxJsonRef.current = JSON.stringify({
+            tacticalHistory: bundle.tacticalHistory,
+            savedCompositions: bundle.savedCompositions,
+            autonomousOfflineMode: bundle.autonomousOfflineMode,
+          });
+          setCloudRevision(bundle.revision);
+          setCloudUpdatedAt(bundle.updatedAt);
+        })
+        .catch((err: any) => {
+          if (err?.code === "WORKSPACE_REVISION_CONFLICT" && err?.details?.cloudBundle) {
+            setAuthBanner("Tus datos en la nube cambiaron desde otra sesión. Recargando versión más reciente...");
+            applyCloudBundle(err.details.cloudBundle as CloudWorkspaceBundle);
+          }
+        });
     }, 900);
     return () => clearTimeout(timer);
-  }, [authUser, capabilities.databaseConfigured, tacticalHistory, savedCompositions, offlineMode, migrationState?.isOpen]);
+  }, [authUser, capabilities.databaseConfigured, tacticalHistory, savedCompositions, offlineMode, migrationState?.isOpen, applyCloudBundle]);
 
   // Sincronización de preferencias de usuario (roles/comfort/bans) al perfil autenticado
   useEffect(() => {
     if (!authUser || !capabilities.databaseConfigured) return;
     if (cloudHydratingRef.current) return;
-    if (JSON.stringify(userSettings) === JSON.stringify(authUser.settings)) return;
+    const serialized = JSON.stringify(userSettings);
+    if (serialized === lastSyncedSettingsJsonRef.current || serialized === JSON.stringify(authUser.settings)) return;
     const timer = setTimeout(() => {
       if (cloudHydratingRef.current) return;
       updateUserProfile({ settings: userSettings })
-        .then((res) => setAuthUser(res.user))
+        .then((res) => {
+          lastSyncedSettingsJsonRef.current = JSON.stringify(res.user.settings);
+          setAuthUser(res.user);
+        })
         .catch(() => {});
     }, 900);
     return () => clearTimeout(timer);
@@ -913,40 +954,38 @@ export default function App() {
   }
 
   function applyTurnInBuilder(champ: Champion) {
-    if (!activeSlot) return;
+    if (!activeSlot || !draft) return;
     if (sandboxPrepContext.fearlessLockedLowerSet.has(champ.id.toLowerCase())) return;
-    let nextActiveSlot: ActiveSlot | null = null;
 
-    setDraft((prev) => {
-      if (!prev) return null;
-      const newDraft = { ...prev };
-      if (activeSlot.type === "PICK") {
-        const side = activeSlot.side === "BLUE" ? "bluePicks" : "redPicks";
-        const slotIndex = newDraft[side].findIndex(
-          (p) => p.role === activeSlot.role,
-        );
-        if (slotIndex !== -1) {
-          newDraft[side] = [...newDraft[side]];
-          newDraft[side][slotIndex] = {
-            ...newDraft[side][slotIndex],
-            championId: champ.id,
-            isAssigned: true,
-          };
-        }
-      } else {
-        const side = activeSlot.side === "BLUE" ? "blueBans" : "redBans";
-        const newBans = [...(newDraft[side] || [])];
-        newBans[activeSlot.index] = champ.id;
-        newDraft[side] = newBans;
+    const newDraft = { ...draft };
+    if (activeSlot.type === "PICK") {
+      const side = activeSlot.side === "BLUE" ? "bluePicks" : "redPicks";
+      const slotIndex = newDraft[side].findIndex(
+        (p) => p.role === activeSlot.role,
+      );
+      if (slotIndex !== -1) {
+        const filledCount =
+          newDraft.bluePicks.filter((p) => Boolean(p.championId)).length +
+          newDraft.redPicks.filter((p) => Boolean(p.championId)).length;
+        newDraft[side] = [...newDraft[side]];
+        newDraft[side][slotIndex] = {
+          ...newDraft[side][slotIndex],
+          championId: champ.id,
+          isAssigned: true,
+          pickNumber: newDraft[side][slotIndex].pickNumber ?? filledCount,
+        };
+        assignRoleToNewPick(newDraft[side], slotIndex, champ, activeSlot.role);
       }
-
-      nextActiveSlot = getNextActiveSlotInBuilder(newDraft, activeSlot);
-      return newDraft;
-    });
-
-    if (nextActiveSlot !== undefined) {
-      setActiveSlot(nextActiveSlot);
+    } else {
+      const side = activeSlot.side === "BLUE" ? "blueBans" : "redBans";
+      const newBans = [...(newDraft[side] || [])];
+      newBans[activeSlot.index] = champ.id;
+      newDraft[side] = newBans;
     }
+
+    const nextActiveSlot = getNextActiveSlotInBuilder(newDraft, activeSlot);
+    setDraft(newDraft);
+    setActiveSlot(nextActiveSlot);
     setPreviewChamp(null);
   }
 
@@ -1473,6 +1512,7 @@ export default function App() {
       setScenario(null);
     }
 
+    const fearlessIds = sandboxPrepContext.fearlessLocked.map((f) => f.championId);
     let initialState = {
       bluePicks: ROLES.map((role) => ({
         championId: null,
@@ -1488,6 +1528,7 @@ export default function App() {
       redBans: [] as string[],
       turnIndex: 0,
       banAttributions: {} as Record<string, DecisionActor>,
+      ...(fearlessIds.length ? { fearlessLockedIds: fearlessIds } : {}),
     };
 
     if (format === "SCENARIO" && newScenario?.initialState) {
@@ -2167,7 +2208,7 @@ export default function App() {
           turnIndex: draft.turnIndex,
           type: currentTurn.type,
           side: currentTurn.side,
-          championId: previewChamp.name,
+          championId: previewChamp.id,
           role: targetRole,
           actor: 'USER',
         },
@@ -2453,7 +2494,7 @@ export default function App() {
             turnIndex: draft.turnIndex,
             type: currentTurn.type,
             side: currentTurn.side,
-            championId: selectedChamp.name,
+            championId: selectedChamp.id,
             role,
             score: evaluation.score,
             laneValue: evaluation.laneValue,
@@ -2478,11 +2519,18 @@ export default function App() {
     const champToApply = selectedChamp || scenarioEvaluationRecord?.champ;
     if (champToApply) {
       const currentTurn = DRAFT_ORDER[draft.turnIndex];
+      const matchesChamp = (val?: string | null) => {
+        if (!val) return false;
+        const lower = val.toLowerCase();
+        return lower === champToApply.id.toLowerCase() || lower === champToApply.name.toLowerCase();
+      };
       const isAlreadyPickedOrBanned =
-        draft.bluePicks.some((p) => p.championId === champToApply.name) ||
-        draft.redPicks.some((p) => p.championId === champToApply.name) ||
-        draft.blueBans.includes(champToApply.name) ||
-        draft.redBans.includes(champToApply.name);
+        draft.bluePicks.some((p) => matchesChamp(p.championId)) ||
+        draft.redPicks.some((p) => matchesChamp(p.championId)) ||
+        draft.blueBans.some((b) => matchesChamp(b)) ||
+        draft.redBans.some((b) => matchesChamp(b)) ||
+        (draft.fearlessLockedIds || []).some((f) => matchesChamp(f)) ||
+        sandboxPrepContext.fearlessLockedLowerSet.has(champToApply.id.toLowerCase());
 
       if (!isAlreadyPickedOrBanned && currentTurn) {
         const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
@@ -2501,7 +2549,7 @@ export default function App() {
             turnIndex: draft.turnIndex,
             type: currentTurn.type,
             side: currentTurn.side,
-            championId: champToApply.name,
+            championId: champToApply.id,
             role: targetRole,
             score: evaluation?.score ?? scenarioEvaluationRecord?.evaluation?.score,
             laneValue: evaluation?.laneValue ?? scenarioEvaluationRecord?.evaluation?.laneValue,
@@ -2562,7 +2610,7 @@ export default function App() {
           turnIndex: draft.turnIndex,
           type: currentTurn.type,
           side: currentTurn.side,
-          championId: selectedChamp.name,
+          championId: selectedChamp.id,
           role,
           score: evaluation.score,
           laneValue: evaluation.laneValue,
@@ -2980,16 +3028,24 @@ export default function App() {
       )}
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative bg-lo-deep">
         {!showLobby && activeSection !== "SANDBOX" ? (
-          <TeamPrepWorkspace
-            activeSection={activeSection}
-            workspace={teamPrepWorkspace}
-            champions={champions}
-            currentSandboxDraft={draft}
-            sandboxSessionId={sandboxSessionId}
-            onSelectSection={(sec) => setActiveSection(sec)}
-            onUpdateWorkspace={setTeamPrepWorkspace}
-            onLaunchGameInSandbox={handleLaunchSeriesGameInSandbox}
-          />
+          <Suspense
+            fallback={
+              <div className="flex-1 flex items-center justify-center bg-lo-deep text-xs uppercase tracking-[0.2em] text-lo-gold/70 font-mono">
+                Cargando Team Prep...
+              </div>
+            }
+          >
+            <TeamPrepWorkspace
+              activeSection={activeSection}
+              workspace={teamPrepWorkspace}
+              champions={champions}
+              currentSandboxDraft={draft}
+              sandboxSessionId={sandboxSessionId}
+              onSelectSection={(sec) => setActiveSection(sec)}
+              onUpdateWorkspace={setTeamPrepWorkspace}
+              onLaunchGameInSandbox={handleLaunchSeriesGameInSandbox}
+            />
+          </Suspense>
         ) : showLobby ? (
           <div className="flex-1 overflow-y-auto p-4 lg:p-12 flex items-center justify-center bg-[#0a0a0c] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-lo-gold/10 via-[#0a0a0c] to-[#050507]">
             <motion.div
@@ -5758,8 +5814,8 @@ export default function App() {
                   <input
                     type="text"
                     placeholder="Buscar en pool de comodidad..."
-                    value={configSearchTerm}
-                    onChange={(e) => setConfigSearchTerm(e.target.value)}
+                    value={comfortSearchTerm}
+                    onChange={(e) => setComfortSearchTerm(e.target.value)}
                     className="w-full bg-white/5 border border-white/10 rounded-lg py-2 pl-9 pr-4 text-[10px] focus:outline-none focus:ring-1 focus:ring-lo-gold/50 transition-all font-mono"
                   />
                 </div>
@@ -5771,7 +5827,7 @@ export default function App() {
                         !userSettings.comfortChampions.includes(c.id) &&
                         c.name
                           .toLowerCase()
-                          .includes(configSearchTerm.toLowerCase()),
+                          .includes(comfortSearchTerm.toLowerCase()),
                     )
                     .slice(0, 50)
                     .map((c) => (
@@ -5785,7 +5841,7 @@ export default function App() {
                               c.id,
                             ],
                           });
-                          setConfigSearchTerm("");
+                          setComfortSearchTerm("");
                         }}
                         className="flex items-center gap-2 p-1.5 bg-white/5 border border-white/5 hover:border-lo-gold/30 rounded text-[9px] text-lo-silver transition-all text-left"
                       >
@@ -5850,8 +5906,8 @@ export default function App() {
                   <input
                     type="text"
                     placeholder="Buscar para lista de bloqueos..."
-                    value={configSearchTerm}
-                    onChange={(e) => setConfigSearchTerm(e.target.value)}
+                    value={autoBanSearchTerm}
+                    onChange={(e) => setAutoBanSearchTerm(e.target.value)}
                     className="w-full bg-white/5 border border-white/10 rounded-lg py-2 pl-9 pr-4 text-[10px] focus:outline-none focus:ring-1 focus:ring-lo-gold/50 transition-all font-mono"
                   />
                 </div>
@@ -5863,7 +5919,7 @@ export default function App() {
                         !userSettings.autoBanChampions.includes(c.id) &&
                         c.name
                           .toLowerCase()
-                          .includes(configSearchTerm.toLowerCase()),
+                          .includes(autoBanSearchTerm.toLowerCase()),
                     )
                     .slice(0, 50)
                     .map((c) => (
@@ -5877,7 +5933,7 @@ export default function App() {
                               c.id,
                             ],
                           });
-                          setConfigSearchTerm("");
+                          setAutoBanSearchTerm("");
                         }}
                         className="flex items-center gap-2 p-1.5 bg-white/5 border border-white/5 hover:border-lo-red/30 rounded text-[9px] text-lo-silver transition-all text-left"
                       >
@@ -6050,6 +6106,11 @@ export default function App() {
           setCloudRevision(null);
           setCloudUpdatedAt(null);
           setMigrationState(null);
+          setUserDecisionLogs([]);
+          recordedScenarioTurnsRef.current.clear();
+          lastSyncedWorkspaceJsonRef.current = null;
+          lastSyncedAuxJsonRef.current = null;
+          lastSyncedSettingsJsonRef.current = null;
         }}
       />
 

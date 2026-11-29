@@ -78,6 +78,26 @@ function redirectResponse(res: ServerResponse, location: string): void {
   res.end();
 }
 
+function sendOAuthPopupHtml(
+  res: ServerResponse,
+  payload: {
+    type: 'DM_OAUTH_COMPLETE';
+    provider: 'google' | 'riot_rso';
+    ok: boolean;
+    error?: string;
+    puuid?: string;
+  }
+): void {
+  const jsonSafe = JSON.stringify(payload).replace(/</g, '\\u003c');
+  const statusText = payload.ok
+    ? 'Autenticación completada. Podés cerrar esta ventana.'
+    : 'No se pudo completar la autenticación. Podés cerrar esta ventana y revisar el mensaje en Draftmaster.';
+  res.statusCode = payload.ok ? 200 : 400;
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.end(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Draftmaster Auth</title></head><body style="background:#07111d;color:#f0e6d2;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center"><div><p>${statusText}</p><script>(function(){var p=${jsonSafe};try{if(window.opener){window.opener.postMessage(p,window.location.origin);window.close();return;}}catch(e){}window.location.replace('/');})();</script></div></body></html>`);
+}
+
 function resolveAuthSubpath(req: HttpLikeRequest): {
   segments: string[];
   searchParams: URLSearchParams;
@@ -460,13 +480,19 @@ export async function dispatchAuthRequest(
       const intentRaw = searchParams.get('intent');
       const intent = intentRaw === 'link' ? 'link' : 'login';
       const returnTo = searchParams.get('returnTo') || '/';
+      const wantsPopup = searchParams.get('popup') === '1' || searchParams.get('format') === 'json';
       const ctx = intent === 'link' ? await resolveAuthenticatedSession(req, authService) : null;
       const { authorizationUrl } = await authService.startGoogleOAuth({
         intent,
         userId: ctx?.user.id ?? null,
         baseUrl,
         returnTo,
+        popup: wantsPopup,
       });
+      if (wantsPopup) {
+        sendJson(res, 200, { authorizationUrl });
+        return;
+      }
       redirectResponse(res, authorizationUrl);
       return;
     }
@@ -479,26 +505,66 @@ export async function dispatchAuthRequest(
         return;
       }
       const oauthError = searchParams.get('error');
+      const code = searchParams.get('code') || '';
+      const state = searchParams.get('state') || '';
+      const isPopup = await authService.peekOAuthPopupMode(state, 'google');
       if (oauthError) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: 'DM_OAUTH_COMPLETE',
+            provider: 'google',
+            ok: false,
+            error: oauthError,
+          });
+          return;
+        }
         redirectResponse(res, `/?authError=${encodeURIComponent(oauthError)}`);
         return;
       }
-      const code = searchParams.get('code') || '';
-      const state = searchParams.get('state') || '';
       if (!code || !state) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: 'DM_OAUTH_COMPLETE',
+            provider: 'google',
+            ok: false,
+            error: 'missing_oauth_params',
+          });
+          return;
+        }
         redirectResponse(res, '/?authError=missing_oauth_params');
         return;
       }
-      const done = await authService.completeGoogleOAuth({
-        code,
-        state,
-        baseUrl,
-        ip,
-        userAgent,
-      });
-      setSessionCookies(req, res, done.sessionToken, done.csrfSecret);
-      redirectResponse(res, done.returnTo || '/');
-      return;
+      try {
+        const done = await authService.completeGoogleOAuth({
+          code,
+          state,
+          baseUrl,
+          ip,
+          userAgent,
+        });
+        setSessionCookies(req, res, done.sessionToken, done.csrfSecret);
+        if (done.popup) {
+          sendOAuthPopupHtml(res, {
+            type: 'DM_OAUTH_COMPLETE',
+            provider: 'google',
+            ok: true,
+          });
+          return;
+        }
+        redirectResponse(res, done.returnTo || '/');
+        return;
+      } catch (cbErr) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: 'DM_OAUTH_COMPLETE',
+            provider: 'google',
+            ok: false,
+            error: cbErr instanceof Error ? cbErr.message : 'Google OAuth error',
+          });
+          return;
+        }
+        throw cbErr;
+      }
     }
 
     // GET /api/auth/riot/start
@@ -521,12 +587,18 @@ export async function dispatchAuthRequest(
         RIOT_REGIONS.includes(regionParam as RiotRegion) ? regionParam : 'LA1'
       ) as RiotRegion;
       const returnTo = searchParams.get('returnTo') || '/';
+      const wantsPopup = searchParams.get('popup') === '1' || searchParams.get('format') === 'json';
       const { authorizationUrl } = await authService.startRiotRso({
         userId: ctx.user.id,
         baseUrl,
         region,
         returnTo,
+        popup: wantsPopup,
       });
+      if (wantsPopup) {
+        sendJson(res, 200, { authorizationUrl });
+        return;
+      }
       redirectResponse(res, authorizationUrl);
       return;
     }
@@ -539,23 +611,64 @@ export async function dispatchAuthRequest(
         return;
       }
       const rsoError = searchParams.get('error');
+      const code = searchParams.get('code') || '';
+      const state = searchParams.get('state') || '';
+      const isPopup = await authService.peekOAuthPopupMode(state, 'riot_rso');
       if (rsoError) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: 'DM_OAUTH_COMPLETE',
+            provider: 'riot_rso',
+            ok: false,
+            error: rsoError,
+          });
+          return;
+        }
         redirectResponse(res, `/?rsoError=${encodeURIComponent(rsoError)}`);
         return;
       }
-      const code = searchParams.get('code') || '';
-      const state = searchParams.get('state') || '';
       if (!code || !state) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: 'DM_OAUTH_COMPLETE',
+            provider: 'riot_rso',
+            ok: false,
+            error: 'missing_rso_params',
+          });
+          return;
+        }
         redirectResponse(res, '/?rsoError=missing_rso_params');
         return;
       }
-      const done = await authService.completeRiotRso({ code, state, baseUrl });
-      const sep = done.returnTo.includes('?') ? '&' : '?';
-      redirectResponse(
-        res,
-        `${done.returnTo}${sep}rsoClaimed=${encodeURIComponent(done.claimed.puuid)}`
-      );
-      return;
+      try {
+        const done = await authService.completeRiotRso({ code, state, baseUrl });
+        if (done.popup) {
+          sendOAuthPopupHtml(res, {
+            type: 'DM_OAUTH_COMPLETE',
+            provider: 'riot_rso',
+            ok: true,
+            puuid: done.claimed.puuid,
+          });
+          return;
+        }
+        const sep = done.returnTo.includes('?') ? '&' : '?';
+        redirectResponse(
+          res,
+          `${done.returnTo}${sep}rsoClaimed=${encodeURIComponent(done.claimed.puuid)}`
+        );
+        return;
+      } catch (cbErr) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: 'DM_OAUTH_COMPLETE',
+            provider: 'riot_rso',
+            ok: false,
+            error: cbErr instanceof Error ? cbErr.message : 'Riot RSO error',
+          });
+          return;
+        }
+        throw cbErr;
+      }
     }
 
     sendJson(res, 404, { code: 'AUTH_ROUTE_NOT_FOUND', error: 'Ruta de autenticación no encontrada.' });

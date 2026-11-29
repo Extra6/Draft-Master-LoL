@@ -9,7 +9,7 @@
  *  - Separación estricta: maestría sin partidas recientes ≠ experiencia competitiva actual
  */
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -297,6 +297,19 @@ export default function ChampionPoolsView({
     setExternalText('');
   };
 
+  const mountedRef = useRef(true);
+  const retrySyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (retrySyncTimerRef.current) {
+        clearTimeout(retrySyncTimerRef.current);
+        retrySyncTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleSyncRef = useRef<(f?: boolean) => Promise<void>>(async () => {});
   const handleSyncSelectedPlayer = async (forceRefresh = false) => {
     if (!selectedTeam || !selectedPlayer || syncingPlayerId) return;
@@ -305,8 +318,13 @@ export default function ChampionPoolsView({
       setSyncNoticeByPlayer((prev) => ({ ...prev, [selectedPlayer.id]: 'Deteniendo la sincronización automática para continuar manualmente…' }));
       requestCancelRiotSync(selectedPlayer.id);
       await waitRiotSyncIdle(selectedPlayer.id);
+      if (!mountedRef.current) return;
       // Se vuelve a invocar tras el siguiente render para tomar el jugador ya actualizado por la automática.
-      setTimeout(() => handleSyncRef.current(forceRefresh), 350);
+      if (retrySyncTimerRef.current) clearTimeout(retrySyncTimerRef.current);
+      retrySyncTimerRef.current = setTimeout(() => {
+        retrySyncTimerRef.current = null;
+        if (mountedRef.current) void handleSyncRef.current(forceRefresh);
+      }, 350);
       return;
     }
     const acc = selectedPlayer.riotAccount;
@@ -343,8 +361,10 @@ export default function ChampionPoolsView({
         gameName: acc.gameName || undefined,
         tagLine: acc.tagLine || undefined,
         region: acc.region || selectedTeam.region,
+        forceRefresh,
         sync: (params) => syncRiotPlayer(params as any),
         onProgress: ({ player: merged, backlogRemaining, waitingMs }) => {
+          if (!mountedRef.current) return;
           setSyncNoticeByPlayer((prev) => ({
             ...prev,
             [targetPlayerId]: waitingMs
@@ -361,6 +381,7 @@ export default function ChampionPoolsView({
           }));
         },
       });
+      if (!mountedRef.current) return;
       const finalAcc = loop.player.riotAccount;
       const syncedAtNow = finalAcc?.lastSyncedAt || new Date().toISOString();
       onUpdateWorkspace((prev) => ({
@@ -384,6 +405,7 @@ export default function ChampionPoolsView({
         [targetPlayerId]: result.masteryHighlights,
       }));
     } catch (err: any) {
+      if (!mountedRef.current) return;
       const msg = err?.message || 'Error al sincronizar con Riot API.';
       onUpdateWorkspace((prev) => ({
         ...prev,
@@ -405,7 +427,9 @@ export default function ChampionPoolsView({
         [targetPlayerId]: msg,
       }));
     } finally {
-      setSyncingPlayerId(null);
+      if (mountedRef.current) {
+        setSyncingPlayerId(null);
+      }
     }
   };
 

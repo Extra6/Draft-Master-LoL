@@ -29,7 +29,20 @@ export function useAutoRiotSync(
   enabled: boolean
 ) {
   const busy = useRef(false);
+  const mountedRef = useRef(true);
   const attempted = useRef(new Map<string, number>());
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    attempted.current.clear();
+  }, [workspace.activeOwnTeamId]);
+
   // Reloj liviano: reevalúa periódicamente aunque el workspace no cambie (si no, tras el límite de Riot nada vuelve a disparar el efecto).
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -60,7 +73,8 @@ export function useAutoRiotSync(
     const { teamId, player, region } = target;
     busy.current = true;
     attempted.current.set(player.id, now);
-    const apply = (merged: RosterPlayer, note?: string) =>
+    const apply = (merged: RosterPlayer, note?: string) => {
+      if (!mountedRef.current) return;
       onUpdateWorkspace((prev) => ({
         ...prev,
         teams: prev.teams.map((t) =>
@@ -76,6 +90,7 @@ export function useAutoRiotSync(
             : t
         ),
       }));
+    };
 
     (async () => {
       try {
@@ -96,6 +111,7 @@ export function useAutoRiotSync(
         if (loop.completed) attempted.current.delete(player.id);
         else attempted.current.set(player.id, Date.now());
       } catch (e: any) {
+        if (!mountedRef.current) return;
         onUpdateWorkspace((prev) => ({
           ...prev,
           teams: prev.teams.map((t) =>

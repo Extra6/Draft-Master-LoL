@@ -231,6 +231,37 @@ export default function SandboxPrepStrip({
               ))}
             </div>
           )}
+          {context.activeGame &&
+            (context.activeGame.plannedBansBlue.length > 0 ||
+              context.activeGame.plannedBansRed.length > 0 ||
+              context.activeGame.targetEnemyChampions.length > 0 ||
+              context.activeGame.keyMatchupNotes.trim().length > 0) && (
+              <div className="p-2.5 rounded border border-white/10 bg-black/25 space-y-1 text-[10.5px]">
+                <div className="font-semibold text-lo-gold">
+                  Plan táctico — Juego {context.activeGame.gameNumber}
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-lo-silver">
+                  {context.activeGame.plannedBansBlue.length > 0 && (
+                    <span>
+                      <b className="text-lo-blue">Bans Azul:</b> {context.activeGame.plannedBansBlue.join(', ')}
+                    </span>
+                  )}
+                  {context.activeGame.plannedBansRed.length > 0 && (
+                    <span>
+                      <b className="text-lo-red">Bans Rojo:</b> {context.activeGame.plannedBansRed.join(', ')}
+                    </span>
+                  )}
+                  {context.activeGame.targetEnemyChampions.length > 0 && (
+                    <span>
+                      <b className="text-amber-300">Foco rival:</b> {context.activeGame.targetEnemyChampions.join(', ')}
+                    </span>
+                  )}
+                </div>
+                {context.activeGame.keyMatchupNotes.trim().length > 0 && (
+                  <p className="text-lo-beige/90 leading-snug">{context.activeGame.keyMatchupNotes}</p>
+                )}
+              </div>
+            )}
         </div>
       )}
     </div>

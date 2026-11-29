@@ -14,7 +14,7 @@ import { getChampionLaneProfile } from './championLaneProfiles';
 import { getChampionRoleProfile } from './championRoles';
 import { getAbilityEffectProfile } from './abilityEffectProfiles';
 
-export const BUNDLED_PATCH_VERSION = '16.19.1';
+export const BUNDLED_PATCH_VERSION = '16.23.1';
 
 export interface PatchProvenanceReport {
   bundledPatchVersion: string;

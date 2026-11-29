@@ -222,39 +222,92 @@ export function createWorkspaceService(db: SqlDatabase, nowFn: () => number = ()
     });
   }
 
+  function sanitizeAuxTacticalHistory(raw: unknown): TacticalDecisionRecord[] {
+    if (!Array.isArray(raw)) {
+      throw new WorkspaceError(400, 'INVALID_AUX_STATE', 'El historial táctico debe ser una lista válida.');
+    }
+    return raw
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .slice(0, 200)
+      .map((item) => ({ ...item } as unknown as TacticalDecisionRecord));
+  }
+
+  function sanitizeAuxSavedCompositions(raw: unknown): SavedComposition[] {
+    if (!Array.isArray(raw)) {
+      throw new WorkspaceError(400, 'INVALID_AUX_STATE', 'Las composiciones guardadas deben ser una lista válida.');
+    }
+    return raw
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .slice(0, 30)
+      .map((item) => ({
+        ...item,
+        id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 80) : `comp_${Date.now()}`,
+        name: typeof item.name === 'string' ? item.name.trim().slice(0, 120) : 'Composición',
+      } as unknown as SavedComposition));
+  }
+
   async function updateUserAuxState(
     userId: string,
     patch: {
       tacticalHistory?: unknown;
       savedCompositions?: unknown;
       autonomousOfflineMode?: unknown;
+      expectedRevision?: number;
     }
   ): Promise<PersistedUserWorkspaceBundle> {
+    if (
+      patch.autonomousOfflineMode !== undefined &&
+      typeof patch.autonomousOfflineMode !== 'boolean'
+    ) {
+      throw new WorkspaceError(400, 'INVALID_AUX_STATE', 'El modo offline autónomo debe ser booleano.');
+    }
+
     return db.transaction(async (tx) => {
       const current = await hydrateBundle(tx, userId);
-      const nextTactical = Array.isArray(patch.tacticalHistory)
-        ? (patch.tacticalHistory as TacticalDecisionRecord[]).slice(0, 200)
-        : current.tacticalHistory;
-      const nextComps = Array.isArray(patch.savedCompositions)
-        ? (patch.savedCompositions as SavedComposition[]).slice(0, 30)
-        : current.savedCompositions;
+      if (
+        typeof patch.expectedRevision === 'number' &&
+        Number.isInteger(patch.expectedRevision) &&
+        patch.expectedRevision !== current.revision
+      ) {
+        throw new WorkspaceError(
+          409,
+          'WORKSPACE_REVISION_CONFLICT',
+          'Tu estado en la nube fue actualizado desde otra sesión o dispositivo.',
+          {
+            currentRevision: current.revision,
+            cloudBundle: current,
+          }
+        );
+      }
+
+      const nextTactical =
+        patch.tacticalHistory !== undefined
+          ? sanitizeAuxTacticalHistory(patch.tacticalHistory)
+          : current.tacticalHistory;
+      const nextComps =
+        patch.savedCompositions !== undefined
+          ? sanitizeAuxSavedCompositions(patch.savedCompositions)
+          : current.savedCompositions;
       const nextOffline =
         typeof patch.autonomousOfflineMode === 'boolean'
           ? patch.autonomousOfflineMode
           : current.autonomousOfflineMode;
 
+      const nextRevision = current.revision + 1;
       const nowIso = new Date(nowFn()).toISOString();
       await tx.execute(
         `UPDATE user_workspaces
          SET tactical_history_json = $1,
              saved_compositions_json = $2,
              autonomous_offline_mode = $3,
-             updated_at = $4
-         WHERE user_id = $5`,
+             revision = $4,
+             updated_at = $5
+         WHERE user_id = $6`,
         [
           JSON.stringify(nextTactical),
           JSON.stringify(nextComps),
           nextOffline ? 1 : 0,
+          nextRevision,
           nowIso,
           userId,
         ]
@@ -265,6 +318,7 @@ export function createWorkspaceService(db: SqlDatabase, nowFn: () => number = ()
         tacticalHistory: nextTactical,
         savedCompositions: nextComps,
         autonomousOfflineMode: nextOffline,
+        revision: nextRevision,
         updatedAt: nowIso,
         hasMeaningfulCloudData:
           workspaceHasMeaningfulContent(current.workspace) ||

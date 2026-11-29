@@ -289,7 +289,9 @@ export function generateCandidates(
     for (const cand of preFiltered) {
       const child = applyAction(draft, cand.action);
       if (!child) continue;
-      screened.push({ action: cand.action, pre: realizedValue(child, side).overall + (cand.pre - 50) * 0.2 });
+      const rv = realizedValue(child, side);
+      const exactOverall = 0.4 * rv.lane + 0.6 * rv.comp;
+      screened.push({ action: cand.action, pre: exactOverall + (cand.pre - 50) * 0.2 });
     }
     screened.sort((a, b) => b.pre - a.pre || a.action.championId.localeCompare(b.action.championId) || String(a.action.role).localeCompare(String(b.action.role)));
     out.push(...screened.slice(0, opts.screenExtra));

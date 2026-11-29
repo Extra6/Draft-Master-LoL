@@ -62,17 +62,32 @@ async function sendViaResend(params: {
   return { delivered: true, provider: 'RESEND' };
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizePlainTextName(value: string): string {
+  return value.replace(/[\r\n<>]/g, '').trim() || 'Coach';
+}
+
 export async function sendVerificationEmail(params: {
   to: string;
   displayName: string;
   verifyUrl: string;
 }): Promise<EmailSendResult> {
-  const safeName = params.displayName.replace(/[<>&"]/g, '');
+  const plainName = sanitizePlainTextName(params.displayName);
+  const htmlName = escapeHtml(plainName);
+  const htmlUrl = escapeHtml(params.verifyUrl);
   return sendViaResend({
     to: params.to,
     subject: 'Verificá tu email en Draftmaster',
-    text: `Hola ${safeName},\n\nConfirmá tu dirección de correo en Draftmaster usando este enlace (válido por 24 horas):\n${params.verifyUrl}\n\nSi no creaste esta cuenta, ignorá este mensaje.`,
-    html: `<p>Hola <strong>${safeName}</strong>,</p><p>Confirmá tu dirección de correo en Draftmaster (enlace válido por 24 horas):</p><p><a href="${params.verifyUrl}">${params.verifyUrl}</a></p><p>Si no creaste esta cuenta, podés ignorar este mensaje.</p>`,
+    text: `Hola ${plainName},\n\nConfirmá tu dirección de correo en Draftmaster usando este enlace (válido por 24 horas):\n${params.verifyUrl}\n\nSi no creaste esta cuenta, ignorá este mensaje.`,
+    html: `<p>Hola <strong>${htmlName}</strong>,</p><p>Confirmá tu dirección de correo en Draftmaster (enlace válido por 24 horas):</p><p><a href="${htmlUrl}">${htmlUrl}</a></p><p>Si no creaste esta cuenta, podés ignorar este mensaje.</p>`,
   });
 }
 
@@ -81,11 +96,13 @@ export async function sendPasswordResetEmail(params: {
   displayName: string;
   resetUrl: string;
 }): Promise<EmailSendResult> {
-  const safeName = params.displayName.replace(/[<>&"]/g, '');
+  const plainName = sanitizePlainTextName(params.displayName);
+  const htmlName = escapeHtml(plainName);
+  const htmlUrl = escapeHtml(params.resetUrl);
   return sendViaResend({
     to: params.to,
     subject: 'Recuperación de contraseña en Draftmaster',
-    text: `Hola ${safeName},\n\nRecibimos una solicitud para restablecer tu contraseña en Draftmaster (enlace válido por 30 minutos):\n${params.resetUrl}\n\nSi no realizaste esta solicitud, ignorá este correo.`,
-    html: `<p>Hola <strong>${safeName}</strong>,</p><p>Para restablecer tu contraseña en Draftmaster (válido por 30 minutos), usá el siguiente enlace:</p><p><a href="${params.resetUrl}">${params.resetUrl}</a></p><p>Si no realizaste esta solicitud, podés ignorar este correo.</p>`,
+    text: `Hola ${plainName},\n\nRecibimos una solicitud para restablecer tu contraseña en Draftmaster (enlace válido por 30 minutos):\n${params.resetUrl}\n\nSi no realizaste esta solicitud, ignorá este correo.`,
+    html: `<p>Hola <strong>${htmlName}</strong>,</p><p>Para restablecer tu contraseña en Draftmaster (válido por 30 minutos), usá el siguiente enlace:</p><p><a href="${htmlUrl}">${htmlUrl}</a></p><p>Si no realizaste esta solicitud, podés ignorar este correo.</p>`,
   });
 }

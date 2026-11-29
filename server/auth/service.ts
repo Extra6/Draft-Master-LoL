@@ -199,11 +199,21 @@ function normalizeDisplayName(raw: unknown, fallback: string): string {
   return trimmed || fallback;
 }
 
-function sanitizeReturnTo(raw: unknown): string {
-  if (typeof raw !== 'string') return '/';
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return '/';
-  return trimmed.slice(0, 200);
+function sanitizeReturnTo(raw: unknown, popup = false): string {
+  let base = '/';
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+      base = trimmed.slice(0, 180) || '/';
+    }
+  }
+  if (!popup) return base;
+  const sep = base.includes('?') ? '&' : '?';
+  return base.includes('dm_oauth_popup=1') ? base : `${base}${sep}dm_oauth_popup=1`;
+}
+
+export function isPopupReturnTo(returnTo: string | null | undefined): boolean {
+  return typeof returnTo === 'string' && returnTo.includes('dm_oauth_popup=1');
 }
 
 export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}) {
@@ -1031,6 +1041,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     userId?: string | null;
     baseUrl: string;
     returnTo?: string;
+    popup?: boolean;
   }): Promise<{ authorizationUrl: string }> {
     const cfg = getGoogleOAuthConfig();
     if (!cfg) {
@@ -1059,7 +1070,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
         params.userId ?? null,
         codeVerifier,
         nonce,
-        sanitizeReturnTo(params.returnTo),
+        sanitizeReturnTo(params.returnTo, Boolean(params.popup)),
         now,
         now + 10 * 60 * 1000,
       ]
@@ -1083,6 +1094,15 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     };
   }
 
+  async function peekOAuthPopupMode(state: string, provider: 'google' | 'riot_rso'): Promise<boolean> {
+    if (!state) return false;
+    const row = await db.queryOne<{ return_to: string }>(
+      'SELECT return_to FROM oauth_states WHERE state_hash = $1 AND provider = $2',
+      [sha256Hex(state), provider]
+    );
+    return isPopupReturnTo(row?.return_to);
+  }
+
   async function completeGoogleOAuth(params: {
     code: string;
     state: string;
@@ -1094,6 +1114,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     sessionToken: string;
     csrfSecret: string;
     returnTo: string;
+    popup: boolean;
   }> {
     const cfg = getGoogleOAuthConfig();
     if (!cfg) {
@@ -1279,6 +1300,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     return {
       ...result,
       returnTo: stateRow.return_to || '/',
+      popup: isPopupReturnTo(stateRow.return_to),
     };
   }
 
@@ -1289,6 +1311,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     baseUrl: string;
     region?: RiotRegion;
     returnTo?: string;
+    popup?: boolean;
   }): Promise<{ authorizationUrl: string }> {
     const cfg = getRiotRsoConfig();
     if (!cfg) {
@@ -1314,7 +1337,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
         params.userId,
         codeVerifier,
         nonce,
-        sanitizeReturnTo(params.returnTo),
+        sanitizeReturnTo(params.returnTo, Boolean(params.popup)),
         now,
         now + 10 * 60 * 1000,
       ]
@@ -1339,7 +1362,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     code: string;
     state: string;
     baseUrl: string;
-  }): Promise<{ claimed: ClaimedRiotAccount; returnTo: string }> {
+  }): Promise<{ claimed: ClaimedRiotAccount; returnTo: string; popup: boolean }> {
     const cfg = getRiotRsoConfig();
     if (!cfg) {
       throw new AuthError(503, 'RIOT_RSO_NOT_CONFIGURED', 'Riot RSO no está configurado.');
@@ -1472,6 +1495,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     return {
       claimed,
       returnTo: stateRow.return_to || '/',
+      popup: isPopupReturnTo(stateRow.return_to),
     };
   }
 
@@ -1488,6 +1512,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     resetPassword,
     unlinkProvider,
     deleteAccount,
+    peekOAuthPopupMode,
     startGoogleOAuth,
     completeGoogleOAuth,
     startRiotRso,

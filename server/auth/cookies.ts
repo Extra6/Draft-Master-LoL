@@ -33,33 +33,112 @@ export function parseCookies(req: HttpLikeRequest): Record<string, string> {
   return result;
 }
 
+function extractTrustedHostSet(): Set<string> {
+  const trusted = new Set<string>();
+  const addHostOrUrl = (raw: string | undefined) => {
+    if (!raw) return;
+    for (const part of raw.split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      try {
+        const parsed = trimmed.includes('://') ? new URL(trimmed) : new URL(`https://${trimmed}`);
+        if (parsed.host) trusted.add(parsed.host.toLowerCase());
+      } catch {
+        // noop
+      }
+    }
+  };
+  addHostOrUrl(process.env.APP_BASE_URL);
+  addHostOrUrl(process.env.APP_URL);
+  addHostOrUrl(process.env.ALLOWED_HOSTS);
+  addHostOrUrl(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  addHostOrUrl(process.env.VERCEL_BRANCH_URL);
+  addHostOrUrl(process.env.VERCEL_URL);
+  return trusted;
+}
+
+function isLoopbackHost(host: string): boolean {
+  const lower = host.toLowerCase();
+  return (
+    lower === 'localhost' ||
+    /^localhost:\d{1,5}$/.test(lower) ||
+    lower === '127.0.0.1' ||
+    /^127\.0\.0\.1:\d{1,5}$/.test(lower) ||
+    lower === '[::1]' ||
+    /^\[::1\]:\d{1,5}$/.test(lower)
+  );
+}
+
+function isValidHostHeader(host: string): boolean {
+  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[::1\](:\d{1,5})?$/i.test(host);
+}
+
 export function isHttpsRequest(req: HttpLikeRequest): boolean {
   const xfp = req.headers['x-forwarded-proto'];
   if (typeof xfp === 'string' && xfp.split(',')[0].trim().toLowerCase() === 'https') {
     return true;
   }
+  if ((req.socket as any)?.encrypted) {
+    return true;
+  }
+  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (originHeader.startsWith('https://')) {
+    return true;
+  }
+  const refererHeader = typeof req.headers.referer === 'string' ? req.headers.referer : '';
+  if (refererHeader.startsWith('https://')) {
+    return true;
+  }
+  const directHost = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+  if (directHost && isLoopbackHost(directHost)) {
+    return false;
+  }
   if (process.env.VERCEL === '1' || process.env.VERCEL === 'true') {
     return true;
   }
-  const baseUrl = process.env.APP_BASE_URL || '';
-  if (baseUrl.startsWith('https://')) {
-    return true;
-  }
-  return Boolean((req.socket as any)?.encrypted);
+  return false;
 }
 
 export function resolveRequestBaseUrl(req: HttpLikeRequest): string {
-  const configured = (process.env.APP_BASE_URL || '').trim().replace(/\/+$/, '');
+  const configured = (process.env.APP_BASE_URL || process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (configured) {
-    return configured;
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.origin;
+      }
+    } catch {
+      // fall through to validated host resolution
+    }
   }
+
+  const trustedHosts = extractTrustedHostSet();
   const proto = isHttpsRequest(req) ? 'https' : 'http';
-  const xfHost = req.headers['x-forwarded-host'];
-  const hostRaw =
-    (typeof xfHost === 'string' ? xfHost.split(',')[0].trim() : '') ||
-    (typeof req.headers.host === 'string' ? req.headers.host.trim() : '') ||
-    'localhost:3000';
-  return `${proto}://${hostRaw}`;
+  const xfHostRaw =
+    typeof req.headers['x-forwarded-host'] === 'string'
+      ? req.headers['x-forwarded-host'].split(',')[0].trim()
+      : '';
+  const directHostRaw = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+
+  const candidates = [xfHostRaw, directHostRaw].filter(Boolean);
+  for (const candidate of candidates) {
+    if (!isValidHostHeader(candidate)) continue;
+    const lower = candidate.toLowerCase();
+    if (isLoopbackHost(lower) || trustedHosts.has(lower)) {
+      return `${proto}://${candidate}`;
+    }
+  }
+
+  const fallbackProdHost = (
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+    process.env.VERCEL_URL ||
+    ''
+  ).trim();
+  if (fallbackProdHost && isValidHostHeader(fallbackProdHost)) {
+    return `https://${fallbackProdHost}`;
+  }
+
+  return 'http://localhost:3000';
 }
 
 function appendSetCookie(res: ServerResponse, cookieValue: string): void {
@@ -123,36 +202,23 @@ export function clearSessionCookies(req: HttpLikeRequest, res: ServerResponse): 
 }
 
 function extractAllowedHosts(req: HttpLikeRequest): Set<string> {
-  const allowed = new Set<string>();
+  const allowed = extractTrustedHostSet();
   const addHost = (raw: string | undefined) => {
     if (!raw) return;
     const h = raw.split(',')[0].trim().toLowerCase();
-    if (h) allowed.add(h);
+    if (h && isValidHostHeader(h)) allowed.add(h);
   };
   addHost(typeof req.headers.host === 'string' ? req.headers.host : undefined);
   addHost(
     typeof req.headers['x-forwarded-host'] === 'string' ? req.headers['x-forwarded-host'] : undefined
   );
-  if (process.env.APP_BASE_URL) {
-    try {
-      allowed.add(new URL(process.env.APP_BASE_URL).host.toLowerCase());
-    } catch {
-      // noop
-    }
-  }
-  if (process.env.APP_URL) {
-    try {
-      allowed.add(new URL(process.env.APP_URL).host.toLowerCase());
-    } catch {
-      // noop
-    }
-  }
   return allowed;
 }
 
 /**
  * Protección anti-CSRF para mutaciones con cookies:
  *  1) Valida Origin (o Referer si no hay Origin) contra Host/APP_BASE_URL.
+ *     Si faltan ambos encabezados, exige cabecera explícita CSRF o X-Requested-With.
  *  2) Valida doble envío `X-CSRF-Token` contra `dm_csrf` (o el secreto de sesión).
  */
 export function verifyCsrfAndOrigin(
@@ -162,6 +228,12 @@ export function verifyCsrfAndOrigin(
   const allowedHosts = extractAllowedHosts(req);
   const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : '';
   const refererHeader = typeof req.headers.referer === 'string' ? req.headers.referer : '';
+  const csrfHeader =
+    typeof req.headers['x-csrf-token'] === 'string' ? req.headers['x-csrf-token'].trim() : '';
+  const requestedWithHeader =
+    typeof req.headers['x-requested-with'] === 'string'
+      ? req.headers['x-requested-with'].trim()
+      : '';
 
   if (originHeader) {
     try {
@@ -189,11 +261,15 @@ export function verifyCsrfAndOrigin(
     } catch {
       return { ok: false, code: 'CSRF_INVALID_REFERER', error: 'Encabezado Referer inválido.' };
     }
+  } else if (!csrfHeader && !requestedWithHeader) {
+    return {
+      ok: false,
+      code: 'CSRF_ORIGIN_MISSING',
+      error: 'Faltan encabezados de origen o seguridad CSRF.',
+    };
   }
 
   const cookies = parseCookies(req);
-  const csrfHeader =
-    typeof req.headers['x-csrf-token'] === 'string' ? req.headers['x-csrf-token'].trim() : '';
   const csrfCookie = (cookies[CSRF_COOKIE_NAME] || '').trim();
 
   if (sessionCsrfSecret) {
@@ -207,8 +283,6 @@ export function verifyCsrfAndOrigin(
     return { ok: true };
   }
 
-  // En rutas pre-sesión (/register, /login), si ya existe dm_csrf exigimos coincidencia;
-  // si es el primer POST del navegador, exigimos un custom header o Origin del mismo host.
   if (csrfCookie) {
     if (!csrfHeader || !timingSafeEqualString(csrfHeader, csrfCookie)) {
       return {

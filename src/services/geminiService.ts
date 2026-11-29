@@ -64,12 +64,24 @@ export function setAutonomousOfflineMode(enabled: boolean): void {
   }
 }
 
-function getTakenChampionIds(state: DraftState): Set<string> {
+function getTakenChampionIds(state: DraftState, allChampions?: Champion[]): Set<string> {
   const taken = new Set<string>();
-  (state?.bluePicks || []).forEach(p => { if (p?.championId) taken.add(p.championId.toLowerCase()); });
-  (state?.redPicks || []).forEach(p => { if (p?.championId) taken.add(p.championId.toLowerCase()); });
-  (state?.blueBans || []).forEach(b => { if (b) taken.add(b.toLowerCase()); });
-  (state?.redBans || []).forEach(b => { if (b) taken.add(b.toLowerCase()); });
+  const roster = allChampions && allChampions.length > 0 ? allChampions : OFFICIAL_173_CHAMPIONS;
+  const addEntry = (raw?: string | null) => {
+    if (!raw) return;
+    const lower = raw.toLowerCase();
+    taken.add(lower);
+    const match = roster.find(c => c.id.toLowerCase() === lower || c.name.toLowerCase() === lower);
+    if (match) {
+      taken.add(match.id.toLowerCase());
+      taken.add(match.name.toLowerCase());
+    }
+  };
+  (state?.bluePicks || []).forEach(p => addEntry(p?.championId));
+  (state?.redPicks || []).forEach(p => addEntry(p?.championId));
+  (state?.blueBans || []).forEach(b => addEntry(b));
+  (state?.redBans || []).forEach(b => addEntry(b));
+  (state?.fearlessLockedIds || []).forEach(f => addEntry(f));
   return taken;
 }
 
@@ -138,7 +150,7 @@ export async function simulateAiTurn(
   scenario?: any,
   settings?: UserSettings
 ): Promise<{ championId: string; intendedRole?: Role }> {
-  const taken = getTakenChampionIds(state);
+  const taken = getTakenChampionIds(state, allChampions);
   try {
     const res = await callServerApi('simulateAiTurn', { state, allChampions, scenario, settings });
     if (

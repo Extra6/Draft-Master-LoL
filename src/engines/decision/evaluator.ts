@@ -665,7 +665,7 @@ function needPool(ctx: EvalContext, role: Role, need: string): string[] {
   return out;
 }
 
-type ContextBucket = 'PEEL' | 'TANK_ENGAGE' | 'CC_PRIO' | 'ANTI_DASH' | 'SHRED' | 'WAVECLEAR' | 'EARLY_CLOSE' | 'WOMBO_FOLLOWUP' | 'HYPERCARRY_DPS';
+type ContextBucket = 'PEEL' | 'TANK_ENGAGE' | 'CC_PRIO' | 'ANTI_DASH' | 'SHRED' | 'WAVECLEAR' | 'EARLY_CLOSE' | 'WOMBO_FOLLOWUP' | 'HYPERCARRY_DPS' | 'SPLIT_PUSH';
 
 function contextPool(ctx: EvalContext, role: Role, bucket: ContextBucket): string[] {
   const k = `${role}|${bucket}`;
@@ -751,6 +751,14 @@ function contextPool(ctx: EvalContext, role: Role, bucket: ContextBucket): strin
           (cap.offensive.isOnHitHypercarry || ratingToLevel(prof?.latePower) >= 4)
         );
         if (match && cap.offensive.isOnHitHypercarry) priority += 20;
+        break;
+      case 'SPLIT_PUSH':
+        match = Boolean(
+          isGeneralizedSplitPusher(e.id) ||
+          (cap.isMelee && (cap.offensive.hasTrueDamage || cap.offensive.hasPercentMaxHp) && ratingToLevel(prof?.latePower) >= 3)
+        );
+        if (match && isGeneralizedSplitPusher(e.id)) priority += 26;
+        if (match && (cap.offensive.hasTrueDamage || cap.offensive.hasPercentMaxHp)) priority += 12;
         break;
     }
     if (match) list.push({ id: e.id, score: priority });
@@ -1110,6 +1118,26 @@ export function contextualFitScore(
   }
   if ((role === 'TOP' || role === 'MID') && isGeneralizedSplitPusher(champId) && allyWomboSetups >= 2) {
     score -= 13;
+  } else if (
+    (role === 'TOP' || role === 'MID') &&
+    allyWomboSetups < 2 &&
+    ally.length >= 3 &&
+    hasTank &&
+    (hasPeel || allyCaps.filter(a => ratingToLevel(a.prof?.waveclear) >= 3).length >= 2) &&
+    isGeneralizedSplitPusher(champId)
+  ) {
+    score += 9;
+  }
+  if (
+    role === 'TOP' &&
+    hasRangedDps &&
+    squishyCarries.length >= 2 &&
+    !cap.isMelee &&
+    !candIsTank &&
+    cap.offensive.isAutoAttackReliant &&
+    (enemyCaps.some(e => e.cap.offensive.hasAOEInitiation) || enemyCaps.some(e => e.cap.utility.inflatedResistancesTank))
+  ) {
+    score -= 10;
   }
   if (allySplitPushers >= 1 && cap.offensive.hasAOEInitiation && (cap.crowdControl.hasKnockup || cap.crowdControl.hasSuppression) && allyWomboSetups >= 1) {
     score -= 9;
@@ -1428,8 +1456,16 @@ export function shortlistFor(
   if (enemyDashCount >= 1) {
     addPool(contextPool(ctx, role, 'ANTI_DASH'), 5);
   }
-  if (enemyTankCount >= 2) {
+  if (enemyTankCount >= 2 || (enemyTankCount >= 1 && (role === 'TOP' || role === 'ADC') && hasRangedDps)) {
     addPool(contextPool(ctx, role, 'SHRED'), 4);
+  }
+  if (
+    (role === 'TOP' || role === 'MID') &&
+    womboSetupsCount < 2 &&
+    hasTank &&
+    (hasPeel || allyCaps.filter(a => ratingToLevel(a.prof?.waveclear) >= 3).length >= 2)
+  ) {
+    addPool(contextPool(ctx, role, 'SPLIT_PUSH'), 5);
   }
 
   return [...out];
@@ -2066,7 +2102,7 @@ export function evaluateCompetitiveBanContext(
       allyBreakBoost += 1.5;
       reasons.push(`corta nuestra iniciación agrupada / wombo`);
     }
-    if (ourHyperOrSquishies >= 2 && !cap.isMelee === false && (cap.mobility.dashIntensity === 'HIGH' || cap.mobility.hasBlinks)) {
+    if (ourHyperOrSquishies >= 2 && cap.isMelee && (cap.mobility.dashIntensity === 'HIGH' || cap.mobility.hasBlinks)) {
       allyBreakBoost += 1.1;
       reasons.push(`amenaza flanqueo directo a nuestra retaguardia`);
     }

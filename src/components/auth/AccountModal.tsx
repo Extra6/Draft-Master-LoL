@@ -29,6 +29,8 @@ import {
 import {
   changeUserPassword,
   deleteUserAccount,
+  fetchCurrentSession,
+  launchOAuthPopup,
   loginAccount,
   logoutAccount,
   registerAccount,
@@ -136,6 +138,15 @@ export default function AccountModal({
       setTab('LOGIN');
     }
   }, [isOpen, user, initialTab, initialResetToken]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, busy, onClose]);
 
   if (!isOpen) return null;
 
@@ -344,6 +355,39 @@ export default function AccountModal({
     }
   };
 
+  const handleOAuthPopup = async (
+    startEndpoint: string,
+    provider: 'google' | 'riot_rso',
+    closeOnAuth = false
+  ) => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setBusy(true);
+    try {
+      await launchOAuthPopup(startEndpoint, provider);
+      const session = await fetchCurrentSession();
+      if (session.authenticated && session.user) {
+        if (closeOnAuth) {
+          await onAuthenticated(session.user);
+          onClose();
+        } else {
+          onUserUpdated(session.user);
+          setInfoMsg(
+            provider === 'google'
+              ? 'Cuenta de Google vinculada correctamente.'
+              : 'Cuenta Riot verificada mediante Riot Sign On (RSO).'
+          );
+        }
+      } else {
+        setErrorMsg('La autenticación finalizó, pero no se pudo confirmar la sesión.');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'No se pudo completar la autenticación.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
@@ -448,12 +492,14 @@ export default function AccountModal({
                     </div>
                   </div>
                   {capabilities.googleOAuthConfigured ? (
-                    <a
-                      href="/api/auth/google/start?intent=login&returnTo=/"
-                      className="px-3 py-1.5 rounded bg-white text-slate-900 font-semibold text-xs hover:bg-slate-200 transition-colors"
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleOAuthPopup('/api/auth/google/start?intent=login&returnTo=/', 'google', true)}
+                      className="px-3 py-1.5 rounded bg-white text-slate-900 font-semibold text-xs hover:bg-slate-200 disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       Continuar con Google
-                    </a>
+                    </button>
                   ) : (
                     <span className="px-2.5 py-1 rounded border border-white/10 text-[10px] font-mono text-lo-silver">
                       Google OAuth pendiente
@@ -882,13 +928,15 @@ export default function AccountModal({
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       {capabilities.googleOAuthConfigured &&
                         !user.providers.some((p) => p.provider === 'google') && (
-                          <a
-                            href="/api/auth/google/start?intent=link&returnTo=/"
-                            className="px-3 py-1.5 rounded border border-cyan-400/40 text-cyan-300 hover:bg-cyan-500/10 text-xs flex items-center gap-1"
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleOAuthPopup('/api/auth/google/start?intent=link&returnTo=/', 'google', false)}
+                            className="px-3 py-1.5 rounded border border-cyan-400/40 text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50 text-xs flex items-center gap-1 cursor-pointer"
                           >
                             <Link2 className="w-3.5 h-3.5" />
                             Vincular Google
-                          </a>
+                          </button>
                         )}
 
                       <div className="flex items-center gap-1.5">
@@ -904,13 +952,21 @@ export default function AccountModal({
                           ))}
                         </select>
                         {capabilities.riotRsoConfigured ? (
-                          <a
-                            href={`/api/auth/riot/start?region=${encodeURIComponent(rsoRegion)}&returnTo=/`}
-                            className="px-3 py-1.5 rounded border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/10 text-xs flex items-center gap-1"
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleOAuthPopup(
+                                `/api/auth/riot/start?region=${encodeURIComponent(rsoRegion)}&returnTo=/`,
+                                'riot_rso',
+                                false
+                              )
+                            }
+                            className="px-3 py-1.5 rounded border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-50 text-xs flex items-center gap-1 cursor-pointer"
                           >
                             <ShieldCheck className="w-3.5 h-3.5" />
                             Verificar cuenta Riot (RSO)
-                          </a>
+                          </button>
                         ) : (
                           <span className="text-[10px] font-mono text-lo-silver">
                             Riot RSO pendiente de credenciales oficiales RSO

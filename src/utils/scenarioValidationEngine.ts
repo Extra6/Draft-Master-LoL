@@ -518,17 +518,22 @@ export function validateCandidateMatchupExplanation(
   }
 
   const combinedExplanation = `${rec.reasoning || ''} ${rec.countersWhat || ''}`.toLowerCase();
+  const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-  const directLaneMatchupPatterns = [
-    /dealing with (?:the )?enemy ([a-z0-9'-]+) (top|mid|jungle|adc|bot|support)/i,
-    /counters? ([a-z0-9'-]+) in lane/i,
-    /laning against ([a-z0-9'-]+)/i,
-    /lane matchup against ([a-z0-9'-]+)/i,
-    /lane counter (?:to|against) ([a-z0-9'-]+)/i,
-    /frena a ([a-z0-9'-]+) en l[íi]nea/i,
-    /enfrentar a ([a-z0-9'-]+) en fase de l[íi]neas/i,
-    /contra ([a-z0-9'-]+) en (top|mid|jungle|adc|bot|support)/i
+  const directLaneMatchupPrefixes = [
+    'dealing with (?:the )?enemy',
+    'counters?',
+    'laning against',
+    'lane matchup against',
+    'lane counter (?:to|against)',
+    'frena a',
+    'enfrentar a',
+    'contra',
+    'matchup en l[íi]nea (?:contra|frente a)',
+    'le gana la l[íi]nea a',
+    'enfrentamiento directo contra',
   ];
+  const prefixUnion = `(?:${directLaneMatchupPrefixes.join('|')})`;
 
   for (const enemy of enemyPicks) {
     if (!enemy.championId || enemy.role === candidateRole) continue;
@@ -536,25 +541,19 @@ export function validateCandidateMatchupExplanation(
     const enemyName = enemy.championId.toLowerCase();
     const champObj = OFFICIAL_173_CHAMPIONS.find(c => c.id.toLowerCase() === enemyName);
     const displayName = champObj?.name?.toLowerCase() || enemyName;
+    const enemyTokens = Array.from(new Set([enemyName, displayName])).map(escapeRegex);
+    const enemyGroup = `(?:${enemyTokens.join('|')})`;
 
-    for (const pattern of directLaneMatchupPatterns) {
-      const match = combinedExplanation.match(pattern);
-      if (match) {
-        const matchedName = match[1]?.toLowerCase();
-        const matchedRole = match[2]?.toUpperCase();
-        if (
-          (matchedName === enemyName || matchedName === displayName) ||
-          (matchedRole && matchedRole !== candidateRole)
-        ) {
-          return {
-            isValid: false,
-            error: `La recomendación para ${rec.championId} (${candidateRole}) razona contra ${enemy.championId} (${enemy.role}) como si fuera su matchup directo de carril.`
-          };
-        }
-      }
+    const directPattern = new RegExp(`${prefixUnion}\\s+${enemyGroup}(?:\\s+en\\s+(?:top|jungle|mid|adc|bot|support)|\\s+in\\s+lane|\\b|$)`, 'i');
+    if (directPattern.test(combinedExplanation)) {
+      return {
+        isValid: false,
+        error: `La recomendación para ${rec.championId} (${candidateRole}) razona contra ${enemy.championId} (${enemy.role}) como si fuera su matchup directo de carril.`
+      };
     }
 
-    const crossLanePattern = new RegExp(`\\b${enemyName}\\s+(${ALL_ROLES.filter(r => r !== candidateRole).join('|')})\\b`, 'i');
+    const otherRoles = ALL_ROLES.filter(r => r !== candidateRole).map(r => r === 'ADC' ? '(?:adc|bot)' : r.toLowerCase());
+    const crossLanePattern = new RegExp(`(?:^|[^a-z0-9])${enemyGroup}\\s+(?:en\\s+)?(?:${otherRoles.join('|')})\\b`, 'i');
     if (crossLanePattern.test(combinedExplanation) && !combinedExplanation.includes('teamfight') && !combinedExplanation.includes('5v5') && !combinedExplanation.includes('pelea')) {
       return {
         isValid: false,

@@ -539,7 +539,17 @@ export function buildTeamRoleProfiles(
       }
     }
 
-    const totalGames = playerTotalPoolGames(starter, localRoleMap);
+    const totalGamesCache = new Map<RosterPlayer | null, number>();
+    const getTotalGamesForPlayer = (
+      p: RosterPlayer | null,
+      playerNameMap: Map<string, AggregatedLocalChampStats> | undefined
+    ): number => {
+      if (totalGamesCache.has(p)) return totalGamesCache.get(p)!;
+      const mapToUse = p === starter ? localRoleMap : playerNameMap;
+      const computed = playerTotalPoolGames(p, mapToUse);
+      totalGamesCache.set(p, computed);
+      return computed;
+    };
     const profiles: PlayerChampionProfile[] = [];
 
     for (const [cid, { player, entry, viaFlex }] of candidateEntries.entries()) {
@@ -567,13 +577,14 @@ export function buildTeamRoleProfiles(
         }
       }
 
+      const totalGamesForCandidate = getTotalGamesForPlayer(player, playerNameMap);
       const profile = evaluatePlayerChampionProfile({
         championId: champId,
         role,
         player,
         entry,
         localStats: local,
-        totalPoolGames: totalGames,
+        totalPoolGames: totalGamesForCandidate,
         nowMs,
         mastery: masteryForPlayer,
         playerFlexesRole: Boolean(viaFlex || (player && player !== starter && player.flexPositions?.includes(role))),

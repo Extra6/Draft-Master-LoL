@@ -946,10 +946,9 @@ export function simulateAiTurnDeterministic(
         const prio = lp?.lanePriority === 'VERY_HIGH' ? 14 : lp?.lanePriority === 'HIGH' ? 8 : 0;
         return { id: c.id, score: eff + flex + prio };
       })
-      .sort((a, b) => b.score - a.score);
+      .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 
-    const topSlice = scored.slice(0, 6);
-    const chosen = topSlice[Math.floor(Math.random() * Math.max(1, topSlice.length))];
+    const chosen = scored[0];
     return { championId: chosen.id };
   }
 
@@ -1018,10 +1017,9 @@ export function simulateAiTurnDeterministic(
         Math.round(needFit * 0.25);
       return { id: champ.id, overall };
     })
-    .sort((a, b) => b.overall - a.overall);
+    .sort((a, b) => b.overall - a.overall || a.id.localeCompare(b.id));
 
-  const topSlice = scoredPicks.slice(0, 4);
-  const chosen = topSlice[Math.floor(Math.random() * Math.max(1, topSlice.length))];
+  const chosen = scoredPicks[0];
   return {
     championId: chosen?.id || available[0].id,
     intendedRole: targetRole,
@@ -1424,16 +1422,18 @@ export function findCounterpicksDeterministic(params: {
   enemyBotPartnerId?: string;
   excludeIds?: string[];
   limit?: number;
+  roster?: Champion[];
 }): CounterpickLabCandidate[] {
-  const { role, enemyChampionId, allyBotPartnerId, enemyBotPartnerId, excludeIds = [], limit = 12 } = params;
+  const { role, enemyChampionId, allyBotPartnerId, enemyBotPartnerId, excludeIds = [], limit = 12, roster } = params;
+  const effectiveRoster = roster && roster.length > 0 ? roster : OFFICIAL_173_CHAMPIONS;
   const exclude = new Set(excludeIds.map(e => e.toLowerCase()));
   exclude.add(enemyChampionId.toLowerCase());
-  const enemyChamp = findChamp(enemyChampionId, OFFICIAL_173_CHAMPIONS);
+  const enemyChamp = findChamp(enemyChampionId, effectiveRoster);
   if (!enemyChamp) return [];
 
   const results: CounterpickLabCandidate[] = [];
 
-  for (const cand of OFFICIAL_173_CHAMPIONS) {
+  for (const cand of effectiveRoster) {
     if (exclude.has(cand.id.toLowerCase())) continue;
     const viability = getRoleViabilityAssessment(cand.id, role, cand.tags);
     if (viability.tier === 'NON_VIABLE') continue;

@@ -1,5 +1,5 @@
 /**
- * Official League of Legends 173 Champion Roster from Riot Data Dragon 16.19.1 (Patch 26.19)
+ * Official League of Legends 173 Champion Roster from Riot Data Dragon 16.23.1 (Patch 26.23)
  * Used as reliable fallback and baseline when network is restricted.
  */
 import { Champion } from "../types";
@@ -728,7 +728,7 @@ export const OFFICIAL_173_CHAMPIONS: Champion[] = [
     "id": "Locke",
     "name": "Locke",
     "title": "the Ashen Exorcist",
-    "image": "https://ddragon.leagueoflegends.com/cdn/16.19.1/img/champion/Locke.png",
+    "image": "",
     "tags": [
       "Assassin",
       "Mage"

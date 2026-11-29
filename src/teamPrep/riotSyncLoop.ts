@@ -15,6 +15,7 @@ export interface SyncLoopOptions {
   interRoundDelayMs?: number;
   rateLimitWaitMs?: number;
   shouldCancel?: () => boolean;
+  forceRefresh?: boolean;
   onProgress?: (info: { round: number; player: RosterPlayer; backlogRemaining: number; waitingMs?: number }) => void;
   sync: (params: Record<string, unknown>) => Promise<RiotSyncPlayerResult>;
   sleep?: (ms: number) => Promise<void>;
@@ -83,7 +84,7 @@ async function runLoop(
           : { puuid: player.riotAccount.puuid }),
         region: opts.region,
         ...buildSyncKnowledge(player.riotAccount),
-        forceRefresh: true,
+        forceRefresh: opts.forceRefresh ?? true,
       });
       player = mergeRiotSyncIntoPlayer(player, result);
       rounds++;

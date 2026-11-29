@@ -1003,7 +1003,8 @@ function buildOutcomes(
               ...(prof.masteryPoints
                 ? (() => {
                     const bonus = prof.masteryDelta ?? 0;
-                    const nearBest = baseSearch >= bestBase - MASTERY_GATE;
+                    const bestInRole = bestBaseByRole.get(sc.action.role!) ?? bestBase;
+                    const nearBest = baseSearch >= bestInRole - MASTERY_GATE;
                     const viable =
                       getRoleViabilityAssessment(sc.action.championId, sc.action.role!, []).tier !== 'NON_VIABLE';
                     const applied = useMastery && bonus > 0 && nearBest && viable;
@@ -1014,7 +1015,7 @@ function buildOutcomes(
                         ? `Maestría ${pts}: sin bono (puntos/recencia insuficientes).`
                         : applied
                           ? `Maestría ${pts}: +${bonus.toFixed(2)} sobre una jugada estructuralmente competitiva.`
-                          : `Maestría ${pts} NO aplicada: el pick está ${(bestBase - baseSearch).toFixed(2)} por debajo de la mejor opción (counterpick/estructura) o no es viable en el rol.`;
+                          : `Maestría ${pts} NO aplicada: el pick está ${(bestInRole - baseSearch).toFixed(2)} por debajo de la mejor opción (counterpick/estructura) o no es viable en el rol.`;
                     return {
                       mastery: { points: prof.masteryPoints, level: prof.masteryLevel ?? null, bonus: applied ? bonus : 0, applied, note },
                     };

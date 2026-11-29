@@ -179,6 +179,11 @@ export default function MatchHistoryView({
         const key = `${side}_${role}`;
         const entry = manualPicks[key];
         if (entry?.champ?.trim()) {
+          const rawChamp = entry.champ.trim();
+          const lowerChamp = rawChamp.toLowerCase();
+          const resolvedChamp = champions.find(
+            (c) => c.id.toLowerCase() === lowerChamp || c.name.toLowerCase() === lowerChamp
+          );
           const [k, d, a] = (entry.kda || '').split('/').map((n) => {
             const parsed = Number(n.trim());
             return Number.isFinite(parsed) ? parsed : null;
@@ -187,7 +192,7 @@ export default function MatchHistoryView({
             side,
             role,
             playerName: `${side === 'BLUE' ? 'Azul' : 'Rojo'} ${role}`,
-            championId: entry.champ.trim(),
+            championId: resolvedChamp?.id || rawChamp,
             kills: k ?? null,
             deaths: d ?? null,
             assists: a ?? null,

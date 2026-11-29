@@ -230,12 +230,13 @@ function isVercelRuntime() {
 }
 async function createPostgresDatabase(connectionString) {
   const isLocalHost = connectionString.includes("localhost") || connectionString.includes("127.0.0.1") || connectionString.includes("sslmode=disable");
+  const allowSelfSigned = process.env.PG_ALLOW_SELF_SIGNED_DB === "true" || connectionString.includes("sslmode=no-verify");
   const pool = new Pool({
     connectionString,
     max: isVercelRuntime() ? 3 : 8,
     idleTimeoutMillis: 15e3,
     connectionTimeoutMillis: 8e3,
-    ssl: isLocalHost ? void 0 : { rejectUnauthorized: false }
+    ssl: isLocalHost ? void 0 : { rejectUnauthorized: !allowSelfSigned }
   });
   const execOn = (client) => ({
     async query(sql, params = []) {
@@ -400,32 +401,42 @@ async function sendViaResend(params) {
   }
   return { delivered: true, provider: "RESEND" };
 }
+function escapeHtml(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function sanitizePlainTextName(value) {
+  return value.replace(/[\r\n<>]/g, "").trim() || "Coach";
+}
 async function sendVerificationEmail(params) {
-  const safeName = params.displayName.replace(/[<>&"]/g, "");
+  const plainName = sanitizePlainTextName(params.displayName);
+  const htmlName = escapeHtml(plainName);
+  const htmlUrl = escapeHtml(params.verifyUrl);
   return sendViaResend({
     to: params.to,
     subject: "Verific\xE1 tu email en Draftmaster",
-    text: `Hola ${safeName},
+    text: `Hola ${plainName},
 
 Confirm\xE1 tu direcci\xF3n de correo en Draftmaster usando este enlace (v\xE1lido por 24 horas):
 ${params.verifyUrl}
 
 Si no creaste esta cuenta, ignor\xE1 este mensaje.`,
-    html: `<p>Hola <strong>${safeName}</strong>,</p><p>Confirm\xE1 tu direcci\xF3n de correo en Draftmaster (enlace v\xE1lido por 24 horas):</p><p><a href="${params.verifyUrl}">${params.verifyUrl}</a></p><p>Si no creaste esta cuenta, pod\xE9s ignorar este mensaje.</p>`
+    html: `<p>Hola <strong>${htmlName}</strong>,</p><p>Confirm\xE1 tu direcci\xF3n de correo en Draftmaster (enlace v\xE1lido por 24 horas):</p><p><a href="${htmlUrl}">${htmlUrl}</a></p><p>Si no creaste esta cuenta, pod\xE9s ignorar este mensaje.</p>`
   });
 }
 async function sendPasswordResetEmail(params) {
-  const safeName = params.displayName.replace(/[<>&"]/g, "");
+  const plainName = sanitizePlainTextName(params.displayName);
+  const htmlName = escapeHtml(plainName);
+  const htmlUrl = escapeHtml(params.resetUrl);
   return sendViaResend({
     to: params.to,
     subject: "Recuperaci\xF3n de contrase\xF1a en Draftmaster",
-    text: `Hola ${safeName},
+    text: `Hola ${plainName},
 
 Recibimos una solicitud para restablecer tu contrase\xF1a en Draftmaster (enlace v\xE1lido por 30 minutos):
 ${params.resetUrl}
 
 Si no realizaste esta solicitud, ignor\xE1 este correo.`,
-    html: `<p>Hola <strong>${safeName}</strong>,</p><p>Para restablecer tu contrase\xF1a en Draftmaster (v\xE1lido por 30 minutos), us\xE1 el siguiente enlace:</p><p><a href="${params.resetUrl}">${params.resetUrl}</a></p><p>Si no realizaste esta solicitud, pod\xE9s ignorar este correo.</p>`
+    html: `<p>Hola <strong>${htmlName}</strong>,</p><p>Para restablecer tu contrase\xF1a en Draftmaster (v\xE1lido por 30 minutos), us\xE1 el siguiente enlace:</p><p><a href="${htmlUrl}">${htmlUrl}</a></p><p>Si no realizaste esta solicitud, pod\xE9s ignorar este correo.</p>`
   });
 }
 
@@ -1175,7 +1186,7 @@ var OFFICIAL_173_CHAMPIONS = [
     "id": "Locke",
     "name": "Locke",
     "title": "the Ashen Exorcist",
-    "image": "https://ddragon.leagueoflegends.com/cdn/16.19.1/img/champion/Locke.png",
+    "image": "",
     "tags": [
       "Assassin",
       "Mage"
@@ -2411,29 +2422,88 @@ function parseCookies(req) {
   }
   return result;
 }
+function extractTrustedHostSet() {
+  const trusted = /* @__PURE__ */ new Set();
+  const addHostOrUrl = (raw) => {
+    if (!raw) return;
+    for (const part of raw.split(",")) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      try {
+        const parsed = trimmed.includes("://") ? new URL(trimmed) : new URL(`https://${trimmed}`);
+        if (parsed.host) trusted.add(parsed.host.toLowerCase());
+      } catch {
+      }
+    }
+  };
+  addHostOrUrl(process.env.APP_BASE_URL);
+  addHostOrUrl(process.env.APP_URL);
+  addHostOrUrl(process.env.ALLOWED_HOSTS);
+  addHostOrUrl(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  addHostOrUrl(process.env.VERCEL_BRANCH_URL);
+  addHostOrUrl(process.env.VERCEL_URL);
+  return trusted;
+}
+function isLoopbackHost(host) {
+  const lower = host.toLowerCase();
+  return lower === "localhost" || /^localhost:\d{1,5}$/.test(lower) || lower === "127.0.0.1" || /^127\.0\.0\.1:\d{1,5}$/.test(lower) || lower === "[::1]" || /^\[::1\]:\d{1,5}$/.test(lower);
+}
+function isValidHostHeader(host) {
+  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[::1\](:\d{1,5})?$/i.test(host);
+}
 function isHttpsRequest(req) {
   const xfp = req.headers["x-forwarded-proto"];
   if (typeof xfp === "string" && xfp.split(",")[0].trim().toLowerCase() === "https") {
     return true;
   }
+  if (req.socket?.encrypted) {
+    return true;
+  }
+  const originHeader = typeof req.headers.origin === "string" ? req.headers.origin : "";
+  if (originHeader.startsWith("https://")) {
+    return true;
+  }
+  const refererHeader = typeof req.headers.referer === "string" ? req.headers.referer : "";
+  if (refererHeader.startsWith("https://")) {
+    return true;
+  }
+  const directHost = typeof req.headers.host === "string" ? req.headers.host.trim() : "";
+  if (directHost && isLoopbackHost(directHost)) {
+    return false;
+  }
   if (process.env.VERCEL === "1" || process.env.VERCEL === "true") {
     return true;
   }
-  const baseUrl = process.env.APP_BASE_URL || "";
-  if (baseUrl.startsWith("https://")) {
-    return true;
-  }
-  return Boolean(req.socket?.encrypted);
+  return false;
 }
 function resolveRequestBaseUrl(req) {
-  const configured = (process.env.APP_BASE_URL || "").trim().replace(/\/+$/, "");
+  const configured = (process.env.APP_BASE_URL || process.env.APP_URL || "").trim().replace(/\/+$/, "");
   if (configured) {
-    return configured;
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.origin;
+      }
+    } catch {
+    }
   }
+  const trustedHosts = extractTrustedHostSet();
   const proto = isHttpsRequest(req) ? "https" : "http";
-  const xfHost = req.headers["x-forwarded-host"];
-  const hostRaw = (typeof xfHost === "string" ? xfHost.split(",")[0].trim() : "") || (typeof req.headers.host === "string" ? req.headers.host.trim() : "") || "localhost:3000";
-  return `${proto}://${hostRaw}`;
+  const xfHostRaw = typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"].split(",")[0].trim() : "";
+  const directHostRaw = typeof req.headers.host === "string" ? req.headers.host.trim() : "";
+  const candidates = [xfHostRaw, directHostRaw].filter(Boolean);
+  for (const candidate of candidates) {
+    if (!isValidHostHeader(candidate)) continue;
+    const lower = candidate.toLowerCase();
+    if (isLoopbackHost(lower) || trustedHosts.has(lower)) {
+      return `${proto}://${candidate}`;
+    }
+  }
+  const fallbackProdHost = (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || "").trim();
+  if (fallbackProdHost && isValidHostHeader(fallbackProdHost)) {
+    return `https://${fallbackProdHost}`;
+  }
+  return "http://localhost:3000";
 }
 function appendSetCookie(res, cookieValue) {
   const existing = res.getHeader("Set-Cookie");
@@ -2482,34 +2552,24 @@ function clearSessionCookies(req, res) {
   appendSetCookie(res, `${CSRF_COOKIE_NAME}=; ${csrfAttrs.join("; ")}`);
 }
 function extractAllowedHosts(req) {
-  const allowed = /* @__PURE__ */ new Set();
+  const allowed = extractTrustedHostSet();
   const addHost = (raw) => {
     if (!raw) return;
     const h = raw.split(",")[0].trim().toLowerCase();
-    if (h) allowed.add(h);
+    if (h && isValidHostHeader(h)) allowed.add(h);
   };
   addHost(typeof req.headers.host === "string" ? req.headers.host : void 0);
   addHost(
     typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : void 0
   );
-  if (process.env.APP_BASE_URL) {
-    try {
-      allowed.add(new URL(process.env.APP_BASE_URL).host.toLowerCase());
-    } catch {
-    }
-  }
-  if (process.env.APP_URL) {
-    try {
-      allowed.add(new URL(process.env.APP_URL).host.toLowerCase());
-    } catch {
-    }
-  }
   return allowed;
 }
 function verifyCsrfAndOrigin(req, sessionCsrfSecret) {
   const allowedHosts = extractAllowedHosts(req);
   const originHeader = typeof req.headers.origin === "string" ? req.headers.origin : "";
   const refererHeader = typeof req.headers.referer === "string" ? req.headers.referer : "";
+  const csrfHeader = typeof req.headers["x-csrf-token"] === "string" ? req.headers["x-csrf-token"].trim() : "";
+  const requestedWithHeader = typeof req.headers["x-requested-with"] === "string" ? req.headers["x-requested-with"].trim() : "";
   if (originHeader) {
     try {
       const originHost = new URL(originHeader).host.toLowerCase();
@@ -2536,9 +2596,14 @@ function verifyCsrfAndOrigin(req, sessionCsrfSecret) {
     } catch {
       return { ok: false, code: "CSRF_INVALID_REFERER", error: "Encabezado Referer inv\xE1lido." };
     }
+  } else if (!csrfHeader && !requestedWithHeader) {
+    return {
+      ok: false,
+      code: "CSRF_ORIGIN_MISSING",
+      error: "Faltan encabezados de origen o seguridad CSRF."
+    };
   }
   const cookies = parseCookies(req);
-  const csrfHeader = typeof req.headers["x-csrf-token"] === "string" ? req.headers["x-csrf-token"].trim() : "";
   const csrfCookie = (cookies[CSRF_COOKIE_NAME] || "").trim();
   if (sessionCsrfSecret) {
     if (!csrfHeader || !timingSafeEqualString(csrfHeader, sessionCsrfSecret)) {
@@ -2656,11 +2721,20 @@ function normalizeDisplayName(raw, fallback) {
   const trimmed = raw.trim().slice(0, 48);
   return trimmed || fallback;
 }
-function sanitizeReturnTo(raw) {
-  if (typeof raw !== "string") return "/";
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return "/";
-  return trimmed.slice(0, 200);
+function sanitizeReturnTo(raw, popup = false) {
+  let base = "/";
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+      base = trimmed.slice(0, 180) || "/";
+    }
+  }
+  if (!popup) return base;
+  const sep = base.includes("?") ? "&" : "?";
+  return base.includes("dm_oauth_popup=1") ? base : `${base}${sep}dm_oauth_popup=1`;
+}
+function isPopupReturnTo(returnTo) {
+  return typeof returnTo === "string" && returnTo.includes("dm_oauth_popup=1");
 }
 function createAuthService(db, opts = {}) {
   const nowFn = opts.nowFn ?? (() => Date.now());
@@ -3294,7 +3368,7 @@ function createAuthService(db, opts = {}) {
         params.userId ?? null,
         codeVerifier,
         nonce,
-        sanitizeReturnTo(params.returnTo),
+        sanitizeReturnTo(params.returnTo, Boolean(params.popup)),
         now,
         now + 10 * 60 * 1e3
       ]
@@ -3314,6 +3388,14 @@ function createAuthService(db, opts = {}) {
     return {
       authorizationUrl: `https://accounts.google.com/o/oauth2/v2/auth?${query.toString()}`
     };
+  }
+  async function peekOAuthPopupMode(state, provider) {
+    if (!state) return false;
+    const row = await db.queryOne(
+      "SELECT return_to FROM oauth_states WHERE state_hash = $1 AND provider = $2",
+      [sha256Hex(state), provider]
+    );
+    return isPopupReturnTo(row?.return_to);
   }
   async function completeGoogleOAuth(params) {
     const cfg = getGoogleOAuthConfig();
@@ -3470,7 +3552,8 @@ function createAuthService(db, opts = {}) {
     });
     return {
       ...result,
-      returnTo: stateRow.return_to || "/"
+      returnTo: stateRow.return_to || "/",
+      popup: isPopupReturnTo(stateRow.return_to)
     };
   }
   async function startRiotRso(params) {
@@ -3496,7 +3579,7 @@ function createAuthService(db, opts = {}) {
         params.userId,
         codeVerifier,
         nonce,
-        sanitizeReturnTo(params.returnTo),
+        sanitizeReturnTo(params.returnTo, Boolean(params.popup)),
         now,
         now + 10 * 60 * 1e3
       ]
@@ -3621,7 +3704,8 @@ function createAuthService(db, opts = {}) {
     });
     return {
       claimed,
-      returnTo: stateRow.return_to || "/"
+      returnTo: stateRow.return_to || "/",
+      popup: isPopupReturnTo(stateRow.return_to)
     };
   }
   return {
@@ -3637,6 +3721,7 @@ function createAuthService(db, opts = {}) {
     resetPassword,
     unlinkProvider,
     deleteAccount,
+    peekOAuthPopupMode,
     startGoogleOAuth,
     completeGoogleOAuth,
     startRiotRso,
@@ -3684,6 +3769,14 @@ function redirectResponse(res, location) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Location", location);
   res.end();
+}
+function sendOAuthPopupHtml(res, payload) {
+  const jsonSafe = JSON.stringify(payload).replace(/</g, "\\u003c");
+  const statusText = payload.ok ? "Autenticaci\xF3n completada. Pod\xE9s cerrar esta ventana." : "No se pudo completar la autenticaci\xF3n. Pod\xE9s cerrar esta ventana y revisar el mensaje en Draftmaster.";
+  res.statusCode = payload.ok ? 200 : 400;
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.end(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Draftmaster Auth</title></head><body style="background:#07111d;color:#f0e6d2;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center"><div><p>${statusText}</p><script>(function(){var p=${jsonSafe};try{if(window.opener){window.opener.postMessage(p,window.location.origin);window.close();return;}}catch(e){}window.location.replace('/');})();</script></div></body></html>`);
 }
 function resolveAuthSubpath(req) {
   const url = new URL(req.originalUrl || req.url || "/", "http://localhost");
@@ -4015,13 +4108,19 @@ async function dispatchAuthRequest(req, res, injectedAuthService) {
       const intentRaw = searchParams.get("intent");
       const intent = intentRaw === "link" ? "link" : "login";
       const returnTo = searchParams.get("returnTo") || "/";
+      const wantsPopup = searchParams.get("popup") === "1" || searchParams.get("format") === "json";
       const ctx = intent === "link" ? await resolveAuthenticatedSession(req, authService) : null;
       const { authorizationUrl } = await authService.startGoogleOAuth({
         intent,
         userId: ctx?.user.id ?? null,
         baseUrl,
-        returnTo
+        returnTo,
+        popup: wantsPopup
       });
+      if (wantsPopup) {
+        sendJson(res, 200, { authorizationUrl });
+        return;
+      }
       redirectResponse(res, authorizationUrl);
       return;
     }
@@ -4032,26 +4131,66 @@ async function dispatchAuthRequest(req, res, injectedAuthService) {
         return;
       }
       const oauthError = searchParams.get("error");
+      const code = searchParams.get("code") || "";
+      const state = searchParams.get("state") || "";
+      const isPopup = await authService.peekOAuthPopupMode(state, "google");
       if (oauthError) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: "DM_OAUTH_COMPLETE",
+            provider: "google",
+            ok: false,
+            error: oauthError
+          });
+          return;
+        }
         redirectResponse(res, `/?authError=${encodeURIComponent(oauthError)}`);
         return;
       }
-      const code = searchParams.get("code") || "";
-      const state = searchParams.get("state") || "";
       if (!code || !state) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: "DM_OAUTH_COMPLETE",
+            provider: "google",
+            ok: false,
+            error: "missing_oauth_params"
+          });
+          return;
+        }
         redirectResponse(res, "/?authError=missing_oauth_params");
         return;
       }
-      const done = await authService.completeGoogleOAuth({
-        code,
-        state,
-        baseUrl,
-        ip,
-        userAgent
-      });
-      setSessionCookies(req, res, done.sessionToken, done.csrfSecret);
-      redirectResponse(res, done.returnTo || "/");
-      return;
+      try {
+        const done = await authService.completeGoogleOAuth({
+          code,
+          state,
+          baseUrl,
+          ip,
+          userAgent
+        });
+        setSessionCookies(req, res, done.sessionToken, done.csrfSecret);
+        if (done.popup) {
+          sendOAuthPopupHtml(res, {
+            type: "DM_OAUTH_COMPLETE",
+            provider: "google",
+            ok: true
+          });
+          return;
+        }
+        redirectResponse(res, done.returnTo || "/");
+        return;
+      } catch (cbErr) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: "DM_OAUTH_COMPLETE",
+            provider: "google",
+            ok: false,
+            error: cbErr instanceof Error ? cbErr.message : "Google OAuth error"
+          });
+          return;
+        }
+        throw cbErr;
+      }
     }
     if (routeKey === "riot/start") {
       if (method !== "GET") {
@@ -4070,12 +4209,18 @@ async function dispatchAuthRequest(req, res, injectedAuthService) {
       const regionParam = searchParams.get("region") || "LA1";
       const region = RIOT_REGIONS.includes(regionParam) ? regionParam : "LA1";
       const returnTo = searchParams.get("returnTo") || "/";
+      const wantsPopup = searchParams.get("popup") === "1" || searchParams.get("format") === "json";
       const { authorizationUrl } = await authService.startRiotRso({
         userId: ctx.user.id,
         baseUrl,
         region,
-        returnTo
+        returnTo,
+        popup: wantsPopup
       });
+      if (wantsPopup) {
+        sendJson(res, 200, { authorizationUrl });
+        return;
+      }
       redirectResponse(res, authorizationUrl);
       return;
     }
@@ -4086,23 +4231,64 @@ async function dispatchAuthRequest(req, res, injectedAuthService) {
         return;
       }
       const rsoError = searchParams.get("error");
+      const code = searchParams.get("code") || "";
+      const state = searchParams.get("state") || "";
+      const isPopup = await authService.peekOAuthPopupMode(state, "riot_rso");
       if (rsoError) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: "DM_OAUTH_COMPLETE",
+            provider: "riot_rso",
+            ok: false,
+            error: rsoError
+          });
+          return;
+        }
         redirectResponse(res, `/?rsoError=${encodeURIComponent(rsoError)}`);
         return;
       }
-      const code = searchParams.get("code") || "";
-      const state = searchParams.get("state") || "";
       if (!code || !state) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: "DM_OAUTH_COMPLETE",
+            provider: "riot_rso",
+            ok: false,
+            error: "missing_rso_params"
+          });
+          return;
+        }
         redirectResponse(res, "/?rsoError=missing_rso_params");
         return;
       }
-      const done = await authService.completeRiotRso({ code, state, baseUrl });
-      const sep = done.returnTo.includes("?") ? "&" : "?";
-      redirectResponse(
-        res,
-        `${done.returnTo}${sep}rsoClaimed=${encodeURIComponent(done.claimed.puuid)}`
-      );
-      return;
+      try {
+        const done = await authService.completeRiotRso({ code, state, baseUrl });
+        if (done.popup) {
+          sendOAuthPopupHtml(res, {
+            type: "DM_OAUTH_COMPLETE",
+            provider: "riot_rso",
+            ok: true,
+            puuid: done.claimed.puuid
+          });
+          return;
+        }
+        const sep = done.returnTo.includes("?") ? "&" : "?";
+        redirectResponse(
+          res,
+          `${done.returnTo}${sep}rsoClaimed=${encodeURIComponent(done.claimed.puuid)}`
+        );
+        return;
+      } catch (cbErr) {
+        if (isPopup) {
+          sendOAuthPopupHtml(res, {
+            type: "DM_OAUTH_COMPLETE",
+            provider: "riot_rso",
+            ok: false,
+            error: cbErr instanceof Error ? cbErr.message : "Riot RSO error"
+          });
+          return;
+        }
+        throw cbErr;
+      }
     }
     sendJson(res, 404, { code: "AUTH_ROUTE_NOT_FOUND", error: "Ruta de autenticaci\xF3n no encontrada." });
   } catch (err) {

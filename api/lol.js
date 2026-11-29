@@ -749,7 +749,7 @@ var OFFICIAL_173_CHAMPIONS = [
     "id": "Locke",
     "name": "Locke",
     "title": "the Ashen Exorcist",
-    "image": "https://ddragon.leagueoflegends.com/cdn/16.19.1/img/champion/Locke.png",
+    "image": "",
     "tags": [
       "Assassin",
       "Mage"

@@ -336,7 +336,33 @@ export default function DraftPrepView({
                       {ownTeam?.name || 'Equipo propio'} vs {rivalTeam?.name || 'Rival sin asignar'} · Bo{activeSeries.bestOf}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Formato de serie"
+                      value={activeSeries.bestOf}
+                      onChange={(e) => {
+                        const nextBo = Number(e.target.value) as 1 | 3 | 5;
+                        onUpdateWorkspace((prev) => ({
+                          ...prev,
+                          activeGameNumber: Math.min(prev.activeGameNumber, nextBo),
+                          series: prev.series.map((s) =>
+                            s.id === activeSeries.id
+                              ? {
+                                  ...s,
+                                  bestOf: nextBo,
+                                  games: buildGames(nextBo, s.games),
+                                  updatedAt: new Date().toISOString(),
+                                }
+                              : s
+                          ),
+                        }));
+                      }}
+                      className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-xs font-mono text-lo-beige"
+                    >
+                      <option value={1}>Bo1</option>
+                      <option value={3}>Bo3</option>
+                      <option value={5}>Bo5</option>
+                    </select>
                     <select
                       value={activeSeries.mode}
                       onChange={(e) =>
@@ -533,24 +559,90 @@ export default function DraftPrepView({
                       )}
                     </div>
 
-                    <div className="space-y-1.5 pt-1 text-[11px]">
-                      <div>
-                        <span className="font-mono text-lo-blue">Bans Azul: </span>
-                        {activeGame.plannedBansBlue.length > 0
-                          ? activeGame.plannedBansBlue.map(champNameOf).join(', ')
-                          : 'Ninguno'}
+                    <div className="space-y-2 pt-1 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-lo-blue">Bans Azul:</span>
+                        {activeGame.plannedBansBlue.length > 0 ? (
+                          activeGame.plannedBansBlue.map((cid) => (
+                            <span
+                              key={cid}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-lo-blue/10 border border-lo-blue/30 text-lo-beige font-mono text-[10px]"
+                            >
+                              {champNameOf(cid)}
+                              <button
+                                type="button"
+                                aria-label={`Quitar ban azul ${champNameOf(cid)}`}
+                                onClick={() =>
+                                  updateActiveGame((g) => ({
+                                    ...g,
+                                    plannedBansBlue: g.plannedBansBlue.filter((x) => x !== cid),
+                                  }))
+                                }
+                                className="text-lo-silver hover:text-lo-red cursor-pointer"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-lo-silver">Ninguno</span>
+                        )}
                       </div>
-                      <div>
-                        <span className="font-mono text-lo-red">Bans Rojo: </span>
-                        {activeGame.plannedBansRed.length > 0
-                          ? activeGame.plannedBansRed.map(champNameOf).join(', ')
-                          : 'Ninguno'}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-lo-red">Bans Rojo:</span>
+                        {activeGame.plannedBansRed.length > 0 ? (
+                          activeGame.plannedBansRed.map((cid) => (
+                            <span
+                              key={cid}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-lo-red/10 border border-lo-red/30 text-lo-beige font-mono text-[10px]"
+                            >
+                              {champNameOf(cid)}
+                              <button
+                                type="button"
+                                aria-label={`Quitar ban rojo ${champNameOf(cid)}`}
+                                onClick={() =>
+                                  updateActiveGame((g) => ({
+                                    ...g,
+                                    plannedBansRed: g.plannedBansRed.filter((x) => x !== cid),
+                                  }))
+                                }
+                                className="text-lo-silver hover:text-lo-red cursor-pointer"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-lo-silver">Ninguno</span>
+                        )}
                       </div>
-                      <div>
-                        <span className="font-mono text-lo-gold">Foco rival: </span>
-                        {activeGame.targetEnemyChampions.length > 0
-                          ? activeGame.targetEnemyChampions.map(champNameOf).join(', ')
-                          : 'Ninguno'}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-lo-gold">Foco rival:</span>
+                        {activeGame.targetEnemyChampions.length > 0 ? (
+                          activeGame.targetEnemyChampions.map((cid) => (
+                            <span
+                              key={cid}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-lo-gold/10 border border-lo-gold/30 text-lo-beige font-mono text-[10px]"
+                            >
+                              {champNameOf(cid)}
+                              <button
+                                type="button"
+                                aria-label={`Quitar foco rival ${champNameOf(cid)}`}
+                                onClick={() =>
+                                  updateActiveGame((g) => ({
+                                    ...g,
+                                    targetEnemyChampions: g.targetEnemyChampions.filter((x) => x !== cid),
+                                  }))
+                                }
+                                className="text-lo-silver hover:text-lo-red cursor-pointer"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-lo-silver">Ninguno</span>
+                        )}
                       </div>
                     </div>
                   </div>

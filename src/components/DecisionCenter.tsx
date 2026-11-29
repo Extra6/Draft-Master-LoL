@@ -8,7 +8,7 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Brain, GitCompare, Loader2, Search, ShieldAlert, Target } from 'lucide-react';
+import { Brain, Check, Copy, GitCompare, Loader2, Search, ShieldAlert, Target } from 'lucide-react';
 import { Champion, DraftState, Role, Side } from '../types';
 import InteractionsPanel from './InteractionsPanel';
 import { getChampIconUrl, handleChampIconError } from '../services/lolService';
@@ -89,6 +89,7 @@ export default function DecisionCenter({
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [comparison, setComparison] = useState<ComparisonReport | null>(null);
   const [compareQuery, setCompareQuery] = useState('');
+  const [copiedBrief, setCopiedBrief] = useState(false);
   const token = useRef(0);
 
   const effectiveOnlyRoles = competitiveMode
@@ -201,7 +202,7 @@ export default function DecisionCenter({
     }
     setComparison(
       compareCandidates(draft, ids, champions, {
-        preset: competitiveMode ? undefined : 'RAPIDO',
+        preset: competitiveMode ? undefined : preset,
         forcedTurn: forcedTurn || undefined,
         onlyRoles: effectiveOnlyRoles,
         teamPrep,
@@ -304,6 +305,32 @@ export default function DecisionCenter({
                 {p.label}
               </button>
             ))
+          )}
+          {report && best && view && (
+            <button
+              type="button"
+              onClick={() => {
+                const lines = [
+                  `### ${view.action === 'BAN' ? 'BAN' : 'PICK'} recomendado: ${view.championName}${view.role ? ` (${view.role})` : ''}`,
+                  `Turno: ${report.turn?.side === 'BLUE' ? 'Azul' : 'Rojo'} · ${report.turn?.label || ''} · Confianza ${view.confidence.label}`,
+                  view.reasons.length ? `**Por qué:** ${view.reasons.join(' | ')}` : '',
+                  view.alternatives.length ? `**Alternativas:** ${view.alternatives.map(a => `${a.championName}${a.role ? ` (${a.role})` : ''}`).join(', ')}` : '',
+                  view.risk ? `**Riesgo:** ${view.risk}` : '',
+                  report.consequences?.rivalBranches?.length
+                    ? `**Ramas rival (?):** ${report.consequences.rivalBranches.map(b => `${b.championName} [${b.candidateRoles.map(cr => `${cr.role}: ${cr.impact}`).join(', ')}]`).join(' · ')}`
+                    : '',
+                ].filter(Boolean).join('\n');
+                navigator.clipboard?.writeText(lines).then(() => {
+                  setCopiedBrief(true);
+                  setTimeout(() => setCopiedBrief(false), 1800);
+                }).catch(() => {});
+              }}
+              className="text-[10px] font-mono px-2.5 py-1 rounded border border-white/15 bg-white/[0.03] text-lo-silver hover:text-lo-gold hover:border-lo-gold/40 cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+              title="Copiar brief táctico de este turno al portapapeles"
+            >
+              {copiedBrief ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              {copiedBrief ? 'Copiado' : 'Brief'}
+            </button>
           )}
           <button
             onClick={run}
@@ -586,6 +613,21 @@ export default function DecisionCenter({
                     {view.exposedAllies[0]}
                   </p>
                 )}
+              </div>
+            )}
+
+            {report.consequences?.rivalBranches && report.consequences.rivalBranches.length > 0 && (
+              <div
+                className="text-[10.5px] font-mono text-cyan-200/90 bg-cyan-500/5 border border-cyan-400/20 rounded px-2.5 py-1.5 space-y-0.5 tabular-nums"
+                data-testid="decision-rival-ambiguity"
+              >
+                <p className="font-semibold text-cyan-300">Picks rivales flex sin confirmar (?):</p>
+                {report.consequences.rivalBranches.map((br) => (
+                  <p key={br.championName} className="text-lo-silver leading-snug">
+                    • <span className="text-white">{br.championName}</span>:{' '}
+                    {br.candidateRoles.map((cr) => `${cr.role} (${cr.impact})`).join(' · ')}
+                  </p>
+                ))}
               </div>
             )}
           </section>

@@ -87,7 +87,7 @@ async function main() {
   console.log('==================================================================');
 
   // 1. Capa 1: Patch Provenance & Zero Fake Stats
-  await runCheck('Capa 1 — Proveniencia 16.19.1 y Cero WR/PR Inventados en 173 campeones', async () => {
+  await runCheck('Capa 1 — Proveniencia 16.23.1 y Cero WR/PR Inventados en 173 campeones', async () => {
     assert.equal(OFFICIAL_173_CHAMPIONS.length, 173, 'Debe existir el roster completo de 173 campeones');
     for (const champ of OFFICIAL_173_CHAMPIONS) {
       assert.equal(champ.winRate, undefined, `${champ.id} no debe tener winRate falso`);

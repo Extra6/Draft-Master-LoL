@@ -36,13 +36,22 @@ export default defineConfig(() => {
             ) {
               return 'data-capabilities';
             }
+            if (id.includes('/src/data/ddragonAbilityFacts')) {
+              return 'data-ddragon-facts';
+            }
+            if (id.includes('/src/data/proMeta') || id.includes('/src/data/ddragonDiscrepancies')) {
+              return 'data-pro-meta';
+            }
+            if (id.includes('/src/engines/decision/')) {
+              return 'engine-decision';
+            }
             if (
               id.includes('/src/utils/compositionValueEngine') ||
               id.includes('/src/utils/laneValueEngine') ||
               id.includes('/src/utils/mechanicalInteractions') ||
               id.includes('/src/engines/')
             ) {
-              return 'engines';
+              return 'engines-core';
             }
           },
         },

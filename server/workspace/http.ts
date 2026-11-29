@@ -189,6 +189,8 @@ export async function dispatchWorkspaceRequest(
           tacticalHistory: body.tacticalHistory,
           savedCompositions: body.savedCompositions,
           autonomousOfflineMode: body.autonomousOfflineMode,
+          expectedRevision:
+            typeof body.expectedRevision === 'number' ? body.expectedRevision : undefined,
         });
         sendJson(res, 200, bundle);
         return;

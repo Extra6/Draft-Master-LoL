@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { Champion, Role } from '../../types';
 import { opggRegionSlug } from '../../teamPrep/opggLinks';
+import { launchOAuthPopup } from '../../services/authClient';
 import { resolveRiotAccount, syncRiotPlayer } from '../../services/riotClient';
 import { syncRiotUntilComplete } from '../../teamPrep/riotSyncLoop';
 import { buildSyncKnowledge, QUEUE_GROUPS, QUEUE_GROUP_LABEL, summarizeLogByQueue } from '../../teamPrep/riotLog';
@@ -88,7 +89,8 @@ export default function RosterView({
   const [staffHandle, setStaffHandle] = useState('');
 
   const [riotDraftInputs, setRiotDraftInputs] = useState<Record<string, string>>({});
-  const [busyByPlayer, setBusyByPlayer] = useState<Record<string, 'LINKING' | 'SYNCING'>>({});
+  const [busyByPlayer, setBusyByPlayer] = useState<Record<string, 'LINKING' | 'SYNCING' | 'RSO'>>({});
+  const [rsoFeedback, setRsoFeedback] = useState<{ playerId: string; error?: string } | null>(null);
 
   const team: TeamProfile | undefined =
     workspace.teams.find((t) => t.id === selectedTeamId) || workspace.teams[0];
@@ -145,15 +147,23 @@ export default function RosterView({
     const raw = getPlayerRiotInputValue(player);
     const parsed = parseRiotInput(raw);
     const region = player.riotAccount?.region || team.region;
+    const savedRiotId = player.riotAccount?.gameName
+      ? player.riotAccount.tagLine
+        ? `${player.riotAccount.gameName}#${player.riotAccount.tagLine}`
+        : player.riotAccount.gameName
+      : '';
+    const hasDraftEdit = player.id in riotDraftInputs;
+    const draftChanged = hasDraftEdit && raw.trim().toLowerCase() !== savedRiotId.trim().toLowerCase();
 
-    if (!parsed && !player.riotAccount?.puuid) {
+    if ((hasDraftEdit && !parsed) || (!parsed && !player.riotAccount?.puuid)) {
       updatePlayerById(team.id, player.id, (p) => ({
         ...p,
         riotAccount: {
           gameName: p.riotAccount?.gameName || '',
           tagLine: p.riotAccount?.tagLine || '',
           region,
-          status: 'REGISTERED',
+          status: p.riotAccount?.status || 'REGISTERED',
+          ...(p.riotAccount || {}),
           syncState: 'ERROR',
           syncError: 'Ingresá un Riot ID completo en formato GameName#TAG.',
         },
@@ -177,7 +187,23 @@ export default function RosterView({
     }));
 
     try {
-      const loop = await syncRiotUntilComplete(player, {
+      let effectivePlayer = player;
+      if (draftChanged && parsed && player.riotAccount?.puuid) {
+        const resolved = await resolveRiotAccount({
+          gameName: parsed.gameName,
+          tagLine: parsed.tagLine,
+          region,
+        });
+        effectivePlayer = applyRiotResolveToPlayer(player, resolved);
+        updatePlayerById(team.id, player.id, () => ({
+          ...effectivePlayer,
+          riotAccount: effectivePlayer.riotAccount
+            ? { ...effectivePlayer.riotAccount, syncState: 'SYNCING', syncError: null }
+            : null,
+        }));
+      }
+
+      const loop = await syncRiotUntilComplete(effectivePlayer, {
         gameName: parsed?.gameName,
         tagLine: parsed?.tagLine,
         region,
@@ -214,7 +240,7 @@ export default function RosterView({
     } catch (syncErr: any) {
       const status = typeof syncErr?.status === 'number' ? syncErr.status : 0;
       const shouldFallbackResolveOnly = status === 429 || status >= 500 || status === 0;
-      if (shouldFallbackResolveOnly && status !== 503) {
+      if (shouldFallbackResolveOnly && status !== 503 && parsed) {
         try {
           const resolved = await resolveRiotAccount({
             gameName: parsed?.gameName,
@@ -267,15 +293,23 @@ export default function RosterView({
     const raw = getPlayerRiotInputValue(player);
     const parsed = parseRiotInput(raw);
     const region = player.riotAccount?.region || team.region;
+    const savedRiotId = player.riotAccount?.gameName
+      ? player.riotAccount.tagLine
+        ? `${player.riotAccount.gameName}#${player.riotAccount.tagLine}`
+        : player.riotAccount.gameName
+      : '';
+    const hasDraftEdit = player.id in riotDraftInputs;
+    const draftChanged = hasDraftEdit && raw.trim().toLowerCase() !== savedRiotId.trim().toLowerCase();
 
-    if (!parsed && !player.riotAccount?.puuid) {
+    if ((hasDraftEdit && !parsed) || (!parsed && !player.riotAccount?.puuid)) {
       updatePlayerById(team.id, player.id, (p) => ({
         ...p,
         riotAccount: {
           gameName: p.riotAccount?.gameName || '',
           tagLine: p.riotAccount?.tagLine || '',
           region,
-          status: 'REGISTERED',
+          status: p.riotAccount?.status || 'REGISTERED',
+          ...(p.riotAccount || {}),
           syncState: 'ERROR',
           syncError: 'Ingresá GameName#TAG antes de sincronizar.',
         },
@@ -299,7 +333,23 @@ export default function RosterView({
     }));
 
     try {
-      const loop = await syncRiotUntilComplete(player, {
+      let effectivePlayer = player;
+      if (draftChanged && parsed && player.riotAccount?.puuid) {
+        const resolved = await resolveRiotAccount({
+          gameName: parsed.gameName,
+          tagLine: parsed.tagLine,
+          region,
+        });
+        effectivePlayer = applyRiotResolveToPlayer(player, resolved);
+        updatePlayerById(team.id, player.id, () => ({
+          ...effectivePlayer,
+          riotAccount: effectivePlayer.riotAccount
+            ? { ...effectivePlayer.riotAccount, syncState: 'SYNCING', syncError: null }
+            : null,
+        }));
+      }
+
+      const loop = await syncRiotUntilComplete(effectivePlayer, {
         gameName: parsed?.gameName,
         tagLine: parsed?.tagLine,
         region,
@@ -341,6 +391,50 @@ export default function RosterView({
           ? { ...p.riotAccount, syncState: 'ERROR', syncError: msg }
           : null,
       }));
+    } finally {
+      setBusyByPlayer((prev) => {
+        const next = { ...prev };
+        delete next[player.id];
+        return next;
+      });
+    }
+  };
+
+  const handleVerifyRsoPopup = async (player: RosterPlayer) => {
+    if (!team || !player.riotAccount?.region || busyByPlayer[player.id]) return;
+    setRsoFeedback(null);
+    setBusyByPlayer((prev) => ({ ...prev, [player.id]: 'RSO' }));
+    try {
+      const done = await launchOAuthPopup(
+        `/api/auth/riot/start?region=${encodeURIComponent(player.riotAccount.region)}&returnTo=/`,
+        'riot_rso'
+      );
+      if (done.ok && done.puuid) {
+        updatePlayerById(team.id, player.id, (p) => {
+          if (!p.riotAccount) return p;
+          if (p.riotAccount.puuid && p.riotAccount.puuid !== done.puuid) {
+            setRsoFeedback({
+              playerId: player.id,
+              error: 'La cuenta verificada por RSO no coincide con el PUUID vinculado a este jugador.',
+            });
+            return p;
+          }
+          return {
+            ...p,
+            riotAccount: {
+              ...p.riotAccount,
+              puuid: p.riotAccount.puuid || done.puuid!,
+              ownershipVerified: true,
+              status: 'CLAIMED',
+            },
+          };
+        });
+      }
+    } catch (err: any) {
+      setRsoFeedback({
+        playerId: player.id,
+        error: err?.message || 'No se pudo completar la verificación RSO.',
+      });
     } finally {
       setBusyByPlayer((prev) => {
         const next = { ...prev };
@@ -563,34 +657,20 @@ export default function RosterView({
                         onChange={(e) => {
                           const raw = e.target.value;
                           setRiotDraftInputs((prev) => ({ ...prev, [player.id]: raw }));
-                          const parsed = parseRiotInput(raw);
-                          updatePlayer(player.id, (p) => {
-                            if (!raw.trim()) {
-                              return { ...p, riotAccount: null };
-                            }
-                            return {
-                              ...p,
-                              riotAccount: {
-                                gameName: parsed ? parsed.gameName : raw.trim(),
-                                tagLine: parsed ? parsed.tagLine : '',
-                                region: p.riotAccount?.region || team.region,
-                                status: 'REGISTERED',
-                                puuid: null,
-                                linkedAt: null,
-                                ownershipVerified: false,
-                                summonerLevel: null,
-                                profileIconId: null,
-                                rankedSolo: null,
-                                rankedFlex: null,
-                                lastSyncedAt: null,
-                                syncState: 'IDLE',
-                                syncError: null,
-                              },
-                            };
-                          });
                         }}
                         className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono focus:outline-none focus:border-lo-gold"
                       />
+                      {player.id in riotDraftInputs &&
+                        riotDraftInputs[player.id] !==
+                          (player.riotAccount?.gameName
+                            ? player.riotAccount.tagLine
+                              ? `${player.riotAccount.gameName}#${player.riotAccount.tagLine}`
+                              : player.riotAccount.gameName
+                            : '') && (
+                          <div className="mt-1 text-[10px] font-mono text-amber-300/90">
+                            Pendiente de vincular · pulsá Vincular o Enter
+                          </div>
+                        )}
                     </td>
                     <td className="py-2.5 px-3 align-top">
                       <select
@@ -603,13 +683,18 @@ export default function RosterView({
                               ? {
                                   ...p.riotAccount,
                                   region: reg,
-                                  status: p.riotAccount.status === 'CLAIMED' ? 'REGISTERED' : p.riotAccount.status === 'LINKED' ? 'REGISTERED' : p.riotAccount.status,
+                                  status:
+                                    p.riotAccount.status === 'CLAIMED' || p.riotAccount.status === 'LINKED'
+                                      ? 'REGISTERED'
+                                      : p.riotAccount.status,
                                   puuid: null,
+                                  ownershipVerified: false,
                                   summonerLevel: null,
                                   rankedSolo: null,
                                   rankedFlex: null,
                                   syncState: 'IDLE',
                                   syncError: null,
+                                  syncNote: 'Región actualizada · pulsá Vincular para resolver.',
                                 }
                               : {
                                   gameName: '',
@@ -641,14 +726,16 @@ export default function RosterView({
                         </span>
                         {player.riotAccount?.puuid && !player.riotAccount.ownershipVerified && (
                           capabilities.riotRsoConfigured ? (
-                            <a
-                              href={`/api/auth/riot/start?region=${encodeURIComponent(player.riotAccount.region)}&returnTo=/`}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-400/35 text-[10px] font-mono text-emerald-300 hover:bg-emerald-500/10"
+                            <button
+                              type="button"
+                              disabled={Boolean(busyState)}
+                              onClick={() => handleVerifyRsoPopup(player)}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-400/35 text-[10px] font-mono text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-50 cursor-pointer"
                               title="Demostrar posesión oficial con Riot Sign On (RSO)"
                             >
                               <ShieldCheck className="w-3 h-3" />
                               Verificar RSO
-                            </a>
+                            </button>
                           ) : (
                             <span
                               className="text-[10px] font-mono text-lo-silver/60"
@@ -700,6 +787,11 @@ export default function RosterView({
                           {player.riotAccount.syncError}
                         </div>
                       )}
+                      {rsoFeedback?.playerId === player.id && rsoFeedback.error && (
+                        <div className="text-[10px] text-lo-red leading-snug">
+                          {rsoFeedback.error}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 font-mono tabular-nums text-lo-beige align-top whitespace-nowrap">
                       {player.pool.length} champs
@@ -745,7 +837,7 @@ export default function RosterView({
                           <RefreshCw className={`w-3 h-3 ${busyState === 'SYNCING' ? 'animate-spin' : ''}`} />
                           Sync
                         </button>
-                        {player.riotAccount?.puuid && (
+                        {(player.riotAccount?.puuid || player.riotAccount?.gameName) && (
                           <button
                             type="button"
                             disabled={Boolean(busyState)}
