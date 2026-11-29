@@ -65,6 +65,7 @@ import {
 import { getChampionRoleProfile, getRoleViabilityAssessment } from '../../utils/championRoles';
 import { proChampion, proLaneMatchup, proPriority, PRO_SOURCE } from '../../utils/proMeta';
 import { banSwing, generateCandidates } from './candidates';
+import { executionRiskPenalty } from './executionRisk';
 import { needLabel } from './rivalModel';
 import {
   COMPETITIVE_SEARCH_OPTIONS,
@@ -1059,8 +1060,14 @@ function buildOutcomes(
           appliedFlexBonus = rawFlex.bonus > 0 && viable && nearBestForFlex ? rawFlex.bonus : 0;
           teamFlex = { ...rawFlex, appliedBonus: appliedFlexBonus };
         }
+        const exec = playerPrep.masteryOnlyWarning
+          ? { penalty: 0, difficulty: null }
+          : executionRiskPenalty(sc.action.championId, playerPrep.band, playerPrep.mastery?.points ?? null);
+        if (exec.penalty < 0) {
+          playerPrep.reason = `${playerPrep.reason} Riesgo de ejecución (${exec.difficulty}, ${exec.penalty.toFixed(2)}): campeón exigente con poca práctica del jugador.`;
+        }
         effectiveValue = Math.round(
-          (baseSearch + playerPrep.delta + (playerPrep.mastery?.bonus ?? 0) + appliedFlexBonus) * 100
+          (baseSearch + playerPrep.delta + (playerPrep.mastery?.bonus ?? 0) + appliedFlexBonus + exec.penalty) * 100
         ) / 100;
       } else if (sc.action.kind === 'BAN' && (teamPrep.hasRivalData || (teamPrep.rivalSqueezedRoles?.length ?? 0) > 0)) {
         let bestSig = null as (typeof teamPrep.rivalScoutingByRole)[Role][string] | null;

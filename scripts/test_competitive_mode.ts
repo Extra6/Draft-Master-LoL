@@ -18,6 +18,7 @@ import {
   resolveSideRoleConstraints,
   buildTacticalView,
 } from '../src/engines/decision';
+import { executionRiskPenalty } from '../src/engines/decision/executionRisk';
 import { evaluateTeamFlexCoverage } from '../src/engines/decision/evaluator';
 import { buildSandboxDecisionContext } from '../src/teamPrep/sandboxBridge';
 import { TeamPrepWorkspaceState, TeamProfile } from '../src/teamPrep/types';
@@ -821,6 +822,18 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   const maoSup = withFlex.topByRole.SUPPORT.find((x) => x.championId.toLowerCase() === 'maokai')!;
   ok(maoJg.prepDelta < maoSup.prepDelta, `El rol flex descuenta frente a su posición principal (Maokai JG ${maoJg.prepDelta} < SUP ${maoSup.prepDelta})`);
   ok(Boolean(nautSup), 'La posición principal conserva sus campeones');
+}
+
+{
+  console.log('\n14) Riesgo de ejecución (dificultad × experiencia)');
+  const hard = executionRiskPenalty('Zed', 'INSUFFICIENT', null);
+  const hardPracticed = executionRiskPenalty('Zed', 'FREQUENT', null);
+  const hardMastery = executionRiskPenalty('Zed', 'INSUFFICIENT', 120000);
+  const unknown = executionRiskPenalty('NoExiste', 'NO_DATA', null);
+  ok(hard.penalty < 0 && hard.penalty >= -0.6, `Campeón difícil con poca práctica penaliza acotado (${hard.penalty})`);
+  ok(hardPracticed.penalty === 0, 'Con experiencia frecuente no hay penalización');
+  ok(hardMastery.penalty > hard.penalty, 'La maestría alta alivia el riesgo');
+  ok(unknown.penalty === 0 && unknown.difficulty === null, 'Sin dificultad canónica no se inventa ajuste');
 }
 
 console.log(failed ? `\n${failed} prueba(s) fallaron` : '\nTodas las pruebas de Modo Competitivo pasaron');
