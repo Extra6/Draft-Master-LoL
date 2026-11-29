@@ -1053,8 +1053,8 @@ function buildOutcomes(
         );
         let appliedFlexBonus = 0;
         if (rawFlex) {
-          const viable =
-            getRoleViabilityAssessment(sc.action.championId, sc.action.role, []).tier !== 'NON_VIABLE';
+          const viaTier = getRoleViabilityAssessment(sc.action.championId, sc.action.role, []).tier;
+          const viable = viaTier !== 'NON_VIABLE' && (!competitiveMode || viaTier !== 'OFF_META_PLAYABLE');
           const bestInRole = bestBaseByRole.get(sc.action.role) ?? bestBase;
           const nearBestForFlex = baseSearch >= bestInRole - (competitiveMode ? 3.0 : 1.5);
           appliedFlexBonus = rawFlex.bonus > 0 && viable && nearBestForFlex ? rawFlex.bonus : 0;

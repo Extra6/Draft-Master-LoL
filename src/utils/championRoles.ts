@@ -305,7 +305,7 @@ export function isChampionFlex(champIdOrName: string): boolean {
  * Evaluates structural viability of ANY champion (173) in ANY of the 5 positions (865 combinations)
  * using factual kit capabilities and lane profile metrics — zero rigid allowlists.
  */
-export function getRoleViabilityAssessment(
+function structuralRoleViability(
   champIdOrName: string,
   role: Role,
   tags?: string[]
@@ -639,4 +639,40 @@ export function formatCompositionForPrompt(
       return `${s.championId} — ${role}`;
     })
     .join(', ');
+}
+
+
+/** Cuota de rol real en competitivo (0..1) o null si no hay muestra suficiente. */
+function proRoleShare(champ: string, role: Role): number | null {
+  const all = proRoles(champ, 0);
+  if (!all) return null;
+  return all.find(r => r.role === role)?.share ?? 0;
+}
+
+/**
+ * Viabilidad de rol = estructura (kit) + evidencia pro. La estructura propone; el juego profesional
+ * real corrige: un flex "viable" que casi nadie juega en ese rol baja a situacional, y uno situacional
+ * con cuota pro nula baja a off-meta. Al revés, una cuota pro alta sube un situacional a flex viable.
+ * Solo toca roles no primarios y solo con muestra pro suficiente.
+ */
+export function getRoleViabilityAssessment(
+  champIdOrName: string,
+  role: Role,
+  tags?: string[]
+): RoleViabilityAssessment {
+  const base = structuralRoleViability(champIdOrName, role, tags);
+  if (getChampionRoleProfile(champIdOrName, tags).primaryRole === role) return base;
+  const share = proRoleShare(champIdOrName, role);
+  if (share === null) return base;
+  const note = (txt: string) => `${base.justification} Evidencia pro: ${Math.round(share * 100)}% de sus partidas profesionales en ${role} (${txt}).`;
+  if (base.tier === 'VIABLE_FLEX' && share < 0.12) {
+    return { ...base, tier: 'SITUATIONAL_FLEX', label: 'Flex situacional', flexScore: Math.min(base.flexScore, 55), isFlexAmbiguityRelevant: false, justification: note('cuota baja: se degrada a situacional') };
+  }
+  if (base.tier === 'SITUATIONAL_FLEX' && share < 0.02) {
+    return { ...base, tier: 'OFF_META_PLAYABLE', label: 'Off-meta jugable', flexScore: Math.min(base.flexScore, 35), isFlexAmbiguityRelevant: false, justification: note('prácticamente no se juega: se degrada a off-meta') };
+  }
+  if (base.tier === 'SITUATIONAL_FLEX' && share >= 0.15) {
+    return { ...base, tier: 'VIABLE_FLEX', label: 'Flex viable', flexScore: Math.max(base.flexScore, 70), isFlexAmbiguityRelevant: true, justification: note('cuota alta: se eleva a flex viable') };
+  }
+  return base;
 }

@@ -18,6 +18,7 @@ import {
   resolveSideRoleConstraints,
   buildTacticalView,
 } from '../src/engines/decision';
+import { getRoleViabilityAssessment } from '../src/utils/championRoles';
 import { executionRiskPenalty } from '../src/engines/decision/executionRisk';
 import { evaluateTeamFlexCoverage } from '../src/engines/decision/evaluator';
 import { buildSandboxDecisionContext } from '../src/teamPrep/sandboxBridge';
@@ -834,6 +835,16 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   ok(hardPracticed.penalty === 0, 'Con experiencia frecuente no hay penalización');
   ok(hardMastery.penalty > hard.penalty, 'La maestría alta alivia el riesgo');
   ok(unknown.penalty === 0 && unknown.difficulty === null, 'Sin dificultad canónica no se inventa ajuste');
+}
+
+{
+  console.log('\n15) Viabilidad de rol corregida por evidencia pro');
+  const syTop = getRoleViabilityAssessment('Syndra', 'TOP', []);
+  const triTop = getRoleViabilityAssessment('Tristana', 'TOP', []);
+  const syMid = getRoleViabilityAssessment('Syndra', 'MID', []);
+  ok(syTop.tier === 'OFF_META_PLAYABLE', `Syndra TOP (cuota pro ~0) no es flex (${syTop.tier})`);
+  ok(triTop.tier !== 'VIABLE_FLEX', `Tristana TOP (cuota pro baja) no es flex viable (${triTop.tier})`);
+  ok(syMid.tier !== 'OFF_META_PLAYABLE' && syMid.tier !== 'NON_VIABLE', `El rol primario no se degrada (${syMid.tier})`);
 }
 
 console.log(failed ? `\n${failed} prueba(s) fallaron` : '\nTodas las pruebas de Modo Competitivo pasaron');
