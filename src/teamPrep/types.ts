@@ -95,6 +95,7 @@ export interface RiotAccountRef {
   /** Maestría de por vida de todos los campeones (top 80 por puntos). */
   masteries?: RiotMasteryEntry[];
   totalMasteryCount?: number | null;
+  masteryProfile?: MasteryProfile | null;
   /** Partidas conocidas por Riot que aún no se descargaron (cota inferior): sincronizar de nuevo para completarlas. */
   backlogRemaining?: number | null;
   moreHistoryPossible?: boolean;
@@ -133,6 +134,8 @@ export interface RiotMatchLogEntry {
 }
 
 /** Maestría de por vida (Champion-Mastery-V4): cubre TODOS los campeones jugados, a diferencia del historial reciente. */
+import type { MasteryProfile } from './masteryProfile';
+
 export interface RiotMasteryEntry {
   championId: string;
   masteryLevel: number;
@@ -156,6 +159,8 @@ export interface RiotSyncPlayerResult {
   /** Partidas que no pudieron descargarse (error/404); no se contabilizan como analizadas. */
   matchesFailed?: number;
   totalMasteryCount: number;
+  /** Maestría relevante (no todo campeón con puntos cuenta): ver teamPrep/masteryProfile.ts. */
+  masteryProfile?: MasteryProfile;
   /** Partidas nuevas descargadas en esta sincronización (el cliente las acumula en `matchLog`). */
   newMatches: RiotMatchLogEntry[];
   /** IDs descartados (remakes / colas no relevantes) para no reintentarlos. */

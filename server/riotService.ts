@@ -16,6 +16,7 @@
  *  - Separación honesta de partidas SR, remakes, maestría sin partidas y muestras pequeñas.
  */
 
+import { computeMasteryProfile } from '../src/teamPrep/masteryProfile';
 import { getRiotRoutingForRegion, RiotRoutingInfo } from '../src/teamPrep/riotRegions';
 import {
   RiotMasteryEntry,
@@ -949,6 +950,7 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
       matchesFailed,
       // Solo campeones distintos que existen en el juego (la API puede devolver ids sin campeón jugable o repetidos).
       totalMasteryCount: numericByChamp.size,
+      masteryProfile: computeMasteryProfile(masteryEntries.map((m) => m.masteryPoints)),
       newMatches,
       ignoredMatchIds,
       backlogRemaining,

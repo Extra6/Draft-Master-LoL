@@ -1132,7 +1132,10 @@ function buildOutcomes(
   // En modos estándar se conserva el prior competitivo pro (≤+0.15).
   // En Modo Competitivo los bans responden 100% al contexto específico del draft (sin sesgo ciego de pro meta).
   if (outs.length && outs[0].action.kind === 'BAN') {
-    if (!competitiveMode) {
+    // Con el tablero vacío no hay contexto del draft: devolver 50 para todos y desempatar por orden alfabético/estructural
+    // no informa nada. Ahí (y solo ahí) el prior pro reciente (≤+0.15) sirve de desempate también en Modo Competitivo.
+    const boardHasNoPicks = filledPicks(draft, 'BLUE').length === 0 && filledPicks(draft, 'RED').length === 0;
+    if (!competitiveMode || boardHasNoPicks) {
       for (const o of outs) {
         const pr = proPriority(o.action.championId);
         if (pr !== null && !o.prunedEarly) {

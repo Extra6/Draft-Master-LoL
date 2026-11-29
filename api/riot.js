@@ -3,6 +3,29 @@
 // server/db/client.ts
 import { Pool } from "pg";
 
+// src/teamPrep/masteryProfile.ts
+var MASTERY_RELEVANT_MIN_POINTS = 4e4;
+var BULK_SHARE = 0.7;
+var REL_TO_TOP = 0.1;
+function computeMasteryProfile(points) {
+  const pts = points.filter((p) => Number.isFinite(p) && p > 0).sort((a, b) => b - a);
+  const total = pts.reduce((s, p) => s + p, 0);
+  if (!pts.length || total <= 0) return { withPoints: 0, relevant: 0, totalPoints: 0, relevantSharePct: 0 };
+  const top = pts[0];
+  let cum = 0;
+  let relevant = 0;
+  let relevantPts = 0;
+  for (const p of pts) {
+    const inBulk = cum / total < BULK_SHARE;
+    if (p >= MASTERY_RELEVANT_MIN_POINTS && (inBulk || p >= REL_TO_TOP * top)) {
+      relevant++;
+      relevantPts += p;
+    }
+    cum += p;
+  }
+  return { withPoints: pts.length, relevant, totalPoints: total, relevantSharePct: Math.round(relevantPts / total * 100) };
+}
+
 // src/teamPrep/riotRegions.ts
 var REGION_ROUTING_TABLE = {
   LA1: { platform: "la1", accountRouting: "americas", matchRouting: "americas" },
@@ -2660,6 +2683,7 @@ function createRiotService(opts = {}) {
       matchesFailed,
       // Solo campeones distintos que existen en el juego (la API puede devolver ids sin campeón jugable o repetidos).
       totalMasteryCount: numericByChamp.size,
+      masteryProfile: computeMasteryProfile(masteryEntries.map((m) => m.masteryPoints)),
       newMatches,
       ignoredMatchIds,
       backlogRemaining,

@@ -24,6 +24,7 @@ import { getChampionLaneProfile } from '../src/utils/championLaneProfiles';
 import { proLanePhase } from '../src/utils/proMeta';
 import { evaluateSoloLaneValue } from '../src/utils/laneValueEngine';
 import { rankPoolEntries, splitPool } from '../src/teamPrep/poolDisplay';
+import { computeMasteryProfile } from '../src/teamPrep/masteryProfile';
 import { executionRiskPenalty } from '../src/engines/decision/executionRisk';
 import { evaluateTeamFlexCoverage } from '../src/engines/decision/evaluator';
 import { buildSandboxDecisionContext } from '../src/teamPrep/sandboxBridge';
@@ -888,6 +889,16 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   ok(ranked.findIndex((r) => r.entry.championId === 'Camille') < ranked.findIndex((r) => r.entry.championId === 'Renekton'), 'Partidas de hace 300 días pesan menos que las de hace 5');
   const sp = splitPool(ranked, 3);
   ok(sp.core.length + sp.secondary.length <= 3 && sp.core.length + sp.secondary.length + sp.rest.length === entries.length, 'El pool se divide en visibles y colapsados sin perder campeones');
+}
+
+{
+  console.log('\n18) Maestría relevante (no todo campeón con puntos cuenta)');
+  const spread = [200000, 150000, 120000, 90000, 70000, 60000, 50000, 45000, 42000, 41000, ...Array(160).fill(3000)];
+  const a = computeMasteryProfile(spread);
+  ok(a.withPoints === 170 && a.relevant <= 10 && a.relevant >= 5, `170 campeones con puntos, solo ~${a.relevant} relevantes`);
+  const oneTrick = computeMasteryProfile([2000000, 300000, 220000, 60000, ...Array(150).fill(2000)]);
+  ok(oneTrick.relevant === 3, `Una cuenta concentrada no oculta a sus otros campeones sólidos (${oneTrick.relevant})`);
+  ok(computeMasteryProfile([]).relevant === 0 && computeMasteryProfile([10000, 20000]).relevant === 0, 'Puntos residuales bajo el mínimo no cuentan');
 }
 
 console.log(failed ? `\n${failed} prueba(s) fallaron` : '\nTodas las pruebas de Modo Competitivo pasaron');

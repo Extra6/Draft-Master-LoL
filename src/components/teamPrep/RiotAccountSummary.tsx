@@ -7,6 +7,7 @@
  *  - Partidas descargadas y acumuladas (Match-V5), por cola
  *  - Maestría de por vida (Champion-Mastery-V4)
  */
+import { computeMasteryProfile } from '../../teamPrep/masteryProfile';
 import React from 'react';
 import { QUEUE_GROUPS, QUEUE_GROUP_LABEL, summarizeLogByQueue } from '../../teamPrep/riotLog';
 import { RiotAccountRef, RiotRankedEntry } from '../../teamPrep/types';
@@ -54,7 +55,16 @@ export default function RiotAccountSummary({ account }: { account: RiotAccountRe
         ) : null}
       </div>
       <div className="text-lo-silver">
-        Maestría de por vida: {account.totalMasteryCount ?? account.masteries?.length ?? 0} campeones distintos con puntos (independiente del historial reciente)
+        {(() => {
+          const mp = account.masteryProfile ?? (account.masteries?.length ? computeMasteryProfile(account.masteries.map((m) => m.masteryPoints)) : null);
+          if (!mp) return <>Maestría de por vida: sin datos.</>;
+          return (
+            <>
+              Maestría relevante: <span className="text-lo-beige font-semibold">{mp.relevant}</span> campeones
+              {mp.totalPoints > 0 ? ` (concentran el ${mp.relevantSharePct}% de tus puntos)` : ''} · {account.totalMasteryCount ?? mp.withPoints} con algún punto, que no implica dominarlos. Independiente del historial reciente.
+            </>
+          );
+        })()}
       </div>
     </div>
   );
