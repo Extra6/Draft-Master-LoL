@@ -259,7 +259,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
 
                   return (
                     <button
-                      key={`blue-${i}`}
+                      key={`blue-${slot.championId || 'empty'}-${slot.role || i}-${i}`}
                       onClick={() => champ && setSelectedChampId(isSelected ? null : champ.id)}
                       disabled={!slot.championId}
                       className={`w-full text-left rounded-xl p-2.5 border transition-all flex items-center gap-3 relative overflow-hidden group ${
@@ -273,7 +273,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                       {slot.championId ? (
                         <>
                           <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/10 shrink-0 relative">
-                            <img src={getChampIconUrl(slot.championId)} alt={slot.championId} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, slot.championId!)} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                            <img key={slot.championId} src={getChampIconUrl(slot.championId)} alt={slot.championId} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, slot.championId!)} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                             {isSelected && <div className="absolute inset-0 border-2 border-lo-blue rounded-lg z-10" />}
                           </div>
                           <div className="min-w-0 flex-1">
@@ -520,7 +520,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
 
                   return (
                     <button
-                      key={`red-${i}`}
+                      key={`red-${slot.championId || 'empty'}-${slot.role || i}-${i}`}
                       onClick={() => champ && setSelectedChampId(isSelected ? null : champ.id)}
                       disabled={!slot.championId}
                       className={`w-full text-right rounded-xl p-2.5 border transition-all flex items-center gap-3 relative overflow-hidden group ${
@@ -556,7 +556,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                           </div>
                           
                           <div className="w-11 h-11 rounded-lg overflow-hidden border border-white/10 shrink-0 relative">
-                            <img src={getChampIconUrl(slot.championId)} alt={slot.championId} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, slot.championId!)} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                            <img key={slot.championId} src={getChampIconUrl(slot.championId)} alt={slot.championId} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, slot.championId!)} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                             {isSelected && <div className="absolute inset-0 border-2 border-lo-red rounded-lg z-10" />}
                           </div>
                         </>

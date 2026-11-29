@@ -292,6 +292,7 @@ export default function DraftLearningSummaryModal({
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-xl overflow-hidden border border-emerald-500/40 shrink-0 bg-lo-deep">
                         <img
+                          key={summary.strongestDecision.championId}
                           src={getChampIconUrl(summary.strongestDecision.championId)}
                           alt={summary.strongestDecision.championId}
                           referrerPolicy="no-referrer"
@@ -332,6 +333,7 @@ export default function DraftLearningSummaryModal({
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-xl overflow-hidden border border-rose-500/40 shrink-0 bg-lo-deep">
                         <img
+                          key={summary.biggestMistake.championId}
                           src={getChampIconUrl(summary.biggestMistake.championId)}
                           alt={summary.biggestMistake.championId}
                           referrerPolicy="no-referrer"
@@ -376,11 +378,12 @@ export default function DraftLearningSummaryModal({
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
                     {userHistory.map((h, i) => (
                       <div
-                        key={i}
+                        key={`${h.turnIndex}-${h.championId}`}
                         className="p-2.5 rounded-xl bg-white/5 border border-white/5 flex items-center gap-2"
                       >
                         <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 shrink-0 bg-lo-deep">
                           <img
+                            key={h.championId}
                             src={getChampIconUrl(h.championId)}
                             alt={h.championId}
                             referrerPolicy="no-referrer"
@@ -446,13 +449,14 @@ export default function DraftLearningSummaryModal({
 
                     return (
                       <div
-                        key={idx}
+                        key={`${ban.turnIndex}-${ban.championId}`}
                         className="p-3.5 rounded-xl bg-lo-deep/60 border border-white/10 space-y-2.5"
                       >
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2.5">
                             <div className="w-8 h-8 rounded-lg overflow-hidden border border-rose-500/30 shrink-0 bg-black/40">
                               <img
+                                key={ban.championId}
                                 src={getChampIconUrl(ban.championId)}
                                 alt={ban.championId}
                                 referrerPolicy="no-referrer"

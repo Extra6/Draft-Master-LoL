@@ -40,6 +40,8 @@ import {
   buildStrategicReasoning,
   buildDecisionTraceability
 } from "../src/engines/strategicReasoningEngine";
+import { resolveOptimalTeamRoles } from "../src/utils/dynamicRoleResolver";
+import type { SandboxDecisionContext } from "../src/teamPrep/types";
 
 export { getChampRoles, getChampionRoleProfile, isChampionFlex, resolveTeamRoleAssignments, resolveTeamRoleAssignmentsWithSummary, formatCompositionForPrompt };
 
@@ -475,8 +477,20 @@ function buildDeterministicEvaluationFromPackage(pkg: DraftEvidencePackage): Dra
 
 export async function analyzeComposition(state: DraftState, scenario?: any): Promise<CompositionAnalysis | null> {
   const isDraftComplete = state.turnIndex >= DRAFT_ORDER.length;
-  const bluePicks = formatCompositionForPrompt(state.bluePicks || [], 'BLUE', isDraftComplete);
-  const redPicks = formatCompositionForPrompt(state.redPicks || [], 'RED', isDraftComplete);
+  const resolvedBlue = isDraftComplete
+    ? resolveOptimalTeamRoles(state.bluePicks || [], state.redPicks || [], { includeConfirmed: false }).assignmentByChamp
+    : null;
+  const resolvedRed = isDraftComplete
+    ? resolveOptimalTeamRoles(state.redPicks || [], state.bluePicks || [], { includeConfirmed: false }).assignmentByChamp
+    : null;
+  const blueSlots = isDraftComplete && resolvedBlue
+    ? (state.bluePicks || []).map(p => p.championId ? { ...p, role: resolvedBlue[p.championId.toLowerCase().replace(/[^a-z0-9]/g, '')] || p.role, isAssigned: true } : p)
+    : (state.bluePicks || []);
+  const redSlots = isDraftComplete && resolvedRed
+    ? (state.redPicks || []).map(p => p.championId ? { ...p, role: resolvedRed[p.championId.toLowerCase().replace(/[^a-z0-9]/g, '')] || p.role, isAssigned: true } : p)
+    : (state.redPicks || []);
+  const bluePicks = formatCompositionForPrompt(blueSlots, 'BLUE', isDraftComplete);
+  const redPicks = formatCompositionForPrompt(redSlots, 'RED', isDraftComplete);
 
   const hasAnyPicks = state.bluePicks.some(p => p.championId) || state.redPicks.some(p => p.championId);
   if (!hasAnyPicks) {
@@ -659,7 +673,13 @@ export async function analyzeComposition(state: DraftState, scenario?: any): Pro
   }
 }
 
-export async function simulateAiTurn(state: DraftState, allChampions: Champion[], scenario?: any, settings?: UserSettings): Promise<{ championId: string; intendedRole?: Role }> {
+export async function simulateAiTurn(
+  state: DraftState,
+  allChampions: Champion[],
+  scenario?: any,
+  settings?: UserSettings,
+  teamPrep?: SandboxDecisionContext
+): Promise<{ championId: string; intendedRole?: Role }> {
   const effectiveAllChampions = (allChampions && allChampions.length > 0)
     ? allChampions
     : OFFICIAL_173_CHAMPIONS;
@@ -688,11 +708,11 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     (c) => !takenSet.has(c.id.toLowerCase()) && !takenSet.has(c.name.toLowerCase())
   );
 
-  // Determine needed roles for the team based on unfilled slots
+  // Determine needed roles for the team based on confirmed unfilled slots (keep ambiguous flexes open)
   const filledRoles = new Set<Role>(
-    myPicks.filter(p => !!p.championId && !!p.role).map(p => p.role!)
+    myPicks.filter(p => !!p.championId && !!p.role && p.isAssigned !== false).map(p => p.role!)
   );
-  const neededRoles = ALL_ROLES.filter(r => !filledRoles.has(r));
+  const neededRoles = myPicks.filter(p => !!p.championId).length >= 5 ? [] : ALL_ROLES.filter(r => !filledRoles.has(r));
 
   let poolToRecommendFrom = availableChamps;
   if (!isBan && neededRoles.length > 0) {
@@ -707,8 +727,28 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     poolToRecommendFrom = availableChamps;
   }
 
-  const enemyFilledRoles = enemyPicks.filter(p => !!p.championId && !!p.role).map(p => p.role!);
-  const roleBanStrategy = isBan ? `Focus on banning one of the following unfilled roles: [${ALL_ROLES.filter(r => !enemyFilledRoles.includes(r)).join(', ')}]. Do not ban more than 2 champions for the same enemy role.` : '';
+  const enemyFilledRoles = enemyPicks.filter(p => !!p.championId && !!p.role && p.isAssigned !== false).map(p => p.role!);
+  const enemyOpenRoles = enemyPicks.filter(p => !!p.championId).length >= 5 ? [] : ALL_ROLES.filter(r => !enemyFilledRoles.includes(r));
+  const roleBanStrategy = isBan
+    ? `Target open enemy roles [${enemyOpenRoles.join(', ')}], protect your revealed picks from hard counters, or break explicit synergy combos with revealed enemy picks. Avoid wasting >2 bans on one role.`
+    : '';
+
+  // Team Prep / Mastery awareness note (only bounded competitive threats/comforts, never blind picking off-meta)
+  const masteryThreatSummary = (() => {
+    if (!teamPrep || (!teamPrep.hasOwnData && !teamPrep.masteryAware)) return '';
+    const highlights: string[] = [];
+    const targetRoles = side === teamPrep.ownSide ? neededRoles : enemyOpenRoles;
+    for (const r of targetRoles) {
+      const list = (teamPrep.ownTopChampionsByRole?.[r] || [])
+        .filter(p => (p.prepDelta > 0.4 || (teamPrep.masteryAware && (p.masteryDelta ?? 0) > 0.25)))
+        .slice(0, 2)
+        .map(p => p.championId);
+      if (list.length) highlights.push(`${r}: ${list.join(', ')}`);
+    }
+    return highlights.length
+      ? `PLAYER POOL / MASTERY CONTEXT (${teamPrep.ownSide}, masteryAware=${Boolean(teamPrep.masteryAware)}): ${highlights.join(' | ')} (Consider alongside strategic viability & comp fit; never prioritize mastery over strategic sense).`
+      : '';
+  })();
 
   const prompt = `
     You are a professional League of Legends drafting analyst for the ${side} team.
@@ -724,20 +764,20 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     - Enemy Team (${enemySide}): [${enemyComposition}] (Bans: ${enemyBans.join(', ') || 'None'})
     
     STRATEGIC CONTEXT:
-    1. Needed Roles for your team: ${neededRoles.join(', ') || 'All roles filled'}
-    2. Analyze enemy strengths: Look for dive, poke, or scaling threats.
-    3. Analyze your synergy: Do you have a clear win condition (Teamfight, Pick, Splitpush)?
+    1. Open Roles for your team: ${neededRoles.join(', ') || 'All roles filled'} (Do NOT blindly draft TOP->JUNGLE->MID->ADC->SUPPORT sequentially; pick the best role order for Phase 1 flex/priority vs Phase 2 counterpick).
+    2. Analyze enemy strengths & combos: Look for dive, poke, scaling threats, or synergy pairings with already revealed enemies.
+    3. Analyze your synergy & comp gaps: Do you have frontline, mixed damage, engage, and a clear win condition?
     4. ROLE UNCERTAINTY & FLEX DYNAMICS:
-       - Notice if the enemy team has unconfirmed flex picks (marked with [UNCONFIRMED FLEX]). Their lane is not yet locked—avoid drafting fragile lane counters that can be invalidated if the enemy flexes to another lane.
-       - You may select a flex champion that can cover multiple open roles, keeping your drafting intentions concealed.
+       - Notice if picks are marked [UNCONFIRMED FLEX]. Their lane is not locked—keep viable flex options open and avoid fragile counters into unconfirmed flexes.
+       - You may draft flex picks covering multiple open roles (e.g. TOP/MID/JUNGLE) and re-optimize role assignments later as teammates lock in.
     5. Draft Depth & Strategic Variety:
-       - Avoid repetitive drafting: explore diverse champion answers across the full 173-champion roster.
-       - Any champion can be assigned to an open role (${neededRoles.join(', ')}) if their toolkit fits the team's strategic game plan.
+       - Avoid repetitive drafting across games: rotate strategically valid answers across the full 173-champion roster.
+    ${masteryThreatSummary ? `6. ${masteryThreatSummary}` : ''}
     
     GOAL:
     ${isBan 
-      ? `Identify the most dangerous champion for the enemy or the best counter to your team. ${roleBanStrategy}` 
-      : `Select the best strategic champion that fits one of your needed unfilled roles: [${neededRoles.join(', ')}]. Identify which of these roles they are intended for.`
+      ? `Identify the highest-value contextual ban (direct counter to your picks, combo piece for enemy picks, open-role choke, or comfort/mastery threat). ${roleBanStrategy}` 
+      : `Select the strongest strategic champion for ANY of your open roles: [${neededRoles.join(', ')}], specifying intendedRole.`
     }
     
     CHAMPION POOL (Complete Available Roster):
@@ -752,7 +792,7 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     1. Return JSON: { "championId": "ID", "intendedRole": "ROLE", "reasoning": "Quick strategic explanation" }.
     2. "championId" MUST exactly match one ID from the pool.
     3. "intendedRole" MUST be one of: ${neededRoles.join(', ') || 'TOP, JUNGLE, MID, ADC, SUPPORT'}.
-    4. Provide genuine strategic reasoning justifying the pick in the context of the team's composition and enemy threats.
+    4. Provide genuine strategic reasoning justifying the pick/ban in the context of the team's composition and enemy threats.
   `;
 
   try {
@@ -767,7 +807,7 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     };
     
     const text = await generateAIContentOrNull(prompt, schema);
-    if (!text) return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
+    if (!text) return simulateAiTurnDeterministic(state, effectiveAllChampions, settings, teamPrep);
 
     let result: any;
     try {
@@ -775,7 +815,7 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     } catch (e) {
       const match = text.match(/"championId":\s*"([^"]+)"/);
       if (match) result = { championId: match[1] };
-      else return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
+      else return simulateAiTurnDeterministic(state, effectiveAllChampions, settings, teamPrep);
     }
 
     const found = poolToRecommendFrom.find(c => 
@@ -784,7 +824,7 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     );
 
     if (!found) {
-       return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
+       return simulateAiTurnDeterministic(state, effectiveAllChampions, settings, teamPrep);
     }
 
     return { 
@@ -793,7 +833,7 @@ export async function simulateAiTurn(state: DraftState, allChampions: Champion[]
     };
   } catch (error) {
     console.error("[AI] Strategic simulation failed:", error);
-    return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
+    return simulateAiTurnDeterministic(state, effectiveAllChampions, settings, teamPrep);
   }
 }
 

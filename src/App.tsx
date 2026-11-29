@@ -79,7 +79,16 @@ import {
   isAutonomousOfflineMode,
   setAutonomousOfflineMode,
 } from "./services/geminiService";
-import { generateDraftLearningSummaryDeterministic } from "./engines/autonomousDraftEngine";
+import {
+  generateDraftLearningSummaryDeterministic,
+  evaluateDraftDeterministic,
+  evaluateBanDeterministic,
+} from "./engines/autonomousDraftEngine";
+import {
+  assignSlotRoleSafely,
+  ensureUniqueSlotRoles,
+  reconcileGuidedAiRoles,
+} from "./utils/dynamicRoleResolver";
 import {
   loadTacticalHistory,
   saveTacticalHistory,
@@ -359,16 +368,16 @@ export default function App() {
     () =>
       buildSandboxDecisionContext(teamPrepWorkspace, draft, undefined, {
         masteryAware: isCompetitiveMode || masteryAware,
-        userSettingsFallback: isCompetitiveMode ? userSettings : undefined,
+        userSettingsFallback: !isBuilderMode ? userSettings : undefined,
       }),
-    [teamPrepWorkspace, draft, masteryAware, isCompetitiveMode, userSettings],
+    [teamPrepWorkspace, draft, masteryAware, isCompetitiveMode, isBuilderMode, userSettings],
   );
 
   const enemyConstraintMap = useMemo(() => {
-    if (!draft || !isCompetitiveMode) return new Map<string, ResolvedRoleConstraint>();
+    if (!draft || isBuilderMode) return new Map<string, ResolvedRoleConstraint>();
     const enemySlots = draft.playerSide === "BLUE" ? draft.redPicks : draft.bluePicks;
     return getSideRoleConstraintMap(enemySlots);
-  }, [draft, isCompetitiveMode]);
+  }, [draft, isBuilderMode]);
   const [capabilities, setCapabilities] = useState<IntegrationCapabilities>(() =>
     getIntegrationCapabilities(),
   );
@@ -1811,6 +1820,7 @@ export default function App() {
         champions,
         scenario,
         userSettings,
+        decisionTeamPrepContext,
       );
 
       if (!result || !result.championId) {
@@ -1890,19 +1900,15 @@ export default function App() {
     }
   }
 
-  // Helper to assign role metadata to a newly picked champion slot
+  // Helper to assign role metadata to a newly picked champion slot safely (without duplicating roles)
   function assignRoleToNewPick(
     picks: DraftSlot[],
     slotIndex: number,
     champ: Champion,
     preferredRole?: Role,
+    opts?: { allowAmbiguous?: boolean },
   ) {
-    const profile = getChampionRoleProfile(champ.id || champ.name);
-    // If preferredRole is specified and differs from current slot, set it
-    if (preferredRole && picks[slotIndex].role !== preferredRole) {
-      picks[slotIndex].role = preferredRole;
-    }
-    picks[slotIndex].typicalRoles = [...profile.plausibleRoles];
+    assignSlotRoleSafely(picks, slotIndex, champ, preferredRole, opts);
   }
 
   function swapChampionRole(
@@ -1955,6 +1961,7 @@ export default function App() {
     }
 
     const actor: DecisionActor = (turn.side === nextDraft.playerSide) ? 'AI' : 'OPPONENT';
+    const isGuidedEnemyAi = !isBuilderMode && !isCompetitiveMode && turn.side !== nextDraft.playerSide;
 
     if (turn.type === "BAN") {
       const side = turn.side === "BLUE" ? "blueBans" : "redBans";
@@ -1962,6 +1969,8 @@ export default function App() {
       nextDraft.banAttributions = { ...(nextDraft.banAttributions || {}), [champId]: actor };
     } else {
       const side = turn.side === "BLUE" ? "bluePicks" : "redPicks";
+      const enemySideKey = turn.side === "BLUE" ? "redPicks" : "bluePicks";
+      nextDraft[side] = ensureUniqueSlotRoles(nextDraft[side]);
 
       let slotIndex = -1;
 
@@ -1982,7 +1991,7 @@ export default function App() {
         nextDraft[side][slotIndex] = {
           ...nextDraft[side][slotIndex],
           championId: champId,
-          isAssigned: true,
+          isAssigned: isGuidedEnemyAi ? false : true,
           pickNumber: nextDraft.turnIndex,
           actor,
         };
@@ -1993,13 +2002,39 @@ export default function App() {
             slotIndex,
             champObj,
             intendedRole,
+            { allowAmbiguous: isGuidedEnemyAi },
           );
         }
       }
+
+      nextDraft.turnIndex += 1;
+      const advanced = advanceToNextUncompletedTurn(nextDraft);
+      if (isGuidedEnemyAi) {
+        const reconciled = reconcileGuidedAiRoles(
+          advanced[side],
+          advanced[enemySideKey],
+          advanced.turnIndex >= DRAFT_ORDER.length,
+          { teamPrep: decisionTeamPrepContext, teamSide: turn.side },
+        );
+        advanced[side] = reconciled.slots;
+      }
+      return advanced;
     }
 
     nextDraft.turnIndex += 1;
-    return advanceToNextUncompletedTurn(nextDraft);
+    const advanced = advanceToNextUncompletedTurn(nextDraft);
+    if (!isBuilderMode && !isCompetitiveMode && advanced.turnIndex >= DRAFT_ORDER.length) {
+      const aiSide: Side = advanced.playerSide === "BLUE" ? "RED" : "BLUE";
+      const aiKey = aiSide === "BLUE" ? "bluePicks" : "redPicks";
+      const playerKey = aiSide === "BLUE" ? "redPicks" : "bluePicks";
+      advanced[aiKey] = reconcileGuidedAiRoles(
+        advanced[aiKey],
+        advanced[playerKey],
+        true,
+        { teamPrep: decisionTeamPrepContext, teamSide: aiSide },
+      ).slots;
+    }
+    return advanced;
   }
 
   function applyTurn(champ: Champion) {
@@ -2067,9 +2102,9 @@ export default function App() {
         }
       } else {
         const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
+        newDraft[side] = ensureUniqueSlotRoles(newDraft[side]);
         const swapPlan =
           !isEnemyTurnInComp &&
-          isCompetitiveMode &&
           pendingRoleSwap &&
           pendingRoleSwap.champId === champ.id
             ? pendingRoleSwap
@@ -2137,7 +2172,19 @@ export default function App() {
       }
 
       newDraft.turnIndex += 1;
-      return advanceToNextUncompletedTurn(newDraft);
+      const advanced = advanceToNextUncompletedTurn(newDraft);
+      if (!isBuilderMode && !isCompetitiveMode && advanced.turnIndex >= DRAFT_ORDER.length) {
+        const aiSide: Side = advanced.playerSide === "BLUE" ? "RED" : "BLUE";
+        const aiKey = aiSide === "BLUE" ? "bluePicks" : "redPicks";
+        const playerKey = aiSide === "BLUE" ? "redPicks" : "bluePicks";
+        advanced[aiKey] = reconcileGuidedAiRoles(
+          advanced[aiKey],
+          advanced[playerKey],
+          true,
+          { teamPrep: decisionTeamPrepContext, teamSide: aiSide },
+        ).slots;
+      }
+      return advanced;
     });
     setPreviewChamp(null);
     setPendingRoleSwap(null);
@@ -2189,18 +2236,35 @@ export default function App() {
     const currentTurn = DRAFT_ORDER[draft.turnIndex];
     if (!currentTurn) return;
 
-    // In Tournament mode or continued scenario draft (!scenario), advance smoothly without individual evaluations
+    // In Guided / Tournament mode (!scenario), evaluate synchronously and advance smoothly
     if (!scenario) {
       const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
       let targetRole: Role | undefined = undefined;
       if (currentTurn.type === "PICK") {
-        if (activeSlot?.type === "PICK" && activeSlot.side === currentTurn.side && activeSlot.role) {
+        if (pendingRoleSwap && pendingRoleSwap.champId === previewChamp.id) {
+          targetRole = pendingRoleSwap.role;
+        } else if (activeSlot?.type === "PICK" && activeSlot.side === currentTurn.side && activeSlot.role) {
           targetRole = activeSlot.role;
         } else {
           const firstUnfilled = draft[side]?.find((p) => !p.championId);
           targetRole = firstUnfilled?.role || "MID";
         }
       }
+
+      const isUserAction = currentTurn.side === draft.playerSide;
+      const syncEval =
+        !isCompetitiveMode && isUserAction
+          ? currentTurn.type === "PICK"
+            ? evaluateDraftDeterministic(
+                draft,
+                previewChamp.id,
+                targetRole || "MID",
+                "Construir composición equilibrada, sinergias sólidas y matchups favorables en línea.",
+                champions,
+                userSettings,
+              )
+            : evaluateBanDeterministic(draft, previewChamp.id, champions, userSettings)
+          : null;
 
       setUserDecisionLogs((prev) => [
         ...prev,
@@ -2210,7 +2274,15 @@ export default function App() {
           side: currentTurn.side,
           championId: previewChamp.id,
           role: targetRole,
-          actor: 'USER',
+          ...(syncEval
+            ? {
+                score: syncEval.score,
+                laneValue: syncEval.laneValue,
+                compositionValue: syncEval.compositionValue,
+                insight: syncEval.insight,
+              }
+            : {}),
+          actor: isUserAction ? 'USER' : 'OPPONENT',
         },
       ]);
 
@@ -2913,6 +2985,20 @@ export default function App() {
     return { side: draft.playerSide, type: "PICK" };
   })();
 
+  const guidedNextTurn: { side: Side; type: "PICK" | "BAN" } | null = (() => {
+    if (!draft || isBuilderMode || isCompetitiveMode) return null;
+    if (currentTurn && currentTurn.side === draft.playerSide) {
+      return { side: currentTurn.side, type: currentTurn.type };
+    }
+    for (let idx = draft.turnIndex; idx < DRAFT_ORDER.length; idx++) {
+      const t = DRAFT_ORDER[idx];
+      if (t.side === draft.playerSide && !isTurnCompleted(draft, idx)) {
+        return { side: t.side, type: t.type };
+      }
+    }
+    return { side: draft.playerSide, type: "PICK" };
+  })();
+
 
 
 
@@ -3534,13 +3620,15 @@ export default function App() {
                   <div className="flex gap-1">
                     {getOrderedPicks(
                       draft?.bluePicks || [],
-                      isCompetitiveMode && draft?.playerSide !== "BLUE",
+                      (isCompetitiveMode || (!isBuilderMode && !isDraftComplete)) &&
+                        draft?.playerSide !== "BLUE",
                     ).map((slot, i) => {
                       const isHiddenEnemy =
-                        isCompetitiveMode && draft?.playerSide !== "BLUE";
+                        (isCompetitiveMode || (!isBuilderMode && !isDraftComplete)) &&
+                        draft?.playerSide !== "BLUE";
                       return (
                         <button
-                          key={i}
+                          key={slot.championId ? `m-blue-${slot.championId}` : `m-blue-empty-${slot.role || i}-${i}`}
                           onClick={() => {
                             if (isBuilderMode) {
                               setDraft((prev) =>
@@ -3566,6 +3654,7 @@ export default function App() {
                         >
                           {slot.championId ? (
                             <img
+                              key={slot.championId}
                               src={getChampIconUrl(slot.championId)}
                               alt={slot.championId}
                               referrerPolicy="no-referrer"
@@ -3610,13 +3699,15 @@ export default function App() {
                   <div className="flex gap-1 justify-end">
                     {getOrderedPicks(
                       draft?.redPicks || [],
-                      isCompetitiveMode && draft?.playerSide !== "RED",
+                      (isCompetitiveMode || (!isBuilderMode && !isDraftComplete)) &&
+                        draft?.playerSide !== "RED",
                     ).map((slot, i) => {
                       const isHiddenEnemy =
-                        isCompetitiveMode && draft?.playerSide !== "RED";
+                        (isCompetitiveMode || (!isBuilderMode && !isDraftComplete)) &&
+                        draft?.playerSide !== "RED";
                       return (
                         <button
-                          key={i}
+                          key={slot.championId ? `m-red-${slot.championId}` : `m-red-empty-${slot.role || i}-${i}`}
                           onClick={() => {
                             if (isBuilderMode) {
                               setDraft((prev) =>
@@ -3642,6 +3733,7 @@ export default function App() {
                         >
                           {slot.championId ? (
                             <img
+                              key={slot.championId}
                               src={getChampIconUrl(slot.championId)}
                               alt={slot.championId}
                               referrerPolicy="no-referrer"
@@ -3686,16 +3778,18 @@ export default function App() {
               <div className="flex flex-col gap-2 flex-1 min-h-0">
                 {getOrderedPicks(
                   draft?.bluePicks || [],
-                  isCompetitiveMode && draft?.playerSide !== "BLUE",
+                  (isCompetitiveMode || (!isBuilderMode && !isDraftComplete)) &&
+                    draft?.playerSide !== "BLUE",
                 ).map((slot, i) => {
                   const isHiddenEnemy =
-                    isCompetitiveMode && draft?.playerSide !== "BLUE";
+                    (isCompetitiveMode || (!isBuilderMode && !isDraftComplete)) &&
+                    draft?.playerSide !== "BLUE";
                   const constraint =
                     isHiddenEnemy && slot.championId
                       ? enemyConstraintMap.get(slot.championId.trim().toLowerCase())
                       : undefined;
                   return (
-                    <div key={i} className="flex-1 min-h-0">
+                    <div key={slot.championId ? `d-blue-${slot.championId}` : `d-blue-empty-${slot.role || i}-${i}`} className="flex-1 min-h-0">
                       <DraftCard
                         isBuilderMode={isBuilderMode}
                         canClear={isBuilderMode || isCompetitiveMode}
@@ -4488,7 +4582,7 @@ export default function App() {
                             )
                           )}
 
-                          {isCompetitiveMode &&
+                          {!isBuilderMode &&
                             isPickType &&
                             pendingRoleSwap &&
                             pendingRoleSwap.champId === previewChamp.id && (
@@ -4802,33 +4896,29 @@ export default function App() {
                       />
                     )}
 
-                    {/* Competitive Draft Decision Engine */}
-                    {draft && !isDraftComplete && isCompetitiveMode && (
+                    {/* Competitive & Guided Draft Decision Engine */}
+                    {draft && !isDraftComplete && !isBuilderMode && (
                       <DecisionCenter
-                        idle={isBuilderMode && !activeSlot}
+                        idle={false}
                         draft={draft}
                         champions={champions}
-                        autoRun={isCompetitiveMode || (Boolean(isPlayerTurn) && !isBuilderMode)}
+                        autoRun={
+                          isCompetitiveMode ||
+                          (!isBuilderMode && !evaluation && !evaluating)
+                        }
                         competitiveMode={isCompetitiveMode}
+                        guidedMode={!isBuilderMode && !isCompetitiveMode}
                         forcedTurn={
                           isCompetitiveMode
                             ? competitiveNextTurn
-                            : isBuilderMode && activeSlot
-                              ? { side: activeSlot.side, type: activeSlot.type }
-                              : null
+                            : guidedNextTurn
                         }
-                        onlyRole={
-                          isCompetitiveMode
-                            ? null
-                            : isBuilderMode && activeSlot?.type === "PICK"
-                              ? activeSlot.role
-                              : null
-                        }
+                        onlyRole={null}
                         teamPrep={decisionTeamPrepContext}
                         onSelectChampion={(c, roleMeta) => {
                           setPreviewChamp(c);
                           if (
-                            isCompetitiveMode &&
+                            !isBuilderMode &&
                             roleMeta?.role &&
                             currentTurn?.type === "PICK" &&
                             currentTurn.side === draft.playerSide
@@ -4856,9 +4946,8 @@ export default function App() {
                       />
                     )}
 
-
-                    {/* Sandbox: sin Decision Center; solo las interacciones causales del tablero (pocas, a demanda) */}
-                    {draft && !isDraftComplete && !isCompetitiveMode && (
+                    {/* Sandbox Libre: sin Decision Center; solo las interacciones causales del tablero */}
+                    {draft && !isDraftComplete && isBuilderMode && (
                       <div className="mb-4">
                         <InteractionsPanel draft={draft} perspective="BOTH" />
                       </div>
@@ -5529,16 +5618,18 @@ export default function App() {
               <div className="flex flex-col gap-2 flex-1 min-h-0">
                 {getOrderedPicks(
                   draft?.redPicks || [],
-                  isCompetitiveMode && draft?.playerSide !== "RED",
+                  (isCompetitiveMode || (!isBuilderMode && !isDraftComplete)) &&
+                    draft?.playerSide !== "RED",
                 ).map((slot, i) => {
                   const isHiddenEnemy =
-                    isCompetitiveMode && draft?.playerSide !== "RED";
+                    (isCompetitiveMode || (!isBuilderMode && !isDraftComplete)) &&
+                    draft?.playerSide !== "RED";
                   const constraint =
                     isHiddenEnemy && slot.championId
                       ? enemyConstraintMap.get(slot.championId.trim().toLowerCase())
                       : undefined;
                   return (
-                    <div key={i} className="flex-1 min-h-0">
+                    <div key={slot.championId ? `d-red-${slot.championId}` : `d-red-empty-${slot.role || i}-${i}`} className="flex-1 min-h-0">
                       <DraftCard
                         slot={slot}
                         side="red"
@@ -6368,7 +6459,13 @@ function DraftCard({
       return slot.role;
     }
     if (canSeeRole) {
-      return isFilled && slot.isAssigned === false ? `${slot.role} · SIN CONFIRMAR` : slot.role;
+      if (isFilled && slot.isAssigned === false) {
+        return `${slot.role} · SIN CONFIRMAR`;
+      }
+      if (isDraftComplete && !isBuilderMode && !isOurTeam && typeof slot.pickNumber === "number") {
+        return `${slot.role} · PICK ${slot.pickNumber + 1}`;
+      }
+      return slot.role;
     }
     if (isFilled && slot.isAssigned === false) {
       return "FLEX / OCULTO";

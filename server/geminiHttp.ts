@@ -22,7 +22,7 @@ export const GEMINI_ENDPOINTS: Record<string, { fail: string; run: Handler }> = 
   },
   simulateAiTurn: {
     fail: 'Failed to simulate AI turn',
-    run: (b) => geminiService.simulateAiTurn(b.state, b.allChampions, b.scenario, b.settings),
+    run: (b) => geminiService.simulateAiTurn(b.state, b.allChampions, b.scenario, b.settings, b.teamPrep),
   },
   evaluateBan: {
     fail: 'Failed to evaluate ban',

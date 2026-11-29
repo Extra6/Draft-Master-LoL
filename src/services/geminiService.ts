@@ -20,6 +20,7 @@ import {
   DraftLearningSummary,
   DraftDecisionHistoryItem,
 } from '../types';
+import type { SandboxDecisionContext } from '../teamPrep/types';
 import { computeOverallValue, AnalysisOrigin } from '../types/draftEvidence';
 import { ensureScenarioConsistency, validateCandidateMatchupExplanation } from '../utils/scenarioValidationEngine';
 import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
@@ -148,11 +149,12 @@ export async function simulateAiTurn(
   state: DraftState,
   allChampions: Champion[],
   scenario?: any,
-  settings?: UserSettings
+  settings?: UserSettings,
+  teamPrep?: SandboxDecisionContext
 ): Promise<{ championId: string; intendedRole?: Role }> {
   const taken = getTakenChampionIds(state, allChampions);
   try {
-    const res = await callServerApi('simulateAiTurn', { state, allChampions, scenario, settings });
+    const res = await callServerApi('simulateAiTurn', { state, allChampions, scenario, settings, teamPrep });
     if (
       res &&
       typeof res.championId === 'string' &&
@@ -163,7 +165,7 @@ export async function simulateAiTurn(
     }
     throw new Error('Invalid or duplicate AI turn champion');
   } catch {
-    return simulateAiTurnDeterministic(state, allChampions, settings);
+    return simulateAiTurnDeterministic(state, allChampions, settings, teamPrep);
   }
 }
 

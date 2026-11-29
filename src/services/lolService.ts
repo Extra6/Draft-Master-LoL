@@ -64,8 +64,9 @@ export function handleChampIconError(
   champId: string
 ): void {
   const img = event.currentTarget;
-  if (img.dataset.fallbackApplied === '1') return;
-  img.dataset.fallbackApplied = '1';
+  const canonical = canonicalizeDdragonChampionId(champId) || champId;
+  if (img.dataset.fallbackAppliedFor === canonical) return;
+  img.dataset.fallbackAppliedFor = canonical;
   img.src = getChampIconFallbackUrl(champId);
 }
 

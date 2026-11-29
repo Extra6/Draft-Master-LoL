@@ -38,6 +38,8 @@ interface Props {
   autoRun: boolean;
   /** Modo Competitivo en vivo: roles rivales ocultos/flex, maestría activa y picks flex del equipo. */
   competitiveMode?: boolean;
+  /** Modo Guiado / vs IA: guía permanente con profundidad máxima, foco de rol, maestría configurable y ramas flex rivales. */
+  guidedMode?: boolean;
   /** Sandbox sin espacio activo: no hay decisión que calcular, solo lectura del tablero. */
   idle?: boolean;
   /** Contexto causal opcional proveniente de Team Prep (pools, scouting rival y Fearless). */
@@ -75,6 +77,7 @@ export default function DecisionCenter({
   onlyRole,
   autoRun,
   competitiveMode,
+  guidedMode,
   idle,
   teamPrep,
   onSelectChampion,
@@ -92,7 +95,9 @@ export default function DecisionCenter({
   const [copiedBrief, setCopiedBrief] = useState(false);
   const token = useRef(0);
 
-  const effectiveOnlyRoles = competitiveMode
+  const isAdvisorLiveMode = Boolean(competitiveMode || guidedMode);
+
+  const effectiveOnlyRoles = isAdvisorLiveMode
     ? competitiveRoleFilter !== 'ALL'
       ? [competitiveRoleFilter]
       : undefined
@@ -112,9 +117,10 @@ export default function DecisionCenter({
         draft.playerSide,
         forcedTurn,
         onlyRole,
-        competitiveMode ? competitiveRoleFilter : null,
+        isAdvisorLiveMode ? competitiveRoleFilter : null,
         Boolean(competitiveMode),
-        competitiveMode ? 'COMP_MAX' : preset,
+        Boolean(guidedMode),
+        competitiveMode ? 'COMP_MAX' : guidedMode ? 'PROFUNDO' : preset,
         teamPrep?.signature || null,
       ]),
     [
@@ -128,6 +134,8 @@ export default function DecisionCenter({
       forcedTurn,
       onlyRole,
       competitiveMode,
+      guidedMode,
+      isAdvisorLiveMode,
       competitiveRoleFilter,
       preset,
       teamPrep?.signature,
@@ -153,7 +161,7 @@ export default function DecisionCenter({
     setProgress('Iniciando búsqueda…');
     try {
       const rep = await recommendDecisionAsync(draft, champions, {
-        preset: competitiveMode ? undefined : preset,
+        preset: competitiveMode ? undefined : guidedMode ? 'PROFUNDO' : preset,
         forcedTurn: forcedTurn || undefined,
         onlyRoles: effectiveOnlyRoles,
         teamPrep,
@@ -173,19 +181,19 @@ export default function DecisionCenter({
   };
 
   useEffect(() => {
-    if (!competitiveMode) {
+    if (!isAdvisorLiveMode) {
       setCompetitiveRoleFilter('ALL');
     }
-  }, [competitiveMode]);
+  }, [isAdvisorLiveMode]);
 
   useEffect(() => {
-    if (!(competitiveMode && autoRun)) {
+    if (!(isAdvisorLiveMode && autoRun)) {
       setReport(null);
     }
     setComparison(null);
     setCompareIds([]);
     if (!autoRun || idle) return;
-    const h = setTimeout(run, competitiveMode ? 180 : 250);
+    const h = setTimeout(run, isAdvisorLiveMode ? 180 : 250);
     return () => {
       clearTimeout(h);
       token.current++;
@@ -202,7 +210,7 @@ export default function DecisionCenter({
     }
     setComparison(
       compareCandidates(draft, ids, champions, {
-        preset: competitiveMode ? undefined : preset,
+        preset: competitiveMode ? undefined : guidedMode ? 'PROFUNDO' : preset,
         forcedTurn: forcedTurn || undefined,
         onlyRoles: effectiveOnlyRoles,
         teamPrep,
@@ -248,7 +256,7 @@ export default function DecisionCenter({
     Role,
     { status: 'OPEN' | 'FLEX_SWAP' | 'FIXED'; champId?: string; swapTargets: Role[] }
   >();
-  if (competitiveMode) {
+  if (isAdvisorLiveMode) {
     for (const r of COMP_ROLES) {
       if (r === 'ALL') continue;
       const slot = ownPicks.find(p => p.role === r && p.championId);
@@ -266,7 +274,7 @@ export default function DecisionCenter({
     }
   }
   const activeFocusState =
-    competitiveMode && competitiveRoleFilter !== 'ALL' ? compRoleStates.get(competitiveRoleFilter) : undefined;
+    isAdvisorLiveMode && competitiveRoleFilter !== 'ALL' ? compRoleStates.get(competitiveRoleFilter) : undefined;
   const nextOwnTurnType = forcedTurn?.type ?? report?.turn?.type ?? 'PICK';
 
   return (
@@ -275,7 +283,11 @@ export default function DecisionCenter({
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
         <Brain className="w-4 h-4 text-lo-gold shrink-0" />
         <h4 className="text-xs font-semibold tracking-wide text-lo-gold">
-          {competitiveMode ? 'Asistente Competitivo en Vivo' : 'Decision Center'}
+          {competitiveMode
+            ? 'Asistente Competitivo en Vivo'
+            : guidedMode
+              ? 'Asistente Guiado en Tiempo Real'
+              : 'Decision Center'}
         </h4>
         {report && !running && (
           <span
@@ -286,7 +298,7 @@ export default function DecisionCenter({
           </span>
         )}
         <div className="ml-auto flex items-center gap-1.5">
-          {competitiveMode ? (
+          {isAdvisorLiveMode ? (
             <span
               className="text-[10px] font-mono px-2.5 py-1 rounded border border-emerald-400/30 bg-emerald-500/10 text-emerald-200 whitespace-nowrap shrink-0"
               title="Análisis completo permanente del draft: evalúa todo el árbol estratégico sin degradar profundidad."
@@ -343,7 +355,7 @@ export default function DecisionCenter({
         </div>
       </div>
 
-      {competitiveMode && (
+      {isAdvisorLiveMode && (
         <div className="space-y-1.5 pb-1.5 border-b border-white/5" data-testid="competitive-role-scope">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1">
@@ -432,9 +444,9 @@ export default function DecisionCenter({
       )}
 
       {report && best && view && (
-        <div className={`space-y-3 transition-opacity ${running && competitiveMode ? 'opacity-70' : ''}`} data-testid="decision-tactical">
+        <div className={`space-y-3 transition-opacity ${running && isAdvisorLiveMode ? 'opacity-70' : ''}`} data-testid="decision-tactical">
           <p className="text-[10.5px] font-mono text-lo-silver">
-            {competitiveMode && report.turn?.forced ? 'Siguiente turno propio' : 'Turno'}: {report.turn?.side === 'BLUE' ? 'Azul' : 'Rojo'} · {report.turn?.type === 'PICK' ? 'Pick' : 'Ban'} {report.turn?.label}
+            {isAdvisorLiveMode && report.turn?.forced ? 'Siguiente turno propio' : 'Turno'}: {report.turn?.side === 'BLUE' ? 'Azul' : 'Rojo'} · {report.turn?.type === 'PICK' ? 'Pick' : 'Ban'} {report.turn?.label}
             {' · '}
             <span className={CONF_STYLE[view.confidence.label]} title={report.confidence.reasons.join('\n')}>
               Confianza {view.confidence.label}
@@ -455,7 +467,7 @@ export default function DecisionCenter({
                   className="shrink-0 cursor-pointer"
                   title={`Seleccionar ${view.championName}`}
                 >
-                  <img src={getChampIconUrl(bestChamp.id)} alt={bestChamp.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, bestChamp.id)} className="w-16 h-16 rounded-lg border-2 border-lo-gold/60 object-cover" />
+                  <img key={bestChamp.id} src={getChampIconUrl(bestChamp.id)} alt={bestChamp.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, bestChamp.id)} className="w-16 h-16 rounded-lg border-2 border-lo-gold/60 object-cover" />
                 </button>
               ) : (
                 <div className="w-16 h-16 rounded-lg border-2 border-lo-gold/60 bg-black/30 flex items-center justify-center text-sm font-semibold text-lo-gold shrink-0">
@@ -558,7 +570,7 @@ export default function DecisionCenter({
                             className="shrink-0 cursor-pointer"
                             title={`Seleccionar ${a.championName}`}
                           >
-                            <img src={getChampIconUrl(ch.id)} alt={ch.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, ch.id)} className="w-7 h-7 rounded border border-white/15 object-cover" />
+                            <img key={ch.id} src={getChampIconUrl(ch.id)} alt={ch.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, ch.id)} className="w-7 h-7 rounded border border-white/15 object-cover" />
                           </button>
                         )}
                         <span className="min-w-0 flex-1 leading-snug">
@@ -599,7 +611,7 @@ export default function DecisionCenter({
               </p>
             )}
 
-            {competitiveMode && ((view.rivalArchetypeProjection?.length ?? 0) > 0 || (view.exposedAllies?.length ?? 0) > 0) && (
+            {isAdvisorLiveMode && ((view.rivalArchetypeProjection?.length ?? 0) > 0 || (view.exposedAllies?.length ?? 0) > 0) && (
               <div className="text-[11px] text-lo-silver leading-snug space-y-0.5 tabular-nums" data-testid="decision-competitive-outlook">
                 {view.rivalArchetypeProjection && view.rivalArchetypeProjection.length > 0 && (
                   <p>

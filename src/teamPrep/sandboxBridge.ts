@@ -398,7 +398,7 @@ export function buildSandboxDecisionContext(
 ): SandboxDecisionContext | undefined {
   const ctx = buildSandboxTeamPrepContext(workspace, draft, nowMs);
   const { ownTeam: rawOwnTeam, rivalTeam, activeSeries, activeGame, fearlessLocked } = ctx;
-  const ownTeam = rawOwnTeam || buildVirtualTeamFromSettings(opts.userSettingsFallback);
+  const ownTeam = rawOwnTeam || (opts.masteryAware ? buildVirtualTeamFromSettings(opts.userSettingsFallback) : null);
 
   if (!ownTeam && !rivalTeam && !activeSeries) return undefined;
 

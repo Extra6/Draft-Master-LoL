@@ -13939,9 +13939,9 @@ function normalizeId(id) {
   return id.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
 }
 function getChampionCapabilities(champId) {
-  const norm2 = normalizeId(champId);
-  const registered = CAPABILITY_REGISTRY[norm2];
-  const knownRange = CANONICAL_ATTACK_RANGES[norm2] ?? (registered?.attackRange ?? DEFAULT_CAPABILITIES.attackRange);
+  const norm3 = normalizeId(champId);
+  const registered = CAPABILITY_REGISTRY[norm3];
+  const knownRange = CANONICAL_ATTACK_RANGES[norm3] ?? (registered?.attackRange ?? DEFAULT_CAPABILITIES.attackRange);
   const isMelee = knownRange <= 225;
   if (!registered) {
     return {
@@ -23559,7 +23559,7 @@ function normalizeChampionKey(champIdOrName) {
 var CHAMPION_ROLE_PROFILES = {
   // Top Laners
   aatrox: { primaryRole: "TOP", plausibleRoles: ["TOP"], isFlex: false },
-  ambessa: { primaryRole: "TOP", plausibleRoles: ["TOP"], isFlex: false },
+  ambessa: { primaryRole: "TOP", plausibleRoles: ["TOP", "MID", "JUNGLE"], isFlex: true },
   camille: { primaryRole: "TOP", plausibleRoles: ["TOP"], isFlex: false },
   chogath: { primaryRole: "TOP", plausibleRoles: ["TOP", "MID"], isFlex: true },
   darius: { primaryRole: "TOP", plausibleRoles: ["TOP"], isFlex: false },
@@ -23581,11 +23581,11 @@ var CHAMPION_ROLE_PROFILES = {
   nasus: { primaryRole: "TOP", plausibleRoles: ["TOP"], isFlex: false },
   olaf: { primaryRole: "TOP", plausibleRoles: ["TOP", "JUNGLE"], isFlex: true },
   ornn: { primaryRole: "TOP", plausibleRoles: ["TOP"], isFlex: false },
-  pantheon: { primaryRole: "SUPPORT", plausibleRoles: ["SUPPORT", "MID", "TOP"], isFlex: true },
+  pantheon: { primaryRole: "SUPPORT", plausibleRoles: ["SUPPORT", "MID", "TOP", "JUNGLE"], isFlex: true },
   quinn: { primaryRole: "TOP", plausibleRoles: ["TOP", "ADC"], isFlex: true },
   renekton: { primaryRole: "TOP", plausibleRoles: ["TOP"], isFlex: false },
   riven: { primaryRole: "TOP", plausibleRoles: ["TOP"], isFlex: false },
-  rumble: { primaryRole: "TOP", plausibleRoles: ["TOP", "MID"], isFlex: true },
+  rumble: { primaryRole: "TOP", plausibleRoles: ["TOP", "MID", "JUNGLE"], isFlex: true },
   sett: { primaryRole: "TOP", plausibleRoles: ["TOP", "SUPPORT"], isFlex: true },
   shen: { primaryRole: "TOP", plausibleRoles: ["TOP", "SUPPORT"], isFlex: true },
   singed: { primaryRole: "TOP", plausibleRoles: ["TOP"], isFlex: false },
@@ -23602,7 +23602,7 @@ var CHAMPION_ROLE_PROFILES = {
   amumu: { primaryRole: "JUNGLE", plausibleRoles: ["JUNGLE", "SUPPORT"], isFlex: true },
   belveth: { primaryRole: "JUNGLE", plausibleRoles: ["JUNGLE"], isFlex: false },
   briar: { primaryRole: "JUNGLE", plausibleRoles: ["JUNGLE"], isFlex: false },
-  diana: { primaryRole: "JUNGLE", plausibleRoles: ["JUNGLE", "MID"], isFlex: true },
+  diana: { primaryRole: "JUNGLE", plausibleRoles: ["JUNGLE", "MID", "TOP"], isFlex: true },
   ekko: { primaryRole: "JUNGLE", plausibleRoles: ["JUNGLE", "MID"], isFlex: true },
   elise: { primaryRole: "JUNGLE", plausibleRoles: ["JUNGLE"], isFlex: false },
   evelynn: { primaryRole: "JUNGLE", plausibleRoles: ["JUNGLE"], isFlex: false },
@@ -23655,7 +23655,7 @@ var CHAMPION_ROLE_PROFILES = {
   galio: { primaryRole: "MID", plausibleRoles: ["MID", "SUPPORT"], isFlex: true },
   heimerdinger: { primaryRole: "SUPPORT", plausibleRoles: ["SUPPORT", "MID", "TOP"], isFlex: true },
   hwei: { primaryRole: "MID", plausibleRoles: ["MID", "SUPPORT"], isFlex: true },
-  jayce: { primaryRole: "MID", plausibleRoles: ["MID", "TOP"], isFlex: true },
+  jayce: { primaryRole: "TOP", plausibleRoles: ["TOP", "MID", "JUNGLE"], isFlex: true },
   kassadin: { primaryRole: "MID", plausibleRoles: ["MID"], isFlex: false },
   katarina: { primaryRole: "MID", plausibleRoles: ["MID"], isFlex: false },
   leblanc: { primaryRole: "MID", plausibleRoles: ["MID"], isFlex: false },
@@ -23664,7 +23664,7 @@ var CHAMPION_ROLE_PROFILES = {
   lux: { primaryRole: "SUPPORT", plausibleRoles: ["SUPPORT", "MID"], isFlex: true },
   malzahar: { primaryRole: "MID", plausibleRoles: ["MID"], isFlex: false },
   mel: { primaryRole: "MID", plausibleRoles: ["MID", "SUPPORT"], isFlex: true },
-  naafiri: { primaryRole: "MID", plausibleRoles: ["MID"], isFlex: false },
+  naafiri: { primaryRole: "MID", plausibleRoles: ["MID", "JUNGLE"], isFlex: true },
   neeko: { primaryRole: "MID", plausibleRoles: ["MID", "SUPPORT"], isFlex: true },
   orianna: { primaryRole: "MID", plausibleRoles: ["MID"], isFlex: false },
   qiyana: { primaryRole: "MID", plausibleRoles: ["MID"], isFlex: false },
@@ -26832,6 +26832,21 @@ function checkLaneRangeAdvantage(champA, _profileA, champB, _profileB, context) 
   };
 }
 
+// src/utils/dynamicKitAnalysis.ts
+function evaluateAllDynamicKitRelations(champA, champB, context) {
+  if (!champA || !champB || champA.id === champB.id) {
+    return [];
+  }
+  const mechanicalMatches = evaluateAllMechanicalInteractions(champA, champB, context);
+  return mechanicalMatches.map((m) => ({
+    type: m.category === "SYNERGY" ? "SYNERGY" : "COUNTER",
+    category: m.category,
+    intensity: m.intensity,
+    description: m.description,
+    advantagedChampId: m.advantagedChampId
+  }));
+}
+
 // src/utils/relationshipEngine.ts
 function areSameLane(roleA, roleB) {
   if (!roleA || !roleB) return false;
@@ -26905,6 +26920,52 @@ function isPeelerChampion(champId) {
     caps.crowdControl?.hasDisengagePeel && (caps.utility?.inflatedResistancesTank || !caps.isMelee)
   );
   return hasAllyRescue || hasEnchanterSteroid || hasAntiDashZone || hasProtectiveInvulnerability || hasProtectiveInterception || hasDedicatedDisengage;
+}
+function evaluateChampionRelations(champA, champB, context) {
+  if (!champA || !champB || champA.id === champB.id) {
+    return [];
+  }
+  const relType = typeof context === "string" ? context : context?.relationshipType || (context?.sideA && context?.sideB ? context.sideA === context.sideB ? "ALLY" : "ENEMY" : "AUTO");
+  const roleA = typeof context === "object" ? context.roleA : void 0;
+  const roleB = typeof context === "object" ? context.roleB : void 0;
+  const sanitizeRelation = (rel) => {
+    if (!rel || rel.category === "NONE") {
+      return null;
+    }
+    if (relType === "ALLY" && rel.category !== "SYNERGY") {
+      return null;
+    }
+    if (relType === "ENEMY" && rel.category === "SYNERGY") {
+      return null;
+    }
+    if (roleA && roleB && rel.category === "MATCHUP" && !areSameLane(roleA, roleB)) {
+      return null;
+    }
+    if (rel.advantagedChampId && (rel.advantagedChampId.toLowerCase() === champA.id.toLowerCase() && rel.description.includes(`de ${champA.name} mitiga la ventaja de vida y armadura de ${champA.name}`) || rel.advantagedChampId.toLowerCase() === champB.id.toLowerCase() && rel.description.includes(`de ${champB.name} mitiga la ventaja de vida y armadura de ${champB.name}`))) {
+      return null;
+    }
+    return rel;
+  };
+  const dynamicRels = evaluateAllDynamicKitRelations(champA, champB, context);
+  const sanitized = [];
+  for (const r of dynamicRels) {
+    const s = sanitizeRelation(r);
+    if (s && s.category !== "NONE") {
+      sanitized.push(s);
+    }
+  }
+  return sanitized;
+}
+function getPairRelation(champA, champB, context) {
+  const all = evaluateChampionRelations(champA, champB, context);
+  if (all.length === 0) {
+    return { type: "NONE", category: "NONE", intensity: 0, description: "" };
+  }
+  const primary = {
+    ...all[0],
+    secondaryRelations: all.slice(1)
+  };
+  return primary;
 }
 
 // src/data/ddragonAbilityFacts.json
@@ -33899,6 +33960,227 @@ function buildDecisionTraceability(ev) {
   };
 }
 
+// src/engines/decision/draftModel.ts
+function resolveSideRoleConstraints(slots) {
+  const filled = (slots || []).filter((p) => Boolean(p?.championId));
+  if (!filled.length) return [];
+  const confirmedRoles = new Set(
+    filled.filter((p) => p.isAssigned !== false && p.role).map((p) => p.role)
+  );
+  const openRoles = ALL_ROLES2.filter((r) => !confirmedRoles.has(r));
+  const unconfirmedEntries = filled.map((slot, idx) => ({ slot, idx })).filter(({ slot }) => slot.isAssigned === false);
+  const possibleByIdx = /* @__PURE__ */ new Map();
+  if (unconfirmedEntries.length > 0) {
+    const candidatesPerEntry = unconfirmedEntries.map(({ slot }) => {
+      const prof = getChampionRoleProfile(slot.championId);
+      const raw = slot.typicalRoles?.length ? slot.typicalRoles : prof.plausibleRoles;
+      const inOpen = raw.filter((r) => openRoles.includes(r));
+      return inOpen.length ? inOpen : openRoles;
+    });
+    unconfirmedEntries.forEach(({ idx }) => possibleByIdx.set(idx, /* @__PURE__ */ new Set()));
+    const used = /* @__PURE__ */ new Set();
+    const chosen = new Array(unconfirmedEntries.length);
+    let foundAny = false;
+    const dfs = (pos) => {
+      if (pos === unconfirmedEntries.length) {
+        foundAny = true;
+        for (let i = 0; i < chosen.length; i++) {
+          possibleByIdx.get(unconfirmedEntries[i].idx).add(chosen[i]);
+        }
+        return;
+      }
+      for (const r of candidatesPerEntry[pos]) {
+        if (used.has(r)) continue;
+        used.add(r);
+        chosen[pos] = r;
+        dfs(pos + 1);
+        used.delete(r);
+      }
+    };
+    dfs(0);
+    if (!foundAny) {
+      unconfirmedEntries.forEach(({ idx }, pos) => {
+        const set = possibleByIdx.get(idx);
+        for (const r of candidatesPerEntry[pos]) set.add(r);
+      });
+    }
+  }
+  return filled.map((slot, idx) => {
+    const roleConfirmed = slot.isAssigned !== false;
+    if (roleConfirmed) {
+      const confirmedRole = slot.role || null;
+      return {
+        championId: slot.championId,
+        slotRole: confirmedRole,
+        roleConfirmed: true,
+        possibleRoles: confirmedRole ? [confirmedRole] : [],
+        determinedRole: confirmedRole
+      };
+    }
+    const rawSet = possibleByIdx.get(idx);
+    const possibleRoles = rawSet && rawSet.size > 0 ? ALL_ROLES2.filter((r) => rawSet.has(r)) : getChampionRoleProfile(slot.championId).plausibleRoles;
+    return {
+      championId: slot.championId,
+      slotRole: slot.role || null,
+      roleConfirmed: false,
+      possibleRoles,
+      determinedRole: possibleRoles.length === 1 ? possibleRoles[0] : null
+    };
+  });
+}
+
+// src/utils/dynamicRoleResolver.ts
+var norm2 = (id) => normalizeChampionKey(id || "");
+function getViableRolesForChampion(champId, tags) {
+  const prof = getChampionRoleProfile(champId, tags);
+  const viable = new Set(prof.plausibleRoles);
+  for (const r of ALL_ROLES2) {
+    if (viable.has(r)) continue;
+    const assess = getRoleViabilityAssessment(champId, r, tags);
+    if (assess.tier === "VIABLE_FLEX" || assess.tier === "SITUATIONAL_FLEX") {
+      viable.add(r);
+    }
+  }
+  return ALL_ROLES2.filter((r) => viable.has(r));
+}
+function permutations(items) {
+  if (items.length <= 1) return [items];
+  const result = [];
+  for (let i = 0; i < items.length; i++) {
+    const head = items[i];
+    const rest = [...items.slice(0, i), ...items.slice(i + 1)];
+    for (const tail of permutations(rest)) {
+      result.push([head, ...tail]);
+    }
+  }
+  return result;
+}
+function resolveOptimalTeamRoles(teamSlots, enemySlots, opts) {
+  const filled = teamSlots.filter((s) => Boolean(s.championId));
+  if (filled.length === 0) {
+    return { assignmentByChamp: {}, bestScore: 0, alternatives: [] };
+  }
+  const fixedSlots = opts?.includeConfirmed ? [] : filled.filter((s) => s.isAssigned !== false && Boolean(s.role));
+  const flexibleSlots = opts?.includeConfirmed ? filled : filled.filter((s) => s.isAssigned === false || !s.role);
+  const fixedRoles = new Set(fixedSlots.map((s) => s.role));
+  const availableRoles = ALL_ROLES2.filter((r) => !fixedRoles.has(r));
+  const fixedAssignment = {};
+  for (const s of fixedSlots) {
+    fixedAssignment[norm2(s.championId)] = s.role;
+  }
+  if (flexibleSlots.length === 0) {
+    return { assignmentByChamp: fixedAssignment, bestScore: 0, alternatives: [] };
+  }
+  const enemyConfirmed = /* @__PURE__ */ new Map();
+  const enemyAll = [];
+  for (const es of enemySlots) {
+    if (!es.championId) continue;
+    const er = es.role || getChampionRoleProfile(es.championId).primaryRole;
+    enemyAll.push({ championId: es.championId, role: er });
+    if (es.isAssigned !== false && es.role) {
+      enemyConfirmed.set(es.role, es.championId);
+    }
+  }
+  const roleCombos = permutations(availableRoles);
+  const scored = [];
+  for (const perm of roleCombos) {
+    const candidateRoles = perm.slice(0, flexibleSlots.length);
+    let score = 0;
+    const assignment = { ...fixedAssignment };
+    const fullTeam = fixedSlots.map((s) => ({
+      championId: s.championId,
+      role: s.role
+    }));
+    for (let i = 0; i < flexibleSlots.length; i++) {
+      const champId = flexibleSlots[i].championId;
+      const role = candidateRoles[i];
+      assignment[norm2(champId)] = role;
+      fullTeam.push({ championId: champId, role });
+      const prof = getChampionRoleProfile(champId);
+      const assess = getRoleViabilityAssessment(champId, role);
+      const plausibleIdx = prof.plausibleRoles.indexOf(role);
+      if (prof.primaryRole === role) {
+        score += 6;
+      } else if (plausibleIdx >= 1) {
+        if (prof.isFlex) {
+          score += plausibleIdx === 1 ? 2.5 : 1.2;
+        } else {
+          score -= 3;
+        }
+      } else if (assess.tier === "NON_VIABLE") {
+        score -= 120;
+      } else if (assess.tier === "STRUCTURALLY_COSTLY") {
+        score -= 38;
+      } else if (assess.tier === "OFF_META_PLAYABLE") {
+        score -= 14;
+      } else if (assess.tier === "SITUATIONAL_FLEX") {
+        score -= 2;
+      } else if (assess.tier === "VIABLE_FLEX") {
+        score += 1;
+      }
+      const pro = proRoles(champId, 0.03);
+      if (pro && pro.length > 0) {
+        const shareEntry = pro.find((p) => p.role === role);
+        const topShare = pro[0]?.share ?? 0;
+        if (shareEntry) {
+          if (shareEntry.share >= 0.7) score += 3.5;
+          else if (shareEntry.share >= 0.5) score += 2.2;
+          else if (shareEntry.share >= 0.15) score += 1;
+          else if (shareEntry.share >= 0.05) score += 0.35;
+        } else if (topShare >= 0.7) {
+          score -= 3;
+        }
+      }
+      const oppId = enemyConfirmed.get(role);
+      if (oppId) {
+        const lane = calculateLaneValue({
+          ally: { championId: champId, role },
+          opponent: { championId: oppId, role }
+        }).laneValue;
+        score += (lane - 50) * 0.24;
+      } else {
+        const cap = getChampionCapabilities(champId);
+        const blind = calculateDeterministicBlindPickLaneValue(champId, role, cap).score;
+        score += (blind - 50) * 0.18;
+      }
+      if (opts?.teamPrep && opts.teamSide) {
+        if (opts.teamSide === opts.teamPrep.ownSide) {
+          const pp = opts.teamPrep.ownRoleProfiles[role]?.[norm2(champId)];
+          if (pp) {
+            score += pp.prepDelta * 1.4 + (opts.teamPrep.masteryAware ? (pp.masteryDelta ?? 0) * 1.2 : 0);
+          }
+        } else {
+          const rs = opts.teamPrep.rivalScoutingByRole[role]?.[norm2(champId)];
+          if (rs) {
+            score += rs.banThreatDelta * 1.1;
+          }
+        }
+      }
+    }
+    const compScore = evaluateCompositionValue({
+      allyTeam: fullTeam,
+      enemyTeam: enemyAll
+    }).compositionValue;
+    score += (compScore - 50) * 0.45;
+    scored.push({ assignment, score: Math.round(score * 100) / 100 });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const best = scored[0] || { assignment: fixedAssignment, score: 0 };
+  const formatSummary = (asg) => filled.map((s) => `${s.championId} (${asg[norm2(s.championId)] || s.role})`).join(" \xB7 ");
+  const alternatives = scored.slice(1, 5).filter((cand) => best.score - cand.score <= 4.5).map((cand) => ({
+    assignment: cand.assignment,
+    score: cand.score,
+    summary: formatSummary(cand.assignment)
+  }));
+  const unresolvedNote = alternatives.length > 0 ? `Distribuci\xF3n principal: ${formatSummary(best.assignment)}. Alternativa plausible cercana: ${alternatives[0].summary}.` : void 0;
+  return {
+    assignmentByChamp: best.assignment,
+    bestScore: best.score,
+    alternatives,
+    unresolvedNote
+  };
+}
+
 // src/engines/autonomousDraftEngine.ts
 var HYPERBOLE_REPLACEMENTS = [
   [/\bunstoppable\b/gi, "dif\xEDcil de interrumpir"],
@@ -34413,16 +34695,24 @@ function analyzeCompositionDeterministic(state, allChampions) {
       overallVerdict: "Asegura tus primeros bloqueos prioritarios y define el n\xFAcleo inicial de la composici\xF3n antes de exponer l\xEDneas."
     };
   }
-  const bluePicked = (state.bluePicks || []).filter((p) => Boolean(p?.championId)).map((p) => ({
-    championId: p.championId,
-    role: p.role || "MID",
-    roleConfirmed: p.isAssigned !== false
-  }));
-  const redPicked = (state.redPicks || []).filter((p) => Boolean(p?.championId)).map((p) => ({
-    championId: p.championId,
-    role: p.role || "MID",
-    roleConfirmed: p.isAssigned !== false
-  }));
+  const resolvedBlueMap = isDraftComplete ? resolveOptimalTeamRoles(state.bluePicks || [], state.redPicks || [], { includeConfirmed: false }).assignmentByChamp : null;
+  const resolvedRedMap = isDraftComplete ? resolveOptimalTeamRoles(state.redPicks || [], state.bluePicks || [], { includeConfirmed: false }).assignmentByChamp : null;
+  const bluePicked = (state.bluePicks || []).filter((p) => Boolean(p?.championId)).map((p) => {
+    const resolvedRole = resolvedBlueMap?.[normalizeChampionKey(p.championId)] || (p.role || "MID");
+    return {
+      championId: p.championId,
+      role: resolvedRole,
+      roleConfirmed: isDraftComplete ? true : p.isAssigned !== false
+    };
+  });
+  const redPicked = (state.redPicks || []).filter((p) => Boolean(p?.championId)).map((p) => {
+    const resolvedRole = resolvedRedMap?.[normalizeChampionKey(p.championId)] || (p.role || "MID");
+    return {
+      championId: p.championId,
+      role: resolvedRole,
+      roleConfirmed: isDraftComplete ? true : p.isAssigned !== false
+    };
+  });
   const blueEval = evaluateCompositionValue({ allyTeam: bluePicked, enemyTeam: redPicked });
   const redEval = evaluateCompositionValue({ allyTeam: redPicked, enemyTeam: bluePicked });
   const collectSynergies = (team) => {
@@ -34505,16 +34795,34 @@ function analyzeCompositionDeterministic(state, allChampions) {
     crossCounters: crossCounters.slice(0, 4)
   };
 }
-function simulateAiTurnDeterministic(state, allChampions, settings) {
+function pickWithCalibratedVariety(ranked, maxSpread, maxTop, temperature) {
+  if (ranked.length <= 1) return ranked[0];
+  const bestScore = ranked[0].score;
+  const pool = ranked.filter((item) => bestScore - item.score <= maxSpread).slice(0, maxTop);
+  if (pool.length <= 1) return pool[0] || ranked[0];
+  const weights = pool.map((item) => Math.exp((item.score - bestScore) / temperature));
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+  if (!Number.isFinite(totalWeight) || totalWeight <= 0) return pool[0];
+  let r = Math.random() * totalWeight;
+  for (let i = 0; i < pool.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return pool[i];
+  }
+  return pool[0];
+}
+function simulateAiTurnDeterministic(state, allChampions, settings, teamPrep) {
   const effectiveChampions = resolveChampList(allChampions);
   const turn = DRAFT_ORDER[state.turnIndex];
   if (!turn) {
     return { championId: effectiveChampions[0]?.id || "Garen" };
   }
   const side = turn.side;
+  const enemySide = side === "BLUE" ? "RED" : "BLUE";
   const isBan = turn.type === "BAN";
+  const isPhase2 = state.turnIndex >= 12;
   const myPicks = side === "BLUE" ? state.bluePicks || [] : state.redPicks || [];
   const enemyPicks = side === "BLUE" ? state.redPicks || [] : state.bluePicks || [];
+  const myBans = side === "BLUE" ? state.blueBans || [] : state.redBans || [];
   const takenIds = /* @__PURE__ */ new Set();
   (state.bluePicks || []).forEach((p) => {
     if (p?.championId) takenIds.add(p.championId.toLowerCase());
@@ -34535,7 +34843,38 @@ function simulateAiTurnDeterministic(state, allChampions, settings) {
     (c) => !takenIds.has(c.id.toLowerCase()) && !takenIds.has(c.name.toLowerCase())
   );
   if (available.length === 0) return { championId: "Garen" };
+  const enemyConstraints = resolveSideRoleConstraints(enemyPicks);
+  const enemyConfirmedRoles = /* @__PURE__ */ new Set();
+  enemyPicks.forEach((p) => {
+    if (p?.championId && p.isAssigned !== false && p.role) enemyConfirmedRoles.add(p.role);
+  });
+  enemyConstraints.forEach((c) => {
+    if (c.determinedRole) enemyConfirmedRoles.add(c.determinedRole);
+  });
+  const enemyFilledCount = enemyPicks.filter((p) => Boolean(p?.championId)).length;
+  const enemyOpenRoles = enemyFilledCount >= 5 ? [] : ALL_ROLES2.filter((r) => !enemyConfirmedRoles.has(r));
   if (isBan) {
+    const bannedRoleCounts = /* @__PURE__ */ new Map();
+    for (const bId of myBans) {
+      if (!bId) continue;
+      const bp = getChampionRoleProfile(bId);
+      bannedRoleCounts.set(bp.primaryRole, (bannedRoleCounts.get(bp.primaryRole) || 0) + 1);
+    }
+    const myLockedChamps = myPicks.filter((p) => Boolean(p?.championId)).map((p) => ({
+      slot: p,
+      champ: findChamp(p.championId, effectiveChampions)
+    })).filter((x) => Boolean(x.champ));
+    const enemyLockedChamps = enemyPicks.filter((p) => Boolean(p?.championId)).map((p) => ({
+      slot: p,
+      champ: findChamp(p.championId, effectiveChampions)
+    })).filter((x) => Boolean(x.champ));
+    const enemyTargetingOwnUser = Boolean(teamPrep && teamPrep.ownSide === enemySide);
+    const enemySqueezedMap = /* @__PURE__ */ new Map();
+    if (enemyTargetingOwnUser && teamPrep?.ownSqueezedRoles) {
+      for (const sq of teamPrep.ownSqueezedRoles) {
+        enemySqueezedMap.set(sq.role, new Set(sq.remainingProvenIds.map((id) => normalizeChampionKey(id))));
+      }
+    }
     const scored = available.map((c) => {
       const fb = evaluateContextualBan({
         bannedChampId: c.id,
@@ -34544,25 +34883,95 @@ function simulateAiTurnDeterministic(state, allChampions, settings) {
         playerSide: state.playerSide || side,
         stateAtBanTime: state,
         allChampions: effectiveChampions,
-        comfortTargets: settings?.autoBanChampions || []
+        comfortTargets: side === state.playerSide ? settings?.autoBanChampions || [] : []
       });
-      const eff = fb.efficiency === "EFFICIENT" ? 35 : fb.efficiency === "NEUTRAL" ? 16 : 2;
-      const flex = getChampionRoleProfile(c.id).isFlex ? 12 : 0;
+      let score = fb.classification === "DIRECT_THREAT" ? 30 : fb.classification === "SYNERGY_DENIAL" ? 28 : fb.classification === "PREVENTIVE" && fb.efficiency === "EFFICIENT" ? 22 : fb.efficiency === "NEUTRAL" ? 12 : 1;
+      const rProf = getChampionRoleProfile(c.id, c.tags);
       const lp = getChampionLaneProfile(c.id);
-      const prio = lp?.lanePriority === "VERY_HIGH" ? 14 : lp?.lanePriority === "HIGH" ? 8 : 0;
-      return { id: c.id, score: eff + flex + prio };
+      const cap = getChampionCapabilities(c.id);
+      const viableRoles = getViableRolesForChampion(c.id, c.tags);
+      const openViableForEnemy = viableRoles.filter((r) => enemyOpenRoles.includes(r));
+      if (enemyOpenRoles.length > 0) {
+        if (openViableForEnemy.length === 0) {
+          score -= isPhase2 ? 18 : 10;
+        } else {
+          const bestAssess = openViableForEnemy.map((r) => getRoleViabilityAssessment(c.id, r, c.tags)).sort((a, b) => b.flexScore - a.flexScore)[0];
+          if (bestAssess?.tier === "VIABLE_FLEX") score += isPhase2 ? 8 : 5;
+          else if (bestAssess?.tier === "SITUATIONAL_FLEX") score += isPhase2 ? 4 : 2;
+          if (isPhase2 && enemyOpenRoles.length <= 2) score += 4;
+        }
+      }
+      let threatScore = 0;
+      for (const { slot, champ } of myLockedChamps) {
+        const myRole = slot.isAssigned !== false ? slot.role : void 0;
+        const rels = evaluateAllMechanicalInteractions(c, champ, {
+          relationshipType: "ENEMY",
+          roleA: rProf.isFlex ? void 0 : rProf.primaryRole,
+          roleB: myRole || void 0
+        });
+        const edge = rels.find((r) => r.advantagedChampId?.toLowerCase() === c.id.toLowerCase() && r.intensity >= 3);
+        if (edge) {
+          threatScore += edge.intensity >= 4 ? 7 : 4.5;
+        }
+        if (myRole && viableRoles.includes(myRole)) {
+          const laneVs = calculateLaneValue({
+            ally: { championId: c.id, role: myRole },
+            opponent: { championId: champ.id, role: myRole }
+          }).laneValue;
+          if (laneVs >= 62) threatScore += Math.min(6, (laneVs - 56) * 0.4);
+        }
+      }
+      score += Math.min(14, threatScore);
+      let comboDenial = 0;
+      for (const { champ } of enemyLockedChamps) {
+        const syn = getPairRelation(c, champ, "ALLY");
+        if (syn.category === "SYNERGY" && syn.intensity >= 3) {
+          comboDenial += syn.intensity >= 4 ? 9 : 4.5;
+        }
+      }
+      score += Math.min(14, comboDenial);
+      if (rProf.isFlex && openViableForEnemy.length >= 2) score += 6;
+      else if (rProf.isFlex) score += 3;
+      if (lp?.lanePriority === "VERY_HIGH") score += 6;
+      else if (lp?.lanePriority === "HIGH") score += 3.5;
+      if (cap.offensive.hasAOEInitiation || cap.crowdControl.createsAntiDashZone) score += 2;
+      if (enemyTargetingOwnUser && openViableForEnemy.length > 0 && (teamPrep?.hasOwnData || teamPrep?.masteryAware)) {
+        let maxThreat = 0;
+        const champNorm = normalizeChampionKey(c.id);
+        for (const r of openViableForEnemy) {
+          const assess = getRoleViabilityAssessment(c.id, r, c.tags);
+          if (assess.tier !== "VIABLE_FLEX" && assess.tier !== "SITUATIONAL_FLEX") continue;
+          const pp = teamPrep.ownRoleProfiles[r]?.[champNorm];
+          if (pp) {
+            const t = Math.max(0, pp.prepDelta * 2.8) + (teamPrep.masteryAware ? Math.max(0, (pp.masteryDelta ?? 0) * 4.5) : 0);
+            if (t > maxThreat) maxThreat = t;
+          }
+          if (enemySqueezedMap.get(r)?.has(champNorm)) {
+            maxThreat += 5;
+          }
+        }
+        score += Math.min(7.5, maxThreat);
+      }
+      const alreadyBannedInRole = bannedRoleCounts.get(rProf.primaryRole) || 0;
+      if (alreadyBannedInRole >= 2 && enemyOpenRoles.length > 1) {
+        score -= 4.5;
+      }
+      return { id: c.id, score };
     }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
-    const chosen2 = scored[0];
+    const chosen2 = pickWithCalibratedVariety(scored, 2.8, 4, 0.95);
     return { championId: chosen2.id };
   }
-  const filledRoles = new Set(
-    myPicks.filter((p) => Boolean(p?.championId && p?.role && p.isAssigned !== false)).map((p) => p.role)
-  );
-  const openRoles = myPicks.filter((p) => Boolean(p?.championId)).length >= 5 ? [] : ALL_ROLES2.filter((r) => !filledRoles.has(r));
-  const targetRole = openRoles[0] || "MID";
-  const allyKnown = myPicks.filter((p) => Boolean(p?.championId && p?.role)).map((p) => ({ championId: p.championId, role: p.role, roleConfirmed: p.isAssigned !== false }));
+  const myFilledSlots = myPicks.filter((p) => Boolean(p?.championId));
+  const myConfirmedRoles = /* @__PURE__ */ new Set();
+  myFilledSlots.forEach((p) => {
+    if (p.isAssigned !== false && p.role) myConfirmedRoles.add(p.role);
+  });
+  const myOpenRoles = myFilledSlots.length >= 5 ? [] : ALL_ROLES2.filter((r) => !myConfirmedRoles.has(r));
+  if (myOpenRoles.length === 0) {
+    return { championId: available[0].id, intendedRole: "MID" };
+  }
+  const allyKnown = myFilledSlots.filter((p) => Boolean(p.championId && p.role)).map((p) => ({ championId: p.championId, role: p.role, roleConfirmed: p.isAssigned !== false }));
   const enemyKnown = enemyPicks.filter((p) => Boolean(p?.championId && p?.role && p.isAssigned !== false)).map((p) => ({ championId: p.championId, role: p.role, roleConfirmed: true }));
-  const directOpp = enemyKnown.find((e) => e.role === targetRole)?.championId || null;
   const aiState = computeTeamStrategicState({
     allyTeam: allyKnown,
     enemyTeam: enemyKnown,
@@ -34572,37 +34981,157 @@ function simulateAiTurnDeterministic(state, allChampions, settings) {
   const aiUrgentNeeds = new Set(
     aiState.classifiedNeeds.filter((n) => n.urgency === "URGENT").map((n) => n.id)
   );
-  const candidates = available.map((c) => {
-    const assess = getRoleViabilityAssessment(c.id, targetRole, c.tags);
-    if (assess.tier === "NON_VIABLE") return null;
-    const lp = getChampionLaneProfile(c.id);
-    const cap = getChampionCapabilities(c.id);
-    const prio = lp?.lanePriority === "VERY_HIGH" ? 12 : lp?.lanePriority === "HIGH" ? 6 : 0;
-    let needFit = 0;
-    if (aiUrgentNeeds.has("MAGIC_DAMAGE") && (cap.damageProfile.primaryStyle === "MAGIC" || cap.damageProfile.primaryStyle === "MIXED")) needFit += 14;
-    if (aiUrgentNeeds.has("PHYSICAL_DAMAGE") && cap.damageProfile.primaryStyle === "PHYSICAL") needFit += 14;
-    if (aiUrgentNeeds.has("FRONTLINE") && cap.utility.inflatedResistancesTank) needFit += 14;
-    if (aiUrgentNeeds.has("ENGAGE") && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup)) needFit += 12;
-    const preScore = assess.flexScore + prio + needFit;
-    return { champ: c, assess, preScore, needFit };
-  }).filter((x) => Boolean(x)).sort((a, b) => b.preScore - a.preScore).slice(0, 20);
-  const scoredPicks = candidates.map(({ champ, assess, needFit }) => {
+  const confirmedEnemyByRole = /* @__PURE__ */ new Map();
+  const plausibleEnemyByRole = /* @__PURE__ */ new Map();
+  enemyPicks.forEach((p) => {
+    if (!p?.championId) return;
+    if (p.isAssigned !== false && p.role) {
+      confirmedEnemyByRole.set(p.role, p.championId);
+    }
+  });
+  enemyConstraints.forEach((c) => {
+    if (c.determinedRole && !confirmedEnemyByRole.has(c.determinedRole)) {
+      confirmedEnemyByRole.set(c.determinedRole, c.championId);
+    } else if (!c.determinedRole) {
+      for (const pr of c.possibleRoles) {
+        const list = plausibleEnemyByRole.get(pr) || [];
+        list.push(c.championId);
+        plausibleEnemyByRole.set(pr, list);
+      }
+    }
+  });
+  const perRoleTop = [];
+  for (const r of myOpenRoles) {
+    const roleScored = [];
+    for (const c of available) {
+      const assess = getRoleViabilityAssessment(c.id, r, c.tags);
+      if (assess.tier === "NON_VIABLE" || assess.tier === "STRUCTURALLY_COSTLY") continue;
+      const lp = getChampionLaneProfile(c.id);
+      const cap = getChampionCapabilities(c.id);
+      const prof = getChampionRoleProfile(c.id, c.tags);
+      const prio = lp?.lanePriority === "VERY_HIGH" ? 10 : lp?.lanePriority === "HIGH" ? 5 : 0;
+      let needFit = 0;
+      if (aiUrgentNeeds.has("MAGIC_DAMAGE") && (cap.damageProfile.primaryStyle === "MAGIC" || cap.damageProfile.primaryStyle === "MIXED")) needFit += 13;
+      if (aiUrgentNeeds.has("PHYSICAL_DAMAGE") && cap.damageProfile.primaryStyle === "PHYSICAL") needFit += 13;
+      if (aiUrgentNeeds.has("FRONTLINE") && cap.utility.inflatedResistancesTank) needFit += 13;
+      if (aiUrgentNeeds.has("ENGAGE") && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup)) needFit += 11;
+      if (aiUrgentNeeds.has("RANGED_DPS") && !cap.isMelee && cap.attackRange >= 500) needFit += 10;
+      const openCoverage = getViableRolesForChampion(c.id, c.tags).filter((vr) => myOpenRoles.includes(vr)).length;
+      const phaseBonus = !isPhase2 ? prof.isFlex && openCoverage >= 2 ? 9 : assess.tier === "VIABLE_FLEX" ? 4 : 0 : confirmedEnemyByRole.has(r) ? 5 : 2;
+      const preScore = assess.flexScore + prio + needFit + phaseBonus;
+      roleScored.push({ champ: c, targetRole: r, assess, needFit, preScore });
+    }
+    roleScored.sort((a, b) => b.preScore - a.preScore);
+    perRoleTop.push(...roleScored.slice(0, 6));
+  }
+  const seenPairs = /* @__PURE__ */ new Set();
+  const evaluationPool = [];
+  for (const item of perRoleTop.sort((a, b) => b.preScore - a.preScore)) {
+    const key2 = `${item.champ.id.toLowerCase()}::${item.targetRole}`;
+    if (seenPairs.has(key2)) continue;
+    seenPairs.add(key2);
+    evaluationPool.push(item);
+    if (evaluationPool.length >= 26) break;
+  }
+  const aiHasOwnPrep = Boolean(teamPrep && teamPrep.ownSide === side && (teamPrep.hasOwnData || teamPrep.masteryAware));
+  const aiRivalScouting = Boolean(teamPrep && teamPrep.ownSide !== side && teamPrep.hasRivalData);
+  const canMasteryDeny = Boolean(teamPrep && teamPrep.ownSide === enemySide && teamPrep.masteryAware);
+  const scoredPicks = evaluationPool.map(({ champ, targetRole, assess, needFit }) => {
     const cap = getChampionCapabilities(champ.id);
-    const laneScore = directOpp ? calculateLaneValue({
-      ally: { championId: champ.id, role: targetRole },
-      opponent: { championId: directOpp, role: targetRole }
-    }).laneValue : calculateDeterministicBlindPickLaneValue(champ.id, targetRole, cap).score;
-    const compScore = evaluateCompositionValue({
-      allyTeam: [...allyKnown, { championId: champ.id, role: targetRole }],
+    const prof = getChampionRoleProfile(champ.id, champ.tags);
+    const hypotheticalSlots = [
+      ...myFilledSlots,
+      {
+        championId: champ.id,
+        role: targetRole,
+        isAssigned: false
+      }
+    ];
+    const optimalTeam = resolveOptimalTeamRoles(hypotheticalSlots, enemyPicks, {
+      includeConfirmed: false,
+      teamPrep,
+      teamSide: side
+    });
+    const assignedRole = optimalTeam.assignmentByChamp[normalizeChampionKey(champ.id)] || targetRole;
+    const assignedAssess = getRoleViabilityAssessment(champ.id, assignedRole, champ.tags);
+    if (assignedAssess.tier === "NON_VIABLE") return null;
+    let laneScore;
+    const confirmedOpp = confirmedEnemyByRole.get(assignedRole);
+    if (confirmedOpp) {
+      laneScore = calculateLaneValue({
+        ally: { championId: champ.id, role: assignedRole },
+        opponent: { championId: confirmedOpp, role: assignedRole }
+      }).laneValue;
+    } else {
+      const blindVal = calculateDeterministicBlindPickLaneValue(champ.id, assignedRole, cap).score;
+      const uncertainOpps = plausibleEnemyByRole.get(assignedRole) || [];
+      if (uncertainOpps.length > 0) {
+        const avgVs = uncertainOpps.reduce(
+          (acc, oppId) => acc + calculateLaneValue({
+            ally: { championId: champ.id, role: assignedRole },
+            opponent: { championId: oppId, role: assignedRole }
+          }).laneValue,
+          0
+        ) / uncertainOpps.length;
+        laneScore = blindVal * 0.55 + avgVs * 0.45;
+      } else {
+        laneScore = blindVal;
+      }
+    }
+    const teamAfter = hypotheticalSlots.map((s) => ({
+      championId: s.championId,
+      role: optimalTeam.assignmentByChamp[normalizeChampionKey(s.championId)] || s.role || assignedRole,
+      roleConfirmed: s.isAssigned !== false
+    }));
+    const compRes = evaluateCompositionValue({
+      allyTeam: teamAfter,
       enemyTeam: enemyKnown
-    }).compositionValue;
-    const overall = computeOverallValue(laneScore, compScore) + (assess.isFlexAmbiguityRelevant && allyKnown.length < 2 ? 4 : 0) + Math.round(needFit * 0.25);
-    return { id: champ.id, overall };
-  }).sort((a, b) => b.overall - a.overall || a.id.localeCompare(b.id));
-  const chosen = scoredPicks[0];
+    });
+    const delta = computePickEvolutionDelta({
+      allyTeamBefore: allyKnown,
+      allyTeamAfter: teamAfter,
+      enemyTeam: enemyKnown,
+      side,
+      pickedChampId: champ.id,
+      pickedRole: assignedRole,
+      laneScore,
+      compScoreAfter: compRes.compositionValue,
+      roster: effectiveChampions
+    });
+    const openAfter = ALL_ROLES2.filter((r) => !teamAfter.some((t) => t.role === r && t.roleConfirmed));
+    const openCoverage = getViableRolesForChampion(champ.id, champ.tags).filter((vr) => myOpenRoles.includes(vr)).length;
+    const flexValue = !isPhase2 && prof.isFlex && openCoverage >= 2 && myFilledSlots.length < 3 ? 4.2 : isPhase2 && confirmedOpp ? 2.5 : 0;
+    let experienceBonus = 0;
+    const champNorm = normalizeChampionKey(champ.id);
+    if (aiHasOwnPrep && (assignedAssess.tier === "VIABLE_FLEX" || assignedAssess.tier === "SITUATIONAL_FLEX")) {
+      const pp = teamPrep.ownRoleProfiles[assignedRole]?.[champNorm];
+      if (pp) {
+        experienceBonus += Math.max(-1.5, Math.min(3.5, pp.prepDelta * 1.4));
+        if (teamPrep.masteryAware && assess.tier !== "STRUCTURALLY_COSTLY") {
+          experienceBonus += Math.min(2.2, (pp.masteryDelta ?? 0) * 2.5);
+        }
+      }
+    } else if (aiRivalScouting && (assignedAssess.tier === "VIABLE_FLEX" || assignedAssess.tier === "SITUATIONAL_FLEX")) {
+      const rs = teamPrep.rivalScoutingByRole[assignedRole]?.[champNorm];
+      if (rs) {
+        experienceBonus += Math.min(3, rs.weightDelta * 1.2);
+      }
+    } else if (canMasteryDeny && enemyOpenRoles.includes(assignedRole) && assignedAssess.tier === "VIABLE_FLEX") {
+      const oppPp = teamPrep.ownRoleProfiles[assignedRole]?.[champNorm];
+      if (oppPp && (oppPp.masteryDelta ?? 0) > 0.3) {
+        experienceBonus += 1.4;
+      }
+    }
+    const overall = computeOverallValue(laneScore, compRes.compositionValue) + flexValue + Math.min(5, delta.resolvedNeeds.length * 2.2) + Math.round(needFit * 0.18) + experienceBonus + (openAfter.length > 0 && myFilledSlots.length < 4 ? 0.4 : 0);
+    return { id: champ.id, role: assignedRole, score: overall };
+  }).filter((x) => Boolean(x)).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  if (scoredPicks.length === 0) {
+    return { championId: available[0].id, intendedRole: myOpenRoles[0] };
+  }
+  const chosen = pickWithCalibratedVariety(scoredPicks, 2.2, 4, 0.85);
   return {
-    championId: chosen?.id || available[0].id,
-    intendedRole: targetRole
+    championId: chosen.id,
+    intendedRole: chosen.role
   };
 }
 function handleDebateDeterministic(state, selectedChamp, userDefense, originalEvaluation) {
@@ -34719,8 +35248,19 @@ function generateDraftLearningSummaryDeterministic(history, finalDraftState, all
   const totalSideTurns = DRAFT_ORDER.filter((t) => t.side === playerSide).length;
   const expectedUserActionCount = Math.max(1, totalSideTurns - preRevealedUserTurns);
   const sessionMode = userDecisions.length === 0 ? "SIMULATION_ONLY" : userDecisions.length < expectedUserActionCount ? "PARTIAL_USER" : "COMPLETE_USER";
-  const blueTeam = (finalDraftState.bluePicks || []).filter((p) => Boolean(p?.championId)).map((p) => ({ championId: p.championId, role: p.role || "MID", roleConfirmed: p.isAssigned !== false }));
-  const redTeam = (finalDraftState.redPicks || []).filter((p) => Boolean(p?.championId)).map((p) => ({ championId: p.championId, role: p.role || "MID", roleConfirmed: p.isAssigned !== false }));
+  const isFinalCompletedDraft = (finalDraftState?.turnIndex || 0) >= DRAFT_ORDER.length;
+  const resolvedBlueFinal = isFinalCompletedDraft ? resolveOptimalTeamRoles(finalDraftState.bluePicks || [], finalDraftState.redPicks || [], { includeConfirmed: false }).assignmentByChamp : null;
+  const resolvedRedFinal = isFinalCompletedDraft ? resolveOptimalTeamRoles(finalDraftState.redPicks || [], finalDraftState.bluePicks || [], { includeConfirmed: false }).assignmentByChamp : null;
+  const blueTeam = (finalDraftState.bluePicks || []).filter((p) => Boolean(p?.championId)).map((p) => ({
+    championId: p.championId,
+    role: resolvedBlueFinal?.[normalizeChampionKey(p.championId)] || (p.role || "MID"),
+    roleConfirmed: isFinalCompletedDraft ? true : p.isAssigned !== false
+  }));
+  const redTeam = (finalDraftState.redPicks || []).filter((p) => Boolean(p?.championId)).map((p) => ({
+    championId: p.championId,
+    role: resolvedRedFinal?.[normalizeChampionKey(p.championId)] || (p.role || "MID"),
+    roleConfirmed: isFinalCompletedDraft ? true : p.isAssigned !== false
+  }));
   const hasBoardPicks = blueTeam.length > 0 || redTeam.length > 0;
   const blueComp = evaluateCompositionValue({ allyTeam: blueTeam, enemyTeam: redTeam });
   const redComp = evaluateCompositionValue({ allyTeam: redTeam, enemyTeam: blueTeam });
@@ -35118,8 +35658,12 @@ function sanitizeSec14Prose(txt, allowUnstoppable = false) {
 }
 async function analyzeComposition(state, scenario) {
   const isDraftComplete = state.turnIndex >= DRAFT_ORDER.length;
-  const bluePicks = formatCompositionForPrompt(state.bluePicks || [], "BLUE", isDraftComplete);
-  const redPicks = formatCompositionForPrompt(state.redPicks || [], "RED", isDraftComplete);
+  const resolvedBlue = isDraftComplete ? resolveOptimalTeamRoles(state.bluePicks || [], state.redPicks || [], { includeConfirmed: false }).assignmentByChamp : null;
+  const resolvedRed = isDraftComplete ? resolveOptimalTeamRoles(state.redPicks || [], state.bluePicks || [], { includeConfirmed: false }).assignmentByChamp : null;
+  const blueSlots = isDraftComplete && resolvedBlue ? (state.bluePicks || []).map((p) => p.championId ? { ...p, role: resolvedBlue[p.championId.toLowerCase().replace(/[^a-z0-9]/g, "")] || p.role, isAssigned: true } : p) : state.bluePicks || [];
+  const redSlots = isDraftComplete && resolvedRed ? (state.redPicks || []).map((p) => p.championId ? { ...p, role: resolvedRed[p.championId.toLowerCase().replace(/[^a-z0-9]/g, "")] || p.role, isAssigned: true } : p) : state.redPicks || [];
+  const bluePicks = formatCompositionForPrompt(blueSlots, "BLUE", isDraftComplete);
+  const redPicks = formatCompositionForPrompt(redSlots, "RED", isDraftComplete);
   const hasAnyPicks = state.bluePicks.some((p) => p.championId) || state.redPicks.some((p) => p.championId);
   if (!hasAnyPicks) {
     return analyzeCompositionDeterministic(state);
@@ -35140,8 +35684,8 @@ async function analyzeComposition(state, scenario) {
   });
   const isChampInDraft = (nameOrId) => {
     if (!nameOrId) return false;
-    const norm2 = nameOrId.toLowerCase().replace(/[^a-z0-9]/g, "");
-    return activeNormalized.has(norm2) || activeNames.has(nameOrId.toLowerCase());
+    const norm3 = nameOrId.toLowerCase().replace(/[^a-z0-9]/g, "");
+    return activeNormalized.has(norm3) || activeNames.has(nameOrId.toLowerCase());
   };
   const filterHallucinations = (res) => {
     if (!res) return res;
@@ -35285,7 +35829,7 @@ async function analyzeComposition(state, scenario) {
     return analyzeCompositionDeterministic(state);
   }
 }
-async function simulateAiTurn(state, allChampions, scenario, settings) {
+async function simulateAiTurn(state, allChampions, scenario, settings, teamPrep) {
   const effectiveAllChampions = allChampions && allChampions.length > 0 ? allChampions : OFFICIAL_173_CHAMPIONS;
   const turn = DRAFT_ORDER[state.turnIndex];
   if (!turn) {
@@ -35307,9 +35851,9 @@ async function simulateAiTurn(state, allChampions, scenario, settings) {
     (c) => !takenSet.has(c.id.toLowerCase()) && !takenSet.has(c.name.toLowerCase())
   );
   const filledRoles = new Set(
-    myPicks.filter((p) => !!p.championId && !!p.role).map((p) => p.role)
+    myPicks.filter((p) => !!p.championId && !!p.role && p.isAssigned !== false).map((p) => p.role)
   );
-  const neededRoles = ALL_ROLES2.filter((r) => !filledRoles.has(r));
+  const neededRoles = myPicks.filter((p) => !!p.championId).length >= 5 ? [] : ALL_ROLES2.filter((r) => !filledRoles.has(r));
   let poolToRecommendFrom = availableChamps;
   if (!isBan && neededRoles.length > 0) {
     const primaryCandidates = availableChamps.filter(
@@ -35322,8 +35866,19 @@ async function simulateAiTurn(state, allChampions, scenario, settings) {
   } else {
     poolToRecommendFrom = availableChamps;
   }
-  const enemyFilledRoles = enemyPicks.filter((p) => !!p.championId && !!p.role).map((p) => p.role);
-  const roleBanStrategy = isBan ? `Focus on banning one of the following unfilled roles: [${ALL_ROLES2.filter((r) => !enemyFilledRoles.includes(r)).join(", ")}]. Do not ban more than 2 champions for the same enemy role.` : "";
+  const enemyFilledRoles = enemyPicks.filter((p) => !!p.championId && !!p.role && p.isAssigned !== false).map((p) => p.role);
+  const enemyOpenRoles = enemyPicks.filter((p) => !!p.championId).length >= 5 ? [] : ALL_ROLES2.filter((r) => !enemyFilledRoles.includes(r));
+  const roleBanStrategy = isBan ? `Target open enemy roles [${enemyOpenRoles.join(", ")}], protect your revealed picks from hard counters, or break explicit synergy combos with revealed enemy picks. Avoid wasting >2 bans on one role.` : "";
+  const masteryThreatSummary = (() => {
+    if (!teamPrep || !teamPrep.hasOwnData && !teamPrep.masteryAware) return "";
+    const highlights = [];
+    const targetRoles = side === teamPrep.ownSide ? neededRoles : enemyOpenRoles;
+    for (const r of targetRoles) {
+      const list = (teamPrep.ownTopChampionsByRole?.[r] || []).filter((p) => p.prepDelta > 0.4 || teamPrep.masteryAware && (p.masteryDelta ?? 0) > 0.25).slice(0, 2).map((p) => p.championId);
+      if (list.length) highlights.push(`${r}: ${list.join(", ")}`);
+    }
+    return highlights.length ? `PLAYER POOL / MASTERY CONTEXT (${teamPrep.ownSide}, masteryAware=${Boolean(teamPrep.masteryAware)}): ${highlights.join(" | ")} (Consider alongside strategic viability & comp fit; never prioritize mastery over strategic sense).` : "";
+  })();
   const prompt = `
     You are a professional League of Legends drafting analyst for the ${side} team.
     Current Draft Phase: ${turn.label} (${isBan ? "BANNING" : "PICKING"})
@@ -35338,18 +35893,18 @@ async function simulateAiTurn(state, allChampions, scenario, settings) {
     - Enemy Team (${enemySide}): [${enemyComposition}] (Bans: ${enemyBans.join(", ") || "None"})
     
     STRATEGIC CONTEXT:
-    1. Needed Roles for your team: ${neededRoles.join(", ") || "All roles filled"}
-    2. Analyze enemy strengths: Look for dive, poke, or scaling threats.
-    3. Analyze your synergy: Do you have a clear win condition (Teamfight, Pick, Splitpush)?
+    1. Open Roles for your team: ${neededRoles.join(", ") || "All roles filled"} (Do NOT blindly draft TOP->JUNGLE->MID->ADC->SUPPORT sequentially; pick the best role order for Phase 1 flex/priority vs Phase 2 counterpick).
+    2. Analyze enemy strengths & combos: Look for dive, poke, scaling threats, or synergy pairings with already revealed enemies.
+    3. Analyze your synergy & comp gaps: Do you have frontline, mixed damage, engage, and a clear win condition?
     4. ROLE UNCERTAINTY & FLEX DYNAMICS:
-       - Notice if the enemy team has unconfirmed flex picks (marked with [UNCONFIRMED FLEX]). Their lane is not yet locked\u2014avoid drafting fragile lane counters that can be invalidated if the enemy flexes to another lane.
-       - You may select a flex champion that can cover multiple open roles, keeping your drafting intentions concealed.
+       - Notice if picks are marked [UNCONFIRMED FLEX]. Their lane is not locked\u2014keep viable flex options open and avoid fragile counters into unconfirmed flexes.
+       - You may draft flex picks covering multiple open roles (e.g. TOP/MID/JUNGLE) and re-optimize role assignments later as teammates lock in.
     5. Draft Depth & Strategic Variety:
-       - Avoid repetitive drafting: explore diverse champion answers across the full 173-champion roster.
-       - Any champion can be assigned to an open role (${neededRoles.join(", ")}) if their toolkit fits the team's strategic game plan.
+       - Avoid repetitive drafting across games: rotate strategically valid answers across the full 173-champion roster.
+    ${masteryThreatSummary ? `6. ${masteryThreatSummary}` : ""}
     
     GOAL:
-    ${isBan ? `Identify the most dangerous champion for the enemy or the best counter to your team. ${roleBanStrategy}` : `Select the best strategic champion that fits one of your needed unfilled roles: [${neededRoles.join(", ")}]. Identify which of these roles they are intended for.`}
+    ${isBan ? `Identify the highest-value contextual ban (direct counter to your picks, combo piece for enemy picks, open-role choke, or comfort/mastery threat). ${roleBanStrategy}` : `Select the strongest strategic champion for ANY of your open roles: [${neededRoles.join(", ")}], specifying intendedRole.`}
     
     CHAMPION POOL (Complete Available Roster):
     ${poolToRecommendFrom.map((c) => `${c.id} (Tags: ${c.tags.join(", ")})`).join("\n")}
@@ -35363,7 +35918,7 @@ async function simulateAiTurn(state, allChampions, scenario, settings) {
     1. Return JSON: { "championId": "ID", "intendedRole": "ROLE", "reasoning": "Quick strategic explanation" }.
     2. "championId" MUST exactly match one ID from the pool.
     3. "intendedRole" MUST be one of: ${neededRoles.join(", ") || "TOP, JUNGLE, MID, ADC, SUPPORT"}.
-    4. Provide genuine strategic reasoning justifying the pick in the context of the team's composition and enemy threats.
+    4. Provide genuine strategic reasoning justifying the pick/ban in the context of the team's composition and enemy threats.
   `;
   try {
     const schema = {
@@ -35376,20 +35931,20 @@ async function simulateAiTurn(state, allChampions, scenario, settings) {
       required: ["championId"]
     };
     const text = await generateAIContentOrNull(prompt, schema);
-    if (!text) return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
+    if (!text) return simulateAiTurnDeterministic(state, effectiveAllChampions, settings, teamPrep);
     let result;
     try {
       result = JSON.parse(text);
     } catch (e) {
       const match = text.match(/"championId":\s*"([^"]+)"/);
       if (match) result = { championId: match[1] };
-      else return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
+      else return simulateAiTurnDeterministic(state, effectiveAllChampions, settings, teamPrep);
     }
     const found = poolToRecommendFrom.find(
       (c) => c.id.toLowerCase() === result?.championId?.toLowerCase() || c.name.toLowerCase() === result?.championId?.toLowerCase()
     );
     if (!found) {
-      return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
+      return simulateAiTurnDeterministic(state, effectiveAllChampions, settings, teamPrep);
     }
     return {
       championId: found.id,
@@ -35397,7 +35952,7 @@ async function simulateAiTurn(state, allChampions, scenario, settings) {
     };
   } catch (error) {
     console.error("[AI] Strategic simulation failed:", error);
-    return simulateAiTurnDeterministic(state, effectiveAllChampions, settings);
+    return simulateAiTurnDeterministic(state, effectiveAllChampions, settings, teamPrep);
   }
 }
 async function evaluateBan(state, bannedChamp, allChampions, settings) {
@@ -36953,7 +37508,7 @@ var GEMINI_ENDPOINTS = {
   },
   simulateAiTurn: {
     fail: "Failed to simulate AI turn",
-    run: (b) => simulateAiTurn(b.state, b.allChampions, b.scenario, b.settings)
+    run: (b) => simulateAiTurn(b.state, b.allChampions, b.scenario, b.settings, b.teamPrep)
   },
   evaluateBan: {
     fail: "Failed to evaluate ban",
