@@ -55,7 +55,7 @@ export function getChampIconFallbackUrl(champId: string): string {
     .replace(/[^A-Za-z0-9]/g, '')
     .slice(0, 2)
     .toUpperCase() || '?';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#0A1428"/><rect x="1.5" y="1.5" width="61" height="61" rx="8.5" stroke="#C8AA6E" stroke-opacity="0.55" stroke-width="2"/><text x="32" y="39" text-anchor="middle" font-family="system-ui,sans-serif" font-size="22" font-weight="700" fill="#C8AA6E">${initials}</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16202e"/><stop offset="1" stop-color="#0b121c"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/><text x="32" y="38" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-size="20" font-weight="600" letter-spacing="1" fill="#C8AA6E" fill-opacity="0.8">${initials}</text></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 

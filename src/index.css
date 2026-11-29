@@ -1,17 +1,23 @@
 @import "tailwindcss";
 
 @theme {
-  --font-serif: "Cinzel", serif;
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Cinzel", "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Las etiquetas técnicas dejan de ser monoespaciadas: más limpias y legibles, con números tabulares. */
+  --font-mono: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --tracking-wide: 0.02em;
+  --tracking-wider: 0.05em;
+  --tracking-widest: 0.1em;
   
-  --color-lo-deep: #010a13;
+  --color-lo-deep: #060c14;
   --color-lo-gold: #c8aa6e;
-  --color-lo-silver: #a09b8c;
+  --color-lo-silver: #b3aea0;
   --color-lo-beige: #f0e6d2;
   --color-lo-blue: #00a3db;
   --color-lo-red: #ee5a5a;
-  --color-lo-border: #1b2430;
-  --color-lo-gray: #3c3c41;
+  --color-lo-border: #151e2b;
+  --color-lo-gray: #2b3340;
 }
 
 @layer base {
@@ -49,4 +55,88 @@
 
 .lol-card {
   @apply bg-lo-border border border-lo-gray hover:border-lo-gold transition-all rounded-lg;
+}
+
+
+/* ============================================================
+   Sistema visual v2 — limpio, legible y consistente.
+   Capa sin @layer a propósito: ordena utilidades heredadas sin tocar cada componente.
+   ============================================================ */
+:root {
+  --ds-surface-1: rgba(255, 255, 255, 0.035);
+  --ds-surface-2: rgba(255, 255, 255, 0.06);
+  --ds-line: rgba(255, 255, 255, 0.09);
+  --ds-line-strong: rgba(200, 170, 110, 0.38);
+  --ds-ring: 0 0 0 1px rgba(200, 170, 110, 0.35), 0 8px 28px -12px rgba(0, 0, 0, 0.7);
+  --ds-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  font-feature-settings: 'cv11', 'ss01', 'tnum';
+  font-variant-numeric: tabular-nums;
+  text-rendering: optimizeLegibility;
+  line-height: 1.5;
+  background-image:
+    radial-gradient(1100px 520px at 10% -12%, rgba(200, 170, 110, 0.085), transparent 62%),
+    radial-gradient(900px 480px at 104% -4%, rgba(0, 163, 219, 0.07), transparent 58%),
+    linear-gradient(180deg, #08101a 0%, #060c14 100%);
+}
+::selection { background: rgba(200, 170, 110, 0.32); color: #fff; }
+
+/* Tipografía: sin cursiva ornamental en cuerpo; títulos serif en vertical con aire. */
+.italic { font-style: normal; }
+h1.font-serif, h2.font-serif, h3.font-serif, .font-serif { letter-spacing: 0.01em; }
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
+.font-black { font-weight: 700; }
+
+/* Escala mínima legible: nada por debajo de 10px; las etiquetas muy pequeñas suben un punto. */
+[class*='text-[6px]'], [class*='text-[6.5px]'], [class*='text-[7px]'], [class*='text-[7.5px]'],
+[class*='text-[8px]'], [class*='text-[8.5px]'] { font-size: 9.5px !important; }
+[class*='text-[9px]'], [class*='text-[9.3px]'], [class*='text-[9.5px]'] { font-size: 10px !important; }
+
+/* Tracking amplio → moderado (las etiquetas en mayúscula leían como ruido). */
+[class*='tracking-[0.5em]'], [class*='tracking-[0.4em]'], [class*='tracking-[0.3em]'], [class*='tracking-[.3em]'] { letter-spacing: 0.16em !important; }
+[class*='tracking-[0.25em]'], [class*='tracking-[0.22em]'], [class*='tracking-[0.2em]'] { letter-spacing: 0.12em !important; }
+[class*='tracking-[0.15em]'] { letter-spacing: 0.09em !important; }
+
+/* Superficies: bordes finos, esquinas y sombras coherentes. */
+.rounded-xl, .rounded-2xl { border-color: var(--ds-line); }
+.shadow-2xl, .shadow-xl { box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.04) !important; }
+[class*='backdrop-blur'] { -webkit-backdrop-filter: blur(14px) saturate(1.15); backdrop-filter: blur(14px) saturate(1.15); }
+
+/* Botones e inputs. */
+button:not(:disabled), a, [role='button'], select { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+button, .settings-action { transition-timing-function: var(--ds-ease); }
+button:not(:disabled):hover { transform: translateY(-0.5px); }
+button:not(:disabled):active { transform: translateY(0) scale(0.985); }
+input:not([type='checkbox']):not([type='radio']), textarea, select {
+  transition: border-color 150ms var(--ds-ease), box-shadow 150ms var(--ds-ease), background-color 150ms var(--ds-ease);
+}
+input:not([type='checkbox']):not([type='radio']):focus, textarea:focus, select:focus {
+  outline: none;
+  border-color: rgba(200, 170, 110, 0.65) !important;
+  box-shadow: 0 0 0 3px rgba(200, 170, 110, 0.14);
+}
+:focus-visible { outline: 2px solid rgba(200, 170, 110, 0.75); outline-offset: 2px; }
+::placeholder { color: rgba(179, 174, 160, 0.5); }
+
+/* Scroll discreto. */
+* { scrollbar-width: thin; scrollbar-color: rgba(200, 170, 110, 0.28) transparent; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* Componentes base reutilizables. */
+.lol-card { background: var(--ds-surface-1); border: 1px solid var(--ds-line); border-radius: 14px; transition: border-color 180ms var(--ds-ease), background-color 180ms var(--ds-ease), transform 180ms var(--ds-ease); }
+.lol-card:hover { border-color: var(--ds-line-strong); background: var(--ds-surface-2); }
+.settings-action { border-radius: 10px; }
+.app-shell { background: linear-gradient(180deg, rgba(12, 22, 34, 0.55), rgba(6, 12, 20, 0.96)); }
+
+/* Entrada suave de modales y paneles. */
+@keyframes ds-fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.animate-in, [class*='fixed'][class*='inset-0'] > div { animation: ds-fade-up 220ms var(--ds-ease) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
 }

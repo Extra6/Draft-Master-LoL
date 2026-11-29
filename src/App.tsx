@@ -4960,14 +4960,14 @@ export default function App() {
                             <div
                               key={champ.id}
                               onClick={() => !isDisabled && handleChampClick(champ)}
-                              className={`group relative aspect-square rounded-lg overflow-hidden border-2 transition-all duration-300 ${
+                              className={`group relative aspect-square rounded-xl overflow-hidden border transition-all duration-200 ${
                                 isDisabled
                                   ? "opacity-40 grayscale-[0.8] border-transparent cursor-not-allowed"
                                   : previewChamp?.id === champ.id
-                                    ? "border-lo-gold scale-110 z-10 shadow-[0_0_25px_rgba(200,170,110,0.6)] cursor-pointer"
+                                    ? "border-lo-gold ring-2 ring-lo-gold/40 scale-105 z-10 shadow-[0_8px_24px_-6px_rgba(200,170,110,0.45)] cursor-pointer"
                                     : hasGridSynergy
                                       ? "border-lo-gold scale-[1.02] shadow-[0_0_15px_rgba(200,170,110,0.5)] z-10 cursor-pointer"
-                                      : "border-lo-gray/40 hover:border-lo-silver hover:scale-105 shadow-md cursor-pointer"
+                                      : "border-white/10 hover:border-lo-gold/60 hover:scale-[1.04] hover:shadow-[0_8px_20px_-8px_rgba(0,0,0,0.8)] cursor-pointer"
                               }`}
                             >
                               {champ.image && (
@@ -6419,7 +6419,7 @@ function DraftCard({
       {isActive && !isFilled && (
         <motion.div
           layoutId="active-bracket"
-          className="absolute inset-0 border-2 border-lo-gold rounded-lg lg:rounded-xl z-20 pointer-events-none"
+          className="absolute inset-0 border border-lo-gold/80 ring-1 ring-lo-gold/30 rounded-lg lg:rounded-xl z-20 pointer-events-none"
           animate={{ opacity: [0.5, 1, 0.5] }}
           transition={{ duration: 2, repeat: Infinity }}
         />
@@ -6473,7 +6473,7 @@ function DraftCard({
             {displayRoleLabel()}
           </div>
           <div
-            className={`font-bold truncate tracking-tight uppercase text-[10px] lg:text-sm ${showPreview ? "text-lo-gold animate-pulse" : "text-lo-beige"}`}
+            className={`font-bold truncate tracking-tight uppercase text-[10px] lg:text-sm ${showPreview ? "text-lo-gold animate-pulse" : isFilled ? "text-lo-beige" : "text-lo-silver/55 font-medium"}`}
           >
             {isFilled && champId
               ? champions.find(
