@@ -42,11 +42,14 @@ for (let g = 0; g < N; g++) {
   }
   const turn = getActiveTurn(d);
   if (!turn) continue;
-  for (const competitive of [false, true]) {
-    const ctx = `g${g} t${d.turnIndex} ${turn.side} ${turn.type} comp=${competitive}`;
+  const focusRole = pick(ROLES);
+  for (const variant of [{ competitive: false }, { competitive: true }, { competitive: false, focus: focusRole }, { competitive: true, focus: focusRole }] as { competitive: boolean; focus?: Role }[]) {
+    const competitive = variant.competitive;
+    const onlyRoles = variant.focus ? [variant.focus] : undefined;
+    const ctx = `g${g} t${d.turnIndex} ${turn.side} ${turn.type} comp=${competitive} foco=${variant.focus ?? '-'}`;
     let rep;
     try {
-      rep = recommendDecision(d, roster, { preset: 'RAPIDO', competitiveMode: competitive } as any);
+      rep = recommendDecision(d, roster, { preset: 'RAPIDO', competitiveMode: competitive, onlyRoles } as any);
     } catch (e: any) { bad(ctx, `lanzó excepción: ${e?.message}`); continue; }
     const taken = takenSet(d);
     const all = [rep.best, ...rep.alternatives].filter(Boolean) as NonNullable<typeof rep.best>[];
@@ -63,12 +66,13 @@ for (let g = 0; g < N; g++) {
     if (rep.best.action.kind === 'PICK' && rep.best.action.role && getRoleViabilityAssessment(rep.best.action.championId, rep.best.action.role, []).tier === 'NON_VIABLE') bad(ctx, `mejor pick NO viable: ${rep.best.action.championId} ${rep.best.action.role}`);
     const key = (o: any) => o.effectiveValue ?? o.searchValue;
     for (const o of rep.alternatives) if (key(o) > key(rep.best) + (turn.type === "BAN" ? 0.26 : 1e-6)) bad(ctx, `alternativa ${o.action.championId} supera al mejor (${key(o)} > ${key(rep.best)})`);
+    if (variant.focus && rep.best.action.kind === 'BAN' && getRoleViabilityAssessment(rep.best.action.championId, variant.focus, []).tier === 'NON_VIABLE') bad(ctx, `con foco ${variant.focus}, el ban ${rep.best.action.championId} no es viable en ese rol`);
     const ids = new Set(all.map((o) => `${o.action.championId}|${o.action.role ?? ''}`));
     if (ids.size !== all.length) bad(ctx, 'alternativas duplicadas');
     for (const k of ['lane', 'composition', 'overall'] as const) if (!finite(rep.currentValue[k])) bad(ctx, `currentValue.${k} no finito`);
-    const rep2 = recommendDecision(d, roster, { preset: 'RAPIDO', competitiveMode: competitive } as any);
+    const rep2 = recommendDecision(d, roster, { preset: 'RAPIDO', competitiveMode: competitive, onlyRoles } as any);
     if (rep2.best?.action.championId !== rep.best.action.championId || rep2.best?.searchValue !== rep.best.searchValue) bad(ctx, 'no determinista');
   }
 }
-console.log(problems.length ? `${problems.length} problema(s):\n` + [...new Set(problems)].slice(0, 40).join('\n') : `Fuzz OK (${N} drafts × 2 modos)`);
+console.log(problems.length ? `${problems.length} problema(s):\n` + [...new Set(problems)].slice(0, 40).join('\n') : `Fuzz OK (${N} drafts × 4 variantes)`);
 process.exit(problems.length ? 1 : 0);

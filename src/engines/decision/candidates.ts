@@ -117,7 +117,9 @@ export function generateCandidates(
 
     // Foco rol propio (ban): el conjunto candidato se arma desde las amenazas reales a ese rol, no desde la tabla global.
     const focusRoles = opts.onlyRoles?.length ? opts.onlyRoles : undefined;
-    if (opts.competitiveMode && focusRoles && focusRoles.some(r => rolesR.includes(r))) {
+    // El foco de rol aplica en TODOS los modos (Competitivo y Asistente Guiado): si el usuario lo elige, los candidatos salen de ahí.
+    const focusActive = Boolean(focusRoles && focusRoles.some(r => rolesR.includes(r)));
+    if (focusActive && focusRoles) {
       const scored: { id: string; t: number }[] = [];
       for (const champ of ctx.roster) {
         if (taken.has(norm(champ.id))) continue;
@@ -141,9 +143,13 @@ export function generateCandidates(
       return best;
     };
     let list: Candidate[] = [...ids].map(id => {
-      const preScore = opts.competitiveMode
+      let preScore = opts.competitiveMode
         ? evaluateCompetitiveBanContext(ctx, draft, side, id, opts.onlyRoles).score + rivalBanBoost(id)
         : banSwing(ctx, draft, side, id, base).swing + rivalBanBoost(id);
+      if (!opts.competitiveMode && focusActive && focusRoles) {
+        const f = focusLaneThreat(ctx, draft, side, id, focusRoles);
+        preScore += f.viable ? Math.min(4, 0.75 + f.threat * 0.4) : -1.5;
+      }
       return {
         action: { kind: 'BAN', side, championId: id } as DecisionAction,
         pre: preScore,
@@ -183,6 +189,8 @@ export function generateCandidates(
   for (const sw of swapTargets) {
     if (!roles.includes(sw.targetRole)) roles.push(sw.targetRole);
   }
+  // Foco en un rol ya cubierto y sin reubicación posible: el foco no aplica; se consideran los roles abiertos en lugar de no recomendar nada.
+  if (!roles.length) roles.push(...allOpen);
   if (!roles.length) return [];
 
   const swapByTargetRole = new Map<Role, Role>(swapTargets.map(s => [s.targetRole, s.displacedRole]));
