@@ -34,6 +34,7 @@ function blendPhases(run: () => LaneValueAnalysis): LaneValueAnalysis {
   }
 }
 import { getAbilityEffectProfile } from './abilityEffectProfiles';
+import { ladderMatchupAdjustment } from './ladderMeta';
 
 export type Role = 'TOP' | 'JUNGLE' | 'MID' | 'ADC' | 'SUPPORT';
 
@@ -749,7 +750,15 @@ export function mapShiftToLaneValue(totalShift: number, saturationThreshold = 36
  * Completely contextual, zero power score.
  */
 export function evaluateSoloLaneValue(ally: LaneParticipant, opponent: LaneParticipant): LaneValueAnalysis {
-  return blendPhases(() => evaluateSoloLaneValueAt(ally, opponent));
+  const base = blendPhases(() => evaluateSoloLaneValueAt(ally, opponent));
+  // Evidencia empírica de ladder Master+ para este cruce exacto (si hay muestra).
+  const adj = ladderMatchupAdjustment(ally.role, ally.championId, opponent.championId);
+  if (!adj) return base;
+  const v = Math.round(Math.max(0, Math.min(100, base.laneValue + adj.delta)) * 100) / 100;
+  return {
+    ...base, laneValue: v, laneVerdict: verdictOf(v),
+    keyFactors: [...base.keyFactors, `Ladder Master+: ${(adj.winRate * 100).toFixed(0)}% de victorias en este cruce (${Math.round(adj.games)} partidas) → ${adj.delta > 0 ? '+' : ''}${adj.delta.toFixed(1)}`],
+  };
 }
 
 function evaluateSoloLaneValueAt(

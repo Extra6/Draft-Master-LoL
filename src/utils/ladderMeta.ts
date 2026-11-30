@@ -24,3 +24,16 @@ export function ladderRoleShare(id: string, role: string): { share: number; tota
   if (!c || c.n < LADDER_MIN_TOTAL) return null;
   return { share: (c.roles?.[role] ?? 0) / c.n, total: c.n };
 }
+
+/**
+ * Ajuste empírico (en puntos de laneValue) por el historial de la línea en ladder Master+.
+ * Tasa de victoria encogida hacia 50% (K=40), recién con ≥15 partidas ponderadas, tope ±4 puntos:
+ * la victoria de partida incluye el resto del equipo, así que pesa poco. Antisimétrico: (a,b) = −(b,a).
+ */
+export function ladderMatchupAdjustment(role: string, a: string, b: string): { delta: number; games: number; winRate: number } | null {
+  const e = data.lane?.[`${role}|${a}|${b}`];
+  if (!e || e[0] < 15) return null;
+  const shrunk = (e[1] + 20) / (e[0] + 40);
+  const delta = Math.max(-4, Math.min(4, (shrunk - 0.5) * 100 * 0.5));
+  return Math.abs(delta) < 0.25 ? null : { delta, games: e[0], winRate: e[1] / e[0] };
+}

@@ -45,3 +45,14 @@ assert.ok(slept >= 1, 'respeta 429');
 assert.ok(seenHeaders.every((h) => h === 'RGAPI-test'));
 await assert.rejects(collectLadder({ apiKey: 'x', region: 'LAS', maxPlayers: 1, matchesPerPlayer: 1, maxMatches: 1, days: 1, fetchImpl: (async () => new Response('{}', { status: 403 })) as any, sleep: async () => {}, cache: { has: () => false, get: () => undefined, put: () => {} } }), /rechaz/);
 console.log('✓ ladder: agregación, dedupe, remakes, 429, caché y clave en header');
+
+// ajuste de cruce: antisimétrico y acotado, con datos reales del repo
+const { ladderMatchupAdjustment } = await import('../src/utils/ladderMeta');
+const raw = (await import('../src/data/ladderMeta.json', { with: { type: 'json' } })).default as any;
+let checked = 0;
+for (const k of Object.keys(raw.lane)) {
+  const [role, a, b] = k.split('|');
+  const x = ladderMatchupAdjustment(role, a, b), y = ladderMatchupAdjustment(role, b, a);
+  if (x) { assert.ok(Math.abs(x.delta) <= 4); if (y) { assert.ok(Math.abs(x.delta + y.delta) < 0.01, `antisimetría ${k}`); checked++; } }
+}
+console.log(`✓ ladder: ajuste de cruce antisimétrico y acotado (${checked} pares)`);

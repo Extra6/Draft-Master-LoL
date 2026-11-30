@@ -17461,6 +17461,13 @@ function ladderRoleShare(id, role) {
   if (!c || c.n < LADDER_MIN_TOTAL) return null;
   return { share: (c.roles?.[role] ?? 0) / c.n, total: c.n };
 }
+function ladderMatchupAdjustment(role, a, b) {
+  const e = data.lane?.[`${role}|${a}|${b}`];
+  if (!e || e[0] < 15) return null;
+  const shrunk = (e[1] + 20) / (e[0] + 40);
+  const delta = Math.max(-4, Math.min(4, (shrunk - 0.5) * 100 * 0.5));
+  return Math.abs(delta) < 0.25 ? null : { delta, games: e[0], winRate: e[1] / e[0] };
+}
 
 // src/utils/abilityProfilesData.ts
 var ALL_173_ABILITY_PROFILES = {
@@ -24587,7 +24594,16 @@ function mapShiftToLaneValue(totalShift, saturationThreshold = 36) {
   return Math.max(0, Math.min(100, 50 + shift));
 }
 function evaluateSoloLaneValue(ally, opponent) {
-  return blendPhases(() => evaluateSoloLaneValueAt(ally, opponent));
+  const base = blendPhases(() => evaluateSoloLaneValueAt(ally, opponent));
+  const adj2 = ladderMatchupAdjustment(ally.role, ally.championId, opponent.championId);
+  if (!adj2) return base;
+  const v = Math.round(Math.max(0, Math.min(100, base.laneValue + adj2.delta)) * 100) / 100;
+  return {
+    ...base,
+    laneValue: v,
+    laneVerdict: verdictOf(v),
+    keyFactors: [...base.keyFactors, `Ladder Master+: ${(adj2.winRate * 100).toFixed(0)}% de victorias en este cruce (${Math.round(adj2.games)} partidas) \u2192 ${adj2.delta > 0 ? "+" : ""}${adj2.delta.toFixed(1)}`]
+  };
 }
 function evaluateSoloLaneValueAt(ally, opponent) {
   const allyProfile = getContextualLaneProfile(ally.championId, ally.role, activePhase);
