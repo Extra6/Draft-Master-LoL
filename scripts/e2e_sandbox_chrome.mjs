@@ -209,6 +209,21 @@ try {
   await shot('08_completo');
   step('13. Autocompletar completa el draft y muestra evaluación final', /Evaluación del Draft|VALOR GLOBAL/i.test(t));
 
+  // Escenario 13b (regresión): un segundo draft completo también debe mostrar resultados finales.
+  // Bug previo: un flag que nunca se reiniciaba dejaba sin evaluación a todo draft posterior al primero.
+  await click(`[...document.querySelectorAll('button')].filter(b=>b.closest('[role="dialog"], .fixed') && b.querySelector('svg') && !b.textContent.trim())[0]`);
+  await waitFor(`!/Evaluación del Draft/i.test(document.body.innerText)`, 4000);
+  await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
+  await sleep(300);
+  await click(`[...document.querySelectorAll('[data-testid="settings-draft-actions"] button')].find(b=>/Deshacer/i.test(b.textContent))`);
+  await sleep(500);
+  await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
+  await sleep(300);
+  await click(`[...document.querySelectorAll('[data-testid="settings-draft-actions"] button')].find(b=>/Autocompletar/i.test(b.textContent))`);
+  const second = await waitFor(`/Evaluación del Draft|VALOR GLOBAL/i.test(document.body.innerText)`, 20000);
+  await shot('08b_completo_segunda_vez');
+  step('13b. Un segundo draft completo (tras deshacer) vuelve a mostrar la evaluación final', second);
+
   // Escenario 14: Menú secundario discreto -> Team Prep (Draft Prep, Team, Roster, Pools, Match History, Stats, Calendar) -> volver al Sandbox
   await click(`[...document.querySelectorAll('button')].find(b=>/Ver Tablero/i.test(b.textContent))`);
   await sleep(250);

@@ -1741,21 +1741,29 @@ export default function App() {
     champions,
   ]);
 
-  // Automatic Final Analysis trigger
+  // Automatic Final Analysis trigger.
+  // Se dispara una vez por cada draft completo DISTINTO (huella de picks+bans), no una sola vez por sesión:
+  // antes un flag que nunca se reiniciaba dejaba sin resultados a todo draft posterior al primero.
+  const finalAnalysisKeyRef = React.useRef<string>("");
+  const draftFingerprint = (d: DraftState) =>
+    [...d.bluePicks, ...d.redPicks].map((p) => `${p.championId ?? "-"}:${p.role ?? ""}`).join("|") +
+    "#" + [...(d.blueBans || []), ...(d.redBans || [])].map((b: any) => (typeof b === "string" ? b : b?.championId ?? "-")).join(",");
   useEffect(() => {
-    if (
-      draft &&
-      draft.turnIndex === DRAFT_ORDER.length &&
-      !isAnalyzingComp &&
-      !isFinalAnalysis &&
-      !scenario
-    ) {
-      // If the draft is finished in tournament/builder mode, show the final analysis and learning summary
-      setIsFinalAnalysis(true);
-      handleAnalyzeComp();
-      handleFetchLearningSummary();
+    if (!draft) return;
+    if (draft.turnIndex < DRAFT_ORDER.length) {
+      // Draft reabierto (deshacer, nuevo draft, otro modo): se permite un nuevo análisis al completarse.
+      finalAnalysisKeyRef.current = "";
+      setIsFinalAnalysis(false);
+      return;
     }
-  }, [draft?.turnIndex, isAnalyzingComp, isFinalAnalysis, scenario]);
+    if (isAnalyzingComp || scenario) return;
+    const key = draftFingerprint(draft);
+    if (finalAnalysisKeyRef.current === key) return;
+    finalAnalysisKeyRef.current = key;
+    setIsFinalAnalysis(true);
+    handleAnalyzeComp();
+    handleFetchLearningSummary();
+  }, [draft, isAnalyzingComp, scenario]);
 
   const lastSimulatedTurn = React.useRef<number>(-1);
   const isAiThinkingRef = React.useRef(isAiThinking);
@@ -2751,7 +2759,11 @@ export default function App() {
     setIsAnalyzingComp(true);
     setShowCompPanel(true);
     try {
+      const startedKey = draftFingerprint(draft);
       const analysis = await analyzeComposition(draft, scenario);
+      // Si el draft cambió mientras se analizaba (deshacer/nuevo draft), el resultado viejo se descarta.
+      const live = draftRef.current;
+      if (live && draftFingerprint(live) !== startedKey) return;
       setCompositionAnalysis(analysis);
     } catch (err: any) {
       console.error("Comp analysis failed:", err);
