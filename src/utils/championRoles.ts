@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { ladderRoleShare } from './ladderMeta';
 import { Champion, ChampionRoleProfile, DraftSlot, Role, RoleViabilityAssessment, RoleViabilityTier, Side } from '../types';
 import { getChampionCapabilities } from './championCapabilities';
 import { getChampionLaneProfile } from './championLaneProfiles';
@@ -662,14 +663,19 @@ export function getRoleViabilityAssessment(
 ): RoleViabilityAssessment {
   const base = structuralRoleViability(champIdOrName, role, tags);
   if (getChampionRoleProfile(champIdOrName, tags).primaryRole === role) return base;
-  const share = proRoleShare(champIdOrName, role);
+  // Fuente de evidencia: pro (Oracle's Elixir) si hay muestra; si no, ladder Master+ (Riot Match-V5).
+  const proShare = proRoleShare(champIdOrName, role);
+  const proStrong = proShare !== null && (proChampion(champIdOrName)?.effectiveGames ?? 0) >= 30;
+  const lad = !proStrong ? ladderRoleShare(champIdOrName, role) : null;
+  const share = proStrong || (proShare !== null && !lad) ? proShare : lad ? lad.share : null;
   if (share === null) return base;
-  const note = (txt: string) => `${base.justification} Evidencia pro: ${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% de sus partidas profesionales en ${role} (${txt}).`;
+  const srcLabel = lad && !proStrong ? `${lad.total.toFixed(0)} partidas de ladder Master+` : 'partidas profesionales';
+  const note = (txt: string) => `${base.justification} Evidencia ${lad && !proStrong ? 'ladder' : 'pro'}: ${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% de sus ${srcLabel} en ${role} (${txt}).`;
   // Escalera de tiers: la evidencia pro pone un TECHO (poca cuota) o un PISO (cuota alta); se aplica en cascada.
   const LADDER: RoleViabilityTier[] = ['OFF_META_PLAYABLE', 'SITUATIONAL_FLEX', 'VIABLE_FLEX'];
   const idx = LADDER.indexOf(base.tier);
   if (idx < 0) return base; // NON_VIABLE / STRUCTURALLY_COSTLY / tiers de rol principal: no se tocan
-  const strong = (proChampion(champIdOrName)?.effectiveGames ?? 0) >= 30; // con muestra chica el techo no aplica
+  const strong = proStrong || Boolean(lad); // con muestra chica el techo no aplica
   const ceiling = !strong ? 2 : share < 0.02 ? 0 : share < 0.12 ? 1 : 2;
   const floor = share >= 0.15 ? 2 : 0;
   const target = Math.max(floor, Math.min(idx, ceiling));

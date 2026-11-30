@@ -16,3 +16,11 @@ export function ladderMatchup(role: string, a: string, b: string) {
   const e = data.lane?.[`${role}|${a}|${b}`]; if (!e || e[0] < 8) return null;
   return { games: e[0], winRate: e[1] / e[0] };
 }
+
+/** Cuota de un rol en las partidas de ladder del campeón; null si la muestra total es chica. */
+export const LADDER_MIN_TOTAL = 60;
+export function ladderRoleShare(id: string, role: string): { share: number; total: number } | null {
+  const c = data.champions?.[id];
+  if (!c || c.n < LADDER_MIN_TOTAL) return null;
+  return { share: (c.roles?.[role] ?? 0) / c.n, total: c.n };
+}
