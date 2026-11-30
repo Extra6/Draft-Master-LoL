@@ -229,7 +229,7 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
         pool: [
           {
             id: 'e1',
-            championId: 'Gragas',
+            championId: 'Volibear',
             primaryRole: 'TOP',
             plausibleRoles: ['TOP', 'JUNGLE', 'MID'],
             tier: 'SIGNATURE',
@@ -257,7 +257,7 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
         pool: [
           {
             id: 'e2',
-            championId: 'Gragas',
+            championId: 'Volibear',
             primaryRole: 'JUNGLE',
             plausibleRoles: ['TOP', 'JUNGLE', 'MID'],
             tier: 'COMFORT',
@@ -326,13 +326,13 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   const teamCtx = buildSandboxDecisionContext(ws, draft, Date.now(), { masteryAware: true })!;
   ok(Boolean(teamCtx && teamCtx.masteryAware && teamCtx.hasOwnData), 'buildSandboxDecisionContext activa masteryAware y detecta roster propio');
 
-  const gragasFlex = evaluateTeamFlexCoverage(draft, 'BLUE', 'Gragas', 'TOP', teamCtx, true)!;
+  const gragasFlex = evaluateTeamFlexCoverage(draft, 'BLUE', 'Volibear', 'TOP', teamCtx, true)!;
   ok(
     gragasFlex.coveredCount === 2 &&
       gragasFlex.rolesCovered.includes('TOP') &&
       gragasFlex.rolesCovered.includes('JUNGLE') &&
       gragasFlex.bonus > 0,
-    `Gragas recibe cobertura flex multi-rol de equipo (${gragasFlex.rolesCovered.join('/')}, bono ${gragasFlex.bonus})`,
+    `Volibear (flex real en pro TOP/JUNGLE) recibe cobertura flex multi-rol de equipo (${gragasFlex.rolesCovered.join('/')}, bono ${gragasFlex.bonus})`,
   );
 
   const maokaiSingle = evaluateTeamFlexCoverage(draft, 'BLUE', 'Maokai', 'JUNGLE', teamCtx, true)!;
@@ -342,12 +342,12 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   );
 
   // Confirm compareCandidates & buildTacticalView propagate teamFlex cleanly
-  const cmp = compareCandidates(draft, ['Gragas', 'Maokai'], undefined, {
+  const cmp = compareCandidates(draft, ['Volibear', 'Maokai'], undefined, {
     preset: 'RAPIDO',
     teamPrep: teamCtx,
     competitiveMode: true,
   });
-  const gragasOut = cmp.compared.find((c) => c.championName === 'Gragas');
+  const gragasOut = cmp.compared.find((c) => c.championName === 'Volibear');
   ok(
     Boolean(gragasOut && gragasOut.teamFlex && gragasOut.teamFlex.coveredCount >= 2 && gragasOut.teamFlex.bonus > 0 && gragasOut.teamFlex.appliedBonus >= 0),
     'compareCandidates informa la cobertura flex del candidato multi-rol (el bono solo se aplica si está cerca del mejor del rol)',
@@ -719,7 +719,6 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   };
   const scanRep = recommendDecision(fullScanDraft, undefined, {
     competitiveMode: true,
-    onlyRoles: ['JUNGLE'],
     forcedTurn: { side: 'BLUE', type: 'PICK' },
     overrides: { maxDepth: 2, evalBudget: 500, nodeBudget: 25000 },
   });

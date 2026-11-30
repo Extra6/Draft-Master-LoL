@@ -24059,17 +24059,25 @@ function getRoleViabilityAssessment(champIdOrName, role, tags) {
   if (getChampionRoleProfile(champIdOrName, tags).primaryRole === role) return base;
   const share = proRoleShare(champIdOrName, role);
   if (share === null) return base;
-  const note = (txt) => `${base.justification} Evidencia pro: ${Math.round(share * 100)}% de sus partidas profesionales en ${role} (${txt}).`;
-  if (base.tier === "VIABLE_FLEX" && share < 0.12) {
-    return { ...base, tier: "SITUATIONAL_FLEX", label: "Flex situacional", flexScore: Math.min(base.flexScore, 55), isFlexAmbiguityRelevant: false, justification: note("cuota baja: se degrada a situacional") };
-  }
-  if (base.tier === "SITUATIONAL_FLEX" && share < 0.02) {
-    return { ...base, tier: "OFF_META_PLAYABLE", label: "Off-meta jugable", flexScore: Math.min(base.flexScore, 35), isFlexAmbiguityRelevant: false, justification: note("pr\xE1cticamente no se juega: se degrada a off-meta") };
-  }
-  if (base.tier === "SITUATIONAL_FLEX" && share >= 0.15) {
-    return { ...base, tier: "VIABLE_FLEX", label: "Flex viable", flexScore: Math.max(base.flexScore, 70), isFlexAmbiguityRelevant: true, justification: note("cuota alta: se eleva a flex viable") };
-  }
-  return base;
+  const note = (txt) => `${base.justification} Evidencia pro: ${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% de sus partidas profesionales en ${role} (${txt}).`;
+  const LADDER = ["OFF_META_PLAYABLE", "SITUATIONAL_FLEX", "VIABLE_FLEX"];
+  const idx = LADDER.indexOf(base.tier);
+  if (idx < 0) return base;
+  const strong = (proChampion(champIdOrName)?.effectiveGames ?? 0) >= 30;
+  const ceiling = !strong ? 2 : share < 0.02 ? 0 : share < 0.12 ? 1 : 2;
+  const floor = share >= 0.15 ? 2 : 0;
+  const target = Math.max(floor, Math.min(idx, ceiling));
+  if (target === idx) return base;
+  const tier = LADDER[target];
+  const label = tier === "VIABLE_FLEX" ? "Flex viable" : tier === "SITUATIONAL_FLEX" ? "Flex situacional" : "Off-meta jugable";
+  return {
+    ...base,
+    tier,
+    label,
+    flexScore: tier === "VIABLE_FLEX" ? Math.max(base.flexScore, 70) : tier === "SITUATIONAL_FLEX" ? Math.min(base.flexScore, 55) : Math.min(base.flexScore, 35),
+    isFlexAmbiguityRelevant: tier === "VIABLE_FLEX",
+    justification: note(target > idx ? "cuota alta: se eleva" : tier === "OFF_META_PLAYABLE" ? "pr\xE1cticamente no se juega ah\xED: off-meta" : "cuota baja: situacional")
+  };
 }
 
 // src/utils/contextualLaneProfile.ts

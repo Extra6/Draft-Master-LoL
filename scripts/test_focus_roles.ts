@@ -7,6 +7,9 @@ import { DraftState, Role } from '../src/types';
 import { recommendDecision } from '../src/engines/decision';
 import { getRoleViabilityAssessment } from '../src/utils/championRoles';
 import { openRolesOf } from '../src/engines/decision/draftModel';
+import { proChampion, proRoles } from '../src/utils/proMeta';
+import { getChampionRoleProfile } from '../src/utils/championRoles';
+import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
 
 let failed = 0;
 const ok = (c: boolean, m: string) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) failed++; };
@@ -22,6 +25,33 @@ const partial = (): DraftState => {
   d.turnIndex = 12; // primer ban de la segunda fase
   return d;
 };
+
+// Coherencia con los datos pro: un campeón que los profesionales (muestra fuerte) casi nunca juegan en un rol no puede ser viable ahí
+// (caso real: Varus MID y Karma MID, con 0.4% y 0.8% de partidas pro, aparecían como bans de foco MID).
+{
+  let checked = 0, violations: string[] = [];
+  for (const c of OFFICIAL_173_CHAMPIONS) {
+    const pc = proChampion(c.id);
+    if (!pc || pc.effectiveGames < 30) continue;
+    const prim = getChampionRoleProfile(c.id, c.tags).primaryRole;
+    for (const role of ROLES) {
+      if (role === prim) continue;
+      const share = pc.roleShare[role] ?? 0;
+      if (share >= 0.02) continue;
+      checked++;
+      const tier = getRoleViabilityAssessment(c.id, role, c.tags).tier;
+      if (tier === 'VIABLE_FLEX' || tier === 'SITUATIONAL_FLEX') violations.push(`${c.id} ${role} (${(share * 100).toFixed(1)}% pro) = ${tier}`);
+    }
+  }
+  ok(violations.length === 0, `Ningún campeón con <2% de partidas pro en un rol (muestra fuerte) es flex en ese rol (${checked} casos)${violations.length ? ': ' + violations.slice(0, 8).join('; ') : ''}`);
+  ok(getRoleViabilityAssessment('Varus', 'MID', []).tier === 'OFF_META_PLAYABLE' && getRoleViabilityAssessment('Karma', 'MID', []).tier === 'OFF_META_PLAYABLE', 'Varus MID y Karma MID quedan fuera de lo viable');
+  for (const competitive of [true, false]) {
+    const rep = recommendDecision(empty(), undefined, { preset: 'RAPIDO', competitiveMode: competitive, onlyRoles: ['MID'] } as any);
+    const names = [rep.best, ...rep.alternatives].filter(Boolean).map((o) => o!.action.championId);
+    const wrong = names.filter((id) => { const r = proRoles(id, 0); const sh = r?.find((x) => x.role === 'MID')?.share; return sh !== undefined && sh < 0.02; });
+    ok(wrong.length === 0, `[${competitive ? 'competitivo' : 'guiado'}] foco MID no recomienda bans que no se juegan en MID: ${wrong.join(',') || 'ok'} (${names.join(',')})`);
+  }
+}
 
 for (const [label, board] of [['tablero vacío', empty], ['tablero parcial', partial]] as const) {
   for (const competitive of [true, false]) {
