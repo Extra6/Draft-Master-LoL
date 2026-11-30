@@ -63,6 +63,7 @@ import {
   urgentNeedsOf,
 } from './evaluator';
 import { getChampionRoleProfile, getRoleViabilityAssessment } from '../../utils/championRoles';
+import { ladderPriority } from '../../utils/ladderMeta';
 import { proChampion, proLaneMatchup, proPriority, PRO_SOURCE } from '../../utils/proMeta';
 import { banSwing, generateCandidates } from './candidates';
 import { executionRiskPenalty } from './executionRisk';
@@ -1137,7 +1138,7 @@ function buildOutcomes(
     const boardHasNoPicks = filledPicks(draft, 'BLUE').length === 0 && filledPicks(draft, 'RED').length === 0;
     if (!competitiveMode || boardHasNoPicks) {
       for (const o of outs) {
-        const pr = proPriority(o.action.championId);
+        const pr = proPriority(o.action.championId) ?? ladderPriority(o.action.championId);
         if (pr !== null && !o.prunedEarly) {
           const bonus = Math.round(0.15 * (pr / 100) * 100) / 100;
           o.searchValue = Math.round((o.searchValue + bonus) * 100) / 100;

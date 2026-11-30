@@ -34,7 +34,7 @@ function blendPhases(run: () => LaneValueAnalysis): LaneValueAnalysis {
   }
 }
 import { getAbilityEffectProfile } from './abilityEffectProfiles';
-import { ladderMatchupAdjustment } from './ladderMeta';
+import { ladderMatchupAdjustment, ladderBotDuo } from './ladderMeta';
 
 export type Role = 'TOP' | 'JUNGLE' | 'MID' | 'ADC' | 'SUPPORT';
 
@@ -1133,7 +1133,17 @@ export function evaluateDuoLaneValue(
   oppAdc: LaneParticipant,
   oppSupp: LaneParticipant
 ): LaneValueAnalysis {
-  return blendPhases(() => evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp));
+  const base = blendPhases(() => evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp));
+  // Evidencia de ladder Master+: rendimiento de cada dúo (simétrico: solo si ambos tienen muestra), tope ±3.
+  const x = ladderBotDuo(allyAdc.championId, allySupp.championId), y = ladderBotDuo(oppAdc.championId, oppSupp.championId);
+  if (!x || !y) return base;
+  const delta = Math.max(-3, Math.min(3, (x.edge - y.edge) * 100 * 0.6));
+  if (Math.abs(delta) < 0.25) return base;
+  const v = Math.round(Math.max(0, Math.min(100, base.laneValue + delta)) * 100) / 100;
+  return {
+    ...base, laneValue: v, laneVerdict: verdictOf(v),
+    keyFactors: [...base.keyFactors, `Ladder Master+: dúo propio ${(x.winRate * 100).toFixed(0)}% vs rival ${(y.winRate * 100).toFixed(0)}% de victorias → ${delta > 0 ? '+' : ''}${delta.toFixed(1)}`],
+  };
 }
 
 function evaluateDuoLaneValueAt(

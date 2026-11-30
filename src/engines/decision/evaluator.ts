@@ -19,6 +19,7 @@
  * No hay estadísticas inventadas: solo se combinan perfiles ya presentes en el repo.
  */
 
+import { ladderPriority, ladderJungleMid, ladderTopJungle, ladderJungleSupport } from '../../utils/ladderMeta';
 import { proBotDuo, proChampion, proFirstRotationBaseline, proJungleMid, proJungleSupport, proLaneMatchup, proPriority, proRoleShare, proSupportGivenAdc, proTopJungle } from '../../utils/proMeta';
 import { Champion, DraftState, DRAFT_ORDER, Role, Side } from '../../types';
 import { computeOverallValue } from '../../types/draftEvidence';
@@ -356,7 +357,13 @@ function proCompositionShift(ally: TeamCompositionParticipant[], enemy: TeamComp
     const m = at(ally, 'MID'), t = at(ally, 'TOP'), s = at(ally, 'SUPPORT');
     for (const ev of [m ? proJungleMid(j, m) : null, t ? proTopJungle(t, j) : null, s ? proJungleSupport(j, s) : null]) if (ev) pairEdges.push(ev.edge);
   }
-  const pairShift = pairEdges.reduce((a, b) => a + b, 0) * 15;
+  // Ladder Master+ (misma lógica, peso menor: más muestra pero menos coordinación que en pro)
+  const ladderEdges: number[] = [];
+  if (j) {
+    const m = at(ally, 'MID'), t = at(ally, 'TOP'), s = at(ally, 'SUPPORT');
+    for (const ev of [m ? ladderJungleMid(j, m) : null, t ? ladderTopJungle(t, j) : null, s ? ladderJungleSupport(j, s) : null]) if (ev) ladderEdges.push(ev.edge);
+  }
+  const pairShift = pairEdges.reduce((a, b) => a + b, 0) * 15 + ladderEdges.reduce((a, b) => a + b, 0) * 8;
   const meanEdge = (team: TeamCompositionParticipant[]) => {
     const xs = team.filter(p => p.roleConfirmed !== false).map(p => proChampion(p.championId)).filter(c => c && c.effectiveGames >= 20).map(c => c!.winRate - 0.5);
     return xs.length >= 2 ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
@@ -556,7 +563,9 @@ function staticScore(id: string, role: Role, tags: string[]): number | null {
 /** Orden de prioridad para desempatar bans/candidatos: presencia competitiva real si hay muestra; si no, criterio estructural atenuado. */
 export function orderingPriority(champId: string): number {
   const p = proPriority(champId);
-  return p !== null ? 50 + p / 2 : structuralPriority(champId) / 2;
+  if (p !== null) return 50 + p / 2;
+  const l = ladderPriority(champId); // sin muestra pro: presencia en ladder Master+ (escala algo menor)
+  return l !== null ? 25 + l / 2 : structuralPriority(champId) / 2;
 }
 
 const structuralPriorityCache = new Map<string, number>();

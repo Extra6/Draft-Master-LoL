@@ -1,0 +1,41 @@
+# Actualiza src/data/ladderMeta.json cada semana con partidas Master+ recientes (Riot API).
+# Requisito: secreto del repositorio RIOT_API_KEY (Settings → Secrets and variables → Actions).
+# Una clave de producción es necesaria: la de desarrollo vence en 24 h.
+name: Actualizar datos de ladder
+on:
+  schedule:
+    - cron: '0 6 * * 1' # lunes 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      regions: { description: 'Regiones separadas por coma', default: 'LAS,LAN,BR,NA,EUW,KR' }
+      days: { description: 'Días hacia atrás', default: '30' }
+permissions:
+  contents: write
+concurrency: refresh-ladder
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Caché de partidas (reanuda y evita repetir descargas)
+        uses: actions/cache@v4
+        with:
+          path: .cache/ladder
+          key: ladder-${{ github.run_id }}
+          restore-keys: ladder-
+      - name: Generar ladderMeta.json
+        env:
+          RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
+        run: npm run build:ladder -- --region "${{ github.event.inputs.regions || 'LAS,LAN,BR,NA,EUW,KR' }}" --days "${{ github.event.inputs.days || '30' }}" --players 200 --per-player 30 --max-matches 4000
+      - name: Validar que el archivo es utilizable
+        run: npx tsx scripts/check_ladder.ts && npx tsx scripts/test_ladder.ts
+      - name: Commit si hay cambios
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/data/ladderMeta.json
+          git diff --cached --quiet && echo "Sin cambios" || (git commit -m "Datos de ladder: actualización semanal automática" && git pull --rebase && git push)

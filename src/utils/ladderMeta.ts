@@ -1,7 +1,7 @@
 /** Acceso a evidencia de ladder alto elo (src/data/ladderMeta.json). Vacío/ausente = sin evidencia. */
 import raw from '../data/ladderMeta.json';
 
-interface LadderData { meta: { games: number }; champions: Record<string, { n: number; w: number; roles: Record<string, number>; roleWins: Record<string, number>; edge10: Record<string, number> }>; lane: Record<string, [number, number]> }
+interface LadderData { meta: { games: number }; champions: Record<string, { n: number; w: number; roles: Record<string, number>; roleWins: Record<string, number>; edge10: Record<string, number> }>; lane: Record<string, [number, number]>; pairs?: Record<string, [number, number]>; presence?: Record<string, [number, number]> }
 const EMPTY: LadderData = { meta: { games: 0 }, champions: {}, lane: {} };
 /** DM_DISABLE_LADDER=1 apaga toda la evidencia de ladder (sirve para medir el motor sin fuga de datos en backtests). */
 const data: LadderData = typeof process !== 'undefined' && process.env?.DM_DISABLE_LADDER === '1' ? EMPTY : (raw as unknown as LadderData);
@@ -39,3 +39,29 @@ export function ladderMatchupAdjustment(role: string, a: string, b: string): { d
   const delta = Math.max(-4, Math.min(4, (shrunk - 0.5) * 100 * 0.5));
   return Math.abs(delta) < 0.25 ? null : { delta, games: e[0], winRate: e[1] / e[0] };
 }
+
+const K_PAIR = 40;
+export interface LadderEdge { n: number; winRate: number; edge: number }
+function pairEdge(key: string, min = 20): LadderEdge | null {
+  const e = data.pairs?.[key];
+  if (!e || e[0] < min) return null;
+  const wr = (e[1] + 0.5 * K_PAIR) / (e[0] + K_PAIR);
+  return { n: e[0], winRate: wr, edge: wr - 0.5 };
+}
+/** Victorias del dúo ADC+Support en ladder (contraídas hacia 50%). Null sin muestra. */
+export const ladderBotDuo = (adc: string, sup: string) => pairEdge(`ADC+SUPPORT|${adc}|${sup}`);
+export const ladderJungleMid = (jng: string, mid: string) => pairEdge(`JUNGLE+MID|${jng}|${mid}`);
+export const ladderTopJungle = (top: string, jng: string) => pairEdge(`TOP+JUNGLE|${top}|${jng}`);
+export const ladderJungleSupport = (jng: string, sup: string) => pairEdge(`JUNGLE+SUPPORT|${jng}|${sup}`);
+
+let maxPresence = 0;
+/** Prioridad 0-100 por presencia en ladder (pick+ban) respecto del campeón más disputado. NO es winrate. */
+export function ladderPriority(id: string): number | null {
+  const pr = data.presence;
+  const e = pr?.[id];
+  if (!pr || !e || e[0] + e[1] < 40) return null;
+  if (!maxPresence) for (const k of Object.keys(pr)) maxPresence = Math.max(maxPresence, pr[k][0] + pr[k][1]);
+  return Math.round((1000 * (e[0] + e[1])) / maxPresence) / 10;
+}
+/** Parches presentes en los datos (para mostrar en la UI qué tan actual es la evidencia). */
+export const ladderPatches = (): Record<string, number> => ((data.meta as any)?.patches ?? {}) as Record<string, number>;

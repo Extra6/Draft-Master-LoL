@@ -14,9 +14,10 @@ export interface LadderParticipant {
   championName?: string; championId?: number; teamPosition?: string; teamId?: number; win?: boolean;
   challenges?: Record<string, number | undefined>;
 }
+export interface LadderTeam { teamId?: number; bans?: { championId?: number; pickTurn?: number }[] }
 export interface LadderMatch {
   metadata?: { matchId?: string };
-  info?: { queueId?: number; gameDuration?: number; gameEndTimestamp?: number; gameCreation?: number; gameEndedInEarlySurrender?: boolean; participants?: LadderParticipant[] };
+  info?: { gameVersion?: string; teams?: LadderTeam[]; queueId?: number; gameDuration?: number; gameEndTimestamp?: number; gameCreation?: number; gameEndedInEarlySurrender?: boolean; participants?: LadderParticipant[] };
 }
 
 export interface LadderAcc {
@@ -27,20 +28,31 @@ export interface LadderAcc {
   games: number;
   gamesEff: number;
   minEnd: number; maxEnd: number;
+  /** `${rolA}+${rolB}|${champA}|${champB}` (mismo equipo) → [n_eff, wins_eff] */
+  pairs: Map<string, [number, number]>;
+  /** campeón → [apariciones como pick (ponderadas), apariciones como ban (ponderadas)] */
+  presence: Map<string, [number, number]>;
+  patches: Map<string, number>;
   matchIds: Set<string>;
 }
-export const newLadderAcc = (): LadderAcc => ({ champRole: new Map(), lane: new Map(), games: 0, gamesEff: 0, minEnd: Infinity, maxEnd: 0, matchIds: new Set() });
+export const newLadderAcc = (): LadderAcc => ({ champRole: new Map(), lane: new Map(), games: 0, gamesEff: 0, minEnd: Infinity, maxEnd: 0, pairs: new Map(), presence: new Map(), patches: new Map(), matchIds: new Set() });
 
 /** Normaliza el nombre de campeón de Riot al id de Draftmaster usando un resolvedor inyectado. */
 export type ChampResolver = (p: LadderParticipant) => string | null;
 
-export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number): boolean {
+export const PAIR_ROLES: [Role, Role][] = [['ADC', 'SUPPORT'], ['JUNGLE', 'MID'], ['TOP', 'JUNGLE'], ['JUNGLE', 'SUPPORT']];
+/** Versión de parche "16.23" a partir de gameVersion "16.23.123.4567". */
+export const patchOf = (v?: string) => (v && /^\d+\.\d+/.test(v) ? v.split('.').slice(0, 2).join('.') : null);
+
+export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number, opts: { patches?: string[] } = {}): boolean {
   const info = m.info; const id = m.metadata?.matchId;
   if (!info || !id || acc.matchIds.has(id)) return false;
   if (info.queueId !== undefined && info.queueId !== 420) return false; // solo SoloQ
   if ((info.gameDuration ?? 0) < 900 || info.gameEndedInEarlySurrender) return false; // remakes
   const parts = info.participants;
   if (!parts || parts.length !== 10) return false;
+  const patch = patchOf(info.gameVersion);
+  if (opts.patches?.length && (!patch || !opts.patches.includes(patch))) return false;
   const endMs = info.gameEndTimestamp ?? info.gameCreation ?? 0;
   const ageDays = endMs ? Math.max(0, (refMs - endMs) / 86_400_000) : 0;
   const wt = Math.pow(0.5, ageDays / LADDER_HALF_LIFE_DAYS);
@@ -55,6 +67,18 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
   }
   acc.matchIds.add(id);
   acc.games++; acc.gamesEff += wt;
+  if (patch) acc.patches.set(patch, (acc.patches.get(patch) ?? 0) + 1);
+  for (const t of info.teams ?? []) for (const b of t.bans ?? []) {
+    const bid = b.championId && b.championId > 0 ? resolve({ championId: b.championId }) : null;
+    if (bid) { const e = acc.presence.get(bid) ?? [0, 0]; e[1] += wt; acc.presence.set(bid, e); }
+  }
+  for (const [ra, rb] of PAIR_ROLES) for (const team of [100, 200]) {
+    const a = byTeamRole.get(`${team}|${ra}`), b = byTeamRole.get(`${team}|${rb}`);
+    if (!a || !b) continue;
+    const k = `${ra}+${rb}|${a.champ}|${b.champ}`;
+    const e = acc.pairs.get(k) ?? [0, 0];
+    e[0] += wt; e[1] += (a.win ? 1 : 0) * wt; acc.pairs.set(k, e);
+  }
   if (endMs) { acc.minEnd = Math.min(acc.minEnd, endMs); acc.maxEnd = Math.max(acc.maxEnd, endMs); }
   for (const r of resolved) {
     const k = `${r.champ}|${r.role}`;
@@ -63,6 +87,7 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
     const adv = r.p.challenges?.earlyLaningPhaseGoldExpAdvantage;
     if (typeof adv === 'number' && Number.isFinite(adv)) { e[2] += adv * wt; e[3] += wt; }
     acc.champRole.set(k, e);
+    { const pe = acc.presence.get(r.champ) ?? [0, 0]; pe[0] += wt; acc.presence.set(r.champ, pe); }
     const opp = [...byTeamRole.entries()].find(([key]) => key.endsWith(`|${r.role}`) && !key.startsWith(`${r.team}|`))?.[1];
     if (opp) {
       const lk = `${r.role}|${r.champ}|${opp.champ}`;
@@ -85,13 +110,34 @@ export function compactLadder(acc: LadderAcc, meta: { region: string; tier: stri
   }
   const lane: Record<string, [number, number]> = {};
   for (const [k, [n, w]] of [...acc.lane.entries()].sort((a, b) => a[0].localeCompare(b[0]))) if (n >= 3) lane[k] = [r4(n), r4(w)];
+  const pairs: Record<string, [number, number]> = {};
+  for (const [k, [n, w]] of [...acc.pairs.entries()].sort((a, b) => a[0].localeCompare(b[0]))) if (n >= 3) pairs[k] = [r4(n), r4(w)];
+  const presence: Record<string, [number, number]> = {};
+  for (const [k, [pk, bn]] of [...acc.presence.entries()].sort((a, b) => a[0].localeCompare(b[0]))) presence[k] = [r4(pk), r4(bn)];
   return {
     meta: {
+      patches: Object.fromEntries([...acc.patches.entries()].sort()),
       source: 'Riot API Match-V5 · SoloQ alto elo (Master+)', region: meta.region, tier: meta.tier,
       games: acc.games, weightedGames: r4(acc.gamesEff), refDate: meta.refDate, halfLifeDays: LADDER_HALF_LIFE_DAYS,
       dateRange: acc.games ? [new Date(acc.minEnd).toISOString().slice(0, 10), new Date(acc.maxEnd).toISOString().slice(0, 10)] : [null, null],
       note: 'Agregados por campeón+rol ponderados por recencia (vida media 21 días). Sin datos individuales de jugadores.',
     },
-    champions, lane,
+    champions, lane, pairs, presence,
   };
+}
+
+/** Draft completo compacto (para el modo práctica): [azul TOP..SUP, rojo TOP..SUP, ganó azul], con fecha. */
+export interface CompactDraft { b: string[]; r: string[]; w: 'B' | 'R'; t: number }
+const ROLE_ORDER: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
+export function toCompactDraft(m: LadderMatch, resolve: ChampResolver): CompactDraft | null {
+  const info = m.info; const parts = info?.participants;
+  if (!info || !parts || parts.length !== 10 || info.queueId !== 420 || (info.gameDuration ?? 0) < 900 || info.gameEndedInEarlySurrender) return null;
+  const side = (team: number) => ROLE_ORDER.map((role) => {
+    const p = parts.find((x) => x.teamId === team && POS[(x.teamPosition || '').toUpperCase()] === role);
+    return p ? resolve(p) : null;
+  });
+  const b = side(100), r = side(200);
+  if ([...b, ...r].some((x) => !x)) return null;
+  const blueWon = parts.some((x) => x.teamId === 100 && x.win);
+  return { b: b as string[], r: r as string[], w: blueWon ? 'B' : 'R', t: info.gameEndTimestamp ?? info.gameCreation ?? 0 };
 }

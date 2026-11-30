@@ -18,9 +18,15 @@ const remake = mk('A_2', names); remake.info!.gameDuration = 300;
 assert.equal(addMatch(acc, remake, res, Date.now()), false, 'remake');
 const bad = mk('A_3', names); bad.info!.participants![0].teamPosition = '';
 assert.equal(addMatch(acc, bad, res, Date.now()), false, 'sin posición');
+const withBans = mk('A_9', names); withBans.info!.gameVersion = '16.23.100.1'; (withBans.info as any).teams = [{ teamId: 100, bans: [{ championId: 266 }] }, { teamId: 200, bans: [{ championId: -1 }] }];
+assert.equal(addMatch(acc, withBans, (p: any) => (p.championName ?? (p.championId === 266 ? 'Aatrox' : null)), Date.now()), true);
+assert.equal(acc.patches.get('16.23'), 1);
+assert.ok(acc.presence.get('Aatrox')![1] > 0, 'ban contado');
+assert.ok((acc.pairs.get('ADC+SUPPORT|Jinx|Lulu') ?? [0])[0] > 0, 'par ADC+SUPPORT');
+assert.equal(addMatch(newLadderAcc(), mk('A_10', names), res, Date.now(), { patches: ['16.23'] }), false, 'filtro de parche');
 const out = compactLadder(acc, { region: 'LAS', tier: 'Master+', refDate: '2026-11-29' });
-assert.equal(out.meta.games, 1);
-assert.equal(out.champions.Aatrox.roles.TOP, 1);
+assert.equal(out.meta.games, 2);
+assert.equal(out.champions.Aatrox.roles.TOP, 2);
 assert.equal(out.champions.Gwen.roleWins.TOP, 0);
 
 // recolector con fetch simulado (nunca red real)

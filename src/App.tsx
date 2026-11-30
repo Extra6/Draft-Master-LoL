@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { decodeDraft, shareUrl, draftSummaryText, renderDraftPng } from "./utils/draftShare";
 import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -37,6 +38,9 @@ import {
   Lock,
   Cloud,
   User,
+  Link2,
+  Target,
+  Download,
 } from "lucide-react";
 import {
   Champion,
@@ -74,6 +78,8 @@ import {
   generateScenario,
   handleDebate,
   analyzeComposition,
+  analyzeCompositionLocal,
+  learningSummaryLocal,
   simulateAiTurn as simulateAiTurnService,
   generateDraftLearningSummary,
   isAutonomousOfflineMode,
@@ -118,6 +124,7 @@ import { calculateDeterministicBlindPickLaneValue } from "./utils/draftEvidenceB
 import { getChampionCapabilities } from "./utils/championCapabilities";
 
 const CodexModal = lazy(() => import("./components/CodexModal"));
+const PracticeChallengeModal = lazy(() => import("./components/PracticeChallengeModal"));
 const DraftLearningSummaryModal = lazy(() => import("./components/DraftLearningSummaryModal"));
 const TacticalProgressModal = lazy(() =>
   import("./components/TacticalProgressModal").then((m) => ({ default: m.TacticalProgressModal }))
@@ -277,6 +284,8 @@ export default function App() {
   const [isAnalyzingComp, setIsAnalyzingComp] = useState(false);
   const [showCompPanel, setShowCompPanel] = useState(false);
   const [isFinalAnalysis, setIsFinalAnalysis] = useState(false);
+  const [showPractice, setShowPractice] = useState(false);
+  const [shareNote, setShareNote] = useState<string | null>(null);
 
   // Debate State
   const [debateText, setDebateText] = useState("");
@@ -1741,6 +1750,27 @@ export default function App() {
     champions,
   ]);
 
+  // Enlace compartido (#d=...): carga el draft en edición libre una sola vez, cuando ya hay campeones.
+  const sharedHashApplied = React.useRef(false);
+  useEffect(() => {
+    if (sharedHashApplied.current || !champions.length) return;
+    const m = /^#d=([A-Za-z0-9_-]+)$/.exec(window.location.hash || "");
+    if (!m) { sharedHashApplied.current = true; return; }
+    sharedHashApplied.current = true;
+    const loaded = decodeDraft(m[1], new Set(champions.map((c) => c.id.toLowerCase())));
+    if (!loaded) return;
+    setIsCompetitiveMode(false);
+    setIsBuilderMode(true);
+    setScenario(null);
+    setEvaluation(null);
+    setCompositionAnalysis(null);
+    setShowCompPanel(false);
+    _rawSetDraft(loaded);
+    setShowLobby(false);
+    setActiveSection("SANDBOX");
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+  }, [champions.length]);
+
   // Automatic Final Analysis trigger.
   // Se dispara una vez por cada draft completo DISTINTO (huella de picks+bans), no una sola vez por sesión:
   // antes un flag que nunca se reiniciaba dejaba sin resultados a todo draft posterior al primero.
@@ -2714,6 +2744,7 @@ export default function App() {
     setShowLearningModal(true);
     try {
       const logs = userDecisionLogsRef.current.length > 0 ? userDecisionLogsRef.current : userDecisionLogs;
+      try { setLearningSummary(learningSummaryLocal(logs, draft, champions)); } catch { /* espera a la IA */ }
       const summary = await generateDraftLearningSummary(
         logs,
         draft,
@@ -2760,6 +2791,8 @@ export default function App() {
     setShowCompPanel(true);
     try {
       const startedKey = draftFingerprint(draft);
+      // Primero lo local (instantáneo, sin red); la IA, si responde, lo mejora después.
+      try { setCompositionAnalysis(analyzeCompositionLocal(draft)); } catch { /* sigue esperando a la IA */ }
       const analysis = await analyzeComposition(draft, scenario);
       // Si el draft cambió mientras se analizaba (deshacer/nuevo draft), el resultado viejo se descarta.
       const live = draftRef.current;
@@ -4159,7 +4192,7 @@ export default function App() {
                         </button>
                       </div>
 
-                      {isAnalyzingComp ? (
+                      {isAnalyzingComp && !compositionAnalysis ? (
                         <div className="py-20 flex flex-col items-center gap-4">
                           <div className="w-12 h-12 border-2 border-lo-gold border-t-transparent rounded-full animate-spin" />
                           <span className="text-[10px] font-bold uppercase tracking-widest text-lo-gold/60 animate-pulse">
@@ -4168,6 +4201,11 @@ export default function App() {
                         </div>
                       ) : compositionAnalysis ? (
                         <div className="space-y-8">
+                          {isAnalyzingComp && (
+                            <div className="text-[10px] font-bold uppercase tracking-widest text-lo-gold/60 animate-pulse">
+                              Análisis local listo · mejorando con IA…
+                            </div>
+                          )}
                           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                             <CompSummaryCard
                               team="Azul"
@@ -5747,6 +5785,7 @@ export default function App() {
                 <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10" data-testid="settings-draft-actions">
                   <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
                     <Sword className="w-3.5 h-3.5" /> Acciones del draft
+                    {shareNote && <span className="ml-auto normal-case tracking-normal text-lo-beige/80">{shareNote}</span>}
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
@@ -5781,6 +5820,47 @@ export default function App() {
                         <Shuffle className="w-4 h-4" /> Autocompletar espacios vacíos
                       </button>
                     )}
+                    <button
+                      type="button"
+                      data-testid="open-practice"
+                      onClick={() => { setShowConfig(false); setShowPractice(true); }}
+                      className="settings-action"
+                    >
+                      <Target className="w-4 h-4" /> Modo práctica (drafts reales)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!draft}
+                      data-testid="share-draft-link"
+                      onClick={async () => {
+                        if (!draft) return;
+                        const nm = (id: string) => champions.find((c) => c.id === id)?.name ?? id;
+                        const url = shareUrl(draft);
+                        try { await navigator.clipboard.writeText(`${draftSummaryText(draft, nm)}\n${url}`); setShareNote("Enlace y resumen copiados"); }
+                        catch { setShareNote("No se pudo copiar: " + url); }
+                        setTimeout(() => setShareNote(null), 3500);
+                      }}
+                      className="settings-action disabled:opacity-30 disabled:pointer-events-none"
+                    >
+                      <Link2 className="w-4 h-4" /> Copiar enlace y resumen
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!draft}
+                      data-testid="share-draft-png"
+                      onClick={async () => {
+                        if (!draft) return;
+                        const nm = (id: string) => champions.find((c) => c.id === id)?.name ?? id;
+                        const blob = await renderDraftPng(draft, nm);
+                        if (!blob) return;
+                        const a = document.createElement("a");
+                        a.href = URL.createObjectURL(blob); a.download = "draft.png"; a.click();
+                        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+                      }}
+                      className="settings-action disabled:opacity-30 disabled:pointer-events-none"
+                    >
+                      <Download className="w-4 h-4" /> Descargar imagen del draft
+                    </button>
                     <button
                       type="button"
                       onClick={() => { setShowConfig(false); handleAnalyzeComp(); }}
@@ -6099,11 +6179,17 @@ export default function App() {
           )}
         </AnimatePresence>
 
+        {showPractice && (
+          <Suspense fallback={null}>
+            <PracticeChallengeModal isOpen={showPractice} onClose={() => setShowPractice(false)} champions={champions} />
+          </Suspense>
+        )}
+
         {/* Post-Draft Learning Summary Modal */}
         {showLearningModal && (
           <DraftLearningSummaryModal
             isOpen={showLearningModal}
-            isLoading={isGeneratingSummary}
+            isLoading={isGeneratingSummary && !learningSummary}
             summary={learningSummary}
             history={userDecisionLogs}
             onClose={() => setShowLearningModal(false)}

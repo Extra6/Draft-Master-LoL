@@ -224,6 +224,22 @@ try {
   await shot('08b_completo_segunda_vez');
   step('13b. Un segundo draft completo (tras deshacer) vuelve a mostrar la evaluación final', second);
 
+  // Escenario 15b: el modo práctica abre (sin datos reales muestra el estado vacío con instrucciones; con datos, el reto).
+  await click(`[...document.querySelectorAll('button')].find(b=>/Ver Tablero/i.test(b.textContent))`);
+  await sleep(300);
+try {
+  if (!(await ev(`!!document.querySelector('[data-testid="open-practice"]')`))) {
+    await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
+    await waitFor(`!!document.querySelector('[data-testid="open-practice"]')`, 4000);
+  }
+  await click(`document.querySelector('[data-testid="open-practice"]')`);
+  const pr = await waitFor(`!!document.querySelector('[data-testid="practice-modal"]') && /Modo práctica/i.test(document.body.innerText)`, 5000);
+  await shot('15b_practica');
+  step('15b. Modo práctica abre (estado vacío o reto)', pr, pr ? '' : (await ev(`document.body.innerText.slice(0,200)`)));
+} catch (e) { step('15b. Modo práctica', false, e.message); }
+  await click(`document.querySelector('[data-testid="practice-modal"] button[aria-label="Cerrar"]')`);
+  await sleep(300);
+
   // Escenario 14: Menú secundario discreto -> Team Prep (Draft Prep, Team, Roster, Pools, Match History, Stats, Calendar) -> volver al Sandbox
   await click(`[...document.querySelectorAll('button')].find(b=>/Ver Tablero/i.test(b.textContent))`);
   await sleep(250);
@@ -318,9 +334,23 @@ try {
     savedDraftCount === 1 && promotedOk && statsMatchesOk,
     `savedDrafts=${savedDraftCount}, promoted=${promotedOk}, stats=${statsMatchesOk}`
   );
+
+// Escenario 16: un enlace compartido (#d=...) carga el draft en el tablero.
+try {
+  const payload = Buffer.from(JSON.stringify({ v: 1, b: ['Ahri', 'Vi', null, 'Jinx', 'Lulu'], r: ['Aatrox', null, 'Syndra', 'Ezreal', 'Nami'], bb: ['Zed'], rb: [], t: 0, s: 'BLUE' })).toString('base64url');
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?share=1#d=${payload}` });
+  const consumed = await waitFor(`location.hash === ''`, 15000); // el efecto de carga limpia el hash al terminar
+  await sleep(600);
+  const supText = await ev(`(${slotExpr('BLUE', 'SUPPORT')})?.innerText || ''`);
+  const adcText = await ev(`(${slotExpr('RED', 'ADC')})?.innerText || ''`);
+  step('16. Enlace compartido carga el draft en el tablero (Lulu SUP azul, Ezreal ADC rojo)', consumed && /LULU/i.test(supText) && /EZREAL/i.test(adcText), `${supText.slice(0, 30)} | ${adcText.slice(0, 30)}`);
+} catch (e) { step('16. Enlace compartido', false, e.message); }
+
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }
+
 
 step('15. Errores de consola o excepciones JS', logs.length === 0, logs.length ? logs.slice(0, 6).join(' | ') : 'ninguno');
 fs.writeFileSync('/tmp/e2e/result.txt', out.join('\n') + '\n');
