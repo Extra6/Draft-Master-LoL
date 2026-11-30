@@ -23,7 +23,8 @@
     "test:auth": "tsx scripts/test_auth_and_persistence.ts && tsx scripts/test_auth_timestamps_bigint.ts && TEST_DB=pglite tsx scripts/test_auth_and_persistence.ts",
     "test": "npm run test:integrity && npm run test:interactions && npm run test:decision && npm run test:hooks && npm run test:riot && npm run test:auth && npm run test:serverless",
     "package": "npm run build && pkg dist-server/server.cjs --target node20-win-x64,node20-linux-x64 --out-path dist",
-    "build:ladder": "tsx scripts/build_ladder_meta.ts"
+    "build:ladder": "tsx scripts/build_ladder_meta.ts",
+    "check:ladder": "tsx scripts/check_ladder.ts"
   },
   "pkg": {
     "assets": [
