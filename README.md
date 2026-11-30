@@ -94,3 +94,6 @@ The application will bundle all static assets into `dist/` and run the consolida
 - **Front-end**: React 19, Tailwind CSS, Vite client bundler, and Lucide icons.
 - **Back-end Server**: Node.js Express server (`server.ts`) which acts as the secure proxy route handler for external APIs, ensuring safe server-agent communications.
 - **AI Integrations**: Native `@google/genai` TypeScript SDK utilizing the secure, server-side `GEMINI_API_KEY`.
+
+## Datos de ladder (Riot API, Master+)
+`RIOT_API_KEY=RGAPI-... npm run build:ladder -- --region LAS --players 150 --days 14` descarga partidas SoloQ de Master+ (Match-V5), las agrega por campeón+rol (ponderadas por recencia) y escribe `src/data/ladderMeta.json`. La caché reanudable queda en `.cache/ladder/` (fuera de git). La clave de desarrollo dura 24 h y admite ~100 req/2 min: una corrida grande tarda; si se corta, volver a ejecutar reanuda.

@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { collectLadder } from '../src/ladder/collector';
+import { addMatch, compactLadder, newLadderAcc, type LadderMatch } from '../src/ladder/aggregate';
+
+const POS = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+const mk = (id: string, names: string[], win0 = true): LadderMatch => ({
+  metadata: { matchId: id },
+  info: { queueId: 420, gameDuration: 1800, gameEndTimestamp: Date.now(), participants: names.map((n, i) => ({ championName: n, teamPosition: POS[i % 5], teamId: i < 5 ? 100 : 200, win: i < 5 ? win0 : !win0 })) },
+});
+const names = ['Aatrox', 'Vi', 'Ahri', 'Jinx', 'Lulu', 'Gwen', 'Sejuani', 'Syndra', 'Ezreal', 'Nami'];
+const res = (p: any) => p.championName;
+
+// agregación
+const acc = newLadderAcc();
+assert.equal(addMatch(acc, mk('A_1', names), res, Date.now()), true);
+assert.equal(addMatch(acc, mk('A_1', names), res, Date.now()), false, 'dedupe');
+const remake = mk('A_2', names); remake.info!.gameDuration = 300;
+assert.equal(addMatch(acc, remake, res, Date.now()), false, 'remake');
+const bad = mk('A_3', names); bad.info!.participants![0].teamPosition = '';
+assert.equal(addMatch(acc, bad, res, Date.now()), false, 'sin posición');
+const out = compactLadder(acc, { region: 'LAS', tier: 'Master+', refDate: '2026-11-29' });
+assert.equal(out.meta.games, 1);
+assert.equal(out.champions.Aatrox.roles.TOP, 1);
+assert.equal(out.champions.Gwen.roleWins.TOP, 0);
+
+// recolector con fetch simulado (nunca red real)
+const seenHeaders: string[] = []; let tries429 = 0;
+const fetchImpl = (async (url: string, init?: any) => {
+  seenHeaders.push(init?.headers?.['X-Riot-Token']);
+  assert.ok(!String(url).includes('RGAPI'), 'la clave no va en la URL');
+  const j = (b: unknown, s = 200, h: Record<string, string> = {}) => new Response(JSON.stringify(b), { status: s, headers: h });
+  if (url.includes('challengerleagues')) return j({ entries: [{ puuid: 'p1', leaguePoints: 900 }, { summonerId: 's2', leaguePoints: 800 }] });
+  if (url.includes('grandmasterleagues') || url.includes('masterleagues')) return j({ entries: [] });
+  if (url.includes('/summoners/s2')) return j({ puuid: 'p2' });
+  if (url.includes('by-puuid/p1')) { if (tries429++ === 0) return j({}, 429, { 'retry-after': '1' }); return j(['LA2_1', 'LA2_2']); }
+  if (url.includes('by-puuid/p2')) return j(['LA2_2', 'LA2_3']);
+  const id = /matches\/(\w+)$/.exec(url)?.[1]; if (id) return j(mk(id, names));
+  return j({}, 404);
+}) as unknown as typeof fetch;
+const store = new Map<string, LadderMatch>(); let slept = 0;
+const got = await collectLadder({ apiKey: 'RGAPI-test', region: 'LAS', maxPlayers: 10, matchesPerPlayer: 5, maxMatches: 10, days: 7, fetchImpl, sleep: async () => { slept++; },
+  cache: { has: (i) => store.has(i), get: (i) => store.get(i), put: (i, m) => void store.set(i, m) } });
+assert.equal(got.length, 3, 'ids únicos');
+assert.ok(slept >= 1, 'respeta 429');
+assert.ok(seenHeaders.every((h) => h === 'RGAPI-test'));
+await assert.rejects(collectLadder({ apiKey: 'x', region: 'LAS', maxPlayers: 1, matchesPerPlayer: 1, maxMatches: 1, days: 1, fetchImpl: (async () => new Response('{}', { status: 403 })) as any, sleep: async () => {}, cache: { has: () => false, get: () => undefined, put: () => {} } }), /rechaz/);
+console.log('✓ ladder: agregación, dedupe, remakes, 429, caché y clave en header');

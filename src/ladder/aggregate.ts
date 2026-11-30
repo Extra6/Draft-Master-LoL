@@ -1,0 +1,97 @@
+/**
+ * Agregación de partidas de ladder (Match-V5, SoloQ de alto elo) a estadísticas por campeón+rol.
+ * Puro y sin red: lo usan el recolector offline (scripts/build_ladder_meta.ts) y los tests.
+ *
+ * Lo que sale es EVIDENCIA, igual que proMeta: cada valor lleva muestra efectiva (ponderada por recencia).
+ * El ladder complementa a Oracle's Elixir: cubre campeones/roles sin partidas pro y refleja el juego de alto elo.
+ */
+import type { Role } from '../types';
+
+const POS: Record<string, Role> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };
+export const LADDER_HALF_LIFE_DAYS = 21;
+
+export interface LadderParticipant {
+  championName?: string; championId?: number; teamPosition?: string; teamId?: number; win?: boolean;
+  challenges?: Record<string, number | undefined>;
+}
+export interface LadderMatch {
+  metadata?: { matchId?: string };
+  info?: { queueId?: number; gameDuration?: number; gameEndTimestamp?: number; gameCreation?: number; gameEndedInEarlySurrender?: boolean; participants?: LadderParticipant[] };
+}
+
+export interface LadderAcc {
+  /** champ → role → [n_eff, wins_eff, gdxp10_sum (solo con dato), n_con_dato] */
+  champRole: Map<string, [number, number, number, number]>;
+  /** `${role}|${a}|${b}` → [n_eff, wins_eff] (a frente a b, cada lado una vez) */
+  lane: Map<string, [number, number]>;
+  games: number;
+  gamesEff: number;
+  minEnd: number; maxEnd: number;
+  matchIds: Set<string>;
+}
+export const newLadderAcc = (): LadderAcc => ({ champRole: new Map(), lane: new Map(), games: 0, gamesEff: 0, minEnd: Infinity, maxEnd: 0, matchIds: new Set() });
+
+/** Normaliza el nombre de campeón de Riot al id de Draftmaster usando un resolvedor inyectado. */
+export type ChampResolver = (p: LadderParticipant) => string | null;
+
+export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number): boolean {
+  const info = m.info; const id = m.metadata?.matchId;
+  if (!info || !id || acc.matchIds.has(id)) return false;
+  if (info.queueId !== undefined && info.queueId !== 420) return false; // solo SoloQ
+  if ((info.gameDuration ?? 0) < 900 || info.gameEndedInEarlySurrender) return false; // remakes
+  const parts = info.participants;
+  if (!parts || parts.length !== 10) return false;
+  const endMs = info.gameEndTimestamp ?? info.gameCreation ?? 0;
+  const ageDays = endMs ? Math.max(0, (refMs - endMs) / 86_400_000) : 0;
+  const wt = Math.pow(0.5, ageDays / LADDER_HALF_LIFE_DAYS);
+  const byTeamRole = new Map<string, { champ: string; win: boolean }>();
+  const resolved: { champ: string; role: Role; win: boolean; team: number; p: LadderParticipant }[] = [];
+  for (const p of parts) {
+    const role = POS[(p.teamPosition || '').toUpperCase()];
+    const champ = resolve(p);
+    if (!role || !champ) return false; // partida sin posiciones válidas: se descarta entera (no se adivina)
+    resolved.push({ champ, role, win: Boolean(p.win), team: p.teamId ?? 0, p });
+    byTeamRole.set(`${p.teamId}|${role}`, { champ, win: Boolean(p.win) });
+  }
+  acc.matchIds.add(id);
+  acc.games++; acc.gamesEff += wt;
+  if (endMs) { acc.minEnd = Math.min(acc.minEnd, endMs); acc.maxEnd = Math.max(acc.maxEnd, endMs); }
+  for (const r of resolved) {
+    const k = `${r.champ}|${r.role}`;
+    const e = acc.champRole.get(k) ?? [0, 0, 0, 0];
+    e[0] += wt; e[1] += (r.win ? 1 : 0) * wt;
+    const adv = r.p.challenges?.earlyLaningPhaseGoldExpAdvantage;
+    if (typeof adv === 'number' && Number.isFinite(adv)) { e[2] += adv * wt; e[3] += wt; }
+    acc.champRole.set(k, e);
+    const opp = [...byTeamRole.entries()].find(([key]) => key.endsWith(`|${r.role}`) && !key.startsWith(`${r.team}|`))?.[1];
+    if (opp) {
+      const lk = `${r.role}|${r.champ}|${opp.champ}`;
+      const l = acc.lane.get(lk) ?? [0, 0];
+      l[0] += wt; l[1] += (r.win ? 1 : 0) * wt;
+      acc.lane.set(lk, l);
+    }
+  }
+  return true;
+}
+
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+export function compactLadder(acc: LadderAcc, meta: { region: string; tier: string; refDate: string }) {
+  const champions: Record<string, { n: number; w: number; roles: Record<string, number>; roleWins: Record<string, number>; edge10: Record<string, number> }> = {};
+  for (const [k, [n, w, adv, nAdv]] of [...acc.champRole.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const [champ, role] = k.split('|');
+    const c = (champions[champ] ||= { n: 0, w: 0, roles: {}, roleWins: {}, edge10: {} });
+    c.n = r4(c.n + n); c.w = r4(c.w + w); c.roles[role] = r4(n); c.roleWins[role] = r4(w);
+    if (nAdv >= 5) c.edge10[role] = Math.round((adv / nAdv) * 100) / 100;
+  }
+  const lane: Record<string, [number, number]> = {};
+  for (const [k, [n, w]] of [...acc.lane.entries()].sort((a, b) => a[0].localeCompare(b[0]))) if (n >= 3) lane[k] = [r4(n), r4(w)];
+  return {
+    meta: {
+      source: 'Riot API Match-V5 · SoloQ alto elo (Master+)', region: meta.region, tier: meta.tier,
+      games: acc.games, weightedGames: r4(acc.gamesEff), refDate: meta.refDate, halfLifeDays: LADDER_HALF_LIFE_DAYS,
+      dateRange: acc.games ? [new Date(acc.minEnd).toISOString().slice(0, 10), new Date(acc.maxEnd).toISOString().slice(0, 10)] : [null, null],
+      note: 'Agregados por campeón+rol ponderados por recencia (vida media 21 días). Sin datos individuales de jugadores.',
+    },
+    champions, lane,
+  };
+}
