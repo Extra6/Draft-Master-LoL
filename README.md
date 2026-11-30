@@ -97,3 +97,6 @@ The application will bundle all static assets into `dist/` and run the consolida
 
 ## Datos de ladder (Riot API, Master+)
 `RIOT_API_KEY=RGAPI-... npm run build:ladder -- --region LAS --players 150 --days 14` descarga partidas SoloQ de Master+ (Match-V5; varias regiones separadas por coma), las agrega por campeón+rol (ponderadas por recencia) y escribe `src/data/ladderMeta.json`. La caché reanudable queda en `.cache/ladder/` (fuera de git). La clave de desarrollo dura 24 h y admite ~100 req/2 min: una corrida grande tarda; si se corta, volver a ejecutar reanuda.
+
+### Backtest del motor con partidas reales
+`npm run backtest:ladder` (en tu PC, después de `build:ladder`) evalúa las partidas guardadas en `.cache/ladder/` y mide cuántas veces el valor global del motor coincide con el ganador. Para una cifra sin fuga de datos usá `$env:DM_DISABLE_LADDER="1"` antes de correrlo (PowerShell). ~50% = azar.

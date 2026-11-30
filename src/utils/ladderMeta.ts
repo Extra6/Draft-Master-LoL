@@ -2,7 +2,9 @@
 import raw from '../data/ladderMeta.json';
 
 interface LadderData { meta: { games: number }; champions: Record<string, { n: number; w: number; roles: Record<string, number>; roleWins: Record<string, number>; edge10: Record<string, number> }>; lane: Record<string, [number, number]> }
-const data = raw as unknown as LadderData;
+const EMPTY: LadderData = { meta: { games: 0 }, champions: {}, lane: {} };
+/** DM_DISABLE_LADDER=1 apaga toda la evidencia de ladder (sirve para medir el motor sin fuga de datos en backtests). */
+const data: LadderData = typeof process !== 'undefined' && process.env?.DM_DISABLE_LADDER === '1' ? EMPTY : (raw as unknown as LadderData);
 export const LADDER_MIN_GAMES = 15;
 
 export const ladderAvailable = () => (data.meta?.games ?? 0) > 0;
