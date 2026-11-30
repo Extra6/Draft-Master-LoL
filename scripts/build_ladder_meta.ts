@@ -23,7 +23,7 @@ for (const region of regions) {
   fs.mkdirSync(dir, { recursive: true });
   const cache = {
     has: (id: string) => fs.existsSync(file(dir, id)),
-    get: (id: string) => (fs.existsSync(file(dir, id)) ? (JSON.parse(fs.readFileSync(file(dir, id), 'utf8')) as LadderMatch) : undefined),
+    get: (id: string) => { try { return JSON.parse(fs.readFileSync(file(dir, id), 'utf8')) as LadderMatch; } catch { return undefined; } }, // archivo cortado a medias = se vuelve a bajar
     put: (id: string, m: LadderMatch) => fs.writeFileSync(file(dir, id), JSON.stringify(m)),
   };
   console.log(`=== ${region} ===`);
