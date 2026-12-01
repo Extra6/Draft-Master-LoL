@@ -1,12 +1,12 @@
 /**
  * Genera src/data/ladderMeta.json desde la API de Riot (Master+ SoloQ → Match-V5).
- * Uso:  RIOT_API_KEY=RGAPI-... npx tsx scripts/build_ladder_meta.ts [--region LAS,NA,EUW] [--players 150] [--per-player 20] [--max-matches 2000] [--days 14] [--patch 16.23]
+ * Uso:  RIOT_API_KEY=RGAPI-... npx tsx scripts/build_ladder_meta.ts [--region LAS,NA,EUW] [--players 150] [--per-player 20] [--max-matches 2000] [--days 14] [--patch 26.23|latest]
  * La clave SOLO se lee del entorno (nunca se escribe en disco ni se loguea). Caché reanudable en .cache/ladder/ (ignorada por git).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { collectLadder } from '../src/ladder/collector';
-import type { LadderMatch } from '../src/ladder/aggregate';
+import { latestPatch, type LadderMatch } from '../src/ladder/aggregate';
 import { buildOutputs, processMatches } from '../src/ladder/process';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
 
@@ -35,6 +35,7 @@ for (const region of regions) {
   })));
 }
 const resolveP = (p: any) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
+if (patchFilter.length === 1 && patchFilter[0] === 'latest') { const lp = latestPatch(all); patchFilter.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
 const r = processMatches(all, resolveP, now, patchFilter);
 const out = buildOutputs(r, { regions, now, patches: patchFilter });
 console.log(`${r.valid}/${r.total} partidas válidas · descartes: ${JSON.stringify(r.stats)}`);

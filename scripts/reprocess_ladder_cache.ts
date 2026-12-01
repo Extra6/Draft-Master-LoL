@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
-import { patchForms } from '../src/ladder/aggregate';
+import { latestPatch, patchForms } from '../src/ladder/aggregate';
 import { buildOutputs, processMatches } from '../src/ladder/process';
 import type { LadderMatch } from '../src/ladder/aggregate';
 
@@ -61,6 +61,7 @@ if (flag('inspect')) {
 }
 
 const now = Date.now();
+if (patches.length === 1 && patches[0] === 'latest') { const lp = latestPatch(load()); patches.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
 const r = processMatches(load(), resolve, now, patches);
 const out = buildOutputs(r, { regions, now, patches });
 const champs = Object.keys(out.meta.champions).length;

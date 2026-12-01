@@ -125,3 +125,12 @@ const a0 = engNow.filter((r) => (r.p > 50) === r.blueWon).length / engNow.length
 console.log(`  Acierto en la parte de prueba (partidas más nuevas, n=${te.length}):`);
 console.log(`    motor actual tal cual ${pct(a0)}${seT(a0, engNow.length)} · reajustado ${pct(a1)}${seT(a1, te.length)} · reajustado + fuerza de campeón ${pct(a2)}${seT(a2, te.length)}`);
 console.log('  Regla: un término solo merece entrar al motor si su coeficiente tiene IC95% que no cruza 0 Y mejora el acierto de prueba.');
+
+// ---- ¿Qué peso deberían tener las líneas en el valor global? (hoy 0.4 líneas / 0.6 composición)
+// Acierto con cada mezcla, en entrenamiento y en prueba, sobre valores SIN redondear. Si 0.0 o 0.2 no es peor que 0.4
+// en ambos tramos, el peso actual de líneas no está respaldado por los datos.
+console.log('\nPeso de líneas en el valor global (acierto en entrenamiento / en prueba):');
+for (const wl of [0, 0.1, 0.2, 0.3, 0.4, 0.5]) {
+  const ok = (set: typeof rows) => { const d = set.filter((r) => Math.abs(wl * r.lane + (1 - wl) * r.comp - 50) > 1e-6); return d.filter((r) => (wl * r.lane + (1 - wl) * r.comp > 50) === r.blueWon).length / d.length; };
+  console.log(`  líneas ${wl.toFixed(1)} / composición ${(1 - wl).toFixed(1)}${wl === 0.4 ? '  ← actual' : ''}: ${pct(ok(tr))} / ${pct(ok(te))}${seT(ok(te), te.length)}`);
+}

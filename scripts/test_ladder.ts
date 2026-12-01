@@ -78,3 +78,7 @@ const o = buildOutputs(pr, { regions: ['LAS'], now: Date.now(), patches: ['26.23
 assert.deepEqual(o.errors, []); assert.deepEqual(Object.keys(o.meta.meta.patches), ['26.23']);
 assert.ok(buildOutputs(processMatches(mixed.slice(0, 50), res, Date.now(), ['26.23']), { regions: ['LAS'], now: Date.now(), patches: ['26.23'] }).errors.length, 'pocas partidas = no escribir');
 console.log('✓ ladder: filtro de parche 26.23 ↔ 16.23.x, motivos de descarte y validación previa a escribir');
+
+const { latestPatch } = await import('../src/ladder/aggregate');
+assert.equal(latestPatch(mixed), '26.24', 'parche más reciente');
+console.log('✓ ladder: --patch latest elige el parche más nuevo');

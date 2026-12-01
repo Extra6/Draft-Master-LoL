@@ -9,6 +9,7 @@ on:
     inputs:
       regions: { description: 'Regiones separadas por coma', default: 'LAS,LAN,BR,NA,EUW,KR' }
       days: { description: 'Días hacia atrás', default: '30' }
+      patch: { description: 'Parche (26.23) o latest', default: 'latest' }
 permissions:
   contents: write
 concurrency: refresh-ladder
@@ -30,7 +31,7 @@ jobs:
       - name: Generar ladderMeta.json
         env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
-        run: npm run build:ladder -- --region "${{ github.event.inputs.regions || 'LAS,LAN,BR,NA,EUW,KR' }}" --days "${{ github.event.inputs.days || '30' }}" --players 200 --per-player 30 --max-matches 4000
+        run: npm run build:ladder -- --region "${{ github.event.inputs.regions || 'LAS,LAN,BR,NA,EUW,KR' }}" --days "${{ github.event.inputs.days || '30' }}" --patch "${{ github.event.inputs.patch || 'latest' }}" --players 200 --per-player 30 --max-matches 4000
       - name: Validar que el archivo es utilizable
         run: npx tsx scripts/check_ladder.ts && npx tsx scripts/test_ladder.ts
       - name: Commit si hay cambios

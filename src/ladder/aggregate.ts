@@ -162,3 +162,14 @@ export function toCompactDraft(m: LadderMatch, resolve: ChampResolver): CompactD
   const blueWon = parts.some((x) => x.teamId === 100 && x.win);
   return { b: b as string[], r: r as string[], w: blueWon ? 'B' : 'R', t: info.gameEndTimestamp ?? info.gameCreation ?? 0 };
 }
+
+/** Parche más reciente (por número de nombre de temporada) presente en un conjunto de partidas. */
+export function latestPatch(matches: Iterable<LadderMatch>): string | null {
+  let best: string | null = null, bestKey = -1;
+  for (const m of matches) {
+    const p = displayPatch(m.info?.gameVersion); if (!p) continue;
+    const [a, b] = p.split('.').map(Number); const k = a * 1000 + b;
+    if (k > bestKey) { bestKey = k; best = p; }
+  }
+  return best;
+}
