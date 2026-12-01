@@ -316,7 +316,7 @@ export default function App() {
   );
   const [loadNotice, setLoadNotice] = useState<string | null>(() =>
     initialTeamPrepLoad.status === "RECOVERED_CORRUPT"
-      ? "Los datos guardados de Team Prep estaban dañados: se conservó una copia aparte y se inició un workspace vacío."
+      ? "Los datos guardados de Preparación de Equipo estaban dañados: se conservó una copia aparte y se inició un workspace vacío."
       : null,
   );
   const [saveFailure, setSaveFailure] = useState<string | null>(() =>
@@ -3062,7 +3062,7 @@ export default function App() {
               id="secondary-menu-trigger"
               type="button"
               onClick={() => setSecondaryMenuOpen(true)}
-              title="Abrir menú de Team Prep y herramientas"
+              title="Abrir menú de Preparación de Equipo y herramientas"
               className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/[0.04] border border-white/15 rounded-lg text-lo-beige hover:border-lo-gold/50 hover:text-lo-gold transition-colors text-[10px] font-semibold uppercase tracking-wider shrink-0 cursor-pointer"
             >
               <Menu className="w-4 h-4" />
@@ -3077,7 +3077,7 @@ export default function App() {
                 {activeSection === "SANDBOX" && !showLobby
                   ? `Sandbox · Parche ${DATA_DRAGON_VERSION}`
                   : activeSection !== "SANDBOX"
-                    ? `Team Prep · ${activeSection}`
+                    ? `Preparación de Equipo · ${activeSection}`
                     : `Sala de Draft · Parche ${DATA_DRAGON_VERSION}`}
               </div>
             </div>
@@ -3168,7 +3168,7 @@ export default function App() {
           <Suspense
             fallback={
               <div className="flex-1 flex items-center justify-center bg-lo-deep text-xs uppercase tracking-[0.2em] text-lo-gold/70 font-mono">
-                Cargando Team Prep...
+                Cargando Preparación de Equipo...
               </div>
             }
           >
@@ -3238,7 +3238,7 @@ export default function App() {
                         </div>
                         <div>
                           <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
-                            Tournament Scratch Draft
+                            Draft de Torneo
                           </h4>
                           <span className="text-[8px] text-[#00a3db] uppercase font-mono font-bold">
                             Formato Oficial 10 Bans
@@ -3274,7 +3274,7 @@ export default function App() {
                         </div>
                         <div>
                           <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
-                            Tactical Scenario Challenge
+                            Desafío de Escenarios Tácticos
                           </h4>
                           <span className="text-[8px] text-lo-gold uppercase font-mono font-bold">
                             Resolución Situacional

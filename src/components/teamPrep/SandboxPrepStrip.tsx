@@ -95,7 +95,7 @@ export default function SandboxPrepStrip({
             type="button"
             onClick={onSaveDraftToHistory}
             className="px-2.5 py-1 rounded border border-white/10 text-[11px] text-lo-beige hover:border-lo-gold/50 hover:text-lo-gold transition-colors flex items-center gap-1 cursor-pointer"
-            title="Guardar el estado actual del draft en Match History"
+            title="Guardar el estado actual del draft en Historial de Partidas"
           >
             <Save className="w-3 h-3" />
             Guardar en Historial
@@ -118,7 +118,7 @@ export default function SandboxPrepStrip({
             className="px-2.5 py-1 rounded border border-white/10 text-[11px] text-lo-silver hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
           >
             <ClipboardList className="w-3 h-3" />
-            Draft Prep
+            Preparación de Draft
           </button>
           <button
             type="button"

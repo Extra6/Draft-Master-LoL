@@ -55,13 +55,13 @@ const TEAM_PREP_ITEMS: {
   hint: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'DRAFT_PREP', label: 'Draft Prep', hint: 'Series y Fearless', icon: ClipboardList },
-  { id: 'TEAM', label: 'Team', hint: 'Miembros, roles y permisos', icon: Shield },
-  { id: 'ROSTER', label: 'Roster', hint: 'Titulares, Riot ID y staff', icon: Users },
-  { id: 'CHAMPION_POOLS', label: 'Champion Pools', hint: 'Jugador, equipo y scouting', icon: BookOpen },
-  { id: 'MATCH_HISTORY', label: 'Match History', hint: 'Scrims, oficiales y ROFL', icon: History },
-  { id: 'STATS', label: 'Stats', hint: 'Pools, scouting y matches', icon: BarChart3 },
-  { id: 'CALENDAR', label: 'Calendar', hint: 'Scrims y agenda', icon: Calendar },
+  { id: 'DRAFT_PREP', label: 'Preparación de Draft', hint: 'Series y Fearless', icon: ClipboardList },
+  { id: 'TEAM', label: 'Equipo', hint: 'Miembros, roles y permisos', icon: Shield },
+  { id: 'ROSTER', label: 'Plantel', hint: 'Titulares, Riot ID y staff', icon: Users },
+  { id: 'CHAMPION_POOLS', label: 'Pools de Campeones', hint: 'Jugador, equipo y scouting', icon: BookOpen },
+  { id: 'MATCH_HISTORY', label: 'Historial de Partidas', hint: 'Scrims, oficiales y ROFL', icon: History },
+  { id: 'STATS', label: 'Estadísticas', hint: 'Pools, scouting y matches', icon: BarChart3 },
+  { id: 'CALENDAR', label: 'Calendario', hint: 'Scrims y agenda', icon: Calendar },
 ];
 
 export default function SecondaryNavDrawer({
@@ -184,7 +184,7 @@ export default function SecondaryNavDrawer({
           <div>
             <div className="px-2 pb-1.5 flex items-center justify-between">
               <span className="text-[10px] font-mono uppercase tracking-wider text-lo-silver/60">
-                Team Prep
+                Preparación de Equipo
               </span>
               {activeSeriesTitle && (
                 <span className="text-[9px] font-mono text-lo-gold truncate max-w-[120px]">

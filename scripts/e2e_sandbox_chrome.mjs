@@ -252,22 +252,22 @@ try {
   await setInput('[data-testid="team-prep-workspace"] input[placeholder^="Nombre de la serie"]', 'Scrim Bo3 Test');
   await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/Crear serie/i.test(b.textContent))`);
   await sleep(200);
-  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Team$/i.test(b.textContent.trim()))`);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Equipo$/i.test(b.textContent.trim()))`);
   const teamOk = await waitFor(`/Taxonomía de roles y permisos/i.test(document.body.innerText)`, 3000);
-  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Roster$/i.test(b.textContent.trim()))`);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Plantel$/i.test(b.textContent.trim()))`);
   const rosterOk = await waitFor(`/Coaching y Staff/i.test(document.body.innerText)`, 3000);
-  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Champion Pools$/i.test(b.textContent.trim()))`);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Pools de Campeones$/i.test(b.textContent.trim()))`);
   const poolsOk = await waitFor(`/Sincronización Riot API/i.test(document.body.innerText)`, 3000);
-  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Match History$/i.test(b.textContent.trim()))`);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Historial de Partidas$/i.test(b.textContent.trim()))`);
   const historyOk = await waitFor(`/Subir \\.rofl/i.test(document.body.innerText)`, 3000);
-  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Stats$/i.test(b.textContent.trim()))`);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Estadísticas$/i.test(b.textContent.trim()))`);
   const statsOk = await waitFor(`/Cobertura y desempeño de Pools/i.test(document.body.innerText)`, 3000);
-  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Calendar$/i.test(b.textContent.trim()))`);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Calendario$/i.test(b.textContent.trim()))`);
   const calendarOk = await waitFor(`/Agenda competitiva/i.test(document.body.innerText)`, 3000);
   await shot('09_team_prep');
 
   // Volver a Draft Prep y lanzar Juego 1 al Sandbox
-  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Draft Prep$/i.test(b.textContent.trim()))`);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Preparación de Draft$/i.test(b.textContent.trim()))`);
   await waitFor(`/Abrir Juego 1 en Sandbox/i.test(document.body.innerText)`, 3000);
   await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/Abrir Juego 1 en Sandbox/i.test(b.textContent))`);
   const backToSandbox = await waitFor(`!!document.querySelector('[data-testid="sandbox-prep-strip"]')`, 5000);
@@ -288,7 +288,7 @@ try {
   await sleep(300);
 
   // Abrir Draft Prep -> Juego 2 -> Abrir Juego 2 en Sandbox
-  await click(`[...document.querySelectorAll('[data-testid="sandbox-prep-strip"] button')].find(b=>/Draft Prep/i.test(b.textContent))`);
+  await click(`[...document.querySelectorAll('[data-testid="sandbox-prep-strip"] button')].find(b=>/Preparación de Draft/i.test(b.textContent))`);
   await waitFor(`/Juego 2/i.test(document.body.innerText)`, 3000);
   await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Juego 2 /i.test(b.textContent.trim()))`);
   await waitFor(`/Abrir Juego 2 en Sandbox/i.test(document.body.innerText)`, 3000);
@@ -326,7 +326,7 @@ try {
   const savedDraftCount = await ev(`(document.body.innerText.match(/Draft guardado \\(sin resultado\\)/gi) || []).length`);
   await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/Reg\\. WIN/i.test(b.textContent))`);
   const promotedOk = await waitFor(`/Partida disputada/i.test(document.body.innerText)`, 3000);
-  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Stats$/i.test(b.textContent.trim()))`);
+  await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Estadísticas$/i.test(b.textContent.trim()))`);
   await waitFor(`/Partidas disputadas/i.test(document.body.innerText)`, 3000);
   await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Matches$/i.test(b.textContent.trim()))`);
   const statsMatchesOk = await waitFor(`/Partidas disputadas/i.test(document.body.innerText) && /1W - 0L/i.test(document.body.innerText)`, 3000);
@@ -352,7 +352,7 @@ try {
   await click(`[...document.querySelectorAll('#secondary-nav-drawer button')].find(b=>/Torneo y Escenarios/i.test(b.textContent))`);
   await waitFor(`/Sala de Preparación Táctica/i.test(document.body.innerText)`, 4000);
   const lobbyText = await ev(`document.body.innerText`);
-  const clean = !/Constructor Libre|Modo Competitivo \(En Vivo\)|ABRIR SANDBOX|Herramientas secundarias|Laboratorios de Entrenamiento/i.test(lobbyText) && /Tournament Scratch Draft/i.test(lobbyText);
+  const clean = !/Constructor Libre|Modo Competitivo \(En Vivo\)|ABRIR SANDBOX|Herramientas secundarias|Laboratorios de Entrenamiento/i.test(lobbyText) && /Draft de Torneo/i.test(lobbyText);
   step('15e. El lobby solo ofrece Torneo/Escenarios (sin Sandbox, Competitivo ni laboratorios duplicados)', clean);
   await shot('15e_lobby_simplificado');
   await openDrawer();

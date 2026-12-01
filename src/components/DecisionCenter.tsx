@@ -405,7 +405,7 @@ export default function DecisionCenter({
                     onClick={onOpenTeamPrep}
                     className="underline text-lo-gold hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    Cargar Team Prep
+                    Cargar Preparación de Equipo
                   </button>
                 )}
                 {onOpenSettings && (

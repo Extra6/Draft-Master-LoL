@@ -600,9 +600,9 @@ export default function TeamManagementView({
                       <tr className="border-b border-white/10 text-lo-silver font-mono">
                         <th className="py-2 pr-3">Rol</th>
                         <th className="py-2 px-2">Equipo</th>
-                        <th className="py-2 px-2">Roster</th>
+                        <th className="py-2 px-2">Plantel</th>
                         <th className="py-2 px-2">Pools</th>
-                        <th className="py-2 px-2">Draft Prep</th>
+                        <th className="py-2 px-2">Preparación de Draft</th>
                         <th className="py-2 px-2">Matches</th>
                         <th className="py-2 pl-2">Alcance</th>
                       </tr>

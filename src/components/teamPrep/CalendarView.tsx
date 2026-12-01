@@ -115,7 +115,7 @@ export default function CalendarView({
           onChange={(e) => setSeriesPrepId(e.target.value)}
           className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
         >
-          <option value="">Vincular serie de Draft Prep (opcional)...</option>
+          <option value="">Vincular serie de Preparación de Draft (opcional)...</option>
           {workspace.series.map((s) => (
             <option key={s.id} value={s.id}>
               {s.title}

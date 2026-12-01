@@ -46,31 +46,31 @@ const SECTION_META: Record<
   { title: string; subtitle: string }
 > = {
   DRAFT_PREP: {
-    title: 'Draft Prep',
+    title: 'Preparación de Draft',
     subtitle: 'Series Bo1/Bo3/Bo5, Fearless Draft y escenarios listos para el Sandbox',
   },
   TEAM: {
-    title: 'Team',
+    title: 'Equipo',
     subtitle: 'Equipos propios y rivales, roles, permisos e invitaciones locales',
   },
   ROSTER: {
-    title: 'Roster',
+    title: 'Plantel',
     subtitle: 'Posiciones titulares, suplentes, Riot ID y cuerpo técnico',
   },
   CHAMPION_POOLS: {
-    title: 'Champion Pools',
+    title: 'Pools de Campeones',
     subtitle: 'Pools por jugador, equipo, rol y comparativa de scouting rival',
   },
   MATCH_HISTORY: {
-    title: 'Match History',
+    title: 'Historial de Partidas',
     subtitle: 'Scrims, oficiales, drafts del Sandbox e ingesta honesta de .rofl',
   },
   STATS: {
-    title: 'Stats',
+    title: 'Estadísticas',
     subtitle: 'Pools, scouting equipo-vs-equipo e historial real de partidas',
   },
   CALENDAR: {
-    title: 'Calendar',
+    title: 'Calendario',
     subtitle: 'Agenda operativa de scrims, prácticas y partidos oficiales',
   },
 };
