@@ -31,7 +31,7 @@ for (const r of fs.readdirSync(dir)) {
 files.sort(); // orden estable
 const step = Math.max(1, Math.floor(files.length / max));
 
-const rows: { p: number; blueWon: boolean; lane: number; comp: number }[] = [];
+const rows: { p: number; blueWon: boolean; lane: number; comp: number; t: number; keys: string[] }[] = [];
 let skipped = 0;
 for (let i = 0; i < files.length && rows.length < max; i += step) {
   let m: LadderMatch;
@@ -48,7 +48,7 @@ for (let i = 0; i < files.length && rows.length < max; i += step) {
   const draft = { bluePicks: blue, redPicks: red, blueBans: [], redBans: [], turnIndex: 20, playerSide: 'BLUE' } as unknown as DraftState;
   try {
     const rv = realizedValue(draft, 'BLUE');
-    rows.push({ p: rv.overall, blueWon: Boolean(parts.find((x) => x.teamId === 100)?.win), lane: rv.lane, comp: rv.comp });
+    rows.push({ p: rv.overall, blueWon: Boolean(parts.find((x) => x.teamId === 100)?.win), lane: rv.lane, comp: rv.comp, t: m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0, keys: [...blue, ...red].map((x) => `${x.championId}|${x.role}`) });
   } catch { skipped++; }
 }
 if (rows.length < 50) { console.error(`Muy pocas partidas evaluables (${rows.length}).`); process.exit(2); }
@@ -74,33 +74,54 @@ for (let q = 0; q < 4; q++) {
   console.log(`  Q${q + 1} (|Δ| ${Math.abs(seg[0].p - 50).toFixed(1)}–${Math.abs(seg[seg.length - 1].p - 50).toFixed(1)}): acierto ${pct(hit)} ± ${pct(se(hit, seg.length))}  (n=${seg.length})`);
 }
 
-// Ajuste logístico con validación cruzada simple: ¿qué peso le corresponde a líneas y a composición según los datos?
-function logit(train: typeof rows) {
-  let w = [0, 0, 0]; // sesgo, líneas, composición (en unidades de 10 puntos)
-  const X = (r: typeof rows[number]) => [1, (r.lane - 50) / 10, (r.comp - 50) / 10];
-  for (let it = 0; it < 25; it++) {
-    const H = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; const g = [0, 0, 0];
-    for (const r of train) {
-      const x = X(r); const p = 1 / (1 + Math.exp(-(w[0] * x[0] + w[1] * x[1] + w[2] * x[2])));
-      for (let i = 0; i < 3; i++) { g[i] += (Number(r.blueWon) - p) * x[i]; for (let j = 0; j < 3; j++) H[i][j] += p * (1 - p) * x[i] * x[j]; }
-    }
-    for (let i = 0; i < 3; i++) H[i][i] += 1e-6;
-    // resolver H·d = g (Gauss 3×3)
-    const A = H.map((row, i) => [...row, g[i]]);
-    for (let c = 0; c < 3; c++) { let m = c; for (let r2 = c + 1; r2 < 3; r2++) if (Math.abs(A[r2][c]) > Math.abs(A[m][c])) m = r2; [A[c], A[m]] = [A[m], A[c]]; for (let r2 = 0; r2 < 3; r2++) if (r2 !== c) { const f = A[r2][c] / A[c][c]; for (let k = c; k < 4; k++) A[r2][k] -= f * A[c][k]; } }
-    const d = [A[0][3] / A[0][0], A[1][3] / A[1][1], A[2][3] / A[2][2]];
-    w = w.map((v, i) => v + d[i]);
-    if (Math.max(...d.map(Math.abs)) < 1e-7) break;
-  }
-  const cov = [0, 1, 2].map((i) => 0); void cov;
-  return { w, X };
-}
+// ---- Ajuste logístico con validación honesta: entrena con lo MÁS ANTIGUO (70%) y prueba con lo MÁS NUEVO (30%).
+// Se compara el motor actual contra el motor + un término de "fuerza del campeón en su rol" (winrate de ladder),
+// calculado solo con partidas de entrenamiento (leave-one-out en entrenamiento) → sin fuga hacia la prueba.
+rows.sort((a, b) => a.t - b.t);
 const cut = Math.floor(rows.length * 0.7);
 const tr = rows.slice(0, cut), te = rows.slice(cut);
-const fit = logit(tr);
-const predOk = (r: typeof rows[number]) => { const x = fit.X(r); return (fit.w[0] * x[0] + fit.w[1] * x[1] + fit.w[2] * x[2] > 0) === r.blueWon; };
-const eng = te.filter((r) => Math.abs(r.p - 50) > 0.01);
-console.log(`\nAjuste logístico (70% entrena / 30% prueba, n=${tr.length}/${te.length}); coeficientes por cada 10 puntos de diferencia:`);
-console.log(`  sesgo del lado azul ${fit.w[0].toFixed(3)} · líneas ${fit.w[1].toFixed(3)} · composición ${fit.w[2].toFixed(3)}`);
-console.log(`  (0 = sin poder predictivo; 0.2 ≈ +5 pts de probabilidad por cada 10 pts de ventaja)`);
-console.log(`  Acierto en la parte de prueba: motor actual ${pct(eng.filter((r) => (r.p > 50) === r.blueWon).length / eng.length)} · modelo ajustado ${pct(te.filter(predOk).length / te.length)}`);
+const K = 40; // contracción hacia 50%
+const cnt = new Map<string, [number, number]>();
+tr.forEach((r) => r.keys.forEach((k, i) => { const won = i < 5 ? r.blueWon : !r.blueWon; const e = cnt.get(k) ?? [0, 0]; e[0]++; e[1] += won ? 1 : 0; cnt.set(k, e); }));
+const strength = (r: typeof rows[number], loo: boolean) => {
+  const f = (k: string, i: number) => { const e = cnt.get(k) ?? [0, 0]; let n = e[0], w = e[1]; if (loo) { n -= 1; w -= (i < 5 ? r.blueWon : !r.blueWon) ? 1 : 0; } return (w + 0.5 * K) / (n + K) - 0.5; };
+  const b = r.keys.slice(0, 5).reduce((a, k, i) => a + f(k, i), 0), e = r.keys.slice(5).reduce((a, k, i) => a + f(k, i + 5), 0);
+  return (b - e) * 10; // diferencia de winrate total del equipo, en "puntos" (×10 para escala de coeficientes)
+};
+type Feat = (r: typeof rows[number], loo: boolean) => number[];
+const F_ENGINE: Feat = (r) => [1, (r.lane - 50) / 10, (r.comp - 50) / 10];
+const F_PLUS: Feat = (r, loo) => [1, (r.lane - 50) / 10, (r.comp - 50) / 10, strength(r, loo)];
+function logit(train: typeof rows, feat: Feat, loo: boolean) {
+  const d = feat(train[0], loo).length; let w = new Array(d).fill(0);
+  for (let it = 0; it < 30; it++) {
+    const H = Array.from({ length: d }, () => new Array(d).fill(0)); const g = new Array(d).fill(0);
+    for (const r of train) {
+      const x = feat(r, loo); const p = 1 / (1 + Math.exp(-x.reduce((a, v, i) => a + v * w[i], 0)));
+      for (let i = 0; i < d; i++) { g[i] += (Number(r.blueWon) - p) * x[i]; for (let j = 0; j < d; j++) H[i][j] += p * (1 - p) * x[i] * x[j]; }
+    }
+    for (let i = 0; i < d; i++) H[i][i] += 1e-6;
+    const A = H.map((row, i) => [...row, g[i]]);
+    for (let c = 0; c < d; c++) { let m = c; for (let r2 = c + 1; r2 < d; r2++) if (Math.abs(A[r2][c]) > Math.abs(A[m][c])) m = r2; [A[c], A[m]] = [A[m], A[c]]; for (let r2 = 0; r2 < d; r2++) if (r2 !== c) { const f = A[r2][c] / A[c][c]; for (let k = c; k < d + 1; k++) A[r2][k] -= f * A[c][k]; } }
+    const step = A.map((row, i) => row[d] / row[i]);
+    w = w.map((v, i) => v + step[i]);
+    if (Math.max(...step.map(Math.abs)) < 1e-7) break;
+  }
+  // errores estándar desde la inversa del hessiano en el óptimo
+  const H = Array.from({ length: d }, () => new Array(d).fill(0));
+  for (const r of train) { const x = feat(r, loo); const p = 1 / (1 + Math.exp(-x.reduce((a, v, i) => a + v * w[i], 0))); for (let i = 0; i < d; i++) for (let j = 0; j < d; j++) H[i][j] += p * (1 - p) * x[i] * x[j]; }
+  const I = H.map((row, i) => [...row, ...new Array(d).fill(0).map((_, j) => (i === j ? 1 : 0))]);
+  for (let c = 0; c < d; c++) { let m = c; for (let r2 = c + 1; r2 < d; r2++) if (Math.abs(I[r2][c]) > Math.abs(I[m][c])) m = r2; [I[c], I[m]] = [I[m], I[c]]; const pv = I[c][c]; for (let k = 0; k < 2 * d; k++) I[c][k] /= pv; for (let r2 = 0; r2 < d; r2++) if (r2 !== c) { const f = I[r2][c]; for (let k = 0; k < 2 * d; k++) I[r2][k] -= f * I[c][k]; } }
+  return { w, se: w.map((_, i) => Math.sqrt(Math.max(0, I[i][d + i]))) };
+}
+const accOn = (m: { w: number[] }, feat: Feat, set: typeof rows) => set.filter((r) => (feat(r, false).reduce((a, v, i) => a + v * m.w[i], 0) > 0) === r.blueWon).length / set.length;
+const m1 = logit(tr, F_ENGINE, false), m2 = logit(tr, F_PLUS, true);
+const z = (m: { w: number[]; se: number[] }, i: number) => `${m.w[i].toFixed(3)} ± ${(1.96 * m.se[i]).toFixed(3)}`;
+console.log(`\nAjuste logístico (entrena con lo más antiguo ${tr.length} · prueba con lo más nuevo ${te.length}); coeficientes por cada 10 puntos (± IC95%):`);
+console.log(`  Motor actual:      sesgo azul ${z(m1, 0)} · líneas ${z(m1, 1)} · composición ${z(m1, 2)}`);
+console.log(`  + fuerza campeón:  sesgo azul ${z(m2, 0)} · líneas ${z(m2, 1)} · composición ${z(m2, 2)} · fuerza ${z(m2, 3)}`);
+const engNow = te.filter((r) => Math.abs(r.p - 50) > 0.01);
+const seT = (a: number, n: number) => ` ±${(196 * Math.sqrt((a * (1 - a)) / n)).toFixed(1)}`;
+const a0 = engNow.filter((r) => (r.p > 50) === r.blueWon).length / engNow.length, a1 = accOn(m1, F_ENGINE, te), a2 = accOn(m2, F_PLUS, te);
+console.log(`  Acierto en la parte de prueba (partidas más nuevas, n=${te.length}):`);
+console.log(`    motor actual tal cual ${pct(a0)}${seT(a0, engNow.length)} · reajustado ${pct(a1)}${seT(a1, te.length)} · reajustado + fuerza de campeón ${pct(a2)}${seT(a2, te.length)}`);
+console.log('  Regla: un término solo merece entrar al motor si su coeficiente tiene IC95% que no cruza 0 Y mejora el acierto de prueba.');

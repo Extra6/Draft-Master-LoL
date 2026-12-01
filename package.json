@@ -26,7 +26,8 @@
     "build:ladder": "tsx scripts/build_ladder_meta.ts",
     "check:ladder": "tsx scripts/check_ladder.ts",
     "backtest:ladder": "tsx scripts/backtest_ladder.ts",
-    "reprocess:ladder": "tsx scripts/reprocess_ladder_cache.ts"
+    "reprocess:ladder": "tsx scripts/reprocess_ladder_cache.ts",
+    "audit:lane": "tsx scripts/audit_lane_vs_ladder.ts"
   },
   "pkg": {
     "assets": [
