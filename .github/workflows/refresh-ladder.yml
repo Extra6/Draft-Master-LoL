@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
+        with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
       - name: Caché de partidas (reanuda y evita repetir descargas)
         uses: actions/cache@v4
@@ -31,12 +31,16 @@ jobs:
       - name: Generar ladderMeta.json
         env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
-        run: npm run build:ladder -- --region "${{ github.event.inputs.regions || 'LAS,LAN,BR,NA,EUW,KR' }}" --days "${{ github.event.inputs.days || '30' }}" --patch "${{ github.event.inputs.patch || 'latest' }}" --players 200 --per-player 30 --max-matches 4000
+          # Las entradas pasan por variables de entorno (no se interpolan en el shell: evita inyección de comandos).
+          IN_REGIONS: ${{ github.event.inputs.regions || 'LAS,LAN,BR,NA,EUW,KR' }}
+          IN_DAYS: ${{ github.event.inputs.days || '30' }}
+          IN_PATCH: ${{ github.event.inputs.patch || 'latest' }}
+        run: npm run build:ladder -- --region "$IN_REGIONS" --days "$IN_DAYS" --patch "$IN_PATCH" --players 200 --per-player 30 --max-matches 4000
       - name: Validar que el archivo es utilizable
         run: npx tsx scripts/check_ladder.ts && npx tsx scripts/test_ladder.ts
       - name: Commit si hay cambios
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/data/ladderMeta.json
+          git add src/data/ladderMeta.json src/data/ladderDrafts.json
           git diff --cached --quiet && echo "Sin cambios" || (git commit -m "Datos de ladder: actualización semanal automática" && git pull --rebase && git push)
