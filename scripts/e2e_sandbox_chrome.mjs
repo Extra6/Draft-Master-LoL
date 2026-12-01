@@ -305,11 +305,12 @@ try {
   await setInput('input[placeholder^="Buscar camp"]', '');
 
   // Desvincular serie y comprobar limpieza de bloqueos
+  await waitFor(`!!document.querySelector('[data-testid="detach-series-btn"]')`, 3000);
   await click(`document.querySelector('[data-testid="detach-series-btn"]')`);
-  await sleep(300);
+  // Espera activa (no sleeps fijos): el desbloqueo depende de un re-render asíncrono; antes fallaba de forma intermitente bajo carga.
+  await waitFor(`!document.querySelector('[data-testid="detach-series-btn"]')`, 4000);
   await setInput('input[placeholder^="Buscar camp"]', 'Ornn');
-  await sleep(200);
-  const ornnUnlockedAfterDetach = await ev(`(()=>{const img=[...document.querySelectorAll('img')].find(i=>i.alt==='Ornn'&&!i.closest('#decision-center'));return !!img && !img.closest('.cursor-not-allowed')})()`);
+  const ornnUnlockedAfterDetach = await waitFor(`(()=>{const img=[...document.querySelectorAll('img')].find(i=>i.alt==='Ornn'&&!i.closest('#decision-center'));return !!img && !img.closest('.cursor-not-allowed')})()`, 4000);
   await shot('11_fearless_sandbox');
   step(
     '14b. Fearless J1->J2 bloquea PICK y BAN y limpia al desvincular serie',
