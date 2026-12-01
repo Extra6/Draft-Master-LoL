@@ -34,7 +34,7 @@ function blendPhases(run: () => LaneValueAnalysis): LaneValueAnalysis {
   }
 }
 import { getAbilityEffectProfile } from './abilityEffectProfiles';
-import { ladderMatchupAdjustment, ladderBotDuo } from './ladderMeta';
+import { ladderMatchupAdjustment, ladderBotDuo, ladderRoleField, ladderRoleWeight } from './ladderMeta';
 
 export type Role = 'TOP' | 'JUNGLE' | 'MID' | 'ADC' | 'SUPPORT';
 
@@ -749,8 +749,37 @@ export function mapShiftToLaneValue(totalShift: number, saturationThreshold = 36
  * Computes 1v1 Solo Lane Value (Top, Mid, or isolated analysis).
  * Completely contextual, zero power score.
  */
+/**
+ * Centrado por campeón. Auditoría contra Master+ (audit:lane): el valor medio de línea de cada campeón contra el campo
+ * correlaciona NEGATIVO con su winrate en el rol (TOP -0.20, JUNGLE -0.24): el motor sobrevalora campeones de línea
+ * fuertes en los primeros minutos (Jayce, Quinn, Varus) y subvalora escaladores, pero la señal específica de cada cruce
+ * (valor − promedio de cada campeón) sí es positiva (+0.19). Se resta la ventaja "genérica" de cada campeón, conservando
+ * lo específico del cruce. Antisimétrico: c(a,b) + c(b,a) = 100. Sin evidencia de ladder (no hay campo) no se centra.
+ */
+const LANE_CENTER_K = (() => { const e = typeof process !== 'undefined' ? Number(process.env?.DM_LANE_CENTER_K) : NaN; return Number.isFinite(e) ? e : 1; })();
+const meanCache = new Map<string, number | null>();
+function championLaneMean(id: string, role: Role): number | null {
+  // Fuera de rol (no se juega ahí en ladder) no se "perdona" su debilidad genérica: se deja la del motor (referencia 50).
+  const w = ladderRoleWeight(id, role); if (w <= 0) return 50;
+  const key = `${role}|${id}`; if (meanCache.has(key)) return meanCache.get(key)!;
+  meanCache.set(key, null); // evita recursión
+  let s = 0, c = 0;
+  for (const o of ladderRoleField(role)) {
+    if (o === id) continue;
+    try { s += blendPhases(() => evaluateSoloLaneValueAt({ championId: id, role }, { championId: o, role })).laneValue; c++; } catch { /* sin perfil */ }
+  }
+  const m = c >= 5 ? 50 + w * (s / c - 50) : null; meanCache.set(key, m); return m;
+}
+function centeredBase(ally: LaneParticipant, opponent: LaneParticipant, base: LaneValueAnalysis): LaneValueAnalysis {
+  if (LANE_CENTER_K <= 0 || ally.role !== opponent.role || !['TOP', 'JUNGLE', 'MID'].includes(ally.role)) return base;
+  const ma = championLaneMean(ally.championId, ally.role as Role), mb = championLaneMean(opponent.championId, opponent.role as Role);
+  if (ma == null || mb == null) return base;
+  const v = Math.round(Math.max(0, Math.min(100, base.laneValue - LANE_CENTER_K * (ma - mb))) * 100) / 100;
+  return { ...base, laneValue: v, laneVerdict: verdictOf(v) };
+}
+
 export function evaluateSoloLaneValue(ally: LaneParticipant, opponent: LaneParticipant): LaneValueAnalysis {
-  const base = blendPhases(() => evaluateSoloLaneValueAt(ally, opponent));
+  const base = centeredBase(ally, opponent, blendPhases(() => evaluateSoloLaneValueAt(ally, opponent)));
   // Evidencia empírica de ladder Master+ para este cruce exacto (si hay muestra).
   const adj = ladderMatchupAdjustment(ally.role, ally.championId, opponent.championId);
   if (!adj) return base;

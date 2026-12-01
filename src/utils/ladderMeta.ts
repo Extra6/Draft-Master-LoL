@@ -77,3 +77,26 @@ export function ladderChampionEdge(id: string, role: string): number | null {
   if (!c || n < 30) return null;
   return ((c.roleWins[role] ?? 0) + 20) / (n + 40) - 0.5;
 }
+
+/** Los n campeones más jugados de un rol en ladder (el "campo" típico de rivales). Vacío sin evidencia. */
+const fieldCache = new Map<string, string[]>();
+export function ladderRoleField(role: string, n = 15): string[] {
+  const key = `${role}|${n}`; const hit = fieldCache.get(key); if (hit) return hit;
+  const list = Object.entries((raw as unknown as LadderData).champions ?? {}) // popularidad: no es evidencia de resultados, se usa aun con DM_DISABLE_LADDER
+    .map(([id, c]) => [id, c.roles?.[role] ?? 0] as const).filter(([, g]) => g >= 60)
+    .sort((a, b) => b[1] - a[1]).slice(0, n).map(([id]) => id);
+  fieldCache.set(key, list); return list;
+}
+
+/** ¿Se juega de verdad en ese rol en ladder (≥15 partidas y ≥5% de sus partidas)? Usa popularidad, no resultados. */
+export function ladderRoleViable(id: string, role: string): boolean {
+  const c = (raw as unknown as LadderData).champions?.[id]; if (!c) return false;
+  const n = c.roles?.[role] ?? 0; return n >= LADDER_MIN_GAMES && n / (c.n || 1) >= 0.05;
+}
+
+/** Peso 0-1 de "juega de verdad ese rol": 0 con ≤5% de sus partidas (o <15), 1 con ≥25%. Popularidad, no resultados. */
+export function ladderRoleWeight(id: string, role: string): number {
+  const c = (raw as unknown as LadderData).champions?.[id]; if (!c) return 0;
+  const n = c.roles?.[role] ?? 0; if (n < LADDER_MIN_GAMES) return 0;
+  return Math.max(0, Math.min(1, (n / (c.n || 1) - 0.05) / 0.2));
+}
