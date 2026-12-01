@@ -931,6 +931,13 @@ function computeConfidence(
     value = Math.min(value, 55);
     reasons.push('La ventaja no supera lo que cambian las hipótesis de rol sin confirmar.');
   }
+  // Roles propios sin confirmar (picks flex sin asignar): la composición real no está definida, así que la ventaja
+  // numérica de una opción no es una garantía. Antes dependía de que el margen fuera chico por casualidad.
+  const ownUnconfirmed = state.sides[side].unknownRoleSlots.length;
+  if (ownUnconfirmed >= 2) {
+    value = Math.min(value, 55);
+    reasons.push(`Confianza acotada: ${ownUnconfirmed} picks propios con rol sin confirmar.`);
+  }
   if (best.roleStanding && best.roleStanding !== 'ESTABLECIDO' && best.roleStanding !== 'FLEX_VIABLE') {
     value = Math.min(value, 54);
     reasons.push(`Confianza acotada: ${best.championName} aparece en rol ${best.roleStanding.toLowerCase()}.`);

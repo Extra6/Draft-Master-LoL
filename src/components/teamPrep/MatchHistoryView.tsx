@@ -19,6 +19,7 @@ import {
   promoteSavedDraftToPlayedMatch,
   upsertSandboxDraftToHistory,
 } from '../../teamPrep/sandboxBridge';
+import { compareRecords } from '../../teamPrep/compareRecords';
 import { ROLES_ORDER, createId, normalizeMatchRecord } from '../../teamPrep/storage';
 import {
   MatchParticipant,
@@ -59,6 +60,7 @@ export default function MatchHistoryView({
 }: MatchHistoryViewProps) {
   const [tagFilter, setTagFilter] = useState<MatchTag | 'ALL'>('ALL');
   const [search, setSearch] = useState('');
+  const [compareIds, setCompareIds] = useState<string[]>([]);
   const [roflStatus, setRoflStatus] = useState<string | null>(null);
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
@@ -451,6 +453,31 @@ export default function MatchHistoryView({
           />
         </div>
 
+        {compareIds.length === 2 && (() => {
+          const ma = workspace.matches.find((x) => x.id === compareIds[0]), mb = workspace.matches.find((x) => x.id === compareIds[1]);
+          const c = ma && mb ? compareRecords(ma, mb) : null;
+          const sgn = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
+          return (
+            <div data-testid="compare-panel" className="mx-3 mb-3 rounded-lg border border-lo-gold/30 bg-lo-gold/5 p-3 text-xs text-lo-beige">
+              {!c ? <span className="text-lo-silver">No se pudo evaluar alguno de los dos drafts (faltan campeones).</span> : (
+                <>
+                  <div className="font-mono text-[10px] uppercase tracking-widest text-lo-gold mb-2">Comparación del motor (punto de vista del lado azul)</div>
+                  <div className="grid grid-cols-3 gap-x-4 gap-y-1 tabular-nums">
+                    <span className="text-lo-silver">&nbsp;</span><span className="font-semibold">{ma!.date} · {ma!.blueTeamName} vs {ma!.redTeamName}</span><span className="font-semibold">{mb!.date} · {mb!.blueTeamName} vs {mb!.redTeamName}</span>
+                    <span className="text-lo-silver">Global</span><span>{c.a.overall.toFixed(1)}</span><span>{c.b.overall.toFixed(1)} <b className={c.dOverall >= 0 ? 'text-emerald-300' : 'text-amber-300'}>({sgn(c.dOverall)})</b></span>
+                    <span className="text-lo-silver">Líneas</span><span>{c.a.lane.toFixed(1)}</span><span>{c.b.lane.toFixed(1)} ({sgn(c.dLane)})</span>
+                    <span className="text-lo-silver">Composición</span><span>{c.a.comp.toFixed(1)}</span><span>{c.b.comp.toFixed(1)} ({sgn(c.dComp)})</span>
+                    <span className="text-lo-silver">Azul</span><span>{c.a.blue.map((x) => x ?? '—').join(' · ')}</span><span>{c.b.blue.map((x) => x ?? '—').join(' · ')}</span>
+                    <span className="text-lo-silver">Rojo</span><span>{c.a.red.map((x) => x ?? '—').join(' · ')}</span><span>{c.b.red.map((x) => x ?? '—').join(' · ')}</span>
+                  </div>
+                  {c.shared.length > 0 && <div className="mt-2 text-[11px] text-lo-silver">Campeones en común: {c.shared.join(', ')}</div>}
+                  {!(c.a.complete && c.b.complete) && <div className="mt-1 text-[11px] text-amber-300/90">Algún draft está incompleto: el valor es parcial.</div>}
+                </>
+              )}
+            </div>
+          );
+        })()}
+
         {filteredMatches.length === 0 ? (
           <div className="py-12 text-center space-y-2 px-4">
             <History className="w-6 h-6 text-lo-silver/40 mx-auto" />
@@ -466,6 +493,7 @@ export default function MatchHistoryView({
             <table className="w-full text-left text-xs border-collapse tabular-nums">
               <thead>
                 <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver bg-black/20">
+                  <th className="py-2.5 px-3 w-8" title="Elegí dos drafts para compararlos">Cmp</th>
                   <th className="py-2.5 px-3">Fecha</th>
                   <th className="py-2.5 px-3">Tag</th>
                   <th className="py-2.5 px-3">Equipos</th>
@@ -478,6 +506,15 @@ export default function MatchHistoryView({
               <tbody>
                 {filteredMatches.map((m) => (
                   <tr key={m.id} className="border-b border-white/5 hover:bg-white/[0.02]">
+                    <td className="py-2.5 px-3">
+                      <input
+                        type="checkbox"
+                        data-testid={`compare-check-${m.id}`}
+                        aria-label="Seleccionar para comparar"
+                        checked={compareIds.includes(m.id)}
+                        onChange={(e) => setCompareIds((cur) => e.target.checked ? [...cur, m.id].slice(-2) : cur.filter((x) => x !== m.id))}
+                      />
+                    </td>
                     <td className="py-2.5 px-3 font-mono text-lo-silver whitespace-nowrap">{m.date}</td>
                     <td className="py-2.5 px-3">
                       <select

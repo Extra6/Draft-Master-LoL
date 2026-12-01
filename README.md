@@ -134,20 +134,19 @@ El backtest sobre partidas reales de ladder (`npm run backtest:ladder`) da ~52% 
 - Regla de adopción: un término entra al motor solo si el IC95% de su coeficiente excluye 0 y mejora la precisión en datos no vistos.
 
 ## 🗺️ Hoja de ruta
-**Mejoras**
-1. Penalizar picks fuera de rol y el sesgo de dominio temprano en el valor de líneas.
-2. Medir el término de fuerza de campeón sin fuga de datos (hoy no es evaluable con ladder activado).
-3. Terminar de dividir `App.tsx` (bloques de evaluación, vista previa de campeón y escenarios).
-4. Probar el workflow semanal `refresh-ladder.yml` (necesita el secret `RIOT_API_KEY`).
-5. Estabilizar el paso 14b del e2e (intermitente).
+**Hecho en esta ronda**
+- Valor de líneas centrado por campeón: la correlación a nivel de cruce pasó de −0.115 a +0.012 (sin fuga, `npm run audit:lane`). El centrado se atenúa para campeones fuera de rol (peso por cuota de juego en ladder).
+- Backtest sin fuga de datos: `npm run reprocess:ladder -- --train-frac 0.7 --out-dir .cache/holdout` construye la meta solo con el 70% más antiguo, y `DM_LADDER_META_FILE=... npm run backtest:ladder -- --holdout-dir .cache/holdout` prueba con el 30% más nuevo con el ladder encendido. **Falta correrlo con tu caché real** para confirmar la mejora en acierto.
+- `App.tsx` pasó de 5.616 a ~5.000 líneas (extraídos `ScenarioEvaluationPanel` y `ChampionPreviewBar`).
+- Workflow semanal endurecido (entradas por variables de entorno, incluye `ladderDrafts.json`, 10 regiones) — aún sin ejecutar con la clave real.
+- e2e 14b con esperas activas en vez de pausas fijas.
+- Interfaz unificada en español.
+- Indicador de evidencia de ladder (parche, muestra, fechas, antigüedad) en la barra lateral.
+- Modo Práctica con progreso persistente (percentil medio, top 10, coincidencias, tendencia).
+- Comparador de drafts guardados en Historial de Partidas (los drafts guardados ya se sincronizan entre dispositivos con la cuenta).
 
-**Cambios**
-- Unificar la nomenclatura (mezcla de español/inglés en la interfaz).
-- Mover los laboratorios secundarios a un solo punto de entrada coherente dentro de la barra lateral.
-
-**Agregados**
-- Selector de parche en la interfaz (hoy los datos por parche solo existen en el backend).
-- Ver el Modo Práctica con drafts reales y registrar su progreso.
-- Más regiones y rangos en los datos de ladder; indicador de antigüedad/volumen de la muestra en el panel.
-- Persistir y comparar drafts guardados entre dispositivos.
-
+**Pendiente**
+- Validar el centrado de líneas con el backtest sin fuga sobre tu caché real (la señal global del motor sigue cerca del azar).
+- Selector de parche en la interfaz: hoy hay un único conjunto de datos por despliegue (el parche vigente); un selector real requiere publicar metas por parche.
+- Rangos por debajo de Master (Diamante): el recolector usa las ligas Master+ de Riot; añadir Diamante exige otro endpoint (League-V4 por división).
+- Seguir dividiendo `App.tsx` (bloque de selección de campeones, ~440 líneas).

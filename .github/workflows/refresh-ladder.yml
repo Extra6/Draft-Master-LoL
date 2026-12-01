@@ -7,7 +7,7 @@ on:
     - cron: '0 6 * * 1' # lunes 06:00 UTC
   workflow_dispatch:
     inputs:
-      regions: { description: 'Regiones separadas por coma', default: 'LAS,LAN,BR,NA,EUW,KR' }
+      regions: { description: 'Regiones separadas por coma', default: 'LAS,LAN,BR,NA,EUW,EUNE,TR,KR,JP,OCE' }
       days: { description: 'Días hacia atrás', default: '30' }
       patch: { description: 'Parche (26.23) o latest', default: 'latest' }
 permissions:
@@ -32,7 +32,7 @@ jobs:
         env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
           # Las entradas pasan por variables de entorno (no se interpolan en el shell: evita inyección de comandos).
-          IN_REGIONS: ${{ github.event.inputs.regions || 'LAS,LAN,BR,NA,EUW,KR' }}
+          IN_REGIONS: ${{ github.event.inputs.regions || 'LAS,LAN,BR,NA,EUW,EUNE,TR,KR,JP,OCE' }}
           IN_DAYS: ${{ github.event.inputs.days || '30' }}
           IN_PATCH: ${{ github.event.inputs.patch || 'latest' }}
         run: npm run build:ladder -- --region "$IN_REGIONS" --days "$IN_DAYS" --patch "$IN_PATCH" --players 200 --per-player 30 --max-matches 4000

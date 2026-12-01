@@ -54,6 +54,7 @@ import { OFFICIAL_173_CHAMPIONS as C } from '../src/utils/officialChampionsData'
 
 let failed = 0;
 const ROLES5 = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const;
+import { compareRecords } from '../src/teamPrep/compareRecords';
 const assert = (cond: boolean, msg: string) => {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`);
   if (!cond) failed++;
@@ -902,6 +903,18 @@ testRofl().then(() => {
     const recOn = recommendDecision(draftC, C, { ...opts, teamPrep: ctxOn });
     assert(!bad.some((o: any) => o.action.championId === recOn.best?.action.championId), 'La recomendación no sugiere un pick malo solo por su maestría');
   }
+
+// Comparación de drafts guardados
+{
+  const mk = (b: string[], r: string[]) => ({ participants: [...['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'].flatMap((role, i) => [{ side: 'BLUE', role, playerName: 'x', championId: b[i] }, { side: 'RED', role, playerName: 'y', championId: r[i] }])], blueBans: [], redBans: [] }) as any;
+  const A = mk(['Ornn', 'Vi', 'Ahri', 'Jinx', 'Lulu'], ['Gwen', 'Sejuani', 'Syndra', 'Ezreal', 'Nami']);
+  const B = mk(['Ornn', 'Vi', 'Azir', 'Kaisa', 'Nautilus'], ['Gwen', 'Sejuani', 'Syndra', 'Ezreal', 'Nami']);
+  const c = compareRecords(A, B)!;
+  assert(c && c.a.complete && c.b.complete, 'comparación de drafts completos');
+  assert(Math.abs(c.dOverall - (c.b.overall - c.a.overall)) < 1e-9 && c.shared.includes('Ornn'), 'delta y campeones en común');
+  assert(compareRecords({ participants: [], blueBans: [], redBans: [] } as any, B) === null, 'draft vacío no se compara');
+  console.log('✓ comparar drafts guardados');
+}
 
   console.log(failed ? `\n${failed} prueba(s) de Team Prep fallaron` : '\nTodas las pruebas de Team Prep pasaron');
   process.exit(failed ? 1 : 0);
