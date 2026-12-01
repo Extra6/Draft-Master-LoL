@@ -82,3 +82,11 @@ console.log('✓ ladder: filtro de parche 26.23 ↔ 16.23.x, motivos de descarte
 const { latestPatch } = await import('../src/ladder/aggregate');
 assert.equal(latestPatch(mixed), '26.24', 'parche más reciente');
 console.log('✓ ladder: --patch latest elige el parche más nuevo');
+
+// Resumen de evidencia para la UI
+import { ladderSummary } from '../src/utils/ladderMeta';
+{
+  const sm = ladderSummary(Date.parse('2026-12-02T00:00:00Z'));
+  if (sm) { assert.ok(sm.games > 0 && sm.mainPatch, 'resumen con partidas y parche'); assert.equal(sm.stale, false); assert.equal(ladderSummary(Date.parse('2027-03-01T00:00:00Z'))!.stale, true, 'datos viejos se marcan'); }
+  console.log('✓ ladderSummary');
+}

@@ -6,6 +6,7 @@
  * El Sandbox permanece como superficie principal inmediata.
  */
 
+import { ladderSummary } from '../utils/ladderMeta';
 import React, { useEffect } from 'react';
 import {
   BarChart3,
@@ -303,6 +304,8 @@ export default function SecondaryNavDrawer({
             </div>
           </div>
 
+          <LadderEvidenceInfo />
+
           {onOpenAccount && (
             <div className="pt-2 border-t border-white/10">
               <button
@@ -331,6 +334,24 @@ export default function SecondaryNavDrawer({
           )}
         </div>
       </aside>
+    </div>
+  );
+}
+
+/** Qué datos reales de ladder alimentan al motor: parche, tamaño de muestra, fechas y antigüedad. */
+function LadderEvidenceInfo() {
+  const s = ladderSummary();
+  if (!s) return (
+    <div data-testid="ladder-evidence" className="pt-2 border-t border-white/10 text-[10px] text-lo-silver/60">Sin datos de ladder: el motor usa solo su heurística.</div>
+  );
+  const multi = Object.keys(s.patches).length > 1;
+  return (
+    <div data-testid="ladder-evidence" className="pt-2 border-t border-white/10 text-[10px] leading-relaxed text-lo-silver/70">
+      <div className="uppercase tracking-widest text-[9px] text-lo-silver/50 mb-1">Evidencia de ladder</div>
+      <div className="text-lo-beige/90">{s.tier} · parche {s.mainPatch ?? '—'}{multi ? ` (+${Object.keys(s.patches).length - 1} más)` : ''}</div>
+      <div>{s.games.toLocaleString('es-AR')} partidas · {s.regions.replace(/\+/g, ', ')}</div>
+      {s.dateRange && <div>{s.dateRange[0]} → {s.dateRange[1]}{s.ageDays != null ? ` · hace ${s.ageDays} d` : ''}</div>}
+      {s.stale && <div className="text-amber-300/90">Datos con más de 3 semanas: pueden no reflejar el meta actual.</div>}
     </div>
   );
 }

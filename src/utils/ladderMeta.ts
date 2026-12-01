@@ -113,3 +113,15 @@ export function ladderRoleWeight(id: string, role: string): number {
   const n = c.roles?.[role] ?? 0; if (n < LADDER_MIN_GAMES) return 0;
   return Math.max(0, Math.min(1, (n / (c.n || 1) - 0.05) / 0.2));
 }
+
+export interface LadderSummary { games: number; patches: Record<string, number>; mainPatch: string | null; dateRange: [string, string] | null; refDate: string | null; regions: string; tier: string; ageDays: number | null; stale: boolean }
+/** Resumen para mostrar en la UI qué evidencia se está usando y qué tan fresca es. Null sin datos. */
+export function ladderSummary(now: number = Date.now()): LadderSummary | null {
+  const m = (data.meta ?? {}) as any;
+  if (!(m.games > 0)) return null;
+  const patches: Record<string, number> = m.patches ?? {};
+  const mainPatch = Object.entries(patches).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const end = Array.isArray(m.dateRange) ? Date.parse(`${m.dateRange[1]}T23:59:59Z`) : NaN;
+  const ageDays = Number.isFinite(end) ? Math.max(0, Math.floor((now - end) / 86400000)) : null;
+  return { games: m.games, patches, mainPatch, dateRange: Array.isArray(m.dateRange) ? [m.dateRange[0], m.dateRange[1]] : null, refDate: m.refDate ?? null, regions: String(m.region ?? ''), tier: String(m.tier ?? 'Master+'), ageDays, stale: ageDays != null && ageDays > 21 };
+}

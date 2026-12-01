@@ -19,3 +19,21 @@ for (let i = 0; i < 6; i++) {
   assert.equal(withPick(c, c.hiddenId).bluePicks.concat(withPick(c, c.hiddenId).redPicks).filter((p) => !p.championId).length, 0);
 }
 console.log('✓ práctica: un hueco, orden, sin repetidos, valores finitos y calificación');
+
+// Progreso del modo práctica (almacenamiento simulado)
+import { loadAttempts, recordAttempt, summarize, clearAttempts } from '../src/utils/practiceProgress';
+const mem = new Map<string, string>();
+const st = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+assert.equal(summarize([]).attempts, 0);
+for (let i = 0; i < 25; i++) recordAttempt({ t: i, rank: i < 12 ? 60 : 3, total: 100, matchedReal: i % 5 === 0, realRank: 10 }, st);
+const att = loadAttempts(st);
+assert.equal(att.length, 25);
+const sm = summarize(att);
+assert.equal(sm.attempts, 25);
+assert.ok(sm.top10Rate! > 0.5 && sm.trend! > 0.3, 'la mejora reciente se refleja como tendencia positiva');
+assert.equal(sm.bestStreakTop10, 13);
+mem.set('dm.practice.v1', '{roto'); assert.deepEqual(loadAttempts(st), [], 'datos corruptos no rompen');
+for (let i = 0; i < 230; i++) recordAttempt({ t: i, rank: 1, total: 10, matchedReal: false, realRank: null }, st);
+assert.equal(loadAttempts(st).length, 200, 'tope de 200 intentos');
+clearAttempts(st); assert.equal(loadAttempts(st).length, 0);
+console.log('✓ progreso de práctica: registro, resumen, tendencia, corrupción y tope');

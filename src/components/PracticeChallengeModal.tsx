@@ -3,6 +3,7 @@ import { X, Dumbbell } from 'lucide-react';
 import type { Champion } from '../types';
 import drafts from '../data/ladderDrafts.json';
 import type { CompactDraft } from '../ladder/aggregate';
+import { loadAttempts, recordAttempt, clearAttempts, summarize, type PracticeAttempt } from '../utils/practiceProgress';
 import { buildChallenge, gradeChoice, scoreChoices, ROLES, type Challenge } from '../utils/practiceChallenge';
 
 const DATA = (drafts as unknown as { drafts: CompactDraft[] }).drafts;
@@ -14,6 +15,8 @@ const PracticeChallengeModal: React.FC<Props> = ({ isOpen, onClose, champions })
   const [seed, setSeed] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [attempts, setAttempts] = useState<PracticeAttempt[]>(() => loadAttempts());
+  const stats = useMemo(() => summarize(attempts), [attempts]);
   const name = (id: string | null) => (id ? champions.find((c) => c.id === id)?.name ?? id : '—');
 
   const challenge: Challenge | null = useMemo(() => {
@@ -26,6 +29,13 @@ const PracticeChallengeModal: React.FC<Props> = ({ isOpen, onClose, champions })
 
   const taken = new Set(challenge ? [...challenge.draft.bluePicks, ...challenge.draft.redPicks].map((s) => s.championId) : []);
   const options = champions.filter((c) => !taken.has(c.id) && c.name.toLowerCase().includes(q.toLowerCase())).slice(0, 24);
+  const pick = (id: string) => {
+    setPicked(id);
+    if (!challenge) return;
+    const sc = scoreChoices(challenge, champions); const g = gradeChoice(challenge, id, sc);
+    setAttempts(recordAttempt({ t: Date.now(), rank: g.yourRank, total: g.total, matchedReal: g.matchedReal, realRank: g.realRank }));
+  };
+  const pct = (x: number | null) => (x == null ? '—' : `${Math.round(x * 100)}%`);
   const next = () => { setPicked(null); setQ(''); setSeed((s) => s + 1); };
 
   const Side = ({ title, color, slots }: { title: string; color: string; slots: { role: string | null; championId: string | null }[] }) => (
@@ -58,6 +68,16 @@ const PracticeChallengeModal: React.FC<Props> = ({ isOpen, onClose, champions })
             <p className="text-sm text-lo-beige/90 mb-4">
               Sos el equipo <b>{challenge.side === 'BLUE' ? 'azul' : 'rojo'}</b> y te falta elegir el <b>{ROLE_ES[challenge.role]}</b>. ¿Qué jugás?
             </p>
+            {stats.attempts > 0 && (
+              <div data-testid="practice-progress" className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] text-lo-silver">
+                <span><b className="text-lo-beige">{stats.attempts}</b> retos</span>
+                <span>Percentil medio del motor: <b className="text-lo-beige">{pct(stats.avgPercentile)}</b></span>
+                <span>En el top 10: <b className="text-lo-beige">{pct(stats.top10Rate)}</b></span>
+                <span>Coincidís con la partida real: <b className="text-lo-beige">{pct(stats.matchedRate)}</b></span>
+                {stats.trend != null && <span>Tendencia (últimos 10): <b className={stats.trend >= 0 ? 'text-emerald-300' : 'text-amber-300'}>{stats.trend >= 0 ? '+' : ''}{Math.round(stats.trend * 100)} pts</b></span>}
+                <button onClick={() => { clearAttempts(); setAttempts([]); }} className="ml-auto text-lo-silver/60 hover:text-lo-gold" data-testid="practice-reset">Reiniciar</button>
+              </div>
+            )}
             <div className="flex flex-wrap gap-4 mb-5">
               <Side title="Lado azul" color="text-sky-400" slots={challenge.draft.bluePicks} />
               <Side title="Lado rojo" color="text-rose-400" slots={challenge.draft.redPicks} />
@@ -67,7 +87,7 @@ const PracticeChallengeModal: React.FC<Props> = ({ isOpen, onClose, champions })
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar campeón…" className="w-full mb-3 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm" />
                 <div className="flex flex-wrap gap-2">
                   {options.map((c) => (
-                    <button key={c.id} onClick={() => setPicked(c.id)} data-testid={`practice-pick-${c.id}`} className="px-3 py-1.5 rounded-lg text-xs border border-white/10 hover:border-lo-gold/60 bg-white/[0.03]">{c.name}</button>
+                    <button key={c.id} onClick={() => pick(c.id)} data-testid={`practice-pick-${c.id}`} className="px-3 py-1.5 rounded-lg text-xs border border-white/10 hover:border-lo-gold/60 bg-white/[0.03]">{c.name}</button>
                   ))}
                 </div>
               </>
