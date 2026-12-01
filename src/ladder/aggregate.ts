@@ -13,10 +13,11 @@ export const LADDER_HALF_LIFE_DAYS = 21;
 export interface LadderParticipant {
   championName?: string; championId?: number; teamPosition?: string; teamId?: number; win?: boolean;
   challenges?: Record<string, number | undefined>;
+  puuid?: string;
 }
 export interface LadderTeam { teamId?: number; bans?: { championId?: number; pickTurn?: number }[] }
 export interface LadderMatch {
-  metadata?: { matchId?: string };
+  metadata?: { matchId?: string; participants?: string[] };
   info?: { gameVersion?: string; teams?: LadderTeam[]; queueId?: number; gameDuration?: number; gameEndTimestamp?: number; gameCreation?: number; gameEndedInEarlySurrender?: boolean; participants?: LadderParticipant[] };
 }
 
@@ -61,7 +62,16 @@ export function displayPatch(v?: string): string | null {
   return Number(f[0].split('.')[0]) >= 20 ? f[0] : f[1];
 }
 
-export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number, opts: { patches?: string[]; stats?: Record<string, number> } = {}): boolean {
+/** Verificación de rango: solo cuentan partidas donde al menos `min` de los 10 jugadores están en las ligas Master+ (Challenger/GM/Master). */
+export interface MasterFilter { puuids: Set<string>; min: number }
+/** Cuántos de los 10 participantes están en la lista Master+ (usa info.participants[].puuid y, si falta, metadata.participants). */
+export function masterCount(m: LadderMatch, set: Set<string>): number {
+  const ids = (m.info?.participants ?? []).map((p) => p.puuid).filter(Boolean) as string[];
+  const all = ids.length === 10 ? ids : (m.metadata?.participants ?? []);
+  return all.filter((x) => set.has(x)).length;
+}
+
+export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number, opts: { patches?: string[]; stats?: Record<string, number>; master?: MasterFilter } = {}): boolean {
   const rej = (reason: string) => { if (opts.stats) opts.stats[reason] = (opts.stats[reason] ?? 0) + 1; return false; };
   const info = m.info; const id = m.metadata?.matchId;
   if (!info) return rej('sin_info');
@@ -71,6 +81,10 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
   if ((info.gameDuration ?? 0) < 900 || info.gameEndedInEarlySurrender) return rej('remake'); // remakes
   const parts = info.participants;
   if (!parts || parts.length !== 10) return rej('participantes_distinto_de_10');
+  if (opts.master && opts.master.min > 0) {
+    if (!opts.master.puuids.size) return rej('sin_lista_master');
+    if (masterCount(m, opts.master.puuids) < opts.master.min) return rej('no_master_plus');
+  }
   const patch = displayPatch(info.gameVersion);
   if (!patchMatches(opts.patches, info.gameVersion)) return rej(info.gameVersion ? 'otro_parche' : 'sin_gameVersion');
   const endMs = info.gameEndTimestamp ?? info.gameCreation ?? 0;

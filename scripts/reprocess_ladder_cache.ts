@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
 import { latestPatch, patchForms } from '../src/ladder/aggregate';
+import { loadMasterUnion } from './_masterList';
 import { buildOutputs, processMatches } from '../src/ladder/process';
 import type { LadderMatch } from '../src/ladder/aggregate';
 
@@ -76,8 +77,9 @@ if (trainFrac > 0 && trainFrac < 1) {
   const trainFiles = stamped.slice(0, cutIdx).map((x) => x.f);
   function* loadTrain(): Generator<LadderMatch> { for (const f of trainFiles) { try { yield JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; } catch { /* ya contado */ } } }
   const now0 = Date.now();
-  const rt = processMatches(loadTrain(), resolve, now0, patches);
-  const ot = buildOutputs(rt, { regions, now: now0, patches });
+  const mlT = loadMasterUnion(regions); const masterT = { puuids: mlT.puuids, min: Number(arg('min-master', '10')) };
+  const rt = processMatches(loadTrain(), resolve, now0, patches, masterT);
+  const ot = buildOutputs(rt, { regions, now: now0, patches, master: masterT });
   if (ot.errors.length) { console.error('NO se escribió nada:\n - ' + ot.errors.join('\n - ')); process.exit(2); }
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'ladderMeta.json'), JSON.stringify(ot.meta));
@@ -88,8 +90,13 @@ if (trainFrac > 0 && trainFrac < 1) {
 }
 const now = Date.now();
 if (patches.length === 1 && patches[0] === 'latest') { const lp = latestPatch(load()); patches.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
-const r = processMatches(load(), resolve, now, patches);
-const out = buildOutputs(r, { regions, now, patches });
+const minMaster = Number(arg('min-master', '10'));
+const ml = loadMasterUnion(regions);
+const master = { puuids: ml.puuids, min: minMaster };
+console.log(`Verificación Master+: mínimo ${minMaster}/10 en liga Master+ · listas: ${ml.found.join(', ') || '(ninguna)'} (${ml.puuids.size} jugadores)${ml.missing.length ? ' · FALTAN: ' + ml.missing.join(', ') : ''}`);
+if (minMaster > 0 && !ml.puuids.size) { console.error('No hay listas Master+ en .cache/master/. Corré primero: npm run master:ladder -- --region ' + regions.join(',') + '  (3 llamadas por región, sin bajar partidas).'); process.exit(3); }
+const r = processMatches(load(), resolve, now, patches, master);
+const out = buildOutputs(r, { regions, now, patches, master });
 const champs = Object.keys(out.meta.champions).length;
 const roleCells = Object.values(out.meta.champions).reduce((a, c) => a + Object.keys(c.roles).length, 0);
 console.log(`\nPartidas: ${r.total} leídas · ${r.valid} válidas · ${unreadable} ilegibles`);

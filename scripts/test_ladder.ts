@@ -90,3 +90,34 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   if (sm) { assert.ok(sm.games > 0 && sm.mainPatch, 'resumen con partidas y parche'); assert.equal(sm.stale, false); assert.equal(ladderSummary(Date.parse('2027-03-01T00:00:00Z'))!.stale, true, 'datos viejos se marcan'); }
   console.log('✓ ladderSummary');
 }
+
+// ---- Solo Master+: los 10 jugadores deben estar en las ligas Master+
+{
+  const mkP = (id: string, puuids: string[]) => { const m = mk(id, names) as any; m.info.participants.forEach((p: any, i: number) => (p.puuid = puuids[i])); m.metadata = { matchId: id, participants: puuids }; return m as LadderMatch; };
+  const ids = names.map((_, i) => `pp${i}`);
+  const all = new Set(ids), nine = new Set(ids.slice(0, 9));
+  const stats: Record<string, number> = {};
+  assert.equal(addMatch(newLadderAcc(), mkP('M_1', ids), res, Date.now(), { master: { puuids: all, min: 10 }, stats }), true, '10/10 Master+ entra');
+  assert.equal(addMatch(newLadderAcc(), mkP('M_2', ids), res, Date.now(), { master: { puuids: nine, min: 10 }, stats }), false, '9/10 no entra con min=10');
+  assert.equal(stats.no_master_plus, 1);
+  assert.equal(addMatch(newLadderAcc(), mkP('M_3', ids), res, Date.now(), { master: { puuids: nine, min: 9 }, stats }), true, 'min configurable');
+  assert.equal(addMatch(newLadderAcc(), mkP('M_4', ids), res, Date.now(), { master: { puuids: new Set(), min: 10 }, stats }), false, 'sin lista no se puede verificar → se descarta');
+  assert.equal(stats.sin_lista_master, 1);
+  // sin puuid en participants: usa metadata.participants
+  const m5 = mkP('M_5', ids); (m5.info!.participants as any[]).forEach((p) => delete p.puuid);
+  assert.equal(addMatch(newLadderAcc(), m5, res, Date.now(), { master: { puuids: all, min: 10 } }), true, 'usa metadata.participants');
+  // el recolector entrega la lista completa Master+ (incluye entradas no muestreadas)
+  let listed: string[] = [];
+  await collectLadder({ apiKey: 'k', region: 'LAS', maxPlayers: 0, matchesPerPlayer: 0, maxMatches: 0, days: 1, onMasterList: (p) => { listed = p; }, sleep: async () => {},
+    fetchImpl: (async (url: string) => new Response(JSON.stringify(String(url).includes('challengerleagues') ? { entries: [{ puuid: 'a' }, { puuid: 'b' }] } : String(url).includes('masterleagues') && !String(url).includes('grand') ? { entries: [{ puuid: 'c' }] } : { entries: [] }), { status: 200 })) as any,
+    cache: { has: () => false, get: () => undefined, put: () => {} } });
+  assert.deepEqual(listed.sort(), ['a', 'b', 'c'], 'lista Master+ completa');
+  // la salida declara si el rango fue verificado
+  const { processMatches: pm, buildOutputs: bo } = await import('../src/ladder/process');
+  const ok = Array.from({ length: 250 }, (_, i) => mkP(`Z_${i}`, ids));
+  const o1 = bo(pm(ok, res, Date.now(), [], { puuids: all, min: 10 }), { regions: ['LAS'], now: Date.now(), patches: [], master: { puuids: all, min: 10 } });
+  assert.equal((o1.meta.meta as any).masterPlus.verified, true);
+  const o2 = bo(pm(ok, res, Date.now(), []), { regions: ['LAS'], now: Date.now(), patches: [] });
+  assert.equal((o2.meta.meta as any).masterPlus.verified, false);
+  console.log('✓ ladder: solo Master+ (10/10 verificado, lista completa, meta declara verificación)');
+}

@@ -117,6 +117,9 @@ The application will bundle all static assets into `dist/` and run the consolida
 ## Datos de ladder (Riot API, Master+)
 `RIOT_API_KEY=RGAPI-... npm run build:ladder -- --region LAS --players 150 --days 14` descarga partidas SoloQ de Master+ (Match-V5; varias regiones separadas por coma), las agrega por campeón+rol (ponderadas por recencia) y escribe `src/data/ladderMeta.json`. La caché reanudable queda en `.cache/ladder/` (fuera de git). La clave de desarrollo dura 24 h y admite ~100 req/2 min: una corrida grande tarda; si se corta, volver a ejecutar reanuda.
 
+### Solo Master+ (verificación de rango)
+Match-V5 no informa el rango de cada jugador y una partida de un Master+ puede incluir jugadores de menor rango. Por eso el pipeline descarga la **lista completa** de Challenger/Grandmaster/Master de cada región (`.cache/master/<REGION>.json`, fuera de git) y **solo cuenta partidas donde los 10 jugadores están en esas ligas** (`--min-master 10`, valor por defecto; `0` desactiva la verificación y no se recomienda). `build:ladder` guarda las listas solo; para una caché ya descargada: `RIOT_API_KEY=... npm run master:ladder -- --region LAS,LAN,BR,NA,EUW,KR` (3 llamadas por región, sin bajar partidas) y luego `npm run reprocess:ladder -- --patch latest`. `ladderMeta.json` declara `masterPlus.verified` y la barra lateral lo muestra; `npm run check:ladder` también. El backtest aplica el mismo filtro. Con 10/10 Master+ la muestra baja bastante (sobre todo en regiones chicas): si quedan menos de 200 partidas válidas no se escribe nada.
+
 ### Backtest del motor con partidas reales
 `npm run backtest:ladder` (en tu PC, después de `build:ladder`) evalúa las partidas guardadas en `.cache/ladder/` y mide cuántas veces el valor global del motor coincide con el ganador. Para una cifra sin fuga de datos usá `$env:DM_DISABLE_LADDER="1"` antes de correrlo (PowerShell). ~50% = azar.
 
@@ -148,5 +151,5 @@ El backtest sobre partidas reales de ladder (`npm run backtest:ladder`) da ~52% 
 **Pendiente**
 - Validar el centrado de líneas con el backtest sin fuga sobre tu caché real (la señal global del motor sigue cerca del azar).
 - Selector de parche en la interfaz: hoy hay un único conjunto de datos por despliegue (el parche vigente); un selector real requiere publicar metas por parche.
-- Rangos por debajo de Master (Diamante): el recolector usa las ligas Master+ de Riot; añadir Diamante exige otro endpoint (League-V4 por división).
+- Rangos por debajo de Master: descartados a propósito (solo Master+).
 - Seguir dividiendo `App.tsx` (bloque de selección de campeones, ~440 líneas).

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { collectLadder } from '../src/ladder/collector';
 import { latestPatch, type LadderMatch } from '../src/ladder/aggregate';
 import { buildOutputs, processMatches } from '../src/ladder/process';
+import { loadMasterUnion, saveMasterList } from './_masterList';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
 
 const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -32,12 +33,18 @@ for (const region of regions) {
     apiKey, region, cache, log: (s) => console.log(s),
     maxPlayers: Number(arg('players', '150')), matchesPerPlayer: Number(arg('per-player', '20')),
     maxMatches: Number(arg('max-matches', '2000')), days: Number(arg('days', '14')),
+    onMasterList: (p) => { if (p.length) saveMasterList(region, p); },
   })));
 }
 const resolveP = (p: any) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
 if (patchFilter.length === 1 && patchFilter[0] === 'latest') { const lp = latestPatch(all); patchFilter.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
-const r = processMatches(all, resolveP, now, patchFilter);
-const out = buildOutputs(r, { regions, now, patches: patchFilter });
+// Solo Master+: se exige que los 10 jugadores estén en las ligas Master+ (--min-master N; 0 = sin verificar, no recomendado).
+const minMaster = Number(arg('min-master', '10'));
+const ml = loadMasterUnion(regions);
+const master = { puuids: ml.puuids, min: minMaster };
+console.log(`Verificación Master+: mínimo ${minMaster}/10 jugadores en liga Master+ · listas de ${ml.found.join(', ') || '(ninguna)'} (${ml.puuids.size} jugadores)${ml.missing.length ? ' · FALTAN: ' + ml.missing.join(', ') : ''}`);
+const r = processMatches(all, resolveP, now, patchFilter, master);
+const out = buildOutputs(r, { regions, now, patches: patchFilter, master });
 console.log(`${r.valid}/${r.total} partidas válidas · descartes: ${JSON.stringify(r.stats)}`);
 console.log('Parches:', JSON.stringify(out.meta.meta.patches), patchFilter.length ? `(filtrado a ${patchFilter.join(', ')})` : '(sin filtro: --patch 26.23 para quedarte con un parche)');
 if (out.errors.length) { console.error('No se sobreescribe nada: ' + out.errors.join('; ') + '. La caché quedó guardada: probá `npm run reprocess:ladder -- --inspect`.'); process.exit(2); }

@@ -17,6 +17,8 @@ export interface CollectorOptions {
   sleep?: (ms: number) => Promise<void>;
   log?: (s: string) => void;
   /** Caché de partidas ya descargadas (reanudar tras cortes). */
+  /** Recibe la lista completa de puuids Master+ de la región (para verificar el rango de los 10 jugadores de cada partida). */
+  onMasterList?: (puuids: string[]) => void;
   cache: { has(id: string): boolean; get(id: string): LadderMatch | undefined; put(id: string, m: LadderMatch): void };
 }
 
@@ -55,8 +57,12 @@ export async function collectLadder(o: CollectorOptions): Promise<LadderMatch[]>
   for (const tier of ['challengerleagues', 'grandmasterleagues', 'masterleagues']) {
     const league = await get<{ entries?: Entry[] }>(`${routing.platformHost}/lol/league/v4/${tier}/by-queue/${QUEUE}`);
     entries.push(...(league?.entries ?? []).sort((a, b) => (b.leaguePoints ?? 0) - (a.leaguePoints ?? 0)));
-    if (entries.length >= o.maxPlayers) break;
   }
+  // Lista COMPLETA Master+ de la región (no solo los jugadores muestreados): sirve para descartar partidas con rivales/aliados de menor rango.
+  const masterList = entries.map((e) => e.puuid).filter(Boolean) as string[];
+  const noPuuid = entries.length - masterList.length;
+  if (noPuuid > 0) log(`aviso: ${noPuuid} entradas de liga sin puuid (formato antiguo): la verificación de rango será incompleta`);
+  o.onMasterList?.(masterList);
   const puuids: string[] = [];
   for (const e of entries.slice(0, o.maxPlayers)) {
     if (e.puuid) { puuids.push(e.puuid); continue; }
