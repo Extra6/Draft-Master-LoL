@@ -32,6 +32,9 @@ interface SecondaryNavDrawerProps {
   onClose: () => void;
   activeSection: AppSection;
   isLobbyOpen: boolean;
+  isCompetitiveMode: boolean;
+  onOpenSandbox: () => void;
+  onOpenCompetitive: () => void;
   onSelectSection: (section: AppSection) => void;
   onOpenDraftLobby: () => void;
   onOpenMechanicalLab: () => void;
@@ -66,6 +69,9 @@ export default function SecondaryNavDrawer({
   onClose,
   activeSection,
   isLobbyOpen,
+  isCompetitiveMode,
+  onOpenSandbox,
+  onOpenCompetitive,
   onSelectSection,
   onOpenDraftLobby,
   onOpenMechanicalLab,
@@ -128,26 +134,50 @@ export default function SecondaryNavDrawer({
             <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-wider text-lo-silver/60">
               Principal
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onSelectSection('SANDBOX');
-                onClose();
-              }}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left text-xs transition-colors cursor-pointer ${
-                activeSection === 'SANDBOX' && !isLobbyOpen
-                  ? 'bg-lo-gold/12 text-lo-gold border border-lo-gold/30 font-semibold'
-                  : 'text-lo-beige hover:bg-white/5 border border-transparent'
-              }`}
-            >
-              <Compass className="w-4 h-4 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <div>Sandbox de Draft</div>
-                <div className="text-[10px] text-lo-silver/70 font-normal">
-                  Espacio principal de decisión
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                data-testid="nav-sandbox"
+                onClick={() => {
+                  onOpenSandbox();
+                  onClose();
+                }}
+                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left text-xs transition-colors cursor-pointer ${
+                  activeSection === 'SANDBOX' && !isLobbyOpen && !isCompetitiveMode
+                    ? 'bg-lo-gold/12 text-lo-gold border border-lo-gold/30 font-semibold'
+                    : 'text-lo-beige hover:bg-white/5 border border-transparent'
+                }`}
+              >
+                <Compass className="w-4 h-4 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div>Sandbox de Draft</div>
+                  <div className="text-[10px] text-lo-silver/70 font-normal">
+                    Espacio principal de decisión
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+              <button
+                type="button"
+                data-testid="nav-competitive"
+                onClick={() => {
+                  onOpenCompetitive();
+                  onClose();
+                }}
+                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left text-xs transition-colors cursor-pointer ${
+                  activeSection === 'SANDBOX' && !isLobbyOpen && isCompetitiveMode
+                    ? 'bg-emerald-500/12 text-emerald-200 border border-emerald-400/40 font-semibold'
+                    : 'text-lo-beige hover:bg-white/5 border border-transparent'
+                }`}
+              >
+                <Shield className="w-4 h-4 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div>Modo Competitivo</div>
+                  <div className="text-[10px] text-lo-silver/70 font-normal">
+                    Asistente en vivo, rival oculto
+                  </div>
+                </div>
+              </button>
+            </div>
           </div>
 
           {/* Team Prep */}

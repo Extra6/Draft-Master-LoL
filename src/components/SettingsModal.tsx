@@ -85,20 +85,15 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                     >
                       <RotateCcw className="w-4 h-4" /> Deshacer último pick o bloqueo
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => { setShowConfig(false); void toggleBuilderMode(); }}
-                      className="settings-action"
-                    >
-                      <Sword className="w-4 h-4" /> {isBuilderMode ? "Volver al flujo guiado" : "Edición libre del tablero"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setShowConfig(false); enterCompetitiveMode(); }}
-                      className="settings-action"
-                    >
-                      <Shield className="w-4 h-4" /> {isCompetitiveMode ? "Reiniciar Modo Competitivo" : "Modo Competitivo (En Vivo)"}
-                    </button>
+                    {isCompetitiveMode && (
+                      <button
+                        type="button"
+                        onClick={() => { setShowConfig(false); enterCompetitiveMode(); }}
+                        className="settings-action"
+                      >
+                        <Shield className="w-4 h-4" /> Reiniciar Modo Competitivo
+                      </button>
+                    )}
                     {isBuilderMode && (
                       <button
                         type="button"

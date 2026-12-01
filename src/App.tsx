@@ -798,7 +798,7 @@ export default function App() {
   // Lobby Staging States (direct entry into Sandbox by default)
   const [showLobby, setShowLobby] = useState(false);
   const [selectedFormat, setSelectedFormat] = useState<
-    "TOURNAMENT" | "SCENARIO" | "BUILDER" | "COMPETITIVE"
+    "TOURNAMENT" | "SCENARIO"
   >("TOURNAMENT");
   const [selectedSide, setSelectedSide] = useState<Side | "RANDOM">("BLUE");
   const [selectedScenarioType, setSelectedScenarioType] = useState<
@@ -3286,76 +3286,9 @@ export default function App() {
                         <span className="text-[9px] text-lo-silver/60">
                           {tacticalHistory.length} decisiones registradas
                         </span>
-                        <button
-                          id="open-tactical-progress-lobby-btn"
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setShowTacticalProgressModal(true);
-                          }}
-                          className="text-[9px] text-lo-gold hover:text-white font-bold uppercase tracking-wider flex items-center gap-1 transition-colors z-10"
-                        >
-                          <TrendingUp className="w-3 h-3" />
-                          Mi Progreso
-                        </button>
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => setSelectedFormat("BUILDER")}
-                      className={`w-full text-left p-4 rounded-2xl border transition-all relative overflow-hidden group ${
-                        selectedFormat === "BUILDER"
-                          ? "border-lo-gold bg-lo-gold/10 shadow-[0_0_20px_rgba(200,170,110,0.15)] ring-1 ring-lo-gold/30"
-                          : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 mb-2">
-                        <div
-                          className={`p-2 rounded-xl transition-colors ${selectedFormat === "BUILDER" ? "bg-lo-gold/20 text-lo-gold" : "bg-white/5 text-lo-silver"}`}
-                        >
-                          <Sparkles className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
-                            Constructor Libre (Sandbox)
-                          </h4>
-                          <span className="text-[8px] text-[#00a3db] uppercase font-mono font-bold">
-                            Composición Libre
-                          </span>
-                        </div>
-                      </div>
-                      <p className="text-[10px] text-lo-silver/70 leading-relaxed font-serif italic">
-                        Arma cualquier alineación libremente, intercambia roles y consulta diagnósticos de sinergia en tiempo real.
-                      </p>
-                    </button>
-
-                    <button
-                      onClick={() => setSelectedFormat("COMPETITIVE")}
-                      className={`w-full text-left p-4 rounded-2xl border transition-all relative overflow-hidden group ${
-                        selectedFormat === "COMPETITIVE"
-                          ? "border-lo-gold bg-lo-gold/10 shadow-[0_0_20px_rgba(200,170,110,0.15)] ring-1 ring-lo-gold/30"
-                          : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 mb-2">
-                        <div
-                          className={`p-2 rounded-xl transition-colors ${selectedFormat === "COMPETITIVE" ? "bg-lo-gold/20 text-lo-gold" : "bg-white/5 text-lo-silver"}`}
-                        >
-                          <Shield className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
-                            Modo Competitivo (En Vivo)
-                          </h4>
-                          <span className="text-[8px] text-emerald-300 uppercase font-mono font-bold">
-                            Asistente de Torneo
-                          </span>
-                        </div>
-                      </div>
-                      <p className="text-[10px] text-lo-silver/70 leading-relaxed font-serif italic">
-                        Roles rivales ocultos como flex, recomendaciones dinámicas turno a turno, contexto de pools/maestría del equipo y prioridad a picks flex multi-rol.
-                      </p>
-                    </button>
                   </div>
                 </div>
 
@@ -3366,17 +3299,7 @@ export default function App() {
                       2. Elige Lado y Parámetros
                     </label>
                   </div>
-                  {selectedFormat === "BUILDER" ? (
-                    <div className="h-[calc(100%-2.5rem)] flex flex-col justify-center items-center text-center p-6 bg-lo-gold/5 border border-lo-gold/10 rounded-2xl relative">
-                      <Sparkles className="w-8 h-8 text-lo-gold mb-3 animate-pulse" />
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-lo-gold mb-1">
-                        Modo Libre Habilitado
-                      </h4>
-                      <p className="text-[10px] text-lo-silver/60 max-w-xs leading-relaxed font-serif italic">
-                        En modo libre el orden y lados están desbloqueados. Puedes seleccionar para ambos equipos y probar composiciones dinámicamente.
-                      </p>
-                    </div>
-                  ) : selectedFormat === "SCENARIO" ? (
+                  {selectedFormat === "SCENARIO" ? (
                     <div className="flex flex-col gap-4">
                       <div>
                         <label className="block text-[9px] font-bold uppercase tracking-widest text-lo-gold mb-2">
@@ -3545,21 +3468,9 @@ export default function App() {
               </div>
 
               <button
-                id="start-sandbox-btn"
-                type="button"
-                onClick={() => champions.length && startNewDraft(champions, "BUILDER")}
-                disabled={loading}
-                className="w-full mb-3 py-5 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.2em] text-xs lg:text-sm rounded-2xl hover:bg-white transition-all flex flex-col items-center gap-1 disabled:opacity-50"
-              >
-                ABRIR SANDBOX COMPETITIVO
-                <span className="text-[10px] font-mono font-normal normal-case tracking-normal opacity-80">
-                  Armá o editá cualquier draft parcial y obtené la mejor próxima decisión y por qué
-                </span>
-              </button>
-              <button
                 onClick={() => champions.length && startNewDraft(champions)}
                 disabled={loading}
-                className="w-full py-3 bg-white/10 text-lo-beige border border-white/15 font-bold uppercase tracking-[0.2em] text-[11px] rounded-2xl hover:bg-white/20 transition-all active:scale-95 flex items-center justify-center gap-3 group relative overflow-hidden disabled:opacity-50"
+                id="start-session-btn" className="w-full py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.2em] text-xs rounded-2xl hover:bg-white transition-all active:scale-95 flex items-center justify-center gap-3 group relative overflow-hidden disabled:opacity-50"
               >
                 <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/25 to-transparent -translate-x-full group-hover:animate-shine" />
                 {loading ? (
@@ -3575,69 +3486,6 @@ export default function App() {
                 )}
               </button>
 
-              {/* Competitive Training Labs */}
-              <details className="mt-6 pt-5 border-t border-white/10 space-y-3" id="secondary-labs">
-                <summary className="cursor-pointer text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-lo-silver">
-                  Herramientas secundarias (laboratorios offline)
-                </summary>
-                <div className="flex items-center justify-between mt-3">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-lo-gold">
-                    Laboratorios de Entrenamiento Autónomo (100% Offline)
-                  </span>
-                  <span className="text-[9px] font-mono text-lo-silver/60">
-                    173 Campeones · 5 Roles · Cero Datos Simulados
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <button
-                    id="open-mechanical-lab-btn"
-                    type="button"
-                    onClick={() => setShowMechanicalLab(true)}
-                    disabled={loading}
-                    className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 hover:border-lo-gold/50 text-left transition-all flex items-center gap-3 disabled:opacity-40"
-                  >
-                    <div className="p-2 rounded-lg bg-lo-gold/15 text-lo-gold shrink-0">
-                      <Cpu className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-lo-beige">Lab. de Mecánicas</div>
-                      <div className="text-[10px] text-lo-silver/65">Cadenas causales y estados</div>
-                    </div>
-                  </button>
-
-                  <button
-                    id="open-counterpick-lab-btn"
-                    type="button"
-                    onClick={() => setShowCounterpickLab(true)}
-                    disabled={loading}
-                    className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 hover:border-lo-red/50 text-left transition-all flex items-center gap-3 disabled:opacity-40"
-                  >
-                    <div className="p-2 rounded-lg bg-lo-red/15 text-[#ee5a5a] shrink-0">
-                      <Swords className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-lo-beige">Lab. de Counterpicks</div>
-                      <div className="text-[10px] text-lo-silver/65">Duelos directos por carril</div>
-                    </div>
-                  </button>
-
-                  <button
-                    id="open-comp-builder-lab-btn"
-                    type="button"
-                    onClick={() => setShowCompBuilderLab(true)}
-                    disabled={loading}
-                    className="p-3.5 rounded-xl bg-white/[0.04] border border-white/10 hover:border-lo-blue/50 text-left transition-all flex items-center gap-3 disabled:opacity-40"
-                  >
-                    <div className="p-2 rounded-lg bg-lo-blue/15 text-[#00a3db] shrink-0">
-                      <Layers className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-lo-beige">Constructor 5v5</div>
-                      <div className="text-[10px] text-lo-silver/65">Win conditions y comparador</div>
-                    </div>
-                  </button>
-                </div>
-              </details>
             </motion.div>
           </div>
         ) : (
@@ -4561,92 +4409,31 @@ export default function App() {
                     animate={{ opacity: 1, scale: 1 }}
                     className="flex-1 flex flex-col"
                   >
-                    {/* Selector de modo del Sandbox */}
-                    <div
-                      className="flex flex-wrap items-center justify-between gap-2 mb-3 px-3 py-2 rounded-xl bg-lo-deep/70 border border-white/10"
-                      data-testid="sandbox-mode-switcher"
-                    >
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10px] font-mono uppercase tracking-wider text-lo-silver/80 mr-1">
-                          Modo:
+                    {/* Modo Competitivo: lado propio (el modo se entra desde la barra lateral) */}
+                    {isCompetitiveMode && draft && (
+                      <div
+                        className="flex flex-wrap items-center gap-2 mb-3 px-3 py-2 rounded-xl bg-lo-deep/70 border border-white/10"
+                        data-testid="sandbox-mode-switcher"
+                      >
+                        <button
+                          type="button"
+                          data-testid="competitive-side-toggle"
+                          onClick={() =>
+                            enterCompetitiveMode(draft.playerSide === "BLUE" ? "RED" : "BLUE")
+                          }
+                          className={`px-2.5 py-1 rounded border text-[10px] font-mono font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                            draft.playerSide === "BLUE"
+                              ? "border-lo-blue/60 bg-lo-blue/15 text-[#66d1ff]"
+                              : "border-lo-red/60 bg-lo-red/15 text-[#ff8e8e]"
+                          }`}
+                        >
+                          Nuestro lado: {draft.playerSide === "BLUE" ? "AZUL" : "ROJO"}
+                        </button>
+                        <span className="text-[10px] font-mono text-lo-silver/80">
+                          Modo Competitivo · Rival oculto/flex · Maestría activa
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!isBuilderMode) void toggleBuilderMode();
-                          }}
-                          className={`px-2.5 py-1 rounded border text-[10px] font-semibold uppercase tracking-wider cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                            isBuilderMode && !isCompetitiveMode
-                              ? "border-lo-gold bg-lo-gold/15 text-lo-gold"
-                              : "border-white/15 text-lo-silver hover:text-white"
-                          }`}
-                        >
-                          Sandbox Libre
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="mode-competitive-btn"
-                          onClick={() => enterCompetitiveMode()}
-                          className={`px-2.5 py-1 rounded border text-[10px] font-semibold uppercase tracking-wider cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                            isCompetitiveMode
-                              ? "border-emerald-400/70 bg-emerald-500/15 text-emerald-200"
-                              : "border-white/15 text-lo-silver hover:text-white"
-                          }`}
-                        >
-                          Modo Competitivo
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isBuilderMode || isCompetitiveMode) {
-                              setIsCompetitiveMode(false);
-                              if (isBuilderMode) {
-                                void toggleBuilderMode();
-                              } else {
-                                setDraft((prev) =>
-                                  prev
-                                    ? advanceToNextUncompletedTurn({
-                                        ...prev,
-                                        blueBans: (prev.blueBans || []).filter(Boolean),
-                                        redBans: (prev.redBans || []).filter(Boolean),
-                                      })
-                                    : prev,
-                                );
-                              }
-                            }
-                          }}
-                          className={`px-2.5 py-1 rounded border text-[10px] font-semibold uppercase tracking-wider cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                            !isBuilderMode && !isCompetitiveMode
-                              ? "border-lo-blue bg-lo-blue/15 text-[#00a3db]"
-                              : "border-white/15 text-lo-silver hover:text-white"
-                          }`}
-                        >
-                          Guiado / vs IA
-                        </button>
                       </div>
-
-                      {isCompetitiveMode && draft && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            data-testid="competitive-side-toggle"
-                            onClick={() =>
-                              enterCompetitiveMode(draft.playerSide === "BLUE" ? "RED" : "BLUE")
-                            }
-                            className={`px-2.5 py-1 rounded border text-[10px] font-mono font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                              draft.playerSide === "BLUE"
-                                ? "border-lo-blue/60 bg-lo-blue/15 text-[#66d1ff]"
-                                : "border-lo-red/60 bg-lo-red/15 text-[#ff8e8e]"
-                            }`}
-                          >
-                            Nuestro lado: {draft.playerSide === "BLUE" ? "AZUL" : "ROJO"}
-                          </button>
-                          <span className="text-[10px] font-mono text-lo-silver/80">
-                            Rival oculto/flex · Maestría activa
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                    )}
 
                     <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 mb-4 lg:mb-8 bg-lo-border/50 border border-lo-border p-3 lg:p-4 rounded-xl lg:rounded-2xl items-center backdrop-blur-sm">
                       <div
@@ -5732,6 +5519,17 @@ export default function App() {
         onClose={() => setSecondaryMenuOpen(false)}
         activeSection={activeSection}
         isLobbyOpen={showLobby}
+        isCompetitiveMode={isCompetitiveMode}
+        onOpenSandbox={() => {
+          setShowLobby(false);
+          setActiveSection("SANDBOX");
+          if (isCompetitiveMode) void toggleBuilderMode(); // sale del modo competitivo conservando el tablero
+        }}
+        onOpenCompetitive={() => {
+          setShowLobby(false);
+          setActiveSection("SANDBOX");
+          if (!(isCompetitiveMode && draft)) enterCompetitiveMode();
+        }}
         onSelectSection={(sec) => {
           setShowLobby(false);
           setActiveSection(sec);

@@ -335,6 +335,30 @@ try {
     `savedDrafts=${savedDraftCount}, promoted=${promotedOk}, stats=${statsMatchesOk}`
   );
 
+// Escenario 15c: la barra lateral entra DIRECTO a cada modo (sin menús intermedios) y el lobby ya no duplica accesos.
+try {
+  const openDrawer = async () => { await click(`document.querySelector('#secondary-menu-trigger')`); await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000); };
+  await openDrawer();
+  await click(`document.querySelector('[data-testid="nav-competitive"]')`);
+  const comp = await waitFor(`!!document.querySelector('[data-testid="competitive-side-toggle"]')`, 6000);
+  const noLobby = await ev(`!/Sala de Preparación Táctica/i.test(document.body.innerText)`);
+  step('15c. Barra lateral → Modo Competitivo entra directo (sin menú intermedio)', comp && noLobby === true);
+  await openDrawer();
+  await click(`document.querySelector('[data-testid="nav-sandbox"]')`);
+  const left = await waitFor(`!document.querySelector('[data-testid="competitive-side-toggle"]')`, 6000);
+  step('15d. Barra lateral → Sandbox sale del Modo Competitivo', left);
+  await openDrawer();
+  await click(`[...document.querySelectorAll('#secondary-nav-drawer button')].find(b=>/Torneo y Escenarios/i.test(b.textContent))`);
+  await waitFor(`/Sala de Preparación Táctica/i.test(document.body.innerText)`, 4000);
+  const lobbyText = await ev(`document.body.innerText`);
+  const clean = !/Constructor Libre|Modo Competitivo \(En Vivo\)|ABRIR SANDBOX|Herramientas secundarias|Laboratorios de Entrenamiento/i.test(lobbyText) && /Tournament Scratch Draft/i.test(lobbyText);
+  step('15e. El lobby solo ofrece Torneo/Escenarios (sin Sandbox, Competitivo ni laboratorios duplicados)', clean);
+  await shot('15e_lobby_simplificado');
+  await openDrawer();
+  await click(`document.querySelector('[data-testid="nav-sandbox"]')`);
+  await sleep(400);
+} catch (e) { step('15c. Navegación directa por modos', false, e.message); }
+
 // Escenario 16: un enlace compartido (#d=...) carga el draft en el tablero.
 try {
   const payload = Buffer.from(JSON.stringify({ v: 1, b: ['Ahri', 'Vi', null, 'Jinx', 'Lulu'], r: ['Aatrox', null, 'Syndra', 'Ezreal', 'Nami'], bb: ['Zed'], rb: [], t: 0, s: 'BLUE' })).toString('base64url');
