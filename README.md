@@ -100,3 +100,6 @@ The application will bundle all static assets into `dist/` and run the consolida
 
 ### Backtest del motor con partidas reales
 `npm run backtest:ladder` (en tu PC, después de `build:ladder`) evalúa las partidas guardadas en `.cache/ladder/` y mide cuántas veces el valor global del motor coincide con el ganador. Para una cifra sin fuga de datos usá `$env:DM_DISABLE_LADDER="1"` antes de correrlo (PowerShell). ~50% = azar.
+
+### Reprocesar la caché sin llamar a Riot
+`npm run reprocess:ladder -- --inspect` muestra los formatos reales de la caché y por qué se descarta cada partida. `npm run reprocess:ladder -- --patch 26.23 --dry-run` valida sin escribir; sin `--dry-run` escribe `ladderMeta.json` y `ladderDrafts.json`. `--patch` acepta `26.23` (nombre de temporada) o `16.23` (versión interna que devuelve Riot en `gameVersion`).

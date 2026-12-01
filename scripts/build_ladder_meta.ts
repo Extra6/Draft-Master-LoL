@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { collectLadder } from '../src/ladder/collector';
-import { addMatch, compactLadder, newLadderAcc, toCompactDraft, type CompactDraft, type LadderMatch } from '../src/ladder/aggregate';
+import type { LadderMatch } from '../src/ladder/aggregate';
+import { buildOutputs, processMatches } from '../src/ladder/process';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
 
 const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -16,11 +17,8 @@ const patchFilter = arg('patch', '').split(',').map((x) => x.trim()).filter(Bool
 const regions = arg('region', 'LAS').toUpperCase().split(',').map((r) => r.trim()).filter(Boolean);
 const file = (dir: string, id: string) => path.join(dir, `${id.replace(/[^A-Za-z0-9_]/g, '')}.json`);
 
-const acc = newLadderAcc();
 const now = Date.now();
-let kept = 0; let total = 0;
-const drafts: CompactDraft[] = [];
-const resolveP = (p: any) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
+const all: LadderMatch[] = [];
 for (const region of regions) {
   const dir = path.join('.cache', 'ladder', region);
   fs.mkdirSync(dir, { recursive: true });
@@ -30,26 +28,19 @@ for (const region of regions) {
     put: (id: string, m: LadderMatch) => fs.writeFileSync(file(dir, id), JSON.stringify(m)),
   };
   console.log(`=== ${region} ===`);
-  const matches = await collectLadder({
+  all.push(...(await collectLadder({
     apiKey, region, cache, log: (s) => console.log(s),
     maxPlayers: Number(arg('players', '150')), matchesPerPlayer: Number(arg('per-player', '20')),
     maxMatches: Number(arg('max-matches', '2000')), days: Number(arg('days', '14')),
-  });
-  total += matches.length;
-  for (const m of matches) {
-    if (addMatch(acc, m, resolveP, now, { patches: patchFilter })) {
-      kept++;
-      const cd = toCompactDraft(m, resolveP);
-      if (cd) drafts.push(cd);
-    }
-  }
+  })));
 }
-console.log(`${kept}/${total} partidas válidas`);
-console.log('Parches:', JSON.stringify(Object.fromEntries(acc.patches)), patchFilter.length ? `(filtrado a ${patchFilter.join(', ')})` : '(sin filtro: usá --patch X.Y para quedarte con un parche)');
-if (kept < 200) { console.error('Muy pocas partidas válidas: no se sobreescribe ladderMeta.json.'); process.exit(2); }
-const out = compactLadder(acc, { region: regions.join('+'), tier: 'Master+', refDate: new Date(now).toISOString().slice(0, 10) });
-fs.writeFileSync('src/data/ladderMeta.json', JSON.stringify(out));
-// Muestra de drafts reales para el modo práctica: los 400 más recientes (≈40 KB), sin ids de partida ni de jugadores.
-drafts.sort((a, b) => b.t - a.t);
-fs.writeFileSync('src/data/ladderDrafts.json', JSON.stringify({ meta: { count: Math.min(400, drafts.length), source: 'Riot API Match-V5 · Master+' }, drafts: drafts.slice(0, 400) }));
-console.log(`src/data/ladderMeta.json escrito (${Object.keys(out.champions).length} campeones)`);
+const resolveP = (p: any) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
+const r = processMatches(all, resolveP, now, patchFilter);
+const out = buildOutputs(r, { regions, now, patches: patchFilter });
+console.log(`${r.valid}/${r.total} partidas válidas · descartes: ${JSON.stringify(r.stats)}`);
+console.log('Parches:', JSON.stringify(out.meta.meta.patches), patchFilter.length ? `(filtrado a ${patchFilter.join(', ')})` : '(sin filtro: --patch 26.23 para quedarte con un parche)');
+if (out.errors.length) { console.error('No se sobreescribe nada: ' + out.errors.join('; ') + '. La caché quedó guardada: probá `npm run reprocess:ladder -- --inspect`.'); process.exit(2); }
+const writeAtomic = (f: string, data: unknown) => { const tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(data)); fs.renameSync(tmp, f); };
+writeAtomic('src/data/ladderMeta.json', out.meta);
+writeAtomic('src/data/ladderDrafts.json', out.drafts);
+console.log(`src/data/ladderMeta.json y ladderDrafts.json escritos (${Object.keys(out.meta.champions).length} campeones)`);

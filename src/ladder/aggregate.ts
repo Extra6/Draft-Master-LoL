@@ -44,15 +44,35 @@ export const PAIR_ROLES: [Role, Role][] = [['ADC', 'SUPPORT'], ['JUNGLE', 'MID']
 /** Versión de parche "16.23" a partir de gameVersion "16.23.123.4567". */
 export const patchOf = (v?: string) => (v && /^\d+\.\d+/.test(v) ? v.split('.').slice(0, 2).join('.') : null);
 
-export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number, opts: { patches?: string[] } = {}): boolean {
+/**
+ * Riot publica los parches con nombre de temporada (26.23) pero Match-V5 devuelve la versión interna del cliente
+ * (gameVersion "16.23.xxx.xxxx"): el mayor difiere en 10. Un filtro "26.23" o "16.23" debe aceptar esas partidas.
+ * Devuelve ambas formas del parche de una partida.
+ */
+export function patchForms(v?: string): string[] {
+  const p = patchOf(v); if (!p) return [];
+  const [maj, min] = p.split('.').map(Number);
+  return maj < 20 ? [p, `${maj + 10}.${min}`] : [p, `${maj - 10}.${min}`];
+}
+export const patchMatches = (filter: string[] | undefined, gameVersion?: string) => !filter?.length || patchForms(gameVersion).some((f) => filter.includes(f));
+/** Parche "de nombre" (26.23) con el que se informa la distribución. */
+export function displayPatch(v?: string): string | null {
+  const f = patchForms(v); if (!f.length) return null;
+  return Number(f[0].split('.')[0]) >= 20 ? f[0] : f[1];
+}
+
+export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number, opts: { patches?: string[]; stats?: Record<string, number> } = {}): boolean {
+  const rej = (reason: string) => { if (opts.stats) opts.stats[reason] = (opts.stats[reason] ?? 0) + 1; return false; };
   const info = m.info; const id = m.metadata?.matchId;
-  if (!info || !id || acc.matchIds.has(id)) return false;
-  if (info.queueId !== undefined && info.queueId !== 420) return false; // solo SoloQ
-  if ((info.gameDuration ?? 0) < 900 || info.gameEndedInEarlySurrender) return false; // remakes
+  if (!info) return rej('sin_info');
+  if (!id) return rej('sin_matchId');
+  if (acc.matchIds.has(id)) return rej('duplicada');
+  if (info.queueId !== undefined && info.queueId !== 420) return rej('no_es_soloq'); // solo SoloQ
+  if ((info.gameDuration ?? 0) < 900 || info.gameEndedInEarlySurrender) return rej('remake'); // remakes
   const parts = info.participants;
-  if (!parts || parts.length !== 10) return false;
-  const patch = patchOf(info.gameVersion);
-  if (opts.patches?.length && (!patch || !opts.patches.includes(patch))) return false;
+  if (!parts || parts.length !== 10) return rej('participantes_distinto_de_10');
+  const patch = displayPatch(info.gameVersion);
+  if (!patchMatches(opts.patches, info.gameVersion)) return rej(info.gameVersion ? 'otro_parche' : 'sin_gameVersion');
   const endMs = info.gameEndTimestamp ?? info.gameCreation ?? 0;
   const ageDays = endMs ? Math.max(0, (refMs - endMs) / 86_400_000) : 0;
   const wt = Math.pow(0.5, ageDays / LADDER_HALF_LIFE_DAYS);
@@ -61,7 +81,8 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
   for (const p of parts) {
     const role = POS[(p.teamPosition || '').toUpperCase()];
     const champ = resolve(p);
-    if (!role || !champ) return false; // partida sin posiciones válidas: se descarta entera (no se adivina)
+    if (!role) return rej('posicion_invalida'); // partida sin posiciones válidas: se descarta entera (no se adivina)
+    if (!champ) return rej('campeon_sin_resolver');
     resolved.push({ champ, role, win: Boolean(p.win), team: p.teamId ?? 0, p });
     byTeamRole.set(`${p.teamId}|${role}`, { champ, win: Boolean(p.win) });
   }

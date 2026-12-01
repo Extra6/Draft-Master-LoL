@@ -20,7 +20,7 @@ const bad = mk('A_3', names); bad.info!.participants![0].teamPosition = '';
 assert.equal(addMatch(acc, bad, res, Date.now()), false, 'sin posición');
 const withBans = mk('A_9', names); withBans.info!.gameVersion = '16.23.100.1'; (withBans.info as any).teams = [{ teamId: 100, bans: [{ championId: 266 }] }, { teamId: 200, bans: [{ championId: -1 }] }];
 assert.equal(addMatch(acc, withBans, (p: any) => (p.championName ?? (p.championId === 266 ? 'Aatrox' : null)), Date.now()), true);
-assert.equal(acc.patches.get('16.23'), 1);
+assert.equal(acc.patches.get('26.23'), 1);
 assert.ok(acc.presence.get('Aatrox')![1] > 0, 'ban contado');
 assert.ok((acc.pairs.get('ADC+SUPPORT|Jinx|Lulu') ?? [0])[0] > 0, 'par ADC+SUPPORT');
 assert.equal(addMatch(newLadderAcc(), mk('A_10', names), res, Date.now(), { patches: ['16.23'] }), false, 'filtro de parche');
@@ -62,3 +62,19 @@ for (const k of Object.keys(raw.lane)) {
   if (x) { assert.ok(Math.abs(x.delta) <= 4); if (y) { assert.ok(Math.abs(x.delta + y.delta) < 0.01, `antisimetría ${k}`); checked++; } }
 }
 console.log(`✓ ladder: ajuste de cruce antisimétrico y acotado (${checked} pares)`);
+
+// Regresión: el filtro de parche con nombre de temporada (26.23) debe aceptar gameVersion interno 16.23.x
+const { patchForms, patchMatches, displayPatch } = await import('../src/ladder/aggregate');
+const { processMatches, buildOutputs } = await import('../src/ladder/process');
+assert.deepEqual(patchForms('16.23.700.1234'), ['16.23', '26.23']);
+assert.ok(patchMatches(['26.23'], '16.23.700.1234') && patchMatches(['16.23'], '16.23.1.1') && !patchMatches(['26.23'], '16.24.1.1'));
+assert.ok(!patchMatches(['26.23'], undefined) && patchMatches([], undefined), 'sin filtro todo pasa; con filtro y sin versión no');
+assert.equal(displayPatch('16.23.7.1'), '26.23');
+const mixed: LadderMatch[] = [];
+for (let i = 0; i < 400; i++) { const m = mk(`P_${i}`, names); m.info!.gameVersion = i % 4 === 0 ? '16.24.1.1' : '16.23.700.1234'; mixed.push(m); }
+const pr = processMatches(mixed, res, Date.now(), ['26.23']);
+assert.equal(pr.valid, 300); assert.equal(pr.stats.otro_parche, 100);
+const o = buildOutputs(pr, { regions: ['LAS'], now: Date.now(), patches: ['26.23'] });
+assert.deepEqual(o.errors, []); assert.deepEqual(Object.keys(o.meta.meta.patches), ['26.23']);
+assert.ok(buildOutputs(processMatches(mixed.slice(0, 50), res, Date.now(), ['26.23']), { regions: ['LAS'], now: Date.now(), patches: ['26.23'] }).errors.length, 'pocas partidas = no escribir');
+console.log('✓ ladder: filtro de parche 26.23 ↔ 16.23.x, motivos de descarte y validación previa a escribir');
