@@ -512,7 +512,7 @@ function resolveSlice(): ResolvedSlice {
       return cachedResolved;
     }
   } else {
-    selectedSlice = snap?.ladder ?? (rawLadder as unknown as LadderEvidenceSlice);
+    selectedSlice = snap?.ladder ?? (typeof process !== 'undefined' && process.env?.DM_DISABLE_LADDER === '1' ? EMPTY_SLICE : (rawLadder as unknown as LadderEvidenceSlice)); // DM_DISABLE_LADDER=1: medición sin evidencia de ladder (backtests)
   }
 
   const games = selectedSlice?.meta?.games ?? 0;

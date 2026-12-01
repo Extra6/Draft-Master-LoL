@@ -420,14 +420,15 @@ function proCompositionShift(ally: TeamCompositionParticipant[], enemy: TeamComp
   const syn = evaluateTeamEmpiricalSynergies(ally, enemy);
   const ctxInfo = getActiveEvidenceContextInfo();
 
-  const meanSoloqEdge = (team: TeamCompositionParticipant[]) => {
-    const xs = team
-      .filter(p => p.roleConfirmed !== false && String(p.role) !== 'UNKNOWN')
-      .map(p => evaluateChampionDraftPriority(p.championId, p.role))
-      .filter(c => c.reliabilityTier === 'STATISTICALLY_RELIABLE' && c.shrunkWinRate !== null)
-      .map(c => (c.shrunkWinRate! - 0.5) * c.playRateDampFactor);
-    return xs.length >= 2 ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
-  };
+  // Fuerza acumulada del equipo (suma de ventajas de winrate de ladder de sus picks confirmados).
+  // Calibración (npm run backtest:ladder, entrena con partidas antiguas / prueba con nuevas): coeficiente +0.118 ± 0.070
+  // por cada 10 pts de diferencia ⇒ ≈ 92 pts de valor por unidad de winrate acumulada; se aplica al 50% (IC95% ancho,
+  // un solo parche). Antes se usaba el promedio ×14, ~16 veces más débil que lo que respaldan los datos.
+  const soloqStrength = (team: TeamCompositionParticipant[]) => team
+    .filter(p => p.roleConfirmed !== false && String(p.role) !== 'UNKNOWN')
+    .map(p => evaluateChampionDraftPriority(p.championId, p.role))
+    .filter(c => c.reliabilityTier === 'STATISTICALLY_RELIABLE' && c.shrunkWinRate !== null)
+    .reduce((acc, c) => acc + (c.shrunkWinRate! - 0.5) * c.playRateDampFactor, 0);
 
   const meanProEdge = (team: TeamCompositionParticipant[]) => {
     const xs = team
@@ -440,14 +441,13 @@ function proCompositionShift(ally: TeamCompositionParticipant[], enemy: TeamComp
 
   let wrShift = 0;
   if (ctxInfo.patchVerified) {
-    const a = meanSoloqEdge(ally), e = meanSoloqEdge(enemy);
-    if (a !== null && e !== null) wrShift = (a - e) * 14;
+    wrShift = (soloqStrength(ally) - soloqStrength(enemy)) * 46;
   } else {
     const a = meanProEdge(ally), e = meanProEdge(enemy);
     if (a !== null && e !== null) wrShift = (a - e) * 12;
   }
 
-  const out = Math.max(-2.4, Math.min(2.4, Math.round((syn.netShift + wrShift) * 1000) / 1000));
+  const out = Math.max(-4, Math.min(4, Math.round((syn.netShift + wrShift) * 1000) / 1000));
   boundedSet(compShiftCache, ck, out);
   return out;
 }

@@ -65,3 +65,15 @@ export function ladderPriority(id: string): number | null {
 }
 /** Parches presentes en los datos (para mostrar en la UI qué tan actual es la evidencia). */
 export const ladderPatches = (): Record<string, number> => ((data.meta as any)?.patches ?? {}) as Record<string, number>;
+
+/**
+ * Fuerza de un campeón en un rol: winrate de ladder Master+ contraído hacia 50% (K=40) menos 0.5.
+ * Es la señal que el backtest validó (coeficiente con IC95% > 0 y mejora el acierto en partidas más nuevas).
+ * Null con menos de 30 partidas en ese rol.
+ */
+export function ladderChampionEdge(id: string, role: string): number | null {
+  const c = data.champions?.[id];
+  const n = c?.roles?.[role] ?? 0;
+  if (!c || n < 30) return null;
+  return ((c.roleWins[role] ?? 0) + 20) / (n + 40) - 0.5;
+}
