@@ -10,6 +10,7 @@ import { calculateLaneValue } from './laneValueEngine';
 import { isGeneralizedSplitPusher, isPeelerChampion } from './relationshipEngine';
 import { getChampionRoleProfile } from './championRoles';
 import { getAbilityModels } from '../engines/interactions';
+import { analyzeHolisticInteraction } from '../engines/composition/compInteractionEngine';
 
 export type Role = 'TOP' | 'JUNGLE' | 'MID' | 'ADC' | 'SUPPORT';
 
@@ -2306,6 +2307,11 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
         strategicConsequence: j.description,
         netShift: j.shift,
       });
+    }
+
+    const holistic = analyzeHolisticInteraction(own, opp);
+    for (const he of holistic.events.slice(0, 2)) {
+      ledger.record(he);
     }
   };
 

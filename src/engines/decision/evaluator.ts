@@ -19,8 +19,8 @@
  * No hay estadísticas inventadas: solo se combinan perfiles ya presentes en el repo.
  */
 
-import { ladderPriority, ladderJungleMid, ladderTopJungle, ladderJungleSupport } from '../../utils/ladderMeta';
-import { proBotDuo, proChampion, proFirstRotationBaseline, proJungleMid, proJungleSupport, proLaneMatchup, proPriority, proRoleShare, proSupportGivenAdc, proTopJungle } from '../../utils/proMeta';
+import { ladderMatchupAdjustment, ladderPriority } from '../../utils/ladderMeta';
+import { proChampion, proFirstRotationBaseline, proLaneMatchup, proPriority, proRoleShare, proSupportGivenAdc } from '../../utils/proMeta';
 import { Champion, DraftState, DRAFT_ORDER, Role, Side } from '../../types';
 import { computeOverallValue } from '../../types/draftEvidence';
 import { OFFICIAL_173_CHAMPIONS } from '../../utils/officialChampionsData';
@@ -29,11 +29,23 @@ import { getChampionCapabilities } from '../../utils/championCapabilities';
 import { getAbilityEffectProfile } from '../../utils/abilityEffectProfiles';
 import { getChampionLaneProfile } from '../../utils/championLaneProfiles';
 import { calculateLaneValue } from '../../utils/laneValueEngine';
-import { assessCarryProtection, evaluateCompositionValue, evaluateParticipants, hasHardCcUlt, isMeleeTfOf, ratingToLevel, TeamCompositionParticipant } from '../../utils/compositionValueEngine';
+import { assessCarryProtection, evaluateCompositionValue, evaluateParticipants, hasHardCcUlt, isMeleeTfOf, ratingToLevel, TeamCompositionParticipant, type EvaluatedParticipant } from '../../utils/compositionValueEngine';
 import { isGeneralizedSplitPusher, isPeelerChampion } from '../../utils/relationshipEngine';
 import { calculateDeterministicBlindPickLaneValue } from '../../utils/draftEvidenceBuilder';
 import { computeTeamStrategicState, extractSideParticipants } from '../strategicStateEngine';
 import { getAbilityModels, scanBoardInteractions, type CausalInteraction } from '../interactions';
+import {
+  evaluateChampionDraftPriority,
+  evaluateEmpiricalMatchup,
+  evaluateTeamEmpiricalSynergies,
+  getActiveEvidenceContextInfo,
+  registerEvidenceCacheReset,
+} from '../evidence/statisticalEvidenceEngine';
+import {
+  buildHolisticProfile,
+  computePickNeedFulfillmentScore,
+  type HolisticCompositionProfile,
+} from '../composition/compInteractionEngine';
 import { applyAction, championName, draftKey, filledPicks, getSideRoleConstraintMap, nextTurn, norm, openRolesOf, picksOf, takenSet } from './draftModel';
 import type { SandboxDecisionContext } from '../../teamPrep/types';
 import type { CandidateOutcome } from './types';
@@ -83,6 +95,12 @@ const staticRankCache = new Map<string, { id: string; s: number }[]>();
 const needPoolCache = new Map<string, string[]>();
 const contextPoolCache = new Map<string, string[]>();
 const contextFitCache = new Map<string, number>();
+const empiricalLaneShiftCache = new Map<string, number>();
+const compShiftCache = new Map<string, number>();
+const holisticBeforeCache = new Map<string, { before: HolisticCompositionProfile; evAlly: EvaluatedParticipant[]; evEnemy: EvaluatedParticipant[] }>();
+const orderingPriorityCache = new Map<string, number>();
+const blindScoreCache = new Map<string, number>();
+const staticScoreCache = new Map<string, number | null>();
 
 function boundedSet<K, V>(m: Map<K, V>, k: K, v: V) {
   if (m.has(k)) {
@@ -103,8 +121,12 @@ export function clearPureCaches() {
   [
     mechCache, strategicCache, compCache, laneCache, needsCache, quickCache,
     counterCache, staticRankCache, needPoolCache, contextPoolCache, contextFitCache, claimsCache, hiddenDuoCache,
+    structuralPriorityCache, empiricalLaneShiftCache, compShiftCache, holisticBeforeCache, orderingPriorityCache,
+    blindScoreCache, staticScoreCache,
   ].forEach(m => m.clear());
 }
+
+registerEvidenceCacheReset(clearPureCaches);
 
 const teamKey = (t: TeamCompositionParticipant[]) =>
   t.map(p => `${norm(p.championId)}@${p.role}${p.roleConfirmed === false ? '?' : ''}`).sort().join(',');
@@ -211,10 +233,19 @@ export function hiddenDuoLane(draft: DraftState, side: Side, ourAdc: string, our
   const n = rows.length;
   // prior de qué Support acompaña a ese ADC en competitivo (si hay muestra); sino uniforme
   const proSup = missingRole === 'SUPPORT' && eAdc ? proSupportGivenAdc(eAdc) : null;
-  const priorRaw = rows.map(r => 0.02 + (proSup?.find(x => norm(x.id) === norm(r.id))?.p ?? 0));
-  const priorTot = priorRaw.reduce((x, y) => x + y, 0);
-  const prior = rows.map((_, i) => (proSup ? 0.65 * (priorRaw[i] / priorTot) + 0.35 / n : 1 / n));
-  const hypotheses = rows.map((r, i) => ({ id: r.id, weight: 0.5 * prior[i] + 0.5 * raw[i] / tot, lane: r.lane }));
+  let proSupMap: Map<string, number> | null = null;
+  if (proSup) {
+    proSupMap = new Map();
+    for (const x of proSup) proSupMap.set(norm(x.id), x.p);
+  }
+  const priorRaw = proSupMap ? rows.map(r => 0.02 + (proSupMap!.get(norm(r.id)) ?? 0)) : null;
+  const priorTot = priorRaw ? priorRaw.reduce((x, y) => x + y, 0) : 0;
+  const prior = priorRaw ? priorRaw.map(v => 0.65 * (v / priorTot) + 0.35 / n) : null;
+  const hypotheses = rows.map((r, i) => ({
+    id: r.id,
+    weight: 0.5 * (prior ? prior[i] : 1 / n) + 0.5 * (raw[i] / tot),
+    lane: r.lane,
+  }));
   const duoLane = hypotheses.reduce((x, h) => x + h.weight * h.lane, 0);
   const soloLane = rows.reduce((x, r, i) => x + hypotheses[i].weight * r.solo, 0);
   // dispersión robusta: rango entre los percentiles ponderados 10 y 90 del valor de línea
@@ -297,10 +328,15 @@ function proBlindSafetyShift(champId: string): number {
 }
 
 function calibratedBlindScore(champId: string, role: Role): number {
+  const k = `${norm(champId)}@${role}`;
+  const hit = blindScoreCache.get(k);
+  if (hit !== undefined) return hit;
   const raw = calculateDeterministicBlindPickLaneValue(champId, role, getChampionCapabilities(champId)).score + proBlindSafetyShift(champId);
   // BlindPick scores range ~35-78 around 62; map gently onto the 50-centered matchup scale (40..53.5)
   // so real confirmed counters (58..63) properly outrank unopposed blind picks.
-  return Math.max(40, Math.min(53.5, 49 + (raw - 62) * 0.25));
+  const out = Math.max(40, Math.min(53.5, 49 + (raw - 62) * 0.25));
+  blindScoreCache.set(k, out);
+  return out;
 }
 
 function expectedLaneVsBoard(draft: DraftState, side: Side, champId: string, role: Role): { lane: number; knownSource: 'CONFIRMED' | 'INFERRED' | 'BLIND' } {
@@ -314,7 +350,7 @@ function expectedLaneVsBoard(draft: DraftState, side: Side, champId: string, rol
     }
   }
   if (opp) {
-    return { lane: laneValueCached(champId, role, opp, allyPartner, oppPartner), knownSource: 'CONFIRMED' };
+    return { lane: laneValueCached(champId, role, opp, allyPartner, oppPartner) + empiricalLaneShift(role, champId, opp), knownSource: 'CONFIRMED' };
   }
   const blind = calibratedBlindScore(champId, role);
   const unconf = unconfirmedEnemyCandidatesAt(draft, side, role);
@@ -323,54 +359,97 @@ function expectedLaneVsBoard(draft: DraftState, side: Side, champId: string, rol
   let totalW = 0;
   let weightedOppLane = 0;
   for (const u of unconf) {
-    weightedOppLane += u.weight * laneValueCached(champId, role, u.championId, allyPartner, oppPartner);
+    weightedOppLane += u.weight * (laneValueCached(champId, role, u.championId, allyPartner, oppPartner) + empiricalLaneShift(role, champId, u.championId));
     totalW += u.weight;
   }
   const blended = weightedOppLane + Math.max(0, 1 - totalW) * blind;
   return { lane: blended, knownSource: 'INFERRED' };
 }
 
-/** Ajuste acotado (±2) por evidencia profesional real del matchup directo, ya contraída hacia 50% y con muestra mínima. */
+/**
+ * Ajuste acotado y antisimétrico por evidencia estadística real del matchup directo:
+ *  - Usa parche 26.23 verificado (con baseline-subtraction + IC Wilson + tamaño mínimo) cuando está disponible.
+ *  - Rechaza automáticamente parches viejos/mezclados (p. ej. 26.22).
+ *  - Evita doble conteo contra `ladderMatchupAdjustment` cuando SoloQ está en fallback sin etiqueta de parche.
+ */
 export function empiricalLaneShift(role: Role, a: string, e: string): number {
-  const m = proLaneMatchup(role, a, e);
-  if (!m) return 0;
-  return Math.max(-2, Math.min(2, m.edge * 30));
+  const k = `${role}|${norm(a)}|${norm(e)}`;
+  const hit = empiricalLaneShiftCache.get(k);
+  if (hit !== undefined) return hit;
+
+  const ev = evaluateEmpiricalMatchup(role, a, e);
+  const staticAdj = ladderMatchupAdjustment(role, a, e)?.delta ?? 0;
+  let out = 0;
+  if (ev.patchStatus === 'STRICT_PATCH_26_23' || ev.patchStatus === 'PARTITIONED_PATCH_26_23') {
+    out = Math.max(-3.5, Math.min(3.5, ev.laneShift - staticAdj * 0.5));
+  } else if (ev.source === 'PRO_PRIOR') {
+    const pm = proLaneMatchup(role, a, e);
+    out = pm ? Math.max(-2, Math.min(2, pm.edge * 30)) : ev.laneShift;
+  } else if (ev.patchStatus === 'UNVERIFIED_PATCH_FALLBACK') {
+    const pm = proLaneMatchup(role, a, e);
+    out = pm ? Math.max(-2, Math.min(2, pm.edge * 30)) : 0;
+  }
+  boundedSet(empiricalLaneShiftCache, k, out);
+  return out;
 }
 function empiricalDuoShift(aAdc: string, aSup: string, eAdc: string, eSup: string): number {
-  const x = proBotDuo(aAdc, aSup), y = proBotDuo(eAdc, eSup);
-  // Solo comparación simétrica: si falta el dato de un dúo, sumar el del otro penalizaría/premiaría según qué opción tenga historial.
-  if (!x || !y) return 0;
-  return Math.max(-2, Math.min(2, (x.edge - y.edge) * 30));
+  const syn = evaluateTeamEmpiricalSynergies(
+    [
+      { championId: aAdc, role: 'ADC', roleConfirmed: true },
+      { championId: aSup, role: 'SUPPORT', roleConfirmed: true },
+    ],
+    [
+      { championId: eAdc, role: 'ADC', roleConfirmed: true },
+      { championId: eSup, role: 'SUPPORT', roleConfirmed: true },
+    ]
+  );
+  // Solo aplica comparación simétrica de bot lane cuando hay señal neta respaldada
+  return Math.max(-2, Math.min(2, syn.netShift));
 }
 
 /**
- * Evidencia profesional (Oracle's Elixir) sobre la composición, siempre acotada (±2) y contraída por muestra:
- *  - rendimiento de los pares jungla-mid, top-jungla y jungla-soporte ya confirmados en el equipo propio (peso 0.5: sesgo de selección);
- *  - diferencia de winrate contraído de los campeones con muestra (solo si ambos lados tienen datos: simétrico).
- * No reemplaza el criterio estructural: lo ajusta cuando hay evidencia real.
+ * Evidencia estadística real sobre sinergias de equipo (canales separados ADC+SUP, JG+MID, TOP+JG, JG+SUP)
+ * y winrates contraídos en el parche 26.23 (con fallback pro conservador si no hay datos de parche).
+ * Simétrica por diseño: mirror(A, A) === 0 y shift(A, B) === -shift(B, A).
  */
 function proCompositionShift(ally: TeamCompositionParticipant[], enemy: TeamCompositionParticipant[]): number {
-  const at = (team: TeamCompositionParticipant[], r: Role) => team.find(p => p.role === r && p.roleConfirmed !== false)?.championId;
-  const pairEdges: number[] = [];
-  const j = at(ally, 'JUNGLE');
-  if (j) {
-    const m = at(ally, 'MID'), t = at(ally, 'TOP'), s = at(ally, 'SUPPORT');
-    for (const ev of [m ? proJungleMid(j, m) : null, t ? proTopJungle(t, j) : null, s ? proJungleSupport(j, s) : null]) if (ev) pairEdges.push(ev.edge);
-  }
-  // Ladder Master+ (misma lógica, peso menor: más muestra pero menos coordinación que en pro)
-  const ladderEdges: number[] = [];
-  if (j) {
-    const m = at(ally, 'MID'), t = at(ally, 'TOP'), s = at(ally, 'SUPPORT');
-    for (const ev of [m ? ladderJungleMid(j, m) : null, t ? ladderTopJungle(t, j) : null, s ? ladderJungleSupport(j, s) : null]) if (ev) ladderEdges.push(ev.edge);
-  }
-  const pairShift = pairEdges.reduce((a, b) => a + b, 0) * 15 + ladderEdges.reduce((a, b) => a + b, 0) * 8;
-  const meanEdge = (team: TeamCompositionParticipant[]) => {
-    const xs = team.filter(p => p.roleConfirmed !== false).map(p => proChampion(p.championId)).filter(c => c && c.effectiveGames >= 20).map(c => c!.winRate - 0.5);
+  const ck = `${teamKey(ally)}|${teamKey(enemy)}`;
+  const hit = compShiftCache.get(ck);
+  if (hit !== undefined) return hit;
+
+  const syn = evaluateTeamEmpiricalSynergies(ally, enemy);
+  const ctxInfo = getActiveEvidenceContextInfo();
+
+  const meanSoloqEdge = (team: TeamCompositionParticipant[]) => {
+    const xs = team
+      .filter(p => p.roleConfirmed !== false && String(p.role) !== 'UNKNOWN')
+      .map(p => evaluateChampionDraftPriority(p.championId, p.role))
+      .filter(c => c.reliabilityTier === 'STATISTICALLY_RELIABLE' && c.shrunkWinRate !== null)
+      .map(c => (c.shrunkWinRate! - 0.5) * c.playRateDampFactor);
     return xs.length >= 2 ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
   };
-  const a = meanEdge(ally), e = meanEdge(enemy);
-  const wrShift = a !== null && e !== null ? (a - e) * 12 : 0; // winrate pro: señal débil y ruidosa, por eso pesa poco
-  return Math.max(-2, Math.min(2, pairShift + wrShift));
+
+  const meanProEdge = (team: TeamCompositionParticipant[]) => {
+    const xs = team
+      .filter(p => p.roleConfirmed !== false)
+      .map(p => proChampion(p.championId))
+      .filter(c => c && c.effectiveGames >= 20)
+      .map(c => c!.winRate - 0.5);
+    return xs.length >= 2 ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  };
+
+  let wrShift = 0;
+  if (ctxInfo.patchVerified) {
+    const a = meanSoloqEdge(ally), e = meanSoloqEdge(enemy);
+    if (a !== null && e !== null) wrShift = (a - e) * 14;
+  } else {
+    const a = meanProEdge(ally), e = meanProEdge(enemy);
+    if (a !== null && e !== null) wrShift = (a - e) * 12;
+  }
+
+  const out = Math.max(-2.4, Math.min(2.4, Math.round((syn.netShift + wrShift) * 1000) / 1000));
+  boundedSet(compShiftCache, ck, out);
+  return out;
 }
 
 export function realizedValue(draft: DraftState, side: Side): RealizedValue {
@@ -470,7 +549,7 @@ export function realizedValue(draft: DraftState, side: Side): RealizedValue {
       let totalW = 0;
       let wLane = 0;
       for (const u of unconf) {
-        wLane += u.weight * laneValueCached(a.championId, role, u.championId);
+        wLane += u.weight * (laneValueCached(a.championId, role, u.championId) + empiricalLaneShift(role, a.championId, u.championId));
         totalW += u.weight;
       }
       lanes.push(wLane + Math.max(0, 1 - totalW) * blind);
@@ -536,8 +615,16 @@ export function needFit(champId: string, needs: string[]): number {
 const PRIORITY_SCORE: Record<string, number> = { VERY_HIGH: 100, HIGH: 75, MEDIUM: 50, LOW: 25, NONE: 0 };
 
 function staticScore(id: string, role: Role, tags: string[]): number | null {
+  const sk = tags.length === 0 ? `${norm(id)}@${role}` : '';
+  if (sk) {
+    const hit = staticScoreCache.get(sk);
+    if (hit !== undefined) return hit;
+  }
   const a = getRoleViabilityAssessment(id, role, tags);
-  if (a.tier === 'NON_VIABLE') return null;
+  if (a.tier === 'NON_VIABLE') {
+    if (sk) staticScoreCache.set(sk, null);
+    return null;
+  }
   const prof = getChampionRoleProfile(id);
   const lp = getChampionLaneProfile(id);
   const prio = PRIORITY_SCORE[lp?.lanePriority || 'MEDIUM'] ?? 50;
@@ -552,7 +639,9 @@ function staticScore(id: string, role: Role, tags: string[]): number | null {
         : a.tier === 'OFF_META_PLAYABLE'
           ? 34
           : 18;
-  return 0.78 * roleBase + 0.22 * prio;
+  const out = 0.78 * roleBase + 0.22 * prio;
+  if (sk) staticScoreCache.set(sk, out);
+  return out;
 }
 
 /**
@@ -562,10 +651,26 @@ function staticScore(id: string, role: Role, tags: string[]): number | null {
  */
 /** Orden de prioridad para desempatar bans/candidatos: presencia competitiva real si hay muestra; si no, criterio estructural atenuado. */
 export function orderingPriority(champId: string): number {
+  const hitOP = orderingPriorityCache.get(champId);
+  if (hitOP !== undefined) return hitOP;
   const p = proPriority(champId);
-  if (p !== null) return 50 + p / 2;
-  const l = ladderPriority(champId); // sin muestra pro: presencia en ladder Master+ (escala algo menor)
-  return l !== null ? 25 + l / 2 : structuralPriority(champId) / 2;
+  let out: number;
+  if (getActiveEvidenceContextInfo().patchVerified) {
+    const ep = evaluateChampionDraftPriority(champId);
+    if (ep.patchVerified && ep.tierScore !== null && ep.reliabilityTier === 'STATISTICALLY_RELIABLE') {
+      const proScaled = p !== null ? 50 + p / 2 : ep.tierScore;
+      out = Math.round((0.55 * ep.tierScore + 0.45 * proScaled) * 10) / 10;
+      orderingPriorityCache.set(champId, out);
+      return out;
+    }
+  }
+  if (p !== null) out = 50 + p / 2;
+  else {
+    const l = ladderPriority(champId); // sin muestra pro: presencia en ladder Master+ (escala algo menor)
+    out = l !== null ? 25 + l / 2 : structuralPriority(champId) / 2;
+  }
+  orderingPriorityCache.set(champId, out);
+  return out;
 }
 
 const structuralPriorityCache = new Map<string, number>();
@@ -1326,6 +1431,51 @@ export function contextualFitScore(
     }
     if (avgEarly >= 3.2 && candEarly <= 1 && candLate >= 4) {
       score -= 6;
+    }
+  }
+
+  // 6. Integración holística contra déficits críticos de composición (evita que +WR menor tape huecos letales)
+  if (ally.length >= 2) {
+    const hk = `${teamKey(ally)}|${teamKey(enemy)}`;
+    let cachedHolistic = holisticBeforeCache.get(hk);
+    if (!cachedHolistic) {
+      const toEvalP = (arr: typeof allyCaps): EvaluatedParticipant[] =>
+        arr.map(x => ({
+          championId: x.p.championId,
+          role: x.p.role,
+          roleConfirmed: x.p.roleConfirmed,
+          tags: [],
+          cap: x.cap,
+          prof: x.prof,
+          damageType: x.cap.damageProfile?.primaryStyle ?? 'PHYSICAL',
+        }));
+      const evAlly = toEvalP(allyCaps);
+      const evEnemy = toEvalP(enemyCaps);
+      cachedHolistic = {
+        before: buildHolisticProfile(evAlly, evEnemy),
+        evAlly,
+        evEnemy,
+      };
+      boundedSet(holisticBeforeCache, hk, cachedHolistic);
+    }
+    const needFulfill = computePickNeedFulfillmentScore(cachedHolistic.evAlly, cachedHolistic.evEnemy, champId, role, {
+      before: cachedHolistic.before,
+      cap,
+      prof,
+    });
+    score += needFulfill.quickAdjustment;
+  }
+
+  // 7. Evidencia estadística acotada del parche 26.23 verificado (nunca supera déficits críticos ni muestra pequeña)
+  if (getActiveEvidenceContextInfo().patchVerified) {
+    const candPrio = evaluateChampionDraftPriority(champId, role);
+    if (
+      candPrio.patchVerified &&
+      candPrio.tierScore !== null &&
+      candPrio.reliabilityTier === 'STATISTICALLY_RELIABLE'
+    ) {
+      const statQuick = Math.max(-2.5, Math.min(2.8, (candPrio.tierScore - 50) * 0.1));
+      score += statQuick;
     }
   }
 

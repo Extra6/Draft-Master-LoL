@@ -8,11 +8,16 @@
  * y deja el resto como "no explorado" (se informa en Search Coverage).
  */
 
-import { DraftState, Role, Side, TurnType } from '../../types';
+import { DraftState, DRAFT_ORDER, Role, Side, TurnType } from '../../types';
 import { getChampionRoleProfile, getRoleViabilityAssessment } from '../../utils/championRoles';
 import type { SandboxDecisionContext } from '../../teamPrep/types';
 import { proTopPriority } from '../../utils/proMeta';
-import { applyAction, filledPicks, norm, openRolesOf, takenSet } from './draftModel';
+import {
+  evaluateChampionDraftPriority,
+  evaluatePickBanUrgency,
+  getActiveEvidenceContextInfo,
+} from '../evidence/statisticalEvidenceEngine';
+import { applyAction, filledPicks, nextTurn, norm, openRolesOf, takenSet } from './draftModel';
 import {
   EvalContext,
   OptionEntry,
@@ -133,14 +138,32 @@ export function generateCandidates(
     }
     (opts.restrictChampions || []).forEach(id => { if (!taken.has(norm(id))) ids.add(id); });
     const restrict = opts.restrictChampions?.map(norm);
+    const rivalNeeds = urgentNeedsOf(draft, rival, ctx.roster);
+    const evCtx = getActiveEvidenceContextInfo();
     const rivalBanBoost = (id: string) => {
-      if (!tp || side !== tp.ownSide || !tp.hasRivalData) return 0;
-      let best = 0;
-      for (const r of rolesR) {
-        const sig = tp.rivalScoutingByRole[r]?.[norm(id)];
-        if (sig && sig.banThreatDelta > best) best = sig.banThreatDelta;
+      let boost = 0;
+      if (tp && side === tp.ownSide && tp.hasRivalData) {
+        for (const r of rolesR) {
+          const sig = tp.rivalScoutingByRole[r]?.[norm(id)];
+          if (sig && sig.banThreatDelta > boost) boost = sig.banThreatDelta;
+        }
       }
-      return best;
+      if (evCtx.patchVerified) {
+        const ep = evaluateChampionDraftPriority(id);
+        if (ep.patchVerified && ep.tierScore !== null && ep.reliabilityTier === 'STATISTICALLY_RELIABLE') {
+          const prof = getChampionRoleProfile(id);
+          const fitsRivalOpen = prof.plausibleRoles.some(r => rolesR.includes(r));
+          if (opts.competitiveMode) {
+            if (fitsRivalOpen && (ep.presence >= 0.15 || (ep.shrunkWinRate ?? 0.5) >= 0.515)) {
+              boost += Math.min(0.45, Math.max(0, (ep.tierScore - 50) * 0.014));
+            }
+          } else {
+            boost += Math.min(0.55, Math.max(-0.2, (ep.tierScore - 50) * 0.018));
+          }
+        }
+      }
+      void rivalNeeds;
+      return boost;
     };
     let list: Candidate[] = [...ids].map(id => {
       let preScore = opts.competitiveMode
@@ -193,9 +216,21 @@ export function generateCandidates(
   if (!roles.length) roles.push(...allOpen);
   if (!roles.length) return [];
 
+  const rivalOpenRoles = openRolesOf(draft, rival);
+  const rivalNeeds = urgentNeedsOf(draft, rival, ctx.roster);
+  const nt = nextTurn(draft);
+  const startIdx = nt ? nt.index : Math.min(draft.turnIndex, DRAFT_ORDER.length - 1);
+  const tail = startIdx >= 0 ? DRAFT_ORDER.slice(startIdx + 1) : [];
+  const nextOurPickIdx = tail.findIndex(t => t.side === side && t.type === 'PICK');
+  const sliceBeforeNextPick = nextOurPickIdx >= 0 ? tail.slice(0, nextOurPickIdx) : tail;
+  const oppPicksBeforeNext = sliceBeforeNextPick.filter(t => t.side === rival && t.type === 'PICK').length;
+  const oppBansBeforeNext = sliceBeforeNextPick.filter(t => t.side === rival && t.type === 'BAN').length;
+
   const swapByTargetRole = new Map<Role, Role>(swapTargets.map(s => [s.targetRole, s.displacedRole]));
   const restrict = opts.restrictChampions?.map(norm);
   const rosterIdx = new Set(ctx.roster.map(c => norm(c.id)));
+  const evCtx = getActiveEvidenceContextInfo();
+  const useUrgency = evCtx.patchVerified || oppPicksBeforeNext > 0;
   const all: Candidate[] = [];
   for (const role of roles) {
     const displacedRole = swapByTargetRole.get(role);
@@ -251,9 +286,21 @@ export function generateCandidates(
           : tp && side !== tp.ownSide
             ? (tp.rivalScoutingByRole[role]?.[norm(id)]?.weightDelta ?? 0) * 0.55
             : 0;
+      const urgencyNudge = useUrgency
+        ? (() => {
+            const urgency = evaluatePickBanUrgency(id, role, {
+              oppPicksBeforeNext,
+              oppBansBeforeNext,
+              substituteDrop: 2.0,
+              rivalOpenRoles,
+              rivalNeeds,
+            });
+            return Math.max(-0.2, Math.min(0.7, urgency.urgencyBonus * 0.45));
+          })()
+        : 0;
       all.push({
         action: { kind: 'PICK', side, championId: id, role, ...(displacedRole ? { displacedRole } : {}) },
-        pre: quickGain(draft, side, id, role, needs) + flex + prepNudge,
+        pre: quickGain(draft, side, id, role, needs) + flex + prepNudge + urgencyNudge,
       });
     }
   }

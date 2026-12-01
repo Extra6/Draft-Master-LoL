@@ -65,6 +65,13 @@ import {
 import { getChampionRoleProfile, getRoleViabilityAssessment } from '../../utils/championRoles';
 import { ladderPriority } from '../../utils/ladderMeta';
 import { proChampion, proLaneMatchup, proPriority, PRO_SOURCE } from '../../utils/proMeta';
+import {
+  evaluateChampionDraftPriority,
+  evaluateEmpiricalMatchup,
+  evaluatePickBanUrgency,
+  evaluateTeamEmpiricalSynergies,
+  getActiveEvidenceContextInfo,
+} from '../evidence/statisticalEvidenceEngine';
 import { banSwing, generateCandidates } from './candidates';
 import { executionRiskPenalty } from './executionRisk';
 import { needLabel } from './rivalModel';
@@ -288,11 +295,22 @@ function computeTurnOrderAnalysis(
     : { cost: 0 };
   const earlyRevealCost = exposure.cost;
 
+  const urgency = evaluatePickBanUrgency(c.action.championId, role, {
+    oppPicksBeforeNext,
+    oppBansBeforeNext,
+    substituteDrop,
+    rivalOpenRoles: openRolesOf(draft, rival),
+    rivalNeeds: [],
+  });
+
   let waitingCost = 0;
   if (hasNextPick && !hasConsecutiveTurn) {
     const gapFactor = Math.min(1.6, 0.35 + oppPicksBeforeNext * 0.4 + oppBansBeforeNext * 0.25);
     const riskFactor = Math.max(0.15, c.lossRiskIfWaiting + 0.15 * Math.min(2, oppPicksBeforeNext));
     waitingCost = Math.min(5.0, riskFactor * Math.min(10, Math.max(1.0, substituteDrop)) * gapFactor * 0.45);
+    if (urgency.urgencyBonus > 0.25) {
+      waitingCost = Math.min(5.0, waitingCost + urgency.urgencyBonus * 0.4);
+    }
     waitingCost = Math.round(waitingCost * 100) / 100;
   }
 
@@ -300,6 +318,8 @@ function computeTurnOrderAnalysis(
   if (!hasConsecutiveTurn && (oppPicksBeforeNext > 0 || oppBansBeforeNext > 0)) {
     if (c.lossRiskIfWaiting >= 0.18) {
       optionsLostIfSkipped.push(`${c.championName} (${Math.round(c.lossRiskIfWaiting * 100)}% riesgo de robo/ban antes de tu siguiente turno)`);
+    } else if (urgency.stealRiskScore >= 0.45 && urgency.reasons.length > 0) {
+      optionsLostIfSkipped.push(`${c.championName}: ${urgency.reasons.join('; ')}`);
     }
     for (const peer of peerOutcomes) {
       if (peer === c || peer.action.kind !== 'PICK' || peer.prunedEarly) continue;
@@ -557,7 +577,19 @@ function explain(
     whenToChoose = parts.length ? cap(parts.join('; ')) + '.' : `Si el contexto cambia (p. ej. el rival ya no puede responder con ${worst?.championName || 'su mejor opción'}).`;
   }
   const evidence: string[] = [];
+  const evCtx = getActiveEvidenceContextInfo();
   evidence.push(`Valor robusto ${fmt(c.searchValue)} (peor respuesta rival plausible), esperado ${fmt(c.expectedValue)}, inmediato ${fmt(c.immediateValue)}; profundidad ${c.searchedDepth}.`);
+  evidence.push(`Contexto estadístico (${evCtx.patchStatus}): ${evCtx.message}`);
+  const champPrio = evaluateChampionDraftPriority(a.championId, a.kind === 'PICK' ? a.role : undefined);
+  if (champPrio.games > 0) {
+    const ciTxt = champPrio.winRateCI ? `, IC95 [${(champPrio.winRateCI.lower * 100).toFixed(0)}–${(champPrio.winRateCI.upper * 100).toFixed(0)}%]` : '';
+    const wrTxt = champPrio.shrunkWinRate !== null
+      ? `WR contraído ${(champPrio.shrunkWinRate * 100).toFixed(1)}%`
+      : champPrio.rawWinRate !== null
+        ? `WR crudo ${(champPrio.rawWinRate * 100).toFixed(1)}% (muestra insuficiente)`
+        : 'sin WR';
+    evidence.push(`Prioridad estadística ${name}${a.kind === 'PICK' && a.role ? ` (${a.role})` : ''}: ${wrTxt}${ciTxt}, n=${Math.round(champPrio.games)}, playrate ${(champPrio.playRate * 100).toFixed(2)}%, fiabilidad=${champPrio.reliabilityTier}.`);
+  }
   if (a.kind === 'PICK') {
     const oppPick = filledPicks(draft, a.side === 'BLUE' ? 'RED' : 'BLUE').find(p => p.role === a.role && p.isAssigned !== false);
     const unconf = oppPick ? [] : unconfirmedEnemyCandidatesAt(draft, a.side, a.role!);
@@ -567,6 +599,10 @@ function explain(
       ? `Línea ${a.role}: sin rival confirmado; expectativa ponderada ante roles ocultos [${unconf.map(u => `${championName(u.championId, roster)} ~${Math.round(u.weight * 100)}%`).join(', ')}] → ${c.laneValue}.`
       : `Línea ${a.role}: sin rival confirmado en ese rol; se usa seguridad de pick ciego (${c.laneValue}), no un matchup.`);
     if (oppPick) {
+      const em = evaluateEmpiricalMatchup(a.role!, a.championId, oppPick.championId!);
+      if (em.source === 'SOLOQ_26_23' || em.source === 'HYBRID' || (em.n > 0 && em.reliabilityTier === 'INSUFFICIENT_SAMPLE')) {
+        evidence.push(em.explanation);
+      }
       const pm = proLaneMatchup(a.role!, a.championId, oppPick.championId!);
       if (pm) evidence.push(`Evidencia pro del matchup ${name} vs ${championName(oppPick.championId!, roster)} en ${a.role}: ${pm.n.toFixed(1)} partidas efectivas (ponderadas por recencia), winrate ${(pm.rawWinRate * 100).toFixed(0)}% (contraído ${(pm.winRate * 100).toFixed(1)}%); aporta como máximo ±2 al valor de línea. Es juego profesional, no tu rival concreto.`);
     }
@@ -595,6 +631,14 @@ function explain(
       const wcSys = evaluateWinConditionSystem(allyP, enemyP);
       const jgDep = analyzeJungleLaneDependencies(allyP, enemyP);
       const tempCmp = evaluateTemporalComparison(allyP, enemyP);
+      const empSyn = evaluateTeamEmpiricalSynergies(allyP, enemyP);
+      for (const syn of empSyn.confirmedSynergies.slice(0, 2)) {
+        evidence.push(`Sinergia estadística+causal (${syn.evidenceKind}): ${syn.explanation}`);
+        pros.push(`${syn.channel}: +${(syn.residualLift * 100).toFixed(1)}% lift residual (${syn.corroborationReasons[0] || 'kit verificado'})`);
+      }
+      for (const cw of empSyn.correlationWarnings.slice(0, 1)) {
+        evidence.push(`Nota de correlación (${cw.evidenceKind}): ${cw.explanation}`);
+      }
       if (wcSys.synergies[0]) evidence.push(`Sinergia estratégica: ${wcSys.synergies[0].description}`);
       if (wcSys.conflicts[0]) evidence.push(`Conflicto estratégico: ${wcSys.conflicts[0].description}`);
       if (jgDep.frictionNotes[0] || jgDep.synergyNotes[0]) {
