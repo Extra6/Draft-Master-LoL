@@ -1,5 +1,18 @@
 /** Acceso a evidencia de ladder alto elo (src/data/ladderMeta.json). Vacío/ausente = sin evidencia. */
-import raw from '../data/ladderMeta.json';
+import bundled from '../data/ladderMeta.json';
+
+/**
+ * DM_LADDER_META_FILE=<ruta> carga otra ladderMeta.json (solo Node; sirve para el backtest sin fuga: meta construida solo
+ * con el tramo más antiguo, ver reprocess:ladder --train-frac). En el navegador siempre se usa la incluida.
+ */
+const raw: unknown = (() => {
+  try {
+    const f = typeof process !== 'undefined' ? process.env?.DM_LADDER_META_FILE : undefined;
+    const fsm = f ? (process as any).getBuiltinModule?.('node:fs') : null;
+    if (f && fsm) return JSON.parse(fsm.readFileSync(f, 'utf8'));
+  } catch (e) { console.error('DM_LADDER_META_FILE inválido; se usa la ladderMeta incluida.', (e as Error).message); }
+  return bundled;
+})();
 
 interface LadderData { meta: { games: number }; champions: Record<string, { n: number; w: number; roles: Record<string, number>; roleWins: Record<string, number>; edge10: Record<string, number> }>; lane: Record<string, [number, number]>; pairs?: Record<string, [number, number]>; presence?: Record<string, [number, number]> }
 const EMPTY: LadderData = { meta: { games: 0 }, champions: {}, lane: {} };

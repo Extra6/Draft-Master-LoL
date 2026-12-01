@@ -19,6 +19,10 @@ import type { LadderMatch } from '../src/ladder/aggregate';
 const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
 const dir = arg('dir', '.cache/ladder');
 const max = Number(arg('max', '3000'));
+// --holdout-dir <dir>: solo partidas POSTERIORES al corte de entrenamiento (cut.json de reprocess:ladder --train-frac).
+// Con DM_LADDER_META_FILE apuntando a la meta de ese directorio, el ladder encendido ya NO tiene fuga de datos.
+const holdoutDir = arg('holdout-dir', '');
+const cutMs: number = holdoutDir ? JSON.parse(fs.readFileSync(path.join(holdoutDir, 'cut.json'), 'utf8')).cutMs : 0;
 const POS: Record<string, Role> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };
 const ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
@@ -37,6 +41,7 @@ for (let i = 0; i < files.length && rows.length < max; i += step) {
   let m: LadderMatch;
   try { m = JSON.parse(fs.readFileSync(files[i], 'utf8')); } catch { skipped++; continue; }
   const parts = m.info?.participants;
+  if (cutMs && (m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0) < cutMs) { skipped++; continue; }
   if (!parts || parts.length !== 10 || m.info?.queueId !== 420 || (m.info?.gameDuration ?? 0) < 900) { skipped++; continue; }
   const side = (team: number) => ROLES.map((role) => {
     const p = parts.find((x) => x.teamId === team && POS[(x.teamPosition || '').toUpperCase()] === role);
@@ -60,7 +65,7 @@ const acc = (f: (r: typeof rows[number]) => number) => {
 const blueRate = rows.filter((r) => r.blueWon).length / rows.length;
 const pct = (x: number) => (x * 100).toFixed(1) + '%';
 const se = (a: number, n: number) => 1.96 * Math.sqrt((a * (1 - a)) / n);
-console.log(`Ladder ${process.env.DM_DISABLE_LADDER === '1' ? 'APAGADO (medición limpia)' : 'ENCENDIDO (optimista: fuga de datos)'} · ${rows.length} partidas (${skipped} omitidas)`);
+console.log(`Ladder ${process.env.DM_DISABLE_LADDER === '1' ? 'APAGADO (medición limpia)' : holdoutDir ? 'ENCENDIDO con meta de entrenamiento y prueba posterior (SIN fuga)' : 'ENCENDIDO (optimista: fuga de datos)'} · ${rows.length} partidas (${skipped} omitidas)`);
 console.log(`Base: el lado azul ganó ${pct(blueRate)}; predecir siempre azul acierta ${pct(Math.max(blueRate, 1 - blueRate))}`);
 for (const [name, f] of [['Valor global (línea + composición)', (r: any) => r.p], ['Solo líneas', (r: any) => r.lane], ['Solo composición', (r: any) => r.comp]] as const) {
   const a = acc(f); console.log(`${name.padEnd(36)} acierto ${pct(a.acc)} ± ${pct(se(a.acc, a.n))}  (n=${a.n})`);

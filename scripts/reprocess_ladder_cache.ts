@@ -5,6 +5,10 @@
  *   npm run reprocess:ladder -- --patch 26.23 --dry-run   ← calcula y valida, no escribe nada
  *   npm run reprocess:ladder -- --patch 26.23             ← escribe src/data/ladderMeta.json y ladderDrafts.json
  *
+ *
+ *   npm run reprocess:ladder -- --train-frac 0.7 --out-dir .cache/holdout   ← meta SOLO con el 70% más antiguo (no toca src/data);
+ *     deja .cache/holdout/ladderMeta.json y cut.json para el backtest sin fuga (ver backtest:ladder --holdout-dir).
+ *
  * --patch acepta el nombre de temporada (26.23) o la versión interna (16.23): Match-V5 devuelve gameVersion "16.23.x".
  * Solo escribe si hay ≥200 partidas válidas (y, con --patch, ningún parche ajeno); la escritura es atómica.
  */
@@ -60,6 +64,28 @@ if (flag('inspect')) {
   process.exit(0);
 }
 
+const trainFrac = Number(arg('train-frac', '0'));
+if (trainFrac > 0 && trainFrac < 1) {
+  const outDir = arg('out-dir', '');
+  if (!outDir) { console.error('--train-frac requiere --out-dir (nunca escribe en src/data).'); process.exit(1); }
+  const tsOf = (m: LadderMatch) => m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0;
+  const stamped: { f: string; t: number }[] = [];
+  for (const f of files) { try { const m = JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; const t = tsOf(m); if (t) stamped.push({ f, t }); } catch { unreadable++; } }
+  stamped.sort((a, b) => a.t - b.t);
+  const cutIdx = Math.floor(stamped.length * trainFrac), cutMs = stamped[cutIdx]?.t ?? 0;
+  const trainFiles = stamped.slice(0, cutIdx).map((x) => x.f);
+  function* loadTrain(): Generator<LadderMatch> { for (const f of trainFiles) { try { yield JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; } catch { /* ya contado */ } } }
+  const now0 = Date.now();
+  const rt = processMatches(loadTrain(), resolve, now0, patches);
+  const ot = buildOutputs(rt, { regions, now: now0, patches });
+  if (ot.errors.length) { console.error('NO se escribió nada:\n - ' + ot.errors.join('\n - ')); process.exit(2); }
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, 'ladderMeta.json'), JSON.stringify(ot.meta));
+  fs.writeFileSync(path.join(outDir, 'cut.json'), JSON.stringify({ cutMs, trainMatches: rt.valid, trainFrac }));
+  console.log(`Entrenamiento: ${rt.valid} partidas válidas anteriores a ${new Date(cutMs).toISOString()} → ${outDir}/ladderMeta.json (src/data intacto).`);
+  console.log(`Backtest sin fuga:  $env:DM_LADDER_META_FILE="${path.join(outDir, 'ladderMeta.json')}"; npm run backtest:ladder -- --holdout-dir ${outDir}`);
+  process.exit(0);
+}
 const now = Date.now();
 if (patches.length === 1 && patches[0] === 'latest') { const lp = latestPatch(load()); patches.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
 const r = processMatches(load(), resolve, now, patches);
