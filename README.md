@@ -1,15 +1,32 @@
-# 🏆 DraftMaster LoL - AI-Powered Draft Coach
+# 🏆 DraftMaster LoL - Entrenador de Draft con IA
 
-DraftMaster LoL is an advanced, high-fidelity draft simulation and strategic matching companion designed for competitive League of Legends players. It features real-time drafting layouts, an interactive Freeform Sandbox Coach, team composition synergy matching, and deep tactical analytics driven by Gemini AI models.
+DraftMaster LoL es un simulador de draft y compañero estratégico para League of Legends competitivo. Combina un motor de decisión determinista (siempre disponible, sin red) con análisis opcional de Gemini y datos reales de ladder Master+ obtenidos de la Riot API.
 
 ---
 
-## ✨ Features
-- **Guided Tactical Tournament Draft**: Simulate real-cut draft phases following professional team orders (Picks and Bans).
-- **Freeform Sandbox Mode**: Experiment with any champion combinations on blue/red sides to model competitive team matchups manually.
-- **AI Coach & Strategic Counsel**: Real-time drafting tips, synergy scores, counter-logic explanations, and objective control analysis tailored to active selections or previews.
-- **Synergy Maps Overlay**: Deep-dive visuals highlighting relationships between selected champions.
-- **Local Persistence & Settings**: Customize your player profile, preferred roles, and champion comfort pools.
+## ✨ Funcionalidades
+
+**Modos (todos se abren desde la barra lateral; cada modo tiene un solo acceso)**
+- **Sandbox de Draft** (pantalla de inicio): tablero libre/guiado para probar cualquier combinación de campeones en ambos lados, con evaluación en vivo.
+- **Modo Competitivo**: draft turno a turno en el formato oficial, con selector de lado y asistencia del Coach.
+- **Torneo y Escenarios Tácticos** (sala de preparación): *Tournament Scratch Draft* (10 bans, contra el Coach IA) y *Tactical Scenario Challenge* (tableros preconfigurados con dilemas de counterpick y sinergia).
+- **Team Prep**: preparación del equipo propio y rival con cuentas Riot vinculadas (historial, maestría).
+- **Laboratorios**: Mecánicas, Counterpicks, Constructor 5v5, Progreso Táctico y Replay del Draft.
+
+**Análisis y motor**
+- Valor global del draft = 0.4·líneas + 0.6·composición, con sinergias, counters, condiciones de victoria y análisis estructural.
+- Evidencia estadística de **ladder Master+** (Riot Match-V5, ponderada por recencia, con filtro estricto de parche) y de meta profesional: viabilidad de rol, matchups de línea, dúos (ADC+Support, Jungla+Mid, Top+Jungla, Jungla+Support), prioridad de bans.
+- Análisis final del draft con coach local-first (funciona sin Gemini) y Gemini opcional.
+- **Compartir drafts** por enlace (`#d=`) o imagen PNG, y **Modo Práctica**: reto de drafts reales de ladder.
+
+**Cuentas y persistencia**: login (usuario/contraseña y Google), perfil, pool de campeones y workspace en la nube (Neon Postgres en producción, SQLite en local).
+
+---
+
+## 🧪 Calidad y pruebas
+- `npm test`: integridad de datos, interacciones, motor de decisión (incluye fuzzing), hooks, Riot, auth/persistencia y funciones serverless.
+- `npm run test:e2e` (requiere `npm run build` y el servidor en `PORT=3111 npm start`): recorrido completo en Chrome headless. `npm run test:monkey`: pruebas aleatorias de interacción.
+- Seguridad: las claves solo viven en el servidor (nunca con prefijo `VITE_`; hay pruebas que verifican que no aparezcan en el bundle). Dependencias auditadas (`npm audit` sin vulnerabilidades).
 
 ---
 
@@ -90,10 +107,12 @@ The application will bundle all static assets into `dist/` and run the consolida
 
 ---
 
-## 🛠️ Project Architecture Brief
-- **Front-end**: React 19, Tailwind CSS, Vite client bundler, and Lucide icons.
-- **Back-end Server**: Node.js Express server (`server.ts`) which acts as the secure proxy route handler for external APIs, ensuring safe server-agent communications.
-- **AI Integrations**: Native `@google/genai` TypeScript SDK utilizing the secure, server-side `GEMINI_API_KEY`.
+## 🛠️ Arquitectura
+- **Front-end**: React 19, Tailwind CSS, Vite. `src/App.tsx` orquesta; los paneles están en `src/components/` (en proceso de división).
+- **Back-end**: Express (`server.ts`) en local; en producción, funciones serverless de Vercel (`api/*.js` generados con `npm run build:api`). La lógica HTTP vive en `server/*Http.ts`. Ver `DEPLOY.md`.
+- **Motor**: `src/engines/decision/` (evaluador y decisiones), `src/engines/evidence/` (evidencia estadística), `src/utils/` (valor de líneas, roles, ladder).
+- **IA**: `@google/genai` en el servidor (`GEMINI_API_KEY`, opcional).
+- **Datos**: Neon Postgres (producción) / SQLite (local).
 
 ## Datos de ladder (Riot API, Master+)
 `RIOT_API_KEY=RGAPI-... npm run build:ladder -- --region LAS --players 150 --days 14` descarga partidas SoloQ de Master+ (Match-V5; varias regiones separadas por coma), las agrega por campeón+rol (ponderadas por recencia) y escribe `src/data/ladderMeta.json`. La caché reanudable queda en `.cache/ladder/` (fuera de git). La clave de desarrollo dura 24 h y admite ~100 req/2 min: una corrida grande tarda; si se corta, volver a ejecutar reanuda.
@@ -103,3 +122,32 @@ The application will bundle all static assets into `dist/` and run the consolida
 
 ### Reprocesar la caché sin llamar a Riot
 `npm run reprocess:ladder -- --inspect` muestra los formatos reales de la caché y por qué se descarta cada partida. `npm run reprocess:ladder -- --patch 26.23 --dry-run` valida sin escribir; sin `--dry-run` escribe `ladderMeta.json` y `ladderDrafts.json`. `--patch` acepta `26.23` (nombre de temporada) o `16.23` (versión interna que devuelve Riot en `gameVersion`).
+
+---
+
+## 📊 Estado del motor (medido, no supuesto)
+El backtest sobre partidas reales de ladder (`npm run backtest:ladder`) da ~52% de acierto del ganador: apenas sobre el azar (~50.6% de base). Conclusiones vigentes:
+- No hay evidencia para cambiar el reparto 0.4/0.6 entre líneas y composición (el barrido de pesos da 48.8–49.8% en las 900 partidas más recientes).
+- La fuerza individual del campeón aporta señal; la señal específica de matchup de línea es casi nula una vez controlada.
+- El valor de líneas sobrevalora picks tempranos/a distancia o fuera de rol (Jayce, Quinn, Varus) y subvalora escaladores.
+- Riot no entrega el orden de picks, por lo que no se puede evaluar turno a turno.
+- Regla de adopción: un término entra al motor solo si el IC95% de su coeficiente excluye 0 y mejora la precisión en datos no vistos.
+
+## 🗺️ Hoja de ruta
+**Mejoras**
+1. Penalizar picks fuera de rol y el sesgo de dominio temprano en el valor de líneas.
+2. Medir el término de fuerza de campeón sin fuga de datos (hoy no es evaluable con ladder activado).
+3. Terminar de dividir `App.tsx` (bloques de evaluación, vista previa de campeón y escenarios).
+4. Probar el workflow semanal `refresh-ladder.yml` (necesita el secret `RIOT_API_KEY`).
+5. Estabilizar el paso 14b del e2e (intermitente).
+
+**Cambios**
+- Unificar la nomenclatura (mezcla de español/inglés en la interfaz).
+- Mover los laboratorios secundarios a un solo punto de entrada coherente dentro de la barra lateral.
+
+**Agregados**
+- Selector de parche en la interfaz (hoy los datos por parche solo existen en el backend).
+- Ver el Modo Práctica con drafts reales y registrar su progreso.
+- Más regiones y rangos en los datos de ladder; indicador de antigüedad/volumen de la muestra en el panel.
+- Persistir y comparar drafts guardados entre dispositivos.
+
