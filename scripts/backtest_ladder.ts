@@ -65,11 +65,42 @@ console.log(`Base: el lado azul ganó ${pct(blueRate)}; predecir siempre azul ac
 for (const [name, f] of [['Valor global (línea + composición)', (r: any) => r.p], ['Solo líneas', (r: any) => r.lane], ['Solo composición', (r: any) => r.comp]] as const) {
   const a = acc(f); console.log(`${name.padEnd(36)} acierto ${pct(a.acc)} ± ${pct(se(a.acc, a.n))}  (n=${a.n})`);
 }
-// Calibración: ¿más confianza del motor = más acierto?
-const sorted = [...rows].sort((a, b) => Math.abs(a.p - 50) - Math.abs(b.p - 50));
-console.log('Por tramo de confianza (|valor − 50|, de menor a mayor):');
+// Calibración: ¿más confianza del motor = más acierto? (los empates exactos no cuentan: no predicen nada)
+const decided = rows.filter((r) => Math.abs(r.p - 50) > 0.01).sort((a, b) => Math.abs(a.p - 50) - Math.abs(b.p - 50));
+console.log(`Por tramo de confianza (|valor − 50|, de menor a mayor; ${rows.length - decided.length} empates excluidos):`);
 for (let q = 0; q < 4; q++) {
-  const seg = sorted.slice(Math.floor((q * sorted.length) / 4), Math.floor(((q + 1) * sorted.length) / 4));
-  const hit = seg.filter((r) => (r.p > 50) === r.blueWon && Math.abs(r.p - 50) > 0.01).length / seg.length;
-  console.log(`  Q${q + 1} (|Δ| ${Math.abs(seg[0].p - 50).toFixed(1)}–${Math.abs(seg[seg.length - 1].p - 50).toFixed(1)}): acierto ${pct(hit)}`);
+  const seg = decided.slice(Math.floor((q * decided.length) / 4), Math.floor(((q + 1) * decided.length) / 4));
+  const hit = seg.filter((r) => (r.p > 50) === r.blueWon).length / seg.length;
+  console.log(`  Q${q + 1} (|Δ| ${Math.abs(seg[0].p - 50).toFixed(1)}–${Math.abs(seg[seg.length - 1].p - 50).toFixed(1)}): acierto ${pct(hit)} ± ${pct(se(hit, seg.length))}  (n=${seg.length})`);
 }
+
+// Ajuste logístico con validación cruzada simple: ¿qué peso le corresponde a líneas y a composición según los datos?
+function logit(train: typeof rows) {
+  let w = [0, 0, 0]; // sesgo, líneas, composición (en unidades de 10 puntos)
+  const X = (r: typeof rows[number]) => [1, (r.lane - 50) / 10, (r.comp - 50) / 10];
+  for (let it = 0; it < 25; it++) {
+    const H = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; const g = [0, 0, 0];
+    for (const r of train) {
+      const x = X(r); const p = 1 / (1 + Math.exp(-(w[0] * x[0] + w[1] * x[1] + w[2] * x[2])));
+      for (let i = 0; i < 3; i++) { g[i] += (Number(r.blueWon) - p) * x[i]; for (let j = 0; j < 3; j++) H[i][j] += p * (1 - p) * x[i] * x[j]; }
+    }
+    for (let i = 0; i < 3; i++) H[i][i] += 1e-6;
+    // resolver H·d = g (Gauss 3×3)
+    const A = H.map((row, i) => [...row, g[i]]);
+    for (let c = 0; c < 3; c++) { let m = c; for (let r2 = c + 1; r2 < 3; r2++) if (Math.abs(A[r2][c]) > Math.abs(A[m][c])) m = r2; [A[c], A[m]] = [A[m], A[c]]; for (let r2 = 0; r2 < 3; r2++) if (r2 !== c) { const f = A[r2][c] / A[c][c]; for (let k = c; k < 4; k++) A[r2][k] -= f * A[c][k]; } }
+    const d = [A[0][3] / A[0][0], A[1][3] / A[1][1], A[2][3] / A[2][2]];
+    w = w.map((v, i) => v + d[i]);
+    if (Math.max(...d.map(Math.abs)) < 1e-7) break;
+  }
+  const cov = [0, 1, 2].map((i) => 0); void cov;
+  return { w, X };
+}
+const cut = Math.floor(rows.length * 0.7);
+const tr = rows.slice(0, cut), te = rows.slice(cut);
+const fit = logit(tr);
+const predOk = (r: typeof rows[number]) => { const x = fit.X(r); return (fit.w[0] * x[0] + fit.w[1] * x[1] + fit.w[2] * x[2] > 0) === r.blueWon; };
+const eng = te.filter((r) => Math.abs(r.p - 50) > 0.01);
+console.log(`\nAjuste logístico (70% entrena / 30% prueba, n=${tr.length}/${te.length}); coeficientes por cada 10 puntos de diferencia:`);
+console.log(`  sesgo del lado azul ${fit.w[0].toFixed(3)} · líneas ${fit.w[1].toFixed(3)} · composición ${fit.w[2].toFixed(3)}`);
+console.log(`  (0 = sin poder predictivo; 0.2 ≈ +5 pts de probabilidad por cada 10 pts de ventaja)`);
+console.log(`  Acierto en la parte de prueba: motor actual ${pct(eng.filter((r) => (r.p > 50) === r.blueWon).length / eng.length)} · modelo ajustado ${pct(te.filter(predOk).length / te.length)}`);
