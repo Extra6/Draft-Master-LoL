@@ -107,6 +107,7 @@ import { useDraftRelations } from "./hooks/useDraftRelations";
 import { useCloudSync } from "./hooks/useCloudSync";
 import { orderDraftPicks } from "./utils/orderDraftPicks";
 import { autoFillRandomDraft } from "./utils/autoFillDraft";
+import { buildCompetitiveDraft } from "./utils/competitiveDraft";
 import DecisionInsightCard from "./components/DecisionInsightCard";
 import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/StrategicDraftHud";
 import { DATA_DRAGON_VERSION } from "./engines/interactions/abilityModels";
@@ -684,49 +685,7 @@ export default function App() {
     setActiveSection("SANDBOX");
     lastSimulatedTurn.current = -1;
 
-    setDraft((prev) => {
-      const targetOurSide: Side = sideOverride || prev?.playerSide || "BLUE";
-      const enemySide: Side = targetOurSide === "BLUE" ? "RED" : "BLUE";
-      if (!prev) {
-        return {
-          bluePicks: ROLES.map((role) => ({
-            championId: null,
-            role,
-            isAssigned: false,
-          })),
-          redPicks: ROLES.map((role) => ({
-            championId: null,
-            role,
-            isAssigned: false,
-          })),
-          blueBans: [],
-          redBans: [],
-          turnIndex: 0,
-          playerSide: targetOurSide,
-        };
-      }
-      const sanitizeEnemySlots = (slots: DraftSlot[]) =>
-        slots.map((s) => {
-          if (!s.championId) return { ...s, isAssigned: false };
-          const prof = getChampionRoleProfile(s.championId);
-          return {
-            ...s,
-            isAssigned: false,
-            typicalRoles: [...prof.plausibleRoles],
-            actor: "OPPONENT" as DecisionActor,
-          };
-        });
-      const base: DraftState = {
-        ...prev,
-        playerSide: targetOurSide,
-        blueBans: (prev.blueBans || []).filter(Boolean),
-        redBans: (prev.redBans || []).filter(Boolean),
-        bluePicks: enemySide === "BLUE" ? sanitizeEnemySlots(prev.bluePicks) : prev.bluePicks,
-        redPicks: enemySide === "RED" ? sanitizeEnemySlots(prev.redPicks) : prev.redPicks,
-        turnIndex: 0,
-      };
-      return advanceToNextUncompletedTurn(base);
-    });
+    setDraft((prev) => buildCompetitiveDraft(prev, sideOverride));
   }
 
   async function toggleBuilderMode() {
