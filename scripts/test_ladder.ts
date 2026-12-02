@@ -100,6 +100,11 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   assert.equal(addMatch(newLadderAcc(), mkP('M_1', ids), res, Date.now(), { master: { puuids: all, min: 10 }, stats }), true, '10/10 Master+ entra');
   assert.equal(addMatch(newLadderAcc(), mkP('M_2', ids), res, Date.now(), { master: { puuids: nine, min: 10 }, stats }), false, '9/10 no entra con min=10');
   assert.equal(stats.no_master_plus, 1);
+  // mayoría Master+ (valor por defecto de los scripts): 6/10 entra, 5/10 no
+  const { DEFAULT_MIN_MASTER } = await import('./_masterList');
+  assert.equal(DEFAULT_MIN_MASTER, 6);
+  assert.equal(addMatch(newLadderAcc(), mkP('M_6', ids), res, Date.now(), { master: { puuids: new Set(ids.slice(0, 6)), min: DEFAULT_MIN_MASTER }, stats }), true, '6/10 entra con la mayoría por defecto');
+  assert.equal(addMatch(newLadderAcc(), mkP('M_7', ids), res, Date.now(), { master: { puuids: new Set(ids.slice(0, 5)), min: DEFAULT_MIN_MASTER }, stats }), false, '5/10 no entra');
   assert.equal(addMatch(newLadderAcc(), mkP('M_3', ids), res, Date.now(), { master: { puuids: nine, min: 9 }, stats }), true, 'min configurable');
   assert.equal(addMatch(newLadderAcc(), mkP('M_4', ids), res, Date.now(), { master: { puuids: new Set(), min: 10 }, stats }), false, 'sin lista no se puede verificar → se descarta');
   assert.equal(stats.sin_lista_master, 1);
@@ -119,5 +124,5 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   assert.equal((o1.meta.meta as any).masterPlus.verified, true);
   const o2 = bo(pm(ok, res, Date.now(), []), { regions: ['LAS'], now: Date.now(), patches: [] });
   assert.equal((o2.meta.meta as any).masterPlus.verified, false);
-  console.log('✓ ladder: solo Master+ (10/10 verificado, lista completa, meta declara verificación)');
+  console.log('✓ ladder: solo Master+ (mayoría verificada, lista completa, meta declara verificación)');
 }

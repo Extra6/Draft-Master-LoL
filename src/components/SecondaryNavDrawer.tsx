@@ -351,7 +351,7 @@ function LadderEvidenceInfo() {
       <div className="text-lo-beige/90">{s.tier} · parche {s.mainPatch ?? '—'}{multi ? ` (+${Object.keys(s.patches).length - 1} más)` : ''}</div>
       <div>{s.games.toLocaleString('es-AR')} partidas · {s.regions.replace(/\+/g, ', ')}</div>
       {s.dateRange && <div>{s.dateRange[0]} → {s.dateRange[1]}{s.ageDays != null ? ` · hace ${s.ageDays} d` : ''}</div>}
-      <div data-testid="ladder-master-status" className={s.masterVerified ? 'text-emerald-300/90' : 'text-amber-300/90'}>{s.masterVerified ? 'Rango verificado: los 10 jugadores de cada partida son Master+.' : 'Rango sin verificar: puede incluir jugadores de menor rango. Regenerá con npm run master:ladder y reprocess:ladder.'}</div>
+      <div data-testid="ladder-master-status" className={s.masterVerified ? 'text-emerald-300/90' : 'text-amber-300/90'}>{s.masterVerified ? (s.masterMinPlayers != null && s.masterMinPlayers < 10 ? `Rango verificado: al menos ${s.masterMinPlayers} de los 10 jugadores de cada partida son Master+.` : 'Rango verificado: los 10 jugadores de cada partida son Master+.') : 'Rango sin verificar: puede incluir jugadores de menor rango. Regenerá con npm run master:ladder y reprocess:ladder.'}</div>
       {s.stale && <div className="text-amber-300/90">Datos con más de 3 semanas: pueden no reflejar el meta actual.</div>}
     </div>
   );

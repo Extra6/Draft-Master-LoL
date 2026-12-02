@@ -8,7 +8,7 @@ import path from 'node:path';
 import { collectLadder } from '../src/ladder/collector';
 import { latestPatch, type LadderMatch } from '../src/ladder/aggregate';
 import { buildOutputs, processMatches } from '../src/ladder/process';
-import { loadMasterUnion, saveMasterList } from './_masterList';
+import { loadMasterUnion, saveMasterList, DEFAULT_MIN_MASTER } from './_masterList';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
 
 const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -38,8 +38,8 @@ for (const region of regions) {
 }
 const resolveP = (p: any) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
 if (patchFilter.length === 1 && patchFilter[0] === 'latest') { const lp = latestPatch(all); patchFilter.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
-// Solo Master+: se exige que los 10 jugadores estén en las ligas Master+ (--min-master N; 0 = sin verificar, no recomendado).
-const minMaster = Number(arg('min-master', '10'));
+// Mayoría Master+: se exige que al menos N de los 10 jugadores estén en las ligas Master+ (--min-master N, por defecto 6; 10 = estricto; 0 = sin verificar).
+const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const ml = loadMasterUnion(regions);
 const master = { puuids: ml.puuids, min: minMaster };
 console.log(`Verificación Master+: mínimo ${minMaster}/10 jugadores en liga Master+ · listas de ${ml.found.join(', ') || '(ninguna)'} (${ml.puuids.size} jugadores)${ml.missing.length ? ' · FALTAN: ' + ml.missing.join(', ') : ''}`);

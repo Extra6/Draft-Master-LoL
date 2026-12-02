@@ -2,6 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** Mínimo de jugadores Master+ (de 10) por partida: mayoría de alto rango; 10 sería estricto, 0 desactiva la verificación. */
+export const DEFAULT_MIN_MASTER = 6;
+
 export const MASTER_DIR = path.join('.cache', 'master');
 
 export function saveMasterList(region: string, puuids: string[]) {

@@ -15,7 +15,7 @@ import type { DraftState, Role } from '../src/types';
 import { realizedValue } from '../src/engines/decision/evaluator';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
 import { masterCount, type LadderMatch } from '../src/ladder/aggregate';
-import { loadMasterUnion } from './_masterList';
+import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 
 const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
 const dir = arg('dir', '.cache/ladder');
@@ -23,7 +23,7 @@ const max = Number(arg('max', '3000'));
 // --holdout-dir <dir>: solo partidas POSTERIORES al corte de entrenamiento (cut.json de reprocess:ladder --train-frac).
 // Con DM_LADDER_META_FILE apuntando a la meta de ese directorio, el ladder encendido ya NO tiene fuga de datos.
 // Solo Master+: con listas en .cache/master/ (npm run master:ladder) se descartan partidas con jugadores de menor rango.
-const minMaster = Number(arg('min-master', '10'));
+const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const ml = loadMasterUnion();
 if (minMaster > 0 && !ml.puuids.size) console.warn('AVISO: sin listas Master+ (.cache/master): no se puede verificar el rango; corré npm run master:ladder. Se evalúa SIN verificar.');
 const holdoutDir = arg('holdout-dir', '');

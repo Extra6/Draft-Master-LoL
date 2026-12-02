@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
 import { latestPatch, patchForms } from '../src/ladder/aggregate';
-import { loadMasterUnion } from './_masterList';
+import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 import { buildOutputs, processMatches } from '../src/ladder/process';
 import type { LadderMatch } from '../src/ladder/aggregate';
 
@@ -77,7 +77,7 @@ if (trainFrac > 0 && trainFrac < 1) {
   const trainFiles = stamped.slice(0, cutIdx).map((x) => x.f);
   function* loadTrain(): Generator<LadderMatch> { for (const f of trainFiles) { try { yield JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; } catch { /* ya contado */ } } }
   const now0 = Date.now();
-  const mlT = loadMasterUnion(regions); const masterT = { puuids: mlT.puuids, min: Number(arg('min-master', '10')) };
+  const mlT = loadMasterUnion(regions); const masterT = { puuids: mlT.puuids, min: Number(arg('min-master', String(DEFAULT_MIN_MASTER))) };
   const rt = processMatches(loadTrain(), resolve, now0, patches, masterT);
   const ot = buildOutputs(rt, { regions, now: now0, patches, master: masterT });
   if (ot.errors.length) { console.error('NO se escribió nada:\n - ' + ot.errors.join('\n - ')); process.exit(2); }
@@ -90,7 +90,7 @@ if (trainFrac > 0 && trainFrac < 1) {
 }
 const now = Date.now();
 if (patches.length === 1 && patches[0] === 'latest') { const lp = latestPatch(load()); patches.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
-const minMaster = Number(arg('min-master', '10'));
+const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const ml = loadMasterUnion(regions);
 const master = { puuids: ml.puuids, min: minMaster };
 console.log(`Verificación Master+: mínimo ${minMaster}/10 en liga Master+ · listas: ${ml.found.join(', ') || '(ninguna)'} (${ml.puuids.size} jugadores)${ml.missing.length ? ' · FALTAN: ' + ml.missing.join(', ') : ''}`);
