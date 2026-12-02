@@ -19,34 +19,36 @@ import {
   workspaceHasLocalData,
 } from "../services/authClient";
 import { fetchIntegrationCapabilities } from "../services/riotClient";
-import type { AuthUser } from "../teamPrep/types";
+import type { AuthUser, IntegrationCapabilities, TeamPrepWorkspaceState } from "../teamPrep/types";
+import type { AccountModalInitialTab } from "../components/auth/AccountModal";
+import type { SavedComposition, UserSettings, TacticalDecisionRecord } from "../types";
 import { getIntegrationCapabilities } from "../teamPrep/storage";
 
 /** Estado de la app que la sincronización con la nube lee y modifica. */
 export interface CloudSyncContext {
-  authUser: any;
-  setAuthUser: (u: any) => void;
-  capabilities: any;
-  setCapabilities: (c: any) => void;
+  authUser: AuthUser | null;
+  setAuthUser: (u: AuthUser | null) => void;
+  capabilities: IntegrationCapabilities;
+  setCapabilities: (c: IntegrationCapabilities) => void;
   cloudRevision: number | null;
   setCloudRevision: (r: number | null) => void;
-  setCloudUpdatedAt: (v: any) => void;
+  setCloudUpdatedAt: (v: string | null) => void;
   migrationState: { isOpen: boolean; cloudBundle: CloudWorkspaceBundle } | null;
   setMigrationState: (v: { isOpen: boolean; cloudBundle: CloudWorkspaceBundle } | null) => void;
   setAuthBanner: (v: string | null) => void;
   setInitialResetToken: (v: string) => void;
-  setAccountModalTab: (v: any) => void;
+  setAccountModalTab: (v: AccountModalInitialTab) => void;
   setShowAccountModal: (v: boolean) => void;
-  teamPrepWorkspace: any;
-  setTeamPrepWorkspace: (v: any) => void;
-  tacticalHistory: any;
-  setTacticalHistory: (v: any) => void;
-  savedCompositions: any;
-  setSavedCompositions: (v: any) => void;
+  teamPrepWorkspace: TeamPrepWorkspaceState;
+  setTeamPrepWorkspace: (v: TeamPrepWorkspaceState) => void;
+  tacticalHistory: TacticalDecisionRecord[];
+  setTacticalHistory: (v: TacticalDecisionRecord[]) => void;
+  savedCompositions: SavedComposition[];
+  setSavedCompositions: (v: SavedComposition[]) => void;
   offlineMode: boolean;
   setOfflineMode: (v: boolean) => void;
-  userSettings: any;
-  setUserSettings: (v: any) => void;
+  userSettings: UserSettings;
+  setUserSettings: (v: UserSettings) => void;
 }
 
 /** Hidratación de sesión/nube, sincronización debounced de workspace, historial, composiciones y preferencias. */
