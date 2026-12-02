@@ -105,6 +105,7 @@ import { SynergyMatchupVisualizer } from "./components/SynergyMatchupVisualizer"
 import { evaluateChampionRelation } from "./utils/relationshipEngine";
 import { useDraftRelations } from "./hooks/useDraftRelations";
 import { useCloudSync } from "./hooks/useCloudSync";
+import { orderDraftPicks } from "./utils/orderDraftPicks";
 import DecisionInsightCard from "./components/DecisionInsightCard";
 import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/StrategicDraftHud";
 import { DATA_DRAGON_VERSION } from "./engines/interactions/abilityModels";
@@ -2635,29 +2636,8 @@ export default function App() {
     );
   }
 
-  const getOrderedPicks = (picks: DraftSlot[], keepPickOrder = false) => {
-    const isCompleted = draft ? draft.turnIndex >= DRAFT_ORDER.length : false;
-
-    if (isCompleted && !keepPickOrder) {
-      const roleOrder: Role[] = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
-      return [...picks].sort((a, b) => {
-        const idxA = a.role ? roleOrder.indexOf(a.role) : 0;
-        const idxB = b.role ? roleOrder.indexOf(b.role) : 0;
-        return idxA - idxB;
-      });
-    }
-
-    const filled = picks
-      .filter((p) => p.championId)
-      .sort((a, b) => {
-        const orderA = a.pickNumber ?? 0;
-        const orderB = b.pickNumber ?? 0;
-        return orderA - orderB;
-      });
-
-    const empty = picks.filter((p) => !p.championId);
-    return [...filled, ...empty];
-  };
+  const getOrderedPicks = (picks: DraftSlot[], keepPickOrder = false) =>
+    orderDraftPicks(picks, draft ? draft.turnIndex >= DRAFT_ORDER.length : false, keepPickOrder);
 
   const currentTurn =
     draft && draft.turnIndex < DRAFT_ORDER.length
