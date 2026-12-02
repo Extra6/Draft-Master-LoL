@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
-import { latestPatch, patchForms } from '../src/ladder/aggregate';
+import { latestPatch, patchForms, patchMatches } from '../src/ladder/aggregate';
 import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 import { buildOutputs, processMatches } from '../src/ladder/process';
 import type { LadderMatch } from '../src/ladder/aggregate';
@@ -66,12 +66,15 @@ if (flag('inspect')) {
 }
 
 const trainFrac = Number(arg('train-frac', '0'));
+// El parche se resuelve antes de ramificar (antes, 'latest' llegaba sin resolver al modo --train-frac). Sin --patch en --train-frac se usa el más reciente.
+if (trainFrac > 0 && trainFrac < 1 && !patches.length) patches.push('latest');
+if (patches.length === 1 && patches[0] === 'latest') { const lp = latestPatch(load()); patches.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
 if (trainFrac > 0 && trainFrac < 1) {
   const outDir = arg('out-dir', '');
   if (!outDir) { console.error('--train-frac requiere --out-dir (nunca escribe en src/data).'); process.exit(1); }
   const tsOf = (m: LadderMatch) => m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0;
   const stamped: { f: string; t: number }[] = [];
-  for (const f of files) { try { const m = JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; const t = tsOf(m); if (t) stamped.push({ f, t }); } catch { unreadable++; } }
+  for (const f of files) { try { const m = JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; const t = tsOf(m); if (t && patchMatches(patches, m.info?.gameVersion)) stamped.push({ f, t }); /* el corte 70/30 se hace dentro del parche pedido */ } catch { unreadable++; } }
   stamped.sort((a, b) => a.t - b.t);
   const cutIdx = Math.floor(stamped.length * trainFrac), cutMs = stamped[cutIdx]?.t ?? 0;
   const trainFiles = stamped.slice(0, cutIdx).map((x) => x.f);
@@ -80,6 +83,7 @@ if (trainFrac > 0 && trainFrac < 1) {
   const mlT = loadMasterUnion(regions); const masterT = { puuids: mlT.puuids, min: Number(arg('min-master', String(DEFAULT_MIN_MASTER))) };
   const rt = processMatches(loadTrain(), resolve, now0, patches, masterT);
   const ot = buildOutputs(rt, { regions, now: now0, patches, master: masterT });
+  console.log(`Entrenamiento (70% más antiguo): ${rt.total} leídas · ${rt.valid} válidas · motivos de descarte: ${JSON.stringify(rt.stats)}`);
   if (ot.errors.length) { console.error('NO se escribió nada:\n - ' + ot.errors.join('\n - ')); process.exit(2); }
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'ladderMeta.json'), JSON.stringify(ot.meta));
@@ -89,7 +93,6 @@ if (trainFrac > 0 && trainFrac < 1) {
   process.exit(0);
 }
 const now = Date.now();
-if (patches.length === 1 && patches[0] === 'latest') { const lp = latestPatch(load()); patches.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
 const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const ml = loadMasterUnion(regions);
 const master = { puuids: ml.puuids, min: minMaster };
