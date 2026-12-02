@@ -62,7 +62,8 @@ ok('Confidence no depende del término mecánico', () => {
   assert.ok(!r.confidence.reasons.join(' ').toLowerCase().includes('mecánic'));
 });
 ok('Una sola autoridad de recomendaciones y sin panel duplicado', () => {
-  const app = fs.readFileSync('src/App.tsx', 'utf8');
+  // App.tsx se divide en componentes: la UI puede vivir en src/App.tsx o en src/components/draft/*.
+  const app = ['src/App.tsx', ...fs.readdirSync('src/components/draft').map((f) => `src/components/draft/${f}`)].map((f) => fs.readFileSync(f, 'utf8')).join('\n');
   assert.equal((app.match(/<DecisionCenter/g) ?? []).length, 1);
   for (const dead of ['ai-strategic-counsel', 'Sugerencias Tácticas', 'builderRecommendations', 'fetchRecommendations', 'getBuilderRecommendations']) assert.ok(!app.includes(dead), dead);
   const g = fs.readFileSync('src/services/geminiService.ts', 'utf8');
