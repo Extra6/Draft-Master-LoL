@@ -1,4 +1,3 @@
-// ATENCIÓN: este generador es de una sola vez y escribe el archivo monolítico abilityProfilesData.ts (ahora dividido en src/utils/abilityProfilesParts/*). Si lo volvés a correr, hay que volver a dividir la salida (ver los *Parts/Data) o se duplican los datos.
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -642,3 +641,7 @@ export const ALL_173_ABILITY_PROFILES: Record<string, AbilityEffectProfile> = ${
 
 fs.writeFileSync(path.join(process.cwd(), 'src/utils/abilityProfilesData.ts'), fileContent, 'utf-8');
 console.log('Successfully generated src/utils/abilityProfilesData.ts!');
+
+// Divide la tabla de datos en partes (misma estructura que el repo; idempotente).
+import { execFileSync } from 'node:child_process';
+execFileSync('node', ['scripts/split_data_tables.mjs', 'profiles'], { stdio: 'inherit' });

@@ -1,4 +1,3 @@
-# ATENCIÓN: este generador es de una sola vez y escribe el archivo monolítico championCapabilities.ts (ahora dividido en src/utils/championCapabilitiesData/*). Si lo volvés a correr, hay que volver a dividir la salida (ver los *Parts/Data) o se duplican los datos.
 import sys
 import json
 import re
@@ -295,3 +294,7 @@ with open('src/utils/championCapabilities.ts', 'w') as f:
     f.write(ts_code)
 
 print('Updated src/utils/championCapabilities.ts successfully!')
+
+# Divide la tabla de datos en partes (misma estructura que el repo; idempotente).
+import subprocess
+subprocess.run(['node', 'scripts/split_data_tables.mjs', 'capabilities'], check=True)

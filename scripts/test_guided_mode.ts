@@ -221,6 +221,13 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   );
 
   // 3b. Team Prep mastery boosts strategically competitive champion (Syndra) when masteryAware=true, off when false
+  // El campeón de maestría se elige dinámicamente: el mejor MID del motor en este draft (el bono de maestría solo se aplica a
+  // jugadas estructuralmente competitivas, a ≤ MASTERY_GATE de la mejor). Así la prueba no depende de valores que cambian con los datos.
+  const midPool = ['Syndra', 'Viktor', 'Azir', 'Ahri', 'Orianna', 'Taliyah', 'Aurora', 'Hwei', 'Sylas', 'Galio'];
+  const midRank = compareCandidates(draft, midPool, undefined, { preset: 'RAPIDO', competitiveMode: false, onlyRoles: ['MID'] }).compared
+    .slice().sort((a, b) => b.searchValue - a.searchValue);
+  const MASTERY_CHAMP = midRank[0].championName;
+  const OTHER_CHAMP = midRank[1].championName;
   const team: TeamProfile = {
     id: 'team_guided_test',
     name: 'Guided Squad',
@@ -242,7 +249,7 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
         pool: [
           {
             id: 'e_syn',
-            championId: 'Syndra',
+            championId: MASTERY_CHAMP,
             primaryRole: 'MID',
             plausibleRoles: ['MID'],
             tier: 'SIGNATURE',
@@ -268,26 +275,26 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   const ctxGuidedOff = buildSandboxDecisionContext(ws, draft, Date.now(), { masteryAware: false })!;
   const ctxGuidedOn = buildSandboxDecisionContext(ws, draft, Date.now(), { masteryAware: true })!;
 
-  const cmpOff = compareCandidates(draft, ['Syndra', 'Viktor'], undefined, {
+  const cmpOff = compareCandidates(draft, [MASTERY_CHAMP, OTHER_CHAMP], undefined, {
     preset: 'RAPIDO',
     competitiveMode: false,
     teamPrep: ctxGuidedOff,
     onlyRoles: ['MID'],
   });
-  const cmpOn = compareCandidates(draft, ['Syndra', 'Viktor'], undefined, {
+  const cmpOn = compareCandidates(draft, [MASTERY_CHAMP, OTHER_CHAMP], undefined, {
     preset: 'RAPIDO',
     competitiveMode: false,
     teamPrep: ctxGuidedOn,
     onlyRoles: ['MID'],
   });
-  const synOff = cmpOff.compared.find((c) => c.championName === 'Syndra')!;
-  const synOn = cmpOn.compared.find((c) => c.championName === 'Syndra')!;
+  const synOff = cmpOff.compared.find((c) => c.championName === MASTERY_CHAMP)!;
+  const synOn = cmpOn.compared.find((c) => c.championName === MASTERY_CHAMP)!;
   ok(
     !ctxGuidedOff.masteryAware &&
       !synOff.playerPrep?.mastery?.applied &&
       Boolean(synOn.playerPrep?.mastery?.applied) &&
       (synOn.effectiveValue ?? synOn.searchValue) > (synOff.effectiveValue ?? synOff.searchValue),
-    `Activar maestría eleva Syndra competitiva (${(synOff.effectiveValue ?? synOff.searchValue).toFixed(2)} -> ${(synOn.effectiveValue ?? synOn.searchValue).toFixed(2)}, applied=${Boolean(synOn.playerPrep?.mastery?.applied)}) y desactivarla respeta off`,
+    `Activar maestría eleva ${MASTERY_CHAMP} competitiva (${(synOff.effectiveValue ?? synOff.searchValue).toFixed(2)} -> ${(synOn.effectiveValue ?? synOn.searchValue).toFixed(2)}, applied=${Boolean(synOn.playerPrep?.mastery?.applied)}) y desactivarla respeta off`,
   );
 
   // Strategic gate check: 500k mastery Talon into full armor wall (Malphite + Rammus + Braum + full AD team) stays below AP Orianna

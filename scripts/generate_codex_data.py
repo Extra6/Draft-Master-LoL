@@ -1,4 +1,3 @@
-# ATENCIÓN: este generador es de una sola vez y escribe el archivo monolítico codexData.ts (ahora dividido en src/utils/codexDataParts/*). Si lo volvés a correr, hay que volver a dividir la salida (ver los *Parts/Data) o se duplican los datos.
 import sys
 import json
 import re
@@ -259,3 +258,7 @@ with open('src/utils/codexData.ts', 'w') as f:
     f.write(ts_output)
 
 print('Updated src/utils/codexData.ts successfully!')
+
+# Divide la tabla de datos en partes (misma estructura que el repo; idempotente).
+import subprocess
+subprocess.run(['node', 'scripts/split_data_tables.mjs', 'codex'], check=True)

@@ -31053,6 +31053,7 @@ function evaluateCompositionValue(input) {
   const enemySquad = evaluateParticipants(input.enemyTeam);
   const ledgerAB = new CompositionLedger();
   evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB);
+  const offRoleCostByLedger = /* @__PURE__ */ new Map();
   const recordRoleEconomyPenalties = (own, opp, ledger, roleEconomy2) => {
     const alreadyPenalizedDamageEconomy = ledger.getAcceptedEvents().some((e) => e.category === "DAMAGE_PROFILE_RESISTANCE" && e.netShift < 0);
     if (roleEconomy2.coherenceVerdict === "STRUCTURALLY_COSTLY" && own.length === 5 && !alreadyPenalizedDamageEconomy) {
@@ -31069,6 +31070,15 @@ function evaluateCompositionValue(input) {
         strategicConsequence: roleEconomy2.explanation,
         netShift: -3
       });
+    }
+    if (own.length === 5) {
+      const ROLE_COST = { OFF_META_PLAYABLE: -4, STRUCTURALLY_COSTLY: -6, NON_VIABLE: -8 };
+      for (const p of own) {
+        const tier = getRoleViabilityAssessment(p.championId, p.role).tier;
+        const cost = ROLE_COST[tier];
+        if (!cost) continue;
+        offRoleCostByLedger.set(ledger, (offRoleCostByLedger.get(ledger) ?? 0) + cost);
+      }
     }
     for (const p of own) {
       if (p.role !== "SUPPORT") continue;
@@ -31187,8 +31197,8 @@ function evaluateCompositionValue(input) {
       }
     }
   }
-  const shiftAB = ledgerAB.calculateTotalShift();
-  const shiftBA = ledgerBA.calculateTotalShift();
+  const shiftAB = ledgerAB.calculateTotalShift() + (offRoleCostByLedger.get(ledgerAB) ?? 0);
+  const shiftBA = ledgerBA.calculateTotalShift() + (offRoleCostByLedger.get(ledgerBA) ?? 0);
   let netCausalShift = (shiftAB - shiftBA) / 2;
   const isDraftComplete = allySquad.length === 5 && enemySquad.length === 5;
   const knownPicks = allySquad.length;

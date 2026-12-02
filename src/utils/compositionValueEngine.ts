@@ -8,7 +8,7 @@ import { getChampionCapabilities, ChampionCapabilities } from './championCapabil
 import { getChampionLaneProfile, ChampionLaneProfile, LaneRating } from './championLaneProfiles';
 import { calculateLaneValue } from './laneValueEngine';
 import { isGeneralizedSplitPusher, isPeelerChampion } from './relationshipEngine';
-import { getChampionRoleProfile } from './championRoles';
+import { getChampionRoleProfile, getRoleViabilityAssessment } from './championRoles';
 import { getAbilityModels } from '../engines/interactions';
 import { analyzeHolisticInteraction } from '../engines/composition/compInteractionEngine';
 
@@ -1970,6 +1970,7 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB);
 
   // Evaluate Role and Resource Economy (symmetric; NO automatic positive bonus for unconventional roles)
+  const offRoleCostByLedger = new Map<CompositionLedger, number>();
   const recordRoleEconomyPenalties = (
     own: EvaluatedParticipant[],
     opp: EvaluatedParticipant[],
@@ -1993,6 +1994,18 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
         strategicConsequence: roleEconomy.explanation,
         netShift: -3.0
       });
+    }
+    // Costo de rol: un campeón fuera de los roles donde se juega de verdad (según viabilidad de rol, que usa evidencia de
+    // ladder Master+ cuando hay) debilita la composición aunque los counters aislados se vean bien.
+    if (own.length === 5) {
+      const ROLE_COST: Record<string, number> = { OFF_META_PLAYABLE: -4, STRUCTURALLY_COSTLY: -6, NON_VIABLE: -8 };
+      for (const p of own) {
+        const tier = getRoleViabilityAssessment(p.championId, p.role as Role).tier;
+        const cost = ROLE_COST[tier];
+        if (!cost) continue;
+        // Se suma fuera del ledger: el descuento marginal por "átomos" absorbería el costo cuando el pick ya tiene otros eventos.
+        offRoleCostByLedger.set(ledger, (offRoleCostByLedger.get(ledger) ?? 0) + cost);
+      }
     }
     // Zero-gold SUPPORT starvation: gold-reliant auto-attack carry placed in SUPPORT outside plausible roles without tankiness or enchanter steroid
     for (const p of own) {
@@ -2133,8 +2146,8 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   }
 
   // Calculate net directional shifts
-  const shiftAB = ledgerAB.calculateTotalShift();
-  const shiftBA = ledgerBA.calculateTotalShift();
+  const shiftAB = ledgerAB.calculateTotalShift() + (offRoleCostByLedger.get(ledgerAB) ?? 0);
+  const shiftBA = ledgerBA.calculateTotalShift() + (offRoleCostByLedger.get(ledgerBA) ?? 0);
 
   // Combined symmetric net shift
   let netCausalShift = (shiftAB - shiftBA) / 2.0;

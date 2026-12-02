@@ -85,7 +85,9 @@ function moveSlotToRoleSafely(
     picks[slotIndex].role = desiredRole;
     return;
   }
-  if (!picks[holderIdx].championId || allowSwapFilled) {
+  // El poseedor puede ser un pick flex SIN confirmar: su rol es solo provisional y puede cederse (conserva su ambigüedad).
+  // Antes un jungla puro quedaba confirmado en TOP porque un Diana ambiguo ocupaba provisoriamente la casilla JUNGLA.
+  if (!picks[holderIdx].championId || picks[holderIdx].isAssigned === false || allowSwapFilled) {
     const prevRole = picks[slotIndex].role;
     picks[slotIndex].role = desiredRole;
     picks[holderIdx].role = prevRole;
