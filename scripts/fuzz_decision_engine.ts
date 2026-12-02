@@ -65,7 +65,10 @@ for (let g = 0; g < N; g++) {
     }
     if (rep.best.action.kind === 'PICK' && rep.best.action.role && getRoleViabilityAssessment(rep.best.action.championId, rep.best.action.role, []).tier === 'NON_VIABLE') bad(ctx, `mejor pick NO viable: ${rep.best.action.championId} ${rep.best.action.role}`);
     const key = (o: any) => o.effectiveValue ?? o.searchValue;
-    for (const o of rep.alternatives) if (key(o) > key(rep.best) + (turn.type === "BAN" ? 0.26 : 1e-6)) bad(ctx, `alternativa ${o.action.championId} supera al mejor (${key(o)} > ${key(rep.best)})`);
+    // Diseño: los roles confiables (ESTABLECIDO/FLEX_VIABLE) se ordenan antes que los de rol situacional/fuera de meta aunque estos
+    // puntúen más (p. ej. un ADC jugado de MID por el foco de rol); solo se compara contra el mejor entre roles de igual confiabilidad.
+    const reliable = (o: any) => !o.roleStanding || o.roleStanding === 'ESTABLECIDO' || o.roleStanding === 'FLEX_VIABLE';
+    for (const o of rep.alternatives) if ((reliable(o) || !reliable(rep.best)) && key(o) > key(rep.best) + (turn.type === "BAN" ? 0.26 : 1e-6)) bad(ctx, `alternativa ${o.action.championId} supera al mejor (${key(o)} > ${key(rep.best)})`);
     if (variant.focus && rep.best.action.kind === 'BAN' && getRoleViabilityAssessment(rep.best.action.championId, variant.focus, []).tier === 'NON_VIABLE') bad(ctx, `con foco ${variant.focus}, el ban ${rep.best.action.championId} no es viable en ese rol`);
     const ids = new Set(all.map((o) => `${o.action.championId}|${o.action.role ?? ''}`));
     if (ids.size !== all.length) bad(ctx, 'alternativas duplicadas');
