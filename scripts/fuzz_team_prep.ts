@@ -2,7 +2,6 @@
  * Fuzz de Team Prep / Riot: fusiones de sincronización aleatorias (con solapamientos, caps y re-sincronizaciones)
  * y propiedades del pool, la maestría y el contexto del motor. Semilla fija.
  * Ejecutar: npx tsx scripts/fuzz_team_prep.ts [rondas]
- * Ojo: con las 40 rondas por defecto tarda más de 9 minutos; `npm test` usa 25 y la corrida rápida habitual es con ~10.
  */
 import { createBlankTeamProfile, mergeRiotSyncIntoPlayer } from '../src/teamPrep/storage';
 import { MATCH_LOG_CAP, IGNORED_IDS_CAP, getKnownRiotMatchIds } from '../src/teamPrep/riotLog';
@@ -35,7 +34,7 @@ for (let g = 0; g < ROUNDS; g++) {
   const universe = 200 + ri(2400);
   for (let step = 0; step < 1 + ri(7); step++) {
     const ctx = `g${g} paso${step}`;
-    const n = ri(500);
+    const n = Math.min(ri(500), universe); // más ids únicos que el universo haría colgar el bucle de abajo
     const ids = new Set<number>(); while (ids.size < n) ids.add(ri(universe)); // solapa con lo ya descargado
     const known = new Set(getKnownRiotMatchIds(player.riotAccount));
     const fresh = [...ids].map(mkMatch).filter((m) => !known.has(m.matchId));
