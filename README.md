@@ -140,7 +140,7 @@ El backtest sobre partidas reales de ladder (`npm run backtest:ladder`) da ~52% 
 **Hecho en esta ronda**
 - Valor de líneas centrado por campeón: la correlación a nivel de cruce pasó de −0.115 a +0.012 (sin fuga, `npm run audit:lane`). El centrado se atenúa para campeones fuera de rol (peso por cuota de juego en ladder).
 - Backtest sin fuga de datos: `npm run reprocess:ladder -- --train-frac 0.7 --out-dir .cache/holdout` construye la meta solo con el 70% más antiguo, y `DM_LADDER_META_FILE=... npm run backtest:ladder -- --holdout-dir .cache/holdout` prueba con el 30% más nuevo con el ladder encendido. **Falta correrlo con tu caché real** para confirmar la mejora en acierto.
-- `App.tsx` pasó de 5.616 a ~4.470 líneas (extraídos `ScenarioEvaluationPanel`, `ChampionPreviewBar`, `ChampionGridResults`, `ScenarioCompleteSummary` y `DraftBoardMain`); los tipos de `compositionValueEngine` pasaron a `compositionValueTypes.ts`.
+- `App.tsx` pasó de 5.616 a ~4.120 líneas (extraídos `ScenarioEvaluationPanel`, `ChampionPreviewBar`, `ChampionGridResults`, `ScenarioCompleteSummary`, `DraftBoardMain`, `BlueTeamAside`, `RedTeamAside` y `LobbyOptionsPanel`); los tipos de `compositionValueEngine` pasaron a `compositionValueTypes.ts`.
 - Workflow semanal endurecido (entradas por variables de entorno, incluye `ladderDrafts.json`, 10 regiones) — aún sin ejecutar con la clave real.
 - e2e 14b con esperas activas en vez de pausas fijas.
 - Interfaz unificada en español.
@@ -152,4 +152,4 @@ El backtest sobre partidas reales de ladder (`npm run backtest:ladder`) da ~52% 
 - Validar el centrado de líneas con el backtest sin fuga sobre tu caché real (la señal global del motor sigue cerca del azar).
 - Selector de parche en la interfaz: hoy hay un único conjunto de datos por despliegue (el parche vigente); un selector real requiere publicar metas por parche.
 - Rangos por debajo de Master: descartados a propósito (solo Master+).
-- Seguir dividiendo: `App.tsx` (~4.470 líneas, queda mucha lógica de estado/handlers), `laneValueEngine.ts` y `compositionValueEngine.ts` (~3.700) y las tablas de datos enormes (`championCapabilities.ts`, `codexData.ts`).
+- Seguir dividiendo: `App.tsx` (~4.120 líneas, queda mucha lógica de estado/handlers), `laneValueEngine.ts` y `compositionValueEngine.ts` (~3.700) y las tablas de datos enormes (`championCapabilities.ts`, `codexData.ts`).
