@@ -24179,1560 +24179,6 @@ function createPristineTacticalScenario(allChampions, playerSide = "BLUE", arche
   };
 }
 
-// src/utils/contextualLaneProfile.ts
-var ORDER = ["NONE", "LOW", "MEDIUM", "HIGH", "VERY_HIGH"];
-var lvl = (r) => Math.max(0, ORDER.indexOf(r ?? "NONE"));
-var bump = (r, d) => ORDER[Math.max(1, Math.min(4, lvl(r) + d))] ?? r;
-var adj = (r, d) => r === "NONE" || d === 0 ? r : bump(r, d);
-var cache = /* @__PURE__ */ new Map();
-function getContextualLaneProfile(id, role, phase = "EARLY") {
-  const base = getChampionLaneProfile(id);
-  const r = role ?? proRoles(id, 0.3)?.[0]?.role;
-  const k = `${id.toLowerCase()}|${r ?? "-"}|${phase}`;
-  const hit = cache.get(k);
-  if (hit) return hit;
-  const out = { ...base };
-  const notes = [];
-  const ph = r ? proLanePhase(id, r) : null;
-  if (ph) {
-    const lead = ph.gd10 >= 120 ? 1 : ph.gd10 <= -120 ? -1 : 0;
-    const csLead = ph.csd10 >= 3 ? 1 : ph.csd10 <= -3 ? -1 : 0;
-    if (lead) {
-      out.earlyPressure = adj(out.earlyPressure, lead);
-      out.earlyPower = adj(out.earlyPower, lead);
-      notes.push(`oro@10 ${ph.gd10 >= 0 ? "+" : ""}${Math.round(ph.gd10)} (pro)`);
-    }
-    if (csLead) out.lanePriority = adj(out.lanePriority, csLead);
-    if (ph.longEdge !== null && Math.abs(ph.longEdge) >= 0.08) {
-      out.scaling = adj(out.scaling, ph.longEdge > 0 ? 1 : -1);
-      notes.push(`escala ${ph.longEdge > 0 ? "mejor" : "peor"} en partidas largas (pro)`);
-    }
-  }
-  if (phase === "MID") {
-    const spike = lvl(base.midPower) - lvl(base.earlyPower);
-    const d = spike >= 1 ? 1 : spike <= -1 ? -1 : 0;
-    if (d !== 0) {
-      out.waveclear = adj(out.waveclear, d);
-      out.earlyPressure = adj(out.earlyPressure, d);
-      out.poke = adj(out.poke, d);
-      out.laneSustain = adj(out.laneSustain, d);
-      notes.push(d > 0 ? "herramientas de l\xEDnea crecen con \xEDtems/niveles" : "herramientas de l\xEDnea pierden peso tras la fase de l\xEDneas");
-    }
-  }
-  if (notes.length) out.notes = `${base.notes ? base.notes + " \xB7 " : ""}Contexto (${phase === "MID" ? "fase media" : "l\xEDneas"}): ${notes.join("; ")}.`;
-  cache.set(k, out);
-  return out;
-}
-
-// src/utils/laneValueEngine.ts
-var activePhase = "EARLY";
-var MID_PHASE_WEIGHT = 0.3;
-var verdictOf = (v) => v >= 62 ? "FAVORABLE" : v >= 54 ? "SLIGHTLY_FAVORABLE" : v <= 38 ? "UNFAVORABLE" : v <= 46 ? "SLIGHTLY_UNFAVORABLE" : "NEUTRAL";
-function blendPhases(run) {
-  const prev = activePhase;
-  try {
-    activePhase = "EARLY";
-    const early = run();
-    activePhase = "MID";
-    const mid = run();
-    if (Math.abs(mid.laneValue - early.laneValue) < 0.5) return early;
-    const blended = Math.round(((1 - MID_PHASE_WEIGHT) * early.laneValue + MID_PHASE_WEIGHT * mid.laneValue) * 100) / 100;
-    const dir = mid.laneValue > early.laneValue ? "mejora" : "empeora";
-    return {
-      ...early,
-      laneValue: blended,
-      laneVerdict: verdictOf(blended),
-      keyFactors: [...early.keyFactors, `Fase media: la l\xEDnea ${dir} tras \xEDtems core (${early.laneValue.toFixed(1)} \u2192 ${mid.laneValue.toFixed(1)})`]
-    };
-  } finally {
-    activePhase = prev;
-  }
-}
-function ratingToLevel(rating) {
-  switch (rating) {
-    case "VERY_HIGH":
-      return 4;
-    case "HIGH":
-      return 3;
-    case "MEDIUM":
-      return 2;
-    case "LOW":
-      return 1;
-    case "NONE":
-    default:
-      return 0;
-  }
-}
-function rangeTierToLevel(tier) {
-  switch (tier) {
-    case "EXTREME":
-      return 4;
-    case "LONG":
-      return 3;
-    case "MEDIUM":
-      return 2;
-    case "SHORT":
-      return 1;
-    case "MELEE":
-    default:
-      return 0;
-  }
-}
-function hasReliableGapClose(cap, prof) {
-  if (!cap) return false;
-  return Boolean(
-    cap.mobility.hasBlinks || cap.mobility.hasDashes && cap.mobility.dashIntensity === "HIGH" || cap.crowdControl.hasHook || cap.isMelee && ratingToLevel(prof.allIn) >= 3 && cap.mobility.hasDashes
-  );
-}
-function hasDisengagePeel(cap) {
-  if (!cap) return false;
-  return Boolean(
-    cap.crowdControl.hasDisengagePeel || cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding
-  );
-}
-function isPureEnchanterOrSupport(cap, prof) {
-  if (!cap) return false;
-  if (cap.utility.requiresAttachedHost) return true;
-  if (cap.mobility.requiresAllyTarget && !cap.mobility.hasBlinks) return true;
-  const hasAutonomousDPS = Boolean(
-    cap.offensive.isAutoAttackReliant || cap.offensive.hasPercentMaxHp || cap.offensive.hasTrueDamage || cap.offensive.isOnHitHypercarry
-  );
-  const hasWaveContestation = prof.waveclear === "MEDIUM" || prof.waveclear === "HIGH" || prof.waveclear === "VERY_HIGH";
-  const hasSoloBurst = prof.earlyPower === "HIGH" || prof.earlyPower === "VERY_HIGH";
-  if (hasAutonomousDPS || hasWaveContestation || hasSoloBurst) {
-    return false;
-  }
-  return Boolean(
-    cap.utility.hasEnchanterSteroid || cap.utility.inflatedResistancesTank || cap.crowdControl.hasHook || cap.crowdControl.hasKnockup && prof.resourceDependence !== "NONE" || cap.defensive.hasAllyRescue
-  );
-}
-function getDirectionalRangeShift(aProf, aCap, bProf, bCap) {
-  let shift = 0;
-  let adv;
-  let disadv;
-  const aRange = rangeTierToLevel(aProf.effectiveRange);
-  const bRange = rangeTierToLevel(bProf.effectiveRange);
-  if (aCap?.utility.requiresAttachedHost) {
-    return { shift: 0 };
-  }
-  if (bCap?.utility.requiresAttachedHost) {
-    shift += rangeTierToLevel(aProf.effectiveRange) * 3 + 8;
-    adv = `${aProf.championId} holds absolute spacing and positioning control against ${bProf.championId}'s lack of an attached host.`;
-    return { shift, advantage: adv };
-  }
-  if (aRange > 0 && bRange === 0) {
-    const rangeDelta = aRange;
-    const bHasGapClose = hasReliableGapClose(bCap, bProf);
-    const aHasPeel = hasDisengagePeel(aCap);
-    const bIsUntargetableOrBlinker = Boolean((bCap?.defensive.hasInvulnerability || bCap?.mobility.hasBlinks) && (ratingToLevel(bProf.allIn) >= 3 || ratingToLevel(bProf.earlyPower) >= 3));
-    if (bIsUntargetableOrBlinker && aCap?.utility.lowMobilitySquishy) {
-      shift -= 2.5;
-      disadv = `${bProf.championId}'s gap-close and untargetability bypasses ${aProf.championId}'s spacing, threatening lethal burst.`;
-    } else if (bHasGapClose && aHasPeel) {
-      shift += rangeDelta * 3 + 4.5;
-      const peelTool = aCap?.crowdControl.hasGrounding ? "su anclaje (grounding)" : aCap?.crowdControl.createsAntiDashZone ? "su zona anti-dash" : null;
-      adv = peelTool ? `${aProf.championId} corta el gap-close de ${bProf.championId} con ${peelTool}, que cancela la entrada antes de llegar a rango melee.` : `${aProf.championId} gana espaciado gen\xE9rico por rango frente al gap-close de ${bProf.championId} (sin herramienta espec\xEDfica de desenganche).`;
-    } else if (bHasGapClose && !aHasPeel) {
-      const bKillThreat = ratingToLevel(bProf.allIn) >= 3 && ratingToLevel(bProf.earlyPower) >= 2 && ratingToLevel(bProf.earlyPower) >= ratingToLevel(aProf.earlyPower);
-      if (bKillThreat) {
-        shift -= 5.5;
-        disadv = `${bProf.championId}'s engage reach envelopes ${aProf.championId}'s attack range, turning spacing into lethal all-in angles.`;
-      } else {
-        shift += rangeDelta * 1.5 + 1;
-        adv = `${aProf.championId} maintains range superiority and punishes ${bProf.championId}'s weak early engage reach.`;
-      }
-    } else {
-      const bHasRangedTools = bProf.effectiveRange !== "MELEE" || ratingToLevel(bProf.poke) >= 3 || Boolean(bCap?.mobility.hasBlinks);
-      if (bHasRangedTools) {
-        shift += 3;
-        adv = `${aProf.championId} holds attack range priority against ${bProf.championId}'s ability-based spacing.`;
-      } else {
-        shift += rangeDelta * 3 + 5;
-        adv = `${aProf.championId} holds a massive spacing advantage against an immobile melee opponent, enabling one-sided trades on every CS.`;
-      }
-    }
-  } else if (aRange > 0 && bRange > 0 && aRange !== bRange) {
-    const rangeDelta = aRange - bRange;
-    shift += rangeDelta * 2;
-    adv = `${aProf.championId} holds an effective ability/attack range tier advantage over ${bProf.championId}.`;
-  } else if (aRange === bRange && aCap && bCap) {
-    const attackDelta = aCap.attackRange - bCap.attackRange;
-    if (!aCap.isMelee && !bCap.isMelee && Math.abs(attackDelta) >= 25) {
-      const rShift = attackDelta >= 100 ? 3 : attackDelta >= 50 ? 2 : 1;
-      shift += attackDelta > 0 ? rShift : -rShift;
-      if (attackDelta > 0) adv = `${aProf.championId} commands an attack range advantage (${aCap.attackRange} vs ${bCap.attackRange}), enabling tethered auto-attack harass.`;
-    } else if (aCap.isMelee && bCap.isMelee && Math.abs(attackDelta) >= 25) {
-      const bHasGapClose = (bCap.mobility.hasDashes || bCap.mobility.hasBlinks) && (bCap.crowdControl.hasPointAndClickCC || bCap.crowdControl.hasKnockup || bCap.offensive.isAutoAttackReliant);
-      if (!(attackDelta > 0 && bHasGapClose)) {
-        const mShift = attackDelta >= 75 ? 2 : attackDelta >= 50 ? 1.4 : 1;
-        shift += attackDelta > 0 ? mShift : -mShift;
-        if (attackDelta > 0) adv = `${aProf.championId} holds a melee reach advantage (${aCap.attackRange} vs ${bCap.attackRange}), permitting first-strike spacing in close trades.`;
-      }
-    }
-  }
-  return { shift, advantage: adv, disadvantage: disadv };
-}
-function getDirectionalPokeShift(aProf, aCap, bProf, bCap) {
-  let shift = 0;
-  let adv;
-  let disadv;
-  const aPoke = ratingToLevel(aProf.poke);
-  const bSustain = ratingToLevel(bProf.laneSustain) + (ratingToLevel(bProf.laneNeutralization) >= 3 ? 1 : 0);
-  const aRange = rangeTierToLevel(aProf.effectiveRange);
-  const bRange = rangeTierToLevel(bProf.effectiveRange);
-  if (aCap?.utility.requiresAttachedHost) {
-    return { shift: 0 };
-  }
-  if (bCap?.utility.requiresAttachedHost) {
-    shift += 6;
-    adv = `${aProf.championId}'s poke lands uncontested against ${bProf.championId}'s vulnerable isolated position.`;
-    return { shift, advantage: adv };
-  }
-  const aIsSupport = isPureEnchanterOrSupport(aCap, aProf);
-  const bIsSupport = isPureEnchanterOrSupport(bCap, bProf);
-  const bIsUntargetableAssassin = Boolean(bCap?.defensive.hasInvulnerability && (ratingToLevel(bProf.allIn) >= 3 || ratingToLevel(bProf.earlyPower) >= 3));
-  const aCanPokeSafely = aPoke >= 3 && (aRange >= bRange || aRange >= 2) && !bIsUntargetableAssassin && !(aIsSupport && !bIsSupport);
-  const bHasAllInCounter = ratingToLevel(bProf.allIn) >= 3 && (bCap?.mobility.hasDashes || bCap?.mobility.hasBlinks) && !hasDisengagePeel(aCap);
-  if (aCanPokeSafely) {
-    if (bSustain <= 1) {
-      if (bHasAllInCounter) {
-        shift += 3.5;
-        adv = `${aProf.championId} can consistently whittle down ${bProf.championId}, but must maintain spacing against all-in threats.`;
-      } else {
-        shift += 6;
-        adv = `${aProf.championId}'s poke reliably chunks ${bProf.championId}, who lacks innate sustain to absorb continuous damage.`;
-      }
-    } else if (bSustain >= 3) {
-      shift += bHasAllInCounter ? -1.5 : 2;
-      if (!bHasAllInCounter) {
-        adv = `${aProf.championId} consistently chips away at ${bProf.championId}'s high sustain, maintaining lane priority.`;
-      }
-    } else {
-      shift += bHasAllInCounter ? 1.5 : 3;
-      adv = `${aProf.championId}'s poke gradually wears down ${bProf.championId}'s health bar.`;
-    }
-  }
-  const aSustain = ratingToLevel(aProf.laneSustain) + (ratingToLevel(aProf.laneNeutralization) >= 3 ? 1 : 0);
-  const sustainDiff = aSustain - bSustain;
-  const bHasBurst = ratingToLevel(bProf.earlyPower) >= 3 && ratingToLevel(bProf.allIn) >= 3;
-  if (sustainDiff >= 2 && !bHasBurst) {
-    shift += 3;
-    adv = adv || `${aProf.championId}'s superior innate lane sustain allows them to naturally recover health between trade windows, winning the war of attrition against ${bProf.championId}.`;
-  }
-  return { shift, advantage: adv, disadvantage: disadv };
-}
-function getDirectionalAllInShift(aProf, aCap, bProf, bCap, isSoloLane = true) {
-  let shift = 0;
-  const advs = [];
-  const disadvs = [];
-  const aIsSupport = isPureEnchanterOrSupport(aCap, aProf);
-  const bIsSupport = isPureEnchanterOrSupport(bCap, bProf);
-  const bReliesOnProjectiles = bCap?.offensive.hasMajorProjectileUlt || bProf.effectiveRange !== "MELEE" && !bCap?.offensive.isAutoAttackReliant;
-  if (aCap?.defensive.hasProjectileWall && bReliesOnProjectiles) {
-    shift += 4.5;
-    advs.push(`${aProf.championId}'s projectile denial wall completely blocks ${bProf.championId}'s primary abilities and ranged damage.`);
-  }
-  const bHasDecisiveSpell = Boolean(bCap?.crowdControl.hasHook || bCap?.crowdControl.hasKnockup || bCap?.crowdControl.hasSuppression);
-  if (aCap?.defensive.hasSpellShield && bHasDecisiveSpell) {
-    shift += 3.5;
-    advs.push(`${aProf.championId}'s spell shield reliably absorbs ${bProf.championId}'s primary initiation or crowd control.`);
-  }
-  if (aCap?.defensive.hasBasicAttackImmunity && bCap?.offensive.isAutoAttackReliant) {
-    shift += 7;
-    advs.push(`${aProf.championId}'s basic attack immunity completely shuts down ${bProf.championId}'s auto-attack damage engine and on-hit trades.`);
-  }
-  if (aCap && bCap) {
-    if (!aCap.isMelee && bCap.isMelee && aCap.crowdControl.hasDisengagePeel && (bCap.mobility.hasDashes || bCap.mobility.hasLinearCharge) && !bCap.defensive.hasInvulnerability) {
-      shift += 4.5;
-      advs.push(`${aProf.championId}'s targeted disengage peel reliably cancels ${bProf.championId}'s melee dash initiation, denying all-in trades.`);
-    }
-  }
-  const aCanReachBWithPointAndClick = !(aCap?.isMelee && bCap && !bCap.isMelee && bCap.crowdControl.hasDisengagePeel);
-  if (aCap?.crowdControl.hasPointAndClickCC && bCap?.mobility.dashIntensity === "HIGH" && aCanReachBWithPointAndClick) {
-    shift += 3;
-    advs.push(`${aProf.championId}'s point-and-click crowd control reliably locks down ${bProf.championId}'s evasive mobility.`);
-  }
-  if (aCap?.crowdControl.hasSuppression && !bCap?.defensive.hasCCImmunity) {
-    shift += 3;
-    advs.push(`${aProf.championId}'s suppression crowd control immobilizes ${bProf.championId}, bypassing standard cleanse.`);
-  }
-  if (aCap?.defensive.hasInvulnerability) {
-    const isMageMatchup = bCap?.utility.lowMobilitySquishy && bProf.cooldownDependence === "HIGH";
-    const invulnShift = isMageMatchup ? 4.5 : 2.5;
-    shift += invulnShift;
-    advs.push(`${aProf.championId} commands temporary damage immunity / parry frames to absorb burst and dodge decisive abilities.`);
-  }
-  if (aCap?.defensive.hasPassiveShield && !bCap?.offensive.hasShieldBreak) {
-    shift += 2;
-    advs.push(`${aProf.championId}'s recurring passive shield absorbs trade damage and grants free effective health in short trades.`);
-  }
-  const bIsMobile = Boolean(bCap?.mobility.hasDashes || bCap?.mobility.hasBlinks);
-  if (aCap?.crowdControl.hasGrounding && bIsMobile) {
-    shift += 3.5;
-    advs.push(`${aProf.championId}'s grounding zone disables ${bProf.championId}'s dash and blink mobility.`);
-  }
-  const bIsMeleeCombatant = bCap?.isMelee && (ratingToLevel(bProf.earlyPower) >= 2 || ratingToLevel(bProf.allIn) >= 2 || bCap?.offensive.isAutoAttackReliant);
-  if (aCap?.crowdControl.hasHook) {
-    if (isSoloLane && bIsMeleeCombatant) {
-      shift -= 2.5;
-      disadvs.push(`${aProf.championId}'s hook pulls ${bProf.championId} directly into lethal melee trade range, severely disadvantaging ${aProf.championId} in 1v1 combat.`);
-    } else {
-      shift += 2;
-      advs.push(`${aProf.championId} possesses hook displacement to force aggressive trades.`);
-    }
-  }
-  const aHasHardCC = Boolean(aCap?.crowdControl.hasKnockup || aCap?.crowdControl.hasSilence || aCap?.crowdControl.hasSuppression || aCap?.crowdControl.hasHook || aCap?.crowdControl.hasPointAndClickCC);
-  if (bCap?.offensive.isChanneledUlt && aHasHardCC) {
-    const isPureDefensiveChannel = Boolean(bCap?.offensive.isDefensiveChannelUlt);
-    const ultShift = isPureDefensiveChannel ? 0.8 : 1.8;
-    shift += ultShift;
-    advs.push(`${aProf.championId} holds reliable crowd control to interrupt ${bProf.championId}'s post-6 channeled ultimate.`);
-  }
-  const aHpShred = Boolean((aCap?.offensive.hasPercentMaxHp || aCap?.offensive.hasTrueDamage) && (bProf.laneSustain === "HIGH" || bProf.laneSustain === "VERY_HIGH" || bCap?.utility.inflatedResistancesTank));
-  if (aHpShred) {
-    shift += 2.5;
-    advs.push(`${aProf.championId}'s percentage maximum health or true damage cuts through ${bProf.championId}'s defensive durability.`);
-  }
-  const aEffectivePower = isSoloLane && aIsSupport ? 1 : ratingToLevel(aProf.earlyPower);
-  const bEffectivePower = isSoloLane && bIsSupport ? 1 : ratingToLevel(bProf.earlyPower);
-  const powerDelta = aEffectivePower - bEffectivePower;
-  if (powerDelta > 0) {
-    shift += powerDelta * 1.8;
-    advs.push(`${aProf.championId} possesses stronger early stat-check dueling power in direct trades.`);
-  }
-  return { shift, advantage: advs.join(" "), disadvantage: disadvs.join(" ") };
-}
-function getDirectionalWaveShift(aProf, aCap, bProf, bCap) {
-  let shift = 0;
-  let adv;
-  let disadv;
-  const aWave = ratingToLevel(aProf.waveclear);
-  const bWave = ratingToLevel(bProf.waveclear);
-  const aRange = rangeTierToLevel(aProf.effectiveRange);
-  const bRange = rangeTierToLevel(bProf.effectiveRange);
-  const waveDelta = aWave - bWave;
-  if (waveDelta >= 2) {
-    const bHasHarass = (ratingToLevel(bProf.poke) >= 2 || ratingToLevel(bProf.earlyPower) >= 2) && bRange >= 2;
-    if (aRange === 0 && bRange > 0 && bHasHarass) {
-      shift += 2;
-      adv = `${aProf.championId} has waveclear tools, but must respect ${bProf.championId}'s ranged harass when stepping up to hit minion waves.`;
-    } else {
-      shift += 5.5;
-      adv = `${aProf.championId} maintains dominant waveclear and push priority, dictating lane tempo and river rotations.`;
-    }
-  } else if (waveDelta === 1) {
-    shift += 2;
-    adv = `${aProf.championId} holds a slight waveclear advantage, granting faster level spikes and minion push tempo.`;
-  }
-  const priorityDelta = ratingToLevel(aProf.lanePriority) - ratingToLevel(bProf.lanePriority);
-  if (priorityDelta >= 2) {
-    shift += 1.8;
-    adv = (adv ? adv + " " : "") + `${aProf.championId} establishes superior lane priority for early river and jungle skirmishes.`;
-  }
-  return { shift, advantage: adv, disadvantage: disadv };
-}
-function getDirectionalViabilityShift(aProf, aCap, bProf, bCap, isSoloLane = true) {
-  if (!isSoloLane) return { shift: 0 };
-  let shift = 0;
-  let adv;
-  let disadv;
-  const aIsSupport = isPureEnchanterOrSupport(aCap, aProf);
-  const bIsSupport = isPureEnchanterOrSupport(bCap, bProf);
-  if (aCap?.utility.requiresAttachedHost && !bCap?.utility.requiresAttachedHost) {
-    shift -= 14;
-    disadv = `${aProf.championId}'s kit fundamentally requires an attached host, leaving them completely dysfunctional in isolated solo lane combat.`;
-  } else if (!aCap?.utility.requiresAttachedHost && bCap?.utility.requiresAttachedHost) {
-    shift += 14;
-    adv = `${aProf.championId} completely exploits ${bProf.championId}'s host-dependency, controlling every wave and trade in solo isolation.`;
-  }
-  if (aIsSupport && !bIsSupport) {
-    const bHasSustainOrFarming = ratingToLevel(bProf.laneSustain) >= 3 || ratingToLevel(bProf.laneNeutralization) >= 3 || bCap?.offensive.isAutoAttackReliant;
-    if (bHasSustainOrFarming) {
-      shift -= 10.5;
-      disadv = `${aProf.championId} lacks autonomous solo combat damage and waveclear to contest ${bProf.championId}. ${bProf.championId} secures completely uncontested minion farming, freely sustaining through trades and dictating lane freezes.`;
-    } else {
-      shift -= 8.5;
-      disadv = `${aProf.championId} lacks autonomous solo combat agency and cannot contest minion waves against ${bProf.championId}'s combat profile.`;
-    }
-  } else if (!aIsSupport && bIsSupport) {
-    const aHasSustainOrFarming = ratingToLevel(aProf.laneSustain) >= 3 || ratingToLevel(aProf.laneNeutralization) >= 3 || aCap?.offensive.isAutoAttackReliant;
-    if (aHasSustainOrFarming) {
-      shift += 10.5;
-      adv = `${aProf.championId} secures completely uncontested minion farming and wave control against ${bProf.championId}'s non-combatant profile, sustaining freely through trades.`;
-    } else {
-      shift += 8.5;
-      adv = `${aProf.championId} dominates wave control and trades against ${bProf.championId}'s lack of solo combat agency.`;
-    }
-  }
-  if (aProf.waveclear === "NONE" && bProf.waveclear !== "NONE") {
-    shift -= 6;
-    disadv = (disadv ? disadv + " " : "") + `${bProf.championId} can permanently freeze minion waves against ${aProf.championId}'s lack of waveclear.`;
-  } else if (bProf.waveclear === "NONE" && aProf.waveclear !== "NONE") {
-    shift += 6;
-    adv = (adv ? adv + " " : "") + `${aProf.championId} can freeze waves at will, completely starving ${bProf.championId} of gold and minion experience.`;
-  }
-  return { shift, advantage: adv, disadvantage: disadv };
-}
-function evaluateRangeAndSpacing(allyProfile, allyCap, oppProfile, oppCap) {
-  const fwd = getDirectionalRangeShift(allyProfile, allyCap, oppProfile, oppCap);
-  const rev = getDirectionalRangeShift(oppProfile, oppCap, allyProfile, allyCap);
-  const impact = (fwd.shift - rev.shift) / 2;
-  if (Math.abs(impact) < 1) return null;
-  const favorsAlly = impact > 0;
-  return {
-    impact,
-    category: "Range & Spacing Control",
-    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
-    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage,
-    counterplay: favorsAlly ? fwd.counterplay : rev.counterplay
-  };
-}
-function evaluatePokeVsSustain(allyProfile, allyCap, oppProfile, oppCap) {
-  const fwd = getDirectionalPokeShift(allyProfile, allyCap, oppProfile, oppCap);
-  const rev = getDirectionalPokeShift(oppProfile, oppCap, allyProfile, allyCap);
-  const impact = (fwd.shift - rev.shift) / 2;
-  if (Math.abs(impact) < 1) return null;
-  const favorsAlly = impact > 0;
-  return {
-    impact,
-    category: "Poke vs Sustain Dynamic",
-    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
-    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage,
-    counterplay: favorsAlly ? fwd.counterplay : rev.counterplay
-  };
-}
-function evaluateAllInAndDefensiveTools(allyProfile, allyCap, oppProfile, oppCap, isSoloLane = true) {
-  const fwd = getDirectionalAllInShift(allyProfile, allyCap, oppProfile, oppCap, isSoloLane);
-  const rev = getDirectionalAllInShift(oppProfile, oppCap, allyProfile, allyCap, isSoloLane);
-  const impact = (fwd.shift - rev.shift) / 2;
-  if (Math.abs(impact) < 1) return null;
-  const favorsAlly = impact > 0;
-  return {
-    impact,
-    category: "All-In & Kit Counterplay",
-    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
-    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage,
-    counterplay: favorsAlly ? fwd.counterplay : rev.counterplay
-  };
-}
-function evaluateWaveAndPriority(allyProfile, allyCap, oppProfile, oppCap) {
-  const fwd = getDirectionalWaveShift(allyProfile, allyCap, oppProfile, oppCap);
-  const rev = getDirectionalWaveShift(oppProfile, oppCap, allyProfile, allyCap);
-  const impact = (fwd.shift - rev.shift) / 2;
-  if (Math.abs(impact) < 1) return null;
-  const favorsAlly = impact > 0;
-  return {
-    impact,
-    category: "Wave Control & Resource Management",
-    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
-    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage
-  };
-}
-function evaluateContextualSoloViability(allyParticipant, allyProfile, allyCap, oppParticipant, oppProfile, oppCap) {
-  const isSoloRole = allyParticipant.role === "TOP" || allyParticipant.role === "MID";
-  if (!isSoloRole) return null;
-  const fwd = getDirectionalViabilityShift(allyProfile, allyCap, oppProfile, oppCap, true);
-  const rev = getDirectionalViabilityShift(oppProfile, oppCap, allyProfile, allyCap, true);
-  const impact = (fwd.shift - rev.shift) / 2;
-  if (Math.abs(impact) < 1) return null;
-  const favorsAlly = impact > 0;
-  return {
-    impact,
-    category: "Solo Lane Viability & Kit Isolation",
-    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
-    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage
-  };
-}
-function calculateLaneVolatility(allyProfile, oppProfile, allyCap, oppCap) {
-  const allyAllIn = ratingToLevel(allyProfile.allIn);
-  const oppAllIn = ratingToLevel(oppProfile.allIn);
-  const allyBurst = ratingToLevel(allyProfile.earlyPower);
-  const oppBurst = ratingToLevel(oppProfile.earlyPower);
-  const combinedThreat = allyAllIn + oppAllIn + Math.max(allyBurst, oppBurst);
-  const combinedSustain = ratingToLevel(allyProfile.laneSustain) + ratingToLevel(oppProfile.laneSustain) + ratingToLevel(allyProfile.laneNeutralization) + ratingToLevel(oppProfile.laneNeutralization);
-  if (combinedThreat >= 9 && combinedSustain <= 4) {
-    return "HIGH";
-  }
-  if (combinedSustain >= 8 && combinedThreat <= 6) {
-    return "LOW";
-  }
-  return "MEDIUM";
-}
-function symmetricRound(val) {
-  return val >= 0 ? Math.round(val) : -Math.round(-val);
-}
-function mapShiftToLaneValue(totalShift, saturationThreshold = 36) {
-  if (totalShift === 0) return 50;
-  const u = Math.max(-1, Math.min(1, totalShift / saturationThreshold));
-  const g = 1.5 * u - 0.5 * Math.pow(u, 3);
-  const dampenedShift = g * 50;
-  const shift = symmetricRound(dampenedShift);
-  return Math.max(0, Math.min(100, 50 + shift));
-}
-var LANE_CENTER_K = (() => {
-  const e = typeof process !== "undefined" ? Number(process.env?.DM_LANE_CENTER_K) : NaN;
-  return Number.isFinite(e) ? e : 1;
-})();
-var meanCache = /* @__PURE__ */ new Map();
-function championLaneMean(id, role) {
-  const w = ladderRoleWeight(id, role);
-  if (w <= 0) return 50;
-  const key2 = `${role}|${id}`;
-  if (meanCache.has(key2)) return meanCache.get(key2);
-  meanCache.set(key2, null);
-  let s = 0, c = 0;
-  for (const o of ladderRoleField(role)) {
-    if (o === id) continue;
-    try {
-      s += blendPhases(() => evaluateSoloLaneValueAt({ championId: id, role }, { championId: o, role })).laneValue;
-      c++;
-    } catch {
-    }
-  }
-  const m = c >= 5 ? 50 + w * (s / c - 50) : null;
-  meanCache.set(key2, m);
-  return m;
-}
-function centeredBase(ally, opponent, base) {
-  if (LANE_CENTER_K <= 0 || ally.role !== opponent.role || !["TOP", "JUNGLE", "MID"].includes(ally.role)) return base;
-  const ma = championLaneMean(ally.championId, ally.role), mb = championLaneMean(opponent.championId, opponent.role);
-  if (ma == null || mb == null) return base;
-  const v = Math.round(Math.max(0, Math.min(100, base.laneValue - LANE_CENTER_K * (ma - mb))) * 100) / 100;
-  return { ...base, laneValue: v, laneVerdict: verdictOf(v) };
-}
-function evaluateSoloLaneValue(ally, opponent) {
-  const base = centeredBase(ally, opponent, blendPhases(() => evaluateSoloLaneValueAt(ally, opponent)));
-  const adj2 = ladderMatchupAdjustment(ally.role, ally.championId, opponent.championId);
-  if (!adj2) return base;
-  const v = Math.round(Math.max(0, Math.min(100, base.laneValue + adj2.delta)) * 100) / 100;
-  return {
-    ...base,
-    laneValue: v,
-    laneVerdict: verdictOf(v),
-    keyFactors: [...base.keyFactors, `Ladder Master+: ${(adj2.winRate * 100).toFixed(0)}% de victorias en este cruce (${Math.round(adj2.games)} partidas) \u2192 ${adj2.delta > 0 ? "+" : ""}${adj2.delta.toFixed(1)}`]
-  };
-}
-function evaluateSoloLaneValueAt(ally, opponent) {
-  const allyProfile = getContextualLaneProfile(ally.championId, ally.role, activePhase);
-  const oppProfile = getContextualLaneProfile(opponent.championId, opponent.role, activePhase);
-  const allyCapRaw = getChampionCapabilities(ally.championId);
-  const oppCapRaw = getChampionCapabilities(opponent.championId);
-  if (!allyProfile || !oppProfile) {
-    return {
-      laneValue: 50,
-      laneVerdict: "NEUTRAL",
-      laneVolatility: "MEDIUM",
-      keyFactors: ["Insufficient profile data for exact lane interaction"],
-      advantages: [],
-      disadvantages: [],
-      counterplay: [],
-      matchupExplanation: `Matchup between ${ally.championId} and ${opponent.championId} is evaluated as neutral due to baseline profile defaults.`
-    };
-  }
-  const isAllySolo = ally.role === "TOP" || ally.role === "MID";
-  const isOppSolo = opponent.role === "TOP" || opponent.role === "MID";
-  const allyCap = allyCapRaw ? {
-    ...allyCapRaw,
-    attackRange: allyCapRaw.attackProfile?.earlyRange ?? allyCapRaw.attackRange,
-    isMelee: allyCapRaw.attackProfile ? allyCapRaw.attackProfile.isMeleeEarly : allyCapRaw.isMelee,
-    mobility: {
-      ...allyCapRaw.mobility,
-      hasDashes: isAllySolo && allyCapRaw.mobility.requiresAllyTarget && !allyCapRaw.mobility.hasBlinks ? false : allyCapRaw.mobility.hasDashes
-    }
-  } : null;
-  const oppCap = oppCapRaw ? {
-    ...oppCapRaw,
-    attackRange: oppCapRaw.attackProfile?.earlyRange ?? oppCapRaw.attackRange,
-    isMelee: oppCapRaw.attackProfile ? oppCapRaw.attackProfile.isMeleeEarly : oppCapRaw.isMelee,
-    mobility: {
-      ...oppCapRaw.mobility,
-      hasDashes: isOppSolo && oppCapRaw.mobility.requiresAllyTarget && !oppCapRaw.mobility.hasBlinks ? false : oppCapRaw.mobility.hasDashes
-    }
-  } : null;
-  let totalShift = 0;
-  const factors = [];
-  const rangeFactor = evaluateRangeAndSpacing(allyProfile, allyCap, oppProfile, oppCap);
-  if (rangeFactor) factors.push(rangeFactor);
-  const pokeFactor = evaluatePokeVsSustain(allyProfile, allyCap, oppProfile, oppCap);
-  if (pokeFactor) factors.push(pokeFactor);
-  const allInFactor = evaluateAllInAndDefensiveTools(allyProfile, allyCap, oppProfile, oppCap);
-  if (allInFactor) factors.push(allInFactor);
-  const waveFactor = evaluateWaveAndPriority(allyProfile, allyCap, oppProfile, oppCap);
-  if (waveFactor) factors.push(waveFactor);
-  const viabilityFactor = evaluateContextualSoloViability(ally, allyProfile, allyCap, opponent, oppProfile, oppCap);
-  if (viabilityFactor) factors.push(viabilityFactor);
-  for (const factor of factors) {
-    totalShift += factor.impact;
-  }
-  const finalLaneValue = mapShiftToLaneValue(totalShift, 36);
-  let verdict = "NEUTRAL";
-  if (finalLaneValue >= 62) verdict = "FAVORABLE";
-  else if (finalLaneValue >= 54) verdict = "SLIGHTLY_FAVORABLE";
-  else if (finalLaneValue <= 38) verdict = "UNFAVORABLE";
-  else if (finalLaneValue <= 46) verdict = "SLIGHTLY_UNFAVORABLE";
-  const volatility = calculateLaneVolatility(allyProfile, oppProfile, allyCap, oppCap);
-  const keyFactors = factors.length > 0 ? factors.map((f) => f.category) : ["Mutual Kit Parity & Tool Neutralization"];
-  const advantages = factors.map((f) => f.advantage).filter((x) => Boolean(x));
-  const disadvantages = factors.map((f) => f.disadvantage).filter((x) => Boolean(x));
-  const counterplay = factors.map((f) => f.counterplay).filter((x) => Boolean(x));
-  if (counterplay.length === 0) {
-    counterplay.push("Both champions possess symmetrical trade tools and wave tempo; maintain wave positioning and contest minion last-hits on cooldown windows.");
-  }
-  let matchupExplanation = "";
-  if (verdict === "FAVORABLE" || verdict === "SLIGHTLY_FAVORABLE") {
-    matchupExplanation = `${ally.championId} holds a tactical lane edge over ${opponent.championId} primarily through ${keyFactors.join(", ")}. ${advantages[0] || ""}`;
-  } else if (verdict === "UNFAVORABLE" || verdict === "SLIGHTLY_UNFAVORABLE") {
-    matchupExplanation = `${opponent.championId} presents a challenging lane matchup for ${ally.championId} due to ${keyFactors.join(", ")}. ${disadvantages[0] || ""}`;
-  } else {
-    matchupExplanation = `The lane interaction between ${ally.championId} and ${opponent.championId} is largely balanced or skill-dependent, with tools and trade windows neutralizing each other.`;
-  }
-  return {
-    laneValue: finalLaneValue,
-    laneVerdict: verdict,
-    laneVolatility: volatility,
-    keyFactors,
-    advantages,
-    disadvantages,
-    counterplay,
-    matchupExplanation
-  };
-}
-function isEngageThreatSupport(cap, prof) {
-  if (!cap) return false;
-  if (cap.crowdControl.hasHook) return true;
-  if (cap.crowdControl.hasDisengagePeel && !cap.offensive.hasAOEInitiation) return false;
-  if (cap.defensive.hasAllyRescue && !cap.offensive.hasAOEInitiation) return false;
-  const hasEngageTool = cap.crowdControl.hasKnockup && cap.mobility.dashIntensity === "HIGH" || cap.offensive.hasAOEInitiation || cap.crowdControl.hasPointAndClickCC && cap.isMelee && cap.mobility.dashIntensity === "HIGH";
-  const hasKillCommitment = ratingToLevel(prof.allIn) >= 3 || ratingToLevel(prof.earlyPressure) >= 3;
-  return Boolean(hasEngageTool && hasKillCommitment);
-}
-function isTrueRangedHarassSupport(cap, prof) {
-  if (!cap || cap.isMelee || cap.attackRange < 450) return false;
-  if (ratingToLevel(prof.poke) >= 2) return true;
-  if (prof.effectiveRange === "LONG" || prof.effectiveRange === "EXTREME") return true;
-  if (ratingToLevel(prof.earlyPressure) >= 3 && cap.attackRange >= 525) return true;
-  return false;
-}
-function evaluateDuoTargetVulnerability(cap, prof) {
-  if (!cap) return 0.7;
-  if (cap.isMelee && (cap.utility.inflatedResistancesTank || ratingToLevel(prof.allIn) >= 3 || ratingToLevel(prof.earlyPower) >= 3)) {
-    return 0.3;
-  }
-  if (cap.mobility.hasBlinks || cap.mobility.dashIntensity === "HIGH") {
-    return 0.45;
-  }
-  if (cap.mobility.hasDashes && !cap.utility.lowMobilitySquishy && cap.attackRange >= 500) {
-    return 0.6;
-  }
-  return 1;
-}
-function calculateContextualAdcFollowUp(cap, prof, initiatorCap) {
-  if (!cap) return { factor: 0.5, reason: "Standard baseline conversion" };
-  let score = 0;
-  const reasons = [];
-  const isHookInitiation = Boolean(initiatorCap?.crowdControl.hasHook);
-  if (isHookInitiation) {
-    if (cap.isMelee) {
-      score += 0.35;
-      reasons.push("Instant melee hook delivery access");
-    } else {
-      score += 0.25;
-      reasons.push("Hook delivery access");
-    }
-  } else if (cap.mobility.dashIntensity === "HIGH" || cap.mobility.hasBlinks) {
-    score += 0.25;
-    reasons.push("Gap-close burst dive");
-  } else if (cap.attackRange >= 600) {
-    score += 0.2;
-    reasons.push("Safe long-range reach");
-  } else if (!cap.isMelee) {
-    score += 0.1;
-    reasons.push("Standard ranged reach");
-  } else {
-    score += 0.05;
-  }
-  const earlyPowerLvl = ratingToLevel(prof.earlyPower);
-  const allInLvl = ratingToLevel(prof.allIn);
-  if (earlyPowerLvl >= 4 || allInLvl >= 4) {
-    score += 0.4;
-    reasons.push("Lethal duel burst");
-  } else if (earlyPowerLvl >= 3 || allInLvl >= 3) {
-    score += 0.25;
-    reasons.push("Strong trading burst");
-  } else if (earlyPowerLvl >= 2) {
-    score += 0.15;
-    reasons.push("Moderate trade output");
-  } else {
-    score += 0.05;
-    reasons.push("Negligible early trade output");
-  }
-  if (cap.offensive.isAutoAttackReliant) {
-    score += 0.15;
-    reasons.push("Reliable sustained DPS");
-  }
-  if (cap.crowdControl.hasKnockup || cap.crowdControl.hasSuppression || cap.crowdControl.hasWallStun || cap.crowdControl.hasHook || cap.crowdControl.hasPointAndClickCC || cap.crowdControl.hasDisengagePeel) {
-    score += 0.15;
-    reasons.push("CC chain lockdown");
-  }
-  if (earlyPowerLvl <= 1 && allInLvl <= 1 && !cap.offensive.isAutoAttackReliant) {
-    return { factor: 0.08, reason: "Negligible burst follow-up" };
-  }
-  const factor = Math.min(1, Math.max(0.15, score));
-  return { factor, reason: reasons.join(", ") };
-}
-function calculateSteroidSynergyFactor(cap, prof) {
-  if (!cap) return 0;
-  const pokeLevel = ratingToLevel(prof.poke);
-  if (cap.offensive.isOnHitHypercarry) {
-    return 1;
-  }
-  if (cap.offensive.isAutoAttackReliant) {
-    if (!cap.mobility.hasBlinks && pokeLevel <= 3) {
-      return 0.9;
-    }
-    if (cap.mobility.hasBlinks && pokeLevel >= 4) {
-      return 0.55;
-    }
-    if (cap.mobility.hasDashes || cap.attackRange <= 525) {
-      return 0.85;
-    }
-    if (cap.attackRange >= 600) {
-      return 0.75;
-    }
-    return 0.7;
-  }
-  if (cap.mobility.dashIntensity === "HIGH") {
-    return 0.4;
-  }
-  return 0;
-}
-function calculateDuoLaneVolatility(allyAdcProf, allySuppProf, oppAdcProf, oppSuppProf) {
-  const allyKillPotential = (ratingToLevel(allyAdcProf.allIn) + ratingToLevel(allySuppProf.allIn)) / 2;
-  const oppKillPotential = (ratingToLevel(oppAdcProf.allIn) + ratingToLevel(oppSuppProf.allIn)) / 2;
-  const allyBurst = ratingToLevel(allyAdcProf.earlyPower);
-  const oppBurst = ratingToLevel(oppAdcProf.earlyPower);
-  const combinedKill = allyKillPotential + oppKillPotential + Math.max(allyBurst, oppBurst);
-  const combinedSustain = ratingToLevel(allyAdcProf.laneSustain) + ratingToLevel(allySuppProf.laneSustain) + ratingToLevel(oppAdcProf.laneSustain) + ratingToLevel(oppSuppProf.laneSustain);
-  if (combinedKill >= 7 && combinedSustain <= 4) {
-    return "HIGH";
-  }
-  if (combinedSustain >= 7 && combinedKill <= 4) {
-    return "LOW";
-  }
-  return "MEDIUM";
-}
-var BotLaneInteractionLedger = class {
-  constructor() {
-    this.entries = [];
-    this.registeredCategories = /* @__PURE__ */ new Set();
-  }
-  recordInteraction(entry) {
-    this.entries.push(entry);
-    this.registeredCategories.add(entry.category);
-  }
-  hasCategory(category) {
-    return this.registeredCategories.has(category);
-  }
-  getEntries() {
-    return this.entries;
-  }
-  calculateTotalShift() {
-    return this.entries.reduce((sum, e) => sum + e.netShift, 0);
-  }
-};
-function evaluateDuoLaneValue(allyAdc, allySupp, oppAdc, oppSupp) {
-  const base = blendPhases(() => evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp));
-  const x = ladderBotDuo(allyAdc.championId, allySupp.championId), y = ladderBotDuo(oppAdc.championId, oppSupp.championId);
-  if (!x || !y) return base;
-  const delta = Math.max(-3, Math.min(3, (x.edge - y.edge) * 100 * 0.6));
-  if (Math.abs(delta) < 0.25) return base;
-  const v = Math.round(Math.max(0, Math.min(100, base.laneValue + delta)) * 100) / 100;
-  return {
-    ...base,
-    laneValue: v,
-    laneVerdict: verdictOf(v),
-    keyFactors: [...base.keyFactors, `Ladder Master+: d\xFAo propio ${(x.winRate * 100).toFixed(0)}% vs rival ${(y.winRate * 100).toFixed(0)}% de victorias \u2192 ${delta > 0 ? "+" : ""}${delta.toFixed(1)}`]
-  };
-}
-function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
-  const allyAdcProf = getContextualLaneProfile(allyAdc.championId, allyAdc.role, activePhase);
-  const allySuppProf = getContextualLaneProfile(allySupp.championId, allySupp.role, activePhase);
-  const oppAdcProf = getContextualLaneProfile(oppAdc.championId, oppAdc.role, activePhase);
-  const oppSuppProf = getContextualLaneProfile(oppSupp.championId, oppSupp.role, activePhase);
-  const allyAdcCap = getChampionCapabilities(allyAdc.championId);
-  const allySuppCap = getChampionCapabilities(allySupp.championId);
-  const oppAdcCap = getChampionCapabilities(oppAdc.championId);
-  const oppSuppCap = getChampionCapabilities(oppSupp.championId);
-  if (!allyAdcProf || !allySuppProf || !oppAdcProf || !oppSuppProf) {
-    return evaluateSoloLaneValue(allyAdc, oppAdc);
-  }
-  const ledger = new BotLaneInteractionLedger();
-  const allyAdcRange = allyAdcCap?.attackRange ?? 550;
-  const oppAdcRange = oppAdcCap?.attackRange ?? 550;
-  const allySuppRange = allySuppCap?.attackRange ?? (allySuppCap?.isMelee ? 150 : 500);
-  const oppSuppRange = oppSuppCap?.attackRange ?? (oppSuppCap?.isMelee ? 150 : 500);
-  const allySuppIsHarass = isTrueRangedHarassSupport(allySuppCap, allySuppProf);
-  const oppSuppIsHarass = isTrueRangedHarassSupport(oppSuppCap, oppSuppProf);
-  const allySuppIsEngage = isEngageThreatSupport(allySuppCap, allySuppProf);
-  const oppSuppIsEngage = isEngageThreatSupport(oppSuppCap, oppSuppProf);
-  const allyHasPeel = Boolean(
-    allySuppCap?.crowdControl.hasDisengagePeel || allySuppCap?.crowdControl.createsAntiDashZone || allySuppCap?.defensive.hasProjectileWall || allyAdcCap?.crowdControl.hasDisengagePeel || allySuppCap?.isMelee && allySuppCap?.crowdControl.hasPointAndClickCC
-  );
-  const oppHasPeel = Boolean(
-    oppSuppCap?.crowdControl.hasDisengagePeel || oppSuppCap?.crowdControl.createsAntiDashZone || oppSuppCap?.defensive.hasProjectileWall || oppAdcCap?.crowdControl.hasDisengagePeel || oppSuppCap?.isMelee && oppSuppCap?.crowdControl.hasPointAndClickCC
-  );
-  const allyTrueSustain = Math.max(ratingToLevel(allyAdcProf.laneSustain), ratingToLevel(allySuppProf.laneSustain));
-  const oppTrueSustain = Math.max(ratingToLevel(oppAdcProf.laneSustain), ratingToLevel(oppSuppProf.laneSustain));
-  const allyHasSpellShield = Boolean(allySuppCap?.defensive.hasSpellShield || allyAdcCap?.defensive.hasSpellShield);
-  const oppHasSpellShield = Boolean(oppSuppCap?.defensive.hasSpellShield || oppAdcCap?.defensive.hasSpellShield);
-  const allyHasPointAndClickPeel = Boolean(allySuppCap?.crowdControl.hasPointAndClickCC);
-  const oppHasPointAndClickPeel = Boolean(oppSuppCap?.crowdControl.hasPointAndClickCC);
-  const isAllyAdcCounterHazard = Boolean(
-    allyAdcCap?.isMelee && (ratingToLevel(allyAdcProf.allIn) >= 3 || ratingToLevel(allyAdcProf.earlyPower) >= 3 || allyAdcCap?.utility.inflatedResistancesTank)
-  );
-  const isOppAdcCounterHazard = Boolean(
-    oppAdcCap?.isMelee && (ratingToLevel(oppAdcProf.allIn) >= 3 || ratingToLevel(oppAdcProf.earlyPower) >= 3 || oppAdcCap?.utility.inflatedResistancesTank)
-  );
-  const allyAdcVuln = evaluateDuoTargetVulnerability(allyAdcCap, allyAdcProf);
-  const oppAdcVuln = evaluateDuoTargetVulnerability(oppAdcCap, oppAdcProf);
-  const allySuppVuln = evaluateDuoTargetVulnerability(allySuppCap, allySuppProf);
-  const oppSuppVuln = evaluateDuoTargetVulnerability(oppSuppCap, oppSuppProf);
-  const allyTargetVuln = Math.max(allyAdcVuln, allySuppVuln);
-  const oppTargetVuln = Math.max(oppAdcVuln, oppSuppVuln);
-  const allyFollowUp = calculateContextualAdcFollowUp(allyAdcCap, allyAdcProf, allySuppCap);
-  const oppFollowUp = calculateContextualAdcFollowUp(oppAdcCap, oppAdcProf, oppSuppCap);
-  const allyAdcIsRanged = Boolean(!allyAdcCap?.isMelee && allyAdcRange >= 450);
-  const oppAdcIsRanged = Boolean(!oppAdcCap?.isMelee && oppAdcRange >= 450);
-  const allySuppIsRanged = Boolean(!allySuppCap?.isMelee && allySuppRange >= 450);
-  const oppSuppIsRanged = Boolean(!oppSuppCap?.isMelee && oppSuppRange >= 450);
-  const allyDoubleMelee = Boolean(allyAdcCap?.isMelee && (allySuppCap?.isMelee || allySuppRange <= 250));
-  const oppDoubleMelee = Boolean(oppAdcCap?.isMelee && (oppSuppCap?.isMelee || oppSuppRange <= 250));
-  const allyDoubleRanged = allyAdcIsRanged && allySuppIsRanged;
-  const oppDoubleRanged = oppAdcIsRanged && oppSuppIsRanged;
-  const allyHasHarassReach = allyAdcIsRanged && (ratingToLevel(allyAdcProf.poke) >= 2 || allyAdcCap?.offensive.isAutoAttackReliant || ratingToLevel(allyAdcProf.earlyPower) >= 2) || allySuppIsHarass;
-  const oppHasHarassReach = oppAdcIsRanged && (ratingToLevel(oppAdcProf.poke) >= 2 || oppAdcCap?.offensive.isAutoAttackReliant || ratingToLevel(oppAdcProf.earlyPower) >= 2) || oppSuppIsHarass;
-  let rawSpacingShift = 0;
-  if (allyDoubleRanged && oppDoubleMelee && allyHasHarassReach) {
-    if (oppSuppIsEngage) {
-      if (allyHasPeel || Boolean(allyAdcCap?.mobility.hasBlinks)) {
-        rawSpacingShift += 6.5;
-      } else {
-        rawSpacingShift += 2.5;
-      }
-    } else {
-      rawSpacingShift += 12;
-    }
-  } else if (oppDoubleRanged && allyDoubleMelee && oppHasHarassReach) {
-    if (allySuppIsEngage) {
-      if (oppHasPeel || Boolean(oppAdcCap?.mobility.hasBlinks)) {
-        rawSpacingShift -= 6.5;
-      } else {
-        rawSpacingShift -= 2.5;
-      }
-    } else {
-      rawSpacingShift -= 12;
-    }
-  } else {
-    const rawRangeDiff = allyAdcRange - oppAdcRange;
-    let allySpacingSafety = 1;
-    let oppSpacingSafety = 1;
-    if (oppSuppIsEngage && !allyHasPeel && !allyAdcCap?.mobility.hasDashes) {
-      allySpacingSafety = 0.35;
-    } else if (allySuppIsHarass && !oppSuppIsHarass) {
-      allySpacingSafety = 1.25;
-    }
-    if (allySuppIsEngage && !oppHasPeel && !oppAdcCap?.mobility.hasDashes) {
-      oppSpacingSafety = 0.35;
-    } else if (oppSuppIsHarass && !allySuppIsHarass) {
-      oppSpacingSafety = 1.25;
-    }
-    if (rawRangeDiff > 0 && allyHasHarassReach) {
-      if (rawRangeDiff >= 100) rawSpacingShift += 3.5 * allySpacingSafety;
-      else if (rawRangeDiff >= 50) rawSpacingShift += 1.5 * allySpacingSafety;
-    } else if (rawRangeDiff < 0 && oppHasHarassReach) {
-      if (rawRangeDiff <= -100) rawSpacingShift -= 3.5 * oppSpacingSafety;
-      else if (rawRangeDiff <= -50) rawSpacingShift -= 1.5 * oppSpacingSafety;
-    }
-    if (allyDoubleRanged && allyHasHarassReach && !oppSuppIsRanged) {
-      if (oppSuppIsEngage) {
-        if (oppFollowUp.factor <= 0.35) rawSpacingShift += 4.5;
-        else if (allyHasPeel || Boolean(allyAdcCap?.mobility.hasBlinks)) rawSpacingShift += 3.5;
-        else rawSpacingShift += 1;
-      } else {
-        rawSpacingShift += 4.5;
-      }
-    } else if (oppDoubleRanged && oppHasHarassReach && !allySuppIsRanged) {
-      if (allySuppIsEngage) {
-        if (allyFollowUp.factor <= 0.35) rawSpacingShift -= 4.5;
-        else if (oppHasPeel || Boolean(oppAdcCap?.mobility.hasBlinks)) rawSpacingShift -= 3.5;
-        else rawSpacingShift -= 1;
-      } else {
-        rawSpacingShift -= 4.5;
-      }
-    }
-    const allyDuoPoke = ratingToLevel(allyAdcProf.poke) + ratingToLevel(allySuppProf.poke);
-    const oppDuoPoke = ratingToLevel(oppAdcProf.poke) + ratingToLevel(oppSuppProf.poke);
-    const pokeDiff = allyDuoPoke - oppDuoPoke;
-    if (Math.abs(pokeDiff) >= 2) {
-      const bonusCap = Math.abs(rawSpacingShift) >= 3 ? 0.55 : 1;
-      const allyDoublePokeTempo = allyDoubleRanged && ratingToLevel(allyAdcProf.poke) >= 3 && ratingToLevel(allySuppProf.poke) >= 3 ? oppTrueSustain <= 1 ? 1.5 : 0.7 : 0;
-      const oppDoublePokeTempo = oppDoubleRanged && ratingToLevel(oppAdcProf.poke) >= 3 && ratingToLevel(oppSuppProf.poke) >= 3 ? allyTrueSustain <= 1 ? 1.5 : 0.7 : 0;
-      rawSpacingShift += pokeDiff * 1.15 * bonusCap + (allyDoublePokeTempo - oppDoublePokeTempo);
-    }
-  }
-  if (rawSpacingShift > 0 && oppTrueSustain >= 2) {
-    rawSpacingShift *= 0.65;
-  } else if (rawSpacingShift < 0 && allyTrueSustain >= 2) {
-    rawSpacingShift *= 0.65;
-  }
-  if (Math.abs(rawSpacingShift) >= 0.8) {
-    const favorsAlly = rawSpacingShift > 0;
-    ledger.recordInteraction({
-      category: "SPACING_ATTRITION",
-      interactionId: "SPACING_HARASS_ATTRITION",
-      sourceKit: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId}` : `${oppAdc.championId} + ${oppSupp.championId}`,
-      targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
-      causalEvent: favorsAlly ? `${allyAdc.championId} and ${allySupp.championId} establish superior attack reach and zone presence, creating favorable poke windows while controlling trading distance.` : `${oppAdc.championId} and ${oppSupp.championId} out-range and pressure the allied duo, creating asymmetric trade windows.`,
-      counterplay: favorsAlly ? `${oppAdc.championId} must concede contested minions and avoid taking unretaliated auto-attacks.` : `${allyAdc.championId} must preserve health and avoid walking up without wave cover.`,
-      netShift: rawSpacingShift,
-      keyFactor: favorsAlly ? "Ranged Spacing & Zone Harass" : "Opposing Ranged Zone Control",
-      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} dictate trading distance via superior reach.` : void 0,
-      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} command superior spacing and poke.` : void 0
-    });
-  }
-  if (allySuppIsEngage) {
-    const isHook = Boolean(allySuppCap?.crowdControl.hasHook);
-    const oppHasProjectileBlock = Boolean(oppSuppCap?.defensive.hasProjectileWall || oppAdcCap?.defensive.hasProjectileWall);
-    if (oppHasSpellShield) {
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "ALLY_ENGAGE_SPELL_SHIELDED",
-        sourceKit: oppSupp.championId,
-        targetKit: allySupp.championId,
-        causalEvent: `${oppSupp.championId}'s spell shield absorbs ${allySupp.championId}'s primary crowd control engage.`,
-        counterplay: `${allySupp.championId} must bait out the spell shield with secondary abilities before committing key initiations.`,
-        netShift: -5,
-        keyFactor: "Spell Shield Neutralization of Engage",
-        disadvantage: `${oppSupp.championId}'s defensive shield blocks ${allySupp.championId}'s initiation.`
-      });
-    } else if (isHook && oppHasProjectileBlock) {
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "ALLY_HOOK_WALL_BLOCKED",
-        sourceKit: oppSupp.championId,
-        targetKit: allySupp.championId,
-        causalEvent: `Enemy projectile barrier intercepts and destroys ${allySupp.championId}'s hook mid-flight.`,
-        counterplay: `${allySupp.championId} must wait out the projectile barrier or find orthogonal hook angles.`,
-        netShift: -4,
-        keyFactor: "Projectile Barrier Block",
-        disadvantage: `Enemy projectile barrier intercepts ${allySupp.championId}'s hook.`
-      });
-    } else if (!isHook && oppHasPointAndClickPeel && (allyAdcCap?.mobility.hasDashes || allyAdcCap?.isMelee)) {
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "ALLY_ENGAGE_POINT_CLICK_PEEL",
-        sourceKit: oppSupp.championId,
-        targetKit: allyAdc.championId,
-        causalEvent: `${oppSupp.championId}'s targeted crowd control halts ${allyAdc.championId}'s dive follow-up.`,
-        counterplay: `${allyAdc.championId} must wait for ${oppSupp.championId} to burn defensive crowd control before dashing in.`,
-        netShift: -3.5,
-        keyFactor: "Point-and-Click Peel Interruption",
-        disadvantage: `${oppSupp.championId}'s targeted crowd control interrupts ${allyAdc.championId}'s dive.`
-      });
-    } else if (!isHook && oppHasPeel) {
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "ALLY_ENGAGE_DISENGAGED",
-        sourceKit: oppSupp.championId,
-        targetKit: allySupp.championId,
-        causalEvent: `${oppSupp.championId}'s defensive peel tools reliably disrupt ${allySupp.championId}'s engage attempts.`,
-        counterplay: `${allySupp.championId} must look for engage angles when ${oppSupp.championId}'s peel abilities are on cooldown.`,
-        netShift: -2.5,
-        keyFactor: "Disengage Negation of All-In",
-        disadvantage: `${oppSupp.championId}'s peel tools reset ${allySupp.championId}'s initiation.`
-      });
-    } else if (isOppAdcCounterHazard && !isHook) {
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "ALLY_ENGAGE_INTO_JUGGERNAUT_HAZARD",
-        sourceKit: oppAdc.championId,
-        targetKit: allySupp.championId,
-        causalEvent: `Engaging onto ${oppAdc.championId} initiates close combat against a resilient melee combatant, favoring the opposing duo in extended trading.`,
-        counterplay: `${allySupp.championId} should avoid diving onto high-durability melee carries without significant health advantages.`,
-        netShift: -4,
-        keyFactor: "Counter-Engage Hazard",
-        disadvantage: `Diving ${oppAdc.championId} triggers dangerous close-quarters retaliatory trades.`
-      });
-    } else {
-      let engageLethality = isHook ? 13.5 : 11;
-      if (isHook && oppHasPeel) engageLethality *= 0.85;
-      const engageVal = engageLethality * allyFollowUp.factor * oppTargetVuln;
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "ALLY_ENGAGE_CONVERTED",
-        sourceKit: `${allySupp.championId} + ${allyAdc.championId}`,
-        targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-        causalEvent: `${allySupp.championId}'s hard engage directly threatens vulnerable enemy targets, enabling ${allyAdc.championId}'s follow-up (${allyFollowUp.reason}) to create lethal burst threat.`,
-        counterplay: `${oppAdc.championId} and ${oppSupp.championId} must maintain strict wave positioning behind allied minions.`,
-        netShift: engageVal,
-        keyFactor: engageVal >= 4 ? "Lethal All-In Conversion" : void 0,
-        advantage: `${allySupp.championId}'s initiation provides lethal all-in kill threat paired with ${allyAdc.championId}'s follow-up.`
-      });
-    }
-  }
-  if (oppSuppIsEngage) {
-    const isHook = Boolean(oppSuppCap?.crowdControl.hasHook);
-    const allyHasProjectileBlock = Boolean(allySuppCap?.defensive.hasProjectileWall || allyAdcCap?.defensive.hasProjectileWall);
-    if (allyHasSpellShield) {
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "OPP_ENGAGE_SPELL_SHIELDED",
-        sourceKit: allySupp.championId,
-        targetKit: oppSupp.championId,
-        causalEvent: `${allySupp.championId}'s spell shield absorbs ${oppSupp.championId}'s crowd control engage.`,
-        counterplay: `${oppSupp.championId} must bait out ${allySupp.championId}'s spell shield before committing key initiations.`,
-        netShift: 5,
-        keyFactor: "Spell Shield Defense Against Engage",
-        advantage: `${allySupp.championId}'s spell shield reliably negates ${oppSupp.championId}'s engage.`
-      });
-    } else if (isHook && allyHasProjectileBlock) {
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "OPP_HOOK_WALL_BLOCKED",
-        sourceKit: allySupp.championId,
-        targetKit: oppSupp.championId,
-        causalEvent: `Allied projectile barrier intercepts and destroys ${oppSupp.championId}'s hook mid-flight.`,
-        counterplay: `${oppSupp.championId} must wait out the projectile barrier or find orthogonal hook angles.`,
-        netShift: 4,
-        keyFactor: "Projectile Barrier Defense",
-        advantage: `Allied projectile barrier intercepts ${oppSupp.championId}'s hook.`
-      });
-    } else if (!isHook && allyHasPointAndClickPeel && (oppAdcCap?.mobility.hasDashes || oppAdcCap?.isMelee)) {
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "OPP_ENGAGE_POINT_CLICK_PEEL",
-        sourceKit: allySupp.championId,
-        targetKit: oppAdc.championId,
-        causalEvent: `${allySupp.championId}'s targeted crowd control shuts down ${oppAdc.championId}'s dive follow-up.`,
-        counterplay: `${oppAdc.championId} must avoid diving into ${allySupp.championId}'s targeted crowd control.`,
-        netShift: 3.5,
-        keyFactor: "Point-and-Click Peel Defense",
-        advantage: `${allySupp.championId}'s targeted crowd control halts enemy dive follow-up.`
-      });
-    } else if (!isHook && allyHasPeel) {
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "OPP_ENGAGE_DISENGAGED",
-        sourceKit: allySupp.championId,
-        targetKit: oppSupp.championId,
-        causalEvent: `${allySupp.championId}'s defensive tools reliably nullify ${oppSupp.championId}'s engage attempts.`,
-        counterplay: `${oppSupp.championId} must wait for defensive cooldowns to expire.`,
-        netShift: 2.5,
-        keyFactor: "Effective Disengage Against Enemy Hooks/Dives",
-        advantage: `${allySupp.championId}'s defensive tools reliably interrupt enemy engage.`
-      });
-    } else if (isAllyAdcCounterHazard && !isHook) {
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "OPP_ENGAGE_INTO_JUGGERNAUT_HAZARD",
-        sourceKit: allyAdc.championId,
-        targetKit: oppSupp.championId,
-        causalEvent: `Enemy engage onto ${allyAdc.championId} initiates close combat against a resilient melee combatant, favoring the allied duo in extended trading.`,
-        counterplay: `${oppSupp.championId} should avoid diving onto high-durability melee carries without significant health advantages.`,
-        netShift: 4,
-        keyFactor: "Counter-Engage Hazard",
-        advantage: `Enemy diving ${allyAdc.championId} triggers dangerous close-quarters retaliatory trades.`
-      });
-    } else {
-      let engageLethality = isHook ? 13.5 : 11;
-      if (isHook && allyHasPeel) engageLethality *= 0.85;
-      const engageVal = engageLethality * oppFollowUp.factor * allyTargetVuln;
-      ledger.recordInteraction({
-        category: "ENGAGE_ALL_IN",
-        interactionId: "OPP_ENGAGE_CONVERTED",
-        sourceKit: `${oppSupp.championId} + ${oppAdc.championId}`,
-        targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
-        causalEvent: `${oppSupp.championId}'s hard engage directly threatens allied positioning, allowing ${oppAdc.championId}'s follow-up (${oppFollowUp.reason}) to create lethal burst threat.`,
-        counterplay: `${allyAdc.championId} must play defensively behind the minion wave and avoid face-checking unwarded bushes.`,
-        netShift: -engageVal,
-        keyFactor: engageVal >= 4 ? "Vulnerability to Enemy Kill Lane" : void 0,
-        disadvantage: `${oppSupp.championId}'s initiation threatens lethal burst paired with ${oppAdc.championId}'s follow-up.`
-      });
-    }
-  }
-  const allySuppEff = getAbilityEffectProfile(allySupp.championId);
-  const oppSuppEff = getAbilityEffectProfile(oppSupp.championId);
-  const allyOnHitMult = (allySuppEff?.onHitBuffProvider || allySuppEff?.grantsAttackSpeed) && allyAdcCap?.offensive.isAutoAttackReliant ? 1.22 : 1;
-  const oppOnHitMult = (oppSuppEff?.onHitBuffProvider || oppSuppEff?.grantsAttackSpeed) && oppAdcCap?.offensive.isAutoAttackReliant ? 1.22 : 1;
-  const allySteroidFactor = allySuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(allyAdcCap, allyAdcProf) * allyOnHitMult : 0;
-  const oppSteroidFactor = oppSuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(oppAdcCap, oppAdcProf) * oppOnHitMult : 0;
-  if (allySteroidFactor > 0 || oppSteroidFactor > 0) {
-    const steroidShift = 4.5 * (allySteroidFactor - oppSteroidFactor);
-    if (Math.abs(steroidShift) >= 0.5) {
-      const favorsAlly = steroidShift > 0;
-      ledger.recordInteraction({
-        category: "STEROID_AMPLIFICATION",
-        interactionId: "ENCHANTER_STEROID_COMBAT",
-        sourceKit: favorsAlly ? `${allySupp.championId} + ${allyAdc.championId}` : `${oppSupp.championId} + ${oppAdc.championId}`,
-        targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
-        causalEvent: favorsAlly ? `${allySupp.championId}'s enchanter enhancements amplify ${allyAdc.championId}'s basic attack trades and burst potential.` : `${oppSupp.championId}'s enchanter enhancements amplify ${oppAdc.championId}'s basic attack trading burst.`,
-        counterplay: favorsAlly ? `${oppAdc.championId} and ${oppSupp.championId} must disengage when ${allyAdc.championId} activates empowered attack buffs.` : `${allyAdc.championId} must avoid extended trades against steroid-empowered auto-attacks.`,
-        netShift: steroidShift,
-        keyFactor: favorsAlly ? "Empowered Attack Trade Synergy" : "Opposing Enchanter Trade Amplification",
-        advantage: favorsAlly ? `${allySupp.championId}'s steroid buffs amplify ${allyAdc.championId}'s damage.` : void 0,
-        disadvantage: !favorsAlly ? `${oppSupp.championId}'s steroid buffs amplify ${oppAdc.championId}'s damage.` : void 0
-      });
-    }
-  }
-  const rescueTurnaroundScore = (adcCap, adcProf, suppCap, suppProf) => {
-    const adcDelivers = Boolean(adcCap?.defensive.hasAllyRescue);
-    const suppRescues = Boolean(suppCap?.defensive.hasAllyRescue);
-    const adcAggressiveClose = !adcCap?.isMelee && (adcCap?.attackRange ?? 550) <= 550 && (ratingToLevel(adcProf.allIn) >= 3 || ratingToLevel(adcProf.earlyPower) >= 3);
-    const suppTurnaroundKit = Boolean(
-      suppCap?.utility.hasEnchanterSteroid && (ratingToLevel(suppProf.poke) >= 2 || suppCap?.offensive.hasAOEInitiation || suppCap?.crowdControl.hasDisengagePeel || suppRescues)
-    );
-    if (adcDelivers && (suppTurnaroundKit || suppCap?.offensive.hasAOEInitiation || suppCap?.crowdControl.hasHook)) {
-      return 2.6;
-    }
-    if (suppRescues && adcAggressiveClose) {
-      return 2;
-    }
-    return 0;
-  };
-  const allyRescueSyn = rescueTurnaroundScore(allyAdcCap, allyAdcProf, allySuppCap, allySuppProf);
-  const oppRescueSyn = rescueTurnaroundScore(oppAdcCap, oppAdcProf, oppSuppCap, oppSuppProf);
-  const netRescueSyn = allyRescueSyn - oppRescueSyn;
-  if (Math.abs(netRescueSyn) >= 0.8) {
-    const favorsAlly = netRescueSyn > 0;
-    ledger.recordInteraction({
-      category: "STEROID_AMPLIFICATION",
-      interactionId: "RESCUE_TURNAROUND_BOT_DUO",
-      sourceKit: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId}` : `${oppAdc.championId} + ${oppSupp.championId}`,
-      targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
-      causalEvent: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} chain rescue/delivery mechanics with aggressive 2v2 turnaround trading.` : `${oppAdc.championId} + ${oppSupp.championId} chain rescue/delivery mechanics with aggressive 2v2 turnaround trading.`,
-      counterplay: "Bait rescue or delivery cooldowns before committing full 2v2 all-ins.",
-      netShift: netRescueSyn,
-      keyFactor: favorsAlly ? "Rescue-Delivery Turnaround Duo" : "Opposing Rescue-Delivery Duo",
-      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} enable aggressive all-in turnaround with safety net.` : void 0,
-      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} enable aggressive turnaround all-ins.` : void 0
-    });
-  }
-  const allyEarlyPower = ratingToLevel(allyAdcProf.earlyPower) + ratingToLevel(allySuppProf.earlyPower);
-  const oppEarlyPower = ratingToLevel(oppAdcProf.earlyPower) + ratingToLevel(oppSuppProf.earlyPower);
-  const earlyPowerDiff = allyEarlyPower - oppEarlyPower;
-  if (Math.abs(earlyPowerDiff) >= 2) {
-    const burstShift = earlyPowerDiff * 1.4;
-    const favorsAlly = burstShift > 0;
-    ledger.recordInteraction({
-      category: "EARLY_BURST_TEMPO",
-      interactionId: favorsAlly ? "ALLY_EARLY_BURST_ADVANTAGE" : "OPP_EARLY_BURST_ADVANTAGE",
-      sourceKit: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId}` : `${oppAdc.championId} + ${oppSupp.championId}`,
-      targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
-      causalEvent: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} command superior early trading power and burst damage, winning short trade exchanges in early wave states.` : `${oppAdc.championId} + ${oppSupp.championId} possess superior early trade burst, forcing defensive spacing.`,
-      counterplay: favorsAlly ? `${oppAdc.championId} and ${oppSupp.championId} must concede short trades and scale toward their mid-game power spikes.` : `${allyAdc.championId} must avoid trading health in early levels and farm conservatively.`,
-      netShift: burstShift,
-      keyFactor: favorsAlly ? "Early Trade Burst Dominance" : "Opposing Early Trade Burst",
-      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} win short trade exchanges via superior early burst.` : void 0,
-      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} command superior early trade burst.` : void 0
-    });
-  }
-  const allySustainTotal = ratingToLevel(allySuppProf.laneSustain) + ratingToLevel(allySuppProf.laneNeutralization) * 0.5 + ratingToLevel(allyAdcProf.laneSustain) * 0.5;
-  const oppSustainTotal = ratingToLevel(oppSuppProf.laneSustain) + ratingToLevel(oppSuppProf.laneNeutralization) * 0.5 + ratingToLevel(oppAdcProf.laneSustain) * 0.5;
-  const sustainDiff = allySustainTotal - oppSustainTotal;
-  if (Math.abs(sustainDiff) >= 1.5 && Math.abs(rawSpacingShift) < 4) {
-    const sustainShift = sustainDiff * 1.2;
-    const favorsAlly = sustainShift > 0;
-    ledger.recordInteraction({
-      category: "SUSTAIN_ATTRITION",
-      interactionId: favorsAlly ? "ALLY_SUSTAIN_ATTRITION_ADVANTAGE" : "OPP_SUSTAIN_ATTRITION_ADVANTAGE",
-      sourceKit: favorsAlly ? `${allySupp.championId}` : `${oppSupp.championId}`,
-      targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
-      causalEvent: favorsAlly ? `${allySupp.championId}'s active sustain and neutralization absorb trade damage over time, winning the resource war of attrition.` : `${oppSupp.championId}'s active sustain recovers chip damage, outlasting allied resources.`,
-      counterplay: favorsAlly ? `${oppAdc.championId} must look for all-in commit windows rather than attrition trades.` : `${allyAdc.championId} must seek decisive all-in angles before being whittled down.`,
-      netShift: sustainShift,
-      keyFactor: favorsAlly ? "Sustain & Shield War of Attrition" : "Opposing Sustain Recovery",
-      advantage: favorsAlly ? `${allySupp.championId}'s sustain absorbs trade damage over time.` : void 0,
-      disadvantage: !favorsAlly ? `${oppSupp.championId}'s sustain outlasts allied health resources.` : void 0
-    });
-  }
-  if (allySuppCap?.offensive.hasShieldBreak && (oppSuppCap?.utility.hasEnchanterSteroid || oppSuppCap?.defensive.hasPassiveShield)) {
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "ALLY_SHIELD_BREAK",
-      sourceKit: allySupp.championId,
-      targetKit: oppSupp.championId,
-      causalEvent: `${allySupp.championId}'s shield-breaking mechanics shatter ${oppSupp.championId}'s defensive barriers during combat.`,
-      counterplay: `${oppSupp.championId} must withhold shields until after shield-breaking cooldowns are expended.`,
-      netShift: 3.5,
-      keyFactor: "Shield Shatter Counterplay",
-      advantage: `${allySupp.championId}'s shield-breaking tools dismantle enemy barriers.`
-    });
-  }
-  if (oppSuppCap?.offensive.hasShieldBreak && (allySuppCap?.utility.hasEnchanterSteroid || allySuppCap?.defensive.hasPassiveShield)) {
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "OPP_SHIELD_BREAK",
-      sourceKit: oppSupp.championId,
-      targetKit: allySupp.championId,
-      causalEvent: `${oppSupp.championId}'s shield-breaking tools dismantle allied shielding.`,
-      counterplay: `${allySupp.championId} must withhold shields until after shield-breaking cooldowns are expended.`,
-      netShift: -3.5,
-      keyFactor: "Opposing Shield Shatter",
-      disadvantage: `${oppSupp.championId}'s shield-breaking tools dismantle allied shielding.`
-    });
-  }
-  if (allySuppCap?.defensive.hasBasicAttackImmunity && oppAdcCap?.offensive.isAutoAttackReliant) {
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "ALLY_AA_IMMUNITY",
-      sourceKit: allySupp.championId,
-      targetKit: oppAdc.championId,
-      causalEvent: `${allySupp.championId}'s basic attack immunity zone negates ${oppAdc.championId}'s auto-attack damage.`,
-      counterplay: `${oppAdc.championId} must disengage and wait for basic attack immunity to dissipate.`,
-      netShift: 3,
-      keyFactor: "Basic Attack Negation Zone",
-      advantage: `${allySupp.championId}'s protection zone shuts down enemy auto-attacks.`
-    });
-  }
-  if (oppSuppCap?.defensive.hasBasicAttackImmunity && allyAdcCap?.offensive.isAutoAttackReliant) {
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "OPP_AA_IMMUNITY",
-      sourceKit: oppSupp.championId,
-      targetKit: allyAdc.championId,
-      causalEvent: `${oppSupp.championId}'s basic attack immunity zone shuts down ${allyAdc.championId}'s auto-attack trades.`,
-      counterplay: `${allyAdc.championId} must disengage and wait for basic attack immunity to dissipate.`,
-      netShift: -3,
-      keyFactor: "Opposing Basic Attack Negation",
-      disadvantage: `${oppSupp.championId}'s protection zone shuts down allied auto-attacks.`
-    });
-  }
-  if (allySuppCap?.defensive.hasProjectileWall && oppAdcCap?.offensive.hasMajorProjectileUlt) {
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "ALLY_WALL_NULLIFIES_ULT",
-      sourceKit: allySupp.championId,
-      targetKit: oppAdc.championId,
-      causalEvent: `${allySupp.championId}'s projectile barrier intercepts and eliminates ${oppAdc.championId}'s projectile ultimate.`,
-      counterplay: `${oppAdc.championId} must hold key ultimate abilities until the projectile barrier expires.`,
-      netShift: 3.5,
-      keyFactor: "Projectile Ultimate Interception",
-      advantage: `${allySupp.championId}'s projectile wall intercepts ${oppAdc.championId}'s ultimate.`
-    });
-  }
-  if (oppSuppCap?.defensive.hasProjectileWall && allyAdcCap?.offensive.hasMajorProjectileUlt) {
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "OPP_WALL_NULLIFIES_ULT",
-      sourceKit: oppSupp.championId,
-      targetKit: allyAdc.championId,
-      causalEvent: `${oppSupp.championId}'s projectile barrier intercepts and eliminates ${allyAdc.championId}'s projectile ultimate.`,
-      counterplay: `${allyAdc.championId} must hold key ultimate abilities until the projectile barrier expires.`,
-      netShift: -3.5,
-      keyFactor: "Opposing Projectile Ultimate Block",
-      disadvantage: `${oppSupp.championId}'s projectile barrier intercepts ${allyAdc.championId}'s ultimate.`
-    });
-  }
-  if (allySuppCap?.crowdControl.hasPointAndClickCC && oppAdcCap?.offensive.isAutoAttackReliant) {
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "ALLY_POINT_CLICK_DISARM",
-      sourceKit: allySupp.championId,
-      targetKit: oppAdc.championId,
-      causalEvent: `${allySupp.championId}'s targeted crowd control directly shuts down ${oppAdc.championId}'s basic attack trading windows.`,
-      counterplay: `${oppAdc.championId} must wait out ${allySupp.championId}'s targeted crowd control before stepping up to trade.`,
-      netShift: 2.5,
-      keyFactor: "Targeted Crowd Control Trade Disarm",
-      advantage: `${allySupp.championId}'s targeted crowd control neutralizes ${oppAdc.championId}'s basic attack trades.`
-    });
-  }
-  if (oppSuppCap?.crowdControl.hasPointAndClickCC && allyAdcCap?.offensive.isAutoAttackReliant) {
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "OPP_POINT_CLICK_DISARM",
-      sourceKit: oppSupp.championId,
-      targetKit: allyAdc.championId,
-      causalEvent: `${oppSupp.championId}'s targeted crowd control shuts down ${allyAdc.championId}'s auto-attack trading.`,
-      counterplay: `${allyAdc.championId} must respect ${oppSupp.championId}'s targeted crowd control.`,
-      netShift: -2.5,
-      keyFactor: "Opposing Targeted Crowd Control Disarm",
-      disadvantage: `${oppSupp.championId}'s targeted crowd control shuts down ${allyAdc.championId}'s auto-attack trades.`
-    });
-  }
-  const oppHasChanneledUlt = Boolean(oppAdcCap?.offensive.isChanneledUlt || oppSuppCap?.offensive.isChanneledUlt);
-  const allyHasChanneledUlt = Boolean(allyAdcCap?.offensive.isChanneledUlt || allySuppCap?.offensive.isChanneledUlt);
-  const allyHasHardCC = Boolean(
-    allySuppCap?.crowdControl.hasKnockup || allySuppCap?.crowdControl.hasSilence || allySuppCap?.crowdControl.hasSuppression || allySuppCap?.crowdControl.hasHook || allySuppCap?.crowdControl.hasPointAndClickCC || allyAdcCap?.crowdControl.hasKnockup || allyAdcCap?.crowdControl.hasDisengagePeel
-  );
-  const oppHasHardCC = Boolean(
-    oppSuppCap?.crowdControl.hasKnockup || oppSuppCap?.crowdControl.hasSilence || oppSuppCap?.crowdControl.hasSuppression || oppSuppCap?.crowdControl.hasHook || oppSuppCap?.crowdControl.hasPointAndClickCC || oppAdcCap?.crowdControl.hasKnockup || oppAdcCap?.crowdControl.hasDisengagePeel
-  );
-  if (oppHasChanneledUlt && allyHasHardCC && !ledger.getEntries().some((e) => e.interactionId === "ALLY_INTERRUPT_OPP_CHANNELED_ULT")) {
-    const isDefensiveOnly = Boolean(oppSuppCap?.offensive.isDefensiveChannelUlt && !oppAdcCap?.offensive.isChanneledUlt);
-    const ultShift = isDefensiveOnly ? 0.8 : 1.8;
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "ALLY_INTERRUPT_OPP_CHANNELED_ULT",
-      sourceKit: `${allyAdc.championId} + ${allySupp.championId}`,
-      targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-      causalEvent: `Allied crowd control provides reliable post-6 windows to interrupt enemy channeled ultimates.`,
-      counterplay: `Enemy channeled ultimates must be held until allied crowd control cooldowns are exhausted.`,
-      netShift: ultShift,
-      keyFactor: "Channeled Ultimate Interruption",
-      advantage: `Allied crowd control reliably interrupts enemy channeled ultimates.`
-    });
-  }
-  if (allyHasChanneledUlt && oppHasHardCC && !ledger.getEntries().some((e) => e.interactionId === "OPP_INTERRUPT_ALLY_CHANNELED_ULT")) {
-    const isDefensiveOnly = Boolean(allySuppCap?.offensive.isDefensiveChannelUlt && !allyAdcCap?.offensive.isChanneledUlt);
-    const ultShift = isDefensiveOnly ? 0.8 : 1.8;
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "OPP_INTERRUPT_ALLY_CHANNELED_ULT",
-      sourceKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-      targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
-      causalEvent: `Enemy crowd control provides post-6 opportunities to interrupt allied channeled ultimates.`,
-      counterplay: `Allied channeled abilities must be delayed until enemy crowd control is on cooldown.`,
-      netShift: -ultShift,
-      keyFactor: "Opposing Channeled Ultimate Interruption",
-      disadvantage: `Enemy crowd control reliably interrupts allied channeled ultimates.`
-    });
-  }
-  const spacingShift = ledger.getEntries().find((e) => e.category === "SPACING_ATTRITION")?.netShift ?? 0;
-  const allyWaveLvl = ratingToLevel(allyAdcProf.waveclear) + ratingToLevel(allySuppProf.waveclear) * 0.5;
-  const oppWaveLvl = ratingToLevel(oppAdcProf.waveclear) + ratingToLevel(oppSuppProf.waveclear) * 0.5;
-  const waveDiff = allyWaveLvl - oppWaveLvl;
-  if (Math.abs(spacingShift) < 5) {
-    if (waveDiff >= 1) {
-      if (oppSuppIsEngage && oppFollowUp.factor >= 0.6 && !allyHasPeel && !allyAdcCap?.mobility.hasDashes) {
-        ledger.recordInteraction({
-          category: "WAVE_TEMPO",
-          interactionId: "PUSH_EXPOSURE_TO_ENGAGE",
-          sourceKit: `${allyAdc.championId} + ${allySupp.championId}`,
-          targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-          causalEvent: `${allyAdc.championId} + ${allySupp.championId} push waves quickly, but overextending without disengage exposes them to dangerous all-ins.`,
-          counterplay: `${allyAdc.championId} should avoid pushing past the lane midpoint without river vision.`,
-          netShift: 0.5
-        });
-      } else if (allySuppIsEngage && oppTargetVuln >= 0.8 && !oppHasPeel) {
-        ledger.recordInteraction({
-          category: "WAVE_TEMPO",
-          interactionId: "WAVE_FREEZE_DENIAL",
-          sourceKit: `${allyAdc.championId} + ${allySupp.championId}`,
-          targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-          causalEvent: `Superior combined waveclear and lethal engage threat allows ${allyAdc.championId} + ${allySupp.championId} to freeze the lane, severely denying experience and minion access.`,
-          counterplay: `${oppAdc.championId} must concede lane priority and call for jungle assistance to break the minion freeze.`,
-          netShift: 4.5,
-          keyFactor: "Freeze Control & Experience Denial",
-          advantage: `Superior waveclear and engage threat allows ${allyAdc.championId} + ${allySupp.championId} to deny farm and freeze the lane.`
-        });
-      } else {
-        ledger.recordInteraction({
-          category: "WAVE_TEMPO",
-          interactionId: "WAVE_PUSH_CRASH_TEMPO",
-          sourceKit: `${allyAdc.championId} + ${allySupp.championId}`,
-          targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-          causalEvent: `Superior combined waveclear allows ${allyAdc.championId} + ${allySupp.championId} to crash waves into turret, securing tempo and dragon lane priority.`,
-          counterplay: `${oppAdc.championId} must thin incoming minion waves before they crash to protect turret plates.`,
-          netShift: 2.5,
-          keyFactor: "Bot Lane Wave Control & Crash Pressure",
-          advantage: `Superior waveclear allows ${allyAdc.championId} + ${allySupp.championId} to control wave tempo.`
-        });
-      }
-    } else if (waveDiff <= -1) {
-      if (allySuppIsEngage && allyFollowUp.factor >= 0.6 && !oppHasPeel && !oppAdcCap?.mobility.hasDashes) {
-        ledger.recordInteraction({
-          category: "WAVE_TEMPO",
-          interactionId: "OPP_PUSH_EXPOSURE_TO_ENGAGE",
-          sourceKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-          targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
-          causalEvent: `${oppAdc.championId} + ${oppSupp.championId} push waves faster, but overextending grants the allied duo engage angles.`,
-          counterplay: `${allySupp.championId} can freeze waves outside allied turret to set up engage opportunities.`,
-          netShift: -0.5
-        });
-      } else if (oppSuppIsEngage && allyTargetVuln >= 0.8 && !allyHasPeel) {
-        ledger.recordInteraction({
-          category: "WAVE_TEMPO",
-          interactionId: "OPP_WAVE_FREEZE_DENIAL",
-          sourceKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-          targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
-          causalEvent: `Enemy waveclear paired with lethal engage threat enables ${oppAdc.championId} + ${oppSupp.championId} to freeze the lane, severely restricting allied experience access.`,
-          counterplay: `${allyAdc.championId} must stay patient and wait for wave resets or jungle assistance.`,
-          netShift: -4.5,
-          keyFactor: "Opposing Minion Freeze & Zone Denial",
-          disadvantage: `The opposing duo commands waveclear and kill threat to freeze the minion wave.`
-        });
-      } else {
-        ledger.recordInteraction({
-          category: "WAVE_TEMPO",
-          interactionId: "OPP_WAVE_PUSH_CRASH_TEMPO",
-          sourceKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-          targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
-          causalEvent: `The opposing duo clears waves faster, pinning the allied lane under turret.`,
-          counterplay: `${allyAdc.championId} must last hit carefully under turret.`,
-          netShift: -2.5,
-          keyFactor: "Opposing Bot Lane Wave Shove",
-          disadvantage: `The opposing duo commands superior waveclear, pinning the allied lane under turret.`
-        });
-      }
-    }
-  }
-  if (allyAdcCap?.isMelee && ratingToLevel(allyAdcProf.allIn) >= 4 && ratingToLevel(oppAdcProf.earlyPower) <= 1 && ratingToLevel(oppAdcProf.allIn) <= 1 && !oppAdcCap?.offensive.isAutoAttackReliant) {
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "ALLY_JUGGERNAUT_STAT_CHECK",
-      sourceKit: allyAdc.championId,
-      targetKit: oppAdc.championId,
-      causalEvent: `${allyAdc.championId}'s close-combat resilience and base combat statistics decisively overwhelm low-damage non-carries in direct trades.`,
-      counterplay: `${oppAdc.championId} and ${oppSupp.championId} must avoid entering close-quarters melee combat.`,
-      netShift: 4.5,
-      keyFactor: "Close-Quarters Combat Supremacy",
-      advantage: `${allyAdc.championId} decisively out-trades the enemy carry in direct combat.`
-    });
-  }
-  if (oppAdcCap?.isMelee && ratingToLevel(oppAdcProf.allIn) >= 4 && ratingToLevel(allyAdcProf.earlyPower) <= 1 && ratingToLevel(allyAdcProf.allIn) <= 1 && !allyAdcCap?.offensive.isAutoAttackReliant) {
-    ledger.recordInteraction({
-      category: "MECHANICAL_NULLIFICATION",
-      interactionId: "OPP_JUGGERNAUT_STAT_CHECK",
-      sourceKit: oppAdc.championId,
-      targetKit: allyAdc.championId,
-      causalEvent: `${oppAdc.championId}'s close-combat resilience and base combat statistics decisively overwhelm low-damage non-carries in direct trades.`,
-      counterplay: `${allyAdc.championId} and ${allySupp.championId} must avoid entering close-quarters melee combat.`,
-      netShift: -4.5,
-      keyFactor: "Opposing Close-Quarters Combat Supremacy",
-      disadvantage: `${oppAdc.championId} decisively out-trades the allied carry in direct combat.`
-    });
-  }
-  const allyAdcHasEscape = Boolean(allyAdcCap?.mobility.hasBlinks || allyAdcCap?.mobility.hasDashes && !allyAdcCap?.mobility.requiresAllyTarget);
-  const oppAdcHasEscape = Boolean(oppAdcCap?.mobility.hasBlinks || oppAdcCap?.mobility.hasDashes && !oppAdcCap?.mobility.requiresAllyTarget);
-  const allyCanCrashDive = (allySuppIsEngage || ratingToLevel(allyAdcProf.allIn) >= 3) && allyFollowUp.factor >= 0.6 && (waveDiff >= 1 || spacingShift >= 4 || rawSpacingShift >= 4) && oppAdcVuln >= 0.8 && !oppHasPeel && !oppAdcHasEscape && !oppAdcCap?.defensive.hasInvulnerability;
-  const oppCanCrashDive = (oppSuppIsEngage || ratingToLevel(oppAdcProf.allIn) >= 3) && oppFollowUp.factor >= 0.6 && (waveDiff <= -1 || spacingShift <= -4 || rawSpacingShift <= -4) && allyAdcVuln >= 0.8 && !allyHasPeel && !allyAdcHasEscape && !allyAdcCap?.defensive.hasInvulnerability;
-  if (allyCanCrashDive && !oppCanCrashDive) {
-    ledger.recordInteraction({
-      category: "WAVE_TEMPO",
-      interactionId: "ALLY_BOT_DIVE_CRASH",
-      sourceKit: `${allyAdc.championId} + ${allySupp.championId}`,
-      targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-      causalEvent: `Crashing stacked waves under enemy turret allows ${allyAdc.championId} + ${allySupp.championId} to execute lethal, repeatable dives against an immobile, peel-less backline.`,
-      counterplay: `${oppAdc.championId} must concede turret plates and retreat when massive waves crash.`,
-      netShift: 4.5,
-      keyFactor: "Turret Dive Crash Threat",
-      advantage: `${allyAdc.championId} + ${allySupp.championId} can execute lethal tower dives on wave crashes.`
-    });
-  } else if (oppCanCrashDive && !allyCanCrashDive) {
-    ledger.recordInteraction({
-      category: "WAVE_TEMPO",
-      interactionId: "OPP_BOT_DIVE_CRASH",
-      sourceKit: `${oppAdc.championId} + ${oppSupp.championId}`,
-      targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
-      causalEvent: `Crashing stacked waves under allied turret allows ${oppAdc.championId} + ${oppSupp.championId} to execute lethal dives against an immobile allied backline.`,
-      counterplay: `${allyAdc.championId} must back off and concede the turret plate when large waves crash.`,
-      netShift: -4.5,
-      keyFactor: "Opposing Turret Dive Crash Threat",
-      disadvantage: `${oppAdc.championId} + ${oppSupp.championId} command dive lethal pressure on crashed waves.`
-    });
-  }
-  const allyAdcUnviable = Boolean(
-    allyAdcCap?.utility.requiresAttachedHost || allyAdcProf.waveclear === "NONE" && !allyAdcCap?.offensive.isAutoAttackReliant && ratingToLevel(allyAdcProf.earlyPower) <= 1 && ratingToLevel(allyAdcProf.allIn) <= 1
-  );
-  const oppAdcUnviable = Boolean(
-    oppAdcCap?.utility.requiresAttachedHost || oppAdcProf.waveclear === "NONE" && !oppAdcCap?.offensive.isAutoAttackReliant && ratingToLevel(oppAdcProf.earlyPower) <= 1 && ratingToLevel(oppAdcProf.allIn) <= 1
-  );
-  const oppHasBotCombatThreat = oppSuppIsEngage || ratingToLevel(oppAdcProf.earlyPower) >= 2 || ratingToLevel(oppAdcProf.allIn) >= 2;
-  const allyHasBotCombatThreat = allySuppIsEngage || ratingToLevel(allyAdcProf.earlyPower) >= 2 || ratingToLevel(allyAdcProf.allIn) >= 2;
-  if (allyAdcUnviable && !oppAdcUnviable && oppHasBotCombatThreat) {
-    ledger.recordInteraction({
-      category: "ROLE_VIABILITY",
-      interactionId: "ALLY_ADC_ROLE_INVIABILITY",
-      sourceKit: oppAdc.championId,
-      targetKit: allyAdc.championId,
-      causalEvent: `${allyAdc.championId} lacks carry DPS, basic auto-attack trades, and waveclear tools, collapsing under standard 2v2 bot lane pressure.`,
-      counterplay: `${allyAdc.championId} requires extensive jungle babysitting to survive bot lane.`,
-      netShift: -6,
-      keyFactor: "ADC Role Viability Deficit",
-      disadvantage: `${allyAdc.championId} cannot contest farm or lane presence in the carry position.`
-    });
-  } else if (oppAdcUnviable && !allyAdcUnviable && allyHasBotCombatThreat) {
-    ledger.recordInteraction({
-      category: "ROLE_VIABILITY",
-      interactionId: "OPP_ADC_ROLE_INVIABILITY",
-      sourceKit: allyAdc.championId,
-      targetKit: oppAdc.championId,
-      causalEvent: `${oppAdc.championId} lacks carry DPS and waveclear, conceding complete bot lane dominance to the allied duo.`,
-      counterplay: `${oppAdc.championId} must avoid 2v2 combat commitments entirely.`,
-      netShift: 6,
-      keyFactor: "Opposing ADC Role Deficit",
-      advantage: `${allyAdc.championId} exploits ${oppAdc.championId}'s complete lack of carry damage and wave tools.`
-    });
-  }
-  const totalShift = ledger.calculateTotalShift();
-  const finalLaneValue = mapShiftToLaneValue(totalShift, 36);
-  let verdict = "NEUTRAL";
-  if (finalLaneValue >= 62) verdict = "FAVORABLE";
-  else if (finalLaneValue >= 54) verdict = "SLIGHTLY_FAVORABLE";
-  else if (finalLaneValue <= 38) verdict = "UNFAVORABLE";
-  else if (finalLaneValue <= 46) verdict = "SLIGHTLY_UNFAVORABLE";
-  const volatility = calculateDuoLaneVolatility(allyAdcProf, allySuppProf, oppAdcProf, oppSuppProf);
-  const keyFactors = [];
-  const advantages = [];
-  const disadvantages = [];
-  const counterplay = [];
-  for (const entry of ledger.getEntries()) {
-    if (entry.keyFactor && !keyFactors.includes(entry.keyFactor)) {
-      keyFactors.push(entry.keyFactor);
-    }
-    if (entry.advantage && !advantages.includes(entry.advantage)) {
-      advantages.push(entry.advantage);
-    }
-    if (entry.disadvantage && !disadvantages.includes(entry.disadvantage)) {
-      disadvantages.push(entry.disadvantage);
-    }
-    if (entry.counterplay && !counterplay.includes(entry.counterplay)) {
-      counterplay.push(entry.counterplay);
-    }
-  }
-  if (keyFactors.length === 0) {
-    keyFactors.push("Mutual Duo Neutralization & Tool Symmetry");
-    counterplay.push("Both duos share balanced trading reach and wave push tools; lane priority is decided by brush control and cooldown tracking.");
-  }
-  let matchupExplanation = "";
-  if (verdict === "FAVORABLE" || verdict === "SLIGHTLY_FAVORABLE") {
-    matchupExplanation = `The allied bot duo (${allyAdc.championId} + ${allySupp.championId}) holds a tactical edge over (${oppAdc.championId} + ${oppSupp.championId}) driven by ${keyFactors.join(", ") || "spacing and trade advantages"}.`;
-  } else if (verdict === "UNFAVORABLE" || verdict === "SLIGHTLY_UNFAVORABLE") {
-    matchupExplanation = `The opposing bot duo (${oppAdc.championId} + ${oppSupp.championId}) holds a tactical edge in lane against (${allyAdc.championId} + ${allySupp.championId}) via ${keyFactors.join(", ") || "spacing and kill threat"}.`;
-  } else {
-    matchupExplanation = `The bot lane 2v2 between (${allyAdc.championId} + ${allySupp.championId}) and (${oppAdc.championId} + ${oppSupp.championId}) is a closely contested matchup determined by execution.`;
-  }
-  return {
-    laneValue: finalLaneValue,
-    laneVerdict: verdict,
-    laneVolatility: volatility,
-    keyFactors,
-    advantages,
-    disadvantages,
-    counterplay,
-    matchupExplanation
-  };
-}
-function calculateLaneValue(input) {
-  if (input.ally.role === "ADC" && input.allySupport && input.opponentSupport) {
-    return evaluateDuoLaneValue(
-      input.ally,
-      input.allySupport,
-      input.opponent,
-      input.opponentSupport
-    );
-  }
-  if (input.ally.role === "SUPPORT" && input.allyAdc && input.opponentAdc) {
-    return evaluateDuoLaneValue(
-      input.allyAdc,
-      input.ally,
-      input.opponentAdc,
-      input.opponent
-    );
-  }
-  return evaluateSoloLaneValue(input.ally, input.opponent);
-}
-
 // src/utils/mechanicalInteractions.ts
 function evaluateAllMechanicalInteractions(champA, champB, context) {
   if (!champA || !champB || champA.id === champB.id) {
@@ -29090,7 +27536,7 @@ function fromProfile(p) {
   }
   return [...map.values()];
 }
-var cache2 = null;
+var cache = null;
 function build() {
   const out = /* @__PURE__ */ new Map();
   for (const p of Object.values(ALL_173_ABILITY_PROFILES)) {
@@ -29139,8 +27585,8 @@ function build() {
   return out;
 }
 function getAbilityModels(championId) {
-  cache2 ??= build();
-  return cache2.get(norm(championId)) ?? [];
+  cache ??= build();
+  return cache.get(norm(championId)) ?? [];
 }
 function profileStates(p, key2) {
   return [...new Set(p.appliesStates.filter((a) => a.abilityKey === key2).map((a) => String(a.state)))];
@@ -29209,7 +27655,7 @@ function hasHardCcUlt(id) {
   hardCcUltCache.set(k, v);
   return v;
 }
-function ratingToLevel2(rating) {
+function ratingToLevel(rating) {
   switch (rating) {
     case "VERY_HIGH":
       return 4;
@@ -29323,7 +27769,7 @@ function buildHolisticProfile(squad, enemySquad = []) {
     else if (style === "MAGIC") magicMono++;
     if (isTank) {
       tanks++;
-    } else if (isMelee && !isPeelerChampion(p.championId) && !cap.utility.hasEnchanterSteroid && ratingToLevel2(prof?.latePower) + ratingToLevel2(prof?.earlyPower) >= 3) {
+    } else if (isMelee && !isPeelerChampion(p.championId) && !cap.utility.hasEnchanterSteroid && ratingToLevel(prof?.latePower) + ratingToLevel(prof?.earlyPower) >= 3) {
       bruisers++;
     }
     const hasEngage = Boolean(
@@ -29342,16 +27788,16 @@ function buildHolisticProfile(squad, enemySquad = []) {
       !isMelee && tfRange >= 500 && (cap.offensive.isAutoAttackReliant || cap.offensive.isOnHitHypercarry) || cap.offensive.hasPercentMaxHp || cap.offensive.hasTrueDamage
     );
     if (isSustained) sustainedDps++;
-    else if (!isTank && !cap.utility.hasEnchanterSteroid && (cap.offensive.hasDelayedExecute || ratingToLevel2(prof?.allIn) >= 3 || style === "MAGIC")) {
+    else if (!isTank && !cap.utility.hasEnchanterSteroid && (cap.offensive.hasDelayedExecute || ratingToLevel(prof?.allIn) >= 3 || style === "MAGIC")) {
       burstOnly++;
     }
-    if (!isMelee && (tfRange >= 575 || ratingToLevel2(prof?.poke) >= 3)) pokeThreats++;
+    if (!isMelee && (tfRange >= 575 || ratingToLevel(prof?.poke) >= 3)) pokeThreats++;
     if (!isMelee && !isTank && !isPeelerChampion(p.championId) && !cap.utility.hasEnchanterSteroid) squishyCarries++;
     if (cap.crowdControl.hasHook || cap.crowdControl.hasPointAndClickCC || cap.crowdControl.hasSuppression || cap.offensive.hasMajorProjectileUlt) pickTools++;
     if (cap.utility.createsTerrain || cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding || isTank) pitControllers++;
-    if (ratingToLevel2(prof?.earlyPower) >= 3) earlyStrong++;
-    if (ratingToLevel2(prof?.latePower) >= 3) lateStrong++;
-    if (ratingToLevel2(prof?.waveclear) >= 3) waveclearStrong++;
+    if (ratingToLevel(prof?.earlyPower) >= 3) earlyStrong++;
+    if (ratingToLevel(prof?.latePower) >= 3) lateStrong++;
+    if (ratingToLevel(prof?.waveclear) >= 3) waveclearStrong++;
   }
   const fragileCarries = squad.filter(
     (p) => !isMeleeTfOf(p.championId, p.cap) && !p.cap.utility.inflatedResistancesTank && !isPeelerChampion(p.championId)
@@ -29573,6 +28019,1874 @@ function analyzeHolisticInteraction(allySquad, enemySquad) {
   return result;
 }
 
+// src/utils/contextualLaneProfile.ts
+var ORDER = ["NONE", "LOW", "MEDIUM", "HIGH", "VERY_HIGH"];
+var lvl = (r) => Math.max(0, ORDER.indexOf(r ?? "NONE"));
+var bump = (r, d) => ORDER[Math.max(1, Math.min(4, lvl(r) + d))] ?? r;
+var adj = (r, d) => r === "NONE" || d === 0 ? r : bump(r, d);
+var cache2 = /* @__PURE__ */ new Map();
+function getContextualLaneProfile(id, role, phase = "EARLY") {
+  const base = getChampionLaneProfile(id);
+  const r = role ?? proRoles(id, 0.3)?.[0]?.role;
+  const k = `${id.toLowerCase()}|${r ?? "-"}|${phase}`;
+  const hit = cache2.get(k);
+  if (hit) return hit;
+  const out = { ...base };
+  const notes = [];
+  const ph = r ? proLanePhase(id, r) : null;
+  if (ph) {
+    const lead = ph.gd10 >= 120 ? 1 : ph.gd10 <= -120 ? -1 : 0;
+    const csLead = ph.csd10 >= 3 ? 1 : ph.csd10 <= -3 ? -1 : 0;
+    if (lead) {
+      out.earlyPressure = adj(out.earlyPressure, lead);
+      out.earlyPower = adj(out.earlyPower, lead);
+      notes.push(`oro@10 ${ph.gd10 >= 0 ? "+" : ""}${Math.round(ph.gd10)} (pro)`);
+    }
+    if (csLead) out.lanePriority = adj(out.lanePriority, csLead);
+    if (ph.longEdge !== null && Math.abs(ph.longEdge) >= 0.08) {
+      out.scaling = adj(out.scaling, ph.longEdge > 0 ? 1 : -1);
+      notes.push(`escala ${ph.longEdge > 0 ? "mejor" : "peor"} en partidas largas (pro)`);
+    }
+  }
+  if (phase === "MID") {
+    const spike = lvl(base.midPower) - lvl(base.earlyPower);
+    const d = spike >= 1 ? 1 : spike <= -1 ? -1 : 0;
+    if (d !== 0) {
+      out.waveclear = adj(out.waveclear, d);
+      out.earlyPressure = adj(out.earlyPressure, d);
+      out.poke = adj(out.poke, d);
+      out.laneSustain = adj(out.laneSustain, d);
+      notes.push(d > 0 ? "herramientas de l\xEDnea crecen con \xEDtems/niveles" : "herramientas de l\xEDnea pierden peso tras la fase de l\xEDneas");
+    }
+  }
+  if (notes.length) out.notes = `${base.notes ? base.notes + " \xB7 " : ""}Contexto (${phase === "MID" ? "fase media" : "l\xEDneas"}): ${notes.join("; ")}.`;
+  cache2.set(k, out);
+  return out;
+}
+
+// src/utils/laneValueEngine.ts
+var activePhase = "EARLY";
+var MID_PHASE_WEIGHT = 0.3;
+var verdictOf = (v) => v >= 62 ? "FAVORABLE" : v >= 54 ? "SLIGHTLY_FAVORABLE" : v <= 38 ? "UNFAVORABLE" : v <= 46 ? "SLIGHTLY_UNFAVORABLE" : "NEUTRAL";
+function blendPhases(run) {
+  const prev = activePhase;
+  try {
+    activePhase = "EARLY";
+    const early = run();
+    activePhase = "MID";
+    const mid = run();
+    if (Math.abs(mid.laneValue - early.laneValue) < 0.5) return early;
+    const blended = Math.round(((1 - MID_PHASE_WEIGHT) * early.laneValue + MID_PHASE_WEIGHT * mid.laneValue) * 100) / 100;
+    const dir = mid.laneValue > early.laneValue ? "mejora" : "empeora";
+    return {
+      ...early,
+      laneValue: blended,
+      laneVerdict: verdictOf(blended),
+      keyFactors: [...early.keyFactors, `Fase media: la l\xEDnea ${dir} tras \xEDtems core (${early.laneValue.toFixed(1)} \u2192 ${mid.laneValue.toFixed(1)})`]
+    };
+  } finally {
+    activePhase = prev;
+  }
+}
+function ratingToLevel2(rating) {
+  switch (rating) {
+    case "VERY_HIGH":
+      return 4;
+    case "HIGH":
+      return 3;
+    case "MEDIUM":
+      return 2;
+    case "LOW":
+      return 1;
+    case "NONE":
+    default:
+      return 0;
+  }
+}
+function rangeTierToLevel(tier) {
+  switch (tier) {
+    case "EXTREME":
+      return 4;
+    case "LONG":
+      return 3;
+    case "MEDIUM":
+      return 2;
+    case "SHORT":
+      return 1;
+    case "MELEE":
+    default:
+      return 0;
+  }
+}
+function hasReliableGapClose(cap, prof) {
+  if (!cap) return false;
+  return Boolean(
+    cap.mobility.hasBlinks || cap.mobility.hasDashes && cap.mobility.dashIntensity === "HIGH" || cap.crowdControl.hasHook || cap.isMelee && ratingToLevel2(prof.allIn) >= 3 && cap.mobility.hasDashes
+  );
+}
+function hasDisengagePeel(cap) {
+  if (!cap) return false;
+  return Boolean(
+    cap.crowdControl.hasDisengagePeel || cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding
+  );
+}
+function isPureEnchanterOrSupport(cap, prof) {
+  if (!cap) return false;
+  if (cap.utility.requiresAttachedHost) return true;
+  if (cap.mobility.requiresAllyTarget && !cap.mobility.hasBlinks) return true;
+  const hasAutonomousDPS = Boolean(
+    cap.offensive.isAutoAttackReliant || cap.offensive.hasPercentMaxHp || cap.offensive.hasTrueDamage || cap.offensive.isOnHitHypercarry
+  );
+  const hasWaveContestation = prof.waveclear === "MEDIUM" || prof.waveclear === "HIGH" || prof.waveclear === "VERY_HIGH";
+  const hasSoloBurst = prof.earlyPower === "HIGH" || prof.earlyPower === "VERY_HIGH";
+  if (hasAutonomousDPS || hasWaveContestation || hasSoloBurst) {
+    return false;
+  }
+  return Boolean(
+    cap.utility.hasEnchanterSteroid || cap.utility.inflatedResistancesTank || cap.crowdControl.hasHook || cap.crowdControl.hasKnockup && prof.resourceDependence !== "NONE" || cap.defensive.hasAllyRescue
+  );
+}
+function getDirectionalRangeShift(aProf, aCap, bProf, bCap) {
+  let shift = 0;
+  let adv;
+  let disadv;
+  const aRange = rangeTierToLevel(aProf.effectiveRange);
+  const bRange = rangeTierToLevel(bProf.effectiveRange);
+  if (aCap?.utility.requiresAttachedHost) {
+    return { shift: 0 };
+  }
+  if (bCap?.utility.requiresAttachedHost) {
+    shift += rangeTierToLevel(aProf.effectiveRange) * 3 + 8;
+    adv = `${aProf.championId} holds absolute spacing and positioning control against ${bProf.championId}'s lack of an attached host.`;
+    return { shift, advantage: adv };
+  }
+  if (aRange > 0 && bRange === 0) {
+    const rangeDelta = aRange;
+    const bHasGapClose = hasReliableGapClose(bCap, bProf);
+    const aHasPeel = hasDisengagePeel(aCap);
+    const bIsUntargetableOrBlinker = Boolean((bCap?.defensive.hasInvulnerability || bCap?.mobility.hasBlinks) && (ratingToLevel2(bProf.allIn) >= 3 || ratingToLevel2(bProf.earlyPower) >= 3));
+    if (bIsUntargetableOrBlinker && aCap?.utility.lowMobilitySquishy) {
+      shift -= 2.5;
+      disadv = `${bProf.championId}'s gap-close and untargetability bypasses ${aProf.championId}'s spacing, threatening lethal burst.`;
+    } else if (bHasGapClose && aHasPeel) {
+      shift += rangeDelta * 3 + 4.5;
+      const peelTool = aCap?.crowdControl.hasGrounding ? "su anclaje (grounding)" : aCap?.crowdControl.createsAntiDashZone ? "su zona anti-dash" : null;
+      adv = peelTool ? `${aProf.championId} corta el gap-close de ${bProf.championId} con ${peelTool}, que cancela la entrada antes de llegar a rango melee.` : `${aProf.championId} gana espaciado gen\xE9rico por rango frente al gap-close de ${bProf.championId} (sin herramienta espec\xEDfica de desenganche).`;
+    } else if (bHasGapClose && !aHasPeel) {
+      const bKillThreat = ratingToLevel2(bProf.allIn) >= 3 && ratingToLevel2(bProf.earlyPower) >= 2 && ratingToLevel2(bProf.earlyPower) >= ratingToLevel2(aProf.earlyPower);
+      if (bKillThreat) {
+        shift -= 5.5;
+        disadv = `${bProf.championId}'s engage reach envelopes ${aProf.championId}'s attack range, turning spacing into lethal all-in angles.`;
+      } else {
+        shift += rangeDelta * 1.5 + 1;
+        adv = `${aProf.championId} maintains range superiority and punishes ${bProf.championId}'s weak early engage reach.`;
+      }
+    } else {
+      const bHasRangedTools = bProf.effectiveRange !== "MELEE" || ratingToLevel2(bProf.poke) >= 3 || Boolean(bCap?.mobility.hasBlinks);
+      if (bHasRangedTools) {
+        shift += 3;
+        adv = `${aProf.championId} holds attack range priority against ${bProf.championId}'s ability-based spacing.`;
+      } else {
+        shift += rangeDelta * 3 + 5;
+        adv = `${aProf.championId} holds a massive spacing advantage against an immobile melee opponent, enabling one-sided trades on every CS.`;
+      }
+    }
+  } else if (aRange > 0 && bRange > 0 && aRange !== bRange) {
+    const rangeDelta = aRange - bRange;
+    shift += rangeDelta * 2;
+    adv = `${aProf.championId} holds an effective ability/attack range tier advantage over ${bProf.championId}.`;
+  } else if (aRange === bRange && aCap && bCap) {
+    const attackDelta = aCap.attackRange - bCap.attackRange;
+    if (!aCap.isMelee && !bCap.isMelee && Math.abs(attackDelta) >= 25) {
+      const rShift = attackDelta >= 100 ? 3 : attackDelta >= 50 ? 2 : 1;
+      shift += attackDelta > 0 ? rShift : -rShift;
+      if (attackDelta > 0) adv = `${aProf.championId} commands an attack range advantage (${aCap.attackRange} vs ${bCap.attackRange}), enabling tethered auto-attack harass.`;
+    } else if (aCap.isMelee && bCap.isMelee && Math.abs(attackDelta) >= 25) {
+      const bHasGapClose = (bCap.mobility.hasDashes || bCap.mobility.hasBlinks) && (bCap.crowdControl.hasPointAndClickCC || bCap.crowdControl.hasKnockup || bCap.offensive.isAutoAttackReliant);
+      if (!(attackDelta > 0 && bHasGapClose)) {
+        const mShift = attackDelta >= 75 ? 2 : attackDelta >= 50 ? 1.4 : 1;
+        shift += attackDelta > 0 ? mShift : -mShift;
+        if (attackDelta > 0) adv = `${aProf.championId} holds a melee reach advantage (${aCap.attackRange} vs ${bCap.attackRange}), permitting first-strike spacing in close trades.`;
+      }
+    }
+  }
+  return { shift, advantage: adv, disadvantage: disadv };
+}
+function getDirectionalPokeShift(aProf, aCap, bProf, bCap) {
+  let shift = 0;
+  let adv;
+  let disadv;
+  const aPoke = ratingToLevel2(aProf.poke);
+  const bSustain = ratingToLevel2(bProf.laneSustain) + (ratingToLevel2(bProf.laneNeutralization) >= 3 ? 1 : 0);
+  const aRange = rangeTierToLevel(aProf.effectiveRange);
+  const bRange = rangeTierToLevel(bProf.effectiveRange);
+  if (aCap?.utility.requiresAttachedHost) {
+    return { shift: 0 };
+  }
+  if (bCap?.utility.requiresAttachedHost) {
+    shift += 6;
+    adv = `${aProf.championId}'s poke lands uncontested against ${bProf.championId}'s vulnerable isolated position.`;
+    return { shift, advantage: adv };
+  }
+  const aIsSupport = isPureEnchanterOrSupport(aCap, aProf);
+  const bIsSupport = isPureEnchanterOrSupport(bCap, bProf);
+  const bIsUntargetableAssassin = Boolean(bCap?.defensive.hasInvulnerability && (ratingToLevel2(bProf.allIn) >= 3 || ratingToLevel2(bProf.earlyPower) >= 3));
+  const aCanPokeSafely = aPoke >= 3 && (aRange >= bRange || aRange >= 2) && !bIsUntargetableAssassin && !(aIsSupport && !bIsSupport);
+  const bHasAllInCounter = ratingToLevel2(bProf.allIn) >= 3 && (bCap?.mobility.hasDashes || bCap?.mobility.hasBlinks) && !hasDisengagePeel(aCap);
+  if (aCanPokeSafely) {
+    if (bSustain <= 1) {
+      if (bHasAllInCounter) {
+        shift += 3.5;
+        adv = `${aProf.championId} can consistently whittle down ${bProf.championId}, but must maintain spacing against all-in threats.`;
+      } else {
+        shift += 6;
+        adv = `${aProf.championId}'s poke reliably chunks ${bProf.championId}, who lacks innate sustain to absorb continuous damage.`;
+      }
+    } else if (bSustain >= 3) {
+      shift += bHasAllInCounter ? -1.5 : 2;
+      if (!bHasAllInCounter) {
+        adv = `${aProf.championId} consistently chips away at ${bProf.championId}'s high sustain, maintaining lane priority.`;
+      }
+    } else {
+      shift += bHasAllInCounter ? 1.5 : 3;
+      adv = `${aProf.championId}'s poke gradually wears down ${bProf.championId}'s health bar.`;
+    }
+  }
+  const aSustain = ratingToLevel2(aProf.laneSustain) + (ratingToLevel2(aProf.laneNeutralization) >= 3 ? 1 : 0);
+  const sustainDiff = aSustain - bSustain;
+  const bHasBurst = ratingToLevel2(bProf.earlyPower) >= 3 && ratingToLevel2(bProf.allIn) >= 3;
+  if (sustainDiff >= 2 && !bHasBurst) {
+    shift += 3;
+    adv = adv || `${aProf.championId}'s superior innate lane sustain allows them to naturally recover health between trade windows, winning the war of attrition against ${bProf.championId}.`;
+  }
+  return { shift, advantage: adv, disadvantage: disadv };
+}
+function getDirectionalAllInShift(aProf, aCap, bProf, bCap, isSoloLane = true) {
+  let shift = 0;
+  const advs = [];
+  const disadvs = [];
+  const aIsSupport = isPureEnchanterOrSupport(aCap, aProf);
+  const bIsSupport = isPureEnchanterOrSupport(bCap, bProf);
+  const bReliesOnProjectiles = bCap?.offensive.hasMajorProjectileUlt || bProf.effectiveRange !== "MELEE" && !bCap?.offensive.isAutoAttackReliant;
+  if (aCap?.defensive.hasProjectileWall && bReliesOnProjectiles) {
+    shift += 4.5;
+    advs.push(`${aProf.championId}'s projectile denial wall completely blocks ${bProf.championId}'s primary abilities and ranged damage.`);
+  }
+  const bHasDecisiveSpell = Boolean(bCap?.crowdControl.hasHook || bCap?.crowdControl.hasKnockup || bCap?.crowdControl.hasSuppression);
+  if (aCap?.defensive.hasSpellShield && bHasDecisiveSpell) {
+    shift += 3.5;
+    advs.push(`${aProf.championId}'s spell shield reliably absorbs ${bProf.championId}'s primary initiation or crowd control.`);
+  }
+  if (aCap?.defensive.hasBasicAttackImmunity && bCap?.offensive.isAutoAttackReliant) {
+    shift += 7;
+    advs.push(`${aProf.championId}'s basic attack immunity completely shuts down ${bProf.championId}'s auto-attack damage engine and on-hit trades.`);
+  }
+  if (aCap && bCap) {
+    if (!aCap.isMelee && bCap.isMelee && aCap.crowdControl.hasDisengagePeel && (bCap.mobility.hasDashes || bCap.mobility.hasLinearCharge) && !bCap.defensive.hasInvulnerability) {
+      shift += 4.5;
+      advs.push(`${aProf.championId}'s targeted disengage peel reliably cancels ${bProf.championId}'s melee dash initiation, denying all-in trades.`);
+    }
+  }
+  const aCanReachBWithPointAndClick = !(aCap?.isMelee && bCap && !bCap.isMelee && bCap.crowdControl.hasDisengagePeel);
+  if (aCap?.crowdControl.hasPointAndClickCC && bCap?.mobility.dashIntensity === "HIGH" && aCanReachBWithPointAndClick) {
+    shift += 3;
+    advs.push(`${aProf.championId}'s point-and-click crowd control reliably locks down ${bProf.championId}'s evasive mobility.`);
+  }
+  if (aCap?.crowdControl.hasSuppression && !bCap?.defensive.hasCCImmunity) {
+    shift += 3;
+    advs.push(`${aProf.championId}'s suppression crowd control immobilizes ${bProf.championId}, bypassing standard cleanse.`);
+  }
+  if (aCap?.defensive.hasInvulnerability) {
+    const isMageMatchup = bCap?.utility.lowMobilitySquishy && bProf.cooldownDependence === "HIGH";
+    const invulnShift = isMageMatchup ? 4.5 : 2.5;
+    shift += invulnShift;
+    advs.push(`${aProf.championId} commands temporary damage immunity / parry frames to absorb burst and dodge decisive abilities.`);
+  }
+  if (aCap?.defensive.hasPassiveShield && !bCap?.offensive.hasShieldBreak) {
+    shift += 2;
+    advs.push(`${aProf.championId}'s recurring passive shield absorbs trade damage and grants free effective health in short trades.`);
+  }
+  const bIsMobile = Boolean(bCap?.mobility.hasDashes || bCap?.mobility.hasBlinks);
+  if (aCap?.crowdControl.hasGrounding && bIsMobile) {
+    shift += 3.5;
+    advs.push(`${aProf.championId}'s grounding zone disables ${bProf.championId}'s dash and blink mobility.`);
+  }
+  const bIsMeleeCombatant = bCap?.isMelee && (ratingToLevel2(bProf.earlyPower) >= 2 || ratingToLevel2(bProf.allIn) >= 2 || bCap?.offensive.isAutoAttackReliant);
+  if (aCap?.crowdControl.hasHook) {
+    if (isSoloLane && bIsMeleeCombatant) {
+      shift -= 2.5;
+      disadvs.push(`${aProf.championId}'s hook pulls ${bProf.championId} directly into lethal melee trade range, severely disadvantaging ${aProf.championId} in 1v1 combat.`);
+    } else {
+      shift += 2;
+      advs.push(`${aProf.championId} possesses hook displacement to force aggressive trades.`);
+    }
+  }
+  const aHasHardCC = Boolean(aCap?.crowdControl.hasKnockup || aCap?.crowdControl.hasSilence || aCap?.crowdControl.hasSuppression || aCap?.crowdControl.hasHook || aCap?.crowdControl.hasPointAndClickCC);
+  if (bCap?.offensive.isChanneledUlt && aHasHardCC) {
+    const isPureDefensiveChannel = Boolean(bCap?.offensive.isDefensiveChannelUlt);
+    const ultShift = isPureDefensiveChannel ? 0.8 : 1.8;
+    shift += ultShift;
+    advs.push(`${aProf.championId} holds reliable crowd control to interrupt ${bProf.championId}'s post-6 channeled ultimate.`);
+  }
+  const aHpShred = Boolean((aCap?.offensive.hasPercentMaxHp || aCap?.offensive.hasTrueDamage) && (bProf.laneSustain === "HIGH" || bProf.laneSustain === "VERY_HIGH" || bCap?.utility.inflatedResistancesTank));
+  if (aHpShred) {
+    shift += 2.5;
+    advs.push(`${aProf.championId}'s percentage maximum health or true damage cuts through ${bProf.championId}'s defensive durability.`);
+  }
+  const aEffectivePower = isSoloLane && aIsSupport ? 1 : ratingToLevel2(aProf.earlyPower);
+  const bEffectivePower = isSoloLane && bIsSupport ? 1 : ratingToLevel2(bProf.earlyPower);
+  const powerDelta = aEffectivePower - bEffectivePower;
+  if (powerDelta > 0) {
+    shift += powerDelta * 1.8;
+    advs.push(`${aProf.championId} possesses stronger early stat-check dueling power in direct trades.`);
+  }
+  return { shift, advantage: advs.join(" "), disadvantage: disadvs.join(" ") };
+}
+function getDirectionalWaveShift(aProf, aCap, bProf, bCap) {
+  let shift = 0;
+  let adv;
+  let disadv;
+  const aWave = ratingToLevel2(aProf.waveclear);
+  const bWave = ratingToLevel2(bProf.waveclear);
+  const aRange = rangeTierToLevel(aProf.effectiveRange);
+  const bRange = rangeTierToLevel(bProf.effectiveRange);
+  const waveDelta = aWave - bWave;
+  if (waveDelta >= 2) {
+    const bHasHarass = (ratingToLevel2(bProf.poke) >= 2 || ratingToLevel2(bProf.earlyPower) >= 2) && bRange >= 2;
+    if (aRange === 0 && bRange > 0 && bHasHarass) {
+      shift += 2;
+      adv = `${aProf.championId} has waveclear tools, but must respect ${bProf.championId}'s ranged harass when stepping up to hit minion waves.`;
+    } else {
+      shift += 5.5;
+      adv = `${aProf.championId} maintains dominant waveclear and push priority, dictating lane tempo and river rotations.`;
+    }
+  } else if (waveDelta === 1) {
+    shift += 2;
+    adv = `${aProf.championId} holds a slight waveclear advantage, granting faster level spikes and minion push tempo.`;
+  }
+  const priorityDelta = ratingToLevel2(aProf.lanePriority) - ratingToLevel2(bProf.lanePriority);
+  if (priorityDelta >= 2) {
+    shift += 1.8;
+    adv = (adv ? adv + " " : "") + `${aProf.championId} establishes superior lane priority for early river and jungle skirmishes.`;
+  }
+  return { shift, advantage: adv, disadvantage: disadv };
+}
+function getDirectionalViabilityShift(aProf, aCap, bProf, bCap, isSoloLane = true) {
+  if (!isSoloLane) return { shift: 0 };
+  let shift = 0;
+  let adv;
+  let disadv;
+  const aIsSupport = isPureEnchanterOrSupport(aCap, aProf);
+  const bIsSupport = isPureEnchanterOrSupport(bCap, bProf);
+  if (aCap?.utility.requiresAttachedHost && !bCap?.utility.requiresAttachedHost) {
+    shift -= 14;
+    disadv = `${aProf.championId}'s kit fundamentally requires an attached host, leaving them completely dysfunctional in isolated solo lane combat.`;
+  } else if (!aCap?.utility.requiresAttachedHost && bCap?.utility.requiresAttachedHost) {
+    shift += 14;
+    adv = `${aProf.championId} completely exploits ${bProf.championId}'s host-dependency, controlling every wave and trade in solo isolation.`;
+  }
+  if (aIsSupport && !bIsSupport) {
+    const bHasSustainOrFarming = ratingToLevel2(bProf.laneSustain) >= 3 || ratingToLevel2(bProf.laneNeutralization) >= 3 || bCap?.offensive.isAutoAttackReliant;
+    if (bHasSustainOrFarming) {
+      shift -= 10.5;
+      disadv = `${aProf.championId} lacks autonomous solo combat damage and waveclear to contest ${bProf.championId}. ${bProf.championId} secures completely uncontested minion farming, freely sustaining through trades and dictating lane freezes.`;
+    } else {
+      shift -= 8.5;
+      disadv = `${aProf.championId} lacks autonomous solo combat agency and cannot contest minion waves against ${bProf.championId}'s combat profile.`;
+    }
+  } else if (!aIsSupport && bIsSupport) {
+    const aHasSustainOrFarming = ratingToLevel2(aProf.laneSustain) >= 3 || ratingToLevel2(aProf.laneNeutralization) >= 3 || aCap?.offensive.isAutoAttackReliant;
+    if (aHasSustainOrFarming) {
+      shift += 10.5;
+      adv = `${aProf.championId} secures completely uncontested minion farming and wave control against ${bProf.championId}'s non-combatant profile, sustaining freely through trades.`;
+    } else {
+      shift += 8.5;
+      adv = `${aProf.championId} dominates wave control and trades against ${bProf.championId}'s lack of solo combat agency.`;
+    }
+  }
+  if (aProf.waveclear === "NONE" && bProf.waveclear !== "NONE") {
+    shift -= 6;
+    disadv = (disadv ? disadv + " " : "") + `${bProf.championId} can permanently freeze minion waves against ${aProf.championId}'s lack of waveclear.`;
+  } else if (bProf.waveclear === "NONE" && aProf.waveclear !== "NONE") {
+    shift += 6;
+    adv = (adv ? adv + " " : "") + `${aProf.championId} can freeze waves at will, completely starving ${bProf.championId} of gold and minion experience.`;
+  }
+  return { shift, advantage: adv, disadvantage: disadv };
+}
+function evaluateRangeAndSpacing(allyProfile, allyCap, oppProfile, oppCap) {
+  const fwd = getDirectionalRangeShift(allyProfile, allyCap, oppProfile, oppCap);
+  const rev = getDirectionalRangeShift(oppProfile, oppCap, allyProfile, allyCap);
+  const impact = (fwd.shift - rev.shift) / 2;
+  if (Math.abs(impact) < 1) return null;
+  const favorsAlly = impact > 0;
+  return {
+    impact,
+    category: "Range & Spacing Control",
+    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
+    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage,
+    counterplay: favorsAlly ? fwd.counterplay : rev.counterplay
+  };
+}
+function evaluatePokeVsSustain(allyProfile, allyCap, oppProfile, oppCap) {
+  const fwd = getDirectionalPokeShift(allyProfile, allyCap, oppProfile, oppCap);
+  const rev = getDirectionalPokeShift(oppProfile, oppCap, allyProfile, allyCap);
+  const impact = (fwd.shift - rev.shift) / 2;
+  if (Math.abs(impact) < 1) return null;
+  const favorsAlly = impact > 0;
+  return {
+    impact,
+    category: "Poke vs Sustain Dynamic",
+    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
+    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage,
+    counterplay: favorsAlly ? fwd.counterplay : rev.counterplay
+  };
+}
+function evaluateAllInAndDefensiveTools(allyProfile, allyCap, oppProfile, oppCap, isSoloLane = true) {
+  const fwd = getDirectionalAllInShift(allyProfile, allyCap, oppProfile, oppCap, isSoloLane);
+  const rev = getDirectionalAllInShift(oppProfile, oppCap, allyProfile, allyCap, isSoloLane);
+  const impact = (fwd.shift - rev.shift) / 2;
+  if (Math.abs(impact) < 1) return null;
+  const favorsAlly = impact > 0;
+  return {
+    impact,
+    category: "All-In & Kit Counterplay",
+    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
+    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage,
+    counterplay: favorsAlly ? fwd.counterplay : rev.counterplay
+  };
+}
+function evaluateWaveAndPriority(allyProfile, allyCap, oppProfile, oppCap) {
+  const fwd = getDirectionalWaveShift(allyProfile, allyCap, oppProfile, oppCap);
+  const rev = getDirectionalWaveShift(oppProfile, oppCap, allyProfile, allyCap);
+  const impact = (fwd.shift - rev.shift) / 2;
+  if (Math.abs(impact) < 1) return null;
+  const favorsAlly = impact > 0;
+  return {
+    impact,
+    category: "Wave Control & Resource Management",
+    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
+    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage
+  };
+}
+function evaluateContextualSoloViability(allyParticipant, allyProfile, allyCap, oppParticipant, oppProfile, oppCap) {
+  const isSoloRole = allyParticipant.role === "TOP" || allyParticipant.role === "MID";
+  if (!isSoloRole) return null;
+  const fwd = getDirectionalViabilityShift(allyProfile, allyCap, oppProfile, oppCap, true);
+  const rev = getDirectionalViabilityShift(oppProfile, oppCap, allyProfile, allyCap, true);
+  const impact = (fwd.shift - rev.shift) / 2;
+  if (Math.abs(impact) < 1) return null;
+  const favorsAlly = impact > 0;
+  return {
+    impact,
+    category: "Solo Lane Viability & Kit Isolation",
+    advantage: favorsAlly ? fwd.advantage : rev.disadvantage,
+    disadvantage: !favorsAlly ? fwd.disadvantage : rev.advantage
+  };
+}
+function calculateLaneVolatility(allyProfile, oppProfile, allyCap, oppCap) {
+  const allyAllIn = ratingToLevel2(allyProfile.allIn);
+  const oppAllIn = ratingToLevel2(oppProfile.allIn);
+  const allyBurst = ratingToLevel2(allyProfile.earlyPower);
+  const oppBurst = ratingToLevel2(oppProfile.earlyPower);
+  const combinedThreat = allyAllIn + oppAllIn + Math.max(allyBurst, oppBurst);
+  const combinedSustain = ratingToLevel2(allyProfile.laneSustain) + ratingToLevel2(oppProfile.laneSustain) + ratingToLevel2(allyProfile.laneNeutralization) + ratingToLevel2(oppProfile.laneNeutralization);
+  if (combinedThreat >= 9 && combinedSustain <= 4) {
+    return "HIGH";
+  }
+  if (combinedSustain >= 8 && combinedThreat <= 6) {
+    return "LOW";
+  }
+  return "MEDIUM";
+}
+function symmetricRound(val) {
+  return val >= 0 ? Math.round(val) : -Math.round(-val);
+}
+function mapShiftToLaneValue(totalShift, saturationThreshold = 36) {
+  if (totalShift === 0) return 50;
+  const u = Math.max(-1, Math.min(1, totalShift / saturationThreshold));
+  const g = 1.5 * u - 0.5 * Math.pow(u, 3);
+  const dampenedShift = g * 50;
+  const shift = symmetricRound(dampenedShift);
+  return Math.max(0, Math.min(100, 50 + shift));
+}
+var LANE_CENTER_K = (() => {
+  const e = typeof process !== "undefined" ? Number(process.env?.DM_LANE_CENTER_K) : NaN;
+  return Number.isFinite(e) ? e : 1;
+})();
+var meanCache = /* @__PURE__ */ new Map();
+function championLaneMean(id, role) {
+  const w = ladderRoleWeight(id, role);
+  if (w <= 0) return 50;
+  const key2 = `${role}|${id}`;
+  if (meanCache.has(key2)) return meanCache.get(key2);
+  meanCache.set(key2, null);
+  let s = 0, c = 0;
+  for (const o of ladderRoleField(role)) {
+    if (o === id) continue;
+    try {
+      s += blendPhases(() => evaluateSoloLaneValueAt({ championId: id, role }, { championId: o, role })).laneValue;
+      c++;
+    } catch {
+    }
+  }
+  const m = c >= 5 ? 50 + w * (s / c - 50) : null;
+  meanCache.set(key2, m);
+  return m;
+}
+function centeredBase(ally, opponent, base) {
+  if (LANE_CENTER_K <= 0 || ally.role !== opponent.role || !["TOP", "JUNGLE", "MID"].includes(ally.role)) return base;
+  const ma = championLaneMean(ally.championId, ally.role), mb = championLaneMean(opponent.championId, opponent.role);
+  if (ma == null || mb == null) return base;
+  const v = Math.round(Math.max(0, Math.min(100, base.laneValue - LANE_CENTER_K * (ma - mb))) * 100) / 100;
+  return { ...base, laneValue: v, laneVerdict: verdictOf(v) };
+}
+function evaluateSoloLaneValue(ally, opponent) {
+  const base = centeredBase(ally, opponent, blendPhases(() => evaluateSoloLaneValueAt(ally, opponent)));
+  const adj2 = ladderMatchupAdjustment(ally.role, ally.championId, opponent.championId);
+  if (!adj2) return base;
+  const v = Math.round(Math.max(0, Math.min(100, base.laneValue + adj2.delta)) * 100) / 100;
+  return {
+    ...base,
+    laneValue: v,
+    laneVerdict: verdictOf(v),
+    keyFactors: [...base.keyFactors, `Ladder Master+: ${(adj2.winRate * 100).toFixed(0)}% de victorias en este cruce (${Math.round(adj2.games)} partidas) \u2192 ${adj2.delta > 0 ? "+" : ""}${adj2.delta.toFixed(1)}`]
+  };
+}
+function evaluateSoloLaneValueAt(ally, opponent) {
+  const allyProfile = getContextualLaneProfile(ally.championId, ally.role, activePhase);
+  const oppProfile = getContextualLaneProfile(opponent.championId, opponent.role, activePhase);
+  const allyCapRaw = getChampionCapabilities(ally.championId);
+  const oppCapRaw = getChampionCapabilities(opponent.championId);
+  if (!allyProfile || !oppProfile) {
+    return {
+      laneValue: 50,
+      laneVerdict: "NEUTRAL",
+      laneVolatility: "MEDIUM",
+      keyFactors: ["Insufficient profile data for exact lane interaction"],
+      advantages: [],
+      disadvantages: [],
+      counterplay: [],
+      matchupExplanation: `Matchup between ${ally.championId} and ${opponent.championId} is evaluated as neutral due to baseline profile defaults.`
+    };
+  }
+  const isAllySolo = ally.role === "TOP" || ally.role === "MID";
+  const isOppSolo = opponent.role === "TOP" || opponent.role === "MID";
+  const allyCap = allyCapRaw ? {
+    ...allyCapRaw,
+    attackRange: allyCapRaw.attackProfile?.earlyRange ?? allyCapRaw.attackRange,
+    isMelee: allyCapRaw.attackProfile ? allyCapRaw.attackProfile.isMeleeEarly : allyCapRaw.isMelee,
+    mobility: {
+      ...allyCapRaw.mobility,
+      hasDashes: isAllySolo && allyCapRaw.mobility.requiresAllyTarget && !allyCapRaw.mobility.hasBlinks ? false : allyCapRaw.mobility.hasDashes
+    }
+  } : null;
+  const oppCap = oppCapRaw ? {
+    ...oppCapRaw,
+    attackRange: oppCapRaw.attackProfile?.earlyRange ?? oppCapRaw.attackRange,
+    isMelee: oppCapRaw.attackProfile ? oppCapRaw.attackProfile.isMeleeEarly : oppCapRaw.isMelee,
+    mobility: {
+      ...oppCapRaw.mobility,
+      hasDashes: isOppSolo && oppCapRaw.mobility.requiresAllyTarget && !oppCapRaw.mobility.hasBlinks ? false : oppCapRaw.mobility.hasDashes
+    }
+  } : null;
+  let totalShift = 0;
+  const factors = [];
+  const rangeFactor = evaluateRangeAndSpacing(allyProfile, allyCap, oppProfile, oppCap);
+  if (rangeFactor) factors.push(rangeFactor);
+  const pokeFactor = evaluatePokeVsSustain(allyProfile, allyCap, oppProfile, oppCap);
+  if (pokeFactor) factors.push(pokeFactor);
+  const allInFactor = evaluateAllInAndDefensiveTools(allyProfile, allyCap, oppProfile, oppCap);
+  if (allInFactor) factors.push(allInFactor);
+  const waveFactor = evaluateWaveAndPriority(allyProfile, allyCap, oppProfile, oppCap);
+  if (waveFactor) factors.push(waveFactor);
+  const viabilityFactor = evaluateContextualSoloViability(ally, allyProfile, allyCap, opponent, oppProfile, oppCap);
+  if (viabilityFactor) factors.push(viabilityFactor);
+  for (const factor of factors) {
+    totalShift += factor.impact;
+  }
+  const finalLaneValue = mapShiftToLaneValue(totalShift, 36);
+  let verdict = "NEUTRAL";
+  if (finalLaneValue >= 62) verdict = "FAVORABLE";
+  else if (finalLaneValue >= 54) verdict = "SLIGHTLY_FAVORABLE";
+  else if (finalLaneValue <= 38) verdict = "UNFAVORABLE";
+  else if (finalLaneValue <= 46) verdict = "SLIGHTLY_UNFAVORABLE";
+  const volatility = calculateLaneVolatility(allyProfile, oppProfile, allyCap, oppCap);
+  const keyFactors = factors.length > 0 ? factors.map((f) => f.category) : ["Mutual Kit Parity & Tool Neutralization"];
+  const advantages = factors.map((f) => f.advantage).filter((x) => Boolean(x));
+  const disadvantages = factors.map((f) => f.disadvantage).filter((x) => Boolean(x));
+  const counterplay = factors.map((f) => f.counterplay).filter((x) => Boolean(x));
+  if (counterplay.length === 0) {
+    counterplay.push("Both champions possess symmetrical trade tools and wave tempo; maintain wave positioning and contest minion last-hits on cooldown windows.");
+  }
+  let matchupExplanation = "";
+  if (verdict === "FAVORABLE" || verdict === "SLIGHTLY_FAVORABLE") {
+    matchupExplanation = `${ally.championId} holds a tactical lane edge over ${opponent.championId} primarily through ${keyFactors.join(", ")}. ${advantages[0] || ""}`;
+  } else if (verdict === "UNFAVORABLE" || verdict === "SLIGHTLY_UNFAVORABLE") {
+    matchupExplanation = `${opponent.championId} presents a challenging lane matchup for ${ally.championId} due to ${keyFactors.join(", ")}. ${disadvantages[0] || ""}`;
+  } else {
+    matchupExplanation = `The lane interaction between ${ally.championId} and ${opponent.championId} is largely balanced or skill-dependent, with tools and trade windows neutralizing each other.`;
+  }
+  return {
+    laneValue: finalLaneValue,
+    laneVerdict: verdict,
+    laneVolatility: volatility,
+    keyFactors,
+    advantages,
+    disadvantages,
+    counterplay,
+    matchupExplanation
+  };
+}
+function isEngageThreatSupport(cap, prof) {
+  if (!cap) return false;
+  if (cap.crowdControl.hasHook) return true;
+  if (cap.crowdControl.hasDisengagePeel && !cap.offensive.hasAOEInitiation) return false;
+  if (cap.defensive.hasAllyRescue && !cap.offensive.hasAOEInitiation) return false;
+  const hasEngageTool = cap.crowdControl.hasKnockup && cap.mobility.dashIntensity === "HIGH" || cap.offensive.hasAOEInitiation || cap.crowdControl.hasPointAndClickCC && cap.isMelee && cap.mobility.dashIntensity === "HIGH";
+  const hasKillCommitment = ratingToLevel2(prof.allIn) >= 3 || ratingToLevel2(prof.earlyPressure) >= 3;
+  return Boolean(hasEngageTool && hasKillCommitment);
+}
+function isTrueRangedHarassSupport(cap, prof) {
+  if (!cap || cap.isMelee || cap.attackRange < 450) return false;
+  if (ratingToLevel2(prof.poke) >= 2) return true;
+  if (prof.effectiveRange === "LONG" || prof.effectiveRange === "EXTREME") return true;
+  if (ratingToLevel2(prof.earlyPressure) >= 3 && cap.attackRange >= 525) return true;
+  return false;
+}
+function evaluateDuoTargetVulnerability(cap, prof) {
+  if (!cap) return 0.7;
+  if (cap.isMelee && (cap.utility.inflatedResistancesTank || ratingToLevel2(prof.allIn) >= 3 || ratingToLevel2(prof.earlyPower) >= 3)) {
+    return 0.3;
+  }
+  if (cap.mobility.hasBlinks || cap.mobility.dashIntensity === "HIGH") {
+    return 0.45;
+  }
+  if (cap.mobility.hasDashes && !cap.utility.lowMobilitySquishy && cap.attackRange >= 500) {
+    return 0.6;
+  }
+  return 1;
+}
+function calculateContextualAdcFollowUp(cap, prof, initiatorCap) {
+  if (!cap) return { factor: 0.5, reason: "Standard baseline conversion" };
+  let score = 0;
+  const reasons = [];
+  const isHookInitiation = Boolean(initiatorCap?.crowdControl.hasHook);
+  if (isHookInitiation) {
+    if (cap.isMelee) {
+      score += 0.35;
+      reasons.push("Instant melee hook delivery access");
+    } else {
+      score += 0.25;
+      reasons.push("Hook delivery access");
+    }
+  } else if (cap.mobility.dashIntensity === "HIGH" || cap.mobility.hasBlinks) {
+    score += 0.25;
+    reasons.push("Gap-close burst dive");
+  } else if (cap.attackRange >= 600) {
+    score += 0.2;
+    reasons.push("Safe long-range reach");
+  } else if (!cap.isMelee) {
+    score += 0.1;
+    reasons.push("Standard ranged reach");
+  } else {
+    score += 0.05;
+  }
+  const earlyPowerLvl = ratingToLevel2(prof.earlyPower);
+  const allInLvl = ratingToLevel2(prof.allIn);
+  if (earlyPowerLvl >= 4 || allInLvl >= 4) {
+    score += 0.4;
+    reasons.push("Lethal duel burst");
+  } else if (earlyPowerLvl >= 3 || allInLvl >= 3) {
+    score += 0.25;
+    reasons.push("Strong trading burst");
+  } else if (earlyPowerLvl >= 2) {
+    score += 0.15;
+    reasons.push("Moderate trade output");
+  } else {
+    score += 0.05;
+    reasons.push("Negligible early trade output");
+  }
+  if (cap.offensive.isAutoAttackReliant) {
+    score += 0.15;
+    reasons.push("Reliable sustained DPS");
+  }
+  if (cap.crowdControl.hasKnockup || cap.crowdControl.hasSuppression || cap.crowdControl.hasWallStun || cap.crowdControl.hasHook || cap.crowdControl.hasPointAndClickCC || cap.crowdControl.hasDisengagePeel) {
+    score += 0.15;
+    reasons.push("CC chain lockdown");
+  }
+  if (earlyPowerLvl <= 1 && allInLvl <= 1 && !cap.offensive.isAutoAttackReliant) {
+    return { factor: 0.08, reason: "Negligible burst follow-up" };
+  }
+  const factor = Math.min(1, Math.max(0.15, score));
+  return { factor, reason: reasons.join(", ") };
+}
+function calculateSteroidSynergyFactor(cap, prof) {
+  if (!cap) return 0;
+  const pokeLevel = ratingToLevel2(prof.poke);
+  if (cap.offensive.isOnHitHypercarry) {
+    return 1;
+  }
+  if (cap.offensive.isAutoAttackReliant) {
+    if (!cap.mobility.hasBlinks && pokeLevel <= 3) {
+      return 0.9;
+    }
+    if (cap.mobility.hasBlinks && pokeLevel >= 4) {
+      return 0.55;
+    }
+    if (cap.mobility.hasDashes || cap.attackRange <= 525) {
+      return 0.85;
+    }
+    if (cap.attackRange >= 600) {
+      return 0.75;
+    }
+    return 0.7;
+  }
+  if (cap.mobility.dashIntensity === "HIGH") {
+    return 0.4;
+  }
+  return 0;
+}
+function calculateDuoLaneVolatility(allyAdcProf, allySuppProf, oppAdcProf, oppSuppProf) {
+  const allyKillPotential = (ratingToLevel2(allyAdcProf.allIn) + ratingToLevel2(allySuppProf.allIn)) / 2;
+  const oppKillPotential = (ratingToLevel2(oppAdcProf.allIn) + ratingToLevel2(oppSuppProf.allIn)) / 2;
+  const allyBurst = ratingToLevel2(allyAdcProf.earlyPower);
+  const oppBurst = ratingToLevel2(oppAdcProf.earlyPower);
+  const combinedKill = allyKillPotential + oppKillPotential + Math.max(allyBurst, oppBurst);
+  const combinedSustain = ratingToLevel2(allyAdcProf.laneSustain) + ratingToLevel2(allySuppProf.laneSustain) + ratingToLevel2(oppAdcProf.laneSustain) + ratingToLevel2(oppSuppProf.laneSustain);
+  if (combinedKill >= 7 && combinedSustain <= 4) {
+    return "HIGH";
+  }
+  if (combinedSustain >= 7 && combinedKill <= 4) {
+    return "LOW";
+  }
+  return "MEDIUM";
+}
+var BotLaneInteractionLedger = class {
+  constructor() {
+    this.entries = [];
+    this.registeredCategories = /* @__PURE__ */ new Set();
+  }
+  recordInteraction(entry) {
+    this.entries.push(entry);
+    this.registeredCategories.add(entry.category);
+  }
+  hasCategory(category) {
+    return this.registeredCategories.has(category);
+  }
+  getEntries() {
+    return this.entries;
+  }
+  calculateTotalShift() {
+    return this.entries.reduce((sum, e) => sum + e.netShift, 0);
+  }
+};
+function evaluateDuoLaneValue(allyAdc, allySupp, oppAdc, oppSupp) {
+  const base = blendPhases(() => evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp));
+  const x = ladderBotDuo(allyAdc.championId, allySupp.championId), y = ladderBotDuo(oppAdc.championId, oppSupp.championId);
+  if (!x || !y) return base;
+  const delta = Math.max(-3, Math.min(3, (x.edge - y.edge) * 100 * 0.6));
+  if (Math.abs(delta) < 0.25) return base;
+  const v = Math.round(Math.max(0, Math.min(100, base.laneValue + delta)) * 100) / 100;
+  return {
+    ...base,
+    laneValue: v,
+    laneVerdict: verdictOf(v),
+    keyFactors: [...base.keyFactors, `Ladder Master+: d\xFAo propio ${(x.winRate * 100).toFixed(0)}% vs rival ${(y.winRate * 100).toFixed(0)}% de victorias \u2192 ${delta > 0 ? "+" : ""}${delta.toFixed(1)}`]
+  };
+}
+function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
+  const allyAdcProf = getContextualLaneProfile(allyAdc.championId, allyAdc.role, activePhase);
+  const allySuppProf = getContextualLaneProfile(allySupp.championId, allySupp.role, activePhase);
+  const oppAdcProf = getContextualLaneProfile(oppAdc.championId, oppAdc.role, activePhase);
+  const oppSuppProf = getContextualLaneProfile(oppSupp.championId, oppSupp.role, activePhase);
+  const allyAdcCap = getChampionCapabilities(allyAdc.championId);
+  const allySuppCap = getChampionCapabilities(allySupp.championId);
+  const oppAdcCap = getChampionCapabilities(oppAdc.championId);
+  const oppSuppCap = getChampionCapabilities(oppSupp.championId);
+  if (!allyAdcProf || !allySuppProf || !oppAdcProf || !oppSuppProf) {
+    return evaluateSoloLaneValue(allyAdc, oppAdc);
+  }
+  const ledger = new BotLaneInteractionLedger();
+  const allyAdcRange = allyAdcCap?.attackRange ?? 550;
+  const oppAdcRange = oppAdcCap?.attackRange ?? 550;
+  const allySuppRange = allySuppCap?.attackRange ?? (allySuppCap?.isMelee ? 150 : 500);
+  const oppSuppRange = oppSuppCap?.attackRange ?? (oppSuppCap?.isMelee ? 150 : 500);
+  const allySuppIsHarass = isTrueRangedHarassSupport(allySuppCap, allySuppProf);
+  const oppSuppIsHarass = isTrueRangedHarassSupport(oppSuppCap, oppSuppProf);
+  const allySuppIsEngage = isEngageThreatSupport(allySuppCap, allySuppProf);
+  const oppSuppIsEngage = isEngageThreatSupport(oppSuppCap, oppSuppProf);
+  const allyHasPeel = Boolean(
+    allySuppCap?.crowdControl.hasDisengagePeel || allySuppCap?.crowdControl.createsAntiDashZone || allySuppCap?.defensive.hasProjectileWall || allyAdcCap?.crowdControl.hasDisengagePeel || allySuppCap?.isMelee && allySuppCap?.crowdControl.hasPointAndClickCC
+  );
+  const oppHasPeel = Boolean(
+    oppSuppCap?.crowdControl.hasDisengagePeel || oppSuppCap?.crowdControl.createsAntiDashZone || oppSuppCap?.defensive.hasProjectileWall || oppAdcCap?.crowdControl.hasDisengagePeel || oppSuppCap?.isMelee && oppSuppCap?.crowdControl.hasPointAndClickCC
+  );
+  const allyTrueSustain = Math.max(ratingToLevel2(allyAdcProf.laneSustain), ratingToLevel2(allySuppProf.laneSustain));
+  const oppTrueSustain = Math.max(ratingToLevel2(oppAdcProf.laneSustain), ratingToLevel2(oppSuppProf.laneSustain));
+  const allyHasSpellShield = Boolean(allySuppCap?.defensive.hasSpellShield || allyAdcCap?.defensive.hasSpellShield);
+  const oppHasSpellShield = Boolean(oppSuppCap?.defensive.hasSpellShield || oppAdcCap?.defensive.hasSpellShield);
+  const allyHasPointAndClickPeel = Boolean(allySuppCap?.crowdControl.hasPointAndClickCC);
+  const oppHasPointAndClickPeel = Boolean(oppSuppCap?.crowdControl.hasPointAndClickCC);
+  const isAllyAdcCounterHazard = Boolean(
+    allyAdcCap?.isMelee && (ratingToLevel2(allyAdcProf.allIn) >= 3 || ratingToLevel2(allyAdcProf.earlyPower) >= 3 || allyAdcCap?.utility.inflatedResistancesTank)
+  );
+  const isOppAdcCounterHazard = Boolean(
+    oppAdcCap?.isMelee && (ratingToLevel2(oppAdcProf.allIn) >= 3 || ratingToLevel2(oppAdcProf.earlyPower) >= 3 || oppAdcCap?.utility.inflatedResistancesTank)
+  );
+  const allyAdcVuln = evaluateDuoTargetVulnerability(allyAdcCap, allyAdcProf);
+  const oppAdcVuln = evaluateDuoTargetVulnerability(oppAdcCap, oppAdcProf);
+  const allySuppVuln = evaluateDuoTargetVulnerability(allySuppCap, allySuppProf);
+  const oppSuppVuln = evaluateDuoTargetVulnerability(oppSuppCap, oppSuppProf);
+  const allyTargetVuln = Math.max(allyAdcVuln, allySuppVuln);
+  const oppTargetVuln = Math.max(oppAdcVuln, oppSuppVuln);
+  const allyFollowUp = calculateContextualAdcFollowUp(allyAdcCap, allyAdcProf, allySuppCap);
+  const oppFollowUp = calculateContextualAdcFollowUp(oppAdcCap, oppAdcProf, oppSuppCap);
+  const allyAdcIsRanged = Boolean(!allyAdcCap?.isMelee && allyAdcRange >= 450);
+  const oppAdcIsRanged = Boolean(!oppAdcCap?.isMelee && oppAdcRange >= 450);
+  const allySuppIsRanged = Boolean(!allySuppCap?.isMelee && allySuppRange >= 450);
+  const oppSuppIsRanged = Boolean(!oppSuppCap?.isMelee && oppSuppRange >= 450);
+  const allyDoubleMelee = Boolean(allyAdcCap?.isMelee && (allySuppCap?.isMelee || allySuppRange <= 250));
+  const oppDoubleMelee = Boolean(oppAdcCap?.isMelee && (oppSuppCap?.isMelee || oppSuppRange <= 250));
+  const allyDoubleRanged = allyAdcIsRanged && allySuppIsRanged;
+  const oppDoubleRanged = oppAdcIsRanged && oppSuppIsRanged;
+  const allyHasHarassReach = allyAdcIsRanged && (ratingToLevel2(allyAdcProf.poke) >= 2 || allyAdcCap?.offensive.isAutoAttackReliant || ratingToLevel2(allyAdcProf.earlyPower) >= 2) || allySuppIsHarass;
+  const oppHasHarassReach = oppAdcIsRanged && (ratingToLevel2(oppAdcProf.poke) >= 2 || oppAdcCap?.offensive.isAutoAttackReliant || ratingToLevel2(oppAdcProf.earlyPower) >= 2) || oppSuppIsHarass;
+  let rawSpacingShift = 0;
+  if (allyDoubleRanged && oppDoubleMelee && allyHasHarassReach) {
+    if (oppSuppIsEngage) {
+      if (allyHasPeel || Boolean(allyAdcCap?.mobility.hasBlinks)) {
+        rawSpacingShift += 6.5;
+      } else {
+        rawSpacingShift += 2.5;
+      }
+    } else {
+      rawSpacingShift += 12;
+    }
+  } else if (oppDoubleRanged && allyDoubleMelee && oppHasHarassReach) {
+    if (allySuppIsEngage) {
+      if (oppHasPeel || Boolean(oppAdcCap?.mobility.hasBlinks)) {
+        rawSpacingShift -= 6.5;
+      } else {
+        rawSpacingShift -= 2.5;
+      }
+    } else {
+      rawSpacingShift -= 12;
+    }
+  } else {
+    const rawRangeDiff = allyAdcRange - oppAdcRange;
+    let allySpacingSafety = 1;
+    let oppSpacingSafety = 1;
+    if (oppSuppIsEngage && !allyHasPeel && !allyAdcCap?.mobility.hasDashes) {
+      allySpacingSafety = 0.35;
+    } else if (allySuppIsHarass && !oppSuppIsHarass) {
+      allySpacingSafety = 1.25;
+    }
+    if (allySuppIsEngage && !oppHasPeel && !oppAdcCap?.mobility.hasDashes) {
+      oppSpacingSafety = 0.35;
+    } else if (oppSuppIsHarass && !allySuppIsHarass) {
+      oppSpacingSafety = 1.25;
+    }
+    if (rawRangeDiff > 0 && allyHasHarassReach) {
+      if (rawRangeDiff >= 100) rawSpacingShift += 3.5 * allySpacingSafety;
+      else if (rawRangeDiff >= 50) rawSpacingShift += 1.5 * allySpacingSafety;
+    } else if (rawRangeDiff < 0 && oppHasHarassReach) {
+      if (rawRangeDiff <= -100) rawSpacingShift -= 3.5 * oppSpacingSafety;
+      else if (rawRangeDiff <= -50) rawSpacingShift -= 1.5 * oppSpacingSafety;
+    }
+    if (allyDoubleRanged && allyHasHarassReach && !oppSuppIsRanged) {
+      if (oppSuppIsEngage) {
+        if (oppFollowUp.factor <= 0.35) rawSpacingShift += 4.5;
+        else if (allyHasPeel || Boolean(allyAdcCap?.mobility.hasBlinks)) rawSpacingShift += 3.5;
+        else rawSpacingShift += 1;
+      } else {
+        rawSpacingShift += 4.5;
+      }
+    } else if (oppDoubleRanged && oppHasHarassReach && !allySuppIsRanged) {
+      if (allySuppIsEngage) {
+        if (allyFollowUp.factor <= 0.35) rawSpacingShift -= 4.5;
+        else if (oppHasPeel || Boolean(oppAdcCap?.mobility.hasBlinks)) rawSpacingShift -= 3.5;
+        else rawSpacingShift -= 1;
+      } else {
+        rawSpacingShift -= 4.5;
+      }
+    }
+    const allyDuoPoke = ratingToLevel2(allyAdcProf.poke) + ratingToLevel2(allySuppProf.poke);
+    const oppDuoPoke = ratingToLevel2(oppAdcProf.poke) + ratingToLevel2(oppSuppProf.poke);
+    const pokeDiff = allyDuoPoke - oppDuoPoke;
+    if (Math.abs(pokeDiff) >= 2) {
+      const bonusCap = Math.abs(rawSpacingShift) >= 3 ? 0.55 : 1;
+      const allyDoublePokeTempo = allyDoubleRanged && ratingToLevel2(allyAdcProf.poke) >= 3 && ratingToLevel2(allySuppProf.poke) >= 3 ? oppTrueSustain <= 1 ? 1.5 : 0.7 : 0;
+      const oppDoublePokeTempo = oppDoubleRanged && ratingToLevel2(oppAdcProf.poke) >= 3 && ratingToLevel2(oppSuppProf.poke) >= 3 ? allyTrueSustain <= 1 ? 1.5 : 0.7 : 0;
+      rawSpacingShift += pokeDiff * 1.15 * bonusCap + (allyDoublePokeTempo - oppDoublePokeTempo);
+    }
+  }
+  if (rawSpacingShift > 0 && oppTrueSustain >= 2) {
+    rawSpacingShift *= 0.65;
+  } else if (rawSpacingShift < 0 && allyTrueSustain >= 2) {
+    rawSpacingShift *= 0.65;
+  }
+  if (Math.abs(rawSpacingShift) >= 0.8) {
+    const favorsAlly = rawSpacingShift > 0;
+    ledger.recordInteraction({
+      category: "SPACING_ATTRITION",
+      interactionId: "SPACING_HARASS_ATTRITION",
+      sourceKit: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId}` : `${oppAdc.championId} + ${oppSupp.championId}`,
+      targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
+      causalEvent: favorsAlly ? `${allyAdc.championId} and ${allySupp.championId} establish superior attack reach and zone presence, creating favorable poke windows while controlling trading distance.` : `${oppAdc.championId} and ${oppSupp.championId} out-range and pressure the allied duo, creating asymmetric trade windows.`,
+      counterplay: favorsAlly ? `${oppAdc.championId} must concede contested minions and avoid taking unretaliated auto-attacks.` : `${allyAdc.championId} must preserve health and avoid walking up without wave cover.`,
+      netShift: rawSpacingShift,
+      keyFactor: favorsAlly ? "Ranged Spacing & Zone Harass" : "Opposing Ranged Zone Control",
+      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} dictate trading distance via superior reach.` : void 0,
+      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} command superior spacing and poke.` : void 0
+    });
+  }
+  if (allySuppIsEngage) {
+    const isHook = Boolean(allySuppCap?.crowdControl.hasHook);
+    const oppHasProjectileBlock = Boolean(oppSuppCap?.defensive.hasProjectileWall || oppAdcCap?.defensive.hasProjectileWall);
+    if (oppHasSpellShield) {
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "ALLY_ENGAGE_SPELL_SHIELDED",
+        sourceKit: oppSupp.championId,
+        targetKit: allySupp.championId,
+        causalEvent: `${oppSupp.championId}'s spell shield absorbs ${allySupp.championId}'s primary crowd control engage.`,
+        counterplay: `${allySupp.championId} must bait out the spell shield with secondary abilities before committing key initiations.`,
+        netShift: -5,
+        keyFactor: "Spell Shield Neutralization of Engage",
+        disadvantage: `${oppSupp.championId}'s defensive shield blocks ${allySupp.championId}'s initiation.`
+      });
+    } else if (isHook && oppHasProjectileBlock) {
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "ALLY_HOOK_WALL_BLOCKED",
+        sourceKit: oppSupp.championId,
+        targetKit: allySupp.championId,
+        causalEvent: `Enemy projectile barrier intercepts and destroys ${allySupp.championId}'s hook mid-flight.`,
+        counterplay: `${allySupp.championId} must wait out the projectile barrier or find orthogonal hook angles.`,
+        netShift: -4,
+        keyFactor: "Projectile Barrier Block",
+        disadvantage: `Enemy projectile barrier intercepts ${allySupp.championId}'s hook.`
+      });
+    } else if (!isHook && oppHasPointAndClickPeel && (allyAdcCap?.mobility.hasDashes || allyAdcCap?.isMelee)) {
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "ALLY_ENGAGE_POINT_CLICK_PEEL",
+        sourceKit: oppSupp.championId,
+        targetKit: allyAdc.championId,
+        causalEvent: `${oppSupp.championId}'s targeted crowd control halts ${allyAdc.championId}'s dive follow-up.`,
+        counterplay: `${allyAdc.championId} must wait for ${oppSupp.championId} to burn defensive crowd control before dashing in.`,
+        netShift: -3.5,
+        keyFactor: "Point-and-Click Peel Interruption",
+        disadvantage: `${oppSupp.championId}'s targeted crowd control interrupts ${allyAdc.championId}'s dive.`
+      });
+    } else if (!isHook && oppHasPeel) {
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "ALLY_ENGAGE_DISENGAGED",
+        sourceKit: oppSupp.championId,
+        targetKit: allySupp.championId,
+        causalEvent: `${oppSupp.championId}'s defensive peel tools reliably disrupt ${allySupp.championId}'s engage attempts.`,
+        counterplay: `${allySupp.championId} must look for engage angles when ${oppSupp.championId}'s peel abilities are on cooldown.`,
+        netShift: -2.5,
+        keyFactor: "Disengage Negation of All-In",
+        disadvantage: `${oppSupp.championId}'s peel tools reset ${allySupp.championId}'s initiation.`
+      });
+    } else if (isOppAdcCounterHazard && !isHook) {
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "ALLY_ENGAGE_INTO_JUGGERNAUT_HAZARD",
+        sourceKit: oppAdc.championId,
+        targetKit: allySupp.championId,
+        causalEvent: `Engaging onto ${oppAdc.championId} initiates close combat against a resilient melee combatant, favoring the opposing duo in extended trading.`,
+        counterplay: `${allySupp.championId} should avoid diving onto high-durability melee carries without significant health advantages.`,
+        netShift: -4,
+        keyFactor: "Counter-Engage Hazard",
+        disadvantage: `Diving ${oppAdc.championId} triggers dangerous close-quarters retaliatory trades.`
+      });
+    } else {
+      let engageLethality = isHook ? 13.5 : 11;
+      if (isHook && oppHasPeel) engageLethality *= 0.85;
+      const engageVal = engageLethality * allyFollowUp.factor * oppTargetVuln;
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "ALLY_ENGAGE_CONVERTED",
+        sourceKit: `${allySupp.championId} + ${allyAdc.championId}`,
+        targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
+        causalEvent: `${allySupp.championId}'s hard engage directly threatens vulnerable enemy targets, enabling ${allyAdc.championId}'s follow-up (${allyFollowUp.reason}) to create lethal burst threat.`,
+        counterplay: `${oppAdc.championId} and ${oppSupp.championId} must maintain strict wave positioning behind allied minions.`,
+        netShift: engageVal,
+        keyFactor: engageVal >= 4 ? "Lethal All-In Conversion" : void 0,
+        advantage: `${allySupp.championId}'s initiation provides lethal all-in kill threat paired with ${allyAdc.championId}'s follow-up.`
+      });
+    }
+  }
+  if (oppSuppIsEngage) {
+    const isHook = Boolean(oppSuppCap?.crowdControl.hasHook);
+    const allyHasProjectileBlock = Boolean(allySuppCap?.defensive.hasProjectileWall || allyAdcCap?.defensive.hasProjectileWall);
+    if (allyHasSpellShield) {
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "OPP_ENGAGE_SPELL_SHIELDED",
+        sourceKit: allySupp.championId,
+        targetKit: oppSupp.championId,
+        causalEvent: `${allySupp.championId}'s spell shield absorbs ${oppSupp.championId}'s crowd control engage.`,
+        counterplay: `${oppSupp.championId} must bait out ${allySupp.championId}'s spell shield before committing key initiations.`,
+        netShift: 5,
+        keyFactor: "Spell Shield Defense Against Engage",
+        advantage: `${allySupp.championId}'s spell shield reliably negates ${oppSupp.championId}'s engage.`
+      });
+    } else if (isHook && allyHasProjectileBlock) {
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "OPP_HOOK_WALL_BLOCKED",
+        sourceKit: allySupp.championId,
+        targetKit: oppSupp.championId,
+        causalEvent: `Allied projectile barrier intercepts and destroys ${oppSupp.championId}'s hook mid-flight.`,
+        counterplay: `${oppSupp.championId} must wait out the projectile barrier or find orthogonal hook angles.`,
+        netShift: 4,
+        keyFactor: "Projectile Barrier Defense",
+        advantage: `Allied projectile barrier intercepts ${oppSupp.championId}'s hook.`
+      });
+    } else if (!isHook && allyHasPointAndClickPeel && (oppAdcCap?.mobility.hasDashes || oppAdcCap?.isMelee)) {
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "OPP_ENGAGE_POINT_CLICK_PEEL",
+        sourceKit: allySupp.championId,
+        targetKit: oppAdc.championId,
+        causalEvent: `${allySupp.championId}'s targeted crowd control shuts down ${oppAdc.championId}'s dive follow-up.`,
+        counterplay: `${oppAdc.championId} must avoid diving into ${allySupp.championId}'s targeted crowd control.`,
+        netShift: 3.5,
+        keyFactor: "Point-and-Click Peel Defense",
+        advantage: `${allySupp.championId}'s targeted crowd control halts enemy dive follow-up.`
+      });
+    } else if (!isHook && allyHasPeel) {
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "OPP_ENGAGE_DISENGAGED",
+        sourceKit: allySupp.championId,
+        targetKit: oppSupp.championId,
+        causalEvent: `${allySupp.championId}'s defensive tools reliably nullify ${oppSupp.championId}'s engage attempts.`,
+        counterplay: `${oppSupp.championId} must wait for defensive cooldowns to expire.`,
+        netShift: 2.5,
+        keyFactor: "Effective Disengage Against Enemy Hooks/Dives",
+        advantage: `${allySupp.championId}'s defensive tools reliably interrupt enemy engage.`
+      });
+    } else if (isAllyAdcCounterHazard && !isHook) {
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "OPP_ENGAGE_INTO_JUGGERNAUT_HAZARD",
+        sourceKit: allyAdc.championId,
+        targetKit: oppSupp.championId,
+        causalEvent: `Enemy engage onto ${allyAdc.championId} initiates close combat against a resilient melee combatant, favoring the allied duo in extended trading.`,
+        counterplay: `${oppSupp.championId} should avoid diving onto high-durability melee carries without significant health advantages.`,
+        netShift: 4,
+        keyFactor: "Counter-Engage Hazard",
+        advantage: `Enemy diving ${allyAdc.championId} triggers dangerous close-quarters retaliatory trades.`
+      });
+    } else {
+      let engageLethality = isHook ? 13.5 : 11;
+      if (isHook && allyHasPeel) engageLethality *= 0.85;
+      const engageVal = engageLethality * oppFollowUp.factor * allyTargetVuln;
+      ledger.recordInteraction({
+        category: "ENGAGE_ALL_IN",
+        interactionId: "OPP_ENGAGE_CONVERTED",
+        sourceKit: `${oppSupp.championId} + ${oppAdc.championId}`,
+        targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
+        causalEvent: `${oppSupp.championId}'s hard engage directly threatens allied positioning, allowing ${oppAdc.championId}'s follow-up (${oppFollowUp.reason}) to create lethal burst threat.`,
+        counterplay: `${allyAdc.championId} must play defensively behind the minion wave and avoid face-checking unwarded bushes.`,
+        netShift: -engageVal,
+        keyFactor: engageVal >= 4 ? "Vulnerability to Enemy Kill Lane" : void 0,
+        disadvantage: `${oppSupp.championId}'s initiation threatens lethal burst paired with ${oppAdc.championId}'s follow-up.`
+      });
+    }
+  }
+  const allySuppEff = getAbilityEffectProfile(allySupp.championId);
+  const oppSuppEff = getAbilityEffectProfile(oppSupp.championId);
+  const allyOnHitMult = (allySuppEff?.onHitBuffProvider || allySuppEff?.grantsAttackSpeed) && allyAdcCap?.offensive.isAutoAttackReliant ? 1.22 : 1;
+  const oppOnHitMult = (oppSuppEff?.onHitBuffProvider || oppSuppEff?.grantsAttackSpeed) && oppAdcCap?.offensive.isAutoAttackReliant ? 1.22 : 1;
+  const allySteroidFactor = allySuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(allyAdcCap, allyAdcProf) * allyOnHitMult : 0;
+  const oppSteroidFactor = oppSuppCap?.utility.hasEnchanterSteroid ? calculateSteroidSynergyFactor(oppAdcCap, oppAdcProf) * oppOnHitMult : 0;
+  if (allySteroidFactor > 0 || oppSteroidFactor > 0) {
+    const steroidShift = 4.5 * (allySteroidFactor - oppSteroidFactor);
+    if (Math.abs(steroidShift) >= 0.5) {
+      const favorsAlly = steroidShift > 0;
+      ledger.recordInteraction({
+        category: "STEROID_AMPLIFICATION",
+        interactionId: "ENCHANTER_STEROID_COMBAT",
+        sourceKit: favorsAlly ? `${allySupp.championId} + ${allyAdc.championId}` : `${oppSupp.championId} + ${oppAdc.championId}`,
+        targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
+        causalEvent: favorsAlly ? `${allySupp.championId}'s enchanter enhancements amplify ${allyAdc.championId}'s basic attack trades and burst potential.` : `${oppSupp.championId}'s enchanter enhancements amplify ${oppAdc.championId}'s basic attack trading burst.`,
+        counterplay: favorsAlly ? `${oppAdc.championId} and ${oppSupp.championId} must disengage when ${allyAdc.championId} activates empowered attack buffs.` : `${allyAdc.championId} must avoid extended trades against steroid-empowered auto-attacks.`,
+        netShift: steroidShift,
+        keyFactor: favorsAlly ? "Empowered Attack Trade Synergy" : "Opposing Enchanter Trade Amplification",
+        advantage: favorsAlly ? `${allySupp.championId}'s steroid buffs amplify ${allyAdc.championId}'s damage.` : void 0,
+        disadvantage: !favorsAlly ? `${oppSupp.championId}'s steroid buffs amplify ${oppAdc.championId}'s damage.` : void 0
+      });
+    }
+  }
+  const rescueTurnaroundScore = (adcCap, adcProf, suppCap, suppProf) => {
+    const adcDelivers = Boolean(adcCap?.defensive.hasAllyRescue);
+    const suppRescues = Boolean(suppCap?.defensive.hasAllyRescue);
+    const adcAggressiveClose = !adcCap?.isMelee && (adcCap?.attackRange ?? 550) <= 550 && (ratingToLevel2(adcProf.allIn) >= 3 || ratingToLevel2(adcProf.earlyPower) >= 3);
+    const suppTurnaroundKit = Boolean(
+      suppCap?.utility.hasEnchanterSteroid && (ratingToLevel2(suppProf.poke) >= 2 || suppCap?.offensive.hasAOEInitiation || suppCap?.crowdControl.hasDisengagePeel || suppRescues)
+    );
+    if (adcDelivers && (suppTurnaroundKit || suppCap?.offensive.hasAOEInitiation || suppCap?.crowdControl.hasHook)) {
+      return 2.6;
+    }
+    if (suppRescues && adcAggressiveClose) {
+      return 2;
+    }
+    return 0;
+  };
+  const allyRescueSyn = rescueTurnaroundScore(allyAdcCap, allyAdcProf, allySuppCap, allySuppProf);
+  const oppRescueSyn = rescueTurnaroundScore(oppAdcCap, oppAdcProf, oppSuppCap, oppSuppProf);
+  const netRescueSyn = allyRescueSyn - oppRescueSyn;
+  if (Math.abs(netRescueSyn) >= 0.8) {
+    const favorsAlly = netRescueSyn > 0;
+    ledger.recordInteraction({
+      category: "STEROID_AMPLIFICATION",
+      interactionId: "RESCUE_TURNAROUND_BOT_DUO",
+      sourceKit: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId}` : `${oppAdc.championId} + ${oppSupp.championId}`,
+      targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
+      causalEvent: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} chain rescue/delivery mechanics with aggressive 2v2 turnaround trading.` : `${oppAdc.championId} + ${oppSupp.championId} chain rescue/delivery mechanics with aggressive 2v2 turnaround trading.`,
+      counterplay: "Bait rescue or delivery cooldowns before committing full 2v2 all-ins.",
+      netShift: netRescueSyn,
+      keyFactor: favorsAlly ? "Rescue-Delivery Turnaround Duo" : "Opposing Rescue-Delivery Duo",
+      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} enable aggressive all-in turnaround with safety net.` : void 0,
+      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} enable aggressive turnaround all-ins.` : void 0
+    });
+  }
+  const allyEarlyPower = ratingToLevel2(allyAdcProf.earlyPower) + ratingToLevel2(allySuppProf.earlyPower);
+  const oppEarlyPower = ratingToLevel2(oppAdcProf.earlyPower) + ratingToLevel2(oppSuppProf.earlyPower);
+  const earlyPowerDiff = allyEarlyPower - oppEarlyPower;
+  if (Math.abs(earlyPowerDiff) >= 2) {
+    const burstShift = earlyPowerDiff * 1.4;
+    const favorsAlly = burstShift > 0;
+    ledger.recordInteraction({
+      category: "EARLY_BURST_TEMPO",
+      interactionId: favorsAlly ? "ALLY_EARLY_BURST_ADVANTAGE" : "OPP_EARLY_BURST_ADVANTAGE",
+      sourceKit: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId}` : `${oppAdc.championId} + ${oppSupp.championId}`,
+      targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
+      causalEvent: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} command superior early trading power and burst damage, winning short trade exchanges in early wave states.` : `${oppAdc.championId} + ${oppSupp.championId} possess superior early trade burst, forcing defensive spacing.`,
+      counterplay: favorsAlly ? `${oppAdc.championId} and ${oppSupp.championId} must concede short trades and scale toward their mid-game power spikes.` : `${allyAdc.championId} must avoid trading health in early levels and farm conservatively.`,
+      netShift: burstShift,
+      keyFactor: favorsAlly ? "Early Trade Burst Dominance" : "Opposing Early Trade Burst",
+      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} win short trade exchanges via superior early burst.` : void 0,
+      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} command superior early trade burst.` : void 0
+    });
+  }
+  const allySustainTotal = ratingToLevel2(allySuppProf.laneSustain) + ratingToLevel2(allySuppProf.laneNeutralization) * 0.5 + ratingToLevel2(allyAdcProf.laneSustain) * 0.5;
+  const oppSustainTotal = ratingToLevel2(oppSuppProf.laneSustain) + ratingToLevel2(oppSuppProf.laneNeutralization) * 0.5 + ratingToLevel2(oppAdcProf.laneSustain) * 0.5;
+  const sustainDiff = allySustainTotal - oppSustainTotal;
+  if (Math.abs(sustainDiff) >= 1.5 && Math.abs(rawSpacingShift) < 4) {
+    const sustainShift = sustainDiff * 1.2;
+    const favorsAlly = sustainShift > 0;
+    ledger.recordInteraction({
+      category: "SUSTAIN_ATTRITION",
+      interactionId: favorsAlly ? "ALLY_SUSTAIN_ATTRITION_ADVANTAGE" : "OPP_SUSTAIN_ATTRITION_ADVANTAGE",
+      sourceKit: favorsAlly ? `${allySupp.championId}` : `${oppSupp.championId}`,
+      targetKit: favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId}` : `${allyAdc.championId} + ${allySupp.championId}`,
+      causalEvent: favorsAlly ? `${allySupp.championId}'s active sustain and neutralization absorb trade damage over time, winning the resource war of attrition.` : `${oppSupp.championId}'s active sustain recovers chip damage, outlasting allied resources.`,
+      counterplay: favorsAlly ? `${oppAdc.championId} must look for all-in commit windows rather than attrition trades.` : `${allyAdc.championId} must seek decisive all-in angles before being whittled down.`,
+      netShift: sustainShift,
+      keyFactor: favorsAlly ? "Sustain & Shield War of Attrition" : "Opposing Sustain Recovery",
+      advantage: favorsAlly ? `${allySupp.championId}'s sustain absorbs trade damage over time.` : void 0,
+      disadvantage: !favorsAlly ? `${oppSupp.championId}'s sustain outlasts allied health resources.` : void 0
+    });
+  }
+  if (allySuppCap?.offensive.hasShieldBreak && (oppSuppCap?.utility.hasEnchanterSteroid || oppSuppCap?.defensive.hasPassiveShield)) {
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "ALLY_SHIELD_BREAK",
+      sourceKit: allySupp.championId,
+      targetKit: oppSupp.championId,
+      causalEvent: `${allySupp.championId}'s shield-breaking mechanics shatter ${oppSupp.championId}'s defensive barriers during combat.`,
+      counterplay: `${oppSupp.championId} must withhold shields until after shield-breaking cooldowns are expended.`,
+      netShift: 3.5,
+      keyFactor: "Shield Shatter Counterplay",
+      advantage: `${allySupp.championId}'s shield-breaking tools dismantle enemy barriers.`
+    });
+  }
+  if (oppSuppCap?.offensive.hasShieldBreak && (allySuppCap?.utility.hasEnchanterSteroid || allySuppCap?.defensive.hasPassiveShield)) {
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "OPP_SHIELD_BREAK",
+      sourceKit: oppSupp.championId,
+      targetKit: allySupp.championId,
+      causalEvent: `${oppSupp.championId}'s shield-breaking tools dismantle allied shielding.`,
+      counterplay: `${allySupp.championId} must withhold shields until after shield-breaking cooldowns are expended.`,
+      netShift: -3.5,
+      keyFactor: "Opposing Shield Shatter",
+      disadvantage: `${oppSupp.championId}'s shield-breaking tools dismantle allied shielding.`
+    });
+  }
+  if (allySuppCap?.defensive.hasBasicAttackImmunity && oppAdcCap?.offensive.isAutoAttackReliant) {
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "ALLY_AA_IMMUNITY",
+      sourceKit: allySupp.championId,
+      targetKit: oppAdc.championId,
+      causalEvent: `${allySupp.championId}'s basic attack immunity zone negates ${oppAdc.championId}'s auto-attack damage.`,
+      counterplay: `${oppAdc.championId} must disengage and wait for basic attack immunity to dissipate.`,
+      netShift: 3,
+      keyFactor: "Basic Attack Negation Zone",
+      advantage: `${allySupp.championId}'s protection zone shuts down enemy auto-attacks.`
+    });
+  }
+  if (oppSuppCap?.defensive.hasBasicAttackImmunity && allyAdcCap?.offensive.isAutoAttackReliant) {
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "OPP_AA_IMMUNITY",
+      sourceKit: oppSupp.championId,
+      targetKit: allyAdc.championId,
+      causalEvent: `${oppSupp.championId}'s basic attack immunity zone shuts down ${allyAdc.championId}'s auto-attack trades.`,
+      counterplay: `${allyAdc.championId} must disengage and wait for basic attack immunity to dissipate.`,
+      netShift: -3,
+      keyFactor: "Opposing Basic Attack Negation",
+      disadvantage: `${oppSupp.championId}'s protection zone shuts down allied auto-attacks.`
+    });
+  }
+  if (allySuppCap?.defensive.hasProjectileWall && oppAdcCap?.offensive.hasMajorProjectileUlt) {
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "ALLY_WALL_NULLIFIES_ULT",
+      sourceKit: allySupp.championId,
+      targetKit: oppAdc.championId,
+      causalEvent: `${allySupp.championId}'s projectile barrier intercepts and eliminates ${oppAdc.championId}'s projectile ultimate.`,
+      counterplay: `${oppAdc.championId} must hold key ultimate abilities until the projectile barrier expires.`,
+      netShift: 3.5,
+      keyFactor: "Projectile Ultimate Interception",
+      advantage: `${allySupp.championId}'s projectile wall intercepts ${oppAdc.championId}'s ultimate.`
+    });
+  }
+  if (oppSuppCap?.defensive.hasProjectileWall && allyAdcCap?.offensive.hasMajorProjectileUlt) {
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "OPP_WALL_NULLIFIES_ULT",
+      sourceKit: oppSupp.championId,
+      targetKit: allyAdc.championId,
+      causalEvent: `${oppSupp.championId}'s projectile barrier intercepts and eliminates ${allyAdc.championId}'s projectile ultimate.`,
+      counterplay: `${allyAdc.championId} must hold key ultimate abilities until the projectile barrier expires.`,
+      netShift: -3.5,
+      keyFactor: "Opposing Projectile Ultimate Block",
+      disadvantage: `${oppSupp.championId}'s projectile barrier intercepts ${allyAdc.championId}'s ultimate.`
+    });
+  }
+  if (allySuppCap?.crowdControl.hasPointAndClickCC && oppAdcCap?.offensive.isAutoAttackReliant) {
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "ALLY_POINT_CLICK_DISARM",
+      sourceKit: allySupp.championId,
+      targetKit: oppAdc.championId,
+      causalEvent: `${allySupp.championId}'s targeted crowd control directly shuts down ${oppAdc.championId}'s basic attack trading windows.`,
+      counterplay: `${oppAdc.championId} must wait out ${allySupp.championId}'s targeted crowd control before stepping up to trade.`,
+      netShift: 2.5,
+      keyFactor: "Targeted Crowd Control Trade Disarm",
+      advantage: `${allySupp.championId}'s targeted crowd control neutralizes ${oppAdc.championId}'s basic attack trades.`
+    });
+  }
+  if (oppSuppCap?.crowdControl.hasPointAndClickCC && allyAdcCap?.offensive.isAutoAttackReliant) {
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "OPP_POINT_CLICK_DISARM",
+      sourceKit: oppSupp.championId,
+      targetKit: allyAdc.championId,
+      causalEvent: `${oppSupp.championId}'s targeted crowd control shuts down ${allyAdc.championId}'s auto-attack trading.`,
+      counterplay: `${allyAdc.championId} must respect ${oppSupp.championId}'s targeted crowd control.`,
+      netShift: -2.5,
+      keyFactor: "Opposing Targeted Crowd Control Disarm",
+      disadvantage: `${oppSupp.championId}'s targeted crowd control shuts down ${allyAdc.championId}'s auto-attack trades.`
+    });
+  }
+  const oppHasChanneledUlt = Boolean(oppAdcCap?.offensive.isChanneledUlt || oppSuppCap?.offensive.isChanneledUlt);
+  const allyHasChanneledUlt = Boolean(allyAdcCap?.offensive.isChanneledUlt || allySuppCap?.offensive.isChanneledUlt);
+  const allyHasHardCC = Boolean(
+    allySuppCap?.crowdControl.hasKnockup || allySuppCap?.crowdControl.hasSilence || allySuppCap?.crowdControl.hasSuppression || allySuppCap?.crowdControl.hasHook || allySuppCap?.crowdControl.hasPointAndClickCC || allyAdcCap?.crowdControl.hasKnockup || allyAdcCap?.crowdControl.hasDisengagePeel
+  );
+  const oppHasHardCC = Boolean(
+    oppSuppCap?.crowdControl.hasKnockup || oppSuppCap?.crowdControl.hasSilence || oppSuppCap?.crowdControl.hasSuppression || oppSuppCap?.crowdControl.hasHook || oppSuppCap?.crowdControl.hasPointAndClickCC || oppAdcCap?.crowdControl.hasKnockup || oppAdcCap?.crowdControl.hasDisengagePeel
+  );
+  if (oppHasChanneledUlt && allyHasHardCC && !ledger.getEntries().some((e) => e.interactionId === "ALLY_INTERRUPT_OPP_CHANNELED_ULT")) {
+    const isDefensiveOnly = Boolean(oppSuppCap?.offensive.isDefensiveChannelUlt && !oppAdcCap?.offensive.isChanneledUlt);
+    const ultShift = isDefensiveOnly ? 0.8 : 1.8;
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "ALLY_INTERRUPT_OPP_CHANNELED_ULT",
+      sourceKit: `${allyAdc.championId} + ${allySupp.championId}`,
+      targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
+      causalEvent: `Allied crowd control provides reliable post-6 windows to interrupt enemy channeled ultimates.`,
+      counterplay: `Enemy channeled ultimates must be held until allied crowd control cooldowns are exhausted.`,
+      netShift: ultShift,
+      keyFactor: "Channeled Ultimate Interruption",
+      advantage: `Allied crowd control reliably interrupts enemy channeled ultimates.`
+    });
+  }
+  if (allyHasChanneledUlt && oppHasHardCC && !ledger.getEntries().some((e) => e.interactionId === "OPP_INTERRUPT_ALLY_CHANNELED_ULT")) {
+    const isDefensiveOnly = Boolean(allySuppCap?.offensive.isDefensiveChannelUlt && !allyAdcCap?.offensive.isChanneledUlt);
+    const ultShift = isDefensiveOnly ? 0.8 : 1.8;
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "OPP_INTERRUPT_ALLY_CHANNELED_ULT",
+      sourceKit: `${oppAdc.championId} + ${oppSupp.championId}`,
+      targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
+      causalEvent: `Enemy crowd control provides post-6 opportunities to interrupt allied channeled ultimates.`,
+      counterplay: `Allied channeled abilities must be delayed until enemy crowd control is on cooldown.`,
+      netShift: -ultShift,
+      keyFactor: "Opposing Channeled Ultimate Interruption",
+      disadvantage: `Enemy crowd control reliably interrupts allied channeled ultimates.`
+    });
+  }
+  const spacingShift = ledger.getEntries().find((e) => e.category === "SPACING_ATTRITION")?.netShift ?? 0;
+  const allyWaveLvl = ratingToLevel2(allyAdcProf.waveclear) + ratingToLevel2(allySuppProf.waveclear) * 0.5;
+  const oppWaveLvl = ratingToLevel2(oppAdcProf.waveclear) + ratingToLevel2(oppSuppProf.waveclear) * 0.5;
+  const waveDiff = allyWaveLvl - oppWaveLvl;
+  if (Math.abs(spacingShift) < 5) {
+    if (waveDiff >= 1) {
+      if (oppSuppIsEngage && oppFollowUp.factor >= 0.6 && !allyHasPeel && !allyAdcCap?.mobility.hasDashes) {
+        ledger.recordInteraction({
+          category: "WAVE_TEMPO",
+          interactionId: "PUSH_EXPOSURE_TO_ENGAGE",
+          sourceKit: `${allyAdc.championId} + ${allySupp.championId}`,
+          targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
+          causalEvent: `${allyAdc.championId} + ${allySupp.championId} push waves quickly, but overextending without disengage exposes them to dangerous all-ins.`,
+          counterplay: `${allyAdc.championId} should avoid pushing past the lane midpoint without river vision.`,
+          netShift: 0.5
+        });
+      } else if (allySuppIsEngage && oppTargetVuln >= 0.8 && !oppHasPeel) {
+        ledger.recordInteraction({
+          category: "WAVE_TEMPO",
+          interactionId: "WAVE_FREEZE_DENIAL",
+          sourceKit: `${allyAdc.championId} + ${allySupp.championId}`,
+          targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
+          causalEvent: `Superior combined waveclear and lethal engage threat allows ${allyAdc.championId} + ${allySupp.championId} to freeze the lane, severely denying experience and minion access.`,
+          counterplay: `${oppAdc.championId} must concede lane priority and call for jungle assistance to break the minion freeze.`,
+          netShift: 4.5,
+          keyFactor: "Freeze Control & Experience Denial",
+          advantage: `Superior waveclear and engage threat allows ${allyAdc.championId} + ${allySupp.championId} to deny farm and freeze the lane.`
+        });
+      } else {
+        ledger.recordInteraction({
+          category: "WAVE_TEMPO",
+          interactionId: "WAVE_PUSH_CRASH_TEMPO",
+          sourceKit: `${allyAdc.championId} + ${allySupp.championId}`,
+          targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
+          causalEvent: `Superior combined waveclear allows ${allyAdc.championId} + ${allySupp.championId} to crash waves into turret, securing tempo and dragon lane priority.`,
+          counterplay: `${oppAdc.championId} must thin incoming minion waves before they crash to protect turret plates.`,
+          netShift: 2.5,
+          keyFactor: "Bot Lane Wave Control & Crash Pressure",
+          advantage: `Superior waveclear allows ${allyAdc.championId} + ${allySupp.championId} to control wave tempo.`
+        });
+      }
+    } else if (waveDiff <= -1) {
+      if (allySuppIsEngage && allyFollowUp.factor >= 0.6 && !oppHasPeel && !oppAdcCap?.mobility.hasDashes) {
+        ledger.recordInteraction({
+          category: "WAVE_TEMPO",
+          interactionId: "OPP_PUSH_EXPOSURE_TO_ENGAGE",
+          sourceKit: `${oppAdc.championId} + ${oppSupp.championId}`,
+          targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
+          causalEvent: `${oppAdc.championId} + ${oppSupp.championId} push waves faster, but overextending grants the allied duo engage angles.`,
+          counterplay: `${allySupp.championId} can freeze waves outside allied turret to set up engage opportunities.`,
+          netShift: -0.5
+        });
+      } else if (oppSuppIsEngage && allyTargetVuln >= 0.8 && !allyHasPeel) {
+        ledger.recordInteraction({
+          category: "WAVE_TEMPO",
+          interactionId: "OPP_WAVE_FREEZE_DENIAL",
+          sourceKit: `${oppAdc.championId} + ${oppSupp.championId}`,
+          targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
+          causalEvent: `Enemy waveclear paired with lethal engage threat enables ${oppAdc.championId} + ${oppSupp.championId} to freeze the lane, severely restricting allied experience access.`,
+          counterplay: `${allyAdc.championId} must stay patient and wait for wave resets or jungle assistance.`,
+          netShift: -4.5,
+          keyFactor: "Opposing Minion Freeze & Zone Denial",
+          disadvantage: `The opposing duo commands waveclear and kill threat to freeze the minion wave.`
+        });
+      } else {
+        ledger.recordInteraction({
+          category: "WAVE_TEMPO",
+          interactionId: "OPP_WAVE_PUSH_CRASH_TEMPO",
+          sourceKit: `${oppAdc.championId} + ${oppSupp.championId}`,
+          targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
+          causalEvent: `The opposing duo clears waves faster, pinning the allied lane under turret.`,
+          counterplay: `${allyAdc.championId} must last hit carefully under turret.`,
+          netShift: -2.5,
+          keyFactor: "Opposing Bot Lane Wave Shove",
+          disadvantage: `The opposing duo commands superior waveclear, pinning the allied lane under turret.`
+        });
+      }
+    }
+  }
+  if (allyAdcCap?.isMelee && ratingToLevel2(allyAdcProf.allIn) >= 4 && ratingToLevel2(oppAdcProf.earlyPower) <= 1 && ratingToLevel2(oppAdcProf.allIn) <= 1 && !oppAdcCap?.offensive.isAutoAttackReliant) {
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "ALLY_JUGGERNAUT_STAT_CHECK",
+      sourceKit: allyAdc.championId,
+      targetKit: oppAdc.championId,
+      causalEvent: `${allyAdc.championId}'s close-combat resilience and base combat statistics decisively overwhelm low-damage non-carries in direct trades.`,
+      counterplay: `${oppAdc.championId} and ${oppSupp.championId} must avoid entering close-quarters melee combat.`,
+      netShift: 4.5,
+      keyFactor: "Close-Quarters Combat Supremacy",
+      advantage: `${allyAdc.championId} decisively out-trades the enemy carry in direct combat.`
+    });
+  }
+  if (oppAdcCap?.isMelee && ratingToLevel2(oppAdcProf.allIn) >= 4 && ratingToLevel2(allyAdcProf.earlyPower) <= 1 && ratingToLevel2(allyAdcProf.allIn) <= 1 && !allyAdcCap?.offensive.isAutoAttackReliant) {
+    ledger.recordInteraction({
+      category: "MECHANICAL_NULLIFICATION",
+      interactionId: "OPP_JUGGERNAUT_STAT_CHECK",
+      sourceKit: oppAdc.championId,
+      targetKit: allyAdc.championId,
+      causalEvent: `${oppAdc.championId}'s close-combat resilience and base combat statistics decisively overwhelm low-damage non-carries in direct trades.`,
+      counterplay: `${allyAdc.championId} and ${allySupp.championId} must avoid entering close-quarters melee combat.`,
+      netShift: -4.5,
+      keyFactor: "Opposing Close-Quarters Combat Supremacy",
+      disadvantage: `${oppAdc.championId} decisively out-trades the allied carry in direct combat.`
+    });
+  }
+  const allyAdcHasEscape = Boolean(allyAdcCap?.mobility.hasBlinks || allyAdcCap?.mobility.hasDashes && !allyAdcCap?.mobility.requiresAllyTarget);
+  const oppAdcHasEscape = Boolean(oppAdcCap?.mobility.hasBlinks || oppAdcCap?.mobility.hasDashes && !oppAdcCap?.mobility.requiresAllyTarget);
+  const allyCanCrashDive = (allySuppIsEngage || ratingToLevel2(allyAdcProf.allIn) >= 3) && allyFollowUp.factor >= 0.6 && (waveDiff >= 1 || spacingShift >= 4 || rawSpacingShift >= 4) && oppAdcVuln >= 0.8 && !oppHasPeel && !oppAdcHasEscape && !oppAdcCap?.defensive.hasInvulnerability;
+  const oppCanCrashDive = (oppSuppIsEngage || ratingToLevel2(oppAdcProf.allIn) >= 3) && oppFollowUp.factor >= 0.6 && (waveDiff <= -1 || spacingShift <= -4 || rawSpacingShift <= -4) && allyAdcVuln >= 0.8 && !allyHasPeel && !allyAdcHasEscape && !allyAdcCap?.defensive.hasInvulnerability;
+  if (allyCanCrashDive && !oppCanCrashDive) {
+    ledger.recordInteraction({
+      category: "WAVE_TEMPO",
+      interactionId: "ALLY_BOT_DIVE_CRASH",
+      sourceKit: `${allyAdc.championId} + ${allySupp.championId}`,
+      targetKit: `${oppAdc.championId} + ${oppSupp.championId}`,
+      causalEvent: `Crashing stacked waves under enemy turret allows ${allyAdc.championId} + ${allySupp.championId} to execute lethal, repeatable dives against an immobile, peel-less backline.`,
+      counterplay: `${oppAdc.championId} must concede turret plates and retreat when massive waves crash.`,
+      netShift: 4.5,
+      keyFactor: "Turret Dive Crash Threat",
+      advantage: `${allyAdc.championId} + ${allySupp.championId} can execute lethal tower dives on wave crashes.`
+    });
+  } else if (oppCanCrashDive && !allyCanCrashDive) {
+    ledger.recordInteraction({
+      category: "WAVE_TEMPO",
+      interactionId: "OPP_BOT_DIVE_CRASH",
+      sourceKit: `${oppAdc.championId} + ${oppSupp.championId}`,
+      targetKit: `${allyAdc.championId} + ${allySupp.championId}`,
+      causalEvent: `Crashing stacked waves under allied turret allows ${oppAdc.championId} + ${oppSupp.championId} to execute lethal dives against an immobile allied backline.`,
+      counterplay: `${allyAdc.championId} must back off and concede the turret plate when large waves crash.`,
+      netShift: -4.5,
+      keyFactor: "Opposing Turret Dive Crash Threat",
+      disadvantage: `${oppAdc.championId} + ${oppSupp.championId} command dive lethal pressure on crashed waves.`
+    });
+  }
+  const allyAdcUnviable = Boolean(
+    allyAdcCap?.utility.requiresAttachedHost || allyAdcProf.waveclear === "NONE" && !allyAdcCap?.offensive.isAutoAttackReliant && ratingToLevel2(allyAdcProf.earlyPower) <= 1 && ratingToLevel2(allyAdcProf.allIn) <= 1
+  );
+  const oppAdcUnviable = Boolean(
+    oppAdcCap?.utility.requiresAttachedHost || oppAdcProf.waveclear === "NONE" && !oppAdcCap?.offensive.isAutoAttackReliant && ratingToLevel2(oppAdcProf.earlyPower) <= 1 && ratingToLevel2(oppAdcProf.allIn) <= 1
+  );
+  const oppHasBotCombatThreat = oppSuppIsEngage || ratingToLevel2(oppAdcProf.earlyPower) >= 2 || ratingToLevel2(oppAdcProf.allIn) >= 2;
+  const allyHasBotCombatThreat = allySuppIsEngage || ratingToLevel2(allyAdcProf.earlyPower) >= 2 || ratingToLevel2(allyAdcProf.allIn) >= 2;
+  if (allyAdcUnviable && !oppAdcUnviable && oppHasBotCombatThreat) {
+    ledger.recordInteraction({
+      category: "ROLE_VIABILITY",
+      interactionId: "ALLY_ADC_ROLE_INVIABILITY",
+      sourceKit: oppAdc.championId,
+      targetKit: allyAdc.championId,
+      causalEvent: `${allyAdc.championId} lacks carry DPS, basic auto-attack trades, and waveclear tools, collapsing under standard 2v2 bot lane pressure.`,
+      counterplay: `${allyAdc.championId} requires extensive jungle babysitting to survive bot lane.`,
+      netShift: -6,
+      keyFactor: "ADC Role Viability Deficit",
+      disadvantage: `${allyAdc.championId} cannot contest farm or lane presence in the carry position.`
+    });
+  } else if (oppAdcUnviable && !allyAdcUnviable && allyHasBotCombatThreat) {
+    ledger.recordInteraction({
+      category: "ROLE_VIABILITY",
+      interactionId: "OPP_ADC_ROLE_INVIABILITY",
+      sourceKit: allyAdc.championId,
+      targetKit: oppAdc.championId,
+      causalEvent: `${oppAdc.championId} lacks carry DPS and waveclear, conceding complete bot lane dominance to the allied duo.`,
+      counterplay: `${oppAdc.championId} must avoid 2v2 combat commitments entirely.`,
+      netShift: 6,
+      keyFactor: "Opposing ADC Role Deficit",
+      advantage: `${allyAdc.championId} exploits ${oppAdc.championId}'s complete lack of carry damage and wave tools.`
+    });
+  }
+  const totalShift = ledger.calculateTotalShift();
+  const finalLaneValue = mapShiftToLaneValue(totalShift, 36);
+  let verdict = "NEUTRAL";
+  if (finalLaneValue >= 62) verdict = "FAVORABLE";
+  else if (finalLaneValue >= 54) verdict = "SLIGHTLY_FAVORABLE";
+  else if (finalLaneValue <= 38) verdict = "UNFAVORABLE";
+  else if (finalLaneValue <= 46) verdict = "SLIGHTLY_UNFAVORABLE";
+  const volatility = calculateDuoLaneVolatility(allyAdcProf, allySuppProf, oppAdcProf, oppSuppProf);
+  const keyFactors = [];
+  const advantages = [];
+  const disadvantages = [];
+  const counterplay = [];
+  for (const entry of ledger.getEntries()) {
+    if (entry.keyFactor && !keyFactors.includes(entry.keyFactor)) {
+      keyFactors.push(entry.keyFactor);
+    }
+    if (entry.advantage && !advantages.includes(entry.advantage)) {
+      advantages.push(entry.advantage);
+    }
+    if (entry.disadvantage && !disadvantages.includes(entry.disadvantage)) {
+      disadvantages.push(entry.disadvantage);
+    }
+    if (entry.counterplay && !counterplay.includes(entry.counterplay)) {
+      counterplay.push(entry.counterplay);
+    }
+  }
+  if (keyFactors.length === 0) {
+    keyFactors.push("Mutual Duo Neutralization & Tool Symmetry");
+    counterplay.push("Both duos share balanced trading reach and wave push tools; lane priority is decided by brush control and cooldown tracking.");
+  }
+  let matchupExplanation = "";
+  if (verdict === "FAVORABLE" || verdict === "SLIGHTLY_FAVORABLE") {
+    matchupExplanation = `The allied bot duo (${allyAdc.championId} + ${allySupp.championId}) holds a tactical edge over (${oppAdc.championId} + ${oppSupp.championId}) driven by ${keyFactors.join(", ") || "spacing and trade advantages"}.`;
+  } else if (verdict === "UNFAVORABLE" || verdict === "SLIGHTLY_UNFAVORABLE") {
+    matchupExplanation = `The opposing bot duo (${oppAdc.championId} + ${oppSupp.championId}) holds a tactical edge in lane against (${allyAdc.championId} + ${allySupp.championId}) via ${keyFactors.join(", ") || "spacing and kill threat"}.`;
+  } else {
+    matchupExplanation = `The bot lane 2v2 between (${allyAdc.championId} + ${allySupp.championId}) and (${oppAdc.championId} + ${oppSupp.championId}) is a closely contested matchup determined by execution.`;
+  }
+  return {
+    laneValue: finalLaneValue,
+    laneVerdict: verdict,
+    laneVolatility: volatility,
+    keyFactors,
+    advantages,
+    disadvantages,
+    counterplay,
+    matchupExplanation
+  };
+}
+function calculateLaneValue(input) {
+  if (input.ally.role === "ADC" && input.allySupport && input.opponentSupport) {
+    return evaluateDuoLaneValue(
+      input.ally,
+      input.allySupport,
+      input.opponent,
+      input.opponentSupport
+    );
+  }
+  if (input.ally.role === "SUPPORT" && input.allyAdc && input.opponentAdc) {
+    return evaluateDuoLaneValue(
+      input.allyAdc,
+      input.ally,
+      input.opponentAdc,
+      input.opponent
+    );
+  }
+  return evaluateSoloLaneValue(input.ally, input.opponent);
+}
+
+// src/utils/compositionTemporal.ts
+function computeCurveWindow(squad) {
+  if (squad.length === 0) return { early: 50, mid: 50, late: 50, window: "UNRESOLVED" };
+  const avg = (xs) => Math.round(xs.reduce((a, b) => a + b, 0) / xs.length * 25);
+  const early = avg(squad.map((a) => ratingToLevel3(a.prof?.earlyPower)));
+  const mid = avg(squad.map((a) => ratingToLevel3(a.prof?.midPower)));
+  const late = avg(squad.map((a) => Math.max(ratingToLevel3(a.prof?.latePower), ratingToLevel3(a.prof?.scaling))));
+  let window2 = "BALANCED";
+  if (squad.length <= 1) window2 = "UNRESOLVED";
+  else if (early >= late + 12 && early >= mid + 4) window2 = "EARLY";
+  else if (late >= early + 12 && late >= mid) window2 = "LATE";
+  else if (mid >= early + 8 && mid >= late + 6) window2 = "MID";
+  return { early, mid, late, window: window2 };
+}
+function evaluateTemporalComparison(allyInput, enemyInput) {
+  const allySquad = allyInput.length > 0 && "cap" in allyInput[0] ? allyInput : evaluateParticipants(allyInput);
+  const enemySquad = enemyInput.length > 0 && "cap" in enemyInput[0] ? enemyInput : evaluateParticipants(enemyInput);
+  const allyCurve = computeCurveWindow(allySquad);
+  const enemyCurve = computeCurveWindow(enemySquad);
+  const waveclearHighCount = allySquad.filter((a) => ratingToLevel3(a.prof?.waveclear) >= 3).length;
+  const disengageOrZone = allySquad.some(
+    (a) => a.cap.crowdControl.hasDisengagePeel || a.cap.crowdControl.createsAntiDashZone || a.cap.utility.createsTerrain
+  );
+  const siegeOrTowerDps = allySquad.some(
+    (a) => !a.cap.isMelee && a.cap.attackRange >= 550 && (a.cap.offensive.isAutoAttackReliant || ratingToLevel3(a.prof?.poke) >= 3) || a.prof?.sideLanePressure === "VERY_HIGH"
+  );
+  const hardDiveEngage = allySquad.filter(
+    (a) => a.cap.offensive.hasAOEInitiation && (a.cap.mobility.hasDashes || a.cap.mobility.hasLinearCharge || a.cap.mobility.hasBlinks)
+  ).length;
+  const pickCollapseEngage = allySquad.some(
+    (a) => a.cap.crowdControl.hasHook || a.cap.isMelee && a.cap.offensive.hasAOEInitiation
+  );
+  const closingCapability = siegeOrTowerDps && (hardDiveEngage >= 1 || pickCollapseEngage) || hardDiveEngage >= 2 ? "HIGH" : siegeOrTowerDps || hardDiveEngage >= 1 ? "MODERATE" : "LOW";
+  const stallingResilience = waveclearHighCount >= 2 && (disengageOrZone || allySquad.some((a) => a.cap.utility.inflatedResistancesTank)) ? "HIGH" : waveclearHighCount >= 1 || disengageOrZone ? "MODERATE" : "LOW";
+  const enemyWaveclearHigh = enemySquad.filter((b) => ratingToLevel3(b.prof?.waveclear) >= 3).length;
+  const enemyStallStrong = enemyWaveclearHigh >= 2 && enemySquad.some((b) => b.cap.crowdControl.hasDisengagePeel || b.cap.utility.inflatedResistancesTank || b.cap.utility.createsTerrain);
+  const highCdCount = allySquad.filter((a) => a.prof?.cooldownDependence === "HIGH" || a.prof?.cooldownDependence === "VERY_HIGH").length;
+  const highManaCount = allySquad.filter((a) => a.prof?.resourceDependence === "HIGH" || a.prof?.resourceDependence === "VERY_HIGH").length;
+  const throwRisk = allySquad.length >= 3 && allyCurve.early >= 62 && closingCapability === "LOW" && (enemyCurve.late >= allyCurve.late + 10 || enemyStallStrong) ? "HIGH" : allyCurve.window === "EARLY" && highCdCount >= 2 && enemyCurve.late >= allyCurve.late + 10 ? "MODERATE" : "LOW";
+  const spikeDependencies = [];
+  if (highCdCount >= 2) spikeDependencies.push(`Alta dependencia de definitivas (${highCdCount} piezas)`);
+  if (highManaCount >= 2) spikeDependencies.push(`Demanda elevada de man\xE1 en peleas prolongadas (${highManaCount} piezas)`);
+  if (allySquad.some((a) => ratingToLevel3(a.prof?.scaling) >= 4)) spikeDependencies.push("Picos cr\xEDticos tras 2\u20133 objetos");
+  const events = [];
+  if (allySquad.length >= 3) {
+    if (allyCurve.early >= allyCurve.late + 10 && closingCapability === "LOW" && (enemyStallStrong || enemyCurve.late >= allyCurve.late + 10)) {
+      events.push({
+        id: `TEMPORAL_NO_CLOSING_VS_STALL_${allySquad.map((a) => a.championId).slice(0, 2).join("_")}`,
+        description: "Presi\xF3n temprana sin herramientas claras de asedio ni cierre frente a defensa de oleadas y mejor escalado rival (alto riesgo de perder la ventaja).",
+        shift: -2.5,
+        champions: allySquad.slice(0, 3).map((a) => a.championId)
+      });
+    } else if (allyCurve.late >= allyCurve.early + 10 && stallingResilience === "LOW" && enemySquad.length >= 2 && enemyCurve.early >= allyCurve.early + 12) {
+      events.push({
+        id: `TEMPORAL_FRAGILE_SCALING_NO_STALL_${allySquad.map((a) => a.championId).slice(0, 2).join("_")}`,
+        description: "Escalado tard\xEDo con baja limpieza de oleadas y poco aguante frente a una curva temprana agresiva del rival.",
+        shift: -2,
+        champions: allySquad.slice(0, 3).map((a) => a.championId)
+      });
+    } else if (allySquad.filter((a) => ratingToLevel3(a.prof?.earlyPower) >= 3 && ratingToLevel3(a.prof?.latePower) <= 1).length >= 2 && allySquad.filter((a) => ratingToLevel3(a.prof?.earlyPower) <= 1 && ratingToLevel3(a.prof?.latePower) >= 4).length >= 2) {
+      events.push({
+        id: `TEMPORAL_ASYNCHRONY_${allySquad.map((a) => a.championId).slice(0, 2).join("_")}`,
+        description: "Asincron\xEDa temporal interna: combina piezas que deben acelerar temprano con escaladores que necesitan ceder prioridad inicial.",
+        shift: -2,
+        champions: allySquad.slice(0, 3).map((a) => a.championId)
+      });
+    } else if (allyCurve.early >= enemyCurve.early + 10 && closingCapability === "HIGH" && !enemyStallStrong && enemySquad.length >= 2) {
+      events.push({
+        id: `TEMPORAL_EARLY_CLOSING_EDGE_${allySquad.map((a) => a.championId).slice(0, 2).join("_")}`,
+        description: "Superioridad de tempo temprano respaldada por herramientas reales de asedio/iniciaci\xF3n para cerrar objetivos antes del escalado rival.",
+        shift: 2,
+        champions: allySquad.slice(0, 3).map((a) => a.championId)
+      });
+    } else if (allyCurve.late >= enemyCurve.late + 10 && stallingResilience === "HIGH" && enemySquad.length >= 2) {
+      events.push({
+        id: `TEMPORAL_STALL_SECURES_SCALING_${allySquad.map((a) => a.championId).slice(0, 2).join("_")}`,
+        description: "Techo de escalado superior protegido por limpieza segura de oleadas y contenci\xF3n defensiva para estabilizar desde atr\xE1s.",
+        shift: 2,
+        champions: allySquad.slice(0, 3).map((a) => a.championId)
+      });
+    }
+  }
+  let comparativeSummary = `Ventana propia ${allyCurve.window} (${allyCurve.early}/${allyCurve.mid}/${allyCurve.late}) vs rival ${enemyCurve.window} (${enemyCurve.early}/${enemyCurve.mid}/${enemyCurve.late}).`;
+  if (events[0]) comparativeSummary = events[0].description;
+  return {
+    allyCurve,
+    enemyCurve,
+    closingCapability,
+    stallingResilience,
+    throwRisk,
+    spikeDependencies,
+    comparativeSummary,
+    events
+  };
+}
+function deriveEffectiveLanePriority(p, enemyOpp, allySupport, enemySupport) {
+  const basePrio = ratingToLevel3(p.prof?.lanePriority);
+  const wave = ratingToLevel3(p.prof?.waveclear);
+  const manaPenalty = p.prof?.resourceDependence === "VERY_HIGH" ? 0.5 : p.prof?.resourceDependence === "HIGH" ? 0.25 : 0;
+  const cdPenalty = p.prof?.cooldownDependence === "VERY_HIGH" ? 0.35 : 0;
+  let derived = 0.55 * basePrio + 0.35 * wave + 0.1 * ratingToLevel3(p.prof?.earlyPower) - manaPenalty - cdPenalty;
+  if (enemyOpp && p.roleConfirmed && enemyOpp.roleConfirmed && p.role !== "JUNGLE" && p.role !== "UNKNOWN" && enemyOpp.role !== "UNKNOWN") {
+    const laneRes = calculateLaneValue({
+      ally: { championId: p.championId, role: p.role },
+      opponent: { championId: enemyOpp.championId, role: enemyOpp.role },
+      allySupport: p.role === "ADC" && allySupport?.roleConfirmed ? { championId: allySupport.championId, role: "SUPPORT" } : void 0,
+      opponentSupport: p.role === "ADC" && enemySupport?.roleConfirmed ? { championId: enemySupport.championId, role: "SUPPORT" } : void 0
+    }).laneValue;
+    derived += (laneRes - 50) / 15;
+  }
+  return Math.max(0, Math.min(4, derived));
+}
+function analyzeJungleLaneDependencies(allyInput, enemyInput) {
+  const allySquad = allyInput.length > 0 && "cap" in allyInput[0] ? allyInput : evaluateParticipants(allyInput);
+  const enemySquad = enemyInput.length > 0 && "cap" in enemyInput[0] ? enemyInput : evaluateParticipants(enemyInput);
+  const allySup = allySquad.find((a) => a.role === "SUPPORT");
+  const enemySup = enemySquad.find((e) => e.role === "SUPPORT");
+  const lanePriorities = {};
+  const strongPrioLanes = [];
+  for (const a of allySquad) {
+    if (a.role === "JUNGLE" || a.role === "UNKNOWN") continue;
+    const opp = enemySquad.find((e) => e.role === a.role && e.roleConfirmed);
+    const prio = deriveEffectiveLanePriority(a, opp, a.role === "ADC" ? allySup : void 0, a.role === "ADC" ? enemySup : void 0);
+    lanePriorities[a.role] = Math.round(prio * 100) / 100;
+    if (prio >= 2.65) strongPrioLanes.push(a.role);
+  }
+  const laners = allySquad.filter((a) => a.role !== "JUNGLE" && a.role !== "UNKNOWN");
+  const setupCCLanes = laners.filter(
+    (a) => a.cap.crowdControl.hasPointAndClickCC || a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasHook || a.cap.crowdControl.hasSuppression || a.cap.crowdControl.hasPerimeterStun || a.cap.crowdControl.hasWallStun
+  );
+  const fragileZeroPrioLanes = laners.filter((a) => (lanePriorities[a.role] ?? 2) <= 1.5 && !a.cap.utility.inflatedResistancesTank);
+  const jg = allySquad.find((a) => a.role === "JUNGLE");
+  const enemyJg = enemySquad.find((e) => e.role === "JUNGLE");
+  const hasReliableSetup = (p) => Boolean(
+    p.cap.crowdControl.hasPointAndClickCC || p.cap.crowdControl.hasKnockup || p.cap.crowdControl.hasHook || p.cap.crowdControl.hasSuppression || p.cap.crowdControl.hasPerimeterStun || p.cap.offensive.hasAOEInitiation
+  );
+  let junglerArchetype = "UNRESOLVED";
+  const isPassiveEnchanterJg = Boolean(
+    jg && jg.cap.utility.hasEnchanterSteroid && ratingToLevel3(jg.prof?.earlyPower) <= 1 && !jg.cap.offensive.isAutoAttackReliant
+  );
+  if (jg && !isPassiveEnchanterJg) {
+    const earlyLv = ratingToLevel3(jg.prof?.earlyPower);
+    const scalingLv = ratingToLevel3(jg.prof?.scaling);
+    const jgSetup = hasReliableSetup(jg);
+    if (!jgSetup && (jg.cap.damageProfile.primaryStyle === "MAGIC" || !jg.cap.isMelee || jg.prof?.scaling === "HIGH" || jg.prof?.scaling === "VERY_HIGH")) {
+      junglerArchetype = earlyLv >= 3 ? "NO_CC_CARRY_GANKER" : earlyLv <= 1 || scalingLv >= 4 && earlyLv <= 2 ? "FARM_SCALER" : "NO_CC_CARRY_GANKER";
+    } else if (earlyLv >= 3 && (ratingToLevel3(jg.prof?.roamPressure) >= 3 || jg.cap.mobility.dashIntensity === "HIGH")) {
+      junglerArchetype = "INVADE_SKIRMISHER";
+    } else if (earlyLv <= 1 || scalingLv >= 4 && earlyLv <= 2) {
+      junglerArchetype = "FARM_SCALER";
+    } else if (jgSetup) {
+      junglerArchetype = "CC_SETUP_ENABLER";
+    }
+  }
+  const enemyIsAggressiveInvader = Boolean(
+    enemyJg && ratingToLevel3(enemyJg.prof?.earlyPower) >= 3 && (ratingToLevel3(enemyJg.prof?.roamPressure) >= 3 || enemyJg.cap.mobility.dashIntensity === "HIGH" || enemyJg.cap.isMelee)
+  );
+  const enemyStrongPrioCount = enemySquad.filter((e) => {
+    if (e.role === "JUNGLE") return false;
+    const myOpp = allySquad.find((a) => a.role === e.role && a.roleConfirmed);
+    return deriveEffectiveLanePriority(e, myOpp) >= 2.65;
+  }).length;
+  const synergyNotes = [];
+  const frictionNotes = [];
+  const events = [];
+  const midPrio = lanePriorities["MID"] ?? 0;
+  const topPrio = lanePriorities["TOP"] ?? 0;
+  const adjacentEscortCount = (midPrio >= 2.65 ? 1 : 0) + (topPrio >= 2.65 ? 1 : 0) + ((lanePriorities["ADC"] ?? 0) >= 2.65 || (lanePriorities["SUPPORT"] ?? 0) >= 2.65 ? 1 : 0);
+  if (jg && laners.length >= 1) {
+    if (isPassiveEnchanterJg) {
+      if (strongPrioLanes.length >= 2 && enemySquad.some((e) => ratingToLevel3(e.prof?.latePower) >= 4)) {
+        const msg = `${jg.championId} cede presi\xF3n de invasi\xF3n temprana y permite que las l\xEDneas escaladoras rivales superen el early sin castigo pese a la prioridad de ${strongPrioLanes.join(" y ")}.`;
+        frictionNotes.push(msg);
+        events.push({
+          id: `JG_PASSIVE_SURRENDERS_PRIO_WINDOW_${jg.championId}`,
+          description: msg,
+          shift: -2.5,
+          champions: [jg.championId, laners[0].championId]
+        });
+      }
+    } else if (junglerArchetype === "NO_CC_CARRY_GANKER") {
+      if (setupCCLanes.length >= 2 && strongPrioLanes.length >= 1 || setupCCLanes.length >= 1 && strongPrioLanes.length >= 2 && midPrio >= 2.4) {
+        const msg = `${jg.championId} (jungla sin CC duro propio) encuentra preparaci\xF3n confiable en ${setupCCLanes.map((l) => l.championId).join(" y ")} con prioridad para forzar jugadas.`;
+        synergyNotes.push(msg);
+        events.push({
+          id: `JG_NO_CC_WITH_SETUP_${jg.championId}_${setupCCLanes[0].championId}`,
+          description: msg,
+          shift: 2,
+          champions: [jg.championId, setupCCLanes[0].championId]
+        });
+      } else if (laners.length >= 2 && setupCCLanes.length === 0) {
+        const msg = `${jg.championId} carece de CC duro propio para ganks y ninguna l\xEDnea confirmada (${laners.map((l) => l.championId).join(", ")}) aporta iniciaci\xF3n/CC confiable para habilitarlo.`;
+        frictionNotes.push(msg);
+        events.push({
+          id: `JG_NO_CC_NO_LANE_SETUP_${jg.championId}_${laners[0].championId}`,
+          description: msg,
+          shift: laners.length >= 3 ? -3 : -2,
+          champions: [jg.championId, ...laners.slice(0, 2).map((l) => l.championId)]
+        });
+      }
+    } else if (junglerArchetype === "INVADE_SKIRMISHER") {
+      if (strongPrioLanes.length >= 2 && midPrio >= 2.4) {
+        const msg = `${jg.championId} capitaliza prioridad real en MID y ${strongPrioLanes.filter((r) => r !== "MID").join(" / ") || "carril adyacente"} para invadir jungla y dominar cangrejos/objetivos.`;
+        synergyNotes.push(msg);
+        events.push({
+          id: `JG_INVADE_SUPPORTED_BY_PRIO_${jg.championId}_${strongPrioLanes.join("_")}`,
+          description: msg,
+          shift: 2.5,
+          champions: [jg.championId, ...laners.slice(0, 2).map((l) => l.championId)]
+        });
+      } else if (laners.length >= 2 && adjacentEscortCount === 0 && (fragileZeroPrioLanes.length >= 2 || enemyStrongPrioCount >= 2)) {
+        const msg = `${jg.championId} necesita pelear r\xEDo/invasiones temprano, pero MID y l\xEDneas adyacentes (${laners.map((l) => l.championId).join(", ")}) ceden empuje y rotaci\xF3n al rival.`;
+        frictionNotes.push(msg);
+        events.push({
+          id: `JG_INVADE_NO_LANE_PRIO_${jg.championId}_${laners[0].championId}`,
+          description: msg,
+          shift: -2.5,
+          champions: [jg.championId, ...laners.slice(0, 2).map((l) => l.championId)]
+        });
+      }
+    } else if (junglerArchetype === "FARM_SCALER") {
+      const topSideExposed = fragileZeroPrioLanes.length >= 2 && midPrio <= 1.6 && topPrio <= 1.6;
+      if (enemyIsAggressiveInvader && (strongPrioLanes.length === 0 || topSideExposed) && laners.length >= 2) {
+        const isGreedyTrio = fragileZeroPrioLanes.length >= 2;
+        const msg = isGreedyTrio ? `${jg.championId} y m\xFAltiples l\xEDneas pasivas (${fragileZeroPrioLanes.map((l) => l.championId).join(", ")}) ceden el mapa temprano frente a ${enemyJg?.championId || "la jungla rival"}.` : `${jg.championId} es vulnerable a invasiones tempranas de ${enemyJg?.championId || "la jungla rival"} sin prioridad en l\xEDneas para asistirlo.`;
+        frictionNotes.push(msg);
+        events.push({
+          id: `JG_SCALER_EXPOSED_NO_PRIO_${jg.championId}`,
+          description: msg,
+          shift: isGreedyTrio ? -3 : -2.5,
+          champions: [jg.championId, laners[0].championId]
+        });
+      } else if (!enemyJg && enemySquad.length < 5 && strongPrioLanes.length === 0 && fragileZeroPrioLanes.length >= 2 && laners.length >= 2) {
+        const msg = `Riesgo condicional: ${jg.championId} junto a l\xEDneas sin empuje (${fragileZeroPrioLanes.map((l) => l.championId).join(", ")}) quedar\xEDa expuesto si el jungla rival a\xFAn abierto elige invadir temprano.`;
+        frictionNotes.push(msg);
+        events.push({
+          id: `JG_GREEDY_TRIO_EXPOSED_EARLY_${jg.championId}`,
+          description: msg,
+          shift: -1.5,
+          champions: [jg.championId, fragileZeroPrioLanes[0].championId]
+        });
+      } else if (strongPrioLanes.length >= 2) {
+        const msg = `La prioridad de ${strongPrioLanes.join(" y ")} protege el ritmo de limpieza y escalado de ${jg.championId}.`;
+        synergyNotes.push(msg);
+        events.push({
+          id: `JG_SCALER_PROTECTED_BY_PRIO_${jg.championId}`,
+          description: msg,
+          shift: 1.5,
+          champions: [jg.championId, laners[0].championId]
+        });
+      }
+    } else if (junglerArchetype === "CC_SETUP_ENABLER") {
+      if (fragileZeroPrioLanes.length >= 1 && laners.length >= 2) {
+        const msg = `${jg.championId} aporta control confiable y cobertura de contragank para estabilizar la l\xEDnea vulnerable de ${fragileZeroPrioLanes[0].championId}.`;
+        synergyNotes.push(msg);
+        events.push({
+          id: `JG_ENABLER_STABILIZES_LANE_${jg.championId}_${fragileZeroPrioLanes[0].championId}`,
+          description: msg,
+          shift: 1.5,
+          champions: [jg.championId, fragileZeroPrioLanes[0].championId]
+        });
+      }
+    }
+    const topOrMid = allySquad.filter((a) => a.role === "TOP" || a.role === "MID");
+    const jgHasCC = hasReliableSetup(jg);
+    const soloChainCC = topOrMid.filter((l) => hasReliableSetup(l));
+    const jgSkirmishStrong = ratingToLevel3(jg.prof?.earlyPower) >= 3 || ratingToLevel3(jg.prof?.midPower) >= 3;
+    const soloSkirmishStrong = topOrMid.filter((l) => ratingToLevel3(l.prof?.earlyPower) >= 3 || ratingToLevel3(l.prof?.midPower) >= 3);
+    const mixedTopJgMidDamage = topOrMid.some((l) => l.damageType !== jg.damageType && (l.damageType === "PHYSICAL" || l.damageType === "MAGIC"));
+    if (soloChainCC.length >= 1 && (jgHasCC || jgSkirmishStrong) && soloSkirmishStrong.length >= 1 && mixedTopJgMidDamage) {
+      const anchorSolo = soloChainCC[0];
+      const msg = `N\xFAcleo superior ${anchorSolo.championId} (${anchorSolo.role}) + ${jg.championId} (JG) encadena CC, da\xF1o mixto y fuerza de escaramuza 2v2/3v3 en r\xEDo y larvas.`;
+      synergyNotes.push(msg);
+      events.push({
+        id: `TOP_JG_MID_SKIRMISH_CC_CHAIN_${jg.championId}_${anchorSolo.championId}`,
+        description: msg,
+        shift: soloChainCC.length >= 2 && topOrMid.length >= 2 ? 2.2 : 1.5,
+        champions: [jg.championId, ...topOrMid.slice(0, 2).map((l) => l.championId)]
+      });
+    }
+  }
+  const objSustainedDps = allySquad.filter(
+    (a) => !a.cap.isMelee && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry) || a.cap.offensive.hasPercentMaxHp || a.role === "JUNGLE" && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.hasPercentMaxHp)
+  );
+  const objPitControl = allySquad.filter(
+    (a) => a.cap.utility.createsTerrain || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.utility.inflatedResistancesTank
+  );
+  if (allySquad.length >= 3 && objSustainedDps.length >= 1 && objPitControl.length >= 1) {
+    const dpsChamp = objSustainedDps[0];
+    const ctrlChamp = objPitControl.find((c) => c.championId !== dpsChamp.championId);
+    if (ctrlChamp) {
+      const msg = `Control de objetivos \xE9picos (Drag\xF3n/Bar\xF3n): ${ctrlChamp.championId} asegura el foso mientras ${dpsChamp.championId} aporta DPS sostenido para derretir objetivos.`;
+      synergyNotes.push(msg);
+      events.push({
+        id: `OBJECTIVE_PIT_CONTROL_DPS_${ctrlChamp.championId}_${dpsChamp.championId}`,
+        description: msg,
+        shift: objSustainedDps.length >= 2 ? 1.8 : 1.2,
+        champions: [ctrlChamp.championId, dpsChamp.championId]
+      });
+    }
+  }
+  const summary = frictionNotes[0] || synergyNotes[0] || (jg ? `${jg.championId} con ${strongPrioLanes.length} l\xEDnea(s) de prioridad y ${setupCCLanes.length} l\xEDnea(s) con setup de CC.` : `Sin jungla asignado a\xFAn; ${strongPrioLanes.length} l\xEDnea(s) con prioridad temprana.`);
+  return {
+    junglerArchetype,
+    lanePriorities,
+    strongPrioLanes,
+    setupCCCount: setupCCLanes.length,
+    synergyNotes,
+    frictionNotes,
+    summary,
+    events
+  };
+}
+
 // src/utils/compositionValueEngine.ts
 function ratingToLevel3(rating) {
   switch (rating) {
@@ -29589,7 +29903,7 @@ function ratingToLevel3(rating) {
       return 0;
   }
 }
-function normalizeId4(id) {
+function normalizeId5(id) {
   return id.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
 }
 function deriveChampionDamageType(championId, cap) {
@@ -29601,7 +29915,7 @@ function deriveChampionDamageType(championId, cap) {
 function symmetricRound2(val) {
   return val >= 0 ? Math.round(val) : -Math.round(-val);
 }
-function mapShiftToCompositionValue(totalShift, saturationThreshold = 42) {
+function mapShiftToCompositionValue2(totalShift, saturationThreshold = 42) {
   if (totalShift === 0) return 50;
   const u = Math.max(-1, Math.min(1, totalShift / saturationThreshold));
   const g = 1.5 * u - 0.5 * Math.pow(u, 3);
@@ -29662,7 +29976,7 @@ function assessCarryProtection(hyper, allySquad, enemySquad) {
   const coverage = threats.length ? threats.reduce((sum, t) => sum + t.coveredFraction, 0) / threats.length : null;
   return { threats, coverers, coverage };
 }
-var CompositionLedger = class {
+var CompositionLedger2 = class {
   constructor() {
     this.events = [];
     this.registeredEventIds = /* @__PURE__ */ new Set();
@@ -29755,7 +30069,7 @@ function evaluateParticipants(team) {
     const cap = getChampionCapabilities(p.championId);
     const prof = getChampionLaneProfile(p.championId);
     const damageType = deriveChampionDamageType(p.championId, cap);
-    const champ = OFFICIAL_173_CHAMPIONS.find((c) => normalizeId4(c.id) === normalizeId4(p.championId));
+    const champ = OFFICIAL_173_CHAMPIONS.find((c) => normalizeId5(c.id) === normalizeId5(p.championId));
     const tags = champ?.tags || [];
     return {
       championId: p.championId,
@@ -31048,10 +31362,10 @@ function evaluateRoleAndResourceEconomy(allySquad) {
     explanation
   };
 }
-function evaluateCompositionValue(input) {
+function evaluateCompositionValue2(input) {
   const allySquad = evaluateParticipants(input.allyTeam);
   const enemySquad = evaluateParticipants(input.enemyTeam);
-  const ledgerAB = new CompositionLedger();
+  const ledgerAB = new CompositionLedger2();
   evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB);
   const offRoleCostByLedger = /* @__PURE__ */ new Map();
   const recordRoleEconomyPenalties = (own, opp, ledger, roleEconomy2) => {
@@ -31106,7 +31420,7 @@ function evaluateCompositionValue(input) {
   };
   const roleEconomy = evaluateRoleAndResourceEconomy(allySquad);
   recordRoleEconomyPenalties(allySquad, enemySquad, ledgerAB, roleEconomy);
-  const ledgerBA = new CompositionLedger();
+  const ledgerBA = new CompositionLedger2();
   evaluateDirectionalCompositionAdvantage(enemySquad, allySquad, ledgerBA);
   const enemyRoleEconomy = evaluateRoleAndResourceEconomy(enemySquad);
   recordRoleEconomyPenalties(enemySquad, allySquad, ledgerBA, enemyRoleEconomy);
@@ -31219,7 +31533,7 @@ function evaluateCompositionValue(input) {
     const completenessFactor = Math.min(1, Math.max(0.25, totalKnown / 10));
     netCausalShift = netCausalShift * completenessFactor;
   }
-  const compositionValue = mapShiftToCompositionValue(netCausalShift);
+  const compositionValue = mapShiftToCompositionValue2(netCausalShift);
   let verdict = "NEUTRAL";
   if (compositionValue >= 68) verdict = "EXTREMELY_FAVORED";
   else if (compositionValue >= 60) verdict = "FAVORED";
@@ -32095,318 +32409,6 @@ function evaluateWinConditionSystem(allyInput, enemyInput) {
   }
   return { plans, synergies, conflicts, missingExecutionTools };
 }
-function computeCurveWindow(squad) {
-  if (squad.length === 0) return { early: 50, mid: 50, late: 50, window: "UNRESOLVED" };
-  const avg = (xs) => Math.round(xs.reduce((a, b) => a + b, 0) / xs.length * 25);
-  const early = avg(squad.map((a) => ratingToLevel3(a.prof?.earlyPower)));
-  const mid = avg(squad.map((a) => ratingToLevel3(a.prof?.midPower)));
-  const late = avg(squad.map((a) => Math.max(ratingToLevel3(a.prof?.latePower), ratingToLevel3(a.prof?.scaling))));
-  let window2 = "BALANCED";
-  if (squad.length <= 1) window2 = "UNRESOLVED";
-  else if (early >= late + 12 && early >= mid + 4) window2 = "EARLY";
-  else if (late >= early + 12 && late >= mid) window2 = "LATE";
-  else if (mid >= early + 8 && mid >= late + 6) window2 = "MID";
-  return { early, mid, late, window: window2 };
-}
-function evaluateTemporalComparison(allyInput, enemyInput) {
-  const allySquad = allyInput.length > 0 && "cap" in allyInput[0] ? allyInput : evaluateParticipants(allyInput);
-  const enemySquad = enemyInput.length > 0 && "cap" in enemyInput[0] ? enemyInput : evaluateParticipants(enemyInput);
-  const allyCurve = computeCurveWindow(allySquad);
-  const enemyCurve = computeCurveWindow(enemySquad);
-  const waveclearHighCount = allySquad.filter((a) => ratingToLevel3(a.prof?.waveclear) >= 3).length;
-  const disengageOrZone = allySquad.some(
-    (a) => a.cap.crowdControl.hasDisengagePeel || a.cap.crowdControl.createsAntiDashZone || a.cap.utility.createsTerrain
-  );
-  const siegeOrTowerDps = allySquad.some(
-    (a) => !a.cap.isMelee && a.cap.attackRange >= 550 && (a.cap.offensive.isAutoAttackReliant || ratingToLevel3(a.prof?.poke) >= 3) || a.prof?.sideLanePressure === "VERY_HIGH"
-  );
-  const hardDiveEngage = allySquad.filter(
-    (a) => a.cap.offensive.hasAOEInitiation && (a.cap.mobility.hasDashes || a.cap.mobility.hasLinearCharge || a.cap.mobility.hasBlinks)
-  ).length;
-  const pickCollapseEngage = allySquad.some(
-    (a) => a.cap.crowdControl.hasHook || a.cap.isMelee && a.cap.offensive.hasAOEInitiation
-  );
-  const closingCapability = siegeOrTowerDps && (hardDiveEngage >= 1 || pickCollapseEngage) || hardDiveEngage >= 2 ? "HIGH" : siegeOrTowerDps || hardDiveEngage >= 1 ? "MODERATE" : "LOW";
-  const stallingResilience = waveclearHighCount >= 2 && (disengageOrZone || allySquad.some((a) => a.cap.utility.inflatedResistancesTank)) ? "HIGH" : waveclearHighCount >= 1 || disengageOrZone ? "MODERATE" : "LOW";
-  const enemyWaveclearHigh = enemySquad.filter((b) => ratingToLevel3(b.prof?.waveclear) >= 3).length;
-  const enemyStallStrong = enemyWaveclearHigh >= 2 && enemySquad.some((b) => b.cap.crowdControl.hasDisengagePeel || b.cap.utility.inflatedResistancesTank || b.cap.utility.createsTerrain);
-  const highCdCount = allySquad.filter((a) => a.prof?.cooldownDependence === "HIGH" || a.prof?.cooldownDependence === "VERY_HIGH").length;
-  const highManaCount = allySquad.filter((a) => a.prof?.resourceDependence === "HIGH" || a.prof?.resourceDependence === "VERY_HIGH").length;
-  const throwRisk = allySquad.length >= 3 && allyCurve.early >= 62 && closingCapability === "LOW" && (enemyCurve.late >= allyCurve.late + 10 || enemyStallStrong) ? "HIGH" : allyCurve.window === "EARLY" && highCdCount >= 2 && enemyCurve.late >= allyCurve.late + 10 ? "MODERATE" : "LOW";
-  const spikeDependencies = [];
-  if (highCdCount >= 2) spikeDependencies.push(`Alta dependencia de definitivas (${highCdCount} piezas)`);
-  if (highManaCount >= 2) spikeDependencies.push(`Demanda elevada de man\xE1 en peleas prolongadas (${highManaCount} piezas)`);
-  if (allySquad.some((a) => ratingToLevel3(a.prof?.scaling) >= 4)) spikeDependencies.push("Picos cr\xEDticos tras 2\u20133 objetos");
-  const events = [];
-  if (allySquad.length >= 3) {
-    if (allyCurve.early >= allyCurve.late + 10 && closingCapability === "LOW" && (enemyStallStrong || enemyCurve.late >= allyCurve.late + 10)) {
-      events.push({
-        id: `TEMPORAL_NO_CLOSING_VS_STALL_${allySquad.map((a) => a.championId).slice(0, 2).join("_")}`,
-        description: "Presi\xF3n temprana sin herramientas claras de asedio ni cierre frente a defensa de oleadas y mejor escalado rival (alto riesgo de perder la ventaja).",
-        shift: -2.5,
-        champions: allySquad.slice(0, 3).map((a) => a.championId)
-      });
-    } else if (allyCurve.late >= allyCurve.early + 10 && stallingResilience === "LOW" && enemySquad.length >= 2 && enemyCurve.early >= allyCurve.early + 12) {
-      events.push({
-        id: `TEMPORAL_FRAGILE_SCALING_NO_STALL_${allySquad.map((a) => a.championId).slice(0, 2).join("_")}`,
-        description: "Escalado tard\xEDo con baja limpieza de oleadas y poco aguante frente a una curva temprana agresiva del rival.",
-        shift: -2,
-        champions: allySquad.slice(0, 3).map((a) => a.championId)
-      });
-    } else if (allySquad.filter((a) => ratingToLevel3(a.prof?.earlyPower) >= 3 && ratingToLevel3(a.prof?.latePower) <= 1).length >= 2 && allySquad.filter((a) => ratingToLevel3(a.prof?.earlyPower) <= 1 && ratingToLevel3(a.prof?.latePower) >= 4).length >= 2) {
-      events.push({
-        id: `TEMPORAL_ASYNCHRONY_${allySquad.map((a) => a.championId).slice(0, 2).join("_")}`,
-        description: "Asincron\xEDa temporal interna: combina piezas que deben acelerar temprano con escaladores que necesitan ceder prioridad inicial.",
-        shift: -2,
-        champions: allySquad.slice(0, 3).map((a) => a.championId)
-      });
-    } else if (allyCurve.early >= enemyCurve.early + 10 && closingCapability === "HIGH" && !enemyStallStrong && enemySquad.length >= 2) {
-      events.push({
-        id: `TEMPORAL_EARLY_CLOSING_EDGE_${allySquad.map((a) => a.championId).slice(0, 2).join("_")}`,
-        description: "Superioridad de tempo temprano respaldada por herramientas reales de asedio/iniciaci\xF3n para cerrar objetivos antes del escalado rival.",
-        shift: 2,
-        champions: allySquad.slice(0, 3).map((a) => a.championId)
-      });
-    } else if (allyCurve.late >= enemyCurve.late + 10 && stallingResilience === "HIGH" && enemySquad.length >= 2) {
-      events.push({
-        id: `TEMPORAL_STALL_SECURES_SCALING_${allySquad.map((a) => a.championId).slice(0, 2).join("_")}`,
-        description: "Techo de escalado superior protegido por limpieza segura de oleadas y contenci\xF3n defensiva para estabilizar desde atr\xE1s.",
-        shift: 2,
-        champions: allySquad.slice(0, 3).map((a) => a.championId)
-      });
-    }
-  }
-  let comparativeSummary = `Ventana propia ${allyCurve.window} (${allyCurve.early}/${allyCurve.mid}/${allyCurve.late}) vs rival ${enemyCurve.window} (${enemyCurve.early}/${enemyCurve.mid}/${enemyCurve.late}).`;
-  if (events[0]) comparativeSummary = events[0].description;
-  return {
-    allyCurve,
-    enemyCurve,
-    closingCapability,
-    stallingResilience,
-    throwRisk,
-    spikeDependencies,
-    comparativeSummary,
-    events
-  };
-}
-function deriveEffectiveLanePriority(p, enemyOpp, allySupport, enemySupport) {
-  const basePrio = ratingToLevel3(p.prof?.lanePriority);
-  const wave = ratingToLevel3(p.prof?.waveclear);
-  const manaPenalty = p.prof?.resourceDependence === "VERY_HIGH" ? 0.5 : p.prof?.resourceDependence === "HIGH" ? 0.25 : 0;
-  const cdPenalty = p.prof?.cooldownDependence === "VERY_HIGH" ? 0.35 : 0;
-  let derived = 0.55 * basePrio + 0.35 * wave + 0.1 * ratingToLevel3(p.prof?.earlyPower) - manaPenalty - cdPenalty;
-  if (enemyOpp && p.roleConfirmed && enemyOpp.roleConfirmed && p.role !== "JUNGLE" && p.role !== "UNKNOWN" && enemyOpp.role !== "UNKNOWN") {
-    const laneRes = calculateLaneValue({
-      ally: { championId: p.championId, role: p.role },
-      opponent: { championId: enemyOpp.championId, role: enemyOpp.role },
-      allySupport: p.role === "ADC" && allySupport?.roleConfirmed ? { championId: allySupport.championId, role: "SUPPORT" } : void 0,
-      opponentSupport: p.role === "ADC" && enemySupport?.roleConfirmed ? { championId: enemySupport.championId, role: "SUPPORT" } : void 0
-    }).laneValue;
-    derived += (laneRes - 50) / 15;
-  }
-  return Math.max(0, Math.min(4, derived));
-}
-function analyzeJungleLaneDependencies(allyInput, enemyInput) {
-  const allySquad = allyInput.length > 0 && "cap" in allyInput[0] ? allyInput : evaluateParticipants(allyInput);
-  const enemySquad = enemyInput.length > 0 && "cap" in enemyInput[0] ? enemyInput : evaluateParticipants(enemyInput);
-  const allySup = allySquad.find((a) => a.role === "SUPPORT");
-  const enemySup = enemySquad.find((e) => e.role === "SUPPORT");
-  const lanePriorities = {};
-  const strongPrioLanes = [];
-  for (const a of allySquad) {
-    if (a.role === "JUNGLE" || a.role === "UNKNOWN") continue;
-    const opp = enemySquad.find((e) => e.role === a.role && e.roleConfirmed);
-    const prio = deriveEffectiveLanePriority(a, opp, a.role === "ADC" ? allySup : void 0, a.role === "ADC" ? enemySup : void 0);
-    lanePriorities[a.role] = Math.round(prio * 100) / 100;
-    if (prio >= 2.65) strongPrioLanes.push(a.role);
-  }
-  const laners = allySquad.filter((a) => a.role !== "JUNGLE" && a.role !== "UNKNOWN");
-  const setupCCLanes = laners.filter(
-    (a) => a.cap.crowdControl.hasPointAndClickCC || a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasHook || a.cap.crowdControl.hasSuppression || a.cap.crowdControl.hasPerimeterStun || a.cap.crowdControl.hasWallStun
-  );
-  const fragileZeroPrioLanes = laners.filter((a) => (lanePriorities[a.role] ?? 2) <= 1.5 && !a.cap.utility.inflatedResistancesTank);
-  const jg = allySquad.find((a) => a.role === "JUNGLE");
-  const enemyJg = enemySquad.find((e) => e.role === "JUNGLE");
-  const hasReliableSetup = (p) => Boolean(
-    p.cap.crowdControl.hasPointAndClickCC || p.cap.crowdControl.hasKnockup || p.cap.crowdControl.hasHook || p.cap.crowdControl.hasSuppression || p.cap.crowdControl.hasPerimeterStun || p.cap.offensive.hasAOEInitiation
-  );
-  let junglerArchetype = "UNRESOLVED";
-  const isPassiveEnchanterJg = Boolean(
-    jg && jg.cap.utility.hasEnchanterSteroid && ratingToLevel3(jg.prof?.earlyPower) <= 1 && !jg.cap.offensive.isAutoAttackReliant
-  );
-  if (jg && !isPassiveEnchanterJg) {
-    const earlyLv = ratingToLevel3(jg.prof?.earlyPower);
-    const scalingLv = ratingToLevel3(jg.prof?.scaling);
-    const jgSetup = hasReliableSetup(jg);
-    if (!jgSetup && (jg.cap.damageProfile.primaryStyle === "MAGIC" || !jg.cap.isMelee || jg.prof?.scaling === "HIGH" || jg.prof?.scaling === "VERY_HIGH")) {
-      junglerArchetype = earlyLv >= 3 ? "NO_CC_CARRY_GANKER" : earlyLv <= 1 || scalingLv >= 4 && earlyLv <= 2 ? "FARM_SCALER" : "NO_CC_CARRY_GANKER";
-    } else if (earlyLv >= 3 && (ratingToLevel3(jg.prof?.roamPressure) >= 3 || jg.cap.mobility.dashIntensity === "HIGH")) {
-      junglerArchetype = "INVADE_SKIRMISHER";
-    } else if (earlyLv <= 1 || scalingLv >= 4 && earlyLv <= 2) {
-      junglerArchetype = "FARM_SCALER";
-    } else if (jgSetup) {
-      junglerArchetype = "CC_SETUP_ENABLER";
-    }
-  }
-  const enemyIsAggressiveInvader = Boolean(
-    enemyJg && ratingToLevel3(enemyJg.prof?.earlyPower) >= 3 && (ratingToLevel3(enemyJg.prof?.roamPressure) >= 3 || enemyJg.cap.mobility.dashIntensity === "HIGH" || enemyJg.cap.isMelee)
-  );
-  const enemyStrongPrioCount = enemySquad.filter((e) => {
-    if (e.role === "JUNGLE") return false;
-    const myOpp = allySquad.find((a) => a.role === e.role && a.roleConfirmed);
-    return deriveEffectiveLanePriority(e, myOpp) >= 2.65;
-  }).length;
-  const synergyNotes = [];
-  const frictionNotes = [];
-  const events = [];
-  const midPrio = lanePriorities["MID"] ?? 0;
-  const topPrio = lanePriorities["TOP"] ?? 0;
-  const adjacentEscortCount = (midPrio >= 2.65 ? 1 : 0) + (topPrio >= 2.65 ? 1 : 0) + ((lanePriorities["ADC"] ?? 0) >= 2.65 || (lanePriorities["SUPPORT"] ?? 0) >= 2.65 ? 1 : 0);
-  if (jg && laners.length >= 1) {
-    if (isPassiveEnchanterJg) {
-      if (strongPrioLanes.length >= 2 && enemySquad.some((e) => ratingToLevel3(e.prof?.latePower) >= 4)) {
-        const msg = `${jg.championId} cede presi\xF3n de invasi\xF3n temprana y permite que las l\xEDneas escaladoras rivales superen el early sin castigo pese a la prioridad de ${strongPrioLanes.join(" y ")}.`;
-        frictionNotes.push(msg);
-        events.push({
-          id: `JG_PASSIVE_SURRENDERS_PRIO_WINDOW_${jg.championId}`,
-          description: msg,
-          shift: -2.5,
-          champions: [jg.championId, laners[0].championId]
-        });
-      }
-    } else if (junglerArchetype === "NO_CC_CARRY_GANKER") {
-      if (setupCCLanes.length >= 2 && strongPrioLanes.length >= 1 || setupCCLanes.length >= 1 && strongPrioLanes.length >= 2 && midPrio >= 2.4) {
-        const msg = `${jg.championId} (jungla sin CC duro propio) encuentra preparaci\xF3n confiable en ${setupCCLanes.map((l) => l.championId).join(" y ")} con prioridad para forzar jugadas.`;
-        synergyNotes.push(msg);
-        events.push({
-          id: `JG_NO_CC_WITH_SETUP_${jg.championId}_${setupCCLanes[0].championId}`,
-          description: msg,
-          shift: 2,
-          champions: [jg.championId, setupCCLanes[0].championId]
-        });
-      } else if (laners.length >= 2 && setupCCLanes.length === 0) {
-        const msg = `${jg.championId} carece de CC duro propio para ganks y ninguna l\xEDnea confirmada (${laners.map((l) => l.championId).join(", ")}) aporta iniciaci\xF3n/CC confiable para habilitarlo.`;
-        frictionNotes.push(msg);
-        events.push({
-          id: `JG_NO_CC_NO_LANE_SETUP_${jg.championId}_${laners[0].championId}`,
-          description: msg,
-          shift: laners.length >= 3 ? -3 : -2,
-          champions: [jg.championId, ...laners.slice(0, 2).map((l) => l.championId)]
-        });
-      }
-    } else if (junglerArchetype === "INVADE_SKIRMISHER") {
-      if (strongPrioLanes.length >= 2 && midPrio >= 2.4) {
-        const msg = `${jg.championId} capitaliza prioridad real en MID y ${strongPrioLanes.filter((r) => r !== "MID").join(" / ") || "carril adyacente"} para invadir jungla y dominar cangrejos/objetivos.`;
-        synergyNotes.push(msg);
-        events.push({
-          id: `JG_INVADE_SUPPORTED_BY_PRIO_${jg.championId}_${strongPrioLanes.join("_")}`,
-          description: msg,
-          shift: 2.5,
-          champions: [jg.championId, ...laners.slice(0, 2).map((l) => l.championId)]
-        });
-      } else if (laners.length >= 2 && adjacentEscortCount === 0 && (fragileZeroPrioLanes.length >= 2 || enemyStrongPrioCount >= 2)) {
-        const msg = `${jg.championId} necesita pelear r\xEDo/invasiones temprano, pero MID y l\xEDneas adyacentes (${laners.map((l) => l.championId).join(", ")}) ceden empuje y rotaci\xF3n al rival.`;
-        frictionNotes.push(msg);
-        events.push({
-          id: `JG_INVADE_NO_LANE_PRIO_${jg.championId}_${laners[0].championId}`,
-          description: msg,
-          shift: -2.5,
-          champions: [jg.championId, ...laners.slice(0, 2).map((l) => l.championId)]
-        });
-      }
-    } else if (junglerArchetype === "FARM_SCALER") {
-      const topSideExposed = fragileZeroPrioLanes.length >= 2 && midPrio <= 1.6 && topPrio <= 1.6;
-      if (enemyIsAggressiveInvader && (strongPrioLanes.length === 0 || topSideExposed) && laners.length >= 2) {
-        const isGreedyTrio = fragileZeroPrioLanes.length >= 2;
-        const msg = isGreedyTrio ? `${jg.championId} y m\xFAltiples l\xEDneas pasivas (${fragileZeroPrioLanes.map((l) => l.championId).join(", ")}) ceden el mapa temprano frente a ${enemyJg?.championId || "la jungla rival"}.` : `${jg.championId} es vulnerable a invasiones tempranas de ${enemyJg?.championId || "la jungla rival"} sin prioridad en l\xEDneas para asistirlo.`;
-        frictionNotes.push(msg);
-        events.push({
-          id: `JG_SCALER_EXPOSED_NO_PRIO_${jg.championId}`,
-          description: msg,
-          shift: isGreedyTrio ? -3 : -2.5,
-          champions: [jg.championId, laners[0].championId]
-        });
-      } else if (!enemyJg && enemySquad.length < 5 && strongPrioLanes.length === 0 && fragileZeroPrioLanes.length >= 2 && laners.length >= 2) {
-        const msg = `Riesgo condicional: ${jg.championId} junto a l\xEDneas sin empuje (${fragileZeroPrioLanes.map((l) => l.championId).join(", ")}) quedar\xEDa expuesto si el jungla rival a\xFAn abierto elige invadir temprano.`;
-        frictionNotes.push(msg);
-        events.push({
-          id: `JG_GREEDY_TRIO_EXPOSED_EARLY_${jg.championId}`,
-          description: msg,
-          shift: -1.5,
-          champions: [jg.championId, fragileZeroPrioLanes[0].championId]
-        });
-      } else if (strongPrioLanes.length >= 2) {
-        const msg = `La prioridad de ${strongPrioLanes.join(" y ")} protege el ritmo de limpieza y escalado de ${jg.championId}.`;
-        synergyNotes.push(msg);
-        events.push({
-          id: `JG_SCALER_PROTECTED_BY_PRIO_${jg.championId}`,
-          description: msg,
-          shift: 1.5,
-          champions: [jg.championId, laners[0].championId]
-        });
-      }
-    } else if (junglerArchetype === "CC_SETUP_ENABLER") {
-      if (fragileZeroPrioLanes.length >= 1 && laners.length >= 2) {
-        const msg = `${jg.championId} aporta control confiable y cobertura de contragank para estabilizar la l\xEDnea vulnerable de ${fragileZeroPrioLanes[0].championId}.`;
-        synergyNotes.push(msg);
-        events.push({
-          id: `JG_ENABLER_STABILIZES_LANE_${jg.championId}_${fragileZeroPrioLanes[0].championId}`,
-          description: msg,
-          shift: 1.5,
-          champions: [jg.championId, fragileZeroPrioLanes[0].championId]
-        });
-      }
-    }
-    const topOrMid = allySquad.filter((a) => a.role === "TOP" || a.role === "MID");
-    const jgHasCC = hasReliableSetup(jg);
-    const soloChainCC = topOrMid.filter((l) => hasReliableSetup(l));
-    const jgSkirmishStrong = ratingToLevel3(jg.prof?.earlyPower) >= 3 || ratingToLevel3(jg.prof?.midPower) >= 3;
-    const soloSkirmishStrong = topOrMid.filter((l) => ratingToLevel3(l.prof?.earlyPower) >= 3 || ratingToLevel3(l.prof?.midPower) >= 3);
-    const mixedTopJgMidDamage = topOrMid.some((l) => l.damageType !== jg.damageType && (l.damageType === "PHYSICAL" || l.damageType === "MAGIC"));
-    if (soloChainCC.length >= 1 && (jgHasCC || jgSkirmishStrong) && soloSkirmishStrong.length >= 1 && mixedTopJgMidDamage) {
-      const anchorSolo = soloChainCC[0];
-      const msg = `N\xFAcleo superior ${anchorSolo.championId} (${anchorSolo.role}) + ${jg.championId} (JG) encadena CC, da\xF1o mixto y fuerza de escaramuza 2v2/3v3 en r\xEDo y larvas.`;
-      synergyNotes.push(msg);
-      events.push({
-        id: `TOP_JG_MID_SKIRMISH_CC_CHAIN_${jg.championId}_${anchorSolo.championId}`,
-        description: msg,
-        shift: soloChainCC.length >= 2 && topOrMid.length >= 2 ? 2.2 : 1.5,
-        champions: [jg.championId, ...topOrMid.slice(0, 2).map((l) => l.championId)]
-      });
-    }
-  }
-  const objSustainedDps = allySquad.filter(
-    (a) => !a.cap.isMelee && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry) || a.cap.offensive.hasPercentMaxHp || a.role === "JUNGLE" && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.hasPercentMaxHp)
-  );
-  const objPitControl = allySquad.filter(
-    (a) => a.cap.utility.createsTerrain || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.utility.inflatedResistancesTank
-  );
-  if (allySquad.length >= 3 && objSustainedDps.length >= 1 && objPitControl.length >= 1) {
-    const dpsChamp = objSustainedDps[0];
-    const ctrlChamp = objPitControl.find((c) => c.championId !== dpsChamp.championId);
-    if (ctrlChamp) {
-      const msg = `Control de objetivos \xE9picos (Drag\xF3n/Bar\xF3n): ${ctrlChamp.championId} asegura el foso mientras ${dpsChamp.championId} aporta DPS sostenido para derretir objetivos.`;
-      synergyNotes.push(msg);
-      events.push({
-        id: `OBJECTIVE_PIT_CONTROL_DPS_${ctrlChamp.championId}_${dpsChamp.championId}`,
-        description: msg,
-        shift: objSustainedDps.length >= 2 ? 1.8 : 1.2,
-        champions: [ctrlChamp.championId, dpsChamp.championId]
-      });
-    }
-  }
-  const summary = frictionNotes[0] || synergyNotes[0] || (jg ? `${jg.championId} con ${strongPrioLanes.length} l\xEDnea(s) de prioridad y ${setupCCLanes.length} l\xEDnea(s) con setup de CC.` : `Sin jungla asignado a\xFAn; ${strongPrioLanes.length} l\xEDnea(s) con prioridad temprana.`);
-  return {
-    junglerArchetype,
-    lanePriorities,
-    strongPrioLanes,
-    setupCCCount: setupCCLanes.length,
-    synergyNotes,
-    frictionNotes,
-    summary,
-    events
-  };
-}
 
 // src/engines/strategicStateEngine.ts
 var WIN_CONDITION_LABELS_ES = {
@@ -33094,8 +33096,8 @@ function computePickEvolutionDelta(params) {
   } = params;
   const pickedObj = resolveChampionObj(pickedChampId, roster);
   const pickedName = pickedObj.name || pickedChampId;
-  const compBeforeEval = allyTeamBefore.length > 0 ? evaluateCompositionValue({ allyTeam: allyTeamBefore, enemyTeam }) : { compositionValue: 50, primaryWinCondition: "UNRESOLVED", realizations: [] };
-  const compAfterEval = evaluateCompositionValue({ allyTeam: allyTeamAfter, enemyTeam });
+  const compBeforeEval = allyTeamBefore.length > 0 ? evaluateCompositionValue2({ allyTeam: allyTeamBefore, enemyTeam }) : { compositionValue: 50, primaryWinCondition: "UNRESOLVED", realizations: [] };
+  const compAfterEval = evaluateCompositionValue2({ allyTeam: allyTeamAfter, enemyTeam });
   const resolvedCompAfter = typeof compScoreAfter === "number" ? compScoreAfter : compAfterEval.compositionValue;
   const deltaComp = resolvedCompAfter - compBeforeEval.compositionValue;
   const deltaLane = laneScore - 50;
@@ -33528,7 +33530,7 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
     role: p.role || getChampionRoleProfile(p.championId).primaryRole,
     roleConfirmed: p.isRoleConfirmed !== false
   }));
-  const compAnalysis = evaluateCompositionValue({
+  const compAnalysis = evaluateCompositionValue2({
     allyTeam: allyTeamInput,
     enemyTeam: enemyTeamInput
   });
@@ -33862,7 +33864,7 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
       role: p.role || role,
       roleConfirmed: true
     }));
-    const candComp = evaluateCompositionValue({
+    const candComp = evaluateCompositionValue2({
       allyTeam: candAllySquad,
       enemyTeam: enemyTeamInput
     });
@@ -34789,7 +34791,7 @@ function resolveOptimalTeamRoles(teamSlots, enemySlots, opts) {
         }
       }
     }
-    const compScore = evaluateCompositionValue({
+    const compScore = evaluateCompositionValue2({
       allyTeam: fullTeam,
       enemyTeam: enemyAll
     }).compositionValue;
@@ -35206,7 +35208,7 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
       };
     })();
     const allyTeamAfter = [...allyKnown, { championId: champ.id, role: targetSlot }];
-    const compRes = evaluateCompositionValue({
+    const compRes = evaluateCompositionValue2({
       allyTeam: allyTeamAfter,
       enemyTeam: enemyKnown
     });
@@ -35345,8 +35347,8 @@ function analyzeCompositionDeterministic(state, allChampions) {
       roleConfirmed: isDraftComplete ? true : p.isAssigned !== false
     };
   });
-  const blueEval = evaluateCompositionValue({ allyTeam: bluePicked, enemyTeam: redPicked });
-  const redEval = evaluateCompositionValue({ allyTeam: redPicked, enemyTeam: bluePicked });
+  const blueEval = evaluateCompositionValue2({ allyTeam: bluePicked, enemyTeam: redPicked });
+  const redEval = evaluateCompositionValue2({ allyTeam: redPicked, enemyTeam: bluePicked });
   const collectSynergies = (team) => {
     const out = [];
     for (let i = 0; i < team.length; i++) {
@@ -35715,7 +35717,7 @@ function simulateAiTurnDeterministic(state, allChampions, settings, teamPrep) {
       role: optimalTeam.assignmentByChamp[normalizeChampionKey(s.championId)] || s.role || assignedRole,
       roleConfirmed: s.isAssigned !== false
     }));
-    const compRes = evaluateCompositionValue({
+    const compRes = evaluateCompositionValue2({
       allyTeam: teamAfter,
       enemyTeam: enemyKnown
     });
@@ -35894,8 +35896,8 @@ function generateDraftLearningSummaryDeterministic(history, finalDraftState, all
     roleConfirmed: isFinalCompletedDraft ? true : p.isAssigned !== false
   }));
   const hasBoardPicks = blueTeam.length > 0 || redTeam.length > 0;
-  const blueComp = evaluateCompositionValue({ allyTeam: blueTeam, enemyTeam: redTeam });
-  const redComp = evaluateCompositionValue({ allyTeam: redTeam, enemyTeam: blueTeam });
+  const blueComp = evaluateCompositionValue2({ allyTeam: blueTeam, enemyTeam: redTeam });
+  const redComp = evaluateCompositionValue2({ allyTeam: redTeam, enemyTeam: blueTeam });
   const readTeam = (comp, count) => {
     if (count === 0) {
       return { primary: void 0, label: "sin selecciones suficientes", executable: false, gaps: [], realizableLabels: [] };
@@ -36790,7 +36792,7 @@ async function getBuilderRecommendations(state, targetSlot, allChampions, settin
         laneValue: Math.min(82, Math.max(46, Math.round(52 + (laneProf?.laneNeutralization === "HIGH" ? 10 : 0) + (laneProf?.waveclear === "VERY_HIGH" ? 8 : laneProf?.waveclear === "HIGH" ? 5 : 0) + (roleAssess.isFlexAmbiguityRelevant ? 6 : 0)))),
         advantages: [laneProf?.laneNeutralization === "HIGH" ? "estabilidad segura a ciegas" : "presencia funcional en carril"]
       };
-      const compRes = evaluateCompositionValue({
+      const compRes = evaluateCompositionValue2({
         allyTeam: [...allyKnown, { championId: c.id, role: targetSlot }],
         enemyTeam: enemyKnown
       });
