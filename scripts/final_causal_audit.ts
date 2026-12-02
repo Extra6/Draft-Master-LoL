@@ -51,7 +51,7 @@ directViolations.forEach(v => console.log(`  [Line ${v.line}] '${v.word}': ${v.t
 
 // Indirect Dependency Trace: Verify if any helper transforms forbidden props into allowed ones
 console.log('\nChecking indirect dependencies:');
-const capSource = fs.readFileSync('src/utils/championCapabilities.ts', 'utf-8');
+const capSource = [fs.readFileSync('src/utils/championCapabilities.ts', 'utf-8'), ...fs.readdirSync('src/utils/championCapabilitiesData').map((f) => fs.readFileSync(`src/utils/championCapabilitiesData/${f}`, 'utf-8'))].join('\n');
 const profilesSource = fs.readFileSync('src/utils/championLaneProfiles.ts', 'utf-8');
 
 // Ensure no helper in lane profiles or capabilities takes scaling/latePower and injects into lane rating

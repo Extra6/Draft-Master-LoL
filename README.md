@@ -152,4 +152,5 @@ El backtest sobre partidas reales de ladder (`npm run backtest:ladder`) da ~52% 
 - Validar el centrado de líneas con el backtest sin fuga sobre tu caché real (la señal global del motor sigue cerca del azar).
 - Selector de parche en la interfaz: hoy hay un único conjunto de datos por despliegue (el parche vigente); un selector real requiere publicar metas por parche.
 - Rangos por debajo de Master: descartados a propósito (solo Master+).
-- Seguir dividiendo: `App.tsx` (~4.120 líneas, queda mucha lógica de estado/handlers), `laneValueEngine.ts` y `compositionValueEngine.ts` (~3.700) y las tablas de datos enormes (`championCapabilities.ts`, `codexData.ts`).
+- Seguir dividiendo: `App.tsx` (~4.120 líneas, queda mucha lógica de estado/handlers), `laneValueEngine.ts` (~2.100) y `compositionValueEngine.ts` (~3.700), `evaluator.ts` y `decisionEngine.ts` (comparten cachés de módulo: dividirlos con cuidado).
+- Ya divididos sin cambiar comportamiento: `server/geminiService.ts` → `server/gemini/*`; las tablas `championCapabilities`, `codexData` y `abilityProfilesData` → carpetas `*Data/*Parts` (verificado: JSON idéntico antes/después). Los generadores de una sola vez (`scripts/generate_*`) escriben los archivos monolíticos: no volver a correrlos sin re-dividir.

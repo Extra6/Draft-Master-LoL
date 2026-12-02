@@ -55,199 +55,8 @@ function ladderRoleWeight(id, role) {
   return Math.max(0, Math.min(1, (n / (c.n || 1) - 0.05) / 0.2));
 }
 
-// src/utils/championCapabilities.ts
-var DEFAULT_CAPABILITIES = {
-  attackRange: 175,
-  isMelee: true,
-  mobility: { hasDashes: false, hasBlinks: false, dashIntensity: "NONE" },
-  crowdControl: { hasKnockup: false, hasSuppression: false, hasSilence: false, hasGrounding: false, hasHook: false, hasWallStun: false },
-  defensive: { hasSpellShield: false, hasProjectileWall: false, hasInvulnerability: false, hasUntargetability: false, hasCCImmunity: false, hasBasicAttackImmunity: false },
-  offensive: { hasPercentMaxHp: false, hasTrueDamage: false, hasDelayedExecute: false, isAutoAttackReliant: false, isOnHitHypercarry: false, isChanneledUlt: false, isDefensiveChannelUlt: false, hasMajorProjectileUlt: false, hasAOEInitiation: false },
-  utility: { createsTerrain: false, hasTrueSight: false, hasStealth: false, hasEnchanterSteroid: false, inflatedResistancesTank: false, lowMobilitySquishy: false },
-  damageProfile: {
-    primaryStyle: "PHYSICAL",
-    dealsPhysical: true,
-    dealsMagic: false,
-    dealsTrue: false,
-    sources: { physical: ["AA"], magic: [], true: [] }
-  }
-};
-var CANONICAL_ATTACK_RANGES = {
-  "aatrox": 175,
-  "ahri": 550,
-  "akali": 125,
-  "akshan": 500,
-  "alistar": 125,
-  "ambessa": 125,
-  "amumu": 125,
-  "anivia": 600,
-  "annie": 625,
-  "aphelios": 550,
-  "ashe": 600,
-  "aurelionsol": 550,
-  "aurora": 550,
-  "azir": 525,
-  "bard": 500,
-  "belveth": 150,
-  "blitzcrank": 125,
-  "brand": 550,
-  "braum": 125,
-  "briar": 125,
-  "caitlyn": 650,
-  "camille": 125,
-  "cassiopeia": 550,
-  "chogath": 125,
-  "corki": 550,
-  "darius": 175,
-  "diana": 150,
-  "draven": 550,
-  "drmundo": 125,
-  "ekko": 125,
-  "elise": 550,
-  "evelynn": 125,
-  "ezreal": 550,
-  "fiddlesticks": 480,
-  "fiora": 150,
-  "fizz": 175,
-  "galio": 150,
-  "gangplank": 125,
-  "garen": 175,
-  "gnar": 175,
-  "gragas": 125,
-  "graves": 425,
-  "gwen": 150,
-  "hecarim": 175,
-  "heimerdinger": 550,
-  "hwei": 550,
-  "illaoi": 125,
-  "irelia": 200,
-  "ivern": 475,
-  "janna": 550,
-  "jarvaniv": 175,
-  "jax": 125,
-  "jayce": 125,
-  "jhin": 550,
-  "jinx": 525,
-  "kaisa": 525,
-  "kalista": 525,
-  "karma": 525,
-  "karthus": 450,
-  "kassadin": 150,
-  "katarina": 125,
-  "kayle": 175,
-  "kayn": 175,
-  "kennen": 550,
-  "khazix": 125,
-  "kindred": 500,
-  "kled": 125,
-  "kogmaw": 500,
-  "ksante": 150,
-  "leblanc": 525,
-  "leesin": 125,
-  "leona": 125,
-  "lillia": 325,
-  "lissandra": 550,
-  "locke": 125,
-  "lucian": 500,
-  "lulu": 550,
-  "lux": 550,
-  "malphite": 125,
-  "malzahar": 500,
-  "maokai": 125,
-  "masteryi": 175,
-  "mel": 550,
-  "milio": 525,
-  "missfortune": 550,
-  "monkeyking": 175,
-  "mordekaiser": 175,
-  "morgana": 450,
-  "naafiri": 125,
-  "nami": 550,
-  "nasus": 125,
-  "nautilus": 175,
-  "neeko": 550,
-  "nidalee": 525,
-  "nilah": 225,
-  "nocturne": 125,
-  "nunu": 125,
-  "olaf": 125,
-  "orianna": 525,
-  "ornn": 175,
-  "pantheon": 175,
-  "poppy": 125,
-  "pyke": 150,
-  "qiyana": 150,
-  "quinn": 525,
-  "rakan": 300,
-  "rammus": 125,
-  "reksai": 175,
-  "rell": 175,
-  "renata": 550,
-  "renekton": 125,
-  "rengar": 125,
-  "riven": 125,
-  "rumble": 125,
-  "ryze": 550,
-  "samira": 500,
-  "sejuani": 150,
-  "senna": 600,
-  "seraphine": 525,
-  "sett": 125,
-  "shaco": 125,
-  "shen": 125,
-  "shyvana": 150,
-  "singed": 125,
-  "sion": 175,
-  "sivir": 500,
-  "skarner": 150,
-  "smolder": 550,
-  "sona": 550,
-  "soraka": 550,
-  "swain": 525,
-  "sylas": 175,
-  "syndra": 550,
-  "tahmkench": 175,
-  "taliyah": 525,
-  "talon": 125,
-  "taric": 150,
-  "teemo": 500,
-  "thresh": 450,
-  "tristana": 550,
-  "trundle": 175,
-  "tryndamere": 175,
-  "twistedfate": 525,
-  "twitch": 550,
-  "udyr": 125,
-  "urgot": 350,
-  "varus": 575,
-  "vayne": 550,
-  "veigar": 550,
-  "velkoz": 525,
-  "vex": 550,
-  "vi": 125,
-  "viego": 200,
-  "viktor": 525,
-  "vladimir": 450,
-  "volibear": 150,
-  "warwick": 125,
-  "xayah": 525,
-  "xerath": 525,
-  "xinzhao": 175,
-  "yasuo": 175,
-  "yone": 175,
-  "yorick": 175,
-  "yunara": 575,
-  "yuumi": 425,
-  "zaahen": 175,
-  "zac": 175,
-  "zed": 125,
-  "zeri": 550,
-  "ziggs": 550,
-  "zilean": 550,
-  "zoe": 550,
-  "zyra": 575
-};
-var CAPABILITY_REGISTRY = {
+// src/utils/championCapabilitiesData/capabilities1.ts
+var CAPABILITIES_PART_1 = {
   "aatrox": {
     "attackRange": 175,
     "isMelee": true,
@@ -2528,7 +2337,11 @@ var CAPABILITY_REGISTRY = {
         ]
       }
     }
-  },
+  }
+};
+
+// src/utils/championCapabilitiesData/capabilities2.ts
+var CAPABILITIES_PART_2 = {
   "fizz": {
     "attackRange": 175,
     "isMelee": true,
@@ -4844,7 +4657,11 @@ var CAPABILITY_REGISTRY = {
         "true": []
       }
     }
-  },
+  }
+};
+
+// src/utils/championCapabilitiesData/capabilities3.ts
+var CAPABILITIES_PART_3 = {
   "leesin": {
     "attackRange": 125,
     "isMelee": true,
@@ -7122,7 +6939,11 @@ var CAPABILITY_REGISTRY = {
         "true": []
       }
     }
-  },
+  }
+};
+
+// src/utils/championCapabilitiesData/capabilities4.ts
+var CAPABILITIES_PART_4 = {
   "rakan": {
     "attackRange": 300,
     "isMelee": false,
@@ -9408,7 +9229,11 @@ var CAPABILITY_REGISTRY = {
         "true": []
       }
     }
-  },
+  }
+};
+
+// src/utils/championCapabilitiesData/capabilities5.ts
+var CAPABILITIES_PART_5 = {
   "trundle": {
     "attackRange": 175,
     "isMelee": true,
@@ -11565,6 +11390,206 @@ var CAPABILITY_REGISTRY = {
       }
     }
   }
+};
+
+// src/utils/championCapabilities.ts
+var DEFAULT_CAPABILITIES = {
+  attackRange: 175,
+  isMelee: true,
+  mobility: { hasDashes: false, hasBlinks: false, dashIntensity: "NONE" },
+  crowdControl: { hasKnockup: false, hasSuppression: false, hasSilence: false, hasGrounding: false, hasHook: false, hasWallStun: false },
+  defensive: { hasSpellShield: false, hasProjectileWall: false, hasInvulnerability: false, hasUntargetability: false, hasCCImmunity: false, hasBasicAttackImmunity: false },
+  offensive: { hasPercentMaxHp: false, hasTrueDamage: false, hasDelayedExecute: false, isAutoAttackReliant: false, isOnHitHypercarry: false, isChanneledUlt: false, isDefensiveChannelUlt: false, hasMajorProjectileUlt: false, hasAOEInitiation: false },
+  utility: { createsTerrain: false, hasTrueSight: false, hasStealth: false, hasEnchanterSteroid: false, inflatedResistancesTank: false, lowMobilitySquishy: false },
+  damageProfile: {
+    primaryStyle: "PHYSICAL",
+    dealsPhysical: true,
+    dealsMagic: false,
+    dealsTrue: false,
+    sources: { physical: ["AA"], magic: [], true: [] }
+  }
+};
+var CANONICAL_ATTACK_RANGES = {
+  "aatrox": 175,
+  "ahri": 550,
+  "akali": 125,
+  "akshan": 500,
+  "alistar": 125,
+  "ambessa": 125,
+  "amumu": 125,
+  "anivia": 600,
+  "annie": 625,
+  "aphelios": 550,
+  "ashe": 600,
+  "aurelionsol": 550,
+  "aurora": 550,
+  "azir": 525,
+  "bard": 500,
+  "belveth": 150,
+  "blitzcrank": 125,
+  "brand": 550,
+  "braum": 125,
+  "briar": 125,
+  "caitlyn": 650,
+  "camille": 125,
+  "cassiopeia": 550,
+  "chogath": 125,
+  "corki": 550,
+  "darius": 175,
+  "diana": 150,
+  "draven": 550,
+  "drmundo": 125,
+  "ekko": 125,
+  "elise": 550,
+  "evelynn": 125,
+  "ezreal": 550,
+  "fiddlesticks": 480,
+  "fiora": 150,
+  "fizz": 175,
+  "galio": 150,
+  "gangplank": 125,
+  "garen": 175,
+  "gnar": 175,
+  "gragas": 125,
+  "graves": 425,
+  "gwen": 150,
+  "hecarim": 175,
+  "heimerdinger": 550,
+  "hwei": 550,
+  "illaoi": 125,
+  "irelia": 200,
+  "ivern": 475,
+  "janna": 550,
+  "jarvaniv": 175,
+  "jax": 125,
+  "jayce": 125,
+  "jhin": 550,
+  "jinx": 525,
+  "kaisa": 525,
+  "kalista": 525,
+  "karma": 525,
+  "karthus": 450,
+  "kassadin": 150,
+  "katarina": 125,
+  "kayle": 175,
+  "kayn": 175,
+  "kennen": 550,
+  "khazix": 125,
+  "kindred": 500,
+  "kled": 125,
+  "kogmaw": 500,
+  "ksante": 150,
+  "leblanc": 525,
+  "leesin": 125,
+  "leona": 125,
+  "lillia": 325,
+  "lissandra": 550,
+  "locke": 125,
+  "lucian": 500,
+  "lulu": 550,
+  "lux": 550,
+  "malphite": 125,
+  "malzahar": 500,
+  "maokai": 125,
+  "masteryi": 175,
+  "mel": 550,
+  "milio": 525,
+  "missfortune": 550,
+  "monkeyking": 175,
+  "mordekaiser": 175,
+  "morgana": 450,
+  "naafiri": 125,
+  "nami": 550,
+  "nasus": 125,
+  "nautilus": 175,
+  "neeko": 550,
+  "nidalee": 525,
+  "nilah": 225,
+  "nocturne": 125,
+  "nunu": 125,
+  "olaf": 125,
+  "orianna": 525,
+  "ornn": 175,
+  "pantheon": 175,
+  "poppy": 125,
+  "pyke": 150,
+  "qiyana": 150,
+  "quinn": 525,
+  "rakan": 300,
+  "rammus": 125,
+  "reksai": 175,
+  "rell": 175,
+  "renata": 550,
+  "renekton": 125,
+  "rengar": 125,
+  "riven": 125,
+  "rumble": 125,
+  "ryze": 550,
+  "samira": 500,
+  "sejuani": 150,
+  "senna": 600,
+  "seraphine": 525,
+  "sett": 125,
+  "shaco": 125,
+  "shen": 125,
+  "shyvana": 150,
+  "singed": 125,
+  "sion": 175,
+  "sivir": 500,
+  "skarner": 150,
+  "smolder": 550,
+  "sona": 550,
+  "soraka": 550,
+  "swain": 525,
+  "sylas": 175,
+  "syndra": 550,
+  "tahmkench": 175,
+  "taliyah": 525,
+  "talon": 125,
+  "taric": 150,
+  "teemo": 500,
+  "thresh": 450,
+  "tristana": 550,
+  "trundle": 175,
+  "tryndamere": 175,
+  "twistedfate": 525,
+  "twitch": 550,
+  "udyr": 125,
+  "urgot": 350,
+  "varus": 575,
+  "vayne": 550,
+  "veigar": 550,
+  "velkoz": 525,
+  "vex": 550,
+  "vi": 125,
+  "viego": 200,
+  "viktor": 525,
+  "vladimir": 450,
+  "volibear": 150,
+  "warwick": 125,
+  "xayah": 525,
+  "xerath": 525,
+  "xinzhao": 175,
+  "yasuo": 175,
+  "yone": 175,
+  "yorick": 175,
+  "yunara": 575,
+  "yuumi": 425,
+  "zaahen": 175,
+  "zac": 175,
+  "zed": 125,
+  "zeri": 550,
+  "ziggs": 550,
+  "zilean": 550,
+  "zoe": 550,
+  "zyra": 575
+};
+var CAPABILITY_REGISTRY = {
+  ...CAPABILITIES_PART_1,
+  ...CAPABILITIES_PART_2,
+  ...CAPABILITIES_PART_3,
+  ...CAPABILITIES_PART_4,
+  ...CAPABILITIES_PART_5
 };
 function normalizeId(id) {
   if (!id) return "";
@@ -15082,8 +15107,8 @@ function getChampionLaneProfile(champId) {
   return LANE_PROFILES_REGISTRY[key2] || null;
 }
 
-// src/utils/abilityProfilesData.ts
-var ALL_173_ABILITY_PROFILES = {
+// src/utils/abilityProfilesParts/abilityProfiles1.ts
+var ABILITY_PART_1 = {
   "aatrox": {
     "championId": "aatrox",
     "championName": "Aatrox",
@@ -17058,7 +17083,11 @@ var ALL_173_ABILITY_PROFILES = {
       "revealsStealth": true,
       "description": "Enlace m\xEDstico que otorga visi\xF3n verdadera continua del enemigo durante toda la duraci\xF3n de la atadura."
     }
-  },
+  }
+};
+
+// src/utils/abilityProfilesParts/abilityProfiles2.ts
+var ABILITY_PART_2 = {
   "karthus": {
     "championId": "karthus",
     "championName": "Karthus",
@@ -19089,7 +19118,11 @@ var ALL_173_ABILITY_PROFILES = {
       "canBeInterruptedBySilence": true,
       "description": "Canalizaci\xF3n de r\xE1faga de disparos en \xE1rea con robo de vida."
     }
-  },
+  }
+};
+
+// src/utils/abilityProfilesParts/abilityProfiles3.ts
+var ABILITY_PART_3 = {
   "sejuani": {
     "championId": "sejuani",
     "championName": "Sejuani",
@@ -21104,6 +21137,13 @@ var ALL_173_ABILITY_PROFILES = {
     "reactsToStates": [],
     "conditionalEffects": []
   }
+};
+
+// src/utils/abilityProfilesData.ts
+var ALL_173_ABILITY_PROFILES = {
+  ...ABILITY_PART_1,
+  ...ABILITY_PART_2,
+  ...ABILITY_PART_3
 };
 
 // src/utils/abilityEffectProfiles.ts

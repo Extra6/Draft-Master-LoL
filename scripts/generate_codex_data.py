@@ -1,3 +1,4 @@
+# ATENCIÓN: este generador es de una sola vez y escribe el archivo monolítico codexData.ts (ahora dividido en src/utils/codexDataParts/*). Si lo volvés a correr, hay que volver a dividir la salida (ver los *Parts/Data) o se duplican los datos.
 import sys
 import json
 import re
