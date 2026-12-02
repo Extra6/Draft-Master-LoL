@@ -106,6 +106,7 @@ import { evaluateChampionRelation } from "./utils/relationshipEngine";
 import { useDraftRelations } from "./hooks/useDraftRelations";
 import { useCloudSync } from "./hooks/useCloudSync";
 import { orderDraftPicks } from "./utils/orderDraftPicks";
+import { autoFillRandomDraft } from "./utils/autoFillDraft";
 import DecisionInsightCard from "./components/DecisionInsightCard";
 import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/StrategicDraftHud";
 import { DATA_DRAGON_VERSION } from "./engines/interactions/abilityModels";
@@ -815,110 +816,11 @@ export default function App() {
   function handleAutoFillRandom() {
     if (!draft || !champions || champions.length === 0) return;
 
-    const nextDraft = { ...draft };
-    const usedIds = new Set<string>();
-    const lockedLower = sandboxPrepContext.fearlessLockedLowerSet;
-
-    // Collect pre-existing picks & Fearless lockouts to preserve legality
-    sandboxPrepContext.fearlessLocked.forEach((f) => {
-      if (f.championId) usedIds.add(f.championId);
+    const nextDraft = autoFillRandomDraft(draft, champions, {
+      fearlessLockedIds: sandboxPrepContext.fearlessLocked.map((f) => f.championId).filter(Boolean) as string[],
+      fearlessLockedLower: sandboxPrepContext.fearlessLockedLowerSet,
+      getRoles: getChampRoles,
     });
-    nextDraft.bluePicks.forEach((p) => {
-      if (p.championId) usedIds.add(p.championId);
-    });
-    nextDraft.redPicks.forEach((p) => {
-      if (p.championId) usedIds.add(p.championId);
-    });
-    nextDraft.blueBans.forEach((b) => {
-      if (b) usedIds.add(b);
-    });
-    nextDraft.redBans.forEach((b) => {
-      if (b) usedIds.add(b);
-    });
-
-    const getUnusedChampId = (role?: Role): string => {
-      let candidates = champions.filter(
-        (c) => !usedIds.has(c.id) && !lockedLower.has(c.id.toLowerCase()),
-      );
-      if (role) {
-        // Find champions of that role
-        const roleCandidates = candidates.filter((c) =>
-          getChampRoles(c).includes(role),
-        );
-        if (roleCandidates.length > 0) {
-          candidates = roleCandidates;
-        }
-      }
-      if (candidates.length === 0) {
-        // Fallback to absolute unused champions (still respecting Fearless)
-        candidates = champions.filter(
-          (c) => !usedIds.has(c.id) && !lockedLower.has(c.id.toLowerCase()),
-        );
-      }
-      if (candidates.length === 0) {
-        candidates = champions.filter((c) => !lockedLower.has(c.id.toLowerCase()));
-      }
-      if (candidates.length === 0) {
-        candidates = champions;
-      }
-      const randomIndex = Math.floor(Math.random() * candidates.length);
-      const chosen = candidates[randomIndex];
-      usedIds.add(chosen.id);
-      return chosen.id;
-    };
-
-    const pSide = nextDraft.playerSide || "BLUE";
-    // Fill empty bluePicks with their respective roles attributed to AI/OPPONENT (never USER)
-    nextDraft.bluePicks = nextDraft.bluePicks.map((p) => {
-      if (!p.championId) {
-        return {
-          ...p,
-          championId: getUnusedChampId(p.role || undefined),
-          isAssigned: true,
-          actor: pSide === "BLUE" ? "AI" : "OPPONENT",
-        };
-      }
-      return p;
-    });
-
-    // Fill empty redPicks with their respective roles attributed to AI/OPPONENT (never USER)
-    nextDraft.redPicks = nextDraft.redPicks.map((p) => {
-      if (!p.championId) {
-        return {
-          ...p,
-          championId: getUnusedChampId(p.role || undefined),
-          isAssigned: true,
-          actor: pSide === "RED" ? "AI" : "OPPONENT",
-        };
-      }
-      return p;
-    });
-
-    const nextBanAttributions = { ...(nextDraft.banAttributions || {}) };
-
-    // Fill draft blueBans to 5 slots
-    const newBlueBans = [...nextDraft.blueBans];
-    for (let i = 0; i < 5; i++) {
-      if (!newBlueBans[i]) {
-        const bId = getUnusedChampId();
-        newBlueBans[i] = bId;
-        nextBanAttributions[bId] = pSide === "BLUE" ? "AI" : "OPPONENT";
-      }
-    }
-    nextDraft.blueBans = newBlueBans;
-
-    // Fill draft redBans to 5 slots
-    const newRedBans = [...nextDraft.redBans];
-    for (let i = 0; i < 5; i++) {
-      if (!newRedBans[i]) {
-        const bId = getUnusedChampId();
-        newRedBans[i] = bId;
-        nextBanAttributions[bId] = pSide === "RED" ? "AI" : "OPPONENT";
-      }
-    }
-    nextDraft.redBans = newRedBans;
-    nextDraft.banAttributions = nextBanAttributions;
-
     const calibratedDraft = advanceToNextUncompletedTurn(nextDraft);
     setDraft(calibratedDraft);
     setPreviewChamp(null);
