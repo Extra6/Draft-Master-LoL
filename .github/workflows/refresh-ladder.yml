@@ -36,11 +36,14 @@ jobs:
           IN_DAYS: ${{ github.event.inputs.days || '30' }}
           IN_PATCH: ${{ github.event.inputs.patch || 'latest' }}
         run: npm run build:ladder -- --region "$IN_REGIONS" --days "$IN_DAYS" --patch "$IN_PATCH" --players 200 --per-player 30 --max-matches 4000
+      - name: Registrar backtest sin fuga (historial de precisión)
+        continue-on-error: true
+        run: npx tsx scripts/record_backtest.ts
       - name: Validar que el archivo es utilizable
         run: npx tsx scripts/check_ladder.ts && npx tsx scripts/test_ladder.ts
       - name: Commit si hay cambios
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/data/ladderMeta.json src/data/ladderDrafts.json
+          git add src/data/ladderMeta.json src/data/ladderDrafts.json src/data/backtestHistory.json
           git diff --cached --quiet && echo "Sin cambios" || (git commit -m "Datos de ladder: actualización semanal automática" && git pull --rebase && git push)

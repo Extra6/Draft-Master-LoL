@@ -137,6 +137,19 @@ console.log(`  Acierto en la parte de prueba (partidas más nuevas, n=${te.lengt
 console.log(`    motor actual tal cual ${pct(a0)}${seT(a0, engNow.length)} · reajustado ${pct(a1)}${seT(a1, te.length)} · reajustado + fuerza de campeón ${pct(a2)}${seT(a2, te.length)}`);
 console.log('  Regla: un término solo merece entrar al motor si su coeficiente tiene IC95% que no cruza 0 Y mejora el acierto de prueba.');
 
+// --json <archivo>: resumen máquina-legible (lo usa scripts/record_backtest.ts para el historial semanal).
+const jsonOut = arg('json', '');
+if (jsonOut) {
+  const g = acc((r: any) => r.p), l = acc((r: any) => r.lane), c = acc((r: any) => r.comp);
+  const q = [0, 1, 2, 3].map((i) => { const seg = decided.slice(Math.floor((i * decided.length) / 4), Math.floor(((i + 1) * decided.length) / 4)); return { n: seg.length, acc: seg.length ? seg.filter((r) => (r.p > 50) === r.blueWon).length / seg.length : null }; });
+  fs.writeFileSync(jsonOut, JSON.stringify({
+    holdout: Boolean(holdoutDir), matches: rows.length, blueRate,
+    global: { acc: g.acc, n: g.n, ci95: 1.96 * Math.sqrt((g.acc * (1 - g.acc)) / g.n) },
+    lanes: { acc: l.acc, n: l.n }, comp: { acc: c.acc, n: c.n }, quartiles: q,
+    coef: { lane: m1.w[1], laneCi95: 1.96 * m1.se[1], comp: m1.w[2], compCi95: 1.96 * m1.se[2] },
+  }));
+}
+
 // ---- ¿Qué peso deberían tener las líneas en el valor global? (hoy 0.4 líneas / 0.6 composición)
 // Acierto con cada mezcla, en entrenamiento y en prueba, sobre valores SIN redondear. Si 0.0 o 0.2 no es peor que 0.4
 // en ambos tramos, el peso actual de líneas no está respaldado por los datos.

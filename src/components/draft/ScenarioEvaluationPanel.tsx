@@ -8,6 +8,7 @@ import { ChevronRight, RotateCcw, CheckCircle2, XCircle, Brain, Sparkles, Sword,
 import { getChampIconUrl, handleChampIconError } from "../../services/lolService";
 import { AnalysisPanel } from "./DraftPanels";
 import DecisionInsightCard from "../DecisionInsightCard";
+import { EdgeLabelChip, EdgeLabelToggle } from "./EdgeLabelChip";
 
 export interface ScenarioEvaluationPanelProps {
   debateResponse: DebateResponse | null;
@@ -185,6 +186,12 @@ export function ScenarioEvaluationPanel({ debateResponse, debateText, draft, eva
 
                           {/* Dual-Dimension Strategic Evaluation Panels: Lane Value vs Composition Value */}
                           {!evaluation.isUnavailable && (typeof evaluation.laneValue === "number" || typeof evaluation.compositionValue === "number") && (
+                            <div className="flex items-center justify-between text-[9px] text-lo-silver/50 font-mono">
+                              <span>Ventaja orientativa de draft, no una probabilidad de ganar.</span>
+                              <EdgeLabelToggle />
+                            </div>
+                          )}
+                          {!evaluation.isUnavailable && (typeof evaluation.laneValue === "number" || typeof evaluation.compositionValue === "number") && (
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                               {/* Lane Value Dimension */}
                               <div className="p-4 rounded-2xl bg-lo-deep/60 border border-lo-gray/30 space-y-2 relative overflow-hidden">
@@ -205,9 +212,12 @@ export function ScenarioEvaluationPanel({ debateResponse, debateText, draft, eva
                                     {evaluation.laneValue ?? "—"}/100
                                   </span>
                                 </div>
-                                <p className="text-[9px] uppercase tracking-wider text-lo-silver/70 font-mono">
-                                  Matchup Directo y Fase Temprana
-                                </p>
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="text-[9px] uppercase tracking-wider text-lo-silver/70 font-mono">
+                                    Matchup Directo y Fase Temprana
+                                  </p>
+                                  <EdgeLabelChip value={evaluation.laneValue} />
+                                </div>
                                 {evaluation.laneAnalysis && (
                                   <p className="text-xs text-lo-beige/90 leading-relaxed font-serif italic pt-1">
                                     {evaluation.laneAnalysis}
@@ -234,9 +244,12 @@ export function ScenarioEvaluationPanel({ debateResponse, debateText, draft, eva
                                     {evaluation.compositionValue ?? "—"}/100
                                   </span>
                                 </div>
-                                <p className="text-[9px] uppercase tracking-wider text-lo-silver/70 font-mono">
-                                  Sinergias 5v5 y Condiciones de Victoria
-                                </p>
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="text-[9px] uppercase tracking-wider text-lo-silver/70 font-mono">
+                                    Sinergias 5v5 y Condiciones de Victoria
+                                  </p>
+                                  <EdgeLabelChip value={evaluation.compositionValue} />
+                                </div>
                                 {evaluation.compositionAnalysis && (
                                   <p className="text-xs text-lo-beige/90 leading-relaxed font-serif italic pt-1">
                                     {evaluation.compositionAnalysis}
