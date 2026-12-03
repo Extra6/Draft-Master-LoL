@@ -24,7 +24,7 @@ assert(by('MonkeyKing')?.games === 10 && by('MonkeyKing')?.wins === 6, 'Resuelve
 assert(by('DrMundo')?.games === 13 && by('DrMundo')?.wins === 8, 'Winrate + partidas deriva victorias');
 assert(by('Milio')?.losses === 0, 'Formato con etiquetas');
 assert(by('Velkoz')?.games === 3 && by('TwistedFate')?.games === 7, 'Formato sin etiquetas y con tabs');
-assert(rejected.length >= 2 && !by('Inventado' as any), 'Campeón desconocido / números incoherentes se rechazan, no se inventan');
+assert(rejected.length >= 2 && !by('Inventado'), 'Campeón desconocido / números incoherentes se rechazan, no se inventan');
 
 const team = createBlankTeamProfile({ name: 'T', tag: 'T', sideType: 'OWN' });
 const pl = team.roster[4];

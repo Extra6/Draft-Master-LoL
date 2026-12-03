@@ -2,7 +2,7 @@
  * Resumen de escenario completado (resultado del dilema y acciones siguientes) (extraído de App.tsx, sin cambios de comportamiento).
  */
 import React from "react";
-import type { Champion, DraftState, DraftEvaluation, Role, Side, TurnType, TacticalDecisionRecord } from "../../types";
+import type { Champion, DraftScenario, DraftState, DraftEvaluation, Role, Side, TurnType, TacticalDecisionRecord } from "../../types";
 import { Sparkles, TrendingUp, Play } from "lucide-react";
 import { getChampIconUrl } from "../../services/lolService";
 
@@ -11,7 +11,7 @@ export interface ScenarioCompleteSummaryProps {
   draft: DraftState | null;
   handleContinueScenarioDraft: () => void;
   isScenarioComplete: boolean;
-  scenario: any;
+  scenario: DraftScenario | null;
   scenarioEvaluationRecord: { evaluation: DraftEvaluation; champ: Champion; role?: Role; type: TurnType; side: Side } | null;
   setEvaluation: (v: DraftEvaluation | null) => void;
   setShowLobby: (v: boolean) => void;

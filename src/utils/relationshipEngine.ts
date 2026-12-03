@@ -563,10 +563,10 @@ export function detectTeamWinConditions(
 /**
  * Calculates current active picks for both sides.
  */
-export function getActivePickIds(draft: any): { blue: string[]; red: string[]; all: string[] } {
+export function getActivePickIds(draft: { bluePicks?: { championId: string | null }[]; redPicks?: { championId: string | null }[] } | null | undefined): { blue: string[]; red: string[]; all: string[] } {
   if (!draft) return { blue: [], red: [], all: [] };
-  const blue = (draft.bluePicks || []).map((p: any) => p?.championId).filter(Boolean) as string[];
-  const red = (draft.redPicks || []).map((p: any) => p?.championId).filter(Boolean) as string[];
+  const blue = (draft.bluePicks || []).map((p) => p?.championId).filter((id): id is string => Boolean(id));
+  const red = (draft.redPicks || []).map((p) => p?.championId).filter((id): id is string => Boolean(id));
   return {
     blue,
     red,

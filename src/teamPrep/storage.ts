@@ -12,6 +12,7 @@ import {
   ChampionPoolEntry,
   IntegrationCapabilities,
   MatchRecord,
+  PoolTier,
   RiotRegion,
   RiotResolveAccountResult,
   RiotSyncPlayerResult,
@@ -121,40 +122,50 @@ export function normalizeMatchRecord(raw: Partial<MatchRecord>): MatchRecord {
 }
 
 /** Sanea un equipo importado/persistido: garantiza estructuras iteradas por la UI y el motor (roster, pool, members...). */
-export function normalizeTeamProfile(raw: any): TeamProfile | null {
-  if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id) return null;
+export function normalizeTeamProfile(rawInput: unknown): TeamProfile | null {
+  if (!rawInput || typeof rawInput !== 'object') return null;
+  const raw = rawInput as Record<string, unknown>;
+  if (typeof raw.id !== 'string' || !raw.id) return null;
   const sideType = raw.sideType === 'RIVAL' ? 'RIVAL' : 'OWN';
   const roleOk = (r: unknown): r is Role => ROLES_ORDER.includes(r as Role);
-  const rosterRaw: any[] = Array.isArray(raw.roster) ? raw.roster : [];
+  const poolTiers: readonly PoolTier[] = ['SIGNATURE', 'COMFORT', 'FLEX', 'SITUATIONAL', 'LEARNING'];
+  const rosterRaw: unknown[] = Array.isArray(raw.roster) ? raw.roster : [];
   const roster: RosterPlayer[] = rosterRaw
-    .filter((p) => p && typeof p === 'object' && roleOk(p.position))
-    .map((p) => ({
-      ...p,
-      id: typeof p.id === 'string' && p.id ? p.id : createId('plr'),
-      displayName: typeof p.displayName === 'string' ? p.displayName : '',
-      isStarter: p.isStarter !== false,
-      flexPositions: Array.from(new Set<Role>((Array.isArray(p.flexPositions) ? p.flexPositions : []).filter((r: any) => roleOk(r) && r !== p.position))),
-      riotAccount:
-        p.riotAccount && typeof p.riotAccount === 'object'
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && roleOk((item as Record<string, unknown>).position))
+    .map((p) => {
+      const position = p.position as Role;
+      const rawRiot = p.riotAccount && typeof p.riotAccount === 'object' ? (p.riotAccount as Record<string, unknown>) : null;
+      const rawPool = Array.isArray(p.pool) ? p.pool : [];
+      return {
+        ...(p as Partial<RosterPlayer>),
+        position,
+        id: typeof p.id === 'string' && p.id ? p.id : createId('plr'),
+        displayName: typeof p.displayName === 'string' ? p.displayName : '',
+        isStarter: p.isStarter !== false,
+        flexPositions: Array.from(
+          new Set<Role>((Array.isArray(p.flexPositions) ? p.flexPositions : []).filter((r): r is Role => roleOk(r) && r !== position))
+        ),
+        riotAccount: rawRiot
           ? {
-              ...p.riotAccount,
-              masteryHighlights: Array.isArray(p.riotAccount.masteryHighlights)
-                ? p.riotAccount.masteryHighlights
+              ...(rawRiot as unknown as NonNullable<RosterPlayer['riotAccount']>),
+              masteryHighlights: Array.isArray(rawRiot.masteryHighlights)
+                ? (rawRiot.masteryHighlights as NonNullable<RosterPlayer['riotAccount']>['masteryHighlights'])
                 : undefined,
             }
           : null,
-      claimedByMemberId: p.claimedByMemberId ?? null,
-      notes: typeof p.notes === 'string' ? p.notes : '',
-      pool: (Array.isArray(p.pool) ? p.pool : [])
-        .filter((e: any) => e && typeof e.championId === 'string' && e.championId)
-        .map((e: any) => ({
-          ...e,
-          id: typeof e.id === 'string' && e.id ? e.id : createId('pool'),
-          primaryRole: roleOk(e.primaryRole) ? e.primaryRole : p.position,
-          plausibleRoles: (Array.isArray(e.plausibleRoles) ? e.plausibleRoles : []).filter(roleOk),
-          tier: ['SIGNATURE', 'COMFORT', 'FLEX', 'SITUATIONAL', 'LEARNING'].includes(e.tier) ? e.tier : 'SITUATIONAL',
-        })),
-    }));
+        claimedByMemberId: typeof p.claimedByMemberId === 'string' ? p.claimedByMemberId : null,
+        notes: typeof p.notes === 'string' ? p.notes : '',
+        pool: rawPool
+          .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object' && typeof (entry as Record<string, unknown>).championId === 'string' && Boolean((entry as Record<string, unknown>).championId))
+          .map((e) => ({
+            ...(e as unknown as ChampionPoolEntry),
+            id: typeof e.id === 'string' && e.id ? e.id : createId('pool'),
+            primaryRole: roleOk(e.primaryRole) ? e.primaryRole : position,
+            plausibleRoles: (Array.isArray(e.plausibleRoles) ? e.plausibleRoles : []).filter(roleOk),
+            tier: poolTiers.includes(e.tier as PoolTier) ? (e.tier as PoolTier) : 'SITUATIONAL',
+          })),
+      };
+    });
   for (const position of ROLES_ORDER) {
     if (!roster.some((p) => p.position === position)) {
       roster.push({
@@ -253,8 +264,9 @@ function getSafeStorage(): Storage | null {
     if (typeof window !== 'undefined' && window.localStorage) {
       return window.localStorage;
     }
-    if (typeof globalThis !== 'undefined' && (globalThis as any).localStorage) {
-      return (globalThis as any).localStorage as Storage;
+    const globalStorage = (globalThis as { localStorage?: Storage }).localStorage;
+    if (typeof globalThis !== 'undefined' && globalStorage) {
+      return globalStorage;
     }
   } catch {
     return null;
@@ -326,8 +338,9 @@ export function saveTeamPrepWorkspace(state: TeamPrepWorkspaceState): SaveResult
   try {
     storage.setItem(TEAM_PREP_STORAGE_KEY, JSON.stringify(state));
     return { ok: true };
-  } catch (err: any) {
-    const quota = err?.name === 'QuotaExceededError' || err?.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err?.code === 22;
+  } catch (err: unknown) {
+    const errObj = err && typeof err === 'object' ? (err as { name?: unknown; code?: unknown }) : null;
+    const quota = errObj?.name === 'QuotaExceededError' || errObj?.name === 'NS_ERROR_DOM_QUOTA_REACHED' || errObj?.code === 22;
     return { ok: false, reason: quota ? 'QUOTA' : 'ERROR' };
   }
 }

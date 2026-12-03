@@ -371,6 +371,76 @@ try {
   step('16. Enlace compartido carga el draft en el tablero (Lulu SUP azul, Ezreal ADC rojo)', consumed && /LULU/i.test(supText) && /EZREAL/i.test(adcText), `${supText.slice(0, 30)} | ${adcText.slice(0, 30)}`);
 } catch (e) { step('16. Enlace compartido', false, e.message); }
 
+// Escenario 17: Accesibilidad (nombres en botones, Escape y retorno de foco en modales/drawer)
+try {
+  const missingNames = await ev(`(() => {
+    const btns = [...document.querySelectorAll('button')].filter(b => {
+      const r = b.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(b).visibility !== 'hidden';
+    });
+    return btns
+      .filter(b => !(b.innerText || '').trim() && !b.getAttribute('aria-label') && !b.getAttribute('aria-labelledby'))
+      .map(b => b.outerHTML.slice(0, 80));
+  })()`);
+  const pressEscape = async () => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await sleep(250);
+  };
+  await click(`document.querySelector('#secondary-menu-trigger')`);
+  const drawerFocusIn = await waitFor(`(() => {
+    const d = document.querySelector('#secondary-nav-drawer');
+    return !!d && d.getAttribute('role') === 'dialog' && d.getAttribute('aria-modal') === 'true' && d.contains(document.activeElement);
+  })()`, 3000);
+  await pressEscape();
+  const drawerRestored = await waitFor(`!document.querySelector('#secondary-nav-drawer') && document.activeElement?.id === 'secondary-menu-trigger'`, 3000);
+
+  await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
+  const settingsDialogOpen = await waitFor(`(() => {
+    const d = document.querySelector('[role="dialog"][aria-modal="true"]');
+    return !!d && d.contains(document.activeElement);
+  })()`, 3000);
+  await pressEscape();
+  const settingsRestored = await waitFor(`!document.querySelector('[role="dialog"][aria-modal="true"]') && document.activeElement?.dataset?.testid === 'settings-trigger-btn'`, 3000);
+
+  step(
+    '17. Accesibilidad: botones con nombre accesible, Escape y retorno de foco en drawer y modal',
+    Array.isArray(missingNames) && missingNames.length === 0 && drawerFocusIn && drawerRestored && settingsDialogOpen && settingsRestored,
+    `missing=${JSON.stringify(missingNames)}, drawerFocus=${drawerFocusIn}, drawerRestore=${drawerRestored}, settingsFocus=${settingsDialogOpen}, settingsRestore=${settingsRestored}`
+  );
+} catch (e) { step('17. Accesibilidad', false, e.message); }
+
+// Escenario 18: Responsive en 1280px, 768px y 360px sin overflow horizontal en Sandbox ni Team Prep
+try {
+  const checkViewportOverflow = async (width, height) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 });
+    await sleep(250);
+    return ev(`({ scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth, ok: document.documentElement.scrollWidth <= window.innerWidth + 1 })`);
+  };
+  const sb1280 = await checkViewportOverflow(1280, 800);
+  const sb768 = await checkViewportOverflow(768, 1024);
+  const sb360 = await checkViewportOverflow(360, 740);
+  await shot('18_sandbox_360px');
+
+  await send('Emulation.clearDeviceMetricsOverride');
+  await sleep(200);
+  await click(`document.querySelector('#secondary-menu-trigger')`);
+  await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
+  await click(`document.querySelector('[data-testid="nav-roster"]')`);
+  await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]')`, 4000);
+  const tp768 = await checkViewportOverflow(768, 1024);
+  const tp360 = await checkViewportOverflow(360, 740);
+  await shot('18_team_prep_360px');
+  await send('Emulation.clearDeviceMetricsOverride');
+
+  const allOk = sb1280?.ok && sb768?.ok && sb360?.ok && tp768?.ok && tp360?.ok;
+  step(
+    '18. Diseño responsive sin overflow horizontal (1280px, 768px y 360px)',
+    Boolean(allOk),
+    `sb1280=${sb1280?.scrollW}/${sb1280?.innerW}, sb768=${sb768?.scrollW}/${sb768?.innerW}, sb360=${sb360?.scrollW}/${sb360?.innerW}, tp768=${tp768?.scrollW}/${tp768?.innerW}, tp360=${tp360?.scrollW}/${tp360?.innerW}`
+  );
+} catch (e) { step('18. Diseño responsive', false, e.message); }
+
 
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);

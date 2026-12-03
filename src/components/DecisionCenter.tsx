@@ -387,7 +387,7 @@ export default function DecisionCenter({
                         : st?.status === 'FLEX_SWAP'
                           ? 'border-cyan-400/35 text-cyan-200/90 hover:border-cyan-300'
                           : st?.status === 'FIXED'
-                            ? 'border-white/10 text-lo-silver/50 hover:text-lo-silver'
+                            ? 'border-white/10 text-lo-silver/75 hover:text-white'
                             : 'border-white/10 text-lo-silver hover:text-white'
                     }`}
                   >

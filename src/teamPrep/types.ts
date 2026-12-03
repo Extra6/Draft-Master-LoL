@@ -397,6 +397,17 @@ export interface CalendarEvent {
   notes?: string;
 }
 
+export interface RiotSyncPlayerParams {
+  gameName?: string;
+  tagLine?: string;
+  puuid?: string;
+  region: RiotRegion;
+  maxNewMatches?: number;
+  knownMatchIds?: string[];
+  expectedPuuid?: string;
+  forceRefresh?: boolean;
+}
+
 export interface TeamPrepWorkspaceState {
   version: 1;
   activeOwnTeamId: string | null;

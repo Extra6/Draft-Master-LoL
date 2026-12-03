@@ -366,7 +366,7 @@ export default function ChampionPoolsView({
         tagLine: acc.tagLine || undefined,
         region: acc.region || selectedTeam.region,
         forceRefresh,
-        sync: (params) => syncRiotPlayer(params as any),
+        sync: (params) => syncRiotPlayer(params),
         onProgress: ({ player: merged, backlogRemaining, waitingMs }) => {
           if (!mountedRef.current) return;
           setSyncNoticeByPlayer((prev) => ({
@@ -408,9 +408,9 @@ export default function ChampionPoolsView({
         ...prev,
         [targetPlayerId]: result.masteryHighlights,
       }));
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (!mountedRef.current) return;
-      const msg = err?.message || 'Error al sincronizar con Riot API.';
+      const msg = err instanceof Error && err.message ? err.message : 'Error al sincronizar con Riot API.';
       onUpdateWorkspace((prev) => ({
         ...prev,
         teams: prev.teams.map((t) =>
@@ -500,10 +500,10 @@ export default function ChampionPoolsView({
         ...prev,
         [targetPlayerId]: `Cuenta vinculada y guardada: ${result.analyzedMatchesCount} partidas descargadas${result.backlogRemaining > 0 ? ` (${result.backlogRemaining}+ pendientes: sincronizá de nuevo)` : ''}, ${result.totalMasteryCount} campeones con maestría.`,
       }));
-    } catch (err: any) {
+    } catch (err: unknown) {
       setSyncNoticeByPlayer((prev) => ({
         ...prev,
-        [targetPlayerId]: err?.message || 'No se pudo vincular el Riot ID.',
+        [targetPlayerId]: err instanceof Error && err.message ? err.message : 'No se pudo vincular el Riot ID.',
       }));
     } finally {
       setSyncingPlayerId(null);
@@ -981,7 +981,7 @@ export default function ChampionPoolsView({
                                       title={on ? `Quitar ${role} de los roles posibles` : `Agregar ${role} como rol flex`}
                                       onClick={() => togglePoolEntryRole(selectedTeam.id, selectedPlayer.id, entry.id, role)}
                                       className={`px-1 py-0.5 rounded border text-[9px] cursor-pointer ${
-                                        on ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300' : 'border-white/10 text-lo-silver/50 hover:text-lo-silver'
+                                        on ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300' : 'border-white/10 text-lo-silver/75 hover:text-lo-beige'
                                       }`}
                                     >
                                       {role === 'SUPPORT' ? 'SUP' : role.slice(0, 3)}
@@ -1032,7 +1032,8 @@ export default function ChampionPoolsView({
                                 onClick={() =>
                                   removePoolEntry(selectedTeam.id, selectedPlayer.id, entry.id)
                                 }
-                                className="p-1 text-lo-silver hover:text-lo-red cursor-pointer"
+                                className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
+                                aria-label={`Quitar ${champNameOf(entry.championId)} del pool`}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>

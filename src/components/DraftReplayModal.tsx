@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import {
   X,
   ChevronLeft,
@@ -59,17 +60,23 @@ export default function DraftReplayModal({
 
   const clampedStep = Math.max(0, Math.min(maxTurn, step));
 
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useAccessibleDialog({
+    isOpen,
+    onClose,
+    containerRef: modalRef,
+  });
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'ArrowLeft') setStep((s) => Math.max(0, s - 1));
       else if (e.key === 'ArrowRight') setStep((s) => Math.min(maxTurn, s + 1));
-      else if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, maxTurn, onClose]);
+  }, [isOpen, maxTurn]);
 
   const boardAtTurn = useMemo(() => {
     if (!draft) return null;
@@ -159,12 +166,15 @@ export default function DraftReplayModal({
   return (
     <div
       id="draft-replay-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Replay Cronológico del Draft"
       className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-5xl max-h-[92vh] bg-lo-deep border border-lo-gold/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-lo-beige">
+      <div ref={modalRef} tabIndex={-1} className="w-full max-w-5xl max-h-[92vh] bg-lo-deep border border-lo-gold/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-lo-beige">
         {/* Header */}
         <div className="px-6 py-4 border-b border-lo-gold/20 flex items-center justify-between bg-black/30 shrink-0">
           <div className="flex items-center gap-3">
@@ -191,7 +201,9 @@ export default function DraftReplayModal({
               {copiedTurn ? '¡Copiado!' : 'Copiar turno'}
             </button>
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Cerrar replay del draft"
               className="p-2 rounded-full hover:bg-white/10 text-lo-silver transition-colors"
               title="Cerrar replay (Esc)"
             >

@@ -39,7 +39,7 @@ let unreadable = 0;
 function* load(): Generator<LadderMatch> {
   for (const f of files) { try { yield JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; } catch { unreadable++; } }
 }
-const resolve = (p: any) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
+const resolve = (p: import('../src/ladder/aggregate').LadderParticipant) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
 
 if (flag('inspect')) {
   const count = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);

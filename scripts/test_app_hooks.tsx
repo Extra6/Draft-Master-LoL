@@ -68,24 +68,25 @@ for (const [file, comps] of [
 /* 2. Render real en jsdom */
 async function renderTest() {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
-  const g: any = globalThis;
+  const g = globalThis as Record<string, unknown>;
+  const domWin = dom.window as unknown as Record<string, unknown>;
   g.window = dom.window; g.document = dom.window.document; g.localStorage = dom.window.localStorage;
   Object.defineProperty(g, 'navigator', { value: dom.window.navigator, configurable: true });
-  for (const k of ['Element', 'HTMLElement', 'Node', 'SVGElement', 'Event', 'MouseEvent', 'KeyboardEvent', 'CustomEvent', 'MutationObserver', 'getComputedStyle', 'DOMParser', 'HTMLInputElement', 'DocumentFragment', 'Image']) { if ((dom.window as any)[k]) g[k] = (dom.window as any)[k]; }
+  for (const k of ['Element', 'HTMLElement', 'Node', 'SVGElement', 'Event', 'MouseEvent', 'KeyboardEvent', 'CustomEvent', 'MutationObserver', 'getComputedStyle', 'DOMParser', 'HTMLInputElement', 'DocumentFragment', 'Image']) { if (domWin[k]) g[k] = domWin[k]; }
   g.IS_REACT_ACT_ENVIRONMENT = true;
-  g.requestAnimationFrame = (cb: any) => setTimeout(cb, 0); g.cancelAnimationFrame = clearTimeout;
+  g.requestAnimationFrame = (cb: () => void) => setTimeout(cb, 0); g.cancelAnimationFrame = clearTimeout;
   g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   g.IntersectionObserver = g.ResizeObserver;
-  dom.window.matchMedia = dom.window.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} } as any));
+  dom.window.matchMedia = dom.window.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList));
   g.matchMedia = dom.window.matchMedia;
   g.fetch = () => Promise.reject(new Error('offline (test)')); // fuerza el roster oficial local
-  dom.window.fetch = g.fetch;
+  dom.window.fetch = g.fetch as typeof fetch;
   dom.window.scrollTo = () => {};
   g.scrollTo = () => {};
 
   const errors: string[] = [];
   const origErr = console.error;
-  console.error = (...a: any[]) => { errors.push(a.map(String).join(' ')); };
+  console.error = (...a: unknown[]) => { errors.push(a.map(String).join(' ')); };
 
   const React = (await import('react')).default;
   const { createRoot } = await import('react-dom/client');
@@ -97,9 +98,10 @@ async function renderTest() {
   const settle = async (ms = 300) => { await act(async () => { await new Promise(r => setTimeout(r, ms)); }); };
 
   await act(async () => { root.render(React.createElement(App)); });
-  const loadingShown = /Initializing Strategic Engine/i.test(container.textContent || '');
-  for (let i = 0; i < 60 && /Initializing Strategic Engine/i.test(container.textContent || ''); i++) await settle(500); // el fetch offline reintenta con backoff
-  const loaded = !/Initializing Strategic Engine/i.test(container.textContent || '') && container.querySelectorAll('button').length > 3;
+  const loadingRx = /Initializing Strategic Engine|Cargando Draftmaster/i;
+  const loadingShown = loadingRx.test(container.textContent || '');
+  for (let i = 0; i < 60 && loadingRx.test(container.textContent || ''); i++) await settle(500); // el fetch offline reintenta con backoff
+  const loaded = !loadingRx.test(container.textContent || '') && container.querySelectorAll('button').length > 3;
   if (!loaded) console.log('DOM:', (container.textContent || '').slice(0, 300), '| buttons', container.querySelectorAll('button').length);
   ok(loaded, `App pasa de carga a cargada (pantalla de carga mostrada: ${loadingShown})`);
 

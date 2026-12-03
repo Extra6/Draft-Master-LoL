@@ -1949,14 +1949,11 @@ export function checkUntargetabilityAccessCounter(
 ): MechanicalInteractionResult | null {
   const capsA = getChampionCapabilities(champA.id);
   const capsB = getChampionCapabilities(champB.id);
-  const untargetable = profileA.invulnerability?.type === 'UNTARGETABLE'
+  const untargetable: { abilityKey: string; abilityName: string } | null = profileA.invulnerability?.type === 'UNTARGETABLE'
     ? profileA.invulnerability
     : (capsA?.defensive?.hasUntargetability ? {
-        abilityKey: 'Kit' as any,
+        abilityKey: 'Kit',
         abilityName: 'Ventana de intargetabilidad',
-        type: 'UNTARGETABLE' as const,
-        durationSeconds: 1.5,
-        description: 'Vuelve temporalmente inseleccionable al usuario para esquivar proyectiles o remates dirigidos.'
       } : null);
 
   if (!untargetable) return null;

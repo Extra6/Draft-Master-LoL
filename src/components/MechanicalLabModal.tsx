@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import {
   X,
   Search,
@@ -110,15 +111,12 @@ export default function MechanicalLabModal({
   const [pendingSide, setPendingSide] = useState<'ALLY' | 'ENEMY'>('ENEMY');
   const [filterMode, setFilterMode] = useState<'ALL' | 'CONFIRMED' | 'CONDITIONAL'>('ALL');
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useAccessibleDialog({
+    isOpen,
+    onClose,
+    containerRef: modalRef,
+  });
 
   const filteredRoster = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -192,12 +190,15 @@ export default function MechanicalLabModal({
   return (
     <div
       id="mechanical-lab-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Laboratorio de Mecánicas e Interacciones"
       className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-6xl max-h-[92vh] bg-lo-deep border border-lo-gold/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-lo-beige">
+      <div ref={modalRef} tabIndex={-1} className="w-full max-w-6xl max-h-[92vh] bg-lo-deep border border-lo-gold/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-lo-beige">
         {/* Header */}
         <div className="px-6 py-4 border-b border-lo-gold/20 flex items-center justify-between bg-black/30 shrink-0">
           <div className="flex items-center gap-3">
@@ -208,13 +209,15 @@ export default function MechanicalLabModal({
               <h2 className="text-lg font-serif italic text-lo-gold">
                 Laboratorio de Mecánicas e Interacciones
               </h2>
-              <p className="text-[10px] font-mono uppercase tracking-widest text-lo-silver/70">
+              <p className="text-[10px] font-mono uppercase tracking-widest text-lo-silver/75">
                 Cadena Causal Determinista · Campeón → Habilidad → Efecto → Condición → Consecuencia
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Cerrar laboratorio de mecánicas"
             className="p-2 rounded-full hover:bg-white/10 text-lo-silver transition-colors"
             title="Cerrar laboratorio"
           >
@@ -286,8 +289,10 @@ export default function MechanicalLabModal({
                           </div>
                         </div>
                         <button
+                          type="button"
                           onClick={() => setSlots((prev) => prev.filter((_, i) => i !== idx))}
                           disabled={slots.length <= 2}
+                          aria-label={`Quitar a ${slot.champion.name} del análisis`}
                           className="p-1.5 rounded-lg hover:bg-white/10 text-lo-silver disabled:opacity-25"
                           title="Quitar campeón (mínimo 2)"
                         >
@@ -400,7 +405,7 @@ export default function MechanicalLabModal({
               </div>
 
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-lo-silver/60 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-lo-silver/75 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={search}
@@ -505,7 +510,7 @@ export default function MechanicalLabModal({
                 </div>
 
                 {pair.interactions.length === 0 ? (
-                  <p className="text-xs text-lo-silver/60 italic">
+                  <p className="text-xs text-lo-silver/75 italic">
                     No hay interacciones mecánicas críticas registradas bajo este filtro entre{' '}
                     {pair.slotA.champion.name} y {pair.slotB.champion.name}; su interacción depende de
                     estadísticas de carril y posicionamiento estándar.
@@ -560,7 +565,7 @@ export default function MechanicalLabModal({
                           {/* 7-step causal chain grid */}
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
                             <div className="bg-black/30 rounded-lg p-2 border border-white/5">
-                              <span className="text-[9px] font-mono uppercase text-lo-silver/60 block">
+                              <span className="text-[9px] font-mono uppercase text-lo-silver/75 block">
                                 Campeón → Habilidad → Efecto
                               </span>
                               <span className="text-lo-beige font-semibold">
@@ -568,7 +573,7 @@ export default function MechanicalLabModal({
                               </span>
                             </div>
                             <div className="bg-black/30 rounded-lg p-2 border border-white/5">
-                              <span className="text-[9px] font-mono uppercase text-lo-silver/60 block">
+                              <span className="text-[9px] font-mono uppercase text-lo-silver/75 block">
                                 Condición / Mecánica Objetivo
                               </span>
                               <span className="text-lo-beige">
@@ -578,7 +583,7 @@ export default function MechanicalLabModal({
                               </span>
                             </div>
                             <div className="bg-black/30 rounded-lg p-2 border border-white/5">
-                              <span className="text-[9px] font-mono uppercase text-lo-silver/60 block">
+                              <span className="text-[9px] font-mono uppercase text-lo-silver/75 block">
                                 Frecuencia y Evitabilidad
                               </span>
                               <span className="text-lo-beige">

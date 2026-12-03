@@ -216,10 +216,12 @@ export async function getAllChampions(): Promise<Champion[]> {
         ? `/api/lol/champions/${encodeURIComponent(v)}`
         : `${DDRAGON_ORIGIN}/cdn/${encodeURIComponent(v)}/data/en_US/champion.json`;
       const response = await fetchWithRetry(targetUrl, {}, 1, 350);
-      const data = await response.json();
+      const data = (await response.json()) as {
+        data?: Record<string, { id: string; key?: string | number; name: string; title: string; tags?: string[] }>;
+      };
 
       if (data && data.data && Object.keys(data.data).length >= 173) {
-        const freshChamps: Champion[] = Object.values(data.data).map((champ: any) => ({
+        const freshChamps: Champion[] = Object.values(data.data).map((champ) => ({
           id: champ.id,
           key: champ.key ? String(champ.key) : undefined,
           name: champ.name,

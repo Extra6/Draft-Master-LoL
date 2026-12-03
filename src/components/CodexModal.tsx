@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useAccessibleDialog } from "../hooks/useAccessibleDialog";
 import { motion } from "motion/react";
 import {
   X,
@@ -62,13 +63,12 @@ export default function CodexModal({
     };
   }, [champion]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useAccessibleDialog({
+    isOpen: true,
+    onClose,
+    containerRef: modalRef,
+  });
 
   const capabilities = useMemo(() => getChampionCapabilities(champion.id), [champion.id]);
   const proStats = useMemo(() => proChampion(champion.id), [champion.id]);
@@ -148,8 +148,18 @@ export default function CodexModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Códice de ${champion.name}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md overflow-y-auto"
+    >
       <motion.div
+        ref={modalRef}
+        tabIndex={-1}
         initial={{ opacity: 0, scale: 0.9, y: 30 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.9, y: 30 }}
@@ -177,7 +187,9 @@ export default function CodexModal({
             </span>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Cerrar códice"
             className="w-9 h-9 rounded-full bg-lo-deep/80 border border-white/10 flex items-center justify-center text-lo-silver hover:text-white hover:border-lo-gold transition-all"
             title="Volver al Draft"
           >
@@ -211,7 +223,7 @@ export default function CodexModal({
                 <h2 className="text-3xl lg:text-4xl font-serif italic text-lo-gold tracking-tighter">
                   {champion.name}
                 </h2>
-                <p className="text-lo-silver/60 text-[10px] lg:text-xs uppercase tracking-widest font-mono">
+                <p className="text-lo-silver/75 text-[10px] lg:text-xs uppercase tracking-widest font-mono">
                   {champion.title}
                 </p>
                 <div className="flex flex-wrap items-center gap-2 mt-1 justify-center sm:justify-start text-[10px] font-mono">
@@ -240,7 +252,7 @@ export default function CodexModal({
                       ? "bg-cyan-500/15 border-cyan-500/30 text-cyan-300"
                       : assessment.tier === "OFF_META_PLAYABLE"
                       ? "bg-amber-500/15 border-amber-500/30 text-amber-300"
-                      : "bg-white/5 border-white/10 text-lo-silver/60";
+                      : "bg-white/5 border-white/10 text-lo-silver/75";
                   return (
                     <div
                       key={role}
@@ -393,7 +405,7 @@ export default function CodexModal({
                         </div>
                       ))
                     ) : (
-                      <span className="text-lo-silver/60 italic">Sinergia versátil estándar con múltiples composiciones.</span>
+                      <span className="text-lo-silver/75 italic">Sinergia versátil estándar con múltiples composiciones.</span>
                     )}
                   </div>
                 </div>
@@ -415,7 +427,7 @@ export default function CodexModal({
                         </div>
                       ))
                     ) : (
-                      <span className="text-lo-silver/60 italic">Sin anulaciones duras exclusivas; depende de ejecución en carril.</span>
+                      <span className="text-lo-silver/75 italic">Sin anulaciones duras exclusivas; depende de ejecución en carril.</span>
                     )}
                   </div>
                 </div>
@@ -437,7 +449,7 @@ export default function CodexModal({
                         </div>
                       ))
                     ) : (
-                      <span className="text-lo-silver/60 italic">Perfil estable frente a herramientas de interrupción comunes.</span>
+                      <span className="text-lo-silver/75 italic">Perfil estable frente a herramientas de interrupción comunes.</span>
                     )}
                   </div>
                 </div>

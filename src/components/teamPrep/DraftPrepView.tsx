@@ -309,7 +309,8 @@ export default function DraftPrepView({
                               prev.activeSeriesId === s.id ? null : prev.activeSeriesId,
                           }))
                         }
-                        className="p-1 text-lo-silver hover:text-lo-red cursor-pointer"
+                        className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
+                        aria-label={`Eliminar serie ${s.title}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

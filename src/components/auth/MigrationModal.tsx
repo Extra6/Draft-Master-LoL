@@ -6,7 +6,8 @@
  * hacia la cuenta persistente en el servidor.
  */
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog';
 import { Cloud, GitMerge, HardDrive, Loader2, RefreshCw } from 'lucide-react';
 import type { TeamPrepWorkspaceState } from '../../teamPrep/types';
 import type { SavedComposition, TacticalDecisionRecord } from '../../types';
@@ -36,6 +37,12 @@ export default function MigrationModal({
 }: MigrationModalProps) {
   const [busyStrategy, setBusyStrategy] = useState<'MERGE' | 'KEEP_CLOUD' | 'REPLACE_CLOUD' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useAccessibleDialog({
+    isOpen,
+    containerRef: modalRef,
+    closeOnEscape: false,
+  });
 
   if (!isOpen) return null;
 
@@ -44,8 +51,8 @@ export default function MigrationModal({
     setBusyStrategy(strategy);
     try {
       await onChooseStrategy(strategy);
-    } catch (err: any) {
-      setError(err?.message || 'Error al migrar datos a tu cuenta.');
+    } catch (err: unknown) {
+      setError(err instanceof Error && err.message ? err.message : 'Error al migrar datos a tu cuenta.');
     } finally {
       setBusyStrategy(null);
     }
@@ -73,7 +80,7 @@ export default function MigrationModal({
       aria-label="Sincronizar datos locales con tu cuenta"
       data-testid="migration-modal"
     >
-      <div className="w-full max-w-lg bg-[#07111d] border border-lo-gold/40 rounded-2xl p-5 space-y-4 shadow-2xl text-xs">
+      <div ref={modalRef} tabIndex={-1} className="w-full max-w-lg bg-[#07111d] border border-lo-gold/40 rounded-2xl p-5 space-y-4 shadow-2xl text-xs">
         <div>
           <div className="text-[10px] font-mono uppercase tracking-wider text-lo-gold">
             Migración segura a tu cuenta

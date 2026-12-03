@@ -25359,10 +25359,7 @@ function checkUntargetabilityAccessCounter(champA, profileA, champB, profileB, c
   const capsB = getChampionCapabilities(champB.id);
   const untargetable = profileA.invulnerability?.type === "UNTARGETABLE" ? profileA.invulnerability : capsA?.defensive?.hasUntargetability ? {
     abilityKey: "Kit",
-    abilityName: "Ventana de intargetabilidad",
-    type: "UNTARGETABLE",
-    durationSeconds: 1.5,
-    description: "Vuelve temporalmente inseleccionable al usuario para esquivar proyectiles o remates dirigidos."
+    abilityName: "Ventana de intargetabilidad"
   } : null;
   if (!untargetable) return null;
   const hasTargetedThreat = Boolean(

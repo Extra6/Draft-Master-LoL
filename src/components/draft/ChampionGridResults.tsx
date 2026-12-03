@@ -104,12 +104,14 @@ export function ChampionGridResults({ draft, filteredChampions, gridChampSynergi
                               {/* Hover over-layer absolute info click icon */}
                               {!isDisabled && (
                                 <button
+                                  type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setSelectedCodexChamp(champ);
                                   }}
-                                  className="absolute top-1.5 left-1.5 z-40 bg-lo-deep/90 border border-lo-gold/30 hover:border-lo-gold hover:bg-lo-gold hover:text-lo-deep text-lo-gold p-1.5 rounded-md transition-all opacity-0 group-hover:opacity-100 shadow-md"
+                                  className="absolute top-1.5 left-1.5 z-40 bg-lo-deep/90 border border-lo-gold/30 hover:border-lo-gold hover:bg-lo-gold hover:text-lo-deep text-lo-gold p-1.5 rounded-md transition-all opacity-0 group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 shadow-md"
                                   title={`Ver ficha de ${champ.name} en el Códice`}
+                                  aria-label={`Ver ficha de ${champ.name} en el Códice`}
                                 >
                                   <Info className="w-3 h-3" />
                                 </button>

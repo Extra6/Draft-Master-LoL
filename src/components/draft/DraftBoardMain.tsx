@@ -1,7 +1,7 @@
 /**
  * Tablero principal del draft: selector de campeones, filtros, HUD estratégico y barra de preparación (extraído de App.tsx, sin cambios de comportamiento).
  */
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { motion } from "motion/react";
 import { Search, Sparkles, Sword } from "lucide-react";
 import type { Champion, DraftState, DraftEvaluation, Role, Side, ActiveSlot, DRAFT_ORDER } from "../../types";
@@ -11,8 +11,9 @@ import { ChampionGridResults } from "./ChampionGridResults";
 import type { TeamStrategicState } from "../../types/draftEvidence";
 import type { buildSandboxTeamPrepContext, buildSandboxDecisionContext } from "../../teamPrep/sandboxBridge";
 import StrategicDraftHud, { type LivePickEvolutionRecord } from "../StrategicDraftHud";
-import DecisionCenter from "../DecisionCenter";
 import InteractionsPanel from "../InteractionsPanel";
+
+const DecisionCenter = lazy(() => import("../DecisionCenter"));
 
 export interface DraftBoardMainProps {
   competitiveNextTurn: { side: Side; type: "PICK" | "BAN" } | null;
@@ -214,12 +215,12 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                           showSynergyOverlay && teammateIds.length > 0
                             ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_15px_rgba(200,170,110,0.35)] font-black"
                             : teammateIds.length === 0
-                              ? "opacity-40 border-lo-gray/20 text-lo-silver/40 cursor-not-allowed bg-transparent"
+                              ? "opacity-55 border-lo-gray/25 text-lo-silver/75 cursor-not-allowed bg-transparent"
                               : "bg-lo-deep/40 border-lo-gray/50 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
                         }`}
                       >
                         <Sparkles
-                          className={`w-3.5 h-3.5 ${showSynergyOverlay && teammateIds.length > 0 ? "animate-pulse text-lo-gold" : "text-lo-silver/60"}`}
+                          className={`w-3.5 h-3.5 ${showSynergyOverlay && teammateIds.length > 0 ? "animate-pulse text-lo-gold" : "text-lo-silver/75"}`}
                         />
                         <span>Mapa de Sinergias</span>
                       </button>
@@ -264,52 +265,60 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
 
                     {/* Competitive & Guided Draft Decision Engine */}
                     {draft && !isDraftComplete && !isBuilderMode && (
-                      <DecisionCenter
-                        idle={false}
-                        draft={draft}
-                        champions={champions}
-                        autoRun={
-                          isCompetitiveMode ||
-                          (!isBuilderMode && !evaluation && !evaluating)
+                      <Suspense
+                        fallback={
+                          <div className="mb-4 rounded-2xl border border-lo-gold/25 bg-lo-deep/60 p-4 text-xs font-mono text-lo-gold/70">
+                            Cargando motor de decisiones...
+                          </div>
                         }
-                        competitiveMode={isCompetitiveMode}
-                        guidedMode={!isBuilderMode && !isCompetitiveMode}
-                        forcedTurn={
-                          isCompetitiveMode
-                            ? competitiveNextTurn
-                            : guidedNextTurn
-                        }
-                        onlyRole={null}
-                        teamPrep={decisionTeamPrepContext}
-                        onSelectChampion={(c, roleMeta) => {
-                          setPreviewChamp(c);
-                          if (
-                            !isBuilderMode &&
-                            roleMeta?.role &&
-                            currentTurn?.type === "PICK" &&
-                            currentTurn.side === draft.playerSide
-                          ) {
-                            setActiveSlot({
-                              type: "PICK",
-                              role: roleMeta.role,
-                              side: draft.playerSide,
-                            });
-                            if (roleMeta.displacedRole) {
-                              setPendingRoleSwap({
-                                champId: c.id,
+                      >
+                        <DecisionCenter
+                          idle={false}
+                          draft={draft}
+                          champions={champions}
+                          autoRun={
+                            isCompetitiveMode ||
+                            (!isBuilderMode && !evaluation && !evaluating)
+                          }
+                          competitiveMode={isCompetitiveMode}
+                          guidedMode={!isBuilderMode && !isCompetitiveMode}
+                          forcedTurn={
+                            isCompetitiveMode
+                              ? competitiveNextTurn
+                              : guidedNextTurn
+                          }
+                          onlyRole={null}
+                          teamPrep={decisionTeamPrepContext}
+                          onSelectChampion={(c, roleMeta) => {
+                            setPreviewChamp(c);
+                            if (
+                              !isBuilderMode &&
+                              roleMeta?.role &&
+                              currentTurn?.type === "PICK" &&
+                              currentTurn.side === draft.playerSide
+                            ) {
+                              setActiveSlot({
+                                type: "PICK",
                                 role: roleMeta.role,
-                                displacedRole: roleMeta.displacedRole,
+                                side: draft.playerSide,
                               });
+                              if (roleMeta.displacedRole) {
+                                setPendingRoleSwap({
+                                  champId: c.id,
+                                  role: roleMeta.role,
+                                  displacedRole: roleMeta.displacedRole,
+                                });
+                              } else {
+                                setPendingRoleSwap(null);
+                              }
                             } else {
                               setPendingRoleSwap(null);
                             }
-                          } else {
-                            setPendingRoleSwap(null);
-                          }
-                        }}
-                        onOpenTeamPrep={() => setActiveSection("ROSTER")}
-                        onOpenSettings={() => setShowConfig(true)}
-                      />
+                          }}
+                          onOpenTeamPrep={() => setActiveSection("ROSTER")}
+                          onOpenSettings={() => setShowConfig(true)}
+                        />
+                      </Suspense>
                     )}
 
                     {/* Sandbox Libre: sin Decision Center; solo las interacciones causales del tablero */}
@@ -322,14 +331,14 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                     <div className="flex flex-col gap-3 mb-6">
                       {/* Lane / Role Filter Row */}
                       <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/40 shrink-0 select-none mr-2">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/75 shrink-0 select-none mr-2">
                           Líneas:
                         </span>
-                        {["all", "TOP", "JUNGLE", "MID", "ADC", "SUPPORT"].map(
+                        {(["all", "TOP", "JUNGLE", "MID", "ADC", "SUPPORT"] as const).map(
                           (role) => (
                             <button
                               key={role}
-                              onClick={() => setActiveRoleFilter(role as any)}
+                              onClick={() => setActiveRoleFilter(role)}
                               className={`px-3 py-1.5 rounded-md text-[8px] font-bold uppercase tracking-[0.15em] transition-all whitespace-nowrap border ${
                                 activeRoleFilter === role
                                   ? "bg-lo-blue/20 border-lo-blue text-[#00a3db] shadow-[0_0_12px_rgba(0,163,219,0.25)]"
@@ -344,21 +353,23 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
 
                       {/* Class / Type Tag Filter Row */}
                       <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/40 shrink-0 select-none mr-2">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/75 shrink-0 select-none mr-2">
                           Clases:
                         </span>
-                        {[
-                          { id: "all", label: "Todas" },
-                          { id: "tank", label: "Tanque" },
-                          { id: "mage", label: "Mago" },
-                          { id: "assassin", label: "Asesino" },
-                          { id: "marksman", label: "Tirador" },
-                          { id: "support", label: "Soporte" },
-                          { id: "fighter", label: "Luchador" },
-                        ].map((tab) => (
+                        {(
+                          [
+                            { id: "all", label: "Todas" },
+                            { id: "tank", label: "Tanque" },
+                            { id: "mage", label: "Mago" },
+                            { id: "assassin", label: "Asesino" },
+                            { id: "marksman", label: "Tirador" },
+                            { id: "support", label: "Soporte" },
+                            { id: "fighter", label: "Luchador" },
+                          ] as const
+                        ).map((tab) => (
                           <button
                             key={tab.id}
-                            onClick={() => setActiveTab(tab.id as any)}
+                            onClick={() => setActiveTab(tab.id)}
                             className={`px-3 py-1.5 rounded-md text-[8px] font-bold uppercase tracking-[0.15em] transition-all whitespace-nowrap border ${
                               activeTab === tab.id
                                 ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_12px_rgba(200,170,110,0.25)]"

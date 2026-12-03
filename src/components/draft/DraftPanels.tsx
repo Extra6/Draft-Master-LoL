@@ -4,11 +4,11 @@
 import React from "react";
 import { motion } from "motion/react";
 import { X } from "lucide-react";
-import { Champion, Role, DraftSlot } from "../../types";
+import { Champion, Role, DraftSlot, TeamAnalysis, SynergyIndicator } from "../../types";
 import { getChampionSplash, getChampIconUrl, handleChampIconError, handleChampSplashError } from "../../services/lolService";
 import { ResolvedRoleConstraint } from "../../engines/decision";
 
-export function CompSummaryCard({ team, data }: { team: string; data: any }) {
+export function CompSummaryCard({ team, data }: { team: string; data: TeamAnalysis }) {
   const isBlue = team === "Azul" || team === "Blue";
   return (
     <div
@@ -64,7 +64,7 @@ export function CompSummaryCard({ team, data }: { team: string; data: any }) {
             Interconexión y Sinergias
           </h5>
           <div className="space-y-2">
-            {data.pairSynergies.map((synergy: any, i: number) => (
+            {data.pairSynergies.map((synergy: SynergyIndicator, i: number) => (
               <div
                 key={i}
                 className="flex items-center gap-3 bg-white/5 p-2 rounded-lg border border-white/5"
@@ -253,12 +253,14 @@ export function DraftCard({
     >
       {(isBuilderMode || canClear) && isFilled && onClear && (
         <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation();
             onClear(e);
           }}
           className="absolute top-1 right-1 lg:top-2 lg:right-2 z-30 w-4 h-4 lg:w-5 lg:h-5 bg-lo-red/80 hover:bg-lo-red text-white flex items-center justify-center rounded-full transition-all border border-white/20 shadow-md hover:scale-110 active:scale-95"
-          title={`Limpiar selección`}
+          title="Limpiar selección"
+          aria-label={`Limpiar selección de ${champId || slot.role || "espacio"}`}
         >
           <X className="w-2.5 h-2.5 lg:w-3" />
         </button>
@@ -335,7 +337,7 @@ export function DraftCard({
             {displayRoleLabel()}
           </div>
           <div
-            className={`font-bold truncate tracking-tight uppercase text-[10px] lg:text-sm ${showPreview ? "text-lo-gold animate-pulse" : isFilled ? "text-lo-beige" : "text-lo-silver/55 font-medium"}`}
+            className={`font-bold truncate tracking-tight uppercase text-[10px] lg:text-sm ${showPreview ? "text-lo-gold animate-pulse" : isFilled ? "text-lo-beige" : "text-lo-silver/75 font-medium"}`}
           >
             {isFilled && champId
               ? champions.find(
@@ -355,14 +357,16 @@ export function DraftCard({
         >
           {isBuilderMode && onToggleRoleConfirmed && (
             <button
+              type="button"
               onClick={() => onToggleRoleConfirmed()}
               data-testid="toggle-role-confirmed"
               className={`text-[8px] font-bold h-4 px-1 flex items-center justify-center rounded border transition-all ${
                 slot.isAssigned === false
                   ? "bg-amber-400 text-lo-deep border-amber-400 font-black"
-                  : "bg-lo-deep/80 text-lo-silver/60 hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
+                  : "bg-lo-deep/80 text-lo-silver/75 hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
               }`}
               title={slot.isAssigned === false ? "Marcar rol como confirmado" : "Marcar rol como sin confirmar (oculto/flex)"}
+              aria-label={slot.isAssigned === false ? "Marcar rol como confirmado" : "Marcar rol como sin confirmar"}
             >
               ?
             </button>
@@ -371,14 +375,16 @@ export function DraftCard({
             const isCurrent = slot.role === r;
             return (
               <button
+                type="button"
                 key={r}
                 onClick={() => onRoleSwap?.(r)}
                 className={`text-[8px] font-bold h-4 w-4 flex items-center justify-center rounded border transition-all ${
                   isCurrent
                     ? "bg-lo-gold text-lo-deep border-lo-gold font-black scale-105"
-                    : "bg-lo-deep/80 text-lo-silver/60 hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
+                    : "bg-lo-deep/80 text-lo-silver/75 hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
                 }`}
                 title={`Cambiar rol a ${r}`}
+                aria-label={`Cambiar rol a ${r}`}
               >
                 {r[0]}
               </button>

@@ -48,7 +48,8 @@ function applyRewrite(urlStr: string): { fn: string | null; url: string } {
 }
 
 async function main() {
-  const handlers: Record<string, (req: any, res: any) => unknown> = {};
+  type ServerlessReq = http.IncomingMessage & { query?: Record<string, string>; body?: unknown };
+  const handlers: Record<string, (req: ServerlessReq, res: http.ServerResponse) => unknown> = {};
   for (const n of ['capabilities', 'riot', 'gemini', 'lol', 'auth', 'workspace']) {
     assert(existsSync(`api/${n}.js`), `Existe el bundle api/${n}.js`);
     handlers[n] = (await import(pathToFileURL(join(process.cwd(), `api/${n}.js`)).href)).default;
@@ -63,7 +64,8 @@ async function main() {
       return;
     }
     const parsed = new URL(url, 'http://x');
-    (req as any).query = Object.fromEntries(parsed.searchParams.entries());
+    const sreq = req as ServerlessReq;
+    sreq.query = Object.fromEntries(parsed.searchParams.entries());
     req.url = url;
     // Vercel entrega el cuerpo ya parseado en req.body para JSON
     if (req.method === 'POST') {
@@ -71,15 +73,16 @@ async function main() {
       for await (const c of req) chunks.push(c as Buffer);
       const raw = Buffer.concat(chunks).toString('utf8');
       try {
-        (req as any).body = raw ? JSON.parse(raw) : undefined;
+        sreq.body = raw ? JSON.parse(raw) : undefined;
       } catch {
-        (req as any).body = raw;
+        sreq.body = raw;
       }
     }
-    await handlers[fn](req, res);
+    await handlers[fn](sreq, res);
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const port = (server.address() as any).port;
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(`http://127.0.0.1:${port}${path}`, {
       method,
@@ -87,8 +90,11 @@ async function main() {
       body: body !== undefined ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
     });
     const text = await r.text();
-    let json: any = null;
-    try { json = JSON.parse(text); } catch { /* no JSON */ }
+    let json: Record<string, unknown> | null = null;
+    try {
+      const parsed: unknown = JSON.parse(text);
+      json = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    } catch { /* no JSON */ }
     return { status: r.status, text, json, headers: r.headers };
   };
 

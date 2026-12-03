@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { orderDraftPicks } from "../src/utils/orderDraftPicks";
-import type { DraftSlot } from "../src/types";
+import type { DraftSlot, Role } from "../src/types";
 
-const slot = (role: any, championId: string | null, pickNumber?: number) =>
-  ({ role, championId, pickNumber, isAssigned: true }) as unknown as DraftSlot;
+const slot = (role: Role | null, championId: string | null, pickNumber?: number): DraftSlot =>
+  ({ role, championId, pickNumber, isAssigned: true });
 
 const picks = [slot("MID", "Ahri", 3), slot("TOP", null), slot("SUPPORT", "Lulu", 1), slot("JUNGLE", "Vi", 2)];
 

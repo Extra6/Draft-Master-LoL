@@ -2,7 +2,7 @@
  * Panel de resultado de evaluación (escenarios/duelo de debate) (extraído de App.tsx, sin cambios de comportamiento).
  */
 import React from "react";
-import type { Champion, DraftEvaluation, DebateResponse, DraftState, ActiveSlot, Role } from "../../types";
+import type { Champion, DraftEvaluation, DebateResponse, DraftScenario, DraftState, ActiveSlot, Role } from "../../types";
 import { motion } from "motion/react";
 import { ChevronRight, RotateCcw, CheckCircle2, XCircle, Brain, Sparkles, Sword, Swords, Shield, Zap, AlertTriangle, Play } from "lucide-react";
 import { getChampIconUrl, handleChampIconError } from "../../services/lolService";
@@ -23,7 +23,7 @@ export interface ScenarioEvaluationPanelProps {
   handleRetryEvaluation: () => void | Promise<void>;
   isDebating: boolean;
   proceedAfterEvaluation: () => void | Promise<void>;
-  scenario: any;
+  scenario: DraftScenario | null;
   selectedChamp: Champion | null;
   setDebateText: (v: string) => void;
   setEvaluation: (v: DraftEvaluation | null) => void;

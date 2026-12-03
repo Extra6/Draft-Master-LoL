@@ -3,7 +3,7 @@
  * (historial por rondas + maestría), sin tener que apretar "Sync". Un jugador a la vez; reintenta tras fallos.
  */
 import { useEffect, useRef, useState } from 'react';
-import { RosterPlayer, TeamPrepWorkspaceState } from './types';
+import { RiotRegion, RosterPlayer, TeamPrepWorkspaceState } from './types';
 import { syncRiotUntilComplete, activeRiotSyncs, requestCancelRiotSync } from './riotSyncLoop';
 import { carrySyncOnto } from './storage';
 import { syncRiotPlayer } from '../services/riotClient';
@@ -58,7 +58,7 @@ export function useAutoRiotSync(
   useEffect(() => {
     if (!enabled || busy.current) return;
     const now = Date.now();
-    let target: { teamId: string; player: RosterPlayer; region: any } | null = null;
+    let target: { teamId: string; player: RosterPlayer; region: RiotRegion } | null = null;
     // El equipo propio primero.
     const teams = [...workspace.teams].sort((a, b) => (a.id === workspace.activeOwnTeamId ? -1 : b.id === workspace.activeOwnTeamId ? 1 : 0));
     outer: for (const t of teams) {
@@ -103,7 +103,7 @@ export function useAutoRiotSync(
           gameName: player.riotAccount!.gameName,
           tagLine: player.riotAccount!.tagLine,
           region,
-          sync: (params) => syncRiotPlayer(params as any),
+          sync: (params) => syncRiotPlayer(params),
           onProgress: ({ player: merged, backlogRemaining, waitingMs }) =>
             apply(
               { ...merged, riotAccount: merged.riotAccount ? { ...merged.riotAccount, syncState: 'SYNCING' } : null },
@@ -115,8 +115,9 @@ export function useAutoRiotSync(
         apply(loop.player, loop.stoppedReason || (loop.completed ? 'Historial completo (sincronización automática).' : undefined));
         if (loop.completed) attempted.current.delete(player.id);
         else attempted.current.set(player.id, Date.now());
-      } catch (e: any) {
+      } catch (e: unknown) {
         if (!mountedRef.current) return;
+        const syncErrMsg = e instanceof Error && e.message ? e.message : 'Error de sincronización automática.';
         onUpdateWorkspace((prev) => ({
           ...prev,
           teams: prev.teams.map((t) =>
@@ -125,7 +126,7 @@ export function useAutoRiotSync(
                   ...t,
                   roster: t.roster.map((p) =>
                     p.id === player.id && p.riotAccount
-                      ? { ...p, riotAccount: { ...p.riotAccount, syncState: 'ERROR', syncError: e?.message || 'Error de sincronización automática.' } }
+                      ? { ...p, riotAccount: { ...p.riotAccount, syncState: 'ERROR', syncError: syncErrMsg } }
                       : p
                   ),
                 }

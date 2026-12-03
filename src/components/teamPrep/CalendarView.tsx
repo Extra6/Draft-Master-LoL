@@ -194,7 +194,8 @@ export default function CalendarView({
                           calendar: prev.calendar.filter((x) => x.id !== ev.id),
                         }))
                       }
-                      className="p-1 text-lo-silver hover:text-lo-red cursor-pointer"
+                      className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
+                      aria-label={`Eliminar evento ${ev.title}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

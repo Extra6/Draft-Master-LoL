@@ -91,9 +91,10 @@ async function requestJson<T>(
     headers,
   });
 
-  let data: any = null;
+  let data: Record<string, unknown> | null = null;
   try {
-    data = await res.json();
+    const parsed: unknown = await res.json();
+    data = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   } catch {
     data = null;
   }

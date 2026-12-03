@@ -42,6 +42,9 @@ export default defineConfig(() => {
             if (id.includes('/src/data/proMeta') || id.includes('/src/data/ddragonDiscrepancies')) {
               return 'data-pro-meta';
             }
+            if (id.includes('/src/data/ladderMeta') || id.includes('/src/utils/ladderMeta')) {
+              return 'data-ladder-meta';
+            }
             if (id.includes('/src/engines/decision/')) {
               return 'engine-decision';
             }

@@ -1,7 +1,8 @@
 /**
  * Modal de Preferencias Tácticas extraído de App.tsx (sin cambios de comportamiento).
  */
-import React from "react";
+import React, { useCallback, useRef } from "react";
+import { useAccessibleDialog } from "../hooks/useAccessibleDialog";
 import type { Champion, DraftState, Side, UserSettings } from "../types";
 import type { AppSection } from "../teamPrep/types";
 
@@ -43,11 +44,29 @@ export interface SettingsModalProps {
 }
 
 export function SettingsModal({ activeSection, autoBanSearchTerm, champions, comfortSearchTerm, draft, draftHistory, enterCompetitiveMode, handleAnalyzeComp, handleAutoFillRandom, handleFetchLearningSummary, handleUndo, isBuilderMode, isCompetitiveMode, offlineMode, setAutoBanSearchTerm, setComfortSearchTerm, setShareNote, setShowConfig, setShowDraftReplay, setShowPractice, setUserSettings, shareNote, showConfig, showLobby, toggleBuilderMode, toggleOfflineMode, userSettings }: SettingsModalProps) {
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const closeConfig = useCallback(() => setShowConfig(false), [setShowConfig]);
+  useAccessibleDialog({
+    isOpen: showConfig,
+    onClose: closeConfig,
+    containerRef: modalRef,
+  });
+
   return (
     <>
       {showConfig && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Preferencias Tácticas"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowConfig(false);
+          }}
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+        >
           <motion.div
+            ref={modalRef}
+            tabIndex={-1}
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             className="w-full max-w-2xl bg-lo-deep border border-lo-gold/30 p-6 rounded-2xl shadow-2xl overflow-y-auto max-h-[90vh]"
@@ -60,8 +79,10 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                 </h2>
               </div>
               <button
+                type="button"
+                aria-label="Cerrar preferencias tácticas"
                 onClick={() => setShowConfig(false)}
-                className="p-1 hover:bg-white/10 rounded-full transition-colors"
+                className="p-1.5 hover:bg-white/10 rounded-full transition-colors"
               >
                 <X className="w-6 h-6 text-lo-silver" />
               </button>
@@ -227,7 +248,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                     </button>
                   ))}
                 </div>
-                <p className="text-[9px] text-lo-silver/50 mt-2 italic">
+                <p className="text-[9px] text-lo-silver/75 mt-2 italic">
                   El motor estratégico priorizará estos roles en sus recomendaciones y derivaciones.
                 </p>
               </div>
@@ -254,6 +275,8 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                         {champId}
                       </span>
                       <button
+                        type="button"
+                        aria-label={`Quitar ${champId} del pool de comodidad`}
                         onClick={() =>
                           setUserSettings({
                             ...userSettings,
@@ -264,12 +287,12 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                           })
                         }
                       >
-                        <X className="w-3 h-3 text-lo-gold/50 hover:text-lo-gold" />
+                        <X className="w-3 h-3 text-lo-gold/75 hover:text-lo-gold" />
                       </button>
                     </div>
                   ))}
                   {userSettings.comfortChampions.length === 0 && (
-                    <span className="text-[10px] text-lo-silver/30 self-center">
+                    <span className="text-[10px] text-lo-silver/75 self-center">
                       Ningún campeón seleccionado...
                     </span>
                   )}
@@ -346,6 +369,8 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                         {champId}
                       </span>
                       <button
+                        type="button"
+                        aria-label={`Quitar ${champId} de la lista de exclusión`}
                         onClick={() =>
                           setUserSettings({
                             ...userSettings,
@@ -356,12 +381,12 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                           })
                         }
                       >
-                        <X className="w-3 h-3 text-lo-red/50 hover:text-lo-red" />
+                        <X className="w-3 h-3 text-lo-red/75 hover:text-lo-red" />
                       </button>
                     </div>
                   ))}
                   {userSettings.autoBanChampions.length === 0 && (
-                    <span className="text-[10px] text-lo-silver/30 self-center">
+                    <span className="text-[10px] text-lo-silver/75 self-center">
                       Ningún campeón seleccionado...
                     </span>
                   )}

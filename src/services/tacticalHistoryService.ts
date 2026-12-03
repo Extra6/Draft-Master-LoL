@@ -6,9 +6,10 @@ export const TACTICAL_HISTORY_STORAGE_KEY = "lol-draft-tactical-history-v1";
  * Validates the minimal required shape of a stored TacticalDecisionRecord.
  * Protects against corrupted or malformed data in localStorage.
  */
-export function validateTacticalDecisionRecord(item: any): item is TacticalDecisionRecord {
-  if (!item || typeof item !== "object") return false;
-  if ((item as any).isUnavailable === true) return false;
+export function validateTacticalDecisionRecord(raw: unknown): raw is TacticalDecisionRecord {
+  if (!raw || typeof raw !== "object") return false;
+  const item = raw as Record<string, unknown>;
+  if (item.isUnavailable === true) return false;
   if (typeof item.id !== "string" || item.id.trim() === "") return false;
   if (typeof item.timestamp !== "string") return false;
   if (typeof item.turnIndex !== "number") return false;
@@ -16,13 +17,14 @@ export function validateTacticalDecisionRecord(item: any): item is TacticalDecis
   if (item.side !== "BLUE" && item.side !== "RED") return false;
   if (typeof item.championId !== "string") return false;
   if (typeof item.score !== "number" || isNaN(item.score)) return false;
-  if (!["EXCELLENT", "SOLID", "RISKY", "BLUNDER"].includes(item.verdict)) return false;
+  if (typeof item.verdict !== "string" || !["EXCELLENT", "SOLID", "RISKY", "BLUNDER"].includes(item.verdict)) return false;
   
   if (!item.boardStateSnapshot || typeof item.boardStateSnapshot !== "object") return false;
-  if (!Array.isArray(item.boardStateSnapshot.bluePicks)) return false;
-  if (!Array.isArray(item.boardStateSnapshot.redPicks)) return false;
-  if (!Array.isArray(item.boardStateSnapshot.blueBans)) return false;
-  if (!Array.isArray(item.boardStateSnapshot.redBans)) return false;
+  const snap = item.boardStateSnapshot as Record<string, unknown>;
+  if (!Array.isArray(snap.bluePicks)) return false;
+  if (!Array.isArray(snap.redPicks)) return false;
+  if (!Array.isArray(snap.blueBans)) return false;
+  if (!Array.isArray(snap.redBans)) return false;
 
   return true;
 }

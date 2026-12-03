@@ -9,7 +9,7 @@
  */
 import assert from 'node:assert/strict';
 import { OFFICIAL_173_CHAMPIONS as ROSTER } from '../src/utils/officialChampionsData';
-import { Role, DraftState } from '../src/types';
+import { Role, DraftSlot, DraftState } from '../src/types';
 import { calculateLaneValue } from '../src/utils/laneValueEngine';
 import {
   analyzeJungleLaneDependencies,
@@ -29,19 +29,19 @@ const ok = (cond: boolean, msg: string) => {
 
 const ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 const mkDraft = (blue: [string, Role][], red: [string, Role][]): DraftState => {
-  const b = ROLES.map(role => ({ championId: null as string | null, role, isAssigned: false }));
-  const r = ROLES.map(role => ({ championId: null as string | null, role, isAssigned: false }));
+  const b: DraftSlot[] = ROLES.map(role => ({ championId: null, role, isAssigned: false }));
+  const r: DraftSlot[] = ROLES.map(role => ({ championId: null, role, isAssigned: false }));
   blue.forEach(([id, role], i) => {
     const s = b.find(x => x.role === role)!;
     s.championId = id;
     s.isAssigned = true;
-    (s as any).pickNumber = i + 1;
+    s.pickNumber = i + 1;
   });
   red.forEach(([id, role], i) => {
     const s = r.find(x => x.role === role)!;
     s.championId = id;
     s.isAssigned = true;
-    (s as any).pickNumber = i + 1;
+    s.pickNumber = i + 1;
   });
   return { bluePicks: b, redPicks: r, blueBans: [], redBans: [], turnIndex: 20, playerSide: 'BLUE' } as DraftState;
 };

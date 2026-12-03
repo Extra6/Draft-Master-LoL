@@ -5,10 +5,11 @@
  * Workspace unificado de Team Prep (7 módulos secundarios alrededor del Sandbox principal).
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Download, Upload } from 'lucide-react';
 import { Champion, DraftState } from '../../types';
-import { fetchIntegrationCapabilities } from '../../services/riotClient';
+import { fetchIntegrationCapabilitiesWithStatus } from '../../services/riotClient';
+import SectionErrorBoundary from '../SectionErrorBoundary';
 import {
   getIntegrationCapabilities,
   parseImportedWorkspaceJson,
@@ -91,18 +92,27 @@ export default function TeamPrepWorkspace({
   const [capabilities, setCapabilities] = useState<IntegrationCapabilities>(() =>
     getIntegrationCapabilities()
   );
+  const [capabilitiesLoading, setCapabilitiesLoading] = useState<boolean>(true);
+  const [capabilitiesError, setCapabilitiesError] = useState<boolean>(false);
   useAutoRiotSync(workspace, onUpdateWorkspace, capabilities.riotApiConfigured);
   const meta = SECTION_META[activeSection];
 
+  const loadCapabilities = useCallback(async (isMounted?: () => boolean) => {
+    setCapabilitiesLoading(true);
+    const res = await fetchIntegrationCapabilitiesWithStatus();
+    if (isMounted && !isMounted()) return;
+    setCapabilities(res.capabilities);
+    setCapabilitiesError(!res.fromServer);
+    setCapabilitiesLoading(false);
+  }, []);
+
   useEffect(() => {
     let active = true;
-    fetchIntegrationCapabilities().then((caps) => {
-      if (active) setCapabilities(caps);
-    });
+    void loadCapabilities(() => active);
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadCapabilities]);
 
   const handleExportWorkspace = () => {
     const blob = new Blob([JSON.stringify(workspace, null, 2)], { type: 'application/json' });
@@ -223,69 +233,88 @@ export default function TeamPrepWorkspace({
           ))}
         </div>
 
-        {activeSection === 'DRAFT_PREP' && (
-          <DraftPrepView
-            workspace={workspace}
-            champions={champions}
-            currentSandboxDraft={currentSandboxDraft}
-            onUpdateWorkspace={onUpdateWorkspace}
-            onLaunchGameInSandbox={onLaunchGameInSandbox}
-          />
+        {!capabilitiesLoading && capabilitiesError && (
+          <div
+            role="status"
+            data-testid="team-prep-capabilities-error"
+            className="px-3 py-2 rounded-lg border border-amber-400/35 bg-amber-500/10 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-2"
+          >
+            <span>No se pudieron verificar las integraciones del servidor (/api/capabilities). Operando con estado local.</span>
+            <button
+              type="button"
+              onClick={() => void loadCapabilities()}
+              className="px-2.5 py-1 rounded border border-amber-400/50 text-[11px] font-semibold text-amber-200 hover:bg-amber-400/15 cursor-pointer"
+            >
+              Reintentar
+            </button>
+          </div>
         )}
-        {activeSection === 'TEAM' && (
-          <TeamManagementView
-            workspace={workspace}
-            capabilities={capabilities}
-            onUpdateWorkspace={onUpdateWorkspace}
-          />
-        )}
-        {activeSection === 'ROSTER' && (
-          <RosterView
-            champions={champions}
-            workspace={workspace}
-            capabilities={capabilities}
-            onUpdateWorkspace={onUpdateWorkspace}
-            onOpenPoolsForPlayer={(teamId, playerId) => {
-              setPoolTarget({ teamId, playerId });
-              onSelectSection('CHAMPION_POOLS');
-            }}
-          />
-        )}
-        {activeSection === 'CHAMPION_POOLS' && (
-          <ChampionPoolsView
-            workspace={workspace}
-            champions={champions}
-            capabilities={capabilities}
-            initialTeamId={poolTarget?.teamId}
-            initialPlayerId={poolTarget?.playerId}
-            onUpdateWorkspace={onUpdateWorkspace}
-          />
-        )}
-        {activeSection === 'MATCH_HISTORY' && (
-          <MatchHistoryView
-            workspace={workspace}
-            champions={champions}
-            currentSandboxDraft={currentSandboxDraft}
-            sandboxSessionId={sandboxSessionId}
-            onUpdateWorkspace={onUpdateWorkspace}
-          />
-        )}
-        {activeSection === 'STATS' && (
-          <StatsView workspace={workspace} champions={champions} />
-        )}
-        {activeSection === 'CALENDAR' && (
-          <CalendarView
-            workspace={workspace}
-            onUpdateWorkspace={onUpdateWorkspace}
-            onOpenSeriesPrep={(seriesId) => {
-              onUpdateWorkspace((prev) => ({
-                ...prev,
-                activeSeriesId: seriesId,
-              }));
-              onSelectSection('DRAFT_PREP');
-            }}
-          />
-        )}
+
+        <SectionErrorBoundary sectionName={meta.title} resetKey={activeSection}>
+          {activeSection === 'DRAFT_PREP' && (
+            <DraftPrepView
+              workspace={workspace}
+              champions={champions}
+              currentSandboxDraft={currentSandboxDraft}
+              onUpdateWorkspace={onUpdateWorkspace}
+              onLaunchGameInSandbox={onLaunchGameInSandbox}
+            />
+          )}
+          {activeSection === 'TEAM' && (
+            <TeamManagementView
+              workspace={workspace}
+              capabilities={capabilities}
+              onUpdateWorkspace={onUpdateWorkspace}
+            />
+          )}
+          {activeSection === 'ROSTER' && (
+            <RosterView
+              champions={champions}
+              workspace={workspace}
+              capabilities={capabilities}
+              onUpdateWorkspace={onUpdateWorkspace}
+              onOpenPoolsForPlayer={(teamId, playerId) => {
+                setPoolTarget({ teamId, playerId });
+                onSelectSection('CHAMPION_POOLS');
+              }}
+            />
+          )}
+          {activeSection === 'CHAMPION_POOLS' && (
+            <ChampionPoolsView
+              workspace={workspace}
+              champions={champions}
+              capabilities={capabilities}
+              initialTeamId={poolTarget?.teamId}
+              initialPlayerId={poolTarget?.playerId}
+              onUpdateWorkspace={onUpdateWorkspace}
+            />
+          )}
+          {activeSection === 'MATCH_HISTORY' && (
+            <MatchHistoryView
+              workspace={workspace}
+              champions={champions}
+              currentSandboxDraft={currentSandboxDraft}
+              sandboxSessionId={sandboxSessionId}
+              onUpdateWorkspace={onUpdateWorkspace}
+            />
+          )}
+          {activeSection === 'STATS' && (
+            <StatsView workspace={workspace} champions={champions} />
+          )}
+          {activeSection === 'CALENDAR' && (
+            <CalendarView
+              workspace={workspace}
+              onUpdateWorkspace={onUpdateWorkspace}
+              onOpenSeriesPrep={(seriesId) => {
+                onUpdateWorkspace((prev) => ({
+                  ...prev,
+                  activeSeriesId: seriesId,
+                }));
+                onSelectSection('DRAFT_PREP');
+              }}
+            />
+          )}
+        </SectionErrorBoundary>
       </div>
     </div>
   );

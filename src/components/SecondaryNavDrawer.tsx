@@ -7,7 +7,8 @@
  */
 
 import { ladderSummary } from '../utils/ladderMeta';
-import React, { useEffect } from 'react';
+import React, { useRef } from 'react';
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import {
   BarChart3,
   Calendar,
@@ -86,14 +87,12 @@ export default function SecondaryNavDrawer({
   activeSeriesTitle,
   activeOwnTeamName,
 }: SecondaryNavDrawerProps) {
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  useAccessibleDialog({
+    isOpen,
+    onClose,
+    containerRef: drawerRef,
+  });
 
   if (!isOpen) return null;
 
@@ -109,7 +108,7 @@ export default function SecondaryNavDrawer({
         className="fixed inset-0 bg-black/65"
         onClick={onClose}
       />
-      <aside className="relative z-10 w-[264px] max-w-[85vw] h-full bg-[#060f19] border-r border-lo-border flex flex-col overflow-y-auto custom-scrollbar">
+      <aside ref={drawerRef} tabIndex={-1} className="relative z-10 w-[264px] max-w-[85vw] h-full bg-[#060f19] border-r border-lo-border flex flex-col overflow-y-auto custom-scrollbar">
         <div className="px-4 py-3.5 border-b border-lo-border flex items-center justify-between">
           <div>
             <div className="text-xs font-bold tracking-wide text-lo-beige">
@@ -132,7 +131,7 @@ export default function SecondaryNavDrawer({
         <div className="p-3 space-y-5 flex-1">
           {/* Principal */}
           <div>
-            <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-wider text-lo-silver/60">
+            <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-wider text-lo-silver/75">
               Principal
             </div>
             <div className="space-y-0.5">
@@ -184,7 +183,7 @@ export default function SecondaryNavDrawer({
           {/* Team Prep */}
           <div>
             <div className="px-2 pb-1.5 flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-lo-silver/60">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-lo-silver/75">
                 Preparación de Equipo
               </span>
               {activeSeriesTitle && (
@@ -215,7 +214,7 @@ export default function SecondaryNavDrawer({
                     <Icon className="w-4 h-4 shrink-0 text-lo-silver" />
                     <div className="min-w-0 flex-1">
                       <div>{item.label}</div>
-                      <div className="text-[10px] text-lo-silver/65">{item.hint}</div>
+                      <div className="text-[10px] text-lo-silver/75">{item.hint}</div>
                     </div>
                   </button>
                 );
@@ -225,7 +224,7 @@ export default function SecondaryNavDrawer({
 
           {/* Modos y Laboratorios */}
           <div>
-            <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-wider text-lo-silver/60">
+            <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-wider text-lo-silver/75">
               Modos y Laboratorios
             </div>
             <div className="space-y-0.5">
@@ -342,17 +341,17 @@ export default function SecondaryNavDrawer({
 function LadderEvidenceInfo() {
   const s = ladderSummary();
   if (!s) return (
-    <div data-testid="ladder-evidence" className="pt-2 border-t border-white/10 text-[10px] text-lo-silver/60">Sin datos de ladder: el motor usa solo su heurística.</div>
+    <div data-testid="ladder-evidence" className="pt-2 border-t border-white/10 text-[10px] text-lo-silver/75">Sin datos de ladder: el motor usa solo su heurística.</div>
   );
   const multi = Object.keys(s.patches).length > 1;
   return (
-    <div data-testid="ladder-evidence" className="pt-2 border-t border-white/10 text-[10px] leading-relaxed text-lo-silver/70">
-      <div className="uppercase tracking-widest text-[9px] text-lo-silver/50 mb-1">Evidencia de ladder</div>
+    <div data-testid="ladder-evidence" className="pt-2 border-t border-white/10 text-[10px] leading-relaxed text-lo-silver/75">
+      <div className="uppercase tracking-widest text-[9px] text-lo-silver/75 mb-1">Evidencia de ladder</div>
       <div className="text-lo-beige/90">{s.tier} · parche {s.mainPatch ?? '—'}{multi ? ` (+${Object.keys(s.patches).length - 1} más)` : ''}</div>
       <div>{s.games.toLocaleString('es-AR')} partidas · {s.regions.replace(/\+/g, ', ')}</div>
       {s.dateRange && <div>{s.dateRange[0]} → {s.dateRange[1]}{s.ageDays != null ? ` · hace ${s.ageDays} d` : ''}</div>}
       <div data-testid="ladder-master-status" className={s.masterVerified ? 'text-emerald-300/90' : 'text-amber-300/90'}>{s.masterVerified ? (s.masterMinPlayers != null && s.masterMinPlayers < 10 ? `Rango verificado: al menos ${s.masterMinPlayers} de los 10 jugadores de cada partida son Master+.` : 'Rango verificado: los 10 jugadores de cada partida son Master+.') : 'Rango sin verificar: puede incluir jugadores de menor rango. Regenerá con npm run master:ladder y reprocess:ladder.'}</div>
-      <div data-testid="ladder-calibration-note" className="mt-1 text-lo-silver/55">Los valores del draft son una ventaja orientativa, no una probabilidad de ganar: en pruebas con partidas reales Master+ aún no se distinguen del azar.</div>
+      <div data-testid="ladder-calibration-note" className="mt-1 text-lo-silver/75">Los valores del draft son una ventaja orientativa, no una probabilidad de ganar: en pruebas con partidas reales Master+ aún no se distinguen del azar.</div>
       {s.stale && <div className="text-amber-300/90">Datos con más de 3 semanas: pueden no reflejar el meta actual.</div>}
     </div>
   );

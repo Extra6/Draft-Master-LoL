@@ -136,26 +136,30 @@ export default function MatchHistoryView({
     if (!file) return;
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text);
-      const list: any[] = Array.isArray(parsed) ? parsed : [parsed];
+      const parsed: unknown = JSON.parse(text);
+      const list: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
       const imported: MatchRecord[] = list
-        .filter((x) => x && typeof x === 'object' && (x.blueTeamName || x.participants))
+        .filter((item): item is Record<string, unknown> => {
+          if (!item || typeof item !== 'object') return false;
+          const rec = item as Record<string, unknown>;
+          return Boolean(rec.blueTeamName || rec.participants);
+        })
         .map((x) =>
           normalizeMatchRecord({
             id: createId('match_json'),
             date: typeof x.date === 'string' ? x.date : new Date().toISOString().slice(0, 10),
             tag: x.tag === 'Scrim' || x.tag === 'Official' ? x.tag : 'Untagged',
             source: 'COMPATIBLE_JSON',
-            recordKind: x.recordKind,
-            verificationStatus: x.verificationStatus,
+            recordKind: x.recordKind as MatchRecord['recordKind'],
+            verificationStatus: x.verificationStatus as MatchRecord['verificationStatus'],
             result: x.result === 'WIN' || x.result === 'LOSS' ? x.result : 'UNKNOWN',
             blueTeamName: String(x.blueTeamName || 'Equipo Azul'),
             redTeamName: String(x.redTeamName || 'Equipo Rojo'),
             ownSide: x.ownSide === 'BLUE' || x.ownSide === 'RED' ? x.ownSide : null,
             durationSec: typeof x.durationSec === 'number' ? x.durationSec : null,
-            participants: Array.isArray(x.participants) ? x.participants : [],
-            blueBans: Array.isArray(x.blueBans) ? x.blueBans : [],
-            redBans: Array.isArray(x.redBans) ? x.redBans : [],
+            participants: Array.isArray(x.participants) ? (x.participants as MatchRecord['participants']) : [],
+            blueBans: Array.isArray(x.blueBans) ? (x.blueBans as string[]) : [],
+            redBans: Array.isArray(x.redBans) ? (x.redBans as string[]) : [],
             notes: typeof x.notes === 'string' ? x.notes : undefined,
             roflMeta: null,
           })
@@ -462,13 +466,15 @@ export default function MatchHistoryView({
               {!c ? <span className="text-lo-silver">No se pudo evaluar alguno de los dos drafts (faltan campeones).</span> : (
                 <>
                   <div className="font-mono text-[10px] uppercase tracking-widest text-lo-gold mb-2">Comparación del motor (punto de vista del lado azul)</div>
-                  <div className="grid grid-cols-3 gap-x-4 gap-y-1 tabular-nums">
-                    <span className="text-lo-silver">&nbsp;</span><span className="font-semibold">{ma!.date} · {ma!.blueTeamName} vs {ma!.redTeamName}</span><span className="font-semibold">{mb!.date} · {mb!.blueTeamName} vs {mb!.redTeamName}</span>
-                    <span className="text-lo-silver">Global</span><span>{c.a.overall.toFixed(1)}</span><span>{c.b.overall.toFixed(1)} <b className={c.dOverall >= 0 ? 'text-emerald-300' : 'text-amber-300'}>({sgn(c.dOverall)})</b></span>
-                    <span className="text-lo-silver">Líneas</span><span>{c.a.lane.toFixed(1)}</span><span>{c.b.lane.toFixed(1)} ({sgn(c.dLane)})</span>
-                    <span className="text-lo-silver">Composición</span><span>{c.a.comp.toFixed(1)}</span><span>{c.b.comp.toFixed(1)} ({sgn(c.dComp)})</span>
-                    <span className="text-lo-silver">Azul</span><span>{c.a.blue.map((x) => x ?? '—').join(' · ')}</span><span>{c.b.blue.map((x) => x ?? '—').join(' · ')}</span>
-                    <span className="text-lo-silver">Rojo</span><span>{c.a.red.map((x) => x ?? '—').join(' · ')}</span><span>{c.b.red.map((x) => x ?? '—').join(' · ')}</span>
+                  <div className="overflow-x-auto">
+                    <div className="grid grid-cols-3 gap-x-4 gap-y-1 tabular-nums min-w-[460px]">
+                      <span className="text-lo-silver">&nbsp;</span><span className="font-semibold">{ma!.date} · {ma!.blueTeamName} vs {ma!.redTeamName}</span><span className="font-semibold">{mb!.date} · {mb!.blueTeamName} vs {mb!.redTeamName}</span>
+                      <span className="text-lo-silver">Global</span><span>{c.a.overall.toFixed(1)}</span><span>{c.b.overall.toFixed(1)} <b className={c.dOverall >= 0 ? 'text-emerald-300' : 'text-amber-300'}>({sgn(c.dOverall)})</b></span>
+                      <span className="text-lo-silver">Líneas</span><span>{c.a.lane.toFixed(1)}</span><span>{c.b.lane.toFixed(1)} ({sgn(c.dLane)})</span>
+                      <span className="text-lo-silver">Composición</span><span>{c.a.comp.toFixed(1)}</span><span>{c.b.comp.toFixed(1)} ({sgn(c.dComp)})</span>
+                      <span className="text-lo-silver">Azul</span><span>{c.a.blue.map((x) => x ?? '—').join(' · ')}</span><span>{c.b.blue.map((x) => x ?? '—').join(' · ')}</span>
+                      <span className="text-lo-silver">Rojo</span><span>{c.a.red.map((x) => x ?? '—').join(' · ')}</span><span>{c.b.red.map((x) => x ?? '—').join(' · ')}</span>
+                    </div>
                   </div>
                   {c.shared.length > 0 && <div className="mt-2 text-[11px] text-lo-silver">Campeones en común: {c.shared.join(', ')}</div>}
                   {!(c.a.complete && c.b.complete) && <div className="mt-1 text-[11px] text-amber-300/90">Algún draft está incompleto: el valor es parcial.</div>}
@@ -639,7 +645,8 @@ export default function MatchHistoryView({
                             matches: prev.matches.filter((x) => x.id !== m.id),
                           }))
                         }
-                        className="p-1 text-lo-silver hover:text-lo-red cursor-pointer"
+                        className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
+                        aria-label={`Eliminar partida ${m.blueTeamName} vs ${m.redTeamName}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

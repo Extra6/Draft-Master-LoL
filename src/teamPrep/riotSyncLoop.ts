@@ -3,7 +3,7 @@
  * agotar el backlog descubierto, respetando los límites de la API (espera y reintento ante 429).
  * Es pura respecto de la UI: recibe el jugador, devuelve el jugador fusionado y reporta progreso por callback.
  */
-import { RosterPlayer, RiotRegion, RiotSyncPlayerResult } from './types';
+import { RosterPlayer, RiotRegion, RiotSyncPlayerParams, RiotSyncPlayerResult } from './types';
 import { buildSyncKnowledge } from './riotLog';
 import { mergeRiotSyncIntoPlayer } from './storage';
 
@@ -17,7 +17,7 @@ export interface SyncLoopOptions {
   shouldCancel?: () => boolean;
   forceRefresh?: boolean;
   onProgress?: (info: { round: number; player: RosterPlayer; backlogRemaining: number; waitingMs?: number }) => void;
-  sync: (params: Record<string, unknown>) => Promise<RiotSyncPlayerResult>;
+  sync: (params: RiotSyncPlayerParams) => Promise<RiotSyncPlayerResult>;
   sleep?: (ms: number) => Promise<void>;
 }
 

@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from "react";
+import React, { useRef } from "react";
+import { useAccessibleDialog } from "../hooks/useAccessibleDialog";
 import {
   GraduationCap,
   Trophy,
@@ -38,6 +39,13 @@ export default function DraftLearningSummaryModal({
   onClose,
   onStartNewDraft,
 }: DraftLearningSummaryModalProps) {
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useAccessibleDialog({
+    isOpen,
+    onClose,
+    containerRef: modalRef,
+  });
+
   if (!isOpen) return null;
 
   const isSimulationOnly = summary?.sessionMode === "SIMULATION_ONLY";
@@ -57,9 +65,15 @@ export default function DraftLearningSummaryModal({
   return (
     <div
       id="draft-learning-summary-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Evaluación del Draft"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-[160] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md overflow-y-auto animate-in fade-in"
     >
-      <div className="relative w-full max-w-4xl bg-lo-deep/95 border-2 border-lo-gold/40 rounded-3xl p-6 lg:p-8 shadow-[0_0_60px_rgba(0,0,0,0.9)] max-h-[92vh] overflow-y-auto custom-scrollbar space-y-6">
+      <div ref={modalRef} tabIndex={-1} className="relative w-full max-w-4xl bg-lo-deep/95 border-2 border-lo-gold/40 rounded-3xl p-6 lg:p-8 shadow-[0_0_60px_rgba(0,0,0,0.9)] max-h-[92vh] overflow-y-auto custom-scrollbar space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-lo-gold/20 pb-4">
           <div className="flex items-center gap-3">
@@ -98,7 +112,9 @@ export default function DraftLearningSummaryModal({
               </div>
             )}
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Cerrar evaluación del draft"
               className="p-2 hover:bg-white/5 rounded-full text-lo-silver hover:text-white transition-colors"
             >
               <X className="w-5 h-5" />
@@ -113,7 +129,7 @@ export default function DraftLearningSummaryModal({
             <div className="text-xs font-mono uppercase tracking-widest text-lo-gold font-bold animate-pulse">
               Analizando el draft completo y su evolución estratégica...
             </div>
-            <p className="text-xs text-lo-silver/60 font-serif italic max-w-md">
+            <p className="text-xs text-lo-silver/75 font-serif italic max-w-md">
               Evaluando calidad de picks, bans, sinergias, matchups de línea, tempo y condiciones de victoria.
             </p>
           </div>
@@ -371,7 +387,7 @@ export default function DraftLearningSummaryModal({
                     <div className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold">
                       Tus Decisiones de Draft en Secuencia
                     </div>
-                    <span className="text-[9px] font-mono text-lo-silver/60">
+                    <span className="text-[9px] font-mono text-lo-silver/75">
                       {userHistory.length} acción(es) del usuario
                     </span>
                   </div>
@@ -395,7 +411,7 @@ export default function DraftLearningSummaryModal({
                           <div className="text-[9px] font-bold text-lo-beige truncate uppercase">
                             {h.championId}
                           </div>
-                          <div className="text-[8px] font-mono text-lo-silver/60">
+                          <div className="text-[8px] font-mono text-lo-silver/75">
                             {h.type} {h.role ? `• ${h.role}` : ""}
                           </div>
                           {typeof h.score === "number" && (
@@ -427,7 +443,7 @@ export default function DraftLearningSummaryModal({
                     <X className="w-4 h-4 text-rose-400" />
                     Impacto y Eficiencia de tus Bans
                   </div>
-                  <span className="text-[9px] font-mono text-lo-silver/60">
+                  <span className="text-[9px] font-mono text-lo-silver/75">
                     Evaluación contextual libre de sesgo retrospectivo
                   </span>
                 </div>
@@ -468,7 +484,7 @@ export default function DraftLearningSummaryModal({
                               <div className="text-xs font-bold text-lo-beige uppercase">
                                 {ban.championId}
                               </div>
-                              <div className="text-[8px] font-mono text-lo-silver/60">
+                              <div className="text-[8px] font-mono text-lo-silver/75">
                                 Turno {ban.turnIndex + 1}
                               </div>
                             </div>
@@ -482,7 +498,7 @@ export default function DraftLearningSummaryModal({
                           {ban.inferredMotivation}
                         </p>
 
-                        <div className="text-[9px] font-mono text-lo-silver/70 space-y-1 border-t border-white/5 pt-2">
+                        <div className="text-[9px] font-mono text-lo-silver/75 space-y-1 border-t border-white/5 pt-2">
                           <div>
                             <span className="text-lo-gold/90 font-bold">Evidencia mecánica: </span>
                             {ban.mechanicalJustification}
@@ -492,7 +508,7 @@ export default function DraftLearningSummaryModal({
                             {ban.relevantAlternativeLeftOpen}
                           </div>
                           {ban.temporalContext?.hindsightOutcome && (
-                            <div className="text-lo-silver/60 italic font-serif text-[10px]">
+                            <div className="text-lo-silver/75 italic font-serif text-[10px]">
                               {ban.temporalContext.hindsightOutcome}
                             </div>
                           )}
@@ -507,7 +523,7 @@ export default function DraftLearningSummaryModal({
             {/* Evolución General de la Composición (Neutral 5v5 Context) */}
             {summary.compositionEvolution && (
               <div className="p-4 rounded-xl bg-white/[0.02] border border-white/5 space-y-1.5">
-                <div className="text-[9px] font-mono uppercase tracking-widest text-lo-silver/60 font-bold">
+                <div className="text-[9px] font-mono uppercase tracking-widest text-lo-silver/75 font-bold">
                   Evolución Global de la Composición (Contexto Neutral 5v5)
                 </div>
                 <p className="text-xs text-lo-silver/80 leading-relaxed font-sans">

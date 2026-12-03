@@ -38,7 +38,9 @@ export function CompositionAnalysisPanel({ champions, compositionAnalysis, draft
                           </h3>
                         </div>
                         <button
+                          type="button"
                           onClick={() => setShowCompPanel(false)}
+                          aria-label="Cerrar análisis de composición"
                           className="p-2 hover:bg-white/5 rounded-full"
                         >
                           <XCircle className="w-5 h-5 text-lo-silver" />
@@ -109,7 +111,7 @@ export function CompositionAnalysisPanel({ champions, compositionAnalysis, draft
                                 <Compass className="w-8 h-8 lg:w-10 lg:h-10" />
                               </div>
                               <div>
-                                <div className="text-[10px] font-mono tracking-widest text-lo-silver/60 uppercase mb-1">
+                                <div className="text-[10px] font-mono tracking-widest text-lo-silver/75 uppercase mb-1">
                                   Balance Estratégico del Draft
                                 </div>
                                 <h4

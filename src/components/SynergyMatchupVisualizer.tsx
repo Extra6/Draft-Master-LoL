@@ -48,8 +48,21 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
   const selectedSide = selectedRecord?.side;
 
   // Find relationships for the selected champion dynamically using relationshipEngine + AI analysis
-  const activeSynergies: any[] = [];
-  const activeCounters: any[] = [];
+  const activeSynergies: {
+    champA: string;
+    champB: string;
+    category: RelationCategory;
+    intensity: number;
+    description: string;
+  }[] = [];
+  const activeCounters: {
+    champA: string;
+    champB: string;
+    category: RelationCategory;
+    isSelfAdvantaged: boolean;
+    intensity: number;
+    description: string;
+  }[] = [];
 
   if (selectedChampId && selectedChamp) {
     // 1. Calculate same-team synergies
@@ -211,11 +224,11 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
 
       {!hasPicks ? (
         <div className="h-60 flex flex-col items-center justify-center text-center">
-          <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-4 text-lo-silver/30">
+          <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-4 text-lo-silver/75">
             <Swords className="w-8 h-8" />
           </div>
           <p className="text-[12px] uppercase font-bold tracking-widest text-lo-silver">Tablero sin selecciones</p>
-          <p className="text-[10px] mt-1.5 text-lo-silver/60 max-w-xs leading-normal">
+          <p className="text-[10px] mt-1.5 text-lo-silver/75 max-w-xs leading-normal">
             Bloquea campeones en el draft para activar el mapa mecánico de sinergias y amenazas.
           </p>
         </div>
@@ -299,11 +312,11 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                           }`} />
                         </>
                       ) : (
-                        <div className="flex items-center gap-3 py-1.5 opacity-40">
+                        <div className="flex items-center gap-3 py-1.5 opacity-60">
                           <div className="w-11 h-11 rounded-lg border border-dashed border-white/15 bg-white/5 flex items-center justify-center shrink-0">
-                            <span className="text-[10px] text-lo-silver/40 font-mono">?</span>
+                            <span className="text-[10px] text-lo-silver/75 font-mono">?</span>
                           </div>
-                          <div className="text-[10px] text-lo-silver/40 font-mono uppercase italic">Esperando pick {i+1}</div>
+                          <div className="text-[10px] text-lo-silver/75 font-mono uppercase italic">Esperando pick {i+1}</div>
                         </div>
                       )}
                     </button>
@@ -397,7 +410,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                                         <div className="flex items-center justify-between">
                                           <span className="text-[10px] font-black text-lo-beige uppercase tracking-tight truncate">{targetChamp?.name || targetName}</span>
                                           <div className="flex items-center gap-1.5">
-                                            <span className="text-[8px] text-lo-silver/50 font-mono">Sinergia</span>
+                                            <span className="text-[8px] text-lo-silver/75 font-mono">Sinergia</span>
                                             <span className="flex items-center">{getIntensityStars(s.intensity)}</span>
                                           </div>
                                         </div>
@@ -408,7 +421,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                                 })}
                               </div>
                             ) : (
-                              <p className="text-[9px] text-lo-silver/40 font-mono italic p-2 bg-white/5 border border-white/5 rounded-lg text-center">
+                              <p className="text-[9px] text-lo-silver/75 font-mono italic p-2 bg-white/5 border border-white/5 rounded-lg text-center">
                                 Sin combinaciones estratégicas directas registradas en la lista actual.
                               </p>
                             )}
@@ -454,7 +467,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                                             )}
                                           </span>
                                           <div className="flex items-center gap-1.5">
-                                            <span className="text-[8px] text-lo-silver/60 font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 bg-white/5 rounded border border-white/10">{s.category}</span>
+                                            <span className="text-[8px] text-lo-silver/75 font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 bg-white/5 rounded border border-white/10">{s.category}</span>
                                             <span className="flex items-center">{getIntensityStars(s.intensity)}</span>
                                           </div>
                                         </div>
@@ -465,7 +478,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                                 })}
                               </div>
                             ) : (
-                              <p className="text-[9px] text-lo-silver/40 font-mono italic p-2 bg-white/5 border border-white/5 rounded-lg text-center">
+                              <p className="text-[9px] text-lo-silver/75 font-mono italic p-2 bg-white/5 border border-white/5 rounded-lg text-center">
                                 No se registran interacciones directas críticas de kit con las selecciones rivales activas.
                               </p>
                             )}
@@ -561,10 +574,10 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                           </div>
                         </>
                       ) : (
-                        <div className="flex items-center justify-end gap-3 py-1.5 opacity-40 w-full">
-                          <div className="text-[10px] text-lo-silver/40 font-mono uppercase italic">Esperando pick {i + 1}</div>
+                        <div className="flex items-center justify-end gap-3 py-1.5 opacity-60 w-full">
+                          <div className="text-[10px] text-lo-silver/75 font-mono uppercase italic">Esperando pick {i + 1}</div>
                           <div className="w-11 h-11 rounded-lg border border-dashed border-white/15 bg-white/5 flex items-center justify-center shrink-0">
-                            <span className="text-[10px] text-lo-silver/40 font-mono">?</span>
+                            <span className="text-[10px] text-lo-silver/75 font-mono">?</span>
                           </div>
                         </div>
                       )}
@@ -620,7 +633,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                     ))}
                   </div>
                 ) : (
-                  <p className="text-[9.5px] text-lo-silver/50 italic p-3 text-center bg-white/[0.02] border border-dashed border-white/5 rounded-xl">
+                  <p className="text-[9.5px] text-lo-silver/75 italic p-3 text-center bg-white/[0.02] border border-dashed border-white/5 rounded-xl">
                     No se registran combinaciones icónicas de kit en los picks actuales.
                   </p>
                 )}
@@ -666,7 +679,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                     ))}
                   </div>
                 ) : (
-                  <p className="text-[9.5px] text-lo-silver/50 italic p-3 text-center bg-white/[0.02] border border-dashed border-white/5 rounded-xl">
+                  <p className="text-[9.5px] text-lo-silver/75 italic p-3 text-center bg-white/[0.02] border border-dashed border-white/5 rounded-xl">
                     No se registran interacciones directas dominantes en las elecciones actuales.
                   </p>
                 )}

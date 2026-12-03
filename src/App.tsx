@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { decodeDraft, shareUrl, draftSummaryText, renderDraftPng } from "./utils/draftShare";
 import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -44,6 +43,7 @@ import {
 } from "lucide-react";
 import {
   Champion,
+  DraftScenario,
   DraftState,
   DraftEvaluation,
   Role,
@@ -138,11 +138,12 @@ const MechanicalLabModal = lazy(() => import("./components/MechanicalLabModal"))
 const CounterpickLabModal = lazy(() => import("./components/CounterpickLabModal"));
 const CompositionBuilderLabModal = lazy(() => import("./components/CompositionBuilderLabModal"));
 const DraftReplayModal = lazy(() => import("./components/DraftReplayModal"));
-import SecondaryNavDrawer from "./components/SecondaryNavDrawer";
+const SecondaryNavDrawer = lazy(() => import("./components/SecondaryNavDrawer"));
 const TeamPrepWorkspace = lazy(() => import("./components/teamPrep/TeamPrepWorkspace"));
 import SandboxPrepStrip from "./components/teamPrep/SandboxPrepStrip";
-import AccountModal, { AccountModalInitialTab } from "./components/auth/AccountModal";
-import MigrationModal from "./components/auth/MigrationModal";
+const AccountModal = lazy(() => import("./components/auth/AccountModal"));
+import type { AccountModalInitialTab } from "./components/auth/AccountModal";
+const MigrationModal = lazy(() => import("./components/auth/MigrationModal"));
 import { loadSavedComps, persistSavedComps } from "./utils/savedCompsStorage";
 import {
   CloudWorkspaceBundle,
@@ -189,23 +190,34 @@ import { ensureScenarioConsistency } from "./utils/scenarioValidationEngine";
 
 export { getChampRoles };
 
-import { LobbyOptionsPanel } from "./components/draft/LobbyOptionsPanel";
+const LobbyOptionsPanel = lazy(() =>
+  import("./components/draft/LobbyOptionsPanel").then((m) => ({ default: m.LobbyOptionsPanel }))
+);
 import { BlueTeamAside } from "./components/draft/BlueTeamAside";
 import { RedTeamAside } from "./components/draft/RedTeamAside";
 import { DraftBoardMain } from "./components/draft/DraftBoardMain";
-import { ScenarioCompleteSummary } from "./components/draft/ScenarioCompleteSummary";
+const ScenarioCompleteSummary = lazy(() =>
+  import("./components/draft/ScenarioCompleteSummary").then((m) => ({ default: m.ScenarioCompleteSummary }))
+);
 import { ChampionGridResults } from "./components/draft/ChampionGridResults";
 import { ChampionPreviewBar } from "./components/draft/ChampionPreviewBar";
-import { ScenarioEvaluationPanel } from "./components/draft/ScenarioEvaluationPanel";
-import { CompositionAnalysisPanel } from "./components/draft/CompositionAnalysisPanel";
-import { SettingsModal } from "./components/SettingsModal";
-import { CompSummaryCard, AnalysisPanel, DraftCard } from "./components/draft/DraftPanels";
+const ScenarioEvaluationPanel = lazy(() =>
+  import("./components/draft/ScenarioEvaluationPanel").then((m) => ({ default: m.ScenarioEvaluationPanel }))
+);
+const CompositionAnalysisPanel = lazy(() =>
+  import("./components/draft/CompositionAnalysisPanel").then((m) => ({ default: m.CompositionAnalysisPanel }))
+);
+import SectionErrorBoundary from "./components/SectionErrorBoundary";
+const SettingsModal = lazy(() =>
+  import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal }))
+);
 
 const ROLES: Role[] = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
 
 export default function App() {
   const [champions, setChampions] = useState<Champion[]>([]);
   const [loading, setLoading] = useState(true);
+  const [initError, setInitError] = useState<string | null>(null);
   const [masteryAware, setMasteryAware] = useState<boolean>(() => {
     try {
       return localStorage.getItem("draftmaster.masteryAware") === "1";
@@ -221,14 +233,17 @@ export default function App() {
       /* preferencia no persistida: solo afecta esta sesión */
     }
   };
-  const [scenario, setScenario] = useState<any>(null);
+  const [scenario, setScenario] = useState<DraftScenario | null>(null);
   const [draft, _rawSetDraft] = useState<DraftState | null>(null);
   const [draftHistory, setDraftHistory] = useState<DraftState[]>([]);
   const [selectedCodexChamp, setSelectedCodexChamp] = useState<Champion | null>(null);
 
   const setDraft = React.useCallback((updater: React.SetStateAction<DraftState | null>) => {
     _rawSetDraft((prev) => {
-      const next = typeof updater === "function" ? (updater as any)(prev) : updater;
+      const next =
+        typeof updater === "function"
+          ? (updater as (prevState: DraftState | null) => DraftState | null)(prev)
+          : updater;
       if (prev && next && prev !== next) {
         setDraftHistory((h) => {
           const last = h[h.length - 1];
@@ -429,6 +444,9 @@ export default function App() {
   const {
     applyCloudBundle,
     hydrateCloudAfterLogin,
+    cloudSyncError,
+    clearCloudSyncError,
+    retryCloudSync,
     lastSyncedWorkspaceJsonRef,
     lastSyncedAuxJsonRef,
     lastSyncedSettingsJsonRef,
@@ -860,46 +878,54 @@ export default function App() {
 
 
 
-  useEffect(() => {
-    async function init() {
-      try {
-        setLoading(true);
-        setIsSyncing(true);
-        await getLatestVersion();
-        const champs = await getAllChampions();
-        setChampions(champs);
-        setIsDataRestricted(isRestrictedMode());
+  const loadInitialRoster = React.useCallback(async () => {
+    try {
+      setLoading(true);
+      setInitError(null);
+      setIsSyncing(true);
+      await getLatestVersion();
+      const champs = await getAllChampions();
+      setChampions(champs);
+      setIsDataRestricted(isRestrictedMode());
 
-        // Initialize Sandbox-ready draft state directly on load
-        setDraft({
-          bluePicks: ROLES.map((role) => ({
-            championId: null,
-            role,
-            isAssigned: false,
-          })),
-          redPicks: ROLES.map((role) => ({
-            championId: null,
-            role,
-            isAssigned: false,
-          })),
-          blueBans: ROLES.map(() => ""),
-          redBans: ROLES.map(() => ""),
-          turnIndex: 0,
-          playerSide: "BLUE",
-        });
-      } catch (error) {
-        console.warn(
-          "Network environment limited, operating in restricted data mode:",
-          error,
+      if (!champs.length) {
+        setInitError("No se pudo cargar el catálogo de campeones.");
+      } else {
+        setDraft((prev) =>
+          prev || {
+            bluePicks: ROLES.map((role) => ({
+              championId: null,
+              role,
+              isAssigned: false,
+            })),
+            redPicks: ROLES.map((role) => ({
+              championId: null,
+              role,
+              isAssigned: false,
+            })),
+            blueBans: ROLES.map(() => ""),
+            redBans: ROLES.map(() => ""),
+            turnIndex: 0,
+            playerSide: "BLUE",
+          },
         );
-        setChampions([]);
-      } finally {
-        setLoading(false);
-        setIsSyncing(false);
       }
+    } catch (error) {
+      console.warn(
+        "Network environment limited, operating in restricted data mode:",
+        error,
+      );
+      setChampions([]);
+      setInitError("No se pudo inicializar el catálogo de campeones. Verificá tu conexión y reintentá.");
+    } finally {
+      setLoading(false);
+      setIsSyncing(false);
     }
-    init();
   }, []);
+
+  useEffect(() => {
+    void loadInitialRoster();
+  }, [loadInitialRoster]);
 
   // Champion grid mounts portraits directly from Data Dragon CDN (no duplicate prefetch loop).
 
@@ -1078,7 +1104,7 @@ export default function App() {
       is.blueBans?.forEach((b: string) => { initialState.banAttributions[b] = 'PRE_REVEALED'; });
       is.redBans?.forEach((b: string) => { initialState.banAttributions[b] = 'PRE_REVEALED'; });
 
-      const mapPicks = (picks: any[], sidePicks: DraftSlot[], hideRolesForThisSide: boolean) => {
+      const mapPicks = (picks: { championId: string; role: Role }[], sidePicks: DraftSlot[], hideRolesForThisSide: boolean) => {
         const ROLE_MAP: Record<string, Role> = {
           BOT: "ADC",
           BOTTOM: "ADC",
@@ -1087,7 +1113,7 @@ export default function App() {
           JUNGLER: "JUNGLE",
         };
 
-        picks?.forEach((p: any, pickOrderIdx: number) => {
+        picks?.forEach((p, pickOrderIdx: number) => {
           let roleStr = p.role?.toUpperCase();
           if (ROLE_MAP[roleStr]) roleStr = ROLE_MAP[roleStr];
 
@@ -1279,18 +1305,26 @@ export default function App() {
     const m = /^#d=([A-Za-z0-9_-]+)$/.exec(window.location.hash || "");
     if (!m) { sharedHashApplied.current = true; return; }
     sharedHashApplied.current = true;
-    const loaded = decodeDraft(m[1], new Set(champions.map((c) => c.id.toLowerCase())));
-    if (!loaded) return;
-    setIsCompetitiveMode(false);
-    setIsBuilderMode(true);
-    setScenario(null);
-    setEvaluation(null);
-    setCompositionAnalysis(null);
-    setShowCompPanel(false);
-    _rawSetDraft(loaded);
-    setShowLobby(false);
-    setActiveSection("SANDBOX");
-    history.replaceState(null, "", window.location.pathname + window.location.search);
+    const hashPayload = m[1];
+    let active = true;
+    import("./utils/draftShare").then(({ decodeDraft }) => {
+      if (!active) return;
+      const loaded = decodeDraft(hashPayload, new Set(champions.map((c) => c.id.toLowerCase())));
+      if (!loaded) return;
+      setIsCompetitiveMode(false);
+      setIsBuilderMode(true);
+      setScenario(null);
+      setEvaluation(null);
+      setCompositionAnalysis(null);
+      setShowCompPanel(false);
+      _rawSetDraft(loaded);
+      setShowLobby(false);
+      setActiveSection("SANDBOX");
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    });
+    return () => {
+      active = false;
+    };
   }, [champions.length]);
 
   // Automatic Final Analysis trigger.
@@ -1299,7 +1333,7 @@ export default function App() {
   const finalAnalysisKeyRef = React.useRef<string>("");
   const draftFingerprint = (d: DraftState) =>
     [...d.bluePicks, ...d.redPicks].map((p) => `${p.championId ?? "-"}:${p.role ?? ""}`).join("|") +
-    "#" + [...(d.blueBans || []), ...(d.redBans || [])].map((b: any) => (typeof b === "string" ? b : b?.championId ?? "-")).join(",");
+    "#" + [...(d.blueBans || []), ...(d.redBans || [])].map((b) => (typeof b === "string" ? b : (b as { championId?: string })?.championId ?? "-")).join(",");
   useEffect(() => {
     if (!draft) return;
     if (draft.turnIndex < DRAFT_ORDER.length) {
@@ -1933,14 +1967,15 @@ export default function App() {
           }
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Critical evaluation error:", err);
+      const rawMessage = err instanceof Error ? err.message : "";
       let errorMsg = "Our Strategic Analysis Engine encountered a problem.";
       try {
-        const data = JSON.parse(err.message);
+        const data = JSON.parse(rawMessage) as { error?: string };
         if (data.error) errorMsg = data.error;
-      } catch (e) {
-        errorMsg = err.message || errorMsg;
+      } catch {
+        errorMsg = rawMessage || errorMsg;
       }
 
       const fallbackEval: DraftEvaluation = {
@@ -2057,14 +2092,15 @@ export default function App() {
           }
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Critical evaluation retry error:", err);
+      const rawMessage = err instanceof Error ? err.message : "";
       let errorMsg = "Our Strategic Analysis Engine encountered a problem.";
       try {
-        const data = JSON.parse(err.message);
+        const data = JSON.parse(rawMessage) as { error?: string };
         if (data.error) errorMsg = data.error;
-      } catch (e) {
-        errorMsg = err.message || errorMsg;
+      } catch {
+        errorMsg = rawMessage || errorMsg;
       }
 
       const fallbackEval: DraftEvaluation = {
@@ -2294,7 +2330,7 @@ export default function App() {
         evaluation,
       );
       setDebateResponse(response);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Debate error:", error);
       setDebateResponse({
         finalScore: evaluation.score,
@@ -2320,14 +2356,15 @@ export default function App() {
       const live = draftRef.current;
       if (live && draftFingerprint(live) !== startedKey) return;
       setCompositionAnalysis(analysis);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Comp analysis failed:", err);
+      const rawMessage = err instanceof Error ? err.message : "";
       let errorMsg = "Strategic Engine encountered a connection error.";
       try {
-        const data = JSON.parse(err.message);
+        const data = JSON.parse(rawMessage) as { error?: string };
         if (data.error) errorMsg = data.error;
-      } catch (e) {
-        errorMsg = err.message || errorMsg;
+      } catch {
+        errorMsg = rawMessage || errorMsg;
       }
       setCompositionAnalysis({
         blueTeam: {
@@ -2488,11 +2525,36 @@ export default function App() {
         <motion.div
           animate={{ rotate: 360 }}
           transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-          className="w-16 h-16 border-t-2 border-r-2 border-orange-500 rounded-full mb-4"
+          className="w-16 h-16 border-t-2 border-r-2 border-lo-gold rounded-full mb-4"
         />
-        <p className="text-gray-400 font-mono tracking-widest text-sm uppercase">
-          Initializing Strategic Engine...
+        <p className="text-lo-silver font-mono tracking-widest text-sm uppercase">
+          Cargando Draftmaster...
         </p>
+      </div>
+    );
+  }
+
+  if (!loading && !champions.length) {
+    return (
+      <div
+        role="alert"
+        data-testid="roster-init-error"
+        className="min-h-screen bg-lo-deep text-lo-beige flex flex-col items-center justify-center p-8 text-center font-sans"
+      >
+        <AlertTriangle className="w-10 h-10 text-lo-red mb-3" />
+        <h1 className="text-base font-bold uppercase tracking-wider text-lo-gold mb-2">
+          No se pudo inicializar el tablero
+        </h1>
+        <p className="text-xs text-lo-silver max-w-md mb-5">
+          {initError || "El catálogo de campeones no respondió correctamente."}
+        </p>
+        <button
+          type="button"
+          onClick={() => void loadInitialRoster()}
+          className="px-5 py-2.5 rounded-xl bg-lo-gold text-lo-deep text-xs font-bold uppercase tracking-wider hover:bg-white transition-colors cursor-pointer"
+        >
+          Reintentar
+        </button>
       </div>
     );
   }
@@ -2557,8 +2619,9 @@ export default function App() {
               id="secondary-menu-trigger"
               type="button"
               onClick={() => setSecondaryMenuOpen(true)}
+              aria-label="Abrir menú de Preparación de Equipo y herramientas"
               title="Abrir menú de Preparación de Equipo y herramientas"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/[0.04] border border-white/15 rounded-lg text-lo-beige hover:border-lo-gold/50 hover:text-lo-gold transition-colors text-[10px] font-semibold uppercase tracking-wider shrink-0 cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/[0.04] border border-white/15 rounded-lg text-lo-beige hover:border-lo-gold/50 hover:text-lo-gold transition-colors text-[10px] font-semibold uppercase tracking-wider shrink-0 cursor-pointer min-h-[36px]"
             >
               <Menu className="w-4 h-4" />
               <span className="hidden sm:inline">Menú</span>
@@ -2610,7 +2673,8 @@ export default function App() {
               setShowAccountModal(true);
             }}
             data-testid="account-trigger-btn"
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[9px] lg:text-[10px] font-semibold tracking-wider transition-all shrink-0 cursor-pointer ${
+            aria-label={authUser ? `Cuenta conectada: @${authUser.username}` : "Iniciar sesión y sincronizar en la nube"}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[9px] lg:text-[10px] font-semibold tracking-wider transition-all shrink-0 cursor-pointer min-h-[36px] ${
               authUser
                 ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/20"
                 : "bg-white/[0.04] border-white/15 text-lo-silver hover:text-lo-beige hover:border-lo-gold/40"
@@ -2621,8 +2685,10 @@ export default function App() {
             <span className="hidden sm:inline max-w-[110px] truncate">{authUser ? `@${authUser.username}` : "Cuenta"}</span>
           </button>
           <button
+            type="button"
             onClick={() => setShowConfig(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/[0.04] text-lo-silver hover:text-lo-gold hover:border-lo-gold/50 transition-all shrink-0 cursor-pointer text-[10px] font-semibold uppercase tracking-wider"
+            aria-label="Ajustes del sandbox"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/[0.04] text-lo-silver hover:text-lo-gold hover:border-lo-gold/50 transition-all shrink-0 cursor-pointer text-[10px] font-semibold uppercase tracking-wider min-h-[36px]"
             title="Ajustes (modo de motor, deshacer, edición libre, sinergia 5v5…)"
             data-testid="settings-trigger-btn"
           >
@@ -2658,27 +2724,56 @@ export default function App() {
           )}
         </div>
       )}
+
+      {cloudSyncError && (
+        <div
+          role="alert"
+          data-testid="cloud-sync-error-banner"
+          className="px-4 py-2 bg-amber-950/80 border-b border-amber-400/40 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-3"
+        >
+          <span>{cloudSyncError}</span>
+          <div className="flex items-center gap-3 shrink-0">
+            <button type="button" className="underline font-semibold text-lo-gold cursor-pointer" onClick={retryCloudSync}>
+              Reintentar
+            </button>
+            <button type="button" className="underline cursor-pointer" onClick={clearCloudSyncError}>
+              Cerrar
+            </button>
+          </div>
+        </div>
+      )}
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative bg-lo-deep">
         {!showLobby && activeSection !== "SANDBOX" ? (
-          <Suspense
-            fallback={
-              <div className="flex-1 flex items-center justify-center bg-lo-deep text-xs uppercase tracking-[0.2em] text-lo-gold/70 font-mono">
-                Cargando Preparación de Equipo...
-              </div>
-            }
+          <SectionErrorBoundary
+            sectionName="Preparación de Equipo"
+            resetKey={activeSection}
+            onReset={() => setActiveSection("SANDBOX")}
           >
-            <TeamPrepWorkspace
-              activeSection={activeSection}
-              workspace={teamPrepWorkspace}
-              champions={champions}
-              currentSandboxDraft={draft}
-              sandboxSessionId={sandboxSessionId}
-              onSelectSection={(sec) => setActiveSection(sec)}
-              onUpdateWorkspace={setTeamPrepWorkspace}
-              onLaunchGameInSandbox={handleLaunchSeriesGameInSandbox}
-            />
-          </Suspense>
+            <Suspense
+              fallback={
+                <div className="flex-1 flex items-center justify-center bg-lo-deep text-xs uppercase tracking-[0.2em] text-lo-gold/70 font-mono">
+                  Cargando Preparación de Equipo...
+                </div>
+              }
+            >
+              <TeamPrepWorkspace
+                activeSection={activeSection}
+                workspace={teamPrepWorkspace}
+                champions={champions}
+                currentSandboxDraft={draft}
+                sandboxSessionId={sandboxSessionId}
+                onSelectSection={(sec) => setActiveSection(sec)}
+                onUpdateWorkspace={setTeamPrepWorkspace}
+                onLaunchGameInSandbox={handleLaunchSeriesGameInSandbox}
+              />
+            </Suspense>
+          </SectionErrorBoundary>
         ) : showLobby ? (
+          <SectionErrorBoundary
+            sectionName="Sala de Draft"
+            resetKey="lobby"
+            onReset={() => setShowLobby(false)}
+          >
           <div className="flex-1 overflow-y-auto p-4 lg:p-12 flex items-center justify-center bg-[#0a0a0c] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-lo-gold/10 via-[#0a0a0c] to-[#050507]">
             <motion.div
               initial={{ opacity: 0, y: 15 }}
@@ -2703,7 +2798,7 @@ export default function App() {
                 <h2 className="text-2xl lg:text-4xl font-serif italic text-lo-gold tracking-tight mb-2">
                   Sala de Preparación Táctica
                 </h2>
-                <p className="text-[10px] text-lo-silver/60 uppercase tracking-[0.2em] font-mono">
+                <p className="text-[10px] text-lo-silver/80 uppercase tracking-[0.2em] font-mono">
                   Configura tu modo y lado antes de iniciar el draft
                 </p>
               </div>
@@ -2780,7 +2875,7 @@ export default function App() {
                         Enfréntate a tableros preconfigurados en momentos críticos para resolver dilemas de counterpick y sinergia.
                       </p>
                       <div className="mt-3 pt-2 border-t border-white/5 flex items-center justify-between">
-                        <span className="text-[9px] text-lo-silver/60">
+                        <span className="text-[9px] text-lo-silver/75">
                           {tacticalHistory.length} decisiones registradas
                         </span>
                       </div>
@@ -2796,7 +2891,9 @@ export default function App() {
                       2. Elige Lado y Parámetros
                     </label>
                   </div>
-<LobbyOptionsPanel selectedFormat={selectedFormat} selectedScenarioType={selectedScenarioType} selectedSide={selectedSide} setSelectedScenarioType={setSelectedScenarioType} setSelectedSide={setSelectedSide} />
+                  <Suspense fallback={<div className="py-6 text-center text-xs text-lo-silver font-mono">Cargando opciones...</div>}>
+                    <LobbyOptionsPanel selectedFormat={selectedFormat} selectedScenarioType={selectedScenarioType} selectedSide={selectedSide} setSelectedScenarioType={setSelectedScenarioType} setSelectedSide={setSelectedSide} />
+                  </Suspense>
                 </div>
               </div>
 
@@ -2821,7 +2918,17 @@ export default function App() {
 
             </motion.div>
           </div>
+          </SectionErrorBoundary>
         ) : (
+          <SectionErrorBoundary
+            sectionName="Tablero de Draft"
+            resetKey={draft?.turnIndex ?? 0}
+            onReset={() => {
+              setPreviewChamp(null);
+              setEvaluation(null);
+              setShowCompPanel(false);
+            }}
+          >
           <>
             {/* Mobile-only Team Status Bar */}
             <div className="lg:hidden flex flex-col border-b border-lo-border/50 bg-lo-deep shadow-lg z-20 shrink-0">
@@ -2858,7 +2965,13 @@ export default function App() {
                         draft?.playerSide !== "BLUE";
                       return (
                         <button
+                          type="button"
                           key={slot.championId ? `m-blue-${slot.championId}` : `m-blue-empty-${slot.role || i}-${i}`}
+                          aria-label={
+                            slot.championId
+                              ? `Pick Azul ${i + 1}: ${slot.championId}`
+                              : `Seleccionar espacio Pick Azul ${i + 1}${slot.role ? ` (${slot.role})` : ""}`
+                          }
                           onClick={() => {
                             if (isBuilderMode) {
                               setDraft((prev) =>
@@ -2880,7 +2993,7 @@ export default function App() {
                               });
                             }
                           }}
-                          className={`w-7 h-7 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "BLUE" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
+                          className={`flex-1 min-w-0 max-w-[36px] h-9 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "BLUE" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
                         >
                           {slot.championId ? (
                             <img
@@ -2892,7 +3005,7 @@ export default function App() {
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <div className="text-[8px] font-bold text-lo-silver/40">
+                            <div className="text-[8px] font-bold text-lo-silver/75">
                               {isDraftComplete && !isHiddenEnemy
                                 ? slot.role
                                   ? slot.role[0]
@@ -2937,7 +3050,13 @@ export default function App() {
                         draft?.playerSide !== "RED";
                       return (
                         <button
+                          type="button"
                           key={slot.championId ? `m-red-${slot.championId}` : `m-red-empty-${slot.role || i}-${i}`}
+                          aria-label={
+                            slot.championId
+                              ? `Pick Rojo ${i + 1}: ${slot.championId}`
+                              : `Seleccionar espacio Pick Rojo ${i + 1}${slot.role ? ` (${slot.role})` : ""}`
+                          }
                           onClick={() => {
                             if (isBuilderMode) {
                               setDraft((prev) =>
@@ -2959,7 +3078,7 @@ export default function App() {
                               });
                             }
                           }}
-                          className={`w-7 h-7 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "RED" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
+                          className={`flex-1 min-w-0 max-w-[36px] h-9 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "RED" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
                         >
                           {slot.championId ? (
                             <img
@@ -2971,7 +3090,7 @@ export default function App() {
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <div className="text-[8px] font-bold text-lo-silver/40">
+                            <div className="text-[8px] font-bold text-lo-silver/75">
                               {isDraftComplete && !isHiddenEnemy
                                 ? slot.role
                                   ? slot.role[0]
@@ -3024,7 +3143,13 @@ export default function App() {
 
                       return (
                         <button
+                          type="button"
                           key={`blue-ban-${i}`}
+                          aria-label={
+                            ban
+                              ? `Ban Azul ${i + 1}: ${ban}${(isBuilderMode || isCompetitiveMode) ? " (clic para limpiar)" : ""}`
+                              : `Ban Azul ${i + 1} vacío`
+                          }
                           onClick={() => {
                             if (isBuilderMode) {
                               if (ban) {
@@ -3036,7 +3161,7 @@ export default function App() {
                               handleClearBan("BLUE", i);
                             }
                           }}
-                          className={`w-7 h-7 lg:w-10 lg:h-10 lol-card overflow-visible border relative group shrink-0 transition-all ${
+                          className={`w-8 h-9 lg:w-10 lg:h-10 lol-card overflow-visible border relative group shrink-0 transition-all ${
                             isActive
                               ? "border-lo-red shadow-[0_0_10px_#ee5a5a] scale-110 z-20"
                               : ban
@@ -3077,7 +3202,7 @@ export default function App() {
                                   <span className="text-[7.5px] font-black text-lo-gold uppercase tracking-[0.2em]">
                                     Impacto del Ban (Hipotético)
                                   </span>
-                                  <span className="text-[7px] text-lo-silver/60 uppercase">
+                                  <span className="text-[7px] text-lo-silver/75 uppercase">
                                     {ban}
                                   </span>
                                 </div>
@@ -3113,7 +3238,7 @@ export default function App() {
                                     ))}
                                   </div>
                                 ) : (
-                                  <p className="text-[8px] text-lo-silver/60 italic font-serif leading-relaxed">
+                                  <p className="text-[8px] text-lo-silver/75 italic font-serif leading-relaxed">
                                     Bloqueo preventivo de fase (sin amenaza directa o combo activo contra las selecciones actuales).
                                   </p>
                                 )}
@@ -3129,7 +3254,7 @@ export default function App() {
                 </div>
 
                 <div className="hidden 2xl:flex flex-col items-center shrink-0 whitespace-nowrap">
-                  <div className="text-[10px] font-bold uppercase tracking-[0.5em] text-lo-silver/40">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.5em] text-lo-silver/75">
                     Fase de Bloqueos / Bans
                   </div>
                   <div className="w-24 h-px bg-gradient-to-r from-transparent via-lo-gold/20 to-transparent mt-1" />
@@ -3157,7 +3282,13 @@ export default function App() {
 
                       return (
                         <button
+                          type="button"
                           key={`red-ban-${i}`}
+                          aria-label={
+                            ban
+                              ? `Ban Rojo ${i + 1}: ${ban}${(isBuilderMode || isCompetitiveMode) ? " (clic para limpiar)" : ""}`
+                              : `Ban Rojo ${i + 1} vacío`
+                          }
                           onClick={() => {
                             if (isBuilderMode) {
                               if (ban) {
@@ -3169,7 +3300,7 @@ export default function App() {
                               handleClearBan("RED", i);
                             }
                           }}
-                          className={`w-7 h-7 lg:w-10 lg:h-10 lol-card overflow-visible border relative group shrink-0 transition-all ${
+                          className={`w-8 h-9 lg:w-10 lg:h-10 lol-card overflow-visible border relative group shrink-0 transition-all ${
                             isActive
                               ? "border-lo-red shadow-[0_0_10px_#ee5a5a] scale-110 z-20"
                               : ban
@@ -3210,7 +3341,7 @@ export default function App() {
                                   <span className="text-[7.5px] font-black text-lo-gold uppercase tracking-[0.2em]">
                                     Impacto del Ban (Hipotético)
                                   </span>
-                                  <span className="text-[7px] text-lo-silver/60 uppercase">
+                                  <span className="text-[7px] text-lo-silver/75 uppercase">
                                     {ban}
                                   </span>
                                 </div>
@@ -3246,7 +3377,7 @@ export default function App() {
                                     ))}
                                   </div>
                                 ) : (
-                                  <p className="text-[8px] text-lo-silver/60 italic font-serif leading-relaxed">
+                                  <p className="text-[8px] text-lo-silver/75 italic font-serif leading-relaxed">
                                     Bloqueo preventivo de fase (sin amenaza directa o combo activo contra las selecciones actuales).
                                   </p>
                                 )}
@@ -3263,7 +3394,11 @@ export default function App() {
               </div>
 
               <div className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar p-3 lg:p-8 min-h-0">
-<CompositionAnalysisPanel champions={champions} compositionAnalysis={compositionAnalysis} draft={draft} handleFetchLearningSummary={handleFetchLearningSummary} isAnalyzingComp={isAnalyzingComp} setShowCompPanel={setShowCompPanel} setShowDraftReplay={setShowDraftReplay} showCompPanel={showCompPanel} startNewDraft={startNewDraft} />
+                {showCompPanel && (
+                  <Suspense fallback={<div className="py-8 text-center text-xs font-mono text-lo-gold/70">Cargando análisis de composición...</div>}>
+                    <CompositionAnalysisPanel champions={champions} compositionAnalysis={compositionAnalysis} draft={draft} handleFetchLearningSummary={handleFetchLearningSummary} isAnalyzingComp={isAnalyzingComp} setShowCompPanel={setShowCompPanel} setShowDraftReplay={setShowDraftReplay} showCompPanel={showCompPanel} startNewDraft={startNewDraft} />
+                  </Suspense>
+                )}
 
                 {isBuilderMode && (
                   <div className="mb-6 max-w-4xl mx-auto w-full px-4 lg:px-0">
@@ -3316,9 +3451,9 @@ export default function App() {
                             : "bg-lo-border/40 border-lo-gray/30"
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2 mb-2">
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 mb-2">
                               <span
                                 className={`text-[8px] font-bold uppercase tracking-widest px-2 py-0.5 rounded ${
                                   isScenarioComplete
@@ -3338,9 +3473,11 @@ export default function App() {
                               {scenario.description}
                             </p>
 
-<ScenarioCompleteSummary champions={champions} draft={draft} handleContinueScenarioDraft={handleContinueScenarioDraft} isScenarioComplete={isScenarioComplete} scenario={scenario} scenarioEvaluationRecord={scenarioEvaluationRecord} setEvaluation={setEvaluation} setShowLobby={setShowLobby} setShowTacticalProgressModal={setShowTacticalProgressModal} startNewDraft={startNewDraft} tacticalHistory={tacticalHistory} />
+                            <Suspense fallback={null}>
+                              <ScenarioCompleteSummary champions={champions} draft={draft} handleContinueScenarioDraft={handleContinueScenarioDraft} isScenarioComplete={isScenarioComplete} scenario={scenario} scenarioEvaluationRecord={scenarioEvaluationRecord} setEvaluation={setEvaluation} setShowLobby={setShowLobby} setShowTacticalProgressModal={setShowTacticalProgressModal} startNewDraft={startNewDraft} tacticalHistory={tacticalHistory} />
+                            </Suspense>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 shrink-0">
                             <button
                               id="open-tactical-progress-banner-btn"
                               onClick={() => setShowTacticalProgressModal(true)}
@@ -3352,8 +3489,10 @@ export default function App() {
                             </button>
                             {!isScenarioComplete && (
                               <button
+                                type="button"
                                 onClick={() => setScenario(null)}
-                                className="p-1 hover:bg-white/5 rounded text-lo-silver/50"
+                                aria-label="Cerrar escenario táctico"
+                                className="p-1.5 hover:bg-white/5 rounded text-lo-silver/75 hover:text-lo-beige"
                                 title="Cerrar Escenario"
                               >
                                 <XCircle className="w-4 h-4" />
@@ -3391,24 +3530,51 @@ export default function App() {
                   </div>
                 )}
 
-<ScenarioEvaluationPanel debateResponse={debateResponse} debateText={debateText} draft={draft} evaluating={evaluating} evaluation={evaluation} handleContinueScenarioDraft={handleContinueScenarioDraft} handleDebateSubmit={handleDebateSubmit} handleInspectScenarioBoard={handleInspectScenarioBoard} handleNewScenarioFromEvaluation={handleNewScenarioFromEvaluation} handleRetryDilemma={handleRetryDilemma} handleRetryEvaluation={handleRetryEvaluation} isDebating={isDebating} proceedAfterEvaluation={proceedAfterEvaluation} scenario={scenario} selectedChamp={selectedChamp} setDebateText={setDebateText} setEvaluation={setEvaluation} setSelectedChamp={setSelectedChamp} setShowLobby={setShowLobby} />
+                {evaluation && (
+                  <Suspense fallback={<div className="py-12 text-center text-xs font-mono text-lo-gold/70">Cargando evaluación...</div>}>
+                    <ScenarioEvaluationPanel debateResponse={debateResponse} debateText={debateText} draft={draft} evaluating={evaluating} evaluation={evaluation} handleContinueScenarioDraft={handleContinueScenarioDraft} handleDebateSubmit={handleDebateSubmit} handleInspectScenarioBoard={handleInspectScenarioBoard} handleNewScenarioFromEvaluation={handleNewScenarioFromEvaluation} handleRetryDilemma={handleRetryDilemma} handleRetryEvaluation={handleRetryEvaluation} isDebating={isDebating} proceedAfterEvaluation={proceedAfterEvaluation} scenario={scenario} selectedChamp={selectedChamp} setDebateText={setDebateText} setEvaluation={setEvaluation} setSelectedChamp={setSelectedChamp} setShowLobby={setShowLobby} />
+                  </Suspense>
+                )}
               </div>
             </section>
 
 <RedTeamAside activeSlot={activeSlot} champions={champions} currentTurn={currentTurn} draft={draft} enemyConstraintMap={enemyConstraintMap} getOrderedPicks={getOrderedPicks} handleClearSlot={handleClearSlot} isAiThinking={isAiThinking} isBuilderMode={isBuilderMode} isCompetitiveMode={isCompetitiveMode} isDraftComplete={isDraftComplete} previewChamp={previewChamp} scenario={scenario} setActiveSlot={setActiveSlot} setDraft={setDraft} swapChampionRole={swapChampionRole} toggleRoleConfirmed={toggleRoleConfirmed} />
           </>
+          </SectionErrorBoundary>
         )}
       </main>
 
-      <SettingsModal
-        activeSection={activeSection} autoBanSearchTerm={autoBanSearchTerm} champions={champions} comfortSearchTerm={comfortSearchTerm}
-        draft={draft} draftHistory={draftHistory} enterCompetitiveMode={enterCompetitiveMode} handleAnalyzeComp={handleAnalyzeComp}
-        handleAutoFillRandom={handleAutoFillRandom} handleFetchLearningSummary={handleFetchLearningSummary} handleUndo={handleUndo}
-        isBuilderMode={isBuilderMode} isCompetitiveMode={isCompetitiveMode} offlineMode={offlineMode}
-        setAutoBanSearchTerm={setAutoBanSearchTerm} setComfortSearchTerm={setComfortSearchTerm} setShareNote={setShareNote}
-        setShowConfig={setShowConfig} setShowDraftReplay={setShowDraftReplay} setShowPractice={setShowPractice} setUserSettings={setUserSettings}
-        shareNote={shareNote} showConfig={showConfig} showLobby={showLobby} toggleBuilderMode={toggleBuilderMode} toggleOfflineMode={toggleOfflineMode} userSettings={userSettings}
-      />
+      <SectionErrorBoundary
+        sectionName="Ventanas y Laboratorios"
+        compact
+        onReset={() => {
+          setShowConfig(false);
+          setSelectedCodexChamp(null);
+          setShowPractice(false);
+          setShowLearningModal(false);
+          setShowTacticalProgressModal(false);
+          setShowMechanicalLab(false);
+          setShowCounterpickLab(false);
+          setShowCompBuilderLab(false);
+          setShowDraftReplay(false);
+          setSecondaryMenuOpen(false);
+          setShowAccountModal(false);
+          setMigrationState(null);
+        }}
+      >
+      {showConfig && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            activeSection={activeSection} autoBanSearchTerm={autoBanSearchTerm} champions={champions} comfortSearchTerm={comfortSearchTerm}
+            draft={draft} draftHistory={draftHistory} enterCompetitiveMode={enterCompetitiveMode} handleAnalyzeComp={handleAnalyzeComp}
+            handleAutoFillRandom={handleAutoFillRandom} handleFetchLearningSummary={handleFetchLearningSummary} handleUndo={handleUndo}
+            isBuilderMode={isBuilderMode} isCompetitiveMode={isCompetitiveMode} offlineMode={offlineMode}
+            setAutoBanSearchTerm={setAutoBanSearchTerm} setComfortSearchTerm={setComfortSearchTerm} setShareNote={setShareNote}
+            setShowConfig={setShowConfig} setShowDraftReplay={setShowDraftReplay} setShowPractice={setShowPractice} setUserSettings={setUserSettings}
+            shareNote={shareNote} showConfig={showConfig} showLobby={showLobby} toggleBuilderMode={toggleBuilderMode} toggleOfflineMode={toggleOfflineMode} userSettings={userSettings}
+          />
+        </Suspense>
+      )}
 
       <Suspense fallback={null}>
         <AnimatePresence>
@@ -3432,9 +3598,7 @@ export default function App() {
         </AnimatePresence>
 
         {showPractice && (
-          <Suspense fallback={null}>
-            <PracticeChallengeModal isOpen={showPractice} onClose={() => setShowPractice(false)} champions={champions} />
-          </Suspense>
+          <PracticeChallengeModal isOpen={showPractice} onClose={() => setShowPractice(false)} champions={champions} />
         )}
 
         {/* Post-Draft Learning Summary Modal */}
@@ -3503,92 +3667,103 @@ export default function App() {
         )}
       </Suspense>
 
-      <SecondaryNavDrawer
-        isOpen={secondaryMenuOpen}
-        onClose={() => setSecondaryMenuOpen(false)}
-        activeSection={activeSection}
-        isLobbyOpen={showLobby}
-        isCompetitiveMode={isCompetitiveMode}
-        onOpenSandbox={() => {
-          setShowLobby(false);
-          setActiveSection("SANDBOX");
-          if (isCompetitiveMode) void toggleBuilderMode(); // sale del modo competitivo conservando el tablero
-        }}
-        onOpenCompetitive={() => {
-          setShowLobby(false);
-          setActiveSection("SANDBOX");
-          if (!(isCompetitiveMode && draft)) enterCompetitiveMode();
-        }}
-        onSelectSection={(sec) => {
-          setShowLobby(false);
-          setActiveSection(sec);
-        }}
-        onOpenDraftLobby={() => {
-          setActiveSection("SANDBOX");
-          setShowLobby(true);
-        }}
-        onOpenMechanicalLab={() => setShowMechanicalLab(true)}
-        onOpenCounterpickLab={() => setShowCounterpickLab(true)}
-        onOpenCompBuilderLab={() => setShowCompBuilderLab(true)}
-        onOpenTacticalProgress={() => setShowTacticalProgressModal(true)}
-        onOpenDraftReplay={() => setShowDraftReplay(true)}
-        onOpenAccount={() => {
-          setAccountModalTab(authUser ? "PROFILE" : "LOGIN");
-          setShowAccountModal(true);
-        }}
-        authUser={authUser}
-        canOpenReplay={Boolean(draft && draft.turnIndex > 0)}
-        activeSeriesTitle={sandboxPrepContext.activeSeries?.title}
-        activeOwnTeamName={sandboxPrepContext.ownTeam?.name}
-      />
+      {secondaryMenuOpen && (
+        <Suspense fallback={null}>
+          <SecondaryNavDrawer
+            isOpen={secondaryMenuOpen}
+            onClose={() => setSecondaryMenuOpen(false)}
+            activeSection={activeSection}
+            isLobbyOpen={showLobby}
+            isCompetitiveMode={isCompetitiveMode}
+            onOpenSandbox={() => {
+              setShowLobby(false);
+              setActiveSection("SANDBOX");
+              if (isCompetitiveMode) void toggleBuilderMode(); // sale del modo competitivo conservando el tablero
+            }}
+            onOpenCompetitive={() => {
+              setShowLobby(false);
+              setActiveSection("SANDBOX");
+              if (!(isCompetitiveMode && draft)) enterCompetitiveMode();
+            }}
+            onSelectSection={(sec) => {
+              setShowLobby(false);
+              setActiveSection(sec);
+            }}
+            onOpenDraftLobby={() => {
+              setActiveSection("SANDBOX");
+              setShowLobby(true);
+            }}
+            onOpenMechanicalLab={() => setShowMechanicalLab(true)}
+            onOpenCounterpickLab={() => setShowCounterpickLab(true)}
+            onOpenCompBuilderLab={() => setShowCompBuilderLab(true)}
+            onOpenTacticalProgress={() => setShowTacticalProgressModal(true)}
+            onOpenDraftReplay={() => setShowDraftReplay(true)}
+            onOpenAccount={() => {
+              setAccountModalTab(authUser ? "PROFILE" : "LOGIN");
+              setShowAccountModal(true);
+            }}
+            authUser={authUser}
+            canOpenReplay={Boolean(draft && draft.turnIndex > 0)}
+            activeSeriesTitle={sandboxPrepContext.activeSeries?.title}
+            activeOwnTeamName={sandboxPrepContext.ownTeam?.name}
+          />
+        </Suspense>
+      )}
 
-      <AccountModal
-        isOpen={showAccountModal}
-        onClose={() => setShowAccountModal(false)}
-        user={authUser}
-        capabilities={capabilities}
-        initialTab={accountModalTab}
-        initialResetToken={initialResetToken}
-        cloudRevision={cloudRevision}
-        cloudUpdatedAt={cloudUpdatedAt}
-        onAuthenticated={hydrateCloudAfterLogin}
-        onUserUpdated={(updated) => setAuthUser(updated)}
-        onLoggedOut={() => {
-          setAuthUser(null);
-          setCloudRevision(null);
-          setCloudUpdatedAt(null);
-          setMigrationState(null);
-          setUserDecisionLogs([]);
-          recordedScenarioTurnsRef.current.clear();
-          lastSyncedWorkspaceJsonRef.current = null;
-          lastSyncedAuxJsonRef.current = null;
-          lastSyncedSettingsJsonRef.current = null;
-        }}
-      />
+      {showAccountModal && (
+        <Suspense fallback={null}>
+          <AccountModal
+            isOpen={showAccountModal}
+            onClose={() => setShowAccountModal(false)}
+            user={authUser}
+            capabilities={capabilities}
+            initialTab={accountModalTab}
+            initialResetToken={initialResetToken}
+            cloudRevision={cloudRevision}
+            cloudUpdatedAt={cloudUpdatedAt}
+            onAuthenticated={hydrateCloudAfterLogin}
+            onUserUpdated={(updated) => setAuthUser(updated)}
+            onLoggedOut={() => {
+              setAuthUser(null);
+              setCloudRevision(null);
+              setCloudUpdatedAt(null);
+              setMigrationState(null);
+              setUserDecisionLogs([]);
+              recordedScenarioTurnsRef.current.clear();
+              lastSyncedWorkspaceJsonRef.current = null;
+              lastSyncedAuxJsonRef.current = null;
+              lastSyncedSettingsJsonRef.current = null;
+            }}
+          />
+        </Suspense>
+      )}
 
       {migrationState && (
-        <MigrationModal
-          isOpen={migrationState.isOpen}
-          localWorkspace={teamPrepWorkspace}
-          localTacticalCount={tacticalHistory.length}
-          localCompositionsCount={savedCompositions.length}
-          cloudWorkspace={migrationState.cloudBundle.workspace}
-          cloudTacticalCount={migrationState.cloudBundle.tacticalHistory.length}
-          cloudCompositionsCount={migrationState.cloudBundle.savedCompositions.length}
-          hasMeaningfulCloudData={migrationState.cloudBundle.hasMeaningfulCloudData}
-          onChooseStrategy={async (strategy) => {
-            const bundle = await migrateLocalWorkspaceToCloud({
-              strategy,
-              workspace: teamPrepWorkspace,
-              tacticalHistory,
-              savedCompositions,
-              autonomousOfflineMode: offlineMode,
-            });
-            applyCloudBundle(bundle);
-            setMigrationState(null);
-          }}
-        />
+        <Suspense fallback={null}>
+          <MigrationModal
+            isOpen={migrationState.isOpen}
+            localWorkspace={teamPrepWorkspace}
+            localTacticalCount={tacticalHistory.length}
+            localCompositionsCount={savedCompositions.length}
+            cloudWorkspace={migrationState.cloudBundle.workspace}
+            cloudTacticalCount={migrationState.cloudBundle.tacticalHistory.length}
+            cloudCompositionsCount={migrationState.cloudBundle.savedCompositions.length}
+            hasMeaningfulCloudData={migrationState.cloudBundle.hasMeaningfulCloudData}
+            onChooseStrategy={async (strategy) => {
+              const bundle = await migrateLocalWorkspaceToCloud({
+                strategy,
+                workspace: teamPrepWorkspace,
+                tacticalHistory,
+                savedCompositions,
+                autonomousOfflineMode: offlineMode,
+              });
+              applyCloudBundle(bundle);
+              setMigrationState(null);
+            }}
+          />
+        </Suspense>
       )}
+      </SectionErrorBoundary>
 
       <style>{`
         .no-scrollbar::-webkit-scrollbar { display: none; }

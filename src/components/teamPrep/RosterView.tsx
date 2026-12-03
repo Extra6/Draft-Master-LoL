@@ -208,7 +208,7 @@ export default function RosterView({
         gameName: parsed?.gameName,
         tagLine: parsed?.tagLine,
         region,
-        sync: (params) => syncRiotPlayer(params as any),
+        sync: (params) => syncRiotPlayer(params),
         onProgress: ({ player: merged, backlogRemaining, waitingMs }) => {
           updatePlayerById(team.id, player.id, (cur) => carrySyncOnto(cur, {
             ...merged,
@@ -238,8 +238,11 @@ export default function RosterView({
             }
           : null,
       }));
-    } catch (syncErr: any) {
-      const status = typeof syncErr?.status === 'number' ? syncErr.status : 0;
+    } catch (syncErr: unknown) {
+      const status =
+        syncErr && typeof syncErr === 'object' && 'status' in syncErr && typeof (syncErr as { status: unknown }).status === 'number'
+          ? (syncErr as { status: number }).status
+          : 0;
       const shouldFallbackResolveOnly = status === 429 || status >= 500 || status === 0;
       if (shouldFallbackResolveOnly && status !== 503 && parsed) {
         try {
@@ -273,7 +276,7 @@ export default function RosterView({
           // continue to standard error handler
         }
       }
-      const msg = syncErr?.message || 'No se pudo vincular el Riot ID.';
+      const msg = syncErr instanceof Error && syncErr.message ? syncErr.message : 'No se pudo vincular el Riot ID.';
       updatePlayerById(team.id, player.id, (p) => ({
         ...p,
         riotAccount: p.riotAccount
@@ -354,7 +357,7 @@ export default function RosterView({
         gameName: parsed?.gameName,
         tagLine: parsed?.tagLine,
         region,
-        sync: (params) => syncRiotPlayer(params as any),
+        sync: (params) => syncRiotPlayer(params),
         onProgress: ({ player: merged, backlogRemaining, waitingMs }) => {
           updatePlayerById(team.id, player.id, (cur) => carrySyncOnto(cur, {
             ...merged,
@@ -384,8 +387,8 @@ export default function RosterView({
             }
           : null,
       }));
-    } catch (err: any) {
-      const msg = err?.message || 'Error al sincronizar datos desde Riot API.';
+    } catch (err: unknown) {
+      const msg = err instanceof Error && err.message ? err.message : 'Error al sincronizar datos desde Riot API.';
       updatePlayerById(team.id, player.id, (p) => ({
         ...p,
         riotAccount: p.riotAccount
@@ -431,10 +434,10 @@ export default function RosterView({
           };
         });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setRsoFeedback({
         playerId: player.id,
-        error: err?.message || 'No se pudo completar la verificación RSO.',
+        error: err instanceof Error && err.message ? err.message : 'No se pudo completar la verificación RSO.',
       });
     } finally {
       setBusyByPlayer((prev) => {
@@ -635,7 +638,7 @@ export default function RosterView({
                                 }))
                               }
                               className={`px-1.5 py-0.5 rounded border text-[9px] font-mono cursor-pointer ${
-                                on ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300' : 'border-white/10 text-lo-silver/50 hover:text-lo-silver'
+                                on ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-300' : 'border-white/10 text-lo-silver/75 hover:text-lo-beige'
                               }`}
                             >
                               {r === 'SUPPORT' ? 'SUP' : r.slice(0, 3)}
@@ -739,7 +742,7 @@ export default function RosterView({
                             </button>
                           ) : (
                             <span
-                              className="text-[10px] font-mono text-lo-silver/60"
+                              className="text-[10px] font-mono text-lo-silver/75"
                               title="La verificación oficial de propiedad requiere credenciales RIOT_RSO_CLIENT_ID / SECRET"
                             >
                               (RSO pendiente)
@@ -850,8 +853,9 @@ export default function RosterView({
                               });
                               updatePlayer(player.id, (p) => ({ ...p, riotAccount: null }));
                             }}
-                            className="p-1 text-lo-silver hover:text-amber-300 cursor-pointer"
+                            className="p-1.5 text-lo-silver hover:text-amber-300 cursor-pointer"
                             title="Desvincular cuenta Riot (conserva tu pool cargado)"
+                            aria-label={`Desvincular cuenta Riot de ${player.displayName || player.position}`}
                           >
                             <Unlink className="w-3.5 h-3.5" />
                           </button>
@@ -872,8 +876,9 @@ export default function RosterView({
                                 roster: t.roster.filter((x) => x.id !== player.id),
                               }))
                             }
-                            className="p-1 text-lo-silver hover:text-lo-red cursor-pointer"
+                            className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
                             title="Quitar suplente"
+                            aria-label={`Quitar suplente ${player.displayName || player.position}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -897,7 +902,7 @@ export default function RosterView({
             placeholder="Nombre del suplente"
             value={subName}
             onChange={(e) => setSubName(e.target.value)}
-            className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
+            className="min-w-0 w-full sm:w-auto flex-1 sm:flex-none px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
           />
           <select
             value={subRole}
@@ -957,7 +962,8 @@ export default function RosterView({
                       staff: t.staff.filter((x) => x.id !== st.id),
                     }))
                   }
-                  className="p-1 text-lo-silver hover:text-lo-red cursor-pointer"
+                  className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
+                  aria-label={`Quitar del staff a ${st.displayName}`}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

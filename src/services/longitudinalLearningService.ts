@@ -184,7 +184,12 @@ export function generateLongitudinalLearningSummary(
   history: TacticalDecisionRecord[]
 ): LongitudinalLearningSummary {
   const validRecords = (history || []).filter(
-    (r) => r && !(r as any).isUnavailable && typeof r.score === "number" && !isNaN(r.score) && r.verdict
+    (r) =>
+      r &&
+      !(r as TacticalDecisionRecord & { isUnavailable?: boolean }).isUnavailable &&
+      typeof r.score === "number" &&
+      !isNaN(r.score) &&
+      r.verdict
   );
 
   if (validRecords.length === 0) {

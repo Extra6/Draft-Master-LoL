@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { persistSavedComps } from "../utils/savedCompsStorage";
 import { setAutonomousOfflineMode } from "../services/geminiService";
 import { saveTacticalHistory } from "../services/tacticalHistoryService";
 import {
+  AuthClientError,
   CloudWorkspaceBundle,
   fetchCloudWorkspace,
   fetchCurrentSession,
@@ -60,6 +61,8 @@ export function useCloudSync(ctx: CloudSyncContext) {
     offlineMode, setOfflineMode, userSettings, setUserSettings,
   } = ctx;
 
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [syncRetryNonce, setSyncRetryNonce] = useState(0);
   const cloudHydratingRef = useRef(false);
   const cloudRevisionRef = useRef<number | null>(null);
   cloudRevisionRef.current = cloudRevision;
@@ -118,6 +121,7 @@ export function useCloudSync(ctx: CloudSyncContext) {
     async (user: AuthUser) => {
       setAuthUser(user);
       applyAuthenticatedUserSettings(user);
+      setCloudSyncError(null);
       try {
         const bundle = await fetchCloudWorkspace();
         const hasLocal = workspaceHasLocalData(
@@ -132,8 +136,12 @@ export function useCloudSync(ctx: CloudSyncContext) {
         } else {
           applyCloudBundle(bundle);
         }
-      } catch {
-        // Sin conectividad o BD no configurada: mantiene operación local
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : "No se pudo cargar tu workspace desde la nube.";
+        setCloudSyncError(`No se pudo sincronizar la nube al iniciar sesión (${msg}). Seguís operando en local.`);
       }
     },
     [applyAuthenticatedUserSettings, applyCloudBundle],
@@ -175,8 +183,8 @@ export function useCloudSync(ctx: CloudSyncContext) {
           try {
             await verifyEmailWithToken(verifyEmailTokenParam);
             if (active) setAuthBanner("Correo electrónico verificado correctamente.");
-          } catch (err: any) {
-            if (active) setAuthBanner(err?.message || "El enlace de verificación expiró o ya fue utilizado.");
+          } catch (err: unknown) {
+            if (active) setAuthBanner(err instanceof Error && err.message ? err.message : "El enlace de verificación expiró o ya fue utilizado.");
           }
         }
 
@@ -205,8 +213,14 @@ export function useCloudSync(ctx: CloudSyncContext) {
             } else {
               applyCloudBundle(bundle);
             }
-          } catch {
-            // noop
+          } catch (err) {
+            if (active && caps.databaseConfigured) {
+              const msg =
+                err instanceof Error && err.message
+                  ? err.message
+                  : "Error cargando el workspace de la nube.";
+              setCloudSyncError(`No se pudo recuperar el workspace en la nube (${msg}).`);
+            }
           }
         }
       } catch {
@@ -235,16 +249,23 @@ export function useCloudSync(ctx: CloudSyncContext) {
           lastSyncedWorkspaceJsonRef.current = JSON.stringify(bundle.workspace);
           setCloudRevision(bundle.revision);
           setCloudUpdatedAt(bundle.updatedAt);
+          setCloudSyncError(null);
         })
-        .catch((err: any) => {
-          if (err?.code === "WORKSPACE_REVISION_CONFLICT" && err?.details?.cloudBundle) {
+        .catch((err: unknown) => {
+          const authErr = err instanceof AuthClientError ? err : null;
+          const conflictBundle = authErr?.details?.cloudBundle as CloudWorkspaceBundle | undefined;
+          if (authErr?.code === "WORKSPACE_REVISION_CONFLICT" && conflictBundle) {
             setAuthBanner("Tu workspace en la nube cambió desde otra sesión. Recargando versión más reciente...");
-            applyCloudBundle(err.details.cloudBundle as CloudWorkspaceBundle);
+            applyCloudBundle(conflictBundle);
+            setCloudSyncError(null);
+          } else {
+            const msg = err instanceof Error && err.message ? err.message : "Error de red";
+            setCloudSyncError(`No se pudo guardar Team Prep en la nube (${msg}). Tus cambios siguen guardados en este navegador.`);
           }
         });
     }, 900);
     return () => clearTimeout(timer);
-  }, [authUser, capabilities.databaseConfigured, teamPrepWorkspace, migrationState?.isOpen, applyCloudBundle]);
+  }, [authUser, capabilities.databaseConfigured, teamPrepWorkspace, migrationState?.isOpen, applyCloudBundle, syncRetryNonce]);
 
   // Sincronización debounced de historial táctico, composiciones guardadas y modo autónomo
   useEffect(() => {
@@ -271,23 +292,32 @@ export function useCloudSync(ctx: CloudSyncContext) {
           });
           setCloudRevision(bundle.revision);
           setCloudUpdatedAt(bundle.updatedAt);
+          setCloudSyncError(null);
         })
-        .catch((err: any) => {
-          if (err?.code === "WORKSPACE_REVISION_CONFLICT" && err?.details?.cloudBundle) {
+        .catch((err: unknown) => {
+          const authErr = err instanceof AuthClientError ? err : null;
+          const conflictBundle = authErr?.details?.cloudBundle as CloudWorkspaceBundle | undefined;
+          if (authErr?.code === "WORKSPACE_REVISION_CONFLICT" && conflictBundle) {
             setAuthBanner("Tus datos en la nube cambiaron desde otra sesión. Recargando versión más reciente...");
-            applyCloudBundle(err.details.cloudBundle as CloudWorkspaceBundle);
+            applyCloudBundle(conflictBundle);
+            setCloudSyncError(null);
+          } else {
+            const msg = err instanceof Error && err.message ? err.message : "Error de red";
+            setCloudSyncError(`No se pudo sincronizar historial y composiciones en la nube (${msg}).`);
           }
         });
     }, 900);
     return () => clearTimeout(timer);
-  }, [authUser, capabilities.databaseConfigured, tacticalHistory, savedCompositions, offlineMode, migrationState?.isOpen, applyCloudBundle]);
+  }, [authUser, capabilities.databaseConfigured, tacticalHistory, savedCompositions, offlineMode, migrationState?.isOpen, applyCloudBundle, syncRetryNonce]);
 
   // Sincronización de preferencias de usuario (roles/comfort/bans) al perfil autenticado
   useEffect(() => {
     if (!authUser || !capabilities.databaseConfigured) return;
     if (cloudHydratingRef.current) return;
     const serialized = JSON.stringify(userSettings);
-    if (serialized === lastSyncedSettingsJsonRef.current || serialized === JSON.stringify(authUser.settings)) return;
+    if (serialized === lastSyncedSettingsJsonRef.current || serialized === JSON.stringify(authUser.settings)) {
+      return;
+    }
     const timer = setTimeout(() => {
       if (cloudHydratingRef.current) return;
       updateUserProfile({ settings: userSettings })
@@ -295,14 +325,25 @@ export function useCloudSync(ctx: CloudSyncContext) {
           lastSyncedSettingsJsonRef.current = JSON.stringify(res.user.settings);
           setAuthUser(res.user);
         })
-        .catch(() => {});
+        .catch((err: unknown) => {
+          const msg = err instanceof Error && err.message ? err.message : "Error de red";
+          setCloudSyncError(`No se pudieron sincronizar tus preferencias (${msg}).`);
+        });
     }, 900);
     return () => clearTimeout(timer);
-  }, [authUser, capabilities.databaseConfigured, userSettings]);
+  }, [authUser, capabilities.databaseConfigured, userSettings, syncRetryNonce]);
+
+  const retryCloudSync = React.useCallback(() => {
+    setCloudSyncError(null);
+    setSyncRetryNonce((n) => n + 1);
+  }, []);
 
   return {
     applyCloudBundle,
     hydrateCloudAfterLogin,
+    cloudSyncError,
+    clearCloudSyncError: () => setCloudSyncError(null),
+    retryCloudSync,
     lastSyncedWorkspaceJsonRef,
     lastSyncedAuxJsonRef,
     lastSyncedSettingsJsonRef,

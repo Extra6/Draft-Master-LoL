@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import {
   X,
   Swords,
@@ -41,15 +42,12 @@ export default function CounterpickLabModal({
   const [enemySearch, setEnemySearch] = useState<string>('');
   const [selectedCandidate, setSelectedCandidate] = useState<CounterpickLabCandidate | null>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useAccessibleDialog({
+    isOpen,
+    onClose,
+    containerRef: modalRef,
+  });
 
   const isBotLane = role === 'ADC' || role === 'SUPPORT';
 
@@ -86,12 +84,15 @@ export default function CounterpickLabModal({
   return (
     <div
       id="counterpick-lab-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Laboratorio de Counterpicks Directos"
       className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-6xl max-h-[92vh] bg-lo-deep border border-lo-gold/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-lo-beige">
+      <div ref={modalRef} tabIndex={-1} className="w-full max-w-6xl max-h-[92vh] bg-lo-deep border border-lo-gold/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-lo-beige">
         {/* Header */}
         <div className="px-6 py-4 border-b border-lo-gold/20 flex items-center justify-between bg-black/30 shrink-0">
           <div className="flex items-center gap-3">
@@ -102,13 +103,15 @@ export default function CounterpickLabModal({
               <h2 className="text-lg font-serif italic text-lo-gold">
                 Laboratorio de Counterpicks Directos
               </h2>
-              <p className="text-[10px] font-mono uppercase tracking-widest text-lo-silver/70">
+              <p className="text-[10px] font-mono uppercase tracking-widest text-lo-silver/75">
                 Evaluación 100% Determinista sobre 173 Campeones · Rango, Ventajas de Kit y Presión de Línea
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Cerrar laboratorio de counterpicks"
             className="p-2 rounded-full hover:bg-white/10 text-lo-silver transition-colors"
             title="Cerrar laboratorio"
           >
@@ -191,7 +194,7 @@ export default function CounterpickLabModal({
                   <span className="text-[#ee5a5a]">{enemyChamp?.name}</span>
                 </label>
                 <div className="relative w-56">
-                  <Search className="w-3.5 h-3.5 text-lo-silver/60 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-lo-silver/75 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={enemySearch}
@@ -259,7 +262,7 @@ export default function CounterpickLabModal({
                           : 'bg-white/[0.03] border-white/10 hover:border-white/25'
                       }`}
                     >
-                      <span className="text-xs font-mono font-bold text-lo-silver/60 w-5">
+                      <span className="text-xs font-mono font-bold text-lo-silver/75 w-5">
                         #{idx + 1}
                       </span>
                       <img
@@ -400,7 +403,7 @@ export default function CounterpickLabModal({
                   )}
                 </div>
               ) : (
-                <div className="h-full flex items-center justify-center text-xs text-lo-silver/60 italic p-8 border border-white/10 rounded-2xl">
+                <div className="h-full flex items-center justify-center text-xs text-lo-silver/75 italic p-8 border border-white/10 rounded-2xl">
                   Selecciona un campeón rival para calcular sus counterpicks viables en {role}.
                 </div>
               )}

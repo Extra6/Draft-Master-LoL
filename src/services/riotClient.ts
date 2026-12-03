@@ -29,9 +29,10 @@ export class RiotClientError extends Error {
 }
 
 async function parseJsonOrThrow<T>(res: Response): Promise<T> {
-  let body: any = null;
+  let body: Record<string, unknown> | null = null;
   try {
-    body = await res.json();
+    const parsed: unknown = await res.json();
+    body = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   } catch {
     body = null;
   }
@@ -50,34 +51,47 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
   return body as T;
 }
 
-export async function fetchIntegrationCapabilities(): Promise<IntegrationCapabilities> {
+export async function fetchIntegrationCapabilitiesWithStatus(): Promise<{
+  capabilities: IntegrationCapabilities;
+  fromServer: boolean;
+}> {
   try {
     const res = await fetch('/api/capabilities', {
       method: 'GET',
       credentials: 'include',
     });
-    if (!res.ok) return getIntegrationCapabilities();
+    if (!res.ok) {
+      return { capabilities: getIntegrationCapabilities(), fromServer: false };
+    }
     const data = (await res.json()) as Partial<IntegrationCapabilities>;
     return {
-      googleOAuthConfigured: Boolean(data.googleOAuthConfigured),
-      riotApiConfigured: Boolean(data.riotApiConfigured),
-      riotRsoConfigured: Boolean(data.riotRsoConfigured),
-      databaseConfigured: Boolean(data.databaseConfigured),
-      databaseMode:
-        data.databaseMode === 'POSTGRESQL' || data.databaseMode === 'LOCAL_SQLITE'
-          ? data.databaseMode
-          : 'UNCONFIGURED',
-      emailDeliveryConfigured: Boolean(data.emailDeliveryConfigured),
-      roflBinaryParserConfigured: Boolean(data.roflBinaryParserConfigured),
-      workspaceStorageMode:
-        data.workspaceStorageMode === 'CLOUD_POSTGRES' ||
-        data.workspaceStorageMode === 'LOCAL_SERVER_SQLITE'
-          ? data.workspaceStorageMode
-          : 'LOCAL_BROWSER_STORAGE',
+      fromServer: true,
+      capabilities: {
+        googleOAuthConfigured: Boolean(data.googleOAuthConfigured),
+        riotApiConfigured: Boolean(data.riotApiConfigured),
+        riotRsoConfigured: Boolean(data.riotRsoConfigured),
+        databaseConfigured: Boolean(data.databaseConfigured),
+        databaseMode:
+          data.databaseMode === 'POSTGRESQL' || data.databaseMode === 'LOCAL_SQLITE'
+            ? data.databaseMode
+            : 'UNCONFIGURED',
+        emailDeliveryConfigured: Boolean(data.emailDeliveryConfigured),
+        roflBinaryParserConfigured: Boolean(data.roflBinaryParserConfigured),
+        workspaceStorageMode:
+          data.workspaceStorageMode === 'CLOUD_POSTGRES' ||
+          data.workspaceStorageMode === 'LOCAL_SERVER_SQLITE'
+            ? data.workspaceStorageMode
+            : 'LOCAL_BROWSER_STORAGE',
+      },
     };
   } catch {
-    return getIntegrationCapabilities();
+    return { capabilities: getIntegrationCapabilities(), fromServer: false };
   }
+}
+
+export async function fetchIntegrationCapabilities(): Promise<IntegrationCapabilities> {
+  const { capabilities } = await fetchIntegrationCapabilitiesWithStatus();
+  return capabilities;
 }
 
 export async function resolveRiotAccount(params: {

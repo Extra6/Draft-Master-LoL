@@ -9,6 +9,7 @@
 
 import {
   DraftState,
+  DraftScenario,
   DraftEvaluation,
   Champion,
   CompositionAnalysis,
@@ -97,7 +98,7 @@ function isValidRosterId(champId: string, allChampions?: Champion[]): boolean {
   return list.some(c => c.id.toLowerCase() === lower || c.name.toLowerCase() === lower);
 }
 
-async function callServerApi(endpoint: string, bodyObj: any): Promise<any> {
+async function callServerApi<T>(endpoint: string, bodyObj: Record<string, unknown>): Promise<T> {
   if (isAutonomousOfflineMode()) {
     throw new Error('AUTONOMOUS_OFFLINE_MODE_ENABLED');
   }
@@ -120,7 +121,7 @@ async function callServerApi(endpoint: string, bodyObj: any): Promise<any> {
       throw new Error(`Server API returned error: ${response.status} - ${errText}`);
     }
 
-    return await response.json();
+    return (await response.json()) as T;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -129,9 +130,9 @@ async function callServerApi(endpoint: string, bodyObj: any): Promise<any> {
 /**
  * Analiza la composición actual (IA opcional + motor determinista autónomo).
  */
-export async function analyzeComposition(state: DraftState, scenario?: any): Promise<CompositionAnalysis | null> {
+export async function analyzeComposition(state: DraftState, scenario?: DraftScenario | null): Promise<CompositionAnalysis | null> {
   try {
-    const res = await callServerApi('analyzeComposition', { state, scenario });
+    const res = await callServerApi<Partial<CompositionAnalysis>>('analyzeComposition', { state, scenario });
     if (!res || !res.blueTeam || !res.redTeam || typeof res.overallVerdict !== 'string') {
       throw new Error('Invalid composition analysis payload');
     }
@@ -152,20 +153,20 @@ export async function analyzeComposition(state: DraftState, scenario?: any): Pro
 export async function simulateAiTurn(
   state: DraftState,
   allChampions: Champion[],
-  scenario?: any,
+  scenario?: DraftScenario | null,
   settings?: UserSettings,
   teamPrep?: SandboxDecisionContext
 ): Promise<{ championId: string; intendedRole?: Role }> {
   const taken = getTakenChampionIds(state, allChampions);
   try {
-    const res = await callServerApi('simulateAiTurn', { state, allChampions, scenario, settings, teamPrep });
+    const res = await callServerApi<{ championId?: string; intendedRole?: Role }>('simulateAiTurn', { state, allChampions, scenario, settings, teamPrep });
     if (
       res &&
       typeof res.championId === 'string' &&
       isValidRosterId(res.championId, allChampions) &&
       !taken.has(res.championId.toLowerCase())
     ) {
-      return res;
+      return { championId: res.championId, intendedRole: res.intendedRole };
     }
     throw new Error('Invalid or duplicate AI turn champion');
   } catch {
@@ -183,7 +184,7 @@ export async function evaluateBan(
   settings?: UserSettings
 ): Promise<DraftEvaluation> {
   try {
-    const res = await callServerApi('evaluateBan', { state, bannedChamp, allChampions, settings });
+    const res = await callServerApi<Partial<DraftEvaluation>>('evaluateBan', { state, bannedChamp, allChampions, settings });
     if (!res || res.isUnavailable || typeof res.score !== 'number' || res.score <= 0) {
       throw new Error('Ban evaluation unavailable or invalid');
     }
@@ -225,7 +226,7 @@ export async function evaluateDraft(
   );
 
   try {
-    const res = await callServerApi('evaluateDraft', {
+    const res = await callServerApi<Partial<DraftEvaluation>>('evaluateDraft', {
       state,
       selectedChamp,
       role,
@@ -283,9 +284,9 @@ export async function generateScenario(
   playerSide?: Side | 'RANDOM',
   decisionType?: 'PICK' | 'BAN' | 'RANDOM',
   phase?: 'EARLY' | 'MID' | 'LATE' | 'RANDOM'
-): Promise<any> {
+): Promise<DraftScenario & { analysisOrigin?: AnalysisOrigin }> {
   try {
-    const raw = await callServerApi('generateScenario', {
+    const raw = await callServerApi<DraftScenario & { analysisOrigin?: AnalysisOrigin }>('generateScenario', {
       allChampions,
       playerSide,
       decisionType,
@@ -320,7 +321,7 @@ export async function handleDebate(
   originalEvaluation: DraftEvaluation
 ): Promise<DebateResponse> {
   try {
-    const res = await callServerApi('handleDebate', {
+    const res = await callServerApi<DebateResponse>('handleDebate', {
       state,
       selectedChamp,
       userDefense,
@@ -344,7 +345,7 @@ export async function generateDraftLearningSummary(
   allChampions: Champion[]
 ): Promise<DraftLearningSummary> {
   try {
-    const res = await callServerApi('generateDraftLearningSummary', {
+    const res = await callServerApi<DraftLearningSummary>('generateDraftLearningSummary', {
       history,
       finalDraftState,
       allChampions,

@@ -12,9 +12,16 @@ const TS = 1795758847365; // valor exacto reportado en producción (ms)
 
 function exec(db: PGlite): SqlExecutor {
   return {
-    async query(sql, params = []) { return (await db.query(sql, params as any[])).rows as any[]; },
-    async queryOne(sql, params = []) { return ((await db.query(sql, params as any[])).rows[0] as any) ?? null; },
-    async execute(sql, params = []) { const r = await db.query(sql, params as any[]); return { rowCount: r.affectedRows ?? 0 }; },
+    async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+      return (await db.query(sql, params)).rows as T[];
+    },
+    async queryOne<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T | null> {
+      return ((await db.query(sql, params)).rows[0] as T | undefined) ?? null;
+    },
+    async execute(sql: string, params: unknown[] = []) {
+      const r = await db.query(sql, params);
+      return { rowCount: r.affectedRows ?? 0 };
+    },
   };
 }
 

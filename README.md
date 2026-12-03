@@ -151,6 +151,10 @@ Match-V5 no informa el rango de cada jugador y una partida de un Master+ puede i
 - Indicador de evidencia de ladder (parche, muestra, fechas, antigüedad) en la barra lateral.
 - Modo Práctica con progreso persistente (percentil medio, top 10, coincidencias, tendencia).
 - Comparador de drafts guardados en Historial de Partidas (los drafts guardados ya se sincronizan entre dispositivos con la cuenta).
+- **Rendimiento (code-splitting)**: carga diferida (`React.lazy` + `Suspense`) de modales secundarios, laboratorios, `TeamPrepWorkspace`, `SecondaryNavDrawer`, `DraftReplayModal`, `DecisionCenter`, `LobbyOptionsPanel`, `ScenarioEvaluationPanel` y chunks dedicados en Vite (`index` inicial bajó de 532,07 kB / 104,84 kB gzip a 270,72 kB / 66,16 kB gzip).
+- **Accesibilidad y diseño responsive**: hook `useAccessibleDialog` (atributos ARIA de diálogo, foco inicial, trampa de Tab, cierre con `Escape` y restauración de foco) aplicado a modales y cajón de navegación, ajustes de viewport móvil/tablet (`min-h-[100dvh]`) verificados con la suite E2E.
+- **Robustez de UI y errores de API**: `SectionErrorBoundary` reutilizable en paneles/modales lazy con recuperación en español («Reintentar») y reporte explícito con reintento en `useCloudSync` y capacidades (`/api/capabilities`).
+- **Tipado estricto y pruebas**: eliminados los `any` en el código de interfaz, hooks y servicios fuera del motor congelado (70 → 0 fuera de archivos congelados; reducidos en `scripts/`), más nuevas pruebas unitarias para `useDraftRelations`, `useCloudSync` y `SectionErrorBoundary` (`npm run test:hooks`).
 
 **Pendiente**
 - Acumular más muestra Master+ (workflow semanal con la clave real) y repetir el backtest sin fuga: con ~600 partidas de prueba no se detectan efectos chicos.

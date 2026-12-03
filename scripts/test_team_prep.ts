@@ -831,15 +831,23 @@ testRofl().then(() => {
   });
   const dupProf = buildTeamRoleProfiles(dupTeam, [mkLocal('l1', 'LA2_111'), mkLocal('l2', null), mkLocal('l3', 'LA2_999')], nowMs).byRole.MID['ahri'];
   assert(dupProf.gamesCount === 3 + 2, 'Registro local con riotMatchId ya contado por Riot no se suma dos veces; registros sin ID o con otro ID se conservan (3 Riot + 2 locales)');
-  assert(normalizeMatchRecord({ riotMatchId: 'basura/../' } as any).riotMatchId === null, 'riotMatchId inválido se descarta al normalizar');
+  assert(normalizeMatchRecord({ riotMatchId: 'basura/../' }).riotMatchId === null, 'riotMatchId inválido se descarta al normalizar');
 
   // --- Persistencia ---
   const store = new Map<string, string>();
   let failMode: 'none' | 'quota' = 'none';
-  (globalThis as any).localStorage = {
+  const gStorage = globalThis as { localStorage?: Storage };
+  gStorage.localStorage = {
+    get length() { return store.size; },
+    clear: () => { store.clear(); },
+    key: (idx: number) => Array.from(store.keys())[idx] ?? null,
     getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
     setItem: (k: string, v: string) => {
-      if (failMode === 'quota') { const e: any = new Error('full'); e.name = 'QuotaExceededError'; throw e; }
+      if (failMode === 'quota') {
+        const e = new Error('full');
+        e.name = 'QuotaExceededError';
+        throw e;
+      }
       store.set(k, v);
     },
     removeItem: (k: string) => { store.delete(k); },
@@ -848,7 +856,7 @@ testRofl().then(() => {
   assert(saveTeamPrepWorkspace(wsP).ok === true, 'saveTeamPrepWorkspace informa éxito');
   failMode = 'quota';
   const failed1 = saveTeamPrepWorkspace(wsP);
-  assert(!failed1.ok && (failed1 as any).reason === 'QUOTA', 'saveTeamPrepWorkspace informa fallo por cuota (no es silencioso)');
+  assert(failed1.ok === false && 'reason' in failed1 && failed1.reason === 'QUOTA', 'saveTeamPrepWorkspace informa fallo por cuota (no es silencioso)');
   failMode = 'none';
   store.set(TEAM_PREP_STORAGE_KEY, '{no es json');
   const corruptLoad = loadTeamPrepWorkspaceWithStatus();
@@ -856,7 +864,7 @@ testRofl().then(() => {
   store.delete(TEAM_PREP_STORAGE_KEY);
   assert(loadTeamPrepWorkspaceWithStatus().status === 'EMPTY', 'Sin datos previos el estado es EMPTY');
   assert(stashPreImportBackup(wsP) && loadPreImportBackup()?.teams.length === wsP.teams.length, 'Copia previa a importación se guarda y se recupera');
-  delete (globalThis as any).localStorage;
+  delete gStorage.localStorage;
 
   // --- Confianza limitada por evidencia débil de Team Prep ---
   const wsC = createInitialWorkspaceState();
@@ -882,37 +890,49 @@ testRofl().then(() => {
     wsM.teams[0].roster[2].displayName = 'MidMastery';
     const poolIds = ['Teemo', 'Yuumi', 'Garen'].filter((id) => id !== topMid);
     wsM.teams[0].roster[2].riotAccount = {
+      gameName: 'MidMastery',
+      tagLine: 'LAS',
+      region: 'LA2',
+      status: 'REGISTERED',
       masteries: [
         { championId: topMid, masteryLevel: 7, masteryPoints: 300000, lastPlayTime: new Date(nowMs - 5 * 86400000).toISOString() },
         ...poolIds.map((id) => ({ championId: id, masteryLevel: 7, masteryPoints: 400000, lastPlayTime: new Date(nowMs - 5 * 86400000).toISOString() })),
       ],
-    } as any;
+    };
     const opts = { preset: 'RAPIDO' as const, forcedTurn: { side: 'BLUE' as const, type: 'PICK' as const }, onlyRoles: ['MID' as const] };
     const ctxOff = buildSandboxDecisionContext(wsM, draftC, nowMs, { masteryAware: false });
     const ctxOn = buildSandboxDecisionContext(wsM, draftC, nowMs, { masteryAware: true });
     const ids = [topMid, ...poolIds];
     const cmpOff = compareCandidates(draftC, ids, C, { ...opts, teamPrep: ctxOff });
     const cmpOn = compareCandidates(draftC, ids, C, { ...opts, teamPrep: ctxOn });
-    const eff = (o: any) => o.effectiveValue ?? o.searchValue;
-    assert(cmpOff.compared.every((o: any) => Math.abs(eff(o) - o.searchValue) < 1e-6), 'Con la opción de maestría desactivada no cambia ningún valor efectivo');
-    const goodOn = cmpOn.compared.find((o: any) => o.action.championId === topMid)!;
+    type ComparedCand = (typeof cmpOn.compared)[number];
+    const eff = (o: ComparedCand) => o.effectiveValue ?? o.searchValue;
+    assert(cmpOff.compared.every((o) => Math.abs(eff(o) - o.searchValue) < 1e-6), 'Con la opción de maestría desactivada no cambia ningún valor efectivo');
+    const goodOn = cmpOn.compared.find((o) => o.action.championId === topMid)!;
     assert(!!goodOn.playerPrep?.mastery?.applied && eff(goodOn) - goodOn.searchValue <= 0.75 + 1e-6 && eff(goodOn) > goodOn.searchValue, 'Maestría suma un bono acotado a un pick estructuralmente competitivo');
-    const bestBase = Math.max(...cmpOn.compared.map((o: any) => o.searchValue));
-    const bad = cmpOn.compared.filter((o: any) => o.action.championId !== topMid && o.searchValue < bestBase - 1.0);
-    assert(bad.length > 0 && bad.every((o: any) => !o.playerPrep?.mastery?.applied && Math.abs(eff(o) - o.searchValue) < 1e-6), 'Pick con mucha maestría pero mala jugada (counter/estructura) no recibe bono');
+    const bestBase = Math.max(...cmpOn.compared.map((o) => o.searchValue));
+    const bad = cmpOn.compared.filter((o) => o.action.championId !== topMid && o.searchValue < bestBase - 1.0);
+    assert(bad.length > 0 && bad.every((o) => !o.playerPrep?.mastery?.applied && Math.abs(eff(o) - o.searchValue) < 1e-6), 'Pick con mucha maestría pero mala jugada (counter/estructura) no recibe bono');
     const recOn = recommendDecision(draftC, C, { ...opts, teamPrep: ctxOn });
-    assert(!bad.some((o: any) => o.action.championId === recOn.best?.action.championId), 'La recomendación no sugiere un pick malo solo por su maestría');
+    assert(!bad.some((o) => o.action.championId === recOn.best?.action.championId), 'La recomendación no sugiere un pick malo solo por su maestría');
   }
 
 // Comparación de drafts guardados
 {
-  const mk = (b: string[], r: string[]) => ({ participants: [...['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'].flatMap((role, i) => [{ side: 'BLUE', role, playerName: 'x', championId: b[i] }, { side: 'RED', role, playerName: 'y', championId: r[i] }])], blueBans: [], redBans: [] }) as any;
+  const mk = (b: string[], r: string[]) => normalizeMatchRecord({
+    participants: (['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const).flatMap((role, i) => [
+      { side: 'BLUE' as const, role, playerName: 'x', championId: b[i], kills: null, deaths: null, assists: null },
+      { side: 'RED' as const, role, playerName: 'y', championId: r[i], kills: null, deaths: null, assists: null },
+    ]),
+    blueBans: [],
+    redBans: [],
+  });
   const A = mk(['Ornn', 'Vi', 'Ahri', 'Jinx', 'Lulu'], ['Gwen', 'Sejuani', 'Syndra', 'Ezreal', 'Nami']);
   const B = mk(['Ornn', 'Vi', 'Azir', 'Kaisa', 'Nautilus'], ['Gwen', 'Sejuani', 'Syndra', 'Ezreal', 'Nami']);
   const c = compareRecords(A, B)!;
   assert(c && c.a.complete && c.b.complete, 'comparación de drafts completos');
   assert(Math.abs(c.dOverall - (c.b.overall - c.a.overall)) < 1e-9 && c.shared.includes('Ornn'), 'delta y campeones en común');
-  assert(compareRecords({ participants: [], blueBans: [], redBans: [] } as any, B) === null, 'draft vacío no se compara');
+  assert(compareRecords(normalizeMatchRecord({ participants: [], blueBans: [], redBans: [] }), B) === null, 'draft vacío no se compara');
   console.log('✓ comparar drafts guardados');
 }
 

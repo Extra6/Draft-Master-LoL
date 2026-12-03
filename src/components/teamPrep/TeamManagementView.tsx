@@ -334,6 +334,7 @@ export default function TeamManagementView({
                         }}
                         className="p-1.5 rounded border border-lo-red/30 text-lo-red hover:bg-lo-red/10 cursor-pointer"
                         title="Eliminar equipo"
+                        aria-label={`Eliminar equipo ${selectedTeam.name}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -469,13 +470,13 @@ export default function TeamManagementView({
                       ))}
                     </div>
 
-                    <form onSubmit={handleAddMember} className="pt-2 border-t border-white/10 flex gap-2">
+                    <form onSubmit={handleAddMember} className="pt-2 border-t border-white/10 flex flex-wrap gap-2">
                       <input
                         type="text"
                         placeholder="Nombre del miembro"
                         value={newMemberName}
                         onChange={(e) => setNewMemberName(e.target.value)}
-                        className="flex-1 px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-xs text-lo-beige"
+                        className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-xs text-lo-beige"
                       />
                       <select
                         value={newMemberRole}
@@ -577,7 +578,8 @@ export default function TeamManagementView({
                                   invitations: t.invitations.filter((x) => x.id !== inv.id),
                                 }))
                               }
-                              className="p-1 text-lo-silver hover:text-lo-red cursor-pointer"
+                              className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
+                              aria-label={`Eliminar invitación de ${inv.targetHandleOrEmail}`}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

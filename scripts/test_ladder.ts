@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { collectLadder } from '../src/ladder/collector';
-import { addMatch, compactLadder, newLadderAcc, type LadderMatch } from '../src/ladder/aggregate';
+import { addMatch, compactLadder, newLadderAcc, type LadderMatch, type LadderParticipant } from '../src/ladder/aggregate';
 
 const POS = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 const mk = (id: string, names: string[], win0 = true): LadderMatch => ({
@@ -8,7 +8,7 @@ const mk = (id: string, names: string[], win0 = true): LadderMatch => ({
   info: { queueId: 420, gameDuration: 1800, gameEndTimestamp: Date.now(), participants: names.map((n, i) => ({ championName: n, teamPosition: POS[i % 5], teamId: i < 5 ? 100 : 200, win: i < 5 ? win0 : !win0 })) },
 });
 const names = ['Aatrox', 'Vi', 'Ahri', 'Jinx', 'Lulu', 'Gwen', 'Sejuani', 'Syndra', 'Ezreal', 'Nami'];
-const res = (p: any) => p.championName;
+const res = (p: LadderParticipant) => p.championName ?? null;
 
 // agregación
 const acc = newLadderAcc();
@@ -18,8 +18,8 @@ const remake = mk('A_2', names); remake.info!.gameDuration = 300;
 assert.equal(addMatch(acc, remake, res, Date.now()), false, 'remake');
 const bad = mk('A_3', names); bad.info!.participants![0].teamPosition = '';
 assert.equal(addMatch(acc, bad, res, Date.now()), false, 'sin posición');
-const withBans = mk('A_9', names); withBans.info!.gameVersion = '16.23.100.1'; (withBans.info as any).teams = [{ teamId: 100, bans: [{ championId: 266 }] }, { teamId: 200, bans: [{ championId: -1 }] }];
-assert.equal(addMatch(acc, withBans, (p: any) => (p.championName ?? (p.championId === 266 ? 'Aatrox' : null)), Date.now()), true);
+const withBans = mk('A_9', names); withBans.info!.gameVersion = '16.23.100.1'; withBans.info!.teams = [{ teamId: 100, bans: [{ championId: 266 }] }, { teamId: 200, bans: [{ championId: -1 }] }];
+assert.equal(addMatch(acc, withBans, (p: LadderParticipant) => (p.championName ?? (p.championId === 266 ? 'Aatrox' : null)), Date.now()), true);
 assert.equal(acc.patches.get('26.23'), 1);
 assert.ok(acc.presence.get('Aatrox')![1] > 0, 'ban contado');
 assert.ok((acc.pairs.get('ADC+SUPPORT|Jinx|Lulu') ?? [0])[0] > 0, 'par ADC+SUPPORT');
@@ -31,8 +31,10 @@ assert.equal(out.champions.Gwen.roleWins.TOP, 0);
 
 // recolector con fetch simulado (nunca red real)
 const seenHeaders: string[] = []; let tries429 = 0;
-const fetchImpl = (async (url: string, init?: any) => {
-  seenHeaders.push(init?.headers?.['X-Riot-Token']);
+const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = String(input);
+  const hdrs = (init?.headers ?? {}) as Record<string, string>;
+  seenHeaders.push(hdrs['X-Riot-Token']);
   assert.ok(!String(url).includes('RGAPI'), 'la clave no va en la URL');
   const j = (b: unknown, s = 200, h: Record<string, string> = {}) => new Response(JSON.stringify(b), { status: s, headers: h });
   if (url.includes('challengerleagues')) return j({ entries: [{ puuid: 'p1', leaguePoints: 900 }, { summonerId: 's2', leaguePoints: 800 }] });
@@ -49,12 +51,12 @@ const got = await collectLadder({ apiKey: 'RGAPI-test', region: 'LAS', maxPlayer
 assert.equal(got.length, 3, 'ids únicos');
 assert.ok(slept >= 1, 'respeta 429');
 assert.ok(seenHeaders.every((h) => h === 'RGAPI-test'));
-await assert.rejects(collectLadder({ apiKey: 'x', region: 'LAS', maxPlayers: 1, matchesPerPlayer: 1, maxMatches: 1, days: 1, fetchImpl: (async () => new Response('{}', { status: 403 })) as any, sleep: async () => {}, cache: { has: () => false, get: () => undefined, put: () => {} } }), /rechaz/);
+await assert.rejects(collectLadder({ apiKey: 'x', region: 'LAS', maxPlayers: 1, matchesPerPlayer: 1, maxMatches: 1, days: 1, fetchImpl: (async () => new Response('{}', { status: 403 })) as typeof fetch, sleep: async () => {}, cache: { has: () => false, get: () => undefined, put: () => {} } }), /rechaz/);
 console.log('✓ ladder: agregación, dedupe, remakes, 429, caché y clave en header');
 
 // ajuste de cruce: antisimétrico y acotado, con datos reales del repo
 const { ladderMatchupAdjustment } = await import('../src/utils/ladderMeta');
-const raw = (await import('../src/data/ladderMeta.json', { with: { type: 'json' } })).default as any;
+const raw = (await import('../src/data/ladderMeta.json', { with: { type: 'json' } })).default;
 let checked = 0;
 for (const k of Object.keys(raw.lane)) {
   const [role, a, b] = k.split('|');
@@ -93,7 +95,7 @@ import { ladderSummary } from '../src/utils/ladderMeta';
 
 // ---- Solo Master+: los 10 jugadores deben estar en las ligas Master+
 {
-  const mkP = (id: string, puuids: string[]) => { const m = mk(id, names) as any; m.info.participants.forEach((p: any, i: number) => (p.puuid = puuids[i])); m.metadata = { matchId: id, participants: puuids }; return m as LadderMatch; };
+  const mkP = (id: string, puuids: string[]) => { const m = mk(id, names); m.info!.participants!.forEach((p, i) => (p.puuid = puuids[i])); m.metadata = { matchId: id, participants: puuids }; return m; };
   const ids = names.map((_, i) => `pp${i}`);
   const all = new Set(ids), nine = new Set(ids.slice(0, 9));
   const stats: Record<string, number> = {};
@@ -109,20 +111,20 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   assert.equal(addMatch(newLadderAcc(), mkP('M_4', ids), res, Date.now(), { master: { puuids: new Set(), min: 10 }, stats }), false, 'sin lista no se puede verificar → se descarta');
   assert.equal(stats.sin_lista_master, 1);
   // sin puuid en participants: usa metadata.participants
-  const m5 = mkP('M_5', ids); (m5.info!.participants as any[]).forEach((p) => delete p.puuid);
+  const m5 = mkP('M_5', ids); m5.info!.participants!.forEach((p) => delete p.puuid);
   assert.equal(addMatch(newLadderAcc(), m5, res, Date.now(), { master: { puuids: all, min: 10 } }), true, 'usa metadata.participants');
   // el recolector entrega la lista completa Master+ (incluye entradas no muestreadas)
   let listed: string[] = [];
   await collectLadder({ apiKey: 'k', region: 'LAS', maxPlayers: 0, matchesPerPlayer: 0, maxMatches: 0, days: 1, onMasterList: (p) => { listed = p; }, sleep: async () => {},
-    fetchImpl: (async (url: string) => new Response(JSON.stringify(String(url).includes('challengerleagues') ? { entries: [{ puuid: 'a' }, { puuid: 'b' }] } : String(url).includes('masterleagues') && !String(url).includes('grand') ? { entries: [{ puuid: 'c' }] } : { entries: [] }), { status: 200 })) as any,
+    fetchImpl: (async (url: string | URL | Request) => new Response(JSON.stringify(String(url).includes('challengerleagues') ? { entries: [{ puuid: 'a' }, { puuid: 'b' }] } : String(url).includes('masterleagues') && !String(url).includes('grand') ? { entries: [{ puuid: 'c' }] } : { entries: [] }), { status: 200 })) as typeof fetch,
     cache: { has: () => false, get: () => undefined, put: () => {} } });
   assert.deepEqual(listed.sort(), ['a', 'b', 'c'], 'lista Master+ completa');
   // la salida declara si el rango fue verificado
   const { processMatches: pm, buildOutputs: bo } = await import('../src/ladder/process');
   const ok = Array.from({ length: 250 }, (_, i) => mkP(`Z_${i}`, ids));
   const o1 = bo(pm(ok, res, Date.now(), [], { puuids: all, min: 10 }), { regions: ['LAS'], now: Date.now(), patches: [], master: { puuids: all, min: 10 } });
-  assert.equal((o1.meta.meta as any).masterPlus.verified, true);
+  assert.equal(o1.meta.meta.masterPlus.verified, true);
   const o2 = bo(pm(ok, res, Date.now(), []), { regions: ['LAS'], now: Date.now(), patches: [] });
-  assert.equal((o2.meta.meta as any).masterPlus.verified, false);
+  assert.equal(o2.meta.meta.masterPlus.verified, false);
   console.log('✓ ladder: solo Master+ (mayoría verificada, lista completa, meta declara verificación)');
 }

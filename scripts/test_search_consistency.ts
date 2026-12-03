@@ -2,17 +2,17 @@
  * Consistencia shortlist / compare / recommend y recall de la búsqueda.
  * Ejecutar: npx tsx scripts/test_search_consistency.ts
  */
-import { DraftState, Role } from '../src/types';
+import { DraftSlot, DraftState, Role } from '../src/types';
 import { compareCandidates, recommendDecision } from '../src/engines/decision';
 
 let failed = 0;
 const ok = (c: boolean, m: string) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) failed++; };
 const roles: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
-const empty = () => roles.map(role => ({ championId: null, role, isAssigned: false })) as any[];
+const empty = (): DraftSlot[] => roles.map(role => ({ championId: null, role, isAssigned: false }));
 function mk(blue: [string, Role][], red: [string, Role][], bb: string[], rb: string[], turn: number): DraftState {
   const b = empty(), r = empty();
-  blue.forEach(([id, role], i) => { const s = b.find(x => x.role === role); s.championId = id; s.isAssigned = true; s.pickNumber = i + 1; });
-  red.forEach(([id, role], i) => { const s = r.find(x => x.role === role); s.championId = id; s.isAssigned = true; s.pickNumber = i + 1; });
+  blue.forEach(([id, role], i) => { const s = b.find(x => x.role === role)!; s.championId = id; s.isAssigned = true; s.pickNumber = i + 1; });
+  red.forEach(([id, role], i) => { const s = r.find(x => x.role === role)!; s.championId = id; s.isAssigned = true; s.pickNumber = i + 1; });
   return { bluePicks: b, redPicks: r, blueBans: bb, redBans: rb, turnIndex: turn, playerSide: 'BLUE' } as DraftState;
 }
 

@@ -178,14 +178,14 @@ export default function StrategicDraftHud({
         {/* Damage + Engage Taxonomy */}
         <div className="pt-1.5 border-t border-white/5 space-y-1.5 text-[10px]">
           <div className="flex items-center justify-between gap-2 text-lo-silver/85">
-            <span className="font-mono uppercase text-[9px] text-lo-silver/65">Daño</span>
+            <span className="font-mono uppercase text-[9px] text-lo-silver/75">Daño</span>
             <span className="font-medium text-lo-beige">
               {DISTRIBUTION_LABELS[state.damageBalance.distribution]}
               {state.damageBalance.tankShredAvailable ? ' · Anti-tanque' : ''}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2 text-lo-silver/85">
-            <span className="font-mono uppercase text-[9px] text-lo-silver/65">Acceso / Control</span>
+            <span className="font-mono uppercase text-[9px] text-lo-silver/75">Acceso / Control</span>
             <span className="font-medium text-lo-beige truncate">
               {state.accessAndControl.engageTaxonomy.length > 0
                 ? state.accessAndControl.engageTaxonomy
@@ -202,7 +202,7 @@ export default function StrategicDraftHud({
         {/* Top Win Conditions */}
         {state.winConditions.length > 0 && (
           <div className="pt-1.5 border-t border-white/5 space-y-1">
-            <div className="text-[9px] font-mono uppercase tracking-wider text-lo-silver/65">
+            <div className="text-[9px] font-mono uppercase tracking-wider text-lo-silver/75">
               Condiciones de Victoria
             </div>
             <div className="divide-y divide-white/5">

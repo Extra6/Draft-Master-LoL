@@ -2,7 +2,7 @@
  * Bot lane con integrante rival oculto: hipótesis ponderadas, valor propio vs valor del dúo,
  * dispersión → confianza, y actualización al revelarse. Ejecutar: npx tsx scripts/test_bot_lane_hidden.ts
  */
-import { DraftState, Role } from '../src/types';
+import { DraftSlot, DraftState, Role } from '../src/types';
 import { applyAction, recommendDecision, compareCandidates } from '../src/engines/decision';
 import { hiddenDuoLane, realizedValue } from '../src/engines/decision/evaluator';
 import { calculateLaneValue } from '../src/utils/laneValueEngine';
@@ -11,11 +11,11 @@ import { getChampionRoleProfile } from '../src/utils/championRoles';
 let failed = 0;
 const ok = (c: boolean, m: string) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) failed++; };
 const roles: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
-const empty = () => roles.map(role => ({ championId: null, role, isAssigned: false })) as any[];
+const empty = (): DraftSlot[] => roles.map(role => ({ championId: null, role, isAssigned: false }));
 function mk(blue: [string, Role][], red: [string, Role][], bb: string[], rb: string[], turn: number): DraftState {
   const b = empty(), r = empty();
-  blue.forEach(([id, role], i) => { const s = b.find(x => x.role === role); s.championId = id; s.isAssigned = true; s.pickNumber = i + 1; });
-  red.forEach(([id, role], i) => { const s = r.find(x => x.role === role); s.championId = id; s.isAssigned = true; s.pickNumber = i + 1; });
+  blue.forEach(([id, role], i) => { const s = b.find(x => x.role === role)!; s.championId = id; s.isAssigned = true; s.pickNumber = i + 1; });
+  red.forEach(([id, role], i) => { const s = r.find(x => x.role === role)!; s.championId = id; s.isAssigned = true; s.pickNumber = i + 1; });
   return { bluePicks: b, redPicks: r, blueBans: bb, redBans: rb, turnIndex: turn, playerSide: 'BLUE' } as DraftState;
 }
 const BB = ['Zed', 'Yone', 'Aatrox', 'Lulu', 'Braum'], RB = ['Syndra', 'Jax', 'Camille', 'Varus', 'Ahri'];
@@ -27,7 +27,7 @@ const duoLane = (adc: string, sup: string, eAdc: string, eSup: string) => calcul
 // Estado base: nuestro ADC Draven y el ADC rival KogMaw; el soporte rival (R5) está oculto en B5.
 const hiddenSup = mk([['Ornn', 'TOP'], ['Viego', 'JUNGLE'], ['Orianna', 'MID'], ['Draven', 'ADC']],
   [['Gnar', 'TOP'], ['Sejuani', 'JUNGLE'], ['Viktor', 'MID'], ['Kog\'Maw', 'ADC']], BB, RB, 18);
-const withSup = (d: DraftState, s: string) => applyAction(d, { kind: 'PICK', side: 'BLUE', championId: s, role: 'SUPPORT' } as any)!;
+const withSup = (d: DraftState, s: string) => applyAction(d, { kind: 'PICK', side: 'BLUE', championId: s, role: 'SUPPORT' })!;
 
 // 1. Las hipótesis son legales, reales y el valor esperado se reconstruye independientemente
 {

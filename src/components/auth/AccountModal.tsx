@@ -10,7 +10,8 @@
  *  - Edición de perfil, gestión de proveedores vinculados, verificación Riot RSO y eliminación de cuenta
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useAccessibleDialog } from '../../hooks/useAccessibleDialog';
 import {
   AlertCircle,
   CheckCircle2,
@@ -139,14 +140,13 @@ export default function AccountModal({
     }
   }, [isOpen, user, initialTab, initialResetToken]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, busy, onClose]);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useAccessibleDialog({
+    isOpen,
+    onClose,
+    containerRef: modalRef,
+    closeOnEscape: !busy,
+  });
 
   if (!isOpen) return null;
 
@@ -165,8 +165,8 @@ export default function AccountModal({
       setLoginPassword('');
       await onAuthenticated(res.user);
       onClose();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'No se pudo iniciar sesión.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'No se pudo iniciar sesión.');
     } finally {
       setBusy(false);
     }
@@ -192,8 +192,8 @@ export default function AccountModal({
       setRegConfirmPassword('');
       await onAuthenticated(res.user);
       onClose();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'No se pudo crear la cuenta.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'No se pudo crear la cuenta.');
     } finally {
       setBusy(false);
     }
@@ -215,8 +215,8 @@ export default function AccountModal({
           'El envío automático de correos (RESEND_API_KEY / EMAIL_FROM) aún no está configurado en este servidor. Si ya tenés un token de recuperación, pegalo en la pestaña "Restablecer".'
         );
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Error al solicitar recuperación.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'Error al solicitar recuperación.');
     } finally {
       setBusy(false);
     }
@@ -235,8 +235,8 @@ export default function AccountModal({
       setResetNewPassword('');
       setInfoMsg('Contraseña actualizada. Iniciá sesión con tu nueva contraseña.');
       setTab('LOGIN');
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'No se pudo restablecer la contraseña.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'No se pudo restablecer la contraseña.');
     } finally {
       setBusy(false);
     }
@@ -261,8 +261,8 @@ export default function AccountModal({
           ? 'Perfil actualizado. Enviamos un correo de verificación al nuevo email.'
           : 'Perfil actualizado y guardado en el servidor.'
       );
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Error al actualizar el perfil.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'Error al actualizar el perfil.');
     } finally {
       setBusy(false);
     }
@@ -283,8 +283,8 @@ export default function AccountModal({
       setNewPwd('');
       onUserUpdated(res.user);
       setInfoMsg('Contraseña guardada de forma segura.');
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'No se pudo cambiar la contraseña.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'No se pudo cambiar la contraseña.');
     } finally {
       setBusy(false);
     }
@@ -298,8 +298,8 @@ export default function AccountModal({
       const res = await unlinkIdentityProvider({ provider, providerSubject });
       onUserUpdated(res.user);
       setInfoMsg('Proveedor desvinculado correctamente.');
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'No se pudo desvincular el proveedor.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'No se pudo desvincular el proveedor.');
     } finally {
       setBusy(false);
     }
@@ -318,8 +318,8 @@ export default function AccountModal({
           'El proveedor transaccional de correo (RESEND_API_KEY) aún no está configurado en el servidor.'
         );
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Error al reenviar verificación.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'Error al reenviar verificación.');
     } finally {
       setBusy(false);
     }
@@ -337,8 +337,8 @@ export default function AccountModal({
       });
       onLoggedOut();
       onClose();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'No se pudo eliminar la cuenta.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'No se pudo eliminar la cuenta.');
     } finally {
       setBusy(false);
     }
@@ -381,8 +381,8 @@ export default function AccountModal({
       } else {
         setErrorMsg('La autenticación finalizó, pero no se pudo confirmar la sesión.');
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'No se pudo completar la autenticación.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error && err.message ? err.message : 'No se pudo completar la autenticación.');
     } finally {
       setBusy(false);
     }
@@ -395,8 +395,11 @@ export default function AccountModal({
       aria-modal="true"
       aria-label="Cuenta Draftmaster"
       data-testid="account-modal"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
     >
-      <div className="w-full max-w-xl bg-[#07111d] border border-lo-gold/35 rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div ref={modalRef} tabIndex={-1} className="w-full max-w-xl bg-[#07111d] border border-lo-gold/35 rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-black/25">
           <div className="flex items-center gap-2.5">
@@ -916,6 +919,7 @@ export default function AccountModal({
                             type="button"
                             disabled={busy}
                             onClick={() => handleUnlink(p.provider, p.providerSubject)}
+                            aria-label="Desvincular este proveedor"
                             title="Desvincular este proveedor"
                             className="p-1.5 rounded border border-white/10 text-lo-silver hover:text-amber-300 cursor-pointer"
                           >

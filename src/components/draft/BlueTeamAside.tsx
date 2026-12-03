@@ -4,7 +4,7 @@
 import React from "react";
 import type { ResolvedRoleConstraint } from "../../engines/decision";
 import { DraftCard } from "./DraftPanels";
-import type { Champion, DraftState, DraftSlot, ActiveSlot, Role, Side, DRAFT_ORDER } from "../../types";
+import type { Champion, DraftScenario, DraftState, DraftSlot, ActiveSlot, Role, Side, DRAFT_ORDER } from "../../types";
 
 export interface BlueTeamAsideProps {
   activeSlot: ActiveSlot | null;
@@ -19,7 +19,7 @@ export interface BlueTeamAsideProps {
   isCompetitiveMode: boolean;
   isDraftComplete: boolean;
   previewChamp: Champion | null;
-  scenario: any;
+  scenario: DraftScenario | null;
   setActiveSlot: (v: ActiveSlot | null) => void;
   setDraft: (updater: React.SetStateAction<DraftState | null>) => void;
   swapChampionRole: (side: "BLUE" | "RED", slotIndex: number, newRole: Role) => void;

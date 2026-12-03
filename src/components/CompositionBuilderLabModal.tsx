@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import {
   X,
   Layers,
@@ -70,15 +71,12 @@ export default function CompositionBuilderLabModal({
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [copiedComp, setCopiedComp] = useState<boolean>(false);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useAccessibleDialog({
+    isOpen,
+    onClose,
+    containerRef: modalRef,
+  });
 
   const allyTeam = useMemo(
     () =>
@@ -228,12 +226,15 @@ export default function CompositionBuilderLabModal({
   return (
     <div
       id="comp-builder-lab-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Laboratorio Constructor de Composiciones 5v5"
       className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-6xl max-h-[92vh] bg-lo-deep border border-lo-gold/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-lo-beige">
+      <div ref={modalRef} tabIndex={-1} className="w-full max-w-6xl max-h-[92vh] bg-lo-deep border border-lo-gold/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-lo-beige">
         {/* Header */}
         <div className="px-6 py-4 border-b border-lo-gold/20 flex items-center justify-between bg-black/30 shrink-0">
           <div className="flex items-center gap-3">
@@ -272,7 +273,9 @@ export default function CompositionBuilderLabModal({
               {copiedComp ? '¡Copiado!' : 'Exportar'}
             </button>
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Cerrar laboratorio constructor"
               className="p-2 rounded-full hover:bg-white/10 text-lo-silver transition-colors"
               title="Cerrar laboratorio (Esc)"
             >
@@ -589,8 +592,10 @@ export default function CompositionBuilderLabModal({
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-lo-beige truncate">{sc.name}</span>
                         <button
+                          type="button"
                           onClick={() => handleDelete(sc.id)}
-                          className="text-lo-silver/60 hover:text-lo-red p-1"
+                          aria-label={`Eliminar composición ${sc.name}`}
+                          className="text-lo-silver/75 hover:text-lo-red p-1"
                           title="Eliminar"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

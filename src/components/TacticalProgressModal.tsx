@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import { useAccessibleDialog } from "../hooks/useAccessibleDialog";
 import {
   X,
   TrendingUp,
@@ -35,11 +36,21 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
     return generateLongitudinalLearningSummary(history);
   }, [history]);
 
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useAccessibleDialog({
+    isOpen,
+    onClose,
+    containerRef: modalRef,
+  });
+
   if (!isOpen) return null;
 
   return (
     <div
       id="tactical-progress-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Mi Progreso Táctico"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -47,6 +58,8 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
     >
       <div
         id="tactical-progress-modal-container"
+        ref={modalRef}
+        tabIndex={-1}
         className="relative w-full max-w-4xl max-h-[90vh] bg-lo-deep border border-lo-gold/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-lo-beige"
       >
         {/* Modal Header */}
@@ -66,8 +79,10 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
           </div>
           <button
             id="close-tactical-progress-btn"
+            type="button"
+            aria-label="Cerrar progreso táctico"
             onClick={onClose}
-            className="p-2 rounded-lg text-lo-silver/70 hover:text-white hover:bg-white/10 transition-colors"
+            className="p-2 rounded-lg text-lo-silver/75 hover:text-white hover:bg-white/10 transition-colors"
             title="Cerrar modal"
           >
             <X className="w-5 h-5" />
@@ -171,7 +186,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                     Patrones con Muestra Suficiente (≥8 decisiones)
                   </h3>
                 </div>
-                <span className="text-[10px] text-lo-silver/60 font-mono">
+                <span className="text-[10px] text-lo-silver/75 font-mono">
                   {summary.qualifiedDimensions.length} categoría(s) activa(s)
                 </span>
               </div>
@@ -191,7 +206,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                           <span className="text-[10px] font-mono text-lo-gold">
                             {dim.totalDecisions} decisiones
                           </span>
-                          <span className="text-lo-silver/40 text-xs">•</span>
+                          <span className="text-lo-silver/75 text-xs">•</span>
                           <span className="text-[10px] font-mono text-white/80">
                             Score prom: {dim.averageScore}/100
                           </span>
@@ -237,7 +252,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
 
                     {dim.blindspotExamples && dim.blindspotExamples.length > 0 && (
                       <div className="pt-2 border-t border-white/5">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/60 block mb-1.5">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/75 block mb-1.5">
                           Blindspots observados en esta dimensión:
                         </span>
                         <ul className="space-y-1">
@@ -293,8 +308,8 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
           {summary.unqualifiedDimensions.length > 0 && (
             <div className="space-y-2 pt-2">
               <div className="flex items-center gap-2">
-                <Layers className="w-3.5 h-3.5 text-lo-silver/60" />
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-lo-silver/70">
+                <Layers className="w-3.5 h-3.5 text-lo-silver/75" />
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-lo-silver/75">
                   Categorías en acumulación ({'<'}8 decisiones para desbloquear)
                 </h4>
               </div>
@@ -356,11 +371,11 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                       <div>
                         <div className="flex items-center gap-1.5">
                           <span className="font-bold text-white text-xs">{rec.championId}</span>
-                          <span className="text-[9px] text-lo-silver/60">
+                          <span className="text-[9px] text-lo-silver/75">
                             ({rec.decisionType} • {rec.side}{rec.role ? ` • ${rec.role}` : ""})
                           </span>
                         </div>
-                        <span className="text-[9px] text-lo-silver/50 block font-serif italic truncate max-w-sm sm:max-w-md">
+                        <span className="text-[9px] text-lo-silver/75 block font-serif italic truncate max-w-sm sm:max-w-md">
                           {rec.strategicConcept}
                         </span>
                       </div>
@@ -370,7 +385,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                       <div className="font-mono font-bold text-lo-gold text-xs">
                         {rec.score}/100
                       </div>
-                      <div className="text-[8px] text-lo-silver/40 font-mono">
+                      <div className="text-[8px] text-lo-silver/75 font-mono">
                         {rec.turnLabel || `T${rec.turnIndex}`}
                       </div>
                     </div>
@@ -410,7 +425,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                     </button>
                     <button
                       onClick={() => setShowClearConfirm(false)}
-                      className="text-[9px] text-lo-silver/60 hover:text-white"
+                      className="text-[9px] text-lo-silver/75 hover:text-white"
                     >
                       Cancelar
                     </button>

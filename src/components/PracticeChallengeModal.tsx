@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import { X, Dumbbell } from 'lucide-react';
 import type { Champion } from '../types';
 import drafts from '../data/ladderDrafts.json';
@@ -18,6 +19,13 @@ const PracticeChallengeModal: React.FC<Props> = ({ isOpen, onClose, champions })
   const [attempts, setAttempts] = useState<PracticeAttempt[]>(() => loadAttempts());
   const stats = useMemo(() => summarize(attempts), [attempts]);
   const name = (id: string | null) => (id ? champions.find((c) => c.id === id)?.name ?? id : '—');
+
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useAccessibleDialog({
+    isOpen,
+    onClose,
+    containerRef: modalRef,
+  });
 
   const challenge: Challenge | null = useMemo(() => {
     if (!DATA.length) return null;
@@ -55,11 +63,20 @@ const PracticeChallengeModal: React.FC<Props> = ({ isOpen, onClose, champions })
   );
 
   return (
-    <div className="fixed inset-0 z-[120] bg-black/70 flex items-center justify-center p-4" data-testid="practice-modal" role="dialog">
-      <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-lo-gold/30 bg-[#0a1220] p-6">
+    <div
+      className="fixed inset-0 z-[120] bg-black/70 flex items-center justify-center p-4"
+      data-testid="practice-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Modo práctica de draft real"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div ref={modalRef} tabIndex={-1} className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border border-lo-gold/30 bg-[#0a1220] p-6">
         <div className="flex items-center justify-between mb-4">
           <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-widest text-lo-gold"><Dumbbell className="w-4 h-4" /> Modo práctica · draft real de Master+</h3>
-          <button onClick={onClose} aria-label="Cerrar"><X className="w-5 h-5 text-lo-silver" /></button>
+          <button type="button" onClick={onClose} aria-label="Cerrar"><X className="w-5 h-5 text-lo-silver" /></button>
         </div>
         {!challenge ? (
           <p className="text-sm text-lo-silver">Todavía no hay drafts de ladder cargados. Generalos con <code>npm run build:ladder</code> y subí <code>src/data/ladderDrafts.json</code>.</p>
@@ -75,7 +92,7 @@ const PracticeChallengeModal: React.FC<Props> = ({ isOpen, onClose, champions })
                 <span>En el top 10: <b className="text-lo-beige">{pct(stats.top10Rate)}</b></span>
                 <span>Coincidís con la partida real: <b className="text-lo-beige">{pct(stats.matchedRate)}</b></span>
                 {stats.trend != null && <span>Tendencia (últimos 10): <b className={stats.trend >= 0 ? 'text-emerald-300' : 'text-amber-300'}>{stats.trend >= 0 ? '+' : ''}{Math.round(stats.trend * 100)} pts</b></span>}
-                <button onClick={() => { clearAttempts(); setAttempts([]); }} className="ml-auto text-lo-silver/60 hover:text-lo-gold" data-testid="practice-reset">Reiniciar</button>
+                <button type="button" onClick={() => { clearAttempts(); setAttempts([]); }} className="ml-auto text-lo-silver/75 hover:text-lo-gold" data-testid="practice-reset">Reiniciar</button>
               </div>
             )}
             <div className="flex flex-wrap gap-4 mb-5">
