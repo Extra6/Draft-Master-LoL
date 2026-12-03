@@ -12,6 +12,7 @@ import type { TeamStrategicState } from "../../types/draftEvidence";
 import type { buildSandboxTeamPrepContext, buildSandboxDecisionContext } from "../../teamPrep/sandboxBridge";
 import StrategicDraftHud, { type LivePickEvolutionRecord } from "../StrategicDraftHud";
 import InteractionsPanel from "../InteractionsPanel";
+import { useTranslation } from "../../i18n";
 
 const DecisionCenter = lazy(() => import("../DecisionCenter"));
 
@@ -63,6 +64,7 @@ export interface DraftBoardMainProps {
 }
 
 export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRoleFilter, activeSlot, activeTab, champions, currentTurn, decisionTeamPrepContext, draft, enterCompetitiveMode, evaluating, evaluation, filteredChampions, gridChampSynergies, handleChampClick, handleDetachSeriesFromSandbox, handleSaveCurrentDraftToHistory, isAiThinking, isBanPhase, isBuilderMode, isCompetitiveMode, isDraftComplete, isPlayerTurn, justSavedHistoryMsg, lastPickEvolution, liveBlueStrategicState, liveRedStrategicState, masteryAware, previewChamp, sandboxPrepContext, searchTerm, setActiveRoleFilter, setActiveSection, setActiveSlot, setActiveTab, setPendingRoleSwap, setPreviewChamp, setSearchTerm, setSelectedCodexChamp, setShowConfig, setShowSynergyOverlay, showSynergyOverlay, teammateIds, toggleMasteryAware }: DraftBoardMainProps) {
+  const { t } = useTranslation();
   return (
     <>
                 {!evaluation && !evaluating && (
@@ -89,10 +91,10 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                               : "border-lo-red/60 bg-lo-red/15 text-[#ff8e8e]"
                           }`}
                         >
-                          Nuestro lado: {draft.playerSide === "BLUE" ? "AZUL" : "ROJO"}
+                          {t("board.ourSide")} {draft.playerSide === "BLUE" ? t("common.blue") : t("common.red")}
                         </button>
                         <span className="text-[10px] font-mono text-lo-silver/80">
-                          Modo Competitivo · Rival oculto/flex · Maestría activa
+                          {t("board.competitiveMeta")}
                         </span>
                       </div>
                     )}
@@ -129,10 +131,10 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                         <div>
                           <div className="text-[8px] lg:text-[9px] font-bold uppercase tracking-widest text-lo-silver mb-0.5">
                             {isCompetitiveMode
-                              ? "Torneo en Vivo"
+                              ? t("board.phaseLive")
                               : isBuilderMode
-                                ? "Composición Libre"
-                                : "Fase Táctica"}
+                                ? t("board.phaseFree")
+                                : t("board.phaseTactical")}
                           </div>
                           <div
                             className={`text-[10px] lg:text-sm font-bold uppercase tracking-widest ${
@@ -149,11 +151,11 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                           >
                             {isCompetitiveMode
                               ? currentTurn
-                                ? `${currentTurn.type === "BAN" ? "BAN" : "PICK"} ${currentTurn.side === "BLUE" ? "AZUL" : "ROJO"}${currentTurn.side === draft?.playerSide ? " (TUYO)" : " (RIVAL)"}`
-                                : "DRAFT COMPLETO"
+                                ? `${currentTurn.type === "BAN" ? "BAN" : "PICK"} ${currentTurn.side === "BLUE" ? t("common.blue") : t("common.red")} ${currentTurn.side === draft?.playerSide ? t("board.yoursTag") : t("board.enemyTag")}`
+                                : t("board.draftComplete")
                               : isBuilderMode
-                                ? `COMPOSICIÓN ${draft?.playerSide === "BLUE" ? "AZUL" : "ROJA"}`
-                                : `${currentTurn?.type === "BAN" ? "BAN" : "PICK"} ${currentTurn?.side === "BLUE" ? "AZUL" : "ROJO"}`}
+                                ? `${t("board.compositionPrefix")} ${draft?.playerSide === "BLUE" ? t("common.blueFem") : t("common.redFem")}`
+                                : `${currentTurn?.type === "BAN" ? "BAN" : "PICK"} ${currentTurn?.side === "BLUE" ? t("common.blue") : t("common.red")}`}
                           </div>
                         </div>
                       </div>
@@ -162,7 +164,7 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                         <div className="flex items-center gap-2 px-3 py-1.5 bg-lo-red/5 border border-lo-red/20 rounded-lg shadow-[0_0_15px_rgba(238,90,90,0.1)]">
                           <div className="w-1.5 h-1.5 bg-lo-red rounded-full animate-pulse shadow-[0_0_5px_#ee5a5a]" />
                           <span className="text-[9px] font-bold uppercase tracking-widest text-lo-red italic">
-                            Rival pensando...
+                            {t("board.rivalThinking")}
                           </span>
                         </div>
                       )}
@@ -171,7 +173,7 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                         <div className="flex items-center gap-2 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-lg shadow-[0_0_10px_rgba(200,170,110,0.2)]">
                           <div className="w-1.5 h-1.5 bg-lo-gold rounded-full animate-pulse shadow-[0_0_5px_#c8aa6e]" />
                           <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold">
-                            Tu Turno
+                            {t("board.yourTurn")}
                           </span>
                         </div>
                       )}
@@ -180,7 +182,7 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                         <div className="flex items-center gap-2 px-3 py-1.5 bg-lo-gold/5 border border-lo-gold/20 rounded-lg">
                           <div className="w-1.5 h-1.5 bg-lo-gold rounded-full animate-spin" />
                           <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold italic">
-                            Analizando Estrategia...
+                            {t("board.analyzingStrategy")}
                           </span>
                         </div>
                       )}
@@ -191,8 +193,8 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                           type="text"
                           placeholder={
                             isCompetitiveMode
-                              ? "Buscar pick/ban propio o rival..."
-                              : "Buscar campeón..."
+                              ? t("board.searchCompetitive")
+                              : t("board.searchChampion")
                           }
                           value={searchTerm}
                           onChange={(e) => setSearchTerm(e.target.value)}
@@ -208,8 +210,8 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                         disabled={teammateIds.length === 0}
                         title={
                           teammateIds.length === 0
-                            ? "Selecciona al menos un compañero para ver mapa de sinergias"
-                            : "Resaltar sinergias directas"
+                            ? t("board.synergyDisabledTitle")
+                            : t("board.synergyActiveTitle")
                         }
                         className={`flex items-center gap-2 px-4 py-2 lg:py-3.5 rounded-lg lg:rounded-xl border text-[9px] lg:text-xs font-bold uppercase tracking-[0.15em] transition-all shadow-md shrink-0 cursor-pointer ${
                           showSynergyOverlay && teammateIds.length > 0
@@ -222,13 +224,13 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                         <Sparkles
                           className={`w-3.5 h-3.5 ${showSynergyOverlay && teammateIds.length > 0 ? "animate-pulse text-lo-gold" : "text-lo-silver/75"}`}
                         />
-                        <span>Mapa de Sinergias</span>
+                        <span>{t("board.synergyMap")}</span>
                       </button>
                     </div>
 
                     <label
                       className="mb-2 flex items-center gap-2 text-xs text-lo-silver cursor-pointer"
-                      title="Suma un bono acotado por maestría de por vida, solo a picks que ya son competitivos (no rescata counterpicks ni malas jugadas)."
+                      title={t("board.masteryTooltip")}
                     >
                       <input
                         type="checkbox"
@@ -238,8 +240,8 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                         onChange={(e) => toggleMasteryAware(e.target.checked)}
                       />
                       {isCompetitiveMode
-                        ? "Considerar maestría y experiencia del equipo (siempre activo en Modo Competitivo)"
-                        : "Considerar maestría en las recomendaciones"}
+                        ? t("board.masteryCompetitive")
+                        : t("board.masteryGuided")}
                     </label>
 
                     {/* Contexto discreto de Team Prep / Serie / Fearless */}
@@ -268,7 +270,7 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                       <Suspense
                         fallback={
                           <div className="mb-4 rounded-2xl border border-lo-gold/25 bg-lo-deep/60 p-4 text-xs font-mono text-lo-gold/70">
-                            Cargando motor de decisiones...
+                            {t("board.loadingDecision")}
                           </div>
                         }
                       >
@@ -332,7 +334,7 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                       {/* Lane / Role Filter Row */}
                       <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
                         <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/75 shrink-0 select-none mr-2">
-                          Líneas:
+                          {t("board.lanesLabel")}
                         </span>
                         {(["all", "TOP", "JUNGLE", "MID", "ADC", "SUPPORT"] as const).map(
                           (role) => (
@@ -345,7 +347,7 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                                   : "bg-transparent border-lo-gray/20 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
                               }`}
                             >
-                              {role === "all" ? "Todas" : role}
+                              {role === "all" ? t("common.all") : role}
                             </button>
                           ),
                         )}
@@ -354,17 +356,17 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                       {/* Class / Type Tag Filter Row */}
                       <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
                         <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/75 shrink-0 select-none mr-2">
-                          Clases:
+                          {t("board.classesLabel")}
                         </span>
                         {(
                           [
-                            { id: "all", label: "Todas" },
-                            { id: "tank", label: "Tanque" },
-                            { id: "mage", label: "Mago" },
-                            { id: "assassin", label: "Asesino" },
-                            { id: "marksman", label: "Tirador" },
-                            { id: "support", label: "Soporte" },
-                            { id: "fighter", label: "Luchador" },
+                            { id: "all", label: t("board.classAll") },
+                            { id: "tank", label: t("board.classTank") },
+                            { id: "mage", label: t("board.classMage") },
+                            { id: "assassin", label: t("board.classAssassin") },
+                            { id: "marksman", label: t("board.classMarksman") },
+                            { id: "support", label: t("board.classSupport") },
+                            { id: "fighter", label: t("board.classFighter") },
                           ] as const
                         ).map((tab) => (
                           <button

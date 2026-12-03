@@ -8,12 +8,27 @@
  */
 
 import type { ServerResponse } from 'node:http';
-import { HttpLikeRequest, sendJson } from './riotHttp';
+import { applySecurityHeaders, handleApiCors } from './httpSecurity';
+import {
+  createSlidingWindowRateLimiter,
+  getClientIp,
+  HttpLikeRequest,
+  sendJson,
+} from './riotHttp';
 
 const DDRAGON_ORIGIN = 'https://ddragon.leagueoflegends.com';
 const VERSION_REGEX = /^\d+(\.\d+)+$/;
-const CHAMP_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
+const CHAMP_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 const UPSTREAM_TIMEOUT_MS = 8000;
+
+const lolLimiter = createSlidingWindowRateLimiter({
+  windowMs: 60 * 1000,
+  max: 120,
+});
+
+export function resetLolRateLimiterForTests(): void {
+  lolLimiter.reset();
+}
 
 export type LolFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -42,14 +57,14 @@ function sendBinary(res: ServerResponse, contentType: string, body: Buffer): voi
   res.statusCode = 200;
   res.setHeader('Content-Type', contentType);
   res.setHeader('Cache-Control', 'public, max-age=86400');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
+  applySecurityHeaders(res, { isApi: true, preserveCacheControl: true });
   res.end(body);
 }
 
 function sendText(res: ServerResponse, status: number, text: string): void {
   res.statusCode = status;
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
+  applySecurityHeaders(res, { isApi: true });
   res.end(text);
 }
 
@@ -58,12 +73,24 @@ export async function dispatchLolRequest(
   res: ServerResponse,
   fetchFn: LolFetch = (u, i) => fetch(u, i)
 ): Promise<void> {
+  if (handleApiCors(req, res)) return;
+
   const method = (req.method || 'GET').toUpperCase();
   if (method !== 'GET' && method !== 'HEAD') {
     res.setHeader('Allow', 'GET, HEAD');
     sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Método no permitido. Usá GET.' });
     return;
   }
+
+  const verdict = lolLimiter.check(getClientIp(req));
+  res.setHeader('RateLimit-Limit', String(verdict.limit));
+  res.setHeader('RateLimit-Remaining', String(verdict.remaining));
+  if (!verdict.allowed) {
+    res.setHeader('Retry-After', String(verdict.resetSec));
+    sendJson(res, 429, { code: 'LOL_RATE_LIMITED', error: 'Demasiadas solicitudes a Data Dragon.' });
+    return;
+  }
+
   const seg = resolveSegments(req);
   const get = (url: string) => fetchFn(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
 
@@ -72,13 +99,14 @@ export async function dispatchLolRequest(
       const r = await get(`${DDRAGON_ORIGIN}/api/versions.json`);
       if (!r.ok) return sendJson(res, r.status, { error: 'Failed to fetch versions from upstream' });
       res.setHeader('Cache-Control', 'public, max-age=300');
-      return sendJson(res, 200, await r.json());
+      return sendJson(res, 200, await r.json(), { preserveCacheControl: true });
     }
     if (seg.length === 2 && seg[0] === 'champions') {
       if (!VERSION_REGEX.test(seg[1])) return sendJson(res, 400, { error: 'Invalid version format' });
       const r = await get(`${DDRAGON_ORIGIN}/cdn/${seg[1]}/data/en_US/champion.json`);
       if (!r.ok) return sendJson(res, r.status, { error: 'Failed to fetch champions from upstream' });
-      return sendJson(res, 200, await r.json());
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return sendJson(res, 200, await r.json(), { preserveCacheControl: true });
     }
     if (seg.length === 4 && seg[0] === 'img' && seg[1] === 'champion') {
       if (!VERSION_REGEX.test(seg[2])) return sendText(res, 400, 'Invalid version format');

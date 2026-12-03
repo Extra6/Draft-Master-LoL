@@ -167,6 +167,18 @@ export const MIGRATIONS: MigrationDef[] = [
       `ALTER TABLE oauth_states ALTER COLUMN created_at TYPE BIGINT, ALTER COLUMN expires_at TYPE BIGINT`,
     ],
   },
+  {
+    version: 3,
+    name: 'auth_and_riot_query_indexes',
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_verification_tokens_user_purpose ON verification_tokens (user_id, purpose, used_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_verification_tokens_expires_at ON verification_tokens (expires_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_oauth_states_expires_at ON oauth_states (expires_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_oauth_states_user_id ON oauth_states (user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_sessions_user_revoked ON sessions (user_id, revoked_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_riot_matches_puuid_queue ON riot_player_matches (puuid, queue_category, game_end_ms DESC)`,
+    ],
+  },
 ];
 
 export async function runMigrations(db: SqlExecutor, dialect: SqlDialect = 'sqlite'): Promise<void> {

@@ -5,6 +5,7 @@ import React from "react";
 import type { ResolvedRoleConstraint } from "../../engines/decision";
 import { DraftCard } from "./DraftPanels";
 import type { Champion, DraftScenario, DraftState, DraftSlot, ActiveSlot, Role, Side, DRAFT_ORDER } from "../../types";
+import { useTranslation } from "../../i18n";
 
 export interface RedTeamAsideProps {
   activeSlot: ActiveSlot | null;
@@ -27,6 +28,7 @@ export interface RedTeamAsideProps {
 }
 
 export function RedTeamAside({ activeSlot, champions, currentTurn, draft, enemyConstraintMap, getOrderedPicks, handleClearSlot, isAiThinking, isBuilderMode, isCompetitiveMode, isDraftComplete, previewChamp, scenario, setActiveSlot, setDraft, swapChampionRole, toggleRoleConfirmed }: RedTeamAsideProps) {
+  const { t } = useTranslation();
   return (
     <>
             <aside className="hidden lg:flex w-64 bg-lo-deep flex-col p-4 h-full border-l border-lo-border/50 shrink-0 overflow-hidden">
@@ -34,7 +36,7 @@ export function RedTeamAside({ activeSlot, champions, currentTurn, draft, enemyC
                 <div className="flex items-center gap-2">
                   <div className="w-2 h-2 rounded-full bg-lo-red shadow-[0_0_8px_#ee5a5a]" />
                   <h3 className="text-lo-red text-[10px] font-bold uppercase tracking-widest">
-                    Lado Rojo
+                    {t("board.redSide")}
                   </h3>
                 </div>
               </div>

@@ -9,9 +9,10 @@ import type { AppSection } from "../teamPrep/types";
 const ROLES = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"] as const;
 import { shareUrl, draftSummaryText, renderDraftPng } from "../utils/draftShare";
 import { motion } from "motion/react";
-import { Search, RotateCcw, XCircle, Brain, Sword, Shield, Settings, Star, Shuffle, X, GraduationCap, Cpu, Clock, Link2, Target, Download } from "lucide-react";
+import { Search, RotateCcw, XCircle, Brain, Sword, Shield, Settings, Star, Shuffle, X, GraduationCap, Cpu, Clock, Link2, Target, Download, Activity, Globe } from "lucide-react";
 import { DRAFT_ORDER } from "../types";
 import { getChampIconUrl, handleChampIconError } from "../services/lolService";
+import { useTranslation } from "../i18n";
 
 export interface SettingsModalProps {
   activeSection: AppSection;
@@ -41,9 +42,13 @@ export interface SettingsModalProps {
   toggleBuilderMode: () => unknown;
   toggleOfflineMode: () => unknown;
   userSettings: UserSettings;
+  canInstallApp?: boolean;
+  onInstallApp?: () => void;
+  onOpenDiagnostics?: () => void;
 }
 
-export function SettingsModal({ activeSection, autoBanSearchTerm, champions, comfortSearchTerm, draft, draftHistory, enterCompetitiveMode, handleAnalyzeComp, handleAutoFillRandom, handleFetchLearningSummary, handleUndo, isBuilderMode, isCompetitiveMode, offlineMode, setAutoBanSearchTerm, setComfortSearchTerm, setShareNote, setShowConfig, setShowDraftReplay, setShowPractice, setUserSettings, shareNote, showConfig, showLobby, toggleBuilderMode, toggleOfflineMode, userSettings }: SettingsModalProps) {
+export function SettingsModal({ activeSection, autoBanSearchTerm, champions, comfortSearchTerm, draft, draftHistory, enterCompetitiveMode, handleAnalyzeComp, handleAutoFillRandom, handleFetchLearningSummary, handleUndo, isBuilderMode, isCompetitiveMode, offlineMode, setAutoBanSearchTerm, setComfortSearchTerm, setShareNote, setShowConfig, setShowDraftReplay, setShowPractice, setUserSettings, shareNote, showConfig, showLobby, toggleBuilderMode, toggleOfflineMode, userSettings, canInstallApp, onInstallApp, onOpenDiagnostics }: SettingsModalProps) {
+  const { locale, setLocale, t } = useTranslation();
   const modalRef = useRef<HTMLDivElement | null>(null);
   const closeConfig = useCallback(() => setShowConfig(false), [setShowConfig]);
   useAccessibleDialog({
@@ -58,7 +63,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Preferencias Tácticas"
+          aria-label={t("settings.title")}
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowConfig(false);
           }}
@@ -75,12 +80,12 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
               <div className="flex items-center gap-2">
                 <Settings className="w-5 h-5 text-lo-gold" />
                 <h2 className="text-xl font-serif text-lo-gold italic">
-                  Preferencias Tácticas
+                  {t("settings.title")}
                 </h2>
               </div>
               <button
                 type="button"
-                aria-label="Cerrar preferencias tácticas"
+                aria-label={t("settings.closeAria")}
                 onClick={() => setShowConfig(false)}
                 className="p-1.5 hover:bg-white/10 rounded-full transition-colors"
               >
@@ -93,7 +98,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
               {activeSection === "SANDBOX" && !showLobby && (
                 <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10" data-testid="settings-draft-actions">
                   <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
-                    <Sword className="w-3.5 h-3.5" /> Acciones del draft
+                    <Sword className="w-3.5 h-3.5" /> {t("settings.draftActions")}
                     {shareNote && <span className="ml-auto normal-case tracking-normal text-lo-beige/80">{shareNote}</span>}
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -102,9 +107,9 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                       disabled={draftHistory.length === 0}
                       onClick={() => { setShowConfig(false); handleUndo(); }}
                       className="settings-action disabled:opacity-30 disabled:pointer-events-none"
-                      title="Atajo: Ctrl+Z"
+                      title={t("settings.undoTitle")}
                     >
-                      <RotateCcw className="w-4 h-4" /> Deshacer último pick o bloqueo
+                      <RotateCcw className="w-4 h-4" /> {t("settings.undoLast")}
                     </button>
                     {isCompetitiveMode && (
                       <button
@@ -112,7 +117,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                         onClick={() => { setShowConfig(false); enterCompetitiveMode(); }}
                         className="settings-action"
                       >
-                        <Shield className="w-4 h-4" /> Reiniciar Modo Competitivo
+                        <Shield className="w-4 h-4" /> {t("settings.resetCompetitive")}
                       </button>
                     )}
                     {isBuilderMode && (
@@ -121,7 +126,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                         onClick={() => { setShowConfig(false); handleAutoFillRandom(); }}
                         className="settings-action"
                       >
-                        <Shuffle className="w-4 h-4" /> Autocompletar espacios vacíos
+                        <Shuffle className="w-4 h-4" /> {t("settings.autofill")}
                       </button>
                     )}
                     <button
@@ -130,7 +135,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                       onClick={() => { setShowConfig(false); setShowPractice(true); }}
                       className="settings-action"
                     >
-                      <Target className="w-4 h-4" /> Modo práctica (drafts reales)
+                      <Target className="w-4 h-4" /> {t("settings.practice")}
                     </button>
                     <button
                       type="button"
@@ -140,13 +145,13 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                         if (!draft) return;
                         const nm = (id: string) => champions.find((c) => c.id === id)?.name ?? id;
                         const url = shareUrl(draft);
-                        try { await navigator.clipboard.writeText(`${draftSummaryText(draft, nm)}\n${url}`); setShareNote("Enlace y resumen copiados"); }
-                        catch { setShareNote("No se pudo copiar: " + url); }
+                        try { await navigator.clipboard.writeText(`${draftSummaryText(draft, nm)}\n${url}`); setShareNote(t("settings.shareCopied")); }
+                        catch { setShareNote(t("settings.shareFailed", { url })); }
                         setTimeout(() => setShareNote(null), 3500);
                       }}
                       className="settings-action disabled:opacity-30 disabled:pointer-events-none"
                     >
-                      <Link2 className="w-4 h-4" /> Copiar enlace y resumen
+                      <Link2 className="w-4 h-4" /> {t("settings.shareLink")}
                     </button>
                     <button
                       type="button"
@@ -163,14 +168,14 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                       }}
                       className="settings-action disabled:opacity-30 disabled:pointer-events-none"
                     >
-                      <Download className="w-4 h-4" /> Descargar imagen del draft
+                      <Download className="w-4 h-4" /> {t("settings.sharePng")}
                     </button>
                     <button
                       type="button"
                       onClick={() => { setShowConfig(false); handleAnalyzeComp(); }}
                       className="settings-action"
                     >
-                      <Brain className="w-4 h-4" /> Sinergia 5v5
+                      <Brain className="w-4 h-4" /> {t("settings.synergy5v5")}
                     </button>
                     {draft && draft.turnIndex > 0 && (
                       <button
@@ -178,7 +183,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                         onClick={() => { setShowConfig(false); setShowDraftReplay(true); }}
                         className="settings-action"
                       >
-                        <Clock className="w-4 h-4" /> Replay del draft
+                        <Clock className="w-4 h-4" /> {t("settings.replayDraft")}
                       </button>
                     )}
                     {draft && draft.turnIndex >= DRAFT_ORDER.length && (
@@ -187,23 +192,89 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                         onClick={() => { setShowConfig(false); handleFetchLearningSummary(); }}
                         className="settings-action"
                       >
-                        <GraduationCap className="w-4 h-4" /> Resumen pedagógico
+                        <GraduationCap className="w-4 h-4" /> {t("settings.learningSummary")}
                       </button>
                     )}
                   </div>
                 </div>
               )}
 
+              {/* Idioma, PWA y Diagnóstico */}
+              <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <Globe className="w-4 h-4 text-lo-gold shrink-0" />
+                  <div>
+                    <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold">
+                      {t("settings.appOptions")}
+                    </h3>
+                    <div className="mt-1 inline-flex rounded-lg border border-white/15 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setLocale("es")}
+                        aria-pressed={locale === "es"}
+                        className={`px-3 py-1 text-[10px] font-mono font-bold cursor-pointer ${
+                          locale === "es"
+                            ? "bg-lo-gold text-lo-deep"
+                            : "bg-transparent text-lo-silver hover:text-white"
+                        }`}
+                      >
+                        Español (ES)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLocale("en")}
+                        aria-pressed={locale === "en"}
+                        className={`px-3 py-1 text-[10px] font-mono font-bold cursor-pointer ${
+                          locale === "en"
+                            ? "bg-lo-gold text-lo-deep"
+                            : "bg-transparent text-lo-silver hover:text-white"
+                        }`}
+                      >
+                        English (EN)
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canInstallApp && onInstallApp && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowConfig(false);
+                        onInstallApp();
+                      }}
+                      className="px-3 py-2 rounded-lg border border-lo-gold/40 bg-lo-gold/10 text-lo-gold text-[10px] font-bold uppercase tracking-wider hover:bg-lo-gold/20 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {t("drawer.installApp")}
+                    </button>
+                  )}
+                  {onOpenDiagnostics && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowConfig(false);
+                        onOpenDiagnostics();
+                      }}
+                      className="px-3 py-2 rounded-lg border border-white/15 bg-black/30 text-lo-silver hover:text-white hover:border-lo-gold/40 text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Activity className="w-3.5 h-3.5 text-lo-gold" />
+                      {t("settings.openDiagnostics")}
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {/* Autonomous Engine Mode */}
               <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-4">
                 <div>
                   <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold flex items-center gap-2">
-                    <Cpu className="w-3.5 h-3.5" /> Modo de Motor Estratégico
+                    <Cpu className="w-3.5 h-3.5" /> {t("settings.engineModeTitle")}
                   </h3>
                   <p className="text-[10px] text-lo-silver/70 mt-1">
                     {offlineMode
-                      ? "Motor Autónomo Local activo: 100% determinista sin depender de IA externa."
-                      : "Modo Híbrido: motor determinista como autoridad + enriquecimiento IA opcional cuando esté disponible."}
+                      ? t("settings.engineOfflineDesc")
+                      : t("settings.engineHybridDesc")}
                   </p>
                 </div>
                 <button
@@ -214,14 +285,14 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                       : "bg-lo-gold/15 border-lo-gold/40 text-lo-gold"
                   }`}
                 >
-                  {offlineMode ? "Solo Offline" : "Híbrido IA"}
+                  {offlineMode ? t("settings.engineOfflineBtn") : t("settings.engineHybridBtn")}
                 </button>
               </div>
 
               {/* Preferred Roles */}
               <div>
                 <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
-                  <Sword className="w-3 h-3" /> Carriles de Especialización
+                  <Sword className="w-3 h-3" /> {t("settings.preferredRoles")}
                 </h3>
                 <div className="flex flex-wrap gap-2">
                   {ROLES.map((role) => (
@@ -249,14 +320,14 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                   ))}
                 </div>
                 <p className="text-[9px] text-lo-silver/75 mt-2 italic">
-                  El motor estratégico priorizará estos roles en sus recomendaciones y derivaciones.
+                  {t("settings.preferredRolesHint")}
                 </p>
               </div>
 
               {/* Comfort Champions */}
               <div>
                 <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
-                  <Star className="w-3 h-3" /> Pool de Comodidad Principal
+                  <Star className="w-3 h-3" /> {t("settings.comfortPool")}
                 </h3>
                 <div className="flex flex-wrap gap-2 p-3 bg-white/5 border border-white/10 rounded-xl min-h-[60px] mb-3">
                   {userSettings.comfortChampions.map((champId) => (
@@ -276,7 +347,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                       </span>
                       <button
                         type="button"
-                        aria-label={`Quitar ${champId} del pool de comodidad`}
+                        aria-label={t("settings.removeComfortAria", { champ: champId })}
                         onClick={() =>
                           setUserSettings({
                             ...userSettings,
@@ -293,7 +364,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                   ))}
                   {userSettings.comfortChampions.length === 0 && (
                     <span className="text-[10px] text-lo-silver/75 self-center">
-                      Ningún campeón seleccionado...
+                      {t("settings.noneSelected")}
                     </span>
                   )}
                 </div>
@@ -302,7 +373,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3 h-3 text-lo-silver" />
                   <input
                     type="text"
-                    placeholder="Buscar en pool de comodidad..."
+                    placeholder={t("settings.comfortSearchPlaceholder")}
                     value={comfortSearchTerm}
                     onChange={(e) => setComfortSearchTerm(e.target.value)}
                     className="w-full bg-white/5 border border-white/10 rounded-lg py-2 pl-9 pr-4 text-[10px] focus:outline-none focus:ring-1 focus:ring-lo-gold/50 transition-all font-mono"
@@ -350,7 +421,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
               {/* Auto Ban Targets */}
               <div>
                 <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-red/80 mb-3 flex items-center gap-2">
-                  <XCircle className="w-3 h-3" /> Lista de Exclusión Táctica
+                  <XCircle className="w-3 h-3" /> {t("settings.exclusionList")}
                 </h3>
                 <div className="flex flex-wrap gap-2 p-3 bg-white/5 border border-white/10 rounded-xl min-h-[60px] mb-3">
                   {userSettings.autoBanChampions.map((champId) => (
@@ -370,7 +441,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                       </span>
                       <button
                         type="button"
-                        aria-label={`Quitar ${champId} de la lista de exclusión`}
+                        aria-label={t("settings.removeExclusionAria", { champ: champId })}
                         onClick={() =>
                           setUserSettings({
                             ...userSettings,
@@ -387,7 +458,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                   ))}
                   {userSettings.autoBanChampions.length === 0 && (
                     <span className="text-[10px] text-lo-silver/75 self-center">
-                      Ningún campeón seleccionado...
+                      {t("settings.noneSelected")}
                     </span>
                   )}
                 </div>
@@ -396,7 +467,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3 h-3 text-lo-silver" />
                   <input
                     type="text"
-                    placeholder="Buscar para lista de bloqueos..."
+                    placeholder={t("settings.exclusionSearchPlaceholder")}
                     value={autoBanSearchTerm}
                     onChange={(e) => setAutoBanSearchTerm(e.target.value)}
                     className="w-full bg-white/5 border border-white/10 rounded-lg py-2 pl-9 pr-4 text-[10px] focus:outline-none focus:ring-1 focus:ring-lo-gold/50 transition-all font-mono"
@@ -446,7 +517,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                   onClick={() => setShowConfig(false)}
                   className="flex-1 py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.2em] text-xs rounded-xl hover:bg-white transition-all shadow-[0_0_30px_rgba(200,170,110,0.2)] active:scale-95"
                 >
-                  Aplicar Preferencias
+                  {t("settings.apply")}
                 </button>
                 <button
                   onClick={() => {
@@ -458,7 +529,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                   }}
                   className="px-6 py-4 border border-lo-silver/20 text-lo-silver font-bold uppercase tracking-widest text-[9px] rounded-xl hover:bg-white/5"
                 >
-                  Restablecer
+                  {t("common.reset")}
                 </button>
               </div>
             </div>

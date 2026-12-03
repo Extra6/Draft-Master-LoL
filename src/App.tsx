@@ -211,10 +211,17 @@ import SectionErrorBoundary from "./components/SectionErrorBoundary";
 const SettingsModal = lazy(() =>
   import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal }))
 );
+const ClientDiagnosticsModal = lazy(() => import("./components/ClientDiagnosticsModal"));
+import { PWAUpdateBanner } from "./components/PWAUpdateBanner";
+import { usePWA } from "./pwa/usePWA";
+import { useTranslation } from "./i18n";
 
 const ROLES: Role[] = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
 
 export default function App() {
+  const { t } = useTranslation();
+  const pwa = usePWA();
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [champions, setChampions] = useState<Champion[]>([]);
   const [loading, setLoading] = useState(true);
   const [initError, setInitError] = useState<string | null>(null);
@@ -2528,7 +2535,7 @@ export default function App() {
           className="w-16 h-16 border-t-2 border-r-2 border-lo-gold rounded-full mb-4"
         />
         <p className="text-lo-silver font-mono tracking-widest text-sm uppercase">
-          Cargando Draftmaster...
+          {t("nav.loadingApp")}
         </p>
       </div>
     );
@@ -2619,12 +2626,12 @@ export default function App() {
               id="secondary-menu-trigger"
               type="button"
               onClick={() => setSecondaryMenuOpen(true)}
-              aria-label="Abrir menú de Preparación de Equipo y herramientas"
-              title="Abrir menú de Preparación de Equipo y herramientas"
+              aria-label={t("nav.menuAria")}
+              title={t("nav.menuAria")}
               className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/[0.04] border border-white/15 rounded-lg text-lo-beige hover:border-lo-gold/50 hover:text-lo-gold transition-colors text-[10px] font-semibold uppercase tracking-wider shrink-0 cursor-pointer min-h-[36px]"
             >
               <Menu className="w-4 h-4" />
-              <span className="hidden sm:inline">Menú</span>
+              <span className="hidden sm:inline">{t("nav.menu")}</span>
             </button>
 
             <div className="flex flex-col gap-0.5">
@@ -2633,10 +2640,10 @@ export default function App() {
               </div>
               <div className="text-[8px] lg:text-[10px] font-mono text-lo-silver">
                 {activeSection === "SANDBOX" && !showLobby
-                  ? `Sandbox · Parche ${DATA_DRAGON_VERSION}`
+                  ? t("nav.patchLabel", { patch: DATA_DRAGON_VERSION })
                   : activeSection !== "SANDBOX"
-                    ? `Preparación de Equipo · ${activeSection}`
-                    : `Sala de Draft · Parche ${DATA_DRAGON_VERSION}`}
+                    ? t("nav.teamPrepLabel", { section: activeSection })
+                    : t("nav.lobbyLabel", { patch: DATA_DRAGON_VERSION })}
               </div>
             </div>
           </div>
@@ -2663,7 +2670,7 @@ export default function App() {
               className="flex items-center gap-1.5 px-3 py-1.5 bg-lo-gold text-lo-deep rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-white transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              Sandbox
+              {t("nav.sandbox")}
             </button>
           )}
           <button
@@ -2673,27 +2680,27 @@ export default function App() {
               setShowAccountModal(true);
             }}
             data-testid="account-trigger-btn"
-            aria-label={authUser ? `Cuenta conectada: @${authUser.username}` : "Iniciar sesión y sincronizar en la nube"}
+            aria-label={authUser ? t("nav.accountConnectedAria", { username: authUser.username }) : t("nav.accountSignInAria")}
             className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[9px] lg:text-[10px] font-semibold tracking-wider transition-all shrink-0 cursor-pointer min-h-[36px] ${
               authUser
                 ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/20"
                 : "bg-white/[0.04] border-white/15 text-lo-silver hover:text-lo-beige hover:border-lo-gold/40"
             }`}
-            title={authUser ? `Cuenta conectada: @${authUser.username}` : "Iniciar sesión y sincronizar en la nube"}
+            title={authUser ? t("nav.accountConnectedAria", { username: authUser.username }) : t("nav.accountSignInAria")}
           >
             {authUser ? <Cloud className="w-3.5 h-3.5" /> : <User className="w-3.5 h-3.5 text-lo-gold" />}
-            <span className="hidden sm:inline max-w-[110px] truncate">{authUser ? `@${authUser.username}` : "Cuenta"}</span>
+            <span className="hidden sm:inline max-w-[110px] truncate">{authUser ? `@${authUser.username}` : t("nav.account")}</span>
           </button>
           <button
             type="button"
             onClick={() => setShowConfig(true)}
-            aria-label="Ajustes del sandbox"
+            aria-label={t("nav.settingsAria")}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/[0.04] text-lo-silver hover:text-lo-gold hover:border-lo-gold/50 transition-all shrink-0 cursor-pointer text-[10px] font-semibold uppercase tracking-wider min-h-[36px]"
-            title="Ajustes (modo de motor, deshacer, edición libre, sinergia 5v5…)"
+            title={t("nav.settingsTitle")}
             data-testid="settings-trigger-btn"
           >
             <Settings className="w-4 h-4 text-lo-gold" />
-            <span className="hidden sm:inline">Ajustes</span>
+            <span className="hidden sm:inline">{t("nav.settings")}</span>
           </button>
         </div>
       </nav>
@@ -2705,7 +2712,7 @@ export default function App() {
         >
           <span>{authBanner}</span>
           <button type="button" className="underline cursor-pointer" onClick={() => setAuthBanner(null)}>
-            Cerrar
+            {t("common.close")}
           </button>
         </div>
       )}
@@ -2719,7 +2726,7 @@ export default function App() {
           <span>{saveFailure || loadNotice}</span>
           {!saveFailure && loadNotice && (
             <button type="button" className="underline cursor-pointer" onClick={() => setLoadNotice(null)}>
-              Entendido
+              {t("common.understood")}
             </button>
           )}
         </div>
@@ -2734,10 +2741,10 @@ export default function App() {
           <span>{cloudSyncError}</span>
           <div className="flex items-center gap-3 shrink-0">
             <button type="button" className="underline font-semibold text-lo-gold cursor-pointer" onClick={retryCloudSync}>
-              Reintentar
+              {t("common.retry")}
             </button>
             <button type="button" className="underline cursor-pointer" onClick={clearCloudSyncError}>
-              Cerrar
+              {t("common.close")}
             </button>
           </div>
         </div>
@@ -2752,7 +2759,7 @@ export default function App() {
             <Suspense
               fallback={
                 <div className="flex-1 flex items-center justify-center bg-lo-deep text-xs uppercase tracking-[0.2em] text-lo-gold/70 font-mono">
-                  Cargando Preparación de Equipo...
+                  {t("nav.loadingTeamPrep")}
                 </div>
               }
             >
@@ -3572,6 +3579,9 @@ export default function App() {
             setAutoBanSearchTerm={setAutoBanSearchTerm} setComfortSearchTerm={setComfortSearchTerm} setShareNote={setShareNote}
             setShowConfig={setShowConfig} setShowDraftReplay={setShowDraftReplay} setShowPractice={setShowPractice} setUserSettings={setUserSettings}
             shareNote={shareNote} showConfig={showConfig} showLobby={showLobby} toggleBuilderMode={toggleBuilderMode} toggleOfflineMode={toggleOfflineMode} userSettings={userSettings}
+            canInstallApp={pwa.canInstall}
+            onInstallApp={() => void pwa.triggerInstall()}
+            onOpenDiagnostics={() => setShowDiagnostics(true)}
           />
         </Suspense>
       )}
@@ -3706,6 +3716,20 @@ export default function App() {
             canOpenReplay={Boolean(draft && draft.turnIndex > 0)}
             activeSeriesTitle={sandboxPrepContext.activeSeries?.title}
             activeOwnTeamName={sandboxPrepContext.ownTeam?.name}
+            canInstallApp={pwa.canInstall}
+            onInstallApp={() => void pwa.triggerInstall()}
+            onOpenDiagnostics={() => setShowDiagnostics(true)}
+          />
+        </Suspense>
+      )}
+
+      {showDiagnostics && (
+        <Suspense fallback={null}>
+          <ClientDiagnosticsModal
+            isOpen={showDiagnostics}
+            onClose={() => setShowDiagnostics(false)}
+            isOnline={pwa.isOnline}
+            isInstalled={pwa.isInstalled}
           />
         </Suspense>
       )}
@@ -3764,6 +3788,15 @@ export default function App() {
         </Suspense>
       )}
       </SectionErrorBoundary>
+
+      <PWAUpdateBanner
+        needRefresh={pwa.needRefresh}
+        isOnline={pwa.isOnline}
+        canInstall={pwa.canInstall}
+        onUpdate={() => void pwa.updateApp()}
+        onDismiss={pwa.dismissUpdate}
+        onInstall={() => void pwa.triggerInstall()}
+      />
 
       <style>{`
         .no-scrollbar::-webkit-scrollbar { display: none; }

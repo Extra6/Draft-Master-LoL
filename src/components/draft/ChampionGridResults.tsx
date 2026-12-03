@@ -7,6 +7,7 @@ import type { Champion, DraftState, Role } from "../../types";
 import type { buildSandboxTeamPrepContext } from "../../teamPrep/sandboxBridge";
 import { Info, Sparkles, Lock } from "lucide-react";
 import { handleChampIconError } from "../../services/lolService";
+import { useTranslation } from "../../i18n";
 
 export interface ChampionGridResultsProps {
   draft: DraftState | null;
@@ -26,12 +27,13 @@ export interface ChampionGridResultsProps {
 }
 
 export function ChampionGridResults({ draft, filteredChampions, gridChampSynergies, handleChampClick, isBuilderMode, isCompetitiveMode, isPlayerTurn, previewChamp, sandboxPrepContext, setActiveRoleFilter, setActiveTab, setSearchTerm, setSelectedCodexChamp, showSynergyOverlay }: ChampionGridResultsProps) {
+  const { t } = useTranslation();
   return (
     <>
                       {filteredChampions.length === 0 ? (
                         <div className="col-span-full py-10 text-center">
                           <p className="text-lo-silver text-sm italic">
-                            No hay campeones que coincidan con la búsqueda.
+                            {t("board.emptyResults")}
                           </p>
                           <button
                             onClick={() => {
@@ -41,7 +43,7 @@ export function ChampionGridResults({ draft, filteredChampions, gridChampSynergi
                             }}
                             className="mt-4 text-lo-gold text-[10px] font-bold uppercase tracking-widest underline underline-offset-4"
                           >
-                            Restablecer Filtros
+                            {t("board.resetFilters")}
                           </button>
                         </div>
                       ) : (
@@ -95,7 +97,7 @@ export function ChampionGridResults({ draft, filteredChampions, gridChampSynergi
                               {isFearlessLocked && (
                                 <div
                                   className="absolute top-1 right-1 z-20 bg-amber-500/90 text-black p-0.5 rounded"
-                                  title="Bloqueado por Fearless Draft en esta serie"
+                                  title={t("board.fearlessLockTitle")}
                                 >
                                   <Lock className="w-2.5 h-2.5" />
                                 </div>
@@ -110,8 +112,8 @@ export function ChampionGridResults({ draft, filteredChampions, gridChampSynergi
                                     setSelectedCodexChamp(champ);
                                   }}
                                   className="absolute top-1.5 left-1.5 z-40 bg-lo-deep/90 border border-lo-gold/30 hover:border-lo-gold hover:bg-lo-gold hover:text-lo-deep text-lo-gold p-1.5 rounded-md transition-all opacity-0 group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 shadow-md"
-                                  title={`Ver ficha de ${champ.name} en el Códice`}
-                                  aria-label={`Ver ficha de ${champ.name} en el Códice`}
+                                  title={t("board.codexBadgeAria", { name: champ.name })}
+                                  aria-label={t("board.codexBadgeAria", { name: champ.name })}
                                 >
                                   <Info className="w-3 h-3" />
                                 </button>
@@ -132,10 +134,10 @@ export function ChampionGridResults({ draft, filteredChampions, gridChampSynergi
                                 {hasGridSynergy ? (
                                   <div className="text-center">
                                     <span className="text-[6.5px] font-bold text-lo-gold block tracking-wider animate-pulse mb-0.5">
-                                      SINERGIA
+                                      {t("board.synergyBadge")}
                                     </span>
                                     <div className="text-[6px] leading-tight text-lo-silver font-serif italic line-clamp-2">
-                                      Combina con{" "}
+                                      {t("board.synergyPairsWith")}{" "}
                                       {gridChampSynergies[champ.id]
                                         .map((s) => s.teammate.name)
                                         .join(", ")}

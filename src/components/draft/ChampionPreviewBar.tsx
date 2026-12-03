@@ -7,6 +7,7 @@ import { getChampionRoleProfile } from "../../utils/championRoles";
 import { motion } from "motion/react";
 import { Info, CheckCircle2, AlertTriangle, Play } from "lucide-react";
 import { getChampionSplash, getChampIconUrl, handleChampIconError, handleChampSplashError } from "../../services/lolService";
+import { useTranslation } from "../../i18n";
 
 const ROLES: Role[] = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
 
@@ -31,6 +32,7 @@ export interface ChampionPreviewBarProps {
 }
 
 export function ChampionPreviewBar({ activeSlot, draft, evaluating, evaluation, goalValidationError, handleLockIn, isBuilderMode, isCompetitiveMode, isPickType, pendingRoleSwap, previewChamp, previewSide, previewTurnType, setActiveSlot, setPendingRoleSwap, setPreviewChamp, setSelectedCodexChamp }: ChampionPreviewBarProps) {
+  const { t } = useTranslation();
   return (
     <>
                   {previewChamp && !evaluation && !evaluating && (
@@ -86,16 +88,16 @@ export function ChampionPreviewBar({ activeSlot, draft, evaluating, evaluation, 
                             isCompetitiveMode && previewSide !== draft?.playerSide ? (
                               <div className="mb-3 text-center md:text-left">
                                 <span className="text-[10px] font-mono text-amber-200/90">
-                                  Rol rival oculto — Flex plausible:{' '}
+                                  {t("preview.hiddenEnemyFlex")}{' '}
                                   {getChampionRoleProfile(previewChamp.id || previewChamp.name).plausibleRoles.join(" / ")}{' '}
-                                  (se deducirá al completarse las restricciones del rival)
+                                  {t("preview.hiddenEnemyDeduced")}
                                 </span>
                               </div>
                             ) : (
                               <div className="mb-3 text-center md:text-left">
                                 <div className="flex items-center gap-2 mb-1.5 justify-center md:justify-start">
                                   <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold/70">
-                                    Seleccionar Rol Asignado:
+                                    {t("preview.selectAssignedRole")}
                                   </span>
                                 </div>
                                 <div className="flex flex-wrap gap-2 justify-center md:justify-start">
@@ -142,7 +144,11 @@ export function ChampionPreviewBar({ activeSlot, draft, evaluating, evaluation, 
                             pendingRoleSwap &&
                             pendingRoleSwap.champId === previewChamp.id && (
                               <div className="mb-3 px-3 py-2 rounded-lg bg-cyan-500/10 border border-cyan-400/35 text-[11px] font-mono text-cyan-200 text-left">
-                                Al confirmar, {previewChamp.name} ocupará {pendingRoleSwap.role} y el aliado actual rotará a {pendingRoleSwap.displacedRole}.
+                                {t("preview.roleSwapNotice", {
+                                  champ: previewChamp.name,
+                                  role: pendingRoleSwap.role,
+                                  displaced: pendingRoleSwap.displacedRole,
+                                })}
                               </div>
                             )}
 
@@ -150,7 +156,7 @@ export function ChampionPreviewBar({ activeSlot, draft, evaluating, evaluation, 
                             <div className="mb-3 p-3 bg-lo-red/15 border border-lo-red/40 rounded-xl text-left flex items-start gap-2.5">
                               <AlertTriangle className="w-4 h-4 text-lo-red shrink-0 mt-0.5" />
                               <div className="flex-1 text-[11px] text-lo-beige leading-snug">
-                                <span className="font-semibold text-lo-red block mb-0.5">Objetivo demasiado extenso</span>
+                                <span className="font-semibold text-lo-red block mb-0.5">{t("preview.goalTooLong")}</span>
                                 {goalValidationError}
                               </div>
                             </div>
@@ -165,7 +171,7 @@ export function ChampionPreviewBar({ activeSlot, draft, evaluating, evaluation, 
                                   : "bg-lo-red text-white hover:bg-[#ff7a7a] shadow-[0_0_25px_rgba(238,90,90,0.35)]"
                               }`}
                             >
-                              {isPickType ? "LOCK IN" : "BAN"}
+                              {isPickType ? t("preview.lockIn") : t("preview.ban")}
                               <CheckCircle2 className="w-4 h-4 group-hover:scale-110 transition-transform" />
                             </button>
                             <button
@@ -175,15 +181,15 @@ export function ChampionPreviewBar({ activeSlot, draft, evaluating, evaluation, 
                               }}
                               className="w-full sm:w-auto px-5 py-2.5 lg:px-6 lg:py-3 bg-lo-gray/20 border border-lo-gray/50 rounded-xl font-bold uppercase tracking-[0.1em] text-[9px] lg:text-xs text-lo-silver hover:bg-lo-gray/40 transition-all font-mono"
                             >
-                              CANCELAR
+                              {t("common.cancel")}
                             </button>
                             <button
                               onClick={() => setSelectedCodexChamp(previewChamp)}
                               className="w-full sm:w-auto px-5 py-2.5 lg:px-6 lg:py-3 bg-lo-gold/10 border border-lo-gold/30 rounded-xl font-bold uppercase tracking-[0.1em] text-[10px] text-lo-gold hover:bg-lo-gold/20 hover:border-lo-gold transition-all flex items-center justify-center gap-1.5 font-mono"
-                              title="Ver habilidades, estadísticas completas y consejos estratégicos"
+                              title={t("preview.viewCodexTitle")}
                             >
                               <Info className="w-3.5 h-3.5" />
-                              VER CÓDEX
+                              {t("preview.viewCodex")}
                             </button>
                           </div>
                         </div>

@@ -11,6 +11,7 @@ import { useAccessibleDialog } from '../../hooks/useAccessibleDialog';
 import { Cloud, GitMerge, HardDrive, Loader2, RefreshCw } from 'lucide-react';
 import type { TeamPrepWorkspaceState } from '../../teamPrep/types';
 import type { SavedComposition, TacticalDecisionRecord } from '../../types';
+import { useTranslation } from '../../i18n';
 
 interface MigrationModalProps {
   isOpen: boolean;
@@ -35,6 +36,7 @@ export default function MigrationModal({
   hasMeaningfulCloudData,
   onChooseStrategy,
 }: MigrationModalProps) {
+  const { t } = useTranslation();
   const [busyStrategy, setBusyStrategy] = useState<'MERGE' | 'KEEP_CLOUD' | 'REPLACE_CLOUD' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const modalRef = useRef<HTMLDivElement | null>(null);
@@ -77,19 +79,19 @@ export default function MigrationModal({
       className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Sincronizar datos locales con tu cuenta"
+      aria-label={t('migration.aria')}
       data-testid="migration-modal"
     >
       <div ref={modalRef} tabIndex={-1} className="w-full max-w-lg bg-[#07111d] border border-lo-gold/40 rounded-2xl p-5 space-y-4 shadow-2xl text-xs">
         <div>
           <div className="text-[10px] font-mono uppercase tracking-wider text-lo-gold">
-            Migración segura a tu cuenta
+            {t('migration.eyebrow')}
           </div>
           <h2 className="text-base font-bold text-lo-beige mt-0.5">
-            Encontramos datos guardados en este navegador
+            {t('migration.title')}
           </h2>
           <p className="text-[11px] text-lo-silver mt-1">
-            Elegí cómo sincronizar tu información de este dispositivo con tu cuenta en el servidor sin duplicar equipos ni partidas.
+            {t('migration.description')}
           </p>
         </div>
 
@@ -97,7 +99,7 @@ export default function MigrationModal({
           <div className="p-3 rounded-lg border border-cyan-500/30 bg-cyan-500/5 space-y-1">
             <div className="font-semibold text-cyan-200 flex items-center gap-1.5">
               <HardDrive className="w-3.5 h-3.5" />
-              En este navegador
+              {t('migration.localLabel')}
             </div>
             <div className="text-[11px] font-mono text-lo-silver">
               {localWorkspace.teams.length} equipo(s) · {localPlayersWithData} jugador(es)
@@ -113,7 +115,7 @@ export default function MigrationModal({
           <div className="p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 space-y-1">
             <div className="font-semibold text-emerald-200 flex items-center gap-1.5">
               <Cloud className="w-3.5 h-3.5" />
-              En tu cuenta (nube)
+              {t('migration.cloudLabel')}
             </div>
             {hasMeaningfulCloudData && cloudWorkspace ? (
               <>
@@ -129,7 +131,7 @@ export default function MigrationModal({
               </>
             ) : (
               <div className="text-[11px] text-lo-silver/80 pt-1">
-                Tu cuenta aún no tiene datos guardados en la nube.
+                {t('migration.cloudEmpty')}
               </div>
             )}
           </div>
@@ -154,7 +156,7 @@ export default function MigrationModal({
               ) : (
                 <GitMerge className="w-4 h-4" />
               )}
-              <span>Combinar ambos sin duplicar (Recomendado)</span>
+              <span>{t('migration.mergeBtn')}</span>
             </span>
           </button>
 
@@ -170,7 +172,7 @@ export default function MigrationModal({
               ) : (
                 <Cloud className="w-4 h-4 text-emerald-300" />
               )}
-              <span>Usar solo lo guardado en mi cuenta (descartar locales de este navegador)</span>
+              <span>{t('migration.keepCloudBtn')}</span>
             </button>
           )}
 
@@ -186,7 +188,7 @@ export default function MigrationModal({
               ) : (
                 <RefreshCw className="w-4 h-4" />
               )}
-              <span>Sobrescribir la nube con los datos de este navegador</span>
+              <span>{t('migration.replaceCloudBtn')}</span>
             </button>
           )}
         </div>

@@ -24,9 +24,10 @@ DraftMaster LoL es un simulador de draft y compañero estratégico para League o
 ---
 
 ## 🧪 Calidad y pruebas
-- `npm test`: integridad de datos, interacciones, motor de decisión (incluye fuzzing), hooks, Riot, auth/persistencia y funciones serverless.
+- `npm test`: integridad de datos, interacciones, motor de decisión (incluye fuzzing), hooks, Riot, auth/persistencia, seguridad HTTP (`test:security`), integridad/migraciones de DB (`test:db`), observabilidad (`test:observability`), i18n (`test:i18n`) y funciones serverless.
 - `npm run test:e2e` (requiere `npm run build` y el servidor en `PORT=3111 npm start`): recorrido completo en Chrome headless. `npm run test:monkey`: pruebas aleatorias de interacción.
 - Seguridad: las claves solo viven en el servidor (nunca con prefijo `VITE_`; hay pruebas que verifican que no aparezcan en el bundle). Dependencias auditadas (`npm audit` sin vulnerabilidades).
+- Observabilidad y PWA: `GET /api/health` verifica estado del servidor y DB; `POST /api/client-errors` registra errores de cliente con límite de tasa; la app funciona como PWA instalable con caché offline de assets estáticos (`NetworkOnly` para `/api/*`).
 
 ---
 
@@ -155,6 +156,9 @@ Match-V5 no informa el rango de cada jugador y una partida de un Master+ puede i
 - **Accesibilidad y diseño responsive**: hook `useAccessibleDialog` (atributos ARIA de diálogo, foco inicial, trampa de Tab, cierre con `Escape` y restauración de foco) aplicado a modales y cajón de navegación, ajustes de viewport móvil/tablet (`min-h-[100dvh]`) verificados con la suite E2E.
 - **Robustez de UI y errores de API**: `SectionErrorBoundary` reutilizable en paneles/modales lazy con recuperación en español («Reintentar») y reporte explícito con reintento en `useCloudSync` y capacidades (`/api/capabilities`).
 - **Tipado estricto y pruebas**: eliminados los `any` en el código de interfaz, hooks y servicios fuera del motor congelado (70 → 0 fuera de archivos congelados; reducidos en `scripts/`), más nuevas pruebas unitarias para `useDraftRelations`, `useCloudSync` y `SectionErrorBoundary` (`npm run test:hooks`).
+- **Seguridad del servidor y DB**: validación estricta de entrada y tamaño de payload, rate limiting en auth/Riot/Gemini/diagnóstico, cabeceras CSP/CORS configurables (`ALLOWED_CORS_ORIGINS`, `ALLOWED_FRAME_ANCESTORS`), redacción automática de secretos en logs, migración v3 con índices de consulta, mutex de transacciones en SQLite y pruebas dedicadas (`test:security`, `test:db`).
+- **PWA y observabilidad**: soporte offline e instalación mediante `vite-plugin-pwa` (Workbox precache + `NetworkOnly` en `/api/*` + banner de actualización), endpoint `GET /api/health`, reporte acotado `POST /api/client-errors`, logs JSON estructurados y modal de Diagnóstico.
+- **Internacionalización mínima (ES/EN)**: soporte bilingüe (`src/i18n/`, español por defecto y selector `ES | EN` en Menú y Ajustes) verificado con `test:i18n`.
 
 **Pendiente**
 - Acumular más muestra Master+ (workflow semanal con la clave real) y repetir el backtest sin fuga: con ~600 partidas de prueba no se detectan efectos chicos.

@@ -331,9 +331,11 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     if (now - lastPurgeAt < 60 * 60 * 1000) return;
     lastPurgeAt = now;
     try {
-      await db.execute('DELETE FROM sessions WHERE expires_at <= $1 OR revoked_at IS NOT NULL', [now]);
-      await db.execute('DELETE FROM verification_tokens WHERE expires_at <= $1 OR used_at IS NOT NULL', [now]);
-      await db.execute('DELETE FROM oauth_states WHERE expires_at <= $1', [now]);
+      await db.transaction(async (tx) => {
+        await tx.execute('DELETE FROM sessions WHERE expires_at <= $1 OR revoked_at IS NOT NULL', [now]);
+        await tx.execute('DELETE FROM verification_tokens WHERE expires_at <= $1 OR used_at IS NOT NULL', [now]);
+        await tx.execute('DELETE FROM oauth_states WHERE expires_at <= $1', [now]);
+      });
     } catch (err) {
       console.error('Auth purge failed (non fatal):', err instanceof Error ? err.message : err);
     }
@@ -758,7 +760,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
   }
 
   async function verifyEmailToken(token: unknown): Promise<{ verified: boolean }> {
-    if (typeof token !== 'string' || token.trim().length < 20) {
+    if (typeof token !== 'string' || token.trim().length < 20 || token.trim().length > 256) {
       throw new AuthError(400, 'INVALID_TOKEN', 'Token de verificación inválido.');
     }
     const tokenHash = sha256Hex(token.trim());
@@ -865,7 +867,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     token: unknown;
     newPassword: unknown;
   }): Promise<{ ok: true }> {
-    if (typeof input.token !== 'string' || input.token.trim().length < 20) {
+    if (typeof input.token !== 'string' || input.token.trim().length < 20 || input.token.trim().length > 256) {
       throw new AuthError(400, 'INVALID_TOKEN', 'Token de recuperación inválido.');
     }
     const newPassword = validatePasswordInput(input.newPassword);
@@ -1123,22 +1125,34 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
 
     const stateHash = sha256Hex(params.state);
     const now = nowFn();
-    const stateRow = await db.queryOne<{
-      state_hash: string;
-      provider: string;
-      intent: string;
-      user_id: string | null;
-      code_verifier: string;
-      nonce: string;
-      return_to: string;
-      expires_at: number;
-    }>('SELECT * FROM oauth_states WHERE state_hash = $1 AND provider = $2', [stateHash, 'google']);
+    const stateRow = await db.transaction(async (tx) => {
+      const row = await tx.queryOne<{
+        state_hash: string;
+        provider: string;
+        intent: string;
+        user_id: string | null;
+        code_verifier: string;
+        nonce: string;
+        return_to: string;
+        expires_at: number;
+      }>('SELECT * FROM oauth_states WHERE state_hash = $1 AND provider = $2', [stateHash, 'google']);
 
-    if (!stateRow || Number(stateRow.expires_at) <= now) {
+      if (!row || Number(row.expires_at) <= now) {
+        return null;
+      }
+      const del = await tx.execute(
+        'DELETE FROM oauth_states WHERE state_hash = $1 AND provider = $2',
+        [stateHash, 'google']
+      );
+      if (del.rowCount !== 1) {
+        return null;
+      }
+      return row;
+    });
+
+    if (!stateRow) {
       throw new AuthError(400, 'OAUTH_STATE_INVALID', 'La sesión OAuth de Google expiró o es inválida.');
     }
-
-    await db.execute('DELETE FROM oauth_states WHERE state_hash = $1', [stateHash]);
 
     const redirectUri = `${params.baseUrl.replace(/\/+$/, '')}/api/auth/google/callback`;
     const tokenRes = await fetchImpl('https://oauth2.googleapis.com/token', {
@@ -1370,18 +1384,31 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
 
     const stateHash = sha256Hex(params.state);
     const now = nowFn();
-    const stateRow = await db.queryOne<{
-      state_hash: string;
-      intent: string;
-      user_id: string | null;
-      return_to: string;
-      expires_at: number;
-    }>('SELECT * FROM oauth_states WHERE state_hash = $1 AND provider = $2', [stateHash, 'riot_rso']);
+    const stateRow = await db.transaction(async (tx) => {
+      const row = await tx.queryOne<{
+        state_hash: string;
+        intent: string;
+        user_id: string | null;
+        return_to: string;
+        expires_at: number;
+      }>('SELECT * FROM oauth_states WHERE state_hash = $1 AND provider = $2', [stateHash, 'riot_rso']);
 
-    if (!stateRow || Number(stateRow.expires_at) <= now || !stateRow.user_id) {
+      if (!row || Number(row.expires_at) <= now || !row.user_id) {
+        return null;
+      }
+      const del = await tx.execute(
+        'DELETE FROM oauth_states WHERE state_hash = $1 AND provider = $2',
+        [stateHash, 'riot_rso']
+      );
+      if (del.rowCount !== 1) {
+        return null;
+      }
+      return row;
+    });
+
+    if (!stateRow || !stateRow.user_id) {
       throw new AuthError(400, 'OAUTH_STATE_INVALID', 'El flujo Riot RSO expiró o es inválido.');
     }
-    await db.execute('DELETE FROM oauth_states WHERE state_hash = $1', [stateHash]);
 
     const redirectUri = cfg.redirectUri || `${params.baseUrl.replace(/\/+$/, '')}/api/auth/riot/callback`;
     const basicAuth = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString('base64');

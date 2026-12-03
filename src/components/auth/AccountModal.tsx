@@ -50,6 +50,7 @@ import type {
 } from '../../teamPrep/types';
 import type { Role } from '../../types';
 import { regionLabel } from '../../teamPrep/riotRegions';
+import { useTranslation } from '../../i18n';
 
 export type AccountModalInitialTab = 'LOGIN' | 'REGISTER' | 'FORGOT' | 'RESET' | 'PROFILE' | 'SECURITY';
 
@@ -80,6 +81,7 @@ export default function AccountModal({
   onUserUpdated,
   onLoggedOut,
 }: AccountModalProps) {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<AccountModalInitialTab>(
     user ? 'PROFILE' : initialResetToken ? 'RESET' : initialTab
   );
@@ -393,7 +395,7 @@ export default function AccountModal({
       className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Cuenta Draftmaster"
+      aria-label={t('account.titleProfile')}
       data-testid="account-modal"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
@@ -406,21 +408,17 @@ export default function AccountModal({
             <User className="w-4 h-4 text-lo-gold" />
             <div>
               <h2 className="text-sm font-bold text-lo-beige tracking-wide">
-                {user ? `Cuenta · @${user.username}` : 'Cuenta Draftmaster y Sincronización'}
+                {user ? `${t('nav.account')} · @${user.username}` : t('account.titleLogin')}
               </h2>
               <p className="text-[11px] font-mono text-lo-silver">
-                {capabilities.databaseMode === 'POSTGRESQL'
-                  ? 'Base de datos en la nube (PostgreSQL)'
-                  : capabilities.databaseMode === 'LOCAL_SQLITE'
-                    ? 'Base de datos local del servidor (SQLite)'
-                    : 'Base de datos en la nube sin configurar (falta DATABASE_URL)'}
+                {dbReady ? t('account.subtitleDbReady') : t('account.subtitleDbMissing')}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar modal de cuenta"
+            aria-label={t('account.closeAria')}
             className="p-1.5 rounded-lg border border-white/10 text-lo-silver hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -458,10 +456,10 @@ export default function AccountModal({
               <div className="flex flex-wrap gap-1.5 border-b border-white/10 pb-3">
                 {(
                   [
-                    { id: 'LOGIN', label: 'Iniciar sesión' },
-                    { id: 'REGISTER', label: 'Crear cuenta' },
-                    { id: 'FORGOT', label: 'Recuperar clave' },
-                    { id: 'RESET', label: 'Usar token' },
+                    { id: 'LOGIN', label: t('account.tabLogin') },
+                    { id: 'REGISTER', label: t('account.tabRegister') },
+                    { id: 'FORGOT', label: t('account.tabForgot') },
+                    { id: 'RESET', label: t('account.tabReset') },
                   ] as { id: AccountModalInitialTab; label: string }[]
                 ).map((item) => (
                   <button

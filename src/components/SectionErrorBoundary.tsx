@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { reportClientError } from '../services/clientErrorReporter';
 
 export interface SectionErrorBoundaryProps {
   sectionName: string;
@@ -57,6 +58,11 @@ export class SectionErrorBoundary extends TypedComponentBase {
 
   componentDidCatch(error: unknown, info: React.ErrorInfo): void {
     console.error(`[SectionErrorBoundary:${this.props.sectionName}]`, error, info?.componentStack);
+    const message =
+      error instanceof Error && error.message
+        ? `[${this.props.sectionName}] ${error.message}`
+        : `[${this.props.sectionName}] Render error`;
+    reportClientError({ type: 'boundary', message });
   }
 
   componentDidUpdate(prevProps: SectionErrorBoundaryProps): void {

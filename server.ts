@@ -12,13 +12,20 @@ import rateLimit from "express-rate-limit";
 import { dispatchAuthRequest } from "./server/auth/http";
 import { getDatabaseConfigurationState } from "./server/db/client";
 import { dispatchGeminiRequest } from "./server/geminiHttp";
+import { applySecurityHeaders, handleApiCors, redactSensitiveText } from "./server/httpSecurity";
 import { dispatchLolRequest } from "./server/lolHttp";
 import {
   getCapabilitiesPayload,
   dispatchRiotApiRequest,
   getSharedRiotService,
+  sendJson,
 } from "./server/riotHttp";
 import { dispatchWorkspaceRequest } from "./server/workspace/http";
+import {
+  dispatchClientErrorRequest,
+  dispatchHealthRequest,
+  logStructured,
+} from "./server/observability";
 
 dotenv.config();
 
@@ -29,8 +36,38 @@ async function startServer() {
 
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
+  // Cabeceras de seguridad globales + CORS restrictivo en /api/*
+  app.use((req, res, next) => {
+    const isApi = req.path.startsWith("/api/");
+    applySecurityHeaders(res, {
+      isApi,
+      isHtml: !isApi && (!req.path.includes(".") || req.path.endsWith(".html")),
+      preserveCacheControl: req.path.startsWith("/api/lol/") || !isApi,
+    });
+    if (isApi && handleApiCors(req, res)) {
+      return;
+    }
+    if (isApi && req.path !== "/api/health") {
+      const startedAt = Date.now();
+      res.on("finish", () => {
+        if (res.statusCode >= 500 || (process.env.DM_LOG_ALL_API === "1" && res.statusCode >= 200)) {
+          logStructured({
+            level: res.statusCode >= 500 ? "error" : "info",
+            event: "api_request",
+            method: req.method,
+            route: req.path,
+            status: res.statusCode,
+            durationMs: Date.now() - startedAt,
+          });
+        }
+      });
+    }
+    next();
+  });
+
   // Workspace payloads with match logs can reach 2MB; keep 500kb cap on other routes
   app.use(["/api/workspace", "/api/user"], express.json({ limit: "4mb" }));
+  app.use("/api/auth", express.json({ limit: "64kb" }));
   app.use(express.json({ limit: "500kb" }));
 
   // Rate limiters for AI endpoints
@@ -75,8 +112,18 @@ async function startServer() {
 
   // Server integration capabilities (never leaks secrets)
   app.get("/api/capabilities", (_req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    res.json(getCapabilitiesPayload(riotService));
+    sendJson(res, 200, getCapabilitiesPayload(riotService));
+  });
+  app.all("/api/capabilities", (_req, res) => {
+    res.setHeader("Allow", "GET, HEAD");
+    sendJson(res, 405, { code: "METHOD_NOT_ALLOWED", error: "Método no permitido. Usá GET." });
+  });
+
+  app.all("/api/health", (req, res) => {
+    void dispatchHealthRequest(req, res);
+  });
+  app.all("/api/client-errors", (req, res) => {
+    void dispatchClientErrorRequest(req, res);
   });
 
   // Auth, accounts, OAuth/RSO & user-scoped workspace persistence (shared HTTP layer with Vercel)
@@ -116,11 +163,52 @@ async function startServer() {
     const distPath = (process as any).pkg 
       ? path.join(__dirname, "dist") 
       : path.join(process.cwd(), "dist");
-    app.use(express.static(distPath, { dotfiles: "ignore" }));
+    app.use(express.static(distPath, {
+      dotfiles: "ignore",
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith(`${path.sep}sw.js`) || filePath.endsWith("/sw.js")) {
+          res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        }
+      },
+    }));
     app.get("*", (req, res) => {
+      if (req.path.startsWith("/api/")) {
+        sendJson(res, 404, { code: "API_ROUTE_NOT_FOUND", error: "Ruta de API no encontrada." });
+        return;
+      }
+      applySecurityHeaders(res, { isHtml: true, preserveCacheControl: true });
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
+
+  // Manejador global de errores: nunca expone stack traces ni secretos al cliente
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err?.type === "entity.too.large" || err?.status === 413) {
+      sendJson(res, 413, {
+        code: "PAYLOAD_TOO_LARGE",
+        error: "El cuerpo de la solicitud excede el límite permitido.",
+      });
+      return;
+    }
+    if (err instanceof SyntaxError && (err as { status?: number }).status === 400) {
+      sendJson(res, 400, {
+        code: "INVALID_JSON",
+        error: "JSON inválido en el cuerpo de la solicitud.",
+      });
+      return;
+    }
+    const safeMsg = redactSensitiveText(err instanceof Error ? err.message : "unknown");
+    logStructured({
+      level: "error",
+      event: "unhandled_express_error",
+      message: safeMsg,
+      status: 500,
+    });
+    sendJson(res, 500, {
+      code: "INTERNAL_SERVER_ERROR",
+      error: "Error interno del servidor.",
+    });
+  });
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);

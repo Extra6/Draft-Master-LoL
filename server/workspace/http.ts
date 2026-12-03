@@ -10,8 +10,10 @@ import type { ServerResponse } from 'node:http';
 import { verifyCsrfAndOrigin } from '../auth/cookies';
 import { resolveAuthenticatedSession } from '../auth/http';
 import type { AuthServiceInstance } from '../auth/service';
+import { handleApiCors, redactSensitiveText } from '../httpSecurity';
 import { getSharedDatabase, SqlDatabase } from '../db/client';
 import { HttpLikeRequest, readJsonBody, sendJson } from '../riotHttp';
+import { RiotApiError, validatePuuidInput } from '../riotService';
 import { RIOT_REGIONS } from '../teamPrepHelpers';
 import type { RiotRegion } from '../../src/teamPrep/types';
 import { createWorkspaceService, WorkspaceError, WorkspaceServiceInstance } from './service';
@@ -39,12 +41,16 @@ function sendWorkspaceError(res: ServerResponse, err: unknown): void {
     });
     return;
   }
+  if (err instanceof RiotApiError && (err.status === 400 || err.status === 413)) {
+    sendJson(res, err.status, { code: err.code, error: err.message });
+    return;
+  }
   const anyErr = err as { status?: number; code?: string; message?: string };
-  if (anyErr && typeof anyErr.status === 'number' && typeof anyErr.code === 'string') {
+  if (anyErr && typeof anyErr.status === 'number' && typeof anyErr.code === 'string' && anyErr.status >= 400 && anyErr.status < 500) {
     sendJson(res, anyErr.status, { code: anyErr.code, error: anyErr.message || 'Error de workspace.' });
     return;
   }
-  console.error('Unexpected workspace route error:', err instanceof Error ? err.message : 'unknown');
+  console.error('Unexpected workspace route error:', redactSensitiveText(err instanceof Error ? err.message : 'unknown'));
   sendJson(res, 500, {
     code: 'WORKSPACE_INTERNAL_ERROR',
     error: 'Error interno al guardar o leer tus datos en el servidor.',
@@ -75,6 +81,7 @@ export async function dispatchWorkspaceRequest(
     workspaceService?: WorkspaceServiceInstance | null;
   }
 ): Promise<void> {
+  if (handleApiCors(req, res)) return;
   const method = (req.method || 'GET').toUpperCase();
 
   try {
@@ -158,15 +165,11 @@ export async function dispatchWorkspaceRequest(
         sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' });
         return;
       }
-      const body = await readJsonBody(req);
-      const puuid = typeof body.puuid === 'string' ? body.puuid.trim() : '';
+      const body = await readJsonBody(req, 64 * 1024);
+      const puuid = validatePuuidInput(body.puuid);
       const region = (
         RIOT_REGIONS.includes(body.region as RiotRegion) ? body.region : 'LA1'
       ) as RiotRegion;
-      if (!puuid) {
-        sendJson(res, 400, { code: 'INVALID_PUUID', error: 'Falta PUUID.' });
-        return;
-      }
       const status = await workspaceService.checkRiotOwnershipStatus(sessionCtx.user.id, {
         puuid,
         region,

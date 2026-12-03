@@ -6,6 +6,7 @@
  * Expone capacidades del entorno sin filtrar secretos.
  */
 
+import { handleApiCors } from '../httpSecurity';
 import {
   getCapabilitiesPayload,
   getSharedRiotService,
@@ -15,6 +16,7 @@ import {
 import type { ServerResponse } from 'node:http';
 
 export default function handler(req: HttpLikeRequest, res: ServerResponse): void {
+  if (handleApiCors(req, res)) return;
   const method = (req.method || 'GET').toUpperCase();
   if (method !== 'GET' && method !== 'HEAD') {
     res.setHeader('Allow', 'GET, HEAD');

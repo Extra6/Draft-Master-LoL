@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { esMessages, type TranslationKey } from '../src/i18n/es';
+import { enMessages } from '../src/i18n/en';
+import {
+  DEFAULT_LOCALE,
+  LOCALE_STORAGE_KEY,
+  normalizeLocale,
+  readStoredLocale,
+  translate,
+  writeStoredLocale,
+} from '../src/i18n/index';
+
+function extractPlaceholders(text: string): string[] {
+  const matches = [...text.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]);
+  return [...new Set(matches)].sort();
+}
+
+function run(): void {
+  const esKeys = Object.keys(esMessages).sort();
+  const enKeys = Object.keys(enMessages).sort();
+
+  assert.ok(esKeys.length > 50, 'Expected substantial translation dictionary');
+  assert.deepEqual(enKeys, esKeys, 'esMessages and enMessages must contain the exact same keys');
+
+  for (const key of esKeys as TranslationKey[]) {
+    const esVal = esMessages[key];
+    const enVal = enMessages[key];
+    assert.equal(typeof esVal, 'string', `es value for ${key} must be string`);
+    assert.equal(typeof enVal, 'string', `en value for ${key} must be string`);
+    assert.ok(esVal.trim().length > 0, `es value for ${key} must be non-empty`);
+    assert.ok(enVal.trim().length > 0, `en value for ${key} must be non-empty`);
+    assert.deepEqual(
+      extractPlaceholders(enVal),
+      extractPlaceholders(esVal),
+      `Placeholder mismatch for key ${key}`
+    );
+  }
+
+  assert.equal(DEFAULT_LOCALE, 'es');
+  assert.equal(normalizeLocale('es'), 'es');
+  assert.equal(normalizeLocale('en'), 'en');
+  assert.equal(normalizeLocale('fr'), 'es');
+  assert.equal(normalizeLocale(null), 'es');
+  assert.equal(normalizeLocale(undefined), 'es');
+
+  assert.equal(translate('es', 'nav.patchLabel', { patch: '26.23' }), 'Sandbox · Parche 26.23');
+  assert.equal(translate('en', 'nav.patchLabel', { patch: '26.23' }), 'Sandbox · Patch 26.23');
+  assert.equal(
+    translate('en', 'preview.roleSwapNotice', {
+      champ: 'Ahri',
+      role: 'MID',
+      displaced: 'TOP',
+    }),
+    'On lock-in, Ahri will take MID and the current ally will rotate to TOP.'
+  );
+  // Missing placeholder preserves marker cleanly without throwing
+  assert.equal(translate('es', 'nav.patchLabel', {}), 'Sandbox · Parche {patch}');
+
+  // Persistence round-trip with mocked window.localStorage
+  const store = new Map<string, string>();
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    },
+  };
+  try {
+    assert.equal(readStoredLocale(), 'es');
+    writeStoredLocale('en');
+    assert.equal(store.get(LOCALE_STORAGE_KEY), 'en');
+    assert.equal(readStoredLocale(), 'en');
+    writeStoredLocale('es');
+    assert.equal(readStoredLocale(), 'es');
+  } finally {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  }
+
+  console.log(`i18n checks passed (${esKeys.length} keys verified in ES & EN).`);
+}
+
+run();

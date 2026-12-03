@@ -125,7 +125,12 @@ export async function createPostgresDatabase(connectionString: string): Promise<
   });
 
   const root = execOn(pool);
-  await runMigrations(root, 'postgres');
+  try {
+    await runMigrations(root, 'postgres');
+  } catch (err) {
+    await pool.end().catch(() => {});
+    throw err;
+  }
 
   return {
     mode: 'POSTGRESQL',
@@ -191,10 +196,18 @@ export async function createSqliteDatabase(filePath: string): Promise<SqlDatabas
 
   await runMigrations(executor, 'sqlite');
 
+  let sqliteTxTail: Promise<void> = Promise.resolve();
+
   return {
     mode: 'LOCAL_SQLITE',
     ...executor,
     async transaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
+      const prev = sqliteTxTail;
+      let release!: () => void;
+      sqliteTxTail = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await prev;
       rawDb.exec('BEGIN IMMEDIATE');
       try {
         const res = await fn(executor);
@@ -207,9 +220,12 @@ export async function createSqliteDatabase(filePath: string): Promise<SqlDatabas
           // noop
         }
         throw err;
+      } finally {
+        release();
       }
     },
     async close(): Promise<void> {
+      await sqliteTxTail.catch(() => {});
       rawDb.close();
     },
   };

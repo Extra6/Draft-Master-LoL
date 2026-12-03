@@ -9,6 +9,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { IntegrationCapabilities } from '../src/teamPrep/types';
+import { applySecurityHeaders, handleApiCors } from './httpSecurity';
 import { isEmailDeliveryConfigured } from './auth/email';
 import { getDatabaseConfigurationState } from './db/client';
 import { createRiotService, RiotApiError } from './riotService';
@@ -64,13 +65,23 @@ export function getCapabilitiesPayload(
   };
 }
 
-export function setSecurityHeaders(res: ServerResponse): void {
-  res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
+export function setSecurityHeaders(
+  res: ServerResponse,
+  options: { preserveCacheControl?: boolean } = {}
+): void {
+  applySecurityHeaders(res, {
+    isApi: true,
+    preserveCacheControl: options.preserveCacheControl,
+  });
 }
 
-export function sendJson(res: ServerResponse, status: number, payload: unknown): void {
-  setSecurityHeaders(res);
+export function sendJson(
+  res: ServerResponse,
+  status: number,
+  payload: unknown,
+  options: { preserveCacheControl?: boolean } = {}
+): void {
+  setSecurityHeaders(res, options);
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.end(JSON.stringify(payload));
@@ -180,6 +191,10 @@ export async function readJsonBody(
       }
     }
     if (typeof req.body === 'object' && !Array.isArray(req.body)) {
+      const serializedBytes = Buffer.byteLength(JSON.stringify(req.body), 'utf8');
+      if (serializedBytes > maxBytes) {
+        throw new RiotApiError(413, 'PAYLOAD_TOO_LARGE', 'El cuerpo de la solicitud excede el límite permitido.');
+      }
       return req.body as Record<string, unknown>;
     }
     throw new RiotApiError(400, 'RIOT_INVALID_JSON', 'El cuerpo JSON debe ser un objeto válido.');
@@ -201,7 +216,7 @@ export async function readJsonBody(
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += buf.length;
       if (total > maxBytes) {
-        req.destroy?.();
+        req.pause?.();
         fail(new RiotApiError(413, 'PAYLOAD_TOO_LARGE', 'El cuerpo de la solicitud excede el límite permitido.'));
         return;
       }
@@ -282,6 +297,7 @@ export async function dispatchRiotApiRequest(
   res: ServerResponse,
   riotService: RiotServiceInstance = getSharedRiotService()
 ): Promise<void> {
+  if (handleApiCors(req, res)) return;
   const method = (req.method || 'GET').toUpperCase();
 
   try {
@@ -400,11 +416,27 @@ export async function dispatchRiotApiRequest(
       const [, region, puuid] = segments;
       const countStr = readQueryString(req, searchParams, 'count');
       const queueStr = readQueryString(req, searchParams, 'queue');
-      const countRaw = countStr !== undefined ? Number(countStr) : undefined;
-      const queueRaw = queueStr !== undefined ? Number(queueStr) : undefined;
+      let parsedCount: number | undefined;
+      if (countStr !== undefined && countStr.trim() !== '') {
+        const n = Number(countStr);
+        if (!Number.isInteger(n) || n < 1 || n > 100) {
+          sendJson(res, 400, { code: 'RIOT_INVALID_INPUT', error: 'El parámetro count debe ser un entero entre 1 y 100.' });
+          return;
+        }
+        parsedCount = n;
+      }
+      let parsedQueue: number | undefined;
+      if (queueStr !== undefined && queueStr.trim() !== '') {
+        const q = Number(queueStr);
+        if (!Number.isInteger(q) || q <= 0 || q > 99999) {
+          sendJson(res, 400, { code: 'RIOT_INVALID_INPUT', error: 'El parámetro queue debe ser un entero positivo.' });
+          return;
+        }
+        parsedQueue = q;
+      }
       const matchIds = await riotService.getMatchIdsByPuuid(puuid, region, {
-        count: Number.isFinite(countRaw) ? countRaw : undefined,
-        queue: Number.isFinite(queueRaw) ? queueRaw : undefined,
+        count: parsedCount,
+        queue: parsedQueue,
       });
       sendJson(res, 200, { matchIds });
       return;

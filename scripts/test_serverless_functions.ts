@@ -43,14 +43,14 @@ function applyRewrite(urlStr: string): { fn: string | null; url: string } {
     u.searchParams.forEach((v, k) => d.searchParams.append(k, v));
     return { fn: d.pathname.replace(/^\/api\//, ''), url: d.pathname + d.search };
   }
-  const direct = u.pathname.match(/^\/api\/([a-z]+)$/);
+  const direct = u.pathname.match(/^\/api\/([a-z-]+)$/);
   return { fn: direct ? direct[1] : null, url: urlStr };
 }
 
 async function main() {
   type ServerlessReq = http.IncomingMessage & { query?: Record<string, string>; body?: unknown };
   const handlers: Record<string, (req: ServerlessReq, res: http.ServerResponse) => unknown> = {};
-  for (const n of ['capabilities', 'riot', 'gemini', 'lol', 'auth', 'workspace']) {
+  for (const n of ['capabilities', 'health', 'client-errors', 'riot', 'gemini', 'lol', 'auth', 'workspace']) {
     assert(existsSync(`api/${n}.js`), `Existe el bundle api/${n}.js`);
     handlers[n] = (await import(pathToFileURL(join(process.cwd(), `api/${n}.js`)).href)).default;
     assert(typeof handlers[n] === 'function', `api/${n}.js exporta un handler por defecto`);
@@ -103,6 +103,15 @@ async function main() {
   assert(r.status === 200 && r.json?.riotApiConfigured === true && !r.text.includes(SECRET_RIOT), '/api/capabilities informa configuración sin exponer la clave');
   assert(r.headers.get('cache-control') === 'no-store', '/api/capabilities no se cachea');
   assert((await call('POST', '/api/capabilities', {})).status === 405, '/api/capabilities rechaza POST (405)');
+
+  // health & client-errors
+  r = await call('GET', '/api/health');
+  assert(r.status === 200 && r.json?.ok === true && r.json?.database !== undefined, '/api/health devuelve estado operativo');
+  assert((await call('POST', '/api/health', {})).status === 405, '/api/health rechaza POST (405)');
+  r = await call('POST', '/api/client-errors', { type: 'error', message: 'Test UI error', route: '/' });
+  assert(r.status === 202 && r.json?.accepted === true, 'POST /api/client-errors acepta reporte válido (202)');
+  r = await call('POST', '/api/client-errors', { type: 'invalid', message: 'oops' });
+  assert(r.status === 400 && r.json?.code === 'INVALID_CLIENT_ERROR_TYPE', 'POST /api/client-errors valida tipo');
 
   // auth & workspace (rutas reescritas)
   r = await call('POST', '/api/auth/me', {});
@@ -165,11 +174,16 @@ async function main() {
   walk('src');
   const prefixes = new Set<string>();
   for (const f of files) {
-    for (const m of readFileSync(f, 'utf8').matchAll(/['"`](\/api\/[a-zA-Z]+)/g)) prefixes.add(m[1]);
+    for (const m of readFileSync(f, 'utf8').matchAll(/['"`](\/api\/[a-zA-Z-]+)/g)) prefixes.add(m[1]);
   }
   const routable = (prefix: string) => {
-    const probe = prefix === '/api/capabilities' ? prefix : `${prefix}/x`;
-    return applyRewrite(probe).fn !== null && existsSync(`api/${applyRewrite(probe).fn!.split('?')[0]}.js`);
+    const isDirect =
+      prefix === '/api/capabilities' ||
+      prefix === '/api/health' ||
+      prefix === '/api/client-errors';
+    const probe = isDirect ? prefix : `${prefix}/x`;
+    const rw = applyRewrite(probe);
+    return rw.fn !== null && existsSync(`api/${rw.fn.split('?')[0]}.js`);
   };
   const missing = [...prefixes].filter((p) => !routable(p));
   assert(prefixes.size >= 4 && missing.length === 0, `Todo endpoint usado por el frontend (${[...prefixes].join(', ')}) está enrutado a una función de Vercel${missing.length ? ' — faltan: ' + missing.join(', ') : ''}`);

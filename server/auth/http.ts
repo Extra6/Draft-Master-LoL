@@ -8,6 +8,7 @@
 
 import type { ServerResponse } from 'node:http';
 import { getSharedDatabase, SqlDatabase } from '../db/client';
+import { applySecurityHeaders, handleApiCors, redactSensitiveText } from '../httpSecurity';
 import {
   createSlidingWindowRateLimiter,
   getClientIp,
@@ -15,6 +16,7 @@ import {
   readJsonBody,
   sendJson,
 } from '../riotHttp';
+import { RiotApiError } from '../riotService';
 import { RIOT_REGIONS } from '../teamPrepHelpers';
 import type { RiotRegion } from '../../src/teamPrep/types';
 import {
@@ -26,6 +28,8 @@ import {
   verifyCsrfAndOrigin,
 } from './cookies';
 import { AuthError, AuthServiceInstance, createAuthService } from './service';
+
+const MAX_AUTH_BODY_BYTES = 64 * 1024;
 
 const authStrictLimiter = createSlidingWindowRateLimiter({
   windowMs: 5 * 60 * 1000,
@@ -59,12 +63,16 @@ export function sendAuthError(res: ServerResponse, err: unknown): void {
     sendJson(res, err.status, { code: err.code, error: err.message });
     return;
   }
+  if (err instanceof RiotApiError && (err.status === 400 || err.status === 413)) {
+    sendJson(res, err.status, { code: err.code, error: err.message });
+    return;
+  }
   const anyErr = err as { status?: number; code?: string; message?: string };
-  if (anyErr && typeof anyErr.status === 'number' && typeof anyErr.code === 'string') {
+  if (anyErr && typeof anyErr.status === 'number' && typeof anyErr.code === 'string' && anyErr.status >= 400 && anyErr.status < 500) {
     sendJson(res, anyErr.status, { code: anyErr.code, error: anyErr.message || 'Error de solicitud.' });
     return;
   }
-  console.error('Unexpected auth route error:', err instanceof Error ? err.message : 'unknown');
+  console.error('Unexpected auth route error:', redactSensitiveText(err instanceof Error ? err.message : 'unknown'));
   sendJson(res, 500, {
     code: 'AUTH_INTERNAL_ERROR',
     error: 'Error interno del servidor de autenticación.',
@@ -73,7 +81,7 @@ export function sendAuthError(res: ServerResponse, err: unknown): void {
 
 function redirectResponse(res: ServerResponse, location: string): void {
   res.statusCode = 302;
-  res.setHeader('Cache-Control', 'no-store');
+  applySecurityHeaders(res, { isApi: true });
   res.setHeader('Location', location);
   res.end();
 }
@@ -93,9 +101,17 @@ function sendOAuthPopupHtml(
     ? 'Autenticación completada. Podés cerrar esta ventana.'
     : 'No se pudo completar la autenticación. Podés cerrar esta ventana y revisar el mensaje en Draftmaster.';
   res.statusCode = payload.ok ? 200 : 400;
-  res.setHeader('Cache-Control', 'no-store');
+  applySecurityHeaders(res, { isHtml: true, isApi: true });
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.end(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Draftmaster Auth</title></head><body style="background:#07111d;color:#f0e6d2;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center"><div><p>${statusText}</p><script>(function(){var p=${jsonSafe};try{if(window.opener){window.opener.postMessage(p,window.location.origin);window.close();return;}}catch(e){}window.location.replace('/');})();</script></div></body></html>`);
+}
+
+function decodeAuthSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new AuthError(400, 'AUTH_INVALID_PATH', 'Parámetro de ruta mal codificado.');
+  }
 }
 
 function resolveAuthSubpath(req: HttpLikeRequest): {
@@ -115,7 +131,7 @@ function resolveAuthSubpath(req: HttpLikeRequest): {
   const segments = subPath
     .split('/')
     .filter(Boolean)
-    .map((s) => decodeURIComponent(s));
+    .map(decodeAuthSegment);
   return { segments, searchParams: url.searchParams };
 }
 
@@ -135,6 +151,7 @@ export async function dispatchAuthRequest(
   res: ServerResponse,
   injectedAuthService?: AuthServiceInstance | null
 ): Promise<void> {
+  if (handleApiCors(req, res)) return;
   const method = (req.method || 'GET').toUpperCase();
   const ip = getClientIp(req);
 
@@ -155,12 +172,16 @@ export async function dispatchAuthRequest(
     const baseUrl = resolveRequestBaseUrl(req);
     const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
 
-    // Rate limiting estricto en endpoints sensibles de credenciales
+    // Rate limiting estricto en endpoints sensibles de credenciales y verificación
     const isSensitive =
       routeKey === 'login' ||
       routeKey === 'register' ||
       routeKey === 'forgot-password' ||
-      routeKey === 'reset-password';
+      routeKey === 'reset-password' ||
+      routeKey === 'verify-email' ||
+      routeKey === 'resend-verification' ||
+      routeKey === 'password' ||
+      routeKey === 'account';
 
     const limiter = isSensitive ? authStrictLimiter : authGeneralLimiter;
     const verdict = limiter.check(ip);
@@ -208,7 +229,7 @@ export async function dispatchAuthRequest(
         sendJson(res, 403, { code: csrf.code, error: csrf.error });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
       const created = await authService.register({
         username: body.username,
         email: body.email,
@@ -507,6 +528,10 @@ export async function dispatchAuthRequest(
       const oauthError = searchParams.get('error');
       const code = searchParams.get('code') || '';
       const state = searchParams.get('state') || '';
+      if (code.length > 2048 || state.length > 512) {
+        redirectResponse(res, '/?authError=invalid_oauth_params');
+        return;
+      }
       const isPopup = await authService.peekOAuthPopupMode(state, 'google');
       if (oauthError) {
         if (isPopup) {
@@ -613,6 +638,10 @@ export async function dispatchAuthRequest(
       const rsoError = searchParams.get('error');
       const code = searchParams.get('code') || '';
       const state = searchParams.get('state') || '';
+      if (code.length > 2048 || state.length > 512) {
+        redirectResponse(res, '/?rsoError=invalid_rso_params');
+        return;
+      }
       const isPopup = await authService.peekOAuthPopupMode(state, 'riot_rso');
       if (rsoError) {
         if (isPopup) {
