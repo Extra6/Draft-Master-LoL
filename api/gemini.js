@@ -28061,30 +28061,7 @@ function getContextualLaneProfile(id, role, phase = "EARLY") {
   return out;
 }
 
-// src/utils/laneValueEngine.ts
-var activePhase = "EARLY";
-var MID_PHASE_WEIGHT = 0.3;
-var verdictOf = (v) => v >= 62 ? "FAVORABLE" : v >= 54 ? "SLIGHTLY_FAVORABLE" : v <= 38 ? "UNFAVORABLE" : v <= 46 ? "SLIGHTLY_UNFAVORABLE" : "NEUTRAL";
-function blendPhases(run) {
-  const prev = activePhase;
-  try {
-    activePhase = "EARLY";
-    const early = run();
-    activePhase = "MID";
-    const mid = run();
-    if (Math.abs(mid.laneValue - early.laneValue) < 0.5) return early;
-    const blended = Math.round(((1 - MID_PHASE_WEIGHT) * early.laneValue + MID_PHASE_WEIGHT * mid.laneValue) * 100) / 100;
-    const dir = mid.laneValue > early.laneValue ? "mejora" : "empeora";
-    return {
-      ...early,
-      laneValue: blended,
-      laneVerdict: verdictOf(blended),
-      keyFactors: [...early.keyFactors, `Fase media: la l\xEDnea ${dir} tras \xEDtems core (${early.laneValue.toFixed(1)} \u2192 ${mid.laneValue.toFixed(1)})`]
-    };
-  } finally {
-    activePhase = prev;
-  }
-}
+// src/utils/laneDirectionalShifts.ts
 function ratingToLevel2(rating) {
   switch (rating) {
     case "VERY_HIGH":
@@ -28409,6 +28386,31 @@ function getDirectionalViabilityShift(aProf, aCap, bProf, bCap, isSoloLane = tru
     adv = (adv ? adv + " " : "") + `${aProf.championId} can freeze waves at will, completely starving ${bProf.championId} of gold and minion experience.`;
   }
   return { shift, advantage: adv, disadvantage: disadv };
+}
+
+// src/utils/laneValueEngine.ts
+var activePhase = "EARLY";
+var MID_PHASE_WEIGHT = 0.3;
+var verdictOf = (v) => v >= 62 ? "FAVORABLE" : v >= 54 ? "SLIGHTLY_FAVORABLE" : v <= 38 ? "UNFAVORABLE" : v <= 46 ? "SLIGHTLY_UNFAVORABLE" : "NEUTRAL";
+function blendPhases(run) {
+  const prev = activePhase;
+  try {
+    activePhase = "EARLY";
+    const early = run();
+    activePhase = "MID";
+    const mid = run();
+    if (Math.abs(mid.laneValue - early.laneValue) < 0.5) return early;
+    const blended = Math.round(((1 - MID_PHASE_WEIGHT) * early.laneValue + MID_PHASE_WEIGHT * mid.laneValue) * 100) / 100;
+    const dir = mid.laneValue > early.laneValue ? "mejora" : "empeora";
+    return {
+      ...early,
+      laneValue: blended,
+      laneVerdict: verdictOf(blended),
+      keyFactors: [...early.keyFactors, `Fase media: la l\xEDnea ${dir} tras \xEDtems core (${early.laneValue.toFixed(1)} \u2192 ${mid.laneValue.toFixed(1)})`]
+    };
+  } finally {
+    activePhase = prev;
+  }
 }
 function evaluateRangeAndSpacing(allyProfile, allyCap, oppProfile, oppCap) {
   const fwd = getDirectionalRangeShift(allyProfile, allyCap, oppProfile, oppCap);
