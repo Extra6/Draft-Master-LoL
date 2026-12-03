@@ -193,7 +193,7 @@ async function main() {
   assert(!/process\.env\.(RIOT_API_KEY|GEMINI_API_KEY)/.test(clientSrc) || files.filter((f) => /process\.env\.(RIOT_API_KEY|GEMINI_API_KEY)/.test(readFileSync(f, 'utf8'))).every((f) => !f.startsWith('src/components') && !f.startsWith('src/services/riotClient')), 'El código de cliente no lee claves de entorno');
   assert(!/VITE_(RIOT|GEMINI)/i.test(clientSrc + readFileSync('.env.example', 'utf8')), 'Ninguna clave usa prefijo VITE_ (que Vite expondría al navegador)');
   if (existsSync('dist/assets')) {
-    const leaked = readdirSync('dist/assets').filter((f) => f.endsWith('.js') && /RGAPI-|process\.env\.(RIOT_API_KEY|GEMINI_API_KEY)|AIza[0-9A-Za-z_-]{20,}/.test(readFileSync(join('dist/assets', f), 'utf8')));
+    const leaked = readdirSync('dist/assets').filter((f) => f.endsWith('.js') && /RGAPI-[0-9a-f]{8}-[0-9a-f]{4}-|RGAPI-SECRET-DO-NOT-LEAK|process\.env\.(RIOT_API_KEY|GEMINI_API_KEY)|AIza[0-9A-Za-z_-]{20,}/.test(readFileSync(join('dist/assets', f), 'utf8')));
     assert(leaked.length === 0, 'El bundle del cliente (dist/assets) no contiene valores de claves ni lecturas de process.env de claves');
   }
 

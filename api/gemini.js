@@ -37958,6 +37958,163 @@ async function generateDraftLearningSummary(history, finalDraftState, allChampio
   }
 }
 
+// server/httpSecurity.ts
+var DEFAULT_FRAME_ANCESTORS = [
+  "'self'",
+  "https://aistudio.google.com",
+  "https://*.aistudio.google.com",
+  "https://*.usercontent.goog",
+  "https://*.run.app"
+];
+function parseExtraFrameAncestors() {
+  const raw2 = (process.env.ALLOWED_FRAME_ANCESTORS || "").trim();
+  if (!raw2) return [];
+  return raw2.split(/[,\s]+/).map((s) => s.trim()).filter((s) => /^(https?:\/\/[a-z0-9.*:-]+|'self')$/i.test(s));
+}
+function buildContentSecurityPolicy(isProduction = process.env.NODE_ENV === "production") {
+  const frameAncestors = Array.from(
+    /* @__PURE__ */ new Set([...DEFAULT_FRAME_ANCESTORS, ...parseExtraFrameAncestors()])
+  ).join(" ");
+  const connectSources = isProduction ? "'self' https://ddragon.leagueoflegends.com" : "'self' https://ddragon.leagueoflegends.com ws: wss:";
+  const directives = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self'",
+    `frame-ancestors ${frameAncestors}`,
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https://ddragon.leagueoflegends.com https://*.googleusercontent.com",
+    `connect-src ${connectSources}`,
+    "worker-src 'self'",
+    "manifest-src 'self'"
+  ];
+  return directives.join("; ");
+}
+function applySecurityHeaders(res, options = {}) {
+  if (!options.preserveCacheControl && options.isApi) {
+    res.setHeader("Cache-Control", "no-store");
+  }
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  if (options.isHtml || !res.getHeader("Content-Security-Policy")) {
+    res.setHeader("Content-Security-Policy", buildContentSecurityPolicy());
+  }
+}
+function isValidHostString(host) {
+  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[::1\](:\d{1,5})?$/i.test(host);
+}
+function extractTrustedOriginHosts(req) {
+  const hosts = /* @__PURE__ */ new Set();
+  const addUrlOrHost = (raw2) => {
+    if (!raw2) return;
+    for (const part of raw2.split(",")) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      try {
+        const u = trimmed.includes("://") ? new URL(trimmed) : new URL(`https://${trimmed}`);
+        if (u.host) hosts.add(u.host.toLowerCase());
+      } catch {
+      }
+    }
+  };
+  addUrlOrHost(process.env.APP_BASE_URL);
+  addUrlOrHost(process.env.APP_URL);
+  addUrlOrHost(process.env.ALLOWED_HOSTS);
+  addUrlOrHost(process.env.ALLOWED_CORS_ORIGINS);
+  addUrlOrHost(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  addUrlOrHost(process.env.VERCEL_BRANCH_URL);
+  addUrlOrHost(process.env.VERCEL_URL);
+  const addHostHeader = (raw2) => {
+    if (typeof raw2 !== "string") return;
+    const h = raw2.split(",")[0].trim().toLowerCase();
+    if (h && isValidHostString(h)) hosts.add(h);
+  };
+  addHostHeader(req.headers.host);
+  addHostHeader(req.headers["x-forwarded-host"]);
+  return hosts;
+}
+function handleApiCors(req, res) {
+  res.setHeader("Vary", "Origin");
+  const originRaw = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+  const method = (req.method || "GET").toUpperCase();
+  if (!originRaw) {
+    if (method === "OPTIONS") {
+      applySecurityHeaders(res, { isApi: true });
+      res.statusCode = 204;
+      res.setHeader("Allow", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      res.end();
+      return true;
+    }
+    return false;
+  }
+  let parsedOrigin = null;
+  try {
+    parsedOrigin = new URL(originRaw);
+  } catch {
+    parsedOrigin = null;
+  }
+  if (!parsedOrigin || parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 403;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        code: "CSRF_INVALID_ORIGIN",
+        error: "Encabezado Origin inv\xE1lido."
+      })
+    );
+    return true;
+  }
+  const allowedHosts = extractTrustedOriginHosts(req);
+  if (!allowedHosts.has(parsedOrigin.host.toLowerCase())) {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 403;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        code: "CSRF_ORIGIN_MISMATCH",
+        error: "Origen de solicitud no autorizado."
+      })
+    );
+    return true;
+  }
+  res.setHeader("Access-Control-Allow-Origin", parsedOrigin.origin);
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, X-Requested-With");
+  if (method === "OPTIONS") {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 204;
+    res.end();
+    return true;
+  }
+  return false;
+}
+var SECRET_ENV_KEYS = [
+  "RIOT_API_KEY",
+  "GEMINI_API_KEY",
+  "DATABASE_URL",
+  "POSTGRES_URL",
+  "POSTGRES_PRISMA_URL",
+  "GOOGLE_CLIENT_SECRET",
+  "RIOT_RSO_CLIENT_SECRET",
+  "RESEND_API_KEY"
+];
+function redactSensitiveText(input) {
+  let out = input;
+  for (const key2 of SECRET_ENV_KEYS) {
+    const val = (process.env[key2] || "").trim();
+    if (val && val.length >= 4) {
+      out = out.split(val).join("[REDACTED]");
+    }
+  }
+  return out.replace(/RGAPI-[A-Za-z0-9-]+/g, "[REDACTED_RIOT_KEY]").replace(/AIza[0-9A-Za-z_-]{15,}/g, "[REDACTED_API_KEY]").replace(/postgres(?:ql)?:\/\/[^\s"'`]+/gi, "[REDACTED_DB_URL]").replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]").replace(/([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, "[REDACTED_EMAIL]");
+}
+
 // server/db/client.ts
 import { Pool } from "pg";
 
@@ -38010,12 +38167,14 @@ var TTL_DDRAGON_MAP_MS = 6 * 60 * 60 * 1e3;
 
 // server/riotHttp.ts
 var MAX_RIOT_BODY_BYTES = 500 * 1024;
-function setSecurityHeaders(res) {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Content-Type-Options", "nosniff");
+function setSecurityHeaders(res, options = {}) {
+  applySecurityHeaders(res, {
+    isApi: true,
+    preserveCacheControl: options.preserveCacheControl
+  });
 }
-function sendJson(res, status, payload) {
-  setSecurityHeaders(res);
+function sendJson(res, status, payload, options = {}) {
+  setSecurityHeaders(res, options);
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.end(JSON.stringify(payload));
@@ -38091,6 +38250,10 @@ async function readJsonBody(req, maxBytes = MAX_RIOT_BODY_BYTES) {
       }
     }
     if (typeof req.body === "object" && !Array.isArray(req.body)) {
+      const serializedBytes = Buffer.byteLength(JSON.stringify(req.body), "utf8");
+      if (serializedBytes > maxBytes) {
+        throw new RiotApiError(413, "PAYLOAD_TOO_LARGE", "El cuerpo de la solicitud excede el l\xEDmite permitido.");
+      }
       return req.body;
     }
     throw new RiotApiError(400, "RIOT_INVALID_JSON", "El cuerpo JSON debe ser un objeto v\xE1lido.");
@@ -38109,7 +38272,7 @@ async function readJsonBody(req, maxBytes = MAX_RIOT_BODY_BYTES) {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += buf.length;
       if (total > maxBytes) {
-        req.destroy?.();
+        req.pause?.();
         fail(new RiotApiError(413, "PAYLOAD_TOO_LARGE", "El cuerpo de la solicitud excede el l\xEDmite permitido."));
         return;
       }
@@ -38143,22 +38306,73 @@ async function readJsonBody(req, maxBytes = MAX_RIOT_BODY_BYTES) {
 // server/geminiHttp.ts
 var GeminiBadRequest = class extends Error {
 };
+var VALID_ROLES = /* @__PURE__ */ new Set(["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"]);
+var VALID_SIDES = /* @__PURE__ */ new Set(["BLUE", "RED"]);
+var MAX_CHAMP_LIST = 250;
+function assertObject(val, name) {
+  if (!val || typeof val !== "object" || Array.isArray(val)) {
+    throw new GeminiBadRequest(`${name} must be a valid object.`);
+  }
+  return val;
+}
+function assertOptionalArray(val, name, maxLen) {
+  if (val === void 0) return;
+  if (!Array.isArray(val)) {
+    throw new GeminiBadRequest(`${name} must be an array.`);
+  }
+  if (val.length > maxLen) {
+    throw new GeminiBadRequest(`${name} exceeds maximum length of ${maxLen}.`);
+  }
+}
+function assertChampName(val, name) {
+  if (typeof val !== "string" || !val.trim() || val.trim().length > 64) {
+    throw new GeminiBadRequest(`${name} must be a valid champion identifier.`);
+  }
+  return val.trim();
+}
 var GEMINI_ENDPOINTS = {
   analyzeComposition: {
     fail: "Failed to analyze composition",
-    run: (b) => analyzeComposition(b.state, b.scenario)
+    run: (b) => {
+      if (b.state !== void 0 && b.state !== null && (typeof b.state !== "object" || Array.isArray(b.state))) {
+        throw new GeminiBadRequest("state must be an object.");
+      }
+      return analyzeComposition(b.state, b.scenario);
+    }
   },
   simulateAiTurn: {
     fail: "Failed to simulate AI turn",
-    run: (b) => simulateAiTurn(b.state, b.allChampions, b.scenario, b.settings, b.teamPrep)
+    run: (b) => {
+      assertObject(b.state, "state");
+      assertOptionalArray(b.allChampions, "allChampions", MAX_CHAMP_LIST);
+      return simulateAiTurn(b.state, b.allChampions, b.scenario, b.settings, b.teamPrep);
+    }
   },
   evaluateBan: {
     fail: "Failed to evaluate ban",
-    run: (b) => evaluateBan(b.state, b.bannedChamp, b.allChampions)
+    run: (b) => {
+      assertObject(b.state, "state");
+      const bannedChamp = assertChampName(b.bannedChamp, "bannedChamp");
+      assertOptionalArray(b.allChampions, "allChampions", MAX_CHAMP_LIST);
+      return evaluateBan(b.state, bannedChamp, b.allChampions);
+    }
   },
   getBuilderRecommendations: {
     fail: "Failed to get recommendations",
-    run: (b) => getBuilderRecommendations(b.state, b.targetSlot, b.allChampions, b.settings, b.targetSide, b.scenarioContext)
+    run: (b) => {
+      assertObject(b.state, "state");
+      if (b.targetSlot !== "BAN" && (typeof b.targetSlot !== "string" || !VALID_ROLES.has(b.targetSlot))) {
+        throw new GeminiBadRequest("Invalid targetSlot.");
+      }
+      if (b.targetSide !== void 0 && (typeof b.targetSide !== "string" || !VALID_SIDES.has(b.targetSide))) {
+        throw new GeminiBadRequest("Invalid targetSide.");
+      }
+      if (b.scenarioContext?.goal !== void 0 && (typeof b.scenarioContext.goal !== "string" || b.scenarioContext.goal.length > 500)) {
+        throw new GeminiBadRequest("scenarioContext.goal exceeds maximum length.");
+      }
+      assertOptionalArray(b.allChampions, "allChampions", MAX_CHAMP_LIST);
+      return getBuilderRecommendations(b.state, b.targetSlot, b.allChampions, b.settings, b.targetSide, b.scenarioContext);
+    }
   },
   evaluateDraft: {
     fail: "Failed to evaluate draft pick",
@@ -38166,12 +38380,33 @@ var GEMINI_ENDPOINTS = {
       if (typeof b.goal === "string" && b.goal.length > 500) {
         throw new GeminiBadRequest("Goal exceeds maximum allowed length of 500 characters.");
       }
-      return evaluateDraft(b.state, b.selectedChamp, b.role, b.goal, b.allChampions, b.settings);
+      assertObject(b.state, "state");
+      const selectedChamp = assertChampName(b.selectedChamp, "selectedChamp");
+      if (typeof b.role !== "string" || !VALID_ROLES.has(b.role)) {
+        throw new GeminiBadRequest("Invalid role.");
+      }
+      if (b.goal !== void 0 && typeof b.goal !== "string") {
+        throw new GeminiBadRequest("goal must be a string.");
+      }
+      assertOptionalArray(b.allChampions, "allChampions", MAX_CHAMP_LIST);
+      return evaluateDraft(b.state, selectedChamp, b.role, b.goal ?? "", b.allChampions, b.settings);
     }
   },
   generateScenario: {
     fail: "Failed to generate scenario",
-    run: (b) => generateScenario(b.allChampions, b.playerSide, b.decisionType, b.phase)
+    run: (b) => {
+      assertOptionalArray(b.allChampions, "allChampions", MAX_CHAMP_LIST);
+      if (b.playerSide !== void 0 && b.playerSide !== "RANDOM" && !VALID_SIDES.has(b.playerSide)) {
+        throw new GeminiBadRequest("Invalid playerSide.");
+      }
+      if (b.decisionType !== void 0 && !["PICK", "BAN", "RANDOM"].includes(b.decisionType)) {
+        throw new GeminiBadRequest("Invalid decisionType.");
+      }
+      if (b.phase !== void 0 && !["EARLY", "MID", "LATE", "RANDOM"].includes(b.phase)) {
+        throw new GeminiBadRequest("Invalid phase.");
+      }
+      return generateScenario(b.allChampions, b.playerSide, b.decisionType, b.phase);
+    }
   },
   handleDebate: {
     fail: "Failed to handle strategic debate",
@@ -38179,12 +38414,23 @@ var GEMINI_ENDPOINTS = {
       if (typeof b.userDefense === "string" && b.userDefense.length > 300) {
         throw new GeminiBadRequest("User defense exceeds maximum allowed length of 300 characters.");
       }
-      return handleDebate(b.state, b.selectedChamp, b.userDefense, b.originalEvaluation);
+      assertObject(b.state, "state");
+      const selectedChamp = assertChampName(b.selectedChamp, "selectedChamp");
+      if (typeof b.userDefense !== "string" || !b.userDefense.trim()) {
+        throw new GeminiBadRequest("userDefense must be a non-empty string.");
+      }
+      assertObject(b.originalEvaluation, "originalEvaluation");
+      return handleDebate(b.state, selectedChamp, b.userDefense, b.originalEvaluation);
     }
   },
   generateDraftLearningSummary: {
     fail: "Failed to generate draft learning summary",
-    run: (b) => generateDraftLearningSummary(b.history, b.finalDraftState, b.allChampions)
+    run: (b) => {
+      assertOptionalArray(b.history, "history", 60);
+      assertObject(b.finalDraftState, "finalDraftState");
+      assertOptionalArray(b.allChampions, "allChampions", MAX_CHAMP_LIST);
+      return generateDraftLearningSummary(b.history || [], b.finalDraftState, b.allChampions);
+    }
   }
 };
 function resolveEndpoint(req) {
@@ -38195,6 +38441,7 @@ function resolveEndpoint(req) {
   return pathname.replace(/^\/api\/gemini\/?/, "").replace(/^\/+|\/+$/g, "");
 }
 async function dispatchGeminiRequest(req, res) {
+  if (handleApiCors(req, res)) return;
   const method = (req.method || "GET").toUpperCase();
   if (method !== "POST") {
     res.setHeader("Allow", "POST");
@@ -38212,24 +38459,47 @@ async function dispatchGeminiRequest(req, res) {
     sendJson(res, 200, await endpoint.run(body));
   } catch (err) {
     if (err instanceof GeminiBadRequest) {
-      sendJson(res, 400, { error: err.message });
+      sendJson(res, 400, { code: "GEMINI_INVALID_INPUT", error: err.message });
     } else if (err instanceof RiotApiError && (err.status === 400 || err.status === 413)) {
-      sendJson(res, err.status, { error: err.message });
+      sendJson(res, err.status, { code: err.code, error: err.message });
     } else {
-      console.error(`Error in /api/gemini/${name}`);
-      sendJson(res, 500, { error: endpoint.fail });
+      const msg = err instanceof Error ? redactSensitiveText(err.message) : "unknown";
+      console.error(`Error in /api/gemini/${name}: ${msg}`);
+      sendJson(res, 500, { code: "GEMINI_INTERNAL_ERROR", error: endpoint.fail });
     }
   }
 }
 
 // server/functions/gemini.ts
-var limiter = createSlidingWindowRateLimiter({ windowMs: 60 * 1e3, max: 20 });
+var generalLimiter = createSlidingWindowRateLimiter({ windowMs: 60 * 1e3, max: 30 });
+var heavyLimiter = createSlidingWindowRateLimiter({ windowMs: 60 * 1e3, max: 15 });
+var HEAVY_ENDPOINTS = /* @__PURE__ */ new Set(["analyzeComposition", "generateScenario", "handleDebate"]);
+function resolveEndpointName(req) {
+  const q = req.query?.__geminiPath;
+  if (typeof q === "string" && q.trim()) return q.trim().replace(/^\/+|\/+$/g, "");
+  if (Array.isArray(q) && q[0]) return String(q[0]).replace(/^\/+|\/+$/g, "");
+  const pathname = new URL(req.url || "/", "http://localhost").pathname;
+  return pathname.replace(/^\/api\/gemini\/?/, "").replace(/^\/+|\/+$/g, "");
+}
 async function handler(req, res) {
-  const verdict = limiter.check(getClientIp(req));
-  if (!verdict.allowed) {
-    res.setHeader("Retry-After", String(verdict.resetSec));
+  if (handleApiCors(req, res)) return;
+  const ip = getClientIp(req);
+  const endpointName = resolveEndpointName(req);
+  const generalVerdict = generalLimiter.check(ip);
+  res.setHeader("RateLimit-Limit", String(generalVerdict.limit));
+  res.setHeader("RateLimit-Remaining", String(generalVerdict.remaining));
+  if (!generalVerdict.allowed) {
+    res.setHeader("Retry-After", String(generalVerdict.resetSec));
     sendJson(res, 429, { error: "Too many AI requests. Please wait a moment before trying again." });
     return;
+  }
+  if (HEAVY_ENDPOINTS.has(endpointName)) {
+    const heavyVerdict = heavyLimiter.check(ip);
+    if (!heavyVerdict.allowed) {
+      res.setHeader("Retry-After", String(heavyVerdict.resetSec));
+      sendJson(res, 429, { error: "Too many complex strategic AI requests. Please wait a moment before trying again." });
+      return;
+    }
   }
   await dispatchGeminiRequest(req, res);
 }

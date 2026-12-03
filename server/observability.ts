@@ -289,14 +289,14 @@ export function validateClientErrorPayload(raw: unknown): ValidatedClientErrorPa
     ? (body.type as 'error' | 'unhandledrejection' | 'boundary')
     : null;
   if (!type) {
-    throw new HttpError(400, 'INVALID_CLIENT_ERROR_TYPE', 'Tipo de error inválido.');
+    throw new ClientErrorValidationError(400, 'INVALID_CLIENT_ERROR_TYPE', 'Tipo de error inválido.');
   }
 
   if (typeof body.message !== 'string' || !body.message.trim()) {
-    throw new HttpError(400, 'INVALID_CLIENT_ERROR_MESSAGE', 'Mensaje de error requerido.');
+    throw new ClientErrorValidationError(400, 'INVALID_CLIENT_ERROR_MESSAGE', 'Mensaje de error requerido.');
   }
   if (body.message.length > 600) {
-    throw new HttpError(400, 'CLIENT_ERROR_MESSAGE_TOO_LONG', 'Mensaje demasiado largo.');
+    throw new ClientErrorValidationError(400, 'CLIENT_ERROR_MESSAGE_TOO_LONG', 'Mensaje demasiado largo.');
   }
 
   const message = sanitizeLogString(body.message, 300) || 'Unknown client error';

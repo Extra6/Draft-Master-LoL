@@ -262,7 +262,7 @@ export async function dispatchAuthRequest(
         sendJson(res, 403, { code: csrf.code, error: csrf.error });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
       const logged = await authService.login({
         identifier: body.identifier,
         password: body.password,
@@ -312,7 +312,7 @@ export async function dispatchAuthRequest(
         sendJson(res, 403, { code: csrf.code, error: csrf.error });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
       const out = await authService.requestPasswordReset(body.email, baseUrl);
       sendJson(res, 200, out);
       return;
@@ -330,7 +330,7 @@ export async function dispatchAuthRequest(
         sendJson(res, 403, { code: csrf.code, error: csrf.error });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
       await authService.resetPassword({ token: body.token, newPassword: body.newPassword });
       clearSessionCookies(req, res);
       sendJson(res, 200, { ok: true });
@@ -349,7 +349,7 @@ export async function dispatchAuthRequest(
         sendJson(res, 403, { code: csrf.code, error: csrf.error });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
       const out = await authService.verifyEmailToken(body.token);
       sendJson(res, 200, out);
       return;
@@ -394,7 +394,7 @@ export async function dispatchAuthRequest(
         sendJson(res, 403, { code: csrf.code, error: csrf.error });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
       const out = await authService.updateProfile(
         ctx.user.id,
         {
@@ -427,7 +427,7 @@ export async function dispatchAuthRequest(
         sendJson(res, 403, { code: csrf.code, error: csrf.error });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
       const user = await authService.changeOrSetPassword(ctx.user.id, {
         currentPassword: body.currentPassword,
         newPassword: body.newPassword,
@@ -454,7 +454,7 @@ export async function dispatchAuthRequest(
         sendJson(res, 403, { code: csrf.code, error: csrf.error });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
       const user = await authService.unlinkProvider(
         ctx.user.id,
         body.provider,
@@ -481,7 +481,7 @@ export async function dispatchAuthRequest(
         sendJson(res, 403, { code: csrf.code, error: csrf.error });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
       await authService.deleteAccount(ctx.user.id, {
         currentPassword: body.currentPassword,
         confirmationText: body.confirmationText,

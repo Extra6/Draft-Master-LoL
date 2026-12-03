@@ -69,13 +69,18 @@
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
-    "typescript": "~5.8.2"
+    "typescript": "~5.8.2",
+    "vite-plugin-pwa": "^2.0.0",
+    "workbox-build": "^7.4.1",
+    "workbox-window": "^7.4.1"
   },
   "overrides": {
     "nanoid": "^3.3.18",
     "browserslist": "^4.28.9",
     "qs": "^6.16.0",
-    "tar": "^8.1.0"
+    "tar": "^8.1.0",
+    "glob": "^15.0.0",
+    "minimatch": "^11.0.10"
   },
   "allowScripts": {
     "esbuild@0.25.12": true,

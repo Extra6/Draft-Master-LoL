@@ -1,5 +1,142 @@
 // GENERADO por scripts/build_api.mjs desde server/functions/capabilities.ts. No editar.
 
+// server/httpSecurity.ts
+var DEFAULT_FRAME_ANCESTORS = [
+  "'self'",
+  "https://aistudio.google.com",
+  "https://*.aistudio.google.com",
+  "https://*.usercontent.goog",
+  "https://*.run.app"
+];
+function parseExtraFrameAncestors() {
+  const raw = (process.env.ALLOWED_FRAME_ANCESTORS || "").trim();
+  if (!raw) return [];
+  return raw.split(/[,\s]+/).map((s) => s.trim()).filter((s) => /^(https?:\/\/[a-z0-9.*:-]+|'self')$/i.test(s));
+}
+function buildContentSecurityPolicy(isProduction = process.env.NODE_ENV === "production") {
+  const frameAncestors = Array.from(
+    /* @__PURE__ */ new Set([...DEFAULT_FRAME_ANCESTORS, ...parseExtraFrameAncestors()])
+  ).join(" ");
+  const connectSources = isProduction ? "'self' https://ddragon.leagueoflegends.com" : "'self' https://ddragon.leagueoflegends.com ws: wss:";
+  const directives = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self'",
+    `frame-ancestors ${frameAncestors}`,
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https://ddragon.leagueoflegends.com https://*.googleusercontent.com",
+    `connect-src ${connectSources}`,
+    "worker-src 'self'",
+    "manifest-src 'self'"
+  ];
+  return directives.join("; ");
+}
+function applySecurityHeaders(res, options = {}) {
+  if (!options.preserveCacheControl && options.isApi) {
+    res.setHeader("Cache-Control", "no-store");
+  }
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  if (options.isHtml || !res.getHeader("Content-Security-Policy")) {
+    res.setHeader("Content-Security-Policy", buildContentSecurityPolicy());
+  }
+}
+function isValidHostString(host) {
+  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[::1\](:\d{1,5})?$/i.test(host);
+}
+function extractTrustedOriginHosts(req) {
+  const hosts = /* @__PURE__ */ new Set();
+  const addUrlOrHost = (raw) => {
+    if (!raw) return;
+    for (const part of raw.split(",")) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      try {
+        const u = trimmed.includes("://") ? new URL(trimmed) : new URL(`https://${trimmed}`);
+        if (u.host) hosts.add(u.host.toLowerCase());
+      } catch {
+      }
+    }
+  };
+  addUrlOrHost(process.env.APP_BASE_URL);
+  addUrlOrHost(process.env.APP_URL);
+  addUrlOrHost(process.env.ALLOWED_HOSTS);
+  addUrlOrHost(process.env.ALLOWED_CORS_ORIGINS);
+  addUrlOrHost(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  addUrlOrHost(process.env.VERCEL_BRANCH_URL);
+  addUrlOrHost(process.env.VERCEL_URL);
+  const addHostHeader = (raw) => {
+    if (typeof raw !== "string") return;
+    const h = raw.split(",")[0].trim().toLowerCase();
+    if (h && isValidHostString(h)) hosts.add(h);
+  };
+  addHostHeader(req.headers.host);
+  addHostHeader(req.headers["x-forwarded-host"]);
+  return hosts;
+}
+function handleApiCors(req, res) {
+  res.setHeader("Vary", "Origin");
+  const originRaw = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+  const method = (req.method || "GET").toUpperCase();
+  if (!originRaw) {
+    if (method === "OPTIONS") {
+      applySecurityHeaders(res, { isApi: true });
+      res.statusCode = 204;
+      res.setHeader("Allow", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      res.end();
+      return true;
+    }
+    return false;
+  }
+  let parsedOrigin = null;
+  try {
+    parsedOrigin = new URL(originRaw);
+  } catch {
+    parsedOrigin = null;
+  }
+  if (!parsedOrigin || parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 403;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        code: "CSRF_INVALID_ORIGIN",
+        error: "Encabezado Origin inv\xE1lido."
+      })
+    );
+    return true;
+  }
+  const allowedHosts = extractTrustedOriginHosts(req);
+  if (!allowedHosts.has(parsedOrigin.host.toLowerCase())) {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 403;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        code: "CSRF_ORIGIN_MISMATCH",
+        error: "Origen de solicitud no autorizado."
+      })
+    );
+    return true;
+  }
+  res.setHeader("Access-Control-Allow-Origin", parsedOrigin.origin);
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, X-Requested-With");
+  if (method === "OPTIONS") {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 204;
+    res.end();
+    return true;
+  }
+  return false;
+}
+
 // server/auth/email.ts
 function isEmailDeliveryConfigured() {
   const key = (process.env.RESEND_API_KEY || "").trim();
@@ -2764,12 +2901,14 @@ function getCapabilitiesPayload(riotService = getSharedRiotService()) {
     workspaceStorageMode
   };
 }
-function setSecurityHeaders(res) {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Content-Type-Options", "nosniff");
+function setSecurityHeaders(res, options = {}) {
+  applySecurityHeaders(res, {
+    isApi: true,
+    preserveCacheControl: options.preserveCacheControl
+  });
 }
-function sendJson(res, status, payload) {
-  setSecurityHeaders(res);
+function sendJson(res, status, payload, options = {}) {
+  setSecurityHeaders(res, options);
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.end(JSON.stringify(payload));
@@ -2777,6 +2916,7 @@ function sendJson(res, status, payload) {
 
 // server/functions/capabilities.ts
 function handler(req, res) {
+  if (handleApiCors(req, res)) return;
   const method = (req.method || "GET").toUpperCase();
   if (method !== "GET" && method !== "HEAD") {
     res.setHeader("Allow", "GET, HEAD");

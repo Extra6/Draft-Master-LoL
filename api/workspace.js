@@ -354,6 +354,18 @@ var MIGRATIONS = [
       `ALTER TABLE verification_tokens ALTER COLUMN created_at TYPE BIGINT, ALTER COLUMN expires_at TYPE BIGINT, ALTER COLUMN used_at TYPE BIGINT`,
       `ALTER TABLE oauth_states ALTER COLUMN created_at TYPE BIGINT, ALTER COLUMN expires_at TYPE BIGINT`
     ]
+  },
+  {
+    version: 3,
+    name: "auth_and_riot_query_indexes",
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_verification_tokens_user_purpose ON verification_tokens (user_id, purpose, used_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_verification_tokens_expires_at ON verification_tokens (expires_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_oauth_states_expires_at ON oauth_states (expires_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_oauth_states_user_id ON oauth_states (user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_sessions_user_revoked ON sessions (user_id, revoked_at)`,
+      `CREATE INDEX IF NOT EXISTS idx_riot_matches_puuid_queue ON riot_player_matches (puuid, queue_category, game_end_ms DESC)`
+    ]
   }
 ];
 async function runMigrations(db, dialect = "sqlite") {
@@ -463,7 +475,13 @@ async function createPostgresDatabase(connectionString) {
     }
   });
   const root = execOn(pool);
-  await runMigrations(root, "postgres");
+  try {
+    await runMigrations(root, "postgres");
+  } catch (err) {
+    await pool.end().catch(() => {
+    });
+    throw err;
+  }
   return {
     mode: "POSTGRESQL",
     ...root,
@@ -524,10 +542,17 @@ async function createSqliteDatabase(filePath) {
     }
   };
   await runMigrations(executor, "sqlite");
+  let sqliteTxTail = Promise.resolve();
   return {
     mode: "LOCAL_SQLITE",
     ...executor,
     async transaction(fn) {
+      const prev = sqliteTxTail;
+      let release;
+      sqliteTxTail = new Promise((resolve) => {
+        release = resolve;
+      });
+      await prev;
       rawDb.exec("BEGIN IMMEDIATE");
       try {
         const res = await fn(executor);
@@ -539,9 +564,13 @@ async function createSqliteDatabase(filePath) {
         } catch {
         }
         throw err;
+      } finally {
+        release();
       }
     },
     async close() {
+      await sqliteTxTail.catch(() => {
+      });
       rawDb.close();
     }
   };
@@ -569,6 +598,163 @@ async function getSharedDatabase() {
     throw err;
   });
   return sharedDbPromise;
+}
+
+// server/httpSecurity.ts
+var DEFAULT_FRAME_ANCESTORS = [
+  "'self'",
+  "https://aistudio.google.com",
+  "https://*.aistudio.google.com",
+  "https://*.usercontent.goog",
+  "https://*.run.app"
+];
+function parseExtraFrameAncestors() {
+  const raw = (process.env.ALLOWED_FRAME_ANCESTORS || "").trim();
+  if (!raw) return [];
+  return raw.split(/[,\s]+/).map((s) => s.trim()).filter((s) => /^(https?:\/\/[a-z0-9.*:-]+|'self')$/i.test(s));
+}
+function buildContentSecurityPolicy(isProduction = process.env.NODE_ENV === "production") {
+  const frameAncestors = Array.from(
+    /* @__PURE__ */ new Set([...DEFAULT_FRAME_ANCESTORS, ...parseExtraFrameAncestors()])
+  ).join(" ");
+  const connectSources = isProduction ? "'self' https://ddragon.leagueoflegends.com" : "'self' https://ddragon.leagueoflegends.com ws: wss:";
+  const directives = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self'",
+    `frame-ancestors ${frameAncestors}`,
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https://ddragon.leagueoflegends.com https://*.googleusercontent.com",
+    `connect-src ${connectSources}`,
+    "worker-src 'self'",
+    "manifest-src 'self'"
+  ];
+  return directives.join("; ");
+}
+function applySecurityHeaders(res, options = {}) {
+  if (!options.preserveCacheControl && options.isApi) {
+    res.setHeader("Cache-Control", "no-store");
+  }
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  if (options.isHtml || !res.getHeader("Content-Security-Policy")) {
+    res.setHeader("Content-Security-Policy", buildContentSecurityPolicy());
+  }
+}
+function isValidHostString(host) {
+  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[::1\](:\d{1,5})?$/i.test(host);
+}
+function extractTrustedOriginHosts(req) {
+  const hosts = /* @__PURE__ */ new Set();
+  const addUrlOrHost = (raw) => {
+    if (!raw) return;
+    for (const part of raw.split(",")) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      try {
+        const u = trimmed.includes("://") ? new URL(trimmed) : new URL(`https://${trimmed}`);
+        if (u.host) hosts.add(u.host.toLowerCase());
+      } catch {
+      }
+    }
+  };
+  addUrlOrHost(process.env.APP_BASE_URL);
+  addUrlOrHost(process.env.APP_URL);
+  addUrlOrHost(process.env.ALLOWED_HOSTS);
+  addUrlOrHost(process.env.ALLOWED_CORS_ORIGINS);
+  addUrlOrHost(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  addUrlOrHost(process.env.VERCEL_BRANCH_URL);
+  addUrlOrHost(process.env.VERCEL_URL);
+  const addHostHeader = (raw) => {
+    if (typeof raw !== "string") return;
+    const h = raw.split(",")[0].trim().toLowerCase();
+    if (h && isValidHostString(h)) hosts.add(h);
+  };
+  addHostHeader(req.headers.host);
+  addHostHeader(req.headers["x-forwarded-host"]);
+  return hosts;
+}
+function handleApiCors(req, res) {
+  res.setHeader("Vary", "Origin");
+  const originRaw = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+  const method = (req.method || "GET").toUpperCase();
+  if (!originRaw) {
+    if (method === "OPTIONS") {
+      applySecurityHeaders(res, { isApi: true });
+      res.statusCode = 204;
+      res.setHeader("Allow", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      res.end();
+      return true;
+    }
+    return false;
+  }
+  let parsedOrigin = null;
+  try {
+    parsedOrigin = new URL(originRaw);
+  } catch {
+    parsedOrigin = null;
+  }
+  if (!parsedOrigin || parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 403;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        code: "CSRF_INVALID_ORIGIN",
+        error: "Encabezado Origin inv\xE1lido."
+      })
+    );
+    return true;
+  }
+  const allowedHosts = extractTrustedOriginHosts(req);
+  if (!allowedHosts.has(parsedOrigin.host.toLowerCase())) {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 403;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        code: "CSRF_ORIGIN_MISMATCH",
+        error: "Origen de solicitud no autorizado."
+      })
+    );
+    return true;
+  }
+  res.setHeader("Access-Control-Allow-Origin", parsedOrigin.origin);
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, X-Requested-With");
+  if (method === "OPTIONS") {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 204;
+    res.end();
+    return true;
+  }
+  return false;
+}
+var SECRET_ENV_KEYS = [
+  "RIOT_API_KEY",
+  "GEMINI_API_KEY",
+  "DATABASE_URL",
+  "POSTGRES_URL",
+  "POSTGRES_PRISMA_URL",
+  "GOOGLE_CLIENT_SECRET",
+  "RIOT_RSO_CLIENT_SECRET",
+  "RESEND_API_KEY"
+];
+function redactSensitiveText(input) {
+  let out = input;
+  for (const key of SECRET_ENV_KEYS) {
+    const val = (process.env[key] || "").trim();
+    if (val && val.length >= 4) {
+      out = out.split(val).join("[REDACTED]");
+    }
+  }
+  return out.replace(/RGAPI-[A-Za-z0-9-]+/g, "[REDACTED_RIOT_KEY]").replace(/AIza[0-9A-Za-z_-]{15,}/g, "[REDACTED_API_KEY]").replace(/postgres(?:ql)?:\/\/[^\s"'`]+/gi, "[REDACTED_DB_URL]").replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]").replace(/([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, "[REDACTED_EMAIL]");
 }
 
 // server/auth/email.ts
@@ -2387,15 +2573,28 @@ var TTL_MASTERY_MS = 10 * 60 * 1e3;
 var TTL_MATCH_IDS_MS = 3 * 60 * 1e3;
 var TTL_MATCH_DETAIL_MS = 24 * 60 * 60 * 1e3;
 var TTL_DDRAGON_MAP_MS = 6 * 60 * 60 * 1e3;
+var PUUID_REGEX = /^[a-zA-Z0-9_-]{30,140}$/;
+function validatePuuidInput(rawPuuid) {
+  if (typeof rawPuuid !== "string") {
+    throw new RiotApiError(400, "RIOT_INVALID_PUUID", "PUUID inv\xE1lido.");
+  }
+  const puuid = rawPuuid.trim();
+  if (!PUUID_REGEX.test(puuid)) {
+    throw new RiotApiError(400, "RIOT_INVALID_PUUID", "Formato de PUUID inv\xE1lido.");
+  }
+  return puuid;
+}
 
 // server/riotHttp.ts
 var MAX_RIOT_BODY_BYTES = 500 * 1024;
-function setSecurityHeaders(res) {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Content-Type-Options", "nosniff");
+function setSecurityHeaders(res, options = {}) {
+  applySecurityHeaders(res, {
+    isApi: true,
+    preserveCacheControl: options.preserveCacheControl
+  });
 }
-function sendJson(res, status, payload) {
-  setSecurityHeaders(res);
+function sendJson(res, status, payload, options = {}) {
+  setSecurityHeaders(res, options);
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.end(JSON.stringify(payload));
@@ -2457,6 +2656,10 @@ async function readJsonBody(req, maxBytes = MAX_RIOT_BODY_BYTES) {
       }
     }
     if (typeof req.body === "object" && !Array.isArray(req.body)) {
+      const serializedBytes = Buffer.byteLength(JSON.stringify(req.body), "utf8");
+      if (serializedBytes > maxBytes) {
+        throw new RiotApiError(413, "PAYLOAD_TOO_LARGE", "El cuerpo de la solicitud excede el l\xEDmite permitido.");
+      }
       return req.body;
     }
     throw new RiotApiError(400, "RIOT_INVALID_JSON", "El cuerpo JSON debe ser un objeto v\xE1lido.");
@@ -2475,7 +2678,7 @@ async function readJsonBody(req, maxBytes = MAX_RIOT_BODY_BYTES) {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       total += buf.length;
       if (total > maxBytes) {
-        req.destroy?.();
+        req.pause?.();
         fail(new RiotApiError(413, "PAYLOAD_TOO_LARGE", "El cuerpo de la solicitud excede el l\xEDmite permitido."));
         return;
       }
@@ -2992,9 +3195,11 @@ function createAuthService(db, opts = {}) {
     if (now - lastPurgeAt < 60 * 60 * 1e3) return;
     lastPurgeAt = now;
     try {
-      await db.execute("DELETE FROM sessions WHERE expires_at <= $1 OR revoked_at IS NOT NULL", [now]);
-      await db.execute("DELETE FROM verification_tokens WHERE expires_at <= $1 OR used_at IS NOT NULL", [now]);
-      await db.execute("DELETE FROM oauth_states WHERE expires_at <= $1", [now]);
+      await db.transaction(async (tx) => {
+        await tx.execute("DELETE FROM sessions WHERE expires_at <= $1 OR revoked_at IS NOT NULL", [now]);
+        await tx.execute("DELETE FROM verification_tokens WHERE expires_at <= $1 OR used_at IS NOT NULL", [now]);
+        await tx.execute("DELETE FROM oauth_states WHERE expires_at <= $1", [now]);
+      });
     } catch (err) {
       console.error("Auth purge failed (non fatal):", err instanceof Error ? err.message : err);
     }
@@ -3311,7 +3516,7 @@ function createAuthService(db, opts = {}) {
     });
   }
   async function verifyEmailToken(token) {
-    if (typeof token !== "string" || token.trim().length < 20) {
+    if (typeof token !== "string" || token.trim().length < 20 || token.trim().length > 256) {
       throw new AuthError(400, "INVALID_TOKEN", "Token de verificaci\xF3n inv\xE1lido.");
     }
     const tokenHash = sha256Hex(token.trim());
@@ -3388,7 +3593,7 @@ function createAuthService(db, opts = {}) {
     return { ok: true, delivered: sent.delivered, emailDeliveryConfigured: configured };
   }
   async function resetPassword(input) {
-    if (typeof input.token !== "string" || input.token.trim().length < 20) {
+    if (typeof input.token !== "string" || input.token.trim().length < 20 || input.token.trim().length > 256) {
       throw new AuthError(400, "INVALID_TOKEN", "Token de recuperaci\xF3n inv\xE1lido.");
     }
     const newPassword = validatePasswordInput(input.newPassword);
@@ -3580,11 +3785,23 @@ function createAuthService(db, opts = {}) {
     }
     const stateHash = sha256Hex(params.state);
     const now = nowFn();
-    const stateRow = await db.queryOne("SELECT * FROM oauth_states WHERE state_hash = $1 AND provider = $2", [stateHash, "google"]);
-    if (!stateRow || Number(stateRow.expires_at) <= now) {
+    const stateRow = await db.transaction(async (tx) => {
+      const row = await tx.queryOne("SELECT * FROM oauth_states WHERE state_hash = $1 AND provider = $2", [stateHash, "google"]);
+      if (!row || Number(row.expires_at) <= now) {
+        return null;
+      }
+      const del = await tx.execute(
+        "DELETE FROM oauth_states WHERE state_hash = $1 AND provider = $2",
+        [stateHash, "google"]
+      );
+      if (del.rowCount !== 1) {
+        return null;
+      }
+      return row;
+    });
+    if (!stateRow) {
       throw new AuthError(400, "OAUTH_STATE_INVALID", "La sesi\xF3n OAuth de Google expir\xF3 o es inv\xE1lida.");
     }
-    await db.execute("DELETE FROM oauth_states WHERE state_hash = $1", [stateHash]);
     const redirectUri = `${params.baseUrl.replace(/\/+$/, "")}/api/auth/google/callback`;
     const tokenRes = await fetchImpl("https://oauth2.googleapis.com/token", {
       method: "POST",
@@ -3780,11 +3997,23 @@ function createAuthService(db, opts = {}) {
     }
     const stateHash = sha256Hex(params.state);
     const now = nowFn();
-    const stateRow = await db.queryOne("SELECT * FROM oauth_states WHERE state_hash = $1 AND provider = $2", [stateHash, "riot_rso"]);
-    if (!stateRow || Number(stateRow.expires_at) <= now || !stateRow.user_id) {
+    const stateRow = await db.transaction(async (tx) => {
+      const row = await tx.queryOne("SELECT * FROM oauth_states WHERE state_hash = $1 AND provider = $2", [stateHash, "riot_rso"]);
+      if (!row || Number(row.expires_at) <= now || !row.user_id) {
+        return null;
+      }
+      const del = await tx.execute(
+        "DELETE FROM oauth_states WHERE state_hash = $1 AND provider = $2",
+        [stateHash, "riot_rso"]
+      );
+      if (del.rowCount !== 1) {
+        return null;
+      }
+      return row;
+    });
+    if (!stateRow || !stateRow.user_id) {
       throw new AuthError(400, "OAUTH_STATE_INVALID", "El flujo Riot RSO expir\xF3 o es inv\xE1lido.");
     }
-    await db.execute("DELETE FROM oauth_states WHERE state_hash = $1", [stateHash]);
     const redirectUri = cfg.redirectUri || `${params.baseUrl.replace(/\/+$/, "")}/api/auth/riot/callback`;
     const basicAuth = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString("base64");
     const tokenRes = await fetchImpl("https://auth.riotgames.com/token", {
@@ -3906,6 +4135,7 @@ function createAuthService(db, opts = {}) {
 }
 
 // server/auth/http.ts
+var MAX_AUTH_BODY_BYTES = 64 * 1024;
 var authStrictLimiter = createSlidingWindowRateLimiter({
   windowMs: 5 * 60 * 1e3,
   max: 25
@@ -4227,12 +4457,16 @@ function sendWorkspaceError(res, err) {
     });
     return;
   }
+  if (err instanceof RiotApiError && (err.status === 400 || err.status === 413)) {
+    sendJson(res, err.status, { code: err.code, error: err.message });
+    return;
+  }
   const anyErr = err;
-  if (anyErr && typeof anyErr.status === "number" && typeof anyErr.code === "string") {
+  if (anyErr && typeof anyErr.status === "number" && typeof anyErr.code === "string" && anyErr.status >= 400 && anyErr.status < 500) {
     sendJson(res, anyErr.status, { code: anyErr.code, error: anyErr.message || "Error de workspace." });
     return;
   }
-  console.error("Unexpected workspace route error:", err instanceof Error ? err.message : "unknown");
+  console.error("Unexpected workspace route error:", redactSensitiveText(err instanceof Error ? err.message : "unknown"));
   sendJson(res, 500, {
     code: "WORKSPACE_INTERNAL_ERROR",
     error: "Error interno al guardar o leer tus datos en el servidor."
@@ -4254,6 +4488,7 @@ function resolveWorkspaceRoute(req) {
   return subPath;
 }
 async function dispatchWorkspaceRequest(req, res, deps) {
+  if (handleApiCors(req, res)) return;
   const method = (req.method || "GET").toUpperCase();
   try {
     const workspaceService = deps?.workspaceService !== void 0 ? deps.workspaceService : await getSharedWorkspaceService();
@@ -4322,13 +4557,9 @@ async function dispatchWorkspaceRequest(req, res, deps) {
         sendJson(res, 405, { code: "METHOD_NOT_ALLOWED", error: "Us\xE1 POST." });
         return;
       }
-      const body = await readJsonBody(req);
-      const puuid = typeof body.puuid === "string" ? body.puuid.trim() : "";
+      const body = await readJsonBody(req, 64 * 1024);
+      const puuid = validatePuuidInput(body.puuid);
       const region = RIOT_REGIONS.includes(body.region) ? body.region : "LA1";
-      if (!puuid) {
-        sendJson(res, 400, { code: "INVALID_PUUID", error: "Falta PUUID." });
-        return;
-      }
       const status = await workspaceService.checkRiotOwnershipStatus(sessionCtx.user.id, {
         puuid,
         region,

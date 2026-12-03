@@ -1,5 +1,142 @@
 // GENERADO por scripts/build_api.mjs desde server/functions/lol.ts. No editar.
 
+// server/httpSecurity.ts
+var DEFAULT_FRAME_ANCESTORS = [
+  "'self'",
+  "https://aistudio.google.com",
+  "https://*.aistudio.google.com",
+  "https://*.usercontent.goog",
+  "https://*.run.app"
+];
+function parseExtraFrameAncestors() {
+  const raw = (process.env.ALLOWED_FRAME_ANCESTORS || "").trim();
+  if (!raw) return [];
+  return raw.split(/[,\s]+/).map((s) => s.trim()).filter((s) => /^(https?:\/\/[a-z0-9.*:-]+|'self')$/i.test(s));
+}
+function buildContentSecurityPolicy(isProduction = process.env.NODE_ENV === "production") {
+  const frameAncestors = Array.from(
+    /* @__PURE__ */ new Set([...DEFAULT_FRAME_ANCESTORS, ...parseExtraFrameAncestors()])
+  ).join(" ");
+  const connectSources = isProduction ? "'self' https://ddragon.leagueoflegends.com" : "'self' https://ddragon.leagueoflegends.com ws: wss:";
+  const directives = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self'",
+    `frame-ancestors ${frameAncestors}`,
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https://ddragon.leagueoflegends.com https://*.googleusercontent.com",
+    `connect-src ${connectSources}`,
+    "worker-src 'self'",
+    "manifest-src 'self'"
+  ];
+  return directives.join("; ");
+}
+function applySecurityHeaders(res, options = {}) {
+  if (!options.preserveCacheControl && options.isApi) {
+    res.setHeader("Cache-Control", "no-store");
+  }
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  if (options.isHtml || !res.getHeader("Content-Security-Policy")) {
+    res.setHeader("Content-Security-Policy", buildContentSecurityPolicy());
+  }
+}
+function isValidHostString(host) {
+  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[::1\](:\d{1,5})?$/i.test(host);
+}
+function extractTrustedOriginHosts(req) {
+  const hosts = /* @__PURE__ */ new Set();
+  const addUrlOrHost = (raw) => {
+    if (!raw) return;
+    for (const part of raw.split(",")) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      try {
+        const u = trimmed.includes("://") ? new URL(trimmed) : new URL(`https://${trimmed}`);
+        if (u.host) hosts.add(u.host.toLowerCase());
+      } catch {
+      }
+    }
+  };
+  addUrlOrHost(process.env.APP_BASE_URL);
+  addUrlOrHost(process.env.APP_URL);
+  addUrlOrHost(process.env.ALLOWED_HOSTS);
+  addUrlOrHost(process.env.ALLOWED_CORS_ORIGINS);
+  addUrlOrHost(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  addUrlOrHost(process.env.VERCEL_BRANCH_URL);
+  addUrlOrHost(process.env.VERCEL_URL);
+  const addHostHeader = (raw) => {
+    if (typeof raw !== "string") return;
+    const h = raw.split(",")[0].trim().toLowerCase();
+    if (h && isValidHostString(h)) hosts.add(h);
+  };
+  addHostHeader(req.headers.host);
+  addHostHeader(req.headers["x-forwarded-host"]);
+  return hosts;
+}
+function handleApiCors(req, res) {
+  res.setHeader("Vary", "Origin");
+  const originRaw = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+  const method = (req.method || "GET").toUpperCase();
+  if (!originRaw) {
+    if (method === "OPTIONS") {
+      applySecurityHeaders(res, { isApi: true });
+      res.statusCode = 204;
+      res.setHeader("Allow", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      res.end();
+      return true;
+    }
+    return false;
+  }
+  let parsedOrigin = null;
+  try {
+    parsedOrigin = new URL(originRaw);
+  } catch {
+    parsedOrigin = null;
+  }
+  if (!parsedOrigin || parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 403;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        code: "CSRF_INVALID_ORIGIN",
+        error: "Encabezado Origin inv\xE1lido."
+      })
+    );
+    return true;
+  }
+  const allowedHosts = extractTrustedOriginHosts(req);
+  if (!allowedHosts.has(parsedOrigin.host.toLowerCase())) {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 403;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        code: "CSRF_ORIGIN_MISMATCH",
+        error: "Origen de solicitud no autorizado."
+      })
+    );
+    return true;
+  }
+  res.setHeader("Access-Control-Allow-Origin", parsedOrigin.origin);
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, X-Requested-With");
+  if (method === "OPTIONS") {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 204;
+    res.end();
+    return true;
+  }
+  return false;
+}
+
 // server/db/client.ts
 import { Pool } from "pg";
 
@@ -1734,22 +1871,79 @@ var TTL_DDRAGON_MAP_MS = 6 * 60 * 60 * 1e3;
 
 // server/riotHttp.ts
 var MAX_RIOT_BODY_BYTES = 500 * 1024;
-function setSecurityHeaders(res) {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Content-Type-Options", "nosniff");
+function setSecurityHeaders(res, options = {}) {
+  applySecurityHeaders(res, {
+    isApi: true,
+    preserveCacheControl: options.preserveCacheControl
+  });
 }
-function sendJson(res, status, payload) {
-  setSecurityHeaders(res);
+function sendJson(res, status, payload, options = {}) {
+  setSecurityHeaders(res, options);
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.end(JSON.stringify(payload));
+}
+function getClientIp(req) {
+  const xff = req.headers["x-forwarded-for"];
+  if (typeof xff === "string" && xff.trim()) {
+    return xff.split(",")[0].trim().slice(0, 80);
+  }
+  if (Array.isArray(xff) && xff[0]) {
+    return xff[0].split(",")[0].trim().slice(0, 80);
+  }
+  const xRealIp = req.headers["x-real-ip"];
+  if (typeof xRealIp === "string" && xRealIp.trim()) {
+    return xRealIp.trim().slice(0, 80);
+  }
+  return (req.socket?.remoteAddress || "unknown").slice(0, 80);
+}
+function createSlidingWindowRateLimiter(opts) {
+  const hitsByIp = /* @__PURE__ */ new Map();
+  const nowFn = opts.nowFn ?? (() => Date.now());
+  return {
+    check(ip) {
+      const now = nowFn();
+      const windowStart = now - opts.windowMs;
+      if (hitsByIp.size > 1e3) {
+        for (const [k, stamps] of hitsByIp.entries()) {
+          if (stamps.length === 0 || stamps[stamps.length - 1] <= windowStart) {
+            hitsByIp.delete(k);
+          }
+        }
+      }
+      const prev = (hitsByIp.get(ip) || []).filter((ts) => ts > windowStart);
+      if (prev.length >= opts.max) {
+        const oldest2 = prev[0] ?? now;
+        const resetSec2 = Math.max(1, Math.ceil((oldest2 + opts.windowMs - now) / 1e3));
+        hitsByIp.set(ip, prev);
+        return { allowed: false, remaining: 0, resetSec: resetSec2, limit: opts.max };
+      }
+      prev.push(now);
+      hitsByIp.set(ip, prev);
+      const oldest = prev[0] ?? now;
+      const resetSec = Math.max(1, Math.ceil((oldest + opts.windowMs - now) / 1e3));
+      return {
+        allowed: true,
+        remaining: Math.max(0, opts.max - prev.length),
+        resetSec,
+        limit: opts.max
+      };
+    },
+    reset() {
+      hitsByIp.clear();
+    }
+  };
 }
 
 // server/lolHttp.ts
 var DDRAGON_ORIGIN = "https://ddragon.leagueoflegends.com";
 var VERSION_REGEX = /^\d+(\.\d+)+$/;
-var CHAMP_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
+var CHAMP_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 var UPSTREAM_TIMEOUT_MS = 8e3;
+var lolLimiter = createSlidingWindowRateLimiter({
+  windowMs: 60 * 1e3,
+  max: 120
+});
 function resolveSegments(req) {
   const url = new URL(req.url || "/", "http://localhost");
   const q = req.query?.__lolPath;
@@ -1766,20 +1960,29 @@ function sendBinary(res, contentType, body) {
   res.statusCode = 200;
   res.setHeader("Content-Type", contentType);
   res.setHeader("Cache-Control", "public, max-age=86400");
-  res.setHeader("X-Content-Type-Options", "nosniff");
+  applySecurityHeaders(res, { isApi: true, preserveCacheControl: true });
   res.end(body);
 }
 function sendText(res, status, text) {
   res.statusCode = status;
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
+  applySecurityHeaders(res, { isApi: true });
   res.end(text);
 }
 async function dispatchLolRequest(req, res, fetchFn = (u, i) => fetch(u, i)) {
+  if (handleApiCors(req, res)) return;
   const method = (req.method || "GET").toUpperCase();
   if (method !== "GET" && method !== "HEAD") {
     res.setHeader("Allow", "GET, HEAD");
     sendJson(res, 405, { code: "METHOD_NOT_ALLOWED", error: "M\xE9todo no permitido. Us\xE1 GET." });
+    return;
+  }
+  const verdict = lolLimiter.check(getClientIp(req));
+  res.setHeader("RateLimit-Limit", String(verdict.limit));
+  res.setHeader("RateLimit-Remaining", String(verdict.remaining));
+  if (!verdict.allowed) {
+    res.setHeader("Retry-After", String(verdict.resetSec));
+    sendJson(res, 429, { code: "LOL_RATE_LIMITED", error: "Demasiadas solicitudes a Data Dragon." });
     return;
   }
   const seg = resolveSegments(req);
@@ -1789,13 +1992,14 @@ async function dispatchLolRequest(req, res, fetchFn = (u, i) => fetch(u, i)) {
       const r = await get(`${DDRAGON_ORIGIN}/api/versions.json`);
       if (!r.ok) return sendJson(res, r.status, { error: "Failed to fetch versions from upstream" });
       res.setHeader("Cache-Control", "public, max-age=300");
-      return sendJson(res, 200, await r.json());
+      return sendJson(res, 200, await r.json(), { preserveCacheControl: true });
     }
     if (seg.length === 2 && seg[0] === "champions") {
       if (!VERSION_REGEX.test(seg[1])) return sendJson(res, 400, { error: "Invalid version format" });
       const r = await get(`${DDRAGON_ORIGIN}/cdn/${seg[1]}/data/en_US/champion.json`);
       if (!r.ok) return sendJson(res, r.status, { error: "Failed to fetch champions from upstream" });
-      return sendJson(res, 200, await r.json());
+      res.setHeader("Cache-Control", "public, max-age=300");
+      return sendJson(res, 200, await r.json(), { preserveCacheControl: true });
     }
     if (seg.length === 4 && seg[0] === "img" && seg[1] === "champion") {
       if (!VERSION_REGEX.test(seg[2])) return sendText(res, 400, "Invalid version format");

@@ -24,12 +24,23 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,json}'],
+          // Los datos de Data Dragon (~21 MB) no se precargan: se cachean al usarse (ver runtimeCaching).
+          globIgnores: ['data/**'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
               urlPattern: /^\/api\/.*/i,
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /^\/data\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'ddragon-data',
+                expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 14 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
             },
             {
               urlPattern: /^https:\/\/ddragon\.leagueoflegends\.com\/cdn\/.*\.(?:png|jpg|jpeg|webp|svg)$/i,
