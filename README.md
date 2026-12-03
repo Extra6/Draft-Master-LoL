@@ -129,7 +129,7 @@ Match-V5 no informa el rango de cada jugador y una partida de un Master+ puede i
 ---
 
 ## 📊 Estado del motor (medido, no supuesto)
-El backtest sobre partidas reales de ladder (`npm run backtest:ladder`) da ~52% de acierto del ganador: apenas sobre el azar (~50.6% de base). Conclusiones vigentes:
+**Última medición sin fuga de datos (2026-12-03, Master+ ≥6/10, parche 26.23):** meta entrenada con 8.256 partidas anteriores al 27/11 y prueba sobre las 592 más nuevas. Acierto del valor global 52,5% ±4,1 (composición 51,9%, líneas 49,7%); indistinguible del azar. Por tramo de confianza el acierto no sube con la ventaja (56/52/48/53%), y ningún coeficiente del ajuste logístico (líneas, composición, fuerza de campeón) tiene IC95% que excluya 0. **El valor se debe leer como una ventaja de draft orientativa, no como probabilidad de ganar.** Con ~600 partidas de prueba solo se detectaría un efecto de ~8 puntos o más; más muestra (más regiones/semanas) es lo que permitiría confirmar o descartar una señal pequeña. Conclusiones vigentes:
 - No hay evidencia para cambiar el reparto 0.4/0.6 entre líneas y composición (el barrido de pesos da 48.8–49.8% en las 900 partidas más recientes).
 - La fuerza individual del campeón aporta señal; la señal específica de matchup de línea es casi nula una vez controlada.
 - El valor de líneas sobrevalora picks tempranos/a distancia o fuera de rol (Jayce, Quinn, Varus) y subvalora escaladores.
@@ -139,8 +139,12 @@ El backtest sobre partidas reales de ladder (`npm run backtest:ladder`) da ~52% 
 ## 🗺️ Hoja de ruta
 **Hecho en esta ronda**
 - Valor de líneas centrado por campeón: la correlación a nivel de cruce pasó de −0.115 a +0.012 (sin fuga, `npm run audit:lane`). El centrado se atenúa para campeones fuera de rol (peso por cuota de juego en ladder).
-- Backtest sin fuga de datos: `npm run reprocess:ladder -- --train-frac 0.7 --out-dir .cache/holdout` construye la meta solo con el 70% más antiguo, y `DM_LADDER_META_FILE=... npm run backtest:ladder -- --holdout-dir .cache/holdout` prueba con el 30% más nuevo con el ladder encendido. **Falta correrlo con tu caché real** para confirmar la mejora en acierto.
-- `App.tsx` pasó de 5.616 a ~4.120 líneas (extraídos `ScenarioEvaluationPanel`, `ChampionPreviewBar`, `ChampionGridResults`, `ScenarioCompleteSummary`, `DraftBoardMain`, `BlueTeamAside`, `RedTeamAside` y `LobbyOptionsPanel`); los tipos de `compositionValueEngine` pasaron a `compositionValueTypes.ts`.
+- Backtest sin fuga de datos: `npm run reprocess:ladder -- --train-frac 0.7 --out-dir .cache/holdout` construye la meta solo con el 70% más antiguo, y `DM_LADDER_META_FILE=... npm run backtest:ladder -- --holdout-dir .cache/holdout` prueba con el 30% más nuevo con el ladder encendido. Corrido con la caché real (ver Estado del motor): sin mejora detectable en acierto.
+- `App.tsx` pasó de 5.616 a ~3.600 líneas (extraídos `ScenarioEvaluationPanel`, `ChampionPreviewBar`, `ChampionGridResults`, `ScenarioCompleteSummary`, `DraftBoardMain`, `BlueTeamAside`, `RedTeamAside` y `LobbyOptionsPanel`, y los hooks `useDraftRelations` y `useCloudSync`, más las utilidades puras `orderDraftPicks`, `autoFillRandomDraft` y `buildCompetitiveDraft`, con tests); los tipos de `compositionValueEngine` pasaron a `compositionValueTypes.ts`.
+- CI en GitHub Actions (`.github/workflows/ci.yml`): typecheck, `npm test`, build y auditoría de producción en cada push/PR.
+- Dependencias: `ws` parcheado y `tar` forzado a ≥8.1 (0 vulnerabilidades en `npm audit`).
+- Verificación de rango por mayoría Master+ (≥6 de 10 por partida; `--min-master` ajustable).
+- `compositionValueEngine.ts` dividido (parte temporal/jungla en `compositionTemporal.ts`); costo por rol fuera de meta sumado fuera del ledger.
 - Workflow semanal endurecido (entradas por variables de entorno, incluye `ladderDrafts.json`, 10 regiones) — aún sin ejecutar con la clave real.
 - e2e 14b con esperas activas en vez de pausas fijas.
 - Interfaz unificada en español.
@@ -149,8 +153,8 @@ El backtest sobre partidas reales de ladder (`npm run backtest:ladder`) da ~52% 
 - Comparador de drafts guardados en Historial de Partidas (los drafts guardados ya se sincronizan entre dispositivos con la cuenta).
 
 **Pendiente**
-- Validar el centrado de líneas con el backtest sin fuga sobre tu caché real (la señal global del motor sigue cerca del azar).
+- Acumular más muestra Master+ (workflow semanal con la clave real) y repetir el backtest sin fuga: con ~600 partidas de prueba no se detectan efectos chicos.
 - Selector de parche en la interfaz: hoy hay un único conjunto de datos por despliegue (el parche vigente); un selector real requiere publicar metas por parche.
 - Rangos por debajo de Master: descartados a propósito (solo Master+).
-- Seguir dividiendo: `App.tsx` (~4.120 líneas, queda mucha lógica de estado/handlers), `laneValueEngine.ts` (~2.100) y `compositionValueEngine.ts` (~3.700), `evaluator.ts` y `decisionEngine.ts` (comparten cachés de módulo: dividirlos con cuidado).
+- Seguir dividiendo: `App.tsx` (~3.600 líneas, queda sobre todo estado/efectos entrelazados), `laneValueEngine.ts` (~2.100) y `compositionValueEngine.ts` (~3.250), `evaluator.ts` y `decisionEngine.ts` (comparten cachés de módulo: dividirlos con cuidado).
 - Ya divididos sin cambiar comportamiento: `server/geminiService.ts` → `server/gemini/*`; las tablas `championCapabilities`, `codexData` y `abilityProfilesData` → carpetas `*Data/*Parts` (verificado: JSON idéntico antes/después). Los generadores (`scripts/generate_*`) escriben el archivo monolítico y llaman solos a `scripts/split_data_tables.mjs` (idempotente) para dejar la estructura dividida.
