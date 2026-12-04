@@ -9,8 +9,11 @@
  */
 export type EdgeTone = "even" | "slight" | "clear" | "strong";
 
+export type EdgeLabelKey = "edge.even" | "edge.slightAdv" | "edge.slightDis" | "edge.clearAdv" | "edge.clearDis" | "edge.strongAdv" | "edge.strongDis";
+
 export interface EdgeLabel {
-  label: string;
+  /** Clave i18n de la etiqueta (se traduce en la interfaz). */
+  labelKey: EdgeLabelKey;
   tone: EdgeTone;
   /** Lado favorecido por el valor: "ally" si > 50, "enemy" si < 50, null si parejo. */
   favors: "ally" | "enemy" | null;
@@ -22,11 +25,11 @@ export function edgeLabel(value: number | null | undefined): EdgeLabel | null {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   const d = value - 50;
   const a = Math.abs(d);
-  if (a < EDGE_THRESHOLDS.slight) return { label: "Parejo", tone: "even", favors: null };
+  if (a < EDGE_THRESHOLDS.slight) return { labelKey: "edge.even", tone: "even", favors: null };
   const favors = d > 0 ? "ally" : "enemy";
   const tone: EdgeTone = a < EDGE_THRESHOLDS.clear ? "slight" : a < EDGE_THRESHOLDS.strong ? "clear" : "strong";
-  const base = tone === "slight" ? "Ligera" : tone === "clear" ? "Clara" : "Marcada";
-  return { label: `${base} ${d > 0 ? "ventaja" : "desventaja"}`, tone, favors };
+  const base = tone === "slight" ? "slight" : tone === "clear" ? "clear" : "strong";
+  return { labelKey: `edge.${base}${d > 0 ? "Adv" : "Dis"}` as EdgeLabelKey, tone, favors };
 }
 
 const KEY = "dm_edge_labels";

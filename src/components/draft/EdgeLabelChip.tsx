@@ -2,6 +2,7 @@
  * Etiqueta cualitativa bajo el valor exacto (opcional, preferencia persistida) + interruptor.
  */
 import React from "react";
+import { useTranslation } from "../../i18n";
 import { edgeLabel, readEdgeLabelPreference, writeEdgeLabelPreference, type EdgeTone } from "../../utils/edgeLabel";
 
 const EVENT = "dm-edge-label-pref";
@@ -29,17 +30,19 @@ const TONE_CLASS: Record<EdgeTone, string> = {
 };
 
 export function EdgeLabelChip({ value }: { value: number | null | undefined }) {
+  const { t } = useTranslation();
   const [on] = useEdgeLabelPreference();
   const l = edgeLabel(value);
   if (!on || !l) return null;
   return (
-    <span data-testid="edge-label" className={`text-[9px] uppercase tracking-wider font-mono ${TONE_CLASS[l.tone]}`} title="Ventaja orientativa de draft; no es una probabilidad de ganar.">
-      {l.label}
+    <span data-testid="edge-label" className={`text-[9px] uppercase tracking-wider font-mono ${TONE_CLASS[l.tone]}`} title={t("edge.tooltip")}>
+      {t(l.labelKey)}
     </span>
   );
 }
 
 export function EdgeLabelToggle() {
+  const { t } = useTranslation();
   const [on, set] = useEdgeLabelPreference();
   return (
     <button
@@ -49,7 +52,7 @@ export function EdgeLabelToggle() {
       onClick={() => set(!on)}
       className="text-[9px] uppercase tracking-wider font-mono text-lo-silver/60 hover:text-lo-beige underline-offset-2 hover:underline"
     >
-      Etiqueta de ventaja: {on ? "sí" : "no"}
+      {t(on ? "edge.toggleOn" : "edge.toggleOff")}
     </button>
   );
 }

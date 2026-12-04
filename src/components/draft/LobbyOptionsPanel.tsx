@@ -3,6 +3,7 @@
  */
 import React from "react";
 import type { Side } from "../../types";
+import { useTranslation } from "../../i18n";
 import { ChevronRight, Shield, Zap, Shuffle } from "lucide-react";
 
 export interface LobbyOptionsPanelProps {
@@ -14,13 +15,14 @@ export interface LobbyOptionsPanelProps {
 }
 
 export function LobbyOptionsPanel({ selectedFormat, selectedScenarioType, selectedSide, setSelectedScenarioType, setSelectedSide }: LobbyOptionsPanelProps) {
+  const { t } = useTranslation();
   return (
     <>
                   {selectedFormat === "SCENARIO" ? (
                     <div className="flex flex-col gap-4">
                       <div>
                         <label className="block text-[9px] font-bold uppercase tracking-widest text-lo-gold mb-2">
-                          Tipo de Dilema
+                          {t("lobby.dilemmaType")}
                         </label>
                         <div className="grid grid-cols-3 gap-2">
                           <button
@@ -31,8 +33,8 @@ export function LobbyOptionsPanel({ selectedFormat, selectedScenarioType, select
                                 : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
                             }`}
                           >
-                            <div className="text-[10px] font-bold uppercase text-lo-gold">Cualquiera</div>
-                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Dilema de Pick o Ban</div>
+                            <div className="text-[10px] font-bold uppercase text-lo-gold">{t("lobby.any")}</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">{t("lobby.anyDesc")}</div>
                           </button>
                           <button
                             onClick={() => setSelectedScenarioType("PICK")}
@@ -42,8 +44,8 @@ export function LobbyOptionsPanel({ selectedFormat, selectedScenarioType, select
                                 : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
                             }`}
                           >
-                            <div className="text-[10px] font-bold uppercase text-[#00a3db]">Dilema de Pick</div>
-                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Prioridad o counterpick</div>
+                            <div className="text-[10px] font-bold uppercase text-[#00a3db]">{t("lobby.pickDilemma")}</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">{t("lobby.pickDilemmaDesc")}</div>
                           </button>
                           <button
                             onClick={() => setSelectedScenarioType("BAN")}
@@ -53,15 +55,15 @@ export function LobbyOptionsPanel({ selectedFormat, selectedScenarioType, select
                                 : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
                             }`}
                           >
-                            <div className="text-[10px] font-bold uppercase text-[#ee5a5a]">Dilema de Ban</div>
-                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Denegación de amenaza</div>
+                            <div className="text-[10px] font-bold uppercase text-[#ee5a5a]">{t("lobby.banDilemma")}</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">{t("lobby.banDilemmaDesc")}</div>
                           </button>
                         </div>
                       </div>
 
                       <div className="pt-2 border-t border-white/5">
                         <label className="block text-[9px] font-bold uppercase tracking-widest text-lo-gold mb-2">
-                          Lado en Escenario
+                          {t("lobby.scenarioSide")}
                         </label>
                         <div className="grid grid-cols-3 gap-2">
                           <button
@@ -72,8 +74,8 @@ export function LobbyOptionsPanel({ selectedFormat, selectedScenarioType, select
                                 : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
                             }`}
                           >
-                            <div className="text-[10px] font-bold uppercase text-[#00a3db]">Lado Azul</div>
-                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Prioridad First Pick</div>
+                            <div className="text-[10px] font-bold uppercase text-[#00a3db]">{t("lobby.blueSide")}</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">{t("lobby.blueSideDesc")}</div>
                           </button>
                           <button
                             onClick={() => setSelectedSide("RED")}
@@ -83,8 +85,8 @@ export function LobbyOptionsPanel({ selectedFormat, selectedScenarioType, select
                                 : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
                             }`}
                           >
-                            <div className="text-[10px] font-bold uppercase text-[#ee5a5a]">Lado Rojo</div>
-                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Counterpick R5</div>
+                            <div className="text-[10px] font-bold uppercase text-[#ee5a5a]">{t("lobby.redSide")}</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">{t("lobby.redSideDesc")}</div>
                           </button>
                           <button
                             onClick={() => setSelectedSide("RANDOM")}
@@ -94,8 +96,8 @@ export function LobbyOptionsPanel({ selectedFormat, selectedScenarioType, select
                                 : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
                             }`}
                           >
-                            <div className="text-[10px] font-bold uppercase text-white">Aleatorio</div>
-                            <div className="text-[8px] text-lo-silver/60 mt-0.5">Sorteo competitivo</div>
+                            <div className="text-[10px] font-bold uppercase text-white">{t("lobby.random")}</div>
+                            <div className="text-[8px] text-lo-silver/60 mt-0.5">{t("lobby.randomDesc")}</div>
                           </button>
                         </div>
                       </div>
@@ -118,10 +120,10 @@ export function LobbyOptionsPanel({ selectedFormat, selectedScenarioType, select
                           </div>
                           <div>
                             <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
-                              Lado Azul (First Pick B1)
+                              {t("lobby.blueTitle")}
                             </h4>
                             <span className="text-[9px] font-mono text-lo-silver/60">
-                              Prioridad en la primera selección para asegurar el campeón clave.
+                              {t("lobby.blueText")}
                             </span>
                           </div>
                         </div>
@@ -144,10 +146,10 @@ export function LobbyOptionsPanel({ selectedFormat, selectedScenarioType, select
                           </div>
                           <div>
                             <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
-                              Lado Rojo (Counter Pick R5)
+                              {t("lobby.redTitle")}
                             </h4>
                             <span className="text-[9px] font-mono text-lo-silver/60">
-                              Selecciones dobles y la última respuesta táctica en R5.
+                              {t("lobby.redText")}
                             </span>
                           </div>
                         </div>
@@ -170,10 +172,10 @@ export function LobbyOptionsPanel({ selectedFormat, selectedScenarioType, select
                           </div>
                           <div>
                             <h4 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
-                              Asignación Aleatoria
+                              {t("lobby.randomTitle")}
                             </h4>
                             <span className="text-[9px] font-mono text-lo-silver/60">
-                              Asignación aleatoria de lado para equilibrio competitivo.
+                              {t("lobby.randomText")}
                             </span>
                           </div>
                         </div>

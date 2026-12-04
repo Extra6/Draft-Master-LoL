@@ -15,7 +15,7 @@ function extractPlaceholders(text: string): string[] {
   return [...new Set(matches)].sort();
 }
 
-function run(): void {
+async function run(): Promise<void> {
   const esKeys = Object.keys(esMessages).sort();
   const enKeys = Object.keys(enMessages).sort();
 
@@ -82,7 +82,23 @@ function run(): void {
     }
   }
 
+  // Componentes ya migrados: no deben reaparecer textos visibles hardcodeados ni claves sin usar.
+  const fs = await import('node:fs');
+  const migrated = [
+    'src/components/draft/LobbyOptionsPanel.tsx', 'src/components/draft/ScenarioCompleteSummary.tsx',
+    'src/components/draft/EdgeLabelChip.tsx', 'src/components/draft/ScenarioEvaluationPanel.tsx',
+  ];
+  for (const f of migrated) {
+    const src = fs.readFileSync(f, 'utf8');
+    const hard = src.match(/>\s*[A-ZÁÉÍÓÚ][a-záéíóúñ ]{5,}\s*</g);
+    assert.equal(hard, null, `${f}: texto visible sin traducir ${JSON.stringify(hard)}`);
+  }
+  const allSrc = ['src', 'scripts'].flatMap((d) => (fs.readdirSync(d, { recursive: true }) as string[]).filter((p) => /\.(tsx?|mjs)$/.test(p)).map((p) => fs.readFileSync(`${d}/${p}`, 'utf8'))).join('\n');
+  const dynamicPrefixes = ['edge.']; // claves compuestas dinámicamente (edge.${base}${Adv|Dis})
+  const unused = esKeys.filter((k) => !allSrc.includes(`'${k}'`) && !allSrc.includes(`"${k}"`) && !dynamicPrefixes.some((pr) => k.startsWith(pr)));
+  assert.deepEqual(unused, [], `Claves i18n sin usar: ${unused.join(', ')}`);
+
   console.log(`i18n checks passed (${esKeys.length} keys verified in ES & EN).`);
 }
 
-run();
+run().catch((e) => { console.error(e); process.exit(1); });

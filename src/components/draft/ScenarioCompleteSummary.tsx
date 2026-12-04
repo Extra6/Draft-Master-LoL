@@ -1,6 +1,7 @@
 /**
  * Resumen de escenario completado (resultado del dilema y acciones siguientes) (extraído de App.tsx, sin cambios de comportamiento).
  */
+import { useTranslation } from "../../i18n";
 import React from "react";
 import type { Champion, DraftScenario, DraftState, DraftEvaluation, Role, Side, TurnType, TacticalDecisionRecord } from "../../types";
 import { Sparkles, TrendingUp, Play } from "lucide-react";
@@ -21,6 +22,7 @@ export interface ScenarioCompleteSummaryProps {
 }
 
 export function ScenarioCompleteSummary({ champions, draft, handleContinueScenarioDraft, isScenarioComplete, scenario, scenarioEvaluationRecord, setEvaluation, setShowLobby, setShowTacticalProgressModal, startNewDraft, tacticalHistory }: ScenarioCompleteSummaryProps) {
+  const { t } = useTranslation();
   return (
     <>
                             {isScenarioComplete && scenarioEvaluationRecord ? (
@@ -76,7 +78,7 @@ export function ScenarioCompleteSummary({ champions, draft, handleContinueScenar
                                       </span>
                                     </div>
                                     <div className="text-[8px] uppercase tracking-widest text-lo-silver/60">
-                                      Valor de Decisión
+                                      {t("summary.decisionValue")}
                                     </div>
                                   </div>
                                 </div>
@@ -96,10 +98,10 @@ export function ScenarioCompleteSummary({ champions, draft, handleContinueScenar
                                     id="continue-scenario-from-board-btn"
                                     onClick={handleContinueScenarioDraft}
                                     className="px-3 py-1.5 bg-emerald-500 text-black text-[9px] font-black uppercase tracking-wider rounded-lg hover:bg-emerald-400 transition-all flex items-center gap-1 shadow-[0_0_12px_rgba(16,185,129,0.3)]"
-                                    title="Continuar jugando el draft completo a partir de esta decisión"
+                                    title={t("summary.continueTitle")}
                                   >
                                     <Play className="w-3 h-3 fill-current" />
-                                    Seguir Draft
+                                    {t("summary.continueDraft")}
                                   </button>
                                   <button
                                     onClick={() =>
@@ -109,7 +111,7 @@ export function ScenarioCompleteSummary({ champions, draft, handleContinueScenar
                                     }
                                     className="px-3 py-1.5 bg-lo-gold text-lo-deep text-[9px] font-bold uppercase tracking-wider rounded-lg hover:bg-white transition-all shadow-md"
                                   >
-                                    Ver Evaluación Completa
+                                    {t("summary.viewEvaluation")}
                                   </button>
                                   <button
                                     id="open-tactical-progress-btn"
@@ -126,13 +128,13 @@ export function ScenarioCompleteSummary({ champions, draft, handleContinueScenar
                                     className="px-3 py-1.5 bg-white/10 border border-lo-gold/30 text-lo-gold text-[9px] font-bold uppercase tracking-wider rounded-lg hover:bg-lo-gold/20 transition-all flex items-center gap-1"
                                   >
                                     <Sparkles className="w-3 h-3" />
-                                    Nuevo Escenario
+                                    {t("summary.newScenario")}
                                   </button>
                                   <button
                                     onClick={() => setShowLobby(true)}
                                     className="px-3 py-1.5 bg-white/5 border border-white/10 text-lo-silver text-[9px] font-bold uppercase tracking-wider rounded-lg hover:bg-white/10 transition-all"
                                   >
-                                    Sala Principal
+                                    {t("summary.mainLobby")}
                                   </button>
                                 </div>
                               </div>
