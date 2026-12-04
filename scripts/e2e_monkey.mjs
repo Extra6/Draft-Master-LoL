@@ -7,7 +7,13 @@ const STEPS = Number(process.argv[2]) || 150;
 let seed = Number(process.argv[3]) || 4242;
 const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 fs.mkdirSync('/tmp/e2e', { recursive: true });
-const chromeBin = [process.env.CHROME_BIN, 'google-chrome', 'chromium'].filter(Boolean).find(p => !p.startsWith('/') || fs.existsSync(p)) || 'google-chrome';
+const chromeBin = [
+  process.env.CHROME_BIN,
+  '/ms-playwright/chromium_headless_shell-1247/chrome-headless-shell-linux64/chrome-headless-shell',
+  'google-chrome',
+  'chromium',
+  'chromium-browser',
+].filter(Boolean).find(p => !p.startsWith('/') || fs.existsSync(p)) || 'google-chrome';
 const port = 9444;
 const chrome = spawn(chromeBin, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`, '--window-size=1500,1000', '--user-data-dir=/tmp/e2e/monkey-profile', 'about:blank'], { stdio: 'ignore' });
 const sleep = ms => new Promise(r => setTimeout(r, ms));

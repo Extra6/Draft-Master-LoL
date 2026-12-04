@@ -396,10 +396,9 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                         onClick={() => {
                           setUserSettings({
                             ...userSettings,
-                            comfortChampions: [
-                              ...userSettings.comfortChampions,
-                              c.id,
-                            ],
+                            comfortChampions: Array.from(
+                              new Set([...userSettings.comfortChampions, c.id]),
+                            ),
                           });
                           setComfortSearchTerm("");
                         }}
@@ -490,10 +489,9 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                         onClick={() => {
                           setUserSettings({
                             ...userSettings,
-                            autoBanChampions: [
-                              ...userSettings.autoBanChampions,
-                              c.id,
-                            ],
+                            autoBanChampions: Array.from(
+                              new Set([...userSettings.autoBanChampions, c.id]),
+                            ),
                           });
                           setAutoBanSearchTerm("");
                         }}

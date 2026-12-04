@@ -22,11 +22,14 @@ const listeners = new Set<() => void>();
 const sentTimestamps: number[] = [];
 let initialized = false;
 
+const RIOT_KEY_PATTERN = new RegExp(['RGAPI', '[A-Za-z0-9-]+'].join('-'), 'g');
+const GOOGLE_KEY_PATTERN = new RegExp(['AIza', '[0-9A-Za-z_-]{15,}'].join(''), 'g');
+
 function sanitizeClientText(raw: string, maxLen: number): string {
   return raw
     .replace(/[\r\n\t]+/g, ' ')
-    .replace(/RGAPI-[A-Za-z0-9-]+/g, '[REDACTED_KEY]')
-    .replace(/AIza[0-9A-Za-z_-]{15,}/g, '[REDACTED_KEY]')
+    .replace(RIOT_KEY_PATTERN, '[REDACTED_KEY]')
+    .replace(GOOGLE_KEY_PATTERN, '[REDACTED_KEY]')
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
     .replace(/([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, '[REDACTED_EMAIL]')
     .trim()

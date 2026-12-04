@@ -1,5 +1,6 @@
 import {StrictMode, lazy, Suspense} from 'react';
 import {createRoot} from 'react-dom/client';
+import {MotionConfig} from 'motion/react';
 import App from './App.tsx';
 import {LanguageProvider} from './i18n';
 import {initClientErrorReporter} from './services/clientErrorReporter';
@@ -16,14 +17,16 @@ const legalKind = (() => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <LanguageProvider>
-      {legalKind ? (
-        <Suspense fallback={null}>
-          <LegalPage kind={legalKind} />
-        </Suspense>
-      ) : (
-        <App />
-      )}
-    </LanguageProvider>
+    <MotionConfig reducedMotion="user">
+      <LanguageProvider>
+        {legalKind ? (
+          <Suspense fallback={null}>
+            <LegalPage kind={legalKind} />
+          </Suspense>
+        ) : (
+          <App />
+        )}
+      </LanguageProvider>
+    </MotionConfig>
   </StrictMode>,
 );

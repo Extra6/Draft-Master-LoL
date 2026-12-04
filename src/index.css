@@ -121,7 +121,15 @@ input:not([type='checkbox']):not([type='radio']):focus, textarea:focus, select:f
   box-shadow: 0 0 0 3px rgba(200, 170, 110, 0.14);
 }
 :focus-visible { outline: 2px solid rgba(200, 170, 110, 0.75); outline-offset: 2px; }
-::placeholder { color: rgba(179, 174, 160, 0.5); }
+::placeholder { color: rgba(210, 205, 192, 0.78); }
+
+/* Contraste mínimo WCAG AA en tema oscuro para etiquetas secundarias atenuadas. */
+[class*='text-lo-silver/50'], [class*='text-lo-silver/60'], [class*='text-lo-silver/70'] {
+  color: rgba(202, 197, 185, 0.88);
+}
+[class*='text-lo-beige/60'], [class*='text-lo-beige/70'] {
+  color: rgba(240, 230, 210, 0.88);
+}
 
 /* Scroll discreto. */
 * { scrollbar-width: thin; scrollbar-color: rgba(200, 170, 110, 0.28) transparent; }
@@ -139,4 +147,5 @@ input:not([type='checkbox']):not([type='radio']):focus, textarea:focus, select:f
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
+  .animate-pulse, .animate-spin, .animate-spin-slow { animation: none !important; }
 }

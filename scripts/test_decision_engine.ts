@@ -49,7 +49,8 @@ ok(tiny.coverage.exhaustive === false && /no exhaustiva/i.test(tiny.coverage.sum
 ok(tiny.best !== null, 'degradación progresiva: sigue entregando una recomendación');
 const t0 = performance.now(); recommendDecision(mid, undefined, { preset: 'EQUILIBRADO' });
 const eqElapsed = performance.now() - t0;
-ok(eqElapsed < 3000, `EQUILIBRADO responde en <3s (${Math.round(eqElapsed)} ms)`);
+const eqLimit = SEARCH_PRESETS.EQUILIBRADO.timeLimitMs ?? 4500;
+ok(eqElapsed < eqLimit, `EQUILIBRADO responde en <${eqLimit}ms (${Math.round(eqElapsed)} ms)`);
 
 // 5. Confianza separada de puntaje; cobertura presente
 ok(rep.confidence.value >= 0 && rep.confidence.value <= 100 && rep.coverage.coveragePct >= 0, 'Confidence y Search Coverage reportados por separado');

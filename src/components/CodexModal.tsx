@@ -98,10 +98,14 @@ export default function CodexModal({
       const enemyRels = evaluateAllMechanicalInteractions(champion, peer, "ENEMY");
       for (const rel of enemyRels) {
         if (rel.intensity < 3) continue;
-        if (rel.advantagedChampId?.toLowerCase() === champion.id.toLowerCase()) {
-          counters.push({ champ: peer, description: rel.description, intensity: rel.intensity });
-        } else {
-          threats.push({ champ: peer, description: rel.description, intensity: rel.intensity });
+        const targetList =
+          rel.advantagedChampId?.toLowerCase() === champion.id.toLowerCase() ? counters : threats;
+        const existing = targetList.find((item) => item.champ.id === peer.id);
+        if (!existing) {
+          targetList.push({ champ: peer, description: rel.description, intensity: rel.intensity });
+        } else if (rel.intensity > existing.intensity) {
+          existing.intensity = rel.intensity;
+          existing.description = rel.description;
         }
       }
     }
