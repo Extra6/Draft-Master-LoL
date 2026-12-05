@@ -112,6 +112,8 @@ import { buildCompetitiveDraft } from "./utils/competitiveDraft";
 import DecisionInsightCard from "./components/DecisionInsightCard";
 import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/StrategicDraftHud";
 import { DATA_DRAGON_VERSION } from "./engines/interactions/abilityModels";
+import AppTopBar from "./components/AppTopBar";
+import AppBanners from "./components/AppBanners";
 import { getActivePatchVersionSync } from "./services/lolService";
 import DecisionCenter from "./components/DecisionCenter";
 import InteractionsPanel from "./components/InteractionsPanel";
@@ -2638,136 +2640,30 @@ export default function App() {
 
   return (
     <div className="h-screen h-[100dvh] bg-lo-deep text-lo-beige font-sans selection:bg-lo-gold/30 flex flex-col overflow-hidden text-xs sm:text-base app-shell">
-      <nav className="h-12 lg:h-14 flex flex-row items-center justify-between px-2 sm:px-3 lg:px-6 border-b border-white/10 bg-lo-deep/80 backdrop-blur-xl shadow-[0_1px_0_rgba(200,170,110,0.12)] sticky top-0 z-50 gap-2 shrink-0">
-        <div className="flex items-center min-w-0 gap-3">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <button
-              id="secondary-menu-trigger"
-              type="button"
-              onClick={() => setSecondaryMenuOpen(true)}
-              aria-label={t("nav.menuAria")}
-              title={t("nav.menuAria")}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/[0.04] border border-white/15 rounded-lg text-lo-beige hover:border-lo-gold/50 hover:text-lo-gold transition-colors text-[10px] font-semibold uppercase tracking-wider shrink-0 cursor-pointer min-h-[36px]"
-            >
-              <Menu className="w-4 h-4" />
-              <span className="hidden sm:inline">{t("nav.menu")}</span>
-            </button>
-
-            <div className="flex flex-col gap-0.5">
-              <div className="text-[11px] lg:text-[14px] font-bold leading-none text-lo-beige">
-                Draftmaster
-              </div>
-              <div className="text-[8px] lg:text-[10px] font-mono text-lo-silver">
-                {activeSection === "SANDBOX" && !showLobby
-                  ? t("nav.patchLabel", { patch: DATA_DRAGON_VERSION })
-                  : activeSection !== "SANDBOX"
-                    ? t("nav.teamPrepLabel", { section: activeSection })
-                    : t("nav.lobbyLabel", { patch: DATA_DRAGON_VERSION })}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1 flex-1 max-w-[140px] lg:max-w-none">
-            {activeSection === "SANDBOX" && !showLobby && !isBuilderMode && (
-              <div className="w-full lg:w-56 duo-progress h-1 lg:h-1.5">
-                <div
-                  className="duo-progress-bar transition-all duration-500"
-                  style={{
-                    width: `${((draft?.turnIndex || 0) / DRAFT_ORDER.length) * 100}%`,
-                  }}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-1.5 shrink-0">
-          {activeSection !== "SANDBOX" && !showLobby && (
-            <button
-              type="button"
-              onClick={() => setActiveSection("SANDBOX")}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-lo-gold text-lo-deep rounded-lg text-[10px] font-bold uppercase tracking-wider hover:bg-white transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              {t("nav.sandbox")}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setAccountModalTab(authUser ? "PROFILE" : "LOGIN");
-              setShowAccountModal(true);
-            }}
-            data-testid="account-trigger-btn"
-            aria-label={authUser ? t("nav.accountConnectedAria", { username: authUser.username }) : t("nav.accountSignInAria")}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[9px] lg:text-[10px] font-semibold tracking-wider transition-all shrink-0 cursor-pointer min-h-[36px] ${
-              authUser
-                ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/20"
-                : "bg-white/[0.04] border-white/15 text-lo-silver hover:text-lo-beige hover:border-lo-gold/40"
-            }`}
-            title={authUser ? t("nav.accountConnectedAria", { username: authUser.username }) : t("nav.accountSignInAria")}
-          >
-            {authUser ? <Cloud className="w-3.5 h-3.5" /> : <User className="w-3.5 h-3.5 text-lo-gold" />}
-            <span className="hidden sm:inline max-w-[110px] truncate">{authUser ? `@${authUser.username}` : t("nav.account")}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowConfig(true)}
-            aria-label={t("nav.settingsAria")}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/15 bg-white/[0.04] text-lo-silver hover:text-lo-gold hover:border-lo-gold/50 transition-all shrink-0 cursor-pointer text-[10px] font-semibold uppercase tracking-wider min-h-[36px]"
-            title={t("nav.settingsTitle")}
-            data-testid="settings-trigger-btn"
-          >
-            <Settings className="w-4 h-4 text-lo-gold" />
-            <span className="hidden sm:inline">{t("nav.settings")}</span>
-          </button>
-        </div>
-      </nav>
-
-      {authBanner && (
-        <div
-          role="status"
-          className="px-4 py-2 bg-cyan-950/80 border-b border-cyan-400/35 text-xs text-cyan-100 flex items-center justify-between gap-3"
-        >
-          <span>{authBanner}</span>
-          <button type="button" className="underline cursor-pointer" onClick={() => setAuthBanner(null)}>
-            {t("common.close")}
-          </button>
-        </div>
-      )}
-
-      {(saveFailure || loadNotice) && (
-        <div
-          role="alert"
-          data-testid="persistence-banner"
-          className="px-4 py-2 bg-red-900/70 border-b border-red-400/40 text-xs text-red-100 flex items-center justify-between gap-3"
-        >
-          <span>{saveFailure || loadNotice}</span>
-          {!saveFailure && loadNotice && (
-            <button type="button" className="underline cursor-pointer" onClick={() => setLoadNotice(null)}>
-              {t("common.understood")}
-            </button>
-          )}
-        </div>
-      )}
-
-      {cloudSyncError && (
-        <div
-          role="alert"
-          data-testid="cloud-sync-error-banner"
-          className="px-4 py-2 bg-amber-950/80 border-b border-amber-400/40 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-3"
-        >
-          <span>{cloudSyncError}</span>
-          <div className="flex items-center gap-3 shrink-0">
-            <button type="button" className="underline font-semibold text-lo-gold cursor-pointer" onClick={retryCloudSync}>
-              {t("common.retry")}
-            </button>
-            <button type="button" className="underline cursor-pointer" onClick={clearCloudSyncError}>
-              {t("common.close")}
-            </button>
-          </div>
-        </div>
-      )}
+      <AppTopBar
+        activeSection={activeSection}
+        showLobby={showLobby}
+        isBuilderMode={isBuilderMode}
+        turnIndex={draft?.turnIndex || 0}
+        authUser={authUser}
+        onOpenMenu={() => setSecondaryMenuOpen(true)}
+        onBackToSandbox={() => setActiveSection("SANDBOX")}
+        onOpenAccount={() => {
+          setAccountModalTab(authUser ? "PROFILE" : "LOGIN");
+          setShowAccountModal(true);
+        }}
+        onOpenSettings={() => setShowConfig(true)}
+      />
+      <AppBanners
+        authBanner={authBanner}
+        onCloseAuthBanner={() => setAuthBanner(null)}
+        saveFailure={saveFailure}
+        loadNotice={loadNotice}
+        onDismissLoadNotice={() => setLoadNotice(null)}
+        cloudSyncError={cloudSyncError}
+        onRetryCloudSync={retryCloudSync}
+        onClearCloudSyncError={clearCloudSyncError}
+      />
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative bg-lo-deep">
         {!showLobby && activeSection !== "SANDBOX" ? (
           <SectionErrorBoundary
