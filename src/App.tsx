@@ -145,15 +145,13 @@ const ImportMatchModal = lazy(() => import("./components/ImportMatchModal"));
 const SecondaryNavDrawer = lazy(() => import("./components/SecondaryNavDrawer"));
 const TeamPrepWorkspace = lazy(() => import("./components/teamPrep/TeamPrepWorkspace"));
 import SandboxPrepStrip from "./components/teamPrep/SandboxPrepStrip";
-const AccountModal = lazy(() => import("./components/auth/AccountModal"));
 import type { AccountModalInitialTab } from "./components/auth/AccountModal";
-const MigrationModal = lazy(() => import("./components/auth/MigrationModal"));
+import AuthModalsHost from "./components/auth/AuthModalsHost";
 import { loadSavedComps, persistSavedComps } from "./utils/savedCompsStorage";
 import {
   CloudWorkspaceBundle,
   fetchCloudWorkspace,
   fetchCurrentSession,
-  migrateLocalWorkspaceToCloud,
   saveCloudUserAuxState,
   saveCloudWorkspace,
   updateUserProfile,
@@ -3653,59 +3651,38 @@ export default function App() {
         </Suspense>
       )}
 
-      {showAccountModal && (
-        <Suspense fallback={null}>
-          <AccountModal
-            isOpen={showAccountModal}
-            onClose={() => setShowAccountModal(false)}
-            user={authUser}
-            capabilities={capabilities}
-            initialTab={accountModalTab}
-            initialResetToken={initialResetToken}
-            cloudRevision={cloudRevision}
-            cloudUpdatedAt={cloudUpdatedAt}
-            onAuthenticated={hydrateCloudAfterLogin}
-            onUserUpdated={(updated) => setAuthUser(updated)}
-            onLoggedOut={() => {
-              setAuthUser(null);
-              setCloudRevision(null);
-              setCloudUpdatedAt(null);
-              setMigrationState(null);
-              setUserDecisionLogs([]);
-              recordedScenarioTurnsRef.current.clear();
-              lastSyncedWorkspaceJsonRef.current = null;
-              lastSyncedAuxJsonRef.current = null;
-              lastSyncedSettingsJsonRef.current = null;
-            }}
-          />
-        </Suspense>
-      )}
-
-      {migrationState && (
-        <Suspense fallback={null}>
-          <MigrationModal
-            isOpen={migrationState.isOpen}
-            localWorkspace={teamPrepWorkspace}
-            localTacticalCount={tacticalHistory.length}
-            localCompositionsCount={savedCompositions.length}
-            cloudWorkspace={migrationState.cloudBundle.workspace}
-            cloudTacticalCount={migrationState.cloudBundle.tacticalHistory.length}
-            cloudCompositionsCount={migrationState.cloudBundle.savedCompositions.length}
-            hasMeaningfulCloudData={migrationState.cloudBundle.hasMeaningfulCloudData}
-            onChooseStrategy={async (strategy) => {
-              const bundle = await migrateLocalWorkspaceToCloud({
-                strategy,
-                workspace: teamPrepWorkspace,
-                tacticalHistory,
-                savedCompositions,
-                autonomousOfflineMode: offlineMode,
-              });
-              applyCloudBundle(bundle);
-              setMigrationState(null);
-            }}
-          />
-        </Suspense>
-      )}
+      <AuthModalsHost
+        showAccountModal={showAccountModal}
+        onCloseAccount={() => setShowAccountModal(false)}
+        authUser={authUser}
+        capabilities={capabilities}
+        accountModalTab={accountModalTab}
+        initialResetToken={initialResetToken}
+        cloudRevision={cloudRevision}
+        cloudUpdatedAt={cloudUpdatedAt}
+        onAuthenticated={hydrateCloudAfterLogin}
+        onUserUpdated={(updated) => setAuthUser(updated)}
+        onLoggedOut={() => {
+          setAuthUser(null);
+          setCloudRevision(null);
+          setCloudUpdatedAt(null);
+          setMigrationState(null);
+          setUserDecisionLogs([]);
+          recordedScenarioTurnsRef.current.clear();
+          lastSyncedWorkspaceJsonRef.current = null;
+          lastSyncedAuxJsonRef.current = null;
+          lastSyncedSettingsJsonRef.current = null;
+        }}
+        migrationState={migrationState}
+        teamPrepWorkspace={teamPrepWorkspace}
+        tacticalHistory={tacticalHistory}
+        savedCompositions={savedCompositions}
+        offlineMode={offlineMode}
+        onMigrated={(bundle) => {
+          applyCloudBundle(bundle);
+          setMigrationState(null);
+        }}
+      />
       </SectionErrorBoundary>
 
       <PWAUpdateBanner
