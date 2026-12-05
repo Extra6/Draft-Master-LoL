@@ -20,6 +20,27 @@
    "coefComp": 0.101,
    "coefCompCi95": 0.147,
    "significant": false
+  },
+  {
+   "date": "2026-12-05",
+   "trainMatches": 15619,
+   "testMatches": 6707,
+   "accuracy": 0.5172,
+   "ci95": 0.0122,
+   "laneAccuracy": 0.4993,
+   "compAccuracy": 0.5134,
+   "blueRate": 0.488,
+   "quartileAccuracy": [
+    0.5025,
+    0.5246,
+    0.491,
+    0.5507
+   ],
+   "coefLane": 0.181,
+   "coefLaneCi95": 0.134,
+   "coefComp": 0.041,
+   "coefCompCi95": 0.043,
+   "significant": true
   }
  ]
 }
