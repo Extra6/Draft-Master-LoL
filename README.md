@@ -149,7 +149,7 @@ Match-V5 no informa el rango de cada jugador y una partida de un Master+ puede i
 - CI en GitHub Actions (`.github/workflows/ci.yml`): typecheck, `npm test`, build y auditoría de producción en cada push/PR.
 - Dependencias: `ws` parcheado y `tar` forzado a ≥8.1 (0 vulnerabilidades en `npm audit`).
 - Verificación de rango por mayoría Master+ (≥6 de 10 por partida; `--min-master` ajustable).
-- `compositionValueEngine.ts` dividido (parte temporal/jungla en `compositionTemporal.ts`); costo por rol fuera de meta sumado fuera del ledger.
+- `compositionValueEngine.ts` dividido (temporal/jungla en `compositionTemporal.ts`, reglas direccionales en 8 bloques en `compositionDirectional.ts`, ~1.060 líneas restantes); `decisionEngine.ts` dividido (`rivalBranches.ts`, `explain.ts`, `decisionHelpers.ts`); costo por rol fuera de meta sumado fuera del ledger. El golden snapshot (`test:decision`) garantiza que los refactors no cambian el motor.
 - Workflow semanal endurecido (entradas por variables de entorno, incluye `ladderDrafts.json`, 10 regiones) — aún sin ejecutar con la clave real.
 - e2e 14b con esperas activas en vez de pausas fijas.
 - Interfaz unificada en español.
@@ -168,5 +168,5 @@ Match-V5 no informa el rango de cada jugador y una partida de un Master+ puede i
 - Acumular más muestra Master+ (workflow semanal con la clave real) y repetir el backtest sin fuga: con ~600 partidas de prueba no se detectan efectos chicos.
 - Selector de parche: descartado a propósito; la app siempre usa el parche más reciente disponible.
 - Rangos por debajo de Master: descartados a propósito (solo Master+).
-- Seguir dividiendo: `App.tsx` (~3.600 líneas, queda sobre todo estado/efectos entrelazados), `laneValueEngine.ts` (~1.620; helpers direccionales ya en `laneDirectionalShifts.ts`) y `compositionValueEngine.ts` (~2.400; condiciones de victoria en `compositionWinConditions.ts`), `evaluator.ts` (~2.200; valoración de flex en `evaluatorFlex.ts`) y `decisionEngine.ts` (comparten cachés de módulo: dividirlos con cuidado).
+- Seguir dividiendo: `App.tsx` (~3.800 líneas, sobre todo estado/efectos entrelazados), `evaluator.ts` (~2.200; valoración de flex en `evaluatorFlex.ts`), `autonomousDraftEngine.ts` (~1.870) y `laneValueEngine.ts` (~1.620; helpers direccionales en `laneDirectionalShifts.ts`). Los módulos del motor comparten cachés de módulo: dividirlos con cuidado y validando con el golden snapshot.
 - Ya divididos sin cambiar comportamiento: `server/geminiService.ts` → `server/gemini/*`; las tablas `championCapabilities`, `codexData` y `abilityProfilesData` → carpetas `*Data/*Parts` (verificado: JSON idéntico antes/después). Los generadores (`scripts/generate_*`) escriben el archivo monolítico y llaman solos a `scripts/split_data_tables.mjs` (idempotente) para dejar la estructura dividida.
