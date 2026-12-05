@@ -229,6 +229,17 @@ async function main() {
     sync: (p) => (q++ === 1 ? Promise.reject(new Error('HTTP 504 FUNCTION_INVOCATION_TIMEOUT')) : (svc4.syncPlayer(p as any) as any)),
   });
   assert(waits4.length >= 1 && (r4.player.riotAccount?.matchLog?.length || 0) > 60 && r4.completed, 'Un 504/timeout puntual se reintenta y el historial se completa');
+
+  // Regresión: un campeón cuyas partidas ya no están en el registro (ni tiene maestría) no conserva estadísticas Riot obsoletas.
+  {
+    const base = createBlankTeamProfile({ name: 'E', tag: 'E', sideType: 'OWN' }).roster[0];
+    const withStale = { ...base, pool: [{ id: 'p1', championId: 'Ahri', primaryRole: base.position, plausibleRoles: [base.position], tier: 'COMFORT', isFlex: false, notes: '', updatedAt: '2026-01-01', riotStats: { source: 'RIOT_API', syncedAt: '2026-01-01', lastPlayedAt: null, games: 9, wins: 5, losses: 4, kda: '2.00', masteryLevel: null, masteryPoints: null, recentTrend: null, byRole: {}, byQueue: {}, matchIds: [] } }] } as any;
+    const merged = mergeRiotSyncIntoPlayer(withStale, {
+      account: { puuid: 'e'.repeat(78), gameName: 'X', tagLine: 'LAS', region: 'LA2' }, newMatches: [], ignoredMatchIds: [], masteries: [], masteryHighlights: [],
+      totalMasteryCount: 0, masteryProfile: null, backlogRemaining: 0, moreHistoryPossible: false, syncedAt: '2026-12-05T00:00:00Z',
+    } as any);
+    assert(merged.pool[0].riotStats === undefined, 'Estadísticas Riot sin respaldo en el registro se descartan al sincronizar');
+  }
 }
 process.exit(failed ? 1 : 0);
 }

@@ -471,7 +471,14 @@ export function mergeRiotSyncIntoPlayer(
   const updatedExisting: ChampionPoolEntry[] = player.pool.map((entry) => {
     const matched = aggregated.get(entry.championId) ||
       [...aggregated.entries()].find(([id]) => id.toLowerCase() === entry.championId.toLowerCase())?.[1];
-    if (!matched) return entry;
+    if (!matched) {
+      // Sin partidas en el registro ni maestría: las estadísticas Riot previas ya no respaldan nada (p. ej. sus partidas salieron del tope del registro).
+      if (entry.riotStats?.source === 'RIOT_API') {
+        const { riotStats: _stale, ...rest } = entry;
+        return { ...rest, updatedAt: sync.syncedAt };
+      }
+      return entry;
+    }
     return { ...entry, riotStats: matched.stats, updatedAt: sync.syncedAt };
   });
   const existingLower = new Set(updatedExisting.map((e) => e.championId.toLowerCase()));
