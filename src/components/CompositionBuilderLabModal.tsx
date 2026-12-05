@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { normalizeTags, allTags, filterSavedComps } from '../utils/savedCompsFilter';
 import React, { useMemo, useRef, useState } from 'react';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import { useTranslation } from '../i18n';
@@ -65,6 +66,11 @@ export default function CompositionBuilderLabModal({
   const [compName, setCompName] = useState<string>(() => t('labs.cb.defaultName'));
   const [localSavedComps, setLocalSavedComps] = useState<SavedComposition[]>(loadSavedComps);
   const savedComps = savedCompositions ?? localSavedComps;
+  const [savedQuery, setSavedQuery] = useState('');
+  const [savedTag, setSavedTag] = useState<string | null>(null);
+  const [compTags, setCompTags] = useState('');
+  const tagOptions = useMemo(() => allTags(savedComps), [savedComps]);
+  const visibleComps = useMemo(() => filterSavedComps(savedComps, savedQuery, savedTag), [savedComps, savedQuery, savedTag]);
   const updateSavedComps = (next: SavedComposition[]) => {
     setLocalSavedComps(next);
     persistSavedComps(next);
@@ -189,12 +195,14 @@ export default function CompositionBuilderLabModal({
       redPicks,
       blueBans: [],
       redBans: [],
+      tags: normalizeTags(compTags),
       overallVerdict: analysis
         ? `${analysis.primaryWinCondition} (${analysis.compositionValue}/100)`
         : t('labs.cb.underConstruction'),
     };
     const next = [item, ...savedComps];
     updateSavedComps(next);
+    setCompTags('');
   };
 
   const handleLoad = (saved: SavedComposition) => {
@@ -320,6 +328,14 @@ export default function CompositionBuilderLabModal({
                   onChange={(e) => setCompName(e.target.value)}
                   placeholder={t('labs.cb.namePlaceholder')}
                   className="flex-1 min-w-[180px] bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-xs text-lo-beige"
+                />
+                <input
+                  type="text"
+                  value={compTags}
+                  onChange={(e) => setCompTags(e.target.value)}
+                  placeholder={t('labs.cb.tagsPlaceholder')}
+                  aria-label={t('labs.cb.tagsPlaceholder')}
+                  className="flex-1 min-w-[140px] bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-xs text-lo-beige"
                 />
                 <button
                   onClick={handleSave}
@@ -578,8 +594,31 @@ export default function CompositionBuilderLabModal({
                 </span>
               </div>
 
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={savedQuery}
+                  onChange={(e) => setSavedQuery(e.target.value)}
+                  placeholder={t('labs.cb.search')}
+                  aria-label={t('labs.cb.search')}
+                  data-testid="saved-comps-search"
+                  className="flex-1 min-w-[10rem] bg-black/30 border border-white/10 rounded-md px-2 py-1 text-[11px] text-lo-beige placeholder:text-lo-silver/50"
+                />
+                {tagOptions.map((tg) => (
+                  <button
+                    key={tg}
+                    type="button"
+                    onClick={() => setSavedTag(savedTag === tg ? null : tg)}
+                    aria-pressed={savedTag === tg}
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-mono ${savedTag === tg ? 'bg-lo-gold text-lo-deep border-lo-gold font-bold' : 'bg-white/5 border-white/10 text-lo-silver hover:border-lo-gold/40'}`}
+                  >
+                    #{tg}
+                  </button>
+                ))}
+              </div>
+
+              {visibleComps.length === 0 && <div className="text-[11px] text-lo-silver/75">{t('labs.cb.noMatches')}</div>}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {savedComps.map((sc) => {
+                {visibleComps.map((sc) => {
                   const isComparing = compareIds.includes(sc.id);
                   return (
                     <div
@@ -621,6 +660,11 @@ export default function CompositionBuilderLabModal({
                       <div className="text-[10px] text-lo-silver/75 truncate">
                         {sc.overallVerdict}
                       </div>
+                      {(sc.tags?.length ?? 0) > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {sc.tags!.map((tg) => (<span key={tg} className="px-1.5 py-0.5 rounded-full bg-white/5 text-[9px] font-mono text-lo-silver/80">#{tg}</span>))}
+                        </div>
+                      )}
                       <div className="flex items-center gap-2 pt-1">
                         <button
                           onClick={() => handleLoad(sc)}

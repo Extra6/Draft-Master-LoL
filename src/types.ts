@@ -274,6 +274,8 @@ export interface SavedComposition {
   blueBans: string[];
   redBans: string[];
   overallVerdict?: string;
+  /** Etiquetas libres para buscar y filtrar (máx. 5). */
+  tags?: string[];
 }
 
 export interface TacticalDecisionRecord {

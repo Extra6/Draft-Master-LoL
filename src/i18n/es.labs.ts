@@ -261,4 +261,7 @@ export const esLabsMessages = {
   "labs.syn.team": "Equipo {team}",
   "labs.syn.title": "Matriz de Sinergias e Interacciones Mecánicas",
   "labs.syn.waitingPick": "Esperando pick {n}",
+  'labs.cb.search': "Buscar por nombre, campeón o etiqueta…",
+  'labs.cb.noMatches': "Ninguna composición coincide con la búsqueda.",
+  'labs.cb.tagsPlaceholder': "Etiquetas (separadas por coma)",
 } as const;

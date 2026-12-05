@@ -261,4 +261,7 @@ export const enLabsMessages: Record<keyof typeof import('./es.labs').esLabsMessa
   "labs.syn.team": "{team} Team",
   "labs.syn.title": "Synergy and Mechanical Interaction Matrix",
   "labs.syn.waitingPick": "Waiting for pick {n}",
+  'labs.cb.search': "Search by name, champion or tag…",
+  'labs.cb.noMatches': "No composition matches the search.",
+  'labs.cb.tagsPlaceholder': "Tags (comma-separated)",
 };
