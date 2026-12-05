@@ -440,20 +440,21 @@ export default function SecondaryNavDrawer({
 
 /** Qué datos reales de ladder alimentan al motor: parche, tamaño de muestra, fechas y antigüedad. */
 function LadderEvidenceInfo() {
+  const { t, locale } = useTranslation();
   const s = ladderSummary();
   if (!s) return (
-    <div data-testid="ladder-evidence" className="pt-2 border-t border-white/10 text-[10px] text-lo-silver/75">Sin datos de ladder: el motor usa solo su heurística.</div>
+    <div data-testid="ladder-evidence" className="pt-2 border-t border-white/10 text-[10px] text-lo-silver/75">{t("modals.ladder.noData")}</div>
   );
   const multi = Object.keys(s.patches).length > 1;
   return (
     <div data-testid="ladder-evidence" className="pt-2 border-t border-white/10 text-[10px] leading-relaxed text-lo-silver/75">
-      <div className="uppercase tracking-widest text-[9px] text-lo-silver/75 mb-1">Evidencia de ladder</div>
-      <div className="text-lo-beige/90">{s.tier} · parche {s.mainPatch ?? '—'}{multi ? ` (+${Object.keys(s.patches).length - 1} más)` : ''}</div>
-      <div>{s.games.toLocaleString('es-AR')} partidas · {s.regions.replace(/\+/g, ', ')}</div>
-      {s.dateRange && <div>{s.dateRange[0]} → {s.dateRange[1]}{s.ageDays != null ? ` · hace ${s.ageDays} d` : ''}</div>}
-      <div data-testid="ladder-master-status" className={s.masterVerified ? 'text-emerald-300/90' : 'text-amber-300/90'}>{s.masterVerified ? (s.masterMinPlayers != null && s.masterMinPlayers < 10 ? `Rango verificado: al menos ${s.masterMinPlayers} de los 10 jugadores de cada partida son Master+.` : 'Rango verificado: los 10 jugadores de cada partida son Master+.') : 'Rango sin verificar: puede incluir jugadores de menor rango. Regenerá con npm run master:ladder y reprocess:ladder.'}</div>
-      <div data-testid="ladder-calibration-note" className="mt-1 text-lo-silver/75">Los valores del draft son una ventaja orientativa, no una probabilidad de ganar: en pruebas con partidas reales Master+ aún no se distinguen del azar.</div>
-      {s.stale && <div className="text-amber-300/90">Datos con más de 3 semanas: pueden no reflejar el meta actual.</div>}
+      <div className="uppercase tracking-widest text-[9px] text-lo-silver/75 mb-1">{t("modals.ladder.title")}</div>
+      <div className="text-lo-beige/90">{s.tier} · {t('modals.ladder.patch', { patch: s.mainPatch ?? '—' })}{multi ? ' ' + t('modals.ladder.morePatches', { n: Object.keys(s.patches).length - 1 }) : ''}</div>
+      <div>{t('modals.ladder.games', { n: s.games.toLocaleString(locale === 'en' ? 'en-US' : 'es-AR') })} · {s.regions.replace(/\+/g, ', ')}</div>
+      {s.dateRange && <div>{s.dateRange[0]} → {s.dateRange[1]}{s.ageDays != null ? ' · ' + t('modals.ladder.agoDays', { n: s.ageDays }) : ''}</div>}
+      <div data-testid="ladder-master-status" className={s.masterVerified ? 'text-emerald-300/90' : 'text-amber-300/90'}>{s.masterVerified ? (s.masterMinPlayers != null && s.masterMinPlayers < 10 ? t('modals.ladder.masterMajority', { n: s.masterMinPlayers }) : t('modals.ladder.masterAll')) : t('modals.ladder.masterUnverified')}</div>
+      <div data-testid="ladder-calibration-note" className="mt-1 text-lo-silver/75">{t("modals.ladder.calibration")}</div>
+      {s.stale && <div className="text-amber-300/90">{t("modals.ladder.stale")}</div>}
     </div>
   );
 }

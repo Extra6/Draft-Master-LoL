@@ -89,7 +89,7 @@ async function run(): Promise<void> {
     .filter((p) => p.endsWith('.tsx'))
     .map((p) => `src/components/${p}`)
     .filter((f) => fs.readFileSync(f, 'utf8').includes('useTranslation'))
-    .filter((f) => !/auth\/|SecondaryNavDrawer|MatchHistoryView|CalendarView|SectionErrorBoundary/.test(f)); // parcialmente migrados (pendientes)
+    .filter((f) => !/SecondaryNavDrawer|MatchHistoryView|CalendarView|SectionErrorBoundary/.test(f)); // excepciones: marca/términos de juego
   assert.ok(migrated.length >= 4, 'debe haber componentes migrados');
   for (const f of migrated) {
     const src = fs.readFileSync(f, 'utf8');

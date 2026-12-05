@@ -108,7 +108,7 @@ export default function MigrationModal({
               {localWorkspace.series.length} serie(s) · {localWorkspace.matches.length} partida(s)
             </div>
             <div className="text-[11px] font-mono text-lo-silver">
-              {localTacticalCount} dec. tácticas · {localCompositionsCount} comps
+              {t("modals.migration.counts", { tactical: localTacticalCount, comps: localCompositionsCount })}
             </div>
           </div>
 
@@ -126,7 +126,7 @@ export default function MigrationModal({
                   {cloudWorkspace.series.length} serie(s) · {cloudWorkspace.matches.length} partida(s)
                 </div>
                 <div className="text-[11px] font-mono text-lo-silver">
-                  {cloudTacticalCount} dec. tácticas · {cloudCompositionsCount} comps
+                  {t("modals.migration.counts", { tactical: cloudTacticalCount, comps: cloudCompositionsCount })}
                 </div>
               </>
             ) : (

@@ -168,7 +168,7 @@ export default function AccountModal({
       await onAuthenticated(res.user);
       onClose();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error && err.message ? err.message : 'No se pudo iniciar sesión.');
+      setErrorMsg(err instanceof Error && err.message ? err.message : t("auth.account.loginFailed"));
     } finally {
       setBusy(false);
     }
@@ -179,7 +179,7 @@ export default function AccountModal({
     setErrorMsg(null);
     setInfoMsg(null);
     if (regPassword !== regConfirmPassword) {
-      setErrorMsg('Las contraseñas no coinciden.');
+      setErrorMsg(t("auth.account.mismatch"));
       return;
     }
     setBusy(true);
@@ -210,15 +210,15 @@ export default function AccountModal({
       const res = await requestPasswordReset(forgotEmail.trim());
       if (res.emailDeliveryConfigured) {
         setInfoMsg(
-          'Si el correo corresponde a una cuenta registrada, enviamos un enlace para restablecer tu contraseña.'
+          t("auth.account.recoverSent")
         );
       } else {
         setInfoMsg(
-          'El envío automático de correos (RESEND_API_KEY / EMAIL_FROM) aún no está configurado en este servidor. Si ya tenés un token de recuperación, pegalo en la pestaña "Restablecer".'
+          t("auth.account.recoverNoMail")
         );
       }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error && err.message ? err.message : 'Error al solicitar recuperación.');
+      setErrorMsg(err instanceof Error && err.message ? err.message : t("auth.account.recoverError"));
     } finally {
       setBusy(false);
     }
@@ -235,10 +235,10 @@ export default function AccountModal({
         newPassword: resetNewPassword,
       });
       setResetNewPassword('');
-      setInfoMsg('Contraseña actualizada. Iniciá sesión con tu nueva contraseña.');
+      setInfoMsg(t("auth.account.passwordUpdated"));
       setTab('LOGIN');
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error && err.message ? err.message : 'No se pudo restablecer la contraseña.');
+      setErrorMsg(err instanceof Error && err.message ? err.message : t("auth.account.resetFailed"));
     } finally {
       setBusy(false);
     }
@@ -260,8 +260,8 @@ export default function AccountModal({
       onUserUpdated(res.user);
       setInfoMsg(
         res.verificationEmailSent
-          ? 'Perfil actualizado. Enviamos un correo de verificación al nuevo email.'
-          : 'Perfil actualizado y guardado en el servidor.'
+          ? t("auth.account.profileUpdatedMail")
+          : t("auth.account.profileUpdated")
       );
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error && err.message ? err.message : 'Error al actualizar el perfil.');
@@ -284,9 +284,9 @@ export default function AccountModal({
       setCurrentPwd('');
       setNewPwd('');
       onUserUpdated(res.user);
-      setInfoMsg('Contraseña guardada de forma segura.');
+      setInfoMsg(t("auth.account.passwordSaved"));
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error && err.message ? err.message : 'No se pudo cambiar la contraseña.');
+      setErrorMsg(err instanceof Error && err.message ? err.message : t("auth.account.changeFailed"));
     } finally {
       setBusy(false);
     }
@@ -314,14 +314,14 @@ export default function AccountModal({
     try {
       const res = await resendVerificationEmail();
       if (res.delivered) {
-        setInfoMsg('Correo de verificación reenviado.');
+        setInfoMsg(t("auth.account.verifyResent"));
       } else {
         setInfoMsg(
-          'El proveedor transaccional de correo (RESEND_API_KEY) aún no está configurado en el servidor.'
+          t("auth.account.noMailProvider")
         );
       }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error && err.message ? err.message : 'Error al reenviar verificación.');
+      setErrorMsg(err instanceof Error && err.message ? err.message : t("auth.account.resendError"));
     } finally {
       setBusy(false);
     }
@@ -377,14 +377,14 @@ export default function AccountModal({
           setInfoMsg(
             provider === 'google'
               ? 'Cuenta de Google vinculada correctamente.'
-              : 'Cuenta Riot verificada mediante Riot Sign On (RSO).'
+              : t("auth.account.riotVerified")
           );
         }
       } else {
-        setErrorMsg('La autenticación finalizó, pero no se pudo confirmar la sesión.');
+        setErrorMsg(t("auth.account.authNoSession"));
       }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error && err.message ? err.message : 'No se pudo completar la autenticación.');
+      setErrorMsg(err instanceof Error && err.message ? err.message : t("auth.account.authFailed"));
     } finally {
       setBusy(false);
     }
@@ -431,7 +431,7 @@ export default function AccountModal({
             <div className="p-3 rounded-lg border border-amber-500/35 bg-amber-500/10 text-amber-200 flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="text-[11px] leading-relaxed">
-                Este deployment no tiene <code className="font-mono">DATABASE_URL</code> configurada. Podés seguir usando Draftmaster con guardado local en este navegador.
+                {t("auth.account.noDb1")} <code className="font-mono">DATABASE_URL</code> {t("auth.account.noDb2")}
               </div>
             </div>
           )}
@@ -485,11 +485,11 @@ export default function AccountModal({
               {(tab === 'LOGIN' || tab === 'REGISTER') && (
                 <div className="p-3 rounded-lg border border-white/10 bg-black/25 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="font-semibold text-lo-beige">Acceso con Google</div>
+                    <div className="font-semibold text-lo-beige">{t("auth.account.googleAccess")}</div>
                     <div className="text-[11px] text-lo-silver">
                       {capabilities.googleOAuthConfigured
-                        ? 'Autenticación oficial OpenID Connect verificada en servidor.'
-                        : 'Requiere configurar GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET en el servidor.'}
+                        ? t("auth.account.oidcOk")
+                        : t("auth.account.oidcMissing")}
                     </div>
                   </div>
                   {capabilities.googleOAuthConfigured ? (
@@ -499,11 +499,11 @@ export default function AccountModal({
                       onClick={() => handleOAuthPopup('/api/auth/google/start?intent=login&returnTo=/', 'google', true)}
                       className="px-3 py-1.5 rounded bg-white text-slate-900 font-semibold text-xs hover:bg-slate-200 disabled:opacity-50 transition-colors cursor-pointer"
                     >
-                      Continuar con Google
+                      {t("auth.account.googleContinue")}
                     </button>
                   ) : (
                     <span className="px-2.5 py-1 rounded border border-white/10 text-[10px] font-mono text-lo-silver">
-                      Google OAuth pendiente
+                      {t("auth.account.googlePending")}
                     </span>
                   )}
                 </div>
@@ -513,7 +513,7 @@ export default function AccountModal({
                 <form onSubmit={handleLogin} className="space-y-3">
                   <div>
                     <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                      Usuario o correo electrónico
+                      {t("auth.account.userOrEmail")}
                     </label>
                     <input
                       type="text"
@@ -521,13 +521,13 @@ export default function AccountModal({
                       autoComplete="username"
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
-                      placeholder="coach_las o nombre@equipo.gg"
+                      placeholder={t("auth.account.phUserOrEmail")}
                       className="w-full px-3 py-2 rounded bg-lo-deep border border-white/15 text-lo-beige focus:outline-none focus:border-lo-gold"
                     />
                   </div>
                   <div>
                     <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                      Contraseña
+                      {t("auth.account.password")}
                     </label>
                     <input
                       type="password"
@@ -544,7 +544,7 @@ export default function AccountModal({
                       onClick={() => setTab('FORGOT')}
                       className="text-[11px] text-lo-silver hover:text-lo-gold underline cursor-pointer"
                     >
-                      ¿Olvidaste tu contraseña?
+                      {t("auth.account.forgot")}
                     </button>
                     <button
                       type="submit"
@@ -552,7 +552,7 @@ export default function AccountModal({
                       className="px-4 py-2 rounded bg-lo-gold text-lo-deep font-bold uppercase tracking-wider text-xs hover:bg-white disabled:opacity-40 cursor-pointer flex items-center gap-1.5"
                     >
                       {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      Entrar
+                      {t("auth.account.login")}
                     </button>
                   </div>
                 </form>
@@ -563,7 +563,7 @@ export default function AccountModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                        Nombre de usuario
+                        {t("auth.account.username")}
                       </label>
                       <input
                         type="text"
@@ -572,27 +572,27 @@ export default function AccountModal({
                         maxLength={24}
                         value={regUsername}
                         onChange={(e) => setRegUsername(e.target.value)}
-                        placeholder="ej. coach_las"
+                        placeholder={t("auth.account.phUsername")}
                         className="w-full px-3 py-2 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono focus:outline-none focus:border-lo-gold"
                       />
                     </div>
                     <div>
                       <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                        Nombre visible (opcional)
+                        {t("auth.account.displayNameOpt")}
                       </label>
                       <input
                         type="text"
                         maxLength={48}
                         value={regDisplayName}
                         onChange={(e) => setRegDisplayName(e.target.value)}
-                        placeholder="Coach Principal"
+                        placeholder={t("auth.account.phDisplayName")}
                         className="w-full px-3 py-2 rounded bg-lo-deep border border-white/15 text-lo-beige focus:outline-none focus:border-lo-gold"
                       />
                     </div>
                   </div>
                   <div>
                     <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                      Correo electrónico
+                      {t("auth.account.email")}
                     </label>
                     <input
                       type="email"
@@ -600,14 +600,14 @@ export default function AccountModal({
                       autoComplete="email"
                       value={regEmail}
                       onChange={(e) => setRegEmail(e.target.value)}
-                      placeholder="tu@correo.com"
+                      placeholder={t("auth.account.phEmail")}
                       className="w-full px-3 py-2 rounded bg-lo-deep border border-white/15 text-lo-beige focus:outline-none focus:border-lo-gold"
                     />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                        Contraseña (mín. 10 caracteres)
+                        {t("auth.account.passwordMin")}
                       </label>
                       <input
                         type="password"
@@ -621,7 +621,7 @@ export default function AccountModal({
                     </div>
                     <div>
                       <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                        Confirmar contraseña
+                        {t("auth.account.confirmPassword")}
                       </label>
                       <input
                         type="password"
@@ -641,7 +641,7 @@ export default function AccountModal({
                       className="px-4 py-2 rounded bg-lo-gold text-lo-deep font-bold uppercase tracking-wider text-xs hover:bg-white disabled:opacity-40 cursor-pointer flex items-center gap-1.5"
                     >
                       {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      Crear cuenta y sincronizar
+                      {t("auth.account.createAccount")}
                     </button>
                   </div>
                 </form>
@@ -650,14 +650,14 @@ export default function AccountModal({
               {tab === 'FORGOT' && (
                 <form onSubmit={handleForgotSubmit} className="space-y-3">
                   <p className="text-[11px] text-lo-silver">
-                    Ingresá tu correo registrado. Si hay un proveedor transaccional activo en el servidor, recibirás un enlace temporal de 30 minutos.
+                    {t("auth.account.recoverHelp")}
                   </p>
                   <input
                     type="email"
                     required
                     value={forgotEmail}
                     onChange={(e) => setForgotEmail(e.target.value)}
-                    placeholder="tu@correo.com"
+                    placeholder={t("auth.account.phEmail")}
                     className="w-full px-3 py-2 rounded bg-lo-deep border border-white/15 text-lo-beige focus:outline-none focus:border-lo-gold"
                   />
                   <div className="flex justify-end">
@@ -666,7 +666,7 @@ export default function AccountModal({
                       disabled={busy || !dbReady}
                       className="px-4 py-2 rounded bg-lo-gold text-lo-deep font-bold uppercase tracking-wider text-xs hover:bg-white disabled:opacity-40 cursor-pointer"
                     >
-                      Solicitar recuperación
+                      {t("auth.account.requestRecovery")}
                     </button>
                   </div>
                 </form>
@@ -676,7 +676,7 @@ export default function AccountModal({
                 <form onSubmit={handleResetSubmit} className="space-y-3">
                   <div>
                     <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                      Token de recuperación
+                      {t("auth.account.recoveryToken")}
                     </label>
                     <input
                       type="text"
@@ -688,7 +688,7 @@ export default function AccountModal({
                   </div>
                   <div>
                     <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                      Nueva contraseña (mín. 10 caracteres)
+                      {t("auth.account.newPasswordMin")}
                     </label>
                     <input
                       type="password"
@@ -705,7 +705,7 @@ export default function AccountModal({
                       disabled={busy || !dbReady}
                       className="px-4 py-2 rounded bg-lo-gold text-lo-deep font-bold uppercase tracking-wider text-xs hover:bg-white disabled:opacity-40 cursor-pointer"
                     >
-                      Restablecer contraseña
+                      {t("auth.account.resetPassword")}
                     </button>
                   </div>
                 </form>
@@ -725,7 +725,7 @@ export default function AccountModal({
                         : 'border-white/10 text-lo-silver hover:text-white'
                     }`}
                   >
-                    Perfil y Sync
+                    {t("auth.account.tabProfile")}
                   </button>
                   <button
                     type="button"
@@ -736,7 +736,7 @@ export default function AccountModal({
                         : 'border-white/10 text-lo-silver hover:text-white'
                     }`}
                   >
-                    Seguridad y Proveedores
+                    {t("auth.account.tabSecurity")}
                   </button>
                 </div>
                 <button
@@ -746,7 +746,7 @@ export default function AccountModal({
                   className="px-3 py-1.5 rounded border border-white/15 text-xs text-lo-silver hover:text-white flex items-center gap-1.5 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  Cerrar sesión
+                  {t("auth.account.logout")}
                 </button>
               </div>
 
@@ -767,7 +767,7 @@ export default function AccountModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                        Usuario
+                        {t("auth.account.user")}
                       </label>
                       <input
                         type="text"
@@ -781,7 +781,7 @@ export default function AccountModal({
                     </div>
                     <div>
                       <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                        Nombre visible
+                        {t("auth.account.displayName")}
                       </label>
                       <input
                         type="text"
@@ -796,11 +796,11 @@ export default function AccountModal({
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-mono text-lo-silver">
-                        Correo electrónico
+                        {t("auth.account.email")}
                       </label>
                       {user.emailVerified ? (
                         <span className="text-[10px] font-mono text-emerald-300 flex items-center gap-1">
-                          <ShieldCheck className="w-3 h-3" /> Verificado
+                          <ShieldCheck className="w-3 h-3" /> {t("auth.account.verified")}
                         </span>
                       ) : (
                         <button
@@ -808,7 +808,7 @@ export default function AccountModal({
                           onClick={handleResendVerify}
                           className="text-[10px] font-mono text-amber-300 hover:underline flex items-center gap-1 cursor-pointer"
                         >
-                          <Mail className="w-3 h-3" /> Sin verificar (Reenviar)
+                          <Mail className="w-3 h-3" /> {t("auth.account.unverifiedResend")}
                         </button>
                       )}
                     </div>
@@ -823,7 +823,7 @@ export default function AccountModal({
 
                   <div>
                     <label className="block text-[11px] font-mono text-lo-silver mb-1">
-                      Rol principal en Draftmaster
+                      {t("auth.account.mainRole")}
                     </label>
                     <select
                       value={profRole}
@@ -845,7 +845,7 @@ export default function AccountModal({
                       disabled={busy}
                       className="px-4 py-2 rounded bg-lo-gold text-lo-deep font-bold uppercase tracking-wider text-xs hover:bg-white disabled:opacity-40 cursor-pointer"
                     >
-                      Guardar perfil
+                      {t("auth.account.saveProfile")}
                     </button>
                   </div>
                 </form>
@@ -860,13 +860,13 @@ export default function AccountModal({
                   >
                     <div className="font-semibold text-lo-beige flex items-center gap-1.5">
                       <KeyRound className="w-3.5 h-3.5 text-lo-gold" />
-                      {user.hasPassword ? 'Cambiar contraseña' : 'Configurar contraseña local'}
+                      {user.hasPassword ? t("auth.account.changePassword") : t("auth.account.setLocalPassword")}
                     </div>
                     {user.hasPassword && (
                       <input
                         type="password"
                         required
-                        placeholder="Contraseña actual"
+                        placeholder={t("auth.account.currentPassword")}
                         value={currentPwd}
                         onChange={(e) => setCurrentPwd(e.target.value)}
                         className="w-full px-3 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -876,7 +876,7 @@ export default function AccountModal({
                       type="password"
                       required
                       minLength={10}
-                      placeholder="Nueva contraseña (mín. 10 caracteres)"
+                      placeholder={t("auth.account.newPasswordMin")}
                       value={newPwd}
                       onChange={(e) => setNewPwd(e.target.value)}
                       className="w-full px-3 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -887,14 +887,14 @@ export default function AccountModal({
                         disabled={busy}
                         className="px-3 py-1.5 rounded border border-lo-gold/40 text-lo-gold hover:bg-lo-gold/10 text-xs cursor-pointer"
                       >
-                        Guardar contraseña
+                        {t("auth.account.savePassword")}
                       </button>
                     </div>
                   </form>
 
                   {/* Identity providers */}
                   <div className="p-3.5 rounded-lg border border-white/10 bg-black/25 space-y-2.5">
-                    <div className="font-semibold text-lo-beige">Proveedores de identidad vinculados</div>
+                    <div className="font-semibold text-lo-beige">{t("auth.account.providers")}</div>
                     <div className="space-y-1.5">
                       {user.providers.map((p) => (
                         <div
@@ -904,7 +904,7 @@ export default function AccountModal({
                           <div className="min-w-0">
                             <div className="font-mono text-lo-beige uppercase text-[11px]">
                               {p.provider === 'password'
-                                ? 'Contraseña'
+                                ? t("auth.account.password")
                                 : p.provider === 'google'
                                   ? 'Google OAuth'
                                   : 'Riot Sign On (RSO)'}
@@ -917,8 +917,8 @@ export default function AccountModal({
                             type="button"
                             disabled={busy}
                             onClick={() => handleUnlink(p.provider, p.providerSubject)}
-                            aria-label="Desvincular este proveedor"
-                            title="Desvincular este proveedor"
+                            aria-label={t("auth.account.unlinkProvider")}
+                            title={t("auth.account.unlinkProvider")}
                             className="p-1.5 rounded border border-white/10 text-lo-silver hover:text-amber-300 cursor-pointer"
                           >
                             <Unlink className="w-3.5 h-3.5" />
@@ -937,7 +937,7 @@ export default function AccountModal({
                             className="px-3 py-1.5 rounded border border-cyan-400/40 text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50 text-xs flex items-center gap-1 cursor-pointer"
                           >
                             <Link2 className="w-3.5 h-3.5" />
-                            Vincular Google
+                            {t("auth.account.linkGoogle")}
                           </button>
                         )}
 
@@ -967,11 +967,11 @@ export default function AccountModal({
                             className="px-3 py-1.5 rounded border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-50 text-xs flex items-center gap-1 cursor-pointer"
                           >
                             <ShieldCheck className="w-3.5 h-3.5" />
-                            Verificar cuenta Riot (RSO)
+                            {t("auth.account.verifyRiot")}
                           </button>
                         ) : (
                           <span className="text-[10px] font-mono text-lo-silver">
-                            Riot RSO pendiente de credenciales oficiales RSO
+                            {t("auth.account.rsoPending")}
                           </span>
                         )}
                       </div>
@@ -983,26 +983,26 @@ export default function AccountModal({
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-red-200 flex items-center gap-1.5">
                         <Trash2 className="w-3.5 h-3.5 text-lo-red" />
-                        Eliminar cuenta y datos
+                        {t("auth.account.deleteAccount")}
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowDeleteConfirm((v) => !v)}
                         className="text-[11px] font-mono text-lo-red hover:underline cursor-pointer"
                       >
-                        {showDeleteConfirm ? 'Cancelar' : 'Abrir confirmación'}
+                        {showDeleteConfirm ? t("auth.account.cancel") : t("auth.account.openConfirm")}
                       </button>
                     </div>
                     {showDeleteConfirm && (
                       <form onSubmit={handleDeleteAccount} className="space-y-2">
                         <p className="text-[11px] text-lo-silver">
-                          Esta acción elimina permanentemente tu cuenta, sesiones, equipos en la nube y verificaciones asociadas.
+                          {t("auth.account.deleteWarning")}
                         </p>
                         {user.hasPassword ? (
                           <input
                             type="password"
                             required
-                            placeholder="Confirmá con tu contraseña actual"
+                            placeholder={t("auth.account.confirmCurrent")}
                             value={deletePassword}
                             onChange={(e) => setDeletePassword(e.target.value)}
                             className="w-full px-3 py-1.5 rounded bg-lo-deep border border-lo-red/40 text-lo-beige"
@@ -1011,7 +1011,7 @@ export default function AccountModal({
                           <input
                             type="text"
                             required
-                            placeholder="Escribí ELIMINAR para confirmar"
+                            placeholder={t("auth.account.typeDelete")}
                             value={deletePhrase}
                             onChange={(e) => setDeletePhrase(e.target.value)}
                             className="w-full px-3 py-1.5 rounded bg-lo-deep border border-lo-red/40 text-lo-beige font-mono"
@@ -1023,7 +1023,7 @@ export default function AccountModal({
                             disabled={busy}
                             className="px-3 py-1.5 rounded bg-lo-red text-white font-bold text-xs cursor-pointer"
                           >
-                            Eliminar permanentemente
+                            {t("auth.account.deleteForever")}
                           </button>
                         </div>
                       </form>
