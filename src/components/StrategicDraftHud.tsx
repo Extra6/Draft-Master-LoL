@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { useTranslation } from "../i18n";
 import React, { useState } from 'react';
 import {
   Activity,
@@ -16,6 +17,7 @@ import {
   Swords,
 } from 'lucide-react';
 import { Role, Side } from '../types';
+import type { TranslationKey } from '../i18n/es';
 import {
   CounterfactualImpact,
   EngageDeliveryMode,
@@ -40,36 +42,36 @@ interface StrategicDraftHudProps {
   lastEvolution: LivePickEvolutionRecord | null;
 }
 
-const ENGAGE_MODE_LABELS: Record<EngageDeliveryMode, string> = {
-  BLINK: 'Blink',
-  DASH: 'Dash',
-  LINEAR_CHARGE: 'Carga lineal',
-  LONG_RANGE_CATCH: 'Catch a distancia',
-  HOOK: 'Gancho',
-  WALK_APPROACH: 'Aproximación a pie',
+const ENGAGE_MODE_LABELS: Record<EngageDeliveryMode, TranslationKey> = {
+  BLINK: 'modals.hud.engageBlink',
+  DASH: 'modals.hud.engageDash',
+  LINEAR_CHARGE: 'modals.hud.engageLinear',
+  LONG_RANGE_CATCH: 'modals.hud.engageCatch',
+  HOOK: 'modals.hud.engageHook',
+  WALK_APPROACH: 'modals.hud.engageWalk',
 };
 
-const SUPPORT_LABELS: Record<TeamStrategicState['identity']['structuralSupport'], { text: string; cls: string }> = {
-  STRONG: { text: 'Estructura Sólida', cls: 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' },
-  EMERGING: { text: 'En Formación', cls: 'text-cyan-300 border-cyan-500/30 bg-cyan-500/10' },
-  FRAGMENTED: { text: 'Con Fricción', cls: 'text-amber-300 border-amber-500/30 bg-amber-500/10' },
-  UNRESOLVED: { text: 'Por Definir', cls: 'text-lo-silver border-white/15 bg-white/5' },
+const SUPPORT_LABELS: Record<TeamStrategicState['identity']['structuralSupport'], { text: TranslationKey; cls: string }> = {
+  STRONG: { text: 'modals.hud.supStrong', cls: 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' },
+  EMERGING: { text: 'modals.hud.supEmerging', cls: 'text-cyan-300 border-cyan-500/30 bg-cyan-500/10' },
+  FRAGMENTED: { text: 'modals.hud.supFragmented', cls: 'text-amber-300 border-amber-500/30 bg-amber-500/10' },
+  UNRESOLVED: { text: 'modals.hud.undefined', cls: 'text-lo-silver border-white/15 bg-white/5' },
 };
 
-const WIN_STATUS_META: Record<WinConditionStatusV2, { text: string; cls: string }> = {
-  VIABLE: { text: 'Viable', cls: 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' },
-  VIABLE_WITH_REQUIREMENTS: { text: 'Con Requisitos', cls: 'text-cyan-300 border-cyan-500/30 bg-cyan-500/10' },
-  SECONDARY: { text: 'Secundaria', cls: 'text-lo-silver border-white/15 bg-white/5' },
-  CONTRADICTORY: { text: 'Contradictoria', cls: 'text-rose-300 border-rose-500/30 bg-rose-500/10' },
-  UNRESOLVED: { text: 'Indeterminada', cls: 'text-amber-300 border-amber-500/30 bg-amber-500/10' },
+const WIN_STATUS_META: Record<WinConditionStatusV2, { text: TranslationKey; cls: string }> = {
+  VIABLE: { text: 'modals.hud.winViable', cls: 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' },
+  VIABLE_WITH_REQUIREMENTS: { text: 'modals.hud.winReq', cls: 'text-cyan-300 border-cyan-500/30 bg-cyan-500/10' },
+  SECONDARY: { text: 'modals.hud.winSecondary', cls: 'text-lo-silver border-white/15 bg-white/5' },
+  CONTRADICTORY: { text: 'modals.hud.winContra', cls: 'text-rose-300 border-rose-500/30 bg-rose-500/10' },
+  UNRESOLVED: { text: 'modals.hud.winUnresolved', cls: 'text-amber-300 border-amber-500/30 bg-amber-500/10' },
 };
 
-const DISTRIBUTION_LABELS: Record<TeamStrategicState['damageBalance']['distribution'], string> = {
-  DUAL: 'Físico + Mágico',
-  MIXED: 'Perfil Mixto',
-  ALL_PHYSICAL: 'Solo Físico',
-  ALL_MAGIC: 'Solo Mágico',
-  UNRESOLVED: 'Por Definir',
+const DISTRIBUTION_LABELS: Record<TeamStrategicState['damageBalance']['distribution'], TranslationKey> = {
+  DUAL: 'modals.hud.distDual',
+  MIXED: 'modals.hud.distMixed',
+  ALL_PHYSICAL: 'modals.hud.distPhys',
+  ALL_MAGIC: 'modals.hud.distMagic',
+  UNRESOLVED: 'modals.hud.undefined',
 };
 
 function formatDelta(val: number): string {
@@ -82,6 +84,7 @@ export default function StrategicDraftHud({
   playerSide,
   lastEvolution,
 }: StrategicDraftHudProps) {
+  const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'identity' | 'needs' | 'evolution'>('identity');
 
@@ -116,7 +119,7 @@ export default function StrategicDraftHud({
             </span>
             {isPlayer && (
               <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-lo-gold/15 border border-lo-gold/30 text-lo-gold">
-                Tu equipo
+                {t("modals.hud.yourTeam")}
               </span>
             )}
             <span className="text-[10px] font-mono text-lo-silver/70 tabular-nums">
@@ -124,7 +127,7 @@ export default function StrategicDraftHud({
             </span>
           </div>
           <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border ${support.cls}`}>
-            {support.text}
+            {t(support.text)}
           </span>
         </div>
 
@@ -147,7 +150,7 @@ export default function StrategicDraftHud({
         {/* 3-Phase Tempo Meter */}
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[10px] font-mono text-lo-silver/80">
-            <span className="uppercase tracking-wider">Curva de Tempo</span>
+            <span className="uppercase tracking-wider">{t("modals.hud.tempoCurve")}</span>
             <span className="tabular-nums text-lo-beige">
               E {state.tempo.earlyScore} · M {state.tempo.midScore} · L {state.tempo.lateScore}
             </span>
@@ -178,19 +181,19 @@ export default function StrategicDraftHud({
         {/* Damage + Engage Taxonomy */}
         <div className="pt-1.5 border-t border-white/5 space-y-1.5 text-[10px]">
           <div className="flex items-center justify-between gap-2 text-lo-silver/85">
-            <span className="font-mono uppercase text-[9px] text-lo-silver/75">Daño</span>
+            <span className="font-mono uppercase text-[9px] text-lo-silver/75">{t("modals.hud.damage")}</span>
             <span className="font-medium text-lo-beige">
-              {DISTRIBUTION_LABELS[state.damageBalance.distribution]}
-              {state.damageBalance.tankShredAvailable ? ' · Anti-tanque' : ''}
+              {t(DISTRIBUTION_LABELS[state.damageBalance.distribution])}
+              {state.damageBalance.tankShredAvailable ? ' · ' + t('modals.hud.antiTank') : ''}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2 text-lo-silver/85">
-            <span className="font-mono uppercase text-[9px] text-lo-silver/75">Acceso / Control</span>
+            <span className="font-mono uppercase text-[9px] text-lo-silver/75">{t("modals.hud.accessControl")}</span>
             <span className="font-medium text-lo-beige truncate">
               {state.accessAndControl.engageTaxonomy.length > 0
                 ? state.accessAndControl.engageTaxonomy
                     .slice(0, 2)
-                    .map((e) => `${e.championId} (${ENGAGE_MODE_LABELS[e.mode]})`)
+                    .map((e) => `${e.championId} (${t(ENGAGE_MODE_LABELS[e.mode])})`)
                     .join(' · ')
                 : state.knownCount > 0
                 ? 'Sin iniciador primario fijado'
@@ -203,7 +206,7 @@ export default function StrategicDraftHud({
         {state.winConditions.length > 0 && (
           <div className="pt-1.5 border-t border-white/5 space-y-1">
             <div className="text-[9px] font-mono uppercase tracking-wider text-lo-silver/75">
-              Condiciones de Victoria
+              {t("modals.hud.winConditions")}
             </div>
             <div className="divide-y divide-white/5">
               {state.winConditions.slice(0, 2).map((wc) => {
@@ -214,12 +217,12 @@ export default function StrategicDraftHud({
                       <span className="text-lo-beige font-medium block truncate">{wc.labelEs}</span>
                       {wc.missingTools.length > 0 && (
                         <span className="text-[9.5px] text-lo-silver/70 block">
-                          Falta: {wc.missingTools.join(', ')}
+                          {t("modals.hud.missing", { tools: wc.missingTools.join(', ') })}
                         </span>
                       )}
                     </div>
                     <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border shrink-0 tabular-nums ${st.cls}`}>
-                      {st.text} · {wc.score}
+                      {t(st.text)} · {wc.score}
                     </span>
                   </div>
                 );
@@ -241,10 +244,10 @@ export default function StrategicDraftHud({
         <div className="flex items-center gap-2.5 min-w-0">
           <Compass className="w-4 h-4 text-lo-gold shrink-0" />
           <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-lo-gold">
-            Lectura Estratégica del Draft
+            {t("modals.hud.header")}
           </span>
           <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border ${waitingBadgeCls}`}>
-            Riesgo de espera: {allyState.waitingRisk.level === 'HIGH' ? 'ALTO' : allyState.waitingRisk.level === 'MEDIUM' ? 'MEDIO' : 'BAJO'}
+            {t('modals.hud.waitingRisk', { level: allyState.waitingRisk.level === 'HIGH' ? t('modals.hud.High') : allyState.waitingRisk.level === 'MEDIUM' ? t('modals.hud.Med') : t('modals.hud.Low') })}
           </span>
           {urgentNeeds.length > 0 && (
             <span className="text-[10px] font-mono text-rose-300 hidden sm:inline tabular-nums">
@@ -266,7 +269,7 @@ export default function StrategicDraftHud({
                 }`}
               >
                 <Layers className="w-3 h-3" />
-                <span>Estado 5v5</span>
+                <span>{t("modals.hud.state5v5")}</span>
               </button>
               <button
                 type="button"
@@ -278,7 +281,7 @@ export default function StrategicDraftHud({
                 }`}
               >
                 <Shield className="w-3 h-3" />
-                <span>Necesidades</span>
+                <span>{t("modals.hud.needs")}</span>
                 {urgentNeeds.length > 0 && (
                   <span className="text-rose-300 tabular-nums">({urgentNeeds.length})</span>
                 )}
@@ -293,7 +296,7 @@ export default function StrategicDraftHud({
                 }`}
               >
                 <GitCompare className="w-3 h-3" />
-                <span>Contrafactual</span>
+                <span>{t("modals.hud.counterfactual")}</span>
               </button>
             </div>
           )}
@@ -302,7 +305,7 @@ export default function StrategicDraftHud({
             type="button"
             onClick={() => setCollapsed(!collapsed)}
             className="p-1 rounded text-lo-silver hover:text-lo-gold hover:bg-white/5 transition-colors cursor-pointer"
-            aria-label={collapsed ? 'Expandir lectura estratégica' : 'Plegar lectura estratégica'}
+            aria-label={collapsed ? t('modals.hud.expand') : t('modals.hud.collapse')}
           >
             {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
           </button>
@@ -314,8 +317,8 @@ export default function StrategicDraftHud({
           {activeTab === 'identity' && (
             <div className="space-y-2.5">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {renderTeamColumn(blueState, 'Lado Azul', playerSide === 'BLUE')}
-                {renderTeamColumn(redState, 'Lado Rojo', playerSide === 'RED')}
+                {renderTeamColumn(blueState, t('modals.hud.blueSide'), playerSide === 'BLUE')}
+                {renderTeamColumn(redState, t('modals.hud.redSide'), playerSide === 'RED')}
               </div>
               {allyState.accessAndControl.damageProtectionNote && allyState.knownCount > 0 && (
                 <div className="px-3 py-2 rounded-lg bg-white/[0.03] border border-white/10 text-[11px] text-lo-silver/90 flex items-start gap-2">
@@ -331,7 +334,7 @@ export default function StrategicDraftHud({
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 <div className="p-2.5 rounded-lg bg-rose-500/5 border border-rose-500/20 space-y-1.5">
                   <div className="text-[10px] font-mono font-bold uppercase text-rose-300">
-                    Urgentes ({urgentNeeds.length})
+                    {t("modals.hud.urgent", { n: urgentNeeds.length })}
                   </div>
                   {urgentNeeds.length > 0 ? (
                     <ul className="space-y-1.5 text-[11px] text-lo-beige/90">
@@ -343,13 +346,13 @@ export default function StrategicDraftHud({
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-[11px] text-lo-silver/70">Sin vacíos críticos inmediatos.</p>
+                    <p className="text-[11px] text-lo-silver/70">{t("modals.hud.noUrgent")}</p>
                   )}
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-amber-500/5 border border-amber-500/20 space-y-1.5">
                   <div className="text-[10px] font-mono font-bold uppercase text-amber-300">
-                    Diferibles ({deferrableNeeds.length})
+                    {t("modals.hud.deferrable", { n: deferrableNeeds.length })}
                   </div>
                   {deferrableNeeds.length > 0 ? (
                     <ul className="space-y-1.5 text-[11px] text-lo-beige/90">
@@ -361,13 +364,13 @@ export default function StrategicDraftHud({
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-[11px] text-lo-silver/70">No quedan funciones abiertas diferibles.</p>
+                    <p className="text-[11px] text-lo-silver/70">{t("modals.hud.noDeferrable")}</p>
                   )}
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/20 space-y-1.5">
                   <div className="text-[10px] font-mono font-bold uppercase text-emerald-300">
-                    Cubiertas ({coveredNeeds.length})
+                    {t("modals.hud.covered", { n: coveredNeeds.length })}
                   </div>
                   {coveredNeeds.length > 0 ? (
                     <ul className="space-y-1.5 text-[11px] text-lo-beige/90">
@@ -379,7 +382,7 @@ export default function StrategicDraftHud({
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-[11px] text-lo-silver/70">Aún sin funciones estructurales cerradas.</p>
+                    <p className="text-[11px] text-lo-silver/70">{t("modals.hud.noCovered")}</p>
                   )}
                 </div>
               </div>
@@ -398,7 +401,7 @@ export default function StrategicDraftHud({
                 </div>
                 <div className="p-2.5 rounded-lg bg-black/25 border border-white/10 space-y-1">
                   <div className="text-[10px] font-mono uppercase font-bold text-cyan-300">
-                    Amenazas Confirmadas del Rival
+                    {t("modals.hud.threats")}
                   </div>
                   {allyState.urgentThreats.length > 0 ? (
                     <ul className="space-y-1 text-lo-beige/90">
@@ -409,8 +412,8 @@ export default function StrategicDraftHud({
                   ) : (
                     <p className="text-lo-silver/70">
                       {redState.knownCount === 0 && blueState.knownCount === 0
-                        ? 'Sin picks rivales fijados.'
-                        : 'Sin amenazas mecánicas extremas confirmadas en los picks visibles.'}
+                        ? t('modals.hud.noRivalPicks')
+                        : t('modals.hud.noThreats')}
                     </p>
                   )}
                 </div>
@@ -426,19 +429,19 @@ export default function StrategicDraftHud({
                     <div className="flex items-center gap-2">
                       <Activity className="w-3.5 h-3.5 text-lo-gold" />
                       <span className="font-semibold text-lo-beige">
-                        Último Pick ({lastEvolution.side === 'BLUE' ? 'Azul' : 'Rojo'}):{' '}
-                        {lastEvolution.champName} ({lastEvolution.roleConfirmed === false ? 'Rol sin confirmar' : lastEvolution.role})
+                        {t('modals.hud.lastPick', { side: lastEvolution.side === 'BLUE' ? t('modals.hud.blue') : t('modals.hud.red') })}{' '}
+                        {lastEvolution.champName} ({lastEvolution.roleConfirmed === false ? t('modals.hud.roleUnconfirmed') : lastEvolution.role})
                       </span>
                     </div>
                     <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums">
                       <span className={lastEvolution.delta.deltaLane >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
-                        Δ Línea {formatDelta(lastEvolution.delta.deltaLane)}
+                        {t("modals.hud.dLane", { v: formatDelta(lastEvolution.delta.deltaLane) })}
                       </span>
                       <span className={lastEvolution.delta.deltaComp >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
-                        Δ Comp {formatDelta(lastEvolution.delta.deltaComp)}
+                        {t("modals.hud.dComp", { v: formatDelta(lastEvolution.delta.deltaComp) })}
                       </span>
                       <span className={lastEvolution.delta.deltaOverall >= 0 ? 'text-lo-gold font-bold' : 'text-rose-300 font-bold'}>
-                        Δ Global {formatDelta(lastEvolution.delta.deltaOverall)}
+                        {t("modals.hud.dGlobal", { v: formatDelta(lastEvolution.delta.deltaOverall) })}
                       </span>
                     </div>
                   </div>
@@ -446,7 +449,7 @@ export default function StrategicDraftHud({
                   <div className="px-3 py-2 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
                     <div>
                       <span className="text-[9.5px] font-mono uppercase text-lo-gold block">
-                        Qué Cambió en el Draft
+                        {t("modals.hud.whatChanged")}
                       </span>
                       <p className="text-lo-beige/90 leading-snug">{lastEvolution.delta.whatChanged}</p>
                       <p className="text-[10px] text-cyan-300/90 mt-1">
@@ -466,7 +469,7 @@ export default function StrategicDraftHud({
 
                   <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                     <span className="text-emerald-300">
-                      Siguiente prioridad: {lastEvolution.delta.highestPriorityNextPick}
+                      {t("modals.hud.nextPriority", { pick: lastEvolution.delta.highestPriorityNextPick })}
                     </span>
                     {lastEvolution.delta.alternativeComparison && (
                       <span className="text-lo-silver/80 italic">
@@ -477,7 +480,7 @@ export default function StrategicDraftHud({
                 </div>
               ) : (
                 <div className="px-3 py-3 rounded-lg bg-black/20 border border-white/10 text-[11px] text-lo-silver/75">
-                  Bloquea o simula un pick para ver su impacto marginal (Δ Línea / Δ Comp / Δ Global), necesidades cubiertas y análisis contrafactual.
+                  {t("modals.hud.emptyEvolution")}
                 </div>
               )}
             </div>

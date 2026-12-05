@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from "react";
+import { useTranslation } from "../i18n";
 import { useAccessibleDialog } from "../hooks/useAccessibleDialog";
 import {
   X,
@@ -29,6 +30,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
   history,
   onClearHistory,
 }) => {
+  const { t } = useTranslation();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
 
@@ -50,7 +52,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
       id="tactical-progress-modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Mi Progreso Táctico"
+      aria-label={t("modals.tactical.title")}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -70,20 +72,20 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
             </div>
             <div>
               <h2 className="text-base lg:text-lg font-serif italic text-lo-gold tracking-tight">
-                Mi Progreso Táctico
+                {t("modals.tactical.title")}
               </h2>
               <p className="text-[11px] text-lo-silver/85">
-                Análisis longitudinal de patrones de decisión a través de escenarios completados
+                {t("modals.tactical.subtitle")}
               </p>
             </div>
           </div>
           <button
             id="close-tactical-progress-btn"
             type="button"
-            aria-label="Cerrar progreso táctico"
+            aria-label={t("modals.tactical.close")}
             onClick={onClose}
             className="p-2 rounded-lg text-lo-silver/75 hover:text-white hover:bg-white/10 transition-colors"
-            title="Cerrar modal"
+            title={t("modals.tactical.closeModal")}
           >
             <X className="w-5 h-5" />
           </button>
@@ -95,25 +97,25 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-4 rounded-xl bg-white/5 border border-white/5 flex flex-col justify-between">
               <span className="text-[10px] font-bold uppercase tracking-wider text-lo-silver/80">
-                Decisiones
+                {t("modals.tactical.decisions")}
               </span>
               <div className="text-2xl font-mono font-black text-white mt-1 tabular-nums">
                 {summary.totalDecisions}
               </div>
               <span className="text-[9px] text-lo-gold/90 mt-1 font-mono">
-                Registradas
+                {t("modals.tactical.recorded")}
               </span>
             </div>
 
             <div className="p-4 rounded-xl bg-white/5 border border-white/5 flex flex-col justify-between">
               <span className="text-[10px] font-bold uppercase tracking-wider text-lo-silver/80">
-                Escenarios
+                {t("modals.tactical.scenarios")}
               </span>
               <div className="text-2xl font-mono font-black text-white mt-1 tabular-nums">
                 {summary.totalScenarios}
               </div>
               <span className="text-[9px] text-lo-silver/80 mt-1">
-                Completados
+                {t("modals.tactical.completed")}
               </span>
             </div>
 
@@ -128,30 +130,30 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                 )}
               </div>
               <span className="text-[9px] text-lo-silver/80 mt-1">
-                General
+                {t("modals.tactical.general")}
               </span>
             </div>
 
             <div className="p-4 rounded-xl bg-white/5 border border-white/5 flex flex-col justify-between">
               <span className="text-[10px] font-bold uppercase tracking-wider text-lo-silver/80">
-                Distribución
+                {t("modals.tactical.distribution")}
               </span>
               <div className="flex items-center gap-1.5 flex-wrap mt-1">
                 <span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  {summary.verdictDistribution.EXCELLENT} Exc
+                  {summary.verdictDistribution.EXCELLENT} {t("modals.tactical.vEXCELLENT")}
                 </span>
                 <span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-blue-500/20 text-blue-400 border border-blue-500/30">
-                  {summary.verdictDistribution.SOLID} Sól
+                  {summary.verdictDistribution.SOLID} {t("modals.tactical.vSOLID")}
                 </span>
                 <span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                  {summary.verdictDistribution.RISKY} Ries
+                  {summary.verdictDistribution.RISKY} {t("modals.tactical.vRISKY")}
                 </span>
                 <span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
-                  {summary.verdictDistribution.BLUNDER} Error
+                  {summary.verdictDistribution.BLUNDER} {t("modals.tactical.vBLUNDER")}
                 </span>
               </div>
               <span className="text-[9px] text-lo-silver/80 mt-1">
-                Veredictos
+                {t("modals.tactical.verdicts")}
               </span>
             </div>
           </div>
@@ -163,13 +165,13 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                 <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                 <div className="space-y-1.5">
                   <h3 className="text-sm font-bold text-amber-300">
-                    Todavía no hay suficientes decisiones para detectar un patrón.
+                    {t("modals.tactical.notEnoughTitle")}
                   </h3>
                   <p className="text-xs text-amber-200/80 leading-relaxed font-serif italic">
-                    Para asegurar rigor metodológico y descartar la varianza aleatoria de escenarios individuales, el sistema requiere un mínimo de <strong>8 decisiones observables</strong> dentro de una misma categoría, rol, arquetipo o concepto estratégico antes de consolidar observaciones longitudinales.
+                    {t("modals.tactical.bodyPre")}<strong>{t("modals.tactical.bodyStrong")}</strong>{t("modals.tactical.bodyPost")}
                   </p>
                   <div className="flex items-center gap-2 pt-1 font-mono text-[11px] text-amber-400">
-                    <span>Muestra actual: {summary.totalDecisions} / 8 decisiones</span>
+                    <span>{t("modals.tactical.sample", { n: summary.totalDecisions })}</span>
                   </div>
                 </div>
               </div>
@@ -183,11 +185,11 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                 <div className="flex items-center gap-2">
                   <Award className="w-4 h-4 text-lo-gold" />
                   <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
-                    Patrones con Muestra Suficiente (≥8 decisiones)
+                    {t("modals.tactical.qualified")}
                   </h3>
                 </div>
                 <span className="text-[10px] text-lo-silver/75 font-mono">
-                  {summary.qualifiedDimensions.length} categoría(s) activa(s)
+                  {t("modals.tactical.activeCategories", { n: summary.qualifiedDimensions.length })}
                 </span>
               </div>
 
@@ -224,14 +226,14 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                                   : "bg-white/10 text-lo-silver border border-white/10"
                             }`}
                           >
-                            {dim.temporalTrend === "IMPROVING" && `+${dim.temporalDelta} pts reciente`}
-                            {dim.temporalTrend === "DECLINING" && `${dim.temporalDelta} pts reciente`}
-                            {dim.temporalTrend === "STABLE" && "Rendimiento homogéneo"}
+                            {dim.temporalTrend === "IMPROVING" && t("modals.tactical.recentUp", { n: dim.temporalDelta })}
+                            {dim.temporalTrend === "DECLINING" && t("modals.tactical.recentDown", { n: dim.temporalDelta })}
+                            {dim.temporalTrend === "STABLE" && t("modals.tactical.homogeneous")}
                           </span>
                         )}
                         <div className="flex items-center gap-1">
                           <span className="text-[8px] px-1.5 py-0.5 rounded font-bold bg-emerald-500/15 text-emerald-400">
-                            {dim.verdictDistribution.EXCELLENT} Exc
+                            {dim.verdictDistribution.EXCELLENT} {t("modals.tactical.vEXCELLENT")}
                           </span>
                           <span className="text-[8px] px-1.5 py-0.5 rounded font-bold bg-blue-500/15 text-blue-400">
                             {dim.verdictDistribution.SOLID} Sol
@@ -253,7 +255,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                     {dim.blindspotExamples && dim.blindspotExamples.length > 0 && (
                       <div className="pt-2 border-t border-white/5">
                         <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/75 block mb-1.5">
-                          Blindspots observados en esta dimensión:
+                          {t("modals.tactical.blindspots")}
                         </span>
                         <ul className="space-y-1">
                           {dim.blindspotExamples.map((blindspot, bIdx) => (
@@ -280,7 +282,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-cyan-400" />
                 <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-300">
-                  Patrones de Decisión Observados (Basado en Evidencia)
+                  {t("modals.tactical.patterns")}
                 </h3>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -310,7 +312,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
               <div className="flex items-center gap-2">
                 <Layers className="w-3.5 h-3.5 text-lo-silver/75" />
                 <h4 className="text-[11px] font-bold uppercase tracking-wider text-lo-silver/75">
-                  Categorías en acumulación ({'<'}8 decisiones para desbloquear)
+                  {t("modals.tactical.accumulating")}
                 </h4>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -336,7 +338,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
             <div className="space-y-3 pt-3 border-t border-white/10">
               <div className="flex items-center justify-between">
                 <h4 className="text-[11px] font-bold uppercase tracking-wider text-lo-silver/80">
-                  Registro histórico de decisiones ({history.length})
+                  {t("modals.tactical.historyLog", { n: history.length })}
                 </h4>
                 {history.length > 5 && (
                   <button
@@ -408,11 +410,11 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                     className="text-[10px] text-rose-400/80 hover:text-rose-400 hover:underline flex items-center gap-1 transition-colors"
                   >
                     <RotateCcw className="w-3 h-3" />
-                    Resetear historial persistido
+                    {t("modals.tactical.reset")}
                   </button>
                 ) : (
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-rose-300">¿Confirmar reseteo?</span>
+                    <span className="text-[10px] text-rose-300">{t("modals.tactical.confirmReset")}</span>
                     <button
                       id="confirm-clear-history-btn"
                       onClick={() => {
@@ -421,13 +423,13 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
                       }}
                       className="px-2 py-0.5 bg-rose-500/30 text-rose-300 border border-rose-500/50 rounded text-[9px] font-bold uppercase hover:bg-rose-500/50"
                     >
-                      Sí, borrar
+                      {t("modals.tactical.yesDelete")}
                     </button>
                     <button
                       onClick={() => setShowClearConfirm(false)}
                       className="text-[9px] text-lo-silver/75 hover:text-white"
                     >
-                      Cancelar
+                      {t("modals.tactical.cancel")}
                     </button>
                   </div>
                 )}
@@ -439,7 +441,7 @@ export const TacticalProgressModal: React.FC<TacticalProgressModalProps> = ({
             onClick={onClose}
             className="px-4 py-1.5 bg-lo-gold text-lo-deep font-bold text-xs uppercase tracking-wider rounded-lg hover:bg-white transition-all shadow-md"
           >
-            Cerrar
+            {t("modals.tactical.closeBtn")}
           </button>
         </div>
       </div>

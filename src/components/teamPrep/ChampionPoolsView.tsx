@@ -9,6 +9,8 @@
  *  - Separación estricta: maestría sin partidas recientes ≠ experiencia competitiva actual
  */
 
+import { useTranslation } from "../../i18n";
+import type { TranslationKey } from '../../i18n/es';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -63,12 +65,12 @@ interface ChampionPoolsViewProps {
 
 type PoolSubView = 'PLAYER' | 'TEAM' | 'ROLE' | 'SCOUTING';
 
-const TIER_OPTIONS: { id: PoolTier; label: string; cls: string }[] = [
-  { id: 'SIGNATURE', label: 'Signature', cls: 'text-lo-gold' },
-  { id: 'COMFORT', label: 'Comfort', cls: 'text-emerald-300' },
-  { id: 'FLEX', label: 'Flex', cls: 'text-cyan-300' },
-  { id: 'SITUATIONAL', label: 'Situacional', cls: 'text-lo-beige' },
-  { id: 'LEARNING', label: 'En práctica', cls: 'text-lo-silver' },
+const TIER_OPTIONS: { id: PoolTier; label: TranslationKey; cls: string }[] = [
+  { id: 'SIGNATURE', label: 'teamPrep.pools.tierSignature', cls: 'text-lo-gold' },
+  { id: 'COMFORT', label: 'teamPrep.pools.tierComfort', cls: 'text-emerald-300' },
+  { id: 'FLEX', label: 'teamPrep.pools.tierFlex', cls: 'text-cyan-300' },
+  { id: 'SITUATIONAL', label: 'teamPrep.pools.tierSituational', cls: 'text-lo-beige' },
+  { id: 'LEARNING', label: 'teamPrep.pools.tierLearning', cls: 'text-lo-silver' },
 ];
 
 export default function ChampionPoolsView({
@@ -79,6 +81,7 @@ export default function ChampionPoolsView({
   initialPlayerId,
   onUpdateWorkspace,
 }: ChampionPoolsViewProps) {
+  const { t } = useTranslation();
   const [subView, setSubView] = useState<PoolSubView>('PLAYER');
   const [selectedTeamId, setSelectedTeamId] = useState<string>(
     initialTeamId || workspace.activeOwnTeamId || workspace.teams[0]?.id || ''
@@ -274,7 +277,7 @@ export default function ChampionPoolsView({
       champions.map((c) => ({ id: c.id, name: c.name }))
     );
     if (rows.length === 0) {
-      setExternalNotice(`No se reconoció ninguna fila válida.${rejected.length ? `\nNo reconocidas: ${rejected.slice(0, 5).join(' | ')}` : ''}`);
+      setExternalNotice(t('teamPrep.pools.noValidRows') + (rejected.length ? '\n' + t('teamPrep.pools.notRecognized', { rows: rejected.slice(0, 5).join(' | ') }) : ''));
       return;
     }
     const nowIso = new Date().toISOString();
@@ -295,7 +298,7 @@ export default function ChampionPoolsView({
       ),
     }));
     setExternalNotice(
-      `Importados ${rows.length} campeones de «${externalLabel.trim() || 'Externa'}».${rejected.length ? `\nIgnoradas ${rejected.length} fila(s) no reconocidas: ${rejected.slice(0, 3).join(' | ')}` : ''}`
+      t('teamPrep.pools.imported', { n: rows.length, source: externalLabel.trim() || t('teamPrep.pools.external') }) + (rejected.length ? '\n' + t('teamPrep.pools.ignored', { n: rejected.length, rows: rejected.slice(0, 3).join(' | ') }) : '')
     );
     setExternalText('');
   };
@@ -319,7 +322,7 @@ export default function ChampionPoolsView({
     if (!selectedTeam || !selectedPlayer || syncingPlayerId) return;
     if (activeRiotSyncs.has(selectedPlayer.id)) {
       // La automática puede estar esperando la ventana de Riot: se la detiene y esta toma el control de inmediato.
-      setSyncNoticeByPlayer((prev) => ({ ...prev, [selectedPlayer.id]: 'Deteniendo la sincronización automática para continuar manualmente…' }));
+      setSyncNoticeByPlayer((prev) => ({ ...prev, [selectedPlayer.id]: t('teamPrep.pools.stoppingAuto') }));
       requestCancelRiotSync(selectedPlayer.id);
       await waitRiotSyncIdle(selectedPlayer.id);
       if (!mountedRef.current) return;
@@ -335,7 +338,7 @@ export default function ChampionPoolsView({
     if (!acc || (!acc.puuid && (!acc.gameName || !acc.tagLine))) {
       setSyncNoticeByPlayer((prev) => ({
         ...prev,
-        [selectedPlayer.id]: 'Cargá un Riot ID (Nombre#TAG) en Roster antes de sincronizar.',
+        [selectedPlayer.id]: t('teamPrep.pools.needRiotId'),
       }));
       return;
     }
@@ -372,7 +375,7 @@ export default function ChampionPoolsView({
           setSyncNoticeByPlayer((prev) => ({
             ...prev,
             [targetPlayerId]: waitingMs
-              ? `Límite de Riot alcanzado: esperando ${Math.round(waitingMs / 1000)}s para continuar…`
+              ? t('teamPrep.pools.rateWaiting', { s: Math.round(waitingMs / 1000) })
               : `Descargando historial… ${merged.riotAccount?.analyzedMatchesCount ?? 0} partidas (${backlogRemaining} pendientes)`,
           }));
           onUpdateWorkspace((prev) => ({
@@ -399,9 +402,7 @@ export default function ChampionPoolsView({
       const result = { masteryHighlights: finalAcc?.masteryHighlights || [] };
       setSyncNoticeByPlayer((prev) => ({
         ...prev,
-        [targetPlayerId]: `Sincronizado en ${loop.rounds} ronda(s): ${finalAcc?.analyzedMatchesCount ?? 0} partidas en el registro${
-          (finalAcc?.backlogRemaining ?? 0) > 0 ? ` (${finalAcc?.backlogRemaining}+ pendientes)` : ''
-        }. ${loop.stoppedReason || (loop.completed ? 'Historial completo.' : '')}`,
+        [targetPlayerId]: t('teamPrep.pools.synced', { rounds: loop.rounds, games: finalAcc?.analyzedMatchesCount ?? 0, backlog: (finalAcc?.backlogRemaining ?? 0) > 0 ? t('teamPrep.pools.backlog', { n: finalAcc?.backlogRemaining ?? 0 }) : '', tail: loop.stoppedReason || (loop.completed ? t('teamPrep.pools.fullHistory') : '') }),
       }));
 
       setMasteryHighlightsByPlayer((prev) => ({
@@ -410,7 +411,7 @@ export default function ChampionPoolsView({
       }));
     } catch (err: unknown) {
       if (!mountedRef.current) return;
-      const msg = err instanceof Error && err.message ? err.message : 'Error al sincronizar con Riot API.';
+      const msg = err instanceof Error && err.message ? err.message : t('teamPrep.pools.syncError');
       onUpdateWorkspace((prev) => ({
         ...prev,
         teams: prev.teams.map((t) =>
@@ -448,7 +449,7 @@ export default function ChampionPoolsView({
     if (idx <= 0 || idx >= raw.length - 1) {
       setSyncNoticeByPlayer((prev) => ({
         ...prev,
-        [selectedPlayer.id]: 'Ingresá un Riot ID completo en formato Nombre#TAG antes de vincular.',
+        [selectedPlayer.id]: t('teamPrep.pools.needFullRiotId'),
       }));
       return;
     }
@@ -498,12 +499,12 @@ export default function ChampionPoolsView({
       }));
       setSyncNoticeByPlayer((prev) => ({
         ...prev,
-        [targetPlayerId]: `Cuenta vinculada y guardada: ${result.analyzedMatchesCount} partidas descargadas${result.backlogRemaining > 0 ? ` (${result.backlogRemaining}+ pendientes: sincronizá de nuevo)` : ''}, ${result.totalMasteryCount} campeones con maestría.`,
+        [targetPlayerId]: t('teamPrep.pools.linked', { games: result.analyzedMatchesCount, backlog: result.backlogRemaining > 0 ? t('teamPrep.pools.backlogAgain', { n: result.backlogRemaining }) : '', mastery: result.totalMasteryCount }),
       }));
     } catch (err: unknown) {
       setSyncNoticeByPlayer((prev) => ({
         ...prev,
-        [targetPlayerId]: err instanceof Error && err.message ? err.message : 'No se pudo vincular el Riot ID.',
+        [targetPlayerId]: err instanceof Error && err.message ? err.message : t('teamPrep.pools.linkFailed'),
       }));
     } finally {
       setSyncingPlayerId(null);
@@ -541,10 +542,10 @@ export default function ChampionPoolsView({
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              { id: 'PLAYER', label: 'Por Jugador' },
-              { id: 'TEAM', label: 'Por Equipo' },
-              { id: 'ROLE', label: 'Por Rol' },
-              { id: 'SCOUTING', label: 'Scouting Rival' },
+              { id: 'PLAYER', label: t('teamPrep.pools.tabPlayer') },
+              { id: 'TEAM', label: t('teamPrep.pools.tabTeam') },
+              { id: 'ROLE', label: t('teamPrep.pools.tabRole') },
+              { id: 'SCOUTING', label: t('teamPrep.pools.tabScouting') },
             ] as { id: PoolSubView; label: string }[]
           ).map((tab) => (
             <button
@@ -563,7 +564,7 @@ export default function ChampionPoolsView({
         </div>
 
         <div className="flex items-center gap-2 text-xs">
-          <span className="text-lo-silver">Equipo:</span>
+          <span className="text-lo-silver">{t("teamPrep.pools.team")}</span>
           <select
             value={selectedTeam?.id || ''}
             onChange={(e) => {
@@ -592,14 +593,14 @@ export default function ChampionPoolsView({
             <AlertCircle className="w-4 h-4 text-cyan-300 shrink-0" />
           )}
           <div className="text-[11px] text-lo-silver">
-            <span className="font-semibold text-lo-beige">Sincronización Riot API:</span>{' '}
+            <span className="font-semibold text-lo-beige">{t("teamPrep.pools.syncRiot")}</span>{' '}
             {capabilities.riotApiConfigured
-              ? 'Activa en servidor. Sincroniza maestría, rango y partidas recientes SR por jugador.'
-              : 'Pendiente de RIOT_API_KEY en el servidor. Podés cargar pools manualmente sin inventar maestría ni winrates.'}
+              ? t('teamPrep.pools.apiActive')
+              : t('teamPrep.pools.apiPending')}
           </div>
         </div>
         <span className="text-[10px] font-mono text-lo-silver">
-          Separación estricta: experiencia personal ≠ evidencia pro · maestría ≠ partidas recientes
+          {t("teamPrep.pools.separation")}
         </span>
       </div>
 
@@ -639,7 +640,7 @@ export default function ChampionPoolsView({
             <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3 text-xs">
               <div className="font-semibold text-lo-gold flex items-center gap-1.5">
                 <Plus className="w-3.5 h-3.5" />
-                Agregar campeón a {selectedPlayer.displayName.trim() || selectedPlayer.position}
+                {t("teamPrep.pools.addChampTo", { name: selectedPlayer.displayName.trim() || selectedPlayer.position })}
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -654,7 +655,7 @@ export default function ChampionPoolsView({
                   >
                     {TIER_OPTIONS.map((o) => (
                       <option key={o.id} value={o.id}>
-                        {o.label}
+                        {t(o.label)}
                       </option>
                     ))}
                   </select>
@@ -665,7 +666,7 @@ export default function ChampionPoolsView({
                   </label>
                   <input
                     type="text"
-                    placeholder="Ej. Blind B1 / Solo vs dive"
+                    placeholder={t("teamPrep.pools.notesPlaceholder")}
                     value={newNotes}
                     onChange={(e) => setNewNotes(e.target.value)}
                     className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -699,7 +700,7 @@ export default function ChampionPoolsView({
                 <Search className="w-3.5 h-3.5 text-lo-silver absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Buscar campeón para agregar..."
+                  placeholder={t("teamPrep.pools.searchPlaceholder")}
                   value={champQuery}
                   onChange={(e) => setChampQuery(e.target.value)}
                   className="w-full pl-8 pr-3 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
@@ -796,8 +797,8 @@ export default function ChampionPoolsView({
                         onClick={handleLinkAndSyncInline}
                         title={
                           capabilities.riotApiConfigured
-                            ? 'Vincular cuenta Riot y guardar Champion Pool automáticamente'
-                            : 'Configurá RIOT_API_KEY en el servidor para vincular'
+                            ? t('teamPrep.pools.linkTitle')
+                            : t('teamPrep.pools.configKey')
                         }
                         className="px-2.5 py-1 rounded border border-cyan-400/40 text-[11px] text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
                       >
@@ -843,7 +844,7 @@ export default function ChampionPoolsView({
                   }`}
                 >
                   {waitSec > 0
-                    ? `Límite de Riot alcanzado: continúa solo en ${waitSec}s (la sincronización se reanuda automáticamente)…`
+                    ? t('teamPrep.pools.rateAuto', { s: waitSec })
                     : selectedPlayer.riotAccount?.syncState === 'ERROR'
                       ? selectedPlayer.riotAccount.syncError
                       : syncNoticeByPlayer[selectedPlayer.id] || selectedPlayer.riotAccount?.syncNote}
@@ -852,7 +853,7 @@ export default function ChampionPoolsView({
 
               <details className="rounded border border-sky-400/20 bg-sky-500/5 text-[11px]" data-testid="external-import">
                 <summary className="px-2 py-1.5 cursor-pointer text-sky-300">
-                  Importar estadísticas de otra fuente (op.gg, u.gg, etc.)
+                  {t("teamPrep.pools.importStats")}
                 </summary>
                 <div className="p-2 space-y-2">
                   {selectedPlayer.riotAccount?.gameName && selectedPlayer.riotAccount?.tagLine && (
@@ -867,14 +868,13 @@ export default function ChampionPoolsView({
                     </a>
                   )}
                   <p className="text-lo-silver">
-                    Pegá la tabla de campeones (una fila por campeón, por ejemplo «Ziggs 8 5W 3L» o «Ziggs, 8, 5, 3»).
-                    Se marca como dato no verificado y no se suma a lo de Riot: se usa el mayor de ambos.
+                    {t("teamPrep.pools.importHelp")}
                   </p>
                   <input
                     value={externalLabel}
                     onChange={(e) => setExternalLabel(e.target.value)}
                     className="px-2 py-1 rounded bg-lo-deep border border-white/15 text-lo-beige w-40"
-                    placeholder="Fuente (op.gg)"
+                    placeholder={t("teamPrep.pools.sourcePlaceholder")}
                   />
                   <textarea
                     value={externalText}
@@ -888,7 +888,7 @@ export default function ChampionPoolsView({
                     onClick={handleExternalImport}
                     className="px-3 py-1 rounded border border-sky-400/40 text-sky-300 hover:bg-sky-500/10 cursor-pointer"
                   >
-                    Importar
+                    {t("teamPrep.pools.importBtn")}
                   </button>
                   {externalNotice && <div className="text-lo-silver whitespace-pre-line">{externalNotice}</div>}
                 </div>
@@ -908,10 +908,10 @@ export default function ChampionPoolsView({
                 <div className="py-12 text-center space-y-2">
                   <BookOpen className="w-6 h-6 text-lo-silver/40 mx-auto" />
                   <p className="text-xs text-lo-silver">
-                    Este jugador aún no tiene campeones registrados en su pool.
+                    {t("teamPrep.pools.empty")}
                   </p>
                   <p className="text-[11px] text-lo-silver/70">
-                    Agregá picks manualmente desde el buscador de la izquierda o sincronizá su cuenta Riot vinculada.
+                    {t("teamPrep.pools.emptyHint")}
                   </p>
                 </div>
               ) : (
@@ -919,12 +919,12 @@ export default function ChampionPoolsView({
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
-                        <th className="py-2 pr-3">Campeón</th>
-                        <th className="py-2 px-2">Tier</th>
-                        <th className="py-2 px-2">Roles</th>
-                        <th className="py-2 px-2">Riot Stats</th>
-                        <th className="py-2 px-2">Notas</th>
-                        <th className="py-2 pl-2 text-right">Quitar</th>
+                        <th className="py-2 pr-3">{t("teamPrep.pools.colChampion")}</th>
+                        <th className="py-2 px-2">{t("teamPrep.pools.colTier")}</th>
+                        <th className="py-2 px-2">{t("teamPrep.pools.colRoles")}</th>
+                        <th className="py-2 px-2">{t("teamPrep.pools.colRiotStats")}</th>
+                        <th className="py-2 px-2">{t("teamPrep.pools.colNotes")}</th>
+                        <th className="py-2 pl-2 text-right">{t("teamPrep.pools.colRemove")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -965,7 +965,7 @@ export default function ChampionPoolsView({
                               >
                                 {TIER_OPTIONS.map((o) => (
                                   <option key={o.id} value={o.id}>
-                                    {o.label}
+                                    {t(o.label)}
                                   </option>
                                 ))}
                               </select>
@@ -994,7 +994,7 @@ export default function ChampionPoolsView({
                               {rs ? (
                                 isMasteryOnly ? (
                                   <div className="text-amber-300">
-                                    Solo maestría · 0J recientes
+                                    {t("teamPrep.pools.masteryOnly")}
                                     <div className="text-[10px] text-lo-silver">
                                       M{rs.masteryLevel ?? '?'} ({Math.round((rs.masteryPoints || 0) / 1000)}k pts)
                                     </div>
@@ -1015,10 +1015,10 @@ export default function ChampionPoolsView({
                                   </div>
                                 )
                               ) : (
-                                <span className="text-lo-silver">Sin sync Riot</span>
+                                <span className="text-lo-silver">{t("teamPrep.pools.noSync")}</span>
                               )}
                               {entry.externalStats && (
-                                <div className="text-[10px] text-sky-300" title="Importado manualmente; no verificado por Riot">
+                                <div className="text-[10px] text-sky-300" title={t("teamPrep.pools.importedTitle")}>
                                   {entry.externalStats.label}: {entry.externalStats.games}J · {entry.externalStats.wins}W-{entry.externalStats.losses}L
                                 </div>
                               )}
@@ -1051,10 +1051,10 @@ export default function ChampionPoolsView({
               <div className="p-4 rounded-lg border border-amber-500/25 bg-amber-500/5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-amber-200">
-                    Maestrías históricas en Riot (0 partidas recientes)
+                    {t("teamPrep.pools.histMastery")}
                   </div>
                   <span className="text-[10px] font-mono text-amber-300/80">
-                    No equivalen a práctica actual
+                    {t("teamPrep.pools.notCurrent")}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -1082,10 +1082,10 @@ export default function ChampionPoolsView({
                           <button
                             type="button"
                             onClick={() =>
-                              addChampToPlayer(champObj, 'SITUATIONAL', 'Agregado desde maestría Riot')
+                              addChampToPlayer(champObj, 'SITUATIONAL', t('teamPrep.pools.addedFromMastery'))
                             }
                             className="text-lo-gold hover:text-white font-mono cursor-pointer"
-                            title="Agregar manualmente como Situacional"
+                            title={t("teamPrep.pools.addSituational")}
                           >
                             +Pool
                           </button>
@@ -1105,10 +1105,10 @@ export default function ChampionPoolsView({
         <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
-              Pool consolidado de [{selectedTeam.tag}] {selectedTeam.name}
+              {t("teamPrep.pools.teamPool", { tag: selectedTeam.tag, name: selectedTeam.name })}
             </h3>
             <span className="text-[11px] font-mono text-lo-silver tabular-nums">
-              {teamPoolRows.length} campeones únicos
+              {t("teamPrep.pools.uniqueChamps", { n: teamPoolRows.length })}
             </span>
           </div>
           {teamPoolRows.length === 0 ? (
@@ -1120,12 +1120,12 @@ export default function ChampionPoolsView({
               <table className="w-full text-left text-xs border-collapse tabular-nums">
                 <thead>
                   <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
-                    <th className="py-2 pr-3">Campeón</th>
-                    <th className="py-2 px-2">Prioridad máxima</th>
-                    <th className="py-2 px-2">Roles</th>
-                    <th className="py-2 px-2">Jugadores</th>
-                    <th className="py-2 px-2">Historial local</th>
-                    <th className="py-2 px-2">Riot reciente</th>
+                    <th className="py-2 pr-3">{t("teamPrep.pools.colChampion")}</th>
+                    <th className="py-2 px-2">{t("teamPrep.pools.colMaxPriority")}</th>
+                    <th className="py-2 px-2">{t("teamPrep.pools.colRoles")}</th>
+                    <th className="py-2 px-2">{t("teamPrep.pools.colPlayers")}</th>
+                    <th className="py-2 px-2">{t("teamPrep.pools.colLocalHistory")}</th>
+                    <th className="py-2 px-2">{t("teamPrep.pools.colRiotRecent")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1158,7 +1158,7 @@ export default function ChampionPoolsView({
                         {row.riotGamesTotal !== null
                           ? row.riotGamesTotal > 0
                             ? `${row.riotGamesTotal}J`
-                            : 'Solo maestría'
+                            : t('teamPrep.pools.masteryOnlyShort')
                           : '—'}
                       </td>
                     </tr>
@@ -1230,11 +1230,11 @@ export default function ChampionPoolsView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
-                Comparativa Scouting: Propio vs Rival
+                {t("teamPrep.pools.scoutCompare")}
               </h3>
               <p className="text-[11px] text-lo-silver">
-                {ownTeam ? ownTeam.name : 'Sin equipo propio activo'} vs{' '}
-                {rivalTeam ? rivalTeam.name : 'Sin equipo rival activo (creá o activá uno en Team)'}
+                {ownTeam ? ownTeam.name : t('teamPrep.pools.noOwnTeam')} vs{' '}
+                {rivalTeam ? rivalTeam.name : t('teamPrep.pools.noRivalTeam')}
               </p>
             </div>
           </div>
@@ -1257,7 +1257,7 @@ export default function ChampionPoolsView({
                       <div className="text-[11px] font-semibold text-lo-blue">
                         Propio · <span className="text-lo-beige">{row.ownPlayerName || 'Sin asignar'}</span>
                       </div>
-                      <PoolChips entries={row.ownPool} masteries={ownPlayer?.riotAccount?.masteries} champNameOf={champNameOf} limit={6} emptyText="Pool vacío" />
+                      <PoolChips entries={row.ownPool} masteries={ownPlayer?.riotAccount?.masteries} champNameOf={champNameOf} limit={6} emptyText={t("teamPrep.pools.emptyPool")} />
                     </div>
                     <div className="bg-[#060f19] p-3 space-y-2">
                       <div className="text-[11px] font-semibold text-lo-red">
@@ -1270,7 +1270,7 @@ export default function ChampionPoolsView({
                     <footer className="px-3 py-2 border-t border-white/10 flex flex-wrap gap-x-5 gap-y-1.5 text-[11px]">
                       {row.contestedChampions.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-lo-silver">En disputa:</span>
+                          <span className="text-lo-silver">{t("teamPrep.pools.contested")}</span>
                           {row.contestedChampions.map((c) => (
                             <span key={c} className="px-1.5 py-0.5 rounded bg-amber-400/10 border border-amber-400/30 text-amber-200">{champNameOf(c)}</span>
                           ))}
@@ -1278,7 +1278,7 @@ export default function ChampionPoolsView({
                       )}
                       {row.rivalPriorityChampions.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-lo-silver">Prioridad rival:</span>
+                          <span className="text-lo-silver">{t("teamPrep.pools.rivalPriority")}</span>
                           {row.rivalPriorityChampions.map((c) => (
                             <span key={c} className="px-1.5 py-0.5 rounded bg-lo-red/10 border border-lo-red/30 text-red-200">{champNameOf(c)}</span>
                           ))}

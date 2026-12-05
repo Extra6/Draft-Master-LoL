@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { useTranslation } from "../i18n";
 import React, { useRef } from "react";
 import { useAccessibleDialog } from "../hooks/useAccessibleDialog";
 import {
@@ -39,6 +40,7 @@ export default function DraftLearningSummaryModal({
   onClose,
   onStartNewDraft,
 }: DraftLearningSummaryModalProps) {
+  const { t } = useTranslation();
   const modalRef = useRef<HTMLDivElement | null>(null);
   useAccessibleDialog({
     isOpen,
@@ -67,7 +69,7 @@ export default function DraftLearningSummaryModal({
       id="draft-learning-summary-modal"
       role="dialog"
       aria-modal="true"
-      aria-label="Evaluación del Draft"
+      aria-label={t("modals.learning.heading")}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -82,10 +84,10 @@ export default function DraftLearningSummaryModal({
             </div>
             <div>
               <div className="text-[10px] font-mono uppercase tracking-[0.25em] text-lo-gold font-bold">
-                Evaluación General Post-Draft
+                {t("modals.learning.postDraft")}
               </div>
               <h2 className="text-xl lg:text-2xl font-serif italic text-lo-beige">
-                Evaluación del Draft
+                {t("modals.learning.heading")}
               </h2>
             </div>
           </div>
@@ -99,14 +101,14 @@ export default function DraftLearningSummaryModal({
                   <>
                     <span className="text-[10px] tracking-wider uppercase opacity-80 whitespace-nowrap">
                       {summary.sessionMode === "PARTIAL_USER"
-                        ? `Evaluación Parcial (${summary.userActionCount ?? 0}/${summary.expectedUserActionCount ?? 10}):`
-                        : "Valor Global del Draft:"}
+                        ? t("modals.learning.partial", { done: summary.userActionCount ?? 0, total: summary.expectedUserActionCount ?? 10 })
+                        : t("modals.learning.globalValue")}
                     </span>
                     <span className="text-base font-black">{score}/100</span>
                   </>
                 ) : (
                   <span className="text-[10px] tracking-wider uppercase whitespace-nowrap">
-                    {isSimulationOnly ? "Simulación sin puntaje personal" : "Sin puntaje evaluable"}
+                    {isSimulationOnly ? t("modals.learning.simNoScore") : t("modals.learning.noScore")}
                   </span>
                 )}
               </div>
@@ -114,7 +116,7 @@ export default function DraftLearningSummaryModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Cerrar evaluación del draft"
+              aria-label={t("modals.learning.close")}
               className="p-2 hover:bg-white/5 rounded-full text-lo-silver hover:text-white transition-colors"
             >
               <X className="w-5 h-5" />
@@ -127,10 +129,10 @@ export default function DraftLearningSummaryModal({
           <div className="py-20 flex flex-col items-center justify-center gap-4 text-center">
             <div className="w-12 h-12 border-2 border-lo-gold border-t-transparent rounded-full animate-spin" />
             <div className="text-xs font-mono uppercase tracking-widest text-lo-gold font-bold animate-pulse">
-              Analizando el draft completo y su evolución estratégica...
+              {t("modals.learning.analyzing")}
             </div>
             <p className="text-xs text-lo-silver/75 font-serif italic max-w-md">
-              Evaluando calidad de picks, bans, sinergias, matchups de línea, tempo y condiciones de victoria.
+              {t("modals.learning.analyzingDetail")}
             </p>
           </div>
         )}
@@ -149,7 +151,7 @@ export default function DraftLearningSummaryModal({
               <div className="p-5 rounded-2xl bg-gradient-to-r from-lo-gold/15 via-lo-gold/5 to-transparent border border-lo-gold/30 space-y-2">
                 <div className="flex items-center gap-2 text-lo-gold font-mono text-[10px] font-bold uppercase tracking-widest">
                   <Sparkles className="w-4 h-4 text-lo-gold" />
-                  Lección Táctica Principal
+                  {t("modals.learning.keyLesson")}
                 </div>
                 <p className="text-sm lg:text-base text-lo-beige font-serif italic leading-relaxed">
                   "{summary.keyLesson}"
@@ -163,7 +165,7 @@ export default function DraftLearningSummaryModal({
               <div className="p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
                 <div className="flex items-center gap-2 text-emerald-400 font-mono text-[11px] font-bold uppercase tracking-wider">
                   <CheckCircle2 className="w-4 h-4" />
-                  Lo que hiciste bien
+                  {t("modals.learning.didWell")}
                 </div>
                 {summary.whatYouDidWell && summary.whatYouDidWell.length > 0 ? (
                   <ul className="space-y-2.5">
@@ -187,7 +189,7 @@ export default function DraftLearningSummaryModal({
               <div className="p-5 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-3">
                 <div className="flex items-center gap-2 text-rose-400 font-mono text-[11px] font-bold uppercase tracking-wider">
                   <AlertTriangle className="w-4 h-4" />
-                  Principales errores
+                  {t("modals.learning.mainMistakes")}
                 </div>
                 {summary.keyMistakes && summary.keyMistakes.length > 0 ? (
                   <ul className="space-y-2.5">
@@ -201,8 +203,8 @@ export default function DraftLearningSummaryModal({
                 ) : (
                   <p className="text-xs text-lo-silver/70 italic font-mono">
                     {isSimulationOnly
-                      ? "Sin decisiones reales del usuario: no se atribuyen errores."
-                      : "Sin errores individuales críticos registrados en tus turnos."}
+                      ? t("modals.learning.noRealDecisions")
+                      : t("modals.learning.noCriticalErrors")}
                   </p>
                 )}
               </div>
@@ -213,7 +215,7 @@ export default function DraftLearningSummaryModal({
               <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-2">
                 <div className="flex items-center gap-2 text-lo-gold font-mono text-[10px] font-bold uppercase tracking-widest">
                   <TrendingUp className="w-4 h-4 text-lo-gold" />
-                  Cómo evolucionó tu draft
+                  {t("modals.learning.evolution")}
                 </div>
                 <p className="text-xs lg:text-sm text-lo-silver/90 leading-relaxed font-sans">
                   {summary.draftEvolution}
@@ -226,12 +228,12 @@ export default function DraftLearningSummaryModal({
               <div className="p-5 rounded-2xl bg-lo-border/40 border border-lo-gold/20 space-y-3">
                 <div className="flex items-center gap-2 text-cyan-400 font-mono text-[10px] font-bold uppercase tracking-widest">
                   <Target className="w-4 h-4 text-cyan-400" />
-                  Condiciones de victoria
+                  {t("modals.learning.winConditions")}
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="p-3.5 rounded-xl bg-lo-blue/10 border border-lo-blue/30 space-y-1">
                     <div className="text-[10px] font-mono font-bold text-[#00a3db] uppercase tracking-wider">
-                      Equipo Azul
+                      {t("modals.learning.blueTeam")}
                     </div>
                     <p className="text-xs text-lo-beige/90 leading-relaxed font-sans">
                       {summary.winConditions.blue}
@@ -239,7 +241,7 @@ export default function DraftLearningSummaryModal({
                   </div>
                   <div className="p-3.5 rounded-xl bg-lo-red/10 border border-lo-red/30 space-y-1">
                     <div className="text-[10px] font-mono font-bold text-lo-red uppercase tracking-wider">
-                      Equipo Rojo
+                      {t("modals.learning.redTeam")}
                     </div>
                     <p className="text-xs text-lo-beige/90 leading-relaxed font-sans">
                       {summary.winConditions.red}
@@ -256,7 +258,7 @@ export default function DraftLearningSummaryModal({
                 <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-3">
                   <div className="flex items-center gap-2 text-lo-gold font-mono text-[10px] font-bold uppercase tracking-widest">
                     <Swords className="w-4 h-4 text-lo-gold" />
-                    Puntos clave
+                    {t("modals.learning.keyPoints")}
                   </div>
                   <ul className="space-y-2">
                     {summary.keyDecisions.map((pt, i) => (
@@ -274,7 +276,7 @@ export default function DraftLearningSummaryModal({
                 <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-3">
                   <div className="flex items-center gap-2 text-cyan-400 font-mono text-[10px] font-bold uppercase tracking-widest">
                     <Compass className="w-4 h-4 text-cyan-400" />
-                    Próximo enfoque (Consejos prácticos)
+                    {t("modals.learning.nextFocus")}
                   </div>
                   <ul className="space-y-2">
                     {summary.nextFocus.map((focus, i) => (
@@ -296,7 +298,7 @@ export default function DraftLearningSummaryModal({
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2 text-emerald-400 font-mono text-[10px] font-bold uppercase tracking-wider">
                         <Trophy className="w-4 h-4" />
-                        Decisión de Mayor Impacto
+                        {t("modals.learning.topDecision")}
                       </div>
                       {summary.strongestDecision.role && (
                         <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
@@ -337,7 +339,7 @@ export default function DraftLearningSummaryModal({
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2 text-rose-400 font-mono text-[10px] font-bold uppercase tracking-wider">
                         <AlertTriangle className="w-4 h-4" />
-                        Punto Ciego de la Selección
+                        {t("modals.learning.blindSpot")}
                       </div>
                       {summary.biggestMistake.role && (
                         <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold">
@@ -363,7 +365,7 @@ export default function DraftLearningSummaryModal({
                         </div>
                         {summary.biggestMistake.betterPick && (
                           <div className="text-[9px] font-mono text-lo-gold">
-                            Opción sugerida: {summary.biggestMistake.betterPick}
+                            {t("modals.learning.suggested", { champion: summary.biggestMistake.betterPick })}
                           </div>
                         )}
                       </div>
@@ -385,10 +387,10 @@ export default function DraftLearningSummaryModal({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold">
-                      Tus Decisiones de Draft en Secuencia
+                      {t("modals.learning.sequence")}
                     </div>
                     <span className="text-[9px] font-mono text-lo-silver/75">
-                      {userHistory.length} acción(es) del usuario
+                      {t("modals.learning.userActions", { n: userHistory.length })}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
@@ -441,10 +443,10 @@ export default function DraftLearningSummaryModal({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-lo-gold font-mono text-[10px] font-bold uppercase tracking-widest">
                     <X className="w-4 h-4 text-rose-400" />
-                    Impacto y Eficiencia de tus Bans
+                    {t("modals.learning.banImpact")}
                   </div>
                   <span className="text-[9px] font-mono text-lo-silver/75">
-                    Evaluación contextual libre de sesgo retrospectivo
+                    {t("modals.learning.banContext")}
                   </span>
                 </div>
 
@@ -458,10 +460,10 @@ export default function DraftLearningSummaryModal({
                         : 'bg-rose-500/15 border-rose-500/40 text-rose-300';
                     const badgeLabel =
                       ban.efficiency === 'EFFICIENT'
-                        ? 'Ban Eficiente'
+                        ? t("modals.learning.banEfficient")
                         : ban.efficiency === 'NEUTRAL'
-                        ? 'Ban Estándar / Neutral'
-                        : 'Bajo Impacto / Coste de Oportunidad';
+                        ? t("modals.learning.banNeutral")
+                        : t("modals.learning.banLow");
 
                     return (
                       <div
@@ -500,11 +502,11 @@ export default function DraftLearningSummaryModal({
 
                         <div className="text-[9px] font-mono text-lo-silver/75 space-y-1 border-t border-white/5 pt-2">
                           <div>
-                            <span className="text-lo-gold/90 font-bold">Evidencia mecánica: </span>
+                            <span className="text-lo-gold/90 font-bold">{t("modals.learning.evidence")} </span>
                             {ban.mechanicalJustification}
                           </div>
                           <div>
-                            <span className="text-cyan-400 font-bold">Alternativa relevante abierta: </span>
+                            <span className="text-cyan-400 font-bold">{t("modals.learning.altOpen")} </span>
                             {ban.relevantAlternativeLeftOpen}
                           </div>
                           {ban.temporalContext?.hindsightOutcome && (
@@ -524,7 +526,7 @@ export default function DraftLearningSummaryModal({
             {summary.compositionEvolution && (
               <div className="p-4 rounded-xl bg-white/[0.02] border border-white/5 space-y-1.5">
                 <div className="text-[9px] font-mono uppercase tracking-widest text-lo-silver/75 font-bold">
-                  Evolución Global de la Composición (Contexto Neutral 5v5)
+                  {t("modals.learning.compEvolution")}
                 </div>
                 <p className="text-xs text-lo-silver/80 leading-relaxed font-sans">
                   {summary.compositionEvolution}
@@ -540,13 +542,13 @@ export default function DraftLearningSummaryModal({
             onClick={onClose}
             className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs font-mono uppercase tracking-wider text-lo-silver hover:text-white hover:bg-white/10 transition-colors"
           >
-            Ver Tablero
+            {t("modals.learning.viewBoard")}
           </button>
           <button
             onClick={onStartNewDraft}
             className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-lo-gold text-lo-deep text-xs font-bold uppercase tracking-widest hover:bg-lo-beige transition-all shadow-lg shadow-lo-gold/20 flex items-center justify-center gap-2"
           >
-            Iniciar Nuevo Draft
+            {t("modals.learning.newDraft")}
           </button>
         </div>
       </div>

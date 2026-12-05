@@ -84,13 +84,17 @@ async function run(): Promise<void> {
 
   // Componentes ya migrados: no deben reaparecer textos visibles hardcodeados ni claves sin usar.
   const fs = await import('node:fs');
-  const migrated = [
-    'src/components/draft/LobbyOptionsPanel.tsx', 'src/components/draft/ScenarioCompleteSummary.tsx',
-    'src/components/draft/EdgeLabelChip.tsx', 'src/components/draft/ScenarioEvaluationPanel.tsx',
-  ];
+  // Todo componente que usa useTranslation queda cubierto automáticamente.
+  const migrated = (fs.readdirSync('src/components', { recursive: true }) as string[])
+    .filter((p) => p.endsWith('.tsx'))
+    .map((p) => `src/components/${p}`)
+    .filter((f) => fs.readFileSync(f, 'utf8').includes('useTranslation'))
+    .filter((f) => !/auth\/|SecondaryNavDrawer|MatchHistoryView|CalendarView|SectionErrorBoundary/.test(f)); // parcialmente migrados (pendientes)
+  assert.ok(migrated.length >= 4, 'debe haber componentes migrados');
   for (const f of migrated) {
     const src = fs.readFileSync(f, 'utf8');
-    const hard = src.match(/>\s*[A-ZÁÉÍÓÚ][a-záéíóúñ ]{5,}\s*</g);
+    const hard = src.match(/>\s*[A-ZÁÉÍÓÚ][a-záéíóúñ ]{5,}\s*</g)?.filter((h) => !/Promise|Partial/.test(h)) ?? null;
+    if (hard && hard.length === 0) continue;
     assert.equal(hard, null, `${f}: texto visible sin traducir ${JSON.stringify(hard)}`);
   }
   const allSrc = ['src', 'scripts'].flatMap((d) => (fs.readdirSync(d, { recursive: true }) as string[]).filter((p) => /\.(tsx?|mjs)$/.test(p)).map((p) => fs.readFileSync(`${d}/${p}`, 'utf8'))).join('\n');
