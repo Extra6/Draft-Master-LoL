@@ -112,6 +112,7 @@ import { buildCompetitiveDraft } from "./utils/competitiveDraft";
 import DecisionInsightCard from "./components/DecisionInsightCard";
 import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/StrategicDraftHud";
 import { DATA_DRAGON_VERSION } from "./engines/interactions/abilityModels";
+import { buildUnavailableEvaluation, buildUserDecisionLog } from "./utils/scenarioHelpers";
 import AppTopBar from "./components/AppTopBar";
 import AppBanners from "./components/AppBanners";
 import { getActivePatchVersionSync } from "./services/lolService";
@@ -2004,18 +2005,7 @@ export default function App() {
         errorMsg = rawMessage || errorMsg;
       }
 
-      const fallbackEval: DraftEvaluation = {
-        score: 0,
-        isUnavailable: true,
-        explanation: `[Live AI Evaluation Unavailable] ${errorMsg}. El motor de análisis no se encuentra disponible temporalmente.`,
-        pros: ["Selección confirmada en el tablero"],
-        cons: ["Revisión táctica no disponible temporalmente"],
-        alternativeSuggestions: [],
-        tacticalTips: [
-          "Mantener equilibrio de composición.",
-          "Verificar cobertura de roles clave.",
-        ],
-      };
+      const fallbackEval: DraftEvaluation = buildUnavailableEvaluation(errorMsg);
       setEvaluation(fallbackEval);
       if (scenario && currentTurn) {
         setIsScenarioComplete(true);
@@ -2129,18 +2119,7 @@ export default function App() {
         errorMsg = rawMessage || errorMsg;
       }
 
-      const fallbackEval: DraftEvaluation = {
-        score: 0,
-        isUnavailable: true,
-        explanation: `[Live AI Evaluation Unavailable] ${errorMsg}. El motor de análisis no se encuentra disponible temporalmente.`,
-        pros: ["Selección confirmada en el tablero"],
-        cons: ["Revisión táctica no disponible temporalmente"],
-        alternativeSuggestions: [],
-        tacticalTips: [
-          "Mantener equilibrio de composición.",
-          "Verificar cobertura de roles clave.",
-        ],
-      };
+      const fallbackEval: DraftEvaluation = buildUnavailableEvaluation(errorMsg);
       setEvaluation(fallbackEval);
       if (scenario && currentTurn) {
         setIsScenarioComplete(true);
@@ -2182,21 +2161,7 @@ export default function App() {
             role = firstUnfilled?.role;
           }
         }
-        setUserDecisionLogs((prev) => [
-          ...prev,
-          {
-            turnIndex: draft.turnIndex,
-            type: currentTurn.type,
-            side: currentTurn.side,
-            championId: selectedChamp.id,
-            role,
-            score: evaluation.score,
-            laneValue: evaluation.laneValue,
-            compositionValue: evaluation.compositionValue,
-            insight: evaluation.insight,
-            actor: 'USER',
-          },
-        ]);
+        setUserDecisionLogs((prev) => [...prev, buildUserDecisionLog({ turnIndex: draft.turnIndex, type: currentTurn.type, side: currentTurn.side, championId: selectedChamp.id, role, evaluation })]);
       }
       applyTurn(selectedChamp);
     }
@@ -2237,21 +2202,7 @@ export default function App() {
               : draft[side]?.find((p) => !p.championId)?.role);
         }
 
-        setUserDecisionLogs((prev) => [
-          ...prev,
-          {
-            turnIndex: draft.turnIndex,
-            type: currentTurn.type,
-            side: currentTurn.side,
-            championId: champToApply.id,
-            role: targetRole,
-            score: evaluation?.score ?? scenarioEvaluationRecord?.evaluation?.score,
-            laneValue: evaluation?.laneValue ?? scenarioEvaluationRecord?.evaluation?.laneValue,
-            compositionValue: evaluation?.compositionValue ?? scenarioEvaluationRecord?.evaluation?.compositionValue,
-            insight: evaluation?.insight ?? scenarioEvaluationRecord?.evaluation?.insight,
-            actor: 'USER',
-          },
-        ]);
+        setUserDecisionLogs((prev) => [...prev, buildUserDecisionLog({ turnIndex: draft.turnIndex, type: currentTurn.type, side: currentTurn.side, championId: champToApply.id, role: targetRole, evaluation, fallbackEvaluation: scenarioEvaluationRecord?.evaluation })]);
 
         applyTurn(champToApply);
       }
@@ -2298,21 +2249,7 @@ export default function App() {
           role = firstUnfilled?.role;
         }
       }
-      setUserDecisionLogs((prev) => [
-        ...prev,
-        {
-          turnIndex: draft.turnIndex,
-          type: currentTurn.type,
-          side: currentTurn.side,
-          championId: selectedChamp.id,
-          role,
-          score: evaluation.score,
-          laneValue: evaluation.laneValue,
-          compositionValue: evaluation.compositionValue,
-          insight: evaluation.insight,
-          actor: 'USER',
-        },
-      ]);
+      setUserDecisionLogs((prev) => [...prev, buildUserDecisionLog({ turnIndex: draft.turnIndex, type: currentTurn.type, side: currentTurn.side, championId: selectedChamp.id, role, evaluation })]);
     }
 
     applyTurn(selectedChamp);
