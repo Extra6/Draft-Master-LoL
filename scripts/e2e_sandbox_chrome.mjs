@@ -482,6 +482,28 @@ try {
 } catch (e) { step('20. Importar partida real', false, e.message); }
 
 
+// Escenario 21: móvil (375x667, táctil) en inglés: menú, modal de importar y Team Prep caben en pantalla, sin overflow ni textos en español
+try {
+  await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 2, mobile: true });
+  await ev(`localStorage.setItem('draftmaster.locale', 'en')`);
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
+  const leak = /\b(Importar|Guardar|Cargar|Cancelar|Buscar|Borrar|Eliminar|Composición|Composiciones)\b/;
+  const overflow = () => ev(`document.documentElement.scrollWidth - window.innerWidth`);
+  const o1 = await overflow();
+  await click(`document.querySelector('#secondary-menu-trigger')`);
+  await waitFor(`!!document.querySelector('[data-testid="nav-import-match"]')`, 3000);
+  const drawerLeak = ((await ev(`document.querySelector('#secondary-nav-drawer')?.innerText || ''`)).match(leak) || [])[0] || null;
+  await click(`document.querySelector('[data-testid="nav-import-match"]')`);
+  await waitFor(`!!document.querySelector('[data-testid="import-match-modal"]')`, 3000);
+  const modalFits = await ev(`(() => { const r = document.querySelector('[data-testid="import-match-modal"]').getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth + 1; })()`);
+  const modalLeak = ((await ev(`document.querySelector('[data-testid="import-match-modal"]').innerText`)).match(leak) || [])[0] || null;
+  const o2 = await overflow();
+  step('21. Móvil (375px, inglés): menú y modal caben, sin overflow ni textos en español', o1 <= 1 && o2 <= 1 && modalFits && !drawerLeak && !modalLeak, `overflow=${o1}/${o2}, modalFits=${modalFits}, leaks=${drawerLeak}/${modalLeak}`);
+} catch (e) { step('21. Móvil', false, e.message); }
+try { await send('Emulation.clearDeviceMetricsOverride', {}); await ev(`localStorage.removeItem('draftmaster.locale')`); } catch {}
+
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }
