@@ -22,20 +22,42 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
-      - name: Caché de partidas (reanuda y evita repetir descargas)
-        uses: actions/cache@v4
+      - name: Restaurar caché de partidas y listas Master+ (reanuda y evita repetir descargas)
+        uses: actions/cache/restore@v4
         with:
-          path: .cache/ladder
+          path: |
+            .cache/ladder
+            .cache/master
           key: ladder-${{ github.run_id }}
           restore-keys: ladder-
-      - name: Generar ladderMeta.json
+      - name: Descargar partidas (todas las regiones en paralelo)
         env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
           # Las entradas pasan por variables de entorno (no se interpolan en el shell: evita inyección de comandos).
           IN_REGIONS: ${{ github.event.inputs.regions || 'LAS,LAN,BR,NA,EUW,EUNE,TR,KR,JP,OCE' }}
           IN_DAYS: ${{ github.event.inputs.days || '30' }}
           IN_PATCH: ${{ github.event.inputs.patch || 'latest' }}
-        run: npm run build:ladder -- --region "$IN_REGIONS" --days "$IN_DAYS" --patch "$IN_PATCH" --players 200 --per-player 30 --max-matches 4000
+        run: |
+          # El límite de Riot es por región: en paralelo cada una usa su propio cupo.
+          # Tope blando de 5 h: lo ya descargado queda en la caché y el reprocesado usa lo que haya.
+          pids=()
+          for r in ${IN_REGIONS//,/ }; do
+            ( timeout 300m npm run build:ladder -- --region "$r" --days "$IN_DAYS" --patch "$IN_PATCH" --players 200 --per-player 30 --max-matches 4000 2>&1 | sed -u "s/^/[$r] /" ) &
+            pids+=($!)
+          done
+          for p in "${pids[@]}"; do wait "$p" || true; done
+      - name: Guardar caché de partidas
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .cache/ladder
+            .cache/master
+          key: ladder-${{ github.run_id }}
+      - name: Generar ladderMeta.json desde la caché
+        env:
+          IN_PATCH: ${{ github.event.inputs.patch || 'latest' }}
+        run: npm run reprocess:ladder -- --patch "$IN_PATCH"
       - name: Registrar backtest sin fuga (historial de precisión)
         continue-on-error: true
         run: npx tsx scripts/record_backtest.ts
