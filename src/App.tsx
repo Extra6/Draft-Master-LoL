@@ -349,7 +349,7 @@ export default function App() {
   );
   const [loadNotice, setLoadNotice] = useState<string | null>(() =>
     initialTeamPrepLoad.status === "RECOVERED_CORRUPT"
-      ? "Los datos guardados de Preparación de Equipo estaban dañados: se conservó una copia aparte y se inició un workspace vacío."
+      ? t("app.corruptRecovered")
       : null,
   );
   const [saveFailure, setSaveFailure] = useState<string | null>(() =>
@@ -896,7 +896,7 @@ export default function App() {
       setIsDataRestricted(isRestrictedMode());
 
       if (!champs.length) {
-        setInitError("No se pudo cargar el catálogo de campeones.");
+        setInitError(t("app.catalogLoadFailed"));
       } else {
         setDraft((prev) =>
           prev || {
@@ -923,7 +923,7 @@ export default function App() {
         error,
       );
       setChampions([]);
-      setInitError("No se pudo inicializar el catálogo de campeones. Verificá tu conexión y reintentá.");
+      setInitError(t("app.catalogInitFailed"));
     } finally {
       setLoading(false);
       setIsSyncing(false);
@@ -2550,10 +2550,10 @@ export default function App() {
       >
         <AlertTriangle className="w-10 h-10 text-lo-red mb-3" />
         <h1 className="text-base font-bold uppercase tracking-wider text-lo-gold mb-2">
-          No se pudo inicializar el tablero
+          {t("app.boardInitFailed")}
         </h1>
         <p className="text-xs text-lo-silver max-w-md mb-5">
-          {initError || "El catálogo de campeones no respondió correctamente."}
+          {initError || t("app.catalogBadResponse")}
         </p>
         <button
           type="button"
@@ -2752,7 +2752,7 @@ export default function App() {
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative bg-lo-deep">
         {!showLobby && activeSection !== "SANDBOX" ? (
           <SectionErrorBoundary
-            sectionName="Preparación de Equipo"
+            sectionName={t("app.teamPrepSection")}
             resetKey={activeSection}
             onReset={() => setActiveSection("SANDBOX")}
           >
@@ -2806,7 +2806,7 @@ export default function App() {
                   Sala de Preparación Táctica
                 </h2>
                 <p className="text-[10px] text-lo-silver/80 uppercase tracking-[0.2em] font-mono">
-                  Configura tu modo y lado antes de iniciar el draft
+                  {t("app.configureMode")}
                 </p>
               </div>
 
@@ -2879,7 +2879,7 @@ export default function App() {
                         </div>
                       </div>
                       <p className="text-[10px] text-lo-silver/70 leading-relaxed font-serif italic">
-                        Enfréntate a tableros preconfigurados en momentos críticos para resolver dilemas de counterpick y sinergia.
+                        {t("app.scenarioBlurb")}
                       </p>
                       <div className="mt-3 pt-2 border-t border-white/5 flex items-center justify-between">
                         <span className="text-[9px] text-lo-silver/75">
@@ -3154,8 +3154,8 @@ export default function App() {
                           key={`blue-ban-${i}`}
                           aria-label={
                             ban
-                              ? `Ban Azul ${i + 1}: ${ban}${(isBuilderMode || isCompetitiveMode) ? " (clic para limpiar)" : ""}`
-                              : `Ban Azul ${i + 1} vacío`
+                              ? t("app.banFilled", { side: t("app.blue"), n: i + 1, champion: ban }) + ((isBuilderMode || isCompetitiveMode) ? " " + t("app.clickToClear") : "")
+                              : t("app.banEmpty", { side: t("app.blue"), n: i + 1 })
                           }
                           onClick={() => {
                             if (isBuilderMode) {
@@ -3192,13 +3192,13 @@ export default function App() {
                                 {hasProtection && (
                                   <div
                                     className="w-2 h-2 rounded-full bg-cyan-400 border border-lo-deep"
-                                    title="Protección táctica para aliado"
+                                    title={t("app.allyProtection")}
                                   />
                                 )}
                                 {hasDenial && (
                                   <div
                                     className="w-2 h-2 rounded-full bg-lo-gold border border-lo-deep"
-                                    title="Denegación de sinergia al rival"
+                                    title={t("app.synergyDenial")}
                                   />
                                 )}
                               </div>
@@ -3293,8 +3293,8 @@ export default function App() {
                           key={`red-ban-${i}`}
                           aria-label={
                             ban
-                              ? `Ban Rojo ${i + 1}: ${ban}${(isBuilderMode || isCompetitiveMode) ? " (clic para limpiar)" : ""}`
-                              : `Ban Rojo ${i + 1} vacío`
+                              ? t("app.banFilled", { side: t("app.red"), n: i + 1, champion: ban }) + ((isBuilderMode || isCompetitiveMode) ? " " + t("app.clickToClear") : "")
+                              : t("app.banEmpty", { side: t("app.red"), n: i + 1 })
                           }
                           onClick={() => {
                             if (isBuilderMode) {
@@ -3331,13 +3331,13 @@ export default function App() {
                                 {hasProtection && (
                                   <div
                                     className="w-2 h-2 rounded-full bg-cyan-400 border border-lo-deep"
-                                    title="Protección táctica para aliado"
+                                    title={t("app.allyProtection")}
                                   />
                                 )}
                                 {hasDenial && (
                                   <div
                                     className="w-2 h-2 rounded-full bg-lo-gold border border-lo-deep"
-                                    title="Denegación de sinergia al rival"
+                                    title={t("app.synergyDenial")}
                                   />
                                 )}
                               </div>
@@ -3402,7 +3402,7 @@ export default function App() {
 
               <div className="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar p-3 lg:p-8 min-h-0">
                 {showCompPanel && (
-                  <Suspense fallback={<div className="py-8 text-center text-xs font-mono text-lo-gold/70">Cargando análisis de composición...</div>}>
+                  <Suspense fallback={<div className="py-8 text-center text-xs font-mono text-lo-gold/70">{t("app.loadingComp")}</div>}>
                     <CompositionAnalysisPanel champions={champions} compositionAnalysis={compositionAnalysis} draft={draft} handleFetchLearningSummary={handleFetchLearningSummary} isAnalyzingComp={isAnalyzingComp} setShowCompPanel={setShowCompPanel} setShowDraftReplay={setShowDraftReplay} showCompPanel={showCompPanel} startNewDraft={startNewDraft} />
                   </Suspense>
                 )}
@@ -3435,7 +3435,7 @@ export default function App() {
                           <li className="flex items-start gap-2 text-[10px] text-lo-silver/80">
                             <div className="w-1 h-1 rounded-full bg-lo-gold mt-1.5 shrink-0" />
                             <span>
-                              El panel de decisión recomienda el mejor pick o ban para el espacio activo y explica el porqué.
+                              {t("app.decisionBlurb")}
                             </span>
                           </li>
                         </ul>
@@ -3469,8 +3469,8 @@ export default function App() {
                                 }`}
                               >
                                 {isScenarioComplete
-                                  ? "Desafío Táctico Completado"
-                                  : "Desafío de Escenario Táctico"}
+                                  ? t("app.challengeDone")
+                                  : t("app.challenge")}
                               </span>
                               <h2 className="text-sm lg:text-xl font-serif italic text-lo-gold tracking-tight">
                                 {scenario.title}
@@ -3489,16 +3489,16 @@ export default function App() {
                               id="open-tactical-progress-banner-btn"
                               onClick={() => setShowTacticalProgressModal(true)}
                               className="px-2.5 py-1 bg-white/5 hover:bg-white/10 border border-white/10 text-lo-silver text-[9px] font-bold uppercase tracking-wider rounded-lg transition-all flex items-center gap-1"
-                              title="Ver progreso táctico longitudinal"
+                              title={t("app.viewProgress")}
                             >
                               <TrendingUp className="w-3 h-3 text-lo-gold" />
-                              Progreso ({tacticalHistory.length})
+                              {t("app.progress", { n: tacticalHistory.length })}
                             </button>
                             {!isScenarioComplete && (
                               <button
                                 type="button"
                                 onClick={() => setScenario(null)}
-                                aria-label="Cerrar escenario táctico"
+                                aria-label={t("app.closeScenario")}
                                 className="p-1.5 hover:bg-white/5 rounded text-lo-silver/75 hover:text-lo-beige"
                                 title="Cerrar Escenario"
                               >
@@ -3538,7 +3538,7 @@ export default function App() {
                 )}
 
                 {evaluation && (
-                  <Suspense fallback={<div className="py-12 text-center text-xs font-mono text-lo-gold/70">Cargando evaluación...</div>}>
+                  <Suspense fallback={<div className="py-12 text-center text-xs font-mono text-lo-gold/70">{t("app.loadingEval")}</div>}>
                     <ScenarioEvaluationPanel debateResponse={debateResponse} debateText={debateText} draft={draft} evaluating={evaluating} evaluation={evaluation} handleContinueScenarioDraft={handleContinueScenarioDraft} handleDebateSubmit={handleDebateSubmit} handleInspectScenarioBoard={handleInspectScenarioBoard} handleNewScenarioFromEvaluation={handleNewScenarioFromEvaluation} handleRetryDilemma={handleRetryDilemma} handleRetryEvaluation={handleRetryEvaluation} isDebating={isDebating} proceedAfterEvaluation={proceedAfterEvaluation} scenario={scenario} selectedChamp={selectedChamp} setDebateText={setDebateText} setEvaluation={setEvaluation} setSelectedChamp={setSelectedChamp} setShowLobby={setShowLobby} />
                   </Suspense>
                 )}
