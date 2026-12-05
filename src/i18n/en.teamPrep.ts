@@ -469,4 +469,7 @@ export const enTeamPrepMessages: Record<keyof typeof import('./es.teamPrep').esT
   'teamPrep.pools.backlog': " ({n}+ pending)",
   'teamPrep.pools.fullHistory': "Full history.",
   'teamPrep.pools.importBtn': "Import",
+  'teamPrep.pools.unnamedPlayer': "Unnamed player",
+  'teamPrep.pools.accountStatus': "Status",
+  'teamPrep.pools.noRiotAccount': "Riot account not linked",
 };

@@ -735,12 +735,12 @@ export default function ChampionPoolsView({
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                 <div>
                   <h3 className="text-sm font-bold text-lo-beige">
-                    {selectedPlayer.position} · {selectedPlayer.displayName.trim() || 'Jugador sin nombre'}
+                    {selectedPlayer.position} · {selectedPlayer.displayName.trim() || t('teamPrep.pools.unnamedPlayer')}
                   </h3>
                   <div className="text-[11px] font-mono text-lo-silver">
                     {selectedPlayer.riotAccount?.gameName
-                      ? `${selectedPlayer.riotAccount.gameName}#${selectedPlayer.riotAccount.tagLine} (${regionLabel(selectedPlayer.riotAccount.region)}) · Estado: ${selectedPlayer.riotAccount.status}`
-                      : 'Cuenta Riot sin vincular'}
+                      ? `${selectedPlayer.riotAccount.gameName}#${selectedPlayer.riotAccount.tagLine} (${regionLabel(selectedPlayer.riotAccount.region)}) · ${t('teamPrep.pools.accountStatus')}: ${selectedPlayer.riotAccount.status}`
+                      : t('teamPrep.pools.noRiotAccount')}
                   </div>
                   <RiotAccountSummary account={selectedPlayer.riotAccount} />
                 </div>

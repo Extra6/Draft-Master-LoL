@@ -469,4 +469,7 @@ export const esTeamPrepMessages = {
   'teamPrep.pools.backlog': " ({n}+ pendientes)",
   'teamPrep.pools.fullHistory': "Historial completo.",
   'teamPrep.pools.importBtn': "Importar",
+  'teamPrep.pools.unnamedPlayer': "Jugador sin nombre",
+  'teamPrep.pools.accountStatus': "Estado",
+  'teamPrep.pools.noRiotAccount': "Cuenta Riot sin vincular",
 } as const;

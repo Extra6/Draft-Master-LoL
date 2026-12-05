@@ -504,6 +504,38 @@ try {
 try { await send('Emulation.clearDeviceMetricsOverride', {}); await ev(`localStorage.removeItem('draftmaster.locale')`); } catch {}
 
 
+// Escenario 22: inglés en todas las secciones de Team Prep y en los modales de cuenta y ajustes
+try {
+  await ev(`localStorage.setItem('draftmaster.locale', 'en')`);
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
+  const leak22 = /\b(Guardar|Cancelar|Agregar|Añadir|Campeón|Campeones|Jugadores|Jugador|Sincronización|Configuración|Cerrar|Buscar|Deshacer|Partidas|Historial|Calendario|Estadísticas|Equipo|Eliminar|Editar|Nuevo|Nueva|Sin datos|Cuenta|Ajustes|Iniciar sesión)\b/;
+  const found = {};
+  // Nombres por defecto guardados como datos del usuario (no son textos de interfaz)
+  const seedNames = /Equipo (Principal|Azul|Rojo|Rival)|Mi Equipo|Jugador sin nombre/g;
+  for (const id of ['team', 'draft_prep', 'champion_pools', 'match_history', 'stats', 'calendar']) {
+    await click(`document.querySelector('#secondary-menu-trigger')`);
+    await waitFor(`!!document.querySelector('[data-testid="nav-${id}"]')`, 3000);
+    await click(`document.querySelector('[data-testid="nav-${id}"]')`);
+    await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]')`, 4000);
+    await sleep(400);
+    const txt = (await ev(`document.querySelector('[data-testid="team-prep-workspace"]')?.innerText || ''`)).replace(seedNames, '');
+    found[id] = ((txt.match(leak22) || [])[0] && txt.split('\n').filter((l) => leak22.test(l)).slice(0, 2).join(' | ')) || (txt.length > 30 ? null : 'VACÍO');
+  }
+  for (const [name, trigger, dialog] of [['cuenta', 'account-trigger-btn', '[role="dialog"]'], ['ajustes', 'settings-trigger-btn', '[role="dialog"]']]) {
+    await click(`document.querySelector('[data-testid="${trigger}"]')`);
+    await waitFor(`!!document.querySelector('${dialog}')`, 4000);
+    await sleep(300);
+    const txt = await ev(`document.querySelector('${dialog}')?.innerText || ''`);
+    found[name] = (txt.match(leak22) || [])[0] || (txt.length > 30 ? null : 'VACÍO');
+    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await sleep(300);
+  }
+  step('22. Inglés en todas las secciones de Team Prep y en los modales de cuenta/ajustes', Object.values(found).every((v) => v === null), JSON.stringify(found));
+} catch (e) { step('22. Inglés en secciones y modales', false, e.message); }
+try { await ev(`localStorage.removeItem('draftmaster.locale')`); } catch {}
+
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }
