@@ -185,7 +185,10 @@ interface RiotMatchDto {
     gameEndTimestamp?: number;
     gameCreation?: number;
     queueId?: number;
+    gameVersion?: string;
+    teams?: Array<{ teamId?: number; win?: boolean; bans?: Array<{ championId?: number; pickTurn?: number }> }>;
     participants?: Array<{
+      teamId?: number;
       puuid?: string;
       championId?: number;
       championName?: string;
@@ -198,6 +201,39 @@ interface RiotMatchDto {
       gameEndedInEarlySurrender?: boolean;
     }>;
   };
+}
+
+export interface MatchDraftSide {
+  /** Picks por rol (TOP, JUNGLE, MID, ADC, SUPPORT); null si Riot no informó el rol. */
+  picks: Array<{ role: 'TOP' | 'JUNGLE' | 'MID' | 'ADC' | 'SUPPORT' | null; championKey: number; championName: string }>;
+  /** Bans en orden de turno (championKey -1 = sin ban). */
+  bans: number[];
+  win: boolean | null;
+}
+/** Draft de una partida real: solo campeones, roles y bans (sin invocadores ni PUUIDs). */
+export interface MatchDraft { matchId: string; patch: string | null; queueId: number | null; durationSec: number | null; blue: MatchDraftSide; red: MatchDraftSide }
+
+/** Convierte una partida de Match-V5 en su draft, sin datos personales de los jugadores. */
+export function parseMatchDraft(dto: RiotMatchDto | null | undefined, matchId: string): MatchDraft | null {
+  const info = dto?.info;
+  if (!info?.participants?.length) return null;
+  const roleMap: Record<string, MatchDraftSide['picks'][number]['role']> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };
+  const side = (teamId: number): MatchDraftSide => {
+    const team = info.teams?.find((t) => t.teamId === teamId);
+    return {
+      picks: info.participants!.filter((p) => p.teamId === teamId && typeof p.championId === 'number').map((p) => ({
+        role: roleMap[String(p.teamPosition || p.individualPosition || '').toUpperCase()] ?? null,
+        championKey: p.championId as number,
+        championName: String(p.championName ?? ''),
+      })),
+      bans: [...(team?.bans ?? [])].sort((a, b) => (a.pickTurn ?? 0) - (b.pickTurn ?? 0)).map((b) => (typeof b.championId === 'number' ? b.championId : -1)),
+      win: typeof team?.win === 'boolean' ? team.win : null,
+    };
+  };
+  const v = /^(\d+)\.(\d+)/.exec(String(info.gameVersion ?? ''));
+  const blue = side(100), red = side(200);
+  if (!blue.picks.length || !red.picks.length) return null;
+  return { matchId, patch: v ? `${Number(v[1]) + 10}.${Number(v[2])}` : null, queueId: typeof info.queueId === 'number' ? info.queueId : null, durationSec: typeof info.gameDuration === 'number' ? info.gameDuration : null, blue, red };
 }
 
 export function sanitizeSecret(text: string, secret?: string): string {
@@ -651,6 +687,11 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
     });
   }
 
+  async function getMatchDraft(rawMatchId: unknown, rawRegion: unknown): Promise<MatchDraft | null> {
+    const matchId = validateMatchIdInput(rawMatchId);
+    return parseMatchDraft(await getMatchById(matchId, rawRegion), matchId);
+  }
+
   function extractRankedSummary(entries: RiotLeagueEntryDto[]): {
     rankedSolo: RiotRankedEntry | null;
     rankedFlex: RiotRankedEntry | null;
@@ -973,6 +1014,7 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
     getLeagueEntriesByPuuid,
     getMatchIdsByPuuid,
     getMatchById,
+    getMatchDraft,
     resolveAccount,
     syncPlayer,
   };

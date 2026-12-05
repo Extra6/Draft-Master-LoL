@@ -125,3 +125,17 @@ export function ladderSummary(now: number = Date.now()): LadderSummary | null {
   const ageDays = Number.isFinite(end) ? Math.max(0, Math.floor((now - end) / 86400000)) : null;
   return { games: m.games, patches, mainPatch, dateRange: Array.isArray(m.dateRange) ? [m.dateRange[0], m.dateRange[1]] : null, refDate: m.refDate ?? null, regions: String(m.region ?? ''), tier: String(m.tier ?? 'Master+'), ageDays, stale: ageDays != null && ageDays > 21, masterVerified: Boolean(m.masterPlus?.verified), masterMinPlayers: typeof m.masterPlus?.minPlayers === 'number' ? m.masterPlus.minPlayers : null };
 }
+
+/** Versión de Data Dragon ("16.23.1") → parche de temporada ("26.23"). Devuelve null si no es reconocible. */
+export function ddragonToSeasonPatch(version: string | null | undefined): string | null {
+  const m = /^(\d{1,2})\.(\d{1,2})(?:\.|$)/.exec(String(version ?? '').trim());
+  return m ? `${Number(m[1]) + 10}.${Number(m[2])}` : null;
+}
+
+/** true si el parche de los datos de ladder es anterior al parche vigente del juego (ambos "26.23"). */
+export function ladderPatchBehind(ladderPatch: string | null, currentPatch: string | null): boolean {
+  const parse = (p: string | null) => { const m = /^(\d+)\.(\d+)$/.exec(p ?? ''); return m ? [Number(m[1]), Number(m[2])] : null; };
+  const a = parse(ladderPatch), b = parse(currentPatch);
+  if (!a || !b) return false;
+  return a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+}

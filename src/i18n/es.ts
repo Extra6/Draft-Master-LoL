@@ -13,8 +13,6 @@ export const esMessages = {
   'common.redFem': 'ROJA',
   'common.all': 'Todas',
   'common.language': 'Idioma',
-  'common.languageEs': 'ES',
-  'common.languageEn': 'EN',
 
   'nav.menu': 'Menú',
   'nav.menuAria': 'Abrir menú de Preparación de Equipo y herramientas',
@@ -159,8 +157,6 @@ export const esMessages = {
   'account.tabRegister': 'Crear cuenta',
   'account.tabForgot': 'Recuperar',
   'account.tabReset': 'Restablecer',
-  'account.tabProfile': 'Perfil',
-  'account.tabSecurity': 'Seguridad',
   'account.closeAria': 'Cerrar cuenta',
 
   'migration.aria': 'Sincronizar datos locales con tu cuenta',

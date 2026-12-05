@@ -2241,6 +2241,27 @@ var RIOT_POSITION_TO_ROLE = {
   UTILITY: "SUPPORT",
   SUPPORT: "SUPPORT"
 };
+function parseMatchDraft(dto, matchId) {
+  const info = dto?.info;
+  if (!info?.participants?.length) return null;
+  const roleMap = { TOP: "TOP", JUNGLE: "JUNGLE", MIDDLE: "MID", BOTTOM: "ADC", UTILITY: "SUPPORT" };
+  const side = (teamId) => {
+    const team = info.teams?.find((t) => t.teamId === teamId);
+    return {
+      picks: info.participants.filter((p) => p.teamId === teamId && typeof p.championId === "number").map((p) => ({
+        role: roleMap[String(p.teamPosition || p.individualPosition || "").toUpperCase()] ?? null,
+        championKey: p.championId,
+        championName: String(p.championName ?? "")
+      })),
+      bans: [...team?.bans ?? []].sort((a, b) => (a.pickTurn ?? 0) - (b.pickTurn ?? 0)).map((b) => typeof b.championId === "number" ? b.championId : -1),
+      win: typeof team?.win === "boolean" ? team.win : null
+    };
+  };
+  const v = /^(\d+)\.(\d+)/.exec(String(info.gameVersion ?? ""));
+  const blue = side(100), red = side(200);
+  if (!blue.picks.length || !red.picks.length) return null;
+  return { matchId, patch: v ? `${Number(v[1]) + 10}.${Number(v[2])}` : null, queueId: typeof info.queueId === "number" ? info.queueId : null, durationSec: typeof info.gameDuration === "number" ? info.gameDuration : null, blue, red };
+}
 function sanitizeSecret(text, secret) {
   if (!secret) return text;
   return text.split(secret).join("[REDACTED]");
@@ -2588,6 +2609,10 @@ function createRiotService(opts = {}) {
       allow404Null: true
     });
   }
+  async function getMatchDraft(rawMatchId, rawRegion) {
+    const matchId = validateMatchIdInput(rawMatchId);
+    return parseMatchDraft(await getMatchById(matchId, rawRegion), matchId);
+  }
   function extractRankedSummary(entries) {
     const toEntry = (raw) => {
       if (!raw || !raw.tier) return null;
@@ -2842,6 +2867,7 @@ function createRiotService(opts = {}) {
     getLeagueEntriesByPuuid,
     getMatchIdsByPuuid,
     getMatchById,
+    getMatchDraft,
     resolveAccount,
     syncPlayer
   };
@@ -3123,6 +3149,21 @@ async function dispatchRiotApiRequest(req, res, riotService = getSharedRiotServi
       const [, region, puuid] = segments;
       const entries = await riotService.getLeagueEntriesByPuuid(puuid, region);
       sendJson(res, 200, { entries });
+      return;
+    }
+    if (segments.length === 3 && segments[0] === "match-draft") {
+      if (method !== "GET") {
+        res.setHeader("Allow", "GET");
+        sendJson(res, 405, { code: "METHOD_NOT_ALLOWED", error: "M\xE9todo no permitido. Us\xE1 GET." });
+        return;
+      }
+      const [, region, matchId] = segments;
+      const draft = await riotService.getMatchDraft(matchId, region);
+      if (!draft) {
+        sendJson(res, 404, { code: "RIOT_MATCH_NOT_FOUND", error: "No se encontr\xF3 esa partida o no tiene un draft utilizable." });
+        return;
+      }
+      sendJson(res, 200, { draft });
       return;
     }
     if (segments.length === 3 && segments[0] === "matches") {

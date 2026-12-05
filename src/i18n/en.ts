@@ -15,8 +15,6 @@ export const enMessages: Record<TranslationKey, string> = {
   'common.redFem': 'RED',
   'common.all': 'All',
   'common.language': 'Language',
-  'common.languageEs': 'ES',
-  'common.languageEn': 'EN',
 
   'nav.menu': 'Menu',
   'nav.menuAria': 'Open Team Prep and tools menu',
@@ -161,8 +159,6 @@ export const enMessages: Record<TranslationKey, string> = {
   'account.tabRegister': 'Create account',
   'account.tabForgot': 'Recover',
   'account.tabReset': 'Reset',
-  'account.tabProfile': 'Profile',
-  'account.tabSecurity': 'Security',
   'account.closeAria': 'Close account',
 
   'migration.aria': 'Sync local data with your account',

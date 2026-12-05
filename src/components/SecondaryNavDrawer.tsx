@@ -6,7 +6,9 @@
  * El Sandbox permanece como superficie principal inmediata.
  */
 
-import { ladderSummary } from '../utils/ladderMeta';
+import { BacktestHistoryPanel } from './BacktestHistoryPanel';
+import { ladderSummary, ddragonToSeasonPatch, ladderPatchBehind } from '../utils/ladderMeta';
+import { getLatestVersion } from '../services/lolService';
 import React, { useRef } from 'react';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import {
@@ -47,6 +49,7 @@ interface SecondaryNavDrawerProps {
   onOpenCounterpickLab: () => void;
   onOpenCompBuilderLab: () => void;
   onOpenTacticalProgress: () => void;
+  onOpenImportMatch: () => void;
   onOpenDraftReplay: () => void;
   onOpenAccount?: () => void;
   authUser?: AuthUser | null;
@@ -101,6 +104,7 @@ export default function SecondaryNavDrawer({
   onOpenCounterpickLab,
   onOpenCompBuilderLab,
   onOpenTacticalProgress,
+  onOpenImportMatch,
   onOpenDraftReplay,
   onOpenAccount,
   authUser,
@@ -312,6 +316,18 @@ export default function SecondaryNavDrawer({
                 <TrendingUp className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('drawer.labProgress')}</span>
               </button>
+              <button
+                type="button"
+                data-testid="nav-import-match"
+                onClick={() => {
+                  onOpenImportMatch();
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('importMatch.menu')}</span>
+              </button>
               {canOpenReplay && (
                 <button
                   type="button"
@@ -329,6 +345,7 @@ export default function SecondaryNavDrawer({
           </div>
 
           <LadderEvidenceInfo />
+          <BacktestHistoryPanel />
 
           <div className="pt-2 border-t border-white/10 space-y-2">
             {/* Selector de idioma */}
@@ -442,6 +459,12 @@ export default function SecondaryNavDrawer({
 function LadderEvidenceInfo() {
   const { t, locale } = useTranslation();
   const s = ladderSummary();
+  const [gamePatch, setGamePatch] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let alive = true;
+    getLatestVersion().then((v) => { if (alive) setGamePatch(ddragonToSeasonPatch(v)); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
   if (!s) return (
     <div data-testid="ladder-evidence" className="pt-2 border-t border-white/10 text-[10px] text-lo-silver/75">{t("modals.ladder.noData")}</div>
   );
@@ -455,6 +478,7 @@ function LadderEvidenceInfo() {
       <div data-testid="ladder-master-status" className={s.masterVerified ? 'text-emerald-300/90' : 'text-amber-300/90'}>{s.masterVerified ? (s.masterMinPlayers != null && s.masterMinPlayers < 10 ? t('modals.ladder.masterMajority', { n: s.masterMinPlayers }) : t('modals.ladder.masterAll')) : t('modals.ladder.masterUnverified')}</div>
       <div data-testid="ladder-calibration-note" className="mt-1 text-lo-silver/75">{t("modals.ladder.calibration")}</div>
       {s.stale && <div className="text-amber-300/90">{t("modals.ladder.stale")}</div>}
+      {ladderPatchBehind(s.mainPatch, gamePatch) && <div data-testid="ladder-patch-behind" className="text-amber-300/90">{t("modals.ladder.patchBehind", { ladder: s.mainPatch ?? "—", current: gamePatch ?? "—" })}</div>}
     </div>
   );
 }

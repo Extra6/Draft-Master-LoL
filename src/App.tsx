@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { matchDraftToDraftState, type ImportedMatchDraft } from "./utils/matchDraftImport";
 import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -138,6 +139,7 @@ const MechanicalLabModal = lazy(() => import("./components/MechanicalLabModal"))
 const CounterpickLabModal = lazy(() => import("./components/CounterpickLabModal"));
 const CompositionBuilderLabModal = lazy(() => import("./components/CompositionBuilderLabModal"));
 const DraftReplayModal = lazy(() => import("./components/DraftReplayModal"));
+const ImportMatchModal = lazy(() => import("./components/ImportMatchModal"));
 const SecondaryNavDrawer = lazy(() => import("./components/SecondaryNavDrawer"));
 const TeamPrepWorkspace = lazy(() => import("./components/teamPrep/TeamPrepWorkspace"));
 import SandboxPrepStrip from "./components/teamPrep/SandboxPrepStrip";
@@ -405,6 +407,7 @@ export default function App() {
   const [showCounterpickLab, setShowCounterpickLab] = useState(false);
   const [showCompBuilderLab, setShowCompBuilderLab] = useState(false);
   const [showDraftReplay, setShowDraftReplay] = useState(false);
+  const [showImportMatch, setShowImportMatch] = useState(false);
   const [offlineMode, setOfflineMode] = useState<boolean>(() => isAutonomousOfflineMode());
   const [userSettings, setUserSettings] = useState<UserSettings>({
     preferredRoles: [],
@@ -1181,6 +1184,22 @@ export default function App() {
     setLoading(false);
     setShowLobby(false);
     setActiveSection("SANDBOX");
+  }
+
+  function handleImportRealMatch(imported: ImportedMatchDraft) {
+    setUserDecisionLogs([]);
+    setIsCompetitiveMode(false);
+    setIsBuilderMode(true);
+    setScenario(null);
+    setEvaluation(null);
+    setCompositionAnalysis(null);
+    setShowCompPanel(false);
+    setIsAiThinking(false);
+    setDraft(matchDraftToDraftState(imported));
+    setActiveSlot({ type: "PICK", role: "TOP", side: "BLUE" });
+    setShowLobby(false);
+    setActiveSection("SANDBOX");
+    setLoading(false);
   }
 
   function handleLaunchSeriesGameInSandbox(series: SeriesPrep, gameNumber: number) {
@@ -3666,6 +3685,9 @@ export default function App() {
           />
         )}
 
+        {showImportMatch && (
+          <ImportMatchModal isOpen={showImportMatch} onClose={() => setShowImportMatch(false)} onImport={handleImportRealMatch} />
+        )}
         {showDraftReplay && (
           <DraftReplayModal
             isOpen={showDraftReplay}
@@ -3707,6 +3729,7 @@ export default function App() {
             onOpenCounterpickLab={() => setShowCounterpickLab(true)}
             onOpenCompBuilderLab={() => setShowCompBuilderLab(true)}
             onOpenTacticalProgress={() => setShowTacticalProgressModal(true)}
+            onOpenImportMatch={() => setShowImportMatch(true)}
             onOpenDraftReplay={() => setShowDraftReplay(true)}
             onOpenAccount={() => {
               setAccountModalTab(authUser ? "PROFILE" : "LOGIN");

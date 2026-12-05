@@ -406,6 +406,23 @@ export async function dispatchRiotApiRequest(
       return;
     }
 
+    // GET /api/riot/match-draft/:region/:matchId  (solo campeones, roles y bans: sin invocadores ni PUUIDs)
+    if (segments.length === 3 && segments[0] === 'match-draft') {
+      if (method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Método no permitido. Usá GET.' });
+        return;
+      }
+      const [, region, matchId] = segments;
+      const draft = await riotService.getMatchDraft(matchId, region);
+      if (!draft) {
+        sendJson(res, 404, { code: 'RIOT_MATCH_NOT_FOUND', error: 'No se encontró esa partida o no tiene un draft utilizable.' });
+        return;
+      }
+      sendJson(res, 200, { draft });
+      return;
+    }
+
     // GET /api/riot/matches/:region/:puuid
     if (segments.length === 3 && segments[0] === 'matches') {
       if (method !== 'GET') {

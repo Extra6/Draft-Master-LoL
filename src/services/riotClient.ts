@@ -140,3 +140,11 @@ export async function syncRiotPlayer(params: {
     clearTimeout(timer);
   }
 }
+
+/** Draft (campeones, roles y bans) de una partida real; la región sale del prefijo del ID (p. ej. LA2_123). */
+export async function fetchMatchDraft(matchId: string): Promise<import('../utils/matchDraftImport').ImportedMatchDraft> {
+  const region = matchId.split('_')[0];
+  const res = await fetch(`/api/riot/match-draft/${encodeURIComponent(region)}/${encodeURIComponent(matchId)}`);
+  const data = await parseJsonOrThrow<{ draft: import('../utils/matchDraftImport').ImportedMatchDraft }>(res);
+  return data.draft;
+}

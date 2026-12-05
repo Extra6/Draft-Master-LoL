@@ -463,6 +463,25 @@ try {
 } catch (e) { step('19. Idioma inglés', false, e.message); }
 
 
+// Escenario 20: importar partida real: el modal abre, rechaza IDs inválidos y, con un ID válido sin clave de Riot en el servidor, informa el error sin romper la app
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
+  await click(`document.querySelector('#secondary-menu-trigger')`);
+  await waitFor(`!!document.querySelector('[data-testid="nav-import-match"]')`, 3000);
+  await click(`document.querySelector('[data-testid="nav-import-match"]')`);
+  await waitFor(`!!document.querySelector('[data-testid="import-match-modal"]')`, 3000);
+  await ev(`(() => { const i = document.querySelector('[data-testid="import-match-input"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'esto no es un id'); i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-testid="import-match-modal"] form').requestSubmit(); })()`);
+  await waitFor(`!!document.querySelector('[data-testid="import-match-error"]')`, 3000);
+  const invalidMsg = await ev(`document.querySelector('[data-testid="import-match-error"]').innerText`);
+  await ev(`(() => { const i = document.querySelector('[data-testid="import-match-input"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'LA2_1234567890'); i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-testid="import-match-modal"] form').requestSubmit(); })()`);
+  await sleep(1500);
+  const stillOpen = await ev(`!!document.querySelector('[data-testid="import-match-modal"]')`);
+  const apiMsg = await ev(`document.querySelector('[data-testid="import-match-error"]')?.innerText || ''`);
+  step('20. Importar partida real: valida el ID y muestra el error del servidor sin romper', /LA2_1234567890/.test(invalidMsg) && stillOpen && apiMsg.length > 5 && apiMsg !== invalidMsg, `invalid="${invalidMsg.slice(0,40)}" api="${apiMsg.slice(0,60)}"`);
+} catch (e) { step('20. Importar partida real', false, e.message); }
+
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }
