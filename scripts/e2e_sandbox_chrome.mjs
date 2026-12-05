@@ -442,6 +442,27 @@ try {
 } catch (e) { step('18. Diseño responsive', false, e.message); }
 
 
+// Escenario 19: idioma inglés persistido: sin textos españoles en tablero, menú y Team Prep
+try {
+  await ev(`localStorage.setItem('draftmaster.locale', 'en')`);
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
+  const leak = /\b(Guardar|Cancelar|Agregar|Campeón|Jugadores|Sincronización|Configuración|Cerrar|Buscar|Deshacer|Autocompletar)\b/;
+  const lang = await ev(`document.documentElement.lang`);
+  const boardText = await ev(`document.body.innerText`);
+  await click(`document.querySelector('#secondary-menu-trigger')`);
+  await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
+  const drawerText = await ev(`document.querySelector('#secondary-nav-drawer')?.innerText || ''`);
+  await click(`document.querySelector('[data-testid="nav-roster"]')`);
+  await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]')`, 4000);
+  await sleep(300);
+  const prepText = await ev(`document.querySelector('[data-testid="team-prep-workspace"]')?.innerText || ''`);
+  const hits = [boardText, drawerText, prepText].map((t) => (t.match(leak) || [])[0] || null);
+  step('19. Idioma inglés: sin textos en español en tablero, menú ni Team Prep', hits.every((h) => h === null) && prepText.length > 50, `lang=${lang}, hits=${JSON.stringify(hits)}`);
+  await ev(`localStorage.removeItem('draftmaster.locale')`);
+} catch (e) { step('19. Idioma inglés', false, e.message); }
+
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }
