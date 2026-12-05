@@ -1,3 +1,6 @@
+import { esTeamPrepMessages } from './es.teamPrep';
+import { esLabsMessages } from './es.labs';
+import { esModalsMessages } from './es.modals';
 export const esMessages = {
   'common.close': 'Cerrar',
   'common.understood': 'Entendido',
@@ -250,6 +253,9 @@ export const esMessages = {
   'eval.risks': "Riesgos y Vulnerabilidades",
   'eval.tryOther': "Probar otra selección para este mismo dilema táctico",
   'eval.debatePlaceholder': "Argumenta tu lectura táctica (ej. 'Este pick conserva ambigüedad de líneas para evitar counter directo en mid')...",
+  ...esTeamPrepMessages,
+  ...esLabsMessages,
+  ...esModalsMessages,
 } as const;
 
 export type TranslationKey = keyof typeof esMessages;

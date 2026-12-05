@@ -5,6 +5,7 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
+import { useTranslation } from '../i18n';
 import {
   X,
   Layers,
@@ -51,6 +52,7 @@ export default function CompositionBuilderLabModal({
   savedCompositions,
   onSavedCompositionsChange,
 }: CompositionBuilderLabModalProps) {
+  const { t } = useTranslation();
   const [allyMap, setAllyMap] = useState<Record<Role, string>>({
     TOP: 'Ornn',
     JUNGLE: 'Sejuani',
@@ -60,7 +62,7 @@ export default function CompositionBuilderLabModal({
   });
   const [enemyMap, setEnemyMap] = useState<Record<Role, string>>(emptyTeamMap);
   const [targetWinCon, setTargetWinCon] = useState<WinConditionType>('WOMBO_COMBO');
-  const [compName, setCompName] = useState<string>('Composición Wombo En Construcción');
+  const [compName, setCompName] = useState<string>(() => t('labs.cb.defaultName'));
   const [localSavedComps, setLocalSavedComps] = useState<SavedComposition[]>(loadSavedComps);
   const savedComps = savedCompositions ?? localSavedComps;
   const updateSavedComps = (next: SavedComposition[]) => {
@@ -181,7 +183,7 @@ export default function CompositionBuilderLabModal({
     }));
     const item: SavedComposition = {
       id: `comp_${Date.now()}`,
-      name: compName.trim() || `Composición ${savedComps.length + 1}`,
+      name: compName.trim() || t('labs.cb.compN', { n: savedComps.length + 1 }),
       createdAt: new Date().toISOString(),
       bluePicks,
       redPicks,
@@ -189,7 +191,7 @@ export default function CompositionBuilderLabModal({
       redBans: [],
       overallVerdict: analysis
         ? `${analysis.primaryWinCondition} (${analysis.compositionValue}/100)`
-        : 'En construcción',
+        : t('labs.cb.underConstruction'),
     };
     const next = [item, ...savedComps];
     updateSavedComps(next);
@@ -228,7 +230,7 @@ export default function CompositionBuilderLabModal({
       id="comp-builder-lab-modal"
       role="dialog"
       aria-modal="true"
-      aria-label="Laboratorio Constructor de Composiciones 5v5"
+      aria-label={t('labs.cb.title')}
       className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -243,10 +245,10 @@ export default function CompositionBuilderLabModal({
             </div>
             <div>
               <h2 className="text-lg font-serif italic text-lo-gold">
-                Laboratorio Constructor de Composiciones 5v5
+                {t('labs.cb.title')}
               </h2>
               <p className="text-[10px] font-mono uppercase tracking-widest text-lo-silver/70">
-                Arquitectura por Win Condition · Economía de Roles · Guardado Local y Comparación
+                {t('labs.cb.subtitle')}
               </p>
             </div>
           </div>
@@ -255,11 +257,11 @@ export default function CompositionBuilderLabModal({
               type="button"
               onClick={() => {
                 const lines = [
-                  `### ${compName || 'Composición 5v5'}`,
-                  `- **Equipo Aliado:** ${ALL_ROLES.map(r => `${r}: ${allyMap[r] || '—'}`).join(' · ')}`,
-                  enemyTeam.length ? `- **Equipo Rival:** ${ALL_ROLES.filter(r => enemyMap[r]).map(r => `${r}: ${enemyMap[r]}`).join(' · ')}` : '',
-                  analysis ? `- **Valor de Composición:** ${analysis.compositionValue}/100` : '',
-                  winConditionMatrix.length ? `- **Win Conditions principales:** ${winConditionMatrix.slice(0, 3).map(w => `${w.type} (${w.score})`).join(', ')}` : '',
+                  `### ${compName || t('labs.cb.md.defaultName')}`,
+                  `- **${t('labs.cb.md.ally')}:** ${ALL_ROLES.map(r => `${r}: ${allyMap[r] || '—'}`).join(' · ')}`,
+                  enemyTeam.length ? `- **${t('labs.cb.md.enemy')}:** ${ALL_ROLES.filter(r => enemyMap[r]).map(r => `${r}: ${enemyMap[r]}`).join(' · ')}` : '',
+                  analysis ? `- **${t('labs.cb.md.value')}:** ${analysis.compositionValue}/100` : '',
+                  winConditionMatrix.length ? `- **${t('labs.cb.md.winCons')}:** ${winConditionMatrix.slice(0, 3).map(w => `${w.type} (${w.score})`).join(', ')}` : '',
                 ].filter(Boolean).join('\n');
                 navigator.clipboard?.writeText(lines).then(() => {
                   setCopiedComp(true);
@@ -267,17 +269,17 @@ export default function CompositionBuilderLabModal({
                 }).catch(() => {});
               }}
               className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/15 hover:border-lo-gold/50 text-[11px] font-mono text-lo-silver hover:text-lo-gold flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Copiar composición en Markdown"
+              title={t('labs.cb.copyTitle')}
             >
               {copiedComp ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedComp ? '¡Copiado!' : 'Exportar'}
+              {copiedComp ? t('labs.cb.copied') : t('labs.cb.export')}
             </button>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Cerrar laboratorio constructor"
+              aria-label={t('labs.cb.closeAria')}
               className="p-2 rounded-full hover:bg-white/10 text-lo-silver transition-colors"
-              title="Cerrar laboratorio (Esc)"
+              title={t('labs.cb.close')}
             >
               <X className="w-5 h-5" />
             </button>
@@ -289,7 +291,7 @@ export default function CompositionBuilderLabModal({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 bg-white/[0.03] border border-white/10 rounded-2xl p-4">
             <div className="lg:col-span-5 space-y-1.5">
               <label className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold block">
-                Condición de Victoria Objetivo
+                {t('labs.cb.targetWinCon')}
               </label>
               <select
                 value={targetWinCon}
@@ -309,14 +311,14 @@ export default function CompositionBuilderLabModal({
 
             <div className="lg:col-span-7 flex flex-col justify-between gap-2">
               <label className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold">
-                Guardar Snapshot en Dispositivo
+                {t('labs.cb.saveSnapshot')}
               </label>
               <div className="flex flex-wrap gap-2">
                 <input
                   type="text"
                   value={compName}
                   onChange={(e) => setCompName(e.target.value)}
-                  placeholder="Nombre de tu composición..."
+                  placeholder={t('labs.cb.namePlaceholder')}
                   className="flex-1 min-w-[180px] bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-xs text-lo-beige"
                 />
                 <button
@@ -325,7 +327,7 @@ export default function CompositionBuilderLabModal({
                   className="px-4 py-2 rounded-xl bg-lo-gold text-lo-deep font-bold text-[11px] uppercase tracking-wider flex items-center gap-1.5 hover:bg-white transition-all disabled:opacity-40"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  Guardar Comp
+                  {t('labs.cb.saveComp')}
                 </button>
                 <button
                   onClick={() => {
@@ -334,7 +336,7 @@ export default function CompositionBuilderLabModal({
                   }}
                   className="px-3 py-2 rounded-xl bg-white/5 border border-white/15 text-lo-silver text-[11px] uppercase tracking-wider hover:bg-white/10"
                 >
-                  Limpiar
+                  {t('labs.cb.clear')}
                 </button>
               </div>
             </div>
@@ -346,11 +348,11 @@ export default function CompositionBuilderLabModal({
             <div className="bg-lo-blue/[0.06] border border-lo-blue/25 rounded-2xl p-4 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono uppercase tracking-widest text-[#00a3db] font-bold">
-                  Tu Composición ({allyTeam.length}/5)
+                  {t('labs.cb.yourComp', { n: allyTeam.length })}
                 </span>
                 {analysis && (
                   <span className="text-xs font-mono font-bold text-lo-gold">
-                    Valor Comp: {analysis.compositionValue}/100
+                    {t('labs.cb.compValue', { n: analysis.compositionValue })}
                   </span>
                 )}
               </div>
@@ -373,7 +375,7 @@ export default function CompositionBuilderLabModal({
                     onChange={(e) => setAllyMap((prev) => ({ ...prev, [r]: e.target.value }))}
                     className="flex-1 bg-black/40 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-lo-beige"
                   >
-                    <option value="">— Vacante / Por definir —</option>
+                    <option value="">{t('labs.cb.vacant')}</option>
                     {allChampions.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -388,10 +390,10 @@ export default function CompositionBuilderLabModal({
             <div className="bg-lo-red/[0.06] border border-lo-red/25 rounded-2xl p-4 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono uppercase tracking-widest text-[#ee5a5a] font-bold">
-                  Composición Rival Opcional ({enemyTeam.length}/5)
+                  {t('labs.cb.enemyComp', { n: enemyTeam.length })}
                 </span>
                 <span className="text-[10px] font-mono text-lo-silver/70">
-                  {enemyTeam.length === 0 ? 'Evaluación estructural neutra' : 'Evaluación vs rival'}
+                  {enemyTeam.length === 0 ? t('labs.cb.evalNeutral') : t('labs.cb.evalVsEnemy')}
                 </span>
               </div>
               {ALL_ROLES.map((r) => (
@@ -413,7 +415,7 @@ export default function CompositionBuilderLabModal({
                     onChange={(e) => setEnemyMap((prev) => ({ ...prev, [r]: e.target.value }))}
                     className="flex-1 bg-black/40 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-lo-beige"
                   >
-                    <option value="">— Sin revelar / Opcional —</option>
+                    <option value="">{t('labs.cb.unrevealed')}</option>
                     {allChampions.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -432,10 +434,10 @@ export default function CompositionBuilderLabModal({
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
                   <div>
                     <span className="text-[10px] font-mono uppercase text-lo-gold font-bold block">
-                      Diagnóstico Estructural {isPartial ? '(Draft Parcial)' : '(5v5 Completo)'}
+                      {t('labs.cb.diagnosis', { state: isPartial ? t('labs.cb.partial') : t('labs.cb.full') })}
                     </span>
                     <span className="text-sm font-serif italic text-lo-beige">
-                      Plan Principal: {analysis.primaryWinCondition} · Veredicto: {analysis.verdict}
+                      {t('labs.cb.mainPlan', { plan: analysis.primaryWinCondition, verdict: analysis.verdict })}
                     </span>
                   </div>
                   <span className="px-2.5 py-1 rounded-lg bg-lo-gold/10 border border-lo-gold/30 text-[10px] font-mono text-lo-gold">
@@ -447,7 +449,7 @@ export default function CompositionBuilderLabModal({
                 {analysis.roleEconomy && (
                   <div className="p-2.5 rounded-xl bg-black/30 border border-white/10 text-xs space-y-1">
                     <div className="text-[10px] font-mono uppercase text-lo-silver/80">
-                      Economía de Roles: {analysis.roleEconomy.coherenceVerdict}
+                      {t('labs.cb.roleEconomy', { verdict: analysis.roleEconomy.coherenceVerdict })}
                     </div>
                     <p className="text-lo-beige/90">{analysis.roleEconomy.explanation}</p>
                   </div>
@@ -456,7 +458,7 @@ export default function CompositionBuilderLabModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
                   <div className="p-3 rounded-xl bg-emerald-500/[0.06] border border-emerald-500/20 space-y-1">
                     <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-emerald-300 font-bold">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Aspectos Confirmados
+                      <CheckCircle2 className="w-3.5 h-3.5" /> {t('labs.cb.confirmedAspects')}
                     </div>
                     {(analysis.confirmedAspects && analysis.confirmedAspects.length > 0
                       ? analysis.confirmedAspects
@@ -477,7 +479,7 @@ export default function CompositionBuilderLabModal({
                       ) : (
                         <AlertTriangle className="w-3.5 h-3.5" />
                       )}
-                      {isPartial ? 'Por Resolver / Riesgos Condicionales' : 'Vulnerabilidades'}
+                      {isPartial ? t('labs.cb.toResolve') : t('labs.cb.vulnerabilities')}
                     </div>
                     {(isPartial
                       ? [...(analysis.unresolvedAspects || []), ...(analysis.conditionalRisks || [])]
@@ -495,7 +497,7 @@ export default function CompositionBuilderLabModal({
                 {/* Top Win Conditions */}
                 <div className="space-y-1.5">
                   <div className="text-[10px] font-mono uppercase text-lo-silver/80">
-                    Compatibilidad con Condiciones de Victoria
+                    {t('labs.cb.winConCompat')}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {winConditionMatrix.slice(0, 4).map((wc) => {
@@ -523,8 +525,8 @@ export default function CompositionBuilderLabModal({
                 <div className="flex items-center gap-2 text-[10px] font-mono uppercase text-lo-gold font-bold">
                   <Sparkles className="w-4 h-4" />
                   {nextOpenRole
-                    ? `Sugerencias Deterministas para ${nextOpenRole}`
-                    : 'Alineación Aliada Completa (5/5)'}
+                    ? t('labs.cb.suggestionsFor', { role: nextOpenRole })
+                    : t('labs.cb.allyComplete')}
                 </div>
                 {nextOpenRole ? (
                   <div className="space-y-2">
@@ -548,7 +550,7 @@ export default function CompositionBuilderLabModal({
                             {sug.champion.name}
                           </div>
                           <div className="text-[10px] text-lo-silver/75 truncate">
-                            Plan: {sug.primaryWinCon} · WinCon Obj: {Math.round(sug.targetWinConScore)}/100
+                            {t('labs.cb.sugLine', { plan: sug.primaryWinCon, score: Math.round(sug.targetWinConScore) })}
                           </div>
                         </div>
                         <span className="px-2 py-1 rounded bg-lo-gold/15 border border-lo-gold/30 text-[11px] font-mono font-bold text-lo-gold">
@@ -559,8 +561,7 @@ export default function CompositionBuilderLabModal({
                   </div>
                 ) : (
                   <p className="text-xs text-lo-silver/80 italic">
-                    Los 5 carriles están ocupados. Guarda esta composición para compararla con variantes
-                    alternativas o limpia un rol para probar reemplazos.
+                    {t('labs.cb.allFilled')}
                   </p>
                 )}
               </div>
@@ -573,7 +574,7 @@ export default function CompositionBuilderLabModal({
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold flex items-center gap-1.5">
                   <GitCompare className="w-3.5 h-3.5" />
-                  Composiciones Guardadas ({savedComps.length}) — Marca hasta 2 para comparar
+                  {t('labs.cb.savedHeader', { n: savedComps.length })}
                 </span>
               </div>
 
@@ -594,9 +595,9 @@ export default function CompositionBuilderLabModal({
                         <button
                           type="button"
                           onClick={() => handleDelete(sc.id)}
-                          aria-label={`Eliminar composición ${sc.name}`}
+                          aria-label={t('labs.cb.deleteAria', { name: sc.name })}
                           className="text-lo-silver/75 hover:text-lo-red p-1"
-                          title="Eliminar"
+                          title={t('labs.cb.delete')}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -625,7 +626,7 @@ export default function CompositionBuilderLabModal({
                           onClick={() => handleLoad(sc)}
                           className="flex-1 py-1 rounded bg-white/5 border border-white/10 text-[10px] font-mono uppercase hover:bg-white/10"
                         >
-                          Cargar
+                          {t('labs.cb.load')}
                         </button>
                         <button
                           onClick={() => toggleCompare(sc.id)}
@@ -635,7 +636,7 @@ export default function CompositionBuilderLabModal({
                               : 'bg-white/5 border-white/10 text-lo-silver hover:border-lo-gold/40'
                           }`}
                         >
-                          {isComparing ? 'Comparando' : 'Comparar'}
+                          {isComparing ? t('labs.cb.comparing') : t('labs.cb.compare')}
                         </button>
                       </div>
                     </div>
@@ -659,13 +660,13 @@ export default function CompositionBuilderLabModal({
                       {ev && (
                         <>
                           <div className="text-[11px] text-lo-silver">
-                            Plan: {ev.primaryWinCondition} ({ev.verdict})
+                            {t('labs.cb.planLine', { plan: ev.primaryWinCondition, verdict: ev.verdict })}
                           </div>
                           <div className="text-[11px] text-emerald-300/90">
-                            + {ev.strategicAdvantages[0] || 'Equilibrio estructural estable'}
+                            + {ev.strategicAdvantages[0] || t('labs.cb.stableBalance')}
                           </div>
                           <div className="text-[11px] text-amber-300/90">
-                            - {ev.strategicDisadvantages[0] || ev.unresolvedAspects?.[0] || 'Sin déficits graves'}
+                            - {ev.strategicDisadvantages[0] || ev.unresolvedAspects?.[0] || t('labs.cb.noSevereDeficits')}
                           </div>
                         </>
                       )}

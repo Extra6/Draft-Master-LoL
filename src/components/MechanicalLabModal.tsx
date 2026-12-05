@@ -5,6 +5,7 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
+import { useTranslation, type TranslationKey } from '../i18n';
 import {
   X,
   Search,
@@ -41,54 +42,54 @@ interface LabSlot {
   role: Role;
 }
 
-const INTERACTION_TYPE_LABELS: Record<string, string> = {
-  MECHANICAL_UPGRADE: 'Mejora Mecánica de Kit',
-  STATE_REACTION: 'Reacción a Estado Aplicado',
-  TERRAIN_COMBO: 'Combo con Terreno Creado',
-  DUAL_POKE_SIEGE: 'Asedio y Desgaste Dual',
-  SPELL_SHIELD_COUNTER: 'Absorción por Escudo Antihechizos',
-  BASIC_ATTACK_DENIAL: 'Negación de Ataques Básicos',
-  BLIND_ANTI_ATTACK: 'Ceguera contra Ataques Básicos',
-  CC_IMMUNITY_COUNTER: 'Inmunidad / Ruptura de CC',
-  SILENCE_CHANNEL_INTERRUPT: 'Silencio sobre Canalización',
-  SILENCE_LINEAR_CHARGE: 'Silencio sobre Carga Lineal',
-  PERIMETER_STUN_VS_CHARGE: 'Aturdimiento Perimetral vs Carga',
-  ALLY_RESCUE_VS_SUPPRESSION: 'Rescate Aliado contra Supresión',
-  RANGE_SPACING_ADVANTAGE: 'Ventaja de Rango y Espaciado',
-  GROUNDING_ANTI_DASH: 'Anclaje / Zona Anti-Desplazamiento',
-  PROJECTILE_INTERCEPTION: 'Muro Interceptor de Proyectiles',
-  INVULNERABILITY_BURST_COUNTER: 'Invulnerabilidad contra Ráfaga',
-  UNTARGETABILITY_ACCESS: 'Intargetabilidad y Esquive',
-  TRUE_SIGHT_STEALTH_REVEAL: 'Visión Verdadera vs Sigilo',
-  RESISTANCE_SHRED_TANK: 'Reducción de Resistencias',
-  PERCENT_TRUE_DAMAGE_COUNTER: 'Daño Porcentual / Verdadero',
-  TANK_BUSTING_COUNTER: 'Perforación Anti-Tanques',
-  ANTI_HEAL_COUNTER: 'Heridas Graves / Anti-Curación',
-  MOBILITY_RESET_INTERRUPTION: 'Corte de Resets / Movilidad',
-  BRUSH_CREATION_LEAP_SYNERGY: 'Sinergia Maleza + Salto',
-  BALL_DELIVERY_SYNERGY: 'Entrega de Esfera / Iniciación',
-  RAPID_ON_HIT_SYNERGY: 'Sinergia Rápida de Impacto',
-  CONCUSSIVE_STACKING_SYNERGY: 'Acumulación de Cargas Aturdidoras',
-  RANGE_EXTENSION_SYNERGY: 'Extensión de Alcance',
-  RANGE_AMPLIFICATION_SYNERGY: 'Amplificación de Alcance',
-  TETHERED_DELIVERY_SYNERGY: 'Entrega Vinculada',
-  DEATH_DELAY_CHAIN_SYNERGY: 'Cadena de Prevención de Muerte',
-  ENCHANTER_HYPERCARRY_SYNERGY: 'Sinergia Encantador + Hipercarry',
-  LOVERS_DUO_SYNERGY: 'Sinergia de Dúo Dedicado',
-  LOCK_AND_BURST_SYNERGY: 'Fijación de Objetivo + Ráfaga',
-  AOE_WOMBO_SYNERGY: 'Wombo Combo en Área',
-  ULTIMATE_STEAL_THREAT: 'Robo Estratégico de Definitiva',
-  POINT_CLICK_DIVE_THREAT: 'Iniciación Dirigida a Retaguardia',
-  POINT_CLICK_SKIRMISHER_LOCKDOWN: 'Fijación Puntual vs Movilidad',
-  MOBILITY_COUNTER: 'Control sobre Desplazamientos',
-  CHANNEL_INTERRUPT: 'Interrupción de Canalización',
-  SHIELD_BREAK_COUNTER: 'Ruptura de Escudos',
-  BACKLINE_DIVE_THREAT: 'Acceso Directo a Retaguardia',
-  GLOBAL_INTERVENTION_COUNTER: 'Respuesta Global de Mapa',
-};
+const INTERACTION_TYPE_IDS = new Set<string>([
+  'MECHANICAL_UPGRADE',
+  'STATE_REACTION',
+  'TERRAIN_COMBO',
+  'DUAL_POKE_SIEGE',
+  'SPELL_SHIELD_COUNTER',
+  'BASIC_ATTACK_DENIAL',
+  'BLIND_ANTI_ATTACK',
+  'CC_IMMUNITY_COUNTER',
+  'SILENCE_CHANNEL_INTERRUPT',
+  'SILENCE_LINEAR_CHARGE',
+  'PERIMETER_STUN_VS_CHARGE',
+  'ALLY_RESCUE_VS_SUPPRESSION',
+  'RANGE_SPACING_ADVANTAGE',
+  'GROUNDING_ANTI_DASH',
+  'PROJECTILE_INTERCEPTION',
+  'INVULNERABILITY_BURST_COUNTER',
+  'UNTARGETABILITY_ACCESS',
+  'TRUE_SIGHT_STEALTH_REVEAL',
+  'RESISTANCE_SHRED_TANK',
+  'PERCENT_TRUE_DAMAGE_COUNTER',
+  'TANK_BUSTING_COUNTER',
+  'ANTI_HEAL_COUNTER',
+  'MOBILITY_RESET_INTERRUPTION',
+  'BRUSH_CREATION_LEAP_SYNERGY',
+  'BALL_DELIVERY_SYNERGY',
+  'RAPID_ON_HIT_SYNERGY',
+  'CONCUSSIVE_STACKING_SYNERGY',
+  'RANGE_EXTENSION_SYNERGY',
+  'RANGE_AMPLIFICATION_SYNERGY',
+  'TETHERED_DELIVERY_SYNERGY',
+  'DEATH_DELAY_CHAIN_SYNERGY',
+  'ENCHANTER_HYPERCARRY_SYNERGY',
+  'LOVERS_DUO_SYNERGY',
+  'LOCK_AND_BURST_SYNERGY',
+  'AOE_WOMBO_SYNERGY',
+  'ULTIMATE_STEAL_THREAT',
+  'POINT_CLICK_DIVE_THREAT',
+  'POINT_CLICK_SKIRMISHER_LOCKDOWN',
+  'MOBILITY_COUNTER',
+  'CHANNEL_INTERRUPT',
+  'SHIELD_BREAK_COUNTER',
+  'BACKLINE_DIVE_THREAT',
+  'GLOBAL_INTERVENTION_COUNTER',
+]);
 
-function formatInteractionType(type: string): string {
-  return INTERACTION_TYPE_LABELS[type] || type.replace(/_/g, ' ');
+function formatInteractionType(type: string, t: (key: TranslationKey) => string): string {
+  return INTERACTION_TYPE_IDS.has(type) ? t(`labs.mech.type.${type}` as TranslationKey) : type.replace(/_/g, ' ');
 }
 
 export default function MechanicalLabModal({
@@ -96,6 +97,7 @@ export default function MechanicalLabModal({
   onClose,
   allChampions,
 }: MechanicalLabModalProps) {
+  const { t } = useTranslation();
   const [slots, setSlots] = useState<LabSlot[]>(() => {
     const yasuo = allChampions.find((c) => c.id === 'Yasuo') || allChampions[0];
     const malphite = allChampions.find((c) => c.id === 'Malphite') || allChampions[1];
@@ -192,7 +194,7 @@ export default function MechanicalLabModal({
       id="mechanical-lab-modal"
       role="dialog"
       aria-modal="true"
-      aria-label="Laboratorio de Mecánicas e Interacciones"
+      aria-label={t('labs.mech.title')}
       className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -207,19 +209,19 @@ export default function MechanicalLabModal({
             </div>
             <div>
               <h2 className="text-lg font-serif italic text-lo-gold">
-                Laboratorio de Mecánicas e Interacciones
+                {t('labs.mech.title')}
               </h2>
               <p className="text-[10px] font-mono uppercase tracking-widest text-lo-silver/75">
-                Cadena Causal Determinista · Campeón → Habilidad → Efecto → Condición → Consecuencia
+                {t('labs.mech.subtitle')}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar laboratorio de mecánicas"
+            aria-label={t('labs.mech.closeAria')}
             className="p-2 rounded-full hover:bg-white/10 text-lo-silver transition-colors"
-            title="Cerrar laboratorio"
+            title={t('labs.mech.close')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -232,7 +234,7 @@ export default function MechanicalLabModal({
             <div className="lg:col-span-7 bg-white/[0.03] border border-white/10 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold">
-                  Sujetos de Análisis ({slots.length}/6)
+                  {t('labs.mech.subjects', { n: slots.length })}
                 </span>
                 <div className="flex items-center gap-2 text-[10px] font-mono">
                   <button
@@ -244,15 +246,15 @@ export default function MechanicalLabModal({
                     }
                     disabled={slots.length === 0}
                     className="px-2 py-0.5 rounded bg-white/5 border border-white/15 hover:border-lo-gold/50 text-lo-silver hover:text-lo-gold flex items-center gap-1 cursor-pointer disabled:opacity-40 transition-colors"
-                    title="Invertir bandos Aliado ↔ Rival"
+                    title={t('labs.mech.swapTitle')}
                   >
-                    <ArrowLeftRight className="w-3 h-3" /> Invertir
+                    <ArrowLeftRight className="w-3 h-3" /> {t('labs.mech.swap')}
                   </button>
                   <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
-                    Confirmadas: {totalConfirmed}
+                    {t('labs.mech.confirmedCount', { n: totalConfirmed })}
                   </span>
                   <span className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300">
-                    Condicionales: {totalConditional}
+                    {t('labs.mech.conditionalCount', { n: totalConditional })}
                   </span>
                 </div>
               </div>
@@ -284,7 +286,7 @@ export default function MechanicalLabModal({
                               {slot.champion.name}
                             </div>
                             <div className="text-[9px] font-mono text-lo-silver/70">
-                              Rango {caps.attackRange} · {caps.isMelee ? 'Mele' : 'Rango'}
+                              {t('labs.mech.rangeLine', { range: caps.attackRange, type: caps.isMelee ? t('labs.mech.melee') : t('labs.mech.ranged') })}
                             </div>
                           </div>
                         </div>
@@ -292,9 +294,9 @@ export default function MechanicalLabModal({
                           type="button"
                           onClick={() => setSlots((prev) => prev.filter((_, i) => i !== idx))}
                           disabled={slots.length <= 2}
-                          aria-label={`Quitar a ${slot.champion.name} del análisis`}
+                          aria-label={t('labs.mech.removeAria', { name: slot.champion.name })}
                           className="p-1.5 rounded-lg hover:bg-white/10 text-lo-silver disabled:opacity-25"
-                          title="Quitar campeón (mínimo 2)"
+                          title={t('labs.mech.removeTitle')}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -318,7 +320,7 @@ export default function MechanicalLabModal({
                                   : 'bg-white/5 text-lo-silver border-white/10'
                               }`}
                             >
-                              {side === 'ALLY' ? 'Aliado' : 'Rival'}
+                              {side === 'ALLY' ? t('labs.mech.ally') : t('labs.mech.enemy')}
                             </button>
                           ))}
                         </div>
@@ -354,17 +356,17 @@ export default function MechanicalLabModal({
                         ))}
                         {eff.antiDash && (
                           <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300">
-                            {eff.antiDash.abilityKey}: Anti-Dash
+                            {eff.antiDash.abilityKey}: {t('labs.mech.antiDash')}
                           </span>
                         )}
                         {eff.projectileWall && (
                           <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300">
-                            {eff.projectileWall.abilityKey}: Muro Proyectiles
+                            {eff.projectileWall.abilityKey}: {t('labs.mech.projWall')}
                           </span>
                         )}
                         {eff.ccImmunity && (
                           <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-purple-300">
-                            {eff.ccImmunity.abilityKey}: Inmunidad CC
+                            {eff.ccImmunity.abilityKey}: {t('labs.mech.ccImmunity')}
                           </span>
                         )}
                       </div>
@@ -378,7 +380,7 @@ export default function MechanicalLabModal({
             <div className="lg:col-span-5 bg-white/[0.03] border border-white/10 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold">
-                  Añadir Campeón
+                  {t('labs.mech.addChamp')}
                 </span>
                 <div className="flex gap-1">
                   <button
@@ -389,7 +391,7 @@ export default function MechanicalLabModal({
                         : 'bg-white/5 border-white/10 text-lo-silver'
                     }`}
                   >
-                    + Aliado
+                    {t('labs.mech.addAlly')}
                   </button>
                   <button
                     onClick={() => setPendingSide('ENEMY')}
@@ -399,7 +401,7 @@ export default function MechanicalLabModal({
                         : 'bg-white/5 border-white/10 text-lo-silver'
                     }`}
                   >
-                    + Rival
+                    {t('labs.mech.addEnemy')}
                   </button>
                 </div>
               </div>
@@ -410,7 +412,7 @@ export default function MechanicalLabModal({
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Buscar campeón por nombre..."
+                  placeholder={t('labs.mech.searchPlaceholder')}
                   className="w-full bg-black/40 border border-white/15 rounded-xl pl-8 pr-3 py-2 text-xs text-lo-beige focus:outline-none focus:border-lo-gold/50"
                 />
               </div>
@@ -442,14 +444,14 @@ export default function MechanicalLabModal({
           <div className="flex flex-wrap items-center justify-between gap-3 border-y border-white/10 py-3">
             <div className="flex items-center gap-2 text-xs text-lo-gold font-mono uppercase tracking-wider">
               <GitBranch className="w-4 h-4" />
-              Matriz de Cadenas Causales Verificadas
+              {t('labs.mech.matrix')}
             </div>
             <div className="flex items-center gap-1.5">
               {(
                 [
-                  { id: 'ALL', label: 'Todas' },
-                  { id: 'CONFIRMED', label: 'Solo Confirmadas' },
-                  { id: 'CONDITIONAL', label: 'Solo Condicionales' },
+                  { id: 'ALL', label: t('labs.mech.filterAll') },
+                  { id: 'CONFIRMED', label: t('labs.mech.filterConfirmed') },
+                  { id: 'CONDITIONAL', label: t('labs.mech.filterConditional') },
                 ] as const
               ).map((tab) => (
                 <button
@@ -489,7 +491,7 @@ export default function MechanicalLabModal({
                       </span>
                     </div>
                     <span className="text-[10px] font-mono text-lo-gold px-2 py-0.5 rounded bg-lo-gold/10 border border-lo-gold/30">
-                      {pair.relationshipType === 'ALLY' ? 'SINERGIA ALIADA' : 'DUELO / COUNTER'}
+                      {pair.relationshipType === 'ALLY' ? t('labs.mech.allySynergy') : t('labs.mech.duelCounter')}
                     </span>
                     <div className="flex items-center gap-2">
                       <img
@@ -505,15 +507,13 @@ export default function MechanicalLabModal({
                     </div>
                   </div>
                   <span className="text-[10px] font-mono text-lo-silver/70">
-                    {pair.interactions.length} interacción(es) detectada(s)
+                    {t('labs.mech.detected', { n: pair.interactions.length })}
                   </span>
                 </div>
 
                 {pair.interactions.length === 0 ? (
                   <p className="text-xs text-lo-silver/75 italic">
-                    No hay interacciones mecánicas críticas registradas bajo este filtro entre{' '}
-                    {pair.slotA.champion.name} y {pair.slotB.champion.name}; su interacción depende de
-                    estadísticas de carril y posicionamiento estándar.
+                    {t('labs.mech.noInteractions', { a: pair.slotA.champion.name, b: pair.slotB.champion.name })}
                   </p>
                 ) : (
                   <div className="space-y-2.5">
@@ -537,7 +537,7 @@ export default function MechanicalLabModal({
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                               )}
                               <span className="text-xs font-bold text-lo-gold">
-                                {formatInteractionType(rel.interactionType)}
+                                {formatInteractionType(rel.interactionType, t)}
                               </span>
                               <span
                                 className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border ${
@@ -546,17 +546,17 @@ export default function MechanicalLabModal({
                                     : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
                                 }`}
                               >
-                                {isCond ? 'Condicional' : 'Confirmada en Kit'}
+                                {isCond ? t('labs.mech.conditional') : t('labs.mech.confirmedKit')}
                               </span>
                             </div>
                             <div className="flex items-center gap-2 text-[10px] font-mono text-lo-silver">
-                              <span>Intensidad: {rel.intensity}/5</span>
+                              <span>{t('labs.mech.intensity', { n: rel.intensity })}</span>
                               <span>·</span>
-                              <span>Peso: {rel.strategicWeight || 'MODERATE'}</span>
+                              <span>{t('labs.mech.weight', { w: rel.strategicWeight || 'MODERATE' })}</span>
                               {rel.phaseScope && (
                                 <>
                                   <span>·</span>
-                                  <span>Fase: {rel.phaseScope}</span>
+                                  <span>{t('labs.mech.phase', { p: rel.phaseScope })}</span>
                                 </>
                               )}
                             </div>
@@ -566,25 +566,25 @@ export default function MechanicalLabModal({
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
                             <div className="bg-black/30 rounded-lg p-2 border border-white/5">
                               <span className="text-[9px] font-mono uppercase text-lo-silver/75 block">
-                                Campeón → Habilidad → Efecto
+                                {t('labs.mech.chainHeader')}
                               </span>
                               <span className="text-lo-beige font-semibold">
-                                {actorName} ({rel.sourceAbility || 'Kit Base'})
+                                {actorName} ({rel.sourceAbility || t('labs.mech.baseKit')})
                               </span>
                             </div>
                             <div className="bg-black/30 rounded-lg p-2 border border-white/5">
                               <span className="text-[9px] font-mono uppercase text-lo-silver/75 block">
-                                Condición / Mecánica Objetivo
+                                {t('labs.mech.conditionHeader')}
                               </span>
                               <span className="text-lo-beige">
                                 {rel.conditionalityDescription ||
                                   rel.targetCapability ||
-                                  'Activación directa de habilidad sobre el objetivo'}
+                                  t('labs.mech.directActivation')}
                               </span>
                             </div>
                             <div className="bg-black/30 rounded-lg p-2 border border-white/5">
                               <span className="text-[9px] font-mono uppercase text-lo-silver/75 block">
-                                Frecuencia y Evitabilidad
+                                {t('labs.mech.freqHeader')}
                               </span>
                               <span className="text-lo-beige">
                                 {rel.frequency || 'ROTATIONAL'}
@@ -594,7 +594,7 @@ export default function MechanicalLabModal({
                           </div>
 
                           <p className="text-xs text-lo-beige/90 leading-relaxed">
-                            <span className="text-lo-gold font-semibold">Consecuencia: </span>
+                            <span className="text-lo-gold font-semibold">{t('labs.mech.consequence')} </span>
                             {rel.description}
                           </p>
                         </div>

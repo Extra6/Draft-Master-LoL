@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from '../i18n';
 import { motion, AnimatePresence } from 'motion/react';
 import { DraftState, CompositionAnalysis, Champion, Side, DRAFT_ORDER } from '../types';
 import { getChampIconUrl, handleChampIconError } from '../services/lolService';
@@ -12,6 +13,7 @@ interface SynergyMatchupVisualizerProps {
 }
 
 export function SynergyMatchupVisualizer({ draft, analysis, champions }: SynergyMatchupVisualizerProps) {
+  const { t } = useTranslation();
   const [selectedChampId, setSelectedChampId] = useState<string | null>(null);
 
   // Helper to match champion safely
@@ -208,16 +210,16 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
         <div>
           <div className="flex items-center gap-2.5">
             <Layers className="w-5 h-5 text-lo-gold" />
-            <h4 className="text-[14px] font-extrabold uppercase tracking-[0.22em] text-lo-gold">Matriz de Sinergias e Interacciones Mecánicas</h4>
+            <h4 className="text-[14px] font-extrabold uppercase tracking-[0.22em] text-lo-gold">{t('labs.syn.title')}</h4>
           </div>
           <p className="text-[11px] text-lo-silver/80 mt-1 max-w-2xl leading-relaxed">
-            Selecciona cualquier campeón bloqueado para inspeccionar sinergias verificadas de kit, emparejamientos confirmados y riesgos condicionales.
+            {t('labs.syn.intro')}
           </p>
         </div>
         {hasPicks && (
           <span className="text-[10px] font-mono uppercase text-lo-gold bg-lo-gold/10 px-3 py-1.5 rounded-lg border border-lo-gold/20 flex items-center gap-2 self-start md:self-center shrink-0 whitespace-nowrap">
             <Sparkles className="w-3.5 h-3.5" />
-            Matriz Operativa
+            {t('labs.syn.operativeMatrix')}
           </span>
         )}
       </div>
@@ -227,9 +229,9 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
           <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-4 text-lo-silver/75">
             <Swords className="w-8 h-8" />
           </div>
-          <p className="text-[12px] uppercase font-bold tracking-widest text-lo-silver">Tablero sin selecciones</p>
+          <p className="text-[12px] uppercase font-bold tracking-widest text-lo-silver">{t('labs.syn.noPicks')}</p>
           <p className="text-[10px] mt-1.5 text-lo-silver/75 max-w-xs leading-normal">
-            Bloquea campeones en el draft para activar el mapa mecánico de sinergias y amenazas.
+            {t('labs.syn.noPicksHint')}
           </p>
         </div>
       ) : (
@@ -242,9 +244,9 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
             <div className="lg:col-span-3 space-y-3">
               <div className="flex items-center justify-between px-1 mb-2">
                 <span className="text-[10px] font-black uppercase tracking-[0.15em] text-lo-blue flex items-center gap-2">
-                  Alineación Azul
+                  {t('labs.syn.blueLineup')}
                 </span>
-                <span className="text-[9px] font-mono text-lo-blue bg-lo-blue/10 px-2 py-0.5 rounded border border-lo-blue/20 whitespace-nowrap">LADO AZUL</span>
+                <span className="text-[9px] font-mono text-lo-blue bg-lo-blue/10 px-2 py-0.5 rounded border border-lo-blue/20 whitespace-nowrap">{t('labs.syn.blueSideTag')}</span>
               </div>
               
               <div className="space-y-2">
@@ -292,7 +294,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                           <div className="min-w-0 flex-1">
                             <div className="text-[11px] font-extrabold text-lo-beige truncate uppercase tracking-tight">{champ?.name || slot.championId}</div>
                             <div className="text-[8px] font-mono uppercase text-lo-blue mt-0.5 font-bold">
-                              {(playerSide === 'BLUE' || isDraftComplete || slot.isAssigned !== false) ? (slot.role || 'FLEX') : 'FLEX / OCULTO'}
+                              {(playerSide === 'BLUE' || isDraftComplete || slot.isAssigned !== false) ? (slot.role || 'FLEX') : t('labs.syn.flexHidden')}
                             </div>
                           </div>
                           
@@ -301,7 +303,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                               relationship === 'SYNERGY' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/25' : 'bg-rose-500/20 text-rose-400 border border-rose-500/25'
                             }`}>
                               <span>{relationship}</span>
-                              <span className="text-[7px] text-white/50">Lvl {intensity}</span>
+                              <span className="text-[7px] text-white/50">{t('labs.syn.level', { n: intensity })}</span>
                             </div>
                           )}
                           
@@ -316,7 +318,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                           <div className="w-11 h-11 rounded-lg border border-dashed border-white/15 bg-white/5 flex items-center justify-center shrink-0">
                             <span className="text-[10px] text-lo-silver/75 font-mono">?</span>
                           </div>
-                          <div className="text-[10px] text-lo-silver/75 font-mono uppercase italic">Esperando pick {i+1}</div>
+                          <div className="text-[10px] text-lo-silver/75 font-mono uppercase italic">{t('labs.syn.waitingPick', { n: i + 1 })}</div>
                         </div>
                       )}
                     </button>
@@ -342,9 +344,9 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                       <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-4">
                         <Activity className="w-6 h-6 text-lo-gold stroke-[1.5]" />
                       </div>
-                      <span className="text-[11px] uppercase font-black tracking-[0.2em] text-lo-gold/90 mb-2">Selecciona un Campeón para Analizar</span>
+                      <span className="text-[11px] uppercase font-black tracking-[0.2em] text-lo-gold/90 mb-2">{t('labs.syn.selectChamp')}</span>
                       <p className="text-[10px] text-lo-silver/70 leading-relaxed max-w-[280px]">
-                        Haz clic sobre cualquier selección del Lado Azul o Lado Rojo para inspeccionar sus interacciones mecánicas verificadas.
+                        {t('labs.syn.selectChampHint')}
                       </p>
                     </motion.div>
                   ) : (
@@ -368,16 +370,16 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                               <span className={`text-[8px] font-black uppercase tracking-[0.1em] px-2 py-0.5 rounded border ${
                                 selectedSide === 'BLUE' ? 'bg-lo-blue/15 text-lo-blue border-lo-blue/20' : 'bg-lo-red/15 text-lo-red border-lo-red/20'
                               }`}>
-                                LADO {selectedSide === 'BLUE' ? 'AZUL' : 'ROJO'}
+                                {selectedSide === 'BLUE' ? t('labs.syn.blueSideTag') : t('labs.syn.redSideTag')}
                               </span>
                             </div>
                             <div className="text-[10px] text-lo-silver/80 font-serif italic line-clamp-1 mt-0.5">{selectedChamp?.title}</div>
                             
                             <div className="flex flex-wrap gap-2 mt-2 text-[9px] font-mono text-lo-silver/80">
                               <span>
-                                Rol:{" "}
+                                {t('labs.syn.roleLabel')}{" "}
                                 <strong className="text-lo-gold">
-                                  {selectedRecord?.isRoleHidden ? "FLEX / OCULTO" : (selectedRecord?.role || "FLEX")}
+                                  {selectedRecord?.isRoleHidden ? t('labs.syn.flexHidden') : (selectedRecord?.role || "FLEX")}
                                 </strong>
                               </span>
                             </div>
@@ -391,7 +393,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                           <div>
                             <div className="text-[9px] font-extrabold uppercase tracking-widest text-emerald-400 mb-2.5 flex items-center gap-2">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981]" />
-                              Sinergias de Alineación
+                              {t('labs.syn.lineupSynergies')}
                             </div>
                             
                             {activeSynergies.length > 0 ? (
@@ -410,7 +412,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                                         <div className="flex items-center justify-between">
                                           <span className="text-[10px] font-black text-lo-beige uppercase tracking-tight truncate">{targetChamp?.name || targetName}</span>
                                           <div className="flex items-center gap-1.5">
-                                            <span className="text-[8px] text-lo-silver/75 font-mono">Sinergia</span>
+                                            <span className="text-[8px] text-lo-silver/75 font-mono">{t('labs.syn.synergy')}</span>
                                             <span className="flex items-center">{getIntensityStars(s.intensity)}</span>
                                           </div>
                                         </div>
@@ -422,7 +424,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                               </div>
                             ) : (
                               <p className="text-[9px] text-lo-silver/75 font-mono italic p-2 bg-white/5 border border-white/5 rounded-lg text-center">
-                                Sin combinaciones estratégicas directas registradas en la lista actual.
+                                {t('labs.syn.noDirectCombos')}
                               </p>
                             )}
                           </div>
@@ -431,7 +433,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                           <div>
                             <div className="text-[9px] font-extrabold uppercase tracking-widest text-amber-400 mb-2.5 flex items-center gap-2">
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_#f59e0b]" />
-                              Interacciones y Amenazas Rivales
+                              {t('labs.syn.rivalThreats')}
                             </div>
                             
                             {activeCounters.length > 0 ? (
@@ -457,12 +459,12 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                                             {isAdvantaged ? (
                                               <>
                                                 <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
-                                                <span className="text-emerald-300">Ventaja frente a {counterpartChamp?.name || counterpartName}</span>
+                                                <span className="text-emerald-300">{t('labs.syn.advantageVs', { name: counterpartChamp?.name || counterpartName })}</span>
                                               </>
                                             ) : (
                                               <>
                                                 <ShieldAlert className="w-3 h-3 text-amber-400 shrink-0" />
-                                                <span className="text-amber-300">Desventaja frente a {counterpartChamp?.name || counterpartName}</span>
+                                                <span className="text-amber-300">{t('labs.syn.disadvantageVs', { name: counterpartChamp?.name || counterpartName })}</span>
                                               </>
                                             )}
                                           </span>
@@ -479,7 +481,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                               </div>
                             ) : (
                               <p className="text-[9px] text-lo-silver/75 font-mono italic p-2 bg-white/5 border border-white/5 rounded-lg text-center">
-                                No se registran interacciones directas críticas de kit con las selecciones rivales activas.
+                                {t('labs.syn.noCriticalInteractions')}
                               </p>
                             )}
                           </div>
@@ -491,7 +493,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                         onClick={() => setSelectedChampId(null)}
                         className="w-full text-center py-2 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 hover:text-white text-lo-silver text-[10px] font-bold uppercase tracking-widest transition-all mt-2 cursor-pointer"
                       >
-                        Limpiar resumen táctico
+                        {t('labs.syn.clearSummary')}
                       </button>
                     </motion.div>
                   )}
@@ -502,9 +504,9 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
             {/* Right Column: Red Team Node List */}
             <div className="lg:col-span-3 space-y-3">
               <div className="flex items-center justify-between px-1 mb-2">
-                <span className="text-[9px] font-mono text-lo-red bg-lo-red/10 px-2 py-0.5 rounded border border-lo-red/20 whitespace-nowrap">LADO ROJO</span>
+                <span className="text-[9px] font-mono text-lo-red bg-lo-red/10 px-2 py-0.5 rounded border border-lo-red/20 whitespace-nowrap">{t('labs.syn.redSideTag')}</span>
                 <span className="text-[10px] font-black uppercase tracking-[0.15em] text-lo-red flex items-center gap-2">
-                  Alineación Roja
+                  {t('labs.syn.redLineup')}
                 </span>
               </div>
               
@@ -557,14 +559,14 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                               relationship === 'SYNERGY' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/25' : 'bg-rose-500/20 text-rose-400 border border-rose-500/25'
                             }`}>
                               <span>{relationship}</span>
-                              <span className="text-[7px] text-white/50">Lvl {intensity}</span>
+                              <span className="text-[7px] text-white/50">{t('labs.syn.level', { n: intensity })}</span>
                             </div>
                           )}
 
                           <div className="min-w-0 flex-1 text-right">
                             <div className="text-[11px] font-extrabold text-lo-beige truncate uppercase tracking-tight">{champ?.name || slot.championId}</div>
                             <div className="text-[8px] font-mono uppercase text-lo-red font-bold mt-0.5">
-                              {(playerSide === 'RED' || isDraftComplete || slot.isAssigned !== false) ? (slot.role || 'FLEX') : 'FLEX / OCULTO'}
+                              {(playerSide === 'RED' || isDraftComplete || slot.isAssigned !== false) ? (slot.role || 'FLEX') : t('labs.syn.flexHidden')}
                             </div>
                           </div>
                           
@@ -575,7 +577,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                         </>
                       ) : (
                         <div className="flex items-center justify-end gap-3 py-1.5 opacity-60 w-full">
-                          <div className="text-[10px] text-lo-silver/75 font-mono uppercase italic">Esperando pick {i + 1}</div>
+                          <div className="text-[10px] text-lo-silver/75 font-mono uppercase italic">{t('labs.syn.waitingPick', { n: i + 1 })}</div>
                           <div className="w-11 h-11 rounded-lg border border-dashed border-white/15 bg-white/5 flex items-center justify-center shrink-0">
                             <span className="text-[10px] text-lo-silver/75 font-mono">?</span>
                           </div>
@@ -593,7 +595,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
           <div className="border-t border-white/10 pt-6 space-y-6">
             <h5 className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-lo-gold flex items-center gap-2">
               <Compass className="w-4 h-4 text-lo-gold" />
-              Dinámica Táctica del Draft
+              {t('labs.syn.dynamics')}
             </h5>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -603,10 +605,10 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                 <div className="flex items-center justify-between mb-3 border-b border-white/5 pb-2">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400">Sinergias Aliadas ({activeTeamCombos.length})</span>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400">{t('labs.syn.allySynergies', { n: activeTeamCombos.length })}</span>
                   </div>
                   <span className="text-[8px] font-bold uppercase tracking-wider text-emerald-400/80 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">
-                    SINERGIA
+                    {t('labs.syn.tagSynergy')}
                   </span>
                 </div>
                 
@@ -624,7 +626,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                             <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded ${
                               combo.side === 'BLUE' ? 'bg-lo-blue/15 text-lo-blue' : 'bg-lo-red/15 text-lo-red'
                             }`}>
-                              Equipo {combo.side === 'BLUE' ? 'Azul' : 'Rojo'}
+                              {t('labs.syn.team', { team: combo.side === 'BLUE' ? t('labs.syn.blue') : t('labs.syn.red') })}
                             </span>
                           </div>
                           <p className="text-[9.5px] text-lo-silver/80 leading-relaxed mt-1">{combo.description}</p>
@@ -634,7 +636,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                   </div>
                 ) : (
                   <p className="text-[9.5px] text-lo-silver/75 italic p-3 text-center bg-white/[0.02] border border-dashed border-white/5 rounded-xl">
-                    No se registran combinaciones icónicas de kit en los picks actuales.
+                    {t('labs.syn.noIconicCombos')}
                   </p>
                 )}
               </div>
@@ -644,10 +646,10 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                 <div className="flex items-center justify-between mb-3 border-b border-white/5 pb-2">
                   <div className="flex items-center gap-2">
                     <Swords className="w-4 h-4 text-amber-400" />
-                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-400">Interacciones Rivales y Amenazas ({activeThreatVectors.length})</span>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-400">{t('labs.syn.rivalInteractions', { n: activeThreatVectors.length })}</span>
                   </div>
                   <span className="text-[8px] font-bold uppercase tracking-wider text-amber-400/80 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">
-                    MATCHUP / AMENAZA
+                    {t('labs.syn.tagMatchup')}
                   </span>
                 </div>
                 
@@ -668,7 +670,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                             <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded ${
                               threat.hunterSide === 'BLUE' ? 'bg-lo-blue/15 text-lo-blue' : 'bg-lo-red/15 text-lo-red'
                             }`}>
-                              Ventaja {threat.hunterSide === 'BLUE' ? 'Azul' : 'Roja'}
+                              {t('labs.syn.sideAdvantage', { team: threat.hunterSide === 'BLUE' ? t('labs.syn.blueF') : t('labs.syn.redF') })}
                             </span>
                           </div>
                           <p className="text-[9.5px] text-lo-silver/80 leading-relaxed mt-1">
@@ -680,7 +682,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                   </div>
                 ) : (
                   <p className="text-[9.5px] text-lo-silver/75 italic p-3 text-center bg-white/[0.02] border border-dashed border-white/5 rounded-xl">
-                    No se registran interacciones directas dominantes en las elecciones actuales.
+                    {t('labs.syn.noDominant')}
                   </p>
                 )}
               </div>
@@ -693,10 +695,10 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                 <div className="flex items-center justify-between mb-3 border-b border-white/5 pb-2">
                   <div className="flex items-center gap-2">
                     <Target className="w-4 h-4 text-lo-gold" />
-                    <span className="text-[10px] font-black uppercase tracking-wider text-lo-gold">Condiciones Estratégicas de Victoria</span>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-lo-gold">{t('labs.syn.stratWinCons')}</span>
                   </div>
                   <span className="text-[8px] font-bold uppercase tracking-wider text-lo-gold/80 bg-lo-gold/10 border border-lo-gold/20 px-2 py-0.5 rounded">
-                    CONDICIÓN DE VICTORIA
+                    {t('labs.syn.tagWinCon')}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -707,7 +709,7 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
                         <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded ${
                           cond.side === 'BLUE' ? 'bg-lo-blue/15 text-lo-blue' : 'bg-lo-red/15 text-lo-red'
                         }`}>
-                          Equipo {cond.side === 'BLUE' ? 'Azul' : 'Rojo'}
+                          {t('labs.syn.team', { team: cond.side === 'BLUE' ? t('labs.syn.blue') : t('labs.syn.red') })}
                         </span>
                       </div>
                       <p className="text-[9.5px] text-lo-silver/85 leading-relaxed">{cond.description}</p>

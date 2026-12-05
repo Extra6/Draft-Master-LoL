@@ -34,6 +34,7 @@ import {
   BlindPickBreakdown,
 } from "../types/draftEvidence";
 import { getChampIconUrl, handleChampIconError } from "../services/lolService";
+import { useTranslation } from "../i18n";
 
 interface DecisionInsightCardProps {
   insight: DecisionInsight | null | undefined;
@@ -58,6 +59,7 @@ export default function DecisionInsightCard({
   isLoading = false,
   isUnavailable = false,
 }: DecisionInsightCardProps) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState<boolean>(true);
   const [traceExpanded, setTraceExpanded] = useState<boolean>(false);
 
@@ -79,10 +81,10 @@ export default function DecisionInsightCard({
           </div>
           <div>
             <div className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold">
-              Análisis Táctico de la Decisión
+              {t('modals.insight.loadingTitle')}
             </div>
             <div className="text-xs text-lo-silver/85 font-serif italic">
-              Generando conclusiones de aprendizaje estratégico...
+              {t('modals.insight.loadingText')}
             </div>
           </div>
         </div>
@@ -100,11 +102,11 @@ export default function DecisionInsightCard({
         <div className="flex items-center gap-2.5">
           <BookOpen className="w-4 h-4 text-lo-silver/70" />
           <span className="uppercase tracking-wider text-[10px]">
-            Análisis de Aprendizaje: No disponible
+            {t('modals.insight.unavailable')}
           </span>
         </div>
         <span className="text-[9px] text-lo-silver/70 italic">
-          (motor táctico fuera de línea)
+          {t('modals.insight.engineOffline')}
         </span>
       </div>
     );
@@ -118,28 +120,28 @@ export default function DecisionInsightCard({
       bg: "bg-emerald-500/10",
       border: "border-emerald-500/30",
       text: "text-emerald-400",
-      label: "Elección Excelente",
+      label: t('modals.insight.verdict.excellent'),
       icon: <CheckCircle2 className="w-4 h-4 text-emerald-400" />,
     },
     SOLID: {
       bg: "bg-blue-500/10",
       border: "border-blue-500/30",
       text: "text-blue-400",
-      label: "Elección Sólida",
+      label: t('modals.insight.verdict.solid'),
       icon: <CheckCircle2 className="w-4 h-4 text-blue-400" />,
     },
     RISKY: {
       bg: "bg-amber-500/10",
       border: "border-amber-500/30",
       text: "text-amber-400",
-      label: "Elección Riesgosa",
+      label: t('modals.insight.verdict.risky'),
       icon: <AlertTriangle className="w-4 h-4 text-amber-400" />,
     },
     BLUNDER: {
       bg: "bg-rose-500/10",
       border: "border-rose-500/30",
       text: "text-rose-400",
-      label: "Punto Ciego Crítico",
+      label: t('modals.insight.verdict.blunder'),
       icon: <Flame className="w-4 h-4 text-rose-400" />,
     },
   };
@@ -157,15 +159,15 @@ export default function DecisionInsightCard({
   const confidenceBadge = effectiveConfidence
     ? {
         HIGH: {
-          label: "Confianza Alta",
+          label: t('modals.insight.conf.high'),
           classes: "bg-emerald-500/10 border-emerald-500/30 text-emerald-300",
         },
         MEDIUM: {
-          label: "Confianza Media",
+          label: t('modals.insight.conf.medium'),
           classes: "bg-amber-500/10 border-amber-500/30 text-amber-300",
         },
         LOW: {
-          label: "Confianza Baja",
+          label: t('modals.insight.conf.low'),
           classes: "bg-rose-500/10 border-rose-500/30 text-rose-300",
         },
       }[effectiveConfidence.level]
@@ -187,7 +189,7 @@ export default function DecisionInsightCard({
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-[10px] font-bold uppercase tracking-widest text-lo-gold font-mono whitespace-nowrap">
-              Análisis Táctico
+              {t('modals.insight.title')}
             </span>
             <span
               className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${style.bg} ${style.border} ${style.text} flex items-center gap-1 whitespace-nowrap`}
@@ -203,12 +205,12 @@ export default function DecisionInsightCard({
               }`}
               title={
                 effectiveOrigin === "AI_ENHANCED"
-                  ? "Base determinista validada y enriquecida narrativamente por Gemini"
-                  : "Evaluado 100% de forma autónoma por el Motor Determinista Interno"
+                  ? t('modals.insight.originAiTitle')
+                  : t('modals.insight.originEngineTitle')
               }
             >
               <Cpu className="w-3 h-3 shrink-0" />
-              {effectiveOrigin === "AI_ENHANCED" ? "Motor + IA" : "Motor Determinista"}
+              {effectiveOrigin === "AI_ENHANCED" ? t('modals.insight.originAi') : t('modals.insight.originEngine')}
             </span>
             {confidenceBadge && effectiveConfidence && (
               <span
@@ -221,7 +223,7 @@ export default function DecisionInsightCard({
             )}
             {insight.strategicConcept && (
               <span className="text-[9px] font-mono uppercase tracking-wider text-lo-silver/85 px-2 py-0.5 rounded-md bg-white/5 border border-white/10 hidden sm:inline-block">
-                Concepto: {insight.strategicConcept}
+                {t('modals.insight.concept', { concept: insight.strategicConcept })}
               </span>
             )}
           </div>
@@ -230,7 +232,7 @@ export default function DecisionInsightCard({
         <button
           type="button"
           className="text-lo-silver hover:text-lo-gold p-1 shrink-0"
-          aria-label={expanded ? "Plegar análisis" : "Desplegar análisis"}
+          aria-label={expanded ? t('modals.insight.collapse') : t('modals.insight.expand')}
         >
           {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </button>
@@ -242,7 +244,7 @@ export default function DecisionInsightCard({
           {/* Key Reason */}
           <div className="p-3 rounded-xl bg-white/5 border border-white/5">
             <div className="text-[9px] font-bold uppercase tracking-widest text-lo-silver/80 mb-1 font-mono">
-              Conclusión Principal
+              {t('modals.insight.mainConclusion')}
             </div>
             <p className="text-lo-beige leading-relaxed font-serif italic text-sm">
               "{insight.keyReason}"
@@ -254,7 +256,7 @@ export default function DecisionInsightCard({
             <div className="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-1">
               <div className="flex items-center gap-1.5 text-emerald-400 font-mono text-[9px] font-bold uppercase tracking-wider">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                Lo que evaluaste correctamente
+                {t('modals.insight.sawRight')}
               </div>
               <p className="text-lo-beige/95 leading-relaxed font-sans text-xs">
                 {insight.whatYouSawRight}
@@ -264,7 +266,7 @@ export default function DecisionInsightCard({
             <div className="p-3 rounded-xl bg-rose-500/5 border border-rose-500/20 space-y-1">
               <div className="flex items-center gap-1.5 text-rose-400 font-mono text-[9px] font-bold uppercase tracking-wider">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                El punto ciego / desventaja táctica
+                {t('modals.insight.missed')}
               </div>
               <p className="text-lo-beige/95 leading-relaxed font-sans text-xs">
                 {insight.whatYouMissed}
@@ -278,23 +280,23 @@ export default function DecisionInsightCard({
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-1.5 text-lo-gold font-mono text-[9px] font-bold uppercase tracking-wider">
                   <Layers className="w-3.5 h-3.5 shrink-0" />
-                  Síntesis de Razonamiento Estratégico (Capa 3)
+                  {t('modals.insight.synthesis')}
                 </div>
                 <span className="text-[9px] font-mono text-lo-silver/70">
-                  Trade-off causal del turno
+                  {t('modals.insight.tradeoff')}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
                 <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/15 space-y-1">
                   <div className="text-[9px] font-mono uppercase font-bold text-emerald-300">
-                    Problema que Resuelve
+                    {t('modals.insight.problemSolved')}
                   </div>
                   <p className="text-lo-beige/90 leading-snug">{effectiveReasoning.problemSolved}</p>
                 </div>
                 <div className="p-2.5 rounded-lg bg-amber-500/5 border border-amber-500/15 space-y-1">
                   <div className="text-[9px] font-mono uppercase font-bold text-amber-300">
-                    Problema / Coste que Genera
+                    {t('modals.insight.problemCreated')}
                   </div>
                   <p className="text-lo-beige/90 leading-snug">{effectiveReasoning.problemCreated}</p>
                 </div>
@@ -303,7 +305,7 @@ export default function DecisionInsightCard({
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
                 <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 space-y-1">
                   <div className="text-[9px] font-mono uppercase font-bold text-cyan-300">
-                    Necesidades del Equipo
+                    {t('modals.insight.teamNeeds')}
                   </div>
                   <ul className="space-y-1 text-lo-beige/85">
                     {effectiveReasoning.teamNeeds.slice(0, 2).map((n, i) => (
@@ -313,7 +315,7 @@ export default function DecisionInsightCard({
                 </div>
                 <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 space-y-1">
                   <div className="text-[9px] font-mono uppercase font-bold text-lo-gold">
-                    Condiciones de Ejecución
+                    {t('modals.insight.execConditions')}
                   </div>
                   <ul className="space-y-1 text-lo-beige/85">
                     {effectiveReasoning.functioningConditions.slice(0, 2).map((c, i) => (
@@ -323,7 +325,7 @@ export default function DecisionInsightCard({
                 </div>
                 <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 space-y-1">
                   <div className="text-[9px] font-mono uppercase font-bold text-emerald-300">
-                    Prioridades en Siguientes Turnos
+                    {t('modals.insight.nextPriorities')}
                   </div>
                   <ul className="space-y-1 text-lo-beige/85">
                     {effectiveReasoning.nextPickPriorities.slice(0, 2).map((p, i) => (
@@ -341,10 +343,10 @@ export default function DecisionInsightCard({
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-1.5 text-amber-300 font-mono text-[9px] font-bold uppercase tracking-wider">
                   <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                  Desglose de Selección a Ciegas (Sin Oponente Directo)
+                  {t('modals.insight.blindTitle')}
                 </div>
                 <span className="text-[9px] font-mono text-lo-silver/80 tabular-nums">
-                  Seguridad: {effectiveBlind.individualSafety}/100 • Viabilidad Posicional: {effectiveBlind.roleViabilityScore}/100 • Incertidumbre: {effectiveBlind.matchupUncertainty}
+                  {t('modals.insight.blindStats', { safety: effectiveBlind.individualSafety, viability: effectiveBlind.roleViabilityScore, uncertainty: effectiveBlind.matchupUncertainty })}
                 </span>
               </div>
               <p className="text-[11px] text-lo-beige/90 leading-snug">
@@ -360,11 +362,11 @@ export default function DecisionInsightCard({
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-1.5 text-cyan-300 font-mono text-[9px] font-bold uppercase tracking-wider">
                   <Clock className="w-3.5 h-3.5 shrink-0" />
-                  Estado Epistémico del Tablero
+                  {t('modals.insight.epistemic')}
                 </div>
                 {draftCompleteness && (
                   <span className="text-[9px] font-mono text-lo-silver/80 tabular-nums">
-                    Aliados: {draftCompleteness.knownPicks}/5 • Rivales: {draftCompleteness.knownEnemyPicks}/5
+                    {t('modals.insight.knownPicks', { allies: draftCompleteness.knownPicks, enemies: draftCompleteness.knownEnemyPicks })}
                   </span>
                 )}
               </div>
@@ -372,35 +374,35 @@ export default function DecisionInsightCard({
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
                 <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/15 space-y-1">
                   <div className="text-[9px] font-mono uppercase font-bold text-emerald-300">
-                    Confirmado en Tablero
+                    {t('modals.insight.confirmed')}
                   </div>
                   <p className="text-lo-beige/90 leading-snug">
-                    {compEvidence.confirmedAspects?.[0] || "Propiedades verificadas en selecciones fijadas."}
+                    {compEvidence.confirmedAspects?.[0] || t('modals.insight.confirmedDefault')}
                   </p>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-amber-500/5 border border-amber-500/15 space-y-1">
                   <div className="text-[9px] font-mono uppercase font-bold text-amber-300">
-                    Pendiente por Definir
+                    {t('modals.insight.pending')}
                   </div>
                   <p className="text-lo-beige/90 leading-snug">
-                    {compEvidence.unresolvedAspects?.[0] || "Composición completa (5/5 por lado)."}
+                    {compEvidence.unresolvedAspects?.[0] || t('modals.insight.pendingDefault')}
                   </p>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-white/5 border border-white/10 space-y-1">
                   <div className="text-[9px] font-mono uppercase font-bold text-lo-silver">
-                    Riesgo Condicional
+                    {t('modals.insight.conditionalRisk')}
                   </div>
                   <p className="text-lo-beige/90 leading-snug">
-                    {compEvidence.conditionalRisks?.[0] || "Sin riesgo condicional dominante detectado."}
+                    {compEvidence.conditionalRisks?.[0] || t('modals.insight.conditionalRiskDefault')}
                   </p>
                 </div>
               </div>
 
               {effectiveConfidence && effectiveConfidence.caveats && effectiveConfidence.caveats.length > 0 && (
                 <div className="text-[10px] font-mono text-lo-silver/80 border-t border-white/5 pt-2">
-                  <strong className="text-lo-gold/90">Criterio de confianza: </strong>
+                  <strong className="text-lo-gold/90">{t('modals.insight.confidenceCriterion')} </strong>
                   {effectiveConfidence.caveats[0]}
                 </div>
               )}
@@ -413,7 +415,7 @@ export default function DecisionInsightCard({
               <div className="space-y-1">
                 <div className="flex items-center gap-1.5 text-[9px] font-mono uppercase font-bold text-lo-gold">
                   <Swords className="w-3.5 h-3.5 shrink-0" />
-                  Aporte del Campeón ({damageContrib.championContribution.championId})
+                  {t('modals.insight.championContribution', { champion: damageContrib.championContribution.championId })}
                 </div>
                 <p className="text-lo-beige/90 leading-snug">
                   {damageContrib.championContribution.damageDescription}
@@ -422,7 +424,7 @@ export default function DecisionInsightCard({
               <div className="space-y-1">
                 <div className="flex items-center gap-1.5 text-[9px] font-mono uppercase font-bold text-cyan-300">
                   <Scale className="w-3.5 h-3.5 shrink-0" />
-                  Balance Colectivo de la Composición
+                  {t('modals.insight.collectiveBalance')}
                 </div>
                 <p className="text-lo-beige/90 leading-snug">
                   {damageContrib.compositionContribution.summary}
@@ -437,18 +439,18 @@ export default function DecisionInsightCard({
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
                 <div className="flex items-center gap-1.5 text-lo-gold font-mono text-[9.5px] font-bold uppercase tracking-wider">
                   <GitCompare className="w-3.5 h-3.5 shrink-0" />
-                  Evolución del Pick y Análisis Contrafactual
+                  {t('modals.insight.evolution')}
                 </div>
                 {pickEvolution && (
                   <div className="flex items-center gap-2.5 font-mono text-[10px] tabular-nums">
                     <span className={pickEvolution.deltaLane >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                      Δ Línea {pickEvolution.deltaLane > 0 ? `+${pickEvolution.deltaLane}` : pickEvolution.deltaLane}
+                      {t('modals.insight.deltaLane')} {pickEvolution.deltaLane > 0 ? `+${pickEvolution.deltaLane}` : pickEvolution.deltaLane}
                     </span>
                     <span className={pickEvolution.deltaComp >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                      Δ Comp {pickEvolution.deltaComp > 0 ? `+${pickEvolution.deltaComp}` : pickEvolution.deltaComp}
+                      {t('modals.insight.deltaComp')} {pickEvolution.deltaComp > 0 ? `+${pickEvolution.deltaComp}` : pickEvolution.deltaComp}
                     </span>
                     <span className={pickEvolution.deltaOverall >= 0 ? "text-lo-gold font-bold" : "text-rose-300 font-bold"}>
-                      Δ Global {pickEvolution.deltaOverall > 0 ? `+${pickEvolution.deltaOverall}` : pickEvolution.deltaOverall}
+                      {t('modals.insight.deltaOverall')} {pickEvolution.deltaOverall > 0 ? `+${pickEvolution.deltaOverall}` : pickEvolution.deltaOverall}
                     </span>
                   </div>
                 )}
@@ -458,20 +460,20 @@ export default function DecisionInsightCard({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 space-y-1">
                     <div className="text-[9px] font-mono uppercase font-bold text-lo-gold">
-                      Qué Cambió en el Tablero
+                      {t('modals.insight.whatChanged')}
                     </div>
                     <p className="text-lo-beige/90 leading-snug">{pickEvolution.whatChanged}</p>
                     <p className="text-[10px] text-cyan-300/90 leading-snug">
-                      Transición: {pickEvolution.winConditionShift}
+                      {t('modals.insight.transition', { shift: pickEvolution.winConditionShift })}
                     </p>
                   </div>
                   <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 space-y-1">
                     <div className="text-[9px] font-mono uppercase font-bold text-amber-300">
-                      Oportunidad Cerrada y Respuesta Rival
+                      {t('modals.insight.opportunityClosed')}
                     </div>
                     <p className="text-lo-beige/90 leading-snug">{pickEvolution.opportunityClosed}</p>
                     <p className="text-[10px] text-rose-300/90 leading-snug">
-                      Respuesta rival: {pickEvolution.enemyBestResponseNow}
+                      {t('modals.insight.rivalResponse', { response: pickEvolution.enemyBestResponseNow })}
                     </p>
                   </div>
                 </div>
@@ -481,11 +483,11 @@ export default function DecisionInsightCard({
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                   <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 space-y-1">
                     <div className="text-[9px] font-mono uppercase font-bold text-cyan-300">
-                      Identidad y Curva de Tempo
+                      {t('modals.insight.identityTempo')}
                     </div>
                     <div className="text-lo-beige font-semibold">{teamStrategicState.identity.primaryIdentity}</div>
                     <div className="text-[10px] font-mono text-lo-silver/85 tabular-nums">
-                      Early {teamStrategicState.tempo.earlyScore} · Mid {teamStrategicState.tempo.midScore} · Late {teamStrategicState.tempo.lateScore}
+                      {t('modals.insight.tempoScores', { early: teamStrategicState.tempo.earlyScore, mid: teamStrategicState.tempo.midScore, late: teamStrategicState.tempo.lateScore })}
                     </div>
                     <p className="text-[10px] text-lo-silver/80 leading-snug">
                       {teamStrategicState.tempo.snowballVsStabilization}
@@ -494,18 +496,18 @@ export default function DecisionInsightCard({
 
                   <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 space-y-1">
                     <div className="text-[9px] font-mono uppercase font-bold text-emerald-300">
-                      Taxonomía de Acceso y Control
+                      {t('modals.insight.accessControl')}
                     </div>
                     {teamStrategicState.accessAndControl.engageTaxonomy.length > 0 ? (
                       <ul className="space-y-0.5 text-[10px] text-lo-beige/90">
                         {teamStrategicState.accessAndControl.engageTaxonomy.slice(0, 3).map((tool, i) => (
                           <li key={i}>
-                            <strong className="text-lo-gold">{tool.championId}</strong> ({tool.mode}): {tool.reliable ? "fiable" : "condicional"}
+                            <strong className="text-lo-gold">{tool.championId}</strong> ({tool.mode}): {tool.reliable ? t('modals.insight.reliable') : t('modals.insight.conditional')}
                           </li>
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-[10px] text-lo-silver/75">Sin iniciación primaria consolidada aún.</p>
+                      <p className="text-[10px] text-lo-silver/75">{t('modals.insight.noEngage')}</p>
                     )}
                     <p className="text-[10px] text-lo-silver/80 leading-snug">
                       {teamStrategicState.accessAndControl.damageProtectionNote}
@@ -514,14 +516,14 @@ export default function DecisionInsightCard({
 
                   <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 space-y-1">
                     <div className="text-[9px] font-mono uppercase font-bold text-rose-300">
-                      Urgencias y Riesgo de Espera ({teamStrategicState.waitingRisk.level})
+                      {t('modals.insight.urgency', { level: teamStrategicState.waitingRisk.level })}
                     </div>
                     <p className="text-[10px] text-lo-beige/85 leading-snug">
                       {teamStrategicState.waitingRisk.reason}
                     </p>
                     {pickEvolution?.highestPriorityNextPick && (
                       <p className="text-[10px] text-emerald-300 leading-snug">
-                        Siguiente foco: {pickEvolution.highestPriorityNextPick}
+                        {t('modals.insight.nextFocus', { focus: pickEvolution.highestPriorityNextPick })}
                       </p>
                     )}
                   </div>
@@ -530,7 +532,7 @@ export default function DecisionInsightCard({
 
               {pickEvolution?.alternativeComparison && (
                 <div className="px-2.5 py-2 rounded-lg bg-lo-gold/5 border border-lo-gold/20 text-[10.5px] text-lo-beige/90">
-                  <strong className="text-lo-gold font-mono uppercase text-[9.5px] mr-1.5">Contrafactual:</strong>
+                  <strong className="text-lo-gold font-mono uppercase text-[9.5px] mr-1.5">{t('modals.insight.counterfactual')}</strong>
                   {pickEvolution.alternativeComparison}
                 </div>
               )}
@@ -542,26 +544,26 @@ export default function DecisionInsightCard({
                   <div className="pt-2 border-t border-white/10 grid grid-cols-1 md:grid-cols-3 gap-2 text-[10px]">
                     <div>
                       <span className="font-mono uppercase text-[9px] text-emerald-300 block mb-0.5">
-                        Mecánica Confirmada
+                        {t('modals.insight.mechConfirmed')}
                       </span>
                       <span className="text-lo-silver/85">
-                        {interactionTiers.confirmedMechanical[0] || "Sin combo mecánico directo."}
+                        {interactionTiers.confirmedMechanical[0] || t('modals.insight.noMechCombo')}
                       </span>
                     </div>
                     <div>
                       <span className="font-mono uppercase text-[9px] text-cyan-300 block mb-0.5">
-                        Sinergia Estratégica Probable
+                        {t('modals.insight.probableSynergy')}
                       </span>
                       <span className="text-lo-silver/85">
-                        {interactionTiers.probableStrategic[0] || "Alineación general por roles."}
+                        {interactionTiers.probableStrategic[0] || t('modals.insight.roleAlignment')}
                       </span>
                     </div>
                     <div>
                       <span className="font-mono uppercase text-[9px] text-amber-300 block mb-0.5">
-                        Sinergia Condicional
+                        {t('modals.insight.conditionalSynergy')}
                       </span>
                       <span className="text-lo-silver/85">
-                        {interactionTiers.conditionalSynergy[0] || "Sin requisitos de carga/ventana."}
+                        {interactionTiers.conditionalSynergy[0] || t('modals.insight.noWindowReq')}
                       </span>
                     </div>
                   </div>
@@ -586,8 +588,8 @@ export default function DecisionInsightCard({
                   <div className="flex items-center gap-2">
                     <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold font-mono">
                       {insight.betterAlternative.isClearlySuperior
-                        ? "Alternativa claramente superior:"
-                        : "Otra opción viable:"}
+                        ? t('modals.insight.altSuperior')
+                        : t('modals.insight.altViable')}
                     </span>
                     <span className="text-xs font-bold text-lo-gold uppercase">
                       {insight.betterAlternative.championId}
@@ -600,7 +602,7 @@ export default function DecisionInsightCard({
               </div>
 
               <div className="shrink-0 flex items-center gap-1 text-[9px] font-mono text-lo-gold uppercase tracking-wider self-end sm:self-center whitespace-nowrap">
-                <span>Disponible en el turno</span>
+                <span>{t('modals.insight.availableThisTurn')}</span>
                 <ArrowRight className="w-3 h-3 text-lo-gold" />
               </div>
             </div>
@@ -610,7 +612,7 @@ export default function DecisionInsightCard({
           {alternatives.length > 0 && (
             <div className="space-y-2 pt-1">
               <div className="text-[9px] font-mono font-bold uppercase tracking-wider text-lo-silver/80">
-                Comparativa de Alternativas (Qué mejora vs Qué sacrifica)
+                {t('modals.insight.altComparison')}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 {alternatives.slice(0, 3).map((alt) => (
@@ -636,12 +638,12 @@ export default function DecisionInsightCard({
                       </span>
                     </div>
                     <div className="text-[10px] text-emerald-300/90 leading-snug">
-                      <span className="font-bold">Mejora: </span>
-                      {alt.improves?.[0] || alt.strategicDifferences?.[0] || "Estabilidad alternativa."}
+                      <span className="font-bold">{t('modals.insight.improves')} </span>
+                      {alt.improves?.[0] || alt.strategicDifferences?.[0] || t('modals.insight.improvesDefault')}
                     </div>
                     <div className="text-[10px] text-amber-300/90 leading-snug">
-                      <span className="font-bold">Sacrifica: </span>
-                      {alt.sacrifices?.[0] || "Cambia el perfil de ejecución."}
+                      <span className="font-bold">{t('modals.insight.sacrifices')} </span>
+                      {alt.sacrifices?.[0] || t('modals.insight.sacrificesDefault')}
                     </div>
                     {alt.bestContext && (
                       <div className="text-[9.5px] text-lo-silver/80 leading-snug italic border-t border-white/5 pt-1">
@@ -665,7 +667,7 @@ export default function DecisionInsightCard({
               >
                 <div className="flex items-center gap-2 text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-300">
                   <GitBranch className="w-3.5 h-3.5" />
-                  Trazabilidad de Decisión (Fuentes, Reglas, Supuestos y Contrafactuales)
+                  {t('modals.insight.trace')}
                 </div>
                 {traceExpanded ? (
                   <ChevronUp className="w-4 h-4 text-lo-silver" />
@@ -679,7 +681,7 @@ export default function DecisionInsightCard({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <div className="text-[9px] font-mono font-bold uppercase text-lo-gold">
-                        Fuentes de Datos Utilizadas
+                        {t('modals.insight.dataSources')}
                       </div>
                       <ul className="space-y-1 text-lo-silver/90">
                         {effectiveTrace.dataSourcesUsed.map((s, idx) => (
@@ -690,7 +692,7 @@ export default function DecisionInsightCard({
 
                     <div className="space-y-1">
                       <div className="text-[9px] font-mono font-bold uppercase text-lo-gold">
-                        Reglas Aplicadas y Autoridad
+                        {t('modals.insight.rules')}
                       </div>
                       <ul className="space-y-1 text-lo-silver/90">
                         {effectiveTrace.appliedRules.map((r, idx) => (
@@ -703,7 +705,7 @@ export default function DecisionInsightCard({
                   {effectiveTrace.relevantAbilities.length > 0 && (
                     <div className="space-y-1.5">
                       <div className="text-[9px] font-mono font-bold uppercase text-cyan-300">
-                        Habilidades e Interacciones Mecánicas Relevantes
+                        {t('modals.insight.abilities')}
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         {effectiveTrace.relevantAbilities.map((ab, idx) => (
@@ -722,24 +724,24 @@ export default function DecisionInsightCard({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <div className="text-[9px] font-mono font-bold uppercase text-emerald-300">
-                        Condiciones Satisfechas
+                        {t('modals.insight.satisfied')}
                       </div>
                       <ul className="space-y-1 text-lo-silver/90">
                         {(effectiveTrace.satisfiedConditions.length > 0
                           ? effectiveTrace.satisfiedConditions
-                          : ["Asignación directa registrada en el tablero."]).map((c, idx) => (
+                          : [t('modals.insight.satisfiedDefault')]).map((c, idx) => (
                           <li key={idx}>• {c}</li>
                         ))}
                       </ul>
                     </div>
                     <div className="space-y-1">
                       <div className="text-[9px] font-mono font-bold uppercase text-amber-300">
-                        Información Oculta o Pendiente
+                        {t('modals.insight.hidden')}
                       </div>
                       <ul className="space-y-1 text-lo-silver/90">
                         {(effectiveTrace.hiddenOrUnknownInfo.length > 0
                           ? effectiveTrace.hiddenOrUnknownInfo
-                          : ["Toda la información posicional del draft está revelada."]).map((h, idx) => (
+                          : [t('modals.insight.hiddenDefault')]).map((h, idx) => (
                           <li key={idx}>• {h}</li>
                         ))}
                       </ul>
@@ -749,7 +751,7 @@ export default function DecisionInsightCard({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 border-t border-white/5">
                     <div className="space-y-1">
                       <div className="text-[9px] font-mono font-bold uppercase text-lo-silver">
-                        Supuestos Base
+                        {t('modals.insight.assumptions')}
                       </div>
                       <ul className="space-y-1 text-lo-silver/80">
                         {effectiveTrace.assumptions.map((a, idx) => (
@@ -759,7 +761,7 @@ export default function DecisionInsightCard({
                     </div>
                     <div className="space-y-1">
                       <div className="text-[9px] font-mono font-bold uppercase text-rose-300">
-                        ¿Qué Cambiaría la Conclusión?
+                        {t('modals.insight.whatWouldChange')}
                       </div>
                       <ul className="space-y-1 text-lo-silver/85">
                         {effectiveTrace.whatWouldChangeConclusion.map((w, idx) => (
@@ -777,9 +779,9 @@ export default function DecisionInsightCard({
           {insight.strategicConcept && (
             <div className="pt-2 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[9px] text-lo-silver/80 font-mono">
               <span className="uppercase tracking-wider">
-                Concepto Competitivo: <strong className="text-lo-gold">{insight.strategicConcept}</strong>
+                {t('modals.insight.competitiveConcept')} <strong className="text-lo-gold">{insight.strategicConcept}</strong>
               </span>
-              <span className="italic">Evaluado en el contexto del turno (sin sesgo posterior)</span>
+              <span className="italic">{t('modals.insight.evaluatedInContext')}</span>
             </div>
           )}
         </div>

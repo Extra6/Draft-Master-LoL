@@ -1,3 +1,6 @@
+import { enTeamPrepMessages } from './en.teamPrep';
+import { enLabsMessages } from './en.labs';
+import { enModalsMessages } from './en.modals';
 import type { TranslationKey } from './es';
 
 export const enMessages: Record<TranslationKey, string> = {
@@ -252,4 +255,7 @@ export const enMessages: Record<TranslationKey, string> = {
   'eval.risks': "Risks and vulnerabilities",
   'eval.tryOther': "Try a different selection for this same tactical dilemma",
   'eval.debatePlaceholder': "Argue your tactical read (e.g. 'This pick keeps lane ambiguity to avoid a direct counter in mid')...",
+  ...enTeamPrepMessages,
+  ...enLabsMessages,
+  ...enModalsMessages,
 };

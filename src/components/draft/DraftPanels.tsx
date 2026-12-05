@@ -4,11 +4,13 @@
 import React from "react";
 import { motion } from "motion/react";
 import { X } from "lucide-react";
+import { useTranslation } from "../../i18n";
 import { Champion, Role, DraftSlot, TeamAnalysis, SynergyIndicator } from "../../types";
 import { getChampionSplash, getChampIconUrl, handleChampIconError, handleChampSplashError } from "../../services/lolService";
 import { ResolvedRoleConstraint } from "../../engines/decision";
 
 export function CompSummaryCard({ team, data }: { team: string; data: TeamAnalysis }) {
+  const { t } = useTranslation();
   const isBlue = team === "Azul" || team === "Blue";
   return (
     <div
@@ -18,7 +20,7 @@ export function CompSummaryCard({ team, data }: { team: string; data: TeamAnalys
         <h4
           className={`text-xs font-bold uppercase tracking-widest ${isBlue ? "text-lo-blue" : "text-lo-red"}`}
         >
-          Composición {team}
+          {t('labs.draft.teamComp', { team })}
         </h4>
         <span className="px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-widest bg-white/5 border border-white/10 text-lo-silver">
           {data.archetype}
@@ -32,7 +34,7 @@ export function CompSummaryCard({ team, data }: { team: string; data: TeamAnalys
       <div className="grid grid-cols-2 gap-4 mb-6">
         <div>
           <h5 className="text-[9px] font-bold uppercase tracking-widest text-green-400/70 mb-2">
-            Fortalezas Clave
+            {t('labs.draft.strengths')}
           </h5>
           <ul className="space-y-1.5">
             {data.strengths.map((s: string, i: number) => (
@@ -45,7 +47,7 @@ export function CompSummaryCard({ team, data }: { team: string; data: TeamAnalys
         </div>
         <div>
           <h5 className="text-[9px] font-bold uppercase tracking-widest text-lo-red/70 mb-2">
-            Vulnerabilidades
+            {t('labs.draft.vulnerabilities')}
           </h5>
           <ul className="space-y-1.5">
             {data.weaknesses.map((w: string, i: number) => (
@@ -61,7 +63,7 @@ export function CompSummaryCard({ team, data }: { team: string; data: TeamAnalys
       {data.pairSynergies && data.pairSynergies.length > 0 && (
         <div className="border-t border-white/5 pt-4">
           <h5 className="text-[9px] font-bold uppercase tracking-widest text-lo-gold/70 mb-3">
-            Interconexión y Sinergias
+            {t('labs.draft.interconnection')}
           </h5>
           <div className="space-y-2">
             {data.pairSynergies.map((synergy: SynergyIndicator, i: number) => (
@@ -193,6 +195,7 @@ export function DraftCard({
   onRoleSwap?: (newRole: Role) => void;
   onToggleRoleConfirmed?: () => void;
 }) {
+  const { t } = useTranslation();
   const isFilled = slot.championId !== null;
   const champId = slot.championId;
   const showPreview = isActive && previewChamp && !isFilled;
@@ -209,33 +212,33 @@ export function DraftCard({
 
   const displayRoleLabel = () => {
     if (competitiveEnemyHidden) {
-      if (!isFilled) return `PICK ${index + 1}`;
+      if (!isFilled) return t('labs.draft.pick', { n: index + 1 });
       if (slot.isAssigned === false) {
         if (roleConstraint?.determinedRole) {
-          return `PICK ${index + 1} · DEDUCIDO: ${roleConstraint.determinedRole}`;
+          return t('labs.draft.pickDeduced', { n: index + 1, role: roleConstraint.determinedRole });
         }
         const possible = roleConstraint?.possibleRoles?.length
           ? roleConstraint.possibleRoles
           : slot.typicalRoles || [];
         return possible.length
-          ? `PICK ${index + 1} · FLEX (${possible.join(" / ")})`
-          : `PICK ${index + 1} · FLEX / OCULTO`;
+          ? t('labs.draft.pickFlex', { n: index + 1, roles: possible.join(" / ") })
+          : t('labs.draft.pickFlexHidden', { n: index + 1 });
       }
       return slot.role;
     }
     if (canSeeRole) {
       if (isFilled && slot.isAssigned === false) {
-        return `${slot.role} · SIN CONFIRMAR`;
+        return t('labs.draft.roleUnconfirmed', { role: slot.role });
       }
       if (isDraftComplete && !isBuilderMode && !isOurTeam && typeof slot.pickNumber === "number") {
-        return `${slot.role} · PICK ${slot.pickNumber + 1}`;
+        return t('labs.draft.rolePick', { role: slot.role, n: slot.pickNumber + 1 });
       }
       return slot.role;
     }
     if (isFilled && slot.isAssigned === false) {
-      return "FLEX / OCULTO";
+      return t('labs.draft.flexHidden');
     }
-    return `PICK ${index + 1}`;
+    return t('labs.draft.pick', { n: index + 1 });
   };
 
   return (
@@ -259,8 +262,8 @@ export function DraftCard({
             onClear(e);
           }}
           className="absolute top-1 right-1 lg:top-2 lg:right-2 z-30 w-4 h-4 lg:w-5 lg:h-5 bg-lo-red/80 hover:bg-lo-red text-white flex items-center justify-center rounded-full transition-all border border-white/20 shadow-md hover:scale-110 active:scale-95"
-          title="Limpiar selección"
-          aria-label={`Limpiar selección de ${champId || slot.role || "espacio"}`}
+          title={t('labs.draft.clearSelection')}
+          aria-label={t('labs.draft.clearSelectionOf', { what: champId || slot.role || t('labs.draft.slot') })}
         >
           <X className="w-2.5 h-2.5 lg:w-3" />
         </button>
@@ -345,7 +348,7 @@ export function DraftCard({
                 )?.name || champId
               : showPreview
                 ? previewChamp!.name
-                : "En espera..."}
+                : t('labs.draft.waiting')}
           </div>
         </div>
       </div>
@@ -365,8 +368,8 @@ export function DraftCard({
                   ? "bg-amber-400 text-lo-deep border-amber-400 font-black"
                   : "bg-lo-deep/80 text-lo-silver/75 hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
               }`}
-              title={slot.isAssigned === false ? "Marcar rol como confirmado" : "Marcar rol como sin confirmar (oculto/flex)"}
-              aria-label={slot.isAssigned === false ? "Marcar rol como confirmado" : "Marcar rol como sin confirmar"}
+              title={slot.isAssigned === false ? t('labs.draft.markConfirmed') : t('labs.draft.markUnconfirmedLong')}
+              aria-label={slot.isAssigned === false ? t('labs.draft.markConfirmed') : t('labs.draft.markUnconfirmed')}
             >
               ?
             </button>
@@ -383,8 +386,8 @@ export function DraftCard({
                     ? "bg-lo-gold text-lo-deep border-lo-gold font-black scale-105"
                     : "bg-lo-deep/80 text-lo-silver/75 hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
                 }`}
-                title={`Cambiar rol a ${r}`}
-                aria-label={`Cambiar rol a ${r}`}
+                title={t('labs.draft.changeRole', { role: r })}
+                aria-label={t('labs.draft.changeRole', { role: r })}
               >
                 {r[0]}
               </button>

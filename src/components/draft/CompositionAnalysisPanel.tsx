@@ -2,6 +2,7 @@
  * Panel de análisis de composición (extraído de App.tsx, sin cambios de comportamiento).
  */
 import React from "react";
+import { useTranslation } from "../../i18n";
 import { CompSummaryCard } from "./DraftPanels";
 import type { Champion, CompositionAnalysis, DraftState } from "../../types";
 import { motion } from "motion/react";
@@ -21,6 +22,7 @@ export interface CompositionAnalysisPanelProps {
 }
 
 export function CompositionAnalysisPanel({ champions, compositionAnalysis, draft, handleFetchLearningSummary, isAnalyzingComp, setShowCompPanel, setShowDraftReplay, showCompPanel, startNewDraft }: CompositionAnalysisPanelProps) {
+  const { t } = useTranslation();
   return (
     <>
                 {showCompPanel && (
@@ -34,13 +36,13 @@ export function CompositionAnalysisPanel({ champions, compositionAnalysis, draft
                         <div className="flex items-center gap-3">
                           <Sparkles className="w-5 h-5 text-lo-gold" />
                           <h3 className="text-[12px] font-bold uppercase tracking-[.3em] text-lo-gold">
-                            Análisis de Sinergia de Composición
+                            {t('labs.comp.title')}
                           </h3>
                         </div>
                         <button
                           type="button"
                           onClick={() => setShowCompPanel(false)}
-                          aria-label="Cerrar análisis de composición"
+                          aria-label={t('labs.comp.close')}
                           className="p-2 hover:bg-white/5 rounded-full"
                         >
                           <XCircle className="w-5 h-5 text-lo-silver" />
@@ -51,23 +53,23 @@ export function CompositionAnalysisPanel({ champions, compositionAnalysis, draft
                         <div className="py-20 flex flex-col items-center gap-4">
                           <div className="w-12 h-12 border-2 border-lo-gold border-t-transparent rounded-full animate-spin" />
                           <span className="text-[10px] font-bold uppercase tracking-widest text-lo-gold/60 animate-pulse">
-                            Ejecutando heurísticas de composición...
+                            {t('labs.comp.running')}
                           </span>
                         </div>
                       ) : compositionAnalysis ? (
                         <div className="space-y-8">
                           {isAnalyzingComp && (
                             <div className="text-[10px] font-bold uppercase tracking-widest text-lo-gold/60 animate-pulse">
-                              Análisis local listo · mejorando con IA…
+                              {t('labs.comp.localReady')}
                             </div>
                           )}
                           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                             <CompSummaryCard
-                              team="Azul"
+                              team={t('labs.comp.blue')}
                               data={compositionAnalysis.blueTeam}
                             />
                             <CompSummaryCard
-                              team="Rojo"
+                              team={t('labs.comp.red')}
                               data={compositionAnalysis.redTeam}
                             />
                           </div>
@@ -84,7 +86,7 @@ export function CompositionAnalysisPanel({ champions, compositionAnalysis, draft
                           <div className="bg-lo-gold/5 border border-lo-gold/20 p-6 rounded-2xl">
                             <h4 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold mb-3 flex items-center gap-2">
                               <Brain className="w-3 h-3" />
-                              Síntesis Estratégica
+                              {t('labs.comp.synthesis')}
                             </h4>
                             <p className="text-sm font-serif italic text-lo-beige/90 leading-relaxed">
                               {compositionAnalysis.overallVerdict}
@@ -112,7 +114,7 @@ export function CompositionAnalysisPanel({ champions, compositionAnalysis, draft
                               </div>
                               <div>
                                 <div className="text-[10px] font-mono tracking-widest text-lo-silver/75 uppercase mb-1">
-                                  Balance Estratégico del Draft
+                                  {t('labs.comp.balance')}
                                 </div>
                                 <h4
                                   className={`text-xl lg:text-3xl font-serif italic mb-2 ${
@@ -121,7 +123,7 @@ export function CompositionAnalysisPanel({ champions, compositionAnalysis, draft
                                       : "text-lo-red"
                                   }`}
                                 >
-                                  Ventaja estratégica de {compositionAnalysis.winner === "BLUE" ? "Azul" : "Rojo"}
+                                  {t('labs.comp.advantage', { team: compositionAnalysis.winner === "BLUE" ? t('labs.comp.blue') : t('labs.comp.red') })}
                                 </h4>
                                 <p className="max-w-3xl text-lo-beige/90 text-xs lg:text-sm leading-relaxed font-sans">
                                   {compositionAnalysis.winningReason}
@@ -133,14 +135,14 @@ export function CompositionAnalysisPanel({ champions, compositionAnalysis, draft
                                   className="px-8 py-3 bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 rounded-full text-xs font-bold uppercase tracking-widest hover:bg-emerald-500 hover:text-black transition-all flex items-center gap-2 shadow-[0_0_20px_rgba(16,185,129,0.2)]"
                                 >
                                   <GraduationCap className="w-4 h-4" />
-                                  Ver Resumen Pedagógico
+                                  {t('labs.comp.pedagogical')}
                                 </button>
                                 <button
                                   onClick={() => setShowDraftReplay(true)}
                                   className="px-7 py-3 bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 rounded-full text-xs font-bold uppercase tracking-widest hover:bg-cyan-500/25 transition-all flex items-center gap-2"
                                 >
                                   <Clock className="w-4 h-4" />
-                                  Replay del Draft
+                                  {t('labs.comp.replay')}
                                 </button>
                                 <button
                                   onClick={() =>
@@ -148,7 +150,7 @@ export function CompositionAnalysisPanel({ champions, compositionAnalysis, draft
                                   }
                                   className="px-8 py-3 bg-lo-gold text-lo-deep rounded-full text-xs font-bold uppercase tracking-widest hover:bg-white transition-colors"
                                 >
-                                  Iniciar Nuevo Draft
+                                  {t('labs.comp.newDraft')}
                                 </button>
                               </div>
                             </motion.div>
@@ -156,7 +158,7 @@ export function CompositionAnalysisPanel({ champions, compositionAnalysis, draft
                         </div>
                       ) : (
                         <div className="py-10 text-center text-lo-silver text-sm italic">
-                          No se pudo generar el análisis. Intenta nuevamente.
+                          {t('labs.comp.failed')}
                         </div>
                       )}
                     </div>

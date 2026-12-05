@@ -22,6 +22,7 @@ import {
   buildTacticalView,
 } from '../engines/decision';
 import type { SandboxDecisionContext } from '../teamPrep/types';
+import { useTranslation } from '../i18n';
 
 export interface DecisionSelectionMeta {
   role?: Role;
@@ -51,10 +52,10 @@ interface Props {
 
 const COMP_ROLES: ('ALL' | Role)[] = ['ALL', 'TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
-const PRESETS: { id: SearchPresetId; label: string }[] = [
-  { id: 'RAPIDO', label: 'Rápido' },
-  { id: 'EQUILIBRADO', label: 'Equilibrado' },
-  { id: 'PROFUNDO', label: 'Profundo' },
+const PRESETS: { id: SearchPresetId; labelKey: 'modals.decision.preset.fast' | 'modals.decision.preset.balanced' | 'modals.decision.preset.deep' }[] = [
+  { id: 'RAPIDO', labelKey: 'modals.decision.preset.fast' },
+  { id: 'EQUILIBRADO', labelKey: 'modals.decision.preset.balanced' },
+  { id: 'PROFUNDO', labelKey: 'modals.decision.preset.deep' },
 ];
 
 const CONF_STYLE: Record<string, string> = {
@@ -62,10 +63,10 @@ const CONF_STYLE: Record<string, string> = {
   MEDIA: 'text-amber-300',
   BAJA: 'text-rose-300',
 };
-const TIMING_LABEL: Record<string, { text: string; cls: string }> = {
-  ASEGURAR_AHORA: { text: 'Asegurar ahora', cls: 'text-amber-300' },
-  APLAZAR_SI_CONVIENE: { text: 'Aplazar si conviene', cls: 'text-cyan-300' },
-  NEUTRO: { text: 'Ritmo de turno neutro', cls: 'text-lo-silver' },
+const TIMING_LABEL: Record<string, { textKey: 'modals.decision.timing.secureNow' | 'modals.decision.timing.deferIfWorthwhile' | 'modals.decision.timing.neutral'; cls: string }> = {
+  ASEGURAR_AHORA: { textKey: 'modals.decision.timing.secureNow', cls: 'text-amber-300' },
+  APLAZAR_SI_CONVIENE: { textKey: 'modals.decision.timing.deferIfWorthwhile', cls: 'text-cyan-300' },
+  NEUTRO: { textKey: 'modals.decision.timing.neutral', cls: 'text-lo-silver' },
 };
 
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
@@ -84,6 +85,7 @@ export default function DecisionCenter({
   onOpenTeamPrep,
   onOpenSettings,
 }: Props) {
+  const { t } = useTranslation();
   const [preset, setPreset] = useState<SearchPresetId>('EQUILIBRADO');
   const [competitiveRoleFilter, setCompetitiveRoleFilter] = useState<'ALL' | Role>('ALL');
   const [report, setReport] = useState<DecisionReport | null>(null);
@@ -158,7 +160,7 @@ export default function DecisionCenter({
     const my = ++token.current;
     setRunning(true);
     setComparison(null);
-    setProgress('Iniciando búsqueda…');
+    setProgress(t('modals.decision.progress.starting'));
     try {
       const rep = await recommendDecisionAsync(draft, champions, {
         preset: competitiveMode ? undefined : guidedMode ? 'PROFUNDO' : preset,
@@ -166,7 +168,7 @@ export default function DecisionCenter({
         onlyRoles: effectiveOnlyRoles,
         teamPrep,
         competitiveMode: Boolean(competitiveMode),
-        onProgress: p => token.current === my && setProgress(`Profundidad ${p.depth}/${p.total}…`),
+        onProgress: p => token.current === my && setProgress(t('modals.decision.progress.depth', { depth: p.depth, total: p.total })),
       });
       if (token.current === my) setReport(rep);
     } catch (e) {
@@ -237,7 +239,7 @@ export default function DecisionCenter({
           <Brain className="w-4 h-4 shrink-0" /> Decision Center
         </div>
         <p className="text-[11px] text-lo-silver leading-relaxed">
-          Elegí un espacio de pick o ban (Azul o Rojo) para obtener la mejor decisión y su motivo estratégico. Mientras tanto se muestran las interacciones relevantes del tablero actual.
+          {t('modals.decision.idle')}
         </p>
         <InteractionsPanel draft={draft} perspective="BOTH" />
       </div>
@@ -247,6 +249,7 @@ export default function DecisionCenter({
   const best = report?.best || null;
   const bestChamp = best ? champOf(best.action.championId) : undefined;
   const bestTiming = best?.turnOrder ? TIMING_LABEL[best.turnOrder.timing] : null;
+  const sideLabel = (s?: Side) => (s === 'BLUE' ? t('modals.decision.side.blue') : t('modals.decision.side.red'));
   const view = report ? buildTacticalView(report) : null;
 
   const ownSide: Side = forcedTurn?.side ?? draft.playerSide;
@@ -284,9 +287,9 @@ export default function DecisionCenter({
         <Brain className="w-4 h-4 text-lo-gold shrink-0" />
         <h4 className="text-xs font-semibold tracking-wide text-lo-gold">
           {competitiveMode
-            ? 'Asistente Competitivo en Vivo'
+            ? t('modals.decision.title.competitive')
             : guidedMode
-              ? 'Asistente Guiado en Tiempo Real'
+              ? t('modals.decision.title.guided')
               : 'Decision Center'}
         </h4>
         {report && !running && (
@@ -294,16 +297,16 @@ export default function DecisionCenter({
             className="text-[10px] font-mono text-lo-silver/80 px-2 py-0.5 rounded bg-white/[0.04] border border-white/10 whitespace-nowrap"
             title={report.coverage.summary}
           >
-            Prof. {report.coverage.completedDepth}/{report.coverage.requestedDepth} · {report.coverage.elapsedMs}ms
+            {t('modals.decision.depthShort', { done: report.coverage.completedDepth, requested: report.coverage.requestedDepth, ms: report.coverage.elapsedMs })}
           </span>
         )}
         <div className="ml-auto flex items-center gap-1.5">
           {isAdvisorLiveMode ? (
             <span
               className="text-[10px] font-mono px-2.5 py-1 rounded border border-emerald-400/30 bg-emerald-500/10 text-emerald-200 whitespace-nowrap shrink-0"
-              title="Análisis completo permanente del draft: evalúa todo el árbol estratégico sin degradar profundidad."
+              title={t('modals.decision.maxDepthTitle')}
             >
-              Profundidad máxima activa
+              {t('modals.decision.maxDepthActive')}
             </span>
           ) : (
             PRESETS.map(p => (
@@ -314,7 +317,7 @@ export default function DecisionCenter({
                   preset === p.id ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver hover:text-white'
                 }`}
               >
-                {p.label}
+                {t(p.labelKey)}
               </button>
             ))
           )}
@@ -323,13 +326,13 @@ export default function DecisionCenter({
               type="button"
               onClick={() => {
                 const lines = [
-                  `### ${view.action === 'BAN' ? 'BAN' : 'PICK'} recomendado: ${view.championName}${view.role ? ` (${view.role})` : ''}`,
-                  `Turno: ${report.turn?.side === 'BLUE' ? 'Azul' : 'Rojo'} · ${report.turn?.label || ''} · Confianza ${view.confidence.label}`,
-                  view.reasons.length ? `**Por qué:** ${view.reasons.join(' | ')}` : '',
-                  view.alternatives.length ? `**Alternativas:** ${view.alternatives.map(a => `${a.championName}${a.role ? ` (${a.role})` : ''}`).join(', ')}` : '',
-                  view.risk ? `**Riesgo:** ${view.risk}` : '',
+                  t(view.action === 'BAN' ? 'modals.decision.brief.banHeading' : 'modals.decision.brief.pickHeading', { champion: view.championName, role: view.role ? ` (${view.role})` : '' }),
+                  t('modals.decision.brief.turn', { side: sideLabel(report.turn?.side), label: report.turn?.label || '', confidence: view.confidence.label }),
+                  view.reasons.length ? t('modals.decision.brief.why', { list: view.reasons.join(' | ') }) : '',
+                  view.alternatives.length ? t('modals.decision.brief.alternatives', { list: view.alternatives.map(a => `${a.championName}${a.role ? ` (${a.role})` : ''}`).join(', ') }) : '',
+                  view.risk ? t('modals.decision.brief.risk', { risk: view.risk }) : '',
                   report.consequences?.rivalBranches?.length
-                    ? `**Ramas rival (?):** ${report.consequences.rivalBranches.map(b => `${b.championName} [${b.candidateRoles.map(cr => `${cr.role}: ${cr.impact}`).join(', ')}]`).join(' · ')}`
+                    ? t('modals.decision.brief.rivalBranches', { list: report.consequences.rivalBranches.map(b => `${b.championName} [${b.candidateRoles.map(cr => `${cr.role}: ${cr.impact}`).join(', ')}]`).join(' · ') })
                     : '',
                 ].filter(Boolean).join('\n');
                 navigator.clipboard?.writeText(lines).then(() => {
@@ -338,10 +341,10 @@ export default function DecisionCenter({
                 }).catch(() => {});
               }}
               className="text-[10px] font-mono px-2.5 py-1 rounded border border-white/15 bg-white/[0.03] text-lo-silver hover:text-lo-gold hover:border-lo-gold/40 cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
-              title="Copiar brief táctico de este turno al portapapeles"
+              title={t('modals.decision.copyBriefTitle')}
             >
               {copiedBrief ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-              {copiedBrief ? 'Copiado' : 'Brief'}
+              {copiedBrief ? t('modals.decision.copied') : 'Brief'}
             </button>
           )}
           <button
@@ -350,7 +353,7 @@ export default function DecisionCenter({
             className="text-[10px] font-semibold px-3 py-1 rounded border border-lo-gold/50 text-lo-gold hover:bg-lo-gold/10 cursor-pointer disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
             {running ? <Loader2 className="w-3 h-3 animate-spin" /> : <Target className="w-3 h-3" />}
-            {running ? progress || 'Analizando…' : 'Analizar'}
+            {running ? progress || t('modals.decision.analyzing') : t('modals.decision.analyze')}
           </button>
         </div>
       </div>
@@ -360,7 +363,7 @@ export default function DecisionCenter({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1">
               <span className="text-[10px] font-mono text-lo-silver/80 mr-1">
-                {nextOwnTurnType === 'BAN' ? 'Foco rol propio (ban):' : 'Foco rol propio:'}
+                {nextOwnTurnType === 'BAN' ? t('modals.decision.focus.ownRoleBan') : t('modals.decision.focus.ownRole')}
               </span>
               {COMP_ROLES.map((r) => {
                 const st = r === 'ALL' ? null : compRoleStates.get(r);
@@ -369,12 +372,12 @@ export default function DecisionCenter({
                   st?.status === 'FLEX_SWAP' ? ' ⇄' : st?.status === 'FIXED' ? ' ·' : '';
                 const tip =
                   r === 'ALL'
-                    ? 'Evalúa todos los roles abiertos del equipo'
+                    ? t('modals.decision.focus.tipAll')
                     : st?.status === 'FLEX_SWAP'
-                      ? `${r}: ocupado por ${st.champId}, puede rotar flex a ${st.swapTargets.join('/')}`
+                      ? t('modals.decision.focus.tipFlex', { role: r, champion: st.champId ?? '', targets: st.swapTargets.join('/') })
                       : st?.status === 'FIXED'
-                        ? `${r}: cubierto por ${st.champId} (útil para enfocar bans)`
-                        : `${r}: rol abierto`;
+                        ? t('modals.decision.focus.tipFixed', { role: r, champion: st.champId ?? '' })
+                        : t('modals.decision.focus.tipOpen', { role: r });
                 return (
                   <button
                     key={r}
@@ -391,21 +394,21 @@ export default function DecisionCenter({
                             : 'border-white/10 text-lo-silver hover:text-white'
                     }`}
                   >
-                    {r === 'ALL' ? 'Todos' : `${r}${suffix}`}
+                    {r === 'ALL' ? t('modals.decision.focus.all') : `${r}${suffix}`}
                   </button>
                 );
               })}
             </div>
             {(!teamPrep || !teamPrep.hasOwnData) && (
               <div className="text-[10px] text-amber-200/90 flex flex-wrap items-center gap-2">
-                <span>Sin pools propios vinculados: evaluando solo meta y estructura.</span>
+                <span>{t('modals.decision.noOwnPools')}</span>
                 {onOpenTeamPrep && (
                   <button
                     type="button"
                     onClick={onOpenTeamPrep}
                     className="underline text-lo-gold hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    Cargar Preparación de Equipo
+                    {t('modals.decision.loadTeamPrep')}
                   </button>
                 )}
                 {onOpenSettings && (
@@ -414,7 +417,7 @@ export default function DecisionCenter({
                     onClick={onOpenSettings}
                     className="underline text-lo-silver hover:text-white cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    Preferencias
+                    {t('modals.decision.preferences')}
                   </button>
                 )}
               </div>
@@ -422,12 +425,12 @@ export default function DecisionCenter({
           </div>
           {activeFocusState?.status === 'FLEX_SWAP' && nextOwnTurnType === 'PICK' && (
             <p className="text-[10.5px] font-mono text-cyan-200/90">
-              {competitiveRoleFilter} está ocupado por {activeFocusState.champId}; al recomendar este rol el motor evalúa rotarlo flex a {activeFocusState.swapTargets.join('/')}.
+              {t('modals.decision.focus.flexNote', { role: competitiveRoleFilter, champion: activeFocusState.champId ?? '', targets: activeFocusState.swapTargets.join('/') })}
             </p>
           )}
           {activeFocusState?.status === 'FIXED' && nextOwnTurnType === 'PICK' && (
             <p className="text-[10.5px] font-mono text-amber-200/85">
-              {competitiveRoleFilter} está cubierto por {activeFocusState.champId} sin otro rol abierto viable; cambiá a «Todos» o a otro rol abierto para evaluar picks.
+              {t('modals.decision.focus.fixedNote', { role: competitiveRoleFilter, champion: activeFocusState.champId ?? '' })}
             </p>
           )}
         </div>
@@ -435,26 +438,26 @@ export default function DecisionCenter({
 
       {!report && !running && (
         <p className="text-[11px] text-lo-silver leading-relaxed">
-          Qué ocurre: el motor evalúa candidatos, simula respuestas rivales plausibles y compara estados futuros. Pulsá «Analizar» para obtener la mejor decisión del turno actual.
+          {t('modals.decision.explainer')}
         </p>
       )}
 
       {report && !best && (
-        <p className="text-[11px] text-lo-silver">{report.warnings[0] || 'Sin candidatos evaluables en este turno.'}</p>
+        <p className="text-[11px] text-lo-silver">{report.warnings[0] || t('modals.decision.noCandidates')}</p>
       )}
 
       {report && best && view && (
         <div className={`space-y-3 transition-opacity ${running && isAdvisorLiveMode ? 'opacity-70' : ''}`} data-testid="decision-tactical">
           <p className="text-[10.5px] font-mono text-lo-silver">
-            {isAdvisorLiveMode && report.turn?.forced ? 'Siguiente turno propio' : 'Turno'}: {report.turn?.side === 'BLUE' ? 'Azul' : 'Rojo'} · {report.turn?.type === 'PICK' ? 'Pick' : 'Ban'} {report.turn?.label}
+            {isAdvisorLiveMode && report.turn?.forced ? t('modals.decision.nextOwnTurn') : t('modals.decision.turn')}: {sideLabel(report.turn?.side)} · {report.turn?.type === 'PICK' ? 'Pick' : 'Ban'} {report.turn?.label}
             {' · '}
             <span className={CONF_STYLE[view.confidence.label]} title={report.confidence.reasons.join('\n')}>
-              Confianza {view.confidence.label}
+              {t('modals.decision.confidence', { level: view.confidence.label })}
             </span>
           </p>
 
           {/* NIVEL 1 — Vista táctica */}
-          <section aria-label="Recomendación" className="border-t border-white/10 pt-3 space-y-3">
+          <section aria-label={t('modals.decision.recommendationAria')} className="border-t border-white/10 pt-3 space-y-3">
             <div className="flex items-start gap-3">
               {bestChamp ? (
                 <button
@@ -465,7 +468,7 @@ export default function DecisionCenter({
                     })
                   }
                   className="shrink-0 cursor-pointer"
-                  title={`Seleccionar ${view.championName}`}
+                  title={t('modals.decision.selectChampion', { champion: view.championName })}
                 >
                   <img key={bestChamp.id} src={getChampIconUrl(bestChamp.id)} alt={bestChamp.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, bestChamp.id)} className="w-16 h-16 rounded-lg border-2 border-lo-gold/60 object-cover" />
                 </button>
@@ -475,21 +478,21 @@ export default function DecisionCenter({
                 </div>
               )}
               <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-semibold tracking-wider text-lo-silver">{view.action === 'BAN' ? 'BANEAR' : 'RECOMENDACIÓN'}</p>
+                <p className="text-[10px] font-semibold tracking-wider text-lo-silver">{view.action === 'BAN' ? t('modals.decision.banLabel') : t('modals.decision.recommendationLabel')}</p>
                 <p className="text-xl font-bold text-lo-gold leading-tight">
                   {view.championName}
                   {view.role && <span className="ml-2 text-xs font-mono text-lo-silver align-middle">{view.role}{view.roleNote ? ` · ${view.roleNote}` : ''}</span>}
                 </p>
                 <p className="text-[11px] mt-0.5 tabular-nums">
-                  {view.verdict === 'CLARA' && <span className="text-emerald-300">Ventaja clara{view.informativeGap !== undefined ? ` (+${fmt(view.informativeGap)} sobre la siguiente)` : ''}</span>}
-                  {view.verdict === 'LEVE' && <span className="text-lo-silver">Ventaja leve sobre las alternativas</span>}
-                  {view.verdict === 'SIN_DIFERENCIA' && <span className="text-cyan-300">Sin diferencia medible frente a otras opciones</span>}
-                  {bestTiming && best.action.kind === 'PICK' && bestTiming.text !== 'Ritmo de turno neutro' && <span className={bestTiming.cls}> · {bestTiming.text}</span>}
+                  {view.verdict === 'CLARA' && <span className="text-emerald-300">{view.informativeGap !== undefined ? t('modals.decision.verdict.clearGap', { gap: fmt(view.informativeGap) }) : t('modals.decision.verdict.clear')}</span>}
+                  {view.verdict === 'LEVE' && <span className="text-lo-silver">{t('modals.decision.verdict.slight')}</span>}
+                  {view.verdict === 'SIN_DIFERENCIA' && <span className="text-cyan-300">{t('modals.decision.verdict.none')}</span>}
+                  {bestTiming && best.action.kind === 'PICK' && bestTiming.textKey !== 'modals.decision.timing.neutral' && <span className={bestTiming.cls}> · {t(bestTiming.textKey)}</span>}
                 </p>
               </div>
               <button
                 onClick={() => toggleCompare(best.action.championId)}
-                title="Comparar"
+                title={t('modals.decision.compare')}
                 className={`shrink-0 p-1.5 rounded border cursor-pointer transition-colors ${compareIds.includes(best.action.championId) ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver hover:border-lo-silver'}`}
               >
                 <GitCompare className="w-3.5 h-3.5" />
@@ -523,7 +526,7 @@ export default function DecisionCenter({
                         ]
                           .filter(Boolean)
                           .join(', ');
-                        return `${p.role} (${p.playerName || 'Titular'}${meta ? ` · ${meta}` : ''})`;
+                        return `${p.role} (${p.playerName || t('modals.decision.starter')}${meta ? ` · ${meta}` : ''})`;
                       })
                       .join(' · ')}
                   </p>
@@ -534,7 +537,7 @@ export default function DecisionCenter({
             {teamPrep && (teamPrep.fearlessLockedIds.length > 0 || teamPrep.rivalUncertaintyNotes.length > 0) && (
               <p className="text-[10.5px] font-mono text-lo-silver/85 leading-snug">
                 {teamPrep.fearlessLockedIds.length > 0
-                  ? `Fearless activo: ${teamPrep.fearlessLockedIds.length} bloqueado(s) fuera de evaluación. `
+                  ? `${t('modals.decision.fearlessActive', { count: teamPrep.fearlessLockedIds.length })} `
                   : ''}
                 {teamPrep.rivalUncertaintyNotes[0] || ''}
               </p>
@@ -542,7 +545,7 @@ export default function DecisionCenter({
 
             {view.reasons.length > 0 && (
               <div>
-                <p className="text-[10.5px] font-semibold text-lo-gold">Por qué</p>
+                <p className="text-[10.5px] font-semibold text-lo-gold">{t('modals.decision.why')}</p>
                 <ul className="text-xs text-white/95 leading-snug list-disc pl-4 space-y-0.5">
                   {view.reasons.map((r, i) => <li key={i}>{r}</li>)}
                 </ul>
@@ -552,8 +555,8 @@ export default function DecisionCenter({
             {view.equivalenceNote && <p className="text-[11px] text-cyan-300/95 leading-snug">{view.equivalenceNote}</p>}
 
             {view.alternatives.length > 0 && (
-              <div aria-label="Alternativas">
-                <p className="text-[10.5px] font-semibold text-lo-gold">{view.alternatives.length > 1 ? 'Alternativas' : 'Alternativa'}</p>
+              <div aria-label={t('modals.decision.alternatives')}>
+                <p className="text-[10.5px] font-semibold text-lo-gold">{view.alternatives.length > 1 ? t('modals.decision.alternatives') : t('modals.decision.alternative')}</p>
                 <div className="space-y-1">
                   {view.alternatives.map(a => {
                     const ch = champOf(a.championId);
@@ -568,7 +571,7 @@ export default function DecisionCenter({
                               })
                             }
                             className="shrink-0 cursor-pointer"
-                            title={`Seleccionar ${a.championName}`}
+                            title={t('modals.decision.selectChampion', { champion: a.championName })}
                           >
                             <img key={ch.id} src={getChampIconUrl(ch.id)} alt={ch.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, ch.id)} className="w-7 h-7 rounded border border-white/15 object-cover" />
                           </button>
@@ -581,7 +584,7 @@ export default function DecisionCenter({
                         </span>
                         <button
                           onClick={() => toggleCompare(a.championId)}
-                          title="Comparar"
+                          title={t('modals.decision.compare')}
                           className={`shrink-0 p-1 rounded border cursor-pointer ${compareIds.includes(a.championId) ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver hover:border-lo-silver'}`}
                         >
                           <GitCompare className="w-3 h-3" />
@@ -594,13 +597,13 @@ export default function DecisionCenter({
             )}
 
             <div>
-              <p className="text-[10.5px] font-semibold text-amber-300">Riesgo</p>
+              <p className="text-[10.5px] font-semibold text-amber-300">{t('modals.decision.risk')}</p>
               <p className="text-xs text-amber-200/95 leading-snug">{view.risk}</p>
             </div>
 
             {view.optionsLostIfSkipped && view.optionsLostIfSkipped.length > 0 && (
               <p className="text-[11px] text-amber-200/90 leading-snug tabular-nums" data-testid="decision-options-lost">
-                <span className="font-semibold text-amber-300">Ventana de turno:</span> {view.optionsLostIfSkipped[0]}
+                <span className="font-semibold text-amber-300">{t('modals.decision.turnWindow')}</span> {view.optionsLostIfSkipped[0]}
               </p>
             )}
 
@@ -615,13 +618,13 @@ export default function DecisionCenter({
               <div className="text-[11px] text-lo-silver leading-snug space-y-0.5 tabular-nums" data-testid="decision-competitive-outlook">
                 {view.rivalArchetypeProjection && view.rivalArchetypeProjection.length > 0 && (
                   <p>
-                    <span className="font-semibold text-white/85">Lectura rival abierta:</span>{' '}
+                    <span className="font-semibold text-white/85">{t('modals.decision.openRivalRead')}</span>{' '}
                     {view.rivalArchetypeProjection[0]}
                   </p>
                 )}
                 {view.exposedAllies && view.exposedAllies.length > 0 && (
                   <p className="text-amber-200/90">
-                    <span className="font-semibold text-amber-300">Exposición propia:</span>{' '}
+                    <span className="font-semibold text-amber-300">{t('modals.decision.ownExposure')}</span>{' '}
                     {view.exposedAllies[0]}
                   </p>
                 )}
@@ -633,7 +636,7 @@ export default function DecisionCenter({
                 className="text-[10.5px] font-mono text-cyan-200/90 bg-cyan-500/5 border border-cyan-400/20 rounded px-2.5 py-1.5 space-y-0.5 tabular-nums"
                 data-testid="decision-rival-ambiguity"
               >
-                <p className="font-semibold text-cyan-300">Picks rivales flex sin confirmar (?):</p>
+                <p className="font-semibold text-cyan-300">{t('modals.decision.unconfirmedFlex')}</p>
                 {report.consequences.rivalBranches.map((br) => (
                   <p key={br.championName} className="text-lo-silver leading-snug">
                     • <span className="text-white">{br.championName}</span>:{' '}
@@ -646,7 +649,7 @@ export default function DecisionCenter({
 
           {/* NIVEL 2 — Detalle estratégico */}
           <details className="border-t border-white/10 pt-2" data-testid="decision-strategic-detail">
-            <summary className="cursor-pointer text-[11px] font-semibold text-lo-silver hover:text-white">Detalle estratégico</summary>
+            <summary className="cursor-pointer text-[11px] font-semibold text-lo-silver hover:text-white">{t('modals.decision.strategicDetail')}</summary>
             <div className="mt-2 grid md:grid-cols-2 gap-x-4 gap-y-2 text-[11px] text-white/85 leading-snug">
               {view.detail.map((d, i) => (
                 <div key={i} className="space-y-0.5">
@@ -659,7 +662,7 @@ export default function DecisionCenter({
 
           {/* NIVEL 3 — Evidencia técnica */}
           <details className="border-t border-white/10 pt-2" data-testid="decision-technical-evidence">
-            <summary className="cursor-pointer text-[11px] font-semibold text-lo-silver hover:text-white">Evidencia técnica</summary>
+            <summary className="cursor-pointer text-[11px] font-semibold text-lo-silver hover:text-white">{t('modals.decision.technicalEvidence')}</summary>
             <div className="mt-2 space-y-2 text-[10.5px] text-lo-silver leading-snug">
               {view.evidence.map((d, i) => (
                 <div key={i} className="space-y-0.5">
@@ -673,7 +676,7 @@ export default function DecisionCenter({
           {/* Comparador directo */}
           <details className="border-t border-white/10 pt-2" open={compareIds.length > 0}>
             <summary className="cursor-pointer text-[11px] font-semibold text-lo-silver hover:text-white flex items-center gap-1.5">
-              <GitCompare className="w-3.5 h-3.5 inline" /> Comparar candidatos desde este mismo estado
+              <GitCompare className="w-3.5 h-3.5 inline" /> {t('modals.decision.compareCandidates')}
             </summary>
             <div className="mt-2 space-y-2">
               <div className="relative">
@@ -681,7 +684,7 @@ export default function DecisionCenter({
                 <input
                   value={compareQuery}
                   onChange={e => setCompareQuery(e.target.value)}
-                  placeholder="Agregar campeón a la comparación…"
+                  placeholder={t('modals.decision.addChampionPlaceholder')}
                   className="w-full bg-lo-deep/60 border border-lo-gray/50 rounded-lg py-1.5 pl-8 pr-3 text-[11px] focus:outline-none font-mono"
                 />
                 {matches.length > 0 && (
@@ -695,7 +698,7 @@ export default function DecisionCenter({
                 )}
               </div>
               {compareIds.length > 0 && (
-                <p className="text-[10px] font-mono text-lo-silver">Seleccionados: {compareIds.map(id => champOf(id)?.name || id).join(' · ')} (mínimo 2)</p>
+                <p className="text-[10px] font-mono text-lo-silver">{t('modals.decision.selected', { list: compareIds.map(id => champOf(id)?.name || id).join(' · ') })}</p>
               )}
               {comparison && comparison.compared.length > 0 && (
                 <div className="space-y-1 text-[11px] tabular-nums">

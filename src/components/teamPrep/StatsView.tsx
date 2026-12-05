@@ -17,6 +17,7 @@ import {
   buildScoutingComparison,
 } from '../../teamPrep/statsAggregator';
 import { TeamPrepWorkspaceState } from '../../teamPrep/types';
+import { useTranslation } from '../../i18n';
 
 interface StatsViewProps {
   workspace: TeamPrepWorkspaceState;
@@ -26,6 +27,7 @@ interface StatsViewProps {
 type StatsTab = 'POOLS' | 'SCOUTING' | 'MATCHES';
 
 export default function StatsView({ workspace, champions }: StatsViewProps) {
+  const { t: tr } = useTranslation();
   const [tab, setTab] = useState<StatsTab>('POOLS');
 
   const ownTeam = workspace.teams.find((t) => t.id === workspace.activeOwnTeamId) || null;
@@ -53,9 +55,9 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
         <div className="flex items-center gap-1.5">
           {(
             [
-              { id: 'POOLS', label: 'Pools' },
-              { id: 'SCOUTING', label: 'Scouting' },
-              { id: 'MATCHES', label: 'Matches' },
+              { id: 'POOLS', label: tr('teamPrep.stats.tabPools') },
+              { id: 'SCOUTING', label: tr('teamPrep.stats.tabScouting') },
+              { id: 'MATCHES', label: tr('teamPrep.stats.tabMatches') },
             ] as { id: StatsTab; label: string }[]
           ).map((t) => (
             <button
@@ -73,7 +75,7 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
           ))}
         </div>
         <span className="text-[11px] font-mono text-lo-silver">
-          Cifras reales locales (sin estimaciones ni estadísticas pro mezcladas)
+          {tr('teamPrep.stats.realLocalFigures')}
         </span>
       </div>
 
@@ -81,24 +83,24 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
       {tab === 'POOLS' && (
         <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
           <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
-            Cobertura y desempeño de Pools — {ownTeam?.name || 'Sin equipo activo'}
+            {tr('teamPrep.stats.poolsHeading', { team: ownTeam?.name || tr('teamPrep.stats.noActiveTeam') })}
           </h3>
           {poolStats.length === 0 ? (
             <div className="py-10 text-center text-xs text-lo-silver">
-              Cargá campeones en Champion Pools para analizar amplitud, flex y uso en partidas registradas.
+              {tr('teamPrep.stats.poolsEmpty')}
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse tabular-nums">
                 <thead>
                   <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
-                    <th className="py-2 pr-3">Campeón</th>
-                    <th className="py-2 px-2">Tier</th>
-                    <th className="py-2 px-2">Roles</th>
-                    <th className="py-2 px-2">Flex</th>
-                    <th className="py-2 px-2">Local (Scrim/Manual)</th>
-                    <th className="py-2 px-2">Win Rate Local</th>
-                    <th className="py-2 pl-2">Riot API (Reciente)</th>
+                    <th className="py-2 pr-3">{tr('teamPrep.stats.colChampion')}</th>
+                    <th className="py-2 px-2">{tr('teamPrep.stats.colTier')}</th>
+                    <th className="py-2 px-2">{tr('teamPrep.stats.colRoles')}</th>
+                    <th className="py-2 px-2">{tr('teamPrep.stats.colFlex')}</th>
+                    <th className="py-2 px-2">{tr('teamPrep.stats.colLocal')}</th>
+                    <th className="py-2 px-2">{tr('teamPrep.stats.colLocalWr')}</th>
+                    <th className="py-2 pl-2">{tr('teamPrep.stats.colRiotApi')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -116,17 +118,17 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
                       </td>
                       <td className="py-2 px-2 font-mono text-lo-gold">{row.highestTier}</td>
                       <td className="py-2 px-2 font-mono text-lo-silver">{row.roles.join('/')}</td>
-                      <td className="py-2 px-2 font-mono">{row.isFlexInTeam ? 'Sí' : 'No'}</td>
+                      <td className="py-2 px-2 font-mono">{row.isFlexInTeam ? tr('teamPrep.stats.yes') : tr('teamPrep.stats.no')}</td>
                       <td className="py-2 px-2 font-mono">{row.loggedGames}</td>
                       <td className="py-2 px-2 font-mono">
-                        {row.winRatePct !== null ? `${row.winRatePct}%` : 'N/D'}
+                        {row.winRatePct !== null ? `${row.winRatePct}%` : tr('teamPrep.stats.na')}
                       </td>
                       <td className="py-2 pl-2 font-mono text-lo-silver">
                         {row.riotGamesTotal !== null
                           ? row.riotGamesTotal > 0
-                            ? `${row.riotGamesTotal}J`
-                            : '0J (solo maestría)'
-                          : 'Sin sync'}
+                            ? tr('teamPrep.stats.riotGames', { n: row.riotGamesTotal })
+                            : tr('teamPrep.stats.riotMasteryOnly')
+                          : tr('teamPrep.stats.noSync')}
                       </td>
                     </tr>
                   ))}
@@ -141,19 +143,18 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
       {tab === 'SCOUTING' && (
         <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
           <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
-            Comparativa de preparación por carril: {ownTeam?.name || 'Propio'} vs{' '}
-            {rivalTeam?.name || 'Rival'}
+            {tr('teamPrep.stats.scoutingHeading', { own: ownTeam?.name || tr('teamPrep.stats.ownFallback'), rival: rivalTeam?.name || tr('teamPrep.stats.rivalFallback') })}
           </h3>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse tabular-nums">
               <thead>
                 <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
-                  <th className="py-2 pr-3">Rol</th>
-                  <th className="py-2 px-2">Propio</th>
-                  <th className="py-2 px-2">Pool propio</th>
-                  <th className="py-2 px-2">Rival</th>
-                  <th className="py-2 px-2">Scouting rival</th>
-                  <th className="py-2 pl-2">Solapamiento</th>
+                  <th className="py-2 pr-3">{tr('teamPrep.stats.colRole')}</th>
+                  <th className="py-2 px-2">{tr('teamPrep.stats.colOwn')}</th>
+                  <th className="py-2 px-2">{tr('teamPrep.stats.colOwnPool')}</th>
+                  <th className="py-2 px-2">{tr('teamPrep.stats.colRival')}</th>
+                  <th className="py-2 px-2">{tr('teamPrep.stats.colRivalScouting')}</th>
+                  <th className="py-2 pl-2">{tr('teamPrep.stats.colOverlap')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -167,7 +168,7 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
                     <td className="py-2.5 pl-2 text-lo-beige">
                       {row.contestedChampions.length > 0
                         ? row.contestedChampions.map(champNameOf).join(', ')
-                        : 'Ninguno'}
+                        : tr('teamPrep.stats.none')}
                     </td>
                   </tr>
                 ))}
@@ -182,41 +183,41 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
         <div className="space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
             <div className="p-3.5 rounded-lg border border-lo-border bg-[#060f19]">
-              <div className="text-[10px] font-mono uppercase text-lo-silver">Partidas disputadas</div>
+              <div className="text-[10px] font-mono uppercase text-lo-silver">{tr('teamPrep.stats.playedMatches')}</div>
               <div className="text-xl font-bold font-mono text-lo-beige mt-1">
                 {matchSummary.playedMatchesCount}
               </div>
               <div className="text-[11px] text-lo-silver font-mono mt-0.5">
-                {matchSummary.scrimCount} scrim · {matchSummary.officialCount} oficial
+                {tr('teamPrep.stats.scrimOfficial', { scrims: matchSummary.scrimCount, official: matchSummary.officialCount })}
               </div>
             </div>
             <div className="p-3.5 rounded-lg border border-lo-border bg-[#060f19]">
-              <div className="text-[10px] font-mono uppercase text-lo-silver">Balance decidido</div>
+              <div className="text-[10px] font-mono uppercase text-lo-silver">{tr('teamPrep.stats.decidedBalance')}</div>
               <div className="text-xl font-bold font-mono text-lo-gold mt-1">
                 {matchSummary.wins}W - {matchSummary.losses}L
               </div>
               <div className="text-[11px] text-lo-silver font-mono mt-0.5">
                 {matchSummary.winRatePct !== null
-                  ? `${matchSummary.winRatePct}% WR (${matchSummary.verifiedMatchesCount} verif.)`
-                  : 'Sin resultados cargados'}
+                  ? tr('teamPrep.stats.wrVerified', { pct: matchSummary.winRatePct, n: matchSummary.verifiedMatchesCount })
+                  : tr('teamPrep.stats.noResults')}
               </div>
             </div>
             <div className="p-3.5 rounded-lg border border-lo-border bg-[#060f19]">
-              <div className="text-[10px] font-mono uppercase text-lo-silver">Drafts guardados (excluidos)</div>
+              <div className="text-[10px] font-mono uppercase text-lo-silver">{tr('teamPrep.stats.savedDrafts')}</div>
               <div className="text-xl font-bold font-mono text-cyan-300 mt-1">
                 {matchSummary.savedDraftsCount}
               </div>
               <div className="text-[11px] text-lo-silver font-mono mt-0.5">
-                No cuentan como partidas
+                {tr('teamPrep.stats.notCountedAsMatches')}
               </div>
             </div>
             <div className="p-3.5 rounded-lg border border-lo-border bg-[#060f19]">
-              <div className="text-[10px] font-mono uppercase text-lo-silver">ROFL sin parsear (excluidos)</div>
+              <div className="text-[10px] font-mono uppercase text-lo-silver">{tr('teamPrep.stats.roflUnparsed')}</div>
               <div className="text-xl font-bold font-mono text-amber-300 mt-1">
                 {matchSummary.roflUnparsedCount}
               </div>
               <div className="text-[11px] text-lo-silver font-mono mt-0.5">
-                Parser binario pendiente
+                {tr('teamPrep.stats.binaryParserPending')}
               </div>
             </div>
           </div>
@@ -224,22 +225,22 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
           <div className="p-4 rounded-lg border border-lo-border bg-[#060f19]">
             <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold mb-3 flex items-center gap-1.5">
               <BarChart3 className="w-3.5 h-3.5" />
-              Presencia por campeón en Match History
+              {tr('teamPrep.stats.presenceHeading')}
             </h3>
             {matchSummary.byChampion.length === 0 ? (
               <p className="text-xs text-lo-silver py-6 text-center">
-                No hay campeones en el historial todavía.
+                {tr('teamPrep.stats.noChampsInHistory')}
               </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse tabular-nums">
                   <thead>
                     <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
-                      <th className="py-2 pr-3">Campeón</th>
-                      <th className="py-2 px-2">Picks</th>
-                      <th className="py-2 px-2">Bans</th>
-                      <th className="py-2 px-2">W / L</th>
-                      <th className="py-2 pl-2">Win Rate</th>
+                      <th className="py-2 pr-3">{tr('teamPrep.stats.colChampion')}</th>
+                      <th className="py-2 px-2">{tr('teamPrep.stats.colPicks')}</th>
+                      <th className="py-2 px-2">{tr('teamPrep.stats.colBans')}</th>
+                      <th className="py-2 px-2">{tr('teamPrep.stats.colWL')}</th>
+                      <th className="py-2 pl-2">{tr('teamPrep.stats.colWinRate')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -254,7 +255,7 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
                           {row.wins}/{row.losses}
                         </td>
                         <td className="py-2 pl-2 font-mono text-lo-gold">
-                          {row.winRatePct !== null ? `${row.winRatePct}%` : 'N/D'}
+                          {row.winRatePct !== null ? `${row.winRatePct}%` : tr('teamPrep.stats.na')}
                         </td>
                       </tr>
                     ))}

@@ -12,6 +12,7 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, ClipboardList, Lock, Save, Unlink, Users } from 'lucide-react';
 import { SandboxTeamPrepContext } from '../../teamPrep/sandboxBridge';
 import { Role } from '../../types';
+import { useTranslation } from '../../i18n';
 
 interface SandboxPrepStripProps {
   context: SandboxTeamPrepContext;
@@ -32,6 +33,7 @@ export default function SandboxPrepStrip({
   onDetachSeries,
   justSavedMessage,
 }: SandboxPrepStripProps) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
   const hasContext = Boolean(context.activeSeries || context.rivalTeam || context.ownTeam);
@@ -53,11 +55,11 @@ export default function SandboxPrepStrip({
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <Users className="w-3.5 h-3.5 text-lo-gold shrink-0" />
           <span className="font-semibold text-lo-beige truncate">
-            {context.ownTeam?.name || 'Equipo Propio'}
+            {context.ownTeam?.name || t('teamPrep.sandbox.ownTeamFallback')}
           </span>
           {context.rivalTeam && (
             <>
-              <span className="text-lo-silver/60">vs</span>
+              <span className="text-lo-silver/60">{t('teamPrep.sandbox.vs')}</span>
               <span className="font-semibold text-lo-red truncate">
                 {context.rivalTeam.name}
               </span>
@@ -65,14 +67,14 @@ export default function SandboxPrepStrip({
           )}
           {context.activeSeries && context.activeGame && (
             <span className="font-mono text-[11px] text-lo-silver tabular-nums">
-              · {context.activeSeries.title} · Juego {context.activeGame.gameNumber}/{context.activeSeries.bestOf}
-              {context.activeSeries.mode === 'FEARLESS' ? ' (Fearless)' : ''}
+              · {context.activeSeries.title} · {t('teamPrep.sandbox.gameOf', { n: context.activeGame.gameNumber, total: context.activeSeries.bestOf })}
+              {context.activeSeries.mode === 'FEARLESS' ? t('teamPrep.sandbox.fearlessSuffix') : ''}
             </span>
           )}
           {context.fearlessLocked.length > 0 && (
             <span className="inline-flex items-center gap-1 font-mono text-[11px] text-amber-300 tabular-nums">
               <Lock className="w-3 h-3" />
-              {context.fearlessLocked.length} bloqueados por Fearless
+              {t('teamPrep.sandbox.fearlessLockedCount', { n: context.fearlessLocked.length })}
             </span>
           )}
           {(context.ownSqueezedRoles.length > 0 || context.rivalSqueezedRoles.length > 0) && (
@@ -80,7 +82,7 @@ export default function SandboxPrepStrip({
               className="inline-flex items-center gap-1 font-mono text-[11px] text-rose-300 tabular-nums"
               data-testid="fearless-squeeze-badge"
             >
-              · {context.ownSqueezedRoles.length + context.rivalSqueezedRoles.length} rol(es) al límite en pool
+              · {t('teamPrep.sandbox.squeezedRoles', { n: context.ownSqueezedRoles.length + context.rivalSqueezedRoles.length })}
             </span>
           )}
         </div>
@@ -95,21 +97,21 @@ export default function SandboxPrepStrip({
             type="button"
             onClick={onSaveDraftToHistory}
             className="px-2.5 py-1 rounded border border-white/10 text-[11px] text-lo-beige hover:border-lo-gold/50 hover:text-lo-gold transition-colors flex items-center gap-1 cursor-pointer"
-            title="Guardar el estado actual del draft en Historial de Partidas"
+            title={t('teamPrep.sandbox.saveToHistoryTitle')}
           >
             <Save className="w-3 h-3" />
-            Guardar en Historial
+            {t('teamPrep.sandbox.saveToHistory')}
           </button>
           {context.activeSeries && onDetachSeries && (
             <button
               type="button"
               onClick={onDetachSeries}
               className="px-2.5 py-1 rounded border border-white/10 text-[11px] text-amber-300/90 hover:border-amber-400/50 hover:text-amber-200 transition-colors flex items-center gap-1 cursor-pointer"
-              title="Desvincular serie activa y limpiar bloqueos Fearless del Sandbox"
+              title={t('teamPrep.sandbox.detachTitle')}
               data-testid="detach-series-btn"
             >
               <Unlink className="w-3 h-3" />
-              Desvincular serie
+              {t('teamPrep.sandbox.detach')}
             </button>
           )}
           <button
@@ -118,13 +120,13 @@ export default function SandboxPrepStrip({
             className="px-2.5 py-1 rounded border border-white/10 text-[11px] text-lo-silver hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
           >
             <ClipboardList className="w-3 h-3" />
-            Preparación de Draft
+            {t('teamPrep.sandbox.draftPrep')}
           </button>
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
             className="p-1 rounded border border-white/10 text-lo-silver hover:text-white cursor-pointer"
-            aria-label={expanded ? 'Ocultar detalle de Team Prep' : 'Ver detalle de Team Prep'}
+            aria-label={expanded ? t('teamPrep.sandbox.hideDetail') : t('teamPrep.sandbox.showDetail')}
           >
             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
@@ -134,13 +136,13 @@ export default function SandboxPrepStrip({
       {expanded && (
         <div className="px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5 text-[11px]">
           <div className="text-[10px] font-mono text-lo-silver/80">
-            Capa de datos: {context.evidenceBoundaryNote}
+            {t('teamPrep.sandbox.dataLayer', { note: context.evidenceBoundaryNote })}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="p-2.5 rounded border border-white/10 bg-black/25">
               <div className="font-semibold text-lo-blue mb-1">
-                Pool propio {activeSlotRole ? `(${activeSlotRole})` : ''}
+                {t('teamPrep.sandbox.ownPool')} {activeSlotRole ? `(${activeSlotRole})` : ''}
               </div>
               {activeOwnAdvisory ? (
                 activeOwnAdvisory.entries.length > 0 ? (
@@ -154,18 +156,18 @@ export default function SandboxPrepStrip({
                     </div>
                     {activeOwnAdvisory.uncertaintyReason && (
                       <div className="text-amber-300/85 text-[10px]">
-                        Incertidumbre: {activeOwnAdvisory.uncertaintyReason}
+                        {t('teamPrep.sandbox.uncertainty', { reason: activeOwnAdvisory.uncertaintyReason })}
                       </div>
                     )}
                   </div>
                 ) : (
                   <div className="text-lo-silver">
-                    {activeOwnAdvisory.uncertaintyReason || 'Sin campeones cargados en el pool.'}
+                    {activeOwnAdvisory.uncertaintyReason || t('teamPrep.sandbox.noChampsInPool')}
                   </div>
                 )
               ) : (
                 <div className="text-lo-silver">
-                  Seleccioná un rol en el tablero o abrí{' '}
+                  {t('teamPrep.sandbox.selectRolePrefix')}{' '}
                   <button type="button" onClick={onOpenPools} className="text-lo-gold underline cursor-pointer">
                     Champion Pools
                   </button>
@@ -176,7 +178,7 @@ export default function SandboxPrepStrip({
 
             <div className="p-2.5 rounded border border-white/10 bg-black/25">
               <div className="font-semibold text-lo-red mb-1">
-                Scouting rival {activeSlotRole ? `(${activeSlotRole})` : ''}
+                {t('teamPrep.sandbox.rivalScouting')} {activeSlotRole ? `(${activeSlotRole})` : ''}
               </div>
               {activeRivalAdvisory ? (
                 activeRivalAdvisory.entries.length > 0 ? (
@@ -190,18 +192,18 @@ export default function SandboxPrepStrip({
                     </div>
                     {activeRivalAdvisory.uncertaintyReason && (
                       <div className="text-amber-300/85 text-[10px]">
-                        Incertidumbre: {activeRivalAdvisory.uncertaintyReason}
+                        {t('teamPrep.sandbox.uncertainty', { reason: activeRivalAdvisory.uncertaintyReason })}
                       </div>
                     )}
                   </div>
                 ) : (
                   <div className="text-lo-silver">
-                    {activeRivalAdvisory.uncertaintyReason || 'Sin scouting registrado para este rol.'}
+                    {activeRivalAdvisory.uncertaintyReason || t('teamPrep.sandbox.noScoutingForRole')}
                   </div>
                 )
               ) : (
                 <div className="text-lo-silver">
-                  Sin equipo rival o rol seleccionado.
+                  {t('teamPrep.sandbox.noRivalOrRole')}
                 </div>
               )}
             </div>
@@ -210,7 +212,7 @@ export default function SandboxPrepStrip({
           {context.fearlessLocked.length > 0 && (
             <div className="p-2 rounded border border-amber-500/25 bg-amber-500/5 text-amber-200 space-y-1">
               <div>
-                <span className="font-semibold">Bloqueo Fearless activo (juegos previos): </span>
+                <span className="font-semibold">{t('teamPrep.sandbox.fearlessLockActive')}</span>
                 <span className="font-mono">
                   {context.fearlessLocked
                     .map((f) => `${f.championId} (J${f.usedInGame})`)
@@ -219,13 +221,13 @@ export default function SandboxPrepStrip({
               </div>
               {context.ownSqueezedRoles.map((sq) => (
                 <div key={`own-sq-${sq.role}`} className="text-[10.5px] text-amber-100">
-                  <span className="font-semibold text-lo-blue">Alerta pool propio ({sq.role}): </span>
+                  <span className="font-semibold text-lo-blue">{t('teamPrep.sandbox.ownPoolAlert', { role: sq.role })}</span>
                   {sq.note}
                 </div>
               ))}
               {context.rivalSqueezedRoles.map((sq) => (
                 <div key={`riv-sq-${sq.role}`} className="text-[10.5px] text-rose-200">
-                  <span className="font-semibold text-lo-red">Choke rival disponible ({sq.role}): </span>
+                  <span className="font-semibold text-lo-red">{t('teamPrep.sandbox.rivalChoke', { role: sq.role })}</span>
                   {sq.note}
                 </div>
               ))}
@@ -238,22 +240,22 @@ export default function SandboxPrepStrip({
               context.activeGame.keyMatchupNotes.trim().length > 0) && (
               <div className="p-2.5 rounded border border-white/10 bg-black/25 space-y-1 text-[10.5px]">
                 <div className="font-semibold text-lo-gold">
-                  Plan táctico — Juego {context.activeGame.gameNumber}
+                  {t('teamPrep.sandbox.tacticalPlan', { n: context.activeGame.gameNumber })}
                 </div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-lo-silver">
                   {context.activeGame.plannedBansBlue.length > 0 && (
                     <span>
-                      <b className="text-lo-blue">Bans Azul:</b> {context.activeGame.plannedBansBlue.join(', ')}
+                      <b className="text-lo-blue">{t('teamPrep.sandbox.bansBlue')}</b> {context.activeGame.plannedBansBlue.join(', ')}
                     </span>
                   )}
                   {context.activeGame.plannedBansRed.length > 0 && (
                     <span>
-                      <b className="text-lo-red">Bans Rojo:</b> {context.activeGame.plannedBansRed.join(', ')}
+                      <b className="text-lo-red">{t('teamPrep.sandbox.bansRed')}</b> {context.activeGame.plannedBansRed.join(', ')}
                     </span>
                   )}
                   {context.activeGame.targetEnemyChampions.length > 0 && (
                     <span>
-                      <b className="text-amber-300">Foco rival:</b> {context.activeGame.targetEnemyChampions.join(', ')}
+                      <b className="text-amber-300">{t('teamPrep.sandbox.enemyFocus')}</b> {context.activeGame.targetEnemyChampions.join(', ')}
                     </span>
                   )}
                 </div>

@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { useTranslation, translate, readStoredLocale } from '../i18n';
 import { reportClientError } from '../services/clientErrorReporter';
 
 export interface SectionErrorBoundaryProps {
@@ -38,6 +39,44 @@ const TypedComponentBase = React.Component as unknown as TypedReactComponentClas
   SectionErrorBoundaryState
 >;
 
+const SectionErrorFallback: React.FC<{
+  sectionName: string;
+  errorMessage: string;
+  compact?: boolean;
+  fallbackTestId?: string;
+  onRetry: () => void;
+}> = ({ sectionName, errorMessage, compact, fallbackTestId, onRetry }) => {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="alert"
+      data-testid={fallbackTestId || 'section-error-boundary'}
+      className={`flex flex-col items-center justify-center text-center rounded-2xl border border-lo-red/40 bg-lo-deep/95 text-lo-beige shadow-xl ${
+        compact ? 'p-4 my-2' : 'flex-1 m-4 lg:m-8 p-6 lg:p-10'
+      }`}
+    >
+      <div className="w-11 h-11 rounded-full bg-lo-red/15 border border-lo-red/40 flex items-center justify-center mb-3 text-lo-red">
+        <AlertTriangle className="w-5 h-5" />
+      </div>
+      <h3 className="text-sm font-bold uppercase tracking-wider text-lo-gold mb-1">
+        {t('modals.errorBoundary.title', { section: sectionName })}
+      </h3>
+      <p className="text-xs text-lo-silver max-w-md mb-4 leading-relaxed">
+        {errorMessage || t('modals.errorBoundary.fallbackMessage')}
+      </p>
+      <button
+        type="button"
+        onClick={onRetry}
+        data-testid="section-error-retry"
+        className="px-4 py-2 rounded-xl bg-lo-gold text-lo-deep text-xs font-bold uppercase tracking-wider hover:bg-white transition-colors flex items-center gap-1.5 cursor-pointer"
+      >
+        <RotateCcw className="w-3.5 h-3.5" />
+        {t('common.retry')}
+      </button>
+    </div>
+  );
+};
+
 export class SectionErrorBoundary extends TypedComponentBase {
   state: SectionErrorBoundaryState = {
     hasError: false,
@@ -49,7 +88,7 @@ export class SectionErrorBoundary extends TypedComponentBase {
     const msg =
       error instanceof Error && error.message
         ? error.message
-        : 'Error inesperado al renderizar esta sección.';
+        : translate(readStoredLocale(), 'modals.errorBoundary.unexpected');
     return {
       hasError: true,
       errorMessage: msg,
@@ -83,32 +122,13 @@ export class SectionErrorBoundary extends TypedComponentBase {
   render(): React.ReactNode {
     if (this.state.hasError) {
       return (
-        <div
-          role="alert"
-          data-testid={this.props.fallbackTestId || 'section-error-boundary'}
-          className={`flex flex-col items-center justify-center text-center rounded-2xl border border-lo-red/40 bg-lo-deep/95 text-lo-beige shadow-xl ${
-            this.props.compact ? 'p-4 my-2' : 'flex-1 m-4 lg:m-8 p-6 lg:p-10'
-          }`}
-        >
-          <div className="w-11 h-11 rounded-full bg-lo-red/15 border border-lo-red/40 flex items-center justify-center mb-3 text-lo-red">
-            <AlertTriangle className="w-5 h-5" />
-          </div>
-          <h3 className="text-sm font-bold uppercase tracking-wider text-lo-gold mb-1">
-            Error en {this.props.sectionName}
-          </h3>
-          <p className="text-xs text-lo-silver max-w-md mb-4 leading-relaxed">
-            {this.state.errorMessage || 'No se pudo mostrar esta sección correctamente.'}
-          </p>
-          <button
-            type="button"
-            onClick={this.handleRetry}
-            data-testid="section-error-retry"
-            className="px-4 py-2 rounded-xl bg-lo-gold text-lo-deep text-xs font-bold uppercase tracking-wider hover:bg-white transition-colors flex items-center gap-1.5 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reintentar
-          </button>
-        </div>
+        <SectionErrorFallback
+          sectionName={this.props.sectionName}
+          errorMessage={this.state.errorMessage}
+          compact={this.props.compact}
+          fallbackTestId={this.props.fallbackTestId}
+          onRetry={this.handleRetry}
+        />
       );
     }
 

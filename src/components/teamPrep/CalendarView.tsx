@@ -9,6 +9,7 @@
 import React, { useState } from 'react';
 import { Calendar as CalendarIcon, Plus, Trash2 } from 'lucide-react';
 import { createId } from '../../teamPrep/storage';
+import { useTranslation } from '../../i18n';
 import {
   CalendarEvent,
   CalendarEventType,
@@ -26,6 +27,7 @@ export default function CalendarView({
   onUpdateWorkspace,
   onOpenSeriesPrep,
 }: CalendarViewProps) {
+  const { t: tr } = useTranslation();
   const [title, setTitle] = useState('');
   const [type, setType] = useState<CalendarEventType>('Scrim');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -40,7 +42,7 @@ export default function CalendarView({
     const opp = workspace.teams.find((t) => t.id === opponentTeamId);
     const ev: CalendarEvent = {
       id: createId('cal'),
-      title: title.trim() || `${type} vs ${opp?.name || 'Rival'}`,
+      title: title.trim() || tr('teamPrep.calendar.defaultTitle', { type, rival: opp?.name || tr('teamPrep.calendar.rivalFallback') }),
       type,
       date,
       time: time || undefined,
@@ -64,11 +66,11 @@ export default function CalendarView({
       >
         <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
           <Plus className="w-3.5 h-3.5" />
-          Agendar sesión o partido
+          {tr('teamPrep.calendar.scheduleHeading')}
         </h3>
         <input
           type="text"
-          placeholder="Título (ej. Bloque Bo3 Scrim)"
+          placeholder={tr('teamPrep.calendar.titlePlaceholder')}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -101,7 +103,7 @@ export default function CalendarView({
           onChange={(e) => setOpponentTeamId(e.target.value)}
           className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
         >
-          <option value="">Rival opcional...</option>
+          <option value="">{tr('teamPrep.calendar.optionalRival')}</option>
           {workspace.teams
             .filter((t) => t.sideType === 'RIVAL')
             .map((t) => (
@@ -115,7 +117,7 @@ export default function CalendarView({
           onChange={(e) => setSeriesPrepId(e.target.value)}
           className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
         >
-          <option value="">Vincular serie de Preparación de Draft (opcional)...</option>
+          <option value="">{tr('teamPrep.calendar.linkSeries')}</option>
           {workspace.series.map((s) => (
             <option key={s.id} value={s.id}>
               {s.title}
@@ -124,7 +126,7 @@ export default function CalendarView({
         </select>
         <textarea
           rows={2}
-          placeholder="Objetivos de práctica o notas"
+          placeholder={tr('teamPrep.calendar.notesPlaceholder')}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -133,7 +135,7 @@ export default function CalendarView({
           type="submit"
           className="w-full py-2 rounded bg-lo-gold text-lo-deep font-bold uppercase tracking-wider text-[11px] hover:bg-white transition-colors cursor-pointer"
         >
-          Guardar en agenda
+          {tr('teamPrep.calendar.save')}
         </button>
       </form>
 
@@ -141,16 +143,16 @@ export default function CalendarView({
         <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
             <CalendarIcon className="w-3.5 h-3.5" />
-            Agenda competitiva
+            {tr('teamPrep.calendar.agenda')}
           </h3>
           <span className="text-[11px] font-mono text-lo-silver tabular-nums">
-            {workspace.calendar.length} eventos
+            {tr('teamPrep.calendar.eventsCount', { n: workspace.calendar.length })}
           </span>
         </div>
 
         {workspace.calendar.length === 0 ? (
           <div className="py-10 text-center text-xs text-lo-silver">
-            Sin scrims, prácticas ni partidos oficiales programados todavía.
+            {tr('teamPrep.calendar.empty')}
           </div>
         ) : (
           <div className="space-y-2">
@@ -172,7 +174,7 @@ export default function CalendarView({
                       <span className="font-semibold text-lo-beige">{ev.title}</span>
                     </div>
                     <div className="text-[11px] text-lo-silver">
-                      {opp ? `Rival: [${opp.tag}] ${opp.name}` : 'Sesión interna'}
+                      {opp ? tr('teamPrep.calendar.rivalLine', { tag: opp.tag, name: opp.name }) : tr('teamPrep.calendar.internal')}
                       {ev.notes ? ` · ${ev.notes}` : ''}
                     </div>
                   </div>
@@ -183,7 +185,7 @@ export default function CalendarView({
                         onClick={() => onOpenSeriesPrep(ev.seriesPrepId!)}
                         className="px-2.5 py-1 rounded border border-lo-gold/35 text-[11px] text-lo-gold hover:bg-lo-gold/10 cursor-pointer"
                       >
-                        Abrir Draft Prep
+                        {tr('teamPrep.calendar.openDraftPrep')}
                       </button>
                     )}
                     <button
@@ -195,7 +197,7 @@ export default function CalendarView({
                         }))
                       }
                       className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
-                      aria-label={`Eliminar evento ${ev.title}`}
+                      aria-label={tr('teamPrep.calendar.deleteEvent', { title: ev.title })}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

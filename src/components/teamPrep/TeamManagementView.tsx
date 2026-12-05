@@ -27,6 +27,7 @@ import {
   TeamRole,
 } from '../../teamPrep/types';
 import { regionLabel } from '../../teamPrep/riotRegions';
+import { useTranslation } from '../../i18n';
 
 interface TeamManagementViewProps {
   workspace: TeamPrepWorkspaceState;
@@ -39,6 +40,7 @@ export default function TeamManagementView({
   capabilities,
   onUpdateWorkspace,
 }: TeamManagementViewProps) {
+  const { t: tr } = useTranslation();
   const [selectedTeamId, setSelectedTeamId] = useState<string>(
     workspace.activeOwnTeamId || workspace.teams[0]?.id || ''
   );
@@ -167,14 +169,16 @@ export default function TeamManagementView({
         <div className="space-y-0.5">
           <div className="font-semibold text-lo-beige">
             {capabilities.databaseConfigured
-              ? `Persistencia en servidor disponible (${capabilities.databaseMode === 'POSTGRESQL' ? 'PostgreSQL' : 'SQLite local'})`
-              : 'Persistencia local del navegador (falta DATABASE_URL para sincronización multi-dispositivo)'}
+              ? tr('teamPrep.team.persistServer', { mode: capabilities.databaseMode === 'POSTGRESQL' ? tr('teamPrep.team.modePostgres') : tr('teamPrep.team.modeSqlite') })
+              : tr('teamPrep.team.persistLocal')}
           </div>
           <p className="text-lo-silver text-[11px] leading-relaxed">
-            Cuentas usuario/email: {capabilities.databaseConfigured ? 'habilitadas' : 'pendientes de BD'} · Google OAuth:{' '}
-            {capabilities.googleOAuthConfigured ? 'configurado' : 'requiere GOOGLE_CLIENT_ID / SECRET'} · Riot RSO:{' '}
-            {capabilities.riotRsoConfigured ? 'configurado' : 'pendiente de credenciales RSO'} · Envío remoto de emails:{' '}
-            {capabilities.emailDeliveryConfigured ? 'activo (Resend)' : 'sin configurar'}.
+            {tr('teamPrep.team.infraStatus', {
+              accounts: capabilities.databaseConfigured ? tr('teamPrep.team.accountsEnabled') : tr('teamPrep.team.accountsPending'),
+              google: capabilities.googleOAuthConfigured ? tr('teamPrep.team.googleConfigured') : tr('teamPrep.team.googleRequires'),
+              rso: capabilities.riotRsoConfigured ? tr('teamPrep.team.rsoConfigured') : tr('teamPrep.team.rsoPending'),
+              email: capabilities.emailDeliveryConfigured ? tr('teamPrep.team.emailActive') : tr('teamPrep.team.emailUnconfigured'),
+            })}
           </p>
         </div>
       </div>
@@ -184,7 +188,7 @@ export default function TeamManagementView({
         <div className="lg:col-span-4 space-y-4">
           <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
-              Equipos registrados ({workspace.teams.length})
+              {tr('teamPrep.team.registeredTeams', { n: workspace.teams.length })}
             </h3>
             <div className="space-y-1.5">
               {workspace.teams.map((team) => {
@@ -211,13 +215,13 @@ export default function TeamManagementView({
                           team.sideType === 'OWN' ? 'text-lo-blue' : 'text-lo-red'
                         }`}
                       >
-                        {team.sideType === 'OWN' ? 'PROPIO' : 'RIVAL'}
+                        {team.sideType === 'OWN' ? tr('teamPrep.team.sideOwnBadge') : tr('teamPrep.team.sideRivalBadge')}
                       </span>
                     </div>
                     <div className="mt-1 flex items-center justify-between text-[10px] text-lo-silver font-mono tabular-nums">
-                      <span>{regionLabel(team.region)} · {team.roster.filter((p) => p.displayName.trim()).length}/5 jugadores</span>
+                      <span>{tr('teamPrep.team.regionPlayers', { region: regionLabel(team.region), n: team.roster.filter((p) => p.displayName.trim()).length })}</span>
                       {(isActiveOwn || isActiveRival) && (
-                        <span className="text-lo-gold">Activo</span>
+                        <span className="text-lo-gold">{tr('teamPrep.team.active')}</span>
                       )}
                     </div>
                   </button>
@@ -231,12 +235,12 @@ export default function TeamManagementView({
             className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3"
           >
             <h3 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
-              Nuevo equipo (propio o rival)
+              {tr('teamPrep.team.newTeamHeading')}
             </h3>
             <div className="space-y-2 text-xs">
               <input
                 type="text"
-                placeholder="Nombre del equipo"
+                placeholder={tr('teamPrep.team.teamNamePlaceholder')}
                 value={newTeamName}
                 onChange={(e) => setNewTeamName(e.target.value)}
                 className="w-full px-3 py-2 rounded bg-lo-deep border border-white/15 text-lo-beige focus:outline-none focus:border-lo-gold"
@@ -244,7 +248,7 @@ export default function TeamManagementView({
               <div className="grid grid-cols-3 gap-2">
                 <input
                   type="text"
-                  placeholder="TAG"
+                  placeholder={tr('teamPrep.team.tagPlaceholder')}
                   maxLength={5}
                   value={newTeamTag}
                   onChange={(e) => setNewTeamTag(e.target.value)}
@@ -255,8 +259,8 @@ export default function TeamManagementView({
                   onChange={(e) => setNewTeamSide(e.target.value as 'OWN' | 'RIVAL')}
                   className="px-2 py-2 rounded bg-lo-deep border border-white/15 text-lo-beige"
                 >
-                  <option value="OWN">Equipo Propio</option>
-                  <option value="RIVAL">Equipo Rival</option>
+                  <option value="OWN">{tr('teamPrep.team.optionOwn')}</option>
+                  <option value="RIVAL">{tr('teamPrep.team.optionRival')}</option>
                 </select>
                 <select
                   value={newTeamRegion}
@@ -275,7 +279,7 @@ export default function TeamManagementView({
                 className="w-full py-2 rounded bg-lo-gold text-lo-deep font-bold uppercase tracking-wider text-[11px] hover:bg-white transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Crear equipo
+                {tr('teamPrep.team.createTeam')}
               </button>
             </div>
           </form>
@@ -292,7 +296,7 @@ export default function TeamManagementView({
                       [{selectedTeam.tag}] {selectedTeam.name}
                     </div>
                     <div className="text-[11px] text-lo-silver font-mono">
-                      Tipo: {selectedTeam.sideType === 'OWN' ? 'Equipo Propio' : 'Equipo Rival (Scouting)'} · Región {regionLabel(selectedTeam.region)}
+                      {tr('teamPrep.team.typeLine', { type: selectedTeam.sideType === 'OWN' ? tr('teamPrep.team.typeOwn') : tr('teamPrep.team.typeRival'), region: regionLabel(selectedTeam.region) })}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -309,7 +313,7 @@ export default function TeamManagementView({
                       }
                       className="px-3 py-1.5 rounded border border-lo-gold/40 text-[11px] text-lo-gold hover:bg-lo-gold/10 cursor-pointer"
                     >
-                      Usar como {selectedTeam.sideType === 'OWN' ? 'equipo propio activo' : 'rival activo'}
+                      {selectedTeam.sideType === 'OWN' ? tr('teamPrep.team.useAsOwn') : tr('teamPrep.team.useAsRival')}
                     </button>
                     {workspace.teams.length > 1 && (
                       <button
@@ -333,8 +337,8 @@ export default function TeamManagementView({
                           });
                         }}
                         className="p-1.5 rounded border border-lo-red/30 text-lo-red hover:bg-lo-red/10 cursor-pointer"
-                        title="Eliminar equipo"
-                        aria-label={`Eliminar equipo ${selectedTeam.name}`}
+                        title={tr('teamPrep.team.deleteTeamTitle')}
+                        aria-label={tr('teamPrep.team.deleteTeamAria', { name: selectedTeam.name })}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -345,7 +349,7 @@ export default function TeamManagementView({
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                   <div>
                     <label className="block text-[10px] font-mono uppercase text-lo-silver mb-1">
-                      Nombre
+                      {tr('teamPrep.team.fieldName')}
                     </label>
                     <input
                       type="text"
@@ -358,7 +362,7 @@ export default function TeamManagementView({
                   </div>
                   <div>
                     <label className="block text-[10px] font-mono uppercase text-lo-silver mb-1">
-                      Tag
+                      {tr('teamPrep.team.fieldTag')}
                     </label>
                     <input
                       type="text"
@@ -372,7 +376,7 @@ export default function TeamManagementView({
                   </div>
                   <div>
                     <label className="block text-[10px] font-mono uppercase text-lo-silver mb-1">
-                      Región
+                      {tr('teamPrep.team.fieldRegion')}
                     </label>
                     <select
                       value={selectedTeam.region}
@@ -392,11 +396,11 @@ export default function TeamManagementView({
 
                 <div>
                   <label className="block text-[10px] font-mono uppercase text-lo-silver mb-1">
-                    Notas estratégicas del equipo
+                    {tr('teamPrep.team.strategicNotes')}
                   </label>
                   <textarea
                     rows={2}
-                    placeholder="Estilo de juego, prioridad de lados, tendencias de draft..."
+                    placeholder={tr('teamPrep.team.strategicNotesPlaceholder')}
                     value={selectedTeam.notes}
                     onChange={(e) =>
                       updateSelectedTeam((t) => ({ ...t, notes: e.target.value }))
@@ -413,10 +417,10 @@ export default function TeamManagementView({
                     <div className="flex items-center justify-between">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
                         <Shield className="w-3.5 h-3.5" />
-                        Miembros y reclamo de jugador
+                        {tr('teamPrep.team.membersHeading')}
                       </h4>
                       <span className="text-[10px] font-mono text-lo-silver tabular-nums">
-                        {selectedTeam.members.length} miembros
+                        {tr('teamPrep.team.membersCount', { n: selectedTeam.members.length })}
                       </span>
                     </div>
 
@@ -451,17 +455,17 @@ export default function TeamManagementView({
                           <div className="flex items-center justify-between gap-2 text-[11px]">
                             <span className="text-lo-silver flex items-center gap-1">
                               <UserCheck className="w-3 h-3" />
-                              Jugador reclamado:
+                              {tr('teamPrep.team.claimedPlayer')}
                             </span>
                             <select
                               value={m.claimedPlayerId || ''}
                               onChange={(e) => handleClaimPlayer(m.id, e.target.value)}
                               className="px-2 py-1 rounded bg-lo-deep border border-white/15 text-[11px] text-lo-beige"
                             >
-                              <option value="">Sin reclamar</option>
+                              <option value="">{tr('teamPrep.team.unclaimed')}</option>
                               {selectedTeam.roster.map((p) => (
                                 <option key={p.id} value={p.id}>
-                                  {p.position} — {p.displayName.trim() || 'Sin nombre'}
+                                  {p.position} — {p.displayName.trim() || tr('teamPrep.team.unnamed')}
                                 </option>
                               ))}
                             </select>
@@ -473,7 +477,7 @@ export default function TeamManagementView({
                     <form onSubmit={handleAddMember} className="pt-2 border-t border-white/10 flex flex-wrap gap-2">
                       <input
                         type="text"
-                        placeholder="Nombre del miembro"
+                        placeholder={tr('teamPrep.team.memberNamePlaceholder')}
                         value={newMemberName}
                         onChange={(e) => setNewMemberName(e.target.value)}
                         className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-xs text-lo-beige"
@@ -493,7 +497,7 @@ export default function TeamManagementView({
                         type="submit"
                         className="px-3 py-1.5 rounded bg-white/10 border border-white/15 text-xs text-lo-beige hover:border-lo-gold cursor-pointer"
                       >
-                        Agregar
+                        {tr('teamPrep.team.add')}
                       </button>
                     </form>
                   </div>
@@ -503,17 +507,17 @@ export default function TeamManagementView({
                     <div className="flex items-center justify-between">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
                         <UserPlus className="w-3.5 h-3.5" />
-                        Invitaciones (borrador local)
+                        {tr('teamPrep.team.invitesHeading')}
                       </h4>
                       <span className="text-[10px] font-mono text-amber-300">
-                        Sin envío por email
+                        {tr('teamPrep.team.noEmailDelivery')}
                       </span>
                     </div>
 
                     <form onSubmit={handleCreateInvite} className="space-y-2 text-xs">
                       <input
                         type="text"
-                        placeholder="Correo o handle del invitado"
+                        placeholder={tr('teamPrep.team.invitePlaceholder')}
                         value={inviteHandle}
                         onChange={(e) => setInviteHandle(e.target.value)}
                         className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -535,10 +539,10 @@ export default function TeamManagementView({
                           onChange={(e) => setInvitePlayerId(e.target.value)}
                           className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
                         >
-                          <option value="">Ficha opcional a reclamar</option>
+                          <option value="">{tr('teamPrep.team.optionalSlot')}</option>
                           {selectedTeam.roster.map((p) => (
                             <option key={p.id} value={p.id}>
-                              {p.position} — {p.displayName.trim() || 'Vacante'}
+                              {p.position} — {p.displayName.trim() || tr('teamPrep.team.vacant')}
                             </option>
                           ))}
                         </select>
@@ -547,13 +551,13 @@ export default function TeamManagementView({
                         type="submit"
                         className="w-full py-1.5 rounded border border-lo-gold/40 text-lo-gold text-[11px] font-semibold hover:bg-lo-gold/10 cursor-pointer"
                       >
-                        Registrar invitación local
+                        {tr('teamPrep.team.registerInvite')}
                       </button>
                     </form>
 
                     {selectedTeam.invitations.length === 0 ? (
                       <p className="text-[11px] text-lo-silver/70">
-                        No hay invitaciones locales creadas aún.
+                        {tr('teamPrep.team.noInvites')}
                       </p>
                     ) : (
                       <div className="space-y-1.5 max-h-48 overflow-y-auto">
@@ -567,7 +571,7 @@ export default function TeamManagementView({
                                 {inv.targetHandleOrEmail} · {inv.assignedRole}
                               </div>
                               <div className="text-[10px] font-mono text-lo-silver">
-                                Código: {inv.claimCode} · Pendiente de backend
+                                {tr('teamPrep.team.inviteCode', { code: inv.claimCode })}
                               </div>
                             </div>
                             <button
@@ -579,7 +583,7 @@ export default function TeamManagementView({
                                 }))
                               }
                               className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
-                              aria-label={`Eliminar invitación de ${inv.targetHandleOrEmail}`}
+                              aria-label={tr('teamPrep.team.deleteInviteAria', { target: inv.targetHandleOrEmail })}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -594,25 +598,25 @@ export default function TeamManagementView({
               {/* Matriz de roles y permisos */}
               <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
-                  Taxonomía de roles y permisos
+                  {tr('teamPrep.team.permissionsHeading')}
                 </h4>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-[11px] border-collapse">
                     <thead>
                       <tr className="border-b border-white/10 text-lo-silver font-mono">
-                        <th className="py-2 pr-3">Rol</th>
-                        <th className="py-2 px-2">Equipo</th>
-                        <th className="py-2 px-2">Plantel</th>
-                        <th className="py-2 px-2">Pools</th>
-                        <th className="py-2 px-2">Preparación de Draft</th>
-                        <th className="py-2 px-2">Matches</th>
-                        <th className="py-2 pl-2">Alcance</th>
+                        <th className="py-2 pr-3">{tr('teamPrep.team.colRole')}</th>
+                        <th className="py-2 px-2">{tr('teamPrep.team.colTeam')}</th>
+                        <th className="py-2 px-2">{tr('teamPrep.team.colRoster')}</th>
+                        <th className="py-2 px-2">{tr('teamPrep.team.colPools')}</th>
+                        <th className="py-2 px-2">{tr('teamPrep.team.colDraftPrep')}</th>
+                        <th className="py-2 px-2">{tr('teamPrep.team.colMatches')}</th>
+                        <th className="py-2 pl-2">{tr('teamPrep.team.colScope')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {TEAM_ROLES.map((role) => {
                         const p = ROLE_PERMISSIONS[role];
-                        const cell = (v: boolean) => (v ? 'Sí' : '—');
+                        const cell = (v: boolean) => (v ? tr('teamPrep.team.yes') : '—');
                         return (
                           <tr key={role} className="border-b border-white/5 text-lo-beige/90">
                             <td className="py-2 pr-3 font-semibold">{TEAM_ROLE_LABELS[role]}</td>
@@ -632,7 +636,7 @@ export default function TeamManagementView({
             </>
           ) : (
             <div className="p-8 rounded-lg border border-lo-border bg-[#060f19] text-center text-xs text-lo-silver">
-              Creá un equipo para gestionar su configuración.
+              {tr('teamPrep.team.createTeamPrompt')}
             </div>
           )}
         </div>

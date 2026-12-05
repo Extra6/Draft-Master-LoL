@@ -22,6 +22,7 @@ import {
   SeriesPrep,
   TeamPrepWorkspaceState,
 } from '../../teamPrep/types';
+import { useTranslation, type TranslationKey } from '../../i18n';
 import CalendarView from './CalendarView';
 import ChampionPoolsView from './ChampionPoolsView';
 import DraftPrepView from './DraftPrepView';
@@ -44,35 +45,35 @@ interface TeamPrepWorkspaceProps {
 
 const SECTION_META: Record<
   Exclude<AppSection, 'SANDBOX'>,
-  { title: string; subtitle: string }
+  { title: TranslationKey; subtitle: TranslationKey }
 > = {
   DRAFT_PREP: {
-    title: 'Preparación de Draft',
-    subtitle: 'Series Bo1/Bo3/Bo5, Fearless Draft y escenarios listos para el Sandbox',
+    title: 'teamPrep.ws.draftPrep.title',
+    subtitle: 'teamPrep.ws.draftPrep.subtitle',
   },
   TEAM: {
-    title: 'Equipo',
-    subtitle: 'Equipos propios y rivales, roles, permisos e invitaciones locales',
+    title: 'teamPrep.ws.team.title',
+    subtitle: 'teamPrep.ws.team.subtitle',
   },
   ROSTER: {
-    title: 'Plantel',
-    subtitle: 'Posiciones titulares, suplentes, Riot ID y cuerpo técnico',
+    title: 'teamPrep.ws.roster.title',
+    subtitle: 'teamPrep.ws.roster.subtitle',
   },
   CHAMPION_POOLS: {
-    title: 'Pools de Campeones',
-    subtitle: 'Pools por jugador, equipo, rol y comparativa de scouting rival',
+    title: 'teamPrep.ws.pools.title',
+    subtitle: 'teamPrep.ws.pools.subtitle',
   },
   MATCH_HISTORY: {
-    title: 'Historial de Partidas',
-    subtitle: 'Scrims, oficiales, drafts del Sandbox e ingesta honesta de .rofl',
+    title: 'teamPrep.ws.history.title',
+    subtitle: 'teamPrep.ws.history.subtitle',
   },
   STATS: {
-    title: 'Estadísticas',
-    subtitle: 'Pools, scouting equipo-vs-equipo e historial real de partidas',
+    title: 'teamPrep.ws.stats.title',
+    subtitle: 'teamPrep.ws.stats.subtitle',
   },
   CALENDAR: {
-    title: 'Calendario',
-    subtitle: 'Agenda operativa de scrims, prácticas y partidos oficiales',
+    title: 'teamPrep.ws.calendar.title',
+    subtitle: 'teamPrep.ws.calendar.subtitle',
   },
 };
 
@@ -86,6 +87,7 @@ export default function TeamPrepWorkspace({
   onUpdateWorkspace,
   onLaunchGameInSandbox,
 }: TeamPrepWorkspaceProps) {
+  const { t } = useTranslation();
   const [poolTarget, setPoolTarget] = useState<{ teamId: string; playerId: string } | null>(null);
   const [importMsg, setImportMsg] = useState<string | null>(null);
   const [canUndoImport, setCanUndoImport] = useState<boolean>(() => loadPreImportBackup() !== null);
@@ -132,30 +134,34 @@ export default function TeamPrepWorkspace({
       const text = await file.text();
       const parsed = parseImportedWorkspaceJson(text);
       if (!parsed) {
-        setImportMsg('El archivo no coincide con el esquema de Team Prep v1.');
+        setImportMsg(t('teamPrep.ws.importBadSchema'));
         return;
       }
       const stashed = stashPreImportBackup(workspace);
       onUpdateWorkspace(() => parsed);
       setCanUndoImport(stashed);
       setImportMsg(
-        `Backup restaurado: ${parsed.teams.length} equipo(s), ${parsed.matches.length} partida(s)${stashed ? '' : ' (no se pudo guardar copia previa para deshacer)'}.`
+        t('teamPrep.ws.importRestored', {
+          teams: parsed.teams.length,
+          matches: parsed.matches.length,
+          note: stashed ? '' : t('teamPrep.ws.importNoUndoCopy'),
+        })
       );
     } catch {
-      setImportMsg('Error al leer el archivo JSON.');
+      setImportMsg(t('teamPrep.ws.importReadError'));
     }
   };
 
   const handleUndoImport = () => {
     const previous = loadPreImportBackup();
     if (!previous) {
-      setImportMsg('No hay copia previa para restaurar.');
+      setImportMsg(t('teamPrep.ws.noPreviousCopy'));
       setCanUndoImport(false);
       return;
     }
     onUpdateWorkspace(() => previous);
     setCanUndoImport(false);
-    setImportMsg('Importación deshecha: se restauró el workspace anterior.');
+    setImportMsg(t('teamPrep.ws.importUndone'));
   };
 
   return (
@@ -168,12 +174,12 @@ export default function TeamPrepWorkspace({
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-lo-border pb-4">
           <div>
             <div className="text-[11px] font-mono uppercase tracking-wider text-lo-gold">
-              Team Prep · {meta.title}
+              {t('teamPrep.ws.headerLabel', { title: t(meta.title) })}
             </div>
             <h1 className="text-lg lg:text-2xl font-bold text-lo-beige tracking-tight">
-              {meta.title}
+              {t(meta.title)}
             </h1>
-            <p className="text-xs text-lo-silver mt-0.5">{meta.subtitle}</p>
+            <p className="text-xs text-lo-silver mt-0.5">{t(meta.subtitle)}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -184,10 +190,10 @@ export default function TeamPrepWorkspace({
               type="button"
               onClick={handleExportWorkspace}
               className="px-3 py-1.5 rounded border border-white/15 text-xs text-lo-silver hover:text-white flex items-center gap-1.5 cursor-pointer"
-              title="Exportar respaldo JSON local"
+              title={t('teamPrep.ws.exportTitle')}
             >
               <Download className="w-3.5 h-3.5" />
-              Exportar
+              {t('teamPrep.ws.export')}
             </button>
             {canUndoImport && (
               <button
@@ -196,12 +202,12 @@ export default function TeamPrepWorkspace({
                 data-testid="undo-import-btn"
                 className="px-3 py-1.5 rounded border border-white/15 text-xs text-lo-silver hover:text-white cursor-pointer"
               >
-                Deshacer importación
+                {t('teamPrep.ws.undoImport')}
               </button>
             )}
             <label className="px-3 py-1.5 rounded border border-white/15 text-xs text-lo-silver hover:text-white flex items-center gap-1.5 cursor-pointer">
               <Upload className="w-3.5 h-3.5" />
-              Importar
+              {t('teamPrep.ws.import')}
               <input type="file" accept=".json" onChange={handleImportWorkspace} className="hidden" />
             </label>
             <button
@@ -210,7 +216,7 @@ export default function TeamPrepWorkspace({
               className="px-4 py-1.5 rounded bg-lo-gold text-lo-deep text-xs font-bold uppercase tracking-wider hover:bg-white transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              Volver al Sandbox
+              {t('teamPrep.ws.backToSandbox')}
             </button>
           </div>
         </div>
@@ -228,7 +234,7 @@ export default function TeamPrepWorkspace({
                   : 'border-white/10 text-lo-silver hover:text-white'
               }`}
             >
-              {SECTION_META[sec].title}
+              {t(SECTION_META[sec].title)}
             </button>
           ))}
         </div>
@@ -239,18 +245,18 @@ export default function TeamPrepWorkspace({
             data-testid="team-prep-capabilities-error"
             className="px-3 py-2 rounded-lg border border-amber-400/35 bg-amber-500/10 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-2"
           >
-            <span>No se pudieron verificar las integraciones del servidor (/api/capabilities). Operando con estado local.</span>
+            <span>{t('teamPrep.ws.capabilitiesError')}</span>
             <button
               type="button"
               onClick={() => void loadCapabilities()}
               className="px-2.5 py-1 rounded border border-amber-400/50 text-[11px] font-semibold text-amber-200 hover:bg-amber-400/15 cursor-pointer"
             >
-              Reintentar
+              {t('teamPrep.ws.retry')}
             </button>
           </div>
         )}
 
-        <SectionErrorBoundary sectionName={meta.title} resetKey={activeSection}>
+        <SectionErrorBoundary sectionName={t(meta.title)} resetKey={activeSection}>
           {activeSection === 'DRAFT_PREP' && (
             <DraftPrepView
               workspace={workspace}

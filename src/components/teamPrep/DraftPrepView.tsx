@@ -15,6 +15,7 @@ import { Champion, DraftState, Side } from '../../types';
 import { getChampIconUrl, handleChampIconError } from '../../services/lolService';
 import { getFearlessLockedChampions } from '../../teamPrep/sandboxBridge';
 import { createId, ROLES_ORDER } from '../../teamPrep/storage';
+import { useTranslation } from '../../i18n';
 import {
   SeriesDraftMode,
   SeriesGamePrep,
@@ -58,6 +59,7 @@ export default function DraftPrepView({
   onUpdateWorkspace,
   onLaunchGameInSandbox,
 }: DraftPrepViewProps) {
+  const { t: tr } = useTranslation();
   const [title, setTitle] = useState('');
   const [bestOf, setBestOf] = useState<1 | 3 | 5>(3);
   const [mode, setMode] = useState<SeriesDraftMode>('FEARLESS');
@@ -104,7 +106,11 @@ export default function DraftPrepView({
     const rival = workspace.teams.find((t) => t.id === rivalTeamId);
     const seriesTitle =
       title.trim() ||
-      `${own?.tag || 'OWN'} vs ${rival?.tag || 'RIVAL'} (${mode === 'FEARLESS' ? 'Fearless' : 'Standard'})`;
+      tr('teamPrep.dp.defaultSeriesTitle', {
+        own: own?.tag || tr('teamPrep.dp.ownTagFallback'),
+        rival: rival?.tag || tr('teamPrep.dp.rivalTagFallback'),
+        mode: mode === 'FEARLESS' ? tr('teamPrep.dp.modeFearlessShort') : tr('teamPrep.dp.modeStandardShort'),
+      });
     const created: SeriesPrep = {
       id: createId('series'),
       title: seriesTitle,
@@ -194,11 +200,11 @@ export default function DraftPrepView({
           >
             <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
               <Plus className="w-3.5 h-3.5" />
-              Nueva preparación de serie
+              {tr('teamPrep.dp.newSeriesHeading')}
             </h3>
             <input
               type="text"
-              placeholder="Nombre de la serie (ej. Semifinal vs KR)"
+              placeholder={tr('teamPrep.dp.seriesNamePlaceholder')}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -209,7 +215,7 @@ export default function DraftPrepView({
                 onChange={(e) => setOwnTeamId(e.target.value)}
                 className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
               >
-                <option value="">Equipo propio...</option>
+                <option value="">{tr('teamPrep.dp.ownTeamOption')}</option>
                 {workspace.teams
                   .filter((t) => t.sideType === 'OWN')
                   .map((t) => (
@@ -223,7 +229,7 @@ export default function DraftPrepView({
                 onChange={(e) => setRivalTeamId(e.target.value)}
                 className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
               >
-                <option value="">Equipo rival...</option>
+                <option value="">{tr('teamPrep.dp.rivalTeamOption')}</option>
                 {workspace.teams
                   .filter((t) => t.sideType === 'RIVAL')
                   .map((t) => (
@@ -248,25 +254,25 @@ export default function DraftPrepView({
                 onChange={(e) => setMode(e.target.value as SeriesDraftMode)}
                 className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
               >
-                <option value="FEARLESS">Fearless Draft</option>
-                <option value="STANDARD">Standard Draft</option>
+                <option value="FEARLESS">{tr('teamPrep.dp.fearlessDraft')}</option>
+                <option value="STANDARD">{tr('teamPrep.dp.standardDraft')}</option>
               </select>
             </div>
             <button
               type="submit"
               className="w-full py-2 rounded bg-lo-gold text-lo-deep font-bold uppercase tracking-wider text-[11px] hover:bg-white transition-colors cursor-pointer"
             >
-              Crear serie
+              {tr('teamPrep.dp.createSeries')}
             </button>
           </form>
 
           <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-lo-silver">
-              Series guardadas ({workspace.series.length})
+              {tr('teamPrep.dp.savedSeries', { n: workspace.series.length })}
             </h3>
             {workspace.series.length === 0 ? (
               <p className="text-xs text-lo-silver/70">
-                Todavía no hay series creadas. Creá una para preparar escenarios y activar Fearless Draft.
+                {tr('teamPrep.dp.noSeries')}
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -310,7 +316,7 @@ export default function DraftPrepView({
                           }))
                         }
                         className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
-                        aria-label={`Eliminar serie ${s.title}`}
+                        aria-label={tr('teamPrep.dp.deleteSeriesAria', { title: s.title })}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -334,12 +340,12 @@ export default function DraftPrepView({
                       <h3 className="text-sm font-bold text-lo-beige">{activeSeries.title}</h3>
                     </div>
                     <div className="text-[11px] font-mono text-lo-silver mt-0.5">
-                      {ownTeam?.name || 'Equipo propio'} vs {rivalTeam?.name || 'Rival sin asignar'} · Bo{activeSeries.bestOf}
+                      {tr('teamPrep.dp.seriesHeaderLine', { own: ownTeam?.name || tr('teamPrep.dp.ownTeamFallback'), rival: rivalTeam?.name || tr('teamPrep.dp.rivalUnassigned'), bo: activeSeries.bestOf })}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <select
-                      aria-label="Formato de serie"
+                      aria-label={tr('teamPrep.dp.seriesFormatAria')}
                       value={activeSeries.bestOf}
                       onChange={(e) => {
                         const nextBo = Number(e.target.value) as 1 | 3 | 5;
@@ -374,22 +380,22 @@ export default function DraftPrepView({
                       }
                       className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-xs font-mono text-lo-gold"
                     >
-                      <option value="FEARLESS">Fearless Draft</option>
-                      <option value="STANDARD">Standard Draft</option>
+                      <option value="FEARLESS">{tr('teamPrep.dp.fearlessDraft')}</option>
+                      <option value="STANDARD">{tr('teamPrep.dp.standardDraft')}</option>
                     </select>
                     <button
                       type="button"
                       onClick={() => {
                         const lines = [
                           `## ${activeSeries.title} (Bo${activeSeries.bestOf} · ${activeSeries.mode})`,
-                          `**Equipos:** ${ownTeam?.name || 'Equipo propio'} vs ${rivalTeam?.name || 'Rival'}`,
-                          activeSeries.scoutingSummary ? `**Scouting general:** ${activeSeries.scoutingSummary}` : '',
+                          tr('teamPrep.dp.md.teams', { own: ownTeam?.name || tr('teamPrep.dp.ownTeamFallback'), rival: rivalTeam?.name || tr('teamPrep.dp.md.rivalFallback') }),
+                          activeSeries.scoutingSummary ? tr('teamPrep.dp.md.scouting', { text: activeSeries.scoutingSummary }) : '',
                           ...activeSeries.games.map(g => [
-                            `\n### Juego ${g.gameNumber} (Nuestro lado: ${g.ourSide})`,
-                            `- **Bans planeados Azul:** ${g.plannedBansBlue.map(champNameOf).join(', ') || '—'}`,
-                            `- **Bans planeados Rojo:** ${g.plannedBansRed.map(champNameOf).join(', ') || '—'}`,
-                            `- **Objetivos rivales:** ${g.targetEnemyChampions.map(champNameOf).join(', ') || '—'}`,
-                            g.keyMatchupNotes ? `- **Notas:** ${g.keyMatchupNotes}` : '',
+                            `\n${tr('teamPrep.dp.md.game', { n: g.gameNumber, side: g.ourSide })}`,
+                            tr('teamPrep.dp.md.bansBlue', { list: g.plannedBansBlue.map(champNameOf).join(', ') || '—' }),
+                            tr('teamPrep.dp.md.bansRed', { list: g.plannedBansRed.map(champNameOf).join(', ') || '—' }),
+                            tr('teamPrep.dp.md.targets', { list: g.targetEnemyChampions.map(champNameOf).join(', ') || '—' }),
+                            g.keyMatchupNotes ? tr('teamPrep.dp.md.notes', { text: g.keyMatchupNotes }) : '',
                           ].filter(Boolean).join('\n')),
                         ].filter(Boolean).join('\n');
                         navigator.clipboard?.writeText(lines).then(() => {
@@ -398,10 +404,10 @@ export default function DraftPrepView({
                         }).catch(() => {});
                       }}
                       className="px-2.5 py-1.5 rounded border border-white/15 bg-white/5 hover:border-lo-gold/50 text-xs font-mono text-lo-silver hover:text-lo-gold flex items-center gap-1.5 cursor-pointer transition-colors"
-                      title="Copiar plan completo de la serie en Markdown"
+                      title={tr('teamPrep.dp.copyPlanTitle')}
                     >
                       {copiedSeries ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                      {copiedSeries ? 'Copiado' : 'Exportar'}
+                      {copiedSeries ? tr('teamPrep.dp.copied') : tr('teamPrep.dp.export')}
                     </button>
                     <button
                       type="button"
@@ -409,7 +415,7 @@ export default function DraftPrepView({
                       className="px-3.5 py-1.5 rounded bg-lo-gold text-lo-deep text-xs font-bold uppercase tracking-wider hover:bg-white transition-colors flex items-center gap-1.5 cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5" />
-                      Abrir Juego {activeGame.gameNumber} en Sandbox
+                      {tr('teamPrep.dp.openGameInSandbox', { n: activeGame.gameNumber })}
                     </button>
                   </div>
                 </div>
@@ -433,13 +439,13 @@ export default function DraftPrepView({
                             : 'border-white/10 text-lo-silver hover:text-white'
                         }`}
                       >
-                        Juego {g.gameNumber} ({g.ourSide === 'BLUE' ? 'Azul' : 'Rojo'})
+                        {tr('teamPrep.dp.gameTab', { n: g.gameNumber, side: g.ourSide === 'BLUE' ? tr('teamPrep.dp.sideBlue') : tr('teamPrep.dp.sideRed') })}
                       </button>
                     ))}
                   </div>
 
                   <div className="flex items-center gap-2 text-xs">
-                    <span className="text-lo-silver">Nuestro lado:</span>
+                    <span className="text-lo-silver">{tr('teamPrep.dp.ourSide')}</span>
                     <button
                       type="button"
                       onClick={() =>
@@ -463,7 +469,7 @@ export default function DraftPrepView({
                         className="px-2.5 py-1 rounded border border-white/15 text-lo-beige hover:border-lo-gold text-[11px] flex items-center gap-1 cursor-pointer"
                       >
                         <Save className="w-3 h-3" />
-                        Capturar tablero actual
+                        {tr('teamPrep.dp.captureBoard')}
                       </button>
                     )}
                   </div>
@@ -475,15 +481,15 @@ export default function DraftPrepView({
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-amber-200 flex items-center gap-1.5">
                         <Lock className="w-3.5 h-3.5" />
-                        Fearless Draft — Campeones bloqueados para Juego {activeGame.gameNumber}
+                        {tr('teamPrep.dp.fearlessTracker', { n: activeGame.gameNumber })}
                       </span>
                       <span className="font-mono text-[11px] text-amber-300 tabular-nums">
-                        {fearlessLocked.length} bloqueados
+                        {tr('teamPrep.dp.lockedCount', { n: fearlessLocked.length })}
                       </span>
                     </div>
                     {fearlessLocked.length === 0 ? (
                       <p className="text-[11px] text-lo-silver">
-                        Sin bloqueos previos aún. Capturá o vinculá los picks de juegos anteriores para bloquearlos automáticamente en este juego y en el Sandbox.
+                        {tr('teamPrep.dp.noLocks')}
                       </p>
                     ) : (
                       <div className="flex flex-wrap gap-1.5">
@@ -511,14 +517,14 @@ export default function DraftPrepView({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                   <div className="p-3 rounded border border-white/10 bg-black/25 space-y-2">
                     <div className="font-semibold text-lo-beige">
-                      Plan de bans y campeones objetivo
+                      {tr('teamPrep.dp.banPlanHeading')}
                     </div>
                     <div className="flex gap-1.5">
                       {(
                         [
-                          { id: 'RED', label: 'Ban vs Rojo' },
-                          { id: 'BLUE', label: 'Ban vs Azul' },
-                          { id: 'TARGET', label: 'Foco rival' },
+                          { id: 'RED', label: tr('teamPrep.dp.optBanRed') },
+                          { id: 'BLUE', label: tr('teamPrep.dp.optBanBlue') },
+                          { id: 'TARGET', label: tr('teamPrep.dp.optTarget') },
                         ] as const
                       ).map((opt) => (
                         <button
@@ -538,7 +544,7 @@ export default function DraftPrepView({
                     <div className="relative">
                       <input
                         type="text"
-                        placeholder="Buscar campeón para agregar al plan..."
+                        placeholder={tr('teamPrep.dp.searchChampPlaceholder')}
                         value={banSearch}
                         onChange={(e) => setBanSearch(e.target.value)}
                         className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
@@ -562,7 +568,7 @@ export default function DraftPrepView({
 
                     <div className="space-y-2 pt-1 text-[11px]">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-lo-blue">Bans Azul:</span>
+                        <span className="font-mono text-lo-blue">{tr('teamPrep.dp.bansBlueLabel')}</span>
                         {activeGame.plannedBansBlue.length > 0 ? (
                           activeGame.plannedBansBlue.map((cid) => (
                             <span
@@ -572,7 +578,7 @@ export default function DraftPrepView({
                               {champNameOf(cid)}
                               <button
                                 type="button"
-                                aria-label={`Quitar ban azul ${champNameOf(cid)}`}
+                                aria-label={tr('teamPrep.dp.removeBlueBan', { champ: champNameOf(cid) })}
                                 onClick={() =>
                                   updateActiveGame((g) => ({
                                     ...g,
@@ -586,11 +592,11 @@ export default function DraftPrepView({
                             </span>
                           ))
                         ) : (
-                          <span className="text-lo-silver">Ninguno</span>
+                          <span className="text-lo-silver">{tr('teamPrep.dp.none')}</span>
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-lo-red">Bans Rojo:</span>
+                        <span className="font-mono text-lo-red">{tr('teamPrep.dp.bansRedLabel')}</span>
                         {activeGame.plannedBansRed.length > 0 ? (
                           activeGame.plannedBansRed.map((cid) => (
                             <span
@@ -600,7 +606,7 @@ export default function DraftPrepView({
                               {champNameOf(cid)}
                               <button
                                 type="button"
-                                aria-label={`Quitar ban rojo ${champNameOf(cid)}`}
+                                aria-label={tr('teamPrep.dp.removeRedBan', { champ: champNameOf(cid) })}
                                 onClick={() =>
                                   updateActiveGame((g) => ({
                                     ...g,
@@ -614,11 +620,11 @@ export default function DraftPrepView({
                             </span>
                           ))
                         ) : (
-                          <span className="text-lo-silver">Ninguno</span>
+                          <span className="text-lo-silver">{tr('teamPrep.dp.none')}</span>
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-lo-gold">Foco rival:</span>
+                        <span className="font-mono text-lo-gold">{tr('teamPrep.dp.focusLabel')}</span>
                         {activeGame.targetEnemyChampions.length > 0 ? (
                           activeGame.targetEnemyChampions.map((cid) => (
                             <span
@@ -628,7 +634,7 @@ export default function DraftPrepView({
                               {champNameOf(cid)}
                               <button
                                 type="button"
-                                aria-label={`Quitar foco rival ${champNameOf(cid)}`}
+                                aria-label={tr('teamPrep.dp.removeFocus', { champ: champNameOf(cid) })}
                                 onClick={() =>
                                   updateActiveGame((g) => ({
                                     ...g,
@@ -642,17 +648,17 @@ export default function DraftPrepView({
                             </span>
                           ))
                         ) : (
-                          <span className="text-lo-silver">Ninguno</span>
+                          <span className="text-lo-silver">{tr('teamPrep.dp.none')}</span>
                         )}
                       </div>
                     </div>
                   </div>
 
                   <div className="p-3 rounded border border-white/10 bg-black/25 space-y-2">
-                    <div className="font-semibold text-lo-beige">Notas tácticas del juego</div>
+                    <div className="font-semibold text-lo-beige">{tr('teamPrep.dp.tacticalNotes')}</div>
                     <textarea
                       rows={5}
-                      placeholder="Condiciones de victoria previstas, swaps, prio bot/jg, respuestas B1/R5..."
+                      placeholder={tr('teamPrep.dp.tacticalNotesPlaceholder')}
                       value={activeGame.keyMatchupNotes}
                       onChange={(e) =>
                         updateActiveGame((g) => ({ ...g, keyMatchupNotes: e.target.value }))
@@ -661,9 +667,10 @@ export default function DraftPrepView({
                     />
                     {activeGame.sandboxSnapshot && (
                       <div className="text-[11px] font-mono text-emerald-300">
-                        Snapshot guardado:{' '}
-                        {activeGame.sandboxSnapshot.bluePicks.filter((p) => p.championId).length} Azul /{' '}
-                        {activeGame.sandboxSnapshot.redPicks.filter((p) => p.championId).length} Rojo
+                        {tr('teamPrep.dp.snapshotSaved', {
+                          blue: activeGame.sandboxSnapshot.bluePicks.filter((p) => p.championId).length,
+                          red: activeGame.sandboxSnapshot.redPicks.filter((p) => p.championId).length,
+                        })}
                       </div>
                     )}
                   </div>
@@ -673,7 +680,7 @@ export default function DraftPrepView({
               {/* Resumen rápido de pools propio vs rival */}
               <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
-                  Pools por rol para esta serie (scouting personal)
+                  {tr('teamPrep.dp.poolsHeading')}
                 </h4>
                 <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5 text-xs">
                   {ROLES_ORDER.map((role) => {
@@ -683,19 +690,19 @@ export default function DraftPrepView({
                       <div key={role} className="p-2.5 rounded border border-white/10 bg-black/25 space-y-1.5">
                         <div className="font-mono font-bold text-lo-gold">{role}</div>
                         <div className="text-[11px]">
-                          <span className="text-lo-blue">{ownP?.displayName || 'Propio'}: </span>
+                          <span className="text-lo-blue">{ownP?.displayName || tr('teamPrep.dp.ownFallback')}: </span>
                           <span className="text-lo-silver">
                             {ownP?.pool.length
                               ? ownP.pool.slice(0, 4).map((e) => champNameOf(e.championId)).join(', ')
-                              : 'Sin pool'}
+                              : tr('teamPrep.dp.noPool')}
                           </span>
                         </div>
                         <div className="text-[11px]">
-                          <span className="text-lo-red">{rivP?.displayName || 'Rival'}: </span>
+                          <span className="text-lo-red">{rivP?.displayName || tr('teamPrep.dp.rivalFallback')}: </span>
                           <span className="text-lo-silver">
                             {rivP?.pool.length
                               ? rivP.pool.slice(0, 4).map((e) => champNameOf(e.championId)).join(', ')
-                              : 'Sin scouting'}
+                              : tr('teamPrep.dp.noScouting')}
                           </span>
                         </div>
                       </div>
@@ -708,7 +715,7 @@ export default function DraftPrepView({
             <div className="p-10 rounded-lg border border-lo-border bg-[#060f19] text-center space-y-2">
               <ClipboardList className="w-7 h-7 text-lo-silver/40 mx-auto" />
               <p className="text-xs text-lo-silver">
-                Seleccioná o creá una serie en el panel izquierdo para preparar drafts Bo1/Bo3/Bo5 o Fearless Draft.
+                {tr('teamPrep.dp.selectSeries')}
               </p>
             </div>
           )}

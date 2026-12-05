@@ -5,6 +5,7 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
+import { useTranslation } from '../i18n';
 import {
   X,
   Swords,
@@ -33,6 +34,7 @@ export default function CounterpickLabModal({
   onClose,
   allChampions,
 }: CounterpickLabModalProps) {
+  const { t } = useTranslation();
   const [role, setRole] = useState<Role>('TOP');
   const [enemyChampionId, setEnemyChampionId] = useState<string>(() => {
     return allChampions.find((c) => c.id === 'Aatrox')?.id || allChampions[0]?.id || 'Aatrox';
@@ -86,7 +88,7 @@ export default function CounterpickLabModal({
       id="counterpick-lab-modal"
       role="dialog"
       aria-modal="true"
-      aria-label="Laboratorio de Counterpicks Directos"
+      aria-label={t('labs.cp.title')}
       className="fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -101,19 +103,19 @@ export default function CounterpickLabModal({
             </div>
             <div>
               <h2 className="text-lg font-serif italic text-lo-gold">
-                Laboratorio de Counterpicks Directos
+                {t('labs.cp.title')}
               </h2>
               <p className="text-[10px] font-mono uppercase tracking-widest text-lo-silver/75">
-                Evaluación 100% Determinista sobre 173 Campeones · Rango, Ventajas de Kit y Presión de Línea
+                {t('labs.cp.subtitle')}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar laboratorio de counterpicks"
+            aria-label={t('labs.cp.closeAria')}
             className="p-2 rounded-full hover:bg-white/10 text-lo-silver transition-colors"
-            title="Cerrar laboratorio"
+            title={t('labs.cp.close')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -125,7 +127,7 @@ export default function CounterpickLabModal({
             {/* Role Selector */}
             <div className="lg:col-span-4 space-y-2">
               <label className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold block">
-                1. Carril del Enfrentamiento
+                {t('labs.cp.step1')}
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {ALL_ROLES.map((r) => (
@@ -150,14 +152,14 @@ export default function CounterpickLabModal({
                 <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
                   <div>
                     <label className="text-[9px] font-mono uppercase text-lo-silver/70 block mb-1">
-                      Tu Compañero ({role === 'ADC' ? 'SUPPORT' : 'ADC'})
+                      {t('labs.cp.allyPartner', { role: role === 'ADC' ? 'SUPPORT' : 'ADC' })}
                     </label>
                     <select
                       value={allyBotPartnerId}
                       onChange={(e) => setAllyBotPartnerId(e.target.value)}
                       className="w-full bg-black/40 border border-white/15 rounded-lg px-2 py-1.5 text-[11px] text-lo-beige"
                     >
-                      <option value="">Opcional / Desconocido</option>
+                      <option value="">{t('labs.cp.optionalUnknown')}</option>
                       {allChampions.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -167,14 +169,14 @@ export default function CounterpickLabModal({
                   </div>
                   <div>
                     <label className="text-[9px] font-mono uppercase text-lo-silver/70 block mb-1">
-                      Par Rival ({role === 'ADC' ? 'SUPPORT' : 'ADC'})
+                      {t('labs.cp.enemyPartner', { role: role === 'ADC' ? 'SUPPORT' : 'ADC' })}
                     </label>
                     <select
                       value={enemyBotPartnerId}
                       onChange={(e) => setEnemyBotPartnerId(e.target.value)}
                       className="w-full bg-black/40 border border-white/15 rounded-lg px-2 py-1.5 text-[11px] text-lo-beige"
                     >
-                      <option value="">Opcional / Desconocido</option>
+                      <option value="">{t('labs.cp.optionalUnknown')}</option>
                       {allChampions.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -190,7 +192,7 @@ export default function CounterpickLabModal({
             <div className="lg:col-span-8 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold">
-                  2. Campeón Rival en {role}:{' '}
+                  {t('labs.cp.step2', { role })}{' '}
                   <span className="text-[#ee5a5a]">{enemyChamp?.name}</span>
                 </label>
                 <div className="relative w-56">
@@ -199,7 +201,7 @@ export default function CounterpickLabModal({
                     type="text"
                     value={enemySearch}
                     onChange={(e) => setEnemySearch(e.target.value)}
-                    placeholder="Filtrar rival..."
+                    placeholder={t('labs.cp.filterPlaceholder')}
                     className="w-full bg-black/40 border border-white/15 rounded-lg pl-8 pr-2 py-1 text-[11px] text-lo-beige focus:outline-none focus:border-lo-gold/50"
                   />
                 </div>
@@ -241,7 +243,7 @@ export default function CounterpickLabModal({
             {/* Ranked Counterpicks */}
             <div className="lg:col-span-6 space-y-2">
               <div className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold">
-                Mejores Respuestas Deterministas en {role} vs {enemyChamp?.name}
+                {t('labs.cp.bestAnswers', { role, enemy: enemyChamp?.name ?? '' })}
               </div>
               <div className="space-y-2 max-h-[52vh] overflow-y-auto custom-scrollbar pr-1">
                 {candidates.map((cand, idx) => {
@@ -286,7 +288,7 @@ export default function CounterpickLabModal({
                         </div>
                         {cand.mechanicalEdges.length > 0 && (
                           <div className="text-[9px] font-mono text-emerald-300 mt-0.5">
-                            +{cand.mechanicalEdges.length} ventaja(s) mecánica(s) de kit
+                            {t('labs.cp.kitEdges', { n: cand.mechanicalEdges.length })}
                           </div>
                         )}
                       </div>
@@ -317,9 +319,9 @@ export default function CounterpickLabModal({
                           {activeCandidate.champion.name} ({role}) vs {enemyChamp?.name}
                         </h3>
                         <div className="flex flex-wrap gap-2 text-[10px] font-mono text-lo-silver">
-                          <span>Veredicto: {activeCandidate.counterVerdictLabel ?? activeCandidate.verdict} · {activeCandidate.viabilityTier}</span>
+                          <span>{t('labs.cp.verdict', { verdict: activeCandidate.counterVerdictLabel ?? activeCandidate.verdict, tier: activeCandidate.viabilityTier })}</span>
                           <span>·</span>
-                          <span>Volatilidad: {activeCandidate.volatility}</span>
+                          <span>{t('labs.cp.volatility', { v: activeCandidate.volatility })}</span>
                         </div>
                       </div>
                     </div>
@@ -328,7 +330,7 @@ export default function CounterpickLabModal({
                         {activeCandidate.laneValue}
                       </div>
                       <div className="text-[9px] font-mono uppercase text-lo-silver/70">
-                        Valor de Línea
+                        {t('labs.cp.laneValue')}
                       </div>
                     </div>
                   </div>
@@ -340,12 +342,12 @@ export default function CounterpickLabModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="bg-emerald-500/[0.06] border border-emerald-500/20 rounded-xl p-3 space-y-1.5">
                       <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-emerald-300 font-bold">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Ventajas en Emparejamiento
+                        <CheckCircle2 className="w-3.5 h-3.5" /> {t('labs.cp.advantages')}
                       </div>
                       <ul className="space-y-1 text-[11px] text-lo-beige/85">
                         {(activeCandidate.advantages.length > 0
                           ? activeCandidate.advantages
-                          : ['Estabilidad base sin déficit estructural crítico.']
+                          : [t('labs.cp.noDeficit')]
                         ).map((adv, i) => (
                           <li key={i}>• {adv}</li>
                         ))}
@@ -354,12 +356,12 @@ export default function CounterpickLabModal({
 
                     <div className="bg-amber-500/[0.06] border border-amber-500/20 rounded-xl p-3 space-y-1.5">
                       <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-amber-300 font-bold">
-                        <AlertTriangle className="w-3.5 h-3.5" /> Riesgos y Fricciones
+                        <AlertTriangle className="w-3.5 h-3.5" /> {t('labs.cp.risks')}
                       </div>
                       <ul className="space-y-1 text-[11px] text-lo-beige/85">
                         {(activeCandidate.disadvantages.length > 0
                           ? activeCandidate.disadvantages
-                          : ['Sin vulnerabilidades críticas confirmadas en línea directa.']
+                          : [t('labs.cp.noVulns')]
                         ).map((dis, i) => (
                           <li key={i}>• {dis}</li>
                         ))}
@@ -370,7 +372,7 @@ export default function CounterpickLabModal({
                   {activeCandidate.mechanicalEdges.length > 0 && (
                     <div className="space-y-2">
                       <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-lo-gold font-bold">
-                        <Sparkles className="w-3.5 h-3.5" /> Interacciones Mecánicas Favorables
+                        <Sparkles className="w-3.5 h-3.5" /> {t('labs.cp.favorableMech')}
                       </div>
                       <div className="space-y-1.5">
                         {activeCandidate.mechanicalEdges.map((edge, eIdx) => (
@@ -380,7 +382,7 @@ export default function CounterpickLabModal({
                           >
                             <span className="font-mono text-[10px] text-lo-gold uppercase block mb-0.5">
                               {edge.sourceAbility || edge.interactionType.replace(/_/g, ' ')} (
-                              {edge.isConditional ? 'Condicional' : 'Confirmada'})
+                              {edge.isConditional ? t('labs.cp.conditional') : t('labs.cp.confirmed')})
                             </span>
                             {edge.description}
                           </div>
@@ -392,7 +394,7 @@ export default function CounterpickLabModal({
                   {activeCandidate.counterplay.length > 0 && (
                     <div className="bg-lo-blue/10 border border-lo-blue/25 rounded-xl p-3 space-y-1">
                       <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-[#00a3db] font-bold">
-                        <Shield className="w-3.5 h-3.5" /> Cómo Ejecutar y Responder al Counterplay
+                        <Shield className="w-3.5 h-3.5" /> {t('labs.cp.counterplay')}
                       </div>
                       <ul className="space-y-1 text-[11px] text-lo-beige/85">
                         {activeCandidate.counterplay.map((cp, i) => (
@@ -404,7 +406,7 @@ export default function CounterpickLabModal({
                 </div>
               ) : (
                 <div className="h-full flex items-center justify-center text-xs text-lo-silver/75 italic p-8 border border-white/10 rounded-2xl">
-                  Selecciona un campeón rival para calcular sus counterpicks viables en {role}.
+                  {t('labs.cp.selectEnemy', { role })}
                 </div>
               )}
             </div>

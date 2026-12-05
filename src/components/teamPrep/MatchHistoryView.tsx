@@ -19,6 +19,7 @@ import {
   promoteSavedDraftToPlayedMatch,
   upsertSandboxDraftToHistory,
 } from '../../teamPrep/sandboxBridge';
+import { useTranslation, type TranslationKey } from '../../i18n';
 import { compareRecords } from '../../teamPrep/compareRecords';
 import { ROLES_ORDER, createId, normalizeMatchRecord } from '../../teamPrep/storage';
 import {
@@ -38,17 +39,17 @@ interface MatchHistoryViewProps {
   onUpdateWorkspace: (updater: (prev: TeamPrepWorkspaceState) => TeamPrepWorkspaceState) => void;
 }
 
-const KIND_BADGE: Record<MatchRecordKind, { label: string; cls: string }> = {
-  PLAYED_MATCH: { label: 'Partida disputada', cls: 'border-emerald-500/35 text-emerald-300 bg-emerald-500/10' },
-  SAVED_DRAFT: { label: 'Draft guardado (sin resultado)', cls: 'border-cyan-500/35 text-cyan-300 bg-cyan-500/10' },
-  IMPORTED_REPLAY: { label: 'Replay .rofl (sin parsear)', cls: 'border-amber-500/35 text-amber-300 bg-amber-500/10' },
+const KIND_BADGE: Record<MatchRecordKind, { label: TranslationKey; cls: string }> = {
+  PLAYED_MATCH: { label: 'teamPrep.mh.kind.played', cls: 'border-emerald-500/35 text-emerald-300 bg-emerald-500/10' },
+  SAVED_DRAFT: { label: 'teamPrep.mh.kind.savedDraft', cls: 'border-cyan-500/35 text-cyan-300 bg-cyan-500/10' },
+  IMPORTED_REPLAY: { label: 'teamPrep.mh.kind.replay', cls: 'border-amber-500/35 text-amber-300 bg-amber-500/10' },
 };
 
-const VERIFICATION_LABEL: Record<MatchVerificationStatus, string> = {
-  VERIFIED_STATS: 'Verificada',
-  PARTIAL_DATA: 'Datos parciales',
-  DRAFT_ONLY: 'Solo borrador',
-  UNPARSED_REPLAY: 'Sin parsear',
+const VERIFICATION_LABEL: Record<MatchVerificationStatus, TranslationKey> = {
+  VERIFIED_STATS: 'teamPrep.mh.ver.verified',
+  PARTIAL_DATA: 'teamPrep.mh.ver.partial',
+  DRAFT_ONLY: 'teamPrep.mh.ver.draftOnly',
+  UNPARSED_REPLAY: 'teamPrep.mh.ver.unparsed',
 };
 
 export default function MatchHistoryView({
@@ -58,6 +59,7 @@ export default function MatchHistoryView({
   sandboxSessionId,
   onUpdateWorkspace,
 }: MatchHistoryViewProps) {
+  const { t: tr } = useTranslation();
   const [tagFilter, setTagFilter] = useState<MatchTag | 'ALL'>('ALL');
   const [search, setSearch] = useState('');
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -104,7 +106,7 @@ export default function MatchHistoryView({
     });
     const updatedExisting = res.updatedExisting;
     onUpdateWorkspace(() => res.workspace);
-    setSaveFeedback(updatedExisting ? 'Draft actualizado (sin duplicar).' : 'Draft guardado como borrador.');
+    setSaveFeedback(updatedExisting ? tr('teamPrep.mh.draftUpdated') : tr('teamPrep.mh.draftSaved'));
     setTimeout(() => setSaveFeedback(null), 2500);
   };
 
@@ -114,7 +116,7 @@ export default function MatchHistoryView({
     if (!file) return;
     const inspection = await inspectRoflFile(file);
     if (!inspection.accepted || !inspection.metadata) {
-      setRoflStatus(inspection.error || 'No se pudo leer el archivo.');
+      setRoflStatus(inspection.error || tr('teamPrep.mh.fileReadError'));
       return;
     }
     const record = createMatchRecordFromRoflMetadata(inspection.metadata, {
@@ -165,7 +167,7 @@ export default function MatchHistoryView({
           })
         );
       if (imported.length === 0) {
-        setJsonError('El archivo JSON no contiene partidas con formato compatible.');
+        setJsonError(tr('teamPrep.mh.jsonNoMatches'));
         return;
       }
       onUpdateWorkspace((prev) => ({
@@ -173,7 +175,7 @@ export default function MatchHistoryView({
         matches: [...imported, ...prev.matches],
       }));
     } catch {
-      setJsonError('No se pudo parsear el archivo JSON.');
+      setJsonError(tr('teamPrep.mh.jsonParseError'));
     }
   };
 
@@ -259,7 +261,7 @@ export default function MatchHistoryView({
                 className="px-3 py-1.5 rounded bg-lo-gold text-lo-deep text-xs font-bold uppercase tracking-wider hover:bg-white transition-colors flex items-center gap-1.5 cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
-                Guardar draft del Sandbox
+                {tr('teamPrep.mh.saveSandboxDraft')}
               </button>
             )}
             <button
@@ -268,25 +270,25 @@ export default function MatchHistoryView({
               className="px-3 py-1.5 rounded border border-white/15 text-xs text-lo-beige hover:border-lo-gold flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              Registrar partida manual
+              {tr('teamPrep.mh.registerManual')}
             </button>
 
             <label className="px-3 py-1.5 rounded border border-white/15 text-xs text-lo-beige hover:border-lo-gold flex items-center gap-1.5 cursor-pointer">
               <FileUp className="w-3.5 h-3.5" />
-              Importar JSON compatible
+              {tr('teamPrep.mh.importJson')}
               <input type="file" accept=".json" onChange={handleJsonImport} className="hidden" />
             </label>
 
             <label className="px-3 py-1.5 rounded border border-cyan-500/35 text-xs text-cyan-300 hover:bg-cyan-500/10 flex items-center gap-1.5 cursor-pointer">
               <FileUp className="w-3.5 h-3.5" />
-              Subir .rofl (solo metadatos)
+              {tr('teamPrep.mh.uploadRofl')}
               <input type="file" accept=".rofl" onChange={handleRoflUpload} className="hidden" />
             </label>
           </div>
 
           <div className="flex items-center gap-3 text-[11px] font-mono text-lo-silver tabular-nums">
             {saveFeedback && <span className="text-emerald-300">{saveFeedback}</span>}
-            <span>{workspace.matches.length} registros</span>
+            <span>{tr('teamPrep.mh.recordsCount', { n: workspace.matches.length })}</span>
           </div>
         </div>
 
@@ -309,7 +311,7 @@ export default function MatchHistoryView({
           onSubmit={handleCreateManualMatch}
           className="p-4 rounded-lg border border-lo-gold/30 bg-[#060f19] space-y-4 text-xs"
         >
-          <div className="font-semibold text-lo-gold">Registrar partida manualmente</div>
+          <div className="font-semibold text-lo-gold">{tr('teamPrep.mh.manualHeading')}</div>
           <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
             <input
               type="date"
@@ -319,14 +321,14 @@ export default function MatchHistoryView({
             />
             <input
               type="text"
-              placeholder="Equipo Azul"
+              placeholder={tr('teamPrep.mh.blueTeam')}
               value={manualBlue}
               onChange={(e) => setManualBlue(e.target.value)}
               className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
             />
             <input
               type="text"
-              placeholder="Equipo Rojo"
+              placeholder={tr('teamPrep.mh.redTeam')}
               value={manualRed}
               onChange={(e) => setManualRed(e.target.value)}
               className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -336,17 +338,17 @@ export default function MatchHistoryView({
               onChange={(e) => setManualOwnSide(e.target.value as Side)}
               className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
             >
-              <option value="BLUE">Nosotros: Azul</option>
-              <option value="RED">Nosotros: Rojo</option>
+              <option value="BLUE">{tr('teamPrep.mh.weAreBlue')}</option>
+              <option value="RED">{tr('teamPrep.mh.weAreRed')}</option>
             </select>
             <select
               value={manualResult}
               onChange={(e) => setManualResult(e.target.value as MatchRecord['result'])}
               className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
             >
-              <option value="WIN">Victoria</option>
-              <option value="LOSS">Derrota</option>
-              <option value="UNKNOWN">Sin resultado</option>
+              <option value="WIN">{tr('teamPrep.mh.resultWin')}</option>
+              <option value="LOSS">{tr('teamPrep.mh.resultLoss')}</option>
+              <option value="UNKNOWN">{tr('teamPrep.mh.resultUnknown')}</option>
             </select>
             <div className="flex gap-1.5">
               <select
@@ -360,7 +362,7 @@ export default function MatchHistoryView({
               </select>
               <input
                 type="number"
-                placeholder="Min"
+                placeholder={tr('teamPrep.mh.minutes')}
                 value={manualDurationMin}
                 onChange={(e) => setManualDurationMin(e.target.value)}
                 className="w-16 px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
@@ -372,7 +374,7 @@ export default function MatchHistoryView({
             {(['BLUE', 'RED'] as Side[]).map((side) => (
               <div key={side} className="space-y-1.5">
                 <div className={`font-mono text-[11px] ${side === 'BLUE' ? 'text-lo-blue' : 'text-lo-red'}`}>
-                  Picks {side === 'BLUE' ? 'Azul' : 'Rojo'} (opcional, K/D/A opcional)
+                  {side === 'BLUE' ? tr('teamPrep.mh.picksBlue') : tr('teamPrep.mh.picksRed')}
                 </div>
                 {ROLES_ORDER.map((role) => {
                   const key = `${side}_${role}`;
@@ -382,7 +384,7 @@ export default function MatchHistoryView({
                       <span className="col-span-2 font-mono text-[10px] text-lo-silver">{role}</span>
                       <input
                         type="text"
-                        placeholder="Campeón"
+                        placeholder={tr('teamPrep.mh.champion')}
                         value={val.champ}
                         onChange={(e) =>
                           setManualPicks((p) => ({
@@ -417,13 +419,13 @@ export default function MatchHistoryView({
               onClick={() => setShowManualForm(false)}
               className="px-3 py-1.5 rounded border border-white/15 text-lo-silver cursor-pointer"
             >
-              Cancelar
+              {tr('teamPrep.mh.cancel')}
             </button>
             <button
               type="submit"
               className="px-4 py-1.5 rounded bg-lo-gold text-lo-deep font-bold cursor-pointer"
             >
-              Guardar partida
+              {tr('teamPrep.mh.saveMatch')}
             </button>
           </div>
         </form>
@@ -444,13 +446,13 @@ export default function MatchHistoryView({
                     : 'border-white/10 text-lo-silver'
                 }`}
               >
-                {t === 'ALL' ? 'Todos' : t}
+                {t === 'ALL' ? tr('teamPrep.mh.filterAll') : t}
               </button>
             ))}
           </div>
           <input
             type="text"
-            placeholder="Filtrar por equipo, campeón o archivo..."
+            placeholder={tr('teamPrep.mh.filterPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full sm:w-64 px-3 py-1.5 rounded bg-lo-deep border border-white/15 text-xs text-lo-beige"
@@ -463,21 +465,21 @@ export default function MatchHistoryView({
           const sgn = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
           return (
             <div data-testid="compare-panel" className="mx-3 mb-3 rounded-lg border border-lo-gold/30 bg-lo-gold/5 p-3 text-xs text-lo-beige">
-              {!c ? <span className="text-lo-silver">No se pudo evaluar alguno de los dos drafts (faltan campeones).</span> : (
+              {!c ? <span className="text-lo-silver">{tr('teamPrep.mh.cmpCannotEval')}</span> : (
                 <>
-                  <div className="font-mono text-[10px] uppercase tracking-widest text-lo-gold mb-2">Comparación del motor (punto de vista del lado azul)</div>
+                  <div className="font-mono text-[10px] uppercase tracking-widest text-lo-gold mb-2">{tr('teamPrep.mh.cmpHeading')}</div>
                   <div className="overflow-x-auto">
                     <div className="grid grid-cols-3 gap-x-4 gap-y-1 tabular-nums min-w-[460px]">
                       <span className="text-lo-silver">&nbsp;</span><span className="font-semibold">{ma!.date} · {ma!.blueTeamName} vs {ma!.redTeamName}</span><span className="font-semibold">{mb!.date} · {mb!.blueTeamName} vs {mb!.redTeamName}</span>
-                      <span className="text-lo-silver">Global</span><span>{c.a.overall.toFixed(1)}</span><span>{c.b.overall.toFixed(1)} <b className={c.dOverall >= 0 ? 'text-emerald-300' : 'text-amber-300'}>({sgn(c.dOverall)})</b></span>
-                      <span className="text-lo-silver">Líneas</span><span>{c.a.lane.toFixed(1)}</span><span>{c.b.lane.toFixed(1)} ({sgn(c.dLane)})</span>
-                      <span className="text-lo-silver">Composición</span><span>{c.a.comp.toFixed(1)}</span><span>{c.b.comp.toFixed(1)} ({sgn(c.dComp)})</span>
-                      <span className="text-lo-silver">Azul</span><span>{c.a.blue.map((x) => x ?? '—').join(' · ')}</span><span>{c.b.blue.map((x) => x ?? '—').join(' · ')}</span>
-                      <span className="text-lo-silver">Rojo</span><span>{c.a.red.map((x) => x ?? '—').join(' · ')}</span><span>{c.b.red.map((x) => x ?? '—').join(' · ')}</span>
+                      <span className="text-lo-silver">{tr('teamPrep.mh.cmpOverall')}</span><span>{c.a.overall.toFixed(1)}</span><span>{c.b.overall.toFixed(1)} <b className={c.dOverall >= 0 ? 'text-emerald-300' : 'text-amber-300'}>({sgn(c.dOverall)})</b></span>
+                      <span className="text-lo-silver">{tr('teamPrep.mh.cmpLanes')}</span><span>{c.a.lane.toFixed(1)}</span><span>{c.b.lane.toFixed(1)} ({sgn(c.dLane)})</span>
+                      <span className="text-lo-silver">{tr('teamPrep.mh.cmpComp')}</span><span>{c.a.comp.toFixed(1)}</span><span>{c.b.comp.toFixed(1)} ({sgn(c.dComp)})</span>
+                      <span className="text-lo-silver">{tr('teamPrep.mh.cmpBlue')}</span><span>{c.a.blue.map((x) => x ?? '—').join(' · ')}</span><span>{c.b.blue.map((x) => x ?? '—').join(' · ')}</span>
+                      <span className="text-lo-silver">{tr('teamPrep.mh.cmpRed')}</span><span>{c.a.red.map((x) => x ?? '—').join(' · ')}</span><span>{c.b.red.map((x) => x ?? '—').join(' · ')}</span>
                     </div>
                   </div>
-                  {c.shared.length > 0 && <div className="mt-2 text-[11px] text-lo-silver">Campeones en común: {c.shared.join(', ')}</div>}
-                  {!(c.a.complete && c.b.complete) && <div className="mt-1 text-[11px] text-amber-300/90">Algún draft está incompleto: el valor es parcial.</div>}
+                  {c.shared.length > 0 && <div className="mt-2 text-[11px] text-lo-silver">{tr('teamPrep.mh.cmpShared', { list: c.shared.join(', ') })}</div>}
+                  {!(c.a.complete && c.b.complete) && <div className="mt-1 text-[11px] text-amber-300/90">{tr('teamPrep.mh.cmpIncomplete')}</div>}
                 </>
               )}
             </div>
@@ -488,10 +490,10 @@ export default function MatchHistoryView({
           <div className="py-12 text-center space-y-2 px-4">
             <History className="w-6 h-6 text-lo-silver/40 mx-auto" />
             <p className="text-xs text-lo-silver">
-              No hay partidas registradas con estos filtros.
+              {tr('teamPrep.mh.emptyFiltered')}
             </p>
             <p className="text-[11px] text-lo-silver/70">
-              Podés guardar el draft actual del Sandbox en 1 clic, registrar una partida manual o subir un JSON/.rofl.
+              {tr('teamPrep.mh.emptyHint')}
             </p>
           </div>
         ) : (
@@ -499,14 +501,14 @@ export default function MatchHistoryView({
             <table className="w-full text-left text-xs border-collapse tabular-nums">
               <thead>
                 <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver bg-black/20">
-                  <th className="py-2.5 px-3 w-8" title="Elegí dos drafts para compararlos">Cmp</th>
-                  <th className="py-2.5 px-3">Fecha</th>
-                  <th className="py-2.5 px-3">Tag</th>
-                  <th className="py-2.5 px-3">Equipos</th>
-                  <th className="py-2.5 px-3">Resultado</th>
-                  <th className="py-2.5 px-3">Duración</th>
-                  <th className="py-2.5 px-3">Composición / Detalle</th>
-                  <th className="py-2.5 px-3 text-right">Acciones</th>
+                  <th className="py-2.5 px-3 w-8" title={tr('teamPrep.mh.colCmpTitle')}>{tr('teamPrep.mh.colCmp')}</th>
+                  <th className="py-2.5 px-3">{tr('teamPrep.mh.colDate')}</th>
+                  <th className="py-2.5 px-3">{tr('teamPrep.mh.colTag')}</th>
+                  <th className="py-2.5 px-3">{tr('teamPrep.mh.colTeams')}</th>
+                  <th className="py-2.5 px-3">{tr('teamPrep.mh.colResult')}</th>
+                  <th className="py-2.5 px-3">{tr('teamPrep.mh.colDuration')}</th>
+                  <th className="py-2.5 px-3">{tr('teamPrep.mh.colDetail')}</th>
+                  <th className="py-2.5 px-3 text-right">{tr('teamPrep.mh.colActions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -516,7 +518,7 @@ export default function MatchHistoryView({
                       <input
                         type="checkbox"
                         data-testid={`compare-check-${m.id}`}
-                        aria-label="Seleccionar para comparar"
+                        aria-label={tr('teamPrep.mh.selectToCompare')}
                         checked={compareIds.includes(m.id)}
                         onChange={(e) => setCompareIds((cur) => e.target.checked ? [...cur, m.id].slice(-2) : cur.filter((x) => x !== m.id))}
                       />
@@ -544,15 +546,15 @@ export default function MatchHistoryView({
                     <td className="py-2.5 px-3">
                       <div>
                         <span className="text-lo-blue font-medium">{m.blueTeamName}</span>
-                        <span className="text-lo-silver mx-1.5">vs</span>
+                        <span className="text-lo-silver mx-1.5">{tr('teamPrep.mh.vs')}</span>
                         <span className="text-lo-red font-medium">{m.redTeamName}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         <span className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${KIND_BADGE[m.recordKind].cls}`}>
-                          {KIND_BADGE[m.recordKind].label}
+                          {tr(KIND_BADGE[m.recordKind].label)}
                         </span>
                         <span className="text-[10px] font-mono text-lo-silver/80">
-                          {VERIFICATION_LABEL[m.verificationStatus]}
+                          {tr(VERIFICATION_LABEL[m.verificationStatus])}
                         </span>
                       </div>
                     </td>
@@ -567,10 +569,10 @@ export default function MatchHistoryView({
                               )
                             }
                             className="px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-[10px] font-mono text-emerald-300 hover:bg-emerald-500/20 cursor-pointer flex items-center gap-1"
-                            title="Promover draft a partida jugada con victoria"
+                            title={tr('teamPrep.mh.promoteWinTitle')}
                           >
                             <CheckCircle2 className="w-3 h-3" />
-                            Reg. WIN
+                            {tr('teamPrep.mh.regWin')}
                           </button>
                           <button
                             type="button"
@@ -580,13 +582,13 @@ export default function MatchHistoryView({
                               )
                             }
                             className="px-2 py-0.5 rounded border border-lo-red/40 bg-lo-red/10 text-[10px] font-mono text-lo-red hover:bg-lo-red/20 cursor-pointer"
-                            title="Promover draft a partida jugada con derrota"
+                            title={tr('teamPrep.mh.promoteLossTitle')}
                           >
-                            Reg. LOSS
+                            {tr('teamPrep.mh.regLoss')}
                           </button>
                         </div>
                       ) : m.recordKind === 'IMPORTED_REPLAY' ? (
-                        <span className="text-[11px] font-mono text-amber-300">Sin parsear</span>
+                        <span className="text-[11px] font-mono text-amber-300">{tr('teamPrep.mh.unparsed')}</span>
                       ) : (
                         <select
                           value={m.result}
@@ -609,7 +611,7 @@ export default function MatchHistoryView({
                         >
                           <option value="WIN">WIN</option>
                           <option value="LOSS">LOSS</option>
-                          <option value="UNKNOWN">N/D</option>
+                          <option value="UNKNOWN">{tr('teamPrep.mh.na')}</option>
                         </select>
                       )}
                     </td>
@@ -617,8 +619,8 @@ export default function MatchHistoryView({
                     <td className="py-2.5 px-3 max-w-[340px]">
                       {m.source === 'ROFL_METADATA_ONLY' && m.roflMeta ? (
                         <div className="text-[11px] text-amber-200">
-                          <span className="font-mono">{m.roflMeta.fileName}</span> (
-                          {Math.round(m.roflMeta.fileSizeBytes / 1024)} KB) — Parser binario pendiente
+                          <span className="font-mono">{m.roflMeta.fileName}</span>{' '}
+                          {tr('teamPrep.mh.roflLine', { kb: Math.round(m.roflMeta.fileSizeBytes / 1024) })}
                         </div>
                       ) : (
                         <div className="text-[11px] text-lo-silver truncate">
@@ -632,7 +634,7 @@ export default function MatchHistoryView({
                                   return `${p.side === 'BLUE' ? 'B' : 'R'}-${p.role}: ${champNameOf(p.championId)}${kda}`;
                                 })
                                 .join(' · ')
-                            : 'Sin participantes cargados'}
+                            : tr('teamPrep.mh.noParticipants')}
                         </div>
                       )}
                     </td>
@@ -646,7 +648,7 @@ export default function MatchHistoryView({
                           }))
                         }
                         className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
-                        aria-label={`Eliminar partida ${m.blueTeamName} vs ${m.redTeamName}`}
+                        aria-label={tr('teamPrep.mh.deleteMatchAria', { blue: m.blueTeamName, red: m.redTeamName })}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

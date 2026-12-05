@@ -48,6 +48,7 @@ import {
   TeamProfile,
 } from '../../teamPrep/types';
 import { regionLabel } from '../../teamPrep/riotRegions';
+import { useTranslation, type TranslationKey } from '../../i18n';
 
 interface RosterViewProps {
   workspace: TeamPrepWorkspaceState;
@@ -57,11 +58,11 @@ interface RosterViewProps {
   champions?: Champion[];
 }
 
-const RIOT_STATUS_LABELS: Record<RiotLinkStatus, { label: string; cls: string }> = {
-  UNLINKED: { label: 'Sin vincular', cls: 'text-lo-silver' },
-  REGISTERED: { label: 'Identificada (sin resolver PUUID)', cls: 'text-amber-300' },
-  LINKED: { label: 'Vinculada (consulta pública · sin verificar propiedad)', cls: 'text-cyan-300' },
-  CLAIMED: { label: 'Reclamada en equipo', cls: 'text-emerald-300' },
+const RIOT_STATUS_LABELS: Record<RiotLinkStatus, { label: TranslationKey; cls: string }> = {
+  UNLINKED: { label: 'teamPrep.ro.status.unlinked', cls: 'text-lo-silver' },
+  REGISTERED: { label: 'teamPrep.ro.status.registered', cls: 'text-amber-300' },
+  LINKED: { label: 'teamPrep.ro.status.linked', cls: 'text-cyan-300' },
+  CLAIMED: { label: 'teamPrep.ro.status.claimed', cls: 'text-emerald-300' },
 };
 
 function formatRankedBadge(entry: RiotRankedEntry | null | undefined, label: string): string | null {
@@ -78,6 +79,7 @@ export default function RosterView({
   onOpenPoolsForPlayer,
   champions = [],
 }: RosterViewProps) {
+  const { t: tr } = useTranslation();
   const [selectedTeamId, setSelectedTeamId] = useState<string>(
     workspace.activeOwnTeamId || workspace.teams[0]?.id || ''
   );
@@ -166,7 +168,7 @@ export default function RosterView({
           status: p.riotAccount?.status || 'REGISTERED',
           ...(p.riotAccount || {}),
           syncState: 'ERROR',
-          syncError: 'Ingresá un Riot ID completo en formato GameName#TAG.',
+          syncError: tr('teamPrep.ro.riotIdFormatError'),
         },
       }));
       return;
@@ -217,8 +219,8 @@ export default function RosterView({
                   ...merged.riotAccount,
                   syncState: 'SYNCING',
                   syncNote: waitingMs
-                    ? `Límite de Riot alcanzado: esperando ${Math.round(waitingMs / 1000)}s para continuar…`
-                    : `Descargando historial… ${backlogRemaining} partidas pendientes`,
+                    ? tr('teamPrep.ro.rateLimited', { s: Math.round(waitingMs / 1000) })
+                    : tr('teamPrep.ro.downloading', { n: backlogRemaining }),
                 }
               : null,
           }));
@@ -234,7 +236,7 @@ export default function RosterView({
         riotAccount: loop.player.riotAccount
           ? {
               ...loop.player.riotAccount,
-              syncNote: loop.stoppedReason || (loop.completed ? 'Historial completo.' : loop.player.riotAccount.syncNote),
+              syncNote: loop.stoppedReason || (loop.completed ? tr('teamPrep.ro.historyComplete') : loop.player.riotAccount.syncNote),
             }
           : null,
       }));
@@ -266,7 +268,7 @@ export default function RosterView({
                     ...base.riotAccount,
                     syncState: 'ERROR',
                     syncError:
-                      'Cuenta vinculada, pero falló la carga de partidas/maestrías. Reintentá con Sync.',
+                      tr('teamPrep.ro.linkedButLoadFailed'),
                   }
                 : null,
             };
@@ -276,7 +278,7 @@ export default function RosterView({
           // continue to standard error handler
         }
       }
-      const msg = syncErr instanceof Error && syncErr.message ? syncErr.message : 'No se pudo vincular el Riot ID.';
+      const msg = syncErr instanceof Error && syncErr.message ? syncErr.message : tr('teamPrep.ro.linkFailed');
       updatePlayerById(team.id, player.id, (p) => ({
         ...p,
         riotAccount: p.riotAccount
@@ -315,7 +317,7 @@ export default function RosterView({
           status: p.riotAccount?.status || 'REGISTERED',
           ...(p.riotAccount || {}),
           syncState: 'ERROR',
-          syncError: 'Ingresá GameName#TAG antes de sincronizar.',
+          syncError: tr('teamPrep.ro.riotIdBeforeSync'),
         },
       }));
       return;
@@ -366,8 +368,8 @@ export default function RosterView({
                   ...merged.riotAccount,
                   syncState: 'SYNCING',
                   syncNote: waitingMs
-                    ? `Límite de Riot alcanzado: esperando ${Math.round(waitingMs / 1000)}s para continuar…`
-                    : `Descargando historial… ${backlogRemaining} partidas pendientes`,
+                    ? tr('teamPrep.ro.rateLimited', { s: Math.round(waitingMs / 1000) })
+                    : tr('teamPrep.ro.downloading', { n: backlogRemaining }),
                 }
               : null,
           }));
@@ -383,12 +385,12 @@ export default function RosterView({
         riotAccount: loop.player.riotAccount
           ? {
               ...loop.player.riotAccount,
-              syncNote: loop.stoppedReason || (loop.completed ? 'Historial completo.' : loop.player.riotAccount.syncNote),
+              syncNote: loop.stoppedReason || (loop.completed ? tr('teamPrep.ro.historyComplete') : loop.player.riotAccount.syncNote),
             }
           : null,
       }));
     } catch (err: unknown) {
-      const msg = err instanceof Error && err.message ? err.message : 'Error al sincronizar datos desde Riot API.';
+      const msg = err instanceof Error && err.message ? err.message : tr('teamPrep.ro.syncFailed');
       updatePlayerById(team.id, player.id, (p) => ({
         ...p,
         riotAccount: p.riotAccount
@@ -419,7 +421,7 @@ export default function RosterView({
           if (p.riotAccount.puuid && p.riotAccount.puuid !== done.puuid) {
             setRsoFeedback({
               playerId: player.id,
-              error: 'La cuenta verificada por RSO no coincide con el PUUID vinculado a este jugador.',
+              error: tr('teamPrep.ro.rsoMismatch'),
             });
             return p;
           }
@@ -437,7 +439,7 @@ export default function RosterView({
     } catch (err: unknown) {
       setRsoFeedback({
         playerId: player.id,
-        error: err instanceof Error && err.message ? err.message : 'No se pudo completar la verificación RSO.',
+        error: err instanceof Error && err.message ? err.message : tr('teamPrep.ro.rsoFailed'),
       });
     } finally {
       setBusyByPlayer((prev) => {
@@ -512,7 +514,7 @@ export default function RosterView({
   if (!team) {
     return (
       <div className="p-8 rounded-lg border border-lo-border bg-[#060f19] text-center text-xs text-lo-silver">
-        No hay equipos creados todavía.
+        {tr('teamPrep.ro.noTeams')}
       </div>
     );
   }
@@ -523,7 +525,7 @@ export default function RosterView({
       <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-lg border border-lo-border bg-[#060f19]">
         <div className="flex items-center gap-2 text-xs">
           <Users className="w-4 h-4 text-lo-gold" />
-          <span className="font-semibold text-lo-beige">Equipo seleccionado:</span>
+          <span className="font-semibold text-lo-beige">{tr('teamPrep.ro.selectedTeam')}</span>
           <select
             value={team.id}
             onChange={(e) => setSelectedTeamId(e.target.value)}
@@ -531,7 +533,7 @@ export default function RosterView({
           >
             {workspace.teams.map((t) => (
               <option key={t.id} value={t.id}>
-                [{t.tag}] {t.name} ({t.sideType === 'OWN' ? 'Propio' : 'Rival'})
+                [{t.tag}] {t.name} ({t.sideType === 'OWN' ? tr('teamPrep.ro.sideOwn') : tr('teamPrep.ro.sideRival')})
               </option>
             ))}
           </select>
@@ -541,12 +543,12 @@ export default function RosterView({
           {capabilities.riotApiConfigured ? (
             <span className="inline-flex items-center gap-1.5 text-emerald-300">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              Riot API activa en servidor · Resolución pública de PUUID (no demuestra propiedad)
+              {tr('teamPrep.ro.riotApiActive')}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-amber-300">
               <AlertCircle className="w-3.5 h-3.5" />
-              Riot API sin configurar en servidor (falta RIOT_API_KEY)
+              {tr('teamPrep.ro.riotApiMissing')}
             </span>
           )}
         </div>
@@ -556,7 +558,7 @@ export default function RosterView({
       <div className="rounded-lg border border-lo-border bg-[#060f19] overflow-hidden">
         <div className="px-4 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
-            Alineación y cuentas Riot
+            {tr('teamPrep.ro.lineupHeading')}
           </h3>
           <div className="flex items-center gap-2">
             {opggTeamUrl() && (
@@ -566,13 +568,13 @@ export default function RosterView({
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-2.5 py-1 rounded border border-sky-400/40 text-[11px] text-sky-300 hover:bg-sky-500/10 cursor-pointer"
-                title="Abre el multisearch de op.gg con todos los jugadores del equipo"
+                title={tr('teamPrep.ro.opggTeamTitle')}
               >
-                Equipo en op.gg ↗
+                {tr('teamPrep.ro.opggTeam')}
               </a>
             )}
             <span className="text-[11px] font-mono text-lo-silver tabular-nums">
-              {team.roster.filter((p) => p.displayName.trim()).length} jugadores cargados
+              {tr('teamPrep.ro.playersLoaded', { n: team.roster.filter((p) => p.displayName.trim()).length })}
             </span>
           </div>
         </div>
@@ -581,13 +583,13 @@ export default function RosterView({
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver bg-black/20">
-                <th className="py-2.5 px-3">Posición</th>
-                <th className="py-2.5 px-3">Jugador</th>
-                <th className="py-2.5 px-3">Riot ID (Nombre#Tag)</th>
-                <th className="py-2.5 px-3">Región</th>
-                <th className="py-2.5 px-3">Estado & Ranked</th>
-                <th className="py-2.5 px-3">Pool</th>
-                <th className="py-2.5 px-3 text-right">Acciones</th>
+                <th className="py-2.5 px-3">{tr('teamPrep.ro.colPosition')}</th>
+                <th className="py-2.5 px-3">{tr('teamPrep.ro.colPlayer')}</th>
+                <th className="py-2.5 px-3">{tr('teamPrep.ro.colRiotId')}</th>
+                <th className="py-2.5 px-3">{tr('teamPrep.ro.colRegion')}</th>
+                <th className="py-2.5 px-3">{tr('teamPrep.ro.colStatus')}</th>
+                <th className="py-2.5 px-3">{tr('teamPrep.ro.colPool')}</th>
+                <th className="py-2.5 px-3 text-right">{tr('teamPrep.ro.colActions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -606,13 +608,13 @@ export default function RosterView({
                     <td className="py-2.5 px-3 font-mono font-bold text-lo-gold whitespace-nowrap align-top">
                       {player.position}
                       {!player.isStarter && (
-                        <span className="ml-1.5 text-[10px] font-normal text-lo-silver">(Sub)</span>
+                        <span className="ml-1.5 text-[10px] font-normal text-lo-silver">{tr('teamPrep.ro.subBadge')}</span>
                       )}
                     </td>
                     <td className="py-2.5 px-3 min-w-[140px] align-top">
                       <input
                         type="text"
-                        placeholder={`Nombre ${player.position}`}
+                        placeholder={tr('teamPrep.ro.playerNamePlaceholder', { pos: player.position })}
                         value={player.displayName}
                         onChange={(e) =>
                           updatePlayer(player.id, (p) => ({
@@ -623,14 +625,14 @@ export default function RosterView({
                         className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige focus:outline-none focus:border-lo-gold"
                       />
                       <div className="mt-1.5 flex flex-wrap items-center gap-1" data-testid={`flex-positions-${player.position}`}>
-                        <span className="text-[9px] font-mono text-lo-silver/70 mr-0.5" title="Otras posiciones que este jugador puede cubrir: el motor le considera esos roles">Flexea:</span>
+                        <span className="text-[9px] font-mono text-lo-silver/70 mr-0.5" title={tr('teamPrep.ro.flexLabelTitle')}>{tr('teamPrep.ro.flexLabel')}</span>
                         {ROLES_ORDER.filter((r) => r !== player.position).map((r) => {
                           const on = (player.flexPositions || []).includes(r);
                           return (
                             <button
                               key={r}
                               type="button"
-                              title={on ? `${player.displayName || 'El jugador'} flexea ${r} (clic para quitar)` : `Marcar ${r} como rol flex de ${player.displayName || 'este jugador'}`}
+                              title={on ? tr('teamPrep.ro.flexOnTitle', { name: player.displayName || tr('teamPrep.ro.thePlayer'), role: r }) : tr('teamPrep.ro.flexOffTitle', { role: r, name: player.displayName || tr('teamPrep.ro.thisPlayer') })}
                               onClick={() =>
                                 updatePlayer(player.id, (p) => ({
                                   ...p,
@@ -650,7 +652,7 @@ export default function RosterView({
                     <td className="py-2.5 px-3 min-w-[180px] align-top">
                       <input
                         type="text"
-                        placeholder="GameName#TAG"
+                        placeholder={tr('teamPrep.ro.riotIdPlaceholder')}
                         value={inputVal}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && capabilities.riotApiConfigured && !busyState) {
@@ -672,7 +674,7 @@ export default function RosterView({
                               : player.riotAccount.gameName
                             : '') && (
                           <div className="mt-1 text-[10px] font-mono text-amber-300/90">
-                            Pendiente de vincular · pulsá Vincular o Enter
+                            {tr('teamPrep.ro.pendingLink')}
                           </div>
                         )}
                     </td>
@@ -698,7 +700,7 @@ export default function RosterView({
                                   rankedFlex: null,
                                   syncState: 'IDLE',
                                   syncError: null,
-                                  syncNote: 'Región actualizada · pulsá Vincular para resolver.',
+                                  syncNote: tr('teamPrep.ro.regionUpdated'),
                                 }
                               : {
                                   gameName: '',
@@ -725,8 +727,8 @@ export default function RosterView({
                           }`}
                         >
                           {player.riotAccount?.ownershipVerified
-                            ? 'Verificada vía Riot RSO'
-                            : statusMeta.label}
+                            ? tr('teamPrep.ro.verifiedRso')
+                            : tr(statusMeta.label)}
                         </span>
                         {player.riotAccount?.puuid && !player.riotAccount.ownershipVerified && (
                           capabilities.riotRsoConfigured ? (
@@ -735,25 +737,25 @@ export default function RosterView({
                               disabled={Boolean(busyState)}
                               onClick={() => handleVerifyRsoPopup(player)}
                               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-400/35 text-[10px] font-mono text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-50 cursor-pointer"
-                              title="Demostrar posesión oficial con Riot Sign On (RSO)"
+                              title={tr('teamPrep.ro.rsoProveTitle')}
                             >
                               <ShieldCheck className="w-3 h-3" />
-                              Verificar RSO
+                              {tr('teamPrep.ro.verifyRso')}
                             </button>
                           ) : (
                             <span
                               className="text-[10px] font-mono text-lo-silver/75"
-                              title="La verificación oficial de propiedad requiere credenciales RIOT_RSO_CLIENT_ID / SECRET"
+                              title={tr('teamPrep.ro.rsoPendingTitle')}
                             >
-                              (RSO pendiente)
+                              {tr('teamPrep.ro.rsoPending')}
                             </span>
                           )
                         )}
                       </div>
                       {player.riotAccount?.summonerLevel ? (
                         <div className="text-[10px] font-mono text-lo-silver">
-                          Nv. {player.riotAccount.summonerLevel}
-                          {soloBadge ? ` · ${soloBadge}` : ' · Unranked SoloQ'}
+                          {tr('teamPrep.ro.levelLine', { n: player.riotAccount.summonerLevel })}
+                          {soloBadge ? ` · ${soloBadge}` : tr('teamPrep.ro.unrankedSolo')}
                         </div>
                       ) : null}
                       {flexBadge && (
@@ -762,20 +764,20 @@ export default function RosterView({
                       {busyState && (
                         <div className="text-[10px] font-mono text-cyan-300 flex items-center gap-1">
                           <Loader2 className="w-3 h-3 animate-spin" />
-                          {busyState === 'LINKING' ? 'Resolviendo PUUID...' : 'Sincronizando Riot API...'}
+                          {busyState === 'LINKING' ? tr('teamPrep.ro.resolvingPuuid') : tr('teamPrep.ro.syncingRiot')}
                         </div>
                       )}
                       {!busyState && player.riotAccount?.syncState === 'UPDATED' && player.riotAccount.lastSyncedAt && (() => {
                         const q = summarizeLogByQueue(player.riotAccount.matchLog);
                         const queueParts = QUEUE_GROUPS.filter((g) => q[g].games > 0).map(
-                          (g) => `${QUEUE_GROUP_LABEL[g]} ${q[g].games}J`
+                          (g) => tr('teamPrep.ro.queueGames', { label: QUEUE_GROUP_LABEL[g], n: q[g].games })
                         );
                         return (
                           <div className="text-[10px] font-mono text-emerald-300/90 space-y-0.5">
                             <div>
-                              Sync {new Date(player.riotAccount.lastSyncedAt).toLocaleString()}
+                              {tr('teamPrep.ro.syncAt', { date: new Date(player.riotAccount.lastSyncedAt).toLocaleString() })}
                               {typeof player.riotAccount.analyzedMatchesCount === 'number'
-                                ? ` · Muestra: ${player.riotAccount.analyzedMatchesCount}J SR`
+                                ? tr('teamPrep.ro.sample', { n: player.riotAccount.analyzedMatchesCount })
                                 : ''}
                             </div>
                             {queueParts.length > 0 && (
@@ -798,7 +800,7 @@ export default function RosterView({
                       )}
                     </td>
                     <td className="py-2.5 px-3 font-mono tabular-nums text-lo-beige align-top whitespace-nowrap">
-                      {player.pool.length} champs
+                      {tr('teamPrep.ro.champsCount', { n: player.pool.length })}
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap align-top">
                       <div className="inline-flex items-center gap-1.5">
@@ -808,7 +810,7 @@ export default function RosterView({
                             target="_blank"
                             rel="noopener noreferrer"
                             className="px-2 py-1 rounded border border-sky-400/35 text-[11px] text-sky-300 hover:bg-sky-500/10 cursor-pointer"
-                            title="Abrir el perfil en op.gg"
+                            title={tr('teamPrep.ro.opggProfileTitle')}
                           >
                             op.gg ↗
                           </a>
@@ -819,13 +821,13 @@ export default function RosterView({
                           onClick={() => handleResolvePlayerRiot(player)}
                           title={
                             capabilities.riotApiConfigured
-                              ? 'Vincular Riot ID y guardar Ranked, Maestría y Champion Pool'
-                              : 'Configurá RIOT_API_KEY en el servidor para vincular'
+                              ? tr('teamPrep.ro.linkTitleOk')
+                              : tr('teamPrep.ro.linkTitleNoKey')
                           }
                           className="px-2 py-1 rounded border border-cyan-400/35 text-[11px] text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
                         >
                           <Link2 className="w-3 h-3" />
-                          Vincular
+                          {tr('teamPrep.ro.link')}
                         </button>
                         <button
                           type="button"
@@ -833,8 +835,8 @@ export default function RosterView({
                           onClick={() => handleSyncPlayerRiot(player)}
                           title={
                             capabilities.riotApiConfigured
-                              ? 'Forzar actualización de maestría, rango y partidas recientes hacia Champion Pool'
-                              : 'Configurá RIOT_API_KEY en el servidor para sincronizar'
+                              ? tr('teamPrep.ro.syncTitleOk')
+                              : tr('teamPrep.ro.syncTitleNoKey')
                           }
                           className="px-2 py-1 rounded border border-emerald-400/35 text-[11px] text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center gap-1"
                         >
@@ -854,8 +856,8 @@ export default function RosterView({
                               updatePlayer(player.id, (p) => ({ ...p, riotAccount: null }));
                             }}
                             className="p-1.5 text-lo-silver hover:text-amber-300 cursor-pointer"
-                            title="Desvincular cuenta Riot (conserva tu pool cargado)"
-                            aria-label={`Desvincular cuenta Riot de ${player.displayName || player.position}`}
+                            title={tr('teamPrep.ro.unlinkTitle')}
+                            aria-label={tr('teamPrep.ro.unlinkAria', { name: player.displayName || player.position })}
                           >
                             <Unlink className="w-3.5 h-3.5" />
                           </button>
@@ -865,7 +867,7 @@ export default function RosterView({
                           onClick={() => onOpenPoolsForPlayer(team.id, player.id)}
                           className="px-2.5 py-1 rounded border border-lo-gold/35 text-[11px] text-lo-gold hover:bg-lo-gold/10 cursor-pointer"
                         >
-                          Pool
+                          {tr('teamPrep.ro.pool')}
                         </button>
                         {!player.isStarter && (
                           <button
@@ -877,8 +879,8 @@ export default function RosterView({
                               }))
                             }
                             className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
-                            title="Quitar suplente"
-                            aria-label={`Quitar suplente ${player.displayName || player.position}`}
+                            title={tr('teamPrep.ro.removeSubTitle')}
+                            aria-label={tr('teamPrep.ro.removeSubAria', { name: player.displayName || player.position })}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -896,10 +898,10 @@ export default function RosterView({
           onSubmit={handleAddSub}
           className="p-3 border-t border-white/10 bg-black/20 flex flex-wrap items-center gap-2 text-xs"
         >
-          <span className="text-lo-silver font-mono text-[11px]">Agregar suplente:</span>
+          <span className="text-lo-silver font-mono text-[11px]">{tr('teamPrep.ro.addSubLabel')}</span>
           <input
             type="text"
-            placeholder="Nombre del suplente"
+            placeholder={tr('teamPrep.ro.subNamePlaceholder')}
             value={subName}
             onChange={(e) => setSubName(e.target.value)}
             className="min-w-0 w-full sm:w-auto flex-1 sm:flex-none px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -920,7 +922,7 @@ export default function RosterView({
             className="px-3 py-1.5 rounded border border-white/15 text-lo-beige hover:border-lo-gold flex items-center gap-1 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            Agregar suplente
+            {tr('teamPrep.ro.addSub')}
           </button>
         </form>
       </div>
@@ -929,16 +931,16 @@ export default function RosterView({
       <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
-            Coaching y Staff
+            {tr('teamPrep.ro.staffHeading')}
           </h3>
           <span className="text-[11px] font-mono text-lo-silver tabular-nums">
-            {team.staff.length} registrados
+            {tr('teamPrep.ro.staffCount', { n: team.staff.length })}
           </span>
         </div>
 
         {team.staff.length === 0 ? (
           <p className="text-xs text-lo-silver/80">
-            No hay coaches, analistas ni managers registrados en este equipo todavía.
+            {tr('teamPrep.ro.noStaff')}
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -963,7 +965,7 @@ export default function RosterView({
                     }))
                   }
                   className="p-1.5 text-lo-silver hover:text-lo-red cursor-pointer"
-                  aria-label={`Quitar del staff a ${st.displayName}`}
+                  aria-label={tr('teamPrep.ro.removeStaffAria', { name: st.displayName })}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -975,7 +977,7 @@ export default function RosterView({
         <form onSubmit={handleAddStaff} className="pt-2 border-t border-white/10 flex flex-wrap gap-2 text-xs">
           <input
             type="text"
-            placeholder="Nombre del coach / analista"
+            placeholder={tr('teamPrep.ro.staffNamePlaceholder')}
             value={staffName}
             onChange={(e) => setStaffName(e.target.value)}
             className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -993,7 +995,7 @@ export default function RosterView({
           </select>
           <input
             type="text"
-            placeholder="Handle / contacto (opcional)"
+            placeholder={tr('teamPrep.ro.staffHandlePlaceholder')}
             value={staffHandle}
             onChange={(e) => setStaffHandle(e.target.value)}
             className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -1003,7 +1005,7 @@ export default function RosterView({
             className="px-3 py-1.5 rounded border border-lo-gold/40 text-lo-gold hover:bg-lo-gold/10 flex items-center gap-1 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            Añadir staff
+            {tr('teamPrep.ro.addStaff')}
           </button>
         </form>
       </div>

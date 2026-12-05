@@ -32,6 +32,7 @@ import { getRoleViabilityAssessment, ALL_ROLES } from "../utils/championRoles";
 import { evaluateAllMechanicalInteractions } from "../utils/mechanicalInteractions";
 import { getDataProvenanceReport } from "../utils/patchKnowledgeService";
 import { proChampion, PRO_SOURCE } from "../utils/proMeta";
+import { useTranslation } from "../i18n";
 
 interface CodexModalProps {
   champion: Champion;
@@ -48,6 +49,7 @@ export default function CodexModal({
   onSelectAsDraft,
   canDraft = false,
 }: CodexModalProps) {
+  const { t } = useTranslation();
   const [details, setDetails] = useState<ChampionDetails | null>(null);
 
   // Lazy-load 351KB codex dataset only when CodexModal opens
@@ -144,18 +146,18 @@ export default function CodexModal({
     }[difficultyKey] || "bg-lo-gold/20 text-lo-gold border-lo-gold/30";
 
   const difficultyTranslation: Record<string, string> = {
-    Easy: "Fácil",
-    Medium: "Medio",
-    Hard: "Difícil",
-    Extreme: "Extremo",
-    Vanguard: "Vanguardia",
+    Easy: t("modals.codex.difficulty.easy"),
+    Medium: t("modals.codex.difficulty.medium"),
+    Hard: t("modals.codex.difficulty.hard"),
+    Extreme: t("modals.codex.difficulty.extreme"),
+    Vanguard: t("modals.codex.difficulty.vanguard"),
   };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Códice de ${champion.name}`}
+      aria-label={t("modals.codex.ariaLabel", { name: champion.name })}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -187,15 +189,15 @@ export default function CodexModal({
           <div className="flex items-center gap-2 px-3 py-1 bg-lo-gold/10 border border-lo-gold/30 rounded-lg">
             <Sparkles className="w-3.5 h-3.5 text-lo-gold" />
             <span className="text-[9px] font-bold text-lo-gold uppercase tracking-[0.2em] font-mono">
-              CÓDICE COMPETITIVO • PATCH {provenance.activePatchVersion}
+              {t("modals.codex.header", { patch: provenance.activePatchVersion })}
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar códice"
+            aria-label={t('modals.codex.close')}
             className="w-9 h-9 rounded-full bg-lo-deep/80 border border-white/10 flex items-center justify-center text-lo-silver hover:text-white hover:border-lo-gold transition-all"
-            title="Volver al Draft"
+            title={t('modals.codex.backToDraft')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -232,10 +234,10 @@ export default function CodexModal({
                 </p>
                 <div className="flex flex-wrap items-center gap-2 mt-1 justify-center sm:justify-start text-[10px] font-mono">
                   <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-cyan-300">
-                    Daño: {capabilities.damageProfile.primaryStyle}
+                    {t("modals.codex.damage", { style: capabilities.damageProfile.primaryStyle })}
                   </span>
                   <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-lo-silver">
-                    Rango: {capabilities.attackRange} ({capabilities.isMelee ? "Melee" : "Ranged"})
+                    {t("modals.codex.range", { range: capabilities.attackRange, type: capabilities.isMelee ? "Melee" : "Ranged" })}
                   </span>
                 </div>
               </div>
@@ -245,7 +247,7 @@ export default function CodexModal({
             <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-2.5">
               <h3 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5" />
-                Viabilidad Posicional en 5 Carriles
+                {t('modals.codex.roleViability')}
               </h3>
               <div className="grid grid-cols-5 gap-1.5 font-mono text-center">
                 {roleMatrix.map(({ role, assessment }) => {
@@ -277,15 +279,15 @@ export default function CodexModal({
                 <div className="flex items-center justify-between">
                   <h3 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
                     <Trophy className="w-3.5 h-3.5" />
-                    Evidencia Competitiva Pro ({proStats.n} partidas)
+                    {t("modals.codex.proEvidence", { count: proStats.n })}
                   </h3>
                   <span className="text-[9px] font-mono text-lo-silver/70">
-                    {proStats.reliable ? 'Muestra confiable' : 'Muestra acotada'}
+                    {proStats.reliable ? t('modals.codex.sampleReliable') : t('modals.codex.sampleLimited')}
                   </span>
                 </div>
                 <div className="grid grid-cols-4 gap-2 text-center font-mono">
                   <div className="p-2 rounded-lg bg-black/35 border border-white/10">
-                    <div className="text-[8px] text-lo-silver uppercase">Presencia</div>
+                    <div className="text-[8px] text-lo-silver uppercase">{t('modals.codex.presence')}</div>
                     <div className="text-xs font-bold text-lo-gold">{Math.round(proStats.presence * 100)}%</div>
                   </div>
                   <div className="p-2 rounded-lg bg-black/35 border border-white/10">
@@ -302,7 +304,7 @@ export default function CodexModal({
                   </div>
                 </div>
                 <p className="text-[9px] text-lo-silver/70 leading-snug">
-                  Fuente: {PRO_SOURCE.label}. *Winrate contraído hacia 50% para evitar sobreajuste por muestra pequeña.
+                  {t("modals.codex.proSource", { source: PRO_SOURCE.label })}
                 </p>
               </div>
             )}
@@ -312,13 +314,13 @@ export default function CodexModal({
               <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3.5">
                 <h3 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
                   <TrendingUp className="w-3.5 h-3.5" />
-                  Estadísticas Base (Riot Data Dragon)
+                  {t('modals.codex.baseStats')}
                 </h3>
 
                 <div className="space-y-3 font-mono text-[9px] text-lo-silver">
                   <div className="space-y-1">
                     <div className="flex justify-between items-center text-[10px]">
-                      <span>Vida Base</span>
+                      <span>{t('modals.codex.baseHealth')}</span>
                       <span className="text-lo-beige font-bold">{details.stats.baseHp} HP</span>
                     </div>
                     <div className="h-1.5 bg-lo-deep rounded-full overflow-hidden border border-white/5">
@@ -333,7 +335,7 @@ export default function CodexModal({
                     <div className="space-y-1.5">
                       <div className="flex justify-between text-[10px]">
                         <span className="flex items-center gap-1">
-                          <Shield className="w-3 h-3 text-lo-blue" /> Armadura
+                          <Shield className="w-3 h-3 text-lo-blue" /> {t('modals.codex.armor')}
                         </span>
                         <span className="font-bold text-lo-beige">{details.stats.baseArmor}</span>
                       </div>
@@ -348,7 +350,7 @@ export default function CodexModal({
                     <div className="space-y-1.5">
                       <div className="flex justify-between text-[10px]">
                         <span className="flex items-center gap-1">
-                          <Shield className="w-3 h-3 text-purple-400" /> Resistencia Mágica
+                          <Shield className="w-3 h-3 text-purple-400" /> {t('modals.codex.magicResist')}
                         </span>
                         <span className="font-bold text-lo-beige">{details.stats.baseMr}</span>
                       </div>
@@ -363,7 +365,7 @@ export default function CodexModal({
 
                   <div className="space-y-1.5 pt-1">
                     <div className="flex justify-between items-center text-[10px]">
-                      <span>Rango de Ataque</span>
+                      <span>{t('modals.codex.attackRange')}</span>
                       <span className="text-lo-gold font-bold">{details.stats.attackRange}</span>
                     </div>
                     <div className="h-1.5 bg-lo-deep rounded-full overflow-hidden border border-white/5">
@@ -375,9 +377,9 @@ export default function CodexModal({
                   </div>
 
                   <div className="flex items-center justify-between pt-1 font-mono">
-                    <span>Recurso</span>
+                    <span>{t('modals.codex.resource')}</span>
                     <span className="px-2 py-0.5 rounded font-black uppercase text-[8px] tracking-widest bg-white/10 text-lo-beige border border-white/10">
-                      {details.stats.resourceType === "Mana" ? "Maná" : details.stats.resourceType === "Energy" ? "Energía" : details.stats.resourceType}
+                      {details.stats.resourceType === "Mana" ? t("modals.codex.mana") : details.stats.resourceType === "Energy" ? t("modals.codex.energy") : details.stats.resourceType}
                     </span>
                   </div>
                 </div>
@@ -388,13 +390,13 @@ export default function CodexModal({
             <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-4">
               <h3 className="text-[10px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
                 <Trophy className="w-3.5 h-3.5" />
-                Interacciones Mecánicas Verificadas (Motor Interno)
+                {t('modals.codex.mechInteractions')}
               </h3>
 
               <div className="space-y-3 text-[10px]">
                 <div>
                   <div className="text-lo-gold font-bold font-mono tracking-wider uppercase mb-1.5 text-[8.5px]">
-                    Sinergias Destacadas:
+                    {t('modals.codex.synergies')}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {mechanicalOverview.synergies.length > 0 ? (
@@ -409,14 +411,14 @@ export default function CodexModal({
                         </div>
                       ))
                     ) : (
-                      <span className="text-lo-silver/75 italic">Sinergia versátil estándar con múltiples composiciones.</span>
+                      <span className="text-lo-silver/75 italic">{t('modals.codex.synergiesNone')}</span>
                     )}
                   </div>
                 </div>
 
                 <div>
                   <div className="text-green-400 font-bold font-mono tracking-wider uppercase mb-1.5 text-[8.5px]">
-                    Ventaja Mecánica Sobre:
+                    {t('modals.codex.advantageOver')}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {mechanicalOverview.counters.length > 0 ? (
@@ -431,14 +433,14 @@ export default function CodexModal({
                         </div>
                       ))
                     ) : (
-                      <span className="text-lo-silver/75 italic">Sin anulaciones duras exclusivas; depende de ejecución en carril.</span>
+                      <span className="text-lo-silver/75 italic">{t('modals.codex.advantageNone')}</span>
                     )}
                   </div>
                 </div>
 
                 <div>
                   <div className="text-lo-red font-bold font-mono tracking-wider uppercase mb-1.5 text-[8.5px]">
-                    Amenazas Mecánicas Clave:
+                    {t('modals.codex.threats')}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {mechanicalOverview.threats.length > 0 ? (
@@ -453,7 +455,7 @@ export default function CodexModal({
                         </div>
                       ))
                     ) : (
-                      <span className="text-lo-silver/75 italic">Perfil estable frente a herramientas de interrupción comunes.</span>
+                      <span className="text-lo-silver/75 italic">{t('modals.codex.threatsNone')}</span>
                     )}
                   </div>
                 </div>
@@ -464,11 +466,11 @@ export default function CodexModal({
             <div className="bg-black/30 border border-white/10 rounded-2xl p-3.5 space-y-1.5 text-[10px] font-mono">
               <div className="flex items-center gap-1.5 text-cyan-300 font-bold uppercase text-[9px]">
                 <Database className="w-3.5 h-3.5" />
-                Procedencia de Conocimiento
+                {t('modals.codex.provenance')}
               </div>
-              <p className="text-lo-silver/80">• Datos oficiales: {provenance.layers.officialData.source} (v{provenance.layers.officialData.patch})</p>
-              <p className="text-lo-silver/80">• Cobertura mecánica: {provenance.layers.mechanicalProfiles.coveredCount}/{provenance.layers.mechanicalProfiles.totalCount} campeones</p>
-              <p className="text-amber-300/80">• Estadísticas externas (WR/PR/BR): No disponibles (cero métricas simuladas).</p>
+              <p className="text-lo-silver/80">{t("modals.codex.officialData", { source: provenance.layers.officialData.source, patch: provenance.layers.officialData.patch })}</p>
+              <p className="text-lo-silver/80">{t("modals.codex.mechCoverage", { covered: provenance.layers.mechanicalProfiles.coveredCount, total: provenance.layers.mechanicalProfiles.totalCount })}</p>
+              <p className="text-amber-300/80">{t('modals.codex.externalStats')}</p>
             </div>
           </div>
 
@@ -476,14 +478,14 @@ export default function CodexModal({
           <div className="col-span-1 lg:col-span-7 space-y-6">
             {!details ? (
               <div className="bg-white/5 border border-white/10 rounded-3xl p-10 text-center font-mono text-xs text-lo-gold animate-pulse">
-                Cargando detalles del kit e interacciones...
+                {t('modals.codex.loading')}
               </div>
             ) : (
               <>
                 <div className="bg-white/5 border border-white/15 rounded-3xl p-5 space-y-4">
                   <h3 className="text-[11px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5 border-b border-white/5 pb-2">
                     <Brain className="w-4 h-4 text-lo-gold" />
-                    Habilidades & Mecánicas del Kit
+                    {t('modals.codex.abilities')}
                   </h3>
 
                   <div className="space-y-3.5">
@@ -510,7 +512,7 @@ export default function CodexModal({
                 <div className="bg-lo-border border border-lo-gold/30 rounded-3xl p-5 space-y-4">
                   <h3 className="text-[11px] font-bold uppercase tracking-wider text-lo-gold font-mono flex items-center gap-1.5">
                     <Info className="w-4 h-4 text-lo-gold" />
-                    Consejos Clave del Motor Estratégico
+                    {t('modals.codex.tips')}
                   </h3>
                   <ul className="space-y-3 font-serif">
                     {details.masteryTips.map((tip, i) => (
@@ -534,7 +536,7 @@ export default function CodexModal({
                       className="w-full py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.25em] text-xs rounded-2xl hover:bg-white hover:scale-[1.01] active:scale-95 transition-all shadow-[0_0_30px_rgba(200,170,110,0.25)] flex items-center justify-center gap-2.5"
                     >
                       <Sparkles className="w-4 h-4" />
-                      Confirmar {champion.name} en el Tablero
+                      {t("modals.codex.confirm", { name: champion.name })}
                     </button>
                   </div>
                 )}

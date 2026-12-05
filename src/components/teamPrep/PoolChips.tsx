@@ -7,6 +7,7 @@ import { ChevronDown } from 'lucide-react';
 import { getChampIconUrl, handleChampIconError } from '../../services/lolService';
 import { rankPoolEntries, splitPool, type RankedPoolEntry } from '../../teamPrep/poolDisplay';
 import type { ChampionPoolEntry, RiotMasteryEntry } from '../../teamPrep/types';
+import { useTranslation } from '../../i18n';
 
 const TIER_STYLE: Record<string, string> = {
   SIGNATURE: 'border-lo-gold/60 bg-lo-gold/12 text-lo-gold',
@@ -15,7 +16,17 @@ const TIER_STYLE: Record<string, string> = {
   LEARNING: 'border-white/15 bg-white/5 text-lo-silver',
   SITUATIONAL: 'border-white/10 bg-white/[0.03] text-lo-silver',
 };
-const TIER_LABEL: Record<string, string> = { SIGNATURE: 'Signature', COMFORT: 'Comfort', FLEX: 'Flex', LEARNING: 'Aprendiendo', SITUATIONAL: 'Situacional' };
+type TFn = ReturnType<typeof useTranslation>['t'];
+function tierLabel(t: TFn, tier: string): string {
+  switch (tier) {
+    case 'SIGNATURE': return t('teamPrep.pool.tier.signature');
+    case 'COMFORT': return t('teamPrep.pool.tier.comfort');
+    case 'FLEX': return t('teamPrep.pool.tier.flex');
+    case 'LEARNING': return t('teamPrep.pool.tier.learning');
+    case 'SITUATIONAL': return t('teamPrep.pool.tier.situational');
+    default: return tier;
+  }
+}
 
 function Icon({ id, name, size }: { id: string; name: string; size: number }) {
   return (
@@ -34,20 +45,21 @@ function Icon({ id, name, size }: { id: string; name: string; size: number }) {
 }
 
 const CoreChip: React.FC<{ r: RankedPoolEntry; name: string }> = ({ r, name }) => {
+  const { t } = useTranslation();
   const wr = r.winRatePct;
   return (
     <div
       className={`flex items-center gap-2 pl-1.5 pr-2.5 py-1.5 rounded-lg border ${TIER_STYLE[r.entry.tier] ?? TIER_STYLE.SITUATIONAL}`}
-      title={`${name} · ${TIER_LABEL[r.entry.tier] ?? r.entry.tier}${r.games ? ` · ${r.games} partidas` : ''}${wr !== null ? ` · ${wr}% WR` : ''}${r.masteryPoints ? ` · ${Math.round(r.masteryPoints / 1000)}k maestría` : ''}`}
+      title={`${name} · ${tierLabel(t, r.entry.tier)}${r.games ? ` · ${t('teamPrep.pool.gamesCount', { n: r.games })}` : ''}${wr !== null ? ` · ${wr}% WR` : ''}${r.masteryPoints ? ` · ${t('teamPrep.pool.masteryK', { k: Math.round(r.masteryPoints / 1000) })}` : ''}`}
     >
       <Icon id={r.entry.championId} name={name} size={28} />
       <div className="leading-tight min-w-0">
         <div className="text-[12px] font-semibold text-lo-beige truncate">
           {name}
-          {r.highMastery && <span className="ml-1 text-lo-gold" aria-label="Maestría alta">★</span>}
+          {r.highMastery && <span className="ml-1 text-lo-gold" aria-label={t('teamPrep.pool.highMastery')}>★</span>}
         </div>
         <div className="text-[10px] text-lo-silver tabular-nums">
-          {r.games > 0 ? `${r.games} part.` : TIER_LABEL[r.entry.tier]}
+          {r.games > 0 ? t('teamPrep.pool.gamesShort', { n: r.games }) : tierLabel(t, r.entry.tier)}
           {wr !== null && r.games >= 3 ? <span className={wr >= 55 ? ' text-emerald-300' : wr < 45 ? ' text-red-300' : ''}> · {wr}%</span> : null}
         </div>
       </div>
@@ -56,10 +68,11 @@ const CoreChip: React.FC<{ r: RankedPoolEntry; name: string }> = ({ r, name }) =
 };
 
 const MiniChip: React.FC<{ r: RankedPoolEntry; name: string }> = ({ r, name }) => {
+  const { t } = useTranslation();
   return (
     <span
       className="inline-flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-md border border-white/10 bg-white/[0.03] text-[11px] text-lo-beige"
-      title={`${name} · ${TIER_LABEL[r.entry.tier] ?? r.entry.tier}${r.games ? ` · ${r.games} partidas` : ''}${r.masteryOnly ? ' · solo maestría, sin partidas recientes' : ''}`}
+      title={`${name} · ${tierLabel(t, r.entry.tier)}${r.games ? ` · ${t('teamPrep.pool.gamesCount', { n: r.games })}` : ''}${r.masteryOnly ? ` · ${t('teamPrep.pool.masteryOnly')}` : ''}`}
     >
       <Icon id={r.entry.championId} name={name} size={18} />
       {name}
@@ -74,7 +87,7 @@ export default function PoolChips({
   masteries,
   champNameOf,
   limit = 8,
-  emptyText = 'Pool vacío',
+  emptyText,
 }: {
   entries: ChampionPoolEntry[];
   masteries?: RiotMasteryEntry[];
@@ -82,9 +95,10 @@ export default function PoolChips({
   limit?: number;
   emptyText?: string;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const { core, secondary, rest } = useMemo(() => splitPool(rankPoolEntries(entries, masteries), limit), [entries, masteries, limit]);
-  if (entries.length === 0) return <div className="text-[11px] text-lo-silver/70">{emptyText}</div>;
+  if (entries.length === 0) return <div className="text-[11px] text-lo-silver/70">{emptyText ?? t('teamPrep.pool.empty')}</div>;
   return (
     <div className="space-y-2">
       {core.length > 0 && (
@@ -106,7 +120,7 @@ export default function PoolChips({
             aria-expanded={open}
           >
             <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} />
-            {open ? 'Ocultar' : `Ver ${rest.length} más`}
+            {open ? t('teamPrep.pool.hide') : t('teamPrep.pool.showMore', { n: rest.length })}
           </button>
           {open && (
             <div className="flex flex-wrap gap-1">
