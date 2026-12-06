@@ -374,8 +374,40 @@ export default function DraftReplayModal({
                           : ' (Rol sin confirmar)'
                         : ''}
                     </div>
-                    <div className="text-[10px] font-mono text-lo-silver/70 uppercase">
-                      Ejecutado por: {actedChampion.actor === 'USER' ? 'Jugador' : actedChampion.actor}
+                    <div className="text-[10px] font-mono text-lo-silver/70 uppercase flex flex-wrap items-center gap-2">
+                      <span>Ejecutado por: {actedChampion.actor === 'USER' ? 'Jugador' : actedChampion.actor}</span>
+                      {(() => {
+                        const ev = draft.timeline?.find(
+                          (e) =>
+                            e.turnNumber === clampedStep + 1 &&
+                            e.championId.toLowerCase() === actedChampion.championId.toLowerCase()
+                        );
+                        const swaps = draft.timeline?.filter(
+                          (e) =>
+                            e.actionType === 'ROLE_SWAP' &&
+                            e.championId.toLowerCase() === actedChampion.championId.toLowerCase()
+                        );
+                        if (!ev && (!swaps || swaps.length === 0)) return null;
+                        return (
+                          <>
+                            {ev?.provisionalRole && ev.finalRole && ev.provisionalRole !== ev.finalRole && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                                Flex: {ev.provisionalRole} → {ev.finalRole}
+                              </span>
+                            )}
+                            {typeof ev?.confidence === 'number' && ev.actionType === 'PICK' && (
+                              <span className="px-1.5 py-0.5 rounded bg-white/5 border border-white/15 text-lo-silver">
+                                Confianza rol: {ev.confidence}%
+                              </span>
+                            )}
+                            {swaps && swaps.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300">
+                                Swap manual: {swaps[swaps.length - 1].provisionalRole} → {swaps[swaps.length - 1].finalRole}
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>

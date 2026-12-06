@@ -118,6 +118,19 @@ export interface MechanicalTraceEvent {
   rejectionReason?: string;
 }
 
+export interface CompositionSynergyBreakdown {
+  laneSynergy: number;
+  jungleLaneSynergy: number;
+  globalCompSynergy: number;
+  teamfightSynergy: number;
+  carryProtection: number;
+  engageFollowUp: number;
+  objectiveControl: number;
+  damageBalance: number;
+  antiSynergyPenalty: number;
+  winConditionSupport: number;
+}
+
 export interface CompositionValueAnalysis {
   compositionValue: number;
   verdict: CompositionVerdict;
@@ -146,6 +159,7 @@ export interface CompositionValueAnalysis {
   unresolvedAspects?: string[];
   conditionalRisks?: string[];
   winConditionState?: WinConditionState;
+  synergyBreakdown?: CompositionSynergyBreakdown;
 }
 
 export interface CompositionLedgerEntry {

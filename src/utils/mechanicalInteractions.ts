@@ -24,6 +24,29 @@ import {
 import { getChampionCapabilities, ChampionCapabilities } from './championCapabilities';
 import { getChampionLaneProfile } from './championLaneProfiles';
 
+export type MechanicalClass =
+  | 'CLEANSE'
+  | 'CC_IMMUNITY'
+  | 'UNSTOPPABLE'
+  | 'SPELL_SHIELD'
+  | 'DAMAGE_REDUCTION'
+  | 'SHIELD'
+  | 'DASH_INTERRUPT'
+  | 'DASH_BLOCK_GROUNDING'
+  | 'CHANNEL_INTERRUPT'
+  | 'PROJECTILE_BLOCK'
+  | 'INVULNERABILITY'
+  | 'UNTARGETABILITY'
+  | 'FORCED_DISPLACEMENT';
+
+export type InteractionProvenance =
+  | 'Official'
+  | 'Ladder Master+ 26.23'
+  | 'Third-party'
+  | 'Verified Mechanical'
+  | 'Engine Inference'
+  | 'Manual';
+
 export interface MechanicalInteractionResult {
   category: RelationCategory;
   intensity: number;
@@ -33,6 +56,14 @@ export interface MechanicalInteractionResult {
   conditionalityDescription?: string;
   sourceAbility?: string;
   targetCapability?: string;
+  originAbility?: string;
+  responseAbility?: string;
+  neutralizedComponent?: string;
+  limitations?: string[];
+  mechanicalClass?: MechanicalClass;
+  provenance?: InteractionProvenance;
+  confidence?: 'HIGH' | 'MEDIUM' | 'LOW';
+  evidenceWeight?: number;
   directness?: 'DIRECT' | 'INDIRECT';
   phaseScope?: 'LANE' | 'SKIRMISH' | 'TEAMFIGHT' | 'ALL_PHASES';
   frequency?: 'CONSTANT' | 'ROTATIONAL' | 'ULTIMATE_CD';
@@ -47,6 +78,9 @@ export interface MechanicalInteractionResult {
     | 'BASIC_ATTACK_DENIAL'
     | 'BLIND_ANTI_ATTACK'
     | 'CC_IMMUNITY_COUNTER'
+    | 'CLEANSE_COUNTER'
+    | 'UNSTOPPABLE_WINDOW_COUNTER'
+    | 'DAMAGE_REDUCTION_MITIGATION'
     | 'SILENCE_CHANNEL_INTERRUPT'
     | 'SILENCE_LINEAR_CHARGE'
     | 'PERIMETER_STUN_VS_CHARGE'
@@ -110,10 +144,16 @@ export function evaluateAllMechanicalInteractions(
 
   // Helper to score interactions based on strategic relevance, intensity, and decisive abilities
   const scoreCandidate = (cand: MechanicalInteractionResult): number => {
-    let score = cand.intensity * 100;
-    // Decisive game-altering conditions (Ultimates, Suppressions, Ragnarok CC immunity, etc.)
-    if (cand.description.includes('definitiva') || cand.description.includes('supresión') || cand.description.includes('Ragnarok') || cand.description.includes('Inmunidad')) {
-      score += 40;
+    const ew = cand.evidenceWeight ?? (cand.confidence === 'LOW' ? 0.45 : cand.confidence === 'MEDIUM' ? 0.78 : 1.0);
+    let score = cand.intensity * 100 * ew;
+    // Decisive game-altering conditions (Ultimates, Suppressions, True CC immunity, etc.)
+    if (
+      cand.description.includes('definitiva') ||
+      cand.description.includes('supresión') ||
+      cand.mechanicalClass === 'CC_IMMUNITY' ||
+      cand.mechanicalClass === 'SPELL_SHIELD'
+    ) {
+      score += 40 * ew;
     }
     // Hard mechanical invalidations & concrete Level 3 cross-ability mechanics
     if ([
@@ -198,6 +238,7 @@ export function evaluateAllMechanicalInteractions(
       checkSpellShieldCounter,
       checkSilenceChannelInterruption,
       checkCCImmunityCounter,
+      checkDamageReductionMitigation,
       checkAntiAttackCounter,
       checkGroundingAntiDashCounter,
       checkProjectileInterceptionCounter,
@@ -231,7 +272,36 @@ export function evaluateAllMechanicalInteractions(
     results.push(...enemyCandidates);
   }
 
-  // Deduplicate by interactionType + advantagedChampId and enrich causal metadata
+  // Deduplicate by interactionType + advantagedChampId and enrich causal metadata + provenance
+  const inferMechanicalClass = (it: MechanicalInteractionResult['interactionType']): MechanicalClass | undefined => {
+    switch (it) {
+      case 'CLEANSE_COUNTER': return 'CLEANSE';
+      case 'CC_IMMUNITY_COUNTER': return 'CC_IMMUNITY';
+      case 'UNSTOPPABLE_WINDOW_COUNTER': return 'UNSTOPPABLE';
+      case 'SPELL_SHIELD_COUNTER': return 'SPELL_SHIELD';
+      case 'DAMAGE_REDUCTION_MITIGATION': return 'DAMAGE_REDUCTION';
+      case 'SHIELD_BREAK_COUNTER': return 'SHIELD';
+      case 'GROUNDING_ANTI_DASH':
+      case 'PERIMETER_STUN_VS_CHARGE':
+        return 'DASH_BLOCK_GROUNDING';
+      case 'SILENCE_CHANNEL_INTERRUPT':
+      case 'CHANNEL_INTERRUPT':
+      case 'SILENCE_LINEAR_CHARGE':
+        return 'CHANNEL_INTERRUPT';
+      case 'PROJECTILE_INTERCEPTION': return 'PROJECTILE_BLOCK';
+      case 'INVULNERABILITY_BURST_COUNTER': return 'INVULNERABILITY';
+      case 'UNTARGETABILITY_ACCESS': return 'UNTARGETABILITY';
+      case 'ALLY_RESCUE_VS_SUPPRESSION': return 'FORCED_DISPLACEMENT';
+      default: return undefined;
+    }
+  };
+
+  const hasUnverifiedProfile =
+    profileA.profileCompleteness === 'NO_RELIABLE_DATA' ||
+    profileB.profileCompleteness === 'NO_RELIABLE_DATA' ||
+    profileA.dataConfidence === 'UNVERIFIED' ||
+    profileB.dataConfidence === 'UNVERIFIED';
+
   const seen = new Set<string>();
   const uniqueResults: MechanicalInteractionResult[] = [];
   for (const cand of results) {
@@ -243,6 +313,28 @@ export function evaluateAllMechanicalInteractions(
       }
       if (!cand.directness) {
         cand.directness = cand.category === 'MATCHUP' || cand.category === 'SYNERGY' ? 'DIRECT' : 'INDIRECT';
+      }
+      if (!cand.mechanicalClass) {
+        cand.mechanicalClass = inferMechanicalClass(cand.interactionType);
+      }
+      if (!cand.responseAbility && cand.sourceAbility) {
+        cand.responseAbility = cand.sourceAbility;
+      }
+      if (!cand.originAbility && cand.targetCapability) {
+        cand.originAbility = cand.targetCapability;
+      }
+      if (!cand.provenance) {
+        cand.provenance = hasUnverifiedProfile
+          ? 'Engine Inference'
+          : cand.isConditional
+            ? 'Engine Inference'
+            : 'Verified Mechanical';
+      }
+      if (!cand.confidence) {
+        cand.confidence = hasUnverifiedProfile ? 'LOW' : cand.isConditional ? 'MEDIUM' : 'HIGH';
+      }
+      if (cand.evidenceWeight === undefined) {
+        cand.evidenceWeight = cand.confidence === 'LOW' ? 0.45 : cand.confidence === 'MEDIUM' ? 0.78 : 1.0;
       }
       uniqueResults.push(cand);
     }
@@ -800,7 +892,9 @@ export function checkGlobalInterventionCounter(
 
 /**
  * Evaluates whether Champion A has CC Immunity, Unstoppable status, or CC cleanse
- * that invalidates or ignores Champion B's key crowd control or initiation.
+ * that invalidates or removes Champion B's key crowd control — strictly distinguishing
+ * CLEANSE (single-activation non-airborne removal, never blocks KNOCKUP/DISPLACEMENT)
+ * from CC_IMMUNITY and brief UNSTOPPABLE cast windows.
  */
 export function checkCCImmunityCounter(
   champA: Champion,
@@ -811,12 +905,13 @@ export function checkCCImmunityCounter(
 ): MechanicalInteractionResult | null {
   const immunity = profileA.ccImmunity;
   if (!immunity) return null;
-  if (!['TOTAL_IMMUNITY', 'SPELL_PARRY', 'PASSIVE_ABSORPTION', 'CLEANSE'].includes(immunity.type)) {
+  if (!['TOTAL_IMMUNITY', 'SPELL_PARRY', 'PASSIVE_ABSORPTION', 'CLEANSE', 'UNSTOPPABLE_DURING_CAST'].includes(immunity.type)) {
     return null;
   }
 
   const capsB = getChampionCapabilities(champB.id);
-  const targetAbility = findDecisiveBlockableAbility(profileB, capsB);
+  const excludeAirborne = !immunity.blocksAirborne;
+  const targetAbility = findDecisiveBlockableAbility(profileB, capsB, { excludeAirborne });
   if (!targetAbility) return null;
 
   // Spell parry (Riposte) requires immobilizing or decisive initiation CC; cannot stun or counter on non-immobilizing basic debuffs
@@ -827,12 +922,78 @@ export function checkCCImmunityCounter(
   const toolName = immunity.abilityName;
   const toolKey = immunity.abilityKey;
   const toolDesc = immunity.description;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const responseAbility = `${toolName} (${toolKey})`;
+  const originAbility = `${targetAbility.abilityName} (${targetAbility.abilityKey})`;
+
+  const directLaneCombat = isDirectLaneCombat(champA, champB, context);
+  const explicitCrossLane = Boolean(
+    typeof context === 'object' &&
+    context?.roleA &&
+    context?.roleB &&
+    !areSameLane(context.roleA, context.roleB)
+  );
+
+  if (immunity.type === 'CLEANSE') {
+    const isStrongNonAirborne = targetAbility.state === 'SUPPRESSION' || targetAbility.reliability === 'ULTIMATE' || targetAbility.abilityKey === 'R';
+    if (!directLaneCombat && (explicitCrossLane || targetAbility.state !== 'SUPPRESSION')) {
+      return null;
+    }
+    return {
+      category,
+      advantagedChampId: champA.id,
+      intensity: isStrongNonAirborne ? 3 : 2,
+      isConditional: true,
+      interactionType: 'CLEANSE_COUNTER',
+      mechanicalClass: 'CLEANSE',
+      sourceAbility: responseAbility,
+      targetCapability: originAbility,
+      responseAbility,
+      originAbility,
+      neutralizedComponent: `Purificación puntual de ${targetAbility.state} activo al activar ${responseAbility}`,
+      limitations: [
+        'CLEANSE no otorga inmunidad frente a controles futuros ni durante el resto de la pelea.',
+        'No bloquea ni interrumpe derribos aéreos (KNOCKUP) ni desplazamientos forzados (DISPLACEMENT).',
+      ],
+      provenance: 'Verified Mechanical',
+      confidence: 'MEDIUM',
+      evidenceWeight: 0.78,
+      conditionalityDescription: `${responseAbility} solo limpia el control no aéreo ya aplicado al activarse; requiere timing reactivo y queda expuesta tras el casteo.`,
+      description: `Purificación reactiva (CLEANSE): ${responseAbility} de ${champA.name} elimina de forma puntual el estado ${targetAbility.state} activo de ${originAbility} de ${champB.name} si está disponible al recibirlo. Limitación: no otorga inmunidad sostenida a controles posteriores ni bloquea derribos aéreos o desplazamientos forzados.`,
+    };
+  }
+
+  if (immunity.type === 'UNSTOPPABLE_DURING_CAST') {
+    if (!directLaneCombat) {
+      return null;
+    }
+    return {
+      category,
+      advantagedChampId: champA.id,
+      intensity: 2,
+      isConditional: true,
+      interactionType: 'UNSTOPPABLE_WINDOW_COUNTER',
+      mechanicalClass: 'UNSTOPPABLE',
+      sourceAbility: responseAbility,
+      targetCapability: originAbility,
+      responseAbility,
+      originAbility,
+      neutralizedComponent: `Inmunidad a interrupción de ${originAbility} únicamente durante la ventana de casteo/desplazamiento`,
+      limitations: [
+        'La condición Imparable solo cubre la animación del lanzamiento; no otorga inmunidad continua tras finalizarla.',
+      ],
+      provenance: 'Verified Mechanical',
+      confidence: 'MEDIUM',
+      evidenceWeight: 0.75,
+      conditionalityDescription: `Requiere sincronizar la ventana de lanzamiento de ${responseAbility} exactamente sobre ${originAbility}.`,
+      description: `Ventana imparable (UNSTOPPABLE): ${responseAbility} de ${champA.name} ignora la interrupción de ${originAbility} de ${champB.name} únicamente durante su animación de casteo. No obstante, ${champB.name} puede aplicar su control antes o después de esa ventana breve.`,
+    };
+  }
 
   const isDecisiveUlt = targetAbility.reliability === 'ULTIMATE' || targetAbility.abilityKey === 'R' || targetAbility.state === 'SUPPRESSION' || targetAbility.state === 'DISPLACEMENT';
   const intensity = isDecisiveUlt ? 4 : 3;
-  const category = getEnemyRelationCategory(champA, champB, context);
 
-  const impactDesc = `Inmunidad y purificación frente a control decisivo: ${toolName} (${toolKey}) de ${champA.name} neutraliza el impacto de ${targetAbility.abilityName} (${targetAbility.abilityKey}) de ${champB.name} (${toolDesc}), permitiéndole ignorar o limpiar su bloqueo e iniciar o mantener la presión en combate.`;
+  const impactDesc = `Inmunidad frente a control decisivo: ${responseAbility} de ${champA.name} bloquea o anula el impacto de ${originAbility} de ${champB.name} (${toolDesc}), permitiéndole ignorar su bloqueo e iniciar o mantener la presión en combate.`;
   const counterplayDesc = ` No obstante, ${champB.name} puede forzar la habilidad defensiva previamente mediante controles secundarios o cebos de aliados, o aguardar a que la ventana de inmunidad expire antes de comprometer su control más decisivo.`;
 
   return {
@@ -840,7 +1001,81 @@ export function checkCCImmunityCounter(
     advantagedChampId: champA.id,
     intensity,
     interactionType: 'CC_IMMUNITY_COUNTER',
+    mechanicalClass: 'CC_IMMUNITY',
+    sourceAbility: responseAbility,
+    targetCapability: originAbility,
+    responseAbility,
+    originAbility,
+    neutralizedComponent: `Bloqueo directo del estado ${targetAbility.state} de ${originAbility}`,
+    limitations: immunity.blocksAirborne ? [] : ['No bloquea derribos aéreos (KNOCKUP) ni desplazamientos (DISPLACEMENT).'],
+    provenance: 'Verified Mechanical',
+    confidence: 'HIGH',
+    evidenceWeight: 1.0,
     description: impactDesc + counterplayDesc
+  };
+}
+
+/**
+ * Evaluates explicit percentage damage reduction windows against high-burst/DPS threats,
+ * explicitly separating damage mitigation from crowd-control or airborne immunity.
+ */
+export function checkDamageReductionMitigation(
+  champA: Champion,
+  profileA: AbilityEffectProfile,
+  champB: Champion,
+  _profileB: AbilityEffectProfile,
+  context?: RelationContext | 'ALLY' | 'ENEMY'
+): MechanicalInteractionResult | null {
+  const imm = profileA.ccImmunity;
+  const hasExplicitDamageReduction = Boolean(
+    imm?.description &&
+    /reduce.*daño|damage reduction|mitig/i.test(imm.description)
+  );
+  if (!imm || !hasExplicitDamageReduction) return null;
+
+  const capsB = getChampionCapabilities(champB.id);
+  const directLaneCombat = isDirectLaneCombat(champA, champB, context);
+  const explicitCrossLane = Boolean(
+    typeof context === 'object' &&
+    context?.roleA &&
+    context?.roleB &&
+    !areSameLane(context.roleA, context.roleB)
+  );
+  if (!directLaneCombat && (explicitCrossLane || imm.abilityKey !== 'R' || !capsB?.offensive?.hasDelayedExecute)) {
+    return null;
+  }
+
+  const isBurstOrDpsThreat = Boolean(
+    capsB?.offensive?.hasDelayedExecute ||
+    capsB?.offensive?.isAutoAttackReliant ||
+    capsB?.offensive?.isOnHitHypercarry ||
+    capsB?.damageProfile?.primaryStyle === 'PHYSICAL' ||
+    capsB?.damageProfile?.primaryStyle === 'MAGIC'
+  );
+  if (!isBurstOrDpsThreat) return null;
+
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const responseAbility = `${imm.abilityName} (${imm.abilityKey})`;
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 2,
+    isConditional: true,
+    interactionType: 'DAMAGE_REDUCTION_MITIGATION',
+    mechanicalClass: 'DAMAGE_REDUCTION',
+    sourceAbility: responseAbility,
+    targetCapability: `Ráfaga o daño sostenido (${champB.name})`,
+    responseAbility,
+    originAbility: `Daño directo de ${champB.name}`,
+    neutralizedComponent: 'Porcentaje del daño físico/mágico recibido durante la duración activa',
+    limitations: [
+      'La reducción de daño no bloquea controles de masas futuros, derribos aéreos (KNOCKUP) ni desplazamientos forzados.',
+      'No mitiga daño verdadero (TRUE DAMAGE).',
+    ],
+    provenance: 'Verified Mechanical',
+    confidence: 'HIGH',
+    evidenceWeight: 0.9,
+    description: `Mitigación porcentual de daño: ${responseAbility} de ${champA.name} reduce un porcentaje elevado del daño entrante de ${champB.name} durante su ventana activa, absorbiendo foco frontal. Limitación: esta mitigación no impide derribos aéreos, desplazamientos ni controles posteriores.`,
   };
 }
 
@@ -1452,7 +1687,11 @@ function getAbilityDecisivenessScore(s: StateApplication): number {
 /**
  * Finds the highest-impact blockable crowd control or initiation spell in an enemy's kit.
  */
-function findDecisiveBlockableAbility(profile: AbilityEffectProfile, caps?: ChampionCapabilities | null): StateApplication | null {
+function findDecisiveBlockableAbility(
+  profile: AbilityEffectProfile,
+  caps?: ChampionCapabilities | null,
+  opts?: { excludeAirborne?: boolean }
+): StateApplication | null {
   if (!profile.appliesStates || profile.appliesStates.length === 0) {
     return null;
   }
@@ -1462,6 +1701,9 @@ function findDecisiveBlockableAbility(profile: AbilityEffectProfile, caps?: Cham
     if (s.source === 'BASIC_ATTACK' || s.abilityKey === 'AA') return false;
     // Silence is an ability interruption handled specifically by checkSilenceInterruptionCounter, not a decisive hard CC/lockdown initiation
     if (s.state === 'SILENCE') return false;
+    if (opts?.excludeAirborne && (s.state === 'KNOCKUP' || s.state === 'DISPLACEMENT')) {
+      return false;
+    }
     // Exclude enchanter conditional delayed basic zones (e.g. Soraka delayed Equinox root) where the champion has no primary hard initiation/hook/ultimate CC
     if (s.state === 'ROOT' && s.reliability !== 'ULTIMATE' && s.abilityKey !== 'R' && caps?.utility?.hasEnchanterSteroid && !caps?.crowdControl?.hasHook) {
       return false;

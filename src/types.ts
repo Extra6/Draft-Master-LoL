@@ -51,6 +51,10 @@ export interface RoleViabilityAssessment {
   isFlexAmbiguityRelevant: boolean;
   justification: string;
   costSummary: string | null;
+  structuralScore?: number;
+  empiricalShare?: number | null;
+  empiricalSample?: number;
+  empiricalSource?: string;
 }
 
 export interface ChampionRoleProfile {
@@ -103,6 +107,20 @@ export interface DraftTurn {
   label: string;
 }
 
+export type DraftEventActionType = 'PICK' | 'BAN' | 'ROLE_SWAP';
+
+export interface DraftTimelineEvent {
+  turnNumber: number;
+  actionType: DraftEventActionType;
+  side: Side;
+  championId: string;
+  provisionalRole?: Role | null;
+  finalRole?: Role | null;
+  isManualSwap?: boolean;
+  confidence?: number;
+  actor?: DecisionActor;
+}
+
 export interface DraftState {
   bluePicks: DraftSlot[];
   redPicks: DraftSlot[];
@@ -113,6 +131,8 @@ export interface DraftState {
   banAttributions?: Record<string, DecisionActor>;
   /** Campeones bloqueados globalmente por Fearless Draft en juegos previos de la serie (no elegibles ni baneables). */
   fearlessLockedIds?: string[];
+  /** Registro cronológico verificable de picks, bans y swaps manuales de rol. */
+  timeline?: DraftTimelineEvent[];
 }
 
 export interface DecisionInsight {

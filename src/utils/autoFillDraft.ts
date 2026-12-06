@@ -4,6 +4,7 @@
  */
 
 import type { Champion, DraftState, Role } from "../types";
+import { ensureUniqueSlotRoles } from "./dynamicRoleResolver";
 
 export interface AutoFillOptions {
   /** Campeones bloqueados por Fearless (ids). */
@@ -20,7 +21,11 @@ export interface AutoFillOptions {
  */
 export function autoFillRandomDraft(draft: DraftState, champions: Champion[], options: AutoFillOptions): DraftState {
   const opts = { ...options, random: options.random ?? Math.random };
-    const nextDraft: DraftState = { ...draft };
+    const nextDraft: DraftState = {
+      ...draft,
+      bluePicks: ensureUniqueSlotRoles(draft.bluePicks.map(p => ({ ...p }))),
+      redPicks: ensureUniqueSlotRoles(draft.redPicks.map(p => ({ ...p }))),
+    };
     const usedIds = new Set<string>();
     const lockedLower = opts.fearlessLockedLower;
 
@@ -72,7 +77,7 @@ export function autoFillRandomDraft(draft: DraftState, champions: Champion[], op
 
     const pSide = nextDraft.playerSide || "BLUE";
     // Fill empty bluePicks with their respective roles attributed to AI/OPPONENT (never USER)
-    nextDraft.bluePicks = nextDraft.bluePicks.map((p) => {
+    nextDraft.bluePicks = ensureUniqueSlotRoles(nextDraft.bluePicks.map((p) => {
       if (!p.championId) {
         return {
           ...p,
@@ -82,10 +87,10 @@ export function autoFillRandomDraft(draft: DraftState, champions: Champion[], op
         };
       }
       return p;
-    });
+    }));
 
     // Fill empty redPicks with their respective roles attributed to AI/OPPONENT (never USER)
-    nextDraft.redPicks = nextDraft.redPicks.map((p) => {
+    nextDraft.redPicks = ensureUniqueSlotRoles(nextDraft.redPicks.map((p) => {
       if (!p.championId) {
         return {
           ...p,
@@ -95,7 +100,7 @@ export function autoFillRandomDraft(draft: DraftState, champions: Champion[], op
         };
       }
       return p;
-    });
+    }));
 
     const nextBanAttributions = { ...(nextDraft.banAttributions || {}) };
 

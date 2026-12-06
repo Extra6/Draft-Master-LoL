@@ -45,20 +45,72 @@ export function buildBoardStateAtTurn(state: DraftState, targetTurnIdx: number):
   const bluePicksCount = prior.filter(t => t.side === 'BLUE' && t.type === 'PICK').length;
   const redPicksCount = prior.filter(t => t.side === 'RED' && t.type === 'PICK').length;
 
+  const timelinePickTurn = new Map<string, number>();
+  if (state.timeline?.length) {
+    for (const ev of state.timeline) {
+      if (ev.actionType === 'PICK' && !timelinePickTurn.has(ev.championId.toLowerCase())) {
+        timelinePickTurn.set(ev.championId.toLowerCase(), ev.turnNumber);
+      }
+    }
+  }
+
   const sortChronological = (picks: DraftState['bluePicks']) =>
     (picks || [])
       .map((p, idx) => ({ p, idx }))
       .filter(({ p }) => Boolean(p?.championId))
-      .sort((a, b) => (a.p.pickNumber ?? (100 + a.idx)) - (b.p.pickNumber ?? (100 + b.idx)))
+      .sort((a, b) => {
+        const ta = a.p.championId ? timelinePickTurn.get(a.p.championId.toLowerCase()) : undefined;
+        const tb = b.p.championId ? timelinePickTurn.get(b.p.championId.toLowerCase()) : undefined;
+        if (typeof ta === 'number' && typeof tb === 'number' && ta !== tb) return ta - tb;
+        return (a.p.pickNumber ?? (100 + a.idx)) - (b.p.pickNumber ?? (100 + b.idx));
+      })
       .map(({ p }) => p);
+
+  const slicedTimeline = state.timeline?.filter(ev => ev.turnNumber <= targetTurnIdx);
+  const fullTimeline = state.timeline || [];
+
+  const restoreTemporalRole = (picks: DraftState['bluePicks'], side: Side): DraftState['bluePicks'] => {
+    if (!slicedTimeline || fullTimeline.length === 0) return picks;
+    return picks.map((slot) => {
+      if (!slot.championId) return slot;
+      const cid = slot.championId.toLowerCase();
+      const pickEv = slicedTimeline.find(
+        (ev) => ev.side === side && ev.actionType === 'PICK' && ev.championId.toLowerCase() === cid
+      );
+      if (!pickEv) return slot;
+      const pastSwaps = slicedTimeline.filter(
+        (ev) => ev.side === side && ev.actionType === 'ROLE_SWAP' && ev.championId.toLowerCase() === cid
+      );
+      if (pastSwaps.length > 0) {
+        const lastSwap = pastSwaps[pastSwaps.length - 1];
+        return {
+          ...slot,
+          role: lastSwap.finalRole ?? slot.role,
+          isAssigned: true,
+        };
+      }
+      const hadFutureSwap = fullTimeline.some(
+        (ev) => ev.side === side && ev.actionType === 'ROLE_SWAP' && ev.turnNumber > targetTurnIdx && ev.championId.toLowerCase() === cid
+      );
+      if (hadFutureSwap || (typeof pickEv.confidence === 'number' && pickEv.confidence < 100)) {
+        return {
+          ...slot,
+          role: pickEv.provisionalRole ?? slot.role,
+          isAssigned: (pickEv.confidence ?? 100) >= 100,
+        };
+      }
+      return slot;
+    });
+  };
 
   return {
     ...state,
     turnIndex: targetTurnIdx,
     blueBans: (state.blueBans || []).filter(Boolean).slice(0, blueBansCount),
     redBans: (state.redBans || []).filter(Boolean).slice(0, redBansCount),
-    bluePicks: sortChronological(state.bluePicks).slice(0, bluePicksCount),
-    redPicks: sortChronological(state.redPicks).slice(0, redPicksCount)
+    bluePicks: restoreTemporalRole(sortChronological(state.bluePicks).slice(0, bluePicksCount), 'BLUE'),
+    redPicks: restoreTemporalRole(sortChronological(state.redPicks).slice(0, redPicksCount), 'RED'),
+    ...(slicedTimeline ? { timeline: slicedTimeline } : {}),
   };
 }
 

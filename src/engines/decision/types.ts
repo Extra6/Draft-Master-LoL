@@ -25,6 +25,8 @@ export interface DecisionAction {
   role?: Role;
   /** Solo para PICK con reubicación flex en modo competitivo: rol destino para el aliado desplazado. */
   displacedRole?: Role;
+  /** Si es true y el campeón conserva >= 2 roles viables abiertos, mantiene isAssigned=false en el tablero simulado. */
+  preserveFlexAmbiguity?: boolean;
 }
 
 export interface ActiveTurn {
@@ -196,6 +198,15 @@ export interface TurnOrderAnalysis {
 
 export type CandidateClass = 'SUPERIOR' | 'EQUIVALENTE' | 'ALTERNATIVA' | 'DOMINADA';
 
+export interface CandidateMetricBreakdown {
+  blindPickSafety: number;
+  individualValue: number;
+  contextualValue: number;
+  compositionQuality: number;
+  teamStructuralBalance: number;
+  confirmedMatchupAdvantage: number | null;
+}
+
 export interface CandidateOutcome {
   action: DecisionAction;
   championName: string;
@@ -211,6 +222,7 @@ export interface CandidateOutcome {
   laneValue: number;
   compositionValue: number;
   overallValue: number;
+  metrics?: CandidateMetricBreakdown;
   searchedDepth: number;
   prunedEarly: boolean;
   /** Solo picks: estatus del rol (establecido, flex viable, situacional, experimental, incompatible). */

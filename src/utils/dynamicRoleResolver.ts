@@ -20,10 +20,17 @@ import {
 } from './championRoles';
 import { getChampionCapabilities } from './championCapabilities';
 import { proRoles } from './proMeta';
+import { ladderRolePopularity, ladderRoleWeight } from './ladderMeta';
 import { calculateLaneValue } from './laneValueEngine';
 import { calculateDeterministicBlindPickLaneValue } from './draftEvidenceBuilder';
 import { evaluateCompositionValue } from './compositionValueEngine';
 import { resolveSideRoleConstraints } from '../engines/decision/draftModel';
+
+export type RoleConflictType =
+  | 'NONE'
+  | 'CONTESTED_ROLE'
+  | 'NO_VIABLE_ROLE'
+  | 'UNCONFIRMED_FLEX';
 
 export interface RoleAssignmentCandidate {
   assignment: Record<string, Role>; // champId (lower) -> Role
@@ -34,6 +41,9 @@ export interface RoleAssignmentCandidate {
 export interface OptimalTeamRolesResult {
   assignmentByChamp: Record<string, Role>;
   bestScore: number;
+  confidence: number; // 0-100 equilibrium separation confidence
+  conflictType: RoleConflictType;
+  slotHypotheses: Record<string, Role[]>;
   alternatives: RoleAssignmentCandidate[];
   unresolvedNote?: string;
 }
@@ -199,7 +209,14 @@ export function resolveOptimalTeamRoles(
 ): OptimalTeamRolesResult {
   const filled = teamSlots.filter((s) => Boolean(s.championId));
   if (filled.length === 0) {
-    return { assignmentByChamp: {}, bestScore: 0, alternatives: [] };
+    return {
+      assignmentByChamp: {},
+      bestScore: 0,
+      confidence: 100,
+      conflictType: 'NONE',
+      slotHypotheses: {},
+      alternatives: [],
+    };
   }
 
   const fixedSlots = opts?.includeConfirmed
@@ -217,27 +234,62 @@ export function resolveOptimalTeamRoles(
     fixedAssignment[norm(s.championId)] = s.role as Role;
   }
 
-  if (flexibleSlots.length === 0) {
-    return { assignmentByChamp: fixedAssignment, bestScore: 0, alternatives: [] };
+  const sideConstraints = resolveSideRoleConstraints(teamSlots);
+  const slotHypotheses: Record<string, Role[]> = {};
+  for (const s of filled) {
+    const c = sideConstraints.find((x) => norm(x.championId) === norm(s.championId));
+    slotHypotheses[norm(s.championId)] =
+      c?.possibleRoles?.length ? c.possibleRoles : getViableRolesForChampion(s.championId!);
   }
 
+  if (flexibleSlots.length === 0) {
+    return {
+      assignmentByChamp: fixedAssignment,
+      bestScore: 0,
+      confidence: 100,
+      conflictType: 'NONE',
+      slotHypotheses,
+      alternatives: [],
+    };
+  }
+
+  // Resolver roles enemigos mediante propagación de restricciones (evita asignaciones prematuras)
+  const enemyConstraints = resolveSideRoleConstraints(enemySlots);
   const enemyConfirmed = new Map<Role, string>();
-  const enemyAll: { championId: string; role: Role }[] = [];
-  for (const es of enemySlots) {
-    if (!es.championId) continue;
-    const er = (es.role || getChampionRoleProfile(es.championId).primaryRole) as Role;
-    enemyAll.push({ championId: es.championId, role: er });
-    if (es.isAssigned !== false && es.role) {
-      enemyConfirmed.set(es.role, es.championId);
+  const enemyUncertainAtRole = new Map<Role, { championId: string; weight: number }[]>();
+  const enemyExpectedList: { championId: string; role: Role }[] = [];
+
+  for (const ec of enemyConstraints) {
+    if (ec.roleConfirmed && ec.slotRole) {
+      enemyConfirmed.set(ec.slotRole, ec.championId);
+      enemyExpectedList.push({ championId: ec.championId, role: ec.slotRole });
+    } else if (ec.determinedRole) {
+      enemyConfirmed.set(ec.determinedRole, ec.championId);
+      enemyExpectedList.push({ championId: ec.championId, role: ec.determinedRole });
+    } else {
+      const possible = ec.possibleRoles.length ? ec.possibleRoles : getViableRolesForChampion(ec.championId);
+      const w = 1 / Math.max(1, possible.length);
+      for (const r of possible) {
+        const list = enemyUncertainAtRole.get(r) || [];
+        list.push({ championId: ec.championId, weight: w });
+        enemyUncertainAtRole.set(r, list);
+      }
+      // Para compValue agregamos la hipótesis más probable que no choque con roles ya ocupados
+      const fallbackRole =
+        possible.find((r) => !enemyExpectedList.some((x) => x.role === r)) ||
+        possible[0] ||
+        getChampionRoleProfile(ec.championId).primaryRole;
+      enemyExpectedList.push({ championId: ec.championId, role: fallbackRole });
     }
   }
 
   const roleCombos = permutations(availableRoles);
-  const scored: { assignment: Record<string, Role>; score: number }[] = [];
+  const scored: { assignment: Record<string, Role>; score: number; hadNonViable: boolean }[] = [];
 
   for (const perm of roleCombos) {
     const candidateRoles = perm.slice(0, flexibleSlots.length);
     let score = 0;
+    let hadNonViable = false;
     const assignment: Record<string, Role> = { ...fixedAssignment };
     const fullTeam: { championId: string; role: Role }[] = fixedSlots.map((s) => ({
       championId: s.championId!,
@@ -254,25 +306,37 @@ export function resolveOptimalTeamRoles(
       const assess = getRoleViabilityAssessment(champId, role);
       const plausibleIdx = prof.plausibleRoles.indexOf(role);
 
-      if (prof.primaryRole === role) {
-        score += 6.0;
+      if (assess.tier === 'NON_VIABLE') {
+        score -= 220;
+        hadNonViable = true;
+      } else if (assess.tier === 'STRUCTURALLY_COSTLY') {
+        score -= 65;
+      } else if (prof.primaryRole === role) {
+        score += 6.5;
       } else if (plausibleIdx >= 1) {
         if (prof.isFlex) {
           score += plausibleIdx === 1 ? 2.5 : 1.2;
         } else {
-          // Campeón con isFlex=false en evidencia pro (ej. 98% en un único rol): rol secundario solo como último recurso
-          score -= 3.0;
+          score -= 3.5;
         }
-      } else if (assess.tier === 'NON_VIABLE') {
-        score -= 120;
-      } else if (assess.tier === 'STRUCTURALLY_COSTLY') {
-        score -= 38;
       } else if (assess.tier === 'OFF_META_PLAYABLE') {
-        score -= 14;
+        score -= 24;
       } else if (assess.tier === 'SITUATIONAL_FLEX') {
-        score -= 2;
+        score -= 5.0;
       } else if (assess.tier === 'VIABLE_FLEX') {
-        score += 1.0;
+        score += 1.5;
+      }
+
+      // Evidencia empírica de popularidad por rol en Master+ (con atenuación suave por tamaño de muestra)
+      const ladW = ladderRoleWeight(champId, role);
+      const ladPop = ladderRolePopularity(champId, role);
+      if (ladPop && ladPop.total >= 25) {
+        const sampleFactor = Math.min(1, ladPop.total / 60);
+        if (ladW > 0) {
+          score += ladW * 4.5 * sampleFactor;
+        } else if (ladPop.share < 0.01 && ladPop.total >= 120) {
+          score -= 9.5 * sampleFactor;
+        }
       }
 
       const pro = proRoles(champId, 0.03);
@@ -280,16 +344,16 @@ export function resolveOptimalTeamRoles(
         const shareEntry = pro.find((p) => p.role === role);
         const topShare = pro[0]?.share ?? 0;
         if (shareEntry) {
-          if (shareEntry.share >= 0.7) score += 3.5;
-          else if (shareEntry.share >= 0.5) score += 2.2;
-          else if (shareEntry.share >= 0.15) score += 1.0;
-          else if (shareEntry.share >= 0.05) score += 0.35;
+          if (shareEntry.share >= 0.7) score += 1.8;
+          else if (shareEntry.share >= 0.5) score += 1.2;
+          else if (shareEntry.share >= 0.15) score += 0.6;
+          else if (shareEntry.share >= 0.05) score += 0.25;
         } else if (topShare >= 0.7) {
-          score -= 3.0;
+          score -= 2.2;
         }
       }
 
-      // Matchup de carril directo si el rival en ese rol ya está confirmado
+      // Matchup de carril directo (confirmado o esperado sobre hipótesis flex rivales)
       const oppId = enemyConfirmed.get(role);
       if (oppId) {
         const lane = calculateLaneValue({
@@ -298,9 +362,23 @@ export function resolveOptimalTeamRoles(
         }).laneValue;
         score += (lane - 50) * 0.24;
       } else {
-        const cap = getChampionCapabilities(champId);
-        const blind = calculateDeterministicBlindPickLaneValue(champId, role, cap).score;
-        score += (blind - 50) * 0.18;
+        const uncertainOpps = enemyUncertainAtRole.get(role);
+        if (uncertainOpps && uncertainOpps.length > 0) {
+          const totalW = uncertainOpps.reduce((s, u) => s + u.weight, 0);
+          let expectedLane = 0;
+          for (const u of uncertainOpps) {
+            expectedLane +=
+              calculateLaneValue({
+                ally: { championId: champId, role },
+                opponent: { championId: u.championId, role },
+              }).laneValue * (u.weight / totalW);
+          }
+          score += (expectedLane - 50) * 0.18;
+        } else {
+          const cap = getChampionCapabilities(champId);
+          const blind = calculateDeterministicBlindPickLaneValue(champId, role, cap).score;
+          score += (blind - 50) * 0.18;
+        }
       }
 
       // Experiencia / Scouting si Team Prep aporta señales para ese lado y rol
@@ -321,15 +399,41 @@ export function resolveOptimalTeamRoles(
 
     const compScore = evaluateCompositionValue({
       allyTeam: fullTeam,
-      enemyTeam: enemyAll,
+      enemyTeam: enemyExpectedList,
     }).compositionValue;
     score += (compScore - 50) * 0.45;
 
-    scored.push({ assignment, score: Math.round(score * 100) / 100 });
+    scored.push({ assignment, score: Math.round(score * 100) / 100, hadNonViable });
   }
 
   scored.sort((a, b) => b.score - a.score);
-  const best = scored[0] || { assignment: fixedAssignment, score: 0 };
+  const best = scored[0] || { assignment: fixedAssignment, score: 0, hadNonViable: false };
+  const second = scored[1];
+  const margin = second ? Math.max(0, best.score - second.score) : 25;
+
+  // Confianza de la asignación óptima (0-100): combina margen de equilibrio y completitud del tablero
+  const completionBase = filled.length >= 5 ? 65 : 40 + filled.length * 4;
+  const marginBoost = Math.min(35, Math.round(margin * 3.5));
+  const confidence = best.hadNonViable
+    ? Math.max(15, Math.min(45, Math.round(marginBoost)))
+    : Math.max(25, Math.min(100, completionBase + marginBoost));
+
+  // Clasificación explícita de conflictos cuando existan
+  let conflictType: RoleConflictType = 'NONE';
+  if (best.hadNonViable) {
+    conflictType = 'NO_VIABLE_ROLE';
+  } else {
+    const roleCounts = new Map<Role, number>();
+    for (const s of filled) {
+      const prim = getChampionRoleProfile(s.championId!).primaryRole;
+      roleCounts.set(prim, (roleCounts.get(prim) || 0) + 1);
+    }
+    if ([...roleCounts.values()].some((cnt) => cnt >= 2)) {
+      conflictType = 'CONTESTED_ROLE';
+    } else if (filled.some((s) => s.isAssigned === false)) {
+      conflictType = 'UNCONFIRMED_FLEX';
+    }
+  }
 
   const formatSummary = (asg: Record<string, Role>) =>
     filled
@@ -353,6 +457,9 @@ export function resolveOptimalTeamRoles(
   return {
     assignmentByChamp: best.assignment,
     bestScore: best.score,
+    confidence,
+    conflictType,
+    slotHypotheses,
     alternatives,
     unresolvedNote,
   };

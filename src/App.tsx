@@ -189,6 +189,11 @@ import {
   isChampionFlex,
   resolveTeamRoleAssignments,
 } from "./utils/championRoles";
+import {
+  appendTimelineEvent,
+  computeSlotRoleConfidence,
+  syncTimelineFinalRoles,
+} from "./utils/draftTimeline";
 import { ensureScenarioConsistency } from "./utils/scenarioValidationEngine";
 
 export { getChampRoles };
@@ -674,23 +679,40 @@ export default function App() {
         (p) => p.role === activeSlot.role,
       );
       if (slotIndex !== -1) {
-        const filledCount =
-          newDraft.bluePicks.filter((p) => Boolean(p.championId)).length +
-          newDraft.redPicks.filter((p) => Boolean(p.championId)).length;
+        const existingPickNum = newDraft[side][slotIndex].pickNumber;
+        const sidePickCount = newDraft[side].filter((p) => Boolean(p.championId)).length;
         newDraft[side] = [...newDraft[side]];
         newDraft[side][slotIndex] = {
           ...newDraft[side][slotIndex],
           championId: champ.id,
           isAssigned: true,
-          pickNumber: newDraft[side][slotIndex].pickNumber ?? filledCount,
+          pickNumber: existingPickNum ?? (sidePickCount + 1),
         };
         assignRoleToNewPick(newDraft[side], slotIndex, champ, activeSlot.role);
+        newDraft.timeline = appendTimelineEvent(newDraft.timeline, {
+          turnNumber: (newDraft.timeline?.length || 0) + 1,
+          actionType: "PICK",
+          side: activeSlot.side,
+          championId: champ.id,
+          provisionalRole: newDraft[side][slotIndex].role,
+          finalRole: newDraft[side][slotIndex].role,
+          isManualSwap: false,
+          confidence: 100,
+          actor: "USER",
+        });
       }
     } else {
       const side = activeSlot.side === "BLUE" ? "blueBans" : "redBans";
       const newBans = [...(newDraft[side] || [])];
       newBans[activeSlot.index] = champ.id;
       newDraft[side] = newBans;
+      newDraft.timeline = appendTimelineEvent(newDraft.timeline, {
+        turnNumber: (newDraft.timeline?.length || 0) + 1,
+        actionType: "BAN",
+        side: activeSlot.side,
+        championId: champ.id,
+        actor: "USER",
+      });
     }
 
     const nextActiveSlot = getNextActiveSlotInBuilder(newDraft, activeSlot);
@@ -1145,7 +1167,7 @@ export default function App() {
             if (slot) {
               slot.championId = finalChampId;
               slot.isAssigned = !hideRolesForThisSide;
-              slot.pickNumber = pickOrderIdx;
+              slot.pickNumber = pickOrderIdx + 1;
               slot.actor = 'PRE_REVEALED';
             }
           } else {
@@ -1153,7 +1175,7 @@ export default function App() {
             if (slot) {
               slot.championId = finalChampId;
               slot.isAssigned = !hideRolesForThisSide;
-              slot.pickNumber = pickOrderIdx;
+              slot.pickNumber = pickOrderIdx + 1;
               slot.actor = 'PRE_REVEALED';
             }
           }
@@ -1541,17 +1563,61 @@ export default function App() {
       if (!prev) return prev;
       const picksKey = side === "BLUE" ? "bluePicks" : "redPicks";
       const nextPicks = [...prev[picksKey]];
+      const movedSlot = nextPicks[slotIndex];
+      if (!movedSlot) return prev;
+      const currentRole = movedSlot.role;
+      let nextTimeline = prev.timeline;
 
       const targetIdx = nextPicks.findIndex((p) => p.role === newRole);
-      if (targetIdx !== -1) {
-        const currentRole = nextPicks[slotIndex].role;
-        nextPicks[slotIndex] = { ...nextPicks[slotIndex], role: newRole };
-        nextPicks[targetIdx] = { ...nextPicks[targetIdx], role: currentRole };
+      if (targetIdx !== -1 && targetIdx !== slotIndex) {
+        const swappedSlot = nextPicks[targetIdx];
+        nextPicks[slotIndex] = { ...movedSlot, role: newRole, isAssigned: true };
+        nextPicks[targetIdx] = { ...swappedSlot, role: currentRole, isAssigned: swappedSlot.championId ? true : swappedSlot.isAssigned };
+        if (movedSlot.championId && currentRole !== newRole) {
+          nextTimeline = appendTimelineEvent(nextTimeline, {
+            turnNumber: Math.max(1, prev.turnIndex),
+            actionType: "ROLE_SWAP",
+            side,
+            championId: movedSlot.championId,
+            provisionalRole: currentRole,
+            finalRole: newRole,
+            isManualSwap: true,
+            confidence: 100,
+            actor: "USER",
+          });
+        }
+        if (swappedSlot?.championId && currentRole && currentRole !== newRole) {
+          nextTimeline = appendTimelineEvent(nextTimeline, {
+            turnNumber: Math.max(1, prev.turnIndex),
+            actionType: "ROLE_SWAP",
+            side,
+            championId: swappedSlot.championId,
+            provisionalRole: newRole,
+            finalRole: currentRole,
+            isManualSwap: true,
+            confidence: 100,
+            actor: "USER",
+          });
+        }
       } else {
-        nextPicks[slotIndex] = { ...nextPicks[slotIndex], role: newRole };
+        nextPicks[slotIndex] = { ...movedSlot, role: newRole, isAssigned: true };
+        if (movedSlot.championId && currentRole !== newRole) {
+          nextTimeline = appendTimelineEvent(nextTimeline, {
+            turnNumber: Math.max(1, prev.turnIndex),
+            actionType: "ROLE_SWAP",
+            side,
+            championId: movedSlot.championId,
+            provisionalRole: currentRole,
+            finalRole: newRole,
+            isManualSwap: true,
+            confidence: 100,
+            actor: "USER",
+          });
+        }
       }
 
-      return { ...prev, [picksKey]: nextPicks };
+      nextTimeline = syncTimelineFinalRoles(nextTimeline, side, nextPicks);
+      return { ...prev, [picksKey]: nextPicks, timeline: nextTimeline };
     });
   }
 
@@ -1588,6 +1654,13 @@ export default function App() {
       const side = turn.side === "BLUE" ? "blueBans" : "redBans";
       nextDraft[side] = [...nextDraft[side], champId];
       nextDraft.banAttributions = { ...(nextDraft.banAttributions || {}), [champId]: actor };
+      nextDraft.timeline = appendTimelineEvent(nextDraft.timeline, {
+        turnNumber: nextDraft.turnIndex + 1,
+        actionType: "BAN",
+        side: turn.side,
+        championId: champId,
+        actor,
+      });
     } else {
       const side = turn.side === "BLUE" ? "bluePicks" : "redPicks";
       const enemySideKey = turn.side === "BLUE" ? "redPicks" : "bluePicks";
@@ -1608,12 +1681,13 @@ export default function App() {
       }
 
       if (slotIndex !== -1) {
+        const sidePickCount = nextDraft[side].filter((p) => Boolean(p.championId)).length;
         nextDraft[side] = [...nextDraft[side]];
         nextDraft[side][slotIndex] = {
           ...nextDraft[side][slotIndex],
           championId: champId,
           isAssigned: isGuidedEnemyAi ? false : true,
-          pickNumber: nextDraft.turnIndex,
+          pickNumber: sidePickCount + 1,
           actor,
         };
         const champObj = champions.find((c) => c.id === champId);
@@ -1626,6 +1700,18 @@ export default function App() {
             { allowAmbiguous: isGuidedEnemyAi },
           );
         }
+        const placedSlot = nextDraft[side][slotIndex];
+        nextDraft.timeline = appendTimelineEvent(nextDraft.timeline, {
+          turnNumber: nextDraft.turnIndex + 1,
+          actionType: "PICK",
+          side: turn.side,
+          championId: champId,
+          provisionalRole: placedSlot.role,
+          finalRole: placedSlot.isAssigned !== false ? placedSlot.role : null,
+          isManualSwap: false,
+          confidence: computeSlotRoleConfidence(placedSlot, nextDraft[side]),
+          actor,
+        });
       }
 
       nextDraft.turnIndex += 1;
@@ -1638,6 +1724,7 @@ export default function App() {
           { teamPrep: decisionTeamPrepContext, teamSide: turn.side },
         );
         advanced[side] = reconciled.slots;
+        advanced.timeline = syncTimelineFinalRoles(advanced.timeline, turn.side, reconciled.slots);
       }
       return advanced;
     }
@@ -1648,12 +1735,14 @@ export default function App() {
       const aiSide: Side = advanced.playerSide === "BLUE" ? "RED" : "BLUE";
       const aiKey = aiSide === "BLUE" ? "bluePicks" : "redPicks";
       const playerKey = aiSide === "BLUE" ? "redPicks" : "bluePicks";
-      advanced[aiKey] = reconcileGuidedAiRoles(
+      const reconciled = reconcileGuidedAiRoles(
         advanced[aiKey],
         advanced[playerKey],
         true,
         { teamPrep: decisionTeamPrepContext, teamSide: aiSide },
-      ).slots;
+      );
+      advanced[aiKey] = reconciled.slots;
+      advanced.timeline = syncTimelineFinalRoles(advanced.timeline, aiSide, reconciled.slots);
     }
     return advanced;
   }
@@ -1674,12 +1763,13 @@ export default function App() {
             (p) => p.role === activeSlot.role,
           );
           if (slotIndex !== -1) {
+            const sidePickCount = newDraft[side].filter((p) => Boolean(p.championId)).length;
             newDraft[side] = [...newDraft[side]];
             newDraft[side][slotIndex] = {
               ...newDraft[side][slotIndex],
               championId: champ.id,
               isAssigned: true,
-              pickNumber: newDraft[side].filter((p) => p.championId).length,
+              pickNumber: newDraft[side][slotIndex].pickNumber ?? (sidePickCount + 1),
             };
             assignRoleToNewPick(
               newDraft[side],
@@ -1687,12 +1777,30 @@ export default function App() {
               champ,
               activeSlot.role,
             );
+            newDraft.timeline = appendTimelineEvent(newDraft.timeline, {
+              turnNumber: (newDraft.timeline?.length || 0) + 1,
+              actionType: "PICK",
+              side: activeSlot.side,
+              championId: champ.id,
+              provisionalRole: newDraft[side][slotIndex].role,
+              finalRole: newDraft[side][slotIndex].role,
+              isManualSwap: false,
+              confidence: 100,
+              actor: "USER",
+            });
           }
         } else {
           const side = activeSlot.side === "BLUE" ? "blueBans" : "redBans";
           const newBans = [...newDraft[side]];
           newBans[activeSlot.index] = champ.id;
           newDraft[side] = newBans;
+          newDraft.timeline = appendTimelineEvent(newDraft.timeline, {
+            turnNumber: (newDraft.timeline?.length || 0) + 1,
+            actionType: "BAN",
+            side: activeSlot.side,
+            championId: champ.id,
+            actor: "USER",
+          });
         }
         return newDraft;
       }
@@ -1720,6 +1828,13 @@ export default function App() {
             ...(newDraft.banAttributions || {}),
             [champ.id]: isEnemyTurnInComp ? 'OPPONENT' : 'USER',
           };
+          newDraft.timeline = appendTimelineEvent(newDraft.timeline, {
+            turnNumber: prev.turnIndex + 1,
+            actionType: "BAN",
+            side: currentTurn.side,
+            championId: champ.id,
+            actor: isEnemyTurnInComp ? 'OPPONENT' : 'USER',
+          });
         }
       } else {
         const side = currentTurn.side === "BLUE" ? "bluePicks" : "redPicks";
@@ -1753,6 +1868,20 @@ export default function App() {
               typicalRoles: undefined,
               actor: undefined,
             };
+            if (displaced.championId) {
+              newDraft.timeline = appendTimelineEvent(newDraft.timeline, {
+                turnNumber: prev.turnIndex + 1,
+                actionType: "ROLE_SWAP",
+                side: currentTurn.side,
+                championId: displaced.championId,
+                provisionalRole: swapPlan.role,
+                finalRole: swapPlan.displacedRole,
+                isManualSwap: true,
+                confidence: 100,
+                actor: "USER",
+              });
+              newDraft.timeline = syncTimelineFinalRoles(newDraft.timeline, currentTurn.side, newDraft[side]);
+            }
           }
         }
 
@@ -1775,12 +1904,13 @@ export default function App() {
         }
 
         if (slotIndex !== -1) {
+          const sidePickCount = newDraft[side].filter((p) => Boolean(p.championId)).length;
           newDraft[side] = [...newDraft[side]];
           newDraft[side][slotIndex] = {
             ...newDraft[side][slotIndex],
             championId: champ.id,
             isAssigned: !isEnemyTurnInComp,
-            pickNumber: prev.turnIndex,
+            pickNumber: sidePickCount + 1,
             actor: isEnemyTurnInComp ? 'OPPONENT' : 'USER',
           };
           assignRoleToNewPick(
@@ -1789,6 +1919,18 @@ export default function App() {
             champ,
             !isEnemyTurnInComp ? targetPickRole : undefined,
           );
+          const placedSlot = newDraft[side][slotIndex];
+          newDraft.timeline = appendTimelineEvent(newDraft.timeline, {
+            turnNumber: prev.turnIndex + 1,
+            actionType: "PICK",
+            side: currentTurn.side,
+            championId: champ.id,
+            provisionalRole: placedSlot.role,
+            finalRole: placedSlot.isAssigned !== false ? placedSlot.role : null,
+            isManualSwap: false,
+            confidence: computeSlotRoleConfidence(placedSlot, newDraft[side]),
+            actor: isEnemyTurnInComp ? 'OPPONENT' : 'USER',
+          });
         }
       }
 
@@ -1798,12 +1940,14 @@ export default function App() {
         const aiSide: Side = advanced.playerSide === "BLUE" ? "RED" : "BLUE";
         const aiKey = aiSide === "BLUE" ? "bluePicks" : "redPicks";
         const playerKey = aiSide === "BLUE" ? "redPicks" : "bluePicks";
-        advanced[aiKey] = reconcileGuidedAiRoles(
+        const reconciled = reconcileGuidedAiRoles(
           advanced[aiKey],
           advanced[playerKey],
           true,
           { teamPrep: decisionTeamPrepContext, teamSide: aiSide },
-        ).slots;
+        );
+        advanced[aiKey] = reconciled.slots;
+        advanced.timeline = syncTimelineFinalRoles(advanced.timeline, aiSide, reconciled.slots);
       }
       return advanced;
     });

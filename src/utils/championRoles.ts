@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ladderRoleShare } from './ladderMeta';
+import { ladderRolePopularity, ladderRoleShare } from './ladderMeta';
 import { Champion, ChampionRoleProfile, DraftSlot, Role, RoleViabilityAssessment, RoleViabilityTier, Side } from '../types';
 import { getChampionCapabilities } from './championCapabilities';
 import { getChampionLaneProfile } from './championLaneProfiles';
@@ -418,12 +418,36 @@ function structuralRoleViability(
   }
 
   if (role === 'JUNGLE') {
-    const hasClearAndGank = (hasWaveclear || caps.offensive.isAutoAttackReliant) && (hasHardCC || caps.mobility.hasDashes || hasSustain);
+    const isEnchanterNonCarry =
+      caps.utility.hasEnchanterSteroid &&
+      !caps.offensive.isAutoAttackReliant &&
+      !caps.utility.inflatedResistancesTank;
+    const isFragileLaneCaster =
+      caps.utility.lowMobilitySquishy &&
+      !hasSustain &&
+      !caps.offensive.isAutoAttackReliant;
+
+    if (isEnchanterNonCarry) {
+      return {
+        tier: 'NON_VIABLE',
+        label: 'Pick no viable',
+        flexScore: 10,
+        isFlexAmbiguityRelevant: false,
+        justification: `Perfil de soporte/encantador sin daño sostenido de campamentos ni ritmo autónomo de despeje en JUNGLE.`,
+        costSummary: `Despeje inviable y vulnerabilidad crítica frente a invasiones en JUNGLE.`
+      };
+    }
+
+    const hasClearAndGank =
+      !isFragileLaneCaster &&
+      (hasWaveclear || caps.offensive.isAutoAttackReliant || caps.utility.inflatedResistancesTank) &&
+      (hasHardCC || caps.mobility.hasDashes || hasSustain);
+
     if (hasClearAndGank) {
       return {
         tier: 'OFF_META_PLAYABLE',
         label: 'Off-meta jugable',
-        flexScore: 46,
+        flexScore: 44,
         isFlexAmbiguityRelevant: false,
         justification: `Posee herramientas mecánicas de limpieza, sostenimiento o control para ejecutar rutas de jungla en contextos específicos.`,
         costSummary: `Ritmo de primer despeje e invasión más frágil que un jungla nativo.`
@@ -442,7 +466,7 @@ function structuralRoleViability(
     return {
       tier: 'STRUCTURALLY_COSTLY',
       label: 'Pick estructuralmente costoso',
-      flexScore: 28,
+      flexScore: 26,
       isFlexAmbiguityRelevant: false,
       justification: `Despeje o presión de emboscadas insuficiente frente a junglas dedicados.`,
       costSummary: `Cede prioridad en cangrejos y objetivos neutrales tempranos.`
@@ -582,8 +606,22 @@ export function resolveTeamRoleAssignmentsWithSummary(
   slots: DraftSlot[],
   _isDraftComplete: boolean = false
 ): TeamRoleResolution {
+  const usedRoles = new Set<Role>();
   const assignments: ResolvedRoleAssignment[] = slots.map((slot, index) => {
-    const assignedRole = (slot.role as Role) || 'MID';
+    let assignedRole = slot.role as Role | null;
+    if (!assignedRole || !ALL_ROLES.includes(assignedRole) || usedRoles.has(assignedRole)) {
+      if (slot.championId && slot.isAssigned === false) {
+        const profile = getChampionRoleProfile(slot.championId);
+        assignedRole =
+          profile.plausibleRoles.find((r) => !usedRoles.has(r)) ||
+          ALL_ROLES.find((r) => !usedRoles.has(r)) ||
+          'MID';
+      } else {
+        assignedRole = ALL_ROLES.find((r) => !usedRoles.has(r)) || 'MID';
+      }
+    }
+    usedRoles.add(assignedRole);
+
     let typicalRoles: Role[] | undefined;
     if (slot.championId) {
       const profile = getChampionRoleProfile(slot.championId);
@@ -662,24 +700,135 @@ export function getRoleViabilityAssessment(
   tags?: string[]
 ): RoleViabilityAssessment {
   const base = structuralRoleViability(champIdOrName, role, tags);
-  if (getChampionRoleProfile(champIdOrName, tags).primaryRole === role) return base;
-  // Fuente de evidencia: pro (Oracle's Elixir) si hay muestra; si no, ladder Master+ (Riot Match-V5).
   const proShare = proRoleShare(champIdOrName, role);
-  const proStrong = proShare !== null && (proChampion(champIdOrName)?.effectiveGames ?? 0) >= 30;
-  const lad = !proStrong ? ladderRoleShare(champIdOrName, role) : null;
-  const share = proStrong || (proShare !== null && !lad) ? proShare : lad ? lad.share : null;
-  if (share === null) return base;
-  const srcLabel = lad && !proStrong ? `${lad.total.toFixed(0)} partidas de ladder Master+` : 'partidas profesionales';
-  const note = (txt: string) => `${base.justification} Evidencia ${lad && !proStrong ? 'ladder' : 'pro'}: ${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% de sus ${srcLabel} en ${role} (${txt}).`;
-  // Escalera de tiers: la evidencia pro pone un TECHO (poca cuota) o un PISO (cuota alta); se aplica en cascada.
+  const proGames = proChampion(champIdOrName)?.effectiveGames ?? 0;
+  const proStrong = proShare !== null && proGames >= 30;
+  const ladPop = ladderRolePopularity(champIdOrName, role);
+  const ladShare = ladderRoleShare(champIdOrName, role);
+  const activeLad = ladPop ?? (ladShare ? { games: Math.round(ladShare.share * ladShare.total), total: ladShare.total, share: ladShare.share } : null);
+
+  if (getChampionRoleProfile(champIdOrName, tags).primaryRole === role) {
+    return {
+      ...base,
+      structuralScore: base.flexScore,
+      empiricalShare: proStrong ? proShare : activeLad ? activeLad.share : proShare,
+      empiricalSample: proStrong ? Math.round(proGames) : activeLad ? Math.round(activeLad.total) : Math.round(proGames),
+      empiricalSource: proStrong ? 'PRO' : activeLad ? 'LADDER_MASTER_PLUS' : 'STRUCTURAL',
+    };
+  }
+
+  // Fuente de evidencia combinada: pro (Oracle's Elixir) si hay muestra fuerte; si no, ladder Master+ (popularidad por rol).
+  const ladStrong = Boolean(activeLad && activeLad.total >= 60);
+  const share = proStrong || (proShare !== null && !activeLad) ? proShare : activeLad ? activeLad.share : null;
+  if (share === null) {
+    return {
+      ...base,
+      structuralScore: base.flexScore,
+      empiricalShare: null,
+      empiricalSample: 0,
+      empiricalSource: 'STRUCTURAL',
+    };
+  }
+
+  const sample = proStrong ? proGames : activeLad ? activeLad.total : proGames;
+  const srcTag = !proStrong && activeLad ? 'LADDER_MASTER_PLUS' : 'PRO';
+  const srcLabel = !proStrong && activeLad ? `${activeLad.total.toFixed(0)} partidas de ladder Master+` : 'partidas profesionales';
+  const note = (txt: string) => `${base.justification} Evidencia ${srcTag === 'LADDER_MASTER_PLUS' ? 'ladder' : 'pro'}: ${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% de sus ${srcLabel} en ${role} (${txt}).`;
+
+  // Regla transversal: un pick off-meta en JUNGLE (posición con umbral duro de despeje y sostenimiento)
+  // con muestra alta Master+ (>= 150 partidas) y presencia casi nula (< 0.5%) desciende a costoso/no viable.
+  if (
+    role === 'JUNGLE' &&
+    base.tier === 'OFF_META_PLAYABLE' &&
+    activeLad &&
+    activeLad.total >= 150 &&
+    activeLad.share < 0.005 &&
+    (!proShare || proShare < 0.005)
+  ) {
+    const isZeroJungle = role === 'JUNGLE' && activeLad.games < 1 && activeLad.total >= 300;
+    const tier: RoleViabilityTier = isZeroJungle ? 'NON_VIABLE' : 'STRUCTURALLY_COSTLY';
+    return {
+      ...base,
+      tier,
+      label: tier === 'NON_VIABLE' ? 'Pick no viable' : 'Pick estructuralmente costoso',
+      flexScore: tier === 'NON_VIABLE' ? Math.min(base.flexScore, 14) : Math.min(base.flexScore, 24),
+      isFlexAmbiguityRelevant: false,
+      justification: note('presencia prácticamente nula en muestra alta'),
+      structuralScore: base.flexScore,
+      empiricalShare: activeLad.share,
+      empiricalSample: Math.round(activeLad.total),
+      empiricalSource: srcTag,
+    };
+  }
+
+  // Elevación empírica atenuada por tamaño de muestra si ladder/pro demuestran viabilidad real fuera de lista base
+  const blockedByProAbsence = proStrong && proShare !== null && proShare < 0.02;
+  if (
+    !blockedByProAbsence &&
+    (base.tier === 'STRUCTURALLY_COSTLY' || base.tier === 'OFF_META_PLAYABLE') &&
+    activeLad &&
+    activeLad.total >= 40 &&
+    activeLad.games >= 15
+  ) {
+    const atten = Math.min(1, activeLad.total / 60);
+    const effShare = activeLad.share * atten;
+    if (effShare >= 0.21) {
+      return {
+        ...base,
+        tier: 'VIABLE_FLEX',
+        label: 'Flex viable',
+        flexScore: Math.max(base.flexScore, 72),
+        isFlexAmbiguityRelevant: true,
+        justification: note('cuota alta en Master+: flex viable'),
+        costSummary: null,
+        structuralScore: base.flexScore,
+        empiricalShare: share,
+        empiricalSample: Math.round(sample),
+        empiricalSource: srcTag,
+      };
+    }
+    if (effShare >= 0.07) {
+      return {
+        ...base,
+        tier: 'SITUATIONAL_FLEX',
+        label: 'Flex situacional',
+        flexScore: Math.max(base.flexScore, 56),
+        isFlexAmbiguityRelevant: false,
+        justification: note('presencia consistente: flex situacional'),
+        structuralScore: base.flexScore,
+        empiricalShare: share,
+        empiricalSample: Math.round(sample),
+        empiricalSource: srcTag,
+      };
+    }
+  }
+
+  // Escalera de tiers: la evidencia pro/ladder pone un TECHO (poca cuota) o un PISO (cuota alta); se aplica en cascada.
   const LADDER: RoleViabilityTier[] = ['OFF_META_PLAYABLE', 'SITUATIONAL_FLEX', 'VIABLE_FLEX'];
   const idx = LADDER.indexOf(base.tier);
-  if (idx < 0) return base; // NON_VIABLE / STRUCTURALLY_COSTLY / tiers de rol principal: no se tocan
-  const strong = proStrong || Boolean(lad); // con muestra chica el techo no aplica
-  const ceiling = !strong ? 2 : share < 0.02 ? 0 : share < 0.12 ? 1 : 2;
-  const floor = share >= 0.15 ? 2 : 0;
+  if (idx < 0) {
+    return {
+      ...base,
+      structuralScore: base.flexScore,
+      empiricalShare: share,
+      empiricalSample: Math.round(sample),
+      empiricalSource: srcTag,
+    };
+  }
+  const isListedPlausible = getChampionRoleProfile(champIdOrName, tags).plausibleRoles.includes(role);
+  const strong = proStrong || ladStrong; // con muestra chica el techo no aplica
+  const ceiling = !strong ? 2 : share < 0.02 ? 0 : share < 0.12 ? 1 : !isListedPlausible && share < 0.21 ? 1 : 2;
+  const floor = share >= 0.21 && strong ? 2 : share >= 0.07 && strong ? 1 : 0;
   const target = Math.max(floor, Math.min(idx, ceiling));
-  if (target === idx) return base;
+  if (target === idx) {
+    return {
+      ...base,
+      structuralScore: base.flexScore,
+      empiricalShare: share,
+      empiricalSample: Math.round(sample),
+      empiricalSource: srcTag,
+    };
+  }
   const tier = LADDER[target];
   const label = tier === 'VIABLE_FLEX' ? 'Flex viable' : tier === 'SITUATIONAL_FLEX' ? 'Flex situacional' : 'Off-meta jugable';
   return {
@@ -687,6 +836,10 @@ export function getRoleViabilityAssessment(
     flexScore: tier === 'VIABLE_FLEX' ? Math.max(base.flexScore, 70) : tier === 'SITUATIONAL_FLEX' ? Math.min(base.flexScore, 55) : Math.min(base.flexScore, 35),
     isFlexAmbiguityRelevant: tier === 'VIABLE_FLEX',
     justification: note(target > idx ? 'cuota alta: se eleva' : tier === 'OFF_META_PLAYABLE' ? 'prácticamente no se juega ahí: off-meta' : 'cuota baja: situacional'),
+    structuralScore: base.flexScore,
+    empiricalShare: share,
+    empiricalSample: Math.round(sample),
+    empiricalSource: srcTag,
   };
 }
 

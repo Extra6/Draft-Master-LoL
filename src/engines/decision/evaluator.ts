@@ -1042,10 +1042,40 @@ export function contextualFitScore(
     score -= 10;
   }
 
-  // 3. Dependencias Jungla–Línea (enfatizando MID + líneas adyacentes y setups de CC, solo con rol confirmado)
-  const allyJg = allyCaps.find(a => a.p.roleConfirmed !== false && a.p.role === 'JUNGLE');
-  const allyLaners = allyCaps.filter(a => a.p.roleConfirmed !== false && a.p.role !== 'JUNGLE');
-  const allyMid = allyLaners.find(a => a.p.role === 'MID');
+  // 3. Dependencias Jungla–Línea y Bot 2v2 usando roles confirmados + distribución restringida para flex sin confirmar
+  const allyConstraintMap = getSideRoleConstraintMap(picksOf(draft, side));
+  const enemyConstraintMap = getSideRoleConstraintMap(picksOf(draft, enemySide));
+  const roleWeightOf = (
+    cmap: ReturnType<typeof getSideRoleConstraintMap>,
+    p: { championId: string; role: Role; roleConfirmed?: boolean },
+    targetRole: Role
+  ): number => {
+    if (p.roleConfirmed !== false) return p.role === targetRole ? 1 : 0;
+    const c = cmap.get(norm(p.championId));
+    if (c?.determinedRole) return c.determinedRole === targetRole ? 1 : 0;
+    const possible = c?.possibleRoles?.length ? c.possibleRoles : getChampionRoleProfile(p.championId).plausibleRoles;
+    return possible.includes(targetRole) ? 1 / Math.max(1, possible.length) : 0;
+  };
+  const bestAtRole = <T extends { p: { championId: string; role: Role; roleConfirmed?: boolean } }>(
+    list: T[],
+    cmap: ReturnType<typeof getSideRoleConstraintMap>,
+    targetRole: Role,
+    minW = 0.45
+  ): { item: T; weight: number } | null => {
+    let best: { item: T; weight: number } | null = null;
+    for (const item of list) {
+      const w = roleWeightOf(cmap, item.p, targetRole);
+      if (w >= minW && (!best || w > best.weight)) best = { item, weight: w };
+    }
+    return best;
+  };
+
+  const allyJgMatch = bestAtRole(allyCaps, allyConstraintMap, 'JUNGLE', 0.45);
+  const allyJg = allyJgMatch?.item;
+  const allyJgWeight = allyJgMatch?.weight ?? 0;
+  const allyLaners = allyCaps.filter(a => roleWeightOf(allyConstraintMap, a.p, 'JUNGLE') < 0.5 && (a.p.roleConfirmed !== false || roleWeightOf(allyConstraintMap, a.p, 'JUNGLE') === 0 || (allyConstraintMap.get(norm(a.p.championId))?.possibleRoles.length ?? 0) <= 2));
+  const allyMidMatch = bestAtRole(allyLaners, allyConstraintMap, 'MID', 0.45);
+  const allyMid = allyMidMatch?.item;
   const midHasPrio = Boolean(allyMid && ratingToLevel(allyMid.prof?.lanePriority) >= 3);
   const lanePrioCount = allyLaners.filter(a => ratingToLevel(a.prof?.lanePriority) >= 3).length;
   const laneCCCount = allyLaners.filter(a =>
@@ -1075,19 +1105,23 @@ export function contextualFitScore(
     );
     const candPrio = ratingToLevel(prof?.lanePriority);
     if (!jgHasCC && allyLaners.length >= 1) {
-      if (candHasHardCC && candPrio >= 2) score += 9;
-      else if (!candHasHardCC && laneCCCount === 0) score -= 7;
+      if (candHasHardCC && candPrio >= 2) score += 9 * allyJgWeight;
+      else if (!candHasHardCC && laneCCCount === 0) score -= 7 * allyJgWeight;
     }
     if (ratingToLevel(allyJg.prof?.earlyPower) >= 3 && candPrio >= 3) {
-      score += role === 'MID' ? 7 : 5;
+      score += (role === 'MID' ? 7 : 5) * allyJgWeight;
     } else if (ratingToLevel(allyJg.prof?.earlyPower) <= 1 && candPrio <= 1 && allyLaners.length >= 2) {
-      score -= 6;
+      score -= 6 * allyJgWeight;
     }
   }
 
   // 3b. Escaramuza superior TOP-JG-MID (2v2/3v3 + cadena de CC + daño dual) y Control de Objetivos Épicos (Dragón/Barón)
   if ((role === 'TOP' || role === 'JUNGLE' || role === 'MID') && allyCaps.length >= 1) {
-    const upperAllies = allyCaps.filter(a => a.p.roleConfirmed !== false && (a.p.role === 'TOP' || a.p.role === 'JUNGLE' || a.p.role === 'MID'));
+    const upperAllies = allyCaps.filter(a =>
+      roleWeightOf(allyConstraintMap, a.p, 'TOP') >= 0.45 ||
+      roleWeightOf(allyConstraintMap, a.p, 'JUNGLE') >= 0.45 ||
+      roleWeightOf(allyConstraintMap, a.p, 'MID') >= 0.45
+    );
     const candSkirmishStrong = ratingToLevel(prof?.earlyPower) >= 3 || ratingToLevel(prof?.midPower) >= 3;
     const upperHasSkirmishSetup = upperAllies.some(a =>
       (ratingToLevel(a.prof?.earlyPower) >= 3 || ratingToLevel(a.prof?.midPower) >= 3) &&
@@ -1140,9 +1174,11 @@ export function contextualFitScore(
 
   if (role === 'SUPPORT' || role === 'ADC') {
     const partnerRole: Role = role === 'SUPPORT' ? 'ADC' : 'SUPPORT';
-    const allyPartner = allyCaps.find(a => a.p.roleConfirmed !== false && a.p.role === partnerRole);
-    const enemyBotAdc = enemyCaps.find(e => e.p.roleConfirmed !== false && e.p.role === 'ADC');
-    const enemyBotSup = enemyCaps.find(e => e.p.roleConfirmed !== false && e.p.role === 'SUPPORT');
+    const allyPartnerMatch = bestAtRole(allyCaps, allyConstraintMap, partnerRole, 0.45);
+    const allyPartner = allyPartnerMatch?.item;
+    const partnerWeight = allyPartnerMatch?.weight ?? 0;
+    const enemyBotAdc = bestAtRole(enemyCaps, enemyConstraintMap, 'ADC', 0.45)?.item;
+    const enemyBotSup = bestAtRole(enemyCaps, enemyConstraintMap, 'SUPPORT', 0.45)?.item;
     const oppTrueSustain = Math.max(
       ratingToLevel(enemyBotAdc?.prof?.laneSustain),
       ratingToLevel(enemyBotSup?.prof?.laneSustain)
@@ -1158,14 +1194,14 @@ export function contextualFitScore(
         ? Boolean(cap.utility.hasEnchanterSteroid && (supEff?.onHitBuffProvider || supEff?.grantsAttackSpeed))
         : Boolean(allyPartner.cap.utility.hasEnchanterSteroid && (supEff?.onHitBuffProvider || supEff?.grantsAttackSpeed));
       if (adcIsHyperAA && supIsAsEnchanter) {
-        score += 10;
+        score += 10 * partnerWeight;
       }
 
       // Sinergia 2: Doble presión de poke / habilidades a distancia contra dúos sin sustain alto
       const candRangedPoke = !cap.isMelee && ratingToLevel(prof?.poke) >= 3;
       const partnerRangedPoke = !allyPartner.cap.isMelee && ratingToLevel(allyPartner.prof?.poke) >= 3;
       if (candRangedPoke && partnerRangedPoke && oppTrueSustain <= 1) {
-        score += enemyBotSup || enemyBotAdc ? 7 : 5;
+        score += (enemyBotSup || enemyBotAdc ? 7 : 5) * partnerWeight;
       }
 
       // Sinergia 3: Rescate / entrega agresiva + contrainiciación o esteroide de turnaround
@@ -1173,7 +1209,7 @@ export function contextualFitScore(
         (cap.defensive.hasAllyRescue && (allyPartner.cap.utility.hasEnchanterSteroid || allyPartner.cap.offensive.hasAOEInitiation || allyPartner.cap.offensive.isAutoAttackReliant || ratingToLevel(allyPartner.prof?.allIn) >= 3)) ||
         (allyPartner.cap.defensive.hasAllyRescue && (cap.utility.hasEnchanterSteroid || cap.offensive.hasAOEInitiation || cap.offensive.isAutoAttackReliant || ratingToLevel(prof?.allIn) >= 3));
       if (rescuePlusAggressive) {
-        score += 7;
+        score += 7 * partnerWeight;
       }
     }
 
@@ -1186,9 +1222,9 @@ export function contextualFitScore(
       );
       if (oppBotFragileNoDisengage) {
         if (cap.isMelee && (cap.crowdControl.hasHook || cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup || cap.crowdControl.hasPointAndClickCC)) {
-          score += 10;
+          score += 10 * partnerWeight;
         } else if (cap.utility.hasEnchanterSteroid && !cap.crowdControl.hasHook && !cap.offensive.hasAOEInitiation && !cap.defensive.hasAllyRescue) {
-          score -= 5;
+          score -= 5 * partnerWeight;
         }
       }
     }
@@ -2200,3 +2236,78 @@ export function detectAllyVulnerabilities(
   }
   return out.slice(0, 3);
 }
+
+/**
+ * Descompone métricas analíticas explícitas de un candidato sin reintroducir doble conteo en el score.
+ */
+export function computeCandidateMetrics(
+  ctx: EvalContext,
+  draft: DraftState,
+  child: DraftState,
+  action: { kind: 'PICK' | 'BAN'; side: Side; championId: string; role?: Role },
+  realized: { lane: number; comp: number; overall: number }
+): {
+  blindPickSafety: number;
+  individualValue: number;
+  contextualValue: number;
+  compositionQuality: number;
+  teamStructuralBalance: number;
+  confirmedMatchupAdvantage: number | null;
+} {
+  const enemySide: Side = action.side === 'BLUE' ? 'RED' : 'BLUE';
+  const allyEv = evaluateParticipants(extractSideParticipants(child, action.side));
+  const enemyEv = evaluateParticipants(extractSideParticipants(child, enemySide));
+  const holistic = buildHolisticProfile(allyEv, enemyEv);
+  const teamStructuralBalance = Math.round(
+    (holistic.dimensions.damageMix +
+      holistic.dimensions.frontlineDurability +
+      holistic.dimensions.carryProtection +
+      holistic.dimensions.winConditionClarity +
+      holistic.dimensions.vulnerabilitySafety) /
+      5
+  );
+
+  if (action.kind === 'BAN') {
+    const primRole = getChampionRoleProfile(action.championId).primaryRole;
+    const indiv = Math.round(staticScore(action.championId, primRole, []) ?? 50);
+    return {
+      blindPickSafety: 50,
+      individualValue: indiv,
+      contextualValue: Math.round(realized.overall),
+      compositionQuality: Math.round(realized.comp),
+      teamStructuralBalance,
+      confirmedMatchupAdvantage: null,
+    };
+  }
+
+  const role = action.role || getChampionRoleProfile(action.championId).primaryRole;
+  const cap = getChampionCapabilities(action.championId);
+  const blindPickSafety = Math.round(calculateDeterministicBlindPickLaneValue(action.championId, role, cap).score);
+  const individualValue = Math.round(staticScore(action.championId, role, []) ?? 50);
+  const needs = urgentNeedsOf(draft, action.side, ctx.roster);
+  const contextualValue = Math.round(contextualFitScore(draft, action.side, action.championId, role, needs));
+
+  const oppId = confirmedOpponentAt(draft, action.side, role);
+  let confirmedMatchupAdvantage: number | null = null;
+  if (oppId) {
+    const { allyPartner, oppPartner } = confirmedBotPartners(draft, action.side, role);
+    confirmedMatchupAdvantage = Math.round(
+      calculateLaneValue({
+        ally: { championId: action.championId, role },
+        opponent: { championId: oppId, role },
+        allySupport: allyPartner ? { championId: allyPartner, role: role === 'ADC' ? 'SUPPORT' : 'ADC' } : undefined,
+        opponentSupport: oppPartner ? { championId: oppPartner, role: role === 'ADC' ? 'SUPPORT' : 'ADC' } : undefined,
+      }).laneValue
+    );
+  }
+
+  return {
+    blindPickSafety,
+    individualValue,
+    contextualValue,
+    compositionQuality: Math.round(realized.comp),
+    teamStructuralBalance,
+    confirmedMatchupAdvantage,
+  };
+}
+

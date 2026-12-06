@@ -303,9 +303,17 @@ export function applyAction(draft: DraftState, action: DecisionAction): DraftSta
       slotIdx = base.length - 1;
     }
   }
+  const prof = getChampionRoleProfile(action.championId);
+  const confirmedAfter = new Set<Role>(
+    base
+      .filter((s, i) => i !== slotIdx && Boolean(s.championId) && s.isAssigned !== false && Boolean(s.role))
+      .map((s) => s.role as Role)
+  );
+  const openViableCount = prof.plausibleRoles.filter((r) => !confirmedAfter.has(r)).length;
+  const keepAmbiguous = Boolean(action.preserveFlexAmbiguity && prof.isFlex && openViableCount >= 2);
   const nextSlots = base.map((s, i) =>
     i === slotIdx
-      ? { ...s, championId: action.championId, isAssigned: true, pickNumber: count + 1, typicalRoles: getChampionRoleProfile(action.championId).plausibleRoles }
+      ? { ...s, championId: action.championId, isAssigned: !keepAmbiguous, pickNumber: count + 1, typicalRoles: prof.plausibleRoles }
       : s
   );
   return advanceToNextUncompletedTurn({ ...draft, [key]: nextSlots } as DraftState);

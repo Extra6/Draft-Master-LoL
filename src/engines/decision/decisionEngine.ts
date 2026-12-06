@@ -15,7 +15,7 @@ import { Champion, DraftState, DRAFT_ORDER, Role, Side, getTurnSequenceNumber } 
 import { evaluateContextualBan, buildBoardStateAtTurn } from '../../utils/banEvaluationEngine';
 import { computeTeamStrategicState, extractSideParticipants } from '../strategicStateEngine';
 import { applyAction, buildCompetitiveState, championName, getActiveTurn, nextTurn, norm, openRolesOf, takenSet, resolveRoster, picksOf, bansOf, filledPicks } from './draftModel';
-import { EvalContext, confirmedOpponentAt, contextualFlexValuation, detectAllyVulnerabilities, earlyRevealExposure, evaluateTeamFlexCoverage, projectRivalArchetypes, roleStanding, optionTable, potentialOf, realizedValue, stateValue, structuralPriority, orderingPriority, urgentNeedsOf } from './evaluator';
+import { EvalContext, computeCandidateMetrics, confirmedOpponentAt, contextualFlexValuation, detectAllyVulnerabilities, earlyRevealExposure, evaluateTeamFlexCoverage, projectRivalArchetypes, roleStanding, optionTable, potentialOf, realizedValue, stateValue, structuralPriority, orderingPriority, urgentNeedsOf } from './evaluator';
 import { getChampionRoleProfile, getRoleViabilityAssessment } from '../../utils/championRoles';
 import { ladderPriority } from '../../utils/ladderMeta';
 import { proChampion, proPriority, PRO_SOURCE } from '../../utils/proMeta';
@@ -558,6 +558,8 @@ function buildOutcomes(
       }
     }
 
+    const metrics = computeCandidateMetrics(ctx, draft, child, sc.action, real);
+
     return {
       action: sc.action,
       championName: championName(sc.action.championId, roster),
@@ -574,6 +576,7 @@ function buildOutcomes(
       laneValue: Math.round(real.lane),
       compositionValue: Math.round(real.comp),
       overallValue: Math.round(real.overall),
+      metrics,
       searchedDepth: sc.searchedDepth,
       prunedEarly: sc.prunedEarly,
       ...(sc.action.kind === 'PICK' && sc.action.role ? { roleStanding: roleStanding(sc.action.championId, sc.action.role) } : {}),

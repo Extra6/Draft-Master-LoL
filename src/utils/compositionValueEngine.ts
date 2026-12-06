@@ -10,11 +10,11 @@ import { getChampionLaneProfile, ChampionLaneProfile, LaneRating } from './champ
 import { isGeneralizedSplitPusher } from './relationshipEngine';
 import { getChampionRoleProfile, getRoleViabilityAssessment } from './championRoles';
 import { getAbilityModels } from '../engines/interactions';
-import { analyzeHolisticInteraction } from '../engines/composition/compInteractionEngine';
+import { analyzeHolisticInteraction, buildHolisticProfile } from '../engines/composition/compInteractionEngine';
 
 export * from './compositionValueTypes';
 import { evaluateTemporalComparison, analyzeJungleLaneDependencies } from './compositionTemporal';
-import type { Role, TeamCompositionParticipant, CompositionMatchupInput, CompositionVerdict, InteractionBreakdown, DraftPhase, WinConditionState, DraftCompletenessInfo, LedgerCategory, MechanicalTraceEvent, CompositionValueAnalysis, DamageType, TeamSystemProfile, RoleResourceEconomy } from './compositionValueTypes';
+import type { Role, TeamCompositionParticipant, CompositionMatchupInput, CompositionVerdict, InteractionBreakdown, DraftPhase, WinConditionState, DraftCompletenessInfo, LedgerCategory, MechanicalTraceEvent, CompositionValueAnalysis, CompositionSynergyBreakdown, DamageType, TeamSystemProfile, RoleResourceEconomy } from './compositionValueTypes';
 
 /**
  * Converts discrete LaneRating to a numeric intensity level (0 to 4).
@@ -1020,6 +1020,37 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     executionConstraints.push('Ventana de ejecución coordinada: Requiere sincronizar definitivas de control e impacto en área en cuellos de botella de objetivos neutrales.');
   }
 
+  const holisticSelf = buildHolisticProfile(allySquad, enemySquad);
+  const clampSub = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+  const jgLaneEvents = allySquad.length >= 2 ? analyzeJungleLaneDependencies(allySquad, enemySquad).events : [];
+  const jgLaneShift = jgLaneEvents.reduce((s, e) => s + e.shift, 0);
+  const wcSysSelf = allySquad.length >= 2 ? evaluateWinConditionSystem(allySquad, enemySquad) : { synergies: [], conflicts: [] };
+  const botAdc = allySquad.find(a => a.role === 'ADC');
+  const botSup = allySquad.find(a => a.role === 'SUPPORT');
+  const laneSynergyBase = botAdc && botSup
+    ? 50 + (botAdc.cap.offensive.isAutoAttackReliant && botSup.cap.utility.hasEnchanterSteroid ? 18 : 0) + (botSup.cap.defensive.hasAllyRescue || botSup.cap.crowdControl.hasHook ? 10 : 0)
+    : 50;
+  const antiSynergyMag =
+    (wcSysSelf.conflicts as Array<{ shift: number }>).reduce((s, c) => s + Math.abs(Math.min(0, c.shift)), 0) +
+    allTraces.filter(t => t.accepted && t.netShift < 0 && t.category === 'EXECUTION_REDUNDANCY').reduce((s, t) => s + Math.abs(t.netShift), 0);
+
+  const synergyBreakdown: CompositionSynergyBreakdown = {
+    laneSynergy: clampSub(laneSynergyBase),
+    jungleLaneSynergy: clampSub(50 + jgLaneShift * 6),
+    globalCompSynergy: clampSub((holisticSelf.dimensions.teamfight5v5 + holisticSelf.dimensions.winConditionClarity + holisticSelf.dimensions.vulnerabilitySafety) / 3),
+    teamfightSynergy: clampSub(holisticSelf.dimensions.teamfight5v5),
+    carryProtection: clampSub(holisticSelf.dimensions.carryProtection),
+    engageFollowUp: clampSub(
+      holisticSelf.counts.womboSetups >= 2
+        ? Math.min(100, holisticSelf.dimensions.engage + 12)
+        : holisticSelf.dimensions.engage * 0.75 + holisticSelf.dimensions.teamfight5v5 * 0.25
+    ),
+    objectiveControl: clampSub(holisticSelf.dimensions.objectiveControl),
+    damageBalance: clampSub(holisticSelf.dimensions.damageMix),
+    antiSynergyPenalty: Math.round(antiSynergyMag * 10) / 10,
+    winConditionSupport: clampSub(allyPlans[0]?.score ?? 50),
+  };
+
   return {
     compositionValue,
     verdict,
@@ -1047,7 +1078,8 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     confirmedAspects,
     unresolvedAspects,
     conditionalRisks,
-    winConditionState
+    winConditionState,
+    synergyBreakdown,
   };
 }
 

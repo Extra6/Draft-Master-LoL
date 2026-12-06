@@ -114,6 +114,21 @@ export function ladderRoleWeight(id: string, role: string): number {
   return Math.max(0, Math.min(1, (n / (c.n || 1) - 0.05) / 0.2));
 }
 
+/** Distribución pura de roles en Master+ (sin winrates), activa incluso con DM_DISABLE_LADDER=1. */
+export function ladderRolePopularity(
+  id: string,
+  role: string
+): { games: number; total: number; share: number } | null {
+  const c = (raw as unknown as LadderData).champions?.[id];
+  if (!c || !(c.n > 0)) return null;
+  const games = c.roles?.[role] ?? 0;
+  return { games, total: c.n, share: games / c.n };
+}
+
+export function ladderChampionTotalGames(id: string): number {
+  return (raw as unknown as LadderData).champions?.[id]?.n ?? 0;
+}
+
 export interface LadderSummary { games: number; patches: Record<string, number>; mainPatch: string | null; dateRange: [string, string] | null; refDate: string | null; regions: string; tier: string; ageDays: number | null; stale: boolean; masterVerified: boolean; masterMinPlayers: number | null }
 /** Resumen para mostrar en la UI qué evidencia se está usando y qué tan fresca es. Null sin datos. */
 export function ladderSummary(now: number = Date.now()): LadderSummary | null {

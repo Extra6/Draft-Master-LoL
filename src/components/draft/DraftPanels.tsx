@@ -5,9 +5,10 @@ import React from "react";
 import { motion } from "motion/react";
 import { X } from "lucide-react";
 import { useTranslation } from "../../i18n";
-import { Champion, Role, DraftSlot, TeamAnalysis, SynergyIndicator } from "../../types";
+import { Champion, Role, DraftSlot, Side, TeamAnalysis, SynergyIndicator } from "../../types";
 import { getChampionSplash, getChampIconUrl, handleChampIconError, handleChampSplashError } from "../../services/lolService";
 import { ResolvedRoleConstraint } from "../../engines/decision";
+import { resolveTeamPickNumber } from "../../utils/draftTimeline";
 
 export function CompSummaryCard({ team, data }: { team: string; data: TeamAnalysis }) {
   const { t } = useTranslation();
@@ -231,7 +232,10 @@ export function DraftCard({
         return t('labs.draft.roleUnconfirmed', { role: slot.role });
       }
       if (isDraftComplete && !isBuilderMode && !isOurTeam && typeof slot.pickNumber === "number") {
-        return t('labs.draft.rolePick', { role: slot.role, n: slot.pickNumber + 1 });
+        const teamPickNum = resolveTeamPickNumber(slot.pickNumber, side.toUpperCase() as Side);
+        if (teamPickNum !== undefined) {
+          return t('labs.draft.rolePick', { role: slot.role, n: teamPickNum });
+        }
       }
       return slot.role;
     }
