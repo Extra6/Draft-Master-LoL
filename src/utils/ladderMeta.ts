@@ -154,3 +154,70 @@ export function ladderPatchBehind(ladderPatch: string | null, currentPatch: stri
   if (!a || !b) return false;
   return a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
 }
+
+
+/** Total de partidas de ladder por rol (suma sobre campeones), para convertir partidas de un campeón en % del rol. */
+let roleTotalsCache: { src: unknown; totals: Record<string, number> } | null = null;
+function roleTotals(): Record<string, number> {
+  if (roleTotalsCache && roleTotalsCache.src === data) return roleTotalsCache.totals;
+  const totals: Record<string, number> = {};
+  for (const c of Object.values(data.champions ?? {})) for (const [r, n] of Object.entries(c.roles ?? {})) totals[r] = (totals[r] ?? 0) + n;
+  roleTotalsCache = { src: data, totals };
+  return totals;
+}
+
+/** Partidas y victorias de un campeón en ladder Master+ (en un rol, o en total si no se indica). null = sin muestra mínima. */
+export function ladderChampionStats(id: string, role?: string): { games: number; wins: number; winRate: number } | null {
+  const c = data.champions?.[id];
+  if (!c) return null;
+  const games = role ? (c.roles?.[role] ?? 0) : c.n;
+  const wins = role ? (c.roleWins?.[role] ?? 0) : c.w;
+  if (games < LADDER_MIN_GAMES) return null;
+  return { games, wins, winRate: wins / games };
+}
+
+/** % de las partidas de ese rol en ladder en que se juega el campeón (0-100). null si no hay datos de ladder. */
+export function ladderRolePickRate(id: string, role: string): number | null {
+  const total = roleTotals()[role];
+  if (!total) return null;
+  return ((data.champions?.[id]?.roles?.[role] ?? 0) / total) * 100;
+}
+
+export type RoleTier = 'CORE' | 'FRINGE' | 'RARE';
+const CORE_COVERAGE = 0.85, FRINGE_COVERAGE = 0.97;
+let roleTierCache: { src: unknown; tiers: Record<string, Map<string, RoleTier>> } | null = null;
+/**
+ * Presencia real de un campeón en un rol en ladder Master+, por cobertura de partidas del rol: los que juntan el primer 85% son
+ * "núcleo", hasta el 97% "marginales" y el resto "raros". null = sin datos de ladder o el campeón no figura en ese rol.
+ */
+export function ladderRoleTier(id: string, role: string): RoleTier | null {
+  if (!roleTotals()[role]) return null;
+  if (!roleTierCache || roleTierCache.src !== data) roleTierCache = { src: data, tiers: {} };
+  let m = roleTierCache.tiers[role];
+  if (!m) {
+    m = new Map();
+    const total = roleTotals()[role];
+    const sorted = Object.entries(data.champions ?? {}).map(([cid, c]) => [cid, c.roles?.[role] ?? 0] as const).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+    let cum = 0;
+    for (const [cid, n] of sorted) { m.set(cid, cum / total < CORE_COVERAGE ? 'CORE' : cum / total < FRINGE_COVERAGE ? 'FRINGE' : 'RARE'); cum += n; }
+    roleTierCache.tiers[role] = m;
+  }
+  return m.get(id) ?? null;
+}
+
+/**
+ * Compañero de línea de bot más frecuente en ladder Master+ (sobre los pares ADC+SUPPORT): el support habitual de un ADC o el ADC
+ * habitual de un support. null si no hay pares con muestra mínima. Sirve para estimar al dúo cuando solo se conoce a uno.
+ */
+export function ladderTopBotPartner(id: string, role: 'ADC' | 'SUPPORT'): string | null {
+  let best: string | null = null, bestN = 0;
+  const prefix = 'ADC+SUPPORT|';
+  for (const [key, v] of Object.entries(data.pairs ?? {})) {
+    if (!key.startsWith(prefix)) continue;
+    const [, adc, sup] = key.split('|');
+    const mine = role === 'ADC' ? adc : sup;
+    if (mine !== id || v[0] < 8) continue;
+    if (v[0] > bestN) { bestN = v[0]; best = role === 'ADC' ? sup : adc; }
+  }
+  return best;
+}

@@ -38,6 +38,14 @@ function pairEdge(key2, min = 20) {
   return { n: e[0], winRate: wr, edge: wr - 0.5 };
 }
 var ladderBotDuo = (adc, sup) => pairEdge(`ADC+SUPPORT|${adc}|${sup}`);
+var maxPresence = 0;
+function ladderPriority(id) {
+  const pr = data.presence;
+  const e = pr?.[id];
+  if (!pr || !e || e[0] + e[1] < 40) return null;
+  if (!maxPresence) for (const k of Object.keys(pr)) maxPresence = Math.max(maxPresence, pr[k][0] + pr[k][1]);
+  return Math.round(1e3 * (e[0] + e[1]) / maxPresence) / 10;
+}
 var fieldCache = /* @__PURE__ */ new Map();
 function ladderRoleField(role, n = 15) {
   const key2 = `${role}|${n}`;
@@ -53,6 +61,27 @@ function ladderRoleWeight(id, role) {
   const n = c.roles?.[role] ?? 0;
   if (n < LADDER_MIN_GAMES) return 0;
   return Math.max(0, Math.min(1, (n / (c.n || 1) - 0.05) / 0.2));
+}
+function ladderRolePopularity(id, role) {
+  const c = raw.champions?.[id];
+  if (!c || !(c.n > 0)) return null;
+  const games = c.roles?.[role] ?? 0;
+  return { games, total: c.n, share: games / c.n };
+}
+function ladderTopBotPartner(id, role) {
+  let best = null, bestN = 0;
+  const prefix = "ADC+SUPPORT|";
+  for (const [key2, v] of Object.entries(data.pairs ?? {})) {
+    if (!key2.startsWith(prefix)) continue;
+    const [, adc, sup] = key2.split("|");
+    const mine = role === "ADC" ? adc : sup;
+    if (mine !== id || v[0] < 8) continue;
+    if (v[0] > bestN) {
+      bestN = v[0];
+      best = role === "ADC" ? sup : adc;
+    }
+  }
+  return best;
 }
 
 // src/utils/championCapabilitiesData/capabilities1.ts
@@ -11596,9 +11625,9 @@ function normalizeId(id) {
   return id.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
 }
 function getChampionCapabilities(champId) {
-  const norm3 = normalizeId(champId);
-  const registered = CAPABILITY_REGISTRY[norm3];
-  const knownRange = CANONICAL_ATTACK_RANGES[norm3] ?? (registered?.attackRange ?? DEFAULT_CAPABILITIES.attackRange);
+  const norm4 = normalizeId(champId);
+  const registered = CAPABILITY_REGISTRY[norm4];
+  const knownRange = CANONICAL_ATTACK_RANGES[norm4] ?? (registered?.attackRange ?? DEFAULT_CAPABILITIES.attackRange);
   const isMelee = knownRange <= 225;
   if (!registered) {
     return {
@@ -21151,14 +21180,14 @@ function normalizeId3(id) {
   if (!id) return "";
   return id.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
 }
-function getAbilityEffectProfile(championId, championName) {
+function getAbilityEffectProfile(championId, championName3) {
   const normId = normalizeId3(championId);
-  const name = championName || championId;
+  const name = championName3 || championId;
   if (ALL_173_ABILITY_PROFILES[normId]) {
     const profile = ALL_173_ABILITY_PROFILES[normId];
     return {
       ...profile,
-      championName: championName || profile.championName
+      championName: championName3 || profile.championName
     };
   }
   return {
@@ -21177,6 +21206,8 @@ var proMeta_default = { meta: { source: "Oracle's Elixir (datos de competitivo p
 // src/utils/proMeta.ts
 var DATA = proMeta_default;
 var PRO_MIN_CHAMP_GAMES = 8;
+var PRO_MIN_MATCHUP_GAMES = 3;
+var PRO_MIN_PAIR_GAMES = 3;
 var K_WR = 30;
 var key = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 var champIndex = new Map(Object.keys(DATA.champions).map((id) => [key(id), id]));
@@ -21216,12 +21247,72 @@ function proChampion(id) {
   champCache.set(k, out);
   return out;
 }
+function proRoleShare(id, role) {
+  const c = proChampion(id);
+  if (!c || c.effectiveGames < PRO_MIN_CHAMP_GAMES) return null;
+  return { share: c.roleShare[role] ?? 0, n: c.n };
+}
 function proRoles(id, minShare = 0.08) {
   const c = proChampion(id);
   if (!c || c.effectiveGames < PRO_MIN_CHAMP_GAMES) return null;
   return Object.entries(c.roleShare).filter(([, s]) => s >= minShare).sort((a, b) => b[1] - a[1]).map(([role, share]) => ({ role, share }));
 }
+function fromCounts(c, min, k) {
+  if (!c) return null;
+  const [n, w] = c;
+  if (n < min) return null;
+  const wr = (w + 0.5 * k) / (n + k);
+  return { n, winRate: wr, rawWinRate: w / n, edge: wr - 0.5, reliable: n >= min * 3 };
+}
+function proLaneMatchup(role, a, b) {
+  const ra = resolve(a), rb = resolve(b);
+  if (!ra || !rb) return null;
+  return fromCounts(DATA.lane[`${role}|${ra}|${rb}`], PRO_MIN_MATCHUP_GAMES, K_WR);
+}
+function proBotDuo(adc, sup) {
+  const ra = resolve(adc), rs = resolve(sup);
+  if (!ra || !rs) return null;
+  return fromCounts(DATA.botDuo[`${ra}|${rs}`], PRO_MIN_PAIR_GAMES, K_WR);
+}
+function proJungleMid(jng, mid) {
+  const a = resolve(jng), b = resolve(mid);
+  return a && b ? fromCounts(DATA.jngMid[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
+}
+function proTopJungle(top, jng) {
+  const a = resolve(top), b = resolve(jng);
+  return a && b ? fromCounts(DATA.topJng[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
+}
+function proJungleSupport(jng, sup) {
+  const a = resolve(jng), b = resolve(sup);
+  return a && b ? fromCounts(DATA.jngSup[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
+}
+var meanFirstRot = null;
+function proFirstRotationBaseline() {
+  if (meanFirstRot !== null) return meanFirstRot;
+  const xs = Object.keys(DATA.champions).map((id) => proChampion(id)).filter((c) => c && c.reliable && c.effectiveGames >= 15 && c.firstRotationShare !== null).map((c) => c.firstRotationShare);
+  meanFirstRot = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0.5;
+  return meanFirstRot;
+}
+function proSupportGivenAdc(adc) {
+  const ra = resolve(adc);
+  const c = ra ? DATA.champions[ra] : null;
+  if (!ra || !c || c.nw < PRO_MIN_CHAMP_GAMES * 2) return null;
+  const d = DATA.supGivenAdc[ra];
+  if (!d) return null;
+  const tot = Object.values(d).reduce((a, b) => a + b, 0) || 1;
+  return Object.entries(d).map(([id, p]) => ({ id, p: p / tot }));
+}
+var maxRecent = 0;
+function proPriority(id) {
+  const c = proChampion(id);
+  if (!c || !c.reliable) return null;
+  if (!maxRecent) for (const k of Object.keys(DATA.champions)) maxRecent = Math.max(maxRecent, (DATA.champions[k].nw + DATA.champions[k].nwBans) / DATA.meta.weightedGames);
+  return Math.round(100 * c.recentPresence / maxRecent * 10) / 10;
+}
 var proBlueWinRate = DATA.meta.blueWinRate;
+function proTopPriority(n) {
+  return Object.keys(DATA.champions).filter((id) => proChampion(id)?.reliable).sort((a, b) => (proPriority(b) ?? 0) - (proPriority(a) ?? 0) || a.localeCompare(b)).slice(0, n);
+}
 var PRO_MIN_PHASE_GAMES = 12;
 var K_PHASE = 25;
 function proLanePhase(id, role) {
@@ -21449,9 +21540,9 @@ function withProEvidence(id, base) {
   return out;
 }
 function getBaseRoleProfile(champIdOrName, tags) {
-  const normKey = normalizeChampionKey(champIdOrName);
-  if (CHAMPION_ROLE_PROFILES[normKey]) {
-    return CHAMPION_ROLE_PROFILES[normKey];
+  const normKey2 = normalizeChampionKey(champIdOrName);
+  if (CHAMPION_ROLE_PROFILES[normKey2]) {
+    return CHAMPION_ROLE_PROFILES[normKey2];
   }
   const lowerTags = (tags || []).map((t) => t.toLowerCase());
   let fallbackRole = "TOP";
@@ -21568,12 +21659,24 @@ function structuralRoleViability(champIdOrName, role, tags) {
     };
   }
   if (role === "JUNGLE") {
-    const hasClearAndGank = (hasWaveclear || caps.offensive.isAutoAttackReliant) && (hasHardCC || caps.mobility.hasDashes || hasSustain);
+    const isEnchanterNonCarry = caps.utility.hasEnchanterSteroid && !caps.offensive.isAutoAttackReliant && !caps.utility.inflatedResistancesTank;
+    const isFragileLaneCaster = caps.utility.lowMobilitySquishy && !hasSustain && !caps.offensive.isAutoAttackReliant;
+    if (isEnchanterNonCarry) {
+      return {
+        tier: "NON_VIABLE",
+        label: "Pick no viable",
+        flexScore: 10,
+        isFlexAmbiguityRelevant: false,
+        justification: `Perfil de soporte/encantador sin da\xF1o sostenido de campamentos ni ritmo aut\xF3nomo de despeje en JUNGLE.`,
+        costSummary: `Despeje inviable y vulnerabilidad cr\xEDtica frente a invasiones en JUNGLE.`
+      };
+    }
+    const hasClearAndGank = !isFragileLaneCaster && (hasWaveclear || caps.offensive.isAutoAttackReliant || caps.utility.inflatedResistancesTank) && (hasHardCC || caps.mobility.hasDashes || hasSustain);
     if (hasClearAndGank) {
       return {
         tier: "OFF_META_PLAYABLE",
         label: "Off-meta jugable",
-        flexScore: 46,
+        flexScore: 44,
         isFlexAmbiguityRelevant: false,
         justification: `Posee herramientas mec\xE1nicas de limpieza, sostenimiento o control para ejecutar rutas de jungla en contextos espec\xEDficos.`,
         costSummary: `Ritmo de primer despeje e invasi\xF3n m\xE1s fr\xE1gil que un jungla nativo.`
@@ -21592,7 +21695,7 @@ function structuralRoleViability(champIdOrName, role, tags) {
     return {
       tier: "STRUCTURALLY_COSTLY",
       label: "Pick estructuralmente costoso",
-      flexScore: 28,
+      flexScore: 26,
       isFlexAmbiguityRelevant: false,
       justification: `Despeje o presi\xF3n de emboscadas insuficiente frente a junglas dedicados.`,
       costSummary: `Cede prioridad en cangrejos y objetivos neutrales tempranos.`
@@ -21687,8 +21790,18 @@ function evaluateFlexAmbiguityValue(champIdOrName, assignedRole, draftContext) {
   };
 }
 function resolveTeamRoleAssignmentsWithSummary(slots, _isDraftComplete = false) {
+  const usedRoles = /* @__PURE__ */ new Set();
   const assignments = slots.map((slot, index) => {
-    const assignedRole = slot.role || "MID";
+    let assignedRole = slot.role;
+    if (!assignedRole || !ALL_ROLES.includes(assignedRole) || usedRoles.has(assignedRole)) {
+      if (slot.championId && slot.isAssigned === false) {
+        const profile = getChampionRoleProfile(slot.championId);
+        assignedRole = profile.plausibleRoles.find((r) => !usedRoles.has(r)) || ALL_ROLES.find((r) => !usedRoles.has(r)) || "MID";
+      } else {
+        assignedRole = ALL_ROLES.find((r) => !usedRoles.has(r)) || "MID";
+      }
+    }
+    usedRoles.add(assignedRole);
     let typicalRoles;
     if (slot.championId) {
       const profile = getChampionRoleProfile(slot.championId);
@@ -21721,29 +21834,118 @@ function formatCompositionForPrompt(slots, _side, _isDraftComplete = false) {
     return `${s.championId} \u2014 ${role}`;
   }).join(", ");
 }
-function proRoleShare(champ, role) {
+function proRoleShare2(champ, role) {
   const all = proRoles(champ, 0);
   if (!all) return null;
   return all.find((r) => r.role === role)?.share ?? 0;
 }
 function getRoleViabilityAssessment(champIdOrName, role, tags) {
   const base = structuralRoleViability(champIdOrName, role, tags);
-  if (getChampionRoleProfile(champIdOrName, tags).primaryRole === role) return base;
-  const proShare = proRoleShare(champIdOrName, role);
-  const proStrong = proShare !== null && (proChampion(champIdOrName)?.effectiveGames ?? 0) >= 30;
-  const lad = !proStrong ? ladderRoleShare(champIdOrName, role) : null;
-  const share = proStrong || proShare !== null && !lad ? proShare : lad ? lad.share : null;
-  if (share === null) return base;
-  const srcLabel = lad && !proStrong ? `${lad.total.toFixed(0)} partidas de ladder Master+` : "partidas profesionales";
-  const note = (txt) => `${base.justification} Evidencia ${lad && !proStrong ? "ladder" : "pro"}: ${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% de sus ${srcLabel} en ${role} (${txt}).`;
+  const proShare = proRoleShare2(champIdOrName, role);
+  const proGames = proChampion(champIdOrName)?.effectiveGames ?? 0;
+  const proStrong = proShare !== null && proGames >= 30;
+  const ladPop = ladderRolePopularity(champIdOrName, role);
+  const ladShare = ladderRoleShare(champIdOrName, role);
+  const activeLad = ladPop ?? (ladShare ? { games: Math.round(ladShare.share * ladShare.total), total: ladShare.total, share: ladShare.share } : null);
+  if (getChampionRoleProfile(champIdOrName, tags).primaryRole === role) {
+    return {
+      ...base,
+      structuralScore: base.flexScore,
+      empiricalShare: proStrong ? proShare : activeLad ? activeLad.share : proShare,
+      empiricalSample: proStrong ? Math.round(proGames) : activeLad ? Math.round(activeLad.total) : Math.round(proGames),
+      empiricalSource: proStrong ? "PRO" : activeLad ? "LADDER_MASTER_PLUS" : "STRUCTURAL"
+    };
+  }
+  const ladStrong = Boolean(activeLad && activeLad.total >= 60);
+  const share = proStrong || proShare !== null && !activeLad ? proShare : activeLad ? activeLad.share : null;
+  if (share === null) {
+    return {
+      ...base,
+      structuralScore: base.flexScore,
+      empiricalShare: null,
+      empiricalSample: 0,
+      empiricalSource: "STRUCTURAL"
+    };
+  }
+  const sample = proStrong ? proGames : activeLad ? activeLad.total : proGames;
+  const srcTag = !proStrong && activeLad ? "LADDER_MASTER_PLUS" : "PRO";
+  const srcLabel = !proStrong && activeLad ? `${activeLad.total.toFixed(0)} partidas de ladder Master+` : "partidas profesionales";
+  const note = (txt) => `${base.justification} Evidencia ${srcTag === "LADDER_MASTER_PLUS" ? "ladder" : "pro"}: ${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% de sus ${srcLabel} en ${role} (${txt}).`;
+  if (role === "JUNGLE" && base.tier === "OFF_META_PLAYABLE" && activeLad && activeLad.total >= 150 && activeLad.share < 5e-3 && (!proShare || proShare < 5e-3)) {
+    const isZeroJungle = role === "JUNGLE" && activeLad.games < 1 && activeLad.total >= 300;
+    const tier2 = isZeroJungle ? "NON_VIABLE" : "STRUCTURALLY_COSTLY";
+    return {
+      ...base,
+      tier: tier2,
+      label: tier2 === "NON_VIABLE" ? "Pick no viable" : "Pick estructuralmente costoso",
+      flexScore: tier2 === "NON_VIABLE" ? Math.min(base.flexScore, 14) : Math.min(base.flexScore, 24),
+      isFlexAmbiguityRelevant: false,
+      justification: note("presencia pr\xE1cticamente nula en muestra alta"),
+      structuralScore: base.flexScore,
+      empiricalShare: activeLad.share,
+      empiricalSample: Math.round(activeLad.total),
+      empiricalSource: srcTag
+    };
+  }
+  const blockedByProAbsence = proStrong && proShare !== null && proShare < 0.02;
+  if (!blockedByProAbsence && (base.tier === "STRUCTURALLY_COSTLY" || base.tier === "OFF_META_PLAYABLE") && activeLad && activeLad.total >= 40 && activeLad.games >= 15) {
+    const atten = Math.min(1, activeLad.total / 60);
+    const effShare = activeLad.share * atten;
+    if (effShare >= 0.21) {
+      return {
+        ...base,
+        tier: "VIABLE_FLEX",
+        label: "Flex viable",
+        flexScore: Math.max(base.flexScore, 72),
+        isFlexAmbiguityRelevant: true,
+        justification: note("cuota alta en Master+: flex viable"),
+        costSummary: null,
+        structuralScore: base.flexScore,
+        empiricalShare: share,
+        empiricalSample: Math.round(sample),
+        empiricalSource: srcTag
+      };
+    }
+    if (effShare >= 0.07) {
+      return {
+        ...base,
+        tier: "SITUATIONAL_FLEX",
+        label: "Flex situacional",
+        flexScore: Math.max(base.flexScore, 56),
+        isFlexAmbiguityRelevant: false,
+        justification: note("presencia consistente: flex situacional"),
+        structuralScore: base.flexScore,
+        empiricalShare: share,
+        empiricalSample: Math.round(sample),
+        empiricalSource: srcTag
+      };
+    }
+  }
   const LADDER = ["OFF_META_PLAYABLE", "SITUATIONAL_FLEX", "VIABLE_FLEX"];
   const idx = LADDER.indexOf(base.tier);
-  if (idx < 0) return base;
-  const strong = proStrong || Boolean(lad);
-  const ceiling = !strong ? 2 : share < 0.02 ? 0 : share < 0.12 ? 1 : 2;
-  const floor = share >= 0.15 ? 2 : 0;
+  if (idx < 0) {
+    return {
+      ...base,
+      structuralScore: base.flexScore,
+      empiricalShare: share,
+      empiricalSample: Math.round(sample),
+      empiricalSource: srcTag
+    };
+  }
+  const isListedPlausible = getChampionRoleProfile(champIdOrName, tags).plausibleRoles.includes(role);
+  const strong = proStrong || ladStrong;
+  const ceiling = !strong ? 2 : share < 0.02 ? 0 : share < 0.12 ? 1 : !isListedPlausible && share < 0.21 ? 1 : 2;
+  const floor = share >= 0.21 && strong ? 2 : share >= 0.07 && strong ? 1 : 0;
   const target = Math.max(floor, Math.min(idx, ceiling));
-  if (target === idx) return base;
+  if (target === idx) {
+    return {
+      ...base,
+      structuralScore: base.flexScore,
+      empiricalShare: share,
+      empiricalSample: Math.round(sample),
+      empiricalSource: srcTag
+    };
+  }
   const tier = LADDER[target];
   const label = tier === "VIABLE_FLEX" ? "Flex viable" : tier === "SITUATIONAL_FLEX" ? "Flex situacional" : "Off-meta jugable";
   return {
@@ -21752,7 +21954,11 @@ function getRoleViabilityAssessment(champIdOrName, role, tags) {
     label,
     flexScore: tier === "VIABLE_FLEX" ? Math.max(base.flexScore, 70) : tier === "SITUATIONAL_FLEX" ? Math.min(base.flexScore, 55) : Math.min(base.flexScore, 35),
     isFlexAmbiguityRelevant: tier === "VIABLE_FLEX",
-    justification: note(target > idx ? "cuota alta: se eleva" : tier === "OFF_META_PLAYABLE" ? "pr\xE1cticamente no se juega ah\xED: off-meta" : "cuota baja: situacional")
+    justification: note(target > idx ? "cuota alta: se eleva" : tier === "OFF_META_PLAYABLE" ? "pr\xE1cticamente no se juega ah\xED: off-meta" : "cuota baja: situacional"),
+    structuralScore: base.flexScore,
+    empiricalShare: share,
+    empiricalSample: Math.round(sample),
+    empiricalSource: srcTag
   };
 }
 
@@ -21793,6 +21999,39 @@ var DRAFT_ORDER = [
   { side: "BLUE", type: "PICK", label: "B5" },
   { side: "RED", type: "PICK", label: "R5" }
 ];
+function getTurnSequenceNumber(turnIndex) {
+  const targetTurn = DRAFT_ORDER[turnIndex];
+  if (!targetTurn) return 0;
+  let count = 0;
+  for (let i = 0; i <= turnIndex; i++) {
+    const turn = DRAFT_ORDER[i];
+    if (turn.side === targetTurn.side && turn.type === targetTurn.type) {
+      count++;
+    }
+  }
+  return count;
+}
+function isTurnCompleted(state, turnIndex) {
+  if (turnIndex >= DRAFT_ORDER.length) return true;
+  const turn = DRAFT_ORDER[turnIndex];
+  const seqNum = getTurnSequenceNumber(turnIndex);
+  if (turn.type === "BAN") {
+    const bans = turn.side === "BLUE" ? state?.blueBans || [] : state?.redBans || [];
+    const completedBansCount = (bans || []).filter(Boolean).length;
+    return seqNum <= completedBansCount;
+  } else {
+    const picks = turn.side === "BLUE" ? state?.bluePicks || [] : state?.redPicks || [];
+    const assignedCount = (picks || []).filter((p) => p && p.championId).length;
+    return seqNum <= assignedCount;
+  }
+}
+function advanceToNextUncompletedTurn(state) {
+  const nextState = { ...state };
+  while (nextState.turnIndex < DRAFT_ORDER.length && isTurnCompleted(nextState, nextState.turnIndex)) {
+    nextState.turnIndex++;
+  }
+  return nextState;
+}
 
 // src/utils/officialChampionsData.ts
 var OFFICIAL_173_CHAMPIONS = [
@@ -24189,9 +24428,10 @@ function evaluateAllMechanicalInteractions(champA, champB, context) {
   const profileA = getAbilityEffectProfile(champA.id, champA.name);
   const profileB = getAbilityEffectProfile(champB.id, champB.name);
   const scoreCandidate = (cand) => {
-    let score = cand.intensity * 100;
-    if (cand.description.includes("definitiva") || cand.description.includes("supresi\xF3n") || cand.description.includes("Ragnarok") || cand.description.includes("Inmunidad")) {
-      score += 40;
+    const ew = cand.evidenceWeight ?? (cand.confidence === "LOW" ? 0.45 : cand.confidence === "MEDIUM" ? 0.78 : 1);
+    let score = cand.intensity * 100 * ew;
+    if (cand.description.includes("definitiva") || cand.description.includes("supresi\xF3n") || cand.mechanicalClass === "CC_IMMUNITY" || cand.mechanicalClass === "SPELL_SHIELD") {
+      score += 40 * ew;
     }
     if ([
       "MECHANICAL_UPGRADE",
@@ -24260,6 +24500,7 @@ function evaluateAllMechanicalInteractions(champA, champB, context) {
       checkSpellShieldCounter,
       checkSilenceChannelInterruption,
       checkCCImmunityCounter,
+      checkDamageReductionMitigation,
       checkAntiAttackCounter,
       checkGroundingAntiDashCounter,
       checkProjectileInterceptionCounter,
@@ -24289,6 +24530,40 @@ function evaluateAllMechanicalInteractions(champA, champB, context) {
     if (rangeAdvantage) enemyCandidates.push(rangeAdvantage);
     results.push(...enemyCandidates);
   }
+  const inferMechanicalClass = (it) => {
+    switch (it) {
+      case "CLEANSE_COUNTER":
+        return "CLEANSE";
+      case "CC_IMMUNITY_COUNTER":
+        return "CC_IMMUNITY";
+      case "UNSTOPPABLE_WINDOW_COUNTER":
+        return "UNSTOPPABLE";
+      case "SPELL_SHIELD_COUNTER":
+        return "SPELL_SHIELD";
+      case "DAMAGE_REDUCTION_MITIGATION":
+        return "DAMAGE_REDUCTION";
+      case "SHIELD_BREAK_COUNTER":
+        return "SHIELD";
+      case "GROUNDING_ANTI_DASH":
+      case "PERIMETER_STUN_VS_CHARGE":
+        return "DASH_BLOCK_GROUNDING";
+      case "SILENCE_CHANNEL_INTERRUPT":
+      case "CHANNEL_INTERRUPT":
+      case "SILENCE_LINEAR_CHARGE":
+        return "CHANNEL_INTERRUPT";
+      case "PROJECTILE_INTERCEPTION":
+        return "PROJECTILE_BLOCK";
+      case "INVULNERABILITY_BURST_COUNTER":
+        return "INVULNERABILITY";
+      case "UNTARGETABILITY_ACCESS":
+        return "UNTARGETABILITY";
+      case "ALLY_RESCUE_VS_SUPPRESSION":
+        return "FORCED_DISPLACEMENT";
+      default:
+        return void 0;
+    }
+  };
+  const hasUnverifiedProfile = profileA.profileCompleteness === "NO_RELIABLE_DATA" || profileB.profileCompleteness === "NO_RELIABLE_DATA" || profileA.dataConfidence === "UNVERIFIED" || profileB.dataConfidence === "UNVERIFIED";
   const seen = /* @__PURE__ */ new Set();
   const uniqueResults = [];
   for (const cand of results) {
@@ -24300,6 +24575,24 @@ function evaluateAllMechanicalInteractions(champA, champB, context) {
       }
       if (!cand.directness) {
         cand.directness = cand.category === "MATCHUP" || cand.category === "SYNERGY" ? "DIRECT" : "INDIRECT";
+      }
+      if (!cand.mechanicalClass) {
+        cand.mechanicalClass = inferMechanicalClass(cand.interactionType);
+      }
+      if (!cand.responseAbility && cand.sourceAbility) {
+        cand.responseAbility = cand.sourceAbility;
+      }
+      if (!cand.originAbility && cand.targetCapability) {
+        cand.originAbility = cand.targetCapability;
+      }
+      if (!cand.provenance) {
+        cand.provenance = hasUnverifiedProfile ? "Engine Inference" : cand.isConditional ? "Engine Inference" : "Verified Mechanical";
+      }
+      if (!cand.confidence) {
+        cand.confidence = hasUnverifiedProfile ? "LOW" : cand.isConditional ? "MEDIUM" : "HIGH";
+      }
+      if (cand.evidenceWeight === void 0) {
+        cand.evidenceWeight = cand.confidence === "LOW" ? 0.45 : cand.confidence === "MEDIUM" ? 0.78 : 1;
       }
       uniqueResults.push(cand);
     }
@@ -24630,11 +24923,12 @@ function checkGlobalInterventionCounter(champA, profileA, champB, profileB, cont
 function checkCCImmunityCounter(champA, profileA, champB, profileB, context) {
   const immunity = profileA.ccImmunity;
   if (!immunity) return null;
-  if (!["TOTAL_IMMUNITY", "SPELL_PARRY", "PASSIVE_ABSORPTION", "CLEANSE"].includes(immunity.type)) {
+  if (!["TOTAL_IMMUNITY", "SPELL_PARRY", "PASSIVE_ABSORPTION", "CLEANSE", "UNSTOPPABLE_DURING_CAST"].includes(immunity.type)) {
     return null;
   }
   const capsB = getChampionCapabilities(champB.id);
-  const targetAbility = findDecisiveBlockableAbility(profileB, capsB);
+  const excludeAirborne = !immunity.blocksAirborne;
+  const targetAbility = findDecisiveBlockableAbility(profileB, capsB, { excludeAirborne });
   if (!targetAbility) return null;
   if (immunity.type === "SPELL_PARRY" && targetAbility.state === "SILENCE") {
     return null;
@@ -24642,17 +24936,129 @@ function checkCCImmunityCounter(champA, profileA, champB, profileB, context) {
   const toolName = immunity.abilityName;
   const toolKey = immunity.abilityKey;
   const toolDesc = immunity.description;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const responseAbility = `${toolName} (${toolKey})`;
+  const originAbility = `${targetAbility.abilityName} (${targetAbility.abilityKey})`;
+  const directLaneCombat = isDirectLaneCombat(champA, champB, context);
+  const explicitCrossLane = Boolean(
+    typeof context === "object" && context?.roleA && context?.roleB && !areSameLane(context.roleA, context.roleB)
+  );
+  if (immunity.type === "CLEANSE") {
+    const isStrongNonAirborne = targetAbility.state === "SUPPRESSION" || targetAbility.reliability === "ULTIMATE" || targetAbility.abilityKey === "R";
+    if (!directLaneCombat && (explicitCrossLane || targetAbility.state !== "SUPPRESSION")) {
+      return null;
+    }
+    return {
+      category,
+      advantagedChampId: champA.id,
+      intensity: isStrongNonAirborne ? 3 : 2,
+      isConditional: true,
+      interactionType: "CLEANSE_COUNTER",
+      mechanicalClass: "CLEANSE",
+      sourceAbility: responseAbility,
+      targetCapability: originAbility,
+      responseAbility,
+      originAbility,
+      neutralizedComponent: `Purificaci\xF3n puntual de ${targetAbility.state} activo al activar ${responseAbility}`,
+      limitations: [
+        "CLEANSE no otorga inmunidad frente a controles futuros ni durante el resto de la pelea.",
+        "No bloquea ni interrumpe derribos a\xE9reos (KNOCKUP) ni desplazamientos forzados (DISPLACEMENT)."
+      ],
+      provenance: "Verified Mechanical",
+      confidence: "MEDIUM",
+      evidenceWeight: 0.78,
+      conditionalityDescription: `${responseAbility} solo limpia el control no a\xE9reo ya aplicado al activarse; requiere timing reactivo y queda expuesta tras el casteo.`,
+      description: `Purificaci\xF3n reactiva (CLEANSE): ${responseAbility} de ${champA.name} elimina de forma puntual el estado ${targetAbility.state} activo de ${originAbility} de ${champB.name} si est\xE1 disponible al recibirlo. Limitaci\xF3n: no otorga inmunidad sostenida a controles posteriores ni bloquea derribos a\xE9reos o desplazamientos forzados.`
+    };
+  }
+  if (immunity.type === "UNSTOPPABLE_DURING_CAST") {
+    if (!directLaneCombat) {
+      return null;
+    }
+    return {
+      category,
+      advantagedChampId: champA.id,
+      intensity: 2,
+      isConditional: true,
+      interactionType: "UNSTOPPABLE_WINDOW_COUNTER",
+      mechanicalClass: "UNSTOPPABLE",
+      sourceAbility: responseAbility,
+      targetCapability: originAbility,
+      responseAbility,
+      originAbility,
+      neutralizedComponent: `Inmunidad a interrupci\xF3n de ${originAbility} \xFAnicamente durante la ventana de casteo/desplazamiento`,
+      limitations: [
+        "La condici\xF3n Imparable solo cubre la animaci\xF3n del lanzamiento; no otorga inmunidad continua tras finalizarla."
+      ],
+      provenance: "Verified Mechanical",
+      confidence: "MEDIUM",
+      evidenceWeight: 0.75,
+      conditionalityDescription: `Requiere sincronizar la ventana de lanzamiento de ${responseAbility} exactamente sobre ${originAbility}.`,
+      description: `Ventana imparable (UNSTOPPABLE): ${responseAbility} de ${champA.name} ignora la interrupci\xF3n de ${originAbility} de ${champB.name} \xFAnicamente durante su animaci\xF3n de casteo. No obstante, ${champB.name} puede aplicar su control antes o despu\xE9s de esa ventana breve.`
+    };
+  }
   const isDecisiveUlt = targetAbility.reliability === "ULTIMATE" || targetAbility.abilityKey === "R" || targetAbility.state === "SUPPRESSION" || targetAbility.state === "DISPLACEMENT";
   const intensity = isDecisiveUlt ? 4 : 3;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  const impactDesc = `Inmunidad y purificaci\xF3n frente a control decisivo: ${toolName} (${toolKey}) de ${champA.name} neutraliza el impacto de ${targetAbility.abilityName} (${targetAbility.abilityKey}) de ${champB.name} (${toolDesc}), permiti\xE9ndole ignorar o limpiar su bloqueo e iniciar o mantener la presi\xF3n en combate.`;
+  const impactDesc = `Inmunidad frente a control decisivo: ${responseAbility} de ${champA.name} bloquea o anula el impacto de ${originAbility} de ${champB.name} (${toolDesc}), permiti\xE9ndole ignorar su bloqueo e iniciar o mantener la presi\xF3n en combate.`;
   const counterplayDesc = ` No obstante, ${champB.name} puede forzar la habilidad defensiva previamente mediante controles secundarios o cebos de aliados, o aguardar a que la ventana de inmunidad expire antes de comprometer su control m\xE1s decisivo.`;
   return {
     category,
     advantagedChampId: champA.id,
     intensity,
     interactionType: "CC_IMMUNITY_COUNTER",
+    mechanicalClass: "CC_IMMUNITY",
+    sourceAbility: responseAbility,
+    targetCapability: originAbility,
+    responseAbility,
+    originAbility,
+    neutralizedComponent: `Bloqueo directo del estado ${targetAbility.state} de ${originAbility}`,
+    limitations: immunity.blocksAirborne ? [] : ["No bloquea derribos a\xE9reos (KNOCKUP) ni desplazamientos (DISPLACEMENT)."],
+    provenance: "Verified Mechanical",
+    confidence: "HIGH",
+    evidenceWeight: 1,
     description: impactDesc + counterplayDesc
+  };
+}
+function checkDamageReductionMitigation(champA, profileA, champB, _profileB, context) {
+  const imm = profileA.ccImmunity;
+  const hasExplicitDamageReduction = Boolean(
+    imm?.description && /reduce.*daño|damage reduction|mitig/i.test(imm.description)
+  );
+  if (!imm || !hasExplicitDamageReduction) return null;
+  const capsB = getChampionCapabilities(champB.id);
+  const directLaneCombat = isDirectLaneCombat(champA, champB, context);
+  const explicitCrossLane = Boolean(
+    typeof context === "object" && context?.roleA && context?.roleB && !areSameLane(context.roleA, context.roleB)
+  );
+  if (!directLaneCombat && (explicitCrossLane || imm.abilityKey !== "R" || !capsB?.offensive?.hasDelayedExecute)) {
+    return null;
+  }
+  const isBurstOrDpsThreat = Boolean(
+    capsB?.offensive?.hasDelayedExecute || capsB?.offensive?.isAutoAttackReliant || capsB?.offensive?.isOnHitHypercarry || capsB?.damageProfile?.primaryStyle === "PHYSICAL" || capsB?.damageProfile?.primaryStyle === "MAGIC"
+  );
+  if (!isBurstOrDpsThreat) return null;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const responseAbility = `${imm.abilityName} (${imm.abilityKey})`;
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 2,
+    isConditional: true,
+    interactionType: "DAMAGE_REDUCTION_MITIGATION",
+    mechanicalClass: "DAMAGE_REDUCTION",
+    sourceAbility: responseAbility,
+    targetCapability: `R\xE1faga o da\xF1o sostenido (${champB.name})`,
+    responseAbility,
+    originAbility: `Da\xF1o directo de ${champB.name}`,
+    neutralizedComponent: "Porcentaje del da\xF1o f\xEDsico/m\xE1gico recibido durante la duraci\xF3n activa",
+    limitations: [
+      "La reducci\xF3n de da\xF1o no bloquea controles de masas futuros, derribos a\xE9reos (KNOCKUP) ni desplazamientos forzados.",
+      "No mitiga da\xF1o verdadero (TRUE DAMAGE)."
+    ],
+    provenance: "Verified Mechanical",
+    confidence: "HIGH",
+    evidenceWeight: 0.9,
+    description: `Mitigaci\xF3n porcentual de da\xF1o: ${responseAbility} de ${champA.name} reduce un porcentaje elevado del da\xF1o entrante de ${champB.name} durante su ventana activa, absorbiendo foco frontal. Limitaci\xF3n: esta mitigaci\xF3n no impide derribos a\xE9reos, desplazamientos ni controles posteriores.`
   };
 }
 function checkAntiAttackCounter(champA, profileA, champB, profileB, context) {
@@ -25054,13 +25460,16 @@ function getAbilityDecisivenessScore(s) {
   }
   return 20;
 }
-function findDecisiveBlockableAbility(profile, caps) {
+function findDecisiveBlockableAbility(profile, caps, opts) {
   if (!profile.appliesStates || profile.appliesStates.length === 0) {
     return null;
   }
   const spellCandidates = profile.appliesStates.filter((s) => {
     if (s.source === "BASIC_ATTACK" || s.abilityKey === "AA") return false;
     if (s.state === "SILENCE") return false;
+    if (opts?.excludeAirborne && (s.state === "KNOCKUP" || s.state === "DISPLACEMENT")) {
+      return false;
+    }
     if (s.state === "ROOT" && s.reliability !== "ULTIMATE" && s.abilityKey !== "R" && caps?.utility?.hasEnchanterSteroid && !caps?.crowdControl?.hasHook) {
       return false;
     }
@@ -25519,21 +25928,6 @@ function checkLaneRangeAdvantage(champA, _profileA, champB, _profileB, context) 
   };
 }
 
-// src/utils/dynamicKitAnalysis.ts
-function evaluateAllDynamicKitRelations(champA, champB, context) {
-  if (!champA || !champB || champA.id === champB.id) {
-    return [];
-  }
-  const mechanicalMatches = evaluateAllMechanicalInteractions(champA, champB, context);
-  return mechanicalMatches.map((m) => ({
-    type: m.category === "SYNERGY" ? "SYNERGY" : "COUNTER",
-    category: m.category,
-    intensity: m.intensity,
-    description: m.description,
-    advantagedChampId: m.advantagedChampId
-  }));
-}
-
 // src/utils/relationshipEngine.ts
 function areSameLane(roleA, roleB) {
   if (!roleA || !roleB) return false;
@@ -25559,21 +25953,21 @@ function isDirectLaneCombat(champA, champB, context) {
   return false;
 }
 function hasStructurePressure(champId) {
-  const cap = getChampionCapabilities(champId);
+  const cap2 = getChampionCapabilities(champId);
   const lane = getChampionLaneProfile(champId);
-  if (!cap || !lane) return false;
-  if (cap.utility?.inflatedResistancesTank) return false;
-  const isMeleeStructureShredder = cap.isMelee && cap.offensive?.isAutoAttackReliant && (lane.sideLanePressure === "HIGH" || lane.sideLanePressure === "VERY_HIGH");
-  const hasStructureSummons = Boolean(cap.utility?.createsTerrain);
-  const hasIsolatedLethality = Boolean(lane.sideLanePressure === "VERY_HIGH" && (cap.offensive?.hasTrueDamage || cap.offensive?.hasPercentMaxHp));
+  if (!cap2 || !lane) return false;
+  if (cap2.utility?.inflatedResistancesTank) return false;
+  const isMeleeStructureShredder = cap2.isMelee && cap2.offensive?.isAutoAttackReliant && (lane.sideLanePressure === "HIGH" || lane.sideLanePressure === "VERY_HIGH");
+  const hasStructureSummons = Boolean(cap2.utility?.createsTerrain);
+  const hasIsolatedLethality = Boolean(lane.sideLanePressure === "VERY_HIGH" && (cap2.offensive?.hasTrueDamage || cap2.offensive?.hasPercentMaxHp));
   return isMeleeStructureShredder || hasStructureSummons || hasIsolatedLethality;
 }
 function isGeneralizedSplitPusher(champId) {
-  const cap = getChampionCapabilities(champId);
+  const cap2 = getChampionCapabilities(champId);
   const lane = getChampionLaneProfile(champId);
-  if (!cap || !lane) return false;
-  if (cap.utility?.inflatedResistancesTank) return false;
-  if (!cap.isMelee) return false;
+  if (!cap2 || !lane) return false;
+  if (cap2.utility?.inflatedResistancesTank) return false;
+  if (!cap2.isMelee) return false;
   const isVeryHighSide = lane.sideLanePressure === "VERY_HIGH";
   const isHighSide = lane.sideLanePressure === "HIGH";
   if (!isVeryHighSide && !isHighSide) return false;
@@ -25581,10 +25975,10 @@ function isGeneralizedSplitPusher(champId) {
   if (!isScaling) return false;
   if (!hasStructurePressure(champId)) return false;
   const hasDedicatedSplitPusherMechanics = Boolean(
-    cap.defensive?.hasBasicAttackImmunity || cap.defensive?.hasDeathPrevention || cap.utility?.createsTerrain || isVeryHighSide && (cap.offensive?.hasTrueDamage || cap.offensive?.hasPercentMaxHp)
+    cap2.defensive?.hasBasicAttackImmunity || cap2.defensive?.hasDeathPrevention || cap2.utility?.createsTerrain || isVeryHighSide && (cap2.offensive?.hasTrueDamage || cap2.offensive?.hasPercentMaxHp)
   );
   if (isVeryHighSide && hasDedicatedSplitPusherMechanics) return true;
-  if (isHighSide && (cap.defensive?.hasBasicAttackImmunity || cap.defensive?.hasDeathPrevention || cap.utility?.createsTerrain)) return true;
+  if (isHighSide && (cap2.defensive?.hasBasicAttackImmunity || cap2.defensive?.hasDeathPrevention || cap2.utility?.createsTerrain)) return true;
   return false;
 }
 function isPeelerChampion(champId) {
@@ -25607,52 +26001,6 @@ function isPeelerChampion(champId) {
     caps.crowdControl?.hasDisengagePeel && (caps.utility?.inflatedResistancesTank || !caps.isMelee)
   );
   return hasAllyRescue || hasEnchanterSteroid || hasAntiDashZone || hasProtectiveInvulnerability || hasProtectiveInterception || hasDedicatedDisengage;
-}
-function evaluateChampionRelations(champA, champB, context) {
-  if (!champA || !champB || champA.id === champB.id) {
-    return [];
-  }
-  const relType = typeof context === "string" ? context : context?.relationshipType || (context?.sideA && context?.sideB ? context.sideA === context.sideB ? "ALLY" : "ENEMY" : "AUTO");
-  const roleA = typeof context === "object" ? context.roleA : void 0;
-  const roleB = typeof context === "object" ? context.roleB : void 0;
-  const sanitizeRelation = (rel) => {
-    if (!rel || rel.category === "NONE") {
-      return null;
-    }
-    if (relType === "ALLY" && rel.category !== "SYNERGY") {
-      return null;
-    }
-    if (relType === "ENEMY" && rel.category === "SYNERGY") {
-      return null;
-    }
-    if (roleA && roleB && rel.category === "MATCHUP" && !areSameLane(roleA, roleB)) {
-      return null;
-    }
-    if (rel.advantagedChampId && (rel.advantagedChampId.toLowerCase() === champA.id.toLowerCase() && rel.description.includes(`de ${champA.name} mitiga la ventaja de vida y armadura de ${champA.name}`) || rel.advantagedChampId.toLowerCase() === champB.id.toLowerCase() && rel.description.includes(`de ${champB.name} mitiga la ventaja de vida y armadura de ${champB.name}`))) {
-      return null;
-    }
-    return rel;
-  };
-  const dynamicRels = evaluateAllDynamicKitRelations(champA, champB, context);
-  const sanitized = [];
-  for (const r of dynamicRels) {
-    const s = sanitizeRelation(r);
-    if (s && s.category !== "NONE") {
-      sanitized.push(s);
-    }
-  }
-  return sanitized;
-}
-function getPairRelation(champA, champB, context) {
-  const all = evaluateChampionRelations(champA, champB, context);
-  if (all.length === 0) {
-    return { type: "NONE", category: "NONE", intensity: 0, description: "" };
-  }
-  const primary = {
-    ...all[0],
-    secondaryRelations: all.slice(1)
-  };
-  return primary;
 }
 
 // src/data/ddragonAbilityFacts.json
@@ -27641,6 +27989,319 @@ function overlayDataDragon(id, models) {
     }
   }
 }
+function factsOf(m, props) {
+  return m.facts.filter((f) => props.includes(f.prop));
+}
+
+// src/engines/interactions/deriver.ts
+var TIER_WEIGHT = { 1: 1, 2: 0.6, 3: 0.25, 4: 0.05, 5: 0 };
+var nm = (m) => `${m.name} (${m.key})`;
+function mk(rel, a, b, p, relied = []) {
+  const dedupFacts = (arr) => arr.filter((f, i, list) => list.findIndex((x) => x.prop === f.prop && x.value === f.value && x.ref === f.ref && x.source === f.source && x.condition === f.condition) === i);
+  const reliedFacts = dedupFacts(relied);
+  const weak = reliedFacts.filter((f) => f.confidence === "BAJA" && f.condition !== "PENDIENTE_VERIFICACION_DDRAGON");
+  const pendingDiscrepancy = reliedFacts.filter((f) => f.validation === "NO_VERIFICADO" && f.source !== "ENRIQUECIMIENTO_MANUAL");
+  const manualUnverified = reliedFacts.filter((f) => f.validation === "NO_VERIFICADO" && f.source === "ENRIQUECIMIENTO_MANUAL");
+  let tier = p.tier;
+  const limitations = [];
+  if (weak.length && tier < 3) {
+    tier = 3;
+  }
+  if (pendingDiscrepancy.length && tier < 3) {
+    tier = 3;
+  }
+  for (const f of weak) limitations.push(`${f.prop} proviene de un patr\xF3n l\xE9xico de la descripci\xF3n (confianza baja)`);
+  for (const f of pendingDiscrepancy) limitations.push(`${f.prop}=${f.value} est\xE1 pendiente de verificaci\xF3n cruzada contra Data Dragon (NO_VERIFICADO)`);
+  for (const f of manualUnverified) limitations.push(`${f.prop} es anotaci\xF3n manual sin verificaci\xF3n cruzada (NO_VERIFICADO)`);
+  if (tier === 4) limitations.push("Evidencia incompleta: no demuestra la interacci\xF3n ni la descarta");
+  if (tier === 3) limitations.push("Depende del contexto de la partida");
+  const ease = 1 / Math.sqrt(p.difficulty);
+  const weight = +(TIER_WEIGHT[tier] * (p.importance / 3) * ease).toFixed(3);
+  const hasAnyUnverified = reliedFacts.some((f) => f.validation === "NO_VERIFICADO") || reliedFacts.some((f) => f.confidence === "BAJA");
+  const hasCrossConfirmed = reliedFacts.some((f) => f.validation === "CONFIRMADO_POR_DOS_FUENTES");
+  const layer = !hasAnyUnverified && hasCrossConfirmed ? "MECANICA_CONFIRMADA" : "INFERENCIA_MECANICA";
+  const sources = reliedFacts.slice(0, 8);
+  return { id: `${rel}:${a.championId}${a.key}>${b.championId}${b.key}:${p.kind}`, relation: rel, championA: a.championId, abilityA: nm(a), championB: b.championId, abilityB: nm(b), weight, layer, ...p, tier, sources, limitations };
+}
+var hasCondition = (f) => Boolean(f.condition && f.condition !== "PENDIENTE_VERIFICACION_DDRAGON");
+function allyRules(a, b, out, rej) {
+  if (a.displacement && b.zone?.crossingStun) {
+    const d = a.displacement;
+    const ring = nm(b);
+    const reliedR1 = [
+      ...factsOf(a, ["DISPLACE_DIRECTION", "DISPLACEMENT", "STATUS"]).filter((f) => !hasCondition(f) && (f.prop !== "STATUS" || f.value === "DISPLACEMENT")),
+      ...factsOf(b, ["ZONE", "STATUS"]).filter((f) => !hasCondition(f) && (f.prop !== "STATUS" || b.hardCc.includes(f.value)))
+    ];
+    const common = {
+      kind: "DESPLAZAMIENTO_A_BORDE",
+      headline: `${nm(a)} puede empujar a un enemigo a trav\xE9s del borde de ${ring}, que aturde al cruzarlo`,
+      window: `El borde existe tras ${b.zone.delayedSeconds ?? "?"}s de retraso y dura ~${b.zone.durationSeconds ?? "?"}s`,
+      importance: 2,
+      responses: ["El rival puede evitar el borde si no est\xE1 alineado con la trayectoria", "Una inmunidad a control (escudo de hechizos, inmunidad) anula el aturdimiento"]
+    };
+    if (d.direction === "UNKNOWN") {
+      out.push(mk("ALLY", a, b, {
+        ...common,
+        headline: `Hip\xF3tesis: ${nm(a)} podr\xEDa empujar a un enemigo a trav\xE9s del borde de ${ring}, pero faltan datos de direcci\xF3n`,
+        tier: 4,
+        difficulty: 3,
+        chain: [`${nm(a)} desplaza, pero los datos no indican direcci\xF3n ni trayectoria`, `${ring} aturde al cruzar el borde`],
+        preconditions: ["Falta confirmar la direcci\xF3n y distancia del desplazamiento"],
+        executability: { success: "Sin datos", trajectory: "Direcci\xF3n desconocida", collision: "Depende del cruce del borde", immunity: "Bloqueable por inmunidad a CC", avoidability: "Sin datos" }
+      }, reliedR1));
+    } else if (d.direction === "SOURCE_CHOSEN" || d.interruptible) {
+      out.push(mk("ALLY", a, b, {
+        ...common,
+        tier: 3,
+        difficulty: 3,
+        chain: [`${nm(a)} lanza al objetivo en la direcci\xF3n que elige su due\xF1o`, `Si cruza el borde de ${ring}, recibe el aturdimiento`],
+        preconditions: ["Completar el lanzamiento sin ser interrumpido", "Que el borde est\xE9 activo y alineado con la direcci\xF3n elegida"],
+        executability: { success: "No garantizado: depende del cast completo", trajectory: "Elegida por el lanzador, requiere alineaci\xF3n con el borde", collision: "Aturde solo si el cruce ocurre", immunity: "Bloqueable por inmunidad a CC", avoidability: "Evitable interrumpiendo o esquivando el cast" }
+      }, reliedR1));
+    } else {
+      const dirTxt = d.direction === "AWAY_FROM_SOURCE" ? "alej\xE1ndolo de quien lo lanza" : "acerc\xE1ndolo a quien lo lanza";
+      const unknownDist = d.distance === "UNKNOWN";
+      out.push(mk("ALLY", a, b, {
+        ...common,
+        tier: unknownDist ? 3 : 2,
+        difficulty: 2,
+        chain: [`${nm(a)} desplaza al objetivo ${dirTxt}`, `Si la l\xEDnea de desplazamiento atraviesa el borde de ${ring}, el objetivo es aturdido`],
+        preconditions: [`El objetivo debe estar dentro o junto al per\xEDmetro con el borde en la l\xEDnea de desplazamiento`, "El borde ya debe estar formado", ...unknownDist ? ["La distancia del desplazamiento no est\xE1 en los datos: no se puede demostrar que alcance el borde"] : []],
+        executability: { success: d.sourceDashesToTarget ? "Requiere llegar al objetivo (dash propio)" : "Requiere impactar al objetivo", trajectory: `Direcci\xF3n ${d.direction === "AWAY_FROM_SOURCE" ? "opuesta al lanzador" : "hacia el lanzador"}: define de qu\xE9 lado debe estar el borde`, collision: "Aturde al cruzar el borde, no por chocar con \xE9l", immunity: "Bloqueable por inmunidad a CC", avoidability: "El rival puede evitarlo saliendo de la l\xEDnea o saltando antes de formarse el borde" }
+      }, reliedR1));
+    }
+  }
+  if (a.displacement?.wallStun && b.zone?.actsAsTerrain) {
+    const reliedR2 = [
+      ...factsOf(a, ["DISPLACEMENT", "DISPLACE_DIRECTION", "COLLISION_STUN", "STATUS"]).filter((f) => !hasCondition(f) && (f.prop !== "STATUS" || f.value === "DISPLACEMENT" || a.hardCc.includes(f.value))),
+      ...factsOf(b, ["ZONE"])
+    ];
+    out.push(mk("ALLY", a, b, {
+      tier: 2,
+      kind: "ESTAMPA_EN_TERRENO",
+      difficulty: 2,
+      importance: 2,
+      headline: `${nm(a)} puede estampar a un enemigo contra ${nm(b)}`,
+      chain: [`${nm(b)} crea un obst\xE1culo que cuenta como terreno`, `${nm(a)} empuja al objetivo contra \xE9l y lo aturde`],
+      preconditions: ["El obst\xE1culo debe estar en la l\xEDnea de desplazamiento detr\xE1s del objetivo", "Debe seguir activo"],
+      responses: ["El rival puede evitar quedar entre la fuente y el obst\xE1culo"],
+      executability: { success: "Requiere alcanzar al objetivo", trajectory: a.displacement.direction === "SOURCE_CHOSEN" ? "Elegida por el lanzador" : "Opuesta al lanzador", collision: "Aturde al chocar con terreno", immunity: "Bloqueable por inmunidad a CC", avoidability: "Parcialmente evitable" }
+    }, reliedR2));
+  }
+  if (a.requiresTargetState?.includes("AIRBORNE") && b.appliesKnockup) {
+    const direct = b.reliable || b.aoe;
+    const reliedR3 = [
+      ...factsOf(a, ["REQUIRES_TARGET_STATE"]),
+      ...factsOf(b, ["STATUS"]).filter((f) => !hasCondition(f) && f.value === "KNOCKUP")
+    ];
+    out.push(mk("ALLY", a, b, {
+      tier: direct ? 1 : 2,
+      kind: "HABILITACION_AEREA",
+      difficulty: direct ? 1 : 2,
+      importance: 3,
+      headline: `${nm(b)} deja al objetivo en el aire, que es la condici\xF3n que ${nm(a)} necesita`,
+      chain: [`${nm(b)} aplica derribo/elevaci\xF3n`, `Con el objetivo en el aire, ${nm(a)} cumple su requisito de activaci\xF3n`],
+      preconditions: direct ? ["Impactar el derribo"] : ["Impactar el derribo, que no es fiable por s\xED solo"],
+      window: "Mientras dure el estado a\xE9reo",
+      responses: ["Inmunidad o cleanse antes de que impacte", "Un objetivo ya inmune a derribo no cumple la condici\xF3n"],
+      executability: { success: direct ? "Directo si el derribo conecta" : "Condicional", trajectory: "No aplica", collision: "No aplica", immunity: "Bloqueable por inmunidad a CC", avoidability: b.aoe ? "Dif\xEDcil de evitar (\xE1rea)" : "Evitable" }
+    }, reliedR3));
+  }
+  if (a.zone && !a.zone.crossingStun && (a.zone.slows || a.zone.damages) && b.zone?.crossingStun) {
+    const reliedR4 = [
+      ...factsOf(a, ["ZONE", "STATUS"]).filter((f) => f.prop !== "STATUS" || f.value === "SLOW"),
+      ...factsOf(b, ["ZONE", "STATUS"]).filter((f) => !hasCondition(f) && (f.prop !== "STATUS" || b.hardCc.includes(f.value)))
+    ];
+    out.push(mk("ALLY", a, b, {
+      tier: 3,
+      kind: "ZONA_Y_PERIMETRO",
+      difficulty: 2,
+      importance: 1,
+      headline: `${nm(a)} castiga a quien se queda en el \xE1rea; ${nm(b)} aturda solo al cruzar su borde`,
+      chain: [`${nm(a)} ralentiza/da\xF1a en su zona (no aplica aturdimiento)`, `${nm(b)} aturda \xFAnicamente al cruzar el borde`],
+      preconditions: ["Superposici\xF3n espacial de ambas zonas", "La ralentizaci\xF3n dificulta salir del per\xEDmetro, no lo convierte en aturdimiento"],
+      responses: ["El rival puede salir de la zona antes de que el per\xEDmetro se forme"],
+      executability: { success: "Ninguno de los dos efectos depende del otro", trajectory: "No aplica", collision: "No aplica", immunity: "La ralentizaci\xF3n no es bloqueada por inmunidad a CC duro", avoidability: "Evitable" }
+    }, reliedR4));
+    rej.push(mk("ALLY", a, b, {
+      tier: 5,
+      kind: "ZONA_NO_ATURDE",
+      difficulty: 1,
+      importance: 1,
+      headline: `${nm(a)} no aplica aturdimiento ni convierte la ralentizaci\xF3n en control`,
+      chain: [],
+      preconditions: [],
+      responses: []
+    }, reliedR4));
+  }
+  if (a.delaysDeath?.savesOnTakedown && b.takedownReset && a.championId !== b.championId) {
+    const reliedR6 = [...factsOf(a, ["DELAYSDEATH"]), ...factsOf(b, ["TAKEDOWNRESET"])];
+    out.push(mk("ALLY", a, b, {
+      tier: 3,
+      kind: "SALVACION_POR_BAJA",
+      difficulty: 2,
+      importance: 3,
+      headline: `${nm(a)} retrasa la muerte de ${b.championId}; si ${nm(b)} consigue una baja en la ventana, sobrevive y puede encadenar otra`,
+      chain: [`${nm(a)} retrasa la muerte del aliado durante la ventana`, `${nm(b)} puede asegurar una baja (reinicia su enfriamiento)`, "La baja salva al aliado y habilita seguir peleando"],
+      preconditions: [`${b.championId} debe tener objetivos al alcance durante la ventana`, "Requiere ejecutar la baja antes de que la ventana termine"],
+      responses: ["Enfocar a otro objetivo y dejar morir tras la ventana", "Control o corte de da\xF1o sobre el aliado antes de que consiga la baja", "Mantener objetivos fuera de alcance"],
+      executability: { success: "Depende de que la baja sea alcanzable en la ventana", trajectory: "No aplica", collision: "No aplica", immunity: "Bloqueable", avoidability: "Evitable" }
+    }, reliedR6));
+  }
+  if (a.hardCc.length && b.hardCc.length && a.key !== "P" && b.key !== "P" && !a.zone?.crossingStun && !b.zone?.crossingStun) {
+    const reliedR5 = [
+      ...factsOf(a, ["STATUS"]).filter((f) => !hasCondition(f) && a.hardCc.includes(f.value)),
+      ...factsOf(b, ["STATUS"]).filter((f) => !hasCondition(f) && b.hardCc.includes(f.value))
+    ];
+    out.push(mk("ALLY", a, b, {
+      tier: 3,
+      kind: "CADENA_DE_CONTROL",
+      difficulty: 2,
+      importance: 2,
+      headline: `${nm(a)} y ${nm(b)} pueden encadenar control si ambos conectan`,
+      chain: [`${nm(a)} aplica ${a.hardCc.join("/")}`, `${nm(b)} aplica ${b.hardCc.join("/")}`],
+      preconditions: ["Ambos deben conectar en la misma ventana", "Los controles de un mismo tipo pueden no acumularse"],
+      responses: ["Cleanse / inmunidad / evitar el primer control"],
+      executability: { success: "Cada control depende de su propio impacto", trajectory: "No aplica", collision: "No aplica", immunity: "Bloqueable", avoidability: "Evitable" }
+    }, reliedR5));
+  }
+}
+function enemyRules(a, b, out, rej) {
+  if (a.zone?.interceptsDashes && b.selfDash) {
+    const effects = a.zone.onIntercept ?? [];
+    const effTxt = effects.length ? `; seg\xFAn los datos oficiales, el intento interceptado produce: ${effects.map((e) => e.replace("STATUS:", "").replace("DAMAGE:", "da\xF1o ").toLowerCase()).join(", ")}` : "; los datos no especifican efectos adicionales";
+    const reliedE1 = [
+      ...factsOf(a, ["INTERCEPTS_DASHES", "STATUS", "DAMAGE"]),
+      ...factsOf(b, ["DASHES_SELF", "SELFDASH"])
+    ];
+    out.push(mk("ENEMY", a, b, {
+      tier: 2,
+      kind: "INTERCEPTACION_DE_DESPLAZAMIENTO",
+      difficulty: 1,
+      importance: 2,
+      headline: `${nm(a)} puede interceptar ${nm(b)} si el desplazamiento ocurre dentro de su zona${effTxt}`,
+      chain: [`${nm(b)} mueve a su due\xF1o (dash)`, `${nm(a)} proyecta una zona que detiene dashes enemigos`, "El desplazamiento se interrumpe", ...effects.map((e) => `Efecto atribuido al intento interceptado: ${e}`)],
+      preconditions: ["El dash debe iniciarse o atravesar la zona mientras est\xE1 activa", `${nm(a)} debe estar disponible`, "Los efectos solo aplican si el dash es realmente detenido"],
+      window: `Mientras la zona de ${nm(a)} est\xE9 activa`,
+      responses: ["Iniciar el dash desde fuera de la zona o esperar a que expire", "Forzar a gastar la habilidad antes", "Usar movilidad no catalogada como dash si existe"],
+      executability: { success: "Condicionado a posici\xF3n y a que el dash entre en la zona", trajectory: "El dash debe atravesar la zona", collision: "No aplica", immunity: "Las inmunidades a control no est\xE1n demostradas como protecci\xF3n frente a esta interrupci\xF3n: sin datos", avoidability: "Evitable respetando el \xE1rea" }
+    }, reliedE1));
+  }
+  if (a.zone?.crossingStun && b.selfDash) {
+    const reliedE2 = [
+      ...factsOf(a, ["ZONE", "STATUS"]).filter((f) => !hasCondition(f) && (f.prop !== "STATUS" || a.hardCc.includes(f.value))),
+      ...factsOf(b, ["DASHES_SELF", "SELFDASH"])
+    ];
+    out.push(mk("ENEMY", a, b, {
+      tier: 3,
+      kind: "CASTIGO_DE_CRUCE",
+      difficulty: 2,
+      importance: 1,
+      headline: `${nm(a)} puede castigar un ${nm(b)} cuyo dash cruce el borde`,
+      chain: [`${nm(b)} mueve a su due\xF1o`, `Si cruza el borde de ${nm(a)} queda aturdido`],
+      preconditions: ["El per\xEDmetro debe estar formado y el dash debe cruzarlo"],
+      responses: ["No dashear a trav\xE9s del borde; esperar a que expire"],
+      executability: { success: "Depende de la trayectoria del dash", trajectory: "Cruce del borde", collision: "Aturde al cruzar", immunity: "Bloqueable por inmunidad a CC", avoidability: "Evitable" }
+    }, reliedE2));
+  }
+  if (a.ccGuard && b.hardCc.length) {
+    const g = a.ccGuard;
+    const reliedE3 = [
+      ...factsOf(a, ["CCGUARD", "SPELL_SHIELD", "UNSTOPPABLE"]),
+      ...factsOf(b, ["STATUS"]).filter((f) => !hasCondition(f) && b.hardCc.includes(f.value))
+    ];
+    if (g.mode === "PARRY") {
+      out.push(mk("ENEMY", a, b, {
+        tier: 3,
+        kind: "PARADA_DE_CONTROL",
+        difficulty: 3,
+        importance: 2,
+        headline: `${nm(a)} puede bloquear ${nm(b)}${g.returnsStunToSource ? " y devolver aturdimiento" : ""} si acierta la ventana`,
+        chain: [`${nm(a)} abre una ventana de ${g.windowSeconds ?? "?"}s`, `Si ${nm(b)} golpea dentro de la ventana, el control se bloquea`, ...g.returnsStunToSource ? ["La fuente recibe el aturdimiento de vuelta"] : []],
+        preconditions: ["Anticipar el momento del impacto", "Estar al alcance del lanzamiento"],
+        window: `${g.windowSeconds ?? "?"}s`,
+        responses: ["Retrasar el control hasta que termine la ventana", "Usar un control que no sea de impacto \xFAnico"],
+        executability: { success: "Exige timing preciso", trajectory: "No aplica", collision: "No aplica", immunity: "Funciona como inmunidad temporal", avoidability: "Contrajuego por timing" }
+      }, reliedE3));
+    }
+  }
+  if (a.zone && !a.zone.crossingStun && !a.hardCc.length && (a.zone.slows || a.zone.damages) && b.requiresTargetState?.includes("AIRBORNE")) {
+    const reliedE4 = [
+      ...factsOf(a, ["ZONE", "STATUS"]),
+      ...factsOf(b, ["REQUIRES_TARGET_STATE"])
+    ];
+    rej.push(mk("ENEMY", a, b, {
+      tier: 5,
+      kind: "ZONA_NO_HABILITA",
+      difficulty: 1,
+      importance: 1,
+      headline: `${nm(a)} no deja al objetivo en el aire: no habilita ${nm(b)}`,
+      chain: [],
+      preconditions: [],
+      responses: []
+    }, reliedE4));
+  }
+}
+var cache2 = /* @__PURE__ */ new Map();
+function evaluatePair(champA, champB, relation) {
+  const ck = `${relation}:${champA}|${champB}`;
+  let hit = cache2.get(ck);
+  if (!hit) {
+    const out = [], rej = [];
+    const ma = getAbilityModels(champA), mb = getAbilityModels(champB);
+    for (const a of ma) for (const b of mb) {
+      if (relation === "ALLY") {
+        allyRules(a, b, out, rej);
+        allyRules(b, a, out, rej);
+      } else {
+        enemyRules(a, b, out, rej);
+      }
+    }
+    const seen = /* @__PURE__ */ new Set();
+    const dedup = (arr) => arr.filter((i) => {
+      const k = i.kind === "CADENA_DE_CONTROL" ? [i.championA + i.abilityA, i.championB + i.abilityB].sort().join("~") + i.kind : i.id;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    let rel = dedup(out);
+    const chains = rel.filter((i) => i.kind === "CADENA_DE_CONTROL");
+    const strong = rel.some((i) => i.kind !== "CADENA_DE_CONTROL" && i.tier <= 2);
+    rel = rel.filter((i) => i.kind !== "CADENA_DE_CONTROL");
+    if (!strong && chains.length) rel.push(chains.sort((x, y) => y.weight - x.weight || x.id.localeCompare(y.id))[0]);
+    hit = [rel, dedup(rej)];
+    cache2.set(ck, hit);
+  }
+  return { relevant: hit[0], rejected: hit[1] };
+}
+function scanBoardInteractions(allies, enemies, opts = {}) {
+  const all = [], rejected = [];
+  for (let i = 0; i < allies.length; i++) for (let j = i + 1; j < allies.length; j++) {
+    const r = evaluatePair(allies[i], allies[j], "ALLY");
+    all.push(...r.relevant);
+    rejected.push(...r.rejected);
+  }
+  for (const x of allies) for (const y of enemies) {
+    const r = evaluatePair(x, y, "ENEMY");
+    all.push(...r.relevant);
+    rejected.push(...r.rejected);
+    const r2 = evaluatePair(y, x, "ENEMY");
+    all.push(...r2.relevant.map((i) => ({ ...i })));
+    rejected.push(...r2.rejected);
+  }
+  const totals = { 1: 0, 2: 0, 3: 0, 4: 0, 5: rejected.length };
+  for (const i of all) totals[i.tier]++;
+  const ranked = [...all].sort((a, b) => b.weight - a.weight || a.tier - b.tier || a.id.localeCompare(b.id));
+  const seenKinds = /* @__PURE__ */ new Set();
+  const unique = ranked.filter((i) => {
+    const k = i.relation === "ENEMY" ? `ENEMY:${i.championA}:${i.kind}` : `ALLY:${i.championA}:${i.championB}:${i.kind}`;
+    if (seenKinds.has(k)) return false;
+    seenKinds.add(k);
+    return true;
+  });
+  const strategicImportance = +((unique[0]?.weight ?? 0) + 0.3 * (unique[1]?.weight ?? 0)).toFixed(3);
+  return { relevant: unique.slice(0, opts.max ?? 6), rejected, strategicImportance, totals };
+}
 
 // src/utils/compositionDirectional.ts
 function directionalSection1(ctx) {
@@ -28795,8 +29456,8 @@ function ratingToLevel2(rating) {
       return 0;
   }
 }
-function isMeleeTfOf(_id, cap) {
-  return cap.attackProfile ? cap.attackProfile.isMeleeTeamfight : cap.isMelee;
+function isMeleeTfOf(_id, cap2) {
+  return cap2.attackProfile ? cap2.attackProfile.isMeleeTeamfight : cap2.isMelee;
 }
 function computeCarryCoverageRatio(carry, squad, enemySquad) {
   const divers = enemySquad.filter(
@@ -28884,42 +29545,42 @@ function buildHolisticProfile(squad, enemySquad = []) {
   let lateStrong = 0;
   let waveclearStrong = 0;
   for (const p of squad) {
-    const cap = p.cap;
+    const cap2 = p.cap;
     const prof = p.prof;
-    const style = cap.damageProfile?.primaryStyle ?? p.damageType;
-    const isTank = Boolean(cap.utility.inflatedResistancesTank);
-    const isMelee = isMeleeTfOf(p.championId, cap);
+    const style = cap2.damageProfile?.primaryStyle ?? p.damageType;
+    const isTank = Boolean(cap2.utility.inflatedResistancesTank);
+    const isMelee = isMeleeTfOf(p.championId, cap2);
     if (style === "MIXED" || style === "TRUE") mixedOrTrue++;
     else if (style === "PHYSICAL") physicalMono++;
     else if (style === "MAGIC") magicMono++;
     if (isTank) {
       tanks++;
-    } else if (isMelee && !isPeelerChampion(p.championId) && !cap.utility.hasEnchanterSteroid && ratingToLevel2(prof?.latePower) + ratingToLevel2(prof?.earlyPower) >= 3) {
+    } else if (isMelee && !isPeelerChampion(p.championId) && !cap2.utility.hasEnchanterSteroid && ratingToLevel2(prof?.latePower) + ratingToLevel2(prof?.earlyPower) >= 3) {
       bruisers++;
     }
     const hasEngage = Boolean(
-      cap.isMelee && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup || cap.crowdControl.hasSuppression || cap.crowdControl.hasPointAndClickCC && cap.mobility.hasDashes) || cap.crowdControl.hasHook || !cap.isMelee && cap.offensive.hasMajorProjectileUlt && hasHardCcUlt(p.championId)
+      cap2.isMelee && (cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasKnockup || cap2.crowdControl.hasSuppression || cap2.crowdControl.hasPointAndClickCC && cap2.mobility.hasDashes) || cap2.crowdControl.hasHook || !cap2.isMelee && cap2.offensive.hasMajorProjectileUlt && hasHardCcUlt(p.championId)
     );
     if (hasEngage) engageTools++;
-    if (cap.offensive.hasAOEInitiation && (cap.crowdControl.hasKnockup || cap.crowdControl.hasSuppression)) {
+    if (cap2.offensive.hasAOEInitiation && (cap2.crowdControl.hasKnockup || cap2.crowdControl.hasSuppression)) {
       womboSetups++;
     }
     const hasDisengage = Boolean(
-      cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding || cap.defensive.hasAllyRescue || isPeelerChampion(p.championId) || cap.crowdControl.hasDisengagePeel
+      cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding || cap2.defensive.hasAllyRescue || isPeelerChampion(p.championId) || cap2.crowdControl.hasDisengagePeel
     );
     if (hasDisengage) disengageTools++;
-    const tfRange = cap.attackProfile?.teamfightRange ?? cap.attackRange;
+    const tfRange = cap2.attackProfile?.teamfightRange ?? cap2.attackRange;
     const isSustained = Boolean(
-      !isMelee && tfRange >= 500 && (cap.offensive.isAutoAttackReliant || cap.offensive.isOnHitHypercarry) || cap.offensive.hasPercentMaxHp || cap.offensive.hasTrueDamage
+      !isMelee && tfRange >= 500 && (cap2.offensive.isAutoAttackReliant || cap2.offensive.isOnHitHypercarry) || cap2.offensive.hasPercentMaxHp || cap2.offensive.hasTrueDamage
     );
     if (isSustained) sustainedDps++;
-    else if (!isTank && !cap.utility.hasEnchanterSteroid && (cap.offensive.hasDelayedExecute || ratingToLevel2(prof?.allIn) >= 3 || style === "MAGIC")) {
+    else if (!isTank && !cap2.utility.hasEnchanterSteroid && (cap2.offensive.hasDelayedExecute || ratingToLevel2(prof?.allIn) >= 3 || style === "MAGIC")) {
       burstOnly++;
     }
     if (!isMelee && (tfRange >= 575 || ratingToLevel2(prof?.poke) >= 3)) pokeThreats++;
-    if (!isMelee && !isTank && !isPeelerChampion(p.championId) && !cap.utility.hasEnchanterSteroid) squishyCarries++;
-    if (cap.crowdControl.hasHook || cap.crowdControl.hasPointAndClickCC || cap.crowdControl.hasSuppression || cap.offensive.hasMajorProjectileUlt) pickTools++;
-    if (cap.utility.createsTerrain || cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding || isTank) pitControllers++;
+    if (!isMelee && !isTank && !isPeelerChampion(p.championId) && !cap2.utility.hasEnchanterSteroid) squishyCarries++;
+    if (cap2.crowdControl.hasHook || cap2.crowdControl.hasPointAndClickCC || cap2.crowdControl.hasSuppression || cap2.offensive.hasMajorProjectileUlt) pickTools++;
+    if (cap2.utility.createsTerrain || cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding || isTank) pitControllers++;
     if (ratingToLevel2(prof?.earlyPower) >= 3) earlyStrong++;
     if (ratingToLevel2(prof?.latePower) >= 3) lateStrong++;
     if (ratingToLevel2(prof?.waveclear) >= 3) waveclearStrong++;
@@ -29143,18 +29804,129 @@ function analyzeHolisticInteraction(allySquad, enemySquad) {
   holisticInteractionCache.set(cacheKey, result);
   return result;
 }
+function computePickNeedFulfillmentScore(allySquad, enemySquad, candidateId, role, precomputed) {
+  if (allySquad.length === 0) {
+    return {
+      quickAdjustment: 0,
+      guardPenalty: 0,
+      fulfilledCriticalNeeds: [],
+      exacerbatedDeficits: []
+    };
+  }
+  const before = precomputed?.before ?? buildHolisticProfile(allySquad, enemySquad);
+  const cap2 = precomputed?.cap ?? getChampionCapabilities(candidateId);
+  const prof = precomputed?.prof ?? getChampionLaneProfile(candidateId);
+  const fulfilledCriticalNeeds = [];
+  const exacerbatedDeficits = [];
+  let quickAdjustment = 0;
+  let guardPenalty = 0;
+  const isMagicSource = cap2.damageProfile.primaryStyle === "MAGIC" || cap2.damageProfile.primaryStyle === "MIXED" || cap2.damageProfile.primaryStyle === "TRUE";
+  const isPhysicalMono = cap2.damageProfile.primaryStyle === "PHYSICAL";
+  const isTank = Boolean(cap2.utility.inflatedResistancesTank);
+  const isFrontline = isTank || cap2.isMelee && !isPeelerChampion(candidateId) && !cap2.utility.hasEnchanterSteroid;
+  const isEngage = Boolean(
+    cap2.isMelee && (cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasKnockup || cap2.crowdControl.hasSuppression) || cap2.crowdControl.hasHook || !cap2.isMelee && cap2.offensive.hasMajorProjectileUlt && hasHardCcUlt(candidateId)
+  );
+  const isPeel = Boolean(
+    cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding || cap2.defensive.hasAllyRescue || isPeelerChampion(candidateId) || cap2.crowdControl.hasDisengagePeel
+  );
+  const tfRange = cap2.attackProfile?.teamfightRange ?? cap2.attackRange;
+  const isSustainedDps = Boolean(
+    !cap2.isMelee && tfRange >= 500 && (cap2.offensive.isAutoAttackReliant || cap2.offensive.isOnHitHypercarry) || cap2.offensive.hasPercentMaxHp || cap2.offensive.hasTrueDamage
+  );
+  if (before.counts.physicalMono >= 2 && before.counts.magicMono === 0 && before.counts.mixedOrTrue === 0) {
+    if (isMagicSource) {
+      const weight = allySquad.length >= 3 ? 6.5 : 3.5;
+      quickAdjustment += weight;
+      fulfilledCriticalNeeds.push("Da\xF1o m\xE1gico para romper mono-AD");
+    } else if (isPhysicalMono && allySquad.length >= 3) {
+      const penalty = allySquad.length >= 4 ? -9.5 : -6;
+      quickAdjustment += penalty;
+      guardPenalty += Math.abs(penalty);
+      exacerbatedDeficits.push("Agrava perfil mono-AD (sin amenaza m\xE1gica)");
+    }
+  }
+  if (before.counts.magicMono >= 2 && before.counts.physicalMono === 0 && before.counts.mixedOrTrue === 0) {
+    if (!isMagicSource && cap2.damageProfile.primaryStyle === "PHYSICAL") {
+      const weight = allySquad.length >= 3 ? 6 : 3.5;
+      quickAdjustment += weight;
+      fulfilledCriticalNeeds.push("Da\xF1o f\xEDsico para evitar mono-AP");
+    } else if (cap2.damageProfile.primaryStyle === "MAGIC" && allySquad.length >= 3) {
+      const penalty = allySquad.length >= 4 ? -9 : -5.5;
+      quickAdjustment += penalty;
+      guardPenalty += Math.abs(penalty);
+      exacerbatedDeficits.push("Agrava perfil mono-AP");
+    }
+  }
+  if (before.counts.tanks === 0 && before.counts.bruisers === 0 && before.counts.squishyCarries >= 2) {
+    if (isTank) {
+      quickAdjustment += 6.5;
+      fulfilledCriticalNeeds.push("Ancla frontal / tanque");
+    } else if (isFrontline) {
+      quickAdjustment += 3.5;
+      fulfilledCriticalNeeds.push("Presencia cuerpo a cuerpo en primera l\xEDnea");
+    } else if (allySquad.length >= 3 && !isPeel) {
+      quickAdjustment -= 5;
+      guardPenalty += 3.5;
+      exacerbatedDeficits.push("Deja la composici\xF3n sin primera l\xEDnea");
+    }
+  }
+  if (before.counts.engageTools === 0 && allySquad.length >= 3) {
+    if (isEngage) {
+      quickAdjustment += 5;
+      fulfilledCriticalNeeds.push("Iniciaci\xF3n confiable");
+    }
+  }
+  const enemyDivers = enemySquad.filter((e) => e.cap.mobility.dashIntensity === "HIGH" || e.cap.mobility.hasBlinks).length;
+  if ((before.counts.pokeThreats >= 2 || before.counts.squishyCarries >= 2 && enemyDivers >= 1) && before.counts.disengageTools === 0) {
+    if (isPeel) {
+      quickAdjustment += 5.5;
+      fulfilledCriticalNeeds.push("Desenganche y protecci\xF3n de carries");
+    }
+  }
+  const enemyFront = enemySquad.filter((e) => e.cap.utility.inflatedResistancesTank || e.cap.isMelee).length;
+  if (before.counts.sustainedDps === 0 && allySquad.length >= 3 && enemyFront >= 2) {
+    if (isSustainedDps) {
+      quickAdjustment += 5;
+      fulfilledCriticalNeeds.push("DPS sostenido contra primera l\xEDnea");
+    }
+  }
+  if (before.criticalDeficits.length > 0) {
+    let resolvedDeficits = 0;
+    for (const def of before.criticalDeficits) {
+      if (def === "ALL_AD_RISK" && isMagicSource) resolvedDeficits++;
+      else if (def === "ALL_AP_RISK" && !isMagicSource && isPhysicalMono) resolvedDeficits++;
+      else if (def === "ALL_AP_RISK" && (cap2.damageProfile.primaryStyle === "MIXED" || cap2.damageProfile.primaryStyle === "TRUE")) resolvedDeficits++;
+      else if (def === "NO_FRONTLINE" && isFrontline) resolvedDeficits++;
+      else if (def === "NO_ENGAGE" && isEngage) resolvedDeficits++;
+      else if (def === "NO_SUSTAINED_DPS" && isSustainedDps) resolvedDeficits++;
+      else if ((def === "POKE_WITHOUT_DISENGAGE" || def === "UNPROTECTED_CARRIES") && isPeel) resolvedDeficits++;
+    }
+    const newlyTriggeredNoDps = allySquad.length === 3 && before.counts.sustainedDps === 0 && !isSustainedDps && !before.criticalDeficits.includes("NO_SUSTAINED_DPS") ? 1 : 0;
+    const deficitDelta = resolvedDeficits - newlyTriggeredNoDps;
+    if (deficitDelta > 0) {
+      quickAdjustment += Math.min(4, deficitDelta * 2);
+    }
+  }
+  return {
+    quickAdjustment: Math.max(-12, Math.min(14, Math.round(quickAdjustment * 100) / 100)),
+    guardPenalty: Math.round(guardPenalty * 100) / 100,
+    fulfilledCriticalNeeds,
+    exacerbatedDeficits
+  };
+}
 
 // src/utils/contextualLaneProfile.ts
 var ORDER = ["NONE", "LOW", "MEDIUM", "HIGH", "VERY_HIGH"];
 var lvl = (r) => Math.max(0, ORDER.indexOf(r ?? "NONE"));
 var bump = (r, d) => ORDER[Math.max(1, Math.min(4, lvl(r) + d))] ?? r;
 var adj = (r, d) => r === "NONE" || d === 0 ? r : bump(r, d);
-var cache2 = /* @__PURE__ */ new Map();
+var cache3 = /* @__PURE__ */ new Map();
 function getContextualLaneProfile(id, role, phase = "EARLY") {
   const base = getChampionLaneProfile(id);
   const r = role ?? proRoles(id, 0.3)?.[0]?.role;
   const k = `${id.toLowerCase()}|${r ?? "-"}|${phase}`;
-  const hit = cache2.get(k);
+  const hit = cache3.get(k);
   if (hit) return hit;
   const out = { ...base };
   const notes = [];
@@ -29185,7 +29957,7 @@ function getContextualLaneProfile(id, role, phase = "EARLY") {
     }
   }
   if (notes.length) out.notes = `${base.notes ? base.notes + " \xB7 " : ""}Contexto (${phase === "MID" ? "fase media" : "l\xEDneas"}): ${notes.join("; ")}.`;
-  cache2.set(k, out);
+  cache3.set(k, out);
   return out;
 }
 
@@ -29220,24 +29992,24 @@ function rangeTierToLevel(tier) {
       return 0;
   }
 }
-function hasReliableGapClose(cap, prof) {
-  if (!cap) return false;
+function hasReliableGapClose(cap2, prof) {
+  if (!cap2) return false;
   return Boolean(
-    cap.mobility.hasBlinks || cap.mobility.hasDashes && cap.mobility.dashIntensity === "HIGH" || cap.crowdControl.hasHook || cap.isMelee && ratingToLevel3(prof.allIn) >= 3 && cap.mobility.hasDashes
+    cap2.mobility.hasBlinks || cap2.mobility.hasDashes && cap2.mobility.dashIntensity === "HIGH" || cap2.crowdControl.hasHook || cap2.isMelee && ratingToLevel3(prof.allIn) >= 3 && cap2.mobility.hasDashes
   );
 }
-function hasDisengagePeel(cap) {
-  if (!cap) return false;
+function hasDisengagePeel(cap2) {
+  if (!cap2) return false;
   return Boolean(
-    cap.crowdControl.hasDisengagePeel || cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding
+    cap2.crowdControl.hasDisengagePeel || cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding
   );
 }
-function isPureEnchanterOrSupport(cap, prof) {
-  if (!cap) return false;
-  if (cap.utility.requiresAttachedHost) return true;
-  if (cap.mobility.requiresAllyTarget && !cap.mobility.hasBlinks) return true;
+function isPureEnchanterOrSupport(cap2, prof) {
+  if (!cap2) return false;
+  if (cap2.utility.requiresAttachedHost) return true;
+  if (cap2.mobility.requiresAllyTarget && !cap2.mobility.hasBlinks) return true;
   const hasAutonomousDPS = Boolean(
-    cap.offensive.isAutoAttackReliant || cap.offensive.hasPercentMaxHp || cap.offensive.hasTrueDamage || cap.offensive.isOnHitHypercarry
+    cap2.offensive.isAutoAttackReliant || cap2.offensive.hasPercentMaxHp || cap2.offensive.hasTrueDamage || cap2.offensive.isOnHitHypercarry
   );
   const hasWaveContestation = prof.waveclear === "MEDIUM" || prof.waveclear === "HIGH" || prof.waveclear === "VERY_HIGH";
   const hasSoloBurst = prof.earlyPower === "HIGH" || prof.earlyPower === "VERY_HIGH";
@@ -29245,7 +30017,7 @@ function isPureEnchanterOrSupport(cap, prof) {
     return false;
   }
   return Boolean(
-    cap.utility.hasEnchanterSteroid || cap.utility.inflatedResistancesTank || cap.crowdControl.hasHook || cap.crowdControl.hasKnockup && prof.resourceDependence !== "NONE" || cap.defensive.hasAllyRescue
+    cap2.utility.hasEnchanterSteroid || cap2.utility.inflatedResistancesTank || cap2.crowdControl.hasHook || cap2.crowdControl.hasKnockup && prof.resourceDependence !== "NONE" || cap2.defensive.hasAllyRescue
   );
 }
 function getDirectionalRangeShift(aProf, aCap, bProf, bCap) {
@@ -29764,55 +30536,55 @@ function evaluateSoloLaneValueAt(ally, opponent) {
     matchupExplanation
   };
 }
-function isEngageThreatSupport(cap, prof) {
-  if (!cap) return false;
-  if (cap.crowdControl.hasHook) return true;
-  if (cap.crowdControl.hasDisengagePeel && !cap.offensive.hasAOEInitiation) return false;
-  if (cap.defensive.hasAllyRescue && !cap.offensive.hasAOEInitiation) return false;
-  const hasEngageTool = cap.crowdControl.hasKnockup && cap.mobility.dashIntensity === "HIGH" || cap.offensive.hasAOEInitiation || cap.crowdControl.hasPointAndClickCC && cap.isMelee && cap.mobility.dashIntensity === "HIGH";
+function isEngageThreatSupport(cap2, prof) {
+  if (!cap2) return false;
+  if (cap2.crowdControl.hasHook) return true;
+  if (cap2.crowdControl.hasDisengagePeel && !cap2.offensive.hasAOEInitiation) return false;
+  if (cap2.defensive.hasAllyRescue && !cap2.offensive.hasAOEInitiation) return false;
+  const hasEngageTool = cap2.crowdControl.hasKnockup && cap2.mobility.dashIntensity === "HIGH" || cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasPointAndClickCC && cap2.isMelee && cap2.mobility.dashIntensity === "HIGH";
   const hasKillCommitment = ratingToLevel3(prof.allIn) >= 3 || ratingToLevel3(prof.earlyPressure) >= 3;
   return Boolean(hasEngageTool && hasKillCommitment);
 }
-function isTrueRangedHarassSupport(cap, prof) {
-  if (!cap || cap.isMelee || cap.attackRange < 450) return false;
+function isTrueRangedHarassSupport(cap2, prof) {
+  if (!cap2 || cap2.isMelee || cap2.attackRange < 450) return false;
   if (ratingToLevel3(prof.poke) >= 2) return true;
   if (prof.effectiveRange === "LONG" || prof.effectiveRange === "EXTREME") return true;
-  if (ratingToLevel3(prof.earlyPressure) >= 3 && cap.attackRange >= 525) return true;
+  if (ratingToLevel3(prof.earlyPressure) >= 3 && cap2.attackRange >= 525) return true;
   return false;
 }
-function evaluateDuoTargetVulnerability(cap, prof) {
-  if (!cap) return 0.7;
-  if (cap.isMelee && (cap.utility.inflatedResistancesTank || ratingToLevel3(prof.allIn) >= 3 || ratingToLevel3(prof.earlyPower) >= 3)) {
+function evaluateDuoTargetVulnerability(cap2, prof) {
+  if (!cap2) return 0.7;
+  if (cap2.isMelee && (cap2.utility.inflatedResistancesTank || ratingToLevel3(prof.allIn) >= 3 || ratingToLevel3(prof.earlyPower) >= 3)) {
     return 0.3;
   }
-  if (cap.mobility.hasBlinks || cap.mobility.dashIntensity === "HIGH") {
+  if (cap2.mobility.hasBlinks || cap2.mobility.dashIntensity === "HIGH") {
     return 0.45;
   }
-  if (cap.mobility.hasDashes && !cap.utility.lowMobilitySquishy && cap.attackRange >= 500) {
+  if (cap2.mobility.hasDashes && !cap2.utility.lowMobilitySquishy && cap2.attackRange >= 500) {
     return 0.6;
   }
   return 1;
 }
-function calculateContextualAdcFollowUp(cap, prof, initiatorCap) {
-  if (!cap) return { factor: 0.5, reason: "Standard baseline conversion" };
+function calculateContextualAdcFollowUp(cap2, prof, initiatorCap) {
+  if (!cap2) return { factor: 0.5, reason: "Standard baseline conversion" };
   let score = 0;
   const reasons = [];
   const isHookInitiation = Boolean(initiatorCap?.crowdControl.hasHook);
   if (isHookInitiation) {
-    if (cap.isMelee) {
+    if (cap2.isMelee) {
       score += 0.35;
       reasons.push("Instant melee hook delivery access");
     } else {
       score += 0.25;
       reasons.push("Hook delivery access");
     }
-  } else if (cap.mobility.dashIntensity === "HIGH" || cap.mobility.hasBlinks) {
+  } else if (cap2.mobility.dashIntensity === "HIGH" || cap2.mobility.hasBlinks) {
     score += 0.25;
     reasons.push("Gap-close burst dive");
-  } else if (cap.attackRange >= 600) {
+  } else if (cap2.attackRange >= 600) {
     score += 0.2;
     reasons.push("Safe long-range reach");
-  } else if (!cap.isMelee) {
+  } else if (!cap2.isMelee) {
     score += 0.1;
     reasons.push("Standard ranged reach");
   } else {
@@ -29833,42 +30605,42 @@ function calculateContextualAdcFollowUp(cap, prof, initiatorCap) {
     score += 0.05;
     reasons.push("Negligible early trade output");
   }
-  if (cap.offensive.isAutoAttackReliant) {
+  if (cap2.offensive.isAutoAttackReliant) {
     score += 0.15;
     reasons.push("Reliable sustained DPS");
   }
-  if (cap.crowdControl.hasKnockup || cap.crowdControl.hasSuppression || cap.crowdControl.hasWallStun || cap.crowdControl.hasHook || cap.crowdControl.hasPointAndClickCC || cap.crowdControl.hasDisengagePeel) {
+  if (cap2.crowdControl.hasKnockup || cap2.crowdControl.hasSuppression || cap2.crowdControl.hasWallStun || cap2.crowdControl.hasHook || cap2.crowdControl.hasPointAndClickCC || cap2.crowdControl.hasDisengagePeel) {
     score += 0.15;
     reasons.push("CC chain lockdown");
   }
-  if (earlyPowerLvl <= 1 && allInLvl <= 1 && !cap.offensive.isAutoAttackReliant) {
+  if (earlyPowerLvl <= 1 && allInLvl <= 1 && !cap2.offensive.isAutoAttackReliant) {
     return { factor: 0.08, reason: "Negligible burst follow-up" };
   }
   const factor = Math.min(1, Math.max(0.15, score));
   return { factor, reason: reasons.join(", ") };
 }
-function calculateSteroidSynergyFactor(cap, prof) {
-  if (!cap) return 0;
+function calculateSteroidSynergyFactor(cap2, prof) {
+  if (!cap2) return 0;
   const pokeLevel = ratingToLevel3(prof.poke);
-  if (cap.offensive.isOnHitHypercarry) {
+  if (cap2.offensive.isOnHitHypercarry) {
     return 1;
   }
-  if (cap.offensive.isAutoAttackReliant) {
-    if (!cap.mobility.hasBlinks && pokeLevel <= 3) {
+  if (cap2.offensive.isAutoAttackReliant) {
+    if (!cap2.mobility.hasBlinks && pokeLevel <= 3) {
       return 0.9;
     }
-    if (cap.mobility.hasBlinks && pokeLevel >= 4) {
+    if (cap2.mobility.hasBlinks && pokeLevel >= 4) {
       return 0.55;
     }
-    if (cap.mobility.hasDashes || cap.attackRange <= 525) {
+    if (cap2.mobility.hasDashes || cap2.attackRange <= 525) {
       return 0.85;
     }
-    if (cap.attackRange >= 600) {
+    if (cap2.attackRange >= 600) {
       return 0.75;
     }
     return 0.7;
   }
-  if (cap.mobility.dashIntensity === "HIGH") {
+  if (cap2.mobility.dashIntensity === "HIGH") {
     return 0.4;
   }
   return 0;
@@ -30681,21 +31453,27 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
   };
 }
 function calculateLaneValue(input) {
-  if (input.ally.role === "ADC" && input.allySupport && input.opponentSupport) {
-    return evaluateDuoLaneValue(
-      input.ally,
-      input.allySupport,
-      input.opponent,
-      input.opponentSupport
-    );
-  }
-  if (input.ally.role === "SUPPORT" && input.allyAdc && input.opponentAdc) {
-    return evaluateDuoLaneValue(
-      input.allyAdc,
-      input.ally,
-      input.opponentAdc,
-      input.opponent
-    );
+  const isAdc = input.ally.role === "ADC";
+  const isSup = input.ally.role === "SUPPORT";
+  if (isAdc || isSup) {
+    const known = isAdc ? [input.allySupport, input.opponentSupport] : [input.allyAdc, input.opponentAdc];
+    if (known[0] || known[1]) {
+      const partnerRole = isAdc ? "SUPPORT" : "ADC";
+      const guess = (champ) => {
+        const id = ladderTopBotPartner(champ, isAdc ? "ADC" : "SUPPORT");
+        return id ? { championId: id, role: partnerRole } : void 0;
+      };
+      const allyPartner = known[0] ?? guess(input.ally.championId);
+      const oppPartner = known[1] ?? guess(input.opponent.championId);
+      if (allyPartner && oppPartner) {
+        const [aAdc, aSup, oAdc, oSup] = isAdc ? [input.ally, allyPartner, input.opponent, oppPartner] : [allyPartner, input.ally, oppPartner, input.opponent];
+        const res = evaluateDuoLaneValue(aAdc, aSup, oAdc, oSup);
+        const notes = [];
+        if (!known[0]) notes.push(`compa\xF1ero propio estimado: ${allyPartner.championId} (el m\xE1s frecuente en Master+)`);
+        if (!known[1]) notes.push(`compa\xF1ero rival estimado: ${oppPartner.championId} (el m\xE1s frecuente en Master+)`);
+        return notes.length ? { ...res, keyFactors: [...res.keyFactors, `L\xEDnea de bot con datos parciales: ${notes.join("; ")}`] } : res;
+      }
+    }
   }
   return evaluateSoloLaneValue(input.ally, input.opponent);
 }
@@ -31720,9 +32498,9 @@ function ratingToLevel(rating) {
 function normalizeId6(id) {
   return id.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
 }
-function deriveChampionDamageType2(championId, cap) {
-  if (cap?.damageProfile?.primaryStyle) {
-    return cap.damageProfile.primaryStyle;
+function deriveChampionDamageType2(championId, cap2) {
+  if (cap2?.damageProfile?.primaryStyle) {
+    return cap2.damageProfile.primaryStyle;
   }
   return "PHYSICAL";
 }
@@ -31745,6 +32523,9 @@ function hasHardCcUlt2(id) {
   const v = getAbilityModels(id).some((m) => m.key === "R" && m.hardCc.length > 0);
   hardCcUltCache2.set(k, v);
   return v;
+}
+function isMeleeTfOf3(_id, cap2) {
+  return cap2.attackProfile ? cap2.attackProfile.isMeleeTeamfight : cap2.isMelee;
 }
 function assessCarryProtection(hyper, allySquad, enemySquad) {
   const divers = enemySquad.filter((b) => b.cap.isMelee && (b.cap.mobility.dashIntensity === "HIGH" || b.cap.mobility.hasBlinks) && !b.cap.utility.inflatedResistancesTank);
@@ -31880,16 +32661,16 @@ var CompositionLedger3 = class {
 };
 function evaluateParticipants(team) {
   return team.map((p) => {
-    const cap = getChampionCapabilities(p.championId);
+    const cap2 = getChampionCapabilities(p.championId);
     const prof = getChampionLaneProfile(p.championId);
-    const damageType = deriveChampionDamageType2(p.championId, cap);
+    const damageType = deriveChampionDamageType2(p.championId, cap2);
     const champ = OFFICIAL_173_CHAMPIONS.find((c) => normalizeId6(c.id) === normalizeId6(p.championId));
     const tags = champ?.tags || [];
     return {
       championId: p.championId,
       role: p.roleConfirmed === false ? "UNKNOWN" : p.role,
       roleConfirmed: p.roleConfirmed !== false,
-      cap,
+      cap: cap2,
       prof,
       damageType,
       tags
@@ -32415,6 +33196,29 @@ function evaluateCompositionValue2(input) {
   if (primaryWinCondition === "WOMBO_COMBO") {
     executionConstraints.push("Ventana de ejecuci\xF3n coordinada: Requiere sincronizar definitivas de control e impacto en \xE1rea en cuellos de botella de objetivos neutrales.");
   }
+  const holisticSelf = buildHolisticProfile(allySquad, enemySquad);
+  const clampSub = (n) => Math.max(0, Math.min(100, Math.round(n)));
+  const jgLaneEvents = allySquad.length >= 2 ? analyzeJungleLaneDependencies(allySquad, enemySquad).events : [];
+  const jgLaneShift = jgLaneEvents.reduce((s, e) => s + e.shift, 0);
+  const wcSysSelf = allySquad.length >= 2 ? evaluateWinConditionSystem(allySquad, enemySquad) : { synergies: [], conflicts: [] };
+  const botAdc = allySquad.find((a) => a.role === "ADC");
+  const botSup = allySquad.find((a) => a.role === "SUPPORT");
+  const laneSynergyBase = botAdc && botSup ? 50 + (botAdc.cap.offensive.isAutoAttackReliant && botSup.cap.utility.hasEnchanterSteroid ? 18 : 0) + (botSup.cap.defensive.hasAllyRescue || botSup.cap.crowdControl.hasHook ? 10 : 0) : 50;
+  const antiSynergyMag = wcSysSelf.conflicts.reduce((s, c) => s + Math.abs(Math.min(0, c.shift)), 0) + allTraces.filter((t) => t.accepted && t.netShift < 0 && t.category === "EXECUTION_REDUNDANCY").reduce((s, t) => s + Math.abs(t.netShift), 0);
+  const synergyBreakdown = {
+    laneSynergy: clampSub(laneSynergyBase),
+    jungleLaneSynergy: clampSub(50 + jgLaneShift * 6),
+    globalCompSynergy: clampSub((holisticSelf.dimensions.teamfight5v5 + holisticSelf.dimensions.winConditionClarity + holisticSelf.dimensions.vulnerabilitySafety) / 3),
+    teamfightSynergy: clampSub(holisticSelf.dimensions.teamfight5v5),
+    carryProtection: clampSub(holisticSelf.dimensions.carryProtection),
+    engageFollowUp: clampSub(
+      holisticSelf.counts.womboSetups >= 2 ? Math.min(100, holisticSelf.dimensions.engage + 12) : holisticSelf.dimensions.engage * 0.75 + holisticSelf.dimensions.teamfight5v5 * 0.25
+    ),
+    objectiveControl: clampSub(holisticSelf.dimensions.objectiveControl),
+    damageBalance: clampSub(holisticSelf.dimensions.damageMix),
+    antiSynergyPenalty: Math.round(antiSynergyMag * 10) / 10,
+    winConditionSupport: clampSub(allyPlans[0]?.score ?? 50)
+  };
   return {
     compositionValue,
     verdict,
@@ -32442,7 +33246,8 @@ function evaluateCompositionValue2(input) {
     confirmedAspects,
     unresolvedAspects,
     conditionalRisks,
-    winConditionState
+    winConditionState,
+    synergyBreakdown
   };
 }
 
@@ -32492,16 +33297,16 @@ function hydrateTeam(picks, roster) {
     };
   });
 }
-function deriveEngageMode(cap) {
-  if (cap.crowdControl.hasHook) {
+function deriveEngageMode(cap2) {
+  if (cap2.crowdControl.hasHook) {
     return {
       mode: "HOOK",
       isPrimaryEngage: true,
-      reliable: !cap.isMelee,
+      reliable: !cap2.isMelee,
       description: "Gancho de atracci\xF3n lineal (bloqueable por s\xFAbditos/frontline o escudo de hechizos)"
     };
   }
-  if (cap.mobility.hasBlinks && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup || cap.crowdControl.hasPointAndClickCC)) {
+  if (cap2.mobility.hasBlinks && (cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasKnockup || cap2.crowdControl.hasPointAndClickCC)) {
     return {
       mode: "BLINK",
       isPrimaryEngage: true,
@@ -32509,23 +33314,23 @@ function deriveEngageMode(cap) {
       description: "Parpadeo instant\xE1neo (evade zonas anti-dash y atraviesa obst\xE1culos)"
     };
   }
-  if (cap.mobility.hasLinearCharge && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup || cap.isMelee)) {
+  if (cap2.mobility.hasLinearCharge && (cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasKnockup || cap2.isMelee)) {
     return {
       mode: "LINEAR_CHARGE",
       isPrimaryEngage: true,
-      reliable: Boolean(cap.defensive.hasCCImmunity),
-      description: cap.defensive.hasCCImmunity ? "Carga lineal imparable (inmune a interrupci\xF3n en trayecto)" : "Carga lineal telegrafiada (interrumpible por desplazamiento o anti-dash)"
+      reliable: Boolean(cap2.defensive.hasCCImmunity),
+      description: cap2.defensive.hasCCImmunity ? "Carga lineal imparable (inmune a interrupci\xF3n en trayecto)" : "Carga lineal telegrafiada (interrumpible por desplazamiento o anti-dash)"
     };
   }
-  if (cap.mobility.hasDashes && !cap.mobility.requiresAllyTarget && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup || cap.crowdControl.hasSuppression || cap.crowdControl.hasPointAndClickCC)) {
+  if (cap2.mobility.hasDashes && !cap2.mobility.requiresAllyTarget && (cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasKnockup || cap2.crowdControl.hasSuppression || cap2.crowdControl.hasPointAndClickCC)) {
     return {
       mode: "DASH",
-      isPrimaryEngage: Boolean(cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup),
-      reliable: Boolean(cap.defensive.hasCCImmunity),
-      description: cap.defensive.hasCCImmunity ? "Desplazamiento frontal con inmunidad a CC" : "Desplazamiento frontal (vulnerable a grounding/anti-dash y desplazamiento en vuelo)"
+      isPrimaryEngage: Boolean(cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasKnockup),
+      reliable: Boolean(cap2.defensive.hasCCImmunity),
+      description: cap2.defensive.hasCCImmunity ? "Desplazamiento frontal con inmunidad a CC" : "Desplazamiento frontal (vulnerable a grounding/anti-dash y desplazamiento en vuelo)"
     };
   }
-  if (!cap.isMelee && (cap.offensive.hasMajorProjectileUlt || cap.offensive.hasAOEInitiation) && (cap.crowdControl.hasKnockup || cap.crowdControl.hasPerimeterStun || cap.crowdControl.hasSuppression)) {
+  if (!cap2.isMelee && (cap2.offensive.hasMajorProjectileUlt || cap2.offensive.hasAOEInitiation) && (cap2.crowdControl.hasKnockup || cap2.crowdControl.hasPerimeterStun || cap2.crowdControl.hasSuppression)) {
     return {
       mode: "LONG_RANGE_CATCH",
       isPrimaryEngage: true,
@@ -32533,7 +33338,7 @@ function deriveEngageMode(cap) {
       description: "Iniciaci\xF3n a distancia por proyectil o zona (sujeta a muro de proyectiles o limpieza)"
     };
   }
-  if (cap.isMelee && cap.offensive.hasAOEInitiation) {
+  if (cap2.isMelee && cap2.offensive.hasAOEInitiation) {
     return {
       mode: "WALK_APPROACH",
       isPrimaryEngage: false,
@@ -33114,6 +33919,14 @@ function computeTeamStrategicState(params) {
     waitingRisk,
     winConditions
   };
+}
+function extractSideParticipants(state, side) {
+  const slots = side === "BLUE" ? state.bluePicks || [] : state.redPicks || [];
+  return slots.filter((s) => Boolean(s && s.championId)).map((s) => ({
+    championId: s.championId,
+    role: s.role || "MID",
+    roleConfirmed: s.isAssigned !== false
+  }));
 }
 function computePickEvolutionDelta(params) {
   const {
@@ -34078,14 +34891,63 @@ function buildBoardStateAtTurn(state, targetTurnIdx) {
   const redBansCount = prior.filter((t) => t.side === "RED" && t.type === "BAN").length;
   const bluePicksCount = prior.filter((t) => t.side === "BLUE" && t.type === "PICK").length;
   const redPicksCount = prior.filter((t) => t.side === "RED" && t.type === "PICK").length;
-  const sortChronological = (picks) => (picks || []).map((p, idx) => ({ p, idx })).filter(({ p }) => Boolean(p?.championId)).sort((a, b) => (a.p.pickNumber ?? 100 + a.idx) - (b.p.pickNumber ?? 100 + b.idx)).map(({ p }) => p);
+  const timelinePickTurn = /* @__PURE__ */ new Map();
+  if (state.timeline?.length) {
+    for (const ev of state.timeline) {
+      if (ev.actionType === "PICK" && !timelinePickTurn.has(ev.championId.toLowerCase())) {
+        timelinePickTurn.set(ev.championId.toLowerCase(), ev.turnNumber);
+      }
+    }
+  }
+  const sortChronological = (picks) => (picks || []).map((p, idx) => ({ p, idx })).filter(({ p }) => Boolean(p?.championId)).sort((a, b) => {
+    const ta = a.p.championId ? timelinePickTurn.get(a.p.championId.toLowerCase()) : void 0;
+    const tb = b.p.championId ? timelinePickTurn.get(b.p.championId.toLowerCase()) : void 0;
+    if (typeof ta === "number" && typeof tb === "number" && ta !== tb) return ta - tb;
+    return (a.p.pickNumber ?? 100 + a.idx) - (b.p.pickNumber ?? 100 + b.idx);
+  }).map(({ p }) => p);
+  const slicedTimeline = state.timeline?.filter((ev) => ev.turnNumber <= targetTurnIdx);
+  const fullTimeline = state.timeline || [];
+  const restoreTemporalRole = (picks, side) => {
+    if (!slicedTimeline || fullTimeline.length === 0) return picks;
+    return picks.map((slot) => {
+      if (!slot.championId) return slot;
+      const cid = slot.championId.toLowerCase();
+      const pickEv = slicedTimeline.find(
+        (ev) => ev.side === side && ev.actionType === "PICK" && ev.championId.toLowerCase() === cid
+      );
+      if (!pickEv) return slot;
+      const pastSwaps = slicedTimeline.filter(
+        (ev) => ev.side === side && ev.actionType === "ROLE_SWAP" && ev.championId.toLowerCase() === cid
+      );
+      if (pastSwaps.length > 0) {
+        const lastSwap = pastSwaps[pastSwaps.length - 1];
+        return {
+          ...slot,
+          role: lastSwap.finalRole ?? slot.role,
+          isAssigned: true
+        };
+      }
+      const hadFutureSwap = fullTimeline.some(
+        (ev) => ev.side === side && ev.actionType === "ROLE_SWAP" && ev.turnNumber > targetTurnIdx && ev.championId.toLowerCase() === cid
+      );
+      if (hadFutureSwap || typeof pickEv.confidence === "number" && pickEv.confidence < 100) {
+        return {
+          ...slot,
+          role: pickEv.provisionalRole ?? slot.role,
+          isAssigned: (pickEv.confidence ?? 100) >= 100
+        };
+      }
+      return slot;
+    });
+  };
   return {
     ...state,
     turnIndex: targetTurnIdx,
     blueBans: (state.blueBans || []).filter(Boolean).slice(0, blueBansCount),
     redBans: (state.redBans || []).filter(Boolean).slice(0, redBansCount),
-    bluePicks: sortChronological(state.bluePicks).slice(0, bluePicksCount),
-    redPicks: sortChronological(state.redPicks).slice(0, redPicksCount)
+    bluePicks: restoreTemporalRole(sortChronological(state.bluePicks).slice(0, bluePicksCount), "BLUE"),
+    redPicks: restoreTemporalRole(sortChronological(state.redPicks).slice(0, redPicksCount), "RED"),
+    ...slicedTimeline ? { timeline: slicedTimeline } : {}
   };
 }
 function evaluateContextualBan(params) {
@@ -34117,8 +34979,8 @@ function evaluateContextualBan(params) {
   const enemyLockedRoles = new Set(
     enemyLockedAtTurn.filter((p) => p.isAssigned !== false).map((p) => p.role).filter((r) => Boolean(r))
   );
-  const ALL_ROLES4 = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
-  const enemyUnfilledRoles = enemyLockedAtTurn.length >= 5 ? [] : ALL_ROLES4.filter((r) => !enemyLockedRoles.has(r));
+  const ALL_ROLES5 = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
+  const enemyUnfilledRoles = enemyLockedAtTurn.length >= 5 ? [] : ALL_ROLES5.filter((r) => !enemyLockedRoles.has(r));
   const mechanicalTraits = [];
   if (caps.crowdControl?.hasKnockup || caps.crowdControl?.hasSuppression) {
     mechanicalTraits.push("control de masas duro (derribo o supresi\xF3n)");
@@ -34229,15 +35091,15 @@ function evaluateContextualBan(params) {
   const priorityScore = (c) => {
     const r = getChampionRoleProfile(c.id);
     const lp = getChampionLaneProfile(c.id);
-    const cap = getChampionCapabilities(c.id);
+    const cap2 = getChampionCapabilities(c.id);
     let sc = 0;
     if (r.isFlex) sc += 25;
     if (lp?.lanePriority === "VERY_HIGH") sc += 22;
     else if (lp?.lanePriority === "HIGH") sc += 14;
     if (lp?.earlyPressure === "VERY_HIGH") sc += 12;
     if (lp?.scaling === "VERY_HIGH") sc += 10;
-    if (cap.offensive?.hasAOEInitiation) sc += 8;
-    if (cap.crowdControl?.createsAntiDashZone || cap.crowdControl?.hasGrounding) sc += 8;
+    if (cap2.offensive?.hasAOEInitiation) sc += 8;
+    if (cap2.crowdControl?.createsAntiDashZone || cap2.crowdControl?.hasGrounding) sc += 8;
     if (!isPhase1 && enemyUnfilledRoles.length > 0) {
       if (r.plausibleRoles.some((pr) => enemyUnfilledRoles.includes(pr))) sc += 20;
     }
@@ -34631,6 +35493,43 @@ function buildDecisionTraceability(ev) {
 }
 
 // src/engines/decision/draftModel.ts
+var norm2 = (id) => (id || "").toLowerCase();
+function resolveRoster(roster) {
+  return roster && roster.length > 0 ? roster : OFFICIAL_173_CHAMPIONS;
+}
+var rosterNameCache = /* @__PURE__ */ new WeakMap();
+function championIndex(roster) {
+  let idx = rosterNameCache.get(roster);
+  if (!idx) {
+    idx = /* @__PURE__ */ new Map();
+    for (const c of roster) {
+      idx.set(norm2(c.id), c);
+      idx.set(norm2(c.name), c);
+    }
+    rosterNameCache.set(roster, idx);
+  }
+  return idx;
+}
+function championName(id, roster) {
+  return championIndex(roster).get(norm2(id))?.name || id;
+}
+function picksOf(draft, side) {
+  return (side === "BLUE" ? draft.bluePicks : draft.redPicks) || [];
+}
+function bansOf(draft, side) {
+  return ((side === "BLUE" ? draft.blueBans : draft.redBans) || []).filter(Boolean);
+}
+function filledPicks(draft, side) {
+  return picksOf(draft, side).filter((p) => Boolean(p?.championId));
+}
+function openRolesOf(draft, side) {
+  const filled = filledPicks(draft, side);
+  if (filled.length >= 5) return [];
+  const confirmed = new Set(
+    filled.filter((p) => p.isAssigned !== false && p.role).map((p) => p.role)
+  );
+  return ALL_ROLES.filter((r) => !confirmed.has(r));
+}
 function resolveSideRoleConstraints(slots) {
   const filled = (slots || []).filter((p) => Boolean(p?.championId));
   if (!filled.length) return [];
@@ -34698,9 +35597,243 @@ function resolveSideRoleConstraints(slots) {
     };
   });
 }
+function getSideRoleConstraintMap(slots) {
+  const map = /* @__PURE__ */ new Map();
+  for (const item of resolveSideRoleConstraints(slots)) {
+    map.set(norm2(item.championId), item);
+  }
+  return map;
+}
+function takenSet(draft) {
+  const s = /* @__PURE__ */ new Set();
+  for (const side of ["BLUE", "RED"]) {
+    filledPicks(draft, side).forEach((p) => s.add(norm2(p.championId)));
+    bansOf(draft, side).forEach((b) => s.add(norm2(b)));
+  }
+  for (const locked of draft.fearlessLockedIds || []) {
+    if (locked) s.add(norm2(locked));
+  }
+  return s;
+}
+function availableChampions(draft, roster) {
+  const taken = takenSet(draft);
+  return roster.filter((c) => !taken.has(norm2(c.id)) && !taken.has(norm2(c.name)));
+}
+function nextTurn(draft) {
+  const adv = advanceToNextUncompletedTurn(draft);
+  const t = DRAFT_ORDER[adv.turnIndex];
+  if (!t) return null;
+  return { side: t.side, type: t.type, index: adv.turnIndex, label: t.label };
+}
+function getActiveTurn(draft, forced) {
+  if (forced) {
+    return { side: forced.side, type: forced.type, index: -1, label: `${forced.side === "BLUE" ? "Azul" : "Rojo"} \xB7 ${forced.type === "PICK" ? "Pick" : "Ban"}`, forced: true };
+  }
+  const t = nextTurn(draft);
+  return t ? { ...t, forced: false } : null;
+}
+function phaseOf(turnIndex) {
+  if (turnIndex >= DRAFT_ORDER.length) return "COMPLETO";
+  if (turnIndex < 6) return "BANS_1";
+  if (turnIndex < 12) return "PICKS_1";
+  if (turnIndex < 16) return "BANS_2";
+  return "PICKS_2";
+}
+function applyAction(draft, action) {
+  const taken = takenSet(draft);
+  if (!action.championId || taken.has(norm2(action.championId))) return null;
+  if (action.kind === "BAN") {
+    const key3 = action.side === "BLUE" ? "blueBans" : "redBans";
+    const bans = [...draft[key3] || []];
+    const emptyIdx = bans.findIndex((b) => !b);
+    if (emptyIdx >= 0) bans[emptyIdx] = action.championId;
+    else {
+      if (bans.filter(Boolean).length >= 5) return null;
+      bans.push(action.championId);
+    }
+    return advanceToNextUncompletedTurn({ ...draft, [key3]: bans });
+  }
+  if (!action.role) return null;
+  const key2 = action.side === "BLUE" ? "bluePicks" : "redPicks";
+  const slots = picksOf(draft, action.side);
+  const count = slots.filter((s) => Boolean(s?.championId)).length;
+  if (count >= 5) return null;
+  let slotIdx = slots.findIndex((s) => s.role === action.role && !s.championId);
+  let base = [...slots];
+  if (slotIdx < 0) {
+    const occupiedIdx = base.findIndex((s) => s.role === action.role && Boolean(s.championId));
+    if (occupiedIdx >= 0) {
+      const displaced = base[occupiedIdx];
+      if (displaced.isAssigned !== false) {
+        if (!action.displacedRole || action.displacedRole === action.role) return null;
+        const alreadyTakenDest = base.some((s) => s.role === action.displacedRole && Boolean(s.championId));
+        if (alreadyTakenDest) return null;
+        const destEmptyIdx = base.findIndex((s) => !s.championId && s.role === action.displacedRole);
+        if (destEmptyIdx >= 0) {
+          base[destEmptyIdx] = { ...displaced, role: action.displacedRole, isAssigned: true };
+        } else {
+          const fallbackEmptyIdx = base.findIndex((s) => !s.championId);
+          if (fallbackEmptyIdx >= 0) {
+            base[fallbackEmptyIdx] = { ...displaced, role: action.displacedRole, isAssigned: true };
+          } else {
+            base.push({ ...displaced, role: action.displacedRole, isAssigned: true });
+          }
+        }
+        slotIdx = occupiedIdx;
+      } else {
+        const plausible = displaced.typicalRoles?.length ? displaced.typicalRoles : getChampionRoleProfile(displaced.championId).plausibleRoles;
+        let emptyIdx = base.findIndex((s) => !s.championId && s.role && plausible.includes(s.role));
+        if (emptyIdx < 0) emptyIdx = base.findIndex((s) => !s.championId);
+        if (emptyIdx >= 0) {
+          base[emptyIdx] = { ...displaced, role: base[emptyIdx].role, isAssigned: false };
+        } else {
+          const usedRoles = new Set(base.map((s) => s.role).filter((r) => Boolean(r)));
+          const fallbackRole = plausible.find((r) => !usedRoles.has(r)) || ALL_ROLES.find((r) => !usedRoles.has(r));
+          if (!fallbackRole) return null;
+          base.push({ ...displaced, role: fallbackRole, isAssigned: false });
+        }
+        slotIdx = occupiedIdx;
+      }
+    } else {
+      base.push({ championId: null, role: action.role, isAssigned: false });
+      slotIdx = base.length - 1;
+    }
+  }
+  const prof = getChampionRoleProfile(action.championId);
+  const confirmedAfter = new Set(
+    base.filter((s, i) => i !== slotIdx && Boolean(s.championId) && s.isAssigned !== false && Boolean(s.role)).map((s) => s.role)
+  );
+  const openViableCount = prof.plausibleRoles.filter((r) => !confirmedAfter.has(r)).length;
+  const keepAmbiguous = Boolean(action.preserveFlexAmbiguity && prof.isFlex && openViableCount >= 2);
+  const nextSlots = base.map(
+    (s, i) => i === slotIdx ? { ...s, championId: action.championId, isAssigned: !keepAmbiguous, pickNumber: count + 1, typicalRoles: prof.plausibleRoles } : s
+  );
+  return advanceToNextUncompletedTurn({ ...draft, [key2]: nextSlots });
+}
+function countLegalActions(draft, roster, side, type) {
+  const avail = availableChampions(draft, roster).length;
+  if (type === "BAN") return bansOf(draft, side).length >= 5 ? 0 : avail;
+  return avail * openRolesOf(draft, side).length;
+}
+function validateDraft(draft, roster) {
+  const issues = [];
+  const known = championIndex(resolveRoster(roster));
+  const seen = /* @__PURE__ */ new Map();
+  const fearless = new Set((draft.fearlessLockedIds || []).filter(Boolean).map(norm2));
+  const note = (id, where) => {
+    if (!id) return;
+    const k = norm2(id);
+    if (fearless.has(k)) {
+      issues.push(`Campe\xF3n bloqueado por Fearless Draft: ${id} (${where}).`);
+    }
+    if (seen.has(k)) issues.push(`Campe\xF3n repetido: ${id} (${seen.get(k)} y ${where}).`);
+    else seen.set(k, where);
+    if (!known.has(k)) issues.push(`Campe\xF3n desconocido: ${id}.`);
+  };
+  for (const side of ["BLUE", "RED"]) {
+    const label = side === "BLUE" ? "Azul" : "Rojo";
+    const roles = /* @__PURE__ */ new Set();
+    const filled = filledPicks(draft, side);
+    if (filled.length > 5) issues.push(`${label} tiene m\xE1s de 5 picks.`);
+    filled.forEach((p) => {
+      note(p.championId, `pick ${label}`);
+      if (!p.role) issues.push(`Pick sin rol: ${p.championId}.`);
+      else if (roles.has(p.role)) issues.push(`Rol repetido en ${label}: ${p.role}.`);
+      roles.add(p.role);
+    });
+    const bans = bansOf(draft, side);
+    if (bans.length > 5) issues.push(`${label} tiene m\xE1s de 5 bans.`);
+    bans.forEach((b) => note(b, `ban ${label}`));
+  }
+  return issues;
+}
+function draftKey(draft) {
+  const side = (s) => filledPicks(draft, s).map((p) => `${norm2(p.championId)}@${p.role}${p.isAssigned === false ? "?" : ""}`).sort().join(",");
+  const bans = (s) => bansOf(draft, s).map(norm2).sort().join(",");
+  const fl = (draft.fearlessLockedIds || []).filter(Boolean).map(norm2);
+  const flPart = fl.length ? `fl[${[...new Set(fl)].sort().join(",")}]` : "";
+  return `B[${side("BLUE")}]R[${side("RED")}]bb[${bans("BLUE")}]rb[${bans("RED")}]${flPart}`;
+}
+function buildSideState(draft, side, roster) {
+  const enemy = side === "BLUE" ? "RED" : "BLUE";
+  const strategic = computeTeamStrategicState({
+    allyTeam: extractSideParticipants(draft, side),
+    enemyTeam: extractSideParticipants(draft, enemy),
+    side,
+    roster
+  });
+  const filled = filledPicks(draft, side);
+  const constraintMap = getSideRoleConstraintMap(filled);
+  const picks = filled.map((p) => {
+    const prof = getChampionRoleProfile(p.championId);
+    const roleConfirmed = p.isAssigned !== false;
+    const c = constraintMap.get(norm2(p.championId));
+    return {
+      championId: p.championId,
+      role: roleConfirmed ? p.role || "MID" : "UNKNOWN",
+      roleConfirmed,
+      plausibleRoles: !roleConfirmed && c?.possibleRoles.length ? c.possibleRoles : prof.plausibleRoles,
+      determinedRole: roleConfirmed ? p.role || null : c?.determinedRole ?? null,
+      isFlex: prof.isFlex
+    };
+  });
+  return {
+    side,
+    picks,
+    bans: bansOf(draft, side),
+    openRoles: openRolesOf(draft, side),
+    unknownRoleSlots: picks.filter((p) => !p.roleConfirmed).map((p) => p.championId),
+    flexPicks: picks.filter((p) => !p.roleConfirmed && p.plausibleRoles.length > 1).map((p) => ({ championId: p.championId, plausibleRoles: p.plausibleRoles })),
+    strategic,
+    urgentNeeds: strategic.classifiedNeeds.filter((n) => n.urgency === "URGENT").map((n) => n.id),
+    deferrableNeeds: strategic.classifiedNeeds.filter((n) => n.urgency === "DEFERRABLE").map((n) => n.id),
+    threats: strategic.urgentThreats,
+    winConditions: strategic.winConditions
+  };
+}
+function buildCompetitiveState(draft, roster, forcedTurn) {
+  const champs = resolveRoster(roster);
+  const turn = getActiveTurn(draft, forcedTurn);
+  const adv = advanceToNextUncompletedTurn(draft);
+  const taken = takenSet(draft);
+  const sides = {
+    BLUE: buildSideState(draft, "BLUE", champs),
+    RED: buildSideState(draft, "RED", champs)
+  };
+  const known = [];
+  const unknown = [];
+  ["BLUE", "RED"].forEach((s) => {
+    const label = s === "BLUE" ? "Azul" : "Rojo";
+    known.push(`${label}: ${sides[s].picks.length}/5 picks, ${sides[s].bans.length}/5 bans p\xFAblicos.`);
+    if (sides[s].unknownRoleSlots.length) {
+      unknown.push(`${label}: rol sin confirmar para ${sides[s].unknownRoleSlots.map((id) => championName(id, champs)).join(", ")}.`);
+    }
+    if (sides[s].openRoles.length) {
+      unknown.push(`${label}: picks futuros desconocidos para ${sides[s].openRoles.join(", ")}.`);
+    }
+  });
+  const fearlessIds = (draft.fearlessLockedIds || []).filter(Boolean);
+  if (fearlessIds.length) {
+    known.push(`Fearless Draft: ${fearlessIds.length} campe\xF3n(es) bloqueado(s) globalmente (${fearlessIds.map((id) => championName(id, champs)).join(", ")}).`);
+  }
+  unknown.push("Preferencias personales y pools de los jugadores rivales (no se asumen).");
+  return {
+    turn,
+    phase: phaseOf(adv.turnIndex),
+    remainingTurns: DRAFT_ORDER.slice(adv.turnIndex).map((t) => ({ side: t.side, type: t.type, label: t.label })),
+    playerSide: draft.playerSide || "BLUE",
+    availableIds: champs.filter((c) => !taken.has(norm2(c.id)) && !taken.has(norm2(c.name))).map((c) => c.id),
+    unavailableIds: [...taken],
+    sides,
+    knownInformation: known,
+    unknownInformation: unknown,
+    issues: validateDraft(draft, champs),
+    key: draftKey(draft)
+  };
+}
 
 // src/utils/dynamicRoleResolver.ts
-var norm2 = (id) => normalizeChampionKey(id || "");
+var norm3 = (id) => normalizeChampionKey(id || "");
 function getViableRolesForChampion(champId, tags) {
   const prof = getChampionRoleProfile(champId, tags);
   const viable = new Set(prof.plausibleRoles);
@@ -34728,7 +35861,14 @@ function permutations(items) {
 function resolveOptimalTeamRoles(teamSlots, enemySlots, opts) {
   const filled = teamSlots.filter((s) => Boolean(s.championId));
   if (filled.length === 0) {
-    return { assignmentByChamp: {}, bestScore: 0, alternatives: [] };
+    return {
+      assignmentByChamp: {},
+      bestScore: 0,
+      confidence: 100,
+      conflictType: "NONE",
+      slotHypotheses: {},
+      alternatives: []
+    };
   }
   const fixedSlots = opts?.includeConfirmed ? [] : filled.filter((s) => s.isAssigned !== false && Boolean(s.role));
   const flexibleSlots = opts?.includeConfirmed ? filled : filled.filter((s) => s.isAssigned === false || !s.role);
@@ -34736,19 +35876,45 @@ function resolveOptimalTeamRoles(teamSlots, enemySlots, opts) {
   const availableRoles = ALL_ROLES.filter((r) => !fixedRoles.has(r));
   const fixedAssignment = {};
   for (const s of fixedSlots) {
-    fixedAssignment[norm2(s.championId)] = s.role;
+    fixedAssignment[norm3(s.championId)] = s.role;
+  }
+  const sideConstraints = resolveSideRoleConstraints(teamSlots);
+  const slotHypotheses = {};
+  for (const s of filled) {
+    const c = sideConstraints.find((x) => norm3(x.championId) === norm3(s.championId));
+    slotHypotheses[norm3(s.championId)] = c?.possibleRoles?.length ? c.possibleRoles : getViableRolesForChampion(s.championId);
   }
   if (flexibleSlots.length === 0) {
-    return { assignmentByChamp: fixedAssignment, bestScore: 0, alternatives: [] };
+    return {
+      assignmentByChamp: fixedAssignment,
+      bestScore: 0,
+      confidence: 100,
+      conflictType: "NONE",
+      slotHypotheses,
+      alternatives: []
+    };
   }
+  const enemyConstraints = resolveSideRoleConstraints(enemySlots);
   const enemyConfirmed = /* @__PURE__ */ new Map();
-  const enemyAll = [];
-  for (const es of enemySlots) {
-    if (!es.championId) continue;
-    const er = es.role || getChampionRoleProfile(es.championId).primaryRole;
-    enemyAll.push({ championId: es.championId, role: er });
-    if (es.isAssigned !== false && es.role) {
-      enemyConfirmed.set(es.role, es.championId);
+  const enemyUncertainAtRole = /* @__PURE__ */ new Map();
+  const enemyExpectedList = [];
+  for (const ec of enemyConstraints) {
+    if (ec.roleConfirmed && ec.slotRole) {
+      enemyConfirmed.set(ec.slotRole, ec.championId);
+      enemyExpectedList.push({ championId: ec.championId, role: ec.slotRole });
+    } else if (ec.determinedRole) {
+      enemyConfirmed.set(ec.determinedRole, ec.championId);
+      enemyExpectedList.push({ championId: ec.championId, role: ec.determinedRole });
+    } else {
+      const possible = ec.possibleRoles.length ? ec.possibleRoles : getViableRolesForChampion(ec.championId);
+      const w = 1 / Math.max(1, possible.length);
+      for (const r of possible) {
+        const list = enemyUncertainAtRole.get(r) || [];
+        list.push({ championId: ec.championId, weight: w });
+        enemyUncertainAtRole.set(r, list);
+      }
+      const fallbackRole = possible.find((r) => !enemyExpectedList.some((x) => x.role === r)) || possible[0] || getChampionRoleProfile(ec.championId).primaryRole;
+      enemyExpectedList.push({ championId: ec.championId, role: fallbackRole });
     }
   }
   const roleCombos = permutations(availableRoles);
@@ -34756,6 +35922,7 @@ function resolveOptimalTeamRoles(teamSlots, enemySlots, opts) {
   for (const perm of roleCombos) {
     const candidateRoles = perm.slice(0, flexibleSlots.length);
     let score = 0;
+    let hadNonViable = false;
     const assignment = { ...fixedAssignment };
     const fullTeam = fixedSlots.map((s) => ({
       championId: s.championId,
@@ -34764,41 +35931,52 @@ function resolveOptimalTeamRoles(teamSlots, enemySlots, opts) {
     for (let i = 0; i < flexibleSlots.length; i++) {
       const champId = flexibleSlots[i].championId;
       const role = candidateRoles[i];
-      assignment[norm2(champId)] = role;
+      assignment[norm3(champId)] = role;
       fullTeam.push({ championId: champId, role });
       const prof = getChampionRoleProfile(champId);
       const assess = getRoleViabilityAssessment(champId, role);
       const plausibleIdx = prof.plausibleRoles.indexOf(role);
-      if (prof.primaryRole === role) {
-        score += 6;
+      if (assess.tier === "NON_VIABLE") {
+        score -= 220;
+        hadNonViable = true;
+      } else if (assess.tier === "STRUCTURALLY_COSTLY") {
+        score -= 65;
+      } else if (prof.primaryRole === role) {
+        score += 6.5;
       } else if (plausibleIdx >= 1) {
         if (prof.isFlex) {
           score += plausibleIdx === 1 ? 2.5 : 1.2;
         } else {
-          score -= 3;
+          score -= 3.5;
         }
-      } else if (assess.tier === "NON_VIABLE") {
-        score -= 120;
-      } else if (assess.tier === "STRUCTURALLY_COSTLY") {
-        score -= 38;
       } else if (assess.tier === "OFF_META_PLAYABLE") {
-        score -= 14;
+        score -= 24;
       } else if (assess.tier === "SITUATIONAL_FLEX") {
-        score -= 2;
+        score -= 5;
       } else if (assess.tier === "VIABLE_FLEX") {
-        score += 1;
+        score += 1.5;
+      }
+      const ladW = ladderRoleWeight(champId, role);
+      const ladPop = ladderRolePopularity(champId, role);
+      if (ladPop && ladPop.total >= 25) {
+        const sampleFactor = Math.min(1, ladPop.total / 60);
+        if (ladW > 0) {
+          score += ladW * 4.5 * sampleFactor;
+        } else if (ladPop.share < 0.01 && ladPop.total >= 120) {
+          score -= 9.5 * sampleFactor;
+        }
       }
       const pro = proRoles(champId, 0.03);
       if (pro && pro.length > 0) {
         const shareEntry = pro.find((p) => p.role === role);
         const topShare = pro[0]?.share ?? 0;
         if (shareEntry) {
-          if (shareEntry.share >= 0.7) score += 3.5;
-          else if (shareEntry.share >= 0.5) score += 2.2;
-          else if (shareEntry.share >= 0.15) score += 1;
-          else if (shareEntry.share >= 0.05) score += 0.35;
+          if (shareEntry.share >= 0.7) score += 1.8;
+          else if (shareEntry.share >= 0.5) score += 1.2;
+          else if (shareEntry.share >= 0.15) score += 0.6;
+          else if (shareEntry.share >= 0.05) score += 0.25;
         } else if (topShare >= 0.7) {
-          score -= 3;
+          score -= 2.2;
         }
       }
       const oppId = enemyConfirmed.get(role);
@@ -34809,18 +35987,31 @@ function resolveOptimalTeamRoles(teamSlots, enemySlots, opts) {
         }).laneValue;
         score += (lane - 50) * 0.24;
       } else {
-        const cap = getChampionCapabilities(champId);
-        const blind = calculateDeterministicBlindPickLaneValue(champId, role, cap).score;
-        score += (blind - 50) * 0.18;
+        const uncertainOpps = enemyUncertainAtRole.get(role);
+        if (uncertainOpps && uncertainOpps.length > 0) {
+          const totalW = uncertainOpps.reduce((s, u) => s + u.weight, 0);
+          let expectedLane = 0;
+          for (const u of uncertainOpps) {
+            expectedLane += calculateLaneValue({
+              ally: { championId: champId, role },
+              opponent: { championId: u.championId, role }
+            }).laneValue * (u.weight / totalW);
+          }
+          score += (expectedLane - 50) * 0.18;
+        } else {
+          const cap2 = getChampionCapabilities(champId);
+          const blind = calculateDeterministicBlindPickLaneValue(champId, role, cap2).score;
+          score += (blind - 50) * 0.18;
+        }
       }
       if (opts?.teamPrep && opts.teamSide) {
         if (opts.teamSide === opts.teamPrep.ownSide) {
-          const pp = opts.teamPrep.ownRoleProfiles[role]?.[norm2(champId)];
+          const pp = opts.teamPrep.ownRoleProfiles[role]?.[norm3(champId)];
           if (pp) {
             score += pp.prepDelta * 1.4 + (opts.teamPrep.masteryAware ? (pp.masteryDelta ?? 0) * 1.2 : 0);
           }
         } else {
-          const rs = opts.teamPrep.rivalScoutingByRole[role]?.[norm2(champId)];
+          const rs = opts.teamPrep.rivalScoutingByRole[role]?.[norm3(champId)];
           if (rs) {
             score += rs.banThreatDelta * 1.1;
           }
@@ -34829,14 +36020,34 @@ function resolveOptimalTeamRoles(teamSlots, enemySlots, opts) {
     }
     const compScore = evaluateCompositionValue2({
       allyTeam: fullTeam,
-      enemyTeam: enemyAll
+      enemyTeam: enemyExpectedList
     }).compositionValue;
     score += (compScore - 50) * 0.45;
-    scored.push({ assignment, score: Math.round(score * 100) / 100 });
+    scored.push({ assignment, score: Math.round(score * 100) / 100, hadNonViable });
   }
   scored.sort((a, b) => b.score - a.score);
-  const best = scored[0] || { assignment: fixedAssignment, score: 0 };
-  const formatSummary = (asg) => filled.map((s) => `${s.championId} (${asg[norm2(s.championId)] || s.role})`).join(" \xB7 ");
+  const best = scored[0] || { assignment: fixedAssignment, score: 0, hadNonViable: false };
+  const second = scored[1];
+  const margin = second ? Math.max(0, best.score - second.score) : 25;
+  const completionBase = filled.length >= 5 ? 65 : 40 + filled.length * 4;
+  const marginBoost = Math.min(35, Math.round(margin * 3.5));
+  const confidence = best.hadNonViable ? Math.max(15, Math.min(45, Math.round(marginBoost))) : Math.max(25, Math.min(100, completionBase + marginBoost));
+  let conflictType = "NONE";
+  if (best.hadNonViable) {
+    conflictType = "NO_VIABLE_ROLE";
+  } else {
+    const roleCounts = /* @__PURE__ */ new Map();
+    for (const s of filled) {
+      const prim = getChampionRoleProfile(s.championId).primaryRole;
+      roleCounts.set(prim, (roleCounts.get(prim) || 0) + 1);
+    }
+    if ([...roleCounts.values()].some((cnt) => cnt >= 2)) {
+      conflictType = "CONTESTED_ROLE";
+    } else if (filled.some((s) => s.isAssigned === false)) {
+      conflictType = "UNCONFIRMED_FLEX";
+    }
+  }
+  const formatSummary = (asg) => filled.map((s) => `${s.championId} (${asg[norm3(s.championId)] || s.role})`).join(" \xB7 ");
   const alternatives = scored.slice(1, 5).filter((cand) => best.score - cand.score <= 4.5).map((cand) => ({
     assignment: cand.assignment,
     score: cand.score,
@@ -34846,9 +36057,14050 @@ function resolveOptimalTeamRoles(teamSlots, enemySlots, opts) {
   return {
     assignmentByChamp: best.assignment,
     bestScore: best.score,
+    confidence,
+    conflictType,
+    slotHypotheses,
     alternatives,
     unresolvedNote
   };
+}
+
+// src/engines/evidence/statisticalEvidenceEngine.ts
+function ratingToLevel4(rating) {
+  switch (rating) {
+    case "VERY_HIGH":
+      return 4;
+    case "HIGH":
+      return 3;
+    case "MEDIUM":
+      return 2;
+    case "LOW":
+      return 1;
+    case "NONE":
+    default:
+      return 0;
+  }
+}
+var TARGET_PATCH = "26.23";
+var normKey = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+function clampProb(p) {
+  return Math.max(0.01, Math.min(0.99, p));
+}
+function logit(p) {
+  const c = clampProb(p);
+  return Math.log(c / (1 - c));
+}
+function sigmoid(x) {
+  if (x > 20) return 0.999999;
+  if (x < -20) return 1e-6;
+  return 1 / (1 + Math.exp(-x));
+}
+function wilsonConfidenceInterval(wins, n, z = 1.96) {
+  if (!Number.isFinite(n) || n <= 0) {
+    return { lower: 0, upper: 1, center: 0.5, halfWidth: 0.5, width: 1 };
+  }
+  const p = Math.max(0, Math.min(1, wins / n));
+  const z2 = z * z;
+  const denom = 1 + z2 / n;
+  const center = (p + z2 / (2 * n)) / denom;
+  const margin = z * Math.sqrt(p * (1 - p) / n + z2 / (4 * n * n)) / denom;
+  return {
+    lower: Math.max(0, center - margin),
+    upper: Math.min(1, center + margin),
+    center,
+    halfWidth: margin,
+    width: margin * 2
+  };
+}
+function empiricalBayesShrinkage(wins, n, priorMean = 0.5, k = 40) {
+  if (!Number.isFinite(n) || n <= 0) return clampProb(priorMean);
+  const w = Math.max(0, Math.min(n, wins));
+  const mu = clampProb(priorMean);
+  return clampProb((w + mu * k) / (n + k));
+}
+function playRateDamping(n, totalGames, minShare = 0.01) {
+  if (n <= 0 || totalGames <= 0) return 0;
+  const share = n / Math.max(1, totalGames);
+  if (share >= minShare) return 1;
+  return Math.max(0.08, Math.min(1, Math.pow(share / minShare, 0.75)));
+}
+function normalizePatchTag(raw2) {
+  if (!raw2 || typeof raw2 !== "string") return null;
+  const m = /(\d+)\.(\d+)/.exec(raw2.trim());
+  if (!m) return null;
+  return `${Number(m[1])}.${Number(m[2])}`;
+}
+function isPatchMatchingTarget(patchTag, target = TARGET_PATCH) {
+  const np = normalizePatchTag(patchTag);
+  const nt = normalizePatchTag(target);
+  if (!np || !nt) return false;
+  if (np === nt) return true;
+  const [nMaj, nMin] = np.split(".").map(Number);
+  const [tMaj, tMin] = nt.split(".").map(Number);
+  if (nMin === tMin && (tMaj === 26 && nMaj === 16 || tMaj === 16 && nMaj === 26)) {
+    return true;
+  }
+  return false;
+}
+var EMPTY_SLICE = {
+  meta: { games: 0, weightedGames: 0 },
+  champions: {},
+  lane: {},
+  pairs: {},
+  presence: {}
+};
+var activeSnapshotOverride = null;
+var snapshotVersion = 0;
+var cacheResetCallbacks = /* @__PURE__ */ new Set();
+var cachedSnapshotVersion = -1;
+var cachedEnvFlag;
+var cachedResolved = null;
+var cachedContextInfo = null;
+var pairEvalCache = /* @__PURE__ */ new Map();
+var teamSynergyCache = /* @__PURE__ */ new Map();
+var matchupEvalCache = /* @__PURE__ */ new Map();
+var priorityEvalCache = /* @__PURE__ */ new Map();
+var corroborationCache = /* @__PURE__ */ new Map();
+function registerEvidenceCacheReset(cb) {
+  cacheResetCallbacks.add(cb);
+}
+function buildChampIndex(slice) {
+  const map = /* @__PURE__ */ new Map();
+  if (slice.champions) {
+    for (const id of Object.keys(slice.champions)) {
+      map.set(normKey(id), id);
+    }
+  }
+  if (slice.presence) {
+    for (const id of Object.keys(slice.presence)) {
+      const k = normKey(id);
+      if (!map.has(k)) map.set(k, id);
+    }
+  }
+  return map;
+}
+function buildTupleIndex(record) {
+  const map = /* @__PURE__ */ new Map();
+  if (!record) return map;
+  for (const [k, v] of Object.entries(record)) {
+    const parts = k.split("|");
+    if (parts.length === 3) {
+      map.set(`${parts[0]}|${normKey(parts[1])}|${normKey(parts[2])}`, v);
+    }
+  }
+  return map;
+}
+function computeMaxPresence(slice) {
+  let m = 0;
+  if (!slice.presence) return 0;
+  for (const [pk, bn] of Object.values(slice.presence)) {
+    const tot = (pk || 0) + (bn || 0);
+    if (tot > m) m = tot;
+  }
+  return m;
+}
+function resolveSlice() {
+  const envDisabled = typeof process !== "undefined" ? process.env?.DM_DISABLE_LADDER : void 0;
+  if (cachedResolved && cachedSnapshotVersion === snapshotVersion && cachedEnvFlag === envDisabled) {
+    return cachedResolved;
+  }
+  cachedSnapshotVersion = snapshotVersion;
+  cachedEnvFlag = envDisabled;
+  const snap = activeSnapshotOverride;
+  const targetPatch = snap?.targetPatch || TARGET_PATCH;
+  const strictPatchOnly = Boolean(snap?.strictPatchOnly);
+  const disableProPrior = Boolean(snap?.disableProPrior);
+  if (!snap && envDisabled === "1") {
+    cachedResolved = {
+      slice: EMPTY_SLICE,
+      patchStatus: "DISABLED",
+      patchVerified: false,
+      usable: false,
+      activePatches: {},
+      targetPatch,
+      strictPatchOnly,
+      disableProPrior,
+      champIndex: /* @__PURE__ */ new Map(),
+      laneIndex: /* @__PURE__ */ new Map(),
+      pairIndex: /* @__PURE__ */ new Map(),
+      maxPresence: 0,
+      message: "Evidencia de ladder desactivada por DM_DISABLE_LADDER=1."
+    };
+    return cachedResolved;
+  }
+  let selectedSlice;
+  let partitioned = false;
+  if (snap?.byPatch && Object.keys(snap.byPatch).length > 0) {
+    const exactEntry = Object.entries(snap.byPatch).find(([tag]) => isPatchMatchingTarget(tag, targetPatch));
+    if (exactEntry) {
+      selectedSlice = exactEntry[1];
+      partitioned = true;
+    } else {
+      cachedResolved = {
+        slice: EMPTY_SLICE,
+        patchStatus: "STALE_PATCH_REJECTED",
+        patchVerified: false,
+        usable: false,
+        activePatches: Object.fromEntries(
+          Object.entries(snap.byPatch).map(([k, v]) => [k, v.meta?.games ?? 0])
+        ),
+        targetPatch,
+        strictPatchOnly,
+        disableProPrior,
+        champIndex: /* @__PURE__ */ new Map(),
+        laneIndex: /* @__PURE__ */ new Map(),
+        pairIndex: /* @__PURE__ */ new Map(),
+        maxPresence: 0,
+        message: `Partici\xF3n de parche ${targetPatch} ausente en byPatch (solo parches anteriores): rechazada para evitar contaminaci\xF3n.`
+      };
+      return cachedResolved;
+    }
+  } else {
+    selectedSlice = snap?.ladder ?? (typeof process !== "undefined" && process.env?.DM_DISABLE_LADDER === "1" ? EMPTY_SLICE : ladderMeta_default);
+  }
+  const games = selectedSlice?.meta?.games ?? 0;
+  if (!selectedSlice || games <= 0) {
+    cachedResolved = {
+      slice: EMPTY_SLICE,
+      patchStatus: "EMPTY",
+      patchVerified: false,
+      usable: false,
+      activePatches: {},
+      targetPatch,
+      strictPatchOnly,
+      disableProPrior,
+      champIndex: /* @__PURE__ */ new Map(),
+      laneIndex: /* @__PURE__ */ new Map(),
+      pairIndex: /* @__PURE__ */ new Map(),
+      maxPresence: 0,
+      message: "Sin partidas estad\xEDsticas en el dataset activo."
+    };
+    return cachedResolved;
+  }
+  const patches = selectedSlice.meta?.patches ?? {};
+  const patchEntries = Object.entries(patches).filter(([, count]) => typeof count === "number" && count > 0);
+  if (partitioned) {
+    cachedResolved = {
+      slice: selectedSlice,
+      patchStatus: "PARTITIONED_PATCH_26_23",
+      patchVerified: true,
+      usable: true,
+      activePatches: Object.keys(patches).length ? patches : { [targetPatch]: games },
+      targetPatch,
+      strictPatchOnly,
+      disableProPrior,
+      champIndex: buildChampIndex(selectedSlice),
+      laneIndex: buildTupleIndex(selectedSlice.lane),
+      pairIndex: buildTupleIndex(selectedSlice.pairs),
+      maxPresence: computeMaxPresence(selectedSlice),
+      message: `Partici\xF3n aislada estrictamente en parche ${targetPatch} (${games} partidas).`
+    };
+    return cachedResolved;
+  }
+  if (patchEntries.length > 0) {
+    const totalPatchGames = patchEntries.reduce((s, [, n]) => s + n, 0) || games;
+    const targetGames = patchEntries.filter(([tag]) => isPatchMatchingTarget(tag, targetPatch)).reduce((s, [, n]) => s + n, 0);
+    const foreignGames = totalPatchGames - targetGames;
+    const foreignShare = foreignGames / totalPatchGames;
+    if (targetGames <= 0) {
+      cachedResolved = {
+        slice: EMPTY_SLICE,
+        patchStatus: "STALE_PATCH_REJECTED",
+        patchVerified: false,
+        usable: false,
+        activePatches: patches,
+        targetPatch,
+        strictPatchOnly,
+        disableProPrior,
+        champIndex: /* @__PURE__ */ new Map(),
+        laneIndex: /* @__PURE__ */ new Map(),
+        pairIndex: /* @__PURE__ */ new Map(),
+        maxPresence: 0,
+        message: `Datos rechazados: corresponden a parche(s) [${patchEntries.map(([t]) => t).join(", ")}] y no contienen partidas de ${targetPatch}.`
+      };
+      return cachedResolved;
+    }
+    if (foreignShare >= 0.1) {
+      cachedResolved = {
+        slice: EMPTY_SLICE,
+        patchStatus: "MIXED_PATCH_REJECTED",
+        patchVerified: false,
+        usable: false,
+        activePatches: patches,
+        targetPatch,
+        strictPatchOnly,
+        disableProPrior,
+        champIndex: /* @__PURE__ */ new Map(),
+        laneIndex: /* @__PURE__ */ new Map(),
+        pairIndex: /* @__PURE__ */ new Map(),
+        maxPresence: 0,
+        message: `Datos rechazados por mezcla de parches (${Math.round(foreignShare * 100)}% fuera de ${targetPatch}): se requiere partici\xF3n limpia.`
+      };
+      return cachedResolved;
+    }
+    cachedResolved = {
+      slice: selectedSlice,
+      patchStatus: "STRICT_PATCH_26_23",
+      patchVerified: true,
+      usable: true,
+      activePatches: patches,
+      targetPatch,
+      strictPatchOnly,
+      disableProPrior,
+      champIndex: buildChampIndex(selectedSlice),
+      laneIndex: buildTupleIndex(selectedSlice.lane),
+      pairIndex: buildTupleIndex(selectedSlice.pairs),
+      maxPresence: computeMaxPresence(selectedSlice),
+      message: `Evidencia verificada exclusivamente para parche ${targetPatch} (${targetGames}/${totalPatchGames} partidas).`
+    };
+    return cachedResolved;
+  }
+  if (strictPatchOnly) {
+    cachedResolved = {
+      slice: EMPTY_SLICE,
+      patchStatus: "UNVERIFIED_PATCH_FALLBACK",
+      patchVerified: false,
+      usable: false,
+      activePatches: {},
+      targetPatch,
+      strictPatchOnly,
+      disableProPrior,
+      champIndex: /* @__PURE__ */ new Map(),
+      laneIndex: /* @__PURE__ */ new Map(),
+      pairIndex: /* @__PURE__ */ new Map(),
+      maxPresence: 0,
+      message: `Modo estricto de parche ${targetPatch}: el dataset carece de meta.patches verificable y queda bloqueado.`
+    };
+    return cachedResolved;
+  }
+  cachedResolved = {
+    slice: selectedSlice,
+    patchStatus: "UNVERIFIED_PATCH_FALLBACK",
+    patchVerified: false,
+    usable: true,
+    activePatches: {},
+    targetPatch,
+    strictPatchOnly,
+    disableProPrior,
+    champIndex: buildChampIndex(selectedSlice),
+    laneIndex: buildTupleIndex(selectedSlice.lane),
+    pairIndex: buildTupleIndex(selectedSlice.pairs),
+    maxPresence: computeMaxPresence(selectedSlice),
+    message: `Advertencia: dataset sin etiqueta meta.patches verificada para ${targetPatch}; se aplica atenuaci\xF3n conservadora de confianza.`
+  };
+  return cachedResolved;
+}
+function getActiveEvidenceContextInfo() {
+  const r = resolveSlice();
+  if (cachedContextInfo && cachedSnapshotVersion === snapshotVersion) {
+    return cachedContextInfo;
+  }
+  const s = r.slice;
+  cachedContextInfo = {
+    targetPatch: r.targetPatch,
+    patchStatus: r.patchStatus,
+    patchVerified: r.patchVerified,
+    usable: r.usable,
+    activePatches: { ...r.activePatches },
+    games: s.meta?.games ?? 0,
+    weightedGames: s.meta?.weightedGames ?? (s.meta?.games ?? 0),
+    hasPairs: r.pairIndex.size > 0,
+    hasPresence: Boolean(s.presence && Object.keys(s.presence).length > 0),
+    hasLane: r.laneIndex.size > 0,
+    message: r.message
+  };
+  return cachedContextInfo;
+}
+function resolveChampId(r, id) {
+  return r.champIndex.get(normKey(id)) || id;
+}
+function lookupRoleBaselineWinRate(r, champId, role) {
+  if (!r.usable || !r.slice.champions) return { wr: 0.5, n: 0 };
+  const rid = resolveChampId(r, champId);
+  const c = r.slice.champions[rid];
+  const n = c?.roles?.[role] ?? 0;
+  if (!c || n <= 0) return { wr: 0.5, n: 0 };
+  const w = c.roleWins?.[role] ?? 0;
+  return { wr: empiricalBayesShrinkage(w, n, 0.5, 45), n };
+}
+function lookupPairTuple(r, channel, champA, champB) {
+  if (!r.usable || r.pairIndex.size === 0) return null;
+  const direct = r.slice.pairs?.[`${channel}|${resolveChampId(r, champA)}|${resolveChampId(r, champB)}`];
+  if (direct) return direct;
+  return r.pairIndex.get(`${channel}|${normKey(champA)}|${normKey(champB)}`) ?? null;
+}
+function lookupLaneTuple(r, role, champA, champB) {
+  if (!r.usable || r.laneIndex.size === 0) return null;
+  const direct = r.slice.lane?.[`${role}|${resolveChampId(r, champA)}|${resolveChampId(r, champB)}`];
+  if (direct) return direct;
+  return r.laneIndex.get(`${role}|${normKey(champA)}|${normKey(champB)}`) ?? null;
+}
+var CHANNEL_ROLES = {
+  "ADC+SUPPORT": ["ADC", "SUPPORT"],
+  "JUNGLE+MID": ["JUNGLE", "MID"],
+  "TOP+JUNGLE": ["TOP", "JUNGLE"],
+  "JUNGLE+SUPPORT": ["JUNGLE", "SUPPORT"]
+};
+function corroboratePairMechanism(channel, champA, champB) {
+  const cKey = `${channel}|${normKey(champA)}|${normKey(champB)}`;
+  const cHit = corroborationCache.get(cKey);
+  if (cHit) return cHit;
+  const reasons = [];
+  const capA = getChampionCapabilities(champA);
+  const capB = getChampionCapabilities(champB);
+  const profA = getChampionLaneProfile(champA);
+  const profB = getChampionLaneProfile(champB);
+  const effA = getAbilityEffectProfile(champA);
+  const effB = getAbilityEffectProfile(champB);
+  try {
+    const scan = scanBoardInteractions([champA, champB], [], { max: 40 });
+    for (const inter of scan.relevant) {
+      if (inter.relation === "ALLY" && inter.tier <= 3) {
+        reasons.push(`Interacci\xF3n mec\xE1nica confirmada: ${inter.headline}`);
+        break;
+      }
+    }
+  } catch {
+  }
+  const hasHardCC = (c) => Boolean(
+    c.crowdControl.hasPointAndClickCC || c.crowdControl.hasKnockup || c.crowdControl.hasHook || c.crowdControl.hasSuppression || c.crowdControl.hasPerimeterStun || c.crowdControl.hasWallStun || c.offensive.hasAOEInitiation
+  );
+  if (channel === "ADC+SUPPORT") {
+    const adcIsHyperAA = Boolean(
+      capA.offensive.isOnHitHypercarry || !capA.isMelee && capA.offensive.isAutoAttackReliant && !capA.mobility.hasBlinks
+    );
+    const supIsEnchanterBuff = Boolean(
+      capB.utility.hasEnchanterSteroid && (effB?.onHitBuffProvider || effB?.grantsAttackSpeed || isPeelerChampion(champB) || capB.defensive.hasAllyRescue)
+    );
+    if (adcIsHyperAA && supIsEnchanterBuff) {
+      reasons.push(`Esteroide/peel de ${champB} habilita DPS sostenido de ${champA}`);
+    }
+    const adcAllIn = ratingToLevel4(profA?.allIn) >= 3 || ratingToLevel4(profA?.earlyPower) >= 3;
+    const supEngage = Boolean(capB.isMelee && hasHardCC(capB));
+    if (adcAllIn && supEngage) {
+      reasons.push(`Cadena de all-in 2v2 entre iniciaci\xF3n de ${champB} y seguimiento temprano de ${champA}`);
+    }
+    const adcPoke = !capA.isMelee && ratingToLevel4(profA?.poke) >= 3;
+    const supPoke = !capB.isMelee && ratingToLevel4(profB?.poke) >= 3;
+    if (adcPoke && supPoke) {
+      reasons.push(`Doble hostigamiento y presi\xF3n de l\xEDnea de largo alcance`);
+    }
+    if (capB.defensive.hasAllyRescue && (adcIsHyperAA || capA.offensive.hasAOEInitiation)) {
+      reasons.push(`Rescate aliado de ${champB} habilita agresividad de ${champA}`);
+    }
+  } else if (channel === "JUNGLE+MID" || channel === "TOP+JUNGLE") {
+    const [jgCap, laneCap, jgProf, laneProf, jgName, laneName] = channel === "JUNGLE+MID" ? [capA, capB, profA, profB, champA, champB] : [capB, capA, profB, profA, champB, champA];
+    const jgIsNoCCCarry = !hasHardCC(jgCap) && (ratingToLevel4(jgProf?.earlyPower) >= 2 || ratingToLevel4(jgProf?.scaling) >= 3);
+    const laneSetsUp = hasHardCC(laneCap);
+    if (jgIsNoCCCarry && laneSetsUp) {
+      reasons.push(`Setup de CC de ${laneName} habilita el da\xF1o sin CC propio de ${jgName}`);
+    } else if (hasHardCC(jgCap) && hasHardCC(laneCap)) {
+      reasons.push(`Encadenamiento fiable de control de masas 2v2 entre ${champA} y ${champB}`);
+    }
+    const laneHasPrio = ratingToLevel4(laneProf?.lanePriority) >= 3 || ratingToLevel4(laneProf?.waveclear) >= 3;
+    const jgAggressive = ratingToLevel4(jgProf?.earlyPower) >= 3 || ratingToLevel4(jgProf?.roamPressure) >= 3;
+    if (jgAggressive && laneHasPrio) {
+      reasons.push(`Prioridad de empuje de ${laneName} escolta invasiones y peleas de r\xEDo de ${jgName}`);
+    }
+    const mixedDmg = capA.damageProfile.primaryStyle === "PHYSICAL" && (capB.damageProfile.primaryStyle === "MAGIC" || capB.damageProfile.primaryStyle === "MIXED") || (capA.damageProfile.primaryStyle === "MAGIC" || capA.damageProfile.primaryStyle === "MIXED") && capB.damageProfile.primaryStyle === "PHYSICAL";
+    if (mixedDmg && (hasHardCC(capA) || hasHardCC(capB))) {
+      reasons.push(`Da\xF1o mixto f\xEDsico/m\xE1gico dif\xEDcil de itemizar en escaramuzas 2v2`);
+    }
+  } else if (channel === "JUNGLE+SUPPORT") {
+    if (hasHardCC(capA) && hasHardCC(capB)) {
+      reasons.push(`Control de visi\xF3n y doble iniciaci\xF3n de mapa entre jungla y soporte`);
+    }
+    if ((ratingToLevel4(profA?.earlyPower) >= 3 || ratingToLevel4(profA?.roamPressure) >= 3) && (ratingToLevel4(profB?.roamPressure) >= 3 || capB.crowdControl.hasHook || capB.defensive.hasAllyRescue)) {
+      reasons.push(`Rotaci\xF3n conjunta de roaming y captura de objetivos neutros`);
+    }
+  }
+  const reactsToKnockup = (eff) => Boolean(eff?.reactsToStates?.some((sr) => sr.requiredState === "KNOCKUP" || sr.conditionType === "ALLY_PROVIDES_DISPLACEMENT"));
+  if ((capA.offensive.hasAOEInitiation || capA.crowdControl.hasKnockup) && (capB.offensive.hasAOEInitiation || capB.crowdControl.hasKnockup || reactsToKnockup(effB) || reactsToKnockup(effA))) {
+    reasons.push(`Sinergia directa de iniciaci\xF3n en \xE1rea / knockup`);
+  }
+  const res = { corroborated: reasons.length > 0, reasons: [...new Set(reasons)].slice(0, 3) };
+  corroborationCache.set(`${channel}|${normKey(champA)}|${normKey(champB)}`, res);
+  return res;
+}
+var MIN_SOLOQ_PAIR_GAMES = 20;
+var RELIABLE_SOLOQ_PAIR_GAMES = 60;
+var K_PAIR_RESIDUAL = 45;
+function evaluatePairSynergy(channel, champA, champB) {
+  const r = resolveSlice();
+  const key2 = `${channel}|${normKey(champA)}|${normKey(champB)}`;
+  const hit = pairEvalCache.get(key2);
+  if (hit) return hit;
+  const [roleA, roleB] = CHANNEL_ROLES[channel];
+  const baseA = lookupRoleBaselineWinRate(r, champA, roleA);
+  const baseB = lookupRoleBaselineWinRate(r, champB, roleB);
+  const expectedBaseline = clampProb(sigmoid(logit(baseA.wr) + logit(baseB.wr) - logit(0.5)));
+  const tuple = lookupPairTuple(r, channel, champA, champB);
+  const proEv = r.disableProPrior ? null : channel === "ADC+SUPPORT" ? proBotDuo(champA, champB) : channel === "JUNGLE+MID" ? proJungleMid(champA, champB) : channel === "TOP+JUNGLE" ? proTopJungle(champA, champB) : proJungleSupport(champA, champB);
+  const hasStatisticalSample = Boolean(tuple && tuple[0] >= MIN_SOLOQ_PAIR_GAMES || proEv && proEv.reliable);
+  const mech = hasStatisticalSample ? corroboratePairMechanism(channel, champA, champB) : { corroborated: false, reasons: [] };
+  let result;
+  if (tuple && tuple[0] >= MIN_SOLOQ_PAIR_GAMES) {
+    const [n, wins] = tuple;
+    const rawWR = Math.max(0, Math.min(1, wins / n));
+    const shrunkWR = empiricalBayesShrinkage(wins, n, expectedBaseline, K_PAIR_RESIDUAL);
+    const residualLift = shrunkWR - expectedBaseline;
+    const ci95 = wilsonConfidenceInterval(wins, n);
+    const significant = ci95.lower > expectedBaseline || ci95.upper < expectedBaseline;
+    const tier = n >= RELIABLE_SOLOQ_PAIR_GAMES ? "STATISTICALLY_RELIABLE" : "LOW_SAMPLE_PENALIZED";
+    const sampleScale = n >= RELIABLE_SOLOQ_PAIR_GAMES ? 1 : Math.sqrt(n / RELIABLE_SOLOQ_PAIR_GAMES);
+    const patchFactor = r.patchVerified ? 1 : 0.45;
+    const conservativeLift = residualLift > 0 ? Math.max(0, residualLift - 0.3 * ci95.halfWidth) : Math.min(0, residualLift + 0.3 * ci95.halfWidth);
+    let evidenceKind;
+    let rawShift = 0;
+    if (conservativeLift > 2e-3) {
+      if (mech.corroborated) {
+        evidenceKind = "CAUSAL_AND_STATISTICAL";
+        rawShift = conservativeLift * 24 * sampleScale * patchFactor;
+      } else {
+        evidenceKind = "STATISTICAL_CORRELATION_ONLY";
+        rawShift = Math.min(0.42, conservativeLift * 10 * sampleScale * patchFactor);
+      }
+    } else if (conservativeLift < -5e-3) {
+      evidenceKind = mech.corroborated ? "STRUCTURAL_ONLY" : "STATISTICAL_CORRELATION_ONLY";
+      rawShift = conservativeLift * 14 * sampleScale * patchFactor;
+    } else {
+      evidenceKind = mech.corroborated ? "STRUCTURAL_ONLY" : "INSUFFICIENT_DATA";
+      rawShift = 0;
+    }
+    let source = "SOLOQ_26_23";
+    if (proEv && proEv.reliable && Math.sign(proEv.edge) === Math.sign(residualLift)) {
+      source = "HYBRID";
+      rawShift += Math.max(-0.25, Math.min(0.35, proEv.edge * 4));
+    }
+    const compositionShift = Math.max(-1.4, Math.min(1.6, Math.round(rawShift * 1e3) / 1e3));
+    const explanation = evidenceKind === "CAUSAL_AND_STATISTICAL" ? `${channel} (${champA}+${champB}): +${(residualLift * 100).toFixed(1)}% lift residual sobre expectativa marginal (${(expectedBaseline * 100).toFixed(1)}%\u2192${(shrunkWR * 100).toFixed(1)}%, n=${Math.round(n)}), corroborado por ${mech.reasons[0]}.` : evidenceKind === "STATISTICAL_CORRELATION_ONLY" ? `${channel} (${champA}+${champB}): diferencia estad\xEDstica ${(residualLift * 100).toFixed(1)}% (n=${Math.round(n)}), tratada como correlaci\xF3n atenuada sin mecanismo causal confirmado.` : `${channel} (${champA}+${champB}): rendimiento conjunto en l\xEDnea con su expectativa individual (${(expectedBaseline * 100).toFixed(1)}%, n=${Math.round(n)}); sin sinergia residual extra.`;
+    result = {
+      channel,
+      champA,
+      champB,
+      roleA,
+      roleB,
+      n,
+      rawWinRate: rawWR,
+      shrunkWinRate: shrunkWR,
+      expectedBaselineWinRate: expectedBaseline,
+      residualLift,
+      ci95,
+      reliabilityTier: tier,
+      statisticallySignificant: significant,
+      corroboratedByKit: mech.corroborated,
+      corroborationReasons: mech.reasons,
+      evidenceKind,
+      compositionShift,
+      source,
+      patchStatus: r.patchStatus,
+      explanation
+    };
+  } else if (proEv && proEv.reliable) {
+    const ci95 = wilsonConfidenceInterval(proEv.rawWinRate * proEv.n, proEv.n);
+    const residual = proEv.winRate - 0.5;
+    const rawShift = mech.corroborated ? residual * 8 : residual * 3.5;
+    const compositionShift = Math.max(-0.7, Math.min(0.8, Math.round(rawShift * 1e3) / 1e3));
+    result = {
+      channel,
+      champA,
+      champB,
+      roleA,
+      roleB,
+      n: proEv.n,
+      rawWinRate: proEv.rawWinRate,
+      shrunkWinRate: proEv.winRate,
+      expectedBaselineWinRate: 0.5,
+      residualLift: residual,
+      ci95,
+      reliabilityTier: proEv.n >= 15 ? "STATISTICALLY_RELIABLE" : "LOW_SAMPLE_PENALIZED",
+      statisticallySignificant: ci95.lower > 0.5 || ci95.upper < 0.5,
+      corroboratedByKit: mech.corroborated,
+      corroborationReasons: mech.reasons,
+      evidenceKind: mech.corroborated ? "CAUSAL_AND_STATISTICAL" : "STATISTICAL_CORRELATION_ONLY",
+      compositionShift,
+      source: "PRO_PRIOR",
+      patchStatus: r.patchStatus,
+      explanation: `${channel} (${champA}+${champB}): respaldo pro hist\xF3rico (${proEv.n.toFixed(1)} eff, ${(proEv.winRate * 100).toFixed(1)}%), acotado sin datos SoloQ ${r.targetPatch}.`
+    };
+  } else {
+    const smallN = tuple ? tuple[0] : proEv?.n ?? 0;
+    result = {
+      channel,
+      champA,
+      champB,
+      roleA,
+      roleB,
+      n: smallN,
+      rawWinRate: tuple && tuple[0] > 0 ? tuple[1] / tuple[0] : null,
+      shrunkWinRate: null,
+      expectedBaselineWinRate: expectedBaseline,
+      residualLift: 0,
+      ci95: null,
+      reliabilityTier: "INSUFFICIENT_SAMPLE",
+      statisticallySignificant: false,
+      corroboratedByKit: mech.corroborated,
+      corroborationReasons: mech.reasons,
+      evidenceKind: mech.corroborated ? "STRUCTURAL_ONLY" : "INSUFFICIENT_DATA",
+      compositionShift: 0,
+      source: "NONE",
+      patchStatus: r.patchStatus,
+      explanation: `${channel} (${champA}+${champB}): muestra estad\xEDstica insuficiente (n=${Math.round(smallN)} < ${MIN_SOLOQ_PAIR_GAMES}); solo criterio estructural.`
+    };
+  }
+  pairEvalCache.set(key2, result);
+  return result;
+}
+function collectTeamPairs(team) {
+  const byRole = /* @__PURE__ */ new Map();
+  for (const p of team) {
+    if (p.roleConfirmed !== false && String(p.role) !== "UNKNOWN" && p.championId) {
+      byRole.set(p.role, p.championId);
+    }
+  }
+  const out = [];
+  const adc = byRole.get("ADC"), sup = byRole.get("SUPPORT"), jg = byRole.get("JUNGLE"), mid = byRole.get("MID"), top = byRole.get("TOP");
+  if (adc && sup) out.push(evaluatePairSynergy("ADC+SUPPORT", adc, sup));
+  if (jg && mid) out.push(evaluatePairSynergy("JUNGLE+MID", jg, mid));
+  if (top && jg) out.push(evaluatePairSynergy("TOP+JUNGLE", top, jg));
+  if (jg && sup) out.push(evaluatePairSynergy("JUNGLE+SUPPORT", jg, sup));
+  return out;
+}
+function evaluateTeamEmpiricalSynergies(ally, enemy) {
+  const r = resolveSlice();
+  const k = `${ally.filter((p) => p.roleConfirmed !== false).map((p) => `${normKey(p.championId)}@${p.role}`).sort().join(",")}|${enemy.filter((p) => p.roleConfirmed !== false).map((p) => `${normKey(p.championId)}@${p.role}`).sort().join(",")}`;
+  const hit = teamSynergyCache.get(k);
+  if (hit) return hit;
+  const allyPairs = collectTeamPairs(ally);
+  const enemyPairs = collectTeamPairs(enemy);
+  const allyRawShift = allyPairs.reduce((s, p) => s + p.compositionShift, 0);
+  const enemyRawShift = enemyPairs.reduce((s, p) => s + p.compositionShift, 0);
+  const netShift = Math.max(-2, Math.min(2, Math.round((allyRawShift - enemyRawShift) * 1e3) / 1e3));
+  const res = {
+    pairs: allyPairs,
+    confirmedSynergies: allyPairs.filter((p) => p.evidenceKind === "CAUSAL_AND_STATISTICAL" && p.compositionShift > 0.1),
+    correlationWarnings: allyPairs.filter((p) => p.evidenceKind === "STATISTICAL_CORRELATION_ONLY" && Math.abs(p.residualLift) > 0.01),
+    allyRawShift,
+    enemyRawShift,
+    netShift,
+    patchStatus: r.patchStatus
+  };
+  if (teamSynergyCache.size > 2e4) teamSynergyCache.clear();
+  teamSynergyCache.set(k, res);
+  return res;
+}
+var MIN_SOLOQ_MATCHUP_GAMES = 15;
+var RELIABLE_SOLOQ_MATCHUP_GAMES = 40;
+var K_MATCHUP_RESIDUAL = 40;
+function rawSingleDirectionMatchup(r, role, champA, champB) {
+  const baseA = lookupRoleBaselineWinRate(r, champA, role);
+  const baseB = lookupRoleBaselineWinRate(r, champB, role);
+  const expectedBaseline = clampProb(sigmoid(logit(baseA.wr) - logit(baseB.wr)));
+  const tuple = lookupLaneTuple(r, role, champA, champB);
+  const proEv = r.disableProPrior ? null : proLaneMatchup(role, champA, champB);
+  if (tuple && tuple[0] >= MIN_SOLOQ_MATCHUP_GAMES) {
+    const [n, wins] = tuple;
+    const rawWR = Math.max(0, Math.min(1, wins / n));
+    const shrunkWR = empiricalBayesShrinkage(wins, n, expectedBaseline, K_MATCHUP_RESIDUAL);
+    const residualEdge = shrunkWR - expectedBaseline;
+    const ci95 = wilsonConfidenceInterval(wins, n);
+    const significant = ci95.lower > expectedBaseline || ci95.upper < expectedBaseline;
+    const tier = n >= RELIABLE_SOLOQ_MATCHUP_GAMES ? "STATISTICALLY_RELIABLE" : "LOW_SAMPLE_PENALIZED";
+    const sampleScale = n >= RELIABLE_SOLOQ_MATCHUP_GAMES ? 1 : Math.sqrt(n / RELIABLE_SOLOQ_MATCHUP_GAMES);
+    const patchFactor = r.patchVerified ? 1 : 0.55;
+    const penalizedEdge = residualEdge > 0 ? Math.max(0, residualEdge - 0.35 * ci95.halfWidth) : residualEdge < 0 ? Math.min(0, residualEdge + 0.35 * ci95.halfWidth) : 0;
+    let laneShift = penalizedEdge * 60 * sampleScale * patchFactor;
+    let source = "SOLOQ_26_23";
+    if (proEv && proEv.reliable) {
+      source = "HYBRID";
+      laneShift += Math.max(-0.8, Math.min(0.8, proEv.edge * 12));
+    }
+    laneShift = Math.max(-3.5, Math.min(3.5, Math.round(laneShift * 1e3) / 1e3));
+    return {
+      role,
+      champA,
+      champB,
+      n,
+      rawWinRate: rawWR,
+      shrunkWinRate: shrunkWR,
+      expectedBaselineWinRate: expectedBaseline,
+      residualEdge,
+      ci95,
+      reliabilityTier: tier,
+      statisticallySignificant: significant,
+      laneShift,
+      source,
+      patchStatus: r.patchStatus,
+      explanation: `Matchup ${role} ${champA} vs ${champB}: WR ${(rawWR * 100).toFixed(1)}% (esperado ${(expectedBaseline * 100).toFixed(1)}%, n=${Math.round(n)}, IC95 [${(ci95.lower * 100).toFixed(0)}\u2013${(ci95.upper * 100).toFixed(0)}%]).`
+    };
+  }
+  if (proEv && proEv.reliable) {
+    const ci95 = wilsonConfidenceInterval(proEv.rawWinRate * proEv.n, proEv.n);
+    const residualEdge = proEv.winRate - 0.5;
+    const laneShift = Math.max(-1.6, Math.min(1.6, Math.round(residualEdge * 22 * 1e3) / 1e3));
+    return {
+      role,
+      champA,
+      champB,
+      n: proEv.n,
+      rawWinRate: proEv.rawWinRate,
+      shrunkWinRate: proEv.winRate,
+      expectedBaselineWinRate: 0.5,
+      residualEdge,
+      ci95,
+      reliabilityTier: proEv.n >= 12 ? "STATISTICALLY_RELIABLE" : "LOW_SAMPLE_PENALIZED",
+      statisticallySignificant: ci95.lower > 0.5 || ci95.upper < 0.5,
+      laneShift,
+      source: "PRO_PRIOR",
+      patchStatus: r.patchStatus,
+      explanation: `Prior profesional ${role} ${champA} vs ${champB}: ${(proEv.rawWinRate * 100).toFixed(0)}% en ${proEv.n.toFixed(1)} partidas efectivas.`
+    };
+  }
+  const smallN = tuple ? tuple[0] : proEv?.n ?? 0;
+  return {
+    role,
+    champA,
+    champB,
+    n: smallN,
+    rawWinRate: tuple && tuple[0] > 0 ? tuple[1] / tuple[0] : null,
+    shrunkWinRate: null,
+    expectedBaselineWinRate: expectedBaseline,
+    residualEdge: 0,
+    ci95: null,
+    reliabilityTier: "INSUFFICIENT_SAMPLE",
+    statisticallySignificant: false,
+    laneShift: 0,
+    source: "NONE",
+    patchStatus: r.patchStatus,
+    explanation: `Sin muestra estad\xEDstica suficiente en ${role} para ${champA} vs ${champB} (n=${Math.round(smallN)} < ${MIN_SOLOQ_MATCHUP_GAMES}).`
+  };
+}
+function evaluateEmpiricalMatchup(role, champA, champB) {
+  const r = resolveSlice();
+  const key2 = `${role}|${normKey(champA)}|${normKey(champB)}`;
+  const hit = matchupEvalCache.get(key2);
+  if (hit) return hit;
+  const fwd = rawSingleDirectionMatchup(r, role, champA, champB);
+  const rev = rawSingleDirectionMatchup(r, role, champB, champA);
+  const antiSymShift = Math.round((fwd.laneShift - rev.laneShift) / 2 * 1e3) / 1e3;
+  const out = {
+    ...fwd,
+    laneShift: antiSymShift
+  };
+  matchupEvalCache.set(key2, out);
+  return out;
+}
+var MIN_SOLOQ_PRIORITY_GAMES = 25;
+var RELIABLE_SOLOQ_PRIORITY_GAMES = 80;
+var K_CHAMP_WR = 50;
+function evaluateChampionDraftPriority(champId, role) {
+  const r = resolveSlice();
+  const key2 = `${normKey(champId)}|${role || "*"}`;
+  const hit = priorityEvalCache.get(key2);
+  if (hit) return hit;
+  const rid = resolveChampId(r, champId);
+  const c = r.usable ? r.slice.champions?.[rid] : void 0;
+  const totalGames = Math.max(1, r.slice.meta?.weightedGames ?? r.slice.meta?.games ?? 1);
+  let games = 0;
+  let wins = 0;
+  if (c) {
+    if (role) {
+      games = c.roles?.[role] ?? 0;
+      wins = c.roleWins?.[role] ?? 0;
+    } else {
+      games = c.n ?? 0;
+      wins = c.w ?? 0;
+    }
+  }
+  const presRow = r.usable ? r.slice.presence?.[rid] : void 0;
+  const pickedN = presRow ? presRow[0] : games;
+  const bannedN = presRow ? presRow[1] : 0;
+  const playRate = r.usable && totalGames > 0 ? pickedN / totalGames : 0;
+  const banRate = r.usable && totalGames > 0 ? bannedN / totalGames : 0;
+  const presence = r.usable && totalGames > 0 ? (pickedN + bannedN) / totalGames : 0;
+  const damp = playRateDamping(games, totalGames, 0.01);
+  const rawWR = games > 0 ? Math.max(0, Math.min(1, wins / games)) : null;
+  const shrunkWR = games >= MIN_SOLOQ_PRIORITY_GAMES ? empiricalBayesShrinkage(wins, games, 0.5, K_CHAMP_WR) : null;
+  const winRateCI = games > 0 ? wilsonConfidenceInterval(wins, games) : null;
+  const reliabilityTier = games >= RELIABLE_SOLOQ_PRIORITY_GAMES ? "STATISTICALLY_RELIABLE" : games >= MIN_SOLOQ_PRIORITY_GAMES ? "LOW_SAMPLE_PENALIZED" : "INSUFFICIENT_SAMPLE";
+  let soloqPriority = null;
+  if (r.usable && r.maxPresence > 0 && presRow && pickedN + bannedN >= 30) {
+    soloqPriority = Math.round(1e3 * (pickedN + bannedN) / r.maxPresence) / 10;
+  } else if (r.usable && games >= MIN_SOLOQ_PRIORITY_GAMES) {
+    soloqPriority = Math.round(Math.min(100, playRate * 320) * 10) / 10;
+  }
+  const competitivePriority = r.disableProPrior ? null : proPriority(champId);
+  let tierScore = null;
+  if (shrunkWR !== null || soloqPriority !== null || competitivePriority !== null) {
+    const wrEdge = shrunkWR !== null && winRateCI ? Math.sign(shrunkWR - 0.5) * Math.max(0, Math.abs(shrunkWR - 0.5) - 0.25 * winRateCI.halfWidth) * damp : 0;
+    const base = 50 + wrEdge * 180;
+    const soloPrioBoost = soloqPriority !== null ? (soloqPriority - 50) * 0.16 : 0;
+    const compPrioBoost = competitivePriority !== null ? (competitivePriority - 50) * 0.12 : 0;
+    const patchScale = r.patchVerified ? 1 : 0.65;
+    tierScore = Math.max(15, Math.min(85, Math.round((50 + (base - 50 + soloPrioBoost + compPrioBoost) * patchScale) * 10) / 10));
+  }
+  const out = {
+    championId: champId,
+    role,
+    games,
+    totalGames: r.usable ? r.slice.meta?.games ?? 0 : 0,
+    playRate,
+    banRate,
+    presence,
+    rawWinRate: rawWR,
+    shrunkWinRate: shrunkWR,
+    winRateCI,
+    playRateDampFactor: damp,
+    reliabilityTier,
+    competitivePriority,
+    soloqPriority,
+    tierScore,
+    patchStatus: r.patchStatus,
+    patchVerified: r.patchVerified
+  };
+  priorityEvalCache.set(key2, out);
+  return out;
+}
+function evaluatePickBanUrgency(champId, role, context) {
+  const prio = evaluateChampionDraftPriority(champId, role);
+  const prof = getChampionRoleProfile(champId);
+  const flexBreadth = prof.plausibleRoles.filter((r) => context.rivalOpenRoles.includes(r)).length;
+  const contestedPresence = Math.max(prio.presence, prio.competitivePriority ? prio.competitivePriority / 120 : 0);
+  const reasons = [];
+  const turnPressure = Math.min(1, context.oppPicksBeforeNext * 0.35 + context.oppBansBeforeNext * 0.2);
+  const subPressure = Math.min(1, Math.max(0, context.substituteDrop) / 5);
+  const flexPressure = flexBreadth >= 2 ? 0.18 : flexBreadth === 1 ? 0.08 : 0;
+  const stealRiskScore = Math.max(
+    0,
+    Math.min(0.95, 0.35 * turnPressure + 0.3 * contestedPresence + 0.2 * subPressure + flexPressure)
+  );
+  let urgencyBonus = 0;
+  if (context.oppPicksBeforeNext > 0 && stealRiskScore >= 0.45 && context.substituteDrop >= 1.5) {
+    urgencyBonus += Math.min(1.1, stealRiskScore * 0.8 + Math.min(0.5, context.substituteDrop * 0.08));
+    reasons.push(`riesgo de robo/ban antes del siguiente turno (${Math.round(stealRiskScore * 100)}%)`);
+  }
+  if (prio.patchVerified && prio.tierScore !== null && prio.reliabilityTier === "STATISTICALLY_RELIABLE") {
+    const statEdge = (prio.tierScore - 50) * 0.025;
+    urgencyBonus += statEdge;
+    if (Math.abs(statEdge) >= 0.2) {
+      reasons.push(`prioridad parche ${TARGET_PATCH} (${prio.shrunkWinRate !== null ? `WR ${(prio.shrunkWinRate * 100).toFixed(1)}%` : `presencia ${(prio.presence * 100).toFixed(0)}%`}, n=${Math.round(prio.games)})`);
+    }
+  } else if (!prio.patchVerified && prio.tierScore !== null && prio.reliabilityTier === "STATISTICALLY_RELIABLE") {
+    urgencyBonus += (prio.tierScore - 50) * 0.01;
+  }
+  urgencyBonus = Math.max(-0.4, Math.min(1.6, Math.round(urgencyBonus * 100) / 100));
+  return {
+    championId: champId,
+    role,
+    stealRiskScore: Math.round(stealRiskScore * 100) / 100,
+    urgencyBonus,
+    priority: prio,
+    reasons
+  };
+}
+
+// src/engines/decision/evaluatorFlex.ts
+function roleStanding(champId, role) {
+  const prof = getChampionRoleProfile(champId);
+  const tier = getRoleViabilityAssessment(champId, role, []).tier;
+  if (tier === "NON_VIABLE" || tier === "STRUCTURALLY_COSTLY") return "INCOMPATIBLE";
+  if (tier === "OFF_META_PLAYABLE") return "EXPERIMENTAL";
+  if (prof.primaryRole === role) return "ESTABLECIDO";
+  if (prof.plausibleRoles.includes(role)) return "FLEX_VIABLE";
+  return "SITUACIONAL";
+}
+function confirmedOpponentAt(draft, side, role) {
+  const enemy = side === "BLUE" ? "RED" : "BLUE";
+  const e = filledPicks(draft, enemy).find((p) => p.role === role && p.isAssigned !== false);
+  return e?.championId || null;
+}
+function contextualFlexValuation(draft, side, champId, role) {
+  const prof = getChampionRoleProfile(champId);
+  const viabilityHere = getRoleViabilityAssessment(champId, role, []);
+  if (!prof.isFlex || viabilityHere.tier === "NON_VIABLE" || viabilityHere.tier === "STRUCTURALLY_COSTLY") {
+    return { bonus: 0, viableOpenRoles: [], deducible: false, summary: "" };
+  }
+  const myOpen = openRolesOf(draft, side);
+  const enemySide = side === "BLUE" ? "RED" : "BLUE";
+  const enemyFilled = filledPicks(draft, enemySide);
+  const enemyOpenCount = 5 - enemyFilled.length;
+  const enemyUnconfirmedCount = enemyFilled.filter((p) => p.isAssigned === false).length;
+  const directOppConfirmed = Boolean(confirmedOpponentAt(draft, side, role));
+  const otherViableOpen = prof.plausibleRoles.filter((r) => {
+    if (r === role || !myOpen.includes(r)) return false;
+    const t = getRoleViabilityAssessment(champId, r, []).tier;
+    return t === "VIABLE_FLEX" || t === "SITUATIONAL_FLEX";
+  });
+  if (otherViableOpen.length === 0) {
+    return {
+      bonus: 0,
+      viableOpenRoles: [],
+      deducible: true,
+      summary: `Flex deducible: los dem\xE1s roles viables de ${champId} (${prof.plausibleRoles.filter((r) => r !== role).join("/")}) ya est\xE1n ocupados.`
+    };
+  }
+  const enemyOpenOrUnconfInFlex = [role, ...otherViableOpen].filter(
+    (r) => !enemyFilled.some((e) => e.role === r && e.isAssigned !== false)
+  ).length;
+  let bonus = 0;
+  if (!directOppConfirmed && enemyOpenOrUnconfInFlex >= 2) {
+    bonus += otherViableOpen.length >= 2 ? 1.8 : 1.3;
+  } else if (enemyOpenCount > 0 || enemyUnconfirmedCount > 0) {
+    bonus += 0.65;
+  }
+  if (enemyUnconfirmedCount >= 1 && otherViableOpen.length >= 1) {
+    bonus += 0.35;
+  }
+  bonus = Math.round(bonus * 100) / 100;
+  const summary = bonus > 0 ? `Mantiene ambig\xFCedad flex real entre ${[role, ...otherViableOpen].join("/")} ante ${enemyOpenOrUnconfInFlex} carril(es) abierto(s)/sin confirmar del rival.` : `Sin valor adicional de ocultamiento (el rival ya fij\xF3 sus l\xEDneas en ${[role, ...otherViableOpen].join("/")}).`;
+  return {
+    bonus,
+    viableOpenRoles: otherViableOpen,
+    deducible: false,
+    summary
+  };
+}
+function evaluateTeamFlexCoverage(draft, side, champId, primaryRole, teamPrep, competitiveMode = false) {
+  const prof = getChampionRoleProfile(champId);
+  const viabilityHere = getRoleViabilityAssessment(champId, primaryRole, []);
+  if (viabilityHere.tier === "NON_VIABLE" || viabilityHere.tier === "STRUCTURALLY_COSTLY") {
+    return null;
+  }
+  const myOpen = openRolesOf(draft, side);
+  const otherViableOpen = prof.plausibleRoles.filter((r) => {
+    if (r === primaryRole || !myOpen.includes(r)) return false;
+    const t = getRoleViabilityAssessment(champId, r, []).tier;
+    return t === "VIABLE_FLEX" || t === "SITUATIONAL_FLEX";
+  });
+  if (otherViableOpen.length === 0) return null;
+  const flex = contextualFlexValuation(draft, side, champId, primaryRole);
+  const allViableRoles = [primaryRole, ...otherViableOpen];
+  const useMastery = Boolean(teamPrep?.masteryAware || competitiveMode);
+  const playersByRole = allViableRoles.map((role) => {
+    const rawProf = teamPrep?.ownRoleProfiles[role]?.[norm2(champId)];
+    const prof2 = rawProf && rawProf.isPrimaryRole ? rawProf : void 0;
+    const band = prof2?.experienceBand ?? "NO_DATA";
+    const masteryPoints = prof2?.masteryPoints ?? null;
+    const masteryDelta = useMastery ? prof2?.masteryDelta ?? 0 : 0;
+    const manualTier = prof2?.manualTier ?? null;
+    const gamesCount = prof2?.gamesCount ?? 0;
+    const winRatePct = prof2?.winRatePct ?? null;
+    let comfortScore = 0;
+    if (band === "FREQUENT") comfortScore += 1;
+    else if (band === "OCCASIONAL") comfortScore += 0.65;
+    else if (band === "INSUFFICIENT" && gamesCount >= 1) comfortScore += 0.25;
+    if (manualTier === "SIGNATURE") comfortScore += 0.55;
+    else if (manualTier === "COMFORT") comfortScore += 0.4;
+    else if (manualTier === "FLEX") comfortScore += 0.3;
+    if (useMastery && masteryPoints && masteryPoints >= 4e4) {
+      comfortScore += Math.min(0.6, 0.25 + masteryDelta * 0.5);
+    }
+    if (prof2 && prof2.prepDelta > 0) {
+      comfortScore += Math.min(0.35, prof2.prepDelta * 0.25);
+    }
+    const covered = band === "FREQUENT" || band === "OCCASIONAL" || manualTier === "SIGNATURE" || manualTier === "COMFORT" || manualTier === "FLEX" || useMastery && (masteryPoints ?? 0) >= 4e4;
+    return {
+      role,
+      playerName: prof2?.playerName ?? null,
+      covered,
+      band,
+      masteryPoints,
+      manualTier,
+      gamesCount,
+      winRatePct,
+      comfortScore: Math.round(comfortScore * 100) / 100
+    };
+  });
+  const coveredEntries = playersByRole.filter((p) => p.covered);
+  const rolesCovered = coveredEntries.map((p) => p.role);
+  const coveredCount = rolesCovered.length;
+  let bonus = 0;
+  if (coveredCount >= 2 && coveredEntries.some((p) => p.role === primaryRole)) {
+    const sorted = [...coveredEntries].sort((a, b) => b.comfortScore - a.comfortScore);
+    const avgComfort = sorted.slice(0, 3).reduce((s, p) => s + p.comfortScore, 0) / Math.min(3, sorted.length);
+    const extraRolesFactor = coveredCount >= 3 ? 1.25 : 1;
+    const rivalAmbiguityScale = flex.bonus > 0 ? 1 : 0.65;
+    const modeBoost = competitiveMode ? 1.15 : 1;
+    bonus = Math.min(0.95, Math.round(avgComfort * 0.42 * extraRolesFactor * rivalAmbiguityScale * modeBoost * 100) / 100);
+  }
+  const fmtPlayer = (p) => {
+    const who = p.playerName || p.role;
+    const parts = [];
+    if (p.gamesCount > 0) parts.push(`${p.gamesCount}J`);
+    else if (p.manualTier) parts.push(p.manualTier);
+    if (p.masteryPoints && p.masteryPoints >= 1e4) {
+      parts.push(`${Math.round(p.masteryPoints / 1e3)}k pts`);
+    }
+    return parts.length ? `${p.role}: ${who} (${parts.join(", ")})` : `${p.role}: ${who}`;
+  };
+  const summary = coveredCount >= 2 ? `Flex cubierto en ${coveredCount} roles (${coveredEntries.map(fmtPlayer).join(" \xB7 ")})` : coveredCount === 1 ? `Flex te\xF3rico (${allViableRoles.join("/")}): solo ${fmtPlayer(coveredEntries[0])} tiene respaldo real en el equipo` : `Flex te\xF3rico (${allViableRoles.join("/")}): sin historial ni maestr\xEDa del equipo registrada en los roles abiertos`;
+  return {
+    allViableRoles,
+    rolesCovered,
+    coveredCount,
+    playersByRole,
+    bonus,
+    appliedBonus: 0,
+    summary
+  };
+}
+
+// src/engines/decision/evaluator.ts
+var POTENTIAL_WEIGHT = 1;
+function createEvalContext(roster) {
+  return {
+    roster,
+    rosterIds: new Set(roster.map((c) => norm2(c.id))),
+    stats: { evaluations: 0, cacheHits: 0 },
+    valueCache: /* @__PURE__ */ new Map(),
+    tableCache: /* @__PURE__ */ new Map()
+  };
+}
+var MAX_CACHE = 6e4;
+var compCache = /* @__PURE__ */ new Map();
+var laneCache = /* @__PURE__ */ new Map();
+var strategicCache = /* @__PURE__ */ new Map();
+var needsCache = /* @__PURE__ */ new Map();
+var quickCache = /* @__PURE__ */ new Map();
+var counterCache = /* @__PURE__ */ new Map();
+var staticRankCache = /* @__PURE__ */ new Map();
+var needPoolCache = /* @__PURE__ */ new Map();
+var contextPoolCache = /* @__PURE__ */ new Map();
+var contextFitCache = /* @__PURE__ */ new Map();
+var empiricalLaneShiftCache = /* @__PURE__ */ new Map();
+var compShiftCache = /* @__PURE__ */ new Map();
+var holisticBeforeCache = /* @__PURE__ */ new Map();
+var orderingPriorityCache = /* @__PURE__ */ new Map();
+var blindScoreCache = /* @__PURE__ */ new Map();
+var staticScoreCache = /* @__PURE__ */ new Map();
+function boundedSet(m, k, v) {
+  if (m.has(k)) {
+    m.delete(k);
+  } else if (m.size >= MAX_CACHE) {
+    const evictCount = Math.floor(MAX_CACHE * 0.2);
+    let i = 0;
+    for (const oldKey of m.keys()) {
+      m.delete(oldKey);
+      if (++i >= evictCount) break;
+    }
+  }
+  m.set(k, v);
+}
+function clearPureCaches() {
+  [
+    mechCache,
+    strategicCache,
+    compCache,
+    laneCache,
+    needsCache,
+    quickCache,
+    counterCache,
+    staticRankCache,
+    needPoolCache,
+    contextPoolCache,
+    contextFitCache,
+    claimsCache,
+    hiddenDuoCache,
+    structuralPriorityCache,
+    empiricalLaneShiftCache,
+    compShiftCache,
+    holisticBeforeCache,
+    orderingPriorityCache,
+    blindScoreCache,
+    staticScoreCache
+  ].forEach((m) => m.clear());
+}
+registerEvidenceCacheReset(clearPureCaches);
+var teamKey = (t) => t.map((p) => `${norm2(p.championId)}@${p.role}${p.roleConfirmed === false ? "?" : ""}`).sort().join(",");
+function laneValueCached(a, role, o, aPartner, oPartner) {
+  const k = `${norm2(a)}@${role}|${norm2(o)}|${norm2(aPartner)}|${norm2(oPartner)}`;
+  const hit = laneCache.get(k);
+  if (hit !== void 0) return hit;
+  const v = calculateLaneValue({
+    ally: { championId: a, role },
+    opponent: { championId: o, role },
+    allySupport: role === "ADC" && aPartner ? { championId: aPartner, role: "SUPPORT" } : void 0,
+    opponentSupport: role === "ADC" && oPartner ? { championId: oPartner, role: "SUPPORT" } : void 0,
+    allyAdc: role === "SUPPORT" && aPartner ? { championId: aPartner, role: "ADC" } : void 0,
+    opponentAdc: role === "SUPPORT" && oPartner ? { championId: oPartner, role: "ADC" } : void 0
+  }).laneValue;
+  boundedSet(laneCache, k, v);
+  return v;
+}
+var hiddenDuoCache = /* @__PURE__ */ new Map();
+var hypothesisPools = /* @__PURE__ */ new Map();
+function hypothesisPoolFor(role) {
+  const hit = hypothesisPools.get(role);
+  if (hit) return hit;
+  const out = [];
+  for (const c of OFFICIAL_173_CHAMPIONS) {
+    if (getChampionRoleProfile(c.id).primaryRole !== role) continue;
+    const tier = getRoleViabilityAssessment(c.id, role, c.tags).tier;
+    if (tier === "NON_VIABLE" || tier === "OFF_META_PLAYABLE" || tier === "STRUCTURALLY_COSTLY") continue;
+    out.push(c.id);
+  }
+  out.sort();
+  hypothesisPools.set(role, out);
+  return out;
+}
+function hiddenDuoLane(draft, side, ourAdc, ourSup) {
+  const enemy = side === "BLUE" ? "RED" : "BLUE";
+  const conf = (r) => filledPicks(draft, enemy).find((p) => p.role === r && p.isAssigned !== false)?.championId;
+  const eAdc = conf("ADC"), eSup = conf("SUPPORT");
+  if (Boolean(eAdc) === Boolean(eSup)) return null;
+  const missingRole = eAdc ? "SUPPORT" : "ADC";
+  if (unconfirmedEnemyCandidatesAt(draft, side, missingRole).length) return null;
+  const taken = takenSet(draft);
+  const pool = hypothesisPoolFor(missingRole).filter((id) => !taken.has(norm2(id)));
+  if (!pool.length) return null;
+  const k = `${norm2(ourAdc)}|${norm2(ourSup)}|${norm2(eAdc)}|${norm2(eSup)}|${pool.length}|${pool.join(",")}|pro`;
+  const hit = hiddenDuoCache.get(k);
+  if (hit !== void 0) return hit;
+  const rows = pool.map((id) => {
+    const lane = missingRole === "SUPPORT" ? laneValueCached(ourAdc, "ADC", eAdc, ourSup, id) : laneValueCached(ourAdc, "ADC", id, ourSup, eSup);
+    const solo = missingRole === "SUPPORT" ? laneValueCached(ourAdc, "ADC", eAdc) : laneValueCached(ourAdc, "ADC", id);
+    return { id, lane, solo };
+  });
+  const raw2 = rows.map((r) => Math.exp(-(r.lane - 50) / 12));
+  const tot = raw2.reduce((x, y) => x + y, 0);
+  const n = rows.length;
+  const proSup = missingRole === "SUPPORT" && eAdc ? proSupportGivenAdc(eAdc) : null;
+  let proSupMap = null;
+  if (proSup) {
+    proSupMap = /* @__PURE__ */ new Map();
+    for (const x of proSup) proSupMap.set(norm2(x.id), x.p);
+  }
+  const priorRaw = proSupMap ? rows.map((r) => 0.02 + (proSupMap.get(norm2(r.id)) ?? 0)) : null;
+  const priorTot = priorRaw ? priorRaw.reduce((x, y) => x + y, 0) : 0;
+  const prior = priorRaw ? priorRaw.map((v) => 0.65 * (v / priorTot) + 0.35 / n) : null;
+  const hypotheses = rows.map((r, i) => ({
+    id: r.id,
+    weight: 0.5 * (prior ? prior[i] : 1 / n) + 0.5 * (raw2[i] / tot),
+    lane: r.lane
+  }));
+  const duoLane = hypotheses.reduce((x, h) => x + h.weight * h.lane, 0);
+  const soloLane = rows.reduce((x, r, i) => x + hypotheses[i].weight * r.solo, 0);
+  const byLane = [...hypotheses].sort((x, y) => x.lane - y.lane);
+  const quant = (q) => {
+    let c = 0;
+    for (const h of byLane) {
+      c += h.weight;
+      if (c >= q) return h.lane;
+    }
+    return byLane[byLane.length - 1].lane;
+  };
+  const spread = quant(0.9) - quant(0.1);
+  const out = { missingRole, soloLane, duoLane, spread, laneLow: quant(0.1), laneHigh: quant(0.9), hypotheses: [...hypotheses].sort((x, y) => y.weight - x.weight) };
+  boundedSet(hiddenDuoCache, k, out);
+  return out;
+}
+function confirmedBotPartners(draft, side, role) {
+  if (role !== "ADC" && role !== "SUPPORT") return {};
+  const partnerRole = role === "ADC" ? "SUPPORT" : "ADC";
+  const enemy = side === "BLUE" ? "RED" : "BLUE";
+  const aP = filledPicks(draft, side).find((p) => p.role === partnerRole && p.isAssigned !== false)?.championId;
+  const oP = filledPicks(draft, enemy).find((p) => p.role === partnerRole && p.isAssigned !== false)?.championId;
+  return aP && oP ? { allyPartner: aP, oppPartner: oP } : {};
+}
+function unconfirmedEnemyCandidatesAt(draft, allySide, role) {
+  const enemySide = allySide === "BLUE" ? "RED" : "BLUE";
+  const enemyFilled = filledPicks(draft, enemySide);
+  const confirmedRoles = new Set(
+    enemyFilled.filter((p) => p.isAssigned !== false).map((p) => p.role)
+  );
+  if (confirmedRoles.has(role)) return [];
+  const availableRolesForFlex = ALL_ROLES.filter((r) => !confirmedRoles.has(r));
+  const unconfirmed = enemyFilled.filter((p) => p.isAssigned === false && p.championId);
+  if (!unconfirmed.length) return [];
+  const constraintMap = getSideRoleConstraintMap(enemyFilled);
+  const raw2 = [];
+  for (const p of unconfirmed) {
+    const prof = getChampionRoleProfile(p.championId);
+    const constrained = constraintMap.get(norm2(p.championId))?.possibleRoles;
+    const candidates = (constrained && constrained.length ? constrained : p.typicalRoles?.length ? p.typicalRoles : prof.plausibleRoles).filter((r) => availableRolesForFlex.includes(r));
+    const pool = candidates.length ? candidates : prof.plausibleRoles;
+    if (!pool.includes(role)) continue;
+    const shares = pool.map((r) => proRoleShare(p.championId, r)?.share);
+    let w = 1 / Math.max(1, pool.length);
+    if (pool.length > 1 && shares.every((x) => x !== void 0)) {
+      const tot = shares.reduce((a, b) => a + b, 0);
+      if (tot > 0) w = 0.75 * (shares[pool.indexOf(role)] / tot) + 0.25 / pool.length;
+    }
+    raw2.push({ championId: p.championId, w, isDetermined: pool.length === 1 && pool[0] === role });
+  }
+  if (!raw2.length) return [];
+  const sumW = raw2.reduce((s, x) => s + x.w, 0);
+  const totalCap = raw2.length === 1 && (raw2[0].isDetermined || raw2[0].w >= 0.99) ? 0.92 : Math.min(0.7, sumW);
+  const scale = sumW > 0 ? totalCap / sumW : 0;
+  return raw2.map((x) => ({ championId: x.championId, weight: x.w * scale }));
+}
+function proBlindSafetyShift(champId) {
+  const c = proChampion(champId);
+  if (!c || c.effectiveGames < 15 || c.firstRotationShare === null) return 0;
+  return Math.max(-1.5, Math.min(1.5, (c.firstRotationShare - proFirstRotationBaseline()) * 6));
+}
+function calibratedBlindScore(champId, role) {
+  const k = `${norm2(champId)}@${role}`;
+  const hit = blindScoreCache.get(k);
+  if (hit !== void 0) return hit;
+  const raw2 = calculateDeterministicBlindPickLaneValue(champId, role, getChampionCapabilities(champId)).score + proBlindSafetyShift(champId);
+  const out = Math.max(40, Math.min(53.5, 49 + (raw2 - 62) * 0.25));
+  blindScoreCache.set(k, out);
+  return out;
+}
+function expectedLaneVsBoard(draft, side, champId, role) {
+  const opp = confirmedOpponentAt(draft, side, role);
+  const { allyPartner, oppPartner } = confirmedBotPartners(draft, side, role);
+  if (role === "ADC" || role === "SUPPORT") {
+    const partner = filledPicks(draft, side).find((p) => p.role === (role === "ADC" ? "SUPPORT" : "ADC") && p.isAssigned !== false)?.championId;
+    if (partner) {
+      const hd = hiddenDuoLane(draft, side, role === "ADC" ? champId : partner, role === "ADC" ? partner : champId);
+      if (hd) return { lane: hd.duoLane, knownSource: "INFERRED" };
+    }
+  }
+  if (opp) {
+    return { lane: laneValueCached(champId, role, opp, allyPartner, oppPartner) + empiricalLaneShift(role, champId, opp), knownSource: "CONFIRMED" };
+  }
+  const blind = calibratedBlindScore(champId, role);
+  const unconf = unconfirmedEnemyCandidatesAt(draft, side, role);
+  if (!unconf.length) return { lane: blind, knownSource: "BLIND" };
+  let totalW = 0;
+  let weightedOppLane = 0;
+  for (const u of unconf) {
+    weightedOppLane += u.weight * (laneValueCached(champId, role, u.championId, allyPartner, oppPartner) + empiricalLaneShift(role, champId, u.championId));
+    totalW += u.weight;
+  }
+  const blended = weightedOppLane + Math.max(0, 1 - totalW) * blind;
+  return { lane: blended, knownSource: "INFERRED" };
+}
+function empiricalLaneShift(role, a, e) {
+  const k = `${role}|${norm2(a)}|${norm2(e)}`;
+  const hit = empiricalLaneShiftCache.get(k);
+  if (hit !== void 0) return hit;
+  const ev = evaluateEmpiricalMatchup(role, a, e);
+  const staticAdj = ladderMatchupAdjustment(role, a, e)?.delta ?? 0;
+  let out = 0;
+  if (ev.patchStatus === "STRICT_PATCH_26_23" || ev.patchStatus === "PARTITIONED_PATCH_26_23") {
+    out = Math.max(-3.5, Math.min(3.5, ev.laneShift - staticAdj * 0.5));
+  } else if (ev.source === "PRO_PRIOR") {
+    const pm = proLaneMatchup(role, a, e);
+    out = pm ? Math.max(-2, Math.min(2, pm.edge * 30)) : ev.laneShift;
+  } else if (ev.patchStatus === "UNVERIFIED_PATCH_FALLBACK") {
+    const pm = proLaneMatchup(role, a, e);
+    out = pm ? Math.max(-2, Math.min(2, pm.edge * 30)) : 0;
+  }
+  boundedSet(empiricalLaneShiftCache, k, out);
+  return out;
+}
+function empiricalDuoShift(aAdc, aSup, eAdc, eSup) {
+  const syn = evaluateTeamEmpiricalSynergies(
+    [
+      { championId: aAdc, role: "ADC", roleConfirmed: true },
+      { championId: aSup, role: "SUPPORT", roleConfirmed: true }
+    ],
+    [
+      { championId: eAdc, role: "ADC", roleConfirmed: true },
+      { championId: eSup, role: "SUPPORT", roleConfirmed: true }
+    ]
+  );
+  return Math.max(-2, Math.min(2, syn.netShift));
+}
+function proCompositionShift(ally, enemy) {
+  const ck = `${teamKey(ally)}|${teamKey(enemy)}`;
+  const hit = compShiftCache.get(ck);
+  if (hit !== void 0) return hit;
+  const syn = evaluateTeamEmpiricalSynergies(ally, enemy);
+  const ctxInfo = getActiveEvidenceContextInfo();
+  const soloqStrength = (team) => team.filter((p) => p.roleConfirmed !== false && String(p.role) !== "UNKNOWN").map((p) => evaluateChampionDraftPriority(p.championId, p.role)).filter((c) => c.reliabilityTier === "STATISTICALLY_RELIABLE" && c.shrunkWinRate !== null).reduce((acc, c) => acc + (c.shrunkWinRate - 0.5) * c.playRateDampFactor, 0);
+  const meanProEdge = (team) => {
+    const xs = team.filter((p) => p.roleConfirmed !== false).map((p) => proChampion(p.championId)).filter((c) => c && c.effectiveGames >= 20).map((c) => c.winRate - 0.5);
+    return xs.length >= 2 ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+  };
+  let wrShift = 0;
+  if (ctxInfo.patchVerified) {
+    wrShift = (soloqStrength(ally) - soloqStrength(enemy)) * 46;
+  } else {
+    const a = meanProEdge(ally), e = meanProEdge(enemy);
+    if (a !== null && e !== null) wrShift = (a - e) * 12;
+  }
+  const out = Math.max(-4, Math.min(4, Math.round((syn.netShift + wrShift) * 1e3) / 1e3));
+  boundedSet(compShiftCache, ck, out);
+  return out;
+}
+function realizedValue(draft, side) {
+  const enemySide = side === "BLUE" ? "RED" : "BLUE";
+  const ally = extractSideParticipants(draft, side);
+  const enemy = extractSideParticipants(draft, enemySide);
+  let comp = 50;
+  if (ally.length > 0) {
+    const k = `${teamKey(ally)}|${teamKey(enemy)}`;
+    const hit = compCache.get(k);
+    if (hit !== void 0) comp = hit;
+    else {
+      comp = evaluateCompositionValue2({ allyTeam: ally, enemyTeam: enemy }).compositionValue;
+      boundedSet(compCache, k, comp);
+    }
+  }
+  comp = Math.max(0, Math.min(100, comp + proCompositionShift(ally, enemy)));
+  const by = (team) => {
+    const m = /* @__PURE__ */ new Map();
+    team.forEach((p) => m.set(p.role, p));
+    return m;
+  };
+  const A = by(ally);
+  const E = by(enemy);
+  const lanes = [];
+  let botCounted = false;
+  let botHidden;
+  for (const role of ALL_ROLES) {
+    const a = A.get(role);
+    if (!a || a.roleConfirmed === false) continue;
+    const e = E.get(role);
+    if (e && e.roleConfirmed !== false) {
+      if (role === "ADC" || role === "SUPPORT") {
+        if (botCounted) continue;
+        const aAdc = A.get("ADC"), eAdc = E.get("ADC"), aSup = A.get("SUPPORT"), eSup = E.get("SUPPORT");
+        const duoReady = aAdc && eAdc && aSup && eSup && [aAdc, eAdc, aSup, eSup].every((p) => p.roleConfirmed !== false);
+        const hd = !duoReady && aAdc && aSup && [aAdc, aSup].every((p) => p.roleConfirmed !== false) ? hiddenDuoLane(draft, side, aAdc.championId, aSup.championId) : null;
+        if (duoReady) {
+          lanes.push(laneValueCached(aAdc.championId, "ADC", eAdc.championId, aSup.championId, eSup.championId) + empiricalDuoShift(aAdc.championId, aSup.championId, eAdc.championId, eSup.championId));
+          botCounted = true;
+        } else if (hd) {
+          lanes.push(hd.duoLane);
+          botCounted = true;
+          botHidden = hd;
+        } else {
+          lanes.push(laneValueCached(a.championId, role, e.championId) + empiricalLaneShift(role, a.championId, e.championId));
+        }
+        continue;
+      }
+      lanes.push(laneValueCached(a.championId, role, e.championId) + empiricalLaneShift(role, a.championId, e.championId));
+      continue;
+    }
+    if (role === "ADC" || role === "SUPPORT") {
+      if (botCounted) continue;
+      const aAdc = A.get("ADC"), aSup = A.get("SUPPORT");
+      if (aAdc && aSup && aAdc.roleConfirmed !== false && aSup.roleConfirmed !== false) {
+        const adcC = unconfirmedEnemyCandidatesAt(draft, side, "ADC");
+        const supC = unconfirmedEnemyCandidatesAt(draft, side, "SUPPORT");
+        if (adcC.length && supC.length) {
+          let w = 0, acc = 0;
+          for (const u of adcC) {
+            for (const v of supC) {
+              if (norm2(u.championId) === norm2(v.championId)) continue;
+              const pw = u.weight * v.weight;
+              acc += pw * laneValueCached(aAdc.championId, "ADC", u.championId, aSup.championId, v.championId);
+              w += pw;
+            }
+          }
+          if (w > 0) {
+            const blind = calibratedBlindScore(aAdc.championId, "ADC");
+            const covered = Math.min(1, w);
+            lanes.push(acc / w * covered + (1 - covered) * blind);
+            botCounted = true;
+            continue;
+          }
+        }
+      }
+    }
+    const unconf = unconfirmedEnemyCandidatesAt(draft, side, role);
+    if (unconf.length > 0) {
+      const blind = calibratedBlindScore(a.championId, role);
+      let totalW = 0;
+      let wLane = 0;
+      for (const u of unconf) {
+        wLane += u.weight * (laneValueCached(a.championId, role, u.championId) + empiricalLaneShift(role, a.championId, u.championId));
+        totalW += u.weight;
+      }
+      lanes.push(wLane + Math.max(0, 1 - totalW) * blind);
+    }
+  }
+  const lane = lanes.length ? lanes.reduce((s, v) => s + v, 0) / lanes.length : 50;
+  if (botHidden) {
+    const laneAt = (x) => lane + (x - botHidden.duoLane) / lanes.length;
+    botHidden = { ...botHidden, overallSpread: Math.abs(computeOverallValue(laneAt(botHidden.laneHigh), comp) - computeOverallValue(laneAt(botHidden.laneLow), comp)) };
+  }
+  return { lane, comp, overall: computeOverallValue(lane, comp), lanePairs: lanes.length, ...botHidden ? { botHidden } : {} };
+}
+function teamStrategicCached(ally, enemy, side, roster) {
+  const k = `${side}|${teamKey(ally)}|${teamKey(enemy)}`;
+  const hit = strategicCache.get(k);
+  if (hit) return hit;
+  const st = computeTeamStrategicState({ allyTeam: ally, enemyTeam: enemy, side, roster });
+  boundedSet(strategicCache, k, st);
+  return st;
+}
+function urgentNeedsOf(draft, side, roster) {
+  const enemySide = side === "BLUE" ? "RED" : "BLUE";
+  const ally = extractSideParticipants(draft, side);
+  const enemy = extractSideParticipants(draft, enemySide);
+  const k = `${side}|${teamKey(ally)}|${teamKey(enemy)}`;
+  const hit = needsCache.get(k);
+  if (hit) return hit;
+  const st = teamStrategicCached(ally, enemy, side, roster);
+  const ids = st.classifiedNeeds.filter((n) => n.urgency === "URGENT").map((n) => n.id).sort();
+  boundedSet(needsCache, k, ids);
+  return ids;
+}
+function needFit(champId, needs) {
+  if (!needs.length) return 50;
+  const cap2 = getChampionCapabilities(champId);
+  const covers = (n) => {
+    switch (n) {
+      case "MAGIC_DAMAGE":
+        return cap2.damageProfile.primaryStyle === "MAGIC" || cap2.damageProfile.primaryStyle === "MIXED" || cap2.damageProfile.primaryStyle === "TRUE" || Boolean(cap2.offensive.hasTrueDamage);
+      case "PHYSICAL_DAMAGE":
+        return cap2.damageProfile.primaryStyle === "PHYSICAL";
+      case "FRONTLINE":
+        return Boolean(cap2.utility.inflatedResistancesTank);
+      case "ENGAGE":
+        return Boolean(cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasKnockup || cap2.mobility.dashIntensity === "HIGH" || cap2.crowdControl.hasHook);
+      case "RANGED_DPS":
+        return !cap2.isMelee && cap2.attackRange >= 525;
+      case "PEEL_DISENGAGE":
+        return Boolean(cap2.crowdControl.hasDisengagePeel || cap2.defensive.hasAllyRescue || cap2.utility.hasEnchanterSteroid);
+      default:
+        return false;
+    }
+  };
+  const hits = needs.filter(covers).length;
+  return Math.round(hits / needs.length * 100);
+}
+var PRIORITY_SCORE = { VERY_HIGH: 100, HIGH: 75, MEDIUM: 50, LOW: 25, NONE: 0 };
+function staticScore(id, role, tags) {
+  const sk = tags.length === 0 ? `${norm2(id)}@${role}` : "";
+  if (sk) {
+    const hit = staticScoreCache.get(sk);
+    if (hit !== void 0) return hit;
+  }
+  const a = getRoleViabilityAssessment(id, role, tags);
+  if (a.tier === "NON_VIABLE") {
+    if (sk) staticScoreCache.set(sk, null);
+    return null;
+  }
+  const prof = getChampionRoleProfile(id);
+  const lp = getChampionLaneProfile(id);
+  const prio = PRIORITY_SCORE[lp?.lanePriority || "MEDIUM"] ?? 50;
+  const roleBase = prof.primaryRole === role ? 78 : prof.plausibleRoles.includes(role) ? 72 : a.tier === "SITUATIONAL_FLEX" ? 50 : a.tier === "OFF_META_PLAYABLE" ? 34 : 18;
+  const out = 0.78 * roleBase + 0.22 * prio;
+  if (sk) staticScoreCache.set(sk, out);
+  return out;
+}
+function orderingPriority(champId) {
+  const hitOP = orderingPriorityCache.get(champId);
+  if (hitOP !== void 0) return hitOP;
+  const p = proPriority(champId);
+  let out;
+  if (getActiveEvidenceContextInfo().patchVerified) {
+    const ep = evaluateChampionDraftPriority(champId);
+    if (ep.patchVerified && ep.tierScore !== null && ep.reliabilityTier === "STATISTICALLY_RELIABLE") {
+      const proScaled = p !== null ? 50 + p / 2 : ep.tierScore;
+      out = Math.round((0.55 * ep.tierScore + 0.45 * proScaled) * 10) / 10;
+      orderingPriorityCache.set(champId, out);
+      return out;
+    }
+  }
+  if (p !== null) out = 50 + p / 2;
+  else {
+    const l = ladderPriority(champId);
+    out = l !== null ? 25 + l / 2 : structuralPriority(champId) / 2;
+  }
+  orderingPriorityCache.set(champId, out);
+  return out;
+}
+var structuralPriorityCache = /* @__PURE__ */ new Map();
+function structuralPriority(champId) {
+  const hitSP = structuralPriorityCache.get(champId);
+  if (hitSP !== void 0) return hitSP;
+  const prof = getChampionRoleProfile(champId);
+  const lp = getChampionLaneProfile(champId);
+  const prio = PRIORITY_SCORE[lp?.lanePriority || "MEDIUM"] ?? 50;
+  let best = 0;
+  for (const r of prof.plausibleRoles) {
+    const a = getRoleViabilityAssessment(champId, r, []);
+    if (a.tier === "NON_VIABLE") continue;
+    best = Math.max(best, staticScore(champId, r, []) ?? 0);
+  }
+  const versatility = Math.min(3, Math.max(0, prof.plausibleRoles.length - 1)) * 2;
+  const sp = Math.round((0.6 * best + 0.25 * prio + versatility) * 10) / 10;
+  structuralPriorityCache.set(champId, sp);
+  return sp;
+}
+function staticRank(_ctx, role) {
+  const hit = staticRankCache.get(role);
+  if (hit) return hit;
+  const list = [];
+  for (const c of OFFICIAL_173_CHAMPIONS) {
+    const s = staticScore(c.id, role, c.tags);
+    if (s !== null) list.push({ id: c.id, s });
+  }
+  list.sort((a, b) => b.s - a.s || a.id.localeCompare(b.id));
+  staticRankCache.set(role, list);
+  return list;
+}
+var viableRolePoolCache = /* @__PURE__ */ new Map();
+function viableRolePool(role) {
+  const hit = viableRolePoolCache.get(role);
+  if (hit) return hit;
+  const out = OFFICIAL_173_CHAMPIONS.filter((c) => {
+    const tier = getRoleViabilityAssessment(c.id, role, c.tags).tier;
+    return tier !== "NON_VIABLE" && tier !== "OFF_META_PLAYABLE" && tier !== "STRUCTURALLY_COSTLY";
+  });
+  viableRolePoolCache.set(role, out);
+  return out;
+}
+function counterRank(role, oppId, allyPartner, oppPartner) {
+  const k = `${role}|${norm2(oppId)}|${norm2(allyPartner)}|${norm2(oppPartner)}`;
+  const hit = counterCache.get(k);
+  if (hit) return hit;
+  const list = [];
+  for (const c of viableRolePool(role)) {
+    if (norm2(c.id) === norm2(oppId)) continue;
+    list.push({ id: c.id, lane: laneValueCached(c.id, role, oppId, allyPartner, oppPartner) });
+  }
+  list.sort((a, b) => b.lane - a.lane || a.id.localeCompare(b.id));
+  boundedSet(counterCache, k, list);
+  return list;
+}
+function earlyRevealExposure(draft, side, champId, role) {
+  if (role === "JUNGLE") return { cost: 0 };
+  if (confirmedOpponentAt(draft, side, role)) return { cost: 0 };
+  const enemy = side === "BLUE" ? "RED" : "BLUE";
+  const enemyFilled = filledPicks(draft, enemy);
+  if (enemyFilled.length >= 5) return { cost: 0 };
+  const taken = takenSet(draft);
+  const { allyPartner, oppPartner } = confirmedBotPartners(draft, side, role);
+  const counters = counterRank(role, champId, oppPartner, allyPartner);
+  const topOpenCounter = counters.find((c) => !taken.has(norm2(c.id)));
+  if (!topOpenCounter || topOpenCounter.lane <= 53) return { cost: 0 };
+  const flex = contextualFlexValuation(draft, side, champId, role);
+  const flexDiscount = flex.viableOpenRoles.length >= 2 ? 0.45 : flex.viableOpenRoles.length === 1 ? 0.65 : 1;
+  const rawExposure = Math.max(0, topOpenCounter.lane - 53) * 0.25 * flexDiscount;
+  return {
+    cost: Math.min(4, Math.round(rawExposure * 100) / 100),
+    worstCounterId: topOpenCounter.id,
+    worstCounterScore: Math.round(topOpenCounter.lane * 10) / 10
+  };
+}
+function needPool(ctx, role, need) {
+  const k = `${role}|${need}`;
+  const hit = needPoolCache.get(k);
+  if (hit) return hit;
+  const out = [];
+  for (const e of staticRank(ctx, role)) {
+    const tier = getRoleViabilityAssessment(e.id, role, []).tier;
+    if (tier === "NON_VIABLE" || tier === "OFF_META_PLAYABLE" || tier === "STRUCTURALLY_COSTLY") continue;
+    if (needFit(e.id, [need]) === 100) out.push(e.id);
+    if (out.length >= 8) break;
+  }
+  needPoolCache.set(k, out);
+  return out;
+}
+function contextPool(ctx, role, bucket) {
+  const k = `${role}|${bucket}`;
+  const hit = contextPoolCache.get(k);
+  if (hit) return hit;
+  const list = [];
+  for (const e of staticRank(ctx, role)) {
+    const tier = getRoleViabilityAssessment(e.id, role, []).tier;
+    if (tier === "NON_VIABLE" || tier === "OFF_META_PLAYABLE" || tier === "STRUCTURALLY_COSTLY") continue;
+    const cap2 = getChampionCapabilities(e.id);
+    const prof = getChampionLaneProfile(e.id);
+    let match = false;
+    let priority = e.s;
+    switch (bucket) {
+      case "PEEL":
+        match = Boolean(
+          isPeelerChampion(e.id) || cap2.defensive.hasAllyRescue || cap2.utility.hasEnchanterSteroid || cap2.crowdControl.createsAntiDashZone
+        );
+        if (match) {
+          if (cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasDisengagePeel && isPeelerChampion(e.id)) priority += 26;
+          else if (cap2.defensive.hasAllyRescue || cap2.utility.hasEnchanterSteroid) priority += 18;
+        }
+        break;
+      case "TANK_ENGAGE":
+        match = Boolean(
+          cap2.utility.inflatedResistancesTank || cap2.isMelee && cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasHook
+        );
+        if (match && cap2.utility.inflatedResistancesTank && cap2.offensive.hasAOEInitiation) priority += 20;
+        break;
+      case "CC_PRIO": {
+        const hasHardCC = Boolean(
+          cap2.crowdControl.hasPointAndClickCC || cap2.crowdControl.hasKnockup || cap2.crowdControl.hasHook || cap2.crowdControl.hasPerimeterStun || cap2.crowdControl.hasWallStun || cap2.crowdControl.hasSuppression
+        );
+        const prioLv = ratingToLevel(prof?.lanePriority);
+        match = hasHardCC && (role === "JUNGLE" || prioLv >= 2);
+        if (match) priority += prioLv * 6;
+        break;
+      }
+      case "ANTI_DASH":
+        match = Boolean(cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding || cap2.crowdControl.hasDisengagePeel && isPeelerChampion(e.id));
+        if (match && (cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding || cap2.crowdControl.hasDisengagePeel)) priority += 25;
+        break;
+      case "SHRED":
+        match = Boolean(
+          cap2.offensive.hasPercentMaxHp || cap2.offensive.hasTrueDamage || cap2.offensive.hasResistanceSteal || cap2.offensive.isOnHitHypercarry
+        );
+        if (match && (cap2.offensive.hasTrueDamage || cap2.offensive.hasPercentMaxHp)) priority += 18;
+        break;
+      case "WAVECLEAR":
+        match = !cap2.isMelee && cap2.attackRange >= 500 && ratingToLevel(prof?.waveclear) >= 3;
+        if (match) priority += ratingToLevel(prof?.waveclear) * 5;
+        break;
+      case "EARLY_CLOSE":
+        match = ratingToLevel(prof?.earlyPower) >= 3 && (cap2.offensive.hasAOEInitiation || !cap2.isMelee && cap2.attackRange >= 550);
+        break;
+      case "WOMBO_FOLLOWUP":
+        match = Boolean(
+          cap2.offensive.hasAOEInitiation && !cap2.utility.inflatedResistancesTank && (cap2.offensive.hasMajorProjectileUlt || cap2.offensive.isChanneledUlt || cap2.damageProfile.primaryStyle === "MAGIC" || cap2.utility.hasEnchanterSteroid || cap2.isMelee)
+        );
+        if (match && (cap2.offensive.isChanneledUlt || cap2.utility.hasEnchanterSteroid || cap2.crowdControl.hasKnockup)) priority += 18;
+        break;
+      case "HYPERCARRY_DPS":
+        match = Boolean(
+          !cap2.isMelee && cap2.attackRange >= 525 && cap2.offensive.isAutoAttackReliant && (cap2.offensive.isOnHitHypercarry || ratingToLevel(prof?.latePower) >= 4)
+        );
+        if (match && cap2.offensive.isOnHitHypercarry) priority += 20;
+        break;
+      case "SPLIT_PUSH":
+        match = Boolean(
+          isGeneralizedSplitPusher(e.id) || cap2.isMelee && (cap2.offensive.hasTrueDamage || cap2.offensive.hasPercentMaxHp) && ratingToLevel(prof?.latePower) >= 3
+        );
+        if (match && isGeneralizedSplitPusher(e.id)) priority += 26;
+        if (match && (cap2.offensive.hasTrueDamage || cap2.offensive.hasPercentMaxHp)) priority += 12;
+        break;
+    }
+    if (match) list.push({ id: e.id, score: priority });
+  }
+  list.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  const ids = list.slice(0, 10).map((x) => x.id);
+  contextPoolCache.set(k, ids);
+  return ids;
+}
+function contextualFitScore(draft, side, champId, role, needs) {
+  const enemySide = side === "BLUE" ? "RED" : "BLUE";
+  const ally = extractSideParticipants(draft, side);
+  const enemy = extractSideParticipants(draft, enemySide);
+  if (ally.length === 0 && enemy.length === 0) return 50;
+  const k = `${side}|${norm2(champId)}@${role}|${teamKey(ally)}|${teamKey(enemy)}|${needs.join("+")}`;
+  const hit = contextFitCache.get(k);
+  if (hit !== void 0) return hit;
+  const cap2 = getChampionCapabilities(champId);
+  const prof = getChampionLaneProfile(champId);
+  let score = 50;
+  const allyCaps = ally.map((a) => ({ p: a, cap: getChampionCapabilities(a.championId), prof: getChampionLaneProfile(a.championId) }));
+  const enemyCaps = enemy.map((e) => ({ p: e, cap: getChampionCapabilities(e.championId), prof: getChampionLaneProfile(e.championId) }));
+  const hasRealEngageCap = (id, c) => Boolean(
+    c.isMelee && (c.offensive.hasAOEInitiation || c.crowdControl.hasKnockup || c.crowdControl.hasSuppression || c.crowdControl.hasPointAndClickCC && c.mobility.hasDashes) || c.crowdControl.hasHook || !c.isMelee && c.offensive.hasMajorProjectileUlt && hasHardCcUlt2(id)
+  );
+  const hasTank = allyCaps.some((a) => a.cap.utility.inflatedResistancesTank);
+  const hasEngage = allyCaps.some((a) => hasRealEngageCap(a.p.championId, a.cap));
+  const hasPeel = allyCaps.some(
+    (a) => isPeelerChampion(a.p.championId) || a.cap.defensive.hasAllyRescue || a.cap.crowdControl.createsAntiDashZone
+  );
+  const squishyCarries = allyCaps.filter((a) => !isMeleeTfOf3(a.p.championId, a.cap) && !a.cap.utility.inflatedResistancesTank && !isPeelerChampion(a.p.championId));
+  const physCount = allyCaps.filter((a) => a.cap.damageProfile.primaryStyle === "PHYSICAL").length;
+  const magicCount = allyCaps.filter((a) => a.cap.damageProfile.primaryStyle === "MAGIC").length;
+  const mixedCarryCount = allyCaps.filter((a) => !a.cap.utility.inflatedResistancesTank && (a.cap.damageProfile.primaryStyle === "MIXED" || a.cap.damageProfile.primaryStyle === "TRUE")).length;
+  const hasRangedDps = allyCaps.some(
+    (a) => !isMeleeTfOf3(a.p.championId, a.cap) && (a.cap.attackProfile?.teamfightRange ?? a.cap.attackRange) >= 500 && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry || a.p.roleConfirmed !== false && a.p.role === "ADC" && a.cap.damageProfile.primaryStyle === "PHYSICAL")
+  );
+  const hasHypercarry = allyCaps.some((a) => !isMeleeTfOf3(a.p.championId, a.cap) && (a.cap.offensive.isOnHitHypercarry || a.cap.offensive.isAutoAttackReliant && a.prof?.latePower === "VERY_HIGH"));
+  const candRoleProf = getChampionRoleProfile(champId);
+  const candIsTank = Boolean(cap2.utility.inflatedResistancesTank);
+  const candIsEngage = hasRealEngageCap(champId, cap2);
+  const candIsPeel = Boolean(isPeelerChampion(champId) || cap2.defensive.hasAllyRescue || cap2.utility.hasEnchanterSteroid || cap2.crowdControl.createsAntiDashZone);
+  const candIsHardDisengage = Boolean(
+    cap2.crowdControl.createsAntiDashZone || cap2.defensive.hasAllyRescue || cap2.crowdControl.hasDisengagePeel && isPeelerChampion(champId) && (candIsTank || cap2.utility.hasEnchanterSteroid || candRoleProf.primaryRole === "SUPPORT")
+  );
+  const candIsSquishyCarry = !isMeleeTfOf3(champId, cap2) && !candIsTank && !isPeelerChampion(champId);
+  const candIsMagic = cap2.damageProfile.primaryStyle === "MAGIC" || cap2.damageProfile.primaryStyle === "MIXED" || cap2.damageProfile.primaryStyle === "TRUE" || Boolean(cap2.offensive.hasTrueDamage);
+  const candIsPhys = cap2.damageProfile.primaryStyle === "PHYSICAL";
+  const candHasHardCC = Boolean(
+    cap2.crowdControl.hasPointAndClickCC || cap2.crowdControl.hasKnockup || cap2.crowdControl.hasHook || cap2.crowdControl.hasPerimeterStun || cap2.crowdControl.hasWallStun || cap2.crowdControl.hasSuppression || cap2.offensive.hasAOEInitiation
+  );
+  const utilityEngageAllyCount = allyCaps.filter((a) => a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid || a.cap.isMelee && a.cap.offensive.hasAOEInitiation).length;
+  if (ally.length >= 2) {
+    if (!hasTank && squishyCarries.length >= 1) {
+      if (candIsTank) score += ally.length >= 4 && !hasEngage ? 16 : 12;
+      else if (candIsSquishyCarry && squishyCarries.length >= 2) score -= ally.length >= 4 ? 17 : 14;
+    }
+    if (!hasEngage && ally.length >= 2) {
+      if (candIsEngage) score += ally.length >= 4 ? 13 : 10;
+      else if (candIsSquishyCarry && !candIsPeel && ally.length >= 3) score -= ally.length >= 4 ? 13 : 10;
+    }
+    if ((hasHypercarry || squishyCarries.length >= 2) && !hasPeel) {
+      if (candIsHardDisengage) score += 14;
+      else if (candIsPeel) score += 10;
+    }
+    if (physCount >= 2 && magicCount === 0 && mixedCarryCount === 0) {
+      const dmgW = ally.length >= 4 ? 17 : 11;
+      if (candIsMagic) score += dmgW;
+      else if (candIsPhys && ally.length >= 3) score -= dmgW;
+    }
+    if (magicCount >= 2 && physCount === 0 && mixedCarryCount === 0) {
+      const dmgW = ally.length >= 4 ? 17 : 11;
+      if (candIsPhys) score += dmgW;
+      else if (candIsMagic && ally.length >= 3) score -= dmgW;
+    }
+    if (!hasRangedDps && role === "ADC") {
+      if (!cap2.isMelee && cap2.attackRange >= 500 && cap2.offensive.isAutoAttackReliant) {
+        score += utilityEngageAllyCount >= 3 ? 16 : 10;
+      } else if (utilityEngageAllyCount >= 3 && !cap2.offensive.isAutoAttackReliant) {
+        score -= 16;
+      }
+    }
+    if (hasTank && (candIsTank || cap2.utility.hasEnchanterSteroid) && !hasRangedDps && ally.length >= 3 && role !== "SUPPORT") {
+      score -= 8;
+    }
+    if (role === "SUPPORT" && !candRoleProf.plausibleRoles.includes("SUPPORT") && cap2.offensive.isAutoAttackReliant && !candIsTank && !cap2.utility.hasEnchanterSteroid) {
+      score -= 16;
+    }
+  }
+  const allyWomboSetups = allyCaps.filter((a) => a.cap.offensive.hasAOEInitiation && (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasSuppression)).length;
+  const allySplitPushers = allyCaps.filter((a) => a.p.roleConfirmed !== false && (a.p.role === "TOP" || a.p.role === "MID") && isGeneralizedSplitPusher(a.p.championId)).length;
+  if (allyWomboSetups >= 2) {
+    if (!candIsTank && (cap2.crowdControl.hasKnockup || cap2.offensive.isChanneledUlt || hasHardCcUlt2(champId)) && (cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasKnockup)) {
+      score += 16;
+    } else if (candIsTank && cap2.offensive.hasAOEInitiation && (cap2.crowdControl.hasKnockup || hasHardCcUlt2(champId))) {
+      score += 12;
+    } else if (!candIsTank && cap2.offensive.hasAOEInitiation && (cap2.utility.hasEnchanterSteroid || cap2.offensive.hasMajorProjectileUlt || cap2.damageProfile.primaryStyle === "MAGIC")) {
+      score += 9;
+    } else if (candIsTank && !cap2.offensive.hasAOEInitiation) {
+      score -= 6;
+    }
+  }
+  if ((role === "TOP" || role === "MID") && isGeneralizedSplitPusher(champId) && allyWomboSetups >= 2) {
+    score -= 13;
+  } else if ((role === "TOP" || role === "MID") && allyWomboSetups < 2 && ally.length >= 3 && hasTank && (hasPeel || allyCaps.filter((a) => ratingToLevel(a.prof?.waveclear) >= 3).length >= 2) && isGeneralizedSplitPusher(champId)) {
+    score += 9;
+  }
+  if (role === "TOP" && hasRangedDps && squishyCarries.length >= 2 && !cap2.isMelee && !candIsTank && cap2.offensive.isAutoAttackReliant && (enemyCaps.some((e) => e.cap.offensive.hasAOEInitiation) || enemyCaps.some((e) => e.cap.utility.inflatedResistancesTank))) {
+    score -= 10;
+  }
+  if (allySplitPushers >= 1 && cap2.offensive.hasAOEInitiation && (cap2.crowdControl.hasKnockup || cap2.crowdControl.hasSuppression) && allyWomboSetups >= 1) {
+    score -= 9;
+  }
+  const allyPokers = allyCaps.filter((a) => !a.cap.isMelee && a.cap.attackRange >= 575 && ratingToLevel(a.prof?.poke) >= 3).length;
+  if (allyPokers >= 2 && cap2.isMelee && cap2.mobility.dashIntensity === "HIGH" && !candIsPeel && !candIsTank) {
+    score -= 10;
+  }
+  const allyConstraintMap = getSideRoleConstraintMap(picksOf(draft, side));
+  const enemyConstraintMap = getSideRoleConstraintMap(picksOf(draft, enemySide));
+  const roleWeightOf = (cmap, p, targetRole) => {
+    if (p.roleConfirmed !== false) return p.role === targetRole ? 1 : 0;
+    const c = cmap.get(norm2(p.championId));
+    if (c?.determinedRole) return c.determinedRole === targetRole ? 1 : 0;
+    const possible = c?.possibleRoles?.length ? c.possibleRoles : getChampionRoleProfile(p.championId).plausibleRoles;
+    return possible.includes(targetRole) ? 1 / Math.max(1, possible.length) : 0;
+  };
+  const bestAtRole = (list, cmap, targetRole, minW = 0.45) => {
+    let best = null;
+    for (const item of list) {
+      const w = roleWeightOf(cmap, item.p, targetRole);
+      if (w >= minW && (!best || w > best.weight)) best = { item, weight: w };
+    }
+    return best;
+  };
+  const allyJgMatch = bestAtRole(allyCaps, allyConstraintMap, "JUNGLE", 0.45);
+  const allyJg = allyJgMatch?.item;
+  const allyJgWeight = allyJgMatch?.weight ?? 0;
+  const allyLaners = allyCaps.filter((a) => roleWeightOf(allyConstraintMap, a.p, "JUNGLE") < 0.5 && (a.p.roleConfirmed !== false || roleWeightOf(allyConstraintMap, a.p, "JUNGLE") === 0 || (allyConstraintMap.get(norm2(a.p.championId))?.possibleRoles.length ?? 0) <= 2));
+  const allyMidMatch = bestAtRole(allyLaners, allyConstraintMap, "MID", 0.45);
+  const allyMid = allyMidMatch?.item;
+  const midHasPrio = Boolean(allyMid && ratingToLevel(allyMid.prof?.lanePriority) >= 3);
+  const lanePrioCount = allyLaners.filter((a) => ratingToLevel(a.prof?.lanePriority) >= 3).length;
+  const laneCCCount = allyLaners.filter(
+    (a) => a.cap.crowdControl.hasPointAndClickCC || a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasHook || a.cap.crowdControl.hasPerimeterStun
+  ).length;
+  if (role === "JUNGLE") {
+    const isEnchanterPassiveJg = cap2.utility.hasEnchanterSteroid && ratingToLevel(prof?.earlyPower) <= 1 && !cap2.offensive.isAutoAttackReliant;
+    const isCarryNoCCJg = !isEnchanterPassiveJg && !candHasHardCC && (ratingToLevel(prof?.earlyPower) >= 3 || ratingToLevel(prof?.scaling) >= 3);
+    const isInvadeJg = !isEnchanterPassiveJg && ratingToLevel(prof?.earlyPower) >= 3 && (ratingToLevel(prof?.roamPressure) >= 3 || cap2.mobility.dashIntensity === "HIGH");
+    if (isEnchanterPassiveJg && allyLaners.length >= 2) {
+      if (lanePrioCount >= 2 && enemyCaps.some((e) => ratingToLevel(e.prof?.latePower) >= 4)) score -= 14;
+      else if (lanePrioCount >= 2) score -= 8;
+    } else if (isCarryNoCCJg && allyLaners.length >= 2) {
+      if (laneCCCount === 0) score -= 14;
+      else if (laneCCCount >= 2 && lanePrioCount >= 1 || laneCCCount >= 1 && lanePrioCount >= 2 && midHasPrio) score += 12;
+    } else if (isInvadeJg && allyLaners.length >= 2) {
+      if (lanePrioCount === 0) score -= 12;
+      else if (lanePrioCount >= 2 && midHasPrio) score += 13;
+      else if (lanePrioCount >= 2) score += 9;
+    } else if (candHasHardCC && allyLaners.length >= 2 && laneCCCount === 0) {
+      score += 9;
+    }
+  } else if (allyJg) {
+    const jgHasCC = Boolean(
+      allyJg.cap.crowdControl.hasPointAndClickCC || allyJg.cap.crowdControl.hasKnockup || allyJg.cap.crowdControl.hasSuppression || allyJg.cap.offensive.hasAOEInitiation
+    );
+    const candPrio = ratingToLevel(prof?.lanePriority);
+    if (!jgHasCC && allyLaners.length >= 1) {
+      if (candHasHardCC && candPrio >= 2) score += 9 * allyJgWeight;
+      else if (!candHasHardCC && laneCCCount === 0) score -= 7 * allyJgWeight;
+    }
+    if (ratingToLevel(allyJg.prof?.earlyPower) >= 3 && candPrio >= 3) {
+      score += (role === "MID" ? 7 : 5) * allyJgWeight;
+    } else if (ratingToLevel(allyJg.prof?.earlyPower) <= 1 && candPrio <= 1 && allyLaners.length >= 2) {
+      score -= 6 * allyJgWeight;
+    }
+  }
+  if ((role === "TOP" || role === "JUNGLE" || role === "MID") && allyCaps.length >= 1) {
+    const upperAllies = allyCaps.filter(
+      (a) => roleWeightOf(allyConstraintMap, a.p, "TOP") >= 0.45 || roleWeightOf(allyConstraintMap, a.p, "JUNGLE") >= 0.45 || roleWeightOf(allyConstraintMap, a.p, "MID") >= 0.45
+    );
+    const candSkirmishStrong = ratingToLevel(prof?.earlyPower) >= 3 || ratingToLevel(prof?.midPower) >= 3;
+    const upperHasSkirmishSetup = upperAllies.some(
+      (a) => (ratingToLevel(a.prof?.earlyPower) >= 3 || ratingToLevel(a.prof?.midPower) >= 3) && (a.cap.crowdControl.hasPointAndClickCC || a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasSuppression || a.cap.crowdControl.hasPerimeterStun || a.cap.offensive.hasAOEInitiation)
+    );
+    const upperHasComplementaryDmg = upperAllies.some(
+      (a) => a.cap.damageProfile.primaryStyle !== cap2.damageProfile.primaryStyle && (a.cap.damageProfile.primaryStyle === "PHYSICAL" || a.cap.damageProfile.primaryStyle === "MAGIC") && (cap2.damageProfile.primaryStyle === "PHYSICAL" || cap2.damageProfile.primaryStyle === "MAGIC" || cap2.damageProfile.primaryStyle === "MIXED")
+    );
+    if (candSkirmishStrong && upperHasSkirmishSetup && upperHasComplementaryDmg && (candHasHardCC || role === "JUNGLE")) {
+      score += 6;
+    }
+  }
+  const hasObjectiveZoneAlly = allyCaps.some((a) => a.cap.utility.createsTerrain || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.utility.inflatedResistancesTank);
+  const hasEpicDpsAlly = allyCaps.some((a) => !a.cap.isMelee && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry) || a.cap.offensive.hasPercentMaxHp);
+  const candIsEpicDps = !cap2.isMelee && (cap2.offensive.isAutoAttackReliant || cap2.offensive.isOnHitHypercarry) || cap2.offensive.hasPercentMaxHp;
+  const candIsPitController = Boolean(cap2.utility.createsTerrain || cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding);
+  if (allyCaps.length >= 2) {
+    if (hasObjectiveZoneAlly && !hasEpicDpsAlly && candIsEpicDps) score += 5;
+    if (hasEpicDpsAlly && !hasObjectiveZoneAlly && candIsPitController) score += 5;
+  }
+  const enemyDivers = enemyCaps.filter(
+    (e) => (e.cap.mobility.dashIntensity === "HIGH" || e.cap.mobility.hasBlinks || e.cap.mobility.hasLinearCharge) && !e.cap.utility.inflatedResistancesTank
+  ).length;
+  const enemyTanks = enemyCaps.filter((e) => e.cap.utility.inflatedResistancesTank).length;
+  const enemyHardEngage = enemyCaps.filter((e) => e.cap.offensive.hasAOEInitiation).length;
+  if (enemyDivers >= 1) {
+    if (candIsHardDisengage) {
+      score += enemyDivers >= 2 ? 14 : 9;
+    } else if (isPeelerChampion(champId)) {
+      score += enemyDivers >= 2 ? 7 : 5;
+    }
+    if (cap2.crowdControl.hasHook && squishyCarries.length >= 1 && !hasPeel && allyPokers >= 2) {
+      score -= 10;
+    }
+  }
+  if (enemyTanks >= 2 && (cap2.offensive.hasPercentMaxHp || cap2.offensive.hasTrueDamage || cap2.offensive.isOnHitHypercarry)) {
+    score += 9;
+  } else if (enemyTanks >= 1 && (cap2.offensive.hasTrueDamage || cap2.damageProfile.primaryStyle === "TRUE")) {
+    score += 5;
+  }
+  if (enemyHardEngage >= 2 && (candIsHardDisengage || isPeelerChampion(champId))) {
+    score += candIsHardDisengage ? 9 : 6;
+  }
+  if (role === "SUPPORT" || role === "ADC") {
+    const partnerRole = role === "SUPPORT" ? "ADC" : "SUPPORT";
+    const allyPartnerMatch = bestAtRole(allyCaps, allyConstraintMap, partnerRole, 0.45);
+    const allyPartner = allyPartnerMatch?.item;
+    const partnerWeight = allyPartnerMatch?.weight ?? 0;
+    const enemyBotAdc = bestAtRole(enemyCaps, enemyConstraintMap, "ADC", 0.45)?.item;
+    const enemyBotSup = bestAtRole(enemyCaps, enemyConstraintMap, "SUPPORT", 0.45)?.item;
+    const oppTrueSustain = Math.max(
+      ratingToLevel(enemyBotAdc?.prof?.laneSustain),
+      ratingToLevel(enemyBotSup?.prof?.laneSustain)
+    );
+    if (allyPartner) {
+      const adcIsHyperAA = role === "ADC" ? Boolean(cap2.offensive.isOnHitHypercarry || !cap2.isMelee && cap2.offensive.isAutoAttackReliant && !cap2.mobility.hasBlinks && ratingToLevel(prof?.poke) <= 3) : Boolean(allyPartner.cap.offensive.isOnHitHypercarry || !allyPartner.cap.isMelee && allyPartner.cap.offensive.isAutoAttackReliant && !allyPartner.cap.mobility.hasBlinks && ratingToLevel(allyPartner.prof?.poke) <= 3);
+      const supEff = getAbilityEffectProfile(role === "SUPPORT" ? champId : allyPartner.p.championId);
+      const supIsAsEnchanter = role === "SUPPORT" ? Boolean(cap2.utility.hasEnchanterSteroid && (supEff?.onHitBuffProvider || supEff?.grantsAttackSpeed)) : Boolean(allyPartner.cap.utility.hasEnchanterSteroid && (supEff?.onHitBuffProvider || supEff?.grantsAttackSpeed));
+      if (adcIsHyperAA && supIsAsEnchanter) {
+        score += 10 * partnerWeight;
+      }
+      const candRangedPoke = !cap2.isMelee && ratingToLevel(prof?.poke) >= 3;
+      const partnerRangedPoke = !allyPartner.cap.isMelee && ratingToLevel(allyPartner.prof?.poke) >= 3;
+      if (candRangedPoke && partnerRangedPoke && oppTrueSustain <= 1) {
+        score += (enemyBotSup || enemyBotAdc ? 7 : 5) * partnerWeight;
+      }
+      const rescuePlusAggressive = cap2.defensive.hasAllyRescue && (allyPartner.cap.utility.hasEnchanterSteroid || allyPartner.cap.offensive.hasAOEInitiation || allyPartner.cap.offensive.isAutoAttackReliant || ratingToLevel(allyPartner.prof?.allIn) >= 3) || allyPartner.cap.defensive.hasAllyRescue && (cap2.utility.hasEnchanterSteroid || cap2.offensive.hasAOEInitiation || cap2.offensive.isAutoAttackReliant || ratingToLevel(prof?.allIn) >= 3);
+      if (rescuePlusAggressive) {
+        score += 7 * partnerWeight;
+      }
+    }
+    if (role === "SUPPORT" && allyPartner && (ratingToLevel(allyPartner.prof?.allIn) >= 3 || ratingToLevel(allyPartner.prof?.earlyPower) >= 3)) {
+      const oppBotFragileNoDisengage = Boolean(
+        enemyBotAdc && !enemyBotAdc.cap.mobility.hasDashes && !enemyBotAdc.cap.mobility.hasBlinks && (!enemyBotSup || !enemyBotSup.cap.utility.inflatedResistancesTank && !enemyBotSup.cap.crowdControl.hasDisengagePeel && !enemyBotSup.cap.crowdControl.createsAntiDashZone)
+      );
+      if (oppBotFragileNoDisengage) {
+        if (cap2.isMelee && (cap2.crowdControl.hasHook || cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasKnockup || cap2.crowdControl.hasPointAndClickCC)) {
+          score += 10 * partnerWeight;
+        } else if (cap2.utility.hasEnchanterSteroid && !cap2.crowdControl.hasHook && !cap2.offensive.hasAOEInitiation && !cap2.defensive.hasAllyRescue) {
+          score -= 5 * partnerWeight;
+        }
+      }
+    }
+  }
+  if (ally.length >= 2) {
+    const avgEarly = allyCaps.reduce((s, a) => s + ratingToLevel(a.prof?.earlyPower), 0) / allyCaps.length;
+    const avgLate = allyCaps.reduce((s, a) => s + ratingToLevel(a.prof?.latePower), 0) / allyCaps.length;
+    const waveCount = allyCaps.filter((a) => ratingToLevel(a.prof?.waveclear) >= 3).length;
+    const candEarly = ratingToLevel(prof?.earlyPower);
+    const candLate = ratingToLevel(prof?.latePower);
+    const candWave = ratingToLevel(prof?.waveclear);
+    if (avgLate >= 3 && waveCount === 0) {
+      if (candWave >= 3) score += 8;
+      else if (candEarly <= 1 && candWave <= 1) score -= 7;
+    }
+    if (avgEarly >= 3 && !hasEngage && candIsEngage) {
+      score += 6;
+    }
+    if (avgEarly >= 3.2 && candEarly <= 1 && candLate >= 4) {
+      score -= 6;
+    }
+  }
+  if (ally.length >= 2) {
+    const hk = `${teamKey(ally)}|${teamKey(enemy)}`;
+    let cachedHolistic = holisticBeforeCache.get(hk);
+    if (!cachedHolistic) {
+      const toEvalP = (arr) => arr.map((x) => ({
+        championId: x.p.championId,
+        role: x.p.role,
+        roleConfirmed: x.p.roleConfirmed,
+        tags: [],
+        cap: x.cap,
+        prof: x.prof,
+        damageType: x.cap.damageProfile?.primaryStyle ?? "PHYSICAL"
+      }));
+      const evAlly = toEvalP(allyCaps);
+      const evEnemy = toEvalP(enemyCaps);
+      cachedHolistic = {
+        before: buildHolisticProfile(evAlly, evEnemy),
+        evAlly,
+        evEnemy
+      };
+      boundedSet(holisticBeforeCache, hk, cachedHolistic);
+    }
+    const needFulfill = computePickNeedFulfillmentScore(cachedHolistic.evAlly, cachedHolistic.evEnemy, champId, role, {
+      before: cachedHolistic.before,
+      cap: cap2,
+      prof
+    });
+    score += needFulfill.quickAdjustment;
+  }
+  if (getActiveEvidenceContextInfo().patchVerified) {
+    const candPrio = evaluateChampionDraftPriority(champId, role);
+    if (candPrio.patchVerified && candPrio.tierScore !== null && candPrio.reliabilityTier === "STATISTICALLY_RELIABLE") {
+      const statQuick = Math.max(-2.5, Math.min(2.8, (candPrio.tierScore - 50) * 0.1));
+      score += statQuick;
+    }
+  }
+  const clamped = Math.max(10, Math.min(95, Math.round(score)));
+  boundedSet(contextFitCache, k, clamped);
+  return clamped;
+}
+function quickGain(draft, side, champId, role, needs) {
+  const enemySide = side === "BLUE" ? "RED" : "BLUE";
+  const ally = extractSideParticipants(draft, side);
+  const enemy = extractSideParticipants(draft, enemySide);
+  const k = `${side}|${norm2(champId)}@${role}|${teamKey(ally)}|${teamKey(enemy)}|${needs.join("+")}`;
+  const hit = quickCache.get(k);
+  if (hit !== void 0) return hit;
+  const { lane } = expectedLaneVsBoard(draft, side, champId, role);
+  const st = staticScore(champId, role, []) ?? 0;
+  const nf = needFit(champId, needs);
+  const cf = contextualFitScore(draft, side, champId, role, needs);
+  const q = 0.35 * lane + 0.22 * st + 0.2 * nf + 0.23 * cf;
+  boundedSet(quickCache, k, q);
+  return q;
+}
+function shortlistFor(ctx, draft, side, role, needs, taken, sizes = { statics: 8, counters: 5, perNeed: 3, perContext: 3 }) {
+  const out = /* @__PURE__ */ new Set();
+  const ok = (id) => ctx.rosterIds.has(norm2(id)) && !taken.has(norm2(id));
+  const addPool = (ids, max) => {
+    let c = 0;
+    for (const id of ids) {
+      if (!ok(id)) continue;
+      out.add(id);
+      if (++c >= max) break;
+    }
+  };
+  addPool(staticRank(ctx, role).map((e) => e.id), sizes.statics);
+  const opp = confirmedOpponentAt(draft, side, role);
+  const { allyPartner, oppPartner } = confirmedBotPartners(draft, side, role);
+  if (opp) {
+    addPool(counterRank(role, opp, allyPartner, oppPartner).map((e) => e.id), sizes.counters);
+  } else {
+    const unconf = unconfirmedEnemyCandidatesAt(draft, side, role).sort((a, b) => b.weight - a.weight);
+    if (unconf[0]) {
+      addPool(counterRank(role, unconf[0].championId, allyPartner, oppPartner).map((e) => e.id), 3);
+    }
+  }
+  for (const need of needs) {
+    addPool(needPool(ctx, role, need), sizes.perNeed);
+  }
+  const enemySide = side === "BLUE" ? "RED" : "BLUE";
+  const ally = extractSideParticipants(draft, side);
+  const enemy = extractSideParticipants(draft, enemySide);
+  const st = teamStrategicCached(ally, enemy, side, ctx.roster);
+  for (const defNeed of st.classifiedNeeds.filter((n) => n.urgency === "DEFERRABLE").slice(0, 2)) {
+    addPool(needPool(ctx, role, defNeed.id), 2);
+  }
+  const allyCaps = ally.map((a) => ({ id: a.championId, r: a.role, roleConfirmed: a.roleConfirmed !== false, cap: getChampionCapabilities(a.championId), prof: getChampionLaneProfile(a.championId) }));
+  const enemyCaps = enemy.map((e) => ({ id: e.championId, cap: getChampionCapabilities(e.championId) }));
+  const hasTank = allyCaps.some((a) => a.cap.utility.inflatedResistancesTank);
+  const hasEngage = allyCaps.some((a) => a.cap.offensive.hasAOEInitiation || a.cap.crowdControl.hasHook || a.cap.crowdControl.hasKnockup);
+  const hasHyperOrMultipleSquishies = allyCaps.some((a) => !a.cap.isMelee && a.cap.offensive.isOnHitHypercarry) || allyCaps.filter((a) => !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank && !isPeelerChampion(a.id)).length >= 2;
+  const hasPeel = allyCaps.some((a) => isPeelerChampion(a.id) || a.cap.defensive.hasAllyRescue || a.cap.crowdControl.createsAntiDashZone);
+  const enemyDashCount = enemyCaps.filter((e) => e.cap.mobility.dashIntensity === "HIGH" || e.cap.mobility.hasBlinks).length;
+  const enemyTankCount = enemyCaps.filter((e) => e.cap.utility.inflatedResistancesTank).length;
+  const womboSetupsCount = allyCaps.filter((a) => a.cap.offensive.hasAOEInitiation && (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasSuppression)).length;
+  const hasRangedDps = allyCaps.some((a) => !a.cap.isMelee && a.cap.attackRange >= 500 && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry));
+  if (enemy.length && (role === "SUPPORT" || role === "JUNGLE" || role === "TOP")) {
+    const evAlly = evaluateParticipants(ally);
+    const evEnemy = evaluateParticipants(enemy);
+    const hypers = evAlly.filter((p) => !p.cap.isMelee && p.cap.offensive?.isOnHitHypercarry);
+    const covOf = (squad) => hypers.length ? Math.min(...hypers.map((h) => assessCarryProtection(h, squad, evEnemy).coverage ?? 1)) : 1;
+    const baseCov = covOf(evAlly);
+    if (baseCov < 1) {
+      const fixers = [];
+      for (const e of staticRank(ctx, role)) {
+        if (!ok(e.id)) continue;
+        const tier = getRoleViabilityAssessment(e.id, role, []).tier;
+        if (tier === "NON_VIABLE" || tier === "OFF_META_PLAYABLE" || tier === "STRUCTURALLY_COSTLY") continue;
+        const gain = covOf([...evAlly, ...evaluateParticipants([{ championId: e.id, role }])]) - baseCov;
+        if (gain > 0) fixers.push({ id: e.id, gain, s: e.s });
+      }
+      fixers.sort((a, b) => b.gain - a.gain || b.s - a.s || a.id.localeCompare(b.id));
+      addPool(fixers.map((f) => f.id), 6);
+    }
+  }
+  if ((hasHyperOrMultipleSquishies || enemyDashCount >= 2) && !hasPeel && (role === "SUPPORT" || role === "JUNGLE" || role === "TOP")) {
+    addPool(contextPool(ctx, role, "PEEL"), 6);
+  }
+  if ((!hasTank || !hasEngage) && (role === "TOP" || role === "JUNGLE" || role === "SUPPORT")) {
+    addPool(contextPool(ctx, role, "TANK_ENGAGE"), 5);
+  }
+  if (womboSetupsCount >= 2 && (role === "MID" || role === "ADC" || role === "SUPPORT" || role === "JUNGLE")) {
+    addPool(contextPool(ctx, role, "WOMBO_FOLLOWUP"), 5);
+  }
+  if (!hasRangedDps && role === "ADC") {
+    addPool(contextPool(ctx, role, "HYPERCARRY_DPS"), 5);
+  }
+  if (role === "JUNGLE" || allyCaps.some((a) => a.roleConfirmed && a.r === "JUNGLE")) {
+    addPool(contextPool(ctx, role, "CC_PRIO"), 3);
+  }
+  if (st.tempo.dominantWindow === "LATE") {
+    addPool(contextPool(ctx, role, "WAVECLEAR"), 3);
+  } else if (st.tempo.dominantWindow === "EARLY") {
+    addPool(contextPool(ctx, role, "EARLY_CLOSE"), 3);
+  }
+  if (enemyDashCount >= 1) {
+    addPool(contextPool(ctx, role, "ANTI_DASH"), 5);
+  }
+  if (enemyTankCount >= 2 || enemyTankCount >= 1 && (role === "TOP" || role === "ADC") && hasRangedDps) {
+    addPool(contextPool(ctx, role, "SHRED"), 4);
+  }
+  if ((role === "TOP" || role === "MID") && womboSetupsCount < 2 && hasTank && (hasPeel || allyCaps.filter((a) => ratingToLevel(a.prof?.waveclear) >= 3).length >= 2)) {
+    addPool(contextPool(ctx, role, "SPLIT_PUSH"), 5);
+  }
+  return [...out];
+}
+function optionTable(ctx, draft, side, compact = false) {
+  const k = `${draftKey(draft)}|${side}|${compact ? "c" : "f"}`;
+  const hit = ctx.tableCache.get(k);
+  if (hit) return hit;
+  const needs = urgentNeedsOf(draft, side, ctx.roster);
+  const taken = takenSet(draft);
+  const sizes = compact ? { statics: 5, counters: 3, perNeed: 2, perContext: 2 } : { statics: 8, counters: 5, perNeed: 3, perContext: 3 };
+  const entries = [];
+  for (const role of openRolesOf(draft, side)) {
+    for (const id of shortlistFor(ctx, draft, side, role, needs, taken, sizes)) {
+      entries.push({ id, role, q: quickGain(draft, side, id, role, needs) });
+    }
+  }
+  entries.sort((a, b) => b.q - a.q || a.id.localeCompare(b.id));
+  if (ctx.tableCache.size > 2e4) ctx.tableCache.clear();
+  ctx.tableCache.set(k, entries);
+  return entries;
+}
+var ROLE_POTENTIAL_WEIGHTS = [0.68, 0.2, 0.08, 0.04];
+function simulatePotentials(ctx, draft, exclude) {
+  const nt = nextTurn(draft);
+  const idx = nt?.index ?? DRAFT_ORDER.length;
+  if (idx >= DRAFT_ORDER.length) return { BLUE: null, RED: null };
+  const normEx = exclude ? new Set([...exclude].map(norm2)) : null;
+  const useCompact = !exclude && nt?.type === "PICK";
+  const evalSide = (side) => {
+    const roles = openRolesOf(draft, side);
+    if (!roles.length) return null;
+    const table = optionTable(ctx, draft, side, useCompact);
+    let wSum = 0;
+    let wTot = 0;
+    for (const role of roles) {
+      const top = [];
+      const seen = /* @__PURE__ */ new Set();
+      for (const e of table) {
+        if (e.role !== role) continue;
+        const nid = norm2(e.id);
+        if (seen.has(nid) || normEx && normEx.has(nid)) continue;
+        seen.add(nid);
+        top.push(e.q);
+        if (top.length >= ROLE_POTENTIAL_WEIGHTS.length) break;
+      }
+      if (!top.length) {
+        wSum += 40;
+        wTot += 1;
+        continue;
+      }
+      let rp = 0;
+      let rw = 0;
+      for (let i = 0; i < top.length; i++) {
+        rp += ROLE_POTENTIAL_WEIGHTS[i] * top[i];
+        rw += ROLE_POTENTIAL_WEIGHTS[i];
+      }
+      const roleW = confirmedOpponentAt(draft, side, role) ? 2 : 1;
+      wSum += roleW * (rp / rw);
+      wTot += roleW;
+    }
+    return wTot > 0 ? wSum / wTot : null;
+  };
+  return { BLUE: evalSide("BLUE"), RED: evalSide("RED") };
+}
+var COMP_CLAIM_KIND = {
+  INTERCEPTACION_DE_DESPLAZAMIENTO: "ANTI_DASH",
+  CADENA_DE_CONTROL: "WOMBO"
+};
+var claimsCache = /* @__PURE__ */ new Map();
+function compositionClaims(draft) {
+  const blue = extractSideParticipants(draft, "BLUE");
+  const red = extractSideParticipants(draft, "RED");
+  const k = `${teamKey(blue)}|${teamKey(red)}`;
+  const hit = claimsCache.get(k);
+  if (hit) return hit;
+  const out = /* @__PURE__ */ new Set();
+  if (blue.length && red.length) {
+    const r = evaluateCompositionValue2({ allyTeam: blue, enemyTeam: red });
+    for (const t of r.trace) {
+      if (!t.accepted || !t.netShift) continue;
+      const mech = [...t.sourceMechanics || [], ...t.targetMechanics || []];
+      const kind = /ANTI_DASH|DISPLACEMENT_RESETS_DASH|DISPLACEMENT_RESETS_DIVER/.test(t.mechanicalEventId) || mech.includes("createsAntiDashZone") ? "ANTI_DASH" : /WOMBO/.test(t.mechanicalEventId) ? "WOMBO" : null;
+      if (!kind) continue;
+      for (const a of t.sourceChampions) for (const b of t.targetChampions) {
+        const [x, y] = [norm2(a), norm2(b)].sort();
+        out.add(`${kind}|${x}|${y}`);
+      }
+    }
+  }
+  if (claimsCache.size > 2e3) claimsCache.clear();
+  claimsCache.set(k, out);
+  return out;
+}
+var MECH_CAP = 3;
+var MECH_DIMINISH = [1, 0.5, 0.25];
+var mechCache = /* @__PURE__ */ new Map();
+var CC_CONTESTABLE_KINDS = /* @__PURE__ */ new Set([
+  "HABILITACION_AEREA",
+  "DESPLAZAMIENTO_A_BORDE",
+  "ESTAMPA_EN_TERRENO",
+  "ZONA_Y_PERIMETRO",
+  "CADENA_DE_CONTROL"
+]);
+function detectBoardCounterTools(i, opposingIds) {
+  const tools = [];
+  if (CC_CONTESTABLE_KINDS.has(i.kind)) {
+    for (const opp of opposingIds) {
+      const cap2 = getChampionCapabilities(opp);
+      const models = getAbilityModels(opp);
+      if (models.some((m) => m.ccGuard?.mode === "SPELL_SHIELD") || cap2.defensive.hasSpellShield) {
+        tools.push(`${opp} (escudo de hechizos)`);
+      } else if (cap2.defensive.hasAllyRescue || cap2.defensive.hasCCImmunity || models.some((m) => m.ccGuard?.mode === "CLEANSE" || m.ccGuard?.mode === "IMMUNE")) {
+        tools.push(`${opp} (inmunidad/limpieza)`);
+      }
+      if (tools.length >= 2) break;
+    }
+  } else if (i.kind === "INTERCEPTACION_DE_DESPLAZAMIENTO" || i.kind === "CASTIGO_DE_CRUCE") {
+    const capB = getChampionCapabilities(i.championB);
+    const modelsB = getAbilityModels(i.championB);
+    if (capB.mobility.hasBlinks) {
+      tools.push(`${i.championB} (blink)`);
+    } else if (modelsB.some((m) => m.ccGuard?.mode === "UNSTOPPABLE") || capB.defensive.hasCCImmunity) {
+      tools.push(`${i.championB} (imparable)`);
+    }
+  } else if (i.kind === "PARADA_DE_CONTROL") {
+    let hardCcAbilities = 0;
+    for (const opp of opposingIds) {
+      for (const m of getAbilityModels(opp)) {
+        if (m.key !== "P" && m.hardCc.length > 0) hardCcAbilities++;
+      }
+    }
+    if (hardCcAbilities >= 2) {
+      tools.push("m\xFAltiples controles duros en tablero");
+    }
+  }
+  return tools;
+}
+function mechanicalPoints(i, rolesConfirmed, ctx) {
+  if (i.tier >= 4) return { points: 0, why: "hip\xF3tesis o incompatible: no aporta ventaja", unverified: true };
+  if (i.sources.length === 0 && i.layer !== "MECANICA_CONFIRMADA") {
+    return { points: 0, why: "sin evidencia verificable en fuentes: excluida", unverified: true };
+  }
+  const pBase = i.tier === 1 ? 0.9 : i.tier === 2 ? 0.5 : 0.2;
+  const pDiff = i.difficulty === 3 ? 1.6 : i.difficulty === 2 ? 1.15 : 1;
+  const p = pBase / pDiff;
+  const hasPending = i.sources.some((f) => f.validation === "NO_VERIFICADO" && f.source !== "ENRIQUECIMIENTO_MANUAL");
+  const hasManualUnverified = i.sources.some((f) => f.validation === "NO_VERIFICADO" && f.source === "ENRIQUECIMIENTO_MANUAL");
+  const hasLowConf = i.sources.some((f) => f.confidence === "BAJA");
+  const unverified = hasPending || hasManualUnverified;
+  const evidF = hasPending ? 0.55 : hasManualUnverified ? 0.8 : hasLowConf ? 0.75 : 1;
+  const execText = `${i.preconditions.join(" ")} ${i.executability?.success ?? ""} ${i.executability?.avoidability ?? ""}`;
+  const execIncomplete = /sin datos|no está en los datos|falta confirmar/i.test(execText) || i.limitations.some((l) => /no demuestra|sin datos/i.test(l));
+  const condF = execIncomplete ? 0.75 : 1;
+  const roleF = rolesConfirmed ? 1 : 0.5;
+  const unknownEnemyF = ctx && rolesConfirmed && i.relation === "ENEMY" && ctx.enemyUnconfirmedRolesCount >= 2 ? 0.85 : 1;
+  const baseCounter = 1 - 0.08 * Math.min(3, i.responses.length);
+  const boardTools = ctx?.boardCounterTools ?? [];
+  const boardCounterF = boardTools.length ? Math.max(0.65, 1 - 0.15 * Math.min(2, boardTools.length)) : 1;
+  const counter = baseCounter * boardCounterF;
+  const usesUlt = /\(R\)/.test(i.abilityA) || /\(R\)/.test(i.abilityB);
+  let phaseF = 1;
+  let phaseNote = "";
+  if (ctx) {
+    if (usesUlt) {
+      if (ctx.allyCount + ctx.enemyCount < 4) {
+        phaseF = 0.9;
+        phaseNote = ", ventana (R) en draft temprano \xD70.9";
+      } else if (ctx.beneficiaryTempo === "EARLY") {
+        phaseF = 0.9;
+        phaseNote = ", ventana tard\xEDa (R) en comp. EARLY \xD70.9";
+      }
+    } else if (i.relation === "ENEMY" && rolesConfirmed && ctx.sameConfirmedLane === false) {
+      phaseF = 0.85;
+      phaseNote = ", carriles distintos (post-l\xEDnea) \xD70.85";
+    }
+  }
+  const openAltF = ctx && ctx.enemyOpenRolesCount >= 3 ? 0.85 : 1;
+  const redundancyF = ctx?.alternativeRedundancyFactor ?? 1;
+  const altF = openAltF * redundancyF;
+  let relF = 1;
+  let relNote = "";
+  if (ctx) {
+    if (i.relation === "ALLY") {
+      if (ctx.allyCount < 2) {
+        relF = 0;
+        relNote = ", menos de 2 aliados";
+      } else if ((ctx.beneficiaryContradictions?.length ?? 0) > 0) {
+        relF = 0.85;
+        relNote = ", contradicci\xF3n estrat\xE9gica \xD70.85";
+      } else if (ctx.beneficiaryTempo === "UNRESOLVED" && ctx.allyCount <= 2) {
+        relF = 0.9;
+        relNote = ", comp. a\xFAn incompleta \xD70.9";
+      }
+    } else if ((i.kind === "INTERCEPTACION_DE_DESPLAZAMIENTO" || i.kind === "CASTIGO_DE_CRUCE") && ctx.enemyBacklineAccess === "LOW" && (ctx.enemyDashChampionsCount ?? 0) <= 1) {
+      relF = 0.7;
+      relNote = ", baja dependencia rival de dive/dash \xD70.7";
+    }
+  }
+  let pts = 2 * (i.importance / 3) * p * evidF * condF * roleF * unknownEnemyF * counter * phaseF * altF * relF;
+  if (i.tier === 3) pts = Math.min(pts, 0.3);
+  const mods = [
+    `nivel ${i.tier}`,
+    `P(condiciones)\u2248${Math.round(p * 100)}%`,
+    `importancia ${i.importance}/3`,
+    `contrajuego \u2212${Math.round((1 - baseCounter) * 100)}%`
+  ];
+  if (hasPending) mods.push("pendiente verificaci\xF3n \xD70.55");
+  else if (hasManualUnverified) mods.push("anotaci\xF3n manual \xD70.8");
+  else if (hasLowConf) mods.push("evidencia baja \xD70.75");
+  if (execIncomplete) mods.push("condici\xF3n incompleta \xD70.75");
+  if (!rolesConfirmed) mods.push("roles sin confirmar \xD70.5");
+  else if (unknownEnemyF < 1) mods.push("roles rivales ambiguos \xD70.85");
+  if (boardTools.length) mods.push(`contrajuego en tablero [${boardTools.join(", ")}] \xD7${boardCounterF.toFixed(2)}`);
+  if (phaseNote) mods.push(phaseNote.slice(2));
+  if (openAltF < 1) mods.push("rival con \u22653 picks abiertos \xD70.85");
+  if (redundancyF < 1) mods.push(`alternativa ya presente en tablero \xD7${redundancyF}`);
+  if (relNote) mods.push(relNote.slice(2));
+  return { points: +pts.toFixed(3), why: mods.join(", "), unverified };
+}
+function redundancyKey(i) {
+  if (i.relation === "ALLY") {
+    if (i.kind === "HABILITACION_AEREA") return `ALLY:${norm2(i.championA)}:HABILITACION_AEREA`;
+    if (i.kind === "DESPLAZAMIENTO_A_BORDE") return `ALLY:${norm2(i.championB)}:DESPLAZAMIENTO_A_BORDE`;
+    return `ALLY:${i.kind}:${[norm2(i.championA), norm2(i.championB)].sort().join("~")}`;
+  }
+  return `ENEMY:${norm2(i.championB)}:${i.kind}`;
+}
+function mechanicalAssessment(draft, perspective) {
+  const other = perspective === "BLUE" ? "RED" : "BLUE";
+  const blueSlots = filledPicks(draft, "BLUE");
+  const redSlots = filledPicks(draft, "RED");
+  const keySide = (slots) => slots.map((p) => `${norm2(p.championId)}@${p.role}${p.isAssigned === false ? "?" : ""}`).sort().join(",");
+  const key2 = `${perspective}|${keySide(blueSlots)}|${keySide(redSlots)}`;
+  const hit = mechCache.get(key2);
+  if (hit) return hit;
+  const confirmed = /* @__PURE__ */ new Map();
+  const roleOf = /* @__PURE__ */ new Map();
+  for (const p of [...blueSlots, ...redSlots]) {
+    confirmed.set(norm2(p.championId), p.isAssigned !== false);
+    if (p.role) roleOf.set(norm2(p.championId), p.role);
+  }
+  const claims = compositionClaims(draft);
+  const alreadyAll = [];
+  const scoreSide = (beneficiarySide, opposingSide) => {
+    const mine = beneficiarySide === "BLUE" ? blueSlots : redSlots;
+    const theirs = opposingSide === "BLUE" ? blueSlots : redSlots;
+    if (mine.length === 0) return [];
+    const mineIds = mine.map((p) => p.championId);
+    const theirIds = theirs.map((p) => p.championId);
+    const mineSet = new Set(mineIds.map(norm2));
+    const allyParticipants = extractSideParticipants(draft, beneficiarySide);
+    const enemyParticipants = extractSideParticipants(draft, opposingSide);
+    const allyState = teamStrategicCached(allyParticipants, enemyParticipants, beneficiarySide);
+    const enemyState = teamStrategicCached(enemyParticipants, allyParticipants, opposingSide);
+    const enemyUnconfirmedRolesCount = theirs.filter((p) => p.isAssigned === false).length;
+    const enemyOpenRolesCount = Math.max(0, 5 - theirs.length);
+    const enemyDashChampionsCount = theirIds.filter((id) => getChampionCapabilities(id).mobility.hasDashes).length;
+    const scan = scanBoardInteractions(mineIds, theirIds, { max: 200 });
+    const candidates = scan.relevant.filter((i) => i.relation === "ALLY" || mineSet.has(norm2(i.championA)));
+    const dedup = /* @__PURE__ */ new Map();
+    for (const i of candidates) if (!dedup.has(i.id)) dedup.set(i.id, i);
+    const alreadyCounted = [];
+    const preScored = [...dedup.values()].filter((i) => {
+      const kind = COMP_CLAIM_KIND[i.kind];
+      if (!kind) return true;
+      const [x, y] = [norm2(i.championA), norm2(i.championB)].sort();
+      if (claims.has(`${kind}|${x}|${y}`)) {
+        alreadyCounted.push({ id: i.id, reason: `Composition Value ya contabiliza este hecho (${kind}) para ${i.championA}/${i.championB}: no se suma de nuevo.` });
+        return false;
+      }
+      return true;
+    }).map((i) => {
+      const rc = (confirmed.get(norm2(i.championA)) ?? false) && (confirmed.get(norm2(i.championB)) ?? false);
+      const roleA = roleOf.get(norm2(i.championA));
+      const roleB = roleOf.get(norm2(i.championB));
+      const sameConfirmedLane = rc && roleA && roleB ? roleA === roleB : void 0;
+      const boardCounterTools = detectBoardCounterTools(i, theirIds);
+      const baseCtx = {
+        allyCount: mine.length,
+        enemyCount: theirs.length,
+        enemyOpenRolesCount,
+        enemyUnconfirmedRolesCount,
+        beneficiaryTempo: allyState.tempo.dominantWindow,
+        beneficiaryContradictions: allyState.identity.contradictions,
+        enemyBacklineAccess: enemyState.accessAndControl.backlineAccessRating,
+        enemyDashChampionsCount,
+        sameConfirmedLane,
+        boardCounterTools
+      };
+      const base = mechanicalPoints(i, rc, baseCtx);
+      return { i, rc, baseCtx, basePts: base.points };
+    }).filter((x) => x.basePts > 0).sort((a, b) => b.basePts - a.basePts || a.i.id.localeCompare(b.i.id));
+    const seenRedundancy = /* @__PURE__ */ new Set();
+    const outItems = [];
+    for (const entry of preScored) {
+      const rKey = redundancyKey(entry.i);
+      const redundant = seenRedundancy.has(rKey);
+      seenRedundancy.add(rKey);
+      const finalCtx = {
+        ...entry.baseCtx,
+        alternativeRedundancyFactor: redundant ? 0.55 : 1
+      };
+      const { points, why, unverified } = mechanicalPoints(entry.i, entry.rc, finalCtx);
+      if (points > 0) {
+        outItems.push({
+          id: entry.i.id,
+          headline: entry.i.headline,
+          tier: entry.i.tier,
+          points,
+          champions: [entry.i.championA, entry.i.championB],
+          why,
+          unverified
+        });
+      }
+    }
+    alreadyAll.push(...alreadyCounted);
+    return outItems.sort((a, b) => b.points - a.points || a.id.localeCompare(b.id)).slice(0, 3);
+  };
+  const usRaw = scoreSide(perspective, other);
+  const themRaw = scoreSide(other, perspective);
+  const us = usRaw.map((x) => ({ ...x, benefits: "US" }));
+  const them = themRaw.map((x) => ({ ...x, benefits: "THEM" }));
+  const sum = (arr) => arr.reduce((t, x, k) => t + x.points * MECH_DIMINISH[k], 0);
+  const net = Math.max(-MECH_CAP, Math.min(MECH_CAP, sum(us) - sum(them)));
+  const out = { net: +net.toFixed(3), items: [...us, ...them], alreadyInComposition: alreadyAll };
+  boundedSet(mechCache, key2, out);
+  return out;
+}
+function stateValue(ctx, draft, perspective) {
+  const key2 = `${draftKey(draft)}|${perspective}`;
+  const hit = ctx.valueCache.get(key2);
+  if (hit !== void 0) {
+    ctx.stats.cacheHits++;
+    return hit;
+  }
+  ctx.stats.evaluations++;
+  const other = perspective === "BLUE" ? "RED" : "BLUE";
+  const real = realizedValue(draft, perspective);
+  const pots = simulatePotentials(ctx, draft);
+  const potP = pots[perspective];
+  const potO = pots[other];
+  const f = (Math.max(0, 5 - filledPicks(draft, perspective).length) + Math.max(0, 5 - filledPicks(draft, other).length)) / 10;
+  const term = potP !== null && potO !== null ? POTENTIAL_WEIGHT * f * (potP - potO) : 0;
+  const mech = mechanicalAssessment(draft, perspective).net;
+  const v = Math.max(0, Math.min(100, real.overall + term + mech));
+  if (ctx.valueCache.size > 4e4) ctx.valueCache.clear();
+  ctx.valueCache.set(key2, v);
+  return v;
+}
+function focusLaneThreat(ctx, draft, side, champId, focusRoles) {
+  const rival = side === "BLUE" ? "RED" : "BLUE";
+  const rivalOpen = openRolesOf(draft, rival);
+  const targetRoles = focusRoles.filter((r) => rivalOpen.includes(r));
+  const tableS = optionTable(ctx, draft, side, true);
+  const mine = filledPicks(draft, side).filter((p) => p.championId);
+  let best = { threat: 0, viable: false, role: void 0, vs: void 0 };
+  for (const r of targetRoles) {
+    const tier = getRoleViabilityAssessment(champId, r, []).tier;
+    if (tier === "NON_VIABLE" || tier === "OFF_META_PLAYABLE" || tier === "STRUCTURALLY_COSTLY") continue;
+    const occupant = mine.find((p) => p.role === r && p.isAssigned !== false);
+    const refs = occupant?.championId ? [occupant.championId] : tableS.filter((e) => e.role === r).slice(0, 3).map((e) => e.id);
+    if (!refs.length) {
+      if (!best.viable) best = { threat: 0, viable: true, role: r, vs: void 0 };
+      continue;
+    }
+    const edges = refs.map((ref) => laneValueCached(champId, r, ref) - 50);
+    const meanEdge = edges.reduce((a, b) => a + b, 0) / edges.length;
+    const myBestAnswer = Math.max(...refs.map((ref) => laneValueCached(ref, r, champId)));
+    const discount = 1 - Math.min(0.6, Math.max(0, (myBestAnswer - 50) / 25));
+    const roleWeight = getChampionRoleProfile(champId).primaryRole === r ? 1 : 0.5;
+    const quality = Math.max(0, quickGain(draft, rival, champId, r, urgentNeedsOf(draft, rival, ctx.roster)) - 50) * 0.15;
+    const threat = (Math.max(0, meanEdge) * discount + quality) * roleWeight;
+    if (!best.viable || threat > best.threat) {
+      const worstRef = refs.reduce((a, b) => laneValueCached(champId, r, a) >= laneValueCached(champId, r, b) ? a : b);
+      best = { threat, viable: true, role: r, vs: worstRef };
+    }
+  }
+  return best;
+}
+function evaluateCompetitiveBanContext(ctx, draft, side, champId, focusRoles) {
+  const rival = side === "BLUE" ? "RED" : "BLUE";
+  const rolesR = openRolesOf(draft, rival);
+  const tableR = optionTable(ctx, draft, rival);
+  const basePot = simulatePotentials(ctx, draft);
+  const afterPot = simulatePotentials(ctx, draft, /* @__PURE__ */ new Set([champId]));
+  const denial = basePot[rival] !== null && afterPot[rival] !== null ? basePot[rival] - afterPot[rival] : 0;
+  const selfLoss = basePot[side] !== null && afterPot[side] !== null ? basePot[side] - afterPot[side] : 0;
+  const sw = { swing: denial - selfLoss, denial, selfLoss };
+  let bestRole;
+  let replacement;
+  let drop = 0;
+  let bestQuickGap = 0;
+  for (const r of rolesR) {
+    const tier = getRoleViabilityAssessment(champId, r, []).tier;
+    if (tier === "NON_VIABLE" || tier === "OFF_META_PLAYABLE" || tier === "STRUCTURALLY_COSTLY") continue;
+    const inRole = tableR.filter((e) => e.role === r);
+    const topAlt = inRole.find((e) => norm2(e.id) !== norm2(champId));
+    const altQ = topAlt?.q ?? 50;
+    const candQ = quickGain(draft, rival, champId, r, urgentNeedsOf(draft, rival, ctx.roster));
+    const gap = Math.max(0, candQ - altQ);
+    if (gap > bestQuickGap) {
+      bestQuickGap = gap;
+      bestRole = r;
+      replacement = topAlt?.id;
+      drop = Math.round(gap * 10) / 10;
+    }
+  }
+  const cap2 = getChampionCapabilities(champId);
+  const prof = getChampionLaneProfile(champId);
+  const allyFilled = filledPicks(draft, side).filter((p) => p.championId);
+  const rivalFilled = filledPicks(draft, rival).filter((p) => p.championId);
+  let enemyComboBoost = 0;
+  let allyBreakBoost = 0;
+  let focusBoost = 0;
+  const reasons = [];
+  if (rivalFilled.length > 0 && bestRole) {
+    const rivalCaps = rivalFilled.map((p) => ({ id: p.championId, role: p.role, cap: getChampionCapabilities(p.championId), prof: getChampionLaneProfile(p.championId) }));
+    const enemyHasHyperAA = rivalCaps.some((e) => e.cap.offensive.isOnHitHypercarry || !e.cap.isMelee && e.cap.offensive.isAutoAttackReliant);
+    const enemyHasSteroid = rivalCaps.some((e) => e.cap.utility.hasEnchanterSteroid);
+    const enemyHasKnockup = rivalCaps.some((e) => e.cap.crowdControl.hasKnockup && e.cap.offensive.hasAOEInitiation);
+    const enemyHasHookOrEngage = rivalCaps.some((e) => e.cap.crowdControl.hasHook || e.cap.offensive.hasAOEInitiation);
+    const candEff = getAbilityEffectProfile(champId);
+    if (bestRole === "SUPPORT" && enemyHasHyperAA && cap2.utility.hasEnchanterSteroid) {
+      enemyComboBoost += candEff?.onHitBuffProvider || candEff?.grantsAttackSpeed ? 1.8 : 1.1;
+      reasons.push(`completa combo de hipercarry + esteroide con sus picks actuales`);
+    } else if (bestRole === "ADC" && enemyHasSteroid && (cap2.offensive.isOnHitHypercarry || cap2.offensive.isAutoAttackReliant)) {
+      enemyComboBoost += 1.5;
+      reasons.push(`capitaliza el soporte/esteroide ya mostrado por el rival`);
+    } else if (enemyHasKnockup && (cap2.crowdControl.hasKnockup || cap2.offensive.hasAOEInitiation || cap2.offensive.isChanneledUlt)) {
+      enemyComboBoost += 1.3;
+      reasons.push(`cierra cadena de iniciaci\xF3n en \xE1rea con la composici\xF3n rival`);
+    } else if (bestRole === "ADC" && enemyHasHookOrEngage && (ratingToLevel(prof?.allIn) >= 3 || ratingToLevel(prof?.earlyPower) >= 3)) {
+      enemyComboBoost += 1.1;
+      reasons.push(`castiga bot 2v2 junto a su iniciaci\xF3n`);
+    }
+  }
+  if (allyFilled.length > 0) {
+    const allyCaps = allyFilled.map((p) => ({ id: p.championId, role: p.role, assigned: p.isAssigned !== false, cap: getChampionCapabilities(p.championId), prof: getChampionLaneProfile(p.championId) }));
+    const ourDashes = allyCaps.filter((a) => a.cap.mobility.dashIntensity === "HIGH" || a.cap.mobility.hasBlinks).length;
+    const ourTanks = allyCaps.filter((a) => a.cap.utility.inflatedResistancesTank).length;
+    const ourHyperOrSquishies = allyCaps.filter((a) => !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank).length;
+    const ourWombo = allyCaps.filter((a) => a.cap.offensive.hasAOEInitiation).length;
+    if (ourDashes >= 1 && (cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding || cap2.crowdControl.hasPointAndClickCC)) {
+      allyBreakBoost += ourDashes >= 2 ? 1.8 : 1;
+      reasons.push(`frena la movilidad de nuestra alineaci\xF3n (${ourDashes} amenaza(s) de dash)`);
+    }
+    if (ourTanks >= 1 && (cap2.offensive.hasTrueDamage || cap2.offensive.hasPercentMaxHp)) {
+      allyBreakBoost += ourTanks >= 2 ? 1.6 : 0.9;
+      reasons.push(`tritura nuestra primera l\xEDnea (${ourTanks} tanque(s))`);
+    }
+    if (ourWombo >= 2 && (cap2.crowdControl.hasDisengagePeel || cap2.defensive.hasAllyRescue || cap2.crowdControl.createsAntiDashZone)) {
+      allyBreakBoost += 1.5;
+      reasons.push(`corta nuestra iniciaci\xF3n agrupada / wombo`);
+    }
+    if (ourHyperOrSquishies >= 2 && cap2.isMelee && (cap2.mobility.dashIntensity === "HIGH" || cap2.mobility.hasBlinks)) {
+      allyBreakBoost += 1.1;
+      reasons.push(`amenaza flanqueo directo a nuestra retaguardia`);
+    }
+    for (const a of allyCaps) {
+      if (!a.assigned || !a.role || !rolesR.includes(a.role)) continue;
+      const laneEdge = laneValueCached(champId, a.role, a.id);
+      if (laneEdge >= 56) {
+        const boost = Math.min(2.2, (laneEdge - 54) * 0.3);
+        const focused = focusRoles?.includes(a.role) ? 1.35 : 1;
+        allyBreakBoost += boost * focused;
+        reasons.push(`contrarresta directo en ${a.role} a ${championName(a.id, ctx.roster)} (${Math.round(laneEdge)}/100)`);
+      }
+    }
+  }
+  if (focusRoles && focusRoles.length > 0) {
+    const f = focusLaneThreat(ctx, draft, side, champId, focusRoles);
+    if (f.viable) {
+      focusBoost += Math.min(4, 0.75 + f.threat * 0.4);
+      if (f.threat >= 1.5 && f.vs) {
+        reasons.unshift(`castiga en ${f.role} a ${championName(f.vs, ctx.roster)} (${Math.round(50 + f.threat)}/100 de ventaja de l\xEDnea)`);
+      } else if (!reasons.length) {
+        reasons.push(`limita opciones rivales directas en el rol bajo foco (${f.role})`);
+      }
+    } else {
+      focusBoost -= 1.5;
+    }
+  }
+  if (drop >= 2.5 && bestRole) {
+    reasons.unshift(`brecha de ${drop.toFixed(1)} pts en ${bestRole}${replacement ? ` frente a ${championName(replacement, ctx.roster)}` : ""}`);
+  }
+  const score = Math.round((sw.swing + enemyComboBoost + allyBreakBoost + focusBoost) * 100) / 100;
+  const concrete = reasons.length > 0 || sw.denial >= 0.4 || drop >= 2.5;
+  return {
+    score,
+    denial: sw.denial,
+    selfLoss: sw.selfLoss,
+    role: bestRole,
+    replacement,
+    drop,
+    reasons: [...new Set(reasons)].slice(0, 3),
+    concrete
+  };
+}
+function projectRivalArchetypes(draft, allySide, roster) {
+  const rival = allySide === "BLUE" ? "RED" : "BLUE";
+  const filled = filledPicks(draft, rival).filter((p) => p.championId);
+  if (!filled.length) return [];
+  const allySlots = filledPicks(draft, allySide).filter((p) => p.championId);
+  const constraintMap = getSideRoleConstraintMap(filled);
+  const openR = openRolesOf(draft, rival);
+  const lines = [];
+  let engageCount = 0;
+  let knockupCount = 0;
+  let pokeCount = 0;
+  let diveCount = 0;
+  let peelCount = 0;
+  let hyperCount = 0;
+  let tankCount = 0;
+  let pickTools = 0;
+  for (const s of filled) {
+    const cid = s.championId;
+    const cap2 = getChampionCapabilities(cid);
+    const lp = getChampionLaneProfile(cid);
+    const c = constraintMap.get(norm2(cid));
+    const roleTag = s.isAssigned !== false && s.role ? s.role : c?.determinedRole ? `${c.determinedRole} deducido` : `${(c?.possibleRoles || getChampionRoleProfile(cid).plausibleRoles).slice(0, 3).join("/")}?`;
+    if (s.isAssigned === false) {
+      lines.push(`${championName(cid, roster)} (${roleTag}): mantiene ambig\xFCedad sobre ${openR.length} rol(es) abierto(s).`);
+    }
+    if (cap2.offensive.hasAOEInitiation) engageCount++;
+    if (cap2.crowdControl.hasKnockup) knockupCount++;
+    if (!cap2.isMelee && (cap2.attackRange >= 575 || ratingToLevel(lp?.poke) >= 4)) pokeCount++;
+    if (cap2.mobility.dashIntensity === "HIGH" || cap2.mobility.hasBlinks) diveCount++;
+    if (cap2.utility.hasEnchanterSteroid || cap2.crowdControl.hasDisengagePeel || cap2.defensive.hasAllyRescue) peelCount++;
+    if (!cap2.isMelee && (cap2.offensive.isOnHitHypercarry || cap2.offensive.isAutoAttackReliant)) hyperCount++;
+    if (cap2.utility.inflatedResistancesTank) tankCount++;
+    if (cap2.crowdControl.hasHook || cap2.crowdControl.hasPointAndClickCC || cap2.offensive.hasMajorProjectileUlt) pickTools++;
+  }
+  const archetypes = [];
+  if (engageCount >= 2 || knockupCount >= 2) archetypes.push("Wombo Combo / Iniciaci\xF3n en \xE1rea");
+  if (diveCount >= 2 || engageCount >= 1 && diveCount >= 1) archetypes.push("Dive / Flanqueo sobre retaguardia");
+  if (pokeCount >= 2) archetypes.push("Poke / Asedio de rango largo");
+  if (hyperCount >= 1 && peelCount >= 1 || hyperCount >= 2) archetypes.push("Protect the Carry / Escalado sostenido");
+  if (pickTools >= 2) archetypes.push("Pick / Aislamiento en rotaciones");
+  if (tankCount >= 2) archetypes.push("Doble frontline Front-to-Back");
+  if (!archetypes.length && filled.length >= 1) {
+    const c0 = getChampionCapabilities(filled[0].championId);
+    const openNeedNote = c0.offensive.isOnHitHypercarry || c0.offensive.isAutoAttackReliant ? "Base de carry sostenido: puede escalar con enchanter/peel o tanque de frontline." : c0.utility.hasEnchanterSteroid ? "Pieza de habilitaci\xF3n/peel: busca carry de autoataques o bruiser m\xF3vil a\xFAn por elegir." : c0.offensive.hasAOEInitiation ? "Iniciaci\xF3n en \xE1rea ya visible: puede ampliar a wombo o colapso r\xE1pido en los roles abiertos." : "Plan rival abierto seg\xFAn sus roles sin revelar.";
+    lines.push(openNeedNote);
+  }
+  if (archetypes.length) {
+    lines.unshift(`Tendencia rival proyectada: ${archetypes.slice(0, 2).join(" + ")}${openR.length ? ` (a\xFAn puede reforzar con ${openR.join(", ")})` : ""}.`);
+  }
+  if (allySlots.length > 0 && diveCount >= 1 && allySlots.some((a) => !getChampionCapabilities(a.championId).isMelee && !getChampionCapabilities(a.championId).utility.inflatedResistancesTank)) {
+    lines.push(`Riesgo activo: el rival ya muestra presi\xF3n de dive (${diveCount} fuente(s)); priorizar cobertura y visi\xF3n de flanco.`);
+  }
+  return [...new Set(lines)].slice(0, 4);
+}
+function detectAllyVulnerabilities(draft, allySide, roster) {
+  const rival = allySide === "BLUE" ? "RED" : "BLUE";
+  const allyFilled = filledPicks(draft, allySide).filter((p) => p.championId);
+  const rivalOpen = openRolesOf(draft, rival);
+  if (!allyFilled.length || !rivalOpen.length) return [];
+  const taken = takenSet(draft);
+  const out = [];
+  for (const s of allyFilled) {
+    if (s.isAssigned === false || !s.role || s.role === "JUNGLE") continue;
+    if (!rivalOpen.includes(s.role)) continue;
+    const exp = earlyRevealExposure(draft, allySide, s.championId, s.role);
+    if (exp.worstCounterId && exp.worstCounterScore && exp.worstCounterScore >= 54.5) {
+      out.push(`${championName(s.championId, roster)} (${s.role}) expuesto a counter abierto (${championName(exp.worstCounterId, roster)}, ${exp.worstCounterScore.toFixed(1)}/100).`);
+      continue;
+    }
+    const counters = counterRank(s.role, s.championId).filter((c) => !taken.has(norm2(c.id)));
+    if (counters[0] && counters[0].lane >= 55) {
+      out.push(`${championName(s.championId, roster)} (${s.role}) expuesto ante ${championName(counters[0].id, roster)} disponible.`);
+    }
+  }
+  return out.slice(0, 3);
+}
+function computeCandidateMetrics(ctx, draft, child, action, realized) {
+  const enemySide = action.side === "BLUE" ? "RED" : "BLUE";
+  const allyEv = evaluateParticipants(extractSideParticipants(child, action.side));
+  const enemyEv = evaluateParticipants(extractSideParticipants(child, enemySide));
+  const holistic = buildHolisticProfile(allyEv, enemyEv);
+  const teamStructuralBalance = Math.round(
+    (holistic.dimensions.damageMix + holistic.dimensions.frontlineDurability + holistic.dimensions.carryProtection + holistic.dimensions.winConditionClarity + holistic.dimensions.vulnerabilitySafety) / 5
+  );
+  if (action.kind === "BAN") {
+    const primRole = getChampionRoleProfile(action.championId).primaryRole;
+    const indiv = Math.round(staticScore(action.championId, primRole, []) ?? 50);
+    return {
+      blindPickSafety: 50,
+      individualValue: indiv,
+      contextualValue: Math.round(realized.overall),
+      compositionQuality: Math.round(realized.comp),
+      teamStructuralBalance,
+      confirmedMatchupAdvantage: null
+    };
+  }
+  const role = action.role || getChampionRoleProfile(action.championId).primaryRole;
+  const cap2 = getChampionCapabilities(action.championId);
+  const blindPickSafety = Math.round(calculateDeterministicBlindPickLaneValue(action.championId, role, cap2).score);
+  const individualValue = Math.round(staticScore(action.championId, role, []) ?? 50);
+  const needs = urgentNeedsOf(draft, action.side, ctx.roster);
+  const contextualValue = Math.round(contextualFitScore(draft, action.side, action.championId, role, needs));
+  const oppId = confirmedOpponentAt(draft, action.side, role);
+  let confirmedMatchupAdvantage = null;
+  if (oppId) {
+    const { allyPartner, oppPartner } = confirmedBotPartners(draft, action.side, role);
+    confirmedMatchupAdvantage = Math.round(
+      calculateLaneValue({
+        ally: { championId: action.championId, role },
+        opponent: { championId: oppId, role },
+        allySupport: allyPartner ? { championId: allyPartner, role: role === "ADC" ? "SUPPORT" : "ADC" } : void 0,
+        opponentSupport: oppPartner ? { championId: oppPartner, role: role === "ADC" ? "SUPPORT" : "ADC" } : void 0
+      }).laneValue
+    );
+  }
+  return {
+    blindPickSafety,
+    individualValue,
+    contextualValue,
+    compositionQuality: Math.round(realized.comp),
+    teamStructuralBalance,
+    confirmedMatchupAdvantage
+  };
+}
+
+// src/engines/decision/candidates.ts
+function banSwing(ctx, draft, owner, id, base) {
+  const rival = owner === "BLUE" ? "RED" : "BLUE";
+  const b = base || simulatePotentials(ctx, draft);
+  const a = simulatePotentials(ctx, draft, /* @__PURE__ */ new Set([id]));
+  const denial = b[rival] !== null && a[rival] !== null ? b[rival] - a[rival] : 0;
+  const selfLoss = b[owner] !== null && a[owner] !== null ? b[owner] - a[owner] : 0;
+  return { swing: denial - selfLoss, denial, selfLoss };
+}
+function generateCandidates(ctx, draft, side, type, limit, opts = {}) {
+  const taken = takenSet(draft);
+  const rival = side === "BLUE" ? "RED" : "BLUE";
+  const tp = opts.teamPrep;
+  if (type === "BAN") {
+    const tableR = optionTable(ctx, draft, rival);
+    const tableS = optionTable(ctx, draft, side);
+    const base = simulatePotentials(ctx, draft);
+    const ids = /* @__PURE__ */ new Set();
+    [...tableR, ...tableS].forEach((e) => {
+      if (!taken.has(norm2(e.id))) ids.add(e.id);
+    });
+    const rolesR = openRolesOf(draft, rival);
+    if (tp && side === tp.ownSide && tp.hasRivalData) {
+      for (const r of rolesR) {
+        for (const sig of tp.rivalTopCandidatesByRole[r].slice(0, 4)) {
+          if (!taken.has(norm2(sig.championId))) ids.add(sig.championId);
+        }
+      }
+    }
+    if (opts.competitiveMode) {
+      const rivalNeeds3 = urgentNeedsOf(draft, rival, ctx.roster);
+      const contextualRanked = [];
+      const focusTargetRoles = opts.onlyRoles?.length ? opts.onlyRoles : void 0;
+      for (const champ of ctx.roster) {
+        if (taken.has(norm2(champ.id)) || ids.has(champ.id)) continue;
+        let bestQ = 0;
+        const scanRoles = focusTargetRoles && focusTargetRoles.some((r) => rolesR.includes(r)) ? rolesR.filter((r) => focusTargetRoles.includes(r) || getRoleViabilityAssessment(champ.id, r, champ.tags).tier !== "NON_VIABLE") : rolesR;
+        for (const r of scanRoles) {
+          const tier = getRoleViabilityAssessment(champ.id, r, champ.tags).tier;
+          if (tier === "NON_VIABLE" || tier === "OFF_META_PLAYABLE" || tier === "STRUCTURALLY_COSTLY") continue;
+          const q = quickGain(draft, rival, champ.id, r, rivalNeeds3);
+          if (q > bestQ) bestQ = q;
+        }
+        if (bestQ >= 56) contextualRanked.push({ id: champ.id, score: bestQ });
+      }
+      contextualRanked.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+      contextualRanked.slice(0, 14).forEach((x) => ids.add(x.id));
+    } else {
+      proTopPriority(14).forEach((id) => {
+        if (!taken.has(norm2(id))) ids.add(id);
+      });
+    }
+    const focusRoles = opts.onlyRoles?.length ? opts.onlyRoles : void 0;
+    const focusActive = Boolean(focusRoles && focusRoles.some((r) => rolesR.includes(r)));
+    if (focusActive && focusRoles) {
+      const scored = [];
+      for (const champ of ctx.roster) {
+        if (taken.has(norm2(champ.id))) continue;
+        const f = focusLaneThreat(ctx, draft, side, champ.id, focusRoles);
+        if (f.viable) scored.push({ id: champ.id, t: f.threat });
+      }
+      scored.sort((a, b) => b.t - a.t || orderingPriority(b.id) - orderingPriority(a.id) || a.id.localeCompare(b.id));
+      const keep = new Set(scored.slice(0, 40).map((x) => x.id));
+      for (const id of [...ids]) if (!keep.has(id)) ids.delete(id);
+      scored.slice(0, 16).forEach((x) => ids.add(x.id));
+    }
+    (opts.restrictChampions || []).forEach((id) => {
+      if (!taken.has(norm2(id))) ids.add(id);
+    });
+    const restrict2 = opts.restrictChampions?.map(norm2);
+    const rivalNeeds2 = urgentNeedsOf(draft, rival, ctx.roster);
+    const evCtx2 = getActiveEvidenceContextInfo();
+    const rivalBanBoost = (id) => {
+      let boost = 0;
+      if (tp && side === tp.ownSide && tp.hasRivalData) {
+        for (const r of rolesR) {
+          const sig = tp.rivalScoutingByRole[r]?.[norm2(id)];
+          if (sig && sig.banThreatDelta > boost) boost = sig.banThreatDelta;
+        }
+      }
+      if (evCtx2.patchVerified) {
+        const ep = evaluateChampionDraftPriority(id);
+        if (ep.patchVerified && ep.tierScore !== null && ep.reliabilityTier === "STATISTICALLY_RELIABLE") {
+          const prof = getChampionRoleProfile(id);
+          const fitsRivalOpen = prof.plausibleRoles.some((r) => rolesR.includes(r));
+          if (opts.competitiveMode) {
+            if (fitsRivalOpen && (ep.presence >= 0.15 || (ep.shrunkWinRate ?? 0.5) >= 0.515)) {
+              boost += Math.min(0.45, Math.max(0, (ep.tierScore - 50) * 0.014));
+            }
+          } else {
+            boost += Math.min(0.55, Math.max(-0.2, (ep.tierScore - 50) * 0.018));
+          }
+        }
+      }
+      void rivalNeeds2;
+      return boost;
+    };
+    let list = [...ids].map((id) => {
+      let preScore = opts.competitiveMode ? evaluateCompetitiveBanContext(ctx, draft, side, id, opts.onlyRoles).score + rivalBanBoost(id) : banSwing(ctx, draft, side, id, base).swing + rivalBanBoost(id);
+      if (!opts.competitiveMode && focusActive && focusRoles) {
+        const f = focusLaneThreat(ctx, draft, side, id, focusRoles);
+        preScore += f.viable ? Math.min(4, 0.75 + f.threat * 0.4) : -1.5;
+      }
+      return {
+        action: { kind: "BAN", side, championId: id },
+        pre: preScore
+      };
+    });
+    if (restrict2) list = list.filter((c) => restrict2.includes(norm2(c.action.championId)));
+    list.sort((a, b) => b.pre - a.pre || orderingPriority(b.action.championId) - orderingPriority(a.action.championId) || a.action.championId.localeCompare(b.action.championId));
+    return list.slice(0, limit);
+  }
+  const needs = urgentNeedsOf(draft, side, ctx.roster);
+  const allOpen = openRolesOf(draft, side);
+  const directRoles = opts.onlyRoles?.length ? allOpen.filter((r) => opts.onlyRoles.includes(r)) : allOpen;
+  const swapTargets = [];
+  if (opts.onlyRoles?.length && allOpen.length > 0) {
+    const filled = filledPicks(draft, side);
+    for (const focusRole of opts.onlyRoles) {
+      if (allOpen.includes(focusRole)) continue;
+      const occupant = filled.find((p) => p.role === focusRole && p.championId);
+      if (!occupant?.championId) continue;
+      const occProf = getChampionRoleProfile(occupant.championId);
+      const validDest = allOpen.find((openR) => {
+        if (!occProf.plausibleRoles.includes(openR)) return false;
+        const tier = getRoleViabilityAssessment(occupant.championId, openR, []).tier;
+        return tier !== "NON_VIABLE" && tier !== "STRUCTURALLY_COSTLY";
+      });
+      if (validDest) {
+        swapTargets.push({ targetRole: focusRole, displacedRole: validDest, displacedChampId: occupant.championId });
+      }
+    }
+  }
+  const roles = [...directRoles];
+  for (const sw of swapTargets) {
+    if (!roles.includes(sw.targetRole)) roles.push(sw.targetRole);
+  }
+  if (!roles.length) roles.push(...allOpen);
+  if (!roles.length) return [];
+  const rivalOpenRoles = openRolesOf(draft, rival);
+  const rivalNeeds = urgentNeedsOf(draft, rival, ctx.roster);
+  const nt = nextTurn(draft);
+  const startIdx = nt ? nt.index : Math.min(draft.turnIndex, DRAFT_ORDER.length - 1);
+  const tail = startIdx >= 0 ? DRAFT_ORDER.slice(startIdx + 1) : [];
+  const nextOurPickIdx = tail.findIndex((t) => t.side === side && t.type === "PICK");
+  const sliceBeforeNextPick = nextOurPickIdx >= 0 ? tail.slice(0, nextOurPickIdx) : tail;
+  const oppPicksBeforeNext = sliceBeforeNextPick.filter((t) => t.side === rival && t.type === "PICK").length;
+  const oppBansBeforeNext = sliceBeforeNextPick.filter((t) => t.side === rival && t.type === "BAN").length;
+  const swapByTargetRole = new Map(swapTargets.map((s) => [s.targetRole, s.displacedRole]));
+  const restrict = opts.restrictChampions?.map(norm2);
+  const rosterIdx = new Set(ctx.roster.map((c) => norm2(c.id)));
+  const evCtx = getActiveEvidenceContextInfo();
+  const useUrgency = evCtx.patchVerified || oppPicksBeforeNext > 0;
+  const all = [];
+  for (const role of roles) {
+    const displacedRole = swapByTargetRole.get(role);
+    const ids = restrict ? ctx.roster.map((c) => c.id).filter((id) => restrict.includes(norm2(id)) && !taken.has(norm2(id))) : shortlistFor(ctx, draft, side, role, needs, taken);
+    const idSet = new Set(ids.map(norm2));
+    if (!restrict && tp && side === tp.ownSide && tp.hasOwnData) {
+      const useMastery = Boolean(tp.masteryAware || opts.competitiveMode);
+      for (const prof of tp.ownTopChampionsByRole[role].slice(0, 4)) {
+        if (prof.experienceBand === "NO_DATA" || prof.prepDelta + (useMastery ? prof.masteryDelta ?? 0 : 0) <= 0) continue;
+        if (!rosterIdx.has(norm2(prof.championId)) || taken.has(norm2(prof.championId))) continue;
+        if (!idSet.has(norm2(prof.championId))) {
+          ids.push(prof.championId);
+          idSet.add(norm2(prof.championId));
+        }
+      }
+      if (allOpen.length >= 2) {
+        for (const prof of tp.ownTopChampionsByRole[role].slice(0, 8)) {
+          if (!rosterIdx.has(norm2(prof.championId)) || taken.has(norm2(prof.championId))) continue;
+          if (idSet.has(norm2(prof.championId))) continue;
+          const cov = evaluateTeamFlexCoverage(draft, side, prof.championId, role, tp, opts.competitiveMode);
+          if (cov && cov.coveredCount >= 2 && cov.bonus > 0) {
+            ids.push(prof.championId);
+            idSet.add(norm2(prof.championId));
+          }
+        }
+      }
+    }
+    if (!restrict && tp && side !== tp.ownSide && tp.hasRivalData) {
+      for (const sig of tp.rivalTopCandidatesByRole[role].slice(0, 4)) {
+        if (sig.weightDelta <= 0) continue;
+        if (!rosterIdx.has(norm2(sig.championId)) || taken.has(norm2(sig.championId))) continue;
+        if (!idSet.has(norm2(sig.championId))) {
+          ids.push(sig.championId);
+          idSet.add(norm2(sig.championId));
+        }
+      }
+    }
+    for (const id of ids) {
+      if (getRoleViabilityAssessment(id, role, []).tier === "NON_VIABLE" && !restrict) continue;
+      const flex = contextualFlexValuation(draft, side, id, role).bonus;
+      const useMastery = Boolean(tp?.masteryAware || opts.competitiveMode);
+      const teamFlexBonus = tp && side === tp.ownSide ? (evaluateTeamFlexCoverage(draft, side, id, role, tp, opts.competitiveMode)?.bonus ?? 0) * 0.6 : 0;
+      const prepNudge = tp && side === tp.ownSide ? ((tp.ownRoleProfiles[role]?.[norm2(id)]?.prepDelta ?? 0) + (useMastery ? tp.ownRoleProfiles[role]?.[norm2(id)]?.masteryDelta ?? 0 : 0)) * 0.65 + teamFlexBonus : tp && side !== tp.ownSide ? (tp.rivalScoutingByRole[role]?.[norm2(id)]?.weightDelta ?? 0) * 0.55 : 0;
+      const urgencyNudge = useUrgency ? (() => {
+        const urgency = evaluatePickBanUrgency(id, role, {
+          oppPicksBeforeNext,
+          oppBansBeforeNext,
+          substituteDrop: 2,
+          rivalOpenRoles,
+          rivalNeeds
+        });
+        return Math.max(-0.2, Math.min(0.7, urgency.urgencyBonus * 0.45));
+      })() : 0;
+      all.push({
+        action: { kind: "PICK", side, championId: id, role, ...displacedRole ? { displacedRole } : {} },
+        pre: quickGain(draft, side, id, role, needs) + flex + prepNudge + urgencyNudge
+      });
+    }
+  }
+  all.sort((a, b) => b.pre - a.pre || a.action.championId.localeCompare(b.action.championId) || String(a.action.role).localeCompare(String(b.action.role)));
+  if (restrict) return all;
+  const perRole = Math.ceil(limit / roles.length) + 2;
+  const counts = /* @__PURE__ */ new Map();
+  const out = [];
+  for (const c of all) {
+    const n = counts.get(c.action.role) || 0;
+    if (n >= perRole) continue;
+    counts.set(c.action.role, n + 1);
+    out.push(c);
+    if (out.length >= limit) break;
+  }
+  const canScreenFullPool = Boolean(opts.screenExtra && opts.screenExtra > 0 && (opts.competitiveMode || roles.length <= 3));
+  if (canScreenFullPool) {
+    const inSet = new Set(out.map((c) => `${norm2(c.action.championId)}@${c.action.role}`));
+    const preFiltered = [];
+    for (const role of roles) {
+      const displacedRole = swapByTargetRole.get(role);
+      const roleScreen = [];
+      for (const champ of ctx.roster) {
+        if (taken.has(norm2(champ.id)) || inSet.has(`${norm2(champ.id)}@${role}`)) continue;
+        const st = roleStanding(champ.id, role);
+        if (st !== "ESTABLECIDO" && st !== "FLEX_VIABLE") continue;
+        const q = quickGain(draft, side, champ.id, role, needs) + contextualFlexValuation(draft, side, champ.id, role).bonus;
+        roleScreen.push({
+          action: { kind: "PICK", side, championId: champ.id, role, ...displacedRole ? { displacedRole } : {} },
+          pre: q
+        });
+      }
+      roleScreen.sort((a, b) => b.pre - a.pre || a.action.championId.localeCompare(b.action.championId));
+      preFiltered.push(...roleScreen.slice(0, opts.competitiveMode ? 10 : roleScreen.length));
+    }
+    const screened = [];
+    for (const cand of preFiltered) {
+      const child = applyAction(draft, cand.action);
+      if (!child) continue;
+      const rv = realizedValue(child, side);
+      const exactOverall = 0.4 * rv.lane + 0.6 * rv.comp;
+      screened.push({ action: cand.action, pre: exactOverall + (cand.pre - 50) * 0.2 });
+    }
+    screened.sort((a, b) => b.pre - a.pre || a.action.championId.localeCompare(b.action.championId) || String(a.action.role).localeCompare(String(b.action.role)));
+    out.push(...screened.slice(0, opts.screenExtra));
+  }
+  return out;
+}
+
+// src/utils/codexDataParts/codex1.ts
+var CODEX_PART_1 = {
+  "Aatrox": {
+    "championId": "Aatrox",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 650,
+      "baseArmor": 38,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Health"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Deathbringer Stance",
+        "description": "Periodically, Aatrox's next basic attack deals bonus magic damage and heals him, based on the target's max health."
+      },
+      "q": {
+        "name": "The Darkin Blade",
+        "description": "Aatrox slams his greatsword down, dealing physical damage. He can swing three times, each with a different area of effect."
+      },
+      "w": {
+        "name": "Infernal Chains",
+        "description": "Aatrox smashes the ground, dealing damage to the first enemy hit. Champions and large monsters have to leave the impact area quickly or they will be dragged to the center and take the damage again."
+      },
+      "e": {
+        "name": "Umbral Dash",
+        "description": "Passively, Aatrox heals when damaging enemy champions. On activation, he dashes in a direction."
+      },
+      "r": {
+        "name": "World Ender",
+        "description": "Aatrox unleashes his demonic form, fearing nearby enemy minions and gaining attack damage, increased healing, and Move Speed. If he gets a takedown, this effect is extended."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Use Umbral Dash while casting The Darkin Blade to increase your chances of hitting the enemy.",
+      "Crowd Control abilities like Infernal Chains or your allies' immobilizing effects will help you set up The Darkin Blade.",
+      "Contrapartida enemiga: Aatrox's attacks are very telegraphed, so use the time to dodge the hit zones."
+    ]
+  },
+  "Ahri": {
+    "championId": "Ahri",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 590,
+      "baseArmor": 21,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Essence Theft",
+        "description": "After killing 9 minions or monsters, Ahri heals.After taking down an enemy champion, Ahri heals for a greater amount."
+      },
+      "q": {
+        "name": "Orb of Deception",
+        "description": "Ahri sends out and pulls back her orb, dealing magic damage on the way out and true damage on the way back."
+      },
+      "w": {
+        "name": "Fox-Fire",
+        "description": "Ahri gains a brief burst of Move Speed and releases three fox-fires, that lock onto and attack nearby enemies."
+      },
+      "e": {
+        "name": "Charm",
+        "description": "Ahri blows a kiss that damages and charms an enemy it encounters, instantly stopping movement abilities and causing them to walk harmlessly towards her."
+      },
+      "r": {
+        "name": "Spirit Rush",
+        "description": "Ahri dashes forward and fires essence bolts, damaging nearby enemies. Spirit Rush can be cast up to three times before going on cooldown, and gains additional recasts when taking down enemy champions."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Use Charm to set up your combos, it will make landing Orb of Deception and Fox-Fire dramatically easier.",
+      "Initiate team fights using Charm, and chase down stragglers with Spirit Rush.",
+      "Contrapartida enemiga: Ahri's survivability is dramatically reduced when her Ultimate, Spirit Rush, is down."
+    ]
+  },
+  "Akali": {
+    "championId": "Akali",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 23,
+      "baseMr": 37,
+      "attackRange": 125,
+      "resourceType": "Energy"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Assassin's Mark",
+        "description": "Dealing spell damage to a champion creates a ring of energy around them. Exiting that ring empowers Akali's next Attack with bonus range and damage."
+      },
+      "q": {
+        "name": "Five Point Strike",
+        "description": "Akali throws out five kunai, dealing damage based on her bonus Attack Damage and Ability Power and slowing."
+      },
+      "w": {
+        "name": "Twilight Shroud",
+        "description": "Akali drops a cover of smoke and briefly gains Move Speed. While inside the shroud, Akali becomes invisible and unable to be selected by enemy spells and attacks. Attacking or using abilities will briefly reveal her."
+      },
+      "e": {
+        "name": "Shuriken Flip",
+        "description": "Flip backward and fire a shuriken forward, dealing magic damage. The first enemy or smoke cloud hit is marked. Re-cast to dash to the marked target, dealing additional damage."
+      },
+      "r": {
+        "name": "Perfect Execution",
+        "description": "Akali leaps in a direction, damaging enemies she strikes. Re-cast: Akali dashes in a direction, executing all enemies she strikes."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Akali excels at killing fragile champions. Let your team initiate and then strike at the people in the back.",
+      "Twilight Shroud offers safety in even the most dangerous situations. Use that time to save up energy for a quick strike later.",
+      "Contrapartida enemiga: Akali can still be hit by area effect spells while obscured inside Twilight Shroud. Doing so will briefly reveal her position."
+    ]
+  },
+  "Akshan": {
+    "championId": "Akshan",
+    "laneRole": "MID",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 26,
+      "baseMr": 33,
+      "attackRange": 500,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Dirty Fighting",
+        "description": "Every three hits from Akshan's Attacks and Abilities deals bonus damage and grants him a Shield if the target was a champion.When Akshan Attacks, he fires an additional Attack for reduced damage. If he cancels the additional Attack, he instead gains Move Speed."
+      },
+      "q": {
+        "name": "Avengerang",
+        "description": "Akshan throws a boomerang that deals damage going out and coming back, extending its range each time it hits an enemy."
+      },
+      "w": {
+        "name": "Going Rogue",
+        "description": "Akshan passively marks enemy champions as Scoundrels when they kill his ally champions. If Akshan kills a Scoundrel, he resurrects the allies they killed, gains bonus gold, and clears all marks.When activated, Akshan enters camouflage and gains Move Speed and Mana Regen while moving towards Scoundrels. Akshan loses the camouflage quickly while he is not in brush or near terrain."
+      },
+      "e": {
+        "name": "Heroic Swing",
+        "description": "Akshan fires a grappling hook into terrain then swings around it, repeatedly firing at the nearest enemy while swinging. He can jump off early or gets knocked off when colliding with champions or terrain."
+      },
+      "r": {
+        "name": "Comeuppance",
+        "description": "Akshan locks onto an enemy champion and starts storing bullets. When released, he fires all stored bullets, dealing damage based on missing health to the first champion, minion, or structure hit."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Raising an eyebrow in the face of danger, Akshan fights evil with dashing charisma, righteous vengeance, and a conspicuous lack of shirts. He is highly skilled in the art of stealth combat, able to evade the eyes of his enemies and reappear when they least expect him. With a keen sense of justice and a legendary death-reversing weapon, he rights the wrongs of Runeterra's many scoundrels while living by his own moral code: \u201CDon't be an ass.\u201D"
+    ]
+  },
+  "Alistar": {
+    "championId": "Alistar",
+    "laneRole": "SUPPORT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 685,
+      "baseArmor": 40,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Triumphant Roar",
+        "description": "Alistar charges his roar by stunning or displacing enemy champions or when nearby enemies die. When fully charged he heals himself all nearby allied champions."
+      },
+      "q": {
+        "name": "Pulverize",
+        "description": "Alistar smashes the ground, dealing damage to nearby enemies and tossing them into the air."
+      },
+      "w": {
+        "name": "Headbutt",
+        "description": "Alistar rams a target with his head, dealing damage and knocking the target back."
+      },
+      "e": {
+        "name": "Trample",
+        "description": "Alistar tramples nearby enemy units, ignoring unit collision and gaining stacks if he damages an enemy champion. At full stacks Alistar's next basic attack against an enemy champion deals additional magic damage and stuns them."
+      },
+      "r": {
+        "name": "Unbreakable Will",
+        "description": "Alistar lets out a wild roar, removing all crowd control effects on himself, and reducing incoming physical and magical damage for the duration."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Using Pulverize can allow you to establish better positioning for Headbutt.",
+      "Move Speed is very important on Alistar. Consider which boots to buy carefully.",
+      "Contrapartida enemiga: Alistar is very disruptive but very tough - try to target more fragile damage dealers."
+    ]
+  },
+  "Ambessa": {
+    "championId": "Ambessa",
+    "laneRole": "MID",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Energy"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Drakehound's Step",
+        "description": "Entering an attack or movement command while casting an ability will cause Ambessa to dash a short distance once the ability is cast, granting her next attack bonus range, damage, and attack speed, and refunding energy."
+      },
+      "q": {
+        "name": "Cunning Sweep / Sundering Slam",
+        "description": "Ambessa sweeps her twin drakehounds in a semicircle in front of her, dealing bonus damage to enemies hit by the blades. Striking an enemy will transform the next cast of this ability for a short period of time, causing her to slam her twin drakehounds down in a line in front of her, dealing bonus damage to the first enemy hit."
+      },
+      "w": {
+        "name": "Repudiation",
+        "description": "Ambessa gains a shield, briefly braces herself, and then slams the ground to damage nearby enemies. If she blocked any non-minion damage while bracing herself, this ability will deal increased damage."
+      },
+      "e": {
+        "name": "Lacerate",
+        "description": "Ambessa whips her twin drakehounds around herself, damaging and slowing nearby enemies. Initiating Drakehound's Step from this ability causes her to strike a second time at the end of its dash."
+      },
+      "r": {
+        "name": "Public Execution",
+        "description": "Ambessa blinks to the farthest enemy champion in a line of her choosing and suppresses them upon her arrival. She then slams the enemy into the ground where they take damage and are stunned."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Ambessa aprovechando su ventaja posicional en MID.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Amumu": {
+    "championId": "Amumu",
+    "laneRole": "JUNGLE",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 685,
+      "baseArmor": 33,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Cursed Touch",
+        "description": "Amumu's basic attacks Curse his enemies, causing them to take bonus true damage from incoming magic damage."
+      },
+      "q": {
+        "name": "Bandage Toss",
+        "description": "Amumu tosses a sticky bandage at a target, stunning and damaging the target while he pulls himself to them."
+      },
+      "w": {
+        "name": "Despair",
+        "description": "Overcome by anguish, nearby enemies lose a percentage of their maximum Health each second and have their Curses refreshed."
+      },
+      "e": {
+        "name": "Tantrum",
+        "description": "Permanently reduces the physical damage Amumu would take. Amumu can unleash his rage, dealing damage to surrounding enemies. Each time Amumu is hit, the cooldown on Tantrum is reduced."
+      },
+      "r": {
+        "name": "Curse of the Sad Mummy",
+        "description": "Amumu entangles surrounding enemy units in bandages, applying his Curse, damaging and stunning them."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Amumu is highly dependent on teammates, so try laning with your friends for maximum effectiveness.",
+      "Cooldown Reduction on Amumu is very strong, but it's often difficult to itemize for it. Grab the Golem buff whenever possible to gain Cooldown Reduction without sacrificing stats.",
+      "Contrapartida enemiga: Avoid bunching up with other allies when Amumu has his ultimate available."
+    ]
+  },
+  "Anivia": {
+    "championId": "Anivia",
+    "laneRole": "MID",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 550,
+      "baseArmor": 19,
+      "baseMr": 30,
+      "attackRange": 600,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Rebirth",
+        "description": "Upon taking fatal damage, Anivia reverts to an egg and is reborn with full health."
+      },
+      "q": {
+        "name": "Flash Frost",
+        "description": "Anivia brings her wings together and summons a sphere of ice that flies towards her opponents, chilling and damaging anyone in its path. When the sphere explodes it does moderate damage in a radius, stunning anyone in the area."
+      },
+      "w": {
+        "name": "Crystallize",
+        "description": "Anivia condenses the moisture in the air into an impassable wall of ice to block all movement. The wall only lasts a short duration before it melts."
+      },
+      "e": {
+        "name": "Frostbite",
+        "description": "With a flap of her wings, Anivia blasts a freezing gust of wind at her target, dealing damage. If the target was recently hit by Flash Frost or damaged by a fully formed Glacial Storm, the damage they take is doubled."
+      },
+      "r": {
+        "name": "Glacial Storm",
+        "description": "Anivia summons a driving rain of ice and hail to damage her enemies and slow their advance."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Timing Flash Frost with Frostbite can lead to devastating combinations.",
+      "Anivia is extremely reliant on Mana for Glacial Storm. Try getting items with Mana or going for a Crest of the Ancient Golem buff on Summoner's Rift.",
+      "Contrapartida enemiga: Try to gank Anivia when she's laning. With multiple people, it is easier to ensure that her egg dies."
+    ]
+  },
+  "Annie": {
+    "championId": "Annie",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 560,
+      "baseArmor": 23,
+      "baseMr": 30,
+      "attackRange": 625,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Pyromania",
+        "description": "After casting 4 spells, Annie's next offensive spell will stun the target.Annie begins the game and respawns with Pyromania available."
+      },
+      "q": {
+        "name": "Disintegrate",
+        "description": "Annie hurls a Mana infused fireball, dealing damage and refunding the Mana cost if it destroys the target."
+      },
+      "w": {
+        "name": "Incinerate",
+        "description": "Annie casts a blazing cone of fire, dealing damage to all enemies in the area."
+      },
+      "e": {
+        "name": "Molten Shield",
+        "description": "Grants Annie or an ally a shield, a burst of Move Speed, and damages enemies who strike her with attacks or spells."
+      },
+      "r": {
+        "name": "Summon: Tibbers",
+        "description": "Annie wills her bear Tibbers to life, dealing damage to units in the area. Tibbers can attack and also burns enemies that stand near him."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Storing a stun for use with her ultimate can turn the tide of a team fight.",
+      "Striking killing blows on minions with Disintegrate enables Annie to farm extremely well early in the game.",
+      "Contrapartida enemiga: Annie's summoned bear, Tibbers, burns opposing units around himself. Try to keep your distance from him after he's been summoned."
+    ]
+  },
+  "Aphelios": {
+    "championId": "Aphelios",
+    "laneRole": "BOT",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 26,
+      "baseMr": 33,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "The Hitman and the Seer",
+        "description": "Aphelios wields 5 Lunari Weapons made by his sister Alune. He has access to two at a time: one main-hand and one off-hand. Each weapon has a unique Basic Attack and Ability. Attacks and abilities consume a weapon's ammo. When out of ammo, Aphelios discards the weapon and Alune summons the next of the 5."
+      },
+      "q": {
+        "name": "Weapon Abilites",
+        "description": "Aphelios has 5 different activated abilities, based on his main-hand weapon:Calibrum (Rifle): Long range shot that marks its target for a long-range follow-up attack.Severum (Scythe Pistol): Run fast while attacking nearby enemies with both weapons.Gravitum (Cannon): Root all enemies slowed by this weapon.Infernum (Flamethrower): Blast enemies in a cone and attack them with your off-hand weapon.Crescendum (Chakram): Deploy a sentry that shoots your off-hand weapon."
+      },
+      "w": {
+        "name": "Phase",
+        "description": "Aphelios swaps his main-hand gun with his off-hand gun, replacing his basic attack and activated ability."
+      },
+      "e": {
+        "name": "Weapon Queue System",
+        "description": "Aphelios has no third ability. This slot shows the next weapon Alune will give him. Weapon order begins fixed but may change over game time -- when a weapon is out of ammo it goes to the end of the order."
+      },
+      "r": {
+        "name": "Moonlight Vigil",
+        "description": "Fire a concentrated blast of moonlight that explodes on enemy champions. Applies the unique effect of Aphelios' main-hand gun."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Each of Aphelios' weapons have different strengths, so try to find the right situation for your current weapons.",
+      "Contrapartida enemiga: Each of Aphelios' weapons have different weaknesses, try to exploit the ones that work best for your champion. Watch out for the purple Gravity gun, it can root you."
+    ]
+  },
+  "Ashe": {
+    "championId": "Ashe",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 26,
+      "baseMr": 33,
+      "attackRange": 600,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Frost Shot",
+        "description": "Ashe's attacks slow their target, causing her to deal increased damage to these targets.Ashe's critical strikes deal no bonus damage but apply an empowered slow to the target."
+      },
+      "q": {
+        "name": "Ranger's Focus",
+        "description": "Ashe builds up Focus by attacking. At maximum Focus, Ashe can cast Ranger's Focus to consume all stacks of Focus, temporarily increasing her Attack Speed and transforming her basic attack into a powerful flurry attack for the duration."
+      },
+      "w": {
+        "name": "Volley",
+        "description": "Ashe fires arrows in a cone for increased damage. Also applies Frost Shot."
+      },
+      "e": {
+        "name": "Hawkshot",
+        "description": "Ashe sends her Hawk Spirit on a scouting mission anywhere on the map."
+      },
+      "r": {
+        "name": "Enchanted Crystal Arrow",
+        "description": "Ashe fires a missile of ice in a straight line. If the arrow collides with an enemy Champion, it deals damage and stuns the Champion, stunning for longer the farther arrow has traveled. In addition, surrounding enemy units take damage and are slowed."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Try to fire Enchanted Crystal Arrow in the same direction enemies are moving, so it is more likely to hit.",
+      "Volley arrows are blocked by the first enemy they hit, so keep your distance to avoid having them all absorbed by enemy frontliners.",
+      "Contrapartida enemiga: Ashe has very few defensive options, and she's a good target to gank."
+    ]
+  },
+  "AurelionSol": {
+    "championId": "AurelionSol",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 22,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Cosmic Creator",
+        "description": "Aurelion Sol's damaging Abilities break down enemies into stacks of Stardust, which permanently improves each of his abilities."
+      },
+      "q": {
+        "name": "Breath of Light",
+        "description": "Aurelion Sol channels his dragon breath for a few seconds, damaging the first enemy hit and splashing reduced damage onto nearby enemies. Each second the breath is channeled directly at an enemy will deal bonus damage, which is improved by the amount of Stardust that's been collected. This ability collects Stardust if the target is a champion."
+      },
+      "w": {
+        "name": "Astral Flight",
+        "description": "Aurelion Sol flies over terrain in a targeted direction. While in this state, he can cast other abilities. Breath of Light no longer has a cooldown or maximum channel duration and deals increased damage while flying.Astral Flight's remaining cooldown is reduced whenever an enemy champion dies after being recently damaged by Aurelion Sol.Stardust increases Astral Flight's maximum range."
+      },
+      "e": {
+        "name": "Singularity",
+        "description": "Aurelion Sol summons a black hole, damaging enemies and slowly pulling them toward its center. This ability grants Stardust each time an enemy dies within the black hole and for each second an enemy champion is caught inside it. The center of the black hole executes enemies who are below a certain percentage of their maximum health. Stardust increases Singularity's area as well as the execution threshold."
+      },
+      "r": {
+        "name": "Falling Star / The Skies Descend",
+        "description": "Falling Star: Aurelion Sol crashes a star into the earth. This impact deals magic damage and stuns enemies while also granting Stardust for each enemy champion it hits. Gathering enough Stardust transforms Aurelion Sol's next Falling Star into The Skies Descend.The Skies Descend: Aurelion Sol drags a giant star down from the heavens with an increased impact zone and increased damage, knocking up enemies rather than stunning them. A shockwave then spreads from the edge of the impact zone, which damages and slows the enemies it hits. Stardust increases the impact area of both Falling Star and The Skies Descend."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Aurelion Sol aprovechando su ventaja posicional en MID.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Aurora": {
+    "championId": "Aurora",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 607,
+      "baseArmor": 23,
+      "baseMr": 32,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Spirit Abjuration",
+        "description": "Aurora's spells and attacks exorcise spirits from the enemies she damages. Exorcised spirits follow Aurora around and heal her."
+      },
+      "q": {
+        "name": "Twofold Hex",
+        "description": "Aurora sends out a missile that curses any enemies it hits. She can then recast the ability to draw active curses back toward herself, damaging foes who are hit along the way."
+      },
+      "w": {
+        "name": "Across the Veil",
+        "description": "Aurora leaps in a direction of her choosing, entering the spirit realm upon landing, becoming invisible, and gaining Move Speed for a short duration of time."
+      },
+      "e": {
+        "name": "The Weirding",
+        "description": "Aurora converges the realms, sending out a blast of spirit magic that damages and slows enemies before Aurora hops backward to safety."
+      },
+      "r": {
+        "name": "Between Worlds",
+        "description": "Aurora leaps in a direction of her choosing, releasing a shockwave that damages and slows any enemies it hits. Afterward, she creates an area that slows enemies within it and allows Aurora to teleport from one side of the area to the other."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Aurora aprovechando su ventaja posicional en MID.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Azir": {
+    "championId": "Azir",
+    "laneRole": "MID",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 575,
+      "baseArmor": 25,
+      "baseMr": 30,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Shurima's Legacy",
+        "description": "Azir can summon the Disc of the Sun from the ruins of allied or enemy turrets."
+      },
+      "q": {
+        "name": "Conquering Sands",
+        "description": "Azir sends all Sand Soldiers towards a location. Sand Soldiers deal magic damage to enemies they pass through and apply a slow for 1 second."
+      },
+      "w": {
+        "name": "Arise!",
+        "description": "Azir summons a Sand Soldier to attack nearby targets for him, replacing his basic attack against targets within the soldier's range. Their attacks deal magic damage to enemies in a line."
+      },
+      "e": {
+        "name": "Shifting Sands",
+        "description": "Azir shields himself briefly and dashes to one of his Sand Soldiers, damaging enemies. If he hits an enemy champion, he instantly readies a new Sand Soldier for deployment and halts his dash."
+      },
+      "r": {
+        "name": "Emperor's Divide",
+        "description": "Azir summons a wall of soldiers which charge forward, knocking back and damaging enemies."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Be careful about putting down both of the soldiers stored by Arise! Unless you're going all-in, always have a soldier in your back pocket if you need to escape over a wall or if you misposition your other soldier and need damage now.",
+      "In the lane, try to position your soldiers between the enemy's minions and the enemy champion. This way you can use them both to last hit and to project threat onto your lane opponent.",
+      "Contrapartida enemiga: Azir relies on his soldiers to deal damage and can only move them so often. Try to capitalize on windows of time when his soldiers are stationary."
+    ]
+  },
+  "Bard": {
+    "championId": "Bard",
+    "laneRole": "SUPPORT",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 32,
+      "baseMr": 30,
+      "attackRange": 500,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Traveler's Call",
+        "description": "Meeps: Bard attracts lesser spirits that assist with his basic attacks to deal extra magic damage. When Bard has collected enough Chimes, his meeps will also deal damage in an area and slow enemies hit.Chimes: Ancient chimes randomly appear for Bard to collect. These grant experience, restore mana, and provide out of combat Move Speed."
+      },
+      "q": {
+        "name": "Cosmic Binding",
+        "description": "Bard fires a missile which will slow the first enemy struck, and continue onward. If it strikes a wall, it will stun the initial target; if it strikes another enemy, it will stun them both."
+      },
+      "w": {
+        "name": "Caretaker's Shrine",
+        "description": "Reveals a Health shrine which powers up over a short time, disappearing after healing and speeding up the first ally that touches it."
+      },
+      "e": {
+        "name": "Magical Journey",
+        "description": "Bard opens a portal in nearby terrain. Allies and enemies alike can take a one-way trip through that terrain by moving into the portal."
+      },
+      "r": {
+        "name": "Tempered Fate",
+        "description": "Bard sends spirit energy arcing to a location, putting all champions, minions, monsters, and turrets hit into stasis for a brief time."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "It's important to collect chimes to improve your meep's attacks, but don't neglect your lane partner! Try to make a big entrance by bringing an ally into the lane with you with Magical Journey.",
+      "Let your Caretaker's Shrines charge up - they heal for a lot more when at full power.",
+      "Contrapartida enemiga: Bard's opponents can also travel through his Magical Journey doorways. You can follow him, if you think it's safe."
+    ]
+  },
+  "Belveth": {
+    "championId": "Belveth",
+    "laneRole": "JUNGLE",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 580,
+      "baseArmor": 28,
+      "baseMr": 32,
+      "attackRange": 150,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Death in Lavender ",
+        "description": "Bel'Veth gains permanent attack speed stacks after taking down large minions and monsters and champions. She also gains temporary bonus attack speed after using an ability."
+      },
+      "q": {
+        "name": "Void Surge",
+        "description": "Bel'Veth dashes in a chosen direction and damages all enemies she passes through."
+      },
+      "w": {
+        "name": "Above and Below",
+        "description": "Bel'Veth slams her tail to the ground, damaging, knocking up, and slowing her enemies."
+      },
+      "e": {
+        "name": "Royal Maelstrom",
+        "description": "Bel'Veth roots herself in place, channeling a storm of slashes around her that targets the lowest-health enemy and grants her lifesteal and damage reduction."
+      },
+      "r": {
+        "name": "Endless Banquet",
+        "description": "Bel'Veth consumes Void coral remnants, transforming into her true form and increasing her max health, attack range, and attack speed. Consuming the Void coral remnants of a Void epic monster will grant her the power to summon Void remora."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Bel'Veth aprovechando su ventaja posicional en JUNGLE.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Blitzcrank": {
+    "championId": "Blitzcrank",
+    "laneRole": "SUPPORT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 37,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Mana Barrier",
+        "description": "Blitzcrank gains a shield based on their mana when dropping to low health."
+      },
+      "q": {
+        "name": "Rocket Grab",
+        "description": "Blitzcrank fires their right hand to grab an opponent on its path, dealing damage and dragging it back to them."
+      },
+      "w": {
+        "name": "Overdrive",
+        "description": "Blitzcrank super charges themself to get dramatically increased Move and Attack Speed. They are temporarily slowed after the effect ends."
+      },
+      "e": {
+        "name": "Power Fist",
+        "description": "Blitzcrank charges up their fist to make the next attack deal double damage and pop their target up in the air."
+      },
+      "r": {
+        "name": "Static Field",
+        "description": "Enemies attacked by Blitzcrank are marked and take lightning damage after 1 second. Additionally, Blitzcrank can activate this ability to remove nearby enemies' shields, damage them, and silence them briefly."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "The 1-2-3 combo of Rocket Grab, Power Fist, and Static Field can devastate an individual opponent.",
+      "Using Blitzcrank's grab to pull an enemy into your tower range followed by a Power Fist will allow the tower to get several hits on them.",
+      "Contrapartida enemiga: Blitzcrank's passive Mana Barrier grants him a shield when he is low on health."
+    ]
+  },
+  "Brand": {
+    "championId": "Brand",
+    "laneRole": "SUPPORT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 570,
+      "baseArmor": 24,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Blaze",
+        "description": "Brand's spells light his targets ablaze, dealing damage over 4 seconds, stacking up to 3 times. If Brand kills an enemy while it is ablaze he regains mana. When Blaze reaches max stacks on a Champion or large monster, it becomes unstable. It detonates in 2 seconds, applying spell effects and dealing massive damage in an area around the victim."
+      },
+      "q": {
+        "name": "Sear",
+        "description": "Brand launches a ball of fire forward that deals magic damage. If the target is ablaze, Sear will stun the target."
+      },
+      "w": {
+        "name": "Pillar of Flame",
+        "description": "After a short delay, Brand creates a Pillar of Flame at a target area, dealing magic damage to enemy units within the area. Units that are ablaze take an additional 25% damage."
+      },
+      "e": {
+        "name": "Conflagration",
+        "description": "Brand conjures a powerful blast at his target that spreads to nearby enemies, dealing magic damage. If the target is ablaze, Conflagration's spread is doubled."
+      },
+      "r": {
+        "name": "Pyroclasm",
+        "description": "Brand unleashes a devastating torrent of fire that bounces up to 5 times off of Brand and nearby enemies, dealing magic damage to enemies each time bounce. Bounces prioritize stacking Blaze to max on Champions. If a target is ablaze, Pyroclasm will briefly slow them."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "You can deter enemies from standing near their minions by setting them ablaze, due to Conflagration.",
+      "You can use Brand's abilities in a variety of combinations to maximize his damage in different situations.",
+      "Contrapartida enemiga: Brand must land an ability before his combo is able to get started. Dodging his Sear or Pillar of Flame will disrupt his rhythm."
+    ]
+  },
+  "Braum": {
+    "championId": "Braum",
+    "laneRole": "SUPPORT",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Concussive Blows",
+        "description": "Braum's basic attacks apply Concussive Blows. Once the first stack is applied, ally basic attacks also stack Concussive Blows. Upon reaching 4 stacks, the target is stunned and takes magic damage. For the next few seconds they cannot receive new stacks, but take bonus magic damage from Braum's attacks."
+      },
+      "q": {
+        "name": "Winter's Bite",
+        "description": "Braum propels freezing ice from his shield, slowing and dealing magic damage.Applies a stack of Concussive Blows."
+      },
+      "w": {
+        "name": "Stand Behind Me",
+        "description": "Braum leaps to a target allied champion or minion. On arrival, Braum and the ally gain Armor and Magic Resist for a few seconds."
+      },
+      "e": {
+        "name": "Unbreakable",
+        "description": "Braum raises his shield in a direction for several seconds, intercepting all projectiles causing them to hit him and be destroyed. He negates the damage of the first attack completely and reduces the damage of all subsequent attacks from this direction."
+      },
+      "r": {
+        "name": "Glacial Fissure",
+        "description": "Braum slams the ground, knocking up enemies nearby and in a line in front of him. A fissure is left along the line that slows enemies."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Work with your allies to stack Concussive Blows, encourage them to basic attack marked targets.",
+      "Leap in front of squishy friends and shield them from projectiles with Unbreakable.",
+      "Contrapartida enemiga: Braum must land Winter's Bite or a basic attack to start Concussive Blows. If you get marked, exit combat range before getting hit 3 more times to avoid the stun."
+    ]
+  },
+  "Briar": {
+    "championId": "Briar",
+    "laneRole": "JUNGLE",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 625,
+      "baseArmor": 30,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Fury"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Crimson Curse",
+        "description": "Briar's attacks and abilities apply a stacking bleed that heals her for a portion of the damage it deals. Perpetually hungry, she gains increased healing based on her missing Health, but lacks innate Health Regeneration."
+      },
+      "q": {
+        "name": "Head Rush",
+        "description": "Briar leaps to a unit and hits enemies with The Heel Wheel (of Pain), stunning them and breaking their Armor."
+      },
+      "w": {
+        "name": "Blood Frenzy / Snack Attack",
+        "description": "Briar leaps forward and shatters her pillory, entering a Blood Frenzy that causes her to relentlessly pursue the nearest enemy (prioritizing champions). While frenzied, she gains increased Attack Speed and Move Speed, and her attacks deal damage in an area around her target.Briar can reactivate this ability while frenzied to take a CHOMP out of her target on her next attack, dealing additional damage based on their missing Health, and healing Briar based on the damage she deals."
+      },
+      "e": {
+        "name": "Chilling Scream",
+        "description": "Briar refocuses her mind, removing Blood Frenzy and channeling energy into a powerful scream that damages and slows enemies. While charging, she takes reduced damage and heals for a portion of her max Health. A fully charged scream knocks foes back, dealing additional damage and stunning those who collide with a wall."
+      },
+      "r": {
+        "name": "Certain Death",
+        "description": "Briar kicks her pillory's hemolith gemstone, marking the first champion it hits as her prey. She then beelines straight to them, fearing other surrounding enemies upon arriving at her target, and enters a state of complete hemomania. She will pursue her prey until death, gaining the benefits of Blood Frenzy as well as additional Armor, Magic Resistance, Life Steal, and Move Speed."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Briar aprovechando su ventaja posicional en JUNGLE.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Caitlyn": {
+    "championId": "Caitlyn",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 580,
+      "baseArmor": 27,
+      "baseMr": 33,
+      "attackRange": 650,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Headshot",
+        "description": "Every few basic attacks, or against a target she has trapped or netted, Caitlyn will fire a headshot dealing bonus damage that scales with her critical strike chance. On trapped or netted targets, Caitlyn's Headshot attack range is doubled."
+      },
+      "q": {
+        "name": "Piltover Peacemaker",
+        "description": "Caitlyn revs up her rifle for 1 second to unleash a penetrating shot that deals physical damage (deals less damage to subsequent targets)."
+      },
+      "w": {
+        "name": "Yordle Snap Trap",
+        "description": "Caitlyn sets a trap that, when sprung, reveals and immobilizes the enemy champion for 1.5 seconds, granting Caitlyn an empowered Headshot."
+      },
+      "e": {
+        "name": "90 Caliber Net",
+        "description": "Caitlyn fires a heavy net to slow her target. The recoil knocks Caitlyn back."
+      },
+      "r": {
+        "name": "Ace in the Hole",
+        "description": "Caitlyn takes time to line up the perfect shot, dealing massive damage to a single target at a huge range. Enemy champions can intercept the bullet for their ally."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Make use of her Yordle Snap Traps by placing them pre-emptively to ensure that you'll have one off of cooldown during combat.",
+      "Avoid using Ace in the Hole in large team melees as it might be blocked by the wrong target.",
+      "Contrapartida enemiga: Keep behind allied minions if Caitlyn is harassing you with Piltover Peacemaker (it deals less damage with each subsequent target)."
+    ]
+  },
+  "Camille": {
+    "championId": "Camille",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 650,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Adaptive Defenses",
+        "description": "Basic attacks on champions grant a shield equal to a percentage of Camille's maximum health against their damage type (Physical or Magic) for a brief duration."
+      },
+      "q": {
+        "name": "Precision Protocol",
+        "description": "Camille's next attack deals bonus damage and grants bonus Move Speed. This spell can be recast for a short period of time, doing significantly increased bonus damage if Camille delays a period of time between the two attacks."
+      },
+      "w": {
+        "name": "Tactical Sweep",
+        "description": "Camille blasts in a cone after a delay, dealing damage. Enemies in the outer half are slowed and take extra damage, while also healing Camille."
+      },
+      "e": {
+        "name": "Hookshot",
+        "description": "Camille pulls herself to a wall, leaping off and knocking up enemy champions upon landing."
+      },
+      "r": {
+        "name": "The Hextech Ultimatum",
+        "description": "Camille dashes to target champion, anchoring them to the area. She also deals bonus magic damage to the target with her basic attacks."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Try waiting until the other team is distracted with fighting your team, and use Hookshot to pick off vulnerable targets.",
+      "Use the CC from your abilities to land both of your Precision Protocol attacks on enemies.",
+      "Contrapartida enemiga: Camille's shield only works against one damage type, so hit her when she's vulnerable to your damage."
+    ]
+  },
+  "Cassiopeia": {
+    "championId": "Cassiopeia",
+    "laneRole": "MID",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 18,
+      "baseMr": 32,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Serpentine Grace",
+        "description": "All Move Speed bonuses are more effective on Cassiopeia."
+      },
+      "q": {
+        "name": "Noxious Blast",
+        "description": "Cassiopeia blasts an area with Poison after a brief delay, granting her increased Move Speed if she hits an enemy champion."
+      },
+      "w": {
+        "name": "Miasma",
+        "description": "Cassiopeia releases several clouds of poison, slowing, grounding, and lightly damaging enemies that pass through them. Grounded enemies cannot use Movement abilities."
+      },
+      "e": {
+        "name": "Twin Fang",
+        "description": "Cassiopeia lets loose an attack that deals increased damage to Poisoned targets and heals her for a percentage of the damage dealt. If the target dies from this attack, Cassiopeia regains Mana."
+      },
+      "r": {
+        "name": "Petrifying Gaze",
+        "description": "Cassiopeia releases a swirl of magical energy from her eyes, stunning any enemies in front of her that are facing her and slowing any others with their back turned."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Use Twin Fang on poisoned stationary targets like monsters and units stunned by her Petrifying Gaze for maximum damage.",
+      "Lead your enemy when targeting with Noxious Blast to ensure the hit.",
+      "Contrapartida enemiga: Be wary of Cassiopeia's damage potential with Twin Fang when she has you poisoned."
+    ]
+  },
+  "Chogath": {
+    "championId": "Chogath",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 644,
+      "baseArmor": 38,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Carnivore",
+        "description": "Whenever Cho'Gath kills a unit, he recovers Health and Mana. The values restored increase with Cho'Gath's level."
+      },
+      "q": {
+        "name": "Rupture",
+        "description": "Ruptures the ground at target location, popping enemy units into the air, dealing damage and slowing them."
+      },
+      "w": {
+        "name": "Feral Scream",
+        "description": "Cho'Gath unleashes a terrible scream at enemies in a cone, dealing magic damage and Silencing enemies for a few seconds."
+      },
+      "e": {
+        "name": "Vorpal Spikes",
+        "description": "Cho'Gath's attacks release deadly spikes, dealing damage and slowing all enemy units in front of him."
+      },
+      "r": {
+        "name": "Feast",
+        "description": "Devours an enemy unit, dealing a high amount of true damage. If the target is killed, Cho'Gath grows, gaining maximum Health."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Try to line up your attacks with Vorpal Spikes so that they kill minions and harass enemy champions at the same time.",
+      "If you're having difficulty feasting upon champions, try eating minions until you're larger.",
+      "Contrapartida enemiga: Purchasing a few HP items decreases the chances of Cho'Gath killing you quickly."
+    ]
+  },
+  "Corki": {
+    "championId": "Corki",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 27,
+      "baseMr": 33,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Hextech Munitions",
+        "description": "A percentage of Corki's basic attack damage is dealt as bonus true damage."
+      },
+      "q": {
+        "name": "Phosphorus Bomb",
+        "description": "Corki fires a flash bomb at a target location, dealing magic damage to enemies in the area. This attack additionally reveals units in the area for a duration."
+      },
+      "w": {
+        "name": "Valkyrie",
+        "description": "Corki flies a short distance, dropping bombs that create a trail of fire that damages opponents who remain in it."
+      },
+      "e": {
+        "name": "Gatling Gun",
+        "description": "Corki's gatling gun rapidly fires in a cone in front of him, dealing damage and reducing enemy Armor and Magic Resist."
+      },
+      "r": {
+        "name": "Missile Barrage",
+        "description": "Corki fires a missile toward his target location that explodes on impact, dealing damage to enemies in an area. Corki stores missiles over time, up to a maximum. Every 3rd missile fired will be a Big One, dealing extra damage."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Phosphorus Bomb can be used to reveal enemy units that might be hiding in a nearby patch of brush.",
+      "Valkyrie can be used defensively as well, so try using it for a quick escape.",
+      "Contrapartida enemiga: Watch out for Corki's Missile Barrage. They deal splash damage, so you can get hit even when hiding behind minions."
+    ]
+  },
+  "Darius": {
+    "championId": "Darius",
+    "laneRole": "TOP",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 652,
+      "baseArmor": 37,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Hemorrhage",
+        "description": "Darius' attacks and damaging abilities cause enemies to bleed for physical damage over 5 seconds, stacking up to 5 times. Darius enrages and gains massive Attack Damage when his target reaches max stacks."
+      },
+      "q": {
+        "name": "Decimate",
+        "description": "Darius winds up and swings his axe in a wide circle. Enemies struck by the blade take more damage than those struck by the handle. Darius heals based on enemy champions and large monsters hit by the blade."
+      },
+      "w": {
+        "name": "Crippling Strike",
+        "description": "Darius's next attack strikes an enemy's crucial artery. As they bleed out, their Move Speed is slowed."
+      },
+      "e": {
+        "name": "Apprehend",
+        "description": "Darius hones his axe, passively causing his physical damage to ignore a percentage of his target's Armor. When activated, Darius sweeps up his enemies with his axe's hook and pulls them to him."
+      },
+      "r": {
+        "name": "Noxian Guillotine",
+        "description": "Darius leaps to an enemy champion and strikes a lethal blow, dealing true damage. This damage is increased for each stack of Hemorrhage on the target. If Noxian Guillotine is a killing blow, its cooldown is refreshed for a brief duration."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Decimate is a powerful harassment ability. Strike an enemy from maximum range for the greatest effect.",
+      "Noxian Guillotine does more damage the more attacks you can land prior to it. Use Noxian Might to deal maximum damage.",
+      "Contrapartida enemiga: When Darius's axe grab is on cooldown, he is vulnerable to harassment attacks."
+    ]
+  },
+  "Diana": {
+    "championId": "Diana",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 31,
+      "baseMr": 32,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Moonsilver Blade",
+        "description": "Every third strike cleaves nearby enemies for an additional magic damage. After casting a spell, Diana gains Attack Speed for 5 seconds."
+      },
+      "q": {
+        "name": "Crescent Strike",
+        "description": "Unleashes a bolt of lunar energy in an arc dealing magic damage.Afflicts enemies struck with Moonlight, revealing them if they are not stealthed for 3 seconds."
+      },
+      "w": {
+        "name": "Pale Cascade",
+        "description": "Diana creates three orbiting spheres that detonate on contact with enemies to deal damage in an area. She also gains a temporary shield that absorbs damage. If her third sphere detonates, the shield gains additional strength."
+      },
+      "e": {
+        "name": "Lunar Rush",
+        "description": "Becomes the living embodiment of the vengeful moon, dashing to an enemy and dealing magic damage.Lunar Rush has no cooldown when used to dash to an enemy afflicted with Moonlight. All other enemies will have the Moonlight debuff removed regardless of whether they were the target of Lunar Rush."
+      },
+      "r": {
+        "name": "Moonfall",
+        "description": "Diana reveals and draws in all nearby enemies and slows them.If Diana pulls in one or more enemy champions, the moonlight crashes down onto her after a short delay, dealing magic damage in an area around her, increased for each target beyond the first pulled."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Landing Crescent Strike is critically important, but don't be afraid to miss. The cooldown is short and the mana cost is low.",
+      "Consider when to cast Lunar Rush without Moonlight and when to wait for another Crescent Strike.",
+      "Contrapartida enemiga: Dodge Crescent Strike, or move to safety if you are affected by Moonlight."
+    ]
+  },
+  "Draven": {
+    "championId": "Draven",
+    "laneRole": "BOT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 675,
+      "baseArmor": 29,
+      "baseMr": 33,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "League of Draven",
+        "description": "Draven gains his fans' Adoration when he catches a Spinning Axe or kills a minion, monster, or tower. Killing enemy champions grants Draven bonus gold based on how much Adoration he has."
+      },
+      "q": {
+        "name": "Spinning Axe",
+        "description": "Draven's next attack will deal bonus physical damage. This axe will ricochet off the target high up into the air. If Draven catches it, he automatically readies another Spinning Axe. Draven can have two Spinning Axes at once."
+      },
+      "w": {
+        "name": "Blood Rush",
+        "description": "Draven gains increased Move Speed and Attack Speed. The Move Speed bonus decreases rapidly over its duration. Catching a Spinning Axe will refresh the cooldown of Blood Rush."
+      },
+      "e": {
+        "name": "Stand Aside",
+        "description": "Draven throws his axes, dealing physical damage to targets hit and knocking them aside. Targets hit are slowed."
+      },
+      "r": {
+        "name": "Whirling Death",
+        "description": "Draven hurls two massive axes to deal physical damage to each unit struck. Whirling Death slowly reverses direction and returns to Draven after striking an enemy champion. Draven may also activate this ability while the axes are in flight to cause it to return early. Deals less damage for each unit hit and resets when the axes reverse direction. Executes enemies who have less health than Draven's number of Adoration stacks."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "If Draven doesn't move, Spinning Axe will fall near his present location. It will fall directly on him, or just to the right or left.",
+      "If Draven does move after attacking, Spinning Axe will lead him in the direction of his movement. Use this to control where the Spinning Axe will go.",
+      "Contrapartida enemiga: Launch skillshots toward the landing position of Draven's Spinning Axes."
+    ]
+  },
+  "DrMundo": {
+    "championId": "DrMundo",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 32,
+      "baseMr": 29,
+      "attackRange": 125,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Goes Where He Pleases",
+        "description": "Dr. Mundo resists the first Immobilizing effect that hits him, instead losing Health and dropping a chemical cannister nearby. Dr. Mundo can pick it up by walking over it, restoring Health and reducing this Ability's Cooldown.Dr. Mundo also has significantly increased Health regeneration."
+      },
+      "q": {
+        "name": "Infected Bonesaw",
+        "description": "Dr. Mundo throws an infected bonesaw, dealing damage to the first enemy hit based on their current health and slowing them."
+      },
+      "w": {
+        "name": "Heart Zapper",
+        "description": "Dr. Mundo electrocutes himself, dealing persistent damage to nearby enemies and storing a portion of damage he takes. At the end of the duration or on Recast, Dr. Mundo deals a burst of damage to nearby enemies. If the burst hit an enemy, he heals a percentage of the stored damage."
+      },
+      "e": {
+        "name": "Blunt Force Trauma",
+        "description": "Passive - Dr. Mundo gains bonus Attack Damage, increasing based on his max Health.Active - Dr. Mundo slams his \u201Cmedical\u201D bag into an enemy, dealing additional damage based on his missing Health. If the enemy dies they are swatted away, dealing damage to enemies they pass through."
+      },
+      "r": {
+        "name": "Maximum Dosage",
+        "description": "Dr. Mundo pumps himself with chemicals, instantly healing a percent of his missing Health. He then gains Move Speed and regenerates a portion of his maximum Health over a long duration."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "A well-timed Sadism can bait enemy champions into attacking you even when they lack the damage to finish you.",
+      "Spirit Visage will increase the healing done by your ultimate and lower cooldowns on all of your abilities.",
+      "Contrapartida enemiga: Try to coordinate high-damage abilities with your allies right after Dr. Mundo uses his ultimate, but if you're unable to kill him quickly with burst he will heal through the damage."
+    ]
+  },
+  "Ekko": {
+    "championId": "Ekko",
+    "laneRole": "JUNGLE",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 655,
+      "baseArmor": 32,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Z-Drive Resonance",
+        "description": "Every third attack or damaging spell on the same target deals bonus magic damage, and grants Ekko a burst of speed if the target is a champion."
+      },
+      "q": {
+        "name": "Timewinder",
+        "description": "Ekko throws a temporal grenade that expands into a time-distortion field upon hitting an enemy champion, slowing and damaging anyone caught inside. After a delay, the grenade rewinds back to Ekko, dealing damage on its return."
+      },
+      "w": {
+        "name": "Parallel Convergence",
+        "description": "Ekko's basic attacks deal bonus magic damage to low health enemies. He can cast Parallel Convergence to split the timeline, creating an anomaly after a few seconds that slows enemies caught inside. If Ekko enters the anomaly, he gains shielding and stuns enemies by suspending them in time."
+      },
+      "e": {
+        "name": "Phase Dive",
+        "description": "Ekko rolls evasively while charging up his Z-Drive. His next attack deals bonus damage and warps reality, teleporting him to his target."
+      },
+      "r": {
+        "name": "Chronobreak",
+        "description": "Ekko shatters his timeline, becoming untargetable and rewinding to a more favorable point in time. He returns to whenever he was a few seconds ago, and heals for a percentage of the damage received in that duration. Enemies near his arrival zone take massive damage."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Chronobreak is a potent escape tool, but it can also be quite powerful when used offensively. Don't underestimate its damage potential.",
+      "If you can proc Z-Drive Resonance on an enemy champion, it's worth taking risks to do so. The bonus Move Speed makes it easy to escape.",
+      "Contrapartida enemiga: Ekko is significantly weaker when his ultimate is down. Watch for the trail he leaves behind to determine if Chronobreak is available."
+    ]
+  },
+  "Elise": {
+    "championId": "Elise",
+    "laneRole": "JUNGLE",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 30,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Spider Queen",
+        "description": "Human Form: When Elise's abilities hit an enemy, she gains a dormant Spiderling.Spider Form: Basic attacks deal bonus magic damage and restore health to Elise."
+      },
+      "q": {
+        "name": "Neurotoxin / Venomous Bite",
+        "description": "Human Form: Deals damage based upon how high the target's Health is.Spider Form: Lunges at an enemy and deals damage based upon how low their Health is."
+      },
+      "w": {
+        "name": "Volatile Spiderling / Skittering Frenzy",
+        "description": "Human Form: Releases a venom-gorged Spiderling that explodes when it nears a target.Spider Form: Elise and her Spiderlings gain Attack Speed."
+      },
+      "e": {
+        "name": "Cocoon / Rappel",
+        "description": "Human Form: Stuns the first enemy unit hit and reveals them if they are not stealthed.Spider Form: Elise and her Spiderlings ascend into the air and then descend upon target enemy. After descending on an enemy target, Elise's bonus damage and healing from Spider Queen is increased."
+      },
+      "r": {
+        "name": "Spider Form",
+        "description": "Transforms into a menacing spider, reducing her attack range in exchange for Move Speed, new abilities, and a Spiderling swarm that will attack her foes."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Spider Form is most effective at finishing off enemies with low health; Human Form's Neurotoxin does more damage to healthy foes.",
+      "When in Spider Form, Spiderlings will attack the target that Elise uses Venomous Bite on.",
+      "Contrapartida enemiga: Elise's Spider Form is more dangerous when you are at low health, and her Human Form more potent when you are at high health."
+    ]
+  },
+  "Evelynn": {
+    "championId": "Evelynn",
+    "laneRole": "JUNGLE",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 642,
+      "baseArmor": 37,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Demon Shade",
+        "description": "When out of combat, Evelynn enters Demon Shade. Demon Shade heals Evelynn when she is low on health and grants Camouflage after level 6."
+      },
+      "q": {
+        "name": "Hate Spike",
+        "description": "Evelynn strikes out with her Lasher, dealing damage to the first unit hit. Then, Evelynn can shoot a line of spikes at nearby foes a few times."
+      },
+      "w": {
+        "name": "Allure",
+        "description": "Evelynn curses her target, causing her next attack or spell after a delay to charm her target and reduce their magic resist."
+      },
+      "e": {
+        "name": "Whiplash",
+        "description": "Evelynn whips her target with her Lasher, dealing damage. She then gains Move Speed for a short duration."
+      },
+      "r": {
+        "name": "Last Caress",
+        "description": "Evelynn briefly goes untargetable and decimates the area in front of her before warping backwards a long distance."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Allure's arm time might seem long, but the Charm and magic resist shred put Evelynn at an exteme advantage so are worth the wait.",
+      "While stealthed, pay attention to when you are (near) being detected by enemy champions. This is identified by the glowing yellow and red eyes over nearby enemy champions.",
+      "Contrapartida enemiga: Purchasing Vision Wards can help you detect Evelynn's location in order to prepare for her ambushes."
+    ]
+  },
+  "Ezreal": {
+    "championId": "Ezreal",
+    "laneRole": "BOT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 24,
+      "baseMr": 33,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Rising Spell Force",
+        "description": "Ezreal gains increasing Attack Speed each time he successfully hits a spell, stacking up to 5 times."
+      },
+      "q": {
+        "name": "Mystic Shot",
+        "description": "Ezreal fires a damaging bolt of energy which reduces all of his cooldowns slightly if it strikes an enemy unit."
+      },
+      "w": {
+        "name": "Essence Flux",
+        "description": "Ezreal fires an orb that sticks to the first champion or objective hit. If Ezreal hits an enemy with the orb, it detonates and deals damage."
+      },
+      "e": {
+        "name": "Arcane Shift",
+        "description": "Ezreal teleports to a target nearby location and fires a homing bolt which strikes the nearest enemy unit. Prioritizes enemies stuck with Essence Flux."
+      },
+      "r": {
+        "name": "Trueshot Barrage",
+        "description": "Ezreal winds up before firing a powerful barrage of energy that deals massive damage to each unit it passes through (damage is reduced for minions and non-epic monsters)."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Use Arcane Shift to help line up your other skill shots.",
+      "You can play Ezreal either as a Attack Damage carry or Ability Power carry depending on how you build him.",
+      "Contrapartida enemiga: Ezreal is a very fragile champion so take the fight to him."
+    ]
+  },
+  "Fiddlesticks": {
+    "championId": "Fiddlesticks",
+    "laneRole": "JUNGLE",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 650,
+      "baseArmor": 34,
+      "baseMr": 30,
+      "attackRange": 480,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "A Harmless Scarecrow",
+        "description": "Fiddlesticks' trinket is replaced by scarecrow effigies."
+      },
+      "q": {
+        "name": "Terrify",
+        "description": "Fiddlesticks damaging enemies with spells while unseen or targeting an enemy with Terrify's activation strikes a target unit with fear, causing it to flee in terror for a duration."
+      },
+      "w": {
+        "name": "Bountiful Harvest",
+        "description": "Fiddlesticks drains health from nearby enemies, dealing bonus execute damage at the end of the duration."
+      },
+      "e": {
+        "name": "Reap",
+        "description": "Fiddlesticks slashes an area with its scythe, slowing all enemies hit and silencing enemies hit in the center of the slash."
+      },
+      "r": {
+        "name": "Crowstorm",
+        "description": "A murder of crows flock wildly around Fiddlesticks, dealing damage per second to all enemy units in the area."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Fiddlesticks aprovechando su ventaja posicional en JUNGLE.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Fiora": {
+    "championId": "Fiora",
+    "laneRole": "TOP",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 33,
+      "baseMr": 32,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Duelist's Dance",
+        "description": "Fiora has revealed a Vital on this Champion. If she hits the Vital, she restores Health and gains Move Speed."
+      },
+      "q": {
+        "name": "Lunge",
+        "description": "Fiora lunges in a direction and stabs a nearby enemy, dealing physical damage and applying on-hit effects."
+      },
+      "w": {
+        "name": "Riposte",
+        "description": "Fiora parries all incoming damage and disables for a short time, then stabs in a direction. This stab slows the first enemy champion hit, or stuns them if Fiora blocked an immobilizing effect with this ability."
+      },
+      "e": {
+        "name": "Bladework",
+        "description": "Fiora has increased attack speed for the next two attacks. The first attack slows the target, and the second attack will critically strike."
+      },
+      "r": {
+        "name": "Grand Challenge",
+        "description": "Fiora reveals all four Vitals on an enemy champion and gains Move Speed while near them. If Fiora hits all four Vitals or if the target dies after she has hit at least one, Fiora and her allies in the area are healed over the next few seconds."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Thanks to Duelist's Dance, Fiora excels at quick trades. Use the Move Speed boost from striking a Vital to escape unscathed or set up for the next one.",
+      "Grand Challenge allows Fiora to take down even the most durable opponents and then recover if successful, so do not hesitate to attack the enemy's front line.",
+      "Contrapartida enemiga: Duelist's Dance shows you where Fiora will try to attack from, so be ready to punish her when she tries."
+    ]
+  },
+  "Fizz": {
+    "championId": "Fizz",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 26,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Nimble Fighter",
+        "description": "Fizz can move through units and takes a flat amount of reduced damage from all sources"
+      },
+      "q": {
+        "name": "Urchin Strike",
+        "description": "Fizz dashes through his target, dealing magic damage and applying on hit effects."
+      },
+      "w": {
+        "name": "Seastone Trident",
+        "description": "Fizz's attacks bleed his enemies, dealing magic damage over several seconds. Fizz can empower his next attack to deal bonus damage and empower his further attacks for a short time."
+      },
+      "e": {
+        "name": "Playful / Trickster",
+        "description": "Fizz hops into the air, landing gracefully upon his spear and becoming untargetable. From this position, Fizz can either slam the ground or choose to jump again before smashing back down."
+      },
+      "r": {
+        "name": "Chum the Waters",
+        "description": "Fizz tosses a fish in a direction that attaches to any champion that touches it, slowing the target. After a short delay, a shark erupts from the ground, knocking up the target and knocking any nearby enemies aside. All enemies hit are dealt magic damage and slowed."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Since Fizz can move through units, find opportunities in lane to walk through minions and apply Seastone Trident's passive - following it up with the ability's active attack after a few seconds.",
+      "Fizz's ultimate ability, Chum the Waters, can be aimed at an enemy or towards the area where you think they'll be going.",
+      "Contrapartida enemiga: Fizz's attacks becomes more deadly for a few seconds after he uses his empowered attack - keep him away while his trident is glowing!"
+    ]
+  },
+  "Galio": {
+    "championId": "Galio",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 24,
+      "baseMr": 32,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Colossal Smash",
+        "description": "Every few seconds, Galio's next basic attack deals bonus magic damage in an area."
+      },
+      "q": {
+        "name": "Winds of War",
+        "description": "Galio fires two windblasts that converge into a large tornado that deals damage over time."
+      },
+      "w": {
+        "name": "Shield of Durand",
+        "description": "Galio charges a defensive stance, moving slowly. Upon releasing the charge, Galio will taunt and damage nearby enemies."
+      },
+      "e": {
+        "name": "Justice Punch",
+        "description": "Galio will briefly step back and charge, knocking up the first enemy champion he encounters."
+      },
+      "r": {
+        "name": "Hero's Entrance",
+        "description": "Galio designates an ally's position as his landing spot, granting all allies in the area a magic shield. After a delay Galio smashes down location, knocking up nearby enemies."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "You can release Shield of Durand even while crowd controlled.",
+      "You can use the minimap ally icons to cast Hero's Entrance.",
+      "Contrapartida enemiga: Galio moves slower when he is charging Shield of Durand."
+    ]
+  },
+  "Gangplank": {
+    "championId": "Gangplank",
+    "laneRole": "TOP",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 31,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Trial by Fire",
+        "description": "Every few seconds, Gangplank's melee strike will set his opponent on fire."
+      },
+      "q": {
+        "name": "Parrrley",
+        "description": "Shoots target, plundering Gold for each enemy unit killed."
+      },
+      "w": {
+        "name": "Remove Scurvy",
+        "description": "Eats citrus to cure crowd control effects and restore Health."
+      },
+      "e": {
+        "name": "Powder Keg",
+        "description": "Gangplank uncovers a powder keg at target location. If he attacks it, it explodes, spreading the attack's damage to enemies in the area, slowing them."
+      },
+      "r": {
+        "name": "Cannon Barrage",
+        "description": "Gangplank signals his ship to bombard an area, slowing and damaging enemies."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Parrrley applies On Hit effects like Frozen Mallet or Black Cleaver.",
+      "Paying attention to low-health enemies on the map can land you a surprise kill with Cannon Barrage.",
+      "Contrapartida enemiga: Parrrley deals a high amount of physical damage. Items that grant Armor can help if an enemy Gangplank is doing well."
+    ]
+  },
+  "Garen": {
+    "championId": "Garen",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 690,
+      "baseArmor": 38,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Perseverance",
+        "description": "If Garen has not recently been struck by damage or enemy abilities, he regenerates a percentage of his total health each second."
+      },
+      "q": {
+        "name": "Decisive Strike",
+        "description": "Garen gains a burst of Move Speed, breaking free of all slows affecting him. His next attack strikes a vital area of his foe, dealing bonus damage and silencing them."
+      },
+      "w": {
+        "name": "Courage",
+        "description": "Garen passively increases his Armor and Magic Resist by killing enemies. He may also activate this ability to give him a shield and tenacity for a brief moment followed by a lesser amount of damage reduction for a longer duration."
+      },
+      "e": {
+        "name": "Judgment",
+        "description": "Garen rapidly spins his sword around his body, dealing physical damage to nearby enemies."
+      },
+      "r": {
+        "name": "Demacian Justice",
+        "description": "Garen calls upon the might of Demacia to attempt to execute an enemy champion."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Garen's regeneration greatly increases if he can avoid receiving damage for several seconds.",
+      "Judgment deals maximum damage when only hitting a single target. For effective trading, try to position such that only the enemy champion is hit.",
+      "Contrapartida enemiga: Stack armor items to lower the large amount of physical damage that Garen deals out."
+    ]
+  },
+  "Gnar": {
+    "championId": "Gnar",
+    "laneRole": "TOP",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 540,
+      "baseArmor": 32,
+      "baseMr": 30,
+      "attackRange": 175,
+      "resourceType": "Fury"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Rage Gene",
+        "description": "While in combat Gnar generates Rage. At maximum Rage his next ability will transform him into Mega Gnar, granting increased survivability and access to new spells."
+      },
+      "q": {
+        "name": "Boomerang Throw / Boulder Toss",
+        "description": "Gnar throws a boomerang that damages and slows enemies it hits before returning to him. If he catches the boomerang its cooldown is reduced.Mega Gnar instead throws a boulder that stops on the first unit hit, damaging and slowing everything nearby. It can then be picked up to reduce the cooldown."
+      },
+      "w": {
+        "name": "Hyper / Wallop",
+        "description": "Gnar's attacks and spells hype him up, dealing bonus damage and granting him Move Speed.Mega Gnar is too enraged to be hyper and instead can rear up on his hind legs and smash down on the area in front of him, stunning enemies in an area."
+      },
+      "e": {
+        "name": "Hop / Crunch",
+        "description": "Gnar leaps to a location and bounces off the head of any unit he lands on, traveling further.Mega Gnar is too large to bounce and instead lands with earth-shattering force, dealing damage in an area around him."
+      },
+      "r": {
+        "name": "GNAR!",
+        "description": "Mega Gnar throws everything around him in a chosen direction, dealing damage and slowing them. Any enemy that hits a wall is stunned and takes bonus damage."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Managing your Rage is very important. Try to time out your transformations so you can get maximum benefit from both forms.",
+      "Position yourself next to walls to bait your enemies into getting stunned by your ultimate.",
+      "Contrapartida enemiga: Gnar can't gain Rage for 15 seconds after he turns from big to little. Use this chance to engage on his team."
+    ]
+  },
+  "Gragas": {
+    "championId": "Gragas",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 38,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Happy Hour",
+        "description": "Gragas periodically heals upon using a skill."
+      },
+      "q": {
+        "name": "Barrel Roll",
+        "description": "Gragas rolls his cask to a location, which can be activated to explode or will explode on its own after 4 seconds. The potency of the explosion increases over time. Enemies struck by the blast have their Move Speed slowed."
+      },
+      "w": {
+        "name": "Drunken Rage",
+        "description": "Gragas samples his latest brew for 1 second. After finishing, he becomes boisterous and belligerent, dealing magic damage to all nearby enemies on his next basic attack and reducing damage received."
+      },
+      "e": {
+        "name": "Body Slam",
+        "description": "Gragas charges to a location and collides with the first enemy unit he comes across, dealing damage to all nearby enemy units and stunning them."
+      },
+      "r": {
+        "name": "Explosive Cask",
+        "description": "Gragas hurls his cask to a location, dealing damage and knocking back enemies caught in the blast radius."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "The damage reduction from Drunken Rage is applied when you start drinking, try to use it when you see damage coming your way.",
+      "Try to knock enemies back into your towers with Explosive Cask.",
+      "Contrapartida enemiga: Gragas can knock everybody away with his ultimate. Be careful that you don't get knocked into him or, worse, an enemy tower."
+    ]
+  },
+  "Graves": {
+    "championId": "Graves",
+    "laneRole": "JUNGLE",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 625,
+      "baseArmor": 33,
+      "baseMr": 33,
+      "attackRange": 425,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "New Destiny",
+        "description": "Graves' shotgun has some unique properties. He must reload when he runs out of ammo. Attacks fire 4 bullets, which cannot pass through units. Non-champions struck by multiple bullets are knocked back."
+      },
+      "q": {
+        "name": "End of the Line",
+        "description": "Graves fires an explosive shell that detonates after 1 second, or after colliding with terrain."
+      },
+      "w": {
+        "name": "Smoke Screen",
+        "description": "Graves fires a smoke canister at the target area creating a cloud of smoke that reduces sight range. Enemies caught in the initial impact are dealt magic damage and have their Move Speed reduced briefly."
+      },
+      "e": {
+        "name": "Quickdraw",
+        "description": "Graves dashes forward gaining an Armor and Magic Resist boost for several seconds. If Graves dashes towards an enemy champion, gain two stacks of True Grit instead. Hitting enemies with basic attacks lowers the cooldown of this skill and refreshes the resistance boost."
+      },
+      "r": {
+        "name": "Collateral Damage",
+        "description": "Graves fires an explosive shell dealing heavy damage to the first champion it hits. After hitting a champion or reaching the end of its range, the shell explodes dealing damage in a cone."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Smoke Screen can be used both to escape and to set up a kill.",
+      "Using Quickdraw to get into range and delivering a point blank Buckshot can do lots of damage.",
+      "Contrapartida enemiga: Graves deals mostly physical damage so Armor is an effective counter."
+    ]
+  },
+  "Gwen": {
+    "championId": "Gwen",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 39,
+      "baseMr": 32,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "A Thousand Cuts",
+        "description": "Gwen's attacks deal bonus magic damage based on the targets health. She heals for a portion of the damage dealt to champions by this effect."
+      },
+      "q": {
+        "name": "Snip Snip!",
+        "description": "Gwen snips her scissors in a cone up to 6 times dealing magic damage. Gwen deals true damage to units in the center and applies her passive to them on each snip."
+      },
+      "w": {
+        "name": "Hallowed Mist",
+        "description": "Gwen summons mist that protects her from enemies outside of it. She can only be targeted by enemies who enter the mist."
+      },
+      "e": {
+        "name": "Skip 'n Slash",
+        "description": "Gwen dashes a short distance then gains Attack Speed, attack range, and magic damage On-Hit for a few seconds. If she hits an enemy during that time, this Ability's cooldown is partially refunded."
+      },
+      "r": {
+        "name": "Needlework",
+        "description": "Gwen hurls a needle that slows enemies hit, deals magic damage, and applies A Thousand Cuts to champions hit. This ability can be cast up to two more times, with each cast throwing additional needles and dealing more damage."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Always be Attacking - In addition to dealing bonus damage, Gwen's Attacks empower or reset many of her Abilities.",
+      "Gwen can still damage enemies outside her Hallowed Mists, especially with her Ultimate's range.",
+      "Contrapartida enemiga: Gwen's Hallowed Mist shroud will only follow her once, after that it will dissipate when she leaves."
+    ]
+  },
+  "Hecarim": {
+    "championId": "Hecarim",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 625,
+      "baseArmor": 32,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Warpath",
+        "description": "Hecarim gains Attack Damage equal to a percentage of his bonus Move Speed."
+      },
+      "q": {
+        "name": "Rampage",
+        "description": "Hecarim cleaves nearby enemies dealing physical damage. If Hecarim damages at least one enemy, he increases the damage and lowers the cooldown of subsequent Rampages."
+      },
+      "w": {
+        "name": "Spirit of Dread",
+        "description": "Hecarim gains Armor and Magic Resist. Hecarim deals magic damage to nearby enemies, and gains Health equal to a percentage of any damage those enemies suffer."
+      },
+      "e": {
+        "name": "Devastating Charge",
+        "description": "Hecarim gains increasing Move Speed and can move through units for a short duration. His next attack knocks the target back and deals additional physical damage based on the distance he has traveled since activating the ability."
+      },
+      "r": {
+        "name": "Onslaught of Shadows",
+        "description": "Hecarim summons spectral riders and charges forward, dealing magic damage in a line. Hecarim creates a shockwave when he finishes his charge, causing nearby enemies to flee in terror."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Spirit of Dread restores Health when nearby enemies take damage, including damage dealt by allies. Cast this during a large fight to maximize Hecarim's survivability.",
+      "Devastating Charge deals more damage based on the distance traveled. Try using Onslaught of Shadows or Summoner Spells such as Ghost or Flash to maximize this damage.",
+      "Contrapartida enemiga: Hecarim gains life from nearby enemies with Spirit of Dread but lacks durability, use burst damage."
+    ]
+  }
+};
+
+// src/utils/codexDataParts/codex2.ts
+var CODEX_PART_2 = {
+  "Heimerdinger": {
+    "championId": "Heimerdinger",
+    "laneRole": "SUPPORT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 558,
+      "baseArmor": 19,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Hextech Affinity",
+        "description": "Gain Move Speed while near allied towers and turrets deployed by Heimerdinger."
+      },
+      "q": {
+        "name": "H-28 G Evolution Turret",
+        "description": "Heimerdinger lays down a rapid-fire cannon turret equipped with a secondary pass-through beam attack (turrets deal half damage to towers)."
+      },
+      "w": {
+        "name": "Hextech Micro-Rockets",
+        "description": "Heimerdinger fires long-range rockets that converge on his cursor."
+      },
+      "e": {
+        "name": "CH-2 Electron Storm Grenade",
+        "description": "Heimerdinger lobs a grenade at a location, dealing damage to enemy units, as well as stunning anyone directly hit and slowing surrounding units."
+      },
+      "r": {
+        "name": "UPGRADE!!!",
+        "description": "Heimerdinger invents an upgrade, causing his next spell to have increased effects."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Turret placement can be a deciding factor in a battle. Against most enemies turrets are best when they can support each other, but if the enemy has a lot of area of effect damage your turrets can be destroyed quickly. Placing turrets in brush can lead to a surprise attack in your favor.",
+      "The success of Electron Storm Grenade is very important to Heimerdinger's survival. The slow and stun both are capable of keeping enemies in place long enough to punish them, but it is also the first line of defense against a surprise attack.",
+      "Contrapartida enemiga: It's better to destroy all of Heimerdinger's turrets at once with the help of creeps than to fight them one at a time."
+    ]
+  },
+  "Hwei": {
+    "championId": "Hwei",
+    "laneRole": "MID",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 580,
+      "baseArmor": 21,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Signature of the Visionary",
+        "description": "Hwei primes enemy champions he damages with his abilities for his signature finishing touch.Hitting an enemy with a second damaging spell completes his signature, leaving it beneath them. The signature detonates after a short delay, dealing magic damage to all enemies in range."
+      },
+      "q": {
+        "name": "Subject: Disaster",
+        "description": "Hwei envisions a series of disasters, allowing him to paint a devastating blow.This ability replaces Hwei's abilities with damaging abilities: Devastating Fire, Severing Bolt, and Molten Fissure."
+      },
+      "w": {
+        "name": "Subject: Serenity",
+        "description": "Hwei envisions a series of serenities, allowing him to paint invigorating settings.This ability replaces Hwei's abilities with utility abilities: Fleeting Current, Pool of Reflection, and Stirring Lights."
+      },
+      "e": {
+        "name": "Subject: Torment",
+        "description": "Hwei envisions a series of torments, allowing him to paint controlling visages.This ability replaces Hwei's abilities with crowd control abilities: Grim Visage, Gaze of the Abyss, and Crushing Maw."
+      },
+      "r": {
+        "name": "Spiraling Despair",
+        "description": "Hwei paints a vision of pure despair. The first enemy champion struck becomes the center of an expanding painting that slows and damages nearby enemies. The vision explodes after reaching its maximum size or when the champion dies."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Calm down, breathe, and focus.",
+      "Each stroke requires precision and intention.",
+      "Contrapartida enemiga: Hwei needs to predict your positioning and take time to cast, catch him by surprise."
+    ]
+  },
+  "Illaoi": {
+    "championId": "Illaoi",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 656,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Prophet of an Elder God",
+        "description": "Illaoi and the Vessels she creates spawn Tentacles on nearby impassible terrain. Tentacles swing at spirits, Vessels, and victims of Illaoi's Harsh lesson. Tentacles deal physical damage to enemies hit, and will heal Illaoi if they damage a champion."
+      },
+      "q": {
+        "name": "Tentacle Smash",
+        "description": "Increases the damage dealt by Tentacles. When activated, Illaoi smashes down a Tentacle that deals physical damage."
+      },
+      "w": {
+        "name": "Harsh Lesson",
+        "description": "Illaoi leaps to her target, dealing physical damage and causing nearby Tentacles to also swing at the target."
+      },
+      "e": {
+        "name": "Test of Spirit",
+        "description": "Illaoi rips the spirit from a foe's body, forcing it to stand before her. Spirits echo a percentage of the damage they take to the original target. If killed, or if the target gets too far from the spirit, the target will become a Vessel and begin spawning Tentacles."
+      },
+      "r": {
+        "name": "Leap of Faith",
+        "description": "Illaoi smashes her idol into the ground, dealing physical damage to nearby enemies. A Tentacle spawns for each enemy champion hit."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Tentacles are an immense source of power. Don't fight without them.",
+      "Spirits inherit their target's current health. If making a",
+      "Contrapartida enemiga: Killing Tentacles whenever possible will make it much easier to win a fight against Illaoi."
+    ]
+  },
+  "Irelia": {
+    "championId": "Irelia",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 36,
+      "baseMr": 30,
+      "attackRange": 200,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Ionian Fervor",
+        "description": "When Irelia strikes enemies with spells she gains stacking bonus Attack Speed. At maximum stacks she also gains bonus damage on hit."
+      },
+      "q": {
+        "name": "Bladesurge",
+        "description": "Irelia dashes forward to strike her target, healing herself. If the target is Marked or dies to Bladesurge, its cooldown refreshes."
+      },
+      "w": {
+        "name": "Defiant Dance",
+        "description": "Irelia charges a strike that deals more damage as she charges. She takes reduced physical damage during the charge."
+      },
+      "e": {
+        "name": "Flawless Duet",
+        "description": "Irelia sends out two blades which converge on each other. Enemies caught in between are damaged, stunned and Marked."
+      },
+      "r": {
+        "name": "Vanguard's Edge",
+        "description": "Irelia fires a massive number of blades that explode outward upon hitting an enemy champion. Enemies hit by the blades are damaged and Marked. Afterwards the blades form a wall that will damage and slow enemies that walk through it."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Use Bladesurge to cover great distances by targeting low life minions on your way to champion targets.",
+      "Defiant Dance is not interrupted by crowd control, try timing it for incoming disables.",
+      "Contrapartida enemiga: Pay attention to Ionian Fervor stacks and try to engage Irelia when it is down."
+    ]
+  },
+  "Ivern": {
+    "championId": "Ivern",
+    "laneRole": "JUNGLE",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 27,
+      "baseMr": 30,
+      "attackRange": 475,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Friend of the Forest",
+        "description": "Ivern cannot attack or be attacked by non-epic monsters. Ivern can create magical groves on jungle camps which grow over time. When the grove is fully grown, Ivern may free the monsters to receive gold and experience."
+      },
+      "q": {
+        "name": "Rootcaller",
+        "description": "Ivern conjures a vine, dealing damage and rooting enemy targets hit. Ivern's allies can dash to the rooted target."
+      },
+      "w": {
+        "name": "Brushmaker",
+        "description": "In brush, Ivern and his nearby allies attacks deal bonus magic damage. Ivern can activate this ability to create a patch of brush."
+      },
+      "e": {
+        "name": "Triggerseed",
+        "description": "Ivern places a shield on an ally which explodes after a short duration slowing and damaging enemies. The shield refreshes if it hits no enemies."
+      },
+      "r": {
+        "name": "Daisy!",
+        "description": "Ivern summons his Sentinel friend Daisy to fight with him. Re-cast command Daisy to attack or move."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Try to help allies follow up a good Rootcaller hit with Triggerseed!",
+      "Use Brushmaker to set up future ambush spots!",
+      "Contrapartida enemiga: Ivern can be deceptively slippery. Be careful chasing him too far."
+    ]
+  },
+  "Janna": {
+    "championId": "Janna",
+    "laneRole": "SUPPORT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 570,
+      "baseArmor": 28,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Tailwind",
+        "description": "Janna's allies gain Move Speed moving towards her.Janna deals a portion of bonus Move Speed as bonus magic damage on hit and with Zephyr."
+      },
+      "q": {
+        "name": "Howling Gale",
+        "description": "By creating a localized change in pressure and temperature, Janna is able to create a small storm that grows in size with time. She can activate the spell again to release the storm. On release this storm will fly towards the direction it was cast in, dealing damage and knocking away any enemies in its path."
+      },
+      "w": {
+        "name": "Zephyr",
+        "description": "Janna summons an air elemental that passively increases her Move Speed and enables her to pass through units. She may also activate this ability to deal damage and slow an enemy's Move Speed."
+      },
+      "e": {
+        "name": "Eye Of The Storm",
+        "description": "Janna conjures a defensive gale that shields an ally champion or turret from incoming damage and increases their Attack Damage."
+      },
+      "r": {
+        "name": "Monsoon",
+        "description": "Janna surrounds herself in a magical storm, throwing enemies back. After the storm has settled, soothing winds heal nearby allies while the ability is active."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Eye of the Storm can be used on allied turrets.",
+      "Quickly firing a Howling Gale without the charge up can be used to heavily disable the other team.",
+      "Contrapartida enemiga: Save an interrupt ability for when Janna uses her ultimate."
+    ]
+  },
+  "JarvanIV": {
+    "championId": "JarvanIV",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 36,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Martial Cadence",
+        "description": "Jarvan's first basic attack on an enemy deals bonus physical damage based on their current Health. This effect cannot occur again on the same enemy for a few seconds."
+      },
+      "q": {
+        "name": "Dragon Strike",
+        "description": "Jarvan IV extends his lance, dealing physical damage and lowering the Armor of enemies in its path. Additionally, this will pull Jarvan to his Demacian Standard, knocking up enemies in his path."
+      },
+      "w": {
+        "name": "Golden Aegis",
+        "description": "Jarvan IV calls upon the ancient kings of Demacia to shield him from harm and slow surrounding enemies."
+      },
+      "e": {
+        "name": "Demacian Standard",
+        "description": "Jarvan IV carries the pride of Demacia, passively granting him bonus Attack Speed. Activating Demacian Standard allows Jarvan IV to place a Demacian flag that deals magic damage on impact and grants Attack Speed to nearby allied champions."
+      },
+      "r": {
+        "name": "Cataclysm",
+        "description": "Jarvan IV heroically leaps into battle at a target with such force that he terraforms the surrounding area to create an arena around them. Nearby enemies are damaged at the moment of impact."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "You can use the Dragon Strike / Demacian Standard combo to get out of your own Cataclysm arenas.",
+      "Split your basic attacks on different champions at the beginning of fights to maximize damage.",
+      "Contrapartida enemiga: Keep out of the path between Jarvan IV and his Demacian Standard to avoid being knocked up in the air."
+    ]
+  },
+  "Jax": {
+    "championId": "Jax",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 650,
+      "baseArmor": 36,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Relentless Assault",
+        "description": "Jax's consecutive basic attacks continuously increase his Attack Speed."
+      },
+      "q": {
+        "name": "Leap Strike",
+        "description": "Jax leaps toward a unit. If they are an enemy, he strikes them with his weapon."
+      },
+      "w": {
+        "name": "Empower",
+        "description": "Jax charges his weapon with energy, causing his next attack to deal additional damage."
+      },
+      "e": {
+        "name": "Counter Strike",
+        "description": "Jax's combat prowess allows him to dodge all incoming attacks for a short duration and then quickly counterattack, stunning all surrounding enemies."
+      },
+      "r": {
+        "name": "Grandmaster-at-Arms",
+        "description": "Every third consecutive attack deals additional Magic Damage. Additionally, Jax can activate this ability to deal damage around himself and strengthen his resolve, increasing his Armor and Magic Resist for a short duration."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Jax can Leap Strike to friendly units, including wards. You can use them to plan your escape.",
+      "Jax benefits greatly from items that have both Ability Power and Attack Damage such as Guinsoo's Rageblade and Hextech Gunblade.",
+      "Contrapartida enemiga: Try to engage him in short bursts instead of going toe-to-toe with him. Preventing him from attacking consecutively drastically lowers his damage output."
+    ]
+  },
+  "Jayce": {
+    "championId": "Jayce",
+    "laneRole": "TOP",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 590,
+      "baseArmor": 22,
+      "baseMr": 30,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Hextech Capacitor",
+        "description": "When Jayce swaps weapons he gains Move Speed for a short duration."
+      },
+      "q": {
+        "name": "To the Skies! / Shock Blast",
+        "description": "Hammer Stance: Leaps to an enemy dealing physical damage and slowing enemies.Cannon Stance: Fires an orb of electricity that detonates upon hitting an enemy (or reaching the end of its path) dealing physical damage to all enemies hit."
+      },
+      "w": {
+        "name": "Lightning Field / Hyper Charge",
+        "description": "Hammer Stance: Passive: Restores Mana per strike. Active: Creates a field of lightning damaging nearby enemies for several seconds.Cannon Stance: Gains a burst of energy, increasing Attack Speed to maximum for several attacks."
+      },
+      "e": {
+        "name": "Thundering Blow / Acceleration Gate",
+        "description": "Hammer Stance: Deals magic damage to an enemy and knocks them back a short distance.Cannon Stance: Deploys an Acceleration Gate increasing the Move Speed of all allied champions who pass through it. If Shock Blast is fired through the gate the missile speed, range, and damage will increase."
+      },
+      "r": {
+        "name": "Mercury Cannon / Mercury Hammer",
+        "description": "Hammer Stance: Transforms the Mercury Hammer into the Mercury Cannon gaining new abilities and increased range. The first attack in this form reduces the target's Armor and Magic Resist.Cannon Stance: Transforms the Mercury Cannon into the Mercury Hammer gaining new abilities and increasing Armor and Magic Resist. The first attack in this form deals additional magic damage."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Be sure to switch stances often. It will enhance your attacks and grant you quick bursts of speed.",
+      "If you find yourself taking lots of damage, try using Jayce's Hammer Stance, as it grants you additional defenses.",
+      "Contrapartida enemiga: Jayce can attack in melee or at range. Pay attention to his stance and weapon color to know how he is going to attack."
+    ]
+  },
+  "Jhin": {
+    "championId": "Jhin",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 655,
+      "baseArmor": 24,
+      "baseMr": 33,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Whisper",
+        "description": "Jhin's hand cannon, Whisper, is a precise instrument designed to deal superior damage. It fires at a fixed rate and carries only four shots. Jhin imbues the final bullet with dark magics to critically strike and deal bonus execute damage. Whenever Whisper crits, it inspires Jhin with a burst of Move Speed."
+      },
+      "q": {
+        "name": "Dancing Grenade",
+        "description": "Jhin launches a magical cartridge at an enemy. It can hit up to four targets and gains damage each time it kills."
+      },
+      "w": {
+        "name": "Deadly Flourish",
+        "description": "Jhin brandishes his cane, firing a single shot with incredible range. It pierces through minions and monsters, but stops on the first champion hit. If the target was recently struck by Jhin's allies, lotus traps, or damaged by Jhin, they are rooted."
+      },
+      "e": {
+        "name": "Captive Audience",
+        "description": "Jhin places an invisible lotus trap that blooms when walked over. It slows nearby enemies before dealing damage with an explosion of serrated petals. Beauty in Death - When Jhin kills an enemy champion, a lotus trap will bloom near their corpse."
+      },
+      "r": {
+        "name": "Curtain Call",
+        "description": "Jhin channels, transforming Whisper into a shoulder-mounted mega-cannon. It is able to fire 4 super shots at extreme range that pierce through minions and monsters, but stop on the first champion impacted. Whisper cripples enemies hit, which slows them and deals execute damage. The 4th shot is perfectly crafted, epically powerful, and guaranteed to critically strike."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Deadly Flourish has incredible range. When approaching a fight be sure to look ahead for enemies that could be rooted.",
+      "Your ultimate deals significantly less damage to enemies with full health. Look to pick off weakened targets as they run away.",
+      "Contrapartida enemiga: Deadly Flourish only roots those hit by one of Jhin's basic attacks, traps, or allies within the last 4 seconds."
+    ]
+  },
+  "Jinx": {
+    "championId": "Jinx",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 26,
+      "baseMr": 33,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Get Excited!",
+        "description": "Jinx receives massively increased Move Speed and Attack Speed whenever she helps kill or destroy an enemy champions epic jungle monster, or structure."
+      },
+      "q": {
+        "name": "Switcheroo!",
+        "description": "Jinx modifies her basic attacks by swapping between Pow-Pow, her minigun and Fishbones, her rocket launcher. Attacks with Pow-Pow grant Attack Speed, while attacks with Fishbones deal area of effect damage, gain increased range, but drain Mana and attack slower."
+      },
+      "w": {
+        "name": "Zap!",
+        "description": "Jinx uses Zapper, her shock pistol, to fire a blast that deals damage to the first enemy hit, slowing and revealing it."
+      },
+      "e": {
+        "name": "Flame Chompers!",
+        "description": "Jinx throws out a line of snare grenades that explode after 5 seconds, lighting enemies on fire. Flame Chompers will bite enemy champions who walk over them, rooting them in place."
+      },
+      "r": {
+        "name": "Super Mega Death Rocket!",
+        "description": "Jinx fires a super rocket across the map that gains damage as it travels. The rocket will explode upon colliding with an enemy champion, dealing damage to it and surrounding enemies based on their missing Health."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Rockets aren't always the best choice! Jinx's minigun is incredibly powerful when fully ramped up. Switch to it whenever an enemy champion gets too close.",
+      "Jinx's rockets deal full damage to all enemies in the explosion. Use them on minions in lane to hit nearby enemy champions without drawing minion aggro.",
+      "Contrapartida enemiga: Jinx's minigun takes time to ramp up. If you see her poking with rockets try to jump on her and burst her down."
+    ]
+  },
+  "Kaisa": {
+    "championId": "Kaisa",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 25,
+      "baseMr": 33,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Second Skin",
+        "description": "Kai'Sa's basic attacks stack Plasma, dealing increasing bonus magic damage. Allies' immobilizing effects help stack Plasma. Additionally, Kai'Sa's item purchases upgrade her basic spells to have more powerful properties."
+      },
+      "q": {
+        "name": "Icathian Rain",
+        "description": "Kai'Sa shoots a swarm of missiles that seek out nearby targets.Living Weapon: Icathian Rain is upgraded to shoot more missiles."
+      },
+      "w": {
+        "name": "Void Seeker",
+        "description": "Kai'Sa shoots a long range missile, marking enemies with her passive.Living Weapon: Void Seeker is upgraded to apply more passive marks and reduce cooldown on champion hit."
+      },
+      "e": {
+        "name": "Supercharge",
+        "description": "Kai'Sa briefly increases her Move Speed, then increases her Attack Speed.Living Weapon: Supercharge is upgraded to briefly grant Invisibility."
+      },
+      "r": {
+        "name": "Killer Instinct",
+        "description": "Kai'Sa dashes near an enemy champion."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Try to catch enemy carries alone to burst them with Icathian Rain.",
+      "Work with your teammates to set up your Ultimate and optimize damage with your passive.",
+      "Contrapartida enemiga: Kai'Sa is very good at picking off isolated enemies. Stick together against her."
+    ]
+  },
+  "Kalista": {
+    "championId": "Kalista",
+    "laneRole": "BOT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 560,
+      "baseArmor": 24,
+      "baseMr": 33,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Martial Poise",
+        "description": "Enter a movement command while winding up Kalista's basic attack or Pierce to lunge a short distance when she launches her attack."
+      },
+      "q": {
+        "name": "Pierce",
+        "description": "Throw a fast moving spear that passes through enemies it kills."
+      },
+      "w": {
+        "name": "Sentinel",
+        "description": "Gain bonus damage when Kalista and her Oathsworn strike the same target. Activate to send a soul to scout out the path, revealing the area in front of it."
+      },
+      "e": {
+        "name": "Rend",
+        "description": "Attacks impale their targets with spears. Activate to rip the spears out, slowing and dealing escalating damage."
+      },
+      "r": {
+        "name": "Fate's Call",
+        "description": "Kalista teleports the Oathsworn ally to herself. They gain the ability to dash toward a position, knocking enemy champions back."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Rend is a valuable last hitting aid, since its cooldown resets if it kills a target.",
+      "Entering a move order once to trigger Martial Poise will not clear Kalista's basic attack target.",
+      "Contrapartida enemiga: Kalista's mobility is dependent upon attacking. This means it is low when she is outside of her attack range and that Attack Speed slows reduce the amount of distance she can cover in an engagement."
+    ]
+  },
+  "Karma": {
+    "championId": "Karma",
+    "laneRole": "SUPPORT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 28,
+      "baseMr": 30,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Gathering Fire",
+        "description": "Karma's damaging abilities will reduce the cooldown of Mantra."
+      },
+      "q": {
+        "name": "Inner Flame",
+        "description": "Karma sends forth a ball of spirit energy that explodes and deals damage upon hitting an enemy unit.Mantra Bonus: In addition to the explosion, Mantra increases the destructive power of her Inner Flame, creating a cataclysm which deals damage after a short delay."
+      },
+      "w": {
+        "name": "Focused Resolve",
+        "description": "Karma creates a tether between herself and a targeted enemy, dealing damage and revealing them. If the tether is not broken, the enemy will be rooted and damaged again.Mantra Bonus: Karma strengthens the link, healing herself and extending the root duration."
+      },
+      "e": {
+        "name": "Inspire",
+        "description": "Karma summons a protective shield that absorbs incoming damage and increases the Move Speed of the protected ally.Mantra Bonus: Energy radiates out from her target, strengthening the initial shield and applying Inspire to nearby allied champions."
+      },
+      "r": {
+        "name": "Mantra",
+        "description": "Karma empowers her next ability to do an additional effect. Mantra is available at level 1 and does not require a skill point."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Gathering Fire rewards aggressive play. Look to land abilities and basic attacks on your opponent to lower Mantra's cooldown and stay on the offensive.",
+      "When using Focused Resolve, slow your opponents with Inner Flame or speed yourself up with Inspire if you're having trouble sticking to a target.",
+      "Contrapartida enemiga: Karma's passive lowers her Mantra cooldown when she hits enemy champions with abilities and basic attacks. Deny her from getting free hits on you."
+    ]
+  },
+  "Karthus": {
+    "championId": "Karthus",
+    "laneRole": "JUNGLE",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 21,
+      "baseMr": 30,
+      "attackRange": 450,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Death Defied",
+        "description": "Upon dying, Karthus enters a spirit form that allows him to continue casting spells."
+      },
+      "q": {
+        "name": "Lay Waste",
+        "description": "Karthus unleashes a delayed blast at a location, dealing damage to nearby enemies. Deals increased damage to isolated enemies."
+      },
+      "w": {
+        "name": "Wall of Pain",
+        "description": "Karthus creates a passable screen of leeching energy. Any enemy units that walk through the screen have their Move Speed and Magic Resist reduced for a period."
+      },
+      "e": {
+        "name": "Defile",
+        "description": "Karthus passively steals energy from his victims, gaining Mana on each kill. Alternatively, Karthus can surround himself in the souls of his prey, dealing damage to nearby enemies, but quickly draining his own Mana."
+      },
+      "r": {
+        "name": "Requiem",
+        "description": "After channeling for 3 seconds, Karthus deals damage to all enemy champions."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Ask your allies to help point out when you should use Requiem to get kills in different lanes.",
+      "Lay Waste is very strong at farming minions and harassing enemy champions.",
+      "Contrapartida enemiga: Karthus can cast spells for a short duration after he is killed. Move away from his corpse to be safe."
+    ]
+  },
+  "Kassadin": {
+    "championId": "Kassadin",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 646,
+      "baseArmor": 21,
+      "baseMr": 30,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Void Stone",
+        "description": "Kassadin takes reduced magic damage and ignores unit collision."
+      },
+      "q": {
+        "name": "Null Sphere",
+        "description": "Kassadin fires an orb of void energy at a target, dealing damage and interrupting channels. The excess energy forms around himself, granting a temporary shield that absorbs magic damage."
+      },
+      "w": {
+        "name": "Nether Blade",
+        "description": "Passive: Kassadin's basic attacks deal bonus magic damage. Active: Kassadin's next basic attack deals significant bonus magic damage and restores Mana."
+      },
+      "e": {
+        "name": "Force Pulse",
+        "description": "Kassadin draws energy from spells cast in his vicinity. Upon charging up, Kassadin can use Force Pulse to damage and slow enemies in a cone in front of him."
+      },
+      "r": {
+        "name": "Riftwalk",
+        "description": "Kassadin teleports to a nearby location dealing damage to nearby enemy units. Multiple Riftwalks in a short period of time cost additional Mana but also deal additional damage."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Kassadin has multiple item paths; he can go caster via Mana and Ability Power or anti-caster with Cooldown Reduction and Magic Resist.",
+      "Kassadin's ultimate has many uses and is on a shorter cooldown than most, use it often.",
+      "Contrapartida enemiga: Kassadin deals mostly magic damage. If he's doing well consider buying magic resist items like Mercury's Treads and Banshee's Veil."
+    ]
+  },
+  "Katarina": {
+    "championId": "Katarina",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 672,
+      "baseArmor": 32,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Voracity",
+        "description": "Whenever an enemy champion dies that Katarina has damaged recently, her remaining ability cooldowns are dramatically reduced.If Katarina picks up a Dagger, she uses it to slash through all nearby enemies, dealing magic damage."
+      },
+      "q": {
+        "name": "Bouncing Blade",
+        "description": "Katarina throws a Dagger at the target that then bounces to nearby enemies before ricocheting onto the ground."
+      },
+      "w": {
+        "name": "Preparation",
+        "description": "Katarina gains a burst of Move Speed, tossing a Dagger into the air directly above herself."
+      },
+      "e": {
+        "name": "Shunpo",
+        "description": "Katarina blinks to the target, striking it if its an enemy, or striking the nearest enemy otherwise."
+      },
+      "r": {
+        "name": "Death Lotus",
+        "description": "Katarina becomes a flurry of blades, dealing massive magic damage while she channels to the 3 nearest enemy champions."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Picking up Daggers will significantly reduce Shunpo's cooldown.",
+      "Try waiting until the other team is distracted with fighting your team, and use Shunpo to teleport into the fray and unleash a devastating Death Lotus.",
+      "Contrapartida enemiga: Katarina's abilities deal magic damage, so even if she's building Attack Damage items, get magic resistance to counter her."
+    ]
+  },
+  "Kayle": {
+    "championId": "Kayle",
+    "laneRole": "TOP",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 670,
+      "baseArmor": 26,
+      "baseMr": 22,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Divine Ascent",
+        "description": "Kayle's attacks are empowered by the heavens as she levels up and spends skill points. Her wings are lit aflame as she progressively gains Attack Speed, Move Speed, Attack Range, and waves of fire on her attacks."
+      },
+      "q": {
+        "name": "Radiant Blast",
+        "description": "Kayle conjures a portal, summoning a celestial sword that pierces through enemies, slowing, damaging, and reducing the resistances of all hit."
+      },
+      "w": {
+        "name": "Celestial Blessing",
+        "description": "Blessed by the divine, Kayle heals and grants Move Speed to herself and the nearest ally."
+      },
+      "e": {
+        "name": "Starfire Spellblade",
+        "description": "Passive: Kayle's celestial sword, Virtue, deals bonus magic damage to enemies she attacks.Active: Kayle's next attack smites her target with celestial fire, dealing bonus damage proportionate to their missing health."
+      },
+      "r": {
+        "name": "Divine Judgment",
+        "description": "Kayle makes an ally invulnerable and calls upon former Aspects of Justice to purify the area around her target with a holy rain of swords."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Using Divine Judgment on a high-DPS ally can turn the tides of battle by giving your ally free reign to attack.",
+      "Kayle's attacks become incredibly powerful once she gains attack range from Divine Ascent. Play safe until then.",
+      "Contrapartida enemiga: Divine Judgment only grants Kayle or her allies immunity to damage. Slows and stuns can still be applied, so trap them if they're being overzealous."
+    ]
+  },
+  "Kayn": {
+    "championId": "Kayn",
+    "laneRole": "JUNGLE",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 655,
+      "baseArmor": 38,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "The Darkin Scythe",
+        "description": "Kayn wields an ancient weapon and fights Rhaast, the darkin within it, for control. Either the Darkin will triumph, or Kayn will master Rhaast and become the Shadow Assassin.Darkin: Heal for a percentage of spell damage dealt to champions.Shadow Assassin: For the first few seconds in combat with enemy champions, deal bonus damage."
+      },
+      "q": {
+        "name": "Reaping Slash",
+        "description": "Kayn dashes, then slashes. Both deal damage."
+      },
+      "w": {
+        "name": "Blade's Reach",
+        "description": "Kayn damages and slows targets in a line."
+      },
+      "e": {
+        "name": "Shadow Step",
+        "description": "Kayn can walk through terrain."
+      },
+      "r": {
+        "name": "Umbral Trespass",
+        "description": "Kayn hides in an enemy's body, dealing massive damage when he bursts out."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Look at the line-up of both your team and the enemy's team when picking your form.",
+      "Remember that nearby enemies can see which wall you're in.",
+      "Contrapartida enemiga: Umbral Trespass requires Kayn to damage a target first. Try to dodge Blade's Reach to deny him a long range cast of Umbral Trespass."
+    ]
+  },
+  "Kennen": {
+    "championId": "Kennen",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 580,
+      "baseArmor": 29,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Energy"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Mark of the Storm",
+        "description": "Kennen stuns enemies he hits 3 times with his abilities."
+      },
+      "q": {
+        "name": "Thundering Shuriken",
+        "description": "Kennen throws a fast moving shuriken towards a location, causing damage and adding a Mark of the Storm to any opponent that it hits."
+      },
+      "w": {
+        "name": "Electrical Surge",
+        "description": "Kennen passively deals extra damage and adds a Mark of the Storm to his target every few attacks, and he can activate this ability to damage and add another Mark of the Storm to targets who are already marked."
+      },
+      "e": {
+        "name": "Lightning Rush",
+        "description": "Kennen morphs into a lightning form, enabling him to pass through units and apply a Mark of the Storm. Kennen gains Move Speed when entering this form, and attack speed when leaving it."
+      },
+      "r": {
+        "name": "Slicing Maelstrom",
+        "description": "Kennen summons a storm that strikes at nearby enemy champions for magical damage."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "You can stun your opponents by inflicting 3 Marks of the Storm upon them.",
+      "Lightning Rush can be used to initiate fights with its Energy return component, allowing him to use other abilities afterward.",
+      "Contrapartida enemiga: Consider playing a bit more cautiously around Kennen when you have a Mark of the Storm debuff. If he hits you with 3 Marks of the Storm, you will get stunned."
+    ]
+  },
+  "Khazix": {
+    "championId": "Khazix",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 643,
+      "baseArmor": 32,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Unseen Threat",
+        "description": "Nearby enemies that are Isolated from their allies are marked. Kha'Zix's abilities have interactions with Isolated targets.When Kha'Zix is not visible to the enemy team, he gains Unseen Threat, causing his next basic attack against an enemy champion to deal bonus magic damage and slow them for a few seconds."
+      },
+      "q": {
+        "name": "Taste Their Fear",
+        "description": "Deals physical damage to the target. Damage increased on Isolated targets. If he chooses to Evolve Reaper Claws, this refunds a percent of it's cooldown against Isolated targets. Kha'Zix also gains increased range on his basic attacks and Taste Their Fear."
+      },
+      "w": {
+        "name": "Void Spike",
+        "description": "Kha'Zix fires exploding spikes that deal physical damage to enemies hit. Kha'Zix is healed if he is also within the explosion radius. If he chooses to Evolve Spike Racks, Void Spike now fires three spikes in a cone, slow enemies hit, and reveals enemy champions hit for 2 seconds. Isolated targets are slowed for extra."
+      },
+      "e": {
+        "name": "Leap",
+        "description": "Kha'Zix leaps to an area, dealing physical damage upon landing. If he chooses to Evolve Wings, Leap's range increases by 200 and the cooldown resets on champion kill or assist."
+      },
+      "r": {
+        "name": "Void Assault",
+        "description": "Each rank allows Kha'Zix to evolve one of his abilities, giving it a unique additional effect. When activated, Kha'Zix becomes Invisible, triggering Unseen Threat and increasing Move Speed. If he chooses to Evolve Adaptive Cloaking, Void Assault gains increased Invisibility duration, and an additional use."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Enemies are considered isolated if they have no allies within a short distance. The damage of Taste Their Fear is massively increased against these targets.",
+      "Unseen Threat activates when Kha'Zix cannot be seen by the enemy team. Reactivate by using brush or Void Assault. Don't forget to apply Unseen Threat by autoattacking enemy champions.",
+      "Contrapartida enemiga: Taste Their Fear deals bonus damage to targets that are isolated. Gain an advantage by fighting near allied minions, champions, or turrets."
+    ]
+  },
+  "Kindred": {
+    "championId": "Kindred",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 595,
+      "baseArmor": 29,
+      "baseMr": 33,
+      "attackRange": 500,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Mark of the Kindred",
+        "description": "Kindred can mark targets to Hunt. Successfully completing a Hunt permanently empowers Kindred's basic abilities. Every 4 hunts completed also increases Kindred's basic attack range."
+      },
+      "q": {
+        "name": "Dance of Arrows",
+        "description": "Kindred tumbles and shoots up to three arrows at nearby targets."
+      },
+      "w": {
+        "name": "Wolf's Frenzy",
+        "description": "Wolf enrages and attacks enemies around him. Lamb passively gains stacks by moving and attacking. When fully charged, Lamb's next attack restores health."
+      },
+      "e": {
+        "name": "Mounting Dread",
+        "description": "Lamb fires a carefully placed shot, slowing the target. If Lamb attacks the target two more times, her third attack instead directs Wolf to pounce on the enemy, savaging them for massive damage."
+      },
+      "r": {
+        "name": "Lamb's Respite",
+        "description": "Lamb grants all living things inside a zone a respite from death. Until the effect ends, nothing can die. At the end, units are healed."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Moving around between attacks while jungling will help you avoid damage and also generate more heals from Wolf's Frenzy.",
+      "Pick which Hunts you want to pursue carefully; getting many of them is the key to success as the game goes on.",
+      "Contrapartida enemiga: Kindred is fragile - turn the pressure up on her, and she will be forced to play cautiously."
+    ]
+  },
+  "Kled": {
+    "championId": "Kled",
+    "laneRole": "TOP",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 410,
+      "baseArmor": 35,
+      "baseMr": 28,
+      "attackRange": 125,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Skaarl, the Cowardly Lizard",
+        "description": "Kled rides his trusty steed, Skaarl, who takes damage for him. When Skaarl's health depletes, Kled dismounts.While dismounted, Kled's abilities change and he deals less damage to champions. Kled can restore Skaarl's courage by fighting enemies. At maximum courage, Kled remounts with a portion of Skaarl's health."
+      },
+      "q": {
+        "name": "Bear Trap on a Rope",
+        "description": "Kled throws a bear trap that damages and hooks an enemy champion. If shackled for a short duration, the target takes additional physical damage and is yanked toward Kled.When dismounted, this ability is replaced by Pocket Pistol, a ranged gun blast that knocks back Kled and restores courage."
+      },
+      "w": {
+        "name": "Violent Tendencies",
+        "description": "Kled gains massive attack speed for four attacks. The fourth attack deals more damage."
+      },
+      "e": {
+        "name": "Jousting",
+        "description": "Kled dashes, dealing physical damage and gaining a short burst of speed. Kled can cast this ability again to dash back through his initial target, dealing the same damage."
+      },
+      "r": {
+        "name": "Chaaaaaaaarge!!!",
+        "description": "Kled and Skaarl charge to a location, leaving a speed-granting trail behind them and gaining a shield. Skaarl locks onto and rams the first enemy champion encountered."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Kled generates some courage by killing minions, but gets much more from fighting Champions.",
+      "The last hit of Violent Tendencies deals more damage than the first three - make sure you hit it!",
+      "Contrapartida enemiga: Kled generates courage by damaging enemies with his Pocket Pistol and basic attacks, killing minions, and attacking structures or epic monsters."
+    ]
+  },
+  "KogMaw": {
+    "championId": "KogMaw",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 635,
+      "baseArmor": 24,
+      "baseMr": 33,
+      "attackRange": 500,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Icathian Surprise",
+        "description": "4 seconds after dying, Kogmaw explodes, dealing true damage to surrounding enemies."
+      },
+      "q": {
+        "name": "Caustic Spittle",
+        "description": "Kog'Maw launches a corrosive projectile which deals magic damage and corrodes the target's armor and magic resist for a short time. Kog'Maw also gains additional attack speed."
+      },
+      "w": {
+        "name": "Bio-Arcane Barrage",
+        "description": "Kog'Maw's attacks gain range and deal a percent of the target's maximum health as magic damage %i:OnHit% On-Hit."
+      },
+      "e": {
+        "name": "Void Ooze",
+        "description": "Kog'Maw launches a peculiar ooze which damages all enemies it passes through and leaves a trail which slows enemies who stand on it."
+      },
+      "r": {
+        "name": "Living Artillery",
+        "description": "Kog'Maw fires an artillery shell at a great distance dealing magic damage (increased significantly on low health enemies) and revealing non-stealthed targets. Additionally, multiple Living Artilleries in a short period of time cause them to cost additional Mana."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Kog'Maw can outrange most champions with his Bio-Arcane Barrage ability.",
+      "Use Void Ooze to set up a perfect Living Artillery.",
+      "Contrapartida enemiga: Kog'Maw doesn't have a good escape ability, so he is especially prone to ganks."
+    ]
+  },
+  "KSante": {
+    "championId": "KSante",
+    "laneRole": "TOP",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 625,
+      "baseArmor": 36,
+      "baseMr": 30,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Dauntless Instinct",
+        "description": "K'Sante's Abilities mark targets to take more damage on his next Attack.When All Out, K'Sante deals more damage with all Attacks and Abilities."
+      },
+      "q": {
+        "name": "Ntofo Strikes",
+        "description": "K'Sante strikes, damaging and slowing enemies in a short line.On hit, grants a stack of Ntofo Strikes. At 2 stacks, K'Sante fires a shockwave that pulls enemies in.When All Out, cooldown is reduced."
+      },
+      "w": {
+        "name": "Path Maker",
+        "description": "K'Sante charges up, taking reduced damage, then dashes, knocking back and stunning enemies.When All Out, deals increased damage and no longer knocks back or stuns."
+      },
+      "e": {
+        "name": "Footwork",
+        "description": "K'Sante dashes and gains a shield. If targeting an ally, K'Sante dashes to the ally with increased range and both gain a shield.When All Out, cooldown is reduced and speed is increased."
+      },
+      "r": {
+        "name": "All Out",
+        "description": "K'Sante knocks an enemy back, launching them through any wall in their path. Then, K'Sante goes All Out and dashes after them, gaining increased damage, healing, and transformed abilities at the cost of reduced defenses."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Use Sonic Wave before Dragon's Rage so you can chase the target with Resonating Strike.",
+      "Take advantage of Flurry by weaving in basic attacks between spell casts - this maximizes damage output and minimizes Energy loss.",
+      "Contrapartida enemiga: Stay spread out to minimize the impact of Lee Sin's ultimate, Dragon's Rage."
+    ]
+  },
+  "Leblanc": {
+    "championId": "Leblanc",
+    "laneRole": "MID",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 598,
+      "baseArmor": 22,
+      "baseMr": 30,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Mirror Image",
+        "description": "When LeBlanc drops below 40% Health, she becomes invisible for 1 second and creates a Mirror Image that deals no damage and lasts for up to 8 seconds."
+      },
+      "q": {
+        "name": "Sigil of Malice",
+        "description": "LeBlanc projects a sigil, dealing damage and marking the target for 3.5 seconds. Damaging the marked target with an ability detonates the sigil, dealing additional damage. If either part kills the target, Leblanc refunds the Mana cost and part of this spell's remaining Cooldown."
+      },
+      "w": {
+        "name": "Distortion",
+        "description": "LeBlanc dashes to a location, dealing damage to enemies near her destination. For the next 4 seconds, activate Distortion again to return LeBlanc to her starting location."
+      },
+      "e": {
+        "name": "Ethereal Chains",
+        "description": "LeBlanc launches a chain that shackles the first enemy hit. If the target remains shackled for 1.5 seconds, LeBlanc roots them and deals additional damage."
+      },
+      "r": {
+        "name": "Mimic",
+        "description": "LeBlanc casts a mimicked version of one of her basic spells."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Distortion allows you to be aggressive with your other spells while being able to return to safety.",
+      "Using Distortion can help your positioning to land Ethereal Chains.",
+      "Contrapartida enemiga: LeBlanc's ultimate can create fake LeBlancs during her spellcast or, rarely, at a distant position."
+    ]
+  },
+  "LeeSin": {
+    "championId": "LeeSin",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 645,
+      "baseArmor": 36,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Energy"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Flurry",
+        "description": "After Lee Sin uses an ability, his next 2 basic attacks gain Attack Speed and return Energy."
+      },
+      "q": {
+        "name": "Sonic Wave / Resonating Strike",
+        "description": "Sonic Wave: Lee Sin projects a discordant wave of sound to locate his enemies, dealing physical damage to the first enemy it encounters. If Sonic Wave hits, Lee Sin can cast Resonating Strike for the next 3 seconds.Resonating Strike: Lee Sin dashes to the enemy hit by Sonic Wave, dealing physical damage based on the target's missing Health."
+      },
+      "w": {
+        "name": "Safeguard / Iron Will",
+        "description": "Safeguard: Lee Sin rushes to target ally, shielding himself from damage. If the ally is a champion, they are also shielded. After using Safeguard, Lee Sin can cast Iron Will.Iron Will: Lee Sin's intense training allows him to thrive in battle. Lee Sin gains Omnivamp."
+      },
+      "e": {
+        "name": "Tempest / Cripple",
+        "description": "Tempest: Lee Sin smashes the ground, sending out a shockwave that deals magic damage and reveals enemy units hit. If Tempest hits an enemy, Lee Sin can cast cripple.Cripple: Lee Sin cripples nearby enemies damaged by Tempest, reducing their Move Speed. Move Speed recovers gradually over the duration."
+      },
+      "r": {
+        "name": "Dragon's Rage",
+        "description": "Lee Sin performs a powerful roundhouse kick launching his target back, dealing physical damage to the target and any enemies they collide with. Enemies the target collides with are knocked into the air for a short duration. This technique was taught to him by Jesse Perring, although Lee Sin does not kick players off the map."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Use Sonic Wave before Dragon's Rage so you can chase the target with Resonating Strike.",
+      "Take advantage of Flurry by weaving in basic attacks between spell casts - this maximizes damage output and minimizes Energy loss.",
+      "Contrapartida enemiga: Stay spread out to minimize the impact of Lee Sin's ultimate, Dragon's Rage."
+    ]
+  },
+  "Leona": {
+    "championId": "Leona",
+    "laneRole": "SUPPORT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 646,
+      "baseArmor": 43,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Sunlight",
+        "description": "Damaging spells afflict enemies with Sunlight for 1.5 seconds. When allied Champions deal damage to those targets, they consume the Sunlight to deal additional magic damage."
+      },
+      "q": {
+        "name": "Shield of Daybreak",
+        "description": "Leona uses her shield to perform her next basic attack, dealing bonus magic damage and stunning the target."
+      },
+      "w": {
+        "name": "Eclipse",
+        "description": "Leona raises her shield to gain Damage Reduction, Armor, and Magic Resist. When the duration first ends, if there are nearby enemies, she will deal magic damage to them and prolong the duration of the effect."
+      },
+      "e": {
+        "name": "Zenith Blade",
+        "description": "Leona projects a solar image of her sword, dealing magic damage to all enemies in a line. When the image fades, the last enemy champion struck will be briefly immobilized and Leona will dash to them."
+      },
+      "r": {
+        "name": "Solar Flare",
+        "description": "Leona calls down a beam of solar energy, dealing damage to enemies in an area. Enemies in the center of the area are stunned, while enemies on the outside are slowed."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Lead the charge and mark your foes with Sunlight before your allies deal damage.",
+      "Shield of Daybreak and Zenith Blade form a powerful offensive combo.",
+      "Contrapartida enemiga: When Leona activates Eclipse, you have three seconds to get away from her before she deals damage."
+    ]
+  },
+  "Lillia": {
+    "championId": "Lillia",
+    "laneRole": "JUNGLE",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 605,
+      "baseArmor": 24,
+      "baseMr": 32,
+      "attackRange": 325,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Dream-Laden Bough",
+        "description": "Hitting a champion or monster with a skill will deal additional max Health damage over time."
+      },
+      "q": {
+        "name": "Blooming Blows",
+        "description": "Passively, Lillia gains stacking Move Speed when hitting enemies with spells. She can activate this to deal magic damage to nearby enemies, dealing extra true damage on the edge."
+      },
+      "w": {
+        "name": "Watch Out! Eep!",
+        "description": "Lillia deals damage in a nearby area, dealing heavy damage in the center."
+      },
+      "e": {
+        "name": "Swirlseed",
+        "description": "Lillia hurls a seed that damages and slows those it lands on. If it doesn't hit anything, it will continue rolling until it hits a wall or target."
+      },
+      "r": {
+        "name": "Lilting Lullaby",
+        "description": "Lillia causes all enemies with Dream Dust on them to become Drowsy before falling asleep. Those enemies will take extra damage on being forcibly woken up."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Lillia aprovechando su ventaja posicional en JUNGLE.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Lissandra": {
+    "championId": "Lissandra",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 22,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Iceborn Subjugation",
+        "description": "When an enemy champion dies near Lissandra they become a Frozen Thrall. Frozen Thralls slow nearby enemies and then, after a delay, shatter from the intense cold, dealing magic damage to nearby targets."
+      },
+      "q": {
+        "name": "Ice Shard",
+        "description": "Throws a spear of ice that shatters when it hits an enemy, dealing magic damage and slowing Move Speed. Shards pass through the target, dealing the same damage to other enemies hit."
+      },
+      "w": {
+        "name": "Ring of Frost",
+        "description": "Freezes nearby enemies in ice, dealing magic damage and rooting them."
+      },
+      "e": {
+        "name": "Glacial Path",
+        "description": "Lissandra creates an ice claw that deals magic damage. Reactivating this ability transports Lissandra to the claw's current location."
+      },
+      "r": {
+        "name": "Frozen Tomb",
+        "description": "If cast on an enemy champion, the target is frozen solid, stunning it. If cast on Lissandra, she encases herself in dark ice, healing herself while becoming untargetable and invulnerable. Dark ice then emanates from the target dealing magic damage to enemies and slowing Move Speed."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "You can instantly use your ultimate on yourself by pressing the self cast key and the ultimate key at once (alt+R by default).",
+      "Casting Glacial Path and then running in the opposite direction will leave your enemies uncertain which way you will actually go.",
+      "Contrapartida enemiga: The best way to stop Lissandra from moving using her Glacial Path is to immobilize her before she reactivates it."
+    ]
+  },
+  "Locke": {
+    "championId": "Locke",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 32,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Silver Stake",
+        "description": "Locke's attacks deal additional magic damage On-Hit, increased based on enemy missing Health."
+      },
+      "q": {
+        "name": "Ritual Nails",
+        "description": "Locke readies a set of Soul Nails to throw, dealing damage to and marking enemies hit. Locke can consume the marks to deal bonus damage with his attacks."
+      },
+      "w": {
+        "name": "Soul Ignition",
+        "description": "Locke ignites his soul, gaining Attack Speed and Move Speed, and dealing damage to himself. At the end of the duration, Locke will heal back a portion of the damage he takes during the effect."
+      },
+      "e": {
+        "name": "Ashen Pursuit",
+        "description": "Locke teleports to a location before dashing to attack his next target, dealing damage to enemies passed through."
+      },
+      "r": {
+        "name": "Purgatory",
+        "description": "Locke throws a binding artifact that deals damage and potentially executes enemies hit. Locke gains additional power for sealing away enemy champions."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Locke aprovechando su ventaja posicional en MID.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Lucian": {
+    "championId": "Lucian",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 641,
+      "baseArmor": 28,
+      "baseMr": 33,
+      "attackRange": 500,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Lightslinger",
+        "description": "Whenever Lucian uses an ability, his next attack becomes a double-shot. When Lucian is healed or shielded by an ally, or when a nearby enemy Champion is immobilized, his next 2 basic attacks will deal bonus magic damage."
+      },
+      "q": {
+        "name": "Piercing Light",
+        "description": "Lucian shoots a bolt of piercing light through a target."
+      },
+      "w": {
+        "name": "Ardent Blaze",
+        "description": "Lucian shoots a missile that explodes in a star shape, marking and briefly revealing enemies. Lucian gains Move Speed for attacking marked enemies."
+      },
+      "e": {
+        "name": "Relentless Pursuit",
+        "description": "Lucian quickly dashes a short distance. Lightslinger attacks reduce Relentless Pursuit's cooldown."
+      },
+      "r": {
+        "name": "The Culling",
+        "description": "Lucian unleashes a torrent of shots from his weapons."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "For optimal burst, try to combine Relentless Pursuit into Piercing Light.",
+      "Ardent Blaze actually explodes in a star pattern. Try to line it up so the spokes hit enemy champions.",
+      "Contrapartida enemiga: Lucian has strong burst, but little sustained damage."
+    ]
+  },
+  "Lulu": {
+    "championId": "Lulu",
+    "laneRole": "SUPPORT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 565,
+      "baseArmor": 26,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Pix, Faerie Companion",
+        "description": "Pix fires magical bolts of energy whenever the champion he's following attacks another enemy unit. These bolts are homing, but can be intercepted by other units."
+      },
+      "q": {
+        "name": "Glitterlance",
+        "description": "Pix and Lulu each fire a bolt of magical energy that damages and heavily slows all enemies it hits."
+      },
+      "w": {
+        "name": "Whimsy",
+        "description": "If cast on an ally, grants them Attack Speed and Move Speed for a short time. If cast on an enemy, turns them into an adorable critter that can't attack or cast spells."
+      },
+      "e": {
+        "name": "Help, Pix!",
+        "description": "If cast on an ally, commands Pix to jump to an ally and shield them. He then follows them and aids their attacks. If cast on an enemy, commands Pix to jump to an enemy and damage them. He then follows them and grants you vision of that enemy."
+      },
+      "r": {
+        "name": "Wild Growth",
+        "description": "Lulu enlarges an ally, knocking nearby enemies into the air and granting the ally a large amount of bonus health. For the next few seconds, that ally gains an aura that slows nearby enemies."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Glitterlance can be fired at odd angles depending on where your cursor is - Moving your cursor closer to Pix and Lulu will change your area of effect size considerably.",
+      "Consider casting Help, Pix! on ranged attackers for the Pix boost and Wild Growth on Tanks or Fighters for the added initiation power.",
+      "Contrapartida enemiga: The shots from Lulu's faerie can be intercepted - hide behind your minions to avoid the additional Faerie attacks."
+    ]
+  },
+  "Lux": {
+    "championId": "Lux",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 580,
+      "baseArmor": 21,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Illumination",
+        "description": "Lux's damaging spells charge the target with energy for a few seconds. Lux's next attack ignites the energy, dealing bonus magic damage (depending on Lux's level) to the target."
+      },
+      "q": {
+        "name": "Light Binding",
+        "description": "Lux releases a sphere of light that binds and deals damage to up to two enemy units."
+      },
+      "w": {
+        "name": "Prismatic Barrier",
+        "description": "Lux throws her wand and bends the light around any friendly target it touches, protecting them from enemy damage."
+      },
+      "e": {
+        "name": "Lucent Singularity",
+        "description": "Fires an anomaly of twisted light to an area, which slows nearby enemies. Lux can detonate it to damage enemies in the area of effect."
+      },
+      "r": {
+        "name": "Final Spark",
+        "description": "After gathering energy, Lux fires a beam of light that deals damage to all targets in the area. In addition, triggers Lux's passive ability and refreshes the Illumination debuff duration."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Lux has great zone control abilities. Try to set up Lucent Singularity to prevent an enemy's advance or escape.",
+      "If you have trouble landing Prismatic Barrier, remember that it returns to you after it reaches max range. Try positioning yourself to hit your allies with its return trip.",
+      "Contrapartida enemiga: Lux has powerful zone control abilities. Try to spread out and attack from different directions so she cannot lock down a specific area."
+    ]
+  },
+  "Malphite": {
+    "championId": "Malphite",
+    "laneRole": "TOP",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 665,
+      "baseArmor": 40,
+      "baseMr": 28,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Granite Shield",
+        "description": "Malphite is shielded by a layer of rock which absorbs damage up to 10% of his maximum Health. If Malphite has not been hit for a few seconds, this effect recharges."
+      },
+      "q": {
+        "name": "Seismic Shard",
+        "description": "Malphite sends a shard of the earth through the ground at his foe, dealing damage upon impact and stealing Move Speed for 3 seconds."
+      },
+      "w": {
+        "name": "Thunderclap",
+        "description": "Malphite attacks with such force that it creates a sonic boom. For the next few seconds, his attacks create aftershocks in front of him."
+      },
+      "e": {
+        "name": "Ground Slam",
+        "description": "Malphite slams the ground, sending out a shockwave that deals magic damage based on his Armor and reduces the Attack Speed of enemies for a short duration."
+      },
+      "r": {
+        "name": "Unstoppable Force",
+        "description": "Malphite launches himself to a location at high speed, damaging enemies and knocking them into the air."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Armor naturally reduces the rate that attacks go through Granite Shield, so Brutal Strikes will strengthen the shield against physical damage.",
+      "Despite his abilities scaling on Armor, some games require Malphite to get Magic Resist. When those games occur, try getting Aegis of the Legion, Mercury's Treads, and Guardian Angel.",
+      "Contrapartida enemiga: If you're a physical damage character stay behind your allies when fighting Malphite. Ground Slam can significantly reduce your damage output."
+    ]
+  },
+  "Malzahar": {
+    "championId": "Malzahar",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 580,
+      "baseArmor": 18,
+      "baseMr": 30,
+      "attackRange": 500,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Void Shift",
+        "description": "When he hasn't recently taken damage or been crowd controlled, Malzahar gains massive damage reduction and crowd control immunity, lingering for a short period after taking damage."
+      },
+      "q": {
+        "name": "Call of the Void",
+        "description": "Malzahar opens up two portals to the Void. After a short delay, they fire projectiles that deal Magic Damage and silence enemy champions."
+      },
+      "w": {
+        "name": "Void Swarm",
+        "description": "Malzahar summons Voidlings to attack nearby enemies."
+      },
+      "e": {
+        "name": "Malefic Visions",
+        "description": "Malzahar infects his target's mind with cruel visions of their demise, dealing damage over time. Using Malzahar's other spells on the target will refresh the visions.If the target dies while afflicted by the visions, they pass on to a nearby enemy unit and Malzahar gains Mana. Malzahar's Voidlings are attracted to affected units."
+      },
+      "r": {
+        "name": "Nether Grasp",
+        "description": "Malzahar channels the essence of the Void to suppress an enemy champion over a zone of damaging negative energy."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora"
+    ],
+    "masteryTips": [
+      "Wait to cast Void Swarm until there are nearby enemies for the Voidling to attack or kill.",
+      "Use Call of the Void and Nether Grasp to renew the duration of Malefic Visions on enemies.",
+      "Contrapartida enemiga: When Malzahar hits a spell on enemies affected by Malefic Visions, the Visions are refreshed."
+    ]
+  },
+  "Maokai": {
+    "championId": "Maokai",
+    "laneRole": "SUPPORT",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 665,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Sap Magic",
+        "description": "Maokai's basic attack also heals him and deals additional damage on a moderate cooldown. Each time Maokai casts a spell or is struck by an enemy's spell, this cooldown is reduced."
+      },
+      "q": {
+        "name": "Bramble Smash",
+        "description": "Maokai knocks back nearby enemies with a shockwave, dealing magic damage and slowing them."
+      },
+      "w": {
+        "name": "Twisted Advance",
+        "description": "Maokai contorts into a mass of moving roots, becoming untargetable and dashing to the target. Upon arrival, he roots the target."
+      },
+      "e": {
+        "name": "Sapling Toss",
+        "description": "Maokai flings a sapling to the target area to stand guard. More effective in brush."
+      },
+      "r": {
+        "name": "Nature's Grasp",
+        "description": "Maokai summons a colossal wall of brambles and thorns that slowly advances forwards, damaging and rooting any enemies in the path."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Saplings can be tossed into brush for empowered effect - but don't stack well.",
+      "Try looking for flanks or other situations where Nature's Grasp is unavoidable or takes enemies by surprise.",
+      "Contrapartida enemiga: Saplings will chase the first enemy that gets too close, but detonate after a few seconds or if they collide with other enemies. Be especially careful around brush sapling, as they are much more dangerous."
+    ]
+  },
+  "MasterYi": {
+    "championId": "MasterYi",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 33,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Double Strike",
+        "description": "Every few consecutive basic attack, Master Yi strikes twice."
+      },
+      "q": {
+        "name": "Alpha Strike",
+        "description": "Master Yi teleports across the battlefield with blinding speed, dealing physical damage to multiple units in his path, while simultaneously becoming untargetable. Alpha Strike can critically strike and deals bonus physical damage to monsters. Basic attacks reduce Alpha Strike's cooldown."
+      },
+      "w": {
+        "name": "Meditate",
+        "description": "Master Yi rejuvenates his body by focus of mind, restoring Health and taking reduced damage for a short time. In addition, Master Yi will gain stacks of Double Strike and pause the remaining duration on Wuju Style and Highlander for each second he channels."
+      },
+      "e": {
+        "name": "Wuju Style",
+        "description": "Grants bonus true damage on basic attacks."
+      },
+      "r": {
+        "name": "Highlander",
+        "description": "Master Yi moves with unparalleled agility, temporarily increasing his Move Speed and Attack Speed as well as making him immune to all slowing effects. While active, Champion kills or assists extend Highlander's duration. Passively reduces cooldown for his other abilities on a kill or assist."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "If you're in a lane against ranged players, leveling up Meditate can allow you to stay in the lane longer and gain levels faster than they will.",
+      "Wuju Style is very strong early for last hitting minions.",
+      "Contrapartida enemiga: Meditate is an effective method of healing damage over time, but Master Yi is susceptible to coordinated team ganks early in the game."
+    ]
+  },
+  "Mel": {
+    "championId": "Mel",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 21,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Searing Brilliance",
+        "description": "Whenever Mel uses an ability, she gains three bonus projectiles (up to nine maximum) on her next attack.When Mel deals damage through an ability or attack, she applies Overwhelm, which can stack infinitely. If the enemy is hit by Mel with enough Overwhelm damage, the stacks are consumed to execute the target."
+      },
+      "q": {
+        "name": "Radiant Volley",
+        "description": "Mel fires a barrage of projectiles that explode around a target location, dealing damage repeatedly to enemies within the area."
+      },
+      "w": {
+        "name": "Rebuttal",
+        "description": "Mel forms a barrier around herself that reflects enemy projectiles back at the attacker, prevents her from taking damage, and grants her movement speed."
+      },
+      "e": {
+        "name": "Solar Snare",
+        "description": "Mel fires a radiant orb forward, rooting those at its center while the area around it slows enemies and deals damage over time."
+      },
+      "r": {
+        "name": "Golden Eclipse",
+        "description": "Mel strikes all enemies marked with Overwhelm regardless of their distance from her, dealing additional damage for each stack of Overwhelm.Ranks of Golden Eclipse increase Overwhelm's damage."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Mel can reflect enemy projectiles, including powerful spells. Wait until she casts Rebuttal before throwing powerful projectiles her way.",
+      "The more Mel hits you, the more Overwhelm stacks she applies. If your health drops too low her next hit will kill you, so back off for a couple seconds to let the Overwhelm stacks fall off.",
+      "Contrapartida enemiga: Mel can reflect enemy projectiles, including powerful spells. Wait until she casts Rebuttal before throwing powerful projectiles her way."
+    ]
+  },
+  "Milio": {
+    "championId": "Milio",
+    "laneRole": "SUPPORT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 560,
+      "baseArmor": 26,
+      "baseMr": 30,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Fired Up!",
+        "description": "Milio's abilities enchant allies on touch, making their next damage deal a burst of extra damage and burn the target."
+      },
+      "q": {
+        "name": "Ultra Mega Fire Kick",
+        "description": "Kick a ball that knocks back an enemy. The ball launches upward on hit and falls toward the enemy, damaging and slowing enemies in the area upon impact."
+      },
+      "w": {
+        "name": "Cozy Campfire",
+        "description": "Create an empowering zone that heals allies and increases attack range to those inside. The zone follows the ally nearest to the cast point."
+      },
+      "e": {
+        "name": "Warm Hugs",
+        "description": "Milio tosses a shield to an ally, temporarily increasing their movement speed. This ability has 2 charges."
+      },
+      "r": {
+        "name": "Breath of Life",
+        "description": "Milio unleashes a wave of soothing flames that heal and remove crowd control effects from allies in range."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Milio requires allies near him to make the most out of his tools.",
+      "Milio's dash speeds increase with his movement speed. Use the extra speed to surprise your enemies!",
+      "Contrapartida enemiga: Milio's movement abilities forecast their destination. Try to use this to your advantage."
+    ]
+  },
+  "MissFortune": {
+    "championId": "MissFortune",
+    "laneRole": "BOT",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 625,
+      "baseArmor": 25,
+      "baseMr": 33,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Love Tap",
+        "description": "Miss Fortune deals bonus physical damage whenever she basic attacks a new target."
+      },
+      "q": {
+        "name": "Double Up",
+        "description": "Miss Fortune fires a bullet at an enemy, damaging them and a target behind them. Both strikes can also apply Love Tap."
+      },
+      "w": {
+        "name": "Strut",
+        "description": "Miss Fortune passively gains Move Speed when not attacked. This ability can be activated to grant bonus Attack Speed for a short duration. While it's on cooldown, Love Taps reduce the remaining cooldown of Strut."
+      },
+      "e": {
+        "name": "Make It Rain",
+        "description": "Miss Fortune reveals an area with a flurry of bullets, dealing waves of damage to opponents and slowing them."
+      },
+      "r": {
+        "name": "Bullet Time",
+        "description": "Miss Fortune channels a barrage of bullets into a cone in front of her, dealing large amounts of damage to enemies. Each wave of Bullet Time can critically strike"
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Miss Fortune ramps up speed if she hasn't recently taken damage. Avoid getting hit to move very fast.",
+      "Use Double Up on the furthest enemy minion if enemy champions are hiding in back; it will bounce to them for lots of damage.",
+      "Contrapartida enemiga: Miss Fortune's speed boost is removed if she is damaged by an enemy."
+    ]
+  },
+  "MonkeyKing": {
+    "championId": "MonkeyKing",
+    "laneRole": "TOP",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 31,
+      "baseMr": 28,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Stone Skin",
+        "description": "Wukong gains stacking armor and max health regeneration while fighting champions and monsters."
+      },
+      "q": {
+        "name": "Crushing Blow",
+        "description": "Wukong's next attack gains attack range, deals bonus damage, and reduces the target's armor for a few seconds."
+      },
+      "w": {
+        "name": "Warrior Trickster",
+        "description": "Wukong becomes Invisible and dashes in a direction, leaving behind a clone that will attack nearby enemies."
+      },
+      "e": {
+        "name": "Nimbus Strike",
+        "description": "Wukong dashes to a targeted enemy and sends out images to attack enemies near his target, dealing damage to each enemy struck."
+      },
+      "r": {
+        "name": "Cyclone",
+        "description": "Wukong's extends his staff and spins it around repeatedly, gaining Move Speed.Enemies struck take damage and are knocked up."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Decoy and Nimbus Strike work well together to quickly strike your enemy and get out before they can retaliate.",
+      "Try using Decoy near brush to make an enemy overreact to your movement.",
+      "Contrapartida enemiga: Wukong will often use Decoy after Nimbus Strike. Try delaying your abilities by a short amount of time to ensure that you're hitting the real Wukong."
+    ]
+  },
+  "Mordekaiser": {
+    "championId": "Mordekaiser",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 645,
+      "baseArmor": 37,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Darkness Rise",
+        "description": "Mordekaiser gains a powerful damage aura and Move Speed after landing 3 attacks or spells against champions or monsters."
+      },
+      "q": {
+        "name": "Obliterate",
+        "description": "Mordekaiser smashes the ground with his mace dealing damage to each enemy struck. Damage is increased when hitting a single enemy."
+      },
+      "w": {
+        "name": "Indestructible",
+        "description": "Mordekaiser stores damage he deals and takes to create a shield. He may consume the shield to heal."
+      },
+      "e": {
+        "name": "Death's Grasp",
+        "description": "Mordekaiser pulls all enemies in an area."
+      },
+      "r": {
+        "name": "Realm of Death",
+        "description": "Mordekaiser drags his victim to a different dimension with him and steals a portion of their stats. If he kills them, he keeps the stats until the victim respawns."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Offense is your defense. Keep fighting to build up larger Indestructible shields.",
+      "Hitting multiple champions with the same ability can help quickly activate Darkness Rise.",
+      "Contrapartida enemiga: Mordekaiser builds up a powerful damage aura when fighting champions, so keep your distance."
+    ]
+  },
+  "Morgana": {
+    "championId": "Morgana",
+    "laneRole": "SUPPORT",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 25,
+      "baseMr": 30,
+      "attackRange": 450,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Soul Siphon",
+        "description": "Morgana drains spirit from her enemies, healing as she deals damage to champions, large minions, and medium and larger jungler monsters."
+      },
+      "q": {
+        "name": "Dark Binding",
+        "description": "Morgana binds an enemy in place with dark magic, forcing them to feel the pain they've caused and dealing magic damage."
+      },
+      "w": {
+        "name": "Tormented Shadow",
+        "description": "Morgana casts a cursed shadow on an area, damaging enemies who dare stand in her dark circle. They receive magic damage over time, which increases the lower health they are."
+      },
+      "e": {
+        "name": "Black Shield",
+        "description": "Morgana anoints an ally with a protective barrier of starfire, which absorbs magical damage and disabling effects until it is broken."
+      },
+      "r": {
+        "name": "Soul Shackles",
+        "description": "Morgana unleashes the full force of her Celestial power as she unbinds her wings and hovers above the ground. She lashes chains of dark pain onto nearby enemy champions, gaining Move Speed. The chains slow and deal initial damage and, after a delay, stun those who are unable to break them."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Shrewd use of Black Shield can determine the outcome of team fights.",
+      "Items that provide survivability allow Morgana to become extremely difficult to kill in conjunction with Black Shield and Soul Shackles.",
+      "Contrapartida enemiga: Tormented Shadow deals tons of damage to units missing large amounts of Health. When low on Health, be wary of Morgana's attempts to trap you within its reach."
+    ]
+  }
+};
+
+// src/utils/codexDataParts/codex3.ts
+var CODEX_PART_3 = {
+  "Naafiri": {
+    "championId": "Naafiri",
+    "laneRole": "MID",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 28,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "We Are More",
+        "description": "Naafiri spawns packmates that attack the targets of her attacks and abilities."
+      },
+      "q": {
+        "name": "Darkin Daggers",
+        "description": "Naafiri hurls up to two daggers, each inflicting bleed, or each inflicting bonus damage if the target is already bleeding.Packmates leap to attack the first champion or monster hit by this skill."
+      },
+      "w": {
+        "name": "The Call of the Pack",
+        "description": "Naafiri becomes Untargetable and empowers her pack, spawning additional packmates and gaining increased Move Speed and Attack Damage."
+      },
+      "e": {
+        "name": "Eviscerate",
+        "description": "Naafiri dashes and damages enemies in an area around her, recalling her packmates and fully healing them."
+      },
+      "r": {
+        "name": "Hounds' Pursuit",
+        "description": "Naafiri and her packmates dash at a champion, dealing damage. Naafiri reveals nearby enemies if she scores a takedown and can recast this Ability once. The second cast grants a shield."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Across the sands of Shurima, a chorus of howls rings out. It is the call of the dune hounds, voracious predators who form packs and compete for the right to hunt in these barren lands. Among them, one pack stands above all, for they are driven not only by canine instincts, but by the ancient power of the Darkin."
+    ]
+  },
+  "Nami": {
+    "championId": "Nami",
+    "laneRole": "SUPPORT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 560,
+      "baseArmor": 29,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Surging Tides",
+        "description": "When Nami's Abilities hit allied champions they gain Move Speed for a short duration."
+      },
+      "q": {
+        "name": "Aqua Prison",
+        "description": "Sends a bubble to a target area, dealing damage and stunning all enemies on impact."
+      },
+      "w": {
+        "name": "Ebb and Flow",
+        "description": "Unleashes a stream of water that bounces back and forth between allied and enemy champions, healing allies and damaging enemies."
+      },
+      "e": {
+        "name": "Tidecaller's Blessing",
+        "description": "Empowers an allied champion for a short duration. The ally's basic attacks and spells deal bonus magic damage and slow the target."
+      },
+      "r": {
+        "name": "Tidal Wave",
+        "description": "Summons a massive Tidal Wave that knocks up, slows, and damages enemies. Allies hit gain double the effect of Surging Tides."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Aqua Prison has a long cooldown, make sure to use it at the right moment.",
+      "Using Ebb and Flow during an engagement with enemy champions will help sway the battle in your favor.",
+      "Contrapartida enemiga: Aqua Prison is a very powerful ability with a long cooldown, take advantage of the situation if Nami misses this ability."
+    ]
+  },
+  "Nasus": {
+    "championId": "Nasus",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 650,
+      "baseArmor": 34,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Soul Eater",
+        "description": "Nasus drains his foe's spiritual energy, giving him bonus Life Steal."
+      },
+      "q": {
+        "name": "Siphoning Strike",
+        "description": "Nasus strikes his foe, dealing damage and increasing the power of his future Siphoning Strikes if he slays his target."
+      },
+      "w": {
+        "name": "Wither",
+        "description": "Nasus ages an enemy champion, decelerating their Move Speed and Attack Speed over time."
+      },
+      "e": {
+        "name": "Spirit Fire",
+        "description": "Nasus unleashes a spirit flame at a location, dealing damage and reducing the Armor of enemies who stand on it."
+      },
+      "r": {
+        "name": "Fury of the Sands",
+        "description": "Nasus unleashes a mighty sandstorm that batters nearby enemies. While the storm rages, he gains increased Health, Attack Range, damages nearby enemies, has a reduced cooldown on Siphoning Strike, and gains bonus Armor and Magic Resistance."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Paying attention to last hitting with Siphoning Strike will have a large impact at the end of a game.",
+      "If you're solo, Spirit Fire is a great way to farm a lane. It can be bad if you're in a lane with 2 and you push too far. Find the right balance between Siphoning Strike last hits and AoE farming.",
+      "Contrapartida enemiga: While transformed by his ultimate, Nasus is stronger than most champions in the League. Engage him only if you have a clear advantage."
+    ]
+  },
+  "Nautilus": {
+    "championId": "Nautilus",
+    "laneRole": "SUPPORT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 646,
+      "baseArmor": 39,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Staggering Blow",
+        "description": "Nautilus' first Attack against a target deals increased physical damage and roots them briefly."
+      },
+      "q": {
+        "name": "Dredge Line",
+        "description": "Nautilus hurls his anchor forward. Colliding with an enemy pulls them and Nautilus together, dealing magic damage. Colliding with terrain pulls Nautilus towards it."
+      },
+      "w": {
+        "name": "Titan's Wrath",
+        "description": "Nautilus gains a temporary Shield. While it persists, his Attacks deal damage over time to his target and surrounding enemies."
+      },
+      "e": {
+        "name": "Riptide",
+        "description": "Nautilus creates three exploding waves around himself. Each explosion damages and slows enemies."
+      },
+      "r": {
+        "name": "Depth Charge",
+        "description": "Nautilus fires a shockwave into the earth that chases an opponent. This shockwave rips up the earth above it, knocking enemies into the air. When it reaches the opponent, the shockwave erupts, knocking his target into the air and stunning them."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "While ganking, consider aiming Dredge Line at nearby terrain and following it up with Riptide for a higher hit rate.",
+      "Riptide has a delayed blast timing on activation - you can use this while running away or when enemies are incoming to serve as a deterrent.",
+      "Contrapartida enemiga: If Nautilus uses Riptide right next to you, hold in place until the ripple effect finishes before running. Running early will run straight into the secondary explosions, causing you to take additional damage and slow."
+    ]
+  },
+  "Neeko": {
+    "championId": "Neeko",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 21,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Inherent Glamour",
+        "description": "Neeko can look like an ally champion or as other units on the map. Receiving immobilizing crowd control, casting damaging spells, damaging enemy towers as a non-champion, or your disguise taking damage equal to its healthbar breaks the disguise."
+      },
+      "q": {
+        "name": "Blooming Burst",
+        "description": "Neeko throws a seed dealing magic damage. The seed blooms again on hitting champions or killing units."
+      },
+      "w": {
+        "name": "Shapesplitter",
+        "description": "Neeko passively deals bonus magic damage every third attack, briefly increasing her move speed. Neeko can activate to send a clone in a direction and recast to change the direction of the clone."
+      },
+      "e": {
+        "name": "Tangle-Barbs",
+        "description": "Neeko slings a tangle that damages and roots everything it passes through. If the tangle kills an enemy or passes through a champion, it becomes larger, faster, and roots for longer."
+      },
+      "r": {
+        "name": "Pop Blossom",
+        "description": "After a short preparation, Neeko leaps into the air, knocking up all nearby enemies. Upon landing, nearby enemies are damaged and stunned. The preparation is hidden if Neeko is disguised."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "You can set her passive to use hotkeys in the options menu. The default is Shift+F1~F5",
+      "Try to use Inherent Glamour sparingly, ineffective uses will put enemies on the alert.",
+      "Contrapartida enemiga: Standing behind minions against Neeko is very dangerous as Tangle-Barbs become stronger."
+    ]
+  },
+  "Nidalee": {
+    "championId": "Nidalee",
+    "laneRole": "JUNGLE",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 32,
+      "baseMr": 30,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Prowl",
+        "description": "Moving through brush increases Nidalee's Move Speed by 10% for 2 seconds, increased to 30% toward visible enemy champions within 1400 range.Hitting champions or monsters with Javelin Toss or Bushwhack triggers a Hunt, granting True Sight of them for 4 seconds. During this time, Nidalee gains 10% Move Speed (increased to 30% toward the Hunted target) and her Takedown and Pounce are enhanced against them."
+      },
+      "q": {
+        "name": "Javelin Toss / Takedown",
+        "description": "In human form, Nidalee throws a spiked javelin at her target that gains damage as it flies. As a cougar, her next attack will attempt to fatally wound her target, dealing more damage the less life they have."
+      },
+      "w": {
+        "name": "Bushwhack / Pounce",
+        "description": "In human form, Nidalee lays a trap for unwary opponents that, when sprung, damages and reveals its target. As a cougar, she jumps in a direction, dealing damage in an area where she lands."
+      },
+      "e": {
+        "name": "Primal Surge / Swipe",
+        "description": "In human form, Nidalee channels the spirit of the cougar to heal her allies and imbue them with Attack Speed for a short duration. As a cougar, she claws in a direction, dealing damage to enemies in front of her."
+      },
+      "r": {
+        "name": "Aspect Of The Cougar",
+        "description": "Nidalee transforms into a cougar, gaining new abilities."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Use brush to your advantage! Moving in and out of brush can heavily alter your effectiveness in battle.",
+      "Start team fights by harassing with your Javelin Toss, and then switch to cougar form to chase down Hunted targets.",
+      "Contrapartida enemiga: Nidalee's Hunt debuff is only applied with Javelin Toss and Bushwhack. Avoiding being hit by these abilities will impair her ability to deal follow-up damage."
+    ]
+  },
+  "Nilah": {
+    "championId": "Nilah",
+    "laneRole": "BOT",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 570,
+      "baseArmor": 27,
+      "baseMr": 32,
+      "attackRange": 225,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Joy Unending",
+        "description": "Nilah gains increased experience from last-hitting minions along with the ability to enhance and share nearby healing and shielding from her allies."
+      },
+      "q": {
+        "name": "Formless Blade",
+        "description": "With a snap of her whip-blade, Nilah damages any enemies she hits in a straight line in her chosen direction. This action extends her attack range for a short duration."
+      },
+      "w": {
+        "name": "Jubilant Veil",
+        "description": "Nilah envelops herself in mist, increasing her movement speed and allowing her to gracefully dodge all incoming attacks. Any allies she touches during the mist's duration will also gain this effect."
+      },
+      "e": {
+        "name": "Slipstream",
+        "description": "Nilah enthusiastically dashes toward her target, dealing damage to any enemies she passes through on the way."
+      },
+      "r": {
+        "name": "Apotheosis",
+        "description": "Twirling her whip-blade in joyful exuberance, Nilah deals damage to enemies around her before pulling them closer with her weapon."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Nilah aprovechando su ventaja posicional en BOT.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Nocturne": {
+    "championId": "Nocturne",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 36,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Umbra Blades",
+        "description": "Every few seconds, Nocturne's next attack strikes surrounding enemies for bonus physical damage and heals himself. Nocturne's basic attacks reduce this cooldown."
+      },
+      "q": {
+        "name": "Duskbringer",
+        "description": "Nocturne throws a shadow blade that deals damage, leaves a Dusk Trail, and causes champions to leave a Dusk Trail. While on the trail, Nocturne can move through units and has increased Move Speed and Attack Damage."
+      },
+      "w": {
+        "name": "Shroud of Darkness",
+        "description": "Nocturne empowers his blades, passively gaining Attack Speed. Activating Shroud of Darkness allows Nocturne to fade into the shadows, creating a magical barrier which blocks a single enemy ability and doubles his passive Attack Speed if successful."
+      },
+      "e": {
+        "name": "Unspeakable Horror",
+        "description": "Nocturne plants a nightmare into his target's mind, dealing damage each second and applying fear to the target if they do not get out of range by the end of the duration."
+      },
+      "r": {
+        "name": "Paranoia",
+        "description": "Nocturne reduces the sight radius of all enemy champions and removes their ally vision in the process. He can then launch himself at a nearby enemy champion."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Using Paranoia at a critical moment is well worth it even if you cannot use the dash.",
+      "Duskbringer isn't only an offensive ability. It can be used to close distance out of combat or escape from certain death.",
+      "Contrapartida enemiga: Stay close to your allies when Paranoia is cast - there is strength in numbers!"
+    ]
+  },
+  "Nunu": {
+    "championId": "Nunu",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 29,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Call of the Freljord",
+        "description": "Nunu increases the attack speed and Move Speed of Willump and a nearby ally, and causes Willump's basic attacks to damage enemies around the target."
+      },
+      "q": {
+        "name": "Consume",
+        "description": "Willump takes a bite out of a minion, monster, or enemy champion, dealing damage and healing himself."
+      },
+      "w": {
+        "name": "Biggest Snowball Ever!",
+        "description": "Willump creates a snowball that grows in size and speed as he rolls it. The snowball damages and knocks up enemies."
+      },
+      "e": {
+        "name": "Snowball Barrage",
+        "description": "Nunu throws multiple snowballs that damage enemies. When he's finished, Willump roots any champions or large monsters that were hit by a snowball."
+      },
+      "r": {
+        "name": "Absolute Zero",
+        "description": "Nunu & Willump create a powerful blizzard in an area that slows enemies and deals massive damage at the end."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Consume allows Nunu to stay in a lane against ranged opponents.",
+      "You can choose to interrupt Absolute Zero early for partial damage if an opponent is about to run out of range.",
+      "Contrapartida enemiga: Interrupting the charge up on Absolute Zero will lower the amount of damage your team takes."
+    ]
+  },
+  "Olaf": {
+    "championId": "Olaf",
+    "laneRole": "TOP",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 645,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Berserker Rage",
+        "description": "Olaf gains Attack Speed and Life Steal based on his missing Health."
+      },
+      "q": {
+        "name": "Undertow",
+        "description": "Olaf throws an axe into the ground at a target location, dealing damage to enemies it passes through and reducing their Armor and Move Speed. If Olaf picks up the axe, the ability's cooldown is reset."
+      },
+      "w": {
+        "name": "Tough It Out",
+        "description": "Olaf's Attack Speed is increased and he gains a Shield."
+      },
+      "e": {
+        "name": "Reckless Swing",
+        "description": "Olaf attacks with such force that it deals true damage to his target and himself, refunding the Health cost if he destroys the target."
+      },
+      "r": {
+        "name": "Ragnarok",
+        "description": "Olaf passively gains increased armor and magic resist. He can activate this ability to become immune to disables for as long as he keeps attacking."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Olaf can combine Berserker Rage, Vicious Strikes, and Ragnarok at low life to become deceptively strong.",
+      "The bonus healing granted by Vicious Strikes amplifies your Life Steal from all sources as well as heals from allies.",
+      "Contrapartida enemiga: Olaf becomes more dangerous the lower life he is. Save your disables to finish him off."
+    ]
+  },
+  "Orianna": {
+    "championId": "Orianna",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 565,
+      "baseArmor": 20,
+      "baseMr": 26,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Clockwork Windup",
+        "description": "Orianna's Attacks deal additional magic damage. This damage increases the more Orianna Attacks the same target."
+      },
+      "q": {
+        "name": "Command: Attack",
+        "description": "Orianna commands her Ball to fire toward a target location, dealing magic damage to targets along the way (deals less damage to subsequent targets). Her Ball remains at the target location after."
+      },
+      "w": {
+        "name": "Command: Dissonance",
+        "description": "Orianna commands her Ball to release a pulse of energy, dealing magic damage around it. This leaves a field behind that speeds up allies and slows enemies."
+      },
+      "e": {
+        "name": "Command: Protect",
+        "description": "Orianna commands her Ball to attach to an allied champion, Shielding them and dealing magic damage to any enemies it passes through on the way. Additionally, the Ball grants additional Armor and Magic Resist to the champion it is attached to."
+      },
+      "r": {
+        "name": "Command: Shockwave",
+        "description": "Orianna commands her Ball to unleash a shockwave, dealing magic damage and launching nearby enemies towards the Ball after a short delay."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Command: Protect can be used on yourself to return the Ball back to you quickly. Combine this with Command: Attack for a quick harassment.",
+      "Command: Dissonance is a very powerful escape tool if Orianna has the Ball. The combination of speed and leaving a slowing obstacle can be quite powerful.",
+      "Contrapartida enemiga: Orianna can only affect the area the Ball is around. Use this to your advantage."
+    ]
+  },
+  "Ornn": {
+    "championId": "Ornn",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 660,
+      "baseArmor": 33,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Living Forge",
+        "description": "Ornn gains an additional bonus Armor and Magic Resist from all sources.Ornn can spend gold to forge non-consumable items anywhere.Additionally, he can create masterwork items for himself and for his allies."
+      },
+      "q": {
+        "name": "Volcanic Rupture",
+        "description": "Ornn slams the ground, sending out a fissure dealing damage and slowing enemies hit. After a small delay, a magma pillar forms at the end location."
+      },
+      "w": {
+        "name": "Bellows Breath",
+        "description": "Ornn advances, breathing fire. Enemies hit by the final gout of flame become Brittle."
+      },
+      "e": {
+        "name": "Searing Charge",
+        "description": "Ornn charges, dealing damage to enemies he passes through. If Ornn collides with terrain while charging, the impact creates a shockwave around him which deals damage and knocks up enemies."
+      },
+      "r": {
+        "name": "Call of the Forge God",
+        "description": "Ornn summons a massive elemental at a location which travels toward him with increasing speed. Enemies run over by the elemental take damage, are slowed and are made Brittle. Ornn can recast the ability to charge into the elemental, redirecting it in the direction he hits it, causing the elemental to affect any enemies it runs over to be knocked up, dealing the same damage and re-applying Brittle."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Learning build paths of items can help quickly select upgrades in lane.",
+      "Volcanic Rupture can be used to set up zoning areas to threaten enemies.",
+      "Contrapartida enemiga: Try to stay away from walls. Ornn is much less strong if he cannot stun you."
+    ]
+  },
+  "Pantheon": {
+    "championId": "Pantheon",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 650,
+      "baseArmor": 40,
+      "baseMr": 28,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Mortal Will",
+        "description": "Every few spells or attacks, Pantheon's next spell is empowered."
+      },
+      "q": {
+        "name": "Comet Spear",
+        "description": "Pantheon either thrusts his spear or throws his spear in the chosen direction."
+      },
+      "w": {
+        "name": "Shield Vault",
+        "description": "Pantheon dashes to a target, damaging and stunning them."
+      },
+      "e": {
+        "name": "Aegis Assault",
+        "description": "Pantheon sets his shield, becoming invulnerable to damage from the front and striking repeatedly with his spear."
+      },
+      "r": {
+        "name": "Grand Starfall",
+        "description": "Pantheon composes himself and then leaps into the air, landing at a chosen location as a comet."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Mortal Will activates after 5 spells or basic attacks - plan your way through fights to allow you to activate it more than once.",
+      "Whittle the enemy down with Comet Spears before you jump in.",
+      "Contrapartida enemiga: Pantheon's Aegis Assault makes him invulnerable from the front. Get behind him or wait it out."
+    ]
+  },
+  "Poppy": {
+    "championId": "Poppy",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Iron Ambassador",
+        "description": "Poppy throws her buckler that bounces off the target. Poppy can pick it up to gain a temporary shield."
+      },
+      "q": {
+        "name": "Hammer Shock",
+        "description": "Poppy swings her hammer, dealing damage and creating a zone that will slow enemies and explode after a delay."
+      },
+      "w": {
+        "name": "Steadfast Presence",
+        "description": "Poppy passively gains Armor and Magic Resist. This bonus increases when she is low on Health. Poppy can activate Steadfast Presence to gain Move Speed and stop enemy dashes around her. If a dash is stopped, the enemy is slowed and grounded."
+      },
+      "e": {
+        "name": "Heroic Charge",
+        "description": "Poppy dashes to the target and pushes it back. If the target is pushed into a wall, it is stunned."
+      },
+      "r": {
+        "name": "Keeper's Verdict",
+        "description": "Poppy channels a hammer strike that knocks enemies very far away."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Iron Ambassador tends to land near walls, try to take advantage of this with Heroic Charge.",
+      "Keeper's Verdict can be released immediately to send the enemy straight up, take advantage of this in duels.",
+      "Contrapartida enemiga: Poppy can stop nearby enemies from dashing with Steadfast Presence."
+    ]
+  },
+  "Pyke": {
+    "championId": "Pyke",
+    "laneRole": "SUPPORT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 670,
+      "baseArmor": 37,
+      "baseMr": 32,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Gift of the Drowned Ones",
+        "description": "When Pyke is hidden from enemies, he regenerates damage that he has recently taken from champions. Pyke also cannot gain extra Maximum Health from any source, and instead gains Bonus AD."
+      },
+      "q": {
+        "name": "Bone Skewer",
+        "description": "Pyke either stabs an enemy in front of him or pulls an enemy towards him."
+      },
+      "w": {
+        "name": "Ghostwater Dive",
+        "description": "Pyke enters Camouflage and gains significant Move Speed that decays over time."
+      },
+      "e": {
+        "name": "Phantom Undertow",
+        "description": "Pyke dashes and leaves behind a phantom that will return to him, stunning enemy champions along its path."
+      },
+      "r": {
+        "name": "Death From Below",
+        "description": "Pyke blinks to and executes low health enemies, allowing him to cast this spell again and granting additional gold to an ally who assists."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Pyke is very fragile so don't be afraid to temporarily run from a fight. You can regenerate a significant amount of health from Gift of the Drowned Ones when enemies can't see you.",
+      "Hitting an enemy with the Hold version of Bone Skewer will always pull them the same distance. Use it in melee range to throw targets behind you.",
+      "Contrapartida enemiga: Pyke regenerates a significant amount of damage he has taken from enemy champions, but only when you can't see him!"
+    ]
+  },
+  "Qiyana": {
+    "championId": "Qiyana",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 590,
+      "baseArmor": 31,
+      "baseMr": 32,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Royal Privilege",
+        "description": "Qiyana's first basic attack or ability against each enemy deals bonus damage."
+      },
+      "q": {
+        "name": "Elemental Wrath / Edge of Ixtal",
+        "description": "Qiyana swings her weapon, dealing damage with a bonus effect based on her element."
+      },
+      "w": {
+        "name": "Terrashape",
+        "description": "Qiyana dashes to a location and enchants her weapon with an element. Her attacks and abilities deal bonus damage while her weapon is enchanted."
+      },
+      "e": {
+        "name": "Audacity",
+        "description": "Qiyana dashes to an enemy, damaging them."
+      },
+      "r": {
+        "name": "Supreme Display of Talent",
+        "description": "Qiyana sends out a shockwave that detonates whatever elements she hits with it, stunning and damaging nearby enemies."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Qiyana aprovechando su ventaja posicional en MID.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Quinn": {
+    "championId": "Quinn",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 565,
+      "baseArmor": 28,
+      "baseMr": 33,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Harrier",
+        "description": "Valor, Quinn's Demacian eagle, periodically marks enemies with Harrier. Quinn's first basic attack against Harrier targets will deal bonus physical damage."
+      },
+      "q": {
+        "name": "Blinding Assault",
+        "description": "Quinn calls Valor to mark an enemy and hinder its vision before damaging all enemies in the immediate area."
+      },
+      "w": {
+        "name": "Heightened Senses",
+        "description": "Passively grants Quinn Attack Speed and Move Speed after she attacks a Harrier target. Activate to have Valor reveal a large area nearby."
+      },
+      "e": {
+        "name": "Vault",
+        "description": "Quinn dashes to an enemy, dealing physical damage and slowing the target's Move Speed. Upon reaching the target, she leaps off the target, briefly interrupting it, and lands near her maximum Attack Range away from the target."
+      },
+      "r": {
+        "name": "Behind Enemy Lines",
+        "description": "Quinn and Valor team up to fly around at great speed. Ending the ability casts Skystrike, which deals damage to nearby enemies and marks champions with Harrier."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Attacking a",
+      "Vulnerable",
+      "Contrapartida enemiga: After being marked, move away from Quinn so she can't take advantage of it."
+    ]
+  },
+  "Rakan": {
+    "championId": "Rakan",
+    "laneRole": "SUPPORT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 30,
+      "baseMr": 32,
+      "attackRange": 300,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Fey Feathers",
+        "description": "Rakan periodically gains a shield."
+      },
+      "q": {
+        "name": "Gleaming Quill",
+        "description": "Flings a magical feather that deals magic damage. Striking a champion or epic monster enables Rakan to heal his allies."
+      },
+      "w": {
+        "name": "Grand Entrance",
+        "description": "Dashes to a location, knocking up nearby enemies on arrival."
+      },
+      "e": {
+        "name": "Battle Dance",
+        "description": "Flies to an allied champion granting them a shield. Can be re-cast for free for a short duration."
+      },
+      "r": {
+        "name": "The Quickness",
+        "description": "Gains Move Speed, charming and dealing magic damage to enemies touched."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Rakan requires allies near him to make the most out of his tools.",
+      "Rakan's dash speeds increase with his Move Speed. Use the extra speed to surprise your enemies!",
+      "Contrapartida enemiga: Rakan's movement abilities forecast their destination. Try to use this to your advantage."
+    ]
+  },
+  "Rammus": {
+    "championId": "Rammus",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 645,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Spiked Shell",
+        "description": "Rammus gains bonus Attack Damage scaling with his Armor and Magic Resistance."
+      },
+      "q": {
+        "name": "Powerball",
+        "description": "Rammus accelerates in a ball towards his enemies, dealing damage and slowing targets affected by the impact."
+      },
+      "w": {
+        "name": "Defensive Ball Curl",
+        "description": "Rammus goes into a defensive formation, vastly increasing his Armor and Magic Resistance, and returning damage to enemies that attack him."
+      },
+      "e": {
+        "name": "Frenzying Taunt",
+        "description": "Rammus taunts an enemy champion or monster into a reckless assault against him."
+      },
+      "r": {
+        "name": "Soaring Slam",
+        "description": "Rammus hops into the air and slams down at a target area, dealing magic damage and slowing enemies. If cast while Rammus is in Powerball, Rammus knocks up enemies near the center as well."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Powerball can be used as an effective escape mechanism.",
+      "Using taunt on a champion by your tower can cause the tower to attack your enemy.",
+      "Contrapartida enemiga: Pay particular attention to when his Defensive Ball Curl is off. Rammus has much lower stats than a normal tank when he's out of the stance."
+    ]
+  },
+  "RekSai": {
+    "championId": "RekSai",
+    "laneRole": "JUNGLE",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Fury"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Fury of the Xer'Sai",
+        "description": "Rek'Sai generates Fury by Attacking and hitting with basic Abilities. She consumes this Fury while Burrowed to restore health."
+      },
+      "q": {
+        "name": "Queen's Wrath / Prey Seeker",
+        "description": "Rek'Sai's next 3 basic attacks deal bonus Physical Damage to nearby enemies.While Burrowed, Rek'Sai launches a burst of void-charged earth that damages and reveals enemies hit."
+      },
+      "w": {
+        "name": "Burrow / Un-burrow",
+        "description": "Rek'Sai burrows into the ground, gaining new abilities and increased Move Speed. Her vision range is reduced and she cannot use basic attacks.While Burrowed, Rek'Sai may cast Unburrow to knock up and damage nearby enemies."
+      },
+      "e": {
+        "name": "Furious Bite / Tunnel",
+        "description": "Rek'Sai bites her target, dealing physical damage, or bonus true damage if she has max Fury.While Burrowed, Rek'Sai creates a re-usable, long lasting tunnel. Enemies can destroy it by standing on top of either entrance."
+      },
+      "r": {
+        "name": "Void Rush",
+        "description": "Rek'Sai passively marks targets by damaging them. She can activate this ability to become briefly untargetable and lunge at a marked target for heavy damage based on their maximum health."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Keeping tunnels spread out across the map will ensure you have choices when you want to cast Void Rush.",
+      "Cast Burrow before travelling around the map to take advantage of the increased Move Speed and the safety provided by Tremor Sense.",
+      "Contrapartida enemiga: If you see one of Rek'Sai's tunnels, briefly stand on one of the entrances to destroy it."
+    ]
+  },
+  "Rell": {
+    "championId": "Rell",
+    "laneRole": "SUPPORT",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 30,
+      "baseMr": 28,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Break the Mold",
+        "description": "Rell's Attacks and Abilities deal additional magic damage and steal Armor and Magic Resist on hit."
+      },
+      "q": {
+        "name": "Shattering Strike",
+        "description": "Rell deals magic damage to units in a line, breaking their shields and stunning them."
+      },
+      "w": {
+        "name": "Ferromancy: Crash Down",
+        "description": "Mounted: Rell Dismounts, crashing down in her armor, Knocking enemies up and gaining a large Shield. While dismounted, she gains Armor, Magic Resist, Attack Speed, and Attack Range, but is Slowed.Dismounted: Rell forms her Mount, gaining a burst of speed and Knocking Up the next enemy she attacks."
+      },
+      "e": {
+        "name": "Full Tilt",
+        "description": "Passive: Rell gains out of combat Move Speed.Active: Rell and an ally gain ramping Move Speed, doubled toward enemies and each other. Her next Attack explodes, dealing magic damage."
+      },
+      "r": {
+        "name": "Magnet Storm",
+        "description": "Rell explodes in a magnetic fury, violently Pulling nearby enemies toward herself. Then Rell constantly Drags nearby enemies toward herself for a short while, dealing magic damage over time."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Rell aprovechando su ventaja posicional en SUPPORT.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Renata": {
+    "championId": "Renata",
+    "laneRole": "SUPPORT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 545,
+      "baseArmor": 27,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Leverage",
+        "description": "Renata's Attacks deal bonus damage and mark enemies. Renata's allies can damage marked enemies to deal bonus damage."
+      },
+      "q": {
+        "name": "Handshake",
+        "description": "Renata sends out a missile rooting the first enemy hit, and can recast the ability to throw the unit in a direction."
+      },
+      "w": {
+        "name": "Bailout",
+        "description": "Renata buffs an allied champion to fight harder, delaying their death and potentially saving them if they get a takedown."
+      },
+      "e": {
+        "name": "Loyalty Program",
+        "description": "Renata sends out a pair of chemtech missiles, shielding allies and damaging and slowing enemies hit."
+      },
+      "r": {
+        "name": "Hostile Takeover",
+        "description": "Renata sends out a wave of chemicals, causing any enemies hit to go Berserk."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Renata Glasc aprovechando su ventaja posicional en SUPPORT.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Renekton": {
+    "championId": "Renekton",
+    "laneRole": "TOP",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 660,
+      "baseArmor": 35,
+      "baseMr": 28,
+      "attackRange": 125,
+      "resourceType": "Fury"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Reign of Anger",
+        "description": "Renekton's attacks generate Fury, increased when he is low on life. This Fury can empower his abilities with bonus effects."
+      },
+      "q": {
+        "name": "Cull the Meek",
+        "description": "Renekton swings his blade, dealing moderate physical damage to all targets around him, and heals for a small portion of the damage dealt. If he has more than 50 Fury, his damage and heal are increased."
+      },
+      "w": {
+        "name": "Ruthless Predator",
+        "description": "Renekton slashes his target twice, dealing moderate physical damage and stuns them for 0.75 seconds. If Renekton has more than 50 Fury, he slashes his target three times, destroying damage shields on the target, dealing high physical damage, and stunning them for 1.5 seconds."
+      },
+      "e": {
+        "name": "Slice and Dice",
+        "description": "Renekton dashes, dealing damage to units along the way. Empowered, Renekton deals bonus damage and reduces the Armor of units hit."
+      },
+      "r": {
+        "name": "Dominus",
+        "description": "Renekton transforms into the Tyrant form, gaining bonus Health and dealing damage to enemies around him. While in this form, Renekton gains Fury periodically."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Slice and Dice excels at harassing maneuvers. Slice in, follow up with another skill and then Dice back out to safety.",
+      "Cull the Meek drains an enormous amount of life when used in the middle of the fray. You can use this to bait opponents into thinking you are weaker than you really are.",
+      "Contrapartida enemiga: Pay close attention to Renekton's Fury gauge as that will usually signify when he is about to attack."
+    ]
+  },
+  "Rengar": {
+    "championId": "Rengar",
+    "laneRole": "JUNGLE",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 590,
+      "baseArmor": 34,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Unseen Predator",
+        "description": "While in Brush, Rengar leaps at his target with his basic attack.Rengar generates Ferocity whenever he casts an ability. At Max Ferocity, his next ability is empowered.Killing enemy champions awards trophies on Rengar's Bonetooth Necklace, granting bonus attack damage."
+      },
+      "q": {
+        "name": "Savagery",
+        "description": "Rengar's next Attack brutally stabs his target for bonus damage.Ferocity effect: deals increased damage and grants Attack Speed."
+      },
+      "w": {
+        "name": "Battle Roar",
+        "description": "Rengar lets out a battle roar, damaging enemies and healing for some of the recent damage he has taken.Ferocity effect: additionally breaks crowd control effects."
+      },
+      "e": {
+        "name": "Bola Strike",
+        "description": "Rengar throws a bola, slowing the first target hit for a short duration.Ferocity effect: roots the target."
+      },
+      "r": {
+        "name": "Thrill of the Hunt",
+        "description": "Rengar's predatory instincts take over, Camouflaging him and revealing the nearest enemy champion in a large radius around him. During Thrill of the Hunt, Rengar gains Move Speed and he can leap to the tracked enemy without being in brush, reducing their armor."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Use Rengar's ultimate to find and assassinate high priority targets in team fights and skirmishes.",
+      "A lot of Rengar's power comes from empowered abilities he uses at the right moment - choose wisely!",
+      "Contrapartida enemiga: Rengar gains an empowered ability when his resource bar is full. Try to confront him when it's low."
+    ]
+  },
+  "Riven": {
+    "championId": "Riven",
+    "laneRole": "TOP",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 33,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Runic Blade",
+        "description": "Riven's abilities charge her blade, and her basic attacks expend charges to deal an additional damage."
+      },
+      "q": {
+        "name": "Broken Wings",
+        "description": "Riven lashes out in a series of strikes. This ability can be reactivated three times in a short time frame with the third hit knocking back nearby enemies."
+      },
+      "w": {
+        "name": "Ki Burst",
+        "description": "Riven emits a Ki Burst, damaging and stunning nearby enemies."
+      },
+      "e": {
+        "name": "Valor",
+        "description": "Riven steps forward a short distance and blocks incoming damage."
+      },
+      "r": {
+        "name": "Blade of the Exile",
+        "description": "Riven empowers her keepsake weapon with energy, and gains Attack Damage and Range. During this time, she also gains the ability to use Wind Slash, a powerful ranged attack, once."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Riven's Broken Wings locks onto the champion your cursor is over at the time of cast. If you want to move past your opponent, make sure that your cursor is past your opponent as well.",
+      "Riven lacks a source of healing or strong defense and must compensate with burst combos. Lead into fights with Broken Wings and Ki Burst, while using Valor to escape and absorb counter-harass.",
+      "Contrapartida enemiga: Riven has a great deal of mobility but she cannot move very far with any one skill. Rooting or silencing her during her combo will greatly reduce her effectiveness."
+    ]
+  },
+  "Rumble": {
+    "championId": "Rumble",
+    "laneRole": "TOP",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 36,
+      "baseMr": 28,
+      "attackRange": 125,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Junkyard Titan",
+        "description": "Every spell Rumble casts gives him Heat. When he reaches 50% Heat he reaches Danger Zone, granting all his basic abilities bonus effects. When he reaches 100% Heat, he starts Overheating, gaining bonus Attack Speed and granting his basic attacks bonus damage, but making him unable to cast spells for a few seconds."
+      },
+      "q": {
+        "name": "Flamespitter",
+        "description": "Rumble torches opponents in front of him, dealing magic damage in a cone for 3 seconds. While in Danger Zone this damage is increased."
+      },
+      "w": {
+        "name": "Scrap Shield",
+        "description": "Rumble pulls up a shield, protecting him from damage and granting him a quick burst of speed. While in Danger Zone, the shield strength and speed bonus is increased."
+      },
+      "e": {
+        "name": "Electro Harpoon",
+        "description": "Rumble launches a harpoon, electrocuting his target with magic damage, slowing their Move Speed, and reducing their Magic Resist. Rumble can carry 2 harpoons at a time. While in Danger Zone the damage and slow percentage is increased."
+      },
+      "r": {
+        "name": "The Equalizer",
+        "description": "Rumble fires off a group of rockets, creating a wall of flames that damages and slows enemies."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Try and pace yourself to stay in the Danger Zone to maximize your effectiveness. It is easy to overheat if you rapidly use your abilities.",
+      "Try and keep targets in the range of your Flamespitter. It can deal a lot of damage overtime.",
+      "Contrapartida enemiga: Watch Rumble's Heat bar carefully. If you see him Overheat, go in for the kill while his skills are disabled."
+    ]
+  },
+  "Ryze": {
+    "championId": "Ryze",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 22,
+      "baseMr": 32,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Arcane Mastery",
+        "description": "Ryze's spells deal extra damage based on his Bonus Mana, and he gains a percentage increase to his maximum Mana based on his Ability Power."
+      },
+      "q": {
+        "name": "Overload",
+        "description": "Passively, Ryze's other basic abilities reset the cooldown of Overload and charge a rune. When Ryze casts Overload with 2 runes charged, he gains a brief burst of Move Speed.On cast, Ryze throws a charge of pure energy in a line, dealing damage to the first enemy struck. If the target has Flux on it, Overload deals extra damage and bounces to nearby enemies with Flux."
+      },
+      "w": {
+        "name": "Rune Prison",
+        "description": "Ryze traps a target in a cage of runes, damaging them and slowing their movement. If the target has Flux on it, they are instead rooted."
+      },
+      "e": {
+        "name": "Spell Flux",
+        "description": "Ryze releases an orb of pure magical power that damages an enemy and debuffs all nearby enemies. Ryze's spells have additional effects against the debuffed enemy."
+      },
+      "r": {
+        "name": "Realm Warp",
+        "description": "Passively, Overload deals even more damage against targets with Flux.On cast, Ryze creates a portal to a nearby location. After a few seconds, allies standing near the portal are teleported to the target location."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Use Overload's passive to optimize for maximum damage or maximum speed.",
+      "Spell Flux's short cooldown allows it to be used to spread Flux to many enemies.",
+      "Contrapartida enemiga: Ryze is especially dangerous to opponents that are marked with Flux."
+    ]
+  },
+  "Samira": {
+    "championId": "Samira",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 26,
+      "baseMr": 33,
+      "attackRange": 500,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Daredevil Impulse",
+        "description": "Samira builds a combo by hitting attacks or abilities unique from the previous hit. Samira's attacks in melee range deal additional magic damage. Samira's attacks against enemies affected by Immobilizing effects will dash her to her attack range. If the enemy is Knocked Up, she also keeps them Knocked Up briefly."
+      },
+      "q": {
+        "name": "Flair",
+        "description": "Samira fires a shot or swings her sword, dealing damage. If cast during Wild Rush, strike all enemies in her path upon completion."
+      },
+      "w": {
+        "name": "Blade Whirl",
+        "description": "Samira slashes around her, damaging enemies and destroying enemy missiles."
+      },
+      "e": {
+        "name": "Wild Rush",
+        "description": "Samira dashes through an enemy (including structures), slashing enemies she passes through and gaining Attack Speed. Killing an enemy champion refreshes this ability's cooldown."
+      },
+      "r": {
+        "name": "Inferno Trigger",
+        "description": "Samira unleashes a torrent of shots from her weapons, wildly shooting all enemies surrounding her."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Samira aprovechando su ventaja posicional en BOT.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Sejuani": {
+    "championId": "Sejuani",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 34,
+      "baseMr": 32,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Fury of the North",
+        "description": "After being out of combat, Sejuani gains Frost Armor which grants Armor and Magic Resist and immunity to slows. Frost Armor persists for a short time after Sejuani takes damage. Sejuani can damage a stunned enemy to shatter it, dealing massive magic damage."
+      },
+      "q": {
+        "name": "Arctic Assault",
+        "description": "Sejuani charges forward, knocking enemies into the air. The charge stops after hitting an enemy champion."
+      },
+      "w": {
+        "name": "Winter's Wrath",
+        "description": "Sejuani swings her mace twice, dealing damage, slowing enemies and applying Frost stacks."
+      },
+      "e": {
+        "name": "Permafrost",
+        "description": "Sejuani freezes and stuns an enemy champion that has maximum Frost stacks."
+      },
+      "r": {
+        "name": "Glacial Prison",
+        "description": "Sejuani throws her bola that freezes and stuns the first champion hit and creates an ice storm that slows other enemies."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Use Arctic Assault to escape bad situations, interupt channeled spells or chase runners.",
+      "Melee allies can stack Frost for your Permafrost, keep an eye on who they are attacking.",
+      "Contrapartida enemiga: Dodging Arctic Assault and Glacial Prison can give you a huge advantage."
+    ]
+  },
+  "Senna": {
+    "championId": "Senna",
+    "laneRole": "BOT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 530,
+      "baseArmor": 25,
+      "baseMr": 33,
+      "attackRange": 600,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Absolution",
+        "description": "When units die near Senna, their souls are periodically trapped by the Black Mist. Senna can attack these souls to free them, absorbing the Mist that held them in death. Mist fuels her Relic Cannon's power with increased Attack Damage, Attack Range, and Critical Strike Chance. Attacks from Senna's Relic Cannon take longer to fire, deal bonus damage, and briefly grant her a portion of her target's Move Speed."
+      },
+      "q": {
+        "name": "Piercing Darkness",
+        "description": "From the twin barrels of her Relic Cannon, Senna fires a unified beam of light and shadow through a target, healing allies and damaging enemies."
+      },
+      "w": {
+        "name": "Last Embrace",
+        "description": "Senna sends forth a wave of Black Mist. If it hits an enemy it latches onto them hungrily, rooting them and everything nearby after a brief delay."
+      },
+      "e": {
+        "name": "Curse of the Black Mist",
+        "description": "Senna draws the Mist she has stored in her weapon into a storm around her, embracing darkness and becoming a wraith within. Allies who enter the area are camouflaged and also appear as wraiths as the Mist shrouds them. Wraiths gain increased Move Speed, are unselectable, and hide their identities."
+      },
+      "r": {
+        "name": "Dawning Shadow",
+        "description": "Senna calls upon the relic stones of fallen Sentinels, splitting her relic cannon into a holy array of shadow and light. She then fires a global beam that shields allies from harm, while damaging enemies caught in the center."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Senna aprovechando su ventaja posicional en BOT.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Seraphine": {
+    "championId": "Seraphine",
+    "laneRole": "SUPPORT",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 570,
+      "baseArmor": 26,
+      "baseMr": 30,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Stage Presence",
+        "description": "Every third basic spell will cast twice from Seraphine. Additionally, casting spells near allies grants her bonus magic damage and range on her next basic attack."
+      },
+      "q": {
+        "name": "High Note",
+        "description": "Seraphine deals damage in an area."
+      },
+      "w": {
+        "name": "Surround Sound",
+        "description": "Seraphine Shields and Hastes nearby allies. If she is already Shielded she will Heal nearby allies as well."
+      },
+      "e": {
+        "name": "Beat Drop",
+        "description": "Seraphine deals damage and impairs the movement of enemies in a line."
+      },
+      "r": {
+        "name": "Encore",
+        "description": "Seraphine deals damage and charms enemies hit, refreshing the range with every allied or enemy champion hit."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Seraphine aprovechando su ventaja posicional en SUPPORT.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Sett": {
+    "championId": "Sett",
+    "laneRole": "TOP",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 670,
+      "baseArmor": 33,
+      "baseMr": 28,
+      "attackRange": 125,
+      "resourceType": "Grit"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Pit Grit",
+        "description": "Sett's basic attacks alternate between left and right punch. Right punch is slightly stronger and faster. Sett also hates losing, gaining additional health regeneration based off of his missing health."
+      },
+      "q": {
+        "name": "Knuckle Down",
+        "description": "Sett's next two attacks deal additional damage based off of the target's max health. Sett also gains Move Speed while moving towards enemy champions."
+      },
+      "w": {
+        "name": "Haymaker",
+        "description": "Sett passively stores damage he takes as Grit. On cast, Sett expends all stored Grit to gain a shield and punch an area, dealing true damage in the center and physical damage on the sides."
+      },
+      "e": {
+        "name": "Facebreaker",
+        "description": "Sett pulls in all enemies on opposite sides of him, dealing damage and stunning them. If enemies were only on one side, they are slowed instead of stunned."
+      },
+      "r": {
+        "name": "The Show Stopper",
+        "description": "Sett carries an enemy champion through the air and slams them into the ground, dealing damage and slowing all enemies near where they land."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Sett aprovechando su ventaja posicional en TOP.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Shaco": {
+    "championId": "Shaco",
+    "laneRole": "JUNGLE",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 30,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Backstab",
+        "description": "Shaco's basic attacks and Two-Shiv Poison deal additional damage when striking from behind."
+      },
+      "q": {
+        "name": "Deceive",
+        "description": "Shaco becomes Invisible and teleports to target location.His first attack while Invisible is empowered, dealing bonus damage and critically striking if he attacks from behind."
+      },
+      "w": {
+        "name": "Jack In The Box",
+        "description": "Shaco creates a hidden animated Jack-in-the-Box. When triggered, it will fear and attack nearby enemies."
+      },
+      "e": {
+        "name": "Two-Shiv Poison",
+        "description": "Shaco's Shivs passively poison targets on hit, slowing their Move Speed. He can throw his Shivs to deal damage and poison the target. The thrown Shiv deals bonus damage if the target is below 30% health."
+      },
+      "r": {
+        "name": "Hallucinate",
+        "description": "Shaco creates an illusion of himself near him, which can attack nearby enemies (Deals reduced damage to turrets). Upon death, it explodes, spawning three mini Jack in the Boxes and dealing damage to nearby enemies."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Using Deceive over terrain can help you make a clean escape.",
+      "Try getting items with on-hit effects. These will also benefit your Hallucination clone.",
+      "Contrapartida enemiga: If Shaco is doing well early-game, it is worth the investment to place Stealth Wards near his Jungle camps."
+    ]
+  },
+  "Shen": {
+    "championId": "Shen",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 610,
+      "baseArmor": 34,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Energy"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Ki Barrier",
+        "description": "After casting a spell, Shen gets a shield. Affecting other champions reduces the cooldown of this effect."
+      },
+      "q": {
+        "name": "Twilight Assault",
+        "description": "Shen recalls his spirit blade to attack with it, dealing damage based on the target's max health. The attacks are greatly empowered if it collides with an enemy champion, and all collided enemies are slowed while running away from Shen."
+      },
+      "w": {
+        "name": "Spirit's Refuge",
+        "description": "Attacks that would hit Shen or his allies near his spirit blade are blocked."
+      },
+      "e": {
+        "name": "Shadow Dash",
+        "description": "Shen dashes in a direction, taunting enemies in his path."
+      },
+      "r": {
+        "name": "Stand United",
+        "description": "Shen shields target allied champion from incoming damage, and soon after teleports to their location."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Keep an eye on allies and be ready to save them with your teleport.",
+      "Leverage your Energy to get a long-term advantage over Mana users.",
+      "Contrapartida enemiga: Be ready to dodge Shen's taunt and punish him if he misses."
+    ]
+  },
+  "Shyvana": {
+    "championId": "Shyvana",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 625,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 150,
+      "resourceType": "Fury"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Scalemail",
+        "description": "Takedowns on enemy champions, large minions, and large monsters grant Shyvana Scalemail stacks, improving her defenses."
+      },
+      "q": {
+        "name": "Emberstrike",
+        "description": "Shyvana's next attack strikes both the target and the surrounding area. This Ability can be recast. While in Dragon Form, it gains an additional recast, dealing massive damage to a single target."
+      },
+      "w": {
+        "name": "Inferno Aegis",
+        "description": "Shyvana gains a shield, movement speed, and after a short delay, the area around her detonates. While in Dragon Form, the explosion will heal her if it strikes an enemy champion."
+      },
+      "e": {
+        "name": "Molten Burst",
+        "description": "Shyvana launches a fireball that explodes upon striking a large target and slows them. In Dragon Form, it passes through and explodes upon striking large enemies, leaving behind a trail of fire."
+      },
+      "r": {
+        "name": "Dragon's Descent",
+        "description": "Shyvana transforms into a Dragon and leaps forward causing enemies along her path to flee. While in Dragon form she becomes larger and her basic abilities are empowered."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Shyvana's abilities all benefit from attacking units. As a result, Attack Speed items are more valuable on her than most champions.",
+      "Flame Breath is great to level-up against difficult lane opponents.",
+      "Contrapartida enemiga: A significant portion of Shyvana's power is generated through aggression, making her weak against opponents who are able to keep their distance."
+    ]
+  },
+  "Singed": {
+    "championId": "Singed",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 650,
+      "baseArmor": 34,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Noxious Slipstream",
+        "description": "Singed drafts off nearby champions, gaining a burst of Move Speed when passing them."
+      },
+      "q": {
+        "name": "Poison Trail",
+        "description": "Leaves a trail of poison behind Singed, dealing damage to enemies caught in the path."
+      },
+      "w": {
+        "name": "Mega Adhesive",
+        "description": "Throws a vial of mega adhesive on the ground, slowing and grounding enemies who walk on it."
+      },
+      "e": {
+        "name": "Fling",
+        "description": "Damages target enemy unit and flings them into the air behind Singed. If the target Singed flings lands in his Mega Adhesive, they are also rooted."
+      },
+      "r": {
+        "name": "Insanity Potion",
+        "description": "Singed drinks a potent brew of chemicals, granting him increased combat stats, and making his Poison Trail apply Grievous Wounds."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Poison Trail is very effective at farming and harassing, allowing Singed to dominate the flow of whatever lane he's in.",
+      "Use Insanity Potion to trick your opponents into chasing you through your Poison Trail.",
+      "Contrapartida enemiga: Keep your distance to avoid being Flung back into Singed's allies."
+    ]
+  },
+  "Sion": {
+    "championId": "Sion",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 655,
+      "baseArmor": 36,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Glory in Death",
+        "description": "After being killed, Sion will temporarily reanimate with rapidly decaying Health. His attacks become very rapid, heal him, and deal bonus damage based on his target's maximum Health."
+      },
+      "q": {
+        "name": "Decimating Smash",
+        "description": "Sion charges a powerful swing in an area in front of himself that will deal damage to enemies when released. If he charges for enough time, enemies hit by the swing will also be knocked up and stunned."
+      },
+      "w": {
+        "name": "Soul Furnace",
+        "description": "Sion shields himself and can reactivate after 3 seconds to deal Magic Damage to enemies nearby. When Sion kills enemies, he passively gains maximum Health."
+      },
+      "e": {
+        "name": "Roar of the Slayer",
+        "description": "Sion fires a short range shockwave that damages and slows and reduces the Armor of the first enemy hit. If the shockwave hits a minion or monster, it will be knocked back, damaging, slowing, and reducing the Armor of all enemies that it passes through."
+      },
+      "r": {
+        "name": "Unstoppable Onslaught",
+        "description": "Sion charges in a direction, ramping up speed over time. He can steer his charge slightly with the mouse cursor location. When he collides with an enemy he deals damage and knocks them up based on the distance he has charged."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "You only have very slight turning ability during Unstoppable Onslaught, so make sure to use it in straight paths.",
+      "Roar of the Slayer is a great setup ability to land a very powerful Decimating Smash.",
+      "Contrapartida enemiga: Even if Sion still hits a Decimating Smash, making him release the charge earlier reduces its impact."
+    ]
+  },
+  "Sivir": {
+    "championId": "Sivir",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 30,
+      "baseMr": 33,
+      "attackRange": 500,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Fleet of Foot",
+        "description": "Sivir gains a short burst of Move Speed when she attacks an enemy champion."
+      },
+      "q": {
+        "name": "Boomerang Blade",
+        "description": "Sivir hurls her crossblade like a boomerang, dealing damage each way."
+      },
+      "w": {
+        "name": "Ricochet",
+        "description": "Sivir's next few basic attacks gain additional attack speed and bounce to nearby targets, dealing reduced damage while bouncing."
+      },
+      "e": {
+        "name": "Spell Shield",
+        "description": "Creates a magical barrier that blocks a single enemy ability cast on Sivir. She receives health and a burst of movement speed if a spell is blocked."
+      },
+      "r": {
+        "name": "On The Hunt",
+        "description": "Sivir leads her allies in battle, granting them a surge of Move Speed for a period of time. In addition, Sivir's attacks reduce her spell cooldowns."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Sivir's Boomerang Blade returns to her after reaching the max range, so you can shift position to hit enemies who would otherwise have evaded it.",
+      "Ricochet resets Sivir's basic attack timer on activation, so activating this immediately after landing a normal basic attack will maximize damage output.",
+      "Contrapartida enemiga: Boomerang Blade costs a lot of mana to cast, so dodging it sets Sivir back. If it hits you on the way out, avoid its path on the way back."
+    ]
+  },
+  "Skarner": {
+    "championId": "Skarner",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 33,
+      "baseMr": 32,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Threads of Vibration",
+        "description": "Skarner's Attacks, Shattered Earth, Upheaval, and Impale, apply Quaking. At max stacks of Quaking, enemies take max Health magic damage over its duration."
+      },
+      "q": {
+        "name": "Shattered Earth / Upheaval",
+        "description": "Skarner rips a boulder from the earth that empowers his attacks and can be thrown as a powerful projectile."
+      },
+      "w": {
+        "name": "Seismic Bastion",
+        "description": "Skarner gains a shield and creates an earthquake whose shockwave damages and slows foes."
+      },
+      "e": {
+        "name": "Ixtal's Impact",
+        "description": "Skarner charges forward and passes through terrain. If he collides with a champion or large monster, he'll slam them into the next wall he hits to damage and stun them."
+      },
+      "r": {
+        "name": "Impale",
+        "description": "Skarner's tails lash forward to suppress enemy champions. Once suppressed, the victims will be dragged along by Skarner as he moves around."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Basic attacks apply Quaking. Stick to your target and re-apply it for maximum damage.",
+      "Capturing Crystal Spires before attempting neutral objectives or team fights around them improves Skarner's performance in said fights dramatically.",
+      "Contrapartida enemiga: Ixtal's Impact can be stopped by any stun, root, or knock-up. Save a key cooldown if he's coming for a gank!"
+    ]
+  },
+  "Smolder": {
+    "championId": "Smolder",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 575,
+      "baseArmor": 24,
+      "baseMr": 33,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Dragon Practice",
+        "description": "Hitting champions with Abilities and killing enemies with Super Scorcher Breath grants a stack of Dragon Practice. Stacks increase the damage of Smolders basic Abilities."
+      },
+      "q": {
+        "name": "Super Scorcher Breath",
+        "description": "Smolder breathes fire on an enemy. As he gains more stacks, this ability becomes more powerful."
+      },
+      "w": {
+        "name": "Achooo!",
+        "description": "Smolder lets out an adorable flaming sneeze that explodes when hitting enemy champions."
+      },
+      "e": {
+        "name": "Flap, Flap, Flap",
+        "description": "Smolder takes flight ignoring terrain and bombarding the lowest health enemy."
+      },
+      "r": {
+        "name": "MMOOOMMMM!",
+        "description": "Smolder calls his mom to breath fire from above, dealing extra damage and slowing enemies in the center of her fire."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Smolder has a vulnerable early game. Focus on passive stacking and staying alive to become a strong dragon later!",
+      "Smolder relies on his team to keep him safe. Try to find allies who can help you against enemy threats.",
+      "Contrapartida enemiga: Smolder relies on his team for safety. Attack him when his team can't save him."
+    ]
+  },
+  "Sona": {
+    "championId": "Sona",
+    "laneRole": "SUPPORT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 550,
+      "baseArmor": 26,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Power Chord",
+        "description": "Accelerando: Sona gains non-Ultimate ability haste permanently for her basic abilities as she uses her abilities well, up to a cap. Beyond that cap, further successful uses reduce her ultimate's remaining cooldown instead.Power Chord: Every few spell casts, Sona's next attack will deal bonus magic damage in addition to an additional effect based on what basic Ability Sona last activated."
+      },
+      "q": {
+        "name": "Hymn of Valor",
+        "description": "Sona plays the Hymn of Valor, sends out bolts of sound, dealing magic damage to two nearby enemies, prioritizing champions and monsters. Sona gains a temporary aura that grants allies tagged by the zone bonus damage on their next attack against enemies."
+      },
+      "w": {
+        "name": "Aria of Perseverance",
+        "description": "Sona plays the Aria of Perseverance, sending out protective melodies, healing Sona and a nearby wounded ally. Sona gains a temporary aura that grants allies tagged by the zone a temporary shield."
+      },
+      "e": {
+        "name": "Song of Celerity",
+        "description": "Sona plays the Song of Celerity, granting nearby allies bonus Move Speed. Sona gains a temporary aura that grants allied champions tagged by the zone bonus Move Speed."
+      },
+      "r": {
+        "name": "Crescendo",
+        "description": "Sona plays her ultimate chord, stunning enemy champions and forcing them to dance and dealing magic damage to them."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Make sure to tag your allies while Sona's auras are active, but avoid getting caught out by enemies.",
+      "Save Crescendo for the game-altering moment.",
+      "Contrapartida enemiga: Spread out when you see Sona so she can't make your entire team dance."
+    ]
+  },
+  "Soraka": {
+    "championId": "Soraka",
+    "laneRole": "SUPPORT",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 605,
+      "baseArmor": 32,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Salvation",
+        "description": "Soraka runs faster towards nearby low health allies."
+      },
+      "q": {
+        "name": "Starcall",
+        "description": "A star falls from the sky at the target location dealing magic damage and slowing enemies. If an enemy champion is hit by Starcall, Soraka recovers Health."
+      },
+      "w": {
+        "name": "Astral Infusion",
+        "description": "Soraka sacrifices a portion of her own health to heal another friendly champion."
+      },
+      "e": {
+        "name": "Equinox",
+        "description": "Creates a zone at a location that silences all enemies inside. When the zone expires, all enemies still inside are rooted."
+      },
+      "r": {
+        "name": "Wish",
+        "description": "Soraka fills her allies with hope, instantly restoring health to herself and all allied champions."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Soraka is a powerful ally in battle, using her strong healing to keep the party moving forward.",
+      "You can use Wish on your allies from across the map to save them from otherwise fatal events.",
+      "Contrapartida enemiga: Focus on attacking Soraka when she ever ventures to the frontline to heal her allies."
+    ]
+  },
+  "Swain": {
+    "championId": "Swain",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 595,
+      "baseArmor": 25,
+      "baseMr": 31,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Ravenous Flock",
+        "description": "Swain's ravens collect Soul Fragments that heal him and permanently increase his maximum health."
+      },
+      "q": {
+        "name": "Death's Hand",
+        "description": "Swain unleashes several bolts of eldritch power that pierce through enemies. Enemies hit take more damage for each bolt they are struck by."
+      },
+      "w": {
+        "name": "Vision of Empire",
+        "description": "Swain opens a demon eye that deals damage and slows enemies. Champions hit are revealed and also grant Swain a Soul Fragment."
+      },
+      "e": {
+        "name": "Nevermove",
+        "description": "Swain launches a wave of demonic power forward. It then returns to Swain and roots enemies it hits. Swain can then choose to pull all rooted champions closer. This ability has a shorter cooldown during Demonic Ascension."
+      },
+      "r": {
+        "name": "Demonic Ascension",
+        "description": "Swain transforms into a demon and drains health from nearby enemy champions, minions, and neutral monsters. Swain can cast Demonflare to decimate and slow nearby enemies with a nova of soulfire. This form is indefinite as long as Swain drains enemy champions."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "If you're having trouble rooting an enemy with Nevermove, try throwing it at opponents when they are near their minions so the explosion surprises them.",
+      "While laning, try to use Death's Hand's piercing damage to damage opponents from a safe distance.",
+      "Contrapartida enemiga: Swain's passive is very potent if you are immobilized. Make sure to be extra careful around enemies who have immobilizing effects."
+    ]
+  },
+  "Sylas": {
+    "championId": "Sylas",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 29,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Petricite Burst",
+        "description": "After casting a spell, Sylas stores a charge of Petricite Burst. Sylas's basic attacks will expend a charge and whirl his energized chains around him dealing bonus magic damage to enemies hit. While Sylas has a charge of Petricite Burst, he gains attack speed."
+      },
+      "q": {
+        "name": "Chain Lash",
+        "description": "Sylas lashes his chains out, intersecting at his targeted location dealing damage to and slowing enemies. After a delay, magical energy explodes from the intersection point dealing damage."
+      },
+      "w": {
+        "name": "Kingslayer",
+        "description": "Sylas lunges at an enemy with magical force dealing damage and healing himself against enemy champions."
+      },
+      "e": {
+        "name": "Abscond / Abduct",
+        "description": "Sylas dashes to a location. Sylas can recast the ability to throw his chains out, pulling himself to an enemy he hits."
+      },
+      "r": {
+        "name": "Hijack",
+        "description": "Sylas steals the enemy's ultimate ability and can cast it freely."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Wait for you or your enemy to reach low health before using Kingslayer for maximum effect.",
+      "Space out your ability usage to get maximum effect from Petricite Burst.",
+      "Contrapartida enemiga: Sylas's healthbar can be deceptive, watch out for his Kingslayer!"
+    ]
+  }
+};
+
+// src/utils/codexDataParts/codex4.ts
+var CODEX_PART_4 = {
+  "Syndra": {
+    "championId": "Syndra",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 583,
+      "baseArmor": 25,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Transcendent",
+        "description": "Syndra collects Splinters of Wrath from gaining levels and damaging enemies which upgrade her abilities.Dark Sphere: Syndra can hold an additional chargeForce of Will: Bonus true damage.Scatter the Weak: Increased width and slows all targetsUnleashed Power: Executes low health targets"
+      },
+      "q": {
+        "name": "Dark Sphere",
+        "description": "Syndra conjures a Dark Sphere dealing magic damage. The sphere remains and can be manipulated by her other powers."
+      },
+      "w": {
+        "name": "Force of Will",
+        "description": "Syndra picks up and throws a Dark Sphere or enemy minion dealing magic damage and slowing the Move Speed of enemies."
+      },
+      "e": {
+        "name": "Scatter the Weak",
+        "description": "Syndra knocks enemies and Dark Spheres back dealing magic damage. Enemies hit by Dark Spheres become stunned."
+      },
+      "r": {
+        "name": "Unleashed Power",
+        "description": "Syndra bombards an enemy Champion with all of her Dark Spheres."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "To maximize your ultimate's damage use it when there are many spheres on the battlefield.",
+      "After you hit an enemy champion with Force of Will follow up with Dark Sphere, they'll be slowed and have a hard time avoiding it.",
+      "Contrapartida enemiga: Get boots early when playing against Syndra, they'll help you avoid many of her spells."
+    ]
+  },
+  "TahmKench": {
+    "championId": "TahmKench",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 39,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "An Acquired Taste",
+        "description": "Tahm Kench puts the heft of his immense body behind his attacks, gaining extra damage based on his total health. Damaging enemy champions builds stacks of An Acquired Taste. At three stacks, he can use Devour on an enemy champion."
+      },
+      "q": {
+        "name": "Tongue Lash",
+        "description": "Tahm Kench lashes out with his tongue, damaging and slowing the first unit hit and healing himself if he strikes an enemy champion.Applies a stack of An Acquired Taste to enemy champions. If the champion already has 3 stacks of An Acquired Taste, they are stunned and the stacks are consumed."
+      },
+      "w": {
+        "name": "Abyssal Dive",
+        "description": "Dive down and then re-appear at target location, damaging and knocking up all enemies in an area."
+      },
+      "e": {
+        "name": "Thick Skin",
+        "description": "Passive: Tahm Kench stores a percent of the damage he takes and heals based on it while out of combat.Active: Convert all stored damage into a temporary shield."
+      },
+      "r": {
+        "name": "Devour",
+        "description": "Tahm Kench devours a champion for a few seconds, dealing magic damage if they are an enemy, or shielding them if they are an ally."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Your most important function as a support is to keep fragile allies safe. Keep Devour's range and cooldown in mind and position accordingly!",
+      "Consider carefully when to use Thick Skin's active. Sometimes shielding early to avoid further damage is good, but sometimes the healing is more beneficial.",
+      "Contrapartida enemiga: When you see Tahm Kench use the shield from Thick Skin, remember that he just opted out of a good deal of healing. He will also not accumulate new gray health until Thick Skin comes off cooldown. Use this to your advantage!"
+    ]
+  },
+  "Taliyah": {
+    "championId": "Taliyah",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 550,
+      "baseArmor": 18,
+      "baseMr": 28,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Rock Surfing",
+        "description": "Taliyah gains Move Speed near walls."
+      },
+      "q": {
+        "name": "Threaded Volley",
+        "description": "Taliyah throws a volley of rocks in a target direction, moving freely as she casts. This creates Worked Ground below her. If Taliyah casts Threaded Volley on Worked Ground, she consumes the ground to throw a stronger boulder that slows enemies."
+      },
+      "w": {
+        "name": "Seismic Shove",
+        "description": "Taliyah causes an area of ground to erupt and throws enemies within it in a direction of her choosing."
+      },
+      "e": {
+        "name": "Unraveled Earth",
+        "description": "Taliyah creates a slowing minefield. If enemies dash through it or are knocked through it, the mines explode and stun them."
+      },
+      "r": {
+        "name": "Weaver's Wall",
+        "description": "Taliyah creates a very long wall and then surfs it."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Try to throw enemies into Unraveled Earth using Seismic Shove.",
+      "Remember, you don't always have to ride Weaver's Wall.",
+      "Contrapartida enemiga: When Taliyah casts Unraveled Earth in the lane, be on the lookout for Seismic Shove. If she throws you into her minefield, the throws and stones will break your bones."
+    ]
+  },
+  "Talon": {
+    "championId": "Talon",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 658,
+      "baseArmor": 30,
+      "baseMr": 36,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Blade's End",
+        "description": "Talon's spells Wound champions and large monsters, stacking up to 3 times. When Talon attacks a champion with 3 stacks of Wound, they bleed for heavy damage over time."
+      },
+      "q": {
+        "name": "Noxian Diplomacy",
+        "description": "Talon stabs the target unit. If they are within melee range, this attack deals critical damage. If they are outside melee range, Talon will leap at his target before stabbing them. Talon refunds some health and cooldown if this ability kills the target."
+      },
+      "w": {
+        "name": "Rake",
+        "description": "Talon sends out a volley of daggers that then return back to him, dealing physical damage every time it passes through an enemy. The returning blades deal bonus damage and slow units hit."
+      },
+      "e": {
+        "name": "Assassin's Path",
+        "description": "Talon vaults over any terrain or structure, up to a max distance. This ability has a low cooldown, but puts the used terrain on a long cooldown."
+      },
+      "r": {
+        "name": "Shadow Assault",
+        "description": "Talon disperses a ring of blades and becomes Invisible while gaining additional Move Speed. When Talon emerges from Invisibility, the blades converge on his location. Each time the blades move, Shadow Assault deals physical damage to enemies hit by at least one blade."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "You can use Assassin's Path to get behind the enemy and set up for Noxian Diplomacy's melee attack.",
+      "Shadow Assault is a powerful escape tool, but can also be offensively used to assault a group.",
+      "Contrapartida enemiga: Talon's attacks are all physical damage. Build armor early to counter his burst damage."
+    ]
+  },
+  "Taric": {
+    "championId": "Taric",
+    "laneRole": "SUPPORT",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 645,
+      "baseArmor": 40,
+      "baseMr": 28,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Bravado",
+        "description": "Spellcasts empower Taric's next 2 basic attacks to deal bonus magic damage, reduce his spell cooldowns, and attack in quick succession."
+      },
+      "q": {
+        "name": "Starlight's Touch",
+        "description": "Heals nearby allied champions based on charges stored. Bravado-empowered attacks grant a charge of Starlight's Touch."
+      },
+      "w": {
+        "name": "Bastion",
+        "description": "Passively increase the Armor of Taric and any allied champion with Bastion.Actively shields an ally and grants them Bastion for as long as they remain near Taric. Taric's spells also cast off the ally with Bastion."
+      },
+      "e": {
+        "name": "Dazzle",
+        "description": "Taric readies a beam of starlight that, after a brief delay, deals magic damage and stuns enemies."
+      },
+      "r": {
+        "name": "Cosmic Radiance",
+        "description": "Pulses cosmic energy onto nearby allied champions after a delay, making them invulnerable for a short duration."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "The cooldown reducing component of Bravado makes Cooldown Reduction items like Frozen Heart, Iceborn Gauntlet, and Spirit Visage exceptionally powerful on Taric.",
+      "Using Starlight's Touch at lower charges makes its healing less Mana efficient, but can greatly increase Taric's sustained damage via Bravado.",
+      "Contrapartida enemiga: Taric's ultimate, Cosmic Radiance, has a long delay before its effect. Try to quickly assess whether to disengage the fight or attempt to kill his allies before it goes off."
+    ]
+  },
+  "Teemo": {
+    "championId": "Teemo",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 615,
+      "baseArmor": 24,
+      "baseMr": 30,
+      "attackRange": 500,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Guerrilla Warfare",
+        "description": "If Teemo stands still and takes no actions for a short duration, he becomes Invisible indefinitely. If he's in brush, Teemo can enter and maintain his Invisibility while moving. After leaving Invisibility, Teemo gains the Element of Surprise, increasing his Attack Speed for a few seconds."
+      },
+      "q": {
+        "name": "Blinding Dart",
+        "description": "Obscures an enemy's vision with a powerful venom, dealing damage to the target unit and blinding it for the duration."
+      },
+      "w": {
+        "name": "Move Quick",
+        "description": "Teemo scampers around, passively increasing his Move Speed until he is struck by an enemy champion or turret. Teemo can sprint to gain bonus Move Speed that isn't stopped by being struck for a short time."
+      },
+      "e": {
+        "name": "Toxic Shot",
+        "description": "Each of Teemo's attacks will poison the target %i:OnHit% On-Hit, dealing damage on impact and each second after for 4 seconds."
+      },
+      "r": {
+        "name": "Noxious Trap",
+        "description": "Teemo throws an explosive poisonous trap using one of the mushrooms stored in his pack. If an enemy steps on the trap, it will release a poisonous cloud, slowing enemies and damaging them over time. If Teemo throws a mushroom onto another mushroom it will bounce, gaining additional range."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Teemo's mushrooms can be used to farm creep waves very effectively.",
+      "Place your mushrooms at key locations on the map, such as by the Dragon or Baron Nashor, to reveal when your enemies might be attempting to kill them.",
+      "Contrapartida enemiga: Teemo's Toxic Shot punishes players who get hit and back out, so stay at a safe range until you're ready to commit."
+    ]
+  },
+  "Thresh": {
+    "championId": "Thresh",
+    "laneRole": "SUPPORT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 33,
+      "baseMr": 30,
+      "attackRange": 450,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Damnation",
+        "description": "Thresh can harvest the souls of enemies that die near him, permanently granting him Armor and Ability Power."
+      },
+      "q": {
+        "name": "Death Sentence",
+        "description": "Thresh binds an enemy in chains and pulls them toward him. Activating this ability a second time pulls Thresh to the enemy."
+      },
+      "w": {
+        "name": "Dark Passage",
+        "description": "Thresh throws out a lantern that shields nearby allied Champions from damage. Allies can click the lantern to dash to Thresh."
+      },
+      "e": {
+        "name": "Flay",
+        "description": "Thresh's attacks wind up, dealing more damage the longer he waits between attacks. When activated, Thresh sweeps his chain, knocking all enemies hit in the direction of the blow."
+      },
+      "r": {
+        "name": "The Box",
+        "description": "A prison of walls that slow and deal damage if broken."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Communication is key when making use of Thresh's lantern. Let your teammates know how you like to use it.",
+      "Death Sentence and Flay can be combined in either cast order for powerful combinations.",
+      "Contrapartida enemiga: Thresh's Death Sentence has a long cast time. Watch for the cast to begin to take evasive actions."
+    ]
+  },
+  "Tristana": {
+    "championId": "Tristana",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 30,
+      "baseMr": 33,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Draw a Bead",
+        "description": "Increases Tristana's Attack Range as she levels."
+      },
+      "q": {
+        "name": "Rapid Fire",
+        "description": "Tristana fires her weapon rapidly, increasing her Attack Speed for a short time."
+      },
+      "w": {
+        "name": "Rocket Jump",
+        "description": "Tristana fires at the ground to propel her to a distant location, dealing damage and slowing surrounding units for a brief period where she lands."
+      },
+      "e": {
+        "name": "Explosive Charge",
+        "description": "When Tristana kills a unit, her cannonballs burst into shrapnel, dealing damage to surrounding enemies. Can be activated to place a bomb on a target enemy that explodes after a short duration dealing damage to surrounding units."
+      },
+      "r": {
+        "name": "Buster Shot",
+        "description": "Tristana loads a massive cannonball into her weapon and fires it at an enemy unit. This deals Magic Damage and knocks the target back. If the target is carrying the Explosive Charge bomb, the bomb detonation radius is doubled."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Her massive gun allows Tristana to fire on targets at a great distance. Utilize this to prevent your enemies from ever laying a hand on you.",
+      "Use Rocket Jump after you have stacked up your Explosive Charge on an enemy to finish them off with a burst of damage.",
+      "Contrapartida enemiga: If you see Tristana activate Rapid Fire in a fight, stun her and try to back off until the spell dissipates."
+    ]
+  },
+  "Trundle": {
+    "championId": "Trundle",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 650,
+      "baseArmor": 37,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "King's Tribute",
+        "description": "When an enemy unit dies near Trundle, he heals for a percent of its maximum Health."
+      },
+      "q": {
+        "name": "Chomp",
+        "description": "Trundle bites his opponent, dealing damage, briefly slowing and sapping some of their Attack Damage."
+      },
+      "w": {
+        "name": "Frozen Domain",
+        "description": "Trundle turns target location into his domain, gaining Attack Speed, Move Speed, and increased healing from all sources while on it."
+      },
+      "e": {
+        "name": "Pillar of Ice",
+        "description": "Trundle creates an ice pillar at target location, becoming impassable terrain and slowing all nearby enemy units."
+      },
+      "r": {
+        "name": "Subjugate",
+        "description": "Trundle immediately steals a percent of his target's Health, Armor and Magic Resistance. Over the next 4 seconds the amount of Health, Armor, and Magic Resistance stolen is doubled."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Trundle excels at fighting within his Frozen Domain. Try to draw enemies onto it.",
+      "Use Subjugate to soften a powerful enemy tank or to create a target for your team to focus fire.",
+      "Contrapartida enemiga: Trundle is very powerful at location-based combat. Try to draw him off of his Frozen Domain."
+    ]
+  },
+  "Tryndamere": {
+    "championId": "Tryndamere",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 696,
+      "baseArmor": 33,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Fury"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Battle Fury",
+        "description": "Tryndamere gains Fury for each attack, critical strike, and killing blow he makes. Fury passively increases his Critical Strike Chance and can be consumed with his Bloodlust spell."
+      },
+      "q": {
+        "name": "Bloodlust",
+        "description": "Tryndamere thrives on the thrills of combat, increasing his Attack Damage as he is more and more wounded. He can cast Bloodlust to consume his Fury and heal himself."
+      },
+      "w": {
+        "name": "Mocking Shout",
+        "description": "Tryndamere lets out an insulting cry, decreasing surrounding champions' Attack Damage. Enemies with their backs turned to Tryndamere also have their Move Speed reduced."
+      },
+      "e": {
+        "name": "Spinning Slash",
+        "description": "Tryndamere slices toward a target unit, dealing damage to enemies in his path."
+      },
+      "r": {
+        "name": "Undying Rage",
+        "description": "Tryndamere's lust for battle becomes so strong that he is unable to die, no matter how wounded he becomes."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Delaying the activation of Undying Rage is a very effective way to make an enemy champion over-commit to trying to kill you.",
+      "Bloodlust is an excellent way to heal Tryndamere. Try not to let it fade off before you activate it.",
+      "Contrapartida enemiga: Try harassing Tryndamere early so he can't kill minions and heal with Bloodlust."
+    ]
+  },
+  "TwistedFate": {
+    "championId": "TwistedFate",
+    "laneRole": "MID",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 604,
+      "baseArmor": 24,
+      "baseMr": 30,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Loaded Dice",
+        "description": "Upon killing a unit, Twisted Fate rolls his 'lucky' dice receiving 1 to 6 bonus gold."
+      },
+      "q": {
+        "name": "Wild Cards",
+        "description": "Twisted Fate throws three cards, dealing damage to each enemy unit they pass through."
+      },
+      "w": {
+        "name": "Pick a Card",
+        "description": "Twisted Fate chooses a magic card from his deck, and uses that for his next attack, causing bonus effects."
+      },
+      "e": {
+        "name": "Stacked Deck",
+        "description": "Every 4 attacks, Twisted Fate deals bonus damage. In addition, his Attack Speed is increased."
+      },
+      "r": {
+        "name": "Destiny",
+        "description": "Twisted Fate predicts the fortunes of his foes, revealing all enemy champions and enabling the use of Gate, which teleports Twisted Fate to any target location in 1.5 seconds."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Coordinate with your allies for the best time to use Destiny to ambush enemies.",
+      "Stealth characters often escape a battle with very low hit points. Take advantage of Destiny's ability to reveal stealthed units to finish them off.",
+      "Contrapartida enemiga: Focus on dodging Wild Cards early when your champion doesn't have the hit points to afford getting hit."
+    ]
+  },
+  "Twitch": {
+    "championId": "Twitch",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 27,
+      "baseMr": 33,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Deadly Venom",
+        "description": "Twitch's basic attacks infect the target %i:OnHit% On-Hit, dealing true damage each second."
+      },
+      "q": {
+        "name": "Ambush",
+        "description": "Twitch becomes Camouflaged for a short duration and gains Move Speed. When leaving Camouflage, Twitch gains Attack Speed for a short duration.When an enemy champion with Deadly Venom dies, Ambush's cooldown is reset."
+      },
+      "w": {
+        "name": "Venom Cask",
+        "description": "Twitch hurls a cask of venom that explodes in an area, slowing targets and applying deadly venom to the target."
+      },
+      "e": {
+        "name": "Contaminate",
+        "description": "Twitch wreaks further havoc on poisoned enemies with a blast of his vile diseases."
+      },
+      "r": {
+        "name": "Spray and Pray",
+        "description": "Twitch unleashes the full power of his crossbow, shooting bolts over a great distance that pierce all enemies caught in their path."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Twitch's Attack Speed is among the highest in the game; try purchasing items with on-hit effects such as Black Cleaver or Wit's End.",
+      "Contaminate has a large range; apply as many stacks of Deadly Venom as possible before using it.",
+      "Contrapartida enemiga: Twitch is fragile. Work with teammates to focus on him when you're able to catch him out of Camouflage."
+    ]
+  },
+  "Udyr": {
+    "championId": "Udyr",
+    "laneRole": "JUNGLE",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 664,
+      "baseArmor": 31,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Bridge Between",
+        "description": "Udyr has four basic Abilities that swap between Stances and can Recast an Ability to renew it with Ultimate benefits. Additionally, after using an Ability, Udyr's next two Attacks gain Attack Speed."
+      },
+      "q": {
+        "name": "Wilding Claw",
+        "description": "Udyr gains attack speed and his next two attacks deal bonus physical damage. Recast: Gain even more attack speed, and the next two attacks call lightning to strike the target."
+      },
+      "w": {
+        "name": "Iron Mantle",
+        "description": "Udyr gains a shield and his next two attacks heal him. Recast: Gain an even bigger shield and heal based on max health over the next couple seconds."
+      },
+      "e": {
+        "name": "Blazing Stampede",
+        "description": "Udyr gains movement speed and his first attack against each target will Stun them. Recast: Gain even more movement speed and immunity to immobilizing effects for a couple seconds."
+      },
+      "r": {
+        "name": "Wingborne Storm",
+        "description": "Udyr surrounds himself in a glacial storm, damaging and slowing nearby enemies. Recast: Empower and unleash the storm, causing it to track enemies and deal additional damage."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Damage is applied to turtle shield post-mitigation. Therefore, buying defensive items can drastically increase your survivability.",
+      "Udyr is one of the best junglers in the game. Taking advantage of this can give your team a large XP advantage and map control.",
+      "Contrapartida enemiga: Udyr has limited ranged options, try to keep distance."
+    ]
+  },
+  "Urgot": {
+    "championId": "Urgot",
+    "laneRole": "TOP",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 655,
+      "baseArmor": 36,
+      "baseMr": 32,
+      "attackRange": 350,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Echoing Flames",
+        "description": "Urgot's basic attacks and Purge periodically trigger blasts of flame from his legs, dealing physical damage."
+      },
+      "q": {
+        "name": "Corrosive Charge",
+        "description": "Fires an explosive charge at the target location, dealing physical damage and slowing enemies caught in the explosion."
+      },
+      "w": {
+        "name": "Purge",
+        "description": "Urgot slows himself while he unloads his weapon on nearby enemies. Prioritizes enemy champions Urgot has recently struck with other abilities and triggers Echoing Flames."
+      },
+      "e": {
+        "name": "Disdain",
+        "description": "Urgot charges in a direction, shielding himself and trampling non-champion enemies. If he catches an enemy champion, he will stop and hurl them out of his way."
+      },
+      "r": {
+        "name": "Fear Beyond Death",
+        "description": "Urgot fires a chem-drill that impales the first enemy champion hit. If that champion falls below a health threshold, Urgot judges them weak and can execute them."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Pay attention to your individual leg's cooldowns, as they make for a signficiant portion of your damage",
+      "Land Corrosive Charge or Disdain to lock on to target's with Purge - a great way to trigger multiple legs in rapid succession.",
+      "Contrapartida enemiga: Urgot relies heavily on blasting opponents with his legs, which have their own cooldowns and only detonate when he attacks in the direction they are facing. Avoid getting hit by multiple."
+    ]
+  },
+  "Varus": {
+    "championId": "Varus",
+    "laneRole": "BOT",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 24,
+      "baseMr": 33,
+      "attackRange": 575,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Living Vengeance",
+        "description": "On kill or assist, Varus temporarily gains Attack Damage and Ability Power. This bonus is larger if the enemy is a champion."
+      },
+      "q": {
+        "name": "Piercing Arrow",
+        "description": "Varus readies and then fires a powerful shot that gains extra range and damage the longer he spends preparing to fire."
+      },
+      "w": {
+        "name": "Blighted Quiver",
+        "description": "Passive: Varus' basic attacks deal bonus magic damage and apply Blight. Varus' other abilities detonate Blight, dealing magic damage based on the target's maximum Health. Active: Varus empowers his next Piercing Arrow."
+      },
+      "e": {
+        "name": "Hail of Arrows",
+        "description": "Varus fires a hail of arrows that deal physical damage and desecrate the ground. Desecrated ground slows enemies' Move Speed and reduces their self healing and regeneration."
+      },
+      "r": {
+        "name": "Chain of Corruption",
+        "description": "Varus flings out a damaging tendril of corruption that immobilizes the first enemy champion hit and then spreads towards nearby uninfected champions, immobilizing them too on contact."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "An early point in Blighted Quiver helps harass enemy champions and get killing blows on minions.",
+      "During short range fights it's sometimes best to fire Piercing Arrow quickly, rather than charging it to full power.",
+      "Contrapartida enemiga: If you are affected by Blight, Varus' abilities will deal extra damage to you."
+    ]
+  },
+  "Vayne": {
+    "championId": "Vayne",
+    "laneRole": "BOT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 580,
+      "baseArmor": 23,
+      "baseMr": 33,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Night Hunter",
+        "description": "Vayne ruthlessly hunts evil-doers, gaining Move Speed when moving toward nearby enemy champions."
+      },
+      "q": {
+        "name": "Tumble",
+        "description": "Vayne tumbles, maneuvering to carefully place her next shot. Her next attack deals bonus damage."
+      },
+      "w": {
+        "name": "Silver Bolts",
+        "description": "Vayne tips her bolts with a rare metal, toxic to evil things. The third consecutive attack or ability against the same target deals a percentage of the target's max health as bonus true damage."
+      },
+      "e": {
+        "name": "Condemn",
+        "description": "Vayne draws a heavy crossbow from her back, and fires a huge bolt at her target, knocking them back and dealing damage. If they collide with terrain, they are impaled, dealing bonus damage and stunning them."
+      },
+      "r": {
+        "name": "Final Hour",
+        "description": "Readying herself for an epic confrontation, Vayne gains increased Attack Damage, Invisibility during Tumble, reduced Tumble cooldown, and more bonus Move Speed from Night Hunter"
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Tumble has many uses, but it cannot pass over walls.",
+      "Condemn can be used to both pin targets to walls to ensure a kill, or to escape a pursuer.",
+      "Contrapartida enemiga: Vayne is fragile - turn the pressure up on her and she will be forced to play cautiously."
+    ]
+  },
+  "Veigar": {
+    "championId": "Veigar",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 580,
+      "baseArmor": 18,
+      "baseMr": 32,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Phenomenal Evil Power",
+        "description": "Veigar is the greatest Evil to ever strike at the hearts of Runeterra - and he's only getting bigger! Striking an enemy Champion with a spell or scoring a takedown grants Veigar permanently increased Ability Power."
+      },
+      "q": {
+        "name": "Baleful Strike",
+        "description": "Veigar unleashes a bolt of dark energy that deals magic damage to the first two enemies hit. Units killed by this bolt grant Veigar some ability power permanently."
+      },
+      "w": {
+        "name": "Dark Matter",
+        "description": "Veigar calls a great mass of dark matter to fall from the sky to the target location, dealing magic damage when it lands. Stacks of Phenomenal Evil reduce Dark Matter's cooldown."
+      },
+      "e": {
+        "name": "Event Horizon",
+        "description": "Veigar twists the edges of space, creating a cage that Stuns enemies that pass through."
+      },
+      "r": {
+        "name": "Primordial Burst",
+        "description": "Blasts target enemy champion, dealing a large amount of magic damage, increasing based on the target's missing health."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Use Event Horizon to increase your chances of landing Dark Matter.",
+      "Veigar is extremely Mana and Cooldown Reduction dependent. Try buying items with these stats in order to increase the effectiveness of your passive and Baleful Strike.",
+      "Contrapartida enemiga: Dark Matter deals very high damage, but it can be avoided. Pay attention to the sound and visual indicator to be aware of when and where the spell will land."
+    ]
+  },
+  "Velkoz": {
+    "championId": "Velkoz",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 590,
+      "baseArmor": 22,
+      "baseMr": 30,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Organic Deconstruction",
+        "description": "Vel'Koz's abilities apply Organic Deconstruction to enemies on hit. If 3 stacks are accumulated, the enemy will take a burst of true damage."
+      },
+      "q": {
+        "name": "Plasma Fission",
+        "description": "Vel'Koz shoots a bolt of plasma that splits in two on reactivation or upon hitting an enemy. The bolt slows and damages on hit."
+      },
+      "w": {
+        "name": "Void Rift",
+        "description": "Vel'Koz opens a rift to the void that deals an initial burst of damage, then explodes for a second burst of damage after a delay."
+      },
+      "e": {
+        "name": "Tectonic Disruption",
+        "description": "Vel'Koz causes an area to explode, knocking up enemies, and knocking close enemies slightly away."
+      },
+      "r": {
+        "name": "Life Form Disintegration Ray",
+        "description": "Vel'Koz unleashes a channelled beam that follows the cursor for 2.5 seconds that deals magic damage. Organic Deconstruction Researches enemy champions causing them to take true damage instead."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "When laning, use Void Rift to kill minions while building stacks of Organic Deconstruction on your opponent. You can then follow up with your other abilities.",
+      "Shooting Plasma Fission diagonally and splitting at maximum range allows you to hit opponents that are out of the range of the initial missile, but is more challenging to pull off.",
+      "Contrapartida enemiga: Vel'Koz is very dangerous if left alone in a fight. Try to focus him down early."
+    ]
+  },
+  "Vex": {
+    "championId": "Vex",
+    "laneRole": "MID",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 590,
+      "baseArmor": 23,
+      "baseMr": 28,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Doom 'n Gloom",
+        "description": "Vex periodically becomes empowered, causing her next basic Ability to fear enemies and interrupt dashes. Whenever a nearby enemy dashes, Vex applies a mark that can be consumed for bonus damage that also reduces the cooldown of her empowered state."
+      },
+      "q": {
+        "name": "Mistral Bolt",
+        "description": "Launch a damaging missile that accelerates mid-flight."
+      },
+      "w": {
+        "name": "Personal Space",
+        "description": "Gain a shield and damage nearby enemies."
+      },
+      "e": {
+        "name": "Looming Darkness",
+        "description": "Summon a damaging and slowing zone that applies Gloom to enemies."
+      },
+      "r": {
+        "name": "Shadow Surge",
+        "description": "Fire a missile that marks an enemy champion. Recast to dash to them and deal damage."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Vex aprovechando su ventaja posicional en MID.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Vi": {
+    "championId": "Vi",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 655,
+      "baseArmor": 30,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Blast Shield",
+        "description": "Vi charges a shield over time. The shield can be activated by hitting an enemy with an ability."
+      },
+      "q": {
+        "name": "Vault Breaker",
+        "description": "Vi charges her gauntlets and unleashes a vault shattering punch, carrying her forward. Enemies she hits are knocked back and receive a stack of Denting Blows."
+      },
+      "w": {
+        "name": "Denting Blows",
+        "description": "Vi's punches break her opponent's Armor, dealing bonus damage and granting her Attack Speed."
+      },
+      "e": {
+        "name": "Relentless Force",
+        "description": "Vi's next attack blasts through her target, dealing damage to enemies behind it."
+      },
+      "r": {
+        "name": "Cease and Desist",
+        "description": "Vi runs down an enemy, knocking aside anyone in the way. When she reaches her target she knocks it into the air, jumps after it, and slams it back into the ground."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Galio"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "A fully charged Vault Breaker will deal double damage. It's great for catching and finishing off fleeing enemies.",
+      "Relentless Force does full damage to anyone caught in the shockwave. Use it on minions in lane to hit enemies hiding behind them.",
+      "Contrapartida enemiga: A fully charged Vault breaker deals double damage. If you see Vi start to charge you should back off or try to dodge it."
+    ]
+  },
+  "Viego": {
+    "championId": "Viego",
+    "laneRole": "JUNGLE",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 34,
+      "baseMr": 32,
+      "attackRange": 200,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Sovereign's Domination",
+        "description": "Enemies who fall before Viego become wraiths. By attacking a wraith, Viego temporarily seizes control of the dead enemy's body, healing for a percentage of his target's max health and gaining access to their basic abilities and items. He replaces their Ultimate with a free cast of his own."
+      },
+      "q": {
+        "name": "Blade of the Ruined King",
+        "description": "Viego's spectral blade passively deals bonus percent current Health damage On-Hit and strikes twice vs. enemies he recently hit with an Ability, stealing Health.Viego can activate this Ability to thrust his zweihander forward, impaling enemies in front of him."
+      },
+      "w": {
+        "name": "Spectral Maw",
+        "description": "Viego charges up before dashing forward, releasing a ball of concentrated Black Mist that stuns the first enemy hit."
+      },
+      "e": {
+        "name": "Harrowed Path",
+        "description": "Viego commands the Black Mist to haunt and surround a piece of terrain. Viego can hide in the Mist as a wraith, gaining camouflage, Move Speed, and Attack Speed."
+      },
+      "r": {
+        "name": "Heartbreaker",
+        "description": "Viego teleports to a nearby location and executes an enemy champion on arrival, piercing their heart and causing a destructive shockwave around them that knocks away their allies."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Viego aprovechando su ventaja posicional en JUNGLE.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Viktor": {
+    "championId": "Viktor",
+    "laneRole": "MID",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 23,
+      "baseMr": 30,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Glorious Evolution",
+        "description": "Viktor gains Hex Fragments whenever he kills an enemy. With every 100 Hex Fragments he obtains, Viktor permanently augments an active ability. After upgrading all of his basic abilities, he can gather 100 Hex Fragments to augment his ultimate ability."
+      },
+      "q": {
+        "name": "Siphon Power",
+        "description": "Viktor blasts an enemy unit with magic damage, which grants him a shield and empowers his next basic attack.Augment: Siphon Power's shield is increased by 60% and Viktor gains bonus move speed after casting the Ability."
+      },
+      "w": {
+        "name": "Gravity Field",
+        "description": "Viktor conjures a heavy gravitational field that slows enemies caught within its radius. Enemies who stay in the field for too long become stunned.Augment: Viktor's spells apply a slow to enemies."
+      },
+      "e": {
+        "name": "Hextech Ray",
+        "description": "Viktor uses his biomechanical arm to fire a Hextech Ray that cuts across the field in a line, dealing damage to all enemies in its path.Augment: An explosion follows in the Hextech Ray's wake, dealing magic damage."
+      },
+      "r": {
+        "name": "Arcane Storm",
+        "description": "Viktor conjures an Arcane Storm on the field, dealing magic damage and interrupting enemy channels. The storm periodically does magic damage to all nearby enemies and can be redirected by Viktor.Augment: The Arcane Storm moves 25% faster, and whenever champions die after taking damage from it, the storm grows and increases in its duration."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Hextech Ray is a powerful poke and a strong area of denial tool. Use it in combination with Gravity Field to control your enemy's position.",
+      "Make sure you choose the right augment at the right time.",
+      "Contrapartida enemiga: Be careful about how close you let Viktor get to you. Viktor's control of the battlefield increases with his proximity to his opponent."
+    ]
+  },
+  "Vladimir": {
+    "championId": "Vladimir",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 24,
+      "baseMr": 30,
+      "attackRange": 450,
+      "resourceType": "Health"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Crimson Pact",
+        "description": "Every 30 points of bonus Health gives Vladimir 1 Ability Power and every 1 point of Ability Power gives Vladimir 1.6 bonus Health (does not stack with itself)."
+      },
+      "q": {
+        "name": "Transfusion",
+        "description": "Vladimir steals life from the target enemy. When Vladimir's resource is full, Transfusion will benefit from massively increased damage and healing for a brief time."
+      },
+      "w": {
+        "name": "Sanguine Pool",
+        "description": "Vladimir sinks into a pool of blood, becoming untargetable for 2 seconds. Additionally, enemies on the pool are slowed and Vladimir siphons life from them."
+      },
+      "e": {
+        "name": "Tides of Blood",
+        "description": "Vladimir pays his own health to charge up a reservoir of blood which, when released, deals damage in the area around him but can be blocked by enemy units."
+      },
+      "r": {
+        "name": "Hemoplague",
+        "description": "Vladimir infects an area with a virulent plague. Affected enemies take increased damage for the duration. After a few seconds, Hemoplague deals magic damage to infected enemies and heals Vladimir for each enemy Champion hit."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Transfusion instantly deals damage to the enemy before healing Vladimir, making it one of the best last hitting tools in the game.",
+      "Cast Hemoplague where it will afflict the most units.",
+      "Contrapartida enemiga: Try to take Vladimir down before Hemoplague detonates, as it will heal him for each afflicted enemy Champion."
+    ]
+  },
+  "Volibear": {
+    "championId": "Volibear",
+    "laneRole": "TOP",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 650,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 150,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "The Relentless Storm",
+        "description": "Volibear's Attacks and abilities grant Attack Speed, and eventually cause his Attacks to deal bonus magic damage to nearby enemies."
+      },
+      "q": {
+        "name": "Thundering Smash",
+        "description": "Volibear gains speed towards enemies, Stunning and damaging the first one he Attacks."
+      },
+      "w": {
+        "name": "Frenzied Maul",
+        "description": "Volibear damages an enemy, applying on-hit effects and marking them. Casting this ability again on the same target deals bonus damage and Heals Volibear."
+      },
+      "e": {
+        "name": "Sky Splitter",
+        "description": "Volibear summons a lightning bolt at a location, dealing damage and Slowing enemies while granting Volibear a Shield if he's inside the blast radius."
+      },
+      "r": {
+        "name": "Stormbringer",
+        "description": "Volibear leaps to a target location, Slowing and damaging enemies beneath him while gaining bonus Health. Enemy towers near his landing location become temporarily disabled."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Volibear aprovechando su ventaja posicional en TOP.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Warwick": {
+    "championId": "Warwick",
+    "laneRole": "TOP",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 33,
+      "baseMr": 32,
+      "attackRange": 125,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Eternal Hunger",
+        "description": "Warwick's basic attacks deal bonus magic damage. If Warwick is below 50% health, he heals the same amount. If Warwick is below 25% health, this healing triples."
+      },
+      "q": {
+        "name": "Jaws of the Beast",
+        "description": "Warwick lunges forward and bites his target, dealing damage based on their maximum health and healing for damage dealt."
+      },
+      "w": {
+        "name": "Blood Hunt",
+        "description": "Warwick senses enemies below 50% health, gaining Move Speed toward and attack speed against them. When they fall below 25% health, he frenzies and these bonuses triple."
+      },
+      "e": {
+        "name": "Primal Howl",
+        "description": "Warwick gains damage reduction for 2.5 seconds. At the end, or if re-activated, he howls, causing nearby enemies to flee for 1 second."
+      },
+      "r": {
+        "name": "Infinite Duress",
+        "description": "Warwick leaps in a direction (scaling with his bonus Move Speed), suppressing the first champion he collides with for 1.5 seconds."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Follow your Blood Hunt trails to low health enemy champions.",
+      "Infinite Duress (R)'s distance scales with any Move Speed you gain, even from ally buffs and summoner spells.",
+      "Contrapartida enemiga: Warwick's attacks heal him at low health. Save your disables to finish him off."
+    ]
+  },
+  "Xayah": {
+    "championId": "Xayah",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 25,
+      "baseMr": 33,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Clean Cuts",
+        "description": "After using an ability, Xayah's next basic attacks will hit all targets along their path and leave a Feather."
+      },
+      "q": {
+        "name": "Double Daggers",
+        "description": "Xayah throws two damaging daggers that also drop Feathers she can recall."
+      },
+      "w": {
+        "name": "Deadly Plumage",
+        "description": "Xayah creates a storm of blades that increase her Attack Speed and damage while also granting her Move Speed if she attacks a champion."
+      },
+      "e": {
+        "name": "Bladecaller",
+        "description": "Xayah calls back all her dropped Feathers dealing damage and rooting enemies."
+      },
+      "r": {
+        "name": "Featherstorm",
+        "description": "Xayah leaps into the air becoming untargetable and throwing out a fan of daggers, dropping Feathers she can recall."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Xayah's attacks and abilities leave Feathers on the ground that she can later recall for massive area damage and control.",
+      "Xayah can use Featherstorm to dodge almost any ability while also creating a ton of Feathers. Try to utilize the offensive and defensive aspects of this ability.",
+      "Contrapartida enemiga: Xayah's Bladecaller will only root targets hit by 3 or more returning Feathers."
+    ]
+  },
+  "Xerath": {
+    "championId": "Xerath",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 575,
+      "baseArmor": 22,
+      "baseMr": 30,
+      "attackRange": 525,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Mana Surge",
+        "description": "Xerath's basic attacks periodically restore Mana. Whenever Xerath kills a unit, this cooldown is reduced."
+      },
+      "q": {
+        "name": "Arcanopulse",
+        "description": "Fires a long-range beam of energy, dealing magic damage to all targets hit."
+      },
+      "w": {
+        "name": "Eye of Destruction",
+        "description": "Calls down a barrage of arcane energy, slowing and dealing magic damage to all enemies in an area. Targets in the middle receive additional damage and a stronger slow."
+      },
+      "e": {
+        "name": "Shocking Orb",
+        "description": "Deals magic damage to an enemy and stuns them."
+      },
+      "r": {
+        "name": "Rite of the Arcane",
+        "description": "Xerath immobilizes himself and gains numerous long-range barrages."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "It's easier to land Arcanopulse on an enemy when they're moving toward or away from you, rather than side to side.",
+      "Eye of Destruction will make landing Arcanopulse easier as the target will be slowed.",
+      "Contrapartida enemiga: Xerath's range can be intimidating, but most champions who close distance with him can trade favorably."
+    ]
+  },
+  "XinZhao": {
+    "championId": "XinZhao",
+    "laneRole": "JUNGLE",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 35,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Determination",
+        "description": "Every third attack deals bonus damage and heals Xin Zhao."
+      },
+      "q": {
+        "name": "Three Talon Strike",
+        "description": "Xin Zhao's next 3 standard attacks deal increased damage with the third attack knocking an opponent into the air."
+      },
+      "w": {
+        "name": "Wind Becomes Lightning",
+        "description": "Xin Zhao slashes in front of himself with his spear, then thrusts it forward, slowing affected enemies and marking them as Challenged."
+      },
+      "e": {
+        "name": "Audacious Charge",
+        "description": "Xin Zhao charges to an enemy, gaining increased Attack Speed and dealing damage to all enemies in the area, slowing them briefly. This Ability gains increased range against Challenged targets."
+      },
+      "r": {
+        "name": "Crescent Guard",
+        "description": "Xin Zhao passively challenges an enemy he damaged recently. When activated, Xin Zhao deals damage to nearby enemies based on their current Health and knocks non-challenged targets back, becoming impervious to damage dealt by champions outside of the circle created."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Xin Zhao is a great initiator to combat. Lead the front to start a fight and use your ultimate to do the most damage possible.",
+      "Try to position yourself so your ultimate's knockback is most effective.",
+      "Contrapartida enemiga: Xin Zhao is a powerful initiator with both his charge and ultimate dealing damage to all units around him. Try having your team stay spread out until he's used his ultimate."
+    ]
+  },
+  "Yasuo": {
+    "championId": "Yasuo",
+    "laneRole": "MID",
+    "difficulty": "Extreme",
+    "stats": {
+      "baseHp": 590,
+      "baseArmor": 32,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Way of the Wanderer",
+        "description": "Yasuo's Critical Strike Chance is increased. Additionally, Yasuo builds toward a shield whenever he is moving. The shield triggers when he takes damage from a champion or monster."
+      },
+      "q": {
+        "name": "Steel Tempest",
+        "description": "Thrusts forward, damaging all enemies in a line.On hit, grants a stack of Gathering Storm for a few seconds. At 2 stacks, Steel Tempest fires a whirlwind that knocks Airborne.Steel Tempest is treated as a basic attack and scales with all the same things."
+      },
+      "w": {
+        "name": "Wind Wall",
+        "description": "Creates a moving wall that blocks all enemy projectiles for 4 seconds."
+      },
+      "e": {
+        "name": "Sweeping Blade",
+        "description": "Dashes through target enemy, dealing magic damage. Each cast increases subsequent dash's damage, up to a max amount.Cannot be re-cast on the same enemy for a few seconds.If Steel Tempest is cast while dashing, it will strike as a circle."
+      },
+      "r": {
+        "name": "Last Breath",
+        "description": "Blinks to an Airborne enemy champion, dealing physical damage and holding all Airborne enemies in the area in the air. Grants maximum Flow but resets all stacks of Gathering Storm.For a moderate time afterwards, Yasuo's critical strikes gain significant Bonus Armor Penetration."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Dash through a minion to have Sweeping Blade available to chase your opponent should they flee; Dash directly to your opponent to preserve a minion as your escape route.",
+      "At level 18, Yasuo's Steel Tempest reaches its Attack Speed cap with 55% Attack Speed from items.",
+      "Contrapartida enemiga: Steel Tempest is very narrow. Dodge laterally if possible."
+    ]
+  },
+  "Yone": {
+    "championId": "Yone",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 620,
+      "baseArmor": 33,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Way of the Hunter",
+        "description": "Yone deals magic damage with every second Attack. In addition, his critical strike chance is increased."
+      },
+      "q": {
+        "name": "Mortal Steel",
+        "description": "Thrusts forward, damaging all enemies in a line.On hit, grants a stack of Gathering Storm for a few seconds. At 2 stacks, Mortal Steel dashes Yone forward with a gust of wind knocking enemies Airborne."
+      },
+      "w": {
+        "name": "Spirit Cleave",
+        "description": "Cleaves forward, damaging all enemies in a cone. Grants a shield to Yone, the value is increased by the number of champions hit by the swipe.Spirit Cleave's cooldown and cast time scale with attack speed."
+      },
+      "e": {
+        "name": "Soul Unbound",
+        "description": "Yone's spirit leaves his body behind, gaining Move Speed. When this ability ends, Yone's spirit is forced back to his body and he repeats a portion of the damage he dealt as a spirit."
+      },
+      "r": {
+        "name": "Fate Sealed",
+        "description": "Yone blinks behind the last champion in a line with a slash so powerful it pulls all enemies hit towards him."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Yone aprovechando su ventaja posicional en MID.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Yorick": {
+    "championId": "Yorick",
+    "laneRole": "TOP",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 650,
+      "baseArmor": 36,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Shepherd of Souls",
+        "description": "The Cursed Horde: Yorick can summon Mist Walkers to swarm and attack nearby enemies."
+      },
+      "q": {
+        "name": "Last Rites",
+        "description": "Yorick deals bonus damage on his next attack and heals himself. If the target is a champion or large monster or if the target dies, a grave will be dug."
+      },
+      "w": {
+        "name": "Dark Procession",
+        "description": "Yorick summons a destructible wall at target location that will block enemy movement."
+      },
+      "e": {
+        "name": "Mourning Mist",
+        "description": "Yorick throws a globule of Black Mist that reduces armor, damages, slows and marks enemies. Summoned units gain move speed when moving towards marked targets."
+      },
+      "r": {
+        "name": "Eulogy of the Isles",
+        "description": "Yorick summons the Maiden of the Mist that causes Yorick's attacks against the Maiden's target to deal bonus damage. The Maiden will also automatically raise Walkers from dead enemies."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "You do not need to cast Awakening to regain the ability to cast Last Rites.",
+      "The Maiden will attempt to assist you in a fight, so choose your targets well.",
+      "Contrapartida enemiga: You can cast Smite on Mist Walkers and the Maiden of the Mist to damage or kill them."
+    ]
+  },
+  "Yunara": {
+    "championId": "Yunara",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 590,
+      "baseArmor": 25,
+      "baseMr": 33,
+      "attackRange": 575,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Vow of the First Lands",
+        "description": "Yunara's Critical Strikes deal bonus magic damage."
+      },
+      "q": {
+        "name": "Cultivation of Spirit",
+        "description": "Yunara gains Attack Speed, bonus damage On-Hit, and her Attacks spread to nearby enemies."
+      },
+      "w": {
+        "name": "Arc of Judgment | Arc of Ruin",
+        "description": "Yunara fires a spinning prayer bead that deals damage and slows enemies. While in her Transcendent State she instead fires off a laser that deals damage and slows enemies."
+      },
+      "e": {
+        "name": "Kanmei's Steps | Untouchable Shadow",
+        "description": "Yunara gains Move Speed and becomes Ghosted. While in her Transcendent State she instead dashes in a direction."
+      },
+      "r": {
+        "name": "Transcend One's Self",
+        "description": "Yunara enters a Transcendent State that upgrades her basic Abilities."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Yunara aprovechando su ventaja posicional en BOT.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Yuumi": {
+    "championId": "Yuumi",
+    "laneRole": "SUPPORT",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 500,
+      "baseArmor": 25,
+      "baseMr": 25,
+      "attackRange": 425,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Feline Friendship",
+        "description": "Periodically, when Yuumi strikes a champion with an attack or ability, she restores health to herself and the next ally she Attaches to.While Attached, Yuumi generates a special bond with her allies. The ally with the strongest bond enhances Yuumi's abilities while she is Attached to them."
+      },
+      "q": {
+        "name": "Prowling Projectile",
+        "description": "Yuumi fires a missile, dealing damage and slowing first target hit. It deals bonus damage and an enchanced slow if it takes at least 1.35 seconds to get to its target. While on her Best Friend, the slow is always enhanced and grants bonus On-Hit damage to her ally.While Attached, the missile can be controlled with your cursor for a brief period."
+      },
+      "w": {
+        "name": "You and Me!",
+        "description": "Yuumi dashes to a target ally, becoming untargetable from everything except turrets. While on her Best Friend, she gains Heal & Shield Power and grants her Ally On-Hit healing."
+      },
+      "e": {
+        "name": "Zoomies",
+        "description": "Shields Yuumi and boosts Move Speed and Attack Speed. If she's attached, she passes it to her ally instead."
+      },
+      "r": {
+        "name": "Final Chapter",
+        "description": "Yuumi channels five waves that damage enemies and heal allies. Yuumi can move, attach, and cast Zoomies! while channeling. While on her Best Friend, this spell also follows her mouse."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Yuumi aprovechando su ventaja posicional en SUPPORT.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Zaahen": {
+    "championId": "Zaahen",
+    "laneRole": "TOP",
+    "difficulty": "Easy",
+    "stats": {
+      "baseHp": 640,
+      "baseArmor": 36,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Cultivation of War",
+        "description": "Zaahen's attacks and abilities against enemy champions grant him stacks of Determination, gaining bonus Attack Damage per stack. When filled with Determination, Zaahen gains increased Attack Damage and can revive."
+      },
+      "q": {
+        "name": "The Darkin Glaive",
+        "description": "Zaahen slashes twice on his next attack, dealing bonus damage and healing himself. Zaahen can recast this ability to have his next attack deal bonus damage and knock up his target."
+      },
+      "w": {
+        "name": "Dreaded Return",
+        "description": "Zaahen stabs in a direction, damaging enemies hit, then pulls them toward him."
+      },
+      "e": {
+        "name": "Aureate Rush",
+        "description": "Zaahen dashes to a location and slices around himself."
+      },
+      "r": {
+        "name": "Grim Deliverance",
+        "description": "Zaahen rises then stabs downward, damaging enemies and healing for a portion of the damage dealt."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Zaahen aprovechando su ventaja posicional en TOP.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Zac": {
+    "championId": "Zac",
+    "laneRole": "JUNGLE",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 685,
+      "baseArmor": 33,
+      "baseMr": 32,
+      "attackRange": 175,
+      "resourceType": "None"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Cell Division",
+        "description": "Each time Zac hits an enemy with an ability, he sheds a chunk of himself that can be reabsorbed to restore Health. Upon taking fatal damage, Zac splits into 4 bloblets that attempt to recombine. If any bloblets remain, he will revive with an amount of Health depending on the Health of the surviving bloblets. Each bloblet has a percentage of Zac's maximum Health, Armor and Magic Resistance. This ability has a 5 minute cooldown."
+      },
+      "q": {
+        "name": "Stretching Strikes",
+        "description": "Zac stretches an arm, grabbing an enemy. Attacking a different enemy will cause him to throw both targets towards each other."
+      },
+      "w": {
+        "name": "Unstable Matter",
+        "description": "Zac explodes outward towards nearby enemies, dealing a percentage of their maximum health as magic damage."
+      },
+      "e": {
+        "name": "Elastic Slingshot",
+        "description": "Zac attaches his arms to the ground and stretches back, launching himself forward."
+      },
+      "r": {
+        "name": "Let's Bounce!",
+        "description": "Zac bounces four times, knocking up enemies hit and slowing them."
+      }
+    },
+    "synergizesWith": [
+      "Orianna",
+      "MissFortune",
+      "Yasuo"
+    ],
+    "counters": [
+      "Zed",
+      "Talon",
+      "Katarina"
+    ],
+    "counteredBy": [
+      "Fiora",
+      "Vayne",
+      "Gwen"
+    ],
+    "masteryTips": [
+      "Picking up goo chunks is very important to staying alive.",
+      "When Cell Division is ready, try to die in a position that makes it difficult for the enemy team to kill your bloblets.",
+      "Contrapartida enemiga: Zac heals from the goo that separates from him. You can crush the goo pieces by stepping on them."
+    ]
+  },
+  "Zed": {
+    "championId": "Zed",
+    "laneRole": "MID",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 654,
+      "baseArmor": 32,
+      "baseMr": 29,
+      "attackRange": 125,
+      "resourceType": "Energy"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Contempt for the Weak",
+        "description": "Zed's basic attacks against low health targets deals bonus Magic Damage. This effect can only occur once every few seconds against the same enemy champion."
+      },
+      "q": {
+        "name": "Razor Shuriken",
+        "description": "Zed and his shadows throw their shurikens.Each shuriken deals damage to every enemy hit."
+      },
+      "w": {
+        "name": "Living Shadow",
+        "description": "Passive: Zed gains energy whenever he and his shadows strike an enemy with the same ability. Energy can only be gained once per cast ability.Active: Zed's shadow dashes forward, remaining in place for a few seconds. Reactivating Living Shadow will cause Zed to switch positions with this shadow."
+      },
+      "e": {
+        "name": "Shadow Slash",
+        "description": "Zed and his Shadows slash, dealing damage to nearby enemies. Enemies hit by a Shadow's slash are slowed."
+      },
+      "r": {
+        "name": "Death Mark",
+        "description": "Zed becomes untargetable and dashes to an enemy champion, marking them. After 3 seconds the mark triggers, repeating a portion of all the damage Zed dealt to the target while they were marked."
+      }
+    },
+    "synergizesWith": [
+      "JarvanIV",
+      "Sejuani",
+      "Vi"
+    ],
+    "counters": [
+      "Lux",
+      "Ashe",
+      "Jhin"
+    ],
+    "counteredBy": [
+      "Lulu",
+      "Malzahar",
+      "Zhonya"
+    ],
+    "masteryTips": [
+      "Saving energy and spell cooldowns until you use your ultimate will maximize Death Mark's damage.",
+      "Quickly double tapping Living Shadow will teleport Zed to his shadow immediately for rapid escapes.",
+      "Contrapartida enemiga: Zed receives bonus effect from Attack Damage items he purchases, so Armor is super effective against him."
+    ]
+  },
+  "Zeri": {
+    "championId": "Zeri",
+    "laneRole": "BOT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 600,
+      "baseArmor": 24,
+      "baseMr": 33,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Living Battery",
+        "description": "Zeri's Attacks deal magic damage and are treated as Abilities. Moving and casting Burst Fire stores up energy in Zeri's Sparkpack. When fully charged her next Attack deals bonus damage."
+      },
+      "q": {
+        "name": "Burst Fire",
+        "description": "Burst Fire shoots a burst of 7 rounds that deal attack damage to the first enemy hit. This Ability is treated as an Attack."
+      },
+      "w": {
+        "name": "Ultrashock Laser",
+        "description": "Zeri fires an electric pulse that slows and damages the first enemy hit. If the pulse hits a wall it expands into a long range laser."
+      },
+      "e": {
+        "name": "Spark Surge",
+        "description": "Zeri dashes a short distance and energizes Burst Fire to pierce through enemies. She will vault and grind over any terrain she touches."
+      },
+      "r": {
+        "name": "Lightning Crash",
+        "description": "Zeri discharges a nova of electricity and overcharges herself, gaining increased damage and stacking Move Speed that refreshes and gets stronger every time she hits an enemy champion. While overcharged, Burst fire becomes a faster triple shot that chains lightning between enemies."
+      }
+    },
+    "synergizesWith": [
+      "Lulu",
+      "Nautilus",
+      "Thresh"
+    ],
+    "counters": [
+      "Sion",
+      "ChoGath",
+      "Darius"
+    ],
+    "counteredBy": [
+      "Zed",
+      "Rengar",
+      "Malphite"
+    ],
+    "masteryTips": [
+      "Optimiza las cadenas de habilidades de Zeri aprovechando su ventaja posicional en BOT.",
+      "Sincroniza tus ventanas de enfriamiento antes de forzar escaramuzas en el r\xEDo o carriles laterales."
+    ]
+  },
+  "Ziggs": {
+    "championId": "Ziggs",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 606,
+      "baseArmor": 21,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Short Fuse",
+        "description": "Periodically, Ziggs' next basic attack deals bonus magic damage. This cooldown is reduced whenever Ziggs uses an ability."
+      },
+      "q": {
+        "name": "Bouncing Bomb",
+        "description": "Ziggs throws a bouncing bomb that deals magic damage."
+      },
+      "w": {
+        "name": "Satchel Charge",
+        "description": "Ziggs flings an explosive charge that detonates after a delay, or when this ability is activated again. The explosion deals magic damage to enemies, knocking them away. Ziggs is also knocked away, but takes no damage. Ziggs can use the Satchel to hexplode vulnerable enemy turrets."
+      },
+      "e": {
+        "name": "Hexplosive Minefield",
+        "description": "Ziggs scatters proximity mines that detonate on enemy contact, dealing magic damage and slowing. Successive mine detonations on the same target deal reduced damage."
+      },
+      "r": {
+        "name": "Mega Inferno Bomb",
+        "description": "Ziggs deploys his ultimate creation, the Mega Inferno Bomb, hurling it an enormous distance. Enemies in the primary blast zone take more damage than those farther away."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Even if you're far from a fight you can still help from afar with Mega Inferno Bomb.",
+      "Slowing your enemies with Hexplosive Minefield makes it easier to land other abilities.",
+      "Contrapartida enemiga: Don't step on Ziggs' mines! They'll slow you and make it much easier for him to hit you with his other abiltiies."
+    ]
+  },
+  "Zilean": {
+    "championId": "Zilean",
+    "laneRole": "SUPPORT",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 574,
+      "baseArmor": 24,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Time In A Bottle",
+        "description": "Zilean stores time as Experience and can grant it to his allies. When he has enough Experience to finish an ally's level up, he can right-click them to impart it. Zilean receives as much Experience as he gives."
+      },
+      "q": {
+        "name": "Time Bomb",
+        "description": "Tosses a bomb to target area that sticks to units that come near it (prioritizes Champions). It detonates after 3 seconds, dealing area of effect damage. If a Time Bomb is detonated early by another Time Bomb, it also stuns enemies."
+      },
+      "w": {
+        "name": "Rewind",
+        "description": "Zilean can prepare himself for future confrontations, reducing the cooldowns of his other basic abilities."
+      },
+      "e": {
+        "name": "Time Warp",
+        "description": "Zilean bends time around any unit, decreasing an enemy's Move Speed or increasing an ally's Move Speed for a short time."
+      },
+      "r": {
+        "name": "Chronoshift",
+        "description": "Zilean places a protective time rune on an allied champion, teleporting the champion back in time if they take lethal damage."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "You can combine the use of Time Bomb and Rewind to place two Time Bombs on a target quickly. Placing the second bomb will detonate the first and stun all nearby enemies.",
+      "Time Warp is an effective way to enable allies to finish off enemies, or escape from a losing battle.",
+      "Contrapartida enemiga: If you're able to match Zilean's speed, it can sometimes be beneficial to wait until his ultimate has faded before landing the killing blow."
+    ]
+  },
+  "Zoe": {
+    "championId": "Zoe",
+    "laneRole": "MID",
+    "difficulty": "Medium",
+    "stats": {
+      "baseHp": 630,
+      "baseArmor": 21,
+      "baseMr": 30,
+      "attackRange": 550,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "More Sparkles!",
+        "description": "Zoe's next basic attack after casting a spell deals bonus magic damage."
+      },
+      "q": {
+        "name": "Paddle Star!",
+        "description": "Zoe fires a missile that she can redirect in flight. Deals more damage the longer it flies in a straight line."
+      },
+      "w": {
+        "name": "Spell Thief",
+        "description": "Zoe can pick up the remnants of enemy summoner spell and active item casts and cast them once herself. Whenever she casts a summoner spell, she gains 3 missiles that fire at the nearest target."
+      },
+      "e": {
+        "name": "Sleepy Trouble Bubble",
+        "description": "Causes the target to become drowsy, then fall asleep. While asleep, the target's Magic Resist is reduced. The first source of damage that breaks the sleep is doubled, up to a cap."
+      },
+      "r": {
+        "name": "Portal Jump",
+        "description": "Blink to a nearby position for 1 second. Then blink back."
+      }
+    },
+    "synergizesWith": [
+      "Sejuani",
+      "Amumu",
+      "Rakan"
+    ],
+    "counters": [
+      "Garen",
+      "Sion",
+      "Renekton"
+    ],
+    "counteredBy": [
+      "Jax",
+      "Fiora",
+      "Malzahar"
+    ],
+    "masteryTips": [
+      "Paddle Star deals more damage the further it has flown. Casting it behind yourself before redirecting can deal tons of damage.",
+      "Break Sleep with your biggest damage source, since enemies who are asleep take double damage.",
+      "Contrapartida enemiga: Zoe's Paddle Star deals more damage the further it has flown."
+    ]
+  },
+  "Zyra": {
+    "championId": "Zyra",
+    "laneRole": "SUPPORT",
+    "difficulty": "Hard",
+    "stats": {
+      "baseHp": 574,
+      "baseArmor": 29,
+      "baseMr": 30,
+      "attackRange": 575,
+      "resourceType": "Mana"
+    },
+    "abilities": {
+      "passive": {
+        "name": "Garden of Thorns",
+        "description": "Seeds spawn around Zyra periodically, becoming faster with level. Zyra can cast Deadly Spines or Grasping Roots near seeds to grow plants, who fight for Zyra."
+      },
+      "q": {
+        "name": "Deadly Spines",
+        "description": "Thick vines spread through the ground and explode into spines, dealing magic damage to enemies within the area. If cast near a seed, Deadly Spines grows a Thorn Spitter plant, which fires at enemies from afar."
+      },
+      "w": {
+        "name": "Rampant Growth",
+        "description": "Zyra plants a seed, lasting up to 60 seconds. Deadly Spines and Grasping Roots cast near seeds will turn them into plants who fight for Zyra. Zyra can store multiple seeds at once, and killing enemies reduces Rampant Growth's recharge time."
+      },
+      "e": {
+        "name": "Grasping Roots",
+        "description": "Zyra sends forth vines through the ground to ensnare her target, dealing damage and rooting enemies they come across. If cast near a seed, Grasping Roots grows a Vine Lasher, whose short range attacks reduce enemy Move Speed."
+      },
+      "r": {
+        "name": "Stranglethorns",
+        "description": "Zyra summons a twisted thicket at her target location, dealing damage to enemies as it expands and knocking them airborne as it contracts. Plants within the thicket are enraged."
+      }
+    },
+    "synergizesWith": [
+      "Jinx",
+      "KaiSa",
+      "Varus"
+    ],
+    "counters": [
+      "Leona",
+      "Nautilus",
+      "Blitzcrank"
+    ],
+    "counteredBy": [
+      "Morgana",
+      "Sivir",
+      "Ezreal"
+    ],
+    "masteryTips": [
+      "Placing a seed in your spell's path after you have cast it gives you the best chance of having a seed in the proper spot.",
+      "Seeds grant vision to your team.",
+      "Contrapartida enemiga: Zyra's seeds can be destroyed by stepping on them. If she tries to grow them as you do, dodge back at the last moment."
+    ]
+  }
+};
+
+// src/utils/codexData.ts
+var CANONICAL_CHAMPION_DETAILS = {
+  ...CODEX_PART_1,
+  ...CODEX_PART_2,
+  ...CODEX_PART_3,
+  ...CODEX_PART_4
+};
+
+// src/engines/decision/executionRisk.ts
+var DIFFICULTY_WEIGHT = {
+  Easy: 0,
+  Medium: 0.25,
+  Hard: 0.7,
+  Vanguard: 0.85,
+  Extreme: 1
+};
+var EXPERIENCE_EXPOSURE = {
+  NO_DATA: 0,
+  // sin datos no se infiere nada
+  INSUFFICIENT: 0.85,
+  OCCASIONAL: 0.45,
+  FREQUENT: 0
+};
+var MAX_EXECUTION_PENALTY = 0.6;
+function championDifficulty(champId) {
+  const d = CANONICAL_CHAMPION_DETAILS[champId]?.difficulty;
+  return d && d in DIFFICULTY_WEIGHT ? d : null;
+}
+function executionRiskPenalty(champId, band, masteryPoints) {
+  const difficulty = championDifficulty(champId);
+  if (!difficulty) return { penalty: 0, difficulty: null };
+  let exposure = EXPERIENCE_EXPOSURE[band] ?? 0;
+  if (masteryPoints && exposure > 0) {
+    const relief = Math.min(0.6, masteryPoints / 15e4);
+    exposure *= 1 - relief;
+  }
+  const penalty = -Math.round(MAX_EXECUTION_PENALTY * DIFFICULTY_WEIGHT[difficulty] * exposure * 100) / 100;
+  return { penalty: penalty === 0 ? 0 : penalty, difficulty };
+}
+
+// src/engines/decision/rivalModel.ts
+var PICK_TEMPERATURE = 5;
+var BAN_TEMPERATURE = 0.8;
+var STEAL_WEIGHT = 6;
+function softmax(scores, tau) {
+  const max = Math.max(...scores);
+  const exps = scores.map((s) => Math.exp((s - max) / tau));
+  const sum = exps.reduce((a, b) => a + b, 0) || 1;
+  return exps.map((e) => e / sum);
+}
+var NEED_LABELS = {
+  MAGIC_DAMAGE: "da\xF1o m\xE1gico",
+  PHYSICAL_DAMAGE: "da\xF1o f\xEDsico",
+  FRONTLINE: "frontline",
+  ENGAGE: "iniciaci\xF3n",
+  RANGED_DPS: "DPS a distancia",
+  PEEL_DISENGAGE: "peel/disengage"
+};
+var needLabel = (id) => NEED_LABELS[id] || id.toLowerCase();
+function punishScoreOf(draft, perspective, champId) {
+  const persp = extractSideParticipants(draft, perspective);
+  if (persp.length === 0) return { bonus: 0, reason: null };
+  const cap2 = getChampionCapabilities(champId);
+  const prof = getChampionLaneProfile(champId);
+  const pCaps = persp.map((p) => ({
+    id: p.championId,
+    cap: getChampionCapabilities(p.championId),
+    prof: getChampionLaneProfile(p.championId)
+  }));
+  const pPhys = pCaps.filter((p) => p.cap.damageProfile.primaryStyle === "PHYSICAL").length;
+  const pMagic = pCaps.filter((p) => p.cap.damageProfile.primaryStyle === "MAGIC").length;
+  const pMixed = pCaps.some((p) => p.cap.damageProfile.primaryStyle === "MIXED" || p.cap.damageProfile.primaryStyle === "TRUE");
+  const pDashes = pCaps.filter((p) => p.cap.mobility.hasDashes && (p.cap.mobility.dashIntensity === "HIGH" || p.cap.mobility.hasLinearCharge)).length;
+  const pSquishies = pCaps.filter((p) => !p.cap.isMelee && !p.cap.utility.inflatedResistancesTank && !isPeelerChampion(p.id)).length;
+  const pHasPeel = pCaps.some((p) => isPeelerChampion(p.id) || p.cap.crowdControl.hasDisengagePeel || p.cap.defensive.hasAllyRescue);
+  const pWombo = pCaps.filter((p) => p.cap.offensive.hasAOEInitiation).length;
+  const pLowWave = pCaps.filter((p) => ratingToLevel(p.prof?.waveclear) >= 3).length === 0;
+  const pEarlyWeak = pCaps.length >= 2 && pCaps.reduce((s, p) => s + ratingToLevel(p.prof?.earlyPower), 0) / pCaps.length <= 1.8;
+  const pTanks = pCaps.filter((p) => p.cap.utility.inflatedResistancesTank).length;
+  let bonus = 0;
+  const reasons = [];
+  if (pPhys >= 2 && pMagic === 0 && !pMixed && (cap2.utility.inflatedResistancesTank || cap2.offensive.hasResistanceSteal)) {
+    bonus += 2.2;
+    reasons.push("castiga exceso de da\xF1o f\xEDsico");
+  } else if (pMagic >= 2 && pPhys === 0 && !pMixed && cap2.utility.inflatedResistancesTank) {
+    bonus += 2;
+    reasons.push("absorbe exceso de da\xF1o m\xE1gico");
+  }
+  if (pDashes >= 2 && (cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding || cap2.crowdControl.hasPointAndClickCC)) {
+    bonus += 2.4;
+    reasons.push("frena entradas con movilidad");
+  }
+  if (pSquishies >= 1 && !pHasPeel && cap2.isMelee && (cap2.mobility.dashIntensity === "HIGH" || cap2.mobility.hasBlinks || cap2.crowdControl.hasPointAndClickCC) && !cap2.utility.inflatedResistancesTank) {
+    bonus += 2.2;
+    reasons.push("castiga retaguardia sin peel");
+  }
+  if (pTanks === 0 && pSquishies >= 3 && cap2.offensive.hasAOEInitiation && (cap2.mobility.hasDashes || cap2.mobility.hasLinearCharge || cap2.mobility.hasBlinks)) {
+    bonus += 2;
+    reasons.push("fuerza iniciaci\xF3n sobre composici\xF3n sin frontline");
+  }
+  if (pTanks >= 2 && (cap2.offensive.hasPercentMaxHp || cap2.offensive.hasTrueDamage || cap2.offensive.isOnHitHypercarry)) {
+    bonus += 1.8;
+    reasons.push("tritura doble frontline");
+  }
+  if (pWombo >= 2 && (cap2.crowdControl.hasDisengagePeel || cap2.crowdControl.createsAntiDashZone || cap2.defensive.hasAllyRescue)) {
+    bonus += 2;
+    reasons.push("desactiva iniciaci\xF3n agrupada");
+  }
+  if (pEarlyWeak && pLowWave && ratingToLevel(prof?.earlyPower) >= 3 && ratingToLevel(prof?.roamPressure) >= 3) {
+    bonus += 1.6;
+    reasons.push("acelera el ritmo antes de tu escalado");
+  }
+  return {
+    bonus: Math.min(4.8, bonus),
+    reason: reasons[0] || null
+  };
+}
+function modelRivalReplies(ctx, draft, rival, perspective, type, breadth, teamPrep) {
+  const roster = ctx.roster;
+  const name = (id) => championName(id, roster);
+  const useRivalScouting = Boolean(teamPrep && rival !== teamPrep.ownSide && teamPrep.hasRivalData);
+  const useOwnComfortBanAwareness = Boolean(teamPrep && rival !== teamPrep.ownSide && teamPrep.hasOwnData);
+  const tableP = optionTable(ctx, draft, perspective);
+  const baseP = simulatePotentials(ctx, draft);
+  const stealOf = (id) => {
+    const a = simulatePotentials(ctx, draft, /* @__PURE__ */ new Set([id]));
+    return baseP[perspective] !== null && a[perspective] !== null ? baseP[perspective] - a[perspective] : 0;
+  };
+  const bestRoleOf = (id) => tableP.find((e) => norm2(e.id) === norm2(id))?.role;
+  if (type === "BAN") {
+    const cands = generateCandidates(ctx, draft, rival, "BAN", breadth + 4, { teamPrep });
+    const adjusted = cands.map((c) => {
+      let comfortDelta = 0;
+      if (useOwnComfortBanAwareness && teamPrep) {
+        const openPersp = openRolesOf(draft, perspective);
+        for (const r of openPersp) {
+          const ownProf = teamPrep.ownRoleProfiles[r]?.[norm2(c.action.championId)];
+          if (ownProf && ownProf.prepDelta > 0) {
+            comfortDelta = Math.max(comfortDelta, Math.min(0.65, ownProf.prepDelta * 0.28));
+          }
+        }
+      }
+      return { action: c.action, score: c.pre + comfortDelta, comfortDelta };
+    });
+    adjusted.sort((a, b) => b.score - a.score);
+    const top = adjusted.slice(0, breadth);
+    if (!top.length) return [];
+    const probs2 = softmax(top.map((c) => c.score), BAN_TEMPERATURE);
+    return top.map((c, i) => {
+      const role = bestRoleOf(c.action.championId);
+      return {
+        action: c.action,
+        probability: probs2[i],
+        kind: i === 0 ? "ESTRATEGICA_PROBABLE" : c.score > 0 ? "DENEGACION" : "ALTERNATIVA",
+        score: c.score,
+        rivalOwnScore: c.score,
+        rationale: role ? `Banea ${name(c.action.championId)}, tu mejor opci\xF3n para ${role}: el reemplazo disponible rinde menos${c.comfortDelta > 0.25 ? " (adem\xE1s figura en tu pool preparado)" : ""}.` : `Banea ${name(c.action.championId)} para reducir tus opciones en el orden de picks restante.`
+      };
+    });
+  }
+  const needsR = urgentNeedsOf(draft, rival, roster);
+  const rolesR = openRolesOf(draft, rival);
+  if (!rolesR.length) return [];
+  const taken = takenSet(draft);
+  const rosterSet = new Set(roster.map((c) => norm2(c.id)));
+  const pool = /* @__PURE__ */ new Map();
+  const keyOf2 = (a) => `${norm2(a.championId)}@${a.role}`;
+  generateCandidates(ctx, draft, rival, "PICK", breadth + 8, { teamPrep }).forEach((c) => pool.set(keyOf2(c.action), c));
+  for (const e of tableP.slice(0, 6)) {
+    if (taken.has(norm2(e.id))) continue;
+    for (const r of rolesR) {
+      if (getRoleViabilityAssessment(e.id, r, []).tier === "NON_VIABLE") continue;
+      const action = { kind: "PICK", side: rival, championId: e.id, role: r };
+      if (!pool.has(keyOf2(action))) pool.set(keyOf2(action), { action, pre: quickGain(draft, rival, e.id, r, needsR) });
+    }
+  }
+  if (useRivalScouting && teamPrep) {
+    for (const r of rolesR) {
+      for (const sig of teamPrep.rivalTopCandidatesByRole[r].slice(0, 4)) {
+        if (!rosterSet.has(norm2(sig.championId)) || taken.has(norm2(sig.championId))) continue;
+        if (getRoleViabilityAssessment(sig.championId, r, []).tier === "NON_VIABLE") continue;
+        const action = { kind: "PICK", side: rival, championId: sig.championId, role: r };
+        if (!pool.has(keyOf2(action))) {
+          pool.set(keyOf2(action), { action, pre: quickGain(draft, rival, sig.championId, r, needsR) });
+        }
+      }
+    }
+  }
+  const alternativesCount = tableP.filter(
+    (e) => getRoleViabilityAssessment(e.id, bestRoleOf(e.id) || "TOP", []).tier !== "NON_VIABLE"
+  ).length;
+  const dynamicStealWeight = Math.max(4, Math.min(9, STEAL_WEIGHT + (10 - Math.min(10, alternativesCount)) * 0.3));
+  const proScale = useRivalScouting && teamPrep ? Math.max(0.2, teamPrep.rivalLineupUncertainty) : 1;
+  const scored = [...pool.values()].map((c) => {
+    const steal = stealOf(c.action.championId);
+    const punish = punishScoreOf(draft, perspective, c.action.championId);
+    const scoutingSig = useRivalScouting && teamPrep && c.action.role ? teamPrep.rivalScoutingByRole[c.action.role]?.[norm2(c.action.championId)] || null : null;
+    const scoutingWeight = scoutingSig ? scoutingSig.weightDelta : 0;
+    const proPr = proPriority(c.action.championId);
+    const proPriorBonus = proPr !== null ? Math.round(proPr / 100 * 0.45 * proScale * 100) / 100 : 0;
+    const rivalOwnScore = c.pre + punish.bonus + scoutingWeight;
+    return {
+      c,
+      steal,
+      punish,
+      scoutingSig,
+      scoutingWeight,
+      proPriorBonus,
+      rivalOwnScore,
+      score: rivalOwnScore + dynamicStealWeight * steal
+    };
+  }).sort((a, b) => b.score - a.score || a.c.action.championId.localeCompare(b.c.action.championId)).slice(0, breadth);
+  if (!scored.length) return [];
+  const probs = softmax(scored.map((s) => s.score + s.proPriorBonus), PICK_TEMPERATURE);
+  const bestOwnIdx = scored.reduce((bi, s, i) => s.rivalOwnScore > scored[bi].rivalOwnScore ? i : bi, 0);
+  const perspUnconf = extractSideParticipants(draft, perspective).filter((p) => !p.roleConfirmed);
+  const perspHasActiveFlex = perspUnconf.some((p) => contextualFlexValuation(draft, perspective, p.championId, p.role).viableOpenRoles.length > 0);
+  return scored.map((s, i) => {
+    const { action } = s.c;
+    const role = action.role;
+    const opp = confirmedOpponentAt(draft, rival, role);
+    const covers = needsR.filter((n) => needFit(action.championId, [n]) === 100).map(needLabel);
+    const bits = [];
+    if (covers.length) bits.push(`cubre ${covers.slice(0, 2).join(" y ")}`);
+    if (s.punish.reason) bits.push(s.punish.reason);
+    if (s.scoutingSig && s.scoutingWeight > 0.15) {
+      bits.push(`scouting rival (${s.scoutingSig.experienceBand === "FREQUENT" ? "frecuente" : "ocasional"}${s.scoutingSig.isFlexCandidate ? ", flex plausible" : ""})`);
+    } else if (s.proPriorBonus >= 0.28) {
+      bits.push("alta presencia pro en el meta");
+    }
+    if (opp) bits.push(`matchup directo contra ${name(opp)} en ${role}`);
+    else if (perspHasActiveFlex) bits.push(`sujeto a incertidumbre flex en tu lado`);
+    if (s.steal > 0.4) bits.push(`te quita ${name(action.championId)}, tu mejor opci\xF3n${bestRoleOf(action.championId) ? " para " + bestRoleOf(action.championId) : ""}`);
+    const kind = i === 0 ? "ESTRATEGICA_PROBABLE" : i === bestOwnIdx ? "MEJOR_PARA_RIVAL" : s.steal > 0.4 ? "DENEGACION" : "ALTERNATIVA";
+    return {
+      action,
+      probability: probs[i],
+      kind,
+      score: s.score,
+      rivalOwnScore: Math.round(s.rivalOwnScore * 100) / 100,
+      rationale: `${name(action.championId)} (${role}): ${bits.length ? bits.join("; ") : "encaje estructural en un rol abierto"}.`
+    };
+  });
+}
+
+// src/engines/decision/decisionHelpers.ts
+var STATUS_RANK = {
+  VIABLE: 4,
+  VIABLE_WITH_REQUIREMENTS: 3,
+  SECONDARY: 2,
+  UNRESOLVED: 1,
+  CONTRADICTORY: 0
+};
+var STATUS_LABEL = {
+  VIABLE: "Viable",
+  VIABLE_WITH_REQUIREMENTS: "Viable con requisitos",
+  SECONDARY: "Secundaria",
+  UNRESOLVED: "Indeterminada",
+  CONTRADICTORY: "Contradictoria"
+};
+function winConditionShifts(before, after) {
+  const all = [];
+  const improved = [];
+  const b = new Map(before.map((w) => [w.winCondition, w]));
+  for (const w of after) {
+    const prev = b.get(w.winCondition);
+    if (!prev || prev.status === w.status) continue;
+    const text = `${w.labelEs}: ${STATUS_LABEL[prev.status]} \u2192 ${STATUS_LABEL[w.status]}`;
+    all.push(text);
+    if (STATUS_RANK[w.status] > STATUS_RANK[prev.status] && STATUS_RANK[w.status] >= 3) improved.push(w.labelEs);
+  }
+  return { all, improved };
+}
+function banContext(ctx, draft, side, id, roster) {
+  const rival = side === "BLUE" ? "RED" : "BLUE";
+  const rolesR = openRolesOf(draft, rival);
+  const table = optionTable(ctx, draft, rival);
+  let role;
+  let replacement;
+  let drop = 0;
+  const similar = [];
+  for (const r of rolesR) {
+    const inRole = table.filter((e) => e.role === r);
+    if (inRole[0] && norm2(inRole[0].id) === norm2(id)) {
+      role = r;
+      replacement = inRole[1]?.id;
+      drop = inRole[0].q - (inRole[1]?.q ?? inRole[0].q - 8);
+      inRole.slice(1, 4).filter((e) => inRole[0].q - e.q <= 3).forEach((e) => similar.push(e.id));
+      break;
+    }
+  }
+  const sw = banSwing(ctx, draft, side, id);
+  let contextualDetail;
+  try {
+    const fb = evaluateContextualBan({
+      bannedChampId: id,
+      turnIndex: nextTurn(draft)?.index ?? draft.turnIndex,
+      banningSide: side,
+      playerSide: side,
+      stateAtBanTime: draft,
+      allChampions: roster || ctx.roster
+    });
+    if (fb.classification === "SYNERGY_DENIAL" || fb.classification === "DIRECT_THREAT") {
+      contextualDetail = fb.inferredMotivation || fb.mechanicalJustification;
+    }
+  } catch {
+  }
+  return {
+    role,
+    replacement,
+    drop,
+    similar,
+    denial: sw.denial,
+    selfLoss: sw.selfLoss,
+    contextualDetail
+  };
+}
+var BAN_CLASS_LABEL = {
+  DIRECT_THREAT: "amenaza directa",
+  PREVENTIVE: "denegaci\xF3n preventiva",
+  SYNERGY_DENIAL: "negaci\xF3n de sinergia",
+  COMFORT_EXCLUSION: "exclusi\xF3n de comodidad",
+  LOW_EFFICIENCY: "baja eficiencia"
+};
+var ROLE_STANDING_LABEL = {
+  ESTABLECIDO: "Rol establecido",
+  FLEX_VIABLE: "Flex viable",
+  SITUACIONAL: "Flex situacional",
+  EXPERIMENTAL: "Rol experimental",
+  INCOMPATIBLE: "Rol incompatible"
+};
+var cap = (s) => s ? s[0].toUpperCase() + s.slice(1) : s;
+var fmt = (n) => (Math.round(n * 10) / 10).toString();
+var EQUIVALENCE_EPS = 1.25;
+var DOMINANCE_MARGIN = 2.5;
+var BAN_EQUIVALENCE_EPS = 0.5;
+var BAN_DOMINANCE_MARGIN = 1;
+var epsFor = (o) => o.action.kind === "BAN" ? BAN_EQUIVALENCE_EPS : EQUIVALENCE_EPS;
+var domFor = (o) => o.action.kind === "BAN" ? BAN_DOMINANCE_MARGIN : DOMINANCE_MARGIN;
+var rankVal = (o) => o.effectiveValue ?? o.searchValue;
+
+// src/engines/decision/search.ts
+var SEARCH_PRESETS = {
+  RAPIDO: {
+    maxDepth: 2,
+    rootCandidates: 10,
+    beamWidth: [4, 3, 3],
+    rivalBreadth: [3, 2, 2],
+    evalBudget: 250,
+    nodeBudget: 8e3,
+    pruneMargin: 5,
+    explainTop: 3
+  },
+  EQUILIBRADO: {
+    maxDepth: 4,
+    rootCandidates: 14,
+    beamWidth: [4, 4, 3],
+    rivalBreadth: [3, 2, 2],
+    evalBudget: 320,
+    nodeBudget: 42e3,
+    timeLimitMs: 4500,
+    // red de seguridad: los presupuestos de evaluaciones/nodos (deterministas) acotan el trabajo normal
+    pruneMargin: 5.5,
+    explainTop: 3,
+    screenExtra: 3
+  },
+  PROFUNDO: {
+    maxDepth: 6,
+    rootCandidates: 18,
+    beamWidth: [6, 5, 4, 3],
+    rivalBreadth: [4, 3, 3, 2],
+    evalBudget: 2800,
+    nodeBudget: 15e4,
+    timeLimitMs: 12e3,
+    pruneMargin: 6.5,
+    explainTop: 4,
+    screenExtra: 5
+  }
+};
+var COMPETITIVE_SEARCH_OPTIONS = {
+  maxDepth: 6,
+  rootCandidates: 24,
+  beamWidth: [6, 5, 4, 3],
+  rivalBreadth: [4, 3, 3, 2],
+  evalBudget: 3600,
+  nodeBudget: 18e4,
+  timeLimitMs: 14e3,
+  pruneMargin: 7,
+  explainTop: 5,
+  screenExtra: 16,
+  competitiveMode: true
+};
+var DEFAULT_SEARCH_OPTIONS = SEARCH_PRESETS.EQUILIBRADO;
+function mergeOptions(base, patch) {
+  return { ...base, ...patch || {} };
+}
+var BudgetExceeded = class extends Error {
+  constructor(reason) {
+    super(reason);
+    this.reason = reason;
+  }
+};
+var EXACT = 0;
+var LOWER = 1;
+var UPPER = 2;
+var actKey = (a) => `${a.kind}:${a.championId.toLowerCase()}:${a.role || ""}${a.displacedRole ? `->${a.displacedRole}` : ""}`;
+var DecisionSearch = class {
+  constructor(draft, roster, opts, turn) {
+    this.draft = draft;
+    this.roster = roster;
+    this.opts = opts;
+    this.turn = turn;
+    this.tt = /* @__PURE__ */ new Map();
+    this.movesCache = /* @__PURE__ */ new Map();
+    this.nodes = 0;
+    this.pruned = 0;
+    this.prunedBeam = 0;
+    this.ttHits = 0;
+    this.startTime = performance.now();
+    this.stop = "NINGUNO";
+    this.ctx = createEvalContext(roster);
+    this.persp = turn.side;
+    this.evalLimit = opts.evalBudget;
+  }
+  checkBudget() {
+    if (this.ctx.stats.evaluations >= this.evalLimit) throw new BudgetExceeded("EVALUACIONES");
+    if (this.nodes >= this.opts.nodeBudget) throw new BudgetExceeded("NODOS");
+    if (this.opts.timeLimitMs && (this.nodes & 15) === 0 && performance.now() - this.startTime > this.opts.timeLimitMs) {
+      throw new BudgetExceeded("TIEMPO");
+    }
+  }
+  ttKey(node) {
+    return draftKey(node);
+  }
+  ownMoves(node, side, type, ply) {
+    const width = this.opts.beamWidth[Math.min(this.opts.beamWidth.length - 1, Math.max(0, ply - 2))];
+    const k = `own|${this.ttKey(node)}|${side}|${type}|${width}`;
+    let m = this.movesCache.get(k);
+    if (!m) {
+      m = generateCandidates(this.ctx, node, side, type, width, {
+        onlyRoles: this.opts.onlyRoles,
+        teamPrep: this.opts.teamPrep,
+        competitiveMode: this.opts.competitiveMode
+      });
+      this.movesCache.set(k, m);
+    }
+    return m;
+  }
+  rivalMoves(node, side, type, ply) {
+    const b = this.opts.rivalBreadth[Math.min(this.opts.rivalBreadth.length - 1, Math.max(0, ply - 2))];
+    const k = `riv|${this.ttKey(node)}|${side}|${type}|${b}`;
+    let m = this.movesCache.get(k);
+    if (!m) {
+      m = modelRivalReplies(this.ctx, node, side, this.persp, type, b, this.opts.teamPrep);
+      this.movesCache.set(k, m);
+    }
+    return m;
+  }
+  /** Alpha-beta. `ply` = número de plies ya jugados desde la raíz + 1 del nodo actual. */
+  ab(node, depthLeft, alpha, beta, ply) {
+    this.nodes++;
+    this.checkBudget();
+    const t = nextTurn(node);
+    if (!t || depthLeft <= 0) return stateValue(this.ctx, node, this.persp);
+    const key2 = this.ttKey(node);
+    const e = this.tt.get(key2);
+    if (e && e.depth >= depthLeft) {
+      if (e.flag === EXACT) {
+        this.ttHits++;
+        return e.value;
+      }
+      if (e.flag === LOWER && e.value >= beta) {
+        this.ttHits++;
+        return e.value;
+      }
+      if (e.flag === UPPER && e.value <= alpha) {
+        this.ttHits++;
+        return e.value;
+      }
+    }
+    const maximizing = t.side === this.persp;
+    const rawMoves = maximizing ? this.ownMoves(node, t.side, t.type, ply) : this.rivalMoves(node, t.side, t.type, ply);
+    if (!rawMoves.length) return stateValue(this.ctx, node, this.persp);
+    let moves = rawMoves;
+    if (e?.best) {
+      const bi = rawMoves.findIndex((m) => actKey(m.action) === actKey(e.best));
+      if (bi > 0) {
+        moves = [rawMoves[bi], ...rawMoves.slice(0, bi), ...rawMoves.slice(bi + 1)];
+      }
+    }
+    const a0 = alpha, b0 = beta;
+    let best = maximizing ? -Infinity : Infinity;
+    let bestMove;
+    for (let i = 0; i < moves.length; i++) {
+      const child = applyAction(node, moves[i].action);
+      if (!child) continue;
+      const v = this.ab(child, depthLeft - 1, alpha, beta, ply + 1);
+      if (maximizing) {
+        if (v > best) {
+          best = v;
+          bestMove = moves[i].action;
+        }
+        if (best > alpha) alpha = best;
+      } else {
+        if (v < best) {
+          best = v;
+          bestMove = moves[i].action;
+        }
+        if (best < beta) beta = best;
+      }
+      if (alpha >= beta) {
+        this.pruned += moves.length - i - 1;
+        break;
+      }
+    }
+    if (best === Infinity || best === -Infinity) return stateValue(this.ctx, node, this.persp);
+    const flag = best <= a0 ? UPPER : best >= b0 ? LOWER : EXACT;
+    const prev = this.tt.get(key2);
+    if (!prev || prev.depth <= depthLeft) {
+      if (this.tt.size >= 5e4) this.tt.clear();
+      this.tt.set(key2, { depth: depthLeft, value: best, flag, best: bestMove });
+    }
+    return best;
+  }
+  /** Variante principal reconstruida desde la tabla de transposición. */
+  principalVariation(node, depthLeft) {
+    const out = [];
+    let cur = node;
+    let d = depthLeft;
+    while (cur && d > 0) {
+      const e = this.tt.get(this.ttKey(cur));
+      if (!e || !e.best || e.depth < d) break;
+      out.push(e.best);
+      cur = applyAction(cur, e.best);
+      d--;
+    }
+    return out;
+  }
+  /** Amplía temporalmente el presupuesto para la fase explicativa (líneas rivales). */
+  extendBudget(extra) {
+    this.evalLimit += extra;
+    this.stop = "NINGUNO";
+  }
+};
+function* searchSteps(draft, roster, turn, opts) {
+  const champs = resolveRoster(roster);
+  const s = new DecisionSearch(draft, champs, opts, turn);
+  const t0 = performance.now();
+  const side = turn.side;
+  const rootCands = generateCandidates(s.ctx, draft, side, turn.type, opts.rootCandidates, {
+    onlyRoles: opts.onlyRoles,
+    restrictChampions: opts.restrictChampions,
+    screenExtra: opts.restrictChampions?.length ? 0 : opts.screenExtra ?? 0,
+    teamPrep: opts.teamPrep,
+    competitiveMode: opts.competitiveMode
+  });
+  const legalActions = countLegalActions(draft, champs, side, turn.type);
+  const pinnedFromRestrict = Boolean(opts.restrictChampions?.length);
+  const extra = [];
+  for (const a of opts.includeActions || []) {
+    if (!rootCands.some((c) => actKey(c.action) === actKey(a))) extra.push({ action: a, pre: 0 });
+  }
+  const results = [...rootCands, ...extra].map((c) => ({
+    action: c.action,
+    pre: c.pre,
+    immediate: NaN,
+    value: NaN,
+    searchedDepth: 0,
+    prunedEarly: false,
+    pinned: pinnedFromRestrict || (opts.includeActions || []).some((a) => actKey(a) === actKey(c.action)),
+    pv: []
+  }));
+  const children = /* @__PURE__ */ new Map();
+  results.forEach((r) => {
+    const ch = applyAction(draft, r.action);
+    if (ch) children.set(actKey(r.action), ch);
+  });
+  const live = results.filter((r) => children.has(actKey(r.action)));
+  const rootBeams = (d) => d === 1 ? live.length : Math.max(3, Math.ceil(live.length * Math.pow(0.7, d - 1)));
+  let planned = 0;
+  for (let d = 1; d <= opts.maxDepth; d++) planned += Math.min(live.length, rootBeams(d));
+  let done = 0;
+  let completedDepth = 0;
+  let rivalLinesPartial = false;
+  const run = (fn) => {
+    try {
+      return fn();
+    } catch (e) {
+      if (e instanceof BudgetExceeded) {
+        s.stop = e.reason;
+        return void 0;
+      }
+      throw e;
+    }
+  };
+  run(() => {
+    for (const r of live) {
+      s.nodes++;
+      s.checkBudget();
+      r.immediate = stateValue(s.ctx, children.get(actKey(r.action)), side);
+      r.value = r.immediate;
+      r.searchedDepth = 1;
+      done++;
+    }
+    completedDepth = 1;
+  });
+  live.forEach((r) => {
+    if (Number.isNaN(r.value)) {
+      r.value = r.pre;
+      r.immediate = r.pre;
+    }
+  });
+  yield { depth: completedDepth, total: opts.maxDepth };
+  for (let d = 2; d <= opts.maxDepth && s.stop === "NINGUNO"; d++) {
+    const ranked = live.filter((r) => r.searchedDepth === d - 1).sort((a, b) => b.value - a.value || a.pre - b.pre);
+    if (!ranked.length) break;
+    const bestPrev = ranked[0].value;
+    const keepSet = new Set(
+      ranked.filter((r, i) => r.pinned || i < 3 || i < rootBeams(d) && r.value >= bestPrev - opts.pruneMargin).map((r) => actKey(r.action))
+    );
+    const keep = ranked.filter((r) => keepSet.has(actKey(r.action)));
+    s.prunedBeam += ranked.length - keep.length;
+    ranked.filter((r) => !keepSet.has(actKey(r.action))).forEach((r) => {
+      r.prunedEarly = true;
+    });
+    const staged = /* @__PURE__ */ new Map();
+    const ok = run(() => {
+      for (const r of keep) {
+        const v = s.ab(children.get(actKey(r.action)), d - 1, -Infinity, Infinity, 2);
+        staged.set(actKey(r.action), { value: v });
+        done++;
+      }
+      return true;
+    });
+    if (!ok) break;
+    keep.forEach((r) => {
+      r.value = staged.get(actKey(r.action)).value;
+      r.searchedDepth = d;
+    });
+    completedDepth = d;
+    yield { depth: d, total: opts.maxDepth };
+  }
+  const preSortMaxD = Math.max(...live.map((r) => r.searchedDepth), 0);
+  if (preSortMaxD >= 2 && s.stop === "NINGUNO") {
+    const topMax = live.filter((r) => r.searchedDepth === preSortMaxD).sort((a, b) => b.value - a.value || b.immediate - a.immediate)[0];
+    if (topMax) {
+      const rescueList = live.filter((r) => r.prunedEarly && r.searchedDepth < preSortMaxD && r.value >= topMax.value - 1.5).sort((a, b) => b.value - a.value).slice(0, 3);
+      if (rescueList.length) {
+        run(() => {
+          for (const r of rescueList) {
+            const v = s.ab(children.get(actKey(r.action)), preSortMaxD - 1, -Infinity, Infinity, 2);
+            r.value = v;
+            r.searchedDepth = preSortMaxD;
+            r.prunedEarly = false;
+            done++;
+          }
+          return true;
+        });
+      }
+    }
+  }
+  const maxD = Math.max(...live.map((r) => r.searchedDepth), 0);
+  live.sort((a, b) => {
+    const aTop = a.searchedDepth === maxD ? 1 : 0;
+    const bTop = b.searchedDepth === maxD ? 1 : 0;
+    if (aTop !== bTop) return bTop - aTop;
+    return b.value - a.value || b.immediate - a.immediate || b.pre - a.pre;
+  });
+  const stopReason = s.stop;
+  s.extendBudget(Math.ceil(opts.evalBudget * 0.4));
+  const rivalLines = /* @__PURE__ */ new Map();
+  const topN = live.filter((r) => r.searchedDepth === maxD).slice(0, Math.max(opts.explainTop, 1));
+  if (maxD >= 2) {
+    for (const r of topN) {
+      r.pv = [r.action, ...s.principalVariation(children.get(actKey(r.action)), maxD - 1)];
+    }
+    const lines = run(() => {
+      for (const r of topN) {
+        rivalLines.set(actKey(r.action), explainRival(s, children.get(actKey(r.action)), maxD - 1, r));
+      }
+      return true;
+    });
+    if (!lines) rivalLinesPartial = true;
+  } else {
+    topN.forEach((r) => {
+      r.pv = [r.action];
+    });
+  }
+  if (s.stop !== "NINGUNO") s.stop = stopReason !== "NINGUNO" ? stopReason : s.stop;
+  const searchedAtMax = live.filter((r) => r.searchedDepth === maxD).length;
+  const coveragePct = planned ? Math.min(100, Math.round(done / planned * 100)) : 0;
+  const elapsedMs = Math.round(performance.now() - t0);
+  const stopText = {
+    NINGUNO: "",
+    EVALUACIONES: " Se agot\xF3 el presupuesto de evaluaciones: se us\xF3 la \xFAltima profundidad completada.",
+    NODOS: " Se agot\xF3 el presupuesto de nodos: se us\xF3 la \xFAltima profundidad completada.",
+    TIEMPO: " Se agot\xF3 el presupuesto de tiempo: se us\xF3 la \xFAltima profundidad completada."
+  };
+  const coverage = {
+    requestedDepth: opts.maxDepth,
+    completedDepth,
+    legalActions,
+    candidatesGenerated: live.length,
+    candidatesSearchedAtMaxDepth: searchedAtMax,
+    nodesVisited: s.nodes,
+    evaluations: s.ctx.stats.evaluations,
+    cacheHits: s.ctx.stats.cacheHits,
+    transpositionHits: s.ttHits,
+    prunedAlphaBeta: s.pruned,
+    prunedByBeam: s.prunedBeam,
+    budgetStop: stopReason,
+    coveragePct,
+    exhaustive: false,
+    elapsedMs,
+    rivalLinesPartial,
+    summary: `B\xFAsqueda selectiva (no exhaustiva): profundidad ${completedDepth}/${opts.maxDepth}, ${live.length} candidatos de ~${legalActions} acciones legales, ${searchedAtMax} analizados a m\xE1xima profundidad, ${s.ctx.stats.evaluations} evaluaciones, ${s.pruned + s.prunedBeam} ramas podadas.${stopText[stopReason]}` + (rivalLinesPartial ? " Las l\xEDneas de respuesta rival quedaron parciales." : "")
+  };
+  return { turn, perspective: side, candidates: live, coverage, ctx: s.ctx, rivalLines, searcher: s };
+}
+function explainRival(s, start, depthLeft, r) {
+  let node = start;
+  let d = depthLeft;
+  let ply = 2;
+  let guard = 0;
+  while (guard++ < 4) {
+    const t2 = nextTurn(node);
+    if (!t2 || d <= 0) return [];
+    if (t2.side !== s.persp) break;
+    const next = r.pv[ply - 1] ?? s.ownMoves(node, t2.side, t2.type, ply)[0]?.action;
+    if (!next) return [];
+    const nn = applyAction(node, next);
+    if (!nn) return [];
+    node = nn;
+    d--;
+    ply++;
+  }
+  const t = nextTurn(node);
+  if (!t || t.side === s.persp || d <= 0) return [];
+  const replies = s.rivalMoves(node, t.side, t.type, ply);
+  const lines = [];
+  for (const reply of replies) {
+    const child = applyAction(node, reply.action);
+    if (!child) continue;
+    lines.push({ reply, value: s.ab(child, d - 1, -Infinity, Infinity, ply + 1) });
+  }
+  return lines;
+}
+function runSearch(draft, roster, turn, opts) {
+  const gen = searchSteps(draft, roster, turn, opts);
+  let r = gen.next();
+  while (!r.done) r = gen.next();
+  return r.value;
+}
+
+// src/engines/decision/explain.ts
+function explain(ctx, draft, c, roster, best, competitiveMode = false, onlyRoles) {
+  const a = c.action;
+  const m = c.marginal;
+  const name = c.championName;
+  const worst = c.rivalResponses.find((r) => r.kind === "MEJOR_RESPUESTA_PLAUSIBLE");
+  const pros = [];
+  const cons = [];
+  let main;
+  let advantage;
+  let risk;
+  if (a.kind === "PICK") {
+    const opp = filledPicks(draft, a.side === "BLUE" ? "RED" : "BLUE").find((p) => p.role === a.role && p.isAssigned !== false);
+    const flexInfo = contextualFlexValuation(draft, a.side, a.championId, a.role);
+    const afterPick = applyAction(draft, a);
+    const enemySide = a.side === "BLUE" ? "RED" : "BLUE";
+    const sys = afterPick ? (() => {
+      const allyP = extractSideParticipants(afterPick, a.side);
+      const enemyP = extractSideParticipants(afterPick, enemySide);
+      return {
+        wc: evaluateWinConditionSystem(allyP, enemyP),
+        jg: analyzeJungleLaneDependencies(allyP, enemyP),
+        temp: evaluateTemporalComparison(allyP, enemyP)
+      };
+    })() : null;
+    const bits = [];
+    if (c.flexSwapNote) bits.push(c.flexSwapNote);
+    if (m.resolvedNeeds.length) bits.push(`cubre ${m.resolvedNeeds.join(" y ")}`);
+    if (opp && m.deltaLane >= 2) bits.push(`gana ventaja de l\xEDnea contra ${championName(opp.championId, roster)} en ${a.role}`);
+    if (m.deltaComp >= 1) bits.push(`mejora la composici\xF3n (+${fmt(m.deltaComp)})`);
+    if (sys?.jg.synergyNotes[0] && bits.length < 3) bits.push(`habilita sinergia jungla-l\xEDnea`);
+    main = bits.length ? cap(bits.join("; ")) + "." : `Mejor valor de b\xFAsqueda para ${a.role}: ${name} mantiene la estructura sin abrir debilidades nuevas.`;
+    if (c.flexSwapNote) pros.push(c.flexSwapNote);
+    pros.push(...m.resolvedNeeds.map((n) => `Cubre ${n}`));
+    if (opp && m.deltaLane >= 2) pros.push(`L\xEDnea favorable vs ${championName(opp.championId, roster)} (+${fmt(m.deltaLane)})`);
+    if (flexInfo.bonus >= 0.6 && flexInfo.viableOpenRoles.length > 0) {
+      pros.push(`Mantiene flex real (${[a.role, ...flexInfo.viableOpenRoles].join("/")})`);
+    }
+    if (sys?.jg.synergyNotes[0]) pros.push(sys.jg.synergyNotes[0]);
+    advantage = m.winConditionShifts.length ? `Condiciones de victoria: ${m.winConditionShifts.slice(0, 2).join("; ")}.` : sys?.wc.synergies[0] ? sys.wc.synergies[0].description : flexInfo.summary ? flexInfo.summary : `Deja ${Math.max(0, 5 - filledPicks(draft, a.side).length - 1)} pick(s) pendientes por seleccionar.`;
+    if (m.winConditionShifts.length) pros.push(...m.winConditionShifts.slice(0, 2));
+    const riskBits = [];
+    if (worst) riskBits.push(`si el rival responde ${worst.championName} el valor queda en ${fmt(worst.valueForUs)}`);
+    if (sys?.wc.conflicts[0]) riskBits.push(sys.wc.conflicts[0].description);
+    if (sys?.jg.frictionNotes[0]) riskBits.push(sys.jg.frictionNotes[0]);
+    if (m.createdNeeds.length) riskBits.push(`abre la necesidad de ${m.createdNeeds.join(" y ")}`);
+    if (c.lossRiskIfWaiting >= 0.25) riskBits.push(`reservarlo es riesgoso (${Math.round(c.lossRiskIfWaiting * 100)}% de que el rival lo tome)`);
+    risk = riskBits.length ? cap(riskBits.slice(0, 3).join("; ")) + "." : "Sin riesgo estructural destacable dentro del alcance buscado.";
+    cons.push(...m.createdNeeds.map((n) => `Abre necesidad de ${n}`));
+    if (sys?.wc.conflicts[0]) cons.push(sys.wc.conflicts[0].description);
+    if (sys?.jg.frictionNotes[0]) cons.push(sys.jg.frictionNotes[0]);
+    if (sys?.temp.throwRisk === "HIGH") cons.push("Riesgo elevado de no cerrar la ventaja temprana");
+    if (worst) cons.push(`Mejor respuesta rival: ${worst.championName} \u2192 ${fmt(worst.valueForUs)}`);
+  } else {
+    const bc = banContext(ctx, draft, a.side, a.championId, roster);
+    if (competitiveMode) {
+      const compBan = evaluateCompetitiveBanContext(ctx, draft, a.side, a.championId, onlyRoles);
+      const concrete = compBan.concrete || bc.role !== void 0 && bc.drop >= 2.5 || bc.denial >= 0.35;
+      c.banKind = concrete ? "CONCRETA" : "PREVENTIVA_INCIERTA";
+      if (compBan.reasons.length > 0) {
+        main = `Bloqueo contextual contra este draft: ${compBan.reasons.join("; ")}.`;
+        compBan.reasons.forEach((r) => pros.push(cap(r)));
+      } else if (bc.role) {
+        main = `Quita al rival una pieza clave para ${bc.role}${bc.replacement ? `; el reemplazo (${championName(bc.replacement, roster)}) rinde ${fmt(bc.drop)} puntos menos` : ""}.`;
+        pros.push(`Brecha de reemplazo ${fmt(bc.drop)} en ${bc.role}`);
+      } else if (bc.denial >= 0.2) {
+        main = `Reduce lo que el rival puede cerrar con los picks restantes (\u2212${fmt(bc.denial)} de potencial).`;
+      } else {
+        main = "Ban contextual de apertura para restringir flexibilidad rival sin amenazas cerradas a\xFAn en el tablero.";
+      }
+      if (bc.contextualDetail) pros.push(bc.contextualDetail);
+    } else {
+      const concrete = bc.role !== void 0 && bc.drop >= 3 || bc.denial >= 0.5;
+      const pcb = proChampion(a.championId);
+      const hiPriority = !concrete && pcb && pcb.reliable && (proPriority(a.championId) ?? 0) >= 55;
+      c.banKind = concrete ? "CONCRETA" : hiPriority ? "PRIORIDAD_COMPETITIVA" : "PREVENTIVA_INCIERTA";
+      main = hiPriority ? `Ban de prioridad competitiva: ${name} est\xE1 presente (pick o ban) en ${Math.round(pcb.presence * 100)}% de ${PRO_SOURCE.games.toLocaleString("en-US")} partidas profesionales. No hay una amenaza espec\xEDfica de este draft.` : !concrete ? "Ban preventivo de impacto incierto: no hay una amenaza ni una sinergia concreta que este ban remueva en el estado actual." : bc.role ? `Quita al rival su mejor opci\xF3n para ${bc.role}${bc.replacement ? `; el reemplazo (${championName(bc.replacement, roster)}) rinde ${fmt(bc.drop)} puntos menos` : ""}.` : bc.denial >= 0.2 ? `Reduce lo que el rival puede conseguir con el orden de picks restante (\u2212${fmt(bc.denial)} de potencial).` : `Su valor para el plan rival es bajo en este estado: banearlo casi no cambia las opciones del rival.`;
+      if (bc.role) pros.push(`Brecha de reemplazo ${fmt(bc.drop)} en ${bc.role}`);
+      if (bc.contextualDetail) pros.push(bc.contextualDetail);
+    }
+    advantage = m.banClassification ? `Clasificaci\xF3n contextual: ${m.banClassification}${bc.contextualDetail ? ` \u2014 ${bc.contextualDetail}` : ""}.` : (m.denialValue || 0) >= 0.2 ? `Reduce el potencial rival en ${fmt(m.denialValue || 0)} puntos.` : "Sin efecto medible sobre las opciones de ning\xFAn lado en este estado.";
+    if (m.similarAlternatives?.length) cons.push(`Quedan alternativas similares: ${m.similarAlternatives.join(", ")}`);
+    const rb = [];
+    if ((m.selfLoss || 0) >= 0.3) rb.push(`te cuesta una opci\xF3n propia (\u2212${fmt(m.selfLoss || 0)} de potencial)`);
+    if (m.similarAlternatives?.length) rb.push(`el rival conserva ${m.similarAlternatives.join(", ")}`);
+    if (worst) rb.push(`la mejor respuesta rival (${worst.championName}) deja el valor en ${fmt(worst.valueForUs)}`);
+    risk = rb.length ? cap(rb.join("; ")) + "." : "Costo propio bajo dentro del alcance buscado.";
+    if ((m.selfLoss || 0) >= 0.3) cons.push(`Pierdes una opci\xF3n propia (\u2212${fmt(m.selfLoss || 0)})`);
+  }
+  let whenToChoose = "Es la recomendaci\xF3n principal del motor.";
+  if (best && actKey(best.action) !== actKey(a)) {
+    const gap = best.searchValue - c.searchValue;
+    const parts = [];
+    if (c.immediateValue > best.immediateValue + 0.5 && gap > 0) {
+      parts.push(`si prioriz\xE1s la ventaja inmediata (+${fmt(c.immediateValue - best.immediateValue)} ahora): el lookahead la penaliza ${fmt(gap)} por las respuestas rivales`);
+    }
+    if (gap <= epsFor(c)) parts.push(`es equivalente en valor: elegila si quer\xE9s reservar ${best.championName}${best.lossRiskIfWaiting < 0.15 ? " (el rival dif\xEDcilmente lo toma)" : " aun a riesgo de perderlo"}`);
+    if (a.kind === "PICK" && c.lossRiskIfWaiting < 0.1) parts.push("pod\xE9s reservarla: el modelo no ve al rival tom\xE1ndola pronto");
+    if (a.kind === "PICK" && m.resolvedNeeds.length && !best.marginal.resolvedNeeds.some((n) => m.resolvedNeeds.includes(n))) parts.push(`si la prioridad es ${m.resolvedNeeds.join(" y ")}`);
+    whenToChoose = parts.length ? cap(parts.join("; ")) + "." : `Si el contexto cambia (p. ej. el rival ya no puede responder con ${worst?.championName || "su mejor opci\xF3n"}).`;
+  }
+  const evidence = [];
+  const evCtx = getActiveEvidenceContextInfo();
+  evidence.push(`Valor robusto ${fmt(c.searchValue)} (peor respuesta rival plausible), esperado ${fmt(c.expectedValue)}, inmediato ${fmt(c.immediateValue)}; profundidad ${c.searchedDepth}.`);
+  evidence.push(`Contexto estad\xEDstico (${evCtx.patchStatus}): ${evCtx.message}`);
+  const champPrio = evaluateChampionDraftPriority(a.championId, a.kind === "PICK" ? a.role : void 0);
+  if (champPrio.games > 0) {
+    const ciTxt = champPrio.winRateCI ? `, IC95 [${(champPrio.winRateCI.lower * 100).toFixed(0)}\u2013${(champPrio.winRateCI.upper * 100).toFixed(0)}%]` : "";
+    const wrTxt = champPrio.shrunkWinRate !== null ? `WR contra\xEDdo ${(champPrio.shrunkWinRate * 100).toFixed(1)}%` : champPrio.rawWinRate !== null ? `WR crudo ${(champPrio.rawWinRate * 100).toFixed(1)}% (muestra insuficiente)` : "sin WR";
+    evidence.push(`Prioridad estad\xEDstica ${name}${a.kind === "PICK" && a.role ? ` (${a.role})` : ""}: ${wrTxt}${ciTxt}, n=${Math.round(champPrio.games)}, playrate ${(champPrio.playRate * 100).toFixed(2)}%, fiabilidad=${champPrio.reliabilityTier}.`);
+  }
+  if (a.kind === "PICK") {
+    const oppPick = filledPicks(draft, a.side === "BLUE" ? "RED" : "BLUE").find((p) => p.role === a.role && p.isAssigned !== false);
+    const unconf = oppPick ? [] : unconfirmedEnemyCandidatesAt(draft, a.side, a.role);
+    evidence.push(oppPick ? `L\xEDnea ${a.role}: ${name} vs ${championName(oppPick.championId, roster)} (rol confirmado) \u2192 ${c.laneValue}.` : unconf.length ? `L\xEDnea ${a.role}: sin rival confirmado; expectativa ponderada ante roles ocultos [${unconf.map((u) => `${championName(u.championId, roster)} ~${Math.round(u.weight * 100)}%`).join(", ")}] \u2192 ${c.laneValue}.` : `L\xEDnea ${a.role}: sin rival confirmado en ese rol; se usa seguridad de pick ciego (${c.laneValue}), no un matchup.`);
+    if (oppPick) {
+      const em = evaluateEmpiricalMatchup(a.role, a.championId, oppPick.championId);
+      if (em.source === "SOLOQ_26_23" || em.source === "HYBRID" || em.n > 0 && em.reliabilityTier === "INSUFFICIENT_SAMPLE") {
+        evidence.push(em.explanation);
+      }
+      const pm = proLaneMatchup(a.role, a.championId, oppPick.championId);
+      if (pm) evidence.push(`Evidencia pro del matchup ${name} vs ${championName(oppPick.championId, roster)} en ${a.role}: ${pm.n.toFixed(1)} partidas efectivas (ponderadas por recencia), winrate ${(pm.rawWinRate * 100).toFixed(0)}% (contra\xEDdo ${(pm.winRate * 100).toFixed(1)}%); aporta como m\xE1ximo \xB12 al valor de l\xEDnea. Es juego profesional, no tu rival concreto.`);
+    }
+    evidence.push(`Composici\xF3n ${c.compositionValue} (\u0394 ${m.deltaComp >= 0 ? "+" : ""}${fmt(m.deltaComp)}), l\xEDnea \u0394 ${m.deltaLane >= 0 ? "+" : ""}${fmt(m.deltaLane)}, global ${c.overallValue}.`);
+    evidence.push(m.remainingNeeds.length || m.resolvedNeeds.length ? `Necesidades urgentes: resuelve [${m.resolvedNeeds.join(", ") || "\u2014"}], quedan [${m.remainingNeeds.join(", ") || "\u2014"}].` : "Sin necesidades urgentes detectadas en el estado actual.");
+    const flexInfo = contextualFlexValuation(draft, a.side, a.championId, a.role);
+    if (flexInfo.summary) evidence.push(`Flexibilidad contextual: ${flexInfo.summary}`);
+    const standing = roleStanding(a.championId, a.role);
+    if (standing === "SITUACIONAL" || standing === "EXPERIMENTAL" || standing === "INCOMPATIBLE") {
+      const what = standing === "SITUACIONAL" ? "situacional (fuera de sus roles habituales)" : standing === "EXPERIMENTAL" ? "experimental / fuera de meta" : "incompatible o estructuralmente costoso";
+      evidence.push(`Rol ${what}: ${a.championId} en ${a.role} se presenta como alternativa, no como opci\xF3n establecida; el valor de l\xEDnea y composici\xF3n no modela por completo su viabilidad en ese rol.`);
+    }
+  } else {
+    evidence.push(`Efecto del ban en el potencial restante: rival \u2212${fmt(m.denialValue || 0)}, propio \u2212${fmt(m.selfLoss || 0)} (simulaci\xF3n del orden de picks restante).`);
+    if (m.banClassification) evidence.push(`Evidencia contextual del motor de bans: ${m.banClassification}.`);
+  }
+  if (a.kind === "PICK") {
+    const after = applyAction(draft, a);
+    if (after) {
+      const enemySide = a.side === "BLUE" ? "RED" : "BLUE";
+      const allyP = extractSideParticipants(after, a.side);
+      const enemyP = extractSideParticipants(after, enemySide);
+      const wcSys = evaluateWinConditionSystem(allyP, enemyP);
+      const jgDep = analyzeJungleLaneDependencies(allyP, enemyP);
+      const tempCmp = evaluateTemporalComparison(allyP, enemyP);
+      const empSyn = evaluateTeamEmpiricalSynergies(allyP, enemyP);
+      for (const syn of empSyn.confirmedSynergies.slice(0, 2)) {
+        evidence.push(`Sinergia estad\xEDstica+causal (${syn.evidenceKind}): ${syn.explanation}`);
+        pros.push(`${syn.channel}: +${(syn.residualLift * 100).toFixed(1)}% lift residual (${syn.corroborationReasons[0] || "kit verificado"})`);
+      }
+      for (const cw of empSyn.correlationWarnings.slice(0, 1)) {
+        evidence.push(`Nota de correlaci\xF3n (${cw.evidenceKind}): ${cw.explanation}`);
+      }
+      if (wcSys.synergies[0]) evidence.push(`Sinergia estrat\xE9gica: ${wcSys.synergies[0].description}`);
+      if (wcSys.conflicts[0]) evidence.push(`Conflicto estrat\xE9gico: ${wcSys.conflicts[0].description}`);
+      if (jgDep.frictionNotes[0] || jgDep.synergyNotes[0]) {
+        evidence.push(`Dependencia jungla\u2013l\xEDneas: ${jgDep.frictionNotes[0] || jgDep.synergyNotes[0]}`);
+      }
+      evidence.push(`Curva temporal: ${tempCmp.comparativeSummary} (cierre ${tempCmp.closingCapability}, contenci\xF3n ${tempCmp.stallingResilience}, riesgo de p\xE9rdida ${tempCmp.throwRisk}).`);
+      const before = mechanicalAssessment(draft, a.side);
+      const now = mechanicalAssessment(after, a.side);
+      const prev = new Set(before.items.map((i) => i.id));
+      const fresh = now.items.filter((i) => !prev.has(i.id));
+      const delta = now.net - before.net;
+      for (const i of fresh.slice(0, 2)) {
+        const tag = i.unverified ? " [sin verificar]" : "";
+        evidence.push(`Mec\xE1nica ${i.benefits === "US" ? "a favor" : "en contra"} [nivel ${i.tier}${tag}] (${i.points >= 0 ? "+" : ""}${i.points} pts): ${i.headline}. Peso: ${i.why}.`);
+        if (i.benefits === "US") {
+          const strength = i.unverified ? "sin verificar" : i.tier === 1 ? "confirmada" : i.tier === 2 ? "condicional" : "situacional";
+          pros.push(i.headline.split(" puede ")[0] + ": ventaja mec\xE1nica " + strength);
+        } else {
+          cons.push("Expuesto: " + i.headline.split(" puede ")[0]);
+        }
+      }
+      if (fresh.length) evidence.push(`Efecto neto de la evidencia mec\xE1nica sobre la valoraci\xF3n: ${delta >= 0 ? "+" : ""}${fmt(delta)} pts (tope \xB13, solo niveles 1-3).`);
+      else evidence.push("Sin interacci\xF3n mec\xE1nica con peso suficiente: la valoraci\xF3n no se modific\xF3 por mec\xE1nica.");
+    }
+  }
+  if (c.playerPrep) {
+    evidence.push(
+      `Capacidad estructural del draft: robusto ${fmt(c.searchValue)} (separado de preparaci\xF3n individual).`
+    );
+    evidence.push(
+      `Preparaci\xF3n individual (${c.playerPrep.band}): ${c.playerPrep.reason} (ajuste acotado ${c.playerPrep.delta >= 0 ? "+" : ""}${fmt(c.playerPrep.delta)} \u2192 efectivo ${fmt(rankVal(c))}).`
+    );
+    if (c.playerPrep.band === "FREQUENT" && c.playerPrep.delta > 0.3) {
+      pros.push(`Pool preparado (${c.playerPrep.gamesCount}J, uso frecuente)`);
+    } else if (c.playerPrep.masteryOnlyWarning) {
+      cons.push("Solo maestr\xEDa sin partidas recientes: sin bono de preparaci\xF3n");
+    } else if (c.playerPrep.smallSampleWinRate) {
+      cons.push(`Muestra peque\xF1a (${c.playerPrep.gamesCount}J, n<5): WR no ponderado`);
+    }
+  }
+  if (c.teamFlex) {
+    evidence.push(
+      `Cobertura flex del equipo (${c.teamFlex.coveredCount}/${c.teamFlex.allViableRoles.length} roles abiertos, +${fmt(c.teamFlex.appliedBonus)}): ${c.teamFlex.summary}.`
+    );
+    if (c.teamFlex.coveredCount >= 2 && c.teamFlex.appliedBonus > 0) {
+      pros.push(`Flex real de equipo (${c.teamFlex.rolesCovered.join("/")})`);
+    }
+  }
+  if (c.rivalScoutingNote) {
+    evidence.push(`Scouting rival ponderado: ${c.rivalScoutingNote}.`);
+  }
+  evidence.push("Los matchups dependen del rol, la l\xEDnea y la composici\xF3n de este estado; no se asumen counters universales.");
+  return { main, advantage, risk, whenToChoose, pros: pros.slice(0, 4), cons: cons.slice(0, 4), evidence };
+}
+
+// src/engines/decision/rivalBranches.ts
+var fmt2 = (n) => (Math.round(n * 10) / 10).toString();
+function toLines(outcome, cand, roster) {
+  const raw2 = outcome.rivalLines.get(actKey(cand.action)) || [];
+  if (!raw2.length) return [];
+  const minV = Math.min(...raw2.map((l) => l.value));
+  const worstIdx = raw2.findIndex((x) => x.value === minV);
+  const topProbIdx = raw2.reduce((bi, l, i) => l.reply.probability > raw2[bi].reply.probability ? i : bi, 0);
+  const bestRivalIdx = raw2.reduce((bi, l, i) => l.reply.rivalOwnScore > raw2[bi].reply.rivalOwnScore ? i : bi, 0);
+  return raw2.map((l, i) => {
+    let kind;
+    let suffix = "";
+    if (i === worstIdx) {
+      kind = "MEJOR_RESPUESTA_PLAUSIBLE";
+      if (i === topProbIdx && i === bestRivalIdx) {
+        suffix = " (coincide: tambi\xE9n la m\xE1s probable y mejor estrat\xE9gica para el rival)";
+      } else if (i === topProbIdx) {
+        suffix = " (tambi\xE9n la m\xE1s probable seg\xFAn el modelo)";
+      } else if (i === bestRivalIdx) {
+        suffix = " (tambi\xE9n la mejor estrat\xE9gica propia para el rival)";
+      }
+    } else if (i === bestRivalIdx && bestRivalIdx !== topProbIdx) {
+      kind = "MEJOR_PARA_RIVAL";
+      suffix = " (mejor ganancia estrat\xE9gica propia para el rival)";
+    } else if (i === topProbIdx) {
+      kind = "ESTRATEGICA_PROBABLE";
+      if (i === bestRivalIdx) suffix = " (coincide con la mejor estrat\xE9gica propia para el rival)";
+    } else {
+      kind = l.reply.kind === "ESTRATEGICA_PROBABLE" ? "ALTERNATIVA" : l.reply.kind;
+    }
+    return {
+      action: l.reply.action,
+      championName: championName(l.reply.action.championId, roster) + (l.reply.action.role ? ` (${l.reply.action.role})` : ""),
+      probability: Math.round(l.reply.probability * 100) / 100,
+      kind,
+      valueForUs: Math.round(l.value * 10) / 10,
+      rationale: l.reply.rationale + suffix
+    };
+  }).sort((a, b) => a.valueForUs - b.valueForUs);
+}
+function hiddenInfoHypotheses(draft, best, roster) {
+  const out = [];
+  const side = best.action.side;
+  const rival = side === "BLUE" ? "RED" : "BLUE";
+  const child = applyAction(draft, best.action);
+  if (!child) return out;
+  const base = realizedValue(child, side).overall;
+  const key2 = rival === "BLUE" ? "bluePicks" : "redPicks";
+  const slots = picksOf(child, rival);
+  const constraintMap = getSideRoleConstraintMap(slots);
+  for (const s of slots) {
+    if (!s.championId || s.isAssigned !== false) continue;
+    const prof = getChampionRoleProfile(s.championId);
+    const constrained = constraintMap.get(norm2(s.championId))?.possibleRoles;
+    const plausible = constrained?.length ? constrained : s.typicalRoles?.length ? s.typicalRoles : prof.plausibleRoles;
+    for (const alt of plausible) {
+      let moved;
+      if (alt === s.role) {
+        moved = slots.map((x) => x === s ? { ...x, isAssigned: true } : x);
+      } else {
+        const target = slots.find((x) => x.role === alt && (!x.championId || x.isAssigned === false));
+        if (!target || target === s) continue;
+        moved = slots.map((x) => {
+          if (x === s) {
+            return target.championId ? { ...x, championId: target.championId, isAssigned: false, typicalRoles: target.typicalRoles } : { ...x, championId: null };
+          }
+          if (x === target) {
+            return { ...x, championId: s.championId, isAssigned: true, typicalRoles: s.typicalRoles };
+          }
+          return x;
+        });
+      }
+      const v = realizedValue({ ...child, [key2]: moved }, side).overall;
+      out.push({ base, value: v, text: `Si ${championName(s.championId, roster)} (rol sin confirmar) termina en ${alt}: tu valor realizado pasa de ${fmt2(base)} a ${fmt2(v)} (${v - base >= 0 ? "+" : ""}${fmt2(v - base)}).` });
+    }
+  }
+  return out;
+}
+function hiddenInfoScenarios(_ctx, draft, best, roster) {
+  const lines = hiddenInfoHypotheses(draft, best, roster).map((h) => h.text);
+  const child = applyAction(draft, best.action);
+  const bh = child ? realizedValue(child, best.action.side).botHidden : void 0;
+  if (bh) {
+    const rolEs = bh.missingRole === "SUPPORT" ? "soporte" : "ADC";
+    const lo = [...bh.hypotheses].sort((a, b) => a.lane - b.lane);
+    const worst = lo.slice(0, 1)[0], bestH = lo[lo.length - 1];
+    lines.unshift(`El ${rolEs} rival sigue oculto: valor esperado del d\xFAo ${fmt2(bh.duoLane)} (sin el d\xFAo, ${fmt2(bh.soloLane)}); entre las hip\xF3tesis va de ${fmt2(worst.lane)} (${championName(worst.id, roster)}) a ${fmt2(bestH.lane)} (${championName(bestH.id, roster)}).`);
+  }
+  return lines.slice(0, 4);
+}
+function buildRivalBranches(draft, best, roster) {
+  const side = best.action.side;
+  const rival = side === "BLUE" ? "RED" : "BLUE";
+  const child = applyAction(draft, best.action);
+  if (!child) return [];
+  const base = realizedValue(child, side).overall;
+  const key2 = rival === "BLUE" ? "bluePicks" : "redPicks";
+  const slots = picksOf(child, rival);
+  const constraintMap = getSideRoleConstraintMap(slots);
+  const branches = [];
+  for (const s of slots) {
+    if (!s.championId || s.isAssigned !== false) continue;
+    const prof = getChampionRoleProfile(s.championId);
+    const constrained = constraintMap.get(norm2(s.championId))?.possibleRoles;
+    const baseRoles = constrained?.length ? constrained : s.typicalRoles?.length ? s.typicalRoles : prof.plausibleRoles;
+    const candidates = [];
+    for (const r of baseRoles) {
+      if (!candidates.includes(r) && !slots.some((x) => x.role === r && x.championId && x.isAssigned !== false && x !== s)) {
+        candidates.push(r);
+      }
+    }
+    if (!candidates.length && s.role) candidates.push(s.role);
+    const candidateRoles = [];
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (const r of candidates.slice(0, 3)) {
+      let moved;
+      if (r === s.role) {
+        moved = slots.map((x) => x === s ? { ...x, isAssigned: true } : x);
+      } else {
+        const target = slots.find((x) => x.role === r && (!x.championId || x.isAssigned === false));
+        if (!target || target === s) continue;
+        moved = slots.map((x) => {
+          if (x === s) {
+            return target.championId ? { ...x, championId: target.championId, isAssigned: false, typicalRoles: target.typicalRoles } : { ...x, championId: null };
+          }
+          if (x === target) {
+            return { ...x, championId: s.championId, isAssigned: true, typicalRoles: s.typicalRoles };
+          }
+          return x;
+        });
+      }
+      const v = realizedValue({ ...child, [key2]: moved }, side).overall;
+      minV = Math.min(minV, v);
+      maxV = Math.max(maxV, v);
+      const diff = v - base;
+      candidateRoles.push({
+        role: r,
+        impact: `Valor ${fmt2(v)} (${diff >= 0 ? "+" : ""}${fmt2(diff)})`
+      });
+    }
+    if (candidateRoles.length > 0) {
+      const spread = minV < Infinity ? Math.round((maxV - minV) * 10) / 10 : 0;
+      branches.push({
+        championName: championName(s.championId, roster),
+        candidateRoles,
+        certaintyNote: spread >= 1.5 ? `Rol sin confirmar (?): su asignaci\xF3n mueve tu valor en ${fmt2(spread)} pts.` : "Rol sin confirmar (?): impacto moderado entre carriles plausibles."
+      });
+    }
+  }
+  return branches.slice(0, 2);
+}
+
+// src/engines/decision/decisionEngine.ts
+function buildOptions(params) {
+  const competitiveMode = Boolean(params?.competitiveMode ?? params?.overrides?.competitiveMode);
+  const base = competitiveMode && !params?.preset ? COMPETITIVE_SEARCH_OPTIONS : SEARCH_PRESETS[params?.preset || "EQUILIBRADO"] || DEFAULT_SEARCH_OPTIONS;
+  return mergeOptions(base, {
+    ...params?.overrides || {},
+    forcedTurn: params?.forcedTurn ?? params?.overrides?.forcedTurn,
+    onlyRoles: params?.onlyRoles ?? params?.overrides?.onlyRoles,
+    teamPrep: params?.teamPrep ?? params?.overrides?.teamPrep,
+    competitiveMode
+  });
+}
+function computeTurnOrderAnalysis(ctx, draft, c, roster, peerOutcomes = []) {
+  const side = c.action.side;
+  const rival = side === "BLUE" ? "RED" : "BLUE";
+  const nt = nextTurn(draft);
+  const startIdx = nt ? nt.index : Math.min(draft.turnIndex, DRAFT_ORDER.length - 1);
+  const tail = startIdx >= 0 ? DRAFT_ORDER.slice(startIdx + 1) : [];
+  const nextOurPickIdx = tail.findIndex((t) => t.side === side && t.type === "PICK");
+  const sliceBeforeNextPick = nextOurPickIdx >= 0 ? tail.slice(0, nextOurPickIdx) : tail;
+  const oppPicksBeforeNext = sliceBeforeNextPick.filter((t) => t.side === rival && t.type === "PICK").length;
+  const oppBansBeforeNext = sliceBeforeNextPick.filter((t) => t.side === rival && t.type === "BAN").length;
+  const hasNextPick = nextOurPickIdx >= 0;
+  const hasConsecutiveTurn = hasNextPick && oppPicksBeforeNext === 0 && oppBansBeforeNext === 0;
+  const lastOurPickIdx = (() => {
+    for (let i = tail.length - 1; i >= 0; i--) {
+      if (tail[i].side === side && tail[i].type === "PICK") return i;
+    }
+    return -1;
+  })();
+  const oppPicksRemaining = tail.filter((t) => t.side === rival && t.type === "PICK").length;
+  const hasLaterResponseSlot = tail.some(
+    (t, i) => t.side === rival && t.type === "PICK" && lastOurPickIdx > i
+  );
+  if (c.action.kind === "BAN") {
+    const bc = banContext(ctx, draft, side, c.action.championId, roster);
+    const waitingCost2 = Math.round(Math.max(0, bc.denial) * 100) / 100;
+    const earlyRevealCost2 = Math.round(Math.max(0, bc.selfLoss) * 100) / 100;
+    const netReservationValue2 = Math.round((waitingCost2 - earlyRevealCost2) * 100) / 100;
+    const timing2 = bc.drop >= 3 || netReservationValue2 >= 0.8 ? "ASEGURAR_AHORA" : "NEUTRO";
+    const optionsLostIfSkipped2 = [];
+    if (bc.role && bc.drop >= 2) {
+      optionsLostIfSkipped2.push(`Si no bloque\xE1s a ${c.championName}, el rival mantiene su mejor pico de ${bc.role} (+${fmt(bc.drop)} pts sobre ${bc.replacement ? championName(bc.replacement, roster) : "alternativa"}).`);
+    }
+    return {
+      oppPicksBeforeNext,
+      oppBansBeforeNext,
+      hasConsecutiveTurn,
+      hasLaterResponseSlot,
+      substituteDrop: Math.round(Math.max(0, bc.drop) * 10) / 10,
+      bestSubstituteName: bc.replacement ? championName(bc.replacement, roster) : void 0,
+      waitingCost: waitingCost2,
+      earlyRevealCost: earlyRevealCost2,
+      netReservationValue: netReservationValue2,
+      timing: timing2,
+      reason: bc.role ? `Quita la opci\xF3n principal rival en ${bc.role}${bc.replacement ? ` (siguiente alternativa: ${championName(bc.replacement, roster)}, \u2212${fmt(bc.drop)} pts)` : ""}.` : "Impacto limitado: el rival conserva sustitutos cercanos o ya cerr\xF3 esa posici\xF3n.",
+      ...optionsLostIfSkipped2.length ? { optionsLostIfSkipped: optionsLostIfSkipped2 } : {}
+    };
+  }
+  const role = c.action.role;
+  const table = optionTable(ctx, draft, side).filter((e) => e.role === role);
+  const selfEntry = table.find((e) => norm2(e.id) === norm2(c.action.championId));
+  const subEntry = table.find((e) => norm2(e.id) !== norm2(c.action.championId));
+  const substituteDrop = selfEntry && subEntry ? Math.max(0, Math.round((selfEntry.q - subEntry.q) * 10) / 10) : 0;
+  const bestSubstituteName = subEntry ? championName(subEntry.id, roster) : void 0;
+  const oppRoleConfirmed = Boolean(confirmedOpponentAt(draft, side, role));
+  const exposure = oppPicksRemaining > 0 && !oppRoleConfirmed ? earlyRevealExposure(draft, side, c.action.championId, role) : { cost: 0 };
+  const earlyRevealCost = exposure.cost;
+  const urgency = evaluatePickBanUrgency(c.action.championId, role, {
+    oppPicksBeforeNext,
+    oppBansBeforeNext,
+    substituteDrop,
+    rivalOpenRoles: openRolesOf(draft, rival),
+    rivalNeeds: []
+  });
+  let waitingCost = 0;
+  if (hasNextPick && !hasConsecutiveTurn) {
+    const gapFactor = Math.min(1.6, 0.35 + oppPicksBeforeNext * 0.4 + oppBansBeforeNext * 0.25);
+    const riskFactor = Math.max(0.15, c.lossRiskIfWaiting + 0.15 * Math.min(2, oppPicksBeforeNext));
+    waitingCost = Math.min(5, riskFactor * Math.min(10, Math.max(1, substituteDrop)) * gapFactor * 0.45);
+    if (urgency.urgencyBonus > 0.25) {
+      waitingCost = Math.min(5, waitingCost + urgency.urgencyBonus * 0.4);
+    }
+    waitingCost = Math.round(waitingCost * 100) / 100;
+  }
+  const optionsLostIfSkipped = [];
+  if (!hasConsecutiveTurn && (oppPicksBeforeNext > 0 || oppBansBeforeNext > 0)) {
+    if (c.lossRiskIfWaiting >= 0.18) {
+      optionsLostIfSkipped.push(`${c.championName} (${Math.round(c.lossRiskIfWaiting * 100)}% riesgo de robo/ban antes de tu siguiente turno)`);
+    } else if (urgency.stealRiskScore >= 0.45 && urgency.reasons.length > 0) {
+      optionsLostIfSkipped.push(`${c.championName}: ${urgency.reasons.join("; ")}`);
+    }
+    for (const peer of peerOutcomes) {
+      if (peer === c || peer.action.kind !== "PICK" || peer.prunedEarly) continue;
+      if (norm2(peer.action.championId) === norm2(c.action.championId)) continue;
+      if (peer.lossRiskIfWaiting >= 0.2) {
+        optionsLostIfSkipped.push(`${peer.championName}${peer.action.role ? ` (${peer.action.role})` : ""} queda expuesto (${Math.round(peer.lossRiskIfWaiting * 100)}%) si se pospone`);
+      }
+      if (optionsLostIfSkipped.length >= 3) break;
+    }
+  }
+  const netReservationValue = Math.round((waitingCost - earlyRevealCost) * 100) / 100;
+  let timing = "NEUTRO";
+  if (!hasNextPick) {
+    timing = "ASEGURAR_AHORA";
+  } else if (hasConsecutiveTurn) {
+    timing = "NEUTRO";
+  } else if (netReservationValue >= 1 && substituteDrop >= 2) {
+    timing = "ASEGURAR_AHORA";
+  } else if (earlyRevealCost - waitingCost >= 0.6 && hasLaterResponseSlot || earlyRevealCost >= 1.2 && substituteDrop <= 1.8) {
+    timing = "APLAZAR_SI_CONVIENE";
+  }
+  let reason = "";
+  if (!hasNextPick) {
+    reason = `\xDAltimo turno de selecci\xF3n disponible para ${side === "BLUE" ? "Azul" : "Rojo"}: cierra el rol sin ventana de aplazamiento.`;
+  } else if (hasConsecutiveTurn) {
+    const partner = c.principalVariation.find((v, i) => i > 0 && v.action.kind === "PICK" && v.action.side === side);
+    reason = partner ? `Doble pick (${c.championName} + ${partner.championName}, l\xEDnea principal): el rival no puede intervenir entre ambos, as\xED que el combo se asegura sin riesgo de robo; el costo es que el rival responde a los dos revelados a la vez${hasLaterResponseSlot ? ", con picks posteriores a su favor" : ""}.` : `Turnos consecutivos sin picks/bans rivales en medio: no hay riesgo de perderlo si invert\xEDs el orden de estos dos picks.`;
+  } else if (oppPicksRemaining > 0 && draft.bluePicks.concat(draft.redPicks).every((p) => !p.championId) && c.action.side === "BLUE") {
+    reason = `Primer pick de la partida: el rival responde con tu elecci\xF3n ya visible. ${earlyRevealCost >= 1 ? `Costo de revelarlo temprano: expone a ${exposure.worstCounterId ? championName(exposure.worstCounterId, roster) : "counters abiertos"}. ` : ""}Criterio estructural (flexibilidad, escasez y robustez en blind).`;
+  } else if (timing === "ASEGURAR_AHORA") {
+    reason = `Conviene asegurar ahora: hay ${oppPicksBeforeNext} pick(s) y ${oppBansBeforeNext} ban(s) rivales antes de tu siguiente turno${bestSubstituteName ? `, y caer\xEDas ${fmt(substituteDrop)} pts hacia ${bestSubstituteName}` : ""}.`;
+  } else if (timing === "APLAZAR_SI_CONVIENE") {
+    const worstName = exposure.worstCounterId ? championName(exposure.worstCounterId, roster) : "counters abiertos";
+    reason = `Pod\xE9s aplazarlo: revelarlo temprano expone a ${worstName}${bestSubstituteName ? ` y conserv\xE1s sustitutos cercanos (${bestSubstituteName}, \u0394 ${fmt(substituteDrop)})` : ""}${hasLaterResponseSlot ? " con respuesta posterior abierta" : ""}.`;
+  } else {
+    reason = `Balance neutro de turno (${oppPicksBeforeNext} pick(s) y ${oppBansBeforeNext} ban(s) rivales antes de volver a elegir${bestSubstituteName ? `; sustituto ${bestSubstituteName} a ${fmt(substituteDrop)} pts` : ""}).`;
+  }
+  return {
+    oppPicksBeforeNext,
+    oppBansBeforeNext,
+    hasConsecutiveTurn,
+    hasLaterResponseSlot,
+    substituteDrop,
+    bestSubstituteName,
+    waitingCost,
+    earlyRevealCost,
+    netReservationValue,
+    timing,
+    reason,
+    ...optionsLostIfSkipped.length ? { optionsLostIfSkipped } : {}
+  };
+}
+function computeMarginal(ctx, draft, child, action, roster, withBanEvidence) {
+  const side = action.side;
+  const before = realizedValue(draft, side);
+  const after = realizedValue(child, side);
+  const needsBefore = urgentNeedsOf(draft, side, roster);
+  const needsAfter = urgentNeedsOf(child, side, roster);
+  const resolved = needsBefore.filter((n) => !needsAfter.includes(n)).map(needLabel);
+  const created = needsAfter.filter((n) => !needsBefore.includes(n)).map(needLabel);
+  let shifts = { all: [], improved: [] };
+  if (action.kind === "PICK") {
+    const enemy = side === "BLUE" ? "RED" : "BLUE";
+    const sb = computeTeamStrategicState({ allyTeam: extractSideParticipants(draft, side), enemyTeam: extractSideParticipants(draft, enemy), side, roster });
+    const sa = computeTeamStrategicState({ allyTeam: extractSideParticipants(child, side), enemyTeam: extractSideParticipants(child, enemy), side, roster });
+    shifts = winConditionShifts(sb.winConditions, sa.winConditions);
+  }
+  const marginal = {
+    deltaLane: Math.round((after.lane - before.lane) * 10) / 10,
+    deltaComp: Math.round((after.comp - before.comp) * 10) / 10,
+    deltaOverall: Math.round((after.overall - before.overall) * 10) / 10,
+    resolvedNeeds: resolved,
+    remainingNeeds: needsAfter.map(needLabel),
+    createdNeeds: created,
+    winConditionShifts: shifts.all
+  };
+  if (action.kind === "BAN") {
+    const bc = banContext(ctx, draft, side, action.championId);
+    marginal.denialValue = Math.round(bc.denial * 10) / 10;
+    marginal.selfLoss = Math.round(bc.selfLoss * 10) / 10;
+    marginal.similarAlternatives = bc.similar.map((id) => championName(id, roster));
+    if (withBanEvidence) {
+      try {
+        const fb = evaluateContextualBan({
+          bannedChampId: action.championId,
+          turnIndex: nextTurn(draft)?.index ?? draft.turnIndex,
+          banningSide: side,
+          playerSide: side,
+          stateAtBanTime: draft,
+          allChampions: roster
+        });
+        const measured = Math.abs(marginal.denialValue || 0) >= 0.2 || Math.abs(marginal.selfLoss || 0) >= 0.2;
+        marginal.banClassification = measured && fb.classification ? BAN_CLASS_LABEL[fb.classification] || fb.classification : void 0;
+      } catch {
+      }
+    }
+  }
+  return { marginal, improvedWC: shifts.improved, afterNeeds: needsAfter };
+}
+function computeConfidence(outcomes, coverage, state, side, hypothesisSpread = 0, botSpread = 0) {
+  const reasons = [];
+  const best = outcomes[0];
+  if (!best) return { value: 0, label: "BAJA", reasons: ["No hay candidatos legales evaluables."] };
+  const depthF = coverage.requestedDepth ? coverage.completedDepth / coverage.requestedDepth : 0;
+  const second = outcomes.find((o) => !o.prunedEarly && o !== best);
+  const margin = second ? rankVal(best) - rankVal(second) : 6;
+  const marginF = Math.max(0, Math.min(1, (margin - Math.max(hypothesisSpread, botSpread)) / 6));
+  const immRank = [...outcomes].filter((o) => !o.prunedEarly).sort((a, b) => b.immediateValue - a.immediateValue).findIndex((o) => o === best);
+  const agreeF = immRank <= 0 ? 1 : immRank === 1 ? 0.8 : immRank === 2 ? 0.65 : 0.5;
+  const vals = best.rivalResponses.map((r) => r.valueForUs);
+  const replySpread = vals.length > 1 ? Math.max(...vals) - Math.min(...vals) : 0;
+  const spread = Math.max(replySpread, hypothesisSpread, botSpread);
+  const volF = 1 - Math.min(0.4, spread / 10);
+  const enemy = side === "BLUE" ? "RED" : "BLUE";
+  const unknownSlots = Math.max(0, 5 - state.sides[enemy].picks.length);
+  const unconfirmed = state.sides[enemy].unknownRoleSlots.length;
+  const hiddenF = Math.max(0.15, 1 - 0.08 * unknownSlots - 0.14 * unconfirmed);
+  reasons.push(`Profundidad completada ${coverage.completedDepth}/${coverage.requestedDepth}.`);
+  reasons.push(second ? `Ventaja sobre la segunda opci\xF3n: ${fmt(margin)} puntos.` : "No hay una segunda opci\xF3n comparable a la misma profundidad.");
+  if (immRank > 0) reasons.push("El ranking inmediato y el del lookahead no coinciden: depende de las respuestas rivales.");
+  if (replySpread >= 3) reasons.push(`Las respuestas rivales plausibles dispersan el valor (${fmt(replySpread)} puntos).`);
+  if (botSpread >= 1.5) reasons.push(`El soporte/ADC rival a\xFAn oculto cambia el valor global hasta ${fmt(botSpread)} puntos seg\xFAn su identidad.`);
+  if (hypothesisSpread >= 1.5) reasons.push(`El rol sin confirmar de picks rivales cambia el valor hasta ${fmt(hypothesisSpread)} puntos seg\xFAn la hip\xF3tesis.`);
+  if (unknownSlots > 0 || unconfirmed > 0) {
+    reasons.push(`El rival tiene ${unknownSlots} pick(s) por revelar${unconfirmed ? ` y ${unconfirmed} rol(es) sin confirmar` : ""}.`);
+  }
+  if (coverage.budgetStop !== "NINGUNO") reasons.push("La b\xFAsqueda se detuvo por presupuesto.");
+  let value = Math.round(100 * (0.3 * depthF + 0.25 * marginF + 0.15 * agreeF + 0.15 * volF + 0.15 * hiddenF));
+  if (unconfirmed >= 2) {
+    value = Math.min(value, 54);
+    reasons.push("Confianza acotada: m\xFAltiples roles rivales sin confirmar impiden proyectar los enfrentamientos reales.");
+  } else if (unconfirmed === 1 && unknownSlots >= 2) {
+    value = Math.min(value, 55);
+    reasons.push("Confianza acotada: rol rival sin confirmar con varios picks abiertos.");
+  } else if (unknownSlots >= 3) {
+    value = Math.min(value, 66);
+    reasons.push("Confianza acotada: el rival a\xFAn tiene al menos 3 picks ocultos por revelar.");
+  }
+  if (unconfirmed > 0 && second && margin - spread < 1) {
+    value = Math.min(value, 55);
+    reasons.push("La ventaja no supera lo que cambian las hip\xF3tesis de rol sin confirmar.");
+  }
+  const ownUnconfirmed = state.sides[side].unknownRoleSlots.length;
+  if (ownUnconfirmed >= 2) {
+    value = Math.min(value, 55);
+    reasons.push(`Confianza acotada: ${ownUnconfirmed} picks propios con rol sin confirmar.`);
+  }
+  if (best.roleStanding && best.roleStanding !== "ESTABLECIDO" && best.roleStanding !== "FLEX_VIABLE") {
+    value = Math.min(value, 54);
+    reasons.push(`Confianza acotada: ${best.championName} aparece en rol ${best.roleStanding.toLowerCase()}.`);
+  }
+  return { value, label: value >= 70 ? "ALTA" : value >= 50 ? "MEDIA" : "BAJA", reasons };
+}
+function classify(outcomes) {
+  if (!outcomes.length) return;
+  const comparable = outcomes.filter((o) => !o.prunedEarly);
+  const isReliable = (o) => !o.roleStanding || o.roleStanding === "ESTABLECIDO" || o.roleStanding === "FLEX_VIABLE";
+  const reliableComparable = comparable.filter(isReliable);
+  const best = reliableComparable[0] || comparable[0] || outcomes[0];
+  const eps = epsFor(best);
+  outcomes.forEach((o, i) => {
+    o.rank = i + 1;
+    if (o === best) {
+      const tied = reliableComparable.some((x) => x !== best && Math.abs(rankVal(best) - rankVal(x)) < eps);
+      o.classification = tied ? "EQUIVALENTE" : "SUPERIOR";
+      return;
+    }
+    if (o.prunedEarly) {
+      if (best.immediateValue - o.immediateValue >= domFor(o) && rankVal(best) - rankVal(o) >= domFor(o)) {
+        o.classification = "DOMINADA";
+        o.dominatedBy = best.championName;
+      } else {
+        o.classification = "ALTERNATIVA";
+      }
+      return;
+    }
+    const dominatorPool = isReliable(o) ? reliableComparable : comparable;
+    const dominator = dominatorPool.find(
+      (x) => x !== o && rankVal(x) >= rankVal(o) + domFor(o) && x.immediateValue >= o.immediateValue - eps / 2
+    );
+    const noEffectBan = o.action.kind === "BAN" && Math.abs(o.marginal.denialValue || 0) < 0.15 && Math.abs(o.marginal.selfLoss || 0) < 0.15 && (best.marginal.denialValue || 0) - (best.marginal.selfLoss || 0) >= 0.5;
+    if (dominator) {
+      o.classification = "DOMINADA";
+      o.dominatedBy = dominator.championName;
+    } else if (noEffectBan) {
+      o.classification = "DOMINADA";
+      o.dominatedBy = best.championName;
+    } else if (Math.abs(rankVal(best) - rankVal(o)) < eps) o.classification = "EQUIVALENTE";
+    else if (rankVal(o) > rankVal(best)) o.classification = "ALTERNATIVA";
+    else o.classification = "ALTERNATIVA";
+  });
+  outcomes.forEach((o) => {
+    if (!isReliable(o) && (o.classification === "SUPERIOR" || o.classification === "EQUIVALENTE")) {
+      o.classification = "ALTERNATIVA";
+    }
+  });
+}
+var MASTERY_GATE = 1;
+function buildOutcomes(outcome, draft, roster, teamPrep, competitiveMode = false, onlyRoles) {
+  const { ctx } = outcome;
+  const bestBase = outcome.candidates.reduce((m, c) => Math.max(m, c.value), -Infinity);
+  const bestBaseByRole = /* @__PURE__ */ new Map();
+  for (const c of outcome.candidates) {
+    if (c.action.kind === "PICK" && c.action.role) {
+      const prev = bestBaseByRole.get(c.action.role);
+      if (prev === void 0 || c.value > prev) {
+        bestBaseByRole.set(c.action.role, c.value);
+      }
+    }
+  }
+  const openRivalRoles = openRolesOf(draft, teamPrep ? teamPrep.ownSide === "BLUE" ? "RED" : "BLUE" : "RED");
+  const outs = outcome.candidates.map((sc) => {
+    const child = applyAction(draft, sc.action);
+    const { marginal, improvedWC } = computeMarginal(ctx, draft, child, sc.action, roster, true);
+    const real = realizedValue(child, sc.action.side);
+    const lines = toLines(outcome, sc, roster);
+    const totalP = lines.reduce((s, l) => s + l.probability, 0);
+    const expected = lines.length && totalP > 0 ? lines.reduce((s, l) => s + l.probability * l.valueForUs, 0) / totalP : sc.value;
+    void improvedWC;
+    const baseSearch = Math.round(sc.value * 100) / 100;
+    let playerPrep;
+    let teamFlex;
+    let rivalScoutingNote;
+    let effectiveValue;
+    let flexSwapNote;
+    if (sc.action.kind === "PICK" && sc.action.displacedRole && sc.action.role) {
+      const displacedSlot = picksOf(draft, sc.action.side).find((s) => s.role === sc.action.role && s.championId);
+      if (displacedSlot?.championId) {
+        flexSwapNote = `Reubica a ${championName(displacedSlot.championId, roster)} de ${sc.action.role} \u2192 ${sc.action.displacedRole} para abrir ${sc.action.role}`;
+      }
+    }
+    if (teamPrep && sc.action.side === teamPrep.ownSide) {
+      const useMastery = Boolean(teamPrep.masteryAware || competitiveMode);
+      if (sc.action.kind === "PICK" && sc.action.role && (teamPrep.hasOwnData || (teamPrep.ownSqueezedRoles?.length ?? 0) > 0 || competitiveMode)) {
+        const prof = teamPrep.ownRoleProfiles[sc.action.role]?.[norm2(sc.action.championId)];
+        playerPrep = prof ? {
+          band: prof.experienceBand,
+          quality: prof.evidenceQuality,
+          delta: prof.prepDelta,
+          gamesCount: prof.gamesCount,
+          winRatePct: prof.winRatePct,
+          smallSampleWinRate: prof.smallSampleWinRate,
+          masteryOnlyWarning: prof.masteryOnlyWarning,
+          isPrimaryRole: prof.isPrimaryRole,
+          reason: prof.reason,
+          ...prof.masteryPoints ? (() => {
+            const bonus = prof.masteryDelta ?? 0;
+            const bestInRole = bestBaseByRole.get(sc.action.role) ?? bestBase;
+            const nearBest = baseSearch >= bestInRole - MASTERY_GATE;
+            const viable = getRoleViabilityAssessment(sc.action.championId, sc.action.role, []).tier !== "NON_VIABLE";
+            const applied = useMastery && bonus > 0 && nearBest && viable;
+            const pts = `${Math.round(prof.masteryPoints / 1e3)}k pts`;
+            const note = !useMastery ? `Maestr\xEDa ${pts} (opci\xF3n de maestr\xEDa desactivada).` : bonus <= 0 ? `Maestr\xEDa ${pts}: sin bono (puntos/recencia insuficientes).` : applied ? `Maestr\xEDa ${pts}: +${bonus.toFixed(2)} sobre una jugada estructuralmente competitiva.` : `Maestr\xEDa ${pts} NO aplicada: el pick est\xE1 ${(bestInRole - baseSearch).toFixed(2)} por debajo de la mejor opci\xF3n (counterpick/estructura) o no es viable en el rol.`;
+            return {
+              mastery: { points: prof.masteryPoints, level: prof.masteryLevel ?? null, bonus: applied ? bonus : 0, applied, note }
+            };
+          })() : {}
+        } : {
+          band: "NO_DATA",
+          quality: "NONE",
+          delta: 0,
+          gamesCount: 0,
+          winRatePct: null,
+          smallSampleWinRate: false,
+          masteryOnlyWarning: false,
+          isPrimaryRole: false,
+          reason: "Sin historial ni pool registrado para este campe\xF3n en el rol."
+        };
+        let extraSqueeze = 0;
+        if (teamPrep.mode === "FEARLESS" && teamPrep.ownSqueezedRoles?.length) {
+          const squeeze = teamPrep.ownSqueezedRoles.find((s) => s.role === sc.action.role);
+          if (squeeze && squeeze.remainingProvenIds.some((id) => norm2(id) === norm2(sc.action.championId))) {
+            extraSqueeze = squeeze.remainingProvenCount <= 1 ? 0.45 : 0.25;
+            playerPrep.delta = Math.round((playerPrep.delta + extraSqueeze) * 100) / 100;
+            playerPrep.reason = `${playerPrep.reason} Prioridad Fearless (+${extraSqueeze.toFixed(2)}): ${squeeze.note}`;
+          }
+        }
+        const rawFlex = evaluateTeamFlexCoverage(
+          draft,
+          sc.action.side,
+          sc.action.championId,
+          sc.action.role,
+          teamPrep,
+          competitiveMode
+        );
+        let appliedFlexBonus = 0;
+        if (rawFlex) {
+          const viaTier = getRoleViabilityAssessment(sc.action.championId, sc.action.role, []).tier;
+          const viable = viaTier !== "NON_VIABLE" && (!competitiveMode || viaTier !== "OFF_META_PLAYABLE");
+          const bestInRole = bestBaseByRole.get(sc.action.role) ?? bestBase;
+          const nearBestForFlex = baseSearch >= bestInRole - (competitiveMode ? 3 : 1.5);
+          appliedFlexBonus = rawFlex.bonus > 0 && viable && nearBestForFlex ? rawFlex.bonus : 0;
+          teamFlex = { ...rawFlex, appliedBonus: appliedFlexBonus };
+        }
+        const exec = playerPrep.masteryOnlyWarning ? { penalty: 0, difficulty: null } : executionRiskPenalty(sc.action.championId, playerPrep.band, playerPrep.mastery?.points ?? null);
+        if (exec.penalty < 0) {
+          playerPrep.reason = `${playerPrep.reason} Riesgo de ejecuci\xF3n (${exec.difficulty}, ${exec.penalty.toFixed(2)}): campe\xF3n exigente con poca pr\xE1ctica del jugador.`;
+        }
+        effectiveValue = Math.round(
+          (baseSearch + playerPrep.delta + (playerPrep.mastery?.bonus ?? 0) + appliedFlexBonus + exec.penalty) * 100
+        ) / 100;
+      } else if (sc.action.kind === "BAN" && (teamPrep.hasRivalData || (teamPrep.rivalSqueezedRoles?.length ?? 0) > 0)) {
+        let bestSig = null;
+        for (const r of openRivalRoles) {
+          const sig = teamPrep.rivalScoutingByRole[r]?.[norm2(sc.action.championId)];
+          if (sig && (!bestSig || sig.banThreatDelta > bestSig.banThreatDelta)) {
+            bestSig = sig;
+          }
+        }
+        let banDelta = bestSig && bestSig.banThreatDelta > 0 ? bestSig.banThreatDelta : 0;
+        const notes = [];
+        if (bestSig && bestSig.banThreatDelta > 0) notes.push(bestSig.reason);
+        if (teamPrep.mode === "FEARLESS" && teamPrep.rivalSqueezedRoles?.length) {
+          const matchedSqueeze = teamPrep.rivalSqueezedRoles.filter(
+            (s) => openRivalRoles.includes(s.role) && s.remainingProvenIds.some((id) => norm2(id) === norm2(sc.action.championId))
+          ).sort((a, b) => a.remainingProvenCount - b.remainingProvenCount)[0];
+          if (matchedSqueeze) {
+            const chokeBonus = matchedSqueeze.remainingProvenCount <= 1 ? 0.55 : 0.3;
+            banDelta += chokeBonus;
+            notes.push(`Choke Fearless en ${matchedSqueeze.role} (+${chokeBonus.toFixed(2)}): ${matchedSqueeze.note}`);
+          }
+        }
+        if (banDelta > 0) {
+          effectiveValue = Math.round((baseSearch + banDelta) * 100) / 100;
+          rivalScoutingNote = notes.join(" \xB7 ");
+        } else {
+          effectiveValue = baseSearch;
+        }
+      }
+    }
+    const metrics = computeCandidateMetrics(ctx, draft, child, sc.action, real);
+    return {
+      action: sc.action,
+      championName: championName(sc.action.championId, roster),
+      rank: 0,
+      classification: "ALTERNATIVA",
+      searchValue: baseSearch,
+      ...effectiveValue !== void 0 ? { structuralSearchValue: baseSearch, effectiveValue } : {},
+      ...playerPrep ? { playerPrep } : {},
+      ...teamFlex ? { teamFlex } : {},
+      ...rivalScoutingNote ? { rivalScoutingNote } : {},
+      ...flexSwapNote ? { flexSwapNote } : {},
+      expectedValue: Math.round(expected * 100) / 100,
+      immediateValue: Math.round(sc.immediate * 100) / 100,
+      laneValue: Math.round(real.lane),
+      compositionValue: Math.round(real.comp),
+      overallValue: Math.round(real.overall),
+      metrics,
+      searchedDepth: sc.searchedDepth,
+      prunedEarly: sc.prunedEarly,
+      ...sc.action.kind === "PICK" && sc.action.role ? { roleStanding: roleStanding(sc.action.championId, sc.action.role) } : {},
+      principalVariation: sc.pv.map((a) => ({ action: a, championName: championName(a.championId, roster) })),
+      rivalResponses: lines,
+      marginal,
+      lossRiskIfWaiting: 0,
+      explanation: { main: "", advantage: "", risk: "", whenToChoose: "", pros: [], cons: [], evidence: [] }
+    };
+  });
+  if (outs.length && outs[0].action.kind === "BAN") {
+    const boardHasNoPicks = filledPicks(draft, "BLUE").length === 0 && filledPicks(draft, "RED").length === 0;
+    if (!competitiveMode || boardHasNoPicks) {
+      for (const o of outs) {
+        const pr = proPriority(o.action.championId) ?? ladderPriority(o.action.championId);
+        if (pr !== null && !o.prunedEarly) {
+          const bonus = Math.round(0.15 * (pr / 100) * 100) / 100;
+          o.searchValue = Math.round((o.searchValue + bonus) * 100) / 100;
+          o.priorBonus = bonus;
+        }
+      }
+    }
+    const cmp = outs.filter((o) => !o.prunedEarly).sort((a, b) => b.searchValue - a.searchValue);
+    if (cmp.length) {
+      const top = cmp[0].searchValue;
+      const swing = (o) => (o.marginal.denialValue || 0) - (o.marginal.selfLoss || 0);
+      const near = cmp.filter((o) => top - o.searchValue <= 0.25).sort((a, b) => swing(b) - swing(a) || b.searchValue - a.searchValue);
+      cmp.splice(0, near.length, ...near);
+    }
+    outs.splice(0, outs.length, ...cmp, ...outs.filter((o) => o.prunedEarly));
+  }
+  const isReliableRole = (o) => !o.roleStanding || o.roleStanding === "ESTABLECIDO" || o.roleStanding === "FLEX_VIABLE";
+  if (outs.some(isReliableRole)) {
+    const lead = outs.filter((o) => !o.prunedEarly);
+    const rest = outs.filter((o) => o.prunedEarly);
+    const reliableLead = lead.filter(isReliableRole);
+    if (teamPrep && (teamPrep.hasOwnData || teamPrep.hasRivalData || competitiveMode)) {
+      const maxD = Math.max(...reliableLead.map((o) => o.searchedDepth), 0);
+      reliableLead.sort((x, y) => {
+        const dx = x.searchedDepth === maxD ? 1 : 0;
+        const dy = y.searchedDepth === maxD ? 1 : 0;
+        if (dx !== dy) return dy - dx;
+        const diff = rankVal(y) - rankVal(x);
+        if (Math.abs(diff) >= 0.01) return diff;
+        return (x.roleStanding === "FLEX_VIABLE" ? 1 : 0) - (y.roleStanding === "FLEX_VIABLE" ? 1 : 0) || y.immediateValue - x.immediateValue || orderingPriority(y.action.championId) - orderingPriority(x.action.championId) || x.championName.localeCompare(y.championName);
+      });
+      const ordered = [...reliableLead, ...lead.filter((o) => !isReliableRole(o)), ...rest];
+      outs.splice(0, outs.length, ...ordered);
+    } else {
+      const tieRank = (o) => o.roleStanding === "FLEX_VIABLE" ? 1 : 0;
+      const tied = [];
+      for (let i = 0; i < reliableLead.length; ) {
+        let j = i + 1;
+        while (j < reliableLead.length && Math.abs(reliableLead[j].searchValue - reliableLead[i].searchValue) < 0.01) j++;
+        tied.push(...reliableLead.slice(i, j).sort((x, y) => tieRank(x) - tieRank(y) || y.immediateValue - x.immediateValue || orderingPriority(y.action.championId) - orderingPriority(x.action.championId) || x.championName.localeCompare(y.championName)));
+        i = j;
+      }
+      const ordered = [...tied, ...lead.filter((o) => !isReliableRole(o)), ...rest];
+      outs.splice(0, outs.length, ...ordered);
+    }
+  }
+  const best = outs[0];
+  const second = outs.find((o) => o !== best && !o.prunedEarly);
+  const riskFrom = (src) => (id) => src ? src.rivalResponses.filter((l) => norm2(l.action.championId) === norm2(id)).reduce((s, l) => s + l.probability, 0) : 0;
+  const riskFromBest = riskFrom(best);
+  const riskFromSecond = riskFrom(second);
+  outs.forEach((o) => {
+    if (o.action.kind === "BAN") o.structuralPriority = structuralPriority(o.action.championId);
+    const pc = proChampion(o.action.championId);
+    if (pc && pc.reliable) {
+      o.proData = { n: pc.n, effectiveGames: pc.effectiveGames, presence: pc.presence, pickRate: pc.pickRate, banRate: pc.banRate, winRate: pc.winRate, earlyBanShare: pc.earlyBanShare, source: PRO_SOURCE.label };
+    }
+    o.lossRiskIfWaiting = Math.round((o === best ? riskFromSecond(o.action.championId) : riskFromBest(o.action.championId)) * 100) / 100;
+  });
+  outs.forEach((o) => {
+    if (!o.prunedEarly) {
+      o.turnOrder = computeTurnOrderAnalysis(ctx, draft, o, roster, outs);
+    }
+    if (o.action.kind === "PICK" && o.action.role) {
+      const flexInfo = contextualFlexValuation(draft, o.action.side, o.action.championId, o.action.role);
+      const standingLabel = o.roleStanding ? ROLE_STANDING_LABEL[o.roleStanding] : "Rol establecido";
+      o.flexImpact = flexInfo.summary ? `${standingLabel} \xB7 ${flexInfo.summary}` : standingLabel;
+    }
+  });
+  classify(outs);
+  const topBest = outs[0];
+  outs.forEach((o) => {
+    o.explanation = explain(ctx, draft, o, roster, topBest || null, competitiveMode, onlyRoles);
+  });
+  if (topBest && topBest.action.kind === "BAN" && topBest.banKind === "PREVENTIVA_INCIERTA") {
+    const compBans = outs.filter((o) => !o.prunedEarly && o.action.kind === "BAN" && o !== topBest);
+    const sameUncertainPeers = compBans.filter(
+      (o) => o.banKind === "PREVENTIVA_INCIERTA" && (Math.abs(topBest.searchValue - o.searchValue) < BAN_EQUIVALENCE_EPS || Math.abs((topBest.marginal.denialValue || 0) - (o.marginal.denialValue || 0)) < 0.25 && Math.abs((topBest.marginal.selfLoss || 0) - (o.marginal.selfLoss || 0)) < 0.25)
+    );
+    if (sameUncertainPeers.length > 0) {
+      topBest.classification = "EQUIVALENTE";
+      sameUncertainPeers.forEach((p) => {
+        p.classification = "EQUIVALENTE";
+      });
+    } else if (topBest.classification === "SUPERIOR") {
+      topBest.classification = "ALTERNATIVA";
+    }
+  }
+  if (topBest && topBest.classification === "EQUIVALENTE") topBest.explanation.main = "Sin ventaja significativa sobre otras opciones. " + topBest.explanation.main;
+  return outs;
+}
+function emptyConfidence(msg) {
+  return { value: 0, label: "BAJA", reasons: [msg] };
+}
+function assemble(outcome, draft, roster, options) {
+  const state = buildCompetitiveState(draft, roster, options.forcedTurn);
+  const side = outcome.perspective;
+  const all = buildOutcomes(outcome, draft, roster, options.teamPrep, options.competitiveMode, options.onlyRoles);
+  if (state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0 && (state.sides.BLUE.bans?.length ?? 0) + (state.sides.RED.bans?.length ?? 0) === 0) {
+    for (const o of all) if (o.classification === "SUPERIOR") o.classification = "EQUIVALENTE";
+  }
+  const best = all[0] || null;
+  const comparable = all.filter((o) => !o.prunedEarly);
+  const alternatives = comparable.filter((o) => o !== best && o.classification !== "DOMINADA").slice(0, 5);
+  const hyp = best ? hiddenInfoHypotheses(draft, best, roster) : [];
+  const hypothesisSpread = hyp.length ? Math.max(...hyp.map((h) => h.value), hyp[0].base) - Math.min(...hyp.map((h) => h.value), hyp[0].base) : 0;
+  const bestChild = best ? applyAction(draft, best.action) : null;
+  const botHidden = bestChild && best ? realizedValue(bestChild, side).botHidden : void 0;
+  const botSpread = botHidden?.overallSpread ?? 0;
+  const confidence = best ? computeConfidence(all, outcome.coverage, state, side, hypothesisSpread, botSpread) : emptyConfidence("Sin candidatos.");
+  if (options.teamPrep?.rivalUncertaintyNotes.length) {
+    confidence.reasons.push(...options.teamPrep.rivalUncertaintyNotes.slice(0, 2));
+  }
+  if (best && options.teamPrep && best.effectiveValue !== void 0 && Math.abs(best.effectiveValue - best.searchValue) >= 0.3) {
+    const weakQuality = best.playerPrep && ["MANUAL_DECLARED", "VERIFIED_LOW_SAMPLE", "MASTERY_ONLY_CAVEAT"].includes(best.playerPrep.quality);
+    const weakScouting = Boolean(best.rivalScoutingNote) && options.teamPrep.rivalLineupUncertainty >= 0.3;
+    if ((weakQuality || weakScouting) && confidence.value > 69) {
+      confidence.value = 69;
+      confidence.label = "MEDIA";
+      confidence.reasons.push(
+        weakQuality ? "La preparaci\xF3n individual que favorece esta opci\xF3n es solo declarada o de muestra peque\xF1a: la confianza no supera MEDIA." : `El scouting rival que favorece este ban descansa en una alineaci\xF3n incierta (${Math.round(options.teamPrep.rivalLineupUncertainty * 100)}%): la confianza no supera MEDIA.`
+      );
+    }
+  }
+  const emptyBoard = state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0;
+  if (best && emptyBoard) {
+    confidence.value = Math.min(confidence.value, 35);
+    confidence.label = "BAJA";
+    confidence.reasons.unshift("Tablero sin picks: no existe informaci\xF3n estrat\xE9gica sobre la que apoyar la decisi\xF3n.");
+  }
+  if (best && best.classification === "EQUIVALENTE") {
+    confidence.value = Math.min(confidence.value, 55);
+    if (confidence.label === "ALTA") confidence.label = "MEDIA";
+    confidence.reasons.push("La mejor opci\xF3n no se distingue significativamente de otras.");
+  }
+  const cur = realizedValue(draft, side);
+  const warnings = [...state.issues];
+  const uninformedBoard = state.sides.BLUE.picks.length + state.sides.RED.picks.length === 0 && state.sides.BLUE.bans.length + state.sides.RED.bans.length === 0;
+  if (uninformedBoard) {
+    warnings.push("Tablero sin picks ni bans: no hay matchups ni composici\xF3n que evaluar. La sugerencia solo refleja perfiles estructurales de rol y pool; tomala como orientaci\xF3n d\xE9bil.");
+  }
+  const differencesNotSignificant = Boolean(best && best.classification === "EQUIVALENTE");
+  if (!options.competitiveMode && differencesNotSignificant && best?.action.kind === "BAN" && best.banKind === "PRIORIDAD_COMPETITIVA") {
+    warnings.push("El tablero no muestra una amenaza espec\xEDfica: el orden de los bans se apoya en presencia competitiva profesional (dato real), no en una ventaja medida en este draft.");
+  } else if (differencesNotSignificant) {
+    warnings.push("Las diferencias entre las mejores opciones no son significativas: tratalas como equivalentes y decid\xED por criterios que el motor no ve (pool, comodidad, comunicaci\xF3n).");
+  }
+  if (outcome.coverage.budgetStop !== "NINGUNO") warnings.push("El presupuesto de b\xFAsqueda se agot\xF3 antes de completar la profundidad pedida.");
+  let consequences = null;
+  if (best) {
+    const child = applyAction(draft, best.action);
+    const sb = computeTeamStrategicState({
+      allyTeam: extractSideParticipants(child, side),
+      enemyTeam: extractSideParticipants(child, side === "BLUE" ? "RED" : "BLUE"),
+      side,
+      roster
+    });
+    const atRisk = [...alternatives, ...all.filter((o) => o.classification === "DOMINADA" && !o.prunedEarly)].filter((o) => o !== best).filter((o, i, arr) => arr.findIndex((x) => norm2(x.action.championId) === norm2(o.action.championId)) === i).map((o) => ({ championId: o.action.championId, championName: o.championName, probability: o.lossRiskIfWaiting })).filter((x) => x.probability > 0).sort((a, b) => b.probability - a.probability).slice(0, 4);
+    const rivalArchetypeProjection = projectRivalArchetypes(child, side, roster);
+    const exposedAllies = detectAllyVulnerabilities(child, side, roster);
+    consequences = {
+      plausibleRivalResponses: best.rivalResponses,
+      picksAtRisk: atRisk,
+      openNeedsAfter: best.marginal.remainingNeeds,
+      winConditionsEnabled: best.marginal.winConditionShifts,
+      waitingRisk: sb.waitingRisk.reason ? `${sb.waitingRisk.level === "HIGH" ? "Alto" : sb.waitingRisk.level === "MEDIUM" ? "Medio" : "Bajo"}: ${sb.waitingRisk.reason}` : "Sin riesgo de espera identificado.",
+      hiddenInfoScenarios: best.action.kind === "PICK" ? hiddenInfoScenarios(outcome.ctx, draft, best, roster) : [],
+      rivalBranches: best.action.kind === "PICK" ? buildRivalBranches(draft, best, roster) : [],
+      deferrableWindow: best.turnOrder?.reason,
+      ...rivalArchetypeProjection.length ? { rivalArchetypeProjection } : {},
+      ...exposedAllies.length ? { exposedAllies } : {}
+    };
+  }
+  return {
+    state,
+    turn: outcome.turn,
+    perspective: side,
+    best,
+    alternatives,
+    all,
+    consequences,
+    confidence,
+    coverage: outcome.coverage,
+    options,
+    currentValue: { lane: Math.round(cur.lane), composition: Math.round(cur.comp), overall: Math.round(cur.overall) },
+    warnings,
+    uninformedBoard,
+    differencesNotSignificant
+  };
+}
+function emptyReport(draft, roster, options, why) {
+  const state = buildCompetitiveState(draft, roster, options.forcedTurn);
+  return {
+    state,
+    turn: null,
+    perspective: draft.playerSide || "BLUE",
+    best: null,
+    alternatives: [],
+    all: [],
+    consequences: null,
+    confidence: emptyConfidence(why),
+    coverage: {
+      requestedDepth: options.maxDepth,
+      completedDepth: 0,
+      legalActions: 0,
+      candidatesGenerated: 0,
+      candidatesSearchedAtMaxDepth: 0,
+      nodesVisited: 0,
+      evaluations: 0,
+      cacheHits: 0,
+      transpositionHits: 0,
+      prunedAlphaBeta: 0,
+      prunedByBeam: 0,
+      budgetStop: "NINGUNO",
+      coveragePct: 0,
+      exhaustive: false,
+      elapsedMs: 0,
+      summary: why,
+      rivalLinesPartial: false
+    },
+    options,
+    currentValue: { lane: 50, composition: 50, overall: 50 },
+    warnings: [why, ...state.issues],
+    uninformedBoard: false,
+    differencesNotSignificant: false
+  };
+}
+function recommendDecision(draft, roster, params) {
+  const champs = resolveRoster(roster);
+  const options = buildOptions(params);
+  const turn = getActiveTurn(draft, options.forcedTurn);
+  if (!turn) return emptyReport(draft, champs, options, "El draft ya est\xE1 completo: no hay decisi\xF3n pendiente.");
+  const outcome = runSearch(draft, champs, turn, options);
+  return assemble(outcome, draft, champs, options);
 }
 
 // src/engines/autonomousDraftEngine.ts
@@ -35053,11 +50305,11 @@ function evaluateBanDeterministic(state, bannedChamp, allChampions, settings) {
     COMFORT_EXCLUSION: "Ban de comodidad",
     LOW_EFFICIENCY: "Ban de baja eficiencia"
   };
-  const cap = getChampionCapabilities(bannedChamp);
+  const cap2 = getChampionCapabilities(bannedChamp);
   const decisionTrace = {
     dataSourcesUsed: [
       "BanEvaluationEngine (Cero sesgo de futuro / Estado estricto al turno)",
-      `ChampionCapabilities (${bannedChamp}: da\xF1o ${cap.damageProfile.primaryStyle})`,
+      `ChampionCapabilities (${bannedChamp}: da\xF1o ${cap2.damageProfile.primaryStyle})`,
       "MechanicalInteractions (verificaci\xF3n contra aliados y rivales visibles)"
     ],
     relevantAbilities: [],
@@ -35135,7 +50387,33 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
     (c) => !takenIds.has(c.id.toLowerCase()) && !takenIds.has(c.name.toLowerCase())
   );
   if (targetSlot === "BAN") {
-    const scoredBans = availablePool.map((c) => {
+    const decision = recommendDecision(state, effectiveChampions, {
+      preset: "RAPIDO",
+      forcedTurn: { side, type: "BAN" },
+      overrides: {
+        maxDepth: 1,
+        rootCandidates: 12,
+        evalBudget: 160,
+        nodeBudget: 3e3,
+        timeLimitMs: 300,
+        explainTop: 1
+      }
+    });
+    const banOutcomes = decision.all.filter((o) => o.action.kind === "BAN" && !o.prunedEarly).slice(0, 4);
+    const scoredBans = banOutcomes.length > 0 ? banOutcomes.map((o) => {
+      const champ = findChamp(o.action.championId, availablePool);
+      if (!champ) return null;
+      const fb = evaluateContextualBan({
+        bannedChampId: champ.id,
+        turnIndex: state.turnIndex,
+        banningSide: side,
+        playerSide: side,
+        stateAtBanTime: state,
+        allChampions: effectiveChampions,
+        comfortTargets: settings?.autoBanChampions || []
+      });
+      return { champ, fb, s: rankVal(o) };
+    }).filter((x) => Boolean(x)) : availablePool.map((c) => {
       const fb = evaluateContextualBan({
         bannedChampId: c.id,
         turnIndex: state.turnIndex,
@@ -35146,8 +50424,8 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
         comfortTargets: settings?.autoBanChampions || []
       });
       const r = getChampionRoleProfile(c.id);
-      const cap = getChampionCapabilities(c.id);
-      const s = (fb.efficiency === "EFFICIENT" ? 35 : fb.efficiency === "NEUTRAL" ? 18 : 5) + (r.isFlex ? 15 : 0) + (cap.offensive?.hasAOEInitiation ? 10 : 0);
+      const cap2 = getChampionCapabilities(c.id);
+      const s = (fb.efficiency === "EFFICIENT" ? 35 : fb.efficiency === "NEUTRAL" ? 18 : 5) + (r.isFlex ? 15 : 0) + (cap2.offensive?.hasAOEInitiation ? 10 : 0);
       return { champ: c, fb, s };
     }).sort((a, b) => b.s - a.s).slice(0, 4);
     return {
@@ -35186,58 +50464,58 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
   const preScreenedPool = availablePool.map((c) => {
     const roleAssess = getRoleViabilityAssessment(c.id, targetSlot, c.tags);
     if (roleAssess.tier === "NON_VIABLE") return null;
-    const cap = getChampionCapabilities(c.id);
+    const cap2 = getChampionCapabilities(c.id);
     const lp = getChampionLaneProfile(c.id);
     let screenScore = roleAssess.flexScore;
     if (roleAssess.tier === "VIABLE_FLEX") screenScore += 18;
     else if (roleAssess.tier === "SITUATIONAL_FLEX") screenScore += 10;
     else if (roleAssess.tier === "STRUCTURALLY_COSTLY") screenScore -= 18;
-    if (urgentNeedIds.has("MAGIC_DAMAGE") && (cap.damageProfile.primaryStyle === "MAGIC" || cap.damageProfile.primaryStyle === "MIXED")) {
+    if (urgentNeedIds.has("MAGIC_DAMAGE") && (cap2.damageProfile.primaryStyle === "MAGIC" || cap2.damageProfile.primaryStyle === "MIXED")) {
       screenScore += 16;
     }
-    if (urgentNeedIds.has("PHYSICAL_DAMAGE") && cap.damageProfile.primaryStyle === "PHYSICAL") {
+    if (urgentNeedIds.has("PHYSICAL_DAMAGE") && cap2.damageProfile.primaryStyle === "PHYSICAL") {
       screenScore += 16;
     }
-    if (urgentNeedIds.has("FRONTLINE") && cap.utility.inflatedResistancesTank) {
+    if (urgentNeedIds.has("FRONTLINE") && cap2.utility.inflatedResistancesTank) {
       screenScore += 16;
     }
-    if (urgentNeedIds.has("ENGAGE") && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasHook || cap.crowdControl.hasKnockup)) {
+    if (urgentNeedIds.has("ENGAGE") && (cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasHook || cap2.crowdControl.hasKnockup)) {
       screenScore += 14;
     }
-    if (urgentNeedIds.has("RANGED_DPS") && !cap.isMelee && cap.attackRange >= 500 && (cap.offensive.isAutoAttackReliant || lp?.waveclear === "HIGH" || lp?.waveclear === "VERY_HIGH")) {
+    if (urgentNeedIds.has("RANGED_DPS") && !cap2.isMelee && cap2.attackRange >= 500 && (cap2.offensive.isAutoAttackReliant || lp?.waveclear === "HIGH" || lp?.waveclear === "VERY_HIGH")) {
       screenScore += 14;
     }
     if (/flex|ambigu|ocult/i.test(goalLower) && roleAssess.isFlexAmbiguityRelevant) {
       screenScore += 16;
     }
-    if (/frontline|tanque|durab/i.test(goalLower) && cap.utility.inflatedResistancesTank) {
+    if (/frontline|tanque|durab/i.test(goalLower) && cap2.utility.inflatedResistancesTank) {
       screenScore += 14;
     }
-    if (/peel|util|protect|disengage/i.test(goalLower) && (cap.crowdControl.hasDisengagePeel || cap.utility.hasEnchanterSteroid || cap.crowdControl.createsAntiDashZone)) {
+    if (/peel|util|protect|disengage/i.test(goalLower) && (cap2.crowdControl.hasDisengagePeel || cap2.utility.hasEnchanterSteroid || cap2.crowdControl.createsAntiDashZone)) {
       screenScore += 14;
     }
-    if (/engage|initiat|wombo/i.test(goalLower) && cap.offensive.hasAOEInitiation) {
+    if (/engage|initiat|wombo/i.test(goalLower) && cap2.offensive.hasAOEInitiation) {
       screenScore += 14;
     }
     if (directOpponent) {
       const oppCap = getChampionCapabilities(directOpponent);
-      if (oppCap.mobility.hasDashes && (cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding || cap.crowdControl.hasPointAndClickCC)) {
+      if (oppCap.mobility.hasDashes && (cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding || cap2.crowdControl.hasPointAndClickCC)) {
         screenScore += 14;
       }
-      if (oppCap.offensive.isAutoAttackReliant && cap.defensive.hasBasicAttackImmunity) {
+      if (oppCap.offensive.isAutoAttackReliant && cap2.defensive.hasBasicAttackImmunity) {
         screenScore += 14;
       }
     }
-    return { champ: c, roleAssess, cap, lp, screenScore };
+    return { champ: c, roleAssess, cap: cap2, lp, screenScore };
   }).filter((x) => Boolean(x)).sort((a, b) => b.screenScore - a.screenScore).slice(0, 26);
-  const scoredCandidates = preScreenedPool.map(({ champ, roleAssess, cap, lp }) => {
+  const scoredCandidates = preScreenedPool.map(({ champ, roleAssess, cap: cap2, lp }) => {
     const laneRes = directOpponent ? calculateLaneValue({
       ally: { championId: champ.id, role: targetSlot },
       opponent: { championId: directOpponent, role: targetSlot },
       allySupport: allyBotPartner ? { championId: allyBotPartner, role: targetSlot === "ADC" ? "SUPPORT" : "ADC" } : void 0,
       opponentSupport: enemyBotPartner ? { championId: enemyBotPartner, role: targetSlot === "ADC" ? "SUPPORT" : "ADC" } : void 0
     }) : (() => {
-      const bp = calculateDeterministicBlindPickLaneValue(champ.id, targetSlot, cap);
+      const bp = calculateDeterministicBlindPickLaneValue(champ.id, targetSlot, cap2);
       return {
         laneValue: bp.score,
         advantages: bp.advantages
@@ -35274,7 +50552,7 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
     return {
       champ,
       roleAssess,
-      cap,
+      cap: cap2,
       lp,
       laneRes,
       compRes,
@@ -35288,8 +50566,8 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
   const acceptedItems = [];
   for (const item of scoredCandidates) {
     if (validRecs.length >= 4) break;
-    const { champ, roleAssess, cap, lp, laneRes, compRes, delta, afterState, overall } = item;
-    const dmg = cap.damageProfile?.dealsPhysical && cap.damageProfile?.dealsMagic ? "Hybrid" : cap.damageProfile?.primaryStyle === "MAGIC" ? "AP" : "AD";
+    const { champ, roleAssess, cap: cap2, lp, laneRes, compRes, delta, afterState, overall } = item;
+    const dmg = cap2.damageProfile?.dealsPhysical && cap2.damageProfile?.dealsMagic ? "Hybrid" : cap2.damageProfile?.primaryStyle === "MAGIC" ? "AP" : "AD";
     const resolvedTag = delta.resolvedNeeds.length > 0 ? `Cubre: ${delta.resolvedNeeds.join(", ")}. ` : "";
     const reasoningRaw = directOpponent ? `En ${targetSlot} vs ${directOpponent} (${laneRes.laneValue}/100 l\xEDnea, ${compRes.compositionValue}/100 comp): ${resolvedTag}${laneRes.advantages[0] || delta.whatChanged}` : `En ${targetSlot} (${roleAssess.label}): ${resolvedTag}${delta.whatChanged} (Global ${overall}/100).`;
     const peer = acceptedItems[acceptedItems.length - 1];
@@ -35523,6 +50801,19 @@ function simulateAiTurnDeterministic(state, allChampions, settings, teamPrep) {
   });
   const enemyFilledCount = enemyPicks.filter((p) => Boolean(p?.championId)).length;
   const enemyOpenRoles = enemyFilledCount >= 5 ? [] : ALL_ROLES.filter((r) => !enemyConfirmedRoles.has(r));
+  const sharedDecision = recommendDecision(state, effectiveChampions, {
+    preset: "RAPIDO",
+    forcedTurn: { side, type: isBan ? "BAN" : "PICK" },
+    teamPrep,
+    overrides: {
+      maxDepth: 2,
+      rootCandidates: 14,
+      evalBudget: 180,
+      nodeBudget: 3500,
+      timeLimitMs: 320,
+      explainTop: 1
+    }
+  });
   if (isBan) {
     const bannedRoleCounts = /* @__PURE__ */ new Map();
     for (const bId of myBans) {
@@ -35530,14 +50821,6 @@ function simulateAiTurnDeterministic(state, allChampions, settings, teamPrep) {
       const bp = getChampionRoleProfile(bId);
       bannedRoleCounts.set(bp.primaryRole, (bannedRoleCounts.get(bp.primaryRole) || 0) + 1);
     }
-    const myLockedChamps = myPicks.filter((p) => Boolean(p?.championId)).map((p) => ({
-      slot: p,
-      champ: findChamp(p.championId, effectiveChampions)
-    })).filter((x) => Boolean(x.champ));
-    const enemyLockedChamps = enemyPicks.filter((p) => Boolean(p?.championId)).map((p) => ({
-      slot: p,
-      champ: findChamp(p.championId, effectiveChampions)
-    })).filter((x) => Boolean(x.champ));
     const enemyTargetingOwnUser = Boolean(teamPrep && teamPrep.ownSide === enemySide);
     const enemySqueezedMap = /* @__PURE__ */ new Map();
     if (enemyTargetingOwnUser && teamPrep?.ownSqueezedRoles) {
@@ -35545,91 +50828,62 @@ function simulateAiTurnDeterministic(state, allChampions, settings, teamPrep) {
         enemySqueezedMap.set(sq.role, new Set(sq.remainingProvenIds.map((id) => normalizeChampionKey(id))));
       }
     }
-    const scored = available.map((c) => {
-      const fb = evaluateContextualBan({
-        bannedChampId: c.id,
-        turnIndex: state.turnIndex,
-        banningSide: side,
-        playerSide: state.playerSide || side,
-        stateAtBanTime: state,
-        allChampions: effectiveChampions,
-        comfortTargets: side === state.playerSide ? settings?.autoBanChampions || [] : []
-      });
-      let score = fb.classification === "DIRECT_THREAT" ? 30 : fb.classification === "SYNERGY_DENIAL" ? 28 : fb.classification === "PREVENTIVE" && fb.efficiency === "EFFICIENT" ? 22 : fb.efficiency === "NEUTRAL" ? 12 : 1;
-      const rProf = getChampionRoleProfile(c.id, c.tags);
-      const lp = getChampionLaneProfile(c.id);
-      const cap = getChampionCapabilities(c.id);
-      const viableRoles = getViableRolesForChampion(c.id, c.tags);
-      const openViableForEnemy = viableRoles.filter((r) => enemyOpenRoles.includes(r));
-      if (enemyOpenRoles.length > 0) {
-        if (openViableForEnemy.length === 0) {
-          score -= isPhase2 ? 18 : 10;
-        } else {
-          const bestAssess = openViableForEnemy.map((r) => getRoleViabilityAssessment(c.id, r, c.tags)).sort((a, b) => b.flexScore - a.flexScore)[0];
-          if (bestAssess?.tier === "VIABLE_FLEX") score += isPhase2 ? 8 : 5;
-          else if (bestAssess?.tier === "SITUATIONAL_FLEX") score += isPhase2 ? 4 : 2;
-          if (isPhase2 && enemyOpenRoles.length <= 2) score += 4;
+    const activeBanOutcomes = sharedDecision.all.filter((o) => o.action.kind === "BAN" && !o.prunedEarly);
+    const banPool = activeBanOutcomes.length > 0 ? activeBanOutcomes : sharedDecision.all.filter((o) => o.action.kind === "BAN");
+    if (banPool.length > 0) {
+      const scored = banPool.map((o) => {
+        const champ = findChamp(o.action.championId, available);
+        if (!champ) return null;
+        let score = rankVal(o);
+        const rProf = getChampionRoleProfile(champ.id, champ.tags);
+        const viableRoles = getViableRolesForChampion(champ.id, champ.tags);
+        const openViableForEnemy = viableRoles.filter((r) => enemyOpenRoles.includes(r));
+        if (enemyOpenRoles.length > 0 && openViableForEnemy.length === 0) {
+          score -= isPhase2 ? 2.2 : 1.1;
         }
-      }
-      let threatScore = 0;
-      for (const { slot, champ } of myLockedChamps) {
-        const myRole = slot.isAssigned !== false ? slot.role : void 0;
-        const rels = evaluateAllMechanicalInteractions(c, champ, {
-          relationshipType: "ENEMY",
-          roleA: rProf.isFlex ? void 0 : rProf.primaryRole,
-          roleB: myRole || void 0
+        const fb = evaluateContextualBan({
+          bannedChampId: champ.id,
+          turnIndex: state.turnIndex,
+          banningSide: side,
+          playerSide: state.playerSide || side,
+          stateAtBanTime: state,
+          allChampions: effectiveChampions,
+          comfortTargets: side === state.playerSide ? settings?.autoBanChampions || [] : []
         });
-        const edge = rels.find((r) => r.advantagedChampId?.toLowerCase() === c.id.toLowerCase() && r.intensity >= 3);
-        if (edge) {
-          threatScore += edge.intensity >= 4 ? 7 : 4.5;
+        if (fb.classification === "DIRECT_THREAT" || fb.classification === "SYNERGY_DENIAL") {
+          score += 0.35;
+        } else if (fb.classification === "LOW_EFFICIENCY") {
+          score -= 0.45;
         }
-        if (myRole && viableRoles.includes(myRole)) {
-          const laneVs = calculateLaneValue({
-            ally: { championId: c.id, role: myRole },
-            opponent: { championId: champ.id, role: myRole }
-          }).laneValue;
-          if (laneVs >= 62) threatScore += Math.min(6, (laneVs - 56) * 0.4);
-        }
-      }
-      score += Math.min(14, threatScore);
-      let comboDenial = 0;
-      for (const { champ } of enemyLockedChamps) {
-        const syn = getPairRelation(c, champ, "ALLY");
-        if (syn.category === "SYNERGY" && syn.intensity >= 3) {
-          comboDenial += syn.intensity >= 4 ? 9 : 4.5;
-        }
-      }
-      score += Math.min(14, comboDenial);
-      if (rProf.isFlex && openViableForEnemy.length >= 2) score += 6;
-      else if (rProf.isFlex) score += 3;
-      if (lp?.lanePriority === "VERY_HIGH") score += 6;
-      else if (lp?.lanePriority === "HIGH") score += 3.5;
-      if (cap.offensive.hasAOEInitiation || cap.crowdControl.createsAntiDashZone) score += 2;
-      if (enemyTargetingOwnUser && openViableForEnemy.length > 0 && (teamPrep?.hasOwnData || teamPrep?.masteryAware)) {
-        let maxThreat = 0;
-        const champNorm = normalizeChampionKey(c.id);
-        for (const r of openViableForEnemy) {
-          const assess = getRoleViabilityAssessment(c.id, r, c.tags);
-          if (assess.tier !== "VIABLE_FLEX" && assess.tier !== "SITUATIONAL_FLEX") continue;
-          const pp = teamPrep.ownRoleProfiles[r]?.[champNorm];
-          if (pp) {
-            const t = Math.max(0, pp.prepDelta * 2.8) + (teamPrep.masteryAware ? Math.max(0, (pp.masteryDelta ?? 0) * 4.5) : 0);
-            if (t > maxThreat) maxThreat = t;
+        if (enemyTargetingOwnUser && openViableForEnemy.length > 0 && (teamPrep?.hasOwnData || teamPrep?.masteryAware)) {
+          let maxThreat = 0;
+          const champNorm = normalizeChampionKey(champ.id);
+          for (const r of openViableForEnemy) {
+            const assess = getRoleViabilityAssessment(champ.id, r, champ.tags);
+            if (assess.tier !== "VIABLE_FLEX" && assess.tier !== "SITUATIONAL_FLEX") continue;
+            const pp = teamPrep.ownRoleProfiles[r]?.[champNorm];
+            if (pp) {
+              const t = Math.max(0, pp.prepDelta * 0.35) + (teamPrep.masteryAware ? Math.max(0, (pp.masteryDelta ?? 0) * 0.55) : 0);
+              if (t > maxThreat) maxThreat = t;
+            }
+            if (enemySqueezedMap.get(r)?.has(champNorm)) {
+              maxThreat += 0.45;
+            }
           }
-          if (enemySqueezedMap.get(r)?.has(champNorm)) {
-            maxThreat += 5;
-          }
+          score += Math.min(0.85, maxThreat);
         }
-        score += Math.min(7.5, maxThreat);
+        const alreadyBannedInRole = bannedRoleCounts.get(rProf.primaryRole) || 0;
+        if (alreadyBannedInRole >= 2 && enemyOpenRoles.length > 1) {
+          score -= 0.75;
+        }
+        return { id: champ.id, score };
+      }).filter((x) => Boolean(x)).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+      if (scored.length > 0) {
+        const chosen2 = pickWithCalibratedVariety(scored, 0.9, 4, 0.38);
+        return { championId: chosen2.id };
       }
-      const alreadyBannedInRole = bannedRoleCounts.get(rProf.primaryRole) || 0;
-      if (alreadyBannedInRole >= 2 && enemyOpenRoles.length > 1) {
-        score -= 4.5;
-      }
-      return { id: c.id, score };
-    }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
-    const chosen2 = pickWithCalibratedVariety(scored, 2.8, 4, 0.95);
-    return { championId: chosen2.id };
+    }
+    return { championId: available[0].id };
   }
   const myFilledSlots = myPicks.filter((p) => Boolean(p?.championId));
   const myConfirmedRoles = /* @__PURE__ */ new Set();
@@ -35640,75 +50894,18 @@ function simulateAiTurnDeterministic(state, allChampions, settings, teamPrep) {
   if (myOpenRoles.length === 0) {
     return { championId: available[0].id, intendedRole: "MID" };
   }
-  const allyKnown = myFilledSlots.filter((p) => Boolean(p.championId && p.role)).map((p) => ({ championId: p.championId, role: p.role, roleConfirmed: p.isAssigned !== false }));
-  const enemyKnown = enemyPicks.filter((p) => Boolean(p?.championId && p?.role && p.isAssigned !== false)).map((p) => ({ championId: p.championId, role: p.role, roleConfirmed: true }));
-  const aiState = computeTeamStrategicState({
-    allyTeam: allyKnown,
-    enemyTeam: enemyKnown,
-    side,
-    roster: effectiveChampions
-  });
-  const aiUrgentNeeds = new Set(
-    aiState.classifiedNeeds.filter((n) => n.urgency === "URGENT").map((n) => n.id)
+  const pickOutcomes = sharedDecision.all.filter(
+    (o) => o.action.kind === "PICK" && Boolean(o.action.role) && !o.prunedEarly
   );
-  const confirmedEnemyByRole = /* @__PURE__ */ new Map();
-  const plausibleEnemyByRole = /* @__PURE__ */ new Map();
-  enemyPicks.forEach((p) => {
-    if (!p?.championId) return;
-    if (p.isAssigned !== false && p.role) {
-      confirmedEnemyByRole.set(p.role, p.championId);
-    }
-  });
-  enemyConstraints.forEach((c) => {
-    if (c.determinedRole && !confirmedEnemyByRole.has(c.determinedRole)) {
-      confirmedEnemyByRole.set(c.determinedRole, c.championId);
-    } else if (!c.determinedRole) {
-      for (const pr of c.possibleRoles) {
-        const list = plausibleEnemyByRole.get(pr) || [];
-        list.push(c.championId);
-        plausibleEnemyByRole.set(pr, list);
-      }
-    }
-  });
-  const perRoleTop = [];
-  for (const r of myOpenRoles) {
-    const roleScored = [];
-    for (const c of available) {
-      const assess = getRoleViabilityAssessment(c.id, r, c.tags);
-      if (assess.tier === "NON_VIABLE" || assess.tier === "STRUCTURALLY_COSTLY") continue;
-      const lp = getChampionLaneProfile(c.id);
-      const cap = getChampionCapabilities(c.id);
-      const prof = getChampionRoleProfile(c.id, c.tags);
-      const prio = lp?.lanePriority === "VERY_HIGH" ? 10 : lp?.lanePriority === "HIGH" ? 5 : 0;
-      let needFit = 0;
-      if (aiUrgentNeeds.has("MAGIC_DAMAGE") && (cap.damageProfile.primaryStyle === "MAGIC" || cap.damageProfile.primaryStyle === "MIXED")) needFit += 13;
-      if (aiUrgentNeeds.has("PHYSICAL_DAMAGE") && cap.damageProfile.primaryStyle === "PHYSICAL") needFit += 13;
-      if (aiUrgentNeeds.has("FRONTLINE") && cap.utility.inflatedResistancesTank) needFit += 13;
-      if (aiUrgentNeeds.has("ENGAGE") && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup)) needFit += 11;
-      if (aiUrgentNeeds.has("RANGED_DPS") && !cap.isMelee && cap.attackRange >= 500) needFit += 10;
-      const openCoverage = getViableRolesForChampion(c.id, c.tags).filter((vr) => myOpenRoles.includes(vr)).length;
-      const phaseBonus = !isPhase2 ? prof.isFlex && openCoverage >= 2 ? 9 : assess.tier === "VIABLE_FLEX" ? 4 : 0 : confirmedEnemyByRole.has(r) ? 5 : 2;
-      const preScore = assess.flexScore + prio + needFit + phaseBonus;
-      roleScored.push({ champ: c, targetRole: r, assess, needFit, preScore });
-    }
-    roleScored.sort((a, b) => b.preScore - a.preScore);
-    perRoleTop.push(...roleScored.slice(0, 6));
-  }
-  const seenPairs = /* @__PURE__ */ new Set();
-  const evaluationPool = [];
-  for (const item of perRoleTop.sort((a, b) => b.preScore - a.preScore)) {
-    const key2 = `${item.champ.id.toLowerCase()}::${item.targetRole}`;
-    if (seenPairs.has(key2)) continue;
-    seenPairs.add(key2);
-    evaluationPool.push(item);
-    if (evaluationPool.length >= 26) break;
-  }
-  const aiHasOwnPrep = Boolean(teamPrep && teamPrep.ownSide === side && (teamPrep.hasOwnData || teamPrep.masteryAware));
+  const isReliableStanding = (s) => !s || s === "ESTABLECIDO" || s === "FLEX_VIABLE";
+  const reliableOutcomes = pickOutcomes.filter((o) => isReliableStanding(o.roleStanding));
+  const candidateOutcomes = reliableOutcomes.length > 0 ? reliableOutcomes : pickOutcomes.length > 0 ? pickOutcomes : sharedDecision.all.filter((o) => o.action.kind === "PICK");
   const aiRivalScouting = Boolean(teamPrep && teamPrep.ownSide !== side && teamPrep.hasRivalData);
   const canMasteryDeny = Boolean(teamPrep && teamPrep.ownSide === enemySide && teamPrep.masteryAware);
-  const scoredPicks = evaluationPool.map(({ champ, targetRole, assess, needFit }) => {
-    const cap = getChampionCapabilities(champ.id);
-    const prof = getChampionRoleProfile(champ.id, champ.tags);
+  const scoredPicks = candidateOutcomes.map((o) => {
+    const champ = findChamp(o.action.championId, available);
+    const targetRole = o.action.role;
+    if (!champ || !targetRole) return null;
     const hypotheticalSlots = [
       ...myFilledSlots,
       {
@@ -35725,80 +50922,25 @@ function simulateAiTurnDeterministic(state, allChampions, settings, teamPrep) {
     const assignedRole = optimalTeam.assignmentByChamp[normalizeChampionKey(champ.id)] || targetRole;
     const assignedAssess = getRoleViabilityAssessment(champ.id, assignedRole, champ.tags);
     if (assignedAssess.tier === "NON_VIABLE") return null;
-    let laneScore;
-    const confirmedOpp = confirmedEnemyByRole.get(assignedRole);
-    if (confirmedOpp) {
-      laneScore = calculateLaneValue({
-        ally: { championId: champ.id, role: assignedRole },
-        opponent: { championId: confirmedOpp, role: assignedRole }
-      }).laneValue;
-    } else {
-      const blindVal = calculateDeterministicBlindPickLaneValue(champ.id, assignedRole, cap).score;
-      const uncertainOpps = plausibleEnemyByRole.get(assignedRole) || [];
-      if (uncertainOpps.length > 0) {
-        const avgVs = uncertainOpps.reduce(
-          (acc, oppId) => acc + calculateLaneValue({
-            ally: { championId: champ.id, role: assignedRole },
-            opponent: { championId: oppId, role: assignedRole }
-          }).laneValue,
-          0
-        ) / uncertainOpps.length;
-        laneScore = blindVal * 0.55 + avgVs * 0.45;
-      } else {
-        laneScore = blindVal;
-      }
-    }
-    const teamAfter = hypotheticalSlots.map((s) => ({
-      championId: s.championId,
-      role: optimalTeam.assignmentByChamp[normalizeChampionKey(s.championId)] || s.role || assignedRole,
-      roleConfirmed: s.isAssigned !== false
-    }));
-    const compRes = evaluateCompositionValue2({
-      allyTeam: teamAfter,
-      enemyTeam: enemyKnown
-    });
-    const delta = computePickEvolutionDelta({
-      allyTeamBefore: allyKnown,
-      allyTeamAfter: teamAfter,
-      enemyTeam: enemyKnown,
-      side,
-      pickedChampId: champ.id,
-      pickedRole: assignedRole,
-      laneScore,
-      compScoreAfter: compRes.compositionValue,
-      roster: effectiveChampions
-    });
-    const openAfter = ALL_ROLES.filter((r) => !teamAfter.some((t) => t.role === r && t.roleConfirmed));
-    const openCoverage = getViableRolesForChampion(champ.id, champ.tags).filter((vr) => myOpenRoles.includes(vr)).length;
-    const flexValue = !isPhase2 && prof.isFlex && openCoverage >= 2 && myFilledSlots.length < 3 ? 4.2 : isPhase2 && confirmedOpp ? 2.5 : 0;
-    let experienceBonus = 0;
+    let score = rankVal(o);
     const champNorm = normalizeChampionKey(champ.id);
-    if (aiHasOwnPrep && (assignedAssess.tier === "VIABLE_FLEX" || assignedAssess.tier === "SITUATIONAL_FLEX")) {
-      const pp = teamPrep.ownRoleProfiles[assignedRole]?.[champNorm];
-      if (pp) {
-        experienceBonus += Math.max(-1.5, Math.min(3.5, pp.prepDelta * 1.4));
-        if (teamPrep.masteryAware && assess.tier !== "STRUCTURALLY_COSTLY") {
-          experienceBonus += Math.min(2.2, (pp.masteryDelta ?? 0) * 2.5);
-        }
-      }
-    } else if (aiRivalScouting && (assignedAssess.tier === "VIABLE_FLEX" || assignedAssess.tier === "SITUATIONAL_FLEX")) {
+    if (aiRivalScouting && (assignedAssess.tier === "VIABLE_FLEX" || assignedAssess.tier === "SITUATIONAL_FLEX")) {
       const rs = teamPrep.rivalScoutingByRole[assignedRole]?.[champNorm];
       if (rs) {
-        experienceBonus += Math.min(3, rs.weightDelta * 1.2);
+        score += Math.min(0.65, rs.weightDelta * 0.25);
       }
     } else if (canMasteryDeny && enemyOpenRoles.includes(assignedRole) && assignedAssess.tier === "VIABLE_FLEX") {
       const oppPp = teamPrep.ownRoleProfiles[assignedRole]?.[champNorm];
       if (oppPp && (oppPp.masteryDelta ?? 0) > 0.3) {
-        experienceBonus += 1.4;
+        score += 0.35;
       }
     }
-    const overall = computeOverallValue(laneScore, compRes.compositionValue) + flexValue + Math.min(5, delta.resolvedNeeds.length * 2.2) + Math.round(needFit * 0.18) + experienceBonus + (openAfter.length > 0 && myFilledSlots.length < 4 ? 0.4 : 0);
-    return { id: champ.id, role: assignedRole, score: overall };
+    return { id: champ.id, role: assignedRole, score };
   }).filter((x) => Boolean(x)).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
   if (scoredPicks.length === 0) {
     return { championId: available[0].id, intendedRole: myOpenRoles[0] };
   }
-  const chosen = pickWithCalibratedVariety(scoredPicks, 2.2, 4, 0.85);
+  const chosen = pickWithCalibratedVariety(scoredPicks, 1.4, 4, 0.55);
   return {
     championId: chosen.id,
     intendedRole: chosen.role
@@ -36357,8 +51499,8 @@ async function analyzeComposition(state, scenario) {
   });
   const isChampInDraft = (nameOrId) => {
     if (!nameOrId) return false;
-    const norm3 = nameOrId.toLowerCase().replace(/[^a-z0-9]/g, "");
-    return activeNormalized.has(norm3) || activeNames.has(nameOrId.toLowerCase());
+    const norm4 = nameOrId.toLowerCase().replace(/[^a-z0-9]/g, "");
+    return activeNormalized.has(norm4) || activeNames.has(nameOrId.toLowerCase());
   };
   const filterHallucinations = (res) => {
     if (!res) return res;
@@ -36519,9 +51661,9 @@ async function simulateAiTurn(state, allChampions, scenario, settings, teamPrep)
   const enemyComposition = formatCompositionForPrompt(enemyPicks, enemySide, isDraftComplete);
   const myBans = side === "BLUE" ? state.blueBans : state.redBans;
   const enemyBans = side === "BLUE" ? state.redBans : state.blueBans;
-  const takenSet = buildTakenChampionSet(state, effectiveAllChampions);
+  const takenSet3 = buildTakenChampionSet(state, effectiveAllChampions);
   const availableChamps = effectiveAllChampions.filter(
-    (c) => !takenSet.has(c.id.toLowerCase()) && !takenSet.has(c.name.toLowerCase())
+    (c) => !takenSet3.has(c.id.toLowerCase()) && !takenSet3.has(c.name.toLowerCase())
   );
   const filledRoles = new Set(
     myPicks.filter((p) => !!p.championId && !!p.role && p.isAssigned !== false).map((p) => p.role)
@@ -36799,8 +51941,8 @@ async function getBuilderRecommendations(state, targetSlot, allChampions, settin
           comfortTargets: settings?.autoBanChampions || []
         });
         const r = getChampionRoleProfile(c.id);
-        const cap = getChampionCapabilities(c.id);
-        const s = (fb.efficiency === "EFFICIENT" ? 35 : fb.efficiency === "NEUTRAL" ? 18 : 5) + (r.isFlex ? 15 : 0) + (cap.offensive?.hasAOEInitiation ? 10 : 0);
+        const cap2 = getChampionCapabilities(c.id);
+        const s = (fb.efficiency === "EFFICIENT" ? 35 : fb.efficiency === "NEUTRAL" ? 18 : 5) + (r.isFlex ? 15 : 0) + (cap2.offensive?.hasAOEInitiation ? 10 : 0);
         return { champ: c, fb, s };
       }).sort((a, b) => b.s - a.s).slice(0, 4);
       return scoredBans.map(({ champ, fb }) => ({
@@ -36843,8 +51985,8 @@ async function getBuilderRecommendations(state, targetSlot, allChampions, settin
       };
     }).filter((x) => Boolean(x)).sort((a, b) => b.overall - a.overall).slice(0, 4);
     return scoredCandidates.map(({ champ, roleAssess, laneRes, compRes, overall }) => {
-      const cap = getChampionCapabilities(champ.id);
-      const dmg = cap.damageProfile?.dealsPhysical && cap.damageProfile?.dealsMagic ? "Hybrid" : cap.damageProfile?.primaryStyle === "MAGIC" ? "AP" : "AD";
+      const cap2 = getChampionCapabilities(champ.id);
+      const dmg = cap2.damageProfile?.dealsPhysical && cap2.damageProfile?.dealsMagic ? "Hybrid" : cap2.damageProfile?.primaryStyle === "MAGIC" ? "AP" : "AD";
       return {
         championId: champ.id,
         reasoning: directOpponent ? sanitizeSec14Prose(`En ${targetSlot} frente a ${directOpponent}, aporta ${laneRes.advantages[0] || "estabilidad de carril"} (${overall}/100).`) : sanitizeSec14Prose(`En ${targetSlot} (${roleAssess.label}), encaja con ${compRes.primaryWinCondition} (${overall}/100).`),
@@ -37339,8 +52481,8 @@ ${JSON.stringify(evidencePackage)}
       const enemyKnown = (enemySidePicks || []).filter((e) => !!e.championId);
       const enemyHasTrueDmg = enemyKnown.some((e) => Boolean(getChampionCapabilities(e.championId)?.offensive?.hasTrueDamage));
       const enemyHasGroundingOrAntiDash = enemyKnown.some((e) => {
-        const cap = getChampionCapabilities(e.championId);
-        return Boolean(cap?.crowdControl?.createsAntiDashZone || cap?.crowdControl?.hasGrounding);
+        const cap2 = getChampionCapabilities(e.championId);
+        return Boolean(cap2?.crowdControl?.createsAntiDashZone || cap2?.crowdControl?.hasGrounding);
       });
       const enemyHasAlistar = enemyKnown.some((e) => e.championId.toLowerCase() === "alistar");
       const isChampHybrid = Boolean(damageContribution?.championContribution?.isHybridChampion);

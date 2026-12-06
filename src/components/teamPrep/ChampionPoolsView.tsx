@@ -9,6 +9,7 @@
  *  - Separación estricta: maestría sin partidas recientes ≠ experiencia competitiva actual
  */
 
+import { filterPool, sortPool, EMPTY_POOL_FILTERS, POOL_SORT_KEYS, type PoolFilters, type PoolSortKey } from '../../teamPrep/poolSort';
 import { useTranslation } from "../../i18n";
 import type { TranslationKey } from '../../i18n/es';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -249,26 +250,19 @@ export default function ChampionPoolsView({
     }));
   };
 
-  const [poolFilter, setPoolFilter] = useState('');
+  const [poolFilters, setPoolFilters] = useState<PoolFilters>(EMPTY_POOL_FILTERS);
+  const [poolSortKey, setPoolSortKey] = useState<PoolSortKey>('MOST_PLAYED');
+  const [poolSortDesc, setPoolSortDesc] = useState(true);
+  const patchFilters = (patch: Partial<PoolFilters>) => setPoolFilters((f) => ({ ...f, ...patch }));
   const [externalText, setExternalText] = useState('');
   const [externalLabel, setExternalLabel] = useState('op.gg');
   const [externalNotice, setExternalNotice] = useState<string | null>(null);
 
   // Pool ordenado por experiencia real (partidas Riot / externas) y filtrable por nombre: con 100+ campeones es ilegible sin esto.
   const sortedPool = useMemo((): ChampionPoolEntry[] => {
-    const q = poolFilter.trim().toLowerCase();
     const nameOf = (id: string) => champions.find((c) => c.id.toLowerCase() === id.toLowerCase())?.name || id;
-    const games = (e: ChampionPoolEntry) => Math.max(e.riotStats?.games ?? 0, e.externalStats?.games ?? 0);
-    return [...(selectedPlayer?.pool ?? [])]
-      .filter((e) => !q || nameOf(e.championId).toLowerCase().includes(q))
-      .sort(
-        (a, b) =>
-          games(b) - games(a) ||
-          (b.riotStats?.masteryPoints ?? 0) - (a.riotStats?.masteryPoints ?? 0) ||
-          nameOf(a.championId).localeCompare(nameOf(b.championId))
-      );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedPlayer, poolFilter, champions]);
+    return sortPool(filterPool(selectedPlayer?.pool ?? [], poolFilters, nameOf), poolSortKey, poolSortDesc, nameOf);
+  }, [selectedPlayer, poolFilters, poolSortKey, poolSortDesc, champions]);
 
   const handleExternalImport = () => {
     if (!selectedTeam || !selectedPlayer) return;
@@ -894,14 +888,75 @@ export default function ChampionPoolsView({
                 </div>
               </details>
 
-              {selectedPlayer.pool.length > 8 && (
-                <input
-                  value={poolFilter}
-                  onChange={(e) => setPoolFilter(e.target.value)}
-                  placeholder={`Filtrar entre ${selectedPlayer.pool.length} campeones…`}
-                  data-testid="pool-filter"
-                  className="w-full sm:w-64 px-2 py-1 rounded bg-lo-deep border border-white/15 text-[11px] text-lo-beige"
-                />
+              {selectedPlayer.pool.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px]" data-testid="pool-controls">
+                  <input
+                    value={poolFilters.query}
+                    onChange={(e) => patchFilters({ query: e.target.value })}
+                    placeholder={t('teamPrep.pools.filterN', { n: selectedPlayer.pool.length })}
+                    data-testid="pool-filter"
+                    className="w-full sm:w-56 px-2 py-1 rounded bg-lo-deep border border-white/15 text-lo-beige"
+                  />
+                  <label className="flex items-center gap-1 text-lo-silver">
+                    {t('teamPrep.pools.sortBy')}
+                    <select
+                      value={poolSortKey}
+                      onChange={(e) => { setPoolSortKey(e.target.value as PoolSortKey); setPoolSortDesc(true); }}
+                      data-testid="pool-sort"
+                      className="px-2 py-1 rounded bg-lo-deep border border-white/15 text-lo-beige"
+                    >
+                      {POOL_SORT_KEYS.map((k) => (
+                        <option key={k} value={k}>{t(`teamPrep.pools.sort.${k}` as TranslationKey)}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setPoolSortDesc((d) => !d)}
+                    title={t('teamPrep.pools.reverseOrder')}
+                    aria-label={t('teamPrep.pools.reverseOrder')}
+                    data-testid="pool-sort-dir"
+                    className="px-2 py-1 rounded border border-white/15 text-lo-silver hover:text-lo-beige cursor-pointer"
+                  >
+                    {poolSortDesc ? '↓' : '↑'}
+                  </button>
+                  <select
+                    value={poolFilters.tier ?? ''}
+                    onChange={(e) => patchFilters({ tier: (e.target.value || null) as PoolTier | null })}
+                    aria-label={t('teamPrep.pools.colTier')}
+                    className="px-2 py-1 rounded bg-lo-deep border border-white/15 text-lo-beige"
+                  >
+                    <option value="">{t('teamPrep.pools.allTiers')}</option>
+                    {TIER_OPTIONS.map((o) => (<option key={o.id} value={o.id}>{t(o.label)}</option>))}
+                  </select>
+                  <select
+                    value={poolFilters.role ?? ''}
+                    onChange={(e) => patchFilters({ role: (e.target.value || null) as Role | null })}
+                    aria-label={t('teamPrep.pools.colRoles')}
+                    className="px-2 py-1 rounded bg-lo-deep border border-white/15 text-lo-beige"
+                  >
+                    <option value="">{t('teamPrep.pools.allRoles')}</option>
+                    {ROLES_ORDER.map((r) => (<option key={r} value={r}>{r}</option>))}
+                  </select>
+                  <select
+                    value={poolFilters.minGames}
+                    onChange={(e) => patchFilters({ minGames: Number(e.target.value) })}
+                    aria-label={t('teamPrep.pools.minGames')}
+                    className="px-2 py-1 rounded bg-lo-deep border border-white/15 text-lo-beige"
+                  >
+                    {[0, 1, 5, 10, 20, 50].map((n) => (<option key={n} value={n}>{n === 0 ? t('teamPrep.pools.anyGames') : t('teamPrep.pools.minGamesN', { n })}</option>))}
+                  </select>
+                  <label className="flex items-center gap-1 text-lo-silver cursor-pointer">
+                    <input type="checkbox" checked={poolFilters.mastery4} onChange={(e) => patchFilters({ mastery4: e.target.checked })} />
+                    {t('teamPrep.pools.mastery4')}
+                  </label>
+                  {(poolFilters.query || poolFilters.tier || poolFilters.role || poolFilters.minGames > 0 || poolFilters.mastery4) && (
+                    <button type="button" onClick={() => setPoolFilters(EMPTY_POOL_FILTERS)} className="px-2 py-1 rounded border border-white/15 text-lo-silver hover:text-lo-beige cursor-pointer">
+                      {t('teamPrep.pools.clearFilters')}
+                    </button>
+                  )}
+                  <span className="text-lo-silver/70" data-testid="pool-count">{t('teamPrep.pools.showingN', { n: sortedPool.length, m: selectedPlayer.pool.length })}</span>
+                </div>
               )}
 
               {selectedPlayer.pool.length === 0 ? (

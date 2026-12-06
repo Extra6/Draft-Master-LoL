@@ -7,7 +7,7 @@
  *  - Partidas descargadas y acumuladas (Match-V5), por cola
  *  - Maestría de por vida (Champion-Mastery-V4)
  */
-import { computeMasteryProfile } from '../../teamPrep/masteryProfile';
+import { computeMasteryProfile, countMasteryLevel4 } from '../../teamPrep/masteryProfile';
 import React from 'react';
 import { QUEUE_GROUPS, QUEUE_GROUP_LABEL, summarizeLogByQueue } from '../../teamPrep/riotLog';
 import { RiotAccountRef, RiotRankedEntry } from '../../teamPrep/types';
@@ -60,13 +60,13 @@ export default function RiotAccountSummary({ account }: { account: RiotAccountRe
       </div>
       <div className="text-lo-silver">
         {(() => {
-          const mp = account.masteryProfile ?? (account.masteries?.length ? computeMasteryProfile(account.masteries.map((m) => m.masteryPoints)) : null);
+          const mp = account.masteryProfile ?? (account.masteries?.length ? computeMasteryProfile(account.masteries) : null);
           if (!mp) return <>{t('teamPrep.riot.masteryNoData')}</>;
           return (
             <>
               {t('teamPrep.riot.masteryRelevant', { n: mp.relevant })}
               {mp.totalPoints > 0 ? t('teamPrep.riot.masteryShare', { pct: mp.relevantSharePct }) : ''}
-              {t('teamPrep.riot.masteryWithPoints', { n: account.totalMasteryCount ?? mp.withPoints })}
+              {t('teamPrep.riot.masteryWithPoints', { n: countMasteryLevel4(account.masteries, account.totalMasteryCount) ?? mp.withPoints })}
             </>
           );
         })()}

@@ -536,6 +536,47 @@ try {
 try { await ev(`localStorage.removeItem('draftmaster.locale')`); } catch {}
 
 
+// Escenario 23: Counterpick Lab (ADC vs Caitlyn): orden por puntuación, sin magos fuera de rol arriba, supports con efecto real y reinicio al cambiar de rol
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
+  await click(`document.querySelector('#secondary-menu-trigger')`);
+  await waitFor(`!!document.querySelector('[data-testid="nav-lab-counterpick"]')`, 3000);
+  await click(`document.querySelector('[data-testid="nav-lab-counterpick"]')`);
+  await waitFor(`!!document.querySelector('[role="dialog"] [data-testid="cp-enemy-list"]')`, 5000);
+  const clickBtn = (txt, scope = '[role="dialog"]') => click(`[...document.querySelectorAll('${scope} button')].find((b) => b.innerText.trim() === ${JSON.stringify(txt)})`);
+  await clickBtn('ADC');
+  await sleep(300);
+  const nRole = await ev(`document.querySelectorAll('[data-testid="cp-enemy-list"] button').length`);
+  await ev(`document.querySelector('[data-testid="cp-only-role"]').click()`);
+  await sleep(200);
+  const nAll = await ev(`document.querySelectorAll('[data-testid="cp-enemy-list"] button').length`);
+  await ev(`document.querySelector('[data-testid="cp-only-role"]').click()`);
+  await click(`[...document.querySelectorAll('[data-testid="cp-enemy-list"] button')].find((b) => b.innerText.includes('Caitlyn'))`);
+  await sleep(500);
+  const scores = () => ev(`[...document.querySelectorAll('[data-testid="cp-candidates"] > *')].map((el) => { const m = el.innerText.match(/(\\d+(?:\\.\\d+)?)\\/100/); return { name: el.innerText.split('\\n')[0].trim(), score: m ? Number(m[1]) : null }; })`);
+  const base = await scores();
+  const sorted = base.every((r, i) => i === 0 || r.score <= base[i - 1].score);
+  const mages = ['Xerath', 'Swain', 'Hwei', 'Viktor', 'Seraphine', 'Heimerdinger'];
+  const topIsMage = base.length > 0 && mages.some((m) => base[0].name.includes(m));
+  const hint = await ev(`document.querySelector('[data-testid="cp-bot-hint"]')?.innerText || ''`);
+  // Elegir un solo support (el más habitual): la puntuación debe cambiar
+  const firstSupport = await ev(`(() => { const sel = [...document.querySelectorAll('[role="dialog"] select')].find((s) => [...s.options].some((o) => o.value === 'Thresh')); return !!sel; })()`);
+  await ev(`(() => { const sel = [...document.querySelectorAll('[role="dialog"] select')].find((s) => [...s.options].some((o) => o.value === 'Thresh')); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(sel, 'Thresh'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await sleep(500);
+  const withSup = await scores();
+  const changed = JSON.stringify(withSup) !== JSON.stringify(base);
+  // Cambiar de rol reinicia los compañeros
+  await clickBtn('SUPPORT');
+  await sleep(300);
+  await clickBtn('ADC');
+  await sleep(300);
+  const partnerValues = await ev(`[...document.querySelectorAll('[role="dialog"] select')].filter((s) => [...s.options].some((o) => o.value === 'Thresh')).map((s) => s.value)`);
+  const ok = nRole > 20 && nAll > nRole && nAll > 40 && base.length >= 1 && sorted && !topIsMage && hint.length > 10 && firstSupport && changed && partnerValues.every((v) => v === '');
+  step('23. Counterpick Lab (ADC vs Caitlyn): orden, sin mago arriba, supports con efecto y reinicio al cambiar de rol', ok, JSON.stringify({ nRole, nAll, top: base.slice(0, 3), sorted, topIsMage, changed, partnerValues }));
+  await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+} catch (e) { step('23. Counterpick Lab', false, e.message); }
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }

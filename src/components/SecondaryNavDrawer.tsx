@@ -285,6 +285,7 @@ export default function SecondaryNavDrawer({
               </button>
               <button
                 type="button"
+                data-testid="nav-lab-counterpick"
                 onClick={() => {
                   onOpenCounterpickLab();
                   onClose();

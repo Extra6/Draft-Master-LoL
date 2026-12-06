@@ -7,6 +7,7 @@
  * operando de manera idéntica en el navegador y en el servidor Node.
  */
 
+import { ladderRoleTier, ladderRoleShare, ladderAvailable, ladderMatchup, type RoleTier } from '../utils/ladderMeta';
 import {
   Champion,
   DraftState,
@@ -1611,7 +1612,16 @@ export interface CounterpickLabCandidate {
   counterVerdictLabel?: string;
   concreteEvidence?: string[];
   concreteCosts?: string[];
+  /** Puntuación con la que se ordena la lista: laneValue menos el coste de jugar el campeón en un rol poco habitual. */
+  rankScore: number;
+  /** Presencia del campeón en ese rol en ladder Master+ (null = sin datos). */
+  rolePresence: RoleTier | null;
+  /** Puntos descontados de laneValue por rol poco habitual. */
+  roleFitPenalty: number;
 }
+
+/** Puntuación mínima para que un campeón aparezca como respuesta en el Counterpick Lab. */
+export const MIN_COUNTER_RANK_SCORE = 47;
 
 export function findCounterpicksDeterministic(params: {
   role: Role;
@@ -1635,18 +1645,20 @@ export function findCounterpicksDeterministic(params: {
     if (exclude.has(cand.id.toLowerCase())) continue;
     const viability = getRoleViabilityAssessment(cand.id, role, cand.tags);
     if (viability.tier === 'NON_VIABLE') continue;
+    // Solo campeones que de verdad se juegan en ese rol en Master+: sin ladder se confía en la viabilidad estática.
+    const presence = ladderRoleTier(cand.id, role);
+    if (ladderAvailable() && (presence === 'RARE' || presence === null)) continue;
 
+    const isBot = role === 'ADC' || role === 'SUPPORT';
+    const partnerRole: Role = role === 'ADC' ? 'SUPPORT' : 'ADC';
+    const allyPartner = isBot && allyBotPartnerId ? { championId: allyBotPartnerId, role: partnerRole } : undefined;
+    const enemyPartner = isBot && enemyBotPartnerId ? { championId: enemyBotPartnerId, role: partnerRole } : undefined;
     const laneRes = calculateLaneValue({
       ally: { championId: cand.id, role },
       opponent: { championId: enemyChamp.id, role },
-      allySupport:
-        (role === 'ADC' || role === 'SUPPORT') && allyBotPartnerId
-          ? { championId: allyBotPartnerId, role: role === 'ADC' ? 'SUPPORT' : 'ADC' }
-          : undefined,
-      opponentSupport:
-        (role === 'ADC' || role === 'SUPPORT') && enemyBotPartnerId
-          ? { championId: enemyBotPartnerId, role: role === 'ADC' ? 'SUPPORT' : 'ADC' }
-          : undefined,
+      // Para ADC los compañeros son supports (allySupport/opponentSupport); para SUPPORT son ADC (allyAdc/opponentAdc).
+      ...(role === 'ADC' ? { allySupport: allyPartner, opponentSupport: enemyPartner } : {}),
+      ...(role === 'SUPPORT' ? { allyAdc: allyPartner, opponentAdc: enemyPartner } : {}),
     });
 
     const allMech = evaluateAllMechanicalInteractions(cand, enemyChamp, {
@@ -1656,20 +1668,43 @@ export function findCounterpicksDeterministic(params: {
     });
     const edges = allMech.filter(m => m.advantagedChampId?.toLowerCase() === cand.id.toLowerCase());
 
+    // Jugar un campeón en un rol poco habitual cuesta ejecución (runas, objetos, oleadas): marginal −6; si además es <20% de sus partidas −2.
+    const ownShare = ladderRoleShare(cand.id, role)?.share;
+    const roleFitPenalty = (presence === 'FRINGE' ? 6 : 0) + (ownShare !== undefined && ownShare < 0.2 ? 2 : 0);
+    // Evidencia empírica Master+ de este cruce de líneas (la victoria de partida incluye al resto del equipo, pero un cruce con muestra grande pesa más que una regla de kit: tope ±10 con ≥30 partidas, ±6 con 20-29).
+    const lm = ladderMatchup(role, cand.id, enemyChamp.id);
+    let ladderEv: string | undefined, ladderCost: string | undefined, ladderExtra = 0;
+    if (lm && lm.games >= 20) {
+      const shrunk = (lm.winRate * lm.games + 20) / (lm.games + 40);
+      const cap = lm.games >= 30 ? 10 : 6;
+      ladderExtra = Math.max(-cap, Math.min(cap, (shrunk - 0.5) * 90));
+      const pct = Math.round(lm.winRate * 100), n = Math.round(lm.games);
+      if (shrunk >= 0.54) ladderEv = `En Master+ (${n} partidas con este cruce de ${role}) ${cand.name} gana el ${pct}% de las partidas contra ${enemyChamp.name}.`;
+      else if (shrunk <= 0.46) ladderCost = `En Master+ (${n} partidas con este cruce de ${role}) ${cand.name} solo gana el ${pct}% de las partidas contra ${enemyChamp.name}.`;
+    }
+    // En líneas de bot, sin conocer a los supports la ventaja es provisional: se atenúa hacia 50 (×0.9 por cada support desconocido).
+    const botPartnersUnknown = role === 'ADC' || role === 'SUPPORT' ? (allyBotPartnerId ? 0 : 1) + (enemyBotPartnerId ? 0 : 1) : 0;
+    const shrink = Math.pow(0.9, botPartnersUnknown);
     results.push({
       champion: cand,
+      rankScore: Math.round((50 + (laneRes.laneValue - 50) * shrink + ladderExtra - roleFitPenalty) * 10) / 10,
+      rolePresence: presence,
+      roleFitPenalty,
       laneValue: laneRes.laneValue,
       verdict: laneRes.laneVerdict,
       volatility: laneRes.laneVolatility,
       viabilityTier: viability.label,
       advantages: laneRes.advantages,
-      disadvantages: laneRes.disadvantages,
+      disadvantages: ladderCost ? [ladderCost, ...laneRes.disadvantages] : laneRes.disadvantages,
       counterplay: laneRes.counterplay,
       matchupExplanation: sanitizeCompetitiveProse(laneRes.matchupExplanation),
       mechanicalEdges: edges,
-      causalEvidence: evaluatePair(cand.id, enemyChamp.id, 'ENEMY')
-        .relevant.filter(i => i.tier <= 2 && i.kind !== 'IMPARABLE')
-        .map(i => i.headline),
+      causalEvidence: [
+        ...(ladderEv ? [ladderEv] : []),
+        ...evaluatePair(cand.id, enemyChamp.id, 'ENEMY')
+          .relevant.filter(i => i.tier <= 2 && i.kind !== 'IMPARABLE')
+          .map(i => i.headline),
+      ],
     });
   }
 
@@ -1678,6 +1713,8 @@ export function findCounterpicksDeterministic(params: {
   };
   const assessed: CounterpickLabCandidate[] = [];
   for (const r of results) {
+    // Por debajo de 47 el cruce es desfavorable o neutro-malo: no es una respuesta, aunque el kit tenga alguna herramienta.
+    if (r.rankScore < MIN_COUNTER_RANK_SCORE) continue;
     const a = assessCounter(r);
     if (a.verdict === 'NO_RECOMENDABLE') continue;
     assessed.push({
@@ -1691,7 +1728,7 @@ export function findCounterpicksDeterministic(params: {
     });
   }
   return assessed
-    .sort((a, b) => RANK[b.counterVerdict!] - RANK[a.counterVerdict!] || b.laneValue - a.laneValue || a.champion.id.localeCompare(b.champion.id))
+    .sort((a, b) => b.rankScore - a.rankScore || RANK[b.counterVerdict!] - RANK[a.counterVerdict!] || a.champion.id.localeCompare(b.champion.id))
     .slice(0, limit);
 }
 

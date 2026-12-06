@@ -23,6 +23,7 @@ const GENERIC = [
   /range (superiority|tier)/i, /spacing (advantage|control)/i, /holds .* range/i, /waveclear advantage/i,
   /gradually wears/i, /chips? away/i, /whittle/i, /baseline profile/i, /espaciado gen[eé]rico/i, /largely balanced/i,
   /ability-based spacing/i, /absolute spacing/i,
+  /poke (reliably )?chunks/i, /lacks innate sustain/i, /innate (lane )?sustain/i, /poke lands uncontested/i, /commands an attack range advantage/i,
 ];
 
 export function isGenericAdvantage(s: string): boolean {
@@ -49,13 +50,14 @@ export function assessCounter(c: CounterpickLabCandidate): CounterAssessment {
   const offMeta = tier.includes('off') || tier.includes('cost');
   const situational = tier.includes('situac');
   const dropped = c.advantages.length - concrete.length;
-  const strong = evidence.length >= 2 && c.laneValue >= 62;
+  const score = c.rankScore ?? c.laneValue;
+  const strong = evidence.length >= 2 && score >= 62;
   let verdict: CounterVerdict;
   if (!evidence.length) verdict = 'NO_RECOMENDABLE';
-  else if (offMeta) verdict = costs.length || c.laneValue >= 56 ? 'OFF_META_CON_COSTES' : 'NO_RECOMENDABLE';
-  else if (situational) verdict = c.laneValue >= 55 ? 'FLEX_RAZONABLE' : 'RESPUESTA_FUNCIONAL';
+  else if (offMeta) verdict = costs.length || score >= 56 ? 'OFF_META_CON_COSTES' : 'NO_RECOMENDABLE';
+  else if (situational) verdict = score >= 55 ? 'FLEX_RAZONABLE' : 'RESPUESTA_FUNCIONAL';
   else if (strong) verdict = 'COUNTER_SOLIDO';
-  else if (c.laneValue >= 56) verdict = 'FAVORABLE_SITUACIONAL';
+  else if (score >= 56) verdict = 'FAVORABLE_SITUACIONAL';
   else verdict = 'RESPUESTA_FUNCIONAL';
   return { verdict, label: COUNTER_VERDICT_LABEL[verdict], evidence, costs, genericDropped: dropped };
 }

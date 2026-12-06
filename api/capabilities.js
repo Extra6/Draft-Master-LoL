@@ -167,9 +167,14 @@ function getDatabaseConfigurationState() {
 
 // src/teamPrep/masteryProfile.ts
 var MASTERY_RELEVANT_MIN_POINTS = 4e4;
+var MASTERY_MIN_LEVEL = 4;
 var BULK_SHARE = 0.7;
 var REL_TO_TOP = 0.1;
-function computeMasteryProfile(points) {
+function computeMasteryProfile(input) {
+  const entries = input.map((x) => typeof x === "number" ? { masteryPoints: x } : x);
+  const levelsKnown = entries.length > 0 && entries.every((e) => typeof e.masteryLevel === "number");
+  const withLevel4 = levelsKnown ? entries.filter((e) => Number.isFinite(e.masteryPoints) && e.masteryPoints > 0 && e.masteryLevel >= MASTERY_MIN_LEVEL).length : null;
+  const points = entries.map((e) => e.masteryPoints);
   const pts = points.filter((p) => Number.isFinite(p) && p > 0).sort((a, b) => b - a);
   const total = pts.reduce((s, p) => s + p, 0);
   if (!pts.length || total <= 0) return { withPoints: 0, relevant: 0, totalPoints: 0, relevantSharePct: 0 };
@@ -185,7 +190,7 @@ function computeMasteryProfile(points) {
     }
     cum += p;
   }
-  return { withPoints: pts.length, relevant, totalPoints: total, relevantSharePct: Math.round(relevantPts / total * 100) };
+  return { withPoints: withLevel4 ?? pts.length, relevant, totalPoints: total, relevantSharePct: Math.round(relevantPts / total * 100) };
 }
 
 // src/teamPrep/riotRegions.ts
@@ -2869,8 +2874,9 @@ function createRiotService(opts = {}) {
       nonSrSkipped,
       matchesFailed,
       // Solo campeones distintos que existen en el juego (la API puede devolver ids sin campeón jugable o repetidos).
-      totalMasteryCount: numericByChamp.size,
-      masteryProfile: computeMasteryProfile(masteryEntries.map((m) => m.masteryPoints)),
+      // Solo campeones con maestría nivel 4+ (los puntos residuales de niveles 1-3 no cuentan).
+      totalMasteryCount: masteryEntries.filter((m) => m.masteryLevel >= MASTERY_MIN_LEVEL).length,
+      masteryProfile: computeMasteryProfile(masteryEntries),
       newMatches,
       ignoredMatchIds,
       backlogRemaining,

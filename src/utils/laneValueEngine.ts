@@ -34,7 +34,7 @@ function blendPhases(run: () => LaneValueAnalysis): LaneValueAnalysis {
   }
 }
 import { getAbilityEffectProfile } from './abilityEffectProfiles';
-import { ladderMatchupAdjustment, ladderBotDuo, ladderRoleField, ladderRoleWeight } from './ladderMeta';
+import { ladderMatchupAdjustment, ladderBotDuo, ladderRoleField, ladderRoleWeight, ladderTopBotPartner } from './ladderMeta';
 
 export * from './laneValueTypes';
 import type { Role, LaneParticipant, LaneMatchupInput, LaneVerdict, LaneVolatility, LaneValueAnalysis, InteractionFactor, DirectionalShift } from './laneValueTypes';
@@ -1603,22 +1603,30 @@ function evaluateDuoLaneValueAt(
  * Automatically delegates to Solo Lane or 2v2 Bot Lane based on provided participants.
  */
 export function calculateLaneValue(input: LaneMatchupInput): LaneValueAnalysis {
-  if (input.ally.role === 'ADC' && input.allySupport && input.opponentSupport) {
-    return evaluateDuoLaneValue(
-      input.ally,
-      input.allySupport,
-      input.opponent,
-      input.opponentSupport
-    );
+  const isAdc = input.ally.role === 'ADC';
+  const isSup = input.ally.role === 'SUPPORT';
+  if (isAdc || isSup) {
+    const known = isAdc ? [input.allySupport, input.opponentSupport] : [input.allyAdc, input.opponentAdc];
+    // Con al menos un compañero conocido se evalúa el dúo; el que falta se estima con el más frecuente en Master+ (y se indica).
+    if (known[0] || known[1]) {
+      const partnerRole: Role = isAdc ? 'SUPPORT' : 'ADC';
+      const guess = (champ: string): LaneParticipant | undefined => {
+        const id = ladderTopBotPartner(champ, isAdc ? 'ADC' : 'SUPPORT');
+        return id ? { championId: id, role: partnerRole } : undefined;
+      };
+      const allyPartner = known[0] ?? guess(input.ally.championId);
+      const oppPartner = known[1] ?? guess(input.opponent.championId);
+      if (allyPartner && oppPartner) {
+        const [aAdc, aSup, oAdc, oSup] = isAdc
+          ? [input.ally, allyPartner, input.opponent, oppPartner]
+          : [allyPartner, input.ally, oppPartner, input.opponent];
+        const res = evaluateDuoLaneValue(aAdc, aSup, oAdc, oSup);
+        const notes: string[] = [];
+        if (!known[0]) notes.push(`compañero propio estimado: ${allyPartner.championId} (el más frecuente en Master+)`);
+        if (!known[1]) notes.push(`compañero rival estimado: ${oppPartner.championId} (el más frecuente en Master+)`);
+        return notes.length ? { ...res, keyFactors: [...res.keyFactors, `Línea de bot con datos parciales: ${notes.join('; ')}`] } : res;
+      }
+    }
   }
-  if (input.ally.role === 'SUPPORT' && input.allyAdc && input.opponentAdc) {
-    return evaluateDuoLaneValue(
-      input.allyAdc,
-      input.ally,
-      input.opponentAdc,
-      input.opponent
-    );
-  }
-
   return evaluateSoloLaneValue(input.ally, input.opponent);
 }

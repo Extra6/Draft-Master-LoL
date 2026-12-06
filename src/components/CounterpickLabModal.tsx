@@ -6,6 +6,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import { useTranslation } from '../i18n';
+import type { TranslationKey } from '../i18n/es';
 import {
   X,
   Swords,
@@ -17,6 +18,8 @@ import {
 } from 'lucide-react';
 import { Champion, Role } from '../types';
 import { ALL_ROLES } from '../utils/championRoles';
+import { sortChamps, champsPlayedInRole, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
+import { ladderRolePickRate, ladderChampionStats } from '../utils/ladderMeta';
 import { getChampIconUrl, handleChampIconError } from '../services/lolService';
 import {
   findCounterpicksDeterministic,
@@ -43,6 +46,10 @@ export default function CounterpickLabModal({
   const [enemyBotPartnerId, setEnemyBotPartnerId] = useState<string>('');
   const [enemySearch, setEnemySearch] = useState<string>('');
   const [selectedCandidate, setSelectedCandidate] = useState<CounterpickLabCandidate | null>(null);
+  const [onlyRolePlayers, setOnlyRolePlayers] = useState(true);
+  const [enemySort, setEnemySort] = useState<ChampSortKey>('META_POPULAR');
+  const [enemySortDesc, setEnemySortDesc] = useState(true);
+  const [candSort, setCandSort] = useState<'SCORE' | 'PICKRATE' | 'WINRATE'>('SCORE');
 
   const modalRef = useRef<HTMLDivElement | null>(null);
   useAccessibleDialog({
@@ -53,12 +60,22 @@ export default function CounterpickLabModal({
 
   const isBotLane = role === 'ADC' || role === 'SUPPORT';
 
+  const partnerRole: Role = role === 'ADC' ? 'SUPPORT' : 'ADC';
+
+  // Rivales posibles: por defecto solo quienes se juegan de ese rol en Master+, ordenados según el criterio elegido (sin cortar la lista).
   const filteredEnemyList = useMemo(() => {
     const q = enemySearch.trim().toLowerCase();
-    return allChampions
-      .filter((c) => !q || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q))
-      .slice(0, 40);
-  }, [allChampions, enemySearch]);
+    const pool = onlyRolePlayers ? champsPlayedInRole(allChampions, role, 0.3) : allChampions;
+    const found = pool.filter((c) => !q || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q));
+    return sortChamps(found, enemySort, enemySortDesc, role);
+  }, [allChampions, enemySearch, onlyRolePlayers, role, enemySort, enemySortDesc]);
+
+  // Compañeros de línea: los que de verdad juegan ese rol, del más al menos frecuente (el elegido siempre figura).
+  const partnerOptions = useMemo(() => {
+    const base = sortChamps(champsPlayedInRole(allChampions, partnerRole, 0.5), 'META_POPULAR', true, partnerRole);
+    return base;
+  }, [allChampions, partnerRole]);
+  const withSelected = (list: Champion[], id: string) => (!id || list.some((c) => c.id === id) ? list : [...list, ...allChampions.filter((c) => c.id === id)]);
 
   const candidates = useMemo(() => {
     const res = findCounterpicksDeterministic({
@@ -66,15 +83,23 @@ export default function CounterpickLabModal({
       enemyChampionId,
       allyBotPartnerId: isBotLane && allyBotPartnerId ? allyBotPartnerId : undefined,
       enemyBotPartnerId: isBotLane && enemyBotPartnerId ? enemyBotPartnerId : undefined,
-      limit: 12,
+      limit: 30,
     });
     return res;
   }, [role, enemyChampionId, isBotLane, allyBotPartnerId, enemyBotPartnerId]);
 
+  const sortedCandidates = useMemo(() => {
+    if (candSort === 'SCORE') return candidates;
+    const key: ChampSortKey = candSort === 'PICKRATE' ? 'META_POPULAR' : 'META_WINRATE';
+    type Wrapped = { id: string; name: string; cand: CounterpickLabCandidate };
+    const wrapped: Wrapped[] = candidates.map((c) => ({ id: c.champion.id, name: c.champion.name, cand: c }));
+    return sortChamps<Wrapped>(wrapped, key, true, role).map((w) => w.cand);
+  }, [candidates, candSort, role]);
+
   const activeCandidate =
-    selectedCandidate && candidates.some((c) => c.champion.id === selectedCandidate.champion.id)
+    selectedCandidate && sortedCandidates.some((c) => c.champion.id === selectedCandidate.champion.id)
       ? selectedCandidate
-      : candidates[0] || null;
+      : sortedCandidates[0] || null;
 
   const enemyChamp = useMemo(
     () => allChampions.find((c) => c.id === enemyChampionId) || allChampions[0],
@@ -134,8 +159,18 @@ export default function CounterpickLabModal({
                   <button
                     key={r}
                     onClick={() => {
+                      if (r === role) return;
                       setRole(r);
                       setSelectedCandidate(null);
+                      // Los compañeros de línea pertenecen al rol anterior: se reinician (si no, un support pasaría a contar como ADC).
+                      setAllyBotPartnerId('');
+                      setEnemyBotPartnerId('');
+                      // Si el rival actual no se juega en el nuevo rol, se salta al más habitual de ese rol.
+                      const played = champsPlayedInRole(allChampions, r, 0.3);
+                      if (!played.some((c) => c.id === enemyChampionId)) {
+                        const top = sortChamps(played, 'META_POPULAR', true, r)[0];
+                        if (top) setEnemyChampionId(top.id);
+                      }
                     }}
                     className={`px-3 py-1.5 rounded-lg text-[10px] font-mono font-bold uppercase border transition-all ${
                       role === r
@@ -160,11 +195,14 @@ export default function CounterpickLabModal({
                       className="w-full bg-black/40 border border-white/15 rounded-lg px-2 py-1.5 text-[11px] text-lo-beige"
                     >
                       <option value="">{t('labs.cp.optionalUnknown')}</option>
-                      {allChampions.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
+                      {withSelected(partnerOptions, allyBotPartnerId).map((c) => {
+                        const pr = ladderRolePickRate(c.id, partnerRole);
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.name}{pr ? ` · ${pr.toFixed(1)}%` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                   <div>
@@ -177,13 +215,23 @@ export default function CounterpickLabModal({
                       className="w-full bg-black/40 border border-white/15 rounded-lg px-2 py-1.5 text-[11px] text-lo-beige"
                     >
                       <option value="">{t('labs.cp.optionalUnknown')}</option>
-                      {allChampions.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
+                      {withSelected(partnerOptions, enemyBotPartnerId).map((c) => {
+                        const pr = ladderRolePickRate(c.id, partnerRole);
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.name}{pr ? ` · ${pr.toFixed(1)}%` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
+                  <p className="col-span-2 text-[10px] text-lo-silver/75" data-testid="cp-bot-hint">
+                    {!allyBotPartnerId && !enemyBotPartnerId
+                      ? t('labs.cp.botHintNone')
+                      : !allyBotPartnerId || !enemyBotPartnerId
+                      ? t('labs.cp.botHintPartial')
+                      : t('labs.cp.botHintFull')}
+                  </p>
                 </div>
               )}
             </div>
@@ -207,7 +255,35 @@ export default function CounterpickLabModal({
                 </div>
               </div>
 
-              <div className="flex gap-1.5 overflow-x-auto pb-2 custom-scrollbar">
+              <div className="flex flex-wrap items-center gap-2 text-[10px]" data-testid="cp-enemy-controls">
+                <label className="flex items-center gap-1 text-lo-silver">
+                  {t('labs.cp.sortEnemy')}
+                  <select
+                    value={enemySort}
+                    onChange={(e) => { setEnemySort(e.target.value as ChampSortKey); setEnemySortDesc(true); }}
+                    className="bg-black/40 border border-white/15 rounded-lg px-2 py-1 text-lo-beige"
+                    data-testid="cp-enemy-sort"
+                  >
+                    {CHAMP_SORT_KEYS.map((k) => (<option key={k} value={k}>{t(`labs.cp.sort.${k}` as TranslationKey)}</option>))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setEnemySortDesc((d) => !d)}
+                  title={t('labs.cp.reverse')}
+                  aria-label={t('labs.cp.reverse')}
+                  className="px-2 py-1 rounded-lg border border-white/15 text-lo-silver hover:text-lo-beige"
+                >
+                  {enemySortDesc ? '↓' : '↑'}
+                </button>
+                <label className="flex items-center gap-1 text-lo-silver cursor-pointer">
+                  <input type="checkbox" checked={onlyRolePlayers} onChange={(e) => setOnlyRolePlayers(e.target.checked)} data-testid="cp-only-role" />
+                  {t('labs.cp.onlyRolePlayers', { role })}
+                </label>
+                <span className="text-lo-silver/70">{t('labs.cp.enemyCount', { n: filteredEnemyList.length })}</span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pb-2 custom-scrollbar" data-testid="cp-enemy-list">
                 {filteredEnemyList.map((c) => {
                   const selected = c.id === enemyChampionId;
                   return (
@@ -242,16 +318,34 @@ export default function CounterpickLabModal({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Ranked Counterpicks */}
             <div className="lg:col-span-6 space-y-2">
-              <div className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold">
-                {t('labs.cp.bestAnswers', { role, enemy: enemyChamp?.name ?? '' })}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[10px] font-mono uppercase tracking-widest text-lo-gold font-bold">
+                  {t('labs.cp.bestAnswers', { role, enemy: enemyChamp?.name ?? '' })}
+                </div>
+                <select
+                  value={candSort}
+                  onChange={(e) => setCandSort(e.target.value as 'SCORE' | 'PICKRATE' | 'WINRATE')}
+                  aria-label={t('labs.cp.candSort')}
+                  data-testid="cp-cand-sort"
+                  className="bg-black/40 border border-white/15 rounded-lg px-2 py-1 text-[10px] text-lo-beige"
+                >
+                  <option value="SCORE">{t('labs.cp.candSort.SCORE')}</option>
+                  <option value="PICKRATE">{t('labs.cp.candSort.PICKRATE')}</option>
+                  <option value="WINRATE">{t('labs.cp.candSort.WINRATE')}</option>
+                </select>
               </div>
-              <div className="space-y-2 max-h-[52vh] overflow-y-auto custom-scrollbar pr-1">
-                {candidates.map((cand, idx) => {
+              {candidates.length < 5 && (
+                <div className="text-[10px] text-amber-300/90 bg-amber-500/[0.06] border border-amber-500/20 rounded-lg p-2" data-testid="cp-few-answers">
+                  {candidates.length === 0 ? t('labs.cp.noAnswers') : t('labs.cp.fewAnswers', { n: candidates.length })}
+                </div>
+              )}
+              <div data-testid="cp-candidates" className="space-y-2 max-h-[52vh] overflow-y-auto custom-scrollbar pr-1">
+                {sortedCandidates.map((cand, idx) => {
                   const isSelected = activeCandidate?.champion.id === cand.champion.id;
                   const scoreColor =
-                    cand.laneValue >= 62
+                    cand.rankScore >= 62
                       ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10'
-                      : cand.laneValue >= 52
+                      : cand.rankScore >= 52
                       ? 'text-lo-gold border-lo-gold/30 bg-lo-gold/10'
                       : 'text-amber-300 border-amber-500/30 bg-amber-500/10';
                   return (
@@ -293,7 +387,7 @@ export default function CounterpickLabModal({
                         )}
                       </div>
                       <div className={`px-2.5 py-1 rounded-lg border font-mono text-xs font-bold ${scoreColor}`}>
-                        {cand.laneValue}/100
+                        {cand.rankScore}/100
                       </div>
                     </button>
                   );
@@ -327,11 +421,16 @@ export default function CounterpickLabModal({
                     </div>
                     <div className="text-right">
                       <div className="text-2xl font-mono font-bold text-lo-gold">
-                        {activeCandidate.laneValue}
+                        {activeCandidate.rankScore}
                       </div>
                       <div className="text-[9px] font-mono uppercase text-lo-silver/70">
                         {t('labs.cp.laneValue')}
                       </div>
+                      {activeCandidate.roleFitPenalty > 0 && (
+                        <div className="text-[9px] text-amber-300/90 max-w-[11rem] ml-auto" data-testid="cp-rolefit-note">
+                          {t('labs.cp.roleFitNote', { lane: activeCandidate.laneValue, pen: activeCandidate.roleFitPenalty })}
+                        </div>
+                      )}
                     </div>
                   </div>
 
