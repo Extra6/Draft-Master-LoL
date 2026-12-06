@@ -10,3 +10,7 @@ coverage/
 .data/
 .neon
 .cache/
+desktop/node_modules/
+desktop/build/
+desktop/web/
+desktop/release/

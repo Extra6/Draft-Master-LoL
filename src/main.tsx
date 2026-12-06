@@ -5,11 +5,13 @@ import App from './App.tsx';
 import {LanguageProvider} from './i18n';
 import {initClientErrorReporter} from './services/clientErrorReporter';
 import './index.css';
+import {isOverlayRoute} from './companion/bridge';
 
 initClientErrorReporter();
 
 // Páginas legales públicas (sin autenticación, sin cargar el resto de la app).
 const LegalPage = lazy(() => import('./legal/LegalPage'));
+const OverlayApp = lazy(() => import('./companion/OverlayApp'));
 const legalKind = (() => {
   const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
   return p === '/privacy' ? 'privacy' : p === '/terms' ? 'terms' : null;
@@ -19,7 +21,11 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
       <LanguageProvider>
-        {legalKind ? (
+        {isOverlayRoute() ? (
+          <Suspense fallback={null}>
+            <OverlayApp />
+          </Suspense>
+        ) : legalKind ? (
           <Suspense fallback={null}>
             <LegalPage kind={legalKind} />
           </Suspense>

@@ -1,0 +1,25 @@
+{
+  "name": "draftmaster-companion",
+  "productName": "Draftmaster Companion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Overlay de champ select para League of Legends con recomendaciones de Draftmaster.",
+  "author": "Draftmaster",
+  "main": "build/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.draftmaster.companion",
+    "productName": "Draftmaster Companion",
+    "directories": { "output": "release", "buildResources": "assets" },
+    "files": ["build/**", "web/**", "assets/icon.png", "package.json"],
+    "win": { "target": ["nsis"], "icon": "assets/icon.png" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "perMachine": false }
+  }
+}

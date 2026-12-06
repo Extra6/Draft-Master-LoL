@@ -1,0 +1,164 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useTranslation } from '../i18n';
+import type { Champion, BuilderRecommendation, Role } from '../types';
+import { getAllChampions } from '../services/lolService';
+import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
+import { mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
+import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
+import { DEMO_SESSION } from './demoSession';
+
+const ROLE_ES: Record<Role, string> = { TOP: 'TOP', JUNGLE: 'JUNGLA', MID: 'MID', ADC: 'ADC', SUPPORT: 'SUPPORT' };
+
+function useChampions(): Champion[] {
+  const [champs, setChamps] = useState<Champion[]>([]);
+  useEffect(() => { let on = true; getAllChampions().then((c) => { if (on) setChamps(c); }).catch(() => {}); return () => { on = false; }; }, []);
+  return champs;
+}
+
+function ChampIcon({ champ, size = 28, dim = false }: { champ?: Champion; size?: number; dim?: boolean }) {
+  if (!champ) return <div style={{ width: size, height: size }} className="rounded bg-white/10 border border-white/10" />;
+  return <img src={champ.image} alt={champ.name} width={size} height={size} className={`rounded border border-white/20 ${dim ? 'opacity-70' : ''}`} draggable={false} />;
+}
+
+export default function OverlayApp() {
+  const { t } = useTranslation();
+  const bridge = getDesktopBridge();
+  const demo = !bridge;
+  const champions = useChampions();
+  const [session, setSession] = useState<LcuSession | null>(demo ? DEMO_SESSION : null);
+  const [status, setStatus] = useState<CompanionConnectionStatus>(demo ? 'CHAMP_SELECT' : 'CLIENT_CLOSED');
+  const [clickThrough, setClickThrough] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const receivedAt = useRef(Date.now());
+
+  useEffect(() => {
+    document.documentElement.style.background = 'transparent';
+    document.body.style.background = 'transparent';
+    if (!bridge) return;
+    const offS = bridge.onSession((s) => { receivedAt.current = Date.now(); setSession(s); });
+    const offT = bridge.onStatus(setStatus);
+    return () => { offS(); offT(); };
+  }, [bridge]);
+
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(id); }, []);
+
+  const keyMap = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const c of champions) if (c.key && /^\d+$/.test(c.key)) m.set(Number(c.key), c.id);
+    return m;
+  }, [champions]);
+
+  const state: CompanionState | null = useMemo(() => (session ? mapLcuSession(session, keyMap) : null), [session, keyMap]);
+  const byId = useMemo(() => new Map(champions.map((c) => [c.id.toLowerCase(), c])), [champions]);
+  const champ = (id: string | null | undefined) => (id ? byId.get(id.toLowerCase()) : undefined);
+
+  const target: Role | 'BAN' | null = state ? (state.myTurn === 'BAN' ? 'BAN' : state.myRole) : null;
+  const recs: BuilderRecommendation[] | null = useMemo(() => {
+    if (!state || !target || champions.length === 0) return null;
+    try {
+      return getBuilderRecommendationsDeterministic(state.draft, target, champions, undefined, state.mySide).recommendations.slice(0, 5);
+    } catch { return []; }
+  }, [state, target, champions]);
+
+  const toggleClickThrough = () => { const next = !clickThrough; setClickThrough(next); bridge?.setClickThrough(next); };
+  const secondsLeft = state?.timeLeftMs != null ? Math.max(0, Math.round((state.timeLeftMs - (now - receivedAt.current)) / 1000)) : null;
+
+  const statusText = status === 'CHAMP_SELECT' ? t('overlay.status.select') : status === 'IN_CLIENT' ? t('overlay.status.client') : t('overlay.status.closed');
+  const turnText = !state ? '' : state.myTurn === 'PICK' ? t('overlay.turn.pick') : state.myTurn === 'BAN' ? t('overlay.turn.ban') : t('overlay.turn.wait');
+  const bans = state ? [...state.draft[state.mySide === 'BLUE' ? 'blueBans' : 'redBans'], ...state.draft[state.mySide === 'BLUE' ? 'redBans' : 'blueBans']] : [];
+  const myPicks = state ? state.draft[state.mySide === 'BLUE' ? 'bluePicks' : 'redPicks'] : [];
+
+  return (
+    <div data-testid="overlay-root" className="w-full h-full min-h-screen p-2 text-[12px] text-lo-beige select-none">
+      <div className="rounded-xl border border-lo-gold/40 bg-black/80 backdrop-blur-md shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-3 py-2 bg-white/5 border-b border-white/10" style={{ WebkitAppRegion: 'drag' } as CSSProperties}>
+          <div className="font-bold tracking-wider text-lo-gold text-[11px] uppercase">{t('overlay.title')}</div>
+          <div className="flex gap-1" style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}>
+            {bridge && (
+              <>
+                <button type="button" data-testid="overlay-clickthrough" onClick={toggleClickThrough} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">
+                  {clickThrough ? t('overlay.interactive') : t('overlay.clickThrough')}
+                </button>
+                <button type="button" data-testid="overlay-hide" onClick={() => bridge.hide()} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">{t('overlay.hide')}</button>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="px-3 py-2 space-y-2">
+          <div className="flex items-center justify-between text-[11px] text-lo-silver" data-testid="overlay-status">
+            <span>{demo ? t('overlay.demo') : statusText}</span>
+            {secondsLeft !== null && state && <span className="font-mono text-lo-gold">{t('overlay.seconds', { s: secondsLeft })}</span>}
+          </div>
+
+          {state && (
+            <>
+              <div className={`font-bold text-sm ${state.myTurn ? 'text-lo-gold animate-pulse' : 'text-lo-silver'}`} data-testid="overlay-turn">{turnText}</div>
+
+              <div>
+                <div className="text-[10px] uppercase text-lo-silver/80 mb-1" data-testid="overlay-rec-title">
+                  {target === 'BAN' ? t('overlay.rec.ban') : state.myRole ? t('overlay.rec.pick', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')}
+                </div>
+                {target && recs === null && <div className="text-lo-silver">{t('overlay.rec.loading')}</div>}
+                <ol className="space-y-1" data-testid="overlay-recs">
+                  {(recs ?? []).map((r, i) => {
+                    const c = champ(r.championId);
+                    return (
+                      <li key={r.championId} className="flex items-start gap-2 rounded border border-white/10 bg-white/5 p-1.5" data-testid="overlay-rec">
+                        <span className="text-lo-gold font-bold w-3 text-center">{i + 1}</span>
+                        <ChampIcon champ={c} size={32} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex justify-between gap-2">
+                            <span className="font-bold truncate">{c?.name ?? r.championId}</span>
+                            {typeof r.overallScore === 'number' && <span className="text-lo-gold text-[10px]">{t('overlay.score', { n: Math.round(r.overallScore) })}</span>}
+                          </div>
+                          <div className="text-[10px] text-lo-silver leading-snug line-clamp-2">{r.reasoning}</div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+
+              <div>
+                <div className="text-[10px] uppercase text-lo-silver/80 mb-1">{t('overlay.bans')}</div>
+                <div className="flex flex-wrap gap-1" data-testid="overlay-bans">
+                  {bans.length === 0 ? <span className="text-lo-silver">{t('overlay.none')}</span> : bans.map((id) => <span key={id}><ChampIcon champ={champ(id)} size={24} dim /></span>)}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <div className="text-[10px] uppercase text-lo-blue mb-1">{t('overlay.allies')}</div>
+                  <div className="space-y-1" data-testid="overlay-allies">
+                    {myPicks.map((s, i) => (
+                      <div key={i} className="flex items-center gap-1.5">
+                        <ChampIcon champ={champ(s.championId)} size={22} />
+                        <span className="truncate text-[11px]">{champ(s.championId)?.name ?? (s.role ? ROLE_ES[s.role] : t('overlay.none'))}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-lo-red mb-1">{t('overlay.enemies')}</div>
+                  <div className="space-y-1" data-testid="overlay-enemies">
+                    {/* El rival solo muestra "Pick N": su rol no se conoce hasta que termina el draft. */}
+                    {Array.from({ length: 5 }, (_, i) => {
+                      const id = state.enemyPickedIds[i];
+                      return (
+                        <div key={i} className="flex items-center gap-1.5">
+                          <ChampIcon champ={champ(id)} size={22} />
+                          <span className="truncate text-[11px]">{id ? (champ(id)?.name ?? id) : t('overlay.enemyPick', { n: i + 1 })}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

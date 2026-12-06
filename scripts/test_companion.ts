@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import https from 'node:https';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { mapLcuSession, lcuPositionToRole, type LcuSession } from '../src/companion/lcuMapper';
+import { parseCommandLine, parseLockfile, lcuGet, watchChampSelect } from '../src/companion/lcuClient';
+import { getBuilderRecommendationsDeterministic } from '../src/engines/autonomousDraftEngine';
+import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
+
+// ---- Parseo de credenciales
+assert.deepEqual(parseLockfile('LeagueClient:1234:54321:abcDEF-123_x:https'), { port: 54321, token: 'abcDEF-123_x' });
+assert.equal(parseLockfile('basura'), null);
+const cmd = '"C:/Riot Games/League of Legends/LeagueClientUx.exe" "--riotclient-auth-token=zzz" "--app-port=61234" "--remote-auth-token=tok_en-9" "--install-directory=C:\\Riot Games\\League of Legends"';
+const c = parseCommandLine(cmd.replace(/"/g, ''));
+assert.equal(c?.port, 61234); assert.equal(c?.token, 'tok_en-9');
+assert.equal(parseCommandLine('sin credenciales'), null);
+assert.equal(lcuPositionToRole('bottom'), 'ADC'); assert.equal(lcuPositionToRole('utility'), 'SUPPORT'); assert.equal(lcuPositionToRole(''), null);
+
+// ---- Sesión de ejemplo: somos azul, ADC (celda 3); fase de picks, nos toca elegir.
+// IDs numéricos reales: Ahri 103, Zed 238, Jinx 222, Thresh 412, Lee Sin 64, Garen 86, Ekko 245, Caitlyn 51, Nautilus 111
+const session: LcuSession = {
+  localPlayerCellId: 3,
+  timer: { phase: 'BAN_PICK', adjustedTimeLeftInPhase: 23000, totalTimeInPhase: 30000 },
+  myTeam: [
+    { cellId: 0, championId: 86, assignedPosition: 'top', team: 1 },
+    { cellId: 1, championId: 64, assignedPosition: 'jungle', team: 1 },
+    { cellId: 2, championId: 103, assignedPosition: 'middle', team: 1 },
+    { cellId: 3, championId: 0, assignedPosition: 'bottom', team: 1 },
+    { cellId: 4, championId: 0, assignedPosition: 'utility', team: 1 },
+  ],
+  theirTeam: [
+    { cellId: 5, championId: 238, assignedPosition: '', team: 2 },
+    { cellId: 6, championId: 245, assignedPosition: '', team: 2 },
+    { cellId: 7, championId: 0, assignedPosition: '', team: 2 },
+    { cellId: 8, championId: 0, assignedPosition: '', team: 2 },
+    { cellId: 9, championId: 0, assignedPosition: '', team: 2 },
+  ],
+  bans: { myTeamBans: [222, 0], theirTeamBans: [51, -1] },
+  actions: [
+    [{ actorCellId: 0, championId: 222, completed: true, isAllyAction: true, type: 'ban' }, { actorCellId: 5, championId: 51, completed: true, isAllyAction: false, type: 'ban' }],
+    [{ actorCellId: 0, championId: 86, completed: true, isAllyAction: true, type: 'pick' }],
+    [{ actorCellId: 3, championId: 0, completed: false, isAllyAction: true, isInProgress: true, type: 'pick' }],
+  ],
+};
+const st = mapLcuSession(session);
+assert.equal(st.mySide, 'BLUE');
+assert.equal(st.myRole, 'ADC');
+assert.equal(st.myTurn, 'PICK');
+assert.equal(st.phase, 'PICK');
+assert.equal(st.timeLeftMs, 23000);
+assert.equal(st.draft.bluePicks[0].championId, 'Garen');
+assert.equal(st.draft.bluePicks[2].championId, 'Ahri');
+assert.equal(st.draft.bluePicks[3].championId, null);
+assert.deepEqual(st.draft.redPicks.map((s) => s.championId), ['Zed', 'Ekko', null, null, null]);
+assert.ok(st.draft.redPicks.slice(0, 2).every((s) => s.isAssigned === false), 'el rol rival nunca se da por asignado');
+assert.deepEqual(st.draft.blueBans, ['Jinx']);
+assert.deepEqual(st.draft.redBans, ['Caitlyn']);
+assert.equal(st.enemyPickCount, 2);
+
+// Lado rojo: los equipos se invierten
+const red = mapLcuSession({ ...session, myTeam: session.myTeam!.map((p) => ({ ...p, team: 2 })), theirTeam: session.theirTeam!.map((p) => ({ ...p, team: 1 })) });
+assert.equal(red.mySide, 'RED');
+assert.equal(red.draft.redPicks[0].championId, 'Garen');
+assert.equal(red.draft.bluePicks[0].championId, 'Zed');
+assert.deepEqual(red.draft.redBans, ['Jinx']);
+
+// Turno de ban
+const banTurn = mapLcuSession({ ...session, actions: [[{ actorCellId: 3, championId: 0, completed: false, isInProgress: true, isAllyAction: true, type: 'ban' }]], timer: { phase: 'BAN_PICK' } });
+assert.equal(banTurn.myTurn, 'BAN'); assert.equal(banTurn.phase, 'BAN');
+// Sin turno propio
+assert.equal(mapLcuSession({ ...session, actions: [[{ actorCellId: 6, championId: 0, completed: false, isInProgress: true, isAllyAction: false, type: 'pick' }]] }).myTurn, null);
+
+// ---- El motor recomienda con el estado cargado: nada tomado/baneado, y solo campeones jugables de ADC
+const rec = getBuilderRecommendationsDeterministic(st.draft, 'ADC', OFFICIAL_173_CHAMPIONS, undefined, st.mySide).recommendations;
+assert.ok(rec.length >= 3, 'hay recomendaciones');
+const taken = new Set(['Garen', 'LeeSin', 'Ahri', 'Zed', 'Ekko', 'Jinx', 'Caitlyn']);
+assert.ok(rec.every((r) => !taken.has(r.championId)), 'no recomienda campeones ya elegidos o baneados');
+const banRec = getBuilderRecommendationsDeterministic(st.draft, 'BAN', OFFICIAL_173_CHAMPIONS, undefined, st.mySide).recommendations;
+assert.ok(banRec.length >= 3 && banRec.every((r) => !taken.has(r.championId)));
+
+// ---- Cliente contra un "cliente de LoL" falso (HTTPS autofirmado en 127.0.0.1, auth Basic)
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcu-'));
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'), '-days', '1', '-subj', '/CN=127.0.0.1'], { stdio: 'ignore' });
+let inChampSelect = false;
+const TOKEN = 'secret-token';
+const server = https.createServer({ key: fs.readFileSync(path.join(dir, 'k.pem')), cert: fs.readFileSync(path.join(dir, 'c.pem')) }, (req, res) => {
+  const auth = req.headers.authorization === 'Basic ' + Buffer.from(`riot:${TOKEN}`).toString('base64');
+  if (!auth) { res.statusCode = 401; return res.end(); }
+  if (req.url === '/lol-champ-select/v1/session') {
+    if (!inChampSelect) { res.statusCode = 404; return res.end('{}'); }
+    res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify(session));
+  }
+  res.statusCode = 404; res.end();
+});
+await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+const port = (server.address() as { port: number }).port;
+const good = await lcuGet<LcuSession>({ port, token: TOKEN }, '/lol-champ-select/v1/session');
+assert.equal(good.ok, false); assert.equal((good as { status: number }).status, 404, 'fuera de champ select → 404');
+assert.equal((await lcuGet({ port, token: 'mal' }, '/lol-champ-select/v1/session') as { status: number }).status, 401, 'token incorrecto → 401');
+inChampSelect = true;
+const ok = await lcuGet<LcuSession>({ port, token: TOKEN }, '/lol-champ-select/v1/session');
+assert.ok(ok.ok && ok.data.localPlayerCellId === 3);
+server.close();
+fs.rmSync(dir, { recursive: true, force: true });
+void watchChampSelect; // el sondeo se ejercita en la app; aquí se valida cada pieza
+console.log('companion OK');

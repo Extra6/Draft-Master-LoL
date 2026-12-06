@@ -1,0 +1,22 @@
+# Draftmaster Companion
+
+App de escritorio (Electron) con overlay para el champ select de League of Legends.
+
+- Lee el cliente de LoL por su API local (igual que Blitz/Itero): carga sola tus aliados, los picks rivales y los bans de ambos equipos.
+- Muestra las mejores recomendaciones del motor de Draftmaster para tu rol (o bans cuando te toca banear).
+- El rival solo aparece como "Pick N" (sin rol) durante el draft.
+- **Solo lectura**: no elige, banea ni confirma nada por vos.
+
+## Uso (Windows, PowerShell)
+
+```powershell
+npm install            # en la raíz del repo, una sola vez
+npm run desktop:start  # compila la web + app y la abre
+```
+
+Instalador `.exe`: `npm run desktop:dist` (queda en `desktop/release/`) o el workflow **Companion (Windows)** de GitHub Actions (artefacto descargable).
+
+- **Ctrl+Mayús+O**: mostrar/ocultar overlay · **Ctrl+Mayús+C**: clic a través (el overlay deja pasar el mouse).
+- Icono de bandeja: mostrar solo en champ select, iniciar con Windows, abrir Draftmaster.
+- El overlay funciona con el cliente en ventana o sin bordes (champ select ocurre en el cliente, no dentro de la partida).
+- Vista previa sin LoL: `npm run dev` y abrir `http://localhost:3000/?overlay=1` (modo demo).

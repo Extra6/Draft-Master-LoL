@@ -611,6 +611,15 @@ try {
   step('25. Rival oculto durante el draft: solo "Pick N"', done || (labels.length > 0 && labels.every((l) => /^Pick \d+$/.test(l))), JSON.stringify(labels));
 } catch (e) { step('25. Rival oculto durante el draft', false, e.message); }
 
+// Escenario 26: overlay de la companion app (modo demo en navegador): recomendaciones y rival solo "Pick N"
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
+  const ok26 = await waitFor(`document.querySelectorAll('[data-testid="overlay-rec"]').length >= 3`, 30000);
+  const enemies = await ev(`document.querySelector('[data-testid="overlay-enemies"]')?.innerText || ''`);
+  const turn = await ev(`document.querySelector('[data-testid="overlay-turn"]')?.innerText || ''`);
+  step('26. Overlay: recomendaciones por rol y rival sin rol (solo Pick N)', ok26 && /Pick 3/.test(enemies) && !/\b(TOP|JUNGLA|MID|ADC|SUPPORT)\b/.test(enemies) && /elegir/i.test(turn), JSON.stringify({ enemies, turn }));
+} catch (e) { step('26. Overlay', false, e.message); }
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }
