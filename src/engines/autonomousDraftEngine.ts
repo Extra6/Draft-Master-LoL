@@ -7,7 +7,7 @@
  * operando de manera idéntica en el navegador y en el servidor Node.
  */
 
-import { ladderRoleTier, ladderRoleShare, ladderAvailable, ladderMatchup, type RoleTier } from '../utils/ladderMeta';
+import { ladderRoleTier, ladderRoleShare, ladderAvailable, ladderMatchup, ladderChampionStats, type RoleTier } from '../utils/ladderMeta';
 import {
   Champion,
   DraftState,
@@ -1676,11 +1676,22 @@ export function findCounterpicksDeterministic(params: {
     let ladderEv: string | undefined, ladderCost: string | undefined, ladderExtra = 0;
     if (lm && lm.games >= 20) {
       const shrunk = (lm.winRate * lm.games + 20) / (lm.games + 40);
-      const cap = lm.games >= 30 ? 10 : 6;
-      ladderExtra = Math.max(-cap, Math.min(cap, (shrunk - 0.5) * 90));
+      // Un cruce con muestra sólida y claramente perdedor en Master+ no es una respuesta, diga lo que diga el kit.
+      if (lm.games >= 30 && shrunk < 0.475) continue;
+      if (lm.games >= 20 && lm.winRate < 0.44) continue;
+      const cap = lm.games >= 30 ? 14 : 8;
+      ladderExtra = Math.max(-cap, Math.min(cap, (shrunk - 0.5) * 130));
       const pct = Math.round(lm.winRate * 100), n = Math.round(lm.games);
       if (shrunk >= 0.54) ladderEv = `En Master+ (${n} partidas con este cruce de ${role}) ${cand.name} gana el ${pct}% de las partidas contra ${enemyChamp.name}.`;
       else if (shrunk <= 0.46) ladderCost = `En Master+ (${n} partidas con este cruce de ${role}) ${cand.name} solo gana el ${pct}% de las partidas contra ${enemyChamp.name}.`;
+    }
+    // Sin cruce medido: el rendimiento general del campeón en este rol en Master+ (encogido hacia 50%) aporta hasta ±4.
+    if (!lm || lm.games < 20) {
+      const lr = ladderChampionStats(cand.id, role);
+      if (lr && lr.games >= 60) {
+        const shrunkRole = (lr.winRate * lr.games + 50) / (lr.games + 100);
+        ladderExtra += Math.max(-4, Math.min(4, (shrunkRole - 0.5) * 80));
+      }
     }
     // En líneas de bot, sin conocer a los supports la ventaja es provisional: se atenúa hacia 50 (×0.9 por cada support desconocido).
     const botPartnersUnknown = role === 'ADC' || role === 'SUPPORT' ? (allyBotPartnerId ? 0 : 1) + (enemyBotPartnerId ? 0 : 1) : 0;
