@@ -516,4 +516,9 @@ export const esModalsMessages = {
   'overlay.score': '{n} pts',
   'overlay.seconds': '{s} s',
   'overlay.none': '—',
+  'overlay.gain': 'Gana',
+  'overlay.cost': 'Cuesta',
+  'overlay.risk': 'Riesgo',
+  'overlay.conf.provisional': 'Provisional: faltan {n} picks rivales por revelarse',
+  'overlay.conf.firm': 'Rival completo: recomendación firme',
 } as const;

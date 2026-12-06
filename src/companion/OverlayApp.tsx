@@ -99,6 +99,11 @@ export default function OverlayApp() {
                 <div className="text-[10px] uppercase text-lo-silver/80 mb-1" data-testid="overlay-rec-title">
                   {target === 'BAN' ? t('overlay.rec.ban') : state.myRole ? t('overlay.rec.pick', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')}
                 </div>
+                {target && target !== 'BAN' && (
+                  <div data-testid="overlay-confidence" className={`mb-1 text-[10px] ${state.enemyPickCount >= 5 ? 'text-emerald-300' : 'text-amber-300'}`}>
+                    {state.enemyPickCount >= 5 ? t('overlay.conf.firm') : t('overlay.conf.provisional', { n: 5 - state.enemyPickCount })}
+                  </div>
+                )}
                 {target && recs === null && <div className="text-lo-silver">{t('overlay.rec.loading')}</div>}
                 <ol className="space-y-1" data-testid="overlay-recs">
                   {(recs ?? []).map((r, i) => {
@@ -112,7 +117,11 @@ export default function OverlayApp() {
                             <span className="font-bold truncate">{c?.name ?? r.championId}</span>
                             {typeof r.overallScore === 'number' && <span className="text-lo-gold text-[10px]">{t('overlay.score', { n: Math.round(r.overallScore) })}</span>}
                           </div>
-                          <div className="text-[10px] text-lo-silver leading-snug line-clamp-2">{r.reasoning}</div>
+                          {r.resolvedNeeds?.[0] && <div className="text-[10px] text-emerald-300 leading-snug">+ {t('overlay.gain')}: {r.resolvedNeeds[0]}</div>}
+                          {(r.unresolvedWeaknesses?.[0] || r.enemyResponseRisk) && (
+                            <div className="text-[10px] text-amber-300 leading-snug line-clamp-2">− {r.unresolvedWeaknesses?.[0] ? t('overlay.cost') + ': ' + r.unresolvedWeaknesses[0] : t('overlay.risk') + ': ' + r.enemyResponseRisk}</div>
+                          )}
+                          {!r.resolvedNeeds?.[0] && <div className="text-[10px] text-lo-silver leading-snug line-clamp-2">{r.reasoning}</div>}
                         </div>
                       </li>
                     );

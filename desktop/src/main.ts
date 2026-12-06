@@ -41,7 +41,12 @@ function startStaticServer(): Promise<number> {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
 }
 
+// La web (UI del overlay + motor de recomendaciones) se carga desde producción: cada push al repo la actualiza sin reinstalar.
+// Si no hay conexión o el sitio no responde, se usa la copia empaquetada en esta instalación.
+const REMOTE_URL = (process.env.DRAFTMASTER_URL || 'https://draftmaster-five.vercel.app').replace(/\/+$/, '');
 let port = 0;
+let webOrigin = '';
+let lastReload = Date.now();
 let overlay: BrowserWindow | null = null;
 let appWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -51,10 +56,34 @@ let lastStatus: LcuStatus = 'CLIENT_CLOSED';
 let clickThrough = false;
 let quitting = false;
 
+async function pickWebOrigin(): Promise<string> {
+  try {
+    const r = await fetch(`${REMOTE_URL}/`, { method: 'HEAD', signal: AbortSignal.timeout(4000) });
+    if (r.ok) return REMOTE_URL;
+  } catch { /* sin red: copia local */ }
+  return `http://127.0.0.1:${port}`;
+}
+
+const loadWeb = (win: BrowserWindow, hash = '') => {
+  win.webContents.once('did-fail-load', (_e, _code, _desc, _url, isMainFrame) => {
+    if (isMainFrame && webOrigin !== `http://127.0.0.1:${port}`) void win.loadURL(`http://127.0.0.1:${port}/${hash}`);
+  });
+  void win.loadURL(`${webOrigin}/${hash}`);
+};
+
+/** Recarga el overlay (trae la última versión desplegada) como máximo cada 10 min y nunca durante un champ select. */
+async function refreshOverlay(force = false) {
+  if (!overlay || overlay.isDestroyed() || lastStatus === 'CHAMP_SELECT') return;
+  if (!force && Date.now() - lastReload < 10 * 60 * 1000) return;
+  lastReload = Date.now();
+  webOrigin = await pickWebOrigin();
+  loadWeb(overlay, '#overlay');
+}
+
 const lockWebContents = (win: BrowserWindow) => {
-  const origin = `http://127.0.0.1:${port}`;
+  const origins = [REMOTE_URL, `http://127.0.0.1:${port}`];
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
-  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(origin)) e.preventDefault(); });
+  win.webContents.on('will-navigate', (e, url) => { if (!origins.some((o) => url === o || url.startsWith(o + '/'))) e.preventDefault(); });
 };
 
 function createOverlay(): BrowserWindow {
@@ -63,12 +92,12 @@ function createOverlay(): BrowserWindow {
     width: 340, height: 640, x: workArea.x + workArea.width - 360, y: workArea.y + 60,
     show: false, frame: false, transparent: true, resizable: true, skipTaskbar: true, alwaysOnTop: true,
     hasShadow: false, backgroundColor: '#00000000', icon: nativeImage.createFromPath(ICON_PATH),
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: [`--dm-origins=${REMOTE_URL},http://127.0.0.1:${port}`] },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true);
   lockWebContents(win);
-  void win.loadURL(`http://127.0.0.1:${port}/#overlay`);
+  loadWeb(win, '#overlay');
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   return win;
 }
@@ -91,7 +120,7 @@ function openAppWindow() {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   lockWebContents(appWindow);
-  void appWindow.loadURL(`http://127.0.0.1:${port}/`);
+  loadWeb(appWindow);
   appWindow.on('closed', () => { appWindow = null; });
 }
 
@@ -120,6 +149,7 @@ if (!gotLock) { app.quit(); } else {
     // Sin permisos de cámara, ubicación, etc. para ninguna ventana.
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
     port = await startStaticServer();
+    webOrigin = await pickWebOrigin();
     overlay = createOverlay();
 
     tray = new Tray(nativeImage.createFromPath(ICON_PATH).resize({ width: 16, height: 16 }));
@@ -137,8 +167,10 @@ if (!gotLock) { app.quit(); } else {
 
     watchChampSelect(
       (status) => {
+        const leftChampSelect = lastStatus === 'CHAMP_SELECT' && status !== 'CHAMP_SELECT';
         lastStatus = status;
         send('companion:status', status);
+        if (leftChampSelect) void refreshOverlay();
         if (settings.autoShowOverlay) {
           if (status === 'CHAMP_SELECT') showOverlay(true);
           else overlay?.hide();
@@ -146,6 +178,8 @@ if (!gotLock) { app.quit(); } else {
       },
       (s) => { lastSession = s; send('companion:session', s); },
     );
+
+    setInterval(() => { void refreshOverlay(); }, 30 * 60 * 1000);
 
     // Primera vez: se muestra el overlay para que se vea que la app corre (luego solo en champ select).
     if (!app.getLoginItemSettings().wasOpenedAtLogin) showOverlay(false);

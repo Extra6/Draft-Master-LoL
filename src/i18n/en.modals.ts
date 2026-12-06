@@ -516,4 +516,9 @@ export const enModalsMessages = {
   'overlay.score': '{n} pts',
   'overlay.seconds': '{s} s',
   'overlay.none': '—',
+  'overlay.gain': 'Gains',
+  'overlay.cost': 'Costs',
+  'overlay.risk': 'Risk',
+  'overlay.conf.provisional': 'Provisional: {n} enemy picks still hidden',
+  'overlay.conf.firm': 'Enemy team complete: firm recommendation',
 } as const;

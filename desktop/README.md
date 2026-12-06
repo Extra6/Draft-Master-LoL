@@ -20,3 +20,9 @@ Instalador `.exe`: `npm run desktop:dist` (queda en `desktop/release/`) o el wor
 - Icono de bandeja: mostrar solo en champ select, iniciar con Windows, abrir Draftmaster.
 - El overlay funciona con el cliente en ventana o sin bordes (champ select ocurre en el cliente, no dentro de la partida).
 - Vista previa sin LoL: `npm run dev` y abrir `http://localhost:3000/?overlay=1` (modo demo).
+
+## Actualizaciones
+
+La interfaz del overlay y el motor de recomendaciones se cargan desde el deploy de producción (`https://draftmaster-five.vercel.app`, configurable con la variable `DRAFTMASTER_URL`): cada push a `main` se refleja solo, sin reinstalar. El overlay se recarga al terminar un champ select (como máximo cada 10 min) y cada 30 min en reposo; nunca en medio de un draft. Sin conexión se usa la copia empaquetada.
+
+Solo hace falta un instalador nuevo (workflow **Companion (Windows)**) si cambia el proceso principal: lectura del cliente, bandeja o atajos.

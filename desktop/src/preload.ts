@@ -3,7 +3,11 @@ import { contextBridge, ipcRenderer } from 'electron';
 type Session = unknown;
 type Status = 'CLIENT_CLOSED' | 'IN_CLIENT' | 'CHAMP_SELECT';
 
-contextBridge.exposeInMainWorld('draftmasterDesktop', {
+// El puente con el cliente de LoL solo se expone a la web que la app cargó (producción propia o la copia local).
+const allowedOrigins = (process.argv.find((a) => a.startsWith('--dm-origins=')) || '').slice('--dm-origins='.length).split(',').filter(Boolean);
+const trusted = allowedOrigins.includes(window.location.origin);
+
+if (trusted) contextBridge.exposeInMainWorld('draftmasterDesktop', {
   onSession(cb: (s: Session | null) => void) {
     const handler = (_e: unknown, s: Session | null) => cb(s);
     ipcRenderer.on('companion:session', handler);
