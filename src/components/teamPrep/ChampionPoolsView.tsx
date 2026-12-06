@@ -34,6 +34,9 @@ import { syncRiotUntilComplete, activeRiotSyncs, requestCancelRiotSync, waitRiot
 import { parseExternalChampionStats, applyExternalStatsToPlayer } from '../../teamPrep/externalImport';
 import RiotAccountSummary from './RiotAccountSummary';
 import PoolChips from './PoolChips';
+import { useColumnSort } from '../../hooks/useColumnSort';
+import { SortableTh } from '../common/SortableTh';
+import { sortByColumn, nextColumnSort, DEFAULT_COLUMN_SORT, type ColumnSortState, type SortValue } from '../../utils/columnSort';
 import {
   RIOT_REGIONS,
   carrySyncOnto,
@@ -263,6 +266,51 @@ export default function ChampionPoolsView({
     const nameOf = (id: string) => champions.find((c) => c.id.toLowerCase() === id.toLowerCase())?.name || id;
     return sortPool(filterPool(selectedPlayer?.pool ?? [], poolFilters, nameOf), poolSortKey, poolSortDesc, nameOf);
   }, [selectedPlayer, poolFilters, poolSortKey, poolSortDesc, champions]);
+
+  const TIER_RANK: Record<string, number> = { SIGNATURE: 1, COMFORT: 2, FLEX: 3, SITUATIONAL: 4, LEARNING: 5 };
+  const poolGetters = useMemo<Record<string, (e: ChampionPoolEntry) => SortValue>>(() => ({
+    champion: (e) => champNameOf(e.championId),
+    tier: (e) => TIER_RANK[e.tier] ?? 99,
+    roles: (e) => e.plausibleRoles.join('/'),
+    riot: (e) => (e.riotStats ? e.riotStats.games : null),
+    notes: (e) => (e.notes ?? '').trim() || null,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [champions]);
+  const poolColSort = useColumnSort(sortedPool, poolGetters);
+
+  type TeamRow = (typeof teamPoolRows)[number];
+  const teamGetters = useMemo<Record<string, (r: TeamRow) => SortValue>>(() => ({
+    champion: (r) => champNameOf(r.championId),
+    priority: (r) => TIER_RANK[r.highestTier] ?? 99,
+    roles: (r) => r.roles.join('/'),
+    players: (r) => r.playerNames.join(', '),
+    local: (r) => (r.loggedGames > 0 ? r.loggedGames : null),
+    riot: (r) => r.riotGamesTotal,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [champions]);
+  const teamColSort = useColumnSort(teamPoolRows, teamGetters);
+
+  const [roleSort, setRoleSort] = useState<ColumnSortState>(DEFAULT_COLUMN_SORT);
+  const [scoutSort, setScoutSort] = useState<ColumnSortState>(DEFAULT_COLUMN_SORT);
+
+  const updatePoolNotes = (teamId: string, playerId: string, entryId: string, notes: string) => {
+    const nowIso = new Date().toISOString();
+    onUpdateWorkspace((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) =>
+        t.id !== teamId ? t : {
+          ...t,
+          updatedAt: nowIso,
+          roster: t.roster.map((p) =>
+            p.id !== playerId ? p : {
+              ...p,
+              pool: p.pool.map((e) => (e.id === entryId ? { ...e, notes: notes.trim() ? notes : undefined, updatedAt: nowIso } : e)),
+            }
+          ),
+        }
+      ),
+    }));
+  };
 
   const handleExternalImport = () => {
     if (!selectedTeam || !selectedPlayer) return;
@@ -974,16 +1022,16 @@ export default function ChampionPoolsView({
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
-                        <th className="py-2 pr-3">{t("teamPrep.pools.colChampion")}</th>
-                        <th className="py-2 px-2">{t("teamPrep.pools.colTier")}</th>
-                        <th className="py-2 px-2">{t("teamPrep.pools.colRoles")}</th>
-                        <th className="py-2 px-2">{t("teamPrep.pools.colRiotStats")}</th>
-                        <th className="py-2 px-2">{t("teamPrep.pools.colNotes")}</th>
+                        <SortableTh sortKey="champion" state={poolColSort.state} onToggle={poolColSort.toggle} className="py-2 pr-3">{t("teamPrep.pools.colChampion")}</SortableTh>
+                        <SortableTh sortKey="tier" state={poolColSort.state} onToggle={poolColSort.toggle} className="py-2 px-2">{t("teamPrep.pools.colTier")}</SortableTh>
+                        <SortableTh sortKey="roles" state={poolColSort.state} onToggle={poolColSort.toggle} className="py-2 px-2">{t("teamPrep.pools.colRoles")}</SortableTh>
+                        <SortableTh sortKey="riot" state={poolColSort.state} onToggle={poolColSort.toggle} className="py-2 px-2">{t("teamPrep.pools.colRiotStats")}</SortableTh>
+                        <SortableTh sortKey="notes" state={poolColSort.state} onToggle={poolColSort.toggle} className="py-2 px-2">{t("teamPrep.pools.colNotes")}</SortableTh>
                         <th className="py-2 pl-2 text-right">{t("teamPrep.pools.colRemove")}</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {sortedPool.map((entry) => {
+                      {poolColSort.sorted.map((entry) => {
                         const rs = entry.riotStats;
                         const decided = rs ? rs.wins + rs.losses : 0;
                         const wrPct = decided > 0 && rs ? Math.round((rs.wins / decided) * 100) : null;
@@ -1078,8 +1126,19 @@ export default function ChampionPoolsView({
                                 </div>
                               )}
                             </td>
-                            <td className="py-2 px-2 text-[11px] text-lo-silver max-w-[180px] truncate">
-                              {entry.notes || '—'}
+                            <td className="py-2 px-2 text-[11px] text-lo-silver min-w-[160px] max-w-[260px]">
+                              <textarea
+                                defaultValue={entry.notes ?? ''}
+                                key={`${entry.id}:${entry.updatedAt}`}
+                                rows={Math.min(4, Math.max(1, Math.ceil((entry.notes ?? '').length / 28)))}
+                                placeholder={t('teamPrep.pools.notePlaceholder')}
+                                aria-label={t('teamPrep.pools.noteFor', { name: champNameOf(entry.championId) })}
+                                data-testid="pool-note"
+                                onBlur={(e) => {
+                                  if (e.target.value !== (entry.notes ?? '')) updatePoolNotes(selectedTeam.id, selectedPlayer.id, entry.id, e.target.value);
+                                }}
+                                className="w-full resize-y px-1.5 py-1 rounded bg-black/30 border border-white/10 text-lo-beige focus:outline-none focus:border-lo-gold/50"
+                              />
                             </td>
                             <td className="py-2 pl-2 text-right">
                               <button
@@ -1175,16 +1234,16 @@ export default function ChampionPoolsView({
               <table className="w-full text-left text-xs border-collapse tabular-nums">
                 <thead>
                   <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
-                    <th className="py-2 pr-3">{t("teamPrep.pools.colChampion")}</th>
-                    <th className="py-2 px-2">{t("teamPrep.pools.colMaxPriority")}</th>
-                    <th className="py-2 px-2">{t("teamPrep.pools.colRoles")}</th>
-                    <th className="py-2 px-2">{t("teamPrep.pools.colPlayers")}</th>
-                    <th className="py-2 px-2">{t("teamPrep.pools.colLocalHistory")}</th>
-                    <th className="py-2 px-2">{t("teamPrep.pools.colRiotRecent")}</th>
+                    <SortableTh sortKey="champion" state={teamColSort.state} onToggle={teamColSort.toggle} className="py-2 pr-3">{t("teamPrep.pools.colChampion")}</SortableTh>
+                    <SortableTh sortKey="priority" state={teamColSort.state} onToggle={teamColSort.toggle} className="py-2 px-2">{t("teamPrep.pools.colMaxPriority")}</SortableTh>
+                    <SortableTh sortKey="roles" state={teamColSort.state} onToggle={teamColSort.toggle} className="py-2 px-2">{t("teamPrep.pools.colRoles")}</SortableTh>
+                    <SortableTh sortKey="players" state={teamColSort.state} onToggle={teamColSort.toggle} className="py-2 px-2">{t("teamPrep.pools.colPlayers")}</SortableTh>
+                    <SortableTh sortKey="local" state={teamColSort.state} onToggle={teamColSort.toggle} className="py-2 px-2">{t("teamPrep.pools.colLocalHistory")}</SortableTh>
+                    <SortableTh sortKey="riot" state={teamColSort.state} onToggle={teamColSort.toggle} className="py-2 px-2">{t("teamPrep.pools.colRiotRecent")}</SortableTh>
                   </tr>
                 </thead>
                 <tbody>
-                  {teamPoolRows.map((row) => (
+                  {teamColSort.sorted.map((row) => (
                     <tr key={row.championId} className="border-b border-white/5">
                       <td className="py-2 pr-3 font-medium text-lo-beige flex items-center gap-2">
                         <img
@@ -1245,14 +1304,34 @@ export default function ChampionPoolsView({
             ))}
           </div>
 
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-lo-silver" data-testid="role-sort-bar">
+            {([['player', t('teamPrep.pools.sortPlayer')], ['inRole', t('teamPrep.pools.sortInRole')], ['total', t('teamPrep.pools.sortTotal')]] as const).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                data-testid={`th-sort-${k}`}
+                onClick={() => setRoleSort((st) => nextColumnSort(st, k))}
+                className={`px-2 py-1 rounded border cursor-pointer ${roleSort.key === k ? 'border-lo-gold/50 text-lo-gold' : 'border-white/10 hover:text-lo-beige'}`}
+              >
+                {label} {roleSort.key === k ? (roleSort.dir === 'asc' ? '▲' : '▼') : '↕'}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {selectedTeam.roster
-              .filter(
+            {sortByColumn<RosterPlayer>(
+              selectedTeam.roster.filter(
                 (p) =>
                   p.position === selectedRoleFilter ||
                   p.pool.some((e) => e.plausibleRoles.includes(selectedRoleFilter))
-              )
-              .map((player) => (
+              ),
+              roleSort,
+              {
+                player: (p) => p.displayName.trim() || null,
+                inRole: (p) => p.pool.filter((e) => e.primaryRole === selectedRoleFilter || e.plausibleRoles.includes(selectedRoleFilter)).length,
+                total: (p) => p.pool.length,
+              }
+            ).map((player) => (
                 <div
                   key={player.id}
                   className="p-3 rounded border border-white/10 bg-black/25 space-y-2 text-xs"
@@ -1294,8 +1373,29 @@ export default function ChampionPoolsView({
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-lo-silver" data-testid="scout-sort-bar">
+            {([['role', t('teamPrep.pools.sortRole')], ['own', t('teamPrep.pools.sortOwn')], ['rival', t('teamPrep.pools.sortRival')], ['contested', t('teamPrep.pools.sortContested')], ['ownPool', t('teamPrep.pools.sortOwnPool')], ['rivalPool', t('teamPrep.pools.sortRivalPool')]] as const).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                data-testid={`th-sort-scout-${k}`}
+                onClick={() => setScoutSort((st) => nextColumnSort(st, k))}
+                className={`px-2 py-1 rounded border cursor-pointer ${scoutSort.key === k ? 'border-lo-gold/50 text-lo-gold' : 'border-white/10 hover:text-lo-beige'}`}
+              >
+                {label} {scoutSort.key === k ? (scoutSort.dir === 'asc' ? '▲' : '▼') : '↕'}
+              </button>
+            ))}
+          </div>
+
           <div className="space-y-3">
-            {scoutingRows.map((row) => {
+            {sortByColumn<(typeof scoutingRows)[number]>(scoutingRows, scoutSort, {
+              role: (r) => ROLES_ORDER.indexOf(r.role),
+              own: (r) => r.ownPlayerName || null,
+              rival: (r) => r.rivalPlayerName || null,
+              contested: (r) => r.contestedChampions.length,
+              ownPool: (r) => r.ownPool.length,
+              rivalPool: (r) => r.rivalPool.length,
+            }).map((row) => {
               const ownPlayer = ownTeam?.roster.find((p) => p.position === row.role && (p.displayName.trim() || 'Sin nombre') === (row.ownPlayerName || 'Sin nombre'));
               return (
                 <section key={row.role} className="rounded-xl border border-white/10 bg-black/20 overflow-hidden">

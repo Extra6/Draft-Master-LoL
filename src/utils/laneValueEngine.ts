@@ -904,7 +904,7 @@ function evaluateDuoLaneValueAt(
         interactionId: 'ALLY_ENGAGE_DISENGAGED',
         sourceKit: oppSupp.championId,
         targetKit: allySupp.championId,
-        causalEvent: `${oppSupp.championId}'s defensive peel tools reliably disrupt ${allySupp.championId}'s engage attempts.`,
+        causalEvent: `Las herramientas defensivas de ${oppSupp.championId} frustran los intentos de iniciación de ${allySupp.championId}.`,
         counterplay: `${allySupp.championId} must look for engage angles when ${oppSupp.championId}'s peel abilities are on cooldown.`,
         netShift: -2.5,
         keyFactor: 'Disengage Negation of All-In',
@@ -955,7 +955,7 @@ function evaluateDuoLaneValueAt(
         counterplay: `${oppSupp.championId} must bait out ${allySupp.championId}'s spell shield before committing key initiations.`,
         netShift: 5.0,
         keyFactor: 'Spell Shield Defense Against Engage',
-        advantage: `${allySupp.championId}'s spell shield reliably negates ${oppSupp.championId}'s engage.`
+        advantage: `El escudo de hechizos de ${allySupp.championId} niega la iniciación de ${oppSupp.championId}.`
       });
     } else if (isHook && allyHasProjectileBlock) {
       ledger.recordInteraction({
@@ -987,11 +987,11 @@ function evaluateDuoLaneValueAt(
         interactionId: 'OPP_ENGAGE_DISENGAGED',
         sourceKit: allySupp.championId,
         targetKit: oppSupp.championId,
-        causalEvent: `${allySupp.championId}'s defensive tools reliably nullify ${oppSupp.championId}'s engage attempts.`,
+        causalEvent: `Las herramientas defensivas de ${allySupp.championId} anulan los intentos de iniciación de ${oppSupp.championId}.`,
         counterplay: `${oppSupp.championId} must wait for defensive cooldowns to expire.`,
         netShift: 2.5,
         keyFactor: 'Effective Disengage Against Enemy Hooks/Dives',
-        advantage: `${allySupp.championId}'s defensive tools reliably interrupt enemy engage.`
+        advantage: `Las herramientas defensivas de ${allySupp.championId} interrumpen la iniciación enemiga.`
       });
     } else if (isAllyAdcCounterHazard && !isHook) {
       ledger.recordInteraction({
@@ -1300,7 +1300,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `Enemy channeled ultimates must be held until allied crowd control cooldowns are exhausted.`,
       netShift: ultShift,
       keyFactor: 'Channeled Ultimate Interruption',
-      advantage: `Allied crowd control reliably interrupts enemy channeled ultimates.`
+      advantage: `El control aliado interrumpe las definitivas canalizadas enemigas.`
     });
   }
   if (allyHasChanneledUlt && oppHasHardCC && !ledger.getEntries().some(e => e.interactionId === 'OPP_INTERRUPT_ALLY_CHANNELED_ULT')) {
@@ -1315,7 +1315,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `Allied channeled abilities must be delayed until enemy crowd control is on cooldown.`,
       netShift: -ultShift,
       keyFactor: 'Opposing Channeled Ultimate Interruption',
-      disadvantage: `Enemy crowd control reliably interrupts allied channeled ultimates.`
+      disadvantage: `El control enemigo interrumpe las definitivas canalizadas aliadas.`
     });
   }
 

@@ -202,7 +202,9 @@ export function DraftCard({
   const showPreview = isActive && previewChamp && !isFilled;
 
   const isOurTeam = side.toUpperCase() === playerSide;
-  const canSeeRole = competitiveEnemyHidden && slot.isAssigned === false
+  // Durante el draft el rival solo muestra "Pick N": el rol (asignado, deducido o flex) se revela únicamente al terminar.
+  const enemyBlind = !isBuilderMode && !isOurTeam && !isDraftComplete;
+  const canSeeRole = enemyBlind ? false : competitiveEnemyHidden && slot.isAssigned === false
     ? false
     : Boolean(
         isBuilderMode ||
@@ -212,6 +214,7 @@ export function DraftCard({
       );
 
   const displayRoleLabel = () => {
+    if (enemyBlind) return t('labs.draft.pick', { n: index + 1 });
     if (competitiveEnemyHidden) {
       if (!isFilled) return t('labs.draft.pick', { n: index + 1 });
       if (slot.isAssigned === false) {
@@ -335,6 +338,9 @@ export function DraftCard({
         </div>
         <div className="flex-1 min-w-0">
           <div
+            data-testid="draft-card-label"
+            data-side={side}
+            data-own-team={isOurTeam ? '1' : '0'}
             className={`text-[7px] lg:text-[9px] font-bold uppercase tracking-[0.15em] ${
               side === "blue"
                 ? "text-lo-blue"

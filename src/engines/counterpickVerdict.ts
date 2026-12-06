@@ -23,7 +23,9 @@ const GENERIC = [
   /range (superiority|tier)/i, /spacing (advantage|control)/i, /holds .* range/i, /waveclear advantage/i,
   /gradually wears/i, /chips? away/i, /whittle/i, /baseline profile/i, /espaciado gen[eé]rico/i, /largely balanced/i,
   /ability-based spacing/i, /absolute spacing/i,
-  /poke (reliably )?chunks/i, /lacks innate sustain/i, /innate (lane )?sustain/i, /poke lands uncontested/i, /commands an attack range advantage/i,
+  /superioridad de rango/i, /prioridad de rango/i, /ventaja de (nivel de )?rango/i, /ventaja de alcance/i, /ventaja de espaciado/i,
+  /desgasta/i, /desgastar/i, /sustain innato/i, /ventaja de limpieza de oleadas/i, /poke impacta sin oposici[oó]n/i, /quita bastante vida/i, /control absoluto del espaciado/i,
+  /stat-check/i, /poder bruto temprano/i, /espaciado gen[eé]rico/i, /poke (reliably )?chunks/i, /lacks innate sustain/i, /innate (lane )?sustain/i, /poke lands uncontested/i, /commands an attack range advantage/i,
 ];
 
 export function isGenericAdvantage(s: string): boolean {

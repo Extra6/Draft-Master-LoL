@@ -18,6 +18,11 @@ import {
 } from '../../teamPrep/statsAggregator';
 import { TeamPrepWorkspaceState } from '../../teamPrep/types';
 import { useTranslation } from '../../i18n';
+import { useColumnSort } from '../../hooks/useColumnSort';
+import { SortableTh } from '../common/SortableTh';
+import type { SortValue } from '../../utils/columnSort';
+
+const TIER_RANK: Record<string, number> = { SIGNATURE: 1, COMFORT: 2, FLEX: 3, SITUATIONAL: 4, LEARNING: 5 };
 
 interface StatsViewProps {
   workspace: TeamPrepWorkspaceState;
@@ -48,6 +53,39 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
 
   const champNameOf = (id: string) =>
     champions.find((c) => c.id.toLowerCase() === id.toLowerCase())?.name || id;
+
+  type PoolRow = (typeof poolStats)[number];
+  type ScoutRow = (typeof scoutingRows)[number];
+  type ChampRow = (typeof matchSummary.byChampion)[number];
+  const poolGetters = useMemo<Record<string, (r: PoolRow) => SortValue>>(() => ({
+    champion: (r) => champNameOf(r.championId),
+    tier: (r) => TIER_RANK[r.highestTier] ?? 99,
+    roles: (r) => r.roles.join('/'),
+    flex: (r) => (r.isFlexInTeam ? 1 : 0),
+    local: (r) => r.loggedGames,
+    localWr: (r) => r.winRatePct,
+    riot: (r) => r.riotGamesTotal,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [champions]);
+  const scoutGetters = useMemo<Record<string, (r: ScoutRow) => SortValue>>(() => ({
+    role: (r) => ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'].indexOf(r.role),
+    own: (r) => r.ownPlayerName || '',
+    ownPool: (r) => r.ownPool.length,
+    rival: (r) => r.rivalPlayerName || '',
+    rivalPool: (r) => r.rivalPool.length,
+    overlap: (r) => r.contestedChampions.length,
+  }), []);
+  const champGetters = useMemo<Record<string, (r: ChampRow) => SortValue>>(() => ({
+    champion: (r) => champNameOf(r.championId),
+    picks: (r) => r.picks,
+    bans: (r) => r.bans,
+    wl: (r) => r.wins - r.losses,
+    wr: (r) => r.winRatePct,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [champions]);
+  const poolSort = useColumnSort(poolStats, poolGetters);
+  const scoutSort = useColumnSort(scoutingRows, scoutGetters);
+  const champSort = useColumnSort(matchSummary.byChampion, champGetters);
 
   return (
     <div className="space-y-5">
@@ -94,17 +132,17 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
               <table className="w-full text-left text-xs border-collapse tabular-nums">
                 <thead>
                   <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
-                    <th className="py-2 pr-3">{tr('teamPrep.stats.colChampion')}</th>
-                    <th className="py-2 px-2">{tr('teamPrep.stats.colTier')}</th>
-                    <th className="py-2 px-2">{tr('teamPrep.stats.colRoles')}</th>
-                    <th className="py-2 px-2">{tr('teamPrep.stats.colFlex')}</th>
-                    <th className="py-2 px-2">{tr('teamPrep.stats.colLocal')}</th>
-                    <th className="py-2 px-2">{tr('teamPrep.stats.colLocalWr')}</th>
-                    <th className="py-2 pl-2">{tr('teamPrep.stats.colRiotApi')}</th>
+                    <SortableTh sortKey="champion" state={poolSort.state} onToggle={poolSort.toggle} className="py-2 pr-3">{tr('teamPrep.stats.colChampion')}</SortableTh>
+                    <SortableTh sortKey="tier" state={poolSort.state} onToggle={poolSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colTier')}</SortableTh>
+                    <SortableTh sortKey="roles" state={poolSort.state} onToggle={poolSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colRoles')}</SortableTh>
+                    <SortableTh sortKey="flex" state={poolSort.state} onToggle={poolSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colFlex')}</SortableTh>
+                    <SortableTh sortKey="local" state={poolSort.state} onToggle={poolSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colLocal')}</SortableTh>
+                    <SortableTh sortKey="localWr" state={poolSort.state} onToggle={poolSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colLocalWr')}</SortableTh>
+                    <SortableTh sortKey="riot" state={poolSort.state} onToggle={poolSort.toggle} className="py-2 pl-2">{tr('teamPrep.stats.colRiotApi')}</SortableTh>
                   </tr>
                 </thead>
                 <tbody>
-                  {poolStats.map((row) => (
+                  {poolSort.sorted.map((row) => (
                     <tr key={row.championId} className="border-b border-white/5">
                       <td className="py-2 pr-3 font-medium text-lo-beige flex items-center gap-2">
                         <img
@@ -149,16 +187,16 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
             <table className="w-full text-left text-xs border-collapse tabular-nums">
               <thead>
                 <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
-                  <th className="py-2 pr-3">{tr('teamPrep.stats.colRole')}</th>
-                  <th className="py-2 px-2">{tr('teamPrep.stats.colOwn')}</th>
-                  <th className="py-2 px-2">{tr('teamPrep.stats.colOwnPool')}</th>
-                  <th className="py-2 px-2">{tr('teamPrep.stats.colRival')}</th>
-                  <th className="py-2 px-2">{tr('teamPrep.stats.colRivalScouting')}</th>
-                  <th className="py-2 pl-2">{tr('teamPrep.stats.colOverlap')}</th>
+                  <SortableTh sortKey="role" state={scoutSort.state} onToggle={scoutSort.toggle} className="py-2 pr-3">{tr('teamPrep.stats.colRole')}</SortableTh>
+                  <SortableTh sortKey="own" state={scoutSort.state} onToggle={scoutSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colOwn')}</SortableTh>
+                  <SortableTh sortKey="ownPool" state={scoutSort.state} onToggle={scoutSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colOwnPool')}</SortableTh>
+                  <SortableTh sortKey="rival" state={scoutSort.state} onToggle={scoutSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colRival')}</SortableTh>
+                  <SortableTh sortKey="rivalPool" state={scoutSort.state} onToggle={scoutSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colRivalScouting')}</SortableTh>
+                  <SortableTh sortKey="overlap" state={scoutSort.state} onToggle={scoutSort.toggle} className="py-2 pl-2">{tr('teamPrep.stats.colOverlap')}</SortableTh>
                 </tr>
               </thead>
               <tbody>
-                {scoutingRows.map((row) => (
+                {scoutSort.sorted.map((row) => (
                   <tr key={row.role} className="border-b border-white/5">
                     <td className="py-2.5 pr-3 font-mono font-bold text-lo-gold">{row.role}</td>
                     <td className="py-2.5 px-2 text-lo-blue">{row.ownPlayerName || '—'}</td>
@@ -236,15 +274,15 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
                 <table className="w-full text-left text-xs border-collapse tabular-nums">
                   <thead>
                     <tr className="border-b border-white/10 text-[11px] font-mono text-lo-silver">
-                      <th className="py-2 pr-3">{tr('teamPrep.stats.colChampion')}</th>
-                      <th className="py-2 px-2">{tr('teamPrep.stats.colPicks')}</th>
-                      <th className="py-2 px-2">{tr('teamPrep.stats.colBans')}</th>
-                      <th className="py-2 px-2">{tr('teamPrep.stats.colWL')}</th>
-                      <th className="py-2 pl-2">{tr('teamPrep.stats.colWinRate')}</th>
+                      <SortableTh sortKey="champion" state={champSort.state} onToggle={champSort.toggle} className="py-2 pr-3">{tr('teamPrep.stats.colChampion')}</SortableTh>
+                      <SortableTh sortKey="picks" state={champSort.state} onToggle={champSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colPicks')}</SortableTh>
+                      <SortableTh sortKey="bans" state={champSort.state} onToggle={champSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colBans')}</SortableTh>
+                      <SortableTh sortKey="wl" state={champSort.state} onToggle={champSort.toggle} className="py-2 px-2">{tr('teamPrep.stats.colWL')}</SortableTh>
+                      <SortableTh sortKey="wr" state={champSort.state} onToggle={champSort.toggle} className="py-2 pl-2">{tr('teamPrep.stats.colWinRate')}</SortableTh>
                     </tr>
                   </thead>
                   <tbody>
-                    {matchSummary.byChampion.map((row) => (
+                    {champSort.sorted.map((row) => (
                       <tr key={row.championId} className="border-b border-white/5">
                         <td className="py-2 pr-3 font-medium text-lo-beige">
                           {champNameOf(row.championId)}

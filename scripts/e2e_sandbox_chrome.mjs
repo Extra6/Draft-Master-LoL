@@ -594,6 +594,23 @@ try {
   step('24. Grilla del draft: ordenar por winrate y alfabético inverso', wr.length > 0 && wr !== rev && rev !== before, JSON.stringify({ before, wr, rev }));
 } catch (e) { step('24. Orden de grilla', false, e.message); }
 
+// Escenario 25: durante el draft el rival solo muestra "Pick N" (nunca rol asignado, deducido ni flex)
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
+  await click(`document.querySelector('#secondary-menu-trigger')`);
+  await waitFor(`!!document.querySelector('[data-testid="nav-competitive"]')`, 3000);
+  await click(`document.querySelector('[data-testid="nav-competitive"]')`);
+  await waitFor(`!!document.querySelector('[data-champion-id]')`, 8000);
+  for (let i = 0; i < 14; i++) {
+    await click(`[...document.querySelectorAll('[data-champion-id]')].find((n) => !n.className.includes('cursor-not-allowed'))`);
+    await sleep(250);
+  }
+  const labels = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('[data-testid="draft-card-label"][data-own-team="0"]')].map((n) => n.textContent.trim()))`));
+  const done = await ev(`document.body.innerText.includes('Draft completo') || document.body.innerText.includes('Draft complete')`);
+  step('25. Rival oculto durante el draft: solo "Pick N"', done || (labels.length > 0 && labels.every((l) => /^Pick \d+$/.test(l))), JSON.stringify(labels));
+} catch (e) { step('25. Rival oculto durante el draft', false, e.message); }
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }

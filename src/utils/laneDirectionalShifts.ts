@@ -141,7 +141,7 @@ export function getDirectionalRangeShift(
   }
   if (bCap?.utility.requiresAttachedHost) {
     shift += rangeTierToLevel(aProf.effectiveRange) * 3.0 + 8.0;
-    adv = `${aProf.championId} holds absolute spacing and positioning control against ${bProf.championId}'s lack of an attached host.`;
+    adv = `${aProf.championId} tiene control absoluto del espaciado y el posicionamiento porque ${bProf.championId} carece de un aliado al que acoplarse.`;
     return { shift, advantage: adv };
   }
 
@@ -154,7 +154,7 @@ export function getDirectionalRangeShift(
     if (bIsUntargetableOrBlinker && aCap?.utility.lowMobilitySquishy) {
       // Untargetable / blinking burst assassins bypass ranged spacing
       shift -= 2.5;
-      disadv = `${bProf.championId}'s gap-close and untargetability bypasses ${aProf.championId}'s spacing, threatening lethal burst.`;
+      disadv = `El gap-close y la intargetabilidad de ${bProf.championId} superan el espaciado de ${aProf.championId} y amenazan con un burst letal.`;
     } else if (bHasGapClose && aHasPeel) {
       // Ranged with peel shuts down melee gap-close (e.g. Quinn vs Renekton)
       shift += rangeDelta * 3.0 + 4.5;
@@ -167,40 +167,40 @@ export function getDirectionalRangeShift(
       const bKillThreat = ratingToLevel(bProf.allIn) >= 3 && ratingToLevel(bProf.earlyPower) >= 2 && ratingToLevel(bProf.earlyPower) >= ratingToLevel(aProf.earlyPower);
       if (bKillThreat) {
         shift -= 5.5;
-        disadv = `${bProf.championId}'s engage reach envelopes ${aProf.championId}'s attack range, turning spacing into lethal all-in angles.`;
+        disadv = `El alcance de iniciación de ${bProf.championId} cubre el rango de ataque de ${aProf.championId} y convierte el espaciado en ángulos de all-in letales.`;
       } else {
         shift += rangeDelta * 1.5 + 1.0;
-        adv = `${aProf.championId} maintains range superiority and punishes ${bProf.championId}'s weak early engage reach.`;
+        adv = `${aProf.championId} mantiene superioridad de rango y castiga el alcance de iniciación temprano débil de ${bProf.championId}.`;
       }
     } else {
       // Melee lacks gap-close: uncontested kiting
       const bHasRangedTools = bProf.effectiveRange !== 'MELEE' || ratingToLevel(bProf.poke) >= 3 || Boolean(bCap?.mobility.hasBlinks);
       if (bHasRangedTools) {
         shift += 3.0;
-        adv = `${aProf.championId} holds attack range priority against ${bProf.championId}'s ability-based spacing.`;
+        adv = `${aProf.championId} tiene prioridad de rango de ataque frente al espaciado basado en habilidades de ${bProf.championId}.`;
       } else {
         shift += rangeDelta * 3.0 + 5.0;
-        adv = `${aProf.championId} holds a massive spacing advantage against an immobile melee opponent, enabling one-sided trades on every CS.`;
+        adv = `${aProf.championId} tiene una gran ventaja de espaciado contra un rival cuerpo a cuerpo inmóvil y gana los intercambios en cada súbdito.`;
       }
     }
   } else if (aRange > 0 && bRange > 0 && aRange !== bRange) {
     // Ranged vs Ranged tier disparity
     const rangeDelta = aRange - bRange;
     shift += rangeDelta * 2.0;
-    adv = `${aProf.championId} holds an effective ability/attack range tier advantage over ${bProf.championId}.`;
+    adv = `${aProf.championId} tiene ventaja de nivel de rango (habilidades y ataque) sobre ${bProf.championId}.`;
   } else if (aRange === bRange && aCap && bCap) {
     // Same tier: check attack range delta
     const attackDelta = aCap.attackRange - bCap.attackRange;
     if (!aCap.isMelee && !bCap.isMelee && Math.abs(attackDelta) >= 25) {
       const rShift = attackDelta >= 100 ? 3.0 : (attackDelta >= 50 ? 2.0 : 1.0);
       shift += attackDelta > 0 ? rShift : -rShift;
-      if (attackDelta > 0) adv = `${aProf.championId} commands an attack range advantage (${aCap.attackRange} vs ${bCap.attackRange}), enabling tethered auto-attack harass.`;
+      if (attackDelta > 0) adv = `${aProf.championId} tiene ventaja de rango de ataque (${aCap.attackRange} vs ${bCap.attackRange}) y puede hostigar con autoataques.`;
     } else if (aCap.isMelee && bCap.isMelee && Math.abs(attackDelta) >= 25) {
       const bHasGapClose = (bCap.mobility.hasDashes || bCap.mobility.hasBlinks) && (bCap.crowdControl.hasPointAndClickCC || bCap.crowdControl.hasKnockup || bCap.offensive.isAutoAttackReliant);
       if (!(attackDelta > 0 && bHasGapClose)) {
         const mShift = attackDelta >= 75 ? 2.0 : (attackDelta >= 50 ? 1.4 : 1.0);
         shift += attackDelta > 0 ? mShift : -mShift;
-        if (attackDelta > 0) adv = `${aProf.championId} holds a melee reach advantage (${aCap.attackRange} vs ${bCap.attackRange}), permitting first-strike spacing in close trades.`;
+        if (attackDelta > 0) adv = `${aProf.championId} tiene ventaja de alcance cuerpo a cuerpo (${aCap.attackRange} vs ${bCap.attackRange}) y pega primero en los intercambios cortos.`;
       }
     }
   }
@@ -228,7 +228,7 @@ export function getDirectionalPokeShift(
   }
   if (bCap?.utility.requiresAttachedHost) {
     shift += 6.0;
-    adv = `${aProf.championId}'s poke lands uncontested against ${bProf.championId}'s vulnerable isolated position.`;
+    adv = `El poke de ${aProf.championId} impacta sin oposición contra la posición aislada y vulnerable de ${bProf.championId}.`;
     return { shift, advantage: adv };
   }
 
@@ -243,19 +243,19 @@ export function getDirectionalPokeShift(
     if (bSustain <= 1) {
       if (bHasAllInCounter) {
         shift += 3.5;
-        adv = `${aProf.championId} can consistently whittle down ${bProf.championId}, but must maintain spacing against all-in threats.`;
+        adv = `${aProf.championId} puede desgastar a ${bProf.championId} de forma constante, pero debe mantener el espaciado ante amenazas de all-in.`;
       } else {
         shift += 6.0;
-        adv = `${aProf.championId}'s poke reliably chunks ${bProf.championId}, who lacks innate sustain to absorb continuous damage.`;
+        adv = `El poke de ${aProf.championId} quita bastante vida a ${bProf.championId}, que no tiene sustain innato para absorber daño continuo.`;
       }
     } else if (bSustain >= 3) {
       shift += bHasAllInCounter ? -1.5 : 2.0;
       if (!bHasAllInCounter) {
-        adv = `${aProf.championId} consistently chips away at ${bProf.championId}'s high sustain, maintaining lane priority.`;
+        adv = `${aProf.championId} desgasta de forma constante el alto sustain de ${bProf.championId} y mantiene la prioridad de línea.`;
       }
     } else {
       shift += bHasAllInCounter ? 1.5 : 3.0;
-      adv = `${aProf.championId}'s poke gradually wears down ${bProf.championId}'s health bar.`;
+      adv = `El poke de ${aProf.championId} va desgastando poco a poco la vida de ${bProf.championId}.`;
     }
   }
 
@@ -266,7 +266,7 @@ export function getDirectionalPokeShift(
 
   if (sustainDiff >= 2 && !bHasBurst) {
     shift += 3.0;
-    adv = adv || `${aProf.championId}'s superior innate lane sustain allows them to naturally recover health between trade windows, winning the war of attrition against ${bProf.championId}.`;
+    adv = adv || `El sustain innato superior de ${aProf.championId} le permite recuperar vida entre intercambios y ganar el desgaste contra ${bProf.championId}.`;
   }
 
   return { shift, advantage: adv, disadvantage: disadv };
@@ -290,27 +290,27 @@ export function getDirectionalAllInShift(
   const bReliesOnProjectiles = bCap?.offensive.hasMajorProjectileUlt || (bProf.effectiveRange !== 'MELEE' && !bCap?.offensive.isAutoAttackReliant);
   if (aCap?.defensive.hasProjectileWall && bReliesOnProjectiles) {
     shift += 4.5;
-    advs.push(`${aProf.championId}'s projectile denial wall completely blocks ${bProf.championId}'s primary abilities and ranged damage.`);
+    advs.push(`El muro de proyectiles de ${aProf.championId} bloquea las habilidades principales y el daño a distancia de ${bProf.championId}.`);
   }
 
   // 2. Spell Shield vs Decisive Single Spell
   const bHasDecisiveSpell = Boolean(bCap?.crowdControl.hasHook || bCap?.crowdControl.hasKnockup || bCap?.crowdControl.hasSuppression);
   if (aCap?.defensive.hasSpellShield && bHasDecisiveSpell) {
     shift += 3.5;
-    advs.push(`${aProf.championId}'s spell shield reliably absorbs ${bProf.championId}'s primary initiation or crowd control.`);
+    advs.push(`El escudo de hechizos de ${aProf.championId} absorbe la iniciación o el control principal de ${bProf.championId}.`);
   }
 
   // 3. Basic Attack Immunity vs Autoattack-Reliant Champions
   if (aCap?.defensive.hasBasicAttackImmunity && bCap?.offensive.isAutoAttackReliant) {
     shift += 7.0;
-    advs.push(`${aProf.championId}'s basic attack immunity completely shuts down ${bProf.championId}'s auto-attack damage engine and on-hit trades.`);
+    advs.push(`La inmunidad a ataques básicos de ${aProf.championId} anula el daño por autoataques y los intercambios on-hit de ${bProf.championId}.`);
   }
 
   // 4. Disengage Peel vs Melee Dash Initiation (e.g. Quinn E vs Renekton E)
   if (aCap && bCap) {
     if (!aCap.isMelee && bCap.isMelee && aCap.crowdControl.hasDisengagePeel && (bCap.mobility.hasDashes || bCap.mobility.hasLinearCharge) && !bCap.defensive.hasInvulnerability) {
       shift += 4.5;
-      advs.push(`${aProf.championId}'s targeted disengage peel reliably cancels ${bProf.championId}'s melee dash initiation, denying all-in trades.`);
+      advs.push(`El desenganche dirigido de ${aProf.championId} cancela la entrada con salto cuerpo a cuerpo de ${bProf.championId} y le niega el all-in.`);
     }
   }
 
@@ -318,13 +318,13 @@ export function getDirectionalAllInShift(
   const aCanReachBWithPointAndClick = !(aCap?.isMelee && bCap && !bCap.isMelee && bCap.crowdControl.hasDisengagePeel);
   if (aCap?.crowdControl.hasPointAndClickCC && bCap?.mobility.dashIntensity === 'HIGH' && aCanReachBWithPointAndClick) {
     shift += 3.0;
-    advs.push(`${aProf.championId}'s point-and-click crowd control reliably locks down ${bProf.championId}'s evasive mobility.`);
+    advs.push(`El control dirigido (point-and-click) de ${aProf.championId} fija la movilidad evasiva de ${bProf.championId}.`);
   }
 
   // 6. Suppression (Warwick R, Malzahar R)
   if (aCap?.crowdControl.hasSuppression && !bCap?.defensive.hasCCImmunity) {
     shift += 3.0;
-    advs.push(`${aProf.championId}'s suppression crowd control immobilizes ${bProf.championId}, bypassing standard cleanse.`);
+    advs.push(`La supresión de ${aProf.championId} inmoviliza a ${bProf.championId} y esquiva la purga estándar.`);
   }
 
   // 7. Temporary Damage Immunity / Parry Frames (Fizz E, Vladimir W, Fiora W, Kayle R)
@@ -332,20 +332,20 @@ export function getDirectionalAllInShift(
     const isMageMatchup = bCap?.utility.lowMobilitySquishy && bProf.cooldownDependence === 'HIGH';
     const invulnShift = isMageMatchup ? 4.5 : 2.5;
     shift += invulnShift;
-    advs.push(`${aProf.championId} commands temporary damage immunity / parry frames to absorb burst and dodge decisive abilities.`);
+    advs.push(`${aProf.championId} tiene ventanas de inmunidad o parry que absorben el burst y esquivan habilidades decisivas.`);
   }
 
   // 8. Recurring Passive Shield (Camille, Malphite, Yasuo, Sett)
   if (aCap?.defensive.hasPassiveShield && !bCap?.offensive.hasShieldBreak) {
     shift += 2.0;
-    advs.push(`${aProf.championId}'s recurring passive shield absorbs trade damage and grants free effective health in short trades.`);
+    advs.push(`El escudo pasivo recurrente de ${aProf.championId} absorbe daño y le da vida efectiva gratis en intercambios cortos.`);
   }
 
   // 9. Grounding CC vs Mobility
   const bIsMobile = Boolean(bCap?.mobility.hasDashes || bCap?.mobility.hasBlinks);
   if (aCap?.crowdControl.hasGrounding && bIsMobile) {
     shift += 3.5;
-    advs.push(`${aProf.championId}'s grounding zone disables ${bProf.championId}'s dash and blink mobility.`);
+    advs.push(`La zona de anclaje de ${aProf.championId} desactiva los saltos y destellos de ${bProf.championId}.`);
   }
 
   // 10. Hook Mechanics
@@ -353,10 +353,10 @@ export function getDirectionalAllInShift(
   if (aCap?.crowdControl.hasHook) {
     if (isSoloLane && bIsMeleeCombatant) {
       shift -= 2.5;
-      disadvs.push(`${aProf.championId}'s hook pulls ${bProf.championId} directly into lethal melee trade range, severely disadvantaging ${aProf.championId} in 1v1 combat.`);
+      disadvs.push(`El gancho de ${aProf.championId} arrastra a ${bProf.championId} a rango cuerpo a cuerpo letal, lo que perjudica a ${aProf.championId} en el 1v1.`);
     } else {
       shift += 2.0;
-      advs.push(`${aProf.championId} possesses hook displacement to force aggressive trades.`);
+      advs.push(`${aProf.championId} tiene un gancho para forzar intercambios agresivos.`);
     }
   }
 
@@ -367,14 +367,14 @@ export function getDirectionalAllInShift(
     const isPureDefensiveChannel = Boolean(bCap?.offensive.isDefensiveChannelUlt);
     const ultShift = isPureDefensiveChannel ? 0.8 : 1.8;
     shift += ultShift;
-    advs.push(`${aProf.championId} holds reliable crowd control to interrupt ${bProf.championId}'s post-6 channeled ultimate.`);
+    advs.push(`${aProf.championId} tiene control fiable para interrumpir la definitiva canalizada de ${bProf.championId} desde nivel 6.`);
   }
 
   // 12. Percentage Max HP / True Damage vs high HP or tank sustain
   const aHpShred = Boolean((aCap?.offensive.hasPercentMaxHp || aCap?.offensive.hasTrueDamage) && (bProf.laneSustain === 'HIGH' || bProf.laneSustain === 'VERY_HIGH' || bCap?.utility.inflatedResistancesTank));
   if (aHpShred) {
     shift += 2.5;
-    advs.push(`${aProf.championId}'s percentage maximum health or true damage cuts through ${bProf.championId}'s defensive durability.`);
+    advs.push(`El daño porcentual a vida máxima o daño verdadero de ${aProf.championId} atraviesa la durabilidad de ${bProf.championId}.`);
   }
 
   // 13. Solo Combatant vs Non-Autonomous Support Dueling Power
@@ -383,7 +383,7 @@ export function getDirectionalAllInShift(
   const powerDelta = aEffectivePower - bEffectivePower;
   if (powerDelta > 0) {
     shift += powerDelta * 1.8;
-    advs.push(`${aProf.championId} possesses stronger early stat-check dueling power in direct trades.`);
+    advs.push(`${aProf.championId} tiene más poder bruto temprano en duelos directos (stat-check).`);
   }
 
   return { shift, advantage: advs.join(' '), disadvantage: disadvs.join(' ') };
@@ -409,20 +409,20 @@ export function getDirectionalWaveShift(
     const bHasHarass = (ratingToLevel(bProf.poke) >= 2 || ratingToLevel(bProf.earlyPower) >= 2) && bRange >= 2;
     if (aRange === 0 && bRange > 0 && bHasHarass) {
       shift += 2.0;
-      adv = `${aProf.championId} has waveclear tools, but must respect ${bProf.championId}'s ranged harass when stepping up to hit minion waves.`;
+      adv = `${aProf.championId} tiene limpieza de oleadas, pero debe respetar el hostigamiento a distancia de ${bProf.championId} al acercarse a los súbditos.`;
     } else {
       shift += 5.5;
-      adv = `${aProf.championId} maintains dominant waveclear and push priority, dictating lane tempo and river rotations.`;
+      adv = `${aProf.championId} domina la limpieza de oleadas y la prioridad de empuje, marcando el ritmo de la línea y las rotaciones al río.`;
     }
   } else if (waveDelta === 1) {
     shift += 2.0;
-    adv = `${aProf.championId} holds a slight waveclear advantage, granting faster level spikes and minion push tempo.`;
+    adv = `${aProf.championId} tiene una leve ventaja de limpieza de oleadas, con picos de nivel y empuje más rápidos.`;
   }
 
   const priorityDelta = ratingToLevel(aProf.lanePriority) - ratingToLevel(bProf.lanePriority);
   if (priorityDelta >= 2) {
     shift += 1.8;
-    adv = (adv ? adv + ' ' : '') + `${aProf.championId} establishes superior lane priority for early river and jungle skirmishes.`;
+    adv = (adv ? adv + ' ' : '') + `${aProf.championId} logra mejor prioridad de línea para las escaramuzas tempranas en el río y la jungla.`;
   }
 
   return { shift, advantage: adv, disadvantage: disadv };
@@ -447,10 +447,10 @@ export function getDirectionalViabilityShift(
   // Attached host dependency (Yuumi)
   if (aCap?.utility.requiresAttachedHost && !bCap?.utility.requiresAttachedHost) {
     shift -= 14.0;
-    disadv = `${aProf.championId}'s kit fundamentally requires an attached host, leaving them completely dysfunctional in isolated solo lane combat.`;
+    disadv = `El kit de ${aProf.championId} depende de un aliado al que acoplarse, por lo que no funciona en una línea en solitario.`;
   } else if (!aCap?.utility.requiresAttachedHost && bCap?.utility.requiresAttachedHost) {
     shift += 14.0;
-    adv = `${aProf.championId} completely exploits ${bProf.championId}'s host-dependency, controlling every wave and trade in solo isolation.`;
+    adv = `${aProf.championId} aprovecha que ${bProf.championId} depende de un aliado y controla cada oleada e intercambio en solitario.`;
   }
 
   // Pure Support facing a Solo Combatant
@@ -458,29 +458,29 @@ export function getDirectionalViabilityShift(
     const bHasSustainOrFarming = ratingToLevel(bProf.laneSustain) >= 3 || ratingToLevel(bProf.laneNeutralization) >= 3 || bCap?.offensive.isAutoAttackReliant;
     if (bHasSustainOrFarming) {
       shift -= 10.5;
-      disadv = `${aProf.championId} lacks autonomous solo combat damage and waveclear to contest ${bProf.championId}. ${bProf.championId} secures completely uncontested minion farming, freely sustaining through trades and dictating lane freezes.`;
+      disadv = `${aProf.championId} no tiene daño ni limpieza de oleadas autónomos para disputar a ${bProf.championId}, que farmea sin oposición, se sostiene en los intercambios y puede congelar la línea.`;
     } else {
       shift -= 8.5;
-      disadv = `${aProf.championId} lacks autonomous solo combat agency and cannot contest minion waves against ${bProf.championId}'s combat profile.`;
+      disadv = `${aProf.championId} no puede pelear en solitario y no logra disputar las oleadas contra el perfil de combate de ${bProf.championId}.`;
     }
   } else if (!aIsSupport && bIsSupport) {
     const aHasSustainOrFarming = ratingToLevel(aProf.laneSustain) >= 3 || ratingToLevel(aProf.laneNeutralization) >= 3 || aCap?.offensive.isAutoAttackReliant;
     if (aHasSustainOrFarming) {
       shift += 10.5;
-      adv = `${aProf.championId} secures completely uncontested minion farming and wave control against ${bProf.championId}'s non-combatant profile, sustaining freely through trades.`;
+      adv = `${aProf.championId} farmea sin oposición y controla la oleada contra el perfil no combatiente de ${bProf.championId}, sosteniéndose en los intercambios.`;
     } else {
       shift += 8.5;
-      adv = `${aProf.championId} dominates wave control and trades against ${bProf.championId}'s lack of solo combat agency.`;
+      adv = `${aProf.championId} domina la oleada y los intercambios porque ${bProf.championId} no puede pelear en solitario.`;
     }
   }
 
   // Zero waveclear freeze penalty
   if (aProf.waveclear === 'NONE' && bProf.waveclear !== 'NONE') {
     shift -= 6.0;
-    disadv = (disadv ? disadv + ' ' : '') + `${bProf.championId} can permanently freeze minion waves against ${aProf.championId}'s lack of waveclear.`;
+    disadv = (disadv ? disadv + ' ' : '') + `${bProf.championId} puede congelar la oleada de forma permanente porque ${aProf.championId} no tiene limpieza de oleadas.`;
   } else if (bProf.waveclear === 'NONE' && aProf.waveclear !== 'NONE') {
     shift += 6.0;
-    adv = (adv ? adv + ' ' : '') + `${aProf.championId} can freeze waves at will, completely starving ${bProf.championId} of gold and minion experience.`;
+    adv = (adv ? adv + ' ' : '') + `${aProf.championId} puede congelar la oleada a voluntad y dejar a ${bProf.championId} sin oro ni experiencia de súbditos.`;
   }
 
   return { shift, advantage: adv, disadvantage: disadv };
