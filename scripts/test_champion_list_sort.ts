@@ -17,4 +17,15 @@ assert.ok((ladderRolePickRate('Jinx', 'ADC') ?? 0) > (ladderRolePickRate('Jinx',
 // Win rate encogido: nunca devuelve NaN y respeta que los sin muestra van al final
 const wr = sortChamps(L, 'META_WINRATE', true, 'ADC');
 assert.equal(wr.length, L.length);
+// Los tres nuevos puntos de entrada usan sortChamps y exponen sus controles de orden
+const fs = await import('node:fs');
+for (const [file, token] of [
+  ['src/components/teamPrep/DraftPrepView.tsx', 'dp-ban-sort'],
+  ['src/components/DecisionCenter.tsx', 'decision-compare-sort'],
+  ['src/components/CompositionBuilderLabModal.tsx', 'cb-champ-sort'],
+] as const) {
+  const src = fs.readFileSync(file, 'utf8');
+  assert.ok(src.includes('sortChamps('), `${file} debe usar sortChamps`);
+  assert.ok(src.includes(token), `${file} debe exponer ${token}`);
+}
 console.log('champion list sort OK');

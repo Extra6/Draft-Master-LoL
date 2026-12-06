@@ -264,6 +264,7 @@ export const enLabsMessages: Record<keyof typeof import('./es.labs').esLabsMessa
   'labs.cb.search': "Search by name, champion or tag…",
   'labs.cb.noMatches': "No composition matches the search.",
   'labs.cb.tagsPlaceholder': "Tags (comma-separated)",
+  'labs.cb.onlyRolePlayers': "Only role players (Master+)",
   'labs.cp.onlyRolePlayers': "Only champions played in {role} in Master+",
   'labs.cp.sortEnemy': "Sort",
   'labs.cp.reverse': "Reverse order",

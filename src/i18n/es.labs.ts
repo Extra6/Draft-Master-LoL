@@ -264,6 +264,7 @@ export const esLabsMessages = {
   'labs.cb.search': "Buscar por nombre, campeón o etiqueta…",
   'labs.cb.noMatches': "Ninguna composición coincide con la búsqueda.",
   'labs.cb.tagsPlaceholder': "Etiquetas (separadas por coma)",
+  'labs.cb.onlyRolePlayers': "Solo los que se juegan en el rol (Master+)",
   'labs.cp.onlyRolePlayers': "Solo los que se juegan de {role} en Master+",
   'labs.cp.sortEnemy': "Ordenar",
   'labs.cp.reverse': "Invertir el orden",

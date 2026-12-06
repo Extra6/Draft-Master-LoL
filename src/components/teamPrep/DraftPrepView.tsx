@@ -15,7 +15,9 @@ import { Champion, DraftState, Side } from '../../types';
 import { getChampIconUrl, handleChampIconError } from '../../services/lolService';
 import { getFearlessLockedChampions } from '../../teamPrep/sandboxBridge';
 import { createId, ROLES_ORDER } from '../../teamPrep/storage';
-import { useTranslation } from '../../i18n';
+import { sortPool } from '../../teamPrep/poolSort';
+import { sortChamps, CHAMP_SORT_KEYS, type ChampSortKey } from '../../utils/championListSort';
+import { useTranslation, type TranslationKey } from '../../i18n';
 import {
   SeriesDraftMode,
   SeriesGamePrep,
@@ -70,6 +72,8 @@ export default function DraftPrepView({
     workspace.activeRivalTeamId || workspace.teams.find((t) => t.sideType === 'RIVAL')?.id || ''
   );
   const [banSearch, setBanSearch] = useState('');
+  const [banSort, setBanSort] = useState<ChampSortKey>('ALPHA');
+  const [banSortDesc, setBanSortDesc] = useState(true);
   const [banTarget, setBanTarget] = useState<'BLUE' | 'RED' | 'TARGET'>('RED');
   const [copiedSeries, setCopiedSeries] = useState(false);
 
@@ -97,8 +101,9 @@ export default function DraftPrepView({
   const champMatches = useMemo(() => {
     const q = banSearch.trim().toLowerCase();
     if (q.length < 2) return [];
-    return champions.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 8);
-  }, [champions, banSearch]);
+    const matched = champions.filter((c) => c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q));
+    return sortChamps(matched, banSort, banSortDesc, null).slice(0, 8);
+  }, [champions, banSearch, banSort, banSortDesc]);
 
   const handleCreateSeries = (e: React.FormEvent) => {
     e.preventDefault();
@@ -216,8 +221,9 @@ export default function DraftPrepView({
                 className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
               >
                 <option value="">{tr('teamPrep.dp.ownTeamOption')}</option>
-                {workspace.teams
+                {[...workspace.teams]
                   .filter((t) => t.sideType === 'OWN')
+                  .sort((a, b) => a.name.localeCompare(b.name))
                   .map((t) => (
                     <option key={t.id} value={t.id}>
                       [{t.tag}] {t.name}
@@ -230,8 +236,9 @@ export default function DraftPrepView({
                 className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
               >
                 <option value="">{tr('teamPrep.dp.rivalTeamOption')}</option>
-                {workspace.teams
+                {[...workspace.teams]
                   .filter((t) => t.sideType === 'RIVAL')
+                  .sort((a, b) => a.name.localeCompare(b.name))
                   .map((t) => (
                     <option key={t.id} value={t.id}>
                       [{t.tag}] {t.name}
@@ -541,29 +548,53 @@ export default function DraftPrepView({
                         </button>
                       ))}
                     </div>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        placeholder={tr('teamPrep.dp.searchChampPlaceholder')}
-                        value={banSearch}
-                        onChange={(e) => setBanSearch(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
-                      />
-                      {champMatches.length > 0 && (
-                        <div className="absolute z-20 mt-1 w-full bg-lo-deep border border-white/20 rounded shadow-xl max-h-40 overflow-y-auto">
-                          {champMatches.map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              onClick={() => addChampToGameList(c.id)}
-                              className="w-full px-2.5 py-1.5 text-left text-xs hover:bg-white/10 flex items-center gap-2 cursor-pointer"
-                            >
-                              <img src={getChampIconUrl(c.id)} alt={c.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, c.id)} className="w-5 h-5 rounded" />
-                              {c.name}
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                    <div className="flex items-center gap-1.5">
+                      <div className="relative flex-1">
+                        <input
+                          type="text"
+                          placeholder={tr('teamPrep.dp.searchChampPlaceholder')}
+                          value={banSearch}
+                          onChange={(e) => setBanSearch(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
+                        />
+                        {champMatches.length > 0 && (
+                          <div className="absolute z-20 mt-1 w-full bg-lo-deep border border-white/20 rounded shadow-xl max-h-40 overflow-y-auto" data-testid="dp-ban-matches">
+                            {champMatches.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => addChampToGameList(c.id)}
+                                className="w-full px-2.5 py-1.5 text-left text-xs hover:bg-white/10 flex items-center gap-2 cursor-pointer"
+                              >
+                                <img src={getChampIconUrl(c.id)} alt={c.name} referrerPolicy="no-referrer" onError={(e) => handleChampIconError(e, c.id)} className="w-5 h-5 rounded" />
+                                {c.name}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <select
+                        data-testid="dp-ban-sort"
+                        value={banSort}
+                        onChange={(e) => { setBanSort(e.target.value as ChampSortKey); setBanSortDesc(true); }}
+                        aria-label={tr('board.sortBy')}
+                        title={tr('board.sortBy')}
+                        className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-[11px] text-lo-beige"
+                      >
+                        {CHAMP_SORT_KEYS.map((k) => (
+                          <option key={k} value={k}>{tr(`board.sort.${k}` as TranslationKey)}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        data-testid="dp-ban-sort-dir"
+                        onClick={() => setBanSortDesc((d) => !d)}
+                        aria-label={tr('board.reverseOrder')}
+                        title={tr('board.reverseOrder')}
+                        className="px-2 py-1.5 rounded border border-white/15 text-lo-silver hover:text-lo-beige cursor-pointer"
+                      >
+                        {banSortDesc ? '↓' : '↑'}
+                      </button>
                     </div>
 
                     <div className="space-y-2 pt-1 text-[11px]">
@@ -693,7 +724,7 @@ export default function DraftPrepView({
                           <span className="text-lo-blue">{ownP?.displayName || tr('teamPrep.dp.ownFallback')}: </span>
                           <span className="text-lo-silver">
                             {ownP?.pool.length
-                              ? ownP.pool.slice(0, 4).map((e) => champNameOf(e.championId)).join(', ')
+                              ? sortPool(ownP.pool, 'MOST_PLAYED', true, champNameOf).slice(0, 4).map((e) => champNameOf(e.championId)).join(', ')
                               : tr('teamPrep.dp.noPool')}
                           </span>
                         </div>
@@ -701,7 +732,7 @@ export default function DraftPrepView({
                           <span className="text-lo-red">{rivP?.displayName || tr('teamPrep.dp.rivalFallback')}: </span>
                           <span className="text-lo-silver">
                             {rivP?.pool.length
-                              ? rivP.pool.slice(0, 4).map((e) => champNameOf(e.championId)).join(', ')
+                              ? sortPool(rivP.pool, 'MOST_PLAYED', true, champNameOf).slice(0, 4).map((e) => champNameOf(e.championId)).join(', ')
                               : tr('teamPrep.dp.noScouting')}
                           </span>
                         </div>

@@ -6,7 +6,8 @@
 import { normalizeTags, allTags, filterSavedComps } from '../utils/savedCompsFilter';
 import React, { useMemo, useRef, useState } from 'react';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
-import { useTranslation } from '../i18n';
+import { useTranslation, type TranslationKey } from '../i18n';
+import { sortChamps, champsPlayedInRole, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
 import {
   X,
   Layers,
@@ -78,6 +79,9 @@ export default function CompositionBuilderLabModal({
   };
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [copiedComp, setCopiedComp] = useState<boolean>(false);
+  const [champSort, setChampSort] = useState<ChampSortKey>('META_POPULAR');
+  const [champSortDesc, setChampSortDesc] = useState(true);
+  const [onlyRolePlayers, setOnlyRolePlayers] = useState(false);
 
   const modalRef = useRef<HTMLDivElement | null>(null);
   useAccessibleDialog({
@@ -173,6 +177,22 @@ export default function CompositionBuilderLabModal({
         };
       });
   }, [compareIds, savedComps]);
+
+  const optionsByRole = useMemo(() => {
+    const map = {} as Record<Role, Champion[]>;
+    for (const r of ALL_ROLES) {
+      const pool = onlyRolePlayers ? champsPlayedInRole(allChampions, r, 0.3) : allChampions;
+      map[r] = sortChamps(pool, champSort, champSortDesc, r);
+    }
+    return map;
+  }, [allChampions, champSort, champSortDesc, onlyRolePlayers]);
+
+  const optionsFor = (r: Role, selectedId: string) => {
+    const base = optionsByRole[r];
+    if (!selectedId || base.some((c) => c.id === selectedId)) return base;
+    const picked = allChampions.find((c) => c.id === selectedId);
+    return picked ? [picked, ...base] : base;
+  };
 
   if (!isOpen) return null;
 
@@ -359,6 +379,44 @@ export default function CompositionBuilderLabModal({
           </div>
 
           {/* Team Pickers */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]" data-testid="cb-selector-controls">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-mono uppercase tracking-widest text-lo-silver">
+                {t('board.sortBy')}
+              </span>
+              <select
+                data-testid="cb-champ-sort"
+                value={champSort}
+                onChange={(e) => { setChampSort(e.target.value as ChampSortKey); setChampSortDesc(true); }}
+                aria-label={t('board.sortBy')}
+                className="bg-black/40 border border-white/15 rounded-lg px-2.5 py-1 text-[11px] text-lo-beige"
+              >
+                {CHAMP_SORT_KEYS.map((k) => (
+                  <option key={k} value={k}>{t(`board.sort.${k}` as TranslationKey)}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                data-testid="cb-champ-sort-dir"
+                onClick={() => setChampSortDesc((d) => !d)}
+                aria-label={t('board.reverseOrder')}
+                title={t('board.reverseOrder')}
+                className="px-2 py-1 rounded-lg border border-white/15 text-lo-silver hover:text-lo-beige cursor-pointer"
+              >
+                {champSortDesc ? '↓' : '↑'}
+              </button>
+            </div>
+            <label className="flex items-center gap-1.5 text-[11px] text-lo-silver cursor-pointer">
+              <input
+                type="checkbox"
+                checked={onlyRolePlayers}
+                onChange={(e) => setOnlyRolePlayers(e.target.checked)}
+                data-testid="cb-only-role"
+              />
+              {t('labs.cb.onlyRolePlayers')}
+            </label>
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Allied 5 roles */}
             <div className="bg-lo-blue/[0.06] border border-lo-blue/25 rounded-2xl p-4 space-y-2.5">
@@ -387,12 +445,13 @@ export default function CompositionBuilderLabModal({
                     <div className="w-7 h-7 rounded border border-dashed border-white/20 shrink-0" />
                   )}
                   <select
+                    data-testid={`cb-ally-select-${r}`}
                     value={allyMap[r]}
                     onChange={(e) => setAllyMap((prev) => ({ ...prev, [r]: e.target.value }))}
                     className="flex-1 bg-black/40 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-lo-beige"
                   >
                     <option value="">{t('labs.cb.vacant')}</option>
-                    {allChampions.map((c) => (
+                    {optionsFor(r, allyMap[r]).map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
@@ -427,12 +486,13 @@ export default function CompositionBuilderLabModal({
                     <div className="w-7 h-7 rounded border border-dashed border-white/20 shrink-0" />
                   )}
                   <select
+                    data-testid={`cb-enemy-select-${r}`}
                     value={enemyMap[r]}
                     onChange={(e) => setEnemyMap((prev) => ({ ...prev, [r]: e.target.value }))}
                     className="flex-1 bg-black/40 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-lo-beige"
                   >
                     <option value="">{t('labs.cb.unrevealed')}</option>
-                    {allChampions.map((c) => (
+                    {optionsFor(r, enemyMap[r]).map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>

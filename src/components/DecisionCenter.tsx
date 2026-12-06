@@ -22,7 +22,8 @@ import {
   buildTacticalView,
 } from '../engines/decision';
 import type { SandboxDecisionContext } from '../teamPrep/types';
-import { useTranslation } from '../i18n';
+import { sortChamps, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
+import { useTranslation, type TranslationKey } from '../i18n';
 
 export interface DecisionSelectionMeta {
   role?: Role;
@@ -94,6 +95,8 @@ export default function DecisionCenter({
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [comparison, setComparison] = useState<ComparisonReport | null>(null);
   const [compareQuery, setCompareQuery] = useState('');
+  const [compareSort, setCompareSort] = useState<ChampSortKey>('ALPHA');
+  const [compareSortDesc, setCompareSortDesc] = useState(true);
   const [copiedBrief, setCopiedBrief] = useState(false);
   const token = useRef(0);
 
@@ -227,10 +230,13 @@ export default function DecisionCenter({
     runCompare(next);
   };
 
-  const matches =
-    compareQuery.trim().length >= 2
-      ? champions.filter(c => c.name.toLowerCase().includes(compareQuery.trim().toLowerCase())).slice(0, 5)
-      : [];
+  const compareRoleCtx = effectiveOnlyRoles?.length === 1 ? effectiveOnlyRoles[0] : null;
+  const matches = useMemo(() => {
+    const q = compareQuery.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const filtered = champions.filter(c => c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q));
+    return sortChamps(filtered, compareSort, compareSortDesc, compareRoleCtx).slice(0, 8);
+  }, [champions, compareQuery, compareSort, compareSortDesc, compareRoleCtx]);
 
   if (idle) {
     return (
@@ -679,23 +685,47 @@ export default function DecisionCenter({
               <GitCompare className="w-3.5 h-3.5 inline" /> {t('modals.decision.compareCandidates')}
             </summary>
             <div className="mt-2 space-y-2">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-lo-silver" />
-                <input
-                  value={compareQuery}
-                  onChange={e => setCompareQuery(e.target.value)}
-                  placeholder={t('modals.decision.addChampionPlaceholder')}
-                  className="w-full bg-lo-deep/60 border border-lo-gray/50 rounded-lg py-1.5 pl-8 pr-3 text-[11px] focus:outline-none font-mono"
-                />
-                {matches.length > 0 && (
-                  <div className="absolute z-20 mt-1 w-full bg-lo-deep border border-lo-gray/50 rounded-lg overflow-hidden">
-                    {matches.map(c => (
-                      <button key={c.id} onClick={() => { toggleCompare(c.id); setCompareQuery(''); }} className="block w-full text-left px-3 py-1.5 text-[11px] hover:bg-white/5 cursor-pointer">
-                        {c.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex-1">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-lo-silver" />
+                  <input
+                    value={compareQuery}
+                    onChange={e => setCompareQuery(e.target.value)}
+                    placeholder={t('modals.decision.addChampionPlaceholder')}
+                    className="w-full bg-lo-deep/60 border border-lo-gray/50 rounded-lg py-1.5 pl-8 pr-3 text-[11px] focus:outline-none font-mono"
+                  />
+                  {matches.length > 0 && (
+                    <div className="absolute z-20 mt-1 w-full bg-lo-deep border border-lo-gray/50 rounded-lg overflow-hidden max-h-48 overflow-y-auto" data-testid="decision-compare-matches">
+                      {matches.map(c => (
+                        <button key={c.id} onClick={() => { toggleCompare(c.id); setCompareQuery(''); }} className="block w-full text-left px-3 py-1.5 text-[11px] hover:bg-white/5 cursor-pointer">
+                          {c.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <select
+                  data-testid="decision-compare-sort"
+                  value={compareSort}
+                  onChange={e => { setCompareSort(e.target.value as ChampSortKey); setCompareSortDesc(true); }}
+                  aria-label={t('board.sortBy')}
+                  title={t('board.sortBy')}
+                  className="bg-lo-deep/60 border border-lo-gray/50 rounded-lg py-1.5 px-2 text-[11px] font-mono text-lo-beige focus:outline-none"
+                >
+                  {CHAMP_SORT_KEYS.map(k => (
+                    <option key={k} value={k}>{t(`board.sort.${k}` as TranslationKey)}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  data-testid="decision-compare-sort-dir"
+                  onClick={() => setCompareSortDesc(d => !d)}
+                  aria-label={t('board.reverseOrder')}
+                  title={t('board.reverseOrder')}
+                  className="bg-lo-deep/60 border border-lo-gray/50 rounded-lg py-1.5 px-2 text-[11px] font-mono text-lo-silver hover:text-lo-beige cursor-pointer"
+                >
+                  {compareSortDesc ? '↓' : '↑'}
+                </button>
               </div>
               {compareIds.length > 0 && (
                 <p className="text-[10px] font-mono text-lo-silver">{t('modals.decision.selected', { list: compareIds.map(id => champOf(id)?.name || id).join(' · ') })}</p>
