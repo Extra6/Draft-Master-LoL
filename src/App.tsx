@@ -112,6 +112,7 @@ import { buildCompetitiveDraft } from "./utils/competitiveDraft";
 import DecisionInsightCard from "./components/DecisionInsightCard";
 import StrategicDraftHud, { LivePickEvolutionRecord } from "./components/StrategicDraftHud";
 import { DATA_DRAGON_VERSION } from "./engines/interactions/abilityModels";
+import { sortChamps, type ChampSortKey } from "./utils/championListSort";
 import { buildUnavailableEvaluation, buildUserDecisionLog } from "./utils/scenarioHelpers";
 import AppTopBar from "./components/AppTopBar";
 import AppBanners from "./components/AppBanners";
@@ -310,6 +311,8 @@ export default function App() {
   const [evaluation, setEvaluation] = useState<DraftEvaluation | null>(null);
   const [evaluating, setEvaluating] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const [gridSort, setGridSort] = useState<ChampSortKey>("ALPHA");
+  const [gridSortDesc, setGridSortDesc] = useState(true);
   const [activeTab, setActiveTab] = useState<
     "all" | "tank" | "mage" | "assassin" | "marksman" | "support" | "fighter"
   >("all");
@@ -2494,7 +2497,7 @@ export default function App() {
   }
 
   const filteredChampions = useMemo(() => {
-    return champions.filter((champ) => {
+    const matching = champions.filter((champ) => {
       const matchesSearch = champ.name
         .toLowerCase()
         .includes(searchTerm.toLowerCase());
@@ -2510,7 +2513,11 @@ export default function App() {
 
       return matchesSearch && matchesTab && matchesRole;
     });
-  }, [champions, searchTerm, activeTab, activeRoleFilter]);
+    // Orden de la rejilla: A–Z (por defecto) o por datos Master+ (popularidad / winrate), en el rol filtrado si lo hay.
+    return gridSort === "ALPHA" && gridSortDesc
+      ? matching
+      : sortChamps(matching, gridSort, gridSortDesc, activeRoleFilter === "all" ? null : activeRoleFilter);
+  }, [champions, searchTerm, activeTab, activeRoleFilter, gridSort, gridSortDesc]);
 
   function handleChampClick(champ: Champion) {
     if (evaluation || evaluating || !draft) return;
@@ -3509,7 +3516,7 @@ export default function App() {
 <ChampionPreviewBar activeSlot={activeSlot} draft={draft} evaluating={evaluating} evaluation={evaluation} goalValidationError={goalValidationError} handleLockIn={handleLockIn} isBuilderMode={isBuilderMode} isCompetitiveMode={isCompetitiveMode} isPickType={isPickType} pendingRoleSwap={pendingRoleSwap} previewChamp={previewChamp} previewSide={previewSide} previewTurnType={previewTurnType} setActiveSlot={setActiveSlot} setPendingRoleSwap={setPendingRoleSwap} setPreviewChamp={setPreviewChamp} setSelectedCodexChamp={setSelectedCodexChamp} />
                 </AnimatePresence>
 
-<DraftBoardMain competitiveNextTurn={competitiveNextTurn} guidedNextTurn={guidedNextTurn} activeRoleFilter={activeRoleFilter} activeSlot={activeSlot} activeTab={activeTab} champions={champions} currentTurn={currentTurn} decisionTeamPrepContext={decisionTeamPrepContext} draft={draft} enterCompetitiveMode={enterCompetitiveMode} evaluating={evaluating} evaluation={evaluation} filteredChampions={filteredChampions} gridChampSynergies={gridChampSynergies} handleChampClick={handleChampClick} handleDetachSeriesFromSandbox={handleDetachSeriesFromSandbox} handleSaveCurrentDraftToHistory={handleSaveCurrentDraftToHistory} isAiThinking={isAiThinking} isBanPhase={isBanPhase} isBuilderMode={isBuilderMode} isCompetitiveMode={isCompetitiveMode} isDraftComplete={isDraftComplete} isPlayerTurn={isPlayerTurn} justSavedHistoryMsg={justSavedHistoryMsg} lastPickEvolution={lastPickEvolution} liveBlueStrategicState={liveBlueStrategicState} liveRedStrategicState={liveRedStrategicState} masteryAware={masteryAware} previewChamp={previewChamp} sandboxPrepContext={sandboxPrepContext} searchTerm={searchTerm} setActiveRoleFilter={setActiveRoleFilter} setActiveSection={setActiveSection} setActiveSlot={setActiveSlot} setActiveTab={setActiveTab} setPendingRoleSwap={setPendingRoleSwap} setPreviewChamp={setPreviewChamp} setSearchTerm={setSearchTerm} setSelectedCodexChamp={setSelectedCodexChamp} setShowConfig={setShowConfig} setShowSynergyOverlay={setShowSynergyOverlay} showSynergyOverlay={showSynergyOverlay} teammateIds={teammateIds} toggleMasteryAware={toggleMasteryAware} />
+<DraftBoardMain competitiveNextTurn={competitiveNextTurn} guidedNextTurn={guidedNextTurn} activeRoleFilter={activeRoleFilter} activeSlot={activeSlot} activeTab={activeTab} champions={champions} currentTurn={currentTurn} decisionTeamPrepContext={decisionTeamPrepContext} draft={draft} enterCompetitiveMode={enterCompetitiveMode} evaluating={evaluating} evaluation={evaluation} filteredChampions={filteredChampions} gridChampSynergies={gridChampSynergies} handleChampClick={handleChampClick} handleDetachSeriesFromSandbox={handleDetachSeriesFromSandbox} handleSaveCurrentDraftToHistory={handleSaveCurrentDraftToHistory} isAiThinking={isAiThinking} isBanPhase={isBanPhase} isBuilderMode={isBuilderMode} isCompetitiveMode={isCompetitiveMode} isDraftComplete={isDraftComplete} isPlayerTurn={isPlayerTurn} justSavedHistoryMsg={justSavedHistoryMsg} lastPickEvolution={lastPickEvolution} liveBlueStrategicState={liveBlueStrategicState} liveRedStrategicState={liveRedStrategicState} masteryAware={masteryAware} previewChamp={previewChamp} sandboxPrepContext={sandboxPrepContext} searchTerm={searchTerm} gridSort={gridSort} setGridSort={setGridSort} gridSortDesc={gridSortDesc} setGridSortDesc={setGridSortDesc} setActiveRoleFilter={setActiveRoleFilter} setActiveSection={setActiveSection} setActiveSlot={setActiveSlot} setActiveTab={setActiveTab} setPendingRoleSwap={setPendingRoleSwap} setPreviewChamp={setPreviewChamp} setSearchTerm={setSearchTerm} setSelectedCodexChamp={setSelectedCodexChamp} setShowConfig={setShowConfig} setShowSynergyOverlay={setShowSynergyOverlay} showSynergyOverlay={showSynergyOverlay} teammateIds={teammateIds} toggleMasteryAware={toggleMasteryAware} />
 
                 {evaluating && (
                   <div className="flex-1 flex flex-col items-center justify-center">

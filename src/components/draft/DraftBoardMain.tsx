@@ -1,6 +1,8 @@
 /**
  * Tablero principal del draft: selector de campeones, filtros, HUD estratégico y barra de preparación (extraído de App.tsx, sin cambios de comportamiento).
  */
+import type { TranslationKey } from "../../i18n/es";
+import { CHAMP_SORT_KEYS, type ChampSortKey } from "../../utils/championListSort";
 import React, { Suspense, lazy } from "react";
 import { motion } from "motion/react";
 import { Search, Sparkles, Sword } from "lucide-react";
@@ -55,6 +57,10 @@ export interface DraftBoardMainProps {
   setPendingRoleSwap: (v: { champId: string; role: Role; displacedRole: Role } | null) => void;
   setPreviewChamp: (v: Champion | null) => void;
   setSearchTerm: (v: string) => void;
+  gridSort: ChampSortKey;
+  setGridSort: (v: ChampSortKey) => void;
+  gridSortDesc: boolean;
+  setGridSortDesc: (v: boolean) => void;
   setSelectedCodexChamp: (v: Champion | null) => void;
   setShowConfig: (v: boolean) => void;
   setShowSynergyOverlay: (v: boolean) => void;
@@ -63,7 +69,7 @@ export interface DraftBoardMainProps {
   toggleMasteryAware: (v: boolean) => void;
 }
 
-export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRoleFilter, activeSlot, activeTab, champions, currentTurn, decisionTeamPrepContext, draft, enterCompetitiveMode, evaluating, evaluation, filteredChampions, gridChampSynergies, handleChampClick, handleDetachSeriesFromSandbox, handleSaveCurrentDraftToHistory, isAiThinking, isBanPhase, isBuilderMode, isCompetitiveMode, isDraftComplete, isPlayerTurn, justSavedHistoryMsg, lastPickEvolution, liveBlueStrategicState, liveRedStrategicState, masteryAware, previewChamp, sandboxPrepContext, searchTerm, setActiveRoleFilter, setActiveSection, setActiveSlot, setActiveTab, setPendingRoleSwap, setPreviewChamp, setSearchTerm, setSelectedCodexChamp, setShowConfig, setShowSynergyOverlay, showSynergyOverlay, teammateIds, toggleMasteryAware }: DraftBoardMainProps) {
+export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRoleFilter, activeSlot, activeTab, champions, currentTurn, decisionTeamPrepContext, draft, enterCompetitiveMode, evaluating, evaluation, filteredChampions, gridChampSynergies, handleChampClick, handleDetachSeriesFromSandbox, handleSaveCurrentDraftToHistory, isAiThinking, isBanPhase, isBuilderMode, isCompetitiveMode, isDraftComplete, isPlayerTurn, justSavedHistoryMsg, lastPickEvolution, liveBlueStrategicState, liveRedStrategicState, masteryAware, previewChamp, sandboxPrepContext, searchTerm, gridSort, setGridSort, gridSortDesc, setGridSortDesc, setActiveRoleFilter, setActiveSection, setActiveSlot, setActiveTab, setPendingRoleSwap, setPreviewChamp, setSearchTerm, setSelectedCodexChamp, setShowConfig, setShowSynergyOverlay, showSynergyOverlay, teammateIds, toggleMasteryAware }: DraftBoardMainProps) {
   const { t } = useTranslation();
   return (
     <>
@@ -201,6 +207,31 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                           disabled={!isPlayerTurn && !isBuilderMode && !isCompetitiveMode}
                           className="w-full bg-lo-deep/60 border border-lo-gray/50 rounded-lg lg:rounded-xl py-2 lg:py-3.5 pl-10 lg:pl-12 pr-4 text-[10px] lg:text-sm focus:outline-none focus:ring-2 focus:ring-lo-gold/50 transition-all font-mono placeholder:opacity-30"
                         />
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0" data-testid="grid-sort-controls">
+                        <select
+                          value={gridSort}
+                          onChange={(e) => { setGridSort(e.target.value as ChampSortKey); setGridSortDesc(true); }}
+                          aria-label={t("board.sortBy")}
+                          title={t("board.sortBy")}
+                          data-testid="grid-sort"
+                          className="bg-lo-deep/60 border border-lo-gray/50 rounded-lg lg:rounded-xl py-2 lg:py-3.5 px-2 text-[10px] lg:text-xs font-mono text-lo-beige focus:outline-none focus:ring-2 focus:ring-lo-gold/50"
+                        >
+                          {CHAMP_SORT_KEYS.map((k) => (
+                            <option key={k} value={k}>{t(`board.sort.${k}` as TranslationKey)}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => setGridSortDesc(!gridSortDesc)}
+                          title={t("board.reverseOrder")}
+                          aria-label={t("board.reverseOrder")}
+                          data-testid="grid-sort-dir"
+                          className="bg-lo-deep/60 border border-lo-gray/50 rounded-lg lg:rounded-xl py-2 lg:py-3.5 px-2.5 text-[10px] lg:text-xs font-mono text-lo-silver hover:text-lo-beige cursor-pointer"
+                        >
+                          {gridSortDesc ? "↓" : "↑"}
+                        </button>
                       </div>
 
                       <button

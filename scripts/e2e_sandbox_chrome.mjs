@@ -577,6 +577,23 @@ try {
   await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 } catch (e) { step('23. Counterpick Lab', false, e.message); }
 
+// Escenario 24: ordenar la grilla de campeones del draft (por winrate meta y alfabético invertido)
+try {
+  await waitFor(`!!document.querySelector('[data-testid="grid-sort"]')`, 5000);
+  const names = () => ev(`[...document.querySelectorAll('[data-champion-id]')].slice(0, 6).map((n) => n.getAttribute('data-champion-id')).join('|')`);
+  const setSort = (v) => ev(`(() => { const sel = document.querySelector('[data-testid="grid-sort"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(sel, ${JSON.stringify(v)}); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  const before = await names();
+  await setSort('META_WINRATE');
+  await sleep(400);
+  const wr = await names();
+  await setSort('ALPHA');
+  await sleep(300);
+  await click(`document.querySelector('[data-testid="grid-sort-dir"]')`);
+  await sleep(300);
+  const rev = await names();
+  step('24. Grilla del draft: ordenar por winrate y alfabético inverso', wr.length > 0 && wr !== rev && rev !== before, JSON.stringify({ before, wr, rev }));
+} catch (e) { step('24. Orden de grilla', false, e.message); }
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }

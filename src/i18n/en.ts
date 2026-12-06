@@ -254,4 +254,9 @@ export const enMessages: Record<TranslationKey, string> = {
   ...enTeamPrepMessages,
   ...enLabsMessages,
   ...enModalsMessages,
+  'board.sortBy': "Sort champions",
+  'board.reverseOrder': "Reverse order",
+  'board.sort.ALPHA': "A–Z",
+  'board.sort.META_POPULAR': "Most played (Master+)",
+  'board.sort.META_WINRATE': "Highest win rate (Master+)",
 };

@@ -252,6 +252,11 @@ export const esMessages = {
   ...esTeamPrepMessages,
   ...esLabsMessages,
   ...esModalsMessages,
+  'board.sortBy': "Ordenar campeones",
+  'board.reverseOrder': "Invertir el orden",
+  'board.sort.ALPHA': "A–Z",
+  'board.sort.META_POPULAR': "Más jugados (Master+)",
+  'board.sort.META_WINRATE': "Mayor winrate (Master+)",
 } as const;
 
 export type TranslationKey = keyof typeof esMessages;

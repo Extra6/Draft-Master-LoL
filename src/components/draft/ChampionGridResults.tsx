@@ -72,6 +72,7 @@ export function ChampionGridResults({ draft, filteredChampions, gridChampSynergi
                           return (
                             <div
                               key={champ.id}
+                              data-champion-id={champ.id}
                               onClick={() => !isDisabled && handleChampClick(champ)}
                               className={`group relative aspect-square rounded-xl overflow-hidden border transition-all duration-200 ${
                                 isDisabled

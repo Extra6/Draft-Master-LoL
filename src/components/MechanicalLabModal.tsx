@@ -6,6 +6,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import { useTranslation, type TranslationKey } from '../i18n';
+import { sortChamps, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
 import {
   X,
   Search,
@@ -110,6 +111,7 @@ export default function MechanicalLabModal({
   });
 
   const [search, setSearch] = useState('');
+  const [rosterSort, setRosterSort] = useState<ChampSortKey>('ALPHA');
   const [pendingSide, setPendingSide] = useState<'ALLY' | 'ENEMY'>('ENEMY');
   const [filterMode, setFilterMode] = useState<'ALL' | 'CONFIRMED' | 'CONDITIONAL'>('ALL');
 
@@ -123,11 +125,11 @@ export default function MechanicalLabModal({
   const filteredRoster = useMemo(() => {
     const q = search.trim().toLowerCase();
     const chosenIds = new Set(slots.map((s) => s.champion.id));
-    return allChampions
+    const matching = allChampions
       .filter((c) => !chosenIds.has(c.id))
-      .filter((c) => !q || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q))
-      .slice(0, 24);
-  }, [allChampions, search, slots]);
+      .filter((c) => !q || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q));
+    return sortChamps(matching, rosterSort, rosterSort !== 'ALPHA', null).slice(0, 24);
+  }, [allChampions, search, slots, rosterSort]);
 
   const pairwiseInteractions = useMemo(() => {
     const pairs: {
@@ -416,6 +418,17 @@ export default function MechanicalLabModal({
                   className="w-full bg-black/40 border border-white/15 rounded-xl pl-8 pr-3 py-2 text-xs text-lo-beige focus:outline-none focus:border-lo-gold/50"
                 />
               </div>
+              <select
+                data-testid="mech-roster-sort"
+                value={rosterSort}
+                onChange={(e) => setRosterSort(e.target.value as ChampSortKey)}
+                aria-label={t('board.sortBy')}
+                className="w-full bg-black/40 border border-white/15 rounded-xl px-3 py-1.5 text-xs text-lo-beige"
+              >
+                {CHAMP_SORT_KEYS.map((k) => (
+                  <option key={k} value={k}>{t(`board.sort.${k}` as TranslationKey)}</option>
+                ))}
+              </select>
 
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1">
                 {filteredRoster.map((c) => (

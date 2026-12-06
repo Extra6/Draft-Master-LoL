@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { useTranslation } from '../i18n';
+import { useTranslation, type TranslationKey } from '../i18n';
+import { sortChamps, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import { X, Dumbbell } from 'lucide-react';
 import type { Champion } from '../types';
@@ -19,6 +20,7 @@ const PracticeChallengeModal: React.FC<Props> = ({ isOpen, onClose, champions })
   const [seed, setSeed] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [optSort, setOptSort] = useState<ChampSortKey>('ALPHA');
   const [attempts, setAttempts] = useState<PracticeAttempt[]>(() => loadAttempts());
   const stats = useMemo(() => summarize(attempts), [attempts]);
   const name = (id: string | null) => (id ? champions.find((c) => c.id === id)?.name ?? id : '—');
@@ -39,7 +41,7 @@ const PracticeChallengeModal: React.FC<Props> = ({ isOpen, onClose, champions })
   if (!isOpen) return null;
 
   const taken = new Set(challenge ? [...challenge.draft.bluePicks, ...challenge.draft.redPicks].map((s) => s.championId) : []);
-  const options = champions.filter((c) => !taken.has(c.id) && c.name.toLowerCase().includes(q.toLowerCase())).slice(0, 24);
+  const options = sortChamps(champions.filter((c) => !taken.has(c.id) && c.name.toLowerCase().includes(q.toLowerCase())), optSort, optSort !== 'ALPHA', null).slice(0, 24);
   const pick = (id: string) => {
     setPicked(id);
     if (!challenge) return;
@@ -104,7 +106,10 @@ const PracticeChallengeModal: React.FC<Props> = ({ isOpen, onClose, champions })
             </div>
             {!grade ? (
               <>
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('modals.practice.searchChampion')} className="w-full mb-3 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('modals.practice.searchChampion')} className="w-full mb-2 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-sm" />
+                <select data-testid="practice-sort" value={optSort} onChange={(e) => setOptSort(e.target.value as ChampSortKey)} aria-label={t('board.sortBy')} className="w-full mb-3 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-xs">
+                  {CHAMP_SORT_KEYS.map((k) => <option key={k} value={k}>{t(`board.sort.${k}` as TranslationKey)}</option>)}
+                </select>
                 <div className="flex flex-wrap gap-2">
                   {options.map((c) => (
                     <button key={c.id} onClick={() => pick(c.id)} data-testid={`practice-pick-${c.id}`} className="px-3 py-1.5 rounded-lg text-xs border border-white/10 hover:border-lo-gold/60 bg-white/[0.03]">{c.name}</button>
