@@ -8,6 +8,7 @@ import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
 import ScoutingPanel from './ScoutingPanel';
 import PostGamePanel from './PostGamePanel';
 import MatchupCoachCard from '../matchup/MatchupCoachCard';
+import BuildAdvisorCard from '../builds/BuildAdvisorCard';
 import type { LiveGame } from './liveGame';
 import { analyzePostGame, type PostGameAnalysis, type PostGameMatchInput } from './postGame';
 import { buildEvidence, certaintyFor } from './evidence';
@@ -138,6 +139,7 @@ export default function OverlayApp() {
               <div data-testid="overlay-coach">
                 <div className="text-[10px] uppercase text-lo-silver/80 mb-1">{t('overlay.coach.title')}</div>
                 <MatchupCoachCard role={me.role} you={me.championId} enemy={opp.championId} allyPartner={ally ?? undefined} enemyPartner={enemyP ?? undefined} compact />
+                <div className="mt-2"><BuildAdvisorCard champion={me.championId} role={me.role} enemies={game.enemies.map((e) => e.championId).filter((x): x is string => !!x)} compact /></div>
               </div>
             );
           })()}

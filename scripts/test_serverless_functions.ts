@@ -137,7 +137,7 @@ async function main() {
   r = await call('GET', '/api/riot/match-analysis/LA2/LA2_1234567890');
   assert(r.status === 400 && r.json?.code === 'RIOT_INVALID_PUUID', 'GET /api/riot/match-analysis exige PUUID válido en query');
   r = await call('GET', '/api/riot/match-analysis/LA2/bad-match?puuid=' + 'a'.repeat(78));
-  assert(r.status === 400 && r.json?.code === 'RIOT_INVALID_INPUT', 'GET /api/riot/match-analysis valida formato de matchId');
+  assert(r.status === 400 && r.json?.code === 'RIOT_INVALID_MATCH_ID', 'GET /api/riot/match-analysis valida formato de matchId');
   r = await call('POST', '/api/riot/match-analysis/LA2/LA2_1234567890?puuid=' + 'a'.repeat(78), {});
   assert(r.status === 405, 'POST /api/riot/match-analysis rechaza método con 405');
   r = await call('GET', '/api/riot/nada');

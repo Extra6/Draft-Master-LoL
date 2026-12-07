@@ -651,6 +651,14 @@ try {
   step('29. Post-game Analysis: enfoque, fases/oro, muertes causales y patrones', ok29a && ok29b && ok29c && ok29d && /Ekko/.test(summaryTxt) && /18:20/.test(deathsTxt) && /6 partidas|patr/i.test(patTxt), summaryTxt.slice(0, 120).replace(/\n/g, ' | '));
 } catch (e) { step('29. Post-game Analysis', false, e.message); }
 
+// Escenario 30: build adaptada en el overlay en partida (demo): la tarjeta aparece junto al Matchup Coach
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&scout=1` });
+  const ok30 = await waitFor(`!!document.querySelector('[data-testid="overlay-coach"] [data-testid="build-advisor"]')`, 30000);
+  const t30 = await ev(`document.querySelector('[data-testid="build-advisor"]')?.innerText || ''`);
+  step('30. Build adaptada en el overlay', ok30 && /build adaptada/i.test(t30), t30.slice(0, 120).replace(/\n/g, ' | '));
+} catch (e) { step('30. Build adaptada', false, e.message); }
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }

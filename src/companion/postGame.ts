@@ -807,13 +807,21 @@ export function normalizeLcuEogToPostGame(
   const teams: PostGameTeamStats[] = [];
   let pidCounter = 1;
 
+  // El jugador local puede venir solo en `localPlayer` (sin aparecer en `teams[].players`): se agrega a su equipo.
+  const lp = eog.localPlayer;
+  const lpListed = !!lp && eog.teams.some((t) => (t.players ?? []).some((p) => (lp.puuid && p.puuid === lp.puuid)));
+  const lpWon = lp ? Number(lp.stats?.WIN ?? 0) > 0 : false;
+  const lpTeam = lp && !lpListed
+    ? (eog.teams.find((t) => Boolean(t.isWinningTeam) === lpWon) ?? eog.teams[0])
+    : undefined;
+
   for (const t of eog.teams) {
     const teamId: 100 | 200 = t.teamId === 200 ? 200 : 100;
     const win = Boolean(t.isWinningTeam);
     const ts = t.stats ?? {};
     let turretSum = 0;
 
-    for (const p of t.players ?? []) {
+    for (const p of [...(t.players ?? []), ...(lpTeam === t && lp ? [lp] : [])]) {
       const s = p.stats ?? {};
       const tur = s.TURRETS_KILLED ?? 0;
       turretSum += tur;
@@ -1056,7 +1064,7 @@ function analyzeGold(
   const teamDiffAt20 = c20?.teamDiff ?? null;
 
   let trajectory: GoldTrajectory = 'BACK_AND_FORTH';
-  if (!me.win && (peakTeamLead >= 1500 || (laneDiffAt14 !== null && laneDiffAt14 >= 850 && teamDiffEnd < -1000))) {
+  if (!me.win && (peakTeamLead >= 1500 || (laneDiffAt14 !== null && laneDiffAt14 >= 600 && teamDiffEnd < -1000))) {
     trajectory = 'THROWN_LEAD';
   } else if (me.win && worstTeamDeficit <= -1800) {
     trajectory = 'COMEBACK';

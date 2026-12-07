@@ -2189,6 +2189,188 @@ function buildChampionKeyMapFromDdragonData(ddragonJson) {
   return map;
 }
 
+// src/companion/playerProfile.ts
+function laneToRole(lane, role) {
+  const l = (lane || "").toUpperCase();
+  const r = (role || "").toUpperCase();
+  if (l === "TOP") return "TOP";
+  if (l === "JUNGLE") return "JUNGLE";
+  if (l === "MIDDLE" || l === "MID") return "MID";
+  if (l === "BOTTOM" || l === "BOT") {
+    if (r.includes("SUPPORT")) return "SUPPORT";
+    if (r.includes("CARRY") || r === "SOLO" || r === "NONE" || r === "") return "ADC";
+    return "ADC";
+  }
+  if (l === "UTILITY" || l === "SUPPORT") return "SUPPORT";
+  return null;
+}
+
+// src/companion/postGame.ts
+var RIOT_ROLE_MAP = {
+  TOP: "TOP",
+  JUNGLE: "JUNGLE",
+  MIDDLE: "MID",
+  MID: "MID",
+  BOTTOM: "ADC",
+  ADC: "ADC",
+  UTILITY: "SUPPORT",
+  SUPPORT: "SUPPORT"
+};
+function normalizeRole(teamPos, lane, role) {
+  const tp = (teamPos || "").trim().toUpperCase();
+  if (tp && RIOT_ROLE_MAP[tp]) return RIOT_ROLE_MAP[tp];
+  return laneToRole(lane, role);
+}
+function normalizeEliteKind(raw) {
+  const s = (raw || "").toUpperCase();
+  if (s === "DRAGON") return "DRAGON";
+  if (s === "BARON_NASHOR" || s === "BARON") return "BARON_NASHOR";
+  if (s === "RIFTHERALD" || s === "RIFT_HERALD") return "RIFTHERALD";
+  if (s === "HORDE" || s === "VOIDGRUB") return "HORDE";
+  if (s === "ATAKHAN") return "ATAKHAN";
+  return "OTHER";
+}
+function normalizeTimeline(raw, participantTeams) {
+  const rawFrames = raw?.info?.frames ?? raw?.frames;
+  if (!Array.isArray(rawFrames) || rawFrames.length === 0) return null;
+  const frames = [];
+  const events = [];
+  for (const f of rawFrames) {
+    const ts = typeof f.timestamp === "number" && Number.isFinite(f.timestamp) ? Math.max(0, f.timestamp) : 0;
+    const pfOut = {};
+    const pfIn = f.participantFrames ?? {};
+    for (const [key, val] of Object.entries(pfIn)) {
+      const pid = Number(key);
+      if (!Number.isInteger(pid) || pid <= 0 || !val) continue;
+      pfOut[pid] = {
+        totalGold: Number(val.totalGold ?? 0) || 0,
+        xp: Number(val.xp ?? 0) || 0,
+        level: Number(val.level ?? 1) || 1,
+        minionsKilled: Number(val.minionsKilled ?? 0) || 0,
+        jungleMinionsKilled: Number(val.jungleMinionsKilled ?? 0) || 0
+      };
+    }
+    frames.push({ timestampMs: ts, minute: Math.round(ts / 6e4), participants: pfOut });
+    for (const ev of f.events ?? []) {
+      const evTs = typeof ev.timestamp === "number" && Number.isFinite(ev.timestamp) ? Math.max(0, ev.timestamp) : ts;
+      const assists = Array.isArray(ev.assistingParticipantIds) ? ev.assistingParticipantIds.filter((x) => Number.isInteger(x) && x > 0) : [];
+      if (ev.type === "CHAMPION_KILL" && typeof ev.victimId === "number" && ev.victimId > 0) {
+        events.push({
+          type: "CHAMPION_KILL",
+          timestampMs: evTs,
+          killerId: typeof ev.killerId === "number" ? ev.killerId : 0,
+          victimId: ev.victimId,
+          assistingIds: assists,
+          ...typeof ev.position?.x === "number" && typeof ev.position?.y === "number" ? { x: ev.position.x, y: ev.position.y } : {}
+        });
+      } else if (ev.type === "ELITE_MONSTER_KILL") {
+        const killerId = typeof ev.killerId === "number" ? ev.killerId : 0;
+        const kTeam = ev.killerTeamId === 100 || ev.killerTeamId === 200 ? ev.killerTeamId : participantTeams.get(killerId) ?? null;
+        events.push({
+          type: "ELITE_MONSTER_KILL",
+          timestampMs: evTs,
+          monsterType: normalizeEliteKind(ev.monsterType),
+          killerTeamId: kTeam,
+          killerId,
+          assistingIds: assists
+        });
+      } else if (ev.type === "BUILDING_KILL" && (ev.teamId === 100 || ev.teamId === 200)) {
+        const lostTeamId = ev.teamId;
+        const killerTeamId = lostTeamId === 100 ? 200 : 100;
+        events.push({
+          type: "BUILDING_KILL",
+          timestampMs: evTs,
+          buildingType: ev.buildingType === "INHIBITOR_BUILDING" ? "INHIBITOR_BUILDING" : "TOWER_BUILDING",
+          laneType: ev.laneType,
+          towerType: ev.towerType,
+          lostTeamId,
+          killerTeamId,
+          killerId: typeof ev.killerId === "number" ? ev.killerId : 0,
+          assistingIds: assists
+        });
+      } else if (ev.type === "TURRET_PLATE_DESTROYED" && (ev.teamId === 100 || ev.teamId === 200)) {
+        const lostTeamId = ev.teamId;
+        events.push({
+          type: "TURRET_PLATE_DESTROYED",
+          timestampMs: evTs,
+          lostTeamId,
+          killerTeamId: lostTeamId === 100 ? 200 : 100,
+          killerId: typeof ev.killerId === "number" ? ev.killerId : 0
+        });
+      }
+    }
+  }
+  frames.sort((a, b) => a.timestampMs - b.timestampMs);
+  events.sort((a, b) => a.timestampMs - b.timestampMs);
+  return { frames, events };
+}
+function normalizeRiotMatchToPostGame(matchDto, timelineDto, myPuuid, dynamicKeyMap) {
+  const info = matchDto?.info;
+  if (!info || !Array.isArray(info.participants) || info.participants.length === 0) return null;
+  const rawDuration = typeof info.gameDuration === "number" ? info.gameDuration : 0;
+  const durationSec = rawDuration > 25e3 ? Math.round(rawDuration / 1e3) : Math.round(rawDuration);
+  const participants = info.participants.map((p, idx) => {
+    const pid = typeof p.participantId === "number" && p.participantId > 0 ? p.participantId : idx + 1;
+    const teamId = p.teamId === 200 ? 200 : 100;
+    return {
+      participantId: pid,
+      teamId,
+      puuid: p.puuid,
+      summonerName: p.riotIdGameName || p.summonerName,
+      championId: resolveDraftmasterChampionId({
+        numericKey: p.championId,
+        riotChampionName: p.championName,
+        dynamicKeyMap
+      }),
+      role: normalizeRole(p.teamPosition || p.individualPosition),
+      win: Boolean(p.win),
+      kills: p.kills ?? 0,
+      deaths: p.deaths ?? 0,
+      assists: p.assists ?? 0,
+      cs: (p.totalMinionsKilled ?? 0) + (p.neutralMinionsKilled ?? 0),
+      goldEarned: p.goldEarned ?? 0,
+      damageToChampions: p.totalDamageDealtToChampions ?? 0,
+      damageToObjectives: p.damageDealtToObjectives ?? 0,
+      visionScore: p.visionScore ?? 0,
+      wardsPlaced: p.wardsPlaced ?? 0,
+      wardsKilled: p.wardsKilled ?? 0,
+      controlWardsBought: p.visionWardsBoughtInGame ?? 0,
+      turretKills: p.turretKills ?? 0,
+      soloKills: p.challenges?.soloKills,
+      timeCcOthers: p.timeCCingOthers
+    };
+  });
+  const me = participants.find((p) => p.puuid && p.puuid === myPuuid);
+  if (!me) return null;
+  const teamMap = /* @__PURE__ */ new Map();
+  for (const p of participants) teamMap.set(p.participantId, p.teamId);
+  const teams = (info.teams ?? []).map((t) => ({
+    teamId: t.teamId === 200 ? 200 : 100,
+    win: Boolean(t.win),
+    dragons: t.objectives?.dragon?.kills ?? 0,
+    barons: t.objectives?.baron?.kills ?? 0,
+    heralds: t.objectives?.riftHerald?.kills ?? 0,
+    voidgrubs: t.objectives?.horde?.kills ?? 0,
+    atakhan: t.objectives?.atakhan?.kills ?? 0,
+    towers: t.objectives?.tower?.kills ?? 0,
+    inhibitors: t.objectives?.inhibitor?.kills ?? 0,
+    firstBlood: t.objectives?.champion?.first
+  }));
+  const timeline = normalizeTimeline(timelineDto, teamMap);
+  return {
+    matchId: matchDto?.metadata?.matchId || `MATCH_${info.gameCreation ?? 0}`,
+    source: "RIOT_MATCH_V5",
+    queueId: typeof info.queueId === "number" ? info.queueId : null,
+    createdAtMs: typeof info.gameEndTimestamp === "number" ? info.gameEndTimestamp : typeof info.gameCreation === "number" ? info.gameCreation : null,
+    durationSec,
+    myParticipantId: me.participantId,
+    myPuuid,
+    participants,
+    teams,
+    timeline
+  };
+}
+
 // server/riotService.ts
 var RiotApiError = class extends Error {
   constructor(status, code, message, retryAfterSec) {
@@ -2643,6 +2825,27 @@ function createRiotService(opts = {}) {
     const matchId = validateMatchIdInput(rawMatchId);
     return parseMatchDraft(await getMatchById(matchId, rawRegion), matchId);
   }
+  async function getMatchTimeline(rawMatchId, rawRegion) {
+    const matchId = validateMatchIdInput(rawMatchId);
+    const routing = requireRouting(rawRegion);
+    const url = `${routing.matchHost}/lol/match/v5/matches/${encodeURIComponent(matchId)}/timeline`;
+    const key = `matchTimeline:${routing.matchRouting}:${matchId}`;
+    return riotFetchJson(url, key, TTL_MATCH_DETAIL_MS, {
+      allow404Null: true
+    });
+  }
+  async function getMatchAnalysis(rawMatchId, rawRegion, rawPuuid) {
+    const matchId = validateMatchIdInput(rawMatchId);
+    const routing = requireRouting(rawRegion);
+    const puuid = validatePuuidInput(rawPuuid);
+    const [matchDto, timelineDto, keyMap] = await Promise.all([
+      getMatchById(matchId, routing.region),
+      getMatchTimeline(matchId, routing.region).catch(() => null),
+      getChampionKeyMap()
+    ]);
+    if (!matchDto) return null;
+    return normalizeRiotMatchToPostGame(matchDto, timelineDto, puuid, keyMap);
+  }
   function extractRankedSummary(entries) {
     const toEntry = (raw) => {
       if (!raw || !raw.tier) return null;
@@ -2899,6 +3102,8 @@ function createRiotService(opts = {}) {
     getMatchIdsByPuuid,
     getMatchById,
     getMatchDraft,
+    getMatchTimeline,
+    getMatchAnalysis,
     resolveAccount,
     syncPlayer
   };
