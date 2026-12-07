@@ -11,7 +11,7 @@
 import { DraftState, DRAFT_ORDER, Role, Side, TurnType } from '../../types';
 import { getChampionRoleProfile, getRoleViabilityAssessment } from '../../utils/championRoles';
 import type { SandboxDecisionContext } from '../../teamPrep/types';
-import { proTopPriority } from '../../utils/proMeta';
+import { proRoleShare, proTopPriority } from '../../utils/proMeta';
 import {
   evaluateChampionDraftPriority,
   evaluatePickBanUrgency,
@@ -22,6 +22,7 @@ import {
   EvalContext,
   OptionEntry,
   contextualFlexValuation,
+  counterRank,
   evaluateCompetitiveBanContext,
   focusLaneThreat,
   evaluateTeamFlexCoverage,
@@ -85,6 +86,16 @@ export function generateCandidates(
     const ids = new Set<string>();
     [...tableR, ...tableS].forEach(e => { if (!taken.has(norm(e.id))) ids.add(e.id); });
     const rolesR = openRolesOf(draft, rival);
+    // Sembrar counters directos contra aliados ya revelados cuya línea rival aún está abierta
+    for (const allySlot of filledPicks(draft, side)) {
+      if (allySlot.isAssigned === false || !allySlot.championId || !allySlot.role) continue;
+      if (!rolesR.includes(allySlot.role)) continue;
+      for (const c of counterRank(allySlot.role, allySlot.championId)) {
+        if (c.lane < 55) break;
+        if (!taken.has(norm(c.id))) ids.add(c.id);
+        if (ids.size >= 80) break;
+      }
+    }
     if (tp && side === tp.ownSide && tp.hasRivalData) {
       for (const r of rolesR) {
         for (const sig of tp.rivalTopCandidatesByRole[r].slice(0, 4)) {
@@ -124,15 +135,24 @@ export function generateCandidates(
     const focusRoles = opts.onlyRoles?.length ? opts.onlyRoles : undefined;
     // El foco de rol aplica en TODOS los modos (Competitivo y Asistente Guiado): si el usuario lo elige, los candidatos salen de ahí.
     const focusActive = Boolean(focusRoles && focusRoles.some(r => rolesR.includes(r)));
+    const focusThreatCache = new Map<string, ReturnType<typeof focusLaneThreat>>();
+    const getFocusThreat = (id: string) => {
+      if (!focusRoles) return null;
+      const hit = focusThreatCache.get(id);
+      if (hit) return hit;
+      const v = focusLaneThreat(ctx, draft, side, id, focusRoles);
+      focusThreatCache.set(id, v);
+      return v;
+    };
     if (focusActive && focusRoles) {
       const scored: { id: string; t: number }[] = [];
       for (const champ of ctx.roster) {
         if (taken.has(norm(champ.id))) continue;
-        const f = focusLaneThreat(ctx, draft, side, champ.id, focusRoles);
-        if (f.viable) scored.push({ id: champ.id, t: f.threat });
+        const f = getFocusThreat(champ.id);
+        if (f?.viable) scored.push({ id: champ.id, t: f.threat });
       }
       scored.sort((a, b) => b.t - a.t || orderingPriority(b.id) - orderingPriority(a.id) || a.id.localeCompare(b.id));
-      const keep = new Set(scored.slice(0, 40).map(x => x.id));
+      const keep = new Set(scored.slice(0, Math.max(28, limit + 16)).map(x => x.id));
       for (const id of [...ids]) if (!keep.has(id)) ids.delete(id);
       scored.slice(0, 16).forEach(x => ids.add(x.id));
     }
@@ -140,25 +160,35 @@ export function generateCandidates(
     const restrict = opts.restrictChampions?.map(norm);
     const rivalNeeds = urgentNeedsOf(draft, rival, ctx.roster);
     const evCtx = getActiveEvidenceContextInfo();
+    const focusRoleScale = (id: string, role?: Role): number => {
+      if (!focusActive || !focusRoles) return 1;
+      const targetRole = role ?? getFocusThreat(id)?.role ?? focusRoles[0];
+      const pShare = proRoleShare(id, targetRole)?.share ?? null;
+      if (pShare !== null) return Math.min(1, Math.max(0.25, pShare * 1.4));
+      return getChampionRoleProfile(id).primaryRole === targetRole ? 1 : 0.45;
+    };
     const rivalBanBoost = (id: string) => {
       let boost = 0;
+      const boostRoles = focusActive && focusRoles ? rolesR.filter(r => focusRoles.includes(r)) : rolesR;
       if (tp && side === tp.ownSide && tp.hasRivalData) {
-        for (const r of rolesR) {
+        for (const r of boostRoles) {
           const sig = tp.rivalScoutingByRole[r]?.[norm(id)];
           if (sig && sig.banThreatDelta > boost) boost = sig.banThreatDelta;
         }
       }
       if (evCtx.patchVerified) {
-        const ep = evaluateChampionDraftPriority(id);
+        const focusRoleForEp = focusActive && focusRoles ? getFocusThreat(id)?.role ?? focusRoles[0] : undefined;
+        const ep = evaluateChampionDraftPriority(id, focusRoleForEp);
         if (ep.patchVerified && ep.tierScore !== null && ep.reliabilityTier === 'STATISTICALLY_RELIABLE') {
           const prof = getChampionRoleProfile(id);
-          const fitsRivalOpen = prof.plausibleRoles.some(r => rolesR.includes(r));
+          const fitsRivalOpen = prof.plausibleRoles.some(r => boostRoles.includes(r));
+          const roleMult = focusRoleScale(id, focusRoleForEp);
           if (opts.competitiveMode) {
             if (fitsRivalOpen && (ep.presence >= 0.15 || (ep.shrunkWinRate ?? 0.5) >= 0.515)) {
-              boost += Math.min(0.45, Math.max(0, (ep.tierScore - 50) * 0.014));
+              boost += Math.min(0.45, Math.max(0, (ep.tierScore - 50) * 0.014)) * roleMult;
             }
           } else {
-            boost += Math.min(0.55, Math.max(-0.2, (ep.tierScore - 50) * 0.018));
+            boost += Math.min(0.55, Math.max(-0.2, (ep.tierScore - 50) * 0.018)) * roleMult;
           }
         }
       }
@@ -170,8 +200,8 @@ export function generateCandidates(
         ? evaluateCompetitiveBanContext(ctx, draft, side, id, opts.onlyRoles).score + rivalBanBoost(id)
         : banSwing(ctx, draft, side, id, base).swing + rivalBanBoost(id);
       if (!opts.competitiveMode && focusActive && focusRoles) {
-        const f = focusLaneThreat(ctx, draft, side, id, focusRoles);
-        preScore += f.viable ? Math.min(4, 0.75 + f.threat * 0.4) : -1.5;
+        const f = getFocusThreat(id);
+        preScore += f?.viable ? Math.min(5, 0.75 + f.threat * 0.55) : -1.5;
       }
       return {
         action: { kind: 'BAN', side, championId: id } as DecisionAction,

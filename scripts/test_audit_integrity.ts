@@ -411,7 +411,10 @@ const RB = ['Syndra', 'Camille', 'Sion', 'Vi', 'Kaisa'];
   const repB0 = recommendDecision(dB2, OFFICIAL_173_CHAMPIONS, { preset: 'RAPIDO' });
   const tvB0 = buildTacticalView(repB0)!;
   ok(
-    repB0.best?.classification === 'EQUIVALENTE' && (repB0.best.banKind === 'PRIORIDAD_COMPETITIVA' ? tvB0.verdict === 'LEVE' && Boolean(repB0.best.proData) : tvB0.verdict === 'SIN_DIFERENCIA' && Boolean(tvB0.equivalenceNote)),
+    repB0.best?.classification === 'EQUIVALENTE' &&
+      tvB0.verdict === 'SIN_DIFERENCIA' &&
+      Boolean(tvB0.equivalenceNote) &&
+      (repB0.best.banKind !== 'PRIORIDAD_COMPETITIVA' || Boolean(repB0.best.proData)),
     'Caso 10b: recommendDecision + buildTacticalView emiten EQUIVALENTE, SIN_DIFERENCIA y equivalenceNote en bans indistinguibles'
   );
 }

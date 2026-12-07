@@ -361,6 +361,15 @@ export function evaluateMechanicalInteractions(
 /**
  * Checks if Champion A applies a state that directly triggers a conditional effect upgrade on Champion B.
  */
+const RELIABILITY_PRIORITY: Record<string, number> = {
+  PERMANENT: 6,
+  ON_HIT: 5,
+  SPAMMABLE: 4,
+  BASIC_ABILITY: 3,
+  CONDITIONAL: 2,
+  ULTIMATE: 1,
+};
+
 function checkConditionalEffectUpgrade(
   champA: Champion,
   profileA: AbilityEffectProfile,
@@ -368,15 +377,18 @@ function checkConditionalEffectUpgrade(
   profileB: AbilityEffectProfile
 ): MechanicalInteractionResult | null {
   for (const upgrade of profileB.conditionalEffects) {
-    // Find matching applied state in Champion A's kit
-    const applied = profileA.appliesStates.find(app => {
-      if (app.state === upgrade.triggerState) return true;
-      // Collective check: IMMOBILIZED covers ROOT, STUN, KNOCKUP, SUPPRESSION
-      if (upgrade.triggerState === 'IMMOBILIZED' && ['ROOT', 'STUN', 'KNOCKUP', 'SUPPRESSION'].includes(app.state)) {
-        return true;
-      }
-      return false;
-    });
+    // Pick the most reliable matching applied state in Champion A's kit
+    const matchingStates = profileA.appliesStates
+      .filter(app => {
+        if (app.state === upgrade.triggerState) return true;
+        if (upgrade.triggerState === 'IMMOBILIZED' && ['ROOT', 'STUN', 'KNOCKUP', 'SUPPRESSION'].includes(app.state)) {
+          return true;
+        }
+        return false;
+      })
+      .sort((a, b) => (RELIABILITY_PRIORITY[b.reliability] || 0) - (RELIABILITY_PRIORITY[a.reliability] || 0));
+
+    const applied = matchingStates[0];
 
     if (applied) {
       const verb = applied.source === 'BASIC_ATTACK' ? 'aplican' : 'aplica';
@@ -397,7 +409,20 @@ function checkConditionalEffectUpgrade(
       };
 
       const stateDisplay = stateNames[applied.state] || applied.state.toLowerCase();
-      const frequencyDesc = applied.reliability === 'PERMANENT' ? 'de forma continua' : 'en combate';
+      const isReliableContinuous = applied.reliability === 'PERMANENT' || applied.reliability === 'SPAMMABLE';
+      const isConditional =
+        applied.reliability === 'CONDITIONAL' ||
+        applied.reliability === 'ULTIMATE' ||
+        Boolean(applied.conditionality) ||
+        upgrade.reliability === 'CONDITIONAL' ||
+        upgrade.reliability === 'ULTIMATE' ||
+        (upgrade.triggerState === 'SLOW' && !isReliableContinuous);
+
+      const frequencyDesc = applied.reliability === 'PERMANENT'
+        ? 'de forma continua'
+        : isConditional
+          ? 'de forma condicional o en ventana acotada'
+          : 'en combate';
       const upgradedDisplay = upgrade.upgradedEffect === 'ROOT'
         ? 'inmovilización (ROOT)'
         : (upgrade.upgradedEffect === 'STUN'
@@ -406,11 +431,19 @@ function checkConditionalEffectUpgrade(
                 ? 'daño mágico potenciado y reducción de enfriamiento'
                 : upgrade.upgradedEffect));
 
+      const upgradePhrase = isConditional
+        ? `puede potenciar ${upgrade.abilityName} (${upgrade.abilityKey}) de ${champB.name} de ${upgrade.baseEffect} a ${upgradedDisplay} si coincide en la ventana (${upgrade.upgradeDescription})`
+        : `permite que ${upgrade.abilityName} (${upgrade.abilityKey}) de ${champB.name} se intensifique de ${upgrade.baseEffect} a ${upgradedDisplay} (${upgrade.upgradeDescription})`;
+
       return {
         category: 'SYNERGY',
-        intensity: 4,
+        intensity: isConditional ? 3 : 4,
         interactionType: 'MECHANICAL_UPGRADE',
-        description: `Activación mecánica de control intensificado: ${sourceLabel} ${verb} ${stateDisplay} ${frequencyDesc} sobre el objetivo; esto permite que ${upgrade.abilityName} (${upgrade.abilityKey}) de ${champB.name} se intensifique automáticamente de ${upgrade.baseEffect} a ${upgradedDisplay} (${upgrade.upgradeDescription}).`
+        isConditional,
+        conditionalityDescription: isConditional
+          ? `Activación dependiente de ventana o condición en ${applied.abilityName} (${applied.abilityKey}) de ${champA.name}.`
+          : undefined,
+        description: `Activación mecánica de control intensificado: ${sourceLabel} ${verb} ${stateDisplay} ${frequencyDesc} sobre el objetivo; esto ${upgradePhrase}.`
       };
     }
   }
@@ -429,25 +462,34 @@ function checkStateReactions(
   profileB: AbilityEffectProfile
 ): MechanicalInteractionResult | null {
   for (const reaction of profileB.reactsToStates) {
-    const applied = profileA.appliesStates.find(app => {
+    const matchingStates = profileA.appliesStates.filter(app => {
       if (reaction.requiredState === 'KNOCKUP' && (app.state === 'KNOCKUP' || app.state === 'DISPLACEMENT')) return true;
       if (reaction.requiredState === 'POISON' && app.state === 'POISON') return true;
       if (reaction.requiredState === 'DISPLACEMENT' && (app.state === 'DISPLACEMENT' || app.state === 'KNOCKUP')) return true;
       if (reaction.requiredState === 'IMMOBILIZED' && ['ROOT', 'STUN', 'KNOCKUP', 'SUPPRESSION'].includes(app.state)) return true;
       return false;
     });
+    // Prefer exact state match (KNOCKUP over generic DISPLACEMENT) before evaluating reliability
+    matchingStates.sort((a, b) => {
+      const aExact = a.state === reaction.requiredState ? 1 : 0;
+      const bExact = b.state === reaction.requiredState ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
+      return (RELIABILITY_PRIORITY[b.reliability] || 0) - (RELIABILITY_PRIORITY[a.reliability] || 0);
+    });
+    const applied = matchingStates[0];
 
     if (!applied) continue;
 
     // Airborne execution (Yasuo R)
     if (reaction.conditionType === 'TARGET_AIRBORNE' && reaction.abilityKey === 'R') {
-      const isConditional = applied.reliability === 'CONDITIONAL';
+      const isDisplacementFallback = applied.state !== 'KNOCKUP';
+      const isConditional = applied.reliability === 'CONDITIONAL' || Boolean(applied.conditionality) || isDisplacementFallback;
       const conditionalityDescription = isConditional
-        ? `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} puede proveer suspensión aérea condicionalmente (sujeto a acumulación de cargas/preparación de habilidad), no de forma incondicional.`
+        ? `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} puede proveer suspensión aérea condicionalmente (${isDisplacementFallback ? 'solo durante la breve ventana de desplazamiento' : 'sujeto a acumulación de cargas/preparación de habilidad'}), no de forma incondicional.`
         : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} provee derribo aéreo en impacto sin requisitos de acumulación previa.`;
 
       const prepNote = isConditional
-        ? ` (Aviso de condicionalidad: ${applied.abilityName} requiere preparación previa de cargas para proyectar la suspensión, por lo que la habilitación es condicional)`
+        ? ` (Aviso de condicionalidad: ${applied.abilityName} requiere preparación o una ventana breve de desplazamiento para proyectar la suspensión, por lo que la habilitación es condicional)`
         : ` (Habilitación directa sin preparación de cargas)`;
 
       return {
@@ -1326,7 +1368,7 @@ export function checkTrueSightStealthCounter(
   context?: RelationContext | 'ALLY' | 'ENEMY'
 ): MechanicalInteractionResult | null {
   const sight = profileA.trueSight;
-  if (!sight) return null;
+  if (!sight || sight.revealsStealth === false || sight.triggerMode === 'PASSIVE_SENSE') return null;
 
   const capsB = getChampionCapabilities(champB.id);
   const hasStealth = capsB?.utility?.hasStealth || profileB.appliesStates?.some(s => s.state === 'STEALTH');
@@ -1335,18 +1377,44 @@ export function checkTrueSightStealthCounter(
   const toolName = sight.abilityName;
   const toolKey = sight.abilityKey;
   const toolType = sight.description;
+  const mode = sight.triggerMode;
 
-  const isGlobal = Boolean(sight.isGlobal);
-  const intensity = isGlobal ? 4 : 3;
+  const isGlobal = Boolean(sight.isGlobal) || mode === 'GLOBAL_ACTIVE';
+  const isTrapOnly = mode === 'PASSIVE_TRAP';
+  const requiresVisibleTarget = Boolean(sight.requiresTargetVisible) || mode === 'TARGETED_TETHER';
+  const isSkillshotOrConditional = mode === 'SKILLSHOT_HIT' || mode === 'PROXIMITY_REVEAL' || isTrapOnly || requiresVisibleTarget;
+
+  const intensity = isGlobal ? 4 : isTrapOnly ? 2 : 3;
   const category = getEnemyRelationCategory(champA, champB, context, isGlobal);
 
-  const impactDesc = `Revelación de sigilo y camuflaje: ${toolName} (${toolKey}) de ${champA.name} proporciona ${toolType}, anulando la invisibilidad de ${champB.name} y eliminando su principal herramienta de escape o emboscada sorpresiva.`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede demorar su activación de sigilo hasta que la marca de visión verdadera expire (2-4s) o reposicionarse fuera del alcance de la atadura antes de re-emboscar.`;
+  let impactDesc: string;
+  let counterplayDesc: string;
+  let conditionalityDescription: string | undefined;
+
+  if (isTrapOnly) {
+    conditionalityDescription = `${toolName} (${toolKey}) solo revela si ${champB.name} pisa una trampa o recibe un proyectil lento; no disipa el sigilo a voluntad.`;
+    impactDesc = `Revelación condicional por trampa/marca: ${toolName} (${toolKey}) de ${champA.name} aporta ${toolType}, pudiendo revelar a ${champB.name} únicamente si detona la trampa o recibe la marca de Caza.`;
+    counterplayDesc = ` Sin embargo, no anula la invisibilidad proactivamente: ${champB.name} puede evitar las trampas visibles, usar ángulos limpios para flanquear o esperar a que expire la marca.`;
+  } else if (requiresVisibleTarget) {
+    conditionalityDescription = `${toolName} (${toolKey}) exige fijar a ${champB.name} mientras aún es visible antes de que entre en sigilo.`;
+    impactDesc = `Revelación reactiva sobre objetivo fijado: ${toolName} (${toolKey}) de ${champA.name} aplica ${toolType}, manteniendo visible a ${champB.name} si logra seleccionarlo antes de que active el sigilo.`;
+    counterplayDesc = ` No obstante, ${champB.name} conserva la iniciativa si entra en invisibilidad fuera de alcance o antes de recibir la habilidad.`;
+  } else if (mode === 'SKILLSHOT_HIT') {
+    conditionalityDescription = `${toolName} (${toolKey}) exige acertar primero un disparo no teledirigido sobre ${champB.name}.`;
+    impactDesc = `Revelación condicionada a impacto: ${toolName} (${toolKey}) de ${champA.name} proporciona ${toolType}, exponiendo a ${champB.name} durante la ventana si conecta el proyectil.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede esquivar la trayectoria o esperar a que la marca expire (2-4s) antes de re-entrar en combate.`;
+  } else {
+    impactDesc = `Revelación de sigilo y camuflaje: ${toolName} (${toolKey}) de ${champA.name} proporciona ${toolType}, delatando la posición invisible de ${champB.name} y dificultando sus rutas de emboscada o escape.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede demorar su activación de sigilo hasta que la ventana de visión verdadera expire o buscar ángulos fuera de su alcance.`;
+  }
 
   return {
     category,
     advantagedChampId: champA.id,
     intensity,
+    isConditional: isSkillshotOrConditional,
+    conditionalityDescription,
+    strategicWeight: isGlobal ? 'HIGH' : isTrapOnly ? 'SITUATIONAL' : 'MODERATE',
     interactionType: 'TRUE_SIGHT_STEALTH_REVEAL',
     description: impactDesc + counterplayDesc
   };

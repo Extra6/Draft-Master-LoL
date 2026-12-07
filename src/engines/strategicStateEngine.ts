@@ -392,7 +392,7 @@ function buildWinConditionAssessments(
     } else if (plan.realizable) {
       if (idx === 0 && missingTools.length === 0 && !isPartial) {
         status = 'VIABLE';
-      } else if (missingTools.length > 0 || (enemySquad.length > 0 && (plan.counterEvidence?.length || 0) > 0)) {
+      } else if (isPartial || missingTools.length > 0 || (enemySquad.length > 0 && (plan.counterEvidence?.length || 0) > 0)) {
         status = idx === 0 ? 'VIABLE_WITH_REQUIREMENTS' : 'SECONDARY';
       } else {
         status = idx === 0 ? 'VIABLE' : 'SECONDARY';
@@ -409,7 +409,7 @@ function buildWinConditionAssessments(
       status === 'VIABLE'
         ? `Plan viable (${plan.score}/100): respaldado por ${plan.responsibleChampions.join(', ') || 'el núcleo actual'}.`
         : status === 'VIABLE_WITH_REQUIREMENTS'
-        ? `Viable bajo condiciones (${plan.score}/100): ${missingTools[0] || plan.counterEvidence?.[0] || 'requiere ejecución disciplinada'}.`
+        ? `Viable bajo condiciones (${plan.score}/100): ${missingTools[0] || plan.counterEvidence?.[0] || (isPartial ? `draft parcial (${allySquad.length}/5): pendiente de confirmar en los picks restantes` : 'requiere ejecución disciplinada')}.`
         : status === 'SECONDARY'
         ? `Plan secundario (${plan.score}/100) activable si el rival bloquea la vía principal.`
         : status === 'CONTRADICTORY'

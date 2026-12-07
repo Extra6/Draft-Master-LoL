@@ -184,14 +184,12 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
   const second = report.all.find(o => o !== best && !o.prunedEarly);
   const gap = second ? (best.effectiveValue ?? best.searchValue) - (second.effectiveValue ?? second.searchValue) : null;
   const verdict: TacticalView['verdict'] =
-    isBan && best.banKind === 'PRIORIDAD_COMPETITIVA'
+    best.classification === 'EQUIVALENTE' || report.differencesNotSignificant
+      ? 'SIN_DIFERENCIA'
+      : isBan && best.banKind === 'PRIORIDAD_COMPETITIVA'
       ? 'LEVE'
-      : isBan && best.banKind === 'PREVENTIVA_INCIERTA'
-      ? (best.classification === 'EQUIVALENTE' || report.differencesNotSignificant ? 'SIN_DIFERENCIA' : 'LEVE')
       : best.classification === 'SUPERIOR'
       ? 'CLARA'
-      : best.classification === 'EQUIVALENTE' || report.differencesNotSignificant
-      ? 'SIN_DIFERENCIA'
       : 'LEVE';
 
   let reasons = buildReasons(best);
@@ -225,10 +223,10 @@ export function buildTacticalView(report: DecisionReport): TacticalView | null {
   const filledCount = report.state.sides[report.perspective]?.picks?.length || 0;
   const alt = buildAlternatives(report, best, filledCount);
   const alts = alt.alts;
-  const equivalenceNote = isBan && best.banKind === 'PRIORIDAD_COMPETITIVA' ? undefined : alt.equivalenceNote;
+  const equivalenceNote = alt.equivalenceNote;
   const rivalThreat = buildRivalThreat(best);
   const risk = buildRisk(report, best);
-  const informativeGap = gap !== null && gap >= eps(best, filledCount) ? gap : undefined;
+  const informativeGap = verdict !== 'SIN_DIFERENCIA' && gap !== null && gap >= eps(best, filledCount) ? gap : undefined;
 
   const detail: TacticalView['detail'] = [];
   const ev = best.explanation.evidence;

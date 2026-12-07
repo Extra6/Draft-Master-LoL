@@ -165,7 +165,29 @@ export function modelRivalReplies(
     const a = simulatePotentials(ctx, draft, new Set([id]));
     return baseP[perspective] !== null && a[perspective] !== null ? (baseP[perspective] as number) - (a[perspective] as number) : 0;
   };
-  const bestRoleOf = (id: string): Role | undefined => tableP.find(e => norm(e.id) === norm(id))?.role;
+  const tablePByRole = new Map<Role, typeof tableP>();
+  for (const e of tableP) {
+    const list = tablePByRole.get(e.role);
+    if (list) list.push(e);
+    else tablePByRole.set(e.role, [e]);
+  }
+  const topRoleOptionFor = (id: string): { role: Role; drop: number } | undefined => {
+    const nid = norm(id);
+    let bestMatch: { role: Role; drop: number } | undefined;
+    for (const [r, entries] of tablePByRole.entries()) {
+      if (!entries.length) continue;
+      const topQ = entries[0].q;
+      const idx = entries.findIndex(e => norm(e.id) === nid);
+      if (idx === -1) continue;
+      if (topQ - entries[idx].q > 0.25) continue;
+      const nextDiff = entries.find(e => norm(e.id) !== nid);
+      const drop = nextDiff ? entries[idx].q - nextDiff.q : 0;
+      if (drop < 0.5) continue;
+      if (!bestMatch || drop > bestMatch.drop) bestMatch = { role: r, drop };
+    }
+    return bestMatch;
+  };
+  const primaryTableRoleOf = (id: string): Role | undefined => tableP.find(e => norm(e.id) === norm(id))?.role;
 
   if (type === 'BAN') {
     const cands = generateCandidates(ctx, draft, rival, 'BAN', breadth + 4, { teamPrep });
@@ -187,16 +209,19 @@ export function modelRivalReplies(
     if (!top.length) return [];
     const probs = softmax(top.map(c => c.score), BAN_TEMPERATURE);
     return top.map((c, i) => {
-      const role = bestRoleOf(c.action.championId);
+      const topRole = topRoleOptionFor(c.action.championId);
+      const fallbackRole = primaryTableRoleOf(c.action.championId);
       return {
         action: c.action,
         probability: probs[i],
         kind: i === 0 ? 'ESTRATEGICA_PROBABLE' : c.score > 0 ? 'DENEGACION' : 'ALTERNATIVA',
         score: c.score,
         rivalOwnScore: c.score,
-        rationale: role
-          ? `Banea ${name(c.action.championId)}, tu mejor opción para ${role}: el reemplazo disponible rinde menos${c.comfortDelta > 0.25 ? ' (además figura en tu pool preparado)' : ''}.`
-          : `Banea ${name(c.action.championId)} para reducir tus opciones en el orden de picks restante.`,
+        rationale: topRole
+          ? `Banea ${name(c.action.championId)}, tu mejor opción para ${topRole.role}: el reemplazo disponible rinde ${topRole.drop.toFixed(1)} pts menos${c.comfortDelta > 0.25 ? ' (además figura en tu pool preparado)' : ''}.`
+          : fallbackRole
+            ? `Banea ${name(c.action.championId)} para recortar opciones viables en ${fallbackRole}${c.comfortDelta > 0.25 ? ' (en tu pool preparado)' : ''}.`
+            : `Banea ${name(c.action.championId)} para reducir tus opciones en el orden de picks restante.`,
       };
     });
   }
@@ -233,7 +258,7 @@ export function modelRivalReplies(
     }
   }
   const alternativesCount = tableP.filter(
-    e => getRoleViabilityAssessment(e.id, bestRoleOf(e.id) || 'TOP', []).tier !== 'NON_VIABLE'
+    e => getRoleViabilityAssessment(e.id, primaryTableRoleOf(e.id) || 'TOP', []).tier !== 'NON_VIABLE'
   ).length;
   const dynamicStealWeight = Math.max(4, Math.min(9, STEAL_WEIGHT + (10 - Math.min(10, alternativesCount)) * 0.3));
 
@@ -285,7 +310,14 @@ export function modelRivalReplies(
     }
     if (opp) bits.push(`matchup directo contra ${name(opp)} en ${role}`);
     else if (perspHasActiveFlex) bits.push(`sujeto a incertidumbre flex en tu lado`);
-    if (s.steal > 0.4) bits.push(`te quita ${name(action.championId)}, tu mejor opción${bestRoleOf(action.championId) ? ' para ' + bestRoleOf(action.championId) : ''}`);
+    if (s.steal > 0.4) {
+      const topRole = topRoleOptionFor(action.championId);
+      bits.push(
+        topRole
+          ? `te quita ${name(action.championId)}, tu mejor opción para ${topRole.role}`
+          : `te quita una opción viable (${name(action.championId)})`
+      );
+    }
     const kind: RivalModelReply['kind'] =
       i === 0 ? 'ESTRATEGICA_PROBABLE'
         : i === bestOwnIdx ? 'MEJOR_PARA_RIVAL'

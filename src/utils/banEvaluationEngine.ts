@@ -198,7 +198,12 @@ export function evaluateContextualBan(params: {
   if (effectProf.appliesStates?.some(s => s.state === 'ANTI_HEAL')) {
     mechanicalTraits.push('reducción directa de curación');
   }
-  if (effectProf.trueSight) {
+  if (
+    effectProf.trueSight &&
+    effectProf.trueSight.revealsStealth !== false &&
+    effectProf.trueSight.triggerMode !== 'PASSIVE_TRAP' &&
+    effectProf.trueSight.triggerMode !== 'PASSIVE_SENSE'
+  ) {
     mechanicalTraits.push('revelación de sigilo mediante visión verdadera');
   }
 
@@ -300,7 +305,15 @@ export function evaluateContextualBan(params: {
     .filter(c => !takenNames.has(c.id.toLowerCase()) && !takenNames.has(c.name.toLowerCase()))
     .sort((a, b) => priorityScore(b) - priorityScore(a));
 
-  const alternative = availablePeers[0];
+  const targetRoleList = (roleProf?.plausibleRoles?.length ? roleProf.plausibleRoles : [bannedRole]);
+  const openTargetRoles = enemyUnfilledRoles.length > 0
+    ? targetRoleList.filter(r => enemyUnfilledRoles.includes(r))
+    : targetRoleList;
+  const activeTargetSet = new Set<Role>(openTargetRoles.length > 0 ? openTargetRoles : targetRoleList);
+  const sameRolePeers = availablePeers.filter(c =>
+    getChampionRoleProfile(c.id).plausibleRoles.some(r => activeTargetSet.has(r))
+  );
+  const alternative = sameRolePeers[0] ?? availablePeers[0];
   const relevantAlternativeLeftOpen = alternative ? alternative.name : 'Alternativas de rol estándar';
   const bannedSelfPriority = bannedChamp ? priorityScore(bannedChamp) : 20;
 
@@ -320,6 +333,10 @@ export function evaluateContextualBan(params: {
     laneProf?.lanePriority === 'VERY_HIGH' ||
     laneProf?.allIn === 'VERY_HIGH' ||
     laneProf?.earlyPressure === 'VERY_HIGH';
+  const isTopOpeningAnchor =
+    (isFlex && isHighPriorityAnchor) ||
+    laneProf?.lanePriority === 'VERY_HIGH' ||
+    laneProf?.earlyPressure === 'VERY_HIGH';
 
   if (isPhase1 && enemyLockedAtTurn.length === 0 && allyLockedAtTurn.length === 0) {
     // Phase 1: Opening bans. Zero picks revealed on either side. Never invent combos!
@@ -329,7 +346,7 @@ export function evaluateContextualBan(params: {
       impactLevel = 'HIGH';
       inferredMotivation = `Ban preventivo de flex-pick prioritario (${roleProf?.plausibleRoles.join('/')}) para restringir la primera rotación rival sin exponer plan propio.`;
       inferableAtBanTime = `En fase de apertura a ciegas (sin picks revelados), bloquear a ${champName} niega versatilidad multirrol antes del primer turno.`;
-    } else if (isHighPriorityAnchor) {
+    } else if (isTopOpeningAnchor) {
       classification = 'PREVENTIVE';
       efficiency = 'EFFICIENT';
       impactLevel = 'HIGH';
@@ -360,7 +377,7 @@ export function evaluateContextualBan(params: {
     const targetsUnfilledRole = enemyUnfilledRoles.length === 0 || targetRoles.some(r => enemyUnfilledRoles.includes(r));
     const onlyTargetsFilledRole = enemyUnfilledRoles.length > 0 && targetRoles.length > 0 && targetRoles.every(r => enemyLockedRoles.has(r));
 
-    if (onlyTargetsFilledRole && !directThreatReason && !synergyDenialReason) {
+    if (onlyTargetsFilledRole) {
       classification = 'LOW_EFFICIENCY';
       efficiency = 'LOW_IMPACT';
       impactLevel = 'LOW';

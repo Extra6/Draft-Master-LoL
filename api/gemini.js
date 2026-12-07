@@ -15233,8 +15233,11 @@ var ABILITY_PART_1 = {
     "trueSight": {
       "abilityKey": "W",
       "abilityName": "Going Rogue",
-      "revealsStealth": true,
-      "description": "Rastreo y estela de rufianes que delata la posici\xF3n de objetivos enemigos."
+      "revealsStealth": false,
+      "triggerMode": "PASSIVE_SENSE",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": false,
+      "description": "Rastreo de estela de rufianes; orienta hacia asesinos recientes pero no otorga visi\xF3n verdadera ni revela combate invisible."
     }
   },
   "alistar": {
@@ -15302,6 +15305,15 @@ var ABILITY_PART_1 = {
         "reliability": "ULTIMATE",
         "areaOfEffect": false,
         "description": "Public Execution (R) incapacita totalmente al objetivo mediante supresi\xF3n."
+      },
+      {
+        "state": "STUN",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Public Execution",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": false,
+        "description": "Public Execution (R) aturde al objetivo tras estamparlo contra el suelo."
       }
     ],
     "reactsToStates": [],
@@ -15855,7 +15867,10 @@ var ABILITY_PART_1 = {
       "abilityKey": "W",
       "abilityName": "Yordle Snap Trap / Ace in the Hole",
       "revealsStealth": true,
-      "description": "Trampas y fijaci\xF3n de definitiva que revelan con visi\xF3n verdadera a los enemigos afectados."
+      "triggerMode": "PASSIVE_TRAP",
+      "requiresTargetVisible": true,
+      "breaksCombatInvisibility": false,
+      "description": "Trampas visibles (W) revelan solo si el rival las pisa; la definitiva (R) exige objetivo ya visible para fijarlo."
     }
   },
   "camille": {
@@ -16123,6 +16138,15 @@ var ABILITY_PART_1 = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
         "description": "Stand Aside (E) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_E",
+        "abilityKey": "E",
+        "abilityName": "Stand Aside",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": true,
+        "description": "Stand Aside (E) aparta y desplaza lateralmente a los enemigos golpeados."
       }
     ],
     "reactsToStates": [],
@@ -16201,7 +16225,8 @@ var ABILITY_PART_1 = {
         "abilityName": "Cocoon / Rappel",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
-        "description": "Cocoon / Rappel (E) aturde a los objetivos impactados."
+        "form": "HUMAN",
+        "description": "Cocoon (E en forma Humana) lanza una telara\xF1a que aturde al primer enemigo impactado; Rappel corresponde a la forma Ar\xE1cnida."
       }
     ],
     "invulnerability": {
@@ -16489,15 +16514,18 @@ var ABILITY_PART_1 = {
         "abilityName": "Boomerang Throw / Boulder Toss",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": true,
-        "description": "Lanza un b\xFAmeran o pe\xF1asco que ralentiza a los enemigos impactados."
+        "form": "MINI / MEGA",
+        "description": "Lanza un b\xFAmeran (Mini) o pe\xF1asco (Mega) que ralentiza a los enemigos impactados."
       },
       {
         "state": "STUN",
         "source": "ABILITY_W",
         "abilityKey": "W",
-        "abilityName": "Wallop",
+        "abilityName": "Hyper / Wallop",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": true,
+        "form": "MEGA",
+        "conditionality": "TRANSFORMATION_DEPENDENCE",
         "description": "Wallop (Mega W) golpea el suelo aturdiendo durante 1.25s a los enemigos en el \xE1rea."
       },
       {
@@ -16507,6 +16535,8 @@ var ABILITY_PART_1 = {
         "abilityName": "GNAR!",
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
+        "form": "MEGA",
+        "conditionality": "TRANSFORMATION_DEPENDENCE",
         "description": "GNAR! (Mega R) arroja y desplaza a todos los enemigos cercanos en una direcci\xF3n."
       }
     ],
@@ -16668,6 +16698,24 @@ var ABILITY_PART_1 = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
         "description": "CH-2 Electron Storm Grenade (E) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "STUN",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "UPGRADE!!!",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "UPGRADE!!! (RE) ampl\xEDa el radio de aturdimiento en m\xFAltiples botes de la granada."
+      },
+      {
+        "state": "SLOW",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "UPGRADE!!!",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "UPGRADE!!! (RE) ralentiza un \xE1rea extendida en cada rebote."
       }
     ],
     "reactsToStates": [],
@@ -16905,7 +16953,8 @@ var ABILITY_PART_1 = {
         "abilityName": "To the Skies! / Shock Blast",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": true,
-        "description": "To the Skies! / Shock Blast (Q) ralentiza el movimiento de los objetivos."
+        "form": "HAMMER",
+        "description": "To the Skies! (Q en forma de Martillo) ralentiza el movimiento de los objetivos; Shock Blast es la variante a distancia de Ca\xF1\xF3n."
       },
       {
         "state": "DISPLACEMENT",
@@ -16914,7 +16963,8 @@ var ABILITY_PART_1 = {
         "abilityName": "Thundering Blow / Acceleration Gate",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
-        "description": "Thundering Blow / Acceleration Gate (E) desplaza o reposiciona forzadamente a los objetivos."
+        "form": "HAMMER",
+        "description": "Thundering Blow (E en forma de Martillo) empuja forzadamente al objetivo; Acceleration Gate es el portal de Ca\xF1\xF3n."
       }
     ],
     "tankBusting": {
@@ -16931,13 +16981,13 @@ var ABILITY_PART_1 = {
     "pokeProfile": {
       "hasLongRangePoke": true,
       "damageType": "PHYSICAL",
-      "primaryAbility": "Shock Blast acelerado (Q+E)",
+      "primaryAbility": "Shock Blast acelerado (Q+E Ca\xF1\xF3n)",
       "effectiveRange": 1600
     },
     "speedGate": {
       "abilityKey": "E",
       "abilityName": "Acceleration Gate",
-      "description": "Portal de aceleraci\xF3n que otorga velocidad de movimiento a aliados y acelera proyectiles de hostigamiento."
+      "description": "Portal de aceleraci\xF3n en forma de Ca\xF1\xF3n que otorga velocidad de movimiento a aliados y acelera Shock Blast."
     }
   },
   "jhin": {
@@ -17030,11 +17080,11 @@ var ABILITY_PART_1 = {
         "state": "STEALTH",
         "source": "ABILITY_E",
         "abilityKey": "E",
-        "abilityName": "Supercharge (Evolucionada)",
+        "abilityName": "Supercharge",
         "reliability": "CONDITIONAL",
         "areaOfEffect": false,
         "conditionality": "TRANSFORMATION_DEPENDENCE",
-        "description": "Supercharge (E) otorga invisibilidad breve al evolucionar con velocidad de ataque."
+        "description": "Supercharge (E evolucionada) otorga invisibilidad breve al alcanzar el umbral de velocidad de ataque."
       }
     ],
     "reactsToStates": [
@@ -17110,7 +17160,10 @@ var ABILITY_PART_1 = {
       "abilityKey": "W",
       "abilityName": "Focused Resolve",
       "revealsStealth": true,
-      "description": "Enlace m\xEDstico que otorga visi\xF3n verdadera continua del enemigo durante toda la duraci\xF3n de la atadura."
+      "triggerMode": "TARGETED_TETHER",
+      "requiresTargetVisible": true,
+      "breaksCombatInvisibility": true,
+      "description": "Enlace dirigido que exige seleccionar un objetivo visible para mantener visi\xF3n verdadera durante la atadura."
     }
   }
 };
@@ -17387,13 +17440,13 @@ var ABILITY_PART_2 = {
         "description": "Bear Trap on a Rope (Q) desplaza o reposiciona forzadamente a los objetivos."
       },
       {
-        "state": "KNOCKUP",
+        "state": "DISPLACEMENT",
         "source": "ABILITY_R",
         "abilityKey": "R",
         "abilityName": "Chaaaaaaaarge!!!",
         "reliability": "ULTIMATE",
-        "areaOfEffect": true,
-        "description": "Chaaaaaaaarge!!! (R) lanza o suspende a los enemigos por el aire."
+        "areaOfEffect": false,
+        "description": "Chaaaaaaaarge!!! (R) embiste y empuja brevemente hacia atr\xE1s (knockback) al primer campe\xF3n enemigo."
       },
       {
         "state": "ANTI_HEAL",
@@ -17426,7 +17479,10 @@ var ABILITY_PART_2 = {
       "abilityKey": "Q",
       "abilityName": "Bear Trap on a Rope",
       "revealsStealth": true,
-      "description": "Trampa enganchada que otorga visi\xF3n verdadera del objetivo durante el tir\xF3n."
+      "triggerMode": "SKILLSHOT_HIT",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": true,
+      "description": "Trampa enganchada que otorga visi\xF3n verdadera del objetivo durante la atadura si el disparo conecta."
     }
   },
   "kogmaw": {
@@ -17553,16 +17609,28 @@ var ABILITY_PART_2 = {
         "abilityName": "Dragon's Rage",
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
-        "description": "Dragon's Rage (R) lanza o suspende a los enemigos por el aire."
+        "description": "Dragon's Rage (R) eleva por el aire a los enemigos golpeados en la trayectoria."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Dragon's Rage",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Dragon's Rage (R) patea y desplaza forzadamente al campe\xF3n objetivo."
       }
     ],
     "reactsToStates": [],
     "conditionalEffects": [],
     "trueSight": {
-      "abilityKey": "Q",
+      "abilityKey": "E",
       "abilityName": "Sonic Wave / Tempest",
       "revealsStealth": true,
-      "description": "Onda s\xF3nica y tempestad que marcan y revelan con visi\xF3n verdadera a cualquier objetivo impactado."
+      "triggerMode": "AOE_ACTIVE",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": true,
+      "description": "Tempestad en \xE1rea alrededor de Lee Sin y Onda S\xF3nica revelan a enemigos impactados dentro de su alcance."
     }
   },
   "leona": {
@@ -17767,7 +17835,10 @@ var ABILITY_PART_2 = {
       "abilityKey": "E",
       "abilityName": "Help, Pix!",
       "revealsStealth": true,
-      "description": "Env\xEDa a Pix sobre el enemigo fijando visi\xF3n verdadera continua y disipando su camuflaje."
+      "triggerMode": "TARGETED_TETHER",
+      "requiresTargetVisible": true,
+      "breaksCombatInvisibility": true,
+      "description": "Env\xEDa a Pix sobre un objetivo visible para mantener visi\xF3n verdadera mientras permanezca marcado."
     },
     "onHitBuffProvider": true,
     "grantsAttackSpeed": true
@@ -18206,6 +18277,15 @@ var ABILITY_PART_2 = {
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
         "description": "Tidal Wave (R) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "KNOCKUP",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Tidal Wave",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Tidal Wave (R) derriba por el aire en \xE1rea a los enemigos alcanzados."
       }
     ],
     "reactsToStates": [],
@@ -18347,11 +18427,12 @@ var ABILITY_PART_2 = {
         "state": "MARK",
         "source": "ABILITY_Q",
         "abilityKey": "Q",
-        "abilityName": "Javelin Toss / Bushwhack (Hunted)",
+        "abilityName": "Javelin Toss / Takedown",
         "reliability": "CONDITIONAL",
         "areaOfEffect": false,
+        "form": "HUMAN",
         "conditionality": "HIT_CONDITION",
-        "description": "Javelin Toss (Q) y Bushwhack (W) aplican la marca de Caza, revelando al objetivo y potenciando el salto de Pounce en forma felina."
+        "description": "Javelin Toss (Q humana) y Bushwhack (W) aplican la marca de Caza solo si impacta el proyectil o se pisa la trampa."
       }
     ],
     "reactsToStates": [],
@@ -18364,9 +18445,12 @@ var ABILITY_PART_2 = {
     },
     "trueSight": {
       "abilityKey": "W",
-      "abilityName": "Bushwhack",
+      "abilityName": "Bushwhack / Javelin Toss",
       "revealsStealth": true,
-      "description": "Trampas que aplican la marca de Caza y visi\xF3n verdadera a los enemigos que las detonen."
+      "triggerMode": "PASSIVE_TRAP",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": false,
+      "description": "Trampas visibles (W) o impacto de lanza (Q) otorgan marca de Caza; no rompe sigilo proactivamente a voluntad."
     }
   },
   "nilah": {
@@ -18889,8 +18973,11 @@ var ABILITY_PART_2 = {
     "trueSight": {
       "abilityKey": "W",
       "abilityName": "Burrow / Tremor Sense",
-      "revealsStealth": true,
-      "description": "Rastrea la posici\xF3n de unidades ocultas, en niebla de guerra o en sigilo mediante vibraciones subterr\xE1neas."
+      "revealsStealth": false,
+      "triggerMode": "PASSIVE_SENSE",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": false,
+      "description": "Sentido s\xEDsmico que muestra pulsos de movimiento enemigo; no otorga visi\xF3n verdadera ni habilita selecci\xF3n de objetivos en sigilo."
     },
     "reactsToStates": [],
     "conditionalEffects": []
@@ -18926,6 +19013,15 @@ var ABILITY_PART_2 = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": true,
         "description": "Ferromancy: Crash Down (W) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Magnet Storm",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Magnet Storm (R) atrae y arrastra forzadamente hacia Rell a todos los enemigos cercanos."
       }
     ],
     "shieldBreak": {
@@ -19020,7 +19116,10 @@ var ABILITY_PART_2 = {
       "abilityKey": "R",
       "abilityName": "Thrill of the Hunt",
       "revealsStealth": true,
-      "description": "Visi\xF3n verdadera del depredador que expone al campe\xF3n enemigo m\xE1s cercano."
+      "triggerMode": "PROXIMITY_REVEAL",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": true,
+      "description": "Visi\xF3n verdadera de depredador que expone al campe\xF3n enemigo m\xE1s cercano durante la caza."
     },
     "benefitsFromBrush": true
   },
@@ -19353,6 +19452,15 @@ var ABILITY_PART_3 = {
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
         "description": "The Show Stopper (R) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "SUPPRESSION",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "The Show Stopper",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": false,
+        "description": "The Show Stopper (R) suprime por completo al campe\xF3n enemigo agarrado durante el traslado."
       }
     ],
     "reactsToStates": [],
@@ -19440,7 +19548,18 @@ var ABILITY_PART_3 = {
         "abilityName": "Dragon's Descent",
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
-        "description": "Dragon's Descent (R) transforma a Shyvana en drag\xF3n y arrastra/empuja forzadamente a los enemigos en su trayectoria."
+        "form": "DRAGON",
+        "description": "Dragon's Descent (R) transforma a Shyvana en drag\xF3n y arrastra a los enemigos en su trayectoria."
+      },
+      {
+        "state": "FEAR",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Dragon's Descent",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "form": "DRAGON",
+        "description": "Dragon's Descent (R) aterroriza y obliga a huir a los enemigos alcanzados en la trayectoria."
       }
     ],
     "tankBusting": {
@@ -19557,6 +19676,15 @@ var ABILITY_PART_3 = {
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
         "description": "Unstoppable Onslaught (R) lanza o suspende a los enemigos por el aire."
+      },
+      {
+        "state": "STUN",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Unstoppable Onslaught",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Unstoppable Onslaught (R) aturde en \xE1rea cercana al impacto seg\xFAn distancia recorrida."
       }
     ],
     "reactsToStates": [],
@@ -19799,22 +19927,13 @@ var ABILITY_PART_3 = {
     "profileCompleteness": "EXPLICIT_COMPLETE",
     "appliesStates": [
       {
-        "state": "DISPLACEMENT",
+        "state": "KNOCKUP",
         "source": "ABILITY_E",
         "abilityKey": "E",
         "abilityName": "Abscond / Abduct",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
-        "description": "Abduct (E2) arroja sus cadenas tirando de s\xED mismo hacia el enemigo y aturdiendo al objetivo."
-      },
-      {
-        "state": "STUN",
-        "source": "ABILITY_E",
-        "abilityKey": "E",
-        "abilityName": "Abscond / Abduct",
-        "reliability": "BASIC_ABILITY",
-        "areaOfEffect": false,
-        "description": "Abduct (E2) aturde (STUN) brevemente al primer enemigo alcanzado por las cadenas."
+        "description": "Abduct (E2) proyecta a Sylas hacia el primer enemigo alcanzado y lo derriba por el aire (KNOCKUP) brevemente."
       },
       {
         "state": "SLOW",
@@ -20070,7 +20189,34 @@ var ABILITY_PART_3 = {
         "abilityName": "Death Sentence",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
-        "description": "Death Sentence (Q) desplaza o reposiciona forzadamente a los objetivos."
+        "description": "Death Sentence (Q) arrastra forzadamente hacia Thresh al enemigo enganchado."
+      },
+      {
+        "state": "STUN",
+        "source": "ABILITY_Q",
+        "abilityKey": "Q",
+        "abilityName": "Death Sentence",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": false,
+        "description": "Death Sentence (Q) aturde a la primera unidad impactada durante la atadura."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_E",
+        "abilityKey": "E",
+        "abilityName": "Flay",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": true,
+        "description": "Flay (E) atrae o empuja en \xE1rea a los enemigos seg\xFAn la direcci\xF3n del latigazo."
+      },
+      {
+        "state": "SLOW",
+        "source": "ABILITY_E",
+        "abilityKey": "E",
+        "abilityName": "Flay",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": true,
+        "description": "Flay (E) ralentiza a los enemigos desplazados."
       }
     ],
     "reactsToStates": [],
@@ -20089,6 +20235,15 @@ var ABILITY_PART_3 = {
         "reliability": "ULTIMATE",
         "areaOfEffect": false,
         "description": "Buster Shot (R) desplaza o reposiciona forzadamente a los objetivos."
+      },
+      {
+        "state": "STUN",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Buster Shot",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Buster Shot (R) aturde al objetivo y enemigos cercanos impactados por el disparo."
       }
     ],
     "reactsToStates": [],
@@ -20105,8 +20260,17 @@ var ABILITY_PART_3 = {
         "abilityKey": "E",
         "abilityName": "Pillar of Ice",
         "reliability": "BASIC_ABILITY",
-        "areaOfEffect": false,
+        "areaOfEffect": true,
         "description": "Pillar of Ice (E) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_E",
+        "abilityKey": "E",
+        "abilityName": "Pillar of Ice",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": false,
+        "description": "Pillar of Ice (E) desplaza brevemente a quienes queden directamente sobre el pilar emergente."
       }
     ],
     "reactsToStates": [],
@@ -20187,6 +20351,9 @@ var ABILITY_PART_3 = {
       "abilityKey": "R",
       "abilityName": "Destiny",
       "revealsStealth": true,
+      "triggerMode": "GLOBAL_ACTIVE",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": true,
       "description": "Otorga visi\xF3n verdadera global revelando a todos los campeones enemigos e invisibilidades en todo el mapa.",
       "isGlobal": true
     }
@@ -20593,6 +20760,15 @@ var ABILITY_PART_3 = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
         "description": "Spectral Maw (W) aturde a los objetivos impactados."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Heartbreaker",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Heartbreaker (R) empuja hacia atr\xE1s a los enemigos cercanos distintos del objetivo principal."
       }
     ],
     "reactsToStates": [],
@@ -24600,15 +24776,24 @@ function evaluateAllMechanicalInteractions(champA, champB, context) {
   uniqueResults.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
   return uniqueResults;
 }
+var RELIABILITY_PRIORITY = {
+  PERMANENT: 6,
+  ON_HIT: 5,
+  SPAMMABLE: 4,
+  BASIC_ABILITY: 3,
+  CONDITIONAL: 2,
+  ULTIMATE: 1
+};
 function checkConditionalEffectUpgrade(champA, profileA, champB, profileB) {
   for (const upgrade of profileB.conditionalEffects) {
-    const applied = profileA.appliesStates.find((app) => {
+    const matchingStates = profileA.appliesStates.filter((app) => {
       if (app.state === upgrade.triggerState) return true;
       if (upgrade.triggerState === "IMMOBILIZED" && ["ROOT", "STUN", "KNOCKUP", "SUPPRESSION"].includes(app.state)) {
         return true;
       }
       return false;
-    });
+    }).sort((a, b) => (RELIABILITY_PRIORITY[b.reliability] || 0) - (RELIABILITY_PRIORITY[a.reliability] || 0));
+    const applied = matchingStates[0];
     if (applied) {
       const verb = applied.source === "BASIC_ATTACK" ? "aplican" : "aplica";
       const sourceLabel = applied.source === "BASIC_ATTACK" ? `Los ataques b\xE1sicos de ${champA.name} (${applied.abilityName})` : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name}`;
@@ -24624,13 +24809,18 @@ function checkConditionalEffectUpgrade(champA, profileA, champB, profileB) {
         POISON: "veneno (POISON)"
       };
       const stateDisplay = stateNames[applied.state] || applied.state.toLowerCase();
-      const frequencyDesc = applied.reliability === "PERMANENT" ? "de forma continua" : "en combate";
+      const isReliableContinuous = applied.reliability === "PERMANENT" || applied.reliability === "SPAMMABLE";
+      const isConditional = applied.reliability === "CONDITIONAL" || applied.reliability === "ULTIMATE" || Boolean(applied.conditionality) || upgrade.reliability === "CONDITIONAL" || upgrade.reliability === "ULTIMATE" || upgrade.triggerState === "SLOW" && !isReliableContinuous;
+      const frequencyDesc = applied.reliability === "PERMANENT" ? "de forma continua" : isConditional ? "de forma condicional o en ventana acotada" : "en combate";
       const upgradedDisplay = upgrade.upgradedEffect === "ROOT" ? "inmovilizaci\xF3n (ROOT)" : upgrade.upgradedEffect === "STUN" ? "aturdimiento (STUN)" : upgrade.upgradedEffect === "DAMAGE_AMPLIFICATION" ? "da\xF1o m\xE1gico potenciado y reducci\xF3n de enfriamiento" : upgrade.upgradedEffect;
+      const upgradePhrase = isConditional ? `puede potenciar ${upgrade.abilityName} (${upgrade.abilityKey}) de ${champB.name} de ${upgrade.baseEffect} a ${upgradedDisplay} si coincide en la ventana (${upgrade.upgradeDescription})` : `permite que ${upgrade.abilityName} (${upgrade.abilityKey}) de ${champB.name} se intensifique de ${upgrade.baseEffect} a ${upgradedDisplay} (${upgrade.upgradeDescription})`;
       return {
         category: "SYNERGY",
-        intensity: 4,
+        intensity: isConditional ? 3 : 4,
         interactionType: "MECHANICAL_UPGRADE",
-        description: `Activaci\xF3n mec\xE1nica de control intensificado: ${sourceLabel} ${verb} ${stateDisplay} ${frequencyDesc} sobre el objetivo; esto permite que ${upgrade.abilityName} (${upgrade.abilityKey}) de ${champB.name} se intensifique autom\xE1ticamente de ${upgrade.baseEffect} a ${upgradedDisplay} (${upgrade.upgradeDescription}).`
+        isConditional,
+        conditionalityDescription: isConditional ? `Activaci\xF3n dependiente de ventana o condici\xF3n en ${applied.abilityName} (${applied.abilityKey}) de ${champA.name}.` : void 0,
+        description: `Activaci\xF3n mec\xE1nica de control intensificado: ${sourceLabel} ${verb} ${stateDisplay} ${frequencyDesc} sobre el objetivo; esto ${upgradePhrase}.`
       };
     }
   }
@@ -24638,18 +24828,26 @@ function checkConditionalEffectUpgrade(champA, profileA, champB, profileB) {
 }
 function checkStateReactions(champA, profileA, champB, profileB) {
   for (const reaction of profileB.reactsToStates) {
-    const applied = profileA.appliesStates.find((app) => {
+    const matchingStates = profileA.appliesStates.filter((app) => {
       if (reaction.requiredState === "KNOCKUP" && (app.state === "KNOCKUP" || app.state === "DISPLACEMENT")) return true;
       if (reaction.requiredState === "POISON" && app.state === "POISON") return true;
       if (reaction.requiredState === "DISPLACEMENT" && (app.state === "DISPLACEMENT" || app.state === "KNOCKUP")) return true;
       if (reaction.requiredState === "IMMOBILIZED" && ["ROOT", "STUN", "KNOCKUP", "SUPPRESSION"].includes(app.state)) return true;
       return false;
     });
+    matchingStates.sort((a, b) => {
+      const aExact = a.state === reaction.requiredState ? 1 : 0;
+      const bExact = b.state === reaction.requiredState ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
+      return (RELIABILITY_PRIORITY[b.reliability] || 0) - (RELIABILITY_PRIORITY[a.reliability] || 0);
+    });
+    const applied = matchingStates[0];
     if (!applied) continue;
     if (reaction.conditionType === "TARGET_AIRBORNE" && reaction.abilityKey === "R") {
-      const isConditional2 = applied.reliability === "CONDITIONAL";
-      const conditionalityDescription = isConditional2 ? `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} puede proveer suspensi\xF3n a\xE9rea condicionalmente (sujeto a acumulaci\xF3n de cargas/preparaci\xF3n de habilidad), no de forma incondicional.` : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} provee derribo a\xE9reo en impacto sin requisitos de acumulaci\xF3n previa.`;
-      const prepNote = isConditional2 ? ` (Aviso de condicionalidad: ${applied.abilityName} requiere preparaci\xF3n previa de cargas para proyectar la suspensi\xF3n, por lo que la habilitaci\xF3n es condicional)` : ` (Habilitaci\xF3n directa sin preparaci\xF3n de cargas)`;
+      const isDisplacementFallback = applied.state !== "KNOCKUP";
+      const isConditional2 = applied.reliability === "CONDITIONAL" || Boolean(applied.conditionality) || isDisplacementFallback;
+      const conditionalityDescription = isConditional2 ? `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} puede proveer suspensi\xF3n a\xE9rea condicionalmente (${isDisplacementFallback ? "solo durante la breve ventana de desplazamiento" : "sujeto a acumulaci\xF3n de cargas/preparaci\xF3n de habilidad"}), no de forma incondicional.` : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} provee derribo a\xE9reo en impacto sin requisitos de acumulaci\xF3n previa.`;
+      const prepNote = isConditional2 ? ` (Aviso de condicionalidad: ${applied.abilityName} requiere preparaci\xF3n o una ventana breve de desplazamiento para proyectar la suspensi\xF3n, por lo que la habilitaci\xF3n es condicional)` : ` (Habilitaci\xF3n directa sin preparaci\xF3n de cargas)`;
       return {
         category: "SYNERGY",
         intensity: isConditional2 ? 4 : reaction.intensity || 5,
@@ -25216,22 +25414,46 @@ function checkInvulnerabilityBurstCounter(champA, profileA, champB, profileB, co
 }
 function checkTrueSightStealthCounter(champA, profileA, champB, profileB, context) {
   const sight = profileA.trueSight;
-  if (!sight) return null;
+  if (!sight || sight.revealsStealth === false || sight.triggerMode === "PASSIVE_SENSE") return null;
   const capsB = getChampionCapabilities(champB.id);
   const hasStealth = capsB?.utility?.hasStealth || profileB.appliesStates?.some((s) => s.state === "STEALTH");
   if (!hasStealth) return null;
   const toolName = sight.abilityName;
   const toolKey = sight.abilityKey;
   const toolType = sight.description;
-  const isGlobal = Boolean(sight.isGlobal);
-  const intensity = isGlobal ? 4 : 3;
+  const mode = sight.triggerMode;
+  const isGlobal = Boolean(sight.isGlobal) || mode === "GLOBAL_ACTIVE";
+  const isTrapOnly = mode === "PASSIVE_TRAP";
+  const requiresVisibleTarget = Boolean(sight.requiresTargetVisible) || mode === "TARGETED_TETHER";
+  const isSkillshotOrConditional = mode === "SKILLSHOT_HIT" || mode === "PROXIMITY_REVEAL" || isTrapOnly || requiresVisibleTarget;
+  const intensity = isGlobal ? 4 : isTrapOnly ? 2 : 3;
   const category = getEnemyRelationCategory(champA, champB, context, isGlobal);
-  const impactDesc = `Revelaci\xF3n de sigilo y camuflaje: ${toolName} (${toolKey}) de ${champA.name} proporciona ${toolType}, anulando la invisibilidad de ${champB.name} y eliminando su principal herramienta de escape o emboscada sorpresiva.`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede demorar su activaci\xF3n de sigilo hasta que la marca de visi\xF3n verdadera expire (2-4s) o reposicionarse fuera del alcance de la atadura antes de re-emboscar.`;
+  let impactDesc;
+  let counterplayDesc;
+  let conditionalityDescription;
+  if (isTrapOnly) {
+    conditionalityDescription = `${toolName} (${toolKey}) solo revela si ${champB.name} pisa una trampa o recibe un proyectil lento; no disipa el sigilo a voluntad.`;
+    impactDesc = `Revelaci\xF3n condicional por trampa/marca: ${toolName} (${toolKey}) de ${champA.name} aporta ${toolType}, pudiendo revelar a ${champB.name} \xFAnicamente si detona la trampa o recibe la marca de Caza.`;
+    counterplayDesc = ` Sin embargo, no anula la invisibilidad proactivamente: ${champB.name} puede evitar las trampas visibles, usar \xE1ngulos limpios para flanquear o esperar a que expire la marca.`;
+  } else if (requiresVisibleTarget) {
+    conditionalityDescription = `${toolName} (${toolKey}) exige fijar a ${champB.name} mientras a\xFAn es visible antes de que entre en sigilo.`;
+    impactDesc = `Revelaci\xF3n reactiva sobre objetivo fijado: ${toolName} (${toolKey}) de ${champA.name} aplica ${toolType}, manteniendo visible a ${champB.name} si logra seleccionarlo antes de que active el sigilo.`;
+    counterplayDesc = ` No obstante, ${champB.name} conserva la iniciativa si entra en invisibilidad fuera de alcance o antes de recibir la habilidad.`;
+  } else if (mode === "SKILLSHOT_HIT") {
+    conditionalityDescription = `${toolName} (${toolKey}) exige acertar primero un disparo no teledirigido sobre ${champB.name}.`;
+    impactDesc = `Revelaci\xF3n condicionada a impacto: ${toolName} (${toolKey}) de ${champA.name} proporciona ${toolType}, exponiendo a ${champB.name} durante la ventana si conecta el proyectil.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede esquivar la trayectoria o esperar a que la marca expire (2-4s) antes de re-entrar en combate.`;
+  } else {
+    impactDesc = `Revelaci\xF3n de sigilo y camuflaje: ${toolName} (${toolKey}) de ${champA.name} proporciona ${toolType}, delatando la posici\xF3n invisible de ${champB.name} y dificultando sus rutas de emboscada o escape.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede demorar su activaci\xF3n de sigilo hasta que la ventana de visi\xF3n verdadera expire o buscar \xE1ngulos fuera de su alcance.`;
+  }
   return {
     category,
     advantagedChampId: champA.id,
     intensity,
+    isConditional: isSkillshotOrConditional,
+    conditionalityDescription,
+    strategicWeight: isGlobal ? "HIGH" : isTrapOnly ? "SITUATIONAL" : "MODERATE",
     interactionType: "TRUE_SIGHT_STEALTH_REVEAL",
     description: impactDesc + counterplayDesc
   };
@@ -26010,14 +26232,12 @@ var ddragonAbilityFacts_default = { source: "Riot Data Dragon", version: "16.23.
 var ddragonDiscrepancies_default = {
   version: "16.23.1",
   note: "Clasificaci\xF3n autom\xE1tica por reglas generales con evidencia textual. No sobrescribe perfiles.",
-  total: 189,
+  total: 168,
   byClass: {
-    DIFERENCIA_DE_ALCANCE: 70,
-    EFECTO_IMPLICITO_O_CONDICIONAL: 59,
-    REQUIERE_VERIFICACION: 24,
-    TOOLTIP_INCOMPLETO: 18,
-    ERROR_DEL_PERFIL: 15,
-    DATO_DESACTUALIZADO: 3
+    DIFERENCIA_DE_ALCANCE: 71,
+    EFECTO_IMPLICITO_O_CONDICIONAL: 56,
+    REQUIERE_VERIFICACION: 22,
+    TOOLTIP_INCOMPLETO: 19
   },
   items: [
     {
@@ -26026,7 +26246,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Aatrox fires a chain, Slowing the first enemy hit by #% for # seconds and dealing # physical damage."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Aatrox fires a chain, Slowing the first enemy hit by #% for # seconds and dealing # physical damage."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26084,21 +26304,12 @@ var ddragonDiscrepancies_default = {
       resolution: "Confirmado por texto (confianza baja); se conserva el estado del perfil"
     },
     {
-      champion: "ambessa",
-      slot: "R",
-      state: "STUN",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Active: Ambessa becomes Unstoppable and blinks to the farthest enemy champion in a line, Suppressing the target for # seconds and then slamming them into the gr"; el perfil cubre el 72% de los casos de STUN, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
-    },
-    {
       champion: "anivia",
       slot: "Q",
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Anivia fires a massive chunk of ice, dealing # magic damage and Chilling enemies for # seconds, Slowing them by #%."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Anivia fires a massive chunk of ice, dealing # magic damage and Chilling enemies for # seconds, Slowing them by #%."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26134,7 +26345,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Afterwards, Blitzcrank is Slowed by #% for # seconds.#"',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Afterwards, Blitzcrank is Slowed by #% for # seconds.#"',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26143,7 +26354,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Braum propels freezing ice from his shield, dealing # magic damage to the first enemy hit and Slowing them by #% decaying over # seconds."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Braum propels freezing ice from his shield, dealing # magic damage to the first enemy hit and Slowing them by #% decaying over # seconds."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26219,15 +26430,6 @@ var ddragonDiscrepancies_default = {
       resolution: "El modelo incorpora el estado como hecho de Data Dragon; la condici\xF3n queda en la evidencia"
     },
     {
-      champion: "draven",
-      slot: "E",
-      state: "DISPLACEMENT",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Draven chucks a sideways axe that deals # physical damage, Knocks Back, and Slows by #% for # seconds.#"; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
-    },
-    {
       champion: "evelynn",
       slot: "W",
       state: "CHARM",
@@ -26296,7 +26498,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Begin Charging: Galio reduces incoming magic damage by # and incoming physical damage by # and Slows himself by #%."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Begin Charging: Galio reduces incoming magic damage by # and incoming physical damage by # and Slows himself by #%."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26322,9 +26524,9 @@ var ddragonDiscrepancies_default = {
       slot: "W",
       state: "STUN",
       direction: "SOLO_PERFIL",
-      class: "DATO_DESACTUALIZADO",
-      evidence: 'Nombre en perfil "Wallop" \u2260 16.23.1 "Hyper / Wallop"',
-      resolution: "Requiere revisar el perfil contra el parche 16.23.1"
+      class: "TOOLTIP_INCOMPLETO",
+      evidence: 'La descripci\xF3n oficial lo nombra sin tag <status>: "Mega Gnar is too enraged to be hyper and instead can rear up on his hind legs and smash down on the area in front of him"',
+      resolution: "Confirmado por texto (confianza baja); se conserva el estado del perfil"
     },
     {
       champion: "gnar",
@@ -26332,7 +26534,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Bouncing off an enemy deals # physical damage and briefly Slows by #%.#"',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Bouncing off an enemy deals # physical damage and briefly Slows by #%.#"',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26341,7 +26543,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Mega Gnar: Gnar tosses nearby enemies, dealing # physical damage, Knocking Back, and Slowing them by #% for # seconds."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Mega Gnar: Gnar tosses nearby enemies, dealing # physical damage, Knocking Back, and Slowing them by #% for # seconds."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26381,24 +26583,6 @@ var ddragonDiscrepancies_default = {
       resolution: "Confirmado por texto (confianza baja); se conserva el estado del perfil"
     },
     {
-      champion: "heimerdinger",
-      slot: "R",
-      state: "STUN",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "The Stun and Slow areas are larger."; el perfil cubre el 72% de los casos de STUN, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
-    },
-    {
-      champion: "heimerdinger",
-      slot: "R",
-      state: "SLOW",
-      direction: "SOLO_DATA_DRAGON",
-      class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "The Stun and Slow areas are larger."',
-      resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
-    },
-    {
       champion: "hwei",
       slot: "Q",
       state: "ROOT",
@@ -26413,7 +26597,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Molten Fissure Hwei unleashes a path of eruptions, dealing # magic damage in an area and leaving behind pools of lava that Slow enemies by #% and deal # magic d"',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Molten Fissure Hwei unleashes a path of eruptions, dealing # magic damage in an area and leaving behind pools of lava that Slow enemies by #% and deal # magic d"',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26422,7 +26606,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Crushing Maw Hwei paints a set of jaws at a target location that Drags enemies to the center dealing # magic damage and Slowing enemies caught by #% decaying ov"',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Crushing Maw Hwei paints a set of jaws at a target location that Drags enemies to the center dealing # magic damage and Slowing enemies caught by #% decaying ov"',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26448,9 +26632,9 @@ var ddragonDiscrepancies_default = {
       slot: "E",
       state: "STEALTH",
       direction: "SOLO_PERFIL",
-      class: "DATO_DESACTUALIZADO",
-      evidence: 'Nombre en perfil "Supercharge (Evolucionada)" \u2260 16.23.1 "Supercharge"',
-      resolution: "Requiere revisar el perfil contra el parche 16.23.1"
+      class: "DIFERENCIA_DE_ALCANCE",
+      evidence: "STEALTH no se expresa mediante tags <status> de Data Dragon",
+      resolution: "Se conserva el estado del perfil; no hay fuente cruzada disponible"
     },
     {
       champion: "karma",
@@ -26458,7 +26642,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Karma fires a blast of energy, dealing # magic damage to the first target hit and surrounding enemies, and Slowing them by #% for # seconds.#"',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Karma fires a blast of energy, dealing # magic damage to the first target hit and surrounding enemies, and Slowing them by #% for # seconds.#"',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26467,7 +26651,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Inner Flame: Deals an additional # magic damage and leaves behind a circle of flame, Slowing enemies and dealing an additional # magic damage.Focused Resolve: K"',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Inner Flame: Deals an additional # magic damage and leaves behind a circle of flame, Slowing enemies and dealing an additional # magic damage.Focused Resolve: K"',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26539,7 +26723,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Shadow Assassin: Gain #% Move Speed, Slow immunity, and reduce the Cooldown to # seconds.#"',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Shadow Assassin: Gain #% Move Speed, Slow immunity, and reduce the Cooldown to # seconds.#"',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26557,7 +26741,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: `El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Passive: Leveling up this Ability allows Kha'zix to Evolve one of his Abilities, granting it additional effects.Taste Their Fear: Gain Ability range, Attack ran"`,
+      evidence: `El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Passive: Leveling up this Ability allows Kha'zix to Evolve one of his Abilities, granting it additional effects.Taste Their Fear: Gain Ability range, Attack ran"`,
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26577,24 +26761,6 @@ var ddragonDiscrepancies_default = {
       class: "EFECTO_IMPLICITO_O_CONDICIONAL",
       evidence: 'Tag con condici\xF3n en la misma frase: "If Kled stays near a hooked enemy for # seconds, he yanks out the trap, dealing # physical damage, Pulling them, and Slowing by #% for # seconds.#"',
       resolution: "El modelo incorpora el estado como hecho de Data Dragon; la condici\xF3n queda en la evidencia"
-    },
-    {
-      champion: "kled",
-      slot: "R",
-      state: "KNOCKUP",
-      direction: "SOLO_PERFIL",
-      class: "REQUIERE_VERIFICACION",
-      evidence: "Ni la descripci\xF3n ni los tags de 16.23.1 mencionan KNOCKUP",
-      resolution: "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
-    },
-    {
-      champion: "kled",
-      slot: "R",
-      state: "DISPLACEMENT",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Skaarl rams the first enemy champion encountered, dealing # to # max Health magic damage (based on distance travelled) and briefly Knocking Back.#"; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
     },
     {
       champion: "ksante",
@@ -26624,15 +26790,6 @@ var ddragonDiscrepancies_default = {
       resolution: "El modelo incorpora el estado como hecho de Data Dragon; la condici\xF3n queda en la evidencia"
     },
     {
-      champion: "leesin",
-      slot: "R",
-      state: "DISPLACEMENT",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Lee Sin performs a powerful roundhouse kick Knocking Back an enemy champion and dealing # physical damage."; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
-    },
-    {
       champion: "locke",
       slot: "Q",
       state: "MARK",
@@ -26647,7 +26804,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Nails apply a #/#/#% Slow for #/#/# seconds, stacking with the amount of nails hit."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Nails apply a #/#/#% Slow for #/#/# seconds, stacking with the amount of nails hit."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26656,7 +26813,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Locke throws a binding artifact to a location, dealing # magic damage and Slowing enemies in the area by #%, decaying over # seconds."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Locke throws a binding artifact to a location, dealing # magic damage and Slowing enemies in the area by #%, decaying over # seconds."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26683,7 +26840,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Malphite launches a shard of earth at an enemy, dealing # magic damage and Slowing them by #% for # seconds."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Malphite launches a shard of earth at an enemy, dealing # magic damage and Slowing them by #% for # seconds."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26692,7 +26849,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Active: Master Yi enters a trance, gaining #% Move Speed, #% Attack Speed, and immunity to Slows for # seconds."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Active: Master Yi enters a trance, gaining #% Move Speed, #% Attack Speed, and immunity to Slows for # seconds."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26773,17 +26930,8 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Naafiri dashes at an enemy champion, dealing # physical damage and briefly Slowing them."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Naafiri dashes at an enemy champion, dealing # physical damage and briefly Slowing them."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
-    },
-    {
-      champion: "nami",
-      slot: "R",
-      state: "KNOCKUP",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Nami summons a tidal wave, Knocking Up for 0.5 seconds, Slowing by #%, and dealing # magic damage."; el perfil cubre el 79% de los casos de KNOCKUP, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
     },
     {
       champion: "nasus",
@@ -26817,9 +26965,9 @@ var ddragonDiscrepancies_default = {
       slot: "Q",
       state: "MARK",
       direction: "SOLO_PERFIL",
-      class: "DATO_DESACTUALIZADO",
-      evidence: 'Nombre en perfil "Javelin Toss / Bushwhack (Hunted)" \u2260 16.23.1 "Javelin Toss / Takedown"',
-      resolution: "Requiere revisar el perfil contra el parche 16.23.1"
+      class: "DIFERENCIA_DE_ALCANCE",
+      evidence: "MARK no se expresa mediante tags <status> de Data Dragon",
+      resolution: "Se conserva el estado del perfil; no hay fuente cruzada disponible"
     },
     {
       champion: "orianna",
@@ -26854,7 +27002,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "He throws his spear from above which in a small area deals # physical damage and Slows by #% for # seconds."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "He throws his spear from above which in a small area deals # physical damage and Slows by #% for # seconds."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26899,7 +27047,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Begin Casting: Poppy begins charging her hammer for up to # seconds, Slowing herself by #%."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Begin Casting: Poppy begins charging her hammer for up to # seconds, Slowing herself by #%."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -26955,15 +27103,6 @@ var ddragonDiscrepancies_default = {
       class: "REQUIERE_VERIFICACION",
       evidence: "Ni la descripci\xF3n ni los tags de 16.23.1 mencionan SLOW",
       resolution: "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
-    },
-    {
-      champion: "rell",
-      slot: "R",
-      state: "DISPLACEMENT",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Rell explodes in a magnetic fury, violently Pulling nearby enemies towards herself."; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
     },
     {
       champion: "renata",
@@ -27065,15 +27204,6 @@ var ddragonDiscrepancies_default = {
       resolution: "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
     },
     {
-      champion: "sett",
-      slot: "R",
-      state: "SUPPRESSION",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: `Tag <status> incondicional de Riot: "Sett grabs an enemy champion and Suppresses them as he carries them forward, then slams them into the ground, dealing # plus #% of the grabbed enemy's bonus Hea"; el perfil cubre el 83% de los casos de SUPPRESSION, esta es una omisi\xF3n`,
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
-    },
-    {
       champion: "shaco",
       slot: "R",
       state: "FEAR",
@@ -27090,15 +27220,6 @@ var ddragonDiscrepancies_default = {
       class: "REQUIERE_VERIFICACION",
       evidence: "Ni la descripci\xF3n ni los tags de 16.23.1 mencionan DISPLACEMENT",
       resolution: "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
-    },
-    {
-      champion: "shyvana",
-      slot: "R",
-      state: "FEAR",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Active: Shyvana transforms into her Dragon Form, becoming Unstoppable, and flying to the target location breathing fire on enemies below dealing # magic damage "; el perfil cubre el 73% de los casos de FEAR, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
     },
     {
       champion: "singed",
@@ -27133,7 +27254,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Release: Sion slams his axe down, briefly Slowing and dealing between # and # physical damage based on charge time."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Release: Sion slams his axe down, briefly Slowing and dealing between # and # physical damage based on charge time."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27148,19 +27269,10 @@ var ddragonDiscrepancies_default = {
     {
       champion: "sion",
       slot: "R",
-      state: "STUN",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Enemies close to Sion are Stunned for between # and # seconds based on distance travelled."; el perfil cubre el 72% de los casos de STUN, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
-    },
-    {
-      champion: "sion",
-      slot: "R",
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Enemies in a larger area are Slowed by #% for 3 seconds.#"',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Enemies in a larger area are Slowed by #% for 3 seconds.#"',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27196,7 +27308,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Smolder lets out an adorable flaming sneeze, dealing # physical damage and Slowing by #% for # seconds."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Smolder lets out an adorable flaming sneeze, dealing # physical damage and Slowing by #% for # seconds."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27205,7 +27317,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Power Chord - Tempo: Power Chord also Slows the target by # for # seconds.#"',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Power Chord - Tempo: Power Chord also Slows the target by # for # seconds.#"',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27218,39 +27330,12 @@ var ddragonDiscrepancies_default = {
       resolution: "Confirmado por texto (confianza baja); se conserva el estado del perfil"
     },
     {
-      champion: "sylas",
-      slot: "E",
-      state: "DISPLACEMENT",
-      direction: "SOLO_PERFIL",
-      class: "EFECTO_IMPLICITO_O_CONDICIONAL",
-      evidence: 'La descripci\xF3n oficial lo nombra sin tag <status>: "Sylas can recast the ability to throw his chains out, pulling himself to an enemy he hits."',
-      resolution: "Confirmado por texto (confianza baja); se conserva el estado del perfil"
-    },
-    {
-      champion: "sylas",
-      slot: "E",
-      state: "STUN",
-      direction: "SOLO_PERFIL",
-      class: "REQUIERE_VERIFICACION",
-      evidence: "Ni la descripci\xF3n ni los tags de 16.23.1 mencionan STUN",
-      resolution: "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
-    },
-    {
-      champion: "sylas",
-      slot: "E",
-      state: "KNOCKUP",
-      direction: "SOLO_DATA_DRAGON",
-      class: "EFECTO_IMPLICITO_O_CONDICIONAL",
-      evidence: 'Tag con condici\xF3n en la misma frase: "Recast: Sylas throws his chains, pulling himself to the first enemy hit, dealing # magic damage, and Knocking Up for # seconds.#"',
-      resolution: "El modelo incorpora el estado como hecho de Data Dragon; la condici\xF3n queda en la evidencia"
-    },
-    {
       champion: "syndra",
       slot: "E",
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: `El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "# Splinters of Wrath: This Ability's width is increased and Slows enemies by #% for # seconds.#"`,
+      evidence: `El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "# Splinters of Wrath: This Ability's width is increased and Slows enemies by #% for # seconds.#"`,
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27259,7 +27344,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Tahm Kench is Slowed by #% and Grounded during this effect."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Tahm Kench is Slowed by #% and Grounded during this effect."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27277,7 +27362,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Casts on worked ground cost # Mana and have #% less Cooldown, consume the Worked Ground, and hurl a boulder that Slows enemies it hits by #% for # seconds, deal"',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Casts on worked ground cost # Mana and have #% less Cooldown, consume the Worked Ground, and hurl a boulder that Slows enemies it hits by #% for # seconds, deal"',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27336,33 +27421,6 @@ var ddragonDiscrepancies_default = {
     },
     {
       champion: "thresh",
-      slot: "Q",
-      state: "STUN",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Thresh throws out his scythe, Stunning the first unit hit and Pulling them towards Thresh for # seconds."; el perfil cubre el 72% de los casos de STUN, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
-    },
-    {
-      champion: "thresh",
-      slot: "E",
-      state: "DISPLACEMENT",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Active: Thresh whips his chains, Pulling or Pushing enemies in the direction of the swing."; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
-    },
-    {
-      champion: "thresh",
-      slot: "E",
-      state: "SLOW",
-      direction: "SOLO_DATA_DRAGON",
-      class: "EFECTO_IMPLICITO_O_CONDICIONAL",
-      evidence: 'Tag con condici\xF3n en la misma frase: "Enemies hit are also Slowed by #% for # second and take # magic damage.#"',
-      resolution: "El modelo incorpora el estado como hecho de Data Dragon; la condici\xF3n queda en la evidencia"
-    },
-    {
-      champion: "thresh",
       slot: "R",
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
@@ -27376,17 +27434,8 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Tristana launches herself, dealing # magic damage and Slowing by #% for # seconds upon landing."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Tristana launches herself, dealing # magic damage and Slowing by #% for # seconds upon landing."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
-    },
-    {
-      champion: "tristana",
-      slot: "R",
-      state: "STUN",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Tristana fires a massive cannonball, dealing # magic damage to the target, Knocking Back and Stunning them and surrounding enemies for # seconds.#"; el perfil cubre el 72% de los casos de STUN, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
     },
     {
       champion: "trundle",
@@ -27396,15 +27445,6 @@ var ddragonDiscrepancies_default = {
       class: "EFECTO_IMPLICITO_O_CONDICIONAL",
       evidence: `Tag con condici\xF3n en la misma frase: "Trundle's next Attack deals # physical damage and briefly Slows by #%, then Trundle gains # Attack Damage for # seconds and the enemy loses # Attack Damage for "`,
       resolution: "El modelo incorpora el estado como hecho de Data Dragon; la condici\xF3n queda en la evidencia"
-    },
-    {
-      champion: "trundle",
-      slot: "E",
-      state: "DISPLACEMENT",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Trundle creates an icy pillar for # seconds, briefly Knocking Back enemies directly over it and Slowing nearby enemies by #%.#"; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
     },
     {
       champion: "twitch",
@@ -27457,7 +27497,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Urgot fires a chem-drill, impaling the first champion hit, dealing # physical damage and Slowing for # seconds by 1% per 1% missing Health, up to #%."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Urgot fires a chem-drill, impaling the first champion hit, dealing # physical damage and Slowing for # seconds by 1% per 1% missing Health, up to #%."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27502,7 +27542,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: `El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Vel'Koz channels a ray of energy that follows the cursor, dealing a total of # magic damage over 2.5 seconds and Slowing by #%."`,
+      evidence: `El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Vel'Koz channels a ray of energy that follows the cursor, dealing a total of # magic damage over 2.5 seconds and Slowing by #%."`,
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27529,7 +27569,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Begin Charging: Vi begins charging a powerful punch, Slowing herself by #%."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Begin Charging: Vi begins charging a powerful punch, Slowing herself by #%."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27565,7 +27605,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Begin Charging: Viego begins gathering Mist, Slowing himself by #%."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Begin Charging: Viego begins gathering Mist, Slowing himself by #%."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27574,17 +27614,8 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "On arrival he Attacks the champion with the lowest percent Health, briefly Slowing them by #% and dealing # + #% missing Health physical damage."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "On arrival he Attacks the champion with the lowest percent Health, briefly Slowing them by #% and dealing # + #% missing Health physical damage."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
-    },
-    {
-      champion: "viego",
-      slot: "R",
-      state: "DISPLACEMENT",
-      direction: "SOLO_DATA_DRAGON",
-      class: "ERROR_DEL_PERFIL",
-      evidence: 'Tag <status> incondicional de Riot: "Other nearby enemies are Knocked Back and take # physical damage.#"; el perfil cubre el 71% de los casos de DISPLACEMENT, esta es una omisi\xF3n',
-      resolution: "Resuelto en el modelo: se incorpora el tag oficial (fuente DATA_DRAGON). El archivo del perfil no se reescribe autom\xE1ticamente"
     },
     {
       champion: "vladimir",
@@ -27619,7 +27650,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Begin Charging: Xerath begins charging an arcane beam, Slowing himself gradually up to 50%."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Begin Charging: Xerath begins charging an arcane beam, Slowing himself gradually up to 50%."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27655,7 +27686,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Enemies struck are dealt # magic damage and Slowed by #% for # seconds, increased by #% per wave hit."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Enemies struck are dealt # magic damage and Slowed by #% for # seconds, increased by #% per wave hit."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27664,7 +27695,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Zac stretches his arm out, attaching it to the first enemy hit to deal # magic damage and briefly Slow them."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Zac stretches his arm out, attaching it to the first enemy hit to deal # magic damage and briefly Slow them."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     },
     {
@@ -27718,7 +27749,7 @@ var ddragonDiscrepancies_default = {
       state: "SLOW",
       direction: "SOLO_DATA_DRAGON",
       class: "DIFERENCIA_DE_ALCANCE",
-      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (71% de cobertura); tag: "Vine Lashers have 400 range, and their Attacks Slow by #% for # seconds."',
+      evidence: 'El perfil no sigue sistem\xE1ticamente SLOW (73% de cobertura); tag: "Vine Lashers have 400 range, and their Attacks Slow by #% for # seconds."',
       resolution: "El modelo incorpora el tag oficial como hecho de Data Dragon"
     }
   ]
@@ -33088,17 +33119,23 @@ function evaluateCompositionValue2(input) {
   ];
   const advantages = ledgerAB.getAdvantages();
   const disadvantages = ledgerAB.getDisadvantages();
+  const holisticSelf = buildHolisticProfile(allySquad, enemySquad);
+  const { counts, dimensions } = holisticSelf;
+  const frontlinersCount = counts.tanks + counts.bruisers;
+  const hasRangedCore = allySquad.some((a) => !a.cap.isMelee && a.cap.attackRange >= 500);
+  const hasDedicatedSplit = allySquad.some((a) => (a.role === "TOP" || a.role === "MID") && isGeneralizedSplitPusher(a.championId));
+  const hasBacklineThreat = allySquad.some((a) => a.cap.mobility.dashIntensity === "HIGH" || a.cap.mobility.hasBlinks) || counts.engageTools > 0;
   const interactionBreakdown = {
-    engage: advantages.find((a) => a.toLowerCase().includes("initiat")) || "Engagement vectors balanced between frontline initiates.",
-    disengage: advantages.find((a) => a.toLowerCase().includes("disengage") || a.toLowerCase().includes("peel")) || "Defensive disengage tools sufficient against forward enemy posturing.",
-    frontline: advantages.find((a) => a.toLowerCase().includes("frontline") || a.toLowerCase().includes("durab")) || "Frontline durability matched against enemy damage output.",
-    backlineAccess: advantages.find((a) => a.toLowerCase().includes("dive") || a.toLowerCase().includes("carry")) || "Backline access windows dependent on defensive cooldown tracking.",
-    damageProfile: advantages.find((a) => a.toLowerCase().includes("damage") || a.toLowerCase().includes("armor") || a.toLowerCase().includes("resist")) || "Mixed damage delivery prevents defensive resistance stonewalling.",
-    rangeAndSpacing: advantages.find((a) => a.toLowerCase().includes("range") || a.toLowerCase().includes("poke") || a.toLowerCase().includes("spacing")) || "Neutral objective river spacing contested evenly.",
-    waveAndObjectives: advantages.find((a) => a.toLowerCase().includes("tempo") || a.toLowerCase().includes("objective") || a.toLowerCase().includes("wave")) || "Waveclear and siege tempo balanced across major lanes.",
-    splitPush: advantages.find((a) => a.toLowerCase().includes("split") || a.toLowerCase().includes("sidelane")) || "Side-lane duel pressure matched across primary lanes.",
-    pickPotential: advantages.find((a) => a.toLowerCase().includes("pick") || a.toLowerCase().includes("hook") || a.toLowerCase().includes("isolat")) || "Vision and catch potential active around objective choke points.",
-    teamfightStructure: advantages.find((a) => a.toLowerCase().includes("wombo") || a.toLowerCase().includes("teamfight") || a.toLowerCase().includes("combo")) || "5v5 teamfight coordination dependent on target focus."
+    engage: advantages.find((a) => a.toLowerCase().includes("initiat")) || (allySquad.length >= 2 && counts.engageTools === 0 ? "Sin iniciador primario confirmado en la alineaci\xF3n; el equipo depende de picks aislados, escaramuzas o errores rivales." : counts.engageTools === 1 ? "Iniciaci\xF3n apoyada en una sola pieza; la entrada depende de sus enfriamientos y \xE1ngulo." : "Vectores de iniciaci\xF3n disponibles condicionados a la coordinaci\xF3n grupal."),
+    disengage: advantages.find((a) => a.toLowerCase().includes("disengage") || a.toLowerCase().includes("peel")) || (allySquad.length >= 2 && counts.disengageTools === 0 ? "Sin herramientas dedicadas de pelado o desenganche; la retaguardia queda expuesta frente a entradas directas." : "Cobertura defensiva y herramientas de desenganche presentes para contener entradas frontales."),
+    frontline: advantages.find((a) => a.toLowerCase().includes("frontline") || a.toLowerCase().includes("durab")) || (allySquad.length >= 2 && counts.tanks === 0 && frontlinersCount === 0 ? "Sin tanque ni primera l\xEDnea resistente confirmada; carece de mitigaci\xF3n frontal para combates prolongados 5v5." : counts.tanks === 0 && frontlinersCount >= 1 ? "Primera l\xEDnea sostenida por luchadores sin tanque puro de mitigaci\xF3n; vulnerable a combates frontales largos." : counts.tanks === 1 ? "Primera l\xEDnea apoyada en un \xFAnico tanque; su ca\xEDda expone la retaguardia." : "Durabilidad frontal m\xFAltiple frente al volumen de da\xF1o enemigo."),
+    backlineAccess: advantages.find((a) => a.toLowerCase().includes("dive") || a.toLowerCase().includes("carry")) || (allySquad.length >= 2 && !hasBacklineThreat ? "Acceso limitado hacia la retaguardia rival; depende de superar primero la l\xEDnea frontal enemiga." : "Ventanas de acceso a retaguardia dependientes de enfriamientos defensivos y control de flancos."),
+    damageProfile: advantages.find((a) => a.toLowerCase().includes("damage") || a.toLowerCase().includes("armor") || a.toLowerCase().includes("resist")) || (allySquad.length >= 3 && counts.magicMono === 0 && counts.mixedOrTrue === 0 ? "Perfil concentrado en da\xF1o f\xEDsico sin amenaza m\xE1gica relevante; expuesto a acumulaci\xF3n temprana de armadura." : allySquad.length >= 3 && counts.physicalMono === 0 && counts.mixedOrTrue === 0 ? "Perfil concentrado en da\xF1o m\xE1gico sin amenaza f\xEDsica sostenida; expuesto a resistencia m\xE1gica en peleas largas." : counts.physicalMono >= 1 && (counts.magicMono >= 1 || counts.mixedOrTrue >= 1) ? "Distribuci\xF3n mixta de da\xF1o f\xEDsico y m\xE1gico que dificulta la acumulaci\xF3n unilateral de resistencias." : "Perfil de da\xF1o en definici\xF3n seg\xFAn los carriles a\xFAn pendientes."),
+    rangeAndSpacing: advantages.find((a) => a.toLowerCase().includes("range") || a.toLowerCase().includes("poke") || a.toLowerCase().includes("spacing")) || (allySquad.length >= 3 && !hasRangedCore ? "Alineaci\xF3n sin alcance sostenido relevante; vulnerable a desgaste a distancia y control de zona enemigo." : "Control de espacio y alcance equilibrado en escaramuzas de r\xEDo y asedio."),
+    waveAndObjectives: advantages.find((a) => a.toLowerCase().includes("tempo") || a.toLowerCase().includes("objective") || a.toLowerCase().includes("wave")) || (allySquad.length >= 3 && counts.waveclearStrong === 0 ? "Limpieza de oleadas limitada para defender torres en inferioridad o ganar prioridad hacia objetivos." : "Ritmo de oleadas y control de objetivos sujeto a prioridad de los carriles confirmados."),
+    splitPush: advantages.find((a) => a.toLowerCase().includes("split") || a.toLowerCase().includes("sidelane")) || (!hasDedicatedSplit ? "Sin duelista dedicado de presi\xF3n lateral; la ejecuci\xF3n macro depende de agrupaciones en torno a objetivos." : "Presi\xF3n lateral disponible siempre que el n\xFAcleo restante sostenga las oleadas centrales."),
+    pickPotential: advantages.find((a) => a.toLowerCase().includes("pick") || a.toLowerCase().includes("hook") || a.toLowerCase().includes("isolat")) || (allySquad.length >= 2 && counts.pickTools === 0 ? "Potencial limitado de captura r\xE1pida o aislamiento; depende de peleas estructuradas en objetivos." : "Herramientas de captura e intercepci\xF3n disponibles sobre rotaciones rivales."),
+    teamfightStructure: advantages.find((a) => a.toLowerCase().includes("wombo") || a.toLowerCase().includes("teamfight") || a.toLowerCase().includes("combo")) || (allySquad.length >= 3 && dimensions.teamfight5v5 < 45 ? "Estructura 5v5 fr\xE1gil: faltan piezas complementarias de primera l\xEDnea, iniciaci\xF3n o cobertura." : "Coordinaci\xF3n de pelea 5v5 equilibrada seg\xFAn tiempos de entrada y selecci\xF3n de objetivos.")
   };
   const keyInteractions = allTraces.filter((t) => t.accepted && Math.abs(t.netShift) >= 3).slice(0, 6).map((t) => `${t.consequence} (${t.netShift > 0 ? "+" : ""}${t.netShift})`);
   const allyProfileDummy = { participants: input.allyTeam, capabilities: /* @__PURE__ */ new Map(), laneProfiles: /* @__PURE__ */ new Map(), initiators: [], peelDisengageTools: [], flankDivers: [], frontlineAnchors: [], sustainedShredders: [], artilleryPokers: [], sideLaneDuelists: [], hypercarries: [], womboSetups: [], womboConsumers: [] };
@@ -33146,18 +33183,22 @@ function evaluateCompositionValue2(input) {
     }
   }
   const enemyAntiDashOrGrounding = enemySquad.filter((b) => b.cap.crowdControl.createsAntiDashZone || b.cap.crowdControl.hasGrounding);
-  for (const b of enemyAntiDashOrGrounding) {
-    confirmedAspects.push(`Amenaza rival confirmada: ${b.championId} cuenta con herramientas activas de anclaje o interrupci\xF3n de desplazamientos (anti-dash/grounding).`);
+  if (enemyAntiDashOrGrounding.length > 0) {
+    const names = [...new Set(enemyAntiDashOrGrounding.map((b) => b.championId))].join(", ");
+    confirmedAspects.push(`Amenaza rival confirmada: ${names} cuenta(n) con herramientas activas de anclaje o interrupci\xF3n de desplazamientos (anti-dash/grounding).`);
   }
-  for (const b of enemySquad) {
-    if (b.cap.offensive.hasPercentMaxHp && !b.cap.offensive.hasTrueDamage) {
-      conditionalRisks.push(`El da\xF1o porcentual de vida m\xE1xima de ${b.championId} representa una amenaza al aguante frontal si el combate se prolonga.`);
-    } else if (b.cap.offensive.hasTrueDamage) {
-      conditionalRisks.push(`El da\xF1o verdadero de ${b.championId} elude la mitigaci\xF3n defensiva directa.`);
-    }
+  const maxHpEnemies = [...new Set(enemySquad.filter((b) => b.cap.offensive.hasPercentMaxHp && !b.cap.offensive.hasTrueDamage).map((b) => b.championId))];
+  if (maxHpEnemies.length > 0) {
+    conditionalRisks.push(`El da\xF1o porcentual de vida m\xE1xima de ${maxHpEnemies.join(", ")} representa una amenaza al aguante frontal si el combate se prolonga.`);
+  }
+  const trueDmgEnemies = [...new Set(enemySquad.filter((b) => b.cap.offensive.hasTrueDamage).map((b) => b.championId))];
+  if (trueDmgEnemies.length > 0) {
+    conditionalRisks.push(`El da\xF1o verdadero de ${trueDmgEnemies.join(", ")} elude la mitigaci\xF3n defensiva directa.`);
   }
   if (enemySquad.length < 5) {
-    conditionalRisks.push("Un rival que termine incorporando da\xF1o porcentual o verdadero en selecciones futuras podr\xEDa reducir la eficiencia de la primera l\xEDnea.");
+    if (maxHpEnemies.length === 0 && trueDmgEnemies.length === 0) {
+      conditionalRisks.push("Un rival que termine incorporando da\xF1o porcentual o verdadero en selecciones futuras podr\xEDa reducir la eficiencia de la primera l\xEDnea.");
+    }
     if (enemyAntiDashOrGrounding.length === 0 && allySquad.some((a) => a.cap.mobility.hasDashes)) {
       conditionalRisks.push("Un rival que incorpore herramientas activas de anclaje o interrupci\xF3n de desplazamientos (anti-dash/grounding) en selecciones futuras podr\xEDa reducir la fluidez de las iniciaciones frontales.");
     }
@@ -33196,7 +33237,6 @@ function evaluateCompositionValue2(input) {
   if (primaryWinCondition === "WOMBO_COMBO") {
     executionConstraints.push("Ventana de ejecuci\xF3n coordinada: Requiere sincronizar definitivas de control e impacto en \xE1rea en cuellos de botella de objetivos neutrales.");
   }
-  const holisticSelf = buildHolisticProfile(allySquad, enemySquad);
   const clampSub = (n) => Math.max(0, Math.min(100, Math.round(n)));
   const jgLaneEvents = allySquad.length >= 2 ? analyzeJungleLaneDependencies(allySquad, enemySquad).events : [];
   const jgLaneShift = jgLaneEvents.reduce((s, e) => s + e.shift, 0);
@@ -33512,7 +33552,7 @@ function buildWinConditionAssessments(plans, allySquad, enemySquad, contradictio
     } else if (plan.realizable) {
       if (idx === 0 && missingTools.length === 0 && !isPartial) {
         status = "VIABLE";
-      } else if (missingTools.length > 0 || enemySquad.length > 0 && (plan.counterEvidence?.length || 0) > 0) {
+      } else if (isPartial || missingTools.length > 0 || enemySquad.length > 0 && (plan.counterEvidence?.length || 0) > 0) {
         status = idx === 0 ? "VIABLE_WITH_REQUIREMENTS" : "SECONDARY";
       } else {
         status = idx === 0 ? "VIABLE" : "SECONDARY";
@@ -33524,7 +33564,7 @@ function buildWinConditionAssessments(plans, allySquad, enemySquad, contradictio
     } else {
       status = "CONTRADICTORY";
     }
-    const summary = status === "VIABLE" ? `Plan viable (${plan.score}/100): respaldado por ${plan.responsibleChampions.join(", ") || "el n\xFAcleo actual"}.` : status === "VIABLE_WITH_REQUIREMENTS" ? `Viable bajo condiciones (${plan.score}/100): ${missingTools[0] || plan.counterEvidence?.[0] || "requiere ejecuci\xF3n disciplinada"}.` : status === "SECONDARY" ? `Plan secundario (${plan.score}/100) activable si el rival bloquea la v\xEDa principal.` : status === "CONTRADICTORY" ? `Fricci\xF3n estructural (${plan.score}/100): ${missingTools[0] || "entra en tensi\xF3n con el resto de la composici\xF3n"}.` : `Por definir con draft parcial (${allySquad.length}/5): ${plan.reasons[0] || "faltan piezas complementarias"}.`;
+    const summary = status === "VIABLE" ? `Plan viable (${plan.score}/100): respaldado por ${plan.responsibleChampions.join(", ") || "el n\xFAcleo actual"}.` : status === "VIABLE_WITH_REQUIREMENTS" ? `Viable bajo condiciones (${plan.score}/100): ${missingTools[0] || plan.counterEvidence?.[0] || (isPartial ? `draft parcial (${allySquad.length}/5): pendiente de confirmar en los picks restantes` : "requiere ejecuci\xF3n disciplinada")}.` : status === "SECONDARY" ? `Plan secundario (${plan.score}/100) activable si el rival bloquea la v\xEDa principal.` : status === "CONTRADICTORY" ? `Fricci\xF3n estructural (${plan.score}/100): ${missingTools[0] || "entra en tensi\xF3n con el resto de la composici\xF3n"}.` : `Por definir con draft parcial (${allySquad.length}/5): ${plan.reasons[0] || "faltan piezas complementarias"}.`;
     return {
       winCondition: plan.winCondition,
       labelEs,
@@ -35011,7 +35051,7 @@ function evaluateContextualBan(params) {
   if (effectProf.appliesStates?.some((s) => s.state === "ANTI_HEAL")) {
     mechanicalTraits.push("reducci\xF3n directa de curaci\xF3n");
   }
-  if (effectProf.trueSight) {
+  if (effectProf.trueSight && effectProf.trueSight.revealsStealth !== false && effectProf.trueSight.triggerMode !== "PASSIVE_TRAP" && effectProf.trueSight.triggerMode !== "PASSIVE_SENSE") {
     mechanicalTraits.push("revelaci\xF3n de sigilo mediante visi\xF3n verdadera");
   }
   if (mechanicalTraits.length === 0) {
@@ -35107,7 +35147,13 @@ function evaluateContextualBan(params) {
     return sc;
   };
   const availablePeers = effectiveChampions.filter((c) => !takenNames.has(c.id.toLowerCase()) && !takenNames.has(c.name.toLowerCase())).sort((a, b) => priorityScore(b) - priorityScore(a));
-  const alternative = availablePeers[0];
+  const targetRoleList = roleProf?.plausibleRoles?.length ? roleProf.plausibleRoles : [bannedRole];
+  const openTargetRoles = enemyUnfilledRoles.length > 0 ? targetRoleList.filter((r) => enemyUnfilledRoles.includes(r)) : targetRoleList;
+  const activeTargetSet = new Set(openTargetRoles.length > 0 ? openTargetRoles : targetRoleList);
+  const sameRolePeers = availablePeers.filter(
+    (c) => getChampionRoleProfile(c.id).plausibleRoles.some((r) => activeTargetSet.has(r))
+  );
+  const alternative = sameRolePeers[0] ?? availablePeers[0];
   const relevantAlternativeLeftOpen = alternative ? alternative.name : "Alternativas de rol est\xE1ndar";
   const bannedSelfPriority = bannedChamp ? priorityScore(bannedChamp) : 20;
   let classification = "PREVENTIVE";
@@ -35120,6 +35166,7 @@ function evaluateContextualBan(params) {
   );
   const isFlex = (roleProf?.plausibleRoles?.length || 1) >= 2;
   const isHighPriorityAnchor = laneProf?.lanePriority === "HIGH" || laneProf?.lanePriority === "VERY_HIGH" || laneProf?.allIn === "VERY_HIGH" || laneProf?.earlyPressure === "VERY_HIGH";
+  const isTopOpeningAnchor = isFlex && isHighPriorityAnchor || laneProf?.lanePriority === "VERY_HIGH" || laneProf?.earlyPressure === "VERY_HIGH";
   if (isPhase1 && enemyLockedAtTurn.length === 0 && allyLockedAtTurn.length === 0) {
     if (isFlex && isHighPriorityAnchor) {
       classification = "PREVENTIVE";
@@ -35127,7 +35174,7 @@ function evaluateContextualBan(params) {
       impactLevel = "HIGH";
       inferredMotivation = `Ban preventivo de flex-pick prioritario (${roleProf?.plausibleRoles.join("/")}) para restringir la primera rotaci\xF3n rival sin exponer plan propio.`;
       inferableAtBanTime = `En fase de apertura a ciegas (sin picks revelados), bloquear a ${champName} niega versatilidad multirrol antes del primer turno.`;
-    } else if (isHighPriorityAnchor) {
+    } else if (isTopOpeningAnchor) {
       classification = "PREVENTIVE";
       efficiency = "EFFICIENT";
       impactLevel = "HIGH";
@@ -35156,7 +35203,7 @@ function evaluateContextualBan(params) {
     const targetRoles = roleProf?.plausibleRoles || [];
     const targetsUnfilledRole = enemyUnfilledRoles.length === 0 || targetRoles.some((r) => enemyUnfilledRoles.includes(r));
     const onlyTargetsFilledRole = enemyUnfilledRoles.length > 0 && targetRoles.length > 0 && targetRoles.every((r) => enemyLockedRoles.has(r));
-    if (onlyTargetsFilledRole && !directThreatReason && !synergyDenialReason) {
+    if (onlyTargetsFilledRole) {
       classification = "LOW_EFFICIENCY";
       efficiency = "LOW_IMPACT";
       impactLevel = "LOW";
@@ -38448,27 +38495,57 @@ function focusLaneThreat(ctx, draft, side, champId, focusRoles) {
   const rivalOpen = openRolesOf(draft, rival);
   const targetRoles = focusRoles.filter((r) => rivalOpen.includes(r));
   const tableS = optionTable(ctx, draft, side, true);
+  const tableR = optionTable(ctx, draft, rival, true);
+  const rivalNeeds = urgentNeedsOf(draft, rival, ctx.roster);
+  const evCtx = getActiveEvidenceContextInfo();
   const mine = filledPicks(draft, side).filter((p) => p.championId);
-  let best = { threat: 0, viable: false, role: void 0, vs: void 0 };
+  let best = {
+    threat: 0,
+    viable: false,
+    role: void 0,
+    vs: void 0,
+    hasConfirmedTarget: false,
+    drop: 0,
+    roleShare: void 0
+  };
   for (const r of targetRoles) {
     const tier = getRoleViabilityAssessment(champId, r, []).tier;
     if (tier === "NON_VIABLE" || tier === "OFF_META_PLAYABLE" || tier === "STRUCTURALLY_COSTLY") continue;
     const occupant = mine.find((p) => p.role === r && p.isAssigned !== false);
+    const hasConfirmedTarget = Boolean(occupant?.championId);
     const refs = occupant?.championId ? [occupant.championId] : tableS.filter((e) => e.role === r).slice(0, 3).map((e) => e.id);
+    const pShareInfo = proRoleShare(champId, r);
+    const pShare = pShareInfo ? pShareInfo.share : null;
+    const isPrimary = getChampionRoleProfile(champId).primaryRole === r;
+    const roleWeight = pShare !== null ? isPrimary ? Math.max(0.7, Math.min(1, 0.55 + pShare * 0.55)) : Math.min(0.85, 0.25 + pShare * 0.85) : isPrimary ? 1 : 0.55;
+    const topAltInR = tableR.find((e) => e.role === r && norm2(e.id) !== norm2(champId));
+    const candRivalQ = quickGain(draft, rival, champId, r, rivalNeeds);
+    const drop = topAltInR ? Math.max(0, candRivalQ - topAltInR.q) : 0;
+    const statEp = evCtx.patchVerified ? evaluateChampionDraftPriority(champId, r) : null;
+    const statRoleThreat = statEp && statEp.patchVerified && statEp.tierScore !== null && statEp.reliabilityTier === "STATISTICALLY_RELIABLE" ? Math.max(0, (statEp.tierScore - 50) * 0.06) : 0;
+    const quality = Math.max(0, candRivalQ - 50) * 0.15;
     if (!refs.length) {
-      if (!best.viable) best = { threat: 0, viable: true, role: r, vs: void 0 };
+      const noRefThreat = (quality + drop * 0.25 + statRoleThreat) * roleWeight;
+      if (!best.viable || noRefThreat > best.threat) {
+        best = { threat: noRefThreat, viable: true, role: r, vs: void 0, hasConfirmedTarget: false, drop, roleShare: pShare ?? void 0 };
+      }
       continue;
     }
     const edges = refs.map((ref) => laneValueCached(champId, r, ref) - 50);
     const meanEdge = edges.reduce((a, b) => a + b, 0) / edges.length;
     const myBestAnswer = Math.max(...refs.map((ref) => laneValueCached(ref, r, champId)));
     const discount = 1 - Math.min(0.6, Math.max(0, (myBestAnswer - 50) / 25));
-    const roleWeight = getChampionRoleProfile(champId).primaryRole === r ? 1 : 0.5;
-    const quality = Math.max(0, quickGain(draft, rival, champId, r, urgentNeedsOf(draft, rival, ctx.roster)) - 50) * 0.15;
-    const threat = (Math.max(0, meanEdge) * discount + quality) * roleWeight;
+    const threat = (Math.max(0, meanEdge) * discount + quality + drop * 0.25 + statRoleThreat) * roleWeight;
     if (!best.viable || threat > best.threat) {
-      const worstRef = refs.reduce((a, b) => laneValueCached(champId, r, a) >= laneValueCached(champId, r, b) ? a : b);
-      best = { threat, viable: true, role: r, vs: worstRef };
+      best = {
+        threat,
+        viable: true,
+        role: r,
+        vs: hasConfirmedTarget ? occupant.championId : void 0,
+        hasConfirmedTarget,
+        drop,
+        roleShare: pShare ?? void 0
+      };
     }
   }
   return best;
@@ -38739,6 +38816,15 @@ function generateCandidates(ctx, draft, side, type, limit, opts = {}) {
       if (!taken.has(norm2(e.id))) ids.add(e.id);
     });
     const rolesR = openRolesOf(draft, rival);
+    for (const allySlot of filledPicks(draft, side)) {
+      if (allySlot.isAssigned === false || !allySlot.championId || !allySlot.role) continue;
+      if (!rolesR.includes(allySlot.role)) continue;
+      for (const c of counterRank(allySlot.role, allySlot.championId)) {
+        if (c.lane < 55) break;
+        if (!taken.has(norm2(c.id))) ids.add(c.id);
+        if (ids.size >= 80) break;
+      }
+    }
     if (tp && side === tp.ownSide && tp.hasRivalData) {
       for (const r of rolesR) {
         for (const sig of tp.rivalTopCandidatesByRole[r].slice(0, 4)) {
@@ -38771,15 +38857,24 @@ function generateCandidates(ctx, draft, side, type, limit, opts = {}) {
     }
     const focusRoles = opts.onlyRoles?.length ? opts.onlyRoles : void 0;
     const focusActive = Boolean(focusRoles && focusRoles.some((r) => rolesR.includes(r)));
+    const focusThreatCache = /* @__PURE__ */ new Map();
+    const getFocusThreat = (id) => {
+      if (!focusRoles) return null;
+      const hit = focusThreatCache.get(id);
+      if (hit) return hit;
+      const v = focusLaneThreat(ctx, draft, side, id, focusRoles);
+      focusThreatCache.set(id, v);
+      return v;
+    };
     if (focusActive && focusRoles) {
       const scored = [];
       for (const champ of ctx.roster) {
         if (taken.has(norm2(champ.id))) continue;
-        const f = focusLaneThreat(ctx, draft, side, champ.id, focusRoles);
-        if (f.viable) scored.push({ id: champ.id, t: f.threat });
+        const f = getFocusThreat(champ.id);
+        if (f?.viable) scored.push({ id: champ.id, t: f.threat });
       }
       scored.sort((a, b) => b.t - a.t || orderingPriority(b.id) - orderingPriority(a.id) || a.id.localeCompare(b.id));
-      const keep = new Set(scored.slice(0, 40).map((x) => x.id));
+      const keep = new Set(scored.slice(0, Math.max(28, limit + 16)).map((x) => x.id));
       for (const id of [...ids]) if (!keep.has(id)) ids.delete(id);
       scored.slice(0, 16).forEach((x) => ids.add(x.id));
     }
@@ -38789,25 +38884,35 @@ function generateCandidates(ctx, draft, side, type, limit, opts = {}) {
     const restrict2 = opts.restrictChampions?.map(norm2);
     const rivalNeeds2 = urgentNeedsOf(draft, rival, ctx.roster);
     const evCtx2 = getActiveEvidenceContextInfo();
+    const focusRoleScale = (id, role) => {
+      if (!focusActive || !focusRoles) return 1;
+      const targetRole = role ?? getFocusThreat(id)?.role ?? focusRoles[0];
+      const pShare = proRoleShare(id, targetRole)?.share ?? null;
+      if (pShare !== null) return Math.min(1, Math.max(0.25, pShare * 1.4));
+      return getChampionRoleProfile(id).primaryRole === targetRole ? 1 : 0.45;
+    };
     const rivalBanBoost = (id) => {
       let boost = 0;
+      const boostRoles = focusActive && focusRoles ? rolesR.filter((r) => focusRoles.includes(r)) : rolesR;
       if (tp && side === tp.ownSide && tp.hasRivalData) {
-        for (const r of rolesR) {
+        for (const r of boostRoles) {
           const sig = tp.rivalScoutingByRole[r]?.[norm2(id)];
           if (sig && sig.banThreatDelta > boost) boost = sig.banThreatDelta;
         }
       }
       if (evCtx2.patchVerified) {
-        const ep = evaluateChampionDraftPriority(id);
+        const focusRoleForEp = focusActive && focusRoles ? getFocusThreat(id)?.role ?? focusRoles[0] : void 0;
+        const ep = evaluateChampionDraftPriority(id, focusRoleForEp);
         if (ep.patchVerified && ep.tierScore !== null && ep.reliabilityTier === "STATISTICALLY_RELIABLE") {
           const prof = getChampionRoleProfile(id);
-          const fitsRivalOpen = prof.plausibleRoles.some((r) => rolesR.includes(r));
+          const fitsRivalOpen = prof.plausibleRoles.some((r) => boostRoles.includes(r));
+          const roleMult = focusRoleScale(id, focusRoleForEp);
           if (opts.competitiveMode) {
             if (fitsRivalOpen && (ep.presence >= 0.15 || (ep.shrunkWinRate ?? 0.5) >= 0.515)) {
-              boost += Math.min(0.45, Math.max(0, (ep.tierScore - 50) * 0.014));
+              boost += Math.min(0.45, Math.max(0, (ep.tierScore - 50) * 0.014)) * roleMult;
             }
           } else {
-            boost += Math.min(0.55, Math.max(-0.2, (ep.tierScore - 50) * 0.018));
+            boost += Math.min(0.55, Math.max(-0.2, (ep.tierScore - 50) * 0.018)) * roleMult;
           }
         }
       }
@@ -38817,8 +38922,8 @@ function generateCandidates(ctx, draft, side, type, limit, opts = {}) {
     let list = [...ids].map((id) => {
       let preScore = opts.competitiveMode ? evaluateCompetitiveBanContext(ctx, draft, side, id, opts.onlyRoles).score + rivalBanBoost(id) : banSwing(ctx, draft, side, id, base).swing + rivalBanBoost(id);
       if (!opts.competitiveMode && focusActive && focusRoles) {
-        const f = focusLaneThreat(ctx, draft, side, id, focusRoles);
-        preScore += f.viable ? Math.min(4, 0.75 + f.threat * 0.4) : -1.5;
+        const f = getFocusThreat(id);
+        preScore += f?.viable ? Math.min(5, 0.75 + f.threat * 0.55) : -1.5;
       }
       return {
         action: { kind: "BAN", side, championId: id },
@@ -48426,7 +48531,29 @@ function modelRivalReplies(ctx, draft, rival, perspective, type, breadth, teamPr
     const a = simulatePotentials(ctx, draft, /* @__PURE__ */ new Set([id]));
     return baseP[perspective] !== null && a[perspective] !== null ? baseP[perspective] - a[perspective] : 0;
   };
-  const bestRoleOf = (id) => tableP.find((e) => norm2(e.id) === norm2(id))?.role;
+  const tablePByRole = /* @__PURE__ */ new Map();
+  for (const e of tableP) {
+    const list = tablePByRole.get(e.role);
+    if (list) list.push(e);
+    else tablePByRole.set(e.role, [e]);
+  }
+  const topRoleOptionFor = (id) => {
+    const nid = norm2(id);
+    let bestMatch;
+    for (const [r, entries] of tablePByRole.entries()) {
+      if (!entries.length) continue;
+      const topQ = entries[0].q;
+      const idx = entries.findIndex((e) => norm2(e.id) === nid);
+      if (idx === -1) continue;
+      if (topQ - entries[idx].q > 0.25) continue;
+      const nextDiff = entries.find((e) => norm2(e.id) !== nid);
+      const drop = nextDiff ? entries[idx].q - nextDiff.q : 0;
+      if (drop < 0.5) continue;
+      if (!bestMatch || drop > bestMatch.drop) bestMatch = { role: r, drop };
+    }
+    return bestMatch;
+  };
+  const primaryTableRoleOf = (id) => tableP.find((e) => norm2(e.id) === norm2(id))?.role;
   if (type === "BAN") {
     const cands = generateCandidates(ctx, draft, rival, "BAN", breadth + 4, { teamPrep });
     const adjusted = cands.map((c) => {
@@ -48447,14 +48574,15 @@ function modelRivalReplies(ctx, draft, rival, perspective, type, breadth, teamPr
     if (!top.length) return [];
     const probs2 = softmax(top.map((c) => c.score), BAN_TEMPERATURE);
     return top.map((c, i) => {
-      const role = bestRoleOf(c.action.championId);
+      const topRole = topRoleOptionFor(c.action.championId);
+      const fallbackRole = primaryTableRoleOf(c.action.championId);
       return {
         action: c.action,
         probability: probs2[i],
         kind: i === 0 ? "ESTRATEGICA_PROBABLE" : c.score > 0 ? "DENEGACION" : "ALTERNATIVA",
         score: c.score,
         rivalOwnScore: c.score,
-        rationale: role ? `Banea ${name(c.action.championId)}, tu mejor opci\xF3n para ${role}: el reemplazo disponible rinde menos${c.comfortDelta > 0.25 ? " (adem\xE1s figura en tu pool preparado)" : ""}.` : `Banea ${name(c.action.championId)} para reducir tus opciones en el orden de picks restante.`
+        rationale: topRole ? `Banea ${name(c.action.championId)}, tu mejor opci\xF3n para ${topRole.role}: el reemplazo disponible rinde ${topRole.drop.toFixed(1)} pts menos${c.comfortDelta > 0.25 ? " (adem\xE1s figura en tu pool preparado)" : ""}.` : fallbackRole ? `Banea ${name(c.action.championId)} para recortar opciones viables en ${fallbackRole}${c.comfortDelta > 0.25 ? " (en tu pool preparado)" : ""}.` : `Banea ${name(c.action.championId)} para reducir tus opciones en el orden de picks restante.`
       };
     });
   }
@@ -48487,7 +48615,7 @@ function modelRivalReplies(ctx, draft, rival, perspective, type, breadth, teamPr
     }
   }
   const alternativesCount = tableP.filter(
-    (e) => getRoleViabilityAssessment(e.id, bestRoleOf(e.id) || "TOP", []).tier !== "NON_VIABLE"
+    (e) => getRoleViabilityAssessment(e.id, primaryTableRoleOf(e.id) || "TOP", []).tier !== "NON_VIABLE"
   ).length;
   const dynamicStealWeight = Math.max(4, Math.min(9, STEAL_WEIGHT + (10 - Math.min(10, alternativesCount)) * 0.3));
   const proScale = useRivalScouting && teamPrep ? Math.max(0.2, teamPrep.rivalLineupUncertainty) : 1;
@@ -48530,7 +48658,12 @@ function modelRivalReplies(ctx, draft, rival, perspective, type, breadth, teamPr
     }
     if (opp) bits.push(`matchup directo contra ${name(opp)} en ${role}`);
     else if (perspHasActiveFlex) bits.push(`sujeto a incertidumbre flex en tu lado`);
-    if (s.steal > 0.4) bits.push(`te quita ${name(action.championId)}, tu mejor opci\xF3n${bestRoleOf(action.championId) ? " para " + bestRoleOf(action.championId) : ""}`);
+    if (s.steal > 0.4) {
+      const topRole = topRoleOptionFor(action.championId);
+      bits.push(
+        topRole ? `te quita ${name(action.championId)}, tu mejor opci\xF3n para ${topRole.role}` : `te quita una opci\xF3n viable (${name(action.championId)})`
+      );
+    }
     const kind = i === 0 ? "ESTRATEGICA_PROBABLE" : i === bestOwnIdx ? "MEJOR_PARA_RIVAL" : s.steal > 0.4 ? "DENEGACION" : "ALTERNATIVA";
     return {
       action,
@@ -48571,9 +48704,11 @@ function winConditionShifts(before, after) {
   }
   return { all, improved };
 }
-function banContext(ctx, draft, side, id, roster) {
+function banContext(ctx, draft, side, id, roster, onlyRoles) {
   const rival = side === "BLUE" ? "RED" : "BLUE";
-  const rolesR = openRolesOf(draft, rival);
+  const allRolesR = openRolesOf(draft, rival);
+  const focusedRolesR = onlyRoles?.length ? allRolesR.filter((r) => onlyRoles.includes(r)) : [];
+  const rolesR = focusedRolesR.length ? focusedRolesR : allRolesR;
   const table = optionTable(ctx, draft, rival);
   let role;
   let replacement;
@@ -48581,12 +48716,19 @@ function banContext(ctx, draft, side, id, roster) {
   const similar = [];
   for (const r of rolesR) {
     const inRole = table.filter((e) => e.role === r);
-    if (inRole[0] && norm2(inRole[0].id) === norm2(id)) {
+    const idx = inRole.findIndex((e) => norm2(e.id) === norm2(id));
+    if (idx === 0) {
       role = r;
       replacement = inRole[1]?.id;
       drop = inRole[0].q - (inRole[1]?.q ?? inRole[0].q - 8);
       inRole.slice(1, 4).filter((e) => inRole[0].q - e.q <= 3).forEach((e) => similar.push(e.id));
       break;
+    } else if (focusedRolesR.length && idx > 0 && idx <= 2 && !role) {
+      role = r;
+      const topAlt = inRole.find((e) => norm2(e.id) !== norm2(id));
+      replacement = topAlt?.id;
+      drop = topAlt ? Math.max(0, inRole[idx].q - (inRole[idx + 1]?.q ?? inRole[idx].q - 2)) : 0;
+      inRole.slice(0, 4).filter((e) => norm2(e.id) !== norm2(id) && Math.abs(inRole[idx].q - e.q) <= 3).forEach((e) => similar.push(e.id));
     }
   }
   const sw = banSwing(ctx, draft, side, id);
@@ -48722,10 +48864,21 @@ var DecisionSearch = class {
     this.persp = turn.side;
     this.evalLimit = opts.evalBudget;
   }
+  searchTimeLimit() {
+    if (!this.opts.timeLimitMs) return void 0;
+    const reserve = Math.min(450, Math.max(80, Math.round(this.opts.timeLimitMs * 0.12)));
+    return Math.max(120, this.opts.timeLimitMs - reserve);
+  }
+  isTimeLow(extraReserveMs = 0) {
+    const limit = this.searchTimeLimit();
+    if (!limit) return false;
+    return performance.now() - this.startTime >= Math.max(80, limit - extraReserveMs);
+  }
   checkBudget() {
     if (this.ctx.stats.evaluations >= this.evalLimit) throw new BudgetExceeded("EVALUACIONES");
     if (this.nodes >= this.opts.nodeBudget) throw new BudgetExceeded("NODOS");
-    if (this.opts.timeLimitMs && (this.nodes & 15) === 0 && performance.now() - this.startTime > this.opts.timeLimitMs) {
+    const limit = this.searchTimeLimit();
+    if (limit && (this.nodes & 1) === 0 && performance.now() - this.startTime > limit) {
       throw new BudgetExceeded("TIEMPO");
     }
   }
@@ -48912,6 +49065,10 @@ function* searchSteps(draft, roster, turn, opts) {
   });
   yield { depth: completedDepth, total: opts.maxDepth };
   for (let d = 2; d <= opts.maxDepth && s.stop === "NINGUNO"; d++) {
+    if (s.isTimeLow(40)) {
+      s.stop = "TIEMPO";
+      break;
+    }
     const ranked = live.filter((r) => r.searchedDepth === d - 1).sort((a, b) => b.value - a.value || a.pre - b.pre);
     if (!ranked.length) break;
     const bestPrev = ranked[0].value;
@@ -48941,7 +49098,7 @@ function* searchSteps(draft, roster, turn, opts) {
     yield { depth: d, total: opts.maxDepth };
   }
   const preSortMaxD = Math.max(...live.map((r) => r.searchedDepth), 0);
-  if (preSortMaxD >= 2 && s.stop === "NINGUNO") {
+  if (preSortMaxD >= 2 && s.stop === "NINGUNO" && !s.isTimeLow(80)) {
     const topMax = live.filter((r) => r.searchedDepth === preSortMaxD).sort((a, b) => b.value - a.value || b.immediate - a.immediate)[0];
     if (topMax) {
       const rescueList = live.filter((r) => r.prunedEarly && r.searchedDepth < preSortMaxD && r.value >= topMax.value - 1.5).sort((a, b) => b.value - a.value).slice(0, 3);
@@ -48974,13 +49131,17 @@ function* searchSteps(draft, roster, turn, opts) {
     for (const r of topN) {
       r.pv = [r.action, ...s.principalVariation(children.get(actKey(r.action)), maxD - 1)];
     }
-    const lines = run(() => {
-      for (const r of topN) {
-        rivalLines.set(actKey(r.action), explainRival(s, children.get(actKey(r.action)), maxD - 1, r));
-      }
-      return true;
-    });
-    if (!lines) rivalLinesPartial = true;
+    if (stopReason === "TIEMPO" && s.isTimeLow(0)) {
+      rivalLinesPartial = true;
+    } else {
+      const lines = run(() => {
+        for (const r of topN) {
+          rivalLines.set(actKey(r.action), explainRival(s, children.get(actKey(r.action)), maxD - 1, r));
+        }
+        return true;
+      });
+      if (!lines) rivalLinesPartial = true;
+    }
   } else {
     topN.forEach((r) => {
       r.pv = [r.action];
@@ -49106,7 +49267,7 @@ function explain(ctx, draft, c, roster, best, competitiveMode = false, onlyRoles
     if (sys?.temp.throwRisk === "HIGH") cons.push("Riesgo elevado de no cerrar la ventaja temprana");
     if (worst) cons.push(`Mejor respuesta rival: ${worst.championName} \u2192 ${fmt(worst.valueForUs)}`);
   } else {
-    const bc = banContext(ctx, draft, a.side, a.championId, roster);
+    const bc = banContext(ctx, draft, a.side, a.championId, roster, onlyRoles);
     if (competitiveMode) {
       const compBan = evaluateCompetitiveBanContext(ctx, draft, a.side, a.championId, onlyRoles);
       const concrete = compBan.concrete || bc.role !== void 0 && bc.drop >= 2.5 || bc.denial >= 0.35;
@@ -49124,11 +49285,18 @@ function explain(ctx, draft, c, roster, best, competitiveMode = false, onlyRoles
       }
       if (bc.contextualDetail) pros.push(bc.contextualDetail);
     } else {
-      const concrete = bc.role !== void 0 && bc.drop >= 3 || bc.denial >= 0.5;
+      const focusInfo = onlyRoles?.length ? focusLaneThreat(ctx, draft, a.side, a.championId, onlyRoles) : null;
+      const hasConfirmedFocusTarget = Boolean(focusInfo?.hasConfirmedTarget && focusInfo.vs);
+      const concrete = bc.role !== void 0 && bc.drop >= 3 || bc.denial >= 0.5 || Boolean(focusInfo?.viable && hasConfirmedFocusTarget && focusInfo.threat >= 2.2);
       const pcb = proChampion(a.championId);
       const hiPriority = !concrete && pcb && pcb.reliable && (proPriority(a.championId) ?? 0) >= 55;
       c.banKind = concrete ? "CONCRETA" : hiPriority ? "PRIORIDAD_COMPETITIVA" : "PREVENTIVA_INCIERTA";
-      main = hiPriority ? `Ban de prioridad competitiva: ${name} est\xE1 presente (pick o ban) en ${Math.round(pcb.presence * 100)}% de ${PRO_SOURCE.games.toLocaleString("en-US")} partidas profesionales. No hay una amenaza espec\xEDfica de este draft.` : !concrete ? "Ban preventivo de impacto incierto: no hay una amenaza ni una sinergia concreta que este ban remueva en el estado actual." : bc.role ? `Quita al rival su mejor opci\xF3n para ${bc.role}${bc.replacement ? `; el reemplazo (${championName(bc.replacement, roster)}) rinde ${fmt(bc.drop)} puntos menos` : ""}.` : bc.denial >= 0.2 ? `Reduce lo que el rival puede conseguir con el orden de picks restante (\u2212${fmt(bc.denial)} de potencial).` : `Su valor para el plan rival es bajo en este estado: banearlo casi no cambia las opciones del rival.`;
+      main = hiPriority ? `Ban de prioridad competitiva${onlyRoles?.length ? ` (foco ${onlyRoles.join("/")})` : ""}: ${name} est\xE1 presente (pick o ban) en ${Math.round(pcb.presence * 100)}% de ${PRO_SOURCE.games.toLocaleString("en-US")} partidas profesionales. No hay una amenaza espec\xEDfica de este draft.` : !concrete ? `Ban preventivo de impacto incierto${onlyRoles?.length ? ` en ${onlyRoles.join("/")}` : ""}: no hay una amenaza ni una sinergia concreta que este ban remueva en el estado actual.` : focusInfo?.viable && hasConfirmedFocusTarget && focusInfo.threat >= 2.2 && focusInfo.vs ? `Bloqueo con foco en ${focusInfo.role}: ${name} castiga a ${championName(focusInfo.vs, roster)} (${Math.round(50 + focusInfo.threat)}/100 de amenaza estimada en el rol).` : bc.role ? `Quita al rival su mejor opci\xF3n para ${bc.role}${bc.replacement ? `; el reemplazo (${championName(bc.replacement, roster)}) rinde ${fmt(bc.drop)} puntos menos` : ""}.` : bc.denial >= 0.2 ? `Reduce lo que el rival puede conseguir con el orden de picks restante (\u2212${fmt(bc.denial)} de potencial).` : `Su valor para el plan rival es bajo en este estado: banearlo casi no cambia las opciones del rival.`;
+      if (focusInfo?.viable && focusInfo.threat >= 1.2 && focusInfo.role) {
+        pros.push(
+          hasConfirmedFocusTarget && focusInfo.vs ? `Presi\xF3n en ${focusInfo.role} vs ${championName(focusInfo.vs, roster)}` : `Amenaza directa sobre el rol ${focusInfo.role}`
+        );
+      }
       if (bc.role) pros.push(`Brecha de reemplazo ${fmt(bc.drop)} en ${bc.role}`);
       if (bc.contextualDetail) pros.push(bc.contextualDetail);
     }
@@ -49556,7 +49724,7 @@ function computeTurnOrderAnalysis(ctx, draft, c, roster, peerOutcomes = []) {
     ...optionsLostIfSkipped.length ? { optionsLostIfSkipped } : {}
   };
 }
-function computeMarginal(ctx, draft, child, action, roster, withBanEvidence) {
+function computeMarginal(ctx, draft, child, action, roster, withBanEvidence, onlyRoles) {
   const side = action.side;
   const before = realizedValue(draft, side);
   const after = realizedValue(child, side);
@@ -49581,7 +49749,7 @@ function computeMarginal(ctx, draft, child, action, roster, withBanEvidence) {
     winConditionShifts: shifts.all
   };
   if (action.kind === "BAN") {
-    const bc = banContext(ctx, draft, side, action.championId);
+    const bc = banContext(ctx, draft, side, action.championId, void 0, onlyRoles);
     marginal.denialValue = Math.round(bc.denial * 10) / 10;
     marginal.selfLoss = Math.round(bc.selfLoss * 10) / 10;
     marginal.similarAlternatives = bc.similar.map((id) => championName(id, roster));
@@ -49684,7 +49852,7 @@ function classify(outcomes) {
     const dominator = dominatorPool.find(
       (x) => x !== o && rankVal(x) >= rankVal(o) + domFor(o) && x.immediateValue >= o.immediateValue - eps / 2
     );
-    const noEffectBan = o.action.kind === "BAN" && Math.abs(o.marginal.denialValue || 0) < 0.15 && Math.abs(o.marginal.selfLoss || 0) < 0.15 && (best.marginal.denialValue || 0) - (best.marginal.selfLoss || 0) >= 0.5;
+    const noEffectBan = o.action.kind === "BAN" && Math.abs(o.marginal.denialValue || 0) < 0.15 && Math.abs(o.marginal.selfLoss || 0) < 0.15 && (best.marginal.denialValue || 0) - (best.marginal.selfLoss || 0) >= BAN_DOMINANCE_MARGIN;
     if (dominator) {
       o.classification = "DOMINADA";
       o.dominatedBy = dominator.championName;
@@ -49717,7 +49885,7 @@ function buildOutcomes(outcome, draft, roster, teamPrep, competitiveMode = false
   const openRivalRoles = openRolesOf(draft, teamPrep ? teamPrep.ownSide === "BLUE" ? "RED" : "BLUE" : "RED");
   const outs = outcome.candidates.map((sc) => {
     const child = applyAction(draft, sc.action);
-    const { marginal, improvedWC } = computeMarginal(ctx, draft, child, sc.action, roster, true);
+    const { marginal, improvedWC } = computeMarginal(ctx, draft, child, sc.action, roster, true, onlyRoles);
     const real = realizedValue(child, sc.action.side);
     const lines = toLines(outcome, sc, roster);
     const totalP = lines.reduce((s, l) => s + l.probability, 0);
@@ -49864,18 +50032,44 @@ function buildOutcomes(outcome, draft, roster, teamPrep, competitiveMode = false
   });
   if (outs.length && outs[0].action.kind === "BAN") {
     const boardHasNoPicks = filledPicks(draft, "BLUE").length === 0 && filledPicks(draft, "RED").length === 0;
+    const focusRoles = onlyRoles?.length ? onlyRoles : void 0;
+    const focusRoleScale = (id) => {
+      if (!focusRoles) return 1;
+      let bestScale = 0;
+      const prim = getChampionRoleProfile(id).primaryRole;
+      for (const r of focusRoles) {
+        const share = proRoleShare(id, r)?.share ?? null;
+        const sc = share !== null ? Math.min(1, Math.max(0.2, share * 1.4)) : prim === r ? 1 : 0.4;
+        if (sc > bestScale) bestScale = sc;
+      }
+      return bestScale;
+    };
     if (!competitiveMode || boardHasNoPicks) {
       for (const o of outs) {
         const pr = proPriority(o.action.championId) ?? ladderPriority(o.action.championId);
         if (pr !== null && !o.prunedEarly) {
-          const bonus = Math.round(0.15 * (pr / 100) * 100) / 100;
-          o.searchValue = Math.round((o.searchValue + bonus) * 100) / 100;
-          o.priorBonus = bonus;
+          const bonus = Math.round(0.15 * (pr / 100) * focusRoleScale(o.action.championId) * 100) / 100;
+          if (bonus > 0) {
+            o.searchValue = Math.round((o.searchValue + bonus) * 100) / 100;
+            o.priorBonus = bonus;
+          }
+        }
+      }
+    }
+    if (focusRoles) {
+      const rivalSide = outs[0].action.side === "BLUE" ? "RED" : "BLUE";
+      const rivalOpen = openRolesOf(draft, rivalSide);
+      if (focusRoles.some((r) => rivalOpen.includes(r))) {
+        for (const o of outs) {
+          if (o.prunedEarly) continue;
+          const f = focusLaneThreat(ctx, draft, o.action.side, o.action.championId, focusRoles);
+          const focusAdj = f.viable ? Math.min(0.85, Math.max(0, f.threat * 0.12)) : -0.5;
+          o.searchValue = Math.round((o.searchValue + focusAdj) * 100) / 100;
         }
       }
     }
     const cmp = outs.filter((o) => !o.prunedEarly).sort((a, b) => b.searchValue - a.searchValue);
-    if (cmp.length) {
+    if (cmp.length && !focusRoles?.length) {
       const top = cmp[0].searchValue;
       const swing = (o) => (o.marginal.denialValue || 0) - (o.marginal.selfLoss || 0);
       const near = cmp.filter((o) => top - o.searchValue <= 0.25).sort((a, b) => swing(b) - swing(a) || b.searchValue - a.searchValue);
@@ -50290,11 +50484,57 @@ function evaluateBanDeterministic(state, bannedChamp, allChampions, settings) {
     if (f) takenNames.add(f.toLowerCase());
   });
   if (bannedChamp) takenNames.add(bannedChamp.toLowerCase());
-  const baseScore = banEvidence.classification === "DIRECT_THREAT" ? 86 : banEvidence.classification === "SYNERGY_DENIAL" ? 84 : banEvidence.classification === "PREVENTIVE" && banEvidence.efficiency === "EFFICIENT" ? 78 : banEvidence.classification === "PREVENTIVE" ? 66 : banEvidence.classification === "COMFORT_EXCLUSION" ? 58 : banEvidence.efficiency === "NEUTRAL" ? 52 : 34;
-  const altPeers = effectiveChampions.filter((c) => !takenNames.has(c.id.toLowerCase()) && !takenNames.has(c.name.toLowerCase())).map((c) => {
-    const r = getChampionRoleProfile(c.id);
+  const enemySide = playerSide === "BLUE" ? "RED" : "BLUE";
+  const enemyPicks = (enemySide === "BLUE" ? state.bluePicks : state.redPicks) || [];
+  const allyPicks = (playerSide === "BLUE" ? state.bluePicks : state.redPicks) || [];
+  const enemyLockedRoles = new Set(
+    enemyPicks.filter((p) => Boolean(p?.championId) && p.isAssigned !== false && p.role).map((p) => p.role)
+  );
+  const enemyOpenRoles = enemyPicks.filter((p) => Boolean(p?.championId)).length >= 5 ? [] : ALL_ROLES.filter((r) => !enemyLockedRoles.has(r));
+  const bannedObj = findChamp(bannedChamp, effectiveChampions);
+  const bannedRoles = getViableRolesForChampion(bannedObj?.id || bannedChamp, bannedObj?.tags);
+  const openEnemyRolesForBanned = enemyOpenRoles.length > 0 ? bannedRoles.filter((r) => enemyOpenRoles.includes(r)) : bannedRoles;
+  const champBanImpact = (c) => {
+    const r = getChampionRoleProfile(c.id, c.tags);
     const lp = getChampionLaneProfile(c.id);
-    const sc = (r.isFlex ? 25 : 0) + (lp?.lanePriority === "VERY_HIGH" ? 20 : lp?.lanePriority === "HIGH" ? 12 : 0);
+    const cap3 = getChampionCapabilities(c.id);
+    const pr = proPriority(c.id) ?? ladderPriority(c.id);
+    const metaPart = pr !== null ? pr * 0.45 : 20;
+    const structPart = (r.isFlex ? 16 : 0) + (lp?.lanePriority === "VERY_HIGH" ? 16 : lp?.lanePriority === "HIGH" ? 10 : 0) + (lp?.earlyPressure === "VERY_HIGH" ? 8 : 0) + (cap3.offensive?.hasAOEInitiation ? 6 : 0) + (cap3.crowdControl?.createsAntiDashZone || cap3.crowdControl?.hasGrounding ? 6 : 0);
+    return metaPart + structPart;
+  };
+  const openPeersAll = effectiveChampions.filter(
+    (c) => !takenNames.has(c.id.toLowerCase()) && !takenNames.has(c.name.toLowerCase())
+  );
+  const sameRolePeers = openPeersAll.filter((c) => {
+    const roles = getViableRolesForChampion(c.id, c.tags);
+    const targetSet = openEnemyRolesForBanned.length > 0 ? openEnemyRolesForBanned : bannedRoles;
+    return roles.some((r) => targetSet.includes(r));
+  }).map((c) => ({ champ: c, impact: champBanImpact(c) })).sort((a, b) => b.impact - a.impact);
+  const bannedImpact = bannedObj ? champBanImpact(bannedObj) : 35;
+  const topSameRolePeerImpact = sameRolePeers[0]?.impact ?? bannedImpact;
+  const replacementGap = Math.max(-15, Math.min(18, bannedImpact - topSameRolePeerImpact));
+  let openCounterPeersCount = 0;
+  if (banEvidence.classification === "DIRECT_THREAT" && allyPicks.some((p) => p.championId)) {
+    const lockedAllies = allyPicks.map((p) => p.championId ? findChamp(p.championId, effectiveChampions) : null).filter((c) => Boolean(c));
+    for (const peer of sameRolePeers.slice(0, 12)) {
+      const hasUncondCounter = lockedAllies.some(
+        (ally) => evaluateAllMechanicalInteractions(peer.champ, ally, { relationshipType: "ENEMY" }).some(
+          (rel) => rel.advantagedChampId?.toLowerCase() === peer.champ.id.toLowerCase() && rel.intensity >= 3 && !rel.isConditional && rel.strategicWeight !== "LOW" && rel.strategicWeight !== "SITUATIONAL" && rel.directness !== "INDIRECT"
+        )
+      );
+      if (hasUncondCounter) openCounterPeersCount++;
+    }
+  }
+  const gapAdj = replacementGap >= 6 ? 6 : replacementGap >= 2 ? 3 : replacementGap <= -4 ? -5 : replacementGap <= 0 ? -3 : 0;
+  const uniquenessAdj = banEvidence.classification === "DIRECT_THREAT" ? openCounterPeersCount <= 1 ? 4 : openCounterPeersCount >= 3 ? -4 : 0 : 0;
+  const focusCoverageAdj = openEnemyRolesForBanned.length >= 2 ? 2 : openEnemyRolesForBanned.length === 0 ? -6 : 0;
+  const rawBase = banEvidence.classification === "DIRECT_THREAT" ? 79 + gapAdj + uniquenessAdj : banEvidence.classification === "SYNERGY_DENIAL" ? 78 + gapAdj + (openEnemyRolesForBanned.length >= 2 ? 2 : 0) : banEvidence.classification === "PREVENTIVE" && banEvidence.efficiency === "EFFICIENT" ? 74 + Math.max(-4, Math.min(6, gapAdj)) + focusCoverageAdj : banEvidence.classification === "PREVENTIVE" ? 63 + Math.max(-4, Math.min(4, gapAdj)) : banEvidence.classification === "COMFORT_EXCLUSION" ? 56 + Math.max(-3, Math.min(3, gapAdj)) : banEvidence.efficiency === "NEUTRAL" ? 50 + Math.max(-4, Math.min(3, gapAdj)) : 34;
+  const baseScore = Math.max(25, Math.min(92, Math.round(rawBase)));
+  const altPeers = openPeersAll.map((c) => {
+    const cRoles = getViableRolesForChampion(c.id, c.tags);
+    const targetsOpen = enemyOpenRoles.length === 0 || cRoles.some((r) => enemyOpenRoles.includes(r));
+    const sc = champBanImpact(c) + (targetsOpen ? 18 : -15);
     return { id: c.id, sc };
   }).sort((a, b) => b.sc - a.sc).slice(0, 3).map((a) => a.id);
   const verdict = baseScore >= 85 ? "EXCELLENT" : baseScore >= 70 ? "SOLID" : baseScore >= 50 ? "RISKY" : "BLUNDER";
@@ -50306,6 +50546,7 @@ function evaluateBanDeterministic(state, bannedChamp, allChampions, settings) {
     LOW_EFFICIENCY: "Ban de baja eficiencia"
   };
   const cap2 = getChampionCapabilities(bannedChamp);
+  const topSameRoleName = sameRolePeers[0]?.champ.name || banEvidence.relevantAlternativeLeftOpen;
   const decisionTrace = {
     dataSourcesUsed: [
       "BanEvaluationEngine (Cero sesgo de futuro / Estado estricto al turno)",
@@ -50321,13 +50562,14 @@ function evaluateBanDeterministic(state, bannedChamp, allChampions, settings) {
       "Evaluado estrictamente con las selecciones visibles al momento del turno (sin hindsight)."
     ],
     appliedRules: [
-      `Clasificaci\xF3n de Ban: ${banEvidence.classification} (${banEvidence.efficiency})`
+      `Clasificaci\xF3n de Ban: ${banEvidence.classification} (${banEvidence.efficiency})`,
+      `Brecha frente a alternativa del rol (${topSameRoleName}): ${replacementGap >= 0 ? "+" : ""}${Math.round(replacementGap)} pts`
     ],
     uncertainAspects: [
-      `Prioridad paralela dejada abierta: ${banEvidence.relevantAlternativeLeftOpen}`
+      `Alternativa relevante dejada abierta: ${topSameRoleName}`
     ],
     whatWouldChangeConclusion: [
-      `Si el rival fija ${banEvidence.relevantAlternativeLeftOpen} en la rotaci\xF3n inmediata, aumentar\xEDa el coste de oportunidad de este bloqueo.`
+      `Si el rival fija ${topSameRoleName} en la rotaci\xF3n inmediata, aumentar\xEDa el coste de oportunidad de este bloqueo.`
     ]
   };
   return {
@@ -50340,19 +50582,19 @@ function evaluateBanDeterministic(state, bannedChamp, allChampions, settings) {
       sanitizeCompetitiveProse(banEvidence.mechanicalJustification),
       sanitizeCompetitiveProse(banEvidence.inferredMotivation)
     ],
-    cons: banEvidence.classification === "LOW_EFFICIENCY" || banEvidence.classification === "COMFORT_EXCLUSION" ? [`Deja abierta una prioridad superior como ${banEvidence.relevantAlternativeLeftOpen}.`] : [`Coste de oportunidad frente a ${banEvidence.relevantAlternativeLeftOpen}.`],
+    cons: banEvidence.classification === "LOW_EFFICIENCY" || banEvidence.classification === "COMFORT_EXCLUSION" ? [`Deja abierta una prioridad superior como ${topSameRoleName}.`] : replacementGap <= 0 ? [`Quedan alternativas equivalentes abiertas en el rol como ${topSameRoleName}.`] : [`Coste de oportunidad frente a ${topSameRoleName}.`],
     alternativeSuggestions: altPeers,
     tacticalTips: [
       sanitizeCompetitiveProse(banEvidence.temporalContext.inferableAtBanTime),
-      `Monitorea si el rival responde asegurando ${banEvidence.relevantAlternativeLeftOpen}.`
+      `Monitorea si el rival responde asegurando ${topSameRoleName}.`
     ],
     insight: {
       verdict,
       keyReason: sanitizeCompetitiveProse(banEvidence.inferredMotivation),
       whatYouSawRight: sanitizeCompetitiveProse(banEvidence.mechanicalJustification),
-      whatYouMissed: banEvidence.classification === "LOW_EFFICIENCY" ? `Falta de justificaci\xF3n t\xE1ctica directa sobre las prioridades abiertas (${banEvidence.relevantAlternativeLeftOpen}).` : `Alternativa de prioridad paralela disponible: ${banEvidence.relevantAlternativeLeftOpen}.`,
-      betterAlternative: baseScore < 70 && banEvidence.relevantAlternativeLeftOpen ? {
-        championId: banEvidence.relevantAlternativeLeftOpen,
+      whatYouMissed: banEvidence.classification === "LOW_EFFICIENCY" ? `Falta de justificaci\xF3n t\xE1ctica directa sobre las prioridades abiertas (${topSameRoleName}).` : replacementGap <= 0 ? `Existen alternativas de nivel equivalente a\xFAn abiertas (${topSameRoleName}); la brecha de reemplazo es reducida.` : `Alternativa de prioridad paralela disponible: ${topSameRoleName}.`,
+      betterAlternative: baseScore < 70 && topSameRoleName ? {
+        championId: topSameRoleName,
         reason: `Mayor impacto estrat\xE9gico sobre los carriles abiertos respecto a ${bannedChamp}.`,
         isClearlySuperior: baseScore < 45
       } : null,

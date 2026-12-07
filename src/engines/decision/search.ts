@@ -157,10 +157,23 @@ export class DecisionSearch {
     this.evalLimit = opts.evalBudget;
   }
 
+  private searchTimeLimit(): number | undefined {
+    if (!this.opts.timeLimitMs) return undefined;
+    const reserve = Math.min(450, Math.max(80, Math.round(this.opts.timeLimitMs * 0.12)));
+    return Math.max(120, this.opts.timeLimitMs - reserve);
+  }
+
+  isTimeLow(extraReserveMs = 0): boolean {
+    const limit = this.searchTimeLimit();
+    if (!limit) return false;
+    return performance.now() - this.startTime >= Math.max(80, limit - extraReserveMs);
+  }
+
   checkBudget() {
     if (this.ctx.stats.evaluations >= this.evalLimit) throw new BudgetExceeded('EVALUACIONES');
     if (this.nodes >= this.opts.nodeBudget) throw new BudgetExceeded('NODOS');
-    if (this.opts.timeLimitMs && (this.nodes & 15) === 0 && performance.now() - this.startTime > this.opts.timeLimitMs) {
+    const limit = this.searchTimeLimit();
+    if (limit && (this.nodes & 1) === 0 && performance.now() - this.startTime > limit) {
       throw new BudgetExceeded('TIEMPO');
     }
   }
@@ -347,6 +360,7 @@ export function* searchSteps(
   yield { depth: completedDepth, total: opts.maxDepth };
 
   for (let d = 2; d <= opts.maxDepth && s.stop === 'NINGUNO'; d++) {
+    if (s.isTimeLow(40)) { s.stop = 'TIEMPO'; break; }
     const ranked = live
       .filter(r => r.searchedDepth === d - 1)
       .sort((a, b) => b.value - a.value || a.pre - b.pre);
@@ -380,7 +394,7 @@ export function* searchSteps(
   // Rescate acotado: si la profundidad máxima hizo caer al líder por debajo de algún candidato podado antes,
   // reevaluar hasta 3 candidatos podados competitivos a profundidad máxima para evitar inversiones de ranking.
   const preSortMaxD = Math.max(...live.map(r => r.searchedDepth), 0);
-  if (preSortMaxD >= 2 && s.stop === 'NINGUNO') {
+  if (preSortMaxD >= 2 && s.stop === 'NINGUNO' && !s.isTimeLow(80)) {
     const topMax = live
       .filter(r => r.searchedDepth === preSortMaxD)
       .sort((a, b) => b.value - a.value || b.immediate - a.immediate)[0];
@@ -422,13 +436,17 @@ export function* searchSteps(
     for (const r of topN) {
       r.pv = [r.action, ...s.principalVariation(children.get(actKey(r.action))!, maxD - 1)];
     }
-    const lines = run(() => {
-      for (const r of topN) {
-        rivalLines.set(actKey(r.action), explainRival(s, children.get(actKey(r.action))!, maxD - 1, r));
-      }
-      return true;
-    });
-    if (!lines) rivalLinesPartial = true;
+    if (stopReason === 'TIEMPO' && s.isTimeLow(0)) {
+      rivalLinesPartial = true;
+    } else {
+      const lines = run(() => {
+        for (const r of topN) {
+          rivalLines.set(actKey(r.action), explainRival(s, children.get(actKey(r.action))!, maxD - 1, r));
+        }
+        return true;
+      });
+      if (!lines) rivalLinesPartial = true;
+    }
   } else {
     topN.forEach(r => { r.pv = [r.action]; });
   }

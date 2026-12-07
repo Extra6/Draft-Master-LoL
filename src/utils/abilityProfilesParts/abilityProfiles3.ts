@@ -203,6 +203,15 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
         "description": "The Show Stopper (R) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "SUPPRESSION",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "The Show Stopper",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": false,
+        "description": "The Show Stopper (R) suprime por completo al campeón enemigo agarrado durante el traslado."
       }
     ],
     "reactsToStates": [],
@@ -290,7 +299,18 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
         "abilityName": "Dragon's Descent",
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
-        "description": "Dragon's Descent (R) transforma a Shyvana en dragón y arrastra/empuja forzadamente a los enemigos en su trayectoria."
+        "form": "DRAGON",
+        "description": "Dragon's Descent (R) transforma a Shyvana en dragón y arrastra a los enemigos en su trayectoria."
+      },
+      {
+        "state": "FEAR",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Dragon's Descent",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "form": "DRAGON",
+        "description": "Dragon's Descent (R) aterroriza y obliga a huir a los enemigos alcanzados en la trayectoria."
       }
     ],
     "tankBusting": {
@@ -407,6 +427,15 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
         "description": "Unstoppable Onslaught (R) lanza o suspende a los enemigos por el aire."
+      },
+      {
+        "state": "STUN",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Unstoppable Onslaught",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Unstoppable Onslaught (R) aturde en área cercana al impacto según distancia recorrida."
       }
     ],
     "reactsToStates": [],
@@ -649,22 +678,13 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
     "profileCompleteness": "EXPLICIT_COMPLETE",
     "appliesStates": [
       {
-        "state": "DISPLACEMENT",
+        "state": "KNOCKUP",
         "source": "ABILITY_E",
         "abilityKey": "E",
         "abilityName": "Abscond / Abduct",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
-        "description": "Abduct (E2) arroja sus cadenas tirando de sí mismo hacia el enemigo y aturdiendo al objetivo."
-      },
-      {
-        "state": "STUN",
-        "source": "ABILITY_E",
-        "abilityKey": "E",
-        "abilityName": "Abscond / Abduct",
-        "reliability": "BASIC_ABILITY",
-        "areaOfEffect": false,
-        "description": "Abduct (E2) aturde (STUN) brevemente al primer enemigo alcanzado por las cadenas."
+        "description": "Abduct (E2) proyecta a Sylas hacia el primer enemigo alcanzado y lo derriba por el aire (KNOCKUP) brevemente."
       },
       {
         "state": "SLOW",
@@ -920,7 +940,34 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
         "abilityName": "Death Sentence",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
-        "description": "Death Sentence (Q) desplaza o reposiciona forzadamente a los objetivos."
+        "description": "Death Sentence (Q) arrastra forzadamente hacia Thresh al enemigo enganchado."
+      },
+      {
+        "state": "STUN",
+        "source": "ABILITY_Q",
+        "abilityKey": "Q",
+        "abilityName": "Death Sentence",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": false,
+        "description": "Death Sentence (Q) aturde a la primera unidad impactada durante la atadura."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_E",
+        "abilityKey": "E",
+        "abilityName": "Flay",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": true,
+        "description": "Flay (E) atrae o empuja en área a los enemigos según la dirección del latigazo."
+      },
+      {
+        "state": "SLOW",
+        "source": "ABILITY_E",
+        "abilityKey": "E",
+        "abilityName": "Flay",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": true,
+        "description": "Flay (E) ralentiza a los enemigos desplazados."
       }
     ],
     "reactsToStates": [],
@@ -939,6 +986,15 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
         "reliability": "ULTIMATE",
         "areaOfEffect": false,
         "description": "Buster Shot (R) desplaza o reposiciona forzadamente a los objetivos."
+      },
+      {
+        "state": "STUN",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Buster Shot",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Buster Shot (R) aturde al objetivo y enemigos cercanos impactados por el disparo."
       }
     ],
     "reactsToStates": [],
@@ -955,8 +1011,17 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
         "abilityKey": "E",
         "abilityName": "Pillar of Ice",
         "reliability": "BASIC_ABILITY",
-        "areaOfEffect": false,
+        "areaOfEffect": true,
         "description": "Pillar of Ice (E) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_E",
+        "abilityKey": "E",
+        "abilityName": "Pillar of Ice",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": false,
+        "description": "Pillar of Ice (E) desplaza brevemente a quienes queden directamente sobre el pilar emergente."
       }
     ],
     "reactsToStates": [],
@@ -1037,6 +1102,9 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       "abilityKey": "R",
       "abilityName": "Destiny",
       "revealsStealth": true,
+      "triggerMode": "GLOBAL_ACTIVE",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": true,
       "description": "Otorga visión verdadera global revelando a todos los campeones enemigos e invisibilidades en todo el mapa.",
       "isGlobal": true
     }
@@ -1443,6 +1511,15 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
         "description": "Spectral Maw (W) aturde a los objetivos impactados."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Heartbreaker",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Heartbreaker (R) empuja hacia atrás a los enemigos cercanos distintos del objetivo principal."
       }
     ],
     "reactsToStates": [],

@@ -35,9 +35,11 @@ export function winConditionShifts(before: WinConditionAssessment[], after: WinC
   return { all, improved };
 }
 
-export function banContext(ctx: EvalContext, draft: DraftState, side: Side, id: string, roster?: Champion[]) {
+export function banContext(ctx: EvalContext, draft: DraftState, side: Side, id: string, roster?: Champion[], onlyRoles?: Role[]) {
   const rival: Side = side === 'BLUE' ? 'RED' : 'BLUE';
-  const rolesR = openRolesOf(draft, rival);
+  const allRolesR = openRolesOf(draft, rival);
+  const focusedRolesR = onlyRoles?.length ? allRolesR.filter(r => onlyRoles.includes(r)) : [];
+  const rolesR = focusedRolesR.length ? focusedRolesR : allRolesR;
   const table = optionTable(ctx, draft, rival);
   let role: Role | undefined;
   let replacement: string | undefined;
@@ -45,12 +47,19 @@ export function banContext(ctx: EvalContext, draft: DraftState, side: Side, id: 
   const similar: string[] = [];
   for (const r of rolesR) {
     const inRole = table.filter(e => e.role === r);
-    if (inRole[0] && norm(inRole[0].id) === norm(id)) {
+    const idx = inRole.findIndex(e => norm(e.id) === norm(id));
+    if (idx === 0) {
       role = r;
       replacement = inRole[1]?.id;
       drop = inRole[0].q - (inRole[1]?.q ?? inRole[0].q - 8);
       inRole.slice(1, 4).filter(e => inRole[0].q - e.q <= 3).forEach(e => similar.push(e.id));
       break;
+    } else if (focusedRolesR.length && idx > 0 && idx <= 2 && !role) {
+      role = r;
+      const topAlt = inRole.find(e => norm(e.id) !== norm(id));
+      replacement = topAlt?.id;
+      drop = topAlt ? Math.max(0, inRole[idx].q - (inRole[idx + 1]?.q ?? inRole[idx].q - 2)) : 0;
+      inRole.slice(0, 4).filter(e => norm(e.id) !== norm(id) && Math.abs(inRole[idx].q - e.q) <= 3).forEach(e => similar.push(e.id));
     }
   }
   const sw = banSwing(ctx, draft, side, id);

@@ -717,7 +717,7 @@ function viableRolePool(role: Role): Champion[] {
   return out;
 }
 
-function counterRank(role: Role, oppId: string, allyPartner?: string, oppPartner?: string): { id: string; lane: number }[] {
+export function counterRank(role: Role, oppId: string, allyPartner?: string, oppPartner?: string): { id: string; lane: number }[] {
   const k = `${role}|${norm(oppId)}|${norm(allyPartner)}|${norm(oppPartner)}`;
   const hit = counterCache.get(k);
   if (hit) return hit;
@@ -1946,36 +1946,74 @@ export function focusLaneThreat(
   side: Side,
   champId: string,
   focusRoles: Role[]
-): { threat: number; viable: boolean; role?: Role; vs?: string } {
+): { threat: number; viable: boolean; role?: Role; vs?: string; hasConfirmedTarget?: boolean; drop?: number; roleShare?: number } {
   const rival: Side = side === 'BLUE' ? 'RED' : 'BLUE';
   const rivalOpen = openRolesOf(draft, rival);
   const targetRoles = focusRoles.filter(r => rivalOpen.includes(r));
   const tableS = optionTable(ctx, draft, side, true);
+  const tableR = optionTable(ctx, draft, rival, true);
+  const rivalNeeds = urgentNeedsOf(draft, rival, ctx.roster);
+  const evCtx = getActiveEvidenceContextInfo();
   const mine = filledPicks(draft, side).filter(p => p.championId);
-  let best = { threat: 0, viable: false, role: undefined as Role | undefined, vs: undefined as string | undefined };
+  let best = {
+    threat: 0,
+    viable: false,
+    role: undefined as Role | undefined,
+    vs: undefined as string | undefined,
+    hasConfirmedTarget: false,
+    drop: 0,
+    roleShare: undefined as number | undefined,
+  };
   for (const r of targetRoles) {
     const tier = getRoleViabilityAssessment(champId, r, []).tier;
     if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
     const occupant = mine.find(p => p.role === r && p.isAssigned !== false);
+    const hasConfirmedTarget = Boolean(occupant?.championId);
     const refs = occupant?.championId
       ? [occupant.championId]
       : tableS.filter(e => e.role === r).slice(0, 3).map(e => e.id);
+    const pShareInfo = proRoleShare(champId, r);
+    const pShare = pShareInfo ? pShareInfo.share : null;
+    const isPrimary = getChampionRoleProfile(champId).primaryRole === r;
+    const roleWeight =
+      pShare !== null
+        ? isPrimary
+          ? Math.max(0.7, Math.min(1.0, 0.55 + pShare * 0.55))
+          : Math.min(0.85, 0.25 + pShare * 0.85)
+        : isPrimary
+          ? 1.0
+          : 0.55;
+    const topAltInR = tableR.find(e => e.role === r && norm(e.id) !== norm(champId));
+    const candRivalQ = quickGain(draft, rival, champId, r, rivalNeeds);
+    const drop = topAltInR ? Math.max(0, candRivalQ - topAltInR.q) : 0;
+    const statEp = evCtx.patchVerified ? evaluateChampionDraftPriority(champId, r) : null;
+    const statRoleThreat =
+      statEp && statEp.patchVerified && statEp.tierScore !== null && statEp.reliabilityTier === 'STATISTICALLY_RELIABLE'
+        ? Math.max(0, (statEp.tierScore - 50) * 0.06)
+        : 0;
+    const quality = Math.max(0, candRivalQ - 50) * 0.15;
     if (!refs.length) {
-      if (!best.viable) best = { threat: 0, viable: true, role: r, vs: undefined };
+      const noRefThreat = (quality + drop * 0.25 + statRoleThreat) * roleWeight;
+      if (!best.viable || noRefThreat > best.threat) {
+        best = { threat: noRefThreat, viable: true, role: r, vs: undefined, hasConfirmedTarget: false, drop, roleShare: pShare ?? undefined };
+      }
       continue;
     }
     const edges = refs.map(ref => laneValueCached(champId, r, ref) - 50);
     const meanEdge = edges.reduce((a, b) => a + b, 0) / edges.length;
     const myBestAnswer = Math.max(...refs.map(ref => laneValueCached(ref, r, champId)));
     const discount = 1 - Math.min(0.6, Math.max(0, (myBestAnswer - 50) / 25));
-    // Cuán probable y fuerte es que el rival lo juegue en ESA línea: rol principal pesa más que un flex ocasional,
-    // y la calidad estructural del campeón en el rol (frente a lo que ya necesita el rival) suma amenaza.
-    const roleWeight = getChampionRoleProfile(champId).primaryRole === r ? 1 : 0.5;
-    const quality = Math.max(0, quickGain(draft, rival, champId, r, urgentNeedsOf(draft, rival, ctx.roster)) - 50) * 0.15;
-    const threat = (Math.max(0, meanEdge) * discount + quality) * roleWeight;
+    const threat = (Math.max(0, meanEdge) * discount + quality + drop * 0.25 + statRoleThreat) * roleWeight;
     if (!best.viable || threat > best.threat) {
-      const worstRef = refs.reduce((a, b) => (laneValueCached(champId, r, a) >= laneValueCached(champId, r, b) ? a : b));
-      best = { threat, viable: true, role: r, vs: worstRef };
+      best = {
+        threat,
+        viable: true,
+        role: r,
+        vs: hasConfirmedTarget ? occupant!.championId! : undefined,
+        hasConfirmedTarget,
+        drop,
+        roleShare: pShare ?? undefined,
+      };
     }
   }
   return best;

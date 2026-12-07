@@ -97,8 +97,11 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
     "trueSight": {
       "abilityKey": "W",
       "abilityName": "Going Rogue",
-      "revealsStealth": true,
-      "description": "Rastreo y estela de rufianes que delata la posición de objetivos enemigos."
+      "revealsStealth": false,
+      "triggerMode": "PASSIVE_SENSE",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": false,
+      "description": "Rastreo de estela de rufianes; orienta hacia asesinos recientes pero no otorga visión verdadera ni revela combate invisible."
     }
   },
   "alistar": {
@@ -166,6 +169,15 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "reliability": "ULTIMATE",
         "areaOfEffect": false,
         "description": "Public Execution (R) incapacita totalmente al objetivo mediante supresión."
+      },
+      {
+        "state": "STUN",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Public Execution",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": false,
+        "description": "Public Execution (R) aturde al objetivo tras estamparlo contra el suelo."
       }
     ],
     "reactsToStates": [],
@@ -719,7 +731,10 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       "abilityKey": "W",
       "abilityName": "Yordle Snap Trap / Ace in the Hole",
       "revealsStealth": true,
-      "description": "Trampas y fijación de definitiva que revelan con visión verdadera a los enemigos afectados."
+      "triggerMode": "PASSIVE_TRAP",
+      "requiresTargetVisible": true,
+      "breaksCombatInvisibility": false,
+      "description": "Trampas visibles (W) revelan solo si el rival las pisa; la definitiva (R) exige objetivo ya visible para fijarlo."
     }
   },
   "camille": {
@@ -987,6 +1002,15 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
         "description": "Stand Aside (E) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_E",
+        "abilityKey": "E",
+        "abilityName": "Stand Aside",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": true,
+        "description": "Stand Aside (E) aparta y desplaza lateralmente a los enemigos golpeados."
       }
     ],
     "reactsToStates": [],
@@ -1065,7 +1089,8 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "abilityName": "Cocoon / Rappel",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
-        "description": "Cocoon / Rappel (E) aturde a los objetivos impactados."
+        "form": "HUMAN",
+        "description": "Cocoon (E en forma Humana) lanza una telaraña que aturde al primer enemigo impactado; Rappel corresponde a la forma Arácnida."
       }
     ],
     "invulnerability": {
@@ -1353,15 +1378,18 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "abilityName": "Boomerang Throw / Boulder Toss",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": true,
-        "description": "Lanza un búmeran o peñasco que ralentiza a los enemigos impactados."
+        "form": "MINI / MEGA",
+        "description": "Lanza un búmeran (Mini) o peñasco (Mega) que ralentiza a los enemigos impactados."
       },
       {
         "state": "STUN",
         "source": "ABILITY_W",
         "abilityKey": "W",
-        "abilityName": "Wallop",
+        "abilityName": "Hyper / Wallop",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": true,
+        "form": "MEGA",
+        "conditionality": "TRANSFORMATION_DEPENDENCE",
         "description": "Wallop (Mega W) golpea el suelo aturdiendo durante 1.25s a los enemigos en el área."
       },
       {
@@ -1371,6 +1399,8 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "abilityName": "GNAR!",
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
+        "form": "MEGA",
+        "conditionality": "TRANSFORMATION_DEPENDENCE",
         "description": "GNAR! (Mega R) arroja y desplaza a todos los enemigos cercanos en una dirección."
       }
     ],
@@ -1532,6 +1562,24 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
         "description": "CH-2 Electron Storm Grenade (E) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "STUN",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "UPGRADE!!!",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "UPGRADE!!! (RE) amplía el radio de aturdimiento en múltiples botes de la granada."
+      },
+      {
+        "state": "SLOW",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "UPGRADE!!!",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "UPGRADE!!! (RE) ralentiza un área extendida en cada rebote."
       }
     ],
     "reactsToStates": [],
@@ -1769,7 +1817,8 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "abilityName": "To the Skies! / Shock Blast",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": true,
-        "description": "To the Skies! / Shock Blast (Q) ralentiza el movimiento de los objetivos."
+        "form": "HAMMER",
+        "description": "To the Skies! (Q en forma de Martillo) ralentiza el movimiento de los objetivos; Shock Blast es la variante a distancia de Cañón."
       },
       {
         "state": "DISPLACEMENT",
@@ -1778,7 +1827,8 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "abilityName": "Thundering Blow / Acceleration Gate",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
-        "description": "Thundering Blow / Acceleration Gate (E) desplaza o reposiciona forzadamente a los objetivos."
+        "form": "HAMMER",
+        "description": "Thundering Blow (E en forma de Martillo) empuja forzadamente al objetivo; Acceleration Gate es el portal de Cañón."
       }
     ],
     "tankBusting": {
@@ -1795,13 +1845,13 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
     "pokeProfile": {
       "hasLongRangePoke": true,
       "damageType": "PHYSICAL",
-      "primaryAbility": "Shock Blast acelerado (Q+E)",
+      "primaryAbility": "Shock Blast acelerado (Q+E Cañón)",
       "effectiveRange": 1600
     },
     "speedGate": {
       "abilityKey": "E",
       "abilityName": "Acceleration Gate",
-      "description": "Portal de aceleración que otorga velocidad de movimiento a aliados y acelera proyectiles de hostigamiento."
+      "description": "Portal de aceleración en forma de Cañón que otorga velocidad de movimiento a aliados y acelera Shock Blast."
     }
   },
   "jhin": {
@@ -1894,11 +1944,11 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "state": "STEALTH",
         "source": "ABILITY_E",
         "abilityKey": "E",
-        "abilityName": "Supercharge (Evolucionada)",
+        "abilityName": "Supercharge",
         "reliability": "CONDITIONAL",
         "areaOfEffect": false,
         "conditionality": "TRANSFORMATION_DEPENDENCE",
-        "description": "Supercharge (E) otorga invisibilidad breve al evolucionar con velocidad de ataque."
+        "description": "Supercharge (E evolucionada) otorga invisibilidad breve al alcanzar el umbral de velocidad de ataque."
       }
     ],
     "reactsToStates": [
@@ -1974,7 +2024,10 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       "abilityKey": "W",
       "abilityName": "Focused Resolve",
       "revealsStealth": true,
-      "description": "Enlace místico que otorga visión verdadera continua del enemigo durante toda la duración de la atadura."
+      "triggerMode": "TARGETED_TETHER",
+      "requiresTargetVisible": true,
+      "breaksCombatInvisibility": true,
+      "description": "Enlace dirigido que exige seleccionar un objetivo visible para mantener visión verdadera durante la atadura."
     }
   },
 };

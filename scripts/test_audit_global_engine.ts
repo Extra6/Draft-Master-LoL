@@ -29,12 +29,14 @@ import {
   resolveRoster,
   resolveSideRoleConstraints,
 } from '../src/engines/decision/draftModel';
-import { recommendDecision } from '../src/engines/decision';
+import { recommendDecision, buildTacticalView } from '../src/engines/decision';
 import { realizedValue } from '../src/engines/decision/evaluator';
 import {
+  evaluateBanDeterministic,
   getBuilderRecommendationsDeterministic,
   simulateAiTurnDeterministic,
 } from '../src/engines/autonomousDraftEngine';
+import { computeTeamStrategicState } from '../src/engines/strategicStateEngine';
 import { evaluateAllMechanicalInteractions } from '../src/utils/mechanicalInteractions';
 import { evaluateCompositionValue } from '../src/utils/compositionValueEngine';
 import { autoFillRandomDraft } from '../src/utils/autoFillDraft';
@@ -44,7 +46,7 @@ import {
   resolveTeamPickNumber,
   syncTimelineFinalRoles,
 } from '../src/utils/draftTimeline';
-import { buildBoardStateAtTurn } from '../src/utils/banEvaluationEngine';
+import { buildBoardStateAtTurn, evaluateContextualBan } from '../src/utils/banEvaluationEngine';
 import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
 import type { DraftSlot, DraftState, DraftTimelineEvent, Role } from '../src/types';
 
@@ -441,6 +443,109 @@ check('E4: autoFillRandomDraft completa biyectivamente los 5 roles de ambos lado
   assert.equal(filled.redPicks.filter((s) => Boolean(s.championId)).length, 5);
   const allChamps = [...filled.bluePicks, ...filled.redPicks].map((s) => s.championId);
   assert.equal(new Set(allChamps).size, 10);
+});
+
+check('B5: Guided All vs JUNGLE difieren realmente y tablero vacío nunca inventa "castiga a <campeón>"', () => {
+  const roster = resolveRoster();
+  const emptyDraft = makeState({}, {}, 0);
+  const repAll0 = recommendDecision(emptyDraft, roster, { preset: 'RAPIDO', competitiveMode: false });
+  const repJg0 = recommendDecision(emptyDraft, roster, { preset: 'RAPIDO', competitiveMode: false, onlyRoles: ['JUNGLE'] });
+  const listAll0 = [repAll0.best, ...repAll0.alternatives].filter(Boolean).map((o) => o!.action.championId);
+  const listJg0 = [repJg0.best, ...repJg0.alternatives].filter(Boolean).map((o) => o!.action.championId);
+  assert.notEqual(listAll0.join(','), listJg0.join(','), 'All y JUNGLE deben producir recomendaciones distintas en Turno 0');
+  assert.ok(repJg0.best?.banKind !== 'CONCRETA', 'Con tablero vacío no puede emitir ban CONCRETA');
+  assert.ok(!/castiga a/i.test(repJg0.best?.explanation.main || ''), 'Con tablero vacío no debe afirmar "castiga a <campeón>"');
+
+  const tv0 = buildTacticalView(repAll0)!;
+  if (repAll0.best?.classification === 'EQUIVALENTE') {
+    assert.equal(tv0.verdict, 'SIN_DIFERENCIA', 'Bans EQUIVALENTE no deben mostrar verdict LEVE contradictorio');
+    assert.ok(Boolean(tv0.equivalenceNote), 'Bans EQUIVALENTE deben incluir equivalenceNote');
+  }
+
+  const p2Draft = makeState(
+    { TOP: 'Ornn', MID: 'Orianna', ADC: 'Jinx' },
+    { TOP: 'Garen', MID: 'Ahri', ADC: 'Ashe' },
+    12
+  );
+  const repAllP2 = recommendDecision(p2Draft, roster, { preset: 'RAPIDO', competitiveMode: false });
+  const repJgP2 = recommendDecision(p2Draft, roster, { preset: 'RAPIDO', competitiveMode: false, onlyRoles: ['JUNGLE'] });
+  const p2AllList = [repAllP2.best, ...repAllP2.alternatives].filter(Boolean).map((o) => o!.action.championId);
+  const p2JgList = [repJgP2.best, ...repJgP2.alternatives].filter(Boolean).map((o) => o!.action.championId);
+  assert.notEqual(p2AllList.join(','), p2JgList.join(','), 'Fase 2 All y JUNGLE deben diferir');
+  assert.ok(getViableRolesForChampion(repJgP2.best!.action.championId).includes('JUNGLE'), 'Mejor ban bajo foco JUNGLE debe ser viable en JUNGLE');
+});
+
+check('D3: Draft parcial (<4 picks) nunca marca win condition como VIABLE e interactionBreakdown refleja déficits reales', () => {
+  const partialState = computeTeamStrategicState({
+    allyTeam: [
+      { championId: 'Jinx', role: 'ADC', roleConfirmed: true },
+      { championId: 'Lulu', role: 'SUPPORT', roleConfirmed: true },
+    ],
+    enemyTeam: [{ championId: 'LeeSin', role: 'JUNGLE', roleConfirmed: true }],
+    side: 'BLUE',
+  });
+  assert.ok(
+    partialState.winConditions.every((w) => w.status !== 'VIABLE'),
+    `Draft parcial (2 picks) no debe marcar ninguna win condition como VIABLE (${partialState.winConditions.map((w) => `${w.winCondition}:${w.status}`).join(', ')})`
+  );
+
+  const monoAdSquishy = [
+    { championId: 'Quinn', role: 'TOP' as const },
+    { championId: 'KhaZix', role: 'JUNGLE' as const },
+    { championId: 'Zed', role: 'MID' as const },
+    { championId: 'Jinx', role: 'ADC' as const },
+    { championId: 'Senna', role: 'SUPPORT' as const },
+  ];
+  const standardEnemy = [
+    { championId: 'Ornn', role: 'TOP' as const },
+    { championId: 'Sejuani', role: 'JUNGLE' as const },
+    { championId: 'Orianna', role: 'MID' as const },
+    { championId: 'Ashe', role: 'ADC' as const },
+    { championId: 'Braum', role: 'SUPPORT' as const },
+  ];
+  const comp = evaluateCompositionValue({ allyTeam: monoAdSquishy, enemyTeam: standardEnemy });
+  assert.ok(/Sin tanque|primera línea/i.test(comp.interactionBreakdown.frontline), `Frontline debe reportar déficit: ${comp.interactionBreakdown.frontline}`);
+  assert.ok(/Sin iniciador|iniciación/i.test(comp.interactionBreakdown.engage), `Engage debe reportar déficit: ${comp.interactionBreakdown.engage}`);
+  assert.ok(/físico|armadura/i.test(comp.interactionBreakdown.damageProfile), `DamageProfile debe reportar mono-AD: ${comp.interactionBreakdown.damageProfile}`);
+  assert.equal(evaluateCompositionValue({ allyTeam: monoAdSquishy, enemyTeam: monoAdSquishy }).compositionValue, 50);
+  const rev = evaluateCompositionValue({ allyTeam: standardEnemy, enemyTeam: monoAdSquishy });
+  assert.equal(comp.compositionValue + rev.compositionValue, 100);
+});
+
+check('E5: evaluateBanDeterministic diferencia brecha de reemplazo y relevantAlternativeLeftOpen respeta rol objetivo', () => {
+  const threatBoard = makeState(
+    { TOP: 'Riven', JUNGLE: 'LeeSin', MID: 'Yasuo' },
+    { MID: 'Orianna', ADC: 'Jinx', SUPPORT: 'Thresh' },
+    13
+  );
+  const poppyEval = evaluateBanDeterministic(threatBoard, 'Poppy', OFFICIAL_173_CHAMPIONS);
+  const banCtx = evaluateContextualBan({
+    bannedChampId: 'Poppy',
+    turnIndex: 13,
+    banningSide: 'BLUE',
+    playerSide: 'BLUE',
+    stateAtBanTime: threatBoard,
+    allChampions: OFFICIAL_173_CHAMPIONS,
+  });
+  assert.ok(banCtx.relevantAlternativeLeftOpen.length > 0);
+  const altChamp = OFFICIAL_173_CHAMPIONS.find(
+    (c) => c.name === banCtx.relevantAlternativeLeftOpen || c.id === banCtx.relevantAlternativeLeftOpen
+  );
+  assert.ok(
+    altChamp && getViableRolesForChampion(altChamp.id).some((r) => r === 'TOP' || r === 'JUNGLE'),
+    `Alternativa relevante de Poppy debe compartir rol abierto TOP/JUNGLE (obtuvo ${banCtx.relevantAlternativeLeftOpen})`
+  );
+
+  // Ban en rol ya cerrado (ADC ocupado por Jinx) vs ban contextual abierto deben diferenciarse claramente
+  const filledRoleBan = evaluateBanDeterministic(threatBoard, 'Caitlyn', OFFICIAL_173_CHAMPIONS);
+  assert.ok(
+    poppyEval.score > filledRoleBan.score + 15,
+    `Ban de amenaza abierta (${poppyEval.score}) debe superar con claridad a ban de rol ya cerrado (${filledRoleBan.score})`
+  );
+  // Diferentes bans PREVENTIVE en apertura no deben colapsar todos al mismo puntaje fijo 66/78
+  const emptyB = makeState({}, {}, 0);
+  const scores = ['Orianna', 'Ashe', 'Poppy', 'Malphite'].map((id) => evaluateBanDeterministic(emptyB, id, OFFICIAL_173_CHAMPIONS).score);
+  assert.ok(new Set(scores).size >= 2, `evaluateBanDeterministic debe graduar por impacto/brecha, no dar puntaje plano idéntico (${scores.join(',')})`);
 });
 
 console.log(`\n🎉 AUDITORÍA TRANSVERSAL COMPLETADA: ${passed} checks OK`);

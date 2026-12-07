@@ -9,7 +9,7 @@ import { Champion, DraftState, Role, Side } from '../../types';
 import { analyzeJungleLaneDependencies, evaluateTemporalComparison, evaluateWinConditionSystem } from '../../utils/compositionValueEngine';
 import { extractSideParticipants } from '../strategicStateEngine';
 import { applyAction, championName, filledPicks } from './draftModel';
-import { EvalContext, contextualFlexValuation, evaluateCompetitiveBanContext, mechanicalAssessment, roleStanding, unconfirmedEnemyCandidatesAt } from './evaluator';
+import { EvalContext, contextualFlexValuation, evaluateCompetitiveBanContext, focusLaneThreat, mechanicalAssessment, roleStanding, unconfirmedEnemyCandidatesAt } from './evaluator';
 import { proChampion, proLaneMatchup, proPriority, PRO_SOURCE } from '../../utils/proMeta';
 import { evaluateChampionDraftPriority, evaluateEmpiricalMatchup, evaluateTeamEmpiricalSynergies, getActiveEvidenceContextInfo } from '../evidence/statisticalEvidenceEngine';
 import { actKey } from './search';
@@ -92,7 +92,7 @@ export function explain(
     if (sys?.temp.throwRisk === 'HIGH') cons.push('Riesgo elevado de no cerrar la ventaja temprana');
     if (worst) cons.push(`Mejor respuesta rival: ${worst.championName} → ${fmt(worst.valueForUs)}`);
   } else {
-    const bc = banContext(ctx, draft, a.side, a.championId, roster);
+    const bc = banContext(ctx, draft, a.side, a.championId, roster, onlyRoles);
     if (competitiveMode) {
       const compBan = evaluateCompetitiveBanContext(ctx, draft, a.side, a.championId, onlyRoles);
       const concrete = compBan.concrete || (bc.role !== undefined && bc.drop >= 2.5) || bc.denial >= 0.35;
@@ -110,19 +110,33 @@ export function explain(
       }
       if (bc.contextualDetail) pros.push(bc.contextualDetail);
     } else {
-      const concrete = (bc.role !== undefined && bc.drop >= 3) || bc.denial >= 0.5;
+      const focusInfo = onlyRoles?.length ? focusLaneThreat(ctx, draft, a.side, a.championId, onlyRoles) : null;
+      const hasConfirmedFocusTarget = Boolean(focusInfo?.hasConfirmedTarget && focusInfo.vs);
+      const concrete =
+        (bc.role !== undefined && bc.drop >= 3) ||
+        bc.denial >= 0.5 ||
+        Boolean(focusInfo?.viable && hasConfirmedFocusTarget && focusInfo.threat >= 2.2);
       const pcb = proChampion(a.championId);
       const hiPriority = !concrete && pcb && pcb.reliable && (proPriority(a.championId) ?? 0) >= 55;
       c.banKind = concrete ? 'CONCRETA' : hiPriority ? 'PRIORIDAD_COMPETITIVA' : 'PREVENTIVA_INCIERTA';
       main = hiPriority
-        ? `Ban de prioridad competitiva: ${name} está presente (pick o ban) en ${Math.round(pcb!.presence * 100)}% de ${PRO_SOURCE.games.toLocaleString('en-US')} partidas profesionales. No hay una amenaza específica de este draft.`
+        ? `Ban de prioridad competitiva${onlyRoles?.length ? ` (foco ${onlyRoles.join('/')})` : ''}: ${name} está presente (pick o ban) en ${Math.round(pcb!.presence * 100)}% de ${PRO_SOURCE.games.toLocaleString('en-US')} partidas profesionales. No hay una amenaza específica de este draft.`
         : !concrete
-        ? 'Ban preventivo de impacto incierto: no hay una amenaza ni una sinergia concreta que este ban remueva en el estado actual.'
+        ? `Ban preventivo de impacto incierto${onlyRoles?.length ? ` en ${onlyRoles.join('/')}` : ''}: no hay una amenaza ni una sinergia concreta que este ban remueva en el estado actual.`
+        : focusInfo?.viable && hasConfirmedFocusTarget && focusInfo.threat >= 2.2 && focusInfo.vs
+        ? `Bloqueo con foco en ${focusInfo.role}: ${name} castiga a ${championName(focusInfo.vs, roster)} (${Math.round(50 + focusInfo.threat)}/100 de amenaza estimada en el rol).`
         : bc.role
         ? `Quita al rival su mejor opción para ${bc.role}${bc.replacement ? `; el reemplazo (${championName(bc.replacement, roster)}) rinde ${fmt(bc.drop)} puntos menos` : ''}.`
         : bc.denial >= 0.2
           ? `Reduce lo que el rival puede conseguir con el orden de picks restante (−${fmt(bc.denial)} de potencial).`
           : `Su valor para el plan rival es bajo en este estado: banearlo casi no cambia las opciones del rival.`;
+      if (focusInfo?.viable && focusInfo.threat >= 1.2 && focusInfo.role) {
+        pros.push(
+          hasConfirmedFocusTarget && focusInfo.vs
+            ? `Presión en ${focusInfo.role} vs ${championName(focusInfo.vs, roster)}`
+            : `Amenaza directa sobre el rol ${focusInfo.role}`
+        );
+      }
       if (bc.role) pros.push(`Brecha de reemplazo ${fmt(bc.drop)} en ${bc.role}`);
       if (bc.contextualDetail) pros.push(bc.contextualDetail);
     }

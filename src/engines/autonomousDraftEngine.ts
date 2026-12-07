@@ -7,7 +7,8 @@
  * operando de manera idéntica en el navegador y en el servidor Node.
  */
 
-import { ladderRoleTier, ladderRoleShare, ladderAvailable, ladderMatchup, ladderChampionStats, type RoleTier } from '../utils/ladderMeta';
+import { ladderRoleTier, ladderRoleShare, ladderAvailable, ladderMatchup, ladderChampionStats, ladderPriority, type RoleTier } from '../utils/ladderMeta';
+import { proPriority } from '../utils/proMeta';
 import {
   Champion,
   DraftState,
@@ -330,20 +331,109 @@ export function evaluateBanDeterministic(
   (state.fearlessLockedIds || []).forEach(f => { if (f) takenNames.add(f.toLowerCase()); });
   if (bannedChamp) takenNames.add(bannedChamp.toLowerCase());
 
-  const baseScore =
-    banEvidence.classification === 'DIRECT_THREAT' ? 86 :
-    banEvidence.classification === 'SYNERGY_DENIAL' ? 84 :
-    banEvidence.classification === 'PREVENTIVE' && banEvidence.efficiency === 'EFFICIENT' ? 78 :
-    banEvidence.classification === 'PREVENTIVE' ? 66 :
-    banEvidence.classification === 'COMFORT_EXCLUSION' ? 58 :
-    banEvidence.efficiency === 'NEUTRAL' ? 52 : 34;
+  const enemySide: Side = playerSide === 'BLUE' ? 'RED' : 'BLUE';
+  const enemyPicks = (enemySide === 'BLUE' ? state.bluePicks : state.redPicks) || [];
+  const allyPicks = (playerSide === 'BLUE' ? state.bluePicks : state.redPicks) || [];
+  const enemyLockedRoles = new Set<Role>(
+    enemyPicks.filter(p => Boolean(p?.championId) && p.isAssigned !== false && p.role).map(p => p.role!)
+  );
+  const enemyOpenRoles: Role[] =
+    enemyPicks.filter(p => Boolean(p?.championId)).length >= 5
+      ? []
+      : ALL_ROLES.filter(r => !enemyLockedRoles.has(r));
 
-  const altPeers = effectiveChampions
-    .filter(c => !takenNames.has(c.id.toLowerCase()) && !takenNames.has(c.name.toLowerCase()))
+  const bannedObj = findChamp(bannedChamp, effectiveChampions);
+  const bannedRoles = getViableRolesForChampion(bannedObj?.id || bannedChamp, bannedObj?.tags);
+  const openEnemyRolesForBanned = enemyOpenRoles.length > 0
+    ? bannedRoles.filter(r => enemyOpenRoles.includes(r))
+    : bannedRoles;
+
+  const champBanImpact = (c: Champion): number => {
+    const r = getChampionRoleProfile(c.id, c.tags);
+    const lp = getChampionLaneProfile(c.id);
+    const cap = getChampionCapabilities(c.id);
+    const pr = proPriority(c.id) ?? ladderPriority(c.id);
+    const metaPart = pr !== null ? pr * 0.45 : 20;
+    const structPart =
+      (r.isFlex ? 16 : 0) +
+      (lp?.lanePriority === 'VERY_HIGH' ? 16 : lp?.lanePriority === 'HIGH' ? 10 : 0) +
+      (lp?.earlyPressure === 'VERY_HIGH' ? 8 : 0) +
+      (cap.offensive?.hasAOEInitiation ? 6 : 0) +
+      (cap.crowdControl?.createsAntiDashZone || cap.crowdControl?.hasGrounding ? 6 : 0);
+    return metaPart + structPart;
+  };
+
+  const openPeersAll = effectiveChampions.filter(
+    c => !takenNames.has(c.id.toLowerCase()) && !takenNames.has(c.name.toLowerCase())
+  );
+  const sameRolePeers = openPeersAll
+    .filter(c => {
+      const roles = getViableRolesForChampion(c.id, c.tags);
+      const targetSet = openEnemyRolesForBanned.length > 0 ? openEnemyRolesForBanned : bannedRoles;
+      return roles.some(r => targetSet.includes(r));
+    })
+    .map(c => ({ champ: c, impact: champBanImpact(c) }))
+    .sort((a, b) => b.impact - a.impact);
+
+  const bannedImpact = bannedObj ? champBanImpact(bannedObj) : 35;
+  const topSameRolePeerImpact = sameRolePeers[0]?.impact ?? bannedImpact;
+  const replacementGap = Math.max(-15, Math.min(18, bannedImpact - topSameRolePeerImpact));
+
+  // Para DIRECT_THREAT: verificar cuántos pares abiertos en roles vacantes del rival también counterean al aliado
+  let openCounterPeersCount = 0;
+  if (banEvidence.classification === 'DIRECT_THREAT' && allyPicks.some(p => p.championId)) {
+    const lockedAllies = allyPicks
+      .map(p => (p.championId ? findChamp(p.championId, effectiveChampions) : null))
+      .filter((c): c is Champion => Boolean(c));
+    for (const peer of sameRolePeers.slice(0, 12)) {
+      const hasUncondCounter = lockedAllies.some(ally =>
+        evaluateAllMechanicalInteractions(peer.champ, ally, { relationshipType: 'ENEMY' }).some(
+          rel =>
+            rel.advantagedChampId?.toLowerCase() === peer.champ.id.toLowerCase() &&
+            rel.intensity >= 3 &&
+            !rel.isConditional &&
+            rel.strategicWeight !== 'LOW' &&
+            rel.strategicWeight !== 'SITUATIONAL' &&
+            rel.directness !== 'INDIRECT'
+        )
+      );
+      if (hasUncondCounter) openCounterPeersCount++;
+    }
+  }
+
+  const gapAdj = replacementGap >= 6 ? 6 : replacementGap >= 2 ? 3 : replacementGap <= -4 ? -5 : replacementGap <= 0 ? -3 : 0;
+  const uniquenessAdj =
+    banEvidence.classification === 'DIRECT_THREAT'
+      ? openCounterPeersCount <= 1
+        ? 4
+        : openCounterPeersCount >= 3
+        ? -4
+        : 0
+      : 0;
+  const focusCoverageAdj = openEnemyRolesForBanned.length >= 2 ? 2 : openEnemyRolesForBanned.length === 0 ? -6 : 0;
+
+  const rawBase =
+    banEvidence.classification === 'DIRECT_THREAT'
+      ? 79 + gapAdj + uniquenessAdj
+      : banEvidence.classification === 'SYNERGY_DENIAL'
+      ? 78 + gapAdj + (openEnemyRolesForBanned.length >= 2 ? 2 : 0)
+      : banEvidence.classification === 'PREVENTIVE' && banEvidence.efficiency === 'EFFICIENT'
+      ? 74 + Math.max(-4, Math.min(6, gapAdj)) + focusCoverageAdj
+      : banEvidence.classification === 'PREVENTIVE'
+      ? 63 + Math.max(-4, Math.min(4, gapAdj))
+      : banEvidence.classification === 'COMFORT_EXCLUSION'
+      ? 56 + Math.max(-3, Math.min(3, gapAdj))
+      : banEvidence.efficiency === 'NEUTRAL'
+      ? 50 + Math.max(-4, Math.min(3, gapAdj))
+      : 34;
+
+  const baseScore = Math.max(25, Math.min(92, Math.round(rawBase)));
+
+  const altPeers = openPeersAll
     .map(c => {
-      const r = getChampionRoleProfile(c.id);
-      const lp = getChampionLaneProfile(c.id);
-      const sc = (r.isFlex ? 25 : 0) + (lp?.lanePriority === 'VERY_HIGH' ? 20 : lp?.lanePriority === 'HIGH' ? 12 : 0);
+      const cRoles = getViableRolesForChampion(c.id, c.tags);
+      const targetsOpen = enemyOpenRoles.length === 0 || cRoles.some(r => enemyOpenRoles.includes(r));
+      const sc = champBanImpact(c) + (targetsOpen ? 18 : -15);
       return { id: c.id, sc };
     })
     .sort((a, b) => b.sc - a.sc)
@@ -362,6 +452,7 @@ export function evaluateBanDeterministic(
   };
 
   const cap = getChampionCapabilities(bannedChamp);
+  const topSameRoleName = sameRolePeers[0]?.champ.name || banEvidence.relevantAlternativeLeftOpen;
   const decisionTrace: DecisionTraceability = {
     dataSourcesUsed: [
       'BanEvaluationEngine (Cero sesgo de futuro / Estado estricto al turno)',
@@ -378,12 +469,13 @@ export function evaluateBanDeterministic(
     ],
     appliedRules: [
       `Clasificación de Ban: ${banEvidence.classification} (${banEvidence.efficiency})`,
+      `Brecha frente a alternativa del rol (${topSameRoleName}): ${replacementGap >= 0 ? '+' : ''}${Math.round(replacementGap)} pts`,
     ],
     uncertainAspects: [
-      `Prioridad paralela dejada abierta: ${banEvidence.relevantAlternativeLeftOpen}`,
+      `Alternativa relevante dejada abierta: ${topSameRoleName}`,
     ],
     whatWouldChangeConclusion: [
-      `Si el rival fija ${banEvidence.relevantAlternativeLeftOpen} en la rotación inmediata, aumentaría el coste de oportunidad de este bloqueo.`,
+      `Si el rival fija ${topSameRoleName} en la rotación inmediata, aumentaría el coste de oportunidad de este bloqueo.`,
     ],
   };
 
@@ -399,12 +491,14 @@ export function evaluateBanDeterministic(
     ],
     cons:
       banEvidence.classification === 'LOW_EFFICIENCY' || banEvidence.classification === 'COMFORT_EXCLUSION'
-        ? [`Deja abierta una prioridad superior como ${banEvidence.relevantAlternativeLeftOpen}.`]
-        : [`Coste de oportunidad frente a ${banEvidence.relevantAlternativeLeftOpen}.`],
+        ? [`Deja abierta una prioridad superior como ${topSameRoleName}.`]
+        : replacementGap <= 0
+        ? [`Quedan alternativas equivalentes abiertas en el rol como ${topSameRoleName}.`]
+        : [`Coste de oportunidad frente a ${topSameRoleName}.`],
     alternativeSuggestions: altPeers,
     tacticalTips: [
       sanitizeCompetitiveProse(banEvidence.temporalContext.inferableAtBanTime),
-      `Monitorea si el rival responde asegurando ${banEvidence.relevantAlternativeLeftOpen}.`,
+      `Monitorea si el rival responde asegurando ${topSameRoleName}.`,
     ],
     insight: {
       verdict,
@@ -412,12 +506,14 @@ export function evaluateBanDeterministic(
       whatYouSawRight: sanitizeCompetitiveProse(banEvidence.mechanicalJustification),
       whatYouMissed:
         banEvidence.classification === 'LOW_EFFICIENCY'
-          ? `Falta de justificación táctica directa sobre las prioridades abiertas (${banEvidence.relevantAlternativeLeftOpen}).`
-          : `Alternativa de prioridad paralela disponible: ${banEvidence.relevantAlternativeLeftOpen}.`,
+          ? `Falta de justificación táctica directa sobre las prioridades abiertas (${topSameRoleName}).`
+          : replacementGap <= 0
+          ? `Existen alternativas de nivel equivalente aún abiertas (${topSameRoleName}); la brecha de reemplazo es reducida.`
+          : `Alternativa de prioridad paralela disponible: ${topSameRoleName}.`,
       betterAlternative:
-        baseScore < 70 && banEvidence.relevantAlternativeLeftOpen
+        baseScore < 70 && topSameRoleName
           ? {
-              championId: banEvidence.relevantAlternativeLeftOpen,
+              championId: topSameRoleName,
               reason: `Mayor impacto estratégico sobre los carriles abiertos respecto a ${bannedChamp}.`,
               isClearlySuperior: baseScore < 45,
             }

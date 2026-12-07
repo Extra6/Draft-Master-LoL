@@ -888,18 +888,76 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
 
   const advantages = ledgerAB.getAdvantages();
   const disadvantages = ledgerAB.getDisadvantages();
+  const holisticSelf = buildHolisticProfile(allySquad, enemySquad);
+  const { counts, dimensions } = holisticSelf;
+  const frontlinersCount = counts.tanks + counts.bruisers;
+  const hasRangedCore = allySquad.some(a => !a.cap.isMelee && a.cap.attackRange >= 500);
+  const hasDedicatedSplit = allySquad.some(a => (a.role === 'TOP' || a.role === 'MID') && isGeneralizedSplitPusher(a.championId));
+  const hasBacklineThreat =
+    allySquad.some(a => a.cap.mobility.dashIntensity === 'HIGH' || a.cap.mobility.hasBlinks) ||
+    counts.engageTools > 0;
 
   const interactionBreakdown: InteractionBreakdown = {
-    engage: advantages.find(a => a.toLowerCase().includes('initiat')) || 'Engagement vectors balanced between frontline initiates.',
-    disengage: advantages.find(a => a.toLowerCase().includes('disengage') || a.toLowerCase().includes('peel')) || 'Defensive disengage tools sufficient against forward enemy posturing.',
-    frontline: advantages.find(a => a.toLowerCase().includes('frontline') || a.toLowerCase().includes('durab')) || 'Frontline durability matched against enemy damage output.',
-    backlineAccess: advantages.find(a => a.toLowerCase().includes('dive') || a.toLowerCase().includes('carry')) || 'Backline access windows dependent on defensive cooldown tracking.',
-    damageProfile: advantages.find(a => a.toLowerCase().includes('damage') || a.toLowerCase().includes('armor') || a.toLowerCase().includes('resist')) || 'Mixed damage delivery prevents defensive resistance stonewalling.',
-    rangeAndSpacing: advantages.find(a => a.toLowerCase().includes('range') || a.toLowerCase().includes('poke') || a.toLowerCase().includes('spacing')) || 'Neutral objective river spacing contested evenly.',
-    waveAndObjectives: advantages.find(a => a.toLowerCase().includes('tempo') || a.toLowerCase().includes('objective') || a.toLowerCase().includes('wave')) || 'Waveclear and siege tempo balanced across major lanes.',
-    splitPush: advantages.find(a => a.toLowerCase().includes('split') || a.toLowerCase().includes('sidelane')) || 'Side-lane duel pressure matched across primary lanes.',
-    pickPotential: advantages.find(a => a.toLowerCase().includes('pick') || a.toLowerCase().includes('hook') || a.toLowerCase().includes('isolat')) || 'Vision and catch potential active around objective choke points.',
-    teamfightStructure: advantages.find(a => a.toLowerCase().includes('wombo') || a.toLowerCase().includes('teamfight') || a.toLowerCase().includes('combo')) || '5v5 teamfight coordination dependent on target focus.'
+    engage:
+      advantages.find(a => a.toLowerCase().includes('initiat')) ||
+      (allySquad.length >= 2 && counts.engageTools === 0
+        ? 'Sin iniciador primario confirmado en la alineación; el equipo depende de picks aislados, escaramuzas o errores rivales.'
+        : counts.engageTools === 1
+        ? 'Iniciación apoyada en una sola pieza; la entrada depende de sus enfriamientos y ángulo.'
+        : 'Vectores de iniciación disponibles condicionados a la coordinación grupal.'),
+    disengage:
+      advantages.find(a => a.toLowerCase().includes('disengage') || a.toLowerCase().includes('peel')) ||
+      (allySquad.length >= 2 && counts.disengageTools === 0
+        ? 'Sin herramientas dedicadas de pelado o desenganche; la retaguardia queda expuesta frente a entradas directas.'
+        : 'Cobertura defensiva y herramientas de desenganche presentes para contener entradas frontales.'),
+    frontline:
+      advantages.find(a => a.toLowerCase().includes('frontline') || a.toLowerCase().includes('durab')) ||
+      (allySquad.length >= 2 && counts.tanks === 0 && frontlinersCount === 0
+        ? 'Sin tanque ni primera línea resistente confirmada; carece de mitigación frontal para combates prolongados 5v5.'
+        : counts.tanks === 0 && frontlinersCount >= 1
+        ? 'Primera línea sostenida por luchadores sin tanque puro de mitigación; vulnerable a combates frontales largos.'
+        : counts.tanks === 1
+        ? 'Primera línea apoyada en un único tanque; su caída expone la retaguardia.'
+        : 'Durabilidad frontal múltiple frente al volumen de daño enemigo.'),
+    backlineAccess:
+      advantages.find(a => a.toLowerCase().includes('dive') || a.toLowerCase().includes('carry')) ||
+      (allySquad.length >= 2 && !hasBacklineThreat
+        ? 'Acceso limitado hacia la retaguardia rival; depende de superar primero la línea frontal enemiga.'
+        : 'Ventanas de acceso a retaguardia dependientes de enfriamientos defensivos y control de flancos.'),
+    damageProfile:
+      advantages.find(a => a.toLowerCase().includes('damage') || a.toLowerCase().includes('armor') || a.toLowerCase().includes('resist')) ||
+      (allySquad.length >= 3 && counts.magicMono === 0 && counts.mixedOrTrue === 0
+        ? 'Perfil concentrado en daño físico sin amenaza mágica relevante; expuesto a acumulación temprana de armadura.'
+        : allySquad.length >= 3 && counts.physicalMono === 0 && counts.mixedOrTrue === 0
+        ? 'Perfil concentrado en daño mágico sin amenaza física sostenida; expuesto a resistencia mágica en peleas largas.'
+        : counts.physicalMono >= 1 && (counts.magicMono >= 1 || counts.mixedOrTrue >= 1)
+        ? 'Distribución mixta de daño físico y mágico que dificulta la acumulación unilateral de resistencias.'
+        : 'Perfil de daño en definición según los carriles aún pendientes.'),
+    rangeAndSpacing:
+      advantages.find(a => a.toLowerCase().includes('range') || a.toLowerCase().includes('poke') || a.toLowerCase().includes('spacing')) ||
+      (allySquad.length >= 3 && !hasRangedCore
+        ? 'Alineación sin alcance sostenido relevante; vulnerable a desgaste a distancia y control de zona enemigo.'
+        : 'Control de espacio y alcance equilibrado en escaramuzas de río y asedio.'),
+    waveAndObjectives:
+      advantages.find(a => a.toLowerCase().includes('tempo') || a.toLowerCase().includes('objective') || a.toLowerCase().includes('wave')) ||
+      (allySquad.length >= 3 && counts.waveclearStrong === 0
+        ? 'Limpieza de oleadas limitada para defender torres en inferioridad o ganar prioridad hacia objetivos.'
+        : 'Ritmo de oleadas y control de objetivos sujeto a prioridad de los carriles confirmados.'),
+    splitPush:
+      advantages.find(a => a.toLowerCase().includes('split') || a.toLowerCase().includes('sidelane')) ||
+      (!hasDedicatedSplit
+        ? 'Sin duelista dedicado de presión lateral; la ejecución macro depende de agrupaciones en torno a objetivos.'
+        : 'Presión lateral disponible siempre que el núcleo restante sostenga las oleadas centrales.'),
+    pickPotential:
+      advantages.find(a => a.toLowerCase().includes('pick') || a.toLowerCase().includes('hook') || a.toLowerCase().includes('isolat')) ||
+      (allySquad.length >= 2 && counts.pickTools === 0
+        ? 'Potencial limitado de captura rápida o aislamiento; depende de peleas estructuradas en objetivos.'
+        : 'Herramientas de captura e intercepción disponibles sobre rotaciones rivales.'),
+    teamfightStructure:
+      advantages.find(a => a.toLowerCase().includes('wombo') || a.toLowerCase().includes('teamfight') || a.toLowerCase().includes('combo')) ||
+      (allySquad.length >= 3 && dimensions.teamfight5v5 < 45
+        ? 'Estructura 5v5 frágil: faltan piezas complementarias de primera línea, iniciación o cobertura.'
+        : 'Coordinación de pelea 5v5 equilibrada según tiempos de entrada y selección de objetivos.')
   };
 
   const keyInteractions: string[] = allTraces
@@ -961,20 +1019,24 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   }
 
   const enemyAntiDashOrGrounding = enemySquad.filter(b => b.cap.crowdControl.createsAntiDashZone || b.cap.crowdControl.hasGrounding);
-  for (const b of enemyAntiDashOrGrounding) {
-    confirmedAspects.push(`Amenaza rival confirmada: ${b.championId} cuenta con herramientas activas de anclaje o interrupción de desplazamientos (anti-dash/grounding).`);
+  if (enemyAntiDashOrGrounding.length > 0) {
+    const names = [...new Set(enemyAntiDashOrGrounding.map(b => b.championId))].join(', ');
+    confirmedAspects.push(`Amenaza rival confirmada: ${names} cuenta(n) con herramientas activas de anclaje o interrupción de desplazamientos (anti-dash/grounding).`);
   }
 
-  for (const b of enemySquad) {
-    if (b.cap.offensive.hasPercentMaxHp && !b.cap.offensive.hasTrueDamage) {
-      conditionalRisks.push(`El daño porcentual de vida máxima de ${b.championId} representa una amenaza al aguante frontal si el combate se prolonga.`);
-    } else if (b.cap.offensive.hasTrueDamage) {
-      conditionalRisks.push(`El daño verdadero de ${b.championId} elude la mitigación defensiva directa.`);
-    }
+  const maxHpEnemies = [...new Set(enemySquad.filter(b => b.cap.offensive.hasPercentMaxHp && !b.cap.offensive.hasTrueDamage).map(b => b.championId))];
+  if (maxHpEnemies.length > 0) {
+    conditionalRisks.push(`El daño porcentual de vida máxima de ${maxHpEnemies.join(', ')} representa una amenaza al aguante frontal si el combate se prolonga.`);
+  }
+  const trueDmgEnemies = [...new Set(enemySquad.filter(b => b.cap.offensive.hasTrueDamage).map(b => b.championId))];
+  if (trueDmgEnemies.length > 0) {
+    conditionalRisks.push(`El daño verdadero de ${trueDmgEnemies.join(', ')} elude la mitigación defensiva directa.`);
   }
 
   if (enemySquad.length < 5) {
-    conditionalRisks.push('Un rival que termine incorporando daño porcentual o verdadero en selecciones futuras podría reducir la eficiencia de la primera línea.');
+    if (maxHpEnemies.length === 0 && trueDmgEnemies.length === 0) {
+      conditionalRisks.push('Un rival que termine incorporando daño porcentual o verdadero en selecciones futuras podría reducir la eficiencia de la primera línea.');
+    }
     if (enemyAntiDashOrGrounding.length === 0 && allySquad.some(a => a.cap.mobility.hasDashes)) {
       conditionalRisks.push('Un rival que incorpore herramientas activas de anclaje o interrupción de desplazamientos (anti-dash/grounding) en selecciones futuras podría reducir la fluidez de las iniciaciones frontales.');
     }
@@ -1020,7 +1082,6 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     executionConstraints.push('Ventana de ejecución coordinada: Requiere sincronizar definitivas de control e impacto en área en cuellos de botella de objetivos neutrales.');
   }
 
-  const holisticSelf = buildHolisticProfile(allySquad, enemySquad);
   const clampSub = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
   const jgLaneEvents = allySquad.length >= 2 ? analyzeJungleLaneDependencies(allySquad, enemySquad).events : [];
   const jgLaneShift = jgLaneEvents.reduce((s, e) => s + e.shift, 0);

@@ -89,6 +89,7 @@ export interface StateApplication {
   areaOfEffect: boolean;
   description: string;
   conditionality?: ConditionalityType;
+  form?: string;
   traceability?: MechanicalTraceability;
 }
 
@@ -215,10 +216,22 @@ export interface InvulnerabilityProfile {
   description: string;
 }
 
+export type TrueSightTriggerMode =
+  | 'GLOBAL_ACTIVE'
+  | 'PROXIMITY_REVEAL'
+  | 'AOE_ACTIVE'
+  | 'SKILLSHOT_HIT'
+  | 'TARGETED_TETHER'
+  | 'PASSIVE_TRAP'
+  | 'PASSIVE_SENSE';
+
 export interface TrueSightProfile {
   abilityKey: 'P' | 'Q' | 'W' | 'E' | 'R';
   abilityName: string;
   revealsStealth: boolean;
+  triggerMode?: TrueSightTriggerMode;
+  requiresTargetVisible?: boolean;
+  breaksCombatInvisibility?: boolean;
   isGlobal?: boolean;
   description: string;
 }

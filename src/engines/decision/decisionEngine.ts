@@ -15,17 +15,17 @@ import { Champion, DraftState, DRAFT_ORDER, Role, Side, getTurnSequenceNumber } 
 import { evaluateContextualBan, buildBoardStateAtTurn } from '../../utils/banEvaluationEngine';
 import { computeTeamStrategicState, extractSideParticipants } from '../strategicStateEngine';
 import { applyAction, buildCompetitiveState, championName, getActiveTurn, nextTurn, norm, openRolesOf, takenSet, resolveRoster, picksOf, bansOf, filledPicks } from './draftModel';
-import { EvalContext, computeCandidateMetrics, confirmedOpponentAt, contextualFlexValuation, detectAllyVulnerabilities, earlyRevealExposure, evaluateTeamFlexCoverage, projectRivalArchetypes, roleStanding, optionTable, potentialOf, realizedValue, stateValue, structuralPriority, orderingPriority, urgentNeedsOf } from './evaluator';
+import { EvalContext, computeCandidateMetrics, confirmedOpponentAt, contextualFlexValuation, detectAllyVulnerabilities, earlyRevealExposure, evaluateTeamFlexCoverage, focusLaneThreat, projectRivalArchetypes, roleStanding, optionTable, potentialOf, realizedValue, stateValue, structuralPriority, orderingPriority, urgentNeedsOf } from './evaluator';
 import { getChampionRoleProfile, getRoleViabilityAssessment } from '../../utils/championRoles';
 import { ladderPriority } from '../../utils/ladderMeta';
-import { proChampion, proPriority, PRO_SOURCE } from '../../utils/proMeta';
+import { proChampion, proPriority, proRoleShare, PRO_SOURCE } from '../../utils/proMeta';
 import { evaluatePickBanUrgency } from '../evidence/statisticalEvidenceEngine';
 import { generateCandidates } from './candidates';
 import { executionRiskPenalty } from './executionRisk';
 import { needLabel } from './rivalModel';
 import { winConditionShifts, banContext, BAN_CLASS_LABEL, ROLE_STANDING_LABEL, fmt } from './decisionHelpers';
 import { explain } from './explain';
-import { EQUIVALENCE_EPS, BAN_EQUIVALENCE_EPS, epsFor, domFor, rankVal } from './decisionHelpers';
+import { EQUIVALENCE_EPS, BAN_EQUIVALENCE_EPS, BAN_DOMINANCE_MARGIN, epsFor, domFor, rankVal } from './decisionHelpers';
 import { toLines, hiddenInfoHypotheses, hiddenInfoScenarios, buildRivalBranches } from './rivalBranches';
 import { COMPETITIVE_SEARCH_OPTIONS, DEFAULT_SEARCH_OPTIONS, SEARCH_PRESETS, SearchOutcome, actKey, mergeOptions, runSearch, runSearchAsync } from './search';
 import type { SandboxDecisionContext } from '../../teamPrep/types';
@@ -222,7 +222,8 @@ function computeMarginal(
   child: DraftState,
   action: DecisionAction,
   roster: Champion[],
-  withBanEvidence: boolean
+  withBanEvidence: boolean,
+  onlyRoles?: Role[]
 ): { marginal: MarginalImpact; improvedWC: string[]; afterNeeds: string[] } {
   const side = action.side;
   const before = realizedValue(draft, side);
@@ -251,7 +252,7 @@ function computeMarginal(
   };
 
   if (action.kind === 'BAN') {
-    const bc = banContext(ctx, draft, side, action.championId);
+    const bc = banContext(ctx, draft, side, action.championId, undefined, onlyRoles);
     marginal.denialValue = Math.round(bc.denial * 10) / 10;
     marginal.selfLoss = Math.round(bc.selfLoss * 10) / 10;
     marginal.similarAlternatives = bc.similar.map(id => championName(id, roster));
@@ -378,10 +379,10 @@ function classify(outcomes: CandidateOutcome[]) {
     const dominator = dominatorPool.find(
       x => x !== o && rankVal(x) >= rankVal(o) + domFor(o) && x.immediateValue >= o.immediateValue - eps / 2
     );
-    // un ban sin efecto medible sobre las opciones de ningún lado nunca es equivalente a uno que sí lo tiene
+    // un ban sin efecto medible sobre las opciones de ningún lado nunca es equivalente a uno que sí lo tiene con margen claro
     const noEffectBan =
       o.action.kind === 'BAN' && Math.abs(o.marginal.denialValue || 0) < 0.15 && Math.abs(o.marginal.selfLoss || 0) < 0.15 &&
-      ((best.marginal.denialValue || 0) - (best.marginal.selfLoss || 0)) >= 0.5;
+      ((best.marginal.denialValue || 0) - (best.marginal.selfLoss || 0)) >= BAN_DOMINANCE_MARGIN;
     if (dominator) { o.classification = 'DOMINADA'; o.dominatedBy = dominator.championName; }
     else if (noEffectBan) { o.classification = 'DOMINADA'; o.dominatedBy = best.championName; }
     else if (Math.abs(rankVal(best) - rankVal(o)) < eps) o.classification = 'EQUIVALENTE';
@@ -421,7 +422,7 @@ function buildOutcomes(
   const openRivalRoles = openRolesOf(draft, teamPrep ? (teamPrep.ownSide === 'BLUE' ? 'RED' : 'BLUE') : 'RED');
   const outs: CandidateOutcome[] = outcome.candidates.map(sc => {
     const child = applyAction(draft, sc.action)!;
-    const { marginal, improvedWC } = computeMarginal(ctx, draft, child, sc.action, roster, true);
+    const { marginal, improvedWC } = computeMarginal(ctx, draft, child, sc.action, roster, true, onlyRoles);
     const real = realizedValue(child, sc.action.side);
     const lines = toLines(outcome, sc, roster);
     const totalP = lines.reduce((s, l) => s + l.probability, 0);
@@ -593,18 +594,44 @@ function buildOutcomes(
     // Con el tablero vacío no hay contexto del draft: devolver 50 para todos y desempatar por orden alfabético/estructural
     // no informa nada. Ahí (y solo ahí) el prior pro reciente (≤+0.15) sirve de desempate también en Modo Competitivo.
     const boardHasNoPicks = filledPicks(draft, 'BLUE').length === 0 && filledPicks(draft, 'RED').length === 0;
+    const focusRoles = onlyRoles?.length ? onlyRoles : undefined;
+    const focusRoleScale = (id: string): number => {
+      if (!focusRoles) return 1;
+      let bestScale = 0;
+      const prim = getChampionRoleProfile(id).primaryRole;
+      for (const r of focusRoles) {
+        const share = proRoleShare(id, r)?.share ?? null;
+        const sc = share !== null ? Math.min(1, Math.max(0.2, share * 1.4)) : prim === r ? 1 : 0.4;
+        if (sc > bestScale) bestScale = sc;
+      }
+      return bestScale;
+    };
     if (!competitiveMode || boardHasNoPicks) {
       for (const o of outs) {
         const pr = proPriority(o.action.championId) ?? ladderPriority(o.action.championId);
         if (pr !== null && !o.prunedEarly) {
-          const bonus = Math.round(0.15 * (pr / 100) * 100) / 100;
-          o.searchValue = Math.round((o.searchValue + bonus) * 100) / 100;
-          o.priorBonus = bonus;
+          const bonus = Math.round(0.15 * (pr / 100) * focusRoleScale(o.action.championId) * 100) / 100;
+          if (bonus > 0) {
+            o.searchValue = Math.round((o.searchValue + bonus) * 100) / 100;
+            o.priorBonus = bonus;
+          }
+        }
+      }
+    }
+    if (focusRoles) {
+      const rivalSide: Side = outs[0].action.side === 'BLUE' ? 'RED' : 'BLUE';
+      const rivalOpen = openRolesOf(draft, rivalSide);
+      if (focusRoles.some(r => rivalOpen.includes(r))) {
+        for (const o of outs) {
+          if (o.prunedEarly) continue;
+          const f = focusLaneThreat(ctx, draft, o.action.side, o.action.championId, focusRoles);
+          const focusAdj = f.viable ? Math.min(0.85, Math.max(0, f.threat * 0.12)) : -0.5;
+          o.searchValue = Math.round((o.searchValue + focusAdj) * 100) / 100;
         }
       }
     }
     const cmp = outs.filter(o => !o.prunedEarly).sort((a, b) => b.searchValue - a.searchValue);
-    if (cmp.length) {
+    if (cmp.length && !focusRoles?.length) {
       const top = cmp[0].searchValue;
       const swing = (o: CandidateOutcome) => (o.marginal.denialValue || 0) - (o.marginal.selfLoss || 0);
       const near = cmp.filter(o => top - o.searchValue <= 0.25).sort((a, b) => swing(b) - swing(a) || b.searchValue - a.searchValue);

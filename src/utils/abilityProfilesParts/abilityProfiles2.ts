@@ -272,13 +272,13 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
         "description": "Bear Trap on a Rope (Q) desplaza o reposiciona forzadamente a los objetivos."
       },
       {
-        "state": "KNOCKUP",
+        "state": "DISPLACEMENT",
         "source": "ABILITY_R",
         "abilityKey": "R",
         "abilityName": "Chaaaaaaaarge!!!",
         "reliability": "ULTIMATE",
-        "areaOfEffect": true,
-        "description": "Chaaaaaaaarge!!! (R) lanza o suspende a los enemigos por el aire."
+        "areaOfEffect": false,
+        "description": "Chaaaaaaaarge!!! (R) embiste y empuja brevemente hacia atrás (knockback) al primer campeón enemigo."
       },
       {
         "state": "ANTI_HEAL",
@@ -311,7 +311,10 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       "abilityKey": "Q",
       "abilityName": "Bear Trap on a Rope",
       "revealsStealth": true,
-      "description": "Trampa enganchada que otorga visión verdadera del objetivo durante el tirón."
+      "triggerMode": "SKILLSHOT_HIT",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": true,
+      "description": "Trampa enganchada que otorga visión verdadera del objetivo durante la atadura si el disparo conecta."
     }
   },
   "kogmaw": {
@@ -438,16 +441,28 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
         "abilityName": "Dragon's Rage",
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
-        "description": "Dragon's Rage (R) lanza o suspende a los enemigos por el aire."
+        "description": "Dragon's Rage (R) eleva por el aire a los enemigos golpeados en la trayectoria."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Dragon's Rage",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Dragon's Rage (R) patea y desplaza forzadamente al campeón objetivo."
       }
     ],
     "reactsToStates": [],
     "conditionalEffects": [],
     "trueSight": {
-      "abilityKey": "Q",
+      "abilityKey": "E",
       "abilityName": "Sonic Wave / Tempest",
       "revealsStealth": true,
-      "description": "Onda sónica y tempestad que marcan y revelan con visión verdadera a cualquier objetivo impactado."
+      "triggerMode": "AOE_ACTIVE",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": true,
+      "description": "Tempestad en área alrededor de Lee Sin y Onda Sónica revelan a enemigos impactados dentro de su alcance."
     }
   },
   "leona": {
@@ -652,7 +667,10 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       "abilityKey": "E",
       "abilityName": "Help, Pix!",
       "revealsStealth": true,
-      "description": "Envía a Pix sobre el enemigo fijando visión verdadera continua y disipando su camuflaje."
+      "triggerMode": "TARGETED_TETHER",
+      "requiresTargetVisible": true,
+      "breaksCombatInvisibility": true,
+      "description": "Envía a Pix sobre un objetivo visible para mantener visión verdadera mientras permanezca marcado."
     },
     "onHitBuffProvider": true,
     "grantsAttackSpeed": true
@@ -1091,6 +1109,15 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
         "description": "Tidal Wave (R) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "KNOCKUP",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Tidal Wave",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Tidal Wave (R) derriba por el aire en área a los enemigos alcanzados."
       }
     ],
     "reactsToStates": [],
@@ -1232,11 +1259,12 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
         "state": "MARK",
         "source": "ABILITY_Q",
         "abilityKey": "Q",
-        "abilityName": "Javelin Toss / Bushwhack (Hunted)",
+        "abilityName": "Javelin Toss / Takedown",
         "reliability": "CONDITIONAL",
         "areaOfEffect": false,
+        "form": "HUMAN",
         "conditionality": "HIT_CONDITION",
-        "description": "Javelin Toss (Q) y Bushwhack (W) aplican la marca de Caza, revelando al objetivo y potenciando el salto de Pounce en forma felina."
+        "description": "Javelin Toss (Q humana) y Bushwhack (W) aplican la marca de Caza solo si impacta el proyectil o se pisa la trampa."
       }
     ],
     "reactsToStates": [],
@@ -1249,9 +1277,12 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
     },
     "trueSight": {
       "abilityKey": "W",
-      "abilityName": "Bushwhack",
+      "abilityName": "Bushwhack / Javelin Toss",
       "revealsStealth": true,
-      "description": "Trampas que aplican la marca de Caza y visión verdadera a los enemigos que las detonen."
+      "triggerMode": "PASSIVE_TRAP",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": false,
+      "description": "Trampas visibles (W) o impacto de lanza (Q) otorgan marca de Caza; no rompe sigilo proactivamente a voluntad."
     }
   },
   "nilah": {
@@ -1774,8 +1805,11 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
     "trueSight": {
       "abilityKey": "W",
       "abilityName": "Burrow / Tremor Sense",
-      "revealsStealth": true,
-      "description": "Rastrea la posición de unidades ocultas, en niebla de guerra o en sigilo mediante vibraciones subterráneas."
+      "revealsStealth": false,
+      "triggerMode": "PASSIVE_SENSE",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": false,
+      "description": "Sentido sísmico que muestra pulsos de movimiento enemigo; no otorga visión verdadera ni habilita selección de objetivos en sigilo."
     },
     "reactsToStates": [],
     "conditionalEffects": []
@@ -1811,6 +1845,15 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": true,
         "description": "Ferromancy: Crash Down (W) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Magnet Storm",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Magnet Storm (R) atrae y arrastra forzadamente hacia Rell a todos los enemigos cercanos."
       }
     ],
     "shieldBreak": {
@@ -1905,7 +1948,10 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       "abilityKey": "R",
       "abilityName": "Thrill of the Hunt",
       "revealsStealth": true,
-      "description": "Visión verdadera del depredador que expone al campeón enemigo más cercano."
+      "triggerMode": "PROXIMITY_REVEAL",
+      "requiresTargetVisible": false,
+      "breaksCombatInvisibility": true,
+      "description": "Visión verdadera de depredador que expone al campeón enemigo más cercano durante la caza."
     },
     "benefitsFromBrush": true
   },
