@@ -12,6 +12,8 @@ export interface DraftmasterDesktopBridge {
   onProfile?: (cb: (p: LcuProfileRaw) => void) => () => void;
   onGame?: (cb: (g: LiveGame | null) => void) => () => void;
   onPostGame?: (cb: (g: PostGameMatchInput | null) => void) => () => void;
+  onLive?: (cb: (g: unknown | null) => void) => () => void;
+  openHistory?: () => void;
   setClickThrough: (enabled: boolean) => void;
   hide: () => void;
 }
@@ -26,3 +28,7 @@ export const getDesktopBridge = (): DraftmasterDesktopBridge | null =>
 /** El overlay se abre con `#overlay` (Electron) o `?overlay=1` (prueba en el navegador). */
 export const isOverlayRoute = (): boolean =>
   typeof window !== 'undefined' && (window.location.hash === '#overlay' || new URLSearchParams(window.location.search).get('overlay') === '1');
+
+/** Ventana de historial: `#history` (Electron) o `?history=1` (navegador). */
+export const isHistoryRoute = (): boolean =>
+  typeof window !== 'undefined' && (window.location.hash === '#history' || new URLSearchParams(window.location.search).get('history') === '1');

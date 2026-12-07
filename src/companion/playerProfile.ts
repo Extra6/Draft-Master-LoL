@@ -168,3 +168,35 @@ export function settingsFromProfile(profile: PlayerProfile): UserSettings {
   const comfortChampions = Object.values(profile.champions).filter((c) => c.comfort === 'MAIN' || c.comfort === 'COMFORT').map((c) => c.championId);
   return { preferredRoles: profile.preferredRoles, comfortChampions, autoBanChampions: [] };
 }
+
+/**
+ * Suma al perfil las partidas que Draftmaster ya registró (historial propio): así cada partida jugada contribuye a
+ * la comodidad por campeón y a los roles preferidos. Deduplica contra las partidas del cliente (mismo campeón, ±2 min).
+ */
+export function augmentProfileWithHistory(profile: PlayerProfile, extra: RecentGame[]): PlayerProfile {
+  if (extra.length === 0) return profile;
+  const merged: RecentGame[] = [...profile.recent];
+  for (const g of extra) {
+    const dup = merged.some((m) => m.championId === g.championId && m.createdAt !== null && g.createdAt !== null && Math.abs(m.createdAt - g.createdAt) < 2 * 60_000);
+    if (!dup) merged.push(g);
+  }
+  merged.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+  const recent = merged.slice(0, 40);
+  const champions: Record<string, ChampionComfort> = {};
+  for (const [id, c] of Object.entries(profile.champions)) champions[id] = { ...c, recentGames: 0, recentWins: 0, recentWinRate: null };
+  for (const g of recent) {
+    if (!g.championId) continue;
+    const c = (champions[g.championId] ??= { championId: g.championId, level: 0, points: 0, daysSincePlayed: null, recentGames: 0, recentWins: 0, recentWinRate: null, comfort: 'NONE', score: 0 });
+    c.recentGames++;
+    if (g.win) c.recentWins++;
+  }
+  for (const c of Object.values(champions)) {
+    c.recentWinRate = c.recentGames > 0 ? c.recentWins / c.recentGames : null;
+    const { comfort, score } = comfortFrom(c.level, c.points, c.recentGames, c.recentWinRate);
+    c.comfort = comfort; c.score = score;
+  }
+  const roleCount = new Map<Role, number>();
+  for (const g of recent) if (g.role) roleCount.set(g.role, (roleCount.get(g.role) ?? 0) + 1);
+  const preferredRoles = [...roleCount.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([r]) => r);
+  return { champions, recent, preferredRoles, hasData: true };
+}

@@ -108,6 +108,27 @@ export function lcuGet<T = unknown>(creds: LcuCredentials, urlPath: string, time
   });
 }
 
+/** Live Client Data API del juego en curso (puerto 2999, sin autenticación, solo 127.0.0.1, certificado autofirmado). */
+export function fetchLiveClientData(timeoutMs = 1500): Promise<unknown | null> {
+  return new Promise((resolve) => {
+    const req = https.request(
+      { host: '127.0.0.1', port: 2999, path: '/liveclientdata/allgamedata', method: 'GET', headers: { Accept: 'application/json' }, rejectUnauthorized: false, timeout: timeoutMs },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => {
+          if ((res.statusCode ?? 0) !== 200) return resolve(null);
+          try { resolve(JSON.parse(body)); } catch { resolve(null); }
+        });
+      },
+    );
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error', () => resolve(null));
+    req.end();
+  });
+}
+
 /** Maestría e historial reciente del jugador conectado, tal como los tiene el propio cliente (sin API key de Riot). */
 export async function fetchProfileRaw(creds: LcuCredentials): Promise<LcuProfileRaw | null> {
   const [m, h] = await Promise.all([

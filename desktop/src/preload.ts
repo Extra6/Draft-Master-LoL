@@ -38,6 +38,13 @@ if (trusted) contextBridge.exposeInMainWorld('draftmasterDesktop', {
     void ipcRenderer.invoke('companion:get').then((r: { postGame: unknown }) => { if (r.postGame) cb(r.postGame); });
     return () => ipcRenderer.removeListener('companion:postgame', handler);
   },
+  onLive(cb: (g: unknown) => void) {
+    const handler = (_e: unknown, g: unknown) => cb(g);
+    ipcRenderer.on('companion:live', handler);
+    void ipcRenderer.invoke('companion:get').then((r: { live: unknown }) => { if (r.live) cb(r.live); });
+    return () => ipcRenderer.removeListener('companion:live', handler);
+  },
+  openHistory() { ipcRenderer.send('app:open-history'); },
   setClickThrough(enabled: boolean) { ipcRenderer.send('overlay:clickthrough', enabled); },
   hide() { ipcRenderer.send('overlay:hide'); },
 });

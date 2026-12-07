@@ -9,11 +9,15 @@ import ScoutingPanel from './ScoutingPanel';
 import PostGamePanel from './PostGamePanel';
 import MatchupCoachCard from '../matchup/MatchupCoachCard';
 import BuildAdvisorCard from '../builds/BuildAdvisorCard';
+import InGamePanel from './InGamePanel';
+import type { LiveClientData } from './inGame';
+import { DEMO_LIVE_CLIENT } from './demoHistory';
+import { entryFromRecentGame, historyToRecentGames, loadHistory, recordEntries, toHistoryEntry } from './historyStore';
 import type { LiveGame } from './liveGame';
 import { analyzePostGame, type PostGameAnalysis, type PostGameMatchInput } from './postGame';
 import { buildEvidence, certaintyFor } from './evidence';
 import { DEMO_SESSION, DEMO_PROFILE_RAW, DEMO_LIVE_GAME, DEMO_POST_GAME, demoScoutData } from './demoSession';
-import { buildPlayerProfile, personalizeRecommendations, EMPTY_PROFILE, type LcuProfileRaw, type PersonalizedRecommendation, type ComfortLevel } from './playerProfile';
+import { augmentProfileWithHistory, buildPlayerProfile, personalizeRecommendations, EMPTY_PROFILE, type LcuProfileRaw, type PersonalizedRecommendation, type ComfortLevel } from './playerProfile';
 
 const ROLE_ES: Record<Role, string> = { TOP: 'TOP', JUNGLE: 'JUNGLA', MID: 'MID', ADC: 'ADC', SUPPORT: 'SUPPORT' };
 
@@ -35,6 +39,7 @@ export default function OverlayApp() {
   const demoParams = useMemo(() => (typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams()), []);
   const demoScout = demo && demoParams.get('scout') === '1';
   const demoPost = demo && demoParams.get('postgame') === '1';
+  const demoLive = demo && demoParams.get('live') === '1';
   const champions = useChampions();
   const [session, setSession] = useState<LcuSession | null>(demo && !demoPost ? DEMO_SESSION : null);
   const [status, setStatus] = useState<CompanionConnectionStatus>(demo && !demoPost ? 'CHAMP_SELECT' : 'CLIENT_CLOSED');
@@ -43,6 +48,8 @@ export default function OverlayApp() {
   const [postGame, setPostGame] = useState<PostGameMatchInput | null>(demoPost ? DEMO_POST_GAME : null);
   const [lastSavedPostGame, setLastSavedPostGame] = useState<PostGameMatchInput | null>(demoPost ? DEMO_POST_GAME : null);
   const [recentAnalyses, setRecentAnalyses] = useState<Array<Omit<PostGameAnalysis, 'recurringPatterns'>>>([]);
+  const [live, setLive] = useState<LiveClientData | null>(demoLive ? DEMO_LIVE_CLIENT : null);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [clickThrough, setClickThrough] = useState(false);
   const [now, setNow] = useState(Date.now());
   const receivedAt = useRef(Date.now());
@@ -64,11 +71,14 @@ export default function OverlayApp() {
           if (pg) {
             setLastSavedPostGame(pg);
             const analyzed = analyzePostGame(pg);
+            // Cada partida terminada queda en el historial local y suma a las estadísticas del jugador.
+            try { recordEntries([toHistoryEntry(pg, analyzed)]); setHistoryVersion((v) => v + 1); } catch { /* sin almacenamiento */ }
             setRecentAnalyses((prev) => [analyzed, ...prev.filter((a) => a.matchId !== analyzed.matchId)].slice(0, 10));
           }
         })
       : () => {};
-    return () => { offS(); offT(); offP(); offG(); offPg(); };
+    const offL = bridge.onLive ? bridge.onLive((d) => setLive((d as LiveClientData | null) ?? null)) : () => {};
+    return () => { offS(); offT(); offP(); offG(); offPg(); offL(); };
   }, [bridge]);
 
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(id); }, []);
@@ -79,7 +89,13 @@ export default function OverlayApp() {
     return m;
   }, [champions]);
 
-  const profile = useMemo(() => (profileRaw ? buildPlayerProfile(profileRaw, keyMap) : EMPTY_PROFILE), [profileRaw, keyMap]);
+  const baseProfile = useMemo(() => (profileRaw ? buildPlayerProfile(profileRaw, keyMap) : EMPTY_PROFILE), [profileRaw, keyMap]);
+  // Partidas del cliente → historial local (solo con la app de escritorio); y el historial propio vuelve al perfil.
+  useEffect(() => {
+    if (demo || baseProfile.recent.length === 0) return;
+    try { recordEntries(baseProfile.recent.map(entryFromRecentGame).filter((e): e is NonNullable<typeof e> => !!e)); setHistoryVersion((v) => v + 1); } catch { /* sin almacenamiento */ }
+  }, [baseProfile, demo]);
+  const profile = useMemo(() => (demo ? baseProfile : augmentProfileWithHistory(baseProfile, historyToRecentGames(loadHistory()))), [baseProfile, demo, historyVersion]);
   const state: CompanionState | null = useMemo(() => (session ? mapLcuSession(session, keyMap) : null), [session, keyMap]);
   const byId = useMemo(() => new Map(champions.map((c) => [c.id.toLowerCase(), c])), [champions]);
   const champ = (id: string | null | undefined) => (id ? byId.get(id.toLowerCase()) : undefined);
@@ -111,6 +127,9 @@ export default function OverlayApp() {
         <div className="flex items-center justify-between px-3 py-2 bg-white/5 border-b border-white/10" style={{ WebkitAppRegion: 'drag' } as CSSProperties}>
           <div className="font-bold tracking-wider text-lo-gold text-[11px] uppercase">{t('overlay.title')}</div>
           <div className="flex gap-1" style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}>
+            {bridge?.openHistory && (
+              <button type="button" data-testid="overlay-history" onClick={() => bridge.openHistory?.()} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">{t('overlay.history')}</button>
+            )}
             {bridge && (
               <>
                 <button type="button" data-testid="overlay-clickthrough" onClick={toggleClickThrough} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">
@@ -147,6 +166,8 @@ export default function OverlayApp() {
           {game && game.enemies.length > 0 && (
             <ScoutingPanel game={game} champions={champions} demo={demo} fetcher={demo ? async (p) => demoScoutData(p.puuid) : undefined} />
           )}
+
+          {live && <InGamePanel data={live} champions={champions} />}
 
           {postGame && !game && !state && (
             <PostGamePanel

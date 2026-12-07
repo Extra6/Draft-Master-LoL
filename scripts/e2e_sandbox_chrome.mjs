@@ -659,6 +659,35 @@ try {
   step('30. Build adaptada en el overlay', ok30 && /build adaptada/i.test(t30), t30.slice(0, 120).replace(/\n/g, ' | '));
 } catch (e) { step('30. Build adaptada', false, e.message); }
 
+// Escenario 31: historial de partidas (demo): lista con análisis, estadísticas agregadas, coach con meta y notas de VOD
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?history=1&demo=1` });
+  const ok31a = await waitFor(`document.querySelectorAll('[data-testid="hist-match"]').length >= 10`, 30000);
+  await click(`document.querySelector('[data-testid="hist-match"] button')`);
+  const ok31b = await waitFor(`!!document.querySelector('[data-testid="hist-match-detail"]')`, 5000);
+  await click(`document.querySelector('[data-testid="hist-tab-stats"]')`);
+  const ok31c = await waitFor(`!!document.querySelector('[data-testid="hist-by-champion"]') && document.querySelectorAll('[data-testid="hist-form"] span').length === 10`, 5000);
+  const champTxt = await ev(`document.querySelector('[data-testid="hist-by-champion"]')?.innerText || ''`);
+  await click(`document.querySelector('[data-testid="hist-tab-coach"]')`);
+  const ok31d = await waitFor(`document.querySelectorAll('[data-testid^="coach-area-"]').length >= 1`, 5000);
+  await click(`document.querySelector('[data-testid="coach-set-goal"]')`);
+  const ok31e = await waitFor(`/Meta activa/.test(document.querySelector('[data-testid="hist-coach"]')?.innerText || '')`, 5000);
+  await click(`document.querySelector('[data-testid="hist-tab-vod"]')`);
+  const ok31f = await waitFor(`!!document.querySelector('[data-testid="vod-points"]')`, 5000);
+  await ev(`(() => { const i = document.querySelector('[data-testid="vod-note-text"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '12:00 rotar al dragon'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await click(`document.querySelector('[data-testid="vod-add"]')`);
+  const ok31g = await waitFor(`/rotar al dragon/.test(document.querySelector('[data-testid="vod-points"]')?.innerText || '')`, 5000);
+  step('31. Historial: partidas con análisis, estadísticas, coach con meta y notas de VOD', ok31a && ok31b && ok31c && ok31d && ok31e && ok31f && ok31g && /Ekko/.test(champTxt), champTxt.slice(0, 80).replace(/\n/g, ' | '));
+} catch (e) { step('31. Historial', false, e.message); }
+
+// Escenario 32: herramientas en partida (Live Client Data demo): CS/min, kills, temporizadores y consejos
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&live=1` });
+  const ok32 = await waitFor(`!!document.querySelector('[data-testid="overlay-ingame"] [data-testid="live-tips"]')`, 30000);
+  const t32 = await ev(`document.querySelector('[data-testid="overlay-ingame"]')?.innerText || ''`);
+  step('32. Herramientas en partida: CS/min, objetivos y consejos', ok32 && /CS\/MIN|CS\/min/i.test(t32) && /Drag/i.test(t32) && /\[(Dato|Lectura)\]/i.test(t32), t32.slice(0, 120).replace(/\n/g, ' | '));
+} catch (e) { step('32. En partida', false, e.message); }
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }

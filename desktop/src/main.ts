@@ -6,7 +6,7 @@ import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, s
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { watchChampSelect, type LcuStatus } from '../../src/companion/lcuClient';
+import { watchChampSelect, fetchLiveClientData, type LcuStatus } from '../../src/companion/lcuClient';
 import type { LcuSession } from '../../src/companion/lcuMapper';
 
 const WEB_ROOT = path.join(__dirname, '..', 'web');
@@ -56,6 +56,9 @@ let lastStatus: LcuStatus = 'CLIENT_CLOSED';
 let lastProfile: unknown = null;
 let lastGame: unknown = null;
 let lastPostGame: unknown = null;
+let lastLive: unknown = null;
+let lastLiveSig = '';
+let historyWindow: BrowserWindow | null = null;
 let clickThrough = false;
 let quitting = false;
 
@@ -127,6 +130,17 @@ function openAppWindow() {
   appWindow.on('closed', () => { appWindow = null; });
 }
 
+function openHistoryWindow() {
+  if (historyWindow && !historyWindow.isDestroyed()) { historyWindow.show(); historyWindow.focus(); return; }
+  historyWindow = new BrowserWindow({
+    width: 1100, height: 820, title: 'Draftmaster · Historial', icon: nativeImage.createFromPath(ICON_PATH), autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  lockWebContents(historyWindow);
+  loadWeb(historyWindow, '#history');
+  historyWindow.on('closed', () => { historyWindow = null; });
+}
+
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
     { label: 'Mostrar / ocultar overlay (Ctrl+Mayús+O)', click: toggleOverlay },
@@ -134,6 +148,7 @@ function buildTrayMenu() {
     { label: 'Mostrar solo al entrar a champ select', type: 'checkbox', checked: settings.autoShowOverlay, click: (i) => { settings.autoShowOverlay = i.checked; saveSettings(settings); } },
     { label: 'Iniciar con Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
+    { label: 'Historial de partidas', click: openHistoryWindow },
     { label: 'Abrir Draftmaster', click: openAppWindow },
     { type: 'separator' },
     { label: 'Salir', click: () => { quitting = true; app.quit(); } },
@@ -164,7 +179,8 @@ if (!gotLock) { app.quit(); } else {
     globalShortcut.register('CommandOrControl+Shift+O', toggleOverlay);
     globalShortcut.register('CommandOrControl+Shift+C', () => { setClickThrough(!clickThrough); refreshTray(); });
 
-    ipcMain.handle('companion:get', () => ({ session: lastSession, status: lastStatus, profile: lastProfile, game: lastGame, postGame: lastPostGame }));
+    ipcMain.handle('companion:get', () => ({ session: lastSession, status: lastStatus, profile: lastProfile, game: lastGame, postGame: lastPostGame, live: lastLive }));
+    ipcMain.on('app:open-history', () => openHistoryWindow());
     ipcMain.on('overlay:clickthrough', (_e, v: unknown) => { setClickThrough(Boolean(v)); refreshTray(); });
     ipcMain.on('overlay:hide', () => overlay?.hide());
 
@@ -189,6 +205,17 @@ if (!gotLock) { app.quit(); } else {
     );
 
     setInterval(() => { void refreshOverlay(); }, 30 * 60 * 1000);
+
+    // Datos en vivo de la partida (Live Client Data API): solo responde mientras hay partida; sin partida no cuesta nada.
+    const pollLive = async () => {
+      try {
+        const live = await fetchLiveClientData();
+        const t = (live as { gameData?: { gameTime?: number } } | null)?.gameData?.gameTime;
+        const sig = live ? `${Math.floor((t ?? 0) / 2)}` : '';
+        if (sig !== lastLiveSig) { lastLiveSig = sig; lastLive = live; send('companion:live', live); }
+      } finally { setTimeout(pollLive, 2000); }
+    };
+    void pollLive();
 
     // Primera vez: se muestra el overlay para que se vea que la app corre (luego solo en champ select).
     if (!app.getLoginItemSettings().wasOpenedAtLogin) showOverlay(false);
