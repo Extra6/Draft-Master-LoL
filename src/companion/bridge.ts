@@ -1,5 +1,6 @@
 import type { LcuSession } from './lcuMapper';
 import type { LcuProfileRaw } from './playerProfile';
+import type { LiveGame } from './liveGame';
 
 export type CompanionConnectionStatus = 'CLIENT_CLOSED' | 'IN_CLIENT' | 'CHAMP_SELECT';
 
@@ -8,6 +9,7 @@ export interface DraftmasterDesktopBridge {
   onSession: (cb: (s: LcuSession | null) => void) => () => void;
   onStatus: (cb: (s: CompanionConnectionStatus) => void) => () => void;
   onProfile?: (cb: (p: LcuProfileRaw) => void) => () => void;
+  onGame?: (cb: (g: LiveGame | null) => void) => () => void;
   setClickThrough: (enabled: boolean) => void;
   hide: () => void;
 }

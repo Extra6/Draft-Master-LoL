@@ -54,6 +54,7 @@ let settings: Settings = { autoShowOverlay: true };
 let lastSession: LcuSession | null = null;
 let lastStatus: LcuStatus = 'CLIENT_CLOSED';
 let lastProfile: unknown = null;
+let lastGame: unknown = null;
 let clickThrough = false;
 let quitting = false;
 
@@ -162,7 +163,7 @@ if (!gotLock) { app.quit(); } else {
     globalShortcut.register('CommandOrControl+Shift+O', toggleOverlay);
     globalShortcut.register('CommandOrControl+Shift+C', () => { setClickThrough(!clickThrough); refreshTray(); });
 
-    ipcMain.handle('companion:get', () => ({ session: lastSession, status: lastStatus, profile: lastProfile }));
+    ipcMain.handle('companion:get', () => ({ session: lastSession, status: lastStatus, profile: lastProfile, game: lastGame }));
     ipcMain.on('overlay:clickthrough', (_e, v: unknown) => { setClickThrough(Boolean(v)); refreshTray(); });
     ipcMain.on('overlay:hide', () => overlay?.hide());
 
@@ -180,6 +181,7 @@ if (!gotLock) { app.quit(); } else {
       (s) => { lastSession = s; send('companion:session', s); },
       800,
       (p) => { lastProfile = p; send('companion:profile', p); },
+      (g) => { lastGame = g; send('companion:game', g); if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT') { if (g) showOverlay(true); else overlay?.hide(); } },
     );
 
     setInterval(() => { void refreshOverlay(); }, 30 * 60 * 1000);

@@ -620,6 +620,14 @@ try {
   step('26. Overlay: recomendaciones por rol y rival sin rol (solo Pick N)', ok26 && /Pick 3/.test(enemies) && !/\b(TOP|JUNGLA|MID|ADC|SUPPORT)\b/.test(enemies) && /elegir/i.test(turn), JSON.stringify({ enemies, turn }));
 } catch (e) { step('26. Overlay', false, e.message); }
 
+// Escenario 27: scouting de rivales en el overlay (demo): etiquetas y consejos concretos
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&scout=1` });
+  const ok27 = await waitFor(`document.querySelectorAll('[data-testid="overlay-scout-tags"] span').length >= 2`, 30000);
+  const txt = await ev(`document.querySelector('[data-testid="overlay-scouting"]')?.innerText || ''`);
+  step('27. Scouting: etiquetas (OTP) y consejos accionables por rival', ok27 && /OTP/.test(txt) && /→/.test(txt), txt.slice(0, 160).replace(/\n/g, ' | '));
+} catch (e) { step('27. Scouting', false, e.message); }
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }

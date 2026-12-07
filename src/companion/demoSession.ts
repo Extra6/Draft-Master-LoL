@@ -1,5 +1,7 @@
 import type { LcuSession } from './lcuMapper';
 import type { LcuProfileRaw } from './playerProfile';
+import type { LiveGame } from './liveGame';
+import type { RiotMatchLogEntry, RiotMasteryEntry } from '../teamPrep/types';
 
 /** Sesión de ejemplo (somos azul, ADC, nos toca elegir) para ver el overlay sin abrir el cliente de LoL. */
 export const DEMO_SESSION: LcuSession = {
@@ -35,3 +37,21 @@ export const DEMO_PROFILE_RAW: LcuProfileRaw = {
     participants: [{ championId, stats: { win: i % 3 !== 2, kills: 6, deaths: 4, assists: 7, totalMinionsKilled: 230, goldEarned: 12000, totalDamageDealtToChampions: 24000, visionScore: 18 }, timeline: { lane: 'BOTTOM', role: 'DUO_CARRY' } }],
   })),
 };
+
+/** Partida en curso de ejemplo para ver el scouting sin Riot. */
+export const DEMO_LIVE_GAME: LiveGame = {
+  phase: 'GameStart', queueId: 420, region: 'LA2',
+  allies: [],
+  enemies: [
+    { puuid: 'demo-1', name: 'Rival 1', championId: 'Yasuo', role: 'MID' },
+    { puuid: 'demo-2', name: 'Rival 2', championId: 'Lulu', role: 'SUPPORT' },
+  ],
+};
+export function demoScoutData(puuid: string): { matches: RiotMatchLogEntry[]; masteries: RiotMasteryEntry[] } {
+  const otp = puuid === 'demo-1';
+  const matches: RiotMatchLogEntry[] = Array.from({ length: 12 }, (_, i) => ({
+    matchId: `D_${puuid}_${i}`, endMs: Date.now() - i * 3_600_000, queueGroup: 'SOLO', championId: otp ? (i < 8 ? 'Yasuo' : 'Ahri') : 'Ahri',
+    role: 'MID', win: otp ? i < 5 || i % 2 === 0 : i % 2 === 1, kills: 6, deaths: otp ? 5 : 4, assists: 6, durationSec: 1800,
+  }));
+  return { matches, masteries: otp ? [{ championId: 'Yasuo', masteryLevel: 7, masteryPoints: 420000, lastPlayTime: null }] : [] };
+}

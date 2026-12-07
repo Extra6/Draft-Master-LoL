@@ -131,3 +131,54 @@ console.log('companion OK');
   assert.ok(settingsFromProfile(prof).comfortChampions.includes('Tristana'));
 }
 console.log('companion profile OK');
+
+// ---- Evidencia: dato / hipótesis / predicción (P1)
+{
+  const { buildEvidence, certaintyFor } = await import('../src/companion/evidence');
+  assert.equal(certaintyFor(0), 'TENTATIVE'); assert.equal(certaintyFor(3), 'PROVISIONAL'); assert.equal(certaintyFor(5), 'FIRM');
+  const ev = buildEvidence(rec[0], 'ADC', st);
+  assert.ok(ev.predictions.some((p) => /Faltan 3 picks/.test(p)), 'avisa de picks rivales ocultos');
+  assert.ok(ev.hypotheses.length > 0);
+  assert.equal(ev.certainty, 'TENTATIVE');
+  const complete = { ...st, enemyPickCount: 5, enemyPickedIds: ['Zed', 'Ekko', 'Ahri', 'Jinx', 'Thresh'] };
+  const ev2 = buildEvidence(rec[0], 'ADC', complete);
+  assert.equal(ev2.certainty, 'FIRM'); assert.ok(!ev2.predictions.some((p) => /Faltan/.test(p)));
+}
+console.log('companion evidence OK');
+
+// ---- Scouting (P3)
+{
+  const { buildScoutReport } = await import('../src/companion/scouting');
+  const mk = (championId: string, win: boolean, i: number, role: 'MID' | 'SUPPORT' = 'MID', deaths = 4) => ({ championId, role, win, kills: 5, deaths, assists: 6, durationSec: 1800, endMs: 1_000_000 - i * 1000 });
+  // OTP de Yasuo, 12 partidas, 4 victorias seguidas → OTP + racha
+  const otp = buildScoutReport({ role: 'MID', championId: 'Yasuo', masteries: [{ championId: 'Yasuo', masteryLevel: 7, masteryPoints: 400_000 }],
+    matches: Array.from({ length: 12 }, (_, i) => mk(i < 8 ? 'Yasuo' : 'Ahri', i < 5 ? true : i % 2 === 0, i)) });
+  assert.ok(otp.tags.includes('OTP')); assert.ok(otp.tags.includes('ON_FIRE')); assert.ok(otp.tags.includes('COMFORT_PICK'));
+  assert.ok(otp.advice.every((a) => a.text.length > 20), 'cada etiqueta trae un consejo concreto');
+  // Autofill: su rol habitual es MID y hoy juega SUPPORT
+  const auto = buildScoutReport({ role: 'SUPPORT', championId: 'Lulu', masteries: [], matches: Array.from({ length: 10 }, (_, i) => mk('Ahri', i % 2 === 0, i)) });
+  assert.ok(auto.tags.includes('AUTOFILL')); assert.ok(auto.tags.includes('NEW_PICK')); assert.equal(auto.mainRole, 'MID');
+  // Muestra chica: solo se avisa de la poca muestra, sin inventar etiquetas de estilo
+  const small = buildScoutReport({ role: 'MID', championId: null, masteries: [], matches: [mk('Ahri', true, 0), mk('Ahri', true, 1)] });
+  assert.deepEqual(small.tags, ['LOW_SAMPLE']);
+  // Muertes altas
+  const feeder = buildScoutReport({ role: 'MID', championId: null, masteries: [], matches: Array.from({ length: 10 }, (_, i) => mk('Zed', i % 2 === 0, i, 'MID', 9)) });
+  assert.ok(feeder.tags.includes('DEATHPRONE'));
+  // Sin datos no rompe
+  assert.equal(buildScoutReport({ role: null, championId: null, masteries: [], matches: [] }).winRate, null);
+}
+console.log('companion scouting OK');
+
+// ---- Partida en curso (gameflow) para el scouting
+{
+  const { normalizeGameflow } = await import('../src/companion/liveGame');
+  const gf = { phase: 'GameStart', gameData: { queue: { id: 420 }, teamOne: [{ puuid: 'me', summonerName: 'Yo', championId: 222, selectedPosition: 'BOTTOM' }, { puuid: 'a1', championId: 412, selectedPosition: 'UTILITY' }], teamTwo: [{ puuid: 'e1', championId: 238, selectedPosition: 'MIDDLE' }, { puuid: 'e2', championId: 0 }] } };
+  const g = normalizeGameflow(gf, 'me', 'la2');
+  assert.ok(g); assert.equal(g!.region, 'LA2');
+  assert.deepEqual(g!.enemies.map((p) => [p.puuid, p.championId, p.role]), [['e1', 'Zed', 'MID'], ['e2', null, null]]);
+  const swapped = normalizeGameflow(gf, 'e1', 'LA2');
+  assert.deepEqual(swapped!.enemies.map((p) => p.puuid), ['me', 'a1']);
+  assert.equal(normalizeGameflow(gf, 'nadie', 'LA2'), null, 'sin mi PUUID no se adivina el equipo rival');
+  assert.equal(normalizeGameflow({ ...gf, phase: 'Lobby' }, 'me', 'LA2'), null);
+}
+console.log('companion livegame OK');

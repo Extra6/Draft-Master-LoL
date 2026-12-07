@@ -1,0 +1,97 @@
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation, type TranslationKey } from '../i18n';
+import type { Champion } from '../types';
+import type { RiotRegion, RiotMatchLogEntry, RiotMasteryEntry } from '../teamPrep/types';
+import { syncRiotPlayer } from '../services/riotClient';
+import { buildScoutReport, type ScoutReport, type ScoutTag } from './scouting';
+import type { LiveGame, LivePlayer } from './liveGame';
+
+export type ScoutFetcher = (p: LivePlayer, region: string) => Promise<{ matches: RiotMatchLogEntry[]; masteries: RiotMasteryEntry[] }>;
+
+const REGIONS = new Set(['LA1', 'LA2', 'NA1', 'EUW1', 'EUN1', 'KR', 'BR1', 'JP1']);
+
+const realFetcher: ScoutFetcher = async (p, region) => {
+  const r = await syncRiotPlayer({ puuid: p.puuid, region: region as RiotRegion, maxNewMatches: 12 });
+  return { matches: r.newMatches, masteries: r.masteries };
+};
+
+const TAG_KEY: Record<ScoutTag, TranslationKey> = {
+  OTP: 'overlay.tag.OTP', AUTOFILL: 'overlay.tag.AUTOFILL', ON_FIRE: 'overlay.tag.ON_FIRE', TILTED: 'overlay.tag.TILTED', DEATHPRONE: 'overlay.tag.DEATHPRONE',
+  AGGRESSIVE: 'overlay.tag.AGGRESSIVE', NEW_PICK: 'overlay.tag.NEW_PICK', COMFORT_PICK: 'overlay.tag.COMFORT_PICK', PICK_WEAK: 'overlay.tag.PICK_WEAK', LOW_SAMPLE: 'overlay.tag.LOW_SAMPLE',
+};
+const TAG_COLOR: Partial<Record<ScoutTag, string>> = { ON_FIRE: 'text-emerald-300', COMFORT_PICK: 'text-amber-300', OTP: 'text-amber-300', TILTED: 'text-sky-300', PICK_WEAK: 'text-sky-300', NEW_PICK: 'text-sky-300', DEATHPRONE: 'text-sky-300' };
+
+type Entry = { status: 'loading' } | { status: 'error' } | { status: 'ok'; report: ScoutReport };
+
+export default function ScoutingPanel({ game, champions, fetcher = realFetcher, demo = false }: { game: LiveGame; champions: Champion[]; fetcher?: ScoutFetcher; demo?: boolean }) {
+  const { t } = useTranslation();
+  const [entries, setEntries] = useState<Record<string, Entry>>({});
+  const doneFor = useRef('');
+
+  useEffect(() => {
+    const sig = game.enemies.map((e) => e.puuid).join(',') + '|' + game.region;
+    if (doneFor.current === sig) return;
+    doneFor.current = sig;
+    const region = game.region ?? '';
+    if (!REGIONS.has(region)) { setEntries(Object.fromEntries(game.enemies.map((e) => [e.puuid, { status: 'error' } as Entry]))); return; }
+    setEntries(Object.fromEntries(game.enemies.map((e) => [e.puuid, { status: 'loading' } as Entry])));
+    let cancelled = false;
+    // De a 2 jugadores para no agotar el límite de la clave de Riot.
+    (async () => {
+      const queue = [...game.enemies];
+      const worker = async () => {
+        for (let p = queue.shift(); p && !cancelled; p = queue.shift()) {
+          try {
+            const { matches, masteries } = await fetcher(p, region);
+            if (!cancelled) setEntries((prev) => ({ ...prev, [p.puuid]: { status: 'ok', report: buildScoutReport({ role: p.role, championId: p.championId, matches, masteries }) } }));
+          } catch {
+            if (!cancelled) setEntries((prev) => ({ ...prev, [p.puuid]: { status: 'error' } }));
+          }
+        }
+      };
+      await Promise.all([worker(), worker()]);
+    })();
+    return () => { cancelled = true; doneFor.current = ''; };
+  }, [game, fetcher]);
+
+  const byId = new Map(champions.map((c) => [c.id.toLowerCase(), c]));
+  return (
+    <div data-testid="overlay-scouting" className="space-y-1.5">
+      <div className="flex justify-between text-[10px] uppercase text-lo-silver/80">
+        <span>{t('overlay.scout.title')}</span>
+        {demo && <span className="text-amber-300">{t('overlay.scout.demo')}</span>}
+      </div>
+      {game.enemies.map((e) => {
+        const entry = entries[e.puuid];
+        const champ = e.championId ? byId.get(e.championId.toLowerCase()) : undefined;
+        return (
+          <div key={e.puuid} className="rounded border border-white/10 bg-white/5 p-1.5" data-testid="overlay-scout-card">
+            <div className="flex items-center gap-2">
+              {champ ? <img src={champ.image} alt={champ.name} width={26} height={26} className="rounded border border-white/20" draggable={false} /> : <div className="w-[26px] h-[26px] rounded bg-white/10" />}
+              <div className="min-w-0 flex-1">
+                <div className="font-bold truncate text-[11px]">{champ?.name ?? e.championId ?? '—'}{e.role ? ` · ${e.role}` : ''}</div>
+                {entry?.status === 'ok' && (
+                  <div className="text-[10px] text-lo-silver">
+                    {entry.report.winRate !== null && t('overlay.scout.record', { wr: Math.round(entry.report.winRate * 100), n: entry.report.games })}
+                    {' · '}{t('overlay.scout.last5', { w: entry.report.last5.wins, l: entry.report.last5.losses })}
+                    {entry.report.champGames > 0 && entry.report.champWinRate !== null && ` · ${t('overlay.scout.champ', { g: entry.report.champGames, wr: Math.round(entry.report.champWinRate * 100) })}`}
+                  </div>
+                )}
+                {entry?.status === 'loading' && <div className="text-[10px] text-lo-silver">{t('overlay.scout.loading')}</div>}
+                {entry?.status === 'error' && <div className="text-[10px] text-amber-300">{t('overlay.scout.unavailable')}</div>}
+              </div>
+            </div>
+            {entry?.status === 'ok' && (
+              <>
+                <div className="flex flex-wrap gap-1 mt-1" data-testid="overlay-scout-tags">
+                  {entry.report.tags.map((tag) => <span key={tag} className={`px-1.5 py-px rounded border border-white/15 text-[9.5px] ${TAG_COLOR[tag] ?? 'text-lo-beige'}`}>{t(TAG_KEY[tag])}</span>)}
+                </div>
+                {entry.report.advice.filter((a) => a.tag !== 'LOW_SAMPLE').slice(0, 2).map((a) => <div key={a.tag} className="mt-0.5 text-[10px] leading-snug text-lo-silver">→ {a.text}</div>)}
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

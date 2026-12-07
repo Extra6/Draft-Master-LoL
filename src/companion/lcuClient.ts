@@ -14,6 +14,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import type { LcuSession } from './lcuMapper';
 import type { LcuProfileRaw, LcuMasteryEntry, LcuMatchGame } from './playerProfile';
+import { normalizeGameflow, type GameflowSession, type LiveGame } from './liveGame';
 
 export interface LcuCredentials { port: number; token: string }
 
@@ -111,6 +112,23 @@ export async function fetchProfileRaw(creds: LcuCredentials): Promise<LcuProfile
   return { mastery, games };
 }
 
+/** Partida en curso (carga o juego) con los rivales ya visibles; null si no hay partida. */
+export async function fetchLiveGame(creds: LcuCredentials, cache: { puuid: string | null; region: string | null }): Promise<LiveGame | null> {
+  const ph = await lcuGet<string>(creds, '/lol-gameflow/v1/gameflow-phase');
+  if (!ph.ok || !['GameStart', 'InProgress', 'Reconnect'].includes(String(ph.data))) return null;
+  const sess = await lcuGet<GameflowSession>(creds, '/lol-gameflow/v1/session');
+  if (!sess.ok) return null;
+  if (!cache.puuid) {
+    const me = await lcuGet<{ puuid?: string }>(creds, '/lol-summoner/v1/current-summoner');
+    if (me.ok) cache.puuid = me.data.puuid ?? null;
+  }
+  if (!cache.region) {
+    const rg = await lcuGet<{ region?: string }>(creds, '/riotclient/region-locale');
+    if (rg.ok) cache.region = rg.data.region ?? null;
+  }
+  return normalizeGameflow(sess.data, cache.puuid, cache.region);
+}
+
 export type LcuStatus = 'CLIENT_CLOSED' | 'IN_CLIENT' | 'CHAMP_SELECT';
 
 export interface ChampSelectWatcher { stop: () => void }
@@ -124,6 +142,7 @@ export function watchChampSelect(
   onSession: (s: LcuSession | null) => void,
   intervalMs = 800,
   onProfile?: (p: LcuProfileRaw) => void,
+  onGame?: (g: LiveGame | null) => void,
 ): ChampSelectWatcher {
   let stopped = false;
   let creds: LcuCredentials | null = null;
@@ -132,6 +151,9 @@ export function watchChampSelect(
   let lastDiscovery = 0;
   let lastProfile = 0;
   let profileBusy = false;
+  let lastGameRaw = '';
+  let lastGameCheck = 0;
+  const gameCache = { puuid: null as string | null, region: null as string | null };
 
   const setStatus = (s: LcuStatus) => { if (s !== lastStatus) { lastStatus = s; onStatus(s); } };
 
@@ -156,6 +178,12 @@ export function watchChampSelect(
         if (raw !== lastRaw) { lastRaw = raw; onSession(r.data); }
       } else if (r.status === 404) {
         setStatus('IN_CLIENT');
+        if (onGame && Date.now() - lastGameCheck > 3000) {
+          lastGameCheck = Date.now();
+          const g = await fetchLiveGame(creds, gameCache);
+          const raw = g ? JSON.stringify(g) : '';
+          if (raw !== lastGameRaw) { lastGameRaw = raw; onGame(g); }
+        }
         if (lastRaw) { lastRaw = ''; onSession(null); }
       } else {
         // Cliente cerrado/reiniciado o token vencido: se vuelve a descubrir.

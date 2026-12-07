@@ -5,7 +5,10 @@ import { getAllChampions } from '../services/lolService';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
-import { DEMO_SESSION, DEMO_PROFILE_RAW } from './demoSession';
+import ScoutingPanel from './ScoutingPanel';
+import type { LiveGame } from './liveGame';
+import { buildEvidence, certaintyFor } from './evidence';
+import { DEMO_SESSION, DEMO_PROFILE_RAW, DEMO_LIVE_GAME, demoScoutData } from './demoSession';
 import { buildPlayerProfile, personalizeRecommendations, EMPTY_PROFILE, type LcuProfileRaw, type PersonalizedRecommendation, type ComfortLevel } from './playerProfile';
 
 const ROLE_ES: Record<Role, string> = { TOP: 'TOP', JUNGLE: 'JUNGLA', MID: 'MID', ADC: 'ADC', SUPPORT: 'SUPPORT' };
@@ -29,6 +32,7 @@ export default function OverlayApp() {
   const [session, setSession] = useState<LcuSession | null>(demo ? DEMO_SESSION : null);
   const [status, setStatus] = useState<CompanionConnectionStatus>(demo ? 'CHAMP_SELECT' : 'CLIENT_CLOSED');
   const [profileRaw, setProfileRaw] = useState<LcuProfileRaw | null>(demo ? DEMO_PROFILE_RAW : null);
+  const [game, setGame] = useState<LiveGame | null>(demo && new URLSearchParams(window.location.search).get('scout') === '1' ? DEMO_LIVE_GAME : null);
   const [clickThrough, setClickThrough] = useState(false);
   const [now, setNow] = useState(Date.now());
   const receivedAt = useRef(Date.now());
@@ -39,8 +43,9 @@ export default function OverlayApp() {
     if (!bridge) return;
     const offS = bridge.onSession((s) => { receivedAt.current = Date.now(); setSession(s); });
     const offT = bridge.onStatus(setStatus);
+    const offG = bridge.onGame ? bridge.onGame((g) => setGame(g)) : () => {};
     const offP = bridge.onProfile ? bridge.onProfile((p) => setProfileRaw(p)) : () => {};
-    return () => { offS(); offT(); offP(); };
+    return () => { offS(); offT(); offP(); offG(); };
   }, [bridge]);
 
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(id); }, []);
@@ -100,7 +105,11 @@ export default function OverlayApp() {
             {secondsLeft !== null && state && <span className="font-mono text-lo-gold">{t('overlay.seconds', { s: secondsLeft })}</span>}
           </div>
 
-          {state && (
+          {game && game.enemies.length > 0 && (
+            <ScoutingPanel game={game} champions={champions} demo={demo} fetcher={demo ? async (p) => demoScoutData(p.puuid) : undefined} />
+          )}
+
+          {state && !game && (
             <>
               <div className={`font-bold text-sm ${state.myTurn ? 'text-lo-gold animate-pulse' : 'text-lo-silver'}`} data-testid="overlay-turn">{turnText}</div>
 
@@ -109,8 +118,8 @@ export default function OverlayApp() {
                   {target === 'BAN' ? t('overlay.rec.ban') : state.myRole ? t('overlay.rec.pick', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')}
                 </div>
                 {target && target !== 'BAN' && (
-                  <div data-testid="overlay-confidence" className={`mb-1 text-[10px] ${state.enemyPickCount >= 5 ? 'text-emerald-300' : 'text-amber-300'}`}>
-                    {state.enemyPickCount >= 5 ? t('overlay.conf.firm') : t('overlay.conf.provisional', { n: 5 - state.enemyPickCount })}
+                  <div data-testid="overlay-confidence" data-certainty={certaintyFor(state.enemyPickCount)} className={`mb-1 text-[10px] ${state.enemyPickCount >= 5 ? 'text-emerald-300' : state.enemyPickCount >= 3 ? 'text-amber-300' : 'text-orange-400'}`}>
+                    {state.enemyPickCount >= 5 ? t('overlay.conf.firm') : state.enemyPickCount >= 3 ? t('overlay.conf.provisional', { n: 5 - state.enemyPickCount }) : t('overlay.conf.tentative', { n: 5 - state.enemyPickCount })}
                   </div>
                 )}
                 {target && recs === null && <div className="text-lo-silver">{t('overlay.rec.loading')}</div>}
@@ -136,6 +145,16 @@ export default function OverlayApp() {
                           {(r.unresolvedWeaknesses?.[0] || r.enemyResponseRisk) && (
                             <div className="text-[10px] text-amber-300 leading-snug line-clamp-2">− {r.unresolvedWeaknesses?.[0] ? t('overlay.cost') + ': ' + r.unresolvedWeaknesses[0] : t('overlay.risk') + ': ' + r.enemyResponseRisk}</div>
                           )}
+                          {target !== 'BAN' && state.myRole && (() => {
+                            const ev = buildEvidence(r, state.myRole, state);
+                            return (
+                              <div className="mt-0.5 space-y-px text-[9.5px] leading-snug" data-testid="overlay-evidence">
+                                {ev.confirmed.slice(0, 2).map((x, k) => <div key={'c' + k} className="text-emerald-300">● {t('overlay.ev.confirmed')}: {x}</div>)}
+                                {ev.hypotheses[0] && <div className="text-lo-silver">◐ {t('overlay.ev.hypothesis')}: {ev.hypotheses[0]}</div>}
+                                {ev.predictions[0] && <div className="text-amber-200/80">○ {t('overlay.ev.prediction')}: {ev.predictions[0]}</div>}
+                              </div>
+                            );
+                          })()}
                           {!r.resolvedNeeds?.[0] && <div className="text-[10px] text-lo-silver leading-snug line-clamp-2">{r.reasoning}</div>}
                         </div>
                       </li>
