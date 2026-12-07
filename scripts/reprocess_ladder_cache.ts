@@ -112,4 +112,5 @@ if (flag('dry-run')) { console.log('\n(dry-run) Validación OK: no se escribió 
 const writeAtomic = (f: string, data: unknown) => { const tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(data)); fs.renameSync(tmp, f); };
 writeAtomic('src/data/ladderMeta.json', out.meta);
 writeAtomic('src/data/ladderDrafts.json', out.drafts);
+writeAtomic('src/data/ladderBuilds.json', out.builds);
 console.log('\nEscritos: src/data/ladderMeta.json y src/data/ladderDrafts.json (caché intacta, sin llamadas a Riot).');

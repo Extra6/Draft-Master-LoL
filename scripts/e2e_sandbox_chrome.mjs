@@ -688,6 +688,14 @@ try {
   step('32. Herramientas en partida: CS/min, objetivos y consejos', ok32 && /CS\/MIN|CS\/min/i.test(t32) && /Drag/i.test(t32) && /\[(Dato|Lectura)\]/i.test(t32), t32.slice(0, 120).replace(/\n/g, ' | '));
 } catch (e) { step('32. En partida', false, e.message); }
 
+// Escenario 33: champ select (demo): panel de build del pick sugerido (sin datos aún = aviso honesto, no inventa)
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
+  const ok33 = await waitFor(`!!document.querySelector('[data-testid="draft-build"]')`, 30000);
+  const t33 = await ev(`document.querySelector('[data-testid="draft-build"]')?.innerText || ''`);
+  step('33. Build en champ select', ok33 && /Build/i.test(t33), t33.slice(0, 120).replace(/\n/g, ' | '));
+} catch (e) { step('33. Build champ select', false, e.message); }
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }

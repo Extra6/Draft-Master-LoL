@@ -6,11 +6,12 @@
  * El ladder complementa a Oracle's Elixir: cubre campeones/roles sin partidas pro y refleja el juego de alto elo.
  */
 import type { Role } from '../types';
+import { addBuilds, type BuildAcc, type BuildParticipant } from './builds';
 
 const POS: Record<string, Role> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };
 export const LADDER_HALF_LIFE_DAYS = 21;
 
-export interface LadderParticipant {
+export interface LadderParticipant extends BuildParticipant {
   championName?: string; championId?: number; teamPosition?: string; teamId?: number; win?: boolean;
   challenges?: Record<string, number | undefined>;
   puuid?: string;
@@ -71,7 +72,7 @@ export function masterCount(m: LadderMatch, set: Set<string>): number {
   return all.filter((x) => set.has(x)).length;
 }
 
-export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number, opts: { patches?: string[]; stats?: Record<string, number>; master?: MasterFilter } = {}): boolean {
+export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number, opts: { patches?: string[]; stats?: Record<string, number>; master?: MasterFilter; builds?: BuildAcc } = {}): boolean {
   const rej = (reason: string) => { if (opts.stats) opts.stats[reason] = (opts.stats[reason] ?? 0) + 1; return false; };
   const info = m.info; const id = m.metadata?.matchId;
   if (!info) return rej('sin_info');
@@ -101,6 +102,7 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
     byTeamRole.set(`${p.teamId}|${role}`, { champ, win: Boolean(p.win) });
   }
   acc.matchIds.add(id);
+  if (opts.builds) addBuilds(opts.builds, resolved, wt);
   acc.games++; acc.gamesEff += wt;
   if (patch) acc.patches.set(patch, (acc.patches.get(patch) ?? 0) + 1);
   for (const t of info.teams ?? []) for (const b of t.bans ?? []) {

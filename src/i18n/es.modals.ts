@@ -726,4 +726,13 @@ export const esModalsMessages = {
   'hist.sync.last': 'Seguimiento automático: {n} jugadores · último chequeo {t}',
   'hist.sync.errors': 'Avisos: {e}',
   'hist.partial': 'Resumen (el detalle se descarga solo)',
+  'dbuild.titleMine': 'Build de {c}',
+  'dbuild.titleTop': 'Build del pick sugerido: {c}',
+  'dbuild.noData': 'Aún no hay datos de builds Master+: se generan con la próxima actualización semanal del ladder.',
+  'dbuild.noChamp': 'Sin muestra suficiente de builds Master+ para este campeón y rol.',
+  'dbuild.items': 'Ítems finales más usados',
+  'dbuild.runes': 'Runas',
+  'dbuild.spells': 'Hechizos',
+  'dbuild.note': '{n} partidas Master+ · inventario final, no orden de compra.',
+  'hist.navHint': 'Partidas del roster, estadísticas, coach y VOD',
 } as const;

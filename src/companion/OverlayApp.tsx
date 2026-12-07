@@ -10,6 +10,7 @@ import PostGamePanel from './PostGamePanel';
 import MatchupCoachCard from '../matchup/MatchupCoachCard';
 import BuildAdvisorCard from '../builds/BuildAdvisorCard';
 import InGamePanel from './InGamePanel';
+import DraftBuildPanel from './DraftBuildPanel';
 import { useRosterHistorySync } from './useRosterHistorySync';
 import type { LiveClientData } from './inGame';
 import { DEMO_LIVE_CLIENT } from './demoHistory';
@@ -246,6 +247,14 @@ export default function OverlayApp() {
                   })}
                 </ol>
               </div>
+
+              {target && target !== 'BAN' && state.myRole && (() => {
+                const me = state.allies.find((a) => a.isMe);
+                const myChamp = me?.championId ?? me?.intentChampionId ?? null;
+                const id = myChamp ?? recs?.[0]?.championId ?? null;
+                if (!id) return null;
+                return <DraftBuildPanel championId={id} championName={champ(id)?.name ?? id} role={state.myRole} enemies={state.enemyPickedIds} mine={!!myChamp} />;
+              })()}
 
               <div>
                 <div className="text-[10px] uppercase text-lo-silver/80 mb-1">{t('overlay.bans')}</div>

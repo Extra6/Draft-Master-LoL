@@ -248,6 +248,16 @@ export default function SecondaryNavDrawer({
                   </button>
                 );
               })}
+              <a
+                href="/?history=1"
+                data-testid="nav-match-history-app"
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left text-xs text-lo-beige/90 hover:bg-white/5 border border-transparent cursor-pointer"
+              >
+                <div className="min-w-0 flex-1">
+                  <div>{t('hist.title')}</div>
+                  <div className="text-[10px] text-lo-silver/75">{t('hist.navHint')}</div>
+                </div>
+              </a>
             </div>
           </div>
 

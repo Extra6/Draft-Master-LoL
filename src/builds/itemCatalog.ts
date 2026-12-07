@@ -62,3 +62,35 @@ export function loadItemCatalog(): Promise<ItemCatalog> {
 export function itemIconUrl(version: string, id: string): string {
   return `https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(version)}/img/item/${encodeURIComponent(id)}.png`;
 }
+
+// ---------- Runas y hechizos (nombres/íconos oficiales; los IDs de Match-V5 son numéricos) ----------
+export interface RuneInfo { id: number; name: string; icon: string; tree: number; slot: number }
+export interface RuneCatalog { version: string; runes: Map<number, RuneInfo>; trees: Map<number, string> }
+export interface SpellCatalog { version: string; spells: Map<number, string> }
+
+export function parseRunes(version: string, raw: unknown): RuneCatalog {
+  const runes = new Map<number, RuneInfo>(); const trees = new Map<number, string>();
+  for (const tr of Array.isArray(raw) ? raw : []) {
+    if (typeof tr?.id !== 'number') continue;
+    trees.set(tr.id, String(tr.name ?? tr.id));
+    (tr.slots ?? []).forEach((slot: any, si: number) => { for (const r of slot?.runes ?? []) if (typeof r?.id === 'number') runes.set(r.id, { id: r.id, name: String(r.name ?? r.id), icon: String(r.icon ?? ''), tree: tr.id, slot: si }); });
+  }
+  return { version, runes, trees };
+}
+export function parseSpells(version: string, raw: unknown): SpellCatalog {
+  const spells = new Map<number, string>();
+  for (const s of Object.values((raw as { data?: Record<string, any> } | null)?.data ?? {})) { const k = Number(s?.key); if (Number.isFinite(k)) spells.set(k, String(s.name ?? k)); }
+  return { version, spells };
+}
+
+let runeCache: Promise<RuneCatalog> | null = null;
+let spellCache: Promise<SpellCatalog> | null = null;
+export function loadRuneCatalog(): Promise<RuneCatalog> {
+  if (!runeCache) runeCache = (async () => { const v = await getLatestVersion(); const r = await fetch(`https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(v)}/data/en_US/runesReforged.json`); if (!r.ok) throw new Error(`runes ${r.status}`); return parseRunes(v, await r.json()); })().catch((e) => { runeCache = null; throw e; });
+  return runeCache;
+}
+export function loadSpellCatalog(): Promise<SpellCatalog> {
+  if (!spellCache) spellCache = (async () => { const v = await getLatestVersion(); const r = await fetch(`https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(v)}/data/en_US/summoner.json`); if (!r.ok) throw new Error(`spells ${r.status}`); return parseSpells(v, await r.json()); })().catch((e) => { spellCache = null; throw e; });
+  return spellCache;
+}
+export const runeIconUrl = (icon: string) => `https://ddragon.leagueoflegends.com/cdn/img/${icon}`;
