@@ -134,6 +134,12 @@ async function main() {
   assert(r.status === 400 && r.json?.code === 'RIOT_INVALID_PUUID', 'GET /api/riot/mastery con PUUID inválido → 400');
   r = await call('GET', '/api/riot/matches/LA2/not-a-puuid?count=5');
   assert(r.status === 400, 'GET /api/riot/matches conserva el querystring tras el rewrite y valida PUUID');
+  r = await call('GET', '/api/riot/match-analysis/LA2/LA2_1234567890');
+  assert(r.status === 400 && r.json?.code === 'RIOT_INVALID_PUUID', 'GET /api/riot/match-analysis exige PUUID válido en query');
+  r = await call('GET', '/api/riot/match-analysis/LA2/bad-match?puuid=' + 'a'.repeat(78));
+  assert(r.status === 400 && r.json?.code === 'RIOT_INVALID_INPUT', 'GET /api/riot/match-analysis valida formato de matchId');
+  r = await call('POST', '/api/riot/match-analysis/LA2/LA2_1234567890?puuid=' + 'a'.repeat(78), {});
+  assert(r.status === 405, 'POST /api/riot/match-analysis rechaza método con 405');
   r = await call('GET', '/api/riot/nada');
   assert(r.status === 404 && r.json?.code === 'RIOT_ROUTE_NOT_FOUND', 'Ruta Riot inexistente → 404');
   r = await call('POST', '/api/riot/sync-player', '{no json');

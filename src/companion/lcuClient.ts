@@ -15,6 +15,14 @@ import { execFile } from 'node:child_process';
 import type { LcuSession } from './lcuMapper';
 import type { LcuProfileRaw, LcuMasteryEntry, LcuMatchGame } from './playerProfile';
 import { normalizeGameflow, type GameflowSession, type LiveGame } from './liveGame';
+import {
+  normalizeLcuEogToPostGame,
+  normalizeLcuMatchToPostGame,
+  type LcuEogStatsBlock,
+  type LcuMatchDetailDto,
+  type PostGameMatchInput,
+  type RawTimelineDto,
+} from './postGame';
 
 export interface LcuCredentials { port: number; token: string }
 
@@ -129,6 +137,66 @@ export async function fetchLiveGame(creds: LcuCredentials, cache: { puuid: strin
   return normalizeGameflow(sess.data, cache.puuid, cache.region);
 }
 
+async function ensurePuuid(creds: LcuCredentials, cache: { puuid: string | null }): Promise<string | null> {
+  if (!cache.puuid) {
+    const me = await lcuGet<{ puuid?: string }>(creds, '/lol-summoner/v1/current-summoner');
+    if (me.ok) cache.puuid = me.data.puuid ?? null;
+  }
+  return cache.puuid;
+}
+
+async function fetchFullLcuPostGameById(
+  creds: LcuCredentials,
+  gameId: number,
+  puuid: string | null,
+): Promise<PostGameMatchInput | null> {
+  if (!Number.isInteger(gameId) || gameId <= 0) return null;
+  const [gameRes, tlRes] = await Promise.all([
+    lcuGet<LcuMatchDetailDto>(creds, `/lol-match-history/v1/games/${gameId}`, 6000),
+    lcuGet<RawTimelineDto>(creds, `/lol-match-history/v1/game-timelines/${gameId}`, 6000),
+  ]);
+  if (!gameRes.ok) return null;
+  return normalizeLcuMatchToPostGame(gameRes.data, tlRes.ok ? tlRes.data : null, puuid);
+}
+
+/**
+ * Datos post-partida en pantalla final del cliente (`PreEndOfGame`, `WaitingForStats`, `EndOfGame`).
+ * Intenta obtener detalle + timeline completo desde `lol-match-history/v1/games/{id}` y si aún no se
+ * indexó devuelve el bloque inmediato `/lol-end-of-game/v1/eog-stats-block` sin inventar timeline.
+ */
+export async function fetchPostGame(
+  creds: LcuCredentials,
+  cache: { puuid: string | null; region: string | null },
+): Promise<PostGameMatchInput | null> {
+  const ph = await lcuGet<string>(creds, '/lol-gameflow/v1/gameflow-phase');
+  if (!ph.ok || !['PreEndOfGame', 'WaitingForStats', 'EndOfGame'].includes(String(ph.data))) return null;
+  const puuid = await ensurePuuid(creds, cache);
+  const eog = await lcuGet<LcuEogStatsBlock>(creds, '/lol-end-of-game/v1/eog-stats-block', 5000);
+  const gameId = eog.ok && typeof eog.data?.gameId === 'number' ? eog.data.gameId : 0;
+  if (gameId > 0) {
+    const full = await fetchFullLcuPostGameById(creds, gameId, puuid);
+    if (full) return full;
+  }
+  return eog.ok ? normalizeLcuEogToPostGame(eog.data, puuid) : null;
+}
+
+/** Última partida SR jugable (≥5 min) desde el historial del cliente con detalle y línea de tiempo. */
+export async function fetchRecentPostGame(
+  creds: LcuCredentials,
+  cache: { puuid: string | null; region: string | null },
+): Promise<PostGameMatchInput | null> {
+  const puuid = await ensurePuuid(creds, cache);
+  const hist = await lcuGet<{ games?: { games?: LcuMatchGame[] } }>(
+    creds,
+    '/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=5',
+    6000,
+  );
+  if (!hist.ok) return null;
+  const candidate = (hist.data?.games?.games ?? []).find((g) => (g.gameId ?? 0) > 0 && (g.gameDuration ?? 0) >= 300);
+  if (!candidate?.gameId) return null;
+  return fetchFullLcuPostGameById(creds, candidate.gameId, puuid);
+}
+
 export type LcuStatus = 'CLIENT_CLOSED' | 'IN_CLIENT' | 'CHAMP_SELECT';
 
 export interface ChampSelectWatcher { stop: () => void }
@@ -143,6 +211,7 @@ export function watchChampSelect(
   intervalMs = 800,
   onProfile?: (p: LcuProfileRaw) => void,
   onGame?: (g: LiveGame | null) => void,
+  onPostGame?: (pg: PostGameMatchInput | null) => void,
 ): ChampSelectWatcher {
   let stopped = false;
   let creds: LcuCredentials | null = null;
@@ -153,6 +222,9 @@ export function watchChampSelect(
   let profileBusy = false;
   let lastGameRaw = '';
   let lastGameCheck = 0;
+  let lastPostGameSig = '';
+  let lastPostGameCheck = 0;
+  let wasInLiveGame = false;
   const gameCache = { puuid: null as string | null, region: null as string | null };
 
   const setStatus = (s: LcuStatus) => { if (s !== lastStatus) { lastStatus = s; onStatus(s); } };
@@ -174,15 +246,42 @@ export function watchChampSelect(
       const r = await lcuGet<LcuSession>(creds, '/lol-champ-select/v1/session');
       if (r.ok) {
         setStatus('CHAMP_SELECT');
+        wasInLiveGame = false;
+        if (lastGameRaw) { lastGameRaw = ''; onGame?.(null); }
         const raw = JSON.stringify(r.data);
         if (raw !== lastRaw) { lastRaw = raw; onSession(r.data); }
       } else if (r.status === 404) {
         setStatus('IN_CLIENT');
-        if (onGame && Date.now() - lastGameCheck > 3000) {
+        if ((onGame || onPostGame) && Date.now() - lastGameCheck > 3000) {
           lastGameCheck = Date.now();
           const g = await fetchLiveGame(creds, gameCache);
           const raw = g ? JSON.stringify(g) : '';
-          if (raw !== lastGameRaw) { lastGameRaw = raw; onGame(g); }
+          if (g) {
+            wasInLiveGame = true;
+            if (onGame && raw !== lastGameRaw) { lastGameRaw = raw; onGame(g); }
+          } else {
+            if (onGame && raw !== lastGameRaw) { lastGameRaw = ''; onGame(null); }
+            if (onPostGame && Date.now() - lastPostGameCheck > 3000) {
+              lastPostGameCheck = Date.now();
+              let pg = await fetchPostGame(creds, gameCache);
+              if (!pg && wasInLiveGame) {
+                pg = await fetchRecentPostGame(creds, gameCache);
+              }
+              if (pg) {
+                wasInLiveGame = false;
+                const sig = `${pg.matchId}:${pg.source}:${pg.timeline ? 1 : 0}`;
+                if (sig !== lastPostGameSig) {
+                  lastPostGameSig = sig;
+                  onPostGame(pg);
+                  // Al terminar una partida refrescamos perfil reciente para patrones recurrentes.
+                  if (onProfile && !profileBusy) {
+                    profileBusy = true;
+                    void fetchProfileRaw(creds).then((p) => { if (p) { lastProfile = Date.now(); onProfile(p); } }).finally(() => { profileBusy = false; });
+                  }
+                }
+              }
+            }
+          }
         }
         if (lastRaw) { lastRaw = ''; onSession(null); }
       } else {

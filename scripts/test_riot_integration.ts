@@ -313,14 +313,39 @@ async function runTests() {
         if (url.includes('/lol/match/v5/matches/by-puuid/')) {
           return makeJsonResponse(200, ['KR_7123456001', 'KR_7123456002', 'KR_7123456003']);
         }
+        if (url.endsWith('/KR_7123456001/timeline')) {
+          return makeJsonResponse(200, {
+            info: {
+              frames: [
+                {
+                  timestamp: 0,
+                  participantFrames: {
+                    '1': { totalGold: 500, xp: 0, level: 1, minionsKilled: 0, jungleMinionsKilled: 0 },
+                  },
+                  events: [],
+                },
+                {
+                  timestamp: 600_000,
+                  participantFrames: {
+                    '1': { totalGold: 3200, xp: 3400, level: 7, minionsKilled: 18, jungleMinionsKilled: 0 },
+                  },
+                  events: [],
+                },
+              ],
+            },
+          });
+        }
         if (url.endsWith('/KR_7123456001')) {
           return makeJsonResponse(200, {
+            metadata: { matchId: 'KR_7123456001' },
             info: {
               queueId: 420,
               gameDuration: 1850,
               gameEndTimestamp: now - 3600_000,
               participants: [
                 {
+                  participantId: 1,
+                  teamId: 100,
                   puuid,
                   championId: 412,
                   championName: 'Thresh',
@@ -329,7 +354,19 @@ async function runTests() {
                   kills: 2,
                   deaths: 3,
                   assists: 19,
+                  totalMinionsKilled: 32,
+                  goldEarned: 8100,
+                  totalDamageDealtToChampions: 9400,
+                  damageDealtToObjectives: 1500,
+                  visionScore: 68,
+                  wardsPlaced: 31,
+                  wardsKilled: 12,
+                  visionWardsBoughtInGame: 6,
                 },
+              ],
+              teams: [
+                { teamId: 100, win: true, objectives: { dragon: { kills: 3 }, baron: { kills: 1 }, tower: { kills: 7 } } },
+                { teamId: 200, win: false, objectives: { dragon: { kills: 1 }, baron: { kills: 0 }, tower: { kills: 3 } } },
               ],
             },
           });
@@ -683,6 +720,33 @@ async function runTests() {
         svc
       );
       assert(rMatches.getStatus() === 200 && Array.isArray(rMatches.getJson()?.matchIds), 'GET /api/riot/matches/:region/:puuid -> 200');
+
+      const rAnalysis = makeRes();
+      await dispatchRiotApiRequest(
+        makeReq({ method: 'GET', url: `/api/riot/match-analysis/KR/KR_7123456001?puuid=${puuid}` }),
+        rAnalysis.res,
+        svc
+      );
+      const analysisJson = rAnalysis.getJson();
+      assert(
+        rAnalysis.getStatus() === 200 &&
+          analysisJson?.match?.matchId === 'KR_7123456001' &&
+          analysisJson?.match?.source === 'RIOT_MATCH_V5' &&
+          Array.isArray(analysisJson?.match?.timeline?.frames) &&
+          analysisJson.match.timeline.frames.length === 2,
+        'GET /api/riot/match-analysis/:region/:matchId -> 200 con timeline normalizado'
+      );
+
+      const rAnalysisNoPuuid = makeRes();
+      await dispatchRiotApiRequest(
+        makeReq({ method: 'GET', url: '/api/riot/match-analysis/KR/KR_7123456001' }),
+        rAnalysisNoPuuid.res,
+        svc
+      );
+      assert(
+        rAnalysisNoPuuid.getStatus() === 400 && rAnalysisNoPuuid.getJson()?.code === 'RIOT_INVALID_PUUID',
+        'GET /api/riot/match-analysis sin PUUID válido retorna 400'
+      );
 
       // Errores HTTP: 400 JSON inválido, 400 encoding inválido, 404 ruta desconocida, 405 método, 413 payload grande, 429 rate limit
       const rBadJson = makeRes();

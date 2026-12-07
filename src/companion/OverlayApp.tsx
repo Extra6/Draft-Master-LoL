@@ -6,10 +6,12 @@ import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDra
 import { mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
 import ScoutingPanel from './ScoutingPanel';
+import PostGamePanel from './PostGamePanel';
 import MatchupCoachCard from '../matchup/MatchupCoachCard';
 import type { LiveGame } from './liveGame';
+import { analyzePostGame, type PostGameAnalysis, type PostGameMatchInput } from './postGame';
 import { buildEvidence, certaintyFor } from './evidence';
-import { DEMO_SESSION, DEMO_PROFILE_RAW, DEMO_LIVE_GAME, demoScoutData } from './demoSession';
+import { DEMO_SESSION, DEMO_PROFILE_RAW, DEMO_LIVE_GAME, DEMO_POST_GAME, demoScoutData } from './demoSession';
 import { buildPlayerProfile, personalizeRecommendations, EMPTY_PROFILE, type LcuProfileRaw, type PersonalizedRecommendation, type ComfortLevel } from './playerProfile';
 
 const ROLE_ES: Record<Role, string> = { TOP: 'TOP', JUNGLE: 'JUNGLA', MID: 'MID', ADC: 'ADC', SUPPORT: 'SUPPORT' };
@@ -29,11 +31,17 @@ export default function OverlayApp() {
   const { t } = useTranslation();
   const bridge = getDesktopBridge();
   const demo = !bridge;
+  const demoParams = useMemo(() => (typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams()), []);
+  const demoScout = demo && demoParams.get('scout') === '1';
+  const demoPost = demo && demoParams.get('postgame') === '1';
   const champions = useChampions();
-  const [session, setSession] = useState<LcuSession | null>(demo ? DEMO_SESSION : null);
-  const [status, setStatus] = useState<CompanionConnectionStatus>(demo ? 'CHAMP_SELECT' : 'CLIENT_CLOSED');
+  const [session, setSession] = useState<LcuSession | null>(demo && !demoPost ? DEMO_SESSION : null);
+  const [status, setStatus] = useState<CompanionConnectionStatus>(demo && !demoPost ? 'CHAMP_SELECT' : 'CLIENT_CLOSED');
   const [profileRaw, setProfileRaw] = useState<LcuProfileRaw | null>(demo ? DEMO_PROFILE_RAW : null);
-  const [game, setGame] = useState<LiveGame | null>(demo && new URLSearchParams(window.location.search).get('scout') === '1' ? DEMO_LIVE_GAME : null);
+  const [game, setGame] = useState<LiveGame | null>(demoScout ? DEMO_LIVE_GAME : null);
+  const [postGame, setPostGame] = useState<PostGameMatchInput | null>(demoPost ? DEMO_POST_GAME : null);
+  const [lastSavedPostGame, setLastSavedPostGame] = useState<PostGameMatchInput | null>(demoPost ? DEMO_POST_GAME : null);
+  const [recentAnalyses, setRecentAnalyses] = useState<Array<Omit<PostGameAnalysis, 'recurringPatterns'>>>([]);
   const [clickThrough, setClickThrough] = useState(false);
   const [now, setNow] = useState(Date.now());
   const receivedAt = useRef(Date.now());
@@ -43,10 +51,23 @@ export default function OverlayApp() {
     document.body.style.background = 'transparent';
     if (!bridge) return;
     const offS = bridge.onSession((s) => { receivedAt.current = Date.now(); setSession(s); });
-    const offT = bridge.onStatus(setStatus);
-    const offG = bridge.onGame ? bridge.onGame((g) => setGame(g)) : () => {};
+    const offT = bridge.onStatus((st) => {
+      setStatus(st);
+      if (st === 'CHAMP_SELECT') setPostGame(null);
+    });
+    const offG = bridge.onGame ? bridge.onGame((g) => { setGame(g); if (g) setPostGame(null); }) : () => {};
     const offP = bridge.onProfile ? bridge.onProfile((p) => setProfileRaw(p)) : () => {};
-    return () => { offS(); offT(); offP(); offG(); };
+    const offPg = bridge.onPostGame
+      ? bridge.onPostGame((pg) => {
+          setPostGame(pg);
+          if (pg) {
+            setLastSavedPostGame(pg);
+            const analyzed = analyzePostGame(pg);
+            setRecentAnalyses((prev) => [analyzed, ...prev.filter((a) => a.matchId !== analyzed.matchId)].slice(0, 10));
+          }
+        })
+      : () => {};
+    return () => { offS(); offT(); offP(); offG(); offPg(); };
   }, [bridge]);
 
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(id); }, []);
@@ -123,6 +144,28 @@ export default function OverlayApp() {
 
           {game && game.enemies.length > 0 && (
             <ScoutingPanel game={game} champions={champions} demo={demo} fetcher={demo ? async (p) => demoScoutData(p.puuid) : undefined} />
+          )}
+
+          {postGame && !game && !state && (
+            <PostGamePanel
+              match={postGame}
+              profile={profile}
+              champions={champions}
+              recentAnalyses={recentAnalyses}
+              demo={demo}
+              onDismiss={() => setPostGame(null)}
+            />
+          )}
+
+          {!postGame && !game && !state && lastSavedPostGame && (
+            <button
+              type="button"
+              data-testid="overlay-open-postgame"
+              onClick={() => setPostGame(lastSavedPostGame)}
+              className="w-full py-2 px-3 rounded border border-lo-gold/30 bg-lo-gold/10 text-[11px] font-semibold text-lo-gold hover:bg-lo-gold/20"
+            >
+              {t('overlay.post.openLast')}
+            </button>
           )}
 
           {state && !game && (

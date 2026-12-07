@@ -423,6 +423,24 @@ export async function dispatchRiotApiRequest(
       return;
     }
 
+    // GET /api/riot/match-analysis/:region/:matchId?puuid=...  (detalle + timeline normalizado para análisis post-partida)
+    if (segments.length === 3 && segments[0] === 'match-analysis') {
+      if (method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Método no permitido. Usá GET.' });
+        return;
+      }
+      const [, region, matchId] = segments;
+      const puuid = readQueryString(req, searchParams, 'puuid');
+      const match = await riotService.getMatchAnalysis(matchId, region, puuid);
+      if (!match) {
+        sendJson(res, 404, { code: 'RIOT_MATCH_NOT_FOUND', error: 'No se encontró la partida o el jugador en esa partida.' });
+        return;
+      }
+      sendJson(res, 200, { match });
+      return;
+    }
+
     // GET /api/riot/matches/:region/:puuid
     if (segments.length === 3 && segments[0] === 'matches') {
       if (method !== 'GET') {

@@ -200,3 +200,221 @@ console.log('companion livegame OK');
   }
 }
 console.log('companion matchup coach OK');
+
+// ---- Post-game Analysis (Fase F)
+{
+  const {
+    analyzePostGame,
+    analyzeRecurringPatterns,
+    normalizeRiotMatchToPostGame,
+    normalizeLcuMatchToPostGame,
+    normalizeLcuEogToPostGame,
+  } = await import('../src/companion/postGame');
+  const { buildPlayerProfile } = await import('../src/companion/playerProfile');
+  const { fetchPostGame, fetchRecentPostGame } = await import('../src/companion/lcuClient');
+  const { DEMO_POST_GAME, DEMO_PROFILE_RAW } = await import('../src/companion/demoSession');
+
+  const prof = buildPlayerProfile(DEMO_PROFILE_RAW);
+  const analysis = analyzePostGame(DEMO_POST_GAME, { recentGames: prof.recent });
+
+  // 1. Fases, oro y muertes causales
+  assert.equal(analysis.hasTimeline, true);
+  const early = analysis.phases.find((p) => p.phase === 'EARLY')!;
+  const mid = analysis.phases.find((p) => p.phase === 'MID')!;
+  assert.equal(early.verdict, 'STRONG', 'early sólido (+oro/CS/kill) se marca STRONG');
+  assert.equal(mid.verdict, 'BEHIND', 'mid con muertes y objetivos cedidos se marca BEHIND');
+  assert.ok(analysis.deaths.preObjectiveDeaths >= 2, 'detecta las 2 muertes previas a objetivos (18:20 y 23:45)');
+  assert.ok(
+    analysis.deaths.topCostlyDeaths.some((d) => d.timeLabel === '18:20' || d.timeLabel === '23:45'),
+    'muertes más costosas incluyen 18:20 / 23:45',
+  );
+  assert.ok(
+    analysis.deaths.events.some((d) => d.consequences.some((c) => c.kind === 'ELITE_LOST' || c.kind === 'TOWER_LOST')),
+    'las consecuencias reales vinculan objetivos o torres perdidos durante el respawn',
+  );
+
+  // 2. Trayectoria de oro y caída de CS post-14m
+  assert.equal(analysis.gold.trajectory, 'THROWN_LEAD');
+  assert.ok((analysis.gold.laneDiffAt14 ?? 0) > 0 && analysis.gold.teamDiffEnd < 0);
+  assert.ok((analysis.fundamentals.csDropOffPerMin ?? 0) >= 3.0, 'detecta caída fuerte de farmeo tras el 14');
+  assert.ok(analysis.keyMistakes.some((m) => m.id === 'costly-death'));
+  assert.ok(analysis.keyMistakes.some((m) => m.id === 'post-lane-cs-drop'));
+  assert.ok(analysis.keyStrengths.some((s) => s.id === 'strong-lane'));
+  assert.ok(analysis.topActionablePriority.length >= 1);
+
+  // 3. Patrones recurrentes con muestra suficiente vs muestra insuficiente
+  assert.equal(analysis.recurringPatterns.insufficientSample, false);
+  assert.ok(analysis.recurringPatterns.sampleSize >= 6);
+  assert.ok(analysis.recurringPatterns.patterns.some((p) => p.id === 'pattern-high-deaths'));
+  assert.ok(analysis.recurringPatterns.patterns.some((p) => p.id === 'pattern-low-vision'));
+
+  const smallSample = analyzeRecurringPatterns(prof.recent.slice(0, 2), null);
+  assert.equal(smallSample.insufficientSample, true);
+  assert.deepEqual(smallSample.patterns, []);
+
+  // 4. Normalizadores: Riot Match-V5, LCU Match Detail y fallback LCU EoG sin timeline ni CS false positive en Support
+  const riotNorm = normalizeRiotMatchToPostGame(
+    {
+      metadata: { matchId: 'LA2_998877' },
+      info: {
+        queueId: 420,
+        gameDuration: 1800,
+        gameEndTimestamp: 2_000_000,
+        participants: [
+          {
+            participantId: 1,
+            teamId: 100,
+            puuid: 'p-sup',
+            championId: 412,
+            championName: 'Thresh',
+            teamPosition: 'UTILITY',
+            win: true,
+            kills: 1,
+            deaths: 2,
+            assists: 18,
+            totalMinionsKilled: 34,
+            goldEarned: 8100,
+            totalDamageDealtToChampions: 6800,
+            damageDealtToObjectives: 1200,
+            visionScore: 64,
+            wardsPlaced: 28,
+            wardsKilled: 11,
+            visionWardsBoughtInGame: 6,
+          },
+        ],
+        teams: [
+          { teamId: 100, win: true, objectives: { dragon: { kills: 3 }, baron: { kills: 1 }, tower: { kills: 8 } } },
+          { teamId: 200, win: false, objectives: { dragon: { kills: 1 }, baron: { kills: 0 }, tower: { kills: 2 } } },
+        ],
+      },
+    },
+    null,
+    'p-sup',
+  );
+  assert.ok(riotNorm);
+  assert.equal(riotNorm!.source, 'RIOT_MATCH_V5');
+  const supAnalysis = analyzePostGame(riotNorm!);
+  assert.equal(supAnalysis.hasTimeline, false);
+  assert.equal(supAnalysis.fundamentals.csVerdict, 'NOT_APPLICABLE', 'Support no se penaliza por CS bajo');
+  assert.ok(supAnalysis.phases.every((p) => p.verdict === 'UNAVAILABLE'), 'sin timeline no inventa veredictos por fase');
+
+  const eogOnly = normalizeLcuEogToPostGame(
+    {
+      gameId: 55501,
+      gameLength: 1620,
+      localPlayer: {
+        puuid: 'p-eog',
+        championId: 245,
+        detectedTeamPosition: 'MIDDLE',
+        stats: {
+          WIN: 0,
+          CHAMPIONS_KILLED: 4,
+          NUM_DEATHS: 7,
+          ASSISTS: 3,
+          MINIONS_KILLED: 150,
+          GOLD_EARNED: 9800,
+          TOTAL_DAMAGE_DEALT_TO_CHAMPIONS: 17500,
+          VISION_SCORE: 11,
+        },
+      },
+      teams: [{ teamId: 100, isWinningTeam: false, players: [] }, { teamId: 200, isWinningTeam: true, players: [] }],
+    },
+    'p-eog',
+  );
+  assert.ok(eogOnly && eogOnly.source === 'LCU_EOG');
+  const eogAnalysis = analyzePostGame(eogOnly!);
+  assert.equal(eogAnalysis.hasTimeline, false);
+  assert.equal(eogAnalysis.deaths.available, false);
+
+  const lcuHistNorm = normalizeLcuMatchToPostGame(
+    {
+      gameId: 77701,
+      platformId: 'LA2',
+      gameDuration: 1500,
+      queueId: 420,
+      participantIdentities: [{ participantId: 1, player: { puuid: 'p-lcu', gameName: 'Test' } }],
+      participants: [
+        {
+          participantId: 1,
+          teamId: 100,
+          championId: 245,
+          stats: { win: true, kills: 8, deaths: 2, assists: 5, totalMinionsKilled: 195, goldEarned: 12100, totalDamageDealtToChampions: 24000, visionScore: 22 },
+          timeline: { lane: 'MIDDLE', role: 'SOLO' },
+        },
+      ],
+      teams: [{ teamId: 100, win: 'Win', dragonKills: 3, baronKills: 1, towerKills: 7 }, { teamId: 200, win: 'Fail', dragonKills: 0, baronKills: 0, towerKills: 1 }],
+    },
+    { info: { frames: [{ timestamp: 0, participantFrames: { '1': { totalGold: 500, xp: 0, level: 1, minionsKilled: 0, jungleMinionsKilled: 0 } }, events: [] }, { timestamp: 900_000, participantFrames: { '1': { totalGold: 6200, xp: 5200, level: 11, minionsKilled: 118, jungleMinionsKilled: 0 } }, events: [] }] } },
+    'p-lcu',
+  );
+  assert.ok(lcuHistNorm && lcuHistNorm.source === 'LCU_HISTORY' && lcuHistNorm.timeline?.frames.length === 2);
+
+  // 5. LCU Post-Game HTTP (EndOfGame -> match history + timeline, y fallback EoG si history 404)
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'lcu-pg-'));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir2, 'k.pem'), '-out', path.join(dir2, 'c.pem'), '-days', '1', '-subj', '/CN=127.0.0.1'], { stdio: 'ignore' });
+  let historyAvailable = true;
+  const server2 = https.createServer(
+    { key: fs.readFileSync(path.join(dir2, 'k.pem')), cert: fs.readFileSync(path.join(dir2, 'c.pem')) },
+    (req, res) => {
+      if (req.headers.authorization !== 'Basic ' + Buffer.from(`riot:${TOKEN}`).toString('base64')) {
+        res.statusCode = 401; return res.end();
+      }
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/lol-gameflow/v1/gameflow-phase') return res.end(JSON.stringify('EndOfGame'));
+      if (req.url === '/lol-summoner/v1/current-summoner') return res.end(JSON.stringify({ puuid: 'p-lcu' }));
+      if (req.url === '/lol-end-of-game/v1/eog-stats-block') {
+        return res.end(JSON.stringify({
+          gameId: 77701,
+          gameLength: 1500,
+          localPlayer: { puuid: 'p-lcu', championId: 245, detectedTeamPosition: 'MIDDLE', stats: { WIN: 1, CHAMPIONS_KILLED: 8, NUM_DEATHS: 2, ASSISTS: 5, MINIONS_KILLED: 195, GOLD_EARNED: 12100, TOTAL_DAMAGE_DEALT_TO_CHAMPIONS: 24000, VISION_SCORE: 22 } },
+          teams: [{ teamId: 100, isWinningTeam: true, players: [] }, { teamId: 200, isWinningTeam: false, players: [] }],
+        }));
+      }
+      if (req.url === '/lol-match-history/v1/games/77701') {
+        if (!historyAvailable) { res.statusCode = 404; return res.end('{}'); }
+        return res.end(JSON.stringify({
+          gameId: 77701,
+          platformId: 'LA2',
+          gameDuration: 1500,
+          queueId: 420,
+          participantIdentities: [{ participantId: 1, player: { puuid: 'p-lcu' } }],
+          participants: [{ participantId: 1, teamId: 100, championId: 245, stats: { win: true, kills: 8, deaths: 2, assists: 5, totalMinionsKilled: 195, goldEarned: 12100 }, timeline: { lane: 'MIDDLE', role: 'SOLO' } }],
+          teams: [{ teamId: 100, win: 'Win', dragonKills: 2, baronKills: 1, towerKills: 6 }, { teamId: 200, win: 'Fail' }],
+        }));
+      }
+      if (req.url === '/lol-match-history/v1/game-timelines/77701') {
+        if (!historyAvailable) { res.statusCode = 404; return res.end('{}'); }
+        return res.end(JSON.stringify({
+          info: {
+            frames: [
+              { timestamp: 0, participantFrames: { '1': { totalGold: 500, xp: 0, level: 1, minionsKilled: 0, jungleMinionsKilled: 0 } }, events: [] },
+              { timestamp: 840_000, participantFrames: { '1': { totalGold: 5900, xp: 4800, level: 10, minionsKilled: 110, jungleMinionsKilled: 0 } }, events: [] },
+            ],
+          },
+        }));
+      }
+      if (req.url?.startsWith('/lol-match-history/v1/products/lol/current-summoner/matches')) {
+        return res.end(JSON.stringify({ games: { games: [{ gameId: 77701, gameDuration: 1500 }] } }));
+      }
+      res.statusCode = 404; res.end();
+    },
+  );
+  await new Promise<void>((r) => server2.listen(0, '127.0.0.1', r));
+  const port2 = (server2.address() as { port: number }).port;
+  const cache2 = { puuid: null as string | null, region: null as string | null };
+
+  const fullPg = await fetchPostGame({ port: port2, token: TOKEN }, cache2);
+  assert.ok(fullPg && fullPg.source === 'LCU_HISTORY' && fullPg.timeline?.frames.length === 2, 'fetchPostGame prioriza historial + timeline completo');
+
+  const recentPg = await fetchRecentPostGame({ port: port2, token: TOKEN }, cache2);
+  assert.ok(recentPg && recentPg.matchId === 'LA2_77701', 'fetchRecentPostGame recupera la última partida SR');
+
+  historyAvailable = false;
+  const fallbackPg = await fetchPostGame({ port: port2, token: TOKEN }, cache2);
+  assert.ok(fallbackPg && fallbackPg.source === 'LCU_EOG' && fallbackPg.timeline === null, 'fetchPostGame degrada a LCU_EOG cuando history 404');
+
+  server2.close();
+  fs.rmSync(dir2, { recursive: true, force: true });
+}
+console.log('companion post-game OK');
+

@@ -635,6 +635,22 @@ try {
   step('28. Matchup Coach: ventanas de poder, trades y all-in', ok28 && /Trades/.test(t28) && /All-in/.test(t28) && /\[(Lectura|Dato|Mecánica)\]/i.test(t28), t28.slice(0, 120).replace(/\n/g, ' | '));
 } catch (e) { step('28. Matchup Coach', false, e.message); }
 
+// Escenario 29: Post-game Analysis en el overlay (demo): resumen por impacto, fases/oro, muertes con consecuencias y patrones recurrentes
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&postgame=1` });
+  const ok29a = await waitFor(`!!document.querySelector('[data-testid="overlay-postgame"]') && !!document.querySelector('[data-testid="postgame-focus"]') && !!document.querySelector('[data-testid="postgame-mistakes"]')`, 30000);
+  const summaryTxt = await ev(`document.querySelector('[data-testid="overlay-postgame"]')?.innerText || ''`);
+  await click(`document.querySelector('[data-testid="postgame-tab-phases"]')`);
+  const ok29b = await waitFor(`!!document.querySelector('[data-testid="postgame-phases"]') && !!document.querySelector('[data-testid="postgame-gold"]')`, 5000);
+  await click(`document.querySelector('[data-testid="postgame-tab-deaths"]')`);
+  const ok29c = await waitFor(`!!document.querySelector('[data-testid="postgame-deaths"]')`, 5000);
+  const deathsTxt = await ev(`document.querySelector('[data-testid="postgame-deaths"]')?.innerText || ''`);
+  await click(`document.querySelector('[data-testid="postgame-tab-patterns"]')`);
+  const ok29d = await waitFor(`!!document.querySelector('[data-testid="postgame-patterns"]')`, 5000);
+  const patTxt = await ev(`document.querySelector('[data-testid="postgame-patterns"]')?.innerText || ''`);
+  step('29. Post-game Analysis: enfoque, fases/oro, muertes causales y patrones', ok29a && ok29b && ok29c && ok29d && /Ekko/.test(summaryTxt) && /18:20/.test(deathsTxt) && /6 partidas|patr/i.test(patTxt), summaryTxt.slice(0, 120).replace(/\n/g, ' | '));
+} catch (e) { step('29. Post-game Analysis', false, e.message); }
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }

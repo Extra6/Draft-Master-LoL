@@ -29,6 +29,12 @@ import {
 } from '../src/teamPrep/types';
 import { Role } from '../src/types';
 import {
+  normalizeRiotMatchToPostGame,
+  type PostGameMatchInput,
+  type RawTimelineDto,
+  type RiotMatchV5Dto,
+} from '../src/companion/postGame';
+import {
   buildChampionKeyMapFromDdragonData,
   resolveDraftmasterChampionId,
 } from '../src/utils/championNumericKeys';
@@ -692,6 +698,33 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
     return parseMatchDraft(await getMatchById(matchId, rawRegion), matchId);
   }
 
+  async function getMatchTimeline(rawMatchId: unknown, rawRegion: unknown): Promise<RawTimelineDto | null> {
+    const matchId = validateMatchIdInput(rawMatchId);
+    const routing = requireRouting(rawRegion);
+    const url = `${routing.matchHost}/lol/match/v5/matches/${encodeURIComponent(matchId)}/timeline`;
+    const key = `matchTimeline:${routing.matchRouting}:${matchId}`;
+    return riotFetchJson<RawTimelineDto | null>(url, key, TTL_MATCH_DETAIL_MS, {
+      allow404Null: true,
+    });
+  }
+
+  async function getMatchAnalysis(
+    rawMatchId: unknown,
+    rawRegion: unknown,
+    rawPuuid: unknown
+  ): Promise<PostGameMatchInput | null> {
+    const matchId = validateMatchIdInput(rawMatchId);
+    const routing = requireRouting(rawRegion);
+    const puuid = validatePuuidInput(rawPuuid);
+    const [matchDto, timelineDto, keyMap] = await Promise.all([
+      getMatchById(matchId, routing.region),
+      getMatchTimeline(matchId, routing.region).catch(() => null),
+      getChampionKeyMap(),
+    ]);
+    if (!matchDto) return null;
+    return normalizeRiotMatchToPostGame(matchDto as unknown as RiotMatchV5Dto, timelineDto, puuid, keyMap);
+  }
+
   function extractRankedSummary(entries: RiotLeagueEntryDto[]): {
     rankedSolo: RiotRankedEntry | null;
     rankedFlex: RiotRankedEntry | null;
@@ -1016,6 +1049,8 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
     getMatchIdsByPuuid,
     getMatchById,
     getMatchDraft,
+    getMatchTimeline,
+    getMatchAnalysis,
     resolveAccount,
     syncPlayer,
   };

@@ -55,6 +55,7 @@ let lastSession: LcuSession | null = null;
 let lastStatus: LcuStatus = 'CLIENT_CLOSED';
 let lastProfile: unknown = null;
 let lastGame: unknown = null;
+let lastPostGame: unknown = null;
 let clickThrough = false;
 let quitting = false;
 
@@ -163,25 +164,28 @@ if (!gotLock) { app.quit(); } else {
     globalShortcut.register('CommandOrControl+Shift+O', toggleOverlay);
     globalShortcut.register('CommandOrControl+Shift+C', () => { setClickThrough(!clickThrough); refreshTray(); });
 
-    ipcMain.handle('companion:get', () => ({ session: lastSession, status: lastStatus, profile: lastProfile, game: lastGame }));
+    ipcMain.handle('companion:get', () => ({ session: lastSession, status: lastStatus, profile: lastProfile, game: lastGame, postGame: lastPostGame }));
     ipcMain.on('overlay:clickthrough', (_e, v: unknown) => { setClickThrough(Boolean(v)); refreshTray(); });
     ipcMain.on('overlay:hide', () => overlay?.hide());
 
     watchChampSelect(
       (status) => {
         const leftChampSelect = lastStatus === 'CHAMP_SELECT' && status !== 'CHAMP_SELECT';
+        const enteredChampSelect = lastStatus !== 'CHAMP_SELECT' && status === 'CHAMP_SELECT';
         lastStatus = status;
         send('companion:status', status);
+        if (enteredChampSelect && lastPostGame) { lastPostGame = null; send('companion:postgame', null); }
         if (leftChampSelect) void refreshOverlay();
         if (settings.autoShowOverlay) {
           if (status === 'CHAMP_SELECT') showOverlay(true);
-          else overlay?.hide();
+          else if (!lastGame && !lastPostGame) overlay?.hide();
         }
       },
       (s) => { lastSession = s; send('companion:session', s); },
       800,
       (p) => { lastProfile = p; send('companion:profile', p); },
-      (g) => { lastGame = g; send('companion:game', g); if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT') { if (g) showOverlay(true); else overlay?.hide(); } },
+      (g) => { lastGame = g; send('companion:game', g); if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT') { if (g) showOverlay(true); else if (!lastPostGame) overlay?.hide(); } },
+      (pg) => { lastPostGame = pg; send('companion:postgame', pg); if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT' && pg) showOverlay(true); },
     );
 
     setInterval(() => { void refreshOverlay(); }, 30 * 60 * 1000);

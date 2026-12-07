@@ -148,3 +148,17 @@ export async function fetchMatchDraft(matchId: string): Promise<import('../utils
   const data = await parseJsonOrThrow<{ draft: import('../utils/matchDraftImport').ImportedMatchDraft }>(res);
   return data.draft;
 }
+
+/** Partida + línea de tiempo normalizada para el análisis post-partida de la companion app. */
+export async function fetchMatchAnalysis(
+  matchId: string,
+  puuid: string,
+  regionOverride?: RiotRegion,
+): Promise<import('../companion/postGame').PostGameMatchInput> {
+  const region = regionOverride ?? (matchId.split('_')[0] as RiotRegion);
+  const res = await fetch(
+    `/api/riot/match-analysis/${encodeURIComponent(region)}/${encodeURIComponent(matchId)}?puuid=${encodeURIComponent(puuid)}`,
+  );
+  const data = await parseJsonOrThrow<{ match: import('../companion/postGame').PostGameMatchInput }>(res);
+  return data.match;
+}
