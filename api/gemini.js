@@ -30546,7 +30546,7 @@ function evaluateSoloLaneValueAt(ally, opponent) {
   const disadvantages = factors.map((f) => f.disadvantage).filter((x) => Boolean(x));
   const counterplay = factors.map((f) => f.counterplay).filter((x) => Boolean(x));
   if (counterplay.length === 0) {
-    counterplay.push("Both champions possess symmetrical trade tools and wave tempo; maintain wave positioning and contest minion last-hits on cooldown windows.");
+    counterplay.push("Ambos campeones tienen herramientas de intercambio y ritmo de oleada sim\xE9tricos: manten\xE9 la posici\xF3n de la oleada y disput\xE1 los \xFAltimos golpes cuando tengas los cooldowns.");
   }
   let matchupExplanation = "";
   if (verdict === "FAVORABLE" || verdict === "SLIGHTLY_FAVORABLE") {

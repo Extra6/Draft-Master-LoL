@@ -40,8 +40,8 @@ export const DEMO_PROFILE_RAW: LcuProfileRaw = {
 
 /** Partida en curso de ejemplo para ver el scouting sin Riot. */
 export const DEMO_LIVE_GAME: LiveGame = {
-  phase: 'GameStart', queueId: 420, region: 'LA2',
-  allies: [],
+  phase: 'GameStart', queueId: 420, region: 'LA2', myPuuid: 'demo-me',
+  allies: [{ puuid: 'demo-me', name: 'Yo', championId: 'Ekko', role: 'MID' }],
   enemies: [
     { puuid: 'demo-1', name: 'Rival 1', championId: 'Yasuo', role: 'MID' },
     { puuid: 'demo-2', name: 'Rival 2', championId: 'Lulu', role: 'SUPPORT' },

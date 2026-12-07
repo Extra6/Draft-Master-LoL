@@ -628,6 +628,13 @@ try {
   step('27. Scouting: etiquetas (OTP) y consejos accionables por rival', ok27 && /OTP/.test(txt) && /→/.test(txt), txt.slice(0, 160).replace(/\n/g, ' | '));
 } catch (e) { step('27. Scouting', false, e.message); }
 
+// Escenario 28: Matchup Coach en el overlay en partida (demo): tu línea con ventanas de poder
+try {
+  const ok28 = await waitFor(`!!document.querySelector('[data-testid="overlay-coach"] [data-testid="coach-windows"]')`, 30000);
+  const t28 = await ev(`document.querySelector('[data-testid="overlay-coach"]')?.innerText || ''`);
+  step('28. Matchup Coach: ventanas de poder, trades y all-in', ok28 && /Trades/.test(t28) && /All-in/.test(t28) && /\[(Lectura|Dato|Mecánica)\]/i.test(t28), t28.slice(0, 120).replace(/\n/g, ' | '));
+} catch (e) { step('28. Matchup Coach', false, e.message); }
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }

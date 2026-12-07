@@ -21,6 +21,7 @@ export interface LiveGame {
   queueId: number | null;
   /** Región de Riot (p. ej. LA2) tomada del cliente. */
   region: string | null;
+  myPuuid: string;
   allies: LivePlayer[];
   enemies: LivePlayer[];
 }
@@ -56,6 +57,7 @@ export function normalizeGameflow(
     phase,
     queueId: s.gameData?.queue?.id ?? null,
     region: region ? region.toUpperCase() : null,
+    myPuuid: myPuuid as string,
     allies: iAmOne ? oneP : twoP,
     enemies: iAmOne ? twoP : oneP,
   };

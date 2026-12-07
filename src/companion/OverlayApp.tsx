@@ -6,6 +6,7 @@ import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDra
 import { mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
 import ScoutingPanel from './ScoutingPanel';
+import MatchupCoachCard from '../matchup/MatchupCoachCard';
 import type { LiveGame } from './liveGame';
 import { buildEvidence, certaintyFor } from './evidence';
 import { DEMO_SESSION, DEMO_PROFILE_RAW, DEMO_LIVE_GAME, demoScoutData } from './demoSession';
@@ -104,6 +105,21 @@ export default function OverlayApp() {
             <span>{demo ? t('overlay.demo') : statusText}</span>
             {secondsLeft !== null && state && <span className="font-mono text-lo-gold">{t('overlay.seconds', { s: secondsLeft })}</span>}
           </div>
+
+          {game && (() => {
+            const me = game.allies.find((p) => p.puuid === game.myPuuid);
+            const opp = me?.role ? game.enemies.find((e) => e.role === me.role) : undefined;
+            if (!me?.championId || !me.role || !opp?.championId) return null;
+            const partnerRole = me.role === 'ADC' ? 'SUPPORT' : me.role === 'SUPPORT' ? 'ADC' : null;
+            const ally = partnerRole ? game.allies.find((p) => p.role === partnerRole)?.championId : undefined;
+            const enemyP = partnerRole ? game.enemies.find((p) => p.role === partnerRole)?.championId : undefined;
+            return (
+              <div data-testid="overlay-coach">
+                <div className="text-[10px] uppercase text-lo-silver/80 mb-1">{t('overlay.coach.title')}</div>
+                <MatchupCoachCard role={me.role} you={me.championId} enemy={opp.championId} allyPartner={ally ?? undefined} enemyPartner={enemyP ?? undefined} compact />
+              </div>
+            );
+          })()}
 
           {game && game.enemies.length > 0 && (
             <ScoutingPanel game={game} champions={champions} demo={demo} fetcher={demo ? async (p) => demoScoutData(p.puuid) : undefined} />

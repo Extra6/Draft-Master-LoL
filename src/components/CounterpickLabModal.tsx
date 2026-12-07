@@ -20,6 +20,7 @@ import { Champion, Role } from '../types';
 import { ALL_ROLES } from '../utils/championRoles';
 import { sortChamps, champsPlayedInRole, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
 import { ladderRolePickRate, ladderChampionStats } from '../utils/ladderMeta';
+import MatchupCoachCard from '../matchup/MatchupCoachCard';
 import { getChampIconUrl, handleChampIconError } from '../services/lolService';
 import {
   findCounterpicksDeterministic,
@@ -437,6 +438,14 @@ export default function CounterpickLabModal({
                   <p className="text-xs text-lo-beige/90 leading-relaxed font-serif italic bg-black/30 p-3 rounded-xl border border-white/5">
                     {activeCandidate.matchupExplanation}
                   </p>
+
+                  <MatchupCoachCard
+                    role={role}
+                    you={activeCandidate.champion.id}
+                    enemy={enemyChampionId}
+                    allyPartner={isBotLane && allyBotPartnerId ? allyBotPartnerId : undefined}
+                    enemyPartner={isBotLane && enemyBotPartnerId ? enemyBotPartnerId : undefined}
+                  />
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="bg-emerald-500/[0.06] border border-emerald-500/20 rounded-xl p-3 space-y-1.5">

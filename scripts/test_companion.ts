@@ -182,3 +182,21 @@ console.log('companion scouting OK');
   assert.equal(normalizeGameflow({ ...gf, phase: 'Lobby' }, 'me', 'LA2'), null);
 }
 console.log('companion livegame OK');
+
+// ---- Matchup Coach (P4)
+{
+  const { buildMatchupCoach } = await import('../src/matchup/matchupCoach');
+  const r = buildMatchupCoach('MID', 'Ekko', 'Ahri');
+  assert.equal(r.windows.length, 3);
+  for (const l of [r.trades, r.allIn, r.waves, r.tempo]) assert.ok(l.text.length > 30 && l.provenance === 'READING');
+  assert.ok(r.intervention.length >= 1);
+  assert.ok(!r.mechanics.some((m) => /\b(possess|reliably|against)\b/i.test(m.text)), 'sin textos en inglés');
+  if (r.ladder) assert.ok(r.mechanics.some((m) => m.provenance === 'DATA' && /Master\+/.test(m.text)), 'el dato medido se etiqueta como Dato');
+  // Cada par produce ventanas coherentes: el borde sale de comparar calificaciones, nunca vacío
+  for (const [role, a, b] of [['TOP', 'Garen', 'Darius'], ['JUNGLE', 'LeeSin', 'Elise'], ['ADC', 'Jinx', 'Caitlyn'], ['SUPPORT', 'Thresh', 'Lulu']] as const) {
+    const x = buildMatchupCoach(role, a, b);
+    assert.ok(x.windows.every((w) => ['YOU', 'ENEMY', 'EVEN'].includes(w.edge)));
+    assert.ok(x.tempo.text.length > 20);
+  }
+}
+console.log('companion matchup coach OK');
