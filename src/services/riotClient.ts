@@ -162,3 +162,10 @@ export async function fetchMatchAnalysis(
   const data = await parseJsonOrThrow<{ match: import('../companion/postGame').PostGameMatchInput }>(res);
   return data.match;
 }
+
+/** IDs de las partidas más recientes de un jugador (más nueva primero). */
+export async function fetchRecentMatchIds(region: RiotRegion, puuid: string, count = 10): Promise<string[]> {
+  const res = await fetch(`/api/riot/matches/${encodeURIComponent(region)}/${encodeURIComponent(puuid)}?count=${count}`);
+  const data = await parseJsonOrThrow<{ matchIds?: string[] }>(res);
+  return Array.isArray(data.matchIds) ? data.matchIds : [];
+}

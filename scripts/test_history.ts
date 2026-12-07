@@ -117,3 +117,63 @@ assert.ok(rp.tips.every((t) => t.provenance === 'DATA' || t.provenance === 'READ
 assert.equal(analyzeInGame(null), null);
 assert.equal(analyzeInGame({ allPlayers: [] }), null);
 console.log('history/coach/vod/ingame tests passed');
+
+// --- Historial automático del roster ---
+import { createBlankTeamProfile, createInitialWorkspaceState } from '../src/teamPrep/storage';
+import { rosterTargets, seedFromMatchLog, runRosterSync } from '../src/companion/rosterHistorySync';
+import { entryKey } from '../src/companion/historyStore';
+{
+  const team = createBlankTeamProfile({ name: 'Mi Equipo', tag: 'MIO', sideType: 'OWN', region: 'LA1' });
+  const mkPlayer = (id: string, name: string, puuid: string | null, log: any[] = []) => ({
+    id, displayName: name, position: 'MID' as const, isStarter: true, pool: [],
+    riotAccount: puuid ? { gameName: name, tagLine: 'LAN', region: 'LA1' as const, status: 'LINKED' as const, puuid, matchLog: log } : null,
+  });
+  team.roster = [
+    mkPlayer('p1', 'Uno', 'puuid-1', [{ matchId: 'LA1_100', endMs: 2_000_000, queueGroup: 'SOLO', championId: 'Ahri', role: 'MID', win: true, kills: 5, deaths: 1, assists: 4, durationSec: 1700 }]),
+    mkPlayer('p2', 'Dos', 'puuid-2'),
+    mkPlayer('p3', 'SinCuenta', null),
+  ] as any;
+  const ws = { ...createInitialWorkspaceState(), teams: [team], activeOwnTeamId: team.id };
+  const targets = rosterTargets(ws);
+  assert.deepEqual(targets.map((t) => t.name), ['Uno', 'Dos'], 'solo jugadores con cuenta vinculada');
+  const seeded = seedFromMatchLog(ws);
+  assert.equal(seeded.length, 1);
+  assert.equal(seeded[0].partial, true);
+  assert.equal(seeded[0].puuid, 'puuid-1');
+  assert.equal(seeded[0].ts, 2_000_000 - 1700 * 1000);
+  // partidas parciales no distorsionan CS/min
+  const partialStats = aggregateHistory([seeded[0], mk(1)]);
+  assert.equal(partialStats.games, 2);
+  assert.equal(partialStats.csPerMin, 7, 'el CS/min solo sale de partidas con detalle');
+  // cada jugador tiene su propia entrada para la misma partida
+  assert.notEqual(entryKey({ matchId: 'LA1_9', puuid: 'a' }), entryKey({ matchId: 'LA1_9', puuid: 'b' }));
+  assert.equal(mergeHistory([], [mk(1, { puuid: 'a', matchId: 'LA1_9' }), mk(1, { puuid: 'b', matchId: 'LA1_9', championId: 'Ekko' })]).length, 2);
+
+  const calls: string[] = [];
+  const base = { ...DEMO_POST_GAME };
+  const deps = {
+    targets, history: seeded,
+    fetchIds: async (_r: any, puuid: string) => (puuid === 'puuid-1' ? ['LA1_100', 'LA1_101'] : ['LA1_200']),
+    fetchMatch: async (id: string, puuid: string) => { calls.push(`${id}:${puuid}`); if (id === 'LA1_200') throw new Error('404'); return { ...base, matchId: id, myPuuid: puuid }; },
+    failed: {}, now: 5_000_000, maxAnalyses: 5,
+  };
+  const r1 = await runRosterSync(deps);
+  assert.deepEqual(calls, ['LA1_100:puuid-1', 'LA1_101:puuid-1', 'LA1_200:puuid-2'], 'la partida resumida también se completa');
+  assert.equal(r1.entries.length, 2);
+  assert.ok(r1.entries.every((e) => e.puuid === 'puuid-1' && e.analysis));
+  assert.ok(r1.failed['LA1_200#puuid-2'] === 5_000_000);
+  // segundo ciclo: lo analizado no se repite y lo fallado espera
+  const hist2 = mergeHistory(seeded, r1.entries);
+  calls.length = 0;
+  const r2 = await runRosterSync({ ...deps, history: hist2, failed: r1.failed, now: 5_000_000 + 60_000 });
+  assert.equal(calls.length, 0);
+  assert.equal(r2.entries.length, 0);
+  // presupuesto por ciclo
+  calls.length = 0;
+  await runRosterSync({ ...deps, history: [], maxAnalyses: 1 });
+  assert.equal(calls.length, 1);
+  // la API caída no rompe el ciclo
+  const r3 = await runRosterSync({ ...deps, history: [], fetchIds: async () => { throw new Error('boom'); } });
+  assert.equal(r3.entries.length, 0); assert.ok(r3.errors.length === 2);
+  console.log('roster sync tests passed');
+}

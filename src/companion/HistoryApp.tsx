@@ -4,6 +4,8 @@ import type { Champion } from '../types';
 import { getAllChampions } from '../services/lolService';
 import { aggregateHistory, loadHistory, type HistoryEntry, type HistoryStats } from './historyStore';
 import { demoHistory } from './demoHistory';
+import { useRosterHistorySync } from './useRosterHistorySync';
+import { loadTeamPrepWorkspace } from '../teamPrep/storage';
 import { buildCoachReport, goalProgress, loadGoals, makeGoal, saveGoals, type CoachGoal, type CoachPriority } from '../coach/improvementCoach';
 import { NOTE_TAGS, addNote, formatTimestamp, loadNotes, parseTimestamp, removeNote, reviewPoints, saveNotes, videoTimeFor, type NoteTag, type VodNote } from '../vod/vodReview';
 
@@ -64,7 +66,7 @@ function StatsTab({ stats, champs }: { stats: HistoryStats; champs: Map<string, 
   );
 }
 
-function MatchesTab({ entries, champs, onVod }: { entries: HistoryEntry[]; champs: Map<string, Champion>; onVod: (id: string) => void }) {
+function MatchesTab({ entries, champs, onVod, rosterNames }: { entries: HistoryEntry[]; champs: Map<string, Champion>; onVod: (id: string) => void; rosterNames: Map<string, string> }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<string | null>(null);
   return (
@@ -77,14 +79,15 @@ function MatchesTab({ entries, champs, onVod }: { entries: HistoryEntry[]; champ
             <button type="button" className="w-full flex items-center gap-3 p-2 text-left" onClick={() => setOpen(isOpen ? null : e.matchId)} aria-expanded={isOpen}>
               <Icon champs={champs} id={e.championId} size={36} />
               <div className="flex-1 min-w-0">
+                {e.puuid && <div className="text-[10px] text-lo-gold">{rosterNames.get(e.puuid) ?? e.playerName ?? ''}</div>}
                 <div className="text-sm font-bold"><span className={e.win ? 'text-emerald-300' : 'text-red-300'}>{t(e.win ? 'hist.win' : 'hist.loss')}</span> · {e.championId ?? '?'} {e.role ? `· ${e.role}` : ''} {e.opponentChampionId ? <span className="text-lo-silver font-normal">{t('hist.vs', { c: e.opponentChampionId })}</span> : null}</div>
-                <div className="text-[11px] text-lo-silver">{e.kills}/{e.deaths}/{e.assists} · {Math.round(e.cs / Math.max(1, e.durationSec / 60) * 10) / 10} CS/min · {t('hist.dur', { m: Math.round(e.durationSec / 60) })} · {fmtDate(e.ts)}</div>
+                <div className="text-[11px] text-lo-silver">{e.kills}/{e.deaths}/{e.assists}{e.partial ? '' : ` · ${Math.round(e.cs / Math.max(1, e.durationSec / 60) * 10) / 10} CS/min`} · {t('hist.dur', { m: Math.round(e.durationSec / 60) })} · {fmtDate(e.ts)}</div>
               </div>
               {a && <span className="text-[10px] text-lo-gold">{a.trajectory}</span>}
             </button>
             {isOpen && (
               <div className="border-t border-white/10 p-3 space-y-2 text-xs" data-testid="hist-match-detail">
-                {!a ? <div className="text-lo-silver">{t('hist.noAnalysis')}</div> : (
+                {!a ? <div className="text-lo-silver">{t(e.partial ? 'hist.partial' : 'hist.noAnalysis')}</div> : (
                   <>
                     <div className="flex flex-wrap gap-2">
                       {a.phases.map((p) => <span key={p.phase} className="px-2 py-0.5 rounded border border-white/10 text-[10px]">{p.phase}: {p.verdict}</span>)}
@@ -215,6 +218,13 @@ export default function HistoryApp() {
   const [tab, setTab] = useState<Tab>('matches');
   const [vodMatch, setVodMatch] = useState<string | null>(null);
   const champs = useChampions();
+  const [player, setPlayer] = useState<string>('ALL');
+  const sync = useRosterHistorySync(!demo, () => setEntries(loadHistory()));
+  const rosterNames = useMemo(() => {
+    const m = new Map<string, string>();
+    try { for (const t of loadTeamPrepWorkspace().teams) for (const p of t.roster) if (p.riotAccount?.puuid) m.set(p.riotAccount.puuid, p.displayName || p.riotAccount.gameName); } catch { /* sin workspace */ }
+    return m;
+  }, [entries.length]);
   useEffect(() => {
     if (demo) return;
     const refresh = () => setEntries(loadHistory());
@@ -222,7 +232,12 @@ export default function HistoryApp() {
     const id = setInterval(refresh, 5000);
     return () => { window.removeEventListener('storage', refresh); clearInterval(id); };
   }, [demo]);
-  const sorted = useMemo(() => [...entries].sort((a, b) => b.ts - a.ts), [entries]);
+  const players = useMemo(() => {
+    const ids = new Map<string, string>();
+    for (const e of entries) if (e.puuid) ids.set(e.puuid, rosterNames.get(e.puuid) ?? e.playerName ?? e.puuid.slice(0, 6));
+    return [...ids.entries()];
+  }, [entries, rosterNames]);
+  const sorted = useMemo(() => [...entries].filter((e) => player === 'ALL' || e.puuid === player).sort((a, b) => b.ts - a.ts), [entries, player]);
   const stats = useMemo(() => aggregateHistory(sorted), [sorted]);
   const tabs: Tab[] = ['matches', 'stats', 'coach', 'vod'];
   return (
@@ -233,6 +248,20 @@ export default function HistoryApp() {
           <span className="text-xs text-lo-silver">{t('hist.games', { n: stats.games })} · {t('hist.winRate')} {pct(stats.winRate)}</span>
           {demo && <span className="text-[10px] uppercase px-2 py-0.5 rounded bg-amber-400/20 text-amber-300">{t('hist.demo')}</span>}
         </div>
+        {players.length > 1 && (
+          <div className="flex flex-wrap gap-2" data-testid="hist-players">
+            {[['ALL', t('hist.player.all')] as [string, string], ...players].map(([id, name]) => (
+              <button key={id} type="button" onClick={() => setPlayer(id)} className={`px-2 py-0.5 rounded border text-[11px] ${player === id ? 'border-lo-gold text-lo-gold' : 'border-white/15 text-lo-silver'}`}>{name}</button>
+            ))}
+          </div>
+        )}
+        {!demo && (
+          <div className="text-[10px] text-lo-silver/80" data-testid="hist-sync-status">
+            {sync.state === 'running' ? t('hist.sync.running') : sync.state === 'unconfigured' ? t('hist.sync.unconfigured') : sync.state === 'no-roster' ? t('hist.sync.noRoster')
+              : sync.lastRunAt ? t('hist.sync.last', { n: sync.tracked, t: new Date(sync.lastRunAt).toLocaleTimeString() }) : ''}
+            {sync.errors.length > 0 ? ` · ${t('hist.sync.errors', { e: sync.errors[0] })}` : ''}
+          </div>
+        )}
         <div className="flex gap-2 border-b border-white/10">
           {tabs.map((k) => (
             <button key={k} type="button" data-testid={`hist-tab-${k}`} onClick={() => setTab(k)} className={`px-3 py-1.5 text-xs font-bold uppercase ${tab === k ? 'text-lo-gold border-b-2 border-lo-gold' : 'text-lo-silver'}`}>{t(`hist.tab.${k}` as TranslationKey)}</button>
@@ -240,7 +269,7 @@ export default function HistoryApp() {
         </div>
         {sorted.length === 0 ? <div className="text-sm text-lo-silver" data-testid="hist-empty">{t('hist.empty')}</div> : (
           <>
-            {tab === 'matches' && <MatchesTab entries={sorted} champs={champs} onVod={(id) => { setVodMatch(id); setTab('vod'); }} />}
+            {tab === 'matches' && <MatchesTab rosterNames={rosterNames} entries={sorted} champs={champs} onVod={(id) => { setVodMatch(id); setTab('vod'); }} />}
             {tab === 'stats' && <StatsTab stats={stats} champs={champs} />}
             {tab === 'coach' && <CoachTab entries={sorted} />}
             {tab === 'vod' && <VodTab entries={sorted} matchId={vodMatch} setMatchId={setVodMatch} />}

@@ -1,0 +1,109 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Historial automático del roster: cada ciclo revisa las partidas recientes de los jugadores del equipo propio
+ * con cuenta Riot vinculada, descarga las nuevas (partida + línea de tiempo), las analiza y las guarda en el
+ * historial. Primero siembra lo que Team Prep ya descargó (matchLog) para que el historial no empiece vacío.
+ * Lógica pura con dependencias inyectadas (testeable sin red).
+ */
+import type { Role } from '../types';
+import type { RiotMatchLogEntry, RiotRegion, TeamPrepWorkspaceState } from '../teamPrep/types';
+import type { PostGameMatchInput } from './postGame';
+import { analyzePostGame } from './postGame';
+import { entryKey, toHistoryEntry, type HistoryEntry } from './historyStore';
+
+export interface RosterTarget { playerId: string; name: string; puuid: string; region: RiotRegion; role: Role }
+
+/** Jugadores a seguir: roster del equipo propio activo (o de todos los propios si no hay activo) con cuenta vinculada. */
+export function rosterTargets(ws: TeamPrepWorkspaceState): RosterTarget[] {
+  const teams = ws.teams.filter((t) => (ws.activeOwnTeamId ? t.id === ws.activeOwnTeamId : true));
+  const out: RosterTarget[] = [];
+  const seen = new Set<string>();
+  for (const t of teams) {
+    for (const p of t.roster) {
+      const acc = p.riotAccount;
+      if (!acc?.puuid || seen.has(acc.puuid)) continue;
+      seen.add(acc.puuid);
+      out.push({ playerId: p.id, name: p.displayName || acc.gameName, puuid: acc.puuid, region: acc.region || t.region, role: p.position });
+    }
+  }
+  return out;
+}
+
+const QUEUE_ID: Record<RiotMatchLogEntry['queueGroup'], number> = { SOLO: 420, FLEX: 440, NORMAL: 400, CLASH: 700 };
+
+/** Partidas ya descargadas por Team Prep → entradas resumidas (sin CS/oro/daño); el análisis completo las reemplaza luego. */
+export function seedFromMatchLog(ws: TeamPrepWorkspaceState): HistoryEntry[] {
+  const out: HistoryEntry[] = [];
+  for (const target of rosterTargets(ws)) {
+    const player = ws.teams.flatMap((t) => t.roster).find((p) => p.id === target.playerId);
+    for (const m of player?.riotAccount?.matchLog ?? []) {
+      out.push({
+        matchId: m.matchId, source: 'RIOT_MATCH_V5', puuid: target.puuid, playerName: target.name,
+        ts: m.endMs - m.durationSec * 1000, queueId: QUEUE_ID[m.queueGroup] ?? null, win: m.win,
+        championId: m.championId, role: m.role, opponentChampionId: null,
+        kills: m.kills, deaths: m.deaths, assists: m.assists, cs: 0, durationSec: m.durationSec, gold: 0, damage: 0, vision: 0,
+        wardsPlaced: 0, controlWards: 0, hasTimeline: false, partial: true,
+      });
+    }
+  }
+  return out;
+}
+
+export interface SyncDeps {
+  targets: RosterTarget[];
+  history: HistoryEntry[];
+  fetchIds: (region: RiotRegion, puuid: string, count: number) => Promise<string[]>;
+  fetchMatch: (matchId: string, puuid: string, region: RiotRegion) => Promise<PostGameMatchInput>;
+  /** matchId#puuid → instante del último fallo (para no reintentar en bucle). */
+  failed: Record<string, number>;
+  now?: number;
+  maxAnalyses?: number;
+  retryFailedAfterMs?: number;
+}
+export interface SyncResult { entries: HistoryEntry[]; failed: Record<string, number>; checked: number; errors: string[] }
+
+export async function runRosterSync(d: SyncDeps): Promise<SyncResult> {
+  const now = d.now ?? Date.now();
+  const max = d.maxAnalyses ?? 3;
+  const retry = d.retryFailedAfterMs ?? 6 * 3600_000;
+  const failed = { ...d.failed };
+  const have = new Map(d.history.map((e) => [entryKey(e), e]));
+  const entries: HistoryEntry[] = [];
+  const errors: string[] = [];
+  let budget = max, checked = 0;
+  for (const tg of d.targets) {
+    if (budget <= 0) break;
+    let ids: string[] = [];
+    try { ids = await d.fetchIds(tg.region, tg.puuid, 10); } catch (e) { errors.push(`${tg.name}: ${e instanceof Error ? e.message : 'error'}`); continue; }
+    for (const id of ids) {
+      if (budget <= 0) break;
+      const k = entryKey({ matchId: id, puuid: tg.puuid });
+      const existing = have.get(k);
+      if (existing?.analysis) continue;
+      if (failed[k] && now - failed[k] < retry) continue;
+      checked++;
+      budget--;
+      try {
+        const match = await d.fetchMatch(id, tg.puuid, tg.region);
+        const entry = toHistoryEntry(match, analyzePostGame(match));
+        entries.push({ ...entry, puuid: tg.puuid, playerName: tg.name });
+        delete failed[k];
+      } catch (e) {
+        failed[k] = now;
+        errors.push(`${tg.name} ${id}: ${e instanceof Error ? e.message : 'error'}`);
+      }
+    }
+  }
+  return { entries, failed, checked, errors };
+}
+
+// ---------- Persistencia del registro de fallos ----------
+const FAILED_KEY = 'dm_history_failed_v1';
+export function loadFailed(): Record<string, number> {
+  try { const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(FAILED_KEY) : null; const p = raw ? JSON.parse(raw) : {}; return p && typeof p === 'object' ? p : {}; } catch { return {}; }
+}
+export function saveFailed(f: Record<string, number>): void {
+  try { const keep = Object.fromEntries(Object.entries(f).slice(-200)); localStorage.setItem(FAILED_KEY, JSON.stringify(keep)); } catch { /* sin almacenamiento */ }
+}

@@ -719,4 +719,11 @@ export const enModalsMessages = {
   'live.gold': 'Gold: {g}',
   'live.note': "The game doesn't expose enemy gold: kills and your CS/min are used instead.",
   'overlay.history': 'History',
+  'hist.player.all': 'All players',
+  'hist.sync.running': 'Syncing roster matches…',
+  'hist.sync.unconfigured': 'The Riot API is not configured on the server: the roster cannot be tracked automatically.',
+  'hist.sync.noRoster': 'No roster players with a linked Riot account. Link accounts in Team Prep and matches are saved automatically.',
+  'hist.sync.last': 'Automatic tracking: {n} players · last check {t}',
+  'hist.sync.errors': 'Notices: {e}',
+  'hist.partial': 'Summary (details download automatically)',
 } as const;

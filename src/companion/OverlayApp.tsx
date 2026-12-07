@@ -10,6 +10,7 @@ import PostGamePanel from './PostGamePanel';
 import MatchupCoachCard from '../matchup/MatchupCoachCard';
 import BuildAdvisorCard from '../builds/BuildAdvisorCard';
 import InGamePanel from './InGamePanel';
+import { useRosterHistorySync } from './useRosterHistorySync';
 import type { LiveClientData } from './inGame';
 import { DEMO_LIVE_CLIENT } from './demoHistory';
 import { entryFromRecentGame, historyToRecentGames, loadHistory, recordEntries, toHistoryEntry } from './historyStore';
@@ -50,6 +51,7 @@ export default function OverlayApp() {
   const [recentAnalyses, setRecentAnalyses] = useState<Array<Omit<PostGameAnalysis, 'recurringPatterns'>>>([]);
   const [live, setLive] = useState<LiveClientData | null>(demoLive ? DEMO_LIVE_CLIENT : null);
   const [historyVersion, setHistoryVersion] = useState(0);
+  useRosterHistorySync(!demo, () => setHistoryVersion((v) => v + 1));
   const [clickThrough, setClickThrough] = useState(false);
   const [now, setNow] = useState(Date.now());
   const receivedAt = useRef(Date.now());

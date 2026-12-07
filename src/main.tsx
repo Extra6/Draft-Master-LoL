@@ -12,6 +12,7 @@ initClientErrorReporter();
 // Páginas legales públicas (sin autenticación, sin cargar el resto de la app).
 const LegalPage = lazy(() => import('./legal/LegalPage'));
 const OverlayApp = lazy(() => import('./companion/OverlayApp'));
+const RosterHistoryBackground = lazy(() => import('./companion/RosterHistoryBackground'));
 const HistoryApp = lazy(() => import('./companion/HistoryApp'));
 const legalKind = (() => {
   const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
@@ -35,7 +36,10 @@ createRoot(document.getElementById('root')!).render(
             <LegalPage kind={legalKind} />
           </Suspense>
         ) : (
-          <App />
+          <>
+            <App />
+            <Suspense fallback={null}><RosterHistoryBackground /></Suspense>
+          </>
         )}
       </LanguageProvider>
     </MotionConfig>

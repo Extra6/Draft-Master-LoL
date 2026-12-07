@@ -52,8 +52,15 @@ export interface HistoryEntry {
   cs: number; durationSec: number; gold: number; damage: number; vision: number;
   wardsPlaced: number; controlWards: number;
   hasTimeline: boolean;
+  /** Dueño de la partida (jugador del roster o jugador local). Una misma partida puede aparecer una vez por jugador. */
+  puuid?: string;
+  playerName?: string;
+  /** Resumen sin CS/oro/daño/visión (viene de un registro compacto): no cuenta en promedios de esos valores. */
+  partial?: boolean;
   analysis?: CompactAnalysis;
 }
+
+export const entryKey = (e: Pick<HistoryEntry, 'matchId' | 'puuid'>): string => (e.puuid ? `${e.matchId}#${e.puuid}` : e.matchId);
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -94,6 +101,7 @@ export function toHistoryEntry(match: PostGameMatchInput, analysis: Omit<PostGam
   return {
     matchId: match.matchId,
     source: match.source,
+    ...(match.myPuuid ? { puuid: match.myPuuid } : {}),
     ts: match.createdAtMs ?? Date.now(),
     queueId: match.queueId,
     win: analysis.win,
@@ -121,22 +129,24 @@ export function entryFromRecentGame(g: RecentGame): HistoryEntry | null {
 
 /** Instante de inicio: el EOG se registra al terminar (ts = fin), el resto trae la creación de la partida. */
 const startMs = (e: HistoryEntry) => (e.source === 'LCU_EOG' ? e.ts - e.durationSec * 1000 : e.ts);
-const isClientOnly = (e: HistoryEntry) => e.source === 'LCU_HISTORY';
 
-const richness = (e: HistoryEntry) => (e.analysis ? 2 : 0) + (e.hasTimeline ? 1 : 0);
+const richness = (e: HistoryEntry) => (e.analysis ? 2 : 0) + (e.hasTimeline ? 1 : 0) + (e.partial ? 0 : 1);
 
 /** Fusiona por partida: gana la versión más rica (con análisis/timeline). Orden: más reciente primero. */
 export function mergeHistory(existing: HistoryEntry[], incoming: HistoryEntry[], cap = 300): HistoryEntry[] {
   const byId = new Map<string, HistoryEntry>();
   for (const e of [...existing, ...incoming]) {
-    const prev = byId.get(e.matchId);
-    if (!prev || richness(e) >= richness(prev)) byId.set(e.matchId, e);
+    const k = entryKey(e);
+    const prev = byId.get(k);
+    if (!prev || richness(e) >= richness(prev)) byId.set(k, e);
   }
   // Una partida del cliente (LCU_<ts>) y su análisis completo son la misma partida si coincide el instante (±2 min) y el campeón.
   const all = [...byId.values()].sort((a, b) => b.ts - a.ts);
   const out: HistoryEntry[] = [];
   for (const e of all) {
-    const dup = out.find((o) => o.matchId !== e.matchId && o.championId === e.championId && Math.abs(startMs(o) - startMs(e)) < 3 * 60_000 && isClientOnly(o) !== isClientOnly(e));
+    // Misma partida registrada por dos vías (cliente, EOG, Riot): mismo campeón, mismo inicio (±3 min) y mismo dueño (o dueño aún desconocido).
+    const dup = out.find((o) => entryKey(o) !== entryKey(e) && o.championId === e.championId && Math.abs(startMs(o) - startMs(e)) < 3 * 60_000
+      && (!o.puuid || !e.puuid || o.puuid === e.puuid) && (o.source !== e.source));
     if (!dup) { out.push(e); continue; }
     if (richness(e) > richness(dup)) out[out.indexOf(dup)] = e;
   }
@@ -157,19 +167,19 @@ export interface HistoryStats extends StatLine {
   trend: { recentWinRate: number; previousWinRate: number; recentGames: number; previousGames: number } | null;
 }
 
-function line(list: HistoryEntry[]): StatLine {
-  const games = list.length;
-  const wins = list.filter((e) => e.win).length;
+function line(all: HistoryEntry[]): StatLine {
+  const games = all.length;
+  const wins = all.filter((e) => e.win).length;
+  const list = all.filter((e) => !e.partial); // CS/visión/daño solo de partidas con detalle
   const mins = list.reduce((a, e) => a + Math.max(1, e.durationSec) / 60, 0);
-  const k = list.reduce((a, e) => a + e.kills, 0), d = list.reduce((a, e) => a + e.deaths, 0), as = list.reduce((a, e) => a + e.assists, 0);
   const csMin = mins ? list.reduce((a, e) => a + e.cs, 0) / mins : 0;
   return {
     games, wins, winRate: games ? wins / games : 0,
-    kda: round1((k + as) / Math.max(1, d)),
+    kda: round1((all.reduce((a, e) => a + e.kills + e.assists, 0)) / Math.max(1, all.reduce((a, e) => a + e.deaths, 0))),
     csPerMin: round1(csMin),
     visionPerMin: round1(mins ? list.reduce((a, e) => a + e.vision, 0) / mins : 0),
     damagePerMin: Math.round(mins ? list.reduce((a, e) => a + e.damage, 0) / mins : 0),
-    avgDeaths: round1(games ? d / games : 0),
+    avgDeaths: round1(games ? all.reduce((a, e) => a + e.deaths, 0) / games : 0),
   };
 }
 

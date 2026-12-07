@@ -719,4 +719,11 @@ export const esModalsMessages = {
   'live.gold': 'Oro: {g}',
   'live.note': 'El juego no expone el oro del rival: se usan kills y tu CS/min.',
   'overlay.history': 'Historial',
+  'hist.player.all': 'Todos los jugadores',
+  'hist.sync.running': 'Sincronizando partidas del roster…',
+  'hist.sync.unconfigured': 'La Riot API no está configurada en el servidor: no se puede seguir al roster automáticamente.',
+  'hist.sync.noRoster': 'No hay jugadores del roster con cuenta Riot vinculada. Vincula cuentas en Team Prep y las partidas se guardan solas.',
+  'hist.sync.last': 'Seguimiento automático: {n} jugadores · último chequeo {t}',
+  'hist.sync.errors': 'Avisos: {e}',
+  'hist.partial': 'Resumen (el detalle se descarga solo)',
 } as const;
