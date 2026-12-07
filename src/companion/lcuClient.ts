@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import type { LcuSession } from './lcuMapper';
+import type { LcuProfileRaw, LcuMasteryEntry, LcuMatchGame } from './playerProfile';
 
 export interface LcuCredentials { port: number; token: string }
 
@@ -98,6 +99,18 @@ export function lcuGet<T = unknown>(creds: LcuCredentials, urlPath: string, time
   });
 }
 
+/** Maestría e historial reciente del jugador conectado, tal como los tiene el propio cliente (sin API key de Riot). */
+export async function fetchProfileRaw(creds: LcuCredentials): Promise<LcuProfileRaw | null> {
+  const [m, h] = await Promise.all([
+    lcuGet<LcuMasteryEntry[]>(creds, '/lol-champion-mastery/v1/local-player/champion-mastery', 8000),
+    lcuGet<{ games?: { games?: LcuMatchGame[] } }>(creds, '/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=30', 8000),
+  ]);
+  const mastery = m.ok && Array.isArray(m.data) ? m.data : [];
+  const games = h.ok && Array.isArray(h.data?.games?.games) ? (h.data.games!.games as LcuMatchGame[]) : [];
+  if (!mastery.length && !games.length) return null;
+  return { mastery, games };
+}
+
 export type LcuStatus = 'CLIENT_CLOSED' | 'IN_CLIENT' | 'CHAMP_SELECT';
 
 export interface ChampSelectWatcher { stop: () => void }
@@ -110,12 +123,15 @@ export function watchChampSelect(
   onStatus: (s: LcuStatus) => void,
   onSession: (s: LcuSession | null) => void,
   intervalMs = 800,
+  onProfile?: (p: LcuProfileRaw) => void,
 ): ChampSelectWatcher {
   let stopped = false;
   let creds: LcuCredentials | null = null;
   let lastStatus: LcuStatus | null = null;
   let lastRaw = '';
   let lastDiscovery = 0;
+  let lastProfile = 0;
+  let profileBusy = false;
 
   const setStatus = (s: LcuStatus) => { if (s !== lastStatus) { lastStatus = s; onStatus(s); } };
 
@@ -127,6 +143,12 @@ export function watchChampSelect(
         creds = await discoverCredentials();
       }
       if (!creds) { setStatus('CLIENT_CLOSED'); if (lastRaw) { lastRaw = ''; onSession(null); } return; }
+      // Perfil del jugador: al conectar y luego cada 15 min (nunca bloquea el sondeo de champ select).
+      if (onProfile && !profileBusy && Date.now() - lastProfile > 15 * 60 * 1000) {
+        profileBusy = true;
+        const c = creds;
+        void fetchProfileRaw(c).then((p) => { if (p) { lastProfile = Date.now(); onProfile(p); } else lastProfile = Date.now() - 14 * 60 * 1000; }).finally(() => { profileBusy = false; });
+      }
       const r = await lcuGet<LcuSession>(creds, '/lol-champ-select/v1/session');
       if (r.ok) {
         setStatus('CHAMP_SELECT');

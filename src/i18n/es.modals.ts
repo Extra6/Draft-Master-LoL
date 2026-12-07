@@ -521,4 +521,9 @@ export const esModalsMessages = {
   'overlay.risk': 'Riesgo',
   'overlay.conf.provisional': 'Provisional: faltan {n} picks rivales por revelarse',
   'overlay.conf.firm': 'Rival completo: recomendación firme',
+  'overlay.comfort.MAIN': 'Main',
+  'overlay.comfort.COMFORT': 'Cómodo',
+  'overlay.comfort.KNOWN': 'Lo conocés',
+  'overlay.comfort.NONE': 'Sin práctica',
+  'overlay.baseScore': 'base {n}',
 } as const;

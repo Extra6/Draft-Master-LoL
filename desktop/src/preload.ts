@@ -20,6 +20,12 @@ if (trusted) contextBridge.exposeInMainWorld('draftmasterDesktop', {
     void ipcRenderer.invoke('companion:get').then((r: { status: Status }) => cb(r.status));
     return () => ipcRenderer.removeListener('companion:status', handler);
   },
+  onProfile(cb: (p: unknown) => void) {
+    const handler = (_e: unknown, p: unknown) => cb(p);
+    ipcRenderer.on('companion:profile', handler);
+    void ipcRenderer.invoke('companion:get').then((r: { profile: unknown }) => { if (r.profile) cb(r.profile); });
+    return () => ipcRenderer.removeListener('companion:profile', handler);
+  },
   setClickThrough(enabled: boolean) { ipcRenderer.send('overlay:clickthrough', enabled); },
   hide() { ipcRenderer.send('overlay:hide'); },
 });

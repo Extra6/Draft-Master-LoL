@@ -106,3 +106,28 @@ server.close();
 fs.rmSync(dir, { recursive: true, force: true });
 void watchChampSelect; // el sondeo se ejercita en la app; aquí se valida cada pieza
 console.log('companion OK');
+
+// ---- Perfil del jugador y personalización (P2)
+{
+  const { buildPlayerProfile, personalizeRecommendations, comfortFrom, laneToRole, settingsFromProfile } = await import('../src/companion/playerProfile');
+  const { DEMO_PROFILE_RAW } = await import('../src/companion/demoSession');
+  assert.equal(laneToRole('BOTTOM', 'DUO_SUPPORT'), 'SUPPORT'); assert.equal(laneToRole('BOTTOM', 'DUO_CARRY'), 'ADC'); assert.equal(laneToRole('MIDDLE', 'SOLO'), 'MID');
+  const prof = buildPlayerProfile(DEMO_PROFILE_RAW);
+  assert.equal(prof.hasData, true);
+  assert.equal(prof.champions.Tristana.comfort, 'MAIN');
+  assert.deepEqual(prof.preferredRoles, ['ADC']);
+  // Sin datos no se castiga a nadie
+  const empty = buildPlayerProfile(null);
+  const base = [{ championId: 'Tristana', reasoning: '', overallScore: 60 }, { championId: 'Varus', reasoning: '', overallScore: 62 }];
+  assert.deepEqual(personalizeRecommendations(base, empty).map((r) => r.overallScore), [62, 60]);
+  // Con perfil: el main sube por encima de un campeón sin práctica con score base algo mayor
+  const pr = personalizeRecommendations(base, prof);
+  assert.equal(pr[0].championId, 'Tristana'); assert.equal(pr[0].baseScore, 60); assert.equal(pr[0].overallScore, 68);
+  assert.equal(pr[1].personal.comfort, 'NONE'); assert.equal(pr[1].overallScore, 56);
+  // Un campeón muy superior no lo tapa un main mediocre: el bono es acotado
+  const big = personalizeRecommendations([{ championId: 'Varus', reasoning: '', overallScore: 80 }, { championId: 'Tristana', reasoning: '', overallScore: 60 }], prof);
+  assert.equal(big[0].championId, 'Varus');
+  assert.ok(comfortFrom(7, 200_000, 3, 0.7).score > comfortFrom(1, 0, 0, null).score);
+  assert.ok(settingsFromProfile(prof).comfortChampions.includes('Tristana'));
+}
+console.log('companion profile OK');

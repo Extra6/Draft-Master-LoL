@@ -5,7 +5,8 @@ import { getAllChampions } from '../services/lolService';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
-import { DEMO_SESSION } from './demoSession';
+import { DEMO_SESSION, DEMO_PROFILE_RAW } from './demoSession';
+import { buildPlayerProfile, personalizeRecommendations, EMPTY_PROFILE, type LcuProfileRaw, type PersonalizedRecommendation, type ComfortLevel } from './playerProfile';
 
 const ROLE_ES: Record<Role, string> = { TOP: 'TOP', JUNGLE: 'JUNGLA', MID: 'MID', ADC: 'ADC', SUPPORT: 'SUPPORT' };
 
@@ -27,6 +28,7 @@ export default function OverlayApp() {
   const champions = useChampions();
   const [session, setSession] = useState<LcuSession | null>(demo ? DEMO_SESSION : null);
   const [status, setStatus] = useState<CompanionConnectionStatus>(demo ? 'CHAMP_SELECT' : 'CLIENT_CLOSED');
+  const [profileRaw, setProfileRaw] = useState<LcuProfileRaw | null>(demo ? DEMO_PROFILE_RAW : null);
   const [clickThrough, setClickThrough] = useState(false);
   const [now, setNow] = useState(Date.now());
   const receivedAt = useRef(Date.now());
@@ -37,7 +39,8 @@ export default function OverlayApp() {
     if (!bridge) return;
     const offS = bridge.onSession((s) => { receivedAt.current = Date.now(); setSession(s); });
     const offT = bridge.onStatus(setStatus);
-    return () => { offS(); offT(); };
+    const offP = bridge.onProfile ? bridge.onProfile((p) => setProfileRaw(p)) : () => {};
+    return () => { offS(); offT(); offP(); };
   }, [bridge]);
 
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(id); }, []);
@@ -48,17 +51,23 @@ export default function OverlayApp() {
     return m;
   }, [champions]);
 
+  const profile = useMemo(() => (profileRaw ? buildPlayerProfile(profileRaw, keyMap) : EMPTY_PROFILE), [profileRaw, keyMap]);
   const state: CompanionState | null = useMemo(() => (session ? mapLcuSession(session, keyMap) : null), [session, keyMap]);
   const byId = useMemo(() => new Map(champions.map((c) => [c.id.toLowerCase(), c])), [champions]);
   const champ = (id: string | null | undefined) => (id ? byId.get(id.toLowerCase()) : undefined);
 
   const target: Role | 'BAN' | null = state ? (state.myTurn === 'BAN' ? 'BAN' : state.myRole) : null;
-  const recs: BuilderRecommendation[] | null = useMemo(() => {
+  const recs: PersonalizedRecommendation[] | null = useMemo(() => {
     if (!state || !target || champions.length === 0) return null;
     try {
-      return getBuilderRecommendationsDeterministic(state.draft, target, champions, undefined, state.mySide).recommendations.slice(0, 5);
+      const base = getBuilderRecommendationsDeterministic(state.draft, target, champions, undefined, state.mySide).recommendations;
+      // Para elegir (no para banear) se pondera lo que el jugador realmente sabe ejecutar.
+      const list = target === 'BAN'
+        ? base.map((r) => ({ ...r, baseScore: r.overallScore ?? 50, personal: { comfort: 'KNOWN' as ComfortLevel, bonus: 0, note: '' } }))
+        : personalizeRecommendations(base, profile);
+      return list.slice(0, 5);
     } catch { return []; }
-  }, [state, target, champions]);
+  }, [state, target, champions, profile]);
 
   const toggleClickThrough = () => { const next = !clickThrough; setClickThrough(next); bridge?.setClickThrough(next); };
   const secondsLeft = state?.timeLeftMs != null ? Math.max(0, Math.round((state.timeLeftMs - (now - receivedAt.current)) / 1000)) : null;
@@ -117,6 +126,12 @@ export default function OverlayApp() {
                             <span className="font-bold truncate">{c?.name ?? r.championId}</span>
                             {typeof r.overallScore === 'number' && <span className="text-lo-gold text-[10px]">{t('overlay.score', { n: Math.round(r.overallScore) })}</span>}
                           </div>
+                          {profile.hasData && target !== 'BAN' && (
+                            <div className="text-[10px] text-sky-300 leading-snug" data-testid="overlay-personal">
+                              {r.personal.comfort === 'MAIN' ? t('overlay.comfort.MAIN') : r.personal.comfort === 'COMFORT' ? t('overlay.comfort.COMFORT') : r.personal.comfort === 'KNOWN' ? t('overlay.comfort.KNOWN') : t('overlay.comfort.NONE')}
+                              {r.personal.note ? ` · ${r.personal.note}` : ''}{r.personal.bonus !== 0 ? ` (${t('overlay.baseScore', { n: Math.round(r.baseScore) })})` : ''}
+                            </div>
+                          )}
                           {r.resolvedNeeds?.[0] && <div className="text-[10px] text-emerald-300 leading-snug">+ {t('overlay.gain')}: {r.resolvedNeeds[0]}</div>}
                           {(r.unresolvedWeaknesses?.[0] || r.enemyResponseRisk) && (
                             <div className="text-[10px] text-amber-300 leading-snug line-clamp-2">− {r.unresolvedWeaknesses?.[0] ? t('overlay.cost') + ': ' + r.unresolvedWeaknesses[0] : t('overlay.risk') + ': ' + r.enemyResponseRisk}</div>

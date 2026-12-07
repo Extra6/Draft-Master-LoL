@@ -1,0 +1,170 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Perfil del jugador a partir de datos que el propio cliente de LoL ya tiene (maestría e historial reciente).
+ * Funciones puras: sin red ni DOM. Alimenta las recomendaciones (comodidad/dominio) y el coach.
+ */
+import type { Role, BuilderRecommendation, UserSettings } from '../types';
+import { resolveDraftmasterChampionId } from '../utils/championNumericKeys';
+
+export interface LcuMasteryEntry { championId: number; championLevel?: number; championPoints?: number; lastPlayTime?: number }
+export interface LcuMatchParticipant {
+  championId: number;
+  stats?: { win?: boolean; kills?: number; deaths?: number; assists?: number; totalMinionsKilled?: number; neutralMinionsKilled?: number; goldEarned?: number; totalDamageDealtToChampions?: number; visionScore?: number };
+  timeline?: { lane?: string; role?: string };
+}
+export interface LcuMatchGame { gameId?: number; gameCreation?: number; gameDuration?: number; queueId?: number; participants?: LcuMatchParticipant[] }
+export interface LcuProfileRaw { mastery: LcuMasteryEntry[]; games: LcuMatchGame[] }
+
+export type ComfortLevel = 'MAIN' | 'COMFORT' | 'KNOWN' | 'NONE';
+
+export interface ChampionComfort {
+  championId: string;
+  level: number;
+  points: number;
+  daysSincePlayed: number | null;
+  recentGames: number;
+  recentWins: number;
+  recentWinRate: number | null;
+  comfort: ComfortLevel;
+  /** 0-100 */
+  score: number;
+}
+
+export interface RecentGame {
+  championId: string | null;
+  role: Role | null;
+  win: boolean;
+  kills: number; deaths: number; assists: number;
+  cs: number; durationMin: number; gold: number; damage: number; vision: number;
+  createdAt: number | null;
+  queueId: number | null;
+}
+
+export interface PlayerProfile {
+  champions: Record<string, ChampionComfort>;
+  recent: RecentGame[];
+  /** Roles más jugados recientemente, de más a menos (mínimo 2 partidas). */
+  preferredRoles: Role[];
+  hasData: boolean;
+}
+
+export const EMPTY_PROFILE: PlayerProfile = { champions: {}, recent: [], preferredRoles: [], hasData: false };
+
+export function laneToRole(lane?: string, role?: string): Role | null {
+  const l = (lane || '').toUpperCase();
+  const r = (role || '').toUpperCase();
+  if (l === 'TOP') return 'TOP';
+  if (l === 'JUNGLE') return 'JUNGLE';
+  if (l === 'MIDDLE' || l === 'MID') return 'MID';
+  if (l === 'BOTTOM' || l === 'BOT') {
+    if (r.includes('SUPPORT')) return 'SUPPORT';
+    if (r.includes('CARRY') || r === 'SOLO' || r === 'NONE' || r === '') return 'ADC';
+    return 'ADC';
+  }
+  if (l === 'UTILITY' || l === 'SUPPORT') return 'SUPPORT';
+  return null;
+}
+
+export function comfortFrom(level: number, points: number, recentGames: number, recentWinRate: number | null): { comfort: ComfortLevel; score: number } {
+  // Dominio histórico (puntos/nivel) + práctica reciente (partidas y resultados).
+  let score = 0;
+  score += Math.min(45, Math.sqrt(Math.max(0, points) / 100_000) * 45);
+  score += Math.min(10, Math.max(0, level - 3) * 2.5);
+  score += Math.min(30, recentGames * 7.5);
+  if (recentGames >= 3 && recentWinRate !== null) score += Math.max(-10, Math.min(15, (recentWinRate - 0.5) * 60));
+  score = Math.round(Math.max(0, Math.min(100, score)));
+  const comfort: ComfortLevel = score >= 65 ? 'MAIN' : score >= 40 ? 'COMFORT' : (points >= 8_000 || recentGames >= 1) ? 'KNOWN' : 'NONE';
+  return { comfort, score };
+}
+
+export function buildPlayerProfile(raw: LcuProfileRaw | null | undefined, dynamicKeyMap?: ReadonlyMap<number, string> | null, now = Date.now()): PlayerProfile {
+  if (!raw) return EMPTY_PROFILE;
+  const idOf = (k: number) => resolveDraftmasterChampionId({ numericKey: k, dynamicKeyMap });
+
+  const recent: RecentGame[] = [];
+  for (const g of raw.games ?? []) {
+    const p = g.participants?.[0];
+    if (!p) continue;
+    const s = p.stats ?? {};
+    recent.push({
+      championId: idOf(p.championId),
+      role: laneToRole(p.timeline?.lane, p.timeline?.role),
+      win: Boolean(s.win),
+      kills: s.kills ?? 0, deaths: s.deaths ?? 0, assists: s.assists ?? 0,
+      cs: (s.totalMinionsKilled ?? 0) + (s.neutralMinionsKilled ?? 0),
+      durationMin: Math.max(1, (g.gameDuration ?? 0) / 60),
+      gold: s.goldEarned ?? 0, damage: s.totalDamageDealtToChampions ?? 0, vision: s.visionScore ?? 0,
+      createdAt: g.gameCreation ?? null,
+      queueId: g.queueId ?? null,
+    });
+  }
+
+  const champions: Record<string, ChampionComfort> = {};
+  const touch = (id: string): ChampionComfort => (champions[id] ??= {
+    championId: id, level: 0, points: 0, daysSincePlayed: null, recentGames: 0, recentWins: 0, recentWinRate: null, comfort: 'NONE', score: 0,
+  });
+  for (const m of raw.mastery ?? []) {
+    const id = idOf(m.championId);
+    if (!id) continue;
+    const c = touch(id);
+    c.level = m.championLevel ?? 0;
+    c.points = m.championPoints ?? 0;
+    c.daysSincePlayed = m.lastPlayTime ? Math.max(0, Math.floor((now - m.lastPlayTime) / 86_400_000)) : null;
+  }
+  for (const g of recent) {
+    if (!g.championId) continue;
+    const c = touch(g.championId);
+    c.recentGames++;
+    if (g.win) c.recentWins++;
+  }
+  for (const c of Object.values(champions)) {
+    c.recentWinRate = c.recentGames > 0 ? c.recentWins / c.recentGames : null;
+    const { comfort, score } = comfortFrom(c.level, c.points, c.recentGames, c.recentWinRate);
+    c.comfort = comfort; c.score = score;
+  }
+
+  const roleCount = new Map<Role, number>();
+  for (const g of recent) if (g.role) roleCount.set(g.role, (roleCount.get(g.role) ?? 0) + 1);
+  const preferredRoles = [...roleCount.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([r]) => r);
+
+  return { champions, recent, preferredRoles, hasData: Object.keys(champions).length > 0 || recent.length > 0 };
+}
+
+export const COMFORT_BONUS: Record<ComfortLevel, number> = { MAIN: 8, COMFORT: 4, KNOWN: 0, NONE: -6 };
+
+export interface PersonalizedRecommendation extends BuilderRecommendation {
+  baseScore: number;
+  personal: { comfort: ComfortLevel; bonus: number; note: string };
+}
+
+function noteFor(c: ChampionComfort | undefined, comfort: ComfortLevel): string {
+  if (!c || (c.points === 0 && c.recentGames === 0)) return 'Sin maestría ni partidas recientes con este campeón.';
+  const parts: string[] = [];
+  if (c.level > 0) parts.push(`M${c.level}`);
+  if (c.points > 0) parts.push(`${c.points >= 1000 ? Math.round(c.points / 1000) + 'k' : c.points} pts`);
+  if (c.recentGames > 0) parts.push(`${c.recentGames} partida${c.recentGames > 1 ? 's' : ''} recientes${c.recentWinRate !== null ? ` (${Math.round(c.recentWinRate * 100)}% victorias)` : ''}`);
+  if (c.daysSincePlayed !== null && c.daysSincePlayed > 60) parts.push(`sin jugarlo hace ${c.daysSincePlayed} días`);
+  void comfort;
+  return parts.join(' · ');
+}
+
+/** Reordena las recomendaciones según lo que el jugador realmente puede ejecutar. Conserva la puntuación base visible. */
+export function personalizeRecommendations(recs: BuilderRecommendation[], profile: PlayerProfile): PersonalizedRecommendation[] {
+  const out = recs.map((r) => {
+    const c = profile.champions[r.championId];
+    const comfort: ComfortLevel = c?.comfort ?? 'NONE';
+    const base = typeof r.overallScore === 'number' ? r.overallScore : 50;
+    // Sin datos del jugador no se castiga a nadie: el ajuste solo opera si hay perfil.
+    const bonus = profile.hasData ? COMFORT_BONUS[comfort] : 0;
+    return { ...r, baseScore: base, overallScore: base + bonus, personal: { comfort, bonus, note: profile.hasData ? noteFor(c, comfort) : '' } };
+  });
+  return out.sort((a, b) => (b.overallScore ?? 0) - (a.overallScore ?? 0));
+}
+
+/** Preferencias que el motor ya entiende (comfortChampions suma +3 en los builders y se usa para los bans de comodidad). */
+export function settingsFromProfile(profile: PlayerProfile): UserSettings {
+  const comfortChampions = Object.values(profile.champions).filter((c) => c.comfort === 'MAIN' || c.comfort === 'COMFORT').map((c) => c.championId);
+  return { preferredRoles: profile.preferredRoles, comfortChampions, autoBanChampions: [] };
+}
