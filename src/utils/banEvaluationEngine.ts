@@ -432,8 +432,8 @@ export function buildContextualBanAnalysis(params: {
       sc += 10;
     }
     if (
-      Boolean(cap.utility?.hasEnchanterSteroid || cap.utility?.hasDisengagePeel) ===
-      Boolean(caps.utility?.hasEnchanterSteroid || caps.utility?.hasDisengagePeel)
+      Boolean(cap.utility?.hasEnchanterSteroid || cap.crowdControl?.hasDisengagePeel) ===
+      Boolean(caps.utility?.hasEnchanterSteroid || caps.crowdControl?.hasDisengagePeel)
     ) {
       sc += 8;
     }

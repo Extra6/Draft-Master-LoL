@@ -50,6 +50,9 @@ export interface MatchDetailPlayer {
   tripleKills: number;
   quadraKills: number;
   pentaKills: number;
+  /** Daño a objetivos (torres, épicos) y torres derribadas con participación. */
+  damageToObjectives?: number;
+  turretTakedowns?: number;
   /** 7 ids de ítem (slot 6 = trinket); 0 = vacío. */
   items: number[];
   /** Ids de hechizos de invocador. */

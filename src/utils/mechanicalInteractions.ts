@@ -4,6 +4,7 @@
  */
 
 import { Champion } from '../types';
+import { getAbilityModels } from '../engines/interactions';
 import { RelationCategory, RelationDetails, RelationContext, areSameLane, isDirectLaneCombat } from './relationshipEngine';
 import {
   getAbilityEffectProfile,

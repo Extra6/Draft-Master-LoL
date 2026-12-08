@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Champion } from '../types';
+import { Champion, type Role } from '../types';
 import { evaluateDynamicKitRelation, evaluateAllDynamicKitRelations } from './dynamicKitAnalysis';
 import { getChampionCapabilities } from './championCapabilities';
 import { getChampionLaneProfile } from './championLaneProfiles';

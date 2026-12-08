@@ -113,6 +113,7 @@ export function buildMatchDetail(matchDto: unknown, timelineDto: unknown, dur: n
       killParticipation: tk > 0 ? Math.min(1, (num(p.kills) + num(p.assists)) / tk) : 0,
       soloKills: num(ch.soloKills),
       doubleKills: num(p.doubleKills), tripleKills: num(p.tripleKills), quadraKills: num(p.quadraKills), pentaKills: num(p.pentaKills),
+      damageToObjectives: num(p.damageDealtToObjectives), turretTakedowns: num(p.turretTakedowns) || num(p.turretKills),
       items, spells: [num(p.summoner1Id), num(p.summoner2Id)],
       perks: parsePerks(p), skillOrder: skills.get(pid) ?? [],
     };

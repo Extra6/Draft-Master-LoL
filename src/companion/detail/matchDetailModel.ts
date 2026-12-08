@@ -1,5 +1,6 @@
 /** Derivaciones puras del detalle de partida (sin React): rival de línea, series, compras, feed de eventos, duelos. */
 import type { MatchDetail, MatchDetailPlayer, MatchDetailPurchase } from '../matchDetailTypes';
+import { mapZone, type MapZone } from './matchComps';
 import type { PostGameAnalysis, PostGameMatchInput, PostGameTimelineEvent } from '../postGame';
 
 export const laneOpponent = (d: MatchDetail, myId: number): MatchDetailPlayer | null => {
@@ -46,6 +47,8 @@ export interface FeedItem {
   sec: number; kind: FeedKind; tag?: FeedTag; killerId?: number; victimId?: number; assistingIds?: number[];
   mine: boolean; text: string; towerLost?: boolean; elite?: string; team?: 100 | 200;
   /** Solo en mis muertes: datos del análisis (sin texto libre contradictorio con la etiqueta). */
+  /** Zona del mapa donde murió la víctima respecto a MI lado. */
+  zone?: MapZone;
   death?: { attackers: number; traded: boolean; consequences: string[] };
 }
 
@@ -83,6 +86,7 @@ export function buildFeed(match: PostGameMatchInput, analysis: PostGameAnalysis 
     out.push({
       sec, kind: mineDeath ? 'DEATH' : mineKill ? 'KILL' : mineAssist ? 'ASSIST' : 'OTHER_KILL', tag, killerId: k.killerId, victimId: k.victimId, assistingIds: k.assistingIds,
       mine: mineKill || mineDeath || mineAssist, text: '', team: teamOf(k.killerId),
+      zone: (() => { const kk = k as { x?: number; y?: number }; return kk.x !== undefined && kk.y !== undefined && myTeam ? mapZone(kk.x, kk.y, myTeam) : undefined; })(),
       death: d ? { attackers: d.attackersCount, traded: d.traded, consequences: d.consequences.map((c) => c.label) } : undefined,
     });
   }

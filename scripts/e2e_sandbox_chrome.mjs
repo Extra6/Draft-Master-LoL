@@ -729,7 +729,8 @@ try {
   await waitFor(`document.querySelectorAll('[data-testid="hist-match"]').length >= 10`, 30000);
   await click(`document.querySelector('[data-testid="hist-match"] button')`);
   const s35a = await waitFor(`document.querySelectorAll('[data-testid="md-row"]').length === 10`, 10000);
-  const s35s = await waitFor(`document.querySelectorAll('[data-testid="md-finding"]').length >= 1 && !!document.querySelector('[data-testid="md-next"]')`, 5000);
+  const s35s = await waitFor(`document.querySelectorAll('[data-testid="md-finding"]').length >= 1 && !!document.querySelector('[data-testid="md-next"]') && document.querySelectorAll('[data-testid="md-rank-row"]').length === 10 && !!document.querySelector('[data-testid="md-comps"]') && /wukong/i.test(document.querySelector('[data-testid="match-detail"]').innerText) && !/monkeyking/i.test(document.querySelector('[data-testid="match-detail"]').innerText)`, 5000);
+  const s35dbg = await ev(`JSON.stringify({f: document.querySelectorAll('[data-testid="md-finding"]').length, n: !!document.querySelector('[data-testid="md-next"]'), r: document.querySelectorAll('[data-testid="md-rank-row"]').length, c: !!document.querySelector('[data-testid="md-comps"]'), w: /wukong/i.test(document.querySelector('[data-testid="match-detail"]').innerText), m: /monkeyking/i.test(document.querySelector('[data-testid="match-detail"]').innerText)})`);
   await click(`document.querySelector('[data-testid="md-tab-build"]')`);
   const s35b = await waitFor(`!!document.querySelector('[data-testid="md-skills"]') && document.querySelectorAll('[data-testid="md-runes"] img, [data-testid="md-runes"] div').length > 5 && !!document.querySelector('[data-testid="md-shards"]') && document.querySelectorAll('[data-testid="md-purchases"] > div').length >= 3 && !!document.querySelector('[data-testid="md-runes"]')`, 5000);
   await click(`document.querySelector('[data-testid="md-tab-charts"]')`);
@@ -744,7 +745,7 @@ try {
   const s35e = await waitFor(`document.querySelectorAll('[data-testid="md-feed-row"]').length >= 8`, 5000);
   await click(`document.querySelector('[data-testid="md-feed-MINE"]')`);
   const mineN = await ev(`document.querySelectorAll('[data-testid="md-feed-row"]').length`);
-  step('35. Detalle de partida: scoreboard, build, gráficos, vs rival y timeline', s35a && s35s && s35b && s35c && s35d && s35e && /Draven/.test(laneTxt) && mineN > 0, `rival=${/Gwen/.test(laneTxt)} mios=${mineN}`);
+  step('35. Detalle de partida: scoreboard, build, gráficos, vs rival y timeline', s35a && s35s && s35b && s35c && s35d && s35e && /Draven/.test(laneTxt) && mineN > 0, `a=${s35a} s=${s35s}${s35s ? '' : s35dbg} b=${s35b} c=${s35c} d=${s35d} e=${s35e} lane=${laneTxt.slice(0,60).replace(/\s+/g," ")} mios=${mineN}`);
 } catch (e) { step('35. Detalle de partida', false, e.message); }
 
 } catch (e) {

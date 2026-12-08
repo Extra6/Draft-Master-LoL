@@ -2333,6 +2333,8 @@ function buildMatchDetail(matchDto, timelineDto, dur) {
       tripleKills: num(p.tripleKills),
       quadraKills: num(p.quadraKills),
       pentaKills: num(p.pentaKills),
+      damageToObjectives: num(p.damageDealtToObjectives),
+      turretTakedowns: num(p.turretTakedowns) || num(p.turretKills),
       items,
       spells: [num(p.summoner1Id), num(p.summoner2Id)],
       perks: parsePerks(p),

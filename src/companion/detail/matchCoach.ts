@@ -8,6 +8,8 @@ import { classifyItem } from '../../builds/buildAdvisor';
 import type { PostGameAnalysis, PostGameMatchInput } from '../postGame';
 import type { MatchDetailPlayer } from '../matchDetailTypes';
 import { fmtClock, laneOpponent } from './matchDetailModel';
+import { champName } from './champInfo';
+import { defenseProfile, laneMatchup, mapZone, type DefenseKind } from './matchComps';
 
 export interface Txt { key: string; params?: Record<string, string | number> }
 export type CoachArea = 'DEATHS' | 'LANE' | 'ITEMS' | 'VISION' | 'OBJECTIVES' | 'SKILLS' | 'DAMAGE' | 'DUELS';
@@ -16,15 +18,16 @@ export interface CoachFinding {
   /** Segundo de la partida al que saltar en la línea de tiempo/VOD. */
   sec?: number; title: Txt; evidence: Txt[]; action?: Txt;
 }
-export interface MatchCoachReport { issues: CoachFinding[]; strengths: CoachFinding[]; nextGame: Txt[] }
+export interface MatchCoachReport { issues: CoachFinding[]; strengths: CoachFinding[]; nextGame: Txt[]; side: 100 | 200 | null }
 
 const pct = (n: number) => Math.round(n * 100);
-const names = (ps: Array<Pick<MatchDetailPlayer, 'championName'> | undefined>) => ps.filter(Boolean).map((p) => p!.championName).join(', ');
+const nm = (p?: MatchDetailPlayer | null) => (p ? champName(p) : '?');
+const names = (ps: Array<MatchDetailPlayer | undefined>) => ps.filter(Boolean).map((p) => nm(p)).join(', ');
 
 export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAnalysis | null, opts: { itemInfo?: (id: number) => ItemInfo | undefined } = {}): MatchCoachReport {
   const d = match.detail;
   const issues: CoachFinding[] = []; const strengths: CoachFinding[] = [];
-  const empty = { issues, strengths, nextGame: [] as Txt[] };
+  const empty = { issues, strengths, nextGame: [] as Txt[], side: null as 100 | 200 | null };
   if (!d) return empty;
   const me = d.players.find((p) => p.participantId === match.myParticipantId);
   if (!me) return empty;
@@ -44,12 +47,12 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
     const wardsBefore = myWards.filter((w) => w.timestampMs < first.timestampMs).length;
     issues.push({
       id: 'early-death', kind: 'ISSUE', severity: 2, area: 'DEATHS', sec: Math.round(first.timestampMs / 1000),
-      title: { key: 'mc.earlyDeath', params: { time: fmtClock(first.timestampMs / 1000), killer: pl(first.killerId)?.championName ?? '?' } },
+      title: { key: 'mc.earlyDeath', params: { time: fmtClock(first.timestampMs / 1000), killer: nm(pl(first.killerId)) } },
       evidence: [
         { key: 'mc.ev.attackers', params: { n: attackers.length, who: names(attackers) } },
         { key: wardsBefore === 0 ? 'mc.ev.noWardsBefore' : 'mc.ev.wardsBefore', params: { n: wardsBefore } },
       ],
-      action: jungle ? { key: 'mc.act.jungleGank', params: { champ: jungle.championName } } : { key: 'mc.act.earlyPos', params: { champ: pl(first.killerId)?.championName ?? '?' } },
+      action: jungle ? { key: 'mc.act.jungleGank', params: { champ: nm(jungle) } } : { key: 'mc.act.earlyPos', params: { champ: nm(pl(first.killerId)) } },
     });
   }
 
@@ -64,12 +67,18 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
       const phys = killer.damagePhysical / tot;
       issues.push({
         id: 'repeat-killer', kind: 'ISSUE', severity: repeat[1].length >= 3 ? 3 : 2, area: 'DEATHS', sec: Math.round(repeat[1][0] / 1000),
-        title: { key: 'mc.repeatKiller', params: { champ: killer.championName, n: repeat[1].length } },
+        title: { key: 'mc.repeatKiller', params: { champ: nm(killer), n: repeat[1].length } },
         evidence: [
           { key: 'mc.ev.times', params: { times: repeat[1].map((t) => fmtClock(t / 1000)).join(', ') } },
-          { key: 'mc.ev.dmgProfile', params: { champ: killer.championName, phys: pct(phys), magic: pct(killer.damageMagic / tot) } },
+          { key: 'mc.ev.dmgProfile', params: { champ: nm(killer), phys: pct(phys), magic: pct(killer.damageMagic / tot) } },
         ],
-        action: { key: phys >= 0.6 ? 'mc.act.killerPhys' : killer.damageMagic / tot >= 0.6 ? 'mc.act.killerMagic' : 'mc.act.killerRespect', params: { champ: killer.championName } },
+        action: (() => {
+          const kind: DefenseKind | null = phys >= 0.6 ? 'ARMOR' : killer.damageMagic / tot >= 0.6 ? 'MAGIC_RESIST' : null;
+          if (!kind) return { key: 'mc.act.killerRespect', params: { champ: nm(killer) } };
+          const prof = defenseProfile(me, kind, opts.itemInfo);
+          // Solo se recomienda resistencia si el campeón suele itemizarla; si no, el consejo es de juego.
+          return { key: prof.builds ? (kind === 'ARMOR' ? 'mc.act.killerPhys' : 'mc.act.killerMagic') : 'mc.act.killerRespect', params: { champ: nm(killer) } };
+        })(),
       });
     }
   }
@@ -98,31 +107,55 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
     });
   }
 
+  // 4b. Dónde mueres respecto a tu lado del mapa (azul/rojo): muertes en la mitad rival sin visión.
+  const withPos = myDeaths.filter((k) => k.x !== undefined && k.y !== undefined && k.timestampMs > 180_000);
+  const inEnemy = withPos.filter((k) => mapZone(k.x!, k.y!, me.teamId) === 'ENEMY');
+  if (inEnemy.length >= 2 && inEnemy.length >= Math.ceil(withPos.length / 3)) {
+    issues.push({ id: 'deaths-enemy-half', kind: 'ISSUE', severity: 2, area: 'DEATHS', sec: Math.round(inEnemy[0].timestampMs / 1000),
+      title: { key: me.teamId === 100 ? 'mc.enemyHalf.100' : 'mc.enemyHalf.200', params: { n: inEnemy.length, of: withPos.length } },
+      evidence: [{ key: 'mc.ev.times', params: { times: inEnemy.map((k) => fmtClock(k.timestampMs / 1000)).join(', ') } }],
+      action: { key: 'mc.act.enemyHalf' } });
+  }
+
   // 5. Línea: diferencia real de oro/CS contra el rival a los 10 min y qué la explica.
   if (opp) {
     const at = (key: 'gold' | 'cs', m: number) => { const a = d.series.find((s) => s.participantId === me.participantId)?.[key]?.[m]; const b = d.series.find((s) => s.participantId === opp.participantId)?.[key]?.[m]; return a === undefined || b === undefined ? null : a - b; };
     const g10 = at('gold', 10); const c10 = at('cs', 10);
     const deathsBefore10 = myDeaths.filter((k) => k.timestampMs < 600_000).length;
+    const mu = laneMatchup(d, me.participantId);
     if (g10 !== null && c10 !== null) {
       if (g10 <= -300) issues.push({
         id: 'lane-behind', kind: 'ISSUE', severity: g10 <= -600 ? 3 : 2, area: 'LANE', sec: 600,
-        title: { key: 'mc.laneBehind', params: { gold: Math.abs(g10), champ: opp.championName } },
-        evidence: [{ key: 'mc.ev.csDiff', params: { cs: c10 } }, { key: 'mc.ev.deathsBefore10', params: { n: deathsBefore10 } }],
+        title: { key: 'mc.laneBehind', params: { gold: Math.abs(g10), champ: nm(opp) } },
+        evidence: [{ key: 'mc.ev.csDiff', params: { cs: c10 } }, { key: 'mc.ev.deathsBefore10', params: { n: deathsBefore10 } }, ...(mu ? [{ key: mu.value >= 53 ? 'mc.ev.matchupFav' : mu.value <= 47 ? 'mc.ev.matchupUnfav' : 'mc.ev.matchupNeutral', params: { v: mu.value } }] : [])],
         action: { key: c10 <= -8 ? 'mc.act.csFocus' : 'mc.act.laneSafety' },
       });
-      else if (g10 >= 300) strengths.push({ id: 'lane-ahead', kind: 'STRENGTH', severity: 2, area: 'LANE', sec: 600, title: { key: 'mc.laneAhead', params: { gold: g10, champ: opp.championName } }, evidence: [{ key: 'mc.ev.csDiff', params: { cs: c10 } }] });
+      else if (g10 >= 300) strengths.push({ id: 'lane-ahead', kind: 'STRENGTH', severity: 2, area: 'LANE', sec: 600, title: { key: mu && mu.value <= 47 ? 'mc.laneAheadHard' : 'mc.laneAhead', params: { gold: g10, champ: nm(opp) } }, evidence: [{ key: 'mc.ev.csDiff', params: { cs: c10 } }, ...(mu ? [{ key: mu.value >= 53 ? 'mc.ev.matchupFav' : mu.value <= 47 ? 'mc.ev.matchupUnfav' : 'mc.ev.matchupNeutral', params: { v: mu.value } }] : [])] });
     }
   }
 
-  // 6. Itemización vs el daño real del enemigo (físico/mágico) — solo si hay catálogo de ítems.
+  // 6. Itemización vs el daño real del enemigo — solo si el campeón suele itemizar esa resistencia (datos Master+).
   if (opts.itemInfo) {
     const phys = enemies.reduce((a, p) => a + p.damagePhysical, 0); const mag = enemies.reduce((a, p) => a + p.damageMagic, 0);
     const tot = Math.max(1, phys + mag);
     const mine = me.items.filter((x) => x > 0).map((x) => opts.itemInfo!(x)).filter((x): x is ItemInfo => !!x).map(classifyItem);
-    const hasArmor = mine.some((c) => c.needs.includes('ARMOR')); const hasMr = mine.some((c) => c.needs.includes('MAGIC_RESIST'));
     const top = (k: 'damagePhysical' | 'damageMagic') => names([...enemies].sort((a, b) => b[k] - a[k]).slice(0, 2));
-    if (phys / tot >= 0.65 && !hasArmor && me.deaths >= 4) issues.push({ id: 'no-armor', kind: 'ISSUE', severity: 3, area: 'ITEMS', title: { key: 'mc.noArmor', params: { pct: pct(phys / tot) } }, evidence: [{ key: 'mc.ev.topDmg', params: { who: top('damagePhysical') } }, { key: 'mc.ev.deathsN', params: { n: me.deaths } }], action: { key: 'mc.act.buildArmor' } });
-    if (mag / tot >= 0.65 && !hasMr && me.deaths >= 4) issues.push({ id: 'no-mr', kind: 'ISSUE', severity: 3, area: 'ITEMS', title: { key: 'mc.noMr', params: { pct: pct(mag / tot) } }, evidence: [{ key: 'mc.ev.topDmg', params: { who: top('damageMagic') } }, { key: 'mc.ev.deathsN', params: { n: me.deaths } }], action: { key: 'mc.act.buildMr' } });
+    const names2 = (ids: number[]) => ids.map((id) => opts.itemInfo!(id)?.name).filter(Boolean).join(', ');
+    for (const [kind, share, key, dmgKey] of [['ARMOR', phys / tot, 'armor', 'damagePhysical'], ['MAGIC_RESIST', mag / tot, 'mr', 'damageMagic']] as const) {
+      const has = mine.some((c) => c.needs.includes(kind));
+      if (share < 0.65 || has || me.deaths < 4 || mine.length < 3) continue; // sin ítems resueltos del catálogo no se afirma nada
+      const prof = defenseProfile(me, kind, opts.itemInfo);
+      const ev = [{ key: 'mc.ev.topDmg', params: { who: top(dmgKey) } }, { key: 'mc.ev.deathsN', params: { n: me.deaths } }];
+      if (prof.builds) {
+        issues.push({ id: `no-${key}`, kind: 'ISSUE', severity: 3, area: 'ITEMS', title: { key: `mc.no${key === 'armor' ? 'Armor' : 'Mr'}`, params: { pct: pct(share) } }, evidence: ev,
+          action: prof.commonItemIds.length ? { key: `mc.act.${key}Named`, params: { items: names2(prof.commonItemIds) } } : { key: key === 'armor' ? 'mc.act.buildArmor' : 'mc.act.buildMr' } });
+      } else {
+        // El campeón no suele itemizar resistencias (p. ej. tiradores/magos): el problema es de posicionamiento, no de build.
+        issues.push({ id: `squishy-${key}`, kind: 'ISSUE', severity: 2, area: 'DEATHS', title: { key: 'mc.squishy', params: { champ: nm(me), pct: pct(share), type: key === 'armor' ? 'físico' : 'mágico' } },
+          evidence: [...ev, ...(prof.topItemIds.length ? [{ key: 'mc.ev.ladderBuild', params: { champ: nm(me), items: names2(prof.topItemIds) } }] : [])],
+          action: { key: 'mc.act.squishyPos', params: { who: top(dmgKey) } } });
+      }
+    }
   }
 
   // 7. Visión: centinelas de control y comparación con el rival de línea.
@@ -132,7 +165,7 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
       evidence: [{ key: 'mc.ev.enemyControl', params: { n: enemies.reduce((a, p) => a + p.controlWards, 0) } }, { key: 'mc.ev.visionScore', params: { v: me.visionScore } }],
       action: { key: 'mc.act.buyControl' } });
   } else if (opp && me.visionScore >= opp.visionScore * 1.5 && me.visionScore >= 20) {
-    strengths.push({ id: 'vision-good', kind: 'STRENGTH', severity: 1, area: 'VISION', title: { key: 'mc.visionGood', params: { me: me.visionScore, opp: opp.visionScore, champ: opp.championName } }, evidence: [] });
+    strengths.push({ id: 'vision-good', kind: 'STRENGTH', severity: 1, area: 'VISION', title: { key: 'mc.visionGood', params: { me: me.visionScore, opp: opp.visionScore, champ: nm(opp) } }, evidence: [] });
   }
 
   // 8. Objetivos rivales tomados mientras estabas muerto (ventana de reaparición del análisis).
@@ -176,5 +209,5 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
   strengths.sort((a, b) => b.severity - a.severity);
   const seen = new Set<string>(); const nextGame: Txt[] = [];
   for (const f of issues) { if (f.action && !seen.has(f.action.key)) { seen.add(f.action.key); nextGame.push(f.action); } if (nextGame.length >= 3) break; }
-  return { issues: issues.slice(0, 6), strengths: strengths.slice(0, 4), nextGame };
+  return { issues: issues.slice(0, 6), strengths: strengths.slice(0, 4), nextGame, side: me.teamId };
 }

@@ -7,6 +7,7 @@ import { normalizeRiotMatchToPostGame, type PostGameMatchInput, type RawTimeline
 
 export const DEMO_RIOT_MY_PUUID = 'demo-puuid-draven';
 const DURATION_MIN = 34;
+const CHAMP_IDS: Record<string, number> = {"Draven": 119, "Skarner": 72, "Ahri": 103, "Zeri": 221, "Morgana": 25, "Gwen": 887, "MonkeyKing": 62, "Riven": 92, "Ashe": 22, "Yasuo": 157};
 
 interface P {
   name: string; champ: string; pos: string; team: 100 | 200; kda: [number, number, number]; cs: number; dmg: [number, number, number];
@@ -20,7 +21,7 @@ const PLAYERS: P[] = [
   { name: 'Zeri18', champ: 'Zeri', pos: 'BOTTOM', team: 100, kda: [8, 7, 13], cs: 257, dmg: [24300, 1004, 1000], items: [3011, 6672, 3031, 3094, 6676, 3006, 3340], spells: [4, 7], primary: [8000, [8005, 9111, 9103, 8014]], sub: [8300, [8345, 8347]], level: 18 },
   { name: 'Morgana15', champ: 'Morgana', pos: 'UTILITY', team: 100, kda: [4, 8, 20], cs: 57, dmg: [2000, 12100, 0], items: [3504, 3065, 3157, 6653, 3158, 3020, 3340], spells: [4, 14], primary: [8200, [8214, 8226, 8210, 8237]], sub: [8300, [8313, 8347]], level: 15 },
   { name: 'Gwen18', champ: 'Gwen', pos: 'TOP', team: 200, kda: [9, 6, 3], cs: 208, dmg: [4000, 15533, 0], items: [6693, 3157, 6655, 3020, 3111, 0, 3340], spells: [4, 6], primary: [8100, [8112, 8143, 8138, 8106]], sub: [8300, [8304, 8347]], level: 16 },
-  { name: 'MonkeyKing16', champ: 'MonkeyKing', pos: 'JUNGLE', team: 200, kda: [6, 11, 6], cs: 161, dmg: [14000, 3164, 3000], items: [6692, 3078, 3047, 6333, 3053, 3036, 3340], spells: [4, 11], primary: [8000, [8010, 9111, 9104, 8299]], sub: [8100, [8143, 8135]], level: 16 },
+  { name: 'Mono16', champ: 'MonkeyKing', pos: 'JUNGLE', team: 200, kda: [6, 11, 6], cs: 161, dmg: [14000, 3164, 3000], items: [6692, 3078, 3047, 6333, 3053, 3036, 3340], spells: [4, 11], primary: [8000, [8010, 9111, 9104, 8299]], sub: [8100, [8143, 8135]], level: 16 },
   { name: 'Riven16', champ: 'Riven', pos: 'MIDDLE', team: 200, kda: [3, 10, 3], cs: 162, dmg: [9000, 756, 0], items: [1054, 6333, 3036, 6694, 3047, 3026, 3340], spells: [4, 14], primary: [8000, [8010, 9111, 9104, 8299]], sub: [8300, [8304, 8347]], level: 14 },
   { name: 'Ashe15', champ: 'Ashe', pos: 'BOTTOM', team: 200, kda: [3, 9, 4], cs: 225, dmg: [17000, 942, 0], items: [3156, 6675, 3085, 1055, 3006, 1036, 3340], spells: [4, 3], primary: [8000, [8008, 9111, 9103, 8014]], sub: [8300, [8345, 8347]], level: 16 },
   { name: 'Yasuo16', champ: 'Yasuo', pos: 'UTILITY', team: 200, kda: [8, 10, 9], cs: 109, dmg: [22285, 8101, 0], items: [6676, 3031, 3508, 6694, 3006, 3036, 3340], spells: [4, 14], primary: [8100, [8112, 8126, 8138, 8135]], sub: [8300, [8304, 8347]], level: 17 },
@@ -39,7 +40,7 @@ function buildMatch(): unknown {
       gameDuration: DURATION_MIN * 60, gameEndTimestamp: 1796704276000, gameCreation: 1796702200000, queueId: 440, gameVersion: '16.23.1',
       participants: PLAYERS.map((p, i) => ({
         participantId: i + 1, teamId: p.team, puuid: i === 0 ? DEMO_RIOT_MY_PUUID : `demo-puuid-${i}`,
-        riotIdGameName: p.name, riotIdTagline: 'LAS', championName: p.champ, championId: 100 + i, teamPosition: p.pos, win: p.team === 100,
+        riotIdGameName: p.name, riotIdTagline: 'LAS', championName: p.champ, championId: CHAMP_IDS[p.champ] ?? 0, teamPosition: p.pos, win: p.team === 100,
         kills: p.kda[0], deaths: p.kda[1], assists: p.kda[2], totalMinionsKilled: p.cs - 20, neutralMinionsKilled: 20,
         goldEarned: 9000 + p.cs * 40 + p.kda[0] * 300, totalDamageDealtToChampions: p.dmg[0] + p.dmg[1] + p.dmg[2],
         physicalDamageDealtToChampions: p.dmg[0], magicDamageDealtToChampions: p.dmg[1], trueDamageDealtToChampions: p.dmg[2],
