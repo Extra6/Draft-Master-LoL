@@ -1,10 +1,12 @@
-import { useMemo, useState, type Key } from 'react';
+import { useMemo, useState, type Key, type ReactNode } from 'react';
 import { useTranslation, type TranslationKey } from '../../i18n';
 import type { PostGameAnalysis, PostGameMatchInput } from '../postGame';
 import type { MatchDetail, MatchDetailPlayer } from '../matchDetailTypes';
 import { buildFeed, fmtClock, groupPurchases, laneOpponent, myDuels, seriesDiff, teamGoldDiff, type FeedItem } from './matchDetailModel';
-import { DamageBar, LineChart, VsBar } from './charts';
-import { useDdragon, type Ddragon } from './useDdragon';
+import { buildMatchCoach, type CoachFinding, type Txt } from './matchCoach';
+import { SHARDS, SHARD_ROWS, shardUrl } from './statShards';
+import { DamageBar, LineChart, VsBar, type ChartMarker, type LineSeries } from './charts';
+import { useChampionSkills, useDdragon, type Ddragon } from './useDdragon';
 
 type SubTab = 'summary' | 'build' | 'charts' | 'lane' | 'timeline';
 const SUBTABS: SubTab[] = ['summary', 'build', 'charts', 'lane', 'timeline'];
@@ -53,23 +55,35 @@ function Scoreboard({ detail, myId, dd, team, maxDmg }: { detail: MatchDetail; m
   );
 }
 
-function AnalysisBlock({ a }: { a: PostGameAnalysis }) {
+function CoachBlock({ match, analysis, dd, onJump }: { match: PostGameMatchInput; analysis: PostGameAnalysis | null; dd: Ddragon; onJump: (sec: number) => void }) {
   const { t } = useTranslation();
+  const rep = useMemo(() => buildMatchCoach(match, analysis, { itemInfo: dd.itemInfo }), [match, analysis, dd]);
+  const tx = (x: Txt) => t(x.key as TranslationKey, x.params);
+  const sevCls = ['', 'border-sky-400/40 text-sky-300', 'border-amber-400/50 text-amber-300', 'border-red-400/60 text-red-300'];
+  const card = (f: CoachFinding) => (
+    <div key={f.id} data-testid="md-finding" className={`rounded-lg border bg-black/30 p-2.5 space-y-1 ${f.kind === 'ISSUE' ? 'border-white/10' : 'border-emerald-400/25'}`}>
+      <div className="flex items-start gap-2">
+        {f.kind === 'ISSUE' && <span className={`shrink-0 px-1.5 rounded border text-[9px] uppercase ${sevCls[f.severity]}`}>{t(`md.coach.sev.${f.severity}` as TranslationKey)}</span>}
+        <div className="text-xs font-bold text-lo-beige flex-1">{tx(f.title)}</div>
+        {f.sec !== undefined && <button type="button" data-testid="md-jump" onClick={() => onJump(f.sec!)} className="shrink-0 px-1.5 rounded border border-lo-gold/40 text-lo-gold text-[10px]">▶ {fmtClock(f.sec)}</button>}
+      </div>
+      {f.evidence.length > 0 && <ul className="text-[11px] text-lo-silver space-y-0.5">{f.evidence.map((e, i) => <li key={i}>· {tx(e)}</li>)}</ul>}
+      {f.action && <div className="text-[11px] text-lo-gold">→ {tx(f.action)}</div>}
+    </div>
+  );
   return (
-    <div className="grid md:grid-cols-3 gap-2" data-testid="md-analysis">
-      {[['hist.mistakes', 'text-amber-300', a.keyMistakes.slice(0, 4).map((m) => `${m.title}${m.timestampLabel ? ` (${m.timestampLabel})` : ''}`)],
-        ['hist.strengths', 'text-emerald-300', a.keyStrengths.slice(0, 3).map((m) => m.title)],
-        ['hist.priorities', 'text-lo-gold', a.topActionablePriority.slice(0, 3).map((p) => p.nextGameAction)]].map(([key, cls, lines]) => (
-        <div key={key as string} className="rounded-lg border border-white/10 bg-black/30 p-2 text-[11px] space-y-1">
-          <div className={`font-bold uppercase text-[10px] ${cls}`}>{t(key as TranslationKey)}</div>
-          {(lines as string[]).length ? (lines as string[]).map((l, i) => <div key={i} className="text-lo-beige/90">• {l}</div>) : <div className="text-lo-silver/60">—</div>}
-        </div>
-      ))}
+    <div className="space-y-3" data-testid="md-coach">
+      <div>
+        <div className="text-xs font-bold text-amber-300 uppercase mb-1">{t('md.coach.issues')}</div>
+        <div className="grid md:grid-cols-2 gap-2">{rep.issues.length ? rep.issues.map(card) : <div className="text-xs text-emerald-300">{t('md.coach.noIssues')}</div>}</div>
+      </div>
+      {rep.strengths.length > 0 && <div><div className="text-xs font-bold text-emerald-300 uppercase mb-1">{t('md.coach.strengths')}</div><div className="grid md:grid-cols-2 gap-2">{rep.strengths.map(card)}</div></div>}
+      {rep.nextGame.length > 0 && <div className="rounded-lg border border-lo-gold/40 bg-lo-gold/5 p-2.5"><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.coach.next')}</div><ol className="text-[11px] text-lo-beige space-y-0.5 list-decimal list-inside" data-testid="md-next">{rep.nextGame.map((a, i) => <li key={i}>{tx(a)}</li>)}</ol></div>}
     </div>
   );
 }
 
-function SummaryTab({ match, detail, analysis, dd }: { match: PostGameMatchInput; detail: MatchDetail; analysis: PostGameAnalysis | null; dd: Ddragon }) {
+function SummaryTab({ match, detail, analysis, dd, onJump }: { match: PostGameMatchInput; detail: MatchDetail; analysis: PostGameAnalysis | null; dd: Ddragon; onJump: (sec: number) => void }) {
   const { t } = useTranslation();
   const maxDmg = Math.max(1, ...detail.players.map((p) => p.damageToChampions));
   const myTeam = detail.players.find((p) => p.participantId === match.myParticipantId)?.teamId ?? 100;
@@ -77,7 +91,7 @@ function SummaryTab({ match, detail, analysis, dd }: { match: PostGameMatchInput
   const objRow = (tid: 100 | 200) => { const s = match.teams.find((x) => x.teamId === tid); return s ? `${s.towers} ${t('md.obj.towers')} · ${s.dragons} ${t('md.obj.dragons')} · ${s.barons} ${t('md.obj.barons')} · ${s.heralds} ${t('md.obj.heralds')} · ${s.voidgrubs} ${t('md.obj.grubs')}` : ''; };
   return (
     <div className="space-y-3" data-testid="md-summary">
-      {analysis && <AnalysisBlock a={analysis} />}
+      <CoachBlock match={match} analysis={analysis} dd={dd} onJump={onJump} />
       {order.map((tid) => (
         <div key={tid} className="space-y-1">
           <Scoreboard detail={detail} myId={match.myParticipantId} dd={dd} team={tid} maxDmg={maxDmg} />
@@ -89,21 +103,64 @@ function SummaryTab({ match, detail, analysis, dd }: { match: PostGameMatchInput
   );
 }
 
-function SkillGrid({ order }: { order: number[] }) {
+function Tip({ children, tip, title }: { key?: Key; children: ReactNode; tip: string; title: string }) {
+  return (
+    <span className="relative group inline-block">
+      {children}
+      <span className="pointer-events-none hidden group-hover:block absolute z-30 left-1/2 -translate-x-1/2 bottom-full mb-1 w-56 rounded-lg border border-lo-gold/40 bg-[#10141b] p-2 text-left shadow-xl">
+        <span className="block text-[11px] font-bold text-lo-gold">{title}</span>
+        {tip && <span className="block text-[10px] text-lo-beige/90 mt-0.5 leading-snug">{tip}</span>}
+      </span>
+    </span>
+  );
+}
+
+function SkillGrid({ order, championName, dd }: { order: number[]; championName: string; dd: Ddragon }) {
   const { t } = useTranslation();
+  const skills = useChampionSkills(championName, dd.version);
   if (order.length === 0) return <div className="text-[11px] text-lo-silver/70">{t('md.noSkills')}</div>;
   const letters = ['Q', 'W', 'E', 'R'];
+  const cols = Math.max(18, order.length);
+  // Prioridad de maxeo: orden en que cada habilidad (Q/W/E) llega a 5 puntos.
+  const count = (slot: number, upTo: number) => order.slice(0, upTo).filter((x) => x === slot).length;
+  const prio = [1, 2, 3].map((slot) => ({ slot, at: Array.from({ length: order.length }, (_, i) => i + 1).find((lv) => count(slot, lv) >= 5) ?? 99, pts: count(slot, order.length) })).sort((a, b) => a.at - b.at || b.pts - a.pts);
   return (
-    <div className="overflow-x-auto" data-testid="md-skills">
-      <table className="text-[10px]"><tbody>
-        {letters.map((l, row) => (
-          <tr key={l}><td className="pr-2 font-bold text-lo-gold">{l}</td>{Array.from({ length: Math.max(18, order.length) }, (_, i) => (
-            <td key={i} className={`w-5 h-5 text-center border border-white/10 ${order[i] === row + 1 ? (row === 3 ? 'bg-lo-gold/70 text-black font-bold' : 'bg-sky-400/50 text-white font-bold') : ''}`}>{order[i] === row + 1 ? i + 1 : ''}</td>
-          ))}</tr>
-        ))}
-        <tr><td />{Array.from({ length: Math.max(18, order.length) }, (_, i) => <td key={i} className="text-center text-lo-silver/50">{order[i] ? letters[order[i] - 1] : ''}</td>)}</tr>
-      </tbody></table>
-      <div className="text-[11px] text-lo-beige mt-1 tracking-widest">{order.map((s) => letters[s - 1] ?? '?').join('')}</div>
+    <div className="space-y-2" data-testid="md-skills">
+      <div className="flex items-center gap-1.5 text-[11px] text-lo-silver">{t('md.skills.priority')}:
+        {prio.map((p, i) => <span key={p.slot} className="flex items-center gap-1">{i > 0 && <span>›</span>}<span className="px-1.5 py-0.5 rounded bg-white/10 text-lo-gold font-bold">{letters[p.slot - 1]}</span></span>)}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="text-[10px]"><tbody>
+          {letters.map((l, row) => {
+            const sk = skills.find((x) => x.slot === l);
+            return (
+              <tr key={l}>
+                <td className="pr-2 py-0.5"><Tip title={sk ? `${l} · ${sk.name}` : l} tip={sk?.desc ?? ''}><span className="flex items-center gap-1">{sk ? <Img src={sk.icon} alt={sk.name} size={26} /> : <span className="w-[26px] h-[26px] rounded bg-white/10 inline-block" />}<span className="font-bold text-lo-gold w-3">{l}</span></span></Tip></td>
+                {Array.from({ length: cols }, (_, i) => (
+                  <td key={i} className={`w-5 h-6 text-center border border-white/10 ${order[i] === row + 1 ? (row === 3 ? 'bg-lo-gold/70 text-black font-bold' : 'bg-sky-400/50 text-white font-bold') : ''}`}>{order[i] === row + 1 ? i + 1 : ''}</td>
+                ))}
+              </tr>
+            );
+          })}
+          <tr><td /> {Array.from({ length: cols }, (_, i) => <td key={i} className="text-center text-lo-silver/50">{i + 1}</td>)}</tr>
+        </tbody></table>
+      </div>
+    </div>
+  );
+}
+
+function RuneIcon({ dd, id, size, on }: { key?: Key; dd: Ddragon; id: number; size: number; on: boolean }) {
+  return <Tip title={dd.runeName(id)} tip={dd.runeDesc(id)}><Img round src={dd.runeUrl(id)} alt={dd.runeName(id)} size={size} className={on ? 'border-lo-gold ring-2 ring-lo-gold/60' : 'opacity-30 grayscale'} /></Tip>;
+}
+
+function TreeColumn({ dd, tree, selected, rows }: { dd: Ddragon; tree: number; selected: number[]; rows: number[] }) {
+  const all = dd.treeRows(tree);
+  return (
+    <div className="rounded-lg border border-white/10 bg-black/30 p-2 min-w-[150px]">
+      <div className="flex items-center gap-1.5 mb-2"><Img round src={dd.treeUrl(tree)} alt={dd.treeName(tree)} size={20} /><span className="text-[11px] font-bold text-lo-gold uppercase">{dd.treeName(tree)}</span></div>
+      <div className="space-y-2">{rows.map((r) => (
+        <div key={r} className="flex justify-center gap-2">{all[r].map((o) => <RuneIcon key={o.id} dd={dd} id={o.id} size={r === 0 ? 38 : 30} on={selected.includes(o.id)} />)}</div>
+      ))}</div>
     </div>
   );
 }
@@ -113,10 +170,17 @@ function RunesBlock({ p, dd }: { p: MatchDetailPlayer; dd: Ddragon }) {
   if (!p.perks) return <div className="text-[11px] text-lo-silver/70">{t('md.noRunes')}</div>;
   const sel = p.perks.selections;
   return (
-    <div className="flex flex-wrap gap-4" data-testid="md-runes">
-      <div><div className="text-[10px] uppercase text-lo-silver/70 mb-1">{dd.treeName(p.perks.primaryStyle)}</div><div className="flex gap-1">{sel.slice(0, 4).map((id, i) => <Img key={i} round src={dd.runeUrl(id)} alt={dd.runeName(id)} size={i === 0 ? 34 : 26} />)}</div></div>
-      <div><div className="text-[10px] uppercase text-lo-silver/70 mb-1">{dd.treeName(p.perks.subStyle)}</div><div className="flex gap-1">{sel.slice(4, 6).map((id, i) => <Img key={i} round src={dd.runeUrl(id)} alt={dd.runeName(id)} size={26} />)}</div></div>
-      <div><div className="text-[10px] uppercase text-lo-silver/70 mb-1">{t('md.shards')}</div><div className="flex gap-1">{p.perks.shards.map((id, i) => <span key={i} className="px-1.5 py-0.5 rounded bg-white/10 text-[10px]" title={String(id)}>{id}</span>)}</div></div>
+    <div className="flex flex-wrap gap-3" data-testid="md-runes">
+      <TreeColumn dd={dd} tree={p.perks.primaryStyle} selected={sel.slice(0, 4)} rows={[0, 1, 2, 3]} />
+      <TreeColumn dd={dd} tree={p.perks.subStyle} selected={sel.slice(4, 6)} rows={[1, 2, 3]} />
+      <div className="rounded-lg border border-white/10 bg-black/30 p-2 min-w-[120px]" data-testid="md-shards">
+        <div className="text-[11px] font-bold text-lo-gold uppercase mb-2">{t('md.shards')}</div>
+        <div className="space-y-2">{SHARD_ROWS.map((opts, ri) => (
+          <div key={ri} className="flex justify-center gap-2">{opts.map((id) => (
+            <Tip key={id} title={SHARDS[id].name} tip={SHARDS[id].desc}><Img round src={shardUrl(id)} alt={SHARDS[id].name} size={24} className={p.perks!.shards[ri] === id ? 'ring-2 ring-lo-gold/60 border-lo-gold' : 'opacity-30 grayscale'} /></Tip>
+          ))}</div>
+        ))}</div>
+      </div>
     </div>
   );
 }
@@ -141,51 +205,88 @@ function BuildTab({ match, detail, dd }: { match: PostGameMatchInput; detail: Ma
         )}
       </div>
       <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.final')}</div><div className="flex gap-1">{p.items.map((id, i) => <ItemImg key={i} dd={dd} id={id} size={30} />)}</div></div>
-      <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.skills')}</div><SkillGrid order={p.skillOrder} /></div>
+      <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.skills')}</div><SkillGrid order={p.skillOrder} championName={p.championName} dd={dd} /></div>
       <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.runes')}</div><RunesBlock p={p} dd={dd} /></div>
     </div>
   );
 }
 
-function HBars({ detail, dd, metric, label, myId }: { detail: MatchDetail; dd: Ddragon; metric: (p: MatchDetailPlayer) => number; label: string; myId: number }) {
-  const max = Math.max(1, ...detail.players.map(metric));
-  return (
-    <div className="space-y-0.5" data-testid="md-hbars"><div className="text-[10px] uppercase text-lo-silver/80">{label}</div>
-      {[...detail.players].sort((a, b) => metric(b) - metric(a)).map((p) => (
-        <div key={p.participantId} className="flex items-center gap-1.5"><Champ dd={dd} p={p} size={16} /><div className="flex-1 h-2 bg-white/8 rounded overflow-hidden"><div style={{ width: `${(metric(p) / max) * 100}%`, background: p.teamId === 100 ? BLUE : RED, outline: p.participantId === myId ? '1px solid #fbbf24' : undefined }} className="h-full" /></div><span className="w-12 text-right text-[10px]">{k(metric(p))}</span></div>
-      ))}
-    </div>
-  );
-}
+type Metric = 'gold' | 'xp' | 'cs' | 'level' | 'wards' | 'teamLead' | 'laneGold' | 'laneXp' | 'laneCs';
+type Preset = 'LANE' | 'ALLY' | 'ENEMY' | 'ALL' | 'CUSTOM';
+const METRICS: Metric[] = ['gold', 'xp', 'cs', 'level', 'wards', 'teamLead', 'laneGold', 'laneXp', 'laneCs'];
+const ALLY_COLORS = ['#38bdf8', '#22d3ee', '#818cf8', '#34d399', '#a78bfa'];
+const ENEMY_COLORS = ['#f87171', '#fb923c', '#fbbf24', '#f472b6', '#e879f9'];
 
 function ChartsTab({ match, detail, dd }: { match: PostGameMatchInput; detail: MatchDetail; dd: Ddragon }) {
   const { t } = useTranslation();
   const myId = match.myParticipantId;
   const me = detail.players.find((p) => p.participantId === myId)!;
   const opp = laneOpponent(detail, myId);
-  const mySeries = detail.series.find((s) => s.participantId === myId);
-  const opSeries = opp ? detail.series.find((s) => s.participantId === opp.participantId) : undefined;
-  const hasSeries = (mySeries?.gold.length ?? 0) > 1;
-  const wardMin = useMemo(() => { const a = new Array(Math.ceil(match.durationSec / 60) + 1).fill(0); for (const w of detail.wards) if (w.participantId === myId && w.kind === 'PLACED') a[Math.min(a.length - 1, Math.floor(w.timestampMs / 60000))]++; return a; }, [detail, myId, match.durationSec]);
+  const [metric, setMetric] = useState<Metric>('gold');
+  const [preset, setPreset] = useState<Preset>('LANE');
+  const [custom, setCustom] = useState<number[]>([myId]);
+  const [showDeaths, setShowDeaths] = useState(true);
+  const [showKills, setShowKills] = useState(true);
+  const [showObjs, setShowObjs] = useState(false);
+  const relative = metric === 'teamLead' || metric.startsWith('lane');
+  const ids = useMemo(() => {
+    const ally = detail.players.filter((p) => p.teamId === me.teamId).map((p) => p.participantId);
+    const enemy = detail.players.filter((p) => p.teamId !== me.teamId).map((p) => p.participantId);
+    switch (preset) { case 'LANE': return opp ? [myId, opp.participantId] : [myId]; case 'ALLY': return ally; case 'ENEMY': return enemy; case 'ALL': return [...ally, ...enemy]; default: return custom; }
+  }, [preset, custom, detail, me.teamId, myId, opp]);
+  const colorOf = (id: number) => { const p = detail.players.find((x) => x.participantId === id)!; const arr = p.teamId === me.teamId ? ALLY_COLORS : ENEMY_COLORS; const idx = detail.players.filter((x) => x.teamId === p.teamId).findIndex((x) => x.participantId === id); return id === myId ? '#fbbf24' : arr[idx % 5]; };
+  const wardsOf = (id: number) => { const n = Math.ceil(match.durationSec / 60) + 1; const a = new Array(n).fill(0); for (const w of detail.wards) if (w.participantId === id && w.kind === 'PLACED') a[Math.min(n - 1, Math.floor(w.timestampMs / 60000))]++; let acc = 0; return a.map((v: number) => (acc += v)); };
+  const lineFor = (id: number): number[] => {
+    const sr = detail.series.find((s) => s.participantId === id);
+    if (metric === 'wards') return wardsOf(id);
+    return (metric === 'gold' ? sr?.gold : metric === 'xp' ? sr?.xp : metric === 'cs' ? sr?.cs : sr?.level) ?? [];
+  };
+  const series: LineSeries[] = useMemo(() => {
+    if (metric === 'teamLead') return [{ id: 'tl', label: t('md.chart.teamGoldLbl'), color: GREEN, values: teamGoldDiff(detail, me.teamId) }];
+    if (relative) { if (!opp) return []; const key = metric === 'laneGold' ? 'gold' : metric === 'laneXp' ? 'xp' : 'cs'; return [{ id: 'ld', label: `${me.championName} − ${opp.championName}`, color: GOLD, values: seriesDiff(detail, myId, opp.participantId, key) }]; }
+    return ids.map((id) => ({ id: String(id), label: detail.players.find((p) => p.participantId === id)?.championName ?? '?', color: colorOf(id), values: lineFor(id), dashed: id !== myId && detail.players.find((p) => p.participantId === id)?.teamId === me.teamId }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [metric, ids, detail, opp, me, myId, relative, t]);
+  const markers: ChartMarker[] = useMemo(() => {
+    const out: ChartMarker[] = [];
+    for (const kl of detail.kills) {
+      if (showDeaths && kl.victimId === myId) out.push({ minute: kl.timestampMs / 60000, color: '#f87171', label: `${fmtClock(kl.timestampMs / 1000)} ${t('md.feed.death')}` });
+      if (showKills && kl.killerId === myId) out.push({ minute: kl.timestampMs / 60000, color: '#34d399', label: `${fmtClock(kl.timestampMs / 1000)} ${t('md.feed.kill')}` });
+    }
+    if (showObjs) for (const e of match.timeline?.events ?? []) if (e.type === 'ELITE_MONSTER_KILL') out.push({ minute: e.timestampMs / 60000, color: '#fbbf24', label: `${fmtClock(e.timestampMs / 1000)} ${e.monsterType}` });
+    return out;
+  }, [detail, showDeaths, showKills, showObjs, myId, match.timeline, t]);
+  const fmt = metric === 'gold' || metric === 'xp' || metric === 'teamLead' || metric === 'laneGold' || metric === 'laneXp' ? (relative ? sign : k) : undefined;
+  const hasSeries = detail.series.length > 0 && (detail.series[0].gold.length ?? 0) > 1;
+  if (!hasSeries) return <div className="text-xs text-lo-silver" data-testid="md-charts">{t('md.noSeries')}</div>;
+  const chip = (on: boolean) => `px-2 py-0.5 rounded border text-[10px] uppercase ${on ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver'}`;
   return (
-    <div className="space-y-4" data-testid="md-charts">
-      {hasSeries ? (
-        <>
-          <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.chart.teamGold')}</div><LineChart testId="md-chart-team" zeroLine fmt={sign} series={[{ id: 'tg', label: t('md.chart.teamGoldLbl'), color: GREEN, values: teamGoldDiff(detail, me.teamId) }]} /></div>
-          <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.chart.gold')}</div><LineChart testId="md-chart-gold" fmt={k} series={[{ id: 'me', label: me.championName, color: BLUE, values: mySeries?.gold ?? [] }, ...(opSeries && opp ? [{ id: 'op', label: opp.championName, color: RED, values: opSeries.gold }] : [])]} /></div>
-          {opp && <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.chart.laneDiff')}</div><LineChart zeroLine fmt={sign} series={[{ id: 'gd', label: t('md.chart.goldDiff'), color: GOLD, values: seriesDiff(detail, myId, opp.participantId, 'gold') }, { id: 'xd', label: t('md.chart.xpDiff'), color: '#a78bfa', values: seriesDiff(detail, myId, opp.participantId, 'xp'), dashed: true }]} /></div>}
-          <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.chart.cs')}</div><LineChart testId="md-chart-cs" series={[{ id: 'me', label: me.championName, color: BLUE, values: mySeries?.cs ?? [] }, ...(opSeries && opp ? [{ id: 'op', label: opp.championName, color: RED, values: opSeries.cs }] : [])]} /></div>
-          <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.chart.xp')}</div><LineChart fmt={k} series={[{ id: 'me', label: me.championName, color: BLUE, values: mySeries?.xp ?? [] }, ...(opSeries && opp ? [{ id: 'op', label: opp.championName, color: RED, values: opSeries.xp }] : [])]} /></div>
-          <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.chart.wards')}</div><LineChart series={[{ id: 'w', label: t('md.chart.wardsLbl'), color: GREEN, values: wardMin }]} height={90} /></div>
-        </>
-      ) : <div className="text-xs text-lo-silver">{t('md.noSeries')}</div>}
-      <div className="grid md:grid-cols-2 gap-3">
-        <HBars detail={detail} dd={dd} myId={myId} label={t('md.col.damage')} metric={(p) => p.damageToChampions} />
-        <HBars detail={detail} dd={dd} myId={myId} label={t('md.gold')} metric={(p) => p.goldEarned} />
-        <HBars detail={detail} dd={dd} myId={myId} label="CS" metric={(p) => p.cs} />
-        <HBars detail={detail} dd={dd} myId={myId} label={t('md.col.vision')} metric={(p) => p.visionScore} />
-        <HBars detail={detail} dd={dd} myId={myId} label={t('md.dmgTaken')} metric={(p) => p.damageTaken} />
-        <HBars detail={detail} dd={dd} myId={myId} label="KP %" metric={(p) => Math.round(p.killParticipation * 100)} />
+    <div className="space-y-3" data-testid="md-charts">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-white/10 bg-black/30 p-2">
+        <label className="flex items-center gap-1.5 text-[11px] text-lo-silver">{t('md.chart.metric')}
+          <select data-testid="md-chart-metric" value={metric} onChange={(e) => setMetric(e.target.value as Metric)} className="bg-black/60 border border-white/20 rounded px-1 py-0.5 text-[11px] text-lo-beige">
+            {METRICS.map((m) => <option key={m} value={m}>{t(`md.chart.m.${m}` as TranslationKey)}</option>)}
+          </select>
+        </label>
+        {!relative && (
+          <div className="flex flex-wrap items-center gap-1" data-testid="md-chart-presets">
+            {(['LANE', 'ALLY', 'ENEMY', 'ALL', 'CUSTOM'] as Preset[]).map((pr) => <button key={pr} type="button" data-testid={`md-chart-preset-${pr}`} onClick={() => { if (pr === 'CUSTOM') setCustom(ids); setPreset(pr); }} className={chip(preset === pr)}>{t(`md.chart.p.${pr}` as TranslationKey)}</button>)}
+          </div>
+        )}
+        <div className="flex gap-1">
+          <button type="button" data-testid="md-chart-deaths" onClick={() => setShowDeaths((v) => !v)} className={chip(showDeaths)}>{t('md.chart.mk.deaths')}</button>
+          <button type="button" onClick={() => setShowKills((v) => !v)} className={chip(showKills)}>{t('md.chart.mk.kills')}</button>
+          <button type="button" onClick={() => setShowObjs((v) => !v)} className={chip(showObjs)}>{t('md.chart.mk.objs')}</button>
+        </div>
+      </div>
+      {!relative && preset === 'CUSTOM' && (
+        <div className="flex flex-wrap gap-1" data-testid="md-chart-players">{detail.players.map((p) => { const on = custom.includes(p.participantId); return (
+          <button key={p.participantId} type="button" onClick={() => setCustom(on ? custom.filter((x) => x !== p.participantId) : [...custom, p.participantId])} className={`p-0.5 rounded border ${on ? 'border-lo-gold' : 'border-white/10 opacity-50'}`}><Champ dd={dd} p={p} size={26} /></button>
+        ); })}</div>
+      )}
+      <div className="rounded-lg border border-white/10 bg-black/30 p-2">
+        <div className="text-xs font-bold text-lo-gold uppercase mb-1">{t(`md.chart.m.${metric}` as TranslationKey)}</div>
+        {series.length ? <LineChart testId="md-chart-main" height={260} zeroLine={relative} fmt={fmt} series={series} markers={markers} /> : <div className="text-xs text-lo-silver">{t('md.noOpponent')}</div>}
       </div>
     </div>
   );
@@ -231,23 +332,25 @@ function LaneTab({ match, detail, dd, analysis }: { match: PostGameMatchInput; d
 }
 
 type FeedFilter = 'ALL' | 'MINE' | 'KILLS' | 'OBJ';
-function TimelineTab({ match, detail, analysis, dd }: { match: PostGameMatchInput; detail: MatchDetail; analysis: PostGameAnalysis | null; dd: Ddragon }) {
+function TimelineTab({ match, detail, analysis, dd, focusSec }: { match: PostGameMatchInput; detail: MatchDetail; analysis: PostGameAnalysis | null; dd: Ddragon; focusSec: number | null }) {
   const { t } = useTranslation();
-  const [filter, setFilter] = useState<FeedFilter>('ALL');
+  const [filter, setFilter] = useState<FeedFilter>(focusSec !== null ? 'MINE' : 'ALL');
   const feed = useMemo(() => buildFeed(match, analysis, match.myParticipantId), [match, analysis]);
   const shown = feed.filter((f) => filter === 'ALL' || (filter === 'MINE' && f.mine) || (filter === 'KILLS' && (f.kind === 'KILL' || f.kind === 'DEATH' || f.kind === 'ASSIST' || f.kind === 'OTHER_KILL')) || (filter === 'OBJ' && (f.kind === 'TOWER' || f.kind === 'ELITE')));
   const pl = (id?: number) => detail.players.find((p) => p.participantId === id);
   const Row = ({ f }: { key?: Key; f: FeedItem }) => {
     const killer = pl(f.killerId); const victim = pl(f.victimId);
-    const color = f.kind === 'DEATH' ? 'border-red-400/50' : f.kind === 'KILL' || f.kind === 'ASSIST' ? 'border-emerald-400/50' : f.kind === 'TOWER' || f.kind === 'ELITE' ? 'border-lo-gold/40' : 'border-white/10';
+    const hot = focusSec !== null && Math.abs(f.sec - focusSec) <= 8;
+    const color = hot ? 'border-lo-gold bg-lo-gold/10' : f.kind === 'DEATH' ? 'border-red-400/50' : f.kind === 'KILL' || f.kind === 'ASSIST' ? 'border-emerald-400/50' : f.kind === 'TOWER' || f.kind === 'ELITE' ? 'border-lo-gold/40' : 'border-white/10';
+    const deathNote = f.death ? [t('md.feed.attackers', { n: f.death.attackers }), t(f.death.traded ? 'md.feed.traded' : 'md.feed.notTraded'), ...f.death.consequences].join(' · ') : '';
     return (
       <div data-testid="md-feed-row" className={`flex items-center gap-2 rounded border ${color} bg-black/25 px-2 py-1 text-[11px]`}>
         <span className="w-10 text-lo-silver tabular-nums">{fmtClock(f.sec)}</span>
         {killer && victim ? <>
           <Champ dd={dd} p={killer} size={22} /><span className="text-lo-silver">→</span><Champ dd={dd} p={victim} size={22} />
           {f.assistingIds && f.assistingIds.length > 0 && <span className="flex gap-0.5">{f.assistingIds.map((id) => { const a = pl(id); return a ? <Champ key={id} dd={dd} p={a} size={14} /> : null; })}</span>}
-          {f.tag && <span className="px-1 rounded bg-white/10 text-[9px] uppercase">{t(`md.tag.${f.tag}` as TranslationKey)}</span>}
-          <span className="text-lo-beige/80 flex-1">{f.kind === 'DEATH' ? t('md.feed.death') : f.kind === 'KILL' ? t('md.feed.kill') : f.kind === 'ASSIST' ? t('md.feed.assist') : ''}{f.analysis ? ` — ${f.analysis}` : ''}</span>
+          {f.tag && <span className="px-1 rounded bg-white/10 text-[9px] uppercase whitespace-nowrap">{t(`md.tag.${f.tag}` as TranslationKey)}</span>}
+          <span className="text-lo-beige/80 flex-1">{f.kind === 'DEATH' ? <b className="text-red-300">{t('md.feed.death')}</b> : f.kind === 'KILL' ? <b className="text-emerald-300">{t('md.feed.kill')}</b> : f.kind === 'ASSIST' ? <b className="text-emerald-300">{t('md.feed.assist')}</b> : ''}{deathNote ? <span className="text-lo-silver"> · {deathNote}</span> : null}</span>
         </> : <span className="flex-1 text-lo-beige">{f.kind === 'TOWER' ? `${t(f.towerLost ? 'md.feed.towerLost' : 'md.feed.towerTaken')} ${f.text}` : `${t(f.mine ? 'md.feed.eliteTaken' : 'md.feed.eliteLost')} ${f.elite ?? ''}`}</span>}
       </div>
     );
@@ -255,6 +358,9 @@ function TimelineTab({ match, detail, analysis, dd }: { match: PostGameMatchInpu
   return (
     <div className="space-y-2" data-testid="md-timeline">
       <div className="flex gap-1">{(['ALL', 'MINE', 'KILLS', 'OBJ'] as FeedFilter[]).map((fl) => <button key={fl} type="button" data-testid={`md-feed-${fl}`} onClick={() => setFilter(fl)} className={`px-2 py-0.5 rounded border text-[10px] uppercase ${filter === fl ? 'border-lo-gold text-lo-gold' : 'border-white/15 text-lo-silver'}`}>{t(`md.filter.${fl}` as TranslationKey)}</button>)}</div>
+      <div className="rounded-lg border border-white/10 bg-black/20 p-2 text-[10px] text-lo-silver space-y-0.5" data-testid="md-legend">
+        {(['DUEL', 'GANK', 'NUMBERS', 'TEAMFIGHT'] as const).map((tg) => <div key={tg}><b className="text-lo-beige uppercase">{t(`md.tag.${tg}` as TranslationKey)}</b> — {t(`md.legend.${tg}` as TranslationKey)}</div>)}
+      </div>
       <div className="space-y-1">{shown.map((f, i) => <Row key={i} f={f} />)}{shown.length === 0 && <div className="text-xs text-lo-silver">—</div>}</div>
     </div>
   );
@@ -264,16 +370,17 @@ export function MatchDetailView({ match, analysis }: { match: PostGameMatchInput
   const { t } = useTranslation();
   const dd = useDdragon();
   const [tab, setTab] = useState<SubTab>('summary');
+  const [focusSec, setFocusSec] = useState<number | null>(null);
   const detail = match.detail;
   if (!detail) return <div className="text-xs text-lo-silver" data-testid="md-nodetail">{t('md.noDetail')}</div>;
   return (
     <div className="space-y-3" data-testid="match-detail">
-      <div className="flex gap-1 border-b border-white/10 overflow-x-auto">{SUBTABS.map((s) => <button key={s} type="button" data-testid={`md-tab-${s}`} onClick={() => setTab(s)} className={`px-3 py-1.5 text-xs font-bold uppercase whitespace-nowrap ${tab === s ? 'text-lo-gold border-b-2 border-lo-gold' : 'text-lo-silver'}`}>{t(`md.tab.${s}` as TranslationKey)}</button>)}</div>
-      {tab === 'summary' && <SummaryTab match={match} detail={detail} analysis={analysis} dd={dd} />}
+      <div className="flex gap-1 border-b border-white/10 overflow-x-auto">{SUBTABS.map((s) => <button key={s} type="button" data-testid={`md-tab-${s}`} onClick={() => { if (s !== 'timeline') setFocusSec(null); setTab(s); }} className={`px-3 py-1.5 text-xs font-bold uppercase whitespace-nowrap ${tab === s ? 'text-lo-gold border-b-2 border-lo-gold' : 'text-lo-silver'}`}>{t(`md.tab.${s}` as TranslationKey)}</button>)}</div>
+      {tab === 'summary' && <SummaryTab match={match} detail={detail} analysis={analysis} dd={dd} onJump={(sec) => { setFocusSec(sec); setTab('timeline'); }} />}
       {tab === 'build' && <BuildTab match={match} detail={detail} dd={dd} />}
       {tab === 'charts' && <ChartsTab match={match} detail={detail} dd={dd} />}
       {tab === 'lane' && <LaneTab match={match} detail={detail} dd={dd} analysis={analysis} />}
-      {tab === 'timeline' && <TimelineTab match={match} detail={detail} analysis={analysis} dd={dd} />}
+      {tab === 'timeline' && <TimelineTab match={match} detail={detail} analysis={analysis} dd={dd} focusSec={focusSec} />}
     </div>
   );
 }

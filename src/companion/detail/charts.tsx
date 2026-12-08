@@ -3,7 +3,8 @@ import { useState } from 'react';
 export interface LineSeries { id: string; label: string; color: string; values: number[]; dashed?: boolean }
 
 /** Gráfico de líneas por minuto en SVG (sin dependencias). Con `zeroLine` marca el 0 (para diferencias). */
-export function LineChart({ series, height = 150, zeroLine = false, fmt = (n: number) => String(Math.round(n)), testId }: { series: LineSeries[]; height?: number; zeroLine?: boolean; fmt?: (n: number) => string; testId?: string }) {
+export interface ChartMarker { minute: number; color: string; label: string }
+export function LineChart({ series, height = 150, zeroLine = false, fmt = (n: number) => String(Math.round(n)), testId, markers = [] }: { series: LineSeries[]; height?: number; zeroLine?: boolean; fmt?: (n: number) => string; testId?: string; markers?: ChartMarker[] }) {
   const [hover, setHover] = useState<number | null>(null);
   const n = Math.max(0, ...series.map((s) => s.values.length));
   if (n < 2) return <div className="text-[11px] text-lo-silver/70">—</div>;
@@ -22,6 +23,7 @@ export function LineChart({ series, height = 150, zeroLine = false, fmt = (n: nu
         {ticks.map((tv, i) => <g key={i}><line x1={pad.l} x2={W - pad.r} y1={y(tv)} y2={y(tv)} stroke="rgba(255,255,255,0.08)" /><text x={pad.l - 4} y={y(tv) + 3} textAnchor="end" fontSize="9" fill="rgba(255,255,255,0.5)">{fmt(tv)}</text></g>)}
         {zeroLine && <line x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} stroke="rgba(255,255,255,0.35)" strokeDasharray="3 3" />}
         {Array.from({ length: n }, (_, i) => i).filter((i) => i % step === 0).map((i) => <text key={i} x={x(i)} y={H - 4} textAnchor="middle" fontSize="9" fill="rgba(255,255,255,0.5)">{i}'</text>)}
+        {markers.filter((m) => m.minute >= 0 && m.minute <= n - 1).map((m, i) => <g key={i}><line x1={x(m.minute)} x2={x(m.minute)} y1={pad.t} y2={H - pad.b} stroke={m.color} strokeOpacity="0.55" strokeDasharray="2 3" /><circle cx={x(m.minute)} cy={H - pad.b} r="3" fill={m.color}><title>{m.label}</title></circle></g>)}
         {series.map((s) => <polyline key={s.id} fill="none" stroke={s.color} strokeWidth="2" strokeDasharray={s.dashed ? '4 3' : undefined} points={s.values.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />)}
         {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} stroke="rgba(255,255,255,0.3)" />}
       </svg>

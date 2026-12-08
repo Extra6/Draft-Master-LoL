@@ -41,18 +41,33 @@ export function groupPurchases(purchases: MatchDetailPurchase[], pid: number): P
 
 /** Oro gastado en ítems visibles al final (para ranking de "valor de build"): no hay precios aquí, así que se usa el oro ganado. */
 export type FeedKind = 'KILL' | 'DEATH' | 'ASSIST' | 'OTHER_KILL' | 'TOWER' | 'ELITE';
-export type FeedTag = 'DUEL' | 'GANK' | 'TEAMFIGHT' | 'PICK';
+export type FeedTag = 'DUEL' | 'GANK' | 'TEAMFIGHT' | 'NUMBERS';
 export interface FeedItem {
   sec: number; kind: FeedKind; tag?: FeedTag; killerId?: number; victimId?: number; assistingIds?: number[];
-  mine: boolean; text: string; /** Resumen del análisis de muerte, si existe. */ analysis?: string; towerLost?: boolean; elite?: string; team?: 100 | 200;
+  mine: boolean; text: string; towerLost?: boolean; elite?: string; team?: 100 | 200;
+  /** Solo en mis muertes: datos del análisis (sin texto libre contradictorio con la etiqueta). */
+  death?: { attackers: number; traded: boolean; consequences: string[] };
 }
 
-/** Clasifica una kill: duelo (sin asistencias), pelea de equipos (≥3 kills en 20 s) o gank/pick (resto). */
-export function classifyKill(ev: { timestampMs: number; assistingIds: number[] }, all: Array<{ timestampMs: number }>): FeedTag {
-  if (ev.assistingIds.length === 0) return 'DUEL';
+/**
+ * Clasifica una kill con reglas explícitas (se muestran en la leyenda de la UI):
+ * - TEAMFIGHT: 3+ kills dentro de 20 s.
+ * - DUEL: nadie más participó en la kill (sin asistencias) y no hubo otras kills cerca.
+ * - GANK: el lado que mata incluye a su jungla y la víctima no es jungla (emboscada de jungla).
+ * - NUMBERS: 2+ participantes del lado que mata sin ser pelea ni gank (superioridad numérica).
+ * No se infiere "pick" ni aislamiento porque la API no da la posición de los aliados.
+ */
+export function classifyKill(
+  ev: { timestampMs: number; killerId?: number; victimId?: number; assistingIds: number[] },
+  all: Array<{ timestampMs: number }>,
+  roleOf: (id?: number) => string | null | undefined = () => null,
+): FeedTag {
   const near = all.filter((k) => Math.abs(k.timestampMs - ev.timestampMs) <= 20_000).length;
   if (near >= 3) return 'TEAMFIGHT';
-  return ev.assistingIds.length >= 2 ? 'GANK' : 'PICK';
+  if (ev.assistingIds.length === 0) return 'DUEL';
+  const side = [ev.killerId, ...ev.assistingIds];
+  if (side.some((id) => roleOf(id) === 'JUNGLE') && roleOf(ev.victimId) !== 'JUNGLE') return 'GANK';
+  return 'NUMBERS';
 }
 
 export function buildFeed(match: PostGameMatchInput, analysis: PostGameAnalysis | null, myId: number): FeedItem[] {
@@ -62,12 +77,13 @@ export function buildFeed(match: PostGameMatchInput, analysis: PostGameAnalysis 
   const teamOf = (id: number) => match.participants.find((p) => p.participantId === id)?.teamId;
   for (const k of kills) {
     const mineKill = k.killerId === myId; const mineDeath = k.victimId === myId; const mineAssist = k.assistingIds.includes(myId);
-    const tag = classifyKill(k, kills);
+    const tag = classifyKill(k, kills, (id) => match.detail?.players.find((p) => p.participantId === id)?.role);
     const sec = Math.round(k.timestampMs / 1000);
-    const death = mineDeath ? analysis?.deaths.events.find((d) => Math.abs(d.timestampSec - sec) <= 2) : undefined;
+    const d = mineDeath ? analysis?.deaths.events.find((x) => Math.abs(x.timestampSec - sec) <= 2) : undefined;
     out.push({
       sec, kind: mineDeath ? 'DEATH' : mineKill ? 'KILL' : mineAssist ? 'ASSIST' : 'OTHER_KILL', tag, killerId: k.killerId, victimId: k.victimId, assistingIds: k.assistingIds,
-      mine: mineKill || mineDeath || mineAssist, text: '', analysis: death?.summary, team: teamOf(k.killerId),
+      mine: mineKill || mineDeath || mineAssist, text: '', team: teamOf(k.killerId),
+      death: d ? { attackers: d.attackersCount, traded: d.traded, consequences: d.consequences.map((c) => c.label) } : undefined,
     });
   }
   for (const e of match.timeline?.events ?? []) {

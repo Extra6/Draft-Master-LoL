@@ -98,7 +98,7 @@ async function run(): Promise<void> {
     assert.equal(hard, null, `${f}: texto visible sin traducir ${JSON.stringify(hard)}`);
   }
   const allSrc = ['src', 'scripts'].flatMap((d) => (fs.readdirSync(d, { recursive: true }) as string[]).filter((p) => /\.(tsx?|mjs)$/.test(p) && !/^i18n[\\/]/.test(p) && !/test_i18n/.test(p)).map((p) => fs.readFileSync(`${d}/${p}`, 'utf8'))).join('\n');
-  const dynamicPrefixes = ['edge.', 'backtest.verdict.', 'labs.mech.type.', 'labs.cp.sort.', 'teamPrep.pools.sort.', 'board.sort.', 'build.need.', 'hist.tab.', 'hist.queue.', 'hist.result.', 'coachp.area.', 'coachp.trend.', 'vod.tag.', 'vod.kind.', 'vod.filter.', 'vod.elite.', 'mix.class.', 'mix.dmg.', 'mix.range.', 'md.tab.', 'md.tag.', 'md.filter.']; // claves compuestas dinámicamente (edge.${base}${Adv|Dis})
+  const dynamicPrefixes = ['edge.', 'backtest.verdict.', 'labs.mech.type.', 'labs.cp.sort.', 'teamPrep.pools.sort.', 'board.sort.', 'build.need.', 'hist.tab.', 'hist.queue.', 'hist.result.', 'coachp.area.', 'coachp.trend.', 'vod.tag.', 'vod.kind.', 'vod.filter.', 'vod.elite.', 'mix.class.', 'mix.dmg.', 'mix.range.', 'md.tab.', 'md.tag.', 'md.filter.', 'md.legend.', 'md.chart.m.', 'md.chart.p.', 'md.coach.sev.', 'mc.']; // claves compuestas dinámicamente (edge.${base}${Adv|Dis})
   const unused = esKeys.filter((k) => !allSrc.includes(`'${k}'`) && !allSrc.includes(`"${k}"`) && !dynamicPrefixes.some((pr) => k.startsWith(pr)));
   assert.deepEqual(unused, [], `Claves i18n sin usar: ${unused.join(', ')}`);
 

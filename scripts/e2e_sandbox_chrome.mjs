@@ -729,10 +729,14 @@ try {
   await waitFor(`document.querySelectorAll('[data-testid="hist-match"]').length >= 10`, 30000);
   await click(`document.querySelector('[data-testid="hist-match"] button')`);
   const s35a = await waitFor(`document.querySelectorAll('[data-testid="md-row"]').length === 10`, 10000);
+  const s35s = await waitFor(`document.querySelectorAll('[data-testid="md-finding"]').length >= 1 && !!document.querySelector('[data-testid="md-next"]')`, 5000);
   await click(`document.querySelector('[data-testid="md-tab-build"]')`);
-  const s35b = await waitFor(`!!document.querySelector('[data-testid="md-skills"]') && document.querySelectorAll('[data-testid="md-purchases"] > div').length >= 3 && !!document.querySelector('[data-testid="md-runes"]')`, 5000);
+  const s35b = await waitFor(`!!document.querySelector('[data-testid="md-skills"]') && document.querySelectorAll('[data-testid="md-runes"] img, [data-testid="md-runes"] div').length > 5 && !!document.querySelector('[data-testid="md-shards"]') && document.querySelectorAll('[data-testid="md-purchases"] > div').length >= 3 && !!document.querySelector('[data-testid="md-runes"]')`, 5000);
   await click(`document.querySelector('[data-testid="md-tab-charts"]')`);
-  const s35c = await waitFor(`!!document.querySelector('[data-testid="md-chart-gold"] polyline') && !!document.querySelector('[data-testid="md-chart-team"] polyline') && document.querySelectorAll('[data-testid="md-hbars"]').length >= 6`, 5000);
+  const s35c0 = await waitFor(`!!document.querySelector('[data-testid="md-chart-main"] polyline')`, 5000);
+  await ev(`(() => { const s = document.querySelector('[data-testid="md-chart-metric"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, 'teamLead'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  const s35c1 = await waitFor(`document.querySelectorAll('[data-testid="md-chart-main"] polyline').length === 1 && !document.querySelector('[data-testid="md-chart-presets"]')`, 5000);
+  const s35c = s35c0 && s35c1;
   await click(`document.querySelector('[data-testid="md-tab-lane"]')`);
   const s35d = await waitFor(`document.querySelectorAll('[data-testid="md-vsbar"]').length >= 10 && !!document.querySelector('[data-testid="md-checkpoints"] tbody tr')`, 5000);
   const laneTxt = await ev(`document.querySelector('[data-testid="md-lane"]')?.innerText || ''`);
@@ -740,7 +744,7 @@ try {
   const s35e = await waitFor(`document.querySelectorAll('[data-testid="md-feed-row"]').length >= 8`, 5000);
   await click(`document.querySelector('[data-testid="md-feed-MINE"]')`);
   const mineN = await ev(`document.querySelectorAll('[data-testid="md-feed-row"]').length`);
-  step('35. Detalle de partida: scoreboard, build, gráficos, vs rival y timeline', s35a && s35b && s35c && s35d && s35e && /Draven/.test(laneTxt) && mineN > 0, `rival=${/Gwen/.test(laneTxt)} mios=${mineN}`);
+  step('35. Detalle de partida: scoreboard, build, gráficos, vs rival y timeline', s35a && s35s && s35b && s35c && s35d && s35e && /Draven/.test(laneTxt) && mineN > 0, `rival=${/Gwen/.test(laneTxt)} mios=${mineN}`);
 } catch (e) { step('35. Detalle de partida', false, e.message); }
 
 } catch (e) {

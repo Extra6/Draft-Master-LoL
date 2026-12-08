@@ -64,18 +64,18 @@ export function itemIconUrl(version: string, id: string): string {
 }
 
 // ---------- Runas y hechizos (nombres/íconos oficiales; los IDs de Match-V5 son numéricos) ----------
-export interface RuneInfo { id: number; name: string; icon: string; tree: number; slot: number }
-export interface RuneCatalog { version: string; runes: Map<number, RuneInfo>; trees: Map<number, string> }
+export interface RuneInfo { id: number; name: string; icon: string; tree: number; slot: number; /** Descripción corta sin HTML. */ desc: string }
+export interface RuneCatalog { version: string; runes: Map<number, RuneInfo>; trees: Map<number, string>; treeIcons: Map<number, string> }
 export interface SpellCatalog { version: string; spells: Map<number, string>; /** id → archivo de icono (p. ej. SummonerFlash.png). */ images: Map<number, string> }
 
 export function parseRunes(version: string, raw: unknown): RuneCatalog {
-  const runes = new Map<number, RuneInfo>(); const trees = new Map<number, string>();
+  const runes = new Map<number, RuneInfo>(); const trees = new Map<number, string>(); const treeIcons = new Map<number, string>();
   for (const tr of Array.isArray(raw) ? raw : []) {
     if (typeof tr?.id !== 'number') continue;
-    trees.set(tr.id, String(tr.name ?? tr.id));
-    (tr.slots ?? []).forEach((slot: any, si: number) => { for (const r of slot?.runes ?? []) if (typeof r?.id === 'number') runes.set(r.id, { id: r.id, name: String(r.name ?? r.id), icon: String(r.icon ?? ''), tree: tr.id, slot: si }); });
+    trees.set(tr.id, String(tr.name ?? tr.id)); if (tr.icon) treeIcons.set(tr.id, String(tr.icon));
+    (tr.slots ?? []).forEach((slot: any, si: number) => { for (const r of slot?.runes ?? []) if (typeof r?.id === 'number') runes.set(r.id, { id: r.id, name: String(r.name ?? r.id), icon: String(r.icon ?? ''), tree: tr.id, slot: si, desc: String(r.shortDesc ?? r.longDesc ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() }); });
   }
-  return { version, runes, trees };
+  return { version, runes, trees, treeIcons };
 }
 export function parseSpells(version: string, raw: unknown): SpellCatalog {
   const spells = new Map<number, string>(); const images = new Map<number, string>();
