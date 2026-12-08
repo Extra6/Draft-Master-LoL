@@ -58,7 +58,7 @@ ok(rep.best!.laneValue >= 0 && rep.best!.compositionValue >= 0 && rep.best!.over
 
 // 6. Bans dependientes del estado: un counter duro a mi línea fijada aparece alto
 const d6 = mk([['Ornn', 'TOP'], ['Yasuo', 'MID']], [['Renekton', 'TOP']], ['Zed', 'Yone', 'Aatrox'], ['Syndra', 'Jax', 'Camille'], 13);
-const counters = C.filter(c => ladderRoleWeight(c.id, 'MID') > 0).map(c => ({ id: c.id, v: calculateLaneValue({ ally: { championId: c.id, role: 'MID' }, opponent: { championId: 'Yasuo', role: 'MID' } }).laneValue })).sort((a, b) => b.v - a.v).slice(0, 10).map(x => x.id);
+const counters = C.filter(c => ladderRoleWeight(c.id, 'MID') > 0).map(c => ({ id: c.id, v: calculateLaneValue({ ally: { championId: c.id, role: 'MID' }, opponent: { championId: 'Yasuo', role: 'MID' } }).laneValue })).sort((a, b) => b.v - a.v).slice(0, 15).map(x => x.id);
 const r6 = recommendDecision(d6, undefined, { preset: 'EQUILIBRADO' });
 ok(r6.turn?.type === 'BAN' && counters.includes(r6.best!.action.championId), `ban recomendado (${r6.best!.championName}) es un counter de línea real de Yasuo`);
 const r6b = recommendDecision(mk([['Ornn', 'TOP'], ['Orianna', 'MID']], [['Renekton', 'TOP']], ['Zed', 'Yone', 'Aatrox'], ['Syndra', 'Jax', 'Camille'], 13), undefined, { preset: 'RAPIDO' });

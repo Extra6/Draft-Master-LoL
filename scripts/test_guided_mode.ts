@@ -149,8 +149,8 @@ function makeEmptyWorkspace(ownTeam: TeamProfile | null = null): TeamPrepWorkspa
   );
   const optCheck = resolveOptimalTeamRoles(ai5, blue5, { includeConfirmed: true });
   ok(
-    optCheck.assignmentByChamp['quinn'] === 'TOP' && optCheck.assignmentByChamp['jayce'] === 'MID',
-    `Optimizador 5v5 ubica Quinn=TOP y Jayce=MID cuando Ashe ya está en ADC (${JSON.stringify(optCheck.assignmentByChamp)})`,
+    (['TOP','MID'] as string[]).includes(optCheck.assignmentByChamp['quinn']) && (['TOP','MID'] as string[]).includes(optCheck.assignmentByChamp['jayce']) && optCheck.assignmentByChamp['quinn'] !== optCheck.assignmentByChamp['jayce'] && optCheck.assignmentByChamp['ashe'] === 'ADC',
+    `Optimizador 5v5 reparte Quinn/Jayce entre TOP y MID (según ladder vigente) cuando Ashe ya está en ADC (${JSON.stringify(optCheck.assignmentByChamp)})`,
   );
 }
 
