@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation, type TranslationKey } from '../i18n';
 import type { Champion } from '../types';
 import { getAllChampions } from '../services/lolService';
@@ -6,11 +6,16 @@ import { aggregateHistory, entryKey, filterHistory, loadHistory, LOCAL_PLAYER, N
 import { analyzeOne, rosterTargets } from './rosterHistorySync';
 import { fetchMatchAnalysis } from '../services/riotClient';
 import { demoHistory } from './demoHistory';
+import { demoRiotMatch } from './demoRiotMatch';
 import { MatchDetailLoader, canLoadDetail } from './detail/MatchDetailLoader';
+import { cacheMatch, getCachedMatch } from './detail/matchDetailStore';
+import type { PostGameMatchInput } from './postGame';
+import { PlaystyleMixCard } from './PlaystyleMixCard';
 import { useRosterHistorySync } from './useRosterHistorySync';
 import { loadTeamPrepWorkspace } from '../teamPrep/storage';
 import { buildCoachReport, goalProgress, loadGoals, makeGoal, saveGoals, type CoachGoal, type CoachPriority } from '../coach/improvementCoach';
-import { NOTE_TAGS, addNote, formatTimestamp, loadNotes, parseTimestamp, removeNote, reviewPoints, saveNotes, videoTimeFor, type NoteTag, type VodNote } from '../vod/vodReview';
+import { formatTimestamp } from '../vod/vodReview';
+import { VodReviewPanel } from '../vod/VodReviewPanel';
 
 type Tab = 'matches' | 'stats' | 'coach' | 'vod';
 const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -31,7 +36,7 @@ function StatBox({ label, value }: { label: string; value: string | number }) {
   return <div className="rounded-lg border border-white/10 bg-black/30 px-3 py-2"><div className="text-[10px] uppercase text-lo-silver/80">{label}</div><div className="text-lg font-bold text-lo-beige">{value}</div></div>;
 }
 
-function StatsTab({ stats, champs }: { stats: HistoryStats; champs: Map<string, Champion> }) {
+function StatsTab({ stats, entries, champs }: { stats: HistoryStats; entries: HistoryEntry[]; champs: Map<string, Champion> }) {
   const { t } = useTranslation();
   return (
     <div className="space-y-4" data-testid="hist-stats">
@@ -65,6 +70,7 @@ function StatsTab({ stats, champs }: { stats: HistoryStats; champs: Map<string, 
             ))}</tbody></table>
         </div>
       </div>
+      <PlaystyleMixCard entries={entries} champs={champs} />
     </div>
   );
 }
@@ -176,62 +182,72 @@ function CoachTab({ entries }: { entries: HistoryEntry[] }) {
   );
 }
 
-function VodTab({ entries, matchId, setMatchId }: { entries: HistoryEntry[]; matchId: string | null; setMatchId: (id: string) => void }) {
+function VodReviewSection({
+  entries,
+  matchId,
+  setMatchId,
+  demo,
+}: {
+  entries: HistoryEntry[];
+  matchId: string | null;
+  setMatchId: (id: string) => void;
+  demo: boolean;
+}) {
   const { t } = useTranslation();
-  const analyzed = entries.filter((e) => e.analysis);
+  const analyzed = useMemo(() => entries.filter((e) => e.analysis), [entries]);
   const entry = analyzed.find((e) => e.matchId === matchId) ?? analyzed[0] ?? null;
-  const [notes, setNotes] = useState<VodNote[]>([]);
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [offset, setOffset] = useState('0');
-  const [tag, setTag] = useState<NoteTag>('MACRO');
-  const [text, setText] = useState('');
-  const [nowSec, setNowSec] = useState(0);
-  const video = useRef<HTMLVideoElement>(null);
-  useEffect(() => { setNotes(entry ? loadNotes(entry.matchId) : []); }, [entry?.matchId]);
-  useEffect(() => () => { if (videoUrl) URL.revokeObjectURL(videoUrl); }, [videoUrl]);
-  const off = Number(offset) || 0;
-  const points = useMemo(() => reviewPoints(entry, notes), [entry, notes]);
+  const [loaded, setLoaded] = useState<{ key: string; match: PostGameMatchInput | null; error: string | null }>({
+    key: '',
+    match: null,
+    error: null,
+  });
+
+  const cached = useMemo(() => {
+    if (!entry) return null;
+    if (demo) return demoRiotMatch();
+    if (entry.puuid && canLoadDetail(entry, false)) {
+      return getCachedMatch(entry.matchId, entry.puuid);
+    }
+    return null;
+  }, [demo, entry]);
+
+  const entryKeyStr = entry ? entryKey(entry) : '';
+  const needsFetch = Boolean(entry && !demo && !cached && entry.puuid && canLoadDetail(entry, false));
+
+  useEffect(() => {
+    if (!entry || !needsFetch || !entry.puuid) return;
+    let on = true;
+    fetchMatchAnalysis(entry.matchId, entry.puuid)
+      .then((m) => {
+        if (!on) return;
+        cacheMatch(entry.matchId, entry.puuid!, m);
+        setLoaded({ key: entryKeyStr, match: m, error: null });
+      })
+      .catch((err) => {
+        if (on) {
+          setLoaded({ key: entryKeyStr, match: null, error: err instanceof Error ? err.message : 'error' });
+        }
+      });
+    return () => {
+      on = false;
+    };
+  }, [entry, entryKeyStr, needsFetch]);
+
   if (!entry) return <div className="text-xs text-lo-silver" data-testid="hist-vod">{t('vod.noMatches')}</div>;
-  const gameSecNow = () => Math.max(0, Math.round((video.current?.currentTime ?? 0) - off));
-  const persist = (n: VodNote[]) => { setNotes(n); saveNotes(entry.matchId, n); };
+
+  const match = cached ?? (loaded.key === entryKeyStr ? loaded.match : null);
+  const matchError = !cached && loaded.key === entryKeyStr ? loaded.error : null;
+  const loadingMatch = needsFetch && loaded.key !== entryKeyStr && !matchError;
+
   return (
-    <div className="space-y-3" data-testid="hist-vod">
-      <div className="text-xs font-bold text-lo-gold uppercase">{t('vod.title')}</div>
-      <div className="text-xs text-lo-silver">{t('vod.intro')}</div>
-      <div className="flex flex-wrap items-center gap-3 text-xs">
-        <label className="flex items-center gap-1">{t('vod.pickMatch')}
-          <select data-testid="vod-match" className="bg-black/50 border border-white/20 rounded px-1 py-0.5" value={entry.matchId} onChange={(e) => setMatchId(e.target.value)}>
-            {analyzed.map((e) => <option key={e.matchId} value={e.matchId}>{fmtDate(e.ts)} · {e.championId} · {e.win ? 'W' : 'L'}</option>)}
-          </select>
-        </label>
-        <label className="flex items-center gap-1">{t('vod.file')}
-          <input data-testid="vod-file" type="file" accept="video/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) setVideoUrl(URL.createObjectURL(f)); }} />
-        </label>
-        <label className="flex items-center gap-1">{t('vod.offset')}
-          <input data-testid="vod-offset" className="w-16 bg-black/50 border border-white/20 rounded px-1 py-0.5" value={offset} onChange={(e) => setOffset(e.target.value)} inputMode="numeric" />
-        </label>
-      </div>
-      {videoUrl ? <video ref={video} src={videoUrl} controls className="w-full max-h-[360px] rounded bg-black" onTimeUpdate={() => setNowSec(gameSecNow())} /> : <div className="text-xs text-lo-silver/80">{t('vod.noVideo')}</div>}
-      {videoUrl && <div className="text-[11px] text-lo-silver">{t('vod.nowAt', { t: formatTimestamp(nowSec) })}</div>}
-      <form className="flex flex-wrap gap-2 items-center" onSubmit={(ev) => { ev.preventDefault(); const next = addNote(notes, videoUrl ? gameSecNow() : parseTimestamp(text.split(' ')[0]) ?? 0, tag, videoUrl ? text : text.split(' ').slice(1).join(' ')); persist(next); setText(''); }}>
-        <select data-testid="vod-tag" className="bg-black/50 border border-white/20 rounded px-1 py-0.5 text-xs" value={tag} onChange={(e) => setTag(e.target.value as NoteTag)}>
-          {NOTE_TAGS.map((k) => <option key={k} value={k}>{t(`vod.tag.${k}` as TranslationKey)}</option>)}
-        </select>
-        <input data-testid="vod-note-text" className="flex-1 min-w-[200px] bg-black/50 border border-white/20 rounded px-2 py-1 text-xs" placeholder={t('vod.noteText')} value={text} onChange={(e) => setText(e.target.value)} />
-        <button type="submit" data-testid="vod-add" className="px-2 py-1 rounded border border-lo-gold/50 text-lo-gold text-xs">{t('vod.add')}</button>
-      </form>
-      <div className="text-xs font-bold text-lo-silver">{t('vod.points')}</div>
-      <div className="space-y-1" data-testid="vod-points">
-        {points.map((p, i) => (
-          <div key={`${p.sec}-${i}`} className="flex items-center gap-2 text-xs rounded border border-white/10 px-2 py-1">
-            <button type="button" className="font-mono text-lo-gold underline disabled:no-underline disabled:text-lo-silver" disabled={!videoUrl} title={t('vod.jump')} onClick={() => { if (video.current) video.current.currentTime = videoTimeFor(p.sec, off); }}>{formatTimestamp(p.sec)}</button>
-            <span className="text-[10px] uppercase text-lo-silver">{p.tag ? t(`vod.tag.${p.tag}` as TranslationKey) : t(`vod.kind.${p.kind}` as TranslationKey)}</span>
-            <span className="flex-1 text-lo-beige/90">{p.label}</span>
-            {p.noteId && <button type="button" className="text-red-300 text-[10px]" onClick={() => persist(removeNote(notes, p.noteId!))}>{t('vod.remove')}</button>}
-          </div>
-        ))}
-      </div>
-    </div>
+    <VodReviewPanel
+      entry={entry}
+      match={match}
+      matchOptions={analyzed}
+      onSelectMatch={setMatchId}
+      loadingMatch={loadingMatch}
+      matchError={matchError}
+    />
   );
 }
 
@@ -340,9 +356,9 @@ export default function HistoryApp() {
         {entries.length === 0 ? <div className="text-sm text-lo-silver" data-testid="hist-empty">{t('hist.empty')}</div> : sorted.length === 0 ? <div className="text-sm text-lo-silver" data-testid="hist-no-results">{t('hist.noResults')}</div> : (
           <>
             {tab === 'matches' && <MatchesTab rosterNames={rosterNames} entries={sorted} champs={champs} onVod={(id) => { setVodMatch(id); setTab('vod'); }} demo={demo} onAnalyzed={(d) => { recordEntries([d]); reload(); }} onAnalyze={analyze} analysis={analysis} canAnalyze={(e) => !demo && !!targetFor(e) && e.matchId.includes('_') && !e.matchId.startsWith('LCU_') && !e.matchId.startsWith('EOG_')} />}
-            {tab === 'stats' && <StatsTab stats={stats} champs={champs} />}
+            {tab === 'stats' && <StatsTab stats={stats} entries={sorted} champs={champs} />}
             {tab === 'coach' && <CoachTab entries={sorted} />}
-            {tab === 'vod' && <VodTab entries={sorted} matchId={vodMatch} setMatchId={setVodMatch} />}
+            {tab === 'vod' && <VodReviewSection entries={sorted} matchId={vodMatch} setMatchId={setVodMatch} demo={demo} />}
           </>
         )}
       </div>
