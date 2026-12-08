@@ -84,7 +84,7 @@ import { recommendDecision } from './decision/decisionEngine';
 import { rankVal } from './decision/decisionHelpers';
 
 const HYPERBOLE_REPLACEMENTS: Array<[RegExp, string]> = [
-  [/\bunstoppable\b/gi, 'difícil de interrumpir'],
+  [/\bunstoppable\b(?!\s+(?:Force|Onslaught)\b)/gi, 'difícil de interrumpir'],
   [/\bexceptional\b/gi, 'sólido'],
   [/\bfundamentally superior\b/gi, 'estructuralmente favorable'],
   [/\bcompletely negates\b/gi, 'mitiga significativamente'],
@@ -98,12 +98,21 @@ const HYPERBOLE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bunbeatable\b/gi, 'altamente resiliente'],
 ];
 
+const ABILITY_CITATION_PATTERN = /\b[A-Z][A-Za-z'!-]+(?:\s+[A-Z][A-Za-z'!-]+)*\s*(?:\[[PQWER]\]|\([PQWER]\))/g;
+
 export function sanitizeCompetitiveProse(txt: string, allowUnstoppable = false): string {
   if (typeof txt !== 'string') return txt;
-  let out = txt;
+  const protectedTokens: string[] = [];
+  let out = txt.replace(ABILITY_CITATION_PATTERN, match => {
+    const idx = protectedTokens.push(match) - 1;
+    return `__ABILITY_NAME_${idx}__`;
+  });
   for (const [pattern, replacement] of HYPERBOLE_REPLACEMENTS) {
     if (allowUnstoppable && pattern.source.includes('unstoppable')) continue;
     out = out.replace(pattern, replacement);
+  }
+  if (protectedTokens.length > 0) {
+    out = out.replace(/__ABILITY_NAME_(\d+)__/g, (_, i) => protectedTokens[Number(i)] || '');
   }
   return out.trim();
 }
@@ -184,7 +193,27 @@ function toClauseFragment(s: string, asInfinitive = false): string {
       .replace(/^deja\b/, 'dejar')
       .replace(/^prioriza\b/, 'priorizar')
       .replace(/^desplaza\b/, 'desplazar')
-      .replace(/^genera\b/, 'generar');
+      .replace(/^genera\b/, 'generar')
+      .replace(/^pasa\b/, 'pasar')
+      .replace(/^compromete\b/, 'comprometer')
+      .replace(/^exige\b/, 'exigir')
+      .replace(/^requiere\b/, 'requerir')
+      .replace(/^carece\b/, 'carecer')
+      .replace(/^limita\b/, 'limitar')
+      .replace(/^fija\b/, 'fijar')
+      .replace(/^suma\b/, 'sumar')
+      .replace(/^compensa\b/, 'compensar');
+    if (/^(menor|pérdida|ausencia|falta|bajo|baja|perfil|coste|riesgo|déficit)\b/i.test(lowered)) {
+      lowered = `asumir ${lowered}`;
+    } else if (/^(valor|mayor|alta|flexibilidad|estabilidad|daño|alcance|control|presión|durabilidad|iniciación|limpieza|presencia|potencial|movilidad|ventaja|capacidad|seguridad|impacto|escalado|sinergia|cobertura|amenaza)\b/i.test(lowered)) {
+      lowered = `aportar ${lowered}`;
+    }
+  } else if (
+    /^(valor|mayor|alta|flexibilidad|estabilidad|daño|alcance|control|presión|durabilidad|iniciación|limpieza|presencia|potencial|movilidad|perfil|ventaja|capacidad|seguridad|impacto|escalado|sinergia|cobertura|amenaza)\b/i.test(
+      lowered
+    )
+  ) {
+    lowered = `aporta ${lowered}`;
   }
   return lowered;
 }

@@ -42,16 +42,19 @@ export function directionalSection1(ctx: DirectionalCtx): void {
 
     const isDedicatedPeeler = (b: EvaluatedParticipant) => isPeelerChampion(b.championId);
 
-    // 1. Forward Physical Dash Initiate (strictly requires frontline melee physical dash initiation)
+    // 1. Forward Physical Dash Initiate (strictly requires primary 5v5 AoE, tank, suppression, or point-click knockup initiation)
     const isPhysicalDashInitiate = Boolean(
       a.cap.isMelee &&
       hasPhysicalDash && (
         a.cap.offensive.hasAOEInitiation ||
-        a.cap.crowdControl.hasKnockup ||
         a.cap.crowdControl.hasSuppression ||
-        isTargetedCC ||
-        a.cap.crowdControl.hasDisengagePeel ||
-        a.cap.crowdControl.hasWallStun
+        (a.cap.utility.inflatedResistancesTank && (
+          a.cap.crowdControl.hasKnockup ||
+          isTargetedCC ||
+          a.cap.crowdControl.hasDisengagePeel ||
+          a.cap.crowdControl.hasWallStun
+        )) ||
+        (a.cap.crowdControl.hasKnockup && isTargetedCC)
       )
     );
 
@@ -705,6 +708,7 @@ export function directionalSection3(ctx: DirectionalCtx): void {
   const usedShredders = new Set<string>();
   const isSustainedAntiTank = (b: EvaluatedParticipant) => Boolean(
     !b.cap.utility.inflatedResistancesTank &&
+    !(b.role === 'SUPPORT' && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) &&
     (isMajorTrueDamageThreat(b.cap) ||
       (b.cap.offensive.hasPercentMaxHp &&
         !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) &&
@@ -716,10 +720,7 @@ export function directionalSection3(ctx: DirectionalCtx): void {
   const anyEnemyShredder = enemySquad.find(isSustainedAntiTank);
 
   for (const tank of allySquad) {
-    const isTank = Boolean(
-      tank.cap.utility.inflatedResistancesTank ||
-      (tank.cap.isMelee && tank.cap.defensive.hasPassiveShield)
-    );
+    const isTank = Boolean(tank.cap.utility.inflatedResistancesTank);
 
     if (!isTank) continue;
 

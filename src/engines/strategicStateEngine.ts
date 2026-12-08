@@ -63,6 +63,14 @@ export const WIN_CONDITION_LABELS_ES: Record<WinConditionType, string> = {
   SKIRMISH_PRESSURE: 'Escaramuza y Presión de Río',
 };
 
+const WIN_CONDITION_STATUS_LABELS_ES: Record<WinConditionStatusV2, string> = {
+  VIABLE: 'Viable',
+  VIABLE_WITH_REQUIREMENTS: 'Viable con requisitos',
+  SECONDARY: 'Secundaria',
+  CONTRADICTORY: 'Con fricción',
+  UNRESOLVED: 'En definición',
+};
+
 function resolveChampionObj(idOrName: string, roster?: Champion[]): Champion {
   const lower = idOrName.toLowerCase();
   const list = roster && roster.length > 0 ? roster : OFFICIAL_173_CHAMPIONS;
@@ -317,10 +325,13 @@ function buildAccessAndControlProfile(
 
   let damageProtectionNote = 'Balance de protección en construcción según los roles restantes.';
   if (rangedCarries.length > 0) {
+    const carryVerb = rangedCarries.length === 1 ? 'requiere' : 'requieren';
+    const threatText = `${enemyDiveCount} amenaza${enemyDiveCount === 1 ? '' : 's'} confirmada${enemyDiveCount === 1 ? '' : 's'}`;
+    const layerText = `${peelDisengageCount} capa${peelDisengageCount === 1 ? '' : 's'} de pelado/control`;
     if (enemyDiveCount > 0 && peelDisengageCount === 0) {
-      damageProtectionNote = `${rangedCarries.map(r => r.championName).join(', ')} requiere(n) herramientas de pelado para aplicar daño sostenido frente a la presión de salto rival (${enemyDiveCount} amenaza(s) confirmada(s)).`;
+      damageProtectionNote = `${rangedCarries.map(r => r.championName).join(', ')} ${carryVerb} herramientas de pelado para aplicar daño sostenido frente a la presión de salto rival (${threatText}).`;
     } else if (peelDisengageCount >= 1) {
-      damageProtectionNote = `Los carries a distancia (${rangedCarries.map(r => r.championName).join(', ')}) disponen de ${peelDisengageCount} capa(s) de pelado/control para sostener su DPS.`;
+      damageProtectionNote = `Los carries a distancia (${rangedCarries.map(r => r.championName).join(', ')}) disponen de ${layerText} para sostener su DPS.`;
     } else {
       damageProtectionNote = `Carries a distancia presentes (${rangedCarries.map(r => r.championName).join(', ')}); sostienen daño siempre que mantengan rango y línea frontal delante.`;
     }
@@ -601,6 +612,13 @@ function classifyIncompleteNeeds(
   const tankRolesOpen = openRoles.filter(r => r === 'TOP' || r === 'SUPPORT' || r === 'JUNGLE');
   const dpsRolesOpen = openRoles.filter(r => r === 'ADC' || r === 'MID');
 
+  const isCompleteAllyTeam = openRoles.length === 0;
+  const isFragileBacklineUnit = (a: HydratedSlot) =>
+    !a.cap.isMelee &&
+    !a.cap.utility.inflatedResistancesTank &&
+    (a.cap.attackRange >= 500 || a.cap.utility.lowMobilitySquishy) &&
+    !(a.cap.attackRange < 500 && a.cap.defensive.hasUntargetability);
+
   // 1. Magic Damage
   if (hasMagic) {
     needs.push({
@@ -616,12 +634,18 @@ function classifyIncompleteNeeds(
       id: 'MAGIC_DAMAGE',
       label: 'Daño mágico consistente',
       urgency: isUrgent ? 'URGENT' : 'DEFERRABLE',
-      reason: isUrgent
-        ? `Solo queda(n) ${magicRolesOpen.join(', ') || 'ningún carril óptimo'} para evitar perfil 100% físico.`
+      reason: isCompleteAllyTeam
+        ? 'El quinteto final (5/5) carece de amenaza de daño mágico consistente.'
+        : isUrgent
+        ? magicRolesOpen.length === 1
+          ? `Solo queda ${magicRolesOpen[0]} para evitar perfil 100% físico.`
+          : magicRolesOpen.length > 1
+          ? `Quedan ${magicRolesOpen.join(', ')} para evitar perfil 100% físico.`
+          : 'Sin carril abierto óptimo para evitar perfil 100% físico.'
         : `Aún abierto en ${magicRolesOpen.join(', ')}.`,
       openRolesEligible: magicRolesOpen,
     });
-    if (isUrgent && enemyOpenSlotsCount > 0) {
+    if (!isCompleteAllyTeam && isUrgent && enemyOpenSlotsCount > 0 && magicRolesOpen.length > 0) {
       enemyChokeRisks.push(`El rival puede denegar o banear opciones de daño mágico si se posterga para el último slot (${magicRolesOpen.join('/')}).`);
     }
   }
@@ -641,7 +665,9 @@ function classifyIncompleteNeeds(
       id: 'PHYSICAL_DAMAGE',
       label: 'Daño físico sostenido',
       urgency: isUrgent ? 'URGENT' : 'DEFERRABLE',
-      reason: isUrgent
+      reason: isCompleteAllyTeam
+        ? 'El quinteto final (5/5) carece de daño físico sostenido.'
+        : isUrgent
         ? `Pocos carriles restantes (${adRolesOpen.join(', ') || 'ninguno'}) para equilibrar daño físico.`
         : `Disponible en ${adRolesOpen.join(', ')}.`,
       openRolesEligible: adRolesOpen,
@@ -658,8 +684,9 @@ function classifyIncompleteNeeds(
       openRolesEligible: [],
     });
   } else if (allySquad.length >= 1) {
-    const squishyCount = allySquad.filter(a => !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank).length;
+    const squishyCount = allySquad.filter(isFragileBacklineUnit).length;
     const isUrgent =
+      isCompleteAllyTeam ||
       (tankRolesOpen.length <= 1 && allySquad.length >= 3) ||
       (squishyCount >= 2 && tankRolesOpen.length <= 2 && allySquad.length >= 3) ||
       (squishyCount >= 2 && enemySquad.some(e => e.cap.offensive.hasAOEInitiation) && allySquad.length >= 2);
@@ -667,12 +694,16 @@ function classifyIncompleteNeeds(
       id: 'FRONTLINE',
       label: 'Primera línea resistente',
       urgency: isUrgent ? 'URGENT' : 'DEFERRABLE',
-      reason: isUrgent
-        ? `Última oportunidad en ${tankRolesOpen.join(', ') || 'carriles abiertos'} para proteger daño frágil y no quedar sin absorción frontal.`
+      reason: isCompleteAllyTeam
+        ? 'Sin ancla frontal dedicada en el quinteto final (5/5) para absorber daño inicial.'
+        : isUrgent
+        ? tankRolesOpen.length <= 1
+          ? `Último slot viable en ${tankRolesOpen[0] || 'carriles abiertos'} para proteger daño frágil y no quedar sin absorción frontal.`
+          : `Quedan pocas rondas y conviene asegurar frontline en ${tankRolesOpen.join(', ')} para proteger el núcleo frágil.`
         : `Todavía diferible mientras queden ${tankRolesOpen.join(', ')}.`,
       openRolesEligible: tankRolesOpen,
     });
-    if (isUrgent && enemySquad.some(e => e.cap.offensive.hasAOEInitiation)) {
+    if (!isCompleteAllyTeam && isUrgent && tankRolesOpen.length > 0 && enemySquad.some(e => e.cap.offensive.hasAOEInitiation)) {
       enemyChokeRisks.push('Sin frontline fijada ante iniciación rival confirmada: dejar el rol frontal al final expone a bans dirigidos en Fase 2.');
     }
   }
@@ -687,12 +718,14 @@ function classifyIncompleteNeeds(
       openRolesEligible: [],
     });
   } else if (allySquad.length >= 2) {
-    const isUrgent = openRoles.length <= 2;
+    const isUrgent = isCompleteAllyTeam || openRoles.length <= 2;
     needs.push({
       id: 'ENGAGE',
       label: 'Iniciación proactiva',
       urgency: isUrgent ? 'URGENT' : 'DEFERRABLE',
-      reason: isUrgent
+      reason: isCompleteAllyTeam
+        ? 'El quinteto final (5/5) carece de iniciación proactiva fiable para forzar peleas sobre objetivos.'
+        : isUrgent
         ? 'Quedan pocos turnos y el equipo aún no tiene forma fiable de forzar peleas sobre objetivos.'
         : 'Aún disponible en JUNGLE, SUPPORT o TOP.',
       openRolesEligible: openRoles,
@@ -709,12 +742,14 @@ function classifyIncompleteNeeds(
       openRolesEligible: [],
     });
   } else if (allySquad.length >= 1) {
-    const isUrgent = dpsRolesOpen.length <= 1 && allySquad.length >= 3;
+    const isUrgent = isCompleteAllyTeam || (dpsRolesOpen.length <= 1 && allySquad.length >= 3);
     needs.push({
       id: 'RANGED_DPS',
       label: 'Daño sostenido / limpieza a distancia',
       urgency: isUrgent ? 'URGENT' : 'DEFERRABLE',
-      reason: isUrgent
+      reason: isCompleteAllyTeam
+        ? 'El quinteto final (5/5) carece de daño sostenido y limpieza a distancia óptima frente al kiting.'
+        : isUrgent
         ? `Solo queda ${dpsRolesOpen.join(', ') || 'ningún carry a distancia óptimo'} para evitar vulnerabilidad extrema al kiting.`
         : `Diferible mientras sigan abiertos ${dpsRolesOpen.join(' / ') || 'MID / ADC'}.`,
       openRolesEligible: dpsRolesOpen,
@@ -723,7 +758,7 @@ function classifyIncompleteNeeds(
 
   // 6. Contextual Peel / Anti-Dive when ranged carries or a scaling hypercarry face confirmed enemy divers/engage
   const squishyCarries = allySquad.filter(
-    a => !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank && !isPeelerChampion(a.championId)
+    a => isFragileBacklineUnit(a) && !isPeelerChampion(a.championId)
   );
   const hasHypercarry = allySquad.some(
     a =>
@@ -739,7 +774,7 @@ function classifyIncompleteNeeds(
       (e.cap.isMelee && e.cap.offensive.hasAOEInitiation && e.cap.crowdControl.hasPointAndClickCC)
   );
   if ((squishyCarries.length >= 2 || (hasHypercarry && squishyCarries.length >= 1)) && enemyDivers.length >= 1 && access.peelDisengageCount === 0) {
-    const isUrgent = openRoles.length <= 2 || enemyDivers.length >= 2 || (hasHypercarry && openRoles.length <= 2);
+    const isUrgent = isCompleteAllyTeam || openRoles.length <= 2 || enemyDivers.length >= 2 || (hasHypercarry && openRoles.length <= 2);
     needs.push({
       id: 'PEEL_DISENGAGE',
       label: 'Pelado y desenganche anti-dive',
@@ -789,7 +824,11 @@ function buildEnemyThreatsSummary(
     if (enemy.cap.crowdControl.createsAntiDashZone || enemy.cap.crowdControl.hasGrounding) {
       threats.push(`${enemy.championName}: zona anti-dash/grounding que castiga entradas por desplazamiento.`);
     }
-    if (enemy.cap.offensive.hasPercentMaxHp || isMajorTrueDamageThreat(enemy.cap)) {
+    if (
+      !enemy.cap.utility.inflatedResistancesTank &&
+      !(enemy.cap.isMelee && enemy.cap.offensive.hasDelayedExecute && !enemy.cap.offensive.isAutoAttackReliant) &&
+      (enemy.cap.offensive.hasPercentMaxHp || isMajorTrueDamageThreat(enemy.cap))
+    ) {
       threats.push(`${enemy.championName}: daño porcentual/verdadero que reduce eficiencia de armadura/vida pura.`);
     }
     if (enemy.cap.defensive.hasProjectileWall) {
@@ -1057,10 +1096,12 @@ export function computePickEvolutionDelta(params: {
 
   const primaryBefore = stateBefore.winConditions[0];
   const primaryAfter = stateAfter.winConditions[0];
+  const beforeStatusEs = primaryBefore ? (WIN_CONDITION_STATUS_LABELS_ES[primaryBefore.status] || primaryBefore.status) : 'En definición';
+  const afterStatusEs = primaryAfter ? (WIN_CONDITION_STATUS_LABELS_ES[primaryAfter.status] || primaryAfter.status) : 'En definición';
   const winConditionShift =
     primaryBefore && primaryAfter && (primaryBefore.labelEs !== primaryAfter.labelEs || primaryBefore.status !== primaryAfter.status)
-      ? `${primaryBefore.labelEs} (${primaryBefore.status}) → ${primaryAfter.labelEs} (${primaryAfter.status})`
-      : `${primaryAfter?.labelEs || compAfterEval.primaryWinCondition} (${primaryAfter?.status || 'EN_DEFINICION'})`;
+      ? `${primaryBefore.labelEs} (${beforeStatusEs}) → ${primaryAfter.labelEs} (${afterStatusEs})`
+      : `${primaryAfter?.labelEs || compAfterEval.primaryWinCondition} (${afterStatusEs})`;
 
   // Opportunity closed
   const pickedProf = getChampionRoleProfile(pickedObj.id, pickedObj.tags);

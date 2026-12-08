@@ -181,10 +181,10 @@ export function SynergyMatchupVisualizer({ draft, analysis, champions }: Synergy
     });
   });
 
-  // Calculate composition win conditions
+  // Calculate composition win conditions (preserving role context to avoid Support split-push artifacts)
   const teamWinConditions = detectTeamWinConditions(
-    bluePicks.map(p => p.champ),
-    redPicks.map(p => p.champ)
+    bluePicks,
+    redPicks
   );
 
   const getIntensityStars = (intensity: number) => {

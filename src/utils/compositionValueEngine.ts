@@ -1168,7 +1168,16 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     confirmedAspects.push(`Amenaza rival confirmada: ${names} cuenta(n) con herramientas activas de anclaje o interrupción de desplazamientos (anti-dash/grounding).`);
   }
 
-  const maxHpEnemies = [...new Set(enemySquad.filter(b => b.cap.offensive.hasPercentMaxHp && !isMajorTrueDamageThreat(b.cap)).map(b => b.championId))];
+  const maxHpEnemies = [...new Set(
+    enemySquad
+      .filter(b =>
+        b.cap.offensive.hasPercentMaxHp &&
+        !b.cap.utility.inflatedResistancesTank &&
+        !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) &&
+        !isMajorTrueDamageThreat(b.cap)
+      )
+      .map(b => b.championId)
+  )];
   if (maxHpEnemies.length > 0) {
     conditionalRisks.push(`El daño porcentual de vida máxima de ${maxHpEnemies.join(', ')} representa una amenaza al aguante frontal si el combate se prolonga.`);
   }
@@ -1224,12 +1233,8 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     } else if (realizableWinConditions.length === 0) {
       executionConstraints.push('Sin condición de victoria nítidamente realizable en los 5 picks aliados confirmados.');
     }
-  } else {
-    if (realizableWinConditions.length > 0) {
-      executionConstraints.push(`Condición de victoria incipiente (${realizableWinConLabels.join(', ')}): el equipo ya cuenta con bases para este vector, sujeto a completarse en los picks restantes.`);
-    } else {
-      executionConstraints.push('Condición de victoria en definición: Con draft parcial, el plan de partida definitivo depende de complementar las funciones restantes en las siguientes fases.');
-    }
+  } else if (realizableWinConditions.length === 0) {
+    executionConstraints.push('Condición de victoria en definición: Con draft parcial, el plan de partida definitivo depende de complementar las funciones restantes en las siguientes fases.');
   }
 
   if (primaryWinCondition === 'WOMBO_COMBO') {

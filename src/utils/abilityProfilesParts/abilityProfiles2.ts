@@ -96,7 +96,14 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Frozen Tomb",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 2.5,
+      "description": "Al lanzarse sobre sí misma queda encapsulada en hielo puro, volviéndose inalcanzable e invulnerable durante 2.5s."
+    }
   },
   "katarina": {
     "championId": "katarina",
@@ -199,7 +206,14 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       "description": "En forma Darkin (Rhaast), sus habilidades infligen daño físico porcentual por vida máxima curando a Kayn."
     },
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Void Rush",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 1.1,
+      "description": "Se sumerge bajo tierra volviéndose inalcanzable e imparable antes de embestir al objetivo marcado."
+    }
   },
   "kennen": {
     "championId": "kennen",
@@ -311,6 +325,13 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       "abilityKey": "R",
       "abilityName": "Chaaaaaaaarge!!!",
       "description": "Carga imparable que deja una estela de aceleración para todo su equipo."
+    },
+    "invulnerability": {
+      "abilityKey": "P",
+      "abilityName": "Skaarl the Cowardly Lizard",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.5,
+      "description": "Al desmontar de Skaarl, Kled se vuelve brevemente inseleccionable."
     },
     "trueSight": {
       "abilityKey": "Q",
@@ -862,7 +883,14 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "W",
+      "abilityName": "Twisted Advance",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.75,
+      "description": "Se transforma en masa de raíces volviéndose inalcanzable mientras avanza hasta el objetivo seleccionado."
+    }
   },
   "masteryi": {
     "championId": "masteryi",
@@ -878,6 +906,13 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       "canBeInterruptedBySilence": true,
       "isDefensiveChannel": true,
       "description": "Canalización estacionaria de curación intensiva y reducción de daño."
+    },
+    "invulnerability": {
+      "abilityKey": "Q",
+      "abilityName": "Alpha Strike",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.8,
+      "description": "Desaparece del tablero volviéndose inalcanzable mientras golpea múltiples objetivos antes de reaparecer."
     }
   },
   "mel": {

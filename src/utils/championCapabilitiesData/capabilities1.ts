@@ -502,7 +502,7 @@ export const CAPABILITIES_PART_1: Record<string, ChampionCapabilities> = {
       "hasStealth": false,
       "hasEnchanterSteroid": false,
       "inflatedResistancesTank": false,
-      "lowMobilitySquishy": true
+      "lowMobilitySquishy": false
     },
     "damageProfile": {
       "primaryStyle": "MAGIC",

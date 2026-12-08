@@ -483,13 +483,16 @@ function checkStateReactions(
     // Airborne execution (Yasuo R)
     if (reaction.conditionType === 'TARGET_AIRBORNE' && reaction.abilityKey === 'R') {
       const isDisplacementFallback = applied.state !== 'KNOCKUP';
-      const isConditional = applied.reliability === 'CONDITIONAL' || Boolean(applied.conditionality) || isDisplacementFallback;
+      const requiresPrep = !isDisplacementFallback && (applied.reliability === 'CONDITIONAL' || Boolean(applied.conditionality));
+      const isConditional = requiresPrep || isDisplacementFallback;
       const conditionalityDescription = isConditional
         ? `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} puede proveer suspensión aérea condicionalmente (${isDisplacementFallback ? 'solo durante la breve ventana de desplazamiento' : 'sujeto a acumulación de cargas/preparación de habilidad'}), no de forma incondicional.`
         : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} provee derribo aéreo en impacto sin requisitos de acumulación previa.`;
 
-      const prepNote = isConditional
-        ? ` (Aviso de condicionalidad: ${applied.abilityName} requiere preparación o una ventana breve de desplazamiento para proyectar la suspensión, por lo que la habilitación es condicional)`
+      const prepNote = isDisplacementFallback
+        ? ` (Aviso de condicionalidad: ${applied.abilityName} genera un desplazamiento breve en vez de suspensión vertical, por lo que la ventana de activación es condicional)`
+        : requiresPrep
+        ? ` (Aviso de condicionalidad: ${applied.abilityName} requiere preparación o acumulación previa para proyectar la suspensión, por lo que la habilitación es condicional)`
         : ` (Habilitación directa sin preparación de cargas)`;
 
       return {
@@ -827,6 +830,7 @@ export function checkBacklineDiveAccessThreat(
     !capsB.isMelee &&
     !capsB.utility?.inflatedResistancesTank &&
     (capsB.offensive?.isAutoAttackReliant || capsB.offensive?.isOnHitHypercarry || capsB.attackRange >= 600) &&
+    !(capsB.mobility?.hasBlinks && capsB.mobility?.dashIntensity === 'HIGH') &&
     (capsB.utility?.lowMobilitySquishy || capsB.mobility?.dashIntensity === 'LOW' || capsB.mobility?.dashIntensity === 'NONE')
   );
   if (!isVulnerableBacklineCarry) return null;
@@ -2175,7 +2179,13 @@ export function checkLockAndBurstSynergy(
       s.state === 'SUPPRESSION' || s.state === 'KNOCKUP' || s.state === 'STUN' || s.state === 'ROOT'
     );
     const spellLabel = lockSpell ? `${lockSpell.abilityName} (${lockSpell.abilityKey})` : 'control de objetivo directo';
-    const controlNoun = capsA?.crowdControl?.hasSuppression
+    const controlNoun = lockSpell
+      ? lockSpell.state === 'SUPPRESSION'
+        ? 'supresión directa'
+        : lockSpell.state === 'KNOCKUP'
+        ? 'derribo y control focalizado'
+        : 'control de objetivo directo'
+      : capsA?.crowdControl?.hasSuppression
       ? 'supresión directa'
       : capsA?.crowdControl?.hasKnockup
       ? 'derribo y control focalizado'
@@ -2343,11 +2353,16 @@ export function checkUntargetabilityAccessCounter(
 ): MechanicalInteractionResult | null {
   const capsA = getChampionCapabilities(champA.id);
   const capsB = getChampionCapabilities(champB.id);
+  const modelUntargetable = !profileA.invulnerability && capsA?.defensive?.hasUntargetability
+    ? getAbilityModels(champA.id).find(m => m.untargetable)
+    : undefined;
   const untargetable: { abilityKey: string; abilityName: string } | null = profileA.invulnerability?.type === 'UNTARGETABLE'
     ? profileA.invulnerability
+    : modelUntargetable
+    ? { abilityKey: modelUntargetable.key, abilityName: modelUntargetable.name }
     : (capsA?.defensive?.hasUntargetability ? {
-        abilityKey: 'Kit',
-        abilityName: 'Ventana de intargetabilidad',
+        abilityKey: '',
+        abilityName: 'su ventana defensiva de intargetabilidad',
       } : null);
 
   if (!untargetable) return null;
@@ -2359,6 +2374,9 @@ export function checkUntargetabilityAccessCounter(
   );
   if (!hasTargetedThreat) return null;
 
+  const abilityLabel = untargetable.abilityKey
+    ? `${untargetable.abilityName} (${untargetable.abilityKey})`
+    : untargetable.abilityName;
   const category = getEnemyRelationCategory(champA, champB, context);
   return {
     category,
@@ -2366,7 +2384,7 @@ export function checkUntargetabilityAccessCounter(
     intensity: 3,
     isConditional: true,
     interactionType: 'UNTARGETABILITY_ACCESS',
-    sourceAbility: `${untargetable.abilityName} (${untargetable.abilityKey})`,
+    sourceAbility: abilityLabel,
     targetCapability: 'Habilidades dirigidas / proyectiles clave / remates retardados',
     directness: category === 'MATCHUP' ? 'DIRECT' : 'INDIRECT',
     phaseScope: 'ALL_PHASES',

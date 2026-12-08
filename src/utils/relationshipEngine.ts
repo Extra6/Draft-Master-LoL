@@ -286,7 +286,9 @@ export function getChampionTacticalProfile(champId: string): ChampionTacticalPro
     hasRangedHardCCUlt
   );
 
-  if (hasAoEInit || (hasHook && (isMelee || isTank))) {
+  const hasAoEEngage = hasAoEInit && (hasHardCC || Boolean(caps.crowdControl?.hasPerimeterStun) || isTank);
+
+  if (hasAoEEngage || (hasHook && (isMelee || isTank))) {
     engage = 'HIGH';
   } else if (hasCharge && isMelee) {
     engage = 'HIGH';
@@ -452,12 +454,18 @@ export function evaluateChampionRelation(
  * Analyzes composition patterns to extract high-level team win conditions.
  */
 export function detectTeamWinConditions(
-  blueChamps: Champion[],
-  redChamps: Champion[]
+  blueChamps: Array<Champion | { champ: Champion; role?: Role | null }>,
+  redChamps: Array<Champion | { champ: Champion; role?: Role | null }>
 ): WinConditionDefinition[] {
   const conditions: WinConditionDefinition[] = [];
 
-  const checkTeam = (champs: Champion[], side: 'BLUE' | 'RED') => {
+  const toSlot = (entry: Champion | { champ: Champion; role?: Role | null }): { champ: Champion; role?: Role | null } =>
+    'champ' in entry ? entry : { champ: entry, role: undefined };
+
+  const checkTeam = (rawEntries: Array<Champion | { champ: Champion; role?: Role | null }>, side: 'BLUE' | 'RED') => {
+    const slots = rawEntries.map(toSlot);
+    const champs = slots.map(s => s.champ);
+
     // 1. Area Hard Engage / Wombo Combo (High engage rating + AOE follow-up)
     const isAoeFollowup = (c: Champion) => {
       const caps = getChampionCapabilities(c.id);
@@ -476,9 +484,11 @@ export function detectTeamWinConditions(
       });
     }
 
-    // 2. Side Lane Split-Push Condition (Dedicated split pusher + waveclear/stall in 4-man core)
-    const isSplitPusher = (c: Champion) => isGeneralizedSplitPusher(c.id);
-    const splitChamp = champs.find(isSplitPusher);
+    // 2. Side Lane Split-Push Condition (Dedicated split pusher in solo lane + waveclear/stall in 4-man core)
+    const isSoloLaneSplitPusher = (s: { champ: Champion; role?: Role | null }) =>
+      (!s.role || s.role === 'TOP' || s.role === 'MID') && isGeneralizedSplitPusher(s.champ.id);
+    const splitSlot = slots.find(isSoloLaneSplitPusher);
+    const splitChamp = splitSlot?.champ;
     if (splitChamp) {
       const remaining4Man = champs.filter(c => c.id !== splitChamp.id);
       const has4ManStall = remaining4Man.some(c => {
@@ -486,7 +496,6 @@ export function detectTeamWinConditions(
         return (!caps?.isMelee && (caps?.attackRange ?? 0) >= 500) || Boolean(caps?.crowdControl?.hasDisengagePeel);
       });
 
-      // Split push is viable only if 4-man has stall and team isn't purely 5v5 wombo all-in
       if (has4ManStall) {
         conditions.push({
           side,
@@ -497,13 +506,14 @@ export function detectTeamWinConditions(
       }
     }
 
-    // 3. Protect the Hypercarry (Dedicated Peeler + Hypercarry)
+    // 3. Protect the Hypercarry (Dedicated Peeler + Hypercarry, prioritizing ranged ADC over melee carries)
     const isPeeler = (c: Champion) => isPeelerChampion(c.id);
 
-    const isHypercarry = (c: Champion) => {
-      const caps = getChampionCapabilities(c.id);
+    const isHypercarry = (s: { champ: Champion; role?: Role | null }) => {
+      if (s.role === 'SUPPORT' || s.role === 'JUNGLE') return false;
+      const caps = getChampionCapabilities(s.champ.id);
       if (!caps || caps.utility?.inflatedResistancesTank) return false;
-      const lane = getChampionLaneProfile(c.id);
+      const lane = getChampionLaneProfile(s.champ.id);
       if (!lane) return false;
       if (lane.earlyPower === 'VERY_HIGH' && lane.latePower !== 'VERY_HIGH') return false;
 
@@ -513,12 +523,23 @@ export function detectTeamWinConditions(
       return isLateMonster || isDedicatedOnHit;
     };
 
+    const hypercarryPriority = (s: { champ: Champion; role?: Role | null }) => {
+      const caps = getChampionCapabilities(s.champ.id);
+      let score = 0;
+      if (s.role === 'ADC') score += 4;
+      if (!caps?.isMelee && (caps?.attackRange ?? 0) >= 500) score += 3;
+      if (caps?.offensive?.isOnHitHypercarry) score += 2;
+      return score;
+    };
+
     const hasPeeler = champs.some(isPeeler);
-    const hasCarry = champs.some(isHypercarry);
-    if (hasPeeler && hasCarry) {
+    if (hasPeeler) {
       const peeler = champs.find(isPeeler)!;
-      const carry = champs.find(c => c.id !== peeler.id && isHypercarry(c));
-      if (carry) {
+      const carrySlot = slots
+        .filter(s => s.champ.id !== peeler.id && isHypercarry(s))
+        .sort((a, b) => hypercarryPriority(b) - hypercarryPriority(a))[0];
+      if (carrySlot) {
+        const carry = carrySlot.champ;
         conditions.push({
           side,
           title: `Protección de Hipercarry (${carry.name})`,

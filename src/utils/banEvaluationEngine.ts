@@ -19,6 +19,8 @@ import { getChampionRoleProfile } from './championRoles';
 import { getAbilityEffectProfile } from './abilityEffectProfiles';
 import { evaluateAllMechanicalInteractions } from './mechanicalInteractions';
 import { OFFICIAL_173_CHAMPIONS } from './officialChampionsData';
+import { proPriority } from './proMeta';
+import { ladderAvailable, ladderPriority, ladderRoleShare } from './ladderMeta';
 
 /**
  * Deterministic Contextual Ban Evaluation Engine.
@@ -362,16 +364,29 @@ export function buildContextualBanAnalysis(params: {
   takenNames.add(canonicalId.toLowerCase());
   takenNames.add(champName.toLowerCase());
 
+  const getMetaPresence = (champId: string): number | null => {
+    const proPrio = proPriority(champId);
+    const ladPrio = ladderAvailable() ? ladderPriority(champId) : null;
+    if (proPrio !== null && ladPrio !== null) return proPrio * 0.55 + ladPrio * 0.45;
+    return proPrio ?? ladPrio;
+  };
+
   const priorityScore = (c: Champion): number => {
     const r = getChampionRoleProfile(c.id);
     const lp = getChampionLaneProfile(c.id);
     const cap = getChampionCapabilities(c.id);
+    const metaPresence = getMetaPresence(c.id);
+    const nicheWeight = metaPresence !== null && metaPresence < 12 ? 0.45 : 1;
+
     let sc = 0;
-    if (r.isFlex) sc += 22;
-    if (lp?.lanePriority === 'VERY_HIGH') sc += 22;
-    else if (lp?.lanePriority === 'HIGH') sc += 14;
-    if (lp?.earlyPressure === 'VERY_HIGH') sc += 12;
-    if (lp?.scaling === 'VERY_HIGH') sc += 10;
+    if (metaPresence !== null) {
+      sc += Math.round((metaPresence / 100) * 38);
+    }
+    if (r.isFlex) sc += Math.round(16 * nicheWeight);
+    if (lp?.lanePriority === 'VERY_HIGH') sc += Math.round(16 * nicheWeight);
+    else if (lp?.lanePriority === 'HIGH') sc += Math.round(10 * nicheWeight);
+    if (lp?.earlyPressure === 'VERY_HIGH') sc += Math.round(10 * nicheWeight);
+    if (lp?.scaling === 'VERY_HIGH') sc += Math.round(8 * nicheWeight);
     if (cap.offensive?.hasAOEInitiation) sc += 8;
     if (cap.crowdControl?.createsAntiDashZone || cap.crowdControl?.hasGrounding) sc += 8;
     if (!isPhase1 && enemyRolesExplicitlyConfirmed && enemyUnfilledRoles.length > 0) {
@@ -398,10 +413,31 @@ export function buildContextualBanAnalysis(params: {
     // Strong weight on sharing primaryRole when that primary role is still open/plausible
     if (r.primaryRole === bannedRole && activeTargetSet.has(bannedRole)) sc += 26;
     else if (activeTargetSet.has(r.primaryRole)) sc += 16;
-    // Tactical profile similarity (damage style / frontline / engage / melee-ranged)
-    if (cap.damageProfile.primaryStyle === caps.damageProfile.primaryStyle) sc += 10;
-    if (Boolean(cap.offensive?.hasAOEInitiation) === Boolean(caps.offensive?.hasAOEInitiation)) sc += 6;
-    if (Boolean(cap.isMelee) === Boolean(caps.isMelee)) sc += 4;
+
+    // Reward proven ladder role commitment in the banned champion's primary role, penalize rare off-roles
+    const roleShare = ladderAvailable() ? ladderRoleShare(c.id, bannedRole)?.share : undefined;
+    if (typeof roleShare === 'number') {
+      if (roleShare >= 0.45) sc += 10;
+      else if (roleShare < 0.15) sc -= 14;
+    }
+
+    // Tactical profile similarity (damage style / frontline / engage / catch / peel / melee-ranged)
+    if (cap.damageProfile.primaryStyle === caps.damageProfile.primaryStyle) sc += 8;
+    if (Boolean(cap.offensive?.hasAOEInitiation) === Boolean(caps.offensive?.hasAOEInitiation)) sc += 10;
+    if (Boolean(cap.utility?.inflatedResistancesTank) === Boolean(caps.utility?.inflatedResistancesTank)) sc += 10;
+    if (
+      Boolean(cap.crowdControl?.hasKnockup || cap.crowdControl?.hasHook) ===
+      Boolean(caps.crowdControl?.hasKnockup || caps.crowdControl?.hasHook)
+    ) {
+      sc += 10;
+    }
+    if (
+      Boolean(cap.utility?.hasEnchanterSteroid || cap.utility?.hasDisengagePeel) ===
+      Boolean(caps.utility?.hasEnchanterSteroid || caps.utility?.hasDisengagePeel)
+    ) {
+      sc += 8;
+    }
+    if (Boolean(cap.isMelee) === Boolean(caps.isMelee)) sc += 6;
     return sc;
   };
 

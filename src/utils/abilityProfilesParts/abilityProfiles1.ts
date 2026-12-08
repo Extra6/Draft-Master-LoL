@@ -18,7 +18,14 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "The Hextech Ultimatum",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.5,
+      "description": "Salta sobre el objetivo volviéndose brevemente inalcanzable durante el desplazamiento antes de encerrarlo en el hexágono."
+    }
   },
   "ahri": {
     "championId": "ahri",
@@ -45,7 +52,14 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Chronobreak",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.5,
+      "description": "Rebobina hacia su holograma volviéndose brevemente inalcanzable e invulnerable durante el retroceso."
+    }
   },
   "akali": {
     "championId": "akali",
@@ -74,7 +88,14 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Last Caress",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.5,
+      "description": "Desata un corte semicircular y retrocede volviéndose brevemente inalcanzable al reposicionarse."
+    }
   },
   "akshan": {
     "championId": "akshan",
@@ -1511,6 +1532,13 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       "isPercentage": true,
       "amountPercent": 6,
       "description": "Tijeretazos continuos de daño mágico porcentual por vida máxima con conversión parcial a daño verdadero central en Snip Snip."
+    },
+    "invulnerability": {
+      "abilityKey": "W",
+      "abilityName": "Hallowed Mist",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 4,
+      "description": "Invoca una niebla sagrada que la vuelve inalcanzable frente a todos los enemigos situados fuera del área."
     }
   },
   "hecarim": {
