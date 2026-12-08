@@ -13,7 +13,7 @@ import { getAbilityModels } from '../engines/interactions';
 import { analyzeHolisticInteraction } from '../engines/composition/compInteractionEngine';
 
 import type { Role, TeamCompositionParticipant, CompositionMatchupInput, CompositionVerdict, InteractionBreakdown, DraftPhase, WinConditionState, DraftCompletenessInfo, WinConditionType, LedgerCategory, MechanicalTraceEvent, CompositionValueAnalysis, CompositionLedgerEntry, DamageType, TeamSystemProfile, PlanViabilityStatus, PlanViability, RoleResourceEconomy, InitiatorTool, PeelDisengageTool, FlankDiverTool, FrontlineAnchorTool, SustainedShredTool, ArtilleryPokerTool, SideLaneDuelistTool, HypercarryTool, WomboSetupTool, WomboConsumerTool } from './compositionValueTypes';
-import { evaluateParticipants, assessCarryProtection, ratingToLevel, hasHardCcUlt, isMeleeTfOf, normalizeId, deriveChampionDamageType, mapShiftToCompositionValue, extractTeamSystemProfile, evaluateRoleAndResourceEconomy, type EvaluatedParticipant, type ParticipantRole } from './compositionValueEngine';
+import { evaluateParticipants, assessCarryProtection, ratingToLevel, hasHardCcUlt, isMajorTrueDamageThreat, isMeleeTfOf, normalizeId, deriveChampionDamageType, mapShiftToCompositionValue, extractTeamSystemProfile, evaluateRoleAndResourceEconomy, type EvaluatedParticipant, type ParticipantRole } from './compositionValueEngine';
 
 export function identifyTeamWinConditions(
   p: TeamSystemProfile | TeamCompositionParticipant[],
@@ -124,7 +124,7 @@ export function identifyTeamWinConditions(
     status: deriveStatus(womboRealizable, womboScore, aoeSetups.length > 0),
     score: womboScore,
     responsibleChampions: aoeSetups.length > 0 || aoeFollowups.length > 0
-      ? [...aoeSetups.map(a => a.championId), ...aoeFollowups.map(a => a.championId)].filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 4)
+      ? [...aoeSetups.map(a => a.championId), ...aoeFollowups.map(a => a.championId)].filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 5)
       : [],
     plan: 'Forzar peleas 5v5 agrupadas en cuellos de botella de objetivos neutrales (Dragón/Barón) encadenando iniciación masiva con daño en área continuo.',
     prerequisites: [
@@ -236,7 +236,7 @@ export function identifyTeamWinConditions(
     const isMeleeTf = a.cap.attackProfile ? a.cap.attackProfile.isMeleeTeamfight : a.cap.isMelee;
     return (a.role === 'ADC' || a.role === 'MID') && !isMeleeTf && tfRange >= 500 && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry || a.cap.damageProfile.dealsMagic);
   });
-  const enemyTankBusters = enemySquad.filter(b => b.cap.offensive.hasTrueDamage || b.cap.offensive.hasPercentMaxHp);
+  const enemyTankBusters = enemySquad.filter(b => isMajorTrueDamageThreat(b.cap) || b.cap.offensive.hasPercentMaxHp);
   let f2bScore = (hasFrontlineAnchor ? 40 : 10) + (hasRangedDPSBackline ? 40 : 10) - (enemyTankBusters.length * 10);
   f2bScore = Math.max(10, Math.min(95, f2bScore));
   const f2bRealizable = f2bScore >= 60 && hasFrontlineAnchor && hasRangedDPSBackline;
@@ -245,7 +245,7 @@ export function identifyTeamWinConditions(
     realizable: f2bRealizable,
     status: deriveStatus(f2bRealizable, f2bScore, hasFrontlineAnchor || hasRangedDPSBackline),
     score: f2bScore,
-    responsibleChampions: [...allySquad.filter(a => a.cap.utility.inflatedResistancesTank).map(a => a.championId), ...allySquad.filter(a => (a.role === 'ADC' || a.role === 'MID') && !a.cap.isMelee && a.cap.attackRange >= 500).map(a => a.championId)].slice(0, 4),
+    responsibleChampions: [...allySquad.filter(a => a.cap.utility.inflatedResistancesTank).map(a => a.championId), ...allySquad.filter(a => (a.role === 'ADC' || a.role === 'MID') && !a.cap.isMelee && a.cap.attackRange >= 500).map(a => a.championId)].slice(0, 5),
     plan: 'Formar una línea frontal sólida que absorba la agresión enemiga mientras los tiradores/magos de retaguardia trituran secuencialmente de adelante hacia atrás.',
     prerequisites: ['Tanque de primera línea con alta mitigación', 'Tirador o mago de retaguardia a distancia con daño sostenido'],
     limitations: [
@@ -483,7 +483,7 @@ export function identifyTeamWinConditions(
     realizable: snowballRealizable,
     status: deriveStatus(snowballRealizable, snowballScore, earlyDominators.length >= 1),
     score: snowballScore,
-    responsibleChampions: earlyDominators.map(e => e.championId).slice(0, 4),
+    responsibleChampions: earlyDominators.map(e => e.championId).slice(0, 5),
     plan: 'Imponer prioridad de líneas desde nivel 1-6 para invadir jungla, asegurar Larvas/Heraldo y acelerar el ritmo antes del escalado rival.',
     prerequisites: ['Al menos 2 campeones con poder temprano alto', 'Al menos 2 líneas con prioridad de empuje para apoyar invasiones', 'Herramientas de asedio o dive para cerrar torres'],
     limitations: [
@@ -545,7 +545,7 @@ export function identifyTeamWinConditions(
     realizable: zoneRealizable,
     status: deriveStatus(zoneRealizable, zoneScore, dedicatedZoneControllers.length >= 1),
     score: zoneScore,
-    responsibleChampions: dedicatedZoneControllers.map(z => z.championId).slice(0, 4),
+    responsibleChampions: dedicatedZoneControllers.map(z => z.championId).slice(0, 5),
     plan: 'Sellar accesos estrechos, terreno y cuellos de botella de río para denegar entradas rivales y forzar combates en zonas favorables.',
     prerequisites: [
       'Al menos 2 fuentes de control de área, terreno o perímetro defensivo',
@@ -578,7 +578,7 @@ export function identifyTeamWinConditions(
     realizable: skirmishRealizable,
     status: deriveStatus(skirmishRealizable, skirmishScore, skirmishPieces.length >= 1),
     score: skirmishScore,
-    responsibleChampions: skirmishPieces.map(s => s.championId).slice(0, 4),
+    responsibleChampions: skirmishPieces.map(s => s.championId).slice(0, 5),
     plan: 'Dominar escaramuzas 2v2 y 3v3 en río y jungla aprovechando prioridad de líneas para rotar primero y romper el mapa antes del 5v5.',
     prerequisites: [
       'Al menos 2 campeones fuertes en escaramuza temprana/media (río 2v2 / 3v3)',
@@ -713,7 +713,7 @@ export function evaluateWinConditionSystem(
     a =>
       a.cap.utility.inflatedResistancesTank ||
       (a.cap.utility.hasEnchanterSteroid && !(a.role === 'MID' && a.cap.damageProfile.primaryStyle === 'MAGIC' && a.cap.offensive.hasAOEInitiation)) ||
-      (a.cap.isMelee && a.cap.offensive.hasAOEInitiation)
+      (a.cap.isMelee && (a.cap.offensive.hasAOEInitiation || a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasDisengagePeel || a.cap.mobility.hasDashes))
   );
   const sustainedCarryDps = allySquad.filter(
     a =>

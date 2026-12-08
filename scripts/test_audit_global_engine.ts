@@ -25,6 +25,7 @@ import {
 } from '../src/utils/dynamicRoleResolver';
 import {
   applyAction,
+  buildCompetitiveState,
   getActiveTurn,
   resolveRoster,
   resolveSideRoleConstraints,
@@ -42,6 +43,13 @@ import {
 import { computeTeamStrategicState } from '../src/engines/strategicStateEngine';
 import { evaluateAllMechanicalInteractions } from '../src/utils/mechanicalInteractions';
 import { evaluateCompositionValue } from '../src/utils/compositionValueEngine';
+import { getDirectionalRangeShift } from '../src/utils/laneDirectionalShifts';
+import { getChampionCapabilities } from '../src/utils/championCapabilities';
+import { getChampionLaneProfile } from '../src/utils/championLaneProfiles';
+import {
+  CANONICAL_SCENARIO_ARCHETYPES,
+  createPristineTacticalScenario,
+} from '../src/utils/scenarioValidationEngine';
 import { autoFillRandomDraft } from '../src/utils/autoFillDraft';
 import {
   appendTimelineEvent,
@@ -753,6 +761,193 @@ check('E10: generateDraftLearningSummaryDeterministic registra ROLE_SWAP (Aatrox
   assert.ok(summary.draftEvolution?.includes('Aatrox (SUPPORT → TOP)'), `draftEvolution debe incluir el swap: ${summary.draftEvolution}`);
   assert.ok(summary.keyDecisions?.some(d => /Aatrox.*SUPPORT → TOP/i.test(d)), 'keyDecisions debe listar el swap cronológicamente');
   assert.ok(summary.whatYouDidWell?.some(w => /Aatrox.*SUPPORT → TOP/i.test(w)), 'whatYouDidWell debe reconocer pasar de SUPPORT a TOP');
+});
+
+check('E11: Escenarios tácticos asignan roles viables (cero Aatrox SUPPORT) y preservan multi-swap', () => {
+  for (const arch of CANONICAL_SCENARIO_ARCHETYPES) {
+    const scen = createPristineTacticalScenario(OFFICIAL_173_CHAMPIONS, 'BLUE', arch.id, 'PICK', 'LATE');
+    for (const slot of scen.initialState.bluePicks) {
+      const assess = getRoleViabilityAssessment(slot.championId, slot.role);
+      assert.ok(
+        assess.tier !== 'NON_VIABLE' && assess.tier !== 'STRUCTURALLY_COSTLY',
+        `Escenario ${arch.id} asignó ${slot.championId} a rol inviable ${slot.role} (${assess.tier})`
+      );
+    }
+    for (const slot of scen.initialState.redPicks) {
+      const assess = getRoleViabilityAssessment(slot.championId, slot.role);
+      assert.ok(
+        assess.tier !== 'NON_VIABLE' && assess.tier !== 'STRUCTURALLY_COSTLY',
+        `Escenario ${arch.id} (rival) asignó ${slot.championId} a rol inviable ${slot.role} (${assess.tier})`
+      );
+    }
+  }
+});
+
+check('E12: buildCompetitiveState no filtra rol faltante (SUPPORT) en picks rivales ciegos', () => {
+  const blindedState: DraftState = {
+    playerSide: 'BLUE',
+    turnIndex: 18,
+    bluePicks: [
+      { role: 'TOP', championId: 'Ornn', isAssigned: true },
+      { role: 'JUNGLE', championId: 'Aatrox', isAssigned: true },
+      { role: 'MID', championId: 'Azir', isAssigned: true },
+      { role: 'ADC', championId: null, isAssigned: false },
+      { role: 'SUPPORT', championId: 'Maokai', isAssigned: true },
+    ],
+    redPicks: [
+      { role: 'TOP', championId: 'Renekton', isAssigned: false },
+      { role: 'JUNGLE', championId: 'Elise', isAssigned: false },
+      { role: 'MID', championId: 'Draven', isAssigned: false },
+      { role: 'ADC', championId: 'Ahri', isAssigned: false },
+      { role: 'SUPPORT', championId: null, isAssigned: false },
+    ],
+    blueBans: ['Caitlyn', 'Vex', 'Jax', 'LeeSin', 'Hwei'],
+    redBans: ['Nautilus', 'Thresh', 'Lulu', 'Zed', 'Viktor'],
+  };
+
+  const compState = buildCompetitiveState(blindedState, OFFICIAL_173_CHAMPIONS, { side: 'BLUE', type: 'PICK' });
+  const unknownBlob = compState.unknownInformation.join(' | ');
+  assert.ok(/falta revelar 1 pick\(s\) futuro\(s\)/i.test(unknownBlob), `Debe indicar 1 pick futuro pendiente: ${unknownBlob}`);
+  assert.ok(!/Rojo:.*SUPPORT/i.test(unknownBlob), `No debe filtrar rol oculto SUPPORT de Rojo: ${unknownBlob}`);
+});
+
+check('E13: B5 ADC en comp AP/tanque prioriza tiradores físicos sostenidos sobre mages y preserva simetría', () => {
+  const state: DraftState = {
+    playerSide: 'BLUE',
+    turnIndex: 18,
+    bluePicks: [
+      { role: 'TOP', championId: 'Ornn', isAssigned: true },
+      { role: 'JUNGLE', championId: 'Aatrox', isAssigned: true },
+      { role: 'MID', championId: 'Azir', isAssigned: true },
+      { role: 'ADC', championId: null, isAssigned: false },
+      { role: 'SUPPORT', championId: 'Maokai', isAssigned: true },
+    ],
+    redPicks: [
+      { role: 'TOP', championId: 'Renekton', isAssigned: false },
+      { role: 'JUNGLE', championId: 'Elise', isAssigned: false },
+      { role: 'MID', championId: 'Draven', isAssigned: false },
+      { role: 'ADC', championId: 'Ahri', isAssigned: false },
+      { role: 'SUPPORT', championId: null, isAssigned: false },
+    ],
+    blueBans: ['Caitlyn', 'Vex', 'Jax', 'LeeSin', 'Hwei'],
+    redBans: ['Nautilus', 'Thresh', 'Lulu', 'Zed', 'Viktor'],
+  };
+
+  const report = recommendDecision(state, OFFICIAL_173_CHAMPIONS, { onlyRoles: ['ADC'] });
+  const scoreMap = new Map(report.all.map(o => [o.action.championId, o.expectedValue]));
+  for (const marksman of ['Varus', 'Ashe', 'Jhin']) {
+    for (const mage of ['Seraphine', 'Brand']) {
+      const mScore = scoreMap.get(marksman);
+      const aScore = scoreMap.get(mage);
+      assert.ok(mScore !== undefined && aScore !== undefined, `Faltan scores para ${marksman}/${mage}`);
+      assert.ok(mScore > aScore, `${marksman} (${mScore}) debe superar a ${mage} (${aScore}) como B5 ADC`);
+    }
+  }
+
+  const blueSide = [
+    { championId: 'Ornn', role: 'TOP' as Role, roleConfirmed: true },
+    { championId: 'Aatrox', role: 'JUNGLE' as Role, roleConfirmed: true },
+    { championId: 'Azir', role: 'MID' as Role, roleConfirmed: true },
+    { championId: 'Varus', role: 'ADC' as Role, roleConfirmed: true },
+    { championId: 'Maokai', role: 'SUPPORT' as Role, roleConfirmed: true },
+  ];
+  const redSide = [
+    { championId: 'Malphite', role: 'TOP' as Role, roleConfirmed: true },
+    { championId: 'Sejuani', role: 'JUNGLE' as Role, roleConfirmed: true },
+    { championId: 'Orianna', role: 'MID' as Role, roleConfirmed: true },
+    { championId: 'Jinx', role: 'ADC' as Role, roleConfirmed: true },
+    { championId: 'Thresh', role: 'SUPPORT' as Role, roleConfirmed: true },
+  ];
+  const cAB = evaluateCompositionValue({ allyTeam: blueSide, enemyTeam: redSide });
+  const cBA = evaluateCompositionValue({ allyTeam: redSide, enemyTeam: blueSide });
+  assert.equal(cAB.compositionValue + cBA.compositionValue, 100, 'Simetría comp(A,B)+comp(B,A)=100 debe mantenerse');
+  const cAA = evaluateCompositionValue({ allyTeam: blueSide, enemyTeam: blueSide });
+  assert.equal(cAA.compositionValue, 50, 'Auto-emparejamiento comp(A,A)=50 debe mantenerse');
+});
+
+check('E14: Ventaja de rango Jhin vs Draven es asimétrica y Elise/Ahri tienen amenazas precisas', () => {
+  const jhinCap = getChampionCapabilities('Jhin');
+  const dravenCap = getChampionCapabilities('Draven');
+  const jhinProf = getChampionLaneProfile('Jhin');
+  const dravenProf = getChampionLaneProfile('Draven');
+
+  const jhinShift = getDirectionalRangeShift(jhinProf, jhinCap, dravenProf, dravenCap);
+  const dravenShift = getDirectionalRangeShift(dravenProf, dravenCap, jhinProf, jhinCap);
+  assert.ok(!(jhinShift.advantage && dravenShift.advantage), 'Dos campeones no pueden tener ambos ventaja de rango mutua');
+  assert.ok(!dravenShift.advantage, 'Draven no debe recibir ventaja de rango frente a Jhin');
+
+  const ss = computeTeamStrategicState({
+    allyTeam: [
+      { championId: 'Ornn', role: 'TOP', roleConfirmed: true },
+      { championId: 'Aatrox', role: 'JUNGLE', roleConfirmed: true },
+      { championId: 'Azir', role: 'MID', roleConfirmed: true },
+      { championId: 'Varus', role: 'ADC', roleConfirmed: true },
+      { championId: 'Maokai', role: 'SUPPORT', roleConfirmed: true },
+    ],
+    enemyTeam: [
+      { championId: 'Renekton', role: 'TOP', roleConfirmed: false },
+      { championId: 'Elise', role: 'JUNGLE', roleConfirmed: false },
+      { championId: 'Draven', role: 'MID', roleConfirmed: false },
+      { championId: 'Ahri', role: 'ADC', roleConfirmed: false },
+    ],
+    side: 'BLUE',
+    roster: OFFICIAL_173_CHAMPIONS,
+  });
+  assert.equal(ss.waitingRisk.level, 'LOW', 'Quinteto aliado 5/5 debe reportar waitingRisk LOW');
+  assert.ok(
+    !ss.urgentThreats.some(t => /Ahri.*daño porcentual\/verdadero/i.test(t)),
+    'Ahri no debe disparar advertencia de daño porcentual/verdadero antitanque'
+  );
+});
+
+check('E15: 5/5 vs 4/5 mantiene honestidad incompleta, decimales redondeados, restricciones válidas y prosa Rappel limpia', () => {
+  const draft5v4: DraftState = {
+    playerSide: 'BLUE',
+    turnIndex: 18,
+    bluePicks: [
+      { role: 'TOP', championId: 'Ornn', isAssigned: true },
+      { role: 'JUNGLE', championId: 'Aatrox', isAssigned: true },
+      { role: 'MID', championId: 'Azir', isAssigned: true },
+      { role: 'ADC', championId: null, isAssigned: false },
+      { role: 'SUPPORT', championId: 'Maokai', isAssigned: true },
+    ],
+    redPicks: [
+      { role: 'TOP', championId: 'Renekton', isAssigned: false },
+      { role: 'JUNGLE', championId: 'Elise', isAssigned: false },
+      { role: 'MID', championId: 'Draven', isAssigned: false },
+      { role: 'ADC', championId: 'Ahri', isAssigned: false },
+      { role: 'SUPPORT', championId: null, isAssigned: false },
+    ],
+    blueBans: ['Caitlyn', 'Vex', 'Jax', 'LeeSin', 'Hwei'],
+    redBans: ['Nautilus', 'Thresh', 'Lulu', 'Zed', 'Viktor'],
+  };
+
+  const ev = evaluateDraftDeterministic(draft5v4, 'Varus', 'ADC', 'Front-to-back teamfight', OFFICIAL_173_CHAMPIONS);
+  const compEvidence = ev.evidencePackage?.compositionEvidence;
+  assert.equal(compEvidence?.draftCompleteness?.isDraftComplete, false, '5/5 vs 4/5 no es draft completo');
+  assert.ok(
+    (compEvidence?.unresolvedAspects?.length ?? 0) > 0,
+    '5/5 vs 4/5 debe reportar aspectos pendientes del rival en unresolvedAspects'
+  );
+  assert.ok(
+    !(compEvidence?.executionConstraints || []).some(c => /^Plan principal aliado definido/i.test(c)),
+    'executionConstraints no debe incluir resumen neutro de plan completo como fricción/riesgo'
+  );
+
+  const delta = ev.pickEvolutionDelta;
+  assert.ok(delta, 'Debe generar pickEvolutionDelta');
+  for (const val of [delta!.deltaComp, delta!.deltaLane, delta!.deltaOverall]) {
+    assert.ok(!/\.\d{2,}/.test(String(val)), `Delta ${val} no debe exponer artefactos de coma flotante`);
+  }
+
+  const mech = evaluateAllMechanicalInteractions(champById('Elise'), champById('Zed'), 'ENEMY');
+  const rappel = mech.find(m => m.interactionType === 'INVULNERABILITY_BURST_COUNTER');
+  if (rappel) {
+    assert.ok(
+      !/activa protección defensiva [A-ZÁÉÍÓÚ]/.test(rappel.description),
+      `Rappel no debe concatenar oración en mayúscula sin paréntesis: ${rappel.description}`
+    );
+  }
 });
 
 console.log(`\n🎉 AUDITORÍA TRANSVERSAL COMPLETADA: ${passed} checks OK`);

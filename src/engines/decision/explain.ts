@@ -162,7 +162,7 @@ export function explain(
     }
     if (gap <= epsFor(c)) parts.push(`es equivalente en valor: elegila si querés reservar ${best.championName}${best.lossRiskIfWaiting < 0.15 ? ' (el rival difícilmente lo toma)' : ' aun a riesgo de perderlo'}`);
     if (a.kind === 'PICK' && c.lossRiskIfWaiting < 0.1) parts.push('podés reservarla: el modelo no ve al rival tomándola pronto');
-    if (a.kind === 'PICK' && m.resolvedNeeds.length && !best.marginal.resolvedNeeds.some(n => m.resolvedNeeds.includes(n))) parts.push(`si la prioridad es ${m.resolvedNeeds.join(' y ')}`);
+    if (a.kind === 'PICK' && m.resolvedNeeds.length && !best.marginal.resolvedNeeds.some(n => m.resolvedNeeds.includes(n))) parts.push(`elegila si priorizás ${m.resolvedNeeds.join(' y ')}`);
     whenToChoose = parts.length ? cap(parts.join('; ')) + '.' : `Si el contexto cambia (p. ej. el rival ya no puede responder con ${worst?.championName || 'su mejor opción'}).`;
   }
   const evidence: string[] = [];
@@ -182,8 +182,9 @@ export function explain(
   if (a.kind === 'PICK') {
     const oppPick = filledPicks(draft, a.side === 'BLUE' ? 'RED' : 'BLUE').find(p => p.role === a.role && p.isAssigned !== false);
     const unconf = oppPick ? [] : unconfirmedEnemyCandidatesAt(draft, a.side, a.role!);
+    const roleConfirmTag = (draft.timeline?.length ?? 0) > 0 ? 'rol asignado en draft' : 'rol asignado en tablero';
     evidence.push(oppPick
-      ? `Línea ${a.role}: ${name} vs ${championName(oppPick.championId!, roster)} (rol confirmado) → ${c.laneValue}.`
+      ? `Línea ${a.role}: ${name} vs ${championName(oppPick.championId!, roster)} (${roleConfirmTag}) → ${c.laneValue}.`
       : unconf.length
       ? `Línea ${a.role}: sin rival confirmado; expectativa ponderada ante roles ocultos [${unconf.map(u => `${championName(u.championId, roster)} ~${Math.round(u.weight * 100)}%`).join(', ')}] → ${c.laneValue}.`
       : `Línea ${a.role}: sin rival confirmado en ese rol; se usa seguridad de pick ciego (${c.laneValue}), no un matchup.`);

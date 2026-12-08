@@ -9,7 +9,7 @@ import { isGeneralizedSplitPusher, isPeelerChampion } from './relationshipEngine
 import { getAbilityModels } from '../engines/interactions';
 
 import type { EvaluatedParticipant } from './compositionValueEngine';
-import { CompositionLedger, assessCarryProtection, ratingToLevel } from './compositionValueEngine';
+import { CompositionLedger, assessCarryProtection, hasHardCcUlt, isMajorTrueDamageThreat, ratingToLevel } from './compositionValueEngine';
 
 export interface DirectionalCtx {
   allySquad: EvaluatedParticipant[];
@@ -76,7 +76,13 @@ export function directionalSection1(ctx: DirectionalCtx): void {
       )
     );
 
-    // 4. Long-Range Projectile / Ranged AoE Pick Initiate (e.g. Ashe R, Varus R, Jhin R, Seraphine R, Sona R)
+    // 4. Long-Range Projectile / Ranged AoE Pick Initiate (e.g. Ashe R, Varus R, Seraphine R, Sona R)
+    const hasRangedHardCc = Boolean(
+      a.cap.crowdControl.hasKnockup ||
+      a.cap.crowdControl.hasSuppression ||
+      a.cap.crowdControl.hasPerimeterStun ||
+      hasHardCcUlt(a.championId)
+    );
     const isRangedInitiate = Boolean(
       !a.cap.isMelee &&
       !hasPhysicalDash &&
@@ -84,7 +90,7 @@ export function directionalSection1(ctx: DirectionalCtx): void {
       !hasBlink &&
       !isHook &&
       (a.cap.offensive.hasMajorProjectileUlt || a.cap.offensive.hasAOEInitiation) &&
-      (a.cap.crowdControl.hasKnockup || a.cap.offensive.hasAOEInitiation || a.cap.crowdControl.hasSuppression || a.cap.crowdControl.hasPerimeterStun)
+      hasRangedHardCc
     );
 
     // 5. Melee Walk-in Initiate without dashes/charges/blinks (e.g. Udyr, Darius)
@@ -414,7 +420,7 @@ export function directionalSection1(ctx: DirectionalCtx): void {
       const bWall = enemySquad.find(b => b.cap.defensive.hasProjectileWall);
       const bSpellShield = enemySquad.find(b => b.cap.defensive.hasSpellShield && enemySquishies.some(s => s.championId === b.championId));
 
-      if (a.cap.offensive.hasMajorProjectileUlt) {
+      if (a.cap.offensive.hasMajorProjectileUlt && hasRangedHardCc) {
         if (bWall) {
           ledger.record({
             mechanicalEventId: `PROJECTILE_WALL_BLOCKS_RANGED_PICK_${a.championId}_VS_${bWall.championId}`,
@@ -699,8 +705,10 @@ export function directionalSection3(ctx: DirectionalCtx): void {
   const usedShredders = new Set<string>();
   const isSustainedAntiTank = (b: EvaluatedParticipant) => Boolean(
     !b.cap.utility.inflatedResistancesTank &&
-    (b.cap.offensive.hasTrueDamage ||
-      (b.cap.offensive.hasPercentMaxHp && (b.prof?.latePower !== 'LOW' || b.cap.offensive.isAutoAttackReliant)) ||
+    (isMajorTrueDamageThreat(b.cap) ||
+      (b.cap.offensive.hasPercentMaxHp &&
+        !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) &&
+        (b.prof?.latePower !== 'LOW' || b.cap.offensive.isAutoAttackReliant)) ||
       (b.cap.offensive.hasResistanceSteal && b.prof?.latePower !== 'LOW') ||
       (b.cap.offensive.isOnHitHypercarry && b.cap.offensive.isAutoAttackReliant))
   );
@@ -715,12 +723,12 @@ export function directionalSection3(ctx: DirectionalCtx): void {
 
     if (!isTank) continue;
 
-    // Sustained shredder: carries with % max HP (non-early burst), true damage, resistance steal, or on-hit hypercarry
+    // Sustained shredder: carries with % max HP (non-early burst), major true damage, resistance steal, or on-hit hypercarry
     const oppShredder = enemySquad.find(b => !usedShredders.has(b.championId) && isSustainedAntiTank(b));
 
     if (oppShredder) {
       usedShredders.add(oppShredder.championId);
-      const isTrueDmg = Boolean(oppShredder.cap.offensive.hasTrueDamage);
+      const isTrueDmg = isMajorTrueDamageThreat(oppShredder.cap);
       const isPercentDmg = Boolean(oppShredder.cap.offensive.hasPercentMaxHp);
 
       const shredType = isTrueDmg && isPercentDmg
@@ -784,14 +792,16 @@ export function directionalSection4(ctx: DirectionalCtx): void {
   // ---------------------------------------------------------------------------
   // 4. RANGE, SPACING, POKE ATTRITION & ZONE CONTROL
   // ---------------------------------------------------------------------------
+  const usedHealers = new Set<string>();
   for (const poker of allySquad) {
     const isArtillery = Boolean(!poker.cap.isMelee && poker.cap.attackRange >= 600);
     const isLongRangeMarksman = Boolean(!poker.cap.isMelee && poker.cap.attackRange >= 575);
     const isPokeCaster = Boolean(
       !poker.cap.isMelee &&
+      !poker.cap.mobility.hasDashes &&
       poker.cap.damageProfile.dealsMagic &&
       (!poker.cap.utility.hasEnchanterSteroid || poker.cap.attackRange >= 600 || poker.cap.offensive.hasMajorProjectileUlt) &&
-      (poker.cap.offensive.hasMajorProjectileUlt || poker.cap.attackRange >= 550)
+      (ratingToLevel(poker.prof?.poke) >= 3 || poker.cap.attackRange >= 600)
     );
 
     if (!isArtillery && !isLongRangeMarksman && !isPokeCaster) continue;
@@ -802,7 +812,10 @@ export function directionalSection4(ctx: DirectionalCtx): void {
       !b.cap.utility.inflatedResistancesTank
     ));
     const oppWall = enemySquad.find(b => b.cap.defensive.hasProjectileWall);
-    const oppHealer = enemySquad.find(b => b.cap.utility.hasEnchanterSteroid);
+    const isHeavyPokeProfile = isArtillery || ratingToLevel(poker.prof?.poke) >= 3;
+    const oppHealer = isHeavyPokeProfile
+      ? enemySquad.find(b => !usedHealers.has(b.championId) && b.cap.utility.hasEnchanterSteroid)
+      : undefined;
     const allyHasFrontlinePeel = allySquad.some(p => p !== poker && (
       p.cap.utility.inflatedResistancesTank ||
       p.cap.crowdControl.createsAntiDashZone ||
@@ -838,6 +851,7 @@ export function directionalSection4(ctx: DirectionalCtx): void {
         netShift: -2.5
       });
     } else if (oppHealer) {
+      usedHealers.add(oppHealer.championId);
       ledger.record({
         mechanicalEventId: `SUSTAIN_HEALS_THROUGH_POKE_${poker.championId}_VS_${oppHealer.championId}`,
         category: 'RANGE_SPACING_ZONE',
@@ -1294,7 +1308,7 @@ export function directionalSection8(ctx: DirectionalCtx): void {
     if (physicalCount >= 4 && mixedOrTrueCount === 0) {
       const primaryAdc = allySquad.find(a => a.damageType === 'PHYSICAL' && !a.cap.isMelee) || allySquad[0];
       const zeroMagic = magicCount === 0;
-      const monoPenalty = zeroMagic ? (enemyTanks.length >= 2 ? -5.5 : -4.0) : -1.5;
+      const monoPenalty = zeroMagic ? (enemyTanks.length >= 2 ? -7.5 : -4.0) : -1.5;
       ledger.record({
         mechanicalEventId: `ARMOR_ITEMIZATION_EXPLOITS_MONO_PHYSICAL_VS_${primaryTank.championId}_AGAINST_${primaryAdc.championId}`,
         category: 'DAMAGE_PROFILE_RESISTANCE',
@@ -1315,7 +1329,7 @@ export function directionalSection8(ctx: DirectionalCtx): void {
     } else if (magicCount >= 4 && mixedOrTrueCount === 0) {
       const primaryAp = allySquad.find(a => a.damageType === 'MAGIC' && !a.cap.isMelee) || allySquad[0];
       const zeroPhys = physicalCount === 0;
-      const monoPenalty = zeroPhys ? (enemyTanks.length >= 2 ? -5.5 : -4.0) : -1.5;
+      const monoPenalty = zeroPhys ? (enemyTanks.length >= 2 ? -7.5 : -4.0) : -1.5;
       ledger.record({
         mechanicalEventId: `MR_ITEMIZATION_EXPLOITS_MONO_MAGIC_VS_${primaryTank.championId}_AGAINST_${primaryAp.championId}`,
         category: 'DAMAGE_PROFILE_RESISTANCE',
@@ -1354,7 +1368,7 @@ export function directionalSection8(ctx: DirectionalCtx): void {
     }
 
     const trueDamageThreats = allySquad.filter(
-      a => a.cap.offensive.hasTrueDamage || a.cap.damageProfile?.primaryStyle === 'TRUE'
+      a => isMajorTrueDamageThreat(a.cap) || a.cap.damageProfile?.primaryStyle === 'TRUE'
     );
     if (trueDamageThreats.length > 0 && enemyTanks.length > 0 && magicCount + mixedOrTrueCount >= 1) {
       ledger.record({

@@ -388,7 +388,10 @@ export default function DecisionInsightCard({
                     {t('modals.insight.pending')}
                   </div>
                   <p className="text-lo-beige/90 leading-snug">
-                    {compEvidence.unresolvedAspects?.[0] || t('modals.insight.pendingDefault')}
+                    {compEvidence.unresolvedAspects?.[0] ||
+                      (draftCompleteness && !draftCompleteness.isDraftComplete
+                        ? t('modals.insight.pendingPartial')
+                        : t('modals.insight.pendingDefault'))}
                   </p>
                 </div>
 

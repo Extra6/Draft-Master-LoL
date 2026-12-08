@@ -440,14 +440,21 @@ export function buildCompetitiveState(
 
   const known: string[] = [];
   const unknown: string[] = [];
+  const currentPlayerSide = draft.playerSide || 'BLUE';
   (['BLUE', 'RED'] as Side[]).forEach(s => {
     const label = s === 'BLUE' ? 'Azul' : 'Rojo';
     known.push(`${label}: ${sides[s].picks.length}/5 picks, ${sides[s].bans.length}/5 bans públicos.`);
     if (sides[s].unknownRoleSlots.length) {
       unknown.push(`${label}: rol sin confirmar para ${sides[s].unknownRoleSlots.map(id => championName(id, champs)).join(', ')}.`);
     }
-    if (sides[s].openRoles.length) {
-      unknown.push(`${label}: picks futuros desconocidos para ${sides[s].openRoles.join(', ')}.`);
+    const remainingPicks = Math.max(0, 5 - sides[s].picks.length);
+    if (remainingPicks > 0) {
+      const hasExplicitEnemyRoles = picksOf(draft, s).some(p => Boolean(p.championId) && p.isAssigned !== false);
+      if (sides[s].unknownRoleSlots.length === 0 && (s === currentPlayerSide || hasExplicitEnemyRoles)) {
+        unknown.push(`${label}: picks futuros desconocidos para ${sides[s].openRoles.join(', ')}.`);
+      } else {
+        unknown.push(`${label}: falta revelar ${remainingPicks} pick(s) futuro(s) (asignación de roles aún abierta).`);
+      }
     }
   });
   const fearlessIds = (draft.fearlessLockedIds || []).filter(Boolean);

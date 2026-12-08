@@ -1079,16 +1079,19 @@ export function buildDraftEvidencePackage(
     const sacrifices: string[] = [];
     const supportingEvidence: string[] = [...mechEvidenceNotes];
 
-    if (candLaneScore > engineLaneValue + 3) {
-      improves.push(`Valor de línea superior (+${candLaneScore - engineLaneValue} pts vs ${selectedChamp}) en ${role}.`);
-    } else if (candLaneScore < engineLaneValue - 3) {
-      sacrifices.push(`Cede estabilidad/presión de línea (-${engineLaneValue - candLaneScore} pts vs ${selectedChamp}).`);
+    const round1 = (n: number) => Math.round(n * 10) / 10;
+    const laneDiff = round1(candLaneScore - engineLaneValue);
+    if (laneDiff > 3) {
+      improves.push(`Valor de línea superior (+${laneDiff} pts vs ${selectedChamp}) en ${role}.`);
+    } else if (laneDiff < -3) {
+      sacrifices.push(`Cede estabilidad/presión de línea (${laneDiff} pts vs ${selectedChamp}).`);
     }
 
-    if (candComp.compositionValue > engineCompositionValue + 3) {
-      improves.push(`Mayor encaje estructural 5v5 (+${candComp.compositionValue - engineCompositionValue} pts de composición).`);
-    } else if (candComp.compositionValue < engineCompositionValue - 3) {
-      sacrifices.push(`Menor aporte colectivo en 5v5 (-${engineCompositionValue - candComp.compositionValue} pts).`);
+    const compDiff = round1(candComp.compositionValue - engineCompositionValue);
+    if (compDiff > 3) {
+      improves.push(`Mayor encaje estructural 5v5 (+${compDiff} pts de composición).`);
+    } else if (compDiff < -3) {
+      sacrifices.push(`Menor aporte colectivo en 5v5 (${compDiff} pts).`);
     }
 
     if (requiresFlexibility) {
@@ -1134,7 +1137,14 @@ export function buildDraftEvidencePackage(
       sacrifices.push(viability.costSummary);
     }
     if (sacrifices.length === 0) {
-      sacrifices.push(`Ajusta prioridades hacia ${candWinConEs} en lugar del perfil de ${selectedChamp}.`);
+      if (candComp.primaryWinCondition !== compositionEvidence.primaryWinCondition) {
+        sacrifices.push(`Ajusta prioridades hacia ${candWinConEs} en lugar del perfil de ${selectedChamp}.`);
+      } else if (candCaps?.damageProfile?.primaryStyle && candCaps.damageProfile.primaryStyle !== selDamageStyle) {
+        const lostDmgLabel = selDamageStyle === 'MAGIC' ? 'daño mágico' : selDamageStyle === 'PHYSICAL' ? 'daño físico' : 'daño mixto';
+        sacrifices.push(`Desplaza el perfil de ${lostDmgLabel} de ${selectedChamp} dentro de ${role}.`);
+      } else {
+        sacrifices.push(`Varía herramientas tácticas respecto a ${selectedChamp} manteniendo la misma condición de victoria principal.`);
+      }
     }
     if (improves.length === 0) {
       if (candCaps?.utility?.hasEnchanterSteroid || candCaps?.defensive?.hasAllyRescue) {

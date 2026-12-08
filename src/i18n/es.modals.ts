@@ -170,6 +170,7 @@ export const esModalsMessages = {
   "modals.insight.originEngineTitle": "Evaluado 100% de forma autónoma por el Motor Determinista Interno",
   "modals.insight.pending": "Pendiente por Definir",
   "modals.insight.pendingDefault": "Composición completa (5/5 por lado).",
+  "modals.insight.pendingPartial": "Faltan selecciones por revelar para completar el 5v5.",
   "modals.insight.probableSynergy": "Sinergia Estratégica Probable",
   "modals.insight.problemCreated": "Problema / Coste que Genera",
   "modals.insight.problemSolved": "Problema que Resuelve",

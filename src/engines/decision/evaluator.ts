@@ -29,7 +29,7 @@ import { getChampionCapabilities } from '../../utils/championCapabilities';
 import { getAbilityEffectProfile } from '../../utils/abilityEffectProfiles';
 import { getChampionLaneProfile } from '../../utils/championLaneProfiles';
 import { calculateLaneValue } from '../../utils/laneValueEngine';
-import { assessCarryProtection, evaluateCompositionValue, evaluateParticipants, hasHardCcUlt, isMeleeTfOf, ratingToLevel, TeamCompositionParticipant, type EvaluatedParticipant } from '../../utils/compositionValueEngine';
+import { assessCarryProtection, evaluateCompositionValue, evaluateParticipants, hasHardCcUlt, isMajorTrueDamageThreat, isMeleeTfOf, ratingToLevel, TeamCompositionParticipant, type EvaluatedParticipant } from '../../utils/compositionValueEngine';
 import { isGeneralizedSplitPusher, isPeelerChampion } from '../../utils/relationshipEngine';
 import { calculateDeterministicBlindPickLaneValue } from '../../utils/draftEvidenceBuilder';
 import { computeTeamStrategicState, extractSideParticipants } from '../strategicStateEngine';
@@ -1137,8 +1137,8 @@ export function contextualFitScore(
     }
   }
   const hasObjectiveZoneAlly = allyCaps.some(a => a.cap.utility.createsTerrain || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.utility.inflatedResistancesTank);
-  const hasEpicDpsAlly = allyCaps.some(a => (!a.cap.isMelee && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry)) || a.cap.offensive.hasPercentMaxHp);
-  const candIsEpicDps = (!cap.isMelee && (cap.offensive.isAutoAttackReliant || cap.offensive.isOnHitHypercarry)) || cap.offensive.hasPercentMaxHp;
+  const hasEpicDpsAlly = allyCaps.some(a => (!a.cap.isMelee && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry)) || (!a.cap.utility.inflatedResistancesTank && a.cap.offensive.hasPercentMaxHp));
+  const candIsEpicDps = (!cap.isMelee && (cap.offensive.isAutoAttackReliant || cap.offensive.isOnHitHypercarry)) || (!cap.utility.inflatedResistancesTank && cap.offensive.hasPercentMaxHp);
   const candIsPitController = Boolean(cap.utility.createsTerrain || cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding);
   if (allyCaps.length >= 2) {
     if (hasObjectiveZoneAlly && !hasEpicDpsAlly && candIsEpicDps) score += 5;
@@ -1163,9 +1163,9 @@ export function contextualFitScore(
       score -= 10;
     }
   }
-  if (enemyTanks >= 2 && (cap.offensive.hasPercentMaxHp || cap.offensive.hasTrueDamage || cap.offensive.isOnHitHypercarry)) {
+  if (enemyTanks >= 2 && ((!cap.utility.inflatedResistancesTank && cap.offensive.hasPercentMaxHp) || isMajorTrueDamageThreat(cap) || cap.offensive.isOnHitHypercarry)) {
     score += 9;
-  } else if (enemyTanks >= 1 && (cap.offensive.hasTrueDamage || cap.damageProfile.primaryStyle === 'TRUE')) {
+  } else if (enemyTanks >= 1 && (isMajorTrueDamageThreat(cap) || cap.damageProfile.primaryStyle === 'TRUE')) {
     score += 5;
   }
   if (enemyHardEngage >= 2 && (candIsHardDisengage || isPeelerChampion(champId))) {

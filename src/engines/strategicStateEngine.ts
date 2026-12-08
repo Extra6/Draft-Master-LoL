@@ -33,6 +33,7 @@ import {
   evaluateRoleAndResourceEconomy,
   evaluateTemporalComparison,
   evaluateWinConditionSystem,
+  isMajorTrueDamageThreat,
   ratingToLevel,
   PlanViability,
   TeamCompositionParticipant,
@@ -752,7 +753,10 @@ function classifyIncompleteNeeds(
   let waitingLevel: 'LOW' | 'MEDIUM' | 'HIGH' = 'LOW';
   let waitingReason = 'Múltiples carriles abiertos: el equipo conserva margen para responder antes de cerrar su estructura.';
 
-  if (urgentCount >= 2 || enemyChokeRisks.length >= 1) {
+  if (openRoles.length === 0) {
+    waitingLevel = 'LOW';
+    waitingReason = 'Alineación completa (5/5): ya no quedan huecos abiertos por cubrir.';
+  } else if (urgentCount >= 2 || enemyChokeRisks.length >= 1) {
     waitingLevel = 'HIGH';
     waitingReason =
       enemyChokeRisks[0] ||
@@ -785,7 +789,7 @@ function buildEnemyThreatsSummary(
     if (enemy.cap.crowdControl.createsAntiDashZone || enemy.cap.crowdControl.hasGrounding) {
       threats.push(`${enemy.championName}: zona anti-dash/grounding que castiga entradas por desplazamiento.`);
     }
-    if (enemy.cap.offensive.hasPercentMaxHp || enemy.cap.offensive.hasTrueDamage) {
+    if (enemy.cap.offensive.hasPercentMaxHp || isMajorTrueDamageThreat(enemy.cap)) {
       threats.push(`${enemy.championName}: daño porcentual/verdadero que reduce eficiencia de armadura/vida pura.`);
     }
     if (enemy.cap.defensive.hasProjectileWall) {
@@ -1011,12 +1015,13 @@ export function computePickEvolutionDelta(params: {
       : { compositionValue: 50, primaryWinCondition: 'UNRESOLVED', realizations: [] as string[] };
   const compAfterEval = evaluateCompositionValue({ allyTeam: allyTeamAfter, enemyTeam });
 
-  const resolvedCompAfter = typeof compScoreAfter === 'number' ? compScoreAfter : compAfterEval.compositionValue;
-  const deltaComp = resolvedCompAfter - compBeforeEval.compositionValue;
-  const deltaLane = laneScore - 50; // Marginal gain/cost vs neutral lane baseline
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  const resolvedCompAfter = typeof compScoreAfter === 'number' ? round1(compScoreAfter) : compAfterEval.compositionValue;
+  const deltaComp = round1(resolvedCompAfter - compBeforeEval.compositionValue);
+  const deltaLane = round1(laneScore - 50); // Marginal gain/cost vs neutral lane baseline
   const overallBefore = allyTeamBefore.length > 0 ? computeOverallValue(50, compBeforeEval.compositionValue) : 50;
   const overallAfter = computeOverallValue(laneScore, resolvedCompAfter);
-  const deltaOverall = overallAfter - overallBefore;
+  const deltaOverall = round1(overallAfter - overallBefore);
 
   const stateBefore = computeTeamStrategicState({
     allyTeam: allyTeamBefore,
@@ -1094,9 +1099,10 @@ export function computePickEvolutionDelta(params: {
       ? `${pickedName} (${roleTag}) resuelve ${resolvedNeeds.join(', ')} (${deltaComp >= 0 ? '+' : ''}${deltaComp} pts comp) y orienta el equipo hacia ${primaryAfter?.labelEs || stateAfter.identity.primaryIdentity}.`
       : `${pickedName} (${roleTag}) ajusta el perfil colectivo (${deltaComp >= 0 ? '+' : ''}${deltaComp} pts comp) hacia ${stateAfter.identity.primaryIdentity}.`;
 
+  const altDelta = typeof bestAlternativeOverall === 'number' ? round1(bestAlternativeOverall - overallAfter) : null;
   const alternativeComparison = bestAlternativeName
-    ? typeof bestAlternativeOverall === 'number'
-      ? `Con ${bestAlternativeName} (${bestAlternativeOverall}/100) el impacto global habría sido ${bestAlternativeOverall - overallAfter >= 0 ? '+' : ''}${bestAlternativeOverall - overallAfter} pts respecto a ${pickedName} (${overallAfter}/100).`
+    ? altDelta !== null
+      ? `Con ${bestAlternativeName} (${round1(bestAlternativeOverall!)}/100) el impacto global habría sido ${altDelta >= 0 ? '+' : ''}${altDelta} pts respecto a ${pickedName} (${round1(overallAfter)}/100).`
       : `Alternativa directa en ese turno: ${bestAlternativeName}.`
     : undefined;
 

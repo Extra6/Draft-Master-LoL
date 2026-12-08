@@ -170,6 +170,7 @@ export const enModalsMessages = {
   "modals.insight.originEngineTitle": "Evaluated 100% autonomously by the Internal Deterministic Engine",
   "modals.insight.pending": "Pending Definition",
   "modals.insight.pendingDefault": "Complete composition (5/5 per side).",
+  "modals.insight.pendingPartial": "Remaining enemy or allied picks are still pending to complete 5v5.",
   "modals.insight.probableSynergy": "Probable Strategic Synergy",
   "modals.insight.problemCreated": "Problem / Cost it Creates",
   "modals.insight.problemSolved": "Problem it Solves",

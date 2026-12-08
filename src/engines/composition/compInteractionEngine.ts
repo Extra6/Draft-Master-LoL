@@ -46,6 +46,34 @@ function isMeleeTfOf(_id: string, cap: ChampionCapabilities): boolean {
   return cap.attackProfile ? cap.attackProfile.isMeleeTeamfight : cap.isMelee;
 }
 
+export function isMajorTrueDamageThreat(cap: ChampionCapabilities): boolean {
+  if (!cap.offensive.hasTrueDamage) return false;
+  if (cap.damageProfile.primaryStyle === 'TRUE' || cap.damageProfile.primaryStyle === 'MIXED') return true;
+  if (cap.offensive.hasDelayedExecute) return true;
+  if (cap.utility.inflatedResistancesTank) {
+    return Boolean(
+      cap.damageProfile.sources.true.includes('R') ||
+      (cap.offensive.hasPercentMaxHp && cap.damageProfile.primaryStyle === 'PHYSICAL')
+    );
+  }
+  if (!cap.isMelee && !cap.offensive.isAutoAttackReliant && cap.damageProfile.primaryStyle === 'MAGIC') {
+    return Boolean(cap.offensive.hasPercentMaxHp);
+  }
+  return true;
+}
+
+function isSustainedCarryDpsKit(id: string, cap: ChampionCapabilities): boolean {
+  if (cap.utility.inflatedResistancesTank || cap.utility.hasEnchanterSteroid) return false;
+  const isMelee = isMeleeTfOf(id, cap);
+  const tfRange = cap.attackProfile?.teamfightRange ?? cap.attackRange;
+  return Boolean(
+    (!isMelee && tfRange >= 500 && (cap.offensive.isAutoAttackReliant || cap.offensive.isOnHitHypercarry)) ||
+      (isMelee &&
+        cap.offensive.isAutoAttackReliant &&
+        (cap.offensive.isOnHitHypercarry || cap.offensive.hasPercentMaxHp || isMajorTrueDamageThreat(cap)))
+  );
+}
+
 function computeCarryCoverageRatio(
   carry: EvaluatedParticipant,
   squad: EvaluatedParticipant[],
@@ -220,11 +248,7 @@ export function buildHolisticProfile(
     if (hasDisengage) disengageTools++;
 
     const tfRange = cap.attackProfile?.teamfightRange ?? cap.attackRange;
-    const isSustained = Boolean(
-      (!isMelee && tfRange >= 500 && (cap.offensive.isAutoAttackReliant || cap.offensive.isOnHitHypercarry)) ||
-        cap.offensive.hasPercentMaxHp ||
-        cap.offensive.hasTrueDamage
-    );
+    const isSustained = isSustainedCarryDpsKit(p.championId, cap);
     if (isSustained) sustainedDps++;
     else if (!isTank && !cap.utility.hasEnchanterSteroid && (cap.offensive.hasDelayedExecute || ratingToLevel(prof?.allIn) >= 3 || style === 'MAGIC')) {
       burstOnly++;
@@ -258,6 +282,8 @@ export function buildHolisticProfile(
     else if (magicMono >= 4 && physicalMono === 0 && mixedOrTrue === 0) damageMixScore = 12;
     else if (physicalMono >= 3 && magicMono === 0 && mixedOrTrue === 0) damageMixScore = 28;
     else if (magicMono >= 3 && physicalMono === 0 && mixedOrTrue === 0) damageMixScore = 30;
+    else if (magicMono >= 4 && physicalMono <= 1 && mixedOrTrue === 0) damageMixScore = 40;
+    else if (physicalMono >= 4 && magicMono <= 1 && mixedOrTrue === 0) damageMixScore = 40;
     else if ((physicalMono >= 2 && magicMono >= 2) || (physicalMono >= 1 && magicMono >= 1 && mixedOrTrue >= 1)) damageMixScore = 92;
   }
 
@@ -576,14 +602,9 @@ export function computePickNeedFulfillmentScore(
       isPeelerChampion(candidateId) ||
       cap.crowdControl.hasDisengagePeel
   );
-  const tfRange = cap.attackProfile?.teamfightRange ?? cap.attackRange;
-  const isSustainedDps = Boolean(
-    (!cap.isMelee && tfRange >= 500 && (cap.offensive.isAutoAttackReliant || cap.offensive.isOnHitHypercarry)) ||
-      cap.offensive.hasPercentMaxHp ||
-      cap.offensive.hasTrueDamage
-  );
+  const isSustainedDps = isSustainedCarryDpsKit(candidateId, cap);
 
-  // Déficit 1: daño mixto crítico (evitar 4-5 AD o 4-5 AP)
+  // Déficit 1: daño mixto crítico (evitar 4-5 AD o 4-5 AP, y evitar sobrecarga mágica 4+1 sin carry físico)
   if (before.counts.physicalMono >= 2 && before.counts.magicMono === 0 && before.counts.mixedOrTrue === 0) {
     if (isMagicSource) {
       const weight = allySquad.length >= 3 ? 6.5 : 3.5;
@@ -606,6 +627,22 @@ export function computePickNeedFulfillmentScore(
       quickAdjustment += penalty;
       guardPenalty += Math.abs(penalty);
       exacerbatedDeficits.push('Agrava perfil mono-AP');
+    }
+  } else if (
+    role === 'ADC' &&
+    allySquad.length >= 3 &&
+    before.counts.magicMono >= 3 &&
+    before.counts.physicalMono <= 1 &&
+    before.counts.mixedOrTrue === 0 &&
+    !allySquad.some(a => !a.cap.isMelee && a.cap.damageProfile.dealsPhysical && a.cap.offensive.isAutoAttackReliant)
+  ) {
+    if (cap.damageProfile.primaryStyle === 'PHYSICAL' && isSustainedDps) {
+      quickAdjustment += 3.5;
+      fulfilledCriticalNeeds.push('Daño físico sostenido para equilibrar carga mágica');
+    } else if (cap.damageProfile.primaryStyle === 'MAGIC' && !isSustainedDps) {
+      quickAdjustment -= 3.5;
+      guardPenalty += 3.5;
+      exacerbatedDeficits.push('Sobrecarga mágica en ADC sin tirador de daño sostenido');
     }
   }
 

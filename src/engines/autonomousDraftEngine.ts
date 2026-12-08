@@ -173,7 +173,18 @@ function toClauseFragment(s: string, asInfinitive = false): string {
       .replace(/^reduce\b/, 'reducir')
       .replace(/^asume\b/, 'asumir')
       .replace(/^depende\b/, 'depender')
-      .replace(/^cambia\b/, 'cambiar');
+      .replace(/^cambia\b/, 'cambiar')
+      .replace(/^ajusta\b/, 'ajustar')
+      .replace(/^varía\b/, 'variar')
+      .replace(/^refuerza\b/, 'reforzar')
+      .replace(/^aporta\b/, 'aportar')
+      .replace(/^ofrece\b/, 'ofrecer')
+      .replace(/^aplica\b/, 'aplicar')
+      .replace(/^mantiene\b/, 'mantener')
+      .replace(/^deja\b/, 'dejar')
+      .replace(/^prioriza\b/, 'priorizar')
+      .replace(/^desplaza\b/, 'desplazar')
+      .replace(/^genera\b/, 'generar');
   }
   return lowered;
 }
@@ -1737,13 +1748,13 @@ export function generateDraftLearningSummaryDeterministic(
       const toAssess = getRoleViabilityAssessment(s.championId, s.finalRole!);
       return toAssess.flexScore >= fromAssess.flexScore + 15;
     })
-    .slice(0, 1)
+    .slice(0, 3)
     .map(
       s =>
         `Reasignación de rol de ${s.championId} (${s.provisionalRole} → ${s.finalRole}): ajustó el campeón a una posición viable y ordenó el carril.`
     );
   const strengths = sessionMode === 'COMPLETE_USER' && mine.executable ? [`Plan ejecutable: ${mine.label}.`] : [];
-  const credit = [...strengths, ...swapCredits, ...wellDone].slice(0, 4);
+  const credit = [...strengths, ...swapCredits, ...wellDone].slice(0, 5);
   const vulnerabilities =
     sessionMode === 'COMPLETE_USER'
       ? [

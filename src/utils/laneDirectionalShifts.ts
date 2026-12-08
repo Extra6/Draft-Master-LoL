@@ -187,7 +187,11 @@ export function getDirectionalRangeShift(
     // Ranged vs Ranged tier disparity
     const rangeDelta = aRange - bRange;
     shift += rangeDelta * 2.0;
-    adv = `${aProf.championId} tiene ventaja de nivel de rango (habilidades y ataque) sobre ${bProf.championId}.`;
+    if (rangeDelta > 0) {
+      adv = `${aProf.championId} tiene ventaja de nivel de rango (habilidades y ataque) sobre ${bProf.championId}.`;
+    } else {
+      disadv = `${bProf.championId} tiene ventaja de nivel de rango (habilidades y ataque) sobre ${aProf.championId}.`;
+    }
   } else if (aRange === bRange && aCap && bCap) {
     // Same tier: check attack range delta
     const attackDelta = aCap.attackRange - bCap.attackRange;

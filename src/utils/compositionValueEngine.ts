@@ -10,7 +10,8 @@ import { getChampionLaneProfile, ChampionLaneProfile, LaneRating } from './champ
 import { isGeneralizedSplitPusher } from './relationshipEngine';
 import { getChampionRoleProfile, getRoleViabilityAssessment } from './championRoles';
 import { getAbilityModels } from '../engines/interactions';
-import { analyzeHolisticInteraction, buildHolisticProfile } from '../engines/composition/compInteractionEngine';
+import { analyzeHolisticInteraction, buildHolisticProfile, isMajorTrueDamageThreat } from '../engines/composition/compInteractionEngine';
+export { isMajorTrueDamageThreat };
 
 export * from './compositionValueTypes';
 import { evaluateTemporalComparison, analyzeJungleLaneDependencies } from './compositionTemporal';
@@ -76,6 +77,8 @@ const COMP_WIN_CONDITION_LABELS_ES: Record<string, string> = {
   EARLY_TEMPO_SNOWBALL: 'Tempo Temprano y Snowball',
   DISENGAGE_COUNTER_ENGAGE: 'Desenganche y Contra-Iniciación',
   SIDE_LANE_PRESSURE: 'Presión Constante de Carriles Laterales',
+  ZONE_CONTROL: 'Control de Zonas y Terreno',
+  SKIRMISH_PRESSURE: 'Escaramuza y Presión de Río',
 };
 
 function formatWinConditionEs(wc: string): string {
@@ -134,6 +137,10 @@ const STRATEGIC_TEXT_ES_MAP: Array<[RegExp, string]> = [
   [/Allied protect-the-carry system is vulnerable to unpeelable enemy suppression and isolation/i, 'El sistema de protección al carry es vulnerable a supresión o aislamiento directo enemigo'],
   [/Allied hypercarry is preserved by dedicated protective layers to output decisive sustained damage/i, 'Las capas defensivas dedicadas protegen al carry principal para sostener su daño en pelea grupal'],
   [/Allied enchanter-carry pairing scales reliably in prolonged teamfights/i, 'La dupla de encantador y tirador escala con solidez en combates grupales prolongados'],
+  [/Allied frontline durability is negated by enemy sustained percentage \/ true damage shred/i, 'La durabilidad de la primera línea aliada queda neutralizada por daño sostenido porcentual y verdadero del rival'],
+  [/Allied frontline durability is compromised by enemy sustained true damage shred/i, 'La durabilidad de la primera línea aliada se ve comprometida por daño verdadero sostenido rival'],
+  [/Allied frontline durability is compromised by enemy percentage-health damage/i, 'La durabilidad de la primera línea aliada queda comprometida por daño porcentual de vida máxima rival'],
+  [/Allied frontline durability is compromised by enemy sustained shred/i, 'La durabilidad de la primera línea aliada se ve comprometida por reducción de resistencias y daño sostenido rival'],
 ];
 
 function localizeStrategicConsequenceEs(text: string): string {
@@ -154,26 +161,16 @@ function localizeStrategicConsequenceEs(text: string): string {
     return text
       .replace(/\bAllied\b/gi, 'La alineación aliada')
       .replace(/\bEnemy\b/gi, 'El equipo rival')
+      .replace(/\bfrontline durability\b/gi, 'durabilidad frontal')
+      .replace(/\bis negated by\b/gi, 'queda neutralizada por')
+      .replace(/\bis compromised by\b/gi, 'se ve comprometida por')
+      .replace(/\bsustained true damage shred\b/gi, 'daño verdadero sostenido')
+      .replace(/\bpercentage-health damage\b/gi, 'daño porcentual de vida')
+      .replace(/\bsustained shred\b/gi, 'reducción sostenida')
       .replace(/\bteam\b/gi, 'equipo')
       .replace(/\bformation\b/gi, 'formación');
   }
   return text;
-}
-
-function isMajorTrueDamageThreat(cap: ChampionCapabilities): boolean {
-  if (!cap.offensive.hasTrueDamage) return false;
-  if (cap.damageProfile.primaryStyle === 'TRUE' || cap.damageProfile.primaryStyle === 'MIXED') return true;
-  if (cap.offensive.hasDelayedExecute) return true;
-  if (cap.utility.inflatedResistancesTank) {
-    return Boolean(
-      cap.damageProfile.sources.true.includes('R') ||
-      (cap.offensive.hasPercentMaxHp && cap.damageProfile.primaryStyle === 'PHYSICAL')
-    );
-  }
-  if (!cap.isMelee && !cap.offensive.isAutoAttackReliant && cap.damageProfile.primaryStyle === 'MAGIC') {
-    return Boolean(cap.offensive.hasPercentMaxHp);
-  }
-  return true;
 }
 
 
@@ -763,6 +760,36 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
         strategicConsequence: roleEconomy.explanation,
         netShift: -3.0
       });
+    } else if (own.length === 5 && !alreadyPenalizedDamageEconomy) {
+      const hasPhysicalRangedCarry = own.some(a =>
+        !a.cap.isMelee &&
+        (a.cap.attackProfile?.teamfightRange ?? a.cap.attackRange) >= 500 &&
+        a.cap.offensive.isAutoAttackReliant &&
+        a.cap.damageProfile.dealsPhysical
+      );
+      const magicHeavyCount = own.filter(a => a.damageType === 'MAGIC' || a.damageType === 'MIXED').length;
+      const adcParticipant = own.find(a => a.role === 'ADC');
+      if (
+        adcParticipant &&
+        !hasPhysicalRangedCarry &&
+        !adcParticipant.cap.offensive.isAutoAttackReliant &&
+        !adcParticipant.cap.offensive.isOnHitHypercarry &&
+        magicHeavyCount >= 3
+      ) {
+        ledger.record({
+          mechanicalEventId: `BOT_CARRY_LACKS_SUSTAINED_PHYSICAL_DPS_${adcParticipant.championId}`,
+          category: 'DAMAGE_PROFILE_RESISTANCE',
+          sourceChampions: [adcParticipant.championId],
+          sourceMechanics: ['missingSustainedPhysicalDPS'],
+          targetChampions: opp.map(b => b.championId).slice(0, 2),
+          targetMechanics: ['highMagicSkew'],
+          context: { formationContext: '5v5 damage and objective DPS balance' },
+          counterplay: { available: true, mechanics: ['Cerrar objetivos temprano antes de que el rival acumule resistencia mágica'] },
+          immediateConsequence: `${adcParticipant.championId} en ADC sin otro tirador de ataques básicos deja a una alineación cargada de daño mágico sin DPS físico sostenido sobre objetivos y tanques`,
+          strategicConsequence: `La alineación carece de tirador de daño sostenido y concentra daño mágico, facilitando mitigación rival`,
+          netShift: -3.5
+        });
+      }
     }
     // Costo de rol: un campeón fuera de los roles donde se juega de verdad (según viabilidad de rol, que usa evidencia de
     // ladder Master+ cuando hay) debilita la composición aunque los counters aislados se vean bien.
@@ -1130,6 +1157,8 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     }
     if (unknownSlots > 0) {
       unresolvedAspects.push(`Faltan ${unknownSlots} selecciones aliadas para definir la condición de victoria final y el perfil de daño.`);
+    } else if (unknownEnemySlots > 0) {
+      unresolvedAspects.push(`Falta revelar ${unknownEnemySlots} selección(es) rival(es) para cerrar la lectura definitiva del 5v5.`);
     }
   }
 
@@ -1192,9 +1221,7 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   } else if (isAllyComplete) {
     if (realizableWinConditions.length === 1) {
       executionConstraints.push(`Condición de victoria aliada univectorial (${realizableWinConLabels[0]}): los 5 aliados ya están fijados y dependen de ejecutar este plan frente a lo que cierre el rival.`);
-    } else if (realizableWinConditions.length > 1) {
-      executionConstraints.push(`Plan principal aliado definido (${realizableWinConLabels.slice(0, 3).join(', ')}): los 5 picks aliados están completos; la prioridad de ejecución depende de los últimos ajustes rivales.`);
-    } else {
+    } else if (realizableWinConditions.length === 0) {
       executionConstraints.push('Sin condición de victoria nítidamente realizable en los 5 picks aliados confirmados.');
     }
   } else {

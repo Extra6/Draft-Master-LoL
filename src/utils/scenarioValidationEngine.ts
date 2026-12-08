@@ -6,6 +6,7 @@
 import { DraftScenario, Role, Side, Champion, TurnType, DRAFT_ORDER } from '../types';
 import type { BuilderRecommendation } from '../../server/geminiService';
 import { OFFICIAL_173_CHAMPIONS } from './officialChampionsData';
+import { getChampionRoleProfile, getRoleViabilityAssessment } from './championRoles';
 
 export const ALL_ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
@@ -824,6 +825,8 @@ export function createPristineTacticalScenario(
   const validMap = new Map<string, string>();
   effectiveChamps.forEach(c => validMap.set(c.id.toLowerCase(), c.id));
 
+  const baseSeed = Array.from(arch.id).reduce((acc, ch) => acc + ch.charCodeAt(0), 0) + targetTurnIndex * 7;
+
   const claimChamp = (preferredId?: string): string => {
     if (preferredId) {
       const canonical = validMap.get(preferredId.toLowerCase());
@@ -832,10 +835,36 @@ export function createPristineTacticalScenario(
         return canonical;
       }
     }
-    const open = effectiveChamps.find(c => !used.has(c.id.toLowerCase()));
-    const chosen = open ? open.id : 'Garen';
+    const open = effectiveChamps.filter(c => !used.has(c.id.toLowerCase()));
+    const chosen = open.length > 0 ? open[baseSeed % open.length].id : 'Garen';
     used.add(chosen.toLowerCase());
     return chosen;
+  };
+
+  const claimChampForRole = (targetRole: Role, slotOffset: number): string => {
+    const seed = baseSeed + slotOffset * 13 + ALL_ROLES.indexOf(targetRole) * 5;
+    const primaryPool = effectiveChamps.filter(c => {
+      if (used.has(c.id.toLowerCase())) return false;
+      const prof = getChampionRoleProfile(c.id, c.tags);
+      return prof.primaryRole === targetRole;
+    });
+    if (primaryPool.length > 0) {
+      const chosen = primaryPool[seed % primaryPool.length];
+      used.add(chosen.id.toLowerCase());
+      return chosen.id;
+    }
+    const viablePool = effectiveChamps.filter(c => {
+      if (used.has(c.id.toLowerCase())) return false;
+      const prof = getChampionRoleProfile(c.id, c.tags);
+      const assess = getRoleViabilityAssessment(c.id, targetRole, c.tags);
+      return prof.plausibleRoles.includes(targetRole) && (assess.tier === 'VIABLE_FLEX' || assess.empiricalShare >= 0.1);
+    });
+    if (viablePool.length > 0) {
+      const chosen = viablePool[seed % viablePool.length];
+      used.add(chosen.id.toLowerCase());
+      return chosen.id;
+    }
+    return claimChamp();
   };
 
   const assignUniqueRoles = (
@@ -856,7 +885,7 @@ export function createPristineTacticalScenario(
       const openRole = ALL_ROLES.find(r => !rolesTaken.has(r) && r !== reservedOpenRole)
         || ALL_ROLES.find(r => !rolesTaken.has(r))
         || 'MID';
-      out.push({ championId: claimChamp(), role: openRole });
+      out.push({ championId: claimChampForRole(openRole, out.length), role: openRole });
       rolesTaken.add(openRole);
     }
     return out;

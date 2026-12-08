@@ -1337,7 +1337,11 @@ export function checkProjectileInterceptionCounter(
     }
   }
 
-  const impactDesc = `Intercepción táctica de proyectiles: ${toolName} (${toolKey}) de ${champA.name} proporciona ${toolType}, con capacidad de bloquear o interceptar ${targetDesc} si estos colisionan con su trayectoria o área de cobertura, reduciendo la efectividad del cast frontal en escaramuzas.${beamClarification}`;
+  const formatToolDesc = (d: string) => {
+    const clean = (d || '').trim().replace(/\.+$/, '');
+    return clean ? clean.charAt(0).toLowerCase() + clean.slice(1) : '';
+  };
+  const impactDesc = `Intercepción táctica de proyectiles: ${toolName} (${toolKey}) de ${champA.name} actúa como barrera defensiva (${formatToolDesc(toolType)}), con capacidad de bloquear o interceptar ${targetDesc} si estos colisionan con su trayectoria o área de cobertura, reduciendo la efectividad del cast frontal en escaramuzas.${beamClarification}`;
   const counterplayDesc = ` No obstante, la intercepción no es absoluta: ${champB.name} puede reposicionarse para buscar ángulos no cubiertos por la barrera, amagar habilidades clave forzando el extenso enfriamiento de ${toolName} (18-30s), o coordinar con aliados que apliquen daño cuerpo a cuerpo o habilidades que no sean proyectiles.`;
 
   return {
@@ -1374,7 +1378,11 @@ export function checkInvulnerabilityBurstCounter(
   const intensity = 4;
   const category = getEnemyRelationCategory(champA, champB, context);
 
-  const impactDesc = `Negación reactiva de ráfaga y ejecuciones: ${toolName} (${toolKey}) de ${champA.name} otorga ${toolType}, absorbiendo o invalidando el daño letal y el remate de ${champB.name}.`;
+  const formatToolDesc = (d: string) => {
+    const clean = (d || '').trim().replace(/\.+$/, '');
+    return clean ? clean.charAt(0).toLowerCase() + clean.slice(1) : '';
+  };
+  const impactDesc = `Negación reactiva de ráfaga y ejecuciones: ${toolName} (${toolKey}) de ${champA.name} activa protección defensiva (${formatToolDesc(toolType)}), absorbiendo o invalidando el daño letal y el remate de ${champB.name}.`;
   const counterplayDesc = ` No obstante, ${champB.name} debe amagar su ráfaga terminal o esperar a que la ventana de protección de ${toolName} (${invuln.durationSeconds}s) finalice antes de comprometer su ejecución definitiva.`;
 
   return {
@@ -1421,20 +1429,26 @@ export function checkTrueSightStealthCounter(
   let counterplayDesc: string;
   let conditionalityDescription: string | undefined;
 
+  const formatToolDesc = (d: string) => {
+    const clean = (d || '').trim().replace(/\.+$/, '');
+    return clean ? clean.charAt(0).toLowerCase() + clean.slice(1) : '';
+  };
+  const cleanToolDesc = formatToolDesc(toolType);
+
   if (isTrapOnly) {
     conditionalityDescription = `${toolName} (${toolKey}) solo revela si ${champB.name} pisa una trampa o recibe un proyectil lento; no disipa el sigilo a voluntad.`;
-    impactDesc = `Revelación condicional por trampa/marca: ${toolName} (${toolKey}) de ${champA.name} aporta ${toolType}, pudiendo revelar a ${champB.name} únicamente si detona la trampa o recibe la marca de Caza.`;
+    impactDesc = `Revelación condicional por trampa/marca: ${toolName} (${toolKey}) de ${champA.name} aporta visión condicional (${cleanToolDesc}), pudiendo revelar a ${champB.name} únicamente si detona la trampa o recibe la marca de Caza.`;
     counterplayDesc = ` Sin embargo, no anula la invisibilidad proactivamente: ${champB.name} puede evitar las trampas visibles, usar ángulos limpios para flanquear o esperar a que expire la marca.`;
   } else if (requiresVisibleTarget) {
     conditionalityDescription = `${toolName} (${toolKey}) exige fijar a ${champB.name} mientras aún es visible antes de que entre en sigilo.`;
-    impactDesc = `Revelación reactiva sobre objetivo fijado: ${toolName} (${toolKey}) de ${champA.name} aplica ${toolType}, manteniendo visible a ${champB.name} si logra seleccionarlo antes de que active el sigilo.`;
+    impactDesc = `Revelación reactiva sobre objetivo fijado: ${toolName} (${toolKey}) de ${champA.name} aplica rastreo sobre el objetivo (${cleanToolDesc}), manteniendo visible a ${champB.name} si logra seleccionarlo antes de que active el sigilo.`;
     counterplayDesc = ` No obstante, ${champB.name} conserva la iniciativa si entra en invisibilidad fuera de alcance o antes de recibir la habilidad.`;
   } else if (mode === 'SKILLSHOT_HIT') {
     conditionalityDescription = `${toolName} (${toolKey}) exige acertar primero un disparo no teledirigido sobre ${champB.name}.`;
-    impactDesc = `Revelación condicionada a impacto: ${toolName} (${toolKey}) de ${champA.name} proporciona ${toolType}, exponiendo a ${champB.name} durante la ventana si conecta el proyectil.`;
+    impactDesc = `Revelación condicionada a impacto: ${toolName} (${toolKey}) de ${champA.name} proporciona revelación al impactar (${cleanToolDesc}), exponiendo a ${champB.name} durante la ventana si conecta el proyectil.`;
     counterplayDesc = ` No obstante, ${champB.name} puede esquivar la trayectoria o esperar a que la marca expire (2-4s) antes de re-entrar en combate.`;
   } else {
-    impactDesc = `Revelación de sigilo y camuflaje: ${toolName} (${toolKey}) de ${champA.name} proporciona ${toolType}, delatando la posición invisible de ${champB.name} y dificultando sus rutas de emboscada o escape.`;
+    impactDesc = `Revelación de sigilo y camuflaje: ${toolName} (${toolKey}) de ${champA.name} aporta visión verdadera (${cleanToolDesc}), delatando la posición invisible de ${champB.name} y dificultando sus rutas de emboscada o escape.`;
     counterplayDesc = ` No obstante, ${champB.name} puede demorar su activación de sigilo hasta que la ventana de visión verdadera expire o buscar ángulos fuera de su alcance.`;
   }
 

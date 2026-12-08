@@ -1170,6 +1170,9 @@ export default function App() {
             if (slot) {
               slot.championId = finalChampId;
               slot.isAssigned = !hideRolesForThisSide;
+              if (hideRolesForThisSide && finalChampId) {
+                slot.typicalRoles = getChampionRoleProfile(finalChampId, champion?.tags).plausibleRoles;
+              }
               slot.pickNumber = pickOrderIdx + 1;
               slot.actor = 'PRE_REVEALED';
             }
@@ -1178,6 +1181,9 @@ export default function App() {
             if (slot) {
               slot.championId = finalChampId;
               slot.isAssigned = !hideRolesForThisSide;
+              if (hideRolesForThisSide && finalChampId) {
+                slot.typicalRoles = getChampionRoleProfile(finalChampId, champion?.tags).plausibleRoles;
+              }
               slot.pickNumber = pickOrderIdx + 1;
               slot.actor = 'PRE_REVEALED';
             }
@@ -1185,7 +1191,8 @@ export default function App() {
         });
       };
 
-      const hideEnemy = Boolean(newScenario?.hideEnemyRoles || newScenario?.decisionType === 'BAN');
+      // En draft en vivo (no Builder), las asignaciones del rival permanecen ocultas como "Pick N" hasta completar el draft.
+      const hideEnemy = true;
       mapPicks(is.bluePicks, initialState.bluePicks, hideEnemy && finalPlayerSide !== 'BLUE');
       mapPicks(is.redPicks, initialState.redPicks, hideEnemy && finalPlayerSide !== 'RED');
 
