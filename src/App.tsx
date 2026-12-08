@@ -1185,7 +1185,7 @@ export default function App() {
         });
       };
 
-      const hideEnemy = Boolean(newScenario?.hideEnemyRoles);
+      const hideEnemy = Boolean(newScenario?.hideEnemyRoles || newScenario?.decisionType === 'BAN');
       mapPicks(is.bluePicks, initialState.bluePicks, hideEnemy && finalPlayerSide !== 'BLUE');
       mapPicks(is.redPicks, initialState.redPicks, hideEnemy && finalPlayerSide !== 'RED');
 
@@ -1992,6 +1992,16 @@ export default function App() {
     });
   }
 
+  function sanitizeDraftForBanEval(d: DraftState): DraftState {
+    if (isBuilderMode || d.turnIndex >= DRAFT_ORDER.length) return d;
+    const pSide = d.playerSide || 'BLUE';
+    const enemyKey = pSide === 'BLUE' ? 'redPicks' : 'bluePicks';
+    return {
+      ...d,
+      [enemyKey]: (d[enemyKey] || []).map((s) => (s.championId ? { ...s, isAssigned: false } : s)),
+    };
+  }
+
   async function handleLockIn() {
     if (!previewChamp || evaluation || evaluating || isEvaluatingRef.current || !draft) return;
     if (sandboxPrepContext.fearlessLockedLowerSet.has(previewChamp.id.toLowerCase())) return;
@@ -2031,7 +2041,7 @@ export default function App() {
                 champions,
                 userSettings,
               )
-            : evaluateBanDeterministic(draft, previewChamp.id, champions, userSettings)
+            : evaluateBanDeterministic(sanitizeDraftForBanEval(draft), previewChamp.id, champions, userSettings)
           : null;
 
       setUserDecisionLogs((prev) => [
@@ -2121,7 +2131,7 @@ export default function App() {
           }
         }
       } else {
-        const result = await evaluateBan(draft, previewChamp.name, champions);
+        const result = await evaluateBan(sanitizeDraftForBanEval(draft), previewChamp.name, champions);
         setEvaluation(result);
         if (scenario) {
           setIsScenarioComplete(true);
@@ -2235,7 +2245,7 @@ export default function App() {
           }
         }
       } else {
-        const result = await evaluateBan(draft, selectedChamp.name, champions);
+        const result = await evaluateBan(sanitizeDraftForBanEval(draft), selectedChamp.name, champions);
         setEvaluation(result);
         if (scenario) {
           setIsScenarioComplete(true);

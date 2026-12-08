@@ -1237,10 +1237,20 @@ export function checkGroundingAntiDashCounter(
     impactDesc = `Interrupción perimetral de embestidas: ${toolName} (${toolKey}) de ${champA.name} despliega ${toolType}, deteniendo e interrumpiendo en seco a ${champB.name} si intenta deslizarse a través del área.`;
     counterplayDesc = ` No obstante, ${champB.name} puede reservar sus habilidades de deslizamiento y reposicionarse a pie para eludir el perímetro de interrupción.`;
   } else {
-    // DASH_PUNISH (e.g. Taliyah E): Does NOT apply a grounding hazard; enemies CAN still cast dashes, but take conditional detonation damage and stun
-    toolType = 'campo reactivo contra deslizamientos (Dash Punish)';
-    impactDesc = `Castigo reactivo contra deslizamientos: ${toolName} (${toolKey}) de ${champA.name} no aplica un anclaje inmovilizador (GROUND), sino un campo reactivo que detona e inflige daño condicional masivo y aturdimiento si ${champB.name} ejecuta un deslizamiento que cruce la zona.`;
-    counterplayDesc = ` No obstante, ${champB.name} puede conservar sus herramientas de movilidad o combatir a pie para no detonar las rocas reactivas.`;
+    const isReactiveField = champA.id.toLowerCase() === 'taliyah' || /roca|stone|unraveled/i.test(antiDash.description || '');
+    if (isReactiveField) {
+      // DASH_PUNISH (e.g. Taliyah E): Does NOT apply a grounding hazard; enemies CAN still cast dashes, but take conditional detonation damage and stun
+      toolType = 'campo reactivo contra deslizamientos (Dash Punish)';
+      impactDesc = `Castigo reactivo contra deslizamientos: ${toolName} (${toolKey}) de ${champA.name} no aplica un anclaje inmovilizador (GROUND), sino un campo reactivo que detona e inflige daño condicional masivo y aturdimiento si ${champB.name} ejecuta un deslizamiento que cruce la zona.`;
+      counterplayDesc = ` No obstante, ${champB.name} puede conservar sus herramientas de movilidad o combatir a pie para no detonar las rocas reactivas.`;
+    } else {
+      const normalizedDetail = (antiDash.description || 'castiga el uso de desplazamientos cercanos')
+        .replace(/\.$/, '')
+        .replace(/^(.)/, m => m.toLowerCase());
+      toolType = 'castigo reactivo contra deslizamientos';
+      impactDesc = `Castigo reactivo contra deslizamientos: ${toolName} (${toolKey}) de ${champA.name} no aplica un anclaje inmovilizador (GROUND), sino que ${normalizedDetail} cuando ${champB.name} compromete un desplazamiento.`;
+      counterplayDesc = ` No obstante, ${champB.name} puede espaciar sus desplazamientos o esperar a que ${toolName} esté en enfriamiento antes de entrar.`;
+    }
   }
 
   const isExtreme = dashIntensity === 'HIGH';
@@ -2092,15 +2102,42 @@ export function checkLockAndBurstSynergy(
   const capsA = getChampionCapabilities(champA.id);
   const capsB = getChampionCapabilities(champB.id);
 
-  const hasPointClickCC = Boolean(capsA?.crowdControl?.hasPointAndClickCC || capsA?.crowdControl?.hasSuppression);
-  const hasBurstFollowup = Boolean(capsB?.mobility?.hasDashes && (capsB?.offensive?.hasDelayedExecute || capsB?.offensive?.hasPercentMaxHp || capsB?.damageProfile?.primaryStyle === 'MAGIC') && !capsB?.utility?.inflatedResistancesTank);
+  const isOffensiveInitiatorA = Boolean(
+    !capsA?.utility?.hasEnchanterSteroid &&
+    (
+      capsA?.crowdControl?.hasSuppression ||
+      (capsA?.crowdControl?.hasPointAndClickCC && (
+        capsA?.mobility?.hasDashes ||
+        capsA?.mobility?.hasLinearCharge ||
+        capsA?.offensive?.hasAOEInitiation ||
+        capsA?.crowdControl?.hasKnockup ||
+        capsA?.crowdControl?.hasWallStun ||
+        !capsA?.isMelee
+      ))
+    )
+  );
+  const hasBurstFollowup = Boolean(
+    !capsB?.utility?.hasEnchanterSteroid &&
+    capsB?.mobility?.hasDashes &&
+    (capsB?.offensive?.hasDelayedExecute || capsB?.offensive?.hasPercentMaxHp || capsB?.damageProfile?.primaryStyle === 'MAGIC') &&
+    !capsB?.utility?.inflatedResistancesTank
+  );
 
-  if (hasPointClickCC && hasBurstFollowup) {
+  if (isOffensiveInitiatorA && hasBurstFollowup) {
+    const lockSpell = profileA.appliesStates?.find(s =>
+      s.state === 'SUPPRESSION' || s.state === 'KNOCKUP' || s.state === 'STUN' || s.state === 'ROOT'
+    );
+    const spellLabel = lockSpell ? `${lockSpell.abilityName} (${lockSpell.abilityKey})` : 'control de objetivo directo';
+    const controlNoun = capsA?.crowdControl?.hasSuppression
+      ? 'supresión directa'
+      : capsA?.crowdControl?.hasKnockup
+      ? 'derribo y control focalizado'
+      : 'control de objetivo directo';
     return {
       category: 'SYNERGY',
       intensity: 4,
       interactionType: 'LOCK_AND_BURST_SYNERGY',
-      description: `Iniciación focalizada y descarga de ráfaga: El derribo y control punto por punto de ${champA.name} fija al objetivo prioritario, permitiendo que ${champB.name} encadene sus habilidades y descargue su daño sin margen de fallo.`
+      description: `Iniciación focalizada y seguimiento coordinado: ${spellLabel} de ${champA.name} aporta ${controlNoun} sobre el objetivo prioritario, facilitando que ${champB.name} encadene su movilidad y daño sin margen de escape.`
     };
   }
   return null;

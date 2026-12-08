@@ -1,4 +1,4 @@
-/** Análisis de composición, turno de la IA y evaluación de bans (extraído de geminiService.ts, sin cambios de comportamiento). */
+/** Análisis de composición, turno de la IA y evaluación de bans (extraído de geminiService.ts, sin cambios de comportamiento).. */
 import { GoogleGenAI, Type } from "@google/genai";
 import { DraftState, DraftEvaluation, Champion, CompositionAnalysis, DRAFT_ORDER, Role, UserSettings, Side, DraftSlot, TurnType, DecisionActor, UserBanFeedback, BuilderRecommendation, getTurnSequenceNumber } from "../../src/types";
 import { PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL } from "../../src/services/geminiService";
@@ -15,7 +15,7 @@ import {
 } from "../../src/utils/championRoles";
 import { buildDraftEvidencePackage } from "../../src/utils/draftEvidenceBuilder";
 import { DraftEvidencePackage, computeOverallValue } from "../../src/types/draftEvidence";
-import { evaluateContextualBan, buildBoardStateAtTurn } from "../../src/utils/banEvaluationEngine";
+import { buildContextualBanAnalysis, evaluateContextualBan, buildBoardStateAtTurn } from "../../src/utils/banEvaluationEngine";
 import { getChampionCapabilities } from "../../src/utils/championCapabilities";
 import { getChampionLaneProfile } from "../../src/utils/championLaneProfiles";
 import { evaluateCompositionValue } from "../../src/utils/compositionValueEngine";
@@ -420,7 +420,7 @@ export async function evaluateBan(
   const isPhase1 = state.turnIndex < 6;
 
   // Authoritative Deterministic Ban Evidence Engine
-  const banEvidence = evaluateContextualBan({
+  const { feedback: banEvidence, details: banDetails } = buildContextualBanAnalysis({
     bannedChampId: bannedChamp,
     turnIndex: state.turnIndex,
     banningSide: playerSide,
@@ -431,74 +431,13 @@ export async function evaluateBan(
   });
 
   const takenChampNames = buildTakenChampionSet(state, effectiveChampions, bannedChamp);
+  const detBan = evaluateBanDeterministic(state, bannedChamp, effectiveChampions, settings);
+  const baseScoreFromClass = detBan.score;
 
-  const baseScoreFromClass =
-    banEvidence.classification === 'DIRECT_THREAT' ? 86 :
-    banEvidence.classification === 'SYNERGY_DENIAL' ? 84 :
-    banEvidence.classification === 'PREVENTIVE' && banEvidence.efficiency === 'EFFICIENT' ? 78 :
-    banEvidence.classification === 'PREVENTIVE' ? 66 :
-    banEvidence.classification === 'COMFORT_EXCLUSION' ? 58 :
-    banEvidence.efficiency === 'NEUTRAL' ? 52 : 34;
-
-  const altPeers = effectiveChampions
-    .filter(c => !takenChampNames.has(c.id.toLowerCase()) && !takenChampNames.has(c.name.toLowerCase()))
-    .map(c => {
-      const r = getChampionRoleProfile(c.id);
-      const lp = getChampionLaneProfile(c.id);
-      const sc = (r.isFlex ? 25 : 0) + (lp?.lanePriority === 'VERY_HIGH' ? 20 : lp?.lanePriority === 'HIGH' ? 12 : 0);
-      return { name: c.name, id: c.id, sc };
-    })
-    .sort((a, b) => b.sc - a.sc)
-    .slice(0, 3)
-    .map(a => a.id);
-
-  const deterministicBanResponse = (): DraftEvaluation => {
-    const verdict: 'EXCELLENT' | 'SOLID' | 'RISKY' | 'BLUNDER' =
-      baseScoreFromClass >= 85 ? 'EXCELLENT' :
-      baseScoreFromClass >= 70 ? 'SOLID' :
-      baseScoreFromClass >= 50 ? 'RISKY' : 'BLUNDER';
-
-    const classLabelMap: Record<string, string> = {
-      DIRECT_THREAT: 'Ban de amenaza directa',
-      SYNERGY_DENIAL: 'Ban de sinergia',
-      PREVENTIVE: 'Ban preventivo',
-      COMFORT_EXCLUSION: 'Ban de comodidad',
-      LOW_EFFICIENCY: 'Ban de baja eficiencia'
-    };
-
-    return {
-      score: baseScoreFromClass,
-      isUnavailable: false,
-      explanation: sanitizeSec14Prose(`${banEvidence.inferredMotivation} ${banEvidence.mechanicalJustification} ${banEvidence.temporalContext.inferableAtBanTime}`),
-      pros: [
-        sanitizeSec14Prose(banEvidence.mechanicalJustification),
-        sanitizeSec14Prose(banEvidence.inferredMotivation)
-      ],
-      cons: banEvidence.classification === 'LOW_EFFICIENCY' || banEvidence.classification === 'COMFORT_EXCLUSION'
-        ? [`Deja abierta una prioridad superior como ${banEvidence.relevantAlternativeLeftOpen}.`]
-        : [`Coste de oportunidad frente a ${banEvidence.relevantAlternativeLeftOpen}.`],
-      alternativeSuggestions: altPeers,
-      tacticalTips: [
-        sanitizeSec14Prose(banEvidence.temporalContext.inferableAtBanTime),
-        `Monitorea si el rival responde asegurando ${banEvidence.relevantAlternativeLeftOpen}.`
-      ],
-      insight: {
-        verdict,
-        keyReason: sanitizeSec14Prose(banEvidence.inferredMotivation),
-        whatYouSawRight: sanitizeSec14Prose(banEvidence.mechanicalJustification),
-        whatYouMissed: banEvidence.classification === 'LOW_EFFICIENCY'
-          ? `Falta de justificación táctica directa sobre las prioridades abiertas (${banEvidence.relevantAlternativeLeftOpen}).`
-          : `Alternativa de prioridad paralela disponible: ${banEvidence.relevantAlternativeLeftOpen}.`,
-        betterAlternative: baseScoreFromClass < 70 && banEvidence.relevantAlternativeLeftOpen
-          ? {
-              championId: banEvidence.relevantAlternativeLeftOpen,
-              reason: `Mayor impacto estratégico sobre los carriles abiertos respecto a ${bannedChamp}.`,
-              isClearlySuperior: baseScoreFromClass < 45
-            }
-          : null,
-        strategicConcept: classLabelMap[banEvidence.classification || 'PREVENTIVE'] || 'Evaluación Contextual de Ban'
-      }
-    };
+  const formatPickForBanPrompt = (p: DraftSlot, side: Side) => {
+    if (!p?.championId) return 'Vacío';
+    const showRole = side === playerSide || (banDetails.enemyRolesExplicitlyConfirmed && p.isAssigned !== false);
+    return showRole ? `${p.championId} (${p.role})` : `${p.championId} (rol sin confirmar)`;
   };
 
   const prompt = `
@@ -508,8 +447,8 @@ export async function evaluateBan(
     Current Draft State:
     User Side: ${playerSide}
     Draft Phase: ${isPhase1 ? 'Fase 1 Bans de Apertura (sin picks aún)' : 'Fase 2 Target Bans (selecciones parciales reveladas)'}
-    Blue Side Picks: ${(state.bluePicks || []).map(p => p.championId ? `${p.championId} (${p.role})` : 'Vacío').join(', ')}
-    Red Side Picks: ${(state.redPicks || []).map(p => p.championId ? `${p.championId} (${p.role})` : 'Vacío').join(', ')}
+    Blue Side Picks: ${(state.bluePicks || []).map(p => formatPickForBanPrompt(p, 'BLUE')).join(', ')}
+    Red Side Picks: ${(state.redPicks || []).map(p => formatPickForBanPrompt(p, 'RED')).join(', ')}
     Blue Side Bans: ${(state.blueBans || []).filter(Boolean).join(', ') || 'Ninguno'}
     Red Side Bans: ${(state.redBans || []).filter(Boolean).join(', ') || 'Ninguno'}
     
@@ -521,13 +460,17 @@ export async function evaluateBan(
     - Motivation: ${banEvidence.inferredMotivation}
     - Mechanical Justification: ${banEvidence.mechanicalJustification}
     - Temporal Boundary: ${banEvidence.temporalContext.inferableAtBanTime}
-    - Strongest Unbanned Alternative: ${banEvidence.relevantAlternativeLeftOpen}
+    - Strongest Same-Role Peer Open: ${banDetails.sameRolePeer}
+    - Contextual Board Alternatives: ${detBan.alternativeSuggestions.join(', ')}
+    - Enemy Roles Confirmed: ${banDetails.enemyRolesExplicitlyConfirmed ? 'YES' : 'NO (DO NOT assume or list unconfirmed open enemy lanes)'}
     
     CRITICAL GROUNDING RULES:
     1. NEVER invent active enemy combos or direct lane counters that do not exist yet in the board picks.
-    2. If classification is LOW_EFFICIENCY, state honestly why there is no demonstrable tactical justification.
-    3. Follow 5-step causal clarity (Fact -> Cause -> Impact -> Conditions -> Certainty vs Possibility). Avoid hyperbole.
-    4. Do NOT recommend any already picked/banned champion (${Array.from(takenChampNames).join(', ')}).
+    2. NEVER leak, guess, or state specific open enemy lanes (like "ADC/SUPPORT") if Enemy Roles Confirmed is NO.
+    3. Make EVERY section distinct and concrete — NEVER copy-paste the same sentence across explanation, pros, cons, keyReason, whatYouSawRight, whatYouMissed, and tacticalTips.
+    4. If classification is LOW_EFFICIENCY, state honestly why there is no demonstrable tactical justification.
+    5. Follow 5-step causal clarity (Fact -> Cause -> Impact -> Conditions -> Certainty vs Possibility). Avoid hyperbole.
+    6. Do NOT recommend any already picked/banned champion (${Array.from(takenChampNames).join(', ')}).
   `;
 
   const schema = {
@@ -564,10 +507,9 @@ export async function evaluateBan(
 
   try {
     const text = await generateAIContentOrNull(prompt, schema);
-    if (!text) return evaluateBanDeterministic(state, bannedChamp, effectiveChampions, settings);
+    if (!text) return detBan;
 
     const parsed = JSON.parse(text);
-    const detBan = evaluateBanDeterministic(state, bannedChamp, effectiveChampions, settings);
     if (parsed) {
       const minB = Math.max(0, baseScoreFromClass - 8);
       const maxB = Math.min(100, baseScoreFromClass + 8);
@@ -581,6 +523,9 @@ export async function evaluateBan(
           (name: string) => typeof name === 'string' && !takenChampNames.has(name.toLowerCase())
         );
       }
+      if (!Array.isArray(parsed.alternativeSuggestions) || parsed.alternativeSuggestions.length === 0) {
+        parsed.alternativeSuggestions = detBan.alternativeSuggestions;
+      }
       parsed.explanation = sanitizeSec14Prose(parsed.explanation);
       parsed.decisionTrace = detBan.decisionTrace;
       parsed.analysisOrigin = 'AI_ENHANCED';
@@ -588,7 +533,7 @@ export async function evaluateBan(
     return parsed || detBan;
   } catch (error) {
     console.error("[Server AI] evaluateBan failed, returning deterministic ban analysis:", error);
-    return evaluateBanDeterministic(state, bannedChamp, effectiveChampions, settings);
+    return detBan;
   }
 }
 

@@ -548,4 +548,61 @@ check('E5: evaluateBanDeterministic diferencia brecha de reemplazo y relevantAlt
   assert.ok(new Set(scores).size >= 2, `evaluateBanDeterministic debe graduar por impacto/brecha, no dar puntaje plano idéntico (${scores.join(',')})`);
 });
 
+check('E6: Ban con roles rivales ocultos no filtra posiciones secretas, no duplica textos y Vex/Lulu describen mecánicas reales', () => {
+  const blindRedBoard: DraftState = {
+    bluePicks: [
+      { championId: 'Renekton', role: 'TOP', isAssigned: true },
+      { championId: 'Sejuani', role: 'JUNGLE', isAssigned: true },
+      { championId: 'Sivir', role: 'ADC', isAssigned: true },
+      { championId: null, role: 'MID', isAssigned: false },
+      { championId: null, role: 'SUPPORT', isAssigned: false },
+    ],
+    redPicks: [
+      { championId: 'Akshan', role: 'TOP', isAssigned: false },
+      { championId: 'Vi', role: 'JUNGLE', isAssigned: false },
+      { championId: 'Cassiopeia', role: 'MID', isAssigned: false },
+      { championId: null, role: 'ADC', isAssigned: false },
+      { championId: null, role: 'SUPPORT', isAssigned: false },
+    ],
+    blueBans: ['Vex', 'Darius', 'Fiora', 'Lulu'],
+    redBans: ['Yasuo', 'Yone', 'Malphite', 'Alistar', 'Rell'],
+    turnIndex: 15,
+    playerSide: 'BLUE',
+  };
+
+  const galioEval = evaluateBanDeterministic(blindRedBoard, 'Galio', OFFICIAL_173_CHAMPIONS);
+  const galioCtx = evaluateContextualBan({
+    bannedChampId: 'Galio',
+    turnIndex: 15,
+    banningSide: 'BLUE',
+    playerSide: 'BLUE',
+    stateAtBanTime: blindRedBoard,
+    allChampions: OFFICIAL_173_CHAMPIONS,
+  });
+
+  const allText = JSON.stringify({ galioEval, galioCtx });
+  assert.ok(!/ADC\/SUPPORT|posiciones aún abiertas del rival/i.test(allText), `No debe filtrar roles ocultos del rival: ${galioCtx.inferredMotivation}`);
+  assert.ok(!galioCtx.temporalContext.inferableAtBanTime.includes('Basado estrictamente en los campeones enemigos ya revelados'), 'Sin relleno genérico en inferableAtBanTime');
+
+  const keyReason = galioEval.insight?.keyReason || '';
+  const sawRight = galioEval.insight?.whatYouSawRight || '';
+  const missed = galioEval.insight?.whatYouMissed || '';
+  assert.notEqual(keyReason, sawRight);
+  assert.notEqual(galioEval.pros[0], sawRight);
+  assert.notEqual(galioEval.cons[0], missed);
+  assert.ok(galioEval.tacticalTips.every((tip) => tip !== keyReason && tip !== missed));
+  assert.equal(galioEval.alternativeSuggestions.length, 3);
+  assert.ok(galioEval.alternativeSuggestions.every((id) => !['Galio', 'Renekton', 'Sejuani', 'Sivir', 'Akshan', 'Vi', 'Cassiopeia', 'Vex', 'Lulu'].includes(id)));
+
+  const vex = OFFICIAL_173_CHAMPIONS.find((c) => c.id === 'Vex')!;
+  const renek = OFFICIAL_173_CHAMPIONS.find((c) => c.id === 'Renekton')!;
+  const vexRels = evaluateAllMechanicalInteractions(vex, renek, 'ENEMY');
+  assert.ok(vexRels.every((r) => !/rocas reactivas/i.test(r.description)), 'Vex no debe heredar texto de rocas reactivas de Taliyah');
+
+  const lulu = OFFICIAL_173_CHAMPIONS.find((c) => c.id === 'Lulu')!;
+  const vi = OFFICIAL_173_CHAMPIONS.find((c) => c.id === 'Vi')!;
+  const luluViRels = evaluateAllMechanicalInteractions(lulu, vi, 'ALLY');
+  assert.ok(!luluViRels.some((r) => r.interactionType === 'LOCK_AND_BURST_SYNERGY'), 'Lulu no debe etiquetarse como iniciadora de derribo punto por punto');
+});
+
 console.log(`\n🎉 AUDITORÍA TRANSVERSAL COMPLETADA: ${passed} checks OK`);
