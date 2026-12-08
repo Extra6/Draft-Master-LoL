@@ -717,12 +717,31 @@ try {
   await click(`document.querySelector('[data-testid="hist-filter-clear"]')`);
   const c = await waitFor(`document.querySelectorAll('[data-testid="hist-match"]').length === 2`, 5000);
   await click(`document.querySelector('[data-testid="hist-match"] button')`);
-  const d = await waitFor(`!!document.querySelector('[data-testid="hist-analyze"]')`, 5000);
-  await click(`document.querySelector('[data-testid="hist-analyze"]')`);
+  const d = await waitFor(`!!document.querySelector('[data-testid="match-detail"], [data-testid="md-nodetail"], [data-testid="md-loading"]')`, 5000);
   const e34 = await waitFor(`!!document.querySelector('[data-testid="hist-open-vod"]')`, 15000);
   const hasBack = await ev(`!!document.querySelector('[data-testid="hist-back"]')`);
-  step('34. Historial roster: filtro por jugador, análisis a demanda y botón Volver', a && b && c && d && e34 && hasBack, `lista=${a} filtro=${b} limpiar=${c} boton=${d} analizado=${e34} volver=${hasBack}`);
+  step('34. Historial roster: filtro por jugador, análisis automático al abrir y botón Volver', a && b && c && d && e34 && hasBack, `lista=${a} filtro=${b} limpiar=${c} boton=${d} analizado=${e34} volver=${hasBack}`);
 } catch (e) { step('34. Historial roster', false, e.message); }
+
+// Escenario 35: detalle de partida estilo OP.GG (scoreboard, build, gráficos, vs rival, timeline)
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?history=1&demo=1` });
+  await waitFor(`document.querySelectorAll('[data-testid="hist-match"]').length >= 10`, 30000);
+  await click(`document.querySelector('[data-testid="hist-match"] button')`);
+  const s35a = await waitFor(`document.querySelectorAll('[data-testid="md-row"]').length === 10`, 10000);
+  await click(`document.querySelector('[data-testid="md-tab-build"]')`);
+  const s35b = await waitFor(`!!document.querySelector('[data-testid="md-skills"]') && document.querySelectorAll('[data-testid="md-purchases"] > div').length >= 3 && !!document.querySelector('[data-testid="md-runes"]')`, 5000);
+  await click(`document.querySelector('[data-testid="md-tab-charts"]')`);
+  const s35c = await waitFor(`!!document.querySelector('[data-testid="md-chart-gold"] polyline') && !!document.querySelector('[data-testid="md-chart-team"] polyline') && document.querySelectorAll('[data-testid="md-hbars"]').length >= 6`, 5000);
+  await click(`document.querySelector('[data-testid="md-tab-lane"]')`);
+  const s35d = await waitFor(`document.querySelectorAll('[data-testid="md-vsbar"]').length >= 10 && !!document.querySelector('[data-testid="md-checkpoints"] tbody tr')`, 5000);
+  const laneTxt = await ev(`document.querySelector('[data-testid="md-lane"]')?.innerText || ''`);
+  await click(`document.querySelector('[data-testid="md-tab-timeline"]')`);
+  const s35e = await waitFor(`document.querySelectorAll('[data-testid="md-feed-row"]').length >= 8`, 5000);
+  await click(`document.querySelector('[data-testid="md-feed-MINE"]')`);
+  const mineN = await ev(`document.querySelectorAll('[data-testid="md-feed-row"]').length`);
+  step('35. Detalle de partida: scoreboard, build, gráficos, vs rival y timeline', s35a && s35b && s35c && s35d && s35e && /Draven/.test(laneTxt) && mineN > 0, `rival=${/Gwen/.test(laneTxt)} mios=${mineN}`);
+} catch (e) { step('35. Detalle de partida', false, e.message); }
 
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);

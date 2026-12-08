@@ -66,7 +66,7 @@ export function itemIconUrl(version: string, id: string): string {
 // ---------- Runas y hechizos (nombres/íconos oficiales; los IDs de Match-V5 son numéricos) ----------
 export interface RuneInfo { id: number; name: string; icon: string; tree: number; slot: number }
 export interface RuneCatalog { version: string; runes: Map<number, RuneInfo>; trees: Map<number, string> }
-export interface SpellCatalog { version: string; spells: Map<number, string> }
+export interface SpellCatalog { version: string; spells: Map<number, string>; /** id → archivo de icono (p. ej. SummonerFlash.png). */ images: Map<number, string> }
 
 export function parseRunes(version: string, raw: unknown): RuneCatalog {
   const runes = new Map<number, RuneInfo>(); const trees = new Map<number, string>();
@@ -78,9 +78,9 @@ export function parseRunes(version: string, raw: unknown): RuneCatalog {
   return { version, runes, trees };
 }
 export function parseSpells(version: string, raw: unknown): SpellCatalog {
-  const spells = new Map<number, string>();
-  for (const s of Object.values((raw as { data?: Record<string, any> } | null)?.data ?? {})) { const k = Number(s?.key); if (Number.isFinite(k)) spells.set(k, String(s.name ?? k)); }
-  return { version, spells };
+  const spells = new Map<number, string>(); const images = new Map<number, string>();
+  for (const s of Object.values((raw as { data?: Record<string, any> } | null)?.data ?? {})) { const k = Number(s?.key); if (Number.isFinite(k)) { spells.set(k, String(s.name ?? k)); if (s.image?.full) images.set(k, String(s.image.full)); } }
+  return { version, spells, images };
 }
 
 let runeCache: Promise<RuneCatalog> | null = null;

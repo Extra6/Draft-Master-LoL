@@ -2133,11 +2133,11 @@ var RIOT_NAME_ALIASES = {
   jarvaniv: "JarvanIV"
 };
 function resolveDraftmasterChampionId(params) {
-  const num = typeof params.numericKey === "number" ? params.numericKey : typeof params.numericKey === "string" && /^\d+$/.test(params.numericKey.trim()) ? Number(params.numericKey.trim()) : null;
-  if (num !== null && Number.isInteger(num) && num > 0) {
-    const fromDynamic = params.dynamicKeyMap?.get(num);
+  const num2 = typeof params.numericKey === "number" ? params.numericKey : typeof params.numericKey === "string" && /^\d+$/.test(params.numericKey.trim()) ? Number(params.numericKey.trim()) : null;
+  if (num2 !== null && Number.isInteger(num2) && num2 > 0) {
+    const fromDynamic = params.dynamicKeyMap?.get(num2);
     if (fromDynamic) return fromDynamic;
-    const fromStatic = STATIC_CHAMPION_KEY_TO_ID[num];
+    const fromStatic = STATIC_CHAMPION_KEY_TO_ID[num2];
     if (fromStatic) return fromStatic;
   }
   const rawName = params.riotChampionName?.trim();
@@ -2178,6 +2178,151 @@ function laneToRole(lane, role) {
   }
   if (l === "UTILITY" || l === "SUPPORT") return "SUPPORT";
   return null;
+}
+
+// src/companion/matchDetail.ts
+var num = (v, d = 0) => typeof v === "number" && Number.isFinite(v) ? v : d;
+var rec = (v) => v && typeof v === "object" ? v : {};
+function parsePerks(p) {
+  const perks = rec(p.perks);
+  const styles = Array.isArray(perks.styles) ? perks.styles : [];
+  if (styles.length === 0) return null;
+  const primary = styles.find((s) => s.description === "primaryStyle") ?? styles[0];
+  const sub = styles.find((s) => s.description === "subStyle") ?? styles[1];
+  const sel = (s) => Array.isArray(s?.selections) ? s.selections.map((x) => num(x.perk)).filter((x) => x > 0) : [];
+  const sp = rec(perks.statPerks);
+  return {
+    primaryStyle: num(primary?.style),
+    subStyle: num(sub?.style),
+    selections: [...sel(primary), ...sel(sub)],
+    shards: [num(sp.offense), num(sp.flex), num(sp.defense)]
+  };
+}
+function buildMatchDetail(matchDto, timelineDto, dur) {
+  const info = rec(rec(matchDto).info);
+  const parts = Array.isArray(info.participants) ? info.participants : [];
+  if (parts.length === 0) return null;
+  const minutes = Math.max(1, dur / 60);
+  const teamKills = { 100: 0, 200: 0 };
+  for (const p of parts) teamKills[num(p.teamId) === 200 ? 200 : 100] += num(p.kills);
+  const tl = rec(timelineDto);
+  const rawFrames = Array.isArray(rec(tl.info).frames) ? rec(tl.info).frames : Array.isArray(tl.frames) ? tl.frames : [];
+  const purchases = [];
+  const kills = [];
+  const wards = [];
+  const skills = /* @__PURE__ */ new Map();
+  const seriesMap = /* @__PURE__ */ new Map();
+  const bump = (pid) => {
+    let s = seriesMap.get(pid);
+    if (!s) {
+      s = { participantId: pid, gold: [], xp: [], cs: [], level: [] };
+      seriesMap.set(pid, s);
+    }
+    return s;
+  };
+  rawFrames.forEach((f, idx) => {
+    const pf = rec(f.participantFrames);
+    for (const [k, v] of Object.entries(pf)) {
+      const pid = Number(k);
+      if (!Number.isInteger(pid) || pid <= 0) continue;
+      const fr = rec(v);
+      const s = bump(pid);
+      s.gold[idx] = num(fr.totalGold);
+      s.xp[idx] = num(fr.xp);
+      s.level[idx] = num(fr.level, 1);
+      s.cs[idx] = num(fr.minionsKilled) + num(fr.jungleMinionsKilled);
+    }
+    const evs = Array.isArray(f.events) ? f.events : [];
+    for (const e of evs) {
+      const type = String(e.type ?? "");
+      const ts = num(e.timestamp);
+      const pid = num(e.participantId);
+      if (type === "ITEM_PURCHASED" && pid > 0) purchases.push({ participantId: pid, timestampMs: ts, itemId: num(e.itemId) });
+      else if (type === "ITEM_SOLD" && pid > 0) purchases.push({ participantId: pid, timestampMs: ts, itemId: num(e.itemId), sold: true });
+      else if (type === "ITEM_UNDO" && pid > 0) {
+        const before = num(e.beforeId);
+        for (let i = purchases.length - 1; i >= 0; i--) {
+          const x = purchases[i];
+          if (x.participantId === pid && x.itemId === before && !x.sold) {
+            purchases.splice(i, 1);
+            break;
+          }
+        }
+      } else if (type === "SKILL_LEVEL_UP" && pid > 0 && String(e.levelUpType ?? "NORMAL") === "NORMAL") {
+        const arr = skills.get(pid) ?? [];
+        arr.push(num(e.skillSlot));
+        skills.set(pid, arr);
+      } else if (type === "CHAMPION_KILL") {
+        const pos = rec(e.position);
+        kills.push({
+          timestampMs: ts,
+          killerId: num(e.killerId),
+          victimId: num(e.victimId),
+          assistingIds: Array.isArray(e.assistingParticipantIds) ? e.assistingParticipantIds.map((x) => num(x)).filter((x) => x > 0) : [],
+          x: typeof pos.x === "number" ? pos.x : void 0,
+          y: typeof pos.y === "number" ? pos.y : void 0,
+          bounty: num(e.bounty) + num(e.shutdownBounty) || void 0
+        });
+      } else if (type === "WARD_PLACED" && num(e.creatorId) > 0) wards.push({ timestampMs: ts, participantId: num(e.creatorId), kind: "PLACED", wardType: String(e.wardType ?? "") });
+      else if (type === "WARD_KILL" && num(e.killerId) > 0) wards.push({ timestampMs: ts, participantId: num(e.killerId), kind: "KILLED", wardType: String(e.wardType ?? "") });
+    }
+  });
+  const players = parts.map((p, i) => {
+    const pid = num(p.participantId, i + 1);
+    const teamId = num(p.teamId) === 200 ? 200 : 100;
+    const ch = rec(p.challenges);
+    const cs = num(p.totalMinionsKilled) + num(p.neutralMinionsKilled);
+    const items = [0, 1, 2, 3, 4, 5, 6].map((n) => num(p[`item${n}`]));
+    const tk = teamKills[teamId];
+    return {
+      participantId: pid,
+      teamId,
+      championId: null,
+      // lo completa el normalizador con el mapeo Draftmaster
+      championName: String(p.championName ?? ""),
+      role: typeof p.teamPosition === "string" && p.teamPosition ? p.teamPosition : null,
+      summonerName: String(p.riotIdGameName || p.summonerName || ""),
+      tagLine: typeof p.riotIdTagline === "string" ? p.riotIdTagline : void 0,
+      puuid: typeof p.puuid === "string" ? p.puuid : void 0,
+      win: Boolean(p.win),
+      level: num(p.champLevel, 1),
+      kills: num(p.kills),
+      deaths: num(p.deaths),
+      assists: num(p.assists),
+      cs,
+      csPerMin: Math.round(cs / minutes * 10) / 10,
+      goldEarned: num(p.goldEarned),
+      damageToChampions: num(p.totalDamageDealtToChampions),
+      damagePhysical: num(p.physicalDamageDealtToChampions),
+      damageMagic: num(p.magicDamageDealtToChampions),
+      damageTrue: num(p.trueDamageDealtToChampions),
+      damageTaken: num(p.totalDamageTaken),
+      healing: num(p.totalHeal),
+      visionScore: num(p.visionScore),
+      wardsPlaced: num(p.wardsPlaced),
+      wardsKilled: num(p.wardsKilled),
+      controlWards: num(p.visionWardsBoughtInGame),
+      killParticipation: tk > 0 ? Math.min(1, (num(p.kills) + num(p.assists)) / tk) : 0,
+      soloKills: num(ch.soloKills),
+      doubleKills: num(p.doubleKills),
+      tripleKills: num(p.tripleKills),
+      quadraKills: num(p.quadraKills),
+      pentaKills: num(p.pentaKills),
+      items,
+      spells: [num(p.summoner1Id), num(p.summoner2Id)],
+      perks: parsePerks(p),
+      skillOrder: skills.get(pid) ?? []
+    };
+  });
+  return {
+    version: 1,
+    players,
+    purchases,
+    series: [...seriesMap.values()].sort((a, b) => a.participantId - b.participantId),
+    kills,
+    wards,
+    gameVersion: typeof info.gameVersion === "string" ? info.gameVersion : void 0
+  };
 }
 
 // src/companion/postGame.ts
@@ -2342,7 +2487,12 @@ function normalizeRiotMatchToPostGame(matchDto, timelineDto, myPuuid, dynamicKey
     myPuuid,
     participants,
     teams,
-    timeline
+    timeline,
+    detail: (() => {
+      const d = buildMatchDetail(matchDto, timelineDto, durationSec);
+      if (d) for (const pl of d.players) pl.championId = participants.find((x) => x.participantId === pl.participantId)?.championId ?? null;
+      return d;
+    })()
   };
 }
 
@@ -2491,11 +2641,11 @@ function validateMatchIdInput(rawMatchId) {
   return matchId;
 }
 function validateNumericChampionId(rawChampId) {
-  const num = typeof rawChampId === "number" ? rawChampId : typeof rawChampId === "string" && /^\d+$/.test(rawChampId.trim()) ? Number(rawChampId.trim()) : NaN;
-  if (!Number.isInteger(num) || num <= 0 || num > 99999) {
+  const num2 = typeof rawChampId === "number" ? rawChampId : typeof rawChampId === "string" && /^\d+$/.test(rawChampId.trim()) ? Number(rawChampId.trim()) : NaN;
+  if (!Number.isInteger(num2) || num2 <= 0 || num2 > 99999) {
     throw new RiotApiError(400, "RIOT_INVALID_CHAMPION_ID", "ID num\xE9rico de campe\xF3n inv\xE1lido.");
   }
-  return num;
+  return num2;
 }
 function requireRouting(rawRegion) {
   const routing = getRiotRoutingForRegion(rawRegion);

@@ -115,6 +115,7 @@ export type PostGameTimelineEvent =
     };
 
 import type { MatchDetail } from './matchDetailTypes';
+import { buildMatchDetail } from './matchDetail';
 
 export interface PostGameMatchInput {
   matchId: string;
@@ -636,6 +637,11 @@ export function normalizeRiotMatchToPostGame(
     participants,
     teams,
     timeline,
+    detail: (() => {
+      const d = buildMatchDetail(matchDto, timelineDto, durationSec);
+      if (d) for (const pl of d.players) pl.championId = participants.find((x) => x.participantId === pl.participantId)?.championId ?? null;
+      return d;
+    })(),
   };
 }
 

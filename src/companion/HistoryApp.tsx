@@ -6,6 +6,7 @@ import { aggregateHistory, entryKey, filterHistory, loadHistory, LOCAL_PLAYER, N
 import { analyzeOne, rosterTargets } from './rosterHistorySync';
 import { fetchMatchAnalysis } from '../services/riotClient';
 import { demoHistory } from './demoHistory';
+import { MatchDetailLoader, canLoadDetail } from './detail/MatchDetailLoader';
 import { useRosterHistorySync } from './useRosterHistorySync';
 import { loadTeamPrepWorkspace } from '../teamPrep/storage';
 import { buildCoachReport, goalProgress, loadGoals, makeGoal, saveGoals, type CoachGoal, type CoachPriority } from '../coach/improvementCoach';
@@ -69,7 +70,7 @@ function StatsTab({ stats, champs }: { stats: HistoryStats; champs: Map<string, 
 }
 
 const PAGE = 25;
-function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, analysis, canAnalyze }: { entries: HistoryEntry[]; champs: Map<string, Champion>; onVod: (id: string) => void; rosterNames: Map<string, string>; onAnalyze: (e: HistoryEntry) => void; analysis: Record<string, string>; canAnalyze: (e: HistoryEntry) => boolean }) {
+function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, analysis, canAnalyze, demo, onAnalyzed }: { demo: boolean; onAnalyzed: (e: HistoryEntry) => void; entries: HistoryEntry[]; champs: Map<string, Champion>; onVod: (id: string) => void; rosterNames: Map<string, string>; onAnalyze: (e: HistoryEntry) => void; analysis: Record<string, string>; canAnalyze: (e: HistoryEntry) => boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
@@ -93,7 +94,12 @@ function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, analysis, 
             </button>
             {isOpen && (
               <div className="border-t border-white/10 p-3 space-y-2 text-xs" data-testid="hist-match-detail">
-                {!a ? (
+                {canLoadDetail(e, demo) ? (
+                  <>
+                    <MatchDetailLoader entry={e} demo={demo} onAnalyzed={onAnalyzed} />
+                    {a && a.moments.length > 0 && <button type="button" data-testid="hist-open-vod" className="px-2 py-1 rounded border border-lo-gold/50 text-lo-gold text-[11px]" onClick={() => onVod(e.matchId)}>{t('hist.openVod')}</button>}
+                  </>
+                ) : !a ? (
                   <div className="space-y-2" data-testid="hist-no-analysis">
                     <div className="text-lo-silver">{t(e.partial ? 'hist.partial' : 'hist.noAnalysis')}</div>
                     {canAnalyze(e) ? (
@@ -333,7 +339,7 @@ export default function HistoryApp() {
         </div>
         {entries.length === 0 ? <div className="text-sm text-lo-silver" data-testid="hist-empty">{t('hist.empty')}</div> : sorted.length === 0 ? <div className="text-sm text-lo-silver" data-testid="hist-no-results">{t('hist.noResults')}</div> : (
           <>
-            {tab === 'matches' && <MatchesTab rosterNames={rosterNames} entries={sorted} champs={champs} onVod={(id) => { setVodMatch(id); setTab('vod'); }} onAnalyze={analyze} analysis={analysis} canAnalyze={(e) => !demo && !!targetFor(e) && e.matchId.includes('_') && !e.matchId.startsWith('LCU_') && !e.matchId.startsWith('EOG_')} />}
+            {tab === 'matches' && <MatchesTab rosterNames={rosterNames} entries={sorted} champs={champs} onVod={(id) => { setVodMatch(id); setTab('vod'); }} demo={demo} onAnalyzed={(d) => { recordEntries([d]); reload(); }} onAnalyze={analyze} analysis={analysis} canAnalyze={(e) => !demo && !!targetFor(e) && e.matchId.includes('_') && !e.matchId.startsWith('LCU_') && !e.matchId.startsWith('EOG_')} />}
             {tab === 'stats' && <StatsTab stats={stats} champs={champs} />}
             {tab === 'coach' && <CoachTab entries={sorted} />}
             {tab === 'vod' && <VodTab entries={sorted} matchId={vodMatch} setMatchId={setVodMatch} />}
