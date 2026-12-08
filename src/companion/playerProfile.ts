@@ -15,7 +15,7 @@ export interface LcuMatchParticipant {
   timeline?: { lane?: string; role?: string };
 }
 export interface LcuMatchGame { gameId?: number; gameCreation?: number; gameDuration?: number; queueId?: number; participants?: LcuMatchParticipant[] }
-export interface LcuProfileRaw { mastery: LcuMasteryEntry[]; games: LcuMatchGame[] }
+export interface LcuProfileRaw { mastery: LcuMasteryEntry[]; games: LcuMatchGame[]; /** Jugador local (para atribuir su historial). */ puuid?: string | null }
 
 export type ComfortLevel = 'MAIN' | 'COMFORT' | 'KNOWN' | 'NONE';
 

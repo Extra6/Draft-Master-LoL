@@ -131,14 +131,15 @@ export function fetchLiveClientData(timeoutMs = 1500): Promise<unknown | null> {
 
 /** Maestría e historial reciente del jugador conectado, tal como los tiene el propio cliente (sin API key de Riot). */
 export async function fetchProfileRaw(creds: LcuCredentials): Promise<LcuProfileRaw | null> {
-  const [m, h] = await Promise.all([
+  const [m, h, me] = await Promise.all([
     lcuGet<LcuMasteryEntry[]>(creds, '/lol-champion-mastery/v1/local-player/champion-mastery', 8000),
     lcuGet<{ games?: { games?: LcuMatchGame[] } }>(creds, '/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=30', 8000),
+    lcuGet<{ puuid?: string }>(creds, '/lol-summoner/v1/current-summoner'),
   ]);
   const mastery = m.ok && Array.isArray(m.data) ? m.data : [];
   const games = h.ok && Array.isArray(h.data?.games?.games) ? (h.data.games!.games as LcuMatchGame[]) : [];
   if (!mastery.length && !games.length) return null;
-  return { mastery, games };
+  return { mastery, games, puuid: me.ok ? me.data.puuid ?? null : null };
 }
 
 /** Partida en curso (carga o juego) con los rivales ya visibles; null si no hay partida. */

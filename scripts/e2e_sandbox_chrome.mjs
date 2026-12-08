@@ -696,6 +696,34 @@ try {
   step('33. Build en champ select', ok33 && /Build/i.test(t33), t33.slice(0, 120).replace(/\n/g, ' | '));
 } catch (e) { step('33. Build champ select', false, e.message); }
 
+// Escenario 34: historial del roster: filtros por jugador, análisis a demanda de una partida resumida y botón Volver (Riot API simulada)
+try {
+  const fx = JSON.parse(fs.readFileSync(new URL('./fixtures/demo_postgame.json', import.meta.url), 'utf8'));
+  const wsFx = fs.readFileSync(new URL('./fixtures/history_workspace.json', import.meta.url), 'utf8');
+  const partial = (id, puuid, name, ts) => ({ matchId: id, source: 'RIOT_MATCH_V5', puuid, playerName: name, ts, queueId: 420, win: true, championId: 'Ahri', role: 'MID', opponentChampionId: null, kills: 5, deaths: 1, assists: 4, cs: 0, durationSec: 1700, gold: 0, damage: 0, vision: 0, wardsPlaced: 0, controlWards: 0, hasTimeline: false, partial: true });
+  const hist = [partial('LA1_100', 'puuid-1', 'Uno', Date.now() - 3600_000), partial('LA1_200', 'puuid-2', 'Dos', Date.now() - 7200_000)];
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/legal/privacy` });
+  await sleep(1500);
+  await ev(`localStorage.setItem('draftmaster.teamPrep.v1', ${JSON.stringify(wsFx)}); localStorage.setItem('dm_match_history_v1', ${JSON.stringify(JSON.stringify(hist))}); localStorage.removeItem('dm_history_filter_v1'); localStorage.removeItem('dm_history_failed_v1');`);
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { const FIX = ${JSON.stringify(fx)}; const orig = window.fetch.bind(window);
+    window.fetch = (u, o) => { const url = String(u);
+      if (url.includes('/api/riot/match-analysis/')) { const id = decodeURIComponent(url.split('/match-analysis/')[1].split('/')[1].split('?')[0]); const puuid = new URL(url, location.origin).searchParams.get('puuid');
+        return Promise.resolve(new Response(JSON.stringify({ match: { ...FIX, matchId: id, myPuuid: puuid } }), { status: 200, headers: { 'content-type': 'application/json' } })); }
+      return orig(u, o); }; })();` });
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?history=1` });
+  const a = await waitFor(`document.querySelectorAll('[data-testid="hist-match"]').length === 2`, 20000);
+  await ev(`(() => { const s = document.querySelector('[data-testid="hist-filter-player"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, 'puuid-2'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  const b = await waitFor(`document.querySelectorAll('[data-testid="hist-match"]').length === 1 && /Dos/.test(document.querySelector('[data-testid="hist-match"]').innerText)`, 5000);
+  await click(`document.querySelector('[data-testid="hist-filter-clear"]')`);
+  const c = await waitFor(`document.querySelectorAll('[data-testid="hist-match"]').length === 2`, 5000);
+  await click(`document.querySelector('[data-testid="hist-match"] button')`);
+  const d = await waitFor(`!!document.querySelector('[data-testid="hist-analyze"]')`, 5000);
+  await click(`document.querySelector('[data-testid="hist-analyze"]')`);
+  const e34 = await waitFor(`!!document.querySelector('[data-testid="hist-open-vod"]')`, 15000);
+  const hasBack = await ev(`!!document.querySelector('[data-testid="hist-back"]')`);
+  step('34. Historial roster: filtro por jugador, análisis a demanda y botón Volver', a && b && c && d && e34 && hasBack, `lista=${a} filtro=${b} limpiar=${c} boton=${d} analizado=${e34} volver=${hasBack}`);
+} catch (e) { step('34. Historial roster', false, e.message); }
+
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation, type TranslationKey } from '../i18n';
 import type { Champion } from '../types';
 import { getAllChampions } from '../services/lolService';
-import { aggregateHistory, loadHistory, type HistoryEntry, type HistoryStats } from './historyStore';
+import { aggregateHistory, entryKey, filterHistory, loadHistory, LOCAL_PLAYER, NO_FILTER, recordEntries, type HistoryEntry, type HistoryFilter, type HistoryStats, type QueueFilter } from './historyStore';
+import { analyzeOne, rosterTargets } from './rosterHistorySync';
+import { fetchMatchAnalysis } from '../services/riotClient';
 import { demoHistory } from './demoHistory';
 import { useRosterHistorySync } from './useRosterHistorySync';
 import { loadTeamPrepWorkspace } from '../teamPrep/storage';
@@ -66,17 +68,21 @@ function StatsTab({ stats, champs }: { stats: HistoryStats; champs: Map<string, 
   );
 }
 
-function MatchesTab({ entries, champs, onVod, rosterNames }: { entries: HistoryEntry[]; champs: Map<string, Champion>; onVod: (id: string) => void; rosterNames: Map<string, string> }) {
+const PAGE = 25;
+function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, analysis, canAnalyze }: { entries: HistoryEntry[]; champs: Map<string, Champion>; onVod: (id: string) => void; rosterNames: Map<string, string>; onAnalyze: (e: HistoryEntry) => void; analysis: Record<string, string>; canAnalyze: (e: HistoryEntry) => boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE);
+  useEffect(() => { setShown(PAGE); }, [entries.length]);
   return (
     <div className="space-y-2" data-testid="hist-matches">
-      {entries.map((e) => {
+      {entries.slice(0, shown).map((e) => {
         const a = e.analysis;
-        const isOpen = open === e.matchId;
+        const k = entryKey(e);
+        const isOpen = open === k;
         return (
-          <div key={e.matchId} data-testid="hist-match" className={`rounded-lg border ${e.win ? 'border-emerald-400/30' : 'border-red-400/30'} bg-black/30`}>
-            <button type="button" className="w-full flex items-center gap-3 p-2 text-left" onClick={() => setOpen(isOpen ? null : e.matchId)} aria-expanded={isOpen}>
+          <div key={k} data-testid="hist-match" className={`rounded-lg border ${e.win ? 'border-emerald-400/30' : 'border-red-400/30'} bg-black/30`}>
+            <button type="button" className="w-full flex items-center gap-3 p-2 text-left" onClick={() => setOpen(isOpen ? null : k)} aria-expanded={isOpen}>
               <Icon champs={champs} id={e.championId} size={36} />
               <div className="flex-1 min-w-0">
                 {e.puuid && <div className="text-[10px] text-lo-gold">{rosterNames.get(e.puuid) ?? e.playerName ?? ''}</div>}
@@ -87,7 +93,18 @@ function MatchesTab({ entries, champs, onVod, rosterNames }: { entries: HistoryE
             </button>
             {isOpen && (
               <div className="border-t border-white/10 p-3 space-y-2 text-xs" data-testid="hist-match-detail">
-                {!a ? <div className="text-lo-silver">{t(e.partial ? 'hist.partial' : 'hist.noAnalysis')}</div> : (
+                {!a ? (
+                  <div className="space-y-2" data-testid="hist-no-analysis">
+                    <div className="text-lo-silver">{t(e.partial ? 'hist.partial' : 'hist.noAnalysis')}</div>
+                    {canAnalyze(e) ? (
+                      <div className="flex items-center gap-2">
+                        <button type="button" data-testid="hist-analyze" disabled={analysis[k] === 'loading'} onClick={() => onAnalyze(e)} className="px-2 py-1 rounded border border-lo-gold/50 text-lo-gold text-[11px] disabled:opacity-50">{t('hist.analyze')}</button>
+                        {analysis[k] === 'loading' && <span className="text-lo-silver">{t('hist.analyzing')}</span>}
+                        {analysis[k] && analysis[k] !== 'loading' && <span className="text-red-300" data-testid="hist-analyze-error">{t('hist.analyzeFail', { e: analysis[k] })}</span>}
+                      </div>
+                    ) : <div className="text-lo-silver/80">{t('hist.analyzeNoTarget')}</div>}
+                  </div>
+                ) : (
                   <>
                     <div className="flex flex-wrap gap-2">
                       {a.phases.map((p) => <span key={p.phase} className="px-2 py-0.5 rounded border border-white/10 text-[10px]">{p.phase}: {p.verdict}</span>)}
@@ -106,6 +123,7 @@ function MatchesTab({ entries, champs, onVod, rosterNames }: { entries: HistoryE
           </div>
         );
       })}
+      {entries.length > shown && <button type="button" data-testid="hist-more" onClick={() => setShown((n) => n + PAGE)} className="w-full py-1.5 rounded border border-white/15 text-xs text-lo-silver hover:text-lo-gold">{t('hist.showMore', { n: entries.length - shown })}</button>}
     </div>
   );
 }
@@ -218,48 +236,94 @@ export default function HistoryApp() {
   const [tab, setTab] = useState<Tab>('matches');
   const [vodMatch, setVodMatch] = useState<string | null>(null);
   const champs = useChampions();
-  const [player, setPlayer] = useState<string>('ALL');
-  const sync = useRosterHistorySync(!demo, () => setEntries(loadHistory()));
-  const rosterNames = useMemo(() => {
-    const m = new Map<string, string>();
-    try { for (const t of loadTeamPrepWorkspace().teams) for (const p of t.roster) if (p.riotAccount?.puuid) m.set(p.riotAccount.puuid, p.displayName || p.riotAccount.gameName); } catch { /* sin workspace */ }
-    return m;
-  }, [entries.length]);
+  const [filter, setFilter] = useState<HistoryFilter>(() => {
+    try { const raw = localStorage.getItem('dm_history_filter_v1'); return raw ? { ...NO_FILTER, ...JSON.parse(raw) } : NO_FILTER; } catch { return NO_FILTER; }
+  });
+  const setF = (patch: Partial<HistoryFilter>) => setFilter((f) => { const n = { ...f, ...patch }; try { localStorage.setItem('dm_history_filter_v1', JSON.stringify(n)); } catch { /* sin almacenamiento */ } return n; });
+  const reload = () => setEntries((prev) => { const next = loadHistory(); return next.length === prev.length && next[0]?.ts === prev[0]?.ts && next.filter((e) => e.analysis).length === prev.filter((e) => e.analysis).length ? prev : next; });
+  const sync = useRosterHistorySync(!demo, reload);
+  const workspace = useMemo(() => { try { return loadTeamPrepWorkspace(); } catch { return null; } }, [entries.length]);
+  const targets = useMemo(() => (workspace ? rosterTargets(workspace) : []), [workspace]);
+  const rosterNames = useMemo(() => new Map(targets.map((x) => [x.puuid, x.name])), [targets]);
+  const [analysis, setAnalysis] = useState<Record<string, string>>({});
   useEffect(() => {
     if (demo) return;
-    const refresh = () => setEntries(loadHistory());
-    window.addEventListener('storage', refresh);
-    const id = setInterval(refresh, 5000);
-    return () => { window.removeEventListener('storage', refresh); clearInterval(id); };
+    window.addEventListener('storage', reload);
+    const id = setInterval(reload, 5000);
+    return () => { window.removeEventListener('storage', reload); clearInterval(id); };
   }, [demo]);
   const players = useMemo(() => {
     const ids = new Map<string, string>();
     for (const e of entries) if (e.puuid) ids.set(e.puuid, rosterNames.get(e.puuid) ?? e.playerName ?? e.puuid.slice(0, 6));
     return [...ids.entries()];
   }, [entries, rosterNames]);
-  const sorted = useMemo(() => [...entries].filter((e) => player === 'ALL' || e.puuid === player).sort((a, b) => b.ts - a.ts), [entries, player]);
+  const hasLocal = useMemo(() => entries.some((e) => !e.puuid), [entries]);
+  const championsInHistory = useMemo(() => [...new Set(entries.map((e) => e.championId).filter((x): x is string => !!x))].sort(), [entries]);
+  const sorted = useMemo(() => filterHistory(entries, filter).sort((a, b) => b.ts - a.ts), [entries, filter]);
   const stats = useMemo(() => aggregateHistory(sorted), [sorted]);
   const tabs: Tab[] = ['matches', 'stats', 'coach', 'vod'];
+  const targetFor = (e: HistoryEntry) => (e.puuid ? targets.find((x) => x.puuid === e.puuid) : undefined);
+  const analyze = async (e: HistoryEntry) => {
+    const tg = targetFor(e); const k = entryKey(e);
+    if (!tg) return;
+    setAnalysis((a) => ({ ...a, [k]: 'loading' }));
+    try {
+      const done = await analyzeOne(e.matchId, tg, (id, puuid, region) => fetchMatchAnalysis(id, puuid, region));
+      recordEntries([done]); reload();
+      setAnalysis((a) => { const n = { ...a }; delete n[k]; return n; });
+    } catch (err) {
+      setAnalysis((a) => ({ ...a, [k]: err instanceof Error ? err.message : 'error' }));
+    }
+  };
+  const goBack = () => {
+    if (window.location.hash === '#history') { window.close(); return; } // ventana de escritorio
+    if (window.history.length > 1 && document.referrer.startsWith(window.location.origin)) window.history.back(); else window.location.assign('/');
+  };
+  const sel = 'bg-black/50 border border-white/20 rounded px-1 py-0.5 text-[11px]';
   return (
     <div className="min-h-screen bg-[#0b0e13] text-lo-beige p-4" data-testid="history-app">
-      <div className="max-w-5xl mx-auto space-y-4">
+      <div className="max-w-5xl mx-auto space-y-3">
         <div className="flex items-center gap-3">
+          <button type="button" data-testid="hist-back" onClick={goBack} className="px-2 py-1 rounded border border-white/20 text-xs text-lo-silver hover:text-lo-gold">← {t('hist.back')}</button>
           <h1 className="text-lg font-bold text-lo-gold">{t('hist.title')}</h1>
-          <span className="text-xs text-lo-silver">{t('hist.games', { n: stats.games })} · {t('hist.winRate')} {pct(stats.winRate)}</span>
+          <span className="text-xs text-lo-silver" data-testid="hist-count">{t('hist.games', { n: stats.games })} · {t('hist.winRate')} {pct(stats.winRate)}</span>
           {demo && <span className="text-[10px] uppercase px-2 py-0.5 rounded bg-amber-400/20 text-amber-300">{t('hist.demo')}</span>}
         </div>
-        {players.length > 1 && (
-          <div className="flex flex-wrap gap-2" data-testid="hist-players">
-            {[['ALL', t('hist.player.all')] as [string, string], ...players].map(([id, name]) => (
-              <button key={id} type="button" onClick={() => setPlayer(id)} className={`px-2 py-0.5 rounded border text-[11px] ${player === id ? 'border-lo-gold text-lo-gold' : 'border-white/15 text-lo-silver'}`}>{name}</button>
-            ))}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-lo-silver" data-testid="hist-filters">
+          <label className="flex items-center gap-1">{t('hist.filter.player')}
+            <select data-testid="hist-filter-player" className={sel} value={filter.player} onChange={(e) => setF({ player: e.target.value })}>
+              <option value="ALL">{t('hist.player.all')}</option>
+              {players.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              {hasLocal && <option value={LOCAL_PLAYER}>{t('hist.local')}</option>}
+            </select>
+          </label>
+          <label className="flex items-center gap-1">{t('hist.filter.queue')}
+            <select data-testid="hist-filter-queue" className={sel} value={filter.queue} onChange={(e) => setF({ queue: e.target.value as QueueFilter })}>
+              {(['ALL', 'SOLO', 'FLEX', 'NORMAL', 'CLASH', 'OTHER'] as const).map((q) => <option key={q} value={q}>{t(`hist.queue.${q}` as TranslationKey)}</option>)}
+            </select>
+          </label>
+          <label className="flex items-center gap-1">{t('hist.filter.result')}
+            <select data-testid="hist-filter-result" className={sel} value={filter.result} onChange={(e) => setF({ result: e.target.value as HistoryFilter['result'] })}>
+              {(['ALL', 'WIN', 'LOSS'] as const).map((r) => <option key={r} value={r}>{t(`hist.result.${r}` as TranslationKey)}</option>)}
+            </select>
+          </label>
+          <label className="flex items-center gap-1">{t('hist.col.champion')}
+            <select data-testid="hist-filter-champion" className={sel} value={filter.champion} onChange={(e) => setF({ champion: e.target.value })}>
+              <option value="ALL">{t('hist.player.all')}</option>
+              {championsInHistory.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+          {(filter.player !== 'ALL' || filter.queue !== 'ALL' || filter.result !== 'ALL' || filter.champion !== 'ALL') && <button type="button" data-testid="hist-filter-clear" className="px-2 py-0.5 rounded border border-white/20 hover:text-lo-gold" onClick={() => setF(NO_FILTER)}>{t('hist.filter.clear')}</button>}
+        </div>
         {!demo && (
-          <div className="text-[10px] text-lo-silver/80" data-testid="hist-sync-status">
-            {sync.state === 'running' ? t('hist.sync.running') : sync.state === 'unconfigured' ? t('hist.sync.unconfigured') : sync.state === 'no-roster' ? t('hist.sync.noRoster')
-              : sync.lastRunAt ? t('hist.sync.last', { n: sync.tracked, t: new Date(sync.lastRunAt).toLocaleTimeString() }) : ''}
-            {sync.errors.length > 0 ? ` · ${t('hist.sync.errors', { e: sync.errors[0] })}` : ''}
+          <div className="flex flex-wrap items-center gap-2 text-[10px] text-lo-silver/80" data-testid="hist-sync-status">
+            <span>
+              {sync.state === 'running' ? t('hist.sync.running') : sync.state === 'unconfigured' ? t('hist.sync.unconfigured') : sync.state === 'no-roster' ? t('hist.sync.noRoster')
+                : sync.lastRunAt ? t('hist.sync.last', { n: sync.tracked, t: new Date(sync.lastRunAt).toLocaleTimeString() }) : ''}
+              {sync.pending > 0 ? ` · ${t('hist.sync.pending', { n: sync.pending })}` : ''}
+              {sync.errors.length > 0 ? ` · ${t('hist.sync.errors', { e: sync.errors[0] })}` : ''}
+            </span>
+            {sync.state !== 'no-roster' && <button type="button" data-testid="hist-sync-now" className="px-1.5 py-0.5 rounded border border-white/20 hover:text-lo-gold disabled:opacity-50" disabled={sync.state === 'running'} onClick={sync.runNow}>{t('hist.sync.now')}</button>}
           </div>
         )}
         <div className="flex gap-2 border-b border-white/10">
@@ -267,9 +331,9 @@ export default function HistoryApp() {
             <button key={k} type="button" data-testid={`hist-tab-${k}`} onClick={() => setTab(k)} className={`px-3 py-1.5 text-xs font-bold uppercase ${tab === k ? 'text-lo-gold border-b-2 border-lo-gold' : 'text-lo-silver'}`}>{t(`hist.tab.${k}` as TranslationKey)}</button>
           ))}
         </div>
-        {sorted.length === 0 ? <div className="text-sm text-lo-silver" data-testid="hist-empty">{t('hist.empty')}</div> : (
+        {entries.length === 0 ? <div className="text-sm text-lo-silver" data-testid="hist-empty">{t('hist.empty')}</div> : sorted.length === 0 ? <div className="text-sm text-lo-silver" data-testid="hist-no-results">{t('hist.noResults')}</div> : (
           <>
-            {tab === 'matches' && <MatchesTab rosterNames={rosterNames} entries={sorted} champs={champs} onVod={(id) => { setVodMatch(id); setTab('vod'); }} />}
+            {tab === 'matches' && <MatchesTab rosterNames={rosterNames} entries={sorted} champs={champs} onVod={(id) => { setVodMatch(id); setTab('vod'); }} onAnalyze={analyze} analysis={analysis} canAnalyze={(e) => !demo && !!targetFor(e) && e.matchId.includes('_') && !e.matchId.startsWith('LCU_') && !e.matchId.startsWith('EOG_')} />}
             {tab === 'stats' && <StatsTab stats={stats} champs={champs} />}
             {tab === 'coach' && <CoachTab entries={sorted} />}
             {tab === 'vod' && <VodTab entries={sorted} matchId={vodMatch} setMatchId={setVodMatch} />}

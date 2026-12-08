@@ -121,7 +121,7 @@ console.log('history/coach/vod/ingame tests passed');
 // --- Historial automático del roster ---
 import { createBlankTeamProfile, createInitialWorkspaceState } from '../src/teamPrep/storage';
 import { rosterTargets, seedFromMatchLog, runRosterSync } from '../src/companion/rosterHistorySync';
-import { entryKey } from '../src/companion/historyStore';
+import { entryKey, filterHistory, NO_FILTER, LOCAL_PLAYER, queueGroupOf } from '../src/companion/historyStore';
 {
   const team = createBlankTeamProfile({ name: 'Mi Equipo', tag: 'MIO', sideType: 'OWN', region: 'LA1' });
   const mkPlayer = (id: string, name: string, puuid: string | null, log: any[] = []) => ({
@@ -158,7 +158,7 @@ import { entryKey } from '../src/companion/historyStore';
     failed: {}, now: 5_000_000, maxAnalyses: 5,
   };
   const r1 = await runRosterSync(deps);
-  assert.deepEqual(calls, ['LA1_100:puuid-1', 'LA1_101:puuid-1', 'LA1_200:puuid-2'], 'la partida resumida también se completa');
+  assert.deepEqual(calls, ['LA1_100:puuid-1', 'LA1_200:puuid-2', 'LA1_101:puuid-1'], 'reparto equitativo entre jugadores; la partida resumida también se completa');
   assert.equal(r1.entries.length, 2);
   assert.ok(r1.entries.every((e) => e.puuid === 'puuid-1' && e.analysis));
   assert.ok(r1.failed['LA1_200#puuid-2'] === 5_000_000);
@@ -175,5 +175,23 @@ import { entryKey } from '../src/companion/historyStore';
   // la API caída no rompe el ciclo
   const r3 = await runRosterSync({ ...deps, history: [], fetchIds: async () => { throw new Error('boom'); } });
   assert.equal(r3.entries.length, 0); assert.ok(r3.errors.length === 2);
+  // resúmenes viejos (fuera de las últimas 10 de Riot) también se completan
+  calls.length = 0;
+  const old = { ...seeded[0], matchId: 'LA1_050', ts: 1 };
+  const r4 = await runRosterSync({ ...deps, history: [old], fetchIds: async () => [], maxAnalyses: 5 });
+  assert.deepEqual(calls, ['LA1_050:puuid-1']);
+  assert.equal(r4.pending, 0);
+  // pendientes restantes se informan
+  const r5 = await runRosterSync({ ...deps, history: [], fetchIds: async () => ['LA1_1', 'LA1_2', 'LA1_3'], maxAnalyses: 1 });
+  assert.equal(r5.pending, 5, 'quedan pendientes tras agotar el presupuesto');
+  // filtros del historial
+  const mixed = [mk(1, { puuid: 'a', queueId: 420, win: true, championId: 'Ahri' }), mk(2, { puuid: 'b', queueId: 440, win: false, championId: 'Ekko' }), mk(3, { queueId: 400, win: true, championId: 'Ahri' })];
+  assert.equal(filterHistory(mixed, NO_FILTER).length, 3);
+  assert.deepEqual(filterHistory(mixed, { ...NO_FILTER, player: 'a' }).map((e) => e.matchId), ['M1']);
+  assert.deepEqual(filterHistory(mixed, { ...NO_FILTER, player: LOCAL_PLAYER }).map((e) => e.matchId), ['M3'], 'sin dueño = cliente local');
+  assert.deepEqual(filterHistory(mixed, { ...NO_FILTER, queue: 'FLEX' }).map((e) => e.matchId), ['M2']);
+  assert.equal(filterHistory(mixed, { ...NO_FILTER, result: 'WIN' }).length, 2);
+  assert.equal(filterHistory(mixed, { ...NO_FILTER, champion: 'Ahri', result: 'WIN', queue: 'NORMAL' }).length, 1);
+  assert.equal(queueGroupOf(null), 'OTHER');
   console.log('roster sync tests passed');
 }

@@ -218,6 +218,25 @@ export function historyToRecentGames(entries: HistoryEntry[]): RecentGame[] {
   }));
 }
 
+// ---------- Filtros ----------
+export type QueueFilter = 'ALL' | 'SOLO' | 'FLEX' | 'NORMAL' | 'CLASH' | 'OTHER';
+export interface HistoryFilter { player: string; queue: QueueFilter; result: 'ALL' | 'WIN' | 'LOSS'; champion: string }
+export const NO_FILTER: HistoryFilter = { player: 'ALL', queue: 'ALL', result: 'ALL', champion: 'ALL' };
+/** 'LOCAL' = partidas sin dueño conocido (cliente local anterior a conocer su puuid). */
+export const LOCAL_PLAYER = 'LOCAL';
+
+export function queueGroupOf(queueId: number | null): Exclude<QueueFilter, 'ALL'> {
+  switch (queueId) { case 420: return 'SOLO'; case 440: return 'FLEX'; case 400: case 430: case 490: return 'NORMAL'; case 700: return 'CLASH'; default: return 'OTHER'; }
+}
+
+export function filterHistory(entries: HistoryEntry[], f: HistoryFilter): HistoryEntry[] {
+  return entries.filter((e) =>
+    (f.player === 'ALL' || (f.player === LOCAL_PLAYER ? !e.puuid : e.puuid === f.player))
+    && (f.queue === 'ALL' || queueGroupOf(e.queueId) === f.queue)
+    && (f.result === 'ALL' || (f.result === 'WIN') === e.win)
+    && (f.champion === 'ALL' || e.championId === f.champion));
+}
+
 // ---------- Persistencia (inyectable para tests) ----------
 export interface KeyValueStore { getItem(k: string): string | null; setItem(k: string, v: string): void }
 export const HISTORY_KEY = 'dm_match_history_v1';

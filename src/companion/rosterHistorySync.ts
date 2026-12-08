@@ -62,41 +62,60 @@ export interface SyncDeps {
   maxAnalyses?: number;
   retryFailedAfterMs?: number;
 }
-export interface SyncResult { entries: HistoryEntry[]; failed: Record<string, number>; checked: number; errors: string[] }
+export interface SyncResult { entries: HistoryEntry[]; failed: Record<string, number>; checked: number; errors: string[]; /** Partidas que siguen sin analizar tras este ciclo. */ pending: number }
+
+/** Partidas del historial de un jugador que aún no tienen análisis (resúmenes sembrados), de la más nueva a la más vieja. */
+export function pendingFor(history: HistoryEntry[], puuid: string): string[] {
+  return history.filter((e) => e.puuid === puuid && !e.analysis && e.matchId.includes('_')).sort((a, b) => b.ts - a.ts).map((e) => e.matchId);
+}
+
+/** Descarga y analiza una partida concreta (también se usa a demanda desde el historial). */
+export async function analyzeOne(matchId: string, tg: Pick<RosterTarget, 'puuid' | 'region' | 'name'>, fetchMatch: SyncDeps['fetchMatch']): Promise<HistoryEntry> {
+  const match = await fetchMatch(matchId, tg.puuid, tg.region);
+  const entry = toHistoryEntry(match, analyzePostGame(match));
+  return { ...entry, matchId, puuid: tg.puuid, playerName: tg.name };
+}
 
 export async function runRosterSync(d: SyncDeps): Promise<SyncResult> {
   const now = d.now ?? Date.now();
-  const max = d.maxAnalyses ?? 3;
+  const max = d.maxAnalyses ?? 4;
   const retry = d.retryFailedAfterMs ?? 6 * 3600_000;
   const failed = { ...d.failed };
   const have = new Map(d.history.map((e) => [entryKey(e), e]));
   const entries: HistoryEntry[] = [];
   const errors: string[] = [];
-  let budget = max, checked = 0;
+  let pending = 0, checked = 0;
+
+  // Candidatas por jugador: las más recientes de Riot + los resúmenes que faltan completar (sin repetir).
+  const queues = new Map<RosterTarget, string[]>();
   for (const tg of d.targets) {
-    if (budget <= 0) break;
     let ids: string[] = [];
-    try { ids = await d.fetchIds(tg.region, tg.puuid, 10); } catch (e) { errors.push(`${tg.name}: ${e instanceof Error ? e.message : 'error'}`); continue; }
-    for (const id of ids) {
-      if (budget <= 0) break;
+    try { ids = await d.fetchIds(tg.region, tg.puuid, 10); } catch (e) { errors.push(`${tg.name}: ${e instanceof Error ? e.message : 'error'}`); }
+    const all = [...new Set([...ids, ...pendingFor(d.history, tg.puuid)])];
+    const todo = all.filter((id) => {
       const k = entryKey({ matchId: id, puuid: tg.puuid });
-      const existing = have.get(k);
-      if (existing?.analysis) continue;
-      if (failed[k] && now - failed[k] < retry) continue;
-      checked++;
-      budget--;
-      try {
-        const match = await d.fetchMatch(id, tg.puuid, tg.region);
-        const entry = toHistoryEntry(match, analyzePostGame(match));
-        entries.push({ ...entry, puuid: tg.puuid, playerName: tg.name });
-        delete failed[k];
-      } catch (e) {
-        failed[k] = now;
-        errors.push(`${tg.name} ${id}: ${e instanceof Error ? e.message : 'error'}`);
-      }
+      if (have.get(k)?.analysis) return false;
+      if (failed[k] && now - failed[k] < retry) return false;
+      return true;
+    });
+    pending += todo.length;
+    queues.set(tg, todo);
+  }
+  // Reparto equitativo entre jugadores (ninguno se queda sin turno por otro con muchas pendientes).
+  let budget = max, progressed = true;
+  while (budget > 0 && progressed) {
+    progressed = false;
+    for (const [tg, q] of queues) {
+      if (budget <= 0) break;
+      const id = q.shift();
+      if (!id) continue;
+      progressed = true; budget--; checked++;
+      const k = entryKey({ matchId: id, puuid: tg.puuid });
+      try { entries.push(await analyzeOne(id, tg, d.fetchMatch)); delete failed[k]; pending--; }
+      catch (e) { failed[k] = now; errors.push(`${tg.name} ${id}: ${e instanceof Error ? e.message : 'error'}`); }
     }
   }
-  return { entries, failed, checked, errors };
+  return { entries, failed, checked, errors, pending };
 }
 
 // ---------- Persistencia del registro de fallos ----------

@@ -96,7 +96,7 @@ export default function OverlayApp() {
   // Partidas del cliente → historial local (solo con la app de escritorio); y el historial propio vuelve al perfil.
   useEffect(() => {
     if (demo || baseProfile.recent.length === 0) return;
-    try { recordEntries(baseProfile.recent.map(entryFromRecentGame).filter((e): e is NonNullable<typeof e> => !!e)); setHistoryVersion((v) => v + 1); } catch { /* sin almacenamiento */ }
+    try { recordEntries(baseProfile.recent.map(entryFromRecentGame).filter((e): e is NonNullable<typeof e> => !!e).map((e) => (profileRaw?.puuid ? { ...e, puuid: profileRaw.puuid } : e))); setHistoryVersion((v) => v + 1); } catch { /* sin almacenamiento */ }
   }, [baseProfile, demo]);
   const profile = useMemo(() => (demo ? baseProfile : augmentProfileWithHistory(baseProfile, historyToRecentGames(loadHistory()))), [baseProfile, demo, historyVersion]);
   const state: CompanionState | null = useMemo(() => (session ? mapLcuSession(session, keyMap) : null), [session, keyMap]);
