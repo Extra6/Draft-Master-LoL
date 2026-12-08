@@ -114,6 +114,8 @@ export type PostGameTimelineEvent =
       killerId: number;
     };
 
+import type { MatchDetail } from './matchDetailTypes';
+
 export interface PostGameMatchInput {
   matchId: string;
   source: PostGameSource;
@@ -128,6 +130,8 @@ export interface PostGameMatchInput {
     frames: PostGameTimelineFrame[];
     events: PostGameTimelineEvent[];
   } | null;
+  /** Detalle enriquecido (solo Riot Match-V5). */
+  detail?: MatchDetail | null;
 }
 
 export interface PhasePerformance {
