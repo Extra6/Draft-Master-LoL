@@ -281,7 +281,15 @@ export interface ChanneledSpellProfile {
   isUltimate: boolean;
   canBeInterruptedBySilence: boolean;
   canBeInterruptedByHardCC?: boolean;
+  isDefensiveChannel?: boolean;
   description: string;
+}
+
+export interface GlobalInterventionProfile {
+  abilityKey: 'P' | 'Q' | 'W' | 'E' | 'R';
+  abilityName: string;
+  kind: 'GLOBAL_EXECUTE_CHANNEL' | 'GLOBAL_TEAM_HEAL' | 'GLOBAL_ALLY_SHIELD';
+  description?: string;
 }
 
 export interface ShieldBreakProfile {
@@ -319,6 +327,7 @@ export interface AbilityEffectProfile {
   resistanceShred?: ResistanceShredProfile;
   tankBusting?: TankBustingProfile;
   channeledSpell?: ChanneledSpellProfile;
+  globalIntervention?: GlobalInterventionProfile;
   shieldBreak?: ShieldBreakProfile;
   createsBrush?: boolean;
   benefitsFromBrush?: boolean;

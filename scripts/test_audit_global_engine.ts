@@ -32,7 +32,10 @@ import {
 import { recommendDecision, buildTacticalView } from '../src/engines/decision';
 import { realizedValue } from '../src/engines/decision/evaluator';
 import {
+  analyzeCompositionDeterministic,
   evaluateBanDeterministic,
+  evaluateDraftDeterministic,
+  generateDraftLearningSummaryDeterministic,
   getBuilderRecommendationsDeterministic,
   simulateAiTurnDeterministic,
 } from '../src/engines/autonomousDraftEngine';
@@ -603,6 +606,153 @@ check('E6: Ban con roles rivales ocultos no filtra posiciones secretas, no dupli
   const vi = OFFICIAL_173_CHAMPIONS.find((c) => c.id === 'Vi')!;
   const luluViRels = evaluateAllMechanicalInteractions(lulu, vi, 'ALLY');
   assert.ok(!luluViRels.some((r) => r.interactionType === 'LOCK_AND_BURST_SYNERGY'), 'Lulu no debe etiquetarse como iniciadora de derribo punto por punto');
+});
+
+check('E7: Pick B5 Galio SUPPORT con rivales sin confirmar evita blind-pick leakage, falsos true-dmg y enums crudos', () => {
+  const b5State: DraftState = {
+    bluePicks: [
+      { championId: 'Sejuani', role: 'JUNGLE', isAssigned: true, actor: 'USER' },
+      { championId: 'Anivia', role: 'MID', isAssigned: true, actor: 'USER' },
+      { championId: 'Sivir', role: 'ADC', isAssigned: true, actor: 'USER' },
+      { championId: 'Aatrox', role: 'TOP', isAssigned: true, actor: 'USER' },
+      { championId: 'Galio', role: 'SUPPORT', isAssigned: true, actor: 'USER' },
+    ],
+    redPicks: [
+      { championId: 'Malphite', role: 'TOP', isAssigned: false, actor: 'OPPONENT' },
+      { championId: 'Amumu', role: 'JUNGLE', isAssigned: false, actor: 'OPPONENT' },
+      { championId: 'Orianna', role: 'MID', isAssigned: false, actor: 'OPPONENT' },
+      { championId: 'Ahri', role: 'ADC', isAssigned: false, actor: 'OPPONENT' },
+      { championId: null, role: 'SUPPORT', isAssigned: false },
+    ],
+    blueBans: ['Jax', 'Darius', 'Cassiopeia', 'Poppy', 'Fiora'],
+    redBans: ['Vex', 'Thresh', 'Nautilus', 'Leona', 'Rell'],
+    turnIndex: 18,
+    playerSide: 'BLUE',
+  };
+
+  const evalRes = evaluateDraftDeterministic(b5State, 'Galio', 'SUPPORT', '', OFFICIAL_173_CHAMPIONS);
+  const fullText = JSON.stringify(evalRes);
+
+  assert.ok(!/Oponente directo de SUPPORT aún no revelado/i.test(evalRes.laneAnalysis || ''), 'No debe afirmar que el oponente es ciego cuando hay rivales con rol sin confirmar');
+  assert.ok(!/Selección a ciegas \(blind pick\)/i.test(evalRes.laneAnalysis || ''), 'No debe etiquetar como blind pick con rivales visibles sin confirmar');
+  assert.ok(!/sujeto a completarse en los picks restantes/i.test(fullText), 'Con 5/5 aliados no debe decir que faltan picks aliados restantes');
+  assert.ok(!/\bWOMBO_COMBO\b|\bUNRESOLVED\b|\bFRONT_TO_BACK_TEAMFIGHT\b|\bDISENGAGE_COUNTER_ENGAGE\b/.test(evalRes.compositionAnalysis || ''), 'compositionAnalysis no debe emitir enums crudos');
+  assert.ok(!/a costa de [a-záéíóú]+\.\s*\./i.test(evalRes.overallAnalysis || ''), 'altCompare no debe tener doble punto ni puntuación rota');
+  assert.ok(!/que [A-ZÁÉÍÓÚ][a-záéíóú]+/.test(evalRes.overallAnalysis || ''), 'altCompare debe unir la cláusula relativa en minúscula');
+
+  const compCheck = evaluateCompositionValue({
+    allyTeam: b5State.bluePicks.filter(p => p.championId).map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: true })),
+    enemyTeam: b5State.redPicks.filter(p => p.championId).map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: false })),
+  });
+  assert.ok(
+    !compCheck.conditionalRisks?.some(r => /Amumu.*daño verdadero|Ahri.*daño verdadero/i.test(r)),
+    'Amumu/Ahri no deben disparar alerta de daño verdadero anti-tanque'
+  );
+  assert.ok(
+    !evalRes.alternativeSuggestions.some(id => id === 'Kayn' || id === 'Shaco'),
+    `Alternativas en SUPPORT no deben sugerir Kayn/Shaco: ${evalRes.alternativeSuggestions.join(', ')}`
+  );
+});
+
+check('E8: Janna Monsoon (R) y global intervention no confunden daño continuo, ganchos ni Wish (R)', () => {
+  const janna = champById('Janna');
+  const anivia = champById('Anivia');
+  const galio = champById('Galio');
+  const karthus = champById('Karthus');
+  const soraka = champById('Soraka');
+
+  const galioJanna = evaluateAllMechanicalInteractions(galio, janna, 'ENEMY');
+  const chInt = galioJanna.find(i => i.interactionType === 'CHANNEL_INTERRUPT');
+  assert.ok(chInt, 'Galio vs Janna debe detectar interrupción de canalización sobre Monsoon (R)');
+  assert.ok(!/daño continuo/i.test(chInt.description), `Monsoon (R) no es canalización de daño continuo: ${chInt.description}`);
+
+  const aniviaJanna = evaluateAllMechanicalInteractions(anivia, janna, 'ENEMY');
+  assert.ok(
+    !aniviaJanna.some(i => i.interactionType === 'GLOBAL_INTERVENTION_COUNTER' || /Wish \(R\)/i.test(i.description)),
+    'Anivia vs Janna no debe inventar Wish (R) ni ejecución global'
+  );
+
+  const karthusSoraka = evaluateAllMechanicalInteractions(karthus, soraka, 'ENEMY');
+  assert.ok(
+    karthusSoraka.some(i => i.interactionType === 'GLOBAL_INTERVENTION_COUNTER' && /Wish \(R\)/i.test(i.description) && /Requiem \(R\)/i.test(i.description)),
+    'Karthus vs Soraka sí debe emitir GLOBAL_INTERVENTION_COUNTER con Requiem (R) vs Wish (R)'
+  );
+
+  const sivir = champById('Sivir');
+  const sivirJanna = evaluateAllMechanicalInteractions(sivir, janna, 'ENEMY');
+  const shieldJanna = sivirJanna.find(i => i.interactionType === 'SPELL_SHIELD_COUNTER');
+  if (shieldJanna) {
+    assert.ok(!/iniciaciones y ganchos|cazadas mortales/i.test(shieldJanna.description), `Janna Monsoon R es desenganche, no gancho/iniciación: ${shieldJanna.description}`);
+  }
+});
+
+check('E9: analyzeCompositionDeterministic en empate exacto (50 vs 50) no atribuye ventaja a BLUE', () => {
+  const mirroredState: DraftState = {
+    bluePicks: [
+      { championId: 'Garen', role: 'TOP', isAssigned: true },
+      { championId: 'Sejuani', role: 'JUNGLE', isAssigned: true },
+      { championId: 'Orianna', role: 'MID', isAssigned: true },
+      { championId: 'Jinx', role: 'ADC', isAssigned: true },
+      { championId: 'Thresh', role: 'SUPPORT', isAssigned: true },
+    ],
+    redPicks: [
+      { championId: 'Garen', role: 'TOP', isAssigned: true },
+      { championId: 'Sejuani', role: 'JUNGLE', isAssigned: true },
+      { championId: 'Orianna', role: 'MID', isAssigned: true },
+      { championId: 'Jinx', role: 'ADC', isAssigned: true },
+      { championId: 'Thresh', role: 'SUPPORT', isAssigned: true },
+    ],
+    blueBans: [],
+    redBans: [],
+    turnIndex: 20,
+    playerSide: 'BLUE',
+  };
+  const compAnalysis = analyzeCompositionDeterministic(mirroredState, OFFICIAL_173_CHAMPIONS);
+  assert.equal(compAnalysis.winner, undefined, 'Empate 50 vs 50 no debe declarar winner = BLUE');
+  assert.ok(/Paridad estructural/i.test(compAnalysis.winningReason || ''), 'Empate 50 vs 50 debe explicar paridad estructural');
+  assert.ok(!/\bWOMBO_COMBO\b|\bFRONT_TO_BACK_TEAMFIGHT\b/.test(compAnalysis.overallVerdict), 'overallVerdict debe localizar win conditions');
+});
+
+check('E10: generateDraftLearningSummaryDeterministic registra ROLE_SWAP (Aatrox SUPPORT -> TOP) sin alterar promedio', () => {
+  const stateWithSwap: DraftState = {
+    bluePicks: [
+      { championId: 'Sejuani', role: 'JUNGLE', isAssigned: true, actor: 'USER' },
+      { championId: 'Anivia', role: 'MID', isAssigned: true, actor: 'USER' },
+      { championId: 'Sivir', role: 'ADC', isAssigned: true, actor: 'USER' },
+      { championId: 'Aatrox', role: 'TOP', isAssigned: true, actor: 'USER' },
+      { championId: 'Galio', role: 'SUPPORT', isAssigned: true, actor: 'USER' },
+    ],
+    redPicks: [
+      { championId: 'Malphite', role: 'TOP', isAssigned: true, actor: 'OPPONENT' },
+      { championId: 'Amumu', role: 'JUNGLE', isAssigned: true, actor: 'OPPONENT' },
+      { championId: 'Orianna', role: 'MID', isAssigned: true, actor: 'OPPONENT' },
+      { championId: 'Jhin', role: 'ADC', isAssigned: true, actor: 'OPPONENT' },
+      { championId: 'Janna', role: 'SUPPORT', isAssigned: true, actor: 'OPPONENT' },
+    ],
+    blueBans: ['Jax', 'Darius', 'Cassiopeia', 'Poppy', 'Fiora'],
+    redBans: ['Vex', 'Thresh', 'Nautilus', 'Leona', 'Rell'],
+    turnIndex: 20,
+    playerSide: 'BLUE',
+    banAttributions: { Jax: 'USER', Darius: 'USER', Cassiopeia: 'USER', Poppy: 'USER', Fiora: 'USER' },
+    timeline: [
+      { turnNumber: 17, actionType: 'PICK', side: 'BLUE', championId: 'Aatrox', provisionalRole: 'SUPPORT', finalRole: 'TOP', actor: 'USER' },
+      { turnNumber: 18, actionType: 'ROLE_SWAP', side: 'BLUE', championId: 'Aatrox', provisionalRole: 'SUPPORT', finalRole: 'TOP', isManualSwap: true, actor: 'USER' },
+    ],
+  };
+
+  const history = [
+    { turnIndex: 0, type: 'BAN' as const, side: 'BLUE' as const, championId: 'Jax', score: 78, actor: 'USER' as const },
+    { turnIndex: 6, type: 'PICK' as const, side: 'BLUE' as const, championId: 'Sejuani', role: 'JUNGLE' as const, score: 80, actor: 'USER' as const },
+    { turnIndex: 17, type: 'PICK' as const, side: 'BLUE' as const, championId: 'Aatrox', role: 'SUPPORT' as const, score: 62, actor: 'USER' as const },
+    { turnIndex: 18, type: 'PICK' as const, side: 'BLUE' as const, championId: 'Galio', role: 'SUPPORT' as const, score: 76, actor: 'USER' as const },
+  ];
+
+  const summary = generateDraftLearningSummaryDeterministic(history, stateWithSwap, OFFICIAL_173_CHAMPIONS);
+  assert.equal(summary.userActionCount, 4, 'userActionCount debe mantenerse en picks/bans evaluados');
+  assert.equal(summary.overallDraftValue, 74, 'overallDraftValue promedio no debe alterarse por ROLE_SWAP');
+  assert.ok(summary.draftEvolution?.includes('Aatrox (SUPPORT → TOP)'), `draftEvolution debe incluir el swap: ${summary.draftEvolution}`);
+  assert.ok(summary.keyDecisions?.some(d => /Aatrox.*SUPPORT → TOP/i.test(d)), 'keyDecisions debe listar el swap cronológicamente');
+  assert.ok(summary.whatYouDidWell?.some(w => /Aatrox.*SUPPORT → TOP/i.test(w)), 'whatYouDidWell debe reconocer pasar de SUPPORT a TOP');
 });
 
 console.log(`\n🎉 AUDITORÍA TRANSVERSAL COMPLETADA: ${passed} checks OK`);

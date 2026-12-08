@@ -379,6 +379,15 @@ export async function evaluateDraft(
 
   const { scoreAuthority, laneEvidence, compositionEvidence, mechanicalInteractions, evaluatedAlternatives, selectedChampion, damageContribution } = evidencePackage;
 
+  const hasUnconfirmedEnemyCandidates = !enemyDirectOpponent && (enemySidePicks || []).some(
+    s => Boolean(s.championId) && s.isAssigned === false && getRoleViabilityAssessment(s.championId!, role).tier !== 'NON_VIABLE'
+  );
+  const directOpponentPromptText = enemyDirectOpponent
+    ? `${enemyDirectOpponent} (locked in ${role})`
+    : hasUnconfirmedEnemyCandidates
+    ? `Unconfirmed flex/hidden assignment among revealed enemies (${role} candidate present on board)`
+    : 'Not yet revealed / open slot';
+
   const prompt = `
     Context: League of Legends Professional Drafting Phase - DUAL-DIMENSION PICK EVALUATION.
     You are an impartial, demanding professional League of Legends draft coach and analyst.
@@ -407,7 +416,7 @@ ${enemy5Positions}
     Selected Champion & Role Assignment:
     - Selected Champion: ${selectedChamp}
     - User's Selected Role (slot.role): ${role}
-    - Direct Enemy Lane Opponent for ${role}: ${enemyDirectOpponent ? `${enemyDirectOpponent} (locked in ${role})` : 'Not yet revealed / blind pick or ambiguous'}
+    - Direct Enemy Lane Opponent for ${role}: ${directOpponentPromptText}
     ${alliedBotPartner ? `- Allied Bot Lane Partner: ${alliedBotPartner}` : ''}
     ${enemyBotPartner ? `- Enemy Bot Lane Partner: ${enemyBotPartner}` : ''}
     - Primary Standard Role: ${selectedProfile.primaryRole}
@@ -432,7 +441,7 @@ ${enemy5Positions}
        - Collective Composition Contribution: ${damageContribution?.compositionContribution?.summary || 'Team damage distribution'}
 
     3. DETERMINISTIC LANE EVIDENCE:
-       - Opponent Status: ${laneEvidence.isOpponentRevealed ? `Direct Opponent: ${laneEvidence.directOpponent}` : 'Blind Pick (Opponent unrevealed)'}
+       - Opponent Status: ${laneEvidence.isOpponentRevealed ? `Direct Opponent: ${laneEvidence.directOpponent}` : hasUnconfirmedEnemyCandidates ? 'Provisional Matchup (Visible enemy roles unconfirmed)' : 'Open Matchup (Opponent slot unrevealed)'}
        - Engine Baseline Lane Score: ${scoreAuthority.engineLaneValue} / 100
        - Lane Verdict: ${laneEvidence.verdict} (Volatility: ${laneEvidence.volatility})
        - Key Factors: ${laneEvidence.keyFactors.join(', ')}

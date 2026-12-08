@@ -61,6 +61,121 @@ export function mapShiftToCompositionValue(totalShift: number, saturationThresho
   return Math.max(0, Math.min(100, 50 + shift));
 }
 
+const COMP_WIN_CONDITION_LABELS_ES: Record<string, string> = {
+  FRONT_TO_BACK_TEAMFIGHT: 'Pelea Agrupada Front-to-Back',
+  DIVE_ASSASSINATION: 'Dive Coordinado a Retaguardia',
+  ANTI_DIVE_PEEL: 'Anti-Dive y Pelado Defensivo',
+  WOMBO_COMBO: 'Wombo Combo en Área',
+  POKE_SIEGE: 'Poke y Asedio a Distancia',
+  SPLIT_PUSH_PRESSURE: 'Presión Lateral 1-3-1',
+  PICK_ISOLATION: 'Aislamiento y Picks en Rotación',
+  CATCH_COLLAPSE: 'Emboscada y Colapso Numérico',
+  PROTECT_THE_HYPERCARRY: 'Protección de Hipercarry',
+  SCALING_INSURANCE: 'Seguro de Escalado Tardío',
+  OBJECTIVE_CONTROL: 'Control de Foso y Objetivos',
+  EARLY_TEMPO_SNOWBALL: 'Tempo Temprano y Snowball',
+  DISENGAGE_COUNTER_ENGAGE: 'Desenganche y Contra-Iniciación',
+  SIDE_LANE_PRESSURE: 'Presión Constante de Carriles Laterales',
+};
+
+function formatWinConditionEs(wc: string): string {
+  return COMP_WIN_CONDITION_LABELS_ES[wc] || wc;
+}
+
+const STRATEGIC_TEXT_ES_MAP: Array<[RegExp, string]> = [
+  [/Allied unstoppable initiation follow-up is reset by enemy displacement peel/i, 'La continuidad de la iniciación imparable aliada puede ser reiniciada por desplazamientos defensivos rivales tras el impacto'],
+  [/Allied unstoppable initiation guarantees fight starts on enemy formations/i, 'La iniciación imparable aliada garantiza inicios de pelea fiables sobre la formación rival'],
+  [/Allied forward dash initiation is directly cancelled by enemy anti-dash zones/i, 'La iniciación con desplazamiento frontal aliada es cancelada directamente por zonas anti-dash rivales'],
+  [/Allied forward initiation is reliably reset by enemy displacement peel/i, 'La iniciación frontal aliada puede ser reiniciada con facilidad por herramientas de desenganche rival'],
+  [/Allied forward initiation reliably dictates 5v5 fight starts against enemy formations/i, 'La iniciación frontal aliada dicta el inicio de peleas 5v5 sobre la formación enemiga'],
+  [/Allied unstoppable charge follow-up is reset by enemy displacement peel/i, 'La embestida imparable aliada pierde continuidad frente a desplazamientos de desenganche rival tras el choque'],
+  [/Allied linear charge guarantees heavy fight collapse onto enemy formations/i, 'La carga lineal imparable garantiza colapsos directos sobre la formación enemiga'],
+  [/Allied linear charge initiation is halted by enemy anti-dash zones/i, 'La carga lineal aliada queda detenida por zonas anti-dash rivales'],
+  [/Allied linear charge initiation is reliably reset by enemy displacement peel/i, 'La carga lineal aliada es reiniciada por herramientas de desenganche rival'],
+  [/Allied linear charge commands decisive initiation onto enemy formations/i, 'La carga lineal aliada impone iniciación directa sobre la formación rival'],
+  [/Allied instant blink initiation is immediately controlled by enemy point-and-click crowd control/i, 'La iniciación por destello queda controlada de inmediato por control de masas directo rival'],
+  [/Allied blink engagement spacing is rapidly reset by enemy displacement peel/i, 'La distancia tras la entrada con destello es reiniciada rápidamente por desplazamientos de pelado rival'],
+  [/Allied instant blink engage commands direct access onto enemy carries/i, 'La iniciación instantánea por destello accede directamente a los carries rivales'],
+  [/Grab initiation risks pulling lethal enemy divers directly onto vulnerable allied carries/i, 'Atraer con gancho a iniciadores rivales conlleva riesgo de acercarlos a una retaguardia sin pelado'],
+  [/Allied projectile pick tools are intercepted by enemy defensive walls/i, 'Los proyectiles de captura aliados pueden ser interceptados por muros defensivos rivales'],
+  [/Allied grab pick is absorbed by targeted spell shield/i, 'Las capturas con gancho aliadas pueden ser absorbidas por escudos antihechizos rivales'],
+  [/Allied grab skillshots are heavily screened by durable enemy frontline anchors/i, 'Los ganchos aliados quedan bloqueados con facilidad por la primera línea resistente rival'],
+  [/Allied projectile hooks command lethal pick threats into enemy river corridors/i, 'Los ganchos aliados generan amenaza constante de captura sobre accesos de río'],
+  [/Allied ranged pick initiates are intercepted by defensive projectile wall/i, 'Los proyectiles de captura a distancia son interceptados por muros defensivos rivales'],
+  [/Allied ranged pick is absorbed cleanly by spell shield/i, 'La herramienta de captura a distancia puede ser absorbida por escudos antihechizos rivales'],
+  [/Allied long-range crowd control generates decisive catch potential onto enemy carries/i, 'El control a larga distancia genera potencial decisivo de captura sobre carries enemigos'],
+  [/Allied ranged area initiation is safely absorbed by target spell shield/i, 'La iniciación a distancia en área puede ser absorbida por escudos antihechizos clave'],
+  [/Allied ranged area control commands fight initiation without placing initiator into melee danger/i, 'El control en área a distancia permite iniciar peleas sin exponer al iniciador en cuerpo a cuerpo'],
+  [/Allied melee walking engage is easily repelled by enemy disengage tools/i, 'La entrada cuerpo a cuerpo a pie queda fácilmente frenada por herramientas de desenganche rival'],
+  [/Allied melee area initiation collapses onto unpeeled enemy formation/i, 'La iniciación cuerpo a cuerpo en área colapsa con fuerza sobre una formación sin pelado suficiente'],
+  [/Allied dive entry breaks through enemy anti-dash denial via spell shield/i, 'La entrada en dive atraviesa zonas anti-dash apoyada en escudo antihechizos'],
+  [/Allied dive entry is cancelled by enemy anti-dash denial/i, 'La entrada en dive aliada es interrumpida por zonas anti-dash rivales'],
+  [/Allied dive angles are neutralized by enemy targeted point-and-click crowd control/i, 'Los ángulos de dive aliados quedan neutralizados por control de masas directo rival'],
+  [/Allied lethal dive burst is negated by enemy ally rescue cooldowns/i, 'La ráfaga de dive aliada puede ser mitigada por herramientas de rescate rival'],
+  [/Allied melee divers are kept outside lethal range by enemy displacement peel/i, 'Los iniciadores de dive quedan fuera de rango letal gracias al desenganche rival'],
+  [/Allied dive burst is absorbed and intercepted by enemy defensive walls/i, 'La ráfaga tras el dive es interceptada por muros defensivos enemigos'],
+  [/Allied dive is outplayed by target carry's built-in defensive tools/i, 'El dive pierde eficacia frente a las herramientas defensivas propias del carry objetivo'],
+  [/Allied dive threats command high lethal reach onto poorly-protected enemy backline carries/i, 'Los perfiles de dive aliados alcanzan con facilidad a una retaguardia rival desprotegida'],
+  [/Allied durable frontline establishes front-to-back superiority against enemy team lacking tank-shred/i, 'La primera línea resistente impone peleas front-to-back frente a un rival con poco daño sostenido anti-tanques'],
+  [/Allied long-range formation is vulnerable to rapid enemy gap-close and flanking initiates/i, 'La formación de largo alcance queda expuesta a cierres de brecha rápidos e iniciaciones por flanco'],
+  [/Allied poke attrition is absorbed by enemy defensive projectile wall/i, 'El desgaste de proyectiles a distancia es absorbido por muros defensivos rivales'],
+  [/Allied poke attrition is mitigated by sustained enemy healing layers/i, 'El desgaste de poke pierde efecto frente a las capas de curación sostenida del rival'],
+  [/Superior combat range and poke controls river entrances without taking return damage/i, 'La ventaja de alcance y poke controla accesos de río sin conceder intercambios de vuelta'],
+  [/Enemy composition completely lacks ranged backline carry DPS, allowing allied formation to control river tether and kite out forward advances/i, 'El rival carece de daño sostenido a distancia en retaguardia, facilitando el control de espacio y kiting aliado'],
+  [/Allied area denial controls neutral objective entrances and forces enemy choke pathing/i, 'El control de zona en área domina accesos de objetivos neutrales y condiciona el paso rival'],
+  [/Allied defensive boundaries punish aggressive enemy dash pathing/i, 'Las barreras defensivas aliadas castigan las trayectorias de desplazamiento agresivas rivales'],
+  [/Allied battlemage provides sustained combat presence and attrition superiority in tight objective fights/i, 'La presencia sostenida de corto-medio alcance aporta superioridad en peleas prolongadas de objetivos'],
+  [/Allied 1v1 split push is contested and neutralized by enemy matched duelist in the sidelane/i, 'El empuje dividido 1v1 aliado encuentra respuesta directa en un duelista rival en banda lateral'],
+  [/Allied split push is punished by decisive 5v4 enemy teamfight collapse onto vulnerable 4-man core/i, 'El empuje lateral puede ser castigado por un colapso 5v4 del rival sobre el núcleo central'],
+  [/Allied composition exerts decisive uncontested side-lane pressure while 4-man core safely holds mid lane/i, 'La composición ejerce presión lateral sin respuesta clara mientras el núcleo de 4 sostiene la calle central'],
+  [/Allied AoE wombo combo execution is disrupted by enemy disengage tools/i, 'La ejecución de combos en área aliados puede ser cortada por herramientas de desenganche rival'],
+  [/Allied wombo initiation entry is grounded by enemy anti-dash zone/i, 'La entrada del combo en área aliado queda frenada por zonas anti-dash rivales'],
+  [/Devastating AoE knockup chains into synchronized burst follow-up in 5v5 teamfights/i, 'Las cadenas de derribo aéreo en área habilitan seguimiento explosivo sincronizado en 5v5'],
+  [/Allied protect-the-carry system is vulnerable to unpeelable enemy suppression and isolation/i, 'El sistema de protección al carry es vulnerable a supresión o aislamiento directo enemigo'],
+  [/Allied hypercarry is preserved by dedicated protective layers to output decisive sustained damage/i, 'Las capas defensivas dedicadas protegen al carry principal para sostener su daño en pelea grupal'],
+  [/Allied enchanter-carry pairing scales reliably in prolonged teamfights/i, 'La dupla de encantador y tirador escala con solidez en combates grupales prolongados'],
+];
+
+function localizeStrategicConsequenceEs(text: string): string {
+  if (!text) return text;
+  for (const [pattern, esText] of STRATEGIC_TEXT_ES_MAP) {
+    if (pattern.test(text)) return esText;
+  }
+  const multiWombo = text.match(/^Multiple layered AoE setups overwhelm single-target disengage and still connect onto (.+)$/i);
+  if (multiWombo) {
+    return `Múltiples iniciaciones en área superan el desenganche puntual rival para conectar sobre ${multiWombo[1]}`;
+  }
+  const mixedDmg = text.match(/^Allied combined physical\/magic damage distribution \(([^)]+)\) prevents enemy frontliners from optimizing against a single resistance type$/i);
+  if (mixedDmg) {
+    const cleanPair = mixedDmg[1].replace(/\bphysical\b/gi, 'físico').replace(/\bmagic\b/gi, 'mágico');
+    return `La combinación de daño físico y mágico (${cleanPair}) impide que el rival optimice una sola resistencia defensiva`;
+  }
+  if (/^Allied\b|^Enemy\b/i.test(text)) {
+    return text
+      .replace(/\bAllied\b/gi, 'La alineación aliada')
+      .replace(/\bEnemy\b/gi, 'El equipo rival')
+      .replace(/\bteam\b/gi, 'equipo')
+      .replace(/\bformation\b/gi, 'formación');
+  }
+  return text;
+}
+
+function isMajorTrueDamageThreat(cap: ChampionCapabilities): boolean {
+  if (!cap.offensive.hasTrueDamage) return false;
+  if (cap.damageProfile.primaryStyle === 'TRUE' || cap.damageProfile.primaryStyle === 'MIXED') return true;
+  if (cap.offensive.hasDelayedExecute) return true;
+  if (cap.utility.inflatedResistancesTank) {
+    return Boolean(
+      cap.damageProfile.sources.true.includes('R') ||
+      (cap.offensive.hasPercentMaxHp && cap.damageProfile.primaryStyle === 'PHYSICAL')
+    );
+  }
+  if (!cap.isMelee && !cap.offensive.isAutoAttackReliant && cap.damageProfile.primaryStyle === 'MAGIC') {
+    return Boolean(cap.offensive.hasPercentMaxHp);
+  }
+  return true;
+}
+
 
 // -----------------------------------------------------------------------------
 // HELPERS COMPARTIDOS (módulo único: composición y evaluador usan la misma definición)
@@ -886,8 +1001,8 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     }))
   ];
 
-  const advantages = ledgerAB.getAdvantages();
-  const disadvantages = ledgerAB.getDisadvantages();
+  const advantages = ledgerAB.getAdvantages().map(localizeStrategicConsequenceEs);
+  const disadvantages = ledgerAB.getDisadvantages().map(localizeStrategicConsequenceEs);
   const holisticSelf = buildHolisticProfile(allySquad, enemySquad);
   const { counts, dimensions } = holisticSelf;
   const frontlinersCount = counts.tanks + counts.bruisers;
@@ -1024,13 +1139,13 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     confirmedAspects.push(`Amenaza rival confirmada: ${names} cuenta(n) con herramientas activas de anclaje o interrupción de desplazamientos (anti-dash/grounding).`);
   }
 
-  const maxHpEnemies = [...new Set(enemySquad.filter(b => b.cap.offensive.hasPercentMaxHp && !b.cap.offensive.hasTrueDamage).map(b => b.championId))];
+  const maxHpEnemies = [...new Set(enemySquad.filter(b => b.cap.offensive.hasPercentMaxHp && !isMajorTrueDamageThreat(b.cap)).map(b => b.championId))];
   if (maxHpEnemies.length > 0) {
     conditionalRisks.push(`El daño porcentual de vida máxima de ${maxHpEnemies.join(', ')} representa una amenaza al aguante frontal si el combate se prolonga.`);
   }
-  const trueDmgEnemies = [...new Set(enemySquad.filter(b => b.cap.offensive.hasTrueDamage).map(b => b.championId))];
+  const trueDmgEnemies = [...new Set(enemySquad.filter(b => isMajorTrueDamageThreat(b.cap)).map(b => b.championId))];
   if (trueDmgEnemies.length > 0) {
-    conditionalRisks.push(`El daño verdadero de ${trueDmgEnemies.join(', ')} elude la mitigación defensiva directa.`);
+    conditionalRisks.push(`El daño verdadero sostenido o de ejecución de ${trueDmgEnemies.join(', ')} elude la mitigación defensiva directa.`);
   }
 
   if (enemySquad.length < 5) {
@@ -1042,8 +1157,11 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     }
   }
 
+  const isAllyComplete = unknownSlots === 0;
   let winConditionState: WinConditionState = 'UNRESOLVED';
   if (isDraftComplete) {
+    winConditionState = realizableWinConditions.length > 0 ? 'CLEAR_WIN_CONDITION' : 'WEAK_WIN_CONDITION';
+  } else if (isAllyComplete) {
     winConditionState = realizableWinConditions.length > 0 ? 'CLEAR_WIN_CONDITION' : 'WEAK_WIN_CONDITION';
   } else {
     winConditionState = allySquad.length >= 4 && realizableWinConditions.length > 0 ? 'CLEAR_WIN_CONDITION' : 'UNRESOLVED';
@@ -1053,28 +1171,37 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   const adcOrMidOpen = allyOpenRoles.includes('ADC') || allyOpenRoles.includes('MID');
 
   if (!hasRangedCarry) {
-    if (isDraftComplete || !adcOrMidOpen) {
+    if (isAllyComplete || !adcOrMidOpen) {
       executionConstraints.push('Composición enteramente dependiente de combate cuerpo a cuerpo sin daño sostenido a distancia; alta vulnerabilidad a kiting y asedio pasivo rival si falla la iniciación.');
     } else {
       executionConstraints.push('Aspecto pendiente de resolución: Los picks restantes deberían aportar suficiente daño sostenido a distancia o herramientas de acceso para evitar una composición vulnerable al kite.');
     }
   }
 
-  if (roleEconomy.coherenceVerdict === 'STRUCTURALLY_COSTLY' && isDraftComplete) {
+  if (roleEconomy.coherenceVerdict === 'STRUCTURALLY_COSTLY' && isAllyComplete) {
     executionConstraints.push(`Costos estructurales por posiciones no convencionales (${roleEconomy.unconventionalAssignments.map(u => `${u.championId} ${u.role}`).join(', ')}): la composición carece de ${roleEconomy.missingCoreFunctions.join(' y ')}, forzando una ejecución de margen estrecho.`);
   }
 
+  const realizableWinConLabels = realizableWinConditions.map(formatWinConditionEs);
   if (isDraftComplete) {
     if (realizableWinConditions.length === 1) {
-      executionConstraints.push(`Condición de victoria univectorial (${realizableWinConditions[0]}): el equipo depende exclusivamente de forzar este plan sin alternativas viables si el rival lo neutraliza.`);
+      executionConstraints.push(`Condición de victoria univectorial (${realizableWinConLabels[0]}): el equipo depende exclusivamente de forzar este plan sin alternativas viables si el rival lo neutraliza.`);
     } else if (realizableWinConditions.length === 0) {
       executionConstraints.push('Sin condición de victoria nítidamente realizable: el draft carece de los prerrequisitos fundamentales para imponer un plan de mapa coherente.');
     }
+  } else if (isAllyComplete) {
+    if (realizableWinConditions.length === 1) {
+      executionConstraints.push(`Condición de victoria aliada univectorial (${realizableWinConLabels[0]}): los 5 aliados ya están fijados y dependen de ejecutar este plan frente a lo que cierre el rival.`);
+    } else if (realizableWinConditions.length > 1) {
+      executionConstraints.push(`Plan principal aliado definido (${realizableWinConLabels.slice(0, 3).join(', ')}): los 5 picks aliados están completos; la prioridad de ejecución depende de los últimos ajustes rivales.`);
+    } else {
+      executionConstraints.push('Sin condición de victoria nítidamente realizable en los 5 picks aliados confirmados.');
+    }
   } else {
     if (realizableWinConditions.length > 0) {
-      executionConstraints.push(`Condición de victoria incipiente (${realizableWinConditions.join(', ')}): el equipo ya cuenta con bases para este vector, sujeto a completarse en los picks restantes.`);
+      executionConstraints.push(`Condición de victoria incipiente (${realizableWinConLabels.join(', ')}): el equipo ya cuenta con bases para este vector, sujeto a completarse en los picks restantes.`);
     } else {
-      executionConstraints.push('Condición de victoria en definición (UNRESOLVED): Con draft parcial, el plan de partida definitivo depende de complementar las funciones restantes en las siguientes fases.');
+      executionConstraints.push('Condición de victoria en definición: Con draft parcial, el plan de partida definitivo depende de complementar las funciones restantes en las siguientes fases.');
     }
   }
 

@@ -159,9 +159,11 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                               ? currentTurn
                                 ? `${currentTurn.type === "BAN" ? "BAN" : "PICK"} ${currentTurn.side === "BLUE" ? t("common.blue") : t("common.red")} ${currentTurn.side === draft?.playerSide ? t("board.yoursTag") : t("board.enemyTag")}`
                                 : t("board.draftComplete")
-                              : isBuilderMode
-                                ? `${t("board.compositionPrefix")} ${draft?.playerSide === "BLUE" ? t("common.blueFem") : t("common.redFem")}`
-                                : `${currentTurn?.type === "BAN" ? "BAN" : "PICK"} ${currentTurn?.side === "BLUE" ? t("common.blue") : t("common.red")}`}
+                              : !currentTurn || isDraftComplete
+                                ? t("board.draftComplete")
+                                : isBuilderMode
+                                  ? `${t("board.compositionPrefix")} ${draft?.playerSide === "BLUE" ? t("common.blueFem") : t("common.redFem")}`
+                                  : `${currentTurn.type === "BAN" ? "BAN" : "PICK"} ${currentTurn.side === "BLUE" ? t("common.blue") : t("common.red")}`}
                           </div>
                         </div>
                       </div>
@@ -193,87 +195,93 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                         </div>
                       )}
 
-                      <div className="relative flex-1 w-full">
-                        <Search className="absolute left-3 lg:left-4 top-1/2 -translate-y-1/2 w-3 h-3 lg:w-4 lg:h-4 text-lo-silver" />
-                        <input
-                          type="text"
-                          placeholder={
-                            isCompetitiveMode
-                              ? t("board.searchCompetitive")
-                              : t("board.searchChampion")
-                          }
-                          value={searchTerm}
-                          onChange={(e) => setSearchTerm(e.target.value)}
-                          disabled={!isPlayerTurn && !isBuilderMode && !isCompetitiveMode}
-                          className="w-full bg-lo-deep/60 border border-lo-gray/50 rounded-lg lg:rounded-xl py-2 lg:py-3.5 pl-10 lg:pl-12 pr-4 text-[10px] lg:text-sm focus:outline-none focus:ring-2 focus:ring-lo-gold/50 transition-all font-mono placeholder:opacity-30"
-                        />
-                      </div>
+                      {!isDraftComplete && (
+                        <>
+                          <div className="relative flex-1 w-full">
+                            <Search className="absolute left-3 lg:left-4 top-1/2 -translate-y-1/2 w-3 h-3 lg:w-4 lg:h-4 text-lo-silver" />
+                            <input
+                              type="text"
+                              placeholder={
+                                isCompetitiveMode
+                                  ? t("board.searchCompetitive")
+                                  : t("board.searchChampion")
+                              }
+                              value={searchTerm}
+                              onChange={(e) => setSearchTerm(e.target.value)}
+                              disabled={!isPlayerTurn && !isBuilderMode && !isCompetitiveMode}
+                              className="w-full bg-lo-deep/60 border border-lo-gray/50 rounded-lg lg:rounded-xl py-2 lg:py-3.5 pl-10 lg:pl-12 pr-4 text-[10px] lg:text-sm focus:outline-none focus:ring-2 focus:ring-lo-gold/50 transition-all font-mono placeholder:opacity-30"
+                            />
+                          </div>
 
-                      <div className="flex items-center gap-1 shrink-0" data-testid="grid-sort-controls">
-                        <select
-                          value={gridSort}
-                          onChange={(e) => { setGridSort(e.target.value as ChampSortKey); setGridSortDesc(true); }}
-                          aria-label={t("board.sortBy")}
-                          title={t("board.sortBy")}
-                          data-testid="grid-sort"
-                          className="bg-lo-deep/60 border border-lo-gray/50 rounded-lg lg:rounded-xl py-2 lg:py-3.5 px-2 text-[10px] lg:text-xs font-mono text-lo-beige focus:outline-none focus:ring-2 focus:ring-lo-gold/50"
-                        >
-                          {CHAMP_SORT_KEYS.map((k) => (
-                            <option key={k} value={k}>{t(`board.sort.${k}` as TranslationKey)}</option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => setGridSortDesc(!gridSortDesc)}
-                          title={t("board.reverseOrder")}
-                          aria-label={t("board.reverseOrder")}
-                          data-testid="grid-sort-dir"
-                          className="bg-lo-deep/60 border border-lo-gray/50 rounded-lg lg:rounded-xl py-2 lg:py-3.5 px-2.5 text-[10px] lg:text-xs font-mono text-lo-silver hover:text-lo-beige cursor-pointer"
-                        >
-                          {gridSortDesc ? "↓" : "↑"}
-                        </button>
-                      </div>
+                          <div className="flex items-center gap-1 shrink-0" data-testid="grid-sort-controls">
+                            <select
+                              value={gridSort}
+                              onChange={(e) => { setGridSort(e.target.value as ChampSortKey); setGridSortDesc(true); }}
+                              aria-label={t("board.sortBy")}
+                              title={t("board.sortBy")}
+                              data-testid="grid-sort"
+                              className="bg-lo-deep/60 border border-lo-gray/50 rounded-lg lg:rounded-xl py-2 lg:py-3.5 px-2 text-[10px] lg:text-xs font-mono text-lo-beige focus:outline-none focus:ring-2 focus:ring-lo-gold/50"
+                            >
+                              {CHAMP_SORT_KEYS.map((k) => (
+                                <option key={k} value={k}>{t(`board.sort.${k}` as TranslationKey)}</option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => setGridSortDesc(!gridSortDesc)}
+                              title={t("board.reverseOrder")}
+                              aria-label={t("board.reverseOrder")}
+                              data-testid="grid-sort-dir"
+                              className="bg-lo-deep/60 border border-lo-gray/50 rounded-lg lg:rounded-xl py-2 lg:py-3.5 px-2.5 text-[10px] lg:text-xs font-mono text-lo-silver hover:text-lo-beige cursor-pointer"
+                            >
+                              {gridSortDesc ? "↓" : "↑"}
+                            </button>
+                          </div>
 
-                      <button
-                        onClick={() =>
-                          setShowSynergyOverlay(!showSynergyOverlay)
-                        }
-                        disabled={teammateIds.length === 0}
-                        title={
-                          teammateIds.length === 0
-                            ? t("board.synergyDisabledTitle")
-                            : t("board.synergyActiveTitle")
-                        }
-                        className={`flex items-center gap-2 px-4 py-2 lg:py-3.5 rounded-lg lg:rounded-xl border text-[9px] lg:text-xs font-bold uppercase tracking-[0.15em] transition-all shadow-md shrink-0 cursor-pointer ${
-                          showSynergyOverlay && teammateIds.length > 0
-                            ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_15px_rgba(200,170,110,0.35)] font-black"
-                            : teammateIds.length === 0
-                              ? "opacity-55 border-lo-gray/25 text-lo-silver/75 cursor-not-allowed bg-transparent"
-                              : "bg-lo-deep/40 border-lo-gray/50 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
-                        }`}
-                      >
-                        <Sparkles
-                          className={`w-3.5 h-3.5 ${showSynergyOverlay && teammateIds.length > 0 ? "animate-pulse text-lo-gold" : "text-lo-silver/75"}`}
-                        />
-                        <span>{t("board.synergyMap")}</span>
-                      </button>
+                          <button
+                            onClick={() =>
+                              setShowSynergyOverlay(!showSynergyOverlay)
+                            }
+                            disabled={teammateIds.length === 0}
+                            title={
+                              teammateIds.length === 0
+                                ? t("board.synergyDisabledTitle")
+                                : t("board.synergyActiveTitle")
+                            }
+                            className={`flex items-center gap-2 px-4 py-2 lg:py-3.5 rounded-lg lg:rounded-xl border text-[9px] lg:text-xs font-bold uppercase tracking-[0.15em] transition-all shadow-md shrink-0 cursor-pointer ${
+                              showSynergyOverlay && teammateIds.length > 0
+                                ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_15px_rgba(200,170,110,0.35)] font-black"
+                                : teammateIds.length === 0
+                                  ? "opacity-55 border-lo-gray/25 text-lo-silver/75 cursor-not-allowed bg-transparent"
+                                  : "bg-lo-deep/40 border-lo-gray/50 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
+                            }`}
+                          >
+                            <Sparkles
+                              className={`w-3.5 h-3.5 ${showSynergyOverlay && teammateIds.length > 0 ? "animate-pulse text-lo-gold" : "text-lo-silver/75"}`}
+                            />
+                            <span>{t("board.synergyMap")}</span>
+                          </button>
+                        </>
+                      )}
                     </div>
 
-                    <label
-                      className="mb-2 flex items-center gap-2 text-xs text-lo-silver cursor-pointer"
-                      title={t("board.masteryTooltip")}
-                    >
-                      <input
-                        type="checkbox"
-                        data-testid="mastery-aware-toggle"
-                        checked={isCompetitiveMode || masteryAware}
-                        disabled={isCompetitiveMode}
-                        onChange={(e) => toggleMasteryAware(e.target.checked)}
-                      />
-                      {isCompetitiveMode
-                        ? t("board.masteryCompetitive")
-                        : t("board.masteryGuided")}
-                    </label>
+                    {!isDraftComplete && (
+                      <label
+                        className="mb-2 flex items-center gap-2 text-xs text-lo-silver cursor-pointer"
+                        title={t("board.masteryTooltip")}
+                      >
+                        <input
+                          type="checkbox"
+                          data-testid="mastery-aware-toggle"
+                          checked={isCompetitiveMode || masteryAware}
+                          disabled={isCompetitiveMode}
+                          onChange={(e) => toggleMasteryAware(e.target.checked)}
+                        />
+                        {isCompetitiveMode
+                          ? t("board.masteryCompetitive")
+                          : t("board.masteryGuided")}
+                      </label>
+                    )}
 
                     {/* Contexto discreto de Team Prep / Serie / Fearless */}
                     <SandboxPrepStrip
@@ -354,70 +362,74 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                       </Suspense>
                     )}
 
-                    {/* Sandbox Libre: sin Decision Center; solo las interacciones causales del tablero */}
-                    {draft && !isDraftComplete && isBuilderMode && (
+                    {/* Sandbox Libre o draft completado: interacciones causales del tablero */}
+                    {draft && (isBuilderMode || isDraftComplete) && (
                       <div className="mb-4">
                         <InteractionsPanel draft={draft} perspective="BOTH" />
                       </div>
                     )}
 
-                    <div className="flex flex-col gap-3 mb-6">
-                      {/* Lane / Role Filter Row */}
-                      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/75 shrink-0 select-none mr-2">
-                          {t("board.lanesLabel")}
-                        </span>
-                        {(["all", "TOP", "JUNGLE", "MID", "ADC", "SUPPORT"] as const).map(
-                          (role) => (
-                            <button
-                              key={role}
-                              onClick={() => setActiveRoleFilter(role)}
-                              className={`px-3 py-1.5 rounded-md text-[8px] font-bold uppercase tracking-[0.15em] transition-all whitespace-nowrap border ${
-                                activeRoleFilter === role
-                                  ? "bg-lo-blue/20 border-lo-blue text-[#00a3db] shadow-[0_0_12px_rgba(0,163,219,0.25)]"
-                                  : "bg-transparent border-lo-gray/20 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
-                              }`}
-                            >
-                              {role === "all" ? t("common.all") : role}
-                            </button>
-                          ),
-                        )}
-                      </div>
+                    {!isDraftComplete && (
+                      <>
+                        <div className="flex flex-col gap-3 mb-6">
+                          {/* Lane / Role Filter Row */}
+                          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                            <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/75 shrink-0 select-none mr-2">
+                              {t("board.lanesLabel")}
+                            </span>
+                            {(["all", "TOP", "JUNGLE", "MID", "ADC", "SUPPORT"] as const).map(
+                              (role) => (
+                                <button
+                                  key={role}
+                                  onClick={() => setActiveRoleFilter(role)}
+                                  className={`px-3 py-1.5 rounded-md text-[8px] font-bold uppercase tracking-[0.15em] transition-all whitespace-nowrap border ${
+                                    activeRoleFilter === role
+                                      ? "bg-lo-blue/20 border-lo-blue text-[#00a3db] shadow-[0_0_12px_rgba(0,163,219,0.25)]"
+                                      : "bg-transparent border-lo-gray/20 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
+                                  }`}
+                                >
+                                  {role === "all" ? t("common.all") : role}
+                                </button>
+                              ),
+                            )}
+                          </div>
 
-                      {/* Class / Type Tag Filter Row */}
-                      <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/75 shrink-0 select-none mr-2">
-                          {t("board.classesLabel")}
-                        </span>
-                        {(
-                          [
-                            { id: "all", label: t("board.classAll") },
-                            { id: "tank", label: t("board.classTank") },
-                            { id: "mage", label: t("board.classMage") },
-                            { id: "assassin", label: t("board.classAssassin") },
-                            { id: "marksman", label: t("board.classMarksman") },
-                            { id: "support", label: t("board.classSupport") },
-                            { id: "fighter", label: t("board.classFighter") },
-                          ] as const
-                        ).map((tab) => (
-                          <button
-                            key={tab.id}
-                            onClick={() => setActiveTab(tab.id)}
-                            className={`px-3 py-1.5 rounded-md text-[8px] font-bold uppercase tracking-[0.15em] transition-all whitespace-nowrap border ${
-                              activeTab === tab.id
-                                ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_12px_rgba(200,170,110,0.25)]"
-                                : "bg-transparent border-lo-gray/20 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
-                            }`}
-                          >
-                            {tab.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                          {/* Class / Type Tag Filter Row */}
+                          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                            <span className="text-[9px] font-bold uppercase tracking-wider text-lo-silver/75 shrink-0 select-none mr-2">
+                              {t("board.classesLabel")}
+                            </span>
+                            {(
+                              [
+                                { id: "all", label: t("board.classAll") },
+                                { id: "tank", label: t("board.classTank") },
+                                { id: "mage", label: t("board.classMage") },
+                                { id: "assassin", label: t("board.classAssassin") },
+                                { id: "marksman", label: t("board.classMarksman") },
+                                { id: "support", label: t("board.classSupport") },
+                                { id: "fighter", label: t("board.classFighter") },
+                              ] as const
+                            ).map((tab) => (
+                              <button
+                                key={tab.id}
+                                onClick={() => setActiveTab(tab.id)}
+                                className={`px-3 py-1.5 rounded-md text-[8px] font-bold uppercase tracking-[0.15em] transition-all whitespace-nowrap border ${
+                                  activeTab === tab.id
+                                    ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_12px_rgba(200,170,110,0.25)]"
+                                    : "bg-transparent border-lo-gray/20 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
 
-                    <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-3">
-<ChampionGridResults draft={draft} filteredChampions={filteredChampions} gridChampSynergies={gridChampSynergies} handleChampClick={handleChampClick} isBuilderMode={isBuilderMode} isCompetitiveMode={isCompetitiveMode} isPlayerTurn={isPlayerTurn} previewChamp={previewChamp} sandboxPrepContext={sandboxPrepContext} setActiveRoleFilter={setActiveRoleFilter} setActiveTab={setActiveTab} setSearchTerm={setSearchTerm} setSelectedCodexChamp={setSelectedCodexChamp} showSynergyOverlay={showSynergyOverlay} />
-                    </div>
+                        <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-3">
+                          <ChampionGridResults draft={draft} filteredChampions={filteredChampions} gridChampSynergies={gridChampSynergies} handleChampClick={handleChampClick} isBuilderMode={isBuilderMode} isCompetitiveMode={isCompetitiveMode} isPlayerTurn={isPlayerTurn} previewChamp={previewChamp} sandboxPrepContext={sandboxPrepContext} setActiveRoleFilter={setActiveRoleFilter} setActiveTab={setActiveTab} setSearchTerm={setSearchTerm} setSelectedCodexChamp={setSelectedCodexChamp} showSynergyOverlay={showSynergyOverlay} />
+                        </div>
+                      </>
+                    )}
                   </motion.div>
                 )}
     </>

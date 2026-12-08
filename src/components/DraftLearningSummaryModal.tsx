@@ -20,13 +20,14 @@ import {
   Compass,
   Swords,
 } from "lucide-react";
-import { DraftLearningSummary, DraftDecisionHistoryItem } from "../types";
+import { DraftLearningSummary, DraftDecisionHistoryItem, DraftTimelineEvent } from "../types";
 import { getChampIconUrl, handleChampIconError } from "../services/lolService";
 
 interface DraftLearningSummaryModalProps {
   isOpen: boolean;
   summary: DraftLearningSummary | null;
   history?: DraftDecisionHistoryItem[];
+  timeline?: DraftTimelineEvent[];
   isLoading: boolean;
   onClose: () => void;
   onStartNewDraft?: () => void;
@@ -36,6 +37,7 @@ export default function DraftLearningSummaryModal({
   isOpen,
   summary,
   history = [],
+  timeline = [],
   isLoading,
   onClose,
   onStartNewDraft,
@@ -382,7 +384,35 @@ export default function DraftLearningSummaryModal({
             {/* Decision Log Mini-Timeline - STRICTLY USER DECISIONS */}
             {(() => {
               const userHistory = history.filter(h => h.actor === 'USER');
-              if (userHistory.length === 0) return null;
+              const userSwaps = (timeline || []).filter(
+                e =>
+                  e.actionType === 'ROLE_SWAP' &&
+                  e.actor === 'USER' &&
+                  e.provisionalRole &&
+                  e.finalRole &&
+                  e.provisionalRole !== e.finalRole
+              );
+              const sequenceItems = [
+                ...userHistory.map((h) => ({
+                  key: `act-${h.turnIndex}-${h.championId}`,
+                  sortOrder: h.turnIndex,
+                  championId: h.championId,
+                  label: `${h.type} ${h.role ? `• ${h.role}` : ""}`,
+                  score: h.score,
+                })),
+                ...userSwaps.map((s, idx) => ({
+                  key: `swap-${s.turnNumber}-${s.championId}-${idx}`,
+                  sortOrder: Math.max(0, s.turnNumber - 0.5) + idx * 0.01,
+                  championId: s.championId,
+                  label: t("modals.learning.swapAction", {
+                    from: s.provisionalRole || "",
+                    to: s.finalRole || "",
+                  }),
+                  score: undefined as number | undefined,
+                })),
+              ].sort((a, b) => a.sortOrder - b.sortOrder);
+
+              if (sequenceItems.length === 0) return null;
               return (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
@@ -390,43 +420,43 @@ export default function DraftLearningSummaryModal({
                       {t("modals.learning.sequence")}
                     </div>
                     <span className="text-[9px] font-mono text-lo-silver/75">
-                      {t("modals.learning.userActions", { n: userHistory.length })}
+                      {t("modals.learning.userActions", { n: sequenceItems.length })}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
-                    {userHistory.map((h, i) => (
+                    {sequenceItems.map((item) => (
                       <div
-                        key={`${h.turnIndex}-${h.championId}`}
+                        key={item.key}
                         className="p-2.5 rounded-xl bg-white/5 border border-white/5 flex items-center gap-2"
                       >
                         <div className="w-8 h-8 rounded-lg overflow-hidden border border-white/10 shrink-0 bg-lo-deep">
                           <img
-                            key={h.championId}
-                            src={getChampIconUrl(h.championId)}
-                            alt={h.championId}
+                            key={item.championId}
+                            src={getChampIconUrl(item.championId)}
+                            alt={item.championId}
                             referrerPolicy="no-referrer"
-                            onError={(e) => handleChampIconError(e, h.championId)}
+                            onError={(e) => handleChampIconError(e, item.championId)}
                             className="w-full h-full object-cover"
                           />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="text-[9px] font-bold text-lo-beige truncate uppercase">
-                            {h.championId}
+                            {item.championId}
                           </div>
                           <div className="text-[8px] font-mono text-lo-silver/75">
-                            {h.type} {h.role ? `• ${h.role}` : ""}
+                            {item.label}
                           </div>
-                          {typeof h.score === "number" && (
+                          {typeof item.score === "number" && (
                             <div
                               className={`text-[8px] font-mono font-bold ${
-                                h.score >= 75
+                                item.score >= 75
                                   ? "text-emerald-400"
-                                  : h.score >= 50
+                                  : item.score >= 50
                                   ? "text-amber-400"
                                   : "text-rose-400"
                               }`}
                             >
-                              {h.score}/100
+                              {item.score}/100
                             </div>
                           )}
                         </div>

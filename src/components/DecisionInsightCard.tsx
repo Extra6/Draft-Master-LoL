@@ -343,7 +343,9 @@ export default function DecisionInsightCard({
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-1.5 text-amber-300 font-mono text-[9px] font-bold uppercase tracking-wider">
                   <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                  {t('modals.insight.blindTitle')}
+                  {evidencePackage?.draftContext?.enemyRevealedPicks?.some(p => !p.isRoleConfirmed || !p.role)
+                    ? t('modals.insight.blindTitleProvisional')
+                    : t('modals.insight.blindTitle')}
                 </div>
                 <span className="text-[9px] font-mono text-lo-silver/80 tabular-nums">
                   {t('modals.insight.blindStats', { safety: effectiveBlind.individualSafety, viability: effectiveBlind.roleViabilityScore, uncertainty: effectiveBlind.matchupUncertainty })}

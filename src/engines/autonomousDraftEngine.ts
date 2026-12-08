@@ -120,6 +120,64 @@ function findChamp(idOrName: string, roster: Champion[]): Champion | undefined {
   );
 }
 
+const COMP_VERDICT_LABELS_ES: Record<string, string> = {
+  EXTREMELY_DISADVANTAGED: 'muy desfavorable',
+  DISADVANTAGED: 'desfavorable',
+  SLIGHTLY_DISADVANTAGED: 'levemente desfavorable',
+  NEUTRAL: 'equilibrada',
+  SLIGHTLY_FAVORED: 'levemente favorable',
+  FAVORED: 'favorable',
+  EXTREMELY_FAVORED: 'muy favorable',
+};
+
+const LANE_VERDICT_LABELS_ES: Record<string, string> = {
+  FAVORABLE: 'favorable',
+  SLIGHTLY_FAVORABLE: 'levemente favorable',
+  NEUTRAL: 'neutra',
+  SLIGHTLY_UNFAVORABLE: 'levemente desfavorable',
+  UNFAVORABLE: 'desfavorable',
+};
+
+const WIN_STATE_LABELS_ES: Record<string, string> = {
+  UNRESOLVED: 'en definición',
+  NO_WAR_CONDITION_YET: 'en definición',
+  WEAK_WIN_CONDITION: 'incipiente',
+  CLEAR_WIN_CONDITION: 'consolidada',
+};
+
+const VIABILITY_TIER_LABELS_ES: Record<string, string> = {
+  PRIMARY_ROLE: 'Rol principal',
+  SECONDARY_FLEX: 'Flex secundario',
+  OFF_META_PLAYABLE: 'Off-meta jugable',
+  STRUCTURALLY_COSTLY: 'Estructuralmente costoso',
+  NON_VIABLE: 'No viable',
+};
+
+function formatWinConEs(wc?: string | null): string {
+  if (!wc) return 'plan por definir';
+  return WIN_CONDITION_LABELS_ES[wc as WinConditionType] || wc;
+}
+
+function toClauseFragment(s: string, asInfinitive = false): string {
+  const cleaned = (s || '').trim().replace(/\.+$/, '');
+  if (!cleaned) return '';
+  let lowered = /^[A-ZÁÉÍÓÚ]{2,}/.test(cleaned)
+    ? cleaned
+    : cleaned.charAt(0).toLowerCase() + cleaned.slice(1);
+  if (asInfinitive) {
+    lowered = lowered
+      .replace(/^cede\b/, 'ceder')
+      .replace(/^sacrifica\b/, 'sacrificar')
+      .replace(/^pierde\b/, 'perder')
+      .replace(/^expone\b/, 'exponer')
+      .replace(/^reduce\b/, 'reducir')
+      .replace(/^asume\b/, 'asumir')
+      .replace(/^depende\b/, 'depender')
+      .replace(/^cambia\b/, 'cambiar');
+  }
+  return lowered;
+}
+
 /**
  * 1. EVALUACIÓN AUTÓNOMA DE PICK (Capa 2 + Capa 3 + Trazabilidad)
  */
@@ -179,26 +237,41 @@ export function evaluateDraftDeterministic(
     pkg.compositionEvidence.draftCompleteness && !pkg.compositionEvidence.draftCompleteness.isDraftComplete
   );
   const knownCount = pkg.compositionEvidence.draftCompleteness?.knownPicks ?? 1;
+  const hasUnconfirmedEnemies = pkg.draftContext.enemyRevealedPicks.some(p => !p.isRoleConfirmed || !p.role);
+  const primaryWinConEs = formatWinConEs(pkg.compositionEvidence.primaryWinCondition);
+  const winConStateEs = WIN_STATE_LABELS_ES[pkg.compositionEvidence.winConditionState || 'UNRESOLVED'] || 'en definición';
+  const compVerdictEs = COMP_VERDICT_LABELS_ES[pkg.compositionEvidence.verdict] || pkg.compositionEvidence.verdict;
+  const laneVerdictEs = LANE_VERDICT_LABELS_ES[pkg.laneEvidence.verdict] || pkg.laneEvidence.verdict;
 
   const laneAnalysis = sanitizeCompetitiveProse(pkg.laneEvidence.matchupExplanation, allowUnstoppable);
 
+  const compHeader = !isPartial
+    ? 'Composición completa'
+    : knownCount >= 5
+    ? 'Composición aliada completa (5/5, con selecciones rivales aún pendientes)'
+    : `Draft parcial (${knownCount}/5 aliados)`;
+
   const compAnalysis = sanitizeCompetitiveProse(
     isPartial
-      ? `Draft parcial (${knownCount}/5 aliados): ${champContrib} ${compContrib} Estado de condición de victoria (${pkg.compositionEvidence.winConditionState || 'UNRESOLVED'}): ${pkg.compositionEvidence.primaryWinCondition}.`
-      : `Composición completa: ${champContrib} ${compContrib} Plan principal: ${pkg.compositionEvidence.primaryWinCondition} (${pkg.compositionEvidence.verdict}).`,
+      ? `${compHeader}: ${champContrib} ${compContrib} Condición de victoria ${winConStateEs}: ${primaryWinConEs}.`
+      : `${compHeader}: ${champContrib} ${compContrib} Plan principal: ${primaryWinConEs} (${compVerdictEs}).`,
     allowUnstoppable
   );
 
   const altCompare = bestAlt
-    ? ` Alternativa comparativa: ${bestAlt.championName} (${bestAlt.overallScore}/100), que ${bestAlt.improves?.[0] || 'ofrece otro perfil'} a costa de ${bestAlt.sacrifices?.[0] || 'distinto enfoque'}.`
+    ? ` Alternativa comparativa: ${bestAlt.championName} (${bestAlt.overallScore}/100), que ${toClauseFragment(bestAlt.improves?.[0] || 'ofrece otro perfil')} a costa de ${toClauseFragment(bestAlt.sacrifices?.[0] || 'distinto enfoque', true)}.`
     : '';
 
   const confNote = pkg.confidence
     ? ` Confianza epistémica: ${pkg.confidence.level} (${pkg.confidence.score}%).`
     : '';
 
+  const blindPickLabel = hasUnconfirmedEnemies ? 'Estabilidad provisional' : 'Desglose blind pick';
+  const viabilityTierEs = pkg.laneEvidence.blindPickBreakdown
+    ? VIABILITY_TIER_LABELS_ES[pkg.laneEvidence.blindPickBreakdown.viabilityTier] || pkg.laneEvidence.blindPickBreakdown.viabilityTier
+    : '';
   const blindPickNote = pkg.laneEvidence.blindPickBreakdown
-    ? ` Desglose blind pick — Seguridad individual: ${pkg.laneEvidence.blindPickBreakdown.individualSafety}/100, Viabilidad en ${role}: ${pkg.laneEvidence.blindPickBreakdown.roleViabilityScore}/100 (${pkg.laneEvidence.blindPickBreakdown.viabilityTier}).`
+    ? ` ${blindPickLabel} — Seguridad individual: ${pkg.laneEvidence.blindPickBreakdown.individualSafety}/100, Viabilidad en ${role}: ${pkg.laneEvidence.blindPickBreakdown.roleViabilityScore}/100 (${viabilityTierEs}).`
     : '';
 
   const pros = Array.from(
@@ -234,6 +307,12 @@ export function evaluateDraftDeterministic(
   const verdict: 'EXCELLENT' | 'SOLID' | 'RISKY' | 'BLUNDER' =
     overall >= 85 ? 'EXCELLENT' : overall >= 70 ? 'SOLID' : overall >= 50 ? 'RISKY' : 'BLUNDER';
 
+  const structuralGap =
+    pkg.laneEvidence.blindPickBreakdown?.viabilityTier === 'STRUCTURALLY_COSTLY' ||
+    pkg.laneEvidence.blindPickBreakdown?.viabilityTier === 'OFF_META_PLAYABLE'
+      ? pkg.laneEvidence.blindPickBreakdown.structuralCost
+      : undefined;
+
   return {
     score: overall,
     overallValue: overall,
@@ -243,7 +322,7 @@ export function evaluateDraftDeterministic(
     laneAnalysis,
     compositionAnalysis: compAnalysis,
     overallAnalysis: sanitizeCompetitiveProse(
-      `${pkg.selectedChampion.championName} (${role}) obtiene ${lane}/100 en línea (${pkg.laneEvidence.verdict}) y ${comp}/100 en composición (${pkg.compositionEvidence.verdict}), con Valor Global ${overall}/100.${confNote}${blindPickNote}${altCompare}`,
+      `${pkg.selectedChampion.championName} (${role}) obtiene ${lane}/100 en línea (${laneVerdictEs}) y ${comp}/100 en composición (${compVerdictEs}), con Valor Global ${overall}/100.${confNote}${blindPickNote}${altCompare}`,
       allowUnstoppable
     ),
     explanation: sanitizeCompetitiveProse(
@@ -270,9 +349,11 @@ export function evaluateDraftDeterministic(
         allowUnstoppable
       ),
       whatYouMissed: sanitizeCompetitiveProse(
-        pkg.compositionEvidence.conditionalRisks?.[0] ||
-          strategicReasoning.problemCreated ||
+        structuralGap ||
           pkg.laneEvidence.disadvantages[0] ||
+          strategicReasoning.problemCreated ||
+          pkg.compositionEvidence.strategicDisadvantages[0] ||
+          pkg.compositionEvidence.conditionalRisks?.[0] ||
           'Dependencia de las elecciones restantes para consolidar el 5v5.',
         allowUnstoppable
       ),
@@ -966,15 +1047,29 @@ export function analyzeCompositionDeterministic(
     }
   }
 
+  const blueWinConEs = formatWinConEs(blueEval.primaryWinCondition);
+  const redWinConEs = formatWinConEs(redEval.primaryWinCondition);
+  const blueVerdictEs = COMP_VERDICT_LABELS_ES[blueEval.verdict] || blueEval.verdict;
+  const redVerdictEs = COMP_VERDICT_LABELS_ES[redEval.verdict] || redEval.verdict;
+
   let winner: 'BLUE' | 'RED' | undefined;
   let winningReason: string | undefined;
   if (bluePicked.length === 5 && redPicked.length === 5) {
-    winner = blueEval.compositionValue >= redEval.compositionValue ? 'BLUE' : 'RED';
-    const fav = winner === 'BLUE' ? blueEval : redEval;
-    const opp = winner === 'BLUE' ? redEval : blueEval;
-    winningReason = sanitizeCompetitiveProse(
-      `Ventaja estructural para ${winner === 'BLUE' ? 'Lado Azul' : 'Lado Rojo'} (${fav.compositionValue} vs ${opp.compositionValue}) basada en ${fav.primaryWinCondition}. El equipo opuesto puede disputar la partida ejecutando alrededor de ${opp.primaryWinCondition} y castigando ${fav.strategicDisadvantages[0] || 'las ventanas de enfriamiento'}.`
-    );
+    if (blueEval.compositionValue === redEval.compositionValue) {
+      winner = undefined;
+      winningReason = sanitizeCompetitiveProse(
+        `Paridad estructural (${blueEval.compositionValue} vs ${redEval.compositionValue}): Azul depende de ejecutar ${blueWinConEs} mientras Rojo responde buscando ${redWinConEs}; la ventaja se define en la ejecución del mapa y los tiempos de pelea.`
+      );
+    } else {
+      winner = blueEval.compositionValue > redEval.compositionValue ? 'BLUE' : 'RED';
+      const fav = winner === 'BLUE' ? blueEval : redEval;
+      const opp = winner === 'BLUE' ? redEval : blueEval;
+      const favWinConEs = formatWinConEs(fav.primaryWinCondition);
+      const oppWinConEs = formatWinConEs(opp.primaryWinCondition);
+      winningReason = sanitizeCompetitiveProse(
+        `Ventaja estructural para ${winner === 'BLUE' ? 'Lado Azul' : 'Lado Rojo'} (${fav.compositionValue} vs ${opp.compositionValue}) basada en ${favWinConEs}. El equipo opuesto puede disputar la partida ejecutando alrededor de ${oppWinConEs} y castigando ${fav.strategicDisadvantages[0] || 'las ventanas de enfriamiento'}.`
+      );
+    }
   }
 
   return {
@@ -985,7 +1080,7 @@ export function analyzeCompositionDeterministic(
       synergy:
         bluePicked.length < 2
           ? 'En definición (draft parcial)'
-          : `${blueEval.verdict} (${blueEval.compositionValue}/100)`,
+          : `${blueVerdictEs} (${blueEval.compositionValue}/100)`,
       strengths: (blueEval.strategicAdvantages.length > 0
         ? blueEval.strategicAdvantages
         : blueEval.confirmedAspects || ['Estructura inicial en construcción']
@@ -998,14 +1093,14 @@ export function analyzeCompositionDeterministic(
       )
         .slice(0, 3)
         .map(s => sanitizeCompetitiveProse(s)),
-      archetype: blueEval.primaryWinCondition,
+      archetype: blueWinConEs,
       pairSynergies: collectSynergies(bluePicked),
     },
     redTeam: {
       synergy:
         redPicked.length < 2
           ? 'En definición (draft parcial)'
-          : `${redEval.verdict} (${redEval.compositionValue}/100)`,
+          : `${redVerdictEs} (${redEval.compositionValue}/100)`,
       strengths: (redEval.strategicAdvantages.length > 0
         ? redEval.strategicAdvantages
         : redEval.confirmedAspects || ['Estructura inicial en construcción']
@@ -1018,12 +1113,12 @@ export function analyzeCompositionDeterministic(
       )
         .slice(0, 3)
         .map(s => sanitizeCompetitiveProse(s)),
-      archetype: redEval.primaryWinCondition,
+      archetype: redWinConEs,
       pairSynergies: collectSynergies(redPicked),
     },
     overallVerdict: sanitizeCompetitiveProse(
       isDraftComplete
-        ? `Lectura estructural 5v5: Azul (${blueEval.primaryWinCondition}, ${blueEval.compositionValue}/100) frente a Rojo (${redEval.primaryWinCondition}, ${redEval.compositionValue}/100).`
+        ? `Lectura estructural 5v5: Azul (${blueWinConEs}, ${blueEval.compositionValue}/100) frente a Rojo (${redWinConEs}, ${redEval.compositionValue}/100).`
         : `Evaluación parcial (${bluePicked.length}/5 Azul vs ${redPicked.length}/5 Rojo): las condiciones definitivas dependen de las selecciones restantes.`
     ),
     winner,
@@ -1622,21 +1717,59 @@ export function generateDraftLearningSummaryDeterministic(
       ? `Draft parcial: solo ${userDecisions.length} de ${expectedUserActionCount} turnos fueron ejecutados por el usuario; los turnos restantes fueron simulados o pre-cargados y no se atribuyen al usuario.`
       : undefined;
 
+  const userRoleSwaps = (finalDraftState?.timeline || []).filter(
+    e =>
+      e.actionType === 'ROLE_SWAP' &&
+      e.actor === 'USER' &&
+      e.provisionalRole &&
+      e.finalRole &&
+      e.provisionalRole !== e.finalRole
+  );
+
   // Solo se acredita lo que tenía respaldo del propio análisis de ese turno (insight del turno), nunca por el resultado final.
   const wellDone = userDecisions
     .filter(d => typeof d.score === 'number' && d.score >= 75 && d.insight?.keyReason)
     .slice(0, 2)
     .map(d => `${d.type === 'BAN' ? 'Ban' : 'Pick'} ${d.championId}: ${sanitizeCompetitiveProse(d.insight!.keyReason!)}`);
+  const swapCredits = userRoleSwaps
+    .filter(s => {
+      const fromAssess = getRoleViabilityAssessment(s.championId, s.provisionalRole!);
+      const toAssess = getRoleViabilityAssessment(s.championId, s.finalRole!);
+      return toAssess.flexScore >= fromAssess.flexScore + 15;
+    })
+    .slice(0, 1)
+    .map(
+      s =>
+        `Reasignación de rol de ${s.championId} (${s.provisionalRole} → ${s.finalRole}): ajustó el campeón a una posición viable y ordenó el carril.`
+    );
   const strengths = sessionMode === 'COMPLETE_USER' && mine.executable ? [`Plan ejecutable: ${mine.label}.`] : [];
-  const credit = [...strengths, ...wellDone].slice(0, 4);
+  const credit = [...strengths, ...swapCredits, ...wellDone].slice(0, 4);
   const vulnerabilities =
     sessionMode === 'COMPLETE_USER'
       ? [
           ...(!mine.executable ? [`El plan principal (${mine.label}) no está respaldado${mine.gaps.length ? `: ${mine.gaps.join('; ')}` : ''}.`] : []),
-          ...((playerSide === 'BLUE' ? blueComp : redComp).strategicDisadvantages || []).filter(x => /Tensión|Falta|Sin |[áéíóúñ]/.test(x)).slice(0, 1),
+          ...((playerSide === 'BLUE' ? blueComp : redComp).strategicDisadvantages || []).slice(0, 1),
         ]
       : [];
   const mistakes = (biggestMistake ? [biggestMistake.whatWentWrong] : []).concat(vulnerabilities).slice(0, 3);
+  const swapEvolutionSuffix =
+    userRoleSwaps.length > 0
+      ? ` Reasignaciones de rol: ${userRoleSwaps.map(s => `${s.championId} (${s.provisionalRole} → ${s.finalRole})`).join(', ')}.`
+      : '';
+  const chronologicalKeyDecisions = [
+    ...userDecisions.map(u => ({
+      order: u.turnIndex,
+      text: `${u.type === 'BAN' ? 'Ban' : 'Pick'} ${u.championId}${u.role ? ` (${u.role})` : ''}, turno ${u.turnIndex + 1}${typeof u.score === 'number' ? ` — ${u.score}/100` : ''}`,
+    })),
+    ...userRoleSwaps.map(s => ({
+      order: Math.max(0, s.turnNumber - 0.5),
+      text: `Swap de rol ${s.championId} (${s.provisionalRole} → ${s.finalRole}), tras turno ${s.turnNumber}`,
+    })),
+  ]
+    .sort((a, b) => a.order - b.order)
+    .slice(0, 6)
+    .map(entry => entry.text);
+
   return {
     overallDraftValue: avgUserScore,
     sessionMode,
@@ -1646,14 +1779,13 @@ export function generateDraftLearningSummaryDeterministic(
     whatYouDidWell: credit.length ? credit : ['Ninguna decisión del usuario tuvo respaldo suficiente en su turno como para destacarla.'],
     keyMistakes: mistakes.length ? mistakes : ['No se identificó un error estratégico atribuible al usuario con la información disponible en sus turnos.'],
     draftEvolution:
-      sessionMode === 'PARTIAL_USER'
+      (sessionMode === 'PARTIAL_USER'
         ? `Evaluación parcial (${userDecisions.length}/${expectedUserActionCount} turnos propios): ${userDecisions.map(u => `${u.type === 'BAN' ? 'ban' : 'pick'} ${u.championId}`).join(', ')}.`
-        : `Decisiones del usuario: ${userDecisions.map(u => `${u.type === 'BAN' ? 'ban' : 'pick'} ${u.championId}`).join(', ')}.`,
+        : `Decisiones del usuario: ${userDecisions.map(u => `${u.type === 'BAN' ? 'ban' : 'pick'} ${u.championId}`).join(', ')}.`) +
+      swapEvolutionSuffix,
     compositionEvolution: `Azul: ${describe(bt)} Rojo: ${describe(rt)}`,
     winConditions: { blue: describe(bt), red: describe(rt) },
-    keyDecisions: userDecisions
-      .slice(0, 5)
-      .map(u => `${u.type === 'BAN' ? 'Ban' : 'Pick'} ${u.championId}${u.role ? ` (${u.role})` : ''}, turno ${u.turnIndex + 1}${typeof u.score === 'number' ? ` — ${u.score}/100` : ''}`),
+    keyDecisions: chronologicalKeyDecisions,
     nextFocus: mine.executable
       ? [`Asegurar que el rival no pueda desarmar ${mine.label}: revisá sus respuestas (${theirs.label}).`]
       : [`Antes de apostar por ${mine.label}, verificá que estén las herramientas: ${mine.gaps[0] || 'faltan piezas confirmadas'}.`],

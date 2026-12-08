@@ -1746,7 +1746,16 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "channeledSpell": {
+      "abilityKey": "R",
+      "abilityName": "Monsoon",
+      "isUltimate": true,
+      "canBeInterruptedBySilence": true,
+      "canBeInterruptedByHardCC": true,
+      "isDefensiveChannel": true,
+      "description": "Canalización defensiva de empuje radial y curación continua en área para aliados."
+    }
   },
   "jarvaniv": {
     "championId": "jarvaniv",

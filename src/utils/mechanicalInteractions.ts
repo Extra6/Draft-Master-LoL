@@ -664,13 +664,17 @@ export function checkChannelInterruption(
   const capsA = getChampionCapabilities(champA.id);
   const capsB = getChampionCapabilities(champB.id);
 
+  const ultStateSpell = profileB.appliesStates?.find(s => s.abilityKey === 'R');
   const channeled = profileB.channeledSpell || (capsB?.offensive?.isChanneledUlt ? {
     abilityKey: 'R' as const,
-    abilityName: 'habilidad definitiva canalizada',
+    abilityName: ultStateSpell?.abilityName || 'habilidad definitiva canalizada',
     isUltimate: true,
     canBeInterruptedBySilence: true,
     canBeInterruptedByHardCC: true,
-    description: 'canalización continua de definitiva'
+    isDefensiveChannel: Boolean(capsB?.offensive?.isDefensiveChannelUlt),
+    description: capsB?.offensive?.isDefensiveChannelUlt
+      ? 'canalización defensiva continua'
+      : 'canalización continua de definitiva'
   } : null);
   if (!channeled || (!channeled.canBeInterruptedBySilence && !channeled.canBeInterruptedByHardCC)) return null;
 
@@ -720,10 +724,29 @@ export function checkChannelInterruption(
   const channelName = `${channeled.abilityName} (${channeled.abilityKey})`;
   const isUlt = channeled.isUltimate;
 
+  const isDefensiveChannel = Boolean(
+    channeled.isDefensiveChannel ||
+    capsB?.offensive?.isDefensiveChannelUlt ||
+    (!isUlt && (capsB?.defensive?.hasAllyRescue || /curaci[oó]n|reducci[oó]n de da[ñn]o/i.test(channeled.description || '')))
+  );
+  const isSuppressionChannel = Boolean(
+    profileB.appliesStates?.some(s => s.abilityKey === channeled.abilityKey && s.state === 'SUPPRESSION')
+  );
+
   const intensity = isUlt ? 4 : 3;
   const category = getEnemyRelationCategory(champA, champB, context);
 
-  const impactDesc = `Interrupción directa de canalización: ${toolDesc} de ${champA.name} cancela instantáneamente ${channelName} de ${champB.name}, desarmando su principal condición de daño continuo en peleas grupales.`;
+  const cancelledOutcome = isDefensiveChannel
+    ? isUlt
+      ? 'cortando su curación sostenida en área y su herramienta defensiva de desenganche en peleas grupales.'
+      : 'cortando su canalización defensiva de curación y mitigación.'
+    : isSuppressionChannel
+    ? 'liberando de inmediato al objetivo suprimido e interrumpiendo su control decisivo en peleas grupales.'
+    : 'desarmando su principal condición de daño continuo en peleas grupales.';
+
+  const impactDesc = isDefensiveChannel
+    ? `Interrupción directa de canalización defensiva: ${toolDesc} de ${champA.name} cancela instantáneamente ${channelName} de ${champB.name}, ${cancelledOutcome}`
+    : `Interrupción directa de canalización: ${toolDesc} de ${champA.name} cancela instantáneamente ${channelName} de ${champB.name}, ${cancelledOutcome}`;
   const counterplayDesc = ` No obstante, ${champB.name} puede demorar el inicio de su canalización hasta que ${champA.name} gaste sus recursos de interrupción en otro objetivo, o buscar posiciones de flanqueo desde la niebla de guerra fuera del alcance de interrupción.`;
 
   return {
@@ -880,21 +903,19 @@ export function checkGlobalInterventionCounter(
   const capsB = getChampionCapabilities(champB.id);
   if (!capsA || !capsB) return null;
 
-  // 1. Global channel execute (Karthus R) vs Global team heal rescue (Soraka R)
-  const isGlobalExecute = Boolean(
-    capsA.offensive?.isChanneledUlt &&
-    !capsA.isMelee &&
-    capsA.damageProfile?.primaryStyle === 'MAGIC'
-  );
-  const isGlobalRescueHeal = Boolean(
-    !capsB.isMelee &&
-    capsB.utility?.hasEnchanterSteroid &&
-    (capsB.defensive?.hasAllyRescue || capsB.crowdControl?.hasSilence || capsB.crowdControl?.hasDisengagePeel)
-  );
+  // 1. Global channel execute (e.g. Karthus Requiem) vs Global team heal rescue (e.g. Soraka Wish)
+  const globalExecute = profileA.globalIntervention?.kind === 'GLOBAL_EXECUTE_CHANNEL'
+    ? profileA.globalIntervention
+    : null;
+  const globalRescueHeal = profileB.globalIntervention?.kind === 'GLOBAL_TEAM_HEAL'
+    ? profileB.globalIntervention
+    : null;
 
-  if (isGlobalExecute && isGlobalRescueHeal) {
-    const impactDesc = `Rescate global frente a ejecución en área: Wish (R) de ${champB.name} proporciona curación global instantánea a todo su equipo, contrarrestando el umbral de ejecución de ${profileA.channeledSpell?.abilityName || 'definitiva'} de ${champA.name} y salvando simultáneamente a aliados en peligro en todo el mapa.`;
-    const counterplayDesc = ` No obstante, ${champA.name} puede demorar el lanzamiento de su habilidad definitiva hasta confirmar que Wish se encuentre en enfriamiento, o canalizarla tras combates donde el equipo rival haya agotado sus recursos defensivos.`;
+  if (globalExecute && globalRescueHeal) {
+    const rescueSpell = `${globalRescueHeal.abilityName} (${globalRescueHeal.abilityKey})`;
+    const executeSpell = `${globalExecute.abilityName} (${globalExecute.abilityKey})`;
+    const impactDesc = `Rescate global frente a ejecución en área: ${rescueSpell} de ${champB.name} proporciona curación global instantánea a todo su equipo, contrarrestando el umbral de ejecución de ${executeSpell} de ${champA.name} y salvando simultáneamente a aliados en peligro en todo el mapa.`;
+    const counterplayDesc = ` No obstante, ${champA.name} puede demorar el lanzamiento de ${executeSpell} hasta confirmar que ${globalRescueHeal.abilityName} se encuentre en enfriamiento, o canalizarla tras combates donde el equipo rival haya agotado sus recursos defensivos.`;
 
     return {
       category: 'THREAT',
@@ -905,20 +926,19 @@ export function checkGlobalInterventionCounter(
     };
   }
 
-  // 2. Global targeted shield (Shen R) vs single target delayed execute burst (Zed R)
+  // 2. Global targeted ally shield (e.g. Shen Stand United) vs single-target delayed execute burst (e.g. Zed)
   const isSingleTargetDelayedExecute = Boolean(
     capsA.offensive?.hasDelayedExecute &&
     capsA.isMelee &&
     (capsA.mobility?.hasDashes || capsA.mobility?.hasBlinks || capsA.mobility?.dashIntensity === 'HIGH')
   );
-  const isGlobalTargetedShield = Boolean(
-    capsB.defensive?.hasAllyRescue &&
-    capsB.defensive?.hasPassiveShield &&
-    capsB.utility?.inflatedResistancesTank
-  );
-  if (isSingleTargetDelayedExecute && isGlobalTargetedShield) {
-    const impactDesc = `Protección global frente a ejecución: Stand United (R) de ${champB.name} proyecta un escudo masivo y teletransporte global sobre el objetivo aliado marcado por ${champA.name}, absorbiendo la ráfaga de daño retardada e invalidando la ejecución.`;
-    const counterplayDesc = ` No obstante, ${champA.name} puede aplicar control de masas para interrumpir la canalización de Stand United si ${champB.name} se encuentra en el mismo carril, o cebar su activación antes de comprometer su definitiva.`;
+  const globalAllyShield = profileB.globalIntervention?.kind === 'GLOBAL_ALLY_SHIELD'
+    ? profileB.globalIntervention
+    : null;
+  if (isSingleTargetDelayedExecute && globalAllyShield) {
+    const shieldSpell = `${globalAllyShield.abilityName} (${globalAllyShield.abilityKey})`;
+    const impactDesc = `Protección global frente a ejecución: ${shieldSpell} de ${champB.name} proyecta un escudo masivo y teletransporte global sobre el objetivo aliado marcado por ${champA.name}, absorbiendo la ráfaga de daño retardada e invalidando la ejecución.`;
+    const counterplayDesc = ` No obstante, ${champA.name} puede aplicar control de masas para interrumpir la canalización de ${globalAllyShield.abilityName} si ${champB.name} se encuentra en el mismo carril, o cebar su activación antes de comprometer su definitiva.`;
 
     return {
       category: 'THREAT',
@@ -1565,6 +1585,13 @@ export function checkSpellShieldCounter(
   const shieldDesc = `${shield.abilityName} (${shield.abilityKey})`;
   const enemySpellDesc = `${targetAbility.abilityName} (${targetAbility.abilityKey})`;
 
+  const isHookOrDisplacement = targetAbility.state === 'DISPLACEMENT';
+  const isDisengageDisplacement = Boolean(
+    isHookOrDisplacement &&
+    !capsB?.crowdControl?.hasHook &&
+    (capsB?.crowdControl?.hasDisengagePeel || capsB?.utility?.hasEnchanterSteroid || capsB?.offensive?.isDefensiveChannelUlt)
+  );
+
   // Format state in human-readable terms
   const ccTypeLabels: Record<string, string> = {
     SUPPRESSION: 'supresión total',
@@ -1572,7 +1599,7 @@ export function checkSpellShieldCounter(
     TAUNT: 'provocación forzada (Taunt)',
     FEAR: 'miedo/terror (Fear)',
     SLEEP: 'sueño profundo (Sleep)',
-    DISPLACEMENT: 'desplazamiento/gancho',
+    DISPLACEMENT: isDisengageDisplacement ? 'desplazamiento/desenganche' : 'desplazamiento/gancho',
     STUN: 'aturdimiento (Stun)',
     KNOCKUP: 'derribo aéreo (Knockup)',
     ROOT: 'inmovilización (Root)',
@@ -1582,7 +1609,6 @@ export function checkSpellShieldCounter(
 
   // Determine intensity and primary interaction narrative based on ability tier
   const isUlt = targetAbility.reliability === 'ULTIMATE' || targetAbility.abilityKey === 'R';
-  const isHookOrDisplacement = targetAbility.state === 'DISPLACEMENT';
   const isSuppression = targetAbility.state === 'SUPPRESSION';
 
   let intensity = 3;
@@ -1596,6 +1622,13 @@ export function checkSpellShieldCounter(
       impactHeader = `Inmunidad reactiva a definitiva de control decisiva: ${shieldDesc} de ${champA.name} otorga absorción de daño mágico e inmunidad a ${enemySpellDesc} de ${champB.name} (${ccLabel}), negando su principal condición de bloqueo y aislamiento mientras el escudo resista.`;
     } else {
       impactHeader = `Anulación reactiva de definitiva de control decisiva: ${shieldDesc} de ${champA.name} puede absorber el impacto de ${enemySpellDesc} de ${champB.name} (${ccLabel}), negando completamente su principal condición de bloqueo y aislamiento en escaramuzas o batallas grupales.`;
+    }
+  } else if (isDisengageDisplacement) {
+    intensity = isUlt ? 4 : 3;
+    if (isBlackShield) {
+      impactHeader = `Inmunidad a desenganche y reposicionamiento: ${shieldDesc} de ${champA.name} otorga absorción de daño mágico e inmunidad a ${enemySpellDesc} de ${champB.name} (${ccLabel}), evitando que interrumpa o empuje la entrada mientras el escudo resista.`;
+    } else {
+      impactHeader = `Anulación reactiva de desenganche: ${shieldDesc} de ${champA.name} absorbe ${enemySpellDesc} de ${champB.name} (${ccLabel}), evitando que empuje o reinicie el avance en escaramuzas o peleas grupales.`;
     }
   } else if (isHookOrDisplacement) {
     intensity = 4;

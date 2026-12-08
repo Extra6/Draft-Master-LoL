@@ -42,6 +42,8 @@ import {
   buildDecisionTraceability
 } from "../../src/engines/strategicReasoningEngine";
 import { resolveOptimalTeamRoles } from "../../src/utils/dynamicRoleResolver";
+import { WIN_CONDITION_LABELS_ES } from "../../src/engines/strategicStateEngine";
+import type { WinConditionType } from "../../src/utils/compositionValueEngine";
 import type { SandboxDecisionContext } from "../../src/teamPrep/types";
 
 
@@ -402,6 +404,51 @@ export function sanitizeSec14Prose(txt: string, allowUnstoppable = false): strin
   return out.trim();
 }
 
+function toClauseFragmentCore(s: string, asInfinitive = false): string {
+  const cleaned = (s || '').trim().replace(/\.+$/, '');
+  if (!cleaned) return '';
+  let lowered = /^[A-ZÁÉÍÓÚ]{2,}/.test(cleaned)
+    ? cleaned
+    : cleaned.charAt(0).toLowerCase() + cleaned.slice(1);
+  if (asInfinitive) {
+    lowered = lowered
+      .replace(/^cede\b/, 'ceder')
+      .replace(/^sacrifica\b/, 'sacrificar')
+      .replace(/^pierde\b/, 'perder')
+      .replace(/^expone\b/, 'exponer')
+      .replace(/^reduce\b/, 'reducir')
+      .replace(/^asume\b/, 'asumir')
+      .replace(/^depende\b/, 'depender')
+      .replace(/^cambia\b/, 'cambiar');
+  }
+  return lowered;
+}
+
+const CORE_COMP_VERDICT_ES: Record<string, string> = {
+  EXTREMELY_DISADVANTAGED: 'muy desfavorable',
+  DISADVANTAGED: 'desfavorable',
+  SLIGHTLY_DISADVANTAGED: 'levemente desfavorable',
+  NEUTRAL: 'equilibrada',
+  SLIGHTLY_FAVORED: 'levemente favorable',
+  FAVORED: 'favorable',
+  EXTREMELY_FAVORED: 'muy favorable',
+};
+
+const CORE_LANE_VERDICT_ES: Record<string, string> = {
+  FAVORABLE: 'favorable',
+  SLIGHTLY_FAVORABLE: 'levemente favorable',
+  NEUTRAL: 'neutra',
+  SLIGHTLY_UNFAVORABLE: 'levemente desfavorable',
+  UNFAVORABLE: 'desfavorable',
+};
+
+const CORE_WIN_STATE_ES: Record<string, string> = {
+  UNRESOLVED: 'en definición',
+  NO_WAR_CONDITION_YET: 'en definición',
+  WEAK_WIN_CONDITION: 'incipiente',
+  CLEAR_WIN_CONDITION: 'consolidada',
+};
+
 export function buildDeterministicEvaluationFromPackage(pkg: DraftEvidencePackage): DraftEvaluation & { isAiNarrativeOffline?: boolean } {
   const overall = pkg.scoreAuthority.calculatedOverallValue;
   const lane = pkg.scoreAuthority.engineLaneValue;
@@ -412,14 +459,24 @@ export function buildDeterministicEvaluationFromPackage(pkg: DraftEvidencePackag
   const compContrib = pkg.damageContribution?.compositionContribution.summary || '';
   const isPartial = Boolean(pkg.compositionEvidence.draftCompleteness && !pkg.compositionEvidence.draftCompleteness.isDraftComplete);
   const knownCount = pkg.compositionEvidence.draftCompleteness?.knownPicks ?? 1;
+  const primaryWinConEs = WIN_CONDITION_LABELS_ES[pkg.compositionEvidence.primaryWinCondition as WinConditionType] || pkg.compositionEvidence.primaryWinCondition;
+  const winConStateEs = CORE_WIN_STATE_ES[pkg.compositionEvidence.winConditionState || 'UNRESOLVED'] || 'en definición';
+  const compVerdictEs = CORE_COMP_VERDICT_ES[pkg.compositionEvidence.verdict] || pkg.compositionEvidence.verdict;
+  const laneVerdictEs = CORE_LANE_VERDICT_ES[pkg.laneEvidence.verdict] || pkg.laneEvidence.verdict;
+
+  const compHeader = !isPartial
+    ? 'Composición completa'
+    : knownCount >= 5
+    ? 'Composición aliada completa (5/5, con selecciones rivales aún pendientes)'
+    : `Draft parcial (${knownCount}/5 aliados)`;
 
   const laneAnalysis = sanitizeSec14Prose(pkg.laneEvidence.matchupExplanation);
   const compAnalysis = isPartial
-    ? `Draft parcial (${knownCount}/5 aliados): ${champContrib} ${compContrib} Condición de victoria en definición (${pkg.compositionEvidence.winConditionState}): ${pkg.compositionEvidence.primaryWinCondition}.`
-    : `Composición completa: ${champContrib} ${compContrib} Condición principal: ${pkg.compositionEvidence.primaryWinCondition} (${pkg.compositionEvidence.verdict}).`;
+    ? `${compHeader}: ${champContrib} ${compContrib} Condición de victoria ${winConStateEs}: ${primaryWinConEs}.`
+    : `${compHeader}: ${champContrib} ${compContrib} Condición principal: ${primaryWinConEs} (${compVerdictEs}).`;
 
   const altCompare = bestAlt
-    ? ` Alternativa comparativa destacada: ${bestAlt.championName} (${bestAlt.overallScore}/100), que ${bestAlt.improves[0] || 'ofrece otro perfil'} a costa de ${bestAlt.sacrifices[0] || 'distinto enfoque'}.`
+    ? ` Alternativa comparativa destacada: ${bestAlt.championName} (${bestAlt.overallScore}/100), que ${toClauseFragmentCore(bestAlt.improves[0] || 'ofrece otro perfil')} a costa de ${toClauseFragmentCore(bestAlt.sacrifices[0] || 'distinto enfoque', true)}.`
     : '';
 
   const confidenceNote = pkg.confidence
@@ -441,6 +498,12 @@ export function buildDeterministicEvaluationFromPackage(pkg: DraftEvidencePackag
     ...pkg.compositionEvidence.executionConstraints.slice(0, 2)
   ])).slice(0, 3).map(s => sanitizeSec14Prose(s));
 
+  const structuralGap =
+    pkg.laneEvidence.blindPickBreakdown?.viabilityTier === 'STRUCTURALLY_COSTLY' ||
+    pkg.laneEvidence.blindPickBreakdown?.viabilityTier === 'OFF_META_PLAYABLE'
+      ? pkg.laneEvidence.blindPickBreakdown.structuralCost
+      : undefined;
+
   return {
     score: overall,
     overallValue: overall,
@@ -450,7 +513,7 @@ export function buildDeterministicEvaluationFromPackage(pkg: DraftEvidencePackag
     laneAnalysis,
     compositionAnalysis: sanitizeSec14Prose(compAnalysis),
     overallAnalysis: sanitizeSec14Prose(
-      `${pkg.selectedChampion.championName} (${pkg.selectedChampion.role}) registra ${lane}/100 en línea (${pkg.laneEvidence.verdict}) y ${comp}/100 en composición (${pkg.compositionEvidence.verdict}), resultando en ${overall}/100.${confidenceNote}${altCompare}`
+      `${pkg.selectedChampion.championName} (${pkg.selectedChampion.role}) registra ${lane}/100 en línea (${laneVerdictEs}) y ${comp}/100 en composición (${compVerdictEs}), resultando en ${overall}/100.${confidenceNote}${altCompare}`
     ),
     explanation: sanitizeSec14Prose(
       `Evaluación determinista (${pkg.selectedChampion.viabilityTier || 'ESTÁNDAR'}): ${pkg.selectedChampion.championName} en ${pkg.selectedChampion.role} alcanza ${overall}/100.${confidenceNote} ${(pkg.confidence?.caveats?.[0] || '')}`
@@ -461,9 +524,9 @@ export function buildDeterministicEvaluationFromPackage(pkg: DraftEvidencePackag
     tacticalTips: tacticalTips.length > 0 ? tacticalTips : ['Ajustar control de visión y rotaciones a los picos de poder confirmados.'],
     insight: {
       verdict: overall >= 85 ? 'EXCELLENT' : overall >= 70 ? 'SOLID' : overall >= 50 ? 'RISKY' : 'BLUNDER',
-      keyReason: sanitizeSec14Prose(`Impacto orientado a ${pkg.compositionEvidence.primaryWinCondition} con estabilidad de línea ${pkg.laneEvidence.verdict.toLowerCase()}.`),
+      keyReason: sanitizeSec14Prose(`Impacto orientado a ${primaryWinConEs} con estabilidad de línea ${laneVerdictEs}.`),
       whatYouSawRight: sanitizeSec14Prose(pkg.laneEvidence.advantages[0] || pkg.compositionEvidence.confirmedAspects?.[0] || 'Cobertura funcional para el estado actual del tablero.'),
-      whatYouMissed: sanitizeSec14Prose(pkg.compositionEvidence.conditionalRisks?.[0] || pkg.compositionEvidence.strategicDisadvantages[0] || pkg.laneEvidence.disadvantages[0] || 'Dependencia de las elecciones restantes para consolidar el 5v5.'),
+      whatYouMissed: sanitizeSec14Prose(structuralGap || pkg.laneEvidence.disadvantages[0] || pkg.compositionEvidence.strategicDisadvantages[0] || pkg.compositionEvidence.conditionalRisks?.[0] || 'Dependencia de las elecciones restantes para consolidar el 5v5.'),
       betterAlternative: bestAlt ? {
         championId: bestAlt.championId,
         reason: sanitizeSec14Prose(`${bestAlt.improves[0] || bestAlt.strategicDifferences[0] || 'Perfil alternativo viable'}`),

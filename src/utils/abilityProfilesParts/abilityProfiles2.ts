@@ -64,6 +64,11 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       "isUltimate": true,
       "canBeInterruptedBySilence": true,
       "description": "Canalización de 3 segundos que inflige daño masivo a todos los campeones enemigos vivos."
+    },
+    "globalIntervention": {
+      "abilityKey": "R",
+      "abilityName": "Requiem",
+      "kind": "GLOBAL_EXECUTE_CHANNEL"
     }
   },
   "kassadin": {
@@ -871,6 +876,7 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       "abilityName": "Meditate",
       "isUltimate": false,
       "canBeInterruptedBySilence": true,
+      "isDefensiveChannel": true,
       "description": "Canalización estacionaria de curación intensiva y reducción de daño."
     }
   },

@@ -57,7 +57,9 @@ import {
   computeTeamStrategicState,
   computePickEvolutionDelta,
   classifyMechanicalInteractions,
+  WIN_CONDITION_LABELS_ES,
 } from '../engines/strategicStateEngine';
+import { ladderRoleTier, ladderRoleShare, ladderAvailable } from './ladderMeta';
 
 /**
  * Distinguishes concrete mechanical interaction evidence from strategic composition value.
@@ -205,7 +207,8 @@ function getRevealedPicksForSide(
 export function calculateDeterministicBlindPickLaneValue(
   championId: string,
   role: Role,
-  caps: ChampionCapabilities | null
+  caps: ChampionCapabilities | null,
+  options?: { unconfirmedCandidatesInRole?: string[] }
 ): {
   score: number;
   verdict: LaneVerdict;
@@ -315,7 +318,10 @@ export function calculateDeterministicBlindPickLaneValue(
     'Administrar oleadas cerca del sector seguro propio antes de comprometer recursos'
   ];
 
-  const matchupExplanation = `Selección a ciegas (blind pick) para ${championId} en ${role} (${viability.label}). Seguridad individual: ${individualSafety}/100; encaje posicional: ${viability.flexScore}/100; valor resultante de línea: ${score}/100.`;
+  const unconfirmedCandidates = options?.unconfirmedCandidatesInRole || [];
+  const matchupExplanation = unconfirmedCandidates.length > 0
+    ? `Emparejamiento en ${role} pendiente de confirmación rival (posibles flex ya visibles: ${unconfirmedCandidates.join(', ')}) (${viability.label}). Seguridad individual: ${individualSafety}/100; encaje posicional: ${viability.flexScore}/100; valor provisional de línea: ${score}/100.`
+    : `Selección a ciegas (blind pick) para ${championId} en ${role} (${viability.label}). Seguridad individual: ${individualSafety}/100; encaje posicional: ${viability.flexScore}/100; valor resultante de línea: ${score}/100.`;
 
   return {
     score,
@@ -552,8 +558,14 @@ export function buildDraftEvidencePackage(
       };
     }
   } else {
-    // Direct opponent unrevealed: deterministic blind pick safety
-    const blindPick = calculateDeterministicBlindPickLaneValue(selectedChamp, role, selectedCaps);
+    // Direct opponent unrevealed or ambiguous among already-revealed unconfirmed picks
+    const unconfirmedEnemyCandidatesForRole = enemyRevealed
+      .filter(p => p.isRoleConfirmed === false || p.role === null)
+      .filter(p => getRoleViabilityAssessment(p.championId, role).tier !== 'NON_VIABLE')
+      .map(p => p.championId);
+    const blindPick = calculateDeterministicBlindPickLaneValue(selectedChamp, role, selectedCaps, {
+      unconfirmedCandidatesInRole: unconfirmedEnemyCandidatesForRole
+    });
     laneEvidence = {
       isOpponentRevealed: false,
       directOpponent: null,
@@ -753,6 +765,12 @@ export function buildDraftEvidencePackage(
   const calculatedOverallValue = computeOverallValue(engineLaneValue, engineCompositionValue);
 
   const hasUnconfirmedEnemyRoles = enemyRevealed.some(p => p.isRoleConfirmed === false || p.role === null);
+  const unconfirmedEnemyCandidatesForRole = !directOpponent
+    ? enemyRevealed
+        .filter(p => p.isRoleConfirmed === false || p.role === null)
+        .filter(p => getRoleViabilityAssessment(p.championId, role).tier !== 'NON_VIABLE')
+        .map(p => p.championId)
+    : [];
   const confFactors: string[] = [];
   const confCaveats: string[] = [];
   let confScore = 30 + Math.min(28, alliedRevealed.length * 6) + Math.min(28, enemyRevealed.length * 6);
@@ -760,6 +778,9 @@ export function buildDraftEvidencePackage(
   if (directOpponent) {
     confScore += 12;
     confFactors.push(`Matchup directo confirmado contra ${directOpponent} en ${role}.`);
+  } else if (unconfirmedEnemyCandidatesForRole.length > 0) {
+    confScore -= 6;
+    confCaveats.push(`Asignación rival en ${role} pendiente de confirmación (entre picks visibles sin fijar: ${unconfirmedEnemyCandidatesForRole.join(', ')} o cierre rival); el valor de línea refleja estabilidad provisional.`);
   } else {
     confScore -= 6;
     confCaveats.push(`Oponente directo de ${role} aún no revelado; el valor de línea refleja estabilidad a ciegas.`);
@@ -767,7 +788,9 @@ export function buildDraftEvidencePackage(
 
   if (hasUnconfirmedEnemyRoles) {
     confScore -= 12;
-    confCaveats.push('Algunas asignaciones de carril rivales permanecen ocultas; interacciones directas sujetas a la rotación real.');
+    if (unconfirmedEnemyCandidatesForRole.length === 0) {
+      confCaveats.push('Algunas asignaciones de carril rivales permanecen ocultas; interacciones directas sujetas a la rotación real.');
+    }
   }
 
   if ((role === 'ADC' || role === 'SUPPORT') && !alliedPartner) {
@@ -844,7 +867,7 @@ export function buildDraftEvidencePackage(
   }
 
   const compSummary = compDistType === 'DUAL_PHYSICAL_MAGIC'
-    ? `La composición actual combina fuentes de daño físico (${knownAd.join(', ')}) y daño mágico (${knownAp.join(', ')}), diversificando el perfil colectivo y dificultando que el rival optimice una única resistencia defensiva, sin que cada campeón individual sea híbrido.`
+    ? `La composición actual combina fuentes de daño físico (${knownAd.join(', ')}) y daño mágico (${knownAp.join(', ')}), diversificando el perfil colectivo y dificultando que el rival optimice una única resistencia defensiva.`
     : compDistType === 'ALL_PHYSICAL'
     ? `La composición conocida depende predominantemente de daño físico (${knownAd.join(', ')}), permitiendo al rival optimizar armadura si no se incorpora daño mágico en picks restantes.`
     : compDistType === 'ALL_MAGIC'
@@ -899,22 +922,34 @@ export function buildDraftEvidencePackage(
   const availablePool = OFFICIAL_173_CHAMPIONS.filter(c => !takenNames.has(c.id.toLowerCase()));
   const openRolesForFlex = ALL_ROLES.filter(r => !alliedRevealed.some(p => p.role === r && p.role !== role));
 
-  const preScreenedPool = availablePool.map(cand => {
+  const preScreenedRaw = availablePool.map(cand => {
     const prof = getChampionRoleProfile(cand.id, cand.tags);
     const caps = getChampionCapabilities(cand.id);
     const laneProf = getChampionLaneProfile(cand.id);
     const viability = getRoleViabilityAssessment(cand.id, role, cand.tags);
+    const ladTier = ladderRoleTier(cand.id, role);
+    const ladShare = ladderRoleShare(cand.id, role);
     const flexEval = evaluateFlexAmbiguityValue(cand.id, role, {
       openAllyRoles: openRolesForFlex,
       knownEnemyPicksCount: enemyRevealed.length
     });
 
+    const isPrimaryOrHighShareRole =
+      prof.primaryRole === role ||
+      viability.label === 'Posición estándar focalizada' ||
+      (ladShare !== null && ladShare.share >= 0.35);
+
     let fitness = 0;
-    if (viability.tier === 'VIABLE_FLEX') fitness += 36;
-    else if (viability.tier === 'SITUATIONAL_FLEX') fitness += 26;
-    else if (viability.tier === 'OFF_META_PLAYABLE') fitness += 14;
-    else if (viability.tier === 'STRUCTURALLY_COSTLY') fitness += 2;
+    if (isPrimaryOrHighShareRole) fitness += 38;
+    else if (viability.tier === 'VIABLE_FLEX') fitness += (ladShare !== null && ladShare.share < 0.2 ? 20 : 32);
+    else if (viability.tier === 'SITUATIONAL_FLEX') fitness += (ladShare !== null && ladShare.share < 0.08 ? 10 : 18);
+    else if (viability.tier === 'OFF_META_PLAYABLE') fitness += (ladTier === 'RARE' ? -15 : 4);
+    else if (viability.tier === 'STRUCTURALLY_COSTLY') fitness += -10;
     else fitness -= 45;
+
+    if (ladTier === 'RARE' && viability.empiricalSample >= 100 && (viability.empiricalShare ?? 0) < 0.01) {
+      fitness -= 18;
+    }
 
     if (requiresFlexibility) {
       fitness += flexEval.preservesAmbiguity ? 45 : (prof.isFlex ? 25 : -10);
@@ -959,11 +994,23 @@ export function buildDraftEvidencePackage(
       }
     }
 
-    return { cand, prof, caps, laneProf, viability, flexEval, fitness };
+    const isLowShareOffMeta =
+      (viability.tier === 'OFF_META_PLAYABLE' || viability.tier === 'STRUCTURALLY_COSTLY') &&
+      ladderAvailable() &&
+      (ladTier === 'RARE' || (ladShare !== null && ladShare.total >= 100 && ladShare.share < 0.015));
+
+    return { cand, prof, caps, laneProf, viability, flexEval, fitness, isPrimaryOrHighShareRole, isLowShareOffMeta };
   }).filter(item => item.viability.tier !== 'NON_VIABLE');
 
+  const establishedRolePool = preScreenedRaw.filter(item =>
+    !item.isLowShareOffMeta &&
+    item.viability.tier !== 'STRUCTURALLY_COSTLY' &&
+    (!requiresFlexibility || item.viability.tier !== 'OFF_META_PLAYABLE')
+  );
+  const preScreenedPool = establishedRolePool.length >= 6 ? establishedRolePool : preScreenedRaw;
+
   preScreenedPool.sort((a, b) => b.fitness - a.fitness);
-  // Evaluate top 28 candidates cleanly across standard, flex, and goal-coherent off-meta fits
+  // Evaluate top 28 candidates cleanly across standard, flex, and goal-coherent role fits
   const poolToEvaluate = preScreenedPool.slice(0, 28);
 
   const evaluatedCandidates: {
@@ -1082,32 +1129,54 @@ export function buildDraftEvidencePackage(
       supportingEvidence.push(`${mechAdvantageCount} interacción(es) mecánica(s) favorable(s) verificada(s) contra picks rivales revelados.`);
     }
 
-    if (viability.costSummary) {
+    const candWinConEs = WIN_CONDITION_LABELS_ES[candComp.primaryWinCondition] || candComp.primaryWinCondition;
+    if (viability.costSummary && viability.tier !== 'SITUATIONAL_FLEX') {
       sacrifices.push(viability.costSummary);
     }
     if (sacrifices.length === 0) {
-      sacrifices.push(`Ajusta prioridades hacia ${candComp.primaryWinCondition} en lugar del perfil de ${selectedChamp}.`);
+      sacrifices.push(`Ajusta prioridades hacia ${candWinConEs} en lugar del perfil de ${selectedChamp}.`);
     }
     if (improves.length === 0) {
-      improves.push(`Alternativa coherente en ${role} con diferente ventana de escalado.`);
+      if (candCaps?.utility?.hasEnchanterSteroid || candCaps?.defensive?.hasAllyRescue) {
+        improves.push('Aporta protección directa, escudos o rescate para sostener a los carries aliados.');
+      } else if (candCaps?.crowdControl?.hasDisengagePeel || candCaps?.crowdControl?.createsAntiDashZone) {
+        improves.push('Suma herramientas reactivas de desenganche y control contra entradas rivales.');
+      } else if (candCaps?.offensive?.hasAOEInitiation || candCaps?.crowdControl?.hasHook) {
+        improves.push('Ofrece mayor presión de captura o iniciación coordinada para abrir peleas.');
+      } else if (candCaps?.damageProfile?.primaryStyle && candCaps.damageProfile.primaryStyle !== selDamageStyle) {
+        const altDmgLabel = candCaps.damageProfile.primaryStyle === 'MAGIC' ? 'mágico' : candCaps.damageProfile.primaryStyle === 'PHYSICAL' ? 'físico' : 'mixto';
+        improves.push(`Varía el perfil de daño hacia aporte ${altDmgLabel} dentro de ${role}.`);
+      } else if (candLaneProf?.latePower === 'VERY_HIGH' || candLaneProf?.latePower === 'HIGH') {
+        improves.push(`Refuerza el escalado hacia minuto avanzado manteniendo encaje en ${candWinConEs}.`);
+      } else {
+        improves.push(`Aporta herramientas orientadas a ${candWinConEs} en ${role}.`);
+      }
     }
 
     const bestContext = directOpponent
-      ? `Preferible si buscás responder directamente a ${directOpponent} en ${role} priorizando ${candComp.primaryWinCondition}.`
+      ? `Preferible si buscás responder directamente a ${directOpponent} en ${role} priorizando ${candWinConEs}.`
       : requiresFlexibility
       ? `Preferible cuando el equipo quiere mantener opciones abiertas en ${candProf.plausibleRoles.join('/')} sin exponer el matchup de ${role}.`
-      : `Preferible cuando el equipo necesita consolidar ${candComp.primaryWinCondition} con bajo riesgo estructural.`;
+      : `Preferible cuando el equipo necesita consolidar ${candWinConEs} con bajo riesgo estructural.`;
 
     const diffs = [...improves, ...(sacrifices.slice(0, 1))];
     if (supportingEvidence.length === 0) {
       supportingEvidence.push(`Tier posicional en ${role}: ${viability.label}.`);
     }
 
+    const roleConsistencyAdj = entry.isPrimaryOrHighShareRole
+      ? 4
+      : viability.tier === 'VIABLE_FLEX'
+      ? 2
+      : viability.tier === 'SITUATIONAL_FLEX'
+      ? 0
+      : -6;
     const rankingScore =
       candOverall +
-      (entry.fitness * 0.28) +
-      (mechAdvantageCount * 3) +
-      (laneCounterAdvantages * 1.5);
+      roleConsistencyAdj +
+      Math.min(5, entry.fitness * 0.05) +
+      Math.min(4, mechAdvantageCount * 1.5) +
+      Math.min(3, laneCounterAdvantages * 1.0);
 
     evaluatedCandidates.push({
       champ: cand,

@@ -17,6 +17,15 @@ import { getAbilityEffectProfile } from '../utils/abilityEffectProfiles';
 import { getChampionCapabilities } from '../utils/championCapabilities';
 import { getChampionLaneProfile } from '../utils/championLaneProfiles';
 import { BUNDLED_PATCH_VERSION } from '../utils/patchKnowledgeService';
+import { WIN_CONDITION_LABELS_ES } from './strategicStateEngine';
+
+const winConEs = (wc?: string) => (wc && WIN_CONDITION_LABELS_ES[wc]) || wc || 'plan de composición';
+const winConStateEs = (state?: string) =>
+  state === 'CLEAR_WIN_CONDITION'
+    ? 'consolidada'
+    : state === 'WEAK_WIN_CONDITION'
+    ? 'frágil'
+    : 'en definición';
 
 /**
  * Generates contextual competitive strategic reasoning directly from factual evidence.
@@ -84,7 +93,7 @@ export function buildStrategicReasoning(
         ...(comp.unresolvedAspects?.slice(0, 2) || ['Consolidar la condición de victoria en las rotaciones restantes.'])
       );
     } else {
-      teamNeeds.push(`Ejecución coherente alrededor de ${strategicState?.identity.primaryIdentity || comp.primaryWinCondition}.`);
+      teamNeeds.push(`Ejecución coherente alrededor de ${winConEs(strategicState?.identity.primaryIdentity || comp.primaryWinCondition)}.`);
     }
   }
 
@@ -94,7 +103,7 @@ export function buildStrategicReasoning(
     if (lane.score >= 56) {
       problemSolved = `Resuelve el emparejamiento directo en ${role} frente a ${lane.directOpponent} (${lane.score}/100): ${lane.advantages[0] || lane.keyFactors[0] || 'control sólido de línea'}.`;
     } else if (comp.score >= 58) {
-      problemSolved = `Prioriza el encaje colectivo 5v5 (${comp.score}/100) aportando a ${comp.primaryWinCondition} pese a ceder iniciativa directa frente a ${lane.directOpponent}.`;
+      problemSolved = `Prioriza el encaje colectivo 5v5 (${comp.score}/100) aportando a ${winConEs(comp.primaryWinCondition)} pese a ceder iniciativa directa frente a ${lane.directOpponent}.`;
     } else {
       problemSolved = `Cubre la asignación de ${role} contra ${lane.directOpponent} aportando ${ev.selectedChampion.capabilitiesSummary.damageStyle} al tablero actual.`;
     }
@@ -103,7 +112,7 @@ export function buildStrategicReasoning(
   } else if (dmg?.compositionContribution.distributionType === 'DUAL_PHYSICAL_MAGIC') {
     problemSolved = `Aporta balance físico/mágico al equipo actual mediante perfil ${dmg.championContribution.primaryStyle} individual sin comprometer la optimización de daño.`;
   } else {
-    problemSolved = `Asegura estabilidad operativa en ${role} (${lane.score}/100) dentro del plan ${comp.primaryWinCondition}.`;
+    problemSolved = `Asegura estabilidad operativa en ${role} (${lane.score}/100) dentro del plan ${winConEs(comp.primaryWinCondition)}.`;
   }
 
   if (goal && /flex|ambig/i.test(goal) && !ev.selectedChampion.isFlex) {
@@ -183,7 +192,7 @@ export function buildStrategicReasoning(
       nextPickPriorities.push('Incorporar ancla frontal o iniciación fiable para absorber la primera línea rival.');
     }
     if (nextPickPriorities.length === 0) {
-      nextPickPriorities.push(`Completar los ${remainingAllies} slot(s) aliados restantes reforzando ${comp.primaryWinCondition} sin duplicar debilidades.`);
+      nextPickPriorities.push(`Completar los ${remainingAllies} slot(s) aliados restantes reforzando ${winConEs(comp.primaryWinCondition)} sin duplicar debilidades.`);
     }
   } else {
     nextPickPriorities.push('Draft aliado completo: enfocar ejecución en control de visión y preparación de objetivos.');
@@ -192,7 +201,7 @@ export function buildStrategicReasoning(
   // 7. Concise causal trade-off summary
   const tradeOffSummary = pickDelta
     ? `${pickDelta.whatChanged} ${pickDelta.opportunityClosed}`
-    : `Gana ${lane.score >= 58 ? `solidez en ${role} (${lane.score}/100)` : `aporte hacia ${comp.primaryWinCondition}`}, a cambio de: ${problemCreated}`;
+    : `Gana ${lane.score >= 58 ? `solidez en ${role} (${lane.score}/100)` : `aporte hacia ${winConEs(comp.primaryWinCondition)}`}, a cambio de: ${problemCreated}`;
 
   return {
     teamNeeds,
@@ -269,10 +278,14 @@ export function buildDecisionTraceability(
   }
 
   const hiddenOrUnknownInfo: string[] = [];
-  if (!ev.laneEvidence.isOpponentRevealed) {
-    hiddenOrUnknownInfo.push(`Oponente directo en ${role} no revelado al momento de la decisión.`);
-  }
   const hiddenEnemySlots = ctx.enemyRevealedPicks.filter(p => !p.isRoleConfirmed || !p.role);
+  if (!ev.laneEvidence.isOpponentRevealed) {
+    if (hiddenEnemySlots.length > 0) {
+      hiddenOrUnknownInfo.push(`Asignación directa en ${role} sin confirmar entre picks rivales visibles (${hiddenEnemySlots.map(p => p.championId).join(', ')}) o pendiente de cierre.`);
+    } else {
+      hiddenOrUnknownInfo.push(`Oponente directo en ${role} aún no revelado al momento de la decisión.`);
+    }
+  }
   if (hiddenEnemySlots.length > 0) {
     hiddenOrUnknownInfo.push(`Roles rivales ocultos/flex sin asignar: ${hiddenEnemySlots.map(p => p.championId).join(', ')}.`);
   }
@@ -285,7 +298,8 @@ export function buildDecisionTraceability(
     `UNKNOWN ≠ ABSENT: los slots vacíos no se penalizan como carencias permanentes ni asumen counters rivales inexistentes.`
   ];
   if (ev.laneEvidence.blindPickBreakdown) {
-    assumptions.push(`Evaluación en selección a ciegas ponderando seguridad individual (${ev.laneEvidence.blindPickBreakdown.individualSafety}) y viabilidad en ${role} (${ev.laneEvidence.blindPickBreakdown.roleViabilityScore}).`);
+    const modeLabel = hiddenEnemySlots.length > 0 ? 'estabilidad provisional' : 'selección a ciegas';
+    assumptions.push(`Evaluación por ${modeLabel} ponderando seguridad individual (${ev.laneEvidence.blindPickBreakdown.individualSafety}) y viabilidad en ${role} (${ev.laneEvidence.blindPickBreakdown.roleViabilityScore}).`);
   }
 
   const appliedRules: string[] = [
@@ -310,7 +324,7 @@ export function buildDecisionTraceability(
     whatWouldChangeConclusion.push(`Si el rival asigna un counter directo de línea a ${role}, el Lane Value (${ev.laneEvidence.score}) cambiaría según ese emparejamiento real.`);
   }
   if (ctx.remainingPicksCount.ally > 0) {
-    whatWouldChangeConclusion.push(`Si los ${ctx.remainingPicksCount.ally} picks aliados pendientes cubren las funciones faltantes, la condición de victoria pasaría de ${comp.winConditionState || 'UNRESOLVED'} a realizable.`);
+    whatWouldChangeConclusion.push(`Si los ${ctx.remainingPicksCount.ally} picks aliados pendientes cubren las funciones faltantes, la condición de victoria pasaría de ${winConStateEs(comp.winConditionState)} a realizable.`);
   }
   if (ctx.remainingPicksCount.enemy > 0) {
     whatWouldChangeConclusion.push(`Si el rival incorpora daño verdadero/%HP o anclaje anti-dash en sus últimos ${ctx.remainingPicksCount.enemy} picks, aumentarían las restricciones de ejecución.`);

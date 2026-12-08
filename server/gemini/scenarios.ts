@@ -580,15 +580,24 @@ export async function generateDraftLearningSummary(
     const blueCompFormatted = formatCompositionForPrompt(finalDraftState.bluePicks || [], 'BLUE', isComplete);
     const redCompFormatted = formatCompositionForPrompt(finalDraftState.redPicks || [], 'RED', isComplete);
 
-    const userHistoryFormatted = userDecisions.map((h, i) => {
-        const turn = DRAFT_ORDER[h.turnIndex];
-        const turnLabel = turn ? turn.label : `Turn ${h.turnIndex + 1}`;
-        const scoreStr = typeof h.score === 'number' ? `Score: ${h.score}/100 (Lane: ${h.laneValue ?? 'N/A'}, Comp: ${h.compositionValue ?? 'N/A'})` : 'No individual score';
-        const verdictStr = h.insight?.verdict ? `[Verdict: ${h.insight.verdict}]` : '';
-        const conceptStr = h.insight?.strategicConcept ? `Concept: "${h.insight.strategicConcept}"` : '';
-        const missedStr = h.insight?.whatYouMissed ? `Blindspot: "${h.insight.whatYouMissed}"` : '';
-        return `User Action ${i + 1}: ${h.type} of ${h.championId}${h.role ? ` as ${h.role}` : ''} at ${turnLabel}. ${verdictStr} ${scoreStr}. ${conceptStr} ${missedStr}`;
-    }).join('\n');
+    const userRoleSwaps = (finalDraftState?.timeline || []).filter(
+        e => e.actionType === 'ROLE_SWAP' && e.actor === 'USER' && e.provisionalRole && e.finalRole && e.provisionalRole !== e.finalRole
+    );
+    const swapHistoryLines = userRoleSwaps.map(
+        s => `User Role Swap: ${s.championId} moved from ${s.provisionalRole} to ${s.finalRole} after Turn ${s.turnNumber}`
+    );
+    const userHistoryFormatted = [
+        ...userDecisions.map((h, i) => {
+            const turn = DRAFT_ORDER[h.turnIndex];
+            const turnLabel = turn ? turn.label : `Turn ${h.turnIndex + 1}`;
+            const scoreStr = typeof h.score === 'number' ? `Score: ${h.score}/100 (Lane: ${h.laneValue ?? 'N/A'}, Comp: ${h.compositionValue ?? 'N/A'})` : 'No individual score';
+            const verdictStr = h.insight?.verdict ? `[Verdict: ${h.insight.verdict}]` : '';
+            const conceptStr = h.insight?.strategicConcept ? `Concept: "${h.insight.strategicConcept}"` : '';
+            const missedStr = h.insight?.whatYouMissed ? `Blindspot: "${h.insight.whatYouMissed}"` : '';
+            return `User Action ${i + 1}: ${h.type} of ${h.championId}${h.role ? ` as ${h.role}` : ''} at ${turnLabel}. ${verdictStr} ${scoreStr}. ${conceptStr} ${missedStr}`;
+        }),
+        ...swapHistoryLines,
+    ].join('\n');
 
     const validUserChampNames = userDecisions.map(u => u.championId);
 

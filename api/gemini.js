@@ -17,6 +17,7 @@ var raw = (() => {
 var EMPTY = { meta: { games: 0 }, champions: {}, lane: {} };
 var data = typeof process !== "undefined" && process.env?.DM_DISABLE_LADDER === "1" ? EMPTY : raw;
 var LADDER_MIN_GAMES = 15;
+var ladderAvailable = () => (data.meta?.games ?? 0) > 0;
 var LADDER_MIN_TOTAL = 60;
 function ladderRoleShare(id, role) {
   const c = data.champions?.[id];
@@ -67,6 +68,34 @@ function ladderRolePopularity(id, role) {
   if (!c || !(c.n > 0)) return null;
   const games = c.roles?.[role] ?? 0;
   return { games, total: c.n, share: games / c.n };
+}
+var roleTotalsCache = null;
+function roleTotals() {
+  if (roleTotalsCache && roleTotalsCache.src === data) return roleTotalsCache.totals;
+  const totals = {};
+  for (const c of Object.values(data.champions ?? {})) for (const [r, n] of Object.entries(c.roles ?? {})) totals[r] = (totals[r] ?? 0) + n;
+  roleTotalsCache = { src: data, totals };
+  return totals;
+}
+var CORE_COVERAGE = 0.85;
+var FRINGE_COVERAGE = 0.97;
+var roleTierCache = null;
+function ladderRoleTier(id, role) {
+  if (!roleTotals()[role]) return null;
+  if (!roleTierCache || roleTierCache.src !== data) roleTierCache = { src: data, tiers: {} };
+  let m = roleTierCache.tiers[role];
+  if (!m) {
+    m = /* @__PURE__ */ new Map();
+    const total = roleTotals()[role];
+    const sorted = Object.entries(data.champions ?? {}).map(([cid, c]) => [cid, c.roles?.[role] ?? 0]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+    let cum = 0;
+    for (const [cid, n] of sorted) {
+      m.set(cid, cum / total < CORE_COVERAGE ? "CORE" : cum / total < FRINGE_COVERAGE ? "FRINGE" : "RARE");
+      cum += n;
+    }
+    roleTierCache.tiers[role] = m;
+  }
+  return m.get(id) ?? null;
 }
 function ladderTopBotPartner(id, role) {
   let best = null, bestN = 0;
@@ -16882,7 +16911,16 @@ var ABILITY_PART_1 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "channeledSpell": {
+      "abilityKey": "R",
+      "abilityName": "Monsoon",
+      "isUltimate": true,
+      "canBeInterruptedBySilence": true,
+      "canBeInterruptedByHardCC": true,
+      "isDefensiveChannel": true,
+      "description": "Canalizaci\xF3n defensiva de empuje radial y curaci\xF3n continua en \xE1rea para aliados."
+    }
   },
   "jarvaniv": {
     "championId": "jarvaniv",
@@ -17232,6 +17270,11 @@ var ABILITY_PART_2 = {
       "isUltimate": true,
       "canBeInterruptedBySilence": true,
       "description": "Canalizaci\xF3n de 3 segundos que inflige da\xF1o masivo a todos los campeones enemigos vivos."
+    },
+    "globalIntervention": {
+      "abilityKey": "R",
+      "abilityName": "Requiem",
+      "kind": "GLOBAL_EXECUTE_CHANNEL"
     }
   },
   "kassadin": {
@@ -18039,6 +18082,7 @@ var ABILITY_PART_2 = {
       "abilityName": "Meditate",
       "isUltimate": false,
       "canBeInterruptedBySilence": true,
+      "isDefensiveChannel": true,
       "description": "Canalizaci\xF3n estacionaria de curaci\xF3n intensiva y reducci\xF3n de da\xF1o."
     }
   },
@@ -19525,6 +19569,11 @@ var ABILITY_PART_3 = {
       "type": "AUTO_BLOCK",
       "durationSeconds": 1.75,
       "description": "Genera un refugio espiritual que bloquea por completo todos los ataques b\xE1sicos dirigidos contra Shen o aliados en la zona."
+    },
+    "globalIntervention": {
+      "abilityKey": "R",
+      "abilityName": "Stand United",
+      "kind": "GLOBAL_ALLY_SHIELD"
     }
   },
   "shyvana": {
@@ -19863,7 +19912,12 @@ var ABILITY_PART_3 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "globalIntervention": {
+      "abilityKey": "R",
+      "abilityName": "Wish",
+      "kind": "GLOBAL_TEAM_HEAL"
+    }
   },
   "swain": {
     "championId": "swain",
@@ -24947,13 +25001,15 @@ function getEnemyRelationCategory(champA, champB, context, isGlobal = false) {
 function checkChannelInterruption(champA, profileA, champB, profileB, context) {
   const capsA = getChampionCapabilities(champA.id);
   const capsB = getChampionCapabilities(champB.id);
+  const ultStateSpell = profileB.appliesStates?.find((s) => s.abilityKey === "R");
   const channeled = profileB.channeledSpell || (capsB?.offensive?.isChanneledUlt ? {
     abilityKey: "R",
-    abilityName: "habilidad definitiva canalizada",
+    abilityName: ultStateSpell?.abilityName || "habilidad definitiva canalizada",
     isUltimate: true,
     canBeInterruptedBySilence: true,
     canBeInterruptedByHardCC: true,
-    description: "canalizaci\xF3n continua de definitiva"
+    isDefensiveChannel: Boolean(capsB?.offensive?.isDefensiveChannelUlt),
+    description: capsB?.offensive?.isDefensiveChannelUlt ? "canalizaci\xF3n defensiva continua" : "canalizaci\xF3n continua de definitiva"
   } : null);
   if (!channeled || !channeled.canBeInterruptedBySilence && !channeled.canBeInterruptedByHardCC) return null;
   if (profileB.ccImmunity?.type === "TOTAL_IMMUNITY" || profileB.ccImmunity?.type === "UNSTOPPABLE_DURING_CAST") {
@@ -24995,9 +25051,16 @@ function checkChannelInterruption(champA, profileA, champB, profileB, context) {
   if (!toolDesc) return null;
   const channelName = `${channeled.abilityName} (${channeled.abilityKey})`;
   const isUlt = channeled.isUltimate;
+  const isDefensiveChannel = Boolean(
+    channeled.isDefensiveChannel || capsB?.offensive?.isDefensiveChannelUlt || !isUlt && (capsB?.defensive?.hasAllyRescue || /curaci[oó]n|reducci[oó]n de da[ñn]o/i.test(channeled.description || ""))
+  );
+  const isSuppressionChannel = Boolean(
+    profileB.appliesStates?.some((s) => s.abilityKey === channeled.abilityKey && s.state === "SUPPRESSION")
+  );
   const intensity = isUlt ? 4 : 3;
   const category = getEnemyRelationCategory(champA, champB, context);
-  const impactDesc = `Interrupci\xF3n directa de canalizaci\xF3n: ${toolDesc} de ${champA.name} cancela instant\xE1neamente ${channelName} de ${champB.name}, desarmando su principal condici\xF3n de da\xF1o continuo en peleas grupales.`;
+  const cancelledOutcome = isDefensiveChannel ? isUlt ? "cortando su curaci\xF3n sostenida en \xE1rea y su herramienta defensiva de desenganche en peleas grupales." : "cortando su canalizaci\xF3n defensiva de curaci\xF3n y mitigaci\xF3n." : isSuppressionChannel ? "liberando de inmediato al objetivo suprimido e interrumpiendo su control decisivo en peleas grupales." : "desarmando su principal condici\xF3n de da\xF1o continuo en peleas grupales.";
+  const impactDesc = isDefensiveChannel ? `Interrupci\xF3n directa de canalizaci\xF3n defensiva: ${toolDesc} de ${champA.name} cancela instant\xE1neamente ${channelName} de ${champB.name}, ${cancelledOutcome}` : `Interrupci\xF3n directa de canalizaci\xF3n: ${toolDesc} de ${champA.name} cancela instant\xE1neamente ${channelName} de ${champB.name}, ${cancelledOutcome}`;
   const counterplayDesc = ` No obstante, ${champB.name} puede demorar el inicio de su canalizaci\xF3n hasta que ${champA.name} gaste sus recursos de interrupci\xF3n en otro objetivo, o buscar posiciones de flanqueo desde la niebla de guerra fuera del alcance de interrupci\xF3n.`;
   return {
     category,
@@ -25082,15 +25145,13 @@ function checkGlobalInterventionCounter(champA, profileA, champB, profileB, cont
   const capsA = getChampionCapabilities(champA.id);
   const capsB = getChampionCapabilities(champB.id);
   if (!capsA || !capsB) return null;
-  const isGlobalExecute = Boolean(
-    capsA.offensive?.isChanneledUlt && !capsA.isMelee && capsA.damageProfile?.primaryStyle === "MAGIC"
-  );
-  const isGlobalRescueHeal = Boolean(
-    !capsB.isMelee && capsB.utility?.hasEnchanterSteroid && (capsB.defensive?.hasAllyRescue || capsB.crowdControl?.hasSilence || capsB.crowdControl?.hasDisengagePeel)
-  );
-  if (isGlobalExecute && isGlobalRescueHeal) {
-    const impactDesc = `Rescate global frente a ejecuci\xF3n en \xE1rea: Wish (R) de ${champB.name} proporciona curaci\xF3n global instant\xE1nea a todo su equipo, contrarrestando el umbral de ejecuci\xF3n de ${profileA.channeledSpell?.abilityName || "definitiva"} de ${champA.name} y salvando simult\xE1neamente a aliados en peligro en todo el mapa.`;
-    const counterplayDesc = ` No obstante, ${champA.name} puede demorar el lanzamiento de su habilidad definitiva hasta confirmar que Wish se encuentre en enfriamiento, o canalizarla tras combates donde el equipo rival haya agotado sus recursos defensivos.`;
+  const globalExecute = profileA.globalIntervention?.kind === "GLOBAL_EXECUTE_CHANNEL" ? profileA.globalIntervention : null;
+  const globalRescueHeal = profileB.globalIntervention?.kind === "GLOBAL_TEAM_HEAL" ? profileB.globalIntervention : null;
+  if (globalExecute && globalRescueHeal) {
+    const rescueSpell = `${globalRescueHeal.abilityName} (${globalRescueHeal.abilityKey})`;
+    const executeSpell = `${globalExecute.abilityName} (${globalExecute.abilityKey})`;
+    const impactDesc = `Rescate global frente a ejecuci\xF3n en \xE1rea: ${rescueSpell} de ${champB.name} proporciona curaci\xF3n global instant\xE1nea a todo su equipo, contrarrestando el umbral de ejecuci\xF3n de ${executeSpell} de ${champA.name} y salvando simult\xE1neamente a aliados en peligro en todo el mapa.`;
+    const counterplayDesc = ` No obstante, ${champA.name} puede demorar el lanzamiento de ${executeSpell} hasta confirmar que ${globalRescueHeal.abilityName} se encuentre en enfriamiento, o canalizarla tras combates donde el equipo rival haya agotado sus recursos defensivos.`;
     return {
       category: "THREAT",
       advantagedChampId: champB.id,
@@ -25102,12 +25163,11 @@ function checkGlobalInterventionCounter(champA, profileA, champB, profileB, cont
   const isSingleTargetDelayedExecute = Boolean(
     capsA.offensive?.hasDelayedExecute && capsA.isMelee && (capsA.mobility?.hasDashes || capsA.mobility?.hasBlinks || capsA.mobility?.dashIntensity === "HIGH")
   );
-  const isGlobalTargetedShield = Boolean(
-    capsB.defensive?.hasAllyRescue && capsB.defensive?.hasPassiveShield && capsB.utility?.inflatedResistancesTank
-  );
-  if (isSingleTargetDelayedExecute && isGlobalTargetedShield) {
-    const impactDesc = `Protecci\xF3n global frente a ejecuci\xF3n: Stand United (R) de ${champB.name} proyecta un escudo masivo y teletransporte global sobre el objetivo aliado marcado por ${champA.name}, absorbiendo la r\xE1faga de da\xF1o retardada e invalidando la ejecuci\xF3n.`;
-    const counterplayDesc = ` No obstante, ${champA.name} puede aplicar control de masas para interrumpir la canalizaci\xF3n de Stand United si ${champB.name} se encuentra en el mismo carril, o cebar su activaci\xF3n antes de comprometer su definitiva.`;
+  const globalAllyShield = profileB.globalIntervention?.kind === "GLOBAL_ALLY_SHIELD" ? profileB.globalIntervention : null;
+  if (isSingleTargetDelayedExecute && globalAllyShield) {
+    const shieldSpell = `${globalAllyShield.abilityName} (${globalAllyShield.abilityKey})`;
+    const impactDesc = `Protecci\xF3n global frente a ejecuci\xF3n: ${shieldSpell} de ${champB.name} proyecta un escudo masivo y teletransporte global sobre el objetivo aliado marcado por ${champA.name}, absorbiendo la r\xE1faga de da\xF1o retardada e invalidando la ejecuci\xF3n.`;
+    const counterplayDesc = ` No obstante, ${champA.name} puede aplicar control de masas para interrumpir la canalizaci\xF3n de ${globalAllyShield.abilityName} si ${champB.name} se encuentra en el mismo carril, o cebar su activaci\xF3n antes de comprometer su definitiva.`;
     return {
       category: "THREAT",
       advantagedChampId: champB.id,
@@ -25544,13 +25604,17 @@ function checkSpellShieldCounter(champA, profileA, champB, profileB, context) {
   if (!targetAbility) return null;
   const shieldDesc = `${shield.abilityName} (${shield.abilityKey})`;
   const enemySpellDesc = `${targetAbility.abilityName} (${targetAbility.abilityKey})`;
+  const isHookOrDisplacement = targetAbility.state === "DISPLACEMENT";
+  const isDisengageDisplacement = Boolean(
+    isHookOrDisplacement && !capsB?.crowdControl?.hasHook && (capsB?.crowdControl?.hasDisengagePeel || capsB?.utility?.hasEnchanterSteroid || capsB?.offensive?.isDefensiveChannelUlt)
+  );
   const ccTypeLabels = {
     SUPPRESSION: "supresi\xF3n total",
     CHARM: "provocaci\xF3n/encanto (Charm)",
     TAUNT: "provocaci\xF3n forzada (Taunt)",
     FEAR: "miedo/terror (Fear)",
     SLEEP: "sue\xF1o profundo (Sleep)",
-    DISPLACEMENT: "desplazamiento/gancho",
+    DISPLACEMENT: isDisengageDisplacement ? "desplazamiento/desenganche" : "desplazamiento/gancho",
     STUN: "aturdimiento (Stun)",
     KNOCKUP: "derribo a\xE9reo (Knockup)",
     ROOT: "inmovilizaci\xF3n (Root)",
@@ -25558,7 +25622,6 @@ function checkSpellShieldCounter(champA, profileA, champB, profileB, context) {
   };
   const ccLabel = ccTypeLabels[targetAbility.state] || targetAbility.state.toLowerCase();
   const isUlt = targetAbility.reliability === "ULTIMATE" || targetAbility.abilityKey === "R";
-  const isHookOrDisplacement = targetAbility.state === "DISPLACEMENT";
   const isSuppression = targetAbility.state === "SUPPRESSION";
   let intensity = 3;
   let impactHeader = "";
@@ -25569,6 +25632,13 @@ function checkSpellShieldCounter(champA, profileA, champB, profileB, context) {
       impactHeader = `Inmunidad reactiva a definitiva de control decisiva: ${shieldDesc} de ${champA.name} otorga absorci\xF3n de da\xF1o m\xE1gico e inmunidad a ${enemySpellDesc} de ${champB.name} (${ccLabel}), negando su principal condici\xF3n de bloqueo y aislamiento mientras el escudo resista.`;
     } else {
       impactHeader = `Anulaci\xF3n reactiva de definitiva de control decisiva: ${shieldDesc} de ${champA.name} puede absorber el impacto de ${enemySpellDesc} de ${champB.name} (${ccLabel}), negando completamente su principal condici\xF3n de bloqueo y aislamiento en escaramuzas o batallas grupales.`;
+    }
+  } else if (isDisengageDisplacement) {
+    intensity = isUlt ? 4 : 3;
+    if (isBlackShield) {
+      impactHeader = `Inmunidad a desenganche y reposicionamiento: ${shieldDesc} de ${champA.name} otorga absorci\xF3n de da\xF1o m\xE1gico e inmunidad a ${enemySpellDesc} de ${champB.name} (${ccLabel}), evitando que interrumpa o empuje la entrada mientras el escudo resista.`;
+    } else {
+      impactHeader = `Anulaci\xF3n reactiva de desenganche: ${shieldDesc} de ${champA.name} absorbe ${enemySpellDesc} de ${champB.name} (${ccLabel}), evitando que empuje o reinicie el avance en escaramuzas o peleas grupales.`;
     }
   } else if (isHookOrDisplacement) {
     intensity = 4;
@@ -32563,6 +32633,111 @@ function mapShiftToCompositionValue3(totalShift, saturationThreshold = 42) {
   const shift = symmetricRound2(dampenedShift);
   return Math.max(0, Math.min(100, 50 + shift));
 }
+var COMP_WIN_CONDITION_LABELS_ES = {
+  FRONT_TO_BACK_TEAMFIGHT: "Pelea Agrupada Front-to-Back",
+  DIVE_ASSASSINATION: "Dive Coordinado a Retaguardia",
+  ANTI_DIVE_PEEL: "Anti-Dive y Pelado Defensivo",
+  WOMBO_COMBO: "Wombo Combo en \xC1rea",
+  POKE_SIEGE: "Poke y Asedio a Distancia",
+  SPLIT_PUSH_PRESSURE: "Presi\xF3n Lateral 1-3-1",
+  PICK_ISOLATION: "Aislamiento y Picks en Rotaci\xF3n",
+  CATCH_COLLAPSE: "Emboscada y Colapso Num\xE9rico",
+  PROTECT_THE_HYPERCARRY: "Protecci\xF3n de Hipercarry",
+  SCALING_INSURANCE: "Seguro de Escalado Tard\xEDo",
+  OBJECTIVE_CONTROL: "Control de Foso y Objetivos",
+  EARLY_TEMPO_SNOWBALL: "Tempo Temprano y Snowball",
+  DISENGAGE_COUNTER_ENGAGE: "Desenganche y Contra-Iniciaci\xF3n",
+  SIDE_LANE_PRESSURE: "Presi\xF3n Constante de Carriles Laterales"
+};
+function formatWinConditionEs(wc) {
+  return COMP_WIN_CONDITION_LABELS_ES[wc] || wc;
+}
+var STRATEGIC_TEXT_ES_MAP = [
+  [/Allied unstoppable initiation follow-up is reset by enemy displacement peel/i, "La continuidad de la iniciaci\xF3n imparable aliada puede ser reiniciada por desplazamientos defensivos rivales tras el impacto"],
+  [/Allied unstoppable initiation guarantees fight starts on enemy formations/i, "La iniciaci\xF3n imparable aliada garantiza inicios de pelea fiables sobre la formaci\xF3n rival"],
+  [/Allied forward dash initiation is directly cancelled by enemy anti-dash zones/i, "La iniciaci\xF3n con desplazamiento frontal aliada es cancelada directamente por zonas anti-dash rivales"],
+  [/Allied forward initiation is reliably reset by enemy displacement peel/i, "La iniciaci\xF3n frontal aliada puede ser reiniciada con facilidad por herramientas de desenganche rival"],
+  [/Allied forward initiation reliably dictates 5v5 fight starts against enemy formations/i, "La iniciaci\xF3n frontal aliada dicta el inicio de peleas 5v5 sobre la formaci\xF3n enemiga"],
+  [/Allied unstoppable charge follow-up is reset by enemy displacement peel/i, "La embestida imparable aliada pierde continuidad frente a desplazamientos de desenganche rival tras el choque"],
+  [/Allied linear charge guarantees heavy fight collapse onto enemy formations/i, "La carga lineal imparable garantiza colapsos directos sobre la formaci\xF3n enemiga"],
+  [/Allied linear charge initiation is halted by enemy anti-dash zones/i, "La carga lineal aliada queda detenida por zonas anti-dash rivales"],
+  [/Allied linear charge initiation is reliably reset by enemy displacement peel/i, "La carga lineal aliada es reiniciada por herramientas de desenganche rival"],
+  [/Allied linear charge commands decisive initiation onto enemy formations/i, "La carga lineal aliada impone iniciaci\xF3n directa sobre la formaci\xF3n rival"],
+  [/Allied instant blink initiation is immediately controlled by enemy point-and-click crowd control/i, "La iniciaci\xF3n por destello queda controlada de inmediato por control de masas directo rival"],
+  [/Allied blink engagement spacing is rapidly reset by enemy displacement peel/i, "La distancia tras la entrada con destello es reiniciada r\xE1pidamente por desplazamientos de pelado rival"],
+  [/Allied instant blink engage commands direct access onto enemy carries/i, "La iniciaci\xF3n instant\xE1nea por destello accede directamente a los carries rivales"],
+  [/Grab initiation risks pulling lethal enemy divers directly onto vulnerable allied carries/i, "Atraer con gancho a iniciadores rivales conlleva riesgo de acercarlos a una retaguardia sin pelado"],
+  [/Allied projectile pick tools are intercepted by enemy defensive walls/i, "Los proyectiles de captura aliados pueden ser interceptados por muros defensivos rivales"],
+  [/Allied grab pick is absorbed by targeted spell shield/i, "Las capturas con gancho aliadas pueden ser absorbidas por escudos antihechizos rivales"],
+  [/Allied grab skillshots are heavily screened by durable enemy frontline anchors/i, "Los ganchos aliados quedan bloqueados con facilidad por la primera l\xEDnea resistente rival"],
+  [/Allied projectile hooks command lethal pick threats into enemy river corridors/i, "Los ganchos aliados generan amenaza constante de captura sobre accesos de r\xEDo"],
+  [/Allied ranged pick initiates are intercepted by defensive projectile wall/i, "Los proyectiles de captura a distancia son interceptados por muros defensivos rivales"],
+  [/Allied ranged pick is absorbed cleanly by spell shield/i, "La herramienta de captura a distancia puede ser absorbida por escudos antihechizos rivales"],
+  [/Allied long-range crowd control generates decisive catch potential onto enemy carries/i, "El control a larga distancia genera potencial decisivo de captura sobre carries enemigos"],
+  [/Allied ranged area initiation is safely absorbed by target spell shield/i, "La iniciaci\xF3n a distancia en \xE1rea puede ser absorbida por escudos antihechizos clave"],
+  [/Allied ranged area control commands fight initiation without placing initiator into melee danger/i, "El control en \xE1rea a distancia permite iniciar peleas sin exponer al iniciador en cuerpo a cuerpo"],
+  [/Allied melee walking engage is easily repelled by enemy disengage tools/i, "La entrada cuerpo a cuerpo a pie queda f\xE1cilmente frenada por herramientas de desenganche rival"],
+  [/Allied melee area initiation collapses onto unpeeled enemy formation/i, "La iniciaci\xF3n cuerpo a cuerpo en \xE1rea colapsa con fuerza sobre una formaci\xF3n sin pelado suficiente"],
+  [/Allied dive entry breaks through enemy anti-dash denial via spell shield/i, "La entrada en dive atraviesa zonas anti-dash apoyada en escudo antihechizos"],
+  [/Allied dive entry is cancelled by enemy anti-dash denial/i, "La entrada en dive aliada es interrumpida por zonas anti-dash rivales"],
+  [/Allied dive angles are neutralized by enemy targeted point-and-click crowd control/i, "Los \xE1ngulos de dive aliados quedan neutralizados por control de masas directo rival"],
+  [/Allied lethal dive burst is negated by enemy ally rescue cooldowns/i, "La r\xE1faga de dive aliada puede ser mitigada por herramientas de rescate rival"],
+  [/Allied melee divers are kept outside lethal range by enemy displacement peel/i, "Los iniciadores de dive quedan fuera de rango letal gracias al desenganche rival"],
+  [/Allied dive burst is absorbed and intercepted by enemy defensive walls/i, "La r\xE1faga tras el dive es interceptada por muros defensivos enemigos"],
+  [/Allied dive is outplayed by target carry's built-in defensive tools/i, "El dive pierde eficacia frente a las herramientas defensivas propias del carry objetivo"],
+  [/Allied dive threats command high lethal reach onto poorly-protected enemy backline carries/i, "Los perfiles de dive aliados alcanzan con facilidad a una retaguardia rival desprotegida"],
+  [/Allied durable frontline establishes front-to-back superiority against enemy team lacking tank-shred/i, "La primera l\xEDnea resistente impone peleas front-to-back frente a un rival con poco da\xF1o sostenido anti-tanques"],
+  [/Allied long-range formation is vulnerable to rapid enemy gap-close and flanking initiates/i, "La formaci\xF3n de largo alcance queda expuesta a cierres de brecha r\xE1pidos e iniciaciones por flanco"],
+  [/Allied poke attrition is absorbed by enemy defensive projectile wall/i, "El desgaste de proyectiles a distancia es absorbido por muros defensivos rivales"],
+  [/Allied poke attrition is mitigated by sustained enemy healing layers/i, "El desgaste de poke pierde efecto frente a las capas de curaci\xF3n sostenida del rival"],
+  [/Superior combat range and poke controls river entrances without taking return damage/i, "La ventaja de alcance y poke controla accesos de r\xEDo sin conceder intercambios de vuelta"],
+  [/Enemy composition completely lacks ranged backline carry DPS, allowing allied formation to control river tether and kite out forward advances/i, "El rival carece de da\xF1o sostenido a distancia en retaguardia, facilitando el control de espacio y kiting aliado"],
+  [/Allied area denial controls neutral objective entrances and forces enemy choke pathing/i, "El control de zona en \xE1rea domina accesos de objetivos neutrales y condiciona el paso rival"],
+  [/Allied defensive boundaries punish aggressive enemy dash pathing/i, "Las barreras defensivas aliadas castigan las trayectorias de desplazamiento agresivas rivales"],
+  [/Allied battlemage provides sustained combat presence and attrition superiority in tight objective fights/i, "La presencia sostenida de corto-medio alcance aporta superioridad en peleas prolongadas de objetivos"],
+  [/Allied 1v1 split push is contested and neutralized by enemy matched duelist in the sidelane/i, "El empuje dividido 1v1 aliado encuentra respuesta directa en un duelista rival en banda lateral"],
+  [/Allied split push is punished by decisive 5v4 enemy teamfight collapse onto vulnerable 4-man core/i, "El empuje lateral puede ser castigado por un colapso 5v4 del rival sobre el n\xFAcleo central"],
+  [/Allied composition exerts decisive uncontested side-lane pressure while 4-man core safely holds mid lane/i, "La composici\xF3n ejerce presi\xF3n lateral sin respuesta clara mientras el n\xFAcleo de 4 sostiene la calle central"],
+  [/Allied AoE wombo combo execution is disrupted by enemy disengage tools/i, "La ejecuci\xF3n de combos en \xE1rea aliados puede ser cortada por herramientas de desenganche rival"],
+  [/Allied wombo initiation entry is grounded by enemy anti-dash zone/i, "La entrada del combo en \xE1rea aliado queda frenada por zonas anti-dash rivales"],
+  [/Devastating AoE knockup chains into synchronized burst follow-up in 5v5 teamfights/i, "Las cadenas de derribo a\xE9reo en \xE1rea habilitan seguimiento explosivo sincronizado en 5v5"],
+  [/Allied protect-the-carry system is vulnerable to unpeelable enemy suppression and isolation/i, "El sistema de protecci\xF3n al carry es vulnerable a supresi\xF3n o aislamiento directo enemigo"],
+  [/Allied hypercarry is preserved by dedicated protective layers to output decisive sustained damage/i, "Las capas defensivas dedicadas protegen al carry principal para sostener su da\xF1o en pelea grupal"],
+  [/Allied enchanter-carry pairing scales reliably in prolonged teamfights/i, "La dupla de encantador y tirador escala con solidez en combates grupales prolongados"]
+];
+function localizeStrategicConsequenceEs(text) {
+  if (!text) return text;
+  for (const [pattern, esText] of STRATEGIC_TEXT_ES_MAP) {
+    if (pattern.test(text)) return esText;
+  }
+  const multiWombo = text.match(/^Multiple layered AoE setups overwhelm single-target disengage and still connect onto (.+)$/i);
+  if (multiWombo) {
+    return `M\xFAltiples iniciaciones en \xE1rea superan el desenganche puntual rival para conectar sobre ${multiWombo[1]}`;
+  }
+  const mixedDmg = text.match(/^Allied combined physical\/magic damage distribution \(([^)]+)\) prevents enemy frontliners from optimizing against a single resistance type$/i);
+  if (mixedDmg) {
+    const cleanPair = mixedDmg[1].replace(/\bphysical\b/gi, "f\xEDsico").replace(/\bmagic\b/gi, "m\xE1gico");
+    return `La combinaci\xF3n de da\xF1o f\xEDsico y m\xE1gico (${cleanPair}) impide que el rival optimice una sola resistencia defensiva`;
+  }
+  if (/^Allied\b|^Enemy\b/i.test(text)) {
+    return text.replace(/\bAllied\b/gi, "La alineaci\xF3n aliada").replace(/\bEnemy\b/gi, "El equipo rival").replace(/\bteam\b/gi, "equipo").replace(/\bformation\b/gi, "formaci\xF3n");
+  }
+  return text;
+}
+function isMajorTrueDamageThreat(cap2) {
+  if (!cap2.offensive.hasTrueDamage) return false;
+  if (cap2.damageProfile.primaryStyle === "TRUE" || cap2.damageProfile.primaryStyle === "MIXED") return true;
+  if (cap2.offensive.hasDelayedExecute) return true;
+  if (cap2.utility.inflatedResistancesTank) {
+    return Boolean(
+      cap2.damageProfile.sources.true.includes("R") || cap2.offensive.hasPercentMaxHp && cap2.damageProfile.primaryStyle === "PHYSICAL"
+    );
+  }
+  if (!cap2.isMelee && !cap2.offensive.isAutoAttackReliant && cap2.damageProfile.primaryStyle === "MAGIC") {
+    return Boolean(cap2.offensive.hasPercentMaxHp);
+  }
+  return true;
+}
 var hardCcUltCache2 = /* @__PURE__ */ new Map();
 function hasHardCcUlt2(id) {
   const k = id.toLowerCase();
@@ -33134,8 +33309,8 @@ function evaluateCompositionValue2(input) {
       rejectionReason: e.rejectionReason
     }))
   ];
-  const advantages = ledgerAB.getAdvantages();
-  const disadvantages = ledgerAB.getDisadvantages();
+  const advantages = ledgerAB.getAdvantages().map(localizeStrategicConsequenceEs);
+  const disadvantages = ledgerAB.getDisadvantages().map(localizeStrategicConsequenceEs);
   const holisticSelf = buildHolisticProfile(allySquad, enemySquad);
   const { counts, dimensions } = holisticSelf;
   const frontlinersCount = counts.tanks + counts.bruisers;
@@ -33204,13 +33379,13 @@ function evaluateCompositionValue2(input) {
     const names = [...new Set(enemyAntiDashOrGrounding.map((b) => b.championId))].join(", ");
     confirmedAspects.push(`Amenaza rival confirmada: ${names} cuenta(n) con herramientas activas de anclaje o interrupci\xF3n de desplazamientos (anti-dash/grounding).`);
   }
-  const maxHpEnemies = [...new Set(enemySquad.filter((b) => b.cap.offensive.hasPercentMaxHp && !b.cap.offensive.hasTrueDamage).map((b) => b.championId))];
+  const maxHpEnemies = [...new Set(enemySquad.filter((b) => b.cap.offensive.hasPercentMaxHp && !isMajorTrueDamageThreat(b.cap)).map((b) => b.championId))];
   if (maxHpEnemies.length > 0) {
     conditionalRisks.push(`El da\xF1o porcentual de vida m\xE1xima de ${maxHpEnemies.join(", ")} representa una amenaza al aguante frontal si el combate se prolonga.`);
   }
-  const trueDmgEnemies = [...new Set(enemySquad.filter((b) => b.cap.offensive.hasTrueDamage).map((b) => b.championId))];
+  const trueDmgEnemies = [...new Set(enemySquad.filter((b) => isMajorTrueDamageThreat(b.cap)).map((b) => b.championId))];
   if (trueDmgEnemies.length > 0) {
-    conditionalRisks.push(`El da\xF1o verdadero de ${trueDmgEnemies.join(", ")} elude la mitigaci\xF3n defensiva directa.`);
+    conditionalRisks.push(`El da\xF1o verdadero sostenido o de ejecuci\xF3n de ${trueDmgEnemies.join(", ")} elude la mitigaci\xF3n defensiva directa.`);
   }
   if (enemySquad.length < 5) {
     if (maxHpEnemies.length === 0 && trueDmgEnemies.length === 0) {
@@ -33220,8 +33395,11 @@ function evaluateCompositionValue2(input) {
       conditionalRisks.push("Un rival que incorpore herramientas activas de anclaje o interrupci\xF3n de desplazamientos (anti-dash/grounding) en selecciones futuras podr\xEDa reducir la fluidez de las iniciaciones frontales.");
     }
   }
+  const isAllyComplete = unknownSlots === 0;
   let winConditionState = "UNRESOLVED";
   if (isDraftComplete) {
+    winConditionState = realizableWinConditions.length > 0 ? "CLEAR_WIN_CONDITION" : "WEAK_WIN_CONDITION";
+  } else if (isAllyComplete) {
     winConditionState = realizableWinConditions.length > 0 ? "CLEAR_WIN_CONDITION" : "WEAK_WIN_CONDITION";
   } else {
     winConditionState = allySquad.length >= 4 && realizableWinConditions.length > 0 ? "CLEAR_WIN_CONDITION" : "UNRESOLVED";
@@ -33229,26 +33407,35 @@ function evaluateCompositionValue2(input) {
   const executionConstraints = [];
   const adcOrMidOpen = allyOpenRoles.includes("ADC") || allyOpenRoles.includes("MID");
   if (!hasRangedCarry) {
-    if (isDraftComplete || !adcOrMidOpen) {
+    if (isAllyComplete || !adcOrMidOpen) {
       executionConstraints.push("Composici\xF3n enteramente dependiente de combate cuerpo a cuerpo sin da\xF1o sostenido a distancia; alta vulnerabilidad a kiting y asedio pasivo rival si falla la iniciaci\xF3n.");
     } else {
       executionConstraints.push("Aspecto pendiente de resoluci\xF3n: Los picks restantes deber\xEDan aportar suficiente da\xF1o sostenido a distancia o herramientas de acceso para evitar una composici\xF3n vulnerable al kite.");
     }
   }
-  if (roleEconomy.coherenceVerdict === "STRUCTURALLY_COSTLY" && isDraftComplete) {
+  if (roleEconomy.coherenceVerdict === "STRUCTURALLY_COSTLY" && isAllyComplete) {
     executionConstraints.push(`Costos estructurales por posiciones no convencionales (${roleEconomy.unconventionalAssignments.map((u) => `${u.championId} ${u.role}`).join(", ")}): la composici\xF3n carece de ${roleEconomy.missingCoreFunctions.join(" y ")}, forzando una ejecuci\xF3n de margen estrecho.`);
   }
+  const realizableWinConLabels = realizableWinConditions.map(formatWinConditionEs);
   if (isDraftComplete) {
     if (realizableWinConditions.length === 1) {
-      executionConstraints.push(`Condici\xF3n de victoria univectorial (${realizableWinConditions[0]}): el equipo depende exclusivamente de forzar este plan sin alternativas viables si el rival lo neutraliza.`);
+      executionConstraints.push(`Condici\xF3n de victoria univectorial (${realizableWinConLabels[0]}): el equipo depende exclusivamente de forzar este plan sin alternativas viables si el rival lo neutraliza.`);
     } else if (realizableWinConditions.length === 0) {
       executionConstraints.push("Sin condici\xF3n de victoria n\xEDtidamente realizable: el draft carece de los prerrequisitos fundamentales para imponer un plan de mapa coherente.");
     }
+  } else if (isAllyComplete) {
+    if (realizableWinConditions.length === 1) {
+      executionConstraints.push(`Condici\xF3n de victoria aliada univectorial (${realizableWinConLabels[0]}): los 5 aliados ya est\xE1n fijados y dependen de ejecutar este plan frente a lo que cierre el rival.`);
+    } else if (realizableWinConditions.length > 1) {
+      executionConstraints.push(`Plan principal aliado definido (${realizableWinConLabels.slice(0, 3).join(", ")}): los 5 picks aliados est\xE1n completos; la prioridad de ejecuci\xF3n depende de los \xFAltimos ajustes rivales.`);
+    } else {
+      executionConstraints.push("Sin condici\xF3n de victoria n\xEDtidamente realizable en los 5 picks aliados confirmados.");
+    }
   } else {
     if (realizableWinConditions.length > 0) {
-      executionConstraints.push(`Condici\xF3n de victoria incipiente (${realizableWinConditions.join(", ")}): el equipo ya cuenta con bases para este vector, sujeto a completarse en los picks restantes.`);
+      executionConstraints.push(`Condici\xF3n de victoria incipiente (${realizableWinConLabels.join(", ")}): el equipo ya cuenta con bases para este vector, sujeto a completarse en los picks restantes.`);
     } else {
-      executionConstraints.push("Condici\xF3n de victoria en definici\xF3n (UNRESOLVED): Con draft parcial, el plan de partida definitivo depende de complementar las funciones restantes en las siguientes fases.");
+      executionConstraints.push("Condici\xF3n de victoria en definici\xF3n: Con draft parcial, el plan de partida definitivo depende de complementar las funciones restantes en las siguientes fases.");
     }
   }
   if (primaryWinCondition === "WOMBO_COMBO") {
@@ -34158,7 +34345,7 @@ function getRevealedPicksForSide(slots, side, currentTurnIndex, isDraftComplete)
   const allowedSlots = [...preRevealed, ...nonPreRevealed.slice(0, remainingAllowance)];
   return allowedSlots.map(mapSlot);
 }
-function calculateDeterministicBlindPickLaneValue(championId, role, caps) {
+function calculateDeterministicBlindPickLaneValue(championId, role, caps, options) {
   const laneProfile = getChampionLaneProfile(championId);
   const roleProfile = getChampionRoleProfile(championId);
   const viability = getRoleViabilityAssessment(championId, role);
@@ -34232,7 +34419,8 @@ function calculateDeterministicBlindPickLaneValue(championId, role, caps) {
     "Establecer control de visi\xF3n en accesos de r\xEDo para prevenir intervenciones tempranas",
     "Administrar oleadas cerca del sector seguro propio antes de comprometer recursos"
   ];
-  const matchupExplanation = `Selecci\xF3n a ciegas (blind pick) para ${championId} en ${role} (${viability.label}). Seguridad individual: ${individualSafety}/100; encaje posicional: ${viability.flexScore}/100; valor resultante de l\xEDnea: ${score}/100.`;
+  const unconfirmedCandidates = options?.unconfirmedCandidatesInRole || [];
+  const matchupExplanation = unconfirmedCandidates.length > 0 ? `Emparejamiento en ${role} pendiente de confirmaci\xF3n rival (posibles flex ya visibles: ${unconfirmedCandidates.join(", ")}) (${viability.label}). Seguridad individual: ${individualSafety}/100; encaje posicional: ${viability.flexScore}/100; valor provisional de l\xEDnea: ${score}/100.` : `Selecci\xF3n a ciegas (blind pick) para ${championId} en ${role} (${viability.label}). Seguridad individual: ${individualSafety}/100; encaje posicional: ${viability.flexScore}/100; valor resultante de l\xEDnea: ${score}/100.`;
   return {
     score,
     verdict,
@@ -34409,7 +34597,10 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
       };
     }
   } else {
-    const blindPick = calculateDeterministicBlindPickLaneValue(selectedChamp, role, selectedCaps);
+    const unconfirmedEnemyCandidatesForRole2 = enemyRevealed.filter((p) => p.isRoleConfirmed === false || p.role === null).filter((p) => getRoleViabilityAssessment(p.championId, role).tier !== "NON_VIABLE").map((p) => p.championId);
+    const blindPick = calculateDeterministicBlindPickLaneValue(selectedChamp, role, selectedCaps, {
+      unconfirmedCandidatesInRole: unconfirmedEnemyCandidatesForRole2
+    });
     laneEvidence = {
       isOpponentRevealed: false,
       directOpponent: null,
@@ -34578,19 +34769,25 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
   const engineCompositionValue = compositionEvidence.score;
   const calculatedOverallValue = computeOverallValue(engineLaneValue, engineCompositionValue);
   const hasUnconfirmedEnemyRoles = enemyRevealed.some((p) => p.isRoleConfirmed === false || p.role === null);
+  const unconfirmedEnemyCandidatesForRole = !directOpponent ? enemyRevealed.filter((p) => p.isRoleConfirmed === false || p.role === null).filter((p) => getRoleViabilityAssessment(p.championId, role).tier !== "NON_VIABLE").map((p) => p.championId) : [];
   const confFactors = [];
   const confCaveats = [];
   let confScore = 30 + Math.min(28, alliedRevealed.length * 6) + Math.min(28, enemyRevealed.length * 6);
   if (directOpponent) {
     confScore += 12;
     confFactors.push(`Matchup directo confirmado contra ${directOpponent} en ${role}.`);
+  } else if (unconfirmedEnemyCandidatesForRole.length > 0) {
+    confScore -= 6;
+    confCaveats.push(`Asignaci\xF3n rival en ${role} pendiente de confirmaci\xF3n (entre picks visibles sin fijar: ${unconfirmedEnemyCandidatesForRole.join(", ")} o cierre rival); el valor de l\xEDnea refleja estabilidad provisional.`);
   } else {
     confScore -= 6;
     confCaveats.push(`Oponente directo de ${role} a\xFAn no revelado; el valor de l\xEDnea refleja estabilidad a ciegas.`);
   }
   if (hasUnconfirmedEnemyRoles) {
     confScore -= 12;
-    confCaveats.push("Algunas asignaciones de carril rivales permanecen ocultas; interacciones directas sujetas a la rotaci\xF3n real.");
+    if (unconfirmedEnemyCandidatesForRole.length === 0) {
+      confCaveats.push("Algunas asignaciones de carril rivales permanecen ocultas; interacciones directas sujetas a la rotaci\xF3n real.");
+    }
   }
   if ((role === "ADC" || role === "SUPPORT") && !alliedPartner) {
     confScore -= 8;
@@ -34652,7 +34849,7 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
     else if (knownAd.length > 0) compDistType = "ALL_PHYSICAL";
     else if (knownAp.length > 0) compDistType = "ALL_MAGIC";
   }
-  const compSummary = compDistType === "DUAL_PHYSICAL_MAGIC" ? `La composici\xF3n actual combina fuentes de da\xF1o f\xEDsico (${knownAd.join(", ")}) y da\xF1o m\xE1gico (${knownAp.join(", ")}), diversificando el perfil colectivo y dificultando que el rival optimice una \xFAnica resistencia defensiva, sin que cada campe\xF3n individual sea h\xEDbrido.` : compDistType === "ALL_PHYSICAL" ? `La composici\xF3n conocida depende predominantemente de da\xF1o f\xEDsico (${knownAd.join(", ")}), permitiendo al rival optimizar armadura si no se incorpora da\xF1o m\xE1gico en picks restantes.` : compDistType === "ALL_MAGIC" ? `La composici\xF3n conocida depende predominantemente de da\xF1o m\xE1gico (${knownAp.join(", ")}), susceptible a acumulaci\xF3n de resistencia m\xE1gica si no se incorpora da\xF1o f\xEDsico en picks restantes.` : `Distribuci\xF3n de da\xF1o de la composici\xF3n en definici\xF3n sujeta a las selecciones pendientes.`;
+  const compSummary = compDistType === "DUAL_PHYSICAL_MAGIC" ? `La composici\xF3n actual combina fuentes de da\xF1o f\xEDsico (${knownAd.join(", ")}) y da\xF1o m\xE1gico (${knownAp.join(", ")}), diversificando el perfil colectivo y dificultando que el rival optimice una \xFAnica resistencia defensiva.` : compDistType === "ALL_PHYSICAL" ? `La composici\xF3n conocida depende predominantemente de da\xF1o f\xEDsico (${knownAd.join(", ")}), permitiendo al rival optimizar armadura si no se incorpora da\xF1o m\xE1gico en picks restantes.` : compDistType === "ALL_MAGIC" ? `La composici\xF3n conocida depende predominantemente de da\xF1o m\xE1gico (${knownAp.join(", ")}), susceptible a acumulaci\xF3n de resistencia m\xE1gica si no se incorpora da\xF1o f\xEDsico en picks restantes.` : `Distribuci\xF3n de da\xF1o de la composici\xF3n en definici\xF3n sujeta a las selecciones pendientes.`;
   const damageContribution = {
     championContribution: {
       championId: selectedChamp,
@@ -34690,21 +34887,28 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
   const needsFrontlineInComp = alliedOtherThanCurrent.length >= 2 && !alliedOtherThanCurrent.some((p) => getChampionCapabilities(p.championId)?.utility?.inflatedResistancesTank);
   const availablePool = OFFICIAL_173_CHAMPIONS.filter((c) => !takenNames.has(c.id.toLowerCase()));
   const openRolesForFlex = ALL_ROLES.filter((r) => !alliedRevealed.some((p) => p.role === r && p.role !== role));
-  const preScreenedPool = availablePool.map((cand) => {
+  const preScreenedRaw = availablePool.map((cand) => {
     const prof = getChampionRoleProfile(cand.id, cand.tags);
     const caps = getChampionCapabilities(cand.id);
     const laneProf = getChampionLaneProfile(cand.id);
     const viability = getRoleViabilityAssessment(cand.id, role, cand.tags);
+    const ladTier = ladderRoleTier(cand.id, role);
+    const ladShare = ladderRoleShare(cand.id, role);
     const flexEval = evaluateFlexAmbiguityValue(cand.id, role, {
       openAllyRoles: openRolesForFlex,
       knownEnemyPicksCount: enemyRevealed.length
     });
+    const isPrimaryOrHighShareRole = prof.primaryRole === role || viability.label === "Posici\xF3n est\xE1ndar focalizada" || ladShare !== null && ladShare.share >= 0.35;
     let fitness = 0;
-    if (viability.tier === "VIABLE_FLEX") fitness += 36;
-    else if (viability.tier === "SITUATIONAL_FLEX") fitness += 26;
-    else if (viability.tier === "OFF_META_PLAYABLE") fitness += 14;
-    else if (viability.tier === "STRUCTURALLY_COSTLY") fitness += 2;
+    if (isPrimaryOrHighShareRole) fitness += 38;
+    else if (viability.tier === "VIABLE_FLEX") fitness += ladShare !== null && ladShare.share < 0.2 ? 20 : 32;
+    else if (viability.tier === "SITUATIONAL_FLEX") fitness += ladShare !== null && ladShare.share < 0.08 ? 10 : 18;
+    else if (viability.tier === "OFF_META_PLAYABLE") fitness += ladTier === "RARE" ? -15 : 4;
+    else if (viability.tier === "STRUCTURALLY_COSTLY") fitness += -10;
     else fitness -= 45;
+    if (ladTier === "RARE" && viability.empiricalSample >= 100 && (viability.empiricalShare ?? 0) < 0.01) {
+      fitness -= 18;
+    }
     if (requiresFlexibility) {
       fitness += flexEval.preservesAmbiguity ? 45 : prof.isFlex ? 25 : -10;
     }
@@ -34745,8 +34949,13 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
         if (oppCap?.mobility?.hasDashes && (caps?.crowdControl?.createsAntiDashZone || caps?.crowdControl?.hasGrounding)) fitness += 12;
       }
     }
-    return { cand, prof, caps, laneProf, viability, flexEval, fitness };
+    const isLowShareOffMeta = (viability.tier === "OFF_META_PLAYABLE" || viability.tier === "STRUCTURALLY_COSTLY") && ladderAvailable() && (ladTier === "RARE" || ladShare !== null && ladShare.total >= 100 && ladShare.share < 0.015);
+    return { cand, prof, caps, laneProf, viability, flexEval, fitness, isPrimaryOrHighShareRole, isLowShareOffMeta };
   }).filter((item) => item.viability.tier !== "NON_VIABLE");
+  const establishedRolePool = preScreenedRaw.filter(
+    (item) => !item.isLowShareOffMeta && item.viability.tier !== "STRUCTURALLY_COSTLY" && (!requiresFlexibility || item.viability.tier !== "OFF_META_PLAYABLE")
+  );
+  const preScreenedPool = establishedRolePool.length >= 6 ? establishedRolePool : preScreenedRaw;
   preScreenedPool.sort((a, b) => b.fitness - a.fitness);
   const poolToEvaluate = preScreenedPool.slice(0, 28);
   const evaluatedCandidates = [];
@@ -34832,21 +35041,36 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
     if (mechAdvantageCount > 0) {
       supportingEvidence.push(`${mechAdvantageCount} interacci\xF3n(es) mec\xE1nica(s) favorable(s) verificada(s) contra picks rivales revelados.`);
     }
-    if (viability.costSummary) {
+    const candWinConEs = WIN_CONDITION_LABELS_ES[candComp.primaryWinCondition] || candComp.primaryWinCondition;
+    if (viability.costSummary && viability.tier !== "SITUATIONAL_FLEX") {
       sacrifices.push(viability.costSummary);
     }
     if (sacrifices.length === 0) {
-      sacrifices.push(`Ajusta prioridades hacia ${candComp.primaryWinCondition} en lugar del perfil de ${selectedChamp}.`);
+      sacrifices.push(`Ajusta prioridades hacia ${candWinConEs} en lugar del perfil de ${selectedChamp}.`);
     }
     if (improves.length === 0) {
-      improves.push(`Alternativa coherente en ${role} con diferente ventana de escalado.`);
+      if (candCaps?.utility?.hasEnchanterSteroid || candCaps?.defensive?.hasAllyRescue) {
+        improves.push("Aporta protecci\xF3n directa, escudos o rescate para sostener a los carries aliados.");
+      } else if (candCaps?.crowdControl?.hasDisengagePeel || candCaps?.crowdControl?.createsAntiDashZone) {
+        improves.push("Suma herramientas reactivas de desenganche y control contra entradas rivales.");
+      } else if (candCaps?.offensive?.hasAOEInitiation || candCaps?.crowdControl?.hasHook) {
+        improves.push("Ofrece mayor presi\xF3n de captura o iniciaci\xF3n coordinada para abrir peleas.");
+      } else if (candCaps?.damageProfile?.primaryStyle && candCaps.damageProfile.primaryStyle !== selDamageStyle) {
+        const altDmgLabel = candCaps.damageProfile.primaryStyle === "MAGIC" ? "m\xE1gico" : candCaps.damageProfile.primaryStyle === "PHYSICAL" ? "f\xEDsico" : "mixto";
+        improves.push(`Var\xEDa el perfil de da\xF1o hacia aporte ${altDmgLabel} dentro de ${role}.`);
+      } else if (candLaneProf?.latePower === "VERY_HIGH" || candLaneProf?.latePower === "HIGH") {
+        improves.push(`Refuerza el escalado hacia minuto avanzado manteniendo encaje en ${candWinConEs}.`);
+      } else {
+        improves.push(`Aporta herramientas orientadas a ${candWinConEs} en ${role}.`);
+      }
     }
-    const bestContext = directOpponent ? `Preferible si busc\xE1s responder directamente a ${directOpponent} en ${role} priorizando ${candComp.primaryWinCondition}.` : requiresFlexibility ? `Preferible cuando el equipo quiere mantener opciones abiertas en ${candProf.plausibleRoles.join("/")} sin exponer el matchup de ${role}.` : `Preferible cuando el equipo necesita consolidar ${candComp.primaryWinCondition} con bajo riesgo estructural.`;
+    const bestContext = directOpponent ? `Preferible si busc\xE1s responder directamente a ${directOpponent} en ${role} priorizando ${candWinConEs}.` : requiresFlexibility ? `Preferible cuando el equipo quiere mantener opciones abiertas en ${candProf.plausibleRoles.join("/")} sin exponer el matchup de ${role}.` : `Preferible cuando el equipo necesita consolidar ${candWinConEs} con bajo riesgo estructural.`;
     const diffs = [...improves, ...sacrifices.slice(0, 1)];
     if (supportingEvidence.length === 0) {
       supportingEvidence.push(`Tier posicional en ${role}: ${viability.label}.`);
     }
-    const rankingScore = candOverall + entry.fitness * 0.28 + mechAdvantageCount * 3 + laneCounterAdvantages * 1.5;
+    const roleConsistencyAdj = entry.isPrimaryOrHighShareRole ? 4 : viability.tier === "VIABLE_FLEX" ? 2 : viability.tier === "SITUATIONAL_FLEX" ? 0 : -6;
+    const rankingScore = candOverall + roleConsistencyAdj + Math.min(5, entry.fitness * 0.05) + Math.min(4, mechAdvantageCount * 1.5) + Math.min(3, laneCounterAdvantages * 1);
     evaluatedCandidates.push({
       champ: cand,
       laneScore: candLaneScore,
@@ -35564,6 +35788,8 @@ function evaluateContextualBan(params) {
 var BUNDLED_PATCH_VERSION = "16.23.1";
 
 // src/engines/strategicReasoningEngine.ts
+var winConEs = (wc) => wc && WIN_CONDITION_LABELS_ES[wc] || wc || "plan de composici\xF3n";
+var winConStateEs = (state) => state === "CLEAR_WIN_CONDITION" ? "consolidada" : state === "WEAK_WIN_CONDITION" ? "fr\xE1gil" : "en definici\xF3n";
 function buildStrategicReasoning(ev, goal) {
   const champName = ev.selectedChampion.championName;
   const role = ev.selectedChampion.role;
@@ -35613,7 +35839,7 @@ function buildStrategicReasoning(ev, goal) {
         ...comp.unresolvedAspects?.slice(0, 2) || ["Consolidar la condici\xF3n de victoria en las rotaciones restantes."]
       );
     } else {
-      teamNeeds.push(`Ejecuci\xF3n coherente alrededor de ${strategicState?.identity.primaryIdentity || comp.primaryWinCondition}.`);
+      teamNeeds.push(`Ejecuci\xF3n coherente alrededor de ${winConEs(strategicState?.identity.primaryIdentity || comp.primaryWinCondition)}.`);
     }
   }
   let problemSolved = "";
@@ -35621,7 +35847,7 @@ function buildStrategicReasoning(ev, goal) {
     if (lane.score >= 56) {
       problemSolved = `Resuelve el emparejamiento directo en ${role} frente a ${lane.directOpponent} (${lane.score}/100): ${lane.advantages[0] || lane.keyFactors[0] || "control s\xF3lido de l\xEDnea"}.`;
     } else if (comp.score >= 58) {
-      problemSolved = `Prioriza el encaje colectivo 5v5 (${comp.score}/100) aportando a ${comp.primaryWinCondition} pese a ceder iniciativa directa frente a ${lane.directOpponent}.`;
+      problemSolved = `Prioriza el encaje colectivo 5v5 (${comp.score}/100) aportando a ${winConEs(comp.primaryWinCondition)} pese a ceder iniciativa directa frente a ${lane.directOpponent}.`;
     } else {
       problemSolved = `Cubre la asignaci\xF3n de ${role} contra ${lane.directOpponent} aportando ${ev.selectedChampion.capabilitiesSummary.damageStyle} al tablero actual.`;
     }
@@ -35630,7 +35856,7 @@ function buildStrategicReasoning(ev, goal) {
   } else if (dmg?.compositionContribution.distributionType === "DUAL_PHYSICAL_MAGIC") {
     problemSolved = `Aporta balance f\xEDsico/m\xE1gico al equipo actual mediante perfil ${dmg.championContribution.primaryStyle} individual sin comprometer la optimizaci\xF3n de da\xF1o.`;
   } else {
-    problemSolved = `Asegura estabilidad operativa en ${role} (${lane.score}/100) dentro del plan ${comp.primaryWinCondition}.`;
+    problemSolved = `Asegura estabilidad operativa en ${role} (${lane.score}/100) dentro del plan ${winConEs(comp.primaryWinCondition)}.`;
   }
   if (goal && /flex|ambig/i.test(goal) && !ev.selectedChampion.isFlex) {
     problemSolved = `Fija la posici\xF3n de ${role} con perfil estable, aunque no conserva ambig\xFCedad multi-rol para el objetivo planteado.`;
@@ -35700,12 +35926,12 @@ function buildStrategicReasoning(ev, goal) {
       nextPickPriorities.push("Incorporar ancla frontal o iniciaci\xF3n fiable para absorber la primera l\xEDnea rival.");
     }
     if (nextPickPriorities.length === 0) {
-      nextPickPriorities.push(`Completar los ${remainingAllies} slot(s) aliados restantes reforzando ${comp.primaryWinCondition} sin duplicar debilidades.`);
+      nextPickPriorities.push(`Completar los ${remainingAllies} slot(s) aliados restantes reforzando ${winConEs(comp.primaryWinCondition)} sin duplicar debilidades.`);
     }
   } else {
     nextPickPriorities.push("Draft aliado completo: enfocar ejecuci\xF3n en control de visi\xF3n y preparaci\xF3n de objetivos.");
   }
-  const tradeOffSummary = pickDelta ? `${pickDelta.whatChanged} ${pickDelta.opportunityClosed}` : `Gana ${lane.score >= 58 ? `solidez en ${role} (${lane.score}/100)` : `aporte hacia ${comp.primaryWinCondition}`}, a cambio de: ${problemCreated}`;
+  const tradeOffSummary = pickDelta ? `${pickDelta.whatChanged} ${pickDelta.opportunityClosed}` : `Gana ${lane.score >= 58 ? `solidez en ${role} (${lane.score}/100)` : `aporte hacia ${winConEs(comp.primaryWinCondition)}`}, a cambio de: ${problemCreated}`;
   return {
     teamNeeds,
     problemSolved,
@@ -35770,10 +35996,14 @@ function buildDecisionTraceability(ev) {
     satisfiedConditions.push(a);
   }
   const hiddenOrUnknownInfo = [];
-  if (!ev.laneEvidence.isOpponentRevealed) {
-    hiddenOrUnknownInfo.push(`Oponente directo en ${role} no revelado al momento de la decisi\xF3n.`);
-  }
   const hiddenEnemySlots = ctx.enemyRevealedPicks.filter((p) => !p.isRoleConfirmed || !p.role);
+  if (!ev.laneEvidence.isOpponentRevealed) {
+    if (hiddenEnemySlots.length > 0) {
+      hiddenOrUnknownInfo.push(`Asignaci\xF3n directa en ${role} sin confirmar entre picks rivales visibles (${hiddenEnemySlots.map((p) => p.championId).join(", ")}) o pendiente de cierre.`);
+    } else {
+      hiddenOrUnknownInfo.push(`Oponente directo en ${role} a\xFAn no revelado al momento de la decisi\xF3n.`);
+    }
+  }
   if (hiddenEnemySlots.length > 0) {
     hiddenOrUnknownInfo.push(`Roles rivales ocultos/flex sin asignar: ${hiddenEnemySlots.map((p) => p.championId).join(", ")}.`);
   }
@@ -35785,7 +36015,8 @@ function buildDecisionTraceability(ev) {
     `UNKNOWN \u2260 ABSENT: los slots vac\xEDos no se penalizan como carencias permanentes ni asumen counters rivales inexistentes.`
   ];
   if (ev.laneEvidence.blindPickBreakdown) {
-    assumptions.push(`Evaluaci\xF3n en selecci\xF3n a ciegas ponderando seguridad individual (${ev.laneEvidence.blindPickBreakdown.individualSafety}) y viabilidad en ${role} (${ev.laneEvidence.blindPickBreakdown.roleViabilityScore}).`);
+    const modeLabel = hiddenEnemySlots.length > 0 ? "estabilidad provisional" : "selecci\xF3n a ciegas";
+    assumptions.push(`Evaluaci\xF3n por ${modeLabel} ponderando seguridad individual (${ev.laneEvidence.blindPickBreakdown.individualSafety}) y viabilidad en ${role} (${ev.laneEvidence.blindPickBreakdown.roleViabilityScore}).`);
   }
   const appliedRules = [
     `Autoridad Matem\xE1tica Central: round(${ev.scoreAuthority.engineLaneValue} \xD7 0.40 + ${ev.scoreAuthority.engineCompositionValue} \xD7 0.60) = ${ev.scoreAuthority.calculatedOverallValue}.`,
@@ -35807,7 +36038,7 @@ function buildDecisionTraceability(ev) {
     whatWouldChangeConclusion.push(`Si el rival asigna un counter directo de l\xEDnea a ${role}, el Lane Value (${ev.laneEvidence.score}) cambiar\xEDa seg\xFAn ese emparejamiento real.`);
   }
   if (ctx.remainingPicksCount.ally > 0) {
-    whatWouldChangeConclusion.push(`Si los ${ctx.remainingPicksCount.ally} picks aliados pendientes cubren las funciones faltantes, la condici\xF3n de victoria pasar\xEDa de ${comp.winConditionState || "UNRESOLVED"} a realizable.`);
+    whatWouldChangeConclusion.push(`Si los ${ctx.remainingPicksCount.ally} picks aliados pendientes cubren las funciones faltantes, la condici\xF3n de victoria pasar\xEDa de ${winConStateEs(comp.winConditionState)} a realizable.`);
   }
   if (ctx.remainingPicksCount.enemy > 0) {
     whatWouldChangeConclusion.push(`Si el rival incorpora da\xF1o verdadero/%HP o anclaje anti-dash en sus \xFAltimos ${ctx.remainingPicksCount.enemy} picks, aumentar\xEDan las restricciones de ejecuci\xF3n.`);
@@ -50616,6 +50847,48 @@ function findChamp(idOrName, roster) {
   const lower = idOrName.toLowerCase();
   return roster.find((c) => c.id.toLowerCase() === lower || c.name.toLowerCase() === lower) || OFFICIAL_173_CHAMPIONS.find((c) => c.id.toLowerCase() === lower || c.name.toLowerCase() === lower);
 }
+var COMP_VERDICT_LABELS_ES = {
+  EXTREMELY_DISADVANTAGED: "muy desfavorable",
+  DISADVANTAGED: "desfavorable",
+  SLIGHTLY_DISADVANTAGED: "levemente desfavorable",
+  NEUTRAL: "equilibrada",
+  SLIGHTLY_FAVORED: "levemente favorable",
+  FAVORED: "favorable",
+  EXTREMELY_FAVORED: "muy favorable"
+};
+var LANE_VERDICT_LABELS_ES = {
+  FAVORABLE: "favorable",
+  SLIGHTLY_FAVORABLE: "levemente favorable",
+  NEUTRAL: "neutra",
+  SLIGHTLY_UNFAVORABLE: "levemente desfavorable",
+  UNFAVORABLE: "desfavorable"
+};
+var WIN_STATE_LABELS_ES = {
+  UNRESOLVED: "en definici\xF3n",
+  NO_WAR_CONDITION_YET: "en definici\xF3n",
+  WEAK_WIN_CONDITION: "incipiente",
+  CLEAR_WIN_CONDITION: "consolidada"
+};
+var VIABILITY_TIER_LABELS_ES = {
+  PRIMARY_ROLE: "Rol principal",
+  SECONDARY_FLEX: "Flex secundario",
+  OFF_META_PLAYABLE: "Off-meta jugable",
+  STRUCTURALLY_COSTLY: "Estructuralmente costoso",
+  NON_VIABLE: "No viable"
+};
+function formatWinConEs(wc) {
+  if (!wc) return "plan por definir";
+  return WIN_CONDITION_LABELS_ES[wc] || wc;
+}
+function toClauseFragment(s, asInfinitive = false) {
+  const cleaned = (s || "").trim().replace(/\.+$/, "");
+  if (!cleaned) return "";
+  let lowered = /^[A-ZÁÉÍÓÚ]{2,}/.test(cleaned) ? cleaned : cleaned.charAt(0).toLowerCase() + cleaned.slice(1);
+  if (asInfinitive) {
+    lowered = lowered.replace(/^cede\b/, "ceder").replace(/^sacrifica\b/, "sacrificar").replace(/^pierde\b/, "perder").replace(/^expone\b/, "exponer").replace(/^reduce\b/, "reducir").replace(/^asume\b/, "asumir").replace(/^depende\b/, "depender").replace(/^cambia\b/, "cambiar");
+  }
+  return lowered;
+}
 function evaluateDraftDeterministic(state, selectedChamp, role, goal, allChampions, settings) {
   if (typeof goal === "string" && goal.length > 500) {
     return {
@@ -50658,14 +50931,22 @@ function evaluateDraftDeterministic(state, selectedChamp, role, goal, allChampio
     pkg.compositionEvidence.draftCompleteness && !pkg.compositionEvidence.draftCompleteness.isDraftComplete
   );
   const knownCount = pkg.compositionEvidence.draftCompleteness?.knownPicks ?? 1;
+  const hasUnconfirmedEnemies = pkg.draftContext.enemyRevealedPicks.some((p) => !p.isRoleConfirmed || !p.role);
+  const primaryWinConEs = formatWinConEs(pkg.compositionEvidence.primaryWinCondition);
+  const winConStateEs2 = WIN_STATE_LABELS_ES[pkg.compositionEvidence.winConditionState || "UNRESOLVED"] || "en definici\xF3n";
+  const compVerdictEs = COMP_VERDICT_LABELS_ES[pkg.compositionEvidence.verdict] || pkg.compositionEvidence.verdict;
+  const laneVerdictEs = LANE_VERDICT_LABELS_ES[pkg.laneEvidence.verdict] || pkg.laneEvidence.verdict;
   const laneAnalysis = sanitizeCompetitiveProse(pkg.laneEvidence.matchupExplanation, allowUnstoppable);
+  const compHeader = !isPartial ? "Composici\xF3n completa" : knownCount >= 5 ? "Composici\xF3n aliada completa (5/5, con selecciones rivales a\xFAn pendientes)" : `Draft parcial (${knownCount}/5 aliados)`;
   const compAnalysis = sanitizeCompetitiveProse(
-    isPartial ? `Draft parcial (${knownCount}/5 aliados): ${champContrib} ${compContrib} Estado de condici\xF3n de victoria (${pkg.compositionEvidence.winConditionState || "UNRESOLVED"}): ${pkg.compositionEvidence.primaryWinCondition}.` : `Composici\xF3n completa: ${champContrib} ${compContrib} Plan principal: ${pkg.compositionEvidence.primaryWinCondition} (${pkg.compositionEvidence.verdict}).`,
+    isPartial ? `${compHeader}: ${champContrib} ${compContrib} Condici\xF3n de victoria ${winConStateEs2}: ${primaryWinConEs}.` : `${compHeader}: ${champContrib} ${compContrib} Plan principal: ${primaryWinConEs} (${compVerdictEs}).`,
     allowUnstoppable
   );
-  const altCompare = bestAlt ? ` Alternativa comparativa: ${bestAlt.championName} (${bestAlt.overallScore}/100), que ${bestAlt.improves?.[0] || "ofrece otro perfil"} a costa de ${bestAlt.sacrifices?.[0] || "distinto enfoque"}.` : "";
+  const altCompare = bestAlt ? ` Alternativa comparativa: ${bestAlt.championName} (${bestAlt.overallScore}/100), que ${toClauseFragment(bestAlt.improves?.[0] || "ofrece otro perfil")} a costa de ${toClauseFragment(bestAlt.sacrifices?.[0] || "distinto enfoque", true)}.` : "";
   const confNote = pkg.confidence ? ` Confianza epist\xE9mica: ${pkg.confidence.level} (${pkg.confidence.score}%).` : "";
-  const blindPickNote = pkg.laneEvidence.blindPickBreakdown ? ` Desglose blind pick \u2014 Seguridad individual: ${pkg.laneEvidence.blindPickBreakdown.individualSafety}/100, Viabilidad en ${role}: ${pkg.laneEvidence.blindPickBreakdown.roleViabilityScore}/100 (${pkg.laneEvidence.blindPickBreakdown.viabilityTier}).` : "";
+  const blindPickLabel = hasUnconfirmedEnemies ? "Estabilidad provisional" : "Desglose blind pick";
+  const viabilityTierEs = pkg.laneEvidence.blindPickBreakdown ? VIABILITY_TIER_LABELS_ES[pkg.laneEvidence.blindPickBreakdown.viabilityTier] || pkg.laneEvidence.blindPickBreakdown.viabilityTier : "";
+  const blindPickNote = pkg.laneEvidence.blindPickBreakdown ? ` ${blindPickLabel} \u2014 Seguridad individual: ${pkg.laneEvidence.blindPickBreakdown.individualSafety}/100, Viabilidad en ${role}: ${pkg.laneEvidence.blindPickBreakdown.roleViabilityScore}/100 (${viabilityTierEs}).` : "";
   const pros = Array.from(
     new Set([
       ...pkg.compositionEvidence.strategicAdvantages.slice(0, 2),
@@ -50688,6 +50969,7 @@ function evaluateDraftDeterministic(state, selectedChamp, role, goal, allChampio
     ].filter(Boolean))
   ).slice(0, 3).map((s) => sanitizeCompetitiveProse(s, allowUnstoppable));
   const verdict = overall >= 85 ? "EXCELLENT" : overall >= 70 ? "SOLID" : overall >= 50 ? "RISKY" : "BLUNDER";
+  const structuralGap = pkg.laneEvidence.blindPickBreakdown?.viabilityTier === "STRUCTURALLY_COSTLY" || pkg.laneEvidence.blindPickBreakdown?.viabilityTier === "OFF_META_PLAYABLE" ? pkg.laneEvidence.blindPickBreakdown.structuralCost : void 0;
   return {
     score: overall,
     overallValue: overall,
@@ -50697,7 +50979,7 @@ function evaluateDraftDeterministic(state, selectedChamp, role, goal, allChampio
     laneAnalysis,
     compositionAnalysis: compAnalysis,
     overallAnalysis: sanitizeCompetitiveProse(
-      `${pkg.selectedChampion.championName} (${role}) obtiene ${lane}/100 en l\xEDnea (${pkg.laneEvidence.verdict}) y ${comp}/100 en composici\xF3n (${pkg.compositionEvidence.verdict}), con Valor Global ${overall}/100.${confNote}${blindPickNote}${altCompare}`,
+      `${pkg.selectedChampion.championName} (${role}) obtiene ${lane}/100 en l\xEDnea (${laneVerdictEs}) y ${comp}/100 en composici\xF3n (${compVerdictEs}), con Valor Global ${overall}/100.${confNote}${blindPickNote}${altCompare}`,
       allowUnstoppable
     ),
     explanation: sanitizeCompetitiveProse(
@@ -50719,7 +51001,7 @@ function evaluateDraftDeterministic(state, selectedChamp, role, goal, allChampio
         allowUnstoppable
       ),
       whatYouMissed: sanitizeCompetitiveProse(
-        pkg.compositionEvidence.conditionalRisks?.[0] || strategicReasoning.problemCreated || pkg.laneEvidence.disadvantages[0] || "Dependencia de las elecciones restantes para consolidar el 5v5.",
+        structuralGap || pkg.laneEvidence.disadvantages[0] || strategicReasoning.problemCreated || pkg.compositionEvidence.strategicDisadvantages[0] || pkg.compositionEvidence.conditionalRisks?.[0] || "Dependencia de las elecciones restantes para consolidar el 5v5.",
         allowUnstoppable
       ),
       betterAlternative: bestAlt ? {
@@ -51228,36 +51510,49 @@ function analyzeCompositionDeterministic(state, allChampions) {
       }
     }
   }
+  const blueWinConEs = formatWinConEs(blueEval.primaryWinCondition);
+  const redWinConEs = formatWinConEs(redEval.primaryWinCondition);
+  const blueVerdictEs = COMP_VERDICT_LABELS_ES[blueEval.verdict] || blueEval.verdict;
+  const redVerdictEs = COMP_VERDICT_LABELS_ES[redEval.verdict] || redEval.verdict;
   let winner;
   let winningReason;
   if (bluePicked.length === 5 && redPicked.length === 5) {
-    winner = blueEval.compositionValue >= redEval.compositionValue ? "BLUE" : "RED";
-    const fav = winner === "BLUE" ? blueEval : redEval;
-    const opp = winner === "BLUE" ? redEval : blueEval;
-    winningReason = sanitizeCompetitiveProse(
-      `Ventaja estructural para ${winner === "BLUE" ? "Lado Azul" : "Lado Rojo"} (${fav.compositionValue} vs ${opp.compositionValue}) basada en ${fav.primaryWinCondition}. El equipo opuesto puede disputar la partida ejecutando alrededor de ${opp.primaryWinCondition} y castigando ${fav.strategicDisadvantages[0] || "las ventanas de enfriamiento"}.`
-    );
+    if (blueEval.compositionValue === redEval.compositionValue) {
+      winner = void 0;
+      winningReason = sanitizeCompetitiveProse(
+        `Paridad estructural (${blueEval.compositionValue} vs ${redEval.compositionValue}): Azul depende de ejecutar ${blueWinConEs} mientras Rojo responde buscando ${redWinConEs}; la ventaja se define en la ejecuci\xF3n del mapa y los tiempos de pelea.`
+      );
+    } else {
+      winner = blueEval.compositionValue > redEval.compositionValue ? "BLUE" : "RED";
+      const fav = winner === "BLUE" ? blueEval : redEval;
+      const opp = winner === "BLUE" ? redEval : blueEval;
+      const favWinConEs = formatWinConEs(fav.primaryWinCondition);
+      const oppWinConEs = formatWinConEs(opp.primaryWinCondition);
+      winningReason = sanitizeCompetitiveProse(
+        `Ventaja estructural para ${winner === "BLUE" ? "Lado Azul" : "Lado Rojo"} (${fav.compositionValue} vs ${opp.compositionValue}) basada en ${favWinConEs}. El equipo opuesto puede disputar la partida ejecutando alrededor de ${oppWinConEs} y castigando ${fav.strategicDisadvantages[0] || "las ventanas de enfriamiento"}.`
+      );
+    }
   }
   return {
     analysisOrigin: "INTERNAL_ENGINE",
     blueWinConditions: blueEval.realizableWinConditions.slice(0, 3),
     redWinConditions: redEval.realizableWinConditions.slice(0, 3),
     blueTeam: {
-      synergy: bluePicked.length < 2 ? "En definici\xF3n (draft parcial)" : `${blueEval.verdict} (${blueEval.compositionValue}/100)`,
+      synergy: bluePicked.length < 2 ? "En definici\xF3n (draft parcial)" : `${blueVerdictEs} (${blueEval.compositionValue}/100)`,
       strengths: (blueEval.strategicAdvantages.length > 0 ? blueEval.strategicAdvantages : blueEval.confirmedAspects || ["Estructura inicial en construcci\xF3n"]).slice(0, 3).map((s) => sanitizeCompetitiveProse(s)),
       weaknesses: (blueEval.strategicDisadvantages.length > 0 ? blueEval.strategicDisadvantages : blueEval.unresolvedAspects || ["Condici\xF3n definitiva sujeta a picks pendientes"]).slice(0, 3).map((s) => sanitizeCompetitiveProse(s)),
-      archetype: blueEval.primaryWinCondition,
+      archetype: blueWinConEs,
       pairSynergies: collectSynergies(bluePicked)
     },
     redTeam: {
-      synergy: redPicked.length < 2 ? "En definici\xF3n (draft parcial)" : `${redEval.verdict} (${redEval.compositionValue}/100)`,
+      synergy: redPicked.length < 2 ? "En definici\xF3n (draft parcial)" : `${redVerdictEs} (${redEval.compositionValue}/100)`,
       strengths: (redEval.strategicAdvantages.length > 0 ? redEval.strategicAdvantages : redEval.confirmedAspects || ["Estructura inicial en construcci\xF3n"]).slice(0, 3).map((s) => sanitizeCompetitiveProse(s)),
       weaknesses: (redEval.strategicDisadvantages.length > 0 ? redEval.strategicDisadvantages : redEval.unresolvedAspects || ["Condici\xF3n definitiva sujeta a picks pendientes"]).slice(0, 3).map((s) => sanitizeCompetitiveProse(s)),
-      archetype: redEval.primaryWinCondition,
+      archetype: redWinConEs,
       pairSynergies: collectSynergies(redPicked)
     },
     overallVerdict: sanitizeCompetitiveProse(
-      isDraftComplete ? `Lectura estructural 5v5: Azul (${blueEval.primaryWinCondition}, ${blueEval.compositionValue}/100) frente a Rojo (${redEval.primaryWinCondition}, ${redEval.compositionValue}/100).` : `Evaluaci\xF3n parcial (${bluePicked.length}/5 Azul vs ${redPicked.length}/5 Rojo): las condiciones definitivas dependen de las selecciones restantes.`
+      isDraftComplete ? `Lectura estructural 5v5: Azul (${blueWinConEs}, ${blueEval.compositionValue}/100) frente a Rojo (${redWinConEs}, ${redEval.compositionValue}/100).` : `Evaluaci\xF3n parcial (${bluePicked.length}/5 Azul vs ${redPicked.length}/5 Rojo): las condiciones definitivas dependen de las selecciones restantes.`
     ),
     winner,
     winningReason,
@@ -51671,14 +51966,35 @@ function generateDraftLearningSummaryDeterministic(history, finalDraftState, all
   const scoredDecisions = userDecisions.map((d) => d.score).filter((s) => typeof s === "number");
   const avgUserScore = scoredDecisions.length > 0 ? Math.round(scoredDecisions.reduce((acc, v) => acc + v, 0) / scoredDecisions.length) : sessionMode === "COMPLETE_USER" ? playerSide === "BLUE" ? blueComp.compositionValue : redComp.compositionValue : void 0;
   const sessionNotice = sessionMode === "PARTIAL_USER" ? `Draft parcial: solo ${userDecisions.length} de ${expectedUserActionCount} turnos fueron ejecutados por el usuario; los turnos restantes fueron simulados o pre-cargados y no se atribuyen al usuario.` : void 0;
+  const userRoleSwaps = (finalDraftState?.timeline || []).filter(
+    (e) => e.actionType === "ROLE_SWAP" && e.actor === "USER" && e.provisionalRole && e.finalRole && e.provisionalRole !== e.finalRole
+  );
   const wellDone = userDecisions.filter((d) => typeof d.score === "number" && d.score >= 75 && d.insight?.keyReason).slice(0, 2).map((d) => `${d.type === "BAN" ? "Ban" : "Pick"} ${d.championId}: ${sanitizeCompetitiveProse(d.insight.keyReason)}`);
+  const swapCredits = userRoleSwaps.filter((s) => {
+    const fromAssess = getRoleViabilityAssessment(s.championId, s.provisionalRole);
+    const toAssess = getRoleViabilityAssessment(s.championId, s.finalRole);
+    return toAssess.flexScore >= fromAssess.flexScore + 15;
+  }).slice(0, 1).map(
+    (s) => `Reasignaci\xF3n de rol de ${s.championId} (${s.provisionalRole} \u2192 ${s.finalRole}): ajust\xF3 el campe\xF3n a una posici\xF3n viable y orden\xF3 el carril.`
+  );
   const strengths = sessionMode === "COMPLETE_USER" && mine.executable ? [`Plan ejecutable: ${mine.label}.`] : [];
-  const credit = [...strengths, ...wellDone].slice(0, 4);
+  const credit = [...strengths, ...swapCredits, ...wellDone].slice(0, 4);
   const vulnerabilities = sessionMode === "COMPLETE_USER" ? [
     ...!mine.executable ? [`El plan principal (${mine.label}) no est\xE1 respaldado${mine.gaps.length ? `: ${mine.gaps.join("; ")}` : ""}.`] : [],
-    ...((playerSide === "BLUE" ? blueComp : redComp).strategicDisadvantages || []).filter((x) => /Tensión|Falta|Sin |[áéíóúñ]/.test(x)).slice(0, 1)
+    ...((playerSide === "BLUE" ? blueComp : redComp).strategicDisadvantages || []).slice(0, 1)
   ] : [];
   const mistakes = (biggestMistake ? [biggestMistake.whatWentWrong] : []).concat(vulnerabilities).slice(0, 3);
+  const swapEvolutionSuffix = userRoleSwaps.length > 0 ? ` Reasignaciones de rol: ${userRoleSwaps.map((s) => `${s.championId} (${s.provisionalRole} \u2192 ${s.finalRole})`).join(", ")}.` : "";
+  const chronologicalKeyDecisions = [
+    ...userDecisions.map((u) => ({
+      order: u.turnIndex,
+      text: `${u.type === "BAN" ? "Ban" : "Pick"} ${u.championId}${u.role ? ` (${u.role})` : ""}, turno ${u.turnIndex + 1}${typeof u.score === "number" ? ` \u2014 ${u.score}/100` : ""}`
+    })),
+    ...userRoleSwaps.map((s) => ({
+      order: Math.max(0, s.turnNumber - 0.5),
+      text: `Swap de rol ${s.championId} (${s.provisionalRole} \u2192 ${s.finalRole}), tras turno ${s.turnNumber}`
+    }))
+  ].sort((a, b) => a.order - b.order).slice(0, 6).map((entry) => entry.text);
   return {
     overallDraftValue: avgUserScore,
     sessionMode,
@@ -51687,10 +52003,10 @@ function generateDraftLearningSummaryDeterministic(history, finalDraftState, all
     sessionNotice,
     whatYouDidWell: credit.length ? credit : ["Ninguna decisi\xF3n del usuario tuvo respaldo suficiente en su turno como para destacarla."],
     keyMistakes: mistakes.length ? mistakes : ["No se identific\xF3 un error estrat\xE9gico atribuible al usuario con la informaci\xF3n disponible en sus turnos."],
-    draftEvolution: sessionMode === "PARTIAL_USER" ? `Evaluaci\xF3n parcial (${userDecisions.length}/${expectedUserActionCount} turnos propios): ${userDecisions.map((u) => `${u.type === "BAN" ? "ban" : "pick"} ${u.championId}`).join(", ")}.` : `Decisiones del usuario: ${userDecisions.map((u) => `${u.type === "BAN" ? "ban" : "pick"} ${u.championId}`).join(", ")}.`,
+    draftEvolution: (sessionMode === "PARTIAL_USER" ? `Evaluaci\xF3n parcial (${userDecisions.length}/${expectedUserActionCount} turnos propios): ${userDecisions.map((u) => `${u.type === "BAN" ? "ban" : "pick"} ${u.championId}`).join(", ")}.` : `Decisiones del usuario: ${userDecisions.map((u) => `${u.type === "BAN" ? "ban" : "pick"} ${u.championId}`).join(", ")}.`) + swapEvolutionSuffix,
     compositionEvolution: `Azul: ${describe(bt)} Rojo: ${describe(rt)}`,
     winConditions: { blue: describe(bt), red: describe(rt) },
-    keyDecisions: userDecisions.slice(0, 5).map((u) => `${u.type === "BAN" ? "Ban" : "Pick"} ${u.championId}${u.role ? ` (${u.role})` : ""}, turno ${u.turnIndex + 1}${typeof u.score === "number" ? ` \u2014 ${u.score}/100` : ""}`),
+    keyDecisions: chronologicalKeyDecisions,
     nextFocus: mine.executable ? [`Asegurar que el rival no pueda desarmar ${mine.label}: revis\xE1 sus respuestas (${theirs.label}).`] : [`Antes de apostar por ${mine.label}, verific\xE1 que est\xE9n las herramientas: ${mine.gaps[0] || "faltan piezas confirmadas"}.`],
     strongestDecision: strongestDecision && typeof bestUserAction?.score === "number" && bestUserAction.score >= 75 ? strongestDecision : null,
     biggestMistake,
@@ -52662,6 +52978,10 @@ async function evaluateDraft(state, selectedChamp, role, goal, allChampions, set
     settings
   );
   const { scoreAuthority, laneEvidence, compositionEvidence, mechanicalInteractions, evaluatedAlternatives, selectedChampion, damageContribution } = evidencePackage;
+  const hasUnconfirmedEnemyCandidates = !enemyDirectOpponent && (enemySidePicks || []).some(
+    (s) => Boolean(s.championId) && s.isAssigned === false && getRoleViabilityAssessment(s.championId, role).tier !== "NON_VIABLE"
+  );
+  const directOpponentPromptText = enemyDirectOpponent ? `${enemyDirectOpponent} (locked in ${role})` : hasUnconfirmedEnemyCandidates ? `Unconfirmed flex/hidden assignment among revealed enemies (${role} candidate present on board)` : "Not yet revealed / open slot";
   const prompt = `
     Context: League of Legends Professional Drafting Phase - DUAL-DIMENSION PICK EVALUATION.
     You are an impartial, demanding professional League of Legends draft coach and analyst.
@@ -52690,7 +53010,7 @@ ${enemy5Positions}
     Selected Champion & Role Assignment:
     - Selected Champion: ${selectedChamp}
     - User's Selected Role (slot.role): ${role}
-    - Direct Enemy Lane Opponent for ${role}: ${enemyDirectOpponent ? `${enemyDirectOpponent} (locked in ${role})` : "Not yet revealed / blind pick or ambiguous"}
+    - Direct Enemy Lane Opponent for ${role}: ${directOpponentPromptText}
     ${alliedBotPartner ? `- Allied Bot Lane Partner: ${alliedBotPartner}` : ""}
     ${enemyBotPartner ? `- Enemy Bot Lane Partner: ${enemyBotPartner}` : ""}
     - Primary Standard Role: ${selectedProfile.primaryRole}
@@ -52715,7 +53035,7 @@ ${enemy5Positions}
        - Collective Composition Contribution: ${damageContribution?.compositionContribution?.summary || "Team damage distribution"}
 
     3. DETERMINISTIC LANE EVIDENCE:
-       - Opponent Status: ${laneEvidence.isOpponentRevealed ? `Direct Opponent: ${laneEvidence.directOpponent}` : "Blind Pick (Opponent unrevealed)"}
+       - Opponent Status: ${laneEvidence.isOpponentRevealed ? `Direct Opponent: ${laneEvidence.directOpponent}` : hasUnconfirmedEnemyCandidates ? "Provisional Matchup (Visible enemy roles unconfirmed)" : "Open Matchup (Opponent slot unrevealed)"}
        - Engine Baseline Lane Score: ${scoreAuthority.engineLaneValue} / 100
        - Lane Verdict: ${laneEvidence.verdict} (Volatility: ${laneEvidence.volatility})
        - Key Factors: ${laneEvidence.keyFactors.join(", ")}
@@ -53479,15 +53799,24 @@ async function generateDraftLearningSummary(history, finalDraftState, allChampio
   const isComplete = (finalDraftState.turnIndex || 0) >= DRAFT_ORDER.length;
   const blueCompFormatted = formatCompositionForPrompt(finalDraftState.bluePicks || [], "BLUE", isComplete);
   const redCompFormatted = formatCompositionForPrompt(finalDraftState.redPicks || [], "RED", isComplete);
-  const userHistoryFormatted = userDecisions.map((h, i) => {
-    const turn = DRAFT_ORDER[h.turnIndex];
-    const turnLabel = turn ? turn.label : `Turn ${h.turnIndex + 1}`;
-    const scoreStr = typeof h.score === "number" ? `Score: ${h.score}/100 (Lane: ${h.laneValue ?? "N/A"}, Comp: ${h.compositionValue ?? "N/A"})` : "No individual score";
-    const verdictStr = h.insight?.verdict ? `[Verdict: ${h.insight.verdict}]` : "";
-    const conceptStr = h.insight?.strategicConcept ? `Concept: "${h.insight.strategicConcept}"` : "";
-    const missedStr = h.insight?.whatYouMissed ? `Blindspot: "${h.insight.whatYouMissed}"` : "";
-    return `User Action ${i + 1}: ${h.type} of ${h.championId}${h.role ? ` as ${h.role}` : ""} at ${turnLabel}. ${verdictStr} ${scoreStr}. ${conceptStr} ${missedStr}`;
-  }).join("\n");
+  const userRoleSwaps = (finalDraftState?.timeline || []).filter(
+    (e) => e.actionType === "ROLE_SWAP" && e.actor === "USER" && e.provisionalRole && e.finalRole && e.provisionalRole !== e.finalRole
+  );
+  const swapHistoryLines = userRoleSwaps.map(
+    (s) => `User Role Swap: ${s.championId} moved from ${s.provisionalRole} to ${s.finalRole} after Turn ${s.turnNumber}`
+  );
+  const userHistoryFormatted = [
+    ...userDecisions.map((h, i) => {
+      const turn = DRAFT_ORDER[h.turnIndex];
+      const turnLabel = turn ? turn.label : `Turn ${h.turnIndex + 1}`;
+      const scoreStr = typeof h.score === "number" ? `Score: ${h.score}/100 (Lane: ${h.laneValue ?? "N/A"}, Comp: ${h.compositionValue ?? "N/A"})` : "No individual score";
+      const verdictStr = h.insight?.verdict ? `[Verdict: ${h.insight.verdict}]` : "";
+      const conceptStr = h.insight?.strategicConcept ? `Concept: "${h.insight.strategicConcept}"` : "";
+      const missedStr = h.insight?.whatYouMissed ? `Blindspot: "${h.insight.whatYouMissed}"` : "";
+      return `User Action ${i + 1}: ${h.type} of ${h.championId}${h.role ? ` as ${h.role}` : ""} at ${turnLabel}. ${verdictStr} ${scoreStr}. ${conceptStr} ${missedStr}`;
+    }),
+    ...swapHistoryLines
+  ].join("\n");
   const validUserChampNames = userDecisions.map((u) => u.championId);
   const prompt = `
         Context: League of Legends Professional Drafting Phase - COMPREHENSIVE END-OF-DRAFT EVALUATION.

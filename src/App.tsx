@@ -3629,6 +3629,7 @@ export default function App() {
             isLoading={isGeneratingSummary && !learningSummary}
             summary={learningSummary}
             history={userDecisionLogs}
+            timeline={draft?.timeline}
             onClose={() => setShowLearningModal(false)}
             onStartNewDraft={() => {
               setShowLearningModal(false);

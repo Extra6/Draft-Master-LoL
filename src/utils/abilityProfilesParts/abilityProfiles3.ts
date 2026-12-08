@@ -276,6 +276,11 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       "type": "AUTO_BLOCK",
       "durationSeconds": 1.75,
       "description": "Genera un refugio espiritual que bloquea por completo todos los ataques básicos dirigidos contra Shen o aliados en la zona."
+    },
+    "globalIntervention": {
+      "abilityKey": "R",
+      "abilityName": "Stand United",
+      "kind": "GLOBAL_ALLY_SHIELD"
     }
   },
   "shyvana": {
@@ -614,7 +619,12 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "globalIntervention": {
+      "abilityKey": "R",
+      "abilityName": "Wish",
+      "kind": "GLOBAL_TEAM_HEAL"
+    }
   },
   "swain": {
     "championId": "swain",
