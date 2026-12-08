@@ -51,9 +51,17 @@ export function loadItemCatalog(): Promise<ItemCatalog> {
   if (!cache) {
     cache = (async () => {
       const version = await getLatestVersion();
-      const res = await fetch(`https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(version)}/data/en_US/item.json`);
-      if (!res.ok) throw new Error(`item.json ${res.status}`);
-      return parseItemJson(version, await res.json());
+      try {
+        const res = await fetch(`https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(version)}/data/en_US/item.json`);
+        if (!res.ok) throw new Error(`item.json ${res.status}`);
+        return parseItemJson(version, await res.json());
+      } catch (e) {
+        // Sin red a Data Dragon: copia local (parche indicado en su campo `version`; los iconos usan esa versión).
+        const local = await fetch('/data/item.fallback.json');
+        if (!local.ok) throw e;
+        const raw = await local.json();
+        return parseItemJson(String(raw?.version ?? version), raw);
+      }
     })().catch((e) => { cache = null; throw e; });
   }
   return cache;
