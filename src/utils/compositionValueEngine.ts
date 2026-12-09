@@ -588,7 +588,19 @@ export function evaluateRoleAndResourceEconomy(allySquad: EvaluatedParticipant[]
   const unconventionalAssignments: RoleResourceEconomy['unconventionalAssignments'] = [];
   const missingCoreFunctions: string[] = [];
 
-  const hasRangedCarryDPS = allySquad.some(a => !a.cap.isMelee && a.cap.attackRange >= 500 && (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry));
+  const hasDeployableSustainedApc = (a: EvaluatedParticipant) => Boolean(
+    !a.cap.isMelee &&
+    a.cap.attackRange >= 500 &&
+    a.cap.damageProfile.dealsMagic &&
+    a.prof?.cooldownDependence === 'LOW' &&
+    a.prof?.waveclear === 'VERY_HIGH' &&
+    a.prof?.poke !== 'VERY_HIGH'
+  );
+  const hasRangedCarryDPS = allySquad.some(a =>
+    !a.cap.isMelee &&
+    a.cap.attackRange >= 500 &&
+    (a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry || hasDeployableSustainedApc(a))
+  );
   const hasMagicDPS = allySquad.some(a => a.cap.damageProfile.dealsMagic && (a.cap.damageProfile.primaryStyle === 'MAGIC' || a.cap.damageProfile.primaryStyle === 'MIXED'));
   const hasPhysicalDPS = allySquad.some(a => a.cap.damageProfile.dealsPhysical && a.cap.damageProfile.primaryStyle === 'PHYSICAL');
   const hasFrontlineTank = allySquad.some(a => a.cap.utility.inflatedResistancesTank);
@@ -606,7 +618,12 @@ export function evaluateRoleAndResourceEconomy(allySquad: EvaluatedParticipant[]
     const demands: string[] = [];
 
     if (p.role === 'ADC') {
-      if (p.cap.isMelee || !p.cap.offensive.isAutoAttackReliant) {
+      if (hasDeployableSustainedApc(p)) {
+        lost.push('DPS físico continuo de crítico/on-hit para derribo rápido de torres y castigo ante Resistencia Mágica');
+        gained.push('Control sostenido de zona y DPS mágico continuo sobre objetivos neutros (Barón/Dragón)');
+        resourceImpact = 'Asigna el rol de carry inferior a daño mágico sostenido de zona (prioridad de empuje, menor daño físico a estructuras).';
+        demands.push('Requiere diversificación física en carril superior/jungla o penetración mágica temprana si el rival acumula RM');
+      } else if (p.cap.isMelee || !p.cap.offensive.isAutoAttackReliant) {
         lost.push('Daño sostenido a distancia de retaguardia', 'Toma continua y rápida de objetivos estructurales (torres/Barón)');
         demands.push('Exige que carriles individuales o la jungla aporten daño físico sostenido y asedio a distancia');
       }
@@ -776,6 +793,13 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
         !adcParticipant.cap.offensive.isOnHitHypercarry &&
         magicHeavyCount >= 3
       ) {
+        const isDeployableObjectiveDps = Boolean(
+          !adcParticipant.cap.isMelee &&
+          adcParticipant.cap.attackRange >= 500 &&
+          adcParticipant.prof?.cooldownDependence === 'LOW' &&
+          adcParticipant.prof?.waveclear === 'VERY_HIGH' &&
+          adcParticipant.prof?.poke !== 'VERY_HIGH'
+        );
         ledger.record({
           mechanicalEventId: `BOT_CARRY_LACKS_SUSTAINED_PHYSICAL_DPS_${adcParticipant.championId}`,
           category: 'DAMAGE_PROFILE_RESISTANCE',
@@ -784,10 +808,14 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
           targetChampions: opp.map(b => b.championId).slice(0, 2),
           targetMechanics: ['highMagicSkew'],
           context: { formationContext: '5v5 damage and objective DPS balance' },
-          counterplay: { available: true, mechanics: ['Cerrar objetivos temprano antes de que el rival acumule resistencia mágica'] },
-          immediateConsequence: `${adcParticipant.championId} en ADC sin otro tirador de ataques básicos deja a una alineación cargada de daño mágico sin DPS físico sostenido sobre objetivos y tanques`,
-          strategicConsequence: `La alineación carece de tirador de daño sostenido y concentra daño mágico, facilitando mitigación rival`,
-          netShift: -3.5
+          counterplay: { available: true, mechanics: ['Priorizar penetración mágica y aprovechar el DPS sostenido de zona en Barón/Dragón'] },
+          immediateConsequence: isDeployableObjectiveDps
+            ? `${adcParticipant.championId} aporta DPS mágico sostenido sobre zona y Barón, pero deja al equipo sin tirador físico de autoataques para asediar torres y castigar acumulación de RM`
+            : `${adcParticipant.championId} en ADC sin otro tirador de ataques básicos deja a una alineación cargada de daño mágico sin DPS físico sostenido sobre objetivos y tanques`,
+          strategicConsequence: isDeployableObjectiveDps
+            ? `El equipo conserva DPS mágico sostenido en objetivos neutros, aunque sufre menor derribo físico a torres y alta dependencia frente a Resistencia Mágica`
+            : `La alineación carece de tirador de daño sostenido y concentra daño mágico, facilitando mitigación rival`,
+          netShift: isDeployableObjectiveDps ? -1.5 : -3.5
         });
       }
     }

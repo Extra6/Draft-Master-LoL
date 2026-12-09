@@ -1314,6 +1314,15 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
     "profileCompleteness": "EXPLICIT_COMPLETE",
     "appliesStates": [
       {
+        "state": "TAUNT",
+        "source": "ABILITY_W",
+        "abilityKey": "W",
+        "abilityName": "Shield of Durand",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": true,
+        "description": "Shield of Durand (W) provoca en área a los enemigos cercanos tras cargar su postura defensiva mientras reduce el daño recibido."
+      },
+      {
         "state": "KNOCKUP",
         "source": "ABILITY_E",
         "abilityKey": "E",
@@ -1329,7 +1338,7 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "abilityName": "Hero's Entrance",
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
-        "description": "Hero's Entrance (R) lanza o suspende a los enemigos por el aire."
+        "description": "Hero's Entrance (R) otorga reducción de daño al aliado objetivo y lanza por el aire a los enemigos en el área de aterrizaje."
       }
     ],
     "reactsToStates": [],

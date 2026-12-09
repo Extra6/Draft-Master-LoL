@@ -1055,7 +1055,7 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       "shredType": "RESISTANCE_STEAL",
       "isPercentage": true,
       "amountPercent": 40,
-      "description": "Roba instantáneamente el 40% de la armadura, resistencia mágica y vida del objetivo."
+      "description": "Drena un 40% de armadura, resistencia mágica y un porcentaje de vida máxima del objetivo (mitad al lanzamiento y el resto progresivamente durante 4 segundos); pierde valor si el objetivo se desengancha o no acumula resistencias."
     }
   },
   "tryndamere": {
@@ -1122,7 +1122,7 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       "triggerMode": "GLOBAL_ACTIVE",
       "requiresTargetVisible": false,
       "breaksCombatInvisibility": true,
-      "description": "Otorga visión verdadera global revelando a todos los campeones enemigos e invisibilidades en todo el mapa.",
+      "description": "Otorga visión verdadera global durante la activación de Destiny (R), revelando campeones e invisibilidades en el mapa sin cancelar sigilo ni bloquear desplazamientos.",
       "isGlobal": true
     }
   },

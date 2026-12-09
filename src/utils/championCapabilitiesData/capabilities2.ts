@@ -17,7 +17,7 @@ export const CAPABILITIES_PART_2: Record<string, ChampionCapabilities> = {
       "hasGrounding": false,
       "hasHook": false,
       "hasWallStun": false,
-      "hasDisengagePeel": false,
+      "hasDisengagePeel": true,
       "createsAntiDashZone": false,
       "hasPointAndClickCC": false
     },
@@ -45,7 +45,7 @@ export const CAPABILITIES_PART_2: Record<string, ChampionCapabilities> = {
       "hasTrueSight": false,
       "hasStealth": false,
       "hasEnchanterSteroid": false,
-      "inflatedResistancesTank": false,
+      "inflatedResistancesTank": true,
       "lowMobilitySquishy": false
     },
     "damageProfile": {

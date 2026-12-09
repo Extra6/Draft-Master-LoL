@@ -35,11 +35,11 @@ export function identifyTeamWinConditions(
 
   // 1. WOMBO_COMBO
   const aoeSetups = allySquad.filter(a =>
-    a.cap.offensive.hasAOEInitiation && (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasSuppression)
+    a.cap.offensive.hasAOEInitiation && (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasSuppression || a.cap.crowdControl.hasWallStun)
   );
   const aoeFollowups = allySquad.filter(a => {
     if (a === aoeSetups[0]) return false;
-    const isPureTankPeeler = a.cap.utility.inflatedResistancesTank && !a.cap.offensive.isOnHitHypercarry && !a.cap.offensive.isAutoAttackReliant && !a.cap.offensive.hasMajorProjectileUlt && !a.cap.offensive.isChanneledUlt;
+    const isPureTankPeeler = a.cap.utility.inflatedResistancesTank && !a.cap.offensive.isOnHitHypercarry && !a.cap.offensive.isAutoAttackReliant && !a.cap.offensive.hasMajorProjectileUlt && !a.cap.offensive.isChanneledUlt && !a.cap.offensive.hasAOEInitiation;
     if (isPureTankPeeler) return false;
     return Boolean(
       a.cap.crowdControl.hasKnockup ||
@@ -47,12 +47,16 @@ export function identifyTeamWinConditions(
       a.cap.offensive.isChanneledUlt ||
       (a.cap.mobility.dashIntensity === 'HIGH' && a.cap.offensive.hasAOEInitiation) ||
       (a.cap.offensive.hasAOEInitiation && (a.prof?.allIn === 'HIGH' || a.prof?.allIn === 'VERY_HIGH')) ||
-      a.cap.offensive.hasDelayedExecute
+      a.cap.offensive.hasDelayedExecute ||
+      (!a.cap.isMelee && a.prof?.cooldownDependence === 'LOW' && a.prof?.waveclear === 'VERY_HIGH' && a.prof?.poke !== 'VERY_HIGH')
     );
   });
-  const enemyDisengage = enemySquad.filter(b => b.cap.crowdControl.hasDisengagePeel);
+  const enemyDisengage = enemySquad.filter(b =>
+    b.cap.crowdControl.hasDisengagePeel &&
+    (!b.cap.offensive.hasAOEInitiation || b.cap.utility.hasEnchanterSteroid || b.cap.defensive.hasAllyRescue || b.cap.offensive.hasMajorProjectileUlt)
+  );
   const enemyAntiDash = enemySquad.filter(b => b.cap.crowdControl.createsAntiDashZone);
-  let womboScore = (aoeSetups.length * 28) + (aoeFollowups.length * 20) - (enemyDisengage.length * 15) - (enemyAntiDash.length * 15);
+  let womboScore = (aoeSetups.length * 28) + (aoeFollowups.length * 20) - (enemyDisengage.length * 14) - (enemyAntiDash.length * 12);
   womboScore = Math.max(10, Math.min(95, womboScore));
   const womboRealizable = womboScore >= 60 && aoeSetups.length >= 1 && aoeFollowups.length >= 1;
 
@@ -267,7 +271,7 @@ export function identifyTeamWinConditions(
   const pokeThreats = allySquad.filter(a => {
     const tfRange = a.cap.attackProfile?.teamfightRange ?? a.cap.attackRange;
     const isMeleeTf = a.cap.attackProfile ? a.cap.attackProfile.isMeleeTeamfight : a.cap.isMelee;
-    return !isMeleeTf && (tfRange >= 575 || ratingToLevel(a.prof?.poke) >= 4);
+    return !isMeleeTf && (tfRange >= 600 || ratingToLevel(a.prof?.poke) >= 4);
   });
   const allyPeelForPoke = allySquad.filter(a => (a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === 'SUPPORT' || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid)) || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.defensive.hasAllyRescue);
   const enemyDiversAgainstPoke = enemySquad.filter(b => b.cap.mobility.dashIntensity === 'HIGH' || b.cap.mobility.hasBlinks || b.cap.mobility.hasLinearCharge);
@@ -414,10 +418,21 @@ export function identifyTeamWinConditions(
   });
 
   // 10. OBJECTIVE_CONTROL
-  const zoneControllers = allySquad.filter(a => a.cap.utility.createsTerrain || (!a.cap.isMelee && a.cap.offensive.hasAOEInitiation) || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding);
-  const sustainedObjectiveDps = allySquad.filter(a => a.cap.offensive.isAutoAttackReliant || a.cap.offensive.isOnHitHypercarry || a.cap.offensive.hasPercentMaxHp);
+  const zoneControllers = allySquad.filter(a =>
+    a.cap.utility.createsTerrain ||
+    (!a.cap.isMelee && a.cap.offensive.hasAOEInitiation) ||
+    a.cap.crowdControl.createsAntiDashZone ||
+    a.cap.crowdControl.hasGrounding ||
+    (!a.cap.isMelee && a.prof?.cooldownDependence === 'LOW' && a.prof?.waveclear === 'VERY_HIGH' && a.prof?.poke !== 'VERY_HIGH')
+  );
+  const sustainedObjectiveDps = allySquad.filter(a =>
+    a.cap.offensive.isAutoAttackReliant ||
+    a.cap.offensive.isOnHitHypercarry ||
+    a.cap.offensive.hasPercentMaxHp ||
+    (!a.cap.isMelee && a.prof?.cooldownDependence === 'LOW' && a.prof?.waveclear === 'VERY_HIGH' && a.prof?.poke !== 'VERY_HIGH')
+  );
   let objScore = (zoneControllers.length * 16) + (sustainedObjectiveDps.length * 16) + (hasFrontlineAnchor ? 12 : 0);
-  objScore = Math.max(10, Math.min(78, objScore));
+  objScore = Math.max(10, Math.min(82, objScore));
   const objRealizable = objScore >= 60 && zoneControllers.length >= 1 && sustainedObjectiveDps.length >= 1 && allySquad.length >= 3;
   plans.push({
     winCondition: 'OBJECTIVE_CONTROL',
@@ -531,7 +546,8 @@ export function identifyTeamWinConditions(
     a.cap.crowdControl.hasPerimeterStun ||
     a.cap.crowdControl.createsAntiDashZone ||
     a.cap.crowdControl.hasGrounding ||
-    (!a.cap.isMelee && a.cap.offensive.hasAOEInitiation && a.cap.damageProfile.dealsMagic)
+    (!a.cap.isMelee && a.cap.offensive.hasAOEInitiation && a.cap.damageProfile.dealsMagic) ||
+    (!a.cap.isMelee && a.prof?.cooldownDependence === 'LOW' && a.prof?.waveclear === 'VERY_HIGH' && a.prof?.poke !== 'VERY_HIGH')
   );
   const zonePayoff = allySquad.filter(a =>
     !a.cap.isMelee && a.cap.attackRange >= 500 && (a.prof?.waveclear === 'HIGH' || a.prof?.waveclear === 'VERY_HIGH' || a.cap.offensive.isAutoAttackReliant)
@@ -563,15 +579,15 @@ export function identifyTeamWinConditions(
     ]
   });
 
-  // 16. SKIRMISH_PRESSURE
+  // 16. SKIRMISH_PRESSURE (requires genuine early skirmish/river presence so mid/late 5v5/split comps retain distinct primary identities)
   const skirmishPieces = allySquad.filter(a =>
     (a.role === 'TOP' || a.role === 'JUNGLE' || a.role === 'MID' || a.role === 'SUPPORT') &&
-    (ratingToLevel(a.prof?.earlyPower) >= 3 || ratingToLevel(a.prof?.midPower) >= 3) &&
+    ratingToLevel(a.prof?.earlyPower) >= 3 &&
     (a.cap.mobility.dashIntensity === 'HIGH' || a.cap.crowdControl.hasPointAndClickCC || a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasDisengagePeel || a.prof?.allIn === 'HIGH' || a.prof?.allIn === 'VERY_HIGH')
   );
   const prioSupportLanes = allySquad.filter(a => a.role !== 'JUNGLE' && ratingToLevel(a.prof?.lanePriority) >= 3);
-  let skirmishScore = (skirmishPieces.length * 22) + (prioSupportLanes.length * 14) - (enemyAntiSnowball.length * 8);
-  skirmishScore = Math.max(10, Math.min(88, skirmishScore));
+  let skirmishScore = (skirmishPieces.length * 16) + (prioSupportLanes.length * 11) - (enemyAntiSnowball.length * 8) - (enemyDisengage.length * 6);
+  skirmishScore = Math.max(10, Math.min(74, skirmishScore));
   const skirmishRealizable = skirmishScore >= 60 && skirmishPieces.length >= 2 && prioSupportLanes.length >= 1;
   plans.push({
     winCondition: 'SKIRMISH_PRESSURE',
@@ -581,7 +597,7 @@ export function identifyTeamWinConditions(
     responsibleChampions: skirmishPieces.map(s => s.championId).slice(0, 5),
     plan: 'Dominar escaramuzas 2v2 y 3v3 en río y jungla aprovechando prioridad de líneas para rotar primero y romper el mapa antes del 5v5.',
     prerequisites: [
-      'Al menos 2 campeones fuertes en escaramuza temprana/media (río 2v2 / 3v3)',
+      'Al menos 2 campeones fuertes en escaramuza temprana (río 2v2 / 3v3)',
       'Prioridad real en al menos una línea adyacente para rotar primero'
     ],
     limitations: [

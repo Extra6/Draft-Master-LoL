@@ -133,8 +133,8 @@ export const CAPABILITIES_PART_5: Record<string, ChampionCapabilities> = {
     "isMelee": false,
     "mobility": {
       "hasDashes": false,
-      "hasBlinks": true,
-      "dashIntensity": "LOW"
+      "hasBlinks": false,
+      "dashIntensity": "NONE"
     },
     "crowdControl": {
       "hasKnockup": false,

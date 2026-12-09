@@ -70,6 +70,7 @@ function isSustainedCarryDpsKit(id: string, cap: ChampionCapabilities, prof?: Re
     !isMelee &&
     prof &&
     ((prof.cooldownDependence === 'LOW' && (prof.latePower === 'VERY_HIGH' || prof.scaling === 'VERY_HIGH')) ||
+      (prof.cooldownDependence === 'LOW' && prof.waveclear === 'VERY_HIGH' && prof.poke !== 'VERY_HIGH') ||
       (cap.utility.createsTerrain && prof.latePower === 'VERY_HIGH' && prof.scaling === 'VERY_HIGH'))
   );
   return Boolean(
@@ -261,7 +262,7 @@ export function buildHolisticProfile(
       burstOnly++;
     }
 
-    if (!isMelee && (tfRange >= 575 || ratingToLevel(prof?.poke) >= 3)) pokeThreats++;
+    if (!isMelee && (tfRange >= 600 || ratingToLevel(prof?.poke) >= 4)) pokeThreats++;
     if (!isMelee && !isTank && !isPeelerChampion(p.championId) && !cap.utility.hasEnchanterSteroid) squishyCarries++;
     if (cap.crowdControl.hasHook || cap.crowdControl.hasPointAndClickCC || cap.crowdControl.hasSuppression || cap.offensive.hasMajorProjectileUlt) pickTools++;
     if (cap.utility.createsTerrain || cap.crowdControl.createsAntiDashZone || cap.crowdControl.hasGrounding || isTank) pitControllers++;
@@ -291,6 +292,8 @@ export function buildHolisticProfile(
     else if (magicMono >= 3 && physicalMono === 0 && mixedOrTrue === 0) damageMixScore = 30;
     else if (magicMono >= 4 && physicalMono <= 1 && mixedOrTrue === 0) damageMixScore = 40;
     else if (physicalMono >= 4 && magicMono <= 1 && mixedOrTrue === 0) damageMixScore = 40;
+    else if (magicMono >= 3 && physicalMono <= 1) damageMixScore = 48;
+    else if (physicalMono >= 3 && magicMono <= 1) damageMixScore = 48;
     else if ((physicalMono >= 2 && magicMono >= 2) || (physicalMono >= 1 && magicMono >= 1 && mixedOrTrue >= 1)) damageMixScore = 92;
   }
 
@@ -638,10 +641,9 @@ export function computePickNeedFulfillmentScore(
   } else if (
     role === 'ADC' &&
     allySquad.length >= 3 &&
-    before.counts.magicMono >= 3 &&
+    before.counts.magicMono + before.counts.mixedOrTrue >= 3 &&
     before.counts.physicalMono <= 1 &&
-    before.counts.mixedOrTrue === 0 &&
-    !allySquad.some(a => !a.cap.isMelee && a.cap.damageProfile.dealsPhysical && a.cap.offensive.isAutoAttackReliant)
+    !allySquad.some(a => !a.cap.isMelee && a.cap.damageProfile.primaryStyle === 'PHYSICAL' && a.cap.offensive.isAutoAttackReliant)
   ) {
     if (cap.damageProfile.primaryStyle === 'PHYSICAL' && isSustainedDps) {
       quickAdjustment += 3.5;

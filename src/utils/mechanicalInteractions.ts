@@ -48,8 +48,21 @@ export type InteractionProvenance =
   | 'Engine Inference'
   | 'Manual';
 
+export type StrategicInteractionCategory =
+  | 'CONFIRMED_MECHANIC'
+  | 'FUNCTIONAL_SYNERGY'
+  | 'MATCHUP_ADVANTAGE'
+  | 'SITUATIONAL_THREAT'
+  | 'PARTIAL_COUNTERPLAY'
+  | 'STRATEGIC_ADVANTAGE'
+  | 'STRUCTURAL_COUNTER';
+
 export interface MechanicalInteractionResult {
   category: RelationCategory;
+  strategicCategory?: StrategicInteractionCategory;
+  strategicRelevance?: 'HIGH' | 'MEDIUM' | 'LOW' | 'TRIVIAL';
+  functionalImpact?: string;
+  teamfightImpact?: string;
   intensity: number;
   description: string;
   advantagedChampId?: string;
@@ -337,6 +350,34 @@ export function evaluateAllMechanicalInteractions(
       if (cand.evidenceWeight === undefined) {
         cand.evidenceWeight = cand.confidence === 'LOW' ? 0.45 : cand.confidence === 'MEDIUM' ? 0.78 : 1.0;
       }
+      if (!cand.strategicCategory) {
+        if (cand.category === 'SYNERGY') {
+          cand.strategicCategory = cand.isConditional ? 'FUNCTIONAL_SYNERGY' : 'CONFIRMED_MECHANIC';
+        } else if (cand.category === 'MATCHUP') {
+          cand.strategicCategory = cand.intensity >= 4 && !cand.isConditional ? 'STRUCTURAL_COUNTER' : 'MATCHUP_ADVANTAGE';
+        } else if (cand.category === 'THREAT') {
+          cand.strategicCategory = cand.isConditional ? 'SITUATIONAL_THREAT' : 'STRATEGIC_ADVANTAGE';
+        } else {
+          cand.strategicCategory = 'CONFIRMED_MECHANIC';
+        }
+      }
+      if (!cand.strategicRelevance) {
+        cand.strategicRelevance =
+          cand.intensity >= 4 && !cand.isConditional ? 'HIGH'
+          : cand.intensity >= 3 ? 'MEDIUM'
+          : cand.intensity === 2 ? 'LOW'
+          : 'TRIVIAL';
+      }
+      if (!cand.functionalImpact) {
+        cand.functionalImpact = cand.neutralizedComponent || cand.targetCapability || cand.description.split('.')[0];
+      }
+      if (!cand.teamfightImpact) {
+        cand.teamfightImpact = cand.category === 'SYNERGY'
+          ? 'Aumenta coordinación o seguimiento en escaramuzas/peleas 5v5.'
+          : cand.directness === 'DIRECT'
+            ? 'Condiciona intercambios directos en línea o duelos.'
+            : 'Altera ventanas de posicionamiento o entrada en peleas grupales.';
+      }
       uniqueResults.push(cand);
     }
   }
@@ -463,6 +504,10 @@ function checkStateReactions(
   profileB: AbilityEffectProfile
 ): MechanicalInteractionResult | null {
   for (const reaction of profileB.reactsToStates) {
+    // Artificial terrain wall-stun synergies are evaluated strictly in checkTerrainCombos
+    // (requires actual terrainCreator + terrainExploiter, never arbitrary ally displacements).
+    if (reaction.conditionType === 'ALLY_CREATES_TERRAIN') continue;
+
     const matchingStates = profileA.appliesStates.filter(app => {
       if (reaction.requiredState === 'KNOCKUP' && (app.state === 'KNOCKUP' || app.state === 'DISPLACEMENT')) return true;
       if (reaction.requiredState === 'POISON' && app.state === 'POISON') return true;
@@ -1060,21 +1105,29 @@ export function checkCCImmunityCounter(
   const isDecisiveUlt = targetAbility.reliability === 'ULTIMATE' || targetAbility.abilityKey === 'R' || targetAbility.state === 'SUPPRESSION' || targetAbility.state === 'DISPLACEMENT';
   const intensity = isDecisiveUlt ? 4 : 3;
 
-  const impactDesc = `Inmunidad frente a control decisivo: ${responseAbility} de ${champA.name} bloquea o anula el impacto de ${originAbility} de ${champB.name} (${toolDesc}), permitiéndole ignorar su bloqueo e iniciar o mantener la presión en combate.`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede forzar la habilidad defensiva previamente mediante controles secundarios o cebos de aliados, o aguardar a que la ventana de inmunidad expire antes de comprometer su control más decisivo.`;
+  const impactDesc = `Inmunidad frente a control decisivo: ${responseAbility} de ${champA.name} bloquea o anula el impacto de ${originAbility} de ${champB.name} (${toolDesc}), permitiéndole ignorar su bloqueo en esa ventana.`;
+  const counterplayDesc = ` No obstante, ${champB.name} puede forzar el enfriamiento de ${responseAbility} mediante amenazas previas, kitear su duración, o castigar con daño directo y terreno sólido ya que no otorga inmunidad al daño.`;
 
   return {
     category,
+    strategicCategory: directLaneCombat ? 'MATCHUP_ADVANTAGE' : 'PARTIAL_COUNTERPLAY',
+    strategicRelevance: directLaneCombat ? 'HIGH' : 'MEDIUM',
     advantagedChampId: champA.id,
     intensity,
+    isConditional: !directLaneCombat,
+    frequency: immunity.abilityKey === 'R' ? 'ULTIMATE_CD' : 'ROTATIONAL',
+    phaseScope: directLaneCombat ? 'ALL_PHASES' : 'TEAMFIGHT',
     interactionType: 'CC_IMMUNITY_COUNTER',
     mechanicalClass: 'CC_IMMUNITY',
     sourceAbility: responseAbility,
     targetCapability: originAbility,
     responseAbility,
     originAbility,
-    neutralizedComponent: `Bloqueo directo del estado ${targetAbility.state} de ${originAbility}`,
-    limitations: immunity.blocksAirborne ? [] : ['No bloquea derribos aéreos (KNOCKUP) ni desplazamientos (DISPLACEMENT).'],
+    neutralizedComponent: `Bloqueo puntual del estado ${targetAbility.state} de ${originAbility} durante la ventana activa`,
+    limitations: [
+      ...(immunity.blocksAirborne ? [] : ['No bloquea derribos aéreos (KNOCKUP) ni desplazamientos (DISPLACEMENT).']),
+      `No bloquea daño directo ni terrenos, y depende del enfriamiento de ${responseAbility}.`,
+    ],
     provenance: 'Verified Mechanical',
     confidence: 'HIGH',
     evidenceWeight: 1.0,
@@ -1240,9 +1293,12 @@ export function checkGroundingAntiDashCounter(
 
   if (!antiDash) return null;
 
-  const hasDashes = capsB?.mobility?.hasDashes || capsB?.mobility?.hasBlinks;
+  const blocksRelevantMobility = Boolean(
+    (antiDash.blocksDashes && capsB?.mobility?.hasDashes) ||
+    (antiDash.blocksBlinks && capsB?.mobility?.hasBlinks)
+  );
   const dashIntensity = capsB?.mobility?.dashIntensity;
-  if (!hasDashes || dashIntensity === 'NONE') return null;
+  if (!blocksRelevantMobility || dashIntensity === 'NONE') return null;
 
   const toolName = antiDash.abilityName;
   const toolKey = antiDash.abilityKey;
@@ -1258,9 +1314,9 @@ export function checkGroundingAntiDashCounter(
     impactDesc = `Anclaje e inhabilitación de movilidad: ${toolName} (${toolKey}) de ${champA.name} aplica ${toolType}, impidiendo que ${champB.name} active sus habilidades de deslizamiento o parpadeo mientras permanezca en la zona.`;
     counterplayDesc = ` No obstante, ${champB.name} puede salir a pie del área afectada o esperar a que ${toolName} expire antes de comprometer sus cargas de movilidad.`;
   } else if (isAntiDashZone) {
-    toolType = 'perímetro defensivo activo que interrumpe e intercepta embestidas al colisionar';
-    impactDesc = `Interrupción perimetral de embestidas: ${toolName} (${toolKey}) de ${champA.name} despliega ${toolType}, deteniendo e interrumpiendo en seco a ${champB.name} si intenta deslizarse a través del área.`;
-    counterplayDesc = ` No obstante, ${champB.name} puede reservar sus habilidades de deslizamiento y reposicionarse a pie para eludir el perímetro de interrupción.`;
+    toolType = 'perímetro defensivo activo que interrumpe e intercepta embestidas (no bloquea destellos/blinks)';
+    impactDesc = `Interrupción perimetral de embestidas: ${toolName} (${toolKey}) de ${champA.name} despliega ${toolType}, deteniendo en seco a ${champB.name} si intenta cruzar el área mediante un dash.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede entrar por un ángulo fuera del perímetro, usar Flash/inmunidad a CC o esperar el enfriamiento de ${toolName}.`;
   } else {
     const isReactiveField = champA.id.toLowerCase() === 'taliyah' || /roca|stone|unraveled/i.test(antiDash.description || '');
     if (isReactiveField) {
@@ -1284,8 +1340,16 @@ export function checkGroundingAntiDashCounter(
 
   return {
     category,
+    strategicCategory: isAntiDashZone ? 'PARTIAL_COUNTERPLAY' : (isExtreme ? 'STRUCTURAL_COUNTER' : 'MATCHUP_ADVANTAGE'),
+    strategicRelevance: isExtreme ? 'HIGH' : 'MEDIUM',
     advantagedChampId: champA.id,
     intensity,
+    isConditional: isAntiDashZone || !isExtreme,
+    sourceAbility: `${toolName} (${toolKey})`,
+    targetCapability: antiDash.blocksBlinks ? 'Dashes y blinks enemigos' : 'Dashes de entrada enemigos',
+    limitations: isAntiDashZone
+      ? ['Solo intercepta dashes dentro del perímetro activo; no bloquea destellos (blinks), caminata ni objetivos imparables.']
+      : undefined,
     interactionType: 'GROUNDING_ANTI_DASH',
     description: impactDesc + counterplayDesc
   };
@@ -1511,13 +1575,25 @@ export function checkResistanceShredTankCounter(
     shredLabel = 'penetración porcentual de resistencia mágica';
   }
 
-  const impactDesc = `Castigo a hiper-resistencias: ${toolName} (${toolKey}) de ${champA.name} aplica ${shredLabel} (${toolType}), transformando la acumulación defensiva de ${champB.name} en una debilidad crítica durante choques frontales.`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede optar por items orientados a vida plana y escudos en lugar de hiper-armadura, desenganchar durante la vigencia del efecto (${toolName}) y depender de control de masas para ralentizar a ${champA.name}.`;
+  const impactDesc = `Presión sobre resistencias acumuladas: ${toolName} (${toolKey}) de ${champA.name} aplica ${shredLabel} (${toolType}), castigando a ${champB.name} si permanece en combate frontal tras activar la habilidad.`;
+  const counterplayDesc = ` No obstante, ${champB.name} puede priorizar vida plana y escudos en lugar de resistencias puras, o desenganchar durante los segundos del drenaje con movilidad y CC para evitar perder estadísticas en pelea larga.`;
 
   return {
     category,
+    strategicCategory: isSteal ? 'STRATEGIC_ADVANTAGE' : 'MATCHUP_ADVANTAGE',
+    strategicRelevance: isSteal ? 'HIGH' : 'MEDIUM',
     advantagedChampId: champA.id,
     intensity,
+    isConditional: true,
+    frequency: shred.abilityKey === 'R' ? 'ULTIMATE_CD' : 'ROTATIONAL',
+    phaseScope: 'TEAMFIGHT',
+    sourceAbility: `${toolName} (${toolKey})`,
+    targetCapability: 'Resistencias acumuladas en primera línea',
+    limitations: [
+      shred.abilityKey === 'R'
+        ? 'Efecto progresivo sobre la duración de la definitiva; pierde valor si el objetivo se desengancha o no arma resistencias puras.'
+        : 'Requiere contacto o impacto sostenido para reducir resistencias.',
+    ],
     interactionType: 'RESISTANCE_SHRED_TANK',
     description: impactDesc + counterplayDesc
   };

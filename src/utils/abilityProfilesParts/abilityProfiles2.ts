@@ -1442,7 +1442,7 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       "abilityName": "Ragnarok",
       "type": "TOTAL_IMMUNITY",
       "blocksAirborne": true,
-      "description": "Inmunidad total a todo control de masas e incapacitación mientras dure la furia de Ragnarok."
+      "description": "Inmunidad total a todo control de masas mientras dure Ragnarok (R); no otorga inmunidad al daño, sigilo ni permite atravesar muros."
     }
   },
   "orianna": {
@@ -1585,7 +1585,7 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
         "abilityName": "Steadfast Presence",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": true,
-        "description": "Steadfast Presence (W) aplica anclaje e interrumpe desplazamientos enemigos."
+        "description": "Steadfast Presence (W) crea un perímetro defensivo temporal que intercepta y derriba deslizamientos enemigos dentro del área (no bloquea destellos/blinks ni inmunidad a CC)."
       },
       {
         "state": "DISPLACEMENT",
@@ -1594,7 +1594,7 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
         "abilityName": "Heroic Charge",
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
-        "description": "Heroic Charge (E) embiste a un enemigo desplazándolo hacia atrás."
+        "description": "Heroic Charge (E) embiste a un enemigo desplazándolo; solo aturde si impacta contra un muro o terreno artificial."
       },
       {
         "state": "KNOCKUP",
@@ -1622,7 +1622,7 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
         "source": "ABILITY_E",
         "abilityKey": "E",
         "abilityName": "Heroic Charge",
-        "description": "Puede estampar contra terreno creado por aliados para aturdimientos garantizados",
+        "description": "Puede proyectar al objetivo contra muros del mapa o terreno creado por aliados si la trayectoria alinea el choque (aturdimiento condicional)",
         "resultingEffect": "WALL_STUN",
         "intensity": 4
       }
@@ -1631,7 +1631,7 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
     "terrainExploiter": {
       "abilityKey": "E",
       "abilityName": "Heroic Charge",
-      "description": "Carga que estampa y aturde al objetivo si impacta contra un muro o terreno artificial."
+      "description": "Carga que aturde únicamente si el ángulo de empuje impacta al objetivo contra un muro o terreno artificial."
     },
     "antiDash": {
       "abilityKey": "W",
@@ -1639,7 +1639,7 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       "type": "ANTI_DASH_ZONE",
       "blocksDashes": true,
       "blocksBlinks": false,
-      "description": "Aura defensiva que intercepta cualquier desplazamiento enemigo, derribando e interrumpiendo la embestida."
+      "description": "Aura defensiva temporal que intercepta desplazamientos (dashes) enemigos dentro de su perímetro, pero no bloquea destellos (blinks), caminata ni objetivos imparables."
     }
   },
   "pyke": {

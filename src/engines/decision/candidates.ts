@@ -337,7 +337,8 @@ export function generateCandidates(
   all.sort((a, b) => b.pre - a.pre || a.action.championId.localeCompare(b.action.championId) || String(a.action.role).localeCompare(String(b.action.role)));
   if (restrict) return all;
   // diversidad por rol: evita que un solo rol monopolice el límite
-  const perRole = Math.ceil(limit / roles.length) + 2;
+  const effectiveLimit = opts.onlyRoles?.length === 1 ? Math.max(limit, 22) : limit;
+  const perRole = Math.ceil(effectiveLimit / roles.length) + 2;
   const counts = new Map<Role, number>();
   const out: Candidate[] = [];
   for (const c of all) {
@@ -345,7 +346,7 @@ export function generateCandidates(
     if (n >= perRole) continue;
     counts.set(c.action.role!, n + 1);
     out.push(c);
-    if (out.length >= limit) break;
+    if (out.length >= effectiveLimit) break;
   }
   // Cribado de recall sobre TODO el pool viable del parche:
   // En Modo Competitivo (`opts.competitiveMode === true`), se evalúan los 173 campeones sin la cota `roles.length <= 3`,

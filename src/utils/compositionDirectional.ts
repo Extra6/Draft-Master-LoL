@@ -41,17 +41,30 @@ export function directionalSection1(ctx: DirectionalCtx): void {
     );
 
     const isDedicatedPeeler = (b: EvaluatedParticipant) => isPeelerChampion(b.championId);
+    // Dedicated displacement resetter: peelers with displacement peel that aren't primarily frontline engage vanguards unless they have an explicit displacement/rescue tool
+    const isDisplacementResetPeeler = (b: EvaluatedParticipant) => Boolean(
+      isDedicatedPeeler(b) &&
+      b.cap.crowdControl.hasDisengagePeel &&
+      (!b.cap.offensive.hasAOEInitiation || b.cap.utility.hasEnchanterSteroid || b.cap.defensive.hasAllyRescue || b.cap.offensive.hasMajorProjectileUlt)
+    );
 
-    // 1. Forward Physical Dash Initiate (strictly requires primary 5v5 AoE, tank, suppression, or point-click knockup initiation)
+    // 1. Forward Physical Dash Initiate (excludes defensive low-dash anti-dash wardens without AoE/suppression initiation)
+    const isDefensiveLowDashWarden = Boolean(
+      a.cap.mobility.dashIntensity === 'LOW' &&
+      !a.cap.offensive.hasAOEInitiation &&
+      !a.cap.crowdControl.hasSuppression &&
+      a.cap.crowdControl.createsAntiDashZone &&
+      a.cap.crowdControl.hasDisengagePeel
+    );
     const isPhysicalDashInitiate = Boolean(
       a.cap.isMelee &&
-      hasPhysicalDash && (
+      hasPhysicalDash &&
+      !isDefensiveLowDashWarden && (
         a.cap.offensive.hasAOEInitiation ||
         a.cap.crowdControl.hasSuppression ||
         (a.cap.utility.inflatedResistancesTank && (
           a.cap.crowdControl.hasKnockup ||
           isTargetedCC ||
-          a.cap.crowdControl.hasDisengagePeel ||
           a.cap.crowdControl.hasWallStun
         )) ||
         (a.cap.crowdControl.hasKnockup && isTargetedCC)
@@ -109,7 +122,7 @@ export function directionalSection1(ctx: DirectionalCtx): void {
     if (isPhysicalDashInitiate) {
       if (isUnstoppable) {
         // Unstoppable dash initiate ignores anti-dash grounding, but post-impact displacement can reset spacing
-        const bDisplacement = enemySquad.find(b => isDedicatedPeeler(b) && b.cap.crowdControl.hasDisengagePeel);
+        const bDisplacement = enemySquad.find(b => isDisplacementResetPeeler(b));
         if (bDisplacement) {
           ledger.record({
             mechanicalEventId: `POST_IMPACT_DISPLACEMENT_RESETS_UNSTOPPABLE_${a.championId}_VS_${bDisplacement.championId}`,
@@ -140,9 +153,12 @@ export function directionalSection1(ctx: DirectionalCtx): void {
           });
         }
       } else {
-        // Stoppable Dash Initiate
+        // Stoppable Dash Initiate — track single-peeler capacity so 1 peeler cannot simultaneously reset 3 separate dashes at full value
         const bAntiDash = enemySquad.find(b => b.cap.crowdControl.createsAntiDashZone);
-        const bDisplacement = enemySquad.find(b => b !== bAntiDash && isDedicatedPeeler(b) && b.cap.crowdControl.hasDisengagePeel);
+        const alreadyCreditedPeeler = ledger.getAcceptedEvents().some(e => e.mechanicalEventId.startsWith('DISPLACEMENT_RESETS_DASH_'));
+        const bDisplacement = enemySquad.find(b => b !== bAntiDash && isDisplacementResetPeeler(b) && (
+          !alreadyCreditedPeeler || !ledger.getAcceptedEvents().some(e => e.mechanicalEventId.startsWith('DISPLACEMENT_RESETS_DASH_') && e.sourceChampions.includes(b.championId))
+        ));
 
         if (bAntiDash) {
           ledger.record({
@@ -175,6 +191,8 @@ export function directionalSection1(ctx: DirectionalCtx): void {
           });
         }
         if (!bAntiDash && !bDisplacement) {
+          const priorUnobstructed = ledger.getAcceptedEvents().filter(e => e.mechanicalEventId.startsWith('UNOBSTRUCTED_FORWARD_DASH_ENGAGE_')).length;
+          const baseShift = priorUnobstructed >= 1 ? 2.2 : 3.5;
           ledger.record({
             mechanicalEventId: `UNOBSTRUCTED_FORWARD_DASH_ENGAGE_${a.championId}_ON_${primaryEnemyCarry.championId}`,
             category: 'ENGAGE_DISENGAGE',
@@ -186,7 +204,7 @@ export function directionalSection1(ctx: DirectionalCtx): void {
             counterplay: { available: true, mechanics: ['Maintain deep defensive tether spacing and ward flank choke points'] },
             immediateConsequence: `Allied initiation (${a.championId}) commands unobstructed forward gap-close onto ${primaryEnemyCarry.championId}`,
             strategicConsequence: `Allied forward initiation reliably dictates 5v5 fight starts against enemy formations`,
-            netShift: mitigateInitiation(3.5)
+            netShift: mitigateInitiation(baseShift)
           });
         }
       }
@@ -802,7 +820,7 @@ export function directionalSection4(ctx: DirectionalCtx): void {
       !poker.cap.mobility.hasDashes &&
       poker.cap.damageProfile.dealsMagic &&
       (!poker.cap.utility.hasEnchanterSteroid || poker.cap.attackRange >= 600 || poker.cap.offensive.hasMajorProjectileUlt) &&
-      (ratingToLevel(poker.prof?.poke) >= 3 || poker.cap.attackRange >= 600)
+      (ratingToLevel(poker.prof?.poke) >= 4 || poker.cap.attackRange >= 600)
     );
 
     if (!isArtillery && !isLongRangeMarksman && !isPokeCaster) continue;
@@ -813,7 +831,7 @@ export function directionalSection4(ctx: DirectionalCtx): void {
       !b.cap.utility.inflatedResistancesTank
     ));
     const oppWall = enemySquad.find(b => b.cap.defensive.hasProjectileWall);
-    const isHeavyPokeProfile = isArtillery || ratingToLevel(poker.prof?.poke) >= 3;
+    const isHeavyPokeProfile = isArtillery || ratingToLevel(poker.prof?.poke) >= 4;
     const oppHealer = isHeavyPokeProfile
       ? enemySquad.find(b => !usedHealers.has(b.championId) && b.cap.utility.hasEnchanterSteroid)
       : undefined;
@@ -1101,17 +1119,16 @@ export function directionalSection6(ctx: DirectionalCtx): void {
 
     if (!consumer) continue;
 
-    const oppDisengager = enemySquad.find(b =>
-      !usedWomboDisengagers.has(b.championId) &&
-      (b.cap.crowdControl.createsAntiDashZone ||
-       b.cap.defensive.hasAllyRescue ||
-       (b.cap.crowdControl.hasDisengagePeel && isPeelerChampion(b.championId)))
-    );
-    const anyEnemyDisengager = enemySquad.some(b =>
+    const isRealWomboDisengager = (b: EvaluatedParticipant) => Boolean(
       b.cap.crowdControl.createsAntiDashZone ||
       b.cap.defensive.hasAllyRescue ||
-      (b.cap.crowdControl.hasDisengagePeel && isPeelerChampion(b.championId))
+      (b.cap.crowdControl.hasDisengagePeel && isPeelerChampion(b.championId) &&
+        (!b.cap.offensive.hasAOEInitiation || b.cap.utility.hasEnchanterSteroid || b.cap.offensive.hasMajorProjectileUlt))
     );
+    const oppDisengager = enemySquad.find(b =>
+      !usedWomboDisengagers.has(b.championId) && isRealWomboDisengager(b)
+    );
+    const anyEnemyDisengager = enemySquad.some(isRealWomboDisengager);
     const oppAntiDash = enemySquad.find(b => b.cap.crowdControl.createsAntiDashZone);
 
     if (oppDisengager) {
@@ -1235,7 +1252,7 @@ export function directionalSection7(ctx: DirectionalCtx): void {
         ledger.record({
           mechanicalEventId: `PROTECTED_HYPERCARRY_${hyper.championId}_FROM_${t.id}_BY_${t.coveredBy.join('+')}`,
           category: 'BACKLINE_ACCESS_PROTECTION',
-          sourceChampions: [...t.coveredBy, hyper.championId],
+          sourceChampions: [...t.coveredBy],
           sourceMechanics: t.tools,
           targetChampions: t.enemies,
           targetMechanics: [t.id === 'DIVE' ? 'hasDashes' : 'lockdownThreat'],
@@ -1302,9 +1319,22 @@ export function directionalSection8(ctx: DirectionalCtx): void {
       return a.damageType === 'MIXED' || a.damageType === 'TRUE';
     };
 
+    const isLowGoldSupportTank = (a: EvaluatedParticipant) =>
+      Boolean(a.role === 'SUPPORT' && a.cap.utility.inflatedResistancesTank);
+
     const physicalCount = allySquad.filter(isMonoPhysicalChamp).length;
     const magicCount = allySquad.filter(isMonoMagicChamp).length;
     const mixedOrTrueCount = allySquad.filter(isMixedOrTrueThreat).length;
+
+    // Resource-bearing threats (exclude zero-gold SUPPORT tanks when checking whether carry damage is actually balanced vs MR/Armor)
+    const carryPhysicalCount = allySquad.filter(a => !isLowGoldSupportTank(a) && isMonoPhysicalChamp(a)).length;
+    const carryMagicCount = allySquad.filter(a => !isLowGoldSupportTank(a) && isMonoMagicChamp(a)).length;
+    const hasDedicatedPhysicalCarry = allySquad.some(a =>
+      !a.cap.isMelee &&
+      (a.role === 'ADC' || a.role === 'MID') &&
+      isMonoPhysicalChamp(a) &&
+      (a.cap.offensive.isAutoAttackReliant || a.prof?.scaling === 'VERY_HIGH')
+    );
 
     if (physicalCount >= 4 && mixedOrTrueCount === 0) {
       const primaryAdc = allySquad.find(a => a.damageType === 'PHYSICAL' && !a.cap.isMelee) || allySquad[0];
@@ -1348,9 +1378,31 @@ export function directionalSection8(ctx: DirectionalCtx): void {
           : `Allied magic-heavy composition allows enemy frontliners to skew MR despite a single physical source`,
         netShift: monoPenalty
       });
-    } else if ((physicalCount >= 2 && magicCount >= 2) || (physicalCount >= 1 && magicCount >= 1 && (physicalCount + magicCount + mixedOrTrueCount >= 4)) || mixedOrTrueCount >= 2) {
-      const adThreat = allySquad.find(a => a.damageType === 'PHYSICAL');
-      const apThreat = allySquad.find(a => a.damageType === 'MAGIC' || a.damageType === 'MIXED');
+    } else if (carryMagicCount >= 3 && carryPhysicalCount <= 1 && !hasDedicatedPhysicalCarry && mixedOrTrueCount === 0) {
+      const primaryAp = allySquad.find(a => !isLowGoldSupportTank(a) && isMonoMagicChamp(a) && !a.cap.isMelee) || allySquad[0];
+      const hasPassiveMrTank = Boolean(primaryTank.cap.defensive.hasPassiveShield && primaryTank.cap.damageProfile.dealsMagic);
+      const skewPenalty = hasPassiveMrTank ? -2.2 : -1.5;
+      ledger.record({
+        mechanicalEventId: `MR_CARRY_SKEW_VS_${primaryTank.championId}_AGAINST_${primaryAp.championId}`,
+        category: 'DAMAGE_PROFILE_RESISTANCE',
+        sourceChampions: [primaryTank.championId],
+        sourceMechanics: ['heavyMagicCarrySkew', 'mrItemizationValue'],
+        targetChampions: [primaryAp.championId],
+        targetMechanics: ['magicHeavyCarryCore'],
+        context: { formationContext: 'Mid-to-late MR defensive itemization skew' },
+        counterplay: { available: true, mechanics: ['Priorizar Bastón del Vacío / Cryptbloom y presionar con el único carry físico lateral'] },
+        immediateConsequence: `${primaryTank.championId} y la primera línea rival optimizan Resistencia Mágica temprano frente a ${carryMagicCount} amenazas principales mágicas con baja presión física en carries`,
+        strategicConsequence: `La concentración de daño mágico en carries principales permite al rival priorizar Resistencia Mágica con alto rendimiento defensivo`,
+        netShift: skewPenalty
+      });
+    } else if (
+      (carryPhysicalCount >= 2 && carryMagicCount >= 2) ||
+      (carryPhysicalCount >= 1 && carryMagicCount >= 1 && mixedOrTrueCount >= 1) ||
+      mixedOrTrueCount >= 2 ||
+      (hasDedicatedPhysicalCarry && carryMagicCount >= 1 && (physicalCount >= 2 && magicCount >= 1))
+    ) {
+      const adThreat = allySquad.find(a => !isLowGoldSupportTank(a) && a.damageType === 'PHYSICAL') || allySquad.find(a => a.damageType === 'PHYSICAL');
+      const apThreat = allySquad.find(a => !isLowGoldSupportTank(a) && (a.damageType === 'MAGIC' || a.damageType === 'MIXED')) || allySquad.find(a => a.damageType === 'MAGIC' || a.damageType === 'MIXED');
       if (adThreat && apThreat) {
         ledger.record({
           mechanicalEventId: `BALANCED_DAMAGE_SPLITS_TANK_RESISTANCES_VS_${primaryTank.championId}_BY_${adThreat.championId}_AND_${apThreat.championId}`,
@@ -1368,8 +1420,15 @@ export function directionalSection8(ctx: DirectionalCtx): void {
       }
     }
 
+    // Avoid double-counting true damage already credited in Section 3 (SUSTAINED_SHRED_MELTS_FRONTLINE)
+    const alreadyCountedTrueShred = new Set(
+      ledger
+        .getAcceptedEvents()
+        .filter(e => e.mechanicalEventId.startsWith('SUSTAINED_SHRED_MELTS_FRONTLINE_'))
+        .flatMap(e => e.sourceChampions)
+    );
     const trueDamageThreats = allySquad.filter(
-      a => isMajorTrueDamageThreat(a.cap) || a.cap.damageProfile?.primaryStyle === 'TRUE'
+      a => (isMajorTrueDamageThreat(a.cap) || a.cap.damageProfile?.primaryStyle === 'TRUE') && !alreadyCountedTrueShred.has(a.championId)
     );
     if (trueDamageThreats.length > 0 && enemyTanks.length > 0 && magicCount + mixedOrTrueCount >= 1) {
       ledger.record({

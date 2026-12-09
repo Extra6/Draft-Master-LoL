@@ -603,7 +603,14 @@ export function needFit(champId: string, needs: string[]): number {
       case 'PHYSICAL_DAMAGE': return cap.damageProfile.primaryStyle === 'PHYSICAL';
       case 'FRONTLINE': return Boolean(cap.utility.inflatedResistancesTank);
       case 'ENGAGE': return Boolean(cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup || cap.mobility.dashIntensity === 'HIGH' || cap.crowdControl.hasHook);
-      case 'RANGED_DPS': return !cap.isMelee && cap.attackRange >= 525;
+      case 'RANGED_DPS':
+        return (
+          !cap.isMelee &&
+          cap.attackRange >= 500 &&
+          (cap.offensive.isAutoAttackReliant ||
+            cap.offensive.isOnHitHypercarry ||
+            cap.damageProfile.primaryStyle === 'PHYSICAL')
+        );
       case 'PEEL_DISENGAGE': return Boolean(cap.crowdControl.hasDisengagePeel || cap.defensive.hasAllyRescue || cap.utility.hasEnchanterSteroid);
       default: return false;
     }
@@ -773,7 +780,7 @@ function needPool(ctx: EvalContext, role: Role, need: string): string[] {
     const tier = getRoleViabilityAssessment(e.id, role, []).tier;
     if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
     if (needFit(e.id, [need]) === 100) out.push(e.id);
-    if (out.length >= 8) break;
+    if (out.length >= 12) break;
   }
   needPoolCache.set(k, out);
   return out;
@@ -979,6 +986,14 @@ export function contextualFitScore(
       const dmgW = ally.length >= 4 ? 17 : 11;
       if (candIsPhys) score += dmgW;
       else if (candIsMagic && ally.length >= 3) score -= dmgW;
+    } else if (
+      role === 'ADC' &&
+      magicCount >= 2 &&
+      physCount <= 1 &&
+      !allyCaps.some(a => !isMeleeTfOf(a.p.championId, a.cap) && a.cap.damageProfile.primaryStyle === 'PHYSICAL')
+    ) {
+      if (candIsPhys) score += ally.length >= 4 ? 10 : 6;
+      else if (candIsMagic && !cap.offensive.isAutoAttackReliant) score -= ally.length >= 4 ? 10 : 6;
     }
     if (!hasRangedDps && role === 'ADC') {
       if (!cap.isMelee && cap.attackRange >= 500 && cap.offensive.isAutoAttackReliant) {
@@ -1420,6 +1435,11 @@ export function shortlistFor(
   }
   if (!hasRangedDps && role === 'ADC') {
     addPool(contextPool(ctx, role, 'HYPERCARRY_DPS'), 5);
+    const allyMagic = allyCaps.filter(a => a.cap.damageProfile.primaryStyle === 'MAGIC').length;
+    const allyPhys = allyCaps.filter(a => a.cap.damageProfile.primaryStyle === 'PHYSICAL').length;
+    if (allyMagic >= 2 && allyPhys <= 1) {
+      addPool(needPool(ctx, role, 'PHYSICAL_DAMAGE'), sizes.perNeed + 5);
+    }
   }
   if (role === 'JUNGLE' || allyCaps.some(a => a.roleConfirmed && a.r === 'JUNGLE')) {
     addPool(contextPool(ctx, role, 'CC_PRIO'), 3);
