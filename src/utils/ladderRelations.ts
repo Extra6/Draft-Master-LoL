@@ -1,0 +1,94 @@
+/**
+ * Acceso a las relaciones entre campeones y a la itemización por contexto del ladder Master+
+ * (src/data/ladderRelations.json y ladderItemContext.json). Los archivos son grandes: se cargan bajo demanda
+ * (`loadLadderRelations()`); hasta entonces las funciones devuelven null.
+ * DM_DISABLE_LADDER=1 las apaga (backtests sin fuga).
+ */
+import type { RelEntry, RelOut, FocalCtxOut } from '../ladder/relations';
+
+interface RelData { meta: { games?: number; entries?: number; minRaw?: number; halfLifePatches?: number }; relations: Record<string, RelOut> }
+interface CtxData { meta: { games?: number; entries?: number }; itemContext: Record<string, FocalCtxOut> }
+let REL: RelData | null = null, CTX: CtxData | null = null, loading: Promise<void> | null = null;
+const disabled = () => typeof process !== 'undefined' && process.env?.DM_DISABLE_LADDER === '1';
+
+export function loadLadderRelations(): Promise<void> {
+  if (disabled()) return Promise.resolve();
+  return (loading ||= Promise.all([import('../data/ladderRelations.json'), import('../data/ladderItemContext.json')]).then(([a, b]) => {
+    REL = (a.default ?? a) as unknown as RelData; CTX = (b.default ?? b) as unknown as CtxData;
+  }).catch(() => { loading = null; }));
+}
+/** Para tests: inyecta datos sin pasar por import dinámico. */
+export function setLadderRelationsForTest(rel: RelData | null, ctx: CtxData | null) { REL = rel; CTX = ctx; loading = Promise.resolve(); }
+export const ladderRelationsAvailable = () => (REL?.meta?.entries ?? 0) > 0;
+export const ladderItemContextAvailable = () => (CTX?.meta?.entries ?? 0) > 0;
+
+const K_SHRINK = 25;
+export interface RelationStat {
+  champ: string; role: string; games: number; raw: number; winRate: number;
+  /** Win rate contraído hacia 50% (para ordenar/pesar sin sobreajustar muestras chicas). */
+  shrunk: number;
+  k: number; d: number; a: number; gpm: number; xpm: number; cspm: number; dpm: number; vpm: number;
+  /** Diferencias por minuto frente al rival de línea (focal − rival); null si no es el rival de línea. */
+  goldDiff: number | null; xpDiff: number | null; csDiff: number | null;
+}
+function toStat(e: RelEntry, role: string, lane: boolean): RelationStat {
+  const [champ, n, w, raw, k, d, a, gpm, xpm, cspm, dpm, vpm, gd, xd, csd] = e;
+  return { champ, role, games: n, raw, winRate: n ? w / n : 0, shrunk: (w + 0.5 * K_SHRINK) / (n + K_SHRINK), k, d, a, gpm, xpm, cspm, dpm, vpm, goldDiff: lane ? gd : null, xpDiff: lane ? xd : null, csDiff: lane ? csd : null };
+}
+/** Todas las relaciones de un campeón+rol con un rol del otro lado. `kind` E = enemigo, A = aliado. */
+export function ladderRelations(champ: string, role: string, kind: 'E' | 'A', otherRole: string): RelationStat[] {
+  const g = REL?.relations?.[`${champ}|${role}`]?.[kind]?.[otherRole];
+  return g ? g.map((e) => toStat(e, otherRole, kind === 'E' && otherRole === role)) : [];
+}
+const ROLES = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
+function find(champ: string, role: string, kind: 'E' | 'A', other: string, otherRole?: string): RelationStat | null {
+  for (const r of otherRole ? [otherRole] : ROLES) {
+    const e = REL?.relations?.[`${champ}|${role}`]?.[kind]?.[r]?.find((x) => x[0] === other);
+    if (e) return toStat(e, r, kind === 'E' && r === role);
+  }
+  return null;
+}
+/** Win rate y métricas de `champ` (en `role`) CONTRA `enemy` en cualquier rol (o en `enemyRole`). */
+export const ladderVs = (champ: string, role: string, enemy: string, enemyRole?: string) => find(champ, role, 'E', enemy, enemyRole);
+/** Win rate y métricas de `champ` (en `role`) JUNTO a `ally` en cualquier rol (o en `allyRole`). */
+export const ladderWith = (champ: string, role: string, ally: string, allyRole?: string) => find(champ, role, 'A', ally, allyRole);
+/** Mejores/peores relaciones (por win rate contraído) con un mínimo de partidas reales. */
+export function ladderRelationRank(champ: string, role: string, kind: 'E' | 'A', otherRole: string, order: 'best' | 'worst' = 'best', minRaw = 20, n = 5): RelationStat[] {
+  const list = ladderRelations(champ, role, kind, otherRole).filter((s) => s.raw >= minRaw);
+  list.sort((a, b) => (order === 'best' ? b.shrunk - a.shrunk : a.shrunk - b.shrunk));
+  return list.slice(0, n);
+}
+
+export interface ItemShift { id: number; games: number; pickRate: number; baseRate: number; lift: number; winRate: number }
+export interface ContextItems { key: string; games: number; raw: number; winRate: number; items: ItemShift[] }
+/** Ítems de un contexto (`ed:AP`, `ad:AD`, `el:Zed`, `ec:Zed`, `ac:Lulu`) con su diferencia contra el promedio del campeón. */
+export function ladderItemContext(champ: string, role: string, key: string): ContextItems | null {
+  const f = CTX?.itemContext?.[`${champ}|${role}`]; const c = f?.ctx?.[key];
+  if (!f || !c) return null;
+  const base = new Map(f.base.map(([id, n]) => [id, n / f.n]));
+  const items = c[3].map(([id, n, w]) => { const pr = c[0] ? n / c[0] : 0; const br = base.get(id) ?? 0; return { id, games: n, pickRate: pr, baseRate: br, lift: pr - br, winRate: n ? w / n : 0 }; });
+  return { key, games: c[0], raw: c[2], winRate: c[0] ? c[1] / c[0] : 0, items };
+}
+/** Contextos disponibles (por prefijo) de un campeón+rol. */
+export const ladderItemContextKeys = (champ: string, role: string, prefix?: string): string[] =>
+  Object.keys(CTX?.itemContext?.[`${champ}|${role}`]?.ctx ?? {}).filter((k) => !prefix || k.startsWith(prefix));
+
+/** Cambios de itemización relevantes para una situación concreta (rival de línea, enemigos, aliados): ítems que más suben/bajan. */
+export function ladderItemAdjustments(champ: string, role: string, sit: { laneOpponent?: string; enemies?: string[]; allies?: string[]; enemyMix?: 'AP' | 'AD' | 'MIX'; allyMix?: 'AP' | 'AD' | 'MIX' }, minLift = 0.08): { key: string; label: 'lane' | 'enemy' | 'ally' | 'enemyMix' | 'allyMix'; ctx: ContextItems; up: ItemShift[]; down: ItemShift[] }[] {
+  const keys: [string, 'lane' | 'enemy' | 'ally' | 'enemyMix' | 'allyMix'][] = [];
+  if (sit.enemyMix) keys.push([`ed:${sit.enemyMix}`, 'enemyMix']);
+  if (sit.allyMix) keys.push([`ad:${sit.allyMix}`, 'allyMix']);
+  if (sit.laneOpponent) keys.push([`el:${sit.laneOpponent}`, 'lane']);
+  for (const e of sit.enemies ?? []) keys.push([`ec:${e}`, 'enemy']);
+  for (const a of sit.allies ?? []) keys.push([`ac:${a}`, 'ally']);
+  const out: ReturnType<typeof ladderItemAdjustments> = [];
+  for (const [key, label] of keys) {
+    const ctx = ladderItemContext(champ, role, key); if (!ctx) continue;
+    const up = ctx.items.filter((i) => i.lift >= minLift).sort((a, b) => b.lift - a.lift);
+    // Bajan: ítems de la base que en este contexto casi no se llevan.
+    // Solo se afirma que baja un ítem si el contexto lo trae listado (los ausentes pueden estar recortados, no ser realmente raros).
+    const down = ctx.items.filter((i) => i.lift <= -minLift).sort((a, b) => a.lift - b.lift);
+    if (up.length || down.length) out.push({ key, label, ctx, up: up.slice(0, 4), down: down.slice(0, 3) });
+  }
+  return out;
+}

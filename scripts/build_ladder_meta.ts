@@ -53,4 +53,6 @@ const writeAtomic = (f: string, data: unknown) => { const tmp = f + '.tmp'; fs.w
 writeAtomic('src/data/ladderMeta.json', out.meta);
 writeAtomic('src/data/ladderDrafts.json', out.drafts);
 writeAtomic('src/data/ladderBuilds.json', out.builds);
+writeAtomic('src/data/ladderRelations.json', out.relations);
+writeAtomic('src/data/ladderItemContext.json', out.itemContext);
 console.log(`src/data/ladderMeta.json y ladderDrafts.json escritos (${Object.keys(out.meta.champions).length} campeones)`);

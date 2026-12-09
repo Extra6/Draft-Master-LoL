@@ -7,10 +7,22 @@
  */
 import type { Role } from '../types';
 import { addBuilds, type BuildAcc, type BuildParticipant } from './builds';
+import { addRelations, type RelAcc } from './relations';
 
 const POS: Record<string, Role> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };
-/** Vida media del peso por antigüedad. Larga a propósito: la muestra efectiva debe ser casi la real (cuanto mayor el sample, mejor). */
-export const LADDER_HALF_LIFE_DAYS = 120;
+/**
+ * Vida media del peso, medida en PARCHES (no en días): una partida de hace N parches pesa 0.5^(N/4).
+ * Larga a propósito: la muestra efectiva debe ser casi la real (cuanto mayor el sample, mejor).
+ */
+export const LADDER_HALF_LIFE_PATCHES = 4;
+/** Sin ranking de parches (llamadas sueltas), se estima 1 parche ≈ 14 días. */
+export const DAYS_PER_PATCH = 14;
+/** Ordena los parches presentes (nombre de temporada): 0 = el más reciente. */
+export function patchRanking(versions: Iterable<string | undefined>): Map<string, number> {
+  const set = new Set<string>(); for (const v of versions) { const p = displayPatch(v); if (p) set.add(p); }
+  const key = (p: string) => { const [a, b] = p.split('.').map(Number); return a * 1000 + b; };
+  return new Map([...set].sort((a, b) => key(b) - key(a)).map((p, i) => [p, i]));
+}
 /** Antigüedad máxima de una partida para entrar al ladder: se usan TODAS las descargadas (de cualquier parche) hasta 1 año atrás. */
 export const LADDER_MAX_AGE_DAYS = 365;
 
@@ -75,7 +87,7 @@ export function masterCount(m: LadderMatch, set: Set<string>): number {
   return all.filter((x) => set.has(x)).length;
 }
 
-export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number, opts: { patches?: string[]; stats?: Record<string, number>; master?: MasterFilter; builds?: BuildAcc } = {}): boolean {
+export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number, opts: { patches?: string[]; stats?: Record<string, number>; master?: MasterFilter; builds?: BuildAcc; relations?: RelAcc; patchRank?: Map<string, number> } = {}): boolean {
   const rej = (reason: string) => { if (opts.stats) opts.stats[reason] = (opts.stats[reason] ?? 0) + 1; return false; };
   const info = m.info; const id = m.metadata?.matchId;
   if (!info) return rej('sin_info');
@@ -94,7 +106,8 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
   const endMs = info.gameEndTimestamp ?? info.gameCreation ?? 0;
   const ageDays = endMs ? Math.max(0, (refMs - endMs) / 86_400_000) : 0;
   if (ageDays > LADDER_MAX_AGE_DAYS) return rej('demasiado_antigua');
-  const wt = Math.pow(0.5, ageDays / LADDER_HALF_LIFE_DAYS);
+  const behind = patch && opts.patchRank?.has(patch) ? opts.patchRank.get(patch)! : ageDays / DAYS_PER_PATCH;
+  const wt = Math.pow(0.5, behind / LADDER_HALF_LIFE_PATCHES);
   const byTeamRole = new Map<string, { champ: string; win: boolean }>();
   const resolved: { champ: string; role: Role; win: boolean; team: number; p: LadderParticipant }[] = [];
   for (const p of parts) {
@@ -107,6 +120,7 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
   }
   acc.matchIds.add(id);
   if (opts.builds) addBuilds(opts.builds, resolved, wt, { durationSec: info.gameDuration, patch });
+  if (opts.relations) addRelations(opts.relations, resolved, wt, { durationSec: info.gameDuration, patch });
   acc.games++; acc.gamesEff += wt;
   if (patch) acc.patches.set(patch, (acc.patches.get(patch) ?? 0) + 1);
   for (const t of info.teams ?? []) for (const b of t.bans ?? []) {
@@ -159,9 +173,9 @@ export function compactLadder(acc: LadderAcc, meta: { region: string; tier: stri
     meta: {
       patches: Object.fromEntries([...acc.patches.entries()].sort()),
       source: 'Riot API Match-V5 · SoloQ alto elo (Master+)', region: meta.region, tier: meta.tier,
-      games: acc.games, weightedGames: r4(acc.gamesEff), refDate: meta.refDate, halfLifeDays: LADDER_HALF_LIFE_DAYS,
+      games: acc.games, weightedGames: r4(acc.gamesEff), refDate: meta.refDate, halfLifePatches: LADDER_HALF_LIFE_PATCHES,
       dateRange: acc.games ? [new Date(acc.minEnd).toISOString().slice(0, 10), new Date(acc.maxEnd).toISOString().slice(0, 10)] : [null, null],
-      note: 'Agregados por campeón+rol ponderados por recencia (vida media 120 días). Sin datos individuales de jugadores.',
+      note: 'Agregados por campeón+rol ponderados por recencia (vida media 4 parches). Sin datos individuales de jugadores.',
     },
     champions, lane, pairs, presence,
   };

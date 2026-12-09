@@ -156,8 +156,47 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   const cb = compactBuilds(bacc, 5);
   const ahri = Object.entries(cb.builds).find(([k]) => k.startsWith('Ahri'))?.[1];
   assert.ok(ahri && ahri.raw === 20, 'n real de partidas');
-  assert.ok(ahri!.side && Math.round(ahri!.side.blue[0]) === 20, 'lado azul');
+  assert.ok(ahri!.side && ahri!.side.blue[0] > 18 && ahri!.side.blue[0] <= 20, 'lado azul');
   assert.ok(ahri!.patches && Object.keys(ahri!.patches).length === 2, 'por parche');
   assert.ok(ahri!.avg && ahri!.avg.k === 5, 'rendimiento medio');
+  // Relaciones entre campeones (cualquier rol) + itemización por contexto + peso por parches.
+  const { newRelAcc, compactRelations, compactItemContext } = await import('../src/ladder/relations');
+  const { patchRanking, LADDER_HALF_LIFE_PATCHES } = await import('../src/ladder/aggregate');
+  const rk = patchRanking(['16.23.1.1', '16.22.9.9', '16.20.1.1', undefined]);
+  assert.deepEqual([...rk.entries()], [['26.23', 0], ['26.22', 1], ['26.20', 2]], 'ranking de parches: 0 = el más reciente');
+  const racc = newRelAcc(); const lacc = newLadderAcc();
+  const T = ['Ahri', 'Ashe', 'Garen', 'Lux', 'Jinx', 'Zed', 'Thresh', 'Leona', 'Yasuo', 'Ekko']; // Ahri MID?: posiciones por índice%5
+  for (let i = 0; i < 30; i++) {
+    const m = mkAt('r' + i, i < 10 ? '16.23.1.1' : '16.21.1.1', 1); const win = i % 3 !== 0; // Ahri (azul) gana 2/3
+    m.info!.participants!.forEach((p: any, j: number) => {
+      p.win = j < 5 ? win : !win; p.kills = j === 0 ? 8 : 2; p.deaths = 3; p.assists = 4; p.goldEarned = j === 0 ? 15000 : j === 5 ? 12000 : 10000; p.champExperience = j === 0 ? 18000 : 15000; p.totalMinionsKilled = 200; p.visionScore = 20;
+      p.totalDamageDealtToChampions = 20000; p.magicDamageDealtToChampions = j >= 5 ? 18000 : 2000; p.physicalDamageDealtToChampions = j >= 5 ? 2000 : 18000; p.trueDamageDealtToChampions = 0;
+      p.item0 = j === 0 && j < 5 && i % 2 ? 3157 : 3089; p.item1 = 3020;
+    });
+    addMatch(lacc, m, (p) => p.championName ?? null, Date.now(), { relations: racc, patchRank: patchRanking([m.info!.gameVersion, '16.23.1.1', '16.21.1.1']) });
+  }
+  const rel = compactRelations(racc, { minRaw: 5 }).relations;
+  const ahriRel = rel['Ahri|TOP'];
+  assert.ok(ahriRel, 'Ahri en TOP (posición 0)');
+  const vsLane = ahriRel.E.TOP.find((e) => e[0] === 'Yasuo' || e[0] === 'Zed');
+  assert.ok(vsLane && vsLane[3] === 30 && Math.abs(vsLane[2] / vsLane[1] - 20 / 30) < 0.06, 'win rate contra el rival de línea');
+  const vsOtherRole = ahriRel.E.JUNGLE?.[0]; assert.ok(vsOtherRole && vsOtherRole[3] === 30, 'contra un enemigo de OTRO rol también');
+  assert.ok(ahriRel.A.JUNGLE?.[0] && ahriRel.A.SUPPORT?.[0] && ahriRel.A.MID?.[0], 'con aliados de todos los roles');
+  assert.ok(vsLane![12] > 0 && vsLane![13] > 0, 'diferencia de oro y exp contra el rival de línea');
+  assert.ok(vsLane![7] > 0 && vsLane![8] > 0 && vsLane![4] > 0, 'oro/min, exp/min y kills medias');
+  const ic = compactItemContext(racc, { minRaw: 5, minFocal: 5 }).itemContext['Ahri|TOP'];
+  assert.ok(ic && ic.ctx['ed:AP'] && ic.ctx['ec:Zed'] && ic.ctx['ac:Ashe'] && ic.ctx['el:Yasuo'] === undefined ? true : ic.ctx['el:Zed'] !== undefined || ic.ctx['el:Yasuo'] !== undefined, 'contextos de ítems');
+  assert.ok(ic.base.some(([id]) => id === 3089), 'base de ítems del campeón');
+  // peso por parches: parche más nuevo pesa 1, el de 2 atrás 0.5^(2/vida media)
+  const wA = lacc.gamesEff; assert.ok(wA < 30 && wA > 30 * Math.pow(0.5, 2 / LADDER_HALF_LIFE_PATCHES) - 1e-6, 'muestra efectiva por parches');
+  const { setLadderRelationsForTest, ladderVs, ladderWith, ladderItemAdjustments, ladderRelationRank } = await import('../src/utils/ladderRelations');
+  const outP = (await import('../src/ladder/process')).buildOutputs;
+  setLadderRelationsForTest({ meta: { entries: 1 }, relations: rel } as any, { meta: { entries: 1 }, itemContext: compactItemContext(racc, { minRaw: 5, minFocal: 5 }).itemContext } as any);
+  void outP;
+  const v = ladderVs('Ahri', 'TOP', 'Zed'); assert.ok(v && v.role === 'MID' || v?.role === 'TOP', 'ladderVs sin indicar rol');
+  const lane = ladderVs('Ahri', 'TOP', 'Yasuo', 'TOP') ?? ladderVs('Ahri', 'TOP', 'Zed', 'TOP'); assert.ok(lane && lane.goldDiff !== null && lane.goldDiff > 0, 'ladderVs rival de línea trae diferencias');
+  const ally = ladderWith('Ahri', 'TOP', 'Lux'); assert.ok(ally && ally.winRate > 0.6 && ally.role === 'ADC', 'ladderWith');
+  assert.ok(ladderRelationRank('Ahri', 'TOP', 'E', 'MID', 'best', 5).length >= 1, 'ranking de relaciones');
+  assert.ok(Array.isArray(ladderItemAdjustments('Ahri', 'TOP', { enemyMix: 'AP', enemies: ['Zed'] })), 'ajustes de ítems');
   console.log('✓ ladder: calendario de actualización; todas las partidas (cualquier parche) hasta 1 año');
 }

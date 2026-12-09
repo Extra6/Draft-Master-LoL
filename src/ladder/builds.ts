@@ -8,6 +8,8 @@ export interface BuildParticipant {
   item0?: number; item1?: number; item2?: number; item3?: number; item4?: number; item5?: number;
   summoner1Id?: number; summoner2Id?: number;
   perks?: { statPerks?: { offense?: number; flex?: number; defense?: number }; styles?: { description?: string; style?: number; selections?: { perk?: number }[] }[] };
+  champExperience?: number; magicDamageDealtToChampions?: number; physicalDamageDealtToChampions?: number; trueDamageDealtToChampions?: number;
+  challenges?: Record<string, number | undefined>;
   kills?: number; deaths?: number; assists?: number; totalDamageDealtToChampions?: number; totalMinionsKilled?: number; neutralMinionsKilled?: number; goldEarned?: number; visionScore?: number; teamId?: number;
 }
 export interface BuildCtx { durationSec?: number; patch?: string | null }

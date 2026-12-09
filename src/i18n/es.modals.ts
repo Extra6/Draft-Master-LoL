@@ -1103,4 +1103,8 @@ export const esModalsMessages = {
   "dbuild.pairs": "Ítems que se llevan juntos",
   "dbuild.patches": "Win rate por parche",
   "dbuild.raw": "{n} partidas reales de este campeón y rol",
+  "dbuild.vs": "Contra {e}",
+  "dbuild.itemsVs": "Ítems que cambian contra {e}",
+  "dbuild.gold": "oro/min",
+  "dbuild.xp": "exp/min",
 } as const;

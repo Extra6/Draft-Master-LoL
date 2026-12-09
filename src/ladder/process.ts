@@ -3,24 +3,29 @@
  * Lo usan scripts/build_ladder_meta.ts (descarga) y scripts/reprocess_ladder_cache.ts (solo caché).
  */
 import { compactBuilds, newBuildAcc } from './builds';
-import { addMatch, type MasterFilter, compactLadder, newLadderAcc, toCompactDraft, type ChampResolver, type CompactDraft, type LadderMatch } from './aggregate';
+import { compactItemContext, compactRelations, newRelAcc, REL_FIELDS } from './relations';
+import { addMatch, patchRanking, type MasterFilter, compactLadder, newLadderAcc, toCompactDraft, type ChampResolver, type CompactDraft, type LadderMatch } from './aggregate';
 
 export interface ProcessResult {
   acc: ReturnType<typeof newLadderAcc>;
   builds: ReturnType<typeof newBuildAcc>;
+  relations: ReturnType<typeof newRelAcc>;
   drafts: CompactDraft[];
   stats: Record<string, number>;
   total: number;
   valid: number;
 }
 export function processMatches(matches: Iterable<LadderMatch>, resolve: ChampResolver, now: number, patches: string[] = [], master?: MasterFilter): ProcessResult {
-  const acc = newLadderAcc(); const builds = newBuildAcc(); const stats: Record<string, number> = {}; const drafts: CompactDraft[] = [];
+  const acc = newLadderAcc(); const builds = newBuildAcc(); const relations = newRelAcc(); const stats: Record<string, number> = {}; const drafts: CompactDraft[] = [];
+  const list = [...matches];
+  // El peso por antigüedad se mide en parches: se ordenan los parches presentes (0 = el más reciente).
+  const patchRank = patchRanking(list.map((m) => m.info?.gameVersion));
   let total = 0, valid = 0;
-  for (const m of matches) {
+  for (const m of list) {
     total++;
-    if (addMatch(acc, m, resolve, now, { patches, stats, master, builds })) { valid++; const d = toCompactDraft(m, resolve); if (d) drafts.push(d); }
+    if (addMatch(acc, m, resolve, now, { patches, stats, master, builds, relations, patchRank })) { valid++; const d = toCompactDraft(m, resolve); if (d) drafts.push(d); }
   }
-  return { acc, builds, drafts, stats, total, valid };
+  return { acc, builds, relations, drafts, stats, total, valid };
 }
 
 export const MIN_VALID_MATCHES = 200;
@@ -43,5 +48,14 @@ export function buildOutputs(r: ProcessResult, o: { regions: string[]; now: numb
   const sorted = [...r.drafts].sort((a, b) => b.t - a.t).slice(0, o.draftSample ?? 400);
   const drafts = { meta: { count: sorted.length, source: 'Riot API Match-V5 · Master+', masterPlus, patches: meta.meta.patches }, drafts: sorted };
   const buildsOut = { meta: { ...compactBuilds(r.builds).meta, patches: meta.meta.patches, refDate: meta.meta.refDate, tier: 'Master+' }, builds: compactBuilds(r.builds).builds };
-  return { meta, drafts, builds: buildsOut, errors };
+  // Relaciones entre campeones e itemización por contexto: si el archivo se pasa del presupuesto se sube el mínimo de partidas.
+  const BUDGET = 4_000_000;
+  let relations = compactRelations(r.relations), minRaw = 5;
+  while (JSON.stringify(relations.relations).length > BUDGET && minRaw < 200) { minRaw = Math.ceil(minRaw * 1.5); relations = compactRelations(r.relations, { minRaw }); }
+  let ic = compactItemContext(r.relations), icMin = 12;
+  while (JSON.stringify(ic.itemContext).length > BUDGET && icMin < 200) { icMin = Math.ceil(icMin * 1.5); ic = compactItemContext(r.relations, { minRaw: icMin }); }
+  const common = { patches: meta.meta.patches, refDate: meta.meta.refDate, tier: 'Master+', games: meta.meta.games, weightedGames: meta.meta.weightedGames, halfLifePatches: meta.meta.halfLifePatches, masterPlus };
+  const relationsOut = { meta: { ...common, entries: relations.count, minRaw, fields: REL_FIELDS, note: 'Por campeón+rol: win rate y métricas contra cada campeón enemigo (E) y con cada aliado (A) de cualquier rol, agrupado por el rol del otro. Δ solo contra el rival de línea. Ponderado por parches (vida media 4).' }, relations: relations.relations };
+  const itemContextOut = { meta: { ...common, entries: ic.count, minRaw: icMin, note: 'Ítems finales por contexto: ed/ad = mix de daño enemigo/aliado (AP/AD/MIX), el = rival de línea, ec = cada enemigo, ac = cada aliado. base = promedio del campeón.' }, itemContext: ic.itemContext };
+  return { meta, drafts, builds: buildsOut, relations: relationsOut, itemContext: itemContextOut, errors };
 }

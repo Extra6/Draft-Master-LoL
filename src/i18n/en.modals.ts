@@ -1103,4 +1103,8 @@ export const enModalsMessages = {
   "dbuild.pairs": "Items built together",
   "dbuild.patches": "Win rate by patch",
   "dbuild.raw": "{n} real games of this champion and role",
+  "dbuild.vs": "Versus {e}",
+  "dbuild.itemsVs": "Items that change versus {e}",
+  "dbuild.gold": "gold/min",
+  "dbuild.xp": "xp/min",
 } as const;
