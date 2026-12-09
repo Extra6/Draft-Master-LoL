@@ -1091,4 +1091,8 @@ export const enModalsMessages = {
   'md.legend.GANK.s': 'Jungle gank: the killing side\'s jungler took part and the victim was not a jungler.',
   'md.legend.NUMBERS.s': 'Numbers advantage: 2 or more enemies killed without being a gank or fight. Whether it was an ambush or a rotation is unknown because the API has no ally positions.',
   'md.legend.TEAMFIGHT.s': 'Fight: 3 or more kills within 20 s; they are grouped into a single row.',
+  "modals.ladder.lastUpdate": "Last update: {date}",
+  "modals.ladder.added": "+{n} new games",
+  "modals.ladder.nextUpdate": "Next automatic update in {d} d {h} h {m} min (Monday 06:00 UTC; may take a few hours).",
+  "modals.ladder.pendingPatch": "Patch {patch} is being collected: {n} of {need} Master+ games. The ladder switches on its own once the minimum is reached, so it never relies on a tiny sample.",
 } as const;

@@ -8,6 +8,7 @@
 
 import { BacktestHistoryPanel } from './BacktestHistoryPanel';
 import { ladderSummary, ddragonToSeasonPatch, ladderPatchBehind } from '../utils/ladderMeta';
+import { nextLadderRefresh, splitDuration } from '../ladder/schedule';
 import { getLatestVersion } from '../services/lolService';
 import React, { useRef } from 'react';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
@@ -476,6 +477,8 @@ function LadderEvidenceInfo() {
     getLatestVersion().then((v) => { if (alive) setGamePatch(ddragonToSeasonPatch(v)); }).catch(() => {});
     return () => { alive = false; };
   }, []);
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => { const id = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(id); }, []);
   if (!s) return (
     <div data-testid="ladder-evidence" className="pt-2 border-t border-white/10 text-[10px] text-lo-silver/75">{t("modals.ladder.noData")}</div>
   );
@@ -486,6 +489,9 @@ function LadderEvidenceInfo() {
       <div className="text-lo-beige/90">{s.tier} · {t('modals.ladder.patch', { patch: s.mainPatch ?? '—' })}{multi ? ' ' + t('modals.ladder.morePatches', { n: Object.keys(s.patches).length - 1 }) : ''}</div>
       <div>{t('modals.ladder.games', { n: s.games.toLocaleString(locale === 'en' ? 'en-US' : 'es-AR') })} · {s.regions.replace(/\+/g, ', ')}</div>
       {s.dateRange && <div>{s.dateRange[0]} → {s.dateRange[1]}{s.ageDays != null ? ' · ' + t('modals.ladder.agoDays', { n: s.ageDays }) : ''}</div>}
+      <div data-testid="ladder-last-update" className="text-lo-beige/80">{s.generatedAt || s.refDate ? t('modals.ladder.lastUpdate', { date: (s.generatedAt ?? s.refDate ?? '').slice(0, 10) }) : null}{s.added !== null ? ' · ' + t('modals.ladder.added', { n: s.added.toLocaleString(locale === 'en' ? 'en-US' : 'es-AR') }) : ''}</div>
+      <div data-testid="ladder-next-update">{(() => { const c = splitDuration(nextLadderRefresh(now) - now); return t('modals.ladder.nextUpdate', { d: c.d, h: c.h, m: c.m }); })()}</div>
+      {s.pendingPatch && <div data-testid="ladder-pending-patch" className="text-sky-300/90">{t('modals.ladder.pendingPatch', { patch: s.pendingPatch.patch, n: s.pendingPatch.games.toLocaleString(locale === 'en' ? 'en-US' : 'es-AR'), need: s.pendingPatch.needed.toLocaleString(locale === 'en' ? 'en-US' : 'es-AR') })}</div>}
       <div data-testid="ladder-master-status" className={s.masterVerified ? 'text-emerald-300/90' : 'text-amber-300/90'}>{s.masterVerified ? (s.masterMinPlayers != null && s.masterMinPlayers < 10 ? t('modals.ladder.masterMajority', { n: s.masterMinPlayers }) : t('modals.ladder.masterAll')) : t('modals.ladder.masterUnverified')}</div>
       <div data-testid="ladder-calibration-note" className="mt-1 text-lo-silver/75">{t("modals.ladder.calibration")}</div>
       {s.stale && <div className="text-amber-300/90">{t("modals.ladder.stale")}</div>}

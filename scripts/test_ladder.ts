@@ -128,3 +128,20 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   assert.equal(o2.meta.meta.masterPlus.verified, false);
   console.log('✓ ladder: solo Master+ (mayoría verificada, lista completa, meta declara verificación)');
 }
+
+{
+  const { nextLadderRefresh, splitDuration, choosePatch } = await import('../src/ladder/schedule');
+  // Lunes 06:00 UTC: martes 2026-12-08 12:00Z → próximo lunes 2026-12-14 06:00Z
+  assert.equal(new Date(nextLadderRefresh(Date.parse('2026-12-08T12:00:00Z'))).toISOString(), '2026-12-14T06:00:00.000Z');
+  assert.equal(new Date(nextLadderRefresh(Date.parse('2026-12-14T05:59:00Z'))).toISOString(), '2026-12-14T06:00:00.000Z');
+  assert.equal(new Date(nextLadderRefresh(Date.parse('2026-12-14T06:00:00Z'))).toISOString(), '2026-12-21T06:00:00.000Z');
+  assert.deepEqual(splitDuration(90 * 3600_000 + 5 * 60_000), { d: 3, h: 18, m: 5 });
+  // Parche nuevo con poca muestra no reemplaza al anterior; con muestra suficiente sí.
+  const few = choosePatch([{ patch: '26.23', valid: 28000 }, { patch: '26.24', valid: 800 }]);
+  assert.equal(few.use, '26.23'); assert.deepEqual(few.pending, { patch: '26.24', games: 800, needed: 3000 });
+  const enough = choosePatch([{ patch: '26.23', valid: 28000 }, { patch: '26.24', valid: 3500 }]);
+  assert.equal(enough.use, '26.24'); assert.equal(enough.pending, null);
+  assert.equal(choosePatch([{ patch: '26.23', valid: 500 }]).use, '26.23');
+  assert.equal(choosePatch([]).use, null);
+  console.log('✓ ladder: calendario de actualización y selección de parche con muestra mínima');
+}

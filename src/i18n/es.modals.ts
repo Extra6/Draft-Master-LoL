@@ -1091,4 +1091,8 @@ export const esModalsMessages = {
   'md.legend.GANK.s': 'Gank de jungla: la jungla del lado que mata participó y la víctima no era jungla.',
   'md.legend.NUMBERS.s': 'Ventaja numérica: 2 o más rivales mataron sin ser gank ni pelea. No se sabe si fue emboscada o rotación porque la API no da posiciones aliadas.',
   'md.legend.TEAMFIGHT.s': 'Pelea: 3 o más kills en 20 s; se agrupan en una sola fila.',
+  "modals.ladder.lastUpdate": "Última actualización: {date}",
+  "modals.ladder.added": "+{n} partidas nuevas",
+  "modals.ladder.nextUpdate": "Próxima actualización automática en {d} d {h} h {m} min (lunes 06:00 UTC; puede demorar unas horas).",
+  "modals.ladder.pendingPatch": "Parche {patch} en acumulación: {n} de {need} partidas Master+. El ladder cambia solo al llegar al mínimo, para no basarse en una muestra chica.",
 } as const;

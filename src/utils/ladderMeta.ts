@@ -129,7 +129,7 @@ export function ladderChampionTotalGames(id: string): number {
   return (raw as unknown as LadderData).champions?.[id]?.n ?? 0;
 }
 
-export interface LadderSummary { games: number; patches: Record<string, number>; mainPatch: string | null; dateRange: [string, string] | null; refDate: string | null; regions: string; tier: string; ageDays: number | null; stale: boolean; masterVerified: boolean; masterMinPlayers: number | null }
+export interface LadderSummary { games: number; patches: Record<string, number>; mainPatch: string | null; dateRange: [string, string] | null; refDate: string | null; regions: string; tier: string; ageDays: number | null; stale: boolean; masterVerified: boolean; masterMinPlayers: number | null; generatedAt: string | null; added: number | null; previousGames: number | null; pendingPatch: { patch: string; games: number; needed: number } | null }
 /** Resumen para mostrar en la UI qué evidencia se está usando y qué tan fresca es. Null sin datos. */
 export function ladderSummary(now: number = Date.now()): LadderSummary | null {
   const m = (data.meta ?? {}) as any;
@@ -138,7 +138,7 @@ export function ladderSummary(now: number = Date.now()): LadderSummary | null {
   const mainPatch = Object.entries(patches).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   const end = Array.isArray(m.dateRange) ? Date.parse(`${m.dateRange[1]}T23:59:59Z`) : NaN;
   const ageDays = Number.isFinite(end) ? Math.max(0, Math.floor((now - end) / 86400000)) : null;
-  return { games: m.games, patches, mainPatch, dateRange: Array.isArray(m.dateRange) ? [m.dateRange[0], m.dateRange[1]] : null, refDate: m.refDate ?? null, regions: String(m.region ?? ''), tier: String(m.tier ?? 'Master+'), ageDays, stale: ageDays != null && ageDays > 21, masterVerified: Boolean(m.masterPlus?.verified), masterMinPlayers: typeof m.masterPlus?.minPlayers === 'number' ? m.masterPlus.minPlayers : null };
+  return { games: m.games, patches, mainPatch, dateRange: Array.isArray(m.dateRange) ? [m.dateRange[0], m.dateRange[1]] : null, refDate: m.refDate ?? null, regions: String(m.region ?? ''), tier: String(m.tier ?? 'Master+'), ageDays, stale: ageDays != null && ageDays > 21, masterVerified: Boolean(m.masterPlus?.verified), masterMinPlayers: typeof m.masterPlus?.minPlayers === 'number' ? m.masterPlus.minPlayers : null, generatedAt: typeof m.generatedAt === 'string' ? m.generatedAt : null, added: typeof m.update?.added === 'number' ? m.update.added : null, previousGames: typeof m.update?.previousGames === 'number' ? m.update.previousGames : null, pendingPatch: m.update?.pendingPatch ?? null };
 }
 
 /** Versión de Data Dragon ("16.23.1") → parche de temporada ("26.23"). Devuelve null si no es reconocible. */
