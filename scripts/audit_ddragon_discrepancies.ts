@@ -1,5 +1,5 @@
 /**
- * Auditoría de discrepancias perfil mecánico ↔ Data Dragon 16.23.1.
+ * Auditoría de discrepancias perfil mecánico ↔ Data Dragon 16.24.1.
  * Cada caso se clasifica con una regla general y evidencia textual. No modifica los perfiles:
  * el modelo (abilityModels) ya combina ambas fuentes, y la resolución queda documentada.
  */
@@ -45,10 +45,10 @@ for (const r of rows) {
     if (r.tags.get(st)?.some(f => !f.condition)) continue;
     const base = { champion: r.id, slot: r.slot, state: st, direction: 'SOLO_PERFIL' as const };
     const t = r.text.get(st);
-    if (r.profName && norm(r.profName) !== norm(r.ab.name)) items.push({ ...base, class: 'DATO_DESACTUALIZADO', evidence: `Nombre en perfil "${r.profName}" ≠ 16.23.1 "${r.ab.name}"`, resolution: 'Requiere revisar el perfil contra el parche 16.23.1' });
+    if (r.profName && norm(r.profName) !== norm(r.ab.name)) items.push({ ...base, class: 'DATO_DESACTUALIZADO', evidence: `Nombre en perfil "${r.profName}" ≠ 16.24.1 "${r.ab.name}"`, resolution: 'Requiere revisar el perfil contra el parche 16.24.1' });
     else if (OUT_OF_VOCAB.has(st)) items.push({ ...base, class: 'DIFERENCIA_DE_ALCANCE', evidence: `${st} no se expresa mediante tags <status> de Data Dragon`, resolution: 'Se conserva el estado del perfil; no hay fuente cruzada disponible' });
     else if (t) items.push({ ...base, class: t.some((f: any) => f.condition) ? 'EFECTO_IMPLICITO_O_CONDICIONAL' : 'TOOLTIP_INCOMPLETO', evidence: `La descripción oficial lo nombra sin tag <status>: "${t[0].evidence}"`, resolution: 'Confirmado por texto (confianza baja); se conserva el estado del perfil' });
-    else items.push({ ...base, class: 'REQUIERE_VERIFICACION', evidence: `Ni la descripción ni los tags de 16.23.1 mencionan ${st}`, resolution: 'Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia' });
+    else items.push({ ...base, class: 'REQUIERE_VERIFICACION', evidence: `Ni la descripción ni los tags de 16.24.1 mencionan ${st}`, resolution: 'Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia' });
   }
   for (const [st, fl] of r.tags) {
     if (r.profile.has(st)) continue;

@@ -30,9 +30,17 @@ export function useChampionSkills(championName: string, version: string | null):
     const key = `${version}|${championName}`;
     if (!skillCache.has(key)) {
       skillCache.set(key, (async () => {
-        const r = await fetch(`https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(version)}/data/en_US/champion/${encodeURIComponent(championName)}.json`);
-        if (!r.ok) throw new Error(`champion ${r.status}`);
-        const c = Object.values((await r.json()).data ?? {})[0] as { passive?: { name: string; description: string; image: { full: string } }; spells?: Array<{ name: string; description: string; image: { full: string } }> };
+        let json: any;
+        try {
+          const r = await fetch(`https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(version)}/data/en_US/champion/${encodeURIComponent(championName)}.json`);
+          if (!r.ok) throw new Error(`champion ${r.status}`);
+          json = await r.json();
+        } catch (e) {
+          const l = await fetch(`/data/en_US/champion/${encodeURIComponent(championName)}.json`);
+          if (!l.ok) throw e;
+          json = await l.json();
+        }
+        const c = Object.values(json.data ?? {})[0] as { passive?: { name: string; description: string; image: { full: string } }; spells?: Array<{ name: string; description: string; image: { full: string } }> };
         const strip = (h: string) => String(h ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         const base = `https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(version)}/img`;
         const out: ChampionSkill[] = [];

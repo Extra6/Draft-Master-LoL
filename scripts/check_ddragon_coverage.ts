@@ -1,5 +1,5 @@
 /**
- * Cobertura y consistencia: Data Dragon 16.23.1 ↔ roster ↔ perfiles mecánicos ↔ modelos de habilidad.
+ * Cobertura y consistencia: Data Dragon 16.24.1 ↔ roster ↔ perfiles mecánicos ↔ modelos de habilidad.
  * Sale con código 1 si hay campeones faltantes, duplicados, claves inconsistentes o versiones mezcladas.
  */
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ const keys = ddIds.map(i => dd.champions[i].key);
 
 if (new Set(ddIds).size !== ddIds.length) problems.push('ids DD duplicados');
 if (new Set(keys).size !== keys.length) problems.push('keys numéricas duplicadas');
-if (DATA_DRAGON_VERSION !== '16.23.1') problems.push(`versión inesperada ${DATA_DRAGON_VERSION}`);
+if (DATA_DRAGON_VERSION !== '16.24.1') problems.push(`versión inesperada ${DATA_DRAGON_VERSION}`);
 const rosterIds = OFFICIAL_173_CHAMPIONS.map(c => norm(c.id));
 for (const r of rosterIds) if (!ddNorm.has(r)) problems.push(`roster sin DD: ${r}`);
 for (const d of ddNorm.keys()) if (!rosterIds.includes(d)) problems.push(`DD fuera del roster: ${d}`);

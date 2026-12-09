@@ -8,7 +8,7 @@ import { resolveDraftmasterChampionId } from '../utils/championNumericKeys';
 import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
 
 const DDRAGON_ORIGIN = 'https://ddragon.leagueoflegends.com';
-const FALLBACK_VERSION = '16.23.1';
+const FALLBACK_VERSION = '16.24.1';
 const CACHE_KEY_CHAMPS = 'lol_champs_cache_v16_23_cdn';
 const CACHE_KEY_VERSION = 'lol_version_cache_v16_23';
 const LEGACY_CACHE_KEY_CHAMPS = 'lol_champs_cache_v16_19';

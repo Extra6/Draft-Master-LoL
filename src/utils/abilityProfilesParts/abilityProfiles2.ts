@@ -207,13 +207,6 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
     },
     "reactsToStates": [],
     "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "R",
-      "abilityName": "Void Rush",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 1.1,
-      "description": "Se sumerge bajo tierra volviéndose inalcanzable e imparable antes de embestir al objetivo marcado."
-    }
   },
   "kennen": {
     "championId": "kennen",

@@ -57,7 +57,7 @@ ok('Poppy W: intercepta dash con efectos SOLO los que dice Data Dragon (grounded
   assert.ok(x);
   const t = x.chain.join(' ');
   assert.ok(/GROUND/.test(t) && /SLOW/.test(t) && /DAMAGE:MAGIC/.test(t) && !/STUN/.test(t));
-  assert.ok(x.sources.some(f => f.source === 'DATA_DRAGON' && f.version === '16.23.1' && f.ref.includes('Poppy.json#spells[1]')));
+  assert.ok(x.sources.some(f => f.source === 'DATA_DRAGON' && f.version === '16.24.1' && f.ref.includes('Poppy.json#spells[1]')));
 });
 ok('Reglas generales: ni deriver ni extractor mencionan campeones', () => {
 

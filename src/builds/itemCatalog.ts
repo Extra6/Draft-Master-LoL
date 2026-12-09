@@ -94,11 +94,11 @@ export function parseSpells(version: string, raw: unknown): SpellCatalog {
 let runeCache: Promise<RuneCatalog> | null = null;
 let spellCache: Promise<SpellCatalog> | null = null;
 export function loadRuneCatalog(): Promise<RuneCatalog> {
-  if (!runeCache) runeCache = (async () => { const v = await getLatestVersion(); const r = await fetch(`https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(v)}/data/en_US/runesReforged.json`); if (!r.ok) throw new Error(`runes ${r.status}`); return parseRunes(v, await r.json()); })().catch((e) => { runeCache = null; throw e; });
+  if (!runeCache) runeCache = (async () => { const v = await getLatestVersion(); try { const r = await fetch(`https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(v)}/data/en_US/runesReforged.json`); if (!r.ok) throw new Error(`runes ${r.status}`); return parseRunes(v, await r.json()); } catch (e) { const l = await fetch('/data/en_US/runesReforged.json'); if (!l.ok) throw e; return parseRunes(v, await l.json()); } })().catch((e) => { runeCache = null; throw e; });
   return runeCache;
 }
 export function loadSpellCatalog(): Promise<SpellCatalog> {
-  if (!spellCache) spellCache = (async () => { const v = await getLatestVersion(); const r = await fetch(`https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(v)}/data/en_US/summoner.json`); if (!r.ok) throw new Error(`spells ${r.status}`); return parseSpells(v, await r.json()); })().catch((e) => { spellCache = null; throw e; });
+  if (!spellCache) spellCache = (async () => { const v = await getLatestVersion(); try { const r = await fetch(`https://ddragon.leagueoflegends.com/cdn/${encodeURIComponent(v)}/data/en_US/summoner.json`); if (!r.ok) throw new Error(`spells ${r.status}`); return parseSpells(v, await r.json()); } catch (e) { const l = await fetch('/data/en_US/summoner.json'); if (!l.ok) throw e; return parseSpells(v, await l.json()); } })().catch((e) => { spellCache = null; throw e; });
   return spellCache;
 }
 export const runeIconUrl = (icon: string) => `https://ddragon.leagueoflegends.com/cdn/img/${icon}`;
