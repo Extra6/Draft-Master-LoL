@@ -1,9 +1,9 @@
 {
  "version": "16.24.1",
  "note": "Clasificación automática por reglas generales con evidencia textual. No sobrescribe perfiles.",
- "total": 168,
+ "total": 167,
  "byClass": {
-  "DIFERENCIA_DE_ALCANCE": 71,
+  "DIFERENCIA_DE_ALCANCE": 70,
   "EFECTO_IMPLICITO_O_CONDICIONAL": 56,
   "REQUIERE_VERIFICACION": 22,
   "TOOLTIP_INCOMPLETO": 19
@@ -268,15 +268,6 @@
    "direction": "SOLO_DATA_DRAGON",
    "class": "DIFERENCIA_DE_ALCANCE",
    "evidence": "El perfil no sigue sistemáticamente SLOW (73% de cobertura); tag: \"Begin Charging: Galio reduces incoming magic damage by # and incoming physical damage by # and Slows himself by #%.\"",
-   "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
-  },
-  {
-   "champion": "galio",
-   "slot": "W",
-   "state": "TAUNT",
-   "direction": "SOLO_DATA_DRAGON",
-   "class": "DIFERENCIA_DE_ALCANCE",
-   "evidence": "El perfil no sigue sistemáticamente TAUNT (67% de cobertura); tag: \"Release: Galio Taunts enemy champions for between # to # seconds, deals between # and # magic damage, and refreshes the damage reduction for # seconds.\"",
    "resolution": "El modelo incorpora el tag oficial como hecho de Data Dragon"
   },
   {

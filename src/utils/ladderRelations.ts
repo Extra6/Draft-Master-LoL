@@ -92,3 +92,36 @@ export function ladderItemAdjustments(champ: string, role: string, sit: { laneOp
   }
   return out;
 }
+
+/** Roles en los que el campeón tiene datos de relaciones. */
+export const ladderFocalRoles = (champ: string): string[] => ROLES.filter((r) => !!REL?.relations?.[`${champ}|${r}`]);
+/** Todos los duelos de la misma línea de `champ` en `role` (rival de ese mismo rol), por muestra. */
+export const ladderLaneMatchups = (champ: string, role: string): RelationStat[] => ladderRelations(champ, role, 'E', role);
+
+export interface MatchupView {
+  /** 1) Misma línea: champ en `role` contra `enemy` en el mismo rol. */
+  lane: RelationStat | null;
+  /** 2) General: champ en `role` contra `enemy` en cualquier rol (suma de todos). */
+  general: { games: number; raw: number; winRate: number; byEnemyRole: RelationStat[] } | null;
+  /** 3) Otros roles: cada combinación (rol de champ, rol del rival) distinta de la misma línea, incluidos los otros roles de champ. */
+  others: { focalRole: string; enemyRole: string; stat: RelationStat }[];
+}
+/** Vista de un duelo: primero la misma línea, después en general y después en los demás roles. */
+export function ladderMatchupView(champ: string, role: string, enemy: string): MatchupView {
+  const byEnemyRole: RelationStat[] = [];
+  for (const r of ROLES) { const e = REL?.relations?.[`${champ}|${role}`]?.E?.[r]?.find((x) => x[0] === enemy); if (e) byEnemyRole.push(toStat(e, r, r === role)); }
+  const n = byEnemyRole.reduce((a, s) => a + s.games, 0), raw = byEnemyRole.reduce((a, s) => a + s.raw, 0);
+  const wins = byEnemyRole.reduce((a, s) => a + s.winRate * s.games, 0);
+  const others: MatchupView['others'] = [];
+  for (const fr of ROLES) for (const er of ROLES) {
+    if (fr === role && er === role) continue;
+    const e = REL?.relations?.[`${champ}|${fr}`]?.E?.[er]?.find((x) => x[0] === enemy);
+    if (e) others.push({ focalRole: fr, enemyRole: er, stat: toStat(e, er, fr === er) });
+  }
+  others.sort((a, b) => b.stat.games - a.stat.games);
+  return {
+    lane: byEnemyRole.find((s) => s.role === role) ?? null,
+    general: byEnemyRole.length ? { games: n, raw, winRate: n ? wins / n : 0, byEnemyRole } : null,
+    others,
+  };
+}

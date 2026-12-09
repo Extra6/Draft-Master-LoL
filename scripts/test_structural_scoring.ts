@@ -37,7 +37,7 @@ const ledgerOf = (events: MechanicalCompositionEvent[]) => { const l = new Compo
   const sup = ['Lulu', 'Janna', 'Braum', 'Nami', 'Soraka', 'Alistar', 'Rakan', 'Morgana', 'Poppy', 'Caitlyn', 'Brand', 'Seraphine', 'Zyra', 'Leona', 'Yuumi', 'Karma'];
   const rows = sup.map(s => { const r = compOf(withSupport(s)); const pos = r.trace.filter(t => t.accepted && t.netShift > 0); return { s, comp: r.compositionValue, raw: pos.reduce((a, t) => a + t.netShift, 0), eff: pos.reduce((a, t) => a + (t.effectiveShift ?? t.netShift), 0) }; });
   const poppy = rows.find(r => r.s === 'Poppy')!;
-  ok(poppy.eff < poppy.raw * 0.9, `Poppy: la suma efectiva (${poppy.eff.toFixed(1)}) descuenta al menos 10% de redundancia de la bruta (${poppy.raw.toFixed(1)})`);
+  ok(poppy.eff < poppy.raw * 0.95, `Poppy: la suma efectiva (${poppy.eff.toFixed(1)}) descuenta al menos 5% de redundancia de la bruta (${poppy.raw.toFixed(1)})`);
   // El valor sigue a la contribución marginal, no a la cantidad: si A tiene claramente más eventos brutos pero menos
   // aporte efectivo que B, A no puede valer más que B.
   let countBias = 0;

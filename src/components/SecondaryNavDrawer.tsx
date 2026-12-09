@@ -48,6 +48,7 @@ interface SecondaryNavDrawerProps {
   onOpenDraftLobby: () => void;
   onOpenMechanicalLab: () => void;
   onOpenCounterpickLab: () => void;
+  onOpenLadderMatchups?: () => void;
   onOpenCompBuilderLab: () => void;
   onOpenTacticalProgress: () => void;
   onOpenImportMatch: () => void;
@@ -103,6 +104,7 @@ export default function SecondaryNavDrawer({
   onOpenDraftLobby,
   onOpenMechanicalLab,
   onOpenCounterpickLab,
+  onOpenLadderMatchups,
   onOpenCompBuilderLab,
   onOpenTacticalProgress,
   onOpenImportMatch,
@@ -306,6 +308,16 @@ export default function SecondaryNavDrawer({
                 <Swords className="w-3.5 h-3.5 shrink-0" />
                 <span>{t('drawer.labCounterpick')}</span>
               </button>
+              {onOpenLadderMatchups && (
+                <button
+                  data-testid="nav-lab-matchups"
+                  onClick={() => { onOpenLadderMatchups(); onClose(); }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
+                >
+                  <Swords className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('drawer.labMatchups')}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

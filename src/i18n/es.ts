@@ -56,6 +56,7 @@ export const esMessages = {
   'drawer.labLobby': 'Torneo y Escenarios Tácticos',
   'drawer.labMechanical': 'Lab. de Mecánicas',
   'drawer.labCounterpick': 'Lab. de Counterpicks',
+  'drawer.labMatchups': 'Matchups Master+',
   'drawer.labCompBuilder': 'Constructor 5v5',
   'drawer.labProgress': 'Progreso Táctico',
   'drawer.labReplay': 'Replay del Draft',

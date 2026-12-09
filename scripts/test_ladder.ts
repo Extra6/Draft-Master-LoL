@@ -198,5 +198,11 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   const ally = ladderWith('Ahri', 'TOP', 'Lux'); assert.ok(ally && ally.winRate > 0.6 && ally.role === 'ADC', 'ladderWith');
   assert.ok(ladderRelationRank('Ahri', 'TOP', 'E', 'MID', 'best', 5).length >= 1, 'ranking de relaciones');
   assert.ok(Array.isArray(ladderItemAdjustments('Ahri', 'TOP', { enemyMix: 'AP', enemies: ['Zed'] })), 'ajustes de ítems');
+  const { ladderMatchupView, ladderLaneMatchups, ladderFocalRoles } = await import('../src/utils/ladderRelations');
+  const mv = ladderMatchupView('Ahri', 'TOP', 'Zed');
+  assert.ok(mv.lane && mv.lane.role === 'TOP' && mv.lane.raw === 30, 'matchup: misma línea primero');
+  assert.ok(mv.general && mv.general.raw === 30, 'matchup: general = suma de todos los roles del rival (Zed solo juega TOP)');
+  assert.ok(ladderMatchupView('Ahri', 'TOP', 'Leona').others.length >= 1 && ladderMatchupView('Ahri', 'TOP', 'Leona').lane === null, 'matchup: rival de otro rol aparece en "otros roles" y sin línea');
+  assert.ok(ladderLaneMatchups('Ahri', 'TOP').some((s) => s.champ === 'Zed') && ladderFocalRoles('Ahri').includes('TOP'), 'lista de la misma línea y roles con datos');
   console.log('✓ ladder: calendario de actualización; todas las partidas (cualquier parche) hasta 1 año');
 }

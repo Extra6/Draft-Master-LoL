@@ -58,6 +58,7 @@ export const enMessages: Record<TranslationKey, string> = {
   'drawer.labLobby': 'Tournament & Tactical Scenarios',
   'drawer.labMechanical': 'Mechanics Lab',
   'drawer.labCounterpick': 'Counterpick Lab',
+  'drawer.labMatchups': 'Master+ matchups',
   'drawer.labCompBuilder': '5v5 Builder',
   'drawer.labProgress': 'Tactical Progress',
   'drawer.labReplay': 'Draft Replay',

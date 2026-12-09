@@ -141,6 +141,7 @@ const TacticalProgressModal = lazy(() =>
 );
 const MechanicalLabModal = lazy(() => import("./components/MechanicalLabModal"));
 const CounterpickLabModal = lazy(() => import("./components/CounterpickLabModal"));
+const LadderMatchupsModal = lazy(() => import("./components/LadderMatchupsModal"));
 const CompositionBuilderLabModal = lazy(() => import("./components/CompositionBuilderLabModal"));
 const DraftReplayModal = lazy(() => import("./components/DraftReplayModal"));
 const ImportMatchModal = lazy(() => import("./components/ImportMatchModal"));
@@ -414,6 +415,7 @@ export default function App() {
   const [showTacticalProgressModal, setShowTacticalProgressModal] = useState(false);
   const [showMechanicalLab, setShowMechanicalLab] = useState(false);
   const [showCounterpickLab, setShowCounterpickLab] = useState(false);
+  const [showLadderMatchups, setShowLadderMatchups] = useState(false);
   const [showCompBuilderLab, setShowCompBuilderLab] = useState(false);
   const [showDraftReplay, setShowDraftReplay] = useState(false);
   const [showImportMatch, setShowImportMatch] = useState(false);
@@ -3664,6 +3666,8 @@ export default function App() {
           />
         )}
 
+        {showLadderMatchups && <LadderMatchupsModal isOpen={showLadderMatchups} onClose={() => setShowLadderMatchups(false)} allChampions={champions} />}
+
         {showCounterpickLab && (
           <CounterpickLabModal
             isOpen={showCounterpickLab}
@@ -3727,6 +3731,7 @@ export default function App() {
             }}
             onOpenMechanicalLab={() => setShowMechanicalLab(true)}
             onOpenCounterpickLab={() => setShowCounterpickLab(true)}
+            onOpenLadderMatchups={() => setShowLadderMatchups(true)}
             onOpenCompBuilderLab={() => setShowCompBuilderLab(true)}
             onOpenTacticalProgress={() => setShowTacticalProgressModal(true)}
             onOpenImportMatch={() => setShowImportMatch(true)}

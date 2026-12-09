@@ -118,7 +118,9 @@ export function compactRelations(acc: RelAcc, opts: { minRaw?: number; perGroup?
     for (const [gk, arr] of groups) {
       const [kind, role] = gk.split('|');
       arr.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-      (out[kind as 'E' | 'A'])[role] = arr.slice(0, cap); count += Math.min(arr.length, cap);
+      // Los duelos de la misma línea se guardan casi completos (se listan y buscan todos); el resto se recorta.
+      const c = kind === 'E' && role === fk.split('|')[1] ? Math.max(cap, 80) : cap;
+      (out[kind as 'E' | 'A'])[role] = arr.slice(0, c); count += Math.min(arr.length, c);
     }
     relations[fk] = out;
   }
