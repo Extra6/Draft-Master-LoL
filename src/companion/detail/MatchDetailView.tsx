@@ -5,7 +5,7 @@ import type { MatchDetail, MatchDetailPlayer } from '../matchDetailTypes';
 import { buildFeed, fmtClock, groupFights, groupPurchases, laneOpponent, myDuels, seriesDiff, teamGoldDiff, type FeedItem } from './matchDetailModel';
 import { champName } from './champInfo';
 import { rankPlayers, type RankedPlayer, type RankFeature } from './matchRanking';
-import { analyzeTeams, laneMatchup, laneRows, teamPlans } from './matchComps';
+import { analyzeTeams, laneAverage, laneMatchup, laneRows, teamCompValue, teamPlans } from './matchComps';
 import { buildMatchCoach, type CoachFinding, type Txt } from './matchCoach';
 import { SHARDS, SHARD_ROWS, shardUrl } from './statShards';
 import { DamageBar, LineChart, VsBar, type ChartMarker, type LineSeries } from './charts';
@@ -121,6 +121,7 @@ function CompPanel({ match, detail, dd }: { match: PostGameMatchInput; detail: M
   const myTeam = detail.players.find((p) => p.participantId === match.myParticipantId)?.teamId;
   const [open, setOpen] = useState<100 | 200 | null>(null);
   const stCls: Record<string, string> = { STRONG: 'text-emerald-300 border-emerald-400/40', VIABLE: 'text-sky-300 border-sky-400/40', WEAK: 'text-red-300 border-red-400/40', UNRESOLVED: 'text-lo-silver border-white/20' };
+  const compValues = Object.fromEntries(comps.map((c) => [c.teamId, teamCompValue(detail, c.teamId)])) as Record<number, number | null>;
   const detailOf = (c: ReturnType<typeof analyzeTeams>[number]) => {
     const plans = teamPlans(detail, c.teamId); const lanes = laneRows(detail, c.teamId);
     const sum = match.teams.find((x) => x.teamId === c.teamId); const win = detail.players.find((p) => p.teamId === c.teamId)?.win;
@@ -130,10 +131,15 @@ function CompPanel({ match, detail, dd }: { match: PostGameMatchInput; detail: M
     if (sum) notes.push(t('md.comp.note.result', { res: t(win ? 'hist.win' : 'hist.loss'), tw: sum.towers, dr: sum.dragons, ba: sum.barons }));
     return (
       <div className="mt-2 pt-2 border-t border-white/10 space-y-2" data-testid="md-comp-detail">
+        <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px]" data-testid="md-comp-values">
+          {compValues[c.teamId] !== null && compValues[c.teamId] !== undefined && <span><b className="text-lo-beige">{t('md.comp.value', { v: compValues[c.teamId]! })}</b></span>}
+          {laneAverage(lanes) !== null && <span className="text-lo-silver">{t('md.comp.laneAvg', { v: laneAverage(lanes)! })}</span>}
+          {plans[0] && <span className="text-lo-silver">{t('md.comp.bestPlan', { v: plans[0].score })}</span>}
+        </div>
         <div><div className="text-[10px] uppercase text-lo-gold font-bold mb-0.5">{t('md.comp.read')}</div><ul className="text-[11px] text-lo-silver space-y-0.5">{notes.map((n, i) => <li key={i}>· {n}</li>)}</ul></div>
         {plans.length > 0 && <div><div className="text-[10px] uppercase text-lo-gold font-bold mb-0.5">{t('md.comp.plans')}</div>
           <div className="space-y-1">{plans.map((pl) => (
-            <div key={pl.winCondition} className="text-[11px]"><div className="flex items-center gap-1.5 flex-wrap"><span className={`px-1.5 rounded border text-[9px] uppercase ${stCls[pl.status]}`}>{t(`md.comp.st.${pl.status}` as TranslationKey)}</span><b className="text-lo-beige">{t(`md.wc.${pl.winCondition}` as TranslationKey)}</b><span className="text-lo-silver/70">{pl.champions.slice(0, 4).join(', ')}</span></div>
+            <div key={pl.winCondition} className="text-[11px]"><div className="flex items-center gap-1.5 flex-wrap"><span className={`px-1.5 rounded border text-[9px] uppercase ${stCls[pl.status]}`}>{t(`md.comp.st.${pl.status}` as TranslationKey)}</span><b className="text-lo-beige">{t(`md.wc.${pl.winCondition}` as TranslationKey)}</b><span className="tabular-nums text-lo-silver">{Math.round(pl.score)}/100</span><span className="text-lo-silver/70">{pl.champions.slice(0, 4).join(', ')}</span></div>
               {locale === 'es' && pl.plan && <div className="text-lo-silver/80 pl-1">{pl.plan}{pl.status === 'WEAK' && pl.limitation ? ` (${pl.limitation})` : ''}</div>}</div>
           ))}</div></div>}
         {lanes.length > 0 && <div><div className="text-[10px] uppercase text-lo-gold font-bold mb-0.5">{t('md.comp.lanes')}</div>
@@ -162,7 +168,7 @@ function CompPanel({ match, detail, dd }: { match: PostGameMatchInput; detail: M
               <div className="flex items-center gap-1 mb-1"><b className={c.teamId === 100 ? 'text-sky-300' : 'text-red-300'}>{t(c.teamId === 100 ? 'md.side.100' : 'md.side.200')}</b>{c.teamId === myTeam && <span className="text-lo-gold text-[9px]">★</span>}
                 <span className="flex gap-0.5 ml-1">{detail.players.filter((p) => p.teamId === c.teamId).map((p) => <Champ key={p.participantId} dd={dd} p={p} size={18} />)}</span><span className="ml-auto text-lo-silver/60">{open === c.teamId ? '▲' : '▼'}</span></div>
               <div className="text-lo-beige/90">{Object.entries(c.classes).map(([k2, v]) => `${v} ${k2}`).join(' · ')}</div>
-              <div className="text-lo-silver">{t('md.comp.dmg', { phys: c.physPct, magic: c.magicPct })} · {t('md.comp.front', { n: c.frontline })}</div>
+              <div className="text-lo-silver">{t('md.comp.dmg', { phys: c.physPct, magic: c.magicPct })}{c.truePct >= 3 ? ` · ${t('md.comp.true', { p: c.truePct })}` : ''} · {t('md.comp.front', { n: c.frontline })}{compValues[c.teamId] != null && <> · <b className="text-lo-beige">{t('md.comp.value', { v: compValues[c.teamId]! })}</b></>}</div>
             </button>
             {open === c.teamId && detailOf(c)}
           </div>
@@ -493,10 +499,12 @@ function TimelineTab({ match, detail, analysis, dd, focusSec }: { match: PostGam
       </div>
     );
   };
+  const towerText = (raw: string) => { const [lane = '', type = ''] = raw.split(' '); const l = lane.includes('TOP') ? 'TOP' : lane.includes('MID') ? 'MID' : lane.includes('BOT') ? 'BOT' : 'OTHER'; const ty = ['OUTER_TURRET', 'INNER_TURRET', 'BASE_TURRET', 'NEXUS_TURRET'].includes(type) ? type : 'OTHER'; return `${t(`md.tower.lane.${l}` as TranslationKey)} · ${t(`md.tower.type.${ty}` as TranslationKey)}`; };
+  const eliteText = (e?: string) => t(`vod.elite.${['DRAGON', 'BARON_NASHOR', 'RIFTHERALD', 'HORDE', 'ATAKHAN'].includes(e ?? '') ? e : 'OTHER'}` as TranslationKey);
   const ObjRow = ({ f }: { key?: Key; f: FeedItem }) => (
     <div data-testid="md-feed-row" className={`rounded border ${f.mine ? 'border-lo-gold/40' : 'border-white/10'} bg-black/25 px-2 py-1 text-[11px] flex items-center gap-2`}>
       <span className="w-10 text-lo-silver tabular-nums">{fmtClock(f.sec)}</span>
-      <span className="flex-1 text-lo-beige">{f.kind === 'TOWER' ? `${t(f.towerLost ? 'md.feed.towerLost' : 'md.feed.towerTaken')} ${f.text}` : `${t(f.mine ? 'md.feed.eliteTaken' : 'md.feed.eliteLost')} ${f.elite ?? ''}`}</span>
+      <span className="flex-1 text-lo-beige">{f.kind === 'TOWER' ? `${t(f.towerLost ? 'md.feed.towerLost' : 'md.feed.towerTaken')} ${towerText(f.text)}` : `${t(f.mine ? 'md.feed.eliteTaken' : 'md.feed.eliteLost')} ${eliteText(f.elite)}`}</span>
     </div>
   );
   return (

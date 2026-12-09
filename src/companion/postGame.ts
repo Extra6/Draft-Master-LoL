@@ -156,6 +156,9 @@ export interface PhasePerformance {
 export interface DeathConsequence {
   kind: 'ELITE_LOST' | 'TOWER_LOST' | 'GOLD_SWING' | 'PRE_OBJECTIVE_WINDOW';
   delaySec: number;
+  /** Épico perdido (para localizar el texto en la interfaz). */
+  monster?: string;
+  inhibitor?: boolean;
   label: string;
   severity: ImpactSeverity;
 }
@@ -1188,8 +1191,10 @@ function analyzeDeaths(
           (other.type === 'BUILDING_KILL' && other.killerTeamId === me.teamId)),
     );
 
+    // Misma regla que el detalle de partida: 3+ kills dentro de 20 s (contando esta) es una pelea grupal.
+    const killsWithin20s = timeline.events.filter((other) => other.type === 'CHAMPION_KILL' && Math.abs(other.timestampMs - ev.timestampMs) <= 20_000).length;
     const context: DeathContext =
-      alliedDeathsNearby >= 1 || attackersCount >= 4 || enemyDeathsNearby >= 2
+      killsWithin20s >= 3 || alliedDeathsNearby >= 1 || attackersCount >= 4 || enemyDeathsNearby >= 2
         ? 'TEAMFIGHT'
         : attackersCount <= 1
           ? 'SOLO'
@@ -1214,6 +1219,7 @@ function analyzeDeaths(
         consequences.push({
           kind: 'ELITE_LOST',
           delaySec,
+          monster: obj.monsterType,
           label: `${delaySec}s después el rival tomó ${monsterLabelEs(obj.monsterType)}`,
           severity: sev,
         });
@@ -1223,6 +1229,7 @@ function analyzeDeaths(
         consequences.push({
           kind: 'TOWER_LOST',
           delaySec,
+          inhibitor: isInhib,
           label: `${delaySec}s después cayó ${isInhib ? 'un inhibidor' : 'una torre'} aliada`,
           severity: isInhib ? 'HIGH' : 'MODERATE',
         });

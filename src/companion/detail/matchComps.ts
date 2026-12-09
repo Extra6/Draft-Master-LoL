@@ -7,6 +7,7 @@ import type { ItemInfo } from '../../builds/itemCatalog';
 import type { MatchDetail, MatchDetailPlayer } from '../matchDetailTypes';
 import { champTags } from './champInfo';
 import { identifyTeamWinConditions } from '../../utils/compositionWinConditions';
+import { evaluateCompositionValue } from '../../utils/compositionValueEngine';
 
 export const ROLE_MAP: Record<string, Role> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };
 
@@ -97,4 +98,17 @@ export function laneRows(d: MatchDetail, teamId: 100 | 200): LaneRow[] {
     rows.push({ role, mine, opp, expected: laneMatchup(d, mine.participantId)?.value ?? null, goldAt10: a !== undefined && b !== undefined ? a - b : null });
   }
   return rows;
+}
+
+/** Valor de la composición del draft (0–100, ~50 parejo) frente al rival según el motor de composición; null si no se puede evaluar. */
+export function teamCompValue(d: MatchDetail, teamId: 100 | 200): number | null {
+  const side = (t: number) => d.players.filter((p) => p.teamId === t && p.championId && p.role && ROLE_MAP[p.role]).map((p) => ({ championId: p.championId as string, role: ROLE_MAP[p.role as string], roleConfirmed: true }));
+  const a = side(teamId), b = side(teamId === 100 ? 200 : 100);
+  if (a.length < 5 || b.length < 5) return null;
+  try { return Math.round(evaluateCompositionValue({ allyTeam: a, enemyTeam: b } as never).compositionValue); } catch { return null; }
+}
+/** Promedio del matchup esperado de las 5 líneas de un equipo (datos Master+ / motor de línea). */
+export function laneAverage(rows: LaneRow[]): number | null {
+  const v = rows.map((r) => r.expected).filter((x): x is number => x !== null);
+  return v.length ? Math.round(v.reduce((a, x) => a + x, 0) / v.length) : null;
 }

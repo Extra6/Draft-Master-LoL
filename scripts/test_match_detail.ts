@@ -84,4 +84,25 @@ ok(!/MonkeyKing/.test(txtKeys), 'el feedback usa nombres visibles (Wukong), no c
   const rows = groupFights(feed, mine.teamId, (id) => dd!.players.find((p) => p.participantId === id)?.teamId);
   ok(rows.filter((r) => r.kind === 'FIGHT').length === 1, 'kills encadenadas se agrupan en una sola pelea');
 }
+{
+  // Valores de la composición, torres tras muerte sin intercambio y texto de la muerte coherente con la pelea.
+  const { teamCompValue, laneAverage, laneRows } = await import('../src/companion/detail/matchComps');
+  const m2: any = demoRiotMatch(); const d2 = m2.detail;
+  if (d2) {
+    const v1 = teamCompValue(d2, 100), v2 = teamCompValue(d2, 200);
+    ok(v1 !== null && v2 !== null && v1 >= 0 && v1 <= 100 && v2 >= 0 && v2 <= 100, `valor de composición de ambos equipos (${v1} / ${v2})`);
+    const avg = laneAverage(laneRows(d2, 100)); ok(avg === null || (avg >= 0 && avg <= 100), 'promedio de matchups de línea');
+  }
+  const { analyzePostGame: apg } = await import('../src/companion/postGame');
+  const dth = m2.timeline.events.find((e: any) => e.type === 'CHAMPION_KILL' && e.victimId === m2.myParticipantId);
+  if (dth) {
+    const solo = { ...dth, assistingIds: [] as number[], killerId: dth.killerId };
+    const near = (dt: number, victim: number) => ({ ...dth, timestampMs: dth.timestampMs + dt, victimId: victim, assistingIds: [] as number[] });
+    const others = m2.players ?? m2.detail?.players ?? [];
+    const v = (n: number) => (others.filter((p: any) => p.participantId !== m2.myParticipantId)[n]?.participantId ?? 1);
+    const base = (evs: any[]) => ({ ...m2, timeline: { ...m2.timeline, events: [...m2.timeline.events.filter((e: any) => e.type !== 'CHAMPION_KILL' || e.victimId !== m2.myParticipantId), ...evs] } });
+    const fight = apg(base([solo, near(8_000, v(0)), near(16_000, v(1))])).deaths.events.find((e: any) => Math.abs(e.timestampSec - dth.timestampMs / 1000) <= 1);
+    ok(fight?.context === 'TEAMFIGHT', 'con 3+ kills en 20 s la muerte es pelea grupal, no duelo 1v1');
+  }
+}
 if (failed) process.exit(1);

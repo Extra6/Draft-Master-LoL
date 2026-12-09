@@ -112,16 +112,30 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
     }
   }
 
-  // 3. Muertes que precedieron a un objetivo rival (el equipo quedó en inferioridad).
+  // 3. Muertes que precedieron a un objetivo rival. Épicos (dragón/barón/heraldo/larvas) y torres se separan: el consejo es distinto.
   const enemyTeam = me.teamId === 100 ? 200 : 100;
-  const enemyObjs = events.filter((e) => (e.type === 'ELITE_MONSTER_KILL' && e.killerTeamId === enemyTeam) || (e.type === 'BUILDING_KILL' && e.killerTeamId === enemyTeam && e.buildingType === 'TOWER_BUILDING'));
-  const costly = myDeaths.map((k) => ({ k, obj: enemyObjs.find((o) => o.timestampMs > k.timestampMs && o.timestampMs - k.timestampMs <= 60_000) })).filter((x) => x.obj);
+  const epicName = (m?: string) => (m === 'DRAGON' ? 'Dragon' : m === 'BARON_NASHOR' ? 'Baron' : m === 'RIFTHERALD' ? 'Herald' : m === 'HORDE' ? 'Voidgrubs' : m === 'ATAKHAN' ? 'Atakhan' : 'epic');
+  const enemyEpics = events.filter((e) => e.type === 'ELITE_MONSTER_KILL' && e.killerTeamId === enemyTeam);
+  const enemyTowers = events.filter((e) => e.type === 'BUILDING_KILL' && e.killerTeamId === enemyTeam && e.buildingType === 'TOWER_BUILDING');
+  const within = (k: { timestampMs: number }, list: typeof events) => list.find((o) => o.timestampMs > k.timestampMs && o.timestampMs - k.timestampMs <= 60_000);
+  const costly = myDeaths.map((k) => ({ k, obj: within(k, enemyEpics) })).filter((x) => x.obj);
   if (costly.length > 0) {
     issues.push({
       id: 'death-objective', kind: 'ISSUE', severity: costly.length >= 2 ? 3 : 2, area: 'OBJECTIVES', sec: Math.round(costly[0].k.timestampMs / 1000),
       title: { key: 'mc.deathObjective', params: { n: costly.length } },
-      evidence: costly.slice(0, 3).map((x) => ({ key: x.obj!.type === 'ELITE_MONSTER_KILL' ? 'mc.ev.deathThenElite' : 'mc.ev.deathThenTower', params: { time: fmtClock(x.k.timestampMs / 1000), s: Math.round((x.obj!.timestampMs - x.k.timestampMs) / 1000), what: x.obj!.type === 'ELITE_MONSTER_KILL' ? x.obj!.monsterType : '' } })),
+      evidence: costly.slice(0, 3).map((x) => ({ key: 'mc.ev.deathThenElite', params: { time: fmtClock(x.k.timestampMs / 1000), s: Math.round((x.obj!.timestampMs - x.k.timestampMs) / 1000), what: epicName((x.obj as { monsterType?: string }).monsterType) } })),
       action: { key: 'mc.act.noDeathBeforeObj' },
+    });
+  }
+  // Torres: solo cuentan las muertes que no se intercambiaron (si el equipo ganó la pelea, la torre no es consecuencia de la muerte).
+  const tradedAt = (k: { timestampMs: number }) => (analysis?.deaths.events ?? []).find((e) => Math.abs(e.timestampSec - k.timestampMs / 1000) <= 2)?.traded;
+  const towerDeaths = myDeaths.filter((k) => !within(k, enemyEpics)).map((k) => ({ k, obj: within(k, enemyTowers) })).filter((x) => x.obj && tradedAt(x.k) !== true);
+  if (towerDeaths.length > 0) {
+    issues.push({
+      id: 'death-tower', kind: 'ISSUE', severity: towerDeaths.length >= 3 ? 2 : 1, area: 'OBJECTIVES', sec: Math.round(towerDeaths[0].k.timestampMs / 1000),
+      title: { key: 'mc.deathTower', params: { n: towerDeaths.length } },
+      evidence: towerDeaths.slice(0, 3).map((x) => ({ key: 'mc.ev.deathThenTower', params: { time: fmtClock(x.k.timestampMs / 1000), s: Math.round((x.obj!.timestampMs - x.k.timestampMs) / 1000), what: '' } })),
+      action: { key: 'mc.act.deathBeforeTower' },
     });
   }
 
@@ -199,11 +213,11 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
 
   // 8. Objetivos rivales tomados mientras estabas muerto (ventana de reaparición del análisis).
   const dead = analysis?.deaths.events ?? [];
-  const missed = enemyObjs.filter((o) => o.type === 'ELITE_MONSTER_KILL' && dead.some((e) => o.timestampMs / 1000 >= e.timestampSec && o.timestampMs / 1000 <= e.timestampSec + e.respawnWindowSec));
+  const missed = enemyEpics.filter((o) => dead.some((e) => o.timestampMs / 1000 >= e.timestampSec && o.timestampMs / 1000 <= e.timestampSec + e.respawnWindowSec));
   if (missed.length > 0) {
     issues.push({ id: 'missed-obj', kind: 'ISSUE', severity: 2, area: 'OBJECTIVES', sec: Math.round(missed[0].timestampMs / 1000),
       title: { key: 'mc.missedObj', params: { n: missed.length } },
-      evidence: missed.slice(0, 3).map((o) => ({ key: 'mc.ev.eliteAt', params: { time: fmtClock(o.timestampMs / 1000), what: (o as { monsterType: string }).monsterType } })),
+      evidence: missed.slice(0, 3).map((o) => ({ key: 'mc.ev.eliteAt', params: { time: fmtClock(o.timestampMs / 1000), what: epicName((o as { monsterType?: string }).monsterType) } })),
       action: { key: 'mc.act.noDeathBeforeObj' } });
   }
 

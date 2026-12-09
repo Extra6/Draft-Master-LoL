@@ -62,6 +62,8 @@ export interface VodMoment {
   itemName?: string;
   /** Texto de impacto desde analyzePostGame(match).deaths.events. */
   impactText?: string;
+  /** Datos estructurados de la muerte para armar el texto en el idioma de la interfaz. */
+  death?: { context: string; attackers: number; traded: boolean; consequences: { kind: string; delaySec: number; monster?: string; inhibitor?: boolean; gold?: number }[] };
   /** Etiqueta textual limpia (para notas y accesibilidad). */
   label: string;
   noteId?: string;
@@ -187,6 +189,7 @@ export function extractVodMoments({
           assistingChamps,
           allyTeam: false,
           impactText: deathEv?.summary,
+          death: deathEv ? { context: deathEv.context, attackers: deathEv.attackersCount, traded: deathEv.traded, consequences: deathEv.consequences.map((c) => ({ kind: c.kind, delaySec: c.delaySec, monster: c.monster, inhibitor: c.inhibitor })) } : undefined,
           label: deathEv?.summary ?? `${killerChamp ?? '?'} -> ${victimChamp ?? '?'}`,
         });
       } else if (k.killerId === myId) {

@@ -388,6 +388,16 @@ export function VodReviewPanel({
     return t(`vod.elite.${kind}` as TranslationKey);
   };
 
+  /** Texto de la muerte en el idioma de la interfaz (contexto, intercambio y consecuencias). */
+  const deathNote = (m: VodMoment) => {
+    const d = m.death!;
+    const ctx = t(`vod.death.ctx.${d.context}` as TranslationKey, { n: d.attackers });
+    const cons = d.consequences.filter((c) => c.kind === 'ELITE_LOST' || c.kind === 'TOWER_LOST').map((c) => c.kind === 'ELITE_LOST'
+      ? t('vod.death.elite', { s: c.delaySec, o: eliteLabel(c.monster as VodMoment['eliteKind']) })
+      : t(c.inhibitor ? 'vod.death.inhib' : 'vod.death.tower', { s: c.delaySec }));
+    return `${ctx}, ${t(d.traded ? 'vod.death.traded' : 'vod.death.untraded')} — ${cons.length ? cons.join('; ') : t('vod.death.noLoss')}.`;
+  };
+
   const momentHeading = (m: VodMoment) => {
     if (m.kind === 'COSTLY_DEATH') return t('vod.kind.COSTLY_DEATH');
     if (m.kind === 'DEATH') return t('vod.kind.DEATH');
@@ -762,9 +772,9 @@ export function VodReviewPanel({
                   </div>
                 )}
 
-                {(m.kind === 'DEATH' || m.kind === 'COSTLY_DEATH') && m.impactText && (
+                {(m.kind === 'DEATH' || m.kind === 'COSTLY_DEATH') && (m.death || m.impactText) && (
                   <div className={`text-[11px] leading-snug ${m.kind === 'COSTLY_DEATH' ? 'text-amber-200' : 'text-lo-silver'}`}>
-                    {m.impactText}
+                    {m.death ? deathNote(m) : m.impactText}
                   </div>
                 )}
 
