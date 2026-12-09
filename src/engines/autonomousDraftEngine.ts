@@ -1106,8 +1106,20 @@ export function analyzeCompositionDeterministic(
       const opp = winner === 'BLUE' ? redEval : blueEval;
       const favWinConEs = formatWinConEs(fav.primaryWinCondition);
       const oppWinConEs = formatWinConEs(opp.primaryWinCondition);
+      const favDisadvantage = fav.strategicDisadvantages[0]?.trim().replace(/\.+$/, '');
+      const formattedVulnerability = favDisadvantage
+        ? favDisadvantage
+            .replace(/\bprimera línea aliada\b/gi, 'primera línea')
+            .replace(/\blínea aliada\b/gi, 'línea de ese bando')
+            .replace(/\baliada\b/gi, 'de ese bando')
+            .replace(/\baliado\b/gi, 'de ese bando')
+            .replace(/^[A-ZÁÉÍÓÚ]/, ch => ch.toLowerCase())
+        : '';
+      const vulnerabilityClause = formattedVulnerability
+        ? `y explotando su principal vulnerabilidad (${formattedVulnerability})`
+        : 'y castigando sus ventanas de enfriamiento';
       winningReason = sanitizeCompetitiveProse(
-        `Ventaja estructural para ${winner === 'BLUE' ? 'Lado Azul' : 'Lado Rojo'} (${fav.compositionValue} vs ${opp.compositionValue}) basada en ${favWinConEs}. El equipo opuesto puede disputar la partida ejecutando alrededor de ${oppWinConEs} y castigando ${fav.strategicDisadvantages[0] || 'las ventanas de enfriamiento'}.`
+        `Ventaja estructural para ${winner === 'BLUE' ? 'Lado Azul' : 'Lado Rojo'} (${fav.compositionValue} vs ${opp.compositionValue}) basada en ${favWinConEs}. El equipo opuesto puede disputar la partida ejecutando alrededor de ${oppWinConEs} ${vulnerabilityClause}.`
       );
     }
   }

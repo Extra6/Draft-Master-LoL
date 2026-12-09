@@ -849,8 +849,8 @@ function evaluateDuoLaneValueAt(
         : `${allyAdc.championId} must preserve health and avoid walking up without wave cover.`,
       netShift: rawSpacingShift,
       keyFactor: favorsAlly ? 'Ranged Spacing & Zone Harass' : 'Opposing Ranged Zone Control',
-      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} dictate trading distance via superior reach.` : undefined,
-      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} command superior spacing and poke.` : undefined
+      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} imponen la distancia de intercambio por mayor alcance.` : undefined,
+      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} imponen superioridad de espaciado y desgaste (poke).` : undefined
     });
   }
 
@@ -872,7 +872,7 @@ function evaluateDuoLaneValueAt(
         counterplay: `${allySupp.championId} must bait out the spell shield with secondary abilities before committing key initiations.`,
         netShift: -5.0,
         keyFactor: 'Spell Shield Neutralization of Engage',
-        disadvantage: `${oppSupp.championId}'s defensive shield blocks ${allySupp.championId}'s initiation.`
+        disadvantage: `El escudo defensivo de ${oppSupp.championId} bloquea la iniciación de ${allySupp.championId}.`
       });
     } else if (isHook && oppHasProjectileBlock) {
       ledger.recordInteraction({
@@ -884,7 +884,7 @@ function evaluateDuoLaneValueAt(
         counterplay: `${allySupp.championId} must wait out the projectile barrier or find orthogonal hook angles.`,
         netShift: -4.0,
         keyFactor: 'Projectile Barrier Block',
-        disadvantage: `Enemy projectile barrier intercepts ${allySupp.championId}'s hook.`
+        disadvantage: `La barrera antiproyectiles rival intercepta el gancho de ${allySupp.championId}.`
       });
     } else if (!isHook && oppHasPointAndClickPeel && (allyAdcCap?.mobility.hasDashes || allyAdcCap?.isMelee)) {
       ledger.recordInteraction({
@@ -896,7 +896,7 @@ function evaluateDuoLaneValueAt(
         counterplay: `${allyAdc.championId} must wait for ${oppSupp.championId} to burn defensive crowd control before dashing in.`,
         netShift: -3.5,
         keyFactor: 'Point-and-Click Peel Interruption',
-        disadvantage: `${oppSupp.championId}'s targeted crowd control interrupts ${allyAdc.championId}'s dive.`
+        disadvantage: `El control dirigido de ${oppSupp.championId} frena el seguimiento de entrada de ${allyAdc.championId}.`
       });
     } else if (!isHook && oppHasPeel) {
       ledger.recordInteraction({
@@ -908,7 +908,7 @@ function evaluateDuoLaneValueAt(
         counterplay: `${allySupp.championId} must look for engage angles when ${oppSupp.championId}'s peel abilities are on cooldown.`,
         netShift: -2.5,
         keyFactor: 'Disengage Negation of All-In',
-        disadvantage: `${oppSupp.championId}'s peel tools reset ${allySupp.championId}'s initiation.`
+        disadvantage: `Las herramientas de desenganche de ${oppSupp.championId} reinician la iniciación de ${allySupp.championId}.`
       });
     } else if (isOppAdcCounterHazard && !isHook) {
       ledger.recordInteraction({
@@ -920,7 +920,7 @@ function evaluateDuoLaneValueAt(
         counterplay: `${allySupp.championId} should avoid diving onto high-durability melee carries without significant health advantages.`,
         netShift: -4.0,
         keyFactor: 'Counter-Engage Hazard',
-        disadvantage: `Diving ${oppAdc.championId} triggers dangerous close-quarters retaliatory trades.`
+        disadvantage: `Saltar sobre ${oppAdc.championId} activa intercambios cuerpo a cuerpo muy peligrosos.`
       });
     } else {
       let engageLethality = isHook ? 13.5 : 11.0;
@@ -935,7 +935,7 @@ function evaluateDuoLaneValueAt(
         counterplay: `${oppAdc.championId} and ${oppSupp.championId} must maintain strict wave positioning behind allied minions.`,
         netShift: engageVal,
         keyFactor: engageVal >= 4.0 ? 'Lethal All-In Conversion' : undefined,
-        advantage: `${allySupp.championId}'s initiation provides lethal all-in kill threat paired with ${allyAdc.championId}'s follow-up.`
+        advantage: `La iniciación de ${allySupp.championId} genera amenaza letal de all-in junto al seguimiento de ${allyAdc.championId}.`
       });
     }
   }
@@ -967,7 +967,7 @@ function evaluateDuoLaneValueAt(
         counterplay: `${oppSupp.championId} must wait out the projectile barrier or find orthogonal hook angles.`,
         netShift: 4.0,
         keyFactor: 'Projectile Barrier Defense',
-        advantage: `Allied projectile barrier intercepts ${oppSupp.championId}'s hook.`
+        advantage: `La barrera antiproyectiles aliada intercepta el gancho de ${oppSupp.championId}.`
       });
     } else if (!isHook && allyHasPointAndClickPeel && (oppAdcCap?.mobility.hasDashes || oppAdcCap?.isMelee)) {
       ledger.recordInteraction({
@@ -979,7 +979,7 @@ function evaluateDuoLaneValueAt(
         counterplay: `${oppAdc.championId} must avoid diving into ${allySupp.championId}'s targeted crowd control.`,
         netShift: 3.5,
         keyFactor: 'Point-and-Click Peel Defense',
-        advantage: `${allySupp.championId}'s targeted crowd control halts enemy dive follow-up.`
+        advantage: `El control dirigido de ${allySupp.championId} detiene la entrada rival.`
       });
     } else if (!isHook && allyHasPeel) {
       ledger.recordInteraction({
@@ -1003,7 +1003,7 @@ function evaluateDuoLaneValueAt(
         counterplay: `${oppSupp.championId} should avoid diving onto high-durability melee carries without significant health advantages.`,
         netShift: 4.0,
         keyFactor: 'Counter-Engage Hazard',
-        advantage: `Enemy diving ${allyAdc.championId} triggers dangerous close-quarters retaliatory trades.`
+        advantage: `Si el rival salta sobre ${allyAdc.championId}, activa intercambios cuerpo a cuerpo muy desfavorables para ellos.`
       });
     } else {
       let engageLethality = isHook ? 13.5 : 11.0;
@@ -1018,7 +1018,7 @@ function evaluateDuoLaneValueAt(
         counterplay: `${allyAdc.championId} must play defensively behind the minion wave and avoid face-checking unwarded bushes.`,
         netShift: -engageVal,
         keyFactor: engageVal >= 4.0 ? 'Vulnerability to Enemy Kill Lane' : undefined,
-        disadvantage: `${oppSupp.championId}'s initiation threatens lethal burst paired with ${oppAdc.championId}'s follow-up.`
+        disadvantage: `La iniciación de ${oppSupp.championId} genera amenaza letal junto al seguimiento de ${oppAdc.championId}.`
       });
     }
   }
@@ -1057,8 +1057,8 @@ function evaluateDuoLaneValueAt(
           : `${allyAdc.championId} must avoid extended trades against steroid-empowered auto-attacks.`,
         netShift: steroidShift,
         keyFactor: favorsAlly ? 'Empowered Attack Trade Synergy' : 'Opposing Enchanter Trade Amplification',
-        advantage: favorsAlly ? `${allySupp.championId}'s steroid buffs amplify ${allyAdc.championId}'s damage.` : undefined,
-        disadvantage: !favorsAlly ? `${oppSupp.championId}'s steroid buffs amplify ${oppAdc.championId}'s damage.` : undefined
+        advantage: favorsAlly ? `Las mejoras de ${allySupp.championId} potencian el daño sostenido de ${allyAdc.championId}.` : undefined,
+        disadvantage: !favorsAlly ? `Las mejoras de ${oppSupp.championId} potencian el daño de ${oppAdc.championId}.` : undefined
       });
     }
   }
@@ -1101,8 +1101,8 @@ function evaluateDuoLaneValueAt(
       counterplay: 'Bait rescue or delivery cooldowns before committing full 2v2 all-ins.',
       netShift: netRescueSyn,
       keyFactor: favorsAlly ? 'Rescue-Delivery Turnaround Duo' : 'Opposing Rescue-Delivery Duo',
-      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} enable aggressive all-in turnaround with safety net.` : undefined,
-      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} enable aggressive turnaround all-ins.` : undefined,
+      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} habilitan all-in agresivo con red de rescate mutua.` : undefined,
+      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} habilitan respuestas agresivas con red de rescate.` : undefined,
     });
   }
 
@@ -1130,8 +1130,8 @@ function evaluateDuoLaneValueAt(
         : `${allyAdc.championId} must avoid trading health in early levels and farm conservatively.`,
       netShift: burstShift,
       keyFactor: favorsAlly ? 'Early Trade Burst Dominance' : 'Opposing Early Trade Burst',
-      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} win short trade exchanges via superior early burst.` : undefined,
-      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} command superior early trade burst.` : undefined
+      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} ganan intercambios cortos por mayor daño temprano.` : undefined,
+      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} imponen mayor daño en intercambios tempranos.` : undefined
     });
   }
 
@@ -1159,8 +1159,8 @@ function evaluateDuoLaneValueAt(
         : `${allyAdc.championId} must seek decisive all-in angles before being whittled down.`,
       netShift: sustainShift,
       keyFactor: favorsAlly ? 'Sustain & Shield War of Attrition' : 'Opposing Sustain Recovery',
-      advantage: favorsAlly ? `${allySupp.championId}'s sustain absorbs trade damage over time.` : undefined,
-      disadvantage: !favorsAlly ? `${oppSupp.championId}'s sustain outlasts allied health resources.` : undefined
+      advantage: favorsAlly ? `El sostenimiento de ${allySupp.championId} absorbe el daño de intercambio con el paso de la línea.` : undefined,
+      disadvantage: !favorsAlly ? `El sostenimiento de ${oppSupp.championId} desgasta los recursos del dúo aliado.` : undefined
     });
   }
 
@@ -1177,7 +1177,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${oppSupp.championId} must withhold shields until after shield-breaking cooldowns are expended.`,
       netShift: 3.5,
       keyFactor: 'Shield Shatter Counterplay',
-      advantage: `${allySupp.championId}'s shield-breaking tools dismantle enemy barriers.`
+      advantage: `Las herramientas anti-escudos de ${allySupp.championId} rompen las barreras enemigas.`
     });
   }
   if (oppSuppCap?.offensive.hasShieldBreak && (allySuppCap?.utility.hasEnchanterSteroid || allySuppCap?.defensive.hasPassiveShield)) {
@@ -1190,7 +1190,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${allySupp.championId} must withhold shields until after shield-breaking cooldowns are expended.`,
       netShift: -3.5,
       keyFactor: 'Opposing Shield Shatter',
-      disadvantage: `${oppSupp.championId}'s shield-breaking tools dismantle allied shielding.`
+      disadvantage: `Las herramientas anti-escudos de ${oppSupp.championId} anulan los escudos aliados.`
     });
   }
 
@@ -1204,7 +1204,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${oppAdc.championId} must disengage and wait for basic attack immunity to dissipate.`,
       netShift: 3.0,
       keyFactor: 'Basic Attack Negation Zone',
-      advantage: `${allySupp.championId}'s protection zone shuts down enemy auto-attacks.`
+      advantage: `La zona de protección de ${allySupp.championId} bloquea los ataques básicos enemigos.`
     });
   }
   if (oppSuppCap?.defensive.hasBasicAttackImmunity && allyAdcCap?.offensive.isAutoAttackReliant) {
@@ -1217,7 +1217,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${allyAdc.championId} must disengage and wait for basic attack immunity to dissipate.`,
       netShift: -3.0,
       keyFactor: 'Opposing Basic Attack Negation',
-      disadvantage: `${oppSupp.championId}'s protection zone shuts down allied auto-attacks.`
+      disadvantage: `La zona de protección de ${oppSupp.championId} bloquea los ataques básicos aliados.`
     });
   }
 
@@ -1232,7 +1232,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${oppAdc.championId} must hold key ultimate abilities until the projectile barrier expires.`,
       netShift: 3.5,
       keyFactor: 'Projectile Ultimate Interception',
-      advantage: `${allySupp.championId}'s projectile wall intercepts ${oppAdc.championId}'s ultimate.`
+      advantage: `El muro de proyectiles de ${allySupp.championId} intercepta la definitiva de ${oppAdc.championId}.`
     });
   }
   if (oppSuppCap?.defensive.hasProjectileWall && allyAdcCap?.offensive.hasMajorProjectileUlt) {
@@ -1245,7 +1245,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${allyAdc.championId} must hold key ultimate abilities until the projectile barrier expires.`,
       netShift: -3.5,
       keyFactor: 'Opposing Projectile Ultimate Block',
-      disadvantage: `${oppSupp.championId}'s projectile barrier intercepts ${allyAdc.championId}'s ultimate.`
+      disadvantage: `La barrera de proyectiles de ${oppSupp.championId} intercepta la definitiva de ${allyAdc.championId}.`
     });
   }
 
@@ -1260,7 +1260,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${oppAdc.championId} must wait out ${allySupp.championId}'s targeted crowd control before stepping up to trade.`,
       netShift: 2.5,
       keyFactor: 'Targeted Crowd Control Trade Disarm',
-      advantage: `${allySupp.championId}'s targeted crowd control neutralizes ${oppAdc.championId}'s basic attack trades.`
+      advantage: `El control dirigido de ${allySupp.championId} neutraliza los intercambios de ${oppAdc.championId}.`
     });
   }
   if (oppSuppCap?.crowdControl.hasPointAndClickCC && allyAdcCap?.offensive.isAutoAttackReliant) {
@@ -1273,7 +1273,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${allyAdc.championId} must respect ${oppSupp.championId}'s targeted crowd control.`,
       netShift: -2.5,
       keyFactor: 'Opposing Targeted Crowd Control Disarm',
-      disadvantage: `${oppSupp.championId}'s targeted crowd control shuts down ${allyAdc.championId}'s auto-attack trades.`
+      disadvantage: `El control dirigido de ${oppSupp.championId} corta los ataques básicos de ${allyAdc.championId}.`
     });
   }
 
@@ -1350,7 +1350,7 @@ function evaluateDuoLaneValueAt(
           counterplay: `${oppAdc.championId} must concede lane priority and call for jungle assistance to break the minion freeze.`,
           netShift: 4.5,
           keyFactor: 'Freeze Control & Experience Denial',
-          advantage: `Superior waveclear and engage threat allows ${allyAdc.championId} + ${allySupp.championId} to deny farm and freeze the lane.`
+          advantage: `La limpieza superior y amenaza de iniciación de ${allyAdc.championId} + ${allySupp.championId} permiten congelar oleadas y negar súbditos.`
         });
       } else {
         ledger.recordInteraction({
@@ -1362,7 +1362,7 @@ function evaluateDuoLaneValueAt(
           counterplay: `${oppAdc.championId} must thin incoming minion waves before they crash to protect turret plates.`,
           netShift: 2.5,
           keyFactor: 'Bot Lane Wave Control & Crash Pressure',
-          advantage: `Superior waveclear allows ${allyAdc.championId} + ${allySupp.championId} to control wave tempo.`
+          advantage: `La limpieza de oleadas superior permite a ${allyAdc.championId} + ${allySupp.championId} controlar el ritmo de la línea.`
         });
       }
     } else if (waveDiff <= -1.0) {
@@ -1386,7 +1386,7 @@ function evaluateDuoLaneValueAt(
           counterplay: `${allyAdc.championId} must stay patient and wait for wave resets or jungle assistance.`,
           netShift: -4.5,
           keyFactor: 'Opposing Minion Freeze & Zone Denial',
-          disadvantage: `The opposing duo commands waveclear and kill threat to freeze the minion wave.`
+          disadvantage: `El dúo rival combina empuje y amenaza letal para congelar la oleada.`
         });
       } else {
         ledger.recordInteraction({
@@ -1398,7 +1398,7 @@ function evaluateDuoLaneValueAt(
           counterplay: `${allyAdc.championId} must last hit carefully under turret.`,
           netShift: -2.5,
           keyFactor: 'Opposing Bot Lane Wave Shove',
-          disadvantage: `The opposing duo commands superior waveclear, pinning the allied lane under turret.`
+          disadvantage: `El dúo rival empuja más rápido y encierra la línea aliada bajo torre.`
         });
       }
     }
@@ -1424,7 +1424,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${oppAdc.championId} and ${oppSupp.championId} must avoid entering close-quarters melee combat.`,
       netShift: 4.5,
       keyFactor: 'Close-Quarters Combat Supremacy',
-      advantage: `${allyAdc.championId} decisively out-trades the enemy carry in direct combat.`
+      advantage: `${allyAdc.championId} supera con claridad al carry rival en combate directo.`
     });
   }
   if (
@@ -1443,7 +1443,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${allyAdc.championId} and ${allySupp.championId} must avoid entering close-quarters melee combat.`,
       netShift: -4.5,
       keyFactor: 'Opposing Close-Quarters Combat Supremacy',
-      disadvantage: `${oppAdc.championId} decisively out-trades the allied carry in direct combat.`
+      disadvantage: `${oppAdc.championId} supera con claridad al carry aliado en combate directo.`
     });
   }
 
@@ -1480,7 +1480,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${oppAdc.championId} must concede turret plates and retreat when massive waves crash.`,
       netShift: 4.5,
       keyFactor: 'Turret Dive Crash Threat',
-      advantage: `${allyAdc.championId} + ${allySupp.championId} can execute lethal tower dives on wave crashes.`
+      advantage: `${allyAdc.championId} + ${allySupp.championId} pueden ejecutar dives letales bajo torre al estrellar oleadas.`
     });
   } else if (oppCanCrashDive && !allyCanCrashDive) {
     ledger.recordInteraction({
@@ -1492,7 +1492,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${allyAdc.championId} must back off and concede the turret plate when large waves crash.`,
       netShift: -4.5,
       keyFactor: 'Opposing Turret Dive Crash Threat',
-      disadvantage: `${oppAdc.championId} + ${oppSupp.championId} command dive lethal pressure on crashed waves.`
+      disadvantage: `${oppAdc.championId} + ${oppSupp.championId} imponen presión letal de dive bajo torre al estrellar oleadas.`
     });
   }
 
@@ -1522,7 +1522,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${allyAdc.championId} requires extensive jungle babysitting to survive bot lane.`,
       netShift: -6.0,
       keyFactor: 'ADC Role Viability Deficit',
-      disadvantage: `${allyAdc.championId} cannot contest farm or lane presence in the carry position.`
+      disadvantage: `${allyAdc.championId} no logra disputar súbditos ni presencia en línea como tirador.`
     });
   } else if (oppAdcUnviable && !allyAdcUnviable && allyHasBotCombatThreat) {
     ledger.recordInteraction({
@@ -1534,7 +1534,7 @@ function evaluateDuoLaneValueAt(
       counterplay: `${oppAdc.championId} must avoid 2v2 combat commitments entirely.`,
       netShift: 6.0,
       keyFactor: 'Opposing ADC Role Deficit',
-      advantage: `${allyAdc.championId} exploits ${oppAdc.championId}'s complete lack of carry damage and wave tools.`
+      advantage: `${allyAdc.championId} explota la falta total de daño sostenido y empuje de ${oppAdc.championId}.`
     });
   }
 

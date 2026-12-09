@@ -286,7 +286,7 @@ function buildAccessAndControlProfile(
 
     if (
       isPeelerChampion(a.championId) ||
-      a.cap.crowdControl.hasDisengagePeel ||
+      (a.cap.crowdControl.hasDisengagePeel && (a.role === 'SUPPORT' || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid)) ||
       a.cap.crowdControl.createsAntiDashZone ||
       a.cap.crowdControl.hasGrounding ||
       a.cap.defensive.hasAllyRescue

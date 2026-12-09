@@ -18,14 +18,7 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "R",
-      "abilityName": "The Hextech Ultimatum",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 0.5,
-      "description": "Salta sobre el objetivo volviéndose brevemente inalcanzable durante el desplazamiento antes de encerrarlo en el hexágono."
-    }
+    "conditionalEffects": []
   },
   "ahri": {
     "championId": "ahri",
@@ -52,14 +45,7 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "R",
-      "abilityName": "Chronobreak",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 0.5,
-      "description": "Rebobina hacia su holograma volviéndose brevemente inalcanzable e invulnerable durante el retroceso."
-    }
+    "conditionalEffects": []
   },
   "akali": {
     "championId": "akali",
@@ -88,14 +74,7 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "R",
-      "abilityName": "Last Caress",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 0.5,
-      "description": "Desata un corte semicircular y retrocede volviéndose brevemente inalcanzable al reposicionarse."
-    }
+    "conditionalEffects": []
   },
   "akshan": {
     "championId": "akshan",
@@ -783,7 +762,14 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "The Hextech Ultimatum",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.5,
+      "description": "Salta sobre el objetivo volviéndose brevemente inalcanzable durante el desplazamiento antes de encerrarlo en el hexágono."
+    }
   },
   "cassiopeia": {
     "championId": "cassiopeia",
@@ -1096,7 +1082,14 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Chronobreak",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.5,
+      "description": "Rebobina hacia su holograma volviéndose brevemente inalcanzable e invulnerable durante el retroceso."
+    }
   },
   "elise": {
     "championId": "elise",
@@ -1167,7 +1160,14 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Last Caress",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.5,
+      "description": "Desata un corte semicircular y retrocede volviéndose brevemente inalcanzable al reposicionarse."
+    }
   },
   "ezreal": {
     "championId": "ezreal",

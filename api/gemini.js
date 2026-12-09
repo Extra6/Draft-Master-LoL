@@ -15183,14 +15183,7 @@ var ABILITY_PART_1 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "R",
-      "abilityName": "The Hextech Ultimatum",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 0.5,
-      "description": "Salta sobre el objetivo volvi\xE9ndose brevemente inalcanzable durante el desplazamiento antes de encerrarlo en el hex\xE1gono."
-    }
+    "conditionalEffects": []
   },
   "ahri": {
     "championId": "ahri",
@@ -15217,14 +15210,7 @@ var ABILITY_PART_1 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "R",
-      "abilityName": "Chronobreak",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 0.5,
-      "description": "Rebobina hacia su holograma volvi\xE9ndose brevemente inalcanzable e invulnerable durante el retroceso."
-    }
+    "conditionalEffects": []
   },
   "akali": {
     "championId": "akali",
@@ -15253,14 +15239,7 @@ var ABILITY_PART_1 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "R",
-      "abilityName": "Last Caress",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 0.5,
-      "description": "Desata un corte semicircular y retrocede volvi\xE9ndose brevemente inalcanzable al reposicionarse."
-    }
+    "conditionalEffects": []
   },
   "akshan": {
     "championId": "akshan",
@@ -15948,7 +15927,14 @@ var ABILITY_PART_1 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "The Hextech Ultimatum",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.5,
+      "description": "Salta sobre el objetivo volvi\xE9ndose brevemente inalcanzable durante el desplazamiento antes de encerrarlo en el hex\xE1gono."
+    }
   },
   "cassiopeia": {
     "championId": "cassiopeia",
@@ -16261,7 +16247,14 @@ var ABILITY_PART_1 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Chronobreak",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.5,
+      "description": "Rebobina hacia su holograma volvi\xE9ndose brevemente inalcanzable e invulnerable durante el retroceso."
+    }
   },
   "elise": {
     "championId": "elise",
@@ -16332,7 +16325,14 @@ var ABILITY_PART_1 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Last Caress",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.5,
+      "description": "Desata un corte semicircular y retrocede volvi\xE9ndose brevemente inalcanzable al reposicionarse."
+    }
   },
   "ezreal": {
     "championId": "ezreal",
@@ -17330,14 +17330,7 @@ var ABILITY_PART_2 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "R",
-      "abilityName": "Frozen Tomb",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 2.5,
-      "description": "Al lanzarse sobre s\xED misma queda encapsulada en hielo puro, volvi\xE9ndose inalcanzable e invulnerable durante 2.5s."
-    }
+    "conditionalEffects": []
   },
   "katarina": {
     "championId": "katarina",
@@ -17833,7 +17826,14 @@ var ABILITY_PART_2 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Frozen Tomb",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 2.5,
+      "description": "Al lanzarse sobre s\xED misma queda encapsulada en hielo puro, volvi\xE9ndose inalcanzable e invulnerable durante 2.5s."
+    }
   },
   "locke": {
     "championId": "locke",
@@ -19080,7 +19080,14 @@ var ABILITY_PART_2 = {
       "description": "Sentido s\xEDsmico que muestra pulsos de movimiento enemigo; no otorga visi\xF3n verdadera ni habilita selecci\xF3n de objetivos en sigilo."
     },
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Void Rush",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 1.5,
+      "description": "Se sumerge y arremete volvi\xE9ndose inalcanzable durante el desplazamiento antes de impactar al objetivo marcado."
+    }
   },
   "rell": {
     "championId": "rell",
@@ -19403,14 +19410,7 @@ var ABILITY_PART_3 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "R",
-      "abilityName": "Hallucinate",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 0.5,
-      "description": "Desaparece brevemente volvi\xE9ndose inalcanzable al dividirse junto a su clon para esquivar habilidades clave."
-    }
+    "conditionalEffects": []
   },
   "senna": {
     "championId": "senna",
@@ -19428,14 +19428,7 @@ var ABILITY_PART_3 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "P",
-      "abilityName": "Sovereign's Domination",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 1,
-      "description": "Durante la animaci\xF3n de posesi\xF3n de un espectro enemigo ca\xEDdo se vuelve inalcanzable e invulnerable."
-    }
+    "conditionalEffects": []
   },
   "seraphine": {
     "championId": "seraphine",
@@ -19578,14 +19571,7 @@ var ABILITY_PART_3 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "W",
-      "abilityName": "You and Me!",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 1,
-      "description": "Permanece inalcanzable mientras est\xE1 adherida a un aliado, evitando habilidades de objetivo \xFAnico."
-    }
+    "conditionalEffects": []
   },
   "shaco": {
     "championId": "shaco",
@@ -19615,10 +19601,10 @@ var ABILITY_PART_3 = {
     "conditionalEffects": [],
     "invulnerability": {
       "abilityKey": "R",
-      "abilityName": "Death Mark",
+      "abilityName": "Hallucinate",
       "type": "UNTARGETABLE",
-      "durationSeconds": 0.75,
-      "description": "Desaparece en sombras volvi\xE9ndose inalcanzable durante 0.75s antes de marcar al objetivo prioritario."
+      "durationSeconds": 0.5,
+      "description": "Desaparece brevemente volvi\xE9ndose inalcanzable al dividirse junto a su clon para esquivar habilidades clave."
     }
   },
   "shen": {
@@ -20910,7 +20896,14 @@ var ABILITY_PART_3 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "P",
+      "abilityName": "Sovereign's Domination",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 1,
+      "description": "Durante la animaci\xF3n de posesi\xF3n de un espectro enemigo ca\xEDdo se vuelve inalcanzable e invulnerable."
+    }
   },
   "viktor": {
     "championId": "viktor",
@@ -21274,7 +21267,14 @@ var ABILITY_PART_3 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "W",
+      "abilityName": "You and Me!",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 1,
+      "description": "Permanece inalcanzable mientras est\xE1 adherida a un aliado, evitando habilidades de objetivo \xFAnico."
+    }
   },
   "zaahen": {
     "championId": "zaahen",
@@ -21346,7 +21346,14 @@ var ABILITY_PART_3 = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Death Mark",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.75,
+      "description": "Desaparece en sombras volvi\xE9ndose inalcanzable durante 0.75s antes de marcar al objetivo prioritario."
+    }
   },
   "zeri": {
     "championId": "zeri",
@@ -27813,7 +27820,7 @@ function checkTankBustingCounter(champA, profileA, champB, profileB, context) {
   if (!isTank) return null;
   const toolName = buster.abilityName;
   const toolKey = buster.abilityKey;
-  const toolType = buster.description;
+  const toolType = (buster.description || "").trim().replace(/\.+$/, "");
   const isTrueDamage = buster.damageType === "TRUE" || buster.mechanism === "TRUE_DAMAGE" || buster.mechanism === "PERCENT_MAX_HP_TRUE_DAMAGE";
   const intensity = 4;
   const category = getEnemyRelationCategory(champA, champB, context);
@@ -28341,7 +28348,7 @@ function checkUntargetabilityAccessCounter(champA, profileA, champB, profileB, c
     avoidability: `${champB.name} puede forzar primero la intargetabilidad antes de comprometer su habilidad principal.`,
     conditionalityDescription: "Depende del reflejo y sincronizaci\xF3n temporal durante el lanzamiento enemigo.",
     strategicWeight: "MODERATE",
-    description: `Evasi\xF3n por intargetabilidad: ${untargetable.abilityName} (${untargetable.abilityKey}) de ${champA.name} permite esquivar proyectiles decisivos, controles dirigidos o detonaciones de ${champB.name} si se sincroniza exactamente con su lanzamiento. No obstante, tras consumir esa ventana defensiva, ${champA.name} queda expuesto durante el enfriamiento.`
+    description: `Evasi\xF3n por intargetabilidad: ${abilityLabel} de ${champA.name} permite esquivar proyectiles decisivos, controles dirigidos o detonaciones de ${champB.name} si se sincroniza exactamente con su lanzamiento. No obstante, tras consumir esa ventana defensiva, ${champA.name} queda vulnerable durante el enfriamiento.`
   };
 }
 function checkSilenceLinearChargeCounter(champA, profileA, champB, _profileB, context) {
@@ -29728,12 +29735,15 @@ function isMajorTrueDamageThreat(cap2) {
   }
   return true;
 }
-function isSustainedCarryDpsKit(id, cap2) {
+function isSustainedCarryDpsKit(id, cap2, prof) {
   if (cap2.utility.inflatedResistancesTank || cap2.utility.hasEnchanterSteroid) return false;
   const isMelee = isMeleeTfOf(id, cap2);
   const tfRange = cap2.attackProfile?.teamfightRange ?? cap2.attackRange;
+  const isSustainedDpsMage = Boolean(
+    !isMelee && prof && (prof.cooldownDependence === "LOW" && (prof.latePower === "VERY_HIGH" || prof.scaling === "VERY_HIGH") || cap2.utility.createsTerrain && prof.latePower === "VERY_HIGH" && prof.scaling === "VERY_HIGH")
+  );
   return Boolean(
-    !isMelee && tfRange >= 500 && (cap2.offensive.isAutoAttackReliant || cap2.offensive.isOnHitHypercarry) || isMelee && cap2.offensive.isAutoAttackReliant && (cap2.offensive.isOnHitHypercarry || cap2.offensive.hasPercentMaxHp || isMajorTrueDamageThreat(cap2))
+    !isMelee && tfRange >= 500 && (cap2.offensive.isAutoAttackReliant || cap2.offensive.isOnHitHypercarry) || isSustainedDpsMage || isMelee && cap2.offensive.isAutoAttackReliant && (cap2.offensive.isOnHitHypercarry || cap2.offensive.hasPercentMaxHp || isMajorTrueDamageThreat(cap2))
   );
 }
 function computeCarryCoverageRatio(carry, squad, enemySquad) {
@@ -29750,7 +29760,7 @@ function computeCarryCoverageRatio(carry, squad, enemySquad) {
   if (divers.length > 0) {
     totalThreats++;
     const hasDivePeel = allies.some(
-      (a) => a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.defensive.hasAllyRescue || a.cap.crowdControl.hasDisengagePeel || isPeelerChampion(a.championId)
+      (a) => a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.defensive.hasAllyRescue || a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) || isPeelerChampion(a.championId)
     );
     if (hasDivePeel) coveredThreats++;
   }
@@ -29843,11 +29853,11 @@ function buildHolisticProfile(squad, enemySquad = []) {
       womboSetups++;
     }
     const hasDisengage = Boolean(
-      cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding || cap2.defensive.hasAllyRescue || isPeelerChampion(p.championId) || cap2.crowdControl.hasDisengagePeel
+      cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding || cap2.defensive.hasAllyRescue || isPeelerChampion(p.championId) || cap2.crowdControl.hasDisengagePeel && (p.role === "SUPPORT" || cap2.utility.inflatedResistancesTank || cap2.utility.hasEnchanterSteroid)
     );
     if (hasDisengage) disengageTools++;
     const tfRange = cap2.attackProfile?.teamfightRange ?? cap2.attackRange;
-    const isSustained = isSustainedCarryDpsKit(p.championId, cap2);
+    const isSustained = isSustainedCarryDpsKit(p.championId, cap2, prof);
     if (isSustained) sustainedDps++;
     else if (!isTank && !cap2.utility.hasEnchanterSteroid && (cap2.offensive.hasDelayedExecute || ratingToLevel2(prof?.allIn) >= 3 || style === "MAGIC")) {
       burstOnly++;
@@ -31122,8 +31132,8 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: favorsAlly ? `${oppAdc.championId} must concede contested minions and avoid taking unretaliated auto-attacks.` : `${allyAdc.championId} must preserve health and avoid walking up without wave cover.`,
       netShift: rawSpacingShift,
       keyFactor: favorsAlly ? "Ranged Spacing & Zone Harass" : "Opposing Ranged Zone Control",
-      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} dictate trading distance via superior reach.` : void 0,
-      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} command superior spacing and poke.` : void 0
+      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} imponen la distancia de intercambio por mayor alcance.` : void 0,
+      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} imponen superioridad de espaciado y desgaste (poke).` : void 0
     });
   }
   if (allySuppIsEngage) {
@@ -31139,7 +31149,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
         counterplay: `${allySupp.championId} must bait out the spell shield with secondary abilities before committing key initiations.`,
         netShift: -5,
         keyFactor: "Spell Shield Neutralization of Engage",
-        disadvantage: `${oppSupp.championId}'s defensive shield blocks ${allySupp.championId}'s initiation.`
+        disadvantage: `El escudo defensivo de ${oppSupp.championId} bloquea la iniciaci\xF3n de ${allySupp.championId}.`
       });
     } else if (isHook && oppHasProjectileBlock) {
       ledger.recordInteraction({
@@ -31151,7 +31161,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
         counterplay: `${allySupp.championId} must wait out the projectile barrier or find orthogonal hook angles.`,
         netShift: -4,
         keyFactor: "Projectile Barrier Block",
-        disadvantage: `Enemy projectile barrier intercepts ${allySupp.championId}'s hook.`
+        disadvantage: `La barrera antiproyectiles rival intercepta el gancho de ${allySupp.championId}.`
       });
     } else if (!isHook && oppHasPointAndClickPeel && (allyAdcCap?.mobility.hasDashes || allyAdcCap?.isMelee)) {
       ledger.recordInteraction({
@@ -31163,7 +31173,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
         counterplay: `${allyAdc.championId} must wait for ${oppSupp.championId} to burn defensive crowd control before dashing in.`,
         netShift: -3.5,
         keyFactor: "Point-and-Click Peel Interruption",
-        disadvantage: `${oppSupp.championId}'s targeted crowd control interrupts ${allyAdc.championId}'s dive.`
+        disadvantage: `El control dirigido de ${oppSupp.championId} frena el seguimiento de entrada de ${allyAdc.championId}.`
       });
     } else if (!isHook && oppHasPeel) {
       ledger.recordInteraction({
@@ -31175,7 +31185,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
         counterplay: `${allySupp.championId} must look for engage angles when ${oppSupp.championId}'s peel abilities are on cooldown.`,
         netShift: -2.5,
         keyFactor: "Disengage Negation of All-In",
-        disadvantage: `${oppSupp.championId}'s peel tools reset ${allySupp.championId}'s initiation.`
+        disadvantage: `Las herramientas de desenganche de ${oppSupp.championId} reinician la iniciaci\xF3n de ${allySupp.championId}.`
       });
     } else if (isOppAdcCounterHazard && !isHook) {
       ledger.recordInteraction({
@@ -31187,7 +31197,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
         counterplay: `${allySupp.championId} should avoid diving onto high-durability melee carries without significant health advantages.`,
         netShift: -4,
         keyFactor: "Counter-Engage Hazard",
-        disadvantage: `Diving ${oppAdc.championId} triggers dangerous close-quarters retaliatory trades.`
+        disadvantage: `Saltar sobre ${oppAdc.championId} activa intercambios cuerpo a cuerpo muy peligrosos.`
       });
     } else {
       let engageLethality = isHook ? 13.5 : 11;
@@ -31202,7 +31212,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
         counterplay: `${oppAdc.championId} and ${oppSupp.championId} must maintain strict wave positioning behind allied minions.`,
         netShift: engageVal,
         keyFactor: engageVal >= 4 ? "Lethal All-In Conversion" : void 0,
-        advantage: `${allySupp.championId}'s initiation provides lethal all-in kill threat paired with ${allyAdc.championId}'s follow-up.`
+        advantage: `La iniciaci\xF3n de ${allySupp.championId} genera amenaza letal de all-in junto al seguimiento de ${allyAdc.championId}.`
       });
     }
   }
@@ -31231,7 +31241,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
         counterplay: `${oppSupp.championId} must wait out the projectile barrier or find orthogonal hook angles.`,
         netShift: 4,
         keyFactor: "Projectile Barrier Defense",
-        advantage: `Allied projectile barrier intercepts ${oppSupp.championId}'s hook.`
+        advantage: `La barrera antiproyectiles aliada intercepta el gancho de ${oppSupp.championId}.`
       });
     } else if (!isHook && allyHasPointAndClickPeel && (oppAdcCap?.mobility.hasDashes || oppAdcCap?.isMelee)) {
       ledger.recordInteraction({
@@ -31243,7 +31253,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
         counterplay: `${oppAdc.championId} must avoid diving into ${allySupp.championId}'s targeted crowd control.`,
         netShift: 3.5,
         keyFactor: "Point-and-Click Peel Defense",
-        advantage: `${allySupp.championId}'s targeted crowd control halts enemy dive follow-up.`
+        advantage: `El control dirigido de ${allySupp.championId} detiene la entrada rival.`
       });
     } else if (!isHook && allyHasPeel) {
       ledger.recordInteraction({
@@ -31267,7 +31277,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
         counterplay: `${oppSupp.championId} should avoid diving onto high-durability melee carries without significant health advantages.`,
         netShift: 4,
         keyFactor: "Counter-Engage Hazard",
-        advantage: `Enemy diving ${allyAdc.championId} triggers dangerous close-quarters retaliatory trades.`
+        advantage: `Si el rival salta sobre ${allyAdc.championId}, activa intercambios cuerpo a cuerpo muy desfavorables para ellos.`
       });
     } else {
       let engageLethality = isHook ? 13.5 : 11;
@@ -31282,7 +31292,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
         counterplay: `${allyAdc.championId} must play defensively behind the minion wave and avoid face-checking unwarded bushes.`,
         netShift: -engageVal,
         keyFactor: engageVal >= 4 ? "Vulnerability to Enemy Kill Lane" : void 0,
-        disadvantage: `${oppSupp.championId}'s initiation threatens lethal burst paired with ${oppAdc.championId}'s follow-up.`
+        disadvantage: `La iniciaci\xF3n de ${oppSupp.championId} genera amenaza letal junto al seguimiento de ${oppAdc.championId}.`
       });
     }
   }
@@ -31305,8 +31315,8 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
         counterplay: favorsAlly ? `${oppAdc.championId} and ${oppSupp.championId} must disengage when ${allyAdc.championId} activates empowered attack buffs.` : `${allyAdc.championId} must avoid extended trades against steroid-empowered auto-attacks.`,
         netShift: steroidShift,
         keyFactor: favorsAlly ? "Empowered Attack Trade Synergy" : "Opposing Enchanter Trade Amplification",
-        advantage: favorsAlly ? `${allySupp.championId}'s steroid buffs amplify ${allyAdc.championId}'s damage.` : void 0,
-        disadvantage: !favorsAlly ? `${oppSupp.championId}'s steroid buffs amplify ${oppAdc.championId}'s damage.` : void 0
+        advantage: favorsAlly ? `Las mejoras de ${allySupp.championId} potencian el da\xF1o sostenido de ${allyAdc.championId}.` : void 0,
+        disadvantage: !favorsAlly ? `Las mejoras de ${oppSupp.championId} potencian el da\xF1o de ${oppAdc.championId}.` : void 0
       });
     }
   }
@@ -31339,8 +31349,8 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: "Bait rescue or delivery cooldowns before committing full 2v2 all-ins.",
       netShift: netRescueSyn,
       keyFactor: favorsAlly ? "Rescue-Delivery Turnaround Duo" : "Opposing Rescue-Delivery Duo",
-      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} enable aggressive all-in turnaround with safety net.` : void 0,
-      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} enable aggressive turnaround all-ins.` : void 0
+      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} habilitan all-in agresivo con red de rescate mutua.` : void 0,
+      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} habilitan respuestas agresivas con red de rescate.` : void 0
     });
   }
   const allyEarlyPower = ratingToLevel3(allyAdcProf.earlyPower) + ratingToLevel3(allySuppProf.earlyPower);
@@ -31358,8 +31368,8 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: favorsAlly ? `${oppAdc.championId} and ${oppSupp.championId} must concede short trades and scale toward their mid-game power spikes.` : `${allyAdc.championId} must avoid trading health in early levels and farm conservatively.`,
       netShift: burstShift,
       keyFactor: favorsAlly ? "Early Trade Burst Dominance" : "Opposing Early Trade Burst",
-      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} win short trade exchanges via superior early burst.` : void 0,
-      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} command superior early trade burst.` : void 0
+      advantage: favorsAlly ? `${allyAdc.championId} + ${allySupp.championId} ganan intercambios cortos por mayor da\xF1o temprano.` : void 0,
+      disadvantage: !favorsAlly ? `${oppAdc.championId} + ${oppSupp.championId} imponen mayor da\xF1o en intercambios tempranos.` : void 0
     });
   }
   const allySustainTotal = ratingToLevel3(allySuppProf.laneSustain) + ratingToLevel3(allySuppProf.laneNeutralization) * 0.5 + ratingToLevel3(allyAdcProf.laneSustain) * 0.5;
@@ -31377,8 +31387,8 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: favorsAlly ? `${oppAdc.championId} must look for all-in commit windows rather than attrition trades.` : `${allyAdc.championId} must seek decisive all-in angles before being whittled down.`,
       netShift: sustainShift,
       keyFactor: favorsAlly ? "Sustain & Shield War of Attrition" : "Opposing Sustain Recovery",
-      advantage: favorsAlly ? `${allySupp.championId}'s sustain absorbs trade damage over time.` : void 0,
-      disadvantage: !favorsAlly ? `${oppSupp.championId}'s sustain outlasts allied health resources.` : void 0
+      advantage: favorsAlly ? `El sostenimiento de ${allySupp.championId} absorbe el da\xF1o de intercambio con el paso de la l\xEDnea.` : void 0,
+      disadvantage: !favorsAlly ? `El sostenimiento de ${oppSupp.championId} desgasta los recursos del d\xFAo aliado.` : void 0
     });
   }
   if (allySuppCap?.offensive.hasShieldBreak && (oppSuppCap?.utility.hasEnchanterSteroid || oppSuppCap?.defensive.hasPassiveShield)) {
@@ -31391,7 +31401,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${oppSupp.championId} must withhold shields until after shield-breaking cooldowns are expended.`,
       netShift: 3.5,
       keyFactor: "Shield Shatter Counterplay",
-      advantage: `${allySupp.championId}'s shield-breaking tools dismantle enemy barriers.`
+      advantage: `Las herramientas anti-escudos de ${allySupp.championId} rompen las barreras enemigas.`
     });
   }
   if (oppSuppCap?.offensive.hasShieldBreak && (allySuppCap?.utility.hasEnchanterSteroid || allySuppCap?.defensive.hasPassiveShield)) {
@@ -31404,7 +31414,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${allySupp.championId} must withhold shields until after shield-breaking cooldowns are expended.`,
       netShift: -3.5,
       keyFactor: "Opposing Shield Shatter",
-      disadvantage: `${oppSupp.championId}'s shield-breaking tools dismantle allied shielding.`
+      disadvantage: `Las herramientas anti-escudos de ${oppSupp.championId} anulan los escudos aliados.`
     });
   }
   if (allySuppCap?.defensive.hasBasicAttackImmunity && oppAdcCap?.offensive.isAutoAttackReliant) {
@@ -31417,7 +31427,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${oppAdc.championId} must disengage and wait for basic attack immunity to dissipate.`,
       netShift: 3,
       keyFactor: "Basic Attack Negation Zone",
-      advantage: `${allySupp.championId}'s protection zone shuts down enemy auto-attacks.`
+      advantage: `La zona de protecci\xF3n de ${allySupp.championId} bloquea los ataques b\xE1sicos enemigos.`
     });
   }
   if (oppSuppCap?.defensive.hasBasicAttackImmunity && allyAdcCap?.offensive.isAutoAttackReliant) {
@@ -31430,7 +31440,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${allyAdc.championId} must disengage and wait for basic attack immunity to dissipate.`,
       netShift: -3,
       keyFactor: "Opposing Basic Attack Negation",
-      disadvantage: `${oppSupp.championId}'s protection zone shuts down allied auto-attacks.`
+      disadvantage: `La zona de protecci\xF3n de ${oppSupp.championId} bloquea los ataques b\xE1sicos aliados.`
     });
   }
   if (allySuppCap?.defensive.hasProjectileWall && oppAdcCap?.offensive.hasMajorProjectileUlt) {
@@ -31443,7 +31453,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${oppAdc.championId} must hold key ultimate abilities until the projectile barrier expires.`,
       netShift: 3.5,
       keyFactor: "Projectile Ultimate Interception",
-      advantage: `${allySupp.championId}'s projectile wall intercepts ${oppAdc.championId}'s ultimate.`
+      advantage: `El muro de proyectiles de ${allySupp.championId} intercepta la definitiva de ${oppAdc.championId}.`
     });
   }
   if (oppSuppCap?.defensive.hasProjectileWall && allyAdcCap?.offensive.hasMajorProjectileUlt) {
@@ -31456,7 +31466,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${allyAdc.championId} must hold key ultimate abilities until the projectile barrier expires.`,
       netShift: -3.5,
       keyFactor: "Opposing Projectile Ultimate Block",
-      disadvantage: `${oppSupp.championId}'s projectile barrier intercepts ${allyAdc.championId}'s ultimate.`
+      disadvantage: `La barrera de proyectiles de ${oppSupp.championId} intercepta la definitiva de ${allyAdc.championId}.`
     });
   }
   if (allySuppCap?.crowdControl.hasPointAndClickCC && oppAdcCap?.offensive.isAutoAttackReliant) {
@@ -31469,7 +31479,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${oppAdc.championId} must wait out ${allySupp.championId}'s targeted crowd control before stepping up to trade.`,
       netShift: 2.5,
       keyFactor: "Targeted Crowd Control Trade Disarm",
-      advantage: `${allySupp.championId}'s targeted crowd control neutralizes ${oppAdc.championId}'s basic attack trades.`
+      advantage: `El control dirigido de ${allySupp.championId} neutraliza los intercambios de ${oppAdc.championId}.`
     });
   }
   if (oppSuppCap?.crowdControl.hasPointAndClickCC && allyAdcCap?.offensive.isAutoAttackReliant) {
@@ -31482,7 +31492,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${allyAdc.championId} must respect ${oppSupp.championId}'s targeted crowd control.`,
       netShift: -2.5,
       keyFactor: "Opposing Targeted Crowd Control Disarm",
-      disadvantage: `${oppSupp.championId}'s targeted crowd control shuts down ${allyAdc.championId}'s auto-attack trades.`
+      disadvantage: `El control dirigido de ${oppSupp.championId} corta los ataques b\xE1sicos de ${allyAdc.championId}.`
     });
   }
   const oppHasChanneledUlt = Boolean(oppAdcCap?.offensive.isChanneledUlt || oppSuppCap?.offensive.isChanneledUlt);
@@ -31549,7 +31559,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
           counterplay: `${oppAdc.championId} must concede lane priority and call for jungle assistance to break the minion freeze.`,
           netShift: 4.5,
           keyFactor: "Freeze Control & Experience Denial",
-          advantage: `Superior waveclear and engage threat allows ${allyAdc.championId} + ${allySupp.championId} to deny farm and freeze the lane.`
+          advantage: `La limpieza superior y amenaza de iniciaci\xF3n de ${allyAdc.championId} + ${allySupp.championId} permiten congelar oleadas y negar s\xFAbditos.`
         });
       } else {
         ledger.recordInteraction({
@@ -31561,7 +31571,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
           counterplay: `${oppAdc.championId} must thin incoming minion waves before they crash to protect turret plates.`,
           netShift: 2.5,
           keyFactor: "Bot Lane Wave Control & Crash Pressure",
-          advantage: `Superior waveclear allows ${allyAdc.championId} + ${allySupp.championId} to control wave tempo.`
+          advantage: `La limpieza de oleadas superior permite a ${allyAdc.championId} + ${allySupp.championId} controlar el ritmo de la l\xEDnea.`
         });
       }
     } else if (waveDiff <= -1) {
@@ -31585,7 +31595,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
           counterplay: `${allyAdc.championId} must stay patient and wait for wave resets or jungle assistance.`,
           netShift: -4.5,
           keyFactor: "Opposing Minion Freeze & Zone Denial",
-          disadvantage: `The opposing duo commands waveclear and kill threat to freeze the minion wave.`
+          disadvantage: `El d\xFAo rival combina empuje y amenaza letal para congelar la oleada.`
         });
       } else {
         ledger.recordInteraction({
@@ -31597,7 +31607,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
           counterplay: `${allyAdc.championId} must last hit carefully under turret.`,
           netShift: -2.5,
           keyFactor: "Opposing Bot Lane Wave Shove",
-          disadvantage: `The opposing duo commands superior waveclear, pinning the allied lane under turret.`
+          disadvantage: `El d\xFAo rival empuja m\xE1s r\xE1pido y encierra la l\xEDnea aliada bajo torre.`
         });
       }
     }
@@ -31612,7 +31622,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${oppAdc.championId} and ${oppSupp.championId} must avoid entering close-quarters melee combat.`,
       netShift: 4.5,
       keyFactor: "Close-Quarters Combat Supremacy",
-      advantage: `${allyAdc.championId} decisively out-trades the enemy carry in direct combat.`
+      advantage: `${allyAdc.championId} supera con claridad al carry rival en combate directo.`
     });
   }
   if (oppAdcCap?.isMelee && ratingToLevel3(oppAdcProf.allIn) >= 4 && ratingToLevel3(allyAdcProf.earlyPower) <= 1 && ratingToLevel3(allyAdcProf.allIn) <= 1 && !allyAdcCap?.offensive.isAutoAttackReliant) {
@@ -31625,7 +31635,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${allyAdc.championId} and ${allySupp.championId} must avoid entering close-quarters melee combat.`,
       netShift: -4.5,
       keyFactor: "Opposing Close-Quarters Combat Supremacy",
-      disadvantage: `${oppAdc.championId} decisively out-trades the allied carry in direct combat.`
+      disadvantage: `${oppAdc.championId} supera con claridad al carry aliado en combate directo.`
     });
   }
   const allyAdcHasEscape = Boolean(allyAdcCap?.mobility.hasBlinks || allyAdcCap?.mobility.hasDashes && !allyAdcCap?.mobility.requiresAllyTarget);
@@ -31642,7 +31652,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${oppAdc.championId} must concede turret plates and retreat when massive waves crash.`,
       netShift: 4.5,
       keyFactor: "Turret Dive Crash Threat",
-      advantage: `${allyAdc.championId} + ${allySupp.championId} can execute lethal tower dives on wave crashes.`
+      advantage: `${allyAdc.championId} + ${allySupp.championId} pueden ejecutar dives letales bajo torre al estrellar oleadas.`
     });
   } else if (oppCanCrashDive && !allyCanCrashDive) {
     ledger.recordInteraction({
@@ -31654,7 +31664,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${allyAdc.championId} must back off and concede the turret plate when large waves crash.`,
       netShift: -4.5,
       keyFactor: "Opposing Turret Dive Crash Threat",
-      disadvantage: `${oppAdc.championId} + ${oppSupp.championId} command dive lethal pressure on crashed waves.`
+      disadvantage: `${oppAdc.championId} + ${oppSupp.championId} imponen presi\xF3n letal de dive bajo torre al estrellar oleadas.`
     });
   }
   const allyAdcUnviable = Boolean(
@@ -31675,7 +31685,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${allyAdc.championId} requires extensive jungle babysitting to survive bot lane.`,
       netShift: -6,
       keyFactor: "ADC Role Viability Deficit",
-      disadvantage: `${allyAdc.championId} cannot contest farm or lane presence in the carry position.`
+      disadvantage: `${allyAdc.championId} no logra disputar s\xFAbditos ni presencia en l\xEDnea como tirador.`
     });
   } else if (oppAdcUnviable && !allyAdcUnviable && allyHasBotCombatThreat) {
     ledger.recordInteraction({
@@ -31687,7 +31697,7 @@ function evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp) {
       counterplay: `${oppAdc.championId} must avoid 2v2 combat commitments entirely.`,
       netShift: 6,
       keyFactor: "Opposing ADC Role Deficit",
-      advantage: `${allyAdc.championId} exploits ${oppAdc.championId}'s complete lack of carry damage and wave tools.`
+      advantage: `${allyAdc.championId} explota la falta total de da\xF1o sostenido y empuje de ${oppAdc.championId}.`
     });
   }
   const totalShift = ledger.calculateTotalShift();
@@ -32122,7 +32132,7 @@ function identifyTeamWinConditions(p, opp) {
   const peelers = allySquad.filter((a) => {
     if (hypercarries.includes(a)) return false;
     return Boolean(
-      isPeelerChampion(a.championId) || a.cap.utility.hasEnchanterSteroid || a.cap.crowdControl.hasDisengagePeel || a.cap.crowdControl.createsAntiDashZone || a.cap.defensive.hasAllyRescue || a.cap.defensive.hasProjectileWall || a.cap.utility.inflatedResistancesTank && (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasPointAndClickCC || a.cap.crowdControl.hasSuppression)
+      isPeelerChampion(a.championId) || a.cap.utility.hasEnchanterSteroid || a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === "SUPPORT" || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid) || a.cap.crowdControl.createsAntiDashZone || a.cap.defensive.hasAllyRescue || a.cap.defensive.hasProjectileWall || a.cap.utility.inflatedResistancesTank && (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasPointAndClickCC || a.cap.crowdControl.hasSuppression)
     );
   });
   const enemyFlankers = enemySquad.filter((b) => b.cap.mobility.dashIntensity === "HIGH" || b.cap.mobility.hasBlinks);
@@ -32283,7 +32293,7 @@ function identifyTeamWinConditions(p, opp) {
     const isMeleeTf = a.cap.attackProfile ? a.cap.attackProfile.isMeleeTeamfight : a.cap.isMelee;
     return !isMeleeTf && (tfRange >= 575 || ratingToLevel(a.prof?.poke) >= 4);
   });
-  const allyPeelForPoke = allySquad.filter((a) => a.cap.crowdControl.hasDisengagePeel || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.defensive.hasAllyRescue);
+  const allyPeelForPoke = allySquad.filter((a) => a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === "SUPPORT" || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid) || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.defensive.hasAllyRescue);
   const enemyDiversAgainstPoke = enemySquad.filter((b) => b.cap.mobility.dashIntensity === "HIGH" || b.cap.mobility.hasBlinks || b.cap.mobility.hasLinearCharge);
   let pokeScore = pokeThreats.length * 28 + allyPeelForPoke.length * 20 - enemyDiversAgainstPoke.length * 15;
   pokeScore = Math.max(10, Math.min(95, pokeScore));
@@ -32370,7 +32380,7 @@ function identifyTeamWinConditions(p, opp) {
       enemyTanksBodyblock.length > 0 ? `Tanques rivales (${enemyTanksBodyblock.map((t) => t.championId).join(", ")}) interceptan trayectorias` : "Sin tanques rivales que bloqueen trayectorias"
     ]
   });
-  const antiDiveTools = allySquad.filter((a) => a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.crowdControl.hasDisengagePeel || a.cap.defensive.hasAllyRescue || isPeelerChampion(a.championId));
+  const antiDiveTools = allySquad.filter((a) => a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === "SUPPORT" || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid) || a.cap.defensive.hasAllyRescue || isPeelerChampion(a.championId));
   const protectedThreats = allySquad.filter((a) => !a.cap.isMelee && (a.cap.offensive.isAutoAttackReliant || a.cap.damageProfile.dealsMagic));
   let antiDiveScore = antiDiveTools.length * 24 + (protectedThreats.length >= 1 ? 20 : 0) + (enemyFlankers.length >= 1 ? 10 : 0);
   antiDiveScore = Math.max(10, Math.min(90, antiDiveScore));
@@ -32497,7 +32507,7 @@ function identifyTeamWinConditions(p, opp) {
       earlyPriorityLanes.length >= 2 ? `${earlyPriorityLanes.length} l\xEDneas con prioridad temprana` : "Baja prioridad combinada de l\xEDneas"
     ]
   });
-  const disengageCore = allySquad.filter((a) => a.cap.crowdControl.hasDisengagePeel || a.cap.defensive.hasAllyRescue || a.cap.utility.hasEnchanterSteroid);
+  const disengageCore = allySquad.filter((a) => a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === "SUPPORT" || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid) || a.cap.defensive.hasAllyRescue || a.cap.utility.hasEnchanterSteroid);
   const counterEngagePayoff = allySquad.filter((a) => a.cap.offensive.hasAOEInitiation || !a.cap.isMelee && a.cap.offensive.isAutoAttackReliant);
   let disengageScore = disengageCore.length * 24 + (counterEngagePayoff.length >= 1 ? 20 : 0);
   disengageScore = Math.max(10, Math.min(88, disengageScore));
@@ -33483,7 +33493,7 @@ function evaluateCompositionValue2(input) {
       targetMechanic: e.targetMechanics.join(", "),
       context: e.context.formationContext,
       counterplay: e.counterplay.mechanics.join(", "),
-      consequence: e.immediateConsequence,
+      consequence: e.immediateConsequence.replace(/\bAllied\b/g, "__ENEMY_CAP__").replace(/\ballied\b/g, "__ENEMY_LOW__").replace(/\bEnemy\b/g, "Allied").replace(/\benemy\b/g, "allied").replace(/__ENEMY_CAP__/g, "Enemy").replace(/__ENEMY_LOW__/g, "enemy"),
       netShift: -e.netShift,
       // Inverted for enemy perspective
       effectiveShift: -(effBA.get(e) ?? 0),
@@ -33533,7 +33543,7 @@ function evaluateCompositionValue2(input) {
     }
     if (a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding) {
       confirmedAspects.push(`${a.championId} (${a.role}) aporta herramientas activas de anclaje e interrupci\xF3n anti-desplazamiento (anti-dash/grounding).`);
-    } else if (a.cap.crowdControl.hasDisengagePeel) {
+    } else if (a.cap.crowdControl.hasDisengagePeel && (isPeelerChampion(a.championId) || a.role === "SUPPORT" || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid)) {
       confirmedAspects.push(`${a.championId} (${a.role}) aporta herramientas de control, dispersi\xF3n y desenganche reactivo (disengage/peel).`);
     }
     if (a.cap.offensive.hasAOEInitiation) {
@@ -33594,12 +33604,8 @@ function evaluateCompositionValue2(input) {
   }
   const executionConstraints = [];
   const adcOrMidOpen = allyOpenRoles.includes("ADC") || allyOpenRoles.includes("MID");
-  if (!hasRangedCarry) {
-    if (isAllyComplete || !adcOrMidOpen) {
-      executionConstraints.push("Composici\xF3n enteramente dependiente de combate cuerpo a cuerpo sin da\xF1o sostenido a distancia; alta vulnerabilidad a kiting y asedio pasivo rival si falla la iniciaci\xF3n.");
-    } else {
-      executionConstraints.push("Aspecto pendiente de resoluci\xF3n: Los picks restantes deber\xEDan aportar suficiente da\xF1o sostenido a distancia o herramientas de acceso para evitar una composici\xF3n vulnerable al kite.");
-    }
+  if (!hasRangedCarry && (isAllyComplete || !adcOrMidOpen)) {
+    executionConstraints.push("Composici\xF3n enteramente dependiente de combate cuerpo a cuerpo sin da\xF1o sostenido a distancia; alta vulnerabilidad a kiting y asedio pasivo rival si falla la iniciaci\xF3n.");
   }
   if (roleEconomy.coherenceVerdict === "STRUCTURALLY_COSTLY" && isAllyComplete) {
     executionConstraints.push(`Costos estructurales por posiciones no convencionales (${roleEconomy.unconventionalAssignments.map((u) => `${u.championId} ${u.role}`).join(", ")}): la composici\xF3n carece de ${roleEconomy.missingCoreFunctions.join(" y ")}, forzando una ejecuci\xF3n de margen estrecho.`);
@@ -33865,7 +33871,7 @@ function buildAccessAndControlProfile(allySquad, enemySquad) {
     } else if (a.cap.crowdControl.hasKnockup || a.cap.crowdControl.hasPointAndClickCC || a.cap.crowdControl.hasSuppression) {
       secondaryFollowupCount++;
     }
-    if (isPeelerChampion(a.championId) || a.cap.crowdControl.hasDisengagePeel || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.defensive.hasAllyRescue) {
+    if (isPeelerChampion(a.championId) || a.cap.crowdControl.hasDisengagePeel && (a.role === "SUPPORT" || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid) || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.defensive.hasAllyRescue) {
       peelDisengageCount++;
     }
   }
@@ -34610,10 +34616,10 @@ function calculateDeterministicBlindPickLaneValue(championId, role, caps, option
   }
   const score = Math.min(84, Math.max(22, individualSafety + flexBlindBonus + positionalAdjustment));
   let verdict = "NEUTRAL";
-  if (score >= 70) verdict = "FAVORABLE";
-  else if (score >= 58) verdict = "SLIGHTLY_FAVORABLE";
-  else if (score < 42) verdict = "UNFAVORABLE";
-  else if (score <= 49) verdict = "SLIGHTLY_UNFAVORABLE";
+  if (score >= 58) verdict = "FAVORABLE";
+  else if (score >= 53) verdict = "SLIGHTLY_FAVORABLE";
+  else if (score <= 42) verdict = "UNFAVORABLE";
+  else if (score <= 47) verdict = "SLIGHTLY_UNFAVORABLE";
   const volatility = caps?.utility?.lowMobilitySquishy || viability.tier === "NON_VIABLE" || viability.tier === "STRUCTURALLY_COSTLY" ? "HIGH" : "MEDIUM";
   const matchupUncertainty = viability.tier === "NON_VIABLE" || viability.tier === "STRUCTURALLY_COSTLY" || role === "ADC" || role === "SUPPORT" ? "HIGH" : "MEDIUM";
   const counterplay = [
@@ -34798,7 +34804,10 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
       };
     }
   } else {
-    const unconfirmedEnemyCandidatesForRole2 = enemyRevealed.filter((p) => p.isRoleConfirmed === false || p.role === null).filter((p) => getRoleViabilityAssessment(p.championId, role).tier !== "NON_VIABLE").map((p) => p.championId);
+    const unconfirmedEnemyCandidatesForRole2 = enemyRevealed.filter((p) => p.isRoleConfirmed === false || p.role === null).filter((p) => {
+      const assess = getRoleViabilityAssessment(p.championId, role);
+      return assess.tier === "VIABLE_FLEX" || assess.tier === "SITUATIONAL_FLEX" || assess.isFlexAmbiguityRelevant;
+    }).map((p) => p.championId);
     const blindPick = calculateDeterministicBlindPickLaneValue(selectedChamp, role, selectedCaps, {
       unconfirmedCandidatesInRole: unconfirmedEnemyCandidatesForRole2
     });
@@ -35658,7 +35667,8 @@ function buildContextualBanAnalysis(params) {
     if (cap2.offensive?.hasAOEInitiation) sc += 8;
     if (cap2.crowdControl?.createsAntiDashZone || cap2.crowdControl?.hasGrounding) sc += 8;
     if (!isPhase1 && enemyRolesExplicitlyConfirmed && enemyUnfilledRoles.length > 0) {
-      if (r.plausibleRoles.some((pr) => enemyUnfilledRoles.includes(pr))) sc += 18;
+      if (enemyUnfilledRoles.includes(r.primaryRole)) sc += 18;
+      else if (r.plausibleRoles.some((pr) => enemyUnfilledRoles.includes(pr))) sc += 8;
     }
     if (r.primaryRole === bannedRole) sc += 14;
     else if (r.plausibleRoles.includes(bannedRole)) sc += 6;
@@ -35668,16 +35678,17 @@ function buildContextualBanAnalysis(params) {
   const targetRoleList = roleProf?.plausibleRoles?.length ? roleProf.plausibleRoles : [bannedRole];
   const openTargetRoles = enemyRolesExplicitlyConfirmed && enemyUnfilledRoles.length > 0 ? targetRoleList.filter((r) => enemyUnfilledRoles.includes(r)) : targetRoleList;
   const activeTargetSet = new Set(openTargetRoles.length > 0 ? openTargetRoles : targetRoleList);
+  const effectiveTargetRole = activeTargetSet.has(bannedRole) ? bannedRole : openTargetRoles[0] ?? bannedRole;
   const peerSimilarityScore = (c) => {
     const r = getChampionRoleProfile(c.id);
     const cap2 = getChampionCapabilities(c.id);
     let sc = priorityScore(c);
-    if (r.primaryRole === bannedRole && activeTargetSet.has(bannedRole)) sc += 26;
-    else if (activeTargetSet.has(r.primaryRole)) sc += 16;
-    const roleShare = ladderAvailable() ? ladderRoleShare(c.id, bannedRole)?.share : void 0;
+    if (r.primaryRole === effectiveTargetRole && activeTargetSet.has(effectiveTargetRole)) sc += 26;
+    else if (activeTargetSet.has(r.primaryRole)) sc += 18;
+    const roleShare = ladderAvailable() ? ladderRoleShare(c.id, effectiveTargetRole)?.share : void 0;
     if (typeof roleShare === "number") {
-      if (roleShare >= 0.45) sc += 10;
-      else if (roleShare < 0.15) sc -= 14;
+      if (roleShare >= 0.45) sc += 12;
+      else if (roleShare < 0.15) sc -= 16;
     }
     if (cap2.damageProfile.primaryStyle === caps.damageProfile.primaryStyle) sc += 8;
     if (Boolean(cap2.offensive?.hasAOEInitiation) === Boolean(caps.offensive?.hasAOEInitiation)) sc += 10;
@@ -36088,7 +36099,8 @@ function buildStrategicReasoning(ev, goal) {
   } else if (ev.selectedChampion.isFlex && ev.selectedChampion.isStandardPosition) {
     problemSolved = `Mantiene flexibilidad multi-rol (${ev.selectedChampion.plausibleRoles.join("/")}) sin exponer un matchup directo temprano en ${role}.`;
   } else if (dmg?.compositionContribution.distributionType === "DUAL_PHYSICAL_MAGIC") {
-    problemSolved = `Aporta balance f\xEDsico/m\xE1gico al equipo actual mediante perfil ${dmg.championContribution.primaryStyle} individual sin comprometer la optimizaci\xF3n de da\xF1o.`;
+    const styleLabelEs = dmg.championContribution.primaryStyle === "MAGIC" ? "de da\xF1o m\xE1gico" : dmg.championContribution.primaryStyle === "PHYSICAL" ? "de da\xF1o f\xEDsico" : dmg.championContribution.primaryStyle === "MIXED" ? "de da\xF1o mixto" : "de da\xF1o verdadero";
+    problemSolved = `Aporta balance f\xEDsico/m\xE1gico al equipo actual mediante perfil ${styleLabelEs} individual sin comprometer la optimizaci\xF3n de da\xF1o.`;
   } else {
     problemSolved = `Asegura estabilidad operativa en ${role} (${lane.score}/100) dentro del plan ${winConEs(comp.primaryWinCondition)}.`;
   }
@@ -36096,10 +36108,13 @@ function buildStrategicReasoning(ev, goal) {
     problemSolved = `Fija la posici\xF3n de ${role} con perfil estable, aunque no conserva ambig\xFCedad multi-rol para el objetivo planteado.`;
   }
   let problemCreated = "";
+  const concreteConstraint = (comp.executionConstraints || []).find(
+    (c) => !/^Condición de victoria en definición/i.test(c)
+  );
   if (lane.blindPickBreakdown && (lane.blindPickBreakdown.viabilityTier === "NON_VIABLE" || lane.blindPickBreakdown.viabilityTier === "STRUCTURALLY_COSTLY")) {
     problemCreated = lane.blindPickBreakdown.structuralCost || lane.blindPickBreakdown.executionRisk;
-  } else if (comp.executionConstraints && comp.executionConstraints.length > 0) {
-    problemCreated = comp.executionConstraints[0];
+  } else if (concreteConstraint) {
+    problemCreated = concreteConstraint;
   } else if (lane.disadvantages && lane.disadvantages.length > 0) {
     problemCreated = lane.disadvantages[0];
   } else {
@@ -51787,8 +51802,11 @@ function analyzeCompositionDeterministic(state, allChampions) {
       const opp = winner === "BLUE" ? redEval : blueEval;
       const favWinConEs = formatWinConEs(fav.primaryWinCondition);
       const oppWinConEs = formatWinConEs(opp.primaryWinCondition);
+      const favDisadvantage = fav.strategicDisadvantages[0]?.trim().replace(/\.+$/, "");
+      const formattedVulnerability = favDisadvantage ? favDisadvantage.replace(/\bprimera línea aliada\b/gi, "primera l\xEDnea").replace(/\blínea aliada\b/gi, "l\xEDnea de ese bando").replace(/\baliada\b/gi, "de ese bando").replace(/\baliado\b/gi, "de ese bando").replace(/^[A-ZÁÉÍÓÚ]/, (ch) => ch.toLowerCase()) : "";
+      const vulnerabilityClause = formattedVulnerability ? `y explotando su principal vulnerabilidad (${formattedVulnerability})` : "y castigando sus ventanas de enfriamiento";
       winningReason = sanitizeCompetitiveProse(
-        `Ventaja estructural para ${winner === "BLUE" ? "Lado Azul" : "Lado Rojo"} (${fav.compositionValue} vs ${opp.compositionValue}) basada en ${favWinConEs}. El equipo opuesto puede disputar la partida ejecutando alrededor de ${oppWinConEs} y castigando ${fav.strategicDisadvantages[0] || "las ventanas de enfriamiento"}.`
+        `Ventaja estructural para ${winner === "BLUE" ? "Lado Azul" : "Lado Rojo"} (${fav.compositionValue} vs ${opp.compositionValue}) basada en ${favWinConEs}. El equipo opuesto puede disputar la partida ejecutando alrededor de ${oppWinConEs} ${vulnerabilityClause}.`
       );
     }
   }

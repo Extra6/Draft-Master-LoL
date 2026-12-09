@@ -390,7 +390,8 @@ export function buildContextualBanAnalysis(params: {
     if (cap.offensive?.hasAOEInitiation) sc += 8;
     if (cap.crowdControl?.createsAntiDashZone || cap.crowdControl?.hasGrounding) sc += 8;
     if (!isPhase1 && enemyRolesExplicitlyConfirmed && enemyUnfilledRoles.length > 0) {
-      if (r.plausibleRoles.some(pr => enemyUnfilledRoles.includes(pr))) sc += 18;
+      if (enemyUnfilledRoles.includes(r.primaryRole)) sc += 18;
+      else if (r.plausibleRoles.some(pr => enemyUnfilledRoles.includes(pr))) sc += 8;
     }
     if (r.primaryRole === bannedRole) sc += 14;
     else if (r.plausibleRoles.includes(bannedRole)) sc += 6;
@@ -406,19 +407,23 @@ export function buildContextualBanAnalysis(params: {
     : targetRoleList;
   const activeTargetSet = new Set<Role>(openTargetRoles.length > 0 ? openTargetRoles : targetRoleList);
 
+  const effectiveTargetRole = activeTargetSet.has(bannedRole)
+    ? bannedRole
+    : (openTargetRoles[0] ?? bannedRole);
+
   const peerSimilarityScore = (c: Champion): number => {
     const r = getChampionRoleProfile(c.id);
     const cap = getChampionCapabilities(c.id);
     let sc = priorityScore(c);
     // Strong weight on sharing primaryRole when that primary role is still open/plausible
-    if (r.primaryRole === bannedRole && activeTargetSet.has(bannedRole)) sc += 26;
-    else if (activeTargetSet.has(r.primaryRole)) sc += 16;
+    if (r.primaryRole === effectiveTargetRole && activeTargetSet.has(effectiveTargetRole)) sc += 26;
+    else if (activeTargetSet.has(r.primaryRole)) sc += 18;
 
-    // Reward proven ladder role commitment in the banned champion's primary role, penalize rare off-roles
-    const roleShare = ladderAvailable() ? ladderRoleShare(c.id, bannedRole)?.share : undefined;
+    // Reward proven ladder role commitment in the active open target role, penalize rare off-roles
+    const roleShare = ladderAvailable() ? ladderRoleShare(c.id, effectiveTargetRole)?.share : undefined;
     if (typeof roleShare === 'number') {
-      if (roleShare >= 0.45) sc += 10;
-      else if (roleShare < 0.15) sc -= 14;
+      if (roleShare >= 0.45) sc += 12;
+      else if (roleShare < 0.15) sc -= 16;
     }
 
     // Tactical profile similarity (damage style / frontline / engage / catch / peel / melee-ranged)

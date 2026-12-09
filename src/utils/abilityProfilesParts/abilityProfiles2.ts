@@ -96,14 +96,7 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "R",
-      "abilityName": "Frozen Tomb",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 2.5,
-      "description": "Al lanzarse sobre sí misma queda encapsulada en hielo puro, volviéndose inalcanzable e invulnerable durante 2.5s."
-    }
+    "conditionalEffects": []
   },
   "katarina": {
     "championId": "katarina",
@@ -599,7 +592,14 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Frozen Tomb",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 2.5,
+      "description": "Al lanzarse sobre sí misma queda encapsulada en hielo puro, volviéndose inalcanzable e invulnerable durante 2.5s."
+    }
   },
   "locke": {
     "championId": "locke",
@@ -1846,7 +1846,14 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       "description": "Sentido sísmico que muestra pulsos de movimiento enemigo; no otorga visión verdadera ni habilita selección de objetivos en sigilo."
     },
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Void Rush",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 1.5,
+      "description": "Se sumerge y arremete volviéndose inalcanzable durante el desplazamiento antes de impactar al objetivo marcado."
+    }
   },
   "rell": {
     "championId": "rell",

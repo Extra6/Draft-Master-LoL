@@ -54,14 +54,7 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "R",
-      "abilityName": "Hallucinate",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 0.5,
-      "description": "Desaparece brevemente volviéndose inalcanzable al dividirse junto a su clon para esquivar habilidades clave."
-    }
+    "conditionalEffects": []
   },
   "senna": {
     "championId": "senna",
@@ -79,14 +72,7 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "P",
-      "abilityName": "Sovereign's Domination",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 1,
-      "description": "Durante la animación de posesión de un espectro enemigo caído se vuelve inalcanzable e invulnerable."
-    }
+    "conditionalEffects": []
   },
   "seraphine": {
     "championId": "seraphine",
@@ -229,14 +215,7 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
-    "invulnerability": {
-      "abilityKey": "W",
-      "abilityName": "You and Me!",
-      "type": "UNTARGETABLE",
-      "durationSeconds": 1,
-      "description": "Permanece inalcanzable mientras está adherida a un aliado, evitando habilidades de objetivo único."
-    }
+    "conditionalEffects": []
   },
   "shaco": {
     "championId": "shaco",
@@ -266,10 +245,10 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
     "conditionalEffects": [],
     "invulnerability": {
       "abilityKey": "R",
-      "abilityName": "Death Mark",
+      "abilityName": "Hallucinate",
       "type": "UNTARGETABLE",
-      "durationSeconds": 0.75,
-      "description": "Desaparece en sombras volviéndose inalcanzable durante 0.75s antes de marcar al objetivo prioritario."
+      "durationSeconds": 0.5,
+      "description": "Desaparece brevemente volviéndose inalcanzable al dividirse junto a su clon para esquivar habilidades clave."
     }
   },
   "shen": {
@@ -1561,7 +1540,14 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "P",
+      "abilityName": "Sovereign's Domination",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 1,
+      "description": "Durante la animación de posesión de un espectro enemigo caído se vuelve inalcanzable e invulnerable."
+    }
   },
   "viktor": {
     "championId": "viktor",
@@ -1925,7 +1911,14 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "W",
+      "abilityName": "You and Me!",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 1,
+      "description": "Permanece inalcanzable mientras está adherida a un aliado, evitando habilidades de objetivo único."
+    }
   },
   "zaahen": {
     "championId": "zaahen",
@@ -1997,7 +1990,14 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "R",
+      "abilityName": "Death Mark",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 0.75,
+      "description": "Desaparece en sombras volviéndose inalcanzable durante 0.75s antes de marcar al objetivo prioritario."
+    }
   },
   "zeri": {
     "championId": "zeri",

@@ -110,7 +110,15 @@ export function buildStrategicReasoning(
   } else if (ev.selectedChampion.isFlex && ev.selectedChampion.isStandardPosition) {
     problemSolved = `Mantiene flexibilidad multi-rol (${ev.selectedChampion.plausibleRoles.join('/')}) sin exponer un matchup directo temprano en ${role}.`;
   } else if (dmg?.compositionContribution.distributionType === 'DUAL_PHYSICAL_MAGIC') {
-    problemSolved = `Aporta balance físico/mágico al equipo actual mediante perfil ${dmg.championContribution.primaryStyle} individual sin comprometer la optimización de daño.`;
+    const styleLabelEs =
+      dmg.championContribution.primaryStyle === 'MAGIC'
+        ? 'de daño mágico'
+        : dmg.championContribution.primaryStyle === 'PHYSICAL'
+        ? 'de daño físico'
+        : dmg.championContribution.primaryStyle === 'MIXED'
+        ? 'de daño mixto'
+        : 'de daño verdadero';
+    problemSolved = `Aporta balance físico/mágico al equipo actual mediante perfil ${styleLabelEs} individual sin comprometer la optimización de daño.`;
   } else {
     problemSolved = `Asegura estabilidad operativa en ${role} (${lane.score}/100) dentro del plan ${winConEs(comp.primaryWinCondition)}.`;
   }
@@ -121,10 +129,13 @@ export function buildStrategicReasoning(
 
   // 3. What concrete problem or cost does this pick create?
   let problemCreated = '';
+  const concreteConstraint = (comp.executionConstraints || []).find(
+    (c) => !/^Condición de victoria en definición/i.test(c)
+  );
   if (lane.blindPickBreakdown && (lane.blindPickBreakdown.viabilityTier === 'NON_VIABLE' || lane.blindPickBreakdown.viabilityTier === 'STRUCTURALLY_COSTLY')) {
     problemCreated = lane.blindPickBreakdown.structuralCost || lane.blindPickBreakdown.executionRisk;
-  } else if (comp.executionConstraints && comp.executionConstraints.length > 0) {
-    problemCreated = comp.executionConstraints[0];
+  } else if (concreteConstraint) {
+    problemCreated = concreteConstraint;
   } else if (lane.disadvantages && lane.disadvantages.length > 0) {
     problemCreated = lane.disadvantages[0];
   } else {

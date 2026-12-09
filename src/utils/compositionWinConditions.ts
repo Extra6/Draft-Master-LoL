@@ -74,7 +74,7 @@ export function identifyTeamWinConditions(
     return Boolean(
       isPeelerChampion(a.championId) ||
       a.cap.utility.hasEnchanterSteroid ||
-      a.cap.crowdControl.hasDisengagePeel ||
+      (a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === 'SUPPORT' || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid)) ||
       a.cap.crowdControl.createsAntiDashZone ||
       a.cap.defensive.hasAllyRescue ||
       a.cap.defensive.hasProjectileWall ||
@@ -269,7 +269,7 @@ export function identifyTeamWinConditions(
     const isMeleeTf = a.cap.attackProfile ? a.cap.attackProfile.isMeleeTeamfight : a.cap.isMelee;
     return !isMeleeTf && (tfRange >= 575 || ratingToLevel(a.prof?.poke) >= 4);
   });
-  const allyPeelForPoke = allySquad.filter(a => a.cap.crowdControl.hasDisengagePeel || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.defensive.hasAllyRescue);
+  const allyPeelForPoke = allySquad.filter(a => (a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === 'SUPPORT' || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid)) || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.defensive.hasAllyRescue);
   const enemyDiversAgainstPoke = enemySquad.filter(b => b.cap.mobility.dashIntensity === 'HIGH' || b.cap.mobility.hasBlinks || b.cap.mobility.hasLinearCharge);
   let pokeScore = (pokeThreats.length * 28) + (allyPeelForPoke.length * 20) - (enemyDiversAgainstPoke.length * 15);
   pokeScore = Math.max(10, Math.min(95, pokeScore));
@@ -362,7 +362,7 @@ export function identifyTeamWinConditions(
   });
 
   // 8. ANTI_DIVE_PEEL
-  const antiDiveTools = allySquad.filter(a => a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.crowdControl.hasDisengagePeel || a.cap.defensive.hasAllyRescue || isPeelerChampion(a.championId));
+  const antiDiveTools = allySquad.filter(a => a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || (a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === 'SUPPORT' || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid)) || a.cap.defensive.hasAllyRescue || isPeelerChampion(a.championId));
   const protectedThreats = allySquad.filter(a => !a.cap.isMelee && (a.cap.offensive.isAutoAttackReliant || a.cap.damageProfile.dealsMagic));
   let antiDiveScore = (antiDiveTools.length * 24) + (protectedThreats.length >= 1 ? 20 : 0) + (enemyFlankers.length >= 1 ? 10 : 0);
   antiDiveScore = Math.max(10, Math.min(90, antiDiveScore));
@@ -500,7 +500,7 @@ export function identifyTeamWinConditions(
   });
 
   // 13. DISENGAGE_COUNTER_ENGAGE
-  const disengageCore = allySquad.filter(a => a.cap.crowdControl.hasDisengagePeel || a.cap.defensive.hasAllyRescue || a.cap.utility.hasEnchanterSteroid);
+  const disengageCore = allySquad.filter(a => (a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === 'SUPPORT' || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid)) || a.cap.defensive.hasAllyRescue || a.cap.utility.hasEnchanterSteroid);
   const counterEngagePayoff = allySquad.filter(a => a.cap.offensive.hasAOEInitiation || (!a.cap.isMelee && a.cap.offensive.isAutoAttackReliant));
   let disengageScore = (disengageCore.length * 24) + (counterEngagePayoff.length >= 1 ? 20 : 0);
   disengageScore = Math.max(10, Math.min(88, disengageScore));

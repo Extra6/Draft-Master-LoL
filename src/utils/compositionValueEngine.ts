@@ -7,7 +7,7 @@ import { directionalSection1, directionalSection2, directionalSection3, directio
 import { OFFICIAL_173_CHAMPIONS } from './officialChampionsData';
 import { getChampionCapabilities, ChampionCapabilities } from './championCapabilities';
 import { getChampionLaneProfile, ChampionLaneProfile, LaneRating } from './championLaneProfiles';
-import { isGeneralizedSplitPusher } from './relationshipEngine';
+import { isGeneralizedSplitPusher, isPeelerChampion } from './relationshipEngine';
 import { getChampionRoleProfile, getRoleViabilityAssessment } from './championRoles';
 import { getAbilityModels } from '../engines/interactions';
 import { analyzeHolisticInteraction, buildHolisticProfile, isMajorTrueDamageThreat } from '../engines/composition/compInteractionEngine';
@@ -1020,7 +1020,13 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
       targetMechanic: e.targetMechanics.join(', '),
       context: e.context.formationContext,
       counterplay: e.counterplay.mechanics.join(', '),
-      consequence: e.immediateConsequence,
+      consequence: e.immediateConsequence
+        .replace(/\bAllied\b/g, '__ENEMY_CAP__')
+        .replace(/\ballied\b/g, '__ENEMY_LOW__')
+        .replace(/\bEnemy\b/g, 'Allied')
+        .replace(/\benemy\b/g, 'allied')
+        .replace(/__ENEMY_CAP__/g, 'Enemy')
+        .replace(/__ENEMY_LOW__/g, 'enemy'),
       netShift: -e.netShift, // Inverted for enemy perspective
       effectiveShift: -(effBA.get(e) ?? 0),
       accepted: Boolean(e.accepted),
@@ -1134,7 +1140,10 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     }
     if (a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding) {
       confirmedAspects.push(`${a.championId} (${a.role}) aporta herramientas activas de anclaje e interrupción anti-desplazamiento (anti-dash/grounding).`);
-    } else if (a.cap.crowdControl.hasDisengagePeel) {
+    } else if (
+      a.cap.crowdControl.hasDisengagePeel &&
+      (isPeelerChampion(a.championId) || a.role === 'SUPPORT' || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid)
+    ) {
       confirmedAspects.push(`${a.championId} (${a.role}) aporta herramientas de control, dispersión y desenganche reactivo (disengage/peel).`);
     }
     if (a.cap.offensive.hasAOEInitiation) {
@@ -1208,12 +1217,8 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   const executionConstraints: string[] = [];
   const adcOrMidOpen = allyOpenRoles.includes('ADC') || allyOpenRoles.includes('MID');
 
-  if (!hasRangedCarry) {
-    if (isAllyComplete || !adcOrMidOpen) {
-      executionConstraints.push('Composición enteramente dependiente de combate cuerpo a cuerpo sin daño sostenido a distancia; alta vulnerabilidad a kiting y asedio pasivo rival si falla la iniciación.');
-    } else {
-      executionConstraints.push('Aspecto pendiente de resolución: Los picks restantes deberían aportar suficiente daño sostenido a distancia o herramientas de acceso para evitar una composición vulnerable al kite.');
-    }
+  if (!hasRangedCarry && (isAllyComplete || !adcOrMidOpen)) {
+    executionConstraints.push('Composición enteramente dependiente de combate cuerpo a cuerpo sin daño sostenido a distancia; alta vulnerabilidad a kiting y asedio pasivo rival si falla la iniciación.');
   }
 
   if (roleEconomy.coherenceVerdict === 'STRUCTURALLY_COSTLY' && isAllyComplete) {

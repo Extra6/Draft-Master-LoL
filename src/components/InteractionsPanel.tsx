@@ -21,19 +21,27 @@ export default function InteractionsPanel({ draft, perspective }: Props) {
     const ids = (picks: DraftState['bluePicks']) => picks.filter(p => p.championId).map(p => p.championId as string);
     const blue = ids(draft.bluePicks), red = ids(draft.redPicks);
     if (perspective === 'BOTH') {
-      // Vista de Sandbox sin espacio activo: interacciones de ambos equipos, sin sesgo de perspectiva
+      // Vista de Sandbox sin espacio activo: interacciones de ambos equipos, con etiqueta explícita de bando
       const a = scanBoardInteractions(blue, red, { max: 8 }), b = scanBoardInteractions(red, blue, { max: 8 });
       const seen = new Set<string>();
-      const relevant = [...a.relevant, ...b.relevant].filter(i => (seen.has(i.id) ? false : (seen.add(i.id), true))).sort((x, y) => y.weight - x.weight || x.id.localeCompare(y.id)).slice(0, 5);
+      const tagged: Array<CausalInteraction & { ownerSide?: Side }> = [
+        ...a.relevant.map(item => ({ ...item, ownerSide: 'BLUE' as const })),
+        ...b.relevant.map(item => ({ ...item, ownerSide: 'RED' as const })),
+      ];
+      const relevant = tagged
+        .filter(i => (seen.has(i.id) ? false : (seen.add(i.id), true)))
+        .sort((x, y) => y.weight - x.weight || x.id.localeCompare(y.id))
+        .slice(0, 5);
       return { ...a, relevant };
     }
     const mine = perspective === 'BLUE' ? blue : red;
     const theirs = perspective === 'BLUE' ? red : blue;
-    return scanBoardInteractions(mine, theirs, { max: 4 });
+    const res = scanBoardInteractions(mine, theirs, { max: 4 });
+    return { ...res, relevant: res.relevant as Array<CausalInteraction & { ownerSide?: Side }> };
   }, [draft.bluePicks, draft.redPicks, perspective]);
 
   if (!scan.relevant.length) return null;
-  const rows: CausalInteraction[] = scan.relevant;
+  const rows: Array<CausalInteraction & { ownerSide?: Side }> = scan.relevant;
   return (
     <div className="rounded-xl border border-white/10 bg-black/25 p-3 space-y-2" id="interactions-panel">
       <div className="text-[10px] font-bold uppercase tracking-wider text-lo-gold">{t('labs.interactions.title')}</div>
@@ -43,13 +51,18 @@ export default function InteractionsPanel({ draft, perspective }: Props) {
         return (
           <div key={i.id} className="text-[11px] text-white/90">
             <button type="button" onClick={() => setOpen(open === i.id ? null : i.id)} className="text-left w-full cursor-pointer">
-              <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border mr-2 ${TIER_STYLE[i.tier]}`}>{t(TIER_KEY[i.tier as 1 | 2 | 3 | 4 | 5])}</span>
+              {perspective === 'BOTH' && i.ownerSide && (
+                <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border mr-1.5 ${i.ownerSide === 'BLUE' ? 'text-[#00a3db] border-[#00a3db]/35' : 'text-[#ee5a5a] border-[#ee5a5a]/35'}`}>
+                  {i.ownerSide === 'BLUE' ? t('modals.hud.blue') : t('modals.hud.red')}
+                </span>
+              )}
+              <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border mr-2 ${TIER_STYLE[i.tier]}`}>{t(TIER_KEY[i.tier as 1 | 2 | 3 | 4 | 5])}</span>{' '}
               {(hasPendingVerif || hasManualUnverif) && (
                 <span className="text-[8.5px] font-mono px-1 py-0.5 rounded border border-amber-500/30 text-amber-300/90 mr-2">
                   {hasPendingVerif ? t('labs.interactions.pendingDd') : t('labs.interactions.unverified')}
                 </span>
               )}
-              {i.relation === 'ENEMY' ? t('labs.interactions.vsRival') : ''}{i.headline}
+              {i.relation === 'ENEMY' ? `${t('labs.interactions.vsRival')} ` : ''}{i.headline}
             </button>
             {open === i.id && (
               <div className="mt-1 ml-1 pl-3 border-l border-white/10 space-y-1 text-[10.5px] text-lo-silver">

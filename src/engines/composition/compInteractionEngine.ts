@@ -62,12 +62,19 @@ export function isMajorTrueDamageThreat(cap: ChampionCapabilities): boolean {
   return true;
 }
 
-function isSustainedCarryDpsKit(id: string, cap: ChampionCapabilities): boolean {
+function isSustainedCarryDpsKit(id: string, cap: ChampionCapabilities, prof?: ReturnType<typeof getChampionLaneProfile>): boolean {
   if (cap.utility.inflatedResistancesTank || cap.utility.hasEnchanterSteroid) return false;
   const isMelee = isMeleeTfOf(id, cap);
   const tfRange = cap.attackProfile?.teamfightRange ?? cap.attackRange;
+  const isSustainedDpsMage = Boolean(
+    !isMelee &&
+    prof &&
+    ((prof.cooldownDependence === 'LOW' && (prof.latePower === 'VERY_HIGH' || prof.scaling === 'VERY_HIGH')) ||
+      (cap.utility.createsTerrain && prof.latePower === 'VERY_HIGH' && prof.scaling === 'VERY_HIGH'))
+  );
   return Boolean(
     (!isMelee && tfRange >= 500 && (cap.offensive.isAutoAttackReliant || cap.offensive.isOnHitHypercarry)) ||
+      isSustainedDpsMage ||
       (isMelee &&
         cap.offensive.isAutoAttackReliant &&
         (cap.offensive.isOnHitHypercarry || cap.offensive.hasPercentMaxHp || isMajorTrueDamageThreat(cap)))
@@ -98,7 +105,7 @@ function computeCarryCoverageRatio(
         a.cap.crowdControl.createsAntiDashZone ||
         a.cap.crowdControl.hasGrounding ||
         a.cap.defensive.hasAllyRescue ||
-        a.cap.crowdControl.hasDisengagePeel ||
+        (a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId)) ||
         isPeelerChampion(a.championId)
     );
     if (hasDivePeel) coveredThreats++;
@@ -243,12 +250,12 @@ export function buildHolisticProfile(
         cap.crowdControl.hasGrounding ||
         cap.defensive.hasAllyRescue ||
         isPeelerChampion(p.championId) ||
-        cap.crowdControl.hasDisengagePeel
+        (cap.crowdControl.hasDisengagePeel && (p.role === 'SUPPORT' || cap.utility.inflatedResistancesTank || cap.utility.hasEnchanterSteroid))
     );
     if (hasDisengage) disengageTools++;
 
     const tfRange = cap.attackProfile?.teamfightRange ?? cap.attackRange;
-    const isSustained = isSustainedCarryDpsKit(p.championId, cap);
+    const isSustained = isSustainedCarryDpsKit(p.championId, cap, prof);
     if (isSustained) sustainedDps++;
     else if (!isTank && !cap.utility.hasEnchanterSteroid && (cap.offensive.hasDelayedExecute || ratingToLevel(prof?.allIn) >= 3 || style === 'MAGIC')) {
       burstOnly++;

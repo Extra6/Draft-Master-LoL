@@ -38,11 +38,15 @@ import {
   evaluateDraftDeterministic,
   generateDraftLearningSummaryDeterministic,
   getBuilderRecommendationsDeterministic,
+  sanitizeCompetitiveProse,
   simulateAiTurnDeterministic,
 } from '../src/engines/autonomousDraftEngine';
 import { computeTeamStrategicState } from '../src/engines/strategicStateEngine';
 import { evaluateAllMechanicalInteractions } from '../src/utils/mechanicalInteractions';
 import { evaluateCompositionValue } from '../src/utils/compositionValueEngine';
+import { evaluateDuoLaneValue } from '../src/utils/laneValueEngine';
+import { detectTeamWinConditions } from '../src/utils/relationshipEngine';
+import { edgeLabel } from '../src/utils/edgeLabel';
 import { getDirectionalRangeShift } from '../src/utils/laneDirectionalShifts';
 import { getChampionCapabilities } from '../src/utils/championCapabilities';
 import { getChampionLaneProfile } from '../src/utils/championLaneProfiles';
@@ -57,7 +61,7 @@ import {
   resolveTeamPickNumber,
   syncTimelineFinalRoles,
 } from '../src/utils/draftTimeline';
-import { buildBoardStateAtTurn, evaluateContextualBan } from '../src/utils/banEvaluationEngine';
+import { buildBoardStateAtTurn, buildContextualBanAnalysis, evaluateContextualBan } from '../src/utils/banEvaluationEngine';
 import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
 import type { DraftSlot, DraftState, DraftTimelineEvent, Role } from '../src/types';
 
@@ -948,6 +952,202 @@ check('E15: 5/5 vs 4/5 mantiene honestidad incompleta, decimales redondeados, re
       `Rappel no debe concatenar oración en mayúscula sin paréntesis: ${rappel.description}`
     );
   }
+});
+
+check('E16: Regresión estructural Draft 1 (prosa limpia, invulnerabilidades por campeón, roles, win conditions y ban peer Rakan)', () => {
+  const cleanProse = sanitizeCompetitiveProse('Iniciación con Unstoppable Force [R] y ventana crítica.');
+  assert.ok(cleanProse.includes('Unstoppable Force [R]'), `sanitizeCompetitiveProse debe preservar nombres de habilidades: ${cleanProse}`);
+
+  const draft1: DraftState = {
+    playerSide: 'BLUE',
+    turnIndex: 20,
+    bluePicks: [
+      { role: 'TOP', championId: 'Renekton', isAssigned: true },
+      { role: 'JUNGLE', championId: 'Viego', isAssigned: true },
+      { role: 'MID', championId: 'Vladimir', isAssigned: true },
+      { role: 'ADC', championId: 'Ezreal', isAssigned: true },
+      { role: 'SUPPORT', championId: 'Camille', isAssigned: true },
+    ],
+    redPicks: [
+      { role: 'TOP', championId: 'Malphite', isAssigned: true },
+      { role: 'JUNGLE', championId: 'Sejuani', isAssigned: true },
+      { role: 'MID', championId: 'Yasuo', isAssigned: true },
+      { role: 'ADC', championId: 'Tristana', isAssigned: true },
+      { role: 'SUPPORT', championId: 'Janna', isAssigned: true },
+    ],
+    blueBans: ['Rammus', 'KSante', 'Ornn', 'Rakan', 'Ziggs'],
+    redBans: ['Sylas', 'Ahri', 'Azir', 'TahmKench', 'Poppy'],
+  };
+
+  const strat = computeTeamStrategicState({
+    allyTeam: draft1.bluePicks.map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: true })),
+    enemyTeam: draft1.redPicks.map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: true })),
+    side: 'BLUE',
+    roster: OFFICIAL_173_CHAMPIONS,
+  });
+  const stratBlob = JSON.stringify(strat);
+  assert.ok(!/Sejuani.*Hallucinate|Hallucinate.*Sejuani/i.test(stratBlob), 'Sejuani no debe heredar Hallucinate de Shaco');
+  assert.ok(!/Última oportunidad|Solo queda ningún|requiere\(n\)|amenaza\(s\)/i.test(stratBlob), 'Estado 5/5 no debe emitir plurales rotos ni frases incoherentes');
+  assert.ok(!/Sejuani: daño porcentual\/verdadero/i.test(strat.urgentThreats.join(' ')), 'Sejuani no debe disparar alerta falsa antitanque');
+
+  const ezMech = evaluateAllMechanicalInteractions(champById('Malphite'), champById('Ezreal'), 'ENEMY');
+  assert.ok(!ezMech.some(m => m.interactionType === 'BACKLINE_DIVE_THREAT'), 'Ezreal (movilidad alta) no debe clasificarse como carry inmóvil vulnerable a dive');
+
+  const tahmMech = evaluateAllMechanicalInteractions(champById('TahmKench'), champById('Renekton'), 'ENEMY');
+  const tongue = tahmMech.find(m => /Tongue Lash/i.test(m.description));
+  if (tongue) {
+    assert.ok(!/supresión directa.*Tongue Lash|Tongue Lash.*supresión directa/i.test(tongue.description), 'Tongue Lash (Q) es stun, no supresión');
+  }
+
+  for (const cid of ['Camille', 'Ekko', 'Evelynn', 'Gwen', 'Lissandra', 'Maokai', 'MasterYi', 'RekSai', 'Shaco', 'Viego', 'Xayah', 'Yuumi', 'Zed']) {
+    const mechs = evaluateAllMechanicalInteractions(champById(cid), champById('Zed'), 'ENEMY');
+    assert.ok(!mechs.some(m => /\(Kit\)/.test(m.description)), `${cid} debe resolver habilidad real en lugar de (Kit)`);
+    assert.ok(!mechs.some(m => /queda expuesto/.test(m.description)), `${cid} debe usar neutro "queda vulnerable"`);
+  }
+
+  const trisYasuo = evaluateAllMechanicalInteractions(champById('Tristana'), champById('Yasuo'), 'ALLY');
+  assert.ok(!trisYasuo.some(m => /requiere preparación o acumulación previa/i.test(m.description)), 'Buster Shot (R) desplazamiento no es preparación condicional');
+
+  const wc = detectTeamWinConditions(
+    draft1.bluePicks.map(p => ({ role: p.role, champ: champById(p.championId!) })),
+    draft1.redPicks.map(p => ({ role: p.role, champ: champById(p.championId!) }))
+  );
+  assert.ok(!wc.some(w => w.side === 'BLUE' && /Split|Empuje Lateral/i.test(w.title) && w.keyChampions.includes('Camille')), 'Camille SUPPORT no debe generar win condition de split push');
+  assert.ok(wc.some(w => w.side === 'RED' && w.keyChampions.includes('Tristana') && /Hipercarry/i.test(w.title)), 'RED debe priorizar Tristana sobre Yasuo en Protección de Hipercarry');
+
+  const compVal = evaluateCompositionValue({
+    allyTeam: draft1.bluePicks.map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: true })),
+    enemyTeam: draft1.redPicks.map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: true })),
+  });
+  assert.ok(!compVal.confirmedAspects?.some(a => /Camille.*tanque|Camille.*iniciación/i.test(a)), 'Camille SUPPORT no debe contarse como tanque/iniciador 5v5');
+
+  const banRakan = buildContextualBanAnalysis({
+    bannedChampId: 'Rakan',
+    turnIndex: 13,
+    banningSide: 'BLUE',
+    playerSide: 'BLUE',
+    stateAtBanTime: {
+      ...draft1,
+      bluePicks: [
+        { role: 'TOP', championId: 'Renekton', isAssigned: true },
+        { role: 'JUNGLE', championId: 'Viego', isAssigned: true },
+        { role: 'MID', championId: 'Ezreal', isAssigned: true },
+        { role: 'ADC', championId: null, isAssigned: false },
+        { role: 'SUPPORT', championId: null, isAssigned: false },
+      ],
+      redPicks: [
+        { role: 'TOP', championId: 'Malphite', isAssigned: false },
+        { role: 'JUNGLE', championId: 'Sejuani', isAssigned: false },
+        { role: 'MID', championId: 'Yasuo', isAssigned: false },
+        { role: 'ADC', championId: null, isAssigned: false },
+        { role: 'SUPPORT', championId: null, isAssigned: false },
+      ],
+    },
+    allChampions: OFFICIAL_173_CHAMPIONS,
+  });
+  assert.notEqual(banRakan.details.sameRolePeer, 'Heimerdinger', 'Ban Rakan no debe sugerir Heimerdinger como par de rol');
+});
+
+check('E17: Regresión Scenario Challenge Draft 2 (Gwen JUNGLE, DPS mago sostenido, 2v2 español, perspectivas y ban peer Ashe)', () => {
+  const gwenT9: DraftState = {
+    playerSide: 'RED',
+    turnIndex: 9,
+    bluePicks: [
+      { role: 'TOP', championId: 'Ornn', isAssigned: false },
+      ...ALL_ROLES.slice(1).map(role => ({ role, championId: null, isAssigned: false })),
+    ],
+    redPicks: ALL_ROLES.map(role => ({
+      role,
+      championId: role === 'TOP' ? 'Jayce' : role === 'JUNGLE' ? 'Gwen' : null,
+      isAssigned: role === 'TOP' || role === 'JUNGLE',
+    })),
+    blueBans: ['Hecarim', 'Rakan', 'Malphite'],
+    redBans: ['Zoe', 'Ezreal', 'Xerath'],
+  };
+
+  const evGwen = evaluateDraftDeterministic(gwenT9, 'Gwen', 'JUNGLE', '', OFFICIAL_173_CHAMPIONS);
+  const laneEv = evGwen.evidencePackage?.laneEvidence;
+  assert.ok(laneEv, 'Debe incluir laneEvidence');
+  if (laneEv!.score >= 58) {
+    assert.equal(laneEv!.verdict, 'FAVORABLE', 'Verdict de lane >= 58 debe alinearse con edgeLabel ("Clara ventaja")');
+    assert.equal(edgeLabel(58)?.labelKey, 'edge.clearAdv');
+  }
+  assert.ok(!laneEv!.matchupExplanation?.includes('posibles flex ya visibles: Ornn') && !evGwen.laneAnalysis?.includes('Ornn'), 'Ornn no debe listarse como posible flex ya visible en JUNGLE');
+  assert.ok(!/perfil (MAGIC|PHYSICAL|MIXED)/.test(evGwen.strategicReasoning?.problemSolved || ''), 'strategicReasoning no debe exponer enum de daño crudo');
+  assert.ok(!/^Condición de victoria en definición/i.test(evGwen.strategicReasoning?.problemCreated || ''), 'problemCreated no debe reciclar nota neutra de draft parcial');
+  assert.ok(!evGwen.compositionAnalysis?.includes('Jayce (TOP) aporta herramientas de control, dispersión y desenganche'), 'Jayce TOP no debe figurar como peel/desenganche colectivo');
+  const protectPlan = evGwen.evidencePackage?.compositionEvidence?.detectedWinConditions?.find(w => w.name === 'PROTECT_THE_HYPERCARRY');
+  assert.ok(!protectPlan?.reasons.some(r => /\(Jayce\)/.test(r)), 'Jayce TOP no debe contarse como capa de pelado en PROTECT_THE_HYPERCARRY');
+  assert.ok(!evGwen.evidencePackage?.compositionEvidence?.keyInteractions.some(k => /^Allied .*Ornn/i.test(k)), 'Ornn rival no debe etiquetarse como Allied');
+
+  const gwenOrnnMech = evaluateAllMechanicalInteractions(champById('Gwen'), champById('Ornn'), 'ENEMY');
+  assert.ok(!gwenOrnnMech.some(m => /\.\)/.test(m.description)), 'Mecánica Gwen vs Ornn no debe tener puntuaciones rotas como .)');
+
+  const blue5: DraftState = {
+    playerSide: 'BLUE',
+    turnIndex: 20,
+    bluePicks: [
+      { role: 'TOP', championId: 'Ornn', isAssigned: true },
+      { role: 'JUNGLE', championId: 'Karthus', isAssigned: true },
+      { role: 'MID', championId: 'Azir', isAssigned: true },
+      { role: 'ADC', championId: 'TwistedFate', isAssigned: true },
+      { role: 'SUPPORT', championId: 'Zyra', isAssigned: true },
+    ],
+    redPicks: [
+      { role: 'TOP', championId: 'Gwen', isAssigned: true },
+      { role: 'JUNGLE', championId: 'Jayce', isAssigned: true },
+      { role: 'MID', championId: 'Ekko', isAssigned: true },
+      { role: 'ADC', championId: 'Kaisa', isAssigned: true },
+      { role: 'SUPPORT', championId: 'Galio', isAssigned: true },
+    ],
+    blueBans: ['Hecarim', 'Rakan', 'Malphite', 'Seraphine', 'Kalista'],
+    redBans: ['Zoe', 'Ezreal', 'Xerath', 'Ashe', 'Jhin'],
+  };
+
+  const compBlue = evaluateCompositionValue({
+    allyTeam: blue5.bluePicks.map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: true })),
+    enemyTeam: blue5.redPicks.map(p => ({ championId: p.championId!, role: p.role!, roleConfirmed: true })),
+  });
+  assert.ok(!compBlue.strategicDisadvantages.some(d => /sin daño continuo/i.test(d)), 'Karthus + Azir no deben marcarse como sin daño continuo');
+
+  const duo = evaluateDuoLaneValue(
+    { championId: 'Kaisa', role: 'ADC' },
+    { championId: 'Galio', role: 'SUPPORT' },
+    { championId: 'TwistedFate', role: 'ADC' },
+    { championId: 'Zyra', role: 'SUPPORT' }
+  );
+  for (const s of [...duo.advantages, ...duo.disadvantages]) {
+    assert.ok(!/command superior|deliver burst|absorbing harass|poke poke/i.test(s), `2v2 bot debe permanecer localizado en español: ${s}`);
+  }
+
+  const auto = analyzeCompositionDeterministic(blue5, OFFICIAL_173_CHAMPIONS);
+  assert.ok(!/castigando La |aliada\b/.test(auto.winningReason || ''), `winningReason no debe filtrar mayúscula interna ni "aliada": ${auto.winningReason}`);
+
+  const banAshe = buildContextualBanAnalysis({
+    bannedChampId: 'Ashe',
+    turnIndex: 14,
+    banningSide: 'RED',
+    playerSide: 'RED',
+    stateAtBanTime: {
+      ...blue5,
+      bluePicks: [
+        { role: 'TOP', championId: 'Ornn', isAssigned: false },
+        { role: 'JUNGLE', championId: 'Karthus', isAssigned: false },
+        { role: 'MID', championId: 'Azir', isAssigned: false },
+        { role: 'ADC', championId: null, isAssigned: false },
+        { role: 'SUPPORT', championId: null, isAssigned: false },
+      ],
+      redPicks: [
+        { role: 'TOP', championId: 'Jayce', isAssigned: true },
+        { role: 'JUNGLE', championId: 'Gwen', isAssigned: true },
+        { role: 'MID', championId: 'Ekko', isAssigned: true },
+        { role: 'ADC', championId: 'Kaisa', isAssigned: true },
+        { role: 'SUPPORT', championId: null, isAssigned: false },
+      ],
+    },
+    allChampions: OFFICIAL_173_CHAMPIONS,
+  });
+  assert.notEqual(banAshe.details.sameRolePeer, 'Mel', 'Ban Ashe con ADC disponible no debe sugerir Mel como par');
 });
 
 console.log(`\n🎉 AUDITORÍA TRANSVERSAL COMPLETADA: ${passed} checks OK`);

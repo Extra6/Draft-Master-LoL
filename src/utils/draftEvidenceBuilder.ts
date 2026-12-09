@@ -298,10 +298,10 @@ export function calculateDeterministicBlindPickLaneValue(
   const score = Math.min(84, Math.max(22, individualSafety + flexBlindBonus + positionalAdjustment));
 
   let verdict: LaneVerdict = 'NEUTRAL';
-  if (score >= 70) verdict = 'FAVORABLE';
-  else if (score >= 58) verdict = 'SLIGHTLY_FAVORABLE';
-  else if (score < 42) verdict = 'UNFAVORABLE';
-  else if (score <= 49) verdict = 'SLIGHTLY_UNFAVORABLE';
+  if (score >= 58) verdict = 'FAVORABLE';
+  else if (score >= 53) verdict = 'SLIGHTLY_FAVORABLE';
+  else if (score <= 42) verdict = 'UNFAVORABLE';
+  else if (score <= 47) verdict = 'SLIGHTLY_UNFAVORABLE';
 
   const volatility: LaneVolatility =
     (caps?.utility?.lowMobilitySquishy || viability.tier === 'NON_VIABLE' || viability.tier === 'STRUCTURALLY_COSTLY')
@@ -561,7 +561,10 @@ export function buildDraftEvidencePackage(
     // Direct opponent unrevealed or ambiguous among already-revealed unconfirmed picks
     const unconfirmedEnemyCandidatesForRole = enemyRevealed
       .filter(p => p.isRoleConfirmed === false || p.role === null)
-      .filter(p => getRoleViabilityAssessment(p.championId, role).tier !== 'NON_VIABLE')
+      .filter(p => {
+        const assess = getRoleViabilityAssessment(p.championId, role);
+        return assess.tier === 'VIABLE_FLEX' || assess.tier === 'SITUATIONAL_FLEX' || assess.isFlexAmbiguityRelevant;
+      })
       .map(p => p.championId);
     const blindPick = calculateDeterministicBlindPickLaneValue(selectedChamp, role, selectedCaps, {
       unconfirmedCandidatesInRole: unconfirmedEnemyCandidatesForRole

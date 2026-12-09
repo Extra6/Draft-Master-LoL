@@ -1548,7 +1548,7 @@ export function checkTankBustingCounter(
 
   const toolName = buster.abilityName;
   const toolKey = buster.abilityKey;
-  const toolType = buster.description;
+  const toolType = (buster.description || '').trim().replace(/\.+$/, '');
 
   const isTrueDamage = buster.damageType === 'TRUE' || buster.mechanism === 'TRUE_DAMAGE' || buster.mechanism === 'PERCENT_MAX_HP_TRUE_DAMAGE';
   const intensity = 4;
@@ -2393,7 +2393,7 @@ export function checkUntargetabilityAccessCounter(
     avoidability: `${champB.name} puede forzar primero la intargetabilidad antes de comprometer su habilidad principal.`,
     conditionalityDescription: 'Depende del reflejo y sincronización temporal durante el lanzamiento enemigo.',
     strategicWeight: 'MODERATE',
-    description: `Evasión por intargetabilidad: ${untargetable.abilityName} (${untargetable.abilityKey}) de ${champA.name} permite esquivar proyectiles decisivos, controles dirigidos o detonaciones de ${champB.name} si se sincroniza exactamente con su lanzamiento. No obstante, tras consumir esa ventana defensiva, ${champA.name} queda expuesto durante el enfriamiento.`
+    description: `Evasión por intargetabilidad: ${abilityLabel} de ${champA.name} permite esquivar proyectiles decisivos, controles dirigidos o detonaciones de ${champB.name} si se sincroniza exactamente con su lanzamiento. No obstante, tras consumir esa ventana defensiva, ${champA.name} queda vulnerable durante el enfriamiento.`
   };
 }
 
