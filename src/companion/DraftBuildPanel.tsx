@@ -39,7 +39,21 @@ export default function DraftBuildPanel({ championId, championName, role, enemie
             </div>
           )}
           {d.spells[0] && <div><span className="text-lo-gold font-bold">{t('dbuild.spells')}: </span>{d.spells[0].names.join(' + ')} <span className="text-lo-silver">({d.spells[0].pickRate}%)</span></div>}
-          <div className="text-[9px] text-lo-silver/70">{t('dbuild.note', { n: d.games })}</div>
+          {d.more && (
+            <details data-testid="draft-build-more" className="rounded border border-white/10 p-1.5">
+              <summary className="cursor-pointer text-lo-gold font-bold">{t('dbuild.more')}</summary>
+              <div className="mt-1 space-y-1 text-lo-silver">
+                {d.more.blueWr !== null && d.more.redWr !== null && <div>{t('dbuild.side', { b: d.more.blueWr, bn: d.more.blueGames, r: d.more.redWr, rn: d.more.redGames })}</div>}
+                {d.more.len.length > 0 && <div>{t('dbuild.len')}: {d.more.len.map((l) => `${l.label} min: ${l.winRate}% (${l.games})`).join(' · ')}</div>}
+                {d.more.avg && <div>{t('dbuild.avg', { k: d.more.avg.k, d: d.more.avg.d, a: d.more.avg.a, cs: d.more.avg.cspm, dpm: d.more.avg.dpm, gpm: d.more.avg.gpm, vpm: d.more.avg.vpm, dur: Math.round(d.more.avg.dur / 60) })}</div>}
+                {d.more.shards && <div>{t('dbuild.shards')}: {d.more.shards.names.join(' · ')} ({d.more.shards.pickRate}% · {d.more.shards.winRate}% WR)</div>}
+                {d.more.runes.length > 0 && <div>{t('dbuild.runeStats')}: {d.more.runes.map((r) => `${r.name} ${r.pickRate}% · ${r.winRate}% WR`).join(' | ')}</div>}
+                {d.more.pairs.length > 0 && <div>{t('dbuild.pairs')}: {d.more.pairs.map((p) => `${p.names.join(' + ')} (${p.pickRate}% · ${p.winRate}% WR)`).join(' | ')}</div>}
+                {d.more.patches.length > 0 && <div>{t('dbuild.patches')}: {d.more.patches.map((p) => `${p.patch}: ${p.winRate}% (${p.games})`).join(' · ')}</div>}
+              </div>
+            </details>
+          )}
+          <div className="text-[9px] text-lo-silver/70">{t('dbuild.note', { n: d.games })}{d.more ? ` · ${t('dbuild.raw', { n: d.more.raw })}` : ''}</div>
         </div>
       )}
       {enemies.length > 0 && <BuildAdvisorCard champion={championId} role={role} enemies={enemies} catalog={items ?? undefined} compact />}

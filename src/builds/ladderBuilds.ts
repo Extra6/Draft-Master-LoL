@@ -8,6 +8,7 @@ import type { Role } from '../types';
 import type { CompactBuild } from '../ladder/builds';
 import type { ItemCatalog, RuneCatalog, SpellCatalog } from './itemCatalog';
 import { classifyItem } from './buildAdvisor';
+import { SHARDS } from '../companion/detail/statShards';
 
 export const LADDER_BUILDS = (LB as unknown as { meta: { champRoles: number; patches?: Record<string, number>; refDate?: string }; builds: Record<string, CompactBuild> });
 
@@ -23,6 +24,16 @@ export interface DescribedBuild {
   keystones: { id: number; name: string; pickRate: number; winRate: number }[];
   page: { primaryTree: string; secondaryTree: string; main: string[]; sub: string[]; pickRate: number; winRate: number } | null;
   spells: { names: string[]; pickRate: number; winRate: number }[];
+  /** Datos extra de la misma muestra (solo si la actualización del ladder los trae). */
+  more: {
+    raw: number; blueWr: number | null; redWr: number | null; blueGames: number; redGames: number;
+    len: { label: string; games: number; winRate: number }[];
+    avg: NonNullable<CompactBuild['avg']> | null;
+    shards: { names: string[]; pickRate: number; winRate: number } | null;
+    runes: { id: number; name: string; pickRate: number; winRate: number }[];
+    pairs: { names: string[]; pickRate: number; winRate: number }[];
+    patches: { patch: string; games: number; winRate: number }[];
+  } | null;
 }
 
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : 0);
@@ -45,6 +56,21 @@ export function describeLadderBuild(b: CompactBuild, items: ItemCatalog | null, 
     boots,
     keystones: b.keystones.map(([id, n, w]) => ({ id, name: rn(id), pickRate: pct(n, b.n), winRate: pct(w, n) })),
     page: p ? { primaryTree: runes?.trees.get(p.primary) ?? `#${p.primary}`, secondaryTree: runes?.trees.get(p.secondary) ?? `#${p.secondary}`, main: p.main.map(rn), sub: p.sub.map(rn), pickRate: pct(p.n, b.n), winRate: pct(p.w, p.n) } : null,
+    more: b.raw === undefined ? null : (() => {
+      const sd = b.side; const lenLabels = ['<25', '25–30', '30–35', '35+'];
+      const sh = b.shards?.[0];
+      const name = (id: number) => byId.get(String(id))?.name ?? `#${id}`;
+      return {
+        raw: b.raw, blueGames: Math.round(sd?.blue[0] ?? 0), redGames: Math.round(sd?.red[0] ?? 0),
+        blueWr: sd && sd.blue[0] > 0 ? pct(sd.blue[1], sd.blue[0]) : null, redWr: sd && sd.red[0] > 0 ? pct(sd.red[1], sd.red[0]) : null,
+        len: (b.len ?? []).map(([n, w], i) => ({ label: lenLabels[i], games: Math.round(n), winRate: pct(w, n) })).filter((x) => x.games > 0),
+        avg: b.avg ?? null,
+        shards: sh ? { names: sh.ids.map((id) => SHARDS[id]?.name ?? `#${id}`), pickRate: pct(sh.n, b.n), winRate: pct(sh.w, sh.n) } : null,
+        runes: (b.runes ?? []).slice(0, 12).map(([id, n, w]) => ({ id, name: rn(id), pickRate: pct(n, b.n), winRate: pct(w, n) })),
+        pairs: (b.pairs ?? []).filter((x) => { const a = byId.get(String(x.items[0])); const c = byId.get(String(x.items[1])); return !a || !c || (classifyItem(a).completed && classifyItem(c).completed); }).slice(0, 5).map((x) => ({ names: x.items.map(name), pickRate: pct(x.n, b.n), winRate: pct(x.w, x.n) })),
+        patches: Object.entries(b.patches ?? {}).sort((a, c) => c[0].localeCompare(a[0], undefined, { numeric: true })).map(([patch, [n, w]]) => ({ patch, games: Math.round(n), winRate: pct(w, n) })),
+      };
+    })(),
     spells: b.spells.map((s) => ({ names: s.ids.map((i) => spells?.spells.get(i) ?? `#${i}`), pickRate: pct(s.n, b.n), winRate: pct(s.w, s.n) })),
   };
 }

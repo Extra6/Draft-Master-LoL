@@ -1094,4 +1094,13 @@ export const esModalsMessages = {
   "modals.ladder.added": "+{n} partidas nuevas",
   "modals.ladder.nextUpdate": "Próxima actualización automática en {d} d {h} h {m} min (lunes 06:00 UTC; puede demorar unas horas).",
   "modals.ladder.patchRange": "parches {from} a {to} (todas las partidas descargadas, hasta 1 año)",
+  "dbuild.more": "Más datos Master+ de este campeón",
+  "dbuild.side": "Win rate por lado: azul {b}% ({bn}) · rojo {r}% ({rn})",
+  "dbuild.len": "Win rate por duración",
+  "dbuild.avg": "Rendimiento medio: {k}/{d}/{a} · {cs} CS/min · {dpm} daño/min · {gpm} oro/min · {vpm} visión/min · {dur} min",
+  "dbuild.shards": "Fragmentos",
+  "dbuild.runeStats": "Runas más elegidas",
+  "dbuild.pairs": "Ítems que se llevan juntos",
+  "dbuild.patches": "Win rate por parche",
+  "dbuild.raw": "{n} partidas reales de este campeón y rol",
 } as const;

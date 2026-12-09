@@ -145,5 +145,19 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   const okC = addMatch(accAll, mkAt('c', '16.10.1.1', LADDER_MAX_AGE_DAYS + 5), (p) => p.championName ?? null, Date.now(), { stats: st });
   assert.ok(okA && okB && !okC && st.demasiado_antigua === 1, 'parches distintos entran; más de 1 año se descarta');
   assert.equal([...accAll.patches.keys()].sort().join(','), '26.20,26.23');
+  // Builds: más datos extraídos de la misma muestra (lado, duración, parche, runas, stats).
+  const { newBuildAcc, compactBuilds } = await import('../src/ladder/builds');
+  const bacc = newBuildAcc();
+  for (let i = 0; i < 20; i++) {
+    const m = mkAt('b' + i, i % 2 ? '16.23.1.1' : '16.22.1.1', 3);
+    m.info!.participants!.forEach((p: any) => { p.item0 = 3157; p.item1 = 3089; p.perks = { styles: [{ selection: [{ perk: 8112 }] }, { selection: [{ perk: 8139 }] }], statPerks: { offense: 5008, flex: 5008, defense: 5001 } }; p.kills = 5; p.deaths = 2; p.assists = 7; p.totalMinionsKilled = 180; });
+    addMatch(accAll, m, (p) => p.championName ?? null, Date.now(), { builds: bacc });
+  }
+  const cb = compactBuilds(bacc, 5);
+  const ahri = Object.entries(cb.builds).find(([k]) => k.startsWith('Ahri'))?.[1];
+  assert.ok(ahri && ahri.raw === 20, 'n real de partidas');
+  assert.ok(ahri!.side && Math.round(ahri!.side.blue[0]) === 20, 'lado azul');
+  assert.ok(ahri!.patches && Object.keys(ahri!.patches).length === 2, 'por parche');
+  assert.ok(ahri!.avg && ahri!.avg.k === 5, 'rendimiento medio');
   console.log('✓ ladder: calendario de actualización; todas las partidas (cualquier parche) hasta 1 año');
 }

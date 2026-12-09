@@ -1094,4 +1094,13 @@ export const enModalsMessages = {
   "modals.ladder.added": "+{n} new games",
   "modals.ladder.nextUpdate": "Next automatic update in {d} d {h} h {m} min (Monday 06:00 UTC; may take a few hours).",
   "modals.ladder.patchRange": "patches {from} to {to} (every downloaded game, up to 1 year)",
+  "dbuild.more": "More Master+ data for this champion",
+  "dbuild.side": "Win rate by side: blue {b}% ({bn}) · red {r}% ({rn})",
+  "dbuild.len": "Win rate by game length",
+  "dbuild.avg": "Average performance: {k}/{d}/{a} · {cs} CS/min · {dpm} damage/min · {gpm} gold/min · {vpm} vision/min · {dur} min",
+  "dbuild.shards": "Shards",
+  "dbuild.runeStats": "Most picked runes",
+  "dbuild.pairs": "Items built together",
+  "dbuild.patches": "Win rate by patch",
+  "dbuild.raw": "{n} real games of this champion and role",
 } as const;

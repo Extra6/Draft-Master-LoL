@@ -9,7 +9,8 @@ import type { Role } from '../types';
 import { addBuilds, type BuildAcc, type BuildParticipant } from './builds';
 
 const POS: Record<string, Role> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };
-export const LADDER_HALF_LIFE_DAYS = 21;
+/** Vida media del peso por antigüedad. Larga a propósito: la muestra efectiva debe ser casi la real (cuanto mayor el sample, mejor). */
+export const LADDER_HALF_LIFE_DAYS = 120;
 /** Antigüedad máxima de una partida para entrar al ladder: se usan TODAS las descargadas (de cualquier parche) hasta 1 año atrás. */
 export const LADDER_MAX_AGE_DAYS = 365;
 
@@ -105,7 +106,7 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
     byTeamRole.set(`${p.teamId}|${role}`, { champ, win: Boolean(p.win) });
   }
   acc.matchIds.add(id);
-  if (opts.builds) addBuilds(opts.builds, resolved, wt);
+  if (opts.builds) addBuilds(opts.builds, resolved, wt, { durationSec: info.gameDuration, patch });
   acc.games++; acc.gamesEff += wt;
   if (patch) acc.patches.set(patch, (acc.patches.get(patch) ?? 0) + 1);
   for (const t of info.teams ?? []) for (const b of t.bans ?? []) {
@@ -160,7 +161,7 @@ export function compactLadder(acc: LadderAcc, meta: { region: string; tier: stri
       source: 'Riot API Match-V5 · SoloQ alto elo (Master+)', region: meta.region, tier: meta.tier,
       games: acc.games, weightedGames: r4(acc.gamesEff), refDate: meta.refDate, halfLifeDays: LADDER_HALF_LIFE_DAYS,
       dateRange: acc.games ? [new Date(acc.minEnd).toISOString().slice(0, 10), new Date(acc.maxEnd).toISOString().slice(0, 10)] : [null, null],
-      note: 'Agregados por campeón+rol ponderados por recencia (vida media 21 días). Sin datos individuales de jugadores.',
+      note: 'Agregados por campeón+rol ponderados por recencia (vida media 120 días). Sin datos individuales de jugadores.',
     },
     champions, lane, pairs, presence,
   };
