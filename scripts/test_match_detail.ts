@@ -2,7 +2,7 @@ import { demoRiotMatch } from '../src/companion/demoRiotMatch';
 import { analyzePostGame } from '../src/companion/postGame';
 
 import { buildMatchCoach } from '../src/companion/detail/matchCoach';
-import { classifyKill } from '../src/companion/detail/matchDetailModel';
+import { classifyKill, deathContext, groupFights, buildFeed } from '../src/companion/detail/matchDetailModel';
 import { SHARDS, SHARD_ROWS } from '../src/companion/detail/statShards';
 
 let failed = 0;
@@ -57,4 +57,31 @@ const tc = analyzeTeams(d!);
 ok(tc.length === 2 && tc.every((x) => x.physPct + x.magicPct + x.truePct >= 99 && x.physPct + x.magicPct + x.truePct <= 101), 'balance de daño por equipo suma ~100%');
 const txtKeys = JSON.stringify(rep);
 ok(!/MonkeyKing/.test(txtKeys), 'el feedback usa nombres visibles (Wukong), no claves internas');
+
+// Caso real: gank propio a los 5:07 (mato yo) y muerte 5 s después contra 3 rivales => intercambio, NO consejo de centinelas.
+{
+  const my = m.myParticipantId; const dd = JSON.parse(JSON.stringify(d!)) as typeof d;
+  const mine = dd!.players.find((p) => p.participantId === my)!;
+  const mates = dd!.players.filter((p) => p.teamId === mine.teamId && p.participantId !== my);
+  const foes = dd!.players.filter((p) => p.teamId !== mine.teamId);
+  dd!.kills = [
+    { timestampMs: 307_000, killerId: my, victimId: foes[0].participantId, assistingIds: [mates[0].participantId], x: 7400, y: 7400 },
+    { timestampMs: 312_000, killerId: foes[1].participantId, victimId: my, assistingIds: [foes[2].participantId, foes[3].participantId], x: 5000, y: 5000 },
+  ];
+  const mm = { ...m, detail: dd };
+  const c = deathContext(dd, dd!.kills[1], dd!.kills, my);
+  ok(c.kind === 'TRADED' && c.tradedFor?.before === true && c.attackers === 3, 'muerte tras mi kill con 3 atacantes = intercambio (no gank puro)');
+  const early = buildMatchCoach(mm, a).issues.find((f) => f.id === 'early-death');
+  ok(!!early && early.action?.key === 'mc.act.afterKill' && early.severity === 1, 'primera muerte intercambiada: consejo de retirarse tras la kill, sin pedir centinelas');
+  // sin intercambio y con 3 atacantes: posición, no visión
+  dd!.kills = [dd!.kills[1]];
+  const e2 = buildMatchCoach({ ...m, detail: dd }, a).issues.find((f) => f.id === 'early-death');
+  ok(e2?.action?.key === 'mc.act.outnumbered', '3 rivales sin respuesta: consejo de posición');
+  // peleas agrupadas
+  const base = { killerId: my, victimId: foes[0].participantId, assistingIds: [] as number[] };
+  dd!.kills = [0, 5, 10, 15].map((s2) => ({ ...base, timestampMs: 600_000 + s2 * 1000 }));
+  const feed = buildFeed({ ...m, detail: dd }, a, my);
+  const rows = groupFights(feed, mine.teamId, (id) => dd!.players.find((p) => p.participantId === id)?.teamId);
+  ok(rows.filter((r) => r.kind === 'FIGHT').length === 1, 'kills encadenadas se agrupan en una sola pelea');
+}
 if (failed) process.exit(1);

@@ -7,7 +7,7 @@ import type { ItemInfo } from '../../builds/itemCatalog';
 import { classifyItem } from '../../builds/buildAdvisor';
 import type { PostGameAnalysis, PostGameMatchInput } from '../postGame';
 import type { MatchDetailPlayer } from '../matchDetailTypes';
-import { fmtClock, laneOpponent } from './matchDetailModel';
+import { deathContext, fmtClock, laneOpponent } from './matchDetailModel';
 import { champName } from './champInfo';
 import { defenseProfile, laneMatchup, mapZone, type DefenseKind } from './matchComps';
 
@@ -39,24 +39,49 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
   const events = match.timeline?.events ?? [];
   const myWards = d.wards.filter((w) => w.participantId === me.participantId && w.kind === 'PLACED');
 
-  // 1. Primera muerte temprana: con quién, cuántos y qué visión tenías.
+  // 1. Primera muerte temprana: la CAUSA (intercambio, gank, superioridad, duelo, pelea) decide el consejo; la visión solo importa en un gank sin centinelas.
   const first = myDeaths[0];
+  const ctxOf = (k: typeof myDeaths[number]) => deathContext(d, k, d.kills, me.participantId);
+  const zoneOf = (k: typeof myDeaths[number]) => (k.x !== undefined && k.y !== undefined ? mapZone(k.x, k.y, me.teamId) : null);
   if (first && first.timestampMs < 600_000) {
-    const attackers = [first.killerId, ...first.assistingIds].map(pl);
-    const jungle = attackers.find((a) => a?.role === 'JUNGLE');
+    const ctx = ctxOf(first); const zone = zoneOf(first);
+    const attackers = ctx.attackerIds.map(pl); const jungle = ctx.jungleId !== undefined ? pl(ctx.jungleId) : undefined;
     const wardsBefore = myWards.filter((w) => w.timestampMs < first.timestampMs).length;
-    issues.push({
-      id: 'early-death', kind: 'ISSUE', severity: 2, area: 'DEATHS', sec: Math.round(first.timestampMs / 1000),
-      title: { key: 'mc.earlyDeath', params: { time: fmtClock(first.timestampMs / 1000), killer: nm(pl(first.killerId)) } },
-      evidence: [
-        { key: 'mc.ev.attackers', params: { n: attackers.length, who: names(attackers) } },
-        { key: wardsBefore === 0 ? 'mc.ev.noWardsBefore' : 'mc.ev.wardsBefore', params: { n: wardsBefore } },
-      ],
-      action: jungle ? { key: 'mc.act.jungleGank', params: { champ: nm(jungle) } } : { key: 'mc.act.earlyPos', params: { champ: nm(pl(first.killerId)) } },
-    });
+    const time = fmtClock(first.timestampMs / 1000); const killer = nm(pl(first.killerId));
+    const sec = Math.round(first.timestampMs / 1000);
+    const evA: Txt = { key: 'mc.ev.attackers', params: { n: attackers.length, who: names(attackers) } };
+    const evZone: Txt[] = zone ? [{ key: `mc.ev.zone.${zone}` }] : [];
+    const traded = ctx.tradedFor;
+    const lvl = (pid: number) => { const lv = d.series.find((x) => x.participantId === pid)?.level; return lv ? lv[Math.min(lv.length - 1, Math.floor(first.timestampMs / 60_000))] : undefined; };
+    if (ctx.kind === 'TRADED' && traded) {
+      const gap = Math.abs(traded.sec - sec);
+      issues.push({ id: 'early-death', kind: 'ISSUE', severity: 1, area: 'DEATHS', sec,
+        title: { key: 'mc.earlyDeath.traded', params: { time, killer, victim: nm(pl(traded.victimId)) } },
+        evidence: [evA, { key: traded.before ? 'mc.ev.killedBefore' : 'mc.ev.avenged', params: { who: nm(pl(traded.victimId)), s: gap, you: traded.mine ? 1 : 0 } }, ...evZone],
+        action: { key: traded.before ? 'mc.act.afterKill' : 'mc.act.tradedAfter', params: { n: attackers.length } } });
+    } else if (ctx.kind === 'GANK') {
+      issues.push({ id: 'early-death', kind: 'ISSUE', severity: 2, area: 'DEATHS', sec,
+        title: { key: 'mc.earlyDeath.gank', params: { time, jungle: nm(jungle) } },
+        evidence: [evA, { key: wardsBefore === 0 ? 'mc.ev.noWardsBefore' : 'mc.ev.wardsBefore', params: { n: wardsBefore } }, ...evZone],
+        action: wardsBefore === 0 ? { key: 'mc.act.jungleGank', params: { champ: nm(jungle) } } : { key: 'mc.act.gankTrack', params: { champ: nm(jungle), n: wardsBefore } } });
+    } else if (ctx.kind === 'OUTNUMBERED') {
+      issues.push({ id: 'early-death', kind: 'ISSUE', severity: 2, area: 'DEATHS', sec,
+        title: { key: 'mc.earlyDeath.outnumbered', params: { time, n: attackers.length } },
+        evidence: [evA, { key: 'mc.ev.wardsBefore', params: { n: wardsBefore } }, ...evZone],
+        action: { key: 'mc.act.outnumbered', params: { n: attackers.length } } });
+    } else if (ctx.kind === 'FIGHT') {
+      issues.push({ id: 'early-death', kind: 'ISSUE', severity: 1, area: 'DEATHS', sec,
+        title: { key: 'mc.earlyDeath.fight', params: { time, killer } }, evidence: [evA, ...evZone], action: { key: 'mc.act.fightEarly' } });
+    } else {
+      const a = lvl(me.participantId); const b = lvl(first.killerId);
+      issues.push({ id: 'early-death', kind: 'ISSUE', severity: 2, area: 'DEATHS', sec,
+        title: { key: 'mc.earlyDeath.duel', params: { time, killer } },
+        evidence: [...(a !== undefined && b !== undefined ? [{ key: 'mc.ev.levels', params: { a, b, champ: killer } } as Txt] : []), ...evZone],
+        action: a !== undefined && b !== undefined && b > a ? { key: 'mc.act.duelBehind', params: { champ: killer } } : { key: 'mc.act.duelEven', params: { champ: killer } } });
+    }
   }
 
-  // 2. Un mismo enemigo te mata varias veces: perfil de daño y qué resistencia cubre.
+  // 2. Un mismo enemigo te mata varias veces: cómo (duelo/gank/pelea) y, solo si procede, qué resistencia cubre.
   const byKiller = new Map<number, number[]>();
   for (const k of myDeaths) byKiller.set(k.killerId, [...(byKiller.get(k.killerId) ?? []), k.timestampMs]);
   const repeat = [...byKiller.entries()].filter(([, v]) => v.length >= 2).sort((a, b) => b[1].length - a[1].length)[0];
@@ -65,18 +90,22 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
     if (killer) {
       const tot = Math.max(1, killer.damagePhysical + killer.damageMagic + killer.damageTrue);
       const phys = killer.damagePhysical / tot;
+      const ks = myDeaths.filter((k) => k.killerId === repeat[0]).map((k) => ({ k, c: ctxOf(k) }));
+      const n = (f: (c: ReturnType<typeof ctxOf>) => boolean) => ks.filter((x) => f(x.c)).length;
+      const duels = n((c) => c.kind === 'DUEL'); const caught = n((c) => c.kind === 'GANK' || c.kind === 'OUTNUMBERED');
       issues.push({
         id: 'repeat-killer', kind: 'ISSUE', severity: repeat[1].length >= 3 ? 3 : 2, area: 'DEATHS', sec: Math.round(repeat[1][0] / 1000),
         title: { key: 'mc.repeatKiller', params: { champ: nm(killer), n: repeat[1].length } },
         evidence: [
-          { key: 'mc.ev.times', params: { times: repeat[1].map((t) => fmtClock(t / 1000)).join(', ') } },
+          ...ks.slice(0, 4).map((x) => ({ key: `mc.ev.deathCtx.${x.c.kind}`, params: { time: fmtClock(x.k.timestampMs / 1000), n: x.c.attackers } } as Txt)),
           { key: 'mc.ev.dmgProfile', params: { champ: nm(killer), phys: pct(phys), magic: pct(killer.damageMagic / tot) } },
         ],
         action: (() => {
+          if (duels >= Math.ceil(ks.length / 2)) return { key: 'mc.act.repeatDuel', params: { champ: nm(killer), d: duels } };
+          if (caught >= Math.ceil(ks.length / 2)) return { key: 'mc.act.repeatCaught', params: { champ: nm(killer) } };
           const kind: DefenseKind | null = phys >= 0.6 ? 'ARMOR' : killer.damageMagic / tot >= 0.6 ? 'MAGIC_RESIST' : null;
           if (!kind) return { key: 'mc.act.killerRespect', params: { champ: nm(killer) } };
           const prof = defenseProfile(me, kind, opts.itemInfo);
-          // Solo se recomienda resistencia si el campeón suele itemizarla; si no, el consejo es de juego.
           return { key: prof.builds ? (kind === 'ARMOR' ? 'mc.act.killerPhys' : 'mc.act.killerMagic') : 'mc.act.killerRespect', params: { champ: nm(killer) } };
         })(),
       });

@@ -49,7 +49,56 @@ export interface FeedItem {
   /** Solo en mis muertes: datos del análisis (sin texto libre contradictorio con la etiqueta). */
   /** Zona del mapa donde murió la víctima respecto a MI lado. */
   zone?: MapZone;
-  death?: { attackers: number; traded: boolean; consequences: string[] };
+  death?: { attackers: number; traded: boolean; consequences: string[]; ctx: DeathContext };
+}
+
+/** Contexto de una muerte mía, derivado SOLO de las kills (quién, cuántos, si tu equipo respondió y dónde). */
+export type DeathKind = 'TRADED' | 'FIGHT' | 'GANK' | 'OUTNUMBERED' | 'DUEL';
+export interface DeathContext {
+  kind: DeathKind; attackers: number; attackerIds: number[]; jungleId?: number;
+  /** Kill de mi equipo cerca de la muerte (antes = respondieron tras tu kill; después = te vengaron). */
+  tradedFor?: { sec: number; victimId: number; before: boolean; mine: boolean };
+}
+type KillLike = { timestampMs: number; killerId: number; victimId: number; assistingIds: number[] };
+export function deathContext(detail: MatchDetail | null | undefined, kill: KillLike, all: KillLike[], myId: number): DeathContext {
+  const pl = (id: number) => detail?.players.find((p) => p.participantId === id);
+  const myTeam = pl(myId)?.teamId;
+  const attackerIds = [kill.killerId, ...kill.assistingIds];
+  const jungleId = attackerIds.find((id) => pl(id)?.role === 'JUNGLE');
+  const near = all.filter((k) => Math.abs(k.timestampMs - kill.timestampMs) <= 20_000).length;
+  const answers = all.filter((k) => k !== kill && k.victimId !== myId && pl(k.killerId)?.teamId === myTeam && k.timestampMs >= kill.timestampMs - 12_000 && k.timestampMs <= kill.timestampMs + 15_000)
+    .sort((a, b) => Math.abs(a.timestampMs - kill.timestampMs) - Math.abs(b.timestampMs - kill.timestampMs))[0];
+  const tradedFor = answers ? { sec: Math.round(answers.timestampMs / 1000), victimId: answers.victimId, before: answers.timestampMs < kill.timestampMs, mine: answers.killerId === myId || answers.assistingIds.includes(myId) } : undefined;
+  const base = { attackers: attackerIds.length, attackerIds, jungleId, tradedFor };
+  if (near >= 3) return { kind: 'FIGHT', ...base };
+  if (tradedFor) return { kind: 'TRADED', ...base };
+  if (attackerIds.length >= 3) return { kind: 'OUTNUMBERED', ...base };
+  if (jungleId !== undefined && attackerIds.length >= 2) return { kind: 'GANK', ...base };
+  if (attackerIds.length === 1) return { kind: 'DUEL', ...base };
+  return { kind: 'OUTNUMBERED', ...base };
+}
+
+/** Pelea agrupada: kills encadenadas (≤20 s entre sí) que se muestran como una sola fila desplegable. */
+export interface FightGroup { kind: 'FIGHT'; sec: number; endSec: number; items: FeedItem[]; forMe: number; againstMe: number; mine: boolean }
+export type FeedRow = FeedItem | FightGroup;
+export function groupFights(feed: FeedItem[], myTeam: number | undefined, teamOfPlayer: (id?: number) => number | undefined): FeedRow[] {
+  const out: FeedRow[] = []; let cur: FightGroup | null = null; let last = -1e9;
+  const flush = () => { if (cur) { if (cur.items.length >= 3) out.push(cur); else out.push(...cur.items); cur = null; } };
+  for (const f of feed) {
+    const isKill = f.kind === 'KILL' || f.kind === 'DEATH' || f.kind === 'ASSIST' || f.kind === 'OTHER_KILL';
+    if (isKill && f.tag === 'TEAMFIGHT') {
+      if (cur && f.sec - last > 20) flush();
+      if (!cur) cur = { kind: 'FIGHT', sec: f.sec, endSec: f.sec, items: [], forMe: 0, againstMe: 0, mine: false };
+      cur.items.push(f); cur.endSec = f.sec; cur.mine = cur.mine || f.mine; last = f.sec;
+      if (teamOfPlayer(f.killerId) === myTeam) cur.forMe++; else cur.againstMe++;
+      continue;
+    }
+    if (cur && f.sec - last > 20) flush();
+    if (!isKill && cur) { out.push(f); continue; }
+    out.push(f);
+  }
+  flush();
+  return out.sort((a, b) => a.sec - b.sec);
 }
 
 /**
@@ -83,11 +132,12 @@ export function buildFeed(match: PostGameMatchInput, analysis: PostGameAnalysis 
     const tag = classifyKill(k, kills, (id) => match.detail?.players.find((p) => p.participantId === id)?.role);
     const sec = Math.round(k.timestampMs / 1000);
     const d = mineDeath ? analysis?.deaths.events.find((x) => Math.abs(x.timestampSec - sec) <= 2) : undefined;
+    const ctx = mineDeath ? deathContext(match.detail, k, kills, myId) : undefined;
     out.push({
       sec, kind: mineDeath ? 'DEATH' : mineKill ? 'KILL' : mineAssist ? 'ASSIST' : 'OTHER_KILL', tag, killerId: k.killerId, victimId: k.victimId, assistingIds: k.assistingIds,
       mine: mineKill || mineDeath || mineAssist, text: '', team: teamOf(k.killerId),
       zone: (() => { const kk = k as { x?: number; y?: number }; return kk.x !== undefined && kk.y !== undefined && myTeam ? mapZone(kk.x, kk.y, myTeam) : undefined; })(),
-      death: d ? { attackers: d.attackersCount, traded: d.traded, consequences: d.consequences.map((c) => c.label) } : undefined,
+      death: ctx ? { attackers: ctx.attackers, traded: !!ctx.tradedFor, consequences: d ? d.consequences.map((c) => c.label) : [], ctx } : undefined,
     });
   }
   for (const e of match.timeline?.events ?? []) {
@@ -97,10 +147,15 @@ export function buildFeed(match: PostGameMatchInput, analysis: PostGameAnalysis 
   return out.sort((a, b) => a.sec - b.sec);
 }
 
-/** Duelos 1v1 en los que participé (sin asistencias), con resultado. */
-export function myDuels(feed: FeedItem[], myId: number): Array<{ sec: number; won: boolean; otherId: number }> {
-  return feed.filter((f) => f.tag === 'DUEL' && (f.killerId === myId || f.victimId === myId))
-    .map((f) => ({ sec: f.sec, won: f.killerId === myId, otherId: (f.killerId === myId ? f.victimId : f.killerId) as number }));
+export interface DuelInfo { sec: number; won: boolean; otherId: number; zone?: MapZone; lvlMe?: number; lvlOther?: number; goldDiff?: number }
+/** Duelos 1v1 en los que participé (sin asistencias), con resultado y la ventaja (nivel/oro) que había en ese minuto. */
+export function myDuels(feed: FeedItem[], myId: number, detail?: MatchDetail | null): DuelInfo[] {
+  return feed.filter((f) => f.tag === 'DUEL' && (f.killerId === myId || f.victimId === myId)).map((f) => {
+    const otherId = (f.killerId === myId ? f.victimId : f.killerId) as number;
+    const at = (pid: number, key: 'gold' | 'level') => { const a = detail?.series.find((x) => x.participantId === pid)?.[key]; return a ? a[Math.min(a.length - 1, Math.floor(f.sec / 60))] : undefined; };
+    const gm = at(myId, 'gold'); const go = at(otherId, 'gold');
+    return { sec: f.sec, won: f.killerId === myId, otherId, zone: f.zone, lvlMe: at(myId, 'level'), lvlOther: at(otherId, 'level'), goldDiff: gm !== undefined && go !== undefined ? gm - go : undefined };
+  });
 }
 
 export const fmtClock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;

@@ -6,6 +6,7 @@ import { classifyItem } from '../../builds/buildAdvisor';
 import type { ItemInfo } from '../../builds/itemCatalog';
 import type { MatchDetail, MatchDetailPlayer } from '../matchDetailTypes';
 import { champTags } from './champInfo';
+import { identifyTeamWinConditions } from '../../utils/compositionWinConditions';
 
 export const ROLE_MAP: Record<string, Role> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };
 
@@ -72,4 +73,28 @@ export function mapZone(x: number, y: number, myTeam: 100 | 200): MapZone {
   const s = x + y; const mid = 14870; const margin = 1500;
   const rel = myTeam === 100 ? s - mid : mid - s; // >0 = hacia la base rival
   return rel > margin ? 'ENEMY' : rel < -margin ? 'OWN' : 'RIVER';
+}
+
+export interface TeamPlan { winCondition: string; status: 'STRONG' | 'VIABLE' | 'WEAK' | 'UNRESOLVED'; score: number; champions: string[]; plan?: string; limitation?: string }
+/** Planes de partida del draft de un equipo frente al rival (motor de composición del proyecto): los 3 más fuertes y el más flojo relevante. */
+export function teamPlans(d: MatchDetail, teamId: 100 | 200): TeamPlan[] {
+  const side = (t: number) => d.players.filter((p) => p.teamId === t && p.championId && p.role && ROLE_MAP[p.role]).map((p) => ({ championId: p.championId as string, role: ROLE_MAP[p.role as string] }));
+  try {
+    const plans = identifyTeamWinConditions(side(teamId) as never, side(teamId === 100 ? 200 : 100) as never);
+    return plans.sort((a, b) => b.score - a.score).slice(0, 4).map((x) => ({ winCondition: x.winCondition, status: x.status, score: x.score, champions: x.responsibleChampions, plan: x.plan, limitation: x.limitations?.[0] }));
+  } catch { return []; }
+}
+
+export interface LaneRow { role: string; mine: MatchDetailPlayer; opp: MatchDetailPlayer; expected: number | null; goldAt10: number | null }
+/** Matchup de cada línea (esperado por datos Master+) y el oro real a los 10 min, para contrastar draft vs ejecución. */
+export function laneRows(d: MatchDetail, teamId: 100 | 200): LaneRow[] {
+  const rows: LaneRow[] = [];
+  for (const role of ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY']) {
+    const mine = d.players.find((p) => p.teamId === teamId && p.role === role); const opp = d.players.find((p) => p.teamId !== teamId && p.role === role);
+    if (!mine || !opp) continue;
+    const g = (pid: number) => d.series.find((x) => x.participantId === pid)?.gold?.[10];
+    const a = g(mine.participantId); const b = g(opp.participantId);
+    rows.push({ role, mine, opp, expected: laneMatchup(d, mine.participantId)?.value ?? null, goldAt10: a !== undefined && b !== undefined ? a - b : null });
+  }
+  return rows;
 }

@@ -1,11 +1,11 @@
-import { useMemo, useState, type Key, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type Key, type ReactNode } from 'react';
 import { useTranslation, type TranslationKey } from '../../i18n';
 import type { PostGameAnalysis, PostGameMatchInput } from '../postGame';
 import type { MatchDetail, MatchDetailPlayer } from '../matchDetailTypes';
-import { buildFeed, fmtClock, groupPurchases, laneOpponent, myDuels, seriesDiff, teamGoldDiff, type FeedItem } from './matchDetailModel';
+import { buildFeed, fmtClock, groupFights, groupPurchases, laneOpponent, myDuels, seriesDiff, teamGoldDiff, type FeedItem } from './matchDetailModel';
 import { champName } from './champInfo';
 import { rankPlayers, type RankedPlayer, type RankFeature } from './matchRanking';
-import { analyzeTeams, laneMatchup } from './matchComps';
+import { analyzeTeams, laneMatchup, laneRows, teamPlans } from './matchComps';
 import { buildMatchCoach, type CoachFinding, type Txt } from './matchCoach';
 import { SHARDS, SHARD_ROWS, shardUrl } from './statShards';
 import { DamageBar, LineChart, VsBar, type ChartMarker, type LineSeries } from './charts';
@@ -30,15 +30,17 @@ function Scoreboard({ detail, myId, dd, team, maxDmg, ranks }: { detail: MatchDe
   const { t } = useTranslation();
   const ps = detail.players.filter((p) => p.teamId === team);
   const win = ps[0]?.win;
+  const [open, setOpen] = useState<number | null>(null);
   return (
     <div className={`rounded-lg border ${win ? 'border-emerald-400/30' : 'border-red-400/30'} bg-black/30 overflow-x-auto`} data-testid={`md-team-${team}`}>
       <div className={`px-2 py-1 text-[11px] font-bold uppercase ${win ? 'text-emerald-300' : 'text-red-300'}`}>{t(win ? 'hist.win' : 'hist.loss')} · {ps.reduce((a, p) => a + p.kills, 0)} / {ps.reduce((a, p) => a + p.deaths, 0)} / {ps.reduce((a, p) => a + p.assists, 0)} · {k(ps.reduce((a, p) => a + p.goldEarned, 0))} {t('md.gold')}</div>
-      <table className="w-full text-[11px] min-w-[680px]">
-        <thead><tr className="text-lo-silver/70 text-left"><th className="px-2">#</th><th>{t('md.col.player')}</th><th>{t('hist.kda')}</th><th>KP</th><th className="w-28">{t('md.col.damage')}</th><th>CS</th><th>{t('md.col.vision')}</th><th>{t('md.col.items')}</th></tr></thead>
+      <table className="w-full text-[11px] min-w-[720px]">
+        <thead><tr className="text-lo-silver/70 text-left"><th className="px-2">#</th><th>{t('md.rank.col')}</th><th>{t('md.col.player')}</th><th>{t('hist.kda')}</th><th>KP</th><th className="w-28">{t('md.col.damage')}</th><th>CS</th><th>{t('md.col.vision')}</th><th>{t('md.col.items')}</th></tr></thead>
         <tbody>
           {ps.map((p) => (
-            <tr key={p.participantId} data-testid="md-row" className={`border-t border-white/5 ${p.participantId === myId ? 'bg-lo-gold/10' : ''}`}>
-              <td className="px-2 text-center">{(() => { const r = ranks.get(p.participantId); return r ? <span className={`font-bold ${r.badge ? 'text-lo-gold' : 'text-lo-silver'}`} title={`${t('md.rank.score')} ${r.score}`}>{r.rank}{r.badge ? <span className="block text-[8px] leading-none">{r.badge}</span> : null}</span> : null; })()}</td>
+            <Fragment key={p.participantId}><tr key={p.participantId} data-testid="md-row" onClick={() => setOpen(open === p.participantId ? null : p.participantId)} className={`border-t border-white/5 cursor-pointer hover:bg-white/5 ${p.participantId === myId ? 'bg-lo-gold/10' : ''}`}>
+              <td className="px-2 text-center">{(() => { const r = ranks.get(p.participantId); return r ? <span className={`font-bold ${r.badge ? 'text-lo-gold' : 'text-lo-silver'}`}>{r.rank}{r.badge ? <span className="block text-[8px] leading-none">{r.badge}</span> : null}</span> : null; })()}</td>
+              <td>{(() => { const r = ranks.get(p.participantId); return r ? <span data-testid="md-score" className={`inline-block min-w-[34px] text-center rounded px-1.5 py-0.5 text-[11px] font-bold ${r.score >= 7 ? 'bg-emerald-500/20 text-emerald-300' : r.score >= 4.5 ? 'bg-white/10 text-lo-beige' : 'bg-red-500/20 text-red-300'}`}>{r.score.toFixed(1)}</span> : null; })()}</td>
               <td className="px-2 py-1"><div className="flex items-center gap-1.5">
                 <Champ dd={dd} p={p} size={30} />
                 <div className="flex flex-col gap-0.5"><Img src={dd.spellUrl(p.spells[0])} alt={dd.spellName(p.spells[0])} size={13} /><Img src={dd.spellUrl(p.spells[1])} alt={dd.spellName(p.spells[1])} size={13} /></div>
@@ -52,6 +54,8 @@ function Scoreboard({ detail, myId, dd, team, maxDmg, ranks }: { detail: MatchDe
               <td>{p.visionScore}<div className="text-[10px] text-lo-silver/70">{p.wardsPlaced}/{p.wardsKilled}/{p.controlWards}</div></td>
               <td><div className="flex gap-0.5">{p.items.map((id, i) => <ItemImg key={i} dd={dd} id={id} size={22} />)}</div></td>
             </tr>
+            {open === p.participantId && <tr data-testid="md-rank-detail" className="bg-black/40"><td colSpan={9} className="px-3 py-2"><RankDetail detail={detail} p={p} r={ranks.get(p.participantId)} /></td></tr>}
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -87,51 +91,80 @@ function CoachBlock({ match, analysis, dd, onJump }: { match: PostGameMatchInput
   );
 }
 
-function RankingPanel({ detail, ranks, myId, dd }: { detail: MatchDetail; ranks: RankedPlayer[]; myId: number; dd: Ddragon }) {
+function RankDetail({ detail, p, r }: { detail: MatchDetail; p: MatchDetailPlayer; r?: RankedPlayer }) {
   const { t } = useTranslation();
+  if (!r) return null;
   const f = (x: RankFeature) => t(`md.rank.f.${x}` as TranslationKey);
+  const rows = [...r.contributions].filter((c) => Math.abs(c.value) >= 0.005).sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, 8);
+  const scale = Math.max(0.3, ...rows.map((c) => Math.abs(c.value)));
   return (
-    <div className="rounded-lg border border-white/10 bg-black/30 p-2.5" data-testid="md-ranking">
-      <div className="flex items-baseline justify-between"><div className="text-xs font-bold text-lo-gold uppercase">{t('md.rank.title')}</div></div>
-      <div className="text-[10px] text-lo-silver/70 mb-2">{t('md.rank.note')}</div>
-      <div className="space-y-1">
-        {ranks.map((r) => {
-          const p = detail.players.find((x) => x.participantId === r.participantId)!;
-          return (
-            <div key={r.participantId} data-testid="md-rank-row" className={`flex items-center gap-2 rounded px-1.5 py-1 ${r.participantId === myId ? 'bg-lo-gold/10 border border-lo-gold/40' : 'border border-transparent'}`}>
-              <span className={`w-5 text-center text-xs font-bold ${r.rank <= 3 ? 'text-lo-gold' : 'text-lo-silver'}`}>{r.rank}</span>
-              <Champ dd={dd} p={p} size={24} />
-              <span className={`w-28 truncate text-[11px] ${p.teamId === 100 ? 'text-sky-300' : 'text-red-300'}`}>{p.summonerName || champName(p)}</span>
-              {r.badge && <span className="px-1 rounded bg-lo-gold/20 text-lo-gold text-[9px] font-bold">{r.badge}</span>}
-              <div className="flex-1 h-1.5 bg-white/10 rounded overflow-hidden"><div style={{ width: `${r.score * 10}%` }} className={r.win ? 'h-full bg-emerald-400' : 'h-full bg-red-400/80'} /></div>
-              <span className="w-8 text-right text-[11px] font-bold tabular-nums">{r.score.toFixed(1)}</span>
-              <span className="hidden md:block w-60 truncate text-[10px] text-lo-silver">
-                {r.strengths.length > 0 && <span className="text-emerald-300">{t('md.rank.strong')}: {r.strengths.map(f).join(', ')}</span>}
-                {r.weaknesses.length > 0 && <span className="text-red-300">{r.strengths.length ? ' · ' : ''}{t('md.rank.weak')}: {r.weaknesses.map(f).join(', ')}</span>}
-              </span>
-            </div>
-          );
-        })}
+    <div className="space-y-1.5" data-testid="md-rank-info">
+      <div className="flex items-center gap-2 text-[11px]"><b className="text-lo-gold">{t('md.rank.of', { r: r.rank, s: r.score.toFixed(1) })}</b>{r.badge && <span className="px-1 rounded bg-lo-gold/20 text-lo-gold text-[9px] font-bold">{r.badge}</span>}<span className="text-lo-silver/70">{p.win ? t('md.rank.winBonus') : ''}</span></div>
+      <div className="text-[10px] text-lo-silver/70">{t('md.rank.how')} — {t('md.rank.note')}</div>
+      <div className="grid sm:grid-cols-2 gap-x-4 gap-y-0.5">
+        {rows.map((c) => (
+          <div key={c.feature} className="flex items-center gap-2 text-[10px]">
+            <span className="w-24 text-lo-silver truncate">{f(c.feature)}</span>
+            <div className="relative flex-1 h-1.5 bg-white/10 rounded"><div className="absolute top-0 h-full w-px bg-white/30" style={{ left: '50%' }} /><div className={`absolute top-0 h-full rounded ${c.value >= 0 ? 'bg-emerald-400' : 'bg-red-400'}`} style={c.value >= 0 ? { left: '50%', width: `${(c.value / scale) * 50}%` } : { right: '50%', width: `${(-c.value / scale) * 50}%` }} /></div>
+          </div>
+        ))}
       </div>
+      <div className="text-[11px]">{r.strengths.length > 0 && <span className="text-emerald-300">{t('md.rank.strong')}: {r.strengths.map(f).join(', ')}</span>}{r.weaknesses.length > 0 && <span className="text-red-300">{r.strengths.length ? ' · ' : ''}{t('md.rank.weak')}: {r.weaknesses.map(f).join(', ')}</span>}</div>
     </div>
   );
 }
 
 function CompPanel({ match, detail, dd }: { match: PostGameMatchInput; detail: MatchDetail; dd: Ddragon }) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const comps = analyzeTeams(detail);
   const mu = laneMatchup(detail, match.myParticipantId);
   const myTeam = detail.players.find((p) => p.participantId === match.myParticipantId)?.teamId;
+  const [open, setOpen] = useState<100 | 200 | null>(null);
+  const stCls: Record<string, string> = { STRONG: 'text-emerald-300 border-emerald-400/40', VIABLE: 'text-sky-300 border-sky-400/40', WEAK: 'text-red-300 border-red-400/40', UNRESOLVED: 'text-lo-silver border-white/20' };
+  const detailOf = (c: ReturnType<typeof analyzeTeams>[number]) => {
+    const plans = teamPlans(detail, c.teamId); const lanes = laneRows(detail, c.teamId);
+    const sum = match.teams.find((x) => x.teamId === c.teamId); const win = detail.players.find((p) => p.teamId === c.teamId)?.win;
+    const notes: string[] = [];
+    if (c.physPct >= 65) notes.push(t('md.comp.note.phys', { p: c.physPct })); else if (c.magicPct >= 65) notes.push(t('md.comp.note.magic', { p: c.magicPct })); else notes.push(t('md.comp.note.mixed', { phys: c.physPct, magic: c.magicPct }));
+    notes.push(c.frontline === 0 ? t('md.comp.note.noFront') : t('md.comp.note.front', { n: c.frontline }));
+    if (sum) notes.push(t('md.comp.note.result', { res: t(win ? 'hist.win' : 'hist.loss'), tw: sum.towers, dr: sum.dragons, ba: sum.barons }));
+    return (
+      <div className="mt-2 pt-2 border-t border-white/10 space-y-2" data-testid="md-comp-detail">
+        <div><div className="text-[10px] uppercase text-lo-gold font-bold mb-0.5">{t('md.comp.read')}</div><ul className="text-[11px] text-lo-silver space-y-0.5">{notes.map((n, i) => <li key={i}>· {n}</li>)}</ul></div>
+        {plans.length > 0 && <div><div className="text-[10px] uppercase text-lo-gold font-bold mb-0.5">{t('md.comp.plans')}</div>
+          <div className="space-y-1">{plans.map((pl) => (
+            <div key={pl.winCondition} className="text-[11px]"><div className="flex items-center gap-1.5 flex-wrap"><span className={`px-1.5 rounded border text-[9px] uppercase ${stCls[pl.status]}`}>{t(`md.comp.st.${pl.status}` as TranslationKey)}</span><b className="text-lo-beige">{t(`md.wc.${pl.winCondition}` as TranslationKey)}</b><span className="text-lo-silver/70">{pl.champions.slice(0, 4).join(', ')}</span></div>
+              {locale === 'es' && pl.plan && <div className="text-lo-silver/80 pl-1">{pl.plan}{pl.status === 'WEAK' && pl.limitation ? ` (${pl.limitation})` : ''}</div>}</div>
+          ))}</div></div>}
+        {lanes.length > 0 && <div><div className="text-[10px] uppercase text-lo-gold font-bold mb-0.5">{t('md.comp.lanes')}</div>
+          <div className="space-y-0.5">{lanes.map((l) => {
+            const v = l.expected; const g = l.goldAt10;
+            const real: 'Over' | 'Under' | null = v === null || g === null ? null : (v >= 55 && g < -300) || (v > 45 && v < 55 && g < -600) ? 'Under' : (v <= 45 && g > 300) || (v > 45 && v < 55 && g > 600) ? 'Over' : null;
+            return (
+              <div key={l.role} data-testid="md-lane-row" className="flex items-center gap-1.5 text-[11px]">
+                <span className="w-8 text-lo-silver/70 text-[9px]">{l.role}</span><Champ dd={dd} p={l.mine} size={18} /><span className="text-lo-silver/60">vs</span><Champ dd={dd} p={l.opp} size={18} />
+                <span className="text-lo-silver">{v !== null ? t('md.comp.laneExp', { v }) : '—'}</span>
+                <span className={g === null ? 'text-lo-silver' : g > 0 ? 'text-emerald-300' : 'text-red-300'}>{g !== null ? t('md.comp.laneReal', { g: `${g > 0 ? '+' : ''}${k(g)}` }) : ''}</span>
+                {real && <span className={real === 'Over' ? 'text-emerald-300' : 'text-red-300'}>· {t(real === 'Over' ? 'md.comp.laneOver' : 'md.comp.laneUnder')}</span>}
+              </div>
+            );
+          })}</div></div>}
+      </div>
+    );
+  };
   return (
     <div className="rounded-lg border border-white/10 bg-black/30 p-2.5 space-y-2" data-testid="md-comps">
-      <div className="text-xs font-bold text-lo-gold uppercase">{t('md.comp.title')}</div>
-      <div className="grid md:grid-cols-2 gap-2">
+      <div className="flex items-baseline justify-between"><div className="text-xs font-bold text-lo-gold uppercase">{t('md.comp.title')}</div><div className="text-[10px] text-lo-silver/70">{t('md.comp.hint')}</div></div>
+      <div className="grid md:grid-cols-2 gap-2 items-start">
         {comps.map((c) => (
           <div key={c.teamId} className={`rounded border p-2 text-[11px] ${c.teamId === 100 ? 'border-sky-400/30' : 'border-red-400/30'}`}>
-            <div className="flex items-center gap-1 mb-1"><b className={c.teamId === 100 ? 'text-sky-300' : 'text-red-300'}>{t(c.teamId === 100 ? 'md.side.100' : 'md.side.200')}</b>{c.teamId === myTeam && <span className="text-lo-gold text-[9px]">★</span>}
-              <span className="flex gap-0.5 ml-1">{detail.players.filter((p) => p.teamId === c.teamId).map((p) => <Champ key={p.participantId} dd={dd} p={p} size={18} />)}</span></div>
-            <div className="text-lo-beige/90">{Object.entries(c.classes).map(([k2, v]) => `${v} ${k2}`).join(' · ')}</div>
-            <div className="text-lo-silver">{t('md.comp.dmg', { phys: c.physPct, magic: c.magicPct })} · {t('md.comp.front', { n: c.frontline })}</div>
+            <button type="button" data-testid={`md-comp-${c.teamId}`} onClick={() => setOpen(open === c.teamId ? null : c.teamId)} className="w-full text-left">
+              <div className="flex items-center gap-1 mb-1"><b className={c.teamId === 100 ? 'text-sky-300' : 'text-red-300'}>{t(c.teamId === 100 ? 'md.side.100' : 'md.side.200')}</b>{c.teamId === myTeam && <span className="text-lo-gold text-[9px]">★</span>}
+                <span className="flex gap-0.5 ml-1">{detail.players.filter((p) => p.teamId === c.teamId).map((p) => <Champ key={p.participantId} dd={dd} p={p} size={18} />)}</span><span className="ml-auto text-lo-silver/60">{open === c.teamId ? '▲' : '▼'}</span></div>
+              <div className="text-lo-beige/90">{Object.entries(c.classes).map(([k2, v]) => `${v} ${k2}`).join(' · ')}</div>
+              <div className="text-lo-silver">{t('md.comp.dmg', { phys: c.physPct, magic: c.magicPct })} · {t('md.comp.front', { n: c.frontline })}</div>
+            </button>
+            {open === c.teamId && detailOf(c)}
           </div>
         ))}
       </div>
@@ -153,8 +186,8 @@ function SummaryTab({ match, detail, analysis, dd, onJump }: { match: PostGameMa
     <div className="space-y-3" data-testid="md-summary">
       <div className="text-[11px] text-lo-silver" data-testid="md-side">{t(myTeamId === 100 ? 'md.side.100' : 'md.side.200')}</div>
       <CoachBlock match={match} analysis={analysis} dd={dd} onJump={onJump} />
-      <RankingPanel detail={detail} ranks={rankList} myId={match.myParticipantId} dd={dd} />
       <CompPanel match={match} detail={detail} dd={dd} />
+      <div className="text-[10px] text-lo-silver/70">{t('md.rank.hint')}</div>
       {order.map((tid) => (
         <div key={tid} className="space-y-1">
           <Scoreboard detail={detail} myId={match.myParticipantId} dd={dd} team={tid} maxDmg={maxDmg} ranks={ranks} />
@@ -355,12 +388,12 @@ function ChartsTab({ match, detail, dd }: { match: PostGameMatchInput; detail: M
   );
 }
 
-function LaneTab({ match, detail, dd, analysis }: { match: PostGameMatchInput; detail: MatchDetail; dd: Ddragon; analysis: PostGameAnalysis | null }) {
+function LaneTab({ match, detail, dd, analysis, onJump }: { match: PostGameMatchInput; detail: MatchDetail; dd: Ddragon; analysis: PostGameAnalysis | null; onJump: (sec: number) => void }) {
   const { t } = useTranslation();
   const me = detail.players.find((p) => p.participantId === match.myParticipantId)!;
   const op = laneOpponent(detail, me.participantId);
   const feed = useMemo(() => buildFeed(match, analysis, me.participantId), [match, analysis, me.participantId]);
-  const duels = myDuels(feed, me.participantId);
+  const duels = myDuels(feed, me.participantId, detail);
   if (!op) return <div className="text-xs text-lo-silver" data-testid="md-lane">{t('md.noOpponent')}</div>;
   const at = (min: number, key: 'gold' | 'cs' | 'xp') => { const a = detail.series.find((s) => s.participantId === me.participantId)?.[key]?.[min]; const b = detail.series.find((s) => s.participantId === op.participantId)?.[key]?.[min]; return a === undefined || b === undefined ? null : { a, b }; };
   const rows: Array<[string, number, number, ((n: number) => string)?, boolean?]> = [
@@ -374,20 +407,41 @@ function LaneTab({ match, detail, dd, analysis }: { match: PostGameMatchInput; d
       <div className="flex items-center justify-center gap-4"><div className="text-center"><Champ dd={dd} p={me} size={44} /><div className="text-[11px] text-lo-gold font-bold">{champName(me)}</div></div><div className="text-lo-silver text-xs">{t('md.vs')} · {me.role}</div><div className="text-center"><Champ dd={dd} p={op} size={44} /><div className="text-[11px] text-red-300 font-bold">{champName(op)}</div></div></div>
       <div className="space-y-1.5 max-w-xl mx-auto">{rows.map(([l, a, b, f, low]) => <VsBar key={l} label={l} mine={a} other={b} fmt={f} lowerIsBetter={low} />)}</div>
       <div>
-        <div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.lane.checkpoints')}</div>
-        <table className="text-[11px] w-full max-w-xl" data-testid="md-checkpoints"><thead><tr className="text-lo-silver/70 text-left"><th>{t('md.lane.min')}</th><th>{t('md.gold')}</th><th>CS</th><th>XP</th></tr></thead>
+        <div className="text-xs font-bold text-lo-gold uppercase">{t('md.lane.title', { champ: champName(op) })}</div>
+        <div className="text-[10px] text-lo-silver/70 mb-1">{t('md.lane.legend')}</div>
+        <table className="text-[11px] w-full max-w-xl" data-testid="md-checkpoints"><thead><tr className="text-lo-silver/70 text-left"><th className="w-10">{t('md.lane.min')}</th><th>{t('md.gold')}</th><th>CS</th><th>XP</th><th>{t('md.lane.lvl')}</th></tr></thead>
           <tbody>{[5, 10, 15, 20, 25].filter((m) => at(m, 'gold')).map((m) => {
             const g = at(m, 'gold')!; const c = at(m, 'cs')!; const x = at(m, 'xp')!;
-            const cell = (d: number, f: (n: number) => string) => <td className={d > 0 ? 'text-emerald-300' : d < 0 ? 'text-red-300' : ''}>{d > 0 ? '+' : ''}{f(d)}</td>;
-            return <tr key={m} className="border-t border-white/5"><td>{m}'</td>{cell(g.a - g.b, k)}{cell(c.a - c.b, (n) => String(n))}{cell(x.a - x.b, k)}</tr>;
+            const lv = (pid: number) => detail.series.find((q) => q.participantId === pid)?.level?.[m];
+            const la = lv(me.participantId); const lb = lv(op.participantId);
+            const cell = (d: number, f: (n: number) => string) => <td className={`tabular-nums ${d > 0 ? 'text-emerald-300' : d < 0 ? 'text-red-300' : ''}`}>{d > 0 ? '+' : ''}{f(d)}</td>;
+            const gd = g.a - g.b;
+            return <tr key={m} className="border-t border-white/5"><td className="py-0.5">{m}'</td>
+              <td className="pr-3"><div className="flex items-center gap-1.5"><span className={`w-12 tabular-nums ${gd > 0 ? 'text-emerald-300' : gd < 0 ? 'text-red-300' : ''}`}>{gd > 0 ? '+' : ''}{k(gd)}</span>
+                <div className="relative w-24 h-1.5 bg-white/10 rounded"><div className="absolute top-0 h-full w-px bg-white/30" style={{ left: '50%' }} /><div className={`absolute top-0 h-full rounded ${gd >= 0 ? 'bg-emerald-400' : 'bg-red-400'}`} style={gd >= 0 ? { left: '50%', width: `${Math.min(50, (gd / 3000) * 50)}%` } : { right: '50%', width: `${Math.min(50, (-gd / 3000) * 50)}%` }} /></div></div></td>
+              {cell(c.a - c.b, (n) => String(n))}{cell(x.a - x.b, k)}
+              {la !== undefined && lb !== undefined ? cell(la - lb, (n) => String(n)) : <td>—</td>}</tr>;
           })}</tbody></table>
       </div>
       <div data-testid="md-duels">
-        <div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.duels')}</div>
+        <div className="flex items-baseline gap-2"><div className="text-xs font-bold text-lo-gold uppercase">{t('md.duels')}</div>{duels.length > 0 && <span className="text-[11px] text-lo-silver">{t('md.duels.sum', { w: duels.filter((d) => d.won).length, l: duels.filter((d) => !d.won).length })}</span>}</div>
+        <div className="text-[10px] text-lo-silver/70 mb-1">{t('md.duels.note')}</div>
         {duels.length === 0 ? <div className="text-[11px] text-lo-silver/70">{t('md.noDuels')}</div> : (
-          <div className="flex flex-wrap gap-1.5">{duels.map((d, i) => { const o = detail.players.find((p) => p.participantId === d.otherId); return (
-            <span key={i} className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] ${d.won ? 'border-emerald-400/40 text-emerald-300' : 'border-red-400/40 text-red-300'}`}>{fmtClock(d.sec)} {o && <Champ dd={dd} p={o} size={16} />} {t(d.won ? 'md.duelWon' : 'md.duelLost')}</span>
-          ); })}</div>
+          <div className="space-y-1">{duels.map((d, i) => { const o = detail.players.find((p) => p.participantId === d.otherId);
+            const lead = (d.lvlMe !== undefined && d.lvlOther !== undefined ? d.lvlMe - d.lvlOther : 0) !== 0 ? (d.lvlMe! - d.lvlOther!) : (d.goldDiff ?? 0) > 400 ? 1 : (d.goldDiff ?? 0) < -400 ? -1 : 0;
+            const verdict = t(`md.duel.v.${d.won ? 'won' : 'lost'}${lead > 0 ? 'Ahead' : lead < 0 ? 'Behind' : 'Even'}` as TranslationKey);
+            return (
+            <div key={i} data-testid="md-duel" className={`rounded border px-2 py-1 text-[11px] ${d.won ? 'border-emerald-400/30' : 'border-red-400/30'}`}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button type="button" onClick={() => onJump(d.sec)} className="px-1.5 rounded border border-lo-gold/40 text-lo-gold text-[10px]">▶ {fmtClock(d.sec)}</button>
+                {o && <><Champ dd={dd} p={o} size={20} /><span className="text-lo-beige">{champName(o)}</span></>}
+                <span className={`px-1.5 rounded text-[10px] font-bold ${d.won ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'}`}>{t(d.won ? 'md.duelWon' : 'md.duelLost')}</span>
+                {d.lvlMe !== undefined && d.lvlOther !== undefined && <span className="text-lo-silver">{t('md.duel.lvl', { a: d.lvlMe, b: d.lvlOther })}</span>}
+                {d.goldDiff !== undefined && <span className="text-lo-silver">{t('md.duel.gold', { g: `${d.goldDiff > 0 ? '+' : ''}${k(d.goldDiff)}` })}</span>}
+                {d.zone && <span className="px-1 rounded border border-white/15 text-[9px] text-lo-silver">{t(`md.zone.${d.zone}` as TranslationKey)}</span>}
+              </div>
+              <div className="text-[10px] text-lo-silver/80 mt-0.5">{verdict}</div>
+            </div>); })}</div>
         )}
       </div>
     </div>
@@ -398,34 +452,77 @@ type FeedFilter = 'ALL' | 'MINE' | 'KILLS' | 'OBJ';
 function TimelineTab({ match, detail, analysis, dd, focusSec }: { match: PostGameMatchInput; detail: MatchDetail; analysis: PostGameAnalysis | null; dd: Ddragon; focusSec: number | null }) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<FeedFilter>(focusSec !== null ? 'MINE' : 'ALL');
+  const [openFights, setOpenFights] = useState<Set<number>>(new Set());
   const feed = useMemo(() => buildFeed(match, analysis, match.myParticipantId), [match, analysis]);
-  const shown = feed.filter((f) => filter === 'ALL' || (filter === 'MINE' && f.mine) || (filter === 'KILLS' && (f.kind === 'KILL' || f.kind === 'DEATH' || f.kind === 'ASSIST' || f.kind === 'OTHER_KILL')) || (filter === 'OBJ' && (f.kind === 'TOWER' || f.kind === 'ELITE')));
+  const myTeam = detail.players.find((p) => p.participantId === match.myParticipantId)?.teamId;
   const pl = (id?: number) => detail.players.find((p) => p.participantId === id);
-  const Row = ({ f }: { key?: Key; f: FeedItem }) => {
+  const nm = (id?: number) => { const q = pl(id); return q ? champName(q) : '?'; };
+  const isKillKind = (f: FeedItem) => f.kind === 'KILL' || f.kind === 'DEATH' || f.kind === 'ASSIST' || f.kind === 'OTHER_KILL';
+  const passes = (f: FeedItem) => filter === 'ALL' || (filter === 'MINE' && f.mine) || (filter === 'KILLS' && isKillKind(f)) || (filter === 'OBJ' && (f.kind === 'TOWER' || f.kind === 'ELITE'));
+  const rows = useMemo(() => groupFights(feed, myTeam, (id) => detail.players.find((p) => p.participantId === id)?.teamId), [feed, myTeam, detail]);
+  const shown = rows.filter((r) => ('items' in r ? r.items.some(passes) : passes(r)));
+  const sentence = (f: FeedItem) => {
+    const others = (f.assistingIds ?? []).map(nm).join(', ');
+    if (f.kind === 'KILL') return others ? t('md.feed.s.killYouAssist', { victim: nm(f.victimId), with: others }) : t('md.feed.s.killYou', { victim: nm(f.victimId) });
+    if (f.kind === 'ASSIST') return t('md.feed.s.assistYou', { victim: nm(f.victimId), killer: nm(f.killerId) });
+    if (f.kind === 'DEATH') return others ? t('md.feed.s.deathYouWith', { killer: nm(f.killerId), with: others }) : t('md.feed.s.deathYou', { killer: nm(f.killerId) });
+    return others ? t('md.feed.s.killWith', { killer: nm(f.killerId), victim: nm(f.victimId), with: others }) : t('md.feed.s.kill', { killer: nm(f.killerId), victim: nm(f.victimId) });
+  };
+  const deathLine = (f: FeedItem) => {
+    const c = f.death?.ctx; if (!c) return '';
+    if (c.kind === 'TRADED' && c.tradedFor) return t('md.feed.ctx.TRADED', { who: nm(c.tradedFor.victimId), s: Math.abs(c.tradedFor.sec - f.sec), rel: t(c.tradedFor.before ? 'md.feed.rel.before' : 'md.feed.rel.after') });
+    if (c.kind === 'GANK') return t('md.feed.ctx.GANK', { who: nm(c.jungleId) });
+    if (c.kind === 'OUTNUMBERED') return t('md.feed.ctx.OUTNUMBERED', { n: c.attackers });
+    return t(`md.feed.ctx.${c.kind}` as TranslationKey, { n: c.attackers });
+  };
+  const KillRow = ({ f, nested = false }: { key?: Key; f: FeedItem; nested?: boolean }) => {
     const killer = pl(f.killerId); const victim = pl(f.victimId);
     const hot = focusSec !== null && Math.abs(f.sec - focusSec) <= 8;
-    const color = hot ? 'border-lo-gold bg-lo-gold/10' : f.kind === 'DEATH' ? 'border-red-400/50' : f.kind === 'KILL' || f.kind === 'ASSIST' ? 'border-emerald-400/50' : f.kind === 'TOWER' || f.kind === 'ELITE' ? 'border-lo-gold/40' : 'border-white/10';
-    const deathNote = f.death ? [t('md.feed.attackers', { n: f.death.attackers }), t(f.death.traded ? 'md.feed.traded' : 'md.feed.notTraded'), ...f.death.consequences].join(' · ') : '';
+    const color = hot ? 'border-lo-gold bg-lo-gold/10' : f.kind === 'DEATH' ? 'border-red-400/50' : f.kind === 'KILL' || f.kind === 'ASSIST' ? 'border-emerald-400/50' : 'border-white/10';
     return (
-      <div data-testid="md-feed-row" className={`flex items-center gap-2 rounded border ${color} bg-black/25 px-2 py-1 text-[11px]`}>
-        <span className="w-10 text-lo-silver tabular-nums">{fmtClock(f.sec)}</span>
-        {killer && victim ? <>
-          <Champ dd={dd} p={killer} size={22} /><span className="text-lo-silver">→</span><Champ dd={dd} p={victim} size={22} />
-          {f.assistingIds && f.assistingIds.length > 0 && <span className="flex gap-0.5">{f.assistingIds.map((id) => { const a = pl(id); return a ? <Champ key={id} dd={dd} p={a} size={14} /> : null; })}</span>}
-          {f.tag && <span className="px-1 rounded bg-white/10 text-[9px] uppercase whitespace-nowrap">{t(`md.tag.${f.tag}` as TranslationKey)}</span>}
-          {f.zone && f.mine && <span className="px-1 rounded border border-white/15 text-[9px] text-lo-silver whitespace-nowrap">{t(`md.zone.${f.zone}` as TranslationKey)}</span>}
-          <span className="text-lo-beige/80 flex-1">{f.kind === 'DEATH' ? <b className="text-red-300">{t('md.feed.death')}</b> : f.kind === 'KILL' ? <b className="text-emerald-300">{t('md.feed.kill')}</b> : f.kind === 'ASSIST' ? <b className="text-emerald-300">{t('md.feed.assist')}</b> : ''}{deathNote ? <span className="text-lo-silver"> · {deathNote}</span> : null}</span>
-        </> : <span className="flex-1 text-lo-beige">{f.kind === 'TOWER' ? `${t(f.towerLost ? 'md.feed.towerLost' : 'md.feed.towerTaken')} ${f.text}` : `${t(f.mine ? 'md.feed.eliteTaken' : 'md.feed.eliteLost')} ${f.elite ?? ''}`}</span>}
+      <div data-testid="md-feed-row" className={`rounded border ${color} bg-black/25 px-2 py-1 text-[11px] ${nested ? 'ml-4' : ''}`}>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="w-10 text-lo-silver tabular-nums">{fmtClock(f.sec)}</span>
+          {killer && victim && <><Champ dd={dd} p={killer} size={22} /><span className="text-lo-silver">→</span><Champ dd={dd} p={victim} size={22} /></>}
+          <span className={`flex-1 min-w-[180px] ${f.kind === 'DEATH' ? 'text-red-300 font-bold' : f.kind === 'KILL' ? 'text-emerald-300 font-bold' : 'text-lo-beige'}`}>{sentence(f)}</span>
+          {f.kind === 'DEATH' && f.death && <span className="px-1 rounded bg-red-500/15 text-red-300 text-[9px] whitespace-nowrap">{t('md.feed.cnt', { n: f.death.attackers })}</span>}
+          {f.tag && <span title={t(`md.legend.${f.tag}.s` as TranslationKey)} className="px-1 rounded bg-white/10 text-[9px] uppercase whitespace-nowrap">{t(`md.tag.${f.tag}.full` as TranslationKey)}</span>}
+          {f.zone && <span className="px-1 rounded border border-white/15 text-[9px] text-lo-silver whitespace-nowrap">{t(`md.zone.${f.zone}` as TranslationKey)}</span>}
+        </div>
+        {f.kind === 'DEATH' && f.death && <div className="pl-12 text-[10px] text-lo-silver/90">{deathLine(f)}{f.death.consequences.length > 0 ? ` · ${f.death.consequences.join(' · ')}` : ''}</div>}
       </div>
     );
   };
+  const ObjRow = ({ f }: { key?: Key; f: FeedItem }) => (
+    <div data-testid="md-feed-row" className={`rounded border ${f.mine ? 'border-lo-gold/40' : 'border-white/10'} bg-black/25 px-2 py-1 text-[11px] flex items-center gap-2`}>
+      <span className="w-10 text-lo-silver tabular-nums">{fmtClock(f.sec)}</span>
+      <span className="flex-1 text-lo-beige">{f.kind === 'TOWER' ? `${t(f.towerLost ? 'md.feed.towerLost' : 'md.feed.towerTaken')} ${f.text}` : `${t(f.mine ? 'md.feed.eliteTaken' : 'md.feed.eliteLost')} ${f.elite ?? ''}`}</span>
+    </div>
+  );
   return (
     <div className="space-y-2" data-testid="md-timeline">
-      <div className="flex gap-1">{(['ALL', 'MINE', 'KILLS', 'OBJ'] as FeedFilter[]).map((fl) => <button key={fl} type="button" data-testid={`md-feed-${fl}`} onClick={() => setFilter(fl)} className={`px-2 py-0.5 rounded border text-[10px] uppercase ${filter === fl ? 'border-lo-gold text-lo-gold' : 'border-white/15 text-lo-silver'}`}>{t(`md.filter.${fl}` as TranslationKey)}</button>)}</div>
-      <div className="rounded-lg border border-white/10 bg-black/20 p-2 text-[10px] text-lo-silver space-y-0.5" data-testid="md-legend">
-        {(['DUEL', 'GANK', 'NUMBERS', 'TEAMFIGHT'] as const).map((tg) => <div key={tg}><b className="text-lo-beige uppercase">{t(`md.tag.${tg}` as TranslationKey)}</b> — {t(`md.legend.${tg}` as TranslationKey)}</div>)}
+      <div className="flex gap-1 items-center">{(['ALL', 'MINE', 'KILLS', 'OBJ'] as FeedFilter[]).map((fl) => <button key={fl} type="button" data-testid={`md-feed-${fl}`} onClick={() => setFilter(fl)} className={`px-2 py-0.5 rounded border text-[10px] uppercase ${filter === fl ? 'border-lo-gold text-lo-gold' : 'border-white/15 text-lo-silver'}`}>{t(`md.filter.${fl}` as TranslationKey)}</button>)}</div>
+      <details className="rounded-lg border border-white/10 bg-black/20 p-2 text-[10px] text-lo-silver" data-testid="md-legend"><summary className="cursor-pointer text-lo-beige">{t('md.feed.help')}</summary>
+        <div className="mt-1 space-y-0.5">{(['DUEL', 'GANK', 'NUMBERS', 'TEAMFIGHT'] as const).map((tg) => <div key={tg}>{t(`md.legend.${tg}.s` as TranslationKey)}</div>)}</div></details>
+      <div className="space-y-1">
+        {shown.map((r, i) => {
+          if (!('items' in r)) return r.kind === 'TOWER' || r.kind === 'ELITE' ? <ObjRow key={i} f={r} /> : <KillRow key={i} f={r} />;
+          const isOpen = openFights.has(r.sec) || (focusSec !== null && focusSec >= r.sec - 8 && focusSec <= r.endSec + 8);
+          return (
+            <div key={i} className="space-y-1" data-testid="md-fight">
+              <button type="button" onClick={() => setOpenFights((prev) => { const n = new Set(prev); if (n.has(r.sec)) n.delete(r.sec); else n.add(r.sec); return n; })}
+                className={`w-full text-left rounded border bg-black/25 px-2 py-1 text-[11px] flex items-center gap-2 ${r.mine ? 'border-amber-400/50' : 'border-white/15'}`}>
+                <span className="w-10 text-lo-silver tabular-nums">{fmtClock(r.sec)}</span>
+                <span className="font-bold text-amber-300">⚔ {t('md.feed.fight')}</span>
+                <span className="text-lo-beige flex-1">{t('md.feed.fightSum', { n: r.items.length, a: r.forMe, b: r.againstMe })}{r.mine ? ` · ${t('md.feed.fightMine')}` : ''}</span>
+                <span className="text-lo-silver/70 text-[10px]">{isOpen ? t('md.feed.fightClose') : t('md.feed.fightOpen')}</span>
+              </button>
+              {isOpen && r.items.map((f, j) => <KillRow key={j} f={f} nested />)}
+            </div>
+          );
+        })}
+        {shown.length === 0 && <div className="text-xs text-lo-silver">—</div>}
       </div>
-      <div className="space-y-1">{shown.map((f, i) => <Row key={i} f={f} />)}{shown.length === 0 && <div className="text-xs text-lo-silver">—</div>}</div>
     </div>
   );
 }
@@ -443,7 +540,7 @@ export function MatchDetailView({ match, analysis }: { match: PostGameMatchInput
       {tab === 'summary' && <SummaryTab match={match} detail={detail} analysis={analysis} dd={dd} onJump={(sec) => { setFocusSec(sec); setTab('timeline'); }} />}
       {tab === 'build' && <BuildTab match={match} detail={detail} dd={dd} />}
       {tab === 'charts' && <ChartsTab match={match} detail={detail} dd={dd} />}
-      {tab === 'lane' && <LaneTab match={match} detail={detail} dd={dd} analysis={analysis} />}
+      {tab === 'lane' && <LaneTab match={match} detail={detail} dd={dd} analysis={analysis} onJump={(sec) => { setFocusSec(sec); setTab('timeline'); }} />}
       {tab === 'timeline' && <TimelineTab match={match} detail={detail} analysis={analysis} dd={dd} focusSec={focusSec} />}
     </div>
   );
