@@ -37,6 +37,7 @@ for (const region of regions) {
   })));
 }
 const resolveP = (p: import('../src/ladder/aggregate').LadderParticipant) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
+if (patchFilter.length === 1 && patchFilter[0] === 'all') patchFilter.splice(0, 1); // 'all' = sin filtro de parche (valor por defecto)
 if (patchFilter.length === 1 && patchFilter[0] === 'latest') { const lp = latestPatch(all); patchFilter.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
 // Mayoría Master+: se exige que al menos N de los 10 jugadores estén en las ligas Master+ (--min-master N, por defecto 6; 10 = estricto; 0 = sin verificar).
 const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));

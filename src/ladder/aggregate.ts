@@ -10,6 +10,8 @@ import { addBuilds, type BuildAcc, type BuildParticipant } from './builds';
 
 const POS: Record<string, Role> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };
 export const LADDER_HALF_LIFE_DAYS = 21;
+/** Antigüedad máxima de una partida para entrar al ladder: se usan TODAS las descargadas (de cualquier parche) hasta 1 año atrás. */
+export const LADDER_MAX_AGE_DAYS = 365;
 
 export interface LadderParticipant extends BuildParticipant {
   championName?: string; championId?: number; teamPosition?: string; teamId?: number; win?: boolean;
@@ -90,6 +92,7 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
   if (!patchMatches(opts.patches, info.gameVersion)) return rej(info.gameVersion ? 'otro_parche' : 'sin_gameVersion');
   const endMs = info.gameEndTimestamp ?? info.gameCreation ?? 0;
   const ageDays = endMs ? Math.max(0, (refMs - endMs) / 86_400_000) : 0;
+  if (ageDays > LADDER_MAX_AGE_DAYS) return rej('demasiado_antigua');
   const wt = Math.pow(0.5, ageDays / LADDER_HALF_LIFE_DAYS);
   const byTeamRole = new Map<string, { champ: string; win: boolean }>();
   const resolved: { champ: string; role: Role; win: boolean; team: number; p: LadderParticipant }[] = [];

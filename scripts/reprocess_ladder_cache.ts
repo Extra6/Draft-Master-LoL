@@ -15,11 +15,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
-import { displayPatch, latestPatch, patchForms, patchMatches } from '../src/ladder/aggregate';
+import { latestPatch, patchForms, patchMatches } from '../src/ladder/aggregate';
 import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 import { buildOutputs, processMatches } from '../src/ladder/process';
 import type { LadderMatch } from '../src/ladder/aggregate';
-import { choosePatch, MIN_NEW_PATCH_GAMES } from '../src/ladder/schedule';
+import { LADDER_MAX_AGE_DAYS } from '../src/ladder/aggregate';
 
 const flag = (n: string) => process.argv.includes(`--${n}`);
 const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -69,17 +69,10 @@ if (flag('inspect')) {
 const trainFrac = Number(arg('train-frac', '0'));
 // El parche se resuelve antes de ramificar (antes, 'latest' llegaba sin resolver al modo --train-frac). Sin --patch en --train-frac se usa el más reciente.
 if (trainFrac > 0 && trainFrac < 1 && !patches.length) patches.push('latest');
-let pendingPatch: { patch: string; games: number; needed: number } | null = null;
-if (patches.length === 1 && patches[0] === 'latest') {
-  // Parche más reciente CON muestra suficiente: un parche recién salido (pocas partidas) no reemplaza al anterior hasta juntar el mínimo.
-  const seen = new Set<string>(); for (const m of load()) { const p = displayPatch(m.info?.gameVersion); if (p) seen.add(p); }
-  const mlSel = loadMasterUnion(regions); const msel = { puuids: mlSel.puuids, min: Number(arg('min-master', String(DEFAULT_MIN_MASTER))) };
-  const counts = [...seen].map((patch) => ({ patch, valid: processMatches(load(), resolve, Date.now(), [patch], msel).valid }));
-  const choice = choosePatch(counts, Number(arg('min-patch-games', String(MIN_NEW_PATCH_GAMES))));
-  console.log('Partidas válidas por parche:', JSON.stringify(counts));
-  patches.splice(0, 1, ...(choice.use ? [choice.use] : [])); pendingPatch = choice.pending;
-  console.log('Parche usado:', choice.use ?? '(ninguno)', choice.pending ? `· parche nuevo ${choice.pending.patch} en acumulación: ${choice.pending.games}/${choice.pending.needed}` : '');
-}
+// Por defecto se usan TODAS las partidas de la caché, de cualquier parche (hasta 1 año de antigüedad; las recientes pesan más).
+// --patch 26.23 filtra a un parche; --patch latest, al más reciente.
+if (patches.length === 1 && patches[0] === 'all') patches.splice(0, 1);
+if (patches.length === 1 && patches[0] === 'latest') { const lp = latestPatch(load()); patches.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
 if (trainFrac > 0 && trainFrac < 1) {
   const outDir = arg('out-dir', '');
   if (!outDir) { console.error('--train-frac requiere --out-dir (nunca escribe en src/data).'); process.exit(1); }
@@ -131,9 +124,15 @@ if (Number.isFinite(prevAt)) {
 const prevGames = typeof prevMeta?.games === 'number' ? prevMeta.games : null;
 (out.meta as any).meta = {
   ...out.meta.meta, generatedAt: new Date(now).toISOString(),
-  update: { added, previousGames: prevGames, previousPatch: prevMeta?.patches ? Object.entries(prevMeta.patches as Record<string, number>).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null : null, previousAt: prevMeta?.generatedAt ?? prevMeta?.refDate ?? null, pendingPatch },
+  update: { added, previousGames: prevGames, previousPatch: prevMeta?.patches ? Object.entries(prevMeta.patches as Record<string, number>).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null : null, previousAt: prevMeta?.generatedAt ?? prevMeta?.refDate ?? null },
 };
 console.log(`Actualización: ${added === null ? 'primera con registro' : `+${added} partidas nuevas`}${prevGames !== null ? ` (antes ${prevGames}, ahora ${out.meta.meta.games})` : ''}`);
+if (flag('prune')) {
+  // Borra de la caché las partidas más viejas que el máximo (no entran al ladder); así la caché no crece sin límite.
+  let pruned = 0; const cutoff = now - LADDER_MAX_AGE_DAYS * 86_400_000;
+  for (const f of files) { try { const m = JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; const t = m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0; if (t && t < cutoff) { fs.unlinkSync(f); pruned++; } } catch { /* ilegible */ } }
+  console.log(`Caché podada: ${pruned} partidas de más de ${LADDER_MAX_AGE_DAYS} días eliminadas.`);
+}
 const writeAtomic = (f: string, data: unknown) => { const tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(data)); fs.renameSync(tmp, f); };
 writeAtomic('src/data/ladderMeta.json', out.meta);
 writeAtomic('src/data/ladderDrafts.json', out.drafts);

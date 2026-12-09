@@ -450,7 +450,6 @@ export const esModalsMessages = {
   'modals.ladder.calibration': "Los valores del draft son una ventaja orientativa, no una probabilidad de ganar: en pruebas con partidas reales Master+ aún no se distinguen del azar.",
   'modals.ladder.stale': "Datos con más de 3 semanas: pueden no reflejar el meta actual.",
   'modals.migration.counts': "{tactical} dec. tácticas · {comps} comps",
-  'modals.ladder.morePatches': "(+{n} más)",
   'auth.account.verified': "Verificado",
   'auth.account.providers': "Proveedores de identidad vinculados",
   'auth.account.unverifiedResend': "Sin verificar (Reenviar)",
@@ -1094,5 +1093,5 @@ export const esModalsMessages = {
   "modals.ladder.lastUpdate": "Última actualización: {date}",
   "modals.ladder.added": "+{n} partidas nuevas",
   "modals.ladder.nextUpdate": "Próxima actualización automática en {d} d {h} h {m} min (lunes 06:00 UTC; puede demorar unas horas).",
-  "modals.ladder.pendingPatch": "Parche {patch} en acumulación: {n} de {need} partidas Master+. El ladder cambia solo al llegar al mínimo, para no basarse en una muestra chica.",
+  "modals.ladder.patchRange": "parches {from} a {to} (todas las partidas descargadas, hasta 1 año)",
 } as const;
