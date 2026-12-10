@@ -715,9 +715,9 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "source": "ABILITY_W",
         "abilityKey": "W",
         "abilityName": "Yordle Snap Trap",
-        "description": "Cadena de control sobre objetivos inmovilizados para disparo a la cabeza garantizado",
+        "description": "Colocación de trampa sobre objetivo inmovilizado para habilitar disparo a la cabeza (condicional al tiempo de armado, alcance y ausencia de Limpiar/Tenacidad)",
         "resultingEffect": "HEADSHOT_TRAP_COMBO",
-        "intensity": 4
+        "intensity": 3
       }
     ],
     "conditionalEffects": [],

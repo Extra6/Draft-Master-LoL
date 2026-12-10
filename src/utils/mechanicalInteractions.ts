@@ -599,18 +599,35 @@ function checkStateReactions(
     }
 
     // General state reaction
-    const isConditional = applied.reliability === 'CONDITIONAL';
-    const conditionText = isConditional
+    const isTrapReaction =
+      reaction.resultingEffect === 'HEADSHOT_TRAP_COMBO' ||
+      /tramp|trap/i.test(reaction.abilityName) ||
+      /tramp|trap/i.test(reaction.description);
+    const isConditional = applied.reliability === 'CONDITIONAL' || isTrapReaction;
+    const rawIntensity = reaction.intensity || (isTrapReaction ? 3 : 4);
+    const calibratedIntensity = isConditional ? Math.min(rawIntensity, 3) : rawIntensity;
+    const conditionText = applied.reliability === 'CONDITIONAL'
       ? `puede proveer condicionalmente ${applied.state.toLowerCase()} (sujeto a acumulación de cargas o impacto)`
       : `aplica ${applied.state.toLowerCase()}`;
+    const trapLimitations = isTrapReaction
+      ? [
+          'Depende de que el objetivo permanezca dentro del radio mientras arma la trampa (arming time).',
+          'Mitigable o evitable mediante Tenacidad, Limpiar (Cleanse), Fajín (QSS), inmunidad a CC o alcance insuficiente.'
+        ]
+      : undefined;
 
     return {
       category: 'SYNERGY',
-      intensity: reaction.intensity || 4,
+      intensity: calibratedIntensity,
       interactionType: 'STATE_REACTION',
       isConditional,
-      conditionalityDescription: isConditional ? `${applied.abilityName} puede proveer ${applied.state} condicionalmente tras cumplir requisitos previos.` : `${applied.abilityName} aplica ${applied.state} directamente.`,
-      description: `Sinergia mecánica de control de masas: ${applied.abilityName} (${applied.abilityKey}) de ${champA.name} ${conditionText}, facilitando la ejecución de ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name} (${reaction.description}).`
+      limitations: trapLimitations,
+      conditionalityDescription: isTrapReaction
+        ? `${reaction.abilityName} (${reaction.abilityKey}) requiere alcance de colocación y tiempo de armado antes de que expire la inmovilización (sensible a Tenacidad y Limpiar/QSS).`
+        : isConditional
+          ? `${applied.abilityName} puede proveer ${applied.state} condicionalmente tras cumplir requisitos previos.`
+          : `${applied.abilityName} aplica ${applied.state} directamente.`,
+      description: `Sinergia mecánica de control de masas: ${applied.abilityName} (${applied.abilityKey}) de ${champA.name} ${conditionText}, facilitando la ejecución condicional de ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name} (${reaction.description}).`
     };
   }
 
@@ -1318,9 +1335,9 @@ export function checkGroundingAntiDashCounter(
     impactDesc = `Interrupción perimetral de embestidas: ${toolName} (${toolKey}) de ${champA.name} despliega ${toolType}, deteniendo en seco a ${champB.name} si intenta cruzar el área mediante un dash.`;
     counterplayDesc = ` No obstante, ${champB.name} puede entrar por un ángulo fuera del perímetro, usar Flash/inmunidad a CC o esperar el enfriamiento de ${toolName}.`;
   } else {
-    const isReactiveField = champA.id.toLowerCase() === 'taliyah' || /roca|stone|unraveled/i.test(antiDash.description || '');
+    const isReactiveField = antiDash.type === 'DASH_PUNISH' && /roca|stone|unraveled/i.test(antiDash.description || '');
     if (isReactiveField) {
-      // DASH_PUNISH (e.g. Taliyah E): Does NOT apply a grounding hazard; enemies CAN still cast dashes, but take conditional detonation damage and stun
+      // DASH_PUNISH (e.g. Unraveled Earth): Does NOT apply a grounding hazard; enemies CAN still cast dashes, but take conditional detonation damage and stun
       toolType = 'campo reactivo contra deslizamientos (Dash Punish)';
       impactDesc = `Castigo reactivo contra deslizamientos: ${toolName} (${toolKey}) de ${champA.name} no aplica un anclaje inmovilizador (GROUND), sino un campo reactivo que detona e inflige daño condicional masivo y aturdimiento si ${champB.name} ejecuta un deslizamiento que cruce la zona.`;
       counterplayDesc = ` No obstante, ${champB.name} puede conservar sus herramientas de movilidad o combatir a pie para no detonar las rocas reactivas.`;
@@ -1335,20 +1352,25 @@ export function checkGroundingAntiDashCounter(
   }
 
   const isExtreme = dashIntensity === 'HIGH';
-  const intensity = isExtreme ? 4 : 3;
+  // Anti-dash zones have finite cooldown (~2s active ring) and do not block blinks/Flash/unstoppable/walk-in -> calibrate as partial counterplay
+  const intensity = isAntiDashZone ? 3 : (isExtreme ? 4 : 3);
   const category = getEnemyRelationCategory(champA, champB, context);
 
   return {
     category,
     strategicCategory: isAntiDashZone ? 'PARTIAL_COUNTERPLAY' : (isExtreme ? 'STRUCTURAL_COUNTER' : 'MATCHUP_ADVANTAGE'),
-    strategicRelevance: isExtreme ? 'HIGH' : 'MEDIUM',
+    strategicRelevance: isAntiDashZone ? 'MEDIUM' : (isExtreme ? 'HIGH' : 'MEDIUM'),
     advantagedChampId: champA.id,
     intensity,
     isConditional: isAntiDashZone || !isExtreme,
+    frequency: isAntiDashZone ? 'ROTATIONAL' : undefined,
     sourceAbility: `${toolName} (${toolKey})`,
     targetCapability: antiDash.blocksBlinks ? 'Dashes y blinks enemigos' : 'Dashes de entrada enemigos',
     limitations: isAntiDashZone
-      ? ['Solo intercepta dashes dentro del perímetro activo; no bloquea destellos (blinks), caminata ni objetivos imparables.']
+      ? [
+          'Cobertura parcial: solo intercepta dashes dentro del perímetro activo (~2s) y posee enfriamiento finito.',
+          'No bloquea destellos (Flash/blinks), habilidades imparables ni aproximaciones a pie desde flancos o ángulos escalonados.'
+        ]
       : undefined,
     interactionType: 'GROUNDING_ANTI_DASH',
     description: impactDesc + counterplayDesc
@@ -2230,10 +2252,27 @@ export function checkLockAndBurstSynergy(
   const capsA = getChampionCapabilities(champA.id);
   const capsB = getChampionCapabilities(champB.id);
 
+  // Exclude low-dash defensive/rescue wardens lacking unconditional hard engage from offensive initiator role
+  const isSlowDefensiveWardenA = Boolean(
+    capsA?.mobility?.dashIntensity === 'LOW' &&
+    !capsA?.offensive?.hasAOEInitiation &&
+    !capsA?.crowdControl?.hasPointAndClickCC &&
+    !capsA?.crowdControl?.hasHook &&
+    (capsA?.defensive?.hasAllyRescue || capsA?.crowdControl?.createsAntiDashZone)
+  );
+
+  // Also ensure conditional suppression (e.g. requires 3 passive stacks + melee R) without gap-closer is not treated as reliable target lock
+  const hasReliableSuppressionA = Boolean(
+    capsA?.crowdControl?.hasSuppression &&
+    !isSlowDefensiveWardenA &&
+    (capsA?.mobility?.hasDashes || capsA?.mobility?.hasLinearCharge || !capsA?.isMelee || capsA?.offensive?.hasAOEInitiation)
+  );
+
   const isOffensiveInitiatorA = Boolean(
     !capsA?.utility?.hasEnchanterSteroid &&
+    !isSlowDefensiveWardenA &&
     (
-      capsA?.crowdControl?.hasSuppression ||
+      hasReliableSuppressionA ||
       (capsA?.crowdControl?.hasPointAndClickCC && (
         capsA?.mobility?.hasDashes ||
         capsA?.mobility?.hasLinearCharge ||
@@ -2244,17 +2283,30 @@ export function checkLockAndBurstSynergy(
       ))
     )
   );
+
+  // Burst/dive follow-up requires genuine aggressive gap-closing mobility, NOT a low-dash ranged artillery/siege mage
+  const hasAggressiveFollowupMobilityB = Boolean(
+    capsB?.mobility?.dashIntensity === 'HIGH' ||
+    capsB?.mobility?.hasBlinks ||
+    (capsB?.isMelee && capsB?.mobility?.hasDashes)
+  );
+
   const hasBurstFollowup = Boolean(
     !capsB?.utility?.hasEnchanterSteroid &&
-    capsB?.mobility?.hasDashes &&
-    (capsB?.offensive?.hasDelayedExecute || capsB?.offensive?.hasPercentMaxHp || capsB?.damageProfile?.primaryStyle === 'MAGIC') &&
-    !capsB?.utility?.inflatedResistancesTank
+    !capsB?.utility?.inflatedResistancesTank &&
+    hasAggressiveFollowupMobilityB &&
+    (capsB?.offensive?.hasDelayedExecute || capsB?.offensive?.hasPercentMaxHp || capsB?.damageProfile?.primaryStyle === 'MAGIC')
   );
 
   if (isOffensiveInitiatorA && hasBurstFollowup) {
+    // Prefer unconditional lock spells; never promote conditional stack-gated basic spells as primary targeted lock
     const lockSpell = profileA.appliesStates?.find(s =>
-      s.state === 'SUPPRESSION' || s.state === 'KNOCKUP' || s.state === 'STUN' || s.state === 'ROOT'
+      s.reliability !== 'CONDITIONAL' &&
+      (s.state === 'SUPPRESSION' || s.state === 'KNOCKUP' || s.state === 'STUN' || s.state === 'ROOT')
     );
+    if (!lockSpell && !hasReliableSuppressionA && !capsA?.crowdControl?.hasPointAndClickCC) {
+      return null;
+    }
     const spellLabel = lockSpell ? `${lockSpell.abilityName} (${lockSpell.abilityKey})` : 'control de objetivo directo';
     const controlNoun = lockSpell
       ? lockSpell.state === 'SUPPRESSION'
@@ -2262,7 +2314,7 @@ export function checkLockAndBurstSynergy(
         : lockSpell.state === 'KNOCKUP'
         ? 'derribo y control focalizado'
         : 'control de objetivo directo'
-      : capsA?.crowdControl?.hasSuppression
+      : hasReliableSuppressionA
       ? 'supresión directa'
       : capsA?.crowdControl?.hasKnockup
       ? 'derribo y control focalizado'

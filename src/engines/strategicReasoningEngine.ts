@@ -132,12 +132,24 @@ export function buildStrategicReasoning(
   const concreteConstraint = (comp.executionConstraints || []).find(
     (c) => !/^Condición de victoria en definición/i.test(c)
   );
+  const compDisadvantage = (comp.strategicDisadvantages || [])[0];
+  const identityContradiction = strategicState?.identity?.contradictions?.[0];
+  const firstEnemyThreat = ev.mechanicalInteractions.enemyThreats?.[0]?.description;
+  const firstConditionalRisk = (comp.conditionalRisks || [])[0];
   if (lane.blindPickBreakdown && (lane.blindPickBreakdown.viabilityTier === 'NON_VIABLE' || lane.blindPickBreakdown.viabilityTier === 'STRUCTURALLY_COSTLY')) {
     problemCreated = lane.blindPickBreakdown.structuralCost || lane.blindPickBreakdown.executionRisk;
   } else if (concreteConstraint) {
     problemCreated = concreteConstraint;
+  } else if (identityContradiction) {
+    problemCreated = identityContradiction;
+  } else if (compDisadvantage) {
+    problemCreated = compDisadvantage;
   } else if (lane.disadvantages && lane.disadvantages.length > 0) {
     problemCreated = lane.disadvantages[0];
+  } else if (firstEnemyThreat) {
+    problemCreated = firstEnemyThreat;
+  } else if (firstConditionalRisk) {
+    problemCreated = firstConditionalRisk;
   } else {
     problemCreated = 'Sin fricciones estructurales graves detectadas; expuesto únicamente a respuestas directas en picks posteriores.';
   }

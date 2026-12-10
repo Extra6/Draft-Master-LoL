@@ -306,7 +306,9 @@ export function identifyTeamWinConditions(
   const diveEnablers = allySquad.filter(a => !divers.includes(a) && (a.cap.offensive.hasAOEInitiation || a.cap.defensive.hasAllyRescue || a.cap.utility.hasEnchanterSteroid));
   const enemyPointClick = enemySquad.filter(b => b.cap.crowdControl.hasPointAndClickCC);
   const enemyAntiDashTools = enemySquad.filter(b => b.cap.crowdControl.createsAntiDashZone);
-  let diveScore = (divers.length * 28) + (diveEnablers.length > 0 ? 20 : 0) - (enemyPointClick.length * 15) - (enemyAntiDashTools.length * 20);
+  // A single anti-dash perimeter has finite cooldown (~2s); multi-angle dive or blink access still creates pressure
+  const antiDashPenalty = enemyAntiDashTools.length === 0 ? 0 : enemyAntiDashTools.length === 1 && (divers.length >= 2 || diveEnablers.length >= 1) ? 12 : enemyAntiDashTools.length * 16;
+  let diveScore = (divers.length * 28) + (diveEnablers.length > 0 ? 20 : 0) - (enemyPointClick.length * 14) - antiDashPenalty;
   diveScore = Math.max(10, Math.min(95, diveScore));
   const diveRealizable = diveScore >= 60 && divers.length >= 1 && (divers.length >= 2 || diveEnablers.length >= 1);
   plans.push({
@@ -368,8 +370,10 @@ export function identifyTeamWinConditions(
   // 8. ANTI_DIVE_PEEL
   const antiDiveTools = allySquad.filter(a => a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || (a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === 'SUPPORT' || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid)) || a.cap.defensive.hasAllyRescue || isPeelerChampion(a.championId));
   const protectedThreats = allySquad.filter(a => !a.cap.isMelee && (a.cap.offensive.isAutoAttackReliant || a.cap.damageProfile.dealsMagic));
-  let antiDiveScore = (antiDiveTools.length * 24) + (protectedThreats.length >= 1 ? 20 : 0) + (enemyFlankers.length >= 1 ? 10 : 0);
-  antiDiveScore = Math.max(10, Math.min(90, antiDiveScore));
+  const antiDashOnlyCount = antiDiveTools.filter(a => a.cap.crowdControl.createsAntiDashZone).length;
+  const multiFlankPressure = enemyFlankers.length >= 2 && antiDashOnlyCount <= 1 ? 10 : 0;
+  let antiDiveScore = (antiDiveTools.length * 21) + (protectedThreats.length >= 1 ? 18 : 0) + (enemyFlankers.length >= 1 ? 8 : 0) - multiFlankPressure;
+  antiDiveScore = Math.max(10, Math.min(86, antiDiveScore));
   const antiDiveRealizable = antiDiveTools.length >= 2 && protectedThreats.length >= 1 && antiDiveScore >= 60;
   plans.push({
     winCondition: 'ANTI_DIVE_PEEL',
@@ -381,6 +385,7 @@ export function identifyTeamWinConditions(
     prerequisites: ['Al menos 2 campeones con herramientas concretas de pelado/anti-dive', 'Carries a distancia que capitalicen la neutralización del dive'],
     limitations: [
       ...(antiDiveTools.length < 2 ? ['Herramientas defensivas insuficientes para cubrir múltiples ángulos de salto'] : []),
+      ...(multiFlankPressure > 0 ? ['Un único enfriamiento anti-dash (~2s) no cubre entradas escalonadas desde múltiples flancos'] : []),
       ...(protectedThreats.length === 0 ? ['Sin carries sostenidos que conviertan el anti-dive en daño ganador'] : [])
     ],
     counterEvidence: enemySquad.filter(b => b.cap.defensive.hasCCImmunity || b.cap.defensive.hasSpellShield).map(b => `${b.championId} puede atravesar CC con inmunidad o escudo`),

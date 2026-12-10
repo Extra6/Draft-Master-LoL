@@ -3,6 +3,8 @@
  */
 import type { ChampionCapabilities } from './championCapabilities';
 import type { LaneRating, ChampionLaneProfile } from './championLaneProfiles';
+import type { ScenarioMatrixResult, ConcreteCoachingPlan } from '../engines/composition/scenarioReasoningEngine';
+import type { DraftAuditReport } from '../engines/composition/draftAuditEngine';
 
 export type Role = 'TOP' | 'JUNGLE' | 'MID' | 'ADC' | 'SUPPORT';
 
@@ -160,6 +162,9 @@ export interface CompositionValueAnalysis {
   conditionalRisks?: string[];
   winConditionState?: WinConditionState;
   synergyBreakdown?: CompositionSynergyBreakdown;
+  scenarioMatrix?: ScenarioMatrixResult;
+  coachingPlan?: ConcreteCoachingPlan;
+  auditReport?: DraftAuditReport;
 }
 
 export interface CompositionLedgerEntry {

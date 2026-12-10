@@ -227,6 +227,9 @@ export interface DraftEvaluation {
   blindPickBreakdown?: BlindPickBreakdown;
   teamStrategicState?: TeamStrategicState;
   pickEvolutionDelta?: CounterfactualImpact;
+  scenarioMatrix?: import('./engines/composition/scenarioReasoningEngine').ScenarioMatrixResult;
+  coachingPlan?: import('./engines/composition/scenarioReasoningEngine').ConcreteCoachingPlan;
+  auditReport?: import('./engines/composition/draftAuditEngine').DraftAuditReport;
 }
 
 export interface DebateResponse {
@@ -283,6 +286,10 @@ export interface CompositionAnalysis {
   analysisOrigin?: AnalysisOrigin;
   blueWinConditions?: string[];
   redWinConditions?: string[];
+  scenarioMatrix?: import('./engines/composition/scenarioReasoningEngine').ScenarioMatrixResult;
+  blueCoachingPlan?: import('./engines/composition/scenarioReasoningEngine').ConcreteCoachingPlan;
+  redCoachingPlan?: import('./engines/composition/scenarioReasoningEngine').ConcreteCoachingPlan;
+  auditReport?: import('./engines/composition/draftAuditEngine').DraftAuditReport;
 }
 
 export interface SavedComposition {

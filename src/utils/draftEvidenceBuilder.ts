@@ -1030,6 +1030,7 @@ export function buildDraftEvidencePackage(
     bestContext: string;
     supportingEvidence: string[];
     diffs: string[];
+    hasArchetypeTradeOff?: boolean;
   }[] = [];
 
   for (const entry of poolToEvaluate) {
@@ -1131,6 +1132,54 @@ export function buildDraftEvidencePackage(
       improves.push('Suma derribo aéreo e iniciación de control en área.');
     }
 
+    // Comparative team opportunity-cost check (zero champion names): detect lost backline dive/flank access & immobile squishy stacking
+    const selectedProvidesDiveAccess = Boolean(
+      selectedCaps?.isMelee &&
+      (selectedCaps?.mobility?.dashIntensity === 'HIGH' || selectedCaps?.mobility?.hasBlinks) &&
+      !selectedCaps?.utility?.inflatedResistancesTank
+    );
+    const candProvidesDiveAccess = Boolean(
+      candCaps?.isMelee &&
+      (candCaps?.mobility?.dashIntensity === 'HIGH' || candCaps?.mobility?.hasBlinks) &&
+      !candCaps?.utility?.inflatedResistancesTank
+    );
+    const otherAlliesWithDiveAccess = alliedRevealed.filter(p => {
+      if (p.role === role) return false;
+      const c = getChampionCapabilities(p.championId);
+      return Boolean(c.isMelee && (c.mobility.dashIntensity === 'HIGH' || c.mobility.hasBlinks) && !c.utility.inflatedResistancesTank);
+    }).length;
+    const enemyFragileBacklinersCount = enemyRevealed.filter(e => {
+      const c = getChampionCapabilities(e.championId);
+      return Boolean(!c.isMelee && !c.utility.inflatedResistancesTank);
+    }).length;
+
+    const losesOnlyBacklineDive = selectedProvidesDiveAccess && !candProvidesDiveAccess && otherAlliesWithDiveAccess === 0 && enemyFragileBacklinersCount >= 2;
+    const losesDivePressure = selectedProvidesDiveAccess && !candProvidesDiveAccess;
+    const otherImmobileBackliners = alliedRevealed.filter(p => {
+      if (p.role === role) return false;
+      const c = getChampionCapabilities(p.championId);
+      return Boolean(!c.isMelee && !c.utility.inflatedResistancesTank && c.mobility.dashIntensity !== 'HIGH' && !c.mobility.hasBlinks);
+    }).length;
+    const candIsImmobileSquishy = Boolean(
+      candCaps &&
+      !candCaps.isMelee &&
+      !candCaps.utility.inflatedResistancesTank &&
+      candCaps.mobility.dashIntensity !== 'HIGH' &&
+      !candCaps.mobility.hasBlinks
+    );
+    const stacksImmobileSquishies = candIsImmobileSquishy && otherImmobileBackliners >= 2 && !selectedCaps?.utility?.inflatedResistancesTank && selectedCaps?.isMelee;
+
+    if (losesOnlyBacklineDive) {
+      sacrifices.push(
+        `Elimina la única amenaza de inmersión/flanqueo sobre la retaguardia rival (${enemyFragileBacklinersCount} objetivos frágiles a distancia) y reduce presión lateral.`
+      );
+    } else if (losesDivePressure) {
+      sacrifices.push('Cede amenaza directa de flanqueo/inmersión sobre carries a distancia y presión de carril lateral.');
+    }
+    if (stacksImmobileSquishies) {
+      sacrifices.push(`Acumula ${otherImmobileBackliners + 1} perfiles frágiles sin movilidad alta, elevando exposición ante asedio o cazadas.`);
+    }
+
     if (mechAdvantageCount > 0) {
       supportingEvidence.push(`${mechAdvantageCount} interacción(es) mecánica(s) favorable(s) verificada(s) contra picks rivales revelados.`);
     }
@@ -1204,7 +1253,8 @@ export function buildDraftEvidencePackage(
       sacrifices,
       bestContext,
       supportingEvidence,
-      diffs
+      diffs,
+      hasArchetypeTradeOff: Boolean(losesOnlyBacklineDive || stacksImmobileSquishies || (losesDivePressure && otherImmobileBackliners >= 2))
     });
   }
 
@@ -1218,7 +1268,11 @@ export function buildDraftEvidencePackage(
     compositionScore: c.compScore,
     overallScore: c.overall,
     primaryWinCondition: c.primaryWinCon,
-    isClearlySuperior: c.overall >= calculatedOverallValue + 8,
+    // When swapping archetypes sacrifices a vital team vector (e.g. only backline dive vs fragile ranged core),
+    // treat as strategic trade-off unless marginal gain is overwhelming (+18+)
+    isClearlySuperior: c.hasArchetypeTradeOff
+      ? c.overall >= calculatedOverallValue + 18
+      : c.overall >= calculatedOverallValue + 8,
     strategicDifferences: c.diffs,
     viabilityTier: c.viabilityTier,
     flexScore: c.flexScore,
@@ -1289,5 +1343,7 @@ export function buildDraftEvidencePackage(
     enemyStrategicState,
     pickEvolutionDelta,
     interactionClassification,
+    scenarioMatrix: compAnalysis.scenarioMatrix,
+    coachingPlan: compAnalysis.coachingPlan,
   };
 }

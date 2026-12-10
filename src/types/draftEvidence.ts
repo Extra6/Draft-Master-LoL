@@ -409,4 +409,7 @@ export interface DraftEvidencePackage {
   enemyStrategicState?: TeamStrategicState;
   pickEvolutionDelta?: CounterfactualImpact;
   interactionClassification?: InteractionClassificationSummary;
+  scenarioMatrix?: import('../engines/composition/scenarioReasoningEngine').ScenarioMatrixResult;
+  coachingPlan?: import('../engines/composition/scenarioReasoningEngine').ConcreteCoachingPlan;
+  auditReport?: import('../engines/composition/draftAuditEngine').DraftAuditReport;
 }

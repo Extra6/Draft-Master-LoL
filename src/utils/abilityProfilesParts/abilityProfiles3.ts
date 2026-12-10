@@ -763,9 +763,10 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
         "source": "ABILITY_Q",
         "abilityKey": "Q",
         "abilityName": "Tongue Lash",
-        "reliability": "BASIC_ABILITY",
+        "reliability": "CONDITIONAL",
+        "conditionality": "MARKED_TARGET_DEPENDENCE",
         "areaOfEffect": false,
-        "description": "Tongue Lash (Q) aturde a los objetivos impactados."
+        "description": "Tongue Lash (Q) aturde condicionalmente a objetivos que ya acumularon 3 cargas previas de Un gusto adquirido."
       },
       {
         "state": "SLOW",

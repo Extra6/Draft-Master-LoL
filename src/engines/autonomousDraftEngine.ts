@@ -34,6 +34,7 @@ import {
   DecisionTraceability,
 } from '../types/draftEvidence';
 import { WIN_CONDITION_LABELS_ES } from './strategicStateEngine';
+import { auditDraftEvaluation, auditCompositionAnalysis } from './composition/draftAuditEngine';
 import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
 import {
   getChampionRoleProfile,
@@ -353,7 +354,7 @@ export function evaluateDraftDeterministic(
       ? pkg.laneEvidence.blindPickBreakdown.structuralCost
       : undefined;
 
-  return {
+  const rawEvaluation: DraftEvaluation = {
     score: overall,
     overallValue: overall,
     laneValue: lane,
@@ -419,6 +420,22 @@ export function evaluateDraftDeterministic(
     blindPickBreakdown: pkg.laneEvidence.blindPickBreakdown,
     teamStrategicState: pkg.teamStrategicState,
     pickEvolutionDelta: pkg.pickEvolutionDelta,
+    scenarioMatrix: pkg.scenarioMatrix,
+    coachingPlan: pkg.coachingPlan,
+  };
+
+  const audited = auditDraftEvaluation(rawEvaluation, {
+    isDraftComplete: Boolean(pkg.compositionEvidence.draftCompleteness?.isDraftComplete),
+    enemyKnownCount: pkg.draftContext.enemyRevealedPicks.length,
+  });
+
+  return {
+    ...audited.evaluation,
+    auditReport: audited.report,
+    evidencePackage: {
+      ...pkg,
+      auditReport: audited.report,
+    },
   };
 }
 
@@ -603,7 +620,7 @@ export function evaluateBanDeterministic(
     ],
   };
 
-  return {
+  const rawBanEval: DraftEvaluation = {
     score: baseScore,
     isUnavailable: false,
     explanation: sanitizeCompetitiveProse(banDetails.summaryExplanation),
@@ -628,6 +645,11 @@ export function evaluateBanDeterministic(
     },
     decisionTrace,
     analysisOrigin: 'INTERNAL_ENGINE',
+  };
+  const auditedBan = auditDraftEvaluation(rawBanEval);
+  return {
+    ...auditedBan.evaluation,
+    auditReport: auditedBan.report,
   };
 }
 
@@ -975,7 +997,9 @@ export function analyzeCompositionDeterministic(
   allChampions?: Champion[]
 ): CompositionAnalysis {
   const effectiveChampions = resolveChampList(allChampions);
-  const isDraftComplete = state.turnIndex >= DRAFT_ORDER.length;
+  const bluePickedCount = (state.bluePicks || []).filter(p => Boolean(p?.championId)).length;
+  const redPickedCount = (state.redPicks || []).filter(p => Boolean(p?.championId)).length;
+  const isDraftComplete = state.turnIndex >= DRAFT_ORDER.length || (bluePickedCount === 5 && redPickedCount === 5);
 
   const hasAnyPicks =
     (state.bluePicks || []).some(p => p?.championId) ||
@@ -1124,7 +1148,40 @@ export function analyzeCompositionDeterministic(
     }
   }
 
-  return {
+  const collectTeamWeaknesses = (evalSelf: ReturnType<typeof evaluateCompositionValue>, evalOpp: ReturnType<typeof evaluateCompositionValue>) => {
+    const raw: string[] = [
+      ...(evalSelf.strategicDisadvantages || []),
+      ...(evalSelf.conditionalRisks || []),
+      ...(evalSelf.executionConstraints || []),
+      ...((evalSelf.detailedPlans?.[0]?.limitations) || []),
+    ];
+    if (raw.length < 2 && evalSelf.detailedPlans?.[1]?.limitations) {
+      raw.push(...evalSelf.detailedPlans[1].limitations);
+    }
+    if (raw.length < 2 && evalSelf.scenarioMatrix?.scenarios) {
+      const oppScenarios = evalSelf.scenarioMatrix.scenarios
+        .filter(s => s.advantagedSide === 'RED' && (s.relevance === 'CRITICAL' || s.relevance === 'HIGH'))
+        .sort((a, b) => (b.redScore - b.blueScore) - (a.redScore - a.blueScore));
+      for (const s of oppScenarios) {
+        raw.push(`Desventaja táctica en ${s.titleEs.toLowerCase()} (${s.blueScore} vs ${s.redScore}): ${s.keyConditions[0] || s.rationale}`);
+        if (raw.length >= 3) break;
+      }
+    }
+    if (raw.length === 0 && !isDraftComplete) {
+      raw.push(...(evalSelf.unresolvedAspects || ['Condición definitiva sujeta a picks pendientes']));
+    }
+    if (raw.length < 2 && evalOpp.strategicAdvantages.length > 0) {
+      for (const adv of evalOpp.strategicAdvantages) {
+        raw.push(`Vulnerabilidad explotable por el rival: ${adv}`);
+        if (raw.length >= 3) break;
+      }
+    }
+    return Array.from(new Set(raw.filter(Boolean)))
+      .slice(0, 3)
+      .map(s => sanitizeCompetitiveProse(s));
+  };
+
+  const rawAnalysis: CompositionAnalysis = {
     analysisOrigin: 'INTERNAL_ENGINE',
     blueWinConditions: blueEval.realizableWinConditions.slice(0, 3),
     redWinConditions: redEval.realizableWinConditions.slice(0, 3),
@@ -1139,12 +1196,7 @@ export function analyzeCompositionDeterministic(
       )
         .slice(0, 3)
         .map(s => sanitizeCompetitiveProse(s)),
-      weaknesses: (blueEval.strategicDisadvantages.length > 0
-        ? blueEval.strategicDisadvantages
-        : blueEval.unresolvedAspects || ['Condición definitiva sujeta a picks pendientes']
-      )
-        .slice(0, 3)
-        .map(s => sanitizeCompetitiveProse(s)),
+      weaknesses: collectTeamWeaknesses(blueEval, redEval),
       archetype: blueWinConEs,
       pairSynergies: collectSynergies(bluePicked),
     },
@@ -1159,12 +1211,7 @@ export function analyzeCompositionDeterministic(
       )
         .slice(0, 3)
         .map(s => sanitizeCompetitiveProse(s)),
-      weaknesses: (redEval.strategicDisadvantages.length > 0
-        ? redEval.strategicDisadvantages
-        : redEval.unresolvedAspects || ['Condición definitiva sujeta a picks pendientes']
-      )
-        .slice(0, 3)
-        .map(s => sanitizeCompetitiveProse(s)),
+      weaknesses: collectTeamWeaknesses(redEval, blueEval),
       archetype: redWinConEs,
       pairSynergies: collectSynergies(redPicked),
     },
@@ -1176,6 +1223,15 @@ export function analyzeCompositionDeterministic(
     winner,
     winningReason,
     crossCounters: crossCounters.slice(0, 4),
+    scenarioMatrix: blueEval.scenarioMatrix,
+    blueCoachingPlan: blueEval.coachingPlan,
+    redCoachingPlan: redEval.coachingPlan ? { ...redEval.coachingPlan, side: 'RED' } : undefined,
+  };
+
+  const auditedComp = auditCompositionAnalysis(rawAnalysis, blueEval, redEval);
+  return {
+    ...auditedComp.analysis,
+    auditReport: auditedComp.report,
   };
 }
 

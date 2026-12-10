@@ -921,11 +921,21 @@ export function contextualFitScore(
   const allyCaps = ally.map(a => ({ p: a, cap: getChampionCapabilities(a.championId), prof: getChampionLaneProfile(a.championId) }));
   const enemyCaps = enemy.map(e => ({ p: e, cap: getChampionCapabilities(e.championId), prof: getChampionLaneProfile(e.championId) }));
 
-  const hasRealEngageCap = (id: string, c: ReturnType<typeof getChampionCapabilities>) => Boolean(
-    (c.isMelee && (c.offensive.hasAOEInitiation || c.crowdControl.hasKnockup || c.crowdControl.hasSuppression || (c.crowdControl.hasPointAndClickCC && c.mobility.hasDashes))) ||
-    c.crowdControl.hasHook ||
-    (!c.isMelee && c.offensive.hasMajorProjectileUlt && hasHardCcUlt(id))
-  );
+  const hasRealEngageCap = (id: string, c: ReturnType<typeof getChampionCapabilities>) => {
+    const isSlowDefensiveWarden = Boolean(
+      c.mobility.dashIntensity === 'LOW' &&
+      !c.offensive.hasAOEInitiation &&
+      !c.crowdControl.hasPointAndClickCC &&
+      !c.crowdControl.hasHook &&
+      (c.defensive.hasAllyRescue || c.crowdControl.createsAntiDashZone)
+    );
+    if (isSlowDefensiveWarden) return false;
+    return Boolean(
+      (c.isMelee && (c.offensive.hasAOEInitiation || c.crowdControl.hasKnockup || c.crowdControl.hasSuppression || (c.crowdControl.hasPointAndClickCC && c.mobility.hasDashes))) ||
+      c.crowdControl.hasHook ||
+      (!c.isMelee && c.offensive.hasMajorProjectileUlt && hasHardCcUlt(id))
+    );
+  };
   const hasTank = allyCaps.some(a => a.cap.utility.inflatedResistancesTank);
   const hasEngage = allyCaps.some(a => hasRealEngageCap(a.p.championId, a.cap));
   const hasPeel = allyCaps.some(a =>

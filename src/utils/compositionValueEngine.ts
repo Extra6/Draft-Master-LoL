@@ -11,6 +11,7 @@ import { isGeneralizedSplitPusher, isPeelerChampion } from './relationshipEngine
 import { getChampionRoleProfile, getRoleViabilityAssessment } from './championRoles';
 import { getAbilityModels } from '../engines/interactions';
 import { analyzeHolisticInteraction, buildHolisticProfile, isMajorTrueDamageThreat } from '../engines/composition/compInteractionEngine';
+import { buildScenarioMatrix, buildConcreteCoachingPlan } from '../engines/composition/scenarioReasoningEngine';
 export { isMajorTrueDamageThreat };
 
 export * from './compositionValueTypes';
@@ -137,6 +138,10 @@ const STRATEGIC_TEXT_ES_MAP: Array<[RegExp, string]> = [
   [/Allied protect-the-carry system is vulnerable to unpeelable enemy suppression and isolation/i, 'El sistema de protección al carry es vulnerable a supresión o aislamiento directo enemigo'],
   [/Allied hypercarry is preserved by dedicated protective layers to output decisive sustained damage/i, 'Las capas defensivas dedicadas protegen al carry principal para sostener su daño en pelea grupal'],
   [/Allied enchanter-carry pairing scales reliably in prolonged teamfights/i, 'La dupla de encantador y tirador escala con solidez en combates grupales prolongados'],
+  [/Allied forward dash initiation faces conditional interruption by enemy anti-dash zone/i, 'La iniciación con desplazamiento frontal queda condicionada por la ventana activa de la zona anti-dash rival'],
+  [/Allied dive entry is conditionally constrained by enemy anti-dash perimeter/i, 'La entrada en dive sobre la retaguardia queda condicionada al enfriamiento y perímetro anti-dash rival'],
+  [/Allied frontline durability is pressured by enemy sustained late-game DPS/i, 'La durabilidad de la primera línea recibe presión creciente conforme el daño sostenido rival escala en juego tardío'],
+  [/Allied frontline resists early-to-mid burst while enemy sustained scaling ramps up/i, 'La primera línea resiste con solvencia el tramo temprano y medio mientras el escalado rival completa penetración'],
   [/Allied frontline durability is negated by enemy sustained percentage \/ true damage shred/i, 'La durabilidad de la primera línea aliada queda neutralizada por daño sostenido porcentual y verdadero del rival'],
   [/Allied frontline durability is compromised by enemy sustained true damage shred/i, 'La durabilidad de la primera línea aliada se ve comprometida por daño verdadero sostenido rival'],
   [/Allied frontline durability is compromised by enemy percentage-health damage/i, 'La durabilidad de la primera línea aliada queda comprometida por daño porcentual de vida máxima rival'],
@@ -258,7 +263,7 @@ export function assessCarryProtection(
     );
     const selfCover = hyper.cap.defensive.hasSpellShield || hyper.cap.defensive.hasInvulnerability || hyper.cap.defensive.hasUntargetability;
     const coverCount = zone.length ? divers.length : Math.min(divers.length, hard.length + (selfCover ? 1 : 0));
-    const coveredBy = [...zone, ...hard].map(p => p.championId);
+    const coveredBy = (zone.length ? zone : hard).map(p => p.championId);
     const tools = [...new Set([...zone.map(() => 'createsAntiDashZone'), ...hard.map(p => p.cap.defensive.hasAllyRescue ? 'hasAllyRescue' : p.cap.crowdControl.hasDisengagePeel ? 'hasDisengagePeel' : 'hardCC')])];
     threats.push({ id: 'DIVE', enemies: divers.map(d => d.championId), coveredBy, tools, coveredFraction: divers.length ? Math.min(1, coverCount / divers.length) : 0 });
   }
@@ -407,6 +412,82 @@ export class CompositionLedger {
     }
     return list;
   }
+}
+
+/**
+ * Unifica los desplazamientos efectivos entre ambos ledgers direccionales (AB y BA)
+ * compartiendo un único conjunto `covered` (`pos`/`neg`) y preservando simetría estricta:
+ * Comp(A, B) + Comp(B, A) === 100 y Comp(A, A) === 50.
+ * Impide que una misma mecánica (ej. zona anti-dash) se acredite simultáneamente como
+ * penalización en ledgerAB y como protección en ledgerBA sobre los mismos campeones.
+ */
+function combineLedgersEffectiveShifts(
+  ledgerAB: CompositionLedger,
+  ledgerBA: CompositionLedger
+): {
+  effAB: Map<MechanicalCompositionEvent, number>;
+  effBA: Map<MechanicalCompositionEvent, number>;
+  totalAB: number;
+  totalBA: number;
+} {
+  type Item = {
+    e: MechanicalCompositionEvent;
+    dir: 1 | -1;
+    signedShift: number;
+    atoms: string[];
+  };
+
+  const buildAtoms = (e: MechanicalCompositionEvent): string[] => {
+    const champs = [...new Set([...e.sourceChampions, ...e.targetChampions])];
+    const atoms = champs.length ? champs.map(c => `${e.category}|${c}`) : [`${e.category}|SELF`];
+    if (e.sourceMechanics.includes('createsAntiDashZone')) {
+      for (const s of e.sourceChampions) {
+        for (const t of e.targetChampions) {
+          atoms.push(`MECH_ANTI_DASH|${s}|${t}`);
+        }
+      }
+    }
+    return atoms;
+  };
+
+  const items: Item[] = [
+    ...ledgerAB.getAcceptedEvents()
+      .filter(e => e.netShift !== 0)
+      .map(e => ({ e, dir: 1 as const, signedShift: e.netShift, atoms: buildAtoms(e) })),
+    ...ledgerBA.getAcceptedEvents()
+      .filter(e => e.netShift !== 0)
+      .map(e => ({ e, dir: -1 as const, signedShift: -e.netShift, atoms: buildAtoms(e) })),
+  ];
+
+  // Orden estrictamente invariante al intercambio A <-> B (no depende de `dir` salvo empate imposible con mismo id+signo)
+  items.sort((a, b) =>
+    Math.abs(b.signedShift) - Math.abs(a.signedShift) ||
+    a.e.mechanicalEventId.localeCompare(b.e.mechanicalEventId) ||
+    a.e.category.localeCompare(b.e.category)
+  );
+
+  const covered = { pos: new Set<string>(), neg: new Set<string>() };
+  const effAB = new Map<MechanicalCompositionEvent, number>();
+  const effBA = new Map<MechanicalCompositionEvent, number>();
+  let totalAB = 0;
+  let totalBA = 0;
+
+  for (const item of items) {
+    const pool = item.signedShift > 0 ? covered.pos : covered.neg;
+    const freshCount = item.atoms.filter(a => !pool.has(a)).length;
+    item.atoms.forEach(a => pool.add(a));
+    const effSigned = item.signedShift * (freshCount / item.atoms.length);
+    if (item.dir === 1) {
+      effAB.set(item.e, effSigned);
+      totalAB += effSigned;
+    } else {
+      const ownSigned = -effSigned;
+      effBA.set(item.e, ownSigned);
+      totalBA += ownSigned;
+    }
+  }
+
+  return { effAB, effBA, totalAB, totalBA };
 }
 
 // -----------------------------------------------------------------------------
@@ -568,7 +649,7 @@ export function evaluateDirectionalCompositionAdvantage(
   const allySquishies = allySquad.filter(a => a.cap.utility.lowMobilitySquishy || (!a.cap.isMelee && !a.cap.utility.inflatedResistancesTank));
   const primaryAllyCarry = allySquishies[0] || allySquad[0];
 
-  const ctx: DirectionalCtx = { allySquad, enemySquad, ledger, allyCommittedSplitPushers, enemyCommittedSplitPushers, enemySquishies, primaryEnemyCarry, mitigateInitiation, allySquishies, primaryAllyCarry };
+  const ctx: DirectionalCtx = { allySquad, enemySquad, ledger, allyCommittedSplitPushers, enemyCommittedSplitPushers, enemySquishies, primaryEnemyCarry, mitigateInitiation, allySquishies, primaryAllyCarry, antiDashCredits: new Map<string, number>() };
   directionalSection1(ctx);
   directionalSection2(ctx);
   directionalSection3(ctx);
@@ -969,9 +1050,10 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     }
   }
 
-  // Calculate net directional shifts
-  const shiftAB = ledgerAB.calculateTotalShift() + (offRoleCostByLedger.get(ledgerAB) ?? 0);
-  const shiftBA = ledgerBA.calculateTotalShift() + (offRoleCostByLedger.get(ledgerBA) ?? 0);
+  // Calculate net directional shifts using unified symmetric cross-ledger deduplication
+  const unifiedEff = combineLedgersEffectiveShifts(ledgerAB, ledgerBA);
+  const shiftAB = unifiedEff.totalAB + (offRoleCostByLedger.get(ledgerAB) ?? 0);
+  const shiftBA = unifiedEff.totalBA + (offRoleCostByLedger.get(ledgerBA) ?? 0);
 
   // Combined symmetric net shift
   let netCausalShift = (shiftAB - shiftBA) / 2.0;
@@ -1012,8 +1094,8 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   else if (compositionValue <= 40) verdict = 'DISADVANTAGED';
   else if (compositionValue <= 46) verdict = 'SLIGHTLY_DISADVANTAGED';
 
-  const effAB = ledgerAB.getEffectiveShifts();
-  const effBA = ledgerBA.getEffectiveShifts();
+  const effAB = unifiedEff.effAB;
+  const effBA = unifiedEff.effBA;
   // Merge trace events with backward-compatible typing
   const allTraces: MechanicalTraceEvent[] = [
     ...ledgerAB.getEvents().map(e => ({
@@ -1141,11 +1223,26 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     .slice(0, 6)
     .map(t => `${t.consequence} (${t.netShift > 0 ? '+' : ''}${t.netShift})`);
 
-  const allyProfileDummy: TeamSystemProfile = { participants: input.allyTeam, capabilities: new Map(), laneProfiles: new Map(), initiators: [], peelDisengageTools: [], flankDivers: [], frontlineAnchors: [], sustainedShredders: [], artilleryPokers: [], sideLaneDuelists: [], hypercarries: [], womboSetups: [], womboConsumers: [] };
-  const enemyProfileDummy: TeamSystemProfile = { participants: input.enemyTeam, capabilities: new Map(), laneProfiles: new Map(), initiators: [], peelDisengageTools: [], flankDivers: [], frontlineAnchors: [], sustainedShredders: [], artilleryPokers: [], sideLaneDuelists: [], hypercarries: [], womboSetups: [], womboConsumers: [] };
+  const buildPopulatedProfile = (participants: TeamCompositionParticipant[], squad: EvaluatedParticipant[]): TeamSystemProfile => {
+    const capMap = new Map<string, ChampionCapabilities>();
+    const profMap = new Map<string, ChampionLaneProfile>();
+    for (const s of squad) {
+      capMap.set(s.championId, s.cap);
+      if (s.prof) profMap.set(s.championId, s.prof);
+    }
+    return { participants, capabilities: capMap, laneProfiles: profMap, initiators: [], peelDisengageTools: [], flankDivers: [], frontlineAnchors: [], sustainedShredders: [], artilleryPokers: [], sideLaneDuelists: [], hypercarries: [], womboSetups: [], womboConsumers: [] };
+  };
+  const allyProfileObj = buildPopulatedProfile(input.allyTeam, allySquad);
+  const enemyProfileObj = buildPopulatedProfile(input.enemyTeam, enemySquad);
 
-  const allyPlans = identifyTeamWinConditions(allyProfileDummy, enemyProfileDummy);
-  const enemyPlans = identifyTeamWinConditions(enemyProfileDummy, allyProfileDummy);
+  const allyPlans = identifyTeamWinConditions(allyProfileObj, enemyProfileObj);
+  const enemyPlans = identifyTeamWinConditions(enemyProfileObj, allyProfileObj);
+  const scenarioMatrix = (allySquad.length > 0 && enemySquad.length > 0)
+    ? buildScenarioMatrix(allyProfileObj, enemyProfileObj, allyPlans, enemyPlans)
+    : undefined;
+  const coachingPlan = (allySquad.length >= 2 && enemySquad.length >= 1)
+    ? buildConcreteCoachingPlan('BLUE', allyProfileObj, enemyProfileObj, allyPlans, enemyPlans)
+    : undefined;
 
   const primaryWinCondition = allyPlans[0]?.winCondition ?? 'FRONT_TO_BACK_TEAMFIGHT';
   const enemyWinCondition = enemyPlans[0]?.winCondition ?? 'FRONT_TO_BACK_TEAMFIGHT';
@@ -1333,6 +1430,8 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     conditionalRisks,
     winConditionState,
     synergyBreakdown,
+    scenarioMatrix,
+    coachingPlan,
   };
 }
 

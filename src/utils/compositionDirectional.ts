@@ -22,6 +22,7 @@ export interface DirectionalCtx {
   mitigateInitiation: (shift: number) => number;
   allySquishies: EvaluatedParticipant[];
   primaryAllyCarry: EvaluatedParticipant;
+  antiDashCredits?: Map<string, number>;
 }
 
 export function directionalSection1(ctx: DirectionalCtx): void {
@@ -48,13 +49,13 @@ export function directionalSection1(ctx: DirectionalCtx): void {
       (!b.cap.offensive.hasAOEInitiation || b.cap.utility.hasEnchanterSteroid || b.cap.defensive.hasAllyRescue || b.cap.offensive.hasMajorProjectileUlt)
     );
 
-    // 1. Forward Physical Dash Initiate (excludes defensive low-dash anti-dash wardens without AoE/suppression initiation)
+    // 1. Forward Physical Dash Initiate (excludes defensive low-dash rescue/anti-dash wardens lacking unconditional hard engage)
     const isDefensiveLowDashWarden = Boolean(
       a.cap.mobility.dashIntensity === 'LOW' &&
       !a.cap.offensive.hasAOEInitiation &&
-      !a.cap.crowdControl.hasSuppression &&
-      a.cap.crowdControl.createsAntiDashZone &&
-      a.cap.crowdControl.hasDisengagePeel
+      !a.cap.crowdControl.hasPointAndClickCC &&
+      !a.cap.crowdControl.hasHook &&
+      (a.cap.defensive.hasAllyRescue || a.cap.crowdControl.createsAntiDashZone)
     );
     const isPhysicalDashInitiate = Boolean(
       a.cap.isMelee &&
@@ -161,6 +162,10 @@ export function directionalSection1(ctx: DirectionalCtx): void {
         ));
 
         if (bAntiDash) {
+          const antiDashCredits = ctx.antiDashCredits ?? (ctx.antiDashCredits = new Map<string, number>());
+          const priorAntiDashHits = antiDashCredits.get(bAntiDash.championId) ?? 0;
+          antiDashCredits.set(bAntiDash.championId, priorAntiDashHits + 1);
+          const antiDashShift = priorAntiDashHits === 0 ? -3.5 : priorAntiDashHits === 1 ? -1.75 : -1.0;
           ledger.record({
             mechanicalEventId: `ANTI_DASH_INTERRUPTS_DASH_${a.championId}_VS_${bAntiDash.championId}`,
             category: 'ENGAGE_DISENGAGE',
@@ -168,11 +173,13 @@ export function directionalSection1(ctx: DirectionalCtx): void {
             sourceMechanics: ['createsAntiDashZone'],
             targetChampions: [a.championId],
             targetMechanics: ['hasDashes'],
-            context: { formationContext: 'Mid-dash collision' },
-            counterplay: { available: true, mechanics: ['Wait for anti-dash zone duration to expire before committing'] },
-            immediateConsequence: `Enemy anti-dash zone (${bAntiDash.championId}) grounds and cancels ${a.championId}'s forward dash initiation mid-flight`,
-            strategicConsequence: `Allied forward dash initiation is directly cancelled by enemy anti-dash zones`,
-            netShift: -3.5
+            context: { formationContext: priorAntiDashHits === 0 ? 'Mid-dash collision' : 'Secondary dash angle vs finite anti-dash cooldown' },
+            counterplay: { available: true, mechanics: ['Bait single anti-dash cooldown (~2s active ring) or enter from staggered flank angles / Flash'] },
+            immediateConsequence: priorAntiDashHits === 0
+              ? `Enemy anti-dash zone (${bAntiDash.championId}) grounds and cancels ${a.championId}'s forward dash initiation mid-flight`
+              : `${bAntiDash.championId}'s single anti-dash cooldown also threatens ${a.championId}'s dash, though staggered angles or Flash/blinks limit simultaneous coverage`,
+            strategicConsequence: `Allied forward dash initiation faces conditional interruption by enemy anti-dash zone`,
+            netShift: antiDashShift
           });
         }
         if (bDisplacement) {
@@ -607,6 +614,10 @@ export function directionalSection2(ctx: DirectionalCtx): void {
           netShift: 2.0
         });
       } else {
+        const antiDashCredits = ctx.antiDashCredits ?? (ctx.antiDashCredits = new Map<string, number>());
+        const priorAntiDashHits = antiDashCredits.get(antiDashPeeler.championId) ?? 0;
+        antiDashCredits.set(antiDashPeeler.championId, priorAntiDashHits + 1);
+        const diveAntiDashShift = priorAntiDashHits === 0 ? -3.5 : priorAntiDashHits === 1 ? -1.75 : -1.0;
         ledger.record({
           mechanicalEventId: `ANTI_DASH_SHUTS_DOWN_DIVE_${diver.championId}_VS_${antiDashPeeler.championId}`,
           category: 'BACKLINE_ACCESS_PROTECTION',
@@ -614,11 +625,13 @@ export function directionalSection2(ctx: DirectionalCtx): void {
           sourceMechanics: ['createsAntiDashZone'],
           targetChampions: [diver.championId],
           targetMechanics: ['hasDashes'],
-          context: { formationContext: 'Entry dash onto backline carry' },
-          counterplay: { available: true, mechanics: ['Divers must enter on foot or flash over defensive boundary'] },
-          immediateConsequence: `Enemy anti-dash zone (${antiDashPeeler.championId}) intercepts ${diver.championId}'s entry dash, stranding them outside backline kill range`,
-          strategicConsequence: `Allied dive entry is cancelled by enemy anti-dash denial`,
-          netShift: -3.5
+          context: { formationContext: priorAntiDashHits === 0 ? 'Entry dash onto backline carry' : 'Secondary flank dive vs finite anti-dash cooldown' },
+          counterplay: { available: true, mechanics: ['Enter on foot, use blink/Flash over perimeter, or stagger dive after anti-dash ring expires'] },
+          immediateConsequence: priorAntiDashHits === 0
+            ? `Enemy anti-dash zone (${antiDashPeeler.championId}) intercepts ${diver.championId}'s entry dash if committed directly over the active ring`
+            : `${antiDashPeeler.championId} constrains ${diver.championId}'s entry dash while ring is active, though single cooldown cannot cover staggered flank angles simultaneously`,
+          strategicConsequence: `Allied dive entry is conditionally constrained by enemy anti-dash perimeter`,
+          netShift: diveAntiDashShift
         });
       }
     } else if (targetedPeeler) {
@@ -724,18 +737,30 @@ export function directionalSection3(ctx: DirectionalCtx): void {
   // 3. FRONTLINE DURABILITY VS SUSTAINED TANK SHRED
   // ---------------------------------------------------------------------------
   const usedShredders = new Set<string>();
+  const hasDirectPercentOrTrueShred = (b: EvaluatedParticipant) => Boolean(
+    isMajorTrueDamageThreat(b.cap) ||
+    (b.cap.offensive.hasPercentMaxHp &&
+      !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) &&
+      (b.prof?.latePower !== 'LOW' || b.cap.offensive.isAutoAttackReliant)) ||
+    (b.cap.offensive.hasResistanceSteal && b.prof?.latePower !== 'LOW')
+  );
   const isSustainedAntiTank = (b: EvaluatedParticipant) => Boolean(
     !b.cap.utility.inflatedResistancesTank &&
     !(b.role === 'SUPPORT' && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) &&
-    (isMajorTrueDamageThreat(b.cap) ||
-      (b.cap.offensive.hasPercentMaxHp &&
-        !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) &&
-        (b.prof?.latePower !== 'LOW' || b.cap.offensive.isAutoAttackReliant)) ||
-      (b.cap.offensive.hasResistanceSteal && b.prof?.latePower !== 'LOW') ||
+    (hasDirectPercentOrTrueShred(b) ||
       (b.cap.offensive.isOnHitHypercarry && b.cap.offensive.isAutoAttackReliant))
+  );
+  // Check whether enemy has a legitimate scaling ranged AA DPS threat (crit/armor-pen scaling) even without %HP/true damage
+  const enemyHasScalingRangedDps = enemySquad.some(b =>
+    !b.cap.isMelee &&
+    !b.cap.utility.inflatedResistancesTank &&
+    b.cap.offensive.isAutoAttackReliant &&
+    b.cap.attackRange >= 525 &&
+    (b.prof?.latePower === 'HIGH' || b.prof?.latePower === 'VERY_HIGH' || b.prof?.scaling === 'HIGH' || b.prof?.scaling === 'VERY_HIGH')
   );
 
   const anyEnemyShredder = enemySquad.find(isSustainedAntiTank);
+  let absorbCount = 0;
 
   for (const tank of allySquad) {
     const isTank = Boolean(tank.cap.utility.inflatedResistancesTank);
@@ -749,6 +774,7 @@ export function directionalSection3(ctx: DirectionalCtx): void {
       usedShredders.add(oppShredder.championId);
       const isTrueDmg = isMajorTrueDamageThreat(oppShredder.cap);
       const isPercentDmg = Boolean(oppShredder.cap.offensive.hasPercentMaxHp);
+      const isPureCritWithoutPercentOrTrue = !hasDirectPercentOrTrueShred(oppShredder);
 
       const shredType = isTrueDmg && isPercentDmg
         ? 'daño verdadero y porcentual'
@@ -756,13 +782,17 @@ export function directionalSection3(ctx: DirectionalCtx): void {
         ? 'daño verdadero'
         : isPercentDmg
         ? 'daño porcentual de vida máxima'
+        : isPureCritWithoutPercentOrTrue
+        ? 'daño físico sostenido por crítico/AS (mitigable parcialmente con Armadura temprana)'
         : 'trituración de resistencias y daño sostenido';
 
       const isCompleteDraft = allySquad.length === 5 && enemySquad.length === 5;
       const isSecondarySupportTank = tank.role === 'SUPPORT' && allySquad.some(other => other !== tank && other.cap.utility.inflatedResistancesTank);
+      const fullBase = isPureCritWithoutPercentOrTrue ? -2.0 : -3.5;
+      const secBase = isPureCritWithoutPercentOrTrue ? -1.0 : -1.5;
       const netShift = isSecondarySupportTank
-        ? (isCompleteDraft ? -1.5 : -0.75)
-        : (isCompleteDraft ? -3.5 : -1.5);
+        ? (isCompleteDraft ? secBase : -0.75)
+        : (isCompleteDraft ? fullBase : -1.5);
 
       ledger.record({
         mechanicalEventId: `SUSTAINED_SHRED_MELTS_FRONTLINE_${tank.championId}_VS_${oppShredder.championId}`,
@@ -774,7 +804,7 @@ export function directionalSection3(ctx: DirectionalCtx): void {
         context: { formationContext: isCompleteDraft ? 'Extended front-to-back teamfight' : 'Mid-game skirmish attrition' },
         counterplay: { available: true, mechanics: ['Dive and eliminate shredder before extended fight develops'] },
         immediateConsequence: isCompleteDraft
-          ? `Enemy tank-shredder (${oppShredder.championId}) melts ${tank.championId}'s defensive health with ${shredType}`
+          ? `Enemy tank-shredder (${oppShredder.championId}) pressures ${tank.championId}'s defensive health with ${shredType}`
           : `El ${shredType} de ${oppShredder.championId} amenaza el aguante de ${tank.championId} si el combate se prolonga`,
         strategicConsequence: isCompleteDraft
           ? (isTrueDmg && isPercentDmg
@@ -783,23 +813,31 @@ export function directionalSection3(ctx: DirectionalCtx): void {
               ? `Allied frontline durability is compromised by enemy sustained true damage shred`
               : isPercentDmg
               ? `Allied frontline durability is compromised by enemy percentage-health damage`
-              : `Allied frontline durability is compromised by enemy sustained shred`)
+              : `Allied frontline durability is pressured by enemy sustained late-game DPS`)
           : `Riesgo condicional: el ${shredType} de ${oppShredder.championId} puede reducir la durabilidad de ${tank.championId} si el rival consolida daño sostenido`,
         netShift
       });
     } else if (!anyEnemyShredder) {
+      absorbCount++;
+      const absorbShift = enemyHasScalingRangedDps
+        ? (absorbCount === 1 ? 1.75 : 0.75)
+        : (absorbCount === 1 ? 3.5 : 1.75);
       ledger.record({
         mechanicalEventId: `FRONTLINE_ABSORBS_ENEMY_DAMAGE_${tank.championId}_AGAINST_${primaryEnemyCarry.championId}`,
         category: 'FRONTLINE_DURABILITY',
         sourceChampions: [tank.championId],
         sourceMechanics: ['inflatedResistancesTank', 'hasPassiveShield'],
         targetChampions: [primaryEnemyCarry.championId],
-        targetMechanics: ['lowSustainedShred'],
+        targetMechanics: [enemyHasScalingRangedDps ? 'armorScalingMitigation' : 'lowSustainedShred'],
         context: { formationContext: 'Front-to-back 5v5 teamfight' },
         counterplay: { available: true, mechanics: ['Bypass frontline through flank angles or buy Lord Dominik / Void Staff'] },
-        immediateConsequence: `Allied tank anchor (${tank.championId}) absorbs incoming enemy forward spells without suffering significant attrition`,
-        strategicConsequence: `Allied durable frontline establishes front-to-back superiority against enemy team lacking tank-shred`,
-        netShift: 3.5
+        immediateConsequence: enemyHasScalingRangedDps
+          ? `Allied tank anchor (${tank.championId}) absorbs mid-game spells until ${primaryEnemyCarry.championId} completes Armor Penetration`
+          : `Allied tank anchor (${tank.championId}) absorbs incoming enemy forward spells without suffering significant attrition`,
+        strategicConsequence: enemyHasScalingRangedDps
+          ? `Allied frontline resists early-to-mid burst while enemy sustained scaling ramps up`
+          : `Allied durable frontline establishes front-to-back superiority against enemy team lacking tank-shred`,
+        netShift: absorbShift
       });
     }
   }
@@ -1336,6 +1374,13 @@ export function directionalSection8(ctx: DirectionalCtx): void {
       (a.cap.offensive.isAutoAttackReliant || a.prof?.scaling === 'VERY_HIGH')
     );
 
+    const isNonTankDamageCarry = (a: EvaluatedParticipant) =>
+      !a.cap.utility.inflatedResistancesTank &&
+      !(a.role === 'SUPPORT' && !a.cap.offensive.isAutoAttackReliant);
+
+    const nonTankPhysicalCount = allySquad.filter(a => isNonTankDamageCarry(a) && isMonoPhysicalChamp(a)).length;
+    const nonTankMagicCount = allySquad.filter(a => isNonTankDamageCarry(a) && isMonoMagicChamp(a)).length;
+
     if (physicalCount >= 4 && mixedOrTrueCount === 0) {
       const primaryAdc = allySquad.find(a => a.damageType === 'PHYSICAL' && !a.cap.isMelee) || allySquad[0];
       const zeroMagic = magicCount === 0;
@@ -1401,9 +1446,20 @@ export function directionalSection8(ctx: DirectionalCtx): void {
       mixedOrTrueCount >= 2 ||
       (hasDedicatedPhysicalCarry && carryMagicCount >= 1 && (physicalCount >= 2 && magicCount >= 1))
     ) {
-      const adThreat = allySquad.find(a => !isLowGoldSupportTank(a) && a.damageType === 'PHYSICAL') || allySquad.find(a => a.damageType === 'PHYSICAL');
-      const apThreat = allySquad.find(a => !isLowGoldSupportTank(a) && (a.damageType === 'MAGIC' || a.damageType === 'MIXED')) || allySquad.find(a => a.damageType === 'MAGIC' || a.damageType === 'MIXED');
+      const adThreat =
+        allySquad.find(a => isNonTankDamageCarry(a) && a.damageType === 'PHYSICAL') ||
+        allySquad.find(a => !isLowGoldSupportTank(a) && a.damageType === 'PHYSICAL') ||
+        allySquad.find(a => a.damageType === 'PHYSICAL');
+      const apThreat =
+        allySquad.find(a => isNonTankDamageCarry(a) && (a.damageType === 'MAGIC' || a.damageType === 'MIXED')) ||
+        allySquad.find(a => !isLowGoldSupportTank(a) && (a.damageType === 'MAGIC' || a.damageType === 'MIXED')) ||
+        allySquad.find(a => a.damageType === 'MAGIC' || a.damageType === 'MIXED');
       if (adThreat && apThreat) {
+        const bothNonTankCarries =
+          isNonTankDamageCarry(adThreat) &&
+          isNonTankDamageCarry(apThreat) &&
+          (nonTankPhysicalCount >= 1 && (nonTankMagicCount >= 1 || mixedOrTrueCount >= 1));
+        const splitShift = bothNonTankCarries ? 2.5 : 1.25;
         ledger.record({
           mechanicalEventId: `BALANCED_DAMAGE_SPLITS_TANK_RESISTANCES_VS_${primaryTank.championId}_BY_${adThreat.championId}_AND_${apThreat.championId}`,
           category: 'DAMAGE_PROFILE_RESISTANCE',
@@ -1415,7 +1471,7 @@ export function directionalSection8(ctx: DirectionalCtx): void {
           counterplay: { available: true, mechanics: ['Enemy tank must build balanced hybrid defensive items'] },
           immediateConsequence: `Allied dual-damage distribution (${adThreat.championId} physical, ${apThreat.championId} magic) forces enemy tank ${primaryTank.championId} to split defensive budgets across both Armor and MR`,
           strategicConsequence: `Allied combined physical/magic damage distribution (${adThreat.championId} physical + ${apThreat.championId} magic) prevents enemy frontliners from optimizing against a single resistance type`,
-          netShift: 2.5
+          netShift: splitShift
         });
       }
     }

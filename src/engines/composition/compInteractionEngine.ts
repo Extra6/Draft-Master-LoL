@@ -236,10 +236,19 @@ export function buildHolisticProfile(
       bruisers++;
     }
 
+    const isSlowDefensiveWarden = Boolean(
+      cap.mobility.dashIntensity === 'LOW' &&
+      !cap.offensive.hasAOEInitiation &&
+      !cap.crowdControl.hasPointAndClickCC &&
+      !cap.crowdControl.hasHook &&
+      (cap.defensive.hasAllyRescue || cap.crowdControl.createsAntiDashZone)
+    );
     const hasEngage = Boolean(
-      (cap.isMelee && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup || cap.crowdControl.hasSuppression || (cap.crowdControl.hasPointAndClickCC && cap.mobility.hasDashes))) ||
+      !isSlowDefensiveWarden && (
+        (cap.isMelee && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup || cap.crowdControl.hasSuppression || (cap.crowdControl.hasPointAndClickCC && cap.mobility.hasDashes))) ||
         cap.crowdControl.hasHook ||
         (!cap.isMelee && cap.offensive.hasMajorProjectileUlt && hasHardCcUlt(p.championId))
+      )
     );
     if (hasEngage) engageTools++;
     if (cap.offensive.hasAOEInitiation && (cap.crowdControl.hasKnockup || cap.crowdControl.hasSuppression)) {
