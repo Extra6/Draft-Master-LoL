@@ -91,6 +91,7 @@ if (trainFrac > 0 && trainFrac < 1) {
   if (ot.errors.length) { console.error('NO se escribió nada:\n - ' + ot.errors.join('\n - ')); process.exit(2); }
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'ladderMeta.json'), JSON.stringify(ot.meta));
+  fs.writeFileSync(path.join(outDir, 'ladderRelations.json'), JSON.stringify(ot.relations));
   fs.writeFileSync(path.join(outDir, 'cut.json'), JSON.stringify({ cutMs, trainMatches: rt.valid, trainFrac }));
   console.log(`Entrenamiento: ${rt.valid} partidas válidas anteriores a ${new Date(cutMs).toISOString()} → ${outDir}/ladderMeta.json (src/data intacto).`);
   console.log(`Backtest sin fuga:  $env:DM_LADDER_META_FILE="${path.join(outDir, 'ladderMeta.json')}"; npm run backtest:ladder -- --holdout-dir ${outDir}`);

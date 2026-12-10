@@ -1153,4 +1153,5 @@ export const esModalsMessages = {
   "lm.ally": "Junto a (campeón aliado)",
   "lm.synGeneral": "Con este aliado (cualquier rol del aliado)",
   "lm.synOthers": "Otros roles del campeón",
+  "lm.low": "muestra chica: tomalo como orientativo",
 } as const;

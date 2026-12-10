@@ -31,6 +31,8 @@ const row = {
   coefLane: Number(s.coef.lane.toFixed(3)), coefLaneCi95: Number(s.coef.laneCi95.toFixed(3)),
   coefComp: Number(s.coef.comp.toFixed(3)), coefCompCi95: Number(s.coef.compCi95.toFixed(3)),
   // Señal real = IC95% del acierto por encima de 50% (o coeficiente con IC95% que excluye 0).
+  // Relaciones entre campeones (sinergias/contras de cualquier rol) medidas con meta de entrenamiento: coeficientes ± IC95% y acierto.
+  relations: s.relations ? { coefSyn: Number(s.relations.syn.toFixed(3)), coefSynCi95: Number(s.relations.synCi95.toFixed(3)), coefCnt: Number(s.relations.cnt.toFixed(3)), coefCntCi95: Number(s.relations.cntCi95.toFixed(3)), accEngine: Number(s.relations.accEngine.toFixed(4)), accWithRelations: Number(s.relations.accRel.toFixed(4)), n: s.relations.n } : null,
   significant: s.global.acc - s.global.ci95 > 0.5,
 };
 const hist: { rows: typeof row[] } = fs.existsSync(HIST) ? JSON.parse(fs.readFileSync(HIST, 'utf8')) : { rows: [] };

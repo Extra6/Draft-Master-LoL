@@ -1153,4 +1153,5 @@ export const enModalsMessages = {
   "lm.ally": "Together with (ally champion)",
   "lm.synGeneral": "With this ally (any ally role)",
   "lm.synOthers": "Other roles of the champion",
+  "lm.low": "small sample: treat as indicative",
 } as const;

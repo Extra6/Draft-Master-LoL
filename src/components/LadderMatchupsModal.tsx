@@ -41,7 +41,7 @@ export default function LadderMatchupsModal({ isOpen, onClose, allChampions }: {
     <div key={key} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1 border-b border-white/5 text-[11px]" data-testid="lm-row">
       <span className="w-40 shrink-0 font-bold text-lo-beige">{label}</span>
       <span className={s.winRate >= 0.5 ? 'text-emerald-400 font-bold' : 'text-[#ee5a5a] font-bold'}>{pct(s.winRate)}</span>
-      <span className="text-lo-silver">({s.raw} {t('lm.games')})</span>{metrics(s)}
+      <span className="text-lo-silver">({s.raw} {t('lm.games')})</span>{s.raw < 30 && <span className="text-amber-300/90 text-[10px]" data-testid="lm-low">⚠ {t('lm.low')}</span>}{metrics(s)}
     </div>
   );
   const sec = (title: string, children: ReactNode, tid: string) => <div className="mt-3" data-testid={tid}><div className="text-[10px] font-mono uppercase text-lo-gold font-bold mb-1">{title}</div>{children}</div>;

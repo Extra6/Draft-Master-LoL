@@ -16,6 +16,7 @@ import { realizedValue } from '../src/engines/decision/evaluator';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
 import { masterCount, type LadderMatch } from '../src/ladder/aggregate';
 import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
+import { ladderVs, ladderWith, setLadderRelationsForTest, ladderRelationsAvailable } from '../src/utils/ladderRelations';
 
 const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
 const dir = arg('dir', '.cache/ladder');
@@ -40,7 +41,20 @@ for (const r of fs.readdirSync(dir)) {
 files.sort(); // orden estable
 const step = Math.max(1, Math.floor(files.length / max));
 
-const rows: { p: number; blueWon: boolean; lane: number; comp: number; t: number; keys: string[] }[] = [];
+// Relaciones entre campeones (sinergias y contras de cualquier rol): solo se miden con la meta de ENTRENAMIENTO (sin fuga).
+if (holdoutDir && fs.existsSync(path.join(holdoutDir, 'ladderRelations.json'))) setLadderRelationsForTest(JSON.parse(fs.readFileSync(path.join(holdoutDir, 'ladderRelations.json'), 'utf8')), null);
+const relOn = Boolean(holdoutDir) && ladderRelationsAvailable();
+const SH = 40; // contracción hacia 50% (misma que los pares del motor)
+const shr = (s: { winRate: number; games: number } | null) => (s ? (s.winRate * s.games + 0.5 * SH) / (s.games + SH) - 0.5 : 0);
+/** Suma, desde la perspectiva azul, de las ventajas por sinergia (aliados) y por contra (enemigos) entre campeones de cualquier rol. */
+function relationFeatures(keys: string[]): { syn: number; cnt: number } {
+  const ch = keys.map((k) => k.split('|') as [string, string]);
+  let syn = 0, cnt = 0, ns = 0, nc = 0;
+  for (const [lo, hi] of [[0, 5], [5, 10]] as const) for (let i = lo; i < hi; i++) for (let j = lo; j < hi; j++) if (i !== j) { const v = shr(ladderWith(ch[i][0], ch[i][1], ch[j][0], ch[j][1])); syn += (lo === 0 ? 1 : -1) * v; ns++; }
+  for (let i = 0; i < 5; i++) for (let j = 5; j < 10; j++) { cnt += shr(ladderVs(ch[i][0], ch[i][1], ch[j][0], ch[j][1])) - shr(ladderVs(ch[j][0], ch[j][1], ch[i][0], ch[i][1])); nc += 2; }
+  return { syn: ns ? (syn / ns) * 100 : 0, cnt: nc ? (cnt / nc) * 100 : 0 }; // puntos porcentuales medios por relación
+}
+const rows: { p: number; blueWon: boolean; lane: number; comp: number; t: number; keys: string[]; syn: number; cnt: number }[] = [];
 let skipped = 0;
 for (let i = 0; i < files.length && rows.length < max; i += step) {
   let m: LadderMatch;
@@ -59,7 +73,7 @@ for (let i = 0; i < files.length && rows.length < max; i += step) {
   const draft = { bluePicks: blue, redPicks: red, blueBans: [], redBans: [], turnIndex: 20, playerSide: 'BLUE' } as unknown as DraftState;
   try {
     const rv = realizedValue(draft, 'BLUE');
-    rows.push({ p: rv.overall, blueWon: Boolean(parts.find((x) => x.teamId === 100)?.win), lane: rv.lane, comp: rv.comp, t: m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0, keys: [...blue, ...red].map((x) => `${x.championId}|${x.role}`) });
+    rows.push({ p: rv.overall, blueWon: Boolean(parts.find((x) => x.teamId === 100)?.win), lane: rv.lane, comp: rv.comp, t: m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0, keys: [...blue, ...red].map((x) => `${x.championId}|${x.role}`), ...(relOn ? relationFeatures([...blue, ...red].map((x) => `${x.championId}|${x.role}`)) : { syn: 0, cnt: 0 }) });
   } catch { skipped++; }
 }
 if (rows.length < 50) { console.error(`Muy pocas partidas evaluables (${rows.length}).`); process.exit(2); }
@@ -124,6 +138,9 @@ function logit(train: typeof rows, feat: Feat, loo: boolean) {
   for (let c = 0; c < d; c++) { let m = c; for (let r2 = c + 1; r2 < d; r2++) if (Math.abs(I[r2][c]) > Math.abs(I[m][c])) m = r2; [I[c], I[m]] = [I[m], I[c]]; const pv = I[c][c]; for (let k = 0; k < 2 * d; k++) I[c][k] /= pv; for (let r2 = 0; r2 < d; r2++) if (r2 !== c) { const f = I[r2][c]; for (let k = 0; k < 2 * d; k++) I[r2][k] -= f * I[c][k]; } }
   return { w, se: w.map((_, i) => Math.sqrt(Math.max(0, I[i][d + i]))) };
 }
+const F_SYN: Feat = (r) => [1, (r.lane - 50) / 10, (r.comp - 50) / 10, r.syn];
+const F_CNT: Feat = (r) => [1, (r.lane - 50) / 10, (r.comp - 50) / 10, r.cnt];
+const F_REL: Feat = (r) => [1, (r.lane - 50) / 10, (r.comp - 50) / 10, r.syn, r.cnt];
 const accOn = (m: { w: number[] }, feat: Feat, set: typeof rows) => set.filter((r) => (feat(r, false).reduce((a, v, i) => a + v * m.w[i], 0) > 0) === r.blueWon).length / set.length;
 const m1 = logit(tr, F_ENGINE, false), m2 = logit(tr, F_PLUS, true);
 const z = (m: { w: number[]; se: number[] }, i: number) => `${m.w[i].toFixed(3)} ± ${(1.96 * m.se[i]).toFixed(3)}`;
@@ -135,6 +152,17 @@ const seT = (a: number, n: number) => ` ±${(196 * Math.sqrt((a * (1 - a)) / n))
 const a0 = engNow.filter((r) => (r.p > 50) === r.blueWon).length / engNow.length, a1 = accOn(m1, F_ENGINE, te), a2 = accOn(m2, F_PLUS, te);
 console.log(`  Acierto en la parte de prueba (partidas más nuevas, n=${te.length}):`);
 console.log(`    motor actual tal cual ${pct(a0)}${seT(a0, engNow.length)} · reajustado ${pct(a1)}${seT(a1, te.length)} · reajustado + fuerza de campeón ${pct(a2)}${seT(a2, te.length)}`);
+let relRes: { syn: number; synCi95: number; cnt: number; cntCi95: number; accEngine: number; accRel: number; n: number } | null = null;
+if (relOn) {
+  const mS = logit(tr, F_SYN, false), mC = logit(tr, F_CNT, false), mR = logit(tr, F_REL, false);
+  const aR = accOn(mR, F_REL, te), aE = accOn(m1, F_ENGINE, te);
+  relRes = { syn: mR.w[3], synCi95: 1.96 * mR.se[3], cnt: mR.w[4], cntCi95: 1.96 * mR.se[4], accEngine: aE, accRel: aR, n: te.length };
+  console.log('\nRelaciones entre campeones (meta de ENTRENAMIENTO, prueba posterior; sin fuga):');
+  console.log(`  solo sinergias de aliados:   coef ${z(mS, 3)} · acierto ${pct(accOn(mS, F_SYN, te))}`);
+  console.log(`  solo contras entre enemigos: coef ${z(mC, 3)} · acierto ${pct(accOn(mC, F_CNT, te))}`);
+  console.log(`  ambas + motor:               sinergias ${z(mR, 3)} · contras ${z(mR, 4)} · acierto ${pct(aR)}${seT(aR, te.length)} (motor reajustado ${pct(aE)})`);
+  console.log('  Regla: integrar al motor solo si el coeficiente tiene IC95% que no cruza 0 Y sube el acierto de prueba.');
+}
 console.log('  Regla: un término solo merece entrar al motor si su coeficiente tiene IC95% que no cruza 0 Y mejora el acierto de prueba.');
 
 // --json <archivo>: resumen máquina-legible (lo usa scripts/record_backtest.ts para el historial semanal).
@@ -146,6 +174,7 @@ if (jsonOut) {
     holdout: Boolean(holdoutDir), matches: rows.length, blueRate,
     global: { acc: g.acc, n: g.n, ci95: 1.96 * Math.sqrt((g.acc * (1 - g.acc)) / g.n) },
     lanes: { acc: l.acc, n: l.n }, comp: { acc: c.acc, n: c.n }, quartiles: q,
+    relations: relRes,
     coef: { lane: m1.w[1], laneCi95: 1.96 * m1.se[1], comp: m1.w[2], compCi95: 1.96 * m1.se[2] },
   }));
 }
