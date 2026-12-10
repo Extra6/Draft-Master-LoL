@@ -1147,4 +1147,10 @@ export const esModalsMessages = {
   "md.comp.laneAvg": "Matchup de líneas esperado (promedio): {v}/100",
   "md.comp.bestPlan": "Mejor plan de partida: {v}/100",
   "md.comp.true": "{p}% verdadero",
+  "md.lane.master": "En Master+, {wr}% de win rate en este duelo de línea ({n} partidas) · diferencia media por minuto: {gd} oro, {xd} exp, {cd} CS",
+  "lm.mode.vs": "Contra rival",
+  "lm.mode.with": "Con aliado",
+  "lm.ally": "Junto a (campeón aliado)",
+  "lm.synGeneral": "Con este aliado (cualquier rol del aliado)",
+  "lm.synOthers": "Otros roles del campeón",
 } as const;

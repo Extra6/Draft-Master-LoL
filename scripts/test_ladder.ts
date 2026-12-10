@@ -210,5 +210,8 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   const viaFactory = processMatches(function* () { loads++; for (let i = 0; i < 6; i++) yield mkF(i); }, (p: any) => p.championName ?? null, Date.now());
   assert.equal(loads, 2, 'dos pasadas (parches y agregación)');
   assert.equal(viaFactory.valid, 6, 'fábrica: partidas válidas');
+  const { ladderSynergyView } = await import('../src/utils/ladderRelations');
+  const sv = ladderSynergyView('Ahri', 'TOP', 'Lux');
+  assert.ok(sv.general && sv.general.raw === 30 && sv.mine[0].role === 'ADC', 'sinergia: Ahri TOP + Lux ADC');
   console.log('✓ ladder: calendario de actualización; todas las partidas (cualquier parche) hasta 1 año');
 }

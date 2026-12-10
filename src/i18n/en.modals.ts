@@ -1147,4 +1147,10 @@ export const enModalsMessages = {
   "md.comp.laneAvg": "Expected lane matchup (average): {v}/100",
   "md.comp.bestPlan": "Best game plan: {v}/100",
   "md.comp.true": "{p}% true",
+  "md.lane.master": "In Master+, {wr}% win rate in this lane matchup ({n} games) · average difference per minute: {gd} gold, {xd} xp, {cd} CS",
+  "lm.mode.vs": "Versus enemy",
+  "lm.mode.with": "With ally",
+  "lm.ally": "Together with (ally champion)",
+  "lm.synGeneral": "With this ally (any ally role)",
+  "lm.synOthers": "Other roles of the champion",
 } as const;

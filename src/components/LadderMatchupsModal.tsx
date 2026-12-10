@@ -3,8 +3,9 @@ import { X, Search } from 'lucide-react';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import { useTranslation } from '../i18n';
 import type { Champion } from '../types';
+import type { TranslationKey } from '../i18n';
 import { getChampIconUrl, handleChampIconError } from '../services/lolService';
-import { ladderFocalRoles, ladderLaneMatchups, ladderMatchupView, loadLadderRelations, type RelationStat } from '../utils/ladderRelations';
+import { ladderFocalRoles, ladderLaneMatchups, ladderMatchupView, ladderSynergyView, loadLadderRelations, type RelationStat } from '../utils/ladderRelations';
 
 const ROLES = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
@@ -21,12 +22,14 @@ export default function LadderMatchupsModal({ isOpen, onClose, allChampions }: {
   const [enemy, setEnemy] = useState('');
   const [q, setQ] = useState('');
   const [qe, setQe] = useState('');
+  const [mode, setMode] = useState<'vs' | 'with'>('vs');
   useEffect(() => { let on = true; loadLadderRelations().then(() => on && setReady(true)); return () => { on = false; }; }, []);
   const name = (id: string) => allChampions.find((c) => c.id === id)?.name ?? id;
   const roles = useMemo(() => (champ && ready ? ladderFocalRoles(champ) : []), [champ, ready]);
   useEffect(() => { if (roles.length && !roles.includes(role)) setRole(roles[0]); }, [roles, role]);
   const lane = useMemo(() => (champ && ready ? ladderLaneMatchups(champ, role) : []), [champ, role, ready]);
   const view = useMemo(() => (champ && enemy && ready ? ladderMatchupView(champ, role, enemy) : null), [champ, role, enemy, ready]);
+  const syn = useMemo(() => (champ && enemy && ready && mode === 'with' ? ladderSynergyView(champ, role, enemy) : null), [champ, role, enemy, ready, mode]);
   const matches = (list: Champion[], s: string) => { const x = s.trim().toLowerCase(); return (x ? list.filter((c) => c.name.toLowerCase().includes(x) || c.id.toLowerCase().includes(x)) : list).slice(0, 24); };
   if (!isOpen) return null;
 
@@ -66,13 +69,20 @@ export default function LadderMatchupsModal({ isOpen, onClose, allChampions }: {
           {champ && ready && roles.length === 0 && <div className="text-lo-silver" data-testid="lm-nodata">{t('lm.noData')}</div>}
           {champ && roles.length > 0 && (
             <>
+              <div className="flex gap-1">{(['vs', 'with'] as const).map((m) => <button key={m} data-testid={`lm-mode-${m}`} onClick={() => { setMode(m); setEnemy(''); setQe(''); }} className={`px-2 py-1 rounded border text-[10px] font-mono cursor-pointer ${mode === m ? 'bg-lo-gold/20 border-lo-gold text-lo-gold' : 'border-white/15 text-lo-silver'}`}>{t(`lm.mode.${m}` as TranslationKey)}</button>)}</div>
               <div>
-                <label className="text-[9px] font-mono uppercase text-lo-silver/70 block mb-1">{t('lm.enemy')}</label>
+                <label className="text-[9px] font-mono uppercase text-lo-silver/70 block mb-1">{t(mode === 'vs' ? 'lm.enemy' : 'lm.ally')}</label>
                 <div className="relative"><Search className="w-3 h-3 absolute left-2 top-2 text-lo-silver" /><input data-testid="lm-enemy-search" value={enemy ? name(enemy) : qe} onChange={(e) => { setEnemy(''); setQe(e.target.value); }} placeholder={t('lm.searchEnemy')} className="w-full bg-black/40 border border-white/15 rounded-lg pl-7 pr-2 py-1.5 text-[11px]" /></div>
                 {!enemy && qe && <div className="mt-1 flex flex-wrap gap-1">{matches(allChampions, qe).map((c) => <button key={c.id} data-testid={`lm-enemy-${c.id}`} onClick={() => { setEnemy(c.id); setQe(''); }} className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 cursor-pointer">{icon(c.id)}{c.name}</button>)}</div>}
               </div>
-              {!enemy && sec(t('lm.laneList', { c: name(champ), r: role }), lane.length ? <div>{[...lane].sort((a, b) => b.games - a.games).map((s) => <button key={s.champ} onClick={() => setEnemy(s.champ)} className="block w-full text-left cursor-pointer hover:bg-white/5">{row(`${name(champ)} vs ${name(s.champ)} ${role}`, s, s.champ)}</button>)}</div> : <div className="text-lo-silver">{t('lm.noLane')}</div>, 'lm-lane-list')}
-              {enemy && view && (
+              {mode === 'vs' && !enemy && sec(t('lm.laneList', { c: name(champ), r: role }), lane.length ? <div>{[...lane].sort((a, b) => b.games - a.games).map((s) => <button key={s.champ} onClick={() => setEnemy(s.champ)} className="block w-full text-left cursor-pointer hover:bg-white/5">{row(`${name(champ)} vs ${name(s.champ)} ${role}`, s, s.champ)}</button>)}</div> : <div className="text-lo-silver">{t('lm.noLane')}</div>, 'lm-lane-list')}
+              {mode === 'with' && enemy && syn && (
+                <>
+                  {sec(t('lm.synGeneral'), syn.general ? <div><div className="text-[12px]"><span className={syn.general.winRate >= 0.5 ? 'text-emerald-400 font-bold' : 'text-[#ee5a5a] font-bold'}>{pct(syn.general.winRate)}</span> <span className="text-lo-silver">({syn.general.raw} {t('lm.games')})</span></div>{syn.mine.map((s2) => row(`${name(champ)} ${role} + ${name(enemy)} ${s2.role}`, s2, 'm' + s2.role))}</div> : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-syn')}
+                  {sec(t('lm.synOthers'), syn.others.length ? <div>{syn.others.map((o) => row(`${name(champ)} ${o.focalRole} + ${name(enemy)} ${o.stat.role}`, o.stat, `${o.focalRole}-${o.stat.role}`))}</div> : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-syn-others')}
+                </>
+              )}
+              {mode === 'vs' && enemy && view && (
                 <>
                   {sec(t('lm.sameLane', { r: role }), view.lane ? row(`${name(champ)} ${role} vs ${name(enemy)} ${role}`, view.lane, 'lane') : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-same-lane')}
                   {sec(t('lm.general'), view.general ? <div><div className="text-[12px]"><span className={view.general.winRate >= 0.5 ? 'text-emerald-400 font-bold' : 'text-[#ee5a5a] font-bold'}>{pct(view.general.winRate)}</span> <span className="text-lo-silver">({view.general.raw} {t('lm.games')})</span></div>{view.general.byEnemyRole.map((s) => row(`${name(champ)} ${role} vs ${name(enemy)} ${s.role}`, s, 'g' + s.role))}</div> : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-general')}

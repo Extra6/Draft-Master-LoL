@@ -252,5 +252,8 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
   strengths.sort((a, b) => b.severity - a.severity);
   const seen = new Set<string>(); const nextGame: Txt[] = [];
   for (const f of issues) { if (f.action && !seen.has(f.action.key)) { seen.add(f.action.key); nextGame.push(f.action); } if (nextGame.length >= 3) break; }
+  // Si ya hay un hallazgo de ítems (sin armadura / sin RM), el asesino repetido no repite el mismo consejo de resistencias.
+  const killerIssue = issues.find((f) => f.id === 'repeat-killer');
+  if (killerIssue && killerIssue.action && issues.some((f) => f.id === 'no-armor' || f.id === 'no-mr') && /^mc\.act\.killer(Phys|Magic)$/.test(killerIssue.action.key)) killerIssue.action = { key: 'mc.act.killerRespect', params: killerIssue.action.params };
   return { issues: issues.slice(0, 6), strengths: strengths.slice(0, 4), nextGame, side: me.teamId };
 }

@@ -1,11 +1,12 @@
-import { Fragment, useMemo, useState, type Key, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
 import { useTranslation, type TranslationKey } from '../../i18n';
 import type { PostGameAnalysis, PostGameMatchInput } from '../postGame';
 import type { MatchDetail, MatchDetailPlayer } from '../matchDetailTypes';
 import { buildFeed, fmtClock, groupFights, groupPurchases, laneOpponent, myDuels, seriesDiff, teamGoldDiff, type FeedItem } from './matchDetailModel';
 import { champName } from './champInfo';
 import { rankPlayers, type RankedPlayer, type RankFeature } from './matchRanking';
-import { analyzeTeams, laneAverage, laneMatchup, laneRows, teamCompValue, teamPlans } from './matchComps';
+import { ladderVs, loadLadderRelations } from '../../utils/ladderRelations';
+import { ROLE_MAP, analyzeTeams, laneAverage, laneMatchup, laneRows, teamCompValue, teamPlans } from './matchComps';
 import { buildMatchCoach, type CoachFinding, type Txt } from './matchCoach';
 import { SHARDS, SHARD_ROWS, shardUrl } from './statShards';
 import { DamageBar, LineChart, VsBar, type ChartMarker, type LineSeries } from './charts';
@@ -400,6 +401,9 @@ function LaneTab({ match, detail, dd, analysis, onJump }: { match: PostGameMatch
   const op = laneOpponent(detail, me.participantId);
   const feed = useMemo(() => buildFeed(match, analysis, me.participantId), [match, analysis, me.participantId]);
   const duels = myDuels(feed, me.participantId, detail);
+  const [relReady, setRelReady] = useState(false);
+  useEffect(() => { let on = true; loadLadderRelations().then(() => on && setRelReady(true)); return () => { on = false; }; }, []);
+  const master = relReady && op ? ladderVs(me.championId as string, ROLE_MAP[me.role as string], op.championId as string, ROLE_MAP[me.role as string]) : null;
   if (!op) return <div className="text-xs text-lo-silver" data-testid="md-lane">{t('md.noOpponent')}</div>;
   const at = (min: number, key: 'gold' | 'cs' | 'xp') => { const a = detail.series.find((s) => s.participantId === me.participantId)?.[key]?.[min]; const b = detail.series.find((s) => s.participantId === op.participantId)?.[key]?.[min]; return a === undefined || b === undefined ? null : { a, b }; };
   const rows: Array<[string, number, number, ((n: number) => string)?, boolean?]> = [
@@ -411,6 +415,11 @@ function LaneTab({ match, detail, dd, analysis, onJump }: { match: PostGameMatch
   return (
     <div className="space-y-3" data-testid="md-lane">
       <div className="flex items-center justify-center gap-4"><div className="text-center"><Champ dd={dd} p={me} size={44} /><div className="text-[11px] text-lo-gold font-bold">{champName(me)}</div></div><div className="text-lo-silver text-xs">{t('md.vs')} · {me.role}</div><div className="text-center"><Champ dd={dd} p={op} size={44} /><div className="text-[11px] text-red-300 font-bold">{champName(op)}</div></div></div>
+      {master && master.raw >= 10 && (
+        <div className="max-w-xl mx-auto text-[11px] text-lo-silver text-center" data-testid="md-lane-master">
+          {t('md.lane.master', { wr: Math.round(master.winRate * 100), n: master.raw, gd: `${(master.goldDiff ?? 0) > 0 ? '+' : ''}${master.goldDiff ?? 0}`, xd: `${(master.xpDiff ?? 0) > 0 ? '+' : ''}${master.xpDiff ?? 0}`, cd: `${(master.csDiff ?? 0) > 0 ? '+' : ''}${master.csDiff ?? 0}` })}
+        </div>
+      )}
       <div className="space-y-1.5 max-w-xl mx-auto">{rows.map(([l, a, b, f, low]) => <VsBar key={l} label={l} mine={a} other={b} fmt={f} lowerIsBetter={low} />)}</div>
       <div>
         <div className="text-xs font-bold text-lo-gold uppercase">{t('md.lane.title', { champ: champName(op) })}</div>

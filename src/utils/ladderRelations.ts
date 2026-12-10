@@ -125,3 +125,16 @@ export function ladderMatchupView(champ: string, role: string, enemy: string): M
     others,
   };
 }
+
+/** Sinergias: `champ` en `role` junto a `ally` (en cada rol del aliado) y las demás combinaciones de roles. */
+export function ladderSynergyView(champ: string, role: string, ally: string): { general: { games: number; raw: number; winRate: number } | null; mine: RelationStat[]; others: { focalRole: string; stat: RelationStat }[] } {
+  const mine: RelationStat[] = []; const others: { focalRole: string; stat: RelationStat }[] = [];
+  for (const fr of ROLES) for (const ar of ROLES) {
+    const e = REL?.relations?.[`${champ}|${fr}`]?.A?.[ar]?.find((x) => x[0] === ally);
+    if (!e) continue;
+    const st = toStat(e, ar, false);
+    if (fr === role) mine.push(st); else others.push({ focalRole: fr, stat: st });
+  }
+  const n = mine.reduce((a, x) => a + x.games, 0);
+  return { general: mine.length ? { games: n, raw: mine.reduce((a, x) => a + x.raw, 0), winRate: n ? mine.reduce((a, x) => a + x.winRate * x.games, 0) / n : 0 } : null, mine, others: others.sort((a, b) => b.stat.games - a.stat.games) };
+}
