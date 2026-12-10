@@ -86,23 +86,32 @@
   },
   {
    "date": "2026-12-10",
-   "trainMatches": 1057,
-   "testMatches": 456,
-   "accuracy": 0.5482,
-   "ci95": 0.0467,
-   "laneAccuracy": 0.4835,
-   "compAccuracy": 0.5285,
-   "blueRate": 0.4123,
+   "trainMatches": 1089,
+   "testMatches": 471,
+   "accuracy": 0.5536,
+   "ci95": 0.046,
+   "laneAccuracy": 0.5106,
+   "compAccuracy": 0.5287,
+   "blueRate": 0.4246,
    "quartileAccuracy": [
-    0.5963,
-    0.5321,
-    0.5046,
-    0.5596
+    0.5982,
+    0.5357,
+    0.5179,
+    0.5625
    ],
-   "coefLane": -0.183,
-   "coefLaneCi95": 0.529,
-   "coefComp": 0.177,
-   "coefCompCi95": 0.194,
+   "coefLane": 0.103,
+   "coefLaneCi95": 0.534,
+   "coefComp": 0.257,
+   "coefCompCi95": 0.199,
+   "relations": {
+    "coefSyn": -0.266,
+    "coefSynCi95": 0.912,
+    "coefCnt": 0.745,
+    "coefCntCi95": 1.066,
+    "accEngine": 0.5282,
+    "accWithRelations": 0.5211,
+    "n": 142
+   },
    "significant": true
   }
  ]
