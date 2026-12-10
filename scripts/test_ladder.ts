@@ -204,5 +204,11 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   assert.ok(mv.general && mv.general.raw === 30, 'matchup: general = suma de todos los roles del rival (Zed solo juega TOP)');
   assert.ok(ladderMatchupView('Ahri', 'TOP', 'Leona').others.length >= 1 && ladderMatchupView('Ahri', 'TOP', 'Leona').lane === null, 'matchup: rival de otro rol aparece en "otros roles" y sin línea');
   assert.ok(ladderLaneMatchups('Ahri', 'TOP').some((s) => s.champ === 'Zed') && ladderFocalRoles('Ahri').includes('TOP'), 'lista de la misma línea y roles con datos');
+  // processMatches con fábrica: recorre dos veces sin materializar la lista (la caché real no entra en memoria).
+  const { processMatches } = await import('../src/ladder/process');
+  let loads = 0; const mkF = (i: number) => mkAt('f' + i, i % 2 ? '16.23.1.1' : '16.21.1.1', 2);
+  const viaFactory = processMatches(function* () { loads++; for (let i = 0; i < 6; i++) yield mkF(i); }, (p: any) => p.championName ?? null, Date.now());
+  assert.equal(loads, 2, 'dos pasadas (parches y agregación)');
+  assert.equal(viaFactory.valid, 6, 'fábrica: partidas válidas');
   console.log('✓ ladder: calendario de actualización; todas las partidas (cualquier parche) hasta 1 año');
 }

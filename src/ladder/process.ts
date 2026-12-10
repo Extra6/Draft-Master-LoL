@@ -15,11 +15,15 @@ export interface ProcessResult {
   total: number;
   valid: number;
 }
-export function processMatches(matches: Iterable<LadderMatch>, resolve: ChampResolver, now: number, patches: string[] = [], master?: MasterFilter): ProcessResult {
+export function processMatches(matches: Iterable<LadderMatch> | (() => Iterable<LadderMatch>), resolve: ChampResolver, now: number, patches: string[] = [], master?: MasterFilter): ProcessResult {
   const acc = newLadderAcc(); const builds = newBuildAcc(); const relations = newRelAcc(); const stats: Record<string, number> = {}; const drafts: CompactDraft[] = [];
-  const list = [...matches];
   // El peso por antigüedad se mide en parches: se ordenan los parches presentes (0 = el más reciente).
-  const patchRank = patchRanking(list.map((m) => m.info?.gameVersion));
+  // Con una fábrica (función) se recorre dos veces SIN cargar todo en memoria; con un generador de una sola pasada se estima por días.
+  const source = (): Iterable<LadderMatch> => (typeof matches === 'function' ? matches() : matches);
+  const rankable = typeof matches === 'function' || Array.isArray(matches);
+  const versions = function* () { for (const m of source()) yield m.info?.gameVersion; };
+  const patchRank = rankable ? patchRanking(versions()) : undefined;
+  const list = source();
   let total = 0, valid = 0;
   for (const m of list) {
     total++;

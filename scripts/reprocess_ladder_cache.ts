@@ -85,7 +85,7 @@ if (trainFrac > 0 && trainFrac < 1) {
   function* loadTrain(): Generator<LadderMatch> { for (const f of trainFiles) { try { yield JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; } catch { /* ya contado */ } } }
   const now0 = Date.now();
   const mlT = loadMasterUnion(regions); const masterT = { puuids: mlT.puuids, min: Number(arg('min-master', String(DEFAULT_MIN_MASTER))) };
-  const rt = processMatches(loadTrain(), resolve, now0, patches, masterT);
+  const rt = processMatches(loadTrain, resolve, now0, patches, masterT);
   const ot = buildOutputs(rt, { regions, now: now0, patches, master: masterT });
   console.log(`Entrenamiento (70% más antiguo): ${rt.total} leídas · ${rt.valid} válidas · motivos de descarte: ${JSON.stringify(rt.stats)}`);
   if (ot.errors.length) { console.error('NO se escribió nada:\n - ' + ot.errors.join('\n - ')); process.exit(2); }
@@ -102,7 +102,7 @@ const ml = loadMasterUnion(regions);
 const master = { puuids: ml.puuids, min: minMaster };
 console.log(`Verificación Master+: mínimo ${minMaster}/10 en liga Master+ · listas: ${ml.found.join(', ') || '(ninguna)'} (${ml.puuids.size} jugadores)${ml.missing.length ? ' · FALTAN: ' + ml.missing.join(', ') : ''}`);
 if (minMaster > 0 && !ml.puuids.size) { console.error('No hay listas Master+ en .cache/master/. Corré primero: npm run master:ladder -- --region ' + regions.join(',') + '  (3 llamadas por región, sin bajar partidas).'); process.exit(3); }
-const r = processMatches(load(), resolve, now, patches, master);
+const r = processMatches(load, resolve, now, patches, master);
 const out = buildOutputs(r, { regions, now, patches, master });
 const champs = Object.keys(out.meta.champions).length;
 const roleCells = Object.values(out.meta.champions).reduce((a, c) => a + Object.keys(c.roles).length, 0);

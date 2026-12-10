@@ -49,6 +49,7 @@ jobs:
       - name: Generar ladderMeta.json desde la caché
         env:
           IN_PATCH: ${{ github.event.inputs.patch || 'all' }}
+          NODE_OPTIONS: --max-old-space-size=5120
         run: npm run reprocess:ladder -- --patch "$IN_PATCH" --prune
       - name: Guardar caché de partidas
         if: always()
