@@ -32,6 +32,7 @@
     "check:ladder": "tsx scripts/check_ladder.ts",
     "backtest:ladder": "tsx scripts/backtest_ladder.ts",
     "master:ladder": "tsx scripts/refresh_master_list.ts",
+    "timeline:ladder": "tsx scripts/build_ladder_timeline.ts",
     "reprocess:ladder": "tsx scripts/reprocess_ladder_cache.ts",
     "audit:lane": "tsx scripts/audit_lane_vs_ladder.ts",
     "backtest:record": "tsx scripts/record_backtest.ts",

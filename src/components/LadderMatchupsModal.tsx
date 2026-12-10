@@ -5,11 +5,12 @@ import { useTranslation } from '../i18n';
 import type { Champion } from '../types';
 import type { TranslationKey } from '../i18n';
 import { getChampIconUrl, handleChampIconError } from '../services/lolService';
-import { ladderFocalRoles, ladderLaneMatchups, ladderMatchupView, ladderSynergyView, loadLadderRelations, type RelationStat } from '../utils/ladderRelations';
+import { ladderFocalRoles, ladderItemContext, ladderLaneMatchups, ladderMatchupView, ladderSynergyView, loadLadderRelations, type RelationStat } from '../utils/ladderRelations';
+import { ladderLaneTimeline, loadLadderTimeline } from '../utils/ladderTimeline';
+import { loadItemCatalog, type ItemCatalog } from '../builds/itemCatalog';
+import { MatchupBuild, MatchupTable, TimelineChart, WrSummary } from './LadderMatchupParts';
 
 const ROLES = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
-const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
-const sg = (x: number | null) => (x === null ? '' : `${x > 0 ? '+' : ''}${x}`);
 
 /** Matchups Diamante 4+: un campeón en un rol contra otro campeón, primero en la misma línea, después en general y después en los demás roles. */
 export default function LadderMatchupsModal({ isOpen, onClose, allChampions }: { isOpen: boolean; onClose: () => void; allChampions: Champion[] }) {
@@ -22,28 +23,24 @@ export default function LadderMatchupsModal({ isOpen, onClose, allChampions }: {
   const [enemy, setEnemy] = useState('');
   const [q, setQ] = useState('');
   const [qe, setQe] = useState('');
+  const [catalog, setCatalog] = useState<ItemCatalog | null>(null);
+  const [tlReady, setTlReady] = useState(false);
   const [mode, setMode] = useState<'vs' | 'with'>('vs');
   useEffect(() => { let on = true; loadLadderRelations().then(() => on && setReady(true)); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; loadLadderTimeline().then(() => on && setTlReady(true)); loadItemCatalog().then((c) => on && setCatalog(c)).catch(() => {}); return () => { on = false; }; }, []);
   const name = (id: string) => allChampions.find((c) => c.id === id)?.name ?? id;
   const roles = useMemo(() => (champ && ready ? ladderFocalRoles(champ) : []), [champ, ready]);
   useEffect(() => { if (roles.length && !roles.includes(role)) setRole(roles[0]); }, [roles, role]);
   const lane = useMemo(() => (champ && ready ? ladderLaneMatchups(champ, role) : []), [champ, role, ready]);
   const view = useMemo(() => (champ && enemy && ready ? ladderMatchupView(champ, role, enemy) : null), [champ, role, enemy, ready]);
+  const tl = useMemo(() => (champ && enemy && ready && tlReady && mode === 'vs' ? ladderLaneTimeline(champ, role, enemy) : null), [champ, role, enemy, ready, tlReady, mode]);
+  const bld = useMemo(() => (champ && enemy && ready && mode === 'vs' ? { lane: ladderItemContext(champ, role, `el:${enemy}`), team: ladderItemContext(champ, role, `ec:${enemy}`) } : null), [champ, role, enemy, ready, mode]);
   const syn = useMemo(() => (champ && enemy && ready && mode === 'with' ? ladderSynergyView(champ, role, enemy) : null), [champ, role, enemy, ready, mode]);
   const matches = (list: Champion[], s: string) => { const x = s.trim().toLowerCase(); return (x ? list.filter((c) => c.name.toLowerCase().includes(x) || c.id.toLowerCase().includes(x)) : list).slice(0, 24); };
   if (!isOpen) return null;
 
   const icon = (id: string) => <img src={getChampIconUrl(id)} onError={handleChampIconError} alt="" className="w-6 h-6 rounded" />;
-  const metrics = (s: RelationStat) => (
-    <span className="text-lo-silver">{s.k}/{s.d}/{s.a} · {s.gpm} {t('dbuild.gold')} · {s.xpm} {t('dbuild.xp')} · {s.cspm} CS/min{s.goldDiff !== null && ` · Δ ${sg(s.goldDiff)} ${t('dbuild.gold')}, ${sg(s.xpDiff)} ${t('dbuild.xp')}, ${sg(s.csDiff)} CS`}</span>
-  );
-  const row = (label: string, s: RelationStat, key: string) => (
-    <div key={key} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1 border-b border-white/5 text-[11px]" data-testid="lm-row">
-      <span className="w-40 shrink-0 font-bold text-lo-beige">{label}</span>
-      <span className={s.winRate >= 0.5 ? 'text-emerald-400 font-bold' : 'text-[#ee5a5a] font-bold'}>{pct(s.winRate)}</span>
-      <span className="text-lo-silver">({s.raw} {t('lm.games')})</span>{s.raw < 30 && <span className="text-amber-300/90 text-[10px]" data-testid="lm-low">⚠ {t('lm.low')}</span>}{metrics(s)}
-    </div>
-  );
+  const tbl = (rows: { key: string; label: string; s: RelationStat }[], onPick?: (c: string) => void) => <MatchupTable rows={rows} onPick={onPick} />;
   const sec = (title: string, children: ReactNode, tid: string) => <div className="mt-3" data-testid={tid}><div className="text-[10px] font-mono uppercase text-lo-gold font-bold mb-1">{title}</div>{children}</div>;
 
   return (
@@ -75,18 +72,22 @@ export default function LadderMatchupsModal({ isOpen, onClose, allChampions }: {
                 <div className="relative"><Search className="w-3 h-3 absolute left-2 top-2 text-lo-silver" /><input data-testid="lm-enemy-search" value={enemy ? name(enemy) : qe} onChange={(e) => { setEnemy(''); setQe(e.target.value); }} placeholder={t('lm.searchEnemy')} className="w-full bg-black/40 border border-white/15 rounded-lg pl-7 pr-2 py-1.5 text-[11px]" /></div>
                 {!enemy && qe && <div className="mt-1 flex flex-wrap gap-1">{matches(allChampions, qe).map((c) => <button key={c.id} data-testid={`lm-enemy-${c.id}`} onClick={() => { setEnemy(c.id); setQe(''); }} className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 cursor-pointer">{icon(c.id)}{c.name}</button>)}</div>}
               </div>
-              {mode === 'vs' && !enemy && sec(t('lm.laneList', { c: name(champ), r: role }), lane.length ? <div>{[...lane].sort((a, b) => b.games - a.games).map((s) => <button key={s.champ} onClick={() => setEnemy(s.champ)} className="block w-full text-left cursor-pointer hover:bg-white/5">{row(`${name(champ)} vs ${name(s.champ)} ${role}`, s, s.champ)}</button>)}</div> : <div className="text-lo-silver">{t('lm.noLane')}</div>, 'lm-lane-list')}
+              {mode === 'vs' && !enemy && sec(t('lm.laneList', { c: name(champ), r: role }), lane.length ? tbl([...lane].sort((a, b) => b.games - a.games).map((s) => ({ key: s.champ, label: `${name(s.champ)} ${role}`, s })), (c) => setEnemy(c)) : <div className="text-lo-silver">{t('lm.noLane')}</div>, 'lm-lane-list')}
               {mode === 'with' && enemy && syn && (
                 <>
-                  {sec(t('lm.synGeneral'), syn.general ? <div><div className="text-[12px]"><span className={syn.general.winRate >= 0.5 ? 'text-emerald-400 font-bold' : 'text-[#ee5a5a] font-bold'}>{pct(syn.general.winRate)}</span> <span className="text-lo-silver">({syn.general.raw} {t('lm.games')})</span></div>{syn.mine.map((s2) => row(`${name(champ)} ${role} + ${name(enemy)} ${s2.role}`, s2, 'm' + s2.role))}</div> : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-syn')}
-                  {sec(t('lm.synOthers'), syn.others.length ? <div>{syn.others.map((o) => row(`${name(champ)} ${o.focalRole} + ${name(enemy)} ${o.stat.role}`, o.stat, `${o.focalRole}-${o.stat.role}`))}</div> : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-syn-others')}
+                  {syn.general && <WrSummary title={t('lm.synGeneral')} wr={syn.general.winRate} raw={syn.general.raw} />}
+                  {sec(t('lm.synGeneral'), syn.general ? tbl(syn.mine.map((s2) => ({ key: 'm' + s2.role, label: `${name(champ)} ${role} + ${name(enemy)} ${s2.role}`, s: s2 }))) : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-syn')}
+                  {sec(t('lm.synOthers'), syn.others.length ? tbl(syn.others.map((o) => ({ key: `${o.focalRole}-${o.stat.role}`, label: `${name(champ)} ${o.focalRole} + ${name(enemy)} ${o.stat.role}`, s: o.stat }))) : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-syn-others')}
                 </>
               )}
               {mode === 'vs' && enemy && view && (
                 <>
-                  {sec(t('lm.sameLane', { r: role }), view.lane ? row(`${name(champ)} ${role} vs ${name(enemy)} ${role}`, view.lane, 'lane') : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-same-lane')}
-                  {sec(t('lm.general'), view.general ? <div><div className="text-[12px]"><span className={view.general.winRate >= 0.5 ? 'text-emerald-400 font-bold' : 'text-[#ee5a5a] font-bold'}>{pct(view.general.winRate)}</span> <span className="text-lo-silver">({view.general.raw} {t('lm.games')})</span></div>{view.general.byEnemyRole.map((s) => row(`${name(champ)} ${role} vs ${name(enemy)} ${s.role}`, s, 'g' + s.role))}</div> : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-general')}
-                  {sec(t('lm.others'), view.others.length ? <div>{view.others.map((o) => row(`${name(champ)} ${o.focalRole} vs ${name(enemy)} ${o.enemyRole}`, o.stat, `${o.focalRole}-${o.enemyRole}`))}</div> : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-others')}
+                  {(view.lane ?? view.general) && <WrSummary title={view.lane ? t('lm.sameLane', { r: role }) : t('lm.general')} wr={view.lane ? view.lane.winRate : view.general!.winRate} raw={view.lane ? view.lane.raw : view.general!.raw} />}
+                  {sec(t('lm.sameLane', { r: role }), view.lane ? tbl([{ key: 'lane', label: `${name(champ)} ${role} vs ${name(enemy)} ${role}`, s: view.lane }]) : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-same-lane')}
+                  {view.lane && sec(t('lm.tl.title'), <TimelineChart matchup={tl?.matchup ?? null} general={tl?.general ?? null} enemyName={name(enemy)} />, 'lm-tl-sec')}
+                  {view.lane && sec(t('lm.b.title'), <MatchupBuild ctx={bld?.lane ?? null} ctxTeam={bld?.team ?? null} catalog={catalog} />, 'lm-build-sec')}
+                  {sec(t('lm.general'), view.general ? <div><div className="text-[12px] mb-1"><span className={view.general.winRate >= 0.5 ? 'text-emerald-400 font-bold' : 'text-[#ee5a5a] font-bold'}>{(view.general.winRate * 100).toFixed(1)}%</span> <span className="text-lo-silver">({view.general.raw} {t('lm.games')})</span></div>{(view.general.byEnemyRole.length > 1 || !view.lane) && tbl(view.general.byEnemyRole.map((s) => ({ key: 'g' + s.role, label: `${name(champ)} ${role} vs ${name(enemy)} ${s.role}`, s })))}</div> : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-general')}
+                  {sec(t('lm.others'), view.others.length ? tbl(view.others.map((o) => ({ key: `${o.focalRole}-${o.enemyRole}`, label: `${name(champ)} ${o.focalRole} vs ${name(enemy)} ${o.enemyRole}`, s: o.stat }))) : <div className="text-lo-silver">{t('lm.noSample')}</div>, 'lm-others')}
                 </>
               )}
             </>

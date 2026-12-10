@@ -1,0 +1,75 @@
+/**
+ * Ventaja de oro/exp/CS por minuto en la línea (5/10/15/20/25) → src/data/ladderTimeline.json.
+ * Match-V5 solo da esto en /timeline (1 llamada por partida), así que se descarga un cupo por corrida (--max-fetch, por región),
+ * empezando por las partidas más recientes, y se guarda en .cache/timeline/<REGION>/<id>.json. Se acumula corrida tras corrida.
+ *   RIOT_API_KEY=... npm run timeline:ladder -- --max-fetch 1200
+ * La clave solo se lee del entorno; nunca se escribe ni se loguea.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { getRiotRoutingForRegion } from '../src/teamPrep/riotRegions';
+import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
+import { masterCount, LADDER_MAX_AGE_DAYS, type LadderMatch } from '../src/ladder/aggregate';
+import { addTimeline, compactTimeline, extractSnapshot, newTimelineAcc, TIMELINE_MARKS, type TimelineSnap } from '../src/ladder/timeline';
+import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
+
+const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
+const maxFetch = Number(arg('max-fetch', '1200'));
+const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
+const apiKey = process.env.RIOT_API_KEY?.trim();
+const LADDER = '.cache/ladder', TL = '.cache/timeline';
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const regions = fs.existsSync(LADDER) ? fs.readdirSync(LADDER).filter((r) => fs.statSync(path.join(LADDER, r)).isDirectory()) : [];
+if (!regions.length) { console.error('No hay caché de partidas (.cache/ladder).'); process.exit(1); }
+const ml = loadMasterUnion(regions);
+const cutoff = Date.now() - LADDER_MAX_AGE_DAYS * 86_400_000;
+
+async function fetchTimeline(host: string, id: string): Promise<unknown | null> {
+  for (let a = 0; a < 6; a++) {
+    const res = await fetch(`${host}/lol/match/v5/matches/${encodeURIComponent(id)}/timeline`, { headers: { 'X-Riot-Token': apiKey! } });
+    if (res.status === 200) return res.json();
+    if (res.status === 429) { await sleep(Math.min(125, Number(res.headers.get('retry-after')) || 10) * 1000 + 250); continue; }
+    if (res.status === 404) return null;
+    if (res.status === 401 || res.status === 403) throw new Error(`Riot rechazó la clave (${res.status})`);
+    if (res.status >= 500) { await sleep(1500 * (a + 1)); continue; }
+    return null;
+  }
+  return null;
+}
+
+const resolve = (p: import('../src/ladder/aggregate').LadderParticipant) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
+const acc = newTimelineAcc();
+for (const region of regions) {
+  const routing = getRiotRoutingForRegion(region as never);
+  const dir = path.join(LADDER, region), tdir = path.join(TL, region); fs.mkdirSync(tdir, { recursive: true });
+  const cands: { m: LadderMatch; t: number }[] = [];
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as LadderMatch; const i = m.info; const id = m.metadata?.matchId;
+      const t = i?.gameEndTimestamp ?? i?.gameCreation ?? 0;
+      if (!i || !id || i.queueId !== 420 || (i.gameDuration ?? 0) < 900 || i.gameEndedInEarlySurrender || i.participants?.length !== 10 || t < cutoff) continue;
+      if (minMaster > 0 && masterCount(m, ml.puuids) < minMaster) continue;
+      cands.push({ m, t });
+    } catch { /* ilegible */ }
+  }
+  cands.sort((a, b) => b.t - a.t);
+  let fetched = 0, have = 0, used = 0;
+  for (const { m } of cands) {
+    const id = m.metadata!.matchId!; const f = path.join(tdir, `${id}.json`);
+    let snap: TimelineSnap | null = null;
+    if (fs.existsSync(f)) { try { snap = JSON.parse(fs.readFileSync(f, 'utf8')); have++; } catch { /* se vuelve a bajar */ } }
+    else if (apiKey && routing && fetched < maxFetch) {
+      snap = extractSnapshot(id, (await fetchTimeline(routing.matchHost, id)) as never); fetched++;
+      fs.writeFileSync(f, JSON.stringify(snap ?? { id, s: [] }));
+      if (fetched % 200 === 0) console.log(`[${region}] ${fetched}/${maxFetch} timelines nuevos`);
+    }
+    if (snap?.s?.length && addTimeline(acc, m, snap, resolve)) used++;
+  }
+  console.log(`[${region}] ${cands.length} partidas válidas · ${have} timelines en caché · ${fetched} nuevos · ${used} usados`);
+}
+if (!apiKey) console.log('(sin RIOT_API_KEY: solo se usaron los timelines ya guardados)');
+const out = compactTimeline(acc);
+if (acc.games < 20) { console.error(`Solo ${acc.games} partidas con timeline: no se escribe (mínimo 20).`); process.exit(0); }
+const data = { meta: { games: acc.games, marks: [...TIMELINE_MARKS], generatedAt: new Date().toISOString(), note: 'Promedio sin ponderar por parche; muestra acumulada corrida a corrida' }, lane: out.lane };
+const f = 'src/data/ladderTimeline.json', tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(data)); fs.renameSync(tmp, f);
+console.log(`ladderTimeline.json: ${acc.games} partidas · ${out.entries} entradas · ${(fs.statSync(f).size / 1e6).toFixed(2)} MB`);

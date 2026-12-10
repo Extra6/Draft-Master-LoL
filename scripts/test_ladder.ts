@@ -215,3 +215,26 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   assert.ok(sv.general && sv.general.raw === 30 && sv.mine[0].role === 'ADC', 'sinergia: Ahri TOP + Lux ADC');
   console.log('✓ ladder: calendario de actualización; todas las partidas (cualquier parche) hasta 1 año');
 }
+
+{
+  const { extractSnapshot, addTimeline, compactTimeline, newTimelineAcc } = await import('../src/ladder/timeline');
+  const { setLadderTimelineForTest, ladderLaneTimeline } = await import('../src/utils/ladderTimeline');
+  const frames = Array.from({ length: 27 }, (_, m) => ({ participantFrames: Object.fromEntries(Array.from({ length: 10 }, (_, p) => [String(p + 1), { totalGold: 500 + m * (p === 0 ? 400 : 300), xp: m * 300, minionsKilled: m * 7, jungleMinionsKilled: 0 }])) }));
+  const snap = extractSnapshot('X_1', { info: { frames, frameInterval: 60000 } })!;
+  assert.equal(snap.s.length, 10); assert.equal(snap.s[0]![3], 500 + 10 * 400, 'oro del participante 1 en el minuto 10');
+  assert.equal(extractSnapshot('X_2', { info: { frames: frames.slice(0, 12), frameInterval: 60000 } })!.s[0], null, 'partida corta: sin marcas tardías');
+  const mkP = (i: number, champ: string, pos: string, team: number, win: boolean) => ({ participantId: i, championName: champ, teamPosition: pos, teamId: team, win }) as never;
+  const m = { metadata: { matchId: 'X_1' }, info: { participants: [mkP(1, 'Ahri', 'MIDDLE', 100, true), mkP(2, 'Zed', 'MIDDLE', 200, false), ...[3, 4, 5, 6, 7, 8, 9, 10].map((i) => mkP(i, 'C' + i, ['TOP', 'TOP', 'JUNGLE', 'JUNGLE', 'BOTTOM', 'BOTTOM', 'UTILITY', 'UTILITY'][i - 3], i % 2 ? 100 : 200, i % 2 === 1))] } } as never;
+  const acc = newTimelineAcc();
+  assert.equal(addTimeline(acc, m, snap, (p) => (p.championName as string)), true);
+  const c = compactTimeline(acc, { minAll: 1, minVs: 1 });
+  const ahri = c.lane['Ahri|MID']; assert.ok(ahri, 'Ahri MID con datos');
+  assert.equal(ahri.all[0], 1); assert.equal(ahri.vs.Zed[4 + 3], 1000, 'Δ oro a los 10: 4500 − 3500');
+  assert.equal(ahri.all[2], 1, 'va arriba a los 10');
+  assert.equal(c.lane['Zed|MID'].all[2], 0, 'el rival no va arriba a los 10');
+  setLadderTimelineForTest({ meta: { games: 1, marks: [5, 10, 15, 20, 25] }, lane: c.lane });
+  const cur = ladderLaneTimeline('Ahri', 'MID', 'Zed');
+  assert.equal(cur.matchup!.points[1].gold, 1000); assert.equal(cur.matchup!.points[1].minute, 10);
+  assert.equal(cur.matchup!.points.length, 5);
+  console.log('✓ ladder: timeline (oro/exp/CS por minuto de línea)');
+}
