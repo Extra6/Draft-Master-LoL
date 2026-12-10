@@ -43,7 +43,7 @@ jobs:
           # Tope blando de 5 h: lo ya descargado queda en la caché y el reprocesado usa lo que haya.
           pids=()
           for r in ${IN_REGIONS//,/ }; do
-            ( timeout 300m npm run build:ladder -- --region "$r" --days "$IN_DAYS" --patch "$IN_PATCH" --players 500 --per-player 30 --max-matches 4000 2>&1 | sed -u "s/^/[$r] /" ) &
+            ( timeout 240m npm run build:ladder -- --region "$r" --days "$IN_DAYS" --patch "$IN_PATCH" --players 500 --per-player 30 --max-matches 4000 2>&1 | sed -u "s/^/[$r] /" ) &
             pids+=($!)
           done
           for p in "${pids[@]}"; do wait "$p" || true; done
@@ -56,7 +56,8 @@ jobs:
         continue-on-error: true
         env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
-        run: npm run timeline:ladder -- --max-fetch 1500
+        timeout-minutes: 50
+        run: npm run timeline:ladder -- --max-fetch 1500 --max-minutes 40
       - name: Guardar caché de partidas
         if: always()
         uses: actions/cache/save@v4

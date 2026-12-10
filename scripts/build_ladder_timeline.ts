@@ -15,6 +15,7 @@ import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 
 const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
 const maxFetch = Number(arg('max-fetch', '1200'));
+const maxMinutes = Number(arg('max-minutes', '40')); // presupuesto total de descarga, repartido entre regiones
 const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const apiKey = process.env.RIOT_API_KEY?.trim();
 const LADDER = '.cache/ladder', TL = '.cache/timeline';
@@ -39,7 +40,9 @@ async function fetchTimeline(host: string, id: string): Promise<unknown | null> 
 
 const resolve = (p: import('../src/ladder/aggregate').LadderParticipant) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
 const acc = newTimelineAcc();
+const t0 = Date.now(); let regionIdx = 0;
 for (const region of regions) {
+  const deadline = t0 + (maxMinutes * 60_000 * ++regionIdx) / regions.length; // lo que una región no usa pasa a la siguiente
   const routing = getRiotRoutingForRegion(region as never);
   const dir = path.join(LADDER, region), tdir = path.join(TL, region); fs.mkdirSync(tdir, { recursive: true });
   const cands: { m: LadderMatch; t: number }[] = [];
@@ -58,7 +61,7 @@ for (const region of regions) {
     const id = m.metadata!.matchId!; const f = path.join(tdir, `${id}.json`);
     let snap: TimelineSnap | null = null;
     if (fs.existsSync(f)) { try { snap = JSON.parse(fs.readFileSync(f, 'utf8')); have++; } catch { /* se vuelve a bajar */ } }
-    else if (apiKey && routing && fetched < maxFetch) {
+    else if (apiKey && routing && fetched < maxFetch && Date.now() < deadline) {
       snap = extractSnapshot(id, (await fetchTimeline(routing.matchHost, id)) as never); fetched++;
       fs.writeFileSync(f, JSON.stringify(snap ?? { id, s: [] }));
       if (fetched % 200 === 0) console.log(`[${region}] ${fetched}/${maxFetch} timelines nuevos`);
