@@ -27,7 +27,8 @@ const cutoff = Date.now() - LADDER_MAX_AGE_DAYS * 86_400_000;
 
 async function fetchTimeline(host: string, id: string): Promise<unknown | null> {
   for (let a = 0; a < 6; a++) {
-    const res = await fetch(`${host}/lol/match/v5/matches/${encodeURIComponent(id)}/timeline`, { headers: { 'X-Riot-Token': apiKey! } });
+    let res: Response;
+    try { res = await fetch(`${host}/lol/match/v5/matches/${encodeURIComponent(id)}/timeline`, { headers: { 'X-Riot-Token': apiKey! } }); } catch { await sleep(2000 * (a + 1)); continue; } // corte de red: reintenta
     if (res.status === 200) return res.json();
     if (res.status === 429) { await sleep(Math.min(125, Number(res.headers.get('retry-after')) || 10) * 1000 + 250); continue; }
     if (res.status === 404) return null;

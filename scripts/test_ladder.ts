@@ -50,6 +50,12 @@ const got = await collectLadder({ apiKey: 'RGAPI-test', region: 'LAS', maxPlayer
   cache: { has: (i) => store.has(i), get: (i) => store.get(i), put: (i, m) => void store.set(i, m) } });
 assert.equal(got.length, 3, 'ids únicos');
 assert.ok(slept >= 1, 'respeta 429');
+{ // Corte de red (ECONNRESET) en cada 3ª llamada: debe reintentar y llegar al mismo resultado.
+  let n = 0; const flaky = (async (u: string | URL | Request, i?: RequestInit) => { if (++n % 3 === 0) throw new TypeError('terminated'); return fetchImpl(u, i); }) as typeof fetch;
+  const store2 = new Map<string, never>();
+  const got2 = await collectLadder({ apiKey: 'RGAPI-test', region: 'LAS', maxPlayers: 10, matchesPerPlayer: 5, maxMatches: 10, days: 7, fetchImpl: flaky, sleep: async () => {}, cache: { has: (i) => store2.has(i), get: (i) => store2.get(i), put: (i, m) => void store2.set(i, m as never) } });
+  assert.equal(got2.length, 3, 'reintenta tras cortes de red');
+}
 assert.ok(seenHeaders.every((h) => h === 'RGAPI-test'));
 await assert.rejects(collectLadder({ apiKey: 'x', region: 'LAS', maxPlayers: 1, matchesPerPlayer: 1, maxMatches: 1, days: 1, fetchImpl: (async () => new Response('{}', { status: 403 })) as typeof fetch, sleep: async () => {}, cache: { has: () => false, get: () => undefined, put: () => {} } }), /rechaz/);
 console.log('✓ ladder: agregación, dedupe, remakes, 429, caché y clave en header');

@@ -68,7 +68,16 @@ if (flag('inspect')) {
 
 const trainFrac = Number(arg('train-frac', '0'));
 // El parche se resuelve antes de ramificar (antes, 'latest' llegaba sin resolver al modo --train-frac). Sin --patch en --train-frac se usa el más reciente.
-if (trainFrac > 0 && trainFrac < 1 && !patches.length) patches.push('latest');
+if (trainFrac > 0 && trainFrac < 1 && !patches.length) {
+  // El parche más reciente puede ser muy nuevo (pocas partidas → backtest sin poder estadístico): si tiene < MIN, se suma el anterior(es).
+  const MIN = Number(arg('min-backtest-games', '6000')); const counts = new Map<string, number>();
+  for (const m of load()) { const v = m.info?.gameVersion?.split('.').slice(0, 2).join('.'); if (v) counts.set(v, (counts.get(v) ?? 0) + 1); }
+  const order = [...counts.keys()].sort((a, b) => { const [x1, x2] = a.split('.').map(Number), [y1, y2] = b.split('.').map(Number); return (y1 - x1) || (y2 - x2); });
+  let acc = 0; const pick: string[] = [];
+  for (const v of order) { pick.push(v); acc += counts.get(v)!; if (acc >= MIN) break; }
+  if (pick.length) console.log(`Backtest sobre parche(s) ${pick.join(', ')} (${acc} partidas en caché)`);
+  patches.push(...pick.length ? pick : ['latest']);
+}
 // Por defecto se usan TODAS las partidas de la caché, de cualquier parche (hasta 1 año de antigüedad; las recientes pesan más).
 // --patch 26.23 filtra a un parche; --patch latest, al más reciente.
 if (patches.length === 1 && patches[0] === 'all') patches.splice(0, 1);

@@ -35,8 +35,15 @@ export async function collectLadder(o: CollectorOptions): Promise<LadderMatch[]>
   async function get<T>(url: string): Promise<T | null> {
     for (let attempt = 0; attempt < 8; attempt++) {
       calls++;
-      const res = await f(url, { headers: { 'X-Riot-Token': o.apiKey } });
-      if (res.status === 200) return (await res.json()) as T;
+      let res: Response;
+      try {
+        res = await f(url, { headers: { 'X-Riot-Token': o.apiKey } });
+        if (res.status === 200) return (await res.json()) as T;
+      } catch (e) {
+        // Corte de red (ECONNRESET, "terminated", timeout): se reintenta con espera creciente; nunca tumba la descarga entera.
+        if (attempt === 7) { log(`red caída en ${new URL(url).pathname}: ${(e as Error).message}`); return null; }
+        await sleep(2000 * (attempt + 1)); continue;
+      }
       if (res.status === 429) {
         const wait = Math.min(125, Number(res.headers.get('retry-after')) || 10) * 1000 + 250;
         log(`límite de Riot alcanzado: espero ${Math.round(wait / 1000)}s`);
