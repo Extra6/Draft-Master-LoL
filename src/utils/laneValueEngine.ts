@@ -230,7 +230,7 @@ export function mapShiftToLaneValue(totalShift: number, saturationThreshold = 36
  * Completely contextual, zero power score.
  */
 /**
- * Centrado por campeón. Auditoría contra Master+ (audit:lane): el valor medio de línea de cada campeón contra el campo
+ * Centrado por campeón. Auditoría contra Diamante 4+ (audit:lane): el valor medio de línea de cada campeón contra el campo
  * correlaciona NEGATIVO con su winrate en el rol (TOP -0.20, JUNGLE -0.24): el motor sobrevalora campeones de línea
  * fuertes en los primeros minutos (Jayce, Quinn, Varus) y subvalora escaladores, pero la señal específica de cada cruce
  * (valor − promedio de cada campeón) sí es positiva (+0.19). Se resta la ventaja "genérica" de cada campeón, conservando
@@ -260,13 +260,13 @@ function centeredBase(ally: LaneParticipant, opponent: LaneParticipant, base: La
 
 export function evaluateSoloLaneValue(ally: LaneParticipant, opponent: LaneParticipant): LaneValueAnalysis {
   const base = centeredBase(ally, opponent, blendPhases(() => evaluateSoloLaneValueAt(ally, opponent)));
-  // Evidencia empírica de ladder Master+ para este cruce exacto (si hay muestra).
+  // Evidencia empírica de ladder Diamante 4+ para este cruce exacto (si hay muestra).
   const adj = ladderMatchupAdjustment(ally.role, ally.championId, opponent.championId);
   if (!adj) return base;
   const v = Math.round(Math.max(0, Math.min(100, base.laneValue + adj.delta)) * 100) / 100;
   return {
     ...base, laneValue: v, laneVerdict: verdictOf(v),
-    keyFactors: [...base.keyFactors, `Ladder Master+: ${(adj.winRate * 100).toFixed(0)}% de victorias en este cruce (${Math.round(adj.games)} partidas) → ${adj.delta > 0 ? '+' : ''}${adj.delta.toFixed(1)}`],
+    keyFactors: [...base.keyFactors, `Ladder Diamante 4+: ${(adj.winRate * 100).toFixed(0)}% de victorias en este cruce (${Math.round(adj.games)} partidas) → ${adj.delta > 0 ? '+' : ''}${adj.delta.toFixed(1)}`],
   };
 }
 
@@ -643,7 +643,7 @@ export function evaluateDuoLaneValue(
   oppSupp: LaneParticipant
 ): LaneValueAnalysis {
   const base = blendPhases(() => evaluateDuoLaneValueAt(allyAdc, allySupp, oppAdc, oppSupp));
-  // Evidencia de ladder Master+: rendimiento de cada dúo (simétrico: solo si ambos tienen muestra), tope ±3.
+  // Evidencia de ladder Diamante 4+: rendimiento de cada dúo (simétrico: solo si ambos tienen muestra), tope ±3.
   const x = ladderBotDuo(allyAdc.championId, allySupp.championId), y = ladderBotDuo(oppAdc.championId, oppSupp.championId);
   if (!x || !y) return base;
   const delta = Math.max(-3, Math.min(3, (x.edge - y.edge) * 100 * 0.6));
@@ -651,7 +651,7 @@ export function evaluateDuoLaneValue(
   const v = Math.round(Math.max(0, Math.min(100, base.laneValue + delta)) * 100) / 100;
   return {
     ...base, laneValue: v, laneVerdict: verdictOf(v),
-    keyFactors: [...base.keyFactors, `Ladder Master+: dúo propio ${(x.winRate * 100).toFixed(0)}% vs rival ${(y.winRate * 100).toFixed(0)}% de victorias → ${delta > 0 ? '+' : ''}${delta.toFixed(1)}`],
+    keyFactors: [...base.keyFactors, `Ladder Diamante 4+: dúo propio ${(x.winRate * 100).toFixed(0)}% vs rival ${(y.winRate * 100).toFixed(0)}% de victorias → ${delta > 0 ? '+' : ''}${delta.toFixed(1)}`],
   };
 }
 
@@ -1607,7 +1607,7 @@ export function calculateLaneValue(input: LaneMatchupInput): LaneValueAnalysis {
   const isSup = input.ally.role === 'SUPPORT';
   if (isAdc || isSup) {
     const known = isAdc ? [input.allySupport, input.opponentSupport] : [input.allyAdc, input.opponentAdc];
-    // Con al menos un compañero conocido se evalúa el dúo; el que falta se estima con el más frecuente en Master+ (y se indica).
+    // Con al menos un compañero conocido se evalúa el dúo; el que falta se estima con el más frecuente en Diamante 4+ (y se indica).
     if (known[0] || known[1]) {
       const partnerRole: Role = isAdc ? 'SUPPORT' : 'ADC';
       const guess = (champ: string): LaneParticipant | undefined => {
@@ -1622,8 +1622,8 @@ export function calculateLaneValue(input: LaneMatchupInput): LaneValueAnalysis {
           : [allyPartner, input.ally, oppPartner, input.opponent];
         const res = evaluateDuoLaneValue(aAdc, aSup, oAdc, oSup);
         const notes: string[] = [];
-        if (!known[0]) notes.push(`compañero propio estimado: ${allyPartner.championId} (el más frecuente en Master+)`);
-        if (!known[1]) notes.push(`compañero rival estimado: ${oppPartner.championId} (el más frecuente en Master+)`);
+        if (!known[0]) notes.push(`compañero propio estimado: ${allyPartner.championId} (el más frecuente en Diamante 4+)`);
+        if (!known[1]) notes.push(`compañero rival estimado: ${oppPartner.championId} (el más frecuente en Diamante 4+)`);
         return notes.length ? { ...res, keyFactors: [...res.keyFactors, `Línea de bot con datos parciales: ${notes.join('; ')}`] } : res;
       }
     }

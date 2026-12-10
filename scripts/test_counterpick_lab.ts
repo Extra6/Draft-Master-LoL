@@ -7,7 +7,7 @@ import { ladderRoleTier } from '../src/utils/ladderMeta';
 const adc = findCounterpicksDeterministic({ role: 'ADC', enemyChampionId: 'Caitlyn', limit: 30 });
 for (let i = 1; i < adc.length; i++) assert.ok(adc[i - 1].rankScore >= adc[i].rankScore, 'ordenado por rankScore');
 assert.ok(adc.every((c) => c.rankScore >= MIN_COUNTER_RANK_SCORE), 'no se recomienda nada bajo el corte');
-// 2) Solo campeones con presencia real en el rol en Master+, y ninguna frase genérica como única evidencia
+// 2) Solo campeones con presencia real en el rol en Diamante 4+, y ninguna frase genérica como única evidencia
 assert.ok(adc.every((c) => ['CORE', 'FRINGE'].includes(ladderRoleTier(c.champion.id, 'ADC') ?? '')), 'solo quienes juegan el rol');
 assert.ok(adc.every((c) => (c.concreteEvidence?.length ?? 0) > 0));
 assert.ok(!adc.some((c) => /reliably chunks/i.test((c.concreteEvidence ?? []).join(' '))), 'sin plantilla genérica de poke');

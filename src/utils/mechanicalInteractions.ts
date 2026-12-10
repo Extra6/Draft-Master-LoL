@@ -42,7 +42,7 @@ export type MechanicalClass =
 
 export type InteractionProvenance =
   | 'Official'
-  | 'Ladder Master+ 26.23'
+  | 'Ladder Diamante 4+ 26.23'
   | 'Third-party'
   | 'Verified Mechanical'
   | 'Engine Inference'

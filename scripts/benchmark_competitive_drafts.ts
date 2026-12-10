@@ -357,7 +357,7 @@ export const SCENARIOS: ScenarioCheck[] = [
       // Against Malphite + Vi + Viktor + Ashe with Sivir+Anivia+Janna stall, split/tank-shred duelist Fiora/Gwen fits TOP much better than double ADC fragile Vayne TOP
       const bestTop = Math.max(fiora?.searchValue ?? -1, gwen?.searchValue ?? -1);
       const pass = Boolean(vayne && bestTop > vayne.searchValue) && rep.best.action.role === 'TOP' && (rep.best.roleStanding === 'ESTABLECIDO' || rep.best.roleStanding === 'FLEX_VIABLE');
-      // Con los datos Master+ más recientes el motor puede preferir un top de split/anti-tanque menos frecuente (p. ej. Trundle, FLEX_VIABLE): sigue siendo coherente con el stall 4-man, así que no se exige ESTABLECIDO.
+      // Con los datos Diamante 4+ más recientes el motor puede preferir un top de split/anti-tanque menos frecuente (p. ej. Trundle, FLEX_VIABLE): sigue siendo coherente con el stall 4-man, así que no se exige ESTABLECIDO.
       if (!pass) {
         notes.push(`Fiora=${fiora?.searchValue}, Gwen=${gwen?.searchValue}, Vayne=${vayne?.searchValue}; best=${rep.best.championName} (${rep.best.roleStanding})`);
       }

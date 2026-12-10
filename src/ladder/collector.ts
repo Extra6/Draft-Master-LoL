@@ -1,5 +1,5 @@
 /**
- * Recolector de ladder: Master+ → puuids → ids de partidas SoloQ → detalle Match-V5, con reanudación.
+ * Recolector de ladder: Diamante 4+ → puuids → ids de partidas SoloQ → detalle Match-V5, con reanudación.
  * Sin dependencias de entorno: recibe `fetchImpl`, la clave y un almacén de caché, así es testeable sin red.
  * La clave viaja en el header X-Riot-Token (nunca en la URL) y no se loguea.
  */
@@ -17,7 +17,7 @@ export interface CollectorOptions {
   sleep?: (ms: number) => Promise<void>;
   log?: (s: string) => void;
   /** Caché de partidas ya descargadas (reanudar tras cortes). */
-  /** Recibe la lista completa de puuids Master+ de la región (para verificar el rango de los 10 jugadores de cada partida). */
+  /** Recibe la lista completa de puuids Diamante 4+ de la región (para verificar el rango de los 10 jugadores de cada partida). */
   onMasterList?: (puuids: string[]) => void;
   cache: { has(id: string): boolean; get(id: string): LadderMatch | undefined; put(id: string, m: LadderMatch): void };
 }
@@ -51,14 +51,26 @@ export async function collectLadder(o: CollectorOptions): Promise<LadderMatch[]>
     return null;
   }
 
-  // 1. Jugadores Master+ (Challenger → Grandmaster → Master), por LP descendente.
+  // 1. Jugadores Diamante 4+ (Challenger → Grandmaster → Master), por LP descendente.
   type Entry = { puuid?: string; summonerId?: string; leaguePoints?: number };
   const entries: Entry[] = [];
   for (const tier of ['challengerleagues', 'grandmasterleagues', 'masterleagues']) {
     const league = await get<{ entries?: Entry[] }>(`${routing.platformHost}/lol/league/v4/${tier}/by-queue/${QUEUE}`);
     entries.push(...(league?.entries ?? []).sort((a, b) => (b.leaguePoints ?? 0) - (a.leaguePoints ?? 0)));
   }
-  // Lista COMPLETA Master+ de la región (no solo los jugadores muestreados): sirve para descartar partidas con rivales/aliados de menor rango.
+  // Diamante IV+ : Diamante I→IV paginado (205 entradas/página), tras Diamante 4+. Tope de páginas por división para acotar el tiempo.
+  const maxDiaPages = Number(process.env.DM_DIAMOND_PAGES) || 250;
+  if (process.env.DM_NO_DIAMOND !== '1') for (const div of ['I', 'II', 'III', 'IV']) {
+    const divEntries: Entry[] = [];
+    for (let page = 1; page <= maxDiaPages; page++) {
+      const arr = await get<Entry[]>(`${routing.platformHost}/lol/league/v4/entries/${QUEUE}/DIAMOND/${div}?page=${page}`);
+      if (!Array.isArray(arr) || arr.length === 0) break;
+      divEntries.push(...arr);
+    }
+    log(`Diamante ${div}: ${divEntries.length} jugadores en ${routing.platform}`);
+    entries.push(...divEntries.sort((a, b) => (b.leaguePoints ?? 0) - (a.leaguePoints ?? 0)));
+  }
+  // Lista COMPLETA Diamante IV+ de la región (no solo los jugadores muestreados): sirve para descartar partidas con rivales/aliados de menor rango.
   const masterList = entries.map((e) => e.puuid).filter(Boolean) as string[];
   const noPuuid = entries.length - masterList.length;
   if (noPuuid > 0) log(`aviso: ${noPuuid} entradas de liga sin puuid (formato antiguo): la verificación de rango será incompleta`);
@@ -71,7 +83,7 @@ export async function collectLadder(o: CollectorOptions): Promise<LadderMatch[]>
       if (s?.puuid) puuids.push(s.puuid);
     }
   }
-  log(`${puuids.length} jugadores Master+ en ${routing.platform}`);
+  log(`${puuids.length} jugadores Diamante IV+ muestreados en ${routing.platform}`);
 
   // 2. Ids de partidas recientes (dedupe entre jugadores).
   const startTime = Math.floor(Date.now() / 1000) - o.days * 86400;

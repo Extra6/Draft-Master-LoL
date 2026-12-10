@@ -101,8 +101,8 @@ const now = Date.now();
 const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const ml = loadMasterUnion(regions);
 const master = { puuids: ml.puuids, min: minMaster };
-console.log(`Verificación Master+: mínimo ${minMaster}/10 en liga Master+ · listas: ${ml.found.join(', ') || '(ninguna)'} (${ml.puuids.size} jugadores)${ml.missing.length ? ' · FALTAN: ' + ml.missing.join(', ') : ''}`);
-if (minMaster > 0 && !ml.puuids.size) { console.error('No hay listas Master+ en .cache/master/. Corré primero: npm run master:ladder -- --region ' + regions.join(',') + '  (3 llamadas por región, sin bajar partidas).'); process.exit(3); }
+console.log(`Verificación Diamante 4+: mínimo ${minMaster}/10 en liga Diamante 4+ · listas: ${ml.found.join(', ') || '(ninguna)'} (${ml.puuids.size} jugadores)${ml.missing.length ? ' · FALTAN: ' + ml.missing.join(', ') : ''}`);
+if (minMaster > 0 && !ml.puuids.size) { console.error('No hay listas Diamante 4+ en .cache/master/. Corré primero: npm run master:ladder -- --region ' + regions.join(',') + '  (3 llamadas por región, sin bajar partidas).'); process.exit(3); }
 const r = processMatches(load, resolve, now, patches, master);
 const out = buildOutputs(r, { regions, now, patches, master });
 const champs = Object.keys(out.meta.champions).length;

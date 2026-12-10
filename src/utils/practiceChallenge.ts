@@ -1,5 +1,5 @@
 /**
- * Modo práctica: toma un draft real de Master+ (10 campeones), oculta uno y pide elegirlo.
+ * Modo práctica: toma un draft real de Diamante 4+ (10 campeones), oculta uno y pide elegirlo.
  * Se compara tu elección con la real y con las mejores según el motor (valor global línea + composición).
  */
 import type { Champion, DraftState, Role, Side } from '../types';

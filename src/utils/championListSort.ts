@@ -1,4 +1,4 @@
-/** Orden de listas de campeones (rejilla del draft, labs, selectores) con datos Master+ del ladder. Puro y testeable. */
+/** Orden de listas de campeones (rejilla del draft, labs, selectores) con datos Diamante 4+ del ladder. Puro y testeable. */
 import { ladderChampionStats, ladderRolePickRate } from './ladderMeta';
 
 export type ChampSortKey = 'ALPHA' | 'META_POPULAR' | 'META_WINRATE';
@@ -36,7 +36,7 @@ export function sortChamps<T extends SortableChamp>(list: T[], key: ChampSortKey
   });
 }
 
-/** Campeones con presencia real en un rol en ladder Master+ (≥ minPickRate % de las partidas del rol). Sin datos de ladder devuelve todos. */
+/** Campeones con presencia real en un rol en ladder Diamante 4+ (≥ minPickRate % de las partidas del rol). Sin datos de ladder devuelve todos. */
 export function champsPlayedInRole<T extends SortableChamp>(list: T[], role: string, minPickRate = 0.3): T[] {
   if (ladderRolePickRate('__none__', role) === null) return list;
   return list.filter((c) => (ladderRolePickRate(c.id, role) ?? 0) >= minPickRate);

@@ -1,5 +1,5 @@
 /**
- * Relaciones entre campeones (sin importar el rol) y itemización según el contexto, desde partidas Master+ de Match-V5.
+ * Relaciones entre campeones (sin importar el rol) y itemización según el contexto, desde partidas Diamante 4+ de Match-V5.
  *
  *  - Relaciones: para cada campeón+rol "focal", su win rate y métricas (KDA, oro/min, exp/min, CS/min, daño/min, visión/min)
  *    CONTRA cada campeón enemigo (de cualquier rol) y CON cada campeón aliado (de cualquier rol). Contra el rival de línea

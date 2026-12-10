@@ -191,7 +191,7 @@ console.log('companion livegame OK');
   for (const l of [r.trades, r.allIn, r.waves, r.tempo]) assert.ok(l.text.length > 30 && l.provenance === 'READING');
   assert.ok(r.intervention.length >= 1);
   assert.ok(!r.mechanics.some((m) => /\b(possess|reliably|against)\b/i.test(m.text)), 'sin textos en inglés');
-  if (r.ladder) assert.ok(r.mechanics.some((m) => m.provenance === 'DATA' && /Master\+/.test(m.text)), 'el dato medido se etiqueta como Dato');
+  if (r.ladder) assert.ok(r.mechanics.some((m) => m.provenance === 'DATA' && /Diamante 4\+/.test(m.text)), 'el dato medido se etiqueta como Dato');
   // Cada par produce ventanas coherentes: el borde sale de comparar calificaciones, nunca vacío
   for (const [role, a, b] of [['TOP', 'Garen', 'Darius'], ['JUNGLE', 'LeeSin', 'Elise'], ['ADC', 'Jinx', 'Caitlyn'], ['SUPPORT', 'Thresh', 'Lulu']] as const) {
     const x = buildMatchupCoach(role, a, b);

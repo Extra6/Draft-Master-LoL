@@ -1,5 +1,5 @@
 /**
- * Historial de precisión del motor (backtest sin fuga con partidas reales Master+), para mostrar con honestidad cuánto predice.
+ * Historial de precisión del motor (backtest sin fuga con partidas reales Diamante 4+), para mostrar con honestidad cuánto predice.
  */
 import React from 'react';
 import { useTranslation } from '../i18n';

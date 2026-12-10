@@ -2532,7 +2532,7 @@ export default function App() {
 
       return matchesSearch && matchesTab && matchesRole;
     });
-    // Orden de la rejilla: A–Z (por defecto) o por datos Master+ (popularidad / winrate), en el rol filtrado si lo hay.
+    // Orden de la rejilla: A–Z (por defecto) o por datos Diamante 4+ (popularidad / winrate), en el rol filtrado si lo hay.
     return gridSort === "ALPHA" && gridSortDesc
       ? matching
       : sortChamps(matching, gridSort, gridSortDesc, activeRoleFilter === "all" ? null : activeRoleFilter);

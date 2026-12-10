@@ -1,5 +1,5 @@
 /**
- * Builds Master+ por campeón+rol desde Match-V5 (ítems finales, runas, hechizos). Datos agregados, sin jugadores.
+ * Builds Diamante 4+ por campeón+rol desde Match-V5 (ítems finales, runas, hechizos). Datos agregados, sin jugadores.
  * Ojo: Match-V5 da el INVENTARIO FINAL (item0-5), no el orden de compra: se habla de "ítems finales", no de "core en orden".
  */
 import type { Role } from '../types';
@@ -117,5 +117,5 @@ export function compactBuilds(acc: BuildAcc, minGames = 15): { meta: { champRole
       avg: { k: av(sm.k), d: av(sm.d), a: av(sm.a), cspm: av(sm.cspm), dpm: Math.round(av(sm.dpm)), gpm: Math.round(av(sm.gpm)), vpm: av(sm.vpm), dur: Math.round(av(sm.dur)) },
     };
   }
-  return { meta: { champRoles: Object.keys(builds).length, note: 'Ítems finales (inventario al terminar), runas, fragmentos, hechizos, lado, duración y rendimiento medio en Master+ (todas las partidas válidas, de cualquier parche, hasta 1 año). No es el orden de compra.' }, builds };
+  return { meta: { champRoles: Object.keys(builds).length, note: 'Ítems finales (inventario al terminar), runas, fragmentos, hechizos, lado, duración y rendimiento medio en Diamante 4+ (todas las partidas válidas, de cualquier parche, hasta 1 año). No es el orden de compra.' }, builds };
 }

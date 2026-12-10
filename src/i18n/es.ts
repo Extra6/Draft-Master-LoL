@@ -56,7 +56,7 @@ export const esMessages = {
   'drawer.labLobby': 'Torneo y Escenarios Tácticos',
   'drawer.labMechanical': 'Lab. de Mecánicas',
   'drawer.labCounterpick': 'Lab. de Counterpicks',
-  'drawer.labMatchups': 'Matchups Master+',
+  'drawer.labMatchups': 'Matchups Diamante 4+',
   'drawer.labCompBuilder': 'Constructor 5v5',
   'drawer.labProgress': 'Progreso Táctico',
   'drawer.labReplay': 'Replay del Draft',
@@ -256,8 +256,8 @@ export const esMessages = {
   'board.sortBy': "Ordenar campeones",
   'board.reverseOrder': "Invertir el orden",
   'board.sort.ALPHA': "A–Z",
-  'board.sort.META_POPULAR': "Más jugados (Master+)",
-  'board.sort.META_WINRATE': "Mayor winrate (Master+)",
+  'board.sort.META_POPULAR': "Más jugados (Diamante 4+)",
+  'board.sort.META_WINRATE': "Mayor winrate (Diamante 4+)",
 } as const;
 
 export type TranslationKey = keyof typeof esMessages;

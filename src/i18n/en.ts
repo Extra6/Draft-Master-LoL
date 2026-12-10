@@ -58,7 +58,7 @@ export const enMessages: Record<TranslationKey, string> = {
   'drawer.labLobby': 'Tournament & Tactical Scenarios',
   'drawer.labMechanical': 'Mechanics Lab',
   'drawer.labCounterpick': 'Counterpick Lab',
-  'drawer.labMatchups': 'Master+ matchups',
+  'drawer.labMatchups': 'Diamond IV+ matchups',
   'drawer.labCompBuilder': '5v5 Builder',
   'drawer.labProgress': 'Tactical Progress',
   'drawer.labReplay': 'Draft Replay',
@@ -258,6 +258,6 @@ export const enMessages: Record<TranslationKey, string> = {
   'board.sortBy': "Sort champions",
   'board.reverseOrder': "Reverse order",
   'board.sort.ALPHA': "A–Z",
-  'board.sort.META_POPULAR': "Most played (Master+)",
-  'board.sort.META_WINRATE': "Highest win rate (Master+)",
+  'board.sort.META_POPULAR': "Most played (Diamond IV+)",
+  'board.sort.META_WINRATE': "Highest win rate (Diamond IV+)",
 };

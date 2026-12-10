@@ -1,5 +1,5 @@
 /**
- * Build Master+ de un campeón+rol (ítems finales, runas, hechizos) lista para mostrar. Los datos vienen de
+ * Build Diamante 4+ de un campeón+rol (ítems finales, runas, hechizos) lista para mostrar. Los datos vienen de
  * src/data/ladderBuilds.json (generado por el ladder semanal); sin datos no se muestra nada.
  * Es el inventario FINAL (no el orden de compra), y así se rotula.
  */

@@ -6,7 +6,7 @@ import { describeLadderBuild, getLadderBuild, LADDER_BUILDS } from '../builds/la
 import { ladderItemAdjustments, ladderVs, loadLadderRelations } from '../utils/ladderRelations';
 import BuildAdvisorCard from '../builds/BuildAdvisorCard';
 
-/** Build del campeón en champ select: ítems finales Master+, runas, hechizos y situacionales contra los enemigos ya visibles. */
+/** Build del campeón en champ select: ítems finales Diamante 4+, runas, hechizos y situacionales contra los enemigos ya visibles. */
 export default function DraftBuildPanel({ championId, championName, role, enemies, mine }: { championId: string; championName: string; role: Role; enemies: string[]; mine: boolean }) {
   const { t } = useTranslation();
   const [items, setItems] = useState<ItemCatalog | null>(null);

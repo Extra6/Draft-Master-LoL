@@ -8,7 +8,7 @@
  * Procedencia de cada línea:
  *  - DATA: texto/estadísticas oficiales (kit del rival en ddragonAbilityFacts, descripción del ítem).
  *  - READING: umbral de decisión de Draftmaster sobre esos datos (no es winrate de ítems).
- * No hay winrate por ítem en los datos Master+ actuales: no se inventa.
+ * No hay winrate por ítem en los datos Diamante 4+ actuales: no se inventa.
  */
 import DD from '../data/ddragonAbilityFacts.json';
 import { getChampionCapabilities, normalizeId } from '../utils/championCapabilities';

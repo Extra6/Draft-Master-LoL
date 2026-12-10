@@ -40,7 +40,7 @@ const none = buildAdvice('Jinx', 'ADC', ['Ashe'], cat);
 assert.match(none.summary, /Sin necesidades|Prioridades/);
 console.log('builds tests passed');
 
-// --- Builds Master+ del ladder (ítems finales, runas, hechizos) ---
+// --- Builds Diamante 4+ del ladder (ítems finales, runas, hechizos) ---
 import { processMatches } from '../src/ladder/process';
 import { compactBuilds } from '../src/ladder/builds';
 {

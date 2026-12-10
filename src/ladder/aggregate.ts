@@ -78,9 +78,9 @@ export function displayPatch(v?: string): string | null {
   return Number(f[0].split('.')[0]) >= 20 ? f[0] : f[1];
 }
 
-/** Verificación de rango: solo cuentan partidas donde al menos `min` de los 10 jugadores están en las ligas Master+ (Challenger/GM/Master). */
+/** Verificación de rango: solo cuentan partidas donde al menos `min` de los 10 jugadores están en las ligas Diamante 4+ (Challenger/GM/Master). */
 export interface MasterFilter { puuids: Set<string>; min: number }
-/** Cuántos de los 10 participantes están en la lista Master+ (usa info.participants[].puuid y, si falta, metadata.participants). */
+/** Cuántos de los 10 participantes están en la lista Diamante 4+ (usa info.participants[].puuid y, si falta, metadata.participants). */
 export function masterCount(m: LadderMatch, set: Set<string>): number {
   const ids = (m.info?.participants ?? []).map((p) => p.puuid).filter(Boolean) as string[];
   const all = ids.length === 10 ? ids : (m.metadata?.participants ?? []);
@@ -172,7 +172,7 @@ export function compactLadder(acc: LadderAcc, meta: { region: string; tier: stri
   return {
     meta: {
       patches: Object.fromEntries([...acc.patches.entries()].sort()),
-      source: 'Riot API Match-V5 · SoloQ alto elo (Master+)', region: meta.region, tier: meta.tier,
+      source: 'Riot API Match-V5 · SoloQ alto elo (Diamante 4+)', region: meta.region, tier: meta.tier,
       games: acc.games, weightedGames: r4(acc.gamesEff), refDate: meta.refDate, halfLifePatches: LADDER_HALF_LIFE_PATCHES,
       dateRange: acc.games ? [new Date(acc.minEnd).toISOString().slice(0, 10), new Date(acc.maxEnd).toISOString().slice(0, 10)] : [null, null],
       note: 'Agregados por campeón+rol ponderados por recencia (vida media 4 parches). Sin datos individuales de jugadores.',

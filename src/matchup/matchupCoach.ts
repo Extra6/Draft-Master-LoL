@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Matchup Coach: explica una línea (tú vs tu rival directo) con
- *  - DATOS reales (cruce Master+ medido),
+ *  - DATOS reales (cruce Diamante 4+ medido),
  *  - lectura de perfiles de línea (trades, all-in, oleadas, ventanas de poder por fase),
  *  - mecánicas del kit que ya verificó el motor de líneas.
  * Cada bloque indica su procedencia (dato / lectura / mecánica). Función pura.
@@ -104,7 +104,7 @@ export function buildMatchupCoach(role: Role, you: string, enemy: string, bot?: 
     .map((t) => ({ text: t, provenance: 'MECHANIC' as Provenance }));
   const risks: CoachLine[] = (lane.disadvantages ?? []).slice(0, 3).map((t) => ({ text: t, provenance: 'MECHANIC' as Provenance }));
 
-  if (ladder) mechanics.unshift({ text: `Cruce medido en Master+: ${you} gana ${Math.round(ladder.winRate * 1000) / 10}% contra ${enemy} (${Math.round(ladder.games)} partidas).`, provenance: 'DATA' });
+  if (ladder) mechanics.unshift({ text: `Cruce medido en Diamante 4+: ${you} gana ${Math.round(ladder.winRate * 1000) / 10}% contra ${enemy} (${Math.round(ladder.games)} partidas).`, provenance: 'DATA' });
 
   return { role, you, enemy, verdict: lane.laneVerdict, laneValue: Math.round(lane.laneValue * 10) / 10, ladder, windows, trades, allIn, waves, tempo, intervention, mechanics, risks };
 }

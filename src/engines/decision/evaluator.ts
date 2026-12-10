@@ -673,7 +673,7 @@ export function orderingPriority(champId: string): number {
   }
   if (p !== null) out = 50 + p / 2;
   else {
-    const l = ladderPriority(champId); // sin muestra pro: presencia en ladder Master+ (escala algo menor)
+    const l = ladderPriority(champId); // sin muestra pro: presencia en ladder Diamante 4+ (escala algo menor)
     out = l !== null ? 25 + l / 2 : structuralPriority(champId) / 2;
   }
   orderingPriorityCache.set(champId, out);

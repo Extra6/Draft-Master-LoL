@@ -24,7 +24,7 @@ assert.equal(acc.patches.get('26.23'), 1);
 assert.ok(acc.presence.get('Aatrox')![1] > 0, 'ban contado');
 assert.ok((acc.pairs.get('ADC+SUPPORT|Jinx|Lulu') ?? [0])[0] > 0, 'par ADC+SUPPORT');
 assert.equal(addMatch(newLadderAcc(), mk('A_10', names), res, Date.now(), { patches: ['16.23'] }), false, 'filtro de parche');
-const out = compactLadder(acc, { region: 'LAS', tier: 'Master+', refDate: '2026-11-29' });
+const out = compactLadder(acc, { region: 'LAS', tier: 'Diamante 4+', refDate: '2026-11-29' });
 assert.equal(out.meta.games, 2);
 assert.equal(out.champions.Aatrox.roles.TOP, 2);
 assert.equal(out.champions.Gwen.roleWins.TOP, 0);
@@ -93,16 +93,16 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   console.log('✓ ladderSummary');
 }
 
-// ---- Solo Master+: los 10 jugadores deben estar en las ligas Master+
+// ---- Solo Diamante 4+: los 10 jugadores deben estar en las ligas Diamante 4+
 {
   const mkP = (id: string, puuids: string[]) => { const m = mk(id, names); m.info!.participants!.forEach((p, i) => (p.puuid = puuids[i])); m.metadata = { matchId: id, participants: puuids }; return m; };
   const ids = names.map((_, i) => `pp${i}`);
   const all = new Set(ids), nine = new Set(ids.slice(0, 9));
   const stats: Record<string, number> = {};
-  assert.equal(addMatch(newLadderAcc(), mkP('M_1', ids), res, Date.now(), { master: { puuids: all, min: 10 }, stats }), true, '10/10 Master+ entra');
+  assert.equal(addMatch(newLadderAcc(), mkP('M_1', ids), res, Date.now(), { master: { puuids: all, min: 10 }, stats }), true, '10/10 Diamante 4+ entra');
   assert.equal(addMatch(newLadderAcc(), mkP('M_2', ids), res, Date.now(), { master: { puuids: nine, min: 10 }, stats }), false, '9/10 no entra con min=10');
   assert.equal(stats.no_master_plus, 1);
-  // mayoría Master+ (valor por defecto de los scripts): 6/10 entra, 5/10 no
+  // mayoría Diamante 4+ (valor por defecto de los scripts): 6/10 entra, 5/10 no
   const { DEFAULT_MIN_MASTER } = await import('./_masterList');
   assert.equal(DEFAULT_MIN_MASTER, 6);
   assert.equal(addMatch(newLadderAcc(), mkP('M_6', ids), res, Date.now(), { master: { puuids: new Set(ids.slice(0, 6)), min: DEFAULT_MIN_MASTER }, stats }), true, '6/10 entra con la mayoría por defecto');
@@ -113,12 +113,12 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   // sin puuid en participants: usa metadata.participants
   const m5 = mkP('M_5', ids); m5.info!.participants!.forEach((p) => delete p.puuid);
   assert.equal(addMatch(newLadderAcc(), m5, res, Date.now(), { master: { puuids: all, min: 10 } }), true, 'usa metadata.participants');
-  // el recolector entrega la lista completa Master+ (incluye entradas no muestreadas)
+  // el recolector entrega la lista completa Diamante 4+ (incluye entradas no muestreadas)
   let listed: string[] = [];
   await collectLadder({ apiKey: 'k', region: 'LAS', maxPlayers: 0, matchesPerPlayer: 0, maxMatches: 0, days: 1, onMasterList: (p) => { listed = p; }, sleep: async () => {},
-    fetchImpl: (async (url: string | URL | Request) => new Response(JSON.stringify(String(url).includes('challengerleagues') ? { entries: [{ puuid: 'a' }, { puuid: 'b' }] } : String(url).includes('masterleagues') && !String(url).includes('grand') ? { entries: [{ puuid: 'c' }] } : { entries: [] }), { status: 200 })) as typeof fetch,
+    fetchImpl: (async (url: string | URL | Request) => new Response(JSON.stringify(String(url).includes('/DIAMOND/I?page=1') ? [{ puuid: 'd' }] : String(url).includes('/DIAMOND/') ? [] : String(url).includes('challengerleagues') ? { entries: [{ puuid: 'a' }, { puuid: 'b' }] } : String(url).includes('masterleagues') && !String(url).includes('grand') ? { entries: [{ puuid: 'c' }] } : { entries: [] }), { status: 200 })) as typeof fetch,
     cache: { has: () => false, get: () => undefined, put: () => {} } });
-  assert.deepEqual(listed.sort(), ['a', 'b', 'c'], 'lista Master+ completa');
+  assert.deepEqual(listed.sort(), ['a', 'b', 'c', 'd'], 'lista Diamante 4+ completa (Master+ y Diamante I–IV)');
   // la salida declara si el rango fue verificado
   const { processMatches: pm, buildOutputs: bo } = await import('../src/ladder/process');
   const ok = Array.from({ length: 250 }, (_, i) => mkP(`Z_${i}`, ids));
@@ -126,7 +126,7 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   assert.equal(o1.meta.meta.masterPlus.verified, true);
   const o2 = bo(pm(ok, res, Date.now(), []), { regions: ['LAS'], now: Date.now(), patches: [] });
   assert.equal(o2.meta.meta.masterPlus.verified, false);
-  console.log('✓ ladder: solo Master+ (mayoría verificada, lista completa, meta declara verificación)');
+  console.log('✓ ladder: solo Diamante 4+ (mayoría verificada, lista completa, meta declara verificación)');
 }
 
 {

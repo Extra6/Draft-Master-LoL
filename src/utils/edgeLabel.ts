@@ -5,7 +5,7 @@
 
 /**
  * Etiqueta cualitativa de una ventaja de draft (0-100, neutro 50). Acompaña al número exacto para que no se lea como una
- * probabilidad de ganar: en las pruebas con partidas Master+ reales el valor aún no se distingue del azar (README).
+ * probabilidad de ganar: en las pruebas con partidas Diamante 4+ reales el valor aún no se distingue del azar (README).
  */
 export type EdgeTone = "even" | "slight" | "clear" | "strong";
 

@@ -1,4 +1,4 @@
-# Actualiza src/data/ladderMeta.json cada semana con partidas Master+ recientes (Riot API).
+# Actualiza src/data/ladderMeta.json cada semana con partidas Diamante 4+ recientes (Riot API).
 # Requisito: secreto del repositorio RIOT_API_KEY (Settings → Secrets and variables → Actions).
 # Una clave de producción es necesaria: la de desarrollo vence en 24 h.
 name: Actualizar datos de ladder
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
-      - name: Restaurar caché de partidas y listas Master+ (reanuda y evita repetir descargas)
+      - name: Restaurar caché de partidas y listas Diamante 4+ (reanuda y evita repetir descargas)
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -42,7 +42,7 @@ jobs:
           # Tope blando de 5 h: lo ya descargado queda en la caché y el reprocesado usa lo que haya.
           pids=()
           for r in ${IN_REGIONS//,/ }; do
-            ( timeout 300m npm run build:ladder -- --region "$r" --days "$IN_DAYS" --patch "$IN_PATCH" --players 200 --per-player 30 --max-matches 4000 2>&1 | sed -u "s/^/[$r] /" ) &
+            ( timeout 300m npm run build:ladder -- --region "$r" --days "$IN_DAYS" --patch "$IN_PATCH" --players 500 --per-player 30 --max-matches 4000 2>&1 | sed -u "s/^/[$r] /" ) &
             pids+=($!)
           done
           for p in "${pids[@]}"; do wait "$p" || true; done

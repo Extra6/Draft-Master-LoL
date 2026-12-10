@@ -1,5 +1,5 @@
 /**
- * Genera src/data/ladderMeta.json desde la API de Riot (Master+ SoloQ → Match-V5).
+ * Genera src/data/ladderMeta.json desde la API de Riot (Diamante 4+ SoloQ → Match-V5).
  * Uso:  RIOT_API_KEY=RGAPI-... npx tsx scripts/build_ladder_meta.ts [--region LAS,NA,EUW] [--players 150] [--per-player 20] [--max-matches 2000] [--days 14] [--patch 26.23|latest]
  * La clave SOLO se lee del entorno (nunca se escribe en disco ni se loguea). Caché reanudable en .cache/ladder/ (ignorada por git).
  */
@@ -39,11 +39,11 @@ for (const region of regions) {
 const resolveP = (p: import('../src/ladder/aggregate').LadderParticipant) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
 if (patchFilter.length === 1 && patchFilter[0] === 'all') patchFilter.splice(0, 1); // 'all' = sin filtro de parche (valor por defecto)
 if (patchFilter.length === 1 && patchFilter[0] === 'latest') { const lp = latestPatch(all); patchFilter.splice(0, 1, ...(lp ? [lp] : [])); console.log('Parche más reciente detectado:', lp ?? '(ninguno)'); }
-// Mayoría Master+: se exige que al menos N de los 10 jugadores estén en las ligas Master+ (--min-master N, por defecto 6; 10 = estricto; 0 = sin verificar).
+// Mayoría Diamante 4+: se exige que al menos N de los 10 jugadores estén en las ligas Diamante 4+ (--min-master N, por defecto 6; 10 = estricto; 0 = sin verificar).
 const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const ml = loadMasterUnion(regions);
 const master = { puuids: ml.puuids, min: minMaster };
-console.log(`Verificación Master+: mínimo ${minMaster}/10 jugadores en liga Master+ · listas de ${ml.found.join(', ') || '(ninguna)'} (${ml.puuids.size} jugadores)${ml.missing.length ? ' · FALTAN: ' + ml.missing.join(', ') : ''}`);
+console.log(`Verificación Diamante 4+: mínimo ${minMaster}/10 jugadores en liga Diamante 4+ · listas de ${ml.found.join(', ') || '(ninguna)'} (${ml.puuids.size} jugadores)${ml.missing.length ? ' · FALTAN: ' + ml.missing.join(', ') : ''}`);
 const r = processMatches(all, resolveP, now, patchFilter, master);
 const out = buildOutputs(r, { regions, now, patches: patchFilter, master });
 console.log(`${r.valid}/${r.total} partidas válidas · descartes: ${JSON.stringify(r.stats)}`);

@@ -327,7 +327,7 @@ export function resolveOptimalTeamRoles(
         score += 1.5;
       }
 
-      // Evidencia empírica de popularidad por rol en Master+ (con atenuación suave por tamaño de muestra)
+      // Evidencia empírica de popularidad por rol en Diamante 4+ (con atenuación suave por tamaño de muestra)
       const ladW = ladderRoleWeight(champId, role);
       const ladPop = ladderRolePopularity(champId, role);
       if (ladPop && ladPop.total >= 25) {

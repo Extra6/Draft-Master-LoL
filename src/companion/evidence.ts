@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * Separa lo que una recomendación tiene como DATO CONFIRMADO (Master+), como HIPÓTESIS (lectura de kit/composición)
+ * Separa lo que una recomendación tiene como DATO CONFIRMADO (Diamante 4+), como HIPÓTESIS (lectura de kit/composición)
  * y como PREDICCIÓN (lo que depende de picks rivales aún ocultos). Función pura.
  */
 import type { BuilderRecommendation, Role } from '../types';
@@ -30,13 +30,13 @@ export function buildEvidence(rec: BuilderRecommendation, role: Role, state: Com
   const predictions: string[] = [];
 
   const rs = ladderChampionStats(rec.championId, role);
-  if (rs && rs.games >= 100) confirmed.push(`Master+ en ${role}: ${Math.round(rs.winRate * 1000) / 10}% de victorias (${rs.games} partidas)`);
+  if (rs && rs.games >= 100) confirmed.push(`Diamante 4+ en ${role}: ${Math.round(rs.winRate * 1000) / 10}% de victorias (${rs.games} partidas)`);
 
   // Cruces medidos contra rivales ya visibles que pueden jugar este rol
   for (const enemy of state.enemyPickedIds) {
     if (!getChampionRoleProfile(enemy).plausibleRoles.includes(role)) continue;
     const m = ladderMatchup(role, rec.championId, enemy);
-    if (m && m.games >= 30) confirmed.push(`vs ${enemy}: ${Math.round(m.winRate * 1000) / 10}% (${m.games} partidas Master+)`);
+    if (m && m.games >= 30) confirmed.push(`vs ${enemy}: ${Math.round(m.winRate * 1000) / 10}% (${m.games} partidas Diamante 4+)`);
   }
 
   if (rec.resolvedNeeds?.length) hypotheses.push(`Cubre ${rec.resolvedNeeds.slice(0, 2).join(' y ')} (lectura de kit/composición, no medida)`);

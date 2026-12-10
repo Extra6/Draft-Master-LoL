@@ -1,4 +1,4 @@
-/** Draft y composiciones de la partida: clases, balance de daño real, frontline y matchup de línea (datos Master+). */
+/** Draft y composiciones de la partida: clases, balance de daño real, frontline y matchup de línea (datos Diamante 4+). */
 import type { Role } from '../../types';
 import { calculateLaneValue } from '../../utils/laneValueEngine';
 import { getLadderBuild } from '../../builds/ladderBuilds';
@@ -46,9 +46,9 @@ export function laneMatchup(d: MatchDetail, myId: number): { value: number; verd
 }
 
 export type DefenseKind = 'ARMOR' | 'MAGIC_RESIST';
-export interface DefenseProfile { builds: boolean; source: 'LADDER' | 'TAGS'; /** Ítems finales completos más usados en Master+ con esa resistencia. */ commonItemIds: number[]; /** Build habitual completa (top ítems finales). */ topItemIds: number[] }
+export interface DefenseProfile { builds: boolean; source: 'LADDER' | 'TAGS'; /** Ítems finales completos más usados en Diamante 4+ con esa resistencia. */ commonItemIds: number[]; /** Build habitual completa (top ítems finales). */ topItemIds: number[] }
 /**
- * ¿Este campeón suele itemizar armadura/RM? Con datos Master+ (ítems finales por campeón+rol) se mide el % de partidas
+ * ¿Este campeón suele itemizar armadura/RM? Con datos Diamante 4+ (ítems finales por campeón+rol) se mide el % de partidas
  * con algún ítem de esa resistencia; sin datos se usa la clase (tiradores, magos y asesinos puros no suelen).
  */
 export function defenseProfile(p: MatchDetailPlayer, kind: DefenseKind, itemInfo?: (id: number) => ItemInfo | undefined): DefenseProfile {
@@ -87,7 +87,7 @@ export function teamPlans(d: MatchDetail, teamId: 100 | 200): TeamPlan[] {
 }
 
 export interface LaneRow { role: string; mine: MatchDetailPlayer; opp: MatchDetailPlayer; expected: number | null; goldAt10: number | null }
-/** Matchup de cada línea (esperado por datos Master+) y el oro real a los 10 min, para contrastar draft vs ejecución. */
+/** Matchup de cada línea (esperado por datos Diamante 4+) y el oro real a los 10 min, para contrastar draft vs ejecución. */
 export function laneRows(d: MatchDetail, teamId: 100 | 200): LaneRow[] {
   const rows: LaneRow[] = [];
   for (const role of ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY']) {
@@ -107,7 +107,7 @@ export function teamCompValue(d: MatchDetail, teamId: 100 | 200): number | null 
   if (a.length < 5 || b.length < 5) return null;
   try { return Math.round(evaluateCompositionValue({ allyTeam: a, enemyTeam: b } as never).compositionValue); } catch { return null; }
 }
-/** Promedio del matchup esperado de las 5 líneas de un equipo (datos Master+ / motor de línea). */
+/** Promedio del matchup esperado de las 5 líneas de un equipo (datos Diamante 4+ / motor de línea). */
 export function laneAverage(rows: LaneRow[]): number | null {
   const v = rows.map((r) => r.expected).filter((x): x is number => x !== null);
   return v.length ? Math.round(v.reduce((a, x) => a + x, 0) / v.length) : null;

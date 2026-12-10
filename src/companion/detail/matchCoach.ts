@@ -177,7 +177,7 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
     }
   }
 
-  // 6. Itemización vs el daño real del enemigo — solo si el campeón suele itemizar esa resistencia (datos Master+).
+  // 6. Itemización vs el daño real del enemigo — solo si el campeón suele itemizar esa resistencia (datos Diamante 4+).
   if (opts.itemInfo) {
     const phys = enemies.reduce((a, p) => a + p.damagePhysical, 0); const mag = enemies.reduce((a, p) => a + p.damageMagic, 0);
     const tot = Math.max(1, phys + mag);

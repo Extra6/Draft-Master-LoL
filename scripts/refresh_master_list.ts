@@ -1,5 +1,5 @@
 /**
- * Descarga SOLO las listas Master+ (Challenger/Grandmaster/Master) de cada región: 3 llamadas por región, sin bajar partidas.
+ * Descarga SOLO las listas Diamante 4+ (Challenger/Grandmaster/Master) de cada región: 3 llamadas por región, sin bajar partidas.
  * Sirve para verificar el rango de los 10 jugadores de las partidas ya cacheadas con `npm run reprocess:ladder`.
  *   RIOT_API_KEY=RGAPI-... npm run master:ladder -- --region LAS,LAN,BR,NA,EUW,KR
  */
@@ -16,5 +16,5 @@ for (const region of arg('region', 'LAS').toUpperCase().split(',').map((r) => r.
     onMasterList: (p) => { n = p.length; if (p.length) saveMasterList(region, p); },
     cache: { has: () => false, get: () => undefined, put: () => {} },
   });
-  console.log(n ? `${region}: ${n} jugadores Master+ guardados en .cache/master/${region}.json` : `${region}: Riot no devolvió puuids (no se guardó nada)`);
+  console.log(n ? `${region}: ${n} jugadores Diamante 4+ guardados en .cache/master/${region}.json` : `${region}: Riot no devolvió puuids (no se guardó nada)`);
 }

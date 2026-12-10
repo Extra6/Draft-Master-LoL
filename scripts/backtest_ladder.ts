@@ -1,5 +1,5 @@
 /**
- * Backtest: ¿el motor predice quién gana una partida real de Master+ a partir de los 10 campeones y roles?
+ * Backtest: ¿el motor predice quién gana una partida real de Diamante 4+ a partir de los 10 campeones y roles?
  * Lee las partidas descargadas por build_ladder_meta (.cache/ladder/<REGION>/*.json). Solo lectura, sin red.
  *
  *   npx tsx scripts/backtest_ladder.ts [--dir .cache/ladder] [--max 3000]
@@ -23,10 +23,10 @@ const dir = arg('dir', '.cache/ladder');
 const max = Number(arg('max', '3000'));
 // --holdout-dir <dir>: solo partidas POSTERIORES al corte de entrenamiento (cut.json de reprocess:ladder --train-frac).
 // Con DM_LADDER_META_FILE apuntando a la meta de ese directorio, el ladder encendido ya NO tiene fuga de datos.
-// Solo Master+: con listas en .cache/master/ (npm run master:ladder) se descartan partidas con jugadores de menor rango.
+// Solo Diamante 4+: con listas en .cache/master/ (npm run master:ladder) se descartan partidas con jugadores de menor rango.
 const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const ml = loadMasterUnion();
-if (minMaster > 0 && !ml.puuids.size) console.warn('AVISO: sin listas Master+ (.cache/master): no se puede verificar el rango; corré npm run master:ladder. Se evalúa SIN verificar.');
+if (minMaster > 0 && !ml.puuids.size) console.warn('AVISO: sin listas Diamante 4+ (.cache/master): no se puede verificar el rango; corré npm run master:ladder. Se evalúa SIN verificar.');
 const holdoutDir = arg('holdout-dir', '');
 const cutMs: number = holdoutDir ? JSON.parse(fs.readFileSync(path.join(holdoutDir, 'cut.json'), 'utf8')).cutMs : 0;
 const POS: Record<string, Role> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };

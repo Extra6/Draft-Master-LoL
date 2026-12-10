@@ -38,7 +38,7 @@ export const MIN_VALID_MATCHES = 200;
 export function buildOutputs(r: ProcessResult, o: { regions: string[]; now: number; patches: string[]; draftSample?: number; master?: MasterFilter }) {
   const errors: string[] = [];
   if (r.valid < MIN_VALID_MATCHES) errors.push(`solo ${r.valid} partidas válidas (mínimo ${MIN_VALID_MATCHES})`);
-  const baseMeta = compactLadder(r.acc, { region: o.regions.join('+'), tier: 'Master+', refDate: new Date(o.now).toISOString().slice(0, 10) });
+  const baseMeta = compactLadder(r.acc, { region: o.regions.join('+'), tier: 'Diamante 4+', refDate: new Date(o.now).toISOString().slice(0, 10) });
   const masterPlus = o.master && o.master.min > 0
     ? { verified: true, minPlayers: o.master.min, listPlayers: o.master.puuids.size }
     : { verified: false };
@@ -50,15 +50,15 @@ export function buildOutputs(r: ProcessResult, o: { regions: string[]; now: numb
     if (foreign.length) errors.push(`aparecen parches fuera del filtro: ${foreign.join(', ')}`);
   }
   const sorted = [...r.drafts].sort((a, b) => b.t - a.t).slice(0, o.draftSample ?? 400);
-  const drafts = { meta: { count: sorted.length, source: 'Riot API Match-V5 · Master+', masterPlus, patches: meta.meta.patches }, drafts: sorted };
-  const buildsOut = { meta: { ...compactBuilds(r.builds).meta, patches: meta.meta.patches, refDate: meta.meta.refDate, tier: 'Master+' }, builds: compactBuilds(r.builds).builds };
+  const drafts = { meta: { count: sorted.length, source: 'Riot API Match-V5 · Diamante 4+', masterPlus, patches: meta.meta.patches }, drafts: sorted };
+  const buildsOut = { meta: { ...compactBuilds(r.builds).meta, patches: meta.meta.patches, refDate: meta.meta.refDate, tier: 'Diamante 4+' }, builds: compactBuilds(r.builds).builds };
   // Relaciones entre campeones e itemización por contexto: si el archivo se pasa del presupuesto se sube el mínimo de partidas.
   const BUDGET = 4_000_000;
   let relations = compactRelations(r.relations), minRaw = 5;
   while (JSON.stringify(relations.relations).length > BUDGET && minRaw < 200) { minRaw = Math.ceil(minRaw * 1.5); relations = compactRelations(r.relations, { minRaw }); }
   let ic = compactItemContext(r.relations), icMin = 12;
   while (JSON.stringify(ic.itemContext).length > BUDGET && icMin < 200) { icMin = Math.ceil(icMin * 1.5); ic = compactItemContext(r.relations, { minRaw: icMin }); }
-  const common = { patches: meta.meta.patches, refDate: meta.meta.refDate, tier: 'Master+', games: meta.meta.games, weightedGames: meta.meta.weightedGames, halfLifePatches: meta.meta.halfLifePatches, masterPlus };
+  const common = { patches: meta.meta.patches, refDate: meta.meta.refDate, tier: 'Diamante 4+', games: meta.meta.games, weightedGames: meta.meta.weightedGames, halfLifePatches: meta.meta.halfLifePatches, masterPlus };
   const relationsOut = { meta: { ...common, entries: relations.count, minRaw, fields: REL_FIELDS, note: 'Por campeón+rol: win rate y métricas contra cada campeón enemigo (E) y con cada aliado (A) de cualquier rol, agrupado por el rol del otro. Δ solo contra el rival de línea. Ponderado por parches (vida media 4).' }, relations: relations.relations };
   const itemContextOut = { meta: { ...common, entries: ic.count, minRaw: icMin, note: 'Ítems finales por contexto: ed/ad = mix de daño enemigo/aliado (AP/AD/MIX), el = rival de línea, ec = cada enemigo, ac = cada aliado. base = promedio del campeón.' }, itemContext: ic.itemContext };
   return { meta, drafts, builds: buildsOut, relations: relationsOut, itemContext: itemContextOut, errors };

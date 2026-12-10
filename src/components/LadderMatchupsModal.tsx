@@ -11,7 +11,7 @@ const ROLES = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 const sg = (x: number | null) => (x === null ? '' : `${x > 0 ? '+' : ''}${x}`);
 
-/** Matchups Master+: un campeón en un rol contra otro campeón, primero en la misma línea, después en general y después en los demás roles. */
+/** Matchups Diamante 4+: un campeón en un rol contra otro campeón, primero en la misma línea, después en general y después en los demás roles. */
 export default function LadderMatchupsModal({ isOpen, onClose, allChampions }: { isOpen: boolean; onClose: () => void; allChampions: Champion[] }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement | null>(null);

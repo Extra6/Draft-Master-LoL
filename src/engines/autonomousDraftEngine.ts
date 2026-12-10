@@ -1879,7 +1879,7 @@ export interface CounterpickLabCandidate {
   concreteCosts?: string[];
   /** Puntuación con la que se ordena la lista: laneValue menos el coste de jugar el campeón en un rol poco habitual. */
   rankScore: number;
-  /** Presencia del campeón en ese rol en ladder Master+ (null = sin datos). */
+  /** Presencia del campeón en ese rol en ladder Diamante 4+ (null = sin datos). */
   rolePresence: RoleTier | null;
   /** Puntos descontados de laneValue por rol poco habitual. */
   roleFitPenalty: number;
@@ -1910,7 +1910,7 @@ export function findCounterpicksDeterministic(params: {
     if (exclude.has(cand.id.toLowerCase())) continue;
     const viability = getRoleViabilityAssessment(cand.id, role, cand.tags);
     if (viability.tier === 'NON_VIABLE') continue;
-    // Solo campeones que de verdad se juegan en ese rol en Master+: sin ladder se confía en la viabilidad estática.
+    // Solo campeones que de verdad se juegan en ese rol en Diamante 4+: sin ladder se confía en la viabilidad estática.
     const presence = ladderRoleTier(cand.id, role);
     if (ladderAvailable() && (presence === 'RARE' || presence === null)) continue;
 
@@ -1936,21 +1936,21 @@ export function findCounterpicksDeterministic(params: {
     // Jugar un campeón en un rol poco habitual cuesta ejecución (runas, objetos, oleadas): marginal −6; si además es <20% de sus partidas −2.
     const ownShare = ladderRoleShare(cand.id, role)?.share;
     const roleFitPenalty = (presence === 'FRINGE' ? 6 : 0) + (ownShare !== undefined && ownShare < 0.2 ? 2 : 0);
-    // Evidencia empírica Master+ de este cruce de líneas (la victoria de partida incluye al resto del equipo, pero un cruce con muestra grande pesa más que una regla de kit: tope ±10 con ≥30 partidas, ±6 con 20-29).
+    // Evidencia empírica Diamante 4+ de este cruce de líneas (la victoria de partida incluye al resto del equipo, pero un cruce con muestra grande pesa más que una regla de kit: tope ±10 con ≥30 partidas, ±6 con 20-29).
     const lm = ladderMatchup(role, cand.id, enemyChamp.id);
     let ladderEv: string | undefined, ladderCost: string | undefined, ladderExtra = 0;
     if (lm && lm.games >= 20) {
       const shrunk = (lm.winRate * lm.games + 20) / (lm.games + 40);
-      // Un cruce con muestra sólida y claramente perdedor en Master+ no es una respuesta, diga lo que diga el kit.
+      // Un cruce con muestra sólida y claramente perdedor en Diamante 4+ no es una respuesta, diga lo que diga el kit.
       if (lm.games >= 30 && shrunk < 0.475) continue;
       if (lm.games >= 20 && lm.winRate < 0.44) continue;
       const cap = lm.games >= 30 ? 14 : 8;
       ladderExtra = Math.max(-cap, Math.min(cap, (shrunk - 0.5) * 130));
       const pct = Math.round(lm.winRate * 100), n = Math.round(lm.games);
-      if (shrunk >= 0.54) ladderEv = `En Master+ (${n} partidas con este cruce de ${role}) ${cand.name} gana el ${pct}% de las partidas contra ${enemyChamp.name}.`;
-      else if (shrunk <= 0.46) ladderCost = `En Master+ (${n} partidas con este cruce de ${role}) ${cand.name} solo gana el ${pct}% de las partidas contra ${enemyChamp.name}.`;
+      if (shrunk >= 0.54) ladderEv = `En Diamante 4+ (${n} partidas con este cruce de ${role}) ${cand.name} gana el ${pct}% de las partidas contra ${enemyChamp.name}.`;
+      else if (shrunk <= 0.46) ladderCost = `En Diamante 4+ (${n} partidas con este cruce de ${role}) ${cand.name} solo gana el ${pct}% de las partidas contra ${enemyChamp.name}.`;
     }
-    // Sin cruce medido: el rendimiento general del campeón en este rol en Master+ (encogido hacia 50%) aporta hasta ±4.
+    // Sin cruce medido: el rendimiento general del campeón en este rol en Diamante 4+ (encogido hacia 50%) aporta hasta ±4.
     if (!lm || lm.games < 20) {
       const lr = ladderChampionStats(cand.id, role);
       if (lr && lr.games >= 60) {

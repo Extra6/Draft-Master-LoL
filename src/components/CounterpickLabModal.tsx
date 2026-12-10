@@ -63,7 +63,7 @@ export default function CounterpickLabModal({
 
   const partnerRole: Role = role === 'ADC' ? 'SUPPORT' : 'ADC';
 
-  // Rivales posibles: por defecto solo quienes se juegan de ese rol en Master+, ordenados según el criterio elegido (sin cortar la lista).
+  // Rivales posibles: por defecto solo quienes se juegan de ese rol en Diamante 4+, ordenados según el criterio elegido (sin cortar la lista).
   const filteredEnemyList = useMemo(() => {
     const q = enemySearch.trim().toLowerCase();
     const pool = onlyRolePlayers ? champsPlayedInRole(allChampions, role, 0.3) : allChampions;

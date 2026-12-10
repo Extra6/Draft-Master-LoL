@@ -4,7 +4,7 @@
  *
  * Coach de mejora personal: lee TU historial analizado y elige 3 áreas prioritarias con una meta medible y
  * progreso. Los valores medidos son DATOS (tus partidas); las metas de referencia son LECTURA (umbrales de
- * Draftmaster, no estadísticas Master+ medidas) y así se rotulan. Función pura.
+ * Draftmaster, no estadísticas Diamante 4+ medidas) y así se rotulan. Función pura.
  */
 import type { Role } from '../types';
 import type { HistoryEntry } from '../companion/historyStore';

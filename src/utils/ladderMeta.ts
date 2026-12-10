@@ -41,7 +41,7 @@ export function ladderRoleShare(id: string, role: string): { share: number; tota
 }
 
 /**
- * Ajuste empírico (en puntos de laneValue) por el historial de la línea en ladder Master+.
+ * Ajuste empírico (en puntos de laneValue) por el historial de la línea en ladder Diamante 4+.
  * Tasa de victoria encogida hacia 50% (K=40), recién con ≥15 partidas ponderadas, tope ±4 puntos:
  * la victoria de partida incluye el resto del equipo, así que pesa poco. Antisimétrico: (a,b) = −(b,a).
  */
@@ -80,7 +80,7 @@ export function ladderPriority(id: string): number | null {
 export const ladderPatches = (): Record<string, number> => ((data.meta as any)?.patches ?? {}) as Record<string, number>;
 
 /**
- * Fuerza de un campeón en un rol: winrate de ladder Master+ contraído hacia 50% (K=40) menos 0.5.
+ * Fuerza de un campeón en un rol: winrate de ladder Diamante 4+ contraído hacia 50% (K=40) menos 0.5.
  * Es la señal que el backtest validó (coeficiente con IC95% > 0 y mejora el acierto en partidas más nuevas).
  * Null con menos de 30 partidas en ese rol.
  */
@@ -114,7 +114,7 @@ export function ladderRoleWeight(id: string, role: string): number {
   return Math.max(0, Math.min(1, (n / (c.n || 1) - 0.05) / 0.2));
 }
 
-/** Distribución pura de roles en Master+ (sin winrates), activa incluso con DM_DISABLE_LADDER=1. */
+/** Distribución pura de roles en Diamante 4+ (sin winrates), activa incluso con DM_DISABLE_LADDER=1. */
 export function ladderRolePopularity(
   id: string,
   role: string
@@ -139,7 +139,7 @@ export function ladderSummary(now: number = Date.now()): LadderSummary | null {
   const mainPatch = Object.entries(patches).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   const end = Array.isArray(m.dateRange) ? Date.parse(`${m.dateRange[1]}T23:59:59Z`) : NaN;
   const ageDays = Number.isFinite(end) ? Math.max(0, Math.floor((now - end) / 86400000)) : null;
-  return { games: m.games, patches, mainPatch, dateRange: Array.isArray(m.dateRange) ? [m.dateRange[0], m.dateRange[1]] : null, refDate: m.refDate ?? null, regions: String(m.region ?? ''), tier: String(m.tier ?? 'Master+'), ageDays, stale: ageDays != null && ageDays > 21, masterVerified: Boolean(m.masterPlus?.verified), masterMinPlayers: typeof m.masterPlus?.minPlayers === 'number' ? m.masterPlus.minPlayers : null, generatedAt: typeof m.generatedAt === 'string' ? m.generatedAt : null, added: typeof m.update?.added === 'number' ? m.update.added : null, previousGames: typeof m.update?.previousGames === 'number' ? m.update.previousGames : null, newestPatch: sortedPatches[sortedPatches.length - 1] ?? null, oldestPatch: sortedPatches[0] ?? null };
+  return { games: m.games, patches, mainPatch, dateRange: Array.isArray(m.dateRange) ? [m.dateRange[0], m.dateRange[1]] : null, refDate: m.refDate ?? null, regions: String(m.region ?? ''), tier: String(m.tier ?? 'Diamante 4+'), ageDays, stale: ageDays != null && ageDays > 21, masterVerified: Boolean(m.masterPlus?.verified), masterMinPlayers: typeof m.masterPlus?.minPlayers === 'number' ? m.masterPlus.minPlayers : null, generatedAt: typeof m.generatedAt === 'string' ? m.generatedAt : null, added: typeof m.update?.added === 'number' ? m.update.added : null, previousGames: typeof m.update?.previousGames === 'number' ? m.update.previousGames : null, newestPatch: sortedPatches[sortedPatches.length - 1] ?? null, oldestPatch: sortedPatches[0] ?? null };
 }
 
 /** Versión de Data Dragon ("16.23.1") → parche de temporada ("26.23"). Devuelve null si no es reconocible. */
@@ -167,7 +167,7 @@ function roleTotals(): Record<string, number> {
   return totals;
 }
 
-/** Partidas y victorias de un campeón en ladder Master+ (en un rol, o en total si no se indica). null = sin muestra mínima. */
+/** Partidas y victorias de un campeón en ladder Diamante 4+ (en un rol, o en total si no se indica). null = sin muestra mínima. */
 export function ladderChampionStats(id: string, role?: string): { games: number; wins: number; winRate: number } | null {
   const c = data.champions?.[id];
   if (!c) return null;
@@ -188,7 +188,7 @@ export type RoleTier = 'CORE' | 'FRINGE' | 'RARE';
 const CORE_COVERAGE = 0.85, FRINGE_COVERAGE = 0.97;
 let roleTierCache: { src: unknown; tiers: Record<string, Map<string, RoleTier>> } | null = null;
 /**
- * Presencia real de un campeón en un rol en ladder Master+, por cobertura de partidas del rol: los que juntan el primer 85% son
+ * Presencia real de un campeón en un rol en ladder Diamante 4+, por cobertura de partidas del rol: los que juntan el primer 85% son
  * "núcleo", hasta el 97% "marginales" y el resto "raros". null = sin datos de ladder o el campeón no figura en ese rol.
  */
 export function ladderRoleTier(id: string, role: string): RoleTier | null {
@@ -207,7 +207,7 @@ export function ladderRoleTier(id: string, role: string): RoleTier | null {
 }
 
 /**
- * Compañero de línea de bot más frecuente en ladder Master+ (sobre los pares ADC+SUPPORT): el support habitual de un ADC o el ADC
+ * Compañero de línea de bot más frecuente en ladder Diamante 4+ (sobre los pares ADC+SUPPORT): el support habitual de un ADC o el ADC
  * habitual de un support. null si no hay pares con muestra mínima. Sirve para estimar al dúo cuando solo se conoce a uno.
  */
 export function ladderTopBotPartner(id: string, role: 'ADC' | 'SUPPORT'): string | null {

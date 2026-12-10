@@ -1,5 +1,5 @@
 /**
- * Acceso a las relaciones entre campeones y a la itemización por contexto del ladder Master+
+ * Acceso a las relaciones entre campeones y a la itemización por contexto del ladder Diamante 4+
  * (src/data/ladderRelations.json y ladderItemContext.json). Los archivos son grandes: se cargan bajo demanda
  * (`loadLadderRelations()`); hasta entonces las funciones devuelven null.
  * DM_DISABLE_LADDER=1 las apaga (backtests sin fuga).

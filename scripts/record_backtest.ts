@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 
 const dry = process.argv.includes('--dry-run');
 const mmIdx = process.argv.indexOf('--min-master');
-const mm = mmIdx > 0 ? ['--min-master', process.argv[mmIdx + 1]] : []; // por defecto el de los scripts (mayoría Master+)
+const mm = mmIdx > 0 ? ['--min-master', process.argv[mmIdx + 1]] : []; // por defecto el de los scripts (mayoría Diamante 4+)
 const OUT = '.cache/holdout', HIST = 'src/data/backtestHistory.json';
 const run = (args: string[], env: NodeJS.ProcessEnv = {}) => execFileSync('npx', ['tsx', ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
 

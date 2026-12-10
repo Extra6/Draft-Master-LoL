@@ -717,7 +717,7 @@ export function getRoleViabilityAssessment(
     };
   }
 
-  // Fuente de evidencia combinada: pro (Oracle's Elixir) si hay muestra fuerte; si no, ladder Master+ (popularidad por rol).
+  // Fuente de evidencia combinada: pro (Oracle's Elixir) si hay muestra fuerte; si no, ladder Diamante 4+ (popularidad por rol).
   const ladStrong = Boolean(activeLad && activeLad.total >= 60);
   const share = proStrong || (proShare !== null && !activeLad) ? proShare : activeLad ? activeLad.share : null;
   if (share === null) {
@@ -732,11 +732,11 @@ export function getRoleViabilityAssessment(
 
   const sample = proStrong ? proGames : activeLad ? activeLad.total : proGames;
   const srcTag = !proStrong && activeLad ? 'LADDER_MASTER_PLUS' : 'PRO';
-  const srcLabel = !proStrong && activeLad ? `${activeLad.total.toFixed(0)} partidas de ladder Master+` : 'partidas profesionales';
+  const srcLabel = !proStrong && activeLad ? `${activeLad.total.toFixed(0)} partidas de ladder Diamante 4+` : 'partidas profesionales';
   const note = (txt: string) => `${base.justification} Evidencia ${srcTag === 'LADDER_MASTER_PLUS' ? 'ladder' : 'pro'}: ${(share * 100).toFixed(share < 0.1 ? 1 : 0)}% de sus ${srcLabel} en ${role} (${txt}).`;
 
   // Regla transversal: un pick off-meta en JUNGLE (posición con umbral duro de despeje y sostenimiento)
-  // con muestra alta Master+ (>= 150 partidas) y presencia casi nula (< 0.5%) desciende a costoso/no viable.
+  // con muestra alta Diamante 4+ (>= 150 partidas) y presencia casi nula (< 0.5%) desciende a costoso/no viable.
   if (
     role === 'JUNGLE' &&
     base.tier === 'OFF_META_PLAYABLE' &&
@@ -779,7 +779,7 @@ export function getRoleViabilityAssessment(
         label: 'Flex viable',
         flexScore: Math.max(base.flexScore, 72),
         isFlexAmbiguityRelevant: true,
-        justification: note('cuota alta en Master+: flex viable'),
+        justification: note('cuota alta en Diamante 4+: flex viable'),
         costSummary: null,
         structuralScore: base.flexScore,
         empiricalShare: share,
