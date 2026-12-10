@@ -54,7 +54,7 @@ export async function renderDraftPng(d: DraftState, name: (id: string) => string
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d'); if (!g) return null;
   g.fillStyle = '#060c14'; g.fillRect(0, 0, W, H);
-  g.fillStyle = '#c8aa6e'; g.font = '600 28px Georgia, serif'; g.fillText('Draftmaster LoL', 40, 56);
+  g.fillStyle = '#9b8cff'; g.font = '600 28px Georgia, serif'; g.fillText('Draftmaster LoL', 40, 56);
   g.fillStyle = '#7d8a99'; g.font = '14px sans-serif'; g.fillText(new Date().toLocaleDateString('es-AR'), W - 130, 52);
   const col = (x: number, title: string, color: string, picks: DraftSlot[], bans: string[]) => {
     g.fillStyle = color; g.font = '700 18px sans-serif'; g.fillText(title, x, 110);

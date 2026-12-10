@@ -32,6 +32,7 @@ import {
   Activity,
   Download,
   Globe,
+  Search,
 } from 'lucide-react';
 import { AppSection, AuthUser } from '../teamPrep/types';
 import { useTranslation } from '../i18n';
@@ -92,392 +93,123 @@ const TEAM_PREP_ITEMS: {
   { id: 'CALENDAR', labelKey: 'drawer.itemCalendar', hintKey: 'drawer.itemCalendarHint', icon: Calendar },
 ];
 
+type Cat = 'draft' | 'analyze' | 'team' | 'labs';
+interface Feature {
+  id: string; cat: Cat; icon: React.ComponentType<{ className?: string }>;
+  title: string; hint: string; keywords: string; testid?: string; active?: boolean; href?: string; run?: () => void;
+}
+
 export default function SecondaryNavDrawer({
-  isOpen,
-  onClose,
-  activeSection,
-  isLobbyOpen,
-  isCompetitiveMode,
-  onOpenSandbox,
-  onOpenCompetitive,
-  onSelectSection,
-  onOpenDraftLobby,
-  onOpenMechanicalLab,
-  onOpenCounterpickLab,
-  onOpenLadderMatchups,
-  onOpenCompBuilderLab,
-  onOpenTacticalProgress,
-  onOpenImportMatch,
-  onOpenDraftReplay,
-  onOpenAccount,
-  authUser,
-  canOpenReplay,
-  activeSeriesTitle,
-  activeOwnTeamName,
-  canInstallApp,
-  onInstallApp,
-  onOpenDiagnostics,
+  isOpen, onClose, activeSection, isLobbyOpen, isCompetitiveMode,
+  onOpenSandbox, onOpenCompetitive, onSelectSection, onOpenDraftLobby, onOpenMechanicalLab, onOpenCounterpickLab, onOpenLadderMatchups,
+  onOpenCompBuilderLab, onOpenTacticalProgress, onOpenImportMatch, onOpenDraftReplay, onOpenAccount, authUser, canOpenReplay,
+  activeSeriesTitle, activeOwnTeamName, canInstallApp, onInstallApp, onOpenDiagnostics,
 }: SecondaryNavDrawerProps) {
   const { locale, setLocale, t } = useTranslation();
   const drawerRef = useRef<HTMLElement | null>(null);
-  useAccessibleDialog({
-    isOpen,
-    onClose,
-    containerRef: drawerRef,
-  });
-
+  const [q, setQ] = React.useState('');
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  useAccessibleDialog({ isOpen, onClose, containerRef: drawerRef });
+  // El foco al buscador se da DESPUÉS de que el diálogo recuerde el elemento previo (para devolverle el foco al cerrar).
+  React.useEffect(() => { if (isOpen) { const id = setTimeout(() => searchRef.current?.focus(), 0); return () => clearTimeout(id); } }, [isOpen]);
+  React.useEffect(() => { if (!isOpen) setQ(''); }, [isOpen]);
   if (!isOpen) return null;
 
+  const go = (fn?: () => void) => () => { fn?.(); onClose(); };
+  const inSandbox = activeSection === 'SANDBOX' && !isLobbyOpen;
+  const features: Feature[] = [
+    { id: 'sandbox', cat: 'draft', icon: Compass, title: t('drawer.sandboxTitle'), hint: t('drawer.sandboxHint'), keywords: 'sandbox draft practicar practice pick ban', testid: 'nav-sandbox', active: inSandbox && !isCompetitiveMode, run: onOpenSandbox },
+    { id: 'competitive', cat: 'draft', icon: Shield, title: t('drawer.competitiveTitle'), hint: t('drawer.competitiveHint'), keywords: 'competitivo competitive live vivo rival oculto', testid: 'nav-competitive', active: inSandbox && isCompetitiveMode, run: onOpenCompetitive },
+    { id: 'lobby', cat: 'draft', icon: Swords, title: t('drawer.labLobby'), hint: t('hub.hint.lobby'), keywords: 'torneo tournament escenarios scenarios lobby', active: isLobbyOpen, run: onOpenDraftLobby },
+    ...(canOpenReplay ? [{ id: 'replay', cat: 'draft' as const, icon: Clock, title: t('drawer.labReplay'), hint: t('hub.hint.replay'), keywords: 'replay repetir revisar', run: onOpenDraftReplay }] : []),
+    { id: 'history-app', cat: 'analyze', icon: History, title: t('hist.title'), hint: t('hist.navHint'), keywords: 'historial history partidas matches vod coach rofl', testid: 'nav-match-history-app', href: '/?history=1' },
+    { id: 'import', cat: 'analyze', icon: Download, title: t('importMatch.menu'), hint: t('hub.hint.import'), keywords: 'importar import partida match analizar', testid: 'nav-import-match', run: onOpenImportMatch },
+    { id: 'progress', cat: 'analyze', icon: TrendingUp, title: t('drawer.labProgress'), hint: t('hub.hint.progress'), keywords: 'progreso progress evolucion tactico', run: onOpenTacticalProgress },
+    ...(onOpenLadderMatchups ? [{ id: 'matchups', cat: 'labs' as const, icon: BarChart3, title: t('drawer.labMatchups'), hint: t('hub.hint.matchups'), keywords: 'matchups winrate duelo linea ladder diamante build oro', testid: 'nav-lab-matchups', run: onOpenLadderMatchups }] : []),
+    { id: 'counterpick', cat: 'labs', icon: Swords, title: t('drawer.labCounterpick'), hint: t('hub.hint.counterpick'), keywords: 'counter counterpick pick contra', testid: 'nav-lab-counterpick', run: onOpenCounterpickLab },
+    { id: 'comp', cat: 'labs', icon: Layers, title: t('drawer.labCompBuilder'), hint: t('hub.hint.comp'), keywords: 'composicion comp builder 5v5 constructor', run: onOpenCompBuilderLab },
+    { id: 'mechanical', cat: 'labs', icon: Cpu, title: t('drawer.labMechanical'), hint: t('hub.hint.mechanical'), keywords: 'mecanicas mechanical habilidades interacciones', run: onOpenMechanicalLab },
+    ...TEAM_PREP_ITEMS.map((it): Feature => ({ id: it.id, cat: 'team', icon: it.icon, title: it.id === 'MATCH_HISTORY' ? t('hub.teamHistory') : t(it.labelKey), hint: t(it.hintKey), keywords: `${it.id} equipo team prep`, testid: `nav-${it.id.toLowerCase()}`, active: activeSection === it.id && !isLobbyOpen, run: () => onSelectSection(it.id) })),
+  ];
+  const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const query = norm(q.trim());
+  const results = query ? features.filter((f) => query.split(/\s+/).every((w) => norm(`${f.title} ${f.hint} ${f.keywords}`).includes(w))) : [];
+  const start = ['sandbox', 'import', 'matchups'].map((id) => features.find((f) => f.id === id)).filter(Boolean) as Feature[];
+
+  const card = (f: Feature, key: string, big?: boolean) => {
+    const Icon = f.icon;
+    const cls = `group flex items-start gap-3 rounded-xl border text-left transition-all cursor-pointer ${big ? 'p-4' : 'p-3'} ${f.active ? 'border-lo-gold/60 bg-lo-gold/10' : 'border-white/10 bg-white/[0.03] hover:border-lo-gold/40 hover:bg-white/[0.06]'}`;
+    const body = (<>
+      <span className={`shrink-0 rounded-lg grid place-items-center ${big ? 'w-10 h-10' : 'w-8 h-8'} ${f.active ? 'bg-lo-gold text-lo-deep' : 'bg-lo-gold/15 text-lo-gold group-hover:bg-lo-gold/25'}`}><Icon className={big ? 'w-5 h-5' : 'w-4 h-4'} /></span>
+      <span className="min-w-0"><span className={`block font-semibold text-lo-beige ${big ? 'text-sm' : 'text-xs'}`}>{f.title}</span><span className="block text-[11px] leading-snug text-lo-silver/80 mt-0.5">{f.hint}</span></span>
+    </>);
+    return f.href ? <a key={key} href={f.href} data-testid={f.testid} className={cls}>{body}</a> : <button key={key} type="button" data-testid={f.testid} onClick={go(f.run)} className={cls}>{body}</button>;
+  };
+  const cats: { id: Cat; title: string; sub: string }[] = [
+    { id: 'draft', title: t('hub.cat.draft'), sub: t('hub.cat.draftSub') },
+    { id: 'analyze', title: t('hub.cat.analyze'), sub: t('hub.cat.analyzeSub') },
+    { id: 'labs', title: t('hub.cat.labs'), sub: t('hub.cat.labsSub') },
+    { id: 'team', title: t('hub.cat.team'), sub: activeSeriesTitle ? `${t('hub.cat.teamSub')} · ${activeSeriesTitle}` : t('hub.cat.teamSub') },
+  ];
+
   return (
-    <div
-      className="fixed inset-0 z-[70] flex"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('drawer.dialogAria')}
-      id="secondary-nav-drawer"
-    >
-      <div
-        className="fixed inset-0 bg-black/65"
-        onClick={onClose}
-      />
-      <aside ref={drawerRef} tabIndex={-1} className="relative z-10 w-[264px] max-w-[85vw] h-full bg-[#060f19] border-r border-lo-border flex flex-col overflow-y-auto custom-scrollbar">
-        <div className="px-4 py-3.5 border-b border-lo-border flex items-center justify-between">
-          <div>
-            <div className="text-xs font-bold tracking-wide text-lo-beige">
-              Draftmaster
-            </div>
-            <div className="text-[10px] font-mono text-lo-silver">
-              {activeOwnTeamName ? activeOwnTeamName : t('drawer.subtitleDefault')}
-            </div>
+    <div className="fixed inset-0 z-[70] flex items-start justify-center p-3 sm:p-8 overflow-y-auto" role="dialog" aria-modal="true" aria-label={t('drawer.dialogAria')} id="secondary-nav-drawer">
+      <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} />
+      <aside ref={drawerRef} tabIndex={-1} className="relative z-10 w-full max-w-5xl rounded-2xl border border-white/10 bg-lo-deep shadow-2xl">
+        <div className="flex items-center gap-3 px-4 sm:px-6 py-4 border-b border-white/10">
+          <div className="hidden sm:block shrink-0"><div className="text-sm font-bold text-lo-beige">Draftmaster</div><div className="text-[10px] text-lo-silver">{activeOwnTeamName ?? t('drawer.subtitleDefault')}</div></div>
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-lo-silver" />
+            <input data-testid="hub-search" ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) { e.preventDefault(); if (results[0].href) window.location.href = results[0].href; else go(results[0].run)(); } }} placeholder={t('hub.search')} aria-label={t('hub.search')} className="w-full rounded-xl bg-white/[0.05] border border-white/15 pl-9 pr-3 py-2.5 text-sm text-lo-beige placeholder:text-lo-silver/60 focus:border-lo-gold/60 outline-none" />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('nav.closeMenuAria')}
-            className="p-1.5 rounded border border-white/10 text-lo-silver hover:text-white hover:border-white/25 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <button type="button" onClick={onClose} aria-label={t('nav.closeMenuAria')} className="p-2 rounded-lg border border-white/10 text-lo-silver hover:text-white hover:border-white/25 cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
 
-        <div className="p-3 space-y-5 flex-1">
-          {/* Principal */}
-          <div>
-            <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-wider text-lo-silver/75">
-              {t('drawer.sectionMain')}
+        <div className="p-4 sm:p-6 space-y-7">
+          {query ? (
+            <div data-testid="hub-results">
+              {results.length ? <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">{results.map((f) => card(f, f.id))}</div> : <div className="text-sm text-lo-silver">{t('hub.noResults')}</div>}
             </div>
-            <div className="space-y-0.5">
-              <button
-                type="button"
-                data-testid="nav-sandbox"
-                onClick={() => {
-                  onOpenSandbox();
-                  onClose();
-                }}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left text-xs transition-colors cursor-pointer ${
-                  activeSection === 'SANDBOX' && !isLobbyOpen && !isCompetitiveMode
-                    ? 'bg-lo-gold/12 text-lo-gold border border-lo-gold/30 font-semibold'
-                    : 'text-lo-beige hover:bg-white/5 border border-transparent'
-                }`}
-              >
-                <Compass className="w-4 h-4 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div>{t('drawer.sandboxTitle')}</div>
-                  <div className="text-[10px] text-lo-silver/70 font-normal">
-                    {t('drawer.sandboxHint')}
-                  </div>
-                </div>
-              </button>
-              <button
-                type="button"
-                data-testid="nav-competitive"
-                onClick={() => {
-                  onOpenCompetitive();
-                  onClose();
-                }}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left text-xs transition-colors cursor-pointer ${
-                  activeSection === 'SANDBOX' && !isLobbyOpen && isCompetitiveMode
-                    ? 'bg-emerald-500/12 text-emerald-200 border border-emerald-400/40 font-semibold'
-                    : 'text-lo-beige hover:bg-white/5 border border-transparent'
-                }`}
-              >
-                <Shield className="w-4 h-4 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div>{t('drawer.competitiveTitle')}</div>
-                  <div className="text-[10px] text-lo-silver/70 font-normal">
-                    {t('drawer.competitiveHint')}
-                  </div>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Team Prep */}
-          <div>
-            <div className="px-2 pb-1.5 flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-lo-silver/75">
-                {t('drawer.sectionTeamPrep')}
-              </span>
-              {activeSeriesTitle && (
-                <span className="text-[9px] font-mono text-lo-gold truncate max-w-[120px]">
-                  {activeSeriesTitle}
-                </span>
-              )}
-            </div>
-            <div className="space-y-0.5">
-              {TEAM_PREP_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeSection === item.id && !isLobbyOpen;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`nav-${item.id.toLowerCase()}`}
-                    onClick={() => {
-                      onSelectSection(item.id);
-                      onClose();
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left text-xs transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-lo-gold/12 text-lo-gold border border-lo-gold/30 font-semibold'
-                        : 'text-lo-beige/90 hover:bg-white/5 border border-transparent'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0 text-lo-silver" />
-                    <div className="min-w-0 flex-1">
-                      <div>{t(item.labelKey)}</div>
-                      <div className="text-[10px] text-lo-silver/75">{t(item.hintKey)}</div>
-                    </div>
-                  </button>
-                );
-              })}
-              <a
-                href="/?history=1"
-                data-testid="nav-match-history-app"
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-left text-xs text-lo-beige/90 hover:bg-white/5 border border-transparent cursor-pointer"
-              >
-                <div className="min-w-0 flex-1">
-                  <div>{t('hist.title')}</div>
-                  <div className="text-[10px] text-lo-silver/75">{t('hist.navHint')}</div>
-                </div>
-              </a>
-            </div>
-          </div>
-
-          {/* Modos y Laboratorios */}
-          <div>
-            <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-wider text-lo-silver/75">
-              {t('drawer.sectionLabs')}
-            </div>
-            <div className="space-y-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenDraftLobby();
-                  onClose();
-                }}
-                className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs transition-colors cursor-pointer ${
-                  isLobbyOpen
-                    ? 'bg-lo-gold/12 text-lo-gold border border-lo-gold/30 font-semibold'
-                    : 'text-lo-silver hover:text-lo-beige hover:bg-white/5 border border-transparent'
-                }`}
-              >
-                <Swords className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('drawer.labLobby')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenMechanicalLab();
-                  onClose();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
-              >
-                <Cpu className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('drawer.labMechanical')}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="nav-lab-counterpick"
-                onClick={() => {
-                  onOpenCounterpickLab();
-                  onClose();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
-              >
-                <Swords className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('drawer.labCounterpick')}</span>
-              </button>
-              {onOpenLadderMatchups && (
-                <button
-                  data-testid="nav-lab-matchups"
-                  onClick={() => { onOpenLadderMatchups(); onClose(); }}
-                  className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
-                >
-                  <Swords className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t('drawer.labMatchups')}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenCompBuilderLab();
-                  onClose();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
-              >
-                <Layers className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('drawer.labCompBuilder')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenTacticalProgress();
-                  onClose();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
-              >
-                <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('drawer.labProgress')}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="nav-import-match"
-                onClick={() => {
-                  onOpenImportMatch();
-                  onClose();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('importMatch.menu')}</span>
-              </button>
-              {canOpenReplay && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenDraftReplay();
-                    onClose();
-                  }}
-                  className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-left text-xs text-lo-silver hover:text-lo-beige hover:bg-white/5 cursor-pointer"
-                >
-                  <Clock className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t('drawer.labReplay')}</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          <LadderEvidenceInfo />
-          <BacktestHistoryPanel />
-
-          <div className="pt-2 border-t border-white/10 space-y-2">
-            {/* Selector de idioma */}
-            <div className="flex items-center justify-between px-2 py-1 text-[11px] text-lo-silver">
-              <span className="inline-flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-lo-gold" />
-                {t('common.language')}
-              </span>
-              <div className="inline-flex rounded-md border border-white/15 overflow-hidden">
-                <button
-                  type="button"
-                  data-testid="locale-toggle-es"
-                  onClick={() => setLocale('es')}
-                  aria-pressed={locale === 'es'}
-                  className={`px-2 py-0.5 text-[10px] font-mono font-bold cursor-pointer ${
-                    locale === 'es'
-                      ? 'bg-lo-gold text-lo-deep'
-                      : 'bg-transparent text-lo-silver hover:text-white'
-                  }`}
-                >
-                  ES
-                </button>
-                <button
-                  type="button"
-                  data-testid="locale-toggle-en"
-                  onClick={() => setLocale('en')}
-                  aria-pressed={locale === 'en'}
-                  className={`px-2 py-0.5 text-[10px] font-mono font-bold cursor-pointer ${
-                    locale === 'en'
-                      ? 'bg-lo-gold text-lo-deep'
-                      : 'bg-transparent text-lo-silver hover:text-white'
-                  }`}
-                >
-                  EN
-                </button>
+          ) : (
+            <>
+              <section data-testid="hub-start">
+                <h3 className="text-[11px] font-bold uppercase tracking-widest text-lo-gold mb-1">{t('hub.start')}</h3>
+                <p className="text-xs text-lo-silver mb-3">{t('hub.startSub')}</p>
+                <div className="grid md:grid-cols-3 gap-3">{start.map((f) => card({ ...f, testid: undefined }, 's' + f.id, true))}</div>
+              </section>
+              <div className="grid md:grid-cols-2 gap-x-8 gap-y-7">
+                {cats.map((c) => (
+                  <section key={c.id}>
+                    <h3 className="text-[11px] font-bold uppercase tracking-widest text-lo-gold">{c.title}</h3>
+                    <p className="text-[11px] text-lo-silver/80 mb-2">{c.sub}</p>
+                    <div className="grid sm:grid-cols-2 gap-2">{features.filter((f) => f.cat === c.id).map((f) => card(f, f.id))}</div>
+                  </section>
+                ))}
               </div>
-            </div>
+              <details className="rounded-xl border border-white/10 bg-white/[0.02] p-3" data-testid="hub-data">
+                <summary className="cursor-pointer text-xs font-semibold text-lo-beige">{t('hub.data')}</summary>
+                <div className="mt-3 space-y-3"><LadderEvidenceInfo /><BacktestHistoryPanel /></div>
+              </details>
+            </>
+          )}
 
-            {canInstallApp && onInstallApp && (
-              <button
-                type="button"
-                data-testid="pwa-install-btn"
-                onClick={() => {
-                  onInstallApp();
-                  onClose();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md border border-lo-gold/30 bg-lo-gold/10 hover:bg-lo-gold/20 text-left text-xs text-lo-gold transition-colors cursor-pointer"
-              >
-                <Download className="w-4 h-4 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold">{t('drawer.installApp')}</div>
-                  <div className="text-[10px] text-lo-silver/80 truncate">
-                    {t('drawer.installAppHint')}
-                  </div>
-                </div>
-              </button>
-            )}
-
-            {onOpenDiagnostics && (
-              <button
-                type="button"
-                data-testid="drawer-diagnostics-btn"
-                onClick={() => {
-                  onOpenDiagnostics();
-                  onClose();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md border border-white/10 hover:border-lo-gold/30 text-left text-xs text-lo-silver hover:text-lo-beige transition-colors cursor-pointer"
-              >
-                <Activity className="w-3.5 h-3.5 text-lo-gold shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div>{t('drawer.diagnostics')}</div>
-                  <div className="text-[10px] text-lo-silver/70 truncate">
-                    {t('drawer.diagnosticsHint')}
-                  </div>
-                </div>
-              </button>
-            )}
-
-            {onOpenAccount && (
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenAccount();
-                  onClose();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md border border-white/10 bg-black/25 hover:border-lo-gold/40 text-left text-xs transition-colors cursor-pointer"
-              >
-                {authUser ? (
-                  <Cloud className="w-4 h-4 text-emerald-300 shrink-0" />
-                ) : (
-                  <User className="w-4 h-4 text-lo-gold shrink-0" />
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="text-lo-beige font-medium truncate">
-                    {authUser ? `@${authUser.username}` : t('drawer.signInAccount')}
-                  </div>
-                  <div className="text-[10px] text-lo-silver/70 truncate">
-                    {authUser ? t('drawer.syncActive') : t('drawer.syncDevices')}
-                  </div>
-                </div>
-              </button>
-            )}
+          <div className="pt-4 border-t border-white/10 flex flex-wrap items-center gap-3 text-[11px] text-lo-silver">
+            <span className="inline-flex items-center gap-1.5"><Globe className="w-3.5 h-3.5 text-lo-gold" />{t('common.language')}
+              <span className="inline-flex rounded-md border border-white/15 overflow-hidden">
+                {(['es', 'en'] as const).map((l) => <button key={l} type="button" data-testid={`locale-toggle-${l}`} onClick={() => setLocale(l)} aria-pressed={locale === l} className={`px-2 py-0.5 text-[10px] font-bold cursor-pointer ${locale === l ? 'bg-lo-gold text-lo-deep' : 'text-lo-silver hover:text-white'}`}>{l.toUpperCase()}</button>)}
+              </span>
+            </span>
+            {canInstallApp && onInstallApp && <button type="button" data-testid="pwa-install-btn" onClick={go(onInstallApp)} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-lo-gold/30 bg-lo-gold/10 text-lo-gold cursor-pointer"><Download className="w-3.5 h-3.5" />{t('drawer.installApp')}</button>}
+            {onOpenDiagnostics && <button type="button" data-testid="drawer-diagnostics-btn" onClick={go(onOpenDiagnostics)} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/10 hover:border-lo-gold/30 cursor-pointer"><Activity className="w-3.5 h-3.5 text-lo-gold" />{t('drawer.diagnostics')}</button>}
+            {onOpenAccount && <button type="button" onClick={go(onOpenAccount)} className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/10 hover:border-lo-gold/40 cursor-pointer">{authUser ? <Cloud className="w-3.5 h-3.5 text-emerald-300" /> : <User className="w-3.5 h-3.5 text-lo-gold" />}{authUser ? `@${authUser.username}` : t('drawer.signInAccount')}</button>}
+            <span className="hidden sm:inline text-lo-silver/60">{t('hub.shortcut')}</span>
           </div>
         </div>
       </aside>
     </div>
   );
 }
+
 
 /** Qué datos reales de ladder alimentan al motor: parche, tamaño de muestra, fechas y antigüedad. */
 function LadderEvidenceInfo() {

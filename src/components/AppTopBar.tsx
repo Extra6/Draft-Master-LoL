@@ -1,5 +1,5 @@
-import React from "react";
-import { Menu, ArrowLeft, Cloud, User, Settings } from "lucide-react";
+import React, { useEffect } from "react";
+import { LayoutGrid, ArrowLeft, Cloud, User, Settings } from "lucide-react";
 import { useTranslation } from "../i18n";
 import { DATA_DRAGON_VERSION } from "../engines/interactions/abilityModels";
 import { DRAFT_ORDER } from "../types";
@@ -22,8 +22,12 @@ interface AppTopBarProps {
 /** Barra superior: menú, parche/sección, progreso del draft, cuenta y ajustes. */
 export default function AppTopBar({ activeSection, showLobby, isBuilderMode, turnIndex, authUser, onOpenMenu, onBackToSandbox, onOpenAccount, onOpenSettings }: AppTopBarProps) {
   const { t } = useTranslation();
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); onOpenMenu(); } };
+    window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
+  }, [onOpenMenu]);
   return (
-    <nav className="h-12 lg:h-14 flex flex-row items-center justify-between px-2 sm:px-3 lg:px-6 border-b border-white/10 bg-lo-deep/80 backdrop-blur-xl shadow-[0_1px_0_rgba(200,170,110,0.12)] sticky top-0 z-50 gap-2 shrink-0">
+    <nav className="h-12 lg:h-14 flex flex-row items-center justify-between px-2 sm:px-3 lg:px-6 border-b border-white/10 bg-lo-deep/80 backdrop-blur-xl shadow-[0_1px_0_rgba(155, 140, 255,0.12)] sticky top-0 z-50 gap-2 shrink-0">
       <div className="flex items-center min-w-0 gap-3">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
@@ -34,8 +38,8 @@ export default function AppTopBar({ activeSection, showLobby, isBuilderMode, tur
             title={t("nav.menuAria")}
             className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/[0.04] border border-white/15 rounded-lg text-lo-beige hover:border-lo-gold/50 hover:text-lo-gold transition-colors text-[10px] font-semibold uppercase tracking-wider shrink-0 cursor-pointer min-h-[36px]"
           >
-            <Menu className="w-4 h-4" />
-            <span className="hidden sm:inline">{t("nav.menu")}</span>
+            <LayoutGrid className="w-4 h-4" />
+            <span className="hidden sm:inline">{t("hub.open")}<kbd className="ml-1 rounded border border-white/20 px-1 text-[9px] text-lo-silver/80">Ctrl K</kbd></span>
           </button>
 
           <div className="flex flex-col gap-0.5">

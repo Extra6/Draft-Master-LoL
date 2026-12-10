@@ -355,7 +355,7 @@ export default function CounterpickLabModal({
                       onClick={() => setSelectedCandidate(cand)}
                       className={`w-full text-left p-3 rounded-xl border transition-all flex items-center gap-3 ${
                         isSelected
-                          ? 'bg-lo-gold/15 border-lo-gold shadow-[0_0_18px_rgba(200,170,110,0.2)]'
+                          ? 'bg-lo-gold/15 border-lo-gold shadow-[0_0_18px_rgba(155, 140, 255,0.2)]'
                           : 'bg-white/[0.03] border-white/10 hover:border-white/25'
                       }`}
                     >

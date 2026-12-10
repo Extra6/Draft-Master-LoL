@@ -78,9 +78,9 @@ export function ChampionGridResults({ draft, filteredChampions, gridChampSynergi
                                 isDisabled
                                   ? "opacity-40 grayscale-[0.8] border-transparent cursor-not-allowed"
                                   : previewChamp?.id === champ.id
-                                    ? "border-lo-gold ring-2 ring-lo-gold/40 scale-105 z-10 shadow-[0_8px_24px_-6px_rgba(200,170,110,0.45)] cursor-pointer"
+                                    ? "border-lo-gold ring-2 ring-lo-gold/40 scale-105 z-10 shadow-[0_8px_24px_-6px_rgba(155, 140, 255,0.45)] cursor-pointer"
                                     : hasGridSynergy
-                                      ? "border-lo-gold scale-[1.02] shadow-[0_0_15px_rgba(200,170,110,0.5)] z-10 cursor-pointer"
+                                      ? "border-lo-gold scale-[1.02] shadow-[0_0_15px_rgba(155, 140, 255,0.5)] z-10 cursor-pointer"
                                       : "border-white/10 hover:border-lo-gold/60 hover:scale-[1.04] hover:shadow-[0_8px_20px_-8px_rgba(0,0,0,0.8)] cursor-pointer"
                               }`}
                             >
@@ -122,7 +122,7 @@ export function ChampionGridResults({ draft, filteredChampions, gridChampSynergi
 
                               {/* Synergy indicator sparkle badge */}
                               {hasGridSynergy && !isFearlessLocked && (
-                                <div className="absolute top-1 right-1 z-10 bg-lo-gold text-lo-deep p-0.5 rounded-full shadow-[0_0_8px_#c8aa6e]">
+                                <div className="absolute top-1 right-1 z-10 bg-lo-gold text-lo-deep p-0.5 rounded-full shadow-[0_0_8px_#9b8cff]">
                                   <Sparkles className="w-2.5 h-2.5 animate-pulse" />
                                 </div>
                               )}

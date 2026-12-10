@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-serif: "Cinzel", "Cormorant Garamond", Georgia, serif;
+  --font-serif: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   /* Las etiquetas técnicas dejan de ser monoespaciadas: más limpias y legibles, con números tabulares. */
   --font-mono: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -10,29 +10,31 @@
   --tracking-wider: 0.05em;
   --tracking-widest: 0.1em;
   
-  --color-lo-deep: #060c14;
-  --color-lo-gold: #c8aa6e;
-  --color-lo-silver: #b3aea0;
-  --color-lo-beige: #f0e6d2;
-  --color-lo-blue: #00a3db;
-  --color-lo-red: #ee5a5a;
-  --color-lo-border: #151e2b;
-  --color-lo-gray: #2b3340;
+  --color-lo-deep: #0b0c14;
+  --color-lo-gold: #9b8cff;
+  --color-lo-silver: #aab0c6;
+  --color-lo-beige: #eef0f8;
+  --color-lo-blue: #38bdf8;
+  --color-lo-red: #f0616d;
+  --color-lo-border: #181b29;
+  --color-lo-gray: #2d3247;
 }
 
 @layer base {
+  .font-serif { font-style: normal !important; font-weight: 650; letter-spacing: -0.01em; }
+  .italic { font-style: normal; }
   body {
     @apply bg-lo-deep text-lo-beige font-sans antialiased;
     background-image:
-      radial-gradient(1200px 600px at 12% -10%, rgba(200, 170, 110, 0.07), transparent 60%),
-      radial-gradient(900px 500px at 105% 0%, rgba(0, 163, 219, 0.06), transparent 55%);
+      radial-gradient(1200px 600px at 12% -10%, rgba(155, 140, 255, 0.07), transparent 60%),
+      radial-gradient(900px 500px at 105% 0%, rgba(56, 189, 248, 0.05), transparent 55%);
     background-attachment: fixed;
   }
   ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-thumb { background: rgba(200, 170, 110, 0.25); border-radius: 8px; }
-  ::-webkit-scrollbar-thumb:hover { background: rgba(200, 170, 110, 0.45); }
-  input[type='checkbox'], input[type='radio'] { accent-color: #c8aa6e; width: 1rem; height: 1rem; cursor: pointer; }
-  :focus-visible { outline: 2px solid rgba(200, 170, 110, 0.7); outline-offset: 2px; border-radius: 6px; }
+  ::-webkit-scrollbar-thumb { background: rgba(155, 140, 255, 0.25); border-radius: 8px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(155, 140, 255, 0.45); }
+  input[type='checkbox'], input[type='radio'] { accent-color: #9b8cff; width: 1rem; height: 1rem; cursor: pointer; }
+  :focus-visible { outline: 2px solid rgba(155, 140, 255, 0.7); outline-offset: 2px; border-radius: 6px; }
   button { transition-property: color, background-color, border-color, opacity, transform; transition-duration: 150ms; }
   button:not(:disabled):active { transform: scale(0.98); }
 }
@@ -66,8 +68,8 @@
   --ds-surface-1: rgba(255, 255, 255, 0.035);
   --ds-surface-2: rgba(255, 255, 255, 0.06);
   --ds-line: rgba(255, 255, 255, 0.09);
-  --ds-line-strong: rgba(200, 170, 110, 0.38);
-  --ds-ring: 0 0 0 1px rgba(200, 170, 110, 0.35), 0 8px 28px -12px rgba(0, 0, 0, 0.7);
+  --ds-line-strong: rgba(155, 140, 255, 0.38);
+  --ds-ring: 0 0 0 1px rgba(155, 140, 255, 0.35), 0 8px 28px -12px rgba(0, 0, 0, 0.7);
   --ds-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
@@ -78,11 +80,11 @@ body {
   text-rendering: optimizeLegibility;
   line-height: 1.5;
   background-image:
-    radial-gradient(1100px 520px at 10% -12%, rgba(200, 170, 110, 0.085), transparent 62%),
+    radial-gradient(1100px 520px at 10% -12%, rgba(155, 140, 255, 0.085), transparent 62%),
     radial-gradient(900px 480px at 104% -4%, rgba(0, 163, 219, 0.07), transparent 58%),
     linear-gradient(180deg, #08101a 0%, #060c14 100%);
 }
-::selection { background: rgba(200, 170, 110, 0.32); color: #fff; }
+::selection { background: rgba(155, 140, 255, 0.32); color: #fff; }
 
 /* Tipografía: sin cursiva ornamental en cuerpo; títulos serif en vertical con aire. */
 .italic { font-style: normal; }
@@ -117,10 +119,10 @@ input:not([type='checkbox']):not([type='radio']), textarea, select {
 }
 input:not([type='checkbox']):not([type='radio']):focus, textarea:focus, select:focus {
   outline: none;
-  border-color: rgba(200, 170, 110, 0.65) !important;
-  box-shadow: 0 0 0 3px rgba(200, 170, 110, 0.14);
+  border-color: rgba(155, 140, 255, 0.65) !important;
+  box-shadow: 0 0 0 3px rgba(155, 140, 255, 0.14);
 }
-:focus-visible { outline: 2px solid rgba(200, 170, 110, 0.75); outline-offset: 2px; }
+:focus-visible { outline: 2px solid rgba(155, 140, 255, 0.75); outline-offset: 2px; }
 ::placeholder { color: rgba(210, 205, 192, 0.78); }
 
 /* Contraste mínimo WCAG AA en tema oscuro para etiquetas secundarias atenuadas. */
@@ -132,7 +134,7 @@ input:not([type='checkbox']):not([type='radio']):focus, textarea:focus, select:f
 }
 
 /* Scroll discreto. */
-* { scrollbar-width: thin; scrollbar-color: rgba(200, 170, 110, 0.28) transparent; }
+* { scrollbar-width: thin; scrollbar-color: rgba(155, 140, 255, 0.28) transparent; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* Componentes base reutilizables. */

@@ -2816,7 +2816,7 @@ export default function App() {
               <div className="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-lo-gold/25" />
 
               <div className="text-center mb-8 relative">
-                <div className="inline-flex items-center gap-2 px-3 py-1 bg-lo-gold/5 border border-lo-gold/20 rounded-full mb-3 shadow-[0_0_15px_rgba(200,170,110,0.1)]">
+                <div className="inline-flex items-center gap-2 px-3 py-1 bg-lo-gold/5 border border-lo-gold/20 rounded-full mb-3 shadow-[0_0_15px_rgba(155, 140, 255,0.1)]">
                   <Trophy className="w-3.5 h-3.5 text-lo-gold" />
                   <span className="text-[9px] font-bold uppercase tracking-[0.25em] text-lo-gold">
                     Configuración de Sala
@@ -2843,7 +2843,7 @@ export default function App() {
                       onClick={() => setSelectedFormat("TOURNAMENT")}
                       className={`w-full text-left p-4 rounded-2xl border transition-all relative overflow-hidden group ${
                         selectedFormat === "TOURNAMENT"
-                          ? "border-lo-gold bg-lo-gold/10 shadow-[0_0_20px_rgba(200,170,110,0.15)] ring-1 ring-lo-gold/30"
+                          ? "border-lo-gold bg-lo-gold/10 shadow-[0_0_20px_rgba(155, 140, 255,0.15)] ring-1 ring-lo-gold/30"
                           : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
                       }`}
                     >
@@ -2879,7 +2879,7 @@ export default function App() {
                       }}
                       className={`w-full text-left p-4 rounded-2xl border transition-all relative overflow-hidden group cursor-pointer select-none ${
                         selectedFormat === "SCENARIO"
-                          ? "border-lo-gold bg-lo-gold/10 shadow-[0_0_20px_rgba(200,170,110,0.15)] ring-1 ring-lo-gold/30"
+                          ? "border-lo-gold bg-lo-gold/10 shadow-[0_0_20px_rgba(155, 140, 255,0.15)] ring-1 ring-lo-gold/30"
                           : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
                       }`}
                     >
@@ -3020,7 +3020,7 @@ export default function App() {
                               });
                             }
                           }}
-                          className={`flex-1 min-w-0 max-w-[36px] h-9 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "BLUE" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
+                          className={`flex-1 min-w-0 max-w-[36px] h-9 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "BLUE" ? "border-lo-gold shadow-[0_0_10px_rgba(155, 140, 255,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
                         >
                           {slot.championId ? (
                             <img
@@ -3105,7 +3105,7 @@ export default function App() {
                               });
                             }
                           }}
-                          className={`flex-1 min-w-0 max-w-[36px] h-9 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "RED" ? "border-lo-gold shadow-[0_0_10px_rgba(200,170,110,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
+                          className={`flex-1 min-w-0 max-w-[36px] h-9 rounded border overflow-hidden flex items-center justify-center transition-all ${activeSlot?.type === "PICK" && activeSlot.role === slot.role && activeSlot.side === "RED" ? "border-lo-gold shadow-[0_0_10px_rgba(155, 140, 255,0.6)] bg-lo-gold/20 scale-110" : "border-white/5 bg-lo-border/20"}`}
                         >
                           {slot.championId ? (
                             <img
@@ -3474,7 +3474,7 @@ export default function App() {
                       <div
                         className={`p-4 rounded-xl backdrop-blur-sm border ${
                           isScenarioComplete
-                            ? "bg-lo-gold/10 border-lo-gold/40 shadow-[0_0_25px_rgba(200,170,110,0.15)]"
+                            ? "bg-lo-gold/10 border-lo-gold/40 shadow-[0_0_25px_rgba(155, 140, 255,0.15)]"
                             : "bg-lo-border/40 border-lo-gray/30"
                         }`}
                       >
@@ -3542,7 +3542,7 @@ export default function App() {
                     <motion.div
                       animate={{ rotate: 360, scale: [1, 1.2, 1] }}
                       transition={{ duration: 3, repeat: Infinity }}
-                      className="w-32 h-32 relative flex items-center justify-center p-8 bg-lo-gold/10 border border-lo-gold/30 rounded-full mb-8 shadow-[0_0_50px_rgba(200,170,110,0.2)]"
+                      className="w-32 h-32 relative flex items-center justify-center p-8 bg-lo-gold/10 border border-lo-gold/30 rounded-full mb-8 shadow-[0_0_50px_rgba(155, 140, 255,0.2)]"
                     >
                       <Brain className="w-16 h-16 text-lo-gold" />
                     </motion.div>
@@ -3810,8 +3810,8 @@ export default function App() {
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         .custom-scrollbar::-webkit-scrollbar { width: 4px; }
         .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(200,170,110,0.1); border-radius: 10px; }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(200,170,110,0.2); }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(155, 140, 255,0.1); border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(155, 140, 255,0.2); }
         .animate-spin-slow { animation: spin 10s linear infinite; }
         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
       `}</style>

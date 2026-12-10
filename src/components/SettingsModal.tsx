@@ -513,7 +513,7 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
               <div className="pt-4 border-t border-white/5 flex gap-4">
                 <button
                   onClick={() => setShowConfig(false)}
-                  className="flex-1 py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.2em] text-xs rounded-xl hover:bg-white transition-all shadow-[0_0_30px_rgba(200,170,110,0.2)] active:scale-95"
+                  className="flex-1 py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.2em] text-xs rounded-xl hover:bg-white transition-all shadow-[0_0_30px_rgba(155, 140, 255,0.2)] active:scale-95"
                 >
                   {t("settings.apply")}
                 </button>

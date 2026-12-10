@@ -53,7 +53,7 @@ export function ChampionPreviewBar({ activeSlot, draft, evaluating, evaluation, 
                       />
 
                       <div className="relative z-10 flex flex-col md:flex-row items-center gap-4 lg:gap-6">
-                        <div className="w-20 h-20 lg:w-28 lg:h-28 rounded-xl overflow-hidden border-2 border-lo-gold shadow-[0_0_25px_rgba(200,170,110,0.35)] shrink-0">
+                        <div className="w-20 h-20 lg:w-28 lg:h-28 rounded-xl overflow-hidden border-2 border-lo-gold shadow-[0_0_25px_rgba(155, 140, 255,0.35)] shrink-0">
                           <img
                             src={getChampIconUrl(previewChamp.id)}
                             alt={previewChamp.name}
@@ -124,7 +124,7 @@ export function ChampionPreviewBar({ activeSlot, draft, evaluating, evaluation, 
                                           activeSlot?.type === "PICK" &&
                                           activeSlot.role === role &&
                                           activeSlot.side === previewSide
-                                            ? "bg-lo-gold border-lo-gold text-lo-deep shadow-[0_0_10px_rgba(200,170,110,0.5)]"
+                                            ? "bg-lo-gold border-lo-gold text-lo-deep shadow-[0_0_10px_rgba(155, 140, 255,0.5)]"
                                             : isTaken
                                               ? "bg-lo-gray/10 border-lo-gray/20 text-lo-gray/40 cursor-not-allowed opacity-30 shadow-none"
                                               : "bg-white/5 border-white/10 text-lo-silver hover:border-lo-gold/50"

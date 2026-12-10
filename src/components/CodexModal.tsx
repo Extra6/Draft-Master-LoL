@@ -170,7 +170,7 @@ export default function CodexModal({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.9, y: 30 }}
         transition={{ type: "spring", damping: 25, stiffness: 180 }}
-        className="relative w-full max-w-5xl bg-lo-deep border border-lo-gold/40 rounded-3xl overflow-hidden shadow-[0_0_60px_rgba(200,170,110,0.15)] my-8"
+        className="relative w-full max-w-5xl bg-lo-deep border border-lo-gold/40 rounded-3xl overflow-hidden shadow-[0_0_60px_rgba(155, 140, 255,0.15)] my-8"
       >
         {/* Background Artwork Panel */}
         <div className="absolute inset-0 h-[280px] overflow-hidden z-0">
@@ -208,7 +208,7 @@ export default function CodexModal({
           {/* Column A: Left overview & Stats (Lg Space 5) */}
           <div className="col-span-1 lg:col-span-5 space-y-6">
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-left">
-              <div className="w-24 h-24 lg:w-32 lg:h-32 rounded-2xl border-2 border-lo-gold overflow-hidden shrink-0 shadow-[0_0_30px_rgba(200,170,110,0.3)] bg-lo-deep">
+              <div className="w-24 h-24 lg:w-32 lg:h-32 rounded-2xl border-2 border-lo-gold overflow-hidden shrink-0 shadow-[0_0_30px_rgba(155, 140, 255,0.3)] bg-lo-deep">
                 <img
                   src={getChampIconUrl(champion.id)}
                   referrerPolicy="no-referrer"
@@ -533,7 +533,7 @@ export default function CodexModal({
                         onSelectAsDraft(champion);
                         onClose();
                       }}
-                      className="w-full py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.25em] text-xs rounded-2xl hover:bg-white hover:scale-[1.01] active:scale-95 transition-all shadow-[0_0_30px_rgba(200,170,110,0.25)] flex items-center justify-center gap-2.5"
+                      className="w-full py-4 bg-lo-gold text-lo-deep font-black uppercase tracking-[0.25em] text-xs rounded-2xl hover:bg-white hover:scale-[1.01] active:scale-95 transition-all shadow-[0_0_30px_rgba(155, 140, 255,0.25)] flex items-center justify-center gap-2.5"
                     >
                       <Sparkles className="w-4 h-4" />
                       {t("modals.codex.confirm", { name: champion.name })}

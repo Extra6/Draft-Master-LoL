@@ -255,7 +255,7 @@ export function DraftCard({
         isFilled
           ? "border-lo-border bg-lo-border shadow-lg"
           : isActive
-            ? "border-lo-gold bg-lo-gold/15 shadow-[0_0_20px_rgba(200,170,110,0.35)] opacity-100 scale-[1.02] ring-2 ring-lo-gold/60 z-10"
+            ? "border-lo-gold bg-lo-gold/15 shadow-[0_0_20px_rgba(155, 140, 255,0.35)] opacity-100 scale-[1.02] ring-2 ring-lo-gold/60 z-10"
             : isThinking
               ? "border-lo-red/50 bg-lo-red/5 shadow-[0_0_15px_rgba(238,90,90,0.2)] opacity-80"
               : "border-lo-border/30 border-dashed bg-transparent opacity-40 hover:opacity-60"

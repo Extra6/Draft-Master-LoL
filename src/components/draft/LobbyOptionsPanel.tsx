@@ -29,7 +29,7 @@ export function LobbyOptionsPanel({ selectedFormat, selectedScenarioType, select
                             onClick={() => setSelectedScenarioType("RANDOM")}
                             className={`p-3 rounded-xl border text-left transition-all ${
                               selectedScenarioType === "RANDOM"
-                                ? "border-lo-gold bg-lo-gold/15 shadow-[0_0_15px_rgba(200,170,110,0.2)] ring-1 ring-lo-gold/30"
+                                ? "border-lo-gold bg-lo-gold/15 shadow-[0_0_15px_rgba(155, 140, 255,0.2)] ring-1 ring-lo-gold/30"
                                 : "border-white/5 bg-white/5 hover:border-white/10 hover:bg-white/10"
                             }`}
                           >

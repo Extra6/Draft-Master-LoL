@@ -248,7 +248,7 @@ export default function DraftReplayModal({
               max={maxTurn}
               value={clampedStep}
               onChange={(e) => setStep(Number(e.target.value))}
-              className="w-full accent-[#c8aa6e]"
+              className="w-full accent-[#9b8cff]"
             />
 
             <div className="flex gap-1 overflow-x-auto pb-1">

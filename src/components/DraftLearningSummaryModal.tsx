@@ -81,7 +81,7 @@ export default function DraftLearningSummaryModal({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-lo-gold/20 pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-lo-gold/15 border border-lo-gold/40 flex items-center justify-center text-lo-gold shadow-[0_0_15px_rgba(200,170,110,0.2)]">
+            <div className="w-10 h-10 rounded-2xl bg-lo-gold/15 border border-lo-gold/40 flex items-center justify-center text-lo-gold shadow-[0_0_15px_rgba(155, 140, 255,0.2)]">
               <GraduationCap className="w-5 h-5" />
             </div>
             <div>

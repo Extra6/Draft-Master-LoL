@@ -178,8 +178,8 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                       )}
 
                       {!isCompetitiveMode && isPlayerTurn && !evaluating && !isAiThinking && (
-                        <div className="flex items-center gap-2 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-lg shadow-[0_0_10px_rgba(200,170,110,0.2)]">
-                          <div className="w-1.5 h-1.5 bg-lo-gold rounded-full animate-pulse shadow-[0_0_5px_#c8aa6e]" />
+                        <div className="flex items-center gap-2 px-3 py-1.5 bg-lo-gold/10 border border-lo-gold/30 rounded-lg shadow-[0_0_10px_rgba(155, 140, 255,0.2)]">
+                          <div className="w-1.5 h-1.5 bg-lo-gold rounded-full animate-pulse shadow-[0_0_5px_#9b8cff]" />
                           <span className="text-[9px] font-bold uppercase tracking-widest text-lo-gold">
                             {t("board.yourTurn")}
                           </span>
@@ -250,7 +250,7 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                             }
                             className={`flex items-center gap-2 px-4 py-2 lg:py-3.5 rounded-lg lg:rounded-xl border text-[9px] lg:text-xs font-bold uppercase tracking-[0.15em] transition-all shadow-md shrink-0 cursor-pointer ${
                               showSynergyOverlay && teammateIds.length > 0
-                                ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_15px_rgba(200,170,110,0.35)] font-black"
+                                ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_15px_rgba(155, 140, 255,0.35)] font-black"
                                 : teammateIds.length === 0
                                   ? "opacity-55 border-lo-gray/25 text-lo-silver/75 cursor-not-allowed bg-transparent"
                                   : "bg-lo-deep/40 border-lo-gray/50 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
@@ -415,7 +415,7 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                                 onClick={() => setActiveTab(tab.id)}
                                 className={`px-3 py-1.5 rounded-md text-[8px] font-bold uppercase tracking-[0.15em] transition-all whitespace-nowrap border ${
                                   activeTab === tab.id
-                                    ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_12px_rgba(200,170,110,0.25)]"
+                                    ? "bg-lo-gold/20 border-lo-gold text-lo-gold shadow-[0_0_12px_rgba(155, 140, 255,0.25)]"
                                     : "bg-transparent border-lo-gray/20 text-lo-silver hover:border-lo-silver hover:bg-lo-gray/5"
                                 }`}
                               >
