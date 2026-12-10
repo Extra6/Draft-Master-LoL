@@ -2768,6 +2768,7 @@ export default function App() {
         cloudSyncError={cloudSyncError}
         onRetryCloudSync={retryCloudSync}
         onClearCloudSyncError={clearCloudSyncError}
+        onOpenFeatures={() => setSecondaryMenuOpen(true)}
       />
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative bg-lo-deep">
         {!showLobby && activeSection !== "SANDBOX" ? (
