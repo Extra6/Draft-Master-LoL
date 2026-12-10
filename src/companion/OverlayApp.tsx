@@ -253,7 +253,7 @@ export default function OverlayApp() {
                 const myChamp = me?.championId ?? me?.intentChampionId ?? null;
                 const id = myChamp ?? recs?.[0]?.championId ?? null;
                 if (!id) return null;
-                return <DraftBuildPanel championId={id} championName={champ(id)?.name ?? id} role={state.myRole} enemies={state.enemyPickedIds} mine={!!myChamp} />;
+                return <DraftBuildPanel championId={id} championName={champ(id)?.name ?? id} role={state.myRole} enemies={state.enemyPickedIds} allies={state.allies.filter((a) => !a.isMe && a.championId).map((a) => a.championId as string)} mine={!!myChamp} />;
               })()}
 
               <div>

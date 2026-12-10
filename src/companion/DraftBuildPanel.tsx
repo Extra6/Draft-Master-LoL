@@ -7,7 +7,7 @@ import { ladderItemAdjustments, ladderVs, loadLadderRelations } from '../utils/l
 import BuildAdvisorCard from '../builds/BuildAdvisorCard';
 
 /** Build del campeón en champ select: ítems finales Diamante 4+, runas, hechizos y situacionales contra los enemigos ya visibles. */
-export default function DraftBuildPanel({ championId, championName, role, enemies, mine }: { championId: string; championName: string; role: Role; enemies: string[]; mine: boolean }) {
+export default function DraftBuildPanel({ championId, championName, role, enemies, allies = [], mine }: { championId: string; championName: string; role: Role; enemies: string[]; allies?: string[]; mine: boolean }) {
   const { t } = useTranslation();
   const [items, setItems] = useState<ItemCatalog | null>(null);
   const [runes, setRunes] = useState<RuneCatalog | null>(null);
@@ -22,7 +22,14 @@ export default function DraftBuildPanel({ championId, championName, role, enemie
   const [relReady, setRelReady] = useState(false);
   useEffect(() => { let on = true; loadLadderRelations().then(() => on && setRelReady(true)); return () => { on = false; }; }, []);
   const vsRows = useMemo(() => (relReady ? enemies.map((e) => ({ e, s: ladderVs(championId, role, e) })).filter((x) => x.s && x.s.raw >= 8) : []), [relReady, enemies, championId, role]);
-  const adj = useMemo(() => (relReady && enemies.length ? ladderItemAdjustments(championId, role, { enemies }).filter((a) => a.ctx.raw >= 15) : []), [relReady, enemies, championId, role]);
+  // Rival de línea: el enemigo visible con más duelos reales en la misma línea (el rol rival nunca se asume en champ select).
+  const laneOpp = useMemo(() => {
+    if (!relReady) return undefined;
+    let best: { e: string; raw: number } | undefined;
+    for (const e of enemies) { const s = ladderVs(championId, role, e, role); if (s && s.raw >= 8 && (!best || s.raw > best.raw)) best = { e, raw: s.raw }; }
+    return best?.e;
+  }, [relReady, enemies, championId, role]);
+  const adj = useMemo(() => (relReady && (enemies.length || allies.length) ? ladderItemAdjustments(championId, role, { enemies, allies, laneOpponent: laneOpp }).filter((a) => a.ctx.raw >= 15) : []), [relReady, enemies, allies, laneOpp, championId, role]);
   const itemName = (id: number) => items?.items.find((i) => i.id === String(id))?.name ?? `#${id}`;
   const raw = getLadderBuild(championId, role);
   const d = useMemo(() => (raw ? describeLadderBuild(raw, items, runes, spells) : null), [raw, items, runes, spells]);
@@ -69,7 +76,7 @@ export default function DraftBuildPanel({ championId, championName, role, enemie
               {s!.goldDiff !== null && <span className="text-lo-silver"> · Δ {s!.goldDiff > 0 ? '+' : ''}{s!.goldDiff} {t('dbuild.gold')}, {s!.xpDiff! > 0 ? '+' : ''}{s!.xpDiff} {t('dbuild.xp')}, {s!.csDiff! > 0 ? '+' : ''}{s!.csDiff} CS</span>}</div>
           ))}
           {adj.map((a) => (
-            <div key={a.key}><span className="text-lo-gold font-bold">{t('dbuild.itemsVs', { e: a.key.slice(3) })}: </span>
+            <div key={a.key}><span className="text-lo-gold font-bold">{t(a.label === 'lane' ? 'dbuild.itemsLane' : a.label === 'ally' ? 'dbuild.itemsWith' : 'dbuild.itemsVs', { e: a.key.slice(3) })}: </span>
               {a.up.map((i) => `${itemName(i.id)} +${Math.round(i.lift * 100)}pp`).join(' · ')}{a.down.length > 0 && <span className="text-lo-silver"> | {a.down.map((i) => `${itemName(i.id)} ${Math.round(i.lift * 100)}pp`).join(' · ')}</span>}
               <span className="text-lo-silver"> ({a.ctx.raw})</span></div>
           ))}

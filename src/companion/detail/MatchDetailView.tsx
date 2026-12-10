@@ -5,7 +5,7 @@ import type { MatchDetail, MatchDetailPlayer } from '../matchDetailTypes';
 import { buildFeed, fmtClock, groupFights, groupPurchases, laneOpponent, myDuels, seriesDiff, teamGoldDiff, type FeedItem } from './matchDetailModel';
 import { champName } from './champInfo';
 import { rankPlayers, type RankedPlayer, type RankFeature } from './matchRanking';
-import { ladderVs, loadLadderRelations } from '../../utils/ladderRelations';
+import { ladderItemContext, ladderVs, loadLadderRelations } from '../../utils/ladderRelations';
 import { ROLE_MAP, analyzeTeams, laneAverage, laneMatchup, laneRows, teamCompValue, teamPlans } from './matchComps';
 import { buildMatchCoach, type CoachFinding, type Txt } from './matchCoach';
 import { SHARDS, SHARD_ROWS, shardUrl } from './statShards';
@@ -293,6 +293,18 @@ function BuildTab({ match, detail, dd }: { match: PostGameMatchInput; detail: Ma
   const [pid, setPid] = useState(match.myParticipantId);
   const p = detail.players.find((x) => x.participantId === pid) ?? detail.players[0];
   const groups = useMemo(() => groupPurchases(detail.purchases, pid), [detail, pid]);
+  const [relReady, setRelReady] = useState(false);
+  useEffect(() => { let on = true; loadLadderRelations().then(() => on && setRelReady(true)); return () => { on = false; }; }, []);
+  // Ítems que, en Diamante 4+, suben de prioridad contra el rival de línea de este jugador, y si los llevó.
+  const vsOpp = useMemo(() => {
+    if (!relReady) return null;
+    const op = laneOpponent(detail, pid); const role = ROLE_MAP[p.role as string];
+    if (!op || !role) return null;
+    const ctx = ladderItemContext(p.championId as string, role, `el:${op.championId}`);
+    if (!ctx || ctx.raw < 15) return null;
+    const up = ctx.items.filter((i) => i.lift >= 0.08).sort((a, b) => b.lift - a.lift).slice(0, 5);
+    return up.length ? { opp: champName(op), raw: ctx.raw, up: up.map((i) => ({ ...i, had: p.items.includes(i.id) })) } : null;
+  }, [relReady, detail, pid, p]);
   return (
     <div className="space-y-3" data-testid="md-build">
       <div className="flex flex-wrap gap-1">{detail.players.map((x) => (
@@ -308,6 +320,11 @@ function BuildTab({ match, detail, dd }: { match: PostGameMatchInput; detail: Ma
         )}
       </div>
       <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.final')}</div><div className="flex gap-1">{p.items.map((id, i) => <ItemImg key={i} dd={dd} id={id} size={30} />)}</div></div>
+      {vsOpp && (
+        <div data-testid="md-build-vsopp"><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.vsOpp', { e: vsOpp.opp })}</div>
+          <div className="flex flex-wrap gap-2">{vsOpp.up.map((i) => <div key={i.id} className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 ${i.had ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-white/10 bg-white/[0.03]'}`}><ItemImg dd={dd} id={i.id} size={26} /><span className="text-[10px] leading-tight"><span className={i.had ? 'text-emerald-300 font-bold' : 'text-lo-silver'}>{i.had ? t('md.build.had') : t('md.build.hadNot')}</span><br /><span className="text-lo-silver/70">+{Math.round(i.lift * 100)}pp · {Math.round(i.pickRate * 100)}%</span></span></div>)}</div>
+          <div className="text-[10px] text-lo-silver/60 mt-1">{t('md.build.vsOppNote', { n: vsOpp.raw })}</div></div>
+      )}
       <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.skills')}</div><SkillGrid order={p.skillOrder} championName={p.championName} dd={dd} /></div>
       <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.runes')}</div><RunesBlock p={p} dd={dd} /></div>
     </div>
