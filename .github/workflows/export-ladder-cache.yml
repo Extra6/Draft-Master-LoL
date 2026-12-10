@@ -1,0 +1,24 @@
+# Exporta la caché de partidas Master+ como artefacto privado de 1 día (para medir backtests fuera de CI). Solo manual.
+name: Exportar caché de ladder
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restaurar caché de partidas y listas Master+
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/ladder
+            .cache/master
+          key: ladder-export-none
+          restore-keys: ladder-
+      - run: tar -cf - .cache | zstd -3 -T0 > ladder-cache.tar.zst && ls -la ladder-cache.tar.zst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ladder-cache
+          path: ladder-cache.tar.zst
+          retention-days: 1
+          compression-level: 0
