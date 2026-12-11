@@ -563,7 +563,12 @@ export function buildDraftEvidencePackage(
       .filter(p => p.isRoleConfirmed === false || p.role === null)
       .filter(p => {
         const assess = getRoleViabilityAssessment(p.championId, role);
-        return assess.tier === 'VIABLE_FLEX' || assess.tier === 'SITUATIONAL_FLEX' || assess.isFlexAmbiguityRelevant;
+        return (
+          assess.tier === 'PRIMARY_STANDARD' ||
+          assess.tier === 'VIABLE_FLEX' ||
+          assess.tier === 'SITUATIONAL_FLEX' ||
+          assess.isFlexAmbiguityRelevant
+        );
       })
       .map(p => p.championId);
     const blindPick = calculateDeterministicBlindPickLaneValue(selectedChamp, role, selectedCaps, {
@@ -939,6 +944,7 @@ export function buildDraftEvidencePackage(
 
     const isPrimaryOrHighShareRole =
       prof.primaryRole === role ||
+      viability.tier === 'PRIMARY_STANDARD' ||
       viability.label === 'Posición estándar focalizada' ||
       (ladShare !== null && ladShare.share >= 0.35);
 
@@ -1187,7 +1193,7 @@ export function buildDraftEvidencePackage(
     }
 
     const candWinConEs = WIN_CONDITION_LABELS_ES[candComp.primaryWinCondition] || candComp.primaryWinCondition;
-    if (viability.costSummary && viability.tier !== 'SITUATIONAL_FLEX') {
+    if (viability.costSummary && viability.tier !== 'SITUATIONAL_FLEX' && viability.tier !== 'PRIMARY_STANDARD') {
       sacrifices.push(viability.costSummary);
     }
     if (sacrifices.length === 0) {

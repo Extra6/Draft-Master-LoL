@@ -113,7 +113,7 @@ export function getViableRolesForChampion(champId: string, tags?: string[]): Rol
   for (const r of ALL_ROLES) {
     if (viable.has(r)) continue;
     const assess = getRoleViabilityAssessment(champId, r, tags);
-    if (assess.tier === 'VIABLE_FLEX' || assess.tier === 'SITUATIONAL_FLEX') {
+    if (assess.tier === 'PRIMARY_STANDARD' || assess.tier === 'VIABLE_FLEX' || assess.tier === 'SITUATIONAL_FLEX') {
       viable.add(r);
     }
   }
@@ -321,6 +321,8 @@ export function resolveOptimalTeamRoles(
         }
       } else if (assess.tier === 'OFF_META_PLAYABLE') {
         score -= 24;
+      } else if (assess.tier === 'PRIMARY_STANDARD') {
+        score += 6.5;
       } else if (assess.tier === 'SITUATIONAL_FLEX') {
         score -= 5.0;
       } else if (assess.tier === 'VIABLE_FLEX') {

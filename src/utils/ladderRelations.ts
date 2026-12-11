@@ -5,22 +5,48 @@
  * DM_DISABLE_LADDER=1 las apaga (backtests sin fuga).
  */
 import type { RelEntry, RelOut, FocalCtxOut } from '../ladder/relations';
+import {
+  evaluateSlicePatchPolicy,
+  getActiveEvidenceSnapshot,
+  isLadderDisabledByEnv,
+} from '../engines/evidence/empiricalPolicy';
 
-interface RelData { meta: { games?: number; entries?: number; minRaw?: number; halfLifePatches?: number }; relations: Record<string, RelOut> }
-interface CtxData { meta: { games?: number; entries?: number }; itemContext: Record<string, FocalCtxOut> }
+interface RelData { meta: { games?: number; entries?: number; minRaw?: number; halfLifePatches?: number; patches?: Record<string, number> }; relations: Record<string, RelOut> }
+interface CtxData { meta: { games?: number; entries?: number; patches?: Record<string, number> }; itemContext: Record<string, FocalCtxOut> }
 let REL: RelData | null = null, CTX: CtxData | null = null, loading: Promise<void> | null = null;
-const disabled = () => typeof process !== 'undefined' && process.env?.DM_DISABLE_LADDER === '1';
+const disabled = () => isLadderDisabledByEnv();
+
+function activeRel(): RelData | null {
+  if (disabled() || !REL) return null;
+  const snap = getActiveEvidenceSnapshot();
+  const pol = evaluateSlicePatchPolicy(
+    { meta: REL.meta },
+    { targetPatch: snap?.targetPatch, strictPatchOnly: Boolean(snap?.strictPatchOnly), countByEntriesOnly: true, honorEnvDisable: true }
+  );
+  return pol.usable ? REL : null;
+}
+
+function activeCtx(): CtxData | null {
+  if (disabled() || !CTX) return null;
+  const snap = getActiveEvidenceSnapshot();
+  const pol = evaluateSlicePatchPolicy(
+    { meta: CTX.meta },
+    { targetPatch: snap?.targetPatch, strictPatchOnly: Boolean(snap?.strictPatchOnly), countByEntriesOnly: true, honorEnvDisable: true }
+  );
+  return pol.usable ? CTX : null;
+}
 
 export function loadLadderRelations(): Promise<void> {
   if (disabled()) return Promise.resolve();
   return (loading ||= Promise.all([import('../data/ladderRelations.json'), import('../data/ladderItemContext.json')]).then(([a, b]) => {
     REL = (a.default ?? a) as unknown as RelData; CTX = (b.default ?? b) as unknown as CtxData;
+    baselineCache.clear();
   }).catch(() => { loading = null; }));
 }
 /** Para tests: inyecta datos sin pasar por import dinámico. */
-export function setLadderRelationsForTest(rel: RelData | null, ctx: CtxData | null) { REL = rel; CTX = ctx; loading = Promise.resolve(); }
-export const ladderRelationsAvailable = () => (REL?.meta?.entries ?? 0) > 0;
-export const ladderItemContextAvailable = () => (CTX?.meta?.entries ?? 0) > 0;
+export function setLadderRelationsForTest(rel: RelData | null, ctx: CtxData | null) { REL = rel; CTX = ctx; loading = Promise.resolve(); baselineCache.clear(); }
+export const ladderRelationsAvailable = () => (activeRel()?.meta?.entries ?? 0) > 0;
+export const ladderItemContextAvailable = () => (activeCtx()?.meta?.entries ?? 0) > 0;
 
 const K_SHRINK = 25;
 export interface RelationStat {
@@ -37,13 +63,14 @@ function toStat(e: RelEntry, role: string, lane: boolean): RelationStat {
 }
 /** Todas las relaciones de un campeón+rol con un rol del otro lado. `kind` E = enemigo, A = aliado. */
 export function ladderRelations(champ: string, role: string, kind: 'E' | 'A', otherRole: string): RelationStat[] {
-  const g = REL?.relations?.[`${champ}|${role}`]?.[kind]?.[otherRole];
+  const g = activeRel()?.relations?.[`${champ}|${role}`]?.[kind]?.[otherRole];
   return g ? g.map((e) => toStat(e, otherRole, kind === 'E' && otherRole === role)) : [];
 }
 const ROLES = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 function find(champ: string, role: string, kind: 'E' | 'A', other: string, otherRole?: string): RelationStat | null {
+  const rel = activeRel();
   for (const r of otherRole ? [otherRole] : ROLES) {
-    const e = REL?.relations?.[`${champ}|${role}`]?.[kind]?.[r]?.find((x) => x[0] === other);
+    const e = rel?.relations?.[`${champ}|${role}`]?.[kind]?.[r]?.find((x) => x[0] === other);
     if (e) return toStat(e, r, kind === 'E' && r === role);
   }
   return null;
@@ -63,7 +90,7 @@ export interface ItemShift { id: number; games: number; pickRate: number; baseRa
 export interface ContextItems { key: string; games: number; raw: number; winRate: number; items: ItemShift[] }
 /** Ítems de un contexto (`ed:AP`, `ad:AD`, `el:Zed`, `ec:Zed`, `ac:Lulu`) con su diferencia contra el promedio del campeón. */
 export function ladderItemContext(champ: string, role: string, key: string): ContextItems | null {
-  const f = CTX?.itemContext?.[`${champ}|${role}`]; const c = f?.ctx?.[key];
+  const f = activeCtx()?.itemContext?.[`${champ}|${role}`]; const c = f?.ctx?.[key];
   if (!f || !c) return null;
   const base = new Map(f.base.map(([id, n]) => [id, n / f.n]));
   const items = c[3].map(([id, n, w]) => { const pr = c[0] ? n / c[0] : 0; const br = base.get(id) ?? 0; return { id, games: n, pickRate: pr, baseRate: br, lift: pr - br, winRate: n ? w / n : 0 }; });
@@ -71,7 +98,7 @@ export function ladderItemContext(champ: string, role: string, key: string): Con
 }
 /** Contextos disponibles (por prefijo) de un campeón+rol. */
 export const ladderItemContextKeys = (champ: string, role: string, prefix?: string): string[] =>
-  Object.keys(CTX?.itemContext?.[`${champ}|${role}`]?.ctx ?? {}).filter((k) => !prefix || k.startsWith(prefix));
+  Object.keys(activeCtx()?.itemContext?.[`${champ}|${role}`]?.ctx ?? {}).filter((k) => !prefix || k.startsWith(prefix));
 
 /** Cambios de itemización relevantes para una situación concreta (rival de línea, enemigos, aliados): ítems que más suben/bajan. */
 export function ladderItemAdjustments(champ: string, role: string, sit: { laneOpponent?: string; enemies?: string[]; allies?: string[]; enemyMix?: 'AP' | 'AD' | 'MIX'; allyMix?: 'AP' | 'AD' | 'MIX' }, minLift = 0.08): { key: string; label: 'lane' | 'enemy' | 'ally' | 'enemyMix' | 'allyMix'; ctx: ContextItems; up: ItemShift[]; down: ItemShift[] }[] {
@@ -94,7 +121,10 @@ export function ladderItemAdjustments(champ: string, role: string, sit: { laneOp
 }
 
 /** Roles en los que el campeón tiene datos de relaciones. */
-export const ladderFocalRoles = (champ: string): string[] => ROLES.filter((r) => !!REL?.relations?.[`${champ}|${r}`]);
+export const ladderFocalRoles = (champ: string): string[] => {
+  const rel = activeRel();
+  return ROLES.filter((r) => !!rel?.relations?.[`${champ}|${r}`]);
+};
 /** Todos los duelos de la misma línea de `champ` en `role` (rival de ese mismo rol), por muestra. */
 export const ladderLaneMatchups = (champ: string, role: string): RelationStat[] => ladderRelations(champ, role, 'E', role);
 
@@ -108,14 +138,15 @@ export interface MatchupView {
 }
 /** Vista de un duelo: primero la misma línea, después en general y después en los demás roles. */
 export function ladderMatchupView(champ: string, role: string, enemy: string): MatchupView {
+  const rel = activeRel();
   const byEnemyRole: RelationStat[] = [];
-  for (const r of ROLES) { const e = REL?.relations?.[`${champ}|${role}`]?.E?.[r]?.find((x) => x[0] === enemy); if (e) byEnemyRole.push(toStat(e, r, r === role)); }
+  for (const r of ROLES) { const e = rel?.relations?.[`${champ}|${role}`]?.E?.[r]?.find((x) => x[0] === enemy); if (e) byEnemyRole.push(toStat(e, r, r === role)); }
   const n = byEnemyRole.reduce((a, s) => a + s.games, 0), raw = byEnemyRole.reduce((a, s) => a + s.raw, 0);
   const wins = byEnemyRole.reduce((a, s) => a + s.winRate * s.games, 0);
   const others: MatchupView['others'] = [];
   for (const fr of ROLES) for (const er of ROLES) {
     if (fr === role && er === role) continue;
-    const e = REL?.relations?.[`${champ}|${fr}`]?.E?.[er]?.find((x) => x[0] === enemy);
+    const e = rel?.relations?.[`${champ}|${fr}`]?.E?.[er]?.find((x) => x[0] === enemy);
     if (e) others.push({ focalRole: fr, enemyRole: er, stat: toStat(e, er, fr === er) });
   }
   others.sort((a, b) => b.stat.games - a.stat.games);
@@ -128,9 +159,10 @@ export function ladderMatchupView(champ: string, role: string, enemy: string): M
 
 /** Sinergias: `champ` en `role` junto a `ally` (en cada rol del aliado) y las demás combinaciones de roles. */
 export function ladderSynergyView(champ: string, role: string, ally: string): { general: { games: number; raw: number; winRate: number } | null; mine: RelationStat[]; others: { focalRole: string; stat: RelationStat }[] } {
+  const rel = activeRel();
   const mine: RelationStat[] = []; const others: { focalRole: string; stat: RelationStat }[] = [];
   for (const fr of ROLES) for (const ar of ROLES) {
-    const e = REL?.relations?.[`${champ}|${fr}`]?.A?.[ar]?.find((x) => x[0] === ally);
+    const e = rel?.relations?.[`${champ}|${fr}`]?.A?.[ar]?.find((x) => x[0] === ally);
     if (!e) continue;
     const st = toStat(e, ar, false);
     if (fr === role) mine.push(st); else others.push({ focalRole: fr, stat: st });
@@ -143,10 +175,11 @@ export interface RoleBaseline { role: string; games: number; k: number; d: numbe
 const baselineCache = new Map<string, RoleBaseline | null>();
 /** Promedio Diamante 4+ por rol (de los duelos de la misma línea, ponderado por partidas): referencia para comparar a un jugador. */
 export function ladderRoleBaseline(role: string): RoleBaseline | null {
-  if (!REL) return null;
+  const rel = activeRel();
+  if (!rel) return null;
   const hit = baselineCache.get(role); if (hit !== undefined) return hit;
   let n = 0, k = 0, d = 0, a = 0, gpm = 0, cspm = 0, dpm = 0, vpm = 0;
-  for (const [key, out] of Object.entries(REL.relations)) {
+  for (const [key, out] of Object.entries(rel.relations)) {
     if (!key.endsWith(`|${role}`)) continue;
     for (const e of out.E?.[role] ?? []) { const w = e[1]; n += w; k += e[4] * w; d += e[5] * w; a += e[6] * w; gpm += e[7] * w; cspm += e[9] * w; dpm += e[10] * w; vpm += e[11] * w; }
   }

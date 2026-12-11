@@ -64,7 +64,7 @@ export function roleStanding(champId: string, role: Role): RoleStanding {
   const tier = getRoleViabilityAssessment(champId, role, []).tier;
   if (tier === 'NON_VIABLE' || tier === 'STRUCTURALLY_COSTLY') return 'INCOMPATIBLE';
   if (tier === 'OFF_META_PLAYABLE') return 'EXPERIMENTAL';
-  if (prof.primaryRole === role) return 'ESTABLECIDO';
+  if (tier === 'PRIMARY_STANDARD' || prof.primaryRole === role) return 'ESTABLECIDO';
   if (prof.plausibleRoles.includes(role)) return 'FLEX_VIABLE';
   return 'SITUACIONAL';
 }
@@ -110,7 +110,7 @@ export function contextualFlexValuation(
   const otherViableOpen = prof.plausibleRoles.filter(r => {
     if (r === role || !myOpen.includes(r)) return false;
     const t = getRoleViabilityAssessment(champId, r, []).tier;
-    return t === 'VIABLE_FLEX' || t === 'SITUATIONAL_FLEX';
+    return t === 'PRIMARY_STANDARD' || t === 'VIABLE_FLEX' || t === 'SITUATIONAL_FLEX';
   });
 
   if (otherViableOpen.length === 0) {
@@ -174,7 +174,7 @@ export function evaluateTeamFlexCoverage(
   const otherViableOpen = prof.plausibleRoles.filter(r => {
     if (r === primaryRole || !myOpen.includes(r)) return false;
     const t = getRoleViabilityAssessment(champId, r, []).tier;
-    return t === 'VIABLE_FLEX' || t === 'SITUATIONAL_FLEX';
+    return t === 'PRIMARY_STANDARD' || t === 'VIABLE_FLEX' || t === 'SITUATIONAL_FLEX';
   });
   if (otherViableOpen.length === 0) return null;
 

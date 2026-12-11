@@ -50,16 +50,37 @@ import {
   proTopJungle,
 } from '../../utils/proMeta';
 
-export const TARGET_PATCH = '26.23';
+import {
+  TARGET_PATCH,
+  type PatchIsolationStatus,
+  type LadderChampionRecord,
+  type LadderEvidenceSlice,
+  type EvidenceSnapshot,
+  type ActiveEvidenceContextInfo,
+  normalizePatchTag,
+  isPatchMatchingTarget,
+  isLadderDisabledByEnv,
+  resolveEmpiricalDataPolicy,
+  registerEmpiricalPolicyCacheReset,
+  setActiveEvidenceSnapshot,
+  resetActiveEvidenceSnapshot,
+  withEvidenceSnapshot,
+  getSnapshotVersion,
+} from './empiricalPolicy';
 
-export type PatchIsolationStatus =
-  | 'STRICT_PATCH_26_23'
-  | 'PARTITIONED_PATCH_26_23'
-  | 'UNVERIFIED_PATCH_FALLBACK'
-  | 'STALE_PATCH_REJECTED'
-  | 'MIXED_PATCH_REJECTED'
-  | 'DISABLED'
-  | 'EMPTY';
+export {
+  TARGET_PATCH,
+  type PatchIsolationStatus,
+  type LadderChampionRecord,
+  type LadderEvidenceSlice,
+  type EvidenceSnapshot,
+  type ActiveEvidenceContextInfo,
+  normalizePatchTag,
+  isPatchMatchingTarget,
+  setActiveEvidenceSnapshot,
+  resetActiveEvidenceSnapshot,
+  withEvidenceSnapshot,
+};
 
 export type SampleReliabilityTier =
   | 'INSUFFICIENT_SAMPLE'
@@ -77,41 +98,6 @@ export type SynergyEvidenceKind =
   | 'STATISTICAL_CORRELATION_ONLY'
   | 'STRUCTURAL_ONLY'
   | 'INSUFFICIENT_DATA';
-
-export interface LadderChampionRecord {
-  n: number;
-  w: number;
-  roles: Record<string, number>;
-  roleWins: Record<string, number>;
-  edge10?: Record<string, number>;
-}
-
-export interface LadderEvidenceSlice {
-  meta?: {
-    games?: number;
-    weightedGames?: number;
-    refDate?: string;
-    halfLifeDays?: number;
-    dateRange?: (string | null)[];
-    patches?: Record<string, number>;
-  };
-  champions?: Record<string, LadderChampionRecord>;
-  lane?: Record<string, [number, number]>;
-  pairs?: Record<string, [number, number]>;
-  presence?: Record<string, [number, number]>;
-}
-
-export interface EvidenceSnapshot {
-  targetPatch?: string;
-  /** Si es true, cualquier dataset sin meta.patches verificable para el parche objetivo se rechaza. */
-  strictPatchOnly?: boolean;
-  /** Particiones explícitas por parche (ej. { '26.23': slice2623, '26.22': slice2622 }). */
-  byPatch?: Record<string, LadderEvidenceSlice>;
-  /** Slice plano opcional (si no usa byPatch). */
-  ladder?: LadderEvidenceSlice;
-  /** Desactiva evidencia pro si se quiere aislar solo SoloQ en pruebas. */
-  disableProPrior?: boolean;
-}
 
 export interface WilsonInterval {
   lower: number;
@@ -207,20 +193,6 @@ export interface PickBanUrgencyAssessment {
   reasons: string[];
 }
 
-export interface ActiveEvidenceContextInfo {
-  targetPatch: string;
-  patchStatus: PatchIsolationStatus;
-  patchVerified: boolean;
-  usable: boolean;
-  activePatches: Record<string, number>;
-  games: number;
-  weightedGames: number;
-  hasPairs: boolean;
-  hasPresence: boolean;
-  hasLane: boolean;
-  message: string;
-}
-
 /* ───────────────────── Primitivas estadísticas ───────────────────── */
 
 const normKey = (s: string) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -300,32 +272,7 @@ export function playRateDamping(n: number, totalGames: number, minShare = 0.01):
   return Math.max(0.08, Math.min(1, Math.pow(share / minShare, 0.75)));
 }
 
-/* ───────────────────── Aislamiento de parche 26.23 ───────────────────── */
-
-/**
- * Normaliza un tag de parche (`26.23.1`, `16.23.100.1`, `26.22`, `16.22`).
- * Nota: en Match-V5 / DDragon las temporadas 16 y 26 comparten el número de parche menor `.23`.
- */
-export function normalizePatchTag(raw?: string | null): string | null {
-  if (!raw || typeof raw !== 'string') return null;
-  const m = /(\d+)\.(\d+)/.exec(raw.trim());
-  if (!m) return null;
-  return `${Number(m[1])}.${Number(m[2])}`;
-}
-
-export function isPatchMatchingTarget(patchTag: string | null | undefined, target = TARGET_PATCH): boolean {
-  const np = normalizePatchTag(patchTag);
-  const nt = normalizePatchTag(target);
-  if (!np || !nt) return false;
-  if (np === nt) return true;
-  // Alias oficial Riot temporada 2026: externo 26.XX == Match-V5/DDragon 16.XX
-  const [nMaj, nMin] = np.split('.').map(Number);
-  const [tMaj, tMin] = nt.split('.').map(Number);
-  if (nMin === tMin && ((tMaj === 26 && nMaj === 16) || (tMaj === 16 && nMaj === 26))) {
-    return true;
-  }
-  return false;
-}
+/* ───────────────────── Aislamiento de parche (vía EmpiricalDataPolicy) ───────────────────── */
 
 interface ResolvedSlice {
   slice: LadderEvidenceSlice;
@@ -343,21 +290,12 @@ interface ResolvedSlice {
   message: string;
 }
 
-const EMPTY_SLICE: LadderEvidenceSlice = {
-  meta: { games: 0, weightedGames: 0 },
-  champions: {},
-  lane: {},
-  pairs: {},
-  presence: {},
-};
-
-let activeSnapshotOverride: EvidenceSnapshot | null = null;
-let snapshotVersion = 0;
 const cacheResetCallbacks = new Set<() => void>();
 
-// Cachés locales indexadas por versión del snapshot para invalidación instantánea O(1)
+// Cachés locales indexadas por versión del snapshot y flags de entorno para invalidación O(1)
 let cachedSnapshotVersion = -1;
-let cachedEnvFlag: string | undefined;
+let cachedEnvDisabled: boolean | undefined;
+let cachedMetaFile: string | undefined;
 let cachedResolved: ResolvedSlice | null = null;
 let cachedContextInfo: ActiveEvidenceContextInfo | null = null;
 const pairEvalCache = new Map<string, PairSynergyEvaluation>();
@@ -386,31 +324,9 @@ function clearEngineCaches(): void {
   }
 }
 
-export function setActiveEvidenceSnapshot(snapshot: EvidenceSnapshot | null): void {
-  activeSnapshotOverride = snapshot;
-  snapshotVersion++;
+registerEmpiricalPolicyCacheReset(() => {
   clearEngineCaches();
-}
-
-export function resetActiveEvidenceSnapshot(): void {
-  activeSnapshotOverride = null;
-  snapshotVersion++;
-  clearEngineCaches();
-}
-
-export function withEvidenceSnapshot<T>(snapshot: EvidenceSnapshot | null, fn: () => T): T {
-  const prev = activeSnapshotOverride;
-  activeSnapshotOverride = snapshot;
-  snapshotVersion++;
-  clearEngineCaches();
-  try {
-    return fn();
-  } finally {
-    activeSnapshotOverride = prev;
-    snapshotVersion++;
-    clearEngineCaches();
-  }
-}
+});
 
 function buildChampIndex(slice: LadderEvidenceSlice): Map<string, string> {
   const map = new Map<string, string>();
@@ -451,218 +367,47 @@ function computeMaxPresence(slice: LadderEvidenceSlice): number {
 }
 
 function resolveSlice(): ResolvedSlice {
-  const envDisabled = typeof process !== 'undefined' ? process.env?.DM_DISABLE_LADDER : undefined;
-  if (cachedResolved && cachedSnapshotVersion === snapshotVersion && cachedEnvFlag === envDisabled) {
-    return cachedResolved;
-  }
-  cachedSnapshotVersion = snapshotVersion;
-  cachedEnvFlag = envDisabled;
-
-  const snap = activeSnapshotOverride;
-  const targetPatch = snap?.targetPatch || TARGET_PATCH;
-  const strictPatchOnly = Boolean(snap?.strictPatchOnly);
-  const disableProPrior = Boolean(snap?.disableProPrior);
-
-  if (!snap && envDisabled === '1') {
-    cachedResolved = {
-      slice: EMPTY_SLICE,
-      patchStatus: 'DISABLED',
-      patchVerified: false,
-      usable: false,
-      activePatches: {},
-      targetPatch,
-      strictPatchOnly,
-      disableProPrior,
-      champIndex: new Map(),
-      laneIndex: new Map(),
-      pairIndex: new Map(),
-      maxPresence: 0,
-      message: 'Evidencia de ladder desactivada por DM_DISABLE_LADDER=1.',
-    };
+  const currentVersion = getSnapshotVersion();
+  const envDisabled = isLadderDisabledByEnv();
+  const envMetaFile = typeof process !== 'undefined' ? process.env?.DM_LADDER_META_FILE : undefined;
+  if (
+    cachedResolved &&
+    cachedSnapshotVersion === currentVersion &&
+    cachedEnvDisabled === envDisabled &&
+    cachedMetaFile === envMetaFile
+  ) {
     return cachedResolved;
   }
 
-  let selectedSlice: LadderEvidenceSlice | undefined;
-  let partitioned = false;
+  cachedSnapshotVersion = currentVersion;
+  cachedEnvDisabled = envDisabled;
+  cachedMetaFile = envMetaFile;
+  cachedContextInfo = null;
 
-  if (snap?.byPatch && Object.keys(snap.byPatch).length > 0) {
-    // Buscar partición exacta del parche objetivo (sin leer jamás parches anteriores)
-    const exactEntry = Object.entries(snap.byPatch).find(([tag]) => isPatchMatchingTarget(tag, targetPatch));
-    if (exactEntry) {
-      selectedSlice = exactEntry[1];
-      partitioned = true;
-    } else {
-      cachedResolved = {
-        slice: EMPTY_SLICE,
-        patchStatus: 'STALE_PATCH_REJECTED',
-        patchVerified: false,
-        usable: false,
-        activePatches: Object.fromEntries(
-          Object.entries(snap.byPatch).map(([k, v]) => [k, v.meta?.games ?? 0])
-        ),
-        targetPatch,
-        strictPatchOnly,
-        disableProPrior,
-        champIndex: new Map(),
-        laneIndex: new Map(),
-        pairIndex: new Map(),
-        maxPresence: 0,
-        message: `Partición de parche ${targetPatch} ausente en byPatch (solo parches anteriores): rechazada para evitar contaminación.`,
-      };
-      return cachedResolved;
-    }
-  } else {
-    selectedSlice = snap?.ladder ?? (typeof process !== 'undefined' && process.env?.DM_DISABLE_LADDER === '1' ? EMPTY_SLICE : (rawLadder as unknown as LadderEvidenceSlice)); // DM_DISABLE_LADDER=1: medición sin evidencia de ladder (backtests)
-  }
-
-  const games = selectedSlice?.meta?.games ?? 0;
-  if (!selectedSlice || games <= 0) {
-    cachedResolved = {
-      slice: EMPTY_SLICE,
-      patchStatus: 'EMPTY',
-      patchVerified: false,
-      usable: false,
-      activePatches: {},
-      targetPatch,
-      strictPatchOnly,
-      disableProPrior,
-      champIndex: new Map(),
-      laneIndex: new Map(),
-      pairIndex: new Map(),
-      maxPresence: 0,
-      message: 'Sin partidas estadísticas en el dataset activo.',
-    };
-    return cachedResolved;
-  }
-
-  const patches = selectedSlice.meta?.patches ?? {};
-  const patchEntries = Object.entries(patches).filter(([, count]) => typeof count === 'number' && count > 0);
-
-  if (partitioned) {
-    cachedResolved = {
-      slice: selectedSlice,
-      patchStatus: 'PARTITIONED_PATCH_26_23',
-      patchVerified: true,
-      usable: true,
-      activePatches: Object.keys(patches).length ? patches : { [targetPatch]: games },
-      targetPatch,
-      strictPatchOnly,
-      disableProPrior,
-      champIndex: buildChampIndex(selectedSlice),
-      laneIndex: buildTupleIndex(selectedSlice.lane),
-      pairIndex: buildTupleIndex(selectedSlice.pairs),
-      maxPresence: computeMaxPresence(selectedSlice),
-      message: `Partición aislada estrictamente en parche ${targetPatch} (${games} partidas).`,
-    };
-    return cachedResolved;
-  }
-
-  if (patchEntries.length > 0) {
-    const totalPatchGames = patchEntries.reduce((s, [, n]) => s + n, 0) || games;
-    const targetGames = patchEntries
-      .filter(([tag]) => isPatchMatchingTarget(tag, targetPatch))
-      .reduce((s, [, n]) => s + n, 0);
-    const foreignGames = totalPatchGames - targetGames;
-    const foreignShare = foreignGames / totalPatchGames;
-
-    if (targetGames <= 0) {
-      cachedResolved = {
-        slice: EMPTY_SLICE,
-        patchStatus: 'STALE_PATCH_REJECTED',
-        patchVerified: false,
-        usable: false,
-        activePatches: patches,
-        targetPatch,
-        strictPatchOnly,
-        disableProPrior,
-        champIndex: new Map(),
-        laneIndex: new Map(),
-        pairIndex: new Map(),
-        maxPresence: 0,
-        message: `Datos rechazados: corresponden a parche(s) [${patchEntries.map(([t]) => t).join(', ')}] y no contienen partidas de ${targetPatch}.`,
-      };
-      return cachedResolved;
-    }
-
-    // Si hay >=10% de partidas de parches anteriores mezcladas sin partición, rechazar por contaminación
-    if (foreignShare >= 0.10) {
-      cachedResolved = {
-        slice: EMPTY_SLICE,
-        patchStatus: 'MIXED_PATCH_REJECTED',
-        patchVerified: false,
-        usable: false,
-        activePatches: patches,
-        targetPatch,
-        strictPatchOnly,
-        disableProPrior,
-        champIndex: new Map(),
-        laneIndex: new Map(),
-        pairIndex: new Map(),
-        maxPresence: 0,
-        message: `Datos rechazados por mezcla de parches (${Math.round(foreignShare * 100)}% fuera de ${targetPatch}): se requiere partición limpia.`,
-      };
-      return cachedResolved;
-    }
-
-    cachedResolved = {
-      slice: selectedSlice,
-      patchStatus: 'STRICT_PATCH_26_23',
-      patchVerified: true,
-      usable: true,
-      activePatches: patches,
-      targetPatch,
-      strictPatchOnly,
-      disableProPrior,
-      champIndex: buildChampIndex(selectedSlice),
-      laneIndex: buildTupleIndex(selectedSlice.lane),
-      pairIndex: buildTupleIndex(selectedSlice.pairs),
-      maxPresence: computeMaxPresence(selectedSlice),
-      message: `Evidencia verificada exclusivamente para parche ${targetPatch} (${targetGames}/${totalPatchGames} partidas).`,
-    };
-    return cachedResolved;
-  }
-
-  // Sin `meta.patches` (como el bundled ladderMeta.json actual): nunca fingir verificación 26.23.
-  if (strictPatchOnly) {
-    cachedResolved = {
-      slice: EMPTY_SLICE,
-      patchStatus: 'UNVERIFIED_PATCH_FALLBACK',
-      patchVerified: false,
-      usable: false,
-      activePatches: {},
-      targetPatch,
-      strictPatchOnly,
-      disableProPrior,
-      champIndex: new Map(),
-      laneIndex: new Map(),
-      pairIndex: new Map(),
-      maxPresence: 0,
-      message: `Modo estricto de parche ${targetPatch}: el dataset carece de meta.patches verificable y queda bloqueado.`,
-    };
-    return cachedResolved;
-  }
+  const policy = resolveEmpiricalDataPolicy(rawLadder as unknown as LadderEvidenceSlice);
+  const selectedSlice = policy.slice;
 
   cachedResolved = {
     slice: selectedSlice,
-    patchStatus: 'UNVERIFIED_PATCH_FALLBACK',
-    patchVerified: false,
-    usable: true,
-    activePatches: {},
-    targetPatch,
-    strictPatchOnly,
-    disableProPrior,
-    champIndex: buildChampIndex(selectedSlice),
-    laneIndex: buildTupleIndex(selectedSlice.lane),
-    pairIndex: buildTupleIndex(selectedSlice.pairs),
-    maxPresence: computeMaxPresence(selectedSlice),
-    message: `Advertencia: dataset sin etiqueta meta.patches verificada para ${targetPatch}; se aplica atenuación conservadora de confianza.`,
+    patchStatus: policy.patchStatus,
+    patchVerified: policy.patchVerified,
+    usable: policy.usable,
+    activePatches: policy.activePatches,
+    targetPatch: policy.targetPatch,
+    strictPatchOnly: policy.strictPatchOnly,
+    disableProPrior: policy.disableProPrior,
+    champIndex: policy.usable ? buildChampIndex(selectedSlice) : new Map(),
+    laneIndex: policy.usable ? buildTupleIndex(selectedSlice.lane) : new Map(),
+    pairIndex: policy.usable ? buildTupleIndex(selectedSlice.pairs) : new Map(),
+    maxPresence: policy.usable ? computeMaxPresence(selectedSlice) : 0,
+    message: policy.message,
   };
   return cachedResolved;
 }
 
 export function getActiveEvidenceContextInfo(): ActiveEvidenceContextInfo {
   const r = resolveSlice();
-  if (cachedContextInfo && cachedSnapshotVersion === snapshotVersion) {
+  if (cachedContextInfo) {
     return cachedContextInfo;
   }
   const s = r.slice;

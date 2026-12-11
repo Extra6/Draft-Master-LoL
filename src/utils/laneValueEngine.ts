@@ -35,6 +35,7 @@ function blendPhases(run: () => LaneValueAnalysis): LaneValueAnalysis {
 }
 import { getAbilityEffectProfile } from './abilityEffectProfiles';
 import { ladderMatchupAdjustment, ladderBotDuo, ladderRoleField, ladderRoleWeight, ladderTopBotPartner } from './ladderMeta';
+import { proSupportGivenAdc } from './proMeta';
 
 export * from './laneValueTypes';
 import type { Role, LaneParticipant, LaneMatchupInput, LaneVerdict, LaneVolatility, LaneValueAnalysis, InteractionFactor, DirectionalShift } from './laneValueTypes';
@@ -1607,23 +1608,39 @@ export function calculateLaneValue(input: LaneMatchupInput): LaneValueAnalysis {
   const isSup = input.ally.role === 'SUPPORT';
   if (isAdc || isSup) {
     const known = isAdc ? [input.allySupport, input.opponentSupport] : [input.allyAdc, input.opponentAdc];
-    // Con al menos un compañero conocido se evalúa el dúo; el que falta se estima con el más frecuente en Diamante 4+ (y se indica).
+    // Con al menos un compañero conocido se evalúa el dúo; el faltante se estima vía ladder válido, prior pro o rol estándar.
     if (known[0] || known[1]) {
       const partnerRole: Role = isAdc ? 'SUPPORT' : 'ADC';
-      const guess = (champ: string): LaneParticipant | undefined => {
-        const id = ladderTopBotPartner(champ, isAdc ? 'ADC' : 'SUPPORT');
-        return id ? { championId: id, role: partnerRole } : undefined;
+      const guess = (champ: string, takenChampId?: string): { participant: LaneParticipant; sourceLabel: string } | undefined => {
+        const ladId = ladderTopBotPartner(champ, isAdc ? 'ADC' : 'SUPPORT');
+        if (ladId && ladId !== takenChampId) {
+          return { participant: { championId: ladId, role: partnerRole }, sourceLabel: 'el más frecuente en Diamante 4+' };
+        }
+        if (isAdc) {
+          const proList = proSupportGivenAdc(champ);
+          const proBest = proList ? [...proList].sort((a, b) => b.p - a.p).find((x) => x.id !== takenChampId) : undefined;
+          if (proBest) {
+            return { participant: { championId: proBest.id, role: partnerRole }, sourceLabel: 'el acompañante más frecuente en competitivo' };
+          }
+        }
+        const fieldBest = ladderRoleField(partnerRole, 3).find((id) => id !== takenChampId);
+        if (fieldBest) {
+          return { participant: { championId: fieldBest, role: partnerRole }, sourceLabel: `referencia estándar de ${partnerRole}` };
+        }
+        return undefined;
       };
-      const allyPartner = known[0] ?? guess(input.ally.championId);
-      const oppPartner = known[1] ?? guess(input.opponent.championId);
+      const allyGuess = known[0] ? undefined : guess(input.ally.championId, known[1]?.championId);
+      const oppGuess = known[1] ? undefined : guess(input.opponent.championId, known[0]?.championId ?? allyGuess?.participant.championId);
+      const allyPartner = known[0] ?? allyGuess?.participant;
+      const oppPartner = known[1] ?? oppGuess?.participant;
       if (allyPartner && oppPartner) {
         const [aAdc, aSup, oAdc, oSup] = isAdc
           ? [input.ally, allyPartner, input.opponent, oppPartner]
           : [allyPartner, input.ally, oppPartner, input.opponent];
         const res = evaluateDuoLaneValue(aAdc, aSup, oAdc, oSup);
         const notes: string[] = [];
-        if (!known[0]) notes.push(`compañero propio estimado: ${allyPartner.championId} (el más frecuente en Diamante 4+)`);
-        if (!known[1]) notes.push(`compañero rival estimado: ${oppPartner.championId} (el más frecuente en Diamante 4+)`);
+        if (!known[0] && allyGuess) notes.push(`compañero propio estimado: ${allyPartner.championId} (${allyGuess.sourceLabel})`);
+        if (!known[1] && oppGuess) notes.push(`compañero rival estimado: ${oppPartner.championId} (${oppGuess.sourceLabel})`);
         return notes.length ? { ...res, keyFactors: [...res.keyFactors, `Línea de bot con datos parciales: ${notes.join('; ')}`] } : res;
       }
     }

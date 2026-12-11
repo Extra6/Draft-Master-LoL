@@ -135,7 +135,7 @@ export default function CompositionBuilderLabModal({
       .filter((c) => !usedIds.has(c.id))
       .filter((c) => {
         const tier = getRoleViabilityAssessment(c.id, nextOpenRole, c.tags).tier;
-        return tier === 'VIABLE_FLEX' || tier === 'SITUATIONAL_FLEX';
+        return tier === 'PRIMARY_STANDARD' || tier === 'VIABLE_FLEX' || tier === 'SITUATIONAL_FLEX';
       });
 
     return pool

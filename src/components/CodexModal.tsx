@@ -252,7 +252,9 @@ export default function CodexModal({
               <div className="grid grid-cols-5 gap-1.5 font-mono text-center">
                 {roleMatrix.map(({ role, assessment }) => {
                   const tone =
-                    assessment.tier === "VIABLE_FLEX"
+                    assessment.tier === "PRIMARY_STANDARD"
+                      ? "bg-sky-500/15 border-sky-500/30 text-sky-300"
+                      : assessment.tier === "VIABLE_FLEX"
                       ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
                       : assessment.tier === "SITUATIONAL_FLEX"
                       ? "bg-cyan-500/15 border-cyan-500/30 text-cyan-300"

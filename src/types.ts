@@ -38,6 +38,7 @@ export interface UserSettings {
 }
 
 export type RoleViabilityTier =
+  | 'PRIMARY_STANDARD'
   | 'VIABLE_FLEX'
   | 'SITUATIONAL_FLEX'
   | 'OFF_META_PLAYABLE'

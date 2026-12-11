@@ -7,7 +7,7 @@
  * operando de manera idéntica en el navegador y en el servidor Node.
  */
 
-import { ladderRoleTier, ladderRoleShare, ladderAvailable, ladderMatchup, ladderChampionStats, ladderPriority, type RoleTier } from '../utils/ladderMeta';
+import { ladderRoleTier, ladderRoleField, ladderRoleShare, ladderAvailable, ladderMatchup, ladderChampionStats, ladderPriority, type RoleTier } from '../utils/ladderMeta';
 import { proPriority } from '../utils/proMeta';
 import {
   Champion,
@@ -156,7 +156,10 @@ const WIN_STATE_LABELS_ES: Record<string, string> = {
 };
 
 const VIABILITY_TIER_LABELS_ES: Record<string, string> = {
+  PRIMARY_STANDARD: 'Posición estándar focalizada',
   PRIMARY_ROLE: 'Rol principal',
+  VIABLE_FLEX: 'Flex viable',
+  SITUATIONAL_FLEX: 'Flex situacional',
   SECONDARY_FLEX: 'Flex secundario',
   OFF_META_PLAYABLE: 'Off-meta jugable',
   STRUCTURALLY_COSTLY: 'Estructuralmente costoso',
@@ -802,7 +805,7 @@ export function getBuilderRecommendationsDeterministic(
 
       let screenScore = roleAssess.flexScore;
       if (roleAssess.tier === 'VIABLE_FLEX') screenScore += 18;
-      else if (roleAssess.tier === 'SITUATIONAL_FLEX') screenScore += 10;
+      else if (roleAssess.tier === 'PRIMARY_STANDARD' || roleAssess.tier === 'SITUATIONAL_FLEX') screenScore += 10;
       else if (roleAssess.tier === 'STRUCTURALLY_COSTLY') screenScore -= 18;
 
       if (urgentNeedIds.has('MAGIC_DAMAGE') && (cap.damageProfile.primaryStyle === 'MAGIC' || cap.damageProfile.primaryStyle === 'MIXED')) {
@@ -1381,7 +1384,7 @@ export function simulateAiTurnDeterministic(
             const champNorm = normalizeChampionKey(champ.id);
             for (const r of openViableForEnemy) {
               const assess = getRoleViabilityAssessment(champ.id, r, champ.tags);
-              if (assess.tier !== 'VIABLE_FLEX' && assess.tier !== 'SITUATIONAL_FLEX') continue;
+              if (assess.tier !== 'PRIMARY_STANDARD' && assess.tier !== 'VIABLE_FLEX' && assess.tier !== 'SITUATIONAL_FLEX') continue;
               const pp = teamPrep!.ownRoleProfiles[r]?.[champNorm];
               if (pp) {
                 const t = Math.max(0, pp.prepDelta * 0.35) + (teamPrep!.masteryAware ? Math.max(0, (pp.masteryDelta ?? 0) * 0.55) : 0);
@@ -1468,7 +1471,7 @@ export function simulateAiTurnDeterministic(
 
       let score = rankVal(o);
       const champNorm = normalizeChampionKey(champ.id);
-      if (aiRivalScouting && (assignedAssess.tier === 'VIABLE_FLEX' || assignedAssess.tier === 'SITUATIONAL_FLEX')) {
+      if (aiRivalScouting && (assignedAssess.tier === 'PRIMARY_STANDARD' || assignedAssess.tier === 'VIABLE_FLEX' || assignedAssess.tier === 'SITUATIONAL_FLEX')) {
         const rs = teamPrep!.rivalScoutingByRole[assignedRole]?.[champNorm];
         if (rs) {
           score += Math.min(0.65, rs.weightDelta * 0.25);
@@ -1969,9 +1972,9 @@ export function findCounterpicksDeterministic(params: {
     if (exclude.has(cand.id.toLowerCase())) continue;
     const viability = getRoleViabilityAssessment(cand.id, role, cand.tags);
     if (viability.tier === 'NON_VIABLE') continue;
-    // Solo campeones que de verdad se juegan en ese rol en Diamante 4+: sin ladder se confía en la viabilidad estática.
+    // Solo campeones con presencia real en ese rol según distribución pura de popularidad; si no hay datos, viabilidad estática.
     const presence = ladderRoleTier(cand.id, role);
-    if (ladderAvailable() && (presence === 'RARE' || presence === null)) continue;
+    if (presence === 'RARE' || (presence === null && ladderRoleField(role, 1).length > 0)) continue;
 
     const isBot = role === 'ADC' || role === 'SUPPORT';
     const partnerRole: Role = role === 'ADC' ? 'SUPPORT' : 'ADC';

@@ -362,12 +362,12 @@ function structuralRoleViability(
 
   if (isPrimary) {
     return {
-      tier: 'SITUATIONAL_FLEX',
+      tier: 'PRIMARY_STANDARD',
       label: 'Posición estándar focalizada',
       flexScore: 52,
       isFlexAmbiguityRelevant: false,
       justification: `${role} es la asignación principal de este campeón; no oculta el rol ante el rival, pero maximiza su economía de kit.`,
-      costSummary: 'No aporta ambigüedad de carril al quedar fijado su rol principal.'
+      costSummary: null
     };
   }
 
