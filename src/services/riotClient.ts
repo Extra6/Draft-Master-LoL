@@ -169,3 +169,20 @@ export async function fetchRecentMatchIds(region: RiotRegion, puuid: string, cou
   const data = await parseJsonOrThrow<{ matchIds?: string[] }>(res);
   return Array.isArray(data.matchIds) ? data.matchIds : [];
 }
+
+export interface RiotMasteryRow { championId: number; championLevel: number; championPoints: number; lastPlayTime?: number }
+/** Maestría de campeones (ordenada por puntos desde Riot). */
+export async function fetchMasteries(region: RiotRegion, puuid: string): Promise<RiotMasteryRow[]> {
+  const res = await fetch(`/api/riot/mastery/${encodeURIComponent(region)}/${encodeURIComponent(puuid)}`);
+  const data = await parseJsonOrThrow<{ masteries?: RiotMasteryRow[] }>(res);
+  return Array.isArray(data.masteries) ? data.masteries : [];
+}
+
+export interface LiveParticipant { puuid?: string; riotId?: string; summonerName?: string; championId: number; teamId: number; spell1Id?: number; spell2Id?: number; perks?: { perkIds?: number[]; perkStyle?: number; perkSubStyle?: number } }
+export interface LiveGame { gameId?: number; gameMode?: string; gameType?: string; gameQueueConfigId?: number; gameStartTime?: number; gameLength?: number; participants: LiveParticipant[]; bannedChampions?: { championId: number; teamId: number }[] }
+/** Partida en curso del jugador (Spectator-V5); null si no está jugando. */
+export async function fetchLiveGame(region: RiotRegion, puuid: string): Promise<LiveGame | null> {
+  const res = await fetch(`/api/riot/live/${encodeURIComponent(region)}/${encodeURIComponent(puuid)}`);
+  const data = await parseJsonOrThrow<{ game?: LiveGame | null }>(res);
+  return data.game && Array.isArray(data.game.participants) ? data.game : null;
+}

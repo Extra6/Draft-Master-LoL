@@ -1865,6 +1865,7 @@ var TTL_ACCOUNT_MS = 10 * 60 * 1e3;
 var TTL_SUMMONER_MS = 10 * 60 * 1e3;
 var TTL_LEAGUE_MS = 5 * 60 * 1e3;
 var TTL_MASTERY_MS = 10 * 60 * 1e3;
+var TTL_LIVE_MS = 15 * 1e3;
 var TTL_MATCH_IDS_MS = 3 * 60 * 1e3;
 var TTL_MATCH_DETAIL_MS = 24 * 60 * 60 * 1e3;
 var TTL_DDRAGON_MAP_MS = 6 * 60 * 60 * 1e3;

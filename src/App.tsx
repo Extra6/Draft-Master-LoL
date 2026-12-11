@@ -146,6 +146,7 @@ const CompositionBuilderLabModal = lazy(() => import("./components/CompositionBu
 const DraftReplayModal = lazy(() => import("./components/DraftReplayModal"));
 const ImportMatchModal = lazy(() => import("./components/ImportMatchModal"));
 const SecondaryNavDrawer = lazy(() => import("./components/SecondaryNavDrawer"));
+const ProfileView = lazy(() => import("./profile/ProfileView"));
 const TeamPrepWorkspace = lazy(() => import("./components/teamPrep/TeamPrepWorkspace"));
 import SandboxPrepStrip from "./components/teamPrep/SandboxPrepStrip";
 import type { AccountModalInitialTab } from "./components/auth/AccountModal";
@@ -353,7 +354,7 @@ export default function App() {
   const [showSynergyOverlay, setShowSynergyOverlay] = useState(false);
 
   // Navigation & Team Prep Workspace (Sandbox is primary, menu is discrete & initially hidden)
-  const [activeSection, setActiveSection] = useState<AppSection>("SANDBOX");
+  const [activeSection, setActiveSection] = useState<AppSection>(() => (typeof window !== "undefined" && !window.location.search && !window.location.hash ? "PROFILE" : "SANDBOX"));
   const [secondaryMenuOpen, setSecondaryMenuOpen] = useState(false);
   const [initialTeamPrepLoad] = useState(() => loadTeamPrepWorkspaceWithStatus());
   const [teamPrepWorkspace, setTeamPrepWorkspace] = useState<TeamPrepWorkspaceState>(
@@ -2771,7 +2772,13 @@ export default function App() {
         onOpenFeatures={() => setSecondaryMenuOpen(true)}
       />
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative bg-lo-deep">
-        {!showLobby && activeSection !== "SANDBOX" ? (
+        {!showLobby && activeSection === "PROFILE" ? (
+          <SectionErrorBoundary sectionName={t("profile.title")} resetKey="profile" onReset={() => setActiveSection("SANDBOX")}>
+            <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-lo-deep text-xs uppercase tracking-[0.2em] text-lo-gold/70 font-mono">{t("profile.loading")}</div>}>
+              <ProfileView onOpenSandbox={() => setActiveSection("SANDBOX")} onOpenFeatures={() => setSecondaryMenuOpen(true)} />
+            </Suspense>
+          </SectionErrorBoundary>
+        ) : !showLobby && activeSection !== "SANDBOX" ? (
           <SectionErrorBoundary
             sectionName={t("app.teamPrepSection")}
             resetKey={activeSection}

@@ -474,6 +474,7 @@ export interface IntegrationCapabilities {
 
 export type AppSection =
   | 'SANDBOX'
+  | 'PROFILE'
   | 'DRAFT_PREP'
   | 'TEAM'
   | 'ROSTER'

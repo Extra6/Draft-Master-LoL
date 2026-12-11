@@ -393,6 +393,19 @@ export async function dispatchRiotApiRequest(
       return;
     }
 
+    // GET /api/riot/live/:region/:puuid  (partida en curso; game: null si no está jugando)
+    if (segments.length === 3 && segments[0] === 'live') {
+      if (method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Método no permitido. Usá GET.' });
+        return;
+      }
+      const [, region, puuid] = segments;
+      const game = await riotService.getActiveGameByPuuid(puuid, region);
+      sendJson(res, 200, { game });
+      return;
+    }
+
     // GET /api/riot/ranked/:region/:puuid
     if (segments.length === 3 && segments[0] === 'ranked') {
       if (method !== 'GET') {

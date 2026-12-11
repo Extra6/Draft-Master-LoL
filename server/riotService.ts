@@ -102,6 +102,7 @@ const TTL_ACCOUNT_MS = 10 * 60 * 1000;
 const TTL_SUMMONER_MS = 10 * 60 * 1000;
 const TTL_LEAGUE_MS = 5 * 60 * 1000;
 const TTL_MASTERY_MS = 10 * 60 * 1000;
+const TTL_LIVE_MS = 15 * 1000;
 const TTL_MATCH_IDS_MS = 3 * 60 * 1000;
 const TTL_MATCH_DETAIL_MS = 24 * 60 * 60 * 1000;
 const TTL_DDRAGON_MAP_MS = 6 * 60 * 60 * 1000;
@@ -640,6 +641,19 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
     });
   }
 
+  /** Partida en curso (Spectator-V5). null si el jugador no está en partida. */
+  async function getActiveGameByPuuid(
+    rawPuuid: unknown,
+    rawRegion: unknown,
+    forceRefresh = false
+  ): Promise<Record<string, unknown> | null> {
+    const puuid = validatePuuidInput(rawPuuid);
+    const routing = requireRouting(rawRegion);
+    const url = `${routing.platformHost}/lol/spectator/v5/active-games/by-summoner/${encodeURIComponent(puuid)}`;
+    const key = `live:${routing.platform}:${puuid}`;
+    return riotFetchJson<Record<string, unknown> | null>(url, key, TTL_LIVE_MS, { forceRefresh, allow404Null: true });
+  }
+
   async function getLeagueEntriesByPuuid(
     rawPuuid: unknown,
     rawRegion: unknown,
@@ -1046,6 +1060,7 @@ export function createRiotService(opts: RiotServiceOptions = {}) {
     getChampionMasteriesByPuuid,
     getChampionMasteryByChampion,
     getLeagueEntriesByPuuid,
+    getActiveGameByPuuid,
     getMatchIdsByPuuid,
     getMatchById,
     getMatchDraft,

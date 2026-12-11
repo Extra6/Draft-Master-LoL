@@ -11,6 +11,7 @@ import { MatchDetailLoader, canLoadDetail } from './detail/MatchDetailLoader';
 import { cacheMatch, getCachedMatch } from './detail/matchDetailStore';
 import type { PostGameMatchInput } from './postGame';
 import { PlaystyleMixCard } from './PlaystyleMixCard';
+import { useDdragon } from './detail/useDdragon';
 import { useRosterHistorySync } from './useRosterHistorySync';
 import { loadTeamPrepWorkspace } from '../teamPrep/storage';
 import { buildCoachReport, goalProgress, loadGoals, makeGoal, saveGoals, type CoachGoal, type CoachPriority } from '../coach/improvementCoach';
@@ -21,13 +22,13 @@ type Tab = 'matches' | 'stats' | 'coach' | 'vod';
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 const fmtDate = (ts: number) => new Date(ts).toLocaleDateString(undefined, { day: '2-digit', month: 'short' });
 
-function useChampions(): Map<string, Champion> {
+export function useChampions(): Map<string, Champion> {
   const [list, setList] = useState<Champion[]>([]);
   useEffect(() => { let on = true; getAllChampions().then((c) => { if (on) setList(c); }).catch(() => {}); return () => { on = false; }; }, []);
   return useMemo(() => new Map(list.map((c) => [c.id.toLowerCase(), c])), [list]);
 }
 
-function Icon({ champs, id, size = 28 }: { champs: Map<string, Champion>; id: string | null; size?: number }) {
+export function Icon({ champs, id, size = 28 }: { champs: Map<string, Champion>; id: string | null; size?: number }) {
   const c = id ? champs.get(id.toLowerCase()) : undefined;
   return c ? <img src={c.image} alt={c.name} width={size} height={size} className="rounded border border-white/20" draggable={false} /> : <div style={{ width: size, height: size }} className="rounded bg-white/10 border border-white/10" />;
 }
@@ -36,7 +37,7 @@ function StatBox({ label, value }: { label: string; value: string | number }) {
   return <div className="rounded-lg border border-white/10 bg-black/30 px-3 py-2"><div className="text-[10px] uppercase text-lo-silver/80">{label}</div><div className="text-lg font-bold text-lo-beige">{value}</div></div>;
 }
 
-function StatsTab({ stats, entries, champs }: { stats: HistoryStats; entries: HistoryEntry[]; champs: Map<string, Champion> }) {
+export function StatsTab({ stats, entries, champs }: { stats: HistoryStats; entries: HistoryEntry[]; champs: Map<string, Champion> }) {
   const { t } = useTranslation();
   return (
     <div className="space-y-4" data-testid="hist-stats">
@@ -76,10 +77,11 @@ function StatsTab({ stats, entries, champs }: { stats: HistoryStats; entries: Hi
 }
 
 const PAGE = 25;
-function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, analysis, canAnalyze, demo, onAnalyzed }: { demo: boolean; onAnalyzed: (e: HistoryEntry) => void; entries: HistoryEntry[]; champs: Map<string, Champion>; onVod: (id: string) => void; rosterNames: Map<string, string>; onAnalyze: (e: HistoryEntry) => void; analysis: Record<string, string>; canAnalyze: (e: HistoryEntry) => boolean }) {
+export function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, analysis, canAnalyze, demo, onAnalyzed }: { demo: boolean; onAnalyzed: (e: HistoryEntry) => void; entries: HistoryEntry[]; champs: Map<string, Champion>; onVod: (id: string) => void; rosterNames: Map<string, string>; onAnalyze: (e: HistoryEntry) => void; analysis: Record<string, string>; canAnalyze: (e: HistoryEntry) => boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
+  const dd = useDdragon();
   useEffect(() => { setShown(PAGE); }, [entries.length]);
   return (
     <div className="space-y-2" data-testid="hist-matches">
@@ -96,6 +98,24 @@ function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, analysis, 
                 <div className="text-sm font-bold"><span className={e.win ? 'text-emerald-300' : 'text-red-300'}>{t(e.win ? 'hist.win' : 'hist.loss')}</span> · {e.championId ?? '?'} {e.role ? `· ${e.role}` : ''} {e.opponentChampionId ? <span className="text-lo-silver font-normal">{t('hist.vs', { c: e.opponentChampionId })}</span> : null}</div>
                 <div className="text-[11px] text-lo-silver">{e.kills}/{e.deaths}/{e.assists}{e.partial ? '' : ` · ${Math.round(e.cs / Math.max(1, e.durationSec / 60) * 10) / 10} CS/min`} · {t('hist.dur', { m: Math.round(e.durationSec / 60) })} · {fmtDate(e.ts)}</div>
               </div>
+              {e.card && (
+                <div className="hidden sm:flex items-center gap-2 shrink-0" data-testid="hist-card">
+                  <div className="flex flex-col gap-0.5">
+                    {e.card.spells.map((sp, i) => { const u = dd.spellUrl(sp); return u ? <img key={i} src={u} alt={dd.spellName(sp)} title={dd.spellName(sp)} width={16} height={16} className="rounded" draggable={false} /> : <span key={i} className="w-4 h-4 rounded bg-white/10" />; })}
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    {[e.card.keystone, e.card.subStyle].map((r, i) => { const u = r ? (i === 0 ? dd.runeUrl(r) : dd.treeUrl(r)) : null; return u ? <img key={i} src={u} alt="" width={16} height={16} className="rounded-full bg-black/60" draggable={false} /> : <span key={i} className="w-4 h-4 rounded-full bg-white/10" />; })}
+                  </div>
+                  <div className="grid grid-cols-4 gap-0.5">
+                    {e.card.items.slice(0, 7).map((it, i) => { const u = it > 0 ? dd.itemUrl(it) : null; return u ? <img key={i} src={u} alt={dd.itemName(it)} title={dd.itemName(it)} width={20} height={20} className="rounded" draggable={false} /> : <span key={i} className="w-5 h-5 rounded bg-white/10" />; })}
+                  </div>
+                  <div className="text-[10px] text-lo-silver leading-tight text-right w-14">
+                    <div>{t('profile.m.level', { n: e.card.level })}</div>
+                    {e.card.kp !== null && <div>KP {Math.round(e.card.kp * 100)}%</div>}
+                    {e.card.multi >= 2 && <div className="text-amber-300">{t(`profile.m.multi${Math.min(5, e.card.multi)}` as TranslationKey)}</div>}
+                  </div>
+                </div>
+              )}
               {a && <span className="text-[10px] text-lo-gold">{a.trajectory}</span>}
             </button>
             {isOpen && (
@@ -140,7 +160,7 @@ function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, analysis, 
   );
 }
 
-function CoachTab({ entries }: { entries: HistoryEntry[] }) {
+export function CoachTab({ entries }: { entries: HistoryEntry[] }) {
   const { t } = useTranslation();
   const report = useMemo(() => buildCoachReport(entries), [entries]);
   const [goals, setGoals] = useState<CoachGoal[]>(() => loadGoals());
@@ -182,7 +202,7 @@ function CoachTab({ entries }: { entries: HistoryEntry[] }) {
   );
 }
 
-function VodReviewSection({
+export function VodReviewSection({
   entries,
   matchId,
   setMatchId,

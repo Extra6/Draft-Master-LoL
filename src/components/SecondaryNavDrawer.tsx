@@ -118,6 +118,7 @@ export default function SecondaryNavDrawer({
   const go = (fn?: () => void) => () => { fn?.(); onClose(); };
   const inSandbox = activeSection === 'SANDBOX' && !isLobbyOpen;
   const features: Feature[] = [
+    { id: 'profile', cat: 'analyze', icon: User, title: t('profile.title'), hint: t('hub.hint.profile'), keywords: 'perfil profile jugador player rango rank lp maestria mastery en vivo live riot cuenta', testid: 'nav-profile', active: activeSection === 'PROFILE' && !isLobbyOpen, run: () => onSelectSection('PROFILE') },
     { id: 'sandbox', cat: 'draft', icon: Compass, title: t('drawer.sandboxTitle'), hint: t('drawer.sandboxHint'), keywords: 'sandbox draft practicar practice pick ban', testid: 'nav-sandbox', active: inSandbox && !isCompetitiveMode, run: onOpenSandbox },
     { id: 'competitive', cat: 'draft', icon: Shield, title: t('drawer.competitiveTitle'), hint: t('drawer.competitiveHint'), keywords: 'competitivo competitive live vivo rival oculto', testid: 'nav-competitive', active: inSandbox && isCompetitiveMode, run: onOpenCompetitive },
     { id: 'lobby', cat: 'draft', icon: Swords, title: t('drawer.labLobby'), hint: t('hub.hint.lobby'), keywords: 'torneo tournament escenarios scenarios lobby', active: isLobbyOpen, run: onOpenDraftLobby },
@@ -134,7 +135,7 @@ export default function SecondaryNavDrawer({
   const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const query = norm(q.trim());
   const results = query ? features.filter((f) => query.split(/\s+/).every((w) => norm(`${f.title} ${f.hint} ${f.keywords}`).includes(w))) : [];
-  const start = ['sandbox', 'import', 'matchups'].map((id) => features.find((f) => f.id === id)).filter(Boolean) as Feature[];
+  const start = ['profile', 'sandbox', 'import', 'matchups'].map((id) => features.find((f) => f.id === id)).filter(Boolean) as Feature[];
 
   const card = (f: Feature, key: string, big?: boolean) => {
     const Icon = f.icon;

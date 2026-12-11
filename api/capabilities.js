@@ -2562,6 +2562,7 @@ var TTL_ACCOUNT_MS = 10 * 60 * 1e3;
 var TTL_SUMMONER_MS = 10 * 60 * 1e3;
 var TTL_LEAGUE_MS = 5 * 60 * 1e3;
 var TTL_MASTERY_MS = 10 * 60 * 1e3;
+var TTL_LIVE_MS = 15 * 1e3;
 var TTL_MATCH_IDS_MS = 3 * 60 * 1e3;
 var TTL_MATCH_DETAIL_MS = 24 * 60 * 60 * 1e3;
 var TTL_DDRAGON_MAP_MS = 6 * 60 * 60 * 1e3;
@@ -2934,6 +2935,13 @@ function createRiotService(opts = {}) {
       allow404Null: true
     });
   }
+  async function getActiveGameByPuuid(rawPuuid, rawRegion, forceRefresh = false) {
+    const puuid = validatePuuidInput(rawPuuid);
+    const routing = requireRouting(rawRegion);
+    const url = `${routing.platformHost}/lol/spectator/v5/active-games/by-summoner/${encodeURIComponent(puuid)}`;
+    const key = `live:${routing.platform}:${puuid}`;
+    return riotFetchJson(url, key, TTL_LIVE_MS, { forceRefresh, allow404Null: true });
+  }
   async function getLeagueEntriesByPuuid(rawPuuid, rawRegion, forceRefresh = false) {
     const puuid = validatePuuidInput(rawPuuid);
     const routing = requireRouting(rawRegion);
@@ -3251,6 +3259,7 @@ function createRiotService(opts = {}) {
     getChampionMasteriesByPuuid,
     getChampionMasteryByChampion,
     getLeagueEntriesByPuuid,
+    getActiveGameByPuuid,
     getMatchIdsByPuuid,
     getMatchById,
     getMatchDraft,

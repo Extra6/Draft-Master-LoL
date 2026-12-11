@@ -33,7 +33,7 @@ import StatsView from './StatsView';
 import TeamManagementView from './TeamManagementView';
 
 interface TeamPrepWorkspaceProps {
-  activeSection: Exclude<AppSection, 'SANDBOX'>;
+  activeSection: Exclude<AppSection, 'SANDBOX' | 'PROFILE'>;
   workspace: TeamPrepWorkspaceState;
   champions: Champion[];
   currentSandboxDraft: DraftState | null;
@@ -44,7 +44,7 @@ interface TeamPrepWorkspaceProps {
 }
 
 const SECTION_META: Record<
-  Exclude<AppSection, 'SANDBOX'>,
+  Exclude<AppSection, 'SANDBOX' | 'PROFILE'>,
   { title: TranslationKey; subtitle: TranslationKey }
 > = {
   DRAFT_PREP: {

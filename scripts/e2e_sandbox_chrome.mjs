@@ -104,7 +104,7 @@ try {
   await send('Page.enable');
   // Aislamiento: el perfil de Chrome persiste entre ejecuciones; se limpia el origen para que Team Prep arranque vacío.
   await send('Storage.clearDataForOrigin', { origin: `http://localhost:${process.env.PORT || 3111}`, storageTypes: 'local_storage,indexeddb,cache_storage' }).catch(() => {});
-  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?sandbox=1` });
 
   step('01. Entra directo al Sandbox sin Decision Center (eliminado del sandbox)', await waitFor(`!!document.querySelector('#secondary-menu-trigger') && document.querySelectorAll('#decision-center').length === 0`, 45000));
   step(
@@ -445,7 +445,7 @@ try {
 // Escenario 19: idioma inglés persistido: sin textos españoles en tablero, menú y Team Prep
 try {
   await ev(`localStorage.setItem('draftmaster.locale', 'en')`);
-  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?sandbox=1` });
   await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
   const leak = /\b(Guardar|Cancelar|Agregar|Campeón|Jugadores|Sincronización|Configuración|Cerrar|Buscar|Deshacer|Autocompletar)\b/;
   const lang = await ev(`document.documentElement.lang`);
@@ -465,7 +465,7 @@ try {
 
 // Escenario 20: importar partida real: el modal abre, rechaza IDs inválidos y, con un ID válido sin clave de Riot en el servidor, informa el error sin romper la app
 try {
-  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?sandbox=1` });
   await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
   await click(`document.querySelector('#secondary-menu-trigger')`);
   await waitFor(`!!document.querySelector('[data-testid="nav-import-match"]')`, 3000);
@@ -486,7 +486,7 @@ try {
 try {
   await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 2, mobile: true });
   await ev(`localStorage.setItem('draftmaster.locale', 'en')`);
-  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?sandbox=1` });
   await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
   const leak = /\b(Importar|Guardar|Cargar|Cancelar|Buscar|Borrar|Eliminar|Composición|Composiciones)\b/;
   const overflow = () => ev(`document.documentElement.scrollWidth - window.innerWidth`);
@@ -507,7 +507,7 @@ try { await send('Emulation.clearDeviceMetricsOverride', {}); await ev(`localSto
 // Escenario 22: inglés en todas las secciones de Team Prep y en los modales de cuenta y ajustes
 try {
   await ev(`localStorage.setItem('draftmaster.locale', 'en')`);
-  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?sandbox=1` });
   await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
   const leak22 = /\b(Guardar|Cancelar|Agregar|Añadir|Campeón|Campeones|Jugadores|Jugador|Sincronización|Configuración|Cerrar|Buscar|Deshacer|Partidas|Historial|Calendario|Estadísticas|Equipo|Eliminar|Editar|Nuevo|Nueva|Sin datos|Cuenta|Ajustes|Iniciar sesión)\b/;
   const found = {};
@@ -538,7 +538,7 @@ try { await ev(`localStorage.removeItem('draftmaster.locale')`); } catch {}
 
 // Escenario 23: Counterpick Lab (ADC vs Caitlyn): orden por puntuación, sin magos fuera de rol arriba, supports con efecto real y reinicio al cambiar de rol
 try {
-  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?sandbox=1` });
   await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
   await click(`document.querySelector('#secondary-menu-trigger')`);
   await waitFor(`!!document.querySelector('[data-testid="nav-lab-counterpick"]')`, 3000);
@@ -596,7 +596,7 @@ try {
 
 // Escenario 25: durante el draft el rival solo muestra "Pick N" (nunca rol asignado, deducido ni flex)
 try {
-  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?sandbox=1` });
   await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
   await click(`document.querySelector('#secondary-menu-trigger')`);
   await waitFor(`!!document.querySelector('[data-testid="nav-competitive"]')`, 3000);
@@ -755,6 +755,18 @@ try {
 } catch (e) {
   step('ERROR fatal del script E2E', false, e.message);
 }
+
+
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  const p0 = await waitFor(`!!document.querySelector('[data-testid="profile-empty"]') && !!document.querySelector('[data-testid="profile-input"]')`, 45000);
+  await ev(`(() => { const i = document.querySelector('[data-testid="profile-input"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'sin-tag'); i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-testid="profile-search"]').requestSubmit(); })()`);
+  const p1 = await waitFor(`!!document.querySelector('[data-testid="profile-error"]')`, 4000);
+  await ev(`document.querySelector('[data-testid="profile-go-features"]').click()`);
+  const p2 = await waitFor(`!!document.querySelector('[data-testid="nav-profile"]')`, 4000);
+  await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  step('36. Pantalla de inicio = Perfil (búsqueda por Riot ID, validación y acceso al hub)', p0 && p1 && p2, `empty=${p0} err=${p1} hub=${p2}`);
+} catch (e) { step('36. Pantalla de inicio = Perfil', false, e.message); }
 
 
 step('15. Errores de consola o excepciones JS', logs.length === 0, logs.length ? logs.slice(0, 6).join(' | ') : 'ninguno');
