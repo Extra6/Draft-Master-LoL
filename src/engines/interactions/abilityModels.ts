@@ -18,6 +18,7 @@ const UNVERIFIED_DISCREPANCY_KEYS = new Set(
 );
 
 const HARD_CC = new Set(['STUN', 'ROOT', 'SUPPRESSION', 'KNOCKUP', 'POLYMORPH', 'FEAR', 'CHARM', 'TAUNT', 'SLEEP']);
+const CROSS_CONFIRMABLE_BOOL_PROPS = new Set(['SPELL_SHIELD', 'UNSTOPPABLE', 'CLEANSES', 'UNTARGETABLE', 'INVULNERABLE', 'INTERCEPTS_DASHES']);
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 type Curated = Partial<Omit<AbilityModel, 'championId' | 'key' | 'name' | 'layer'>> & { name?: string };
@@ -70,6 +71,19 @@ function keyOf(app: StateApplication): AbilityKey | null {
   return k === 'AA' ? null : k;
 }
 
+function profileFact(id: string, key: AbilityKey, prop: string, value: string): ModelFact {
+  return {
+    prop,
+    value,
+    source: 'PERFIL_MECANICO',
+    version: 'local',
+    ref: `abilityProfilesData#${id}.${key}`,
+    method: 'PERFIL_EXISTENTE',
+    confidence: 'MEDIA',
+    validation: 'UNA_FUENTE',
+  };
+}
+
 function fromProfile(p: AbilityEffectProfile): AbilityModel[] {
   const id = norm(p.championId);
   const map = new Map<AbilityKey, AbilityModel>();
@@ -98,16 +112,7 @@ function fromProfile(p: AbilityEffectProfile): AbilityModel[] {
     const m = get(k, r.abilityName);
     if (r.conditionType === 'TARGET_AIRBORNE') {
       m.requiresTargetState = [...(m.requiresTargetState ?? []), 'AIRBORNE'];
-      m.facts.push({
-        prop: 'REQUIRES_TARGET_STATE',
-        value: 'AIRBORNE',
-        source: 'PERFIL_MECANICO',
-        version: 'local',
-        ref: `abilityProfilesData#${id}.${k}`,
-        method: 'PERFIL_EXISTENTE',
-        confidence: 'MEDIA',
-        validation: 'UNA_FUENTE',
-      });
+      m.facts.push(profileFact(id, k, 'REQUIRES_TARGET_STATE', 'AIRBORNE'));
     }
     if (r.resultingEffect === 'WALL_STUN' && m.displacement) m.displacement.wallStun = true;
     if (r.resultingEffect === 'WALL_STUN' && !m.displacement) m.displacement = { kind: 'PUSH', direction: 'UNKNOWN', distance: 'UNKNOWN', wallStun: true };
@@ -115,20 +120,36 @@ function fromProfile(p: AbilityEffectProfile): AbilityModel[] {
   if (p.terrainCreator) {
     const m = get(p.terrainCreator.abilityKey, p.terrainCreator.abilityName || 'Terreno');
     m.zone = { ...(m.zone ?? { shape: 'LINE_WALL' }), actsAsTerrain: true };
+    m.facts.push(profileFact(id, p.terrainCreator.abilityKey, 'ACTS_AS_TERRAIN', 'true'));
   }
   if (p.ccImmunity) {
     const c = p.ccImmunity;
     const m = get(c.abilityKey, c.abilityName);
     const mode = c.type === 'SPELL_PARRY' ? 'PARRY' : c.type === 'UNSTOPPABLE_DURING_CAST' ? 'UNSTOPPABLE' : c.type === 'CLEANSE' ? 'CLEANSE' : 'IMMUNE';
     m.ccGuard = { mode };
+    if (mode === 'UNSTOPPABLE' || mode === 'IMMUNE') m.facts.push(profileFact(id, c.abilityKey, 'UNSTOPPABLE', 'true'));
+    if (mode === 'CLEANSE') m.facts.push(profileFact(id, c.abilityKey, 'CLEANSES', 'true'));
   }
   if (p.spellShield) {
     const m = get(p.spellShield.abilityKey, p.spellShield.abilityName);
     m.ccGuard = { mode: 'SPELL_SHIELD' };
+    m.facts.push(profileFact(id, p.spellShield.abilityKey, 'SPELL_SHIELD', 'true'));
   }
-  if (p.antiDash) {
+  if (p.invulnerability) {
+    const inv = p.invulnerability;
+    const m = get(inv.abilityKey, inv.abilityName);
+    if (inv.type === 'UNTARGETABLE') {
+      m.untargetable = true;
+      m.facts.push(profileFact(id, inv.abilityKey, 'UNTARGETABLE', 'true'));
+    } else if (inv.type === 'INVULNERABLE' || inv.type === 'DAMAGE_IMMUNITY') {
+      m.invulnerable = true;
+      m.facts.push(profileFact(id, inv.abilityKey, 'INVULNERABLE', 'true'));
+    }
+  }
+  if (p.antiDash && (p.antiDash.blocksDashes || p.antiDash.type === 'ANTI_DASH_ZONE')) {
     const m = get(p.antiDash.abilityKey, p.antiDash.abilityName);
     m.zone = { ...(m.zone ?? { shape: 'AREA' }), interceptsDashes: p.antiDash.blocksDashes };
+    if (p.antiDash.blocksDashes) m.facts.push(profileFact(id, p.antiDash.abilityKey, 'INTERCEPTS_DASHES', 'true'));
   }
   return [...map.values()];
 }
@@ -173,6 +194,9 @@ function build(): Map<string, AbilityModel[]> {
       Object.assign(m, { ...cv, layer: nextLayer, name: cv.name ?? m.name, facts: keepFacts });
       for (const prop of ['displacement', 'zone', 'ccGuard', 'selfDash', 'delivery', 'delaysDeath', 'takedownReset'] as const) if ((cv as any)[prop] !== undefined) m.facts.push({ prop: prop.toUpperCase(), value: JSON.stringify((cv as any)[prop]), source: 'ENRIQUECIMIENTO_MANUAL', version: DATA_DRAGON_VERSION, ref: `abilityModels.ts#CURATED[${ck}]`, method: 'ANOTACION_POR_HABILIDAD', confidence: 'MEDIA', validation: 'NO_VERIFICADO' });
       if (cv.displacement && m.displacement && cv.displacement !== m.displacement) m.displacement = { ...cv.displacement };
+      if (m.zone && m.zone.slows === undefined && keepFacts.some(f => f.prop === 'STATUS' && f.value === 'SLOW' && !f.condition)) {
+        m.zone.slows = true;
+      }
     }
     for (const m of models) {
       if (m.facts.some(f => f.validation === 'CONFIRMADO_POR_DOS_FUENTES') && !m.facts.some(f => f.validation === 'NO_VERIFICADO' && f.source === 'ENRIQUECIMIENTO_MANUAL')) {
@@ -198,22 +222,40 @@ function overlayDataDragon(id: string, models: AbilityModel[]) {
   const dd = DD_BY_NORM.get(id);
   if (!dd) return;
   for (const ab of dd.abilities) {
-    if (ab.slot === 'P') continue;
     const key = ab.slot as AbilityKey;
     let m = models.find(x => x.key === key);
+    if (ab.slot === 'P' && !m && ab.facts.length === 0) continue;
     if (!m) {
       m = { championId: id, key, name: ab.name, layer: 'INFERENCIA_MECANICA', hardCc: [], appliesKnockup: false, aoe: false, reliable: false, facts: [] };
       models.push(m);
     }
-    if (ab.selfCast) { m.selfCast = true; m.facts.push({ prop: 'SELF_CAST', value: 'true', source: 'DATA_DRAGON', version: DATA_DRAGON_VERSION, ref: ab.ref, method: 'RANGE_ARRAY_ALL_ZERO', confidence: 'MEDIA', validation: 'UNA_FUENTE' }); }
+    if (ab.selfCast) {
+      m.selfCast = true;
+      m.facts.push({ prop: 'SELF_CAST', value: 'true', source: 'DATA_DRAGON', version: DATA_DRAGON_VERSION, ref: ab.ref, method: 'RANGE_ARRAY_ALL_ZERO', confidence: 'MEDIA', validation: 'UNA_FUENTE' });
+    }
     m.official = { spellName: ab.name, description: ab.description, ref: ab.ref, version: DATA_DRAGON_VERSION };
-    const profileHas = new Set(m.facts.filter(f => f.source === 'PERFIL_MECANICO' && f.prop === 'STATUS').map(f => f.value));
+    const profileStatus = new Set(m.facts.filter(f => f.source === 'PERFIL_MECANICO' && f.prop === 'STATUS').map(f => f.value));
+    const profileProps = new Set(m.facts.filter(f => f.source === 'PERFIL_MECANICO').map(f => f.prop));
+    const hasZoneFact = ab.facts.some(f => f.prop === 'CREATES_ZONE' || f.prop === 'CREATES_WALL');
+
     for (const f of ab.facts) {
       const base = { prop: f.prop, value: f.value, source: 'DATA_DRAGON' as const, version: DATA_DRAGON_VERSION, ref: ab.ref, method: f.method, confidence: f.confidence, condition: f.condition };
       const isPending = f.prop === 'STATUS' && UNVERIFIED_DISCREPANCY_KEYS.has(`${id}:${key}:${f.value}`);
-      const validation = f.prop === 'STATUS' && !f.condition && profileHas.has(f.value) && !isPending ? 'CONFIRMADO_POR_DOS_FUENTES' as const : 'UNA_FUENTE' as const;
+      const twoSourceStatus = f.prop === 'STATUS' && !f.condition && profileStatus.has(f.value) && !isPending;
+      const twoSourceBool = CROSS_CONFIRMABLE_BOOL_PROPS.has(f.prop) && f.confidence !== 'BAJA' && !f.condition && profileProps.has(f.prop);
+      const validation = twoSourceStatus || twoSourceBool ? 'CONFIRMADO_POR_DOS_FUENTES' as const : 'UNA_FUENTE' as const;
       m.facts.push({ ...base, validation });
-      if (f.prop === 'STATUS' && f.condition === 'INTERCEPTA_DASH') {
+
+      // Marcar hecho espejo en PERFIL_MECANICO como CONFIRMADO_POR_DOS_FUENTES cuando Data Dragon lo confirma
+      if (twoSourceBool) {
+        for (const pf of m.facts) {
+          if (pf.source === 'PERFIL_MECANICO' && pf.prop === f.prop) pf.validation = 'CONFIRMADO_POR_DOS_FUENTES';
+        }
+      }
+
+      if (f.prop === 'SELF_STATUS') {
+        continue;
+      } else if (f.prop === 'STATUS' && f.condition === 'INTERCEPTA_DASH') {
         m.zone = { ...(m.zone ?? { shape: 'AREA' as const }), interceptsDashes: true, onIntercept: [...new Set([...(m.zone?.onIntercept ?? []), `STATUS:${f.value}`])] };
       } else if (f.prop === 'DAMAGE' && f.condition === 'INTERCEPTA_DASH') {
         m.zone = { ...(m.zone ?? { shape: 'AREA' as const }), interceptsDashes: true, onIntercept: [...new Set([...(m.zone?.onIntercept ?? []), `DAMAGE:${f.value}`])] };
@@ -223,21 +265,38 @@ function overlayDataDragon(id: string, models: AbilityModel[]) {
         if (f.value === 'DISPLACEMENT' && !m.displacement) m.displacement = { kind: 'PUSH', direction: 'UNKNOWN', distance: 'UNKNOWN' };
         if (f.value === 'SLOW' && m.zone) m.zone.slows = true;
       } else if (f.prop === 'INTERCEPTS_DASHES') {
-        m.zone = { ...(m.zone ?? { shape: 'AREA' as const }), interceptsDashes: true };
+        if (ab.slot !== 'P' && (hasZoneFact || m.zone)) {
+          m.zone = { ...(m.zone ?? { shape: 'AREA' as const }), interceptsDashes: true };
+        }
       } else if (f.prop === 'DASHES_SELF' && m.selfDash === undefined) {
         m.selfDash = true;
       } else if (f.prop.startsWith('DELIVERY_')) {
         m.deliveryKinds = [...new Set([...(m.deliveryKinds ?? []), f.prop.slice(9)])];
       } else if (f.prop === 'DISPLACE_DIRECTION' && !f.condition) {
         if (!m.displacement) m.displacement = { kind: 'PUSH', direction: 'UNKNOWN', distance: 'UNKNOWN' };
-        if (m.displacement.direction === 'UNKNOWN') { m.displacement.direction = f.value as 'AWAY_FROM_SOURCE' | 'TOWARD_SOURCE'; m.displacement.kind = f.value === 'TOWARD_SOURCE' ? 'PULL' : 'PUSH'; }
-      } else if (f.prop === 'INTERRUPTS_TARGET') m.interruptsTarget = true;
-      else if (f.prop === 'RECAST') m.recastable = true;
-      else if (f.prop === 'ACTIVATION_CONDITION') m.hasActivationCondition = true;
-      else if (f.prop === 'UNTARGETABLE') m.untargetable = true;
-      else if (f.prop === 'UNSTOPPABLE' && !m.ccGuard) m.ccGuard = { mode: 'UNSTOPPABLE' };
-      else if (f.prop === 'SPELL_SHIELD' && !m.ccGuard) m.ccGuard = { mode: 'SPELL_SHIELD' };
-      else if (f.prop === 'COLLISION_STUN' && m.displacement) m.displacement.wallStun = true;
+        if (m.displacement.direction === 'UNKNOWN') {
+          m.displacement.direction = f.value as 'AWAY_FROM_SOURCE' | 'TOWARD_SOURCE';
+          m.displacement.kind = f.value === 'TOWARD_SOURCE' ? 'PULL' : 'PUSH';
+        }
+      } else if (f.prop === 'INTERRUPTS_TARGET') {
+        m.interruptsTarget = true;
+      } else if (f.prop === 'RECAST') {
+        m.recastable = true;
+      } else if (f.prop === 'ACTIVATION_CONDITION') {
+        m.hasActivationCondition = true;
+      } else if (f.prop === 'UNTARGETABLE') {
+        m.untargetable = true;
+      } else if (f.prop === 'INVULNERABLE') {
+        m.invulnerable = true;
+      } else if (f.prop === 'UNSTOPPABLE' && !m.ccGuard) {
+        m.ccGuard = { mode: 'UNSTOPPABLE' };
+      } else if (f.prop === 'SPELL_SHIELD' && !m.ccGuard) {
+        m.ccGuard = { mode: 'SPELL_SHIELD' };
+      } else if (f.prop === 'CLEANSES' && !m.ccGuard) {
+        m.ccGuard = { mode: 'CLEANSE' };
+      } else if (f.prop === 'COLLISION_STUN' && m.displacement) {
+        m.displacement.wallStun = true;
+      }
     }
   }
 }

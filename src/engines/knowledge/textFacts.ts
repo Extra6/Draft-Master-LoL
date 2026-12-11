@@ -1,14 +1,15 @@
 /**
  * Extracción GENERAL de propiedades mecánicas desde texto oficial de Data Dragon.
  * Las reglas operan sobre patrones del lenguaje de Riot (tags <status>, verbos de
- * movimiento), nunca sobre nombres de campeones. Confianza:
- *  - MEDIA: tag estructurado <status> de Riot.
+ * movimiento, inmunidad, escudos y colisiones), nunca sobre nombres de campeones.
+ * Confianza:
+ *  - MEDIA: tag estructurado <status> o cláusula defensiva inequívoca de Riot.
  *  - BAJA: patrón léxico sobre la descripción (puede haber falsos positivos).
  */
 export type Confidence = 'ALTA' | 'MEDIA' | 'BAJA';
 
 export interface ExtractedFact {
-  prop: string;               // p.ej. STATUS, DASHES_SELF, INTERCEPTS_DASHES
+  prop: string;               // p.ej. STATUS, SELF_STATUS, DASHES_SELF, INTERCEPTS_DASHES
   value: string;
   method: 'TOOLTIP_STATUS_TAG' | 'DESCRIPTION_PATTERN' | 'TOOLTIP_CLAUSE';
   confidence: Confidence;
@@ -19,12 +20,27 @@ export interface ExtractedFact {
 }
 
 const STATUS_MAP: Array<[RegExp, string]> = [
-  [/^stun/, 'STUN'], [/^knock(ing|s|ed)? up|^airborne|^knock up/, 'KNOCKUP'],
-  [/^knock(ing|s|ed)? (back|aside)|^knock back/, 'DISPLACEMENT'], [/^pull|^drag/, 'DISPLACEMENT'],
-  [/^root/, 'ROOT'], [/^immobiliz/, 'ROOT'], [/^slow/, 'SLOW'], [/^silenc/, 'SILENCE'],
-  [/^charm/, 'CHARM'], [/^fear|^flee|^terrif/, 'FEAR'], [/^taunt/, 'TAUNT'], [/^suppress/, 'SUPPRESSION'],
-  [/^ground/, 'GROUND'], [/^polymorph/, 'POLYMORPH'], [/^sleep|^drowsy/, 'SLEEP'], [/^blind/, 'BLIND'],
-  [/^disabl/, 'DISABLE'], [/^launch|^throw|^toss/, 'DISPLACEMENT'],
+  [/^stun/, 'STUN'],
+  [/^knock(ing|s|ed)?\s+up\b|^airborne\b|^knock\s+up\b/, 'KNOCKUP'],
+  [/^knock(ing|s|ed)?\s+(back|aside|away)\b|^knock\s+back\b/, 'DISPLACEMENT'],
+  [/^pull|^drag|^push/, 'DISPLACEMENT'],
+  [/^knock(ing|s|ed)?$/, 'DISPLACEMENT'],
+  [/^root/, 'ROOT'],
+  [/^immobiliz/, 'ROOT'],
+  [/^slow/, 'SLOW'],
+  [/^silenc/, 'SILENCE'],
+  [/^charm/, 'CHARM'],
+  [/^fear|^flee|^terrif/, 'FEAR'],
+  [/^taunt/, 'TAUNT'],
+  [/^suppress/, 'SUPPRESSION'],
+  [/^ground/, 'GROUND'],
+  [/^polymorph/, 'POLYMORPH'],
+  [/^sleep|^asleep|^drowsy/, 'SLEEP'],
+  [/^blind/, 'BLIND'],
+  [/^disarm/, 'DISARM'],
+  [/^berserk/, 'BERSERK'],
+  [/^disabl/, 'DISABLE'],
+  [/^launch|^throw|^toss/, 'DISPLACEMENT'],
 ];
 
 export function normalizeStatus(raw: string): string | null {
@@ -38,27 +54,98 @@ const plain = (t: string) => strip(t).replace(/<[^>]+>/g, '');
 
 const INTERCEPT_CLAUSE = /(stopped|interrupted|intercepted|blocked) (by|when|while|upon)|(stops?|interrupts?|intercepts?|blocks?|prevents?) [^.]*\bdash/i;
 
+/** Une tags partidos de Riot como `<status>Knocking</status> them <status>Up</status>`. */
+function mergeSplitStatusTags(sent: string): string {
+  return sent.replace(
+    /<status>((?:knock)(?:ing|s|ed)?)\s*<\/status>((?:\s+(?:them|him|her|it|all\s+enemies|enemies|nearby\s+enemies|targets?))?)\s+<status>(up|back|away|aside)<\/status>/gi,
+    '<status>$1 $3</status>$2'
+  );
+}
+
+/**
+ * Cláusula local previa al tag `<status>` (desde el último separador `,`, `;`, `and`, `while`, `before`, `after`).
+ * Evita que `"and reduces Magic Resist"` o `"and it is immune to CC"` contamine un `<status>` previo o independiente.
+ */
+const LOCAL_NEGATION_RE = /\b(immune to|immunity to|cleans(e|es|ed|ing)|remov(e|es|ed|ing)\s+(?:all\s+)?|cannot be|can't be|ignores?|unaffected(?:\s+by)?|prevents?|cur(e|es|ed|ing)|breaks?\s+free\s+(?:of|from)|reduces?\s+the\s+duration\s+of|no longer)\b/i;
+const RECEIVED_OR_TRIGGER_STATUS_RE = /\b(when|whenever|while)\s+[^,;.]*\b(are|is)\s*$/i;
+const PASSIVE_EFFECT_MODIFIER_RE = /\b(effects?\s+on\s+[^.]*\b(have their duration|increased|reduced))\b/i;
+const SELF_STATUS_AFTER_RE = /^\s*(himself|herself|themselves|itself)\b/i;
+const SELF_STATUS_BEFORE_RE = /\b(himself|herself|themselves|itself)\s+is\s*$|^[A-Z][a-zA-Z' ]{1,24}\s+is\s*$/i;
+const SELF_CHAMPS_IS_STATUS_RE = /\b(?:Begin (?:Charging|Casting):|Afterwards,|While at full charge,|During this effect,)?[^,;.]*\bis\s+<status>(?:Slowed|Grounded)\b/i;
+
+function localClauseBeforeTag(sent: string, tagIndex: number): string {
+  const before = plain(sent.slice(0, tagIndex));
+  const parts = before.split(/[,;:]|\b(?:and|but|while|before|after)\b/i);
+  return (parts[parts.length - 1] ?? before).trim();
+}
+
 export function extractFacts(description: string, tooltip: string): ExtractedFact[] {
   const facts: ExtractedFact[] = [];
   const sentences = strip(tooltip).split(/(?<=[.!?])\s+|<br\s*\/?>/).filter(Boolean);
   const seen = new Set<string>();
-  const push = (f: ExtractedFact) => { const k = `${f.prop}|${f.value}|${f.condition ?? ''}`; if (!seen.has(k)) { seen.add(k); facts.push(f); } };
+  const push = (f: ExtractedFact) => {
+    const k = `${f.prop}|${f.value}|${f.condition ?? ''}`;
+    if (!seen.has(k)) { seen.add(k); facts.push(f); }
+  };
 
-  for (const sent of sentences) {
-    const cond = INTERCEPT_CLAUSE.test(plain(sent)) && /(stopped|interrupted|intercepted)/i.test(plain(sent)) ? 'INTERCEPTA_DASH' : undefined;
-    const negated = /\b(immune|removes?|cleanses?|cannot be|can't be|ignores?|unaffected|resists?|reduces? the duration of)\b/i.test(plain(sent));
+  for (const rawSent of sentences) {
+    const sent = mergeSplitStatusTags(rawSent);
+    const plainSent = plain(sent);
+    const cond = INTERCEPT_CLAUSE.test(plainSent) && /(stopped|interrupted|intercepted)/i.test(plainSent) ? 'INTERCEPTA_DASH' : undefined;
+
     for (const m of sent.matchAll(/<status>([^<]+)<\/status>/gi)) {
       const v = normalizeStatus(m[1]);
-      if (v && negated) { push({ prop: 'REMOVES_OR_RESISTS_STATUS', value: v, method: 'TOOLTIP_STATUS_TAG', confidence: 'BAJA', evidence: plain(sent).slice(0, 160) }); continue; }
+      if (!v) continue;
+      const idx = m.index ?? 0;
+      const localBefore = localClauseBeforeTag(sent, idx);
+      const afterPlain = plain(sent.slice(idx + m[0].length));
+      const fullBeforePlain = plain(sent.slice(0, idx));
+
+      // 1. Negación / limpieza / inmunidad / remoción en la cláusula local del tag
+      const isConjNegated = /\b(and|or)\s*$/i.test(fullBeforePlain) && LOCAL_NEGATION_RE.test(plain(sent.slice(Math.max(0, idx - 80), idx)));
+      if (LOCAL_NEGATION_RE.test(localBefore) || isConjNegated) {
+        push({ prop: 'REMOVES_OR_RESISTS_STATUS', value: v, method: 'TOOLTIP_STATUS_TAG', confidence: 'BAJA', evidence: plainSent.slice(0, 160) });
+        continue;
+      }
+
+      // 2. Modificador de duración, efecto recibido sobre sí/aliado o precondición sobre estado previo del objetivo
+      //    ("Immobilizing effects on [target]...", "Hitting an Isolated or Immobilized target...", "already Slowed are...", "when enemies are Knocked through...")
+      if (/^effects?\b/i.test(afterPlain.trim()) && (PASSIVE_EFFECT_MODIFIER_RE.test(plainSent) || /^effects?\s+on\s+(?:[A-Z]\w+|her|him|them|allies)\b/i.test(afterPlain.trim()))) {
+        continue;
+      }
+      if (/\b(?:hitting|against|already|if\s+(?:the\s+)?(?:target|enemy)\s+is)\s+(?:(?:an?|any|all|nearby|isolated|or)\s+)*$/i.test(fullBeforePlain) && /^(?:Immobilized|Slowed|Stunned|Rooted|Charmed|Feared|Asleep)\b/i.test(m[1].trim())) {
+        continue;
+      }
+      if (/^(?:Immobilized)\s+(?:enemies|targets?)\s+(?:are|take)\b/i.test(`${m[1].trim()} ${afterPlain.trim()}`)) {
+        continue;
+      }
+      if (RECEIVED_OR_TRIGGER_STATUS_RE.test(fullBeforePlain) && /\bthrough\b/i.test(afterPlain.slice(0, 24))) {
+        continue;
+      }
+
+      // 3. Auto-debuff aplicado al propio lanzador (self-slow / self-ground)
+      const beforeTail = fullBeforePlain.split(/[,;:]|\band\b/i).pop()?.trim() ?? '';
+      const isSelfSlowOrGround = (v === 'SLOW' || v === 'GROUND') && (
+        SELF_STATUS_AFTER_RE.test(afterPlain) ||
+        SELF_STATUS_BEFORE_RE.test(beforeTail) ||
+        (SELF_CHAMPS_IS_STATUS_RE.test(sent) && /\b(Begin (?:Charging|Casting)|Afterwards|While at full charge)\b/i.test(plainSent)) ||
+        /\bis\s+Slowed\b[^.]*\band\s+Grounded\b/i.test(plainSent)
+      );
+      if (isSelfSlowOrGround) {
+        push({ prop: 'SELF_STATUS', value: v, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 160), condition: 'AUTO_APLICADO' });
+        continue;
+      }
+
       if (v === 'DISPLACEMENT') {
         const t = m[1].toLowerCase();
-        const dir = /pull|drag/.test(t) ? 'TOWARD_SOURCE' : /back/.test(t) ? 'AWAY_FROM_SOURCE' : null;
-        if (dir) push({ prop: 'DISPLACE_DIRECTION', value: dir, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plain(sent).slice(0, 160), condition: cond });
+        const dir = /pull|drag/.test(t) ? 'TOWARD_SOURCE' : /back|push|away|aside/.test(t) ? 'AWAY_FROM_SOURCE' : null;
+        if (dir) push({ prop: 'DISPLACE_DIRECTION', value: dir, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 160), condition: cond });
       }
-      if (v) push({ prop: 'STATUS', value: v, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plain(sent).slice(0, 160), condition: cond });
+      push({ prop: 'STATUS', value: v, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 160), condition: cond });
     }
+
     for (const m of sent.matchAll(/<(magicDamage|physicalDamage|trueDamage)>/gi)) {
-      push({ prop: 'DAMAGE', value: m[1].replace('Damage', '').toUpperCase(), method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plain(sent).slice(0, 120), condition: cond });
+      push({ prop: 'DAMAGE', value: m[1].replace('Damage', '').toUpperCase(), method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 120), condition: cond });
     }
   }
 
@@ -67,40 +154,123 @@ export function extractFacts(description: string, tooltip: string): ExtractedFac
     const m = d.match(re);
     if (m) push({ prop, value: 'true', method: 'DESCRIPTION_PATTERN', confidence: conf, evidence: d.slice(Math.max(0, (m.index ?? 0) - 30), (m.index ?? 0) + 100) });
   };
-  // Movilidad propia: "dashes", "leaps", "charges", "blinks"…
-  pat('DASHES_SELF', /(?<!(enemy |enemies |enemies' |stop |stops |block |blocks |interrupt |interrupts |prevent |prevents |intercept |intercepts |all ))\b(dashes|dash (to|toward|forward|in)|rushes|lunges|leaps|vaults|charges (forward|toward|to)|hurls (him|her|them)self)\b/i);
-  pat('BLINKS_SELF', /\b(blinks|teleports (to|toward)|flashes)\b/i);
-  // Zona / intercepción
+
+  // Movilidad propia: excluir menciones a aliados/sombras/mascotas que dashean ("allies can click ... to dash", "shadow dashes", "Packmates ... dash")
+  pat(
+    'DASHES_SELF',
+    /(?<!(enemy |enemies |enemies' |ally |allies |shadow |packmates |stop |stops |block |blocks |interrupt |interrupts |prevent |prevents |intercept |intercepts |all |to ))\b(dashes|dash (to|toward|forward|in|from)|rushes|lunges|leaps|vaults|charges (forward|toward|to)|hurls (him|her|them)self)\b(?! (alongside|to ))/i
+  );
+  pat('BLINKS_SELF', /\b(blinks|teleports (to|toward|across|back)|flashes)\b/i);
+
+  // Zona / intercepción / muros (evitar "magical barrier" / "protective barrier" / "barrier of starfire")
   pat('INTERCEPTS_DASHES', /\b(stops?|blocks?|interrupts?|prevents?|intercepts?) (enemy |enemies'? |all )?dashes\b/i, 'MEDIA');
-  pat('CREATES_ZONE', /\b(field|zone|cage|barrier|aura|ring|storm|pool) (around|that|which|at|in)\b/i);
-  pat('CREATES_WALL', /\b(wall|barrier) (of|that|which|blocks|at)\b/i);
-  pat('UNTARGETABLE', /\b(untargetable|invulnerable)\b/i, 'MEDIA');
-  pat('SPELL_SHIELD', /\b(spell shield|blocks the next (enemy )?(ability|spell))\b/i, 'MEDIA');
-  pat('UNSTOPPABLE', /\b(unstoppable|immune to (all )?(crowd control|disables))\b/i, 'MEDIA');
-  pat('CLEANSES', /\b(cleanses|removes all (crowd control|disables))\b/i);
-  pat('COLLISION_STUN', /\b(collid(e|es|ing) with|slams? (them )?into|into (a |any )?(wall|terrain))\b[^.]*\b(stun|stunned|stunning)/i);
+  pat('CREATES_ZONE', /\b(field|zone|cage|aura|ring|storm|pool) (around|that|which|at|in)\b/i);
+  pat('CREATES_WALL', /\bwall (of|that|which|blocks|at)\b/i);
+
+  // Separar Untargetable vs Invulnerable y evitar atribuir a enemigos lanzados ("makes them Untargetable") o invocaciones ("Tentacles are", "Packmates become")
+  pat(
+    'UNTARGETABLE',
+    /(?<!\b(?:tentacles|packmates|clones?|pets?|turrets?|makes them) )\b(becomes?|becoming|goes?|remain(?:s|ing)?)\s+(?:briefly\s+)?untargetable\b/i,
+    'MEDIA'
+  );
+  pat(
+    'INVULNERABLE',
+    /(?<!(tentacles are |packmates become ))\b(makes?\s+(?:an\s+)?all(?:y|ies)\s+invulnerable|making\s+them\s+invulnerable|becomes?(?:\s+briefly)?\s+(?:untargetable\s+and\s+)?invulnerable|becoming\s+invulnerable)\b/i,
+    'MEDIA'
+  );
+
+  // Spell shield y prevenciones de CC (incluye "blocks the next incoming enemy Ability" y "shield prevents Disabling and Immobilizing")
+  pat(
+    'SPELL_SHIELD',
+    /\b(spell shield|blocks the next (?:incoming )?(?:enemy )?(?:ability|spell)|shield prevents (?:disabling|immobilizing))\b/i,
+    'MEDIA'
+  );
+
+  // Imparable / inmunidad a CC propia (excluye mascotas/torretas con sujeto "it is immune")
+  pat(
+    'UNSTOPPABLE',
+    /\b(unstoppable|unstoppably|crowd control immunity|(?:immune|immunity) to (?:all )?(?:crowd control|disables|immobilizing))\b/i,
+    'MEDIA'
+  );
+  // Si UNSTOPPABLE viene de sujeto no-campeón como "and it is immune to crowd control", removerlo
+  for (let i = facts.length - 1; i >= 0; i--) {
+    if (facts[i].prop === 'UNSTOPPABLE' && /\bit is immune to (?:all )?(?:crowd control|disables)\b/i.test(facts[i].evidence)) {
+      facts.splice(i, 1);
+    }
+  }
+
+  // Limpieza real (activos, gerundios, participios)
+  pat(
+    'CLEANSES',
+    /\b(cleans(?:e|es|ed|ing)|remov(?:e|es|ed|ing) all (?:crowd control|disables|disabling)|breaks? free of all (?:slows|crowd control|disables))\b/i
+  );
+
+  // Estampa / aturdimiento por colisión estrictamente contra muro o terreno (nunca colisión contra campeón)
+  pat(
+    'COLLISION_STUN',
+    /\b((?:collid(?:e|es|ing) with|slams? (?:them )?into|tackles? (?:them )?into|into|hits?) (?:a |an |any |the )?(?:wall|terrain))\b[^.]{0,120}\b(stun|stuns|stunned|stunning)\b/i
+  );
+
   pat('CHANNELED', /\b(channel(s|ed|ing)?)\b/i);
   pat('REQUIRES_CAST_DELAY', /\b(after a (short )?delay|delayed)\b/i);
-  // Estados nombrados en texto plano (sin tag). Confianza baja: se excluyen cláusulas de inmunidad/remoción.
+
+  // Estados nombrados en texto plano (sin tag). Confianza baja: excluye inmunidad/remoción/auto-debuff y sustantivos físicos ("the ground").
   const WORDS: Array<[RegExp, string]> = [
-    [/\bstun(s|ning|ned)?\b/i, 'STUN'], [/\bknock(s|ing|ed)? (\w+ ){0,3}up\b|\bairborne\b/i, 'KNOCKUP'],
-    [/\bknock(s|ing|ed)? (\w+ ){0,3}(back|away|aside)\b/i, 'DISPLACEMENT'], [/\b(pull|pulls|pulling|drags?|dragging)\b/i, 'DISPLACEMENT'],
-    [/\broot(s|ed|ing)?\b/i, 'ROOT'], [/\bslow(s|ed|ing)?\b/i, 'SLOW'], [/\bsilenc(e|es|ed|ing)\b/i, 'SILENCE'],
-    [/\bcharm(s|ed|ing)?\b/i, 'CHARM'], [/\bfear(s|ed|ing)?\b|\bflee\b/i, 'FEAR'], [/\btaunt(s|ed|ing)?\b/i, 'TAUNT'],
-    [/\bsuppress(es|ed|ing)?\b/i, 'SUPPRESSION'], [/\bground(s|ed|ing)?\b/i, 'GROUND'], [/\bpolymorph/i, 'POLYMORPH'], [/\bsleep|\bdrowsy/i, 'SLEEP'], [/\bblind(s|ed|ing)?\b/i, 'BLIND'],
+    [/\bstun(s|ning|ned)?\b/i, 'STUN'],
+    [/\bknock(s|ing|ed)? (\w+ ){0,3}up\b|\bairborne\b/i, 'KNOCKUP'],
+    [/\bknock(s|ing|ed)? (\w+ ){0,3}(back|away|aside)\b/i, 'DISPLACEMENT'],
+    [/\b(pull|pulls|pulling|drags?|dragging)\b/i, 'DISPLACEMENT'],
+    [/\broot(s|ed|ing)?\b/i, 'ROOT'],
+    [/\bslow(s|ed|ing)?\b/i, 'SLOW'],
+    [/\bsilenc(e|es|ed|ing)\b/i, 'SILENCE'],
+    [/\bcharm(s|ed|ing)?\b/i, 'CHARM'],
+    [/\bfear(s|ed|ing)?\b|\bflee\b/i, 'FEAR'],
+    [/\btaunt(s|ed|ing)?\b/i, 'TAUNT'],
+    [/\bsuppress(es|ed|ing)?\b/i, 'SUPPRESSION'],
+    // GROUND como estado de juego, jamás "the/to/into/onto/on/from/area of ground"
+    [/(?<!\b(?:the|to|into|onto|on|from|of|above|below|across|through)\s+)\b(grounded|grounding|grounds (?:them|enemies|targets?))\b/i, 'GROUND'],
+    [/\bpolymorph/i, 'POLYMORPH'],
+    [/\b(sleep|asleep|drowsy)\b/i, 'SLEEP'],
+    [/\bblind(s|ed|ing)?\b(?! speed)/i, 'BLIND'],
   ];
+
+  const TEXT_NEGATED_RE = /\b(immune|removes?|removing|cleans(e|es|ed|ing)|cannot be|can't be|ignores?|unaffected|prevents?|breaks? free)\b/i;
+  const SELF_TEXT_RE = /\b(roots?|slows?) (?:himself|herself|themselves|itself)\b|\brecoil knocks\b|\bpulls (?:himself|herself|themselves) to\b|\bpulls back (?:her|his) (?:orb|weapon|projectile)\b|\bpulls up a shield\b|\bdrags (?:a |an )?(?:\w+ ){0,2}(?:star|meteor|boulder)\b|\bto (?:a different|another) (?:dimension|realm)\b|\bnon-champions\b|\bdamage a stunned enemy\b/i;
+
   for (const sent of plain(description).split(/(?<=[.!?])\s+/)) {
-    if (/\b(immune|removes?|cleanses?|cannot be|can't be|ignores?|unaffected|resists?)\b/i.test(sent)) continue;
-    for (const [re, v] of WORDS) if (re.test(sent)) push({ prop: 'STATUS_TEXT', value: v, method: 'DESCRIPTION_PATTERN', confidence: 'BAJA', evidence: sent.slice(0, 120), condition: /\b(if|when|while|after|next|empowered|enhanced|bonus|second|recast)\b/i.test(sent) ? 'CONDICIONAL_EN_TEXTO' : undefined });
+    if (TEXT_NEGATED_RE.test(sent)) continue;
+    for (const [re, v] of WORDS) {
+      if (!re.test(sent)) continue;
+      if (SELF_TEXT_RE.test(sent)) {
+        // Excluir falsos positivos lingüísticos / nombres propios / auto-efectos de texto plano
+        if (v === 'DISPLACEMENT' || v === 'ROOT' || v === 'SLOW' || v === 'STUN' || v === 'FEAR') continue;
+      }
+      if (v === 'SLOW' && /\benemies slowed by\b/i.test(sent)) continue;
+      if (v === 'FEAR' && /\b(?:Their|His|Her) Fear\b/.test(sent) && !/\bfear(?:s|ed|ing)?\s+(?:enemies|targets?|them|nearby)\b/i.test(sent)) continue;
+      if (v === 'ROOT' && /\b[A-Z][a-z]+\s+Roots\b/.test(sent) && !/\broot(?:s|ed|ing)?\b/i.test(sent.replace(/\b[A-Z][a-z]+\s+Roots\b/g, ''))) continue;
+      if (v === 'DISPLACEMENT' && /\bpull\b[^.]*\bto his\b/i.test(sent)) continue;
+      push({
+        prop: 'STATUS_TEXT',
+        value: v,
+        method: 'DESCRIPTION_PATTERN',
+        confidence: 'BAJA',
+        evidence: sent.slice(0, 120),
+        condition: /\b(if|when|while|after|next|empowered|enhanced|bonus|second|recast)\b/i.test(sent) ? 'CONDICIONAL_EN_TEXTO' : undefined,
+      });
+    }
   }
-  // Tipo de aplicación (puede haber varios; no se elige entre ellos)
-  pat('DELIVERY_PROJECTILE', /\b(fires?|launch(es)?|throws?|hurls?|shoots?|skillshot|projectile|bolt|missile|sends? (out )?an?)\b/i);
+
+  // Tipo de aplicación (evitar "fire" como sustantivo — "breathing fire", "cone of fire" — y autolanzamientos)
+  pat(
+    'DELIVERY_PROJECTILE',
+    /\b(fires|\bto fire\b|\bfire (?:a|an|the|out|up|four|multiple|several)\b|launch(?:es)? (?!himself|herself|themselves)|throws?|hurls?|shoots?|skillshot|projectile|bolt|missile|sends? (?:out )?an?)\b/i
+  );
   pat('DELIVERY_TARGETED', /\b(target(ed)? (enemy|ally|champion|unit)|on(to)? (an? )?(target|enemy)|at (an? )?(target|enemy)|the target)\b/i);
   pat('DELIVERY_AREA', /\b(in an? (large |small )?(area|radius)|around (her|him|them|itself|the target)|nearby (enemies|units)|explodes?|area)\b/i);
   pat('DELIVERY_LINE', /\b(in a line|beam|cone|straight line|forward)\b/i);
   pat('DELIVERY_AURA', /\baura\b/i);
   pat('DELIVERY_TRAP', /\b(trap|mine|plants?|places?|deploys?)\b/i);
-  pat('INTERRUPTS_TARGET', /\binterrupts?\b/i);
+  pat('INTERRUPTS_TARGET', /\binterrupt(s|ed|ing)?\b/i);
   pat('RECAST', /\b(recast|second cast|can be reactivated|reactivat)/i);
   pat('ACTIVATION_CONDITION', /\b(if|when|while|against|on) (the )?(target|enemy|enemies|she|he|it)[^.]{0,60}\b(is|are|has|have|hit|marked|below|above)\b/i);
   return facts;
