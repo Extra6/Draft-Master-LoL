@@ -729,10 +729,13 @@ try {
   await waitFor(`document.querySelectorAll('[data-testid="hist-match"]').length >= 10`, 30000);
   await click(`document.querySelector('[data-testid="hist-match"] button')`);
   const s35a = await waitFor(`document.querySelectorAll('[data-testid="md-row"]').length === 10`, 10000);
-  const s35s = await waitFor(`document.querySelectorAll('[data-testid="md-finding"]').length >= 1 && !!document.querySelector('[data-testid="md-next"]') && document.querySelectorAll('[data-testid="md-score"]').length === 10 && !!document.querySelector('[data-testid="md-comps"]') && /wukong/i.test(document.querySelector('[data-testid="match-detail"]').innerText) && !/monkeyking/i.test(document.querySelector('[data-testid="match-detail"]').innerText)`, 5000);
-  const s35dbg = await ev(`JSON.stringify({f: document.querySelectorAll('[data-testid="md-finding"]').length, n: !!document.querySelector('[data-testid="md-next"]'), r: document.querySelectorAll('[data-testid="md-score"]').length, c: !!document.querySelector('[data-testid="md-comps"]'), w: /wukong/i.test(document.querySelector('[data-testid="match-detail"]').innerText), m: /monkeyking/i.test(document.querySelector('[data-testid="match-detail"]').innerText)})`);
+  const s35sA = await waitFor(`document.querySelectorAll('[data-testid="md-score"]').length === 10 && /wukong/i.test(document.querySelector('[data-testid="match-detail"]').innerText) && !/monkeyking/i.test(document.querySelector('[data-testid="match-detail"]').innerText)`, 5000);
   await click(`document.querySelector('[data-testid="md-row"]')`);
   const s35r = await waitFor(`!!document.querySelector('[data-testid="md-rank-detail"]') && !document.querySelector('[data-testid="md-ranking"]')`, 3000);
+  await click(`document.querySelector('[data-testid="md-tab-analysis"]')`);
+  const s35sB = await waitFor(`document.querySelectorAll('[data-testid="md-finding"]').length >= 1 && !!document.querySelector('[data-testid="md-next"]') && !!document.querySelector('[data-testid="md-comps"]')`, 5000);
+  const s35s = s35sA && s35sB;
+  const s35dbg = ` a=${s35sA} b=${s35sB}`;
   await click(`document.querySelector('[data-testid="md-comp-100"]')`);
   const s35p = await waitFor(`!!document.querySelector('[data-testid="md-comp-detail"]') && document.querySelectorAll('[data-testid="md-lane-row"]').length >= 3`, 5000);
   await click(`document.querySelector('[data-testid="md-tab-build"]')`);

@@ -18,7 +18,7 @@ import { useDdragon } from '../companion/detail/useDdragon';
 import { ladderRoleBaseline } from '../utils/ladderRelations';
 import { championPool, duoPartners, perfOverview, profileScore, radar, recentSummary, rolePreference, styleTags, type RadarAxis } from './profileStats';
 import { loadRankHistory, rankLabel, rankValue, recordRank, winRateOf, type RankSnap } from './rankHistory';
-import { loadActiveProfile, loadRecentProfiles, parseRiotId, setActiveProfile, type ProfileRef } from './profileStore';
+import { loadOwnProfile, loadRecentProfiles, parseRiotId, saveOwnProfile, setActiveProfile, type ProfileRef } from './profileStore';
 
 type Tab = 'overview' | 'matches' | 'champions' | 'mastery' | 'analysis' | 'live';
 const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -134,10 +134,12 @@ function LiveTab({ me, champs }: { me: ProfileRef; champs: Map<string, Champion>
 
 export default function ProfileView({ onOpenSandbox, onOpenFeatures }: { onOpenSandbox: () => void; onOpenFeatures: () => void }) {
   const { t } = useTranslation();
-  const [active, setActive] = useState<ProfileRef | null>(() => loadActiveProfile());
+  const [active, setActive] = useState<ProfileRef | null>(null);
+  const [own, setOwn] = useState(() => loadOwnProfile());
+  const [ownLoading, setOwnLoading] = useState(true);
   const [recents, setRecents] = useState<ProfileRef[]>(() => loadRecentProfiles());
   const [input, setInput] = useState('');
-  const [region, setRegion] = useState<RiotRegion>(() => loadActiveProfile()?.region ?? 'LA2');
+  const [region, setRegion] = useState<RiotRegion>(() => loadOwnProfile().region);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [solo, setSolo] = useState<RiotRankedEntry | null>(null);
@@ -212,6 +214,21 @@ export default function ProfileView({ onOpenSandbox, onOpenFeatures }: { onOpenS
     fetchMasteries(active.region, active.puuid).then(setMasteries).catch(() => setMasteries([]));
   }, [tab, active, masteries]);
 
+  // Al entrar siempre se abre la cuenta propia guardada.
+  const openOwn = useCallback(async () => {
+    setOwnLoading(true); setError('');
+    const o = loadOwnProfile();
+    try {
+      const r = await resolveRiotAccount(o.puuid ? { puuid: o.puuid, region: o.region } : { gameName: o.gameName, tagLine: o.tagLine, region: o.region });
+      const ref: ProfileRef = { puuid: r.puuid, gameName: r.gameName, tagLine: r.tagLine, region: r.region, iconId: r.profileIconId, level: r.summonerLevel };
+      saveOwnProfile(ref); setOwn(ref); setRecents(setActiveProfile(ref)); setActive(ref);
+    } catch (e) { setError(e instanceof Error ? e.message : 'error'); }
+    finally { setOwnLoading(false); }
+  }, []);
+  useEffect(() => { void openOwn(); }, [openOwn]);
+  const isOwn = !!active && (('puuid' in own && own.puuid === active.puuid) || (own.gameName.toLowerCase() === active.gameName.toLowerCase() && own.tagLine.toLowerCase() === active.tagLine.toLowerCase()));
+  const saveAsOwn = () => { if (!active) return; saveOwnProfile(active); setOwn(active); };
+
   const search = async (e?: FormEvent) => {
     e?.preventDefault(); setError('');
     const id = parseRiotId(input);
@@ -262,12 +279,13 @@ export default function ProfileView({ onOpenSandbox, onOpenFeatures }: { onOpenS
   return (
     <div className="flex-1 overflow-y-auto bg-lo-deep text-lo-beige" data-testid="profile-view">
       <div className="max-w-6xl mx-auto p-4 space-y-3">
-        {!active ? (
+        {!active && ownLoading ? <div className="py-16 text-center text-sm text-lo-silver" data-testid="profile-opening">{t('profile.opening', { n: `${own.gameName}#${own.tagLine}` })}</div> : !active ? (
           <div className="max-w-xl mx-auto py-10 space-y-4 text-center" data-testid="profile-empty">
             <h1 className="text-2xl font-bold text-lo-gold">{t('profile.title')}</h1>
             <p className="text-sm text-lo-silver">{t('profile.intro')}</p>
             {searchForm}
             {error && <div className="text-sm text-red-300" data-testid="profile-error">{error}</div>}
+            <button type="button" data-testid="profile-retry-own" onClick={() => void openOwn()} className="px-3 py-1.5 rounded-lg border border-lo-gold/50 text-xs text-lo-gold">{t('profile.retryOwn', { n: `${own.gameName}#${own.tagLine}` })}</button>
             {recents.length > 0 && <div className="flex flex-wrap justify-center gap-2">{recents.map((r) => <button key={r.puuid} type="button" onClick={() => { setActive(r); setRegion(r.region); }} className="px-2 py-1 rounded border border-white/15 text-xs text-lo-silver hover:text-lo-gold">{r.gameName}#{r.tagLine}</button>)}</div>}
             <div className="flex justify-center gap-2 pt-2">
               <button type="button" data-testid="profile-go-sandbox" onClick={onOpenSandbox} className="px-3 py-1.5 rounded border border-white/20 text-xs text-lo-silver hover:text-lo-gold">{t('profile.goSandbox')}</button>
@@ -288,8 +306,14 @@ export default function ProfileView({ onOpenSandbox, onOpenFeatures }: { onOpenS
               </div>
               <div className="flex-1" />
               <button type="button" data-testid="profile-update" disabled={sync.running} onClick={update} className="px-3 py-1.5 rounded-lg bg-lo-gold/20 border border-lo-gold/60 text-lo-gold text-xs font-bold disabled:opacity-50">{sync.running ? t('profile.sync.running', { d: sync.done, n: sync.total }) : t('profile.update')}</button>
-              <button type="button" data-testid="profile-change" onClick={() => { token.current++; setActive(null); setError(''); }} className="px-3 py-1.5 rounded-lg border border-white/20 text-xs text-lo-silver hover:text-lo-gold">{t('profile.change')}</button>
+              {isOwn ? <span data-testid="profile-own-badge" className="px-2 py-1 rounded-full border border-lo-gold/50 text-[11px] text-lo-gold">{t('profile.mine')}</span> : (
+                <>
+                  <button type="button" data-testid="profile-save-own" onClick={saveAsOwn} className="px-3 py-1.5 rounded-lg border border-white/20 text-xs text-lo-silver hover:text-lo-gold">{t('profile.saveOwn')}</button>
+                  <button type="button" data-testid="profile-back-own" onClick={() => void openOwn()} className="px-3 py-1.5 rounded-lg border border-white/20 text-xs text-lo-silver hover:text-lo-gold">{t('profile.backOwn')}</button>
+                </>
+              )}
             </div>
+            {searchForm}
             {error && <div className="text-xs text-red-300" data-testid="profile-error">{error}</div>}
             {sync.error && <div className="text-[11px] text-amber-300">{sync.error}</div>}
 

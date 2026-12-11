@@ -12,8 +12,8 @@ import { SHARDS, SHARD_ROWS, shardUrl } from './statShards';
 import { DamageBar, LineChart, VsBar, type ChartMarker, type LineSeries } from './charts';
 import { useChampionSkills, useDdragon, type Ddragon } from './useDdragon';
 
-type SubTab = 'summary' | 'build' | 'charts' | 'lane' | 'timeline';
-const SUBTABS: SubTab[] = ['summary', 'build', 'charts', 'lane', 'timeline'];
+type SubTab = 'summary' | 'analysis' | 'build' | 'charts' | 'lane' | 'timeline';
+const SUBTABS: SubTab[] = ['summary', 'analysis', 'build', 'charts', 'lane', 'timeline'];
 const BLUE = '#38bdf8'; const RED = '#f87171'; const GOLD = '#fbbf24'; const GREEN = '#34d399';
 const k = (n: number) => (Math.abs(n) >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
 const sign = (n: number) => `${n > 0 ? '+' : ''}${k(n)}`;
@@ -192,8 +192,6 @@ function SummaryTab({ match, detail, analysis, dd, onJump }: { match: PostGameMa
   return (
     <div className="space-y-3" data-testid="md-summary">
       <div className="text-[11px] text-lo-silver" data-testid="md-side">{t(myTeamId === 100 ? 'md.side.100' : 'md.side.200')}</div>
-      <CoachBlock match={match} analysis={analysis} dd={dd} onJump={onJump} />
-      <CompPanel match={match} detail={detail} dd={dd} />
       <div className="text-[10px] text-lo-silver/70">{t('md.rank.hint')}</div>
       {order.map((tid) => (
         <div key={tid} className="space-y-1">
@@ -202,6 +200,15 @@ function SummaryTab({ match, detail, analysis, dd, onJump }: { match: PostGameMa
         </div>
       ))}
       <div className="flex gap-3 text-[10px] text-lo-silver/70"><span><span className="inline-block w-2 h-2 bg-orange-400 mr-1" />{t('md.dmg.phys')}</span><span><span className="inline-block w-2 h-2 bg-sky-400 mr-1" />{t('md.dmg.magic')}</span><span><span className="inline-block w-2 h-2 bg-white mr-1" />{t('md.dmg.true')}</span></div>
+    </div>
+  );
+}
+
+function AnalysisTab({ match, detail, analysis, dd, onJump }: { match: PostGameMatchInput; detail: MatchDetail; analysis: PostGameAnalysis | null; dd: Ddragon; onJump: (sec: number) => void }) {
+  return (
+    <div className="space-y-3" data-testid="md-analysis">
+      <CoachBlock match={match} analysis={analysis} dd={dd} onJump={onJump} />
+      <CompPanel match={match} detail={detail} dd={dd} />
     </div>
   );
 }
@@ -233,20 +240,20 @@ function SkillGrid({ order, championName, dd }: { order: number[]; championName:
         {prio.map((p, i) => <span key={p.slot} className="flex items-center gap-1">{i > 0 && <span>›</span>}<span className="px-1.5 py-0.5 rounded bg-white/10 text-lo-gold font-bold">{letters[p.slot - 1]}</span></span>)}
       </div>
       <div className="overflow-x-auto">
-        <table className="text-[10px]"><tbody>
+        <div className="min-w-[640px] space-y-1">
+          <div className="flex items-center gap-1"><span className="w-9 shrink-0" />{Array.from({ length: cols }, (_, i) => <span key={i} className="flex-1 text-center text-[10px] text-lo-silver/60">{i + 1}</span>)}</div>
           {letters.map((l, row) => {
             const sk = skills.find((x) => x.slot === l);
             return (
-              <tr key={l}>
-                <td className="pr-2 py-0.5"><Tip title={sk ? `${l} · ${sk.name}` : l} tip={sk?.desc ?? ''}><span className="flex items-center gap-1">{sk ? <Img src={sk.icon} alt={sk.name} size={26} /> : <span className="w-[26px] h-[26px] rounded bg-white/10 inline-block" />}<span className="font-bold text-lo-gold w-3">{l}</span></span></Tip></td>
+              <div key={l} className="flex items-center gap-1">
+                <Tip title={sk ? `${l} · ${sk.name}` : l} tip={sk?.desc ?? ''}><span className="w-9 shrink-0 flex items-center gap-1">{sk ? <Img src={sk.icon} alt={sk.name} size={26} /> : <span className="text-lo-gold font-bold w-6 text-center">{l}</span>}</span></Tip>
                 {Array.from({ length: cols }, (_, i) => (
-                  <td key={i} className={`w-5 h-6 text-center border border-white/10 ${order[i] === row + 1 ? (row === 3 ? 'bg-lo-gold/70 text-black font-bold' : 'bg-sky-400/50 text-white font-bold') : ''}`}>{order[i] === row + 1 ? i + 1 : ''}</td>
+                  <span key={i} className={`flex-1 h-6 rounded-sm grid place-items-center text-[11px] font-bold ${order[i] === row + 1 ? (row === 3 ? 'bg-amber-300/90 text-black' : 'bg-red-500/90 text-white') : 'bg-white/[0.05]'}`}>{order[i] === row + 1 ? l : ''}</span>
                 ))}
-              </tr>
+              </div>
             );
           })}
-          <tr><td /> {Array.from({ length: cols }, (_, i) => <td key={i} className="text-center text-lo-silver/50">{i + 1}</td>)}</tr>
-        </tbody></table>
+        </div>
       </div>
     </div>
   );
@@ -312,20 +319,24 @@ function BuildTab({ match, detail, dd }: { match: PostGameMatchInput; detail: Ma
       ))}</div>
       <div className="flex items-center gap-2 text-xs"><Champ dd={dd} p={p} size={32} /><b>{p.summonerName || champName(p)}</b><span className="text-lo-silver">{p.kills}/{p.deaths}/{p.assists}</span>
         <div className="flex gap-1 ml-2">{p.spells.map((s, i) => <Img key={i} src={dd.spellUrl(s)} alt={dd.spellName(s)} size={22} />)}</div></div>
+      <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.skills')}</div><SkillGrid order={p.skillOrder} championName={p.championName} dd={dd} /></div>
       <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.items')}</div>
         {groups.length === 0 ? <div className="text-[11px] text-lo-silver/70">{t('md.noPurchases')}</div> : (
-          <div className="flex flex-wrap gap-x-3 gap-y-2" data-testid="md-purchases">{groups.map((g) => (
-            <div key={g.minute} className="flex flex-col items-start"><div className="text-[10px] text-lo-silver/70">{g.minute} min</div><div className="flex gap-0.5">{g.items.map((it, i) => <ItemImg key={i} dd={dd} id={it.itemId} size={26} sold={it.sold} />)}</div></div>
-          ))}</div>
+          <div className="flex flex-wrap items-center gap-y-2" data-testid="md-purchases">{groups.map((g) => (
+            <div key={g.minute} className="flex items-center">
+              <div className="flex flex-col items-center rounded-xl bg-white/[0.05] border border-white/10 px-2 py-1.5"><div className="flex gap-0.5">{g.items.map((it, i) => <ItemImg key={i} dd={dd} id={it.itemId} size={28} sold={it.sold} />)}</div><div className="text-[10px] text-lo-silver mt-1">{g.minute}m</div></div>
+              <span className="px-1 text-lo-silver/50" aria-hidden="true">›</span>
+            </div>
+          ))}
+            <div className="flex flex-col items-center rounded-xl border border-red-500/60 bg-red-500/5 px-2 py-1.5" data-testid="md-final-build"><div className="flex gap-0.5">{p.items.map((id, i) => <ItemImg key={i} dd={dd} id={id} size={28} />)}</div><div className="text-[10px] font-bold text-red-300 mt-1">{t('md.build.final')}</div></div>
+          </div>
         )}
       </div>
-      <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.final')}</div><div className="flex gap-1">{p.items.map((id, i) => <ItemImg key={i} dd={dd} id={id} size={30} />)}</div></div>
       {vsOpp && (
         <div data-testid="md-build-vsopp"><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.vsOpp', { e: vsOpp.opp })}</div>
           <div className="flex flex-wrap gap-2">{vsOpp.up.map((i) => <div key={i.id} className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 ${i.had ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-white/10 bg-white/[0.03]'}`}><ItemImg dd={dd} id={i.id} size={26} /><span className="text-[10px] leading-tight"><span className={i.had ? 'text-emerald-300 font-bold' : 'text-lo-silver'}>{i.had ? t('md.build.had') : t('md.build.hadNot')}</span><br /><span className="text-lo-silver/70">+{Math.round(i.lift * 100)}pp · {Math.round(i.pickRate * 100)}%</span></span></div>)}</div>
           <div className="text-[10px] text-lo-silver/60 mt-1">{t('md.build.vsOppNote', { n: vsOpp.raw })}</div></div>
       )}
-      <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.skills')}</div><SkillGrid order={p.skillOrder} championName={p.championName} dd={dd} /></div>
       <div><div className="text-xs font-bold text-lo-gold uppercase mb-1">{t('md.build.runes')}</div><RunesBlock p={p} dd={dd} /></div>
     </div>
   );
@@ -572,6 +583,7 @@ export function MatchDetailView({ match, analysis }: { match: PostGameMatchInput
     <div className="space-y-3" data-testid="match-detail">
       <div className="flex gap-1 border-b border-white/10 overflow-x-auto">{SUBTABS.map((s) => <button key={s} type="button" data-testid={`md-tab-${s}`} onClick={() => { if (s !== 'timeline') setFocusSec(null); setTab(s); }} className={`px-3 py-1.5 text-xs font-bold uppercase whitespace-nowrap ${tab === s ? 'text-lo-gold border-b-2 border-lo-gold' : 'text-lo-silver'}`}>{t(`md.tab.${s}` as TranslationKey)}</button>)}</div>
       {tab === 'summary' && <SummaryTab match={match} detail={detail} analysis={analysis} dd={dd} onJump={(sec) => { setFocusSec(sec); setTab('timeline'); }} />}
+      {tab === 'analysis' && <AnalysisTab match={match} detail={detail} analysis={analysis} dd={dd} onJump={(sec) => { setFocusSec(sec); setTab('timeline'); }} />}
       {tab === 'build' && <BuildTab match={match} detail={detail} dd={dd} />}
       {tab === 'charts' && <ChartsTab match={match} detail={detail} dd={dd} />}
       {tab === 'lane' && <LaneTab match={match} detail={detail} dd={dd} analysis={analysis} onJump={(sec) => { setFocusSec(sec); setTab('timeline'); }} />}
