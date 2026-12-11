@@ -1228,7 +1228,10 @@ export function analyzeCompositionDeterministic(
     redCoachingPlan: redEval.coachingPlan ? { ...redEval.coachingPlan, side: 'RED' } : undefined,
   };
 
-  const auditedComp = auditCompositionAnalysis(rawAnalysis, blueEval, redEval);
+  const auditedComp = auditCompositionAnalysis(rawAnalysis, blueEval, redEval, {
+    blue: bluePicked,
+    red: redPicked,
+  });
   return {
     ...auditedComp.analysis,
     auditReport: auditedComp.report,

@@ -1153,7 +1153,9 @@ export function buildDraftEvidencePackage(
       return Boolean(!c.isMelee && !c.utility.inflatedResistancesTank);
     }).length;
 
-    const losesOnlyBacklineDive = selectedProvidesDiveAccess && !candProvidesDiveAccess && otherAlliesWithDiveAccess === 0 && enemyFragileBacklinersCount >= 2;
+    const MIN_FRAGILE_TARGETS_FOR_DIVE_LOSS = 2;
+    const MIN_IMMOBILE_SQUISHY_STACK = 2;
+    const losesOnlyBacklineDive = selectedProvidesDiveAccess && !candProvidesDiveAccess && otherAlliesWithDiveAccess === 0 && enemyFragileBacklinersCount >= MIN_FRAGILE_TARGETS_FOR_DIVE_LOSS;
     const losesDivePressure = selectedProvidesDiveAccess && !candProvidesDiveAccess;
     const otherImmobileBackliners = alliedRevealed.filter(p => {
       if (p.role === role) return false;
@@ -1167,7 +1169,7 @@ export function buildDraftEvidencePackage(
       candCaps.mobility.dashIntensity !== 'HIGH' &&
       !candCaps.mobility.hasBlinks
     );
-    const stacksImmobileSquishies = candIsImmobileSquishy && otherImmobileBackliners >= 2 && !selectedCaps?.utility?.inflatedResistancesTank && selectedCaps?.isMelee;
+    const stacksImmobileSquishies = candIsImmobileSquishy && otherImmobileBackliners >= MIN_IMMOBILE_SQUISHY_STACK && !selectedCaps?.utility?.inflatedResistancesTank && selectedCaps?.isMelee;
 
     if (losesOnlyBacklineDive) {
       sacrifices.push(
@@ -1261,6 +1263,8 @@ export function buildDraftEvidencePackage(
   evaluatedCandidates.sort((a, b) => b.rankingScore - a.rankingScore);
   const top3 = evaluatedCandidates.slice(0, 3);
 
+  const STANDARD_SUPERIORITY_MARGIN = 8;
+  const ARCHETYPE_TRADEOFF_SUPERIORITY_MARGIN = 18;
   const evaluatedAlternatives: EvaluatedCandidateAlternative[] = top3.map(c => ({
     championId: c.champ.id,
     championName: c.champ.name || c.champ.id,
@@ -1269,10 +1273,10 @@ export function buildDraftEvidencePackage(
     overallScore: c.overall,
     primaryWinCondition: c.primaryWinCon,
     // When swapping archetypes sacrifices a vital team vector (e.g. only backline dive vs fragile ranged core),
-    // treat as strategic trade-off unless marginal gain is overwhelming (+18+)
+    // treat as strategic trade-off unless marginal gain covers a full tier gap (+18+)
     isClearlySuperior: c.hasArchetypeTradeOff
-      ? c.overall >= calculatedOverallValue + 18
-      : c.overall >= calculatedOverallValue + 8,
+      ? c.overall >= calculatedOverallValue + ARCHETYPE_TRADEOFF_SUPERIORITY_MARGIN
+      : c.overall >= calculatedOverallValue + STANDARD_SUPERIORITY_MARGIN,
     strategicDifferences: c.diffs,
     viabilityTier: c.viabilityTier,
     flexScore: c.flexScore,

@@ -28634,6 +28634,7 @@ function isPeelerChampion(champId) {
 }
 
 // src/utils/compositionDirectional.ts
+var ANTI_DASH_DECAY_SHIFTS = [-3.5, -1.75, -1];
 function directionalSection1(ctx) {
   const { allySquad, enemySquad, ledger, enemySquishies, primaryEnemyCarry, mitigateInitiation, allySquishies } = ctx;
   for (const a of allySquad) {
@@ -28710,7 +28711,7 @@ function directionalSection1(ctx) {
           const antiDashCredits = ctx.antiDashCredits ?? (ctx.antiDashCredits = /* @__PURE__ */ new Map());
           const priorAntiDashHits = antiDashCredits.get(bAntiDash.championId) ?? 0;
           antiDashCredits.set(bAntiDash.championId, priorAntiDashHits + 1);
-          const antiDashShift = priorAntiDashHits === 0 ? -3.5 : priorAntiDashHits === 1 ? -1.75 : -1;
+          const antiDashShift = ANTI_DASH_DECAY_SHIFTS[Math.min(priorAntiDashHits, ANTI_DASH_DECAY_SHIFTS.length - 1)];
           ledger.record({
             mechanicalEventId: `ANTI_DASH_INTERRUPTS_DASH_${a.championId}_VS_${bAntiDash.championId}`,
             category: "ENGAGE_DISENGAGE",
@@ -29119,7 +29120,7 @@ function directionalSection2(ctx) {
         const antiDashCredits = ctx.antiDashCredits ?? (ctx.antiDashCredits = /* @__PURE__ */ new Map());
         const priorAntiDashHits = antiDashCredits.get(antiDashPeeler.championId) ?? 0;
         antiDashCredits.set(antiDashPeeler.championId, priorAntiDashHits + 1);
-        const diveAntiDashShift = priorAntiDashHits === 0 ? -3.5 : priorAntiDashHits === 1 ? -1.75 : -1;
+        const diveAntiDashShift = ANTI_DASH_DECAY_SHIFTS[Math.min(priorAntiDashHits, ANTI_DASH_DECAY_SHIFTS.length - 1)];
         ledger.record({
           mechanicalEventId: `ANTI_DASH_SHUTS_DOWN_DIVE_${diver.championId}_VS_${antiDashPeeler.championId}`,
           category: "BACKLINE_ACCESS_PROTECTION",
@@ -29231,13 +29232,13 @@ function directionalSection3(ctx) {
   const { allySquad, enemySquad, ledger, primaryEnemyCarry } = ctx;
   const usedShredders = /* @__PURE__ */ new Set();
   const hasDirectPercentOrTrueShred = (b) => Boolean(
-    isMajorTrueDamageThreat(b.cap) || b.cap.offensive.hasPercentMaxHp && !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) && (b.prof?.latePower !== "LOW" || b.cap.offensive.isAutoAttackReliant) || b.cap.offensive.hasResistanceSteal && b.prof?.latePower !== "LOW"
+    isMajorTrueDamageThreat(b.cap) || b.cap.offensive.hasPercentMaxHp && !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) && (b.prof?.latePower !== "LOW" || b.cap.offensive.isAutoAttackReliant) || b.cap.offensive.hasResistanceSteal && b.prof?.latePower !== "LOW" || b.cap.damageProfile.primaryStyle === "MIXED" && b.cap.offensive.isOnHitHypercarry && b.cap.offensive.isAutoAttackReliant
   );
   const isSustainedAntiTank = (b) => Boolean(
-    !b.cap.utility.inflatedResistancesTank && !(b.role === "SUPPORT" && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) && (hasDirectPercentOrTrueShred(b) || b.cap.offensive.isOnHitHypercarry && b.cap.offensive.isAutoAttackReliant)
+    !b.cap.utility.inflatedResistancesTank && !(b.role === "SUPPORT" && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) && hasDirectPercentOrTrueShred(b)
   );
   const enemyHasScalingRangedDps = enemySquad.some(
-    (b) => !b.cap.isMelee && !b.cap.utility.inflatedResistancesTank && b.cap.offensive.isAutoAttackReliant && b.cap.attackRange >= 525 && (b.prof?.latePower === "HIGH" || b.prof?.latePower === "VERY_HIGH" || b.prof?.scaling === "HIGH" || b.prof?.scaling === "VERY_HIGH")
+    (b) => !b.cap.utility.inflatedResistancesTank && !(b.role === "SUPPORT" && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) && b.cap.offensive.isAutoAttackReliant && (!b.cap.isMelee && b.cap.attackRange >= 500 && (b.prof?.latePower === "HIGH" || b.prof?.latePower === "VERY_HIGH" || b.prof?.scaling === "HIGH" || b.prof?.scaling === "VERY_HIGH") || b.cap.offensive.isOnHitHypercarry && b.prof?.latePower === "VERY_HIGH")
   );
   const anyEnemyShredder = enemySquad.find(isSustainedAntiTank);
   let absorbCount = 0;
@@ -29249,13 +29250,10 @@ function directionalSection3(ctx) {
       usedShredders.add(oppShredder.championId);
       const isTrueDmg = isMajorTrueDamageThreat(oppShredder.cap);
       const isPercentDmg = Boolean(oppShredder.cap.offensive.hasPercentMaxHp);
-      const isPureCritWithoutPercentOrTrue = !hasDirectPercentOrTrueShred(oppShredder);
-      const shredType = isTrueDmg && isPercentDmg ? "da\xF1o verdadero y porcentual" : isTrueDmg ? "da\xF1o verdadero" : isPercentDmg ? "da\xF1o porcentual de vida m\xE1xima" : isPureCritWithoutPercentOrTrue ? "da\xF1o f\xEDsico sostenido por cr\xEDtico/AS (mitigable parcialmente con Armadura temprana)" : "trituraci\xF3n de resistencias y da\xF1o sostenido";
+      const shredType = isTrueDmg && isPercentDmg ? "da\xF1o verdadero y porcentual" : isTrueDmg ? "da\xF1o verdadero" : isPercentDmg ? "da\xF1o porcentual de vida m\xE1xima" : oppShredder.cap.damageProfile.primaryStyle === "MIXED" ? "da\xF1o mixto por impacto sostenido" : "trituraci\xF3n de resistencias y da\xF1o sostenido";
       const isCompleteDraft = allySquad.length === 5 && enemySquad.length === 5;
       const isSecondarySupportTank = tank.role === "SUPPORT" && allySquad.some((other) => other !== tank && other.cap.utility.inflatedResistancesTank);
-      const fullBase = isPureCritWithoutPercentOrTrue ? -2 : -3.5;
-      const secBase = isPureCritWithoutPercentOrTrue ? -1 : -1.5;
-      const netShift = isSecondarySupportTank ? isCompleteDraft ? secBase : -0.75 : isCompleteDraft ? fullBase : -1.5;
+      const netShift = isSecondarySupportTank ? isCompleteDraft ? -1.5 : -0.75 : isCompleteDraft ? -3.5 : -1.5;
       ledger.record({
         mechanicalEventId: `SUSTAINED_SHRED_MELTS_FRONTLINE_${tank.championId}_VS_${oppShredder.championId}`,
         category: "FRONTLINE_DURABILITY",
@@ -29266,7 +29264,7 @@ function directionalSection3(ctx) {
         context: { formationContext: isCompleteDraft ? "Extended front-to-back teamfight" : "Mid-game skirmish attrition" },
         counterplay: { available: true, mechanics: ["Dive and eliminate shredder before extended fight develops"] },
         immediateConsequence: isCompleteDraft ? `Enemy tank-shredder (${oppShredder.championId}) pressures ${tank.championId}'s defensive health with ${shredType}` : `El ${shredType} de ${oppShredder.championId} amenaza el aguante de ${tank.championId} si el combate se prolonga`,
-        strategicConsequence: isCompleteDraft ? isTrueDmg && isPercentDmg ? `Allied frontline durability is negated by enemy sustained percentage / true damage shred` : isTrueDmg ? `Allied frontline durability is compromised by enemy sustained true damage shred` : isPercentDmg ? `Allied frontline durability is compromised by enemy percentage-health damage` : `Allied frontline durability is pressured by enemy sustained late-game DPS` : `Riesgo condicional: el ${shredType} de ${oppShredder.championId} puede reducir la durabilidad de ${tank.championId} si el rival consolida da\xF1o sostenido`,
+        strategicConsequence: isCompleteDraft ? isTrueDmg && isPercentDmg ? `Allied frontline durability is negated by enemy sustained percentage / true damage shred` : isTrueDmg ? `Allied frontline durability is compromised by enemy sustained true damage shred` : isPercentDmg ? `Allied frontline durability is compromised by enemy percentage-health damage` : `Allied frontline durability is pressured by enemy sustained late-game shred` : `Riesgo condicional: el ${shredType} de ${oppShredder.championId} puede reducir la durabilidad de ${tank.championId} si el rival consolida da\xF1o sostenido`,
         netShift
       });
     } else if (!anyEnemyShredder) {
@@ -30354,16 +30352,23 @@ function clamp1002(n) {
 function extractFeatures(profile) {
   const vec = {
     size: profile.participants.length,
+    unknownProfiles: 0,
+    pureTanks: [],
     frontliners: [],
     reliableEngagers: [],
+    dashEngagers: [],
+    nonDashEngagers: [],
     antiDashPeelers: [],
+    hardDisengagePeelers: [],
     disengagePeelers: [],
     backlineDivers: [],
+    dashDependentDivers: [],
     artilleryPokers: [],
     sustainedDpsCarries: [],
     tankMelters: [],
     aoeBursters: [],
     waveclearers: [],
+    rangedWaveclearers: [],
     earlyPrioPicks: [],
     lateScalers: [],
     sideDuelists: [],
@@ -30374,32 +30379,51 @@ function extractFeatures(profile) {
   for (const p of profile.participants) {
     const cap2 = profile.capabilities.get(p.championId);
     const lane = profile.laneProfiles.get(p.championId);
+    if (!cap2 || cap2 === DEFAULT_CAPABILITIES || !lane || lane.profileStatus === "UNKNOWN") {
+      vec.unknownProfiles++;
+    }
     if (!cap2) continue;
     const isSlowDefensiveWarden = cap2.mobility.dashIntensity === "LOW" && !cap2.offensive.hasAOEInitiation && !cap2.crowdControl.hasPointAndClickCC && !cap2.crowdControl.hasHook && (cap2.defensive.hasAllyRescue || cap2.crowdControl.createsAntiDashZone);
     const isMeleeFrontliner = cap2.isMelee && !cap2.utility.lowMobilitySquishy && (cap2.utility.inflatedResistancesTank || cap2.offensive.hasPercentMaxHp || cap2.offensive.hasTrueDamage || cap2.offensive.hasDelayedExecute || lane?.sideLanePressure === "HIGH" || lane?.sideLanePressure === "VERY_HIGH");
+    if (cap2.utility.inflatedResistancesTank) {
+      vec.pureTanks.push(p.championId);
+    }
     if (cap2.utility.inflatedResistancesTank || isMeleeFrontliner) {
       vec.frontliners.push(p.championId);
     }
-    if (!isSlowDefensiveWarden && (cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasHook || cap2.crowdControl.hasPointAndClickCC && (cap2.mobility.hasDashes || cap2.mobility.hasLinearCharge) || cap2.crowdControl.hasKnockup && (cap2.mobility.hasDashes || cap2.mobility.hasLinearCharge))) {
+    const isReliableEngager = !isSlowDefensiveWarden && (cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasHook || cap2.crowdControl.hasPointAndClickCC && (cap2.mobility.hasDashes || cap2.mobility.hasLinearCharge) || cap2.crowdControl.hasKnockup && (cap2.mobility.hasDashes || cap2.mobility.hasLinearCharge));
+    if (isReliableEngager) {
       vec.reliableEngagers.push(p.championId);
+      const bypassesAntiDash = cap2.mobility.hasBlinks || cap2.defensive.hasCCImmunity || cap2.crowdControl.hasHook || !cap2.mobility.hasDashes && !cap2.mobility.hasLinearCharge;
+      if (bypassesAntiDash) {
+        vec.nonDashEngagers.push(p.championId);
+      } else {
+        vec.dashEngagers.push(p.championId);
+      }
     }
     if (cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding) {
       vec.antiDashPeelers.push(p.championId);
+    }
+    if (cap2.crowdControl.hasDisengagePeel || cap2.defensive.hasAllyRescue) {
+      vec.hardDisengagePeelers.push(p.championId);
     }
     if (cap2.crowdControl.hasDisengagePeel || cap2.crowdControl.createsAntiDashZone || cap2.defensive.hasAllyRescue) {
       vec.disengagePeelers.push(p.championId);
     }
     if ((cap2.mobility.dashIntensity === "HIGH" || cap2.mobility.hasBlinks || cap2.defensive.hasUntargetability) && !cap2.utility.inflatedResistancesTank && p.role !== "SUPPORT") {
       vec.backlineDivers.push(p.championId);
+      if ((cap2.mobility.hasDashes || cap2.mobility.hasLinearCharge) && !cap2.mobility.hasBlinks && !cap2.defensive.hasCCImmunity) {
+        vec.dashDependentDivers.push(p.championId);
+      }
     }
     const hasArtilleryOrPoke = !cap2.isMelee && (cap2.attackRange >= 575 || lane?.poke === "HIGH" || lane?.poke === "VERY_HIGH");
     if (hasArtilleryOrPoke) {
       vec.artilleryPokers.push(p.championId);
     }
-    if (!cap2.isMelee && cap2.offensive.isAutoAttackReliant && (cap2.attackRange >= 525 || cap2.offensive.isOnHitHypercarry)) {
+    if (!cap2.isMelee && cap2.offensive.isAutoAttackReliant && (cap2.attackRange >= 525 || cap2.attackRange >= 500 && (lane?.latePower === "HIGH" || lane?.latePower === "VERY_HIGH" || lane?.scaling === "HIGH" || lane?.scaling === "VERY_HIGH"))) {
       vec.sustainedDpsCarries.push(p.championId);
     }
-    if (cap2.offensive.hasPercentMaxHp || cap2.offensive.hasTrueDamage || cap2.offensive.hasResistanceSteal || cap2.offensive.isOnHitHypercarry) {
+    if (isMajorTrueDamageThreat(cap2) || cap2.offensive.hasPercentMaxHp && !(cap2.isMelee && cap2.offensive.hasDelayedExecute && !cap2.offensive.isAutoAttackReliant) && (lane?.latePower !== "LOW" || cap2.offensive.isAutoAttackReliant) || cap2.offensive.hasResistanceSteal && lane?.latePower !== "LOW" || cap2.damageProfile.primaryStyle === "MIXED" && cap2.offensive.isOnHitHypercarry && cap2.offensive.isAutoAttackReliant) {
       vec.tankMelters.push(p.championId);
     }
     if (cap2.offensive.hasAOEInitiation || hasArtilleryOrPoke && cap2.damageProfile.primaryStyle === "MAGIC") {
@@ -30407,11 +30431,14 @@ function extractFeatures(profile) {
     }
     if (lane?.waveclear === "HIGH" || lane?.waveclear === "VERY_HIGH") {
       vec.waveclearers.push(p.championId);
+      if (!cap2.isMelee) {
+        vec.rangedWaveclearers.push(p.championId);
+      }
     }
     if (lane?.earlyPower === "HIGH" || lane?.earlyPower === "VERY_HIGH") {
       vec.earlyPrioPicks.push(p.championId);
     }
-    if (lane?.latePower === "HIGH" || lane?.latePower === "VERY_HIGH" || cap2.offensive.isOnHitHypercarry) {
+    if (lane?.latePower === "HIGH" || lane?.latePower === "VERY_HIGH" || cap2.offensive.isOnHitHypercarry && lane?.latePower !== "LOW") {
       vec.lateScalers.push(p.championId);
     }
     if ((isMeleeFrontliner || cap2.mobility.dashIntensity === "HIGH") && (p.role === "TOP" || p.role === "MID") && cap2.isMelee) {
@@ -30432,13 +30459,17 @@ function extractFeatures(profile) {
 function buildScenarioMatrix(blueProfile, redProfile, _bluePlans, _redPlans) {
   const b = extractFeatures(blueProfile);
   const r = extractFeatures(redProfile);
+  const missingProfileCount = b.unknownProfiles + r.unknownProfiles;
+  const dataSufficiency = missingProfileCount >= 2 || b.size < 3 || r.size < 3 ? "LOW" : missingProfileCount === 1 || b.size < 5 || r.size < 5 ? "MEDIUM" : "HIGH";
   const scenarios = [];
   const tacticalConflicts = [];
+  const advantageThreshold = dataSufficiency === "LOW" ? 11 : 7;
   const pushScenario = (scenarioId, titleEs, blueRaw, redRaw, relevance, rationale, keyConditions, conflictNote) => {
-    const blueScore = clamp1002(blueRaw);
-    const redScore = clamp1002(redRaw);
+    const calibrate = (raw2) => dataSufficiency === "LOW" ? clamp1002(50 + (raw2 - 50) * 0.55) : clamp1002(raw2);
+    const blueScore = calibrate(blueRaw);
+    const redScore = calibrate(redRaw);
     const diff = blueScore - redScore;
-    const advantagedSide = diff >= 7 ? "BLUE" : diff <= -7 ? "RED" : "EVEN";
+    const advantagedSide = diff >= advantageThreshold ? "BLUE" : diff <= -advantageThreshold ? "RED" : "EVEN";
     if (conflictNote) tacticalConflicts.push(conflictNote);
     scenarios.push({
       scenarioId,
@@ -30452,199 +30483,267 @@ function buildScenarioMatrix(blueProfile, redProfile, _bluePlans, _redPlans) {
       conflictNote
     });
   };
-  const bFtb = 40 + b.frontliners.length * 10 + b.reliableEngagers.length * 9 + b.sustainedDpsCarries.length * 12 + (b.tankMelters.length > 0 ? 7 : 0);
-  const rFtb = 40 + r.frontliners.length * 10 + r.reliableEngagers.length * 9 + r.sustainedDpsCarries.length * 12 + (r.tankMelters.length > 0 ? 7 : 0);
+  const scoreFrontToBack = (self, opp) => {
+    const hasFront = self.frontliners.length > 0;
+    const hasDps = self.sustainedDpsCarries.length > 0;
+    const missingPairPenalty = !hasFront && !hasDps ? -14 : !hasFront || !hasDps ? -9 : 0;
+    const frontlinePart = hasDps ? Math.min(2, self.pureTanks.length) * 6 + Math.min(2, self.frontliners.length) * 6 : Math.min(1, self.frontliners.length) * 5;
+    const dpsPart = hasFront ? Math.min(2, self.sustainedDpsCarries.length) * 11 : Math.min(1, self.sustainedDpsCarries.length) * 6;
+    const engagePart = Math.min(2, self.reliableEngagers.length) * 6;
+    const shredBonus = self.tankMelters.length > 0 && opp.pureTanks.length > 0 ? 7 : self.tankMelters.length > 0 ? 3 : 0;
+    const counterPenalty = opp.tankMelters.length * 5 + Math.min(2, opp.backlineDivers.length) * 4;
+    return 44 + frontlinePart + dpsPart + engagePart + shredBonus + missingPairPenalty - counterPenalty;
+  };
   pushScenario(
     "FRONT_TO_BACK_TEAMFIGHT",
     "Pelea frontal 5v5 ordenada",
-    bFtb,
-    rFtb,
-    b.frontliners.length > 0 && r.frontliners.length > 0 ? "HIGH" : "MEDIUM",
-    `Azul apoya su l\xEDnea frontal con ${b.reliableEngagers.length} iniciador(es) fiables y ${b.sustainedDpsCarries.length} tirador(es); Rojo aporta ${r.frontliners.length} cuerpos frontales y ${r.sustainedDpsCarries.length} focos de DPS sostenido.`,
+    scoreFrontToBack(b, r),
+    scoreFrontToBack(r, b),
+    b.frontliners.length > 0 && b.sustainedDpsCarries.length > 0 || r.frontliners.length > 0 && r.sustainedDpsCarries.length > 0 ? "HIGH" : "MEDIUM",
+    `Azul alinea ${b.frontliners.length} cuerpo(s) frontal(es) (${b.pureTanks.length} tanque(s) puro(s)) y ${b.sustainedDpsCarries.length} carry(s) de DPS; Rojo opone ${r.frontliners.length} frente (${r.pureTanks.length} tanque(s)) y ${r.sustainedDpsCarries.length} tirador(es) sostenido(s).`,
     [
-      "Mantener distancia de seguridad entre l\xEDnea frontal y carries para evitar colapsos simult\xE1neos.",
-      "Conservar herramientas de corte de armadura/vida m\xE1xima en peleas extendidas."
+      "La pelea frontal exige tanto primera l\xEDnea que absorba como DPS sostenido para castigar la l\xEDnea frontal rival.",
+      "Conservar herramientas de penetraci\xF3n y peel si existen amenazas de inmersi\xF3n en segundo tiempo."
     ]
   );
-  const bExt = 42 + b.sustainedDpsCarries.length * 13 + b.frontliners.length * 8 + b.tankMelters.length * 6;
-  const rExt = 42 + r.sustainedDpsCarries.length * 13 + r.frontliners.length * 8 + r.tankMelters.length * 6;
+  const scoreExtended = (self, opp) => {
+    const core = (self.sustainedDpsCarries.length > 0 ? self.sustainedDpsCarries.length * 11 : -6) + Math.min(2, self.frontliners.length) * 7 + self.tankMelters.length * 6 + self.rescueOrShielders.length * 4;
+    const counter = opp.tankMelters.length * 4 + (opp.rescueOrShielders.length > self.rescueOrShielders.length ? 3 : 0);
+    return 44 + core - counter;
+  };
   pushScenario(
     "EXTENDED_FIGHT",
     "Combate prolongado y desgaste sostenido",
-    bExt,
-    rExt,
+    scoreExtended(b, r),
+    scoreExtended(r, b),
     b.sustainedDpsCarries.length > 0 || r.sustainedDpsCarries.length > 0 ? "HIGH" : "MEDIUM",
-    `En intercambios de >6s pesan la persistencia de l\xEDnea frontal y los carries de ataque sostenido (Azul: ${b.sustainedDpsCarries.length}, Rojo: ${r.sustainedDpsCarries.length}).`,
+    `En intercambios largos pesan la persistencia de l\xEDnea frontal, los cortatanques (${b.tankMelters.length} vs ${r.tankMelters.length}) y el sost\xE9n de carries.`,
     [
       "Evitar gastar las definitivas de control al vac\xEDo antes de que el combate quede comprometido."
     ]
   );
-  const bBurst = 42 + b.aoeBursters.length * 10 + b.reliableEngagers.length * 8 + (b.backlineDivers.length > 0 ? 6 : 0) - r.rescueOrShielders.length * 5;
-  const rBurst = 42 + r.aoeBursters.length * 10 + r.reliableEngagers.length * 8 + (r.backlineDivers.length > 0 ? 6 : 0) - b.rescueOrShielders.length * 5;
+  const scoreBurst = (self, opp) => {
+    const setupCount = self.reliableEngagers.length + Math.min(1, self.pickMakers.length);
+    const effectiveBursters = setupCount > 0 ? self.aoeBursters.length : Math.min(1, self.aoeBursters.length) * 0.5;
+    const lackSetupPenalty = self.aoeBursters.length >= 2 && setupCount === 0 ? -8 : 0;
+    return 44 + effectiveBursters * 10 + Math.min(2, self.reliableEngagers.length) * 7 + (self.backlineDivers.length > 0 ? 5 : 0) + lackSetupPenalty - opp.rescueOrShielders.length * 5 - Math.min(2, opp.hardDisengagePeelers.length) * 4;
+  };
   pushScenario(
     "BURST_TEAMFIGHT",
     "Explosi\xF3n coordinada en pelea grupal",
-    bBurst,
-    rBurst,
+    scoreBurst(b, r),
+    scoreBurst(r, b),
     b.aoeBursters.length >= 2 || r.aoeBursters.length >= 2 ? "HIGH" : "MEDIUM",
-    `La r\xE1faga conjunta depende de sincronizar iniciaci\xF3n en \xE1rea con seguimiento de da\xF1o explosivo antes de que entren escudos o curaciones.`,
+    `La r\xE1faga conjunta depende de disponer de iniciaci\xF3n fiable que entregue el da\xF1o en \xE1rea antes de que entren escudos o desenganche rival.`,
     [
       "No agruparse en pasillos estrechos frente a habilidades de control en \xE1rea.",
       "Forzar destellos o herramientas de salvaci\xF3n antes del combo principal."
     ]
   );
-  const bPoke = 40 + b.artilleryPokers.length * 14 + b.waveclearers.length * 5 - r.reliableEngagers.length * 4;
-  const rPoke = 40 + r.artilleryPokers.length * 14 + r.waveclearers.length * 5 - b.reliableEngagers.length * 4;
+  const scorePokeSiege = (self, opp) => {
+    const hasPoke = self.artilleryPokers.length > 0;
+    const hasWaveclear = self.waveclearers.length > 0;
+    const pokeContrib = hasWaveclear ? Math.min(3, self.artilleryPokers.length) * 12 : Math.min(2, self.artilleryPokers.length) * 5;
+    const missingWaveclearPenalty = self.artilleryPokers.length >= 2 && !hasWaveclear ? -14 : hasPoke && !hasWaveclear ? -7 : 0;
+    const peelSupport = hasPoke && self.hardDisengagePeelers.length > 0 ? 5 : 0;
+    const enemyAntiSiege = Math.min(2, opp.rangedWaveclearers.length) * 5 + Math.min(2, opp.nonDashEngagers.length) * 6 + Math.min(2, opp.dashEngagers.length) * 3;
+    return 44 + pokeContrib + Math.min(2, self.waveclearers.length) * 5 + peelSupport + missingWaveclearPenalty - enemyAntiSiege;
+  };
+  const bSiegeNoWave = b.artilleryPokers.length >= 2 && b.waveclearers.length === 0;
+  const rSiegeNoWave = r.artilleryPokers.length >= 2 && r.waveclearers.length === 0;
   const pokeRelevant = b.artilleryPokers.length >= 2 || r.artilleryPokers.length >= 2;
-  const pokeConflict = r.artilleryPokers.length >= 2 && b.reliableEngagers.length >= 1 ? "Tensi\xF3n t\xE1ctica clave: el bando con asedio/desgaste debe reducir barras de vida antes del choque, mientras el bando con iniciaci\xF3n forzada necesita flanquear o cortar l\xEDneas de visi\xF3n antes de quedar desgastado." : void 0;
+  const pokeConflict = bSiegeNoWave || rSiegeNoWave ? "Restricci\xF3n estructural de asedio: hay alcance largo, pero falta limpieza fiable de oleadas para fijar s\xFAbditos bajo torre rival y abrir \xE1ngulos reales de desgaste." : r.artilleryPokers.length >= 2 && b.reliableEngagers.length >= 1 ? "Tensi\xF3n t\xE1ctica clave: el bando con asedio/desgaste debe limpiar oleadas y reducir vida antes del choque, mientras el bando con iniciaci\xF3n forzada necesita flanquear antes de desgastarse." : void 0;
   pushScenario(
     "POKE_AND_SIEGE",
     "Asedio de torres y desgaste previo",
-    bPoke,
-    rPoke,
+    scorePokeSiege(b, r),
+    scorePokeSiege(r, b),
     pokeRelevant ? "CRITICAL" : "MEDIUM",
-    `Azul cuenta con ${b.artilleryPokers.length} fuente(s) de desgaste de largo alcance frente a ${r.artilleryPokers.length} en Rojo; el control de la primera l\xEDnea define qui\xE9n dicta el ritmo alrededor de torretas y objetivos.`,
+    `Azul suma ${b.artilleryPokers.length} fuente(s) de largo alcance y ${b.waveclearers.length} limpiador(es) de oleada frente a ${r.artilleryPokers.length} y ${r.waveclearers.length} en Rojo; sin prioridad de oleada no hay asedio sostenible.`,
     [
-      "Priorizar empuje central para instalar visi\xF3n en flancos antes de asediar.",
+      "Asegurar empuje r\xE1pido de oleada central antes de intentar desgastar torretas.",
       "No entregar iniciaciones gratuitas al avanzar por rango de proyectiles."
     ],
     pokeConflict
   );
-  const bPick = 42 + b.pickMakers.length * 10 + b.backlineDivers.length * 6 - r.rescueOrShielders.length * 4;
-  const rPick = 42 + r.pickMakers.length * 10 + r.backlineDivers.length * 6 - b.rescueOrShielders.length * 4;
+  const scorePick = (self, opp) => {
+    const hasPick = self.pickMakers.length > 0;
+    const basePick = Math.min(3, self.pickMakers.length) * 10 + (hasPick ? Math.min(2, self.backlineDivers.length) * 5 : 2);
+    const missingPickPenalty = !hasPick ? -6 : 0;
+    const enemyDenial = opp.rescueOrShielders.length * 4 + Math.min(2, opp.pureTanks.length) * 3;
+    return 44 + basePick + missingPickPenalty - enemyDenial;
+  };
   pushScenario(
     "PICK_AND_VISION",
     "Cazadas y castigo en niebla de guerra",
-    bPick,
-    rPick,
+    scorePick(b, r),
+    scorePick(r, b),
     b.pickMakers.length >= 2 || r.pickMakers.length >= 2 ? "HIGH" : "MEDIUM",
     `Con ${b.pickMakers.length} herramientas de cazada en Azul y ${r.pickMakers.length} en Rojo, limpiar visi\xF3n lateral castiga rotaciones aisladas.`,
     [
       "Cruzar el r\xEDo acompa\xF1ado por la l\xEDnea frontal al disputar centinelas."
     ]
   );
-  const bAntiDashDiscount = Math.min(r.antiDashPeelers.length, 1) * 10 + Math.max(0, r.antiDashPeelers.length - 1) * 6;
-  const rAntiDashDiscount = Math.min(b.antiDashPeelers.length, 1) * 10 + Math.max(0, b.antiDashPeelers.length - 1) * 6;
-  const bDive = 42 + b.backlineDivers.length * 15 + (b.reliableEngagers.length > 0 ? 8 : 0) + (r.fragileBackliners.length >= 2 ? 8 : 0) - bAntiDashDiscount - r.rescueOrShielders.length * 5;
-  const rDive = 42 + r.backlineDivers.length * 15 + (r.reliableEngagers.length > 0 ? 8 : 0) + (b.fragileBackliners.length >= 2 ? 8 : 0) - rAntiDashDiscount - b.rescueOrShielders.length * 5;
+  const scoreDive = (self, opp) => {
+    const hasAccess = self.backlineDivers.length > 0 || self.reliableEngagers.length > 0;
+    if (!hasAccess) {
+      return 36;
+    }
+    const dashThreats = Math.max(self.dashDependentDivers.length, self.dashEngagers.length);
+    const antiDashDiscount = dashThreats > 0 && opp.antiDashPeelers.length > 0 ? Math.min(dashThreats, opp.antiDashPeelers.length) * 8 : 0;
+    const hardPeelDiscount = Math.min(2, opp.hardDisengagePeelers.length) * 5 + opp.rescueOrShielders.length * 4;
+    return 42 + Math.min(3, self.backlineDivers.length) * 13 + (self.reliableEngagers.length > 0 ? 7 : 0) + (opp.fragileBackliners.length >= 2 ? 7 : 0) - antiDashDiscount - hardPeelDiscount;
+  };
   const diveRelevant = b.backlineDivers.length > 0 || r.backlineDivers.length > 0;
-  const diveConflict = b.backlineDivers.length >= 1 && r.antiDashPeelers.length >= 1 ? "Conflicto de acceso vs peel: la zona anti-dash rival solo bloquea dashes en su per\xEDmetro durante ~2s por enfriamiento; entrar en \xE1ngulos escalonados o tras forzar su cooldown abre la retaguardia fr\xE1gil." : void 0;
+  const diveConflict = b.dashDependentDivers.length >= 1 && r.antiDashPeelers.length >= 1 || r.dashDependentDivers.length >= 1 && b.antiDashPeelers.length >= 1 ? "Conflicto de acceso vs peel: la zona anti-dash solo bloquea dashes en su per\xEDmetro durante ~2s por enfriamiento; entrar en segundo tiempo o con blinks/inmunidad evade el corte." : void 0;
   pushScenario(
     "BACKLINE_DIVE_FLANK",
     "Inmersi\xF3n y flanqueo a retaguardia",
-    bDive,
-    rDive,
+    scoreDive(b, r),
+    scoreDive(r, b),
     diveRelevant ? "CRITICAL" : "LOW",
-    `La amenaza de flanqueo sobre carries sin alta movilidad (${r.fragileBackliners.length} en Rojo, ${b.fragileBackliners.length} en Azul) depende de cebar o esquivar el per\xEDmetro de peel antes de comprometer los dashes.`,
+    `La amenaza de flanqueo sobre carries fr\xE1giles (${r.fragileBackliners.length} en Rojo, ${b.fragileBackliners.length} en Azul) depende de si las herramientas de peel cubren las rutas reales de acceso.`,
     [
       "Entrar en segundo tiempo o desde \xE1ngulos laterales tras forzar herramientas defensivas.",
       "Aprovechar Destello/blinks o aproximaci\xF3n en niebla fuera del per\xEDmetro anti-dash."
     ],
     diveConflict
   );
-  const bCounter = 44 + b.disengagePeelers.length * 11 + b.antiDashPeelers.length * 6;
-  const rCounter = 44 + r.disengagePeelers.length * 11 + r.antiDashPeelers.length * 6;
+  const scoreCounterDisengage = (self, opp) => {
+    const enemyDashVectors = opp.dashEngagers.length + opp.dashDependentDivers.length;
+    const enemyTotalEngageVectors = opp.reliableEngagers.length + opp.backlineDivers.length;
+    const effectiveAntiDash = enemyDashVectors > 0 ? Math.min(self.antiDashPeelers.length, enemyDashVectors) * 8 : 0;
+    const effectiveHardDisengage = enemyTotalEngageVectors > 0 ? Math.min(self.hardDisengagePeelers.length, Math.max(1, enemyTotalEngageVectors)) * 10 : self.hardDisengagePeelers.length * 4;
+    const bypassedAntiDashPenalty = self.antiDashPeelers.length > 0 && self.hardDisengagePeelers.length === 0 && enemyDashVectors === 0 && (opp.nonDashEngagers.length > 0 || opp.artilleryPokers.length >= 2) ? -8 : 0;
+    const multiVectorOverloadPenalty = enemyTotalEngageVectors >= 2 && self.disengagePeelers.length <= 1 ? -6 : 0;
+    return 44 + effectiveHardDisengage + effectiveAntiDash + bypassedAntiDashPenalty + multiVectorOverloadPenalty;
+  };
+  const disengageConflict = b.antiDashPeelers.length > 0 && b.hardDisengagePeelers.length === 0 && r.dashEngagers.length + r.dashDependentDivers.length === 0 && r.reliableEngagers.length + r.artilleryPokers.length > 0 || r.antiDashPeelers.length > 0 && r.hardDisengagePeelers.length === 0 && b.dashEngagers.length + b.dashDependentDivers.length === 0 && b.reliableEngagers.length + b.artilleryPokers.length > 0 ? "Desenganche limitado: las zonas anti-dash no frenan iniciaciones por teletransporte, inmunidad a control, ganchos ni asedio a distancia." : void 0;
   pushScenario(
     "COUNTERENGAGE_DISENGAGE",
     "Contrainiciaci\xF3n y desenganche defensivo",
-    bCounter,
-    rCounter,
+    scoreCounterDisengage(b, r),
+    scoreCounterDisengage(r, b),
     b.disengagePeelers.length > 0 || r.disengagePeelers.length > 0 ? "HIGH" : "LOW",
-    `Rojo dispone de ${r.disengagePeelers.length} herramienta(s) de desenganche/rescate frente a ${b.disengagePeelers.length} en Azul, penalizando entradas frontales previsibles.`,
+    `Azul aporta ${b.hardDisengagePeelers.length} peel general y ${b.antiDashPeelers.length} anti-dash frente a ${r.hardDisengagePeelers.length} y ${r.antiDashPeelers.length} en Rojo, ponderado seg\xFAn si la entrada rival depende realmente de dashes.`,
     [
-      "No amontonar m\xFAltiples saltos sobre la misma ventana de interrupci\xF3n defensiva."
-    ]
+      "Verificar si las herramientas defensivas frenan el vector real de entrada enemigo (dashes vs blinks/inmunidad/rango)."
+    ],
+    disengageConflict
   );
-  const bObj = 42 + b.frontliners.length * 8 + b.reliableEngagers.length * 8 + b.artilleryPokers.length * 6 + b.waveclearers.length * 5;
-  const rObj = 42 + r.frontliners.length * 8 + r.reliableEngagers.length * 8 + r.artilleryPokers.length * 6 + r.waveclearers.length * 5;
+  const scoreObjectives = (self, opp) => {
+    const missingFrontPenalty = self.frontliners.length === 0 && self.reliableEngagers.length === 0 ? -7 : 0;
+    const missingWavePenalty = self.waveclearers.length === 0 && self.earlyPrioPicks.length === 0 ? -6 : 0;
+    return 44 + Math.min(2, self.frontliners.length) * 7 + Math.min(2, self.reliableEngagers.length) * 7 + Math.min(2, self.artilleryPokers.length) * 5 + Math.min(2, self.waveclearers.length) * 5 + missingFrontPenalty + missingWavePenalty - Math.min(2, opp.aoeBursters.length) * 3;
+  };
   pushScenario(
     "NEUTRAL_OBJECTIVES_SETUP",
     "Disputa de objetivos neutrales en r\xEDo",
-    bObj,
-    rObj,
+    scoreObjectives(b, r),
+    scoreObjectives(r, b),
     "HIGH",
-    `Llegar 30s antes al foso permite convertir empuje de oleadas y control de \xE1rea en ventaja posicional directa.`,
+    `Llegar 30s antes al foso exige limpiar carril central y sostener la boca del objetivo con primera l\xEDnea o control de \xE1rea.`,
     [
       "Empujar carril central antes de girar al r\xEDo para negar visi\xF3n gratuita.",
       "Mantener una ruta de flanqueo limpia para evitar encerronas en el foso."
     ]
   );
-  const bSide = 44 + b.sideDuelists.length * 14 + (b.waveclearers.length >= 2 ? 6 : 0);
-  const rSide = 44 + r.sideDuelists.length * 14 + (r.waveclearers.length >= 2 ? 6 : 0);
-  const sideConflict = b.sideDuelists.length >= 2 && r.sideDuelists.length <= 1 ? "Presi\xF3n asim\xE9trica de carriles laterales: el equipo con duelistas m\xF3viles puede partir el mapa en 1-3-1 para estirar la protecci\xF3n defensiva rival." : void 0;
+  const scoreSideLane = (self, opp) => {
+    const hasDuelist = self.sideDuelists.length > 0;
+    const hasCoreHold = self.rangedWaveclearers.length > 0 || self.waveclearers.length >= 2 || self.hardDisengagePeelers.length > 0;
+    const missingCorePenalty = hasDuelist && !hasCoreHold ? -8 : 0;
+    const punishByHardEngage = opp.reliableEngagers.length >= 2 && self.waveclearers.length === 0 ? -6 : 0;
+    return 44 + Math.min(2, self.sideDuelists.length) * 13 + (hasCoreHold && hasDuelist ? 6 : 0) + missingCorePenalty + punishByHardEngage;
+  };
+  const sideConflict = b.sideDuelists.length >= 2 && r.sideDuelists.length <= 1 ? "Presi\xF3n asim\xE9trica de carriles laterales: el equipo con duelistas m\xF3viles puede partir el mapa si el n\xFAcleo central sostiene la limpieza de oleada." : void 0;
   pushScenario(
     "SIDE_LANE_1_3_1",
     "Presi\xF3n en carriles laterales (1-3-1 / split)",
-    bSide,
-    rSide,
+    scoreSideLane(b, r),
+    scoreSideLane(r, b),
     b.sideDuelists.length >= 1 || r.sideDuelists.length >= 1 ? "HIGH" : "MEDIUM",
-    `Azul cuenta con ${b.sideDuelists.length} duelista(s) lateral(es) frente a ${r.sideDuelists.length} en Rojo; dividir amenazas obliga a separar al n\xFAcleo protector enemigo.`,
+    `Azul cuenta con ${b.sideDuelists.length} duelista(s) lateral(es) frente a ${r.sideDuelists.length} en Rojo; dividir el mapa exige que el resto del equipo resista sin perder medio.`,
     [
-      "Sincronizar el empuje lateral con la presencia del grupo en el lado opuesto para impedir respuestas num\xE9ricas gratis."
+      "Sincronizar el empuje lateral con limpieza segura en carril central para impedir iniciaciones 5v4."
     ],
     sideConflict
   );
-  const bWave = 42 + b.waveclearers.length * 10 + b.earlyPrioPicks.length * 7;
-  const rWave = 42 + r.waveclearers.length * 10 + r.earlyPrioPicks.length * 7;
+  const bWave = 44 + Math.min(3, b.waveclearers.length) * 9 + Math.min(3, b.earlyPrioPicks.length) * 6;
+  const rWave = 44 + Math.min(3, r.waveclearers.length) * 9 + Math.min(3, r.earlyPrioPicks.length) * 6;
   pushScenario(
     "WAVE_AND_LANE_PRIO",
     "Limpieza de oleadas y prioridad de rotaci\xF3n",
     bWave,
     rWave,
     "HIGH",
-    `La prioridad de oleada en mid y bot determina qui\xE9n rota primero a larvas, cangrejos y dragones tempranos.`,
+    `La prioridad de oleada y fuerza temprana en carriles define qui\xE9n rota primero a objetivos de r\xEDo y asegura control territorial.`,
     [
       "Cuando se pierde limpieza de oleada, evitar escaramuzas en r\xEDo con oleadas bajo torre."
     ]
   );
-  const bScale = 44 + b.lateScalers.length * 11 + b.sustainedDpsCarries.length * 6;
-  const rScale = 44 + r.lateScalers.length * 11 + r.sustainedDpsCarries.length * 6;
+  const scoreLateScaling = (self, opp) => {
+    const oppEarlySnowball = opp.earlyPrioPicks.length + Math.min(1, opp.reliableEngagers.length);
+    const selfStallTools = self.waveclearers.length + self.hardDisengagePeelers.length;
+    const vulnerabilityPenalty = oppEarlySnowball >= 3 && selfStallTools === 0 ? -9 : 0;
+    const shredEdge = self.tankMelters.length > 0 && opp.pureTanks.length > 0 ? 5 : 0;
+    return 44 + Math.min(3, self.lateScalers.length) * 10 + Math.min(2, self.sustainedDpsCarries.length) * 5 + shredEdge + vulnerabilityPenalty;
+  };
   pushScenario(
     "LATE_SCALING_TRANSITION",
     "Escalamiento a juego tard\xEDo (3+ \xEDtems)",
-    bScale,
-    rScale,
+    scoreLateScaling(b, r),
+    scoreLateScaling(r, b),
     "MEDIUM",
-    `Azul suma ${b.lateScalers.length} perfil(es) de escalado tard\xEDo frente a ${r.lateScalers.length} en Rojo.`,
+    `Azul suma ${b.lateScalers.length} perfil(es) de escalado tard\xEDo frente a ${r.lateScalers.length} en Rojo, ponderado por su capacidad de estabilizar oleadas hasta completar 3 objetos.`,
     [
       "Garantizar penetraci\xF3n defensiva (\xDAltimas Palabras / Bast\xF3n del Vac\xEDo) antes del cuarto objeto si hay doble l\xEDnea frontal."
     ]
   );
-  const bBehind = 42 + b.waveclearers.length * 9 + b.pickMakers.length * 9 + b.disengagePeelers.length * 5;
-  const rBehind = 42 + r.waveclearers.length * 9 + r.pickMakers.length * 9 + r.disengagePeelers.length * 5;
+  const scoreBehind = (self) => {
+    const safeClear = Math.min(2, self.rangedWaveclearers.length) * 9 + Math.min(2, self.waveclearers.length - self.rangedWaveclearers.length) * 4;
+    const noWavePenalty = self.waveclearers.length === 0 ? -9 : 0;
+    return 44 + safeClear + Math.min(2, self.pickMakers.length) * 8 + Math.min(2, self.hardDisengagePeelers.length) * 5 + noWavePenalty;
+  };
   pushScenario(
     "PLAYING_FROM_BEHIND",
     "Juego en desventaja y defensa de base",
-    bBehind,
-    rBehind,
+    scoreBehind(b),
+    scoreBehind(r),
     "MEDIUM",
-    `En d\xE9ficit de oro, limpiar oleadas a distancia y cazar sobreextensiones enemigas ofrece mejores retornos que aceptar 5v5 frontales.`,
+    `En d\xE9ficit de oro, la limpieza segura de oleadas a distancia (${b.rangedWaveclearers.length} vs ${r.rangedWaveclearers.length}) y las cazadas definen la capacidad de estirar la partida.`,
     [
       "Buscar cazadas 3v2 o castigar empujes laterales sin visi\xF3n antes de conceder objetivos."
     ]
   );
-  const bClose = 42 + b.artilleryPokers.length * 9 + b.reliableEngagers.length * 8 + b.sustainedDpsCarries.length * 7;
-  const rClose = 42 + r.artilleryPokers.length * 9 + r.reliableEngagers.length * 8 + r.sustainedDpsCarries.length * 7;
+  const scoreClosing = (self, opp) => {
+    const hasSiegeOrDps = self.artilleryPokers.length > 0 || self.sustainedDpsCarries.length > 0;
+    const missingPushPenalty = !hasSiegeOrDps || self.waveclearers.length === 0 ? -7 : 0;
+    return 44 + Math.min(2, self.artilleryPokers.length) * 8 + Math.min(2, self.reliableEngagers.length) * 7 + Math.min(2, self.sustainedDpsCarries.length) * 6 + missingPushPenalty - Math.min(2, opp.rangedWaveclearers.length) * 4;
+  };
   pushScenario(
     "CLOSING_FROM_AHEAD",
     "Cierre de partida con ventaja",
-    bClose,
-    rClose,
+    scoreClosing(b, r),
+    scoreClosing(r, b),
     "MEDIUM",
-    `Cerrar una ventaja exige asediar estructuras con oleadas sincronizadas o forzar el Bar\xF3n con superioridad num\xE9rica.`,
+    `Cerrar una ventaja exige derribar estructuras con rango/DPS sostenido o forzar el Bar\xF3n frente a la limpieza defensiva rival.`,
     [
-      "No forzar bajo inhibidores enemigos mientras herramientas de desenganche o anti-dash rivales sigan disponibles."
+      "No forzar bajo inhibidores enemigos mientras herramientas de desenganche o limpieza sigan activas."
     ]
   );
-  const decisiveScenarios = scenarios.filter((s) => s.relevance === "CRITICAL" || Math.abs(s.blueScore - s.redScore) >= 12).slice(0, 5).map((s) => s.scenarioId);
+  const decisiveThreshold = dataSufficiency === "LOW" ? 18 : 12;
+  const decisiveScenarios = dataSufficiency === "LOW" ? [] : scenarios.filter((s) => s.relevance === "CRITICAL" || Math.abs(s.blueScore - s.redScore) >= decisiveThreshold).slice(0, 5).map((s) => s.scenarioId);
   const blueFavoredCount = scenarios.filter((s) => s.advantagedSide === "BLUE").length;
   const redFavoredCount = scenarios.filter((s) => s.advantagedSide === "RED").length;
-  const summaryEs = `Matriz multi-escenario (${scenarios.length} contextos): Azul lidera en ${blueFavoredCount} escenarios, Rojo en ${redFavoredCount} y ${scenarios.length - blueFavoredCount - redFavoredCount} resultan parejos. La partida se decide en ${decisiveScenarios.length > 0 ? decisiveScenarios.join(", ") : "ejecuci\xF3n posicional"}.`;
+  const uncertaintySuffix = dataSufficiency === "LOW" ? ` Cobertura de datos reducida (draft incompleto o ${missingProfileCount} perfil(es) sin ficha completa): conclusiones sujetas a confirmaci\xF3n.` : "";
+  const summaryEs = `Matriz multi-escenario (${scenarios.length} contextos): Azul lidera en ${blueFavoredCount} escenarios, Rojo en ${redFavoredCount} y ${scenarios.length - blueFavoredCount - redFavoredCount} resultan parejos. La partida se decide en ${decisiveScenarios.length > 0 ? decisiveScenarios.join(", ") : "ejecuci\xF3n posicional"}.${uncertaintySuffix}`;
   return {
     scenarios,
     decisiveScenarios,
     tacticalConflicts,
-    summaryEs
+    summaryEs,
+    dataSufficiency,
+    missingProfileCount
   };
 }
 function buildConcreteCoachingPlan(side, allyProfile, enemyProfile, allyPlans, enemyPlans) {
@@ -32804,12 +32903,16 @@ function identifyTeamWinConditions(p, opp) {
     const isMeleeTf = a.cap.attackProfile ? a.cap.attackProfile.isMeleeTeamfight : a.cap.isMelee;
     return !isMeleeTf && (tfRange >= 600 || ratingToLevel(a.prof?.poke) >= 4);
   });
+  const pokeWaveclearTools = allySquad.filter(
+    (a) => a.prof?.waveclear === "HIGH" || a.prof?.waveclear === "VERY_HIGH" || a.prof?.lanePriority === "HIGH" || a.prof?.lanePriority === "VERY_HIGH"
+  );
   const allyPeelForPoke = allySquad.filter((a) => a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === "SUPPORT" || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid) || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.defensive.hasAllyRescue);
   const enemyDiversAgainstPoke = enemySquad.filter((b) => b.cap.mobility.dashIntensity === "HIGH" || b.cap.mobility.hasBlinks || b.cap.mobility.hasLinearCharge);
-  let pokeScore = pokeThreats.length * 28 + allyPeelForPoke.length * 20 - enemyDiversAgainstPoke.length * 15;
+  const enemyWaveclearStall = enemySquad.filter((b) => b.prof?.waveclear === "VERY_HIGH" || b.prof?.waveclear === "HIGH").length;
+  let pokeScore = pokeThreats.length * 25 + allyPeelForPoke.length * 18 + (pokeWaveclearTools.length > 0 ? 12 : -15) - enemyDiversAgainstPoke.length * 14 - (enemyWaveclearStall >= 3 ? 8 : 0);
   pokeScore = Math.max(10, Math.min(95, pokeScore));
   const pokeExposedToMultiDive = enemyDiversAgainstPoke.length >= 2 && allyPeelForPoke.length === 0;
-  const pokeRealizable = pokeScore >= 60 && pokeThreats.length >= 2 && allyPeelForPoke.length >= 1 && !pokeExposedToMultiDive;
+  const pokeRealizable = pokeScore >= 60 && pokeThreats.length >= 2 && pokeWaveclearTools.length >= 1 && allyPeelForPoke.length >= 1 && !pokeExposedToMultiDive;
   plans.push({
     winCondition: "POKE_SIEGE",
     realizable: pokeRealizable,
@@ -32817,16 +32920,18 @@ function identifyTeamWinConditions(p, opp) {
     score: pokeScore,
     responsibleChampions: pokeThreats.map((pt) => pt.championId),
     plan: "Desgastar la salud rival desde rango seguro alrededor de torres y objetivos neutrales antes de forzar cualquier combate directo.",
-    prerequisites: ["Al menos 2 campeones con rango de hostigamiento o artiller\xEDa superior", "Capas de pelado y desenganche para mantener la distancia"],
+    prerequisites: ["Al menos 2 campeones con rango de hostigamiento o artiller\xEDa superior", "Limpieza de oleadas para empujar hacia torretas", "Capas de pelado y desenganche para mantener la distancia"],
     limitations: [
       ...pokeThreats.length < 2 ? ["Menos de 2 fuentes consistentes de hostigamiento de largo alcance"] : [],
+      ...pokeWaveclearTools.length === 0 ? ["Sin limpieza de oleadas suficiente para empujar y sostener el asedio bajo torre"] : [],
       ...allyPeelForPoke.length === 0 ? ["Sin herramientas de pelado para proteger el asedio"] : [],
       ...pokeExposedToMultiDive ? ["Plan no ejecutable contra m\xFAltiple dive rival sin herramienta de desenganche"] : []
     ],
     counterEvidence: enemyDiversAgainstPoke.map((d) => `${d.championId} puede cerrar brecha sobre la l\xEDnea de asedio`),
-    counterplay: ["Iniciaci\xF3n dura con salto de brecha (hard engage)", "Curaci\xF3n y sustain masivo", "Flanqueo desde la niebla de guerra"],
+    counterplay: ["Iniciaci\xF3n dura con salto de brecha (hard engage)", "Limpieza r\xE1pida de oleadas bajo torre", "Flanqueo desde la niebla de guerra"],
     reasons: [
       pokeThreats.length >= 2 ? `${pokeThreats.length} campeones de largo alcance habilitan el asedio` : "Alcance de artiller\xEDa/hostigamiento insuficiente",
+      pokeWaveclearTools.length > 0 ? `${pokeWaveclearTools.length} fuente(s) de limpieza/prioridad de oleadas sostienen el asedio` : "Sin limpieza de oleadas para abrir acceso a torres",
       allyPeelForPoke.length > 0 ? "Pelado aliado previene el cierre de brecha rival" : "L\xEDnea de poke vulnerable sin desenganche",
       enemyDiversAgainstPoke.length > 0 ? `Iniciadores de alta movilidad rivales (${enemyDiversAgainstPoke.length}) amenazan el espaciado` : "Baja amenaza confirmada de cierre de brecha rival"
     ]
@@ -34113,8 +34218,8 @@ function evaluateCompositionValue2(input) {
   const enemyProfileObj = buildPopulatedProfile(input.enemyTeam, enemySquad);
   const allyPlans = identifyTeamWinConditions(allyProfileObj, enemyProfileObj);
   const enemyPlans = identifyTeamWinConditions(enemyProfileObj, allyProfileObj);
-  const scenarioMatrix = allySquad.length > 0 && enemySquad.length > 0 ? buildScenarioMatrix(allyProfileObj, enemyProfileObj, allyPlans, enemyPlans) : void 0;
-  const coachingPlan = allySquad.length >= 2 && enemySquad.length >= 1 ? buildConcreteCoachingPlan("BLUE", allyProfileObj, enemyProfileObj, allyPlans, enemyPlans) : void 0;
+  const scenarioMatrix = !input.lightweight && allySquad.length > 0 && enemySquad.length > 0 ? buildScenarioMatrix(allyProfileObj, enemyProfileObj, allyPlans, enemyPlans) : void 0;
+  const coachingPlan = !input.lightweight && allySquad.length >= 2 && enemySquad.length >= 1 ? buildConcreteCoachingPlan("BLUE", allyProfileObj, enemyProfileObj, allyPlans, enemyPlans) : void 0;
   const primaryWinCondition = allyPlans[0]?.winCondition ?? "FRONT_TO_BACK_TEAMFIGHT";
   const enemyWinCondition = enemyPlans[0]?.winCondition ?? "FRONT_TO_BACK_TEAMFIGHT";
   const realizableWinConditions = allyPlans.filter((p) => p.realizable).map((p) => p.winCondition);
@@ -35087,6 +35192,81 @@ function sanitizeListGuarantees(items, issues) {
     return sanitized;
   });
 }
+function appendUniqueWeakness(weaknesses, text, keywordRx, maxItems = 4) {
+  if (weaknesses.some((w) => keywordRx.test(w))) return false;
+  if (weaknesses.length < maxItems) {
+    weaknesses.push(text);
+  } else {
+    weaknesses[maxItems - 1] = text;
+  }
+  return true;
+}
+function summarizeTeamCausalProfile(team) {
+  if (!team || team.length === 0) return null;
+  const s = {
+    size: team.length,
+    unknownCount: 0,
+    waveclearCount: 0,
+    rangedWaveclearCount: 0,
+    pokeCount: 0,
+    antiDashPeelCount: 0,
+    hardDisengageCount: 0,
+    dashEngageOrDiveCount: 0,
+    nonDashEngageCount: 0,
+    aaReliantCount: 0,
+    spellReliantCount: 0,
+    projectileThreatCount: 0,
+    diverCount: 0,
+    antiAAUsers: [],
+    antiDashUsers: [],
+    projectileWallUsers: [],
+    spellShieldUsers: []
+  };
+  for (const p of team) {
+    const cap2 = getChampionCapabilities(p.championId);
+    const lane = getChampionLaneProfile(p.championId);
+    if (cap2 === DEFAULT_CAPABILITIES || !lane || lane.profileStatus === "UNKNOWN") {
+      s.unknownCount++;
+    }
+    if (lane?.waveclear === "HIGH" || lane?.waveclear === "VERY_HIGH" || lane?.lanePriority === "HIGH" || lane?.lanePriority === "VERY_HIGH") {
+      s.waveclearCount++;
+      if (!cap2.isMelee) s.rangedWaveclearCount++;
+    }
+    if (!cap2.isMelee && (cap2.attackRange >= 575 || lane?.poke === "HIGH" || lane?.poke === "VERY_HIGH")) {
+      s.pokeCount++;
+    }
+    if (cap2.crowdControl.createsAntiDashZone || cap2.crowdControl.hasGrounding) {
+      s.antiDashPeelCount++;
+      s.antiDashUsers.push(p.championId);
+    }
+    if (cap2.crowdControl.hasDisengagePeel || cap2.defensive.hasAllyRescue) {
+      s.hardDisengageCount++;
+    }
+    const isDiver = (cap2.mobility.dashIntensity === "HIGH" || cap2.mobility.hasBlinks || cap2.defensive.hasUntargetability) && !cap2.utility.inflatedResistancesTank && p.role !== "SUPPORT";
+    if (isDiver) s.diverCount++;
+    const isInitiator = cap2.offensive.hasAOEInitiation || cap2.crowdControl.hasHook || cap2.crowdControl.hasPointAndClickCC && (cap2.mobility.hasDashes || cap2.mobility.hasLinearCharge) || cap2.crowdControl.hasKnockup && (cap2.mobility.hasDashes || cap2.mobility.hasLinearCharge);
+    if (isDiver || isInitiator) {
+      const bypassesAntiDash = cap2.mobility.hasBlinks || cap2.defensive.hasCCImmunity || cap2.crowdControl.hasHook || !cap2.mobility.hasDashes && !cap2.mobility.hasLinearCharge;
+      if (bypassesAntiDash) {
+        s.nonDashEngageCount++;
+      } else {
+        s.dashEngageOrDiveCount++;
+      }
+    }
+    if (cap2.offensive.isAutoAttackReliant) {
+      s.aaReliantCount++;
+    } else {
+      s.spellReliantCount++;
+    }
+    if (!cap2.isMelee && (cap2.offensive.hasMajorProjectileUlt || cap2.attackRange >= 550 || lane?.poke === "HIGH" || lane?.poke === "VERY_HIGH")) {
+      s.projectileThreatCount++;
+    }
+    if (cap2.defensive.hasBasicAttackImmunity) s.antiAAUsers.push(p.championId);
+    if (cap2.defensive.hasProjectileWall) s.projectileWallUsers.push(p.championId);
+    if (cap2.defensive.hasSpellShield) s.spellShieldUsers.push(p.championId);
+  }
+  return s;
+}
 function auditDraftEvaluation(evaluation, ctx) {
   const issues = [];
   const next = {
@@ -35164,6 +35344,56 @@ function auditDraftEvaluation(evaluation, ctx) {
       repaired: true
     });
   }
+  const selectedId = next.evidencePackage?.selectedChampion?.championId;
+  if (selectedId) {
+    const cap2 = getChampionCapabilities(selectedId);
+    const lane = getChampionLaneProfile(selectedId);
+    if (cap2 === DEFAULT_CAPABILITIES || !lane || lane.profileStatus === "UNKNOWN") {
+      issues.push({
+        code: "DATA_INSUFFICIENCY",
+        severity: "WARNING",
+        message: `El campe\xF3n ${selectedId} carece de perfil completo de capacidades o l\xEDnea; las proyecciones dependen de heur\xEDstica base.`,
+        repaired: false
+      });
+    }
+  }
+  const enemyRevealed = next.evidencePackage?.draftContext?.enemyRevealedPicks || [];
+  if (selectedId && enemyRevealed.length >= 2) {
+    const pickCap = getChampionCapabilities(selectedId);
+    const enemyParticipants = enemyRevealed.map((e) => ({
+      championId: e.championId,
+      role: e.role || "MID"
+    }));
+    const enemyStats = summarizeTeamCausalProfile(enemyParticipants);
+    if (enemyStats) {
+      if (pickCap.defensive.hasBasicAttackImmunity && enemyStats.aaReliantCount === 0 && enemyStats.spellReliantCount >= 2 && next.pros.some((p) => /ataques?\s+básic|anti-?aa|mitigación/i.test(p))) {
+        const repaired = appendUniqueWeakness(
+          next.cons,
+          "La inmunidad a ataques b\xE1sicos tiene impacto limitado frente a un n\xFAcleo rival dominado por da\xF1o de habilidades.",
+          /ataques?\s+básic|habilidades/i
+        );
+        issues.push({
+          code: "BYPASSED_DEFENSIVE_ADVANTAGE",
+          severity: "WARNING",
+          message: `Ventaja anti-AA atribuida a ${selectedId} frente a rivales sin amenazas dependientes de b\xE1sicos.`,
+          repaired
+        });
+      }
+      if ((pickCap.crowdControl.createsAntiDashZone || pickCap.crowdControl.hasGrounding) && enemyStats.dashEngageOrDiveCount === 0 && enemyStats.nonDashEngageCount >= 1 && next.pros.some((p) => /anti-?dash|anclaje|desplazamiento/i.test(p))) {
+        const repaired = appendUniqueWeakness(
+          next.cons,
+          "El per\xEDmetro anti-dash no interrumpe iniciaciones rivales basadas en teletransportes, ganchos o inmunidad a control.",
+          /anti-?dash|teletransporte|inmunidad|gancho/i
+        );
+        issues.push({
+          code: "BYPASSED_DEFENSIVE_ADVANTAGE",
+          severity: "WARNING",
+          message: `Control anti-dash de ${selectedId} evadido por herramientas rivales que no dependen de dash.`,
+          repaired
+        });
+      }
+    }
+  }
   const repairedCount = issues.filter((i) => i.repaired).length;
   return {
     evaluation: next,
@@ -35174,10 +35404,12 @@ function auditDraftEvaluation(evaluation, ctx) {
     }
   };
 }
-function auditCompositionAnalysis(analysis, valueAB, valueBA) {
+function auditCompositionAnalysis(analysis, valueAB, valueBA, teams) {
   const issues = [];
   const next = {
     ...analysis,
+    blueWinConditions: analysis.blueWinConditions ? [...analysis.blueWinConditions] : [],
+    redWinConditions: analysis.redWinConditions ? [...analysis.redWinConditions] : [],
     blueTeam: {
       ...analysis.blueTeam,
       strengths: [...analysis.blueTeam.strengths || []],
@@ -35192,8 +35424,8 @@ function auditCompositionAnalysis(analysis, valueAB, valueBA) {
     },
     crossCounters: analysis.crossCounters ? [...analysis.crossCounters] : void 0
   };
-  const knownBlue = valueAB?.draftCompleteness?.knownPicks ?? 0;
-  const knownRed = valueAB?.draftCompleteness?.knownEnemyPicks ?? 0;
+  const knownBlue = valueAB?.draftCompleteness?.knownPicks ?? teams?.blue.length ?? 0;
+  const knownRed = valueAB?.draftCompleteness?.knownEnemyPicks ?? teams?.red.length ?? 0;
   const isActually5v5 = knownBlue === 5 && knownRed === 5;
   if (isActually5v5 && /evaluación parcial/i.test(next.overallVerdict || "")) {
     next.overallVerdict = next.overallVerdict.replace(
@@ -35291,6 +35523,222 @@ function auditCompositionAnalysis(analysis, valueAB, valueBA) {
         repaired: true
       });
     }
+  }
+  const blueStats = summarizeTeamCausalProfile(teams?.blue);
+  const redStats = summarizeTeamCausalProfile(teams?.red);
+  const auditSideCausality = (sideLabel, teamBlock, winCons, ownStats, oppStats, ownValue) => {
+    let nextWinCons = [...winCons];
+    const detailedPlans = ownValue?.detailedPlans || [];
+    const traces = ownValue?.trace || [];
+    const acceptedPositiveTraces = traces.filter((t) => t.accepted && t.netShift > 0);
+    const claimsPokeSiege = nextWinCons.includes("POKE_SIEGE") || /asedio|poke/i.test(teamBlock.archetype || "");
+    const planPoke = detailedPlans.find((p) => p.winCondition === "POKE_SIEGE");
+    const lacksWaveclear = ownStats !== null && ownStats.size >= 3 && ownStats.waveclearCount === 0 || Boolean(planPoke?.limitations?.some((l) => /limpieza de oleadas/i.test(l)));
+    if (claimsPokeSiege && lacksWaveclear) {
+      const removed = nextWinCons.includes("POKE_SIEGE");
+      if (removed) {
+        nextWinCons = nextWinCons.filter((w) => w !== "POKE_SIEGE");
+        if (nextWinCons.length === 0) {
+          const fallbackPlan = detailedPlans.find((p) => p.winCondition !== "POKE_SIEGE" && p.realizable)?.winCondition;
+          if (fallbackPlan) nextWinCons.push(fallbackPlan);
+        }
+      }
+      const repairedWeak = appendUniqueWeakness(
+        teamBlock.weaknesses,
+        `Asedio incompleto (${sideLabel}): falta limpieza fiable de oleadas para empujar s\xFAbditos bajo torre rival y sostener el desgaste.`,
+        /limpieza.*olead|asedio incompleto/i
+      );
+      issues.push({
+        code: "CAUSAL_SIEGE_WITHOUT_WAVECLEAR",
+        severity: removed ? "CRITICAL" : "WARNING",
+        message: `${sideLabel} reclamaba POKE_SIEGE sin herramientas de limpieza de oleadas para habilitar el asedio.`,
+        repaired: removed || repairedWeak
+      });
+    }
+    const claimsDisengage = nextWinCons.includes("ANTI_DIVE_PEEL") || nextWinCons.includes("DISENGAGE_COUNTER_ENGAGE") || teamBlock.strengths.some((s) => /desenganche|anti-?dash|contrainiciación/i.test(s));
+    if (claimsDisengage && ownStats && oppStats && oppStats.size >= 2) {
+      const reliesOnlyOnAntiDash = ownStats.antiDashPeelCount > 0 && ownStats.hardDisengageCount === 0;
+      const enemyBypassesAntiDash = oppStats.dashEngageOrDiveCount === 0 && (oppStats.nonDashEngageCount > 0 || oppStats.pokeCount >= 2);
+      const overloadedSinglePeel = oppStats.dashEngageOrDiveCount + oppStats.nonDashEngageCount >= 2 && ownStats.hardDisengageCount + ownStats.antiDashPeelCount <= 1;
+      if (reliesOnlyOnAntiDash && enemyBypassesAntiDash) {
+        const prevLen = nextWinCons.length;
+        nextWinCons = nextWinCons.filter((w) => w !== "ANTI_DIVE_PEEL" && w !== "DISENGAGE_COUNTER_ENGAGE");
+        if (nextWinCons.length === 0) {
+          const alt = detailedPlans.find((p) => p.winCondition !== "ANTI_DIVE_PEEL" && p.winCondition !== "DISENGAGE_COUNTER_ENGAGE" && p.realizable)?.winCondition;
+          if (alt) nextWinCons.push(alt);
+        }
+        const repairedWeak = appendUniqueWeakness(
+          teamBlock.weaknesses,
+          `Desenganche eludido (${sideLabel}): su defensa depende de zonas anti-dash mientras el rival inicia con teletransportes, ganchos, inmunidad o rango.`,
+          /desenganche eludido|anti-?dash.*no frena|teletransporte|inmunidad/i
+        );
+        issues.push({
+          code: "CAUSAL_DISENGAGE_MISMATCH",
+          severity: "CRITICAL",
+          message: `${sideLabel} atribu\xEDa desenganche s\xF3lido basado solo en anti-dash frente a amenazas rivales que no dependen de dashes.`,
+          repaired: nextWinCons.length !== prevLen || repairedWeak
+        });
+      } else if (overloadedSinglePeel && !teamBlock.weaknesses.some((w) => /sobrecarga|múltiples entradas|segundo tiempo|desenganche/i.test(w))) {
+        const repairedWeak = appendUniqueWeakness(
+          teamBlock.weaknesses,
+          `Cobertura defensiva justa (${sideLabel}): una \xFAnica herramienta de peel puede quedar saturada ante m\xFAltiples vectores simult\xE1neos de entrada.`,
+          /cobertura defensiva|múltiples|saturad/i
+        );
+        issues.push({
+          code: "CAUSAL_DISENGAGE_MISMATCH",
+          severity: "WARNING",
+          message: `${sideLabel} depende de una sola herramienta de peel ante m\xFAltiples amenazas de entrada.`,
+          repaired: repairedWeak
+        });
+      }
+    }
+    for (const plan of detailedPlans) {
+      if (!plan.realizable) continue;
+      const isWeakRealizable = plan.status === "WEAK" || plan.counterEvidence.length >= 2;
+      const singlePieceCountered = plan.responsibleChampions.length === 1 && plan.counterEvidence.length >= 1;
+      if (isWeakRealizable || singlePieceCountered) {
+        let removedWeak = false;
+        if (plan.status === "WEAK" && nextWinCons.includes(plan.winCondition)) {
+          const strongerExists = detailedPlans.some((other) => other.winCondition !== plan.winCondition && other.realizable && other.status !== "WEAK");
+          if (strongerExists) {
+            nextWinCons = nextWinCons.filter((w) => w !== plan.winCondition);
+            removedWeak = true;
+          }
+        }
+        const reasonSnippet = plan.counterEvidence[0] || plan.limitations[0] || `alta dependencia de ${plan.responsibleChampions.join(", ") || "una \xFAnica pieza"}`;
+        const repairedWeak = appendUniqueWeakness(
+          teamBlock.weaknesses,
+          `Condici\xF3n fr\xE1gil en ${plan.winCondition}: ${reasonSnippet}`,
+          new RegExp(plan.winCondition, "i")
+        );
+        issues.push({
+          code: "UNRELIABLE_WIN_CONDITION_DEPENDENCY",
+          severity: "WARNING",
+          message: `${sideLabel}: la condici\xF3n ${plan.winCondition} figura realizable pero depende de mec\xE1nica d\xE9bil o fuertemente contrarrestada.`,
+          repaired: removedWeak || repairedWeak
+        });
+      }
+    }
+    if (ownStats && oppStats && oppStats.size >= 3) {
+      const claimsAntiAA = ownStats.antiAAUsers.length > 0 && (acceptedPositiveTraces.some((t) => /BLOCKED_BASIC_ATTACKS/i.test(t.mechanicalEventId)) || teamBlock.strengths.some((s) => /ataques?\s+básic|bloqueo de aa|anti-?aa/i.test(s)));
+      if (claimsAntiAA && oppStats.aaReliantCount <= 1 && oppStats.spellReliantCount >= 3) {
+        const repairedWeak = appendUniqueWeakness(
+          teamBlock.weaknesses,
+          `Mitigaci\xF3n parcial (${sideLabel}): la negaci\xF3n de ataques b\xE1sicos pierde valor porque el grueso rival da\xF1a mediante hechizos (${oppStats.spellReliantCount}/5).`,
+          /ataques básicos|hechizos/i
+        );
+        issues.push({
+          code: "BYPASSED_DEFENSIVE_ADVANTAGE",
+          severity: "WARNING",
+          message: `${sideLabel}: ventaja defensiva anti-AA frente a un rival predominantemente basado en habilidades.`,
+          repaired: repairedWeak
+        });
+      }
+      const claimsAntiDash = ownStats.antiDashUsers.length > 0 && (acceptedPositiveTraces.some((t) => /ANTI_DASH_INTERCEPT/i.test(t.mechanicalEventId)) || teamBlock.strengths.some((s) => /anti-?dash|corte de desplazamientos/i.test(s)));
+      if (claimsAntiDash && oppStats.dashEngageOrDiveCount === 0 && oppStats.nonDashEngageCount >= 2) {
+        const repairedWeak = appendUniqueWeakness(
+          teamBlock.weaknesses,
+          `Zona anti-dash eludible (${sideLabel}): el rival dispone de iniciaciones sin dash (teletransportes/inmunidad/ganchos) que evitan el per\xEDmetro.`,
+          /anti-?dash eludible|teletransporte|inmunidad/i
+        );
+        issues.push({
+          code: "BYPASSED_DEFENSIVE_ADVANTAGE",
+          severity: "WARNING",
+          message: `${sideLabel}: defensa anti-dash acreditada cuando el rival entra sin depender de dashes.`,
+          repaired: repairedWeak
+        });
+      }
+      const claimsProjectileWall = ownStats.projectileWallUsers.length > 0 && teamBlock.strengths.some((s) => /muro de proyectiles|bloqueo de proyectiles/i.test(s));
+      if (claimsProjectileWall && oppStats.projectileThreatCount <= 1) {
+        const repairedWeak = appendUniqueWeakness(
+          teamBlock.weaknesses,
+          `Muro de proyectiles subutilizado (${sideLabel}): el rival presiona mayormente con da\xF1o directo/cuerpo a cuerpo sin proyectiles clave.`,
+          /muro de proyectiles/i
+        );
+        issues.push({
+          code: "BYPASSED_DEFENSIVE_ADVANTAGE",
+          severity: "WARNING",
+          message: `${sideLabel}: muro de proyectiles valorado frente a un rival con baja densidad de proyectiles.`,
+          repaired: repairedWeak
+        });
+      }
+    }
+    const hasSplit = nextWinCons.includes("SPLIT_PUSH_PRESSURE");
+    const hasGrouped5v5 = nextWinCons.includes("WOMBO_COMBO") || nextWinCons.includes("FRONT_TO_BACK_TEAMFIGHT");
+    const hasPoke = nextWinCons.includes("POKE_SIEGE");
+    const hasDive = nextWinCons.includes("DIVE_ASSASSINATION");
+    const hasProtectCarry = nextWinCons.includes("PROTECT_THE_HYPERCARRY");
+    if (hasSplit && hasGrouped5v5 && ownStats && ownStats.rangedWaveclearCount === 0 && ownStats.waveclearCount <= 1) {
+      const repairedWeak = appendUniqueWeakness(
+        teamBlock.weaknesses,
+        `Tensi\xF3n de ejecuci\xF3n (${sideLabel}): combinar presi\xF3n lateral (split) y pelea 5v5 sin limpieza segura de oleada arriesga que el n\xFAcleo central ceda torres o peleas 4v5.`,
+        /tensión de ejecución|split.*5v5|limpieza segura/i
+      );
+      issues.push({
+        code: "CONTRADICTORY_WIN_CONDITIONS",
+        severity: "WARNING",
+        message: `${sideLabel}: coexistencia de SPLIT_PUSH_PRESSURE y plan 5v5 agrupado sin limpieza segura que sostenga el 4v5.`,
+        repaired: repairedWeak
+      });
+    }
+    if (hasPoke && hasDive && ownStats && ownStats.hardDisengageCount === 0) {
+      const repairedWeak = appendUniqueWeakness(
+        teamBlock.weaknesses,
+        `Identidad dividida (${sideLabel}): mezcla asedio a distancia con inmersi\xF3n sin desenganche para sostener el ritmo de desgaste.`,
+        /identidad dividida|asedio.*inmersión/i
+      );
+      issues.push({
+        code: "CONTRADICTORY_WIN_CONDITIONS",
+        severity: "WARNING",
+        message: `${sideLabel}: POKE_SIEGE y DIVE_ASSASSINATION coexisten como realizables sin herramientas de desenganche.`,
+        repaired: repairedWeak
+      });
+    }
+    if (hasProtectCarry && ownStats && ownStats.diverCount >= 2 && ownStats.hardDisengageCount <= 1) {
+      const repairedWeak = appendUniqueWeakness(
+        teamBlock.weaknesses,
+        `Conflicto de recursos (${sideLabel}): exige proteger al carry pero alinea ${ownStats.diverCount} amenazadores de inmersi\xF3n que dejan desatendida la retaguardia.`,
+        /conflicto de recursos|proteger al carry/i
+      );
+      issues.push({
+        code: "CONTRADICTORY_WIN_CONDITIONS",
+        severity: "WARNING",
+        message: `${sideLabel}: PROTECT_THE_HYPERCARRY junto a m\xFAltiples divers que compiten por el posicionamiento y dejan el peel corto.`,
+        repaired: repairedWeak
+      });
+    }
+    return nextWinCons;
+  };
+  next.blueWinConditions = auditSideCausality("Azul", next.blueTeam, next.blueWinConditions || [], blueStats, redStats, valueAB);
+  next.redWinConditions = auditSideCausality("Rojo", next.redTeam, next.redWinConditions || [], redStats, blueStats, valueBA);
+  if (isActually5v5 && next.winner === void 0 && valueAB && valueBA) {
+    const blueStrongCount = (valueAB.detailedPlans || []).filter((p) => p.realizable && (p.status === "STRONG" || p.status === "VIABLE")).length;
+    const redStrongCount = (valueBA.detailedPlans || []).filter((p) => p.realizable && (p.status === "STRONG" || p.status === "VIABLE")).length;
+    if (blueStrongCount === 0 && redStrongCount >= 2 || redStrongCount === 0 && blueStrongCount >= 2) {
+      const advantaged = redStrongCount >= 2 ? "Rojo" : "Azul";
+      if (next.winningReason && !/asimetría de ejecución/i.test(next.winningReason)) {
+        next.winningReason = `${next.winningReason} Asimetr\xEDa de ejecuci\xF3n: ${advantaged} dispone de m\xFAltiples planes viables mientras el rival carece de condiciones de victoria s\xF3lidas sin concesiones.`;
+      }
+      issues.push({
+        code: "CONTRADICTORY_WIN_CONDITIONS",
+        severity: "WARNING",
+        message: `Veredicto de paridad num\xE9rica (${valueAB.compositionValue} vs ${valueBA.compositionValue}) pese a asimetr\xEDa severa de planes realizables (${blueStrongCount} Azul vs ${redStrongCount} Rojo).`,
+        repaired: true
+      });
+    }
+  }
+  const unknownProfiles = (blueStats?.unknownCount ?? 0) + (redStats?.unknownCount ?? 0);
+  if (unknownProfiles > 0 || next.scenarioMatrix?.dataSufficiency === "LOW") {
+    const msg = unknownProfiles > 0 ? `Cobertura parcial de perfiles (${unknownProfiles} campe\xF3n(es) sin ficha completa): las conclusiones usan atributos base por defecto.` : "Cobertura de datos reducida en la matriz de escenarios; conclusiones sujetas a confirmaci\xF3n de picks.";
+    if (next.overallVerdict && !/cobertura|perfil\(es\)|datos reducid/i.test(next.overallVerdict)) {
+      next.overallVerdict = `${next.overallVerdict} (${msg})`;
+    }
+    issues.push({
+      code: "DATA_INSUFFICIENCY",
+      severity: "WARNING",
+      message: msg,
+      repaired: true
+    });
   }
   const repairedCount = issues.filter((i) => i.repaired).length;
   return {
@@ -36105,7 +36553,9 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
       const c = getChampionCapabilities(e.championId);
       return Boolean(!c.isMelee && !c.utility.inflatedResistancesTank);
     }).length;
-    const losesOnlyBacklineDive = selectedProvidesDiveAccess && !candProvidesDiveAccess && otherAlliesWithDiveAccess === 0 && enemyFragileBacklinersCount >= 2;
+    const MIN_FRAGILE_TARGETS_FOR_DIVE_LOSS = 2;
+    const MIN_IMMOBILE_SQUISHY_STACK = 2;
+    const losesOnlyBacklineDive = selectedProvidesDiveAccess && !candProvidesDiveAccess && otherAlliesWithDiveAccess === 0 && enemyFragileBacklinersCount >= MIN_FRAGILE_TARGETS_FOR_DIVE_LOSS;
     const losesDivePressure = selectedProvidesDiveAccess && !candProvidesDiveAccess;
     const otherImmobileBackliners = alliedRevealed.filter((p) => {
       if (p.role === role) return false;
@@ -36115,7 +36565,7 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
     const candIsImmobileSquishy = Boolean(
       candCaps && !candCaps.isMelee && !candCaps.utility.inflatedResistancesTank && candCaps.mobility.dashIntensity !== "HIGH" && !candCaps.mobility.hasBlinks
     );
-    const stacksImmobileSquishies = candIsImmobileSquishy && otherImmobileBackliners >= 2 && !selectedCaps?.utility?.inflatedResistancesTank && selectedCaps?.isMelee;
+    const stacksImmobileSquishies = candIsImmobileSquishy && otherImmobileBackliners >= MIN_IMMOBILE_SQUISHY_STACK && !selectedCaps?.utility?.inflatedResistancesTank && selectedCaps?.isMelee;
     if (losesOnlyBacklineDive) {
       sacrifices.push(
         `Elimina la \xFAnica amenaza de inmersi\xF3n/flanqueo sobre la retaguardia rival (${enemyFragileBacklinersCount} objetivos fr\xE1giles a distancia) y reduce presi\xF3n lateral.`
@@ -36185,6 +36635,8 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
   }
   evaluatedCandidates.sort((a, b) => b.rankingScore - a.rankingScore);
   const top3 = evaluatedCandidates.slice(0, 3);
+  const STANDARD_SUPERIORITY_MARGIN = 8;
+  const ARCHETYPE_TRADEOFF_SUPERIORITY_MARGIN = 18;
   const evaluatedAlternatives = top3.map((c) => ({
     championId: c.champ.id,
     championName: c.champ.name || c.champ.id,
@@ -36193,8 +36645,8 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
     overallScore: c.overall,
     primaryWinCondition: c.primaryWinCon,
     // When swapping archetypes sacrifices a vital team vector (e.g. only backline dive vs fragile ranged core),
-    // treat as strategic trade-off unless marginal gain is overwhelming (+18+)
-    isClearlySuperior: c.hasArchetypeTradeOff ? c.overall >= calculatedOverallValue + 18 : c.overall >= calculatedOverallValue + 8,
+    // treat as strategic trade-off unless marginal gain covers a full tier gap (+18+)
+    isClearlySuperior: c.hasArchetypeTradeOff ? c.overall >= calculatedOverallValue + ARCHETYPE_TRADEOFF_SUPERIORITY_MARGIN : c.overall >= calculatedOverallValue + STANDARD_SUPERIORITY_MARGIN,
     strategicDifferences: c.diffs,
     viabilityTier: c.viabilityTier,
     flexScore: c.flexScore,
@@ -39051,7 +39503,7 @@ function realizedValue(draft, side) {
     const hit = compCache.get(k);
     if (hit !== void 0) comp = hit;
     else {
-      comp = evaluateCompositionValue2({ allyTeam: ally, enemyTeam: enemy }).compositionValue;
+      comp = evaluateCompositionValue2({ allyTeam: ally, enemyTeam: enemy, lightweight: true }).compositionValue;
       boundedSet(compCache, k, comp);
     }
   }
@@ -39899,7 +40351,7 @@ function compositionClaims(draft) {
   if (hit) return hit;
   const out = /* @__PURE__ */ new Set();
   if (blue.length && red.length) {
-    const r = evaluateCompositionValue2({ allyTeam: blue, enemyTeam: red });
+    const r = evaluateCompositionValue2({ allyTeam: blue, enemyTeam: red, lightweight: true });
     for (const t of r.trace) {
       if (!t.accepted || !t.netShift) continue;
       const mech = [...t.sourceMechanics || [], ...t.targetMechanics || []];
@@ -52794,7 +53246,10 @@ function analyzeCompositionDeterministic(state, allChampions) {
     blueCoachingPlan: blueEval.coachingPlan,
     redCoachingPlan: redEval.coachingPlan ? { ...redEval.coachingPlan, side: "RED" } : void 0
   };
-  const auditedComp = auditCompositionAnalysis(rawAnalysis, blueEval, redEval);
+  const auditedComp = auditCompositionAnalysis(rawAnalysis, blueEval, redEval, {
+    blue: bluePicked,
+    red: redPicked
+  });
   return {
     ...auditedComp.analysis,
     auditReport: auditedComp.report

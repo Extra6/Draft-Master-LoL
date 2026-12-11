@@ -31,6 +31,7 @@ export interface TeamCompositionParticipant {
 export interface CompositionMatchupInput {
   allyTeam: TeamCompositionParticipant[];
   enemyTeam: TeamCompositionParticipant[];
+  lightweight?: boolean;
 }
 
 export type CompositionVerdict =

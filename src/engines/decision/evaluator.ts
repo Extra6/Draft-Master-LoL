@@ -463,7 +463,7 @@ export function realizedValue(draft: DraftState, side: Side): RealizedValue {
     const hit = compCache.get(k);
     if (hit !== undefined) comp = hit;
     else {
-      comp = evaluateCompositionValue({ allyTeam: ally, enemyTeam: enemy }).compositionValue;
+      comp = evaluateCompositionValue({ allyTeam: ally, enemyTeam: enemy, lightweight: true }).compositionValue;
       boundedSet(compCache, k, comp);
     }
   }
@@ -1605,7 +1605,7 @@ function compositionClaims(draft: DraftState): Set<string> {
   if (hit) return hit;
   const out = new Set<string>();
   if (blue.length && red.length) {
-    const r = evaluateCompositionValue({ allyTeam: blue, enemyTeam: red });
+    const r = evaluateCompositionValue({ allyTeam: blue, enemyTeam: red, lightweight: true });
     for (const t of r.trace) {
       if (!t.accepted || !t.netShift) continue;
       const mech = [...(t.sourceMechanics || []), ...(t.targetMechanics || [])];

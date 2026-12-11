@@ -273,12 +273,16 @@ export function identifyTeamWinConditions(
     const isMeleeTf = a.cap.attackProfile ? a.cap.attackProfile.isMeleeTeamfight : a.cap.isMelee;
     return !isMeleeTf && (tfRange >= 600 || ratingToLevel(a.prof?.poke) >= 4);
   });
+  const pokeWaveclearTools = allySquad.filter(
+    a => a.prof?.waveclear === 'HIGH' || a.prof?.waveclear === 'VERY_HIGH' || a.prof?.lanePriority === 'HIGH' || a.prof?.lanePriority === 'VERY_HIGH'
+  );
   const allyPeelForPoke = allySquad.filter(a => (a.cap.crowdControl.hasDisengagePeel && isPeelerChampion(a.championId) && (a.role === 'SUPPORT' || a.cap.utility.inflatedResistancesTank || a.cap.utility.hasEnchanterSteroid)) || a.cap.crowdControl.createsAntiDashZone || a.cap.crowdControl.hasGrounding || a.cap.defensive.hasAllyRescue);
   const enemyDiversAgainstPoke = enemySquad.filter(b => b.cap.mobility.dashIntensity === 'HIGH' || b.cap.mobility.hasBlinks || b.cap.mobility.hasLinearCharge);
-  let pokeScore = (pokeThreats.length * 28) + (allyPeelForPoke.length * 20) - (enemyDiversAgainstPoke.length * 15);
+  const enemyWaveclearStall = enemySquad.filter(b => b.prof?.waveclear === 'VERY_HIGH' || b.prof?.waveclear === 'HIGH').length;
+  let pokeScore = (pokeThreats.length * 25) + (allyPeelForPoke.length * 18) + (pokeWaveclearTools.length > 0 ? 12 : -15) - (enemyDiversAgainstPoke.length * 14) - (enemyWaveclearStall >= 3 ? 8 : 0);
   pokeScore = Math.max(10, Math.min(95, pokeScore));
   const pokeExposedToMultiDive = enemyDiversAgainstPoke.length >= 2 && allyPeelForPoke.length === 0;
-  const pokeRealizable = pokeScore >= 60 && pokeThreats.length >= 2 && allyPeelForPoke.length >= 1 && !pokeExposedToMultiDive;
+  const pokeRealizable = pokeScore >= 60 && pokeThreats.length >= 2 && pokeWaveclearTools.length >= 1 && allyPeelForPoke.length >= 1 && !pokeExposedToMultiDive;
   plans.push({
     winCondition: 'POKE_SIEGE',
     realizable: pokeRealizable,
@@ -286,16 +290,18 @@ export function identifyTeamWinConditions(
     score: pokeScore,
     responsibleChampions: pokeThreats.map(pt => pt.championId),
     plan: 'Desgastar la salud rival desde rango seguro alrededor de torres y objetivos neutrales antes de forzar cualquier combate directo.',
-    prerequisites: ['Al menos 2 campeones con rango de hostigamiento o artillería superior', 'Capas de pelado y desenganche para mantener la distancia'],
+    prerequisites: ['Al menos 2 campeones con rango de hostigamiento o artillería superior', 'Limpieza de oleadas para empujar hacia torretas', 'Capas de pelado y desenganche para mantener la distancia'],
     limitations: [
       ...(pokeThreats.length < 2 ? ['Menos de 2 fuentes consistentes de hostigamiento de largo alcance'] : []),
+      ...(pokeWaveclearTools.length === 0 ? ['Sin limpieza de oleadas suficiente para empujar y sostener el asedio bajo torre'] : []),
       ...(allyPeelForPoke.length === 0 ? ['Sin herramientas de pelado para proteger el asedio'] : []),
       ...(pokeExposedToMultiDive ? ['Plan no ejecutable contra múltiple dive rival sin herramienta de desenganche'] : [])
     ],
     counterEvidence: enemyDiversAgainstPoke.map(d => `${d.championId} puede cerrar brecha sobre la línea de asedio`),
-    counterplay: ['Iniciación dura con salto de brecha (hard engage)', 'Curación y sustain masivo', 'Flanqueo desde la niebla de guerra'],
+    counterplay: ['Iniciación dura con salto de brecha (hard engage)', 'Limpieza rápida de oleadas bajo torre', 'Flanqueo desde la niebla de guerra'],
     reasons: [
       pokeThreats.length >= 2 ? `${pokeThreats.length} campeones de largo alcance habilitan el asedio` : 'Alcance de artillería/hostigamiento insuficiente',
+      pokeWaveclearTools.length > 0 ? `${pokeWaveclearTools.length} fuente(s) de limpieza/prioridad de oleadas sostienen el asedio` : 'Sin limpieza de oleadas para abrir acceso a torres',
       allyPeelForPoke.length > 0 ? 'Pelado aliado previene el cierre de brecha rival' : 'Línea de poke vulnerable sin desenganche',
       enemyDiversAgainstPoke.length > 0 ? `Iniciadores de alta movilidad rivales (${enemyDiversAgainstPoke.length}) amenazan el espaciado` : 'Baja amenaza confirmada de cierre de brecha rival'
     ]

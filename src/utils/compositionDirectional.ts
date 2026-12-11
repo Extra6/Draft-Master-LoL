@@ -25,6 +25,9 @@ export interface DirectionalCtx {
   antiDashCredits?: Map<string, number>;
 }
 
+/** Diminishing marginal shifts when one anti-dash zone threatens multiple separate dash vectors on finite cooldown (~2s). */
+const ANTI_DASH_DECAY_SHIFTS = [-3.5, -1.75, -1.0] as const;
+
 export function directionalSection1(ctx: DirectionalCtx): void {
   const { allySquad, enemySquad, ledger, enemySquishies, primaryEnemyCarry, mitigateInitiation, allySquishies } = ctx;
   // ---------------------------------------------------------------------------
@@ -165,7 +168,7 @@ export function directionalSection1(ctx: DirectionalCtx): void {
           const antiDashCredits = ctx.antiDashCredits ?? (ctx.antiDashCredits = new Map<string, number>());
           const priorAntiDashHits = antiDashCredits.get(bAntiDash.championId) ?? 0;
           antiDashCredits.set(bAntiDash.championId, priorAntiDashHits + 1);
-          const antiDashShift = priorAntiDashHits === 0 ? -3.5 : priorAntiDashHits === 1 ? -1.75 : -1.0;
+          const antiDashShift = ANTI_DASH_DECAY_SHIFTS[Math.min(priorAntiDashHits, ANTI_DASH_DECAY_SHIFTS.length - 1)];
           ledger.record({
             mechanicalEventId: `ANTI_DASH_INTERRUPTS_DASH_${a.championId}_VS_${bAntiDash.championId}`,
             category: 'ENGAGE_DISENGAGE',
@@ -617,7 +620,7 @@ export function directionalSection2(ctx: DirectionalCtx): void {
         const antiDashCredits = ctx.antiDashCredits ?? (ctx.antiDashCredits = new Map<string, number>());
         const priorAntiDashHits = antiDashCredits.get(antiDashPeeler.championId) ?? 0;
         antiDashCredits.set(antiDashPeeler.championId, priorAntiDashHits + 1);
-        const diveAntiDashShift = priorAntiDashHits === 0 ? -3.5 : priorAntiDashHits === 1 ? -1.75 : -1.0;
+        const diveAntiDashShift = ANTI_DASH_DECAY_SHIFTS[Math.min(priorAntiDashHits, ANTI_DASH_DECAY_SHIFTS.length - 1)];
         ledger.record({
           mechanicalEventId: `ANTI_DASH_SHUTS_DOWN_DIVE_${diver.championId}_VS_${antiDashPeeler.championId}`,
           category: 'BACKLINE_ACCESS_PROTECTION',
@@ -742,21 +745,22 @@ export function directionalSection3(ctx: DirectionalCtx): void {
     (b.cap.offensive.hasPercentMaxHp &&
       !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) &&
       (b.prof?.latePower !== 'LOW' || b.cap.offensive.isAutoAttackReliant)) ||
-    (b.cap.offensive.hasResistanceSteal && b.prof?.latePower !== 'LOW')
+    (b.cap.offensive.hasResistanceSteal && b.prof?.latePower !== 'LOW') ||
+    (b.cap.damageProfile.primaryStyle === 'MIXED' && b.cap.offensive.isOnHitHypercarry && b.cap.offensive.isAutoAttackReliant)
   );
   const isSustainedAntiTank = (b: EvaluatedParticipant) => Boolean(
     !b.cap.utility.inflatedResistancesTank &&
     !(b.role === 'SUPPORT' && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) &&
-    (hasDirectPercentOrTrueShred(b) ||
-      (b.cap.offensive.isOnHitHypercarry && b.cap.offensive.isAutoAttackReliant))
+    hasDirectPercentOrTrueShred(b)
   );
-  // Check whether enemy has a legitimate scaling ranged AA DPS threat (crit/armor-pen scaling) even without %HP/true damage
+  // Check whether enemy has a legitimate scaling sustained DPS threat (ranged AA scaling or late on-hit scaling)
   const enemyHasScalingRangedDps = enemySquad.some(b =>
-    !b.cap.isMelee &&
     !b.cap.utility.inflatedResistancesTank &&
+    !(b.role === 'SUPPORT' && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) &&
     b.cap.offensive.isAutoAttackReliant &&
-    b.cap.attackRange >= 525 &&
-    (b.prof?.latePower === 'HIGH' || b.prof?.latePower === 'VERY_HIGH' || b.prof?.scaling === 'HIGH' || b.prof?.scaling === 'VERY_HIGH')
+    ((!b.cap.isMelee && b.cap.attackRange >= 500 &&
+      (b.prof?.latePower === 'HIGH' || b.prof?.latePower === 'VERY_HIGH' || b.prof?.scaling === 'HIGH' || b.prof?.scaling === 'VERY_HIGH')) ||
+     (b.cap.offensive.isOnHitHypercarry && b.prof?.latePower === 'VERY_HIGH'))
   );
 
   const anyEnemyShredder = enemySquad.find(isSustainedAntiTank);
@@ -767,14 +771,13 @@ export function directionalSection3(ctx: DirectionalCtx): void {
 
     if (!isTank) continue;
 
-    // Sustained shredder: carries with % max HP (non-early burst), major true damage, resistance steal, or on-hit hypercarry
+    // Tier 1 sustained shredder: carries with % max HP (non-early burst), major true damage, resistance steal, or mixed on-hit
     const oppShredder = enemySquad.find(b => !usedShredders.has(b.championId) && isSustainedAntiTank(b));
 
     if (oppShredder) {
       usedShredders.add(oppShredder.championId);
       const isTrueDmg = isMajorTrueDamageThreat(oppShredder.cap);
       const isPercentDmg = Boolean(oppShredder.cap.offensive.hasPercentMaxHp);
-      const isPureCritWithoutPercentOrTrue = !hasDirectPercentOrTrueShred(oppShredder);
 
       const shredType = isTrueDmg && isPercentDmg
         ? 'daño verdadero y porcentual'
@@ -782,17 +785,15 @@ export function directionalSection3(ctx: DirectionalCtx): void {
         ? 'daño verdadero'
         : isPercentDmg
         ? 'daño porcentual de vida máxima'
-        : isPureCritWithoutPercentOrTrue
-        ? 'daño físico sostenido por crítico/AS (mitigable parcialmente con Armadura temprana)'
+        : oppShredder.cap.damageProfile.primaryStyle === 'MIXED'
+        ? 'daño mixto por impacto sostenido'
         : 'trituración de resistencias y daño sostenido';
 
       const isCompleteDraft = allySquad.length === 5 && enemySquad.length === 5;
       const isSecondarySupportTank = tank.role === 'SUPPORT' && allySquad.some(other => other !== tank && other.cap.utility.inflatedResistancesTank);
-      const fullBase = isPureCritWithoutPercentOrTrue ? -2.0 : -3.5;
-      const secBase = isPureCritWithoutPercentOrTrue ? -1.0 : -1.5;
       const netShift = isSecondarySupportTank
-        ? (isCompleteDraft ? secBase : -0.75)
-        : (isCompleteDraft ? fullBase : -1.5);
+        ? (isCompleteDraft ? -1.5 : -0.75)
+        : (isCompleteDraft ? -3.5 : -1.5);
 
       ledger.record({
         mechanicalEventId: `SUSTAINED_SHRED_MELTS_FRONTLINE_${tank.championId}_VS_${oppShredder.championId}`,
@@ -813,7 +814,7 @@ export function directionalSection3(ctx: DirectionalCtx): void {
               ? `Allied frontline durability is compromised by enemy sustained true damage shred`
               : isPercentDmg
               ? `Allied frontline durability is compromised by enemy percentage-health damage`
-              : `Allied frontline durability is pressured by enemy sustained late-game DPS`)
+              : `Allied frontline durability is pressured by enemy sustained late-game shred`)
           : `Riesgo condicional: el ${shredType} de ${oppShredder.championId} puede reducir la durabilidad de ${tank.championId} si el rival consolida daño sostenido`,
         netShift
       });

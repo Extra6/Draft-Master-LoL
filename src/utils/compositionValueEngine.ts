@@ -1237,10 +1237,10 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
 
   const allyPlans = identifyTeamWinConditions(allyProfileObj, enemyProfileObj);
   const enemyPlans = identifyTeamWinConditions(enemyProfileObj, allyProfileObj);
-  const scenarioMatrix = (allySquad.length > 0 && enemySquad.length > 0)
+  const scenarioMatrix = !input.lightweight && allySquad.length > 0 && enemySquad.length > 0
     ? buildScenarioMatrix(allyProfileObj, enemyProfileObj, allyPlans, enemyPlans)
     : undefined;
-  const coachingPlan = (allySquad.length >= 2 && enemySquad.length >= 1)
+  const coachingPlan = !input.lightweight && allySquad.length >= 2 && enemySquad.length >= 1
     ? buildConcreteCoachingPlan('BLUE', allyProfileObj, enemyProfileObj, allyPlans, enemyPlans)
     : undefined;
 

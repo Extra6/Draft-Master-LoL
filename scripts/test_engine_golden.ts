@@ -54,7 +54,7 @@ for (let i = 0; i < 60; i++) {
   const turn = getActiveTurn(d);
   if (!turn) continue;
   try {
-    const rep = recommendDecision(d, roster);
+    const rep = recommendDecision(d, roster, { overrides: { timeLimitMs: 0 } });
     current[`rec_${i}`] = { turn: d.turnIndex, best: rep.best?.championName ?? null, value: r3(rep.best?.searchValue ?? 0), cur: r3(rep.currentValue.overall) };
   } catch (e) { current[`rec_${i}`] = { turn: d.turnIndex, error: String((e as Error).message).slice(0, 60) }; }
 }
