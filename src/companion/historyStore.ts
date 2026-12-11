@@ -39,6 +39,14 @@ export interface CompactAnalysis {
   moments: HistoryMoment[];
 }
 
+/** Datos de tarjeta de partida (estilo OP.GG/Blitz) guardados junto a la entrada; todo opcional (entradas viejas no lo traen). */
+export interface HistoryCard {
+  level: number; items: number[]; spells: [number, number]; keystone: number | null; subStyle: number | null;
+  /** 0..1 */ kp: number | null; soloKills: number; multi: number; /** mayor multikill (2..5) */
+  turretTakedowns: number; damageToObjectives: number; gameVersion?: string;
+  players: { champ: string | null; name: string; tag?: string; puuid?: string; ally: boolean; role: string | null; win: boolean }[];
+}
+
 export interface HistoryEntry {
   matchId: string;
   source: string;
@@ -58,6 +66,7 @@ export interface HistoryEntry {
   /** Resumen sin CS/oro/daño/visión (viene de un registro compacto): no cuenta en promedios de esos valores. */
   partial?: boolean;
   analysis?: CompactAnalysis;
+  card?: HistoryCard;
 }
 
 export const entryKey = (e: Pick<HistoryEntry, 'matchId' | 'puuid'>): string => (e.puuid ? `${e.matchId}#${e.puuid}` : e.matchId);
@@ -113,7 +122,21 @@ export function toHistoryEntry(match: PostGameMatchInput, analysis: Omit<PostGam
     vision: me?.visionScore ?? 0, wardsPlaced: me?.wardsPlaced ?? 0, controlWards: me?.controlWardsBought ?? 0,
     hasTimeline: analysis.hasTimeline,
     analysis: compactAnalysis(analysis),
+    ...cardOf(match),
   };
+}
+
+/** Tarjeta compacta del jugador desde el detalle Match-V5 (si existe). */
+export function cardOf(match: PostGameMatchInput): { card?: HistoryCard } {
+  const d = match.detail; if (!d) return {};
+  const me = d.players.find((p) => p.participantId === match.myParticipantId); if (!me) return {};
+  return { card: {
+    level: me.level, items: me.items, spells: me.spells, keystone: me.perks?.selections?.[0] ?? null, subStyle: me.perks?.subStyle ?? null,
+    kp: Number.isFinite(me.killParticipation) ? me.killParticipation : null, soloKills: me.soloKills,
+    multi: me.pentaKills ? 5 : me.quadraKills ? 4 : me.tripleKills ? 3 : me.doubleKills ? 2 : 0,
+    turretTakedowns: me.turretTakedowns ?? 0, damageToObjectives: me.damageToObjectives ?? 0, gameVersion: d.gameVersion,
+    players: d.players.map((p) => ({ champ: p.championId, name: p.summonerName, ...(p.tagLine ? { tag: p.tagLine } : {}), ...(p.puuid ? { puuid: p.puuid } : {}), ally: p.teamId === me.teamId, role: p.role, win: p.win })),
+  } };
 }
 
 /** Partida del historial del cliente (sin análisis): suma al registro de estadísticas básicas. */

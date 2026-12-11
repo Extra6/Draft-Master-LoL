@@ -138,3 +138,18 @@ export function ladderSynergyView(champ: string, role: string, ally: string): { 
   const n = mine.reduce((a, x) => a + x.games, 0);
   return { general: mine.length ? { games: n, raw: mine.reduce((a, x) => a + x.raw, 0), winRate: n ? mine.reduce((a, x) => a + x.winRate * x.games, 0) / n : 0 } : null, mine, others: others.sort((a, b) => b.stat.games - a.stat.games) };
 }
+
+export interface RoleBaseline { role: string; games: number; k: number; d: number; a: number; gpm: number; cspm: number; dpm: number; vpm: number }
+const baselineCache = new Map<string, RoleBaseline | null>();
+/** Promedio Diamante 4+ por rol (de los duelos de la misma línea, ponderado por partidas): referencia para comparar a un jugador. */
+export function ladderRoleBaseline(role: string): RoleBaseline | null {
+  if (!REL) return null;
+  const hit = baselineCache.get(role); if (hit !== undefined) return hit;
+  let n = 0, k = 0, d = 0, a = 0, gpm = 0, cspm = 0, dpm = 0, vpm = 0;
+  for (const [key, out] of Object.entries(REL.relations)) {
+    if (!key.endsWith(`|${role}`)) continue;
+    for (const e of out.E?.[role] ?? []) { const w = e[1]; n += w; k += e[4] * w; d += e[5] * w; a += e[6] * w; gpm += e[7] * w; cspm += e[9] * w; dpm += e[10] * w; vpm += e[11] * w; }
+  }
+  const r = n >= 200 ? { role, games: Math.round(n), k: k / n, d: d / n, a: a / n, gpm: gpm / n, cspm: cspm / n, dpm: dpm / n, vpm: vpm / n } : null;
+  baselineCache.set(role, r); return r;
+}
