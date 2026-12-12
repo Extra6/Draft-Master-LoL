@@ -32,7 +32,7 @@ export function patchRanking(versions: Iterable<string | undefined>): Map<string
   const key = (p: string) => { const [a, b] = p.split('.').map(Number); return a * 1000 + b; };
   return new Map([...set].sort((a, b) => key(b) - key(a)).map((p, i) => [p, i]));
 }
-/** Antigüedad máxima de una partida para entrar al ladder: se usan TODAS las descargadas (de cualquier parche) hasta 1 año atrás. */
+/** Antigüedad máxima (1 año) como tope duro; la ventana efectiva la fija LADDER_MAX_PATCHES (6 parches). */
 export const LADDER_MAX_AGE_DAYS = 365;
 
 export interface LadderParticipant extends BuildParticipant {

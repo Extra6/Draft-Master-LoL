@@ -1107,7 +1107,7 @@ export const esModalsMessages = {
   "modals.ladder.lastUpdate": "Última actualización: {date}",
   "modals.ladder.added": "+{n} partidas nuevas",
   "modals.ladder.nextUpdate": "Próxima actualización automática en {d} d {h} h {m} min (lunes 06:00 UTC; puede demorar unas horas).",
-  "modals.ladder.patchRange": "parches {from} a {to} (todas las partidas descargadas, hasta 1 año)",
+  "modals.ladder.patchRange": "parches {from} a {to} (ventana de 6 parches: las partidas viejas pesan menos, y menos aún si el campeón o ítem cambió después)",
   "dbuild.more": "Más datos Diamante 4+ de este campeón",
   "dbuild.side": "Win rate por lado: azul {b}% ({bn}) · rojo {r}% ({rn})",
   "dbuild.len": "Win rate por duración",

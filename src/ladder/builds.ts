@@ -118,5 +118,5 @@ export function compactBuilds(acc: BuildAcc, minGames = 15): { meta: { champRole
       avg: { k: av(sm.k), d: av(sm.d), a: av(sm.a), cspm: av(sm.cspm), dpm: Math.round(av(sm.dpm)), gpm: Math.round(av(sm.gpm)), vpm: av(sm.vpm), dur: Math.round(av(sm.dur)) },
     };
   }
-  return { meta: { champRoles: Object.keys(builds).length, note: 'Ítems finales (inventario al terminar), runas, fragmentos, hechizos, lado, duración y rendimiento medio en Diamante 4+ (todas las partidas válidas, de cualquier parche, hasta 1 año). No es el orden de compra.' }, builds };
+  return { meta: { champRoles: Object.keys(builds).length, note: 'Ítems finales (inventario al terminar), runas, fragmentos, hechizos, lado, duración y rendimiento medio en Diamante 4+ (ventana de 6 parches, las más viejas pesan menos). No es el orden de compra.' }, builds };
 }

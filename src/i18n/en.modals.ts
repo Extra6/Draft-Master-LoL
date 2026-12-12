@@ -1107,7 +1107,7 @@ export const enModalsMessages = {
   "modals.ladder.lastUpdate": "Last update: {date}",
   "modals.ladder.added": "+{n} new games",
   "modals.ladder.nextUpdate": "Next automatic update in {d} d {h} h {m} min (Monday 06:00 UTC; may take a few hours).",
-  "modals.ladder.patchRange": "patches {from} to {to} (every downloaded game, up to 1 year)",
+  "modals.ladder.patchRange": "patches {from} to {to} (window of 6 patches: older games weigh less, and less still if the champion or item changed since)",
   "dbuild.more": "More Diamond IV+ data for this champion",
   "dbuild.side": "Win rate by side: blue {b}% ({bn}) · red {r}% ({rn})",
   "dbuild.len": "Win rate by game length",
