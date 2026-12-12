@@ -27,3 +27,8 @@ jobs:
         run: npm run build
       - name: Auditoría de dependencias de producción
         run: npm audit --omit=dev --audit-level=high
+      - name: E2E en Chrome (falla ante pantalla en blanco o errores de consola)
+        run: |
+          PORT=3111 nohup npm start > /tmp/server.log 2>&1 &
+          sleep 6
+          CHROME_BIN=google-chrome npm run test:e2e
