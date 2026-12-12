@@ -11,8 +11,8 @@
 import type { Role } from '../types';
 import type { BuildParticipant } from './builds';
 
-export interface RelCtx { durationSec?: number; patch?: string | null }
-type Row = { champ: string; role: Role; win: boolean; team: number; p: BuildParticipant };
+export interface RelCtx { durationSec?: number; patch?: string | null; itemMul?: (id: number) => number }
+type Row = { champ: string; role: Role; win: boolean; team: number; p: BuildParticipant; mul?: number };
 /** Índices del vector de estadísticas (sumas ponderadas). */
 const N = 0, W = 1, RAW = 2, MW = 3, K = 4, D = 5, A = 6, GPM = 7, XPM = 8, CSPM = 9, DPM = 10, VPM = 11, GD = 12, XD = 13, CSD = 14, DW = 15, LEN = 16;
 const vec = () => new Array<number>(LEN).fill(0);
@@ -44,7 +44,7 @@ export function damageMix(team: BuildParticipant[]): 'AP' | 'AD' | 'MIX' | null 
   return s >= 0.55 ? 'AP' : s <= 0.35 ? 'AD' : 'MIX';
 }
 
-export function addRelations(acc: RelAcc, rows: Row[], wt: number, ctx: RelCtx = {}): void {
+export function addRelations(acc: RelAcc, rows: Row[], wt0: number, ctx: RelCtx = {}): void {
   acc.games++;
   const dur = ctx.durationSec ?? 0; const min = dur > 0 ? dur / 60 : 0;
   const perMin = (p: BuildParticipant) => ({
@@ -56,16 +56,19 @@ export function addRelations(acc: RelAcc, rows: Row[], wt: number, ctx: RelCtx =
   const teams = new Map<number, Row[]>();
   for (const r of rows) { const a = teams.get(r.team) ?? []; a.push(r); teams.set(r.team, a); }
   for (const f of rows) {
+    const wtf = wt0 * (f.mul ?? 1);
+    const wt = wtf;
     const fk = `${f.champ}|${f.role}`;
     const relMap = acc.rel.get(fk) ?? new Map<string, number[]>(); acc.rel.set(fk, relMap);
     const foc = acc.focal.get(fk) ?? { n: 0, items: new Map(), ctx: new Map() }; acc.focal.set(fk, foc);
     const items = itemsOf(f.p);
-    foc.n += wt; for (const it of items) bump(foc.items, it, wt, f.win);
+    foc.n += wt; for (const it of items) bump(foc.items, it, wt * (ctx.itemMul?.(it) ?? 1), f.win);
     const fm = hasStats(f.p) ? perMin(f.p) : null;
     const allies = rows.filter((o) => o.team === f.team && o !== f);
     const enemies = rows.filter((o) => o.team !== f.team);
     for (const o of [...allies.map((x) => ['A', x] as const), ...enemies.map((x) => ['E', x] as const)]) {
       const [kind, other] = o;
+      const wt = wtf * (other.mul ?? 1);
       const v = relMap.get(`${kind}|${other.role}|${other.champ}`) ?? vec(); relMap.set(`${kind}|${other.role}|${other.champ}`, v);
       v[N] += wt; v[W] += f.win ? wt : 0; v[RAW]++;
       if (fm) {
@@ -87,7 +90,7 @@ export function addRelations(acc: RelAcc, rows: Row[], wt: number, ctx: RelCtx =
     for (const ck of ctxKeys) {
       const c = foc.ctx.get(ck) ?? { n: 0, w: 0, raw: 0, items: new Map() }; foc.ctx.set(ck, c);
       c.n += wt; c.w += f.win ? wt : 0; c.raw++;
-      for (const it of items) bump(c.items, it, wt, f.win);
+      for (const it of items) bump(c.items, it, wt * (ctx.itemMul?.(it) ?? 1), f.win);
     }
   }
 }

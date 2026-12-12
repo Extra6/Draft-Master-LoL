@@ -38,7 +38,8 @@
     "backtest:record": "tsx scripts/record_backtest.ts",
     "desktop:build": "node scripts/build_desktop.mjs",
     "desktop:start": "node scripts/build_desktop.mjs && npm --prefix desktop install && npm --prefix desktop start",
-    "desktop:dist": "node scripts/build_desktop.mjs && npm --prefix desktop install && npm --prefix desktop run dist"
+    "desktop:dist": "node scripts/build_desktop.mjs && npm --prefix desktop install && npm --prefix desktop run dist",
+    "patches:changes": "tsx scripts/build_patch_changes.ts"
   },
   "pkg": {
     "assets": [

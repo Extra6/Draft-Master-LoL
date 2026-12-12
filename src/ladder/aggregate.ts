@@ -8,13 +8,22 @@
 import type { Role } from '../types';
 import { addBuilds, type BuildAcc, type BuildParticipant } from './builds';
 import { addRelations, type RelAcc } from './relations';
+import { champFactor, itemFactor, type PatchChanges } from './patchChanges';
 
 const POS: Record<string, Role> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };
 /**
  * Vida media del peso, medida en PARCHES (no en días): una partida de hace N parches pesa 0.5^(N/4).
  * Larga a propósito: la muestra efectiva debe ser casi la real (cuanto mayor el sample, mejor).
  */
-export const LADDER_HALF_LIFE_PATCHES = 4;
+export const LADDER_HALF_LIFE_PATCHES = 3;
+/**
+ * Dos horizontes (sistema híbrido): el "esqueleto" (builds, runas, relaciones, sinergias) usa los 6 parches con vida media 3
+ * (el parche -5 aún pesa ≈ 31 %: lo histórico aporta volumen y estructura); la "viabilidad" (win rate por campeón/rol,
+ * cruces de línea, duos, presencia) cae más rápido, vida media 1.5 parches, para que lo reciente mande cuando hay volumen.
+ */
+export const LADDER_META_HALF_LIFE_PATCHES = 1.5;
+/** Ventana: parches hacia atrás que entran (0 = el actual). Más viejos quedan fuera. */
+export const LADDER_MAX_PATCHES = 6;
 /** Sin ranking de parches (llamadas sueltas), se estima 1 parche ≈ 14 días. */
 export const DAYS_PER_PATCH = 14;
 /** Ordena los parches presentes (nombre de temporada): 0 = el más reciente. */
@@ -87,7 +96,7 @@ export function masterCount(m: LadderMatch, set: Set<string>): number {
   return all.filter((x) => set.has(x)).length;
 }
 
-export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number, opts: { patches?: string[]; stats?: Record<string, number>; master?: MasterFilter; builds?: BuildAcc; relations?: RelAcc; patchRank?: Map<string, number> } = {}): boolean {
+export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver, refMs: number, opts: { patches?: string[]; stats?: Record<string, number>; master?: MasterFilter; builds?: BuildAcc; relations?: RelAcc; patchRank?: Map<string, number>; changes?: PatchChanges } = {}): boolean {
   const rej = (reason: string) => { if (opts.stats) opts.stats[reason] = (opts.stats[reason] ?? 0) + 1; return false; };
   const info = m.info; const id = m.metadata?.matchId;
   if (!info) return rej('sin_info');
@@ -107,21 +116,25 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
   const ageDays = endMs ? Math.max(0, (refMs - endMs) / 86_400_000) : 0;
   if (ageDays > LADDER_MAX_AGE_DAYS) return rej('demasiado_antigua');
   const behind = patch && opts.patchRank?.has(patch) ? opts.patchRank.get(patch)! : ageDays / DAYS_PER_PATCH;
-  const wt = Math.pow(0.5, behind / LADDER_HALF_LIFE_PATCHES);
-  const byTeamRole = new Map<string, { champ: string; win: boolean }>();
-  const resolved: { champ: string; role: Role; win: boolean; team: number; p: LadderParticipant }[] = [];
+  if (behind >= LADDER_MAX_PATCHES) return rej('fuera_de_ventana_de_parches');
+  const wtSkel = Math.pow(0.5, behind / LADDER_HALF_LIFE_PATCHES); // esqueleto: builds y relaciones
+  const wt0 = Math.pow(0.5, behind / LADDER_META_HALF_LIFE_PATCHES); // viabilidad: win rates y meta
+  const byTeamRole = new Map<string, { champ: string; win: boolean; mul: number }>();
+  const resolved: { champ: string; role: Role; win: boolean; team: number; p: LadderParticipant; mul: number }[] = [];
   for (const p of parts) {
     const role = POS[(p.teamPosition || '').toUpperCase()];
     const champ = resolve(p);
     if (!role) return rej('posicion_invalida'); // partida sin posiciones válidas: se descarta entera (no se adivina)
     if (!champ) return rej('campeon_sin_resolver');
-    resolved.push({ champ, role, win: Boolean(p.win), team: p.teamId ?? 0, p });
-    byTeamRole.set(`${p.teamId}|${role}`, { champ, win: Boolean(p.win) });
+    resolved.push({ champ, role, win: Boolean(p.win), team: p.teamId ?? 0, p, mul: champFactor(opts.changes, p.championId, patch) });
+    byTeamRole.set(`${p.teamId}|${role}`, { champ, win: Boolean(p.win), mul: champFactor(opts.changes, p.championId, patch) });
   }
   acc.matchIds.add(id);
-  if (opts.builds) addBuilds(opts.builds, resolved, wt, { durationSec: info.gameDuration, patch });
-  if (opts.relations) addRelations(opts.relations, resolved, wt, { durationSec: info.gameDuration, patch });
-  acc.games++; acc.gamesEff += wt;
+  const itemMul = opts.changes ? (id: number) => itemFactor(opts.changes, id, patch) : undefined;
+  if (opts.builds) addBuilds(opts.builds, resolved, wtSkel, { durationSec: info.gameDuration, patch, itemMul });
+  if (opts.relations) addRelations(opts.relations, resolved, wtSkel, { durationSec: info.gameDuration, patch, itemMul });
+  const wt = wt0;
+  acc.games++; acc.gamesEff += wt0;
   if (patch) acc.patches.set(patch, (acc.patches.get(patch) ?? 0) + 1);
   for (const t of info.teams ?? []) for (const b of t.bans ?? []) {
     const bid = b.championId && b.championId > 0 ? resolve({ championId: b.championId }) : null;
@@ -132,12 +145,13 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
     if (!a || !b) continue;
     const k = `${ra}+${rb}|${a.champ}|${b.champ}`;
     const e = acc.pairs.get(k) ?? [0, 0];
-    e[0] += wt; e[1] += (a.win ? 1 : 0) * wt; acc.pairs.set(k, e);
+    const wp = wt * (a.mul ?? 1) * (b.mul ?? 1); e[0] += wp; e[1] += (a.win ? 1 : 0) * wp; acc.pairs.set(k, e);
   }
   if (endMs) { acc.minEnd = Math.min(acc.minEnd, endMs); acc.maxEnd = Math.max(acc.maxEnd, endMs); }
   for (const r of resolved) {
     const k = `${r.champ}|${r.role}`;
     const e = acc.champRole.get(k) ?? [0, 0, 0, 0];
+    const wt = wt0 * r.mul; // este campeón cambió después de esta partida: pesa menos
     e[0] += wt; e[1] += (r.win ? 1 : 0) * wt;
     const adv = r.p.challenges?.earlyLaningPhaseGoldExpAdvantage;
     if (typeof adv === 'number' && Number.isFinite(adv)) { e[2] += adv * wt; e[3] += wt; }
@@ -147,7 +161,7 @@ export function addMatch(acc: LadderAcc, m: LadderMatch, resolve: ChampResolver,
     if (opp) {
       const lk = `${r.role}|${r.champ}|${opp.champ}`;
       const l = acc.lane.get(lk) ?? [0, 0];
-      l[0] += wt; l[1] += (r.win ? 1 : 0) * wt;
+      const wl = wt * (opp.mul ?? 1); l[0] += wl; l[1] += (r.win ? 1 : 0) * wl;
       acc.lane.set(lk, l);
     }
   }
@@ -173,7 +187,7 @@ export function compactLadder(acc: LadderAcc, meta: { region: string; tier: stri
     meta: {
       patches: Object.fromEntries([...acc.patches.entries()].sort()),
       source: 'Riot API Match-V5 · SoloQ alto elo (Diamante 4+)', region: meta.region, tier: meta.tier,
-      games: acc.games, weightedGames: r4(acc.gamesEff), refDate: meta.refDate, halfLifePatches: LADDER_HALF_LIFE_PATCHES,
+      games: acc.games, weightedGames: r4(acc.gamesEff), refDate: meta.refDate, halfLifePatches: LADDER_HALF_LIFE_PATCHES, metaHalfLifePatches: LADDER_META_HALF_LIFE_PATCHES, windowPatches: LADDER_MAX_PATCHES,
       dateRange: acc.games ? [new Date(acc.minEnd).toISOString().slice(0, 10), new Date(acc.maxEnd).toISOString().slice(0, 10)] : [null, null],
       note: 'Agregados por campeón+rol ponderados por recencia (vida media 4 parches). Sin datos individuales de jugadores.',
     },

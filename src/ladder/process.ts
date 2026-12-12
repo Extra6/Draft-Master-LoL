@@ -2,6 +2,7 @@
  * Procesa partidas de ladder ya descargadas (sin red): agrega, arma la muestra de drafts y valida.
  * Lo usan scripts/build_ladder_meta.ts (descarga) y scripts/reprocess_ladder_cache.ts (solo caché).
  */
+import type { PatchChanges } from './patchChanges';
 import { compactBuilds, newBuildAcc } from './builds';
 import { compactItemContext, compactRelations, newRelAcc, REL_FIELDS } from './relations';
 import { addMatch, patchRanking, type MasterFilter, compactLadder, newLadderAcc, toCompactDraft, type ChampResolver, type CompactDraft, type LadderMatch } from './aggregate';
@@ -15,7 +16,7 @@ export interface ProcessResult {
   total: number;
   valid: number;
 }
-export function processMatches(matches: Iterable<LadderMatch> | (() => Iterable<LadderMatch>), resolve: ChampResolver, now: number, patches: string[] = [], master?: MasterFilter): ProcessResult {
+export function processMatches(matches: Iterable<LadderMatch> | (() => Iterable<LadderMatch>), resolve: ChampResolver, now: number, patches: string[] = [], master?: MasterFilter, changes?: PatchChanges): ProcessResult {
   const acc = newLadderAcc(); const builds = newBuildAcc(); const relations = newRelAcc(); const stats: Record<string, number> = {}; const drafts: CompactDraft[] = [];
   // El peso por antigüedad se mide en parches: se ordenan los parches presentes (0 = el más reciente).
   // Con una fábrica (función) se recorre dos veces SIN cargar todo en memoria; con un generador de una sola pasada se estima por días.
@@ -27,7 +28,7 @@ export function processMatches(matches: Iterable<LadderMatch> | (() => Iterable<
   let total = 0, valid = 0;
   for (const m of list) {
     total++;
-    if (addMatch(acc, m, resolve, now, { patches, stats, master, builds, relations, patchRank })) { valid++; const d = toCompactDraft(m, resolve); if (d) drafts.push(d); }
+    if (addMatch(acc, m, resolve, now, { patches, stats, master, builds, relations, patchRank, changes })) { valid++; const d = toCompactDraft(m, resolve); if (d) drafts.push(d); }
   }
   return { acc, builds, relations, drafts, stats, total, valid };
 }

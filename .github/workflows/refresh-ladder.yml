@@ -47,6 +47,10 @@ jobs:
             pids+=($!)
           done
           for p in "${pids[@]}"; do wait "$p" || true; done
+      - name: Cambios de parche (Data Dragon) para invalidar evidencia vieja
+        continue-on-error: true
+        timeout-minutes: 10
+        run: npm run patches:changes
       - name: Generar ladderMeta.json desde la caché
         env:
           IN_PATCH: ${{ github.event.inputs.patch || 'all' }}
@@ -78,6 +82,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/data/ladderMeta.json src/data/ladderDrafts.json src/data/ladderBuilds.json src/data/ladderRelations.json src/data/ladderItemContext.json src/data/ladderTimeline.json src/data/backtestHistory.json scripts/fixtures/engine_golden.json
+          git add src/data/patchChanges.json src/data/ladderMeta.json src/data/ladderDrafts.json src/data/ladderBuilds.json src/data/ladderRelations.json src/data/ladderItemContext.json src/data/ladderTimeline.json src/data/backtestHistory.json scripts/fixtures/engine_golden.json
           MSG=$(node -e "const m=require('./src/data/ladderMeta.json').meta; const p=Object.entries(m.patches).sort((a,b)=>b[1]-a[1])[0][0]; console.log('Datos de ladder: parche '+p+' · '+m.games+' partidas'+(m.update&&m.update.added!=null?' (+'+m.update.added+' nuevas)':'')+(m.update&&m.update.pendingPatch?' · parche '+m.update.pendingPatch.patch+' en acumulación '+m.update.pendingPatch.games+'/'+m.update.pendingPatch.needed:''))")
           git diff --cached --quiet && echo "Sin cambios" || (git commit -m "$MSG" && git pull --rebase && git push)

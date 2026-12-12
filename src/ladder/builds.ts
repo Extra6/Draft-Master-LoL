@@ -12,7 +12,7 @@ export interface BuildParticipant {
   challenges?: Record<string, number | undefined>;
   kills?: number; deaths?: number; assists?: number; totalDamageDealtToChampions?: number; totalMinionsKilled?: number; neutralMinionsKilled?: number; goldEarned?: number; visionScore?: number; teamId?: number;
 }
-export interface BuildCtx { durationSec?: number; patch?: string | null }
+export interface BuildCtx { durationSec?: number; patch?: string | null; /** Multiplicador por ítem (cambios de parche posteriores a la partida). */ itemMul?: (id: number) => number }
 interface Row {
   n: number; w: number; raw: number; items: Map<number, Pair>; keystones: Map<number, Pair>; pages: Map<string, Pair>; spells: Map<string, Pair>;
   runes: Map<number, Pair>; shards: Map<string, Pair>; side: Map<number, Pair>; len: Map<number, Pair>; patches: Map<string, Pair>; pairs: Map<string, Pair>;
@@ -31,9 +31,10 @@ const bump = <K>(m: Map<K, Pair>, k: K, wt: number, win: boolean) => { const e =
 const lenBucket = (sec: number) => (sec < 1500 ? 0 : sec < 1800 ? 1 : sec < 2100 ? 2 : 3);
 const newRow = (): Row => ({ n: 0, w: 0, raw: 0, items: new Map(), keystones: new Map(), pages: new Map(), spells: new Map(), runes: new Map(), shards: new Map(), side: new Map(), len: new Map(), patches: new Map(), pairs: new Map(), sums: { k: 0, d: 0, a: 0, dpm: 0, cspm: 0, gpm: 0, vpm: 0, dur: 0, wt: 0 } });
 
-export function addBuilds(acc: BuildAcc, rows: { champ: string; role: Role; win: boolean; p: BuildParticipant }[], wt: number, ctx: BuildCtx = {}): void {
+export function addBuilds(acc: BuildAcc, rows: { champ: string; role: Role; win: boolean; p: BuildParticipant; mul?: number }[], wt0: number, ctx: BuildCtx = {}): void {
   acc.games++;
   for (const r of rows) {
+    const wt = wt0 * (r.mul ?? 1); // campeón cambiado después de la partida: pesa menos
     const k = `${r.champ}|${r.role}`;
     const row = acc.rows.get(k) ?? newRow();
     row.n += wt; row.w += r.win ? wt : 0; row.raw++;
@@ -50,7 +51,7 @@ export function addBuilds(acc: BuildAcc, rows: { champ: string; role: Role; win:
     }
     if (ctx.patch) bump(row.patches, ctx.patch, wt, r.win);
     const items = new Set([p.item0, p.item1, p.item2, p.item3, p.item4, p.item5].filter((x): x is number => typeof x === 'number' && x > 0));
-    for (const it of items) bump(row.items, it, wt, r.win);
+    for (const it of items) bump(row.items, it, wt * (ctx.itemMul?.(it) ?? 1), r.win);
     const sorted = [...items].sort((a, b) => a - b);
     for (let i = 0; i < sorted.length; i++) for (let j = i + 1; j < sorted.length; j++) bump(row.pairs, `${sorted[i]}-${sorted[j]}`, wt, r.win);
     const prim = p.perks?.styles?.find((s) => s.description === 'primaryStyle');

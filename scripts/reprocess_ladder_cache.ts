@@ -19,11 +19,15 @@ import { latestPatch, patchForms, patchMatches } from '../src/ladder/aggregate';
 import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 import { buildOutputs, processMatches } from '../src/ladder/process';
 import type { LadderMatch } from '../src/ladder/aggregate';
+import type { PatchChanges } from '../src/ladder/patchChanges';
 import { LADDER_MAX_AGE_DAYS } from '../src/ladder/aggregate';
 
 const flag = (n: string) => process.argv.includes(`--${n}`);
 const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
 const dir = arg('dir', '.cache/ladder');
+// Cambios de parche (Data Dragon entre parches): invalidan parcialmente partidas anteriores al cambio. Opcional.
+const changes: PatchChanges | undefined = (() => { try { const f = 'src/data/patchChanges.json'; return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) as PatchChanges : undefined; } catch { return undefined; } })();
+if (changes) console.log(`Cambios de parche: ${Object.keys(changes.champions).length} campeones y ${Object.keys(changes.items).length} ítems con cambios en ${changes.patches.join(', ')}`);
 const patches = arg('patch', '').split(',').map((x) => x.trim()).filter(Boolean);
 if (!fs.existsSync(dir)) { console.error(`No existe ${dir}. Corré este comando en la carpeta del proyecto donde está la caché.`); process.exit(1); }
 
@@ -94,7 +98,7 @@ if (trainFrac > 0 && trainFrac < 1) {
   function* loadTrain(): Generator<LadderMatch> { for (const f of trainFiles) { try { yield JSON.parse(fs.readFileSync(f, 'utf8')) as LadderMatch; } catch { /* ya contado */ } } }
   const now0 = Date.now();
   const mlT = loadMasterUnion(regions); const masterT = { puuids: mlT.puuids, min: Number(arg('min-master', String(DEFAULT_MIN_MASTER))) };
-  const rt = processMatches(loadTrain, resolve, now0, patches, masterT);
+  const rt = processMatches(loadTrain, resolve, now0, patches, masterT, changes);
   const ot = buildOutputs(rt, { regions, now: now0, patches, master: masterT });
   console.log(`Entrenamiento (70% más antiguo): ${rt.total} leídas · ${rt.valid} válidas · motivos de descarte: ${JSON.stringify(rt.stats)}`);
   if (ot.errors.length) { console.error('NO se escribió nada:\n - ' + ot.errors.join('\n - ')); process.exit(2); }
@@ -112,7 +116,7 @@ const ml = loadMasterUnion(regions);
 const master = { puuids: ml.puuids, min: minMaster };
 console.log(`Verificación Diamante 4+: mínimo ${minMaster}/10 en liga Diamante 4+ · listas: ${ml.found.join(', ') || '(ninguna)'} (${ml.puuids.size} jugadores)${ml.missing.length ? ' · FALTAN: ' + ml.missing.join(', ') : ''}`);
 if (minMaster > 0 && !ml.puuids.size) { console.error('No hay listas Diamante 4+ en .cache/master/. Corré primero: npm run master:ladder -- --region ' + regions.join(',') + '  (3 llamadas por región, sin bajar partidas).'); process.exit(3); }
-const r = processMatches(load, resolve, now, patches, master);
+const r = processMatches(load, resolve, now, patches, master, changes);
 const out = buildOutputs(r, { regions, now, patches, master });
 const champs = Object.keys(out.meta.champions).length;
 const roleCells = Object.values(out.meta.champions).reduce((a, c) => a + Object.keys(c.roles).length, 0);

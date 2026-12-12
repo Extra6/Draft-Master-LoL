@@ -147,10 +147,39 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   const mkAt = (id: string, ver: string, ageDays: number): LadderMatch => { const m = mk(id, ['Ahri', 'Ashe', 'Garen', 'Lux', 'Jinx', 'Zed', 'Thresh', 'Leona', 'Yasuo', 'Ekko']); m.info!.gameVersion = ver; m.info!.gameEndTimestamp = Date.now() - ageDays * 86_400_000; return m; };
   const accAll = newLadderAcc(); const st: Record<string, number> = {};
   const okA = addMatch(accAll, mkAt('a', '16.23.1.1', 2), (p) => p.championName ?? null, Date.now(), { stats: st });
-  const okB = addMatch(accAll, mkAt('b', '16.20.1.1', 200), (p) => p.championName ?? null, Date.now(), { stats: st });
+  const okB = addMatch(accAll, mkAt('b', '16.20.1.1', 40), (p) => p.championName ?? null, Date.now(), { stats: st });
   const okC = addMatch(accAll, mkAt('c', '16.10.1.1', LADDER_MAX_AGE_DAYS + 5), (p) => p.championName ?? null, Date.now(), { stats: st });
   assert.ok(okA && okB && !okC && st.demasiado_antigua === 1, 'parches distintos entran; más de 1 año se descarta');
   assert.equal([...accAll.patches.keys()].sort().join(','), '26.20,26.23');
+  {
+    // Ventana de 6 parches + dos horizontes de peso + invalidación por cambios de parche.
+    const { patchRanking: pr2, LADDER_MAX_PATCHES, LADDER_META_HALF_LIFE_PATCHES, LADDER_HALF_LIFE_PATCHES: HL } = await import('../src/ladder/aggregate');
+    const vers = ['16.24.1.1', '16.23.1.1', '16.22.1.1', '16.21.1.1', '16.20.1.1', '16.19.1.1', '16.18.1.1'];
+    const rank = pr2(vers); const st2: Record<string, number> = {};
+    const accW = newLadderAcc();
+    const mine = vers.map((v, i) => addMatch(accW, mkAt('w' + i, v, 3), (p) => p.championName ?? null, Date.now(), { stats: st2, patchRank: rank }));
+    assert.deepEqual(mine, [true, true, true, true, true, true, false], 'entran 6 parches; el 7.º queda fuera de la ventana');
+    assert.equal(st2.fuera_de_ventana_de_parches, 1);
+    assert.equal(LADDER_MAX_PATCHES, 6);
+    const expEff = [0, 1, 2, 3, 4, 5].reduce((a, b) => a + Math.pow(0.5, b / LADDER_META_HALF_LIFE_PATCHES), 0);
+    assert.ok(Math.abs(accW.gamesEff - expEff) < 1e-9 && LADDER_META_HALF_LIFE_PATCHES < HL, 'meta decae más rápido que el esqueleto');
+    // Cambio de Ahri (key 103) en 26.23: partidas del 26.22 pesan 0.4 para Ahri y las del 26.23 pesan 1.
+    const changes = { patches: ['26.22', '26.23'], champions: { '1': { changed: ['26.23'] } }, items: { '3089': ['26.23'] } };
+    const mk3 = (id: string, ver: string) => { const m = mkAt(id, ver, 3); m.info!.participants!.forEach((p: any, j: number) => { p.championId = j + 1; }); return m; };
+    const rk3 = pr2(['16.23.1.1', '16.22.1.1']);
+    const a1 = newLadderAcc(), a0 = newLadderAcc();
+    for (const [acc, ch] of [[a1, changes], [a0, undefined]] as const) {
+      addMatch(acc, mk3('x1', '16.22.1.1'), (p) => p.championName ?? null, Date.now(), { patchRank: rk3, changes: ch });
+      addMatch(acc, mk3('x2', '16.23.1.1'), (p) => p.championName ?? null, Date.now(), { patchRank: rk3, changes: ch });
+    }
+    const ahri1 = a1.champRole.get('Ahri|TOP')![0], ahri0 = a0.champRole.get('Ahri|TOP')![0], ashe1 = a1.champRole.get('Ashe|JUNGLE')![0], ashe0 = a0.champRole.get('Ashe|JUNGLE')![0];
+    assert.ok(Math.abs(ashe1 - ashe0) < 1e-9, 'campeón sin cambios: peso intacto');
+    assert.ok(ahri1 < ahri0 && Math.abs(ahri1 - (1 + Math.pow(0.5, 1 / LADDER_META_HALF_LIFE_PATCHES) * 0.4)) < 1e-9, 'campeón cambiado: la partida anterior al cambio pesa 40 %');
+    const { champFactor, changeFactor } = await import('../src/ladder/patchChanges');
+    assert.equal(champFactor(changes, 1, '26.22'), 0.4); assert.equal(champFactor(changes, 1, '26.23'), 1); assert.equal(champFactor(changes, 2, '26.20'), 1);
+    assert.equal(changeFactor(['26.21', '26.22', '26.23'], undefined, '26.20'), Math.max(0.05, 0.4 ** 3));
+    assert.equal(changeFactor(['26.23'], ['26.23'], '26.22'), 0.1, 'rework: 10 %');
+  }
   // Builds: más datos extraídos de la misma muestra (lado, duración, parche, runas, stats).
   const { newBuildAcc, compactBuilds } = await import('../src/ladder/builds');
   const bacc = newBuildAcc();
