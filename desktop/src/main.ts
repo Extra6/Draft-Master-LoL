@@ -74,6 +74,17 @@ const loadWeb = (win: BrowserWindow, hash = '') => {
   win.webContents.once('did-fail-load', (_e, _code, _desc, _url, isMainFrame) => {
     if (isMainFrame && webOrigin !== `http://127.0.0.1:${port}`) void win.loadURL(`http://127.0.0.1:${port}/${hash}`);
   });
+  // Si la web remota carga pero la app queda en blanco (error de JS en un deploy roto: solo queda el splash de carga de index.html), se pasa a la copia local empaquetada.
+  if (webOrigin !== `http://127.0.0.1:${port}`) {
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(() => {
+        if (win.isDestroyed()) return;
+        win.webContents.executeJavaScript(`document.querySelectorAll('#root *').length`)
+          .then((n: unknown) => { if (typeof n !== 'number' || n <= 3) void win.loadURL(`http://127.0.0.1:${port}/${hash}`); })
+          .catch(() => { /* ventana cerrada */ });
+      }, 8000);
+    });
+  }
   void win.loadURL(`${webOrigin}/${hash}`);
 };
 

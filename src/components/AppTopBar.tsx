@@ -63,6 +63,8 @@ export default function AppTopBar({ activeSection, showLobby, isBuilderMode, tur
                 : activeSection !== "SANDBOX"
                   ? activeSection === "PROFILE"
                     ? t("nav.profileLabel")
+                    : activeSection === "MATCHUPS"
+                    ? t("drawer.labMatchups")
                     : t("nav.teamPrepLabel", { section: t(SECTION_LABEL_KEY[activeSection] ?? "drawer.itemTeam") })
                   : t("nav.lobbyLabel", { patch: DATA_DRAGON_VERSION })}
             </div>

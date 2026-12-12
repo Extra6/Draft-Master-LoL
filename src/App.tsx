@@ -417,7 +417,6 @@ export default function App() {
   const [showTacticalProgressModal, setShowTacticalProgressModal] = useState(false);
   const [showMechanicalLab, setShowMechanicalLab] = useState(false);
   const [showCounterpickLab, setShowCounterpickLab] = useState(false);
-  const [showLadderMatchups, setShowLadderMatchups] = useState(false);
   const [showCompBuilderLab, setShowCompBuilderLab] = useState(false);
   const [showDraftReplay, setShowDraftReplay] = useState(false);
   const [showImportMatch, setShowImportMatch] = useState(false);
@@ -2779,6 +2778,12 @@ export default function App() {
               <ProfileView onOpenSandbox={() => setActiveSection("SANDBOX")} onOpenFeatures={() => setSecondaryMenuOpen(true)} />
             </Suspense>
           </SectionErrorBoundary>
+        ) : !showLobby && activeSection === "MATCHUPS" ? (
+          <SectionErrorBoundary sectionName={t("drawer.labMatchups")} resetKey="matchups" onReset={() => setActiveSection("SANDBOX")}>
+            <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-lo-deep text-xs uppercase tracking-[0.2em] text-lo-gold/70 font-mono">{t("nav.loadingTeamPrep")}</div>}>
+              <LadderMatchupsModal onClose={() => setActiveSection("SANDBOX")} allChampions={champions} />
+            </Suspense>
+          </SectionErrorBoundary>
         ) : !showLobby && activeSection !== "SANDBOX" ? (
           <SectionErrorBoundary
             sectionName={t("app.teamPrepSection")}
@@ -3683,7 +3688,6 @@ export default function App() {
           />
         )}
 
-        {showLadderMatchups && <LadderMatchupsModal isOpen={showLadderMatchups} onClose={() => setShowLadderMatchups(false)} allChampions={champions} />}
 
         {showCounterpickLab && (
           <CounterpickLabModal
@@ -3748,7 +3752,7 @@ export default function App() {
             }}
             onOpenMechanicalLab={() => setShowMechanicalLab(true)}
             onOpenCounterpickLab={() => setShowCounterpickLab(true)}
-            onOpenLadderMatchups={() => setShowLadderMatchups(true)}
+            onOpenLadderMatchups={() => { setShowLobby(false); setActiveSection("MATCHUPS"); }}
             onOpenCompBuilderLab={() => setShowCompBuilderLab(true)}
             onOpenTacticalProgress={() => setShowTacticalProgressModal(true)}
             onOpenImportMatch={() => setShowImportMatch(true)}

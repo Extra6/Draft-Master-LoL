@@ -771,6 +771,21 @@ try {
 } catch (e) { step('36. Pantalla de inicio = Perfil', false, e.message); }
 
 
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
+  await waitFor(`!!document.querySelector('[data-testid="profile-go-features"]')`, 45000);
+  await ev(`document.querySelector('[data-testid="profile-go-features"]').click()`);
+  await waitFor(`!!document.querySelector('[data-testid="nav-lab-matchups"]')`, 4000);
+  await ev(`document.querySelector('[data-testid="nav-lab-matchups"]').click()`);
+  const m0 = await waitFor(`!!document.querySelector('[data-testid="ladder-matchups-page"]') && document.querySelectorAll('[data-testid="lm-grid"] button').length > 0`, 15000);
+  const noModal = await ev(`!document.querySelector('[role="dialog"][aria-modal="true"]#ladder-matchups-modal')`);
+  await ev(`document.querySelector('[data-testid="lm-grid"] button').click()`);
+  const m1 = await waitFor(`!!document.querySelector('[data-testid="lm-bestworst"]') || !!document.querySelector('[data-testid="lm-lane-list"]') || !!document.querySelector('[data-testid="lm-nodata"]')`, 8000);
+  await ev(`document.querySelector('[data-testid="lm-back"]').click()`);
+  const m2 = await waitFor(`!document.querySelector('[data-testid="ladder-matchups-page"]')`, 4000);
+  step('37. Matchups Diamante 4+ como pantalla completa (grilla por rol, mejores/peores duelos, volver)', m0 && noModal && m1 && m2, `page=${m0} modal=${!noModal} sel=${m1} back=${m2}`);
+} catch (e) { step('37. Matchups como pantalla completa', false, e.message); }
+
 step('15. Errores de consola o excepciones JS', logs.length === 0, logs.length ? logs.slice(0, 6).join(' | ') : 'ninguno');
 fs.writeFileSync('/tmp/e2e/result.txt', out.join('\n') + '\n');
 chrome.kill();

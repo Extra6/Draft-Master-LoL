@@ -83,6 +83,10 @@ export function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, ana
   const [shown, setShown] = useState(PAGE);
   const dd = useDdragon();
   useEffect(() => { setShown(PAGE); }, [entries.length]);
+  const closeDetail = (k: string) => { setOpen(null); requestAnimationFrame(() => document.getElementById(`hist-row-${k}`)?.scrollIntoView({ block: 'nearest' })); };
+  const backBtn = (k: string, id: string) => (
+    <button type="button" data-testid={id} onClick={() => closeDetail(k)} className="px-2 py-1 rounded border border-lo-gold/50 bg-[#0b0e13] text-lo-gold text-[11px] font-bold hover:bg-lo-gold/10">← {t('hist.backToList')}</button>
+  );
   return (
     <div className="space-y-2" data-testid="hist-matches">
       {entries.slice(0, shown).map((e) => {
@@ -90,7 +94,7 @@ export function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, ana
         const k = entryKey(e);
         const isOpen = open === k;
         return (
-          <div key={k} data-testid="hist-match" className={`rounded-lg border ${e.win ? 'border-emerald-400/30' : 'border-red-400/30'} bg-black/30`}>
+          <div key={k} id={`hist-row-${k}`} data-testid="hist-match" className={`rounded-lg border ${e.win ? 'border-emerald-400/30' : 'border-red-400/30'} bg-black/30`}>
             <button type="button" className="w-full flex items-center gap-3 p-2 text-left" onClick={() => setOpen(isOpen ? null : k)} aria-expanded={isOpen}>
               <Icon champs={champs} id={e.championId} size={36} />
               <div className="flex-1 min-w-0">
@@ -120,6 +124,7 @@ export function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, ana
             </button>
             {isOpen && (
               <div className="border-t border-white/10 p-3 space-y-2 text-xs" data-testid="hist-match-detail">
+                <div className="sticky top-0 z-10 -mx-3 -mt-3 px-3 py-1.5 bg-[#0b0e13]/95 backdrop-blur border-b border-white/10">{backBtn(k, 'hist-back-list')}</div>
                 {canLoadDetail(e, demo) ? (
                   <>
                     <MatchDetailLoader entry={e} demo={demo} onAnalyzed={onAnalyzed} />
@@ -150,6 +155,7 @@ export function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, ana
                     {a.moments.length > 0 && <button type="button" data-testid="hist-open-vod" className="px-2 py-1 rounded border border-lo-gold/50 text-lo-gold text-[11px]" onClick={() => onVod(e.matchId)}>{t('hist.openVod')}</button>}
                   </>
                 )}
+                <div className="pt-1">{backBtn(k, 'hist-back-list-bottom')}</div>
               </div>
             )}
           </div>

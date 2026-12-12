@@ -18,6 +18,7 @@ import { useDdragon } from '../companion/detail/useDdragon';
 import { ladderRoleBaseline } from '../utils/ladderRelations';
 import { championPool, duoPartners, perfOverview, profileScore, radar, recentSummary, rolePreference, styleTags, type RadarAxis } from './profileStats';
 import { loadRankHistory, rankLabel, rankValue, recordRank, winRateOf, type RankSnap } from './rankHistory';
+import { AnalysisFilterBar, ChampionsTable, MasteryList, useAnalysisFilter } from './ProfileTabs';
 import { loadOwnProfile, loadRecentProfiles, parseRiotId, saveOwnProfile, setActiveProfile, type ProfileRef } from './profileStore';
 
 type Tab = 'overview' | 'matches' | 'champions' | 'mastery' | 'analysis' | 'live';
@@ -255,6 +256,8 @@ export default function ProfileView({ onOpenSandbox, onOpenFeatures }: { onOpenS
   const score = useMemo(() => profileScore(axes), [axes]);
   const tags = useMemo(() => styleTags(queued, axes), [queued, axes]);
   const stats = useMemo(() => aggregateHistory(queued), [queued]);
+  const af = useAnalysisFilter(queued);
+  const afStats = useMemo(() => aggregateHistory(af.filtered), [af.filtered]);
   const queueCounts = useMemo(() => {
     const m = new Map<string, { g: number; w: number }>();
     for (const e of mine) { const k = e.queueId === 420 ? 'SOLO' : e.queueId === 440 ? 'FLEX' : e.queueId === 450 ? 'ARAM' : e.queueId === 1700 || e.queueId === 1710 ? 'ARENA' : 'NORMAL'; const x = m.get(k) ?? { g: 0, w: 0 }; x.g++; x.w += e.win ? 1 : 0; m.set(k, x); }
@@ -421,12 +424,7 @@ export default function ProfileView({ onOpenSandbox, onOpenFeatures }: { onOpenS
             {tab === 'champions' && (
               <Card testid="profile-champions" title={t('profile.champStats')}>
                 {pool.length === 0 ? <div className="text-sm text-lo-silver">{t('profile.noGames')}</div> : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="text-lo-silver text-left"><tr><th className="py-1">{t('hist.col.champion')}</th><th>{t('profile.games')}</th><th>{t('profile.wr')}</th><th>KDA</th><th>CS/min</th><th>{t('profile.rolecol')}</th></tr></thead>
-                      <tbody>{pool.map((c) => <tr key={c.championId} className="border-t border-white/5"><td className="py-1"><span className="inline-flex items-center gap-2"><Icon champs={champs} id={c.championId} size={22} />{c.championId}</span></td><td>{c.games}</td><td className={wrColor(c.winRate)}>{pct(c.winRate)}</td><td>{c.k}/{c.d}/{c.a} · {c.kda}</td><td>{c.csPerMin || '—'}</td><td>{c.role ? t(`profile.role.${c.role}` as TranslationKey) : '—'}</td></tr>)}</tbody>
-                    </table>
-                  </div>
+                  <ChampionsTable pool={pool} champs={champs} />
                 )}
                 <div className="text-[10px] text-lo-silver/70 mt-2">{t('profile.champNote')}</div>
               </Card>
@@ -435,26 +433,23 @@ export default function ProfileView({ onOpenSandbox, onOpenFeatures }: { onOpenS
             {tab === 'mastery' && (
               <Card testid="profile-mastery" title={t('profile.mastery')}>
                 {masteries === null ? <div className="text-xs text-lo-silver">{t('profile.loading')}</div> : masteries.length === 0 ? <div className="text-sm text-lo-silver">{t('profile.masteryNone')}</div> : (
-                  <div className="grid sm:grid-cols-2 gap-x-6">
-                    {masteries.slice(0, 20).map((m) => { const c = byKey.get(m.championId); return (
-                      <div key={m.championId} className="flex items-center gap-2 text-xs py-1 border-b border-white/5">
-                        {c ? <img src={c.image} alt={c.name} width={28} height={28} className="rounded" /> : <span className="w-7 h-7 rounded bg-white/10" />}
-                        <span className="flex-1 truncate">{c?.name ?? `#${m.championId}`}</span>
-                        <span className="px-1.5 rounded bg-lo-gold/20 text-lo-gold">M{m.championLevel}</span>
-                        <span className="w-20 text-right text-lo-silver">{m.championPoints.toLocaleString()}</span>
-                      </div>
-                    ); })}
-                  </div>
+                  <MasteryList masteries={masteries} byKey={byKey} />
                 )}
               </Card>
             )}
 
             {tab === 'analysis' && (
               <div className="space-y-3" data-testid="profile-analysis">
+                {vodMatch && <button type="button" data-testid="profile-back-matches" onClick={() => setTab('matches')} className="px-2 py-1 rounded border border-lo-gold/50 text-lo-gold text-[11px] font-bold hover:bg-lo-gold/10">← {t('hist.backToList')}</button>}
                 {queued.length === 0 ? <div className="text-sm text-lo-silver">{t('profile.noGames')}</div> : (
                   <>
-                    <StatsTab stats={stats} entries={queued} champs={champs} />
-                    <CoachTab entries={queued} />
+                    <AnalysisFilterBar f={af} total={queued.length} />
+                    {af.filtered.length === 0 ? <div className="text-sm text-lo-silver">{t('profile.filter.none')}</div> : (
+                      <>
+                        <StatsTab stats={afStats} entries={af.filtered} champs={champs} />
+                        <CoachTab entries={af.filtered} />
+                      </>
+                    )}
                     <VodReviewSection entries={queued} matchId={vodMatch} setMatchId={setVodMatch} demo={false} />
                   </>
                 )}

@@ -30,7 +30,7 @@ export function buildEvidence(rec: BuilderRecommendation, role: Role, state: Com
   const predictions: string[] = [];
 
   const rs = ladderChampionStats(rec.championId, role);
-  if (rs && rs.games >= 100) confirmed.push(`Diamante 4+ en ${role}: ${Math.round(rs.winRate * 1000) / 10}% de victorias (${rs.games} partidas)`);
+  if (rs && rs.games >= 100) confirmed.push(`Diamante 4+ en ${role}: ${Math.round(rs.winRate * 1000) / 10}% de victorias (${Math.round(rs.games)} partidas)`);
 
   // Cruces medidos contra rivales ya visibles que pueden jugar este rol
   for (const enemy of state.enemyPickedIds) {
