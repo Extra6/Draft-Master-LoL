@@ -56,14 +56,14 @@ function loadRawBundledOrOverrideLadderData(bundledData) {
 }
 var activeSnapshotOverride = null;
 var snapshotVersion = 0;
-var cacheResetCallbacks = /* @__PURE__ */ new Set();
+var cacheResetCallbacks;
 var cachedPolicyVersion = -1;
 var cachedPolicyEnvDisable;
 var cachedPolicyMetaFile;
 var cachedPolicyBundledRef = void 0;
 var cachedPolicyResult = null;
 function registerEmpiricalPolicyCacheReset(cb) {
-  cacheResetCallbacks.add(cb);
+  (cacheResetCallbacks ??= /* @__PURE__ */ new Set()).add(cb);
 }
 function getActiveEvidenceSnapshot() {
   return activeSnapshotOverride;
@@ -26620,6 +26620,7 @@ var UNVERIFIED_DISCREPANCY_KEYS = new Set(
   (ddragonDiscrepancies_default.items || []).filter((i) => i.class === "REQUIERE_VERIFICACION" || i.class === "DATO_DESACTUALIZADO").map((i) => `${i.champion.toLowerCase().replace(/[^a-z0-9]/g, "")}:${i.slot}:${i.state}`)
 );
 var HARD_CC = /* @__PURE__ */ new Set(["STUN", "ROOT", "SUPPRESSION", "KNOCKUP", "POLYMORPH", "FEAR", "CHARM", "TAUNT", "SLEEP"]);
+var CROSS_CONFIRMABLE_BOOL_PROPS = /* @__PURE__ */ new Set(["SPELL_SHIELD", "UNSTOPPABLE", "CLEANSES", "UNTARGETABLE", "INVULNERABLE", "INTERCEPTS_DASHES"]);
 var norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 var CURATED = {
   "alistar:W": {
@@ -26706,6 +26707,18 @@ function keyOf(app) {
   const k = app.abilityKey;
   return k === "AA" ? null : k;
 }
+function profileFact(id, key2, prop, value) {
+  return {
+    prop,
+    value,
+    source: "PERFIL_MECANICO",
+    version: "local",
+    ref: `abilityProfilesData#${id}.${key2}`,
+    method: "PERFIL_EXISTENTE",
+    confidence: "MEDIA",
+    validation: "UNA_FUENTE"
+  };
+}
 function fromProfile(p) {
   const id = norm(p.championId);
   const map = /* @__PURE__ */ new Map();
@@ -26735,16 +26748,7 @@ function fromProfile(p) {
     const m = get(k, r.abilityName);
     if (r.conditionType === "TARGET_AIRBORNE") {
       m.requiresTargetState = [...m.requiresTargetState ?? [], "AIRBORNE"];
-      m.facts.push({
-        prop: "REQUIRES_TARGET_STATE",
-        value: "AIRBORNE",
-        source: "PERFIL_MECANICO",
-        version: "local",
-        ref: `abilityProfilesData#${id}.${k}`,
-        method: "PERFIL_EXISTENTE",
-        confidence: "MEDIA",
-        validation: "UNA_FUENTE"
-      });
+      m.facts.push(profileFact(id, k, "REQUIRES_TARGET_STATE", "AIRBORNE"));
     }
     if (r.resultingEffect === "WALL_STUN" && m.displacement) m.displacement.wallStun = true;
     if (r.resultingEffect === "WALL_STUN" && !m.displacement) m.displacement = { kind: "PUSH", direction: "UNKNOWN", distance: "UNKNOWN", wallStun: true };
@@ -26752,20 +26756,36 @@ function fromProfile(p) {
   if (p.terrainCreator) {
     const m = get(p.terrainCreator.abilityKey, p.terrainCreator.abilityName || "Terreno");
     m.zone = { ...m.zone ?? { shape: "LINE_WALL" }, actsAsTerrain: true };
+    m.facts.push(profileFact(id, p.terrainCreator.abilityKey, "ACTS_AS_TERRAIN", "true"));
   }
   if (p.ccImmunity) {
     const c = p.ccImmunity;
     const m = get(c.abilityKey, c.abilityName);
     const mode = c.type === "SPELL_PARRY" ? "PARRY" : c.type === "UNSTOPPABLE_DURING_CAST" ? "UNSTOPPABLE" : c.type === "CLEANSE" ? "CLEANSE" : "IMMUNE";
     m.ccGuard = { mode };
+    if (mode === "UNSTOPPABLE" || mode === "IMMUNE") m.facts.push(profileFact(id, c.abilityKey, "UNSTOPPABLE", "true"));
+    if (mode === "CLEANSE") m.facts.push(profileFact(id, c.abilityKey, "CLEANSES", "true"));
   }
   if (p.spellShield) {
     const m = get(p.spellShield.abilityKey, p.spellShield.abilityName);
     m.ccGuard = { mode: "SPELL_SHIELD" };
+    m.facts.push(profileFact(id, p.spellShield.abilityKey, "SPELL_SHIELD", "true"));
   }
-  if (p.antiDash) {
+  if (p.invulnerability) {
+    const inv = p.invulnerability;
+    const m = get(inv.abilityKey, inv.abilityName);
+    if (inv.type === "UNTARGETABLE") {
+      m.untargetable = true;
+      m.facts.push(profileFact(id, inv.abilityKey, "UNTARGETABLE", "true"));
+    } else if (inv.type === "INVULNERABLE" || inv.type === "DAMAGE_IMMUNITY") {
+      m.invulnerable = true;
+      m.facts.push(profileFact(id, inv.abilityKey, "INVULNERABLE", "true"));
+    }
+  }
+  if (p.antiDash && (p.antiDash.blocksDashes || p.antiDash.type === "ANTI_DASH_ZONE")) {
     const m = get(p.antiDash.abilityKey, p.antiDash.abilityName);
     m.zone = { ...m.zone ?? { shape: "AREA" }, interceptsDashes: p.antiDash.blocksDashes };
+    if (p.antiDash.blocksDashes) m.facts.push(profileFact(id, p.antiDash.abilityKey, "INTERCEPTS_DASHES", "true"));
   }
   return [...map.values()];
 }
@@ -26807,6 +26827,9 @@ function build() {
       Object.assign(m, { ...cv, layer: nextLayer, name: cv.name ?? m.name, facts: keepFacts });
       for (const prop of ["displacement", "zone", "ccGuard", "selfDash", "delivery", "delaysDeath", "takedownReset"]) if (cv[prop] !== void 0) m.facts.push({ prop: prop.toUpperCase(), value: JSON.stringify(cv[prop]), source: "ENRIQUECIMIENTO_MANUAL", version: DATA_DRAGON_VERSION, ref: `abilityModels.ts#CURATED[${ck}]`, method: "ANOTACION_POR_HABILIDAD", confidence: "MEDIA", validation: "NO_VERIFICADO" });
       if (cv.displacement && m.displacement && cv.displacement !== m.displacement) m.displacement = { ...cv.displacement };
+      if (m.zone && m.zone.slows === void 0 && keepFacts.some((f) => f.prop === "STATUS" && f.value === "SLOW" && !f.condition)) {
+        m.zone.slows = true;
+      }
     }
     for (const m of models) {
       if (m.facts.some((f) => f.validation === "CONFIRMADO_POR_DOS_FUENTES") && !m.facts.some((f) => f.validation === "NO_VERIFICADO" && f.source === "ENRIQUECIMIENTO_MANUAL")) {
@@ -26828,9 +26851,9 @@ function overlayDataDragon(id, models) {
   const dd = DD_BY_NORM.get(id);
   if (!dd) return;
   for (const ab of dd.abilities) {
-    if (ab.slot === "P") continue;
     const key2 = ab.slot;
     let m = models.find((x) => x.key === key2);
+    if (ab.slot === "P" && !m && ab.facts.length === 0) continue;
     if (!m) {
       m = { championId: id, key: key2, name: ab.name, layer: "INFERENCIA_MECANICA", hardCc: [], appliesKnockup: false, aoe: false, reliable: false, facts: [] };
       models.push(m);
@@ -26840,13 +26863,24 @@ function overlayDataDragon(id, models) {
       m.facts.push({ prop: "SELF_CAST", value: "true", source: "DATA_DRAGON", version: DATA_DRAGON_VERSION, ref: ab.ref, method: "RANGE_ARRAY_ALL_ZERO", confidence: "MEDIA", validation: "UNA_FUENTE" });
     }
     m.official = { spellName: ab.name, description: ab.description, ref: ab.ref, version: DATA_DRAGON_VERSION };
-    const profileHas = new Set(m.facts.filter((f) => f.source === "PERFIL_MECANICO" && f.prop === "STATUS").map((f) => f.value));
+    const profileStatus = new Set(m.facts.filter((f) => f.source === "PERFIL_MECANICO" && f.prop === "STATUS").map((f) => f.value));
+    const profileProps = new Set(m.facts.filter((f) => f.source === "PERFIL_MECANICO").map((f) => f.prop));
+    const hasZoneFact = ab.facts.some((f) => f.prop === "CREATES_ZONE" || f.prop === "CREATES_WALL");
     for (const f of ab.facts) {
       const base = { prop: f.prop, value: f.value, source: "DATA_DRAGON", version: DATA_DRAGON_VERSION, ref: ab.ref, method: f.method, confidence: f.confidence, condition: f.condition };
       const isPending = f.prop === "STATUS" && UNVERIFIED_DISCREPANCY_KEYS.has(`${id}:${key2}:${f.value}`);
-      const validation = f.prop === "STATUS" && !f.condition && profileHas.has(f.value) && !isPending ? "CONFIRMADO_POR_DOS_FUENTES" : "UNA_FUENTE";
+      const twoSourceStatus = f.prop === "STATUS" && !f.condition && profileStatus.has(f.value) && !isPending;
+      const twoSourceBool = CROSS_CONFIRMABLE_BOOL_PROPS.has(f.prop) && f.confidence !== "BAJA" && !f.condition && profileProps.has(f.prop);
+      const validation = twoSourceStatus || twoSourceBool ? "CONFIRMADO_POR_DOS_FUENTES" : "UNA_FUENTE";
       m.facts.push({ ...base, validation });
-      if (f.prop === "STATUS" && f.condition === "INTERCEPTA_DASH") {
+      if (twoSourceBool) {
+        for (const pf of m.facts) {
+          if (pf.source === "PERFIL_MECANICO" && pf.prop === f.prop) pf.validation = "CONFIRMADO_POR_DOS_FUENTES";
+        }
+      }
+      if (f.prop === "SELF_STATUS") {
+        continue;
+      } else if (f.prop === "STATUS" && f.condition === "INTERCEPTA_DASH") {
         m.zone = { ...m.zone ?? { shape: "AREA" }, interceptsDashes: true, onIntercept: [.../* @__PURE__ */ new Set([...m.zone?.onIntercept ?? [], `STATUS:${f.value}`])] };
       } else if (f.prop === "DAMAGE" && f.condition === "INTERCEPTA_DASH") {
         m.zone = { ...m.zone ?? { shape: "AREA" }, interceptsDashes: true, onIntercept: [.../* @__PURE__ */ new Set([...m.zone?.onIntercept ?? [], `DAMAGE:${f.value}`])] };
@@ -26856,7 +26890,9 @@ function overlayDataDragon(id, models) {
         if (f.value === "DISPLACEMENT" && !m.displacement) m.displacement = { kind: "PUSH", direction: "UNKNOWN", distance: "UNKNOWN" };
         if (f.value === "SLOW" && m.zone) m.zone.slows = true;
       } else if (f.prop === "INTERCEPTS_DASHES") {
-        m.zone = { ...m.zone ?? { shape: "AREA" }, interceptsDashes: true };
+        if (ab.slot !== "P" && (hasZoneFact || m.zone)) {
+          m.zone = { ...m.zone ?? { shape: "AREA" }, interceptsDashes: true };
+        }
       } else if (f.prop === "DASHES_SELF" && m.selfDash === void 0) {
         m.selfDash = true;
       } else if (f.prop.startsWith("DELIVERY_")) {
@@ -26867,13 +26903,25 @@ function overlayDataDragon(id, models) {
           m.displacement.direction = f.value;
           m.displacement.kind = f.value === "TOWARD_SOURCE" ? "PULL" : "PUSH";
         }
-      } else if (f.prop === "INTERRUPTS_TARGET") m.interruptsTarget = true;
-      else if (f.prop === "RECAST") m.recastable = true;
-      else if (f.prop === "ACTIVATION_CONDITION") m.hasActivationCondition = true;
-      else if (f.prop === "UNTARGETABLE") m.untargetable = true;
-      else if (f.prop === "UNSTOPPABLE" && !m.ccGuard) m.ccGuard = { mode: "UNSTOPPABLE" };
-      else if (f.prop === "SPELL_SHIELD" && !m.ccGuard) m.ccGuard = { mode: "SPELL_SHIELD" };
-      else if (f.prop === "COLLISION_STUN" && m.displacement) m.displacement.wallStun = true;
+      } else if (f.prop === "INTERRUPTS_TARGET") {
+        m.interruptsTarget = true;
+      } else if (f.prop === "RECAST") {
+        m.recastable = true;
+      } else if (f.prop === "ACTIVATION_CONDITION") {
+        m.hasActivationCondition = true;
+      } else if (f.prop === "UNTARGETABLE") {
+        m.untargetable = true;
+      } else if (f.prop === "INVULNERABLE") {
+        m.invulnerable = true;
+      } else if (f.prop === "UNSTOPPABLE" && !m.ccGuard) {
+        m.ccGuard = { mode: "UNSTOPPABLE" };
+      } else if (f.prop === "SPELL_SHIELD" && !m.ccGuard) {
+        m.ccGuard = { mode: "SPELL_SHIELD" };
+      } else if (f.prop === "CLEANSES" && !m.ccGuard) {
+        m.ccGuard = { mode: "CLEANSE" };
+      } else if (f.prop === "COLLISION_STUN" && m.displacement) {
+        m.displacement.wallStun = true;
+      }
     }
   }
 }
@@ -32673,18 +32721,34 @@ function calculateLaneValue(input) {
     const known = isAdc ? [input.allySupport, input.opponentSupport] : [input.allyAdc, input.opponentAdc];
     if (known[0] || known[1]) {
       const partnerRole = isAdc ? "SUPPORT" : "ADC";
-      const guess = (champ) => {
-        const id = ladderTopBotPartner(champ, isAdc ? "ADC" : "SUPPORT");
-        return id ? { championId: id, role: partnerRole } : void 0;
+      const guess = (champ, takenChampId) => {
+        const ladId = ladderTopBotPartner(champ, isAdc ? "ADC" : "SUPPORT");
+        if (ladId && ladId !== takenChampId) {
+          return { participant: { championId: ladId, role: partnerRole }, sourceLabel: "el m\xE1s frecuente en Diamante 4+" };
+        }
+        if (isAdc) {
+          const proList = proSupportGivenAdc(champ);
+          const proBest = proList ? [...proList].sort((a, b) => b.p - a.p).find((x) => x.id !== takenChampId) : void 0;
+          if (proBest) {
+            return { participant: { championId: proBest.id, role: partnerRole }, sourceLabel: "el acompa\xF1ante m\xE1s frecuente en competitivo" };
+          }
+        }
+        const fieldBest = ladderRoleField(partnerRole, 3).find((id) => id !== takenChampId);
+        if (fieldBest) {
+          return { participant: { championId: fieldBest, role: partnerRole }, sourceLabel: `referencia est\xE1ndar de ${partnerRole}` };
+        }
+        return void 0;
       };
-      const allyPartner = known[0] ?? guess(input.ally.championId);
-      const oppPartner = known[1] ?? guess(input.opponent.championId);
+      const allyGuess = known[0] ? void 0 : guess(input.ally.championId, known[1]?.championId);
+      const oppGuess = known[1] ? void 0 : guess(input.opponent.championId, known[0]?.championId ?? allyGuess?.participant.championId);
+      const allyPartner = known[0] ?? allyGuess?.participant;
+      const oppPartner = known[1] ?? oppGuess?.participant;
       if (allyPartner && oppPartner) {
         const [aAdc, aSup, oAdc, oSup] = isAdc ? [input.ally, allyPartner, input.opponent, oppPartner] : [allyPartner, input.ally, oppPartner, input.opponent];
         const res = evaluateDuoLaneValue(aAdc, aSup, oAdc, oSup);
         const notes = [];
-        if (!known[0]) notes.push(`compa\xF1ero propio estimado: ${allyPartner.championId} (el m\xE1s frecuente en Diamante 4+)`);
-        if (!known[1]) notes.push(`compa\xF1ero rival estimado: ${oppPartner.championId} (el m\xE1s frecuente en Diamante 4+)`);
+        if (!known[0] && allyGuess) notes.push(`compa\xF1ero propio estimado: ${allyPartner.championId} (${allyGuess.sourceLabel})`);
+        if (!known[1] && oppGuess) notes.push(`compa\xF1ero rival estimado: ${oppPartner.championId} (${oppGuess.sourceLabel})`);
         return notes.length ? { ...res, keyFactors: [...res.keyFactors, `L\xEDnea de bot con datos parciales: ${notes.join("; ")}`] } : res;
       }
     }
@@ -38600,7 +38664,7 @@ function playRateDamping(n, totalGames, minShare = 0.01) {
   if (share >= minShare) return 1;
   return Math.max(0.08, Math.min(1, Math.pow(share / minShare, 0.75)));
 }
-var cacheResetCallbacks2 = /* @__PURE__ */ new Set();
+var cacheResetCallbacks2;
 var cachedSnapshotVersion = -1;
 var cachedEnvDisabled;
 var cachedMetaFile;
@@ -38612,7 +38676,7 @@ var matchupEvalCache = /* @__PURE__ */ new Map();
 var priorityEvalCache = /* @__PURE__ */ new Map();
 var corroborationCache = /* @__PURE__ */ new Map();
 function registerEvidenceCacheReset(cb) {
-  cacheResetCallbacks2.add(cb);
+  (cacheResetCallbacks2 ??= /* @__PURE__ */ new Set()).add(cb);
 }
 function clearEngineCaches() {
   cachedResolved = null;
@@ -38621,7 +38685,7 @@ function clearEngineCaches() {
   teamSynergyCache.clear();
   matchupEvalCache.clear();
   priorityEvalCache.clear();
-  for (const cb of cacheResetCallbacks2) {
+  for (const cb of cacheResetCallbacks2 ?? []) {
     try {
       cb();
     } catch {

@@ -162,7 +162,10 @@ export function loadRawBundledOrOverrideLadderData<T>(bundledData: T): T {
 
 let activeSnapshotOverride: EvidenceSnapshot | null = null;
 let snapshotVersion = 0;
-const cacheResetCallbacks = new Set<() => void>();
+// `var` sin inicializador a propósito: los chunks del bundle tienen un ciclo y otro módulo puede registrar callbacks
+// antes de que este módulo termine de evaluarse (con `const` daba "Cannot access before initialization" y la app no cargaba).
+// eslint-disable-next-line no-var
+var cacheResetCallbacks: Set<() => void> | undefined;
 
 let cachedPolicyVersion = -1;
 let cachedPolicyEnvDisable: boolean | undefined;
@@ -171,12 +174,12 @@ let cachedPolicyBundledRef: unknown = undefined;
 let cachedPolicyResult: ResolvedEmpiricalPolicy | null = null;
 
 export function registerEmpiricalPolicyCacheReset(cb: () => void): void {
-  cacheResetCallbacks.add(cb);
+  (cacheResetCallbacks ??= new Set()).add(cb);
 }
 
 export function clearEmpiricalPolicyCaches(): void {
   cachedPolicyResult = null;
-  for (const cb of cacheResetCallbacks) {
+  for (const cb of cacheResetCallbacks ?? []) {
     try {
       cb();
     } catch {

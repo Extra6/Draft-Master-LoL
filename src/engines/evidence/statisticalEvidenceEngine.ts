@@ -290,7 +290,10 @@ interface ResolvedSlice {
   message: string;
 }
 
-const cacheResetCallbacks = new Set<() => void>();
+// `var` sin inicializador a propósito: los chunks del bundle tienen un ciclo y otro módulo puede registrar callbacks
+// antes de que este módulo termine de evaluarse (con `const` daba "Cannot access before initialization" y la app no cargaba).
+// eslint-disable-next-line no-var
+var cacheResetCallbacks: Set<() => void> | undefined;
 
 // Cachés locales indexadas por versión del snapshot y flags de entorno para invalidación O(1)
 let cachedSnapshotVersion = -1;
@@ -305,7 +308,7 @@ const priorityEvalCache = new Map<string, ChampionDraftPriority>();
 const corroborationCache = new Map<string, { corroborated: boolean; reasons: string[] }>();
 
 export function registerEvidenceCacheReset(cb: () => void): void {
-  cacheResetCallbacks.add(cb);
+  (cacheResetCallbacks ??= new Set()).add(cb);
 }
 
 function clearEngineCaches(): void {
@@ -315,7 +318,7 @@ function clearEngineCaches(): void {
   teamSynergyCache.clear();
   matchupEvalCache.clear();
   priorityEvalCache.clear();
-  for (const cb of cacheResetCallbacks) {
+  for (const cb of cacheResetCallbacks ?? []) {
     try {
       cb();
     } catch {
