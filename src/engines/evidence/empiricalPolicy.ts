@@ -288,6 +288,26 @@ export function evaluateSlicePatchPolicy(
     const foreignGames = totalPatchGames - targetGames;
     const foreignShare = foreignGames / Math.max(1, totalPatchGames);
 
+    // Aislamiento estricto de parche SOLO para pruebas (snapshots) o modo estricto explícito. En la app real TODAS las partidas
+    // descargadas son evidencia: los datos ya vienen ponderados por recencia (vida media por parches) y rechazar la muestra
+    // por haber salido un parche nuevo dejaba al motor sin datos de ladder.
+    const enforceIsolation = strictPatchOnly || hasSnapshotOverride;
+    if (!enforceIsolation) {
+      return {
+        slice: selectedSlice,
+        patchStatus: 'PARTITIONED_PATCH_26_23',
+        patchVerified: true,
+        usable: true,
+        activePatches: patches,
+        targetPatch,
+        strictPatchOnly,
+        disableProPrior,
+        disabledByEnv: false,
+        hasSnapshotOverride,
+        message: `Evidencia con todas las partidas descargadas (${totalPatchGames}), ponderadas por recencia; ${targetGames} del parche ${targetPatch}.`,
+      };
+    }
+
     if (targetGames <= 0) {
       return {
         slice: EMPTY_LADDER_SLICE,

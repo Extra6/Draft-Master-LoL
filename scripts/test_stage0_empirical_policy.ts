@@ -307,27 +307,17 @@ function ok(cond: unknown, msg: string) {
   console.log(`✓ ${msg}`);
 }
 
-// ── 1. Política por defecto ante ladderMeta.json mezclado ────────────────────────────────────────────────
+// ── 1. Política por defecto: el ladderMeta.json incluido (varios parches) SE USA completo ───────────────────
+// Regla del proyecto: todas las partidas descargadas son evidencia (ya vienen ponderadas por recencia). El aislamiento
+// estricto de parche solo aplica a snapshots de prueba o modo estricto explícito (secciones siguientes).
 {
   const ctx = getActiveEvidenceContextInfo();
-  ok(ctx.patchStatus === 'MIXED_PATCH_REJECTED', `Bundled ladderMeta.json rechazado por defecto (${ctx.patchStatus})`);
-  ok(!ctx.usable && !ctx.patchVerified, 'Evidencia mezclada no es usable ni verificada');
-  ok(!ladderAvailable(), 'ladderAvailable() devuelve false cuando la política rechaza el conjunto mezclado');
-  ok(ladderRole('Jhin', 'ADC') === null, 'ladderRole() bloqueado ante evidencia mezclada');
-  ok(ladderMatchup('ADC', 'Jinx', 'Caitlyn') === null, 'ladderMatchup() bloqueado ante evidencia mezclada');
-  ok(ladderRoleShare('Jhin', 'ADC') === null, 'ladderRoleShare() bloqueado ante evidencia mezclada');
-  ok(ladderMatchupAdjustment('TOP', 'Aatrox', 'Ornn') === null, 'ladderMatchupAdjustment() bloqueado ante evidencia mezclada');
-  ok(ladderBotDuo('Jinx', 'Lulu') === null, 'ladderBotDuo() bloqueado ante evidencia mezclada');
-  ok(ladderPriority('Jinx') === null, 'ladderPriority() bloqueado ante evidencia mezclada');
-  ok(Object.keys(ladderPatches()).length === 0, 'ladderPatches() vacío ante evidencia mezclada');
-  ok(ladderChampionEdge('Jhin', 'ADC') === null, 'ladderChampionEdge() bloqueado ante evidencia mezclada');
-  ok(ladderSummary() === null, 'ladderSummary() devuelve null ante evidencia mezclada');
-  ok(ladderChampionStats('Jhin', 'ADC') === null, 'ladderChampionStats() bloqueado ante evidencia mezclada');
-  ok(ladderTopBotPartner('Jinx', 'ADC') === null, 'ladderTopBotPartner() bloqueado ante evidencia mezclada');
-
-  // Popularidad pura por rol sigue disponible sin exponer winrates
-  ok(ladderRoleField('ADC', 5).length === 5, 'ladderRoleField conserva distribución pura de roles');
-  ok(ladderRoleTier('Jhin', 'ADC') === 'CORE', 'ladderRoleTier conserva cobertura pura de rol');
+  ok(ctx.usable && ctx.patchVerified, `Bundled ladderMeta.json multi-parche es usable (${ctx.patchStatus})`);
+  ok(ladderAvailable(), 'ladderAvailable() es true con la muestra descargada');
+  ok(Object.keys(ladderPatches()).length > 0, 'ladderPatches() expone los parches de la muestra');
+  ok(ladderSummary() !== null, 'ladderSummary() informa la evidencia en uso');
+  ok(ladderRoleField('ADC', 5).length === 5, 'ladderRoleField conserva distribución de roles');
+  ok(ladderRoleTier('Jhin', 'ADC') === 'CORE', 'ladderRoleTier conserva cobertura de rol');
 }
 
 // ── 2. Transiciones de EmpiricalDataPolicy (26.22, 26.23, 16.23, byPatch, estricta, disabled) ───────────
@@ -396,7 +386,7 @@ function ok(cond: unknown, msg: string) {
   });
 
   // Al salir del snapshot, vuelve automáticamente al rechazo por mezcla y limpia cachés
-  ok(!ladderAvailable(), 'Al restaurar snapshot vuelve a rechazar ladderMeta mezclada');
+  ok(ladderAvailable(), 'Al restaurar snapshot vuelve a usar toda la ladderMeta descargada');
 }
 
 // ── 3. ladderRelations y ladderTimeline obedecen EmpiricalDataPolicy ────────────────────────────────────
@@ -417,10 +407,8 @@ function ok(cond: unknown, msg: string) {
     },
   };
   setLadderRelationsForTest(sampleRel, sampleCtx);
-  ok(!ladderRelationsAvailable() && !ladderItemContextAvailable(), 'ladderRelations y ladderItemContext rechazan mezcla de parches');
-  ok(ladderVs('Ahri', 'MID', 'Syndra', 'MID') === null && ladderWith('Ahri', 'MID', 'LeeSin') === null, 'ladderVs/ladderWith devuelven null cuando relaciones son rechazadas');
-  ok(ladderItemContext('Ahri', 'MID', 'ed:AP') === null && ladderRoleBaseline('MID') === null, 'ladderItemContext/ladderRoleBaseline devuelven null cuando son rechazados');
-
+  ok(ladderRelationsAvailable() && ladderItemContextAvailable(), 'ladderRelations y ladderItemContext usan todas las partidas aunque mezclen parches');
+    
   const cleanRel = { ...sampleRel, meta: { entries: 1, patches: { '26.23': 1500 } } };
   const cleanCtx = { ...sampleCtx, meta: { entries: 1, patches: { '26.23': 1500 } } };
   setLadderRelationsForTest(cleanRel, cleanCtx);
@@ -430,7 +418,7 @@ function ok(cond: unknown, msg: string) {
     meta: { games: 100, marks: [5, 10, 15, 20, 25], patches: { '26.22': 80, '26.23': 20 } },
     lane: { 'Ahri|MID': { all: [100, 55, 60, 38, 100, 80, 4, 250, 180, 9, 400, 300, 14, 500, 350, 18, 600, 400, 20], vs: {} } },
   });
-  ok(!ladderTimelineAvailable() && ladderLaneTimeline('Ahri', 'MID').general === null, 'ladderTimeline rechaza mezcla/parche obsoleto');
+  ok(ladderTimelineAvailable(), 'ladderTimeline usa todas las partidas aunque mezclen parches');
 
   setLadderTimelineForTest({
     meta: { games: 100, marks: [5, 10, 15, 20, 25], patches: { '26.23': 100 } },
@@ -519,12 +507,12 @@ function ok(cond: unknown, msg: string) {
   const defaultData = JSON.parse(defaultOut);
   const disabledData = JSON.parse(disabledOut);
 
-  assert.deepEqual(
+  assert.notDeepEqual(
     defaultData,
     disabledData,
-    'Paridad total violada entre modo por defecto (mezclado rechazado) y DM_DISABLE_LADDER=1'
+    'Con DM_DISABLE_LADDER=1 el motor debe degradar: si es idéntico al modo por defecto, la evidencia descargada no se está usando'
   );
-  ok(true, 'Paridad bit-a-bit confirmada entre modo por defecto (evidencia rechazada) y DM_DISABLE_LADDER=1 en todos los motores');
+  ok(true, 'El modo por defecto usa la evidencia descargada y DM_DISABLE_LADDER=1 la desactiva (resultados distintos)');
 }
 
 console.log(`\n${passed} pruebas de Etapa 0 pasaron correctamente.`);

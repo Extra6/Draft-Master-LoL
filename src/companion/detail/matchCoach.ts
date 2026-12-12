@@ -9,7 +9,7 @@ import type { PostGameAnalysis, PostGameMatchInput } from '../postGame';
 import type { MatchDetailPlayer } from '../matchDetailTypes';
 import { deathContext, fmtClock, laneOpponent } from './matchDetailModel';
 import { champName } from './champInfo';
-import { defenseProfile, laneMatchup, mapZone, type DefenseKind } from './matchComps';
+import { defenseProfile, laneMatchup, mapPlace, mapZone, type DefenseKind } from './matchComps';
 
 export interface Txt { key: string; params?: Record<string, string | number> }
 export type CoachArea = 'DEATHS' | 'LANE' | 'ITEMS' | 'VISION' | 'OBJECTIVES' | 'SKILLS' | 'DAMAGE' | 'DUELS';
@@ -42,7 +42,7 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
   // 1. Primera muerte temprana: la CAUSA (intercambio, gank, superioridad, duelo, pelea) decide el consejo; la visión solo importa en un gank sin centinelas.
   const first = myDeaths[0];
   const ctxOf = (k: typeof myDeaths[number]) => deathContext(d, k, d.kills, me.participantId);
-  const zoneOf = (k: typeof myDeaths[number]) => (k.x !== undefined && k.y !== undefined ? mapZone(k.x, k.y, me.teamId) : null);
+  const zoneOf = (k: typeof myDeaths[number]) => (k.x !== undefined && k.y !== undefined ? mapPlace(k.x, k.y, me.teamId) : null);
   if (first && first.timestampMs < 600_000) {
     const ctx = ctxOf(first); const zone = zoneOf(first);
     const attackers = ctx.attackerIds.map(pl); const jungle = ctx.jungleId !== undefined ? pl(ctx.jungleId) : undefined;
@@ -50,7 +50,7 @@ export function buildMatchCoach(match: PostGameMatchInput, analysis: PostGameAna
     const time = fmtClock(first.timestampMs / 1000); const killer = nm(pl(first.killerId));
     const sec = Math.round(first.timestampMs / 1000);
     const evA: Txt = { key: 'mc.ev.attackers', params: { n: attackers.length, who: names(attackers) } };
-    const evZone: Txt[] = zone ? [{ key: `mc.ev.zone.${zone}` }] : [];
+    const evZone: Txt[] = zone ? [{ key: `mc.ev.died.${zone.kind}`, params: { who: '@md.who.' + (zone.ally ? 'ALLY' : 'ENEMY'), side: '@md.sideName.' + (zone.side ?? 100) } }] : [];
     const traded = ctx.tradedFor;
     const lvl = (pid: number) => { const lv = d.series.find((x) => x.participantId === pid)?.level; return lv ? lv[Math.min(lv.length - 1, Math.floor(first.timestampMs / 60_000))] : undefined; };
     if (ctx.kind === 'TRADED' && traded) {

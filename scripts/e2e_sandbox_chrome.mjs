@@ -736,8 +736,7 @@ try {
   const s35sB = await waitFor(`document.querySelectorAll('[data-testid="md-finding"]').length >= 1 && !!document.querySelector('[data-testid="md-next"]') && !!document.querySelector('[data-testid="md-comps"]')`, 5000);
   const s35s = s35sA && s35sB;
   const s35dbg = ` a=${s35sA} b=${s35sB}`;
-  await click(`document.querySelector('[data-testid="md-comp-100"]')`);
-  const s35p = await waitFor(`!!document.querySelector('[data-testid="md-comp-detail"]') && document.querySelectorAll('[data-testid="md-lane-row"]').length >= 3`, 5000);
+  const s35p = await waitFor(`document.querySelectorAll('[data-testid="md-comp-detail"]').length === 2 && document.querySelectorAll('[data-testid="md-lane-row"]').length >= 3`, 5000);
   await click(`document.querySelector('[data-testid="md-tab-build"]')`);
   const s35b = await waitFor(`!!document.querySelector('[data-testid="md-skills"]') && document.querySelectorAll('[data-testid="md-runes"] img, [data-testid="md-runes"] div').length > 5 && !!document.querySelector('[data-testid="md-shards"]') && document.querySelectorAll('[data-testid="md-purchases"] > div').length >= 3 && !!document.querySelector('[data-testid="md-runes"]')`, 5000);
   await click(`document.querySelector('[data-testid="md-tab-charts"]')`);

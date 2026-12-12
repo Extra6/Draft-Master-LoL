@@ -3,7 +3,7 @@
  * combina métricas reales de la partida con pesos por rol. Cada métrica se evalúa así:
  *  - contra el rival de su MISMO ROL (daño, eficiencia de oro, CS, visión, daño recibido, objetivos, ventaja de línea): (a−b)/(a+b);
  *  - contra todo el lobby, en z-score (KDA, participación en kills, muertes, jugadas decisivas).
- * Los ganadores suman un pequeño bono. MVP = mejor del equipo ganador; ACE = mejor del perdedor.
+ * Sin bono por ganar: todos se juzgan por su rendimiento objetivo. MVP = mejor del equipo ganador; ACE = mejor del perdedor.
  */
 import type { MatchDetail, MatchDetailPlayer } from '../matchDetailTypes';
 
@@ -18,7 +18,6 @@ const WEIGHTS: Record<string, Record<RankFeature, number>> = {
   UTILITY: { kda: .14, kp: .22, dmg: .06, eff: .00, lane: .04, cs: .00, vision: .26, tank: .10, obj: .06, deaths: .10, clutch: .02 },
 };
 const DEFAULT_W: Record<RankFeature, number> = { kda: .14, kp: .12, dmg: .16, eff: .06, lane: .08, cs: .08, vision: .08, tank: .06, obj: .08, deaths: .08, clutch: .02 };
-const WIN_BONUS = 0.25;
 
 export interface RankedPlayer {
   participantId: number; rank: number; score: number; win: boolean; badge: 'MVP' | 'ACE' | null;
@@ -71,7 +70,7 @@ export function rankPlayers(detail: MatchDetail, durationSec: number): RankedPla
     const w = WEIGHTS[p.role ?? ''] ?? DEFAULT_W;
     const wsum = FEATURES.reduce((a, f) => a + w[f], 0) || 1;
     const contributions = FEATURES.map((f) => ({ feature: f, value: (w[f] / wsum) * raw[i][f] }));
-    const total = contributions.reduce((a, c) => a + c.value, 0) + (p.win ? WIN_BONUS : 0);
+    const total = contributions.reduce((a, c) => a + c.value, 0);
     const sorted = [...contributions].filter((c) => w[c.feature] >= 0.04).sort((a, b) => b.value - a.value);
     return { p, total, contributions, strengths: sorted.filter((c) => c.value > 0.08).slice(0, 2).map((c) => c.feature), weaknesses: sorted.filter((c) => c.value < -0.08).slice(-1).map((c) => c.feature) };
   }).sort((a, b) => b.total - a.total);

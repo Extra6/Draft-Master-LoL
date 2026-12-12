@@ -76,6 +76,24 @@ export function mapZone(x: number, y: number, myTeam: 100 | 200): MapZone {
   return rel > margin ? 'ENEMY' : rel < -margin ? 'OWN' : 'RIVER';
 }
 
+/** Lugar concreto del mapa para describir muertes/peleas: pits de objetivos, río, jungla, líneas y bases, con el lado (azul/rojo) y si es aliado o enemigo. */
+export type PlaceKind = 'BARON' | 'DRAGON' | 'RIVER' | 'JUNGLE' | 'BASE' | 'TOP' | 'MID' | 'BOT';
+export interface MapPlace { kind: PlaceKind; side?: 100 | 200; ally?: boolean }
+export function mapPlace(x: number, y: number, myTeam: 100 | 200): MapPlace {
+  const near = (cx: number, cy: number, r: number) => (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
+  if (near(9866, 4414, 1700)) return { kind: 'DRAGON' };
+  if (near(5007, 10471, 1700)) return { kind: 'BARON' };
+  const sum = x + y; const mid = 14870;
+  if (Math.abs(sum - mid) <= 1500) return { kind: 'RIVER' };
+  const side: 100 | 200 = sum < mid ? 100 : 200; const ally = side === myTeam;
+  const base = side === 100 ? near(1000, 1000, 3600) : near(13870, 13870, 3600);
+  if (base) return { kind: 'BASE', side, ally };
+  if (Math.abs(x - y) <= 1700) return { kind: 'MID', side, ally };
+  if (x < 4300 || y > 10570) return { kind: 'TOP', side, ally };
+  if (y < 4300 || x > 10570) return { kind: 'BOT', side, ally };
+  return { kind: 'JUNGLE', side, ally };
+}
+
 export interface TeamPlan { winCondition: string; status: 'STRONG' | 'VIABLE' | 'WEAK' | 'UNRESOLVED'; score: number; champions: string[]; plan?: string; limitation?: string }
 /** Planes de partida del draft de un equipo frente al rival (motor de composición del proyecto): los 3 más fuertes y el más flojo relevante. */
 export function teamPlans(d: MatchDetail, teamId: 100 | 200): TeamPlan[] {

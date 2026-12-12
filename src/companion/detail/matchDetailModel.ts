@@ -1,6 +1,6 @@
 /** Derivaciones puras del detalle de partida (sin React): rival de línea, series, compras, feed de eventos, duelos. */
 import type { MatchDetail, MatchDetailPlayer, MatchDetailPurchase } from '../matchDetailTypes';
-import { mapZone, type MapZone } from './matchComps';
+import { mapPlace, type MapPlace } from './matchComps';
 import type { PostGameAnalysis, PostGameMatchInput, PostGameTimelineEvent } from '../postGame';
 
 export const laneOpponent = (d: MatchDetail, myId: number): MatchDetailPlayer | null => {
@@ -48,7 +48,7 @@ export interface FeedItem {
   mine: boolean; text: string; towerLost?: boolean; elite?: string; team?: 100 | 200;
   /** Solo en mis muertes: datos del análisis (sin texto libre contradictorio con la etiqueta). */
   /** Zona del mapa donde murió la víctima respecto a MI lado. */
-  zone?: MapZone;
+  zone?: MapPlace;
   death?: { attackers: number; traded: boolean; consequences: string[]; ctx: DeathContext };
 }
 
@@ -136,7 +136,7 @@ export function buildFeed(match: PostGameMatchInput, analysis: PostGameAnalysis 
     out.push({
       sec, kind: mineDeath ? 'DEATH' : mineKill ? 'KILL' : mineAssist ? 'ASSIST' : 'OTHER_KILL', tag, killerId: k.killerId, victimId: k.victimId, assistingIds: k.assistingIds,
       mine: mineKill || mineDeath || mineAssist, text: '', team: teamOf(k.killerId),
-      zone: (() => { const kk = k as { x?: number; y?: number }; return kk.x !== undefined && kk.y !== undefined && myTeam ? mapZone(kk.x, kk.y, myTeam) : undefined; })(),
+      zone: (() => { const kk = k as { x?: number; y?: number }; return kk.x !== undefined && kk.y !== undefined && myTeam ? mapPlace(kk.x, kk.y, myTeam) : undefined; })(),
       death: ctx ? { attackers: ctx.attackers, traded: !!ctx.tradedFor, consequences: d ? d.consequences.map((c) => c.label) : [], ctx } : undefined,
     });
   }
@@ -147,7 +147,7 @@ export function buildFeed(match: PostGameMatchInput, analysis: PostGameAnalysis 
   return out.sort((a, b) => a.sec - b.sec);
 }
 
-export interface DuelInfo { sec: number; won: boolean; otherId: number; zone?: MapZone; lvlMe?: number; lvlOther?: number; goldDiff?: number }
+export interface DuelInfo { sec: number; won: boolean; otherId: number; zone?: MapPlace; lvlMe?: number; lvlOther?: number; goldDiff?: number }
 /** Duelos 1v1 en los que participé (sin asistencias), con resultado y la ventaja (nivel/oro) que había en ese minuto. */
 export function myDuels(feed: FeedItem[], myId: number, detail?: MatchDetail | null): DuelInfo[] {
   return feed.filter((f) => f.tag === 'DUEL' && (f.killerId === myId || f.victimId === myId)).map((f) => {

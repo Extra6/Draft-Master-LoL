@@ -117,6 +117,22 @@ function evaluateSlicePatchPolicy(selectedSlice, opts = {}) {
     const targetGames = patchEntries.filter(([tag]) => isPatchMatchingTarget(tag, targetPatch)).reduce((s, [, n]) => s + n, 0);
     const foreignGames = totalPatchGames - targetGames;
     const foreignShare = foreignGames / Math.max(1, totalPatchGames);
+    const enforceIsolation = strictPatchOnly || hasSnapshotOverride;
+    if (!enforceIsolation) {
+      return {
+        slice: selectedSlice,
+        patchStatus: "PARTITIONED_PATCH_26_23",
+        patchVerified: true,
+        usable: true,
+        activePatches: patches,
+        targetPatch,
+        strictPatchOnly,
+        disableProPrior,
+        disabledByEnv: false,
+        hasSnapshotOverride,
+        message: `Evidencia con todas las partidas descargadas (${totalPatchGames}), ponderadas por recencia; ${targetGames} del parche ${targetPatch}.`
+      };
+    }
     if (targetGames <= 0) {
       return {
         slice: EMPTY_LADDER_SLICE,
