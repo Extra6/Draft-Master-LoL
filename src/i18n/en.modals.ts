@@ -1174,7 +1174,7 @@ export const enModalsMessages = {
   "md.build.hadNot": "Did not build it",
   "md.build.vsOppNote": "Used more than in the champion's usual build, across {n} real games against this lane opponent. A reference, not a rule.",
   "welcome.title": "Welcome to Draftmaster!",
-  "welcome.body": "Below you can practice a draft: pick champions and the panel recommends picks and bans. For everything else (match analysis, matchups, your team) open Features or press Ctrl+K.",
+  "welcome.body": "Look up your profile, practice a draft in the Sandbox (pick champions and the panel recommends picks and bans), and open Features or press Ctrl+K for match analysis, matchups and your team.",
   "welcome.open": "See features",
   "welcome.dismiss": "Got it",
   "profile.mine": "My account",

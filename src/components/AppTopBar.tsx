@@ -4,6 +4,7 @@ import { useTranslation } from "../i18n";
 import { DATA_DRAGON_VERSION } from "../engines/interactions/abilityModels";
 import { DRAFT_ORDER } from "../types";
 import type { AppSection, AuthUser } from "../teamPrep/types";
+import type { TranslationKey } from "../i18n/es";
 
 const APP_NAME = "Draftmaster";
 
@@ -20,6 +21,16 @@ interface AppTopBarProps {
 }
 
 /** Barra superior: menú, parche/sección, progreso del draft, cuenta y ajustes. */
+const SECTION_LABEL_KEY: Record<string, TranslationKey> = {
+  DRAFT_PREP: "drawer.itemDraftPrep",
+  TEAM: "drawer.itemTeam",
+  ROSTER: "drawer.itemRoster",
+  CHAMPION_POOLS: "drawer.itemPools",
+  MATCH_HISTORY: "drawer.itemHistory",
+  STATS: "drawer.itemStats",
+  CALENDAR: "drawer.itemCalendar",
+};
+
 export default function AppTopBar({ activeSection, showLobby, isBuilderMode, turnIndex, authUser, onOpenMenu, onBackToSandbox, onOpenAccount, onOpenSettings }: AppTopBarProps) {
   const { t } = useTranslation();
   useEffect(() => {
@@ -50,7 +61,9 @@ export default function AppTopBar({ activeSection, showLobby, isBuilderMode, tur
               {activeSection === "SANDBOX" && !showLobby
                 ? t("nav.patchLabel", { patch: DATA_DRAGON_VERSION })
                 : activeSection !== "SANDBOX"
-                  ? t("nav.teamPrepLabel", { section: activeSection })
+                  ? activeSection === "PROFILE"
+                    ? t("nav.profileLabel")
+                    : t("nav.teamPrepLabel", { section: t(SECTION_LABEL_KEY[activeSection] ?? "drawer.itemTeam") })
                   : t("nav.lobbyLabel", { patch: DATA_DRAGON_VERSION })}
             </div>
           </div>

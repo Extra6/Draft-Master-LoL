@@ -19,6 +19,9 @@ const legalKind = (() => {
   return p === '/privacy' ? 'privacy' : p === '/terms' ? 'terms' : null;
 })();
 
+import { applyTextSize, loadTextSize } from './utils/textSize';
+applyTextSize(loadTextSize());
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">

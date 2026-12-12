@@ -26,6 +26,8 @@ export const enMessages: Record<TranslationKey, string> = {
   'nav.sandbox': 'Sandbox',
   'nav.patchLabel': 'Sandbox · Patch {patch}',
   'nav.teamPrepLabel': 'Team Prep · {section}',
+  'nav.profileLabel': 'Player profile',
+  'app.guideDismiss': 'Got it, hide',
   'nav.lobbyLabel': 'Draft Lobby · Patch {patch}',
   'nav.loadingApp': 'Loading Draftmaster...',
   'nav.loadingTeamPrep': 'Loading Team Prep...',
@@ -141,6 +143,9 @@ export const enMessages: Record<TranslationKey, string> = {
   'settings.noneSelected': 'No champion selected...',
   'settings.apply': 'Apply Preferences',
   'settings.appOptions': 'Language, PWA & Diagnostics',
+  'settings.textSize': 'Text size',
+  'settings.textSizeNormal': 'Normal',
+  'settings.textSizeLarge': 'Large text',
   'settings.openDiagnostics': 'Open diagnostics & errors',
 
   'account.titleLogin': 'Sign in to Draftmaster',

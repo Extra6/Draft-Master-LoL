@@ -1,7 +1,8 @@
 /**
  * Modal de Preferencias Tácticas extraído de App.tsx (sin cambios de comportamiento).
  */
-import React, { useCallback, useRef } from "react";
+import React, { useCallback, useRef, useState } from "react";
+import { loadTextSize, saveTextSize } from "../utils/textSize";
 import { useAccessibleDialog } from "../hooks/useAccessibleDialog";
 import type { Champion, DraftState, Side, UserSettings } from "../types";
 import type { AppSection } from "../teamPrep/types";
@@ -49,6 +50,7 @@ export interface SettingsModalProps {
 
 export function SettingsModal({ activeSection, autoBanSearchTerm, champions, comfortSearchTerm, draft, draftHistory, enterCompetitiveMode, handleAnalyzeComp, handleAutoFillRandom, handleFetchLearningSummary, handleUndo, isBuilderMode, isCompetitiveMode, offlineMode, setAutoBanSearchTerm, setComfortSearchTerm, setShareNote, setShowConfig, setShowDraftReplay, setShowPractice, setUserSettings, shareNote, showConfig, showLobby, toggleBuilderMode, toggleOfflineMode, userSettings, canInstallApp, onInstallApp, onOpenDiagnostics }: SettingsModalProps) {
   const { locale, setLocale, t } = useTranslation();
+  const [textSize, setTextSize] = useState(loadTextSize);
   const modalRef = useRef<HTMLDivElement | null>(null);
   const closeConfig = useCallback(() => setShowConfig(false), [setShowConfig]);
   useAccessibleDialog({
@@ -232,6 +234,20 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                       >
                         English (EN)
                       </button>
+                    </div>
+                    <div className="mt-2 inline-flex rounded-lg border border-white/15 overflow-hidden" role="group" aria-label={t("settings.textSize")} data-testid="text-size-group">
+                      {(["normal", "large"] as const).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => { saveTextSize(sz); setTextSize(sz); }}
+                          aria-pressed={textSize === sz}
+                          data-testid={`text-size-${sz}`}
+                          className={`px-3 py-1 text-[10px] font-mono font-bold cursor-pointer ${textSize === sz ? "bg-lo-gold text-lo-deep" : "bg-transparent text-lo-silver hover:text-white"}`}
+                        >
+                          {sz === "normal" ? t("settings.textSizeNormal") : t("settings.textSizeLarge")}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>

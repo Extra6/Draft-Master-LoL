@@ -24,6 +24,8 @@ export const esMessages = {
   'nav.sandbox': 'Sandbox',
   'nav.patchLabel': 'Sandbox · Parche {patch}',
   'nav.teamPrepLabel': 'Preparación de Equipo · {section}',
+  'nav.profileLabel': 'Perfil de jugador',
+  'app.guideDismiss': 'Entendido, ocultar',
   'nav.lobbyLabel': 'Sala de Draft · Parche {patch}',
   'nav.loadingApp': 'Cargando Draftmaster...',
   'nav.loadingTeamPrep': 'Cargando Preparación de Equipo...',
@@ -139,6 +141,9 @@ export const esMessages = {
   'settings.noneSelected': 'Ningún campeón seleccionado...',
   'settings.apply': 'Aplicar Preferencias',
   'settings.appOptions': 'Idioma, PWA y Diagnóstico',
+  'settings.textSize': 'Tamaño de texto',
+  'settings.textSizeNormal': 'Normal',
+  'settings.textSizeLarge': 'Texto grande',
   'settings.openDiagnostics': 'Abrir diagnóstico y errores',
 
   'account.titleLogin': 'Iniciar sesión en Draftmaster',

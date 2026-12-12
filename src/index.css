@@ -151,3 +151,19 @@ input:not([type='checkbox']):not([type='radio']):focus, textarea:focus, select:f
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
   .animate-pulse, .animate-spin, .animate-spin-slow { animation: none !important; }
 }
+
+
+/* Accesibilidad: el texto de 8–10 px era ilegible. Mínimos subidos y ampliables con "Texto grande" (Ajustes). */
+:root { --fs-8: 10px; --fs-9: 11px; --fs-10: 11.5px; --fs-11: 12px; }
+html[data-text-size='large'] { --fs-8: 12px; --fs-9: 13px; --fs-10: 13.5px; --fs-11: 14px; }
+.text-\[8px\] { font-size: var(--fs-8); }
+.text-\[9px\] { font-size: var(--fs-9); }
+.text-\[10px\] { font-size: var(--fs-10); }
+.text-\[11px\] { font-size: var(--fs-11); }
+@media (min-width: 64rem) {
+  .lg\:text-\[8px\] { font-size: var(--fs-8); }
+  .lg\:text-\[9px\] { font-size: var(--fs-9); }
+  .lg\:text-\[10px\] { font-size: var(--fs-10); }
+}
+html[data-text-size='large'] .text-xs { font-size: 0.9rem; }
+html[data-text-size='large'] .text-sm { font-size: 1.025rem; }

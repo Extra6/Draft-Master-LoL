@@ -354,6 +354,7 @@ export default function App() {
   const [showSynergyOverlay, setShowSynergyOverlay] = useState(false);
 
   // Navigation & Team Prep Workspace (Sandbox is primary, menu is discrete & initially hidden)
+  const [builderGuideHidden, setBuilderGuideHidden] = useState<boolean>(() => { try { return localStorage.getItem("dm_builder_guide_hidden") === "1"; } catch { return false; } });
   const [activeSection, setActiveSection] = useState<AppSection>(() => (typeof window !== "undefined" && !window.location.search && !window.location.hash ? "PROFILE" : "SANDBOX"));
   const [secondaryMenuOpen, setSecondaryMenuOpen] = useState(false);
   const [initialTeamPrepLoad] = useState(() => loadTeamPrepWorkspaceWithStatus());
@@ -3435,7 +3436,7 @@ export default function App() {
                   </Suspense>
                 )}
 
-                {isBuilderMode && (
+                {isBuilderMode && !builderGuideHidden && (
                   <div className="mb-6 max-w-4xl mx-auto w-full px-4 lg:px-0">
                     <div className="bg-lo-deep/60 border border-white/10 rounded-2xl p-1 backdrop-blur-md flex flex-col lg:flex-row gap-6">
                       <div className="flex-1 rounded-xl p-4 flex flex-col justify-center">
@@ -3444,6 +3445,14 @@ export default function App() {
                           <span className="text-[10px] font-bold uppercase tracking-widest text-lo-gold">
                             Guía del Constructor Libre
                           </span>
+                          <button
+                            type="button"
+                            data-testid="builder-guide-dismiss"
+                            onClick={() => { try { localStorage.setItem("dm_builder_guide_hidden", "1"); } catch { /* sin almacenamiento */ } setBuilderGuideHidden(true); }}
+                            className="ml-auto text-[10px] text-lo-silver underline cursor-pointer hover:text-white"
+                          >
+                            {t("app.guideDismiss")}
+                          </button>
                         </div>
                         <ul className="space-y-2">
                           <li className="flex items-start gap-2 text-[10px] text-lo-silver/80">

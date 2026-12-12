@@ -105,7 +105,7 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
                       </div>
                     )}
 
-                    <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 mb-4 lg:mb-8 bg-lo-border/50 border border-lo-border p-3 lg:p-4 rounded-xl lg:rounded-2xl items-center backdrop-blur-sm">
+                    <div className="flex flex-col lg:flex-row lg:flex-wrap gap-3 lg:gap-4 mb-4 lg:mb-8 bg-lo-border/50 border border-lo-border p-3 lg:p-4 rounded-xl lg:rounded-2xl items-center backdrop-blur-sm">
                       <div
                         className={`w-full lg:w-auto px-4 py-2 lg:px-5 lg:py-3 rounded-lg lg:rounded-xl border flex items-center gap-3 lg:gap-4 shrink-0 shadow-lg ${
                           isCompetitiveMode
@@ -197,7 +197,7 @@ export function DraftBoardMain({ competitiveNextTurn, guidedNextTurn, activeRole
 
                       {!isDraftComplete && (
                         <>
-                          <div className="relative flex-1 w-full">
+                          <div className="relative flex-1 w-full lg:min-w-[14rem]">
                             <Search className="absolute left-3 lg:left-4 top-1/2 -translate-y-1/2 w-3 h-3 lg:w-4 lg:h-4 text-lo-silver" />
                             <input
                               type="text"

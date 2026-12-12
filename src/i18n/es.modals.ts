@@ -1174,7 +1174,7 @@ export const esModalsMessages = {
   "md.build.hadNot": "No lo llevó",
   "md.build.vsOppNote": "Más usados que en la build habitual del campeón, en {n} partidas reales contra este rival de línea. Es una referencia, no una regla.",
   "welcome.title": "¡Bienvenido a Draftmaster!",
-  "welcome.body": "Acá abajo podés practicar un draft: elegí campeones y el panel te recomienda picks y bans. Para todo lo demás (analizar partidas, matchups, tu equipo) abrí Funciones o apretá Ctrl+K.",
+  "welcome.body": "Buscá tu perfil, practicá un draft en el Sandbox (elegí campeones y el panel te recomienda picks y bans) y abrí Funciones o apretá Ctrl+K para analizar partidas, matchups y tu equipo.",
   "welcome.open": "Ver funciones",
   "welcome.dismiss": "Entendido",
   "profile.mine": "Mi cuenta",
