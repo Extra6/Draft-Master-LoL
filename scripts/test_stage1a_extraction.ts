@@ -167,17 +167,30 @@ check('8. UNTARGETABLE vs INVULNERABLE y atribución correcta de sujeto (sin mas
   assert.equal(model('yuumi', 'W').untargetable, true);
 });
 
-check('9. Falsos positivos de DELIVERY_PROJECTILE y DASHES_SELF eliminados + pasivas enlazadas', () => {
+check('9. Falsos positivos de DELIVERY_PROJECTILE, DASHES_SELF y CHANNELED eliminados + movilidad real y pasivas', () => {
   for (const [c, s] of [['Ornn', 'W'], ['Annie', 'W'], ['Brand', 'W']] as const) {
     assert.ok(!hasDdFact(c, s, 'DELIVERY_PROJECTILE'), `${c}:${s} no es proyectil`);
   }
-  for (const [c, s] of [['Thresh', 'W'], ['Zed', 'W'], ['Naafiri', 'W']] as const) {
+  for (const [c, s] of [['Thresh', 'W'], ['Zed', 'W'], ['Naafiri', 'W'], ['Azir', 'R'], ['Riven', 'P']] as const) {
     assert.ok(!hasDdFact(c, s, 'DASHES_SELF'), `${c}:${s} no es self-dash`);
-    assert.notEqual(model(c, s).selfDash, true);
+    assert.notEqual(getAbilityModels(c).find(x => x.key === s)?.selfDash, true);
   }
-  assert.ok(hasDdFact('Naafiri', 'R', 'DASHES_SELF', 'true'));
-  const nonSelfDash = extractFacts('Packmates dash at the target. Shadow dashes forward. Allies can click to dash.', '');
+  for (const [c, s] of [['Naafiri', 'R'], ['Ivern', 'Q'], ['Azir', 'E'], ['Vi', 'Q'], ['Vi', 'R'], ['Malphite', 'R'], ['Sion', 'R'], ['Ornn', 'E'], ['Tristana', 'W'], ['XinZhao', 'E']] as const) {
+    assert.ok(hasDdFact(c, s, 'DASHES_SELF', 'true'), `${c}:${s} debe tener DASHES_SELF`);
+    assert.equal(model(c, s).selfDash, true, `${c}:${s} debe tener selfDash=true`);
+  }
+  assert.equal(model('vi', 'R').ccGuard?.mode, 'UNSTOPPABLE');
+  assert.equal(model('vi', 'Q').ccGuard, undefined);
+  for (const [c, s] of [['Camille', 'R'], ['Kassadin', 'Q'], ['Viktor', 'R'], ['Nidalee', 'E']] as const) {
+    assert.ok(!hasDdFact(c, s, 'CHANNELED'), `${c}:${s} no es canalización propia`);
+  }
+  for (const [c, s] of [['Karthus', 'R'], ['Fiddlesticks', 'R'], ['Malzahar', 'R']] as const) {
+    assert.ok(hasDdFact(c, s, 'CHANNELED', 'true'), `${c}:${s} debe ser CHANNELED`);
+  }
+  const nonSelfDash = extractFacts('Packmates dash at the target. Shadow dashes forward. Allies can click to dash. Summons a wall of soldiers that charges forward. Attacks expend charges to deal damage.', '');
   assert.ok(!nonSelfDash.some(f => f.prop === 'DASHES_SELF'));
+  const nonChanneled = extractFacts('Interrupting enemy channels. Channels the spirit of the beast.', '');
+  assert.ok(!nonChanneled.some(f => f.prop === 'CHANNELED'));
   // Pasivas: Malzahar P conserva official + SPELL_SHIELD; Vex P no crea zona anti-dash falsa
   const malzP = model('malzahar', 'P');
   assert.ok(malzP.official && malzP.ccGuard?.mode === 'SPELL_SHIELD');

@@ -159,11 +159,27 @@ export function extractFacts(description: string, tooltip: string): ExtractedFac
     if (m) push({ prop, value: 'true', method: 'DESCRIPTION_PATTERN', confidence: conf, evidence: d.slice(Math.max(0, (m.index ?? 0) - 30), (m.index ?? 0) + 100) });
   };
 
-  // Movilidad propia: excluir menciones a aliados/sombras/mascotas que dashean ("allies can click ... to dash", "shadow dashes", "Packmates ... dash")
-  pat(
-    'DASHES_SELF',
-    /(?<!(enemy |enemies |enemies' |ally |allies |shadow |packmates |stop |stops |block |blocks |interrupt |interrupts |prevent |prevents |intercept |intercepts |all |to ))\b(dashes|dash (to|toward|forward|in|from)|rushes|lunges|leaps|vaults|charges (forward|toward|to)|hurls (him|her|them)self)\b(?! (alongside|to ))/i
-  );
+  // Movilidad propia: analizar cada mención en su frase local para excluir aliados/sombras/mascotas/muros ("allies can click ... to dash", "shadow dashes", "wall of soldiers that charges", "expend charges to deal", "if used while dashing")
+  for (const sent of d.split(/(?<=[.!?])\s+/)) {
+    const dashRe = /\b((?<!\b(?:if|if used|while)\s+)dashing|dashes|dash(?:ing)?\s+(?:to|toward|towards|forward|backward|across|around|between|through|into|onto|over|away|behind|past|at|in|from)|rushes|lunges|leaps|vaults|charges(?=[,.]?\s+(?:forward|toward|towards|to|in a direction|through|dealing|unstoppably))(?!\s+to\s+deal\b)|launches\s+(?:him|her|them)self|hurls\s+(?:him|her|them)self)\b/gi;
+    let foundSelfDash = false;
+    for (const m of sent.matchAll(dashRe)) {
+      const idx = m.index ?? 0;
+      const before = sent.slice(0, idx);
+      const after = sent.slice(idx + m[0].length);
+      if (/\b(?:enemies|enemy|ally|allies|targets?|champions?|shadow|clones?|pets?|turrets?|soldiers?|packmates?|mist walkers?|voidlings?|spiderlings?)\s+(?:can|may|will|that|who|which|to)?\s*(?:also\s+)?$/i.test(before)) continue;
+      if (/\bthey\s+gain\s+the\s+ability\s+to\s*$/i.test(before)) continue;
+      if (/\b(?:shadow|clones?|packmates?|soldiers?|wall\s+of[^.!?;]{0,40})\s+(?:that\s+|which\s+)?$/i.test(before)) continue;
+      if (/\b(?:click|reactivate|interact)[^.!?;]{0,35}\bto\s*$/i.test(before)) continue;
+      if (/\b(?:stop|stops|stopping|block|blocks|blocking|interrupt|interrupts|interrupting|prevent|prevents|preventing|intercept|intercepts|intercepting|cancel|cancels)\b[^.!?;]{0,25}$/i.test(before)) continue;
+      if (/\b(?:expend|consume|grants?|gains?|max(?:imum)?|up\s+to|\d+|#)\s+charges\b/i.test(sent.slice(Math.max(0, idx - 30), idx + m[0].length))) continue;
+      if (/^\s*alongside\b/i.test(after)) continue;
+      push({ prop: 'DASHES_SELF', value: 'true', method: 'DESCRIPTION_PATTERN', confidence: 'BAJA', evidence: sent.slice(Math.max(0, idx - 30), idx + 100) });
+      foundSelfDash = true;
+      break;
+    }
+    if (foundSelfDash) break;
+  }
   pat('BLINKS_SELF', /\b(blinks|teleports (to|toward|across|back)|flashes)\b/i);
 
   // Zona / intercepción / muros (evitar "magical barrier" / "protective barrier" / "barrier of starfire")
@@ -215,7 +231,21 @@ export function extractFacts(description: string, tooltip: string): ExtractedFac
     /\b((?:collid(?:e|es|ing) with|slams? (?:them )?into|tackles? (?:them )?into|into|hits?) (?:a |an |any |the )?(?:wall|terrain))\b[^.]{0,120}\b(stun|stuns|stunned|stunning)\b/i
   );
 
-  pat('CHANNELED', /\b(channel(s|ed|ing)?)\b/i);
+  // Canalizaciones reales (excluir interrupciones a canales enemigos y expresiones temáticas como "channels the spirit")
+  for (const sent of d.split(/(?<=[.!?])\s+/)) {
+    let foundChannel = false;
+    for (const m of sent.matchAll(/\bchannel(s|ed|ing)?\b/gi)) {
+      const idx = m.index ?? 0;
+      const before = sent.slice(Math.max(0, idx - 35), idx);
+      const after = sent.slice(idx + m[0].length, idx + m[0].length + 25);
+      if (/\binterrupt(?:s|ed|ing)?\s+(?:enemy\s+)?$/i.test(before)) continue;
+      if (/^\s+the\s+spirit\b/i.test(after)) continue;
+      push({ prop: 'CHANNELED', value: 'true', method: 'DESCRIPTION_PATTERN', confidence: 'BAJA', evidence: sent.slice(Math.max(0, idx - 30), idx + 100) });
+      foundChannel = true;
+      break;
+    }
+    if (foundChannel) break;
+  }
   pat('REQUIRES_CAST_DELAY', /\b(after a (short )?delay|delayed)\b/i);
 
   // Estados nombrados en texto plano (sin tag). Confianza baja: excluye inmunidad/remoción/auto-debuff y sustantivos físicos ("the ground").
