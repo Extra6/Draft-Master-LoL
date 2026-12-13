@@ -436,7 +436,7 @@ export interface ClaimedRiotAccount {
   tagLine: string;
   region: RiotRegion;
   ownershipVerified: boolean;
-  verificationMethod: 'RIOT_RSO' | 'MANUAL_LINK_UNVERIFIED';
+  verificationMethod: 'RIOT_RSO' | 'ICON_CHALLENGE' | 'MANUAL_LINK_UNVERIFIED';
   verifiedAt?: string | null;
   updatedAt: string;
 }
@@ -476,6 +476,7 @@ export type AppSection =
   | 'SANDBOX'
   | 'PROFILE'
   | 'MATCHUPS'
+  | 'DATA'
   | 'DRAFT_PREP'
   | 'TEAM'
   | 'ROSTER'

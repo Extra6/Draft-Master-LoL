@@ -210,6 +210,242 @@ function verifyCsrfAndOrigin(req, sessionCsrfSecret) {
   return { ok: true };
 }
 
+// server/httpSecurity.ts
+var DEFAULT_FRAME_ANCESTORS = [
+  "'self'",
+  "https://aistudio.google.com",
+  "https://*.aistudio.google.com",
+  "https://*.usercontent.goog",
+  "https://*.run.app"
+];
+function parseExtraFrameAncestors() {
+  const raw = (process.env.ALLOWED_FRAME_ANCESTORS || "").trim();
+  if (!raw) return [];
+  return raw.split(/[,\s]+/).map((s) => s.trim()).filter((s) => /^(https?:\/\/[a-z0-9.*:-]+|'self')$/i.test(s));
+}
+function buildContentSecurityPolicy(isProduction = process.env.NODE_ENV === "production") {
+  const frameAncestors = Array.from(
+    /* @__PURE__ */ new Set([...DEFAULT_FRAME_ANCESTORS, ...parseExtraFrameAncestors()])
+  ).join(" ");
+  const connectSources = isProduction ? "'self' https://ddragon.leagueoflegends.com" : "'self' https://ddragon.leagueoflegends.com ws: wss:";
+  const directives = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self'",
+    `frame-ancestors ${frameAncestors}`,
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https://ddragon.leagueoflegends.com https://*.googleusercontent.com",
+    `connect-src ${connectSources}`,
+    "worker-src 'self'",
+    "manifest-src 'self'"
+  ];
+  return directives.join("; ");
+}
+function applySecurityHeaders(res, options = {}) {
+  if (!options.preserveCacheControl && options.isApi) {
+    res.setHeader("Cache-Control", "no-store");
+  }
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  if (options.isHtml || !res.getHeader("Content-Security-Policy")) {
+    res.setHeader("Content-Security-Policy", buildContentSecurityPolicy());
+  }
+}
+function isValidHostString(host) {
+  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[::1\](:\d{1,5})?$/i.test(host);
+}
+function extractTrustedOriginHosts(req) {
+  const hosts = /* @__PURE__ */ new Set();
+  const addUrlOrHost = (raw) => {
+    if (!raw) return;
+    for (const part of raw.split(",")) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      try {
+        const u = trimmed.includes("://") ? new URL(trimmed) : new URL(`https://${trimmed}`);
+        if (u.host) hosts.add(u.host.toLowerCase());
+      } catch {
+      }
+    }
+  };
+  addUrlOrHost(process.env.APP_BASE_URL);
+  addUrlOrHost(process.env.APP_URL);
+  addUrlOrHost(process.env.ALLOWED_HOSTS);
+  addUrlOrHost(process.env.ALLOWED_CORS_ORIGINS);
+  addUrlOrHost(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  addUrlOrHost(process.env.VERCEL_BRANCH_URL);
+  addUrlOrHost(process.env.VERCEL_URL);
+  const addHostHeader = (raw) => {
+    if (typeof raw !== "string") return;
+    const h = raw.split(",")[0].trim().toLowerCase();
+    if (h && isValidHostString(h)) hosts.add(h);
+  };
+  addHostHeader(req.headers.host);
+  addHostHeader(req.headers["x-forwarded-host"]);
+  return hosts;
+}
+function handleApiCors(req, res) {
+  res.setHeader("Vary", "Origin");
+  const originRaw = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
+  const method = (req.method || "GET").toUpperCase();
+  if (!originRaw) {
+    if (method === "OPTIONS") {
+      applySecurityHeaders(res, { isApi: true });
+      res.statusCode = 204;
+      res.setHeader("Allow", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      res.end();
+      return true;
+    }
+    return false;
+  }
+  let parsedOrigin = null;
+  try {
+    parsedOrigin = new URL(originRaw);
+  } catch {
+    parsedOrigin = null;
+  }
+  if (!parsedOrigin || parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 403;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        code: "CSRF_INVALID_ORIGIN",
+        error: "Encabezado Origin inv\xE1lido."
+      })
+    );
+    return true;
+  }
+  const allowedHosts = extractTrustedOriginHosts(req);
+  if (!allowedHosts.has(parsedOrigin.host.toLowerCase())) {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 403;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.end(
+      JSON.stringify({
+        code: "CSRF_ORIGIN_MISMATCH",
+        error: "Origen de solicitud no autorizado."
+      })
+    );
+    return true;
+  }
+  res.setHeader("Access-Control-Allow-Origin", parsedOrigin.origin);
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, X-Requested-With");
+  if (method === "OPTIONS") {
+    applySecurityHeaders(res, { isApi: true });
+    res.statusCode = 204;
+    res.end();
+    return true;
+  }
+  return false;
+}
+var SECRET_ENV_KEYS = [
+  "RIOT_API_KEY",
+  "GEMINI_API_KEY",
+  "DATABASE_URL",
+  "POSTGRES_URL",
+  "POSTGRES_PRISMA_URL",
+  "GOOGLE_CLIENT_SECRET",
+  "RIOT_RSO_CLIENT_SECRET",
+  "RESEND_API_KEY"
+];
+function redactSensitiveText(input) {
+  let out = input;
+  for (const key of SECRET_ENV_KEYS) {
+    const val = (process.env[key] || "").trim();
+    if (val && val.length >= 4) {
+      out = out.split(val).join("[REDACTED]");
+    }
+  }
+  return out.replace(/RGAPI-[A-Za-z0-9-]+/g, "[REDACTED_RIOT_KEY]").replace(/AIza[0-9A-Za-z_-]{15,}/g, "[REDACTED_API_KEY]").replace(/postgres(?:ql)?:\/\/[^\s"'`]+/gi, "[REDACTED_DB_URL]").replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]").replace(/([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, "[REDACTED_EMAIL]");
+}
+
+// server/auth/email.ts
+function isEmailDeliveryConfigured() {
+  const key = (process.env.RESEND_API_KEY || "").trim();
+  const from = (process.env.EMAIL_FROM || "").trim();
+  return Boolean(key && from);
+}
+async function sendViaResend(params) {
+  const apiKey = (process.env.RESEND_API_KEY || "").trim();
+  const from = (process.env.EMAIL_FROM || "").trim();
+  if (!apiKey || !from) {
+    return {
+      delivered: false,
+      provider: "UNCONFIGURED",
+      reason: "EMAIL_PROVIDER_NOT_CONFIGURED"
+    };
+  }
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      from,
+      to: [params.to],
+      subject: params.subject,
+      html: params.html,
+      text: params.text
+    }),
+    signal: AbortSignal.timeout(8e3)
+  });
+  if (!res.ok) {
+    return {
+      delivered: false,
+      provider: "RESEND",
+      reason: `RESEND_HTTP_${res.status}`
+    };
+  }
+  return { delivered: true, provider: "RESEND" };
+}
+function escapeHtml(value) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function sanitizePlainTextName(value) {
+  return value.replace(/[\r\n<>]/g, "").trim() || "Coach";
+}
+async function sendVerificationEmail(params) {
+  const plainName = sanitizePlainTextName(params.displayName);
+  const htmlName = escapeHtml(plainName);
+  const htmlUrl = escapeHtml(params.verifyUrl);
+  return sendViaResend({
+    to: params.to,
+    subject: "Verific\xE1 tu email en Draftmaster",
+    text: `Hola ${plainName},
+
+Confirm\xE1 tu direcci\xF3n de correo en Draftmaster usando este enlace (v\xE1lido por 24 horas):
+${params.verifyUrl}
+
+Si no creaste esta cuenta, ignor\xE1 este mensaje.`,
+    html: `<p>Hola <strong>${htmlName}</strong>,</p><p>Confirm\xE1 tu direcci\xF3n de correo en Draftmaster (enlace v\xE1lido por 24 horas):</p><p><a href="${htmlUrl}">${htmlUrl}</a></p><p>Si no creaste esta cuenta, pod\xE9s ignorar este mensaje.</p>`
+  });
+}
+async function sendPasswordResetEmail(params) {
+  const plainName = sanitizePlainTextName(params.displayName);
+  const htmlName = escapeHtml(plainName);
+  const htmlUrl = escapeHtml(params.resetUrl);
+  return sendViaResend({
+    to: params.to,
+    subject: "Recuperaci\xF3n de contrase\xF1a en Draftmaster",
+    text: `Hola ${plainName},
+
+Recibimos una solicitud para restablecer tu contrase\xF1a en Draftmaster (enlace v\xE1lido por 30 minutos):
+${params.resetUrl}
+
+Si no realizaste esta solicitud, ignor\xE1 este correo.`,
+    html: `<p>Hola <strong>${htmlName}</strong>,</p><p>Para restablecer tu contrase\xF1a en Draftmaster (v\xE1lido por 30 minutos), us\xE1 el siguiente enlace:</p><p><a href="${htmlUrl}">${htmlUrl}</a></p><p>Si no realizaste esta solicitud, pod\xE9s ignorar este correo.</p>`
+  });
+}
+
 // server/db/client.ts
 import fs from "node:fs";
 import path from "node:path";
@@ -598,242 +834,6 @@ async function getSharedDatabase() {
     throw err;
   });
   return sharedDbPromise;
-}
-
-// server/httpSecurity.ts
-var DEFAULT_FRAME_ANCESTORS = [
-  "'self'",
-  "https://aistudio.google.com",
-  "https://*.aistudio.google.com",
-  "https://*.usercontent.goog",
-  "https://*.run.app"
-];
-function parseExtraFrameAncestors() {
-  const raw = (process.env.ALLOWED_FRAME_ANCESTORS || "").trim();
-  if (!raw) return [];
-  return raw.split(/[,\s]+/).map((s) => s.trim()).filter((s) => /^(https?:\/\/[a-z0-9.*:-]+|'self')$/i.test(s));
-}
-function buildContentSecurityPolicy(isProduction = process.env.NODE_ENV === "production") {
-  const frameAncestors = Array.from(
-    /* @__PURE__ */ new Set([...DEFAULT_FRAME_ANCESTORS, ...parseExtraFrameAncestors()])
-  ).join(" ");
-  const connectSources = isProduction ? "'self' https://ddragon.leagueoflegends.com" : "'self' https://ddragon.leagueoflegends.com ws: wss:";
-  const directives = [
-    "default-src 'self'",
-    "base-uri 'self'",
-    "object-src 'none'",
-    "form-action 'self'",
-    `frame-ancestors ${frameAncestors}`,
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' data: https://fonts.gstatic.com",
-    "img-src 'self' data: blob: https://ddragon.leagueoflegends.com https://*.googleusercontent.com",
-    `connect-src ${connectSources}`,
-    "worker-src 'self'",
-    "manifest-src 'self'"
-  ];
-  return directives.join("; ");
-}
-function applySecurityHeaders(res, options = {}) {
-  if (!options.preserveCacheControl && options.isApi) {
-    res.setHeader("Cache-Control", "no-store");
-  }
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
-  if (options.isHtml || !res.getHeader("Content-Security-Policy")) {
-    res.setHeader("Content-Security-Policy", buildContentSecurityPolicy());
-  }
-}
-function isValidHostString(host) {
-  return /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[::1\](:\d{1,5})?$/i.test(host);
-}
-function extractTrustedOriginHosts(req) {
-  const hosts = /* @__PURE__ */ new Set();
-  const addUrlOrHost = (raw) => {
-    if (!raw) return;
-    for (const part of raw.split(",")) {
-      const trimmed = part.trim();
-      if (!trimmed) continue;
-      try {
-        const u = trimmed.includes("://") ? new URL(trimmed) : new URL(`https://${trimmed}`);
-        if (u.host) hosts.add(u.host.toLowerCase());
-      } catch {
-      }
-    }
-  };
-  addUrlOrHost(process.env.APP_BASE_URL);
-  addUrlOrHost(process.env.APP_URL);
-  addUrlOrHost(process.env.ALLOWED_HOSTS);
-  addUrlOrHost(process.env.ALLOWED_CORS_ORIGINS);
-  addUrlOrHost(process.env.VERCEL_PROJECT_PRODUCTION_URL);
-  addUrlOrHost(process.env.VERCEL_BRANCH_URL);
-  addUrlOrHost(process.env.VERCEL_URL);
-  const addHostHeader = (raw) => {
-    if (typeof raw !== "string") return;
-    const h = raw.split(",")[0].trim().toLowerCase();
-    if (h && isValidHostString(h)) hosts.add(h);
-  };
-  addHostHeader(req.headers.host);
-  addHostHeader(req.headers["x-forwarded-host"]);
-  return hosts;
-}
-function handleApiCors(req, res) {
-  res.setHeader("Vary", "Origin");
-  const originRaw = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
-  const method = (req.method || "GET").toUpperCase();
-  if (!originRaw) {
-    if (method === "OPTIONS") {
-      applySecurityHeaders(res, { isApi: true });
-      res.statusCode = 204;
-      res.setHeader("Allow", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-      res.end();
-      return true;
-    }
-    return false;
-  }
-  let parsedOrigin = null;
-  try {
-    parsedOrigin = new URL(originRaw);
-  } catch {
-    parsedOrigin = null;
-  }
-  if (!parsedOrigin || parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
-    applySecurityHeaders(res, { isApi: true });
-    res.statusCode = 403;
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.end(
-      JSON.stringify({
-        code: "CSRF_INVALID_ORIGIN",
-        error: "Encabezado Origin inv\xE1lido."
-      })
-    );
-    return true;
-  }
-  const allowedHosts = extractTrustedOriginHosts(req);
-  if (!allowedHosts.has(parsedOrigin.host.toLowerCase())) {
-    applySecurityHeaders(res, { isApi: true });
-    res.statusCode = 403;
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.end(
-      JSON.stringify({
-        code: "CSRF_ORIGIN_MISMATCH",
-        error: "Origen de solicitud no autorizado."
-      })
-    );
-    return true;
-  }
-  res.setHeader("Access-Control-Allow-Origin", parsedOrigin.origin);
-  res.setHeader("Access-Control-Allow-Credentials", "true");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, X-Requested-With");
-  if (method === "OPTIONS") {
-    applySecurityHeaders(res, { isApi: true });
-    res.statusCode = 204;
-    res.end();
-    return true;
-  }
-  return false;
-}
-var SECRET_ENV_KEYS = [
-  "RIOT_API_KEY",
-  "GEMINI_API_KEY",
-  "DATABASE_URL",
-  "POSTGRES_URL",
-  "POSTGRES_PRISMA_URL",
-  "GOOGLE_CLIENT_SECRET",
-  "RIOT_RSO_CLIENT_SECRET",
-  "RESEND_API_KEY"
-];
-function redactSensitiveText(input) {
-  let out = input;
-  for (const key of SECRET_ENV_KEYS) {
-    const val = (process.env[key] || "").trim();
-    if (val && val.length >= 4) {
-      out = out.split(val).join("[REDACTED]");
-    }
-  }
-  return out.replace(/RGAPI-[A-Za-z0-9-]+/g, "[REDACTED_RIOT_KEY]").replace(/AIza[0-9A-Za-z_-]{15,}/g, "[REDACTED_API_KEY]").replace(/postgres(?:ql)?:\/\/[^\s"'`]+/gi, "[REDACTED_DB_URL]").replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]").replace(/([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, "[REDACTED_EMAIL]");
-}
-
-// server/auth/email.ts
-function isEmailDeliveryConfigured() {
-  const key = (process.env.RESEND_API_KEY || "").trim();
-  const from = (process.env.EMAIL_FROM || "").trim();
-  return Boolean(key && from);
-}
-async function sendViaResend(params) {
-  const apiKey = (process.env.RESEND_API_KEY || "").trim();
-  const from = (process.env.EMAIL_FROM || "").trim();
-  if (!apiKey || !from) {
-    return {
-      delivered: false,
-      provider: "UNCONFIGURED",
-      reason: "EMAIL_PROVIDER_NOT_CONFIGURED"
-    };
-  }
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      from,
-      to: [params.to],
-      subject: params.subject,
-      html: params.html,
-      text: params.text
-    }),
-    signal: AbortSignal.timeout(8e3)
-  });
-  if (!res.ok) {
-    return {
-      delivered: false,
-      provider: "RESEND",
-      reason: `RESEND_HTTP_${res.status}`
-    };
-  }
-  return { delivered: true, provider: "RESEND" };
-}
-function escapeHtml(value) {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-function sanitizePlainTextName(value) {
-  return value.replace(/[\r\n<>]/g, "").trim() || "Coach";
-}
-async function sendVerificationEmail(params) {
-  const plainName = sanitizePlainTextName(params.displayName);
-  const htmlName = escapeHtml(plainName);
-  const htmlUrl = escapeHtml(params.verifyUrl);
-  return sendViaResend({
-    to: params.to,
-    subject: "Verific\xE1 tu email en Draftmaster",
-    text: `Hola ${plainName},
-
-Confirm\xE1 tu direcci\xF3n de correo en Draftmaster usando este enlace (v\xE1lido por 24 horas):
-${params.verifyUrl}
-
-Si no creaste esta cuenta, ignor\xE1 este mensaje.`,
-    html: `<p>Hola <strong>${htmlName}</strong>,</p><p>Confirm\xE1 tu direcci\xF3n de correo en Draftmaster (enlace v\xE1lido por 24 horas):</p><p><a href="${htmlUrl}">${htmlUrl}</a></p><p>Si no creaste esta cuenta, pod\xE9s ignorar este mensaje.</p>`
-  });
-}
-async function sendPasswordResetEmail(params) {
-  const plainName = sanitizePlainTextName(params.displayName);
-  const htmlName = escapeHtml(plainName);
-  const htmlUrl = escapeHtml(params.resetUrl);
-  return sendViaResend({
-    to: params.to,
-    subject: "Recuperaci\xF3n de contrase\xF1a en Draftmaster",
-    text: `Hola ${plainName},
-
-Recibimos una solicitud para restablecer tu contrase\xF1a en Draftmaster (enlace v\xE1lido por 30 minutos):
-${params.resetUrl}
-
-Si no realizaste esta solicitud, ignor\xE1 este correo.`,
-    html: `<p>Hola <strong>${htmlName}</strong>,</p><p>Para restablecer tu contrase\xF1a en Draftmaster (v\xE1lido por 30 minutos), us\xE1 el siguiente enlace:</p><p><a href="${htmlUrl}">${htmlUrl}</a></p><p>Si no realizaste esta solicitud, pod\xE9s ignorar este correo.</p>`
-  });
 }
 
 // src/teamPrep/riotRegions.ts
@@ -3008,6 +3008,7 @@ function mergeSavedCompositions(cloud, local) {
 }
 
 // server/auth/service.ts
+import { createHmac } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 var USERNAME_REGEX = /^[a-zA-Z0-9_.-]{3,24}$/;
 var EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -3116,6 +3117,27 @@ function sanitizeReturnTo(raw, popup = false) {
 function isPopupReturnTo(returnTo) {
   return typeof returnTo === "string" && returnTo.includes("dm_oauth_popup=1");
 }
+var ICON_CHALLENGE_IDS = Array.from({ length: 29 }, (_, i) => i);
+var ICON_CHALLENGE_TTL_MS = 30 * 60 * 1e3;
+function iconChallengeKey() {
+  return sha256Hex(`dm-icon-challenge|${process.env.AUTH_SIGNING_SECRET || ""}|${process.env.DATABASE_URL || ""}|${process.env.RIOT_RSO_CLIENT_SECRET || ""}`);
+}
+function signIconChallenge(payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const sig = createHmac("sha256", iconChallengeKey()).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+function readIconChallenge(token) {
+  const [body, sig] = String(token || "").split(".");
+  if (!body || !sig) return null;
+  const expected = createHmac("sha256", iconChallengeKey()).update(body).digest("base64url");
+  if (!timingSafeEqualString(sig, expected)) return null;
+  try {
+    return JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
 function createAuthService(db, opts = {}) {
   const nowFn = opts.nowFn ?? (() => Date.now());
   const fetchImpl = opts.fetchFn ?? fetch;
@@ -3171,7 +3193,7 @@ function createAuthService(db, opts = {}) {
       tagLine: c.tag_line,
       region: RIOT_REGIONS.includes(c.region) ? c.region : "LA1",
       ownershipVerified: Boolean(c.ownership_verified),
-      verificationMethod: c.verification_method === "RIOT_RSO" ? "RIOT_RSO" : "MANUAL_LINK_UNVERIFIED",
+      verificationMethod: c.verification_method === "RIOT_RSO" ? "RIOT_RSO" : c.verification_method === "ICON_CHALLENGE" ? "ICON_CHALLENGE" : "MANUAL_LINK_UNVERIFIED",
       verifiedAt: c.verified_at,
       updatedAt: c.updated_at
     }));
@@ -4114,7 +4136,55 @@ function createAuthService(db, opts = {}) {
       popup: isPopupReturnTo(stateRow.return_to)
     };
   }
+  function createIconChallenge(userId, acct) {
+    const seed = parseInt(sha256Hex(`${userId}|${acct.puuid}|${Math.floor(nowFn() / ICON_CHALLENGE_TTL_MS)}`).slice(0, 8), 16);
+    const pool = ICON_CHALLENGE_IDS.filter((i) => i !== acct.profileIconId);
+    const icon = pool[seed % pool.length];
+    const exp = nowFn() + ICON_CHALLENGE_TTL_MS;
+    const token = signIconChallenge({ uid: userId, puuid: acct.puuid, gameName: acct.gameName, tagLine: acct.tagLine, region: acct.region, icon, exp });
+    return { token, iconId: icon, expiresAt: new Date(exp).toISOString() };
+  }
+  function inspectIconChallenge(userId, token) {
+    const c = readIconChallenge(token);
+    if (!c || c.uid !== userId) throw new AuthError(400, "ICON_CHALLENGE_INVALID", "El desaf\xEDo no es v\xE1lido. Empez\xE1 de nuevo.");
+    return { puuid: c.puuid, region: c.region, iconId: c.icon, expiresAt: new Date(c.exp).toISOString() };
+  }
+  async function completeIconChallenge(userId, token, observedIconId) {
+    const c = readIconChallenge(token);
+    if (!c || c.uid !== userId) throw new AuthError(400, "ICON_CHALLENGE_INVALID", "El desaf\xEDo no es v\xE1lido. Empez\xE1 de nuevo.");
+    if (c.exp < nowFn()) throw new AuthError(410, "ICON_CHALLENGE_EXPIRED", "El desaf\xEDo venci\xF3. Empez\xE1 de nuevo.");
+    if (observedIconId !== c.icon) throw new AuthError(409, "ICON_CHALLENGE_MISMATCH", "Todav\xEDa no vemos el \xEDcono pedido en esa cuenta. Cambialo en el cliente de LoL y prob\xE1 de nuevo en unos segundos.");
+    const nowIso = new Date(nowFn()).toISOString();
+    const region = RIOT_REGIONS.includes(c.region) ? c.region : "LA1";
+    return db.transaction(async (tx) => {
+      const existing = await tx.queryOne("SELECT owner_user_id FROM claimed_riot_accounts WHERE puuid = $1", [c.puuid]);
+      if (existing && existing.owner_user_id !== userId) {
+        throw new AuthError(409, "RIOT_ACCOUNT_ALREADY_CLAIMED", "Esta cuenta de Riot ya fue reclamada y verificada por otro usuario en Draftmaster.");
+      }
+      if (existing) {
+        await tx.execute(`UPDATE claimed_riot_accounts SET game_name = $1, tag_line = $2, region = $3, ownership_verified = 1, verification_method = 'ICON_CHALLENGE', verified_at = $4, updated_at = $4 WHERE puuid = $5`, [c.gameName, c.tagLine, region, nowIso, c.puuid]);
+      } else {
+        await tx.execute(`INSERT INTO claimed_riot_accounts (puuid, owner_user_id, game_name, tag_line, region, ownership_verified, verification_method, verified_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, 1, 'ICON_CHALLENGE', $6, $6, $6)`, [c.puuid, userId, c.gameName, c.tagLine, region, nowIso]);
+      }
+      return { puuid: c.puuid, gameName: c.gameName, tagLine: c.tagLine, region, ownershipVerified: true, verificationMethod: "ICON_CHALLENGE", verifiedAt: nowIso, updatedAt: nowIso };
+    });
+  }
+  async function releaseClaimedAccount(userId, puuid) {
+    await db.execute(`DELETE FROM claimed_riot_accounts WHERE owner_user_id = $1 AND puuid = $2`, [userId, puuid]);
+  }
+  async function getProfileClaim(puuid) {
+    const row = await db.queryOne(
+      `SELECT c.owner_user_id, u.username, c.verified_at FROM claimed_riot_accounts c JOIN users u ON u.id = c.owner_user_id WHERE c.puuid = $1 AND c.ownership_verified = 1`,
+      [puuid]
+    );
+    return row ? { ownerUserId: row.owner_user_id, username: row.username, verifiedAt: row.verified_at } : null;
+  }
   return {
+    createIconChallenge,
+    inspectIconChallenge,
+    completeIconChallenge,
+    releaseClaimedAccount,
+    getProfileClaim,
     register,
     login,
     getSessionContext,

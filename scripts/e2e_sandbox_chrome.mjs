@@ -102,14 +102,16 @@ try {
 
   await send('Runtime.enable');
   await send('Page.enable');
+  // Detecta claves de traducción sin resolver visibles en pantalla (p. ej. "profile.role.ADC") en cualquier pantalla visitada.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `setInterval(() => { try { const m = document.body && document.body.innerText.match(/\\b(?:profile|hist|md|lm|board|nav|drawer|vod|mix|coachp|teamPrep|labs|settings|app|mc|hub|common)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)*\\b/); if (m && !window.__rk) { window.__rk = 1; console.error('CLAVE i18n SIN RESOLVER visible: ' + m[0]); } } catch (e) {} }, 600);` });
   // Aislamiento: el perfil de Chrome persiste entre ejecuciones; se limpia el origen para que Team Prep arranque vacío.
   await send('Storage.clearDataForOrigin', { origin: `http://localhost:${process.env.PORT || 3111}`, storageTypes: 'local_storage,indexeddb,cache_storage' }).catch(() => {});
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?sandbox=1` });
 
   step('01. Entra directo al Sandbox sin Decision Center (eliminado del sandbox)', await waitFor(`!!document.querySelector('#secondary-menu-trigger') && document.querySelectorAll('#decision-center').length === 0`, 45000));
   step(
-    '02. Menú secundario discreto presente e inicialmente oculto',
-    await ev(`!!document.querySelector('#secondary-menu-trigger') && !document.querySelector('#secondary-nav-drawer')`)
+    '02. Barra superior con menús por grupo (Draftear, Analizar, Laboratorios, Equipo); sin botón Sandbox ni menú emergente',
+    await ev(`document.querySelectorAll('[data-testid^="nav-group-"]').length === 4 && !document.querySelector('[role="dialog"][aria-modal="true"]') && !document.querySelector('[data-testid="nav-sandbox-btn"]')`)
   );
   await shot('01_sandbox_direct');
   step('03. Sin panel duplicado ai-strategic-counsel', await ev(`!document.querySelector('#ai-strategic-counsel')`));
@@ -243,9 +245,8 @@ try {
   // Escenario 14: Menú secundario discreto -> Team Prep (Draft Prep, Team, Roster, Pools, Match History, Stats, Calendar) -> volver al Sandbox
   await click(`[...document.querySelectorAll('button')].find(b=>/Ver Tablero/i.test(b.textContent))`);
   await sleep(250);
-  await click(`document.querySelector('#secondary-menu-trigger')`);
-  const drawerOpened = await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
-  await click(`document.querySelector('[data-testid="nav-draft_prep"]')`);
+    const drawerOpened = await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
+  await ev(`document.querySelector('[data-testid="nav-draft_prep"]').click()`);
   const draftPrepLoaded = await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]') && /Fearless Draft/i.test(document.body.innerText)`, 5000);
 
   // Crear serie Fearless y recorrer las 7 secciones
@@ -319,9 +320,8 @@ try {
   );
 
   // Escenario 14c: Match History sin duplicados y promoción explícita SAVED_DRAFT -> PLAYED_MATCH
-  await click(`document.querySelector('#secondary-menu-trigger')`);
-  await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
-  await click(`document.querySelector('[data-testid="nav-match_history"]')`);
+    await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
+  await ev(`document.querySelector('[data-testid="nav-match_history"]').click()`);
   await waitFor(`/Draft guardado \\(sin resultado\\)/i.test(document.body.innerText)`, 4000);
   const savedDraftCount = await ev(`(document.body.innerText.match(/Draft guardado \\(sin resultado\\)/gi) || []).length`);
   await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/Reg\\. WIN/i.test(b.textContent))`);
@@ -338,25 +338,25 @@ try {
 
 // Escenario 15c: la barra lateral entra DIRECTO a cada modo (sin menús intermedios) y el lobby ya no duplica accesos.
 try {
-  const openDrawer = async () => { await click(`document.querySelector('#secondary-menu-trigger')`); await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000); };
+  const openDrawer = async () => { await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000); };
   await openDrawer();
-  await click(`document.querySelector('[data-testid="nav-competitive"]')`);
+  await ev(`document.querySelector('[data-testid="nav-competitive"]').click()`);
   const comp = await waitFor(`!!document.querySelector('[data-testid="competitive-side-toggle"]')`, 6000);
   const noLobby = await ev(`!/Sala de Preparación Táctica/i.test(document.body.innerText)`);
   step('15c. Barra lateral → Modo Competitivo entra directo (sin menú intermedio)', comp && noLobby === true);
   await openDrawer();
-  await click(`document.querySelector('[data-testid="nav-sandbox"]')`);
+  await ev(`document.querySelector('[data-testid="nav-sandbox"]').click()`);
   const left = await waitFor(`!document.querySelector('[data-testid="competitive-side-toggle"]')`, 6000);
   step('15d. Barra lateral → Sandbox sale del Modo Competitivo', left);
   await openDrawer();
-  await click(`[...document.querySelectorAll('#secondary-nav-drawer button')].find(b=>/Torneo y Escenarios/i.test(b.textContent))`);
+  await ev(`[...document.querySelectorAll('#secondary-nav-drawer button')].find(b=>/Torneo y Escenarios/i.test(b.textContent)).click()`);
   await waitFor(`/Sala de Preparación Táctica/i.test(document.body.innerText)`, 4000);
   const lobbyText = await ev(`document.body.innerText`);
   const clean = !/Constructor Libre|Modo Competitivo \(En Vivo\)|ABRIR SANDBOX|Herramientas secundarias|Laboratorios de Entrenamiento/i.test(lobbyText) && /Draft de Torneo/i.test(lobbyText);
   step('15e. El lobby solo ofrece Torneo/Escenarios (sin Sandbox, Competitivo ni laboratorios duplicados)', clean);
   await shot('15e_lobby_simplificado');
   await openDrawer();
-  await click(`document.querySelector('[data-testid="nav-sandbox"]')`);
+  await ev(`document.querySelector('[data-testid="nav-sandbox"]').click()`);
   await sleep(400);
 } catch (e) { step('15c. Navegación directa por modos', false, e.message); }
 
@@ -387,13 +387,10 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await sleep(250);
   };
-  await click(`document.querySelector('#secondary-menu-trigger')`);
-  const drawerFocusIn = await waitFor(`(() => {
-    const d = document.querySelector('#secondary-nav-drawer');
-    return !!d && d.getAttribute('role') === 'dialog' && d.getAttribute('aria-modal') === 'true' && d.contains(document.activeElement);
-  })()`, 3000);
+    await click(`document.querySelector('[data-testid="nav-group-labs"]')`);
+  const drawerFocusIn = await waitFor(`(() => { const m = document.querySelector('[data-testid="nav-group-labs"]').parentElement.querySelector('[role="menu"]'); return !!m && getComputedStyle(m).display !== 'none'; })()`, 3000);
   await pressEscape();
-  const drawerRestored = await waitFor(`!document.querySelector('#secondary-nav-drawer') && document.activeElement?.id === 'secondary-menu-trigger'`, 3000);
+  const drawerRestored = await waitFor(`(() => { const m = document.querySelector('[data-testid="nav-group-labs"]').parentElement.querySelector('[role="menu"]'); return !!m && getComputedStyle(m).display === 'none'; })()`, 3000);
 
   await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
   const settingsDialogOpen = await waitFor(`(() => {
@@ -424,9 +421,8 @@ try {
 
   await send('Emulation.clearDeviceMetricsOverride');
   await sleep(200);
-  await click(`document.querySelector('#secondary-menu-trigger')`);
-  await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
-  await click(`document.querySelector('[data-testid="nav-roster"]')`);
+    await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
+  await ev(`document.querySelector('[data-testid="nav-roster"]').click()`);
   await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]')`, 4000);
   const tp768 = await checkViewportOverflow(768, 1024);
   const tp360 = await checkViewportOverflow(360, 740);
@@ -450,10 +446,9 @@ try {
   const leak = /\b(Guardar|Cancelar|Agregar|Campeón|Jugadores|Sincronización|Configuración|Cerrar|Buscar|Deshacer|Autocompletar)\b/;
   const lang = await ev(`document.documentElement.lang`);
   const boardText = await ev(`document.body.innerText`);
-  await click(`document.querySelector('#secondary-menu-trigger')`);
-  await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
+    await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
   const drawerText = await ev(`document.querySelector('#secondary-nav-drawer')?.innerText || ''`);
-  await click(`document.querySelector('[data-testid="nav-roster"]')`);
+  await ev(`document.querySelector('[data-testid="nav-roster"]').click()`);
   await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]')`, 4000);
   await sleep(300);
   const prepText = await ev(`document.querySelector('[data-testid="team-prep-workspace"]')?.innerText || ''`);
@@ -467,9 +462,8 @@ try {
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?sandbox=1` });
   await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
-  await click(`document.querySelector('#secondary-menu-trigger')`);
-  await waitFor(`!!document.querySelector('[data-testid="nav-import-match"]')`, 3000);
-  await click(`document.querySelector('[data-testid="nav-import-match"]')`);
+    await waitFor(`!!document.querySelector('[data-testid="nav-import-match"]')`, 3000);
+  await ev(`document.querySelector('[data-testid="nav-import-match"]').click()`);
   await waitFor(`!!document.querySelector('[data-testid="import-match-modal"]')`, 3000);
   await ev(`(() => { const i = document.querySelector('[data-testid="import-match-input"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'esto no es un id'); i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-testid="import-match-modal"] form').requestSubmit(); })()`);
   await waitFor(`!!document.querySelector('[data-testid="import-match-error"]')`, 3000);
@@ -491,10 +485,9 @@ try {
   const leak = /\b(Importar|Guardar|Cargar|Cancelar|Buscar|Borrar|Eliminar|Composición|Composiciones)\b/;
   const overflow = () => ev(`document.documentElement.scrollWidth - window.innerWidth`);
   const o1 = await overflow();
-  await click(`document.querySelector('#secondary-menu-trigger')`);
-  await waitFor(`!!document.querySelector('[data-testid="nav-import-match"]')`, 3000);
+    await waitFor(`!!document.querySelector('[data-testid="nav-import-match"]')`, 3000);
   const drawerLeak = ((await ev(`document.querySelector('#secondary-nav-drawer')?.innerText || ''`)).match(leak) || [])[0] || null;
-  await click(`document.querySelector('[data-testid="nav-import-match"]')`);
+  await ev(`document.querySelector('[data-testid="nav-import-match"]').click()`);
   await waitFor(`!!document.querySelector('[data-testid="import-match-modal"]')`, 3000);
   const modalFits = await ev(`(() => { const r = document.querySelector('[data-testid="import-match-modal"]').getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth + 1; })()`);
   const modalLeak = ((await ev(`document.querySelector('[data-testid="import-match-modal"]').innerText`)).match(leak) || [])[0] || null;
@@ -514,9 +507,8 @@ try {
   // Nombres por defecto guardados como datos del usuario (no son textos de interfaz)
   const seedNames = /Equipo (Principal|Azul|Rojo|Rival)|Mi Equipo|Jugador sin nombre/g;
   for (const id of ['team', 'draft_prep', 'champion_pools', 'match_history', 'stats', 'calendar']) {
-    await click(`document.querySelector('#secondary-menu-trigger')`);
-    await waitFor(`!!document.querySelector('[data-testid="nav-${id}"]')`, 3000);
-    await click(`document.querySelector('[data-testid="nav-${id}"]')`);
+        await waitFor(`!!document.querySelector('[data-testid="nav-${id}"]')`, 3000);
+    await ev(`document.querySelector('[data-testid="nav-${id}"]').click()`);
     await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]')`, 4000);
     await sleep(400);
     const txt = (await ev(`document.querySelector('[data-testid="team-prep-workspace"]')?.innerText || ''`)).replace(seedNames, '');
@@ -540,9 +532,8 @@ try { await ev(`localStorage.removeItem('draftmaster.locale')`); } catch {}
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?sandbox=1` });
   await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
-  await click(`document.querySelector('#secondary-menu-trigger')`);
-  await waitFor(`!!document.querySelector('[data-testid="nav-lab-counterpick"]')`, 3000);
-  await click(`document.querySelector('[data-testid="nav-lab-counterpick"]')`);
+    await waitFor(`!!document.querySelector('[data-testid="nav-lab-counterpick"]')`, 3000);
+  await ev(`document.querySelector('[data-testid="nav-lab-counterpick"]').click()`);
   await waitFor(`!!document.querySelector('[role="dialog"] [data-testid="cp-enemy-list"]')`, 5000);
   const clickBtn = (txt, scope = '[role="dialog"]') => click(`[...document.querySelectorAll('${scope} button')].find((b) => b.innerText.trim() === ${JSON.stringify(txt)})`);
   await clickBtn('ADC');
@@ -598,9 +589,8 @@ try {
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?sandbox=1` });
   await waitFor(`!!document.querySelector('#secondary-menu-trigger')`, 45000);
-  await click(`document.querySelector('#secondary-menu-trigger')`);
-  await waitFor(`!!document.querySelector('[data-testid="nav-competitive"]')`, 3000);
-  await click(`document.querySelector('[data-testid="nav-competitive"]')`);
+    await waitFor(`!!document.querySelector('[data-testid="nav-competitive"]')`, 3000);
+  await ev(`document.querySelector('[data-testid="nav-competitive"]').click()`);
   await waitFor(`!!document.querySelector('[data-champion-id]')`, 8000);
   for (let i = 0; i < 14; i++) {
     await click(`[...document.querySelectorAll('[data-champion-id]')].find((n) => !n.className.includes('cursor-not-allowed'))`);
@@ -764,7 +754,7 @@ try {
   const p0 = await waitFor(`!!document.querySelector('[data-testid="profile-empty"]') && !!document.querySelector('[data-testid="profile-input"]')`, 45000);
   await ev(`(() => { const i = document.querySelector('[data-testid="profile-input"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'sin-tag'); i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-testid="profile-search"]').requestSubmit(); })()`);
   const p1 = await waitFor(`!!document.querySelector('[data-testid="profile-error"]')`, 4000);
-  await ev(`document.querySelector('[data-testid="profile-go-features"]').click()`);
+  await ev(`document.querySelector('[data-testid="profile-go-sandbox"]').click()`);
   const p2 = await waitFor(`!!document.querySelector('[data-testid="nav-profile"]')`, 4000);
   await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   step('36. Pantalla de inicio = Perfil (búsqueda por Riot ID, validación y acceso al hub)', p0 && p1 && p2, `empty=${p0} err=${p1} hub=${p2}`);
@@ -773,8 +763,8 @@ try {
 
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/` });
-  await waitFor(`!!document.querySelector('[data-testid="profile-go-features"]')`, 45000);
-  await ev(`document.querySelector('[data-testid="profile-go-features"]').click()`);
+  await waitFor(`!!document.querySelector('[data-testid="profile-go-sandbox"]')`, 45000);
+  await ev(`document.querySelector('[data-testid="profile-go-sandbox"]').click()`);
   await waitFor(`!!document.querySelector('[data-testid="nav-lab-matchups"]')`, 4000);
   await ev(`document.querySelector('[data-testid="nav-lab-matchups"]').click()`);
   const m0 = await waitFor(`!!document.querySelector('[data-testid="ladder-matchups-page"]') && document.querySelectorAll('[data-testid="lm-grid"] button').length > 0`, 15000);

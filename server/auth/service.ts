@@ -6,6 +6,7 @@
  * Google OAuth/OIDC y Riot Sign On (RSO).
  */
 
+import { createHmac } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { SqlDatabase, SqlExecutor } from '../db/client';
 import { RIOT_REGIONS } from '../teamPrepHelpers';
@@ -26,6 +27,7 @@ import {
   hashPassword,
   runDummyPasswordCheck,
   sha256Hex,
+  timingSafeEqualString,
   verifyPassword,
 } from './crypto';
 import {
@@ -216,6 +218,28 @@ export function isPopupReturnTo(returnTo: string | null | undefined): boolean {
   return typeof returnTo === 'string' && returnTo.includes('dm_oauth_popup=1');
 }
 
+
+/** Íconos de invocador que toda cuenta posee (0–28), usados como desafío de propiedad. */
+const ICON_CHALLENGE_IDS = Array.from({ length: 29 }, (_, i) => i);
+const ICON_CHALLENGE_TTL_MS = 30 * 60 * 1000;
+
+function iconChallengeKey(): string {
+  // Clave derivada de secretos del servidor; nunca se expone al cliente.
+  return sha256Hex(`dm-icon-challenge|${process.env.AUTH_SIGNING_SECRET || ''}|${process.env.DATABASE_URL || ''}|${process.env.RIOT_RSO_CLIENT_SECRET || ''}`);
+}
+function signIconChallenge(payload: Record<string, unknown>): string {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = createHmac('sha256', iconChallengeKey()).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+function readIconChallenge(token: string): { uid: string; puuid: string; gameName: string; tagLine: string; region: string; icon: number; exp: number } | null {
+  const [body, sig] = String(token || '').split('.');
+  if (!body || !sig) return null;
+  const expected = createHmac('sha256', iconChallengeKey()).update(body).digest('base64url');
+  if (!timingSafeEqualString(sig, expected)) return null;
+  try { return JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { return null; }
+}
+
 export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}) {
   const nowFn = opts.nowFn ?? (() => Date.now());
   const fetchImpl = opts.fetchFn ?? fetch;
@@ -300,7 +324,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
       region: (RIOT_REGIONS.includes(c.region as RiotRegion) ? c.region : 'LA1') as RiotRegion,
       ownershipVerified: Boolean(c.ownership_verified),
       verificationMethod:
-        c.verification_method === 'RIOT_RSO' ? 'RIOT_RSO' : 'MANUAL_LINK_UNVERIFIED',
+        c.verification_method === 'RIOT_RSO' ? 'RIOT_RSO' : c.verification_method === 'ICON_CHALLENGE' ? 'ICON_CHALLENGE' : 'MANUAL_LINK_UNVERIFIED',
       verifiedAt: c.verified_at,
       updatedAt: c.updated_at,
     }));
@@ -1526,7 +1550,63 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     };
   }
 
+  /** Paso 1 de la reclamación por ícono: elige un ícono distinto del actual y devuelve un token firmado con vencimiento. */
+  function createIconChallenge(userId: string, acct: { puuid: string; gameName: string; tagLine: string; region: RiotRegion; profileIconId: number | null }) {
+    const seed = parseInt(sha256Hex(`${userId}|${acct.puuid}|${Math.floor(nowFn() / ICON_CHALLENGE_TTL_MS)}`).slice(0, 8), 16);
+    const pool = ICON_CHALLENGE_IDS.filter((i) => i !== acct.profileIconId);
+    const icon = pool[seed % pool.length];
+    const exp = nowFn() + ICON_CHALLENGE_TTL_MS;
+    const token = signIconChallenge({ uid: userId, puuid: acct.puuid, gameName: acct.gameName, tagLine: acct.tagLine, region: acct.region, icon, exp });
+    return { token, iconId: icon, expiresAt: new Date(exp).toISOString() };
+  }
+
+  /** Datos públicos del desafío (cuenta a verificar e ícono pedido) para consultar a Riot antes de completarlo. */
+  function inspectIconChallenge(userId: string, token: string) {
+    const c = readIconChallenge(token);
+    if (!c || c.uid !== userId) throw new AuthError(400, 'ICON_CHALLENGE_INVALID', 'El desafío no es válido. Empezá de nuevo.');
+    return { puuid: c.puuid, region: c.region, iconId: c.icon, expiresAt: new Date(c.exp).toISOString() };
+  }
+
+  /** Paso 2: si el ícono actual de la cuenta coincide con el pedido, la cuenta queda reclamada y verificada. */
+  async function completeIconChallenge(userId: string, token: string, observedIconId: number | null) {
+    const c = readIconChallenge(token);
+    if (!c || c.uid !== userId) throw new AuthError(400, 'ICON_CHALLENGE_INVALID', 'El desafío no es válido. Empezá de nuevo.');
+    if (c.exp < nowFn()) throw new AuthError(410, 'ICON_CHALLENGE_EXPIRED', 'El desafío venció. Empezá de nuevo.');
+    if (observedIconId !== c.icon) throw new AuthError(409, 'ICON_CHALLENGE_MISMATCH', 'Todavía no vemos el ícono pedido en esa cuenta. Cambialo en el cliente de LoL y probá de nuevo en unos segundos.');
+    const nowIso = new Date(nowFn()).toISOString();
+    const region = (RIOT_REGIONS.includes(c.region as RiotRegion) ? c.region : 'LA1') as RiotRegion;
+    return db.transaction(async (tx) => {
+      const existing = await tx.queryOne<{ owner_user_id: string }>('SELECT owner_user_id FROM claimed_riot_accounts WHERE puuid = $1', [c.puuid]);
+      if (existing && existing.owner_user_id !== userId) {
+        throw new AuthError(409, 'RIOT_ACCOUNT_ALREADY_CLAIMED', 'Esta cuenta de Riot ya fue reclamada y verificada por otro usuario en Draftmaster.');
+      }
+      if (existing) {
+        await tx.execute(`UPDATE claimed_riot_accounts SET game_name = $1, tag_line = $2, region = $3, ownership_verified = 1, verification_method = 'ICON_CHALLENGE', verified_at = $4, updated_at = $4 WHERE puuid = $5`, [c.gameName, c.tagLine, region, nowIso, c.puuid]);
+      } else {
+        await tx.execute(`INSERT INTO claimed_riot_accounts (puuid, owner_user_id, game_name, tag_line, region, ownership_verified, verification_method, verified_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, 1, 'ICON_CHALLENGE', $6, $6, $6)`, [c.puuid, userId, c.gameName, c.tagLine, region, nowIso]);
+      }
+      return { puuid: c.puuid, gameName: c.gameName, tagLine: c.tagLine, region, ownershipVerified: true, verificationMethod: 'ICON_CHALLENGE' as const, verifiedAt: nowIso, updatedAt: nowIso };
+    });
+  }
+
+  /** Quita la reclamación de una cuenta de Riot del usuario (el perfil queda libre para reclamarse otra vez). */
+  async function releaseClaimedAccount(userId: string, puuid: string) {
+    await db.execute(`DELETE FROM claimed_riot_accounts WHERE owner_user_id = $1 AND puuid = $2`, [userId, puuid]);
+  }
+
+  /** Dueño verificado de un perfil (para mostrar "reclamado"), sin exponer datos privados. */
+  async function getProfileClaim(puuid: string) {
+    const row = await db.queryOne<{ owner_user_id: string; username: string; verified_at: string | null }>(
+      `SELECT c.owner_user_id, u.username, c.verified_at FROM claimed_riot_accounts c JOIN users u ON u.id = c.owner_user_id WHERE c.puuid = $1 AND c.ownership_verified = 1`, [puuid]);
+    return row ? { ownerUserId: row.owner_user_id, username: row.username, verifiedAt: row.verified_at } : null;
+  }
+
   return {
+    createIconChallenge,
+    inspectIconChallenge,
+    completeIconChallenge,
+    releaseClaimedAccount,
+    getProfileClaim,
     register,
     login,
     getSessionContext,

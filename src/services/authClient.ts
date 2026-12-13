@@ -124,6 +124,23 @@ export async function fetchCurrentSession(): Promise<{
   return requestJson('/api/auth/me', { method: 'GET' });
 }
 
+export interface IconChallenge { token: string; iconId: number; expiresAt: string; gameName: string; tagLine: string; region: string; currentIconId: number | null }
+export interface ProfileClaimInfo { claimed: boolean; username: string | null; mine: boolean; verifiedAt: string | null }
+
+/** Reclamar un perfil de Riot sin RSO: se pide poner un ícono concreto y se verifica con la API de Riot. */
+export async function startIconChallenge(params: { gameName: string; tagLine: string; region: string }): Promise<IconChallenge> {
+  return requestJson('/api/auth/riot/icon-challenge', { method: 'POST', body: JSON.stringify(params) });
+}
+export async function verifyIconChallenge(token: string): Promise<{ claimed: { puuid: string; gameName: string; tagLine: string; region: string } }> {
+  return requestJson('/api/auth/riot/icon-verify', { method: 'POST', body: JSON.stringify({ token }) });
+}
+export async function releaseProfileClaim(puuid: string): Promise<{ released: true }> {
+  return requestJson('/api/auth/riot/release', { method: 'POST', body: JSON.stringify({ puuid }) });
+}
+export async function fetchProfileClaim(puuid: string): Promise<ProfileClaimInfo> {
+  return requestJson(`/api/auth/riot/claim?puuid=${encodeURIComponent(puuid)}`, { method: 'GET' });
+}
+
 export async function registerAccount(params: {
   username: string;
   email: string;

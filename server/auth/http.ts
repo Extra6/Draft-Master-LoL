@@ -6,6 +6,7 @@
  * Reutilizable en `server.ts` y `api/auth.ts` (Vercel Serverless).
  */
 
+import { getSharedRiotService } from '../riotHttp';
 import type { ServerResponse } from 'node:http';
 import { getSharedDatabase, SqlDatabase } from '../db/client';
 import { applySecurityHeaders, handleApiCors, redactSensitiveText } from '../httpSecurity';
@@ -181,7 +182,9 @@ export async function dispatchAuthRequest(
       routeKey === 'verify-email' ||
       routeKey === 'resend-verification' ||
       routeKey === 'password' ||
-      routeKey === 'account';
+      routeKey === 'account' ||
+      routeKey === 'riot/icon-challenge' ||
+      routeKey === 'riot/icon-verify';
 
     const limiter = isSensitive ? authStrictLimiter : authGeneralLimiter;
     const verdict = limiter.check(ip);
@@ -590,6 +593,44 @@ export async function dispatchAuthRequest(
         }
         throw cbErr;
       }
+    }
+
+    // GET /api/auth/riot/claim?puuid=...  (público: ¿este perfil ya tiene dueño verificado?)
+    if (routeKey === 'riot/claim') {
+      if (method !== 'GET') { res.setHeader('Allow', 'GET'); sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá GET.' }); return; }
+      const puuid = searchParams.get('puuid') || '';
+      if (!/^[A-Za-z0-9_-]{20,100}$/.test(puuid)) { sendJson(res, 400, { code: 'INVALID_PUUID', error: 'puuid inválido.' }); return; }
+      const claim = await authService.getProfileClaim(puuid);
+      const ctx = await resolveAuthenticatedSession(req, authService);
+      sendJson(res, 200, { claimed: !!claim, username: claim?.username ?? null, mine: !!(claim && ctx && claim.ownerUserId === ctx.user.id), verifiedAt: claim?.verifiedAt ?? null });
+      return;
+    }
+
+    // POST /api/auth/riot/icon-challenge  { gameName, tagLine, region }
+    if (routeKey === 'riot/icon-challenge' || routeKey === 'riot/icon-verify' || routeKey === 'riot/release') {
+      if (method !== 'POST') { res.setHeader('Allow', 'POST'); sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' }); return; }
+      const ctx = await resolveAuthenticatedSession(req, authService);
+      if (!ctx) { sendJson(res, 401, { code: 'AUTH_REQUIRED', error: 'Iniciá sesión para reclamar un perfil.' }); return; }
+      const csrf = verifyCsrfAndOrigin(req, ctx.csrfSecret);
+      if (!csrf.ok) { sendJson(res, 403, { code: csrf.code, error: csrf.error }); return; }
+      const body = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
+      const riot = getSharedRiotService();
+      if (routeKey === 'riot/icon-challenge') {
+        const acct = await riot.resolveAccount({ gameName: body.gameName, tagLine: body.tagLine, region: body.region, forceRefresh: true });
+        const ch = authService.createIconChallenge(ctx.user.id, acct);
+        sendJson(res, 200, { ...ch, gameName: acct.gameName, tagLine: acct.tagLine, region: acct.region, currentIconId: acct.profileIconId });
+        return;
+      }
+      if (routeKey === 'riot/icon-verify') {
+        const info = authService.inspectIconChallenge(ctx.user.id, String(body.token || ''));
+        const acct = await riot.resolveAccount({ puuid: info.puuid, region: info.region, forceRefresh: true });
+        const claimed = await authService.completeIconChallenge(ctx.user.id, String(body.token || ''), acct.profileIconId);
+        sendJson(res, 200, { claimed });
+        return;
+      }
+      await authService.releaseClaimedAccount(ctx.user.id, String(body.puuid || ''));
+      sendJson(res, 200, { released: true });
+      return;
     }
 
     // GET /api/auth/riot/start

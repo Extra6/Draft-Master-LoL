@@ -102,6 +102,17 @@ async function run(): Promise<void> {
   const unused = esKeys.filter((k) => !allSrc.includes(`'${k}'`) && !allSrc.includes(`"${k}"`) && !dynamicPrefixes.some((pr) => k.startsWith(pr)));
   assert.deepEqual(unused, [], `Claves i18n sin usar: ${unused.join(', ')}`);
 
+  // Claves construidas con valores de enums del código: cada valor debe tener traducción (evita mostrar "profile.role.ADC" en pantalla).
+  const enums: Record<string, string[]> = {
+    'profile.role.': ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'],
+    'hist.queue.': ['ALL', 'SOLO', 'FLEX', 'NORMAL', 'CLASH', 'OTHER'],
+    'hist.result.': ['ALL', 'WIN', 'LOSS'],
+    'profile.q.': ['SOLO', 'FLEX', 'NORMAL', 'ARAM', 'ARENA'],
+    'board.class': ['Tank', 'Mage', 'Assassin', 'Marksman', 'Support', 'Fighter'],
+    'mix.class.': ['Tank', 'Mage', 'Assassin', 'Marksman', 'Support', 'Fighter'],
+  };
+  for (const [pre, vals] of Object.entries(enums)) for (const v of vals) assert.ok(esKeys.includes(pre + v), `Falta la clave i18n ${pre}${v}`);
+
   console.log(`i18n checks passed (${esKeys.length} keys verified in ES & EN).`);
 }
 

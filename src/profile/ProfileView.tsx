@@ -18,6 +18,8 @@ import { useDdragon } from '../companion/detail/useDdragon';
 import { ladderRoleBaseline } from '../utils/ladderRelations';
 import { championPool, duoPartners, perfOverview, profileScore, radar, recentSummary, rolePreference, styleTags, type RadarAxis } from './profileStats';
 import { loadRankHistory, rankLabel, rankValue, recordRank, winRateOf, type RankSnap } from './rankHistory';
+import ClaimProfile from './ClaimProfile';
+import type { AuthUser } from '../teamPrep/types';
 import { AnalysisFilterBar, ChampionsTable, MasteryList, useAnalysisFilter } from './ProfileTabs';
 import { loadOwnProfile, loadRecentProfiles, parseRiotId, saveOwnProfile, setActiveProfile, type ProfileRef } from './profileStore';
 
@@ -133,7 +135,7 @@ function LiveTab({ me, champs }: { me: ProfileRef; champs: Map<string, Champion>
   );
 }
 
-export default function ProfileView({ onOpenSandbox, onOpenFeatures }: { onOpenSandbox: () => void; onOpenFeatures: () => void }) {
+export default function ProfileView({ onOpenSandbox, authUser = null, onOpenAccount = () => {}, onClaimChanged = () => {} }: { onOpenSandbox: () => void; authUser?: AuthUser | null; onOpenAccount?: () => void; onClaimChanged?: () => void }) {
   const { t } = useTranslation();
   const [active, setActive] = useState<ProfileRef | null>(null);
   const [own, setOwn] = useState(() => loadOwnProfile());
@@ -292,7 +294,6 @@ export default function ProfileView({ onOpenSandbox, onOpenFeatures }: { onOpenS
             {recents.length > 0 && <div className="flex flex-wrap justify-center gap-2">{recents.map((r) => <button key={r.puuid} type="button" onClick={() => { setActive(r); setRegion(r.region); }} className="px-2 py-1 rounded border border-white/15 text-xs text-lo-silver hover:text-lo-gold">{r.gameName}#{r.tagLine}</button>)}</div>}
             <div className="flex justify-center gap-2 pt-2">
               <button type="button" data-testid="profile-go-sandbox" onClick={onOpenSandbox} className="px-3 py-1.5 rounded border border-white/20 text-xs text-lo-silver hover:text-lo-gold">{t('profile.goSandbox')}</button>
-              <button type="button" data-testid="profile-go-features" onClick={onOpenFeatures} className="px-3 py-1.5 rounded border border-white/20 text-xs text-lo-silver hover:text-lo-gold">{t('profile.allFeatures')}</button>
             </div>
           </div>
         ) : (
@@ -316,6 +317,7 @@ export default function ProfileView({ onOpenSandbox, onOpenFeatures }: { onOpenS
                 </>
               )}
             </div>
+            <ClaimProfile active={active} authUser={authUser} version={version} onOpenAccount={onOpenAccount} onClaimChanged={(c) => { if (c) saveAsOwn(); onClaimChanged(); }} />
             {searchForm}
             {error && <div className="text-xs text-red-300" data-testid="profile-error">{error}</div>}
             {sync.error && <div className="text-[11px] text-amber-300">{sync.error}</div>}

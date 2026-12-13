@@ -167,3 +167,30 @@ html[data-text-size='large'] { --fs-8: 12px; --fs-9: 13px; --fs-10: 13.5px; --fs
 }
 html[data-text-size='large'] .text-xs { font-size: 0.9rem; }
 html[data-text-size='large'] .text-sm { font-size: 1.025rem; }
+
+/* Todo es pantalla completa: ninguna ventana emergente. Los diálogos ocupan toda el área bajo la barra superior (que sigue visible para navegar). */
+:root { --dm-topbar: 3rem; }
+@media (min-width: 64rem) { :root { --dm-topbar: 3.5rem; } }
+.fixed[aria-modal="true"],
+.fixed:has(> [aria-modal="true"]) {
+  top: var(--dm-topbar) !important;
+  padding: 0 !important;
+  background: var(--color-lo-deep, #0b0e13) !important;
+  backdrop-filter: none !important;
+  align-items: stretch !important;
+  justify-content: stretch !important;
+  z-index: 45 !important;
+  overflow-y: auto !important;
+}
+.fixed[aria-modal="true"] > .fixed.inset-0:empty,
+.fixed:has(> [aria-modal="true"]) > .fixed.inset-0:empty { display: none !important; }
+[aria-modal="true"]:not(.fixed),
+.fixed[aria-modal="true"] > [class*="max-w-"] {
+  max-width: none !important;
+  width: 100% !important;
+  max-height: none !important;
+  min-height: 100% !important;
+  border-radius: 0 !important;
+  border-width: 0 !important;
+  box-shadow: none !important;
+}

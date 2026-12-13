@@ -145,7 +145,7 @@ const LadderMatchupsModal = lazy(() => import("./components/LadderMatchupsModal"
 const CompositionBuilderLabModal = lazy(() => import("./components/CompositionBuilderLabModal"));
 const DraftReplayModal = lazy(() => import("./components/DraftReplayModal"));
 const ImportMatchModal = lazy(() => import("./components/ImportMatchModal"));
-const SecondaryNavDrawer = lazy(() => import("./components/SecondaryNavDrawer"));
+const DataPage = lazy(() => import("./components/DataPage"));
 const ProfileView = lazy(() => import("./profile/ProfileView"));
 const TeamPrepWorkspace = lazy(() => import("./components/teamPrep/TeamPrepWorkspace"));
 import SandboxPrepStrip from "./components/teamPrep/SandboxPrepStrip";
@@ -356,7 +356,6 @@ export default function App() {
   // Navigation & Team Prep Workspace (Sandbox is primary, menu is discrete & initially hidden)
   const [builderGuideHidden, setBuilderGuideHidden] = useState<boolean>(() => { try { return localStorage.getItem("dm_builder_guide_hidden") === "1"; } catch { return false; } });
   const [activeSection, setActiveSection] = useState<AppSection>(() => (typeof window !== "undefined" && !window.location.search && !window.location.hash ? "PROFILE" : "SANDBOX"));
-  const [secondaryMenuOpen, setSecondaryMenuOpen] = useState(false);
   const [initialTeamPrepLoad] = useState(() => loadTeamPrepWorkspaceWithStatus());
   const [teamPrepWorkspace, setTeamPrepWorkspace] = useState<TeamPrepWorkspaceState>(
     () => initialTeamPrepLoad.workspace,
@@ -496,6 +495,12 @@ export default function App() {
 
   // Lobby Staging States (direct entry into Sandbox by default)
   const [showLobby, setShowLobby] = useState(false);
+  /** Cierra cualquier pantalla/ventana abierta (ajustes, cuenta, laboratorios…) antes de navegar. */
+  const closeOverlays = () => {
+    setShowConfig(false); setShowAccountModal(false); setShowMechanicalLab(false); setShowCounterpickLab(false);
+    setShowCompBuilderLab(false); setShowDraftReplay(false); setShowImportMatch(false); setShowTacticalProgressModal(false);
+    setShowDiagnostics(false); setShowLearningModal(false); setShowPractice(false); setSelectedCodexChamp(null);
+  };
   const [selectedFormat, setSelectedFormat] = useState<
     "TOURNAMENT" | "SCENARIO"
   >("TOURNAMENT");
@@ -2752,13 +2757,28 @@ export default function App() {
         isBuilderMode={isBuilderMode}
         turnIndex={draft?.turnIndex || 0}
         authUser={authUser}
-        onOpenMenu={() => setSecondaryMenuOpen(true)}
-        onBackToSandbox={() => setActiveSection("SANDBOX")}
+        nav={{
+          activeSection,
+          isLobbyOpen: showLobby,
+          isCompetitiveMode,
+          canOpenReplay: Boolean(draft && draft.turnIndex > 0),
+          onOpenSandbox: () => { closeOverlays(); setShowLobby(false); setActiveSection("SANDBOX"); if (isCompetitiveMode) void toggleBuilderMode(); },
+          onOpenCompetitive: () => { closeOverlays(); setShowLobby(false); setActiveSection("SANDBOX"); if (!(isCompetitiveMode && draft)) enterCompetitiveMode(); },
+          onSelectSection: (sec) => { closeOverlays(); setShowLobby(false); setActiveSection(sec); },
+          onOpenDraftLobby: () => { closeOverlays(); setActiveSection("SANDBOX"); setShowLobby(true); },
+          onOpenMechanicalLab: () => { closeOverlays(); setShowMechanicalLab(true); },
+          onOpenCounterpickLab: () => { closeOverlays(); setShowCounterpickLab(true); },
+          onOpenCompBuilderLab: () => { closeOverlays(); setShowCompBuilderLab(true); },
+          onOpenTacticalProgress: () => { closeOverlays(); setShowTacticalProgressModal(true); },
+          onOpenImportMatch: () => { closeOverlays(); setShowImportMatch(true); },
+          onOpenDraftReplay: () => { closeOverlays(); setShowDraftReplay(true); },
+        }}
         onOpenAccount={() => {
+          closeOverlays();
           setAccountModalTab(authUser ? "PROFILE" : "LOGIN");
           setShowAccountModal(true);
         }}
-        onOpenSettings={() => setShowConfig(true)}
+        onOpenSettings={() => { closeOverlays(); setShowConfig(true); }}
       />
       <AppBanners
         authBanner={authBanner}
@@ -2769,13 +2789,18 @@ export default function App() {
         cloudSyncError={cloudSyncError}
         onRetryCloudSync={retryCloudSync}
         onClearCloudSyncError={clearCloudSyncError}
-        onOpenFeatures={() => setSecondaryMenuOpen(true)}
       />
       <main className="flex-1 flex flex-col lg:flex-row overflow-hidden relative bg-lo-deep">
         {!showLobby && activeSection === "PROFILE" ? (
           <SectionErrorBoundary sectionName={t("profile.title")} resetKey="profile" onReset={() => setActiveSection("SANDBOX")}>
             <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-lo-deep text-xs uppercase tracking-[0.2em] text-lo-gold/70 font-mono">{t("profile.loading")}</div>}>
-              <ProfileView onOpenSandbox={() => setActiveSection("SANDBOX")} onOpenFeatures={() => setSecondaryMenuOpen(true)} />
+              <ProfileView onOpenSandbox={() => setActiveSection("SANDBOX")} authUser={authUser} onOpenAccount={() => { closeOverlays(); setShowAccountModal(true); }} onClaimChanged={() => { void fetchCurrentSession().then((r) => setAuthUser(r.user)).catch(() => {}); }} />
+            </Suspense>
+          </SectionErrorBoundary>
+        ) : !showLobby && activeSection === "DATA" ? (
+          <SectionErrorBoundary sectionName={t("hub.data")} resetKey="data" onReset={() => setActiveSection("SANDBOX")}>
+            <Suspense fallback={<div className="flex-1 bg-lo-deep" />}>
+              <DataPage onClose={() => setActiveSection("SANDBOX")} />
             </Suspense>
           </SectionErrorBoundary>
         ) : !showLobby && activeSection === "MATCHUPS" ? (
@@ -3606,7 +3631,6 @@ export default function App() {
           setShowCounterpickLab(false);
           setShowCompBuilderLab(false);
           setShowDraftReplay(false);
-          setSecondaryMenuOpen(false);
           setShowAccountModal(false);
           setMigrationState(null);
         }}
@@ -3723,54 +3747,6 @@ export default function App() {
           />
         )}
       </Suspense>
-
-      {secondaryMenuOpen && (
-        <Suspense fallback={null}>
-          <SecondaryNavDrawer
-            isOpen={secondaryMenuOpen}
-            onClose={() => setSecondaryMenuOpen(false)}
-            activeSection={activeSection}
-            isLobbyOpen={showLobby}
-            isCompetitiveMode={isCompetitiveMode}
-            onOpenSandbox={() => {
-              setShowLobby(false);
-              setActiveSection("SANDBOX");
-              if (isCompetitiveMode) void toggleBuilderMode(); // sale del modo competitivo conservando el tablero
-            }}
-            onOpenCompetitive={() => {
-              setShowLobby(false);
-              setActiveSection("SANDBOX");
-              if (!(isCompetitiveMode && draft)) enterCompetitiveMode();
-            }}
-            onSelectSection={(sec) => {
-              setShowLobby(false);
-              setActiveSection(sec);
-            }}
-            onOpenDraftLobby={() => {
-              setActiveSection("SANDBOX");
-              setShowLobby(true);
-            }}
-            onOpenMechanicalLab={() => setShowMechanicalLab(true)}
-            onOpenCounterpickLab={() => setShowCounterpickLab(true)}
-            onOpenLadderMatchups={() => { setShowLobby(false); setActiveSection("MATCHUPS"); }}
-            onOpenCompBuilderLab={() => setShowCompBuilderLab(true)}
-            onOpenTacticalProgress={() => setShowTacticalProgressModal(true)}
-            onOpenImportMatch={() => setShowImportMatch(true)}
-            onOpenDraftReplay={() => setShowDraftReplay(true)}
-            onOpenAccount={() => {
-              setAccountModalTab(authUser ? "PROFILE" : "LOGIN");
-              setShowAccountModal(true);
-            }}
-            authUser={authUser}
-            canOpenReplay={Boolean(draft && draft.turnIndex > 0)}
-            activeSeriesTitle={sandboxPrepContext.activeSeries?.title}
-            activeOwnTeamName={sandboxPrepContext.ownTeam?.name}
-            canInstallApp={pwa.canInstall}
-            onInstallApp={() => void pwa.triggerInstall()}
-            onOpenDiagnostics={() => setShowDiagnostics(true)}
-          />
-        </Suspense>
-      )}
 
       {showDiagnostics && (
         <Suspense fallback={null}>
