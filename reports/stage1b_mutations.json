@@ -1,0 +1,67 @@
+{
+  "generatedAt": "2026-12-13T16:35:12.860Z",
+  "isolatedWorkspaceMode": "OS_TMPDIR_COPY_DELETED_IN_FINALLY",
+  "productionRepoUntouched": true,
+  "totalMutants": 7,
+  "killedCount": 7,
+  "survivedCount": 0,
+  "mutationScorePct": 100,
+  "outcomes": [
+    {
+      "id": "M1_BLINK_TO_DASH",
+      "name": "Mutar propiedad de BLINK como si fuera DASH",
+      "targetFile": "src/engines/interactions/abilityModels.ts",
+      "status": "KILLED",
+      "killedBy": "AssertionError [ERR_ASSERTION]: Ezreal:E es blink puro y NO debe marcar selfDash=true",
+      "elapsedMs": 2651
+    },
+    {
+      "id": "M2_CLEANSE_TO_IMMUNE",
+      "name": "Mutar CLEANSE como si otorgara inmunidad total al CC",
+      "targetFile": "src/engines/interactions/abilityModels.ts",
+      "status": "KILLED",
+      "killedBy": "AssertionError [ERR_ASSERTION]: Alistar debe tener ccGuard.mode === CLEANSE",
+      "elapsedMs": 2828
+    },
+    {
+      "id": "M3_SHIELD_TO_HEAL",
+      "name": "Tratar curación como escudo en checkShieldBreakCounter",
+      "targetFile": "src/utils/mechanicalInteractions.ts",
+      "status": "KILLED",
+      "killedBy": "AssertionError [ERR_ASSERTION]: Blitzcrank shield-break no debe disparar counter de escudos contra Soraka sin escudos de kit",
+      "elapsedMs": 2835
+    },
+    {
+      "id": "M4_UNSTOPPABLE_GLOBAL",
+      "name": "Convertir UNSTOPPABLE_DURING_CAST puntual en inmunidad global",
+      "targetFile": "src/engines/interactions/abilityModels.ts",
+      "status": "KILLED",
+      "killedBy": "AssertionError [ERR_ASSERTION]: Ornn debe conservar UNSTOPPABLE en su habilidad",
+      "elapsedMs": 2851
+    },
+    {
+      "id": "M5_ALTERED_RANGE",
+      "name": "Alterar el alcance de un campeón en datos canónicos",
+      "targetFile": "src/utils/championCapabilities.ts",
+      "status": "KILLED",
+      "killedBy": "AssertionError [ERR_ASSERTION]: Azir: CANONICAL_ATTACK_RANGES (150) difiere de CAPABILITY_REGISTRY (550)",
+      "elapsedMs": 2651
+    },
+    {
+      "id": "M6_DUPLICATE_INTERACTION",
+      "name": "Duplicar interacciones en la agregación de tablero",
+      "targetFile": "src/engines/interactions/deriver.ts",
+      "status": "KILLED",
+      "killedBy": "AssertionError [ERR_ASSERTION]: Doble conteo en scanBoardInteractions: ALLY:brand~evelynn:CADENA_DE_CONTROL",
+      "elapsedMs": 2887
+    },
+    {
+      "id": "M7_SELF_TO_ALLY_PROTECTION",
+      "name": "Reclasificar autoprotección (Sivir E) como rescate a aliados",
+      "targetFile": "src/utils/championCapabilitiesData/capabilities4.ts",
+      "status": "KILLED",
+      "killedBy": "AssertionError [ERR_ASSERTION]: Sivir autoprotección no debe marcar hasAllyRescue=true",
+      "elapsedMs": 2899
+    }
+  ]
+}

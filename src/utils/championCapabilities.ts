@@ -140,7 +140,7 @@ export const CANONICAL_ATTACK_RANGES: Record<string, number> = {
   "ashe": 600,
   "aurelionsol": 550,
   "aurora": 550,
-  "azir": 525,
+  "azir": 550,
   "bard": 500,
   "belveth": 150,
   "blitzcrank": 125,

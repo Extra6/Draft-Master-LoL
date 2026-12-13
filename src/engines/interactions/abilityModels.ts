@@ -146,10 +146,14 @@ function fromProfile(p: AbilityEffectProfile): AbilityModel[] {
       m.facts.push(profileFact(id, inv.abilityKey, 'INVULNERABLE', 'true'));
     }
   }
-  if (p.antiDash && (p.antiDash.blocksDashes || p.antiDash.type === 'ANTI_DASH_ZONE')) {
+  if (p.antiDash && p.antiDash.type === 'ANTI_DASH_ZONE' && p.antiDash.blocksDashes) {
     const m = get(p.antiDash.abilityKey, p.antiDash.abilityName);
-    m.zone = { ...(m.zone ?? { shape: 'AREA' }), interceptsDashes: p.antiDash.blocksDashes };
-    if (p.antiDash.blocksDashes) m.facts.push(profileFact(id, p.antiDash.abilityKey, 'INTERCEPTS_DASHES', 'true'));
+    m.zone = { ...(m.zone ?? { shape: 'AREA' }), interceptsDashes: true };
+    m.facts.push(profileFact(id, p.antiDash.abilityKey, 'INTERCEPTS_DASHES', 'true'));
+  } else if (p.antiDash && p.antiDash.type === 'GROUNDING') {
+    const m = get(p.antiDash.abilityKey, p.antiDash.abilityName);
+    m.zone = { ...(m.zone ?? { shape: 'AREA' }), groundsTargets: true };
+    m.facts.push(profileFact(id, p.antiDash.abilityKey, 'GROUNDS_ZONE', 'true'));
   }
   return [...map.values()];
 }

@@ -523,6 +523,7 @@ export const CAPABILITIES_PART_2: Record<string, ChampionCapabilities> = {
         ],
         "magic": [
           "P",
+          "Q",
           "E",
           "R"
         ],
@@ -899,7 +900,7 @@ export const CAPABILITIES_PART_2: Record<string, ChampionCapabilities> = {
       "hasShieldBreak": false
     },
     "utility": {
-      "createsTerrain": true,
+      "createsTerrain": false,
       "hasTrueSight": false,
       "hasStealth": false,
       "hasEnchanterSteroid": true,
@@ -1518,7 +1519,8 @@ export const CAPABILITIES_PART_2: Record<string, ChampionCapabilities> = {
         ],
         "magic": [
           "Q",
-          "W"
+          "W",
+          "R"
         ],
         "true": []
       }
@@ -1599,7 +1601,7 @@ export const CAPABILITIES_PART_2: Record<string, ChampionCapabilities> = {
     "crowdControl": {
       "hasKnockup": false,
       "hasSuppression": false,
-      "hasSilence": true,
+      "hasSilence": false,
       "hasGrounding": false,
       "hasHook": false,
       "hasWallStun": false,

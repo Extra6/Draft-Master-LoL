@@ -729,7 +729,7 @@ export const CAPABILITIES_PART_3: Record<string, ChampionCapabilities> = {
     "isMelee": true,
     "mobility": {
       "hasDashes": false,
-      "hasBlinks": false,
+      "hasBlinks": true,
       "dashIntensity": "HIGH"
     },
     "crowdControl": {
@@ -1201,7 +1201,7 @@ export const CAPABILITIES_PART_3: Record<string, ChampionCapabilities> = {
       "hasSpellShield": false,
       "hasProjectileWall": false,
       "hasInvulnerability": false,
-      "hasUntargetability": false,
+      "hasUntargetability": true,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
       "hasPassiveShield": false
@@ -1234,8 +1234,8 @@ export const CAPABILITIES_PART_3: Record<string, ChampionCapabilities> = {
           "AA",
           "P",
           "Q",
-          "W",
-          "E"
+          "E",
+          "R"
         ],
         "magic": [],
         "true": []
@@ -2093,7 +2093,7 @@ export const CAPABILITIES_PART_3: Record<string, ChampionCapabilities> = {
     "isMelee": true,
     "mobility": {
       "hasDashes": true,
-      "hasBlinks": false,
+      "hasBlinks": true,
       "dashIntensity": "HIGH"
     },
     "crowdControl": {

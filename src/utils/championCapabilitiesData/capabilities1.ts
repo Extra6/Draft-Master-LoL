@@ -331,7 +331,7 @@ export const CAPABILITIES_PART_1: Record<string, ChampionCapabilities> = {
     "isMelee": true,
     "mobility": {
       "hasDashes": true,
-      "hasBlinks": false,
+      "hasBlinks": true,
       "dashIntensity": "HIGH"
     },
     "crowdControl": {
@@ -788,7 +788,7 @@ export const CAPABILITIES_PART_1: Record<string, ChampionCapabilities> = {
     "isMelee": false,
     "mobility": {
       "hasDashes": true,
-      "hasBlinks": false,
+      "hasBlinks": true,
       "dashIntensity": "HIGH"
     },
     "crowdControl": {
@@ -849,7 +849,7 @@ export const CAPABILITIES_PART_1: Record<string, ChampionCapabilities> = {
     }
   },
   "azir": {
-    "attackRange": 525,
+    "attackRange": 550,
     "isMelee": false,
     "mobility": {
       "hasDashes": true,
@@ -1644,7 +1644,7 @@ export const CAPABILITIES_PART_1: Record<string, ChampionCapabilities> = {
       "dashIntensity": "NONE"
     },
     "crowdControl": {
-      "hasKnockup": false,
+      "hasKnockup": true,
       "hasSuppression": false,
       "hasSilence": false,
       "hasGrounding": false,

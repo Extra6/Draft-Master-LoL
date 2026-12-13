@@ -825,9 +825,16 @@ export function evaluateRoleAndResourceEconomy(allySquad: EvaluatedParticipant[]
 // EVALUATE COMPOSITION VALUE (Strictly Symmetric Causal Engine)
 // -----------------------------------------------------------------------------
 
+const ROLE_CANONICAL_ORDER: Record<string, number> = { TOP: 0, JUNGLE: 1, MID: 2, ADC: 3, SUPPORT: 4, UNKNOWN: 5 };
+const sortSquadCanonical = (squad: EvaluatedParticipant[]): EvaluatedParticipant[] =>
+  [...squad].sort((a, b) =>
+    (ROLE_CANONICAL_ORDER[a.role] ?? 5) - (ROLE_CANONICAL_ORDER[b.role] ?? 5) ||
+    normalizeId(a.championId).localeCompare(normalizeId(b.championId))
+  );
+
 export function evaluateCompositionValue(input: CompositionMatchupInput): CompositionValueAnalysis {
-  const allySquad = evaluateParticipants(input.allyTeam);
-  const enemySquad = evaluateParticipants(input.enemyTeam);
+  const allySquad = sortSquadCanonical(evaluateParticipants(input.allyTeam));
+  const enemySquad = sortSquadCanonical(evaluateParticipants(input.enemyTeam));
 
   // Direction A -> B
   const ledgerAB = new CompositionLedger();

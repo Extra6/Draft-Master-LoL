@@ -39,6 +39,8 @@ export interface ZoneSpec {
   actsAsTerrain?: boolean;
   slows?: boolean;
   damages?: boolean;
+  /** Aplica anclaje (Grounding) en la zona: impide iniciar dashes dentro, pero no intercepta dashes en vuelo */
+  groundsTargets?: boolean;
   /** Intercepta/interrumpe dashes enemigos que ocurren dentro */
   interceptsDashes?: boolean;
   /** Efectos que la fuente atribuye al intento interceptado (solo los que los datos demuestran) */

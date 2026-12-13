@@ -1,0 +1,123 @@
+{
+  "generatedAt": "2026-12-13T16:34:52.013Z",
+  "fullDraftsGenerated": 2104,
+  "partialDraftsGenerated": 80,
+  "totalDraftStatesEvaluated": 2184,
+  "elapsedMs": 29775,
+  "invariantsPassed": true,
+  "dimensions": [
+    {
+      "dimension": "Campeones individuales & slots viables",
+      "universeType": "173 campeones / 235 pares (campeón, rol)",
+      "totalPossible": 235,
+      "covered": 235,
+      "coveragePct": 100,
+      "executedChecks": 21040,
+      "uncoveredCount": 0,
+      "uncoveredSamples": [],
+      "notes": "Campeones distintos cubiertos: 173/173"
+    },
+    {
+      "dimension": "Pares de campeones (aliados rol-compatibles / enemigos)",
+      "universeType": "13487 pares aliados rol-compatibles; 14878 pares teóricos C(173,2)",
+      "totalPossible": 13487,
+      "covered": 12131,
+      "coveragePct": 89.95,
+      "executedChecks": 94680,
+      "uncoveredCount": 1356,
+      "uncoveredSamples": [
+        "Aatrox|Kindred",
+        "Aatrox|Naafiri",
+        "Aatrox|Nocturne",
+        "Aatrox|Qiyana",
+        "Aatrox|Shyvana",
+        "Aatrox|Viego",
+        "Aatrox|Zyra",
+        "Ambessa|DrMundo",
+        "Ambessa|Malphite",
+        "Ambessa|MasterYi",
+        "Ambessa|Pantheon",
+        "Ambessa|Quinn",
+        "Ambessa|Rammus",
+        "Ambessa|Skarner",
+        "Ambessa|Udyr"
+      ],
+      "notes": "Pares aliados totales observados=12131/14878 (81.54%); pares enemigos=13979/14878 (93.96%)"
+    },
+    {
+      "dimension": "Matchups de carril viables (TOP/JG/MID/ADC/SUP)",
+      "universeType": "Todos los pares viables PRIMARY_STANDARD | VIABLE_FLEX en mismo carril",
+      "totalPossible": 5617,
+      "covered": 5617,
+      "coveragePct": 100,
+      "executedChecks": 10520,
+      "uncoveredCount": 0,
+      "uncoveredSamples": []
+    },
+    {
+      "dimension": "Sinergias por rol (ADC+SUPPORT viables + 10 pares de roles)",
+      "universeType": "1328 dúos ADC+SUPPORT viables (10/10 pares entre roles)",
+      "totalPossible": 1328,
+      "covered": 1327,
+      "coveragePct": 99.92,
+      "executedChecks": 4208,
+      "uncoveredCount": 1,
+      "uncoveredSamples": [
+        "Nilah+Velkoz"
+      ]
+    },
+    {
+      "dimension": "Interacciones mecánicas (deriver causal + motor mecánico)",
+      "universeType": "9 clases causales en deriver.ts (+ tipos en mechanicalInteractions)",
+      "totalPossible": 9,
+      "covered": 9,
+      "coveragePct": 100,
+      "executedChecks": 2104,
+      "uncoveredCount": 0,
+      "uncoveredSamples": [],
+      "notes": "Tipos distintos observados en mechanicalInteractions.ts: 38"
+    },
+    {
+      "dimension": "Amenazas y respuestas defensivas",
+      "universeType": "9 familias amenaza/contra-respuesta mecánica",
+      "totalPossible": 9,
+      "covered": 9,
+      "coveragePct": 100,
+      "executedChecks": 52600,
+      "uncoveredCount": 0,
+      "uncoveredSamples": []
+    },
+    {
+      "dimension": "Combinaciones de arquetipos",
+      "universeType": "7x7=49 enfrentamientos entre arquetipos (y 21 pares aliados)",
+      "totalPossible": 49,
+      "covered": 49,
+      "coveragePct": 100,
+      "executedChecks": 2104,
+      "uncoveredCount": 0,
+      "uncoveredSamples": [],
+      "notes": "Combinaciones internas de arquetipos aliados cubiertas: 21/21"
+    },
+    {
+      "dimension": "Drafts parciales (2, 4, 6, 8 picks y flex sin confirmar)",
+      "universeType": "4 profundidades de turno parcial + recomendaciones RAPIDO + rollouts bot oculto",
+      "totalPossible": 4,
+      "covered": 4,
+      "coveragePct": 100,
+      "executedChecks": 80,
+      "uncoveredCount": 0,
+      "uncoveredSamples": [],
+      "notes": "Campeones flex evaluados sin rol fijado (isAssigned=false): 22"
+    },
+    {
+      "dimension": "Flex picks en todos sus roles viables",
+      "universeType": "54 campeones flex / 116 asignaciones (campeón, rol)",
+      "totalPossible": 116,
+      "covered": 116,
+      "coveragePct": 100,
+      "executedChecks": 21040,
+      "uncoveredCount": 0,
+      "uncoveredSamples": []
+    }
+  ]
+}

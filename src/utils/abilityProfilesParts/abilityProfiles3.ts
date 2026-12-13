@@ -1970,6 +1970,15 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
         "reliability": "ULTIMATE",
         "areaOfEffect": true,
         "description": "Let's Bounce! (R) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Let's Bounce!",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Let's Bounce! (R) empuja hacia atrás en el primer impacto contra cada enemigo."
       }
     ],
     "reactsToStates": [],

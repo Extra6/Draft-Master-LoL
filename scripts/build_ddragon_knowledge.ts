@@ -19,12 +19,18 @@ for (const f of files) {
   version ||= raw.version;
   if (raw.version !== version) throw new Error(`Versiones mezcladas: ${f} ${raw.version} vs ${version}`);
   for (const c of Object.values<any>(raw.data)) {
-    const abilities = c.spells.map((s: any, i: number) => ({
-      slot: SLOTS[i], spellId: s.id, name: s.name, ref: `${SRC}/${f}#spells[${i}]`,
-      description: s.description, maxrank: s.maxrank, cooldown: s.cooldown, range: s.range, rangeBurn: s.rangeBurn,
-      selfCast: Array.isArray(s.range) && s.range.every((r: number) => r === 0) ? true : undefined,
-      facts: extractFacts(s.description, s.tooltip),
-    }));
+    const abilities = c.spells.map((s: any, i: number) => {
+      const validRange = Array.isArray(s.range) && s.range.every((r: unknown) => typeof r === 'number' && Number.isFinite(r) && r >= 0 && r <= 50000);
+      return {
+        slot: SLOTS[i], spellId: s.id, name: s.name, ref: `${SRC}/${f}#spells[${i}]`,
+        description: s.description, maxrank: s.maxrank, cooldown: s.cooldown,
+        range: validRange ? s.range : undefined,
+        rangeSentinelInvalid: !validRange && Array.isArray(s.range) ? true : undefined,
+        rangeBurn: s.rangeBurn,
+        selfCast: Array.isArray(s.range) && s.range.every((r: number) => r === 0) ? true : undefined,
+        facts: extractFacts(s.description, s.tooltip),
+      };
+    });
     abilities.push({ slot: 'P', spellId: c.passive.image?.full ?? '', name: c.passive.name, ref: `${SRC}/${f}#passive`, description: c.passive.description, facts: extractFacts(c.passive.description, c.passive.description) });
     champions[c.id] = { key: c.key, name: c.name, title: c.title, tags: c.tags, partype: c.partype, ref: `${SRC}/${f}`, abilities };
   }

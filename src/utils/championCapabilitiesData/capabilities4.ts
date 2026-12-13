@@ -293,7 +293,9 @@ export const CAPABILITIES_PART_4: Record<string, ChampionCapabilities> = {
       "hasUntargetability": false,
       "hasCCImmunity": false,
       "hasBasicAttackImmunity": false,
-      "hasPassiveShield": false
+      "hasPassiveShield": false,
+      "hasDeathPrevention": true,
+      "hasAllyRescue": true
     },
     "offensive": {
       "hasPercentMaxHp": true,
@@ -1055,7 +1057,7 @@ export const CAPABILITIES_PART_4: Record<string, ChampionCapabilities> = {
     "isMelee": true,
     "mobility": {
       "hasDashes": true,
-      "hasBlinks": false,
+      "hasBlinks": true,
       "dashIntensity": "LOW"
     },
     "crowdControl": {
@@ -1145,7 +1147,7 @@ export const CAPABILITIES_PART_4: Record<string, ChampionCapabilities> = {
     },
     "offensive": {
       "hasPercentMaxHp": true,
-      "hasTrueDamage": false,
+      "hasTrueDamage": true,
       "hasDelayedExecute": false,
       "isAutoAttackReliant": true,
       "isChanneledUlt": false,
@@ -1165,7 +1167,7 @@ export const CAPABILITIES_PART_4: Record<string, ChampionCapabilities> = {
       "primaryStyle": "MIXED",
       "dealsPhysical": true,
       "dealsMagic": true,
-      "dealsTrue": false,
+      "dealsTrue": true,
       "sources": {
         "physical": [
           "AA",
@@ -1177,7 +1179,9 @@ export const CAPABILITIES_PART_4: Record<string, ChampionCapabilities> = {
           "E",
           "R"
         ],
-        "true": []
+        "true": [
+          "Q"
+        ]
       }
     }
   },

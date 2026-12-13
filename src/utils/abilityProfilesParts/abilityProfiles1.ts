@@ -759,6 +759,15 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
         "description": "Hookshot (E) se lanza desde un muro aturdiendo durante 0.75s al primer campeón impactado."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "The Hextech Ultimatum",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "The Hextech Ultimatum (R) empuja lejos del área a los demás enemigos cercanos al aterrizar."
       }
     ],
     "reactsToStates": [],
@@ -1734,6 +1743,15 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": true,
         "description": "Triggerseed (E) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "KNOCKUP",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Daisy!",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": true,
+        "description": "Daisy! (R) lanza por los aires en onda expansiva en cada tercer ataque consecutivo de Margarita."
       }
     ],
     "reactsToStates": [],
@@ -2057,6 +2075,16 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
         "description": "Focused Resolve (W) inmoviliza a los objetivos impidiendo su movimiento."
+      },
+      {
+        "state": "ROOT",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Mantra",
+        "reliability": "ULTIMATE",
+        "areaOfEffect": false,
+        "conditionality": "PRIOR_ABILITY_DEPENDENCE",
+        "description": "Mantra (R) potencia Focused Resolve extendiendo la duración de la inmovilización (ROOT)."
       }
     ],
     "reactsToStates": [],

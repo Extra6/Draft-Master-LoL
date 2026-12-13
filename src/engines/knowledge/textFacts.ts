@@ -148,7 +148,19 @@ export function extractFacts(description: string, tooltip: string): ExtractedFac
       push({ prop: 'STATUS', value: v, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 160), condition: cond });
     }
 
-    for (const m of sent.matchAll(/<(magicDamage|physicalDamage|trueDamage)>/gi)) {
+    for (const m of sent.matchAll(/<(magicDamage|physicalDamage|trueDamage)>([^<]*)<\/\1>/gi)) {
+      const inner = m[2].trim();
+      const idx = m.index ?? 0;
+      const beforeTag = localClauseBeforeTag(sent, idx);
+      const afterTag = plain(sent.slice(idx + m[0].length));
+      // Excluir estadísticas planas ("Attack Damage", "Magic Attack Damage"), restauración de maná, mitigación de daño recibido y autocoste ("suffers true damage")
+      if (/\b(?:attack damage|mana)\b/i.test(inner)) continue;
+      if (/\b(?:reduc(?:e|es|ed|ing)|less)\b/i.test(beforeTag) && /^\s*taken\b/i.test(afterTag)) continue;
+      if (/\brestor(?:e|es|ed|ing)\b/i.test(beforeTag) && /\bmana\b/i.test(afterTag)) continue;
+      if (/\b(?:suffers?|pays?|costs?|loses?)\b/i.test(beforeTag)) {
+        push({ prop: 'SELF_DAMAGE', value: m[1].replace('Damage', '').toUpperCase(), method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 120), condition: 'AUTO_APLICADO' });
+        continue;
+      }
       push({ prop: 'DAMAGE', value: m[1].replace('Damage', '').toUpperCase(), method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 120), condition: cond });
     }
   }
@@ -180,7 +192,20 @@ export function extractFacts(description: string, tooltip: string): ExtractedFac
     }
     if (foundSelfDash) break;
   }
-  pat('BLINKS_SELF', /\b(blinks|teleports (to|toward|across|back)|flashes)\b/i);
+  for (const sent of d.split(/(?<=[.!?])\s+/)) {
+    const blinkRe = /\b(blinks?|teleport(?:s|ing)?\s+(?:to|toward|towards|across|back|backwards|and|him|her|them|before\b|[\w']+)|teleport(?:s|ing)?(?=[.,!?]|$)|warping\s+backwards|transports\s+[A-Z]\w+\s+to|switch\s+positions\s+with\s+(?:this|his|her|their)\s+shadow|return\s+[A-Z]\w+\s+to\s+(?:her|his|their)\s+starting\s+location|flashes(?!\s+(?:frost|bomb)))\b/gi;
+    const m = sent.match(blinkRe);
+    if (!m) continue;
+    const idx = sent.search(blinkRe);
+    const before = sent.slice(Math.max(0, idx - 35), idx);
+    const fragment = sent.slice(idx, idx + 80);
+    // Excluir teletransportes aplicados sobre aliados/objetivos externos ("teleports the Oathsworn ally", "teleporting the champion back in time")
+    if (/\bteleport(?:s|ing)?\s+(?:the\s+(?:oathsworn\s+)?(?:ally|champion|target)|allies?)\b/i.test(fragment)) continue;
+    if (/\b(?:flash\s+frost|flash\s+bomb)\b/i.test(fragment)) continue;
+    if (/\b(?:prevent|blocks?|stops?)\b[^.!?;]{0,20}$/i.test(before)) continue;
+    push({ prop: 'BLINKS_SELF', value: 'true', method: 'DESCRIPTION_PATTERN', confidence: 'BAJA', evidence: sent.slice(Math.max(0, idx - 30), idx + 100) });
+    break;
+  }
 
   // Zona / intercepción / muros (evitar "magical barrier" / "protective barrier" / "barrier of starfire")
   pat('INTERCEPTS_DASHES', /\b(stops?|blocks?|interrupts?|prevents?|intercepts?) (enemy |enemies'? |all )?dashes\b/i, 'MEDIA');

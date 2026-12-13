@@ -133,7 +133,7 @@ export const CAPABILITIES_PART_5: Record<string, ChampionCapabilities> = {
     "isMelee": false,
     "mobility": {
       "hasDashes": false,
-      "hasBlinks": false,
+      "hasBlinks": true,
       "dashIntensity": "NONE"
     },
     "crowdControl": {
@@ -860,7 +860,7 @@ export const CAPABILITIES_PART_5: Record<string, ChampionCapabilities> = {
     "crowdControl": {
       "hasKnockup": false,
       "hasSuppression": false,
-      "hasSilence": true,
+      "hasSilence": false,
       "hasGrounding": false,
       "hasHook": false,
       "hasWallStun": false,
@@ -1310,7 +1310,7 @@ export const CAPABILITIES_PART_5: Record<string, ChampionCapabilities> = {
     "isMelee": true,
     "mobility": {
       "hasDashes": true,
-      "hasBlinks": false,
+      "hasBlinks": true,
       "dashIntensity": "HIGH"
     },
     "crowdControl": {
@@ -1685,7 +1685,7 @@ export const CAPABILITIES_PART_5: Record<string, ChampionCapabilities> = {
     "damageProfile": {
       "primaryStyle": "PHYSICAL",
       "dealsPhysical": true,
-      "dealsMagic": false,
+      "dealsMagic": true,
       "dealsTrue": false,
       "sources": {
         "physical": [
@@ -1696,7 +1696,9 @@ export const CAPABILITIES_PART_5: Record<string, ChampionCapabilities> = {
           "E",
           "R"
         ],
-        "magic": [],
+        "magic": [
+          "E"
+        ],
         "true": []
       }
     }

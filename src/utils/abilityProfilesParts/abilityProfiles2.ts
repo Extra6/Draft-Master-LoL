@@ -77,15 +77,6 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
     "profileCompleteness": "EXPLICIT_COMPLETE",
     "appliesStates": [
       {
-        "state": "SILENCE",
-        "source": "ABILITY_Q",
-        "abilityKey": "Q",
-        "abilityName": "Null Sphere",
-        "reliability": "BASIC_ABILITY",
-        "areaOfEffect": false,
-        "description": "Null Sphere (Q) dispara un orbe de energía que inflige daño mágico e interrumpe canalizaciones hostiles (SILENCE breve/interrupt)."
-      },
-      {
         "state": "SLOW",
         "source": "ABILITY_E",
         "abilityKey": "E",
@@ -1101,16 +1092,23 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       },
       {
         "state": "SLOW",
-        "source": "ABILITY_W",
-        "abilityKey": "W",
-        "abilityName": "The Call of the Pack",
-        "reliability": "BASIC_ABILITY",
+        "source": "ABILITY_R",
+        "abilityKey": "R",
+        "abilityName": "Hounds' Pursuit",
+        "reliability": "ULTIMATE",
         "areaOfEffect": false,
-        "description": "The Call of the Pack (W) ralentiza al objetivo impactado un 70% durante 0.5s."
+        "description": "Hounds' Pursuit (R) embiste al campeón objetivo y lo ralentiza brevemente."
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "invulnerability": {
+      "abilityKey": "W",
+      "abilityName": "The Call of the Pack",
+      "type": "UNTARGETABLE",
+      "durationSeconds": 1,
+      "description": "Naafiri se vuelve inalcanzable brevemente y potencia a su manada."
+    }
   },
   "nami": {
     "championId": "nami",
@@ -1497,6 +1495,16 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
         "description": "Volcanic Rupture (Q) ralentiza el movimiento de los objetivos."
       },
       {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_W",
+        "abilityKey": "W",
+        "abilityName": "Bellows Breath",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": false,
+        "conditionality": "MARKED_TARGET_DEPENDENCE",
+        "description": "Bellows Breath (W) aplica Quebradizo; los ataques contra objetivos Quebradizos los empujan hacia atrás."
+      },
+      {
         "state": "KNOCKUP",
         "source": "ABILITY_E",
         "abilityKey": "E",
@@ -1734,6 +1742,15 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
         "reliability": "BASIC_ABILITY",
         "areaOfEffect": false,
         "description": "Vault (E) ralentiza el movimiento de los objetivos."
+      },
+      {
+        "state": "DISPLACEMENT",
+        "source": "ABILITY_E",
+        "abilityKey": "E",
+        "abilityName": "Vault",
+        "reliability": "BASIC_ABILITY",
+        "areaOfEffect": false,
+        "description": "Vault (E) rebota sobre el objetivo y lo empuja ligeramente hacia atrás."
       }
     ],
     "reactsToStates": [],

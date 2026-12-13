@@ -207,30 +207,36 @@ function enemyRules(a: AbilityModel, b: AbilityModel, out: CausalInteraction[], 
 
 const cache = new Map<string, CausalInteraction[][]>();
 
+export function evaluateAbilityModelPair(
+  ma: AbilityModel[],
+  mb: AbilityModel[],
+  relation: 'ALLY' | 'ENEMY'
+): { relevant: CausalInteraction[]; rejected: CausalInteraction[] } {
+  const out: CausalInteraction[] = [], rej: CausalInteraction[] = [];
+  for (const a of ma) for (const b of mb) {
+    if (relation === 'ALLY') { allyRules(a, b, out, rej); allyRules(b, a, out, rej); }
+    else { enemyRules(a, b, out, rej); }
+  }
+  const seen = new Set<string>();
+  const dedup = (arr: CausalInteraction[]) => arr.filter(i => {
+    const k = i.kind === 'CADENA_DE_CONTROL' ? [i.championA + i.abilityA, i.championB + i.abilityB].sort().join('~') + i.kind : i.id;
+    if (seen.has(k)) return false; seen.add(k); return true;
+  });
+  let rel = dedup(out);
+  const chains = rel.filter(i => i.kind === 'CADENA_DE_CONTROL');
+  const strong = rel.some(i => i.kind !== 'CADENA_DE_CONTROL' && i.tier <= 2);
+  rel = rel.filter(i => i.kind !== 'CADENA_DE_CONTROL');
+  if (!strong && chains.length) rel.push(chains.sort((x, y) => y.weight - x.weight || x.id.localeCompare(y.id))[0]);
+  return { relevant: rel, rejected: dedup(rej) };
+}
+
 export function evaluatePair(champA: string, champB: string, relation: 'ALLY' | 'ENEMY'): { relevant: CausalInteraction[]; rejected: CausalInteraction[] } {
   const ck = `${relation}:${champA}|${champB}`;
   let hit = cache.get(ck);
   if (!hit) {
-    const out: CausalInteraction[] = [], rej: CausalInteraction[] = [];
     const ma = getAbilityModels(champA), mb = getAbilityModels(champB);
-    for (const a of ma) for (const b of mb) {
-      if (relation === 'ALLY') { allyRules(a, b, out, rej); allyRules(b, a, out, rej); }
-      else { enemyRules(a, b, out, rej); }
-    }
-    // Ally rules se evalúan en ambos sentidos; para ENEMY solo (A responde a B) y B responde a A en la llamada simétrica
-    // Quitar duplicados de CADENA_DE_CONTROL (simétrica)
-    const seen = new Set<string>();
-    const dedup = (arr: CausalInteraction[]) => arr.filter(i => {
-      const k = i.kind === 'CADENA_DE_CONTROL' ? [i.championA + i.abilityA, i.championB + i.abilityB].sort().join('~') + i.kind : i.id;
-      if (seen.has(k)) return false; seen.add(k); return true;
-    });
-    let rel = dedup(out);
-    // Cadena de control: una sola por par, y solo si no hay algo causalmente más fuerte
-    const chains = rel.filter(i => i.kind === 'CADENA_DE_CONTROL');
-    const strong = rel.some(i => i.kind !== 'CADENA_DE_CONTROL' && i.tier <= 2);
-    rel = rel.filter(i => i.kind !== 'CADENA_DE_CONTROL');
-    if (!strong && chains.length) rel.push(chains.sort((x, y) => y.weight - x.weight || x.id.localeCompare(y.id))[0]);
-    hit = [rel, dedup(rej)];
+    const res = evaluateAbilityModelPair(ma, mb, relation);
+    hit = [res.relevant, res.rejected];
     cache.set(ck, hit);
   }
   return { relevant: hit[0], rejected: hit[1] };
@@ -238,11 +244,13 @@ export function evaluatePair(champA: string, champB: string, relation: 'ALLY' | 
 
 /** Escanea el tablero completo. Importancia agregada = mejor + 30% de la segunda (no escala con la cantidad). */
 export function scanBoardInteractions(allies: string[], enemies: string[], opts: { max?: number } = {}): InteractionScan {
+  const sortedAllies = [...allies].sort((a, b) => a.localeCompare(b));
+  const sortedEnemies = [...enemies].sort((a, b) => a.localeCompare(b));
   const all: CausalInteraction[] = [], rejected: CausalInteraction[] = [];
-  for (let i = 0; i < allies.length; i++) for (let j = i + 1; j < allies.length; j++) {
-    const r = evaluatePair(allies[i], allies[j], 'ALLY'); all.push(...r.relevant); rejected.push(...r.rejected);
+  for (let i = 0; i < sortedAllies.length; i++) for (let j = i + 1; j < sortedAllies.length; j++) {
+    const r = evaluatePair(sortedAllies[i], sortedAllies[j], 'ALLY'); all.push(...r.relevant); rejected.push(...r.rejected);
   }
-  for (const x of allies) for (const y of enemies) {
+  for (const x of sortedAllies) for (const y of sortedEnemies) {
     const r = evaluatePair(x, y, 'ENEMY'); all.push(...r.relevant); rejected.push(...r.rejected);
     const r2 = evaluatePair(y, x, 'ENEMY'); all.push(...r2.relevant.map(i => ({ ...i }))); rejected.push(...r2.rejected);
   }
