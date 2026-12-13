@@ -23,6 +23,35 @@ DraftMaster LoL es un simulador de draft y compañero estratégico para League o
 
 ---
 
+## Instalar la app de escritorio (con overlay)
+
+> **Importante:** el botón "Instalar app" del navegador (PWA) solo crea un acceso directo a la web, con la barra del navegador (extensiones y menú ⋮). **No tiene overlay** ni lee el cliente de LoL. Para el overlay hay que instalar **Draftmaster Companion**, que es una app normal de Windows.
+
+**Opción A — instalador `.exe` (recomendada)**
+
+1. En GitHub: pestaña **Actions → Companion (Windows) → Run workflow** (o descargá el `.exe` de la última *Release* `companion-v*`).
+2. Cuando termine, bajá el artefacto `draftmaster-companion-windows`, descomprimilo y ejecutá el instalador.
+3. Abrí **Draftmaster Companion**. Queda en la bandeja del sistema (junto al reloj).
+
+**Opción B — compilarlo en tu PC (PowerShell)**
+
+```powershell
+git clone https://github.com/Extra6/Draft-Master-LoL.git
+cd Draft-Master-LoL
+npm install
+npm run desktop:dist      # genera el instalador en desktop\release\
+```
+
+Para probarlo sin instalar: `npm run desktop:start`.
+
+**Cómo saber que funciona**
+
+- Con LoL cerrado la app queda en la bandeja; hacé clic derecho en el ícono para ver las opciones.
+- Abrí League of Legends y entrá a un champ select: el overlay aparece solo (Ctrl+Mayús+O lo muestra u oculta, Ctrl+Mayús+C deja pasar el mouse).
+- Se conecta solo, incluso si LoL corre como administrador o está instalado en otro disco. No necesita tu usuario, contraseña ni clave de Riot, y no modifica nada del juego (solo lectura).
+- Se actualiza sola: el overlay carga la última versión desplegada de la web; solo hace falta reinstalar si cambia el proceso principal.
+- Ver el overlay sin LoL (demo): `npm run dev` y abrir `http://localhost:3000/?overlay=1`; para la pantalla de runas e ítems, `?overlay=1&build=1`.
+
 ## 🧪 Calidad y pruebas
 - `npm test`: integridad de datos, interacciones, motor de decisión (incluye fuzzing), hooks, Riot, auth/persistencia, seguridad HTTP (`test:security`), integridad/migraciones de DB (`test:db`), observabilidad (`test:observability`), i18n (`test:i18n`) y funciones serverless.
 - `npm run test:e2e` (requiere `npm run build` y el servidor en `PORT=3111 npm start`): recorrido completo en Chrome headless. `npm run test:monkey`: pruebas aleatorias de interacción.

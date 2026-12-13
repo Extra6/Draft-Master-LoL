@@ -3,9 +3,13 @@
 App de escritorio (Electron) con overlay para el champ select de League of Legends.
 
 - Lee el cliente de LoL por su API local (igual que Blitz/Itero): carga sola tus aliados, los picks rivales y los bans de ambos equipos.
-- Muestra las mejores recomendaciones del motor de Draftmaster para tu rol (o bans cuando te toca banear).
+- Durante el draft muestra picks y bans recomendados; al cerrarse el draft, runas e ítems razonados según tu equipo y el rival.
 - El rival solo aparece como "Pick N" (sin rol) durante el draft.
 - **Solo lectura**: no elige, banea ni confirma nada por vos.
+
+## Instalación
+
+Ver la sección **Instalar la app de escritorio** del README principal (instalador `.exe` desde Actions/Releases o `npm run desktop:dist`). El botón "Instalar app" del navegador no incluye el overlay.
 
 ## Uso (Windows, PowerShell)
 
