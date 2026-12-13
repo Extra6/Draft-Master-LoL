@@ -5,13 +5,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { mapLcuSession, lcuPositionToRole, type LcuSession } from '../src/companion/lcuMapper';
-import { parseCommandLine, parseLockfile, lcuGet, watchChampSelect } from '../src/companion/lcuClient';
+import { candidateLockfiles, parseCommandLine, parseLockfile, lcuGet, watchChampSelect } from '../src/companion/lcuClient';
 import { getBuilderRecommendationsDeterministic } from '../src/engines/autonomousDraftEngine';
 import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
 
 // ---- Parseo de credenciales
 assert.deepEqual(parseLockfile('LeagueClient:1234:54321:abcDEF-123_x:https'), { port: 54321, token: 'abcDEF-123_x' });
 assert.equal(parseLockfile('basura'), null);
+{
+  const yaml = 'product_install_full_path: "E:/Juegos/LoL"\nother: 1\n';
+  const files = candidateLockfiles({ ProgramData: 'C:\\ProgramData' } as NodeJS.ProcessEnv, () => true, () => yaml);
+  assert.ok(files[0].replace(/\\/g, '/').endsWith('E:/Juegos/LoL/lockfile'), 'la instalación registrada por Riot va primero: ' + files[0]);
+  assert.ok(candidateLockfiles({} as NodeJS.ProcessEnv, () => false).length > 0, 'siempre hay rutas de respaldo');
+}
 const cmd = '"C:/Riot Games/League of Legends/LeagueClientUx.exe" "--riotclient-auth-token=zzz" "--app-port=61234" "--remote-auth-token=tok_en-9" "--install-directory=C:\\Riot Games\\League of Legends"';
 const c = parseCommandLine(cmd.replace(/"/g, ''));
 assert.equal(c?.port, 61234); assert.equal(c?.token, 'tok_en-9');

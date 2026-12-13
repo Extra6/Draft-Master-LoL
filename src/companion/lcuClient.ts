@@ -49,25 +49,46 @@ const run = (file: string, args: string[]): Promise<string> =>
     execFile(file, args, { windowsHide: true, timeout: 8000, maxBuffer: 1024 * 1024 }, (err, stdout) => resolve(err ? '' : String(stdout)));
   });
 
+/** Carpetas posibles de LoL: la instalación registrada por Riot Client y las rutas habituales en cualquier disco. */
+export function candidateLockfiles(env: NodeJS.ProcessEnv = process.env, exists: (f: string) => boolean = fs.existsSync, read: (f: string) => string = (f) => fs.readFileSync(f, 'utf8')): string[] {
+  const out: string[] = [];
+  const programData = env.ProgramData || env.PROGRAMDATA;
+  if (programData) {
+    // Riot Client guarda dónde está instalado el juego (funciona con cualquier disco/carpeta personalizada).
+    const yaml = path.join(programData, 'Riot Games', 'Metadata', 'league_of_legends.live', 'league_of_legends.live.product_settings.yaml');
+    try {
+      if (exists(yaml)) {
+        const m = /product_install_full_path:\s*["']?([^"'\r\n]+?)["']?\s*$/m.exec(read(yaml));
+        if (m) out.push(path.join(m[1].trim(), 'lockfile'));
+      }
+    } catch { /* sin permiso: se prueban las rutas habituales */ }
+  }
+  if (process.platform === 'win32') {
+    for (const d of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+      out.push(`${d}:\\Riot Games\\League of Legends\\lockfile`, `${d}:\\Program Files\\Riot Games\\League of Legends\\lockfile`, `${d}:\\Juegos\\Riot Games\\League of Legends\\lockfile`);
+    }
+  } else out.push('/Applications/League of Legends.app/Contents/LoL/lockfile');
+  return [...new Set(out)];
+}
+
 /** Busca el cliente en ejecución. Devuelve null si LoL no está abierto. */
 export async function discoverCredentials(): Promise<LcuCredentials | null> {
   let cmd = '';
   if (process.platform === 'win32') {
     cmd = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       "(Get-CimInstance Win32_Process -Filter \"name='LeagueClientUx.exe'\" | Select-Object -ExpandProperty CommandLine) -join \"`n\""]);
+    // Respaldo: wmic (algunas instalaciones de Windows no tienen PowerShell CIM disponible).
+    if (!parseCommandLine(cmd)) cmd = await run('wmic', ['process', 'where', "name='LeagueClientUx.exe'", 'get', 'commandline', '/format:list']);
   } else {
     cmd = await run('ps', ['-axww', '-o', 'command=']);
     cmd = cmd.split('\n').filter((l) => l.includes('LeagueClientUx')).join('\n');
   }
   const fromCmd = cmd ? parseCommandLine(cmd) : null;
   if (fromCmd) return { port: fromCmd.port, token: fromCmd.token };
-  // Respaldo: lockfile en rutas de instalación habituales
-  const candidates = [
-    'C:\\Riot Games\\League of Legends\\lockfile',
-    'D:\\Riot Games\\League of Legends\\lockfile',
-    '/Applications/League of Legends.app/Contents/LoL/lockfile',
-  ];
-  for (const f of candidates) {
+  // Con el cliente ejecutado como administrador Windows oculta su línea de comandos: el lockfile sigue siendo legible.
+  const install = cmd ? parseCommandLine(cmd)?.installDir : undefined;
+  const files = [...(install ? [path.join(install, 'lockfile')] : []), ...candidateLockfiles()];
+  for (const f of files) {
     try {
       const creds = parseLockfile(fs.readFileSync(path.normalize(f), 'utf8'));
       if (creds) return creds;

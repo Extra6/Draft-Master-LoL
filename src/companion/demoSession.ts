@@ -26,6 +26,15 @@ export const DEMO_SESSION: LcuSession = {
   actions: [[{ actorCellId: 3, championId: 0, completed: false, isAllyAction: true, isInProgress: true, type: 'pick' }]],
 };
 
+/** Draft terminado de ejemplo (somos ADC con Jinx; rival completo) para ver runas e ítems en el overlay sin abrir el cliente. */
+export const DEMO_SESSION_DONE: LcuSession = {
+  ...DEMO_SESSION,
+  timer: { phase: 'FINALIZATION', adjustedTimeLeftInPhase: 9000, totalTimeInPhase: 10000 },
+  myTeam: DEMO_SESSION.myTeam!.map((p) => (p.cellId === 3 ? { ...p, championId: 222 } : p.cellId === 4 ? { ...p, championId: 117 } : p)),
+  theirTeam: [238, 245, 54, 157, 12].map((championId, i) => ({ cellId: 5 + i, championId, assignedPosition: '', team: 2 })),
+  actions: [],
+};
+
 /** Perfil de ejemplo: main de Tristana, cómodo con Ezreal, sin práctica con el resto. */
 export const DEMO_PROFILE_RAW: LcuProfileRaw = {
   mastery: [

@@ -1,0 +1,89 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from '../i18n';
+import type { Role } from '../types';
+import { itemIconUrl, loadItemCatalog, loadRuneCatalog, runeIconUrl, type ItemCatalog, type RuneCatalog } from '../builds/itemCatalog';
+import { getLadderBuild } from '../builds/ladderBuilds';
+import { ladderItemAdjustments, ladderVs, loadLadderRelations } from '../utils/ladderRelations';
+import { recommendBuilds, recommendRunes, situationNeeds, teamProfile, type ItemWhy, type WhyCode } from '../builds/draftBuildReasoner';
+import type { TranslationKey } from '../i18n';
+
+/** Runas e ítems de tu campeón una vez cerrado el draft: varias opciones razonadas según tu equipo y el rival. */
+export default function OverlayBuild({ championId, championName, role, allies, enemies }: { championId: string; championName: string; role: Role; allies: string[]; enemies: string[] }) {
+  const { t } = useTranslation();
+  const [items, setItems] = useState<ItemCatalog | null>(null);
+  const [runes, setRunes] = useState<RuneCatalog | null>(null);
+  const [rel, setRel] = useState(false);
+  useEffect(() => {
+    let on = true;
+    loadItemCatalog().then((c) => on && setItems(c)).catch(() => {});
+    loadRuneCatalog().then((c) => on && setRunes(c)).catch(() => {});
+    loadLadderRelations().then(() => on && setRel(true));
+    return () => { on = false; };
+  }, []);
+  const b = getLadderBuild(championId, role);
+  const res = useMemo(() => {
+    if (!b) return null;
+    const ap = teamProfile(allies); const en = teamProfile(enemies);
+    const needs = situationNeeds(championId, ap, en);
+    const mix = (p: typeof en): 'AP' | 'AD' | 'MIX' => (p.ap >= 0.65 ? 'AP' : p.ad >= 0.65 ? 'AD' : 'MIX');
+    let laneOpp: string | undefined; let best = 0;
+    if (rel) for (const e of enemies) { const s = ladderVs(championId, role, e, role); if (s && s.raw >= 8 && s.raw > best) { best = s.raw; laneOpp = e; } }
+    const adj = rel ? ladderItemAdjustments(championId, role, { enemies, allies, laneOpponent: laneOpp, enemyMix: en.size >= 3 ? mix(en) : undefined, allyMix: ap.size >= 3 ? mix(ap) : undefined }).filter((a) => a.ctx.raw >= 15) : [];
+    return {
+      runes: recommendRunes(b, runes, needs, 4),
+      builds: recommendBuilds(b, items, championId, enemies, { adjustments: adj.map((a) => ({ key: a.key, label: a.label, up: a.up, down: a.down, raw: a.ctx.raw })) }),
+    };
+  }, [b, runes, items, rel, championId, role, allies, enemies]);
+
+  const why = (w: WhyCode) => t(`ovl.why.${w.code}` as TranslationKey, w.params as Record<string, string | number> | undefined);
+  const iWhy = (w: ItemWhy) => w.code === 'need' ? t('ovl.itemWhy.need', { need: t(`ovl.need.${w.params?.need}` as TranslationKey) })
+    : w.code === 'ctxLift' ? t('ovl.itemWhy.ctxLift', { pp: w.params?.pp as number, ctx: ctxLabel(String(w.params?.ctx ?? '')) })
+    : w.code === 'altCore' ? t('ovl.itemWhy.altCore', { wr: w.params?.wr as number }) : '';
+  const ctxLabel = (k: string) => { const [kind, v] = k.split(':'); return kind === 'ed' ? t('ovl.ctx.ed', { v }) : kind === 'ad' ? t('ovl.ctx.ad', { v }) : kind === 'el' ? t('ovl.ctx.el', { v }) : kind === 'ec' ? t('ovl.ctx.ec', { v }) : t('ovl.ctx.ac', { v }); };
+
+  return (
+    <div data-testid="overlay-build" className="space-y-3">
+      <div className="text-[11px] font-bold text-lo-gold">{championName}</div>
+      {!b || !res ? <div className="text-lo-silver" data-testid="overlay-build-nodata">{t('ovl.noData')}</div> : (
+        <>
+          <section data-testid="overlay-runes" className="space-y-1.5">
+            <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.runes')}</h3>
+            {res.runes.length === 0 && <div className="text-lo-silver">{runes ? t('ovl.noData') : t('overlay.rec.loading')}</div>}
+            {res.runes.map((o, i) => {
+              const info = runes?.runes.get(o.keystoneId);
+              return (
+                <div key={o.keystoneId} data-testid="overlay-rune-option" className={`rounded border p-1.5 flex gap-2 ${i === 0 ? 'border-lo-gold/50 bg-lo-gold/5' : 'border-white/10 bg-white/5'}`}>
+                  {info?.icon ? <img src={runeIconUrl(info.icon)} alt="" width={32} height={32} className="shrink-0" draggable={false} /> : <div className="w-8 h-8 shrink-0" />}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex justify-between gap-2"><span className="font-bold truncate">{o.keystone}</span><span className="text-lo-silver text-[10px] shrink-0">{o.winRate}% · {o.pickRate}%</span></div>
+                    <div className="text-[10px] text-sky-300">{t(`ovl.focus.${o.focus}` as TranslationKey)}</div>
+                    <div className="text-[10px] text-lo-silver leading-snug">{[...o.main, ...o.sub].join(' · ')}{o.secondaryTree ? ` (${o.tree} + ${o.secondaryTree})` : ''}</div>
+                    <div className="text-[10px] text-lo-silver/80 leading-snug">{o.why.map(why).join(' · ')}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+          <section data-testid="overlay-items" className="space-y-1.5">
+            <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.items')}</h3>
+            {res.builds.length === 0 && <div className="text-lo-silver">{items ? t('ovl.noData') : t('overlay.rec.loading')}</div>}
+            {res.builds.map((o) => (
+              <div key={o.key} data-testid="overlay-item-option" className="rounded border border-white/10 bg-white/5 p-1.5 space-y-1">
+                <div className="text-[10px] font-bold text-lo-gold">{t(`ovl.build.${o.key}` as TranslationKey)}{o.summary.length > 0 && <span className="text-lo-silver font-normal"> · {o.summary.slice(0, 3).map((n) => t(`ovl.need.${n}` as TranslationKey)).join(', ')}</span>}</div>
+                <div className="flex flex-wrap gap-1">
+                  {o.boots && items && <img src={itemIconUrl(items.version, String(o.boots.id))} alt={o.boots.name} title={o.boots.name} width={30} height={30} className="rounded border border-white/20" draggable={false} />}
+                  {o.items.map((i, k) => items ? <img key={i.id} src={itemIconUrl(items.version, String(i.id))} alt={i.name} title={`${k + 1}. ${i.name}`} width={30} height={30} className="rounded border border-lo-gold/30" draggable={false} /> : null)}
+                </div>
+                <div className="text-[10px] text-lo-silver leading-snug">{[o.boots?.name, ...o.items.map((i) => i.name)].filter(Boolean).join(' → ')}</div>
+                {o.items.some((i) => i.why.some((w) => w.code !== 'popular')) && (
+                  <div className="text-[10px] text-lo-silver/80 leading-snug">{o.items.filter((i) => i.why.some((w) => w.code !== 'popular')).slice(0, 3).map((i) => `${i.name}: ${i.why.filter((w) => w.code !== 'popular').map(iWhy).filter(Boolean).join(', ')}`).join(' | ')}</div>
+                )}
+              </div>
+            ))}
+            <div className="text-[9px] text-lo-silver/60">{t('ovl.note')}</div>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

@@ -61,6 +61,7 @@ let lastLiveSig = '';
 let historyWindow: BrowserWindow | null = null;
 let clickThrough = false;
 let quitting = false;
+let firstStatus = true;
 
 async function pickWebOrigin(): Promise<string> {
   try {
@@ -106,7 +107,7 @@ const lockWebContents = (win: BrowserWindow) => {
 function createOverlay(): BrowserWindow {
   const { workArea } = screen.getPrimaryDisplay();
   const win = new BrowserWindow({
-    width: 340, height: 640, x: workArea.x + workArea.width - 360, y: workArea.y + 60,
+    width: 380, height: Math.min(720, workArea.height - 80), minWidth: 320, minHeight: 360, x: workArea.x + workArea.width - 400, y: workArea.y + 40,
     show: false, frame: false, transparent: true, resizable: true, skipTaskbar: true, alwaysOnTop: true,
     hasShadow: false, backgroundColor: '#00000000', icon: nativeImage.createFromPath(ICON_PATH),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: [`--dm-origins=${REMOTE_URL},http://127.0.0.1:${port}`] },
@@ -205,8 +206,10 @@ if (!gotLock) { app.quit(); } else {
         if (leftChampSelect) void refreshOverlay();
         if (settings.autoShowOverlay) {
           if (status === 'CHAMP_SELECT') showOverlay(true);
-          else if (!lastGame && !lastPostGame) overlay?.hide();
+          else if (!lastGame && !lastPostGame && !firstStatus) overlay?.hide();
         }
+        firstStatus = false;
+        tray?.setToolTip(`Draftmaster Companion · ${status === 'CHAMP_SELECT' ? 'champ select' : status === 'IN_CLIENT' ? 'cliente conectado' : 'cliente de LoL cerrado'}`);
       },
       (s) => { lastSession = s; send('companion:session', s); },
       800,

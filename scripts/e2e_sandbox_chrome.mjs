@@ -607,8 +607,18 @@ try {
   const ok26 = await waitFor(`document.querySelectorAll('[data-testid="overlay-rec"]').length >= 3`, 30000);
   const enemies = await ev(`document.querySelector('[data-testid="overlay-enemies"]')?.innerText || ''`);
   const turn = await ev(`document.querySelector('[data-testid="overlay-turn"]')?.innerText || ''`);
-  step('26. Overlay: recomendaciones por rol y rival sin rol (solo Pick N)', ok26 && /Pick 3/.test(enemies) && !/\b(TOP|JUNGLA|MID|ADC|SUPPORT)\b/.test(enemies) && /elegir/i.test(turn), JSON.stringify({ enemies, turn }));
+  const enemyTitles = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('[data-testid="overlay-enemies"] span[title]')].map((n) => n.title))`));
+  const banCards = await ev(`document.querySelectorAll('[data-testid="overlay-bans-recs"] [data-testid="overlay-rec"]').length`);
+  step('26. Overlay simple: picks y bans recomendados; rival sin rol (solo Pick N)', ok26 && banCards >= 2 && enemyTitles.includes('Pick 3') && !enemyTitles.some((x) => /\b(TOP|JUNGLA|MID|ADC|SUPPORT)\b/.test(x)) && !/\b(TOP|JUNGLA|MID|ADC|SUPPORT)\b/.test(enemies) && /elegir/i.test(turn), JSON.stringify({ enemyTitles, banCards, turn }));
 } catch (e) { step('26. Overlay', false, e.message); }
+
+// Escenario 26b: draft terminado → runas e ítems razonados (varias opciones)
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&build=1` });
+  const ok = await waitFor(`document.querySelectorAll('[data-testid="overlay-rune-option"]').length >= 1 && document.querySelectorAll('[data-testid="overlay-item-option"]').length >= 1`, 30000);
+  const txt = await ev(`document.querySelector('[data-testid="overlay-build"]')?.innerText || ''`);
+  step('26b. Overlay: runas e ítems con varias opciones razonadas', ok && /Jinx|Runas|Runes/.test(txt) && !/ovl\./.test(txt), txt.slice(0, 160).replace(/\n/g, ' | '));
+} catch (e) { step('26b. Overlay build', false, e.message); }
 
 // Escenario 27: scouting de rivales en el overlay (demo): etiquetas y consejos concretos
 try {
@@ -678,13 +688,16 @@ try {
   step('32. Herramientas en partida: CS/min, objetivos y consejos', ok32 && /CS\/MIN|CS\/min/i.test(t32) && /Drag/i.test(t32) && /\[(Dato|Lectura)\]/i.test(t32), t32.slice(0, 120).replace(/\n/g, ' | '));
 } catch (e) { step('32. En partida', false, e.message); }
 
-// Escenario 33: champ select (demo): panel de build del pick sugerido (sin datos aún = aviso honesto, no inventa)
+// Escenario 33: con el draft cerrado se puede volver a Picks/Bans con la pestaña; el draft en curso no ofrece Build sin campeón
 try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&build=1` });
+  await waitFor(`!!document.querySelector('[data-testid="overlay-build"]')`, 30000);
+  await click(`document.querySelector('[data-testid="overlay-tab-draft"]')`);
+  const okA = await waitFor(`!!document.querySelector('[data-testid="overlay-picks"]') && !document.querySelector('[data-testid="overlay-build"]')`, 5000);
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
-  const ok33 = await waitFor(`!!document.querySelector('[data-testid="draft-build"]')`, 30000);
-  const t33 = await ev(`document.querySelector('[data-testid="draft-build"]')?.innerText || ''`);
-  step('33. Build en champ select', ok33 && /Build/i.test(t33), t33.slice(0, 120).replace(/\n/g, ' | '));
-} catch (e) { step('33. Build champ select', false, e.message); }
+  const okB = await waitFor(`!!document.querySelector('[data-testid="overlay-tab-build"]')?.disabled`, 30000);
+  step('33. Overlay: pestañas Draft/Build (Build solo con campeón elegido)', okA && okB, JSON.stringify({ okA, okB }));
+} catch (e) { step('33. Overlay pestañas', false, e.message); }
 
 // Escenario 34: historial del roster: filtros por jugador, análisis a demanda de una partida resumida y botón Volver (Riot API simulada)
 try {
