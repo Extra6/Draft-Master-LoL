@@ -101,16 +101,20 @@ export function extractFacts(description: string, tooltip: string): ExtractedFac
       const afterPlain = plain(sent.slice(idx + m[0].length));
       const fullBeforePlain = plain(sent.slice(0, idx));
 
-      // 1. Negación / limpieza / inmunidad / remoción en la cláusula local del tag
+      // 1. Negación / limpieza / inmunidad / resistencia / remoción en la cláusula local del tag (o inmediatamente después)
       const isConjNegated = /\b(and|or)\s*$/i.test(fullBeforePlain) && LOCAL_NEGATION_RE.test(plain(sent.slice(Math.max(0, idx - 80), idx)));
-      if (LOCAL_NEGATION_RE.test(localBefore) || isConjNegated) {
+      const isTrailingGuard = /^\s*(?:immunity|resist(?:ance)?)\b/i.test(afterPlain);
+      if (LOCAL_NEGATION_RE.test(localBefore) || isConjNegated || isTrailingGuard) {
         push({ prop: 'REMOVES_OR_RESISTS_STATUS', value: v, method: 'TOOLTIP_STATUS_TAG', confidence: 'BAJA', evidence: plainSent.slice(0, 160) });
         continue;
       }
 
       // 2. Modificador de duración, efecto recibido sobre sí/aliado o precondición sobre estado previo del objetivo
-      //    ("Immobilizing effects on [target]...", "Hitting an Isolated or Immobilized target...", "already Slowed are...", "when enemies are Knocked through...")
+      //    ("Immobilizing effects on [target]...", "Hitting an Isolated or Immobilized target...", "already Slowed are...", "when enemies are Knocked through...", "Being Immobilized ... ends this Ability")
       if (/^effects?\b/i.test(afterPlain.trim()) && (PASSIVE_EFFECT_MODIFIER_RE.test(plainSent) || /^effects?\s+on\s+(?:[A-Z]\w+|her|him|them|allies)\b/i.test(afterPlain.trim()))) {
+        continue;
+      }
+      if (/\bbeing\s*$/i.test(localBefore) && /\b(?:ends?\s+this|cancels?|interrupts?)\b/i.test(afterPlain)) {
         continue;
       }
       if (/\b(?:hitting|against|already|if\s+(?:the\s+)?(?:target|enemy)\s+is)\s+(?:(?:an?|any|all|nearby|isolated|or)\s+)*$/i.test(fullBeforePlain) && /^(?:Immobilized|Slowed|Stunned|Rooted|Charmed|Feared|Asleep)\b/i.test(m[1].trim())) {

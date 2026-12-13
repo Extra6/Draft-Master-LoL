@@ -12,7 +12,7 @@
     "clean": "rm -rf dist dist-server server.js",
     "lint": "tsc --noEmit",
     "test:integrity": "tsx scripts/testRelationshipIntegrity.ts",
-    "test:interactions": "tsx scripts/test_interactions.ts && tsx scripts/audit_ddragon_discrepancies.ts && tsx scripts/check_ddragon_coverage.ts && tsx scripts/test_mechanical_scoring.ts",
+    "test:interactions": "tsx scripts/test_interactions.ts && tsx scripts/audit_ddragon_discrepancies.ts && tsx scripts/check_ddragon_coverage.ts && tsx scripts/test_mechanical_scoring.ts && tsx scripts/test_stage1a_extraction.ts",
     "test:e2e": "mkdir -p /tmp/e2e && node scripts/e2e_sandbox_chrome.mjs",
     "test:monkey": "node scripts/e2e_monkey.mjs",
     "build:knowledge": "tsx scripts/build_ddragon_knowledge.ts",
