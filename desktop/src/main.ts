@@ -107,7 +107,7 @@ const lockWebContents = (win: BrowserWindow) => {
 function createOverlay(): BrowserWindow {
   const { workArea } = screen.getPrimaryDisplay();
   const win = new BrowserWindow({
-    width: 380, height: Math.min(720, workArea.height - 80), minWidth: 320, minHeight: 360, x: workArea.x + workArea.width - 400, y: workArea.y + 40,
+    width: 480, height: Math.min(900, workArea.height - 60), minWidth: 340, minHeight: 360, x: workArea.x + workArea.width - 500, y: workArea.y + 40,
     show: false, frame: false, transparent: true, resizable: true, skipTaskbar: true, alwaysOnTop: true,
     hasShadow: false, backgroundColor: '#00000000', icon: nativeImage.createFromPath(ICON_PATH),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: [`--dm-origins=${REMOTE_URL},http://127.0.0.1:${port}`] },

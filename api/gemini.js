@@ -52811,7 +52811,8 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
         explainTop: 1
       }
     });
-    const banOutcomes = decision.all.filter((o) => o.action.kind === "BAN" && !o.prunedEarly).slice(0, 4);
+    const maxBans = Math.max(1, Math.min(12, scenarioContext?.maxBanRecs ?? 4));
+    const banOutcomes = decision.all.filter((o) => o.action.kind === "BAN" && !o.prunedEarly).slice(0, maxBans);
     const scoredBans = banOutcomes.length > 0 ? banOutcomes.map((o) => {
       const champ = findChamp(o.action.championId, availablePool);
       if (!champ) return null;
@@ -52839,10 +52840,14 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
       const cap2 = getChampionCapabilities(c.id);
       const s = (fb.efficiency === "EFFICIENT" ? 35 : fb.efficiency === "NEUTRAL" ? 18 : 5) + (r.isFlex ? 15 : 0) + (cap2.offensive?.hasAOEInitiation ? 10 : 0);
       return { champ: c, fb, s };
-    }).sort((a, b) => b.s - a.s).slice(0, 4);
+    }).sort((a, b) => b.s - a.s).slice(0, maxBans);
+    const maxBanScore = Math.max(...scoredBans.map((x) => x.s), 1e-9);
+    const minBanScore = Math.min(...scoredBans.map((x) => x.s));
     return {
       analysisOrigin: "INTERNAL_ENGINE",
-      recommendations: scoredBans.map(({ champ, fb }) => ({
+      recommendations: scoredBans.map(({ champ, fb, s }) => ({
+        // Prioridad relativa dentro de esta lista (100 = el ban más valioso ahora).
+        overallScore: maxBanScore === minBanScore ? 100 : Math.round(40 + 60 * (s - minBanScore) / (maxBanScore - minBanScore)),
         championId: champ.id,
         reasoning: sanitizeCompetitiveProse(fb.inferredMotivation),
         tier: fb.efficiency === "EFFICIENT" ? "S" : "A",
@@ -52977,7 +52982,7 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
   const validRecs = [];
   const acceptedItems = [];
   for (const item of scoredCandidates) {
-    if (validRecs.length >= 4) break;
+    if (validRecs.length >= Math.max(1, Math.min(26, scenarioContext?.maxPickRecs ?? 4))) break;
     const { champ, roleAssess, cap: cap2, lp, laneRes, compRes, delta, afterState, overall } = item;
     const dmg = cap2.damageProfile?.dealsPhysical && cap2.damageProfile?.dealsMagic ? "Hybrid" : cap2.damageProfile?.primaryStyle === "MAGIC" ? "AP" : "AD";
     const resolvedTag = delta.resolvedNeeds.length > 0 ? `Cubre: ${delta.resolvedNeeds.join(", ")}. ` : "";

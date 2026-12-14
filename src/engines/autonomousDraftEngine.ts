@@ -670,6 +670,10 @@ export function getBuilderRecommendationsDeterministic(
     targetRole?: Role;
     targetEnemyChampionId?: string;
     targetEnemyRole?: Role;
+    /** Máximo de bans devueltos (por defecto 4). */
+    maxBanRecs?: number;
+    /** Máximo de picks devueltos (por defecto 4; el motor evalúa hasta 26 candidatos). */
+    maxPickRecs?: number;
   }
 ): { recommendations: BuilderRecommendation[]; analysisOrigin: AnalysisOrigin } {
   const effectiveChampions = resolveChampList(allChampions);
@@ -701,7 +705,8 @@ export function getBuilderRecommendationsDeterministic(
         explainTop: 1,
       },
     });
-    const banOutcomes = decision.all.filter(o => o.action.kind === 'BAN' && !o.prunedEarly).slice(0, 4);
+    const maxBans = Math.max(1, Math.min(12, scenarioContext?.maxBanRecs ?? 4));
+    const banOutcomes = decision.all.filter(o => o.action.kind === 'BAN' && !o.prunedEarly).slice(0, maxBans);
     const scoredBans = (banOutcomes.length > 0
       ? banOutcomes
           .map(o => {
@@ -739,11 +744,15 @@ export function getBuilderRecommendationsDeterministic(
             return { champ: c, fb, s };
           })
           .sort((a, b) => b.s - a.s)
-          .slice(0, 4));
+          .slice(0, maxBans));
 
+    const maxBanScore = Math.max(...scoredBans.map((x) => x.s), 1e-9);
+    const minBanScore = Math.min(...scoredBans.map((x) => x.s));
     return {
       analysisOrigin: 'INTERNAL_ENGINE',
-      recommendations: scoredBans.map(({ champ, fb }) => ({
+      recommendations: scoredBans.map(({ champ, fb, s }) => ({
+        // Prioridad relativa dentro de esta lista (100 = el ban más valioso ahora).
+        overallScore: maxBanScore === minBanScore ? 100 : Math.round(40 + (60 * (s - minBanScore)) / (maxBanScore - minBanScore)),
         championId: champ.id,
         reasoning: sanitizeCompetitiveProse(fb.inferredMotivation),
         tier: fb.efficiency === 'EFFICIENT' ? 'S' : 'A',
@@ -919,7 +928,7 @@ export function getBuilderRecommendationsDeterministic(
   const acceptedItems: typeof scoredCandidates = [];
 
   for (const item of scoredCandidates) {
-    if (validRecs.length >= 4) break;
+    if (validRecs.length >= Math.max(1, Math.min(26, scenarioContext?.maxPickRecs ?? 4))) break;
     const { champ, roleAssess, cap, lp, laneRes, compRes, delta, afterState, overall } = item;
     const dmg =
       cap.damageProfile?.dealsPhysical && cap.damageProfile?.dealsMagic

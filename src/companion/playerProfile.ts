@@ -151,13 +151,13 @@ function noteFor(c: ChampionComfort | undefined, comfort: ComfortLevel): string 
 }
 
 /** Reordena las recomendaciones según lo que el jugador realmente puede ejecutar. Conserva la puntuación base visible. */
-export function personalizeRecommendations(recs: BuilderRecommendation[], profile: PlayerProfile): PersonalizedRecommendation[] {
+export function personalizeRecommendations(recs: BuilderRecommendation[], profile: PlayerProfile, masteryWeight = 1): PersonalizedRecommendation[] {
   const out = recs.map((r) => {
     const c = profile.champions[r.championId];
     const comfort: ComfortLevel = c?.comfort ?? 'NONE';
     const base = typeof r.overallScore === 'number' ? r.overallScore : 50;
     // Sin datos del jugador no se castiga a nadie: el ajuste solo opera si hay perfil.
-    const bonus = profile.hasData ? COMFORT_BONUS[comfort] : 0;
+    const bonus = profile.hasData ? Math.round(COMFORT_BONUS[comfort] * masteryWeight * 10) / 10 : 0;
     return { ...r, baseScore: base, overallScore: base + bonus, personal: { comfort, bonus, note: profile.hasData ? noteFor(c, comfort) : '' } };
   });
   return out.sort((a, b) => (b.overallScore ?? 0) - (a.overallScore ?? 0));
