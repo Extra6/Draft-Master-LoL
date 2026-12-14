@@ -60,7 +60,7 @@ export function buildOutputs(r: ProcessResult, o: { regions: string[]; now: numb
   let ic = compactItemContext(r.relations), icMin = 12;
   while (JSON.stringify(ic.itemContext).length > BUDGET && icMin < 200) { icMin = Math.ceil(icMin * 1.5); ic = compactItemContext(r.relations, { minRaw: icMin }); }
   const common = { patches: meta.meta.patches, refDate: meta.meta.refDate, tier: 'Diamante 4+', games: meta.meta.games, weightedGames: meta.meta.weightedGames, halfLifePatches: meta.meta.halfLifePatches, masterPlus };
-  const relationsOut = { meta: { ...common, entries: relations.count, minRaw, fields: REL_FIELDS, note: 'Por campeón+rol: win rate y métricas contra cada campeón enemigo (E) y con cada aliado (A) de cualquier rol, agrupado por el rol del otro. Δ solo contra el rival de línea. Ponderado por parches (vida media 4).' }, relations: relations.relations };
+  const relationsOut = { meta: { ...common, entries: relations.count, minRaw, fields: REL_FIELDS, note: 'Por campeón+rol: win rate y métricas contra cada campeón enemigo (E) y con cada aliado (A) de cualquier rol, agrupado por el rol del otro. Δ solo contra el rival de línea. Ponderado por parches (vida media 3).' }, relations: relations.relations };
   const itemContextOut = { meta: { ...common, entries: ic.count, minRaw: icMin, note: 'Ítems finales por contexto: ed/ad = mix de daño enemigo/aliado (AP/AD/MIX), el = rival de línea, ec = cada enemigo, ac = cada aliado. base = promedio del campeón.' }, itemContext: ic.itemContext };
   return { meta, drafts, builds: buildsOut, relations: relationsOut, itemContext: itemContextOut, errors };
 }

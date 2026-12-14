@@ -12,7 +12,7 @@ import { champFactor, itemFactor, type PatchChanges } from './patchChanges';
 
 const POS: Record<string, Role> = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MID', BOTTOM: 'ADC', UTILITY: 'SUPPORT' };
 /**
- * Vida media del peso, medida en PARCHES (no en días): una partida de hace N parches pesa 0.5^(N/4).
+ * Vida media del peso, medida en PARCHES (no en días): una partida de hace N parches pesa 0.5^(N/3) en el esqueleto (y 0.5^(N/1.5) en la viabilidad, ver abajo).
  * Larga a propósito: la muestra efectiva debe ser casi la real (cuanto mayor el sample, mejor).
  */
 export const LADDER_HALF_LIFE_PATCHES = 3;
@@ -189,7 +189,7 @@ export function compactLadder(acc: LadderAcc, meta: { region: string; tier: stri
       source: 'Riot API Match-V5 · SoloQ alto elo (Diamante 4+)', region: meta.region, tier: meta.tier,
       games: acc.games, weightedGames: r4(acc.gamesEff), refDate: meta.refDate, halfLifePatches: LADDER_HALF_LIFE_PATCHES, metaHalfLifePatches: LADDER_META_HALF_LIFE_PATCHES, windowPatches: LADDER_MAX_PATCHES,
       dateRange: acc.games ? [new Date(acc.minEnd).toISOString().slice(0, 10), new Date(acc.maxEnd).toISOString().slice(0, 10)] : [null, null],
-      note: 'Agregados por campeón+rol ponderados por recencia (vida media 4 parches). Sin datos individuales de jugadores.',
+      note: 'Agregados por campeón+rol ponderados por recencia (vida media 3 parches para builds y relaciones, 1,5 para win rates y meta). Sin datos individuales de jugadores.',
     },
     champions, lane, pairs, presence,
   };
