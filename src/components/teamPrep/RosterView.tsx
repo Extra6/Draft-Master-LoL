@@ -47,6 +47,7 @@ import {
   TeamPrepWorkspaceState,
   TeamProfile,
 } from '../../teamPrep/types';
+import { requestViewProfile } from '../../profile/profileStore';
 import { regionLabel } from '../../teamPrep/riotRegions';
 import { useTranslation, type TranslationKey } from '../../i18n';
 
@@ -624,6 +625,14 @@ export default function RosterView({
                         }
                         className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige focus:outline-none focus:border-lo-gold"
                       />
+                      {(player.riotAccount?.puuid || (player.riotAccount?.gameName && player.riotAccount?.tagLine)) && (
+                        <button
+                          type="button"
+                          data-testid={`roster-view-profile-${player.position}`}
+                          onClick={() => requestViewProfile({ gameName: player.riotAccount?.gameName ?? '', tagLine: player.riotAccount?.tagLine ?? '', region: player.riotAccount?.region || team.region, puuid: player.riotAccount?.puuid })}
+                          className="mt-1 text-[11px] text-lo-gold/80 hover:text-lo-gold underline"
+                        >{tr('team.shared.viewProfile')}</button>
+                      )}
                       <div className="mt-1.5 flex flex-wrap items-center gap-1" data-testid={`flex-positions-${player.position}`}>
                         <span className="text-[9px] font-mono text-lo-silver/70 mr-0.5" title={tr('teamPrep.ro.flexLabelTitle')}>{tr('teamPrep.ro.flexLabel')}</span>
                         {ROLES_ORDER.filter((r) => r !== player.position).map((r) => {

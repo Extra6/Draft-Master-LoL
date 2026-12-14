@@ -21,7 +21,7 @@ import { loadRankHistory, rankLabel, rankValue, recordRank, winRateOf, type Rank
 import ClaimProfile from './ClaimProfile';
 import type { AuthUser } from '../teamPrep/types';
 import { AnalysisFilterBar, ChampionsTable, MasteryList, useAnalysisFilter } from './ProfileTabs';
-import { loadOwnProfile, loadRecentProfiles, parseRiotId, saveOwnProfile, setActiveProfile, type ProfileRef } from './profileStore';
+import { loadOwnProfile, loadRecentProfiles, parseRiotId, saveOwnProfile, setActiveProfile, type ProfileRef, type ViewProfileRequest } from './profileStore';
 
 type Tab = 'overview' | 'matches' | 'champions' | 'mastery' | 'analysis' | 'live';
 const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -135,7 +135,7 @@ function LiveTab({ me, champs }: { me: ProfileRef; champs: Map<string, Champion>
   );
 }
 
-export default function ProfileView({ onOpenSandbox, authUser = null, onOpenAccount = () => {}, onClaimChanged = () => {} }: { onOpenSandbox: () => void; authUser?: AuthUser | null; onOpenAccount?: () => void; onClaimChanged?: () => void }) {
+export default function ProfileView({ onOpenSandbox, authUser = null, onOpenAccount = () => {}, onClaimChanged = () => {}, request = null, onRequestHandled = () => {} }: { onOpenSandbox: () => void; authUser?: AuthUser | null; onOpenAccount?: () => void; onClaimChanged?: () => void; request?: ViewProfileRequest | null; onRequestHandled?: () => void }) {
   const { t } = useTranslation();
   const [active, setActive] = useState<ProfileRef | null>(null);
   const [own, setOwn] = useState(() => loadOwnProfile());
@@ -218,8 +218,10 @@ export default function ProfileView({ onOpenSandbox, authUser = null, onOpenAcco
   }, [tab, active, masteries]);
 
   // Al entrar siempre se abre la cuenta propia guardada.
+  const requestedRef = useRef(!!request);
   const openOwn = useCallback(async () => {
     const o = loadOwnProfile();
+    if (requestedRef.current) { setOwnLoading(false); return; }
     if (!o) { setOwnLoading(false); return; }
     setOwnLoading(true); setError('');
     try {
@@ -230,6 +232,23 @@ export default function ProfileView({ onOpenSandbox, authUser = null, onOpenAcco
     finally { setOwnLoading(false); }
   }, []);
   useEffect(() => { void openOwn(); }, [openOwn]);
+  // Abrir el perfil de otro jugador pedido desde Mi equipo o el detalle de una partida.
+  useEffect(() => {
+    if (!request) return;
+    requestedRef.current = true;
+    let on = true;
+    setError(''); setBusy(true);
+    resolveRiotAccount(request.puuid ? { puuid: request.puuid, region: request.region as RiotRegion } : { gameName: request.gameName, tagLine: request.tagLine, region: request.region as RiotRegion })
+      .then((r) => {
+        if (!on) return;
+        const ref: ProfileRef = { puuid: r.puuid, gameName: r.gameName, tagLine: r.tagLine, region: r.region, iconId: r.profileIconId, level: r.summonerLevel };
+        setRecents(setActiveProfile(ref)); setActive(ref);
+      })
+      .catch((e) => { if (on) setError(e instanceof Error ? e.message : 'error'); })
+      .finally(() => { if (on) { setBusy(false); setOwnLoading(false); onRequestHandled(); } });
+    return () => { on = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
   const isOwn = !!active && !!own && ((own.puuid !== undefined && own.puuid === active.puuid) || (own.gameName.toLowerCase() === active.gameName.toLowerCase() && own.tagLine.toLowerCase() === active.tagLine.toLowerCase()));
   const saveAsOwn = () => { if (!active) return; saveOwnProfile(active); setOwn(active); };
 

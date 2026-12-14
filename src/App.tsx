@@ -106,6 +106,7 @@ import { SynergyMatchupVisualizer } from "./components/SynergyMatchupVisualizer"
 import { evaluateChampionRelation } from "./utils/relationshipEngine";
 import { useDraftRelations } from "./hooks/useDraftRelations";
 import { useCloudSync } from "./hooks/useCloudSync";
+import { VIEW_PROFILE_EVENT, type ViewProfileRequest } from "./profile/profileStore";
 import { orderDraftPicks } from "./utils/orderDraftPicks";
 import { autoFillRandomDraft } from "./utils/autoFillDraft";
 import { buildCompetitiveDraft } from "./utils/competitiveDraft";
@@ -356,6 +357,7 @@ export default function App() {
 
   // Navigation & Team Prep Workspace (Sandbox is primary, menu is discrete & initially hidden)
   const [builderGuideHidden, setBuilderGuideHidden] = useState<boolean>(() => { try { return localStorage.getItem("dm_builder_guide_hidden") === "1"; } catch { return false; } });
+  const [profileRequest, setProfileRequest] = useState<ViewProfileRequest | null>(null);
   const [activeSection, setActiveSection] = useState<AppSection>(() => (typeof window !== "undefined" && !window.location.search && !window.location.hash ? "PROFILE" : "SANDBOX"));
   const [initialTeamPrepLoad] = useState(() => loadTeamPrepWorkspaceWithStatus());
   const [teamPrepWorkspace, setTeamPrepWorkspace] = useState<TeamPrepWorkspaceState>(
@@ -504,6 +506,18 @@ export default function App() {
     setShowCompBuilderLab(false); setShowDraftReplay(false); setShowImportMatch(false); setShowTacticalProgressModal(false);
     setShowDiagnostics(false); setShowLearningModal(false); setShowPractice(false); setSelectedCodexChamp(null);
   };
+  useEffect(() => {
+    const onView = (e: Event) => {
+      const d = (e as CustomEvent<ViewProfileRequest>).detail;
+      if (!d || (!d.puuid && !d.gameName)) return;
+      closeOverlays();
+      setProfileRequest({ ...d });
+      setActiveSection("PROFILE");
+    };
+    window.addEventListener(VIEW_PROFILE_EVENT, onView);
+    return () => window.removeEventListener(VIEW_PROFILE_EVENT, onView);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [selectedFormat, setSelectedFormat] = useState<
     "TOURNAMENT" | "SCENARIO"
   >("TOURNAMENT");
@@ -2798,7 +2812,7 @@ export default function App() {
         {!showLobby && activeSection === "PROFILE" ? (
           <SectionErrorBoundary sectionName={t("profile.title")} resetKey="profile" onReset={() => setActiveSection("SANDBOX")}>
             <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-lo-deep text-xs uppercase tracking-[0.2em] text-lo-gold/70 font-mono">{t("profile.loading")}</div>}>
-              <ProfileView onOpenSandbox={() => setActiveSection("SANDBOX")} authUser={authUser} onOpenAccount={() => { closeOverlays(); setShowAccountModal(true); }} onClaimChanged={() => { void fetchCurrentSession().then((r) => setAuthUser(r.user)).catch(() => {}); }} />
+              <ProfileView request={profileRequest} onRequestHandled={() => setProfileRequest(null)} onOpenSandbox={() => setActiveSection("SANDBOX")} authUser={authUser} onOpenAccount={() => { closeOverlays(); setShowAccountModal(true); }} onClaimChanged={() => { void fetchCurrentSession().then((r) => setAuthUser(r.user)).catch(() => {}); }} />
             </Suspense>
           </SectionErrorBoundary>
         ) : !showLobby && activeSection === "DATA" ? (

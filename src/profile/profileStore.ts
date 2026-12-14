@@ -35,3 +35,13 @@ export function loadOwnProfile(): OwnProfile | null {
 export function saveOwnProfile(p: Pick<ProfileRef, 'gameName' | 'tagLine' | 'region' | 'puuid'>): void {
   try { localStorage.setItem(OWN_KEY, JSON.stringify({ gameName: p.gameName, tagLine: p.tagLine, region: p.region, puuid: p.puuid })); } catch { /* sin almacenamiento */ }
 }
+
+export interface ViewProfileRequest { gameName: string; tagLine: string; region: string; puuid?: string | null }
+export const VIEW_PROFILE_EVENT = 'dm:view-profile';
+/** Pide abrir el perfil de otro jugador (la app cambia a la sección Perfil). */
+export function requestViewProfile(r: ViewProfileRequest): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<ViewProfileRequest>(VIEW_PROFILE_EVENT, { detail: r }));
+}
+/** La región de una cuenta es el prefijo del id de partida (LA2_123…). */
+export const regionFromMatchId = (matchId: string): string => matchId.split('_')[0] || 'LA2';

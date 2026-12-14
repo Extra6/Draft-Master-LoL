@@ -106,7 +106,6 @@ export default function TeamManagementView({
               accounts: capabilities.databaseConfigured ? tr('teamPrep.team.accountsEnabled') : tr('teamPrep.team.accountsPending'),
               google: capabilities.googleOAuthConfigured ? tr('teamPrep.team.googleConfigured') : tr('teamPrep.team.googleRequires'),
               rso: capabilities.riotRsoConfigured ? tr('teamPrep.team.rsoConfigured') : tr('teamPrep.team.rsoPending'),
-              email: capabilities.emailDeliveryConfigured ? tr('teamPrep.team.emailActive') : tr('teamPrep.team.emailUnconfigured'),
             })}
           </p>
         </div>

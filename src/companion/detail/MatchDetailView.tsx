@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
+import { requestViewProfile, regionFromMatchId } from '../../profile/profileStore';
 import { useTranslation, type TranslationKey } from '../../i18n';
 import type { PostGameAnalysis, PostGameMatchInput } from '../postGame';
 import type { MatchDetail, MatchDetailPlayer } from '../matchDetailTypes';
@@ -27,7 +28,7 @@ function Img({ src, alt, size, round = false, className = '' }: { key?: Key; src
 const Champ = ({ dd, p, size = 28 }: { key?: Key; dd: Ddragon; p: Pick<MatchDetailPlayer, 'championName'> & { championId?: string | null }; size?: number }) => <Img src={dd.champUrl(p.championName)} alt={champName(p)} size={size} />;
 const ItemImg = ({ dd, id, size = 24, sold = false }: { key?: Key; dd: Ddragon; id: number; size?: number; sold?: boolean }) => id > 0 ? <Img src={dd.itemUrl(id)} alt={dd.itemName(id)} size={size} className={sold ? 'opacity-40 grayscale' : ''} /> : <div style={{ width: size, height: size }} className="rounded bg-black/40 border border-white/10" />;
 
-function Scoreboard({ detail, myId, dd, team, maxDmg, ranks }: { detail: MatchDetail; myId: number; dd: Ddragon; team: 100 | 200; maxDmg: number; ranks: Map<number, RankedPlayer> }) {
+function Scoreboard({ detail, myId, dd, team, maxDmg, ranks, region }: { detail: MatchDetail; myId: number; dd: Ddragon; team: 100 | 200; maxDmg: number; ranks: Map<number, RankedPlayer>; region: string }) {
   const { t } = useTranslation();
   const ps = detail.players.filter((p) => p.teamId === team);
   const win = ps[0]?.win;
@@ -46,7 +47,7 @@ function Scoreboard({ detail, myId, dd, team, maxDmg, ranks }: { detail: MatchDe
                 <Champ dd={dd} p={p} size={30} />
                 <div className="flex flex-col gap-0.5"><Img src={dd.spellUrl(p.spells[0])} alt={dd.spellName(p.spells[0])} size={13} /><Img src={dd.spellUrl(p.spells[1])} alt={dd.spellName(p.spells[1])} size={13} /></div>
                 {p.perks && <div className="flex flex-col gap-0.5 items-center"><Img round src={dd.runeUrl(p.perks.selections[0])} alt={dd.runeName(p.perks.selections[0])} size={15} /><Img round src={dd.runeUrl(p.perks.selections[4] ?? 0)} alt={dd.runeName(p.perks.selections[4] ?? 0)} size={11} /></div>}
-                <div className="min-w-0"><div className={`truncate max-w-[110px] ${p.participantId === myId ? 'text-lo-gold font-bold' : 'text-lo-beige'}`}>{p.summonerName || champName(p)}</div><div className="text-[10px] text-lo-silver/70">{champName(p)} · {t('md.lvl', { n: p.level })}</div></div>
+                <div className="min-w-0"><div className={`truncate max-w-[110px] ${p.participantId === myId ? 'text-lo-gold font-bold' : 'text-lo-beige'}`}>{p.summonerName || champName(p)}</div><div className="text-[10px] text-lo-silver/70">{champName(p)} · {t('md.lvl', { n: p.level })}</div>{(p.puuid || (p.summonerName && p.tagLine)) && <button type="button" data-testid="md-view-profile" onClick={(e) => { e.stopPropagation(); requestViewProfile({ gameName: p.summonerName, tagLine: p.tagLine ?? '', region, puuid: p.puuid }); }} className="text-[10px] text-lo-gold/80 hover:text-lo-gold underline">{t('md.viewProfile')}</button>}</div>
               </div></td>
               <td><div className="font-bold">{p.kills}/{p.deaths}/{p.assists}</div><div className="text-[10px] text-lo-silver/70">{kdaOf(p)}:1</div></td>
               <td>{Math.round(p.killParticipation * 100)}%</td>
@@ -195,7 +196,7 @@ function SummaryTab({ match, detail, analysis, dd, onJump }: { match: PostGameMa
       <div className="text-[10px] text-lo-silver/70">{t('md.rank.hint')}</div>
       {order.map((tid) => (
         <div key={tid} className="space-y-1">
-          <Scoreboard detail={detail} myId={match.myParticipantId} dd={dd} team={tid} maxDmg={maxDmg} ranks={ranks} />
+          <Scoreboard detail={detail} myId={match.myParticipantId} dd={dd} team={tid} maxDmg={maxDmg} ranks={ranks} region={regionFromMatchId(match.matchId)} />
           <div className="text-[10px] text-lo-silver/80 px-1">{objRow(tid)}</div>
         </div>
       ))}

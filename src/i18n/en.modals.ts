@@ -544,6 +544,8 @@ export const enModalsMessages = {
   'team.shared.revoked': "Invitation revoked.",
   'team.shared.copy': "Copy",
   'team.shared.copied': "Code copied.",
+  'md.viewProfile': 'View profile',
+  'team.shared.viewProfile': 'View profile',
   'team.shared.rsvpHeading': 'Attendance for upcoming events',
   'team.shared.rsvpNone': 'No upcoming events on the calendar.',
   'team.shared.rsvp.YES': 'Going',
