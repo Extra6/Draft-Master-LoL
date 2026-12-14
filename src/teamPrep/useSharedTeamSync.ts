@@ -113,3 +113,18 @@ export function useSharedTeamSync(
 
   return { status, syncNow: () => { void cycle(); } };
 }
+
+/** Cantidad de invitaciones a equipos compartidos pendientes (se refresca cada minuto y al volver a la ventana). */
+export function usePendingTeamInvites(enabled: boolean): number {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!enabled) { setN(0); return; }
+    let live = true;
+    const load = () => { teamsApi.list().then((r) => { if (live) setN(r.invites.length); }).catch(() => { /* sin sesión o sin servidor */ }); };
+    load();
+    const id = setInterval(load, 60_000);
+    window.addEventListener('focus', load);
+    return () => { live = false; clearInterval(id); window.removeEventListener('focus', load); };
+  }, [enabled]);
+  return n;
+}

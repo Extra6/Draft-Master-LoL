@@ -23,10 +23,12 @@ export interface TopNavMenusProps {
   onOpenTacticalProgress: () => void;
   onOpenImportMatch: () => void;
   onOpenDraftReplay: () => void;
+  /** Invitaciones a equipos compartidos pendientes de responder. */
+  teamInvites?: number;
 }
 
 type Icon = React.ComponentType<{ className?: string }>;
-interface Item { id: string; icon: Icon; title: string; hint: string; testid?: string; active?: boolean; href?: string; run?: () => void }
+interface Item { id: string; icon: Icon; title: string; hint: string; testid?: string; active?: boolean; href?: string; run?: () => void; badge?: number }
 interface Group { id: string; title: string; items: Item[] }
 
 export default function TopNavMenus(p: TopNavMenusProps) {
@@ -76,6 +78,8 @@ export default function TopNavMenus(p: TopNavMenusProps) {
     ] },
   ];
 
+  for (const g of groups) for (const it of g.items) if (it.id === 'TEAM' && p.teamInvites) it.badge = p.teamInvites;
+
   const hoverOpen = (id: string) => { if (closeTimer.current) clearTimeout(closeTimer.current); setOpen(id); };
   const hoverClose = () => { if (closeTimer.current) clearTimeout(closeTimer.current); closeTimer.current = setTimeout(() => setOpen(null), 160); };
   const pick = (it: Item) => () => { setOpen(null); setMobile(false); it.run?.(); };
@@ -92,7 +96,7 @@ export default function TopNavMenus(p: TopNavMenusProps) {
           return (
             <div key={g.id} className="relative" onMouseEnter={() => hoverOpen(g.id)} onMouseLeave={hoverClose} onFocus={() => hoverOpen(g.id)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hoverClose(); }}>
               <button type="button" data-testid={`nav-group-${g.id}`} aria-haspopup="true" aria-expanded={isOpen} onClick={() => hoverOpen(g.id)} className={`hidden lg:flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${hasActive ? 'text-lo-gold' : 'text-lo-silver hover:text-lo-beige'} ${isOpen ? 'bg-white/[0.06]' : ''}`}>
-                {g.title}<ChevronDown className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+                {g.title}{g.items.some((i) => i.badge) && <span data-testid="nav-team-badge" className="ml-1 min-w-4 h-4 px-1 rounded-full bg-lo-gold text-lo-deep text-[10px] leading-4 text-center">{g.items.reduce((n, i) => n + (i.badge ?? 0), 0)}</span>}<ChevronDown className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
               </button>
               <div className="lg:hidden text-[11px] font-bold uppercase tracking-widest text-lo-gold mt-3 mb-1">{g.title}</div>
               <div role="menu" className={`flex flex-col gap-0.5 lg:absolute lg:left-0 lg:top-full lg:pt-1 lg:w-80 lg:z-50 ${isOpen ? 'lg:flex' : 'lg:hidden'}`}>
@@ -102,7 +106,7 @@ export default function TopNavMenus(p: TopNavMenusProps) {
                     const cls = `flex items-start gap-3 rounded-lg p-2 text-left cursor-pointer transition-colors ${it.active ? 'bg-lo-gold/10 text-lo-gold' : 'hover:bg-white/[0.06] text-lo-beige'}`;
                     const body = (<>
                       <span className={`shrink-0 w-7 h-7 rounded-md grid place-items-center ${it.active ? 'bg-lo-gold text-lo-deep' : 'bg-lo-gold/15 text-lo-gold'}`}><Ico className="w-4 h-4" /></span>
-                      <span className="min-w-0"><span className="block text-xs font-semibold">{it.title}</span><span className="block text-[11px] leading-snug text-lo-silver/80">{it.hint}</span></span>
+                      <span className="min-w-0"><span className="block text-xs font-semibold">{it.title}{it.badge ? <span className="ml-1.5 px-1.5 rounded-full bg-lo-gold text-lo-deep text-[10px]">{it.badge}</span> : null}</span><span className="block text-[11px] leading-snug text-lo-silver/80">{it.hint}</span></span>
                     </>);
                     return it.href
                       ? <a key={it.id} role="menuitem" href={it.href} data-testid={it.testid} className={cls}>{body}</a>

@@ -286,6 +286,8 @@ export interface TeamProfile {
   sharedTeamId?: string;
   sharedRevision?: number;
   sharedRole?: TeamRole;
+  /** Equipo compartido: qué ficha del roster juega cada miembro (id de usuario → id de jugador). Se sincroniza. */
+  memberClaims?: Record<string, string>;
   members: TeamMember[];
   invitations: TeamInvitation[];
   roster: RosterPlayer[];

@@ -170,6 +170,24 @@ export default function SharedTeamsPanel({ workspace, selectedTeam, onUpdateWork
                   <li key={m.userId} className="flex items-center justify-between gap-2 text-xs p-1.5 rounded border border-white/10 bg-black/20">
                     <span className="text-lo-beige truncate">{m.displayName} <span className="text-lo-silver/70">@{m.username}</span>{m.isMe ? ` ${tr('team.shared.you')}` : ''}{m.isOwner ? ' ★' : ''}</span>
                     <span className="flex items-center gap-1.5 shrink-0">
+                      {(() => {
+                        const claimed = selectedTeam?.memberClaims?.[m.userId] ?? '';
+                        const slots = selectedTeam?.roster ?? [];
+                        const label = (pid: string) => { const p = slots.find((x) => x.id === pid); return p ? `${p.position} — ${p.displayName.trim() || tr('teamPrep.team.unnamed')}` : tr('teamPrep.team.unclaimed'); };
+                        return detail.permissions.writeData ? (
+                          <select aria-label={tr('teamPrep.team.claimedPlayer')} title={tr('teamPrep.team.claimedPlayer')} value={claimed} className={inputCls}
+                            onChange={(e) => { const v = e.target.value; onUpdateWorkspace((prev) => ({ ...prev, teams: prev.teams.map((t) => {
+                              if (t.sharedTeamId !== sharedId) return t;
+                              const next = { ...(t.memberClaims ?? {}) };
+                              for (const k of Object.keys(next)) if (v && next[k] === v) delete next[k];
+                              if (v) next[m.userId] = v; else delete next[m.userId];
+                              return { ...t, memberClaims: next };
+                            }) })); }}>
+                            <option value="">{tr('teamPrep.team.unclaimed')}</option>
+                            {slots.map((p) => <option key={p.id} value={p.id}>{p.position} — {p.displayName.trim() || tr('teamPrep.team.unnamed')}</option>)}
+                          </select>
+                        ) : <span className="text-lo-silver/80">{label(claimed)}</span>;
+                      })()}
                       {detail.permissions.manageMembers && !m.isOwner ? (
                         <select aria-label={tr('team.shared.roleOf', { n: m.username })} value={m.role} disabled={busy} onChange={(e) => void run(async () => { await teamsApi.setRole(sharedId, m.userId, e.target.value as TeamRole); ok(tr('team.shared.roleUpdated')); })} className={inputCls}>
                           {TEAM_ROLES.filter((r) => r !== 'Owner' || detail.myRole === 'Owner').map((r) => <option key={r} value={r}>{r}</option>)}
@@ -198,7 +216,7 @@ export default function SharedTeamsPanel({ workspace, selectedTeam, onUpdateWork
                     <ul className="space-y-1" data-testid="shared-pending">
                       {detail.invites.map((i) => (
                         <li key={i.id} className="flex items-center justify-between gap-2 text-xs p-1.5 rounded border border-white/10 bg-black/20">
-                          <span className="text-lo-silver">{i.kind === 'USER' ? `@${i.target}` : tr('team.shared.codeLabel')} · {i.role}{i.code ? <> · <code className="text-lo-gold select-all">{i.code}</code></> : null}</span>
+                          <span className="text-lo-silver">{i.kind === 'USER' ? `@${i.target}` : tr('team.shared.codeLabel')} · {i.role}{i.code ? <> · <code className="text-lo-gold select-all">{i.code}</code> <button type="button" className="underline text-lo-silver hover:text-lo-gold" onClick={() => void navigator.clipboard?.writeText(i.code as string).then(() => ok(tr('team.shared.copied')))}>{tr('team.shared.copy')}</button></> : null}</span>
                           <button type="button" disabled={busy} className={btnGhost} onClick={() => void run(async () => { await teamsApi.revokeInvite(sharedId, i.id); ok(tr('team.shared.revoked')); })}>{tr('team.shared.revoke')}</button>
                         </li>
                       ))}

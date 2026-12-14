@@ -542,6 +542,8 @@ export const esModalsMessages = {
   'team.shared.left': "Saliste del equipo; quedó una copia local.",
   'team.shared.roleUpdated': "Rol actualizado.",
   'team.shared.revoked': "Invitación revocada.",
+  'team.shared.copy': "Copiar",
+  'team.shared.copied': "Código copiado.",
   'ovl.col.lane': 'Línea',
   'ovl.col.comp': 'Comp',
   'ovl.col.total': 'Total',

@@ -542,6 +542,8 @@ export const enModalsMessages = {
   'team.shared.left': "You left the team; a local copy remains.",
   'team.shared.roleUpdated': "Role updated.",
   'team.shared.revoked': "Invitation revoked.",
+  'team.shared.copy': "Copy",
+  'team.shared.copied': "Code copied.",
   'ovl.col.lane': 'Lane',
   'ovl.col.comp': 'Comp',
   'ovl.col.total': 'Total',

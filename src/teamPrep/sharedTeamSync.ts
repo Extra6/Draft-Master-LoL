@@ -12,7 +12,7 @@ export const sharedLocalId = (sharedId: string) => `shared_${sharedId}`;
 
 export interface SharedPack {
   v: 1;
-  team: { name: string; tag: string; region: string; roster: RosterPlayer[]; staff: StaffMember[]; notes: string };
+  team: { name: string; tag: string; region: string; roster: RosterPlayer[]; staff: StaffMember[]; notes: string; memberClaims?: Record<string, string> };
   rivals: TeamProfile[];
   series: SeriesPrep[];
   matches: MatchRecord[];
@@ -37,7 +37,7 @@ export function buildSharedPack(ws: TeamPrepWorkspaceState, localId: string): Sh
   const sel = selectOwned(ws, localId);
   return {
     v: 1,
-    team: { name: team.name, tag: team.tag, region: team.region, roster: team.roster, staff: team.staff, notes: team.notes },
+    team: { name: team.name, tag: team.tag, region: team.region, roster: team.roster, staff: team.staff, notes: team.notes, memberClaims: team.memberClaims ?? {} },
     rivals: ws.teams.filter((t) => sel.rivalIds.has(t.id)).map((t) => ({ ...t, members: [], invitations: [] })),
     series: sel.series,
     matches: sel.matches,
@@ -82,6 +82,7 @@ export function applySharedPack(
     roster: Array.isArray(pt?.roster) ? pt!.roster : existing?.roster ?? [],
     staff: Array.isArray(pt?.staff) ? pt!.staff : existing?.staff ?? [],
     notes: typeof pt?.notes === 'string' ? pt.notes : existing?.notes ?? '',
+    memberClaims: pt?.memberClaims && typeof pt.memberClaims === 'object' ? pt.memberClaims : existing?.memberClaims ?? {},
     sharedTeamId: sharedId,
     sharedRevision: meta.revision,
     sharedRole: meta.role,
