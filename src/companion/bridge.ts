@@ -16,6 +16,8 @@ export interface DraftmasterDesktopBridge {
   openHistory?: () => void;
   setClickThrough: (enabled: boolean) => void;
   hide: () => void;
+  setHover?: (over: boolean) => void;
+  onClickThrough?: (cb: (v: boolean) => void) => () => void;
 }
 
 declare global {

@@ -47,4 +47,10 @@ if (trusted) contextBridge.exposeInMainWorld('draftmasterDesktop', {
   openHistory() { ipcRenderer.send('app:open-history'); },
   setClickThrough(enabled: boolean) { ipcRenderer.send('overlay:clickthrough', enabled); },
   hide() { ipcRenderer.send('overlay:hide'); },
+  setHover(over: boolean) { ipcRenderer.send('overlay:hover', over); },
+  onClickThrough(cb: (v: boolean) => void) {
+    const handler = (_e: unknown, v: boolean) => cb(Boolean(v));
+    ipcRenderer.on('overlay:clickthrough-state', handler);
+    return () => ipcRenderer.removeListener('overlay:clickthrough-state', handler);
+  },
 });

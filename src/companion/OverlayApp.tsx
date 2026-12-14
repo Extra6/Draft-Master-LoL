@@ -146,6 +146,19 @@ export default function OverlayApp() {
   const showBuild = !!buildChamp && !!state?.myRole && (tab === 'build' || (tab === 'auto' && draftDone));
   const bansOpen = !!state && (state.myTurn === 'BAN' || state.draft.blueBans.length + state.draft.redBans.length < 10) && state.phase !== 'FINALIZATION';
 
+  // El estado puede cambiar desde la bandeja o el atajo: se sincroniza con la app de escritorio.
+  useEffect(() => bridge?.onClickThrough?.((v) => setClickThrough(v)), [bridge]);
+  // Con clic-a-través solo la barra de controles recibe clics: se reactiva al pasar el mouse por encima y se vuelve a ignorar al salir.
+  useEffect(() => {
+    if (!clickThrough || !bridge?.setHover) return;
+    let over = false;
+    const move = (e: MouseEvent) => {
+      const now = !!(document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest('[data-overlay-interactive]');
+      if (now !== over) { over = now; bridge.setHover?.(now); }
+    };
+    window.addEventListener('mousemove', move);
+    return () => { window.removeEventListener('mousemove', move); bridge.setHover?.(false); };
+  }, [clickThrough, bridge]);
   const toggleClickThrough = () => { const next = !clickThrough; setClickThrough(next); bridge?.setClickThrough(next); };
   const secondsLeft = state?.timeLeftMs != null ? Math.max(0, Math.round((state.timeLeftMs - (now - receivedAt.current)) / 1000)) : null;
 
@@ -156,7 +169,7 @@ export default function OverlayApp() {
   return (
     <div data-testid="overlay-root" className="w-full h-full min-h-screen p-2 text-[12px] text-lo-beige select-none">
       <div className="rounded-xl border border-lo-gold/40 bg-black/80 backdrop-blur-md shadow-2xl overflow-y-auto max-h-[calc(100vh-1rem)]">
-        <div className="flex items-center justify-between px-3 py-2 bg-white/5 border-b border-white/10" style={{ WebkitAppRegion: 'drag' } as CSSProperties}>
+        <div data-overlay-interactive className="flex items-center justify-between px-3 py-2 bg-white/5 border-b border-white/10" style={{ WebkitAppRegion: 'drag' } as CSSProperties}>
           <div className="flex items-center gap-2">
             <span className={`inline-block w-2 h-2 rounded-full ${status === 'CHAMP_SELECT' ? 'bg-emerald-400' : status === 'IN_CLIENT' ? 'bg-amber-400' : 'bg-red-500'}`} title={demo ? t('overlay.demo') : statusText} data-testid="overlay-dot" />
             <div className="font-bold tracking-wider text-lo-gold text-[11px] uppercase">{t('overlay.title')}</div>

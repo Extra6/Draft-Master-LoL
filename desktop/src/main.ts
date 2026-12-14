@@ -128,7 +128,9 @@ function showOverlay(inactive = true) {
 function toggleOverlay() { if (overlay?.isVisible()) overlay.hide(); else showOverlay(false); }
 function setClickThrough(v: boolean) {
   clickThrough = v;
+  // forward: el overlay sigue recibiendo el movimiento del mouse para reactivar los botones al pasar por encima.
   overlay?.setIgnoreMouseEvents(v, { forward: true });
+  overlay?.webContents.send('overlay:clickthrough-state', v);
 }
 
 function openAppWindow() {
@@ -155,6 +157,8 @@ function openHistoryWindow() {
 
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
+    { label: 'Abrir Draftmaster', click: openAppWindow },
+    { type: 'separator' },
     { label: 'Mostrar / ocultar overlay (Ctrl+Mayús+O)', click: toggleOverlay },
     { label: 'Clic a través del overlay (Ctrl+Mayús+C)', type: 'checkbox', checked: clickThrough, click: (i) => setClickThrough(i.checked) },
     { label: 'Mostrar solo al entrar a champ select', type: 'checkbox', checked: settings.autoShowOverlay, click: (i) => { settings.autoShowOverlay = i.checked; saveSettings(settings); } },
@@ -173,7 +177,7 @@ function send(channel: string, payload: unknown) {
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) { app.quit(); } else {
-  app.on('second-instance', () => { showOverlay(false); });
+  app.on('second-instance', () => { openAppWindow(); });
   app.whenReady().then(async () => {
     settings = loadSettings();
     // Sin permisos de cámara, ubicación, etc. para ninguna ventana.
@@ -186,7 +190,7 @@ if (!gotLock) { app.quit(); } else {
     tray.setToolTip('Draftmaster Companion');
     const refreshTray = () => tray?.setContextMenu(buildTrayMenu());
     refreshTray();
-    tray.on('click', toggleOverlay);
+    tray.on('click', openAppWindow);
 
     globalShortcut.register('CommandOrControl+Shift+O', toggleOverlay);
     globalShortcut.register('CommandOrControl+Shift+C', () => { setClickThrough(!clickThrough); refreshTray(); });
@@ -195,6 +199,8 @@ if (!gotLock) { app.quit(); } else {
     ipcMain.on('app:open-history', () => openHistoryWindow());
     ipcMain.on('overlay:clickthrough', (_e, v: unknown) => { setClickThrough(Boolean(v)); refreshTray(); });
     ipcMain.on('overlay:hide', () => overlay?.hide());
+    // Con clic-a-través activo, solo la barra de controles es clicable: el renderer avisa cuándo el mouse está sobre ella.
+    ipcMain.on('overlay:hover', (_e, over: unknown) => { if (clickThrough) overlay?.setIgnoreMouseEvents(!over, { forward: true }); });
 
     watchChampSelect(
       (status) => {
@@ -232,9 +238,10 @@ if (!gotLock) { app.quit(); } else {
     void pollLive();
 
     // Primera vez: se muestra el overlay para que se vea que la app corre (luego solo en champ select).
-    if (!app.getLoginItemSettings().wasOpenedAtLogin) showOverlay(false);
+    if (!app.getLoginItemSettings().wasOpenedAtLogin) { openAppWindow(); showOverlay(false); }
   });
-  app.on('window-all-closed', () => { /* queda en la bandeja */ });
+  app.on('window-all-closed', () => { /* queda en la bandeja para que el overlay siga disponible */ });
+  app.on('activate', () => { openAppWindow(); });
   app.on('before-quit', () => { quitting = true; });
   app.on('will-quit', () => globalShortcut.unregisterAll());
 }
