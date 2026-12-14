@@ -23,14 +23,14 @@ export function parseRiotId(input: string): { gameName: string; tagLine: string 
 }
 
 const OWN_KEY = 'dm_profile_own_v1';
-/** Cuenta propia: se abre siempre al entrar. Por defecto Zeet66#LAS (pedido del dueño de la app). */
-export const DEFAULT_OWN: Pick<ProfileRef, 'gameName' | 'tagLine' | 'region'> & { puuid?: string } = { gameName: 'Zeet66', tagLine: 'LAS', region: 'LA2' };
-export function loadOwnProfile(): Pick<ProfileRef, 'gameName' | 'tagLine' | 'region'> & { puuid?: string } {
+export type OwnProfile = Pick<ProfileRef, 'gameName' | 'tagLine' | 'region'> & { puuid?: string };
+/** Cuenta propia guardada por el usuario (o verificada). Sin valor por defecto: un usuario nuevo no tiene perfil. */
+export function loadOwnProfile(): OwnProfile | null {
   try {
     const o = JSON.parse(localStorage.getItem(OWN_KEY) || 'null');
     if (o && typeof o.gameName === 'string' && typeof o.tagLine === 'string' && typeof o.region === 'string') return o;
-  } catch { /* usa el valor por defecto */ }
-  return DEFAULT_OWN;
+  } catch { /* sin cuenta propia */ }
+  return null;
 }
 export function saveOwnProfile(p: Pick<ProfileRef, 'gameName' | 'tagLine' | 'region' | 'puuid'>): void {
   try { localStorage.setItem(OWN_KEY, JSON.stringify({ gameName: p.gameName, tagLine: p.tagLine, region: p.region, puuid: p.puuid })); } catch { /* sin almacenamiento */ }

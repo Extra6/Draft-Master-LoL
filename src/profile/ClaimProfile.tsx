@@ -31,7 +31,7 @@ export default function ClaimProfile({ active, authUser, version, onOpenAccount,
       {msg && <span className="text-red-300">{msg}</span>}
     </div>
   );
-  if (info.claimed) return <div className="text-[11px] text-lo-silver" data-testid="claim-other">✔ {t('claim.verifiedBy', { user: info.username ?? '?' })}</div>;
+  if (info.claimed) return <div className="text-[11px] text-lo-silver" data-testid="claim-other">✔ {t('claim.verifiedBy')}</div>;
   if (!authUser) return (
     <div className="flex flex-wrap items-center gap-2 text-[11px] text-lo-silver" data-testid="claim-login">
       {t('claim.loginHint')}

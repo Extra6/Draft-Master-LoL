@@ -510,6 +510,25 @@ async function runTests() {
     assert.equal(gMe.data.user.email, 'coach.google@example.com');
     assert.equal(gMe.data.user.emailVerified, true);
 
+    // 7b. Google desde la app de escritorio: la sesión se entrega por ticket y sólo a quien conoce el secreto
+    const dSecret = 'a'.repeat(64);
+    const dChallenge = (await import('node:crypto')).createHash('sha256').update(dSecret).digest('hex');
+    const dStart = await apiReq(baseUrl, `/api/auth/google/start?intent=login&popup=1&format=json&desktop=1&challenge=${dChallenge}`, { method: 'GET' });
+    assert.equal(dStart.status, 200);
+    const dState = new URL(dStart.data.authorizationUrl).searchParams.get('state')!;
+    const jarBrowser: CookieJar = { cookies: {}, csrfToken: null };
+    const dCb = await apiReq(baseUrl, `/api/auth/google/callback?code=g_code_2&state=${encodeURIComponent(dState)}`, { method: 'GET', jar: jarBrowser });
+    assert.equal(dCb.status, 200);
+    assert.ok(!jarBrowser.cookies[SESSION_COOKIE_NAME], 'El navegador del sistema no recibe la sesión: va a la app');
+    const jarApp: CookieJar = { cookies: {}, csrfToken: null };
+    const dBad = await apiReq(baseUrl, '/api/auth/desktop/claim', { method: 'POST', jar: jarApp, body: { secret: 'b'.repeat(64) } });
+    assert.equal(dBad.data.pending, true);
+    const dOk = await apiReq(baseUrl, '/api/auth/desktop/claim', { method: 'POST', jar: jarApp, body: { secret: dSecret } });
+    assert.equal(dOk.data.authenticated, true);
+    assert.ok(jarApp.cookies[SESSION_COOKIE_NAME]);
+    const dAgain = await apiReq(baseUrl, '/api/auth/desktop/claim', { method: 'POST', jar: { cookies: {}, csrfToken: null }, body: { secret: dSecret } });
+    assert.equal(dAgain.data.pending, true, 'El ticket es de un solo uso');
+
     // 8. Migration deduplication: MERGE, KEEP_CLOUD, REPLACE_CLOUD
     const localWs = createBlankServerWorkspace();
     localWs.matches.push({

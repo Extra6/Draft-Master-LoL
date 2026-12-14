@@ -95,16 +95,17 @@ function sendOAuthPopupHtml(
     ok: boolean;
     error?: string;
     puuid?: string;
-  }
+  },
+  okText?: string
 ): void {
   const jsonSafe = JSON.stringify(payload).replace(/</g, '\\u003c');
   const statusText = payload.ok
-    ? 'Autenticación completada. Podés cerrar esta ventana.'
+    ? okText ?? 'Autenticación completada. Podés cerrar esta ventana.'
     : 'No se pudo completar la autenticación. Podés cerrar esta ventana y revisar el mensaje en Draftmaster.';
   res.statusCode = payload.ok ? 200 : 400;
   applySecurityHeaders(res, { isHtml: true, isApi: true });
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.end(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Draftmaster Auth</title></head><body style="background:#07111d;color:#f0e6d2;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center"><div><p>${statusText}</p><script>(function(){var p=${jsonSafe};try{if(window.opener){window.opener.postMessage(p,window.location.origin);window.close();return;}}catch(e){}window.location.replace('/');})();</script></div></body></html>`);
+  res.end(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Draftmaster Auth</title></head><body style="background:#07111d;color:#f0e6d2;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center"><div><p>${statusText}</p><script>(function(){var p=${jsonSafe};try{if(window.opener){window.opener.postMessage(p,window.location.origin);window.close();return;}}catch(e){}${okText ? '' : "window.location.replace('/');"}})();</script></div></body></html>`);
 }
 
 function decodeAuthSegment(raw: string): string {
@@ -512,6 +513,7 @@ export async function dispatchAuthRequest(
         baseUrl,
         returnTo,
         popup: wantsPopup,
+        desktopChallenge: searchParams.get('desktop') === '1' ? searchParams.get('challenge') || undefined : undefined,
       });
       if (wantsPopup) {
         sendJson(res, 200, { authorizationUrl });
@@ -570,6 +572,10 @@ export async function dispatchAuthRequest(
           ip,
           userAgent,
         });
+        if (done.desktop) {
+          sendOAuthPopupHtml(res, { type: 'DM_OAUTH_COMPLETE', provider: 'google', ok: true }, 'Listo. Volvé a la app Draftmaster: ya vas a estar con la sesión iniciada. Podés cerrar esta pestaña.');
+          return;
+        }
         setSessionCookies(req, res, done.sessionToken, done.csrfSecret);
         if (done.popup) {
           sendOAuthPopupHtml(res, {
@@ -595,6 +601,19 @@ export async function dispatchAuthRequest(
       }
     }
 
+    // POST /api/auth/desktop/claim  { secret }  — la app de escritorio canjea el inicio de sesión hecho en el navegador
+    if (routeKey === 'desktop/claim') {
+      if (method !== 'POST') { res.setHeader('Allow', 'POST'); sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá POST.' }); return; }
+      const csrf = verifyCsrfAndOrigin(req);
+      if (!csrf.ok) { sendJson(res, 403, { code: csrf.code, error: csrf.error }); return; }
+      const body = await readJsonBody(req, MAX_AUTH_BODY_BYTES);
+      const claimed = await authService.claimDesktopLogin(body.secret);
+      if (!claimed) { sendJson(res, 200, { pending: true }); return; }
+      setSessionCookies(req, res, claimed.sessionToken, claimed.csrfSecret);
+      sendJson(res, 200, { authenticated: true, user: claimed.user, csrfToken: claimed.csrfSecret });
+      return;
+    }
+
     // GET /api/auth/riot/claim?puuid=...  (público: ¿este perfil ya tiene dueño verificado?)
     if (routeKey === 'riot/claim') {
       if (method !== 'GET') { res.setHeader('Allow', 'GET'); sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá GET.' }); return; }
@@ -602,7 +621,7 @@ export async function dispatchAuthRequest(
       if (!/^[A-Za-z0-9_-]{20,100}$/.test(puuid)) { sendJson(res, 400, { code: 'INVALID_PUUID', error: 'puuid inválido.' }); return; }
       const claim = await authService.getProfileClaim(puuid);
       const ctx = await resolveAuthenticatedSession(req, authService);
-      sendJson(res, 200, { claimed: !!claim, username: claim?.username ?? null, mine: !!(claim && ctx && claim.ownerUserId === ctx.user.id), verifiedAt: claim?.verifiedAt ?? null });
+      sendJson(res, 200, { claimed: !!claim, username: claim && ctx && claim.ownerUserId === ctx.user.id ? claim.username : null, mine: !!(claim && ctx && claim.ownerUserId === ctx.user.id), verifiedAt: claim?.verifiedAt ?? null });
       return;
     }
 

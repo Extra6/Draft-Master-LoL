@@ -179,6 +179,22 @@ export const MIGRATIONS: MigrationDef[] = [
       `CREATE INDEX IF NOT EXISTS idx_riot_matches_puuid_queue ON riot_player_matches (puuid, queue_category, game_end_ms DESC)`,
     ],
   },
+  {
+    // Entrega de sesión a la app de escritorio tras iniciar con Google en el navegador del sistema.
+    version: 4,
+    name: 'desktop_login_tickets',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS desktop_login_tickets (
+        challenge_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        session_token TEXT NOT NULL,
+        csrf_secret TEXT NOT NULL,
+        created_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_desktop_login_tickets_expires_at ON desktop_login_tickets (expires_at)`,
+    ],
+  },
 ];
 
 export async function runMigrations(db: SqlExecutor, dialect: SqlDialect = 'sqlite'): Promise<void> {

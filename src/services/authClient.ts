@@ -124,6 +124,40 @@ export async function fetchCurrentSession(): Promise<{
   return requestJson('/api/auth/me', { method: 'GET' });
 }
 
+function randomSecret(): string {
+  const b = new Uint8Array(32); crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+async function sha256Hex(v: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v));
+  return Array.from(new Uint8Array(d), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Inicio de sesión con Google desde la app de escritorio (Electron): Google no permite webviews embebidos,
+ * así que se abre el navegador del sistema y la app canjea la sesión con un secreto que sólo ella conoce.
+ */
+export async function loginWithGoogleDesktop(opts: { signal?: AbortSignal } = {}): Promise<AuthUser> {
+  const secret = randomSecret();
+  const challenge = await sha256Hex(secret);
+  const data = await requestJson<{ authorizationUrl: string }>(
+    `/api/auth/google/start?intent=login&popup=1&format=json&desktop=1&challenge=${challenge}`,
+    { method: 'GET' }
+  );
+  if (!data?.authorizationUrl) throw new AuthClientError(502, 'OAUTH_URL_MISSING', 'No se pudo obtener la URL de autorización.');
+  window.open(data.authorizationUrl, '_blank');
+  const deadline = Date.now() + 5 * 60 * 1000;
+  while (Date.now() < deadline) {
+    if (opts.signal?.aborted) throw new AuthClientError(0, 'ABORTED', 'Cancelado.');
+    await new Promise((r) => setTimeout(r, 2500));
+    const r = await requestJson<{ pending?: boolean; authenticated?: boolean; user?: AuthUser }>(
+      '/api/auth/desktop/claim', { method: 'POST', body: JSON.stringify({ secret }) }
+    );
+    if (r.authenticated && r.user) return r.user;
+  }
+  throw new AuthClientError(408, 'DESKTOP_LOGIN_TIMEOUT', 'Se agotó el tiempo esperando el inicio de sesión en el navegador.');
+}
+
 export interface IconChallenge { token: string; iconId: number; expiresAt: string; gameName: string; tagLine: string; region: string; currentIconId: number | null }
 export interface ProfileClaimInfo { claimed: boolean; username: string | null; mine: boolean; verifiedAt: string | null }
 

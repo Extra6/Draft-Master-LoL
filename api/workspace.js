@@ -602,6 +602,22 @@ var MIGRATIONS = [
       `CREATE INDEX IF NOT EXISTS idx_sessions_user_revoked ON sessions (user_id, revoked_at)`,
       `CREATE INDEX IF NOT EXISTS idx_riot_matches_puuid_queue ON riot_player_matches (puuid, queue_category, game_end_ms DESC)`
     ]
+  },
+  {
+    // Entrega de sesión a la app de escritorio tras iniciar con Google en el navegador del sistema.
+    version: 4,
+    name: "desktop_login_tickets",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS desktop_login_tickets (
+        challenge_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        session_token TEXT NOT NULL,
+        csrf_secret TEXT NOT NULL,
+        created_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_desktop_login_tickets_expires_at ON desktop_login_tickets (expires_at)`
+    ]
   }
 ];
 async function runMigrations(db, dialect = "sqlite") {
@@ -3772,7 +3788,7 @@ function createAuthService(db, opts = {}) {
         params.userId ?? null,
         codeVerifier,
         nonce,
-        sanitizeReturnTo(params.returnTo, Boolean(params.popup)),
+        params.desktopChallenge && /^[a-f0-9]{64}$/.test(params.desktopChallenge) && params.intent === "login" ? `/?dm_desktop=${params.desktopChallenge}` : sanitizeReturnTo(params.returnTo, Boolean(params.popup)),
         now,
         now + 10 * 60 * 1e3
       ]
@@ -3966,11 +3982,39 @@ function createAuthService(db, opts = {}) {
         csrfSecret: sess.csrfSecret
       };
     });
+    const desktopMatch = /[?&]dm_desktop=([a-f0-9]{64})(?:&|$)/.exec(stateRow.return_to || "");
+    if (desktopMatch) {
+      const nowMs = nowFn();
+      await db.execute("DELETE FROM desktop_login_tickets WHERE expires_at <= $1", [nowMs]);
+      await db.execute("DELETE FROM desktop_login_tickets WHERE challenge_hash = $1", [desktopMatch[1]]);
+      await db.execute(
+        `INSERT INTO desktop_login_tickets (challenge_hash, user_id, session_token, csrf_secret, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [desktopMatch[1], result.user.id, result.sessionToken, result.csrfSecret, nowMs, nowMs + 5 * 60 * 1e3]
+      );
+    }
     return {
       ...result,
       returnTo: stateRow.return_to || "/",
-      popup: isPopupReturnTo(stateRow.return_to)
+      popup: isPopupReturnTo(stateRow.return_to),
+      desktop: Boolean(desktopMatch)
     };
+  }
+  async function claimDesktopLogin(secret) {
+    if (typeof secret !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(secret)) {
+      throw new AuthError(400, "INVALID_DESKTOP_SECRET", "Secreto inv\xE1lido.");
+    }
+    const challenge = sha256Hex(secret);
+    const row = await db.queryOne(
+      "SELECT user_id, session_token, csrf_secret, expires_at FROM desktop_login_tickets WHERE challenge_hash = $1",
+      [challenge]
+    );
+    if (!row) return null;
+    await db.execute("DELETE FROM desktop_login_tickets WHERE challenge_hash = $1", [challenge]);
+    if (Number(row.expires_at) <= nowFn()) return null;
+    const userRow = await db.queryOne("SELECT * FROM users WHERE id = $1", [row.user_id]);
+    if (!userRow) return null;
+    return { user: await buildAuthUser(db, userRow), sessionToken: row.session_token, csrfSecret: row.csrf_secret };
   }
   async function startRiotRso(params) {
     const cfg = getRiotRsoConfig();
@@ -4200,6 +4244,7 @@ function createAuthService(db, opts = {}) {
     peekOAuthPopupMode,
     startGoogleOAuth,
     completeGoogleOAuth,
+    claimDesktopLogin,
     startRiotRso,
     completeRiotRso
   };

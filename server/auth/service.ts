@@ -1068,6 +1068,8 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     baseUrl: string;
     returnTo?: string;
     popup?: boolean;
+    /** App de escritorio: sha256(secreto) en hex; el ticket de sesión se entrega a quien conozca el secreto. */
+    desktopChallenge?: string;
   }): Promise<{ authorizationUrl: string }> {
     const cfg = getGoogleOAuthConfig();
     if (!cfg) {
@@ -1096,7 +1098,9 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
         params.userId ?? null,
         codeVerifier,
         nonce,
-        sanitizeReturnTo(params.returnTo, Boolean(params.popup)),
+        params.desktopChallenge && /^[a-f0-9]{64}$/.test(params.desktopChallenge) && params.intent === 'login'
+          ? `/?dm_desktop=${params.desktopChallenge}`
+          : sanitizeReturnTo(params.returnTo, Boolean(params.popup)),
         now,
         now + 10 * 60 * 1000,
       ]
@@ -1141,6 +1145,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     csrfSecret: string;
     returnTo: string;
     popup: boolean;
+    desktop: boolean;
   }> {
     const cfg = getGoogleOAuthConfig();
     if (!cfg) {
@@ -1335,11 +1340,42 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
       };
     });
 
+    const desktopMatch = /[?&]dm_desktop=([a-f0-9]{64})(?:&|$)/.exec(stateRow.return_to || '');
+    if (desktopMatch) {
+      const nowMs = nowFn();
+      await db.execute('DELETE FROM desktop_login_tickets WHERE expires_at <= $1', [nowMs]);
+      await db.execute('DELETE FROM desktop_login_tickets WHERE challenge_hash = $1', [desktopMatch[1]]);
+      await db.execute(
+        `INSERT INTO desktop_login_tickets (challenge_hash, user_id, session_token, csrf_secret, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [desktopMatch[1], result.user.id, result.sessionToken, result.csrfSecret, nowMs, nowMs + 5 * 60 * 1000]
+      );
+    }
+
     return {
       ...result,
       returnTo: stateRow.return_to || '/',
       popup: isPopupReturnTo(stateRow.return_to),
+      desktop: Boolean(desktopMatch),
     };
+  }
+
+  /** La app de escritorio canjea el ticket (una sola vez) presentando el secreto cuyo hash eligió al iniciar. */
+  async function claimDesktopLogin(secret: unknown): Promise<{ user: AuthUser; sessionToken: string; csrfSecret: string } | null> {
+    if (typeof secret !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(secret)) {
+      throw new AuthError(400, 'INVALID_DESKTOP_SECRET', 'Secreto inválido.');
+    }
+    const challenge = sha256Hex(secret);
+    const row = await db.queryOne<{ user_id: string; session_token: string; csrf_secret: string; expires_at: number | string }>(
+      'SELECT user_id, session_token, csrf_secret, expires_at FROM desktop_login_tickets WHERE challenge_hash = $1',
+      [challenge]
+    );
+    if (!row) return null;
+    await db.execute('DELETE FROM desktop_login_tickets WHERE challenge_hash = $1', [challenge]);
+    if (Number(row.expires_at) <= nowFn()) return null;
+    const userRow = await db.queryOne<UserRow>('SELECT * FROM users WHERE id = $1', [row.user_id]);
+    if (!userRow) return null;
+    return { user: await buildAuthUser(db, userRow), sessionToken: row.session_token, csrfSecret: row.csrf_secret };
   }
 
   /* ──────────────── Riot Sign On (RSO) Verificación Oficial de Propiedad ──────────────── */
@@ -1622,6 +1658,7 @@ export function createAuthService(db: SqlDatabase, opts: AuthServiceOptions = {}
     peekOAuthPopupMode,
     startGoogleOAuth,
     completeGoogleOAuth,
+    claimDesktopLogin,
     startRiotRso,
     completeRiotRso,
   };

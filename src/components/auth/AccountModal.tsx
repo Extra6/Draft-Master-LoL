@@ -32,6 +32,7 @@ import {
   deleteUserAccount,
   fetchCurrentSession,
   launchOAuthPopup,
+  loginWithGoogleDesktop,
   loginAccount,
   logoutAccount,
   registerAccount,
@@ -366,6 +367,13 @@ export default function AccountModal({
     setInfoMsg(null);
     setBusy(true);
     try {
+      if (provider === 'google' && closeOnAuth && typeof window !== 'undefined' && window.draftmasterDesktop) {
+        setInfoMsg(t('auth.account.googleDesktopWait'));
+        const u = await loginWithGoogleDesktop();
+        await onAuthenticated(u);
+        onClose();
+        return;
+      }
       await launchOAuthPopup(startEndpoint, provider);
       const session = await fetchCurrentSession();
       if (session.authenticated && session.user) {
