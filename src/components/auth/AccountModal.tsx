@@ -367,7 +367,7 @@ export default function AccountModal({
     setInfoMsg(null);
     setBusy(true);
     try {
-      if (provider === 'google' && closeOnAuth && typeof window !== 'undefined' && window.draftmasterDesktop) {
+      if (provider === 'google' && closeOnAuth && typeof navigator !== 'undefined' && /Electron\//.test(navigator.userAgent)) {
         setInfoMsg(t('auth.account.googleDesktopWait'));
         const u = await loginWithGoogleDesktop();
         await onAuthenticated(u);
