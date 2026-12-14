@@ -453,7 +453,13 @@ function LaneTab({ match, detail, dd, analysis, onJump }: { match: PostGameMatch
         <div className="text-xs font-bold text-lo-gold uppercase">{t('md.lane.title', { champ: champName(op) })}</div>
         <div className="text-[10px] text-lo-silver/70 mb-1">{t('md.lane.legend')}</div>
         <table className="text-[11px] w-full max-w-xl" data-testid="md-checkpoints"><thead><tr className="text-lo-silver/70 text-left"><th className="w-10">{t('md.lane.min')}</th><th>{t('md.gold')}</th><th>CS</th><th>XP</th><th>{t('md.lane.lvl')}</th></tr></thead>
-          <tbody>{[5, 10, 15, 20, 25].filter((m) => at(m, 'gold')).map((m) => {
+          <tbody>{(() => {
+            const goldLen = Math.min(detail.series.find((q) => q.participantId === me.participantId)?.gold?.length ?? 0, detail.series.find((q) => q.participantId === op.participantId)?.gold?.length ?? 0);
+            let last = goldLen - 1; while (last > 0 && !at(last, 'gold')) last--;
+            const mins: number[] = []; for (let m = 5; m <= last; m += 5) mins.push(m);
+            if (last > 0 && !mins.includes(last)) mins.push(last);
+            return mins;
+          })().filter((m) => at(m, 'gold')).map((m) => {
             const g = at(m, 'gold')!; const c = at(m, 'cs')!; const x = at(m, 'xp')!;
             const lv = (pid: number) => detail.series.find((q) => q.participantId === pid)?.level?.[m];
             const la = lv(me.participantId); const lb = lv(op.participantId);
