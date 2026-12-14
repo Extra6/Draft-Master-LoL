@@ -125,6 +125,90 @@ export const STAGE_1B_MUTANTS: MutantSpec[] = [
       `$1\n      "hasAllyRescue": true,`
     ),
   },
+  {
+    id: 'M8_GLOBAL_UNSTOPPABLE_CONSUMER',
+    name: 'Regresión de UNSTOPPABLE global en compositionDirectional.ts',
+    description: 'Reemplaza hasAllDashesUnstoppable por hasAnyUnstoppable en compositionDirectional.ts, ignorando dashes interceptables de kits mixtos (Ornn E/R, Vi Q).',
+    targetFile: 'src/utils/compositionDirectional.ts',
+    apply: (src) => replaceOnce(
+      src,
+      `const isUnstoppable = Boolean(mobGuard.hasAllDashesUnstoppable || mobGuard.hasSustainedCCImmunity);`,
+      `const isUnstoppable = Boolean(mobGuard.hasAnyUnstoppable || mobGuard.hasSustainedCCImmunity);`,
+      'M8_GLOBAL_UNSTOPPABLE_CONSUMER'
+    ),
+  },
+  {
+    id: 'M9_CHANNEL_INTERRUPT_TO_SILENCE',
+    name: 'Confundir INTERRUPTS_CHANNEL con SILENCE en abilityModels.ts',
+    description: 'Hace que INTERRUPTS_CHANNEL agregue SILENCE a m.hardCc en fromProfile.',
+    targetFile: 'src/engines/interactions/abilityModels.ts',
+    apply: (src) => replaceOnce(
+      src,
+      `    for (const ic of p.interruptsChannel) {\n      const m = get(ic.abilityKey, ic.abilityName);\n      m.interruptsChannel = true;`,
+      `    for (const ic of p.interruptsChannel) {\n      const m = get(ic.abilityKey, ic.abilityName);\n      m.interruptsChannel = true;\n      if (!m.hardCc.includes('SILENCE')) m.hardCc.push('SILENCE');`,
+      'M9_CHANNEL_INTERRUPT_TO_SILENCE'
+    ),
+  },
+  {
+    id: 'M10_CONDITIONAL_DISPLACEMENT_UNCONDITIONAL',
+    name: 'Emitir DISPLACEMENT incondicional sobre ataques a objetivo marcado en textFacts.ts',
+    description: 'Desactiva la condición ATAQUE_SOBRE_OBJETIVO_MARCADO en textFacts.ts (Ornn W Brittle vuelve a emitir DISPLACEMENT incondicional).',
+    targetFile: 'src/engines/knowledge/textFacts.ts',
+    apply: (src) => replaceOnce(
+      src,
+      `const attackOnMarkedKeywordClause = /\\battacks?\\s+(?:against|on)\\s+<keyword\\w*>/i.test(sent.slice(0, idx));`,
+      `const attackOnMarkedKeywordClause = false;`,
+      'M10_CONDITIONAL_DISPLACEMENT_UNCONDITIONAL'
+    ),
+  },
+  {
+    id: 'M11_NAIVE_SELF_DAMAGE_REGEX',
+    name: 'Regresión de regex ingenua para SELF_DAMAGE en textFacts.ts',
+    description: 'Reemplaza la clasificación sujeto/receptor por la regex ingenua /suffers|pays|costs|loses/ haciendo que "Enemies ... suffer damage" emita SELF_DAMAGE.',
+    targetFile: 'src/engines/knowledge/textFacts.ts',
+    apply: (src) => replaceOnce(
+      src,
+      `      const casterSelfDamage = !enemyIsSubject && (\n        /\\b(?:he|she|they|himself|herself|themselves|itself)\\s+(?:suffers?|takes?|pays?|loses?)\\b/i.test(beforeTag) ||\n        /\\bto\\s+(?:him|her|them)self\\b/i.test(afterTag.slice(0, 48)) ||\n        /\\b(?:pays?|costs?)\\s+(?:up\\s+to\\s+)?$/i.test(beforeTag)\n      );`,
+      `      const casterSelfDamage = /\\b(?:suffers?|pays?|costs?|loses?)\\b/i.test(beforeTag);`,
+      'M11_NAIVE_SELF_DAMAGE_REGEX'
+    ),
+  },
+  {
+    id: 'M12_DIRECTIONAL_SIGN_FLIP',
+    name: 'Inversión de signo direccional en laneDirectionalShifts.ts',
+    description: 'Invierte el signo (+ -> -) de la ventaja por interrupción de definitiva canalizada en getDirectionalAllInShift.',
+    targetFile: 'src/utils/laneDirectionalShifts.ts',
+    apply: (src) => replaceOnce(
+      src,
+      `    const ultShift = isPureDefensiveChannel ? 0.8 : 1.8;\n    shift += ultShift;`,
+      `    const ultShift = isPureDefensiveChannel ? 0.8 : 1.8;\n    shift -= ultShift;`,
+      'M12_DIRECTIONAL_SIGN_FLIP'
+    ),
+  },
+  {
+    id: 'M13_DOUBLE_COUNT_REALIZED_BOT_LANE',
+    name: 'Desactivar guarda anti-doble-conteo de carril bot en realizedValue (evaluator.ts)',
+    description: 'Omite if (botCounted) continue en realizedValue, contando el dúo ADC+SUPPORT dos veces como carriles separados.',
+    targetFile: 'src/engines/decision/evaluator.ts',
+    apply: (src) => replaceOnce(
+      src,
+      `    if (e && e.roleConfirmed !== false) {\n      if (role === 'ADC' || role === 'SUPPORT') {\n        if (botCounted) continue;`,
+      `    if (e && e.roleConfirmed !== false) {\n      if (role === 'ADC' || role === 'SUPPORT') {\n        if (false && botCounted) continue;`,
+      'M13_DOUBLE_COUNT_REALIZED_BOT_LANE'
+    ),
+  },
+  {
+    id: 'M14_UNCERTAINTY_LOSS_TIER_PROMOTION',
+    name: 'Pérdida de incertidumbre: promover evidencia débil/NO_VERIFICADO a tier 1 en deriver.ts',
+    description: 'Desactiva la degradación a tier>=3 para hechos débiles o pendientes en mk() de deriver.ts.',
+    targetFile: 'src/engines/interactions/deriver.ts',
+    apply: (src) => replaceOnce(
+      src,
+      `  if (weak.length && tier < 3) { tier = 3; }\n  if (pendingDiscrepancy.length && tier < 3) { tier = 3; }`,
+      `  if (false && weak.length && tier < 3) { tier = 3; }\n  if (false && pendingDiscrepancy.length && tier < 3) { tier = 3; }`,
+      'M14_UNCERTAINTY_LOSS_TIER_PROMOTION'
+    ),
+  },
 ];
 
 function setupIsolatedSandbox(repoRoot: string): string {

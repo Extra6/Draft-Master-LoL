@@ -1387,7 +1387,8 @@ export const CAPABILITIES_PART_1: Record<string, ChampionCapabilities> = {
       "hasWallStun": false,
       "hasDisengagePeel": false,
       "createsAntiDashZone": false,
-      "hasPointAndClickCC": false
+      "hasPointAndClickCC": false,
+      "hasChannelInterrupt": true
     },
     "defensive": {
       "hasSpellShield": false,

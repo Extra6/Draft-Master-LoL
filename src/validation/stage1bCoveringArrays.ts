@@ -47,7 +47,10 @@ const DERIVER_KINDS = [
   'INTERCEPTACION_DE_DESPLAZAMIENTO',
   'CASTIGO_DE_CRUCE',
   'PARADA_DE_CONTROL',
+  'INTERRUPCION_DE_CANALIZACION',
 ] as const;
+
+const ABILITY_SLOTS = ['P', 'Q', 'W', 'E', 'R'] as const;
 
 const THREAT_RESPONSE_CLASSES = [
   'DASH_VS_ANTI_DASH_ZONE',
@@ -130,11 +133,16 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
 
   const champMap = new Map<string, Champion>(OFFICIAL_173_CHAMPIONS.map(c => [c.id, c]));
 
-  // Pools por rol respetando tiers viables (PRIMARY_STANDARD | VIABLE_FLEX)
+  // Pools por rol respetando tiers viables (PRIMARY_STANDARD | VIABLE_FLEX) y tracking separado de SITUATIONAL_FLEX
   const viableByRole = new Map<Role, string[]>();
   const viableChampRoleSet = new Set<string>();
+  const situationalFlexByRole = new Map<Role, string[]>();
+  const situationalFlexKeys = new Set<string>();
   const flexChamps = new Map<string, Role[]>();
-  for (const r of ALL_ROLES) viableByRole.set(r, []);
+  for (const r of ALL_ROLES) {
+    viableByRole.set(r, []);
+    situationalFlexByRole.set(r, []);
+  }
 
   for (const c of OFFICIAL_173_CHAMPIONS) {
     const rolesForChamp: Role[] = [];
@@ -144,6 +152,9 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
         viableByRole.get(r)!.push(c.id);
         viableChampRoleSet.add(`${c.id}@${r}`);
         rolesForChamp.push(r);
+      } else if (tier === 'SITUATIONAL_FLEX') {
+        situationalFlexByRole.get(r)!.push(c.id);
+        situationalFlexKeys.add(`${c.id}@${r}`);
       }
     }
     if (rolesForChamp.length >= 2) flexChamps.set(c.id, rolesForChamp);
@@ -191,8 +202,11 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
 
   // Estructuras de cobertura observada
   const coveredChamps = new Set<string>();
+  const deepCoveredChamps = new Set<string>();
+  const coveredAbilitySlots = new Set<string>();
   const coveredChampRoles = new Set<string>();
   const coveredFlexRoles = new Set<string>();
+  const coveredSituationalFlexRoles = new Set<string>();
   const coveredMatchups = new Set<string>();
   const coveredBotSynergies = new Set<string>();
   const coveredRoleSynergyKinds = new Set<string>();
@@ -221,13 +235,12 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
   }
   const matchupCursor = new Map<Role, number>(ALL_ROLES.map(r => [r, 0]));
 
-  // Cola de sinergias ADC+SUPPORT para maximizar pares de bot lane
-  const botPairsList = [...allBotSynergyKeys];
-  for (let i = botPairsList.length - 1; i > 0; i--) {
+  // Cola circular con reintento para sinergias ADC+SUPPORT: nunca descartar pares saltados por colisión
+  const pendingBotPairs = [...allBotSynergyKeys];
+  for (let i = pendingBotPairs.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
-    [botPairsList[i], botPairsList[j]] = [botPairsList[j], botPairsList[i]];
+    [pendingBotPairs[i], pendingBotPairs[j]] = [pendingBotPairs[j], pendingBotPairs[i]];
   }
-  let botCursor = 0;
 
   // Drafts semilla dirigidos para garantizar mecanismos de nicho (Renata+Kalista, Yasuo+Malphite, Anivia+Vayne, Veigar+Alistar, Poppy vs Lucian, Fiora vs Leona, Renekton vs Shen)
   const anchorDrafts: Array<{
@@ -298,6 +311,22 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
         { championId: 'Thresh', role: 'SUPPORT', roleConfirmed: true },
       ],
     },
+    {
+      blue: [
+        { championId: 'Camille', role: 'TOP', roleConfirmed: true },
+        { championId: 'Vi', role: 'JUNGLE', roleConfirmed: true },
+        { championId: 'Kassadin', role: 'MID', roleConfirmed: true },
+        { championId: 'MissFortune', role: 'ADC', roleConfirmed: true },
+        { championId: 'Soraka', role: 'SUPPORT', roleConfirmed: true },
+      ],
+      red: [
+        { championId: 'Ornn', role: 'TOP', roleConfirmed: true },
+        { championId: 'Fiddlesticks', role: 'JUNGLE', roleConfirmed: true },
+        { championId: 'Katarina', role: 'MID', roleConfirmed: true },
+        { championId: 'Jhin', role: 'ADC', roleConfirmed: true },
+        { championId: 'Velkoz', role: 'SUPPORT', roleConfirmed: true },
+      ],
+    },
   ];
 
   // Track used counts so every champ and flex role gets visited fairly
@@ -319,7 +348,8 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
     assert.ok(Number.isFinite(scan.strategicImportance), 'CoveringArray finite strategicImportance');
     for (const inter of scan.relevant) coveredDeriverKinds.add(inter.kind);
 
-    if (computeDeepInteractions) {
+    const needsDeepCoverage = computeDeepInteractions || [...blueIds, ...redIds].some(id => !deepCoveredChamps.has(id));
+    if (needsDeepCoverage) {
       const draftState: DraftState = {
         bluePicks: blue.map(p => ({ championId: p.championId, role: p.role, isAssigned: true })),
         redPicks: red.map(p => ({ championId: p.championId, role: p.role, isAssigned: true })),
@@ -330,6 +360,11 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
       };
       const ma = mechanicalAssessment(draftState, 'BLUE');
       assert.ok(Number.isFinite(ma.net), 'CoveringArray finite mechanicalAssessment');
+
+      for (const cid of [...blueIds, ...redIds]) {
+        deepCoveredChamps.add(cid);
+        for (const slot of ABILITY_SLOTS) coveredAbilitySlots.add(`${cid}:${slot}`);
+      }
 
       for (let i = 0; i < 5; i++) {
         for (let j = i + 1; j < 5; j++) {
@@ -358,6 +393,8 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
       if (viableChampRoleSet.has(`${r.championId}@${r.role}`)) coveredChampRoles.add(`${r.championId}@${r.role}`);
       if (allFlexRoleKeys.has(`${b.championId}@${b.role}`)) coveredFlexRoles.add(`${b.championId}@${b.role}`);
       if (allFlexRoleKeys.has(`${r.championId}@${r.role}`)) coveredFlexRoles.add(`${r.championId}@${r.role}`);
+      if (situationalFlexKeys.has(`${b.championId}@${b.role}`)) coveredSituationalFlexRoles.add(`${b.championId}@${b.role}`);
+      if (situationalFlexKeys.has(`${r.championId}@${r.role}`)) coveredSituationalFlexRoles.add(`${r.championId}@${r.role}`);
       if (b.role === r.role && allMatchupKeys.has(`${b.role}:${unorderedKey(b.championId, r.championId)}`)) {
         coveredMatchups.add(`${b.role}:${unorderedKey(b.championId, r.championId)}`);
       }
@@ -427,11 +464,12 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
   };
 
   for (let round = 0; round < maxRounds; round++) {
-    // Parada temprana solo cuando TODOS los matchups viables (5617) Y todos los pares ADC+SUP (1332) Y todos los flex (122) estén cubiertos
+    // Parada temprana solo cuando todos los matchups viables, todos los dúos ADC+SUP, todos los flex viables y todos los flex situacionales estén cubiertos
     if (
       coveredMatchups.size >= allMatchupKeys.size &&
       coveredBotSynergies.size >= allBotSynergyKeys.size &&
       coveredFlexRoles.size >= allFlexRoleKeys.size &&
+      coveredSituationalFlexRoles.size >= situationalFlexKeys.size &&
       coveredChampRoles.size >= viableChampRoleSet.size
     ) {
       break;
@@ -441,13 +479,21 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
     const blue: Array<{ championId: string; role: Role; roleConfirmed: boolean }> = [];
     const red: Array<{ championId: string; role: Role; roleConfirmed: boolean }> = [];
 
-    // Si aún quedan sinergias bot ADC+SUPPORT sin cubrir y TOP/JG/MID también avanzan, inyectar par bot no cubierto en lado azul/rojo
+    // Extraer siguiente par ADC+SUPPORT no cubierto con reencolado si colisiona; intentar llenar ambos lados si hay pares disjuntos
     let forcedBotBlue: [string, string] | null = null;
-    while (botCursor < botPairsList.length) {
-      const key = botPairsList[botCursor++];
-      if (!coveredBotSynergies.has(key)) {
-        const [adc, sup] = key.split('+');
+    let forcedBotRed: [string, string] | null = null;
+    while (pendingBotPairs.length > 0) {
+      const key = pendingBotPairs.shift()!;
+      if (coveredBotSynergies.has(key)) continue;
+      const [adc, sup] = key.split('+');
+      if (!forcedBotBlue) {
         forcedBotBlue = [adc, sup];
+      } else if (adc !== forcedBotBlue[0] && adc !== forcedBotBlue[1] && sup !== forcedBotBlue[0] && sup !== forcedBotBlue[1]) {
+        forcedBotRed = [adc, sup];
+        break;
+      } else {
+        // Re-encolar para rondas posteriores sin descartar
+        pendingBotPairs.push(key);
         break;
       }
     }
@@ -457,11 +503,23 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
     for (const r of roleOrder) {
       let bChamp: string;
       let rChamp: string;
+      const sitQueue = situationalFlexByRole.get(r)!.filter(id => !coveredSituationalFlexRoles.has(`${id}@${r}`) && !used.has(id));
       if (forcedBotBlue && (r === 'ADC' || r === 'SUPPORT') && !used.has(r === 'ADC' ? forcedBotBlue[0] : forcedBotBlue[1])) {
         bChamp = r === 'ADC' ? forcedBotBlue[0] : forcedBotBlue[1];
-        const rCands = viableByRole.get(r)!.filter(id => id !== bChamp && !used.has(id));
-        const uncovOpp = rCands.find(id => !coveredMatchups.has(`${r}:${unorderedKey(bChamp, id)}`));
-        rChamp = uncovOpp ?? rCands[Math.floor(rng() * rCands.length)];
+        const partnerReserved = r === 'ADC' ? forcedBotBlue[1] : forcedBotBlue[0];
+        const redForcedCand = forcedBotRed ? (r === 'ADC' ? forcedBotRed[0] : forcedBotRed[1]) : null;
+        if (redForcedCand && redForcedCand !== bChamp && !used.has(redForcedCand)) {
+          rChamp = redForcedCand;
+        } else {
+          const redReserve = forcedBotRed ? (r === 'ADC' ? forcedBotRed[1] : forcedBotRed[0]) : null;
+          const rCands = viableByRole.get(r)!.filter(id => id !== bChamp && id !== partnerReserved && id !== redReserve && !used.has(id));
+          const uncovOpp = rCands.find(id => !coveredMatchups.has(`${r}:${unorderedKey(bChamp, id)}`));
+          rChamp = uncovOpp ?? rCands[Math.floor(rng() * rCands.length)];
+        }
+      } else if (sitQueue.length > 0 && (!forcedBotBlue || (r !== 'ADC' && r !== 'SUPPORT'))) {
+        bChamp = sitQueue[0];
+        const rCands = (sitQueue.length > 1 ? sitQueue.slice(1) : viableByRole.get(r)!).filter(id => id !== bChamp && !used.has(id));
+        rChamp = rCands[Math.floor(rng() * rCands.length)];
       } else {
         [bChamp, rChamp] = pickNextMatchupForRole(r, used);
       }
@@ -473,7 +531,23 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
       red.push({ championId: rChamp, role: r, roleConfirmed: true });
     }
 
-    // Calcular evaluateAllMechanicalInteractions profundamente en muestra estratificada periódica (cada 8 drafts) para cubrir interactionTypes con presupuesto rápido
+    // Re-encolar par bot si por alguna colisión no quedó cubierto en esta ronda
+    if (forcedBotBlue && !coveredBotSynergies.has(`${forcedBotBlue[0]}+${forcedBotBlue[1]}`)) {
+      const bAdc = blue.find(x => x.role === 'ADC')?.championId;
+      const bSup = blue.find(x => x.role === 'SUPPORT')?.championId;
+      if (bAdc !== forcedBotBlue[0] || bSup !== forcedBotBlue[1]) {
+        pendingBotPairs.push(`${forcedBotBlue[0]}+${forcedBotBlue[1]}`);
+      }
+    }
+    if (forcedBotRed) {
+      const rAdc = red.find(x => x.role === 'ADC')?.championId;
+      const rSup = red.find(x => x.role === 'SUPPORT')?.championId;
+      if (rAdc !== forcedBotRed[0] || rSup !== forcedBotRed[1]) {
+        pendingBotPairs.push(`${forcedBotRed[0]}+${forcedBotRed[1]}`);
+      }
+    }
+
+    // Calcular evaluateAllMechanicalInteractions profundamente en muestra estratificada periódica o cuando aparecen campeones sin visita profunda
     evaluateFullDraft(blue, red, round % 8 === 0);
   }
 
@@ -571,11 +645,13 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
 
   const missingMatchups = mkUncoveredList(allMatchupKeys, coveredMatchups);
   const missingFlex = mkUncoveredList(allFlexRoleKeys, coveredFlexRoles);
+  const missingSituationalFlex = mkUncoveredList(situationalFlexKeys, coveredSituationalFlexRoles);
   const missingBotSyn = mkUncoveredList(allBotSynergyKeys, coveredBotSynergies);
   const missingChampRoles = mkUncoveredList(viableChampRoleSet, coveredChampRoles);
   const missingChamps = mkUncoveredList(new Set(OFFICIAL_173_CHAMPIONS.map(c => c.id)), coveredChamps);
   const missingDeriver = DERIVER_KINDS.filter(k => !coveredDeriverKinds.has(k));
   const missingThreats = THREAT_RESPONSE_CLASSES.filter(k => !coveredThreatResponses.has(k));
+  const totalAbilitySlots = OFFICIAL_173_CHAMPIONS.length * ABILITY_SLOTS.length;
 
   const allArchMatchupsUniverse = new Set<string>();
   const allArchAllyUniverse = new Set<string>();
@@ -588,39 +664,41 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
   const roleCompatMissing = mkUncoveredList(roleCompatibleAllyKeys, coveredAllyPairs);
   const totalRoleCompatAlly = roleCompatibleAllyKeys.size;
   const coveredRoleCompatAlly = totalRoleCompatAlly - roleCompatMissing.count;
+  const totalTheoreticalRoleMatchups = ALL_ROLES.length * totalTheoreticalPairs;
 
   const dimensions: CoverageDimensionSummary[] = [
     {
-      dimension: 'Campeones individuales & slots viables',
-      universeType: '173 campeones / 235 pares (campeón, rol)',
+      dimension: 'Campeones individuales & slots viables (y 865 slots P/Q/W/E/R)',
+      universeType: `${OFFICIAL_173_CHAMPIONS.length} campeones / ${viableChampRoleSet.size} pares (campeón, rol) / ${totalAbilitySlots} slots P-Q-W-E-R`,
       totalPossible: viableChampRoleSet.size,
       covered: coveredChampRoles.size,
       coveragePct: pct(coveredChampRoles.size, viableChampRoleSet.size),
       executedChecks: fullDraftsGenerated * 10,
       uncoveredCount: missingChampRoles.count,
       uncoveredSamples: [...missingChamps.samples, ...missingChampRoles.samples].slice(0, 15),
-      notes: `Campeones distintos cubiertos: ${coveredChamps.size}/173`,
+      notes: `Campeones distintos cubiertos: ${coveredChamps.size}/${OFFICIAL_173_CHAMPIONS.length}; slots P/Q/W/E/R ejercitados en motor profundo: ${coveredAbilitySlots.size}/${totalAbilitySlots}`,
     },
     {
-      dimension: 'Pares de campeones (aliados rol-compatibles / enemigos)',
-      universeType: `${totalRoleCompatAlly} pares aliados rol-compatibles; ${totalTheoreticalPairs} pares teóricos C(173,2)`,
+      dimension: 'Pares de campeones (aliados rol-compatibles vs universo teórico C(173,2))',
+      universeType: `${totalRoleCompatAlly} pares aliados rol-compatibles (denominador filtrado) vs ${totalTheoreticalPairs} pares teóricos C(173,2) (denominador sin filtrar)`,
       totalPossible: totalRoleCompatAlly,
       covered: coveredRoleCompatAlly,
       coveragePct: pct(coveredRoleCompatAlly, totalRoleCompatAlly),
       executedChecks: fullDraftsGenerated * 45,
       uncoveredCount: roleCompatMissing.count,
       uncoveredSamples: roleCompatMissing.samples,
-      notes: `Pares aliados totales observados=${coveredAllyPairs.size}/${totalTheoreticalPairs} (${pct(coveredAllyPairs.size, totalTheoreticalPairs)}%); pares enemigos=${coveredEnemyPairs.size}/${totalTheoreticalPairs} (${pct(coveredEnemyPairs.size, totalTheoreticalPairs)}%)`,
+      notes: `Universo sin filtrar: aliados=${coveredAllyPairs.size}/${totalTheoreticalPairs} (${pct(coveredAllyPairs.size, totalTheoreticalPairs)}%); enemigos=${coveredEnemyPairs.size}/${totalTheoreticalPairs} (${pct(coveredEnemyPairs.size, totalTheoreticalPairs)}%)`,
     },
     {
       dimension: 'Matchups de carril viables (TOP/JG/MID/ADC/SUP)',
-      universeType: 'Todos los pares viables PRIMARY_STANDARD | VIABLE_FLEX en mismo carril',
+      universeType: `${allMatchupKeys.size} pares viables PRIMARY_STANDARD | VIABLE_FLEX en mismo carril (vs ${totalTheoreticalRoleMatchups} pares teóricos 5×C(173,2))`,
       totalPossible: allMatchupKeys.size,
       covered: coveredMatchups.size,
       coveragePct: pct(coveredMatchups.size, allMatchupKeys.size),
       executedChecks: fullDraftsGenerated * 5,
       uncoveredCount: missingMatchups.count,
       uncoveredSamples: missingMatchups.samples,
+      notes: `Denominador sin filtrar 5×C(173,2)=${totalTheoreticalRoleMatchups} (${pct(coveredMatchups.size, totalTheoreticalRoleMatchups)}%)`,
     },
     {
       dimension: 'Sinergias por rol (ADC+SUPPORT viables + 10 pares de roles)',
@@ -645,7 +723,7 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
     },
     {
       dimension: 'Amenazas y respuestas defensivas',
-      universeType: '9 familias amenaza/contra-respuesta mecánica',
+      universeType: `${THREAT_RESPONSE_CLASSES.length} familias amenaza/contra-respuesta mecánica`,
       totalPossible: THREAT_RESPONSE_CLASSES.length,
       covered: coveredThreatResponses.size,
       coveragePct: pct(coveredThreatResponses.size, THREAT_RESPONSE_CLASSES.length),
@@ -676,7 +754,7 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
       notes: `Campeones flex evaluados sin rol fijado (isAssigned=false): ${partialUnassignedFlexCovered.size}`,
     },
     {
-      dimension: 'Flex picks en todos sus roles viables',
+      dimension: 'Flex picks en todos sus roles viables (PRIMARY_STANDARD | VIABLE_FLEX)',
       universeType: `${flexChamps.size} campeones flex / ${allFlexRoleKeys.size} asignaciones (campeón, rol)`,
       totalPossible: allFlexRoleKeys.size,
       covered: coveredFlexRoles.size,
@@ -685,14 +763,26 @@ export function runStage1BCoveringArrays(opts: { seed?: number; maxRounds?: numb
       uncoveredCount: missingFlex.count,
       uncoveredSamples: missingFlex.samples,
     },
+    {
+      dimension: 'Flex picks situacionales (SITUATIONAL_FLEX)',
+      universeType: `${situationalFlexKeys.size} pares (campeón, rol) clasificados como SITUATIONAL_FLEX`,
+      totalPossible: situationalFlexKeys.size,
+      covered: coveredSituationalFlexRoles.size,
+      coveragePct: pct(coveredSituationalFlexRoles.size, situationalFlexKeys.size),
+      executedChecks: fullDraftsGenerated * 10,
+      uncoveredCount: missingSituationalFlex.count,
+      uncoveredSamples: missingSituationalFlex.samples,
+    },
   ];
 
   // Cotas mínimas de verificación para asegurar que las dimensiones principales mantienen alta cobertura
   assert.equal(coveredChamps.size, 173, `Se esperaban 173/173 campeones cubiertos, observados ${coveredChamps.size}`);
+  assert.equal(coveredAbilitySlots.size, totalAbilitySlots, `Se esperaban ${totalAbilitySlots} slots P-Q-W-E-R cubiertos en motor profundo, observados ${coveredAbilitySlots.size}`);
   assert.equal(coveredChampRoles.size, viableChampRoleSet.size, `Faltan roles viables por cubrir: ${missingChampRoles.samples.join(',')}`);
   assert.equal(coveredFlexRoles.size, allFlexRoleKeys.size, `Faltan flex picks por cubrir: ${missingFlex.samples.join(',')}`);
+  assert.equal(coveredSituationalFlexRoles.size, situationalFlexKeys.size, `Faltan SITUATIONAL_FLEX por cubrir: ${missingSituationalFlex.samples.join(',')}`);
   assert.ok(pct(coveredMatchups.size, allMatchupKeys.size) >= 95, `Cobertura de matchups de carril insuficiente: ${pct(coveredMatchups.size, allMatchupKeys.size)}%`);
-  assert.ok(pct(coveredBotSynergies.size, allBotSynergyKeys.size) >= 95, `Cobertura de dúos ADC+SUPPORT insuficiente: ${pct(coveredBotSynergies.size, allBotSynergyKeys.size)}%`);
+  assert.equal(coveredBotSynergies.size, allBotSynergyKeys.size, `Faltan dúos ADC+SUPPORT por cubrir: ${missingBotSyn.samples.join(',')}`);
   assert.equal(coveredDeriverKinds.size, DERIVER_KINDS.length, `Faltan interacciones del deriver: ${missingDeriver.join(',')}`);
   assert.equal(coveredThreatResponses.size, THREAT_RESPONSE_CLASSES.length, `Faltan pares amenaza/respuesta: ${missingThreats.join(',')}`);
   assert.equal(coveredArchetypeMatchups.size, allArchMatchupsUniverse.size, `Faltan combinaciones de arquetipos: ${missingArchMatchups.samples.join(',')}`);

@@ -749,9 +749,10 @@ export function checkChannelInterruption(
     return null;
   }
 
-  // Look for hard CC tools on Champion A
+  // Look for hard CC and explicit channel-interrupt tools on Champion A
   const suppressionState = profileA.appliesStates?.find(s => s.state === 'SUPPRESSION');
   const silenceState = profileA.appliesStates?.find(s => s.state === 'SILENCE');
+  const channelInterrupt = profileA.interruptsChannel?.[0];
   const knockupState = profileA.appliesStates?.find(s => s.state === 'KNOCKUP');
   const displacementState = profileA.appliesStates?.find(s => s.state === 'DISPLACEMENT');
   const stunState = profileA.appliesStates?.find(s => s.state === 'STUN');
@@ -763,6 +764,8 @@ export function checkChannelInterruption(
     toolDesc = `${suppressionState.abilityName} (${suppressionState.abilityKey}) [Supresión]`;
   } else if (silenceState) {
     toolDesc = `${silenceState.abilityName} (${silenceState.abilityKey}) [Silencio]`;
+  } else if (channelInterrupt) {
+    toolDesc = `${channelInterrupt.abilityName} (${channelInterrupt.abilityKey}) [Interrupción de canalizaciones]`;
   } else if (knockupState) {
     toolDesc = `${knockupState.abilityName} (${knockupState.abilityKey}) [Derribo aéreo]`;
   } else if (displacementState) {
@@ -777,6 +780,8 @@ export function checkChannelInterruption(
     toolDesc = `Control de supresión (${champA.name})`;
   } else if (capsA?.crowdControl?.hasSilence) {
     toolDesc = `Silencio (${champA.name})`;
+  } else if (capsA?.crowdControl?.hasChannelInterrupt) {
+    toolDesc = `Interrupción de canalizaciones (${champA.name})`;
   } else if (capsA?.crowdControl?.hasKnockup) {
     toolDesc = `Derribo aéreo (${champA.name})`;
   } else if (capsA?.crowdControl?.hasHook) {

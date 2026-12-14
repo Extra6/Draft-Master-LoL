@@ -60,6 +60,7 @@ export interface ChampionCapabilities {
     createsAntiDashZone?: boolean;
     hasPointAndClickCC?: boolean;
     hasBlind?: boolean;
+    hasChannelInterrupt?: boolean;
   };
 
   // Defensive & Counterplay Tools

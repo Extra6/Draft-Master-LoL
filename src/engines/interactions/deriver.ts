@@ -147,8 +147,8 @@ function allyRules(a: AbilityModel, b: AbilityModel, out: CausalInteraction[], r
 
 function enemyRules(a: AbilityModel, b: AbilityModel, out: CausalInteraction[], rej: CausalInteraction[]) {
   // a pertenece a quien responde; b es la habilidad rival
-  // E1: zona que intercepta desplazamientos propios (dash) del rival
-  if (a.zone?.interceptsDashes && b.selfDash) {
+  // E1: zona que intercepta desplazamientos propios (dash) del rival — excluye habilidades propias con ccGuard UNSTOPPABLE/IMMUNE
+  if (a.zone?.interceptsDashes && b.selfDash && b.ccGuard?.mode !== 'UNSTOPPABLE' && b.ccGuard?.mode !== 'IMMUNE') {
     const effects = a.zone.onIntercept ?? [];
     const effTxt = effects.length ? `; según los datos oficiales, el intento interceptado produce: ${effects.map(e => e.replace('STATUS:', '').replace('DAMAGE:', 'daño ').toLowerCase()).join(', ')}` : '; los datos no especifican efectos adicionales';
     const reliedE1 = [
@@ -161,10 +161,10 @@ function enemyRules(a: AbilityModel, b: AbilityModel, out: CausalInteraction[], 
       preconditions: ['El dash debe iniciarse o atravesar la zona mientras está activa', `${nm(a)} debe estar disponible`, 'Los efectos solo aplican si el dash es realmente detenido'],
       window: `Mientras la zona de ${nm(a)} esté activa`,
       responses: ['Iniciar el dash desde fuera de la zona o esperar a que expire', 'Forzar a gastar la habilidad antes', 'Usar movilidad no catalogada como dash si existe'],
-      executability: { success: 'Condicionado a posición y a que el dash entre en la zona', trajectory: 'El dash debe atravesar la zona', collision: 'No aplica', immunity: 'Las inmunidades a control no están demostradas como protección frente a esta interrupción: sin datos', avoidability: 'Evitable respetando el área' } }, reliedE1));
+      executability: { success: 'Condicionado a posición y a que el dash entre en la zona', trajectory: 'El dash debe atravesar la zona', collision: 'No aplica', immunity: 'Esta habilidad no posee protección imparable durante el dash', avoidability: 'Evitable respetando el área' } }, reliedE1));
   }
-  // E2: perímetro que aturde al cruzar contra dash que cruza el borde
-  if (a.zone?.crossingStun && b.selfDash) {
+  // E2: perímetro que aturde al cruzar contra dash que cruza el borde — excluye dashes propios imparables/inmunes
+  if (a.zone?.crossingStun && b.selfDash && b.ccGuard?.mode !== 'UNSTOPPABLE' && b.ccGuard?.mode !== 'IMMUNE') {
     const reliedE2 = [
       ...factsOf(a, ['ZONE', 'STATUS']).filter(f => !hasCondition(f) && (f.prop !== 'STATUS' || a.hardCc.includes(f.value))),
       ...factsOf(b, ['DASHES_SELF', 'SELFDASH']),
@@ -193,6 +193,20 @@ function enemyRules(a: AbilityModel, b: AbilityModel, out: CausalInteraction[], 
         executability: { success: 'Exige timing preciso', trajectory: 'No aplica', collision: 'No aplica', immunity: 'Funciona como inmunidad temporal', avoidability: 'Contrajuego por timing' } }, reliedE3));
     }
     // Imparable/inmunidad temporal: es una propiedad de la habilidad, no una interacción estratégica; no invalida rotaciones completas.
+  }
+  // E5: interrupción dedicada de canalizaciones sin necesidad de silencio ni aturdimiento
+  if (a.interruptsChannel && b.channeled?.canBeInterrupted && b.ccGuard?.mode !== 'UNSTOPPABLE' && b.ccGuard?.mode !== 'IMMUNE') {
+    const reliedE5 = [
+      ...factsOf(a, ['INTERRUPTS_CHANNEL', 'INTERRUPTS_TARGET']),
+      ...factsOf(b, ['CHANNELED', 'CHANNELED_SPELL']),
+    ];
+    out.push(mk('ENEMY', a, b, { tier: 2, kind: 'INTERRUPCION_DE_CANALIZACION', difficulty: 1, importance: 3,
+      headline: `${nm(a)} interrumpe directamente la canalización de ${nm(b)} sin depender de silencio`,
+      chain: [`${nm(b)} inicia su canalización`, `${nm(a)} aplica corte de canalización al impactar`, `Se cancela ${nm(b)}`],
+      preconditions: [`${nm(a)} debe estar disponible durante el inicio de la canalización`],
+      window: 'Durante el tiempo de canalización',
+      responses: ['Esperar a que se gaste la herramienta de interrupción o cubrirse con escudo de hechizos'],
+      executability: { success: 'Directo al impactar durante la canalización', trajectory: 'No aplica', collision: 'No aplica', immunity: 'Bloqueable por escudo de hechizos o inmunidad', avoidability: 'Contrajuego por secuencia de enfriamientos' } }, reliedE5));
   }
   // E4: se descarta (tier 5) que una zona sin control "aturda" a un objetivo
   if (a.zone && !a.zone.crossingStun && !a.hardCc.length && (a.zone.slows || a.zone.damages) && b.requiresTargetState?.includes('AIRBORNE')) {

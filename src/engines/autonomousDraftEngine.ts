@@ -51,6 +51,7 @@ import {
   TeamCompositionParticipant,
 } from '../utils/compositionValueEngine';
 import { evaluateAllMechanicalInteractions, MechanicalInteractionResult } from '../utils/mechanicalInteractions';
+import { getAbilityMobilityGuardProfile } from './interactions';
 import {
   buildDraftEvidencePackage,
   calculateDeterministicBlindPickLaneValue,
@@ -271,7 +272,8 @@ export function evaluateDraftDeterministic(
   const comp = pkg.scoreAuthority.engineCompositionValue;
   const overall = computeOverallValue(lane, comp);
 
-  const allowUnstoppable = Boolean(getChampionCapabilities(selectedChamp)?.defensive?.hasCCImmunity);
+  const mobGuard = getAbilityMobilityGuardProfile(selectedChamp);
+  const allowUnstoppable = Boolean(mobGuard.hasUnstoppableDash || mobGuard.hasSustainedCCImmunity);
   const bestAlt = pkg.evaluatedAlternatives.find(a => a.isClearlySuperior) || pkg.evaluatedAlternatives[0];
   const champContrib =
     pkg.damageContribution?.championContribution.damageDescription ||

@@ -1,3 +1,4 @@
 export * from './types';
-export { getAbilityModels } from './abilityModels';
+export { getAbilityModels, getAbilityMobilityGuardProfile } from './abilityModels';
+export type { AbilityMobilityGuardProfile } from './abilityModels';
 export { evaluatePair, evaluateAbilityModelPair, scanBoardInteractions } from './deriver';

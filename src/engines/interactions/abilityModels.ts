@@ -1,5 +1,6 @@
 import { ALL_173_ABILITY_PROFILES } from '../../utils/abilityProfilesData';
 import type { AbilityEffectProfile, StateApplication } from '../../utils/abilityEffectProfiles';
+import { getChampionCapabilities } from '../../utils/championCapabilities';
 import DD from '../../data/ddragonAbilityFacts.json';
 import DD_DISCREPANCIES from '../../data/ddragonDiscrepancies.json';
 import type { AbilityKey, AbilityModel, ModelFact, FactConfidence } from './types';
@@ -18,7 +19,7 @@ const UNVERIFIED_DISCREPANCY_KEYS = new Set(
 );
 
 const HARD_CC = new Set(['STUN', 'ROOT', 'SUPPRESSION', 'KNOCKUP', 'POLYMORPH', 'FEAR', 'CHARM', 'TAUNT', 'SLEEP']);
-const CROSS_CONFIRMABLE_BOOL_PROPS = new Set(['SPELL_SHIELD', 'UNSTOPPABLE', 'CLEANSES', 'UNTARGETABLE', 'INVULNERABLE', 'INTERCEPTS_DASHES']);
+const CROSS_CONFIRMABLE_BOOL_PROPS = new Set(['SPELL_SHIELD', 'UNSTOPPABLE', 'CLEANSES', 'UNTARGETABLE', 'INVULNERABLE', 'INTERCEPTS_DASHES', 'INTERRUPTS_CHANNEL']);
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 type Curated = Partial<Omit<AbilityModel, 'championId' | 'key' | 'name' | 'layer'>> & { name?: string };
@@ -155,6 +156,25 @@ function fromProfile(p: AbilityEffectProfile): AbilityModel[] {
     m.zone = { ...(m.zone ?? { shape: 'AREA' }), groundsTargets: true };
     m.facts.push(profileFact(id, p.antiDash.abilityKey, 'GROUNDS_ZONE', 'true'));
   }
+  if (p.interruptsChannel) {
+    for (const ic of p.interruptsChannel) {
+      const m = get(ic.abilityKey, ic.abilityName);
+      m.interruptsChannel = true;
+      m.interruptsTarget = true;
+      if (ic.areaOfEffect) m.aoe = true;
+      m.facts.push(profileFact(id, ic.abilityKey, 'INTERRUPTS_CHANNEL', 'true'));
+    }
+  }
+  if (p.channeledSpell) {
+    const ch = p.channeledSpell;
+    const m = get(ch.abilityKey, ch.abilityName);
+    m.channeled = {
+      isUltimate: ch.isUltimate,
+      canBeInterrupted: Boolean(ch.canBeInterruptedBySilence || ch.canBeInterruptedByHardCC),
+      isDefensive: ch.isDefensiveChannel,
+    };
+    m.facts.push(profileFact(id, ch.abilityKey, 'CHANNELED_SPELL', 'true'));
+  }
   return [...map.values()];
 }
 
@@ -282,8 +302,13 @@ function overlayDataDragon(id: string, models: AbilityModel[]) {
           m.displacement.direction = f.value as 'AWAY_FROM_SOURCE' | 'TOWARD_SOURCE';
           m.displacement.kind = f.value === 'TOWARD_SOURCE' ? 'PULL' : 'PUSH';
         }
+      } else if (f.prop === 'INTERRUPTS_CHANNEL') {
+        m.interruptsChannel = true;
+        m.interruptsTarget = true;
       } else if (f.prop === 'INTERRUPTS_TARGET') {
         m.interruptsTarget = true;
+      } else if (f.prop === 'CHANNELED') {
+        if (!m.channeled) m.channeled = { isUltimate: key === 'R', canBeInterrupted: true };
       } else if (f.prop === 'RECAST') {
         m.recastable = true;
       } else if (f.prop === 'ACTIVATION_CONDITION') {
@@ -308,4 +333,64 @@ function overlayDataDragon(id: string, models: AbilityModel[]) {
 /** Hechos de un modelo para un conjunto de propiedades (procedencia verificable). */
 export function factsOf(m: AbilityModel, props: string[]): ModelFact[] {
   return m.facts.filter(f => props.includes(f.prop));
+}
+
+export interface AbilityMobilityGuardProfile {
+  hasAnyDash: boolean;
+  hasStoppableDash: boolean;
+  hasUnstoppableDash: boolean;
+  hasAllDashesUnstoppable: boolean;
+  hasAnyUnstoppable: boolean;
+  hasSustainedCCImmunity: boolean;
+  stoppableDashKeys: AbilityKey[];
+  unstoppableDashKeys: AbilityKey[];
+}
+
+const mobilityGuardCache = new Map<string, AbilityMobilityGuardProfile>();
+
+/**
+ * Clasificación por habilidad de movilidad (dashes/cargas) vs guardias de CC (imparable/inmunidad).
+ * Evita generalizar un UNSTOPPABLE puntual (p.ej. Ornn W, Fiora W, Vi R) al kit completo.
+ */
+export function getAbilityMobilityGuardProfile(championId: string): AbilityMobilityGuardProfile {
+  const normId = norm(championId);
+  const cached = mobilityGuardCache.get(normId);
+  if (cached) return cached;
+
+  const models = getAbilityModels(normId);
+  const cap = getChampionCapabilities(normId);
+  const prof = ALL_173_ABILITY_PROFILES[normId];
+
+  const dashModels = models.filter(m => Boolean(m.selfDash));
+  const isModelUnstoppable = (m: AbilityModel) =>
+    m.ccGuard?.mode === 'UNSTOPPABLE' || m.ccGuard?.mode === 'IMMUNE';
+
+  const unstoppableDashKeys = dashModels.filter(isModelUnstoppable).map(m => m.key);
+  const stoppableDashKeys = dashModels.filter(m => !isModelUnstoppable(m)).map(m => m.key);
+
+  const hasAnyUnstoppable = models.some(isModelUnstoppable);
+  const hasSustainedCCImmunity = prof?.ccImmunity?.type === 'TOTAL_IMMUNITY';
+
+  const capHasMobilityDash = Boolean(
+    (cap.mobility.hasDashes || cap.mobility.hasLinearCharge) && !cap.mobility.requiresAllyTarget
+  );
+  const unmodeledDashStoppable = capHasMobilityDash && dashModels.length === 0 && !hasSustainedCCImmunity;
+
+  const hasUnstoppableDash = unstoppableDashKeys.length > 0;
+  const hasStoppableDash = stoppableDashKeys.length > 0 || unmodeledDashStoppable;
+  const hasAnyDash = dashModels.length > 0 || capHasMobilityDash;
+  const hasAllDashesUnstoppable = hasUnstoppableDash && !hasStoppableDash;
+
+  const result: AbilityMobilityGuardProfile = {
+    hasAnyDash,
+    hasStoppableDash,
+    hasUnstoppableDash,
+    hasAllDashesUnstoppable,
+    hasAnyUnstoppable,
+    hasSustainedCCImmunity,
+    stoppableDashKeys,
+    unstoppableDashKeys,
+  };
+  mobilityGuardCache.set(normId, result);
+  return result;
 }

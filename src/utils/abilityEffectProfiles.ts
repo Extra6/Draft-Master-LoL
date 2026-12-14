@@ -285,6 +285,13 @@ export interface ChanneledSpellProfile {
   description: string;
 }
 
+export interface ChannelInterruptProfile {
+  abilityKey: 'P' | 'Q' | 'W' | 'E' | 'R';
+  abilityName: string;
+  areaOfEffect?: boolean;
+  description: string;
+}
+
 export interface GlobalInterventionProfile {
   abilityKey: 'P' | 'Q' | 'W' | 'E' | 'R';
   abilityName: string;
@@ -327,6 +334,7 @@ export interface AbilityEffectProfile {
   resistanceShred?: ResistanceShredProfile;
   tankBusting?: TankBustingProfile;
   channeledSpell?: ChanneledSpellProfile;
+  interruptsChannel?: ChannelInterruptProfile[];
   globalIntervention?: GlobalInterventionProfile;
   shieldBreak?: ShieldBreakProfile;
   createsBrush?: boolean;

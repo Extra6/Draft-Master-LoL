@@ -140,24 +140,37 @@ export function extractFacts(description: string, tooltip: string): ExtractedFac
         continue;
       }
 
+      const attackOnMarkedKeywordClause = /\battacks?\s+(?:against|on)\s+<keyword\w*>/i.test(sent.slice(0, idx));
+      const tagCond = cond ?? (attackOnMarkedKeywordClause ? 'ATAQUE_SOBRE_OBJETIVO_MARCADO' : undefined);
+
       if (v === 'DISPLACEMENT') {
         const t = m[1].toLowerCase();
         const dir = /pull|drag/.test(t) ? 'TOWARD_SOURCE' : /back|push|away|aside/.test(t) ? 'AWAY_FROM_SOURCE' : null;
-        if (dir) push({ prop: 'DISPLACE_DIRECTION', value: dir, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 160), condition: cond });
+        if (dir) push({ prop: 'DISPLACE_DIRECTION', value: dir, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 160), condition: tagCond });
       }
-      push({ prop: 'STATUS', value: v, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 160), condition: cond });
+      push({ prop: 'STATUS', value: v, method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 160), condition: tagCond });
     }
 
     for (const m of sent.matchAll(/<(magicDamage|physicalDamage|trueDamage)>([^<]*)<\/\1>/gi)) {
       const inner = m[2].trim();
       const idx = m.index ?? 0;
       const beforeTag = localClauseBeforeTag(sent, idx);
+      const fullBeforePlain = plain(sent.slice(0, idx));
       const afterTag = plain(sent.slice(idx + m[0].length));
-      // Excluir estadísticas planas ("Attack Damage", "Magic Attack Damage"), restauración de maná, mitigación de daño recibido y autocoste ("suffers true damage")
+      // Excluir estadísticas planas ("Attack Damage", "Magic Attack Damage"), restauración de maná y mitigación de daño recibido
       if (/\b(?:attack damage|mana)\b/i.test(inner)) continue;
       if (/\b(?:reduc(?:e|es|ed|ing)|less)\b/i.test(beforeTag) && /^\s*taken\b/i.test(afterTag)) continue;
       if (/\brestor(?:e|es|ed|ing)\b/i.test(beforeTag) && /\bmana\b/i.test(afterTag)) continue;
-      if (/\b(?:suffers?|pays?|costs?|loses?)\b/i.test(beforeTag)) {
+
+      // Clasificación semántica de sujeto/receptor: distinguir daño sufrido por enemigos vs autoinfligido por el lanzador
+      const enemyIsSubject = /\b(?:enemies|enemy|targets?|champions?|foes?|opponents?|units?|victims?)\b[^.!?;]*\b(?:suffers?|takes?|pays?|costs?|loses?)\b/i.test(beforeTag) ||
+        /\b(?:enemies|enemy|targets?|champions?|foes?|opponents?|units?|victims?)\b[^.!?;]*$/i.test(fullBeforePlain);
+      const casterSelfDamage = !enemyIsSubject && (
+        /\b(?:he|she|they|himself|herself|themselves|itself)\s+(?:suffers?|takes?|pays?|loses?)\b/i.test(beforeTag) ||
+        /\bto\s+(?:him|her|them)self\b/i.test(afterTag.slice(0, 48)) ||
+        /\b(?:pays?|costs?)\s+(?:up\s+to\s+)?$/i.test(beforeTag)
+      );
+      if (casterSelfDamage) {
         push({ prop: 'SELF_DAMAGE', value: m[1].replace('Damage', '').toUpperCase(), method: 'TOOLTIP_STATUS_TAG', confidence: 'MEDIA', evidence: plainSent.slice(0, 120), condition: 'AUTO_APLICADO' });
         continue;
       }
@@ -173,7 +186,7 @@ export function extractFacts(description: string, tooltip: string): ExtractedFac
 
   // Movilidad propia: analizar cada mención en su frase local para excluir aliados/sombras/mascotas/muros ("allies can click ... to dash", "shadow dashes", "wall of soldiers that charges", "expend charges to deal", "if used while dashing")
   for (const sent of d.split(/(?<=[.!?])\s+/)) {
-    const dashRe = /\b((?<!\b(?:if|if used|while)\s+)dashing|dashes|dash(?:ing)?\s+(?:to|toward|towards|forward|backward|across|around|between|through|into|onto|over|away|behind|past|at|in|from)|rushes|lunges|leaps|vaults|charges(?=[,.]?\s+(?:forward|toward|towards|to|in a direction|through|dealing|unstoppably))(?!\s+to\s+deal\b)|launches\s+(?:him|her|them)self|hurls\s+(?:him|her|them)self)\b/gi;
+    const dashRe = /\b((?<!\b(?:if|if used|while)\s+)dashing|dashes|dash(?:ing)?\s+(?:a\s+(?:short|fixed|small)\s+distance|to|toward|towards|forward|backward|across|around|between|through|into|onto|over|away|behind|past|at|in|from)|rushes|lunges|leaps|vaults|charges(?=[,.]?\s+(?:forward|toward|towards|to|in a direction|through|dealing|unstoppably))(?!\s+to\s+deal\b)|launches\s+(?:him|her|them)self|hurls\s+(?:him|her|them)self)\b/gi;
     let foundSelfDash = false;
     for (const m of sent.matchAll(dashRe)) {
       const idx = m.index ?? 0;
@@ -329,7 +342,9 @@ export function extractFacts(description: string, tooltip: string): ExtractedFac
   pat('DELIVERY_LINE', /\b(in a line|beam|cone|straight line|forward)\b/i);
   pat('DELIVERY_AURA', /\baura\b/i);
   pat('DELIVERY_TRAP', /\b(trap|mine|plants?|places?|deploys?)\b/i);
+  pat('INTERRUPTS_CHANNEL', /\binterrupt(?:s|ed|ing)?\s+(?:enemy\s+)?channels?\b/i, 'MEDIA');
   pat('INTERRUPTS_TARGET', /\binterrupt(s|ed|ing)?\b/i);
+  pat('SELF_COST', /\bspend(?:s|ing)?\s+(?:up\s+to\s+)?(?:#|\d+%?)\s+(?:(?:of\s+)?(?:his|her|their|its|current|max(?:imum)?)\s+)?health\b/i, 'MEDIA');
   pat('RECAST', /\b(recast|second cast|can be reactivated|reactivat)/i);
   pat('ACTIVATION_CONDITION', /\b(if|when|while|against|on) (the )?(target|enemy|enemies|she|he|it)[^.]{0,60}\b(is|are|has|have|hit|marked|below|above)\b/i);
   return facts;

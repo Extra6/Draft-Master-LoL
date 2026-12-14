@@ -87,7 +87,15 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "interruptsChannel": [
+      {
+        "abilityKey": "Q",
+        "abilityName": "Null Sphere",
+        "areaOfEffect": false,
+        "description": "Null Sphere (Q) interrumpe canalizaciones enemigas al impactar sin aplicar silencio."
+      }
+    ]
   },
   "katarina": {
     "championId": "katarina",
@@ -1495,14 +1503,13 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
         "description": "Volcanic Rupture (Q) ralentiza el movimiento de los objetivos."
       },
       {
-        "state": "DISPLACEMENT",
+        "state": "MARK",
         "source": "ABILITY_W",
         "abilityKey": "W",
         "abilityName": "Bellows Breath",
         "reliability": "BASIC_ABILITY",
-        "areaOfEffect": false,
-        "conditionality": "MARKED_TARGET_DEPENDENCE",
-        "description": "Bellows Breath (W) aplica Quebradizo; los ataques contra objetivos Quebradizos los empujan hacia atrás."
+        "areaOfEffect": true,
+        "description": "Bellows Breath (W) aplica la marca Quebradizo (Brittle) al finalizar la exhalación de fuego."
       },
       {
         "state": "KNOCKUP",
@@ -1533,7 +1540,18 @@ export const ABILITY_PART_2: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": [],
+    "conditionalEffects": [
+      {
+        "triggerState": "MARK",
+        "source": "BASIC_ATTACK",
+        "abilityKey": "AA",
+        "abilityName": "Ataque básico sobre Quebradizo",
+        "baseEffect": "AUTO_ATTACK",
+        "upgradedEffect": "DISPLACEMENT",
+        "upgradeDescription": "El ataque básico contra objetivos marcados con Quebradizo por Bellows Breath (W) los empuja hacia atrás.",
+        "reliability": "CONDITIONAL"
+      }
+    ],
     "terrainCreator": {
       "abilityKey": "Q",
       "abilityName": "Volcanic Fissure",

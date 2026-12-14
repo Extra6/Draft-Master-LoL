@@ -41,6 +41,7 @@ import {
   WinConditionSystemAnalysis,
 } from '../utils/compositionValueEngine';
 import { evaluateAllMechanicalInteractions } from '../utils/mechanicalInteractions';
+import { getAbilityMobilityGuardProfile } from './interactions';
 import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
 import { isGeneralizedSplitPusher, isPeelerChampion } from '../utils/relationshipEngine';
 
@@ -119,7 +120,7 @@ function hydrateTeam(
     });
 }
 
-function deriveEngageMode(cap: ChampionCapabilities): {
+function deriveEngageMode(cap: ChampionCapabilities, championId: string): {
   mode: EngageDeliveryMode | null;
   isPrimaryEngage: boolean;
   reliable: boolean;
@@ -141,12 +142,14 @@ function deriveEngageMode(cap: ChampionCapabilities): {
       description: 'Parpadeo instantáneo (evade zonas anti-dash y atraviesa obstáculos)',
     };
   }
+  const mobGuard = getAbilityMobilityGuardProfile(championId);
+  const unstoppableEngage = Boolean(mobGuard.hasAllDashesUnstoppable || mobGuard.hasSustainedCCImmunity);
   if (cap.mobility.hasLinearCharge && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup || cap.isMelee)) {
     return {
       mode: 'LINEAR_CHARGE',
       isPrimaryEngage: true,
-      reliable: Boolean(cap.defensive.hasCCImmunity),
-      description: cap.defensive.hasCCImmunity
+      reliable: unstoppableEngage,
+      description: unstoppableEngage
         ? 'Carga lineal imparable (inmune a interrupción en trayecto)'
         : 'Carga lineal telegrafiada (interrumpible por desplazamiento o anti-dash)',
     };
@@ -155,8 +158,8 @@ function deriveEngageMode(cap: ChampionCapabilities): {
     return {
       mode: 'DASH',
       isPrimaryEngage: Boolean(cap.offensive.hasAOEInitiation || cap.crowdControl.hasKnockup),
-      reliable: Boolean(cap.defensive.hasCCImmunity),
-      description: cap.defensive.hasCCImmunity
+      reliable: unstoppableEngage,
+      description: unstoppableEngage
         ? 'Desplazamiento frontal con inmunidad a CC'
         : 'Desplazamiento frontal (vulnerable a grounding/anti-dash y desplazamiento en vuelo)',
     };
@@ -269,7 +272,7 @@ function buildAccessAndControlProfile(
   let peelDisengageCount = 0;
 
   for (const a of allySquad) {
-    const info = deriveEngageMode(a.cap);
+    const info = deriveEngageMode(a.cap, a.championId);
     if (info.mode) {
       engageTaxonomy.push({
         championId: a.championName,

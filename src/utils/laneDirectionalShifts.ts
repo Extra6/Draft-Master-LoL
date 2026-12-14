@@ -366,7 +366,7 @@ export function getDirectionalAllInShift(
 
   // 11. Channeled Ultimate Interruption (Level 6 Interaction)
   // Only applies to genuine combat channeled ultimates
-  const aHasHardCC = Boolean(aCap?.crowdControl.hasKnockup || aCap?.crowdControl.hasSilence || aCap?.crowdControl.hasSuppression || aCap?.crowdControl.hasHook || aCap?.crowdControl.hasPointAndClickCC);
+  const aHasHardCC = Boolean(aCap?.crowdControl.hasKnockup || aCap?.crowdControl.hasSilence || aCap?.crowdControl.hasChannelInterrupt || aCap?.crowdControl.hasSuppression || aCap?.crowdControl.hasHook || aCap?.crowdControl.hasPointAndClickCC);
   if (bCap?.offensive.isChanneledUlt && aHasHardCC) {
     const isPureDefensiveChannel = Boolean(bCap?.offensive.isDefensiveChannelUlt);
     const ultShift = isPureDefensiveChannel ? 0.8 : 1.8;

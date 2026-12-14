@@ -1658,7 +1658,7 @@ function detectBoardCounterTools(i: CausalInteraction, opposingIds: string[]): s
       const models = getAbilityModels(opp);
       if (models.some(m => m.ccGuard?.mode === 'SPELL_SHIELD') || cap.defensive.hasSpellShield) {
         tools.push(`${opp} (escudo de hechizos)`);
-      } else if (cap.defensive.hasAllyRescue || cap.defensive.hasCCImmunity || models.some(m => m.ccGuard?.mode === 'CLEANSE' || m.ccGuard?.mode === 'IMMUNE')) {
+      } else if (cap.defensive.hasAllyRescue || models.some(m => m.ccGuard?.mode === 'PARRY' || m.ccGuard?.mode === 'CLEANSE' || m.ccGuard?.mode === 'IMMUNE')) {
         tools.push(`${opp} (inmunidad/limpieza)`);
       }
       if (tools.length >= 2) break;
@@ -1666,9 +1666,10 @@ function detectBoardCounterTools(i: CausalInteraction, opposingIds: string[]): s
   } else if (i.kind === 'INTERCEPTACION_DE_DESPLAZAMIENTO' || i.kind === 'CASTIGO_DE_CRUCE') {
     const capB = getChampionCapabilities(i.championB);
     const modelsB = getAbilityModels(i.championB);
+    const targetAbilityModel = modelsB.find(m => `${m.name} (${m.key})` === i.abilityB);
     if (capB.mobility.hasBlinks) {
       tools.push(`${i.championB} (blink)`);
-    } else if (modelsB.some(m => m.ccGuard?.mode === 'UNSTOPPABLE') || capB.defensive.hasCCImmunity) {
+    } else if (targetAbilityModel?.ccGuard?.mode === 'UNSTOPPABLE' || targetAbilityModel?.ccGuard?.mode === 'IMMUNE') {
       tools.push(`${i.championB} (imparable)`);
     }
   } else if (i.kind === 'PARADA_DE_CONTROL') {

@@ -7,6 +7,7 @@ import type { CompositionAnalysis, DraftEvaluation } from '../../types';
 import type { CompositionValueAnalysis, TeamCompositionParticipant, PlanViability } from '../../utils/compositionValueTypes';
 import { DEFAULT_CAPABILITIES, getChampionCapabilities } from '../../utils/championCapabilities';
 import { getChampionLaneProfile } from '../../utils/championLaneProfiles';
+import { getAbilityMobilityGuardProfile } from '../interactions';
 
 export interface DraftAuditIssue {
   code:
@@ -154,9 +155,11 @@ function summarizeTeamCausalProfile(team?: TeamCompositionParticipant[]): TeamCa
       (cap.crowdControl.hasKnockup && (cap.mobility.hasDashes || cap.mobility.hasLinearCharge));
 
     if (isDiver || isInitiator) {
+      const mobGuard = getAbilityMobilityGuardProfile(p.championId);
       const bypassesAntiDash =
         cap.mobility.hasBlinks ||
-        cap.defensive.hasCCImmunity ||
+        mobGuard.hasAllDashesUnstoppable ||
+        mobGuard.hasSustainedCCImmunity ||
         cap.crowdControl.hasHook ||
         (!cap.mobility.hasDashes && !cap.mobility.hasLinearCharge);
       if (bypassesAntiDash) {

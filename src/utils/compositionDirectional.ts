@@ -6,7 +6,7 @@
  */
 
 import { isGeneralizedSplitPusher, isPeelerChampion } from './relationshipEngine';
-import { getAbilityModels } from '../engines/interactions';
+import { getAbilityModels, getAbilityMobilityGuardProfile } from '../engines/interactions';
 
 import type { EvaluatedParticipant } from './compositionValueEngine';
 import { CompositionLedger, assessCarryProtection, hasHardCcUlt, isMajorTrueDamageThreat, ratingToLevel } from './compositionValueEngine';
@@ -39,10 +39,8 @@ export function directionalSection1(ctx: DirectionalCtx): void {
     const hasBlink = Boolean(a.cap.mobility.hasBlinks && !a.cap.mobility.hasDashes && !a.cap.mobility.hasLinearCharge);
     const isHook = Boolean(a.cap.crowdControl.hasHook);
     const isTargetedCC = Boolean(a.cap.crowdControl.hasPointAndClickCC);
-    const isUnstoppable = Boolean(
-      a.cap.defensive.hasCCImmunity ||
-      getAbilityModels(a.championId).some(m => m.ccGuard?.mode === 'UNSTOPPABLE')
-    );
+    const mobGuard = getAbilityMobilityGuardProfile(a.championId);
+    const isUnstoppable = Boolean(mobGuard.hasAllDashesUnstoppable || mobGuard.hasSustainedCCImmunity);
 
     const isDedicatedPeeler = (b: EvaluatedParticipant) => isPeelerChampion(b.championId);
     // Dedicated displacement resetter: peelers with displacement peel that aren't primarily frontline engage vanguards unless they have an explicit displacement/rescue tool
@@ -1002,7 +1000,11 @@ export function directionalSection4(ctx: DirectionalCtx): void {
     }
 
     if (hasPerimeterStun) {
-      const oppDasher = enemySquad.find(b => b.cap.mobility.hasDashes && !b.cap.defensive.hasCCImmunity);
+      const oppDasher = enemySquad.find(b => {
+        if (!b.cap.mobility.hasDashes) return false;
+        const bg = getAbilityMobilityGuardProfile(b.championId);
+        return !bg.hasAllDashesUnstoppable && !bg.hasSustainedCCImmunity;
+      });
       if (oppDasher) {
         ledger.record({
           mechanicalEventId: `PERIMETER_CROWD_CONTROL_PUNISHES_DASH_${z.championId}_ON_${oppDasher.championId}`,
@@ -1202,7 +1204,10 @@ export function directionalSection6(ctx: DirectionalCtx): void {
         strategicConsequence: `Multiple layered AoE setups overwhelm single-target disengage and still connect onto ${primaryEnemyCarry.championId}`,
         netShift: 3.5
       });
-    } else if (oppAntiDash && setup.cap.mobility.hasDashes && !setup.cap.defensive.hasCCImmunity) {
+    } else if (oppAntiDash && setup.cap.mobility.hasDashes && (() => {
+      const sg = getAbilityMobilityGuardProfile(setup.championId);
+      return !sg.hasAllDashesUnstoppable && !sg.hasSustainedCCImmunity;
+    })()) {
       ledger.record({
         mechanicalEventId: `ANTI_DASH_INTERRUPTS_WOMBO_SETUP_${setup.championId}_VS_${oppAntiDash.championId}`,
         category: 'TEAMFIGHT_STRUCTURE',

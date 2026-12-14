@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
 import { evaluateCompositionValue } from '../utils/compositionValueEngine';
+import { evaluateSoloLaneValue } from '../utils/laneValueEngine';
 import { evaluateAllMechanicalInteractions } from '../utils/mechanicalInteractions';
 import { getAbilityModels, evaluatePair, evaluateAbilityModelPair, scanBoardInteractions, type AbilityModel } from '../engines/interactions';
 import { createEvalContext, mechanicalAssessment, mechanicalPoints, realizedValue, stateValue } from '../engines/decision/evaluator';
+import { recommendDecision } from '../engines/decision';
 import { createSeededRng, generateValid5v5Draft } from './stage1bProperties';
 import type { Champion, DraftState } from '../types';
 
@@ -80,7 +82,7 @@ export function runStage1BMetamorphic(opts: { seed?: number; boardSamples?: numb
         const svSwapRed = stateValue(ctx, swappedState, 'RED');
         assert.ok(Math.abs(svOrigBlue - svSwapRed) < 1e-6, `C1 stateValue perspective mismatch on draft ${i}`);
       }
-      // Pares aliados son simétricos
+      // Pares aliados son simétricos y carril 1v1 conserva simetría A vs B / B vs A
       const allyPairs: Array<[string, string]> = [
         ['Yasuo', 'Malphite'],
         ['Anivia', 'Vayne'],
@@ -92,7 +94,10 @@ export function runStage1BMetamorphic(opts: { seed?: number; boardSamples?: numb
         const pBA = evaluatePair(b, a, 'ALLY').relevant.map(x => `${x.kind}:${x.tier}:${x.weight}`).sort();
         assert.deepEqual(pAB, pBA, `C1 ALLY pair symmetry failed for ${a}/${b}`);
       }
-      return boardSamples + allyPairs.length;
+      const laneAB = evaluateSoloLaneValue({ championId: 'Gnar', role: 'TOP' }, { championId: 'Renekton', role: 'TOP' });
+      const laneBA = evaluateSoloLaneValue({ championId: 'Renekton', role: 'TOP' }, { championId: 'Gnar', role: 'TOP' });
+      assert.ok(Math.abs((laneAB.laneValue + laneBA.laneValue) - 100) <= 1, `C1 solo lane symmetry failed: ${laneAB.laneValue} + ${laneBA.laneValue}`);
+      return boardSamples + allyPairs.length + 1;
     }
   );
 
@@ -138,7 +143,41 @@ export function runStage1BMetamorphic(opts: { seed?: number; boardSamples?: numb
           `C2 scanBoardInteractions relevant set changed (${i})`
         );
       }
-      return boardSamples;
+
+      // Permutación de slots con roles no asignados (UNKNOWN/unassigned) en draft parcial
+      const unassignedDraft: DraftState = {
+        bluePicks: [
+          { championId: 'Ornn', role: 'TOP', isAssigned: true },
+          { championId: 'Viego', role: undefined, isAssigned: false },
+          { championId: 'Lux', role: undefined, isAssigned: false },
+          { championId: null, role: 'ADC', isAssigned: false },
+          { championId: null, role: 'SUPPORT', isAssigned: false },
+        ],
+        redPicks: [
+          { championId: 'Gnar', role: undefined, isAssigned: false },
+          { championId: 'LeeSin', role: 'JUNGLE', isAssigned: true },
+          { championId: 'Sylas', role: undefined, isAssigned: false },
+          { championId: null, role: 'ADC', isAssigned: false },
+          { championId: null, role: 'SUPPORT', isAssigned: false },
+        ],
+        blueBans: [],
+        redBans: [],
+        turnIndex: 12,
+        playerSide: 'BLUE',
+      };
+      const permutedUnassigned: DraftState = {
+        ...unassignedDraft,
+        bluePicks: [unassignedDraft.bluePicks[2], unassignedDraft.bluePicks[0], unassignedDraft.bluePicks[1], unassignedDraft.bluePicks[4], unassignedDraft.bluePicks[3]],
+        redPicks: [unassignedDraft.redPicks[2], unassignedDraft.redPicks[1], unassignedDraft.redPicks[0], unassignedDraft.redPicks[3], unassignedDraft.redPicks[4]],
+      };
+      assert.ok(
+        Math.abs(realizedValue(unassignedDraft, 'BLUE').overall - realizedValue(permutedUnassigned, 'BLUE').overall) < 1e-6,
+        'C2 unassigned partial draft permutation changed realizedValue'
+      );
+      const recA = recommendDecision(unassignedDraft, OFFICIAL_173_CHAMPIONS, { preset: 'RAPIDO', onlyRoles: ['ADC'] });
+      const recB = recommendDecision(permutedUnassigned, OFFICIAL_173_CHAMPIONS, { preset: 'RAPIDO', onlyRoles: ['ADC'] });
+      assert.equal(recA.best?.championName, recB.best?.championName, 'C2 unassigned permutation changed best candidate');
+      return boardSamples + 1;
     }
   );
 
@@ -248,7 +287,16 @@ export function runStage1BMetamorphic(opts: { seed?: number; boardSamples?: numb
       const rvUncertain = realizedValue(baseDraft, 'BLUE');
       assert.ok(rvUncertain.botHidden, 'C3 partial bot lane must retain hidden partner uncertainty model (botHidden)');
       assert.ok((rvUncertain.botHidden!.spread ?? 0) > 0, 'C3 hidden bot partner must carry positive uncertainty spread');
-      return checks + 1;
+
+      // Al revelar y confirmar al compañero de bot lane, desaparece botHidden (resolución de incertidumbre parcial -> completo)
+      const resolvedDraft: DraftState = {
+        ...baseDraft,
+        redPicks: baseDraft.redPicks.map((p, idx) => idx === 4 ? { championId: 'Lulu', role: 'SUPPORT', isAssigned: true } : p),
+        turnIndex: 20,
+      };
+      const rvResolved = realizedValue(resolvedDraft, 'BLUE');
+      assert.ok(!rvResolved.botHidden || (rvResolved.botHidden.spread ?? 0) === 0, 'C3 revealed bot partner should resolve botHidden spread');
+      return checks + 2;
     }
   );
 
@@ -295,7 +343,27 @@ export function runStage1BMetamorphic(opts: { seed?: number; boardSamples?: numb
       assert.ok(cassLucian.some(x => x.interactionType === 'GROUNDING_ANTI_DASH'), 'C4 Cassiopeia vs Lucian GROUNDING_ANTI_DASH');
       assert.ok(singedLucian.some(x => x.interactionType === 'GROUNDING_ANTI_DASH'), 'C4 Singed vs Lucian GROUNDING_ANTI_DASH');
 
-      return synthSwapChecks.length + 3;
+      // Interrupción de canalización sin silencio: Kassadin <-> Viktor <-> Camille vs Malzahar
+      for (const icId of ['Kassadin', 'Viktor', 'Camille']) {
+        const pair = evaluatePair(icId, 'Malzahar', 'ENEMY').relevant;
+        assert.ok(pair.some(x => x.kind === 'INTERRUPCION_DE_CANALIZACION'), `C4 ${icId} vs Malzahar INTERRUPCION_DE_CANALIZACION`);
+      }
+
+      // Equivalencia de kits mixtos vs all-unstoppable ante Poppy W en compositionValueEngine
+      const mkTeam = (topId: string, jgId: string) => [
+        { championId: topId, role: 'TOP' as const, roleConfirmed: true },
+        { championId: jgId, role: 'JUNGLE' as const, roleConfirmed: true },
+        { championId: 'Orianna', role: 'MID' as const, roleConfirmed: true },
+        { championId: 'Ashe', role: 'ADC' as const, roleConfirmed: true },
+        { championId: 'Braum', role: 'SUPPORT' as const, roleConfirmed: true },
+      ];
+      const poppyEnemy = mkTeam('Poppy', 'Viego');
+      for (const [top, jg, expMixed] of [['Malphite', 'JarvanIV', false], ['Sion', 'JarvanIV', false], ['Ornn', 'JarvanIV', true]] as const) {
+        const trace = evaluateCompositionValue({ allyTeam: mkTeam(top, jg), enemyTeam: poppyEnemy }).trace ?? [];
+        assert.equal(trace.some(e => e.mechanicalEventId.includes(`ANTI_DASH_INTERRUPTS_DASH_${top}`)), expMixed, `C4 ${top} unstoppable scope vs Poppy`);
+      }
+
+      return synthSwapChecks.length + 7;
     }
   );
 
@@ -373,13 +441,24 @@ export function runStage1BMetamorphic(opts: { seed?: number; boardSamples?: numb
       assert.ok(olafVsAlistar.some(x => x.interactionType === 'CC_IMMUNITY_COUNTER' && x.advantagedChampId === 'Olaf'), 'C6.4 expected Olaf CC_IMMUNITY_COUNTER');
       assert.ok(!garenVsAlistar.some(x => x.interactionType === 'CC_IMMUNITY_COUNTER' && x.advantagedChampId === 'Garen'), 'C6.4 Garen must not trigger CC_IMMUNITY_COUNTER');
 
-      // 5. Channel interrupt ante Malzahar R: Alistar -> Ezreal (sin hard CC)
+      // 5. Channel interrupt ante Malzahar R: Alistar -> Ezreal (sin hard CC), y Kassadin Q vs Lux
       const malzVsInterrupt = evaluateAllMechanicalInteractions(byId('Alistar'), byId('Malzahar'), 'ENEMY');
       const malzVsNoInterrupt = evaluateAllMechanicalInteractions(byId('Ezreal'), byId('Malzahar'), 'ENEMY');
       assert.ok(malzVsInterrupt.some(x => x.interactionType === 'CHANNEL_INTERRUPT' && x.advantagedChampId === 'Alistar'), 'C6.5 expected Alistar CHANNEL_INTERRUPT vs Malzahar');
       assert.ok(!malzVsNoInterrupt.some(x => x.interactionType === 'CHANNEL_INTERRUPT' && x.advantagedChampId === 'Ezreal'), 'C6.5 Ezreal must not trigger CHANNEL_INTERRUPT vs Malzahar');
 
-      return 5;
+      const kassMalz = evaluatePair('Kassadin', 'Malzahar', 'ENEMY').relevant;
+      const luxMalz = evaluatePair('Lux', 'Malzahar', 'ENEMY').relevant;
+      assert.ok(kassMalz.some(x => x.kind === 'INTERRUPCION_DE_CANALIZACION'), 'C6.6 expected Kassadin Q INTERRUPCION_DE_CANALIZACION');
+      assert.ok(!luxMalz.some(x => x.kind === 'INTERRUPCION_DE_CANALIZACION'), 'C6.6 Lux Q root must not trigger channel interrupt');
+
+      // 6. Desplazamiento directo (Alistar W) vs marca condicional Brittle (Ornn W) ante Veigar E
+      const alistarVeigar = evaluatePair('Alistar', 'Veigar', 'ALLY').relevant;
+      const ornnVeigar = evaluatePair('Ornn', 'Veigar', 'ALLY').relevant;
+      assert.ok(alistarVeigar.some(x => x.kind === 'DESPLAZAMIENTO_A_BORDE'), 'C6.7 expected Alistar DESPLAZAMIENTO_A_BORDE with Veigar E');
+      assert.ok(!ornnVeigar.some(x => x.kind === 'DESPLAZAMIENTO_A_BORDE' && x.abilityA.includes('(W)')), 'C6.7 Ornn W must not emit DESPLAZAMIENTO_A_BORDE');
+
+      return 7;
     }
   );
 

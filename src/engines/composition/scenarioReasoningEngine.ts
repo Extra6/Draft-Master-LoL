@@ -6,6 +6,7 @@
 import type { TeamSystemProfile, PlanViability } from '../../utils/compositionValueTypes';
 import { DEFAULT_CAPABILITIES } from '../../utils/championCapabilities';
 import { isMajorTrueDamageThreat } from './compInteractionEngine';
+import { getAbilityMobilityGuardProfile } from '../interactions';
 
 export type TacticalScenarioId =
   | 'FRONT_TO_BACK_TEAMFIGHT'
@@ -157,11 +158,14 @@ function extractFeatures(profile: TeamSystemProfile): SideFeatureVector {
         (cap.crowdControl.hasKnockup && (cap.mobility.hasDashes || cap.mobility.hasLinearCharge))
       );
 
+    const mobGuard = getAbilityMobilityGuardProfile(p.championId);
+    const hasFullUnstoppableMob = mobGuard.hasAllDashesUnstoppable || mobGuard.hasSustainedCCImmunity;
+
     if (isReliableEngager) {
       vec.reliableEngagers.push(p.championId);
       const bypassesAntiDash =
         cap.mobility.hasBlinks ||
-        cap.defensive.hasCCImmunity ||
+        hasFullUnstoppableMob ||
         cap.crowdControl.hasHook ||
         (!cap.mobility.hasDashes && !cap.mobility.hasLinearCharge);
       if (bypassesAntiDash) {
@@ -189,7 +193,7 @@ function extractFeatures(profile: TeamSystemProfile): SideFeatureVector {
       p.role !== 'SUPPORT'
     ) {
       vec.backlineDivers.push(p.championId);
-      if ((cap.mobility.hasDashes || cap.mobility.hasLinearCharge) && !cap.mobility.hasBlinks && !cap.defensive.hasCCImmunity) {
+      if ((cap.mobility.hasDashes || cap.mobility.hasLinearCharge) && !cap.mobility.hasBlinks && !hasFullUnstoppableMob) {
         vec.dashDependentDivers.push(p.championId);
       }
     }

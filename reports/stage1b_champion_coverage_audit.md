@@ -1,31 +1,31 @@
 # Stage 1B — Auditoría Universal de Cobertura (173 Campeones / 865 Habilidades)
 
-- **Fecha:** 2026-12-13T16:34:06.287Z
+- **Fecha:** 2026-12-14T17:13:06.806Z
 - **Data Dragon:** 16.24.1
 - **Campeones auditados (registro verificable):** 173 / 173
 - **Habilidades auditadas (P/Q/W/E/R):** 865 / 865
 - **1. Campeones 100% verificados sin lagunas ni conflictos:** 0
 - **2. Campeones pendientes o parciales:** 173
-- **3. Habilidades con discrepancias registradas:** 110
-- **4. Contradicciones entre fuentes detectadas:** 71
+- **3. Habilidades con discrepancias registradas:** 111
+- **4. Contradicciones entre fuentes detectadas:** 92
 - **5. Errores reales detectados y corregidos en Etapa 1B:** 14
 
 ## Totales por estado de clasificación
 
-- **Campos de campeón (12 categorías × 173 = 2076):** {"VERIFIED":946,"PARTIALLY_VERIFIED":894,"UNKNOWN":173,"CONFLICTING":63}
-- **Slots de habilidad (5 slots × 173 = 865):** {"VERIFIED":1,"PARTIALLY_VERIFIED":735,"UNKNOWN":115,"CONFLICTING":14}
+- **Campos de campeón (12 categorías × 173 = 2076):** {"VERIFIED":1032,"PARTIALLY_VERIFIED":787,"UNKNOWN":173,"CONFLICTING":84}
+- **Slots de habilidad (5 slots × 173 = 865):** {"VERIFIED":1,"PARTIALLY_VERIFIED":736,"UNKNOWN":114,"CONFLICTING":14}
 
 ## Campos con evidencia insuficiente o parcial en el corpus
 
-- `durabilityHealingShields`: 173 / 173 campeones
 - `waveclearPrioritySiegeSplit`: 173 / 173 campeones
 - `roamPressure`: 173 / 173 campeones
 - `effectConditionsDurationRange`: 173 / 173 campeones
 - `provenanceAndConfidence`: 173 / 173 campeones
-- `protectionAndDefensiveStates`: 139 / 173 campeones
-- `appliedCC`: 57 / 173 campeones
-- `damageProfile`: 39 / 173 campeones
-- `mobilityAndGeometry`: 23 / 173 campeones
+- `durabilityHealingShields`: 129 / 173 campeones
+- `damageProfile`: 108 / 173 campeones
+- `appliedCC`: 62 / 173 campeones
+- `protectionAndDefensiveStates`: 24 / 173 campeones
+- `mobilityAndGeometry`: 22 / 173 campeones
 - `peelDisengageAndRescue`: 7 / 173 campeones
 
 ## Errores detectados y corregidos en Etapa 1B
@@ -45,17 +45,23 @@
 - **renata (CAP)** (ALLY_RESCUE_OMISSION): Detected missing defensive.hasDeathPrevention=true and defensive.hasAllyRescue=true on Renata Glasc via B6 property invariant (already flagged hasDeathDelay=true in AP and CURATED renata:W Bailout).
 - **compositionValueEngine.ts (evaluateCompositionValue) & deriver.ts (scanBoardInteractions)** (ORDER_DEPENDENCE_BUG): Detected via C2 metamorphic testing that evaluateCompositionValue and scanBoardInteractions depended on input array order (changing compositionValue e.g. 33 vs 34 / 41 vs 39 and tie-break pair ordering on identical 5v5 rosters with permuted slot arrays); canonicalized participant/champion ordering before evaluation.
 
-## Contradicciones abiertas entre fuentes (top 60 de 71)
+## Contradicciones abiertas entre fuentes (top 60 de 92)
 
+- **Aatrox** [damageProfile]: magic: P presente en DD pero ausente en cap.damageProfile.sources
 - **Ahri** [appliedCC]: discrepancias DD: E:SLOW:REQUIERE_VERIFICACION
 - **Akali** [damageProfile]: physical: cap=[R] vs dd=[]
+- **Akshan** [mobilityAndGeometry]: hasDashes cap=true vs ddSelfDashSlots=[] and modelSelfDash=false
+- **Amumu** [mobilityAndGeometry]: hasDashes cap=true vs ddSelfDashSlots=[] and modelSelfDash=false
 - **Aphelios** [appliedCC]: discrepancias DD: Q:SLOW:REQUIERE_VERIFICACION
 - **Aphelios** [damageProfile]: physical: cap=[Q,R] vs dd=[R]
 - **Aphelios** [damageProfile]: magic: cap=[Q] vs dd=[]
 - **Azir** [appliedCC]: hasKnockup cap=true vs ap/dd
 - **Bard** [protectionAndDefensiveStates]: hasInvulnerability cap=true vs ap=false dd=[]
 - **Briar** [damageProfile]: physical: cap=[Q,W,R] vs dd=[Q,W]
+- **Caitlyn** [mobilityAndGeometry]: hasDashes cap=true vs ddSelfDashSlots=[] and modelSelfDash=false
 - **Caitlyn** [damageProfile]: physical: cap=[Q,R] vs dd=[Q,W,R]
+- **Corki** [mobilityAndGeometry]: hasDashes cap=true vs ddSelfDashSlots=[] and modelSelfDash=false
+- **Darius** [mobilityAndGeometry]: hasDashes cap=false (and hasLinearCharge=false) vs ddSelfDashSlots=[R]
 - **Diana** [appliedCC]: hasKnockup cap=true vs ap/dd
 - **Ekko** [damageProfile]: magic: cap=[Q,E,R] vs dd=[Q,W,E,R]
 - **Evelynn** [damageProfile]: magic: cap=[Q,E,R] vs dd=[Q,W,E,R]
@@ -68,6 +74,7 @@
 - **Jax** [damageProfile]: physical: cap=[Q,E] vs dd=[Q]
 - **Jax** [damageProfile]: magic: cap=[W,R] vs dd=[W,E,R]
 - **Jayce** [damageProfile]: physical: cap=[Q,W] vs dd=[Q]
+- **Kalista** [mobilityAndGeometry]: hasDashes cap=true vs ddSelfDashSlots=[] and modelSelfDash=false
 - **Kalista** [appliedCC]: hasKnockup cap=true vs ap/dd
 - **Kalista** [damageProfile]: magic: cap=[W,R] vs dd=[W]
 - **Kled** [appliedCC]: hasKnockup cap=true vs ap/dd
@@ -75,13 +82,19 @@
 - **Kled** [damageProfile]: magic: cap=[] vs dd=[R]
 - **KSante** [appliedCC]: hasKnockup cap=true vs ap/dd
 - **KSante** [damageProfile]: true: cap=[] vs dd=[W]
+- **Lillia** [damageProfile]: magic: cap=[Q,W,E,R] vs dd=[Q,W,E]
+- **Lissandra** [mobilityAndGeometry]: hasDashes cap=true vs ddSelfDashSlots=[] and modelSelfDash=false
 - **Lissandra** [protectionAndDefensiveStates]: hasInvulnerability cap=true vs ap=false dd=[]
 - **Locke** [damageProfile]: magic: cap=[Q,W,E,R] vs dd=[Q,E,R]
 - **Maokai** [appliedCC]: hasKnockup cap=true vs ap/dd
 - **Mel** [damageProfile]: magic: cap=[Q,E,R] vs dd=[Q,W,E,R]
 - **MonkeyKing** [damageProfile]: magic: cap=[W,E] vs dd=[E]
 - **Mordekaiser** [damageProfile]: magic: cap=[Q,E,R] vs dd=[Q,E]
+- **Nautilus** [mobilityAndGeometry]: hasDashes cap=true vs ddSelfDashSlots=[] and modelSelfDash=false
+- **Neeko** [mobilityAndGeometry]: hasDashes cap=false (and hasLinearCharge=false) vs ddSelfDashSlots=[R]
+- **Nidalee** [mobilityAndGeometry]: hasDashes cap=true vs ddSelfDashSlots=[] and modelSelfDash=false
 - **Nidalee** [damageProfile]: magic: cap=[Q,W,E] vs dd=[Q,W]
+- **Nocturne** [mobilityAndGeometry]: hasDashes cap=true vs ddSelfDashSlots=[] and modelSelfDash=false
 - **Orianna** [appliedCC]: discrepancias DD: R:KNOCKUP:REQUIERE_VERIFICACION
 - **Pantheon** [damageProfile]: physical: cap=[Q,W,E] vs dd=[Q,W,E,R]
 - **Poppy** [appliedCC]: discrepancias DD: E:DISPLACEMENT:REQUIERE_VERIFICACION
@@ -89,21 +102,8 @@
 - **Pyke** [damageProfile]: true: cap=[R] vs dd=[]
 - **Qiyana** [damageProfile]: magic: cap=[] vs dd=[W]
 - **Rakan** [appliedCC]: discrepancias DD: R:SLOW:REQUIERE_VERIFICACION
+- **Rammus** [mobilityAndGeometry]: hasDashes cap=true vs ddSelfDashSlots=[] and modelSelfDash=false
 - **Rammus** [damageProfile]: magic: cap=[Q,W,R] vs dd=[Q,W,E,R]
 - **RekSai** [damageProfile]: physical: cap=[Q,W,E,R] vs dd=[Q,E,R]
 - **RekSai** [damageProfile]: magic: cap=[Q] vs dd=[]
 - **Rengar** [damageProfile]: physical: cap=[Q,E] vs dd=[Q,E,R]
-- **Sejuani** [damageProfile]: magic: cap=[Q,W,E,R] vs dd=[Q,E,R]
-- **Seraphine** [appliedCC]: discrepancias DD: R:SLOW:REQUIERE_VERIFICACION
-- **Shaco** [damageProfile]: physical: cap=[Q,E] vs dd=[Q]
-- **Shyvana** [appliedCC]: discrepancias DD: R:DISPLACEMENT:REQUIERE_VERIFICACION
-- **Singed** [appliedCC]: discrepancias DD: E:DISPLACEMENT:REQUIERE_VERIFICACION
-- **Skarner** [appliedCC]: discrepancias DD: E:DISPLACEMENT:REQUIERE_VERIFICACION, R:DISPLACEMENT:REQUIERE_VERIFICACION
-- **Smolder** [damageProfile]: magic: cap=[W] vs dd=[Q,W,E]
-- **Sylas** [damageProfile]: magic: cap=[Q,W,E,R] vs dd=[Q,W,E]
-- **TahmKench** [appliedCC]: hasSuppression cap=true vs ap/dd=false
-- **Taliyah** [appliedCC]: discrepancias DD: W:KNOCKUP:REQUIERE_VERIFICACION
-- **Taliyah** [damageProfile]: magic: cap=[Q,W,E] vs dd=[Q,E]
-- **Tristana** [damageProfile]: magic: cap=[W,R] vs dd=[W,E,R]
-- **Twitch** [damageProfile]: physical: cap=[E,R] vs dd=[E]
-- **Twitch** [damageProfile]: magic: cap=[W,E] vs dd=[E]

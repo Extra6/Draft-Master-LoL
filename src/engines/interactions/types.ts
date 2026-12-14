@@ -92,6 +92,8 @@ export interface AbilityModel {
   deliveryKinds?: string[];
   selfCast?: boolean;
   interruptsTarget?: boolean;
+  interruptsChannel?: boolean;
+  channeled?: { isUltimate: boolean; canBeInterrupted: boolean; isDefensive?: boolean };
   recastable?: boolean;
   hasActivationCondition?: boolean;
   /** Retrasa la muerte del objetivo aliado; `savesOnTakedown`: si consigue una baja dentro de la ventana, sobrevive. */

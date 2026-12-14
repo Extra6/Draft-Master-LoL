@@ -778,7 +778,15 @@ export const ABILITY_PART_1: Record<string, AbilityEffectProfile> = {
       "type": "UNTARGETABLE",
       "durationSeconds": 0.5,
       "description": "Salta sobre el objetivo volviéndose brevemente inalcanzable durante el desplazamiento antes de encerrarlo en el hexágono."
-    }
+    },
+    "interruptsChannel": [
+      {
+        "abilityKey": "R",
+        "abilityName": "The Hextech Ultimatum",
+        "areaOfEffect": false,
+        "description": "The Hextech Ultimatum (R) interrumpe canalizaciones del objetivo principal al encerrarlo."
+      }
+    ]
   },
   "cassiopeia": {
     "championId": "cassiopeia",

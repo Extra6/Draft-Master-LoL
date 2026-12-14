@@ -1,10 +1,10 @@
 {
  "version": "16.24.1",
  "note": "Clasificación automática por reglas generales con evidencia textual. No sobrescribe perfiles.",
- "total": 129,
+ "total": 131,
  "byClass": {
-  "DIFERENCIA_DE_ALCANCE": 51,
-  "EFECTO_IMPLICITO_O_CONDICIONAL": 52,
+  "DIFERENCIA_DE_ALCANCE": 52,
+  "EFECTO_IMPLICITO_O_CONDICIONAL": 53,
   "REQUIERE_VERIFICACION": 14,
   "TOOLTIP_INCOMPLETO": 12
  },
@@ -548,6 +548,24 @@
    "class": "REQUIERE_VERIFICACION",
    "evidence": "Ni la descripción ni los tags de 16.24.1 mencionan KNOCKUP",
    "resolution": "Se conserva el estado del perfil marcado como una sola fuente; no se corrige sin evidencia"
+  },
+  {
+   "champion": "ornn",
+   "slot": "W",
+   "state": "MARK",
+   "direction": "SOLO_PERFIL",
+   "class": "DIFERENCIA_DE_ALCANCE",
+   "evidence": "MARK no se expresa mediante tags <status> de Data Dragon",
+   "resolution": "Se conserva el estado del perfil; no hay fuente cruzada disponible"
+  },
+  {
+   "champion": "ornn",
+   "slot": "W",
+   "state": "DISPLACEMENT",
+   "direction": "SOLO_DATA_DRAGON",
+   "class": "EFECTO_IMPLICITO_O_CONDICIONAL",
+   "evidence": "El tag aparece solo en una cláusula condicional: \"Ornn's Attacks against Brittle targets Knock Back them, dealing the additional damage.#\"",
+   "resolution": "El modelo lo trata como efecto condicional (zona/intercepción), no como control base"
   },
   {
    "champion": "pantheon",

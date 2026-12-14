@@ -1282,12 +1282,12 @@ function evaluateDuoLaneValueAt(
   const oppHasChanneledUlt = Boolean(oppAdcCap?.offensive.isChanneledUlt || oppSuppCap?.offensive.isChanneledUlt);
   const allyHasChanneledUlt = Boolean(allyAdcCap?.offensive.isChanneledUlt || allySuppCap?.offensive.isChanneledUlt);
   const allyHasHardCC = Boolean(
-    allySuppCap?.crowdControl.hasKnockup || allySuppCap?.crowdControl.hasSilence || allySuppCap?.crowdControl.hasSuppression || allySuppCap?.crowdControl.hasHook || allySuppCap?.crowdControl.hasPointAndClickCC ||
-    allyAdcCap?.crowdControl.hasKnockup || allyAdcCap?.crowdControl.hasDisengagePeel
+    allySuppCap?.crowdControl.hasKnockup || allySuppCap?.crowdControl.hasSilence || allySuppCap?.crowdControl.hasChannelInterrupt || allySuppCap?.crowdControl.hasSuppression || allySuppCap?.crowdControl.hasHook || allySuppCap?.crowdControl.hasPointAndClickCC ||
+    allyAdcCap?.crowdControl.hasKnockup || allyAdcCap?.crowdControl.hasChannelInterrupt || allyAdcCap?.crowdControl.hasDisengagePeel
   );
   const oppHasHardCC = Boolean(
-    oppSuppCap?.crowdControl.hasKnockup || oppSuppCap?.crowdControl.hasSilence || oppSuppCap?.crowdControl.hasSuppression || oppSuppCap?.crowdControl.hasHook || oppSuppCap?.crowdControl.hasPointAndClickCC ||
-    oppAdcCap?.crowdControl.hasKnockup || oppAdcCap?.crowdControl.hasDisengagePeel
+    oppSuppCap?.crowdControl.hasKnockup || oppSuppCap?.crowdControl.hasSilence || oppSuppCap?.crowdControl.hasChannelInterrupt || oppSuppCap?.crowdControl.hasSuppression || oppSuppCap?.crowdControl.hasHook || oppSuppCap?.crowdControl.hasPointAndClickCC ||
+    oppAdcCap?.crowdControl.hasKnockup || oppAdcCap?.crowdControl.hasChannelInterrupt || oppAdcCap?.crowdControl.hasDisengagePeel
   );
   if (oppHasChanneledUlt && allyHasHardCC && !ledger.getEntries().some(e => e.interactionId === 'ALLY_INTERRUPT_OPP_CHANNELED_ULT')) {
     const isDefensiveOnly = Boolean(oppSuppCap?.offensive.isDefensiveChannelUlt && !oppAdcCap?.offensive.isChanneledUlt);

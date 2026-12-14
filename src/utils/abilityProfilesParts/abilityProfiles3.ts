@@ -1575,7 +1575,15 @@ export const ABILITY_PART_3: Record<string, AbilityEffectProfile> = {
       }
     ],
     "reactsToStates": [],
-    "conditionalEffects": []
+    "conditionalEffects": [],
+    "interruptsChannel": [
+      {
+        "abilityKey": "R",
+        "abilityName": "Arcane Storm",
+        "areaOfEffect": true,
+        "description": "Arcane Storm (R) interrumpe canalizaciones enemigas en el área al conjurarse."
+      }
+    ]
   },
   "vladimir": {
     "championId": "vladimir",

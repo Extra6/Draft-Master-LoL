@@ -14,9 +14,16 @@ import type { Role } from '../types';
 
 export type FieldStatus = 'VERIFIED' | 'PARTIALLY_VERIFIED' | 'UNKNOWN' | 'CONFLICTING';
 
+export type EvidenceClassification =
+  | 'CONFIRMED_PRESENCE'
+  | 'EVIDENCE_OF_ABSENCE'
+  | 'ABSENCE_OF_EVIDENCE'
+  | 'CONFLICTING';
+
 export interface AuditedField<T = unknown> {
   value: T;
   status: FieldStatus;
+  evidenceClassification?: EvidenceClassification;
   sources: string[];
   evidence: string;
   discrepancies?: string[];
@@ -125,6 +132,8 @@ export interface ChampionCoverageAuditRecord {
     dealsTrue: boolean;
     capSources: { physical: string[]; magic: string[]; true: string[] };
     ddDamageSources: { physical: AbilityKey[]; magic: AbilityKey[]; true: AbilityKey[] };
+    passiveUnconfirmedInDd?: string[];
+    aaEvaluated?: boolean;
     hasPercentMaxHp: boolean;
     hasOnHit: boolean;
   }>;
@@ -184,6 +193,7 @@ export interface CorpusCoverageAuditReport {
     details: string[];
   }>;
   fieldsWithInsufficientEvidenceSummary: Record<string, number>;
+  absenceClassificationTotals: Record<EvidenceClassification, number>;
   crossSourceContradictions: Array<{
     championId: string;
     field: string;
@@ -328,6 +338,12 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
   };
   const abilitiesWithDiscrepancies: CorpusCoverageAuditReport['abilitiesWithDiscrepancies'] = [];
   const fieldsWithInsufficientEvidenceSummary: Record<string, number> = {};
+  const absenceClassificationTotals: Record<EvidenceClassification, number> = {
+    CONFIRMED_PRESENCE: 0,
+    EVIDENCE_OF_ABSENCE: 0,
+    ABSENCE_OF_EVIDENCE: 0,
+    CONFLICTING: 0,
+  };
   const crossSourceContradictions: CorpusCoverageAuditReport['crossSourceContradictions'] = [];
 
   const bumpInsufficient = (key: string) => {
@@ -529,17 +545,37 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
     const capBlinks = Boolean(cap?.mobility.hasBlinks);
     const ddHasBlink = ddBlinkSlots.length > 0;
     const capDashes = Boolean(cap?.mobility.hasDashes);
+    const capLinearCharge = Boolean(cap?.mobility.hasLinearCharge);
     const ddHasDash = ddSelfDashSlots.length > 0;
+    const modelHasDash = models.some(m => m.selfDash === true);
     const capTerrain = Boolean(cap?.utility.createsTerrain);
     const apTerrain = Boolean(ap?.terrainCreator);
     const mobilityConflicts: string[] = [];
     if (capTerrain !== apTerrain) mobilityConflicts.push(`createsTerrain cap=${capTerrain} vs abilityProfile=${apTerrain}`);
     if (capBlinks !== ddHasBlink) mobilityConflicts.push(`hasBlinks cap=${capBlinks} vs ddBlinkSlots=[${ddBlinkSlots.join(',')}]`);
+    if (!capDashes && ddHasDash && !capLinearCharge) {
+      mobilityConflicts.push(`hasDashes cap=false (and hasLinearCharge=false) vs ddSelfDashSlots=[${ddSelfDashSlots.join(',')}]`);
+    }
+    if (capDashes && !ddHasDash && !modelHasDash) {
+      mobilityConflicts.push(`hasDashes cap=true vs ddSelfDashSlots=[] and modelSelfDash=false`);
+    }
+    const dashNeedsDdConfirmation = (capDashes && !ddHasDash && modelHasDash) || (!capDashes && capLinearCharge && ddHasDash);
+    if (dashNeedsDdConfirmation) {
+      missingEvidenceFields.push('mobilityAndGeometry.ddDashConfirmation');
+    }
+    const hasAnyMobility = Boolean(capDashes || capBlinks || capLinearCharge || capTerrain || ddHasDash || ddHasBlink || apTerrain);
     const mobilityStatus: FieldStatus = mobilityConflicts.length > 0
       ? 'CONFLICTING'
-      : (capDashes === ddHasDash && capBlinks === ddHasBlink && capTerrain === apTerrain)
-        ? 'VERIFIED'
-        : 'PARTIALLY_VERIFIED';
+      : (!cap || !ap || !ddChamp || slotsCovered.length < 5)
+        ? 'UNKNOWN'
+        : (!dashNeedsDdConfirmation && capDashes === ddHasDash && capBlinks === ddHasBlink && capTerrain === apTerrain)
+          ? 'VERIFIED'
+          : 'PARTIALLY_VERIFIED';
+    const mobilityEvidenceClass: EvidenceClassification = mobilityConflicts.length > 0
+      ? 'CONFLICTING'
+      : mobilityStatus === 'UNKNOWN'
+        ? 'ABSENCE_OF_EVIDENCE'
+        : hasAnyMobility ? 'CONFIRMED_PRESENCE' : 'EVIDENCE_OF_ABSENCE';
     if (mobilityConflicts.length > 0) {
       for (const c of mobilityConflicts) {
         contradictions.push(`mobilityAndGeometry: ${c}`);
@@ -551,7 +587,7 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
         hasDashes: capDashes,
         hasBlinks: capBlinks,
         dashIntensity: cap?.mobility.dashIntensity ?? 'NONE',
-        hasLinearCharge: Boolean(cap?.mobility.hasLinearCharge),
+        hasLinearCharge: capLinearCharge,
         requiresAllyTarget: Boolean(cap?.mobility.requiresAllyTarget),
         createsTerrainCap: capTerrain,
         createsTerrainProfile: apTerrain,
@@ -561,8 +597,9 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
         ddWallSlots,
       },
       status: mobilityStatus,
-      sources: ['CAPABILITY_REGISTRY', 'ABILITY_PROFILES', 'DDRAGON_FACTS'],
-      evidence: `dashes=${capDashes}(dd:${ddSelfDashSlots.join(',') || '-'}), blinks=${capBlinks}(dd:${ddBlinkSlots.join(',') || '-'}), terrain=${capTerrain}`,
+      evidenceClassification: mobilityEvidenceClass,
+      sources: ['CAPABILITY_REGISTRY', 'ABILITY_PROFILES', 'DDRAGON_FACTS', 'ABILITY_MODELS'],
+      evidence: `dashes=${capDashes}(dd:${ddSelfDashSlots.join(',') || '-'},model:${modelHasDash}), blinks=${capBlinks}(dd:${ddBlinkSlots.join(',') || '-'}), terrain=${capTerrain}`,
       discrepancies: mobilityConflicts.length ? mobilityConflicts : undefined,
     };
 
@@ -585,11 +622,26 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
     if (champDiscs.some(d => d.includes('REQUIERE_VERIFICACION') || d.includes('ERROR_DEL_PERFIL'))) {
       ccConflicts.push(`discrepancias DD: ${champDiscs.filter(d => d.includes('REQUIERE_VERIFICACION') || d.includes('ERROR_DEL_PERFIL')).join(', ')}`);
     }
+    const apHardCcStates = apStates.filter(s => HARD_CC_STATES.has(s));
+    const hasAnyCcEvidence = apStates.length > 0 || ddStatusTags.length > 0 || ddTextStatus.length > 0 || modelHardCc.length > 0;
+    const ccDataMissing = !ddChamp || !ap || !cap || slotsCovered.length < 5;
     const ccStatus: FieldStatus = ccConflicts.length > 0
       ? 'CONFLICTING'
-      : HARD_CC_STATES && ddStatusTags.every(t => apStates.includes(t)) && apStates.filter(s => HARD_CC_STATES.has(s)).every(s => ddStatusTags.includes(s))
-        ? 'VERIFIED'
-        : 'PARTIALLY_VERIFIED';
+      : ccDataMissing
+        ? 'UNKNOWN'
+        : !hasAnyCcEvidence
+          ? 'VERIFIED'
+          : (ddStatusTags.every(t => apStates.includes(t)) &&
+             apHardCcStates.every(s => ddStatusTags.includes(s)) &&
+             ddTextStatus.every(t => apStates.includes(t)))
+            ? 'VERIFIED'
+            : 'PARTIALLY_VERIFIED';
+    const ccEvidenceClass: EvidenceClassification = ccConflicts.length > 0
+      ? 'CONFLICTING'
+      : ccDataMissing
+        ? 'ABSENCE_OF_EVIDENCE'
+        : hasAnyCcEvidence ? 'CONFIRMED_PRESENCE' : 'EVIDENCE_OF_ABSENCE';
+    if (ccStatus !== 'VERIFIED') missingEvidenceFields.push('appliedCC');
     for (const c of ccConflicts) {
       contradictions.push(`appliedCC: ${c}`);
       crossSourceContradictions.push({ championId: champ.id, field: 'appliedCC', detail: c });
@@ -606,8 +658,9 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
         modelHardCc,
       },
       status: ccStatus,
+      evidenceClassification: ccEvidenceClass,
       sources: ['ABILITY_PROFILES', 'DDRAGON_FACTS', 'CAPABILITY_REGISTRY', 'ABILITY_MODELS'],
-      evidence: `AP=[${apStates.join(',')}], DD=[${ddStatusTags.join(',')}]`,
+      evidence: `AP=[${apStates.join(',')}], DD=[${ddStatusTags.join(',')}], DD_TEXT=[${ddTextStatus.join(',')}], class=${ccEvidenceClass}`,
       discrepancies: ccConflicts.length ? ccConflicts : undefined,
     };
 
@@ -639,11 +692,42 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
       cap?.defensive.hasBasicAttackImmunity || cap?.defensive.hasProjectileWall || cap?.defensive.hasDeathPrevention ||
       ap?.invulnerability || ap?.spellShield || ap?.ccImmunity || ap?.antiAttack || ap?.projectileWall || ap?.hasDeathDelay
     );
+    const defMissingInputs = !ddChamp || !ap || !cap || slotsCovered.length < 5;
+    const hasTwoSourceDefProof = Boolean(
+      ddUntargSlots.length > 0 ||
+      ddInvulnSlots.length > 0 ||
+      models.some(m =>
+        m.facts.some(
+          f => f.validation === 'CONFIRMADO_POR_DOS_FUENTES' &&
+               ['SPELL_SHIELD', 'UNSTOPPABLE', 'CLEANSES', 'UNTARGETABLE', 'INVULNERABLE'].includes(f.prop)
+        )
+      )
+    );
+    const defVerifiedPresent = Boolean(
+      hasAnyDef &&
+      hasTwoSourceDefProof &&
+      !ap?.antiAttack &&
+      !ap?.projectileWall &&
+      !ap?.hasDeathDelay &&
+      !cap?.defensive.hasBasicAttackImmunity &&
+      !cap?.defensive.hasProjectileWall &&
+      !cap?.defensive.hasDeathPrevention
+    );
     const defStatus: FieldStatus = defConflicts.length > 0
       ? 'CONFLICTING'
-      : hasAnyDef && ((ap?.spellShield || ap?.invulnerability || ap?.ccImmunity) ? (ddUntargSlots.length > 0 || ddInvulnSlots.length > 0 || models.some(m => m.facts.some(f => f.validation === 'CONFIRMADO_POR_DOS_FUENTES' && ['SPELL_SHIELD', 'UNSTOPPABLE', 'CLEANSES', 'UNTARGETABLE', 'INVULNERABLE'].includes(f.prop)))) : true)
-        ? 'VERIFIED'
-        : 'PARTIALLY_VERIFIED';
+      : defMissingInputs
+        ? 'UNKNOWN'
+        : !hasAnyDef
+          ? 'VERIFIED'
+          : defVerifiedPresent
+            ? 'VERIFIED'
+            : 'PARTIALLY_VERIFIED';
+    const defEvidenceClass: EvidenceClassification = defConflicts.length > 0
+      ? 'CONFLICTING'
+      : defMissingInputs
+        ? 'ABSENCE_OF_EVIDENCE'
+        : hasAnyDef ? 'CONFIRMED_PRESENCE' : 'EVIDENCE_OF_ABSENCE';
+    if (defStatus !== 'VERIFIED') missingEvidenceFields.push('protectionAndDefensiveStates');
     const defField: AuditedField<ChampionCoverageAuditRecord['protectionAndDefensiveStates']['value']> = {
       value: {
         spellShield: { cap: Boolean(cap?.defensive.hasSpellShield), profile: ap?.spellShield?.shieldType ?? null, modelSlots: modelSpellShieldSlots },
@@ -655,8 +739,9 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
         deathPrevention: { cap: Boolean(cap?.defensive.hasDeathPrevention), profile: Boolean(ap?.hasDeathDelay) },
       },
       status: defStatus,
+      evidenceClassification: defEvidenceClass,
       sources: ['CAPABILITY_REGISTRY', 'ABILITY_PROFILES', 'DDRAGON_FACTS', 'ABILITY_MODELS'],
-      evidence: `ccGuard=[${modelCcGuardModes.join(',')}], untarg=${capUntarg}, invuln=${capInvuln}`,
+      evidence: `ccGuard=[${modelCcGuardModes.join(',')}], untarg=${capUntarg}, invuln=${capInvuln}, class=${defEvidenceClass}`,
       discrepancies: defConflicts.length ? defConflicts : undefined,
     };
 
@@ -675,9 +760,17 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
       contradictions.push(`peelDisengageAndRescue: ${detail}`);
       crossSourceContradictions.push({ championId: champ.id, field: 'peelDisengageAndRescue', detail });
     }
+    const peelMissingInputs = !cap || !ap;
     const peelStatus: FieldStatus = peelConflict
       ? 'CONFLICTING'
-      : hasPeelMechanic ? (unverifiedManualSlots.length > 0 ? 'PARTIALLY_VERIFIED' : 'VERIFIED') : 'VERIFIED';
+      : peelMissingInputs
+        ? 'UNKNOWN'
+        : hasPeelMechanic ? (unverifiedManualSlots.length > 0 ? 'PARTIALLY_VERIFIED' : 'VERIFIED') : 'VERIFIED';
+    const peelEvidenceClass: EvidenceClassification = peelConflict
+      ? 'CONFLICTING'
+      : peelMissingInputs
+        ? 'ABSENCE_OF_EVIDENCE'
+        : hasPeelMechanic ? 'CONFIRMED_PRESENCE' : 'EVIDENCE_OF_ABSENCE';
     const peelField: AuditedField<ChampionCoverageAuditRecord['peelDisengageAndRescue']['value']> = {
       value: {
         hasDisengagePeel: Boolean(cap?.crowdControl.hasDisengagePeel),
@@ -689,25 +782,46 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
         defensiveChannels: Boolean(ap?.channeledSpell?.isDefensiveChannel),
       },
       status: peelStatus,
+      evidenceClassification: peelEvidenceClass,
       sources: ['CAPABILITY_REGISTRY', 'ABILITY_PROFILES', 'ABILITY_MODELS'],
-      evidence: `disengage=${Boolean(cap?.crowdControl.hasDisengagePeel)}, allyRescue=${Boolean(cap?.defensive.hasAllyRescue)}, antiDash=${ap?.antiDash?.type ?? 'none'}`,
+      evidence: `disengage=${Boolean(cap?.crowdControl.hasDisengagePeel)}, allyRescue=${Boolean(cap?.defensive.hasAllyRescue)}, antiDash=${ap?.antiDash?.type ?? 'none'}, class=${peelEvidenceClass}`,
     };
 
-    // 8. Damage Profile
+    // 8. Damage Profile (Q/W/E/R estrictos + auditoría explícita de Pasiva P y Autoataques AA)
     const capSrc = cap?.damageProfile.sources ?? { physical: [], magic: [], true: [] };
     const dmgDiffs: string[] = [];
+    const passiveUnconfirmedInDd: string[] = [];
+    const aaEvaluated = Boolean(
+      capSrc.physical.includes('AA') || capSrc.magic.includes('AA') || capSrc.true.includes('AA') ||
+      cap?.damageProfile.dealsPhysical
+    );
     for (const kind of ['physical', 'magic', 'true'] as const) {
-      const capActive = new Set(capSrc[kind].filter(s => s !== 'AA' && s !== 'P'));
-      const ddActive = new Set(ddDamageSlots[kind].filter(s => s !== 'P'));
+      const capActive = new Set(capSrc[kind].filter(s => s === 'Q' || s === 'W' || s === 'E' || s === 'R'));
+      const ddActive = new Set(ddDamageSlots[kind].filter(s => s === 'Q' || s === 'W' || s === 'E' || s === 'R'));
       const missCap = [...ddActive].filter(s => !capActive.has(s));
       const missDd = [...capActive].filter(s => !ddActive.has(s));
       if (missCap.length || missDd.length) {
         dmgDiffs.push(`${kind}: cap=[${[...capActive]}] vs dd=[${[...ddActive]}]`);
       }
+      const capHasP = capSrc[kind].includes('P');
+      const ddHasP = ddDamageSlots[kind].includes('P');
+      if (ddHasP && !capHasP) {
+        dmgDiffs.push(`${kind}: P presente en DD pero ausente en cap.damageProfile.sources`);
+      } else if (capHasP && !ddHasP) {
+        passiveUnconfirmedInDd.push(`${kind}:P`);
+      }
     }
-    const dmgStatus: FieldStatus = !cap
+    if (passiveUnconfirmedInDd.length > 0) {
+      missingEvidenceFields.push('damageProfile.passiveDDTags');
+    }
+    const dmgStatus: FieldStatus = !cap || !ddChamp
       ? 'UNKNOWN'
-      : dmgDiffs.length > 0 ? 'CONFLICTING' : 'VERIFIED';
+      : dmgDiffs.length > 0
+        ? 'CONFLICTING'
+        : passiveUnconfirmedInDd.length > 0 ? 'PARTIALLY_VERIFIED' : 'VERIFIED';
+    const dmgEvidenceClass: EvidenceClassification = dmgDiffs.length > 0
+      ? 'CONFLICTING'
+      : (!cap || !ddChamp) ? 'ABSENCE_OF_EVIDENCE' : 'CONFIRMED_PRESENCE';
     for (const d of dmgDiffs) {
       contradictions.push(`damageProfile: ${d}`);
       crossSourceContradictions.push({ championId: champ.id, field: 'damageProfile', detail: d });
@@ -720,22 +834,32 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
         dealsTrue: Boolean(cap?.damageProfile.dealsTrue),
         capSources: capSrc,
         ddDamageSources: ddDamageSlots,
+        passiveUnconfirmedInDd: passiveUnconfirmedInDd.length ? passiveUnconfirmedInDd : undefined,
+        aaEvaluated,
         hasPercentMaxHp: Boolean(cap?.offensive.hasPercentMaxHp),
         hasOnHit: Boolean(cap?.damageProfile.hasOnHit),
       },
       status: dmgStatus,
+      evidenceClassification: dmgEvidenceClass,
       sources: ['CAPABILITY_REGISTRY', 'DDRAGON_FACTS'],
-      evidence: `style=${cap?.damageProfile.primaryStyle ?? 'N/A'}, P=[${ddDamageSlots.physical.join(',')}], M=[${ddDamageSlots.magic.join(',')}], T=[${ddDamageSlots.true.join(',')}]`,
+      evidence: `style=${cap?.damageProfile.primaryStyle ?? 'N/A'}, P=[${ddDamageSlots.physical.join(',')}], M=[${ddDamageSlots.magic.join(',')}], T=[${ddDamageSlots.true.join(',')}], AA=${aaEvaluated}, passiveUnconfirmed=[${passiveUnconfirmedInDd.join(',')}]`,
       discrepancies: dmgDiffs.length ? dmgDiffs : undefined,
     };
 
     // 9. Durability, Healing & Shields
     const profileShieldState = apStates.includes('SHIELD');
     const hasSustainOrDefenseFacts = Boolean(ddHealingSlots.length || ddShieldSlots.length || cap?.defensive.hasPassiveShield || cap?.utility.inflatedResistancesTank || profileShieldState);
-    const durStatus: FieldStatus = !lane
+    const hasHighPriorSustainWithoutDdTags = Boolean(lane && (lane.laneSustain === 'MEDIUM' || lane.laneSustain === 'HIGH' || lane.laneSustain === 'VERY_HIGH') && !ddHealingSlots.length && !ddShieldSlots.length);
+    const durMissingInputs = !lane || !cap || !ddChamp || slotsCovered.length < 5;
+    const durStatus: FieldStatus = durMissingInputs
       ? 'UNKNOWN'
-      : (hasSustainOrDefenseFacts ? 'PARTIALLY_VERIFIED' : 'PARTIALLY_VERIFIED'); // Ratios numéricos viven tras {{ placeholders }} y sin CommunityDragon
-    missingEvidenceFields.push('durabilityHealingShields');
+      : (!hasSustainOrDefenseFacts && !hasHighPriorSustainWithoutDdTags && (lane.laneSustain === 'LOW' || lane.laneSustain === 'NONE'))
+        ? 'VERIFIED'
+        : 'PARTIALLY_VERIFIED'; // Ratios numéricos viven tras {{ placeholders }} y sin CommunityDragon
+    const durEvidenceClass: EvidenceClassification = durMissingInputs
+      ? 'ABSENCE_OF_EVIDENCE'
+      : hasSustainOrDefenseFacts ? 'CONFIRMED_PRESENCE' : (hasHighPriorSustainWithoutDdTags ? 'ABSENCE_OF_EVIDENCE' : 'EVIDENCE_OF_ABSENCE');
+    if (durStatus !== 'VERIFIED') missingEvidenceFields.push('durabilityHealingShields');
     const durField: AuditedField<ChampionCoverageAuditRecord['durabilityHealingShields']['value']> = {
       value: {
         inflatedResistancesTank: Boolean(cap?.utility.inflatedResistancesTank),
@@ -746,8 +870,9 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
         profileShieldState,
       },
       status: durStatus,
+      evidenceClassification: durEvidenceClass,
       sources: ['CAPABILITY_REGISTRY', 'DATA_DRAGON_JSON', 'LANE_PROFILES'],
-      evidence: `tank=${Boolean(cap?.utility.inflatedResistancesTank)}, healSlots=[${ddHealingSlots.join(',')}], shieldSlots=[${ddShieldSlots.join(',')}], sustainPrior=${lane?.laneSustain ?? 'UNKNOWN'}`,
+      evidence: `tank=${Boolean(cap?.utility.inflatedResistancesTank)}, healSlots=[${ddHealingSlots.join(',')}], shieldSlots=[${ddShieldSlots.join(',')}], sustainPrior=${lane?.laneSustain ?? 'UNKNOWN'}, class=${durEvidenceClass}`,
     };
 
     // 10. Waveclear, Priority, Siege & Split Push
@@ -774,6 +899,7 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
         attackRangeDd: ddAttackRange,
       },
       status: waveStatus,
+      evidenceClassification: rangeConflict ? 'CONFLICTING' : (!lane ? 'ABSENCE_OF_EVIDENCE' : 'CONFIRMED_PRESENCE'),
       sources: ['LANE_PROFILES', 'CAPABILITY_REGISTRY', 'DATA_DRAGON_JSON'],
       evidence: `waveclear=${lane?.waveclear ?? 'UNKNOWN'}, prio=${lane?.lanePriority ?? 'UNKNOWN'}, split=${lane?.sideLanePressure ?? 'UNKNOWN'}, range=${capAttackRange}`,
     };
@@ -781,8 +907,9 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
     const roamField: AuditedField<string | null> = {
       value: lane?.roamPressure ?? null,
       status: lane?.roamPressure ? 'PARTIALLY_VERIFIED' : 'UNKNOWN',
+      evidenceClassification: lane?.roamPressure ? 'CONFIRMED_PRESENCE' : 'ABSENCE_OF_EVIDENCE',
       sources: ['LANE_PROFILES'],
-      evidence: lane?.roamPressure ? `roamPressure=${lane.roamPressure}` : 'Sin datos poblados en ChampionLaneProfile.roamPressure (UNKNOWN explícito)',
+      evidence: lane?.roamPressure ? `roamPressure=${lane.roamPressure}` : 'Sin datos poblados en ChampionLaneProfile.roamPressure (ABSENCE_OF_EVIDENCE / UNKNOWN explícito)',
     };
 
     // 11. Effect Conditions, Duration & Range
@@ -846,6 +973,9 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
     for (const [fName, fld] of championFields) {
       fieldCounts[fld.status]++;
       championFieldStatusTotals[fld.status]++;
+      if (fld.evidenceClassification) {
+        absenceClassificationTotals[fld.evidenceClassification]++;
+      }
       if (fld.status !== 'VERIFIED') bumpInsufficient(fName);
     }
 
@@ -904,6 +1034,7 @@ export function runChampionCoverageAudit(repoRoot = process.cwd()): CorpusCovera
     abilitySlotStatusTotals,
     abilitiesWithDiscrepancies,
     fieldsWithInsufficientEvidenceSummary,
+    absenceClassificationTotals,
     crossSourceContradictions,
     errorsFixedInStage1B: STAGE_1B_FIXED_ERRORS,
     records,

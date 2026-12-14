@@ -6,11 +6,14 @@ import { getAbilityEffectProfile } from '../utils/abilityEffectProfiles';
 import { CAPABILITY_REGISTRY, getChampionCapabilities, CANONICAL_ATTACK_RANGES } from '../utils/championCapabilities';
 import { LANE_PROFILES_REGISTRY, getChampionLaneProfile } from '../utils/championLaneProfiles';
 import { CHAMPION_ROLE_PROFILES, ALL_ROLES, getRoleViabilityAssessment } from '../utils/championRoles';
-import { getAbilityModels } from '../engines/interactions/abilityModels';
+import { getAbilityModels, getAbilityMobilityGuardProfile } from '../engines/interactions/abilityModels';
 import { evaluatePair, scanBoardInteractions } from '../engines/interactions/deriver';
+import { extractFacts } from '../engines/knowledge/textFacts';
 import { evaluateAllMechanicalInteractions } from '../utils/mechanicalInteractions';
 import { evaluateCompositionValue } from '../utils/compositionValueEngine';
-import { mechanicalAssessment, mechanicalPoints } from '../engines/decision/evaluator';
+import { getDirectionalAllInShift } from '../utils/laneDirectionalShifts';
+import { evaluateSoloLaneValue, evaluateDuoLaneValue } from '../utils/laneValueEngine';
+import { mechanicalAssessment, mechanicalPoints, realizedValue } from '../engines/decision/evaluator';
 import { recommendDecision } from '../engines/decision';
 import type { DraftState, Role } from '../types';
 
@@ -284,21 +287,56 @@ export function runStage1BProperties(opts: { seed?: number; randomDraftCount?: n
       }
     }
 
-    // Cast-only UNSTOPPABLE nunca es inmunidad permanente ni bloquea knockup como Olaf R
-    for (const unstId of ['Malphite', 'Vi', 'Ornn', 'Sion']) {
-      const mList = getAbilityModels(unstId);
-      assert.ok(mList.some(m => m.ccGuard?.mode === 'UNSTOPPABLE'), `${unstId} debe conservar UNSTOPPABLE en su habilidad`);
-      assert.ok(!mList.some(m => m.ccGuard?.mode === 'IMMUNE'), `${unstId} UNSTOPPABLE de cast no debe ser IMMUNE total`);
+    // Cast-only UNSTOPPABLE nunca es inmunidad permanente y respeta alcance por habilidad en todo el corpus (cero listas fijas)
+    const castUnstoppableChamps = OFFICIAL_173_CHAMPIONS.filter(c => {
+      const prof = getAbilityEffectProfile(c.id, c.name);
+      const mList = getAbilityModels(c.id);
+      return prof.ccImmunity?.type === 'UNSTOPPABLE_DURING_CAST' || mList.some(m => m.ccGuard?.mode === 'UNSTOPPABLE');
+    });
+    assert.ok(castUnstoppableChamps.length >= 4, 'Debe existir muestra amplia de campeones UNSTOPPABLE_DURING_CAST en el corpus');
+
+    for (const uc of castUnstoppableChamps) {
+      const mList = getAbilityModels(uc.id);
+      const mobGuard = getAbilityMobilityGuardProfile(uc.id);
+      assert.ok(mList.some(m => m.ccGuard?.mode === 'UNSTOPPABLE'), `${uc.id} debe conservar UNSTOPPABLE en su habilidad`);
+      assert.ok(!mList.some(m => m.ccGuard?.mode === 'IMMUNE'), `${uc.id} UNSTOPPABLE de cast no debe ser IMMUNE total`);
       assert.ok(
-        evaluatePair(unstId, 'Malphite', 'ENEMY').relevant.every(i => i.kind !== 'INMUNIDAD_TOTAL'),
-        `${unstId} no debe emitir inmunidad total`
+        evaluatePair(uc.id, 'Malphite', 'ENEMY').relevant.every(i => i.kind !== 'INMUNIDAD_TOTAL'),
+        `${uc.id} no debe emitir inmunidad total`
       );
-      const mech = evaluateAllMechanicalInteractions(champById(unstId), champById('Alistar'), 'ENEMY');
-      assert.ok(
-        !mech.some(r => r.interactionType === 'CC_IMMUNITY_COUNTER'),
-        `${unstId} (UNSTOPPABLE_DURING_CAST) no debe contar como TOTAL_IMMUNITY (CC_IMMUNITY_COUNTER)`
-      );
+      if (getAbilityEffectProfile(uc.id, uc.name).ccImmunity?.type === 'UNSTOPPABLE_DURING_CAST') {
+        const mech = evaluateAllMechanicalInteractions(uc, champById('Alistar'), 'ENEMY');
+        assert.ok(
+          !mech.some(r => r.interactionType === 'CC_IMMUNITY_COUNTER'),
+          `${uc.id} (UNSTOPPABLE_DURING_CAST) no debe contar como TOTAL_IMMUNITY (CC_IMMUNITY_COUNTER)`
+        );
+      }
+
+      const poppyIntercepts = evaluatePair('Poppy', uc.id, 'ENEMY').relevant
+        .filter(i => i.kind === 'INTERCEPTACION_DE_DESPLAZAMIENTO');
+      if (mobGuard.hasAllDashesUnstoppable) {
+        assert.equal(mobGuard.stoppableDashKeys.length, 0, `${uc.id}: hasAllDashesUnstoppable exige 0 dashes interceptables`);
+        assert.equal(poppyIntercepts.length, 0, `${uc.id}: si todos sus dashes son imparables, Poppy W no debe interceptarlo`);
+      } else if (mobGuard.hasStoppableDash) {
+        assert.ok(mobGuard.stoppableDashKeys.length > 0, `${uc.id}: hasStoppableDash exige stoppableDashKeys no vacío`);
+        assert.ok(poppyIntercepts.length > 0, `${uc.id}: kit mixto con dashes interceptables (${mobGuard.stoppableDashKeys.join(',')}) debe ser interceptado por Poppy W`);
+        for (const inter of poppyIntercepts) {
+          const matchedModel = mList.find(m => inter.abilityB.includes(`(${m.key})`));
+          assert.ok(matchedModel, `${uc.id}: no se pudo identificar slot de ${inter.abilityB}`);
+          assert.notEqual(matchedModel.ccGuard?.mode, 'UNSTOPPABLE', `${uc.id}:${matchedModel.key} es UNSTOPPABLE y no debe ser interceptado por Poppy W`);
+        }
+      }
     }
+
+    // Contraste específico de taxonomía: kit mixto (Ornn W imparable + E/R dashes, Vi R imparable + Q dash), PARRY (Fiora W + Q dash), y all-unstoppable (Malphite R, Sion R)
+    assert.equal(getAbilityMobilityGuardProfile('Malphite').hasAllDashesUnstoppable, true);
+    assert.equal(getAbilityMobilityGuardProfile('Sion').hasAllDashesUnstoppable, true);
+    assert.equal(getAbilityMobilityGuardProfile('Ornn').hasAllDashesUnstoppable, false);
+    assert.equal(getAbilityMobilityGuardProfile('Ornn').hasStoppableDash, true);
+    assert.equal(getAbilityMobilityGuardProfile('Vi').hasAllDashesUnstoppable, false);
+    assert.equal(getAbilityMobilityGuardProfile('Vi').hasStoppableDash, true);
+    assert.equal(getAbilityMobilityGuardProfile('Fiora').hasAllDashesUnstoppable, false);
+    assert.equal(getAbilityMobilityGuardProfile('Fiora').hasStoppableDash, true);
 
     // TOTAL_IMMUNITY real (Olaf R) sí contrarresta knockup/CC
     const olafAlistar = evaluateAllMechanicalInteractions(champById('Olaf'), champById('Alistar'), 'ENEMY');
@@ -417,6 +455,10 @@ export function runStage1BProperties(opts: { seed?: number; randomDraftCount?: n
           assert.equal(new Set(keys).size, keys.length, `Doble conteo en ${a} vs ${b}: ${keys.join(',')}`);
         }
       }
+
+      // 5. Anti-doble-conteo de carril bot en realizedValue (TOP, JUNGLE, MID, BOT DUO = exactamente 4 carriles)
+      const rvBlue = realizedValue(state, 'BLUE');
+      assert.equal(rvBlue.lanePairs, 4, `realizedValue no debe contar ADC+SUPPORT por separado (lanePairs=${rvBlue.lanePairs})`);
     }
   });
 
@@ -464,6 +506,171 @@ export function runStage1BProperties(opts: { seed?: number; randomDraftCount?: n
       assertFiniteNumber(rec.best!.expectedValue, 'rec.best.expectedValue');
       assertFiniteNumber(rec.best!.searchValue, 'rec.best.searchValue');
     }
+  });
+
+  // B9: Separación de interrupción de canalización vs silencio, desplazamiento condicional (Ornn W), y auto-daño semántico (Volibear R vs Locke W)
+  check('B9: Interrupción de canalizaciones sin silencio falso, efectos condicionales y auto-daño semántico', () => {
+    // 1. Interrupción de canalizaciones sin SILENCE en Kassadin Q / Viktor R / Camille R y todo campeón hasChannelInterrupt && !hasSilence
+    const pureChannelInterrupters = OFFICIAL_173_CHAMPIONS.filter(c => {
+      const cap = getChampionCapabilities(c.id);
+      return Boolean(cap.crowdControl.hasChannelInterrupt && !cap.crowdControl.hasSilence);
+    });
+    assert.ok(pureChannelInterrupters.length >= 3, 'Debe existir muestra de interruptores de canal sin SILENCE (p.ej. Kassadin, Viktor, Camille)');
+
+    for (const ic of pureChannelInterrupters) {
+      const models = getAbilityModels(ic.id);
+      const intModel = models.find(m => m.interruptsChannel);
+      assert.ok(intModel, `${ic.id} debe marcar interruptsChannel=true en su AbilityModel`);
+      assert.ok(!intModel.hardCc.includes('SILENCE'), `${ic.id}:${intModel.key} no debe incluir SILENCE en hardCc`);
+
+      const vsChanneler = evaluatePair(ic.id, 'Malzahar', 'ENEMY').relevant;
+      assert.ok(
+        vsChanneler.some(i => i.kind === 'INTERRUPCION_DE_CANALIZACION'),
+        `${ic.id} debe derivar INTERRUPCION_DE_CANALIZACION frente a Malzahar R`
+      );
+      const mech = evaluateAllMechanicalInteractions(ic, champById('Katarina'), 'ENEMY');
+      assert.ok(
+        mech.some(r => r.interactionType === 'CHANNEL_INTERRUPT' && r.advantagedChampId === ic.id),
+        `${ic.id} debe generar CHANNEL_INTERRUPT frente a Katarina R`
+      );
+    }
+
+    // 2. Ornn W: NO emite DISPLACEMENT incondicional ni dispara DESPLAZAMIENTO_A_BORDE con Veigar E
+    const ddFacts = JSON.parse(fs.readFileSync('src/data/ddragonAbilityFacts.json', 'utf8')) as {
+      champions: Record<string, { abilities: Array<{ slot: string; description: string; tooltip?: string; facts: Array<{ prop: string; value: string; condition?: string }> }> }>;
+    };
+    const ornnDd = ddFacts.champions['Ornn'];
+    assert.ok(ornnDd, 'Falta Ornn en ddragonAbilityFacts');
+    const ornnWDd = ornnDd.abilities.find(a => a.slot === 'W')!;
+    assert.ok(
+      !ornnWDd.facts.some(f => f.prop === 'DISPLACEMENT' && !f.condition),
+      'Ornn W no debe emitir DISPLACEMENT incondicional'
+    );
+    const ornnRaw = JSON.parse(fs.readFileSync('public/data/en_US/champion/Ornn.json', 'utf8')) as {
+      data: { Ornn: { spells: Array<{ description: string; tooltip: string }> } };
+    };
+    const ornnWExtracted = extractFacts(ornnRaw.data.Ornn.spells[1].description, ornnRaw.data.Ornn.spells[1].tooltip);
+    assert.ok(
+      !ornnWExtracted.some(f => f.prop === 'STATUS' && f.value === 'DISPLACEMENT' && !f.condition),
+      'extractFacts sobre Ornn W no debe emitir STATUS=DISPLACEMENT incondicional'
+    );
+    const ornnWModel = getAbilityModels('Ornn').find(m => m.key === 'W');
+    assert.equal(ornnWModel?.displacement, undefined, 'Ornn:W model no debe tener displacement directo');
+    const ornnVeigar = evaluatePair('Ornn', 'Veigar', 'ALLY').relevant;
+    assert.ok(
+      !ornnVeigar.some(i => i.kind === 'DESPLAZAMIENTO_A_BORDE' && i.abilityA.includes('(W)')),
+      'Ornn W (Frágil condicional) no debe disparar DESPLAZAMIENTO_A_BORDE con Veigar E'
+    );
+
+    // 3. Auto-daño semántico: Volibear R (daño a enemigos debajo) NO emite SELF_DAMAGE; receptor lanzador SÍ
+    const voliDd = ddFacts.champions['Volibear'];
+    const voliRDd = voliDd.abilities.find(a => a.slot === 'R')!;
+    assert.ok(!voliRDd.facts.some(f => f.prop === 'SELF_DAMAGE'), 'Volibear R no debe emitir SELF_DAMAGE');
+    assert.ok(voliRDd.facts.some(f => f.prop === 'DAMAGE' && f.value === 'PHYSICAL'), 'Volibear R debe emitir DAMAGE:PHYSICAL');
+
+    const voliRaw = JSON.parse(fs.readFileSync('public/data/en_US/champion/Volibear.json', 'utf8')) as {
+      data: { Volibear: { spells: Array<{ description: string; tooltip: string }> } };
+    };
+    const voliRExtracted = extractFacts(voliRaw.data.Volibear.spells[3].description, voliRaw.data.Volibear.spells[3].tooltip);
+    assert.ok(!voliRExtracted.some(f => f.prop === 'SELF_DAMAGE'), 'extractFacts(Volibear R) no debe emitir SELF_DAMAGE');
+
+    const selfCostExtracted = extractFacts(
+      'Strikes twice; he suffers damage on the second hit.',
+      'Deals <physicalDamage>100 physical damage</physicalDamage> and he suffers <trueDamage>50 true damage</trueDamage>.'
+    );
+    assert.ok(selfCostExtracted.some(f => f.prop === 'SELF_DAMAGE'), 'Daño autoinfligido ("he suffers") debe emitir SELF_DAMAGE');
+  });
+
+  // B10: Coherencia en consumidores reales de producción (compositionDirectional, laneDirectionalShifts, laneValueEngine)
+  check('B10: Consumidores reales respetan alcance por habilidad, dirección e interrupción sin doble conteo', () => {
+    // 1. compositionDirectional: Poppy/Veigar bloquean dashes de Ornn/Vi/Fiora pero respetan all-unstoppable (Malphite/Sion)
+    const teamWithTop = (topId: string) => [
+      { championId: topId, role: 'TOP' as Role, roleConfirmed: true },
+      { championId: 'Sejuani', role: 'JUNGLE' as Role, roleConfirmed: true },
+      { championId: 'Orianna', role: 'MID' as Role, roleConfirmed: true },
+      { championId: 'Ashe', role: 'ADC' as Role, roleConfirmed: true },
+      { championId: 'Braum', role: 'SUPPORT' as Role, roleConfirmed: true },
+    ];
+    const poppyEnemyTeam = [
+      { championId: 'Poppy', role: 'TOP' as Role, roleConfirmed: true },
+      { championId: 'Viego', role: 'JUNGLE' as Role, roleConfirmed: true },
+      { championId: 'Veigar', role: 'MID' as Role, roleConfirmed: true },
+      { championId: 'Jinx', role: 'ADC' as Role, roleConfirmed: true },
+      { championId: 'Janna', role: 'SUPPORT' as Role, roleConfirmed: true },
+    ];
+
+    const compOrnn = evaluateCompositionValue({ allyTeam: teamWithTop('Ornn'), enemyTeam: poppyEnemyTeam });
+    const traceOrnn = compOrnn.trace ?? [];
+    assert.ok(
+      traceOrnn.some(e => e.mechanicalEventId.includes('ANTI_DASH_INTERRUPTS_DASH_Ornn')),
+      'compositionDirectional debe castigar los dashes reales (E/R) de Ornn frente a Poppy W'
+    );
+    assert.ok(
+      traceOrnn.some(e => e.mechanicalEventId.includes('PERIMETER_CROWD_CONTROL_PUNISHES_DASH_Veigar_ON_Ornn')),
+      'compositionDirectional debe castigar los dashes interceptables de Ornn frente a Veigar E'
+    );
+
+    const compMalph = evaluateCompositionValue({ allyTeam: teamWithTop('Malphite'), enemyTeam: poppyEnemyTeam });
+    const traceMalph = compMalph.trace ?? [];
+    assert.ok(
+      !traceMalph.some(e => e.mechanicalEventId.includes('ANTI_DASH_INTERRUPTS_DASH_Malphite')),
+      'compositionDirectional no debe emitir ANTI_DASH_INTERRUPTS_DASH contra Malphite (R all-unstoppable)'
+    );
+    assert.ok(
+      !traceMalph.some(e => e.mechanicalEventId.includes('PERIMETER_CROWD_CONTROL_PUNISHES_DASH_Veigar_ON_Malphite')),
+      'compositionDirectional no debe emitir PERIMETER_CROWD_CONTROL_PUNISHES_DASH contra Malphite'
+    );
+
+    // Signo direccional: un dash iniciador (Ornn) sufre shift negativo frente a Poppy W en composición
+    const poppyDashEvent = traceOrnn.find(e => e.mechanicalEventId.includes('ANTI_DASH_INTERRUPTS_DASH_Ornn') && e.accepted);
+    assert.ok(poppyDashEvent && poppyDashEvent.netShift < 0, 'ANTI_DASH_INTERRUPTS_DASH contra aliado debe aportar netShift negativo');
+
+    // 2. laneDirectionalShifts + laneValueEngine (solo & duo) con interrupción de canalización
+    const kassProf = getChampionLaneProfile('Kassadin');
+    const kassCap = getChampionCapabilities('Kassadin');
+    const katProf = getChampionLaneProfile('Katarina');
+    const katCap = getChampionCapabilities('Katarina');
+    const allInKassKat = getDirectionalAllInShift(kassProf, kassCap, katProf, katCap, true);
+    assert.ok(allInKassKat.shift > 0 && allInKassKat.advantage.includes('definitiva canalizada'), 'getDirectionalAllInShift debe reconocer interrupción de Kassadin Q sobre Katarina R');
+
+    const soloVal = evaluateSoloLaneValue(
+      { championId: 'Kassadin', role: 'MID' },
+      { championId: 'Katarina', role: 'MID' }
+    );
+    assertFiniteNumber(soloVal.laneValue, 'evaluateSoloLaneValue(Kassadin vs Katarina)');
+
+    const duoVal = evaluateDuoLaneValue(
+      { championId: 'Jinx', role: 'ADC' },
+      { championId: 'Camille', role: 'SUPPORT' },
+      { championId: 'MissFortune', role: 'ADC' },
+      { championId: 'Velkoz', role: 'SUPPORT' }
+    );
+    assertFiniteNumber(duoVal.laneValue, 'evaluateDuoLaneValue(Camille+Jinx vs MF+Velkoz)');
+
+    // 3. Anti-doble-conteo de carril bot en realizedValue (evita sumar bot duo dos veces como ADC y SUPPORT)
+    const fullState: DraftState = {
+      bluePicks: [
+        { championId: 'Gnar', role: 'TOP', isAssigned: true },
+        { championId: 'Sejuani', role: 'JUNGLE', isAssigned: true },
+        { championId: 'Syndra', role: 'MID', isAssigned: true },
+        { championId: 'Vayne', role: 'ADC', isAssigned: true },
+        { championId: 'Lulu', role: 'SUPPORT', isAssigned: true },
+      ],
+      redPicks: [
+        { championId: 'Ornn', role: 'TOP', isAssigned: true },
+        { championId: 'Viego', role: 'JUNGLE', isAssigned: true },
+        { championId: 'Orianna', role: 'MID', isAssigned: true },
+        { championId: 'Ashe', role: 'ADC', isAssigned: true },
+        { championId: 'Braum', role: 'SUPPORT', isAssigned: true },
+      ],
+      blueBans: [],
+      redBans: [],
+      turnIndex: 20,
+      playerSide: 'BLUE',
+    };
+    const rv = realizedValue(fullState, 'BLUE');
+    assert.equal(rv.lanePairs, 4, `Anti-doble-conteo bot: realizedValue debe agregar 4 carriles (TOP/JG/MID/BOT), recibido ${rv.lanePairs}`);
+    assertFiniteNumber(rv.overall, 'realizedValue.overall');
   });
 
   return {
