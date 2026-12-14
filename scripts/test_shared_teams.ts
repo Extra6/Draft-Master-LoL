@@ -100,6 +100,28 @@ async function expectErr(p: Promise<unknown>, code: string) {
   await svc.deleteTeam('u2', teamId);
   assert.equal((await svc.listMine('u2')).teams.length, 0);
 
+  // --- pool propio, actividad, comentarios y asistencia ---
+  const { id: t2 } = await svc.createTeam('u1', { name: 'Pool Team', tag: 'PT', region: 'LA2', data: { team: { roster: [{ id: 'p1', pool: [] }, { id: 'p2', pool: [] }], memberClaims: { u2: 'p1' } } } });
+  const inv3 = await svc.createInvite('u1', t2, { username: 'Beto', role: 'Player' });
+  await svc.respondInvite('u2', inv3.id, true);
+  await svc.putMyPool('u2', t2, { playerId: 'p1', pool: [{ championId: 'Ahri' }] });
+  await expectErr(svc.putMyPool('u2', t2, { playerId: 'p2', pool: [] }), 'NOT_YOUR_PLAYER');
+  const d2 = (await svc.getData('u1', t2)) as { data: { team: { roster: { id: string; pool: unknown[] }[] } } };
+  assert.equal(d2.data.team.roster[0].pool.length, 1);
+  assert.equal(d2.data.team.roster[1].pool.length, 0);
+  const act = await svc.listActivity('u1', t2);
+  assert.ok(act.items.some((a) => a.kind === 'POOL_UPDATED' && a.by === 'Beto'));
+  assert.ok(act.items.some((a) => a.kind === 'MEMBER_JOINED'));
+  await expectErr(svc.listActivity('u4', t2), 'TEAM_NOT_FOUND');
+  const { id: cid } = await svc.addComment('u2', t2, { body: 'Llego tarde', scope: 'ev1' });
+  assert.equal((await svc.listComments('u1', t2, 'ev1')).items.length, 1);
+  await svc.deleteComment('u1', t2, cid); // Owner puede borrar
+  assert.equal((await svc.listComments('u1', t2)).items.length, 0);
+  await svc.setRsvp('u2', t2, { eventId: 'ev1', status: 'YES' });
+  await svc.setRsvp('u2', t2, { eventId: 'ev1', status: 'MAYBE' });
+  const rs = await svc.listRsvps('u1', t2);
+  assert.equal(rs.items.length, 1); assert.equal(rs.items[0].status, 'MAYBE');
+  await expectErr(svc.setRsvp('u2', t2, { eventId: 'ev1', status: 'X' }), 'INVALID_STATUS');
   await db.close();
   console.log('PASS  equipos compartidos: invitaciones, roles, permisos y revisiones');
 })().catch((e) => { console.error(e); process.exit(1); });

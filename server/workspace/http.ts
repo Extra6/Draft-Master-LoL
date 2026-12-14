@@ -249,6 +249,25 @@ export async function dispatchWorkspaceRequest(
         if (method === 'PUT') { sendJson(res, 200, await teams.putData(uid, teamId, body as { data: unknown })); return; }
         notAllowed(); return;
       }
+      if (seg[1] === 'my-pool' && seg.length === 2) {
+        if (method !== 'PUT') { notAllowed(); return; }
+        sendJson(res, 200, await teams.putMyPool(uid, teamId, body)); return;
+      }
+      if (seg[1] === 'activity' && seg.length === 2) {
+        if (method !== 'GET') { notAllowed(); return; }
+        sendJson(res, 200, await teams.listActivity(uid, teamId)); return;
+      }
+      if (seg[1] === 'comments') {
+        if (seg.length === 2 && method === 'GET') { sendJson(res, 200, await teams.listComments(uid, teamId)); return; }
+        if (seg.length === 2 && method === 'POST') { sendJson(res, 201, await teams.addComment(uid, teamId, body)); return; }
+        if (seg.length === 3 && method === 'DELETE') { sendJson(res, 200, await teams.deleteComment(uid, teamId, seg[2])); return; }
+        notAllowed(); return;
+      }
+      if (seg[1] === 'rsvps' && seg.length === 2) {
+        if (method === 'GET') { sendJson(res, 200, await teams.listRsvps(uid, teamId)); return; }
+        if (method === 'PUT') { sendJson(res, 200, await teams.setRsvp(uid, teamId, body)); return; }
+        notAllowed(); return;
+      }
       if (seg[1] === 'invites') {
         if (seg.length === 2 && method === 'POST') { sendJson(res, 201, await teams.createInvite(uid, teamId, body as { role: unknown })); return; }
         if (seg.length === 3 && method === 'DELETE') { sendJson(res, 200, await teams.revokeInvite(uid, teamId, seg[2])); return; }

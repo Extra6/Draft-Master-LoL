@@ -71,6 +71,17 @@ export function useSharedTeamSync(
             if (code === 'TEAM_REVISION_CONFLICT') { await pull(sid); setStatus({ state: 'conflict', message: 'Otro miembro modificó el equipo: se aplicaron sus cambios.' }); continue; }
             throw e;
           }
+        } else if (dirty && t.sharedRole === 'Player') {
+          // Un Player solo puede subir el pool de la ficha que reclamó.
+          const det = await teamsApi.get(sid);
+          const meId = det.members.find((m) => m.isMe)?.userId;
+          const slotId = meId ? pack.team.memberClaims?.[meId] : undefined;
+          const slotOf = (raw: string | undefined) => { try { return JSON.stringify((JSON.parse(raw ?? '{}') as { team?: { roster?: { id: string; pool: unknown }[] } }).team?.roster?.find((p) => p.id === slotId)?.pool ?? null); } catch { return null; } };
+          if (slotId && slotOf(known) !== slotOf(json)) {
+            const mine = pack.team.roster.find((p) => p.id === slotId);
+            try { await teamsApi.putMyPool(sid, slotId, mine?.pool ?? []); } catch (e) { if ((e as { code?: string }).code !== 'TEAM_REVISION_CONFLICT') throw e; }
+          }
+          await pull(sid);
         } else {
           const remote = await teamsApi.getData(sid);
           if (remote.revision !== (t.sharedRevision ?? 0)) { await pull(sid); }

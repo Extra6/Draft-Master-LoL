@@ -27,5 +27,16 @@ export const teamsApi = {
   respond: (inviteId: string, accept: boolean) => requestJson<{ accepted: boolean; teamId?: string }>(`${base}/invites/${encodeURIComponent(inviteId)}/${accept ? 'accept' : 'decline'}`, json('POST', {})),
   join: (code: string) => requestJson<{ teamId: string }>(`${base}/join`, json('POST', { code })),
   setRole: (id: string, userId: string, role: TeamRole) => requestJson<{ ok: true }>(`${base}/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, json('PATCH', { role })),
+  putMyPool: (id: string, playerId: string, pool: unknown) => requestJson<{ revision: number }>(`${base}/${encodeURIComponent(id)}/my-pool`, json('PUT', { playerId, pool })),
+  activity: (id: string) => requestJson<{ items: TeamActivityItem[] }>(`${base}/${encodeURIComponent(id)}/activity`),
+  comments: (id: string) => requestJson<{ items: TeamComment[] }>(`${base}/${encodeURIComponent(id)}/comments`),
+  addComment: (id: string, body: string, scope = 'TEAM') => requestJson<{ id: string }>(`${base}/${encodeURIComponent(id)}/comments`, json('POST', { body, scope })),
+  deleteComment: (id: string, commentId: string) => requestJson<{ ok: true }>(`${base}/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`, json('DELETE')),
+  rsvps: (id: string) => requestJson<{ items: TeamRsvp[] }>(`${base}/${encodeURIComponent(id)}/rsvps`),
+  setRsvp: (id: string, eventId: string, status: 'YES' | 'NO' | 'MAYBE' | null) => requestJson<{ ok: true }>(`${base}/${encodeURIComponent(id)}/rsvps`, json('PUT', { eventId, status })),
   removeMember: (id: string, userId: string) => requestJson<{ ok: true }>(`${base}/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, json('DELETE')),
 };
+
+export interface TeamActivityItem { id: string; kind: string; by: string; at: number; detail: Record<string, unknown> }
+export interface TeamComment { id: string; scope: string; by: string; mine: boolean; canDelete: boolean; at: number; body: string }
+export interface TeamRsvp { eventId: string; status: 'YES' | 'NO' | 'MAYBE'; by: string; mine: boolean }

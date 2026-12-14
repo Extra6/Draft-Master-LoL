@@ -27,6 +27,8 @@ const btnGhost = `${btn} border-white/15 text-lo-silver hover:text-lo-beige hove
 const btnDanger = `${btn} border-red-500/40 text-red-300 hover:bg-red-500/10`;
 const inputCls = 'bg-black/40 border border-white/15 rounded px-2 py-1 text-xs text-lo-beige';
 
+import SharedTeamActivity from './SharedTeamActivity';
+
 export default function SharedTeamsPanel({ workspace, selectedTeam, onUpdateWorkspace, onSelectTeam, onOpenAccount, syncStatus }: Props) {
   const { t: tr } = useTranslation();
   const [loading, setLoading] = useState(true);
@@ -224,6 +226,7 @@ export default function SharedTeamsPanel({ workspace, selectedTeam, onUpdateWork
                   )}
                 </div>
               )}
+              <SharedTeamActivity sharedId={sharedId} events={workspace.calendar} />
               {detail.permissions.deleteTeam && <button type="button" disabled={busy} className={btnDanger} onClick={() => void del()}>{tr('team.shared.delete')}</button>}
             </div>
           )}

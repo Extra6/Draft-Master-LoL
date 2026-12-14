@@ -448,6 +448,39 @@ var MIGRATIONS = [
       `CREATE INDEX IF NOT EXISTS idx_shared_team_invites_target ON shared_team_invites (target_user_id)`,
       `CREATE INDEX IF NOT EXISTS idx_shared_team_invites_code ON shared_team_invites (code)`
     ]
+  },
+  {
+    // Actividad, comentarios y asistencia (RSVP) de equipos compartidos.
+    version: 6,
+    name: "shared_team_activity_comments_rsvp",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS shared_team_activity (
+        id TEXT PRIMARY KEY,
+        team_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        created_at BIGINT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_shared_team_activity_team ON shared_team_activity (team_id, created_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS shared_team_comments (
+        id TEXT PRIMARY KEY,
+        team_id TEXT NOT NULL,
+        scope TEXT NOT NULL DEFAULT 'TEAM',
+        user_id TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at BIGINT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_shared_team_comments_team ON shared_team_comments (team_id, scope, created_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS shared_team_rsvps (
+        team_id TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        PRIMARY KEY (team_id, event_id, user_id)
+      )`
+    ]
   }
 ];
 async function runMigrations(db, dialect = "sqlite") {
