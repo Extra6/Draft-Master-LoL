@@ -204,3 +204,13 @@ Match-V5 no informa el rango de cada jugador y una partida de un Master+ puede i
 **Workflow semanal:** las 10 regiones se descargan en paralelo (el límite de Riot es por región), con un tope blando de 5 h; la caché de partidas y de listas Master+ se guarda siempre (incluso si se corta) y `ladderMeta.json` se genera con `reprocess:ladder` a partir de lo que haya, de modo que una ejecución incompleta igual commitea y la siguiente continúa donde quedó. (La primera ejecución, en serie, superó el tope de 350 minutos y se canceló sin commitear.)
 
 **Novedades de producto:** (1) *Precisión histórica* en el menú lateral, desde `src/data/backtestHistory.json` (veredicto contra el azar con IC95%); (2) aviso cuando el parche del juego (Data Dragon) es más nuevo que el de los datos de ladder; (3) *Importar partida real*: pegar un ID de Match-V5 (`LA2_1234567890`) carga sus picks y bans en el tablero libre (`GET /api/riot/match-draft/:region/:matchId`; solo campeones, roles y bans, sin PUUIDs ni invocadores; requiere `RIOT_API_KEY` en el servidor).
+
+
+## Equipos compartidos (Mi equipo)
+
+Un equipo puede compartirse entre cuentas de Draftmaster desde **Mi equipo → Equipo**:
+
+- **Compartir:** el dueño comparte su equipo; queda guardado en el servidor con sus miembros y roles.
+- **Invitar:** por nombre de usuario (la persona ve la invitación en su sección Mi equipo y la acepta o rechaza) o con un código `DM-XXXXX-XXXXX` de un solo uso que vence a los 7 días.
+- **Roles:** Owner, Coach, Assistant Coach, Analyst, Manager, Player y View Only. El servidor aplica los permisos: solo Owner/Coach/Manager invitan y gestionan miembros, y solo el staff escribe datos (Player y View Only leen). Solo el Owner asigna roles que gestionan miembros, transfiere o elimina el equipo.
+- **Sincronización:** roster, pools, rivales, series, partidas (scrims/oficiales o ligadas a series) y calendario se sincronizan cada ~15 s y al editar. Si dos personas editan a la vez gana la versión del servidor y se avisa. Lo demás de tu workspace sigue siendo privado.

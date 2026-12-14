@@ -16,6 +16,7 @@ import { HttpLikeRequest, readJsonBody, sendJson } from '../riotHttp';
 import { RiotApiError, validatePuuidInput } from '../riotService';
 import { RIOT_REGIONS } from '../teamPrepHelpers';
 import type { RiotRegion } from '../../src/teamPrep/types';
+import { createTeamsService, type TeamsServiceInstance } from '../teams/service';
 import { createWorkspaceService, WorkspaceError, WorkspaceServiceInstance } from './service';
 
 const MAX_WORKSPACE_BODY_BYTES = 2 * 1024 * 1024;
@@ -30,6 +31,15 @@ export async function getSharedWorkspaceService(): Promise<WorkspaceServiceInsta
   cachedDb = db;
   cachedWorkspaceService = createWorkspaceService(db);
   return cachedWorkspaceService;
+}
+
+let cachedTeams: { db: SqlDatabase; svc: TeamsServiceInstance } | null = null;
+async function getSharedTeamsService(): Promise<TeamsServiceInstance | null> {
+  const db = await getSharedDatabase();
+  if (!db) return null;
+  if (cachedTeams && cachedTeams.db === db) return cachedTeams.svc;
+  cachedTeams = { db, svc: createTeamsService(db) };
+  return cachedTeams.svc;
 }
 
 function sendWorkspaceError(res: ServerResponse, err: unknown): void {
@@ -79,6 +89,7 @@ export async function dispatchWorkspaceRequest(
   deps?: {
     authService?: AuthServiceInstance | null;
     workspaceService?: WorkspaceServiceInstance | null;
+    teamsService?: TeamsServiceInstance | null;
   }
 ): Promise<void> {
   if (handleApiCors(req, res)) return;
@@ -201,6 +212,53 @@ export async function dispatchWorkspaceRequest(
       res.setHeader('Allow', 'GET, PUT');
       sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Usá GET o PUT.' });
       return;
+    }
+
+    // Equipos compartidos: /api/workspace/teams/...
+    if (routeKey === 'teams' || routeKey.startsWith('teams/')) {
+      const teams = deps?.teamsService !== undefined ? deps.teamsService : await getSharedTeamsService();
+      if (!teams) { sendJson(res, 503, { code: 'DATABASE_NOT_CONFIGURED', error: 'El almacenamiento persistente no está configurado en este servidor.' }); return; }
+      const uid = sessionCtx.user.id;
+      const seg = routeKey.split('/').slice(1).map((x) => decodeURIComponent(x));
+      const body = method === 'GET' || method === 'DELETE' ? {} : await readJsonBody(req, MAX_WORKSPACE_BODY_BYTES);
+      const notAllowed = () => { sendJson(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Método no permitido.' }); };
+      // /teams
+      if (seg.length === 0) {
+        if (method === 'GET') { sendJson(res, 200, await teams.listMine(uid)); return; }
+        if (method === 'POST') { sendJson(res, 201, await teams.createTeam(uid, body)); return; }
+        notAllowed(); return;
+      }
+      // /teams/join  { code }
+      if (seg[0] === 'join' && seg.length === 1) {
+        if (method !== 'POST') { notAllowed(); return; }
+        sendJson(res, 200, await teams.joinByCode(uid, body.code)); return;
+      }
+      // /teams/invites/:id/(accept|decline)
+      if (seg[0] === 'invites' && seg.length === 3) {
+        if (method !== 'POST' || (seg[2] !== 'accept' && seg[2] !== 'decline')) { notAllowed(); return; }
+        sendJson(res, 200, await teams.respondInvite(uid, seg[1], seg[2] === 'accept')); return;
+      }
+      const teamId = seg[0];
+      if (seg.length === 1) {
+        if (method === 'GET') { sendJson(res, 200, await teams.getTeam(uid, teamId)); return; }
+        if (method === 'DELETE') { sendJson(res, 200, await teams.deleteTeam(uid, teamId)); return; }
+        notAllowed(); return;
+      }
+      if (seg[1] === 'data' && seg.length === 2) {
+        if (method === 'GET') { sendJson(res, 200, await teams.getData(uid, teamId)); return; }
+        if (method === 'PUT') { sendJson(res, 200, await teams.putData(uid, teamId, body as { data: unknown })); return; }
+        notAllowed(); return;
+      }
+      if (seg[1] === 'invites') {
+        if (seg.length === 2 && method === 'POST') { sendJson(res, 201, await teams.createInvite(uid, teamId, body as { role: unknown })); return; }
+        if (seg.length === 3 && method === 'DELETE') { sendJson(res, 200, await teams.revokeInvite(uid, teamId, seg[2])); return; }
+        notAllowed(); return;
+      }
+      if (seg[1] === 'members' && seg.length === 3) {
+        if (method === 'PATCH' || method === 'PUT') { sendJson(res, 200, await teams.setMemberRole(uid, teamId, seg[2] === 'me' ? uid : seg[2], body.role)); return; }
+        if (method === 'DELETE') { sendJson(res, 200, await teams.removeMember(uid, teamId, seg[2] === 'me' ? uid : seg[2])); return; }
+        notAllowed(); return;
+      }
     }
 
     sendJson(res, 404, { code: 'WORKSPACE_ROUTE_NOT_FOUND', error: 'Ruta de workspace no encontrada.' });

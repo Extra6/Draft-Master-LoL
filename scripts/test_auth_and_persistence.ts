@@ -26,6 +26,7 @@ import { dispatchAuthRequest, resetAuthRateLimitersForTests } from '../server/au
 import { createAuthService } from '../server/auth/service';
 import { createRiotService } from '../server/riotService';
 import { dispatchWorkspaceRequest } from '../server/workspace/http';
+import { createTeamsService } from '../server/teams/service';
 import { createWorkspaceService } from '../server/workspace/service';
 import { createBlankServerWorkspace } from '../server/teamPrepHelpers';
 import { getCapabilitiesPayload } from '../server/riotHttp';
@@ -252,7 +253,7 @@ async function runTests() {
       return;
     }
     if (pathname.startsWith('/api/workspace') || pathname.startsWith('/api/user')) {
-      await dispatchWorkspaceRequest(req, res, { authService, workspaceService });
+      await dispatchWorkspaceRequest(req, res, { authService, workspaceService, teamsService: createTeamsService(db) });
       return;
     }
     res.statusCode = 404;
@@ -528,6 +529,25 @@ async function runTests() {
     assert.ok(jarApp.cookies[SESSION_COOKIE_NAME]);
     const dAgain = await apiReq(baseUrl, '/api/auth/desktop/claim', { method: 'POST', jar: { cookies: {}, csrfToken: null }, body: { secret: dSecret } });
     assert.equal(dAgain.data.pending, true, 'El ticket es de un solo uso');
+
+    // 7c. Equipos compartidos por HTTP: A crea y invita a B (por usuario); B acepta y lee/escribe según rol
+    const tCreate = await apiReq(baseUrl, '/api/workspace/teams', { method: 'POST', jar: jarA, body: { name: 'Equipo HTTP', tag: 'EH', data: { v: 1 } } });
+    assert.equal(tCreate.status, 201);
+    const tId = tCreate.data.id as string;
+    const tNoAuth = await apiReq(baseUrl, `/api/workspace/teams/${tId}`, { method: 'GET', jar: { cookies: {}, csrfToken: null } });
+    assert.equal(tNoAuth.status, 401);
+    assert.equal((await apiReq(baseUrl, `/api/workspace/teams/${tId}`, { method: 'GET', jar: jarB })).status, 404, 'B no ve el equipo sin ser miembro');
+    const tInv = await apiReq(baseUrl, `/api/workspace/teams/${tId}/invites`, { method: 'POST', jar: jarA, body: { username: 'coachbeta', role: 'Analyst' } });
+    assert.equal(tInv.status, 201);
+    const bList = await apiReq(baseUrl, '/api/workspace/teams', { method: 'GET', jar: jarB });
+    assert.equal(bList.data.invites.length, 1);
+    assert.equal((await apiReq(baseUrl, `/api/workspace/teams/invites/${bList.data.invites[0].id}/accept`, { method: 'POST', jar: jarB, body: {} })).status, 200);
+    const bPut = await apiReq(baseUrl, `/api/workspace/teams/${tId}/data`, { method: 'PUT', jar: jarB, body: { expectedRevision: 1, data: { v: 2 } } });
+    assert.equal(bPut.status, 200); assert.equal(bPut.data.revision, 2);
+    const aGet = await apiReq(baseUrl, `/api/workspace/teams/${tId}/data`, { method: 'GET', jar: jarA });
+    assert.equal(aGet.data.data.v, 2);
+    assert.equal((await apiReq(baseUrl, `/api/workspace/teams/${tId}/invites`, { method: 'POST', jar: jarB, body: { link: true, role: 'Player' } })).status, 403);
+    assert.equal((await apiReq(baseUrl, `/api/workspace/teams/${tId}`, { method: 'DELETE', jar: jarB })).status, 403);
 
     // 8. Migration deduplication: MERGE, KEEP_CLOUD, REPLACE_CLOUD
     const localWs = createBlankServerWorkspace();

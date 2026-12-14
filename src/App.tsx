@@ -147,6 +147,7 @@ const DraftReplayModal = lazy(() => import("./components/DraftReplayModal"));
 const ImportMatchModal = lazy(() => import("./components/ImportMatchModal"));
 const DataPage = lazy(() => import("./components/DataPage"));
 const ProfileView = lazy(() => import("./profile/ProfileView"));
+import { useSharedTeamSync } from "./teamPrep/useSharedTeamSync";
 const TeamPrepWorkspace = lazy(() => import("./components/teamPrep/TeamPrepWorkspace"));
 import SandboxPrepStrip from "./components/teamPrep/SandboxPrepStrip";
 import type { AccountModalInitialTab } from "./components/auth/AccountModal";
@@ -444,6 +445,7 @@ export default function App() {
     getIntegrationCapabilities(),
   );
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const sharedSync = useSharedTeamSync(teamPrepWorkspace, setTeamPrepWorkspace, !!authUser);
   const [cloudRevision, setCloudRevision] = useState<number | null>(null);
   const [cloudUpdatedAt, setCloudUpdatedAt] = useState<string | null>(null);
   const [savedCompositions, setSavedCompositions] = useState<SavedComposition[]>(() =>
@@ -2831,6 +2833,8 @@ export default function App() {
                 onSelectSection={(sec) => setActiveSection(sec)}
                 onUpdateWorkspace={setTeamPrepWorkspace}
                 onLaunchGameInSandbox={handleLaunchSeriesGameInSandbox}
+                onOpenAccount={() => { setAccountModalTab("LOGIN"); setShowAccountModal(true); }}
+                sharedSyncStatus={sharedSync.status}
               />
             </Suspense>
           </SectionErrorBoundary>

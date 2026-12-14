@@ -28,17 +28,23 @@ import {
 } from '../../teamPrep/types';
 import { regionLabel } from '../../teamPrep/riotRegions';
 import { useTranslation } from '../../i18n';
+import SharedTeamsPanel from './SharedTeamsPanel';
+import type { SharedSyncStatus } from '../../teamPrep/useSharedTeamSync';
 
 interface TeamManagementViewProps {
   workspace: TeamPrepWorkspaceState;
   capabilities: IntegrationCapabilities;
   onUpdateWorkspace: (updater: (prev: TeamPrepWorkspaceState) => TeamPrepWorkspaceState) => void;
+  onOpenAccount?: () => void;
+  syncStatus?: SharedSyncStatus;
 }
 
 export default function TeamManagementView({
   workspace,
   capabilities,
   onUpdateWorkspace,
+  onOpenAccount,
+  syncStatus,
 }: TeamManagementViewProps) {
   const { t: tr } = useTranslation();
   const [selectedTeamId, setSelectedTeamId] = useState<string>(
@@ -182,6 +188,15 @@ export default function TeamManagementView({
           </p>
         </div>
       </div>
+
+      <SharedTeamsPanel
+        workspace={workspace}
+        selectedTeam={selectedTeam}
+        onUpdateWorkspace={onUpdateWorkspace}
+        onSelectTeam={(id) => { setSelectedTeamId(id); onUpdateWorkspace((w) => (w.teams.find((x) => x.id === id)?.sideType === 'OWN' ? { ...w, activeOwnTeamId: id } : w)); }}
+        onOpenAccount={onOpenAccount}
+        syncStatus={syncStatus}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Lista de equipos + crear */}
@@ -503,6 +518,7 @@ export default function TeamManagementView({
                   </div>
 
                   {/* Invitaciones */}
+                  {!selectedTeam.sharedTeamId && (
                   <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
                     <div className="flex items-center justify-between">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
@@ -592,6 +608,7 @@ export default function TeamManagementView({
                       </div>
                     )}
                   </div>
+                  )}
                 </div>
               )}
 

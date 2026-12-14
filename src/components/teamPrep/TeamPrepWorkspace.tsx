@@ -31,6 +31,7 @@ import RosterView from './RosterView';
 import { useAutoRiotSync } from '../../teamPrep/useAutoRiotSync';
 import StatsView from './StatsView';
 import TeamManagementView from './TeamManagementView';
+import type { SharedSyncStatus } from '../../teamPrep/useSharedTeamSync';
 
 interface TeamPrepWorkspaceProps {
   activeSection: Exclude<AppSection, 'SANDBOX' | 'PROFILE' | 'MATCHUPS' | 'DATA'>;
@@ -41,6 +42,8 @@ interface TeamPrepWorkspaceProps {
   onSelectSection: (section: AppSection) => void;
   onUpdateWorkspace: (updater: (prev: TeamPrepWorkspaceState) => TeamPrepWorkspaceState) => void;
   onLaunchGameInSandbox: (series: SeriesPrep, gameNumber: number) => void;
+  onOpenAccount?: () => void;
+  sharedSyncStatus?: SharedSyncStatus;
 }
 
 const SECTION_META: Record<
@@ -86,6 +89,8 @@ export default function TeamPrepWorkspace({
   onSelectSection,
   onUpdateWorkspace,
   onLaunchGameInSandbox,
+  onOpenAccount,
+  sharedSyncStatus,
 }: TeamPrepWorkspaceProps) {
   const { t } = useTranslation();
   const [poolTarget, setPoolTarget] = useState<{ teamId: string; playerId: string } | null>(null);
@@ -271,6 +276,8 @@ export default function TeamPrepWorkspace({
               workspace={workspace}
               capabilities={capabilities}
               onUpdateWorkspace={onUpdateWorkspace}
+              onOpenAccount={onOpenAccount}
+              syncStatus={sharedSyncStatus}
             />
           )}
           {activeSection === 'ROSTER' && (

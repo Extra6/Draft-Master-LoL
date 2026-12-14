@@ -172,6 +172,46 @@ var MIGRATIONS = [
       )`,
       `CREATE INDEX IF NOT EXISTS idx_desktop_login_tickets_expires_at ON desktop_login_tickets (expires_at)`
     ]
+  },
+  {
+    // Equipos compartidos entre cuentas: membresías con rol, invitaciones (por usuario o por código) y datos sincronizados.
+    version: 5,
+    name: "shared_teams",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS shared_teams (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        tag TEXT NOT NULL DEFAULT '',
+        region TEXT NOT NULL DEFAULT 'LA2',
+        owner_user_id TEXT NOT NULL,
+        data_json TEXT NOT NULL DEFAULT '{}',
+        revision INTEGER NOT NULL DEFAULT 1,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS shared_team_members (
+        team_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        joined_at BIGINT NOT NULL,
+        PRIMARY KEY (team_id, user_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_shared_team_members_user ON shared_team_members (user_id)`,
+      `CREATE TABLE IF NOT EXISTS shared_team_invites (
+        id TEXT PRIMARY KEY,
+        team_id TEXT NOT NULL,
+        invited_by TEXT NOT NULL,
+        target_user_id TEXT,
+        code TEXT,
+        role TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        created_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_shared_team_invites_team ON shared_team_invites (team_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_shared_team_invites_target ON shared_team_invites (target_user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_shared_team_invites_code ON shared_team_invites (code)`
+    ]
   }
 ];
 async function runMigrations(db, dialect = "sqlite") {

@@ -618,6 +618,46 @@ var MIGRATIONS = [
       )`,
       `CREATE INDEX IF NOT EXISTS idx_desktop_login_tickets_expires_at ON desktop_login_tickets (expires_at)`
     ]
+  },
+  {
+    // Equipos compartidos entre cuentas: membresías con rol, invitaciones (por usuario o por código) y datos sincronizados.
+    version: 5,
+    name: "shared_teams",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS shared_teams (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        tag TEXT NOT NULL DEFAULT '',
+        region TEXT NOT NULL DEFAULT 'LA2',
+        owner_user_id TEXT NOT NULL,
+        data_json TEXT NOT NULL DEFAULT '{}',
+        revision INTEGER NOT NULL DEFAULT 1,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS shared_team_members (
+        team_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        joined_at BIGINT NOT NULL,
+        PRIMARY KEY (team_id, user_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_shared_team_members_user ON shared_team_members (user_id)`,
+      `CREATE TABLE IF NOT EXISTS shared_team_invites (
+        id TEXT PRIMARY KEY,
+        team_id TEXT NOT NULL,
+        invited_by TEXT NOT NULL,
+        target_user_id TEXT,
+        code TEXT,
+        role TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        created_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_shared_team_invites_team ON shared_team_invites (team_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_shared_team_invites_target ON shared_team_invites (target_user_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_shared_team_invites_code ON shared_team_invites (code)`
+    ]
   }
 ];
 async function runMigrations(db, dialect = "sqlite") {
@@ -729,10 +769,10 @@ async function createPostgresDatabase(connectionString) {
   const root = execOn(pool);
   try {
     await runMigrations(root, "postgres");
-  } catch (err) {
+  } catch (err2) {
     await pool.end().catch(() => {
     });
-    throw err;
+    throw err2;
   }
   return {
     mode: "POSTGRESQL",
@@ -745,10 +785,10 @@ async function createPostgresDatabase(connectionString) {
         const result = await fn(tx);
         await client.query("COMMIT");
         return result;
-      } catch (err) {
+      } catch (err2) {
         await client.query("ROLLBACK").catch(() => {
         });
-        throw err;
+        throw err2;
       } finally {
         client.release();
       }
@@ -810,12 +850,12 @@ async function createSqliteDatabase(filePath) {
         const res = await fn(executor);
         rawDb.exec("COMMIT");
         return res;
-      } catch (err) {
+      } catch (err2) {
         try {
           rawDb.exec("ROLLBACK");
         } catch {
         }
-        throw err;
+        throw err2;
       } finally {
         release();
       }
@@ -845,9 +885,9 @@ async function getSharedDatabase() {
       return null;
     }
     return createSqliteDatabase(sqlitePath);
-  })().catch((err) => {
+  })().catch((err2) => {
     sharedDbPromise = null;
-    throw err;
+    throw err2;
   });
   return sharedDbPromise;
 }
@@ -2667,8 +2707,8 @@ async function readJsonBody(req, maxBytes = MAX_RIOT_BODY_BYTES) {
           throw new RiotApiError(400, "RIOT_INVALID_JSON", "El cuerpo JSON debe ser un objeto v\xE1lido.");
         }
         return parsed;
-      } catch (err) {
-        if (err instanceof RiotApiError) throw err;
+      } catch (err2) {
+        if (err2 instanceof RiotApiError) throw err2;
         throw new RiotApiError(400, "RIOT_INVALID_JSON", "JSON inv\xE1lido en el cuerpo de la solicitud.");
       }
     }
@@ -2685,10 +2725,10 @@ async function readJsonBody(req, maxBytes = MAX_RIOT_BODY_BYTES) {
     const chunks = [];
     let total = 0;
     let settled = false;
-    const fail = (err) => {
+    const fail = (err2) => {
       if (settled) return;
       settled = true;
-      reject(err);
+      reject(err2);
     };
     req.on("data", (chunk) => {
       if (settled) return;
@@ -3239,8 +3279,8 @@ function createAuthService(db, opts = {}) {
         await tx.execute("DELETE FROM verification_tokens WHERE expires_at <= $1 OR used_at IS NOT NULL", [now]);
         await tx.execute("DELETE FROM oauth_states WHERE expires_at <= $1", [now]);
       });
-    } catch (err) {
-      console.error("Auth purge failed (non fatal):", err instanceof Error ? err.message : err);
+    } catch (err2) {
+      console.error("Auth purge failed (non fatal):", err2 instanceof Error ? err2.message : err2);
     }
   }
   async function createSession(executor, userId, meta) {
@@ -4278,6 +4318,9 @@ async function resolveAuthenticatedSession(req, authService) {
   return service.getSessionContext(token);
 }
 
+// server/teams/service.ts
+import { randomBytes, randomUUID } from "node:crypto";
+
 // server/workspace/service.ts
 var WorkspaceError = class extends Error {
   constructor(status, code, message, details) {
@@ -4552,6 +4595,255 @@ function createWorkspaceService(db, nowFn = () => Date.now()) {
   };
 }
 
+// server/teams/service.ts
+var TEAM_ROLES = ["Owner", "Coach", "Assistant Coach", "Analyst", "Manager", "Player", "View Only"];
+var MANAGE_MEMBERS = ["Owner", "Coach", "Manager"];
+var WRITE_DATA = ["Owner", "Coach", "Assistant Coach", "Analyst", "Manager"];
+var MAX_TEAMS_PER_USER = 10;
+var MAX_MEMBERS_PER_TEAM = 30;
+var INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
+var MAX_DATA_BYTES = 15e5;
+var canManageMembers = (r) => MANAGE_MEMBERS.includes(r);
+var canWriteTeamData = (r) => WRITE_DATA.includes(r);
+var err = (status, code, message, details) => new WorkspaceError(status, code, message, details);
+function cleanText(v, max, fallback = "") {
+  return typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : fallback;
+}
+function assertRole(v) {
+  if (typeof v !== "string" || !TEAM_ROLES.includes(v)) throw err(400, "INVALID_ROLE", "Rol inv\xE1lido.");
+  return v;
+}
+function newCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const b = randomBytes(10);
+  let s = "";
+  for (const x of b) s += alphabet[x % alphabet.length];
+  return `DM-${s.slice(0, 5)}-${s.slice(5)}`;
+}
+function parseData(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+function createTeamsService(db, now = () => Date.now()) {
+  async function userLite(id) {
+    return db.queryOne("SELECT id, username, username_lower, display_name FROM users WHERE id = $1", [id]);
+  }
+  async function membership(teamId, userId) {
+    return db.queryOne("SELECT * FROM shared_team_members WHERE team_id = $1 AND user_id = $2", [teamId, userId]);
+  }
+  async function requireMember(teamId, userId) {
+    const m = await membership(teamId, userId);
+    if (!m) throw err(404, "TEAM_NOT_FOUND", "Equipo no encontrado o no sos miembro.");
+    return m;
+  }
+  async function requireTeam(teamId) {
+    const t = await db.queryOne("SELECT * FROM shared_teams WHERE id = $1", [teamId]);
+    if (!t) throw err(404, "TEAM_NOT_FOUND", "Equipo no encontrado o no sos miembro.");
+    return t;
+  }
+  async function countMemberships(userId) {
+    const r = await db.queryOne("SELECT COUNT(*) AS n FROM shared_team_members WHERE user_id = $1", [userId]);
+    return Number(r?.n ?? 0);
+  }
+  async function addMember(teamId, userId, role) {
+    const n = await db.queryOne("SELECT COUNT(*) AS n FROM shared_team_members WHERE team_id = $1", [teamId]);
+    if (Number(n?.n ?? 0) >= MAX_MEMBERS_PER_TEAM) throw err(409, "TEAM_FULL", `El equipo ya tiene el m\xE1ximo de ${MAX_MEMBERS_PER_TEAM} miembros.`);
+    if (await countMemberships(userId) >= MAX_TEAMS_PER_USER) throw err(409, "TOO_MANY_TEAMS", `Una cuenta puede estar en hasta ${MAX_TEAMS_PER_USER} equipos.`);
+    await db.execute("INSERT INTO shared_team_members (team_id, user_id, role, joined_at) VALUES ($1, $2, $3, $4)", [teamId, userId, role, now()]);
+  }
+  function serializeData(data) {
+    const json = JSON.stringify(data ?? {});
+    if (Buffer.byteLength(json, "utf8") > MAX_DATA_BYTES) throw err(413, "TEAM_DATA_TOO_LARGE", "Los datos del equipo superan el tama\xF1o m\xE1ximo.");
+    return json;
+  }
+  return {
+    async listMine(userId) {
+      const rows = await db.query(
+        `SELECT t.*, m.role AS role, (SELECT COUNT(*) FROM shared_team_members x WHERE x.team_id = t.id) AS members
+           FROM shared_teams t JOIN shared_team_members m ON m.team_id = t.id AND m.user_id = $1
+          ORDER BY t.name`,
+        [userId]
+      );
+      const inv = await db.query(
+        `SELECT i.*, t.name AS team_name, COALESCE(NULLIF(u.display_name, ''), u.username) AS inviter
+           FROM shared_team_invites i JOIN shared_teams t ON t.id = i.team_id LEFT JOIN users u ON u.id = i.invited_by
+          WHERE i.target_user_id = $1 AND i.status = 'PENDING' AND i.expires_at > $2 ORDER BY i.created_at DESC`,
+        [userId, now()]
+      );
+      return {
+        teams: rows.map((t) => ({ id: t.id, name: t.name, tag: t.tag, region: t.region, role: t.role, members: Number(t.members), revision: Number(t.revision), isOwner: t.owner_user_id === userId })),
+        invites: inv.map((i) => ({ id: i.id, teamId: i.team_id, teamName: i.team_name, role: i.role, invitedBy: i.inviter, createdAt: Number(i.created_at), expiresAt: Number(i.expires_at) }))
+      };
+    },
+    async createTeam(userId, input) {
+      const name = cleanText(input.name, 60);
+      if (name.length < 2) throw err(400, "INVALID_TEAM_NAME", "El nombre del equipo debe tener al menos 2 caracteres.");
+      if (await countMemberships(userId) >= MAX_TEAMS_PER_USER) throw err(409, "TOO_MANY_TEAMS", `Una cuenta puede estar en hasta ${MAX_TEAMS_PER_USER} equipos.`);
+      const id = `st_${randomUUID()}`;
+      const t = now();
+      await db.transaction(async (tx) => {
+        await tx.execute(
+          `INSERT INTO shared_teams (id, name, tag, region, owner_user_id, data_json, revision, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,1,$7,$7)`,
+          [id, name, cleanText(input.tag, 8), cleanText(input.region, 6, "LA2") || "LA2", userId, serializeData(input.data), t]
+        );
+        await tx.execute("INSERT INTO shared_team_members (team_id, user_id, role, joined_at) VALUES ($1,$2,$3,$4)", [id, userId, "Owner", t]);
+      });
+      return { id };
+    },
+    async getTeam(userId, teamId) {
+      const me = await requireMember(teamId, userId);
+      const team = await requireTeam(teamId);
+      const members = await db.query(
+        `SELECT m.*, u.username, u.display_name FROM shared_team_members m LEFT JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 ORDER BY m.joined_at`,
+        [teamId]
+      );
+      const manage = canManageMembers(me.role);
+      const invites = manage ? await db.query(
+        `SELECT i.*, u.username FROM shared_team_invites i LEFT JOIN users u ON u.id = i.target_user_id
+              WHERE i.team_id = $1 AND i.status = 'PENDING' AND i.expires_at > $2 ORDER BY i.created_at DESC`,
+        [teamId, now()]
+      ) : [];
+      return {
+        id: team.id,
+        name: team.name,
+        tag: team.tag,
+        region: team.region,
+        revision: Number(team.revision),
+        myRole: me.role,
+        permissions: { manageMembers: manage, writeData: canWriteTeamData(me.role), deleteTeam: team.owner_user_id === userId },
+        members: members.map((m) => ({ userId: m.user_id, username: m.username ?? "?", displayName: m.display_name || m.username || "?", role: m.role, joinedAt: Number(m.joined_at), isOwner: m.user_id === team.owner_user_id, isMe: m.user_id === userId })),
+        invites: invites.map((i) => ({ id: i.id, kind: i.target_user_id ? "USER" : "LINK", target: i.username ?? null, code: i.target_user_id ? null : i.code, role: i.role, createdAt: Number(i.created_at), expiresAt: Number(i.expires_at) }))
+      };
+    },
+    async getData(userId, teamId) {
+      await requireMember(teamId, userId);
+      const t = await requireTeam(teamId);
+      return { revision: Number(t.revision), name: t.name, tag: t.tag, region: t.region, data: parseData(t.data_json), updatedAt: Number(t.updated_at) };
+    },
+    async putData(userId, teamId, input) {
+      const me = await requireMember(teamId, userId);
+      if (!canWriteTeamData(me.role)) throw err(403, "TEAM_READ_ONLY", "Tu rol en este equipo es de solo lectura.");
+      const json = serializeData(input.data);
+      const cur = await requireTeam(teamId);
+      if (typeof input.expectedRevision === "number" && input.expectedRevision !== Number(cur.revision)) {
+        throw err(409, "TEAM_REVISION_CONFLICT", "El equipo fue modificado por otro miembro.", { currentRevision: Number(cur.revision) });
+      }
+      const next = Number(cur.revision) + 1;
+      const res = await db.execute(
+        `UPDATE shared_teams SET data_json = $1, revision = $2, updated_at = $3, name = $4, tag = $5 WHERE id = $6 AND revision = $7`,
+        [json, next, now(), cleanText(input.name, 60) || cur.name, input.tag === void 0 ? cur.tag : cleanText(input.tag, 8), teamId, Number(cur.revision)]
+      );
+      if (res.rowCount === 0) throw err(409, "TEAM_REVISION_CONFLICT", "El equipo fue modificado por otro miembro.");
+      return { revision: next };
+    },
+    async createInvite(userId, teamId, input) {
+      const me = await requireMember(teamId, userId);
+      if (!canManageMembers(me.role)) throw err(403, "FORBIDDEN", "No ten\xE9s permiso para invitar en este equipo.");
+      const role = assertRole(input.role);
+      if (role === "Owner") throw err(400, "INVALID_ROLE", "No se puede invitar como Owner; el due\xF1o puede transferir el equipo despu\xE9s.");
+      if (canManageMembers(role) && me.role !== "Owner") throw err(403, "FORBIDDEN", "Solo el Owner puede invitar con un rol que gestiona miembros.");
+      const id = `inv_${randomUUID()}`;
+      const t = now();
+      if (input.link) {
+        const code = newCode();
+        await db.execute(
+          `INSERT INTO shared_team_invites (id, team_id, invited_by, target_user_id, code, role, status, created_at, expires_at) VALUES ($1,$2,$3,NULL,$4,$5,'PENDING',$6,$7)`,
+          [id, teamId, userId, code, role, t, t + INVITE_TTL_MS]
+        );
+        return { id, kind: "LINK", code, role };
+      }
+      const uname = cleanText(input.username, 40).replace(/^@/, "").toLowerCase();
+      if (!uname) throw err(400, "INVALID_USERNAME", "Indic\xE1 el nombre de usuario de Draftmaster a invitar.");
+      const target = await db.queryOne("SELECT id, username, username_lower, display_name FROM users WHERE username_lower = $1", [uname]);
+      if (!target) throw err(404, "USER_NOT_FOUND", "No existe ning\xFAn usuario de Draftmaster con ese nombre.");
+      if (await membership(teamId, target.id)) throw err(409, "ALREADY_MEMBER", "Esa persona ya es miembro del equipo.");
+      const dup = await db.queryOne(`SELECT id FROM shared_team_invites WHERE team_id = $1 AND target_user_id = $2 AND status = 'PENDING' AND expires_at > $3`, [teamId, target.id, t]);
+      if (dup) throw err(409, "INVITE_EXISTS", "Ya hay una invitaci\xF3n pendiente para esa persona.");
+      await db.execute(
+        `INSERT INTO shared_team_invites (id, team_id, invited_by, target_user_id, code, role, status, created_at, expires_at) VALUES ($1,$2,$3,$4,NULL,$5,'PENDING',$6,$7)`,
+        [id, teamId, userId, target.id, role, t, t + INVITE_TTL_MS]
+      );
+      return { id, kind: "USER", target: target.username, role };
+    },
+    async respondInvite(userId, inviteId, accept) {
+      const inv = await db.queryOne(`SELECT * FROM shared_team_invites WHERE id = $1`, [inviteId]);
+      if (!inv || inv.target_user_id !== userId || inv.status !== "PENDING") throw err(404, "INVITE_NOT_FOUND", "Invitaci\xF3n no encontrada o ya respondida.");
+      if (Number(inv.expires_at) <= now()) throw err(410, "INVITE_EXPIRED", "La invitaci\xF3n venci\xF3.");
+      if (!accept) {
+        await db.execute(`UPDATE shared_team_invites SET status = 'DECLINED' WHERE id = $1`, [inviteId]);
+        return { accepted: false };
+      }
+      await requireTeam(inv.team_id);
+      if (!await membership(inv.team_id, userId)) await addMember(inv.team_id, userId, assertRole(inv.role));
+      await db.execute(`UPDATE shared_team_invites SET status = 'ACCEPTED' WHERE id = $1`, [inviteId]);
+      return { accepted: true, teamId: inv.team_id };
+    },
+    async joinByCode(userId, codeRaw) {
+      const code = cleanText(codeRaw, 30).toUpperCase();
+      const inv = code ? await db.queryOne(`SELECT * FROM shared_team_invites WHERE code = $1 AND target_user_id IS NULL AND status = 'PENDING'`, [code]) : null;
+      if (!inv) throw err(404, "INVITE_NOT_FOUND", "C\xF3digo inv\xE1lido o ya usado.");
+      if (Number(inv.expires_at) <= now()) throw err(410, "INVITE_EXPIRED", "El c\xF3digo venci\xF3.");
+      if (await membership(inv.team_id, userId)) throw err(409, "ALREADY_MEMBER", "Ya sos miembro de ese equipo.");
+      await addMember(inv.team_id, userId, assertRole(inv.role));
+      await db.execute(`UPDATE shared_team_invites SET status = 'ACCEPTED' WHERE id = $1`, [inv.id]);
+      return { teamId: inv.team_id };
+    },
+    async revokeInvite(userId, teamId, inviteId) {
+      const me = await requireMember(teamId, userId);
+      if (!canManageMembers(me.role)) throw err(403, "FORBIDDEN", "No ten\xE9s permiso para gestionar invitaciones.");
+      await db.execute(`UPDATE shared_team_invites SET status = 'REVOKED' WHERE id = $1 AND team_id = $2 AND status = 'PENDING'`, [inviteId, teamId]);
+      return { ok: true };
+    },
+    async setMemberRole(userId, teamId, targetUserId, roleRaw) {
+      const me = await requireMember(teamId, userId);
+      const team = await requireTeam(teamId);
+      if (!canManageMembers(me.role)) throw err(403, "FORBIDDEN", "No ten\xE9s permiso para cambiar roles.");
+      const role = assertRole(roleRaw);
+      const target = await requireMember(teamId, targetUserId);
+      if (targetUserId === team.owner_user_id && role !== "Owner") throw err(400, "OWNER_ROLE_LOCKED", "Transfer\xED la propiedad a otro miembro antes de cambiar el rol del Owner.");
+      if (role === "Owner") {
+        if (userId !== team.owner_user_id) throw err(403, "FORBIDDEN", "Solo el Owner puede transferir el equipo.");
+        if (targetUserId === userId) return { ok: true };
+        await db.transaction(async (tx) => {
+          await tx.execute("UPDATE shared_teams SET owner_user_id = $1 WHERE id = $2", [targetUserId, teamId]);
+          await tx.execute("UPDATE shared_team_members SET role = $1 WHERE team_id = $2 AND user_id = $3", ["Owner", teamId, targetUserId]);
+          await tx.execute("UPDATE shared_team_members SET role = $1 WHERE team_id = $2 AND user_id = $3", ["Coach", teamId, userId]);
+        });
+        return { ok: true };
+      }
+      if (me.role !== "Owner" && (canManageMembers(role) || canManageMembers(target.role))) throw err(403, "FORBIDDEN", "Solo el Owner puede asignar o quitar roles que gestionan miembros.");
+      await db.execute("UPDATE shared_team_members SET role = $1 WHERE team_id = $2 AND user_id = $3", [role, teamId, targetUserId]);
+      return { ok: true };
+    },
+    async removeMember(userId, teamId, targetUserId) {
+      const me = await requireMember(teamId, userId);
+      const team = await requireTeam(teamId);
+      if (targetUserId === team.owner_user_id) throw err(400, "OWNER_CANNOT_LEAVE", "El Owner no puede salir: transfer\xED el equipo a otro miembro o elimin\xE1 el equipo.");
+      const target = await requireMember(teamId, targetUserId);
+      if (targetUserId !== userId) {
+        if (!canManageMembers(me.role)) throw err(403, "FORBIDDEN", "No ten\xE9s permiso para quitar miembros.");
+        if (me.role !== "Owner" && canManageMembers(target.role)) throw err(403, "FORBIDDEN", "Solo el Owner puede quitar a un miembro que gestiona el equipo.");
+      }
+      await db.execute("DELETE FROM shared_team_members WHERE team_id = $1 AND user_id = $2", [teamId, targetUserId]);
+      return { ok: true };
+    },
+    async deleteTeam(userId, teamId) {
+      const team = await requireTeam(teamId);
+      await requireMember(teamId, userId);
+      if (team.owner_user_id !== userId) throw err(403, "FORBIDDEN", "Solo el Owner puede eliminar el equipo.");
+      await db.transaction(async (tx) => {
+        await tx.execute("DELETE FROM shared_team_invites WHERE team_id = $1", [teamId]);
+        await tx.execute("DELETE FROM shared_team_members WHERE team_id = $1", [teamId]);
+        await tx.execute("DELETE FROM shared_teams WHERE id = $1", [teamId]);
+      });
+      return { ok: true };
+    }
+  };
+}
+
 // server/workspace/http.ts
 var MAX_WORKSPACE_BODY_BYTES = 2 * 1024 * 1024;
 var cachedDb = null;
@@ -4564,25 +4856,33 @@ async function getSharedWorkspaceService() {
   cachedWorkspaceService = createWorkspaceService(db);
   return cachedWorkspaceService;
 }
-function sendWorkspaceError(res, err) {
-  if (err instanceof WorkspaceError) {
-    sendJson(res, err.status, {
-      code: err.code,
-      error: err.message,
-      ...err.details || {}
+var cachedTeams = null;
+async function getSharedTeamsService() {
+  const db = await getSharedDatabase();
+  if (!db) return null;
+  if (cachedTeams && cachedTeams.db === db) return cachedTeams.svc;
+  cachedTeams = { db, svc: createTeamsService(db) };
+  return cachedTeams.svc;
+}
+function sendWorkspaceError(res, err2) {
+  if (err2 instanceof WorkspaceError) {
+    sendJson(res, err2.status, {
+      code: err2.code,
+      error: err2.message,
+      ...err2.details || {}
     });
     return;
   }
-  if (err instanceof RiotApiError && (err.status === 400 || err.status === 413)) {
-    sendJson(res, err.status, { code: err.code, error: err.message });
+  if (err2 instanceof RiotApiError && (err2.status === 400 || err2.status === 413)) {
+    sendJson(res, err2.status, { code: err2.code, error: err2.message });
     return;
   }
-  const anyErr = err;
+  const anyErr = err2;
   if (anyErr && typeof anyErr.status === "number" && typeof anyErr.code === "string" && anyErr.status >= 400 && anyErr.status < 500) {
     sendJson(res, anyErr.status, { code: anyErr.code, error: anyErr.message || "Error de workspace." });
     return;
   }
-  console.error("Unexpected workspace route error:", redactSensitiveText(err instanceof Error ? err.message : "unknown"));
+  console.error("Unexpected workspace route error:", redactSensitiveText(err2 instanceof Error ? err2.message : "unknown"));
   sendJson(res, 500, {
     code: "WORKSPACE_INTERNAL_ERROR",
     error: "Error interno al guardar o leer tus datos en el servidor."
@@ -4705,9 +5005,99 @@ async function dispatchWorkspaceRequest(req, res, deps) {
       sendJson(res, 405, { code: "METHOD_NOT_ALLOWED", error: "Us\xE1 GET o PUT." });
       return;
     }
+    if (routeKey === "teams" || routeKey.startsWith("teams/")) {
+      const teams = deps?.teamsService !== void 0 ? deps.teamsService : await getSharedTeamsService();
+      if (!teams) {
+        sendJson(res, 503, { code: "DATABASE_NOT_CONFIGURED", error: "El almacenamiento persistente no est\xE1 configurado en este servidor." });
+        return;
+      }
+      const uid = sessionCtx.user.id;
+      const seg = routeKey.split("/").slice(1).map((x) => decodeURIComponent(x));
+      const body = method === "GET" || method === "DELETE" ? {} : await readJsonBody(req, MAX_WORKSPACE_BODY_BYTES);
+      const notAllowed = () => {
+        sendJson(res, 405, { code: "METHOD_NOT_ALLOWED", error: "M\xE9todo no permitido." });
+      };
+      if (seg.length === 0) {
+        if (method === "GET") {
+          sendJson(res, 200, await teams.listMine(uid));
+          return;
+        }
+        if (method === "POST") {
+          sendJson(res, 201, await teams.createTeam(uid, body));
+          return;
+        }
+        notAllowed();
+        return;
+      }
+      if (seg[0] === "join" && seg.length === 1) {
+        if (method !== "POST") {
+          notAllowed();
+          return;
+        }
+        sendJson(res, 200, await teams.joinByCode(uid, body.code));
+        return;
+      }
+      if (seg[0] === "invites" && seg.length === 3) {
+        if (method !== "POST" || seg[2] !== "accept" && seg[2] !== "decline") {
+          notAllowed();
+          return;
+        }
+        sendJson(res, 200, await teams.respondInvite(uid, seg[1], seg[2] === "accept"));
+        return;
+      }
+      const teamId = seg[0];
+      if (seg.length === 1) {
+        if (method === "GET") {
+          sendJson(res, 200, await teams.getTeam(uid, teamId));
+          return;
+        }
+        if (method === "DELETE") {
+          sendJson(res, 200, await teams.deleteTeam(uid, teamId));
+          return;
+        }
+        notAllowed();
+        return;
+      }
+      if (seg[1] === "data" && seg.length === 2) {
+        if (method === "GET") {
+          sendJson(res, 200, await teams.getData(uid, teamId));
+          return;
+        }
+        if (method === "PUT") {
+          sendJson(res, 200, await teams.putData(uid, teamId, body));
+          return;
+        }
+        notAllowed();
+        return;
+      }
+      if (seg[1] === "invites") {
+        if (seg.length === 2 && method === "POST") {
+          sendJson(res, 201, await teams.createInvite(uid, teamId, body));
+          return;
+        }
+        if (seg.length === 3 && method === "DELETE") {
+          sendJson(res, 200, await teams.revokeInvite(uid, teamId, seg[2]));
+          return;
+        }
+        notAllowed();
+        return;
+      }
+      if (seg[1] === "members" && seg.length === 3) {
+        if (method === "PATCH" || method === "PUT") {
+          sendJson(res, 200, await teams.setMemberRole(uid, teamId, seg[2] === "me" ? uid : seg[2], body.role));
+          return;
+        }
+        if (method === "DELETE") {
+          sendJson(res, 200, await teams.removeMember(uid, teamId, seg[2] === "me" ? uid : seg[2]));
+          return;
+        }
+        notAllowed();
+        return;
+      }
+    }
     sendJson(res, 404, { code: "WORKSPACE_ROUTE_NOT_FOUND", error: "Ruta de workspace no encontrada." });
-  } catch (err) {
-    sendWorkspaceError(res, err);
+  } catch (err2) {
+    sendWorkspaceError(res, err2);
   }
 }
 

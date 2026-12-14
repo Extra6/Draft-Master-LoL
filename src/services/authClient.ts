@@ -66,7 +66,7 @@ export function setInMemoryCsrfToken(token: string | null | undefined): void {
   inMemoryCsrfToken = token || null;
 }
 
-async function requestJson<T>(
+export async function requestJson<T>(
   url: string,
   init: RequestInit = {}
 ): Promise<T> {

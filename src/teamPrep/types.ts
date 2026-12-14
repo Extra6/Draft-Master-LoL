@@ -282,6 +282,10 @@ export interface TeamProfile {
   sideType: 'OWN' | 'RIVAL';
   region: RiotRegion;
   ownerMemberId?: string | null;
+  /** Si el equipo es compartido entre cuentas: id en el servidor, última revisión sincronizada y mi rol allí. */
+  sharedTeamId?: string;
+  sharedRevision?: number;
+  sharedRole?: TeamRole;
   members: TeamMember[];
   invitations: TeamInvitation[];
   roster: RosterPlayer[];
