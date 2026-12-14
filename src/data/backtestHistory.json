@@ -143,6 +143,36 @@
     "n": 632
    },
    "significant": false
+  },
+  {
+   "date": "2026-12-14",
+   "trainMatches": 9236,
+   "testMatches": 3928,
+   "accuracy": 0.5163,
+   "ci95": 0.0161,
+   "laneAccuracy": 0.5176,
+   "compAccuracy": 0.5135,
+   "blueRate": 0.4807,
+   "quartileAccuracy": [
+    0.5151,
+    0.5145,
+    0.5102,
+    0.5253
+   ],
+   "coefLane": 0.059,
+   "coefLaneCi95": 0.181,
+   "coefComp": 0.081,
+   "coefCompCi95": 0.069,
+   "relations": {
+    "coefSyn": 0.116,
+    "coefSynCi95": 0.109,
+    "coefCnt": 0.056,
+    "coefCntCi95": 0.118,
+    "accEngine": 0.5148,
+    "accWithRelations": 0.5242,
+    "n": 1179
+   },
+   "significant": true
   }
  ]
 }
