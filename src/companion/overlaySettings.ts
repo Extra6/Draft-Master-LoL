@@ -18,10 +18,15 @@ export interface OverlaySettings {
   opacity: number;
   /** Tamaño de la interfaz en %, 85–140. */
   scale: number;
+  /** Vista compacta: solo iconos con el puntaje (para mirar de reojo). */
+  compact: boolean;
+  /** Secciones plegadas. */
+  collapsePicks: boolean;
+  collapseBans: boolean;
 }
 
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
-  picks: 8, bans: 6, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100,
+  picks: 8, bans: 6, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, compact: false, collapsePicks: false, collapseBans: false,
 };
 
 const KEY = 'dm_overlay_settings_v1';
@@ -42,6 +47,9 @@ export function normalizeOverlaySettings(raw: unknown): OverlaySettings {
     hideUnknown: bool(o.hideUnknown, d.hideUnknown),
     opacity: Math.round(clamp(o.opacity, 40, 100, d.opacity)),
     scale: Math.round(clamp(o.scale, 85, 140, d.scale)),
+    compact: bool(o.compact, d.compact),
+    collapsePicks: bool(o.collapsePicks, d.collapsePicks),
+    collapseBans: bool(o.collapseBans, d.collapseBans),
   };
 }
 

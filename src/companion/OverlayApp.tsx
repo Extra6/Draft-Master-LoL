@@ -21,6 +21,7 @@ import { analyzePostGame, type PostGameAnalysis, type PostGameMatchInput } from 
 import { DEMO_SESSION, DEMO_SESSION_DONE, DEMO_PROFILE_RAW, DEMO_LIVE_GAME, DEMO_POST_GAME, demoScoutData } from './demoSession';
 import { augmentProfileWithHistory, buildPlayerProfile, personalizeRecommendations, EMPTY_PROFILE, type LcuProfileRaw, type PersonalizedRecommendation, type ComfortLevel, type PlayerProfile } from './playerProfile';
 
+const ROLE_ORDER: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 const ROLE_ES: Record<Role, string> = { TOP: 'TOP', JUNGLE: 'JUNGLA', MID: 'MID', ADC: 'ADC', SUPPORT: 'SUPPORT' };
 
 function useChampions(): Champion[] {
@@ -37,15 +38,49 @@ function ChampIcon({ champ, size = 28, dim = false }: { champ?: Champion; size?:
 const sgn = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n)}`;
 const tone = (n: number) => (n >= 3 ? 'text-emerald-300' : n <= -3 ? 'text-red-300' : 'text-lo-silver');
 
-function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false }: { testid: string; title: string; recs: PersonalizedRecommendation[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean }) {
+function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false, collapsed, onToggle }: { testid: string; title: string; recs: PersonalizedRecommendation[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean; collapsed: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState<string | null>(null);
+  const top = recs.reduce((m, r) => Math.max(m, r.overallScore ?? r.baseScore), 0);
+  const heading = (
+    <div className="flex items-baseline justify-between mb-1">
+      <button type="button" data-testid={`${testid}-toggle`} aria-expanded={!collapsed} onClick={onToggle} className="text-[10px] uppercase text-lo-silver/80 hover:text-lo-gold flex items-center gap-1"><span className="inline-block w-2">{collapsed ? '▸' : '▾'}</span>{title}<span className="text-lo-silver/50">({recs.length})</span></button>
+      {hint && !collapsed && <span className="text-[9px] text-amber-300/80">{hint}</span>}
+    </div>
+  );
+  if (collapsed) return <section data-testid={testid}>{heading}</section>;
+  if (cfg.compact) {
+    return (
+      <section data-testid={testid}>
+        {heading}
+        <ol className="grid grid-cols-4 gap-1" data-testid={testid === 'overlay-picks' ? 'overlay-recs' : undefined}>
+          {recs.length === 0 && <li className="col-span-4 text-lo-silver text-[11px]">{t('overlay.rec.loading')}</li>}
+          {recs.map((r, i) => {
+            const c = champ(r.championId);
+            const score = Math.round(r.overallScore ?? r.baseScore);
+            return (
+              <li key={r.championId} data-testid="overlay-rec" title={`${c?.name ?? r.championId} · ${t('ovl.col.lane')} ${typeof r.deltaLane === 'number' ? sgn(r.deltaLane) : '–'} · ${t('ovl.col.comp')} ${typeof r.deltaComp === 'number' ? sgn(r.deltaComp) : '–'}`} className={`relative flex flex-col items-center rounded border p-1 ${i === 0 ? 'border-lo-gold/60 bg-lo-gold/10' : 'border-white/10 bg-white/5'}`}>
+                <ChampIcon champ={c} size={34} />
+                <span className="text-[9px] truncate max-w-full text-lo-silver">{c?.name ?? r.championId}</span>
+                {cfg.showScores && <span data-testid="overlay-score-total" className="text-[11px] tabular-nums font-bold text-lo-gold leading-none">{score}</span>}
+                {cfg.showScores && !isBan && <>
+                  <span data-testid="overlay-score-lane" className="hidden">{typeof r.deltaLane === 'number' ? sgn(r.deltaLane) : '–'}</span>
+                  <span data-testid="overlay-score-comp" className="hidden">{typeof r.deltaComp === 'number' ? sgn(r.deltaComp) : '–'}</span>
+                </>}
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+    );
+  }
   return (
     <section data-testid={testid}>
-      <div className="flex items-baseline justify-between mb-1"><h3 className="text-[10px] uppercase text-lo-silver/80">{title}</h3>{hint && <span className="text-[9px] text-amber-300/80">{hint}</span>}</div>
+      {heading}
       {cfg.showScores && recs.length > 0 && (
         <div className="flex items-center gap-2 px-1.5 text-[9px] uppercase text-lo-silver/60">
-          <span className="w-3" /><span className="w-[30px]" /><span className="flex-1" />
-          {!isBan && <><span className="w-9 text-right">{t('ovl.col.lane')}</span><span className="w-9 text-right">{t('ovl.col.comp')}</span></>}
+          <span className="w-3" /><span className="w-[34px]" /><span className="flex-1" />
+          {!isBan && <><span className="w-9 text-right" title={t('ovl.tip.lane')}>{t('ovl.col.lane')}</span><span className="w-9 text-right" title={t('ovl.tip.comp')}>{t('ovl.col.comp')}</span></>}
           <span className="w-9 text-right">{isBan ? t('ovl.col.priority') : t('ovl.col.total')}</span>
         </div>
       )}
@@ -55,22 +90,37 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
           const c = champ(r.championId);
           const line = r.resolvedNeeds?.[0] ? `+ ${r.resolvedNeeds[0]}` : r.reasoning;
           const pc = profile.champions[r.championId];
+          const score = Math.round(r.overallScore ?? r.baseScore);
+          const isOpen = open === r.championId;
           return (
-            <li key={r.championId} data-testid="overlay-rec" className="flex items-center gap-2 rounded border border-white/10 bg-white/5 p-1.5">
-              <span className="text-lo-gold font-bold w-3 text-center">{i + 1}</span>
-              <ChampIcon champ={c} size={30} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 min-w-0"><span className="font-bold truncate">{c?.name ?? r.championId}</span>
-                  {personal && pc && pc.level > 0 && <span className="text-[9px] text-lo-gold/80 shrink-0" title={`${pc.points.toLocaleString()} pts`}>M{pc.level}</span>}
-                  {personal && r.personal.comfort !== 'NONE' && <span className="text-[9px] text-sky-300 shrink-0">{t(`overlay.comfort.${r.personal.comfort}` as TranslationKey)}</span>}
+            <li key={r.championId} data-testid="overlay-rec" className={`relative overflow-hidden rounded border ${i === 0 ? 'border-lo-gold/60 bg-lo-gold/10' : 'border-white/10 bg-white/5'}`}>
+              {cfg.showScores && <span aria-hidden className="absolute left-0 bottom-0 h-0.5 bg-lo-gold/50" style={{ width: `${Math.max(4, Math.min(100, top > 0 ? (score / top) * 100 : 0))}%` }} />}
+              <button type="button" data-testid="overlay-rec-toggle" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.championId)} className="w-full flex items-center gap-2 p-1.5 text-left">
+                <span className="text-lo-gold font-bold w-3 text-center">{i + 1}</span>
+                <ChampIcon champ={c} size={34} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0"><span className="font-bold truncate">{c?.name ?? r.championId}</span>
+                    {personal && pc && pc.level > 0 && <span className="text-[9px] text-lo-gold/80 shrink-0" title={`${pc.points.toLocaleString()} pts`}>M{pc.level}</span>}
+                    {personal && r.personal.comfort !== 'NONE' && <span className="text-[9px] text-sky-300 shrink-0">{t(`overlay.comfort.${r.personal.comfort}` as TranslationKey)}</span>}
+                  </div>
+                  {cfg.showReasons && <div className={`text-[10px] text-lo-silver leading-snug ${isOpen ? '' : 'line-clamp-1'}`}>{line}</div>}
                 </div>
-                {cfg.showReasons && <div className="text-[10px] text-lo-silver leading-snug line-clamp-1">{line}</div>}
-              </div>
-              {cfg.showScores && !isBan && <>
-                <span data-testid="overlay-score-lane" className={`w-9 text-right tabular-nums text-[11px] ${tone(r.deltaLane ?? 0)}`}>{typeof r.deltaLane === 'number' ? sgn(r.deltaLane) : '–'}</span>
-                <span data-testid="overlay-score-comp" className={`w-9 text-right tabular-nums text-[11px] ${tone(r.deltaComp ?? 0)}`}>{typeof r.deltaComp === 'number' ? sgn(r.deltaComp) : '–'}</span>
-              </>}
-              {cfg.showScores && <span data-testid="overlay-score-total" className="w-9 text-right tabular-nums font-bold text-lo-gold" title={personal && r.personal.bonus ? `${Math.round(r.baseScore)} ${sgn(r.personal.bonus)}` : undefined}>{Math.round(r.overallScore ?? r.baseScore)}</span>}
+                {cfg.showScores && !isBan && <>
+                  <span data-testid="overlay-score-lane" className={`w-9 text-right tabular-nums text-[11px] ${tone(r.deltaLane ?? 0)}`}>{typeof r.deltaLane === 'number' ? sgn(r.deltaLane) : '–'}</span>
+                  <span data-testid="overlay-score-comp" className={`w-9 text-right tabular-nums text-[11px] ${tone(r.deltaComp ?? 0)}`}>{typeof r.deltaComp === 'number' ? sgn(r.deltaComp) : '–'}</span>
+                </>}
+                {cfg.showScores && <span data-testid="overlay-score-total" className="w-9 text-right tabular-nums font-bold text-lo-gold" title={personal && r.personal.bonus ? `${Math.round(r.baseScore)} ${sgn(r.personal.bonus)}` : undefined}>{score}</span>}
+              </button>
+              {isOpen && (
+                <div data-testid="overlay-rec-detail" className="px-2 pb-2 pt-0.5 space-y-1 text-[10px] text-lo-silver border-t border-white/10">
+                  <p className="text-lo-beige leading-snug">{r.reasoning}</p>
+                  {r.resolvedNeeds && r.resolvedNeeds.length > 0 && <p><b className="text-emerald-300">{t('ovl.det.covers')}</b> {r.resolvedNeeds.join(' · ')}</p>}
+                  {r.unresolvedWeaknesses && r.unresolvedWeaknesses.length > 0 && <p><b className="text-amber-300">{t('ovl.det.lacks')}</b> {r.unresolvedWeaknesses.join(' · ')}</p>}
+                  {r.enemyResponseRisk && <p><b className="text-red-300">{t('ovl.det.risk')}</b> {r.enemyResponseRisk}</p>}
+                  {r.marginalTradeOff && <p><b className="text-lo-gold">{t('ovl.det.tradeoff')}</b> {r.marginalTradeOff}</p>}
+                  {personal && r.personal.note && <p><b className="text-sky-300">{t('ovl.det.you')}</b> {r.personal.note}{r.personal.bonus ? ` (${sgn(r.personal.bonus)})` : ''}</p>}
+                </div>
+              )}
             </li>
           );
         })}
@@ -101,6 +151,7 @@ function SettingsPanel({ cfg, set, hasProfile }: { cfg: OverlaySettings; set: (p
         <select data-testid="set-sort" value={cfg.sort} onChange={(e) => set({ sort: e.target.value as OverlaySettings['sort'] })} className="bg-black/60 border border-white/20 rounded px-1 text-[11px]">
           <option value="total">{t('ovl.col.total')}</option><option value="lane">{t('ovl.col.lane')}</option><option value="comp">{t('ovl.col.comp')}</option>
         </select></label>
+      <Toggle id="set-compact" label={t('ovl.set.compact')} value={cfg.compact} onChange={(v) => set({ compact: v })} />
       <Toggle id="set-scores" label={t('ovl.set.scores')} value={cfg.showScores} onChange={(v) => set({ showScores: v })} />
       <Toggle id="set-reasons" label={t('ovl.set.reasons')} value={cfg.showReasons} onChange={(v) => set({ showReasons: v })} />
       <Toggle id="set-banned" label={t('ovl.set.banned')} value={cfg.showBanned} onChange={(v) => set({ showBanned: v })} />
@@ -240,6 +291,7 @@ export default function OverlayApp() {
             {bridge?.openHistory && (
               <button type="button" data-testid="overlay-history" onClick={() => bridge.openHistory?.()} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">{t('overlay.history')}</button>
             )}
+            <button type="button" data-testid="overlay-compact-btn" aria-pressed={cfg.compact} title={t('ovl.set.compact')} onClick={() => setSettings({ compact: !cfg.compact })} className={`px-2 py-0.5 rounded border text-[10px] ${cfg.compact ? 'border-lo-gold text-lo-gold' : 'border-white/15 hover:text-lo-gold'}`}>▦</button>
             <button type="button" data-testid="overlay-settings-btn" aria-pressed={showSettings} onClick={() => setShowSettings((v) => !v)} className={`px-2 py-0.5 rounded border text-[10px] ${showSettings ? 'border-lo-gold text-lo-gold' : 'border-white/15 hover:text-lo-gold'}`}>⚙ {t('ovl.set.title')}</button>
             {bridge && (
               <>
@@ -260,7 +312,7 @@ export default function OverlayApp() {
                 {(['draft', 'build'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-${k}`} aria-selected={(k === 'build') === showBuild} disabled={k === 'build' && !buildChamp} onClick={() => setTab(k)} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase disabled:opacity-30 ${(k === 'build') === showBuild ? 'bg-lo-gold/20 text-lo-gold' : 'text-lo-silver'}`}>{t(`ovl.tab.${k}` as TranslationKey)}</button>)}
               </div>
             ) : <span>{demo ? t('overlay.demo') : statusText}</span>}
-            {secondsLeft !== null && state && <span className="font-mono text-lo-gold">{t('overlay.seconds', { s: secondsLeft })}</span>}
+            {secondsLeft !== null && state && <span className={`font-mono ${secondsLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-lo-gold'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>}
           </div>
 
           {game && (() => {
@@ -310,29 +362,44 @@ export default function OverlayApp() {
           {state && !game && (
             <>
               <div className={`font-bold text-sm ${state.myTurn ? 'text-lo-gold animate-pulse' : 'text-lo-silver'}`} data-testid="overlay-turn">{turnText}</div>
-              <div className="flex items-center gap-2" data-testid="overlay-teams">
-                <div className="flex gap-0.5" data-testid="overlay-allies">{myPicks.map((s, i) => <span key={i}><ChampIcon champ={champ(s.championId)} size={22} /></span>)}</div>
-                <span className="text-lo-silver/60">vs</span>
-                <div className="flex gap-0.5" data-testid="overlay-enemies">
-                  {Array.from({ length: 5 }, (_, i) => { const id = state.enemyPickedIds[i]; return <span key={i} title={t('overlay.enemyPick', { n: i + 1 })}><ChampIcon champ={champ(id)} size={22} /></span>; })}
+              <div className="flex items-start justify-between gap-2" data-testid="overlay-teams">
+                <div className="flex gap-1" data-testid="overlay-allies">
+                  {ROLE_ORDER.map((role, i) => {
+                    const a = state.allies.find((x) => x.role === role) ?? state.allies[i];
+                    const id = a?.championId ?? myPicks[i]?.championId ?? null;
+                    const intent = !id ? a?.intentChampionId : null;
+                    return (
+                      <span key={role} className="flex flex-col items-center gap-0.5" title={champ(id ?? intent)?.name ?? ROLE_ES[role]}>
+                        <span className={`rounded ${a?.isMe ? 'ring-2 ring-lo-gold' : ''}`}><ChampIcon champ={champ(id ?? intent)} size={34} dim={!id && !!intent} /></span>
+                        <span className={`text-[8px] leading-none ${a?.isMe ? 'text-lo-gold font-bold' : 'text-lo-silver/70'}`}>{ROLE_ES[role]}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+                <span className="text-lo-silver/60 self-center">vs</span>
+                <div className="flex gap-1" data-testid="overlay-enemies">
+                  {Array.from({ length: 5 }, (_, i) => { const id = state.enemyPickedIds[i]; return (
+                    <span key={i} className="flex flex-col items-center gap-0.5" title={t('overlay.enemyPick', { n: i + 1 })}>
+                      <ChampIcon champ={champ(id)} size={34} /><span className="text-[8px] leading-none text-lo-silver/70">Pick {i + 1}</span>
+                    </span>); })}
                 </div>
               </div>
 
               {cfg.showBanned && (state.draft.blueBans.length + state.draft.redBans.length > 0) && (() => {
                 const mine = state.mySide === 'BLUE' ? state.draft.blueBans : state.draft.redBans;
                 const theirs = state.mySide === 'BLUE' ? state.draft.redBans : state.draft.blueBans;
-                const row = (ids: string[], label: string, id: string) => (
-                  <div className="flex items-center gap-1" data-testid={id}><span className="text-[9px] uppercase text-lo-silver/70 w-14 shrink-0">{label}</span>
-                    <div className="flex flex-wrap gap-0.5">{ids.filter(Boolean).map((b, i) => <span key={`${b}${i}`} title={champ(b)?.name ?? b}><ChampIcon champ={champ(b)} size={20} dim /></span>)}</div></div>);
-                return <div className="space-y-0.5" data-testid="overlay-banned">{row(mine, t('ovl.banned.mine'), 'overlay-banned-mine')}{row(theirs, t('ovl.banned.theirs'), 'overlay-banned-theirs')}</div>;
+                const group = (ids: string[], label: string, id: string) => (
+                  <div className="flex items-center gap-1 min-w-0" data-testid={id}><span className="text-[9px] uppercase text-lo-silver/70 shrink-0">{label}</span>
+                    <div className="flex flex-wrap gap-0.5">{ids.filter(Boolean).map((b, i) => <span key={`${b}${i}`} title={champ(b)?.name ?? b}><ChampIcon champ={champ(b)} size={22} dim /></span>)}</div></div>);
+                return <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1" data-testid="overlay-banned">{group(mine, t('ovl.banned.mine'), 'overlay-banned-mine')}{group(theirs, t('ovl.banned.theirs'), 'overlay-banned-theirs')}</div>;
               })()}
 
               {showBuild && buildChamp ? (
                 <OverlayBuild championId={buildChamp} championName={champ(buildChamp)?.name ?? buildChamp} role={state.myRole as Role} allies={allyIds} enemies={state.enemyPickedIds} />
               ) : (
                 <>
-                  <RecList testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} />
-                  {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} champ={champ} personal={false} hint="" cfg={cfg} profile={profile} isBan />}
+                  <RecList testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={() => setSettings({ collapsePicks: !cfg.collapsePicks })} />
+                  {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} champ={champ} personal={false} hint="" cfg={cfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={() => setSettings({ collapseBans: !cfg.collapseBans })} />}
                 </>
               )}
             </>

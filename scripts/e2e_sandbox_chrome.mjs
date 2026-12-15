@@ -627,6 +627,22 @@ try {
   step('26c. Overlay ampliado: más picks/bans, puntajes y ajustes', info.picks >= 6 && info.bans >= 4 && info.lane >= 6 && info.comp >= 6 && info.total >= 10 && info.banned >= 2 && hasPanel && after === 4 && noScores, JSON.stringify({ info, after, noScores }));
 } catch (e) { step('26c. Overlay ampliado', false, e.message); }
 
+// Escenario 26d: filas expandibles con el razonamiento, vista compacta y secciones plegables
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
+  await waitFor(`document.querySelectorAll('[data-testid="overlay-rec"]').length >= 3`, 30000);
+  await click(`document.querySelector('[data-testid="overlay-picks"] [data-testid="overlay-rec-toggle"]')`);
+  const detail = await waitFor(`!!document.querySelector('[data-testid="overlay-rec-detail"]')`, 3000);
+  await click(`document.querySelector('[data-testid="overlay-compact-btn"]')`);
+  const compactOk = await waitFor(`document.querySelectorAll('[data-testid="overlay-picks"] [data-testid="overlay-rec"]').length >= 3 && !document.querySelector('[data-testid="overlay-rec-toggle"]')`, 3000);
+  await click(`document.querySelector('[data-testid="overlay-picks-toggle"]')`);
+  const collapsed = await waitFor(`document.querySelectorAll('[data-testid="overlay-picks"] [data-testid="overlay-rec"]').length === 0`, 3000);
+  await click(`document.querySelector('[data-testid="overlay-picks-toggle"]')`);
+  await click(`document.querySelector('[data-testid="overlay-compact-btn"]')`);
+  const roles = await ev(`document.querySelector('[data-testid="overlay-allies"]')?.innerText || ''`);
+  step('26d. Overlay: detalle expandible, vista compacta, secciones plegables y roles en el tablero', detail && compactOk && collapsed && /TOP/.test(roles) && /SUPPORT/.test(roles), JSON.stringify({ detail, compactOk, collapsed, roles: roles.replace(/\n/g, ' ') }));
+} catch (e) { step('26d. Overlay detalle/compacto', false, e.message); }
+
 // Escenario 26b: draft terminado → runas e ítems razonados (varias opciones)
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&build=1` });
