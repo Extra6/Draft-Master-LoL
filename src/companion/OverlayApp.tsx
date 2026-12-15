@@ -299,8 +299,8 @@ export default function OverlayApp() {
             {bridge?.openHistory && (
               <button type="button" data-testid="overlay-history" onClick={() => bridge.openHistory?.()} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">{t('overlay.history')}</button>
             )}
-            {bridge?.setExpanded && <button type="button" data-testid="overlay-expand" title={wide ? t('ovl.dash.shrink') : t('ovl.dash.expand')} onClick={() => bridge.setExpanded?.(!wide)} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">{wide ? '⤡' : '⤢'}</button>}
-            <button type="button" data-testid="overlay-compact-btn" aria-pressed={cfg.compact} title={t('ovl.set.compact')} onClick={() => setSettings({ compact: !cfg.compact })} className={`px-2 py-0.5 rounded border text-[10px] ${cfg.compact ? 'border-lo-gold text-lo-gold' : 'border-white/15 hover:text-lo-gold'}`}>▦</button>
+            {bridge?.setExpanded && <button type="button" data-testid="overlay-expand" aria-label={wide ? t('ovl.dash.shrink') : t('ovl.dash.expand')} title={wide ? t('ovl.dash.shrink') : t('ovl.dash.expand')} onClick={() => bridge.setExpanded?.(!wide)} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">{wide ? '⤡' : '⤢'}</button>}
+            <button type="button" data-testid="overlay-compact-btn" aria-pressed={cfg.compact} aria-label={t('ovl.set.compact')} title={t('ovl.set.compact')} onClick={() => setSettings({ compact: !cfg.compact })} className={`px-2 py-0.5 rounded border text-[10px] ${cfg.compact ? 'border-lo-gold text-lo-gold' : 'border-white/15 hover:text-lo-gold'}`}>▦</button>
             <button type="button" data-testid="overlay-settings-btn" aria-pressed={showSettings} onClick={() => setShowSettings((v) => !v)} className={`px-2 py-0.5 rounded border text-[10px] ${showSettings ? 'border-lo-gold text-lo-gold' : 'border-white/15 hover:text-lo-gold'}`}>⚙ {t('ovl.set.title')}</button>
             {bridge && (
               <>

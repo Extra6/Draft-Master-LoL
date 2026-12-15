@@ -33,6 +33,7 @@ export function ScenarioCompleteSummary({ champions, draft, handleContinueScenar
                                       src={getChampIconUrl(
                                         scenarioEvaluationRecord.champ.id,
                                       )}
+                                      alt={scenarioEvaluationRecord.champ.name}
                                       className="w-10 h-10 rounded-lg border border-lo-gold/50"
                                     />
                                     <div>
