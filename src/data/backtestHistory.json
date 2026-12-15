@@ -176,32 +176,71 @@
   },
   {
    "date": "2026-12-15",
-   "trainMatches": 9964,
-   "testMatches": 4251,
-   "accuracy": 0.514,
-   "ci95": 0.0154,
-   "laneAccuracy": 0.5107,
-   "compAccuracy": 0.511,
-   "blueRate": 0.4749,
+   "trainMatches": 10135,
+   "testMatches": 4330,
+   "accuracy": 0.512,
+   "ci95": 0.0153,
+   "laneAccuracy": 0.5152,
+   "compAccuracy": 0.5108,
+   "blueRate": 0.4739,
    "quartileAccuracy": [
-    0.5154,
-    0.5278,
-    0.499,
-    0.5139
+    0.5093,
+    0.5181,
+    0.5054,
+    0.5152
    ],
-   "coefLane": 0.123,
-   "coefLaneCi95": 0.173,
-   "coefComp": 0.001,
+   "coefLane": 0.151,
+   "coefLaneCi95": 0.171,
+   "coefComp": 0.006,
    "coefCompCi95": 0.066,
    "relations": {
-    "coefSyn": 0.098,
-    "coefSynCi95": 0.101,
-    "coefCnt": 0.052,
+    "coefSyn": 0.088,
+    "coefSynCi95": 0.1,
+    "coefCnt": 0.046,
     "coefCntCi95": 0.111,
-    "accEngine": 0.5282,
-    "accWithRelations": 0.5188,
-    "n": 1276
+    "accEngine": 0.5196,
+    "accWithRelations": 0.5166,
+    "n": 1299
    },
+   "refit": {
+    "engine": 0.5122,
+    "refit": 0.5196,
+    "plusStrength": 0.5166,
+    "strengthCoef": 0.082,
+    "strengthCi95": 0.067
+   },
+   "weightMix": [
+    {
+     "lane": 0,
+     "train": 0.5068,
+     "test": 0.5203
+    },
+    {
+     "lane": 0.1,
+     "train": 0.5058,
+     "test": 0.5135
+    },
+    {
+     "lane": 0.2,
+     "train": 0.5078,
+     "test": 0.5081
+    },
+    {
+     "lane": 0.3,
+     "train": 0.5127,
+     "test": 0.5089
+    },
+    {
+     "lane": 0.4,
+     "train": 0.5134,
+     "test": 0.5119
+    },
+    {
+     "lane": 0.5,
+     "train": 0.5084,
+     "test": 0.5058
+    }
+   ],
    "significant": false
   }
  ]
