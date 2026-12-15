@@ -18,7 +18,8 @@ const run = (args: string[], env: NodeJS.ProcessEnv = {}) => execFileSync('npx',
 if (!fs.existsSync('.cache/ladder')) { console.log('Sin caché de ladder: no hay nada que medir.'); process.exit(0); }
 fs.rmSync(OUT, { recursive: true, force: true });
 run(['scripts/reprocess_ladder_cache.ts', '--train-frac', '0.7', '--out-dir', OUT, ...mm]);
-run(['scripts/backtest_ladder.ts', '--holdout-dir', OUT, '--json', `${OUT}/summary.json`, '--max', '100000', ...mm], { DM_LADDER_META_FILE: `${OUT}/ladderMeta.json` });
+const bt = run(['scripts/backtest_ladder.ts', '--holdout-dir', OUT, '--json', `${OUT}/summary.json`, '--max', '100000', ...mm], { DM_LADDER_META_FILE: `${OUT}/ladderMeta.json` });
+console.log(bt); // salida completa (calibración, mezcla línea/comp, fuerza de campeón) visible en el log de CI
 const s = JSON.parse(fs.readFileSync(`${OUT}/summary.json`, 'utf8'));
 const cut = JSON.parse(fs.readFileSync(`${OUT}/cut.json`, 'utf8'));
 const row = {
@@ -33,6 +34,9 @@ const row = {
   // Señal real = IC95% del acierto por encima de 50% (o coeficiente con IC95% que excluye 0).
   // Relaciones entre campeones (sinergias/contras de cualquier rol) medidas con meta de entrenamiento: coeficientes ± IC95% y acierto.
   relations: s.relations ? { coefSyn: Number(s.relations.syn.toFixed(3)), coefSynCi95: Number(s.relations.synCi95.toFixed(3)), coefCnt: Number(s.relations.cnt.toFixed(3)), coefCntCi95: Number(s.relations.cntCi95.toFixed(3)), accEngine: Number(s.relations.accEngine.toFixed(4)), accWithRelations: Number(s.relations.accRel.toFixed(4)), n: s.relations.n } : null,
+  // ¿Un modelo simple (winrate del campeón en su rol) o reajustar los pesos del motor mejora el acierto de prueba?
+  refit: s.refit ? { engine: Number(s.refit.engine.toFixed(4)), refit: Number(s.refit.refit.toFixed(4)), plusStrength: Number(s.refit.plusStrength.toFixed(4)), strengthCoef: Number(s.refit.strengthCoef.toFixed(3)), strengthCi95: Number(s.refit.strengthCi95.toFixed(3)) } : null,
+  weightMix: s.weightMix ? s.weightMix.map((w: { lane: number; train: number | null; test: number | null }) => ({ lane: w.lane, train: w.train == null ? null : Number(w.train.toFixed(4)), test: w.test == null ? null : Number(w.test.toFixed(4)) })) : null,
   significant: s.global.acc - s.global.ci95 > 0.5,
 };
 const hist: { rows: typeof row[] } = fs.existsSync(HIST) ? JSON.parse(fs.readFileSync(HIST, 'utf8')) : { rows: [] };

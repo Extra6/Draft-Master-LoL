@@ -175,6 +175,8 @@ if (jsonOut) {
     global: { acc: g.acc, n: g.n, ci95: 1.96 * Math.sqrt((g.acc * (1 - g.acc)) / g.n) },
     lanes: { acc: l.acc, n: l.n }, comp: { acc: c.acc, n: c.n }, quartiles: q,
     relations: relRes,
+    refit: { engine: a0, refit: a1, plusStrength: a2, strengthCoef: m2.w[3], strengthCi95: 1.96 * m2.se[3], n: te.length },
+    weightMix: [0, 0.1, 0.2, 0.3, 0.4, 0.5].map((wl) => { const ok = (set: typeof rows) => { const d = set.filter((r) => Math.abs(wl * r.lane + (1 - wl) * r.comp - 50) > 1e-6); return d.length ? d.filter((r) => (wl * r.lane + (1 - wl) * r.comp > 50) === r.blueWon).length / d.length : null; }; return { lane: wl, train: ok(tr), test: ok(te) }; }),
     coef: { lane: m1.w[1], laneCi95: 1.96 * m1.se[1], comp: m1.w[2], compCi95: 1.96 * m1.se[2] },
   }));
 }
