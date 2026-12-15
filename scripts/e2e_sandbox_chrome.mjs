@@ -117,7 +117,13 @@ try {
   step('03. Sin panel duplicado ai-strategic-counsel', await ev(`!document.querySelector('#ai-strategic-counsel')`));
 
   const click = async expr => {
-    const r = await ev(`(()=>{const e=(${expr});if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]})()`);
+    // El elemento puede no existir todavía (re-render de React bajo carga): se espera hasta ~4 s antes de darlo por ausente.
+    let r = null;
+    for (let i = 0; i < 16; i++) {
+      r = await ev(`(()=>{const e=(${expr});if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();if(b.width===0&&b.height===0)return null;return [b.x+b.width/2,b.y+b.height/2]})()`);
+      if (r && typeof r !== 'string') break;
+      await sleep(250);
+    }
     if (!r || typeof r === 'string') return false;
     for (const t of ['mousePressed', 'mouseReleased']) {
       await send('Input.dispatchMouseEvent', { type: t, x: r[0], y: r[1], button: 'left', clickCount: 1 });
@@ -151,6 +157,13 @@ try {
     return ok;
   };
 
+  // Lee un texto esperando (hasta ms) a que cumpla la expresión regular; devuelve el último valor leído.
+  const settleText = async (expr, re, ms = 4000) => {
+    const t0 = Date.now();
+    let v = '';
+    while (Date.now() - t0 < ms) { v = (await ev(expr)) || ''; if (re.test(v)) return v; await sleep(200); }
+    return v;
+  };
   const text = () => ev(`document.body.innerText`);
   // Escenario 4: Interacción condicionada por posición y trayectoria (Alistar W + Veigar E)
   await clearSlot('BLUE', 'TOP');
@@ -172,7 +185,7 @@ try {
   await clearSlot('BLUE', 'MID');
   await place('RED', 'SUPPORT', 'Morgana');
   const toggleOk = await click(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.querySelector('button[data-testid="toggle-role-confirmed"]')`);
-  const redCardText = await ev(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.innerText || ''`);
+  const redCardText = await settleText(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.innerText || ''`, /SIN CONFIRMAR/i);
   step('09. Rol desconocido (?): la tarjeta marca SIN CONFIRMAR', toggleOk && /SIN CONFIRMAR/i.test(redCardText));
   await shot('06_roles_desconocidos');
   await clearSlot('RED', 'SUPPORT');
@@ -182,15 +195,13 @@ try {
   await clearSlot('BLUE', 'JUNGLE');
   await place('BLUE', 'TOP', 'Poppy');
   const roleSwapOk = await click(`(${slotCardExpr('BLUE', 'TOP', 'button[title="Cambiar rol a JUNGLE"]')})?.querySelector('button[title="Cambiar rol a JUNGLE"]')`);
-  await sleep(400);
-  const poppyInJng = await ev(`(${slotExpr('BLUE', 'JUNGLE')})?.innerText || ''`);
+  const poppyInJng = await settleText(`(${slotExpr('BLUE', 'JUNGLE')})?.innerText || ''`, /POPPY/i);
   step('10. Cambio de rol mueve Poppy TOP -> JUNGLE', roleSwapOk && /POPPY/i.test(poppyInJng));
 
   await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
   await sleep(300);
   const undoOk = await click(`[...document.querySelectorAll('[data-testid="settings-draft-actions"] button')].find(b=>/Deshacer/i.test(b.textContent))`);
-  await sleep(400);
-  const poppyBackTop = await ev(`(${slotExpr('BLUE', 'TOP')})?.innerText || ''`);
+  const poppyBackTop = await settleText(`(${slotExpr('BLUE', 'TOP')})?.innerText || ''`, /POPPY/i);
   step('11. Deshacer revierte el cambio de rol', undoOk && /POPPY/i.test(poppyBackTop));
 
   const banBlueOk = await click(`[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>28&&r.width<64&&r.height>28&&r.height<64&&r.y<150&&r.x>360&&r.x<700})[0]`);
@@ -365,14 +376,14 @@ try {
   const payload = Buffer.from(JSON.stringify({ v: 1, b: ['Ahri', 'Vi', null, 'Jinx', 'Lulu'], r: ['Aatrox', null, 'Syndra', 'Ezreal', 'Nami'], bb: ['Zed'], rb: [], t: 0, s: 'BLUE' })).toString('base64url');
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?share=1#d=${payload}` });
   const consumed = await waitFor(`location.hash === ''`, 15000); // el efecto de carga limpia el hash al terminar
-  await sleep(600);
-  const supText = await ev(`(${slotExpr('BLUE', 'SUPPORT')})?.innerText || ''`);
-  const adcText = await ev(`(${slotExpr('RED', 'ADC')})?.innerText || ''`);
+  const supText = await settleText(`(${slotExpr('BLUE', 'SUPPORT')})?.innerText || ''`, /LULU/i, 8000);
+  const adcText = await settleText(`(${slotExpr('RED', 'ADC')})?.innerText || ''`, /EZREAL/i, 8000);
   step('16. Enlace compartido carga el draft en el tablero (Lulu SUP azul, Ezreal ADC rojo)', consumed && /LULU/i.test(supText) && /EZREAL/i.test(adcText), `${supText.slice(0, 30)} | ${adcText.slice(0, 30)}`);
 } catch (e) { step('16. Enlace compartido', false, e.message); }
 
 // Escenario 17: Accesibilidad (nombres en botones, Escape y retorno de foco en modales/drawer)
 try {
+  await waitFor(`!!document.querySelector('[data-testid="settings-trigger-btn"]') && !!document.querySelector('[data-testid="nav-group-labs"]')`, 15000);
   const missingNames = await ev(`(() => {
     const btns = [...document.querySelectorAll('button')].filter(b => {
       const r = b.getBoundingClientRect();
