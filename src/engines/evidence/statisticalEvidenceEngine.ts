@@ -19,6 +19,7 @@
  *  5. Cero datos inventados: si falta evidencia o se rechaza el parche, devuelve señal neutra (0).
  */
 
+import { ladderSummary } from '../../utils/ladderMeta';
 import rawLadder from '../../data/ladderMeta.json';
 import type { DraftState, Role, Side } from '../../types';
 import { getChampionCapabilities } from '../../utils/championCapabilities';
@@ -1111,7 +1112,7 @@ export function evaluatePickBanUrgency(
     const statEdge = (prio.tierScore - 50) * 0.025; // acotado <= ±0.85
     urgencyBonus += statEdge;
     if (Math.abs(statEdge) >= 0.2) {
-      reasons.push(`prioridad parche ${TARGET_PATCH} (${prio.shrunkWinRate !== null ? `WR ${(prio.shrunkWinRate * 100).toFixed(1)}%` : `presencia ${(prio.presence * 100).toFixed(0)}%`}, n=${Math.round(prio.games)})`);
+      reasons.push(`prioridad parche ${ladderSummary()?.newestPatch ?? TARGET_PATCH} (${prio.shrunkWinRate !== null ? `WR ${(prio.shrunkWinRate * 100).toFixed(1)}%` : `presencia ${(prio.presence * 100).toFixed(0)}%`}, n=${Math.round(prio.games)})`);
     }
   } else if (!prio.patchVerified && prio.tierScore !== null && prio.reliabilityTier === 'STATISTICALLY_RELIABLE') {
     urgencyBonus += (prio.tierScore - 50) * 0.01;
