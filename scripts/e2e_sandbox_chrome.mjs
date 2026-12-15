@@ -603,6 +603,8 @@ try {
 
 // Escenario 26: overlay de la companion app (modo demo en navegador): recomendaciones y rival solo "Pick N"
 try {
+  // El overlay real es una ventana angosta (480 px): por debajo de 900 px usa la lista; el panel completo se prueba en 26e.
+  await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 900, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
   const ok26 = await waitFor(`document.querySelectorAll('[data-testid="overlay-rec"]').length >= 3`, 30000);
   const enemies = await ev(`document.querySelector('[data-testid="overlay-enemies"]')?.innerText || ''`);
@@ -643,6 +645,22 @@ try {
   step('26d. Overlay: detalle expandible, vista compacta, secciones plegables y roles en el tablero', detail && compactOk && collapsed && /TOP/.test(roles) && /SUPPORT/.test(roles), JSON.stringify({ detail, compactOk, collapsed, roles: roles.replace(/\n/g, ' ') }));
 } catch (e) { step('26d. Overlay detalle/compacto', false, e.message); }
 
+// Escenario 26e: panel completo (ventana ancha): foco, sinergias, counters, fuerza por fase y duelo
+try {
+  await send('Emulation.setDeviceMetricsOverride', { width: 1180, height: 760, deviceScaleFactor: 1, mobile: false });
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
+  const okd = await waitFor(`!!document.querySelector('[data-testid="dash-focus"]') && document.querySelectorAll('[data-testid="dash-rec"]').length >= 10 && document.querySelectorAll('[data-testid="dash-pair-value"]').length >= 3`, 30000);
+  const total0 = await ev(`document.querySelector('[data-testid="dash-total"]')?.innerText || ''`);
+  await click(`document.querySelectorAll('[data-testid="dash-rec"]')[1]`);
+  await new Promise((r) => setTimeout(r, 400));
+  const total1 = await ev(`document.querySelector('[data-testid="dash-total"]')?.innerText || ''`);
+  await click(`document.querySelector('[data-testid="dash-lane"] button')`);
+  const duel = await waitFor(`/Trades/.test(document.querySelector('[data-testid="dash-duel"]')?.innerText || '')`, 4000);
+  const phases = await ev(`document.querySelector('[data-testid="dash-team"]')?.innerText || ''`);
+  step('26e. Overlay panel completo: foco, recomendaciones, sinergia/counter, fuerza por fase y duelo', okd && total0 !== '' && total1 !== '' && total0 !== total1 && duel && /temprana/i.test(phases), JSON.stringify({ okd, total0, total1, duel }));
+  await send('Emulation.clearDeviceMetricsOverride');
+} catch (e) { step('26e. Overlay panel completo', false, e.message); }
+
 // Escenario 26b: draft terminado → runas e ítems razonados (varias opciones)
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&build=1` });
@@ -651,6 +669,7 @@ try {
   step('26b. Overlay: runas e ítems con varias opciones razonadas', ok && /Jinx|Runas|Runes/.test(txt) && !/ovl\./.test(txt), txt.slice(0, 160).replace(/\n/g, ' | '));
 } catch (e) { step('26b. Overlay build', false, e.message); }
 
+await send('Emulation.clearDeviceMetricsOverride');
 // Escenario 27: scouting de rivales en el overlay (demo): etiquetas y consejos concretos
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&scout=1` });
@@ -721,6 +740,7 @@ try {
 
 // Escenario 33: con el draft cerrado se puede volver a Picks/Bans con la pestaña; el draft en curso no ofrece Build sin campeón
 try {
+  await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 900, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&build=1` });
   await waitFor(`!!document.querySelector('[data-testid="overlay-build"]')`, 30000);
   await click(`document.querySelector('[data-testid="overlay-tab-draft"]')`);
@@ -730,6 +750,7 @@ try {
   step('33. Overlay: pestañas Draft/Build (Build solo con campeón elegido)', okA && okB, JSON.stringify({ okA, okB }));
 } catch (e) { step('33. Overlay pestañas', false, e.message); }
 
+await send('Emulation.clearDeviceMetricsOverride');
 // Escenario 34: historial del roster: filtros por jugador, análisis a demanda de una partida resumida y botón Volver (Riot API simulada)
 try {
   const fx = JSON.parse(fs.readFileSync(new URL('./fixtures/demo_postgame.json', import.meta.url), 'utf8'));

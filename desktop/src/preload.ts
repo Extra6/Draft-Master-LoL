@@ -47,6 +47,7 @@ if (trusted) contextBridge.exposeInMainWorld('draftmasterDesktop', {
   openHistory() { ipcRenderer.send('app:open-history'); },
   setClickThrough(enabled: boolean) { ipcRenderer.send('overlay:clickthrough', enabled); },
   hide() { ipcRenderer.send('overlay:hide'); },
+  setExpanded(expanded: boolean) { ipcRenderer.send('overlay:expand', Boolean(expanded)); },
   setHover(over: boolean) { ipcRenderer.send('overlay:hover', over); },
   onClickThrough(cb: (v: boolean) => void) {
     const handler = (_e: unknown, v: boolean) => cb(Boolean(v));

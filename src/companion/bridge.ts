@@ -16,6 +16,8 @@ export interface DraftmasterDesktopBridge {
   openHistory?: () => void;
   setClickThrough: (enabled: boolean) => void;
   hide: () => void;
+  /** Agranda (panel completo) o reduce la ventana del overlay. Solo en versiones nuevas de la app de escritorio. */
+  setExpanded?: (expanded: boolean) => void;
   setHover?: (over: boolean) => void;
   onClickThrough?: (cb: (v: boolean) => void) => () => void;
 }

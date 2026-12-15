@@ -199,6 +199,18 @@ if (!gotLock) { app.quit(); } else {
     ipcMain.on('app:open-history', () => openHistoryWindow());
     ipcMain.on('overlay:clickthrough', (_e, v: unknown) => { setClickThrough(Boolean(v)); refreshTray(); });
     ipcMain.on('overlay:hide', () => overlay?.hide());
+    // Panel completo: ventana ancha centrada en la pantalla; al volver se restaura el tamaño y la posición anteriores.
+    let narrowBounds: Electron.Rectangle | null = null;
+    ipcMain.on('overlay:expand', (_e, expanded: unknown) => {
+      if (!overlay || overlay.isDestroyed()) return;
+      const { workArea } = screen.getDisplayMatching(overlay.getBounds());
+      if (expanded) {
+        narrowBounds = overlay.getBounds();
+        const w = Math.min(1180, workArea.width - 40), h = Math.min(720, workArea.height - 40);
+        overlay.setBounds({ x: workArea.x + Math.round((workArea.width - w) / 2), y: workArea.y + Math.round((workArea.height - h) / 2), width: w, height: h });
+      } else if (narrowBounds) { overlay.setBounds(narrowBounds); narrowBounds = null; }
+      else overlay.setSize(480, Math.min(900, workArea.height - 60));
+    });
     // Con clic-a-través activo, solo la barra de controles es clicable: el renderer avisa cuándo el mouse está sobre ella.
     ipcMain.on('overlay:hover', (_e, over: unknown) => { if (clickThrough) overlay?.setIgnoreMouseEvents(!over, { forward: true }); });
 

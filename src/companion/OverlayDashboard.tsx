@@ -1,0 +1,172 @@
+/**
+ * Panel completo del overlay (ventana ancha). Columnas:
+ *  - izquierda: el campeón en foco (puntajes, maestría, WR, sinergia/counter promedio) y la grilla de recomendaciones;
+ *  - centro: tu línea contra cada rival y la fuerza de ambos equipos por fase;
+ *  - derecha: sinergia con cada aliado, counter contra cada rival y la lectura del duelo elegido.
+ * Todo viene del motor y de la evidencia de ladder; donde falta muestra se muestra "–".
+ */
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useTranslation } from '../i18n';
+import type { Champion, Role } from '../types';
+import type { CompanionState } from './lcuMapper';
+import type { PersonalizedRecommendation, PlayerProfile } from './playerProfile';
+import { computeFocusInsight, teamStats, type FocusInsight, type PairValue } from './overlayInsights';
+import { buildMatchupCoach } from '../matchup/matchupCoach';
+import { loadLadderRelations } from '../utils/ladderRelations';
+import OverlayBuild from './OverlayBuild';
+
+const sg = (n: number | null, d = 1) => (n === null ? '–' : `${n > 0 ? '+' : ''}${n.toFixed(d)}`);
+const col = (n: number | null) => (n === null ? 'text-lo-silver/60' : n >= 1 ? 'text-emerald-300' : n <= -1 ? 'text-red-300' : 'text-amber-300');
+const ROLE_ES: Record<Role, string> = { TOP: 'TOP', JUNGLE: 'JUNGLA', MID: 'MID', ADC: 'ADC', SUPPORT: 'SUPPORT' };
+
+function Icon({ c, size = 36, ring = '', dim = false }: { c?: Champion; size?: number; ring?: string; dim?: boolean }) {
+  if (!c) return <div style={{ width: size, height: size }} className={`rounded bg-white/10 border border-white/10 ${ring}`} />;
+  return <img src={c.image} alt={c.name} width={size} height={size} draggable={false} className={`rounded border border-white/20 ${dim ? 'opacity-60' : ''} ${ring}`} />;
+}
+function Panel({ title, children, testid }: { title: string; children: ReactNode; testid?: string }) {
+  return <section data-testid={testid} className="rounded-lg border border-white/10 bg-white/5 p-2"><h3 className="text-[10px] uppercase tracking-wide text-lo-gold mb-1.5">{title}</h3>{children}</section>;
+}
+function Stat({ label, value, tone = '' }: { label: string; value: string; tone?: string }) {
+  return <div className="flex items-baseline justify-between gap-2 text-[11px]"><span className="text-lo-silver">{label}</span><b className={`tabular-nums ${tone}`}>{value}</b></div>;
+}
+function VersusBar({ left, right, max = 4, fmt }: { left: number | null; right: number | null; max?: number; fmt?: (v: number | null) => string }) {
+  const f = fmt ?? ((v: number | null) => (v === null ? '–' : v.toFixed(1)));
+  const pct = (v: number | null) => (v === null ? 0 : Math.max(0, Math.min(100, (v / max) * 100)));
+  return (
+    <div className="flex items-center gap-2 text-[11px]">
+      <span className="w-8 text-right tabular-nums text-sky-300">{f(left)}</span>
+      <div className="flex-1 flex h-2 rounded overflow-hidden bg-black/40"><div className="flex justify-end" style={{ width: '50%' }}><div className="bg-sky-400/80" style={{ width: `${pct(left)}%` }} /></div><div className="flex" style={{ width: '50%' }}><div className="bg-red-400/80" style={{ width: `${pct(right)}%` }} /></div></div>
+      <span className="w-8 tabular-nums text-red-300">{f(right)}</span>
+    </div>
+  );
+}
+
+export interface DashboardProps {
+  state: CompanionState; champ: (id: string | null | undefined) => Champion | undefined; recs: PersonalizedRecommendation[]; banRecs: PersonalizedRecommendation[];
+  profile: PlayerProfile; personal: boolean; allyIds: string[]; showBuild: boolean;
+}
+
+export default function OverlayDashboard({ state, champ, recs, banRecs, profile, personal, allyIds, showBuild }: DashboardProps) {
+  const { t } = useTranslation();
+  const [rel, setRel] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [enemyFocus, setEnemyFocus] = useState<string | null>(null);
+  useEffect(() => { let on = true; loadLadderRelations().then(() => on && setRel(true)); return () => { on = false; }; }, []);
+
+  const role = state.myRole;
+  const me = state.allies.find((a) => a.isMe);
+  const myPickId = me?.championId ?? null;
+  const focusId = picked ?? myPickId ?? me?.intentChampionId ?? recs[0]?.championId ?? null;
+  const focusRec = recs.find((r) => r.championId === focusId) ?? null;
+  const enemies = state.enemyPickedIds.filter(Boolean);
+  const alliesPicked = state.allies.map((a) => ({ id: (a.isMe ? focusId : a.championId ?? a.intentChampionId) ?? '', role: a.role }));
+  const insight = useMemo<FocusInsight | null>(() => (focusId && role && rel ? computeFocusInsight(focusId, role, alliesPicked.filter((a) => !!a.id), enemies) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [focusId, role, rel, state.allies, state.enemyPickedIds]);
+  const myIds = alliesPicked.map((a) => a.id).filter(Boolean);
+  const mine = useMemo(() => teamStats(myIds), [myIds.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const theirs = useMemo(() => teamStats(enemies), [enemies.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const coach = useMemo(() => { if (!focusId || !role || !enemyFocus) return null; try { return buildMatchupCoach(role, focusId, enemyFocus); } catch { return null; } }, [focusId, role, enemyFocus]);
+  const pc = focusId ? profile.champions[focusId] : undefined;
+  const wr = insight?.championWinRate;
+  const dash = '–';
+  const ph = (v: number | null) => (v === null ? dash : v.toFixed(1));
+  const adv = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
+
+  return (
+    <div data-testid="overlay-dashboard" className="grid gap-2" style={{ gridTemplateColumns: 'minmax(250px,1fr) minmax(300px,1.3fr) minmax(250px,1fr)' }}>
+      {/* Izquierda */}
+      <div className="space-y-2 min-w-0">
+        <Panel title={t('ovl.dash.focus')} testid="dash-focus">
+          <div className="flex items-center gap-2 mb-1.5">
+            <Icon c={champ(focusId)} size={44} ring="ring-2 ring-lo-gold" />
+            <div className="min-w-0"><div className="font-bold text-sm truncate">{champ(focusId)?.name ?? dash}</div><div className="text-[10px] text-lo-silver">{role ? ROLE_ES[role] : dash}{!picked && !myPickId && me?.intentChampionId ? ` · ${t('ovl.dash.hover')}` : ''}</div></div>
+            {picked && <button type="button" onClick={() => setPicked(null)} className="ml-auto text-[10px] underline text-lo-silver hover:text-lo-gold">{t('ovl.dash.auto')}</button>}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 mb-1.5">
+            <div className="rounded bg-lo-gold/15 border border-lo-gold/40 p-1.5 text-center"><div className="text-[9px] uppercase text-lo-silver">{t('ovl.col.total')}</div><div data-testid="dash-total" className="text-lg font-bold text-lo-gold tabular-nums">{focusRec ? Math.round(focusRec.overallScore ?? focusRec.baseScore) : dash}</div></div>
+            <div className="rounded bg-white/5 border border-white/10 p-1.5 text-center"><div className="text-[9px] uppercase text-lo-silver">{t('ovl.col.lane')} / {t('ovl.col.comp')}</div><div className="text-lg font-bold tabular-nums"><span className={col(focusRec?.deltaLane ?? null)}>{focusRec && typeof focusRec.deltaLane === 'number' ? sg(focusRec.deltaLane, 0) : dash}</span><span className="text-lo-silver/50"> / </span><span className={col(focusRec?.deltaComp ?? null)}>{focusRec && typeof focusRec.deltaComp === 'number' ? sg(focusRec.deltaComp, 0) : dash}</span></div></div>
+          </div>
+          <Stat label={t('ovl.dash.mastery')} value={personal && pc && pc.points > 0 ? `M${pc.level} · ${pc.points >= 1000 ? Math.round(pc.points / 1000) + 'k' : pc.points}` : dash} />
+          <Stat label={t('ovl.dash.wr')} value={wr != null ? `${(wr * 100).toFixed(1)}%` : dash} tone={wr != null ? (wr >= 0.52 ? 'text-emerald-300' : wr <= 0.48 ? 'text-red-300' : 'text-amber-300') : ''} />
+          <Stat label={t('ovl.dash.synAvg')} value={sg(insight?.synAvg ?? null)} tone={col(insight?.synAvg ?? null)} />
+          <Stat label={t('ovl.dash.cntAvg')} value={sg(insight?.cntAvg ?? null)} tone={col(insight?.cntAvg ?? null)} />
+          <Stat label={t('ovl.dash.ad')} value={mine.physical === null ? dash : `${Math.round(mine.physical * 100)}%`} tone={mine.physical !== null && (mine.physical > 0.8 || mine.physical < 0.2) ? 'text-red-300' : ''} />
+          <Stat label={t('ovl.dash.early')} value={sg(adv(mine.early, theirs.early))} tone={col(adv(mine.early, theirs.early))} />
+        </Panel>
+        <Panel title={t('ovl.dash.recs')} testid="dash-recs">
+          <div className="grid grid-cols-5 gap-1">
+            {recs.slice(0, 20).map((r) => (
+              <button key={r.championId} type="button" data-testid="dash-rec" aria-pressed={r.championId === focusId} onClick={() => setPicked(r.championId)} title={`${champ(r.championId)?.name ?? r.championId}\n${r.reasoning}`} className={`flex flex-col items-center rounded p-0.5 ${r.championId === focusId ? 'bg-lo-gold/20 ring-1 ring-lo-gold' : 'hover:bg-white/10'}`}>
+                <Icon c={champ(r.championId)} size={38} />
+                <span className="text-[10px] leading-tight tabular-nums"><b className="text-lo-gold">{Math.round(r.overallScore ?? r.baseScore)}</b> <span className={col(r.deltaLane ?? null)}>({typeof r.deltaLane === 'number' ? sg(r.deltaLane, 0) : dash})</span></span>
+              </button>
+            ))}
+          </div>
+          {recs.length === 0 && <p className="text-[11px] text-lo-silver">{t('overlay.rec.loading')}</p>}
+        </Panel>
+        {banRecs.length > 0 && (
+          <Panel title={t('ovl.bans')} testid="dash-bans">
+            <div className="flex flex-wrap gap-1">{banRecs.map((r) => <span key={r.championId} className="flex flex-col items-center" title={`${champ(r.championId)?.name ?? r.championId}\n${r.reasoning}`}><Icon c={champ(r.championId)} size={30} /><span className="text-[9px] text-lo-gold font-bold">{Math.round(r.overallScore ?? r.baseScore)}</span></span>)}</div>
+          </Panel>
+        )}
+      </div>
+
+      {/* Centro */}
+      <div className="space-y-2 min-w-0">
+        <Panel title={t('ovl.dash.laneVs')} testid="dash-lane">
+          {enemies.length === 0 ? <p className="text-[11px] text-lo-silver">{t('ovl.dash.noEnemies')}</p> : (
+            <ul className="space-y-1">{insight?.counter.map((c) => <PairRow key={c.id} c={champ(c.id)} me={champ(focusId)} v={c} active={enemyFocus === c.id} onClick={() => setEnemyFocus(enemyFocus === c.id ? null : c.id)} />)}</ul>
+          )}
+          <p className="text-[9px] text-lo-silver/60 mt-1">{t('ovl.dash.noRoleNote')}</p>
+        </Panel>
+        <Panel title={t('ovl.dash.teamStats')} testid="dash-team">
+          <div className="flex justify-between text-[9px] uppercase text-lo-silver/70 mb-1"><span className="text-sky-300">{t('ovl.dash.myTeam')}</span><span className="text-red-300">{t('ovl.dash.enemyTeam')}</span></div>
+          <div className="space-y-1.5">
+            {([['early', t('ovl.dash.early')], ['mid', t('ovl.dash.mid')], ['late', t('ovl.dash.late')]] as const).map(([k, label]) => (
+              <div key={k}><div className="text-[10px] text-lo-silver mb-0.5">{label}</div><VersusBar left={mine[k]} right={theirs[k]} /></div>
+            ))}
+            <div><div className="text-[10px] text-lo-silver mb-0.5">{t('ovl.dash.ad')}</div><VersusBar left={mine.physical} right={theirs.physical} max={1} fmt={(v) => (v === null ? dash : `${Math.round(v * 100)}%`)} /></div>
+            <div><div className="text-[10px] text-lo-silver mb-0.5">{t('ovl.dash.frontline')}</div><VersusBar left={mine.frontline} right={theirs.frontline} max={3} fmt={(v) => (v === null ? dash : String(v))} /></div>
+          </div>
+        </Panel>
+        {showBuild && focusId && role && (
+          <Panel title={t('ovl.tab.build')} testid="dash-build"><OverlayBuild championId={focusId} championName={champ(focusId)?.name ?? focusId} role={role} allies={allyIds} enemies={state.enemyPickedIds} /></Panel>
+        )}
+      </div>
+
+      {/* Derecha */}
+      <div className="space-y-2 min-w-0">
+        <Panel title={t('ovl.dash.synergy')} testid="dash-synergy">
+          <ul className="space-y-1">{insight?.synergy.length ? insight.synergy.map((s) => <PairRow key={s.id} c={champ(s.id)} me={champ(focusId)} v={s} sub={s.role ? ROLE_ES[s.role] : undefined} />) : <li className="text-[11px] text-lo-silver">{dash}</li>}</ul>
+        </Panel>
+        <Panel title={t('ovl.dash.counter')} testid="dash-counter">
+          <ul className="space-y-1">{insight?.counter.length ? insight.counter.map((s) => <PairRow key={s.id} c={champ(s.id)} me={champ(focusId)} v={s} enemy />) : <li className="text-[11px] text-lo-silver">{dash}</li>}</ul>
+        </Panel>
+        <Panel title={enemyFocus ? t('ovl.dash.duel', { n: champ(enemyFocus)?.name ?? enemyFocus }) : t('ovl.dash.duelPick')} testid="dash-duel">
+          {!coach ? <p className="text-[11px] text-lo-silver">{t('ovl.dash.duelHelp')}</p> : (
+            <div className="space-y-1 text-[11px]">
+              <p className="text-lo-beige leading-snug">{coach.verdict}</p>
+              <ul className="space-y-0.5">{coach.windows.map((w) => <li key={w.phase} className="flex justify-between"><span className="text-lo-silver">{w.phase === 'EARLY' ? t('ovl.dash.early') : w.phase === 'MID' ? t('ovl.dash.mid') : t('ovl.dash.late')}</span><b className={w.edge === 'YOU' ? 'text-emerald-300' : w.edge === 'ENEMY' ? 'text-red-300' : 'text-amber-300'}>{w.edge === 'YOU' ? t('ovl.dash.edgeYou') : w.edge === 'ENEMY' ? t('ovl.dash.edgeEnemy') : t('ovl.dash.edgeEven')}</b></li>)}</ul>
+              <p className="text-lo-silver"><b>{t('ovl.dash.trades')}</b> {coach.trades.text}</p>
+              <p className="text-lo-silver"><b>{t('ovl.dash.allin')}</b> {coach.allIn.text}</p>
+            </div>
+          )}
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+function PairRow({ c, me, v, sub, enemy = false, active = false, onClick }: { key?: string | number; c?: Champion; me?: Champion; v: PairValue; sub?: string; enemy?: boolean; active?: boolean; onClick?: () => void }) {
+  const body = (
+    <>
+      <span className="flex items-center"><Icon c={me} size={24} /><span className="-ml-2"><Icon c={c} size={28} ring={enemy ? 'ring-1 ring-red-400/70' : 'ring-1 ring-sky-400/70'} /></span></span>
+      <span className="min-w-0 flex-1 text-left"><span className="block text-[11px] truncate">{c?.name ?? v.id}</span>{(sub || v.games > 0) && <span className="block text-[9px] text-lo-silver/60">{sub ? `${sub} · ` : ''}{v.games > 0 ? `${Math.round(v.games)}p` : ''}</span>}</span>
+      <b data-testid="dash-pair-value" className={`tabular-nums text-xs ${col(v.value)}`}>{sg(v.value)}</b>
+    </>
+  );
+  return onClick
+    ? <li><button type="button" onClick={onClick} aria-pressed={active} className={`w-full flex items-center gap-2 rounded px-1 py-0.5 ${active ? 'bg-lo-gold/15 ring-1 ring-lo-gold/60' : 'hover:bg-white/10'}`}>{body}</button></li>
+    : <li className="flex items-center gap-2 px-1 py-0.5">{body}</li>;
+}

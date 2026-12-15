@@ -11,6 +11,7 @@ import MatchupCoachCard from '../matchup/MatchupCoachCard';
 import BuildAdvisorCard from '../builds/BuildAdvisorCard';
 import InGamePanel from './InGamePanel';
 import OverlayBuild from './OverlayBuild';
+import OverlayDashboard from './OverlayDashboard';
 import { useRosterHistorySync } from './useRosterHistorySync';
 import { loadOverlaySettings, saveOverlaySettings, DEFAULT_OVERLAY_SETTINGS, type OverlaySettings } from './overlaySettings';
 import type { LiveClientData } from './inGame';
@@ -23,6 +24,12 @@ import { augmentProfileWithHistory, buildPlayerProfile, personalizeRecommendatio
 
 const ROLE_ORDER: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 const ROLE_ES: Record<Role, string> = { TOP: 'TOP', JUNGLE: 'JUNGLA', MID: 'MID', ADC: 'ADC', SUPPORT: 'SUPPORT' };
+
+function useWideLayout(min = 900): boolean {
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= min);
+  useEffect(() => { const f = () => setWide(window.innerWidth >= min); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, [min]);
+  return wide;
+}
 
 function useChampions(): Champion[] {
   const [champs, setChamps] = useState<Champion[]>([]);
@@ -173,6 +180,7 @@ export default function OverlayApp() {
   const demoLive = demo && demoParams.get('live') === '1';
   const demoBuild = demo && demoParams.get('build') === '1';
   const champions = useChampions();
+  const wide = useWideLayout();
   const [session, setSession] = useState<LcuSession | null>(demo && !demoPost ? (demoBuild ? DEMO_SESSION_DONE : DEMO_SESSION) : null);
   const [status, setStatus] = useState<CompanionConnectionStatus>(demo && !demoPost ? 'CHAMP_SELECT' : 'CLIENT_CLOSED');
   const [profileRaw, setProfileRaw] = useState<LcuProfileRaw | null>(demo ? DEMO_PROFILE_RAW : null);
@@ -244,9 +252,9 @@ export default function OverlayApp() {
       if (cfg.hideUnknown && profile.hasData) { const known = out.filter((r) => r.personal.comfort !== 'NONE'); if (known.length >= 3) out = known; }
       if (cfg.sort === 'lane') out = [...out].sort((a, b) => (b.deltaLane ?? -99) - (a.deltaLane ?? -99));
       else if (cfg.sort === 'comp') out = [...out].sort((a, b) => (b.deltaComp ?? -99) - (a.deltaComp ?? -99));
-      return out.slice(0, cfg.picks);
+      return out.slice(0, wide ? Math.max(cfg.picks, 15) : cfg.picks);
     } catch { return []; }
-  }, [state, champions, profile, cfg.masteryWeight, cfg.hideUnknown, cfg.sort, cfg.picks]);
+  }, [state, champions, profile, cfg.masteryWeight, cfg.hideUnknown, cfg.sort, cfg.picks, wide]);
   const banRecs: PersonalizedRecommendation[] = useMemo(() => {
     if (!state || champions.length === 0) return [];
     try { return getBuilderRecommendationsDeterministic(state.draft, 'BAN', champions, undefined, state.mySide, { maxBanRecs: cfg.bans }).recommendations.slice(0, cfg.bans).map((r) => ({ ...r, baseScore: r.overallScore ?? 50, personal: { comfort: 'KNOWN' as ComfortLevel, bonus: 0, note: '' } })); } catch { return []; }
@@ -291,6 +299,7 @@ export default function OverlayApp() {
             {bridge?.openHistory && (
               <button type="button" data-testid="overlay-history" onClick={() => bridge.openHistory?.()} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">{t('overlay.history')}</button>
             )}
+            {bridge?.setExpanded && <button type="button" data-testid="overlay-expand" title={wide ? t('ovl.dash.shrink') : t('ovl.dash.expand')} onClick={() => bridge.setExpanded?.(!wide)} className="px-2 py-0.5 rounded border border-white/15 text-[10px] hover:text-lo-gold">{wide ? '⤡' : '⤢'}</button>}
             <button type="button" data-testid="overlay-compact-btn" aria-pressed={cfg.compact} title={t('ovl.set.compact')} onClick={() => setSettings({ compact: !cfg.compact })} className={`px-2 py-0.5 rounded border text-[10px] ${cfg.compact ? 'border-lo-gold text-lo-gold' : 'border-white/15 hover:text-lo-gold'}`}>▦</button>
             <button type="button" data-testid="overlay-settings-btn" aria-pressed={showSettings} onClick={() => setShowSettings((v) => !v)} className={`px-2 py-0.5 rounded border text-[10px] ${showSettings ? 'border-lo-gold text-lo-gold' : 'border-white/15 hover:text-lo-gold'}`}>⚙ {t('ovl.set.title')}</button>
             {bridge && (
@@ -362,7 +371,7 @@ export default function OverlayApp() {
           {state && !game && (
             <>
               <div className={`font-bold text-sm ${state.myTurn ? 'text-lo-gold animate-pulse' : 'text-lo-silver'}`} data-testid="overlay-turn">{turnText}</div>
-              <div className="flex items-start justify-between gap-2" data-testid="overlay-teams">
+              <div className={`flex items-start gap-2 ${wide ? 'justify-center gap-8' : 'justify-between'}`} data-testid="overlay-teams">
                 <div className="flex gap-1" data-testid="overlay-allies">
                   {ROLE_ORDER.map((role, i) => {
                     const a = state.allies.find((x) => x.role === role) ?? state.allies[i];
@@ -394,7 +403,9 @@ export default function OverlayApp() {
                 return <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1" data-testid="overlay-banned">{group(mine, t('ovl.banned.mine'), 'overlay-banned-mine')}{group(theirs, t('ovl.banned.theirs'), 'overlay-banned-theirs')}</div>;
               })()}
 
-              {showBuild && buildChamp ? (
+              {wide && state.myRole ? (
+                <OverlayDashboard state={state} champ={champ} recs={pickRecs} banRecs={bansOpen ? banRecs : []} profile={profile} personal={profile.hasData} allyIds={allyIds} showBuild={showBuild} />
+              ) : showBuild && buildChamp ? (
                 <OverlayBuild championId={buildChamp} championName={champ(buildChamp)?.name ?? buildChamp} role={state.myRole as Role} allies={allyIds} enemies={state.enemyPickedIds} />
               ) : (
                 <>
