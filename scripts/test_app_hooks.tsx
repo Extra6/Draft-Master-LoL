@@ -4,7 +4,7 @@
  * Ejecutar: npm run test:hooks   (requiere jsdom: npm i -D jsdom)
  */
 import fs from 'node:fs';
-import ts from 'typescript';
+import ts from '@typescript/typescript6';
 import { JSDOM } from 'jsdom';
 
 let failed = 0;

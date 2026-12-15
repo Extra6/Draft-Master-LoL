@@ -8,7 +8,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import { exec } from "child_process";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import { dispatchAuthRequest } from "./server/auth/http";
 import { getDatabaseConfigurationState } from "./server/db/client";
 import { dispatchGeminiRequest } from "./server/geminiHttp";
@@ -171,7 +171,7 @@ async function startServer() {
         }
       },
     }));
-    app.get("*", (req, res) => {
+    app.get("/{*splat}", (req, res) => {
       if (req.path.startsWith("/api/")) {
         sendJson(res, 404, { code: "API_ROUTE_NOT_FOUND", error: "Ruta de API no encontrada." });
         return;

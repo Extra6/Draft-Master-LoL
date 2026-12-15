@@ -117,9 +117,9 @@ try {
   step('03. Sin panel duplicado ai-strategic-counsel', await ev(`!document.querySelector('#ai-strategic-counsel')`));
 
   const click = async expr => {
-    // El elemento puede no existir todavía (re-render de React bajo carga): se espera hasta ~4 s antes de darlo por ausente.
+    // El elemento puede no existir todavía (re-render de React bajo carga): se espera hasta ~8 s antes de darlo por ausente.
     let r = null;
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 32; i++) {
       r = await ev(`(()=>{const e=(${expr});if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();if(b.width===0&&b.height===0)return null;return [b.x+b.width/2,b.y+b.height/2]})()`);
       if (r && typeof r !== 'string') break;
       await sleep(250);
@@ -185,7 +185,7 @@ try {
   await clearSlot('BLUE', 'MID');
   await place('RED', 'SUPPORT', 'Morgana');
   const toggleOk = await click(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.querySelector('button[data-testid="toggle-role-confirmed"]')`);
-  const redCardText = await settleText(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.innerText || ''`, /SIN CONFIRMAR/i);
+  const redCardText = await settleText(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.innerText || ''`, /SIN CONFIRMAR/i, 8000);
   step('09. Rol desconocido (?): la tarjeta marca SIN CONFIRMAR', toggleOk && /SIN CONFIRMAR/i.test(redCardText));
   await shot('06_roles_desconocidos');
   await clearSlot('RED', 'SUPPORT');

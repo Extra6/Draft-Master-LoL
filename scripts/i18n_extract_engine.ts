@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
+import ts from '@typescript/typescript6';
 
 const SKIP_DIRS = ['src/i18n', 'src/data'];
 const ES_HINT = /[áéíóúñ¿¡Á-ÚÑ]|\b(el|la|los|las|de|del|con|para|por|que|una|un|sin|su|se|es|en|al|y|o|más|ya|no|si|le|lo|tu|tus|sus|hay|sobre|entre|tras|ante|cuando|como|pero|esta|este|esto|ese|esa)\b/i;
