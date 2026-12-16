@@ -9,7 +9,7 @@ import { getChampionLaneProfile, ChampionLaneProfile, LaneRating } from './champ
 import { calculateLaneValue } from './laneValueEngine';
 import { isGeneralizedSplitPusher, isPeelerChampion } from './relationshipEngine';
 import { getChampionRoleProfile, getRoleViabilityAssessment } from './championRoles';
-import { getAbilityModels } from '../engines/interactions';
+import { getAbilityModels, getAbilityMobilityGuardProfile } from '../engines/interactions';
 import { analyzeHolisticInteraction } from '../engines/composition/compInteractionEngine';
 
 import type { Role, TeamCompositionParticipant, CompositionMatchupInput, CompositionVerdict, InteractionBreakdown, DraftPhase, WinConditionState, DraftCompletenessInfo, WinConditionType, LedgerCategory, MechanicalTraceEvent, CompositionValueAnalysis, CompositionLedgerEntry, DamageType, TeamSystemProfile, PlanViabilityStatus, PlanViability, RoleResourceEconomy, InitiatorTool, PeelDisengageTool, FlankDiverTool, FrontlineAnchorTool, SustainedShredTool, ArtilleryPokerTool, SideLaneDuelistTool, HypercarryTool, WomboSetupTool, WomboConsumerTool } from './compositionValueTypes';
@@ -24,6 +24,26 @@ export function identifyTeamWinConditions(
   const enemyParticipants = opp ? (Array.isArray(opp) ? opp : (opp.participants || [])) : [];
   const allySquad = evaluateParticipants(allyParticipants);
   const enemySquad = evaluateParticipants(enemyParticipants);
+
+  const getEnemyBypassProfile = (b: EvaluatedParticipant) => {
+    const mobGuard = getAbilityMobilityGuardProfile(b.championId);
+    const models = getAbilityModels(b.championId);
+    const sustainedImmunityKeys = mobGuard.hasSustainedCCImmunity
+      ? models.filter(m => m.ccGuard?.mode === 'IMMUNE').map(m => m.key)
+      : [];
+    const spellShieldKeys = models
+      .filter(m => m.ccGuard?.mode === 'SPELL_SHIELD')
+      .map(m => m.key);
+    return {
+      hasSustainedCCImmunity: mobGuard.hasSustainedCCImmunity,
+      sustainedImmunityKeys,
+      hasAllDashesUnstoppable: mobGuard.hasAllDashesUnstoppable,
+      unstoppableDashKeys: mobGuard.unstoppableDashKeys,
+      hasSpellShield: Boolean(b.cap.defensive.hasSpellShield || spellShieldKeys.length > 0),
+      spellShieldKeys,
+      hasBlinks: Boolean(b.cap.mobility.hasBlinks),
+    };
+  };
   const isPartialAlly = allySquad.length < 4;
   const openSlotsRemaining = Math.max(0, 5 - allySquad.length);
 
@@ -394,7 +414,22 @@ export function identifyTeamWinConditions(
       ...(multiFlankPressure > 0 ? ['Un único enfriamiento anti-dash (~2s) no cubre entradas escalonadas desde múltiples flancos'] : []),
       ...(protectedThreats.length === 0 ? ['Sin carries sostenidos que conviertan el anti-dive en daño ganador'] : [])
     ],
-    counterEvidence: enemySquad.filter(b => b.cap.defensive.hasCCImmunity || b.cap.defensive.hasSpellShield).map(b => `${b.championId} puede atravesar CC con inmunidad o escudo`),
+    counterEvidence: enemySquad.flatMap(b => {
+      const bp = getEnemyBypassProfile(b);
+      if (bp.hasSustainedCCImmunity) {
+        const keyLabel = bp.sustainedImmunityKeys.join('/') || 'R';
+        return [`${b.championId} (${keyLabel}) puede atravesar CC con inmunidad sostenida`];
+      }
+      if (bp.hasAllDashesUnstoppable) {
+        const keyLabel = bp.unstoppableDashKeys.join('/') || 'R';
+        return [`${b.championId} (${keyLabel}) entra con desplazamiento imparable en esa habilidad`];
+      }
+      if (bp.hasSpellShield) {
+        const keyLabel = bp.spellShieldKeys.join('/') || 'escudo';
+        return [`${b.championId} (${keyLabel}) puede absorber una capa de CC con escudo de hechizos`];
+      }
+      return [];
+    }),
     counterplay: ['Atacar desde rango largo sin comprometer dashes', 'Baitear cooldowns de pelado antes de comprometer'],
     reasons: [
       antiDiveTools.length >= 2 ? `${antiDiveTools.length} capas de anti-dive/pelado activas (${antiDiveTools.map(a => a.championId).join(', ')})` : 'Menos de 2 herramientas sólidas de anti-dive',
@@ -543,7 +578,18 @@ export function identifyTeamWinConditions(
       ...(disengageCore.length < 2 ? ['Herramientas insuficientes para frenar múltiples amenazas frontales'] : []),
       ...(counterEngagePayoff.length === 0 ? ['Falta castigo ofensivo tras reiniciar la pelea'] : [])
     ],
-    counterEvidence: enemySquad.filter(b => b.cap.defensive.hasCCImmunity).map(b => `${b.championId} ignora parte del desenganche mediante inmunidad a CC`),
+    counterEvidence: enemySquad.flatMap(b => {
+      const bp = getEnemyBypassProfile(b);
+      if (bp.hasSustainedCCImmunity) {
+        const keyLabel = bp.sustainedImmunityKeys.join('/') || 'R';
+        return [`${b.championId} (${keyLabel}) ignora parte del desenganche mediante inmunidad sostenida a CC`];
+      }
+      if (bp.hasAllDashesUnstoppable) {
+        const keyLabel = bp.unstoppableDashKeys.join('/') || 'R';
+        return [`${b.championId} (${keyLabel}) ignora interrupciones solo durante su desplazamiento imparable`];
+      }
+      return [];
+    }),
     counterplay: ['Jugar con hostigamiento a distancia sin comprometer all-in'],
     reasons: [
       disengageCore.length >= 2 ? `${disengageCore.length} capas de desenganche activo (${disengageCore.map(d => d.championId).join(', ')})` : 'Desenganche limitado',
@@ -563,7 +609,9 @@ export function identifyTeamWinConditions(
   const zonePayoff = allySquad.filter(a =>
     !a.cap.isMelee && a.cap.attackRange >= 500 && (a.prof?.waveclear === 'HIGH' || a.prof?.waveclear === 'VERY_HIGH' || a.cap.offensive.isAutoAttackReliant)
   );
-  const enemyZoneBypassers = enemySquad.filter(b => b.cap.mobility.hasBlinks || b.cap.defensive.hasCCImmunity);
+  const enemyZoneBypassers = enemySquad
+    .map(b => ({ participant: b, bypass: getEnemyBypassProfile(b) }))
+    .filter(({ bypass }) => bypass.hasBlinks || bypass.hasSustainedCCImmunity);
   let zoneScore = (dedicatedZoneControllers.length * 24) + (zonePayoff.length > 0 ? 18 : 0) - (enemyZoneBypassers.length * 10);
   zoneScore = Math.max(10, Math.min(88, zoneScore));
   const zoneRealizable = zoneScore >= 60 && dedicatedZoneControllers.length >= 2 && zonePayoff.length >= 1;
@@ -582,7 +630,17 @@ export function identifyTeamWinConditions(
       ...(dedicatedZoneControllers.length < 2 ? ['Control de zona insuficiente para cerrar múltiples ángulos de río'] : []),
       ...(zonePayoff.length === 0 ? ['Falta daño a distancia para castigar a quienes queden atrapados fuera de zona'] : [])
     ],
-    counterEvidence: enemyZoneBypassers.map(e => `${e.championId} puede cruzar barreras con parpadeo o inmunidad a CC`),
+    counterEvidence: enemyZoneBypassers.map(({ participant, bypass }) => {
+      if (bypass.hasBlinks && bypass.hasSustainedCCImmunity) {
+        const keyLabel = bypass.sustainedImmunityKeys.join('/') || 'R';
+        return `${participant.championId} puede cruzar barreras con parpadeo o inmunidad sostenida a CC (${keyLabel})`;
+      }
+      if (bypass.hasBlinks) {
+        return `${participant.championId} puede cruzar barreras con parpadeo`;
+      }
+      const keyLabel = bypass.sustainedImmunityKeys.join('/') || 'R';
+      return `${participant.championId} (${keyLabel}) atraviesa zonas de control con inmunidad sostenida a CC`;
+    }),
     counterplay: ['Flanquear con parpadeos antes de que se fije la posición', 'Desgaste a distancia superior fuera de la zona'],
     reasons: [
       dedicatedZoneControllers.length >= 2 ? `${dedicatedZoneControllers.length} controladores de área/terreno (${dedicatedZoneControllers.map(z => z.championId).join(', ')})` : 'Control de área y perímetro limitado',

@@ -10,7 +10,7 @@ import { getAbilityModels, getAbilityMobilityGuardProfile } from '../engines/int
 import { evaluatePair, scanBoardInteractions } from '../engines/interactions/deriver';
 import { extractFacts } from '../engines/knowledge/textFacts';
 import { evaluateAllMechanicalInteractions } from '../utils/mechanicalInteractions';
-import { evaluateCompositionValue } from '../utils/compositionValueEngine';
+import { evaluateCompositionValue, identifyTeamWinConditions } from '../utils/compositionValueEngine';
 import { getDirectionalAllInShift } from '../utils/laneDirectionalShifts';
 import { evaluateSoloLaneValue, evaluateDuoLaneValue } from '../utils/laneValueEngine';
 import { mechanicalAssessment, mechanicalPoints, realizedValue } from '../engines/decision/evaluator';
@@ -714,6 +714,135 @@ export function runStage1BProperties(opts: { seed?: number; randomDraftCount?: n
       kassVsSion.some(r => r.interactionType === 'CHANNEL_INTERRUPT' && r.description.includes('Decimating Smash')),
       'Kassadin Q debe interrumpir Sion Q (Decimating Smash) sin confundir Sion R imparable con inmunidad total de kit'
     );
+
+    // 6. compositionWinConditions (ANTI_DIVE_PEEL, DISENGAGE_COUNTER_ENGAGE, ZONE_CONTROL):
+    // inmunidad a CC y guardias puntuales evaluados por habilidad, nunca promovidos a inmunidad global del campeón
+    const peelAndZoneAllies = [
+      { championId: 'Poppy', role: 'TOP' as Role, roleConfirmed: true },
+      { championId: 'Maokai', role: 'JUNGLE' as Role, roleConfirmed: true },
+      { championId: 'Anivia', role: 'MID' as Role, roleConfirmed: true },
+      { championId: 'Jinx', role: 'ADC' as Role, roleConfirmed: true },
+      { championId: 'Janna', role: 'SUPPORT' as Role, roleConfirmed: true },
+    ];
+    const wcOf = (enemyId: string) => {
+      const plans = identifyTeamWinConditions(peelAndZoneAllies, [{ championId: enemyId, role: 'TOP' as Role, roleConfirmed: true }]);
+      const find = (k: string) => plans.find(p => p.winCondition === k)!;
+      return {
+        antiDive: find('ANTI_DIVE_PEEL'),
+        disengage: find('DISENGAGE_COUNTER_ENGAGE'),
+        zone: find('ZONE_CONTROL'),
+      };
+    };
+
+    const baselineZoneScore = wcOf('Garen').zone.score;
+
+    // Kits mixtos y protecciones puntuales: sus dashes/habilidades restantes siguen siendo interrumpibles;
+    // NO deben promoverse a inmunidad global ni reducir ZONE_CONTROL como bypassers CC-inmunes
+    const mixedAndPunctualNoBypass = ['Ornn', 'Fiora', 'KSante', 'Warwick', 'Vi', 'Briar', 'DrMundo', 'Udyr', 'Gangplank', 'Alistar'];
+    for (const id of mixedAndPunctualNoBypass) {
+      const res = wcOf(id);
+      assert.equal(
+        res.antiDive.counterEvidence.some(e => e.includes(id)),
+        false,
+        `ANTI_DIVE_PEEL no debe tratar a ${id} como inmune global a CC/peel por una habilidad puntual`
+      );
+      assert.equal(
+        res.disengage.counterEvidence.some(e => e.includes(id)),
+        false,
+        `DISENGAGE_COUNTER_ENGAGE no debe tratar a ${id} como inmune global al desenganche`
+      );
+      assert.equal(
+        res.zone.counterEvidence.some(e => e.includes(id)),
+        false,
+        `ZONE_CONTROL no debe listar a ${id} como bypasser CC-inmune`
+      );
+      assert.equal(
+        res.zone.score,
+        baselineZoneScore,
+        `ZONE_CONTROL score no debe penalizarse (-10) por protección puntual de ${id}`
+      );
+    }
+
+    // Ambessa: R imparable + P dashes interrumpibles (sin inmunidad global a peel/disengage), pero hasBlinks=true sí cuenta como parpadeo en ZONE_CONTROL
+    const ambessaRes = wcOf('Ambessa');
+    assert.equal(ambessaRes.antiDive.counterEvidence.some(e => e.includes('Ambessa')), false, 'Ambessa P es interrumpible; no tiene inmunidad global en ANTI_DIVE_PEEL');
+    assert.equal(ambessaRes.disengage.counterEvidence.some(e => e.includes('Ambessa')), false, 'Ambessa no tiene inmunidad sostenida en DISENGAGE_COUNTER_ENGAGE');
+    assert.ok(ambessaRes.zone.counterEvidence.some(e => e.includes('Ambessa') && e.includes('parpadeo')), 'Ambessa en ZONE_CONTROL solo debe citar parpadeo (nunca inmunidad a CC)');
+
+    // Escudos de hechizo (Morgana E, Malzahar P, Sivir E, Nocturne W): citan escudo concreto en ANTI_DIVE_PEEL,
+    // pero NO inmunidad sostenida en DISENGAGE_COUNTER_ENGAGE ni bypass de barreras en ZONE_CONTROL
+    for (const ssId of ['Morgana', 'Malzahar', 'Sivir', 'Nocturne']) {
+      const res = wcOf(ssId);
+      assert.ok(
+        res.antiDive.counterEvidence.some(e => e.includes(ssId) && e.includes('escudo de hechizos')),
+        `ANTI_DIVE_PEEL debe reportar escudo de hechizos por habilidad para ${ssId}`
+      );
+      assert.equal(
+        res.disengage.counterEvidence.some(e => e.includes(ssId)),
+        false,
+        `DISENGAGE_COUNTER_ENGAGE no debe promover el escudo de hechizos de ${ssId} a inmunidad a CC`
+      );
+      assert.equal(
+        res.zone.score,
+        baselineZoneScore,
+        `ZONE_CONTROL no debe considerar a ${ssId} un bypasser CC-inmune de barreras`
+      );
+    }
+
+    // All-dashes unstoppable (Malphite R, Sion R, Shyvana R, RekSai R): cita explícitamente la habilidad (R) en ANTI_DIVE_PEEL/DISENGAGE,
+    // sin promoverla a inmunidad sostenida en ZONE_CONTROL
+    for (const allUnstopId of ['Malphite', 'Sion', 'Shyvana', 'RekSai']) {
+      const res = wcOf(allUnstopId);
+      assert.ok(
+        res.antiDive.counterEvidence.some(e => e.includes(`${allUnstopId} (R)`) && e.includes('desplazamiento imparable')),
+        `ANTI_DIVE_PEEL debe distinguir desplazamiento imparable por habilidad (${allUnstopId} (R))`
+      );
+      assert.ok(
+        res.disengage.counterEvidence.some(e => e.includes(`${allUnstopId} (R)`) && e.includes('solo durante su desplazamiento imparable')),
+        `DISENGAGE_COUNTER_ENGAGE debe acotar la imparabilidad de ${allUnstopId} a (R)`
+      );
+      assert.equal(
+        res.zone.score,
+        baselineZoneScore,
+        `ZONE_CONTROL no debe promover ${allUnstopId} (R) a inmunidad sostenida`
+      );
+    }
+
+    // Inmunidad sostenida real (Olaf R): SÍ aplica en las 3 condiciones y penaliza ZONE_CONTROL (-10)
+    const olafRes = wcOf('Olaf');
+    assert.ok(olafRes.antiDive.counterEvidence.some(e => e.includes('Olaf (R)') && e.includes('inmunidad sostenida')));
+    assert.ok(olafRes.disengage.counterEvidence.some(e => e.includes('Olaf (R)') && e.includes('inmunidad sostenida')));
+    assert.ok(olafRes.zone.counterEvidence.some(e => e.includes('Olaf (R)') && e.includes('inmunidad sostenida')));
+    assert.equal(olafRes.zone.score, baselineZoneScore - 10, 'Olaf R (TOTAL_IMMUNITY) debe descontar 10 puntos en ZONE_CONTROL');
+
+    // Blink real (Ezreal, Kassadin): sigue penalizando ZONE_CONTROL (-10) sin confundirlo con inmunidad a CC
+    for (const blinkId of ['Ezreal', 'Kassadin']) {
+      const res = wcOf(blinkId);
+      assert.equal(res.zone.score, baselineZoneScore - 10, `${blinkId} (BLINK) debe descontar 10 puntos en ZONE_CONTROL`);
+      assert.ok(res.zone.counterEvidence.some(e => e.includes(blinkId) && e.includes('parpadeo') && !e.includes('inmunidad')));
+    }
+
+    // Invariante universal sobre los 173 campeones: ningún campeón sin blink ni inmunidad sostenida
+    // puede descontar score en ZONE_CONTROL ni figurar con inmunidad sostenida en DISENGAGE_COUNTER_ENGAGE
+    for (const c of OFFICIAL_173_CHAMPIONS) {
+      const cap = getChampionCapabilities(c.id);
+      const mobGuard = getAbilityMobilityGuardProfile(c.id);
+      const res = wcOf(c.id);
+      if (!cap.mobility.hasBlinks && !mobGuard.hasSustainedCCImmunity) {
+        assert.equal(
+          res.zone.score,
+          baselineZoneScore,
+          `${c.id}: sin blink ni inmunidad sostenida no debe penalizar ZONE_CONTROL`
+        );
+      }
+      if (!mobGuard.hasSustainedCCImmunity && !mobGuard.hasAllDashesUnstoppable) {
+        assert.equal(
+          res.disengage.counterEvidence.length,
+          0,
+          `${c.id}: sin inmunidad sostenida ni all-dashes unstoppable no debe aparecer en DISENGAGE_COUNTER_ENGAGE.counterEvidence`
+        );
+      }
+    }
   });
 
   return {

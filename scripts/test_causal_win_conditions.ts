@@ -266,6 +266,41 @@ const mkDraft = (blue: [string, Role][], red: [string, Role][]): DraftState => {
     Boolean(earlyWc && !earlyWc.realizable && earlyWc.limitations.some(l => /limpieza rival/i.test(l))),
     'EARLY_TEMPO_SNOWBALL sin asedio ni dive ante doble anti-snowball queda bloqueado causalmente'
   );
+
+  // 5. Inmunidad a CC y guardias por habilidad en ANTI_DIVE_PEEL, DISENGAGE_COUNTER_ENGAGE y ZONE_CONTROL
+  const wcAllies: TeamCompositionParticipant[] = [
+    { championId: 'Poppy', role: 'TOP' },
+    { championId: 'Maokai', role: 'JUNGLE' },
+    { championId: 'Anivia', role: 'MID' },
+    { championId: 'Jinx', role: 'ADC' },
+    { championId: 'Janna', role: 'SUPPORT' },
+  ];
+  const baselineZone = identifyTeamWinConditions(wcAllies, [{ championId: 'Garen', role: 'TOP' }])
+    .find(p => p.winCondition === 'ZONE_CONTROL')!.score;
+
+  for (const id of ['Ornn', 'Fiora', 'KSante', 'Warwick', 'Vi']) {
+    const plans = identifyTeamWinConditions(wcAllies, [{ championId: id, role: 'TOP' }]);
+    const antiDive = plans.find(p => p.winCondition === 'ANTI_DIVE_PEEL')!;
+    const disengage = plans.find(p => p.winCondition === 'DISENGAGE_COUNTER_ENGAGE')!;
+    const zone = plans.find(p => p.winCondition === 'ZONE_CONTROL')!;
+    ok(
+      !antiDive.counterEvidence.some(e => e.includes(id)) &&
+      !disengage.counterEvidence.some(e => e.includes(id)) &&
+      zone.score === baselineZone,
+      `${id} (protección/unstoppable puntual) no se promueve a inmunidad global ni penaliza ZONE_CONTROL`
+    );
+  }
+
+  const olafPlans = identifyTeamWinConditions(wcAllies, [{ championId: 'Olaf', role: 'TOP' }]);
+  const olafAnti = olafPlans.find(p => p.winCondition === 'ANTI_DIVE_PEEL')!;
+  const olafDis = olafPlans.find(p => p.winCondition === 'DISENGAGE_COUNTER_ENGAGE')!;
+  const olafZone = olafPlans.find(p => p.winCondition === 'ZONE_CONTROL')!;
+  ok(
+    olafAnti.counterEvidence.some(e => e.includes('Olaf (R)')) &&
+    olafDis.counterEvidence.some(e => e.includes('Olaf (R)')) &&
+    olafZone.score === baselineZone - 10,
+    'Olaf (R) con inmunidad sostenida real sí contrarresta ANTI_DIVE_PEEL, DISENGAGE_COUNTER_ENGAGE y ZONE_CONTROL'
+  );
 }
 
 console.log(failed ? `\n${failed} prueba(s) estructural(es) fallaron` : '\nTodas las pruebas estructurales pasaron');
