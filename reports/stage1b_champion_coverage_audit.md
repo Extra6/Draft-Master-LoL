@@ -1,6 +1,6 @@
 # Stage 1B — Auditoría Universal de Cobertura (173 Campeones / 865 Habilidades)
 
-- **Fecha:** 2026-12-16T04:28:41.153Z
+- **Fecha:** 2026-12-16T21:32:13.641Z
 - **Data Dragon:** 16.24.1
 - **Campeones auditados (registro verificable):** 173 / 173
 - **Habilidades auditadas (P/Q/W/E/R):** 865 / 865

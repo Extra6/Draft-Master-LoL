@@ -185,6 +185,7 @@ export interface CanonicalChampionIR {
     baseRange: SourcedField<number>;
     earlyRange: SourcedField<number>;
     teamfightRange: SourcedField<number>;
+    isMeleeBase: SourcedField<boolean>;
     isMeleeEarly: SourcedField<boolean>;
     isMeleeTeamfight: SourcedField<boolean>;
   };
@@ -199,6 +200,9 @@ export interface CanonicalChampionIR {
     hasAnyStoppableDash: SourcedField<boolean>;
     hasAllDashesUnstoppable: SourcedField<boolean>;
     hasSustainedCCImmunity: SourcedField<boolean>;
+    hasLinearCharge: SourcedField<boolean>;
+    requiresAllyTarget: SourcedField<boolean>;
+    dashIntensity: SourcedField<'NONE' | 'LOW' | 'MEDIUM' | 'HIGH'>;
     sustainedCCImmunityKeys: SourcedField<AbilityKey[]>;
     spellShieldKeys: SourcedField<AbilityKey[]>;
     cleanseKeys: SourcedField<AbilityKey[]>;
@@ -223,6 +227,7 @@ export interface CanonicalChampionIR {
     pointAndClickCC: SourcedField<boolean>;
     blind: SourcedField<boolean>;
     channelInterrupt: SourcedField<boolean>;
+    hardCcUlt: SourcedField<boolean>;
   };
   damageProfile: {
     primaryStyle: SourcedField<DamageCategory>;

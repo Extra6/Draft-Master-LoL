@@ -128,12 +128,12 @@ export const STAGE_1B_MUTANTS: MutantSpec[] = [
   {
     id: 'M8_GLOBAL_UNSTOPPABLE_CONSUMER',
     name: 'Regresión de UNSTOPPABLE global en compositionDirectional.ts',
-    description: 'Reemplaza hasAllDashesUnstoppable por hasAnyUnstoppable en compositionDirectional.ts, ignorando dashes interceptables de kits mixtos (Ornn E/R, Vi Q).',
+    description: 'Reemplaza hasAllDashesUnstoppable por hasAnyUnstoppableAbility en compositionDirectional.ts, ignorando dashes interceptables de kits mixtos (Ornn E/R, Vi Q).',
     targetFile: 'src/utils/compositionDirectional.ts',
     apply: (src) => replaceOnce(
       src,
-      `const isUnstoppable = Boolean(mobGuard.hasAllDashesUnstoppable || mobGuard.hasSustainedCCImmunity);`,
-      `const isUnstoppable = Boolean(mobGuard.hasAnyUnstoppable || mobGuard.hasSustainedCCImmunity);`,
+      `const isUnstoppable = isTrue(aMob.hasAllDashesUnstoppable) || isTrue(aMob.hasSustainedCCImmunity);`,
+      `const isUnstoppable = hasAnyUnstoppableAbility(aIR) || isTrue(aMob.hasSustainedCCImmunity);`,
       'M8_GLOBAL_UNSTOPPABLE_CONSUMER'
     ),
   },

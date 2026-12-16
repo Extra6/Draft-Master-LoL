@@ -242,7 +242,8 @@ function compileAbilitySlot(
   ddAbility: RawDdAbility | undefined,
   model: AbilityModel | undefined,
   prof: (typeof ALL_173_ABILITY_PROFILES)[string] | undefined,
-  allConflicts: FieldConflict[]
+  allConflicts: FieldConflict[],
+  requiresAllyTarget = false
 ): CanonicalAbilityIR {
   const ddRef = ddAbility?.ref ?? null;
   const ddFacts = ddAbility?.facts ?? [];
@@ -521,8 +522,9 @@ function compileAbilitySlot(
     // Handles unstoppable travel ultimates like Briar R without conflating stationary casts (Ornn W)
     mobilityKinds.add('UNSTOPPABLE_CHARGE');
     mobSources.push(ddSource('UNSTOPPABLE_TRAVEL_PATTERN', true));
-  } else if (hasDashFact) {
-    // Preserve DASH alongside BLINK on hybrid abilities (e.g. Ekko E, LeBlanc W, Aurora R)
+  } else if (hasDashFact && !(hasBlinkFact && ccProtKind === 'UNTARGETABILITY')) {
+    // Preserve DASH alongside BLINK on hybrid abilities (e.g. Ekko E, LeBlanc W, Aurora R),
+    // but never treat untargetable blink-assassins like Zed R as a stoppable ground dash.
     mobilityKinds.add('DASH');
   }
   if (hasSpeedSurgeText) {
@@ -539,7 +541,11 @@ function compileAbilitySlot(
 
   const mobKindArray = [...mobilityKinds];
   const onlySpeedOrNone = mobKindArray.every(k => k === 'SPEED_SURGE');
-  const hasStoppableMove = mobKindArray.some(k => k === 'DASH' || k === 'TERRAIN_LEAP') && !isUnstoppableAbility;
+  const isUntargetableTravel = ccProtKind === 'UNTARGETABILITY' && !requiresAllyTarget;
+  const hasStoppableMove =
+    mobKindArray.some(k => k === 'DASH' || k === 'TERRAIN_LEAP') &&
+    !isUnstoppableAbility &&
+    !isUntargetableTravel;
   const crossesTerrain =
     mobKindArray.includes('BLINK') ||
     mobKindArray.includes('TERRAIN_LEAP') ||
@@ -914,6 +920,10 @@ export function compileCanonicalChampion(championIdOrName: string): CanonicalCha
       tfRangeVal !== undefined
         ? makeField(tfRangeVal, 'PARTIALLY_VERIFIED', 'MEDIUM', [capRangeSrc])
         : unknownField<number>(`Rango de pelea grupal desconocido para ${championId}`),
+    isMeleeBase:
+      hasCap
+        ? makeField(cap.isMelee, 'PARTIALLY_VERIFIED', 'HIGH', [capRangeSrc])
+        : unknownField<boolean>(`Clasificación melee base desconocida para ${championId}`),
     isMeleeEarly:
       isMeleeEarlyVal !== undefined
         ? makeField(isMeleeEarlyVal, 'PARTIALLY_VERIFIED', 'HIGH', [capRangeSrc])
@@ -929,7 +939,7 @@ export function compileCanonicalChampion(championIdOrName: string): CanonicalCha
   for (const key of ABILITY_KEYS) {
     const ddAb = ddChamp?.abilities.find(a => a.slot === key);
     const model = models.find(m => m.key === key);
-    abilities[key] = compileAbilitySlot(normId, key, ddAb, model, prof, allConflicts);
+    abilities[key] = compileAbilitySlot(normId, key, ddAb, model, prof, allConflicts, Boolean(cap.mobility.requiresAllyTarget));
   }
 
   // Mobility & CC protection summary derived strictly at ability level
@@ -1022,6 +1032,20 @@ export function compileCanonicalChampion(championIdOrName: string): CanonicalCha
   ];
 
   const hasChampAbilityEvidence = Boolean(ddChamp || models.length > 0 || hasCap);
+  const capLinearCharge = Boolean(cap.mobility.hasLinearCharge);
+  const hasLinearChargeVal = hasCap ? capLinearCharge : unstoppableChargeKeys.length > 0;
+  const capStoppableDash = Boolean(
+    hasCap &&
+    (cap.mobility.hasDashes || cap.mobility.hasLinearCharge) &&
+    !cap.mobility.requiresAllyTarget &&
+    unstoppableChargeKeys.length === 0 &&
+    !mobGuard.hasSustainedCCImmunity
+  );
+  const hasAnyStoppableDashVal = stoppableDashKeys.length > 0 || capStoppableDash;
+  const hasAllDashesUnstoppableVal =
+    (unstoppableChargeKeys.length > 0 && !hasAnyStoppableDashVal) ||
+    (!hasAnyStoppableDashVal && mobGuard.hasAllDashesUnstoppable);
+
   const abilityMobilitySummary = hasChampAbilityEvidence
     ? {
         mobilityKindsPresent: makeField(mobilityKindsPresent, ddChamp ? 'PARTIALLY_VERIFIED' : 'UNKNOWN', ddChamp ? 'MEDIUM' : 'NONE', mobSummarySources),
@@ -1031,13 +1055,13 @@ export function compileCanonicalChampion(championIdOrName: string): CanonicalCha
         terrainLeapKeys: makeField(terrainLeapKeys, 'PARTIALLY_VERIFIED', 'MEDIUM', mobSummarySources),
         speedSurgeKeys: makeField(speedSurgeKeys, 'PARTIALLY_VERIFIED', 'MEDIUM', mobSummarySources),
         hasAnyStoppableDash: makeField(
-          mobGuard.hasStoppableDash,
+          hasAnyStoppableDashVal,
           dashConflicts.length ? 'CONFLICTING' : 'VERIFIED',
           dashConflicts.length ? 'MEDIUM' : 'HIGH',
           mobSummarySources,
           dashConflicts
         ),
-        hasAllDashesUnstoppable: makeField(mobGuard.hasAllDashesUnstoppable, 'VERIFIED', 'HIGH', mobSummarySources),
+        hasAllDashesUnstoppable: makeField(hasAllDashesUnstoppableVal, 'VERIFIED', 'HIGH', mobSummarySources),
         hasSustainedCCImmunity: makeField(
           mobGuard.hasSustainedCCImmunity,
           ccImmConflicts.length ? 'CONFLICTING' : 'VERIFIED',
@@ -1045,6 +1069,20 @@ export function compileCanonicalChampion(championIdOrName: string): CanonicalCha
           mobSummarySources,
           ccImmConflicts
         ),
+        hasLinearCharge: hasCap || unstoppableChargeKeys.length > 0
+          ? makeField(
+              hasLinearChargeVal,
+              capLinearCharge && unstoppableChargeKeys.length > 0 ? 'VERIFIED' : 'PARTIALLY_VERIFIED',
+              'MEDIUM',
+              mobSummarySources
+            )
+          : unknownField<boolean>(`Sin evidencia de carga lineal para ${championId}`),
+        requiresAllyTarget: hasCap
+          ? makeField(Boolean(cap.mobility.requiresAllyTarget), 'PARTIALLY_VERIFIED', 'MEDIUM', mobSummarySources)
+          : unknownField<boolean>(`Sin evidencia de movilidad dependiente de aliado para ${championId}`),
+        dashIntensity: hasCap
+          ? makeField(cap.mobility.dashIntensity, 'PARTIALLY_VERIFIED', 'MEDIUM', mobSummarySources)
+          : unknownField<'NONE' | 'LOW' | 'MEDIUM' | 'HIGH'>(`Sin intensidad de dash para ${championId}`),
         sustainedCCImmunityKeys: makeField(sustainedCCImmunityKeys, 'VERIFIED', 'HIGH', mobSummarySources),
         spellShieldKeys: makeField(spellShieldKeys, 'VERIFIED', 'HIGH', mobSummarySources),
         cleanseKeys: makeField(cleanseKeys, 'VERIFIED', 'HIGH', mobSummarySources),
@@ -1065,6 +1103,9 @@ export function compileCanonicalChampion(championIdOrName: string): CanonicalCha
         hasAnyStoppableDash: unknownField<boolean>(`Sin evidencia de dash interrumpible para ${championId}`),
         hasAllDashesUnstoppable: unknownField<boolean>(`Sin evidencia de dashes imparables para ${championId}`),
         hasSustainedCCImmunity: unknownField<boolean>(`Sin evidencia de inmunidad sostenida a CC para ${championId}`),
+        hasLinearCharge: unknownField<boolean>(`Sin evidencia de carga lineal para ${championId}`),
+        requiresAllyTarget: unknownField<boolean>(`Sin evidencia de movilidad dependiente de aliado para ${championId}`),
+        dashIntensity: unknownField<'NONE' | 'LOW' | 'MEDIUM' | 'HIGH'>(`Sin intensidad de dash para ${championId}`),
         sustainedCCImmunityKeys: unknownField<AbilityKey[]>(`Sin evidencia de inmunidad sostenida para ${championId}`),
         spellShieldKeys: unknownField<AbilityKey[]>(`Sin evidencia de escudos de hechizo para ${championId}`),
         cleanseKeys: unknownField<AbilityKey[]>(`Sin evidencia de limpieza para ${championId}`),
@@ -1084,17 +1125,33 @@ export function compileCanonicalChampion(championIdOrName: string): CanonicalCha
         ? { sourceId: 'ABILITY_MODELS', version: DATA_DRAGON_VERSION, ref: `abilityModels#${normId}.hardCc`, method: 'MODEL_CC_MATCH', rawValue: allCcStates.has(stateMatch) }
         : null;
     const secVal = stateMatch && hasChampAbilityEvidence ? allCcStates.has(stateMatch) : null;
-    return compileBoolFromCapAndEvidence(
+    const compiled = compileBoolFromCapAndEvidence(
       `crowdControlSummary.${propName}`,
       hasCap,
       capVal,
       `CAPABILITY_REGISTRY[${normId}].crowdControl.${propName}`,
       secVal,
       secSrc,
-      `Discrepancia en ${propName}: se prioriza evidencia explícita de habilidad cuando existe tag oficial; se conservan ambas fuentes.`,
+      `Discrepancia en ${propName}: se conserva el valor del registro de capacidades (p.ej. desplazamientos/devour/grounding) junto con la evidencia textual de slots.`,
       allConflicts
     );
+    if (compiled.status === 'CONFLICTING' && hasCap) {
+      compiled.value = capVal;
+    }
+    return compiled;
   };
+
+  const HARD_CC_STATES = new Set(['STUN', 'ROOT', 'SUPPRESSION', 'KNOCKUP', 'POLYMORPH', 'FEAR', 'CHARM', 'TAUNT', 'SLEEP']);
+  const rCcStates = abilities.R.crowdControlApplied.states;
+  const hardCcUltField: SourcedField<boolean> =
+    rCcStates.value === 'UNKNOWN'
+      ? unknownField<boolean>(`Sin datos de CC en R para ${championId}`)
+      : makeField(
+          rCcStates.value.some(s => HARD_CC_STATES.has(s)),
+          rCcStates.status === 'VERIFIED' ? 'VERIFIED' : 'PARTIALLY_VERIFIED',
+          rCcStates.confidence === 'HIGH' ? 'HIGH' : 'MEDIUM',
+          rCcStates.sources
+        );
 
   const crowdControlSummary = {
     knockup: ccField(cap.crowdControl.hasKnockup, 'hasKnockup', 'KNOCKUP'),
@@ -1110,6 +1167,7 @@ export function compileCanonicalChampion(championIdOrName: string): CanonicalCha
     pointAndClickCC: ccField(Boolean(cap.crowdControl.hasPointAndClickCC), 'hasPointAndClickCC'),
     blind: ccField(Boolean(cap.crowdControl.hasBlind), 'hasBlind', 'BLIND'),
     channelInterrupt: ccField(Boolean(cap.crowdControl.hasChannelInterrupt), 'hasChannelInterrupt'),
+    hardCcUlt: hardCcUltField,
   };
 
   // Damage profile & sustained anti-tank separation
