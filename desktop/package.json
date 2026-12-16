@@ -19,7 +19,8 @@
     "tar": "^8.1.0",
     "glob": "^15.0.0",
     "minimatch@>=7.0.0 <=11.0.7": "^11.0.10",
-    "@electron/asar": "^4.3.4"
+    "@electron/asar": "^4.3.4",
+    "semver": "^7.8.6"
   },
   "build": {
     "appId": "com.draftmaster.companion",
@@ -44,6 +45,17 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Extra6",
+        "repo": "Draftmaster-Releases",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

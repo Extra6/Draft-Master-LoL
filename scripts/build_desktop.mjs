@@ -18,7 +18,7 @@ for (const entry of ['main', 'preload']) {
   await build({
     entryPoints: [path.join(desktop, 'src', `${entry}.ts`)],
     outfile: path.join(desktop, 'build', `${entry}.cjs`),
-    bundle: true, platform: 'node', format: 'cjs', target: 'node22', external: ['electron'], logLevel: 'info',
+    bundle: true, platform: 'node', format: 'cjs', target: 'node22', external: ['electron', 'electron-updater'], logLevel: 'info',
   });
 }
 for (const f of ['main.cjs', 'preload.cjs']) {

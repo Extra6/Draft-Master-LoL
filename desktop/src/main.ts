@@ -6,6 +6,8 @@ import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, s
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { autoUpdater } from 'electron-updater';
+import { setupAutoUpdate, type UpdateState } from './updater';
 import { watchChampSelect, fetchLiveClientData, type LcuStatus } from '../../src/companion/lcuClient';
 import type { LcuSession } from '../../src/companion/lcuMapper';
 
@@ -155,6 +157,21 @@ function openHistoryWindow() {
   historyWindow.on('closed', () => { historyWindow = null; });
 }
 
+let updateState: UpdateState = { kind: 'idle' };
+let updater: { check: () => Promise<UpdateState> } | null = null;
+function updateLabel(): string {
+  const v = updateState.version ? ` ${updateState.version}` : '';
+  switch (updateState.kind) {
+    case 'checking': return 'Buscando actualizaciones…';
+    case 'available': return `Descargando actualización${v}…`;
+    case 'downloading': return `Descargando actualización${v} (${updateState.percent ?? 0} %)`;
+    case 'ready': return `Actualización${v} lista: reiniciar e instalar`;
+    case 'error': return 'Buscar actualizaciones (falló la última)';
+    case 'unsupported': return `Versión ${app.getVersion()} (modo desarrollo)`;
+    default: return `Buscar actualizaciones (v${app.getVersion()})`;
+  }
+}
+
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
     { label: 'Abrir Draftmaster', click: openAppWindow },
@@ -167,6 +184,8 @@ function buildTrayMenu() {
     { label: 'Historial de partidas', click: openHistoryWindow },
     { label: 'Abrir Draftmaster', click: openAppWindow },
     { type: 'separator' },
+    { label: updateLabel(), enabled: updateState.kind !== 'unsupported' && updateState.kind !== 'checking' && updateState.kind !== 'downloading' && updateState.kind !== 'available',
+      click: () => { if (updateState.kind === 'ready') { quitting = true; autoUpdater.quitAndInstall(false, true); } else void updater?.check(); } },
     { label: 'Salir', click: () => { quitting = true; app.quit(); } },
   ]);
 }
@@ -190,6 +209,7 @@ if (!gotLock) { app.quit(); } else {
     tray.setToolTip('Draftmaster Companion');
     const refreshTray = () => tray?.setContextMenu(buildTrayMenu());
     refreshTray();
+    updater = setupAutoUpdate({ getWindow: () => BrowserWindow.getAllWindows().find((w) => w !== overlay && !w.isDestroyed()) ?? null, onState: (st) => { updateState = st; refreshTray(); } });
     tray.on('click', openAppWindow);
 
     globalShortcut.register('CommandOrControl+Shift+O', toggleOverlay);
