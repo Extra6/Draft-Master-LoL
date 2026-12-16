@@ -242,6 +242,75 @@
     }
    ],
    "significant": false
+  },
+  {
+   "date": "2026-12-16",
+   "trainMatches": 12186,
+   "testMatches": 5235,
+   "accuracy": 0.5187,
+   "ci95": 0.014,
+   "laneAccuracy": 0.5138,
+   "compAccuracy": 0.5199,
+   "blueRate": 0.4762,
+   "quartileAccuracy": [
+    0.5138,
+    0.5118,
+    0.5089,
+    0.5402
+   ],
+   "coefLane": 0.059,
+   "coefLaneCi95": 0.153,
+   "coefComp": 0.056,
+   "coefCompCi95": 0.06,
+   "relations": {
+    "coefSyn": 0.047,
+    "coefSynCi95": 0.088,
+    "coefCnt": 0.076,
+    "coefCntCi95": 0.095,
+    "accEngine": 0.5436,
+    "accWithRelations": 0.5391,
+    "n": 1571
+   },
+   "refit": {
+    "engine": 0.5272,
+    "refit": 0.5436,
+    "plusStrength": 0.5239,
+    "strengthCoef": 0.095,
+    "strengthCi95": 0.062
+   },
+   "weightMix": [
+    {
+     "lane": 0,
+     "train": 0.5148,
+     "test": 0.5318
+    },
+    {
+     "lane": 0.1,
+     "train": 0.5158,
+     "test": 0.5296
+    },
+    {
+     "lane": 0.2,
+     "train": 0.5139,
+     "test": 0.5277
+    },
+    {
+     "lane": 0.3,
+     "train": 0.5153,
+     "test": 0.5264
+    },
+    {
+     "lane": 0.4,
+     "train": 0.515,
+     "test": 0.529
+    },
+    {
+     "lane": 0.5,
+     "train": 0.5166,
+     "test": 0.5188
+    }
+   ],
+   "significant": true
   }
  ]
 }
