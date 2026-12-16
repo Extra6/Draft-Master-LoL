@@ -24,7 +24,7 @@ function Icon({ c, size = 36, ring = '', dim = false }: { c?: Champion; size?: n
   return <img src={c.image} alt={c.name} width={size} height={size} draggable={false} className={`rounded border border-white/20 ${dim ? 'opacity-60' : ''} ${ring}`} />;
 }
 function Panel({ title, children, testid }: { title: string; children: ReactNode; testid?: string }) {
-  return <section data-testid={testid} className="rounded-lg border border-white/10 bg-white/5 p-2"><h3 className="text-[10px] uppercase tracking-wide text-lo-gold mb-1.5">{title}</h3>{children}</section>;
+  return <section data-testid={testid} className="rounded-lg border border-white/10 bg-white/5 p-2"><h2 className="text-[10px] uppercase tracking-wide text-lo-gold mb-1.5 font-semibold">{title}</h2>{children}</section>;
 }
 function Stat({ label, value, tone = '' }: { label: string; value: string; tone?: string }) {
   return <div className="flex items-baseline justify-between gap-2 text-[11px]"><span className="text-lo-silver">{label}</span><b className={`tabular-nums ${tone}`}>{value}</b></div>;
@@ -84,7 +84,7 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
             {picked && <button type="button" onClick={() => setPicked(null)} className="ml-auto text-[10px] underline text-lo-silver hover:text-lo-gold">{t('ovl.dash.auto')}</button>}
           </div>
           <div className="grid grid-cols-2 gap-1.5 mb-1.5">
-            <div className="rounded bg-lo-gold/15 border border-lo-gold/40 p-1.5 text-center"><div className="text-[9px] uppercase text-lo-silver">{t('ovl.col.total')}</div><div data-testid="dash-total" className="text-lg font-bold text-lo-gold tabular-nums">{focusRec ? Math.round(focusRec.overallScore ?? focusRec.baseScore) : dash}</div></div>
+            <div className="rounded bg-lo-gold/15 border border-lo-gold/40 p-1.5 text-center"><div className="text-[9px] uppercase text-lo-silver">{t('ovl.col.total')}</div><div data-testid="dash-total" className="text-lg font-bold text-lo-goldtext tabular-nums">{focusRec ? Math.round(focusRec.overallScore ?? focusRec.baseScore) : dash}</div></div>
             <div className="rounded bg-white/5 border border-white/10 p-1.5 text-center"><div className="text-[9px] uppercase text-lo-silver">{t('ovl.col.lane')} / {t('ovl.col.comp')}</div><div className="text-lg font-bold tabular-nums"><span className={col(focusRec?.deltaLane ?? null)}>{focusRec && typeof focusRec.deltaLane === 'number' ? sg(focusRec.deltaLane, 0) : dash}</span><span className="text-lo-silver/50"> / </span><span className={col(focusRec?.deltaComp ?? null)}>{focusRec && typeof focusRec.deltaComp === 'number' ? sg(focusRec.deltaComp, 0) : dash}</span></div></div>
           </div>
           <Stat label={t('ovl.dash.mastery')} value={personal && pc && pc.points > 0 ? `M${pc.level} · ${pc.points >= 1000 ? Math.round(pc.points / 1000) + 'k' : pc.points}` : dash} />
@@ -99,7 +99,7 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
             {recs.slice(0, 20).map((r) => (
               <button key={r.championId} type="button" data-testid="dash-rec" aria-pressed={r.championId === focusId} onClick={() => setPicked(r.championId)} title={`${champ(r.championId)?.name ?? r.championId}\n${r.reasoning}`} className={`flex flex-col items-center rounded p-0.5 ${r.championId === focusId ? 'bg-lo-gold/20 ring-1 ring-lo-gold' : 'hover:bg-white/10'}`}>
                 <Icon c={champ(r.championId)} size={38} />
-                <span className="text-[10px] leading-tight tabular-nums"><b className="text-lo-gold">{Math.round(r.overallScore ?? r.baseScore)}</b> <span className={col(r.deltaLane ?? null)}>({typeof r.deltaLane === 'number' ? sg(r.deltaLane, 0) : dash})</span></span>
+                <span className="text-[10px] leading-tight tabular-nums"><b className="text-lo-goldtext">{Math.round(r.overallScore ?? r.baseScore)}</b> <span className={col(r.deltaLane ?? null)}>({typeof r.deltaLane === 'number' ? sg(r.deltaLane, 0) : dash})</span></span>
               </button>
             ))}
           </div>

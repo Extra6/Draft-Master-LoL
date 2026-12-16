@@ -12,6 +12,8 @@
   
   --color-lo-deep: #0b0c14;
   --color-lo-gold: #9b8cff;
+  /* Variante más clara para texto sobre fondos teñidos de lo-gold (contraste AA). */
+  --color-lo-goldtext: #c4baff;
   --color-lo-silver: #aab0c6;
   --color-lo-beige: #eef0f8;
   --color-lo-blue: #38bdf8;

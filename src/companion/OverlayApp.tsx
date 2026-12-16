@@ -107,7 +107,7 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
                 <ChampIcon champ={c} size={34} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0"><span className="font-bold truncate">{c?.name ?? r.championId}</span>
-                    {personal && pc && pc.level > 0 && <span className="text-[9px] text-lo-gold/80 shrink-0" title={`${pc.points.toLocaleString()} pts`}>M{pc.level}</span>}
+                    {personal && pc && pc.level > 0 && <span className="text-[9px] text-lo-gold shrink-0" title={`${pc.points.toLocaleString()} pts`}>M{pc.level}</span>}
                     {personal && r.personal.comfort !== 'NONE' && <span className="text-[9px] text-sky-300 shrink-0">{t(`overlay.comfort.${r.personal.comfort}` as TranslationKey)}</span>}
                   </div>
                   {cfg.showReasons && <div className={`text-[10px] text-lo-silver leading-snug ${isOpen ? '' : 'line-clamp-1'}`}>{line}</div>}
@@ -288,7 +288,8 @@ export default function OverlayApp() {
   const myPicks = state ? state.draft[state.mySide === 'BLUE' ? 'bluePicks' : 'redPicks'] : [];
 
   return (
-    <div data-testid="overlay-root" className="w-full h-full min-h-screen p-2 text-[12px] text-lo-beige select-none" style={{ zoom: cfg.scale / 100 } as CSSProperties}>
+    <main data-testid="overlay-root" className="w-full h-full min-h-screen p-2 text-[12px] text-lo-beige select-none" style={{ zoom: cfg.scale / 100 } as CSSProperties}>
+      <h1 className="sr-only">{t('overlay.title')}</h1>
       <div className="rounded-xl border border-lo-gold/40 backdrop-blur-md shadow-2xl overflow-y-auto" style={{ backgroundColor: `rgba(0,0,0,${cfg.opacity / 100})`, maxHeight: `calc(${100 / (cfg.scale / 100)}vh - 1rem)` }}>
         <div data-overlay-interactive className="flex items-center justify-between px-3 py-2 bg-white/5 border-b border-white/10" style={{ WebkitAppRegion: 'drag' } as CSSProperties}>
           <div className="flex items-center gap-2">
@@ -318,7 +319,7 @@ export default function OverlayApp() {
           <div className="flex items-center justify-between text-[11px] text-lo-silver" data-testid="overlay-status">
             {state && !game ? (
               <div className="flex gap-1" role="tablist">
-                {(['draft', 'build'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-${k}`} aria-selected={(k === 'build') === showBuild} disabled={k === 'build' && !buildChamp} onClick={() => setTab(k)} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase disabled:opacity-30 ${(k === 'build') === showBuild ? 'bg-lo-gold/20 text-lo-gold' : 'text-lo-silver'}`}>{t(`ovl.tab.${k}` as TranslationKey)}</button>)}
+                {(['draft', 'build'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-${k}`} aria-selected={(k === 'build') === showBuild} disabled={k === 'build' && !buildChamp} onClick={() => setTab(k)} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase disabled:opacity-30 ${(k === 'build') === showBuild ? 'bg-lo-gold/30 text-white' : 'text-lo-silver'}`}>{t(`ovl.tab.${k}` as TranslationKey)}</button>)}
               </div>
             ) : <span>{demo ? t('overlay.demo') : statusText}</span>}
             {secondsLeft !== null && state && <span className={`font-mono ${secondsLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-lo-gold'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>}
@@ -370,7 +371,7 @@ export default function OverlayApp() {
 
           {state && !game && (
             <>
-              <div className={`font-bold text-sm ${state.myTurn ? 'text-lo-gold animate-pulse' : 'text-lo-silver'}`} data-testid="overlay-turn">{turnText}</div>
+              <div className={`font-bold text-sm ${state.myTurn ? 'text-lo-gold' : 'text-lo-silver'}`} data-testid="overlay-turn">{turnText}</div>
               <div className={`flex items-start gap-2 ${wide ? 'justify-center gap-8' : 'justify-between'}`} data-testid="overlay-teams">
                 <div className="flex gap-1" data-testid="overlay-allies">
                   {ROLE_ORDER.map((role, i) => {
@@ -417,6 +418,6 @@ export default function OverlayApp() {
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

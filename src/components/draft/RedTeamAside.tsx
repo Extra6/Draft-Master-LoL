@@ -31,7 +31,7 @@ export function RedTeamAside({ activeSlot, champions, currentTurn, draft, enemyC
   const { t } = useTranslation();
   return (
     <>
-            <aside className="hidden lg:flex w-64 bg-lo-deep flex-col p-4 h-full border-l border-lo-border/50 shrink-0 overflow-hidden">
+            <aside aria-label={t("board.redSide")} className="hidden lg:flex w-64 bg-lo-deep flex-col p-4 h-full border-l border-lo-border/50 shrink-0 overflow-hidden">
               <div className="flex items-center justify-between lg:justify-start gap-2 mb-2 shrink-0">
                 <div className="flex items-center gap-2">
                   <div className="w-2 h-2 rounded-full bg-lo-red shadow-[0_0_8px_#ee5a5a]" />
