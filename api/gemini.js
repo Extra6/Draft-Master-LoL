@@ -27528,7 +27528,7 @@ function checkChannelInterruption(champA, profileA, champB, profileB, context) {
     description: capsB?.offensive?.isDefensiveChannelUlt ? "canalizaci\xF3n defensiva continua" : "canalizaci\xF3n continua de definitiva"
   } : null);
   if (!channeled || !channeled.canBeInterruptedBySilence && !channeled.canBeInterruptedByHardCC) return null;
-  if (profileB.ccImmunity?.type === "TOTAL_IMMUNITY" || profileB.ccImmunity?.type === "UNSTOPPABLE_DURING_CAST") {
+  if (profileB.ccImmunity?.type === "TOTAL_IMMUNITY" || profileB.ccImmunity?.type === "UNSTOPPABLE_DURING_CAST" && profileB.ccImmunity.abilityKey === channeled.abilityKey) {
     return null;
   }
   const suppressionState = profileA.appliesStates?.find((s) => s.state === "SUPPRESSION");
@@ -29484,15 +29484,23 @@ function directionalSection2(ctx) {
     }
   }
 }
+function isSustainedAntiTank(b) {
+  return Boolean(
+    !b.cap.utility.inflatedResistancesTank && !(b.role === "SUPPORT" && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) && (isMajorTrueDamageThreat(b.cap) || b.cap.offensive.hasPercentMaxHp && !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) && (b.prof?.latePower !== "LOW" || b.cap.offensive.isAutoAttackReliant) || b.cap.offensive.hasResistanceSteal && b.prof?.latePower !== "LOW" || b.cap.damageProfile.primaryStyle === "MIXED" && b.cap.offensive.isOnHitHypercarry && b.cap.offensive.isAutoAttackReliant)
+  );
+}
+function getSustainedShredderMatchIds(tanksOwnerSquad, shreddersSquad) {
+  const matched = /* @__PURE__ */ new Set();
+  for (const tank of tanksOwnerSquad) {
+    if (!tank.cap.utility.inflatedResistancesTank) continue;
+    const shredder = shreddersSquad.find((b) => !matched.has(b.championId) && isSustainedAntiTank(b));
+    if (shredder) matched.add(shredder.championId);
+  }
+  return matched;
+}
 function directionalSection3(ctx) {
   const { allySquad, enemySquad, ledger, primaryEnemyCarry } = ctx;
   const usedShredders = /* @__PURE__ */ new Set();
-  const hasDirectPercentOrTrueShred = (b) => Boolean(
-    isMajorTrueDamageThreat(b.cap) || b.cap.offensive.hasPercentMaxHp && !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) && (b.prof?.latePower !== "LOW" || b.cap.offensive.isAutoAttackReliant) || b.cap.offensive.hasResistanceSteal && b.prof?.latePower !== "LOW" || b.cap.damageProfile.primaryStyle === "MIXED" && b.cap.offensive.isOnHitHypercarry && b.cap.offensive.isAutoAttackReliant
-  );
-  const isSustainedAntiTank = (b) => Boolean(
-    !b.cap.utility.inflatedResistancesTank && !(b.role === "SUPPORT" && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) && hasDirectPercentOrTrueShred(b)
-  );
   const enemyHasScalingRangedDps = enemySquad.some(
     (b) => !b.cap.utility.inflatedResistancesTank && !(b.role === "SUPPORT" && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) && b.cap.offensive.isAutoAttackReliant && (!b.cap.isMelee && b.cap.attackRange >= 500 && (b.prof?.latePower === "HIGH" || b.prof?.latePower === "VERY_HIGH" || b.prof?.scaling === "HIGH" || b.prof?.scaling === "VERY_HIGH") || b.cap.offensive.isOnHitHypercarry && b.prof?.latePower === "VERY_HIGH")
   );
@@ -30039,9 +30047,7 @@ function directionalSection8(ctx) {
         });
       }
     }
-    const alreadyCountedTrueShred = new Set(
-      ledger.getAcceptedEvents().filter((e) => e.mechanicalEventId.startsWith("SUSTAINED_SHRED_MELTS_FRONTLINE_")).flatMap((e) => e.sourceChampions)
-    );
+    const alreadyCountedTrueShred = getSustainedShredderMatchIds(enemySquad, allySquad);
     const trueDamageThreats = allySquad.filter(
       (a) => (isMajorTrueDamageThreat(a.cap) || a.cap.damageProfile?.primaryStyle === "TRUE") && !alreadyCountedTrueShred.has(a.championId)
     );

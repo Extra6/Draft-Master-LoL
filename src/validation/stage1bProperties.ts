@@ -428,6 +428,12 @@ export function runStage1BProperties(opts: { seed?: number; randomDraftCount?: n
       assertFiniteNumber(compAB.compositionValue, `compAB[${i}].compositionValue`);
       const mechEvents = (compAB.trace ?? []).map(t => t.mechanicalEventId);
       assert.equal(new Set(mechEvents).size, mechEvents.length, `Eventos mecánicos duplicados en CompositionLedger (draft ${i})`);
+      const acceptedAB = (compAB.trace ?? []).filter(t => t.accepted);
+      const shredSet = new Set(acceptedAB.filter(t => t.mechanicalEventId.startsWith('SUSTAINED_SHRED_MELTS_FRONTLINE_')).flatMap(t => t.sourceChampions));
+      assert.ok(
+        !acceptedAB.some(t => t.mechanicalEventId.startsWith('TRUE_DAMAGE_BYPASSES_TANK_MITIGATION_') && t.sourceChampions.some(c => shredSet.has(c))),
+        `alreadyCountedTrueShred: doble conteo SUSTAINED_SHRED + TRUE_DAMAGE_BYPASSES en draft ${i}`
+      );
 
       // 3. Simetría Azul/Rojo (B9)
       const compBA = evaluateCompositionValue({ allyTeam: red, enemyTeam: blue });
@@ -671,6 +677,43 @@ export function runStage1BProperties(opts: { seed?: number; randomDraftCount?: n
     const rv = realizedValue(fullState, 'BLUE');
     assert.equal(rv.lanePairs, 4, `Anti-doble-conteo bot: realizedValue debe agregar 4 carriles (TOP/JG/MID/BOT), recibido ${rv.lanePairs}`);
     assertFiniteNumber(rv.overall, 'realizedValue.overall');
+
+    // 4. Anti-doble-conteo alreadyCountedTrueShred en compositionDirectional (Lillia frente a Thresh no debe sumar SUSTAINED_SHRED + TRUE_DAMAGE_BYPASSES)
+    const trueShredBlue = [
+      { championId: 'Malphite', role: 'TOP' as Role, roleConfirmed: true },
+      { championId: 'Lillia', role: 'JUNGLE' as Role, roleConfirmed: true },
+      { championId: 'Lux', role: 'MID' as Role, roleConfirmed: true },
+      { championId: 'Ziggs', role: 'ADC' as Role, roleConfirmed: true },
+      { championId: 'Karma', role: 'SUPPORT' as Role, roleConfirmed: true },
+    ];
+    const trueShredRed = [
+      { championId: 'Garen', role: 'TOP' as Role, roleConfirmed: true },
+      { championId: 'LeeSin', role: 'JUNGLE' as Role, roleConfirmed: true },
+      { championId: 'Ahri', role: 'MID' as Role, roleConfirmed: true },
+      { championId: 'Ashe', role: 'ADC' as Role, roleConfirmed: true },
+      { championId: 'Thresh', role: 'SUPPORT' as Role, roleConfirmed: true },
+    ];
+    const compShredAB = evaluateCompositionValue({ allyTeam: trueShredBlue, enemyTeam: trueShredRed });
+    const compShredBA = evaluateCompositionValue({ allyTeam: trueShredRed, enemyTeam: trueShredBlue });
+    const lilliaShred = (compShredAB.trace ?? []).some(t => t.accepted && t.mechanicalEventId.startsWith('SUSTAINED_SHRED_MELTS_FRONTLINE_Thresh_VS_Lillia'));
+    const lilliaTrueBypass = (compShredAB.trace ?? []).some(t => t.accepted && t.mechanicalEventId.startsWith('TRUE_DAMAGE_BYPASSES_TANK_MITIGATION_Lillia_'));
+    assert.ok(lilliaShred, 'Lillia debe acreditarse en SUSTAINED_SHRED_MELTS_FRONTLINE frente a Thresh');
+    assert.equal(lilliaTrueBypass, false, 'alreadyCountedTrueShred: Lillia no debe duplicar TRUE_DAMAGE_BYPASSES_TANK_MITIGATION tras SUSTAINED_SHRED');
+    assert.equal(compShredAB.compositionValue + compShredBA.compositionValue, 100, 'Simetría espejo preservada tras corregir alreadyCountedTrueShred');
+
+    // En cambio, KSante (inflatedResistancesTank=true) no entra en SUSTAINED_SHRED y conserva TRUE_DAMAGE_BYPASSES_TANK_MITIGATION
+    const compKSante = evaluateCompositionValue({ allyTeam: teamWithTop('KSante'), enemyTeam: poppyEnemyTeam });
+    assert.ok(
+      (compKSante.trace ?? []).some(t => t.accepted && t.mechanicalEventId.startsWith('TRUE_DAMAGE_BYPASSES_TANK_MITIGATION_KSante_')),
+      'KSante excluido de SUSTAINED_SHRED debe conservar TRUE_DAMAGE_BYPASSES_TANK_MITIGATION'
+    );
+
+    // 5. Interrupción de canalización por habilidad: Sion R imparable NO debe impedir interrumpir Sion Q (Decimating Smash)
+    const kassVsSion = evaluateAllMechanicalInteractions(champById('Kassadin'), champById('Sion'), 'ENEMY');
+    assert.ok(
+      kassVsSion.some(r => r.interactionType === 'CHANNEL_INTERRUPT' && r.description.includes('Decimating Smash')),
+      'Kassadin Q debe interrumpir Sion Q (Decimating Smash) sin confundir Sion R imparable con inmunidad total de kit'
+    );
   });
 
   return {

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T17:13:06.806Z",
+  "generatedAt": "2026-12-16T02:20:49.181Z",
   "ddragonVersion": "16.24.1",
   "totalChampions": 173,
   "totalAbilitySlots": 865,
@@ -20502,7 +20502,7 @@
           "isFlex": false,
           "viableTiers": {
             "TOP": "SITUATIONAL_FLEX",
-            "JUNGLE": "VIABLE_FLEX",
+            "JUNGLE": "SITUATIONAL_FLEX",
             "MID": "PRIMARY_STANDARD",
             "ADC": "STRUCTURALLY_COSTLY",
             "SUPPORT": "OFF_META_PLAYABLE"
@@ -34873,7 +34873,7 @@
           "isFlex": true,
           "viableTiers": {
             "TOP": "PRIMARY_STANDARD",
-            "JUNGLE": "STRUCTURALLY_COSTLY",
+            "JUNGLE": "NON_VIABLE",
             "MID": "OFF_META_PLAYABLE",
             "ADC": "OFF_META_PLAYABLE",
             "SUPPORT": "OFF_META_PLAYABLE"
@@ -36408,7 +36408,7 @@
           "isFlex": false,
           "viableTiers": {
             "TOP": "PRIMARY_STANDARD",
-            "JUNGLE": "STRUCTURALLY_COSTLY",
+            "JUNGLE": "OFF_META_PLAYABLE",
             "MID": "OFF_META_PLAYABLE",
             "ADC": "NON_VIABLE",
             "SUPPORT": "OFF_META_PLAYABLE"
@@ -74428,7 +74428,7 @@
           "isFlex": true,
           "viableTiers": {
             "TOP": "SITUATIONAL_FLEX",
-            "JUNGLE": "NON_VIABLE",
+            "JUNGLE": "STRUCTURALLY_COSTLY",
             "MID": "VIABLE_FLEX",
             "ADC": "VIABLE_FLEX",
             "SUPPORT": "OFF_META_PLAYABLE"
@@ -76943,7 +76943,7 @@
           "viableTiers": {
             "TOP": "VIABLE_FLEX",
             "JUNGLE": "VIABLE_FLEX",
-            "MID": "OFF_META_PLAYABLE",
+            "MID": "SITUATIONAL_FLEX",
             "ADC": "STRUCTURALLY_COSTLY",
             "SUPPORT": "OFF_META_PLAYABLE"
           },

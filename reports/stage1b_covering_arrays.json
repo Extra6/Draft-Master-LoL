@@ -1,16 +1,16 @@
 {
-  "generatedAt": "2026-12-14T17:13:55.000Z",
+  "generatedAt": "2026-12-16T02:22:41.573Z",
   "fullDraftsGenerated": 1664,
   "partialDraftsGenerated": 80,
   "totalDraftStatesEvaluated": 1744,
-  "elapsedMs": 27242,
+  "elapsedMs": 66004,
   "invariantsPassed": true,
   "dimensions": [
     {
       "dimension": "Campeones individuales & slots viables (y 865 slots P/Q/W/E/R)",
-      "universeType": "173 campeones / 235 pares (campeón, rol) / 865 slots P-Q-W-E-R",
-      "totalPossible": 235,
-      "covered": 235,
+      "universeType": "173 campeones / 234 pares (campeón, rol) / 865 slots P-Q-W-E-R",
+      "totalPossible": 234,
+      "covered": 234,
       "coveragePct": 100,
       "executedChecks": 16640,
       "uncoveredCount": 0,
@@ -19,41 +19,41 @@
     },
     {
       "dimension": "Pares de campeones (aliados rol-compatibles vs universo teórico C(173,2))",
-      "universeType": "13487 pares aliados rol-compatibles (denominador filtrado) vs 14878 pares teóricos C(173,2) (denominador sin filtrar)",
-      "totalPossible": 13487,
-      "covered": 11499,
-      "coveragePct": 85.26,
+      "universeType": "13467 pares aliados rol-compatibles (denominador filtrado) vs 14878 pares teóricos C(173,2) (denominador sin filtrar)",
+      "totalPossible": 13467,
+      "covered": 11508,
+      "coveragePct": 85.45,
       "executedChecks": 74880,
-      "uncoveredCount": 1988,
+      "uncoveredCount": 1959,
       "uncoveredSamples": [
         "Aatrox|Briar",
         "Aatrox|Fiddlesticks",
         "Aatrox|Hecarim",
-        "Aatrox|LeeSin",
+        "Aatrox|Khazix",
+        "Aatrox|Kindred",
+        "Aatrox|Lillia",
         "Aatrox|Nocturne",
-        "Aatrox|Pantheon",
         "Aatrox|Qiyana",
-        "Aatrox|Vi",
-        "Aatrox|Zac",
-        "Aatrox|Zyra",
+        "Aatrox|RekSai",
+        "Aatrox|Skarner",
+        "Aatrox|Talon",
+        "Aatrox|Volibear",
+        "Aatrox|XinZhao",
         "Aatrox|Ambessa",
-        "Ambessa|Darius",
-        "Ambessa|Evelynn",
-        "Ambessa|Hecarim",
-        "Ambessa|Kindred"
+        "Ambessa|Darius"
       ],
-      "notes": "Universo sin filtrar: aliados=11516/14878 (77.4%); enemigos=13493/14878 (90.69%)"
+      "notes": "Universo sin filtrar: aliados=11522/14878 (77.44%); enemigos=13520/14878 (90.87%)"
     },
     {
       "dimension": "Matchups de carril viables (TOP/JG/MID/ADC/SUP)",
-      "universeType": "5617 pares viables PRIMARY_STANDARD | VIABLE_FLEX en mismo carril (vs 74390 pares teóricos 5×C(173,2))",
-      "totalPossible": 5617,
-      "covered": 5617,
+      "universeType": "5562 pares viables PRIMARY_STANDARD | VIABLE_FLEX en mismo carril (vs 74390 pares teóricos 5×C(173,2))",
+      "totalPossible": 5562,
+      "covered": 5562,
       "coveragePct": 100,
       "executedChecks": 8320,
       "uncoveredCount": 0,
       "uncoveredSamples": [],
-      "notes": "Denominador sin filtrar 5×C(173,2)=74390 (7.55%)"
+      "notes": "Denominador sin filtrar 5×C(173,2)=74390 (7.48%)"
     },
     {
       "dimension": "Sinergias por rol (ADC+SUPPORT viables + 10 pares de roles)",
@@ -74,7 +74,7 @@
       "executedChecks": 1664,
       "uncoveredCount": 0,
       "uncoveredSamples": [],
-      "notes": "Tipos distintos observados en mechanicalInteractions.ts: 38"
+      "notes": "Tipos distintos observados en mechanicalInteractions.ts: 40"
     },
     {
       "dimension": "Amenazas y respuestas defensivas",
@@ -110,9 +110,9 @@
     },
     {
       "dimension": "Flex picks en todos sus roles viables (PRIMARY_STANDARD | VIABLE_FLEX)",
-      "universeType": "54 campeones flex / 116 asignaciones (campeón, rol)",
-      "totalPossible": 116,
-      "covered": 116,
+      "universeType": "53 campeones flex / 114 asignaciones (campeón, rol)",
+      "totalPossible": 114,
+      "covered": 114,
       "coveragePct": 100,
       "executedChecks": 16640,
       "uncoveredCount": 0,
@@ -120,9 +120,9 @@
     },
     {
       "dimension": "Flex picks situacionales (SITUATIONAL_FLEX)",
-      "universeType": "73 pares (campeón, rol) clasificados como SITUATIONAL_FLEX",
-      "totalPossible": 73,
-      "covered": 73,
+      "universeType": "75 pares (campeón, rol) clasificados como SITUATIONAL_FLEX",
+      "totalPossible": 75,
+      "covered": 75,
       "coveragePct": 100,
       "executedChecks": 16640,
       "uncoveredCount": 0,

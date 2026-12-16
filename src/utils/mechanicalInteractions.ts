@@ -744,8 +744,11 @@ export function checkChannelInterruption(
   } : null);
   if (!channeled || (!channeled.canBeInterruptedBySilence && !channeled.canBeInterruptedByHardCC)) return null;
 
-  // Cannot be interrupted if Champion B is unstoppable or totally immune during channel
-  if (profileB.ccImmunity?.type === 'TOTAL_IMMUNITY' || profileB.ccImmunity?.type === 'UNSTOPPABLE_DURING_CAST') {
+  // Cannot be interrupted if Champion B is totally immune or unstoppable during the specific channeled ability
+  if (
+    profileB.ccImmunity?.type === 'TOTAL_IMMUNITY' ||
+    (profileB.ccImmunity?.type === 'UNSTOPPABLE_DURING_CAST' && profileB.ccImmunity.abilityKey === channeled.abilityKey)
+  ) {
     return null;
   }
 

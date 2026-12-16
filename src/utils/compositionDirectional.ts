@@ -732,25 +732,41 @@ export function directionalSection2(ctx: DirectionalCtx): void {
 
 }
 
+function isSustainedAntiTank(b: EvaluatedParticipant): boolean {
+  return Boolean(
+    !b.cap.utility.inflatedResistancesTank &&
+    !(b.role === 'SUPPORT' && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) &&
+    (
+      isMajorTrueDamageThreat(b.cap) ||
+      (b.cap.offensive.hasPercentMaxHp &&
+        !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) &&
+        (b.prof?.latePower !== 'LOW' || b.cap.offensive.isAutoAttackReliant)) ||
+      (b.cap.offensive.hasResistanceSteal && b.prof?.latePower !== 'LOW') ||
+      (b.cap.damageProfile.primaryStyle === 'MIXED' && b.cap.offensive.isOnHitHypercarry && b.cap.offensive.isAutoAttackReliant)
+    )
+  );
+}
+
+/** Exact set of shredder IDs credited by directionalSection3 (1 shredder matched per enemy tank). */
+function getSustainedShredderMatchIds(
+  tanksOwnerSquad: EvaluatedParticipant[],
+  shreddersSquad: EvaluatedParticipant[]
+): Set<string> {
+  const matched = new Set<string>();
+  for (const tank of tanksOwnerSquad) {
+    if (!tank.cap.utility.inflatedResistancesTank) continue;
+    const shredder = shreddersSquad.find(b => !matched.has(b.championId) && isSustainedAntiTank(b));
+    if (shredder) matched.add(shredder.championId);
+  }
+  return matched;
+}
+
 export function directionalSection3(ctx: DirectionalCtx): void {
   const { allySquad, enemySquad, ledger, primaryEnemyCarry } = ctx;
   // ---------------------------------------------------------------------------
   // 3. FRONTLINE DURABILITY VS SUSTAINED TANK SHRED
   // ---------------------------------------------------------------------------
   const usedShredders = new Set<string>();
-  const hasDirectPercentOrTrueShred = (b: EvaluatedParticipant) => Boolean(
-    isMajorTrueDamageThreat(b.cap) ||
-    (b.cap.offensive.hasPercentMaxHp &&
-      !(b.cap.isMelee && b.cap.offensive.hasDelayedExecute && !b.cap.offensive.isAutoAttackReliant) &&
-      (b.prof?.latePower !== 'LOW' || b.cap.offensive.isAutoAttackReliant)) ||
-    (b.cap.offensive.hasResistanceSteal && b.prof?.latePower !== 'LOW') ||
-    (b.cap.damageProfile.primaryStyle === 'MIXED' && b.cap.offensive.isOnHitHypercarry && b.cap.offensive.isAutoAttackReliant)
-  );
-  const isSustainedAntiTank = (b: EvaluatedParticipant) => Boolean(
-    !b.cap.utility.inflatedResistancesTank &&
-    !(b.role === 'SUPPORT' && b.cap.isMelee && !b.cap.utility.hasEnchanterSteroid) &&
-    hasDirectPercentOrTrueShred(b)
-  );
   // Check whether enemy has a legitimate scaling sustained DPS threat (ranged AA scaling or late on-hit scaling)
   const enemyHasScalingRangedDps = enemySquad.some(b =>
     !b.cap.utility.inflatedResistancesTank &&
@@ -1482,13 +1498,8 @@ export function directionalSection8(ctx: DirectionalCtx): void {
       }
     }
 
-    // Avoid double-counting true damage already credited in Section 3 (SUSTAINED_SHRED_MELTS_FRONTLINE)
-    const alreadyCountedTrueShred = new Set(
-      ledger
-        .getAcceptedEvents()
-        .filter(e => e.mechanicalEventId.startsWith('SUSTAINED_SHRED_MELTS_FRONTLINE_'))
-        .flatMap(e => e.sourceChampions)
-    );
+    // Avoid double-counting true damage already credited by Section 3 on the opposing ledger (enemy tanks vs allied shredders)
+    const alreadyCountedTrueShred = getSustainedShredderMatchIds(enemySquad, allySquad);
     const trueDamageThreats = allySquad.filter(
       a => (isMajorTrueDamageThreat(a.cap) || a.cap.damageProfile?.primaryStyle === 'TRUE') && !alreadyCountedTrueShred.has(a.championId)
     );
