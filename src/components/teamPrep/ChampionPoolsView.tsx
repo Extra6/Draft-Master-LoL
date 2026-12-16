@@ -607,7 +607,7 @@ export default function ChampionPoolsView({
 
         <div className="flex items-center gap-2 text-xs">
           <span className="text-lo-silver">{t("teamPrep.pools.team")}</span>
-          <select
+          <select aria-label={t('teamPrep.pools.team')}
             value={selectedTeam?.id || ''}
             onChange={(e) => {
               const id = e.target.value;
@@ -690,7 +690,7 @@ export default function ChampionPoolsView({
                   <label className="block text-[10px] font-mono text-lo-silver mb-1">
                     Prioridad / Comfort
                   </label>
-                  <select
+                  <select aria-label={t('teamPrep.a11y.tier')}
                     value={newTier}
                     onChange={(e) => setNewTier(e.target.value as PoolTier)}
                     className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -708,7 +708,7 @@ export default function ChampionPoolsView({
                   </label>
                   <input
                     type="text"
-                    placeholder={t("teamPrep.pools.notesPlaceholder")}
+                    aria-label={t("teamPrep.pools.notesPlaceholder")} placeholder={t("teamPrep.pools.notesPlaceholder")}
                     value={newNotes}
                     onChange={(e) => setNewNotes(e.target.value)}
                     className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -742,7 +742,7 @@ export default function ChampionPoolsView({
                 <Search className="w-3.5 h-3.5 text-lo-silver absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder={t("teamPrep.pools.searchPlaceholder")}
+                  aria-label={t("teamPrep.pools.searchPlaceholder")} placeholder={t("teamPrep.pools.searchPlaceholder")}
                   value={champQuery}
                   onChange={(e) => setChampQuery(e.target.value)}
                   className="w-full pl-8 pr-3 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
@@ -813,7 +813,7 @@ export default function ChampionPoolsView({
                         }
                         className="w-36 px-2 py-1 rounded bg-lo-deep border border-white/15 text-[11px] font-mono text-lo-beige focus:outline-none focus:border-lo-gold"
                       />
-                      <select
+                      <select aria-label={t('teamPrep.a11y.accountRegion')}
                         value={
                           inlineRegionByPlayer[selectedPlayer.id] ||
                           selectedPlayer.riotAccount?.region ||
@@ -916,7 +916,7 @@ export default function ChampionPoolsView({
                     value={externalLabel}
                     onChange={(e) => setExternalLabel(e.target.value)}
                     className="px-2 py-1 rounded bg-lo-deep border border-white/15 text-lo-beige w-40"
-                    placeholder={t("teamPrep.pools.sourcePlaceholder")}
+                    aria-label={t("teamPrep.pools.sourcePlaceholder")} placeholder={t("teamPrep.pools.sourcePlaceholder")}
                   />
                   <textarea
                     value={externalText}
@@ -941,13 +941,13 @@ export default function ChampionPoolsView({
                   <input
                     value={poolFilters.query}
                     onChange={(e) => patchFilters({ query: e.target.value })}
-                    placeholder={t('teamPrep.pools.filterN', { n: selectedPlayer.pool.length })}
+                    aria-label={t('teamPrep.pools.filterN', { n: selectedPlayer.pool.length })} placeholder={t('teamPrep.pools.filterN', { n: selectedPlayer.pool.length })}
                     data-testid="pool-filter"
                     className="w-full sm:w-56 px-2 py-1 rounded bg-lo-deep border border-white/15 text-lo-beige"
                   />
                   <label className="flex items-center gap-1 text-lo-silver">
                     {t('teamPrep.pools.sortBy')}
-                    <select
+                    <select aria-label={t('teamPrep.pools.sortBy')}
                       value={poolSortKey}
                       onChange={(e) => { setPoolSortKey(e.target.value as PoolSortKey); setPoolSortDesc(true); }}
                       data-testid="pool-sort"
@@ -1054,7 +1054,7 @@ export default function ChampionPoolsView({
                               </div>
                             </td>
                             <td className="py-2 px-2">
-                              <select
+                              <select aria-label={t('teamPrep.a11y.tier')}
                                 value={entry.tier}
                                 onChange={(e) =>
                                   updatePoolTier(

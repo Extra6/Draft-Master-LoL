@@ -213,7 +213,7 @@ export default function TeamPrepWorkspace({
             <label className="px-3 py-1.5 rounded border border-white/15 text-xs text-lo-silver hover:text-white flex items-center gap-1.5 cursor-pointer">
               <Upload className="w-3.5 h-3.5" />
               {t('teamPrep.ws.import')}
-              <input type="file" accept=".json" onChange={handleImportWorkspace} className="hidden" />
+              <input aria-label={t('teamPrep.ws.import')} type="file" accept=".json" onChange={handleImportWorkspace} className="hidden" />
             </label>
             <button
               type="button"

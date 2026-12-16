@@ -258,7 +258,7 @@ export function DraftCard({
             ? "border-lo-gold bg-lo-gold/15 shadow-[0_0_20px_rgba(155, 140, 255,0.35)] opacity-100 scale-[1.02] ring-2 ring-lo-gold/60 z-10"
             : isThinking
               ? "border-lo-red/50 bg-lo-red/5 shadow-[0_0_15px_rgba(238,90,90,0.2)] opacity-80"
-              : "border-lo-border/30 border-dashed bg-transparent opacity-75 hover:opacity-100"
+              : "border-lo-border/30 border-dashed bg-transparent hover:border-lo-border/60"
       }`}
     >
       {(isBuilderMode || canClear) && isFilled && onClear && (
@@ -350,7 +350,7 @@ export function DraftCard({
             {displayRoleLabel()}
           </div>
           <div
-            className={`font-bold truncate tracking-tight uppercase text-[10px] lg:text-sm ${showPreview ? "text-lo-gold animate-pulse" : isFilled ? "text-lo-beige" : "text-lo-silver/75 font-medium"}`}
+            className={`font-bold truncate tracking-tight uppercase text-[10px] lg:text-sm ${showPreview ? "text-lo-gold animate-pulse" : isFilled ? "text-lo-beige" : "text-lo-silver font-medium"}`}
           >
             {isFilled && champId
               ? champions.find(
@@ -376,7 +376,7 @@ export function DraftCard({
               className={`text-[8px] font-bold h-4 px-1 flex items-center justify-center rounded border transition-all ${
                 slot.isAssigned === false
                   ? "bg-amber-400 text-lo-deep border-amber-400 font-black"
-                  : "bg-lo-deep/80 text-lo-silver/75 hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
+                  : "bg-lo-deep/80 text-lo-silver hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
               }`}
               title={slot.isAssigned === false ? t('labs.draft.markConfirmed') : t('labs.draft.markUnconfirmedLong')}
               aria-label={slot.isAssigned === false ? t('labs.draft.markConfirmed') : t('labs.draft.markUnconfirmed')}
@@ -394,7 +394,7 @@ export function DraftCard({
                 className={`text-[8px] font-bold h-4 w-4 flex items-center justify-center rounded border transition-all ${
                   isCurrent
                     ? "bg-lo-gold text-lo-deep border-lo-gold font-black scale-105"
-                    : "bg-lo-deep/80 text-lo-silver/75 hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
+                    : "bg-lo-deep/80 text-lo-silver hover:bg-lo-deep hover:text-lo-beige hover:border-white/20 border-white/5"
                 }`}
                 title={t('labs.draft.changeRole', { role: r })}
                 aria-label={t('labs.draft.changeRole', { role: r })}

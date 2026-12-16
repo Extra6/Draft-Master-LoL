@@ -70,13 +70,13 @@ export default function CalendarView({
         </h3>
         <input
           type="text"
-          placeholder={tr('teamPrep.calendar.titlePlaceholder')}
+          aria-label={tr('teamPrep.calendar.titlePlaceholder')} placeholder={tr('teamPrep.calendar.titlePlaceholder')}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
         />
         <div className="grid grid-cols-3 gap-2">
-          <select
+          <select aria-label={tr('teamPrep.a11y.eventType')}
             value={type}
             onChange={(e) => setType(e.target.value as CalendarEventType)}
             className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -85,20 +85,20 @@ export default function CalendarView({
             <option value="Practice">Practice</option>
             <option value="Official">Official</option>
           </select>
-          <input
+          <input aria-label={tr('teamPrep.a11y.date')}
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
             className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
           />
-          <input
+          <input aria-label={tr('teamPrep.a11y.time')}
             type="time"
             value={time}
             onChange={(e) => setTime(e.target.value)}
             className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
           />
         </div>
-        <select
+        <select aria-label={tr('teamPrep.calendar.optionalRival')}
           value={opponentTeamId}
           onChange={(e) => setOpponentTeamId(e.target.value)}
           className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -112,7 +112,7 @@ export default function CalendarView({
               </option>
             ))}
         </select>
-        <select
+        <select aria-label={tr('teamPrep.calendar.linkSeries')}
           value={seriesPrepId}
           onChange={(e) => setSeriesPrepId(e.target.value)}
           className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"

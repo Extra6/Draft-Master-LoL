@@ -209,13 +209,13 @@ export default function DraftPrepView({
             </h3>
             <input
               type="text"
-              placeholder={tr('teamPrep.dp.seriesNamePlaceholder')}
+              aria-label={tr('teamPrep.dp.seriesNamePlaceholder')} placeholder={tr('teamPrep.dp.seriesNamePlaceholder')}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
             />
             <div className="grid grid-cols-2 gap-2">
-              <select
+              <select aria-label={tr('teamPrep.dp.ownTeamOption')}
                 value={ownTeamId}
                 onChange={(e) => setOwnTeamId(e.target.value)}
                 className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -230,7 +230,7 @@ export default function DraftPrepView({
                     </option>
                   ))}
               </select>
-              <select
+              <select aria-label={tr('teamPrep.dp.rivalTeamOption')}
                 value={rivalTeamId}
                 onChange={(e) => setRivalTeamId(e.target.value)}
                 className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -247,7 +247,7 @@ export default function DraftPrepView({
               </select>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <select
+              <select aria-label={tr('teamPrep.a11y.bestOf')}
                 value={bestOf}
                 onChange={(e) => setBestOf(Number(e.target.value) as 1 | 3 | 5)}
                 className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
@@ -256,7 +256,7 @@ export default function DraftPrepView({
                 <option value={3}>Bo3</option>
                 <option value={5}>Bo5</option>
               </select>
-              <select
+              <select aria-label={tr('teamPrep.a11y.mode')}
                 value={mode}
                 onChange={(e) => setMode(e.target.value as SeriesDraftMode)}
                 className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
@@ -377,7 +377,7 @@ export default function DraftPrepView({
                       <option value={3}>Bo3</option>
                       <option value={5}>Bo5</option>
                     </select>
-                    <select
+                    <select aria-label={tr('teamPrep.a11y.mode')}
                       value={activeSeries.mode}
                       onChange={(e) =>
                         updateActiveSeries((s) => ({
@@ -552,7 +552,7 @@ export default function DraftPrepView({
                       <div className="relative flex-1">
                         <input
                           type="text"
-                          placeholder={tr('teamPrep.dp.searchChampPlaceholder')}
+                          aria-label={tr('teamPrep.dp.searchChampPlaceholder')} placeholder={tr('teamPrep.dp.searchChampPlaceholder')}
                           value={banSearch}
                           onChange={(e) => setBanSearch(e.target.value)}
                           className="w-full px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"

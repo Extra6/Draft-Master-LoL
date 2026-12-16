@@ -276,13 +276,13 @@ export default function MatchHistoryView({
             <label className="px-3 py-1.5 rounded border border-white/15 text-xs text-lo-beige hover:border-lo-gold flex items-center gap-1.5 cursor-pointer">
               <FileUp className="w-3.5 h-3.5" />
               {tr('teamPrep.mh.importJson')}
-              <input type="file" accept=".json" onChange={handleJsonImport} className="hidden" />
+              <input aria-label={tr('teamPrep.mh.importJson')} type="file" accept=".json" onChange={handleJsonImport} className="hidden" />
             </label>
 
             <label className="px-3 py-1.5 rounded border border-cyan-500/35 text-xs text-cyan-300 hover:bg-cyan-500/10 flex items-center gap-1.5 cursor-pointer">
               <FileUp className="w-3.5 h-3.5" />
               {tr('teamPrep.mh.uploadRofl')}
-              <input type="file" accept=".rofl" onChange={handleRoflUpload} className="hidden" />
+              <input aria-label={tr('teamPrep.mh.uploadRofl')} type="file" accept=".rofl" onChange={handleRoflUpload} className="hidden" />
             </label>
           </div>
 
@@ -313,7 +313,7 @@ export default function MatchHistoryView({
         >
           <div className="font-semibold text-lo-gold">{tr('teamPrep.mh.manualHeading')}</div>
           <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
-            <input
+            <input aria-label={tr('teamPrep.a11y.date')}
               type="date"
               value={manualDate}
               onChange={(e) => setManualDate(e.target.value)}
@@ -321,19 +321,19 @@ export default function MatchHistoryView({
             />
             <input
               type="text"
-              placeholder={tr('teamPrep.mh.blueTeam')}
+              aria-label={tr('teamPrep.mh.blueTeam')} placeholder={tr('teamPrep.mh.blueTeam')}
               value={manualBlue}
               onChange={(e) => setManualBlue(e.target.value)}
               className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
             />
             <input
               type="text"
-              placeholder={tr('teamPrep.mh.redTeam')}
+              aria-label={tr('teamPrep.mh.redTeam')} placeholder={tr('teamPrep.mh.redTeam')}
               value={manualRed}
               onChange={(e) => setManualRed(e.target.value)}
               className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
             />
-            <select
+            <select aria-label={tr('teamPrep.a11y.ownSide')}
               value={manualOwnSide}
               onChange={(e) => setManualOwnSide(e.target.value as Side)}
               className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
@@ -341,7 +341,7 @@ export default function MatchHistoryView({
               <option value="BLUE">{tr('teamPrep.mh.weAreBlue')}</option>
               <option value="RED">{tr('teamPrep.mh.weAreRed')}</option>
             </select>
-            <select
+            <select aria-label={tr('teamPrep.a11y.result')}
               value={manualResult}
               onChange={(e) => setManualResult(e.target.value as MatchRecord['result'])}
               className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
@@ -351,7 +351,7 @@ export default function MatchHistoryView({
               <option value="UNKNOWN">{tr('teamPrep.mh.resultUnknown')}</option>
             </select>
             <div className="flex gap-1.5">
-              <select
+              <select aria-label={tr('teamPrep.a11y.tag')}
                 value={manualTag}
                 onChange={(e) => setManualTag(e.target.value as MatchTag)}
                 className="flex-1 px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -362,7 +362,7 @@ export default function MatchHistoryView({
               </select>
               <input
                 type="number"
-                placeholder={tr('teamPrep.mh.minutes')}
+                aria-label={tr('teamPrep.mh.minutes')} placeholder={tr('teamPrep.mh.minutes')}
                 value={manualDurationMin}
                 onChange={(e) => setManualDurationMin(e.target.value)}
                 className="w-16 px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
@@ -452,7 +452,7 @@ export default function MatchHistoryView({
           </div>
           <input
             type="text"
-            placeholder={tr('teamPrep.mh.filterPlaceholder')}
+            aria-label={tr('teamPrep.mh.filterPlaceholder')} placeholder={tr('teamPrep.mh.filterPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full sm:w-64 px-3 py-1.5 rounded bg-lo-deep border border-white/15 text-xs text-lo-beige"

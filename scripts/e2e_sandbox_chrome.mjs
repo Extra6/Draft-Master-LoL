@@ -184,6 +184,7 @@ try {
   await clearSlot('BLUE', 'SUPPORT');
   await clearSlot('BLUE', 'MID');
   await place('RED', 'SUPPORT', 'Morgana');
+  if (!(await waitFor(`!!(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})`, 4000))) { await sleep(1500); await place('RED', 'SUPPORT', 'Morgana'); }
   const toggleOk = await click(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.querySelector('button[data-testid="toggle-role-confirmed"]')`);
   const redCardText = await settleText(`(${slotCardExpr('RED', 'SUPPORT', 'button[data-testid="toggle-role-confirmed"]')})?.innerText || ''`, /SIN CONFIRMAR/i, 8000);
   step('09. Rol desconocido (?): la tarjeta marca SIN CONFIRMAR', toggleOk && /SIN CONFIRMAR/i.test(redCardText));

@@ -527,7 +527,7 @@ export default function RosterView({
         <div className="flex items-center gap-2 text-xs">
           <Users className="w-4 h-4 text-lo-gold" />
           <span className="font-semibold text-lo-beige">{tr('teamPrep.ro.selectedTeam')}</span>
-          <select
+          <select aria-label={tr('teamPrep.ro.selectedTeam')}
             value={team.id}
             onChange={(e) => setSelectedTeamId(e.target.value)}
             className="px-3 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-medium"
@@ -615,7 +615,7 @@ export default function RosterView({
                     <td className="py-2.5 px-3 min-w-[140px] align-top">
                       <input
                         type="text"
-                        placeholder={tr('teamPrep.ro.playerNamePlaceholder', { pos: player.position })}
+                        aria-label={tr('teamPrep.ro.playerNamePlaceholder', { pos: player.position })} placeholder={tr('teamPrep.ro.playerNamePlaceholder', { pos: player.position })}
                         value={player.displayName}
                         onChange={(e) =>
                           updatePlayer(player.id, (p) => ({
@@ -688,7 +688,7 @@ export default function RosterView({
                         )}
                     </td>
                     <td className="py-2.5 px-3 align-top">
-                      <select
+                      <select aria-label={tr('teamPrep.a11y.accountRegion')}
                         value={player.riotAccount?.region || team.region}
                         onChange={(e) => {
                           const reg = e.target.value as RiotRegion;
@@ -910,12 +910,12 @@ export default function RosterView({
           <span className="text-lo-silver font-mono text-[11px]">{tr('teamPrep.ro.addSubLabel')}</span>
           <input
             type="text"
-            placeholder={tr('teamPrep.ro.subNamePlaceholder')}
+            aria-label={tr('teamPrep.ro.subNamePlaceholder')} placeholder={tr('teamPrep.ro.subNamePlaceholder')}
             value={subName}
             onChange={(e) => setSubName(e.target.value)}
             className="min-w-0 w-full sm:w-auto flex-1 sm:flex-none px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
           />
-          <select
+          <select aria-label={tr('teamPrep.a11y.role')}
             value={subRole}
             onChange={(e) => setSubRole(e.target.value as Role)}
             className="px-2 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
@@ -986,12 +986,12 @@ export default function RosterView({
         <form onSubmit={handleAddStaff} className="pt-2 border-t border-white/10 flex flex-wrap gap-2 text-xs">
           <input
             type="text"
-            placeholder={tr('teamPrep.ro.staffNamePlaceholder')}
+            aria-label={tr('teamPrep.ro.staffNamePlaceholder')} placeholder={tr('teamPrep.ro.staffNamePlaceholder')}
             value={staffName}
             onChange={(e) => setStaffName(e.target.value)}
             className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
           />
-          <select
+          <select aria-label={tr('teamPrep.a11y.role')}
             value={staffRole}
             onChange={(e) => setStaffRole(e.target.value as (typeof STAFF_ROLES)[number])}
             className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -1004,7 +1004,7 @@ export default function RosterView({
           </select>
           <input
             type="text"
-            placeholder={tr('teamPrep.ro.staffHandlePlaceholder')}
+            aria-label={tr('teamPrep.ro.staffHandlePlaceholder')} placeholder={tr('teamPrep.ro.staffHandlePlaceholder')}
             value={staffHandle}
             onChange={(e) => setStaffHandle(e.target.value)}
             className="px-2.5 py-1.5 rounded bg-lo-deep border border-white/15 text-lo-beige"

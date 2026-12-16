@@ -177,7 +177,7 @@ export default function TeamManagementView({
             <div className="space-y-2 text-xs">
               <input
                 type="text"
-                placeholder={tr('teamPrep.team.teamNamePlaceholder')}
+                aria-label={tr('teamPrep.team.teamNamePlaceholder')} placeholder={tr('teamPrep.team.teamNamePlaceholder')}
                 value={newTeamName}
                 onChange={(e) => setNewTeamName(e.target.value)}
                 className="w-full px-3 py-2 rounded bg-lo-deep border border-white/15 text-lo-beige focus:outline-none focus:border-lo-gold"
@@ -185,13 +185,13 @@ export default function TeamManagementView({
               <div className="grid grid-cols-3 gap-2">
                 <input
                   type="text"
-                  placeholder={tr('teamPrep.team.tagPlaceholder')}
+                  aria-label={tr('teamPrep.team.tagPlaceholder')} placeholder={tr('teamPrep.team.tagPlaceholder')}
                   maxLength={5}
                   value={newTeamTag}
                   onChange={(e) => setNewTeamTag(e.target.value)}
                   className="px-2.5 py-2 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono uppercase focus:outline-none focus:border-lo-gold"
                 />
-                <select
+                <select aria-label={tr('teamPrep.a11y.side')}
                   value={newTeamSide}
                   onChange={(e) => setNewTeamSide(e.target.value as 'OWN' | 'RIVAL')}
                   className="px-2 py-2 rounded bg-lo-deep border border-white/15 text-lo-beige"
@@ -199,7 +199,7 @@ export default function TeamManagementView({
                   <option value="OWN">{tr('teamPrep.team.optionOwn')}</option>
                   <option value="RIVAL">{tr('teamPrep.team.optionRival')}</option>
                 </select>
-                <select
+                <select aria-label={tr('teamPrep.team.fieldRegion')}
                   value={newTeamRegion}
                   onChange={(e) => setNewTeamRegion(e.target.value as RiotRegion)}
                   className="px-2 py-2 rounded bg-lo-deep border border-white/15 text-lo-beige font-mono"
@@ -288,7 +288,7 @@ export default function TeamManagementView({
                     <label className="block text-[10px] font-mono uppercase text-lo-silver mb-1">
                       {tr('teamPrep.team.fieldName')}
                     </label>
-                    <input
+                    <input aria-label={tr('teamPrep.team.fieldName')}
                       type="text"
                       value={selectedTeam.name}
                       onChange={(e) =>
@@ -301,7 +301,7 @@ export default function TeamManagementView({
                     <label className="block text-[10px] font-mono uppercase text-lo-silver mb-1">
                       {tr('teamPrep.team.fieldTag')}
                     </label>
-                    <input
+                    <input aria-label={tr('teamPrep.team.fieldTag')}
                       type="text"
                       maxLength={5}
                       value={selectedTeam.tag}
@@ -315,7 +315,7 @@ export default function TeamManagementView({
                     <label className="block text-[10px] font-mono uppercase text-lo-silver mb-1">
                       {tr('teamPrep.team.fieldRegion')}
                     </label>
-                    <select
+                    <select aria-label={tr('teamPrep.team.fieldRegion')}
                       value={selectedTeam.region}
                       onChange={(e) =>
                         updateSelectedTeam((t) => ({ ...t, region: e.target.value as RiotRegion }))
