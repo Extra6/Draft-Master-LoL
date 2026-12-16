@@ -1,0 +1,30 @@
+name: Investigación del motor (modelo aprendido y calibración)
+
+# Reutiliza la caché de partidas que deja refresh-ladder (no descarga nada ni usa la clave de Riot).
+# Entrena con lo más antiguo, prueba con lo más nuevo y publica el informe completo en el log y como artifact.
+on:
+  workflow_dispatch:
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Restaurar caché de partidas
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/ladder
+            .cache/master
+          key: ladder-research-${{ github.run_id }}
+          restore-keys: ladder-
+      - name: Informe (sin escribir nada en el repo)
+        run: npx tsx scripts/record_backtest.ts --dry-run | tee engine-research.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-research
+          path: engine-research.txt

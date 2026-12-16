@@ -37,6 +37,8 @@ const row = {
   // ¿Un modelo simple (winrate del campeón en su rol) o reajustar los pesos del motor mejora el acierto de prueba?
   refit: s.refit ? { engine: Number(s.refit.engine.toFixed(4)), refit: Number(s.refit.refit.toFixed(4)), plusStrength: Number(s.refit.plusStrength.toFixed(4)), strengthCoef: Number(s.refit.strengthCoef.toFixed(3)), strengthCi95: Number(s.refit.strengthCi95.toFixed(3)) } : null,
   weightMix: s.weightMix ? s.weightMix.map((w: { lane: number; train: number | null; test: number | null }) => ({ lane: w.lane, train: w.train == null ? null : Number(w.train.toFixed(4)), test: w.test == null ? null : Number(w.test.toFixed(4)) })) : null,
+  // Modelo aprendido (fuerza por línea + relaciones + motor) frente al motor recalibrado y a la constante: acierto y log-loss en la prueba.
+  learned: s.learned ? { n: s.learned.n, lambda: s.learned.lambda, constant: s.learned.constant, engine: s.learned.engine, learned: s.learned.learned } : undefined,
   significant: s.global.acc - s.global.ci95 > 0.5,
 };
 const hist: { rows: typeof row[] } = fs.existsSync(HIST) ? JSON.parse(fs.readFileSync(HIST, 'utf8')) : { rows: [] };

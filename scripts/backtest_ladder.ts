@@ -165,6 +165,69 @@ if (relOn) {
 }
 console.log('  Regla: un término solo merece entrar al motor si su coeficiente tiene IC95% que no cruza 0 Y mejora el acierto de prueba.');
 
+// ---- Modelo aprendido + calibración (investigación del motor).
+// ¿Un modelo entrenado con las partidas (fuerza de cada campeón EN SU ROL por línea + relaciones + motor) predice mejor que el motor
+// a mano? Regresión logística con L2, entrenada con lo más antiguo y probada con lo más nuevo. Se mide acierto, log-loss y Brier
+// frente a "siempre el lado más ganador" y frente al motor recalibrado. Una mejora solo cuenta si supera al motor recalibrado por más que el IC95%.
+type LRow = typeof rows[number];
+const perRole = (r: LRow, loo: boolean): number[] => [0, 1, 2, 3, 4].map((i) => {
+  const f = (k: string, idx: number) => { const e = cnt.get(k) ?? [0, 0]; let n = e[0], w = e[1]; if (loo) { n -= 1; w -= (idx < 5 ? r.blueWon : !r.blueWon) ? 1 : 0; } return (w + 0.5 * K) / (n + K) - 0.5; };
+  return (f(r.keys[i], i) - f(r.keys[i + 5], i + 5)) * 10;
+});
+const F_LEARN: Feat = (r, loo) => [1, (r.lane - 50) / 10, (r.comp - 50) / 10, ...perRole(r, loo), ...(relOn ? [r.syn, r.cnt] : [])];
+const F_ROLES: Feat = (r, loo) => [1, ...perRole(r, loo)];
+function ridge(train: LRow[], feat: Feat, loo: boolean, lambda: number): number[] {
+  const d = feat(train[0], loo).length; let w = new Array(d).fill(0);
+  for (let it = 0; it < 40; it++) {
+    const H = Array.from({ length: d }, () => new Array(d).fill(0)); const g = new Array(d).fill(0);
+    for (const r of train) {
+      const x = feat(r, loo); const p = 1 / (1 + Math.exp(-x.reduce((a, v, i) => a + v * w[i], 0)));
+      for (let i = 0; i < d; i++) { g[i] += (Number(r.blueWon) - p) * x[i]; for (let j = 0; j < d; j++) H[i][j] += p * (1 - p) * x[i] * x[j]; }
+    }
+    for (let i = 1; i < d; i++) { g[i] -= lambda * w[i]; H[i][i] += lambda; } // el sesgo no se regulariza
+    H[0][0] += 1e-6;
+    const A = H.map((row, i) => [...row, g[i]]);
+    for (let c = 0; c < d; c++) { let m = c; for (let r2 = c + 1; r2 < d; r2++) if (Math.abs(A[r2][c]) > Math.abs(A[m][c])) m = r2; [A[c], A[m]] = [A[m], A[c]]; for (let r2 = 0; r2 < d; r2++) if (r2 !== c) { const f = A[r2][c] / A[c][c]; for (let k = c; k <= d; k++) A[r2][k] -= f * A[c][k]; } }
+    const step = A.map((row, i) => row[d] / row[i]);
+    w = w.map((v, i) => v + step[i]);
+    if (Math.max(...step.map(Math.abs)) < 1e-7) break;
+  }
+  return w;
+}
+const probs = (w: number[], feat: Feat, set: LRow[]) => set.map((r) => 1 / (1 + Math.exp(-feat(r, false).reduce((a, v, i) => a + v * w[i], 0))));
+const score = (ps: number[], set: LRow[]) => {
+  let ll = 0, br = 0, hit = 0;
+  ps.forEach((p, i) => { const y = Number(set[i].blueWon); const pc = Math.min(1 - 1e-9, Math.max(1e-9, p)); ll -= y * Math.log(pc) + (1 - y) * Math.log(1 - pc); br += (p - y) ** 2; if ((p > 0.5) === set[i].blueWon) hit++; });
+  return { acc: hit / set.length, logloss: ll / set.length, brier: br / set.length };
+};
+const base = tr.filter((r) => r.blueWon).length / tr.length;
+const constScore = score(te.map(() => base), te);
+const wEng = ridge(tr, F_ENGINE, false, 0);
+const engScore = score(probs(wEng, F_ENGINE, te), te);
+const lambdas = [1, 10, 100, 1000];
+// λ elegido SOLO con una parte de validación del entrenamiento (nunca con la prueba).
+const vcut = Math.floor(tr.length * 0.8); const trA = tr.slice(0, vcut), trV = tr.slice(vcut);
+const bestLam = lambdas.map((l) => ({ l, ll: score(probs(ridge(trA, F_LEARN, true, l), F_LEARN, trV), trV).logloss })).sort((a, b) => a.ll - b.ll)[0].l;
+const wLearn = ridge(tr, F_LEARN, true, bestLam);
+const learnScore = score(probs(wLearn, F_LEARN, te), te);
+const wRoles = ridge(tr, F_ROLES, true, bestLam);
+const rolesScore = score(probs(wRoles, F_ROLES, te), te);
+const nT = te.length, ci = (a: number) => 1.96 * Math.sqrt((a * (1 - a)) / nT);
+console.log(`\nModelo aprendido y calibración (entrena ${tr.length} · prueba ${te.length}; λ=${bestLam} elegido en validación interna):`);
+const line = (name: string, sc: { acc: number; logloss: number; brier: number }) => console.log(`  ${name.padEnd(46)} acierto ${pct(sc.acc)} ± ${pct(ci(sc.acc))} · log-loss ${sc.logloss.toFixed(4)} · Brier ${sc.brier.toFixed(4)}`);
+line('Siempre el lado más ganador (constante)', constScore);
+line('Motor recalibrado (sesgo + líneas + comp.)', engScore);
+line('Solo fuerza de campeón por línea (5 variables)', rolesScore);
+line(`Aprendido: motor + fuerza por línea${relOn ? ' + relaciones' : ''}`, learnScore);
+console.log(`  Mejora de log-loss del aprendido vs motor recalibrado: ${(engScore.logloss - learnScore.logloss).toFixed(4)} (positivo = mejor). Pesos aprendidos: ${wLearn.map((v) => v.toFixed(2)).join(', ')}`);
+// Fiabilidad del motor recalibrado: probabilidad predicha vs frecuencia real por décimas.
+const pe = probs(wEng, F_ENGINE, te); const rel: { lo: number; hi: number; n: number; pred: number; real: number }[] = [];
+const order = pe.map((p, i) => ({ p, y: te[i].blueWon })).sort((a, b) => a.p - b.p);
+for (let b = 0; b < 5; b++) { const seg = order.slice(Math.floor((b * order.length) / 5), Math.floor(((b + 1) * order.length) / 5)); if (!seg.length) continue; rel.push({ lo: seg[0].p, hi: seg[seg.length - 1].p, n: seg.length, pred: seg.reduce((a, x) => a + x.p, 0) / seg.length, real: seg.filter((x) => x.y).length / seg.length }); }
+console.log('  Fiabilidad (quintiles de probabilidad del motor recalibrado: predicha → real): ' + rel.map((x) => `${pct(x.pred)}→${pct(x.real)} (n=${x.n})`).join(' · '));
+console.log('  Regla: solo vale cambiar el motor si el aprendido mejora acierto Y log-loss frente al motor recalibrado por más que el IC95%.');
+const learned = { n: nT, lambda: bestLam, constant: constScore, engine: engScore, roles: rolesScore, learned: learnScore, reliability: rel };
+
 // --json <archivo>: resumen máquina-legible (lo usa scripts/record_backtest.ts para el historial semanal).
 const jsonOut = arg('json', '');
 if (jsonOut) {
@@ -175,6 +238,7 @@ if (jsonOut) {
     global: { acc: g.acc, n: g.n, ci95: 1.96 * Math.sqrt((g.acc * (1 - g.acc)) / g.n) },
     lanes: { acc: l.acc, n: l.n }, comp: { acc: c.acc, n: c.n }, quartiles: q,
     relations: relRes,
+    learned,
     refit: { engine: a0, refit: a1, plusStrength: a2, strengthCoef: m2.w[3], strengthCi95: 1.96 * m2.se[3], n: te.length },
     weightMix: [0, 0.1, 0.2, 0.3, 0.4, 0.5].map((wl) => { const ok = (set: typeof rows) => { const d = set.filter((r) => Math.abs(wl * r.lane + (1 - wl) * r.comp - 50) > 1e-6); return d.length ? d.filter((r) => (wl * r.lane + (1 - wl) * r.comp > 50) === r.blueWon).length / d.length : null; }; return { lane: wl, train: ok(tr), test: ok(te) }; }),
     coef: { lane: m1.w[1], laneCi95: 1.96 * m1.se[1], comp: m1.w[2], compCi95: 1.96 * m1.se[2] },
