@@ -64,10 +64,10 @@ export default function CalendarView({
         onSubmit={handleAdd}
         className="lg:col-span-4 p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3 text-xs h-fit"
       >
-        <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
           <Plus className="w-3.5 h-3.5" />
           {tr('teamPrep.calendar.scheduleHeading')}
-        </h3>
+        </h2>
         <input
           type="text"
           aria-label={tr('teamPrep.calendar.titlePlaceholder')} placeholder={tr('teamPrep.calendar.titlePlaceholder')}
@@ -141,10 +141,10 @@ export default function CalendarView({
 
       <div className="lg:col-span-8 p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
         <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
             <CalendarIcon className="w-3.5 h-3.5" />
             {tr('teamPrep.calendar.agenda')}
-          </h3>
+          </h2>
           <span className="text-[11px] font-mono text-lo-silver tabular-nums">
             {tr('teamPrep.calendar.eventsCount', { n: workspace.calendar.length })}
           </span>

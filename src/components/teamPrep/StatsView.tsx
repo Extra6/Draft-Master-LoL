@@ -120,9 +120,9 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
       {/* POOLS */}
       {tab === 'POOLS' && (
         <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
             {tr('teamPrep.stats.poolsHeading', { team: ownTeam?.name || tr('teamPrep.stats.noActiveTeam') })}
-          </h3>
+          </h2>
           {poolStats.length === 0 ? (
             <div className="py-10 text-center text-xs text-lo-silver">
               {tr('teamPrep.stats.poolsEmpty')}
@@ -180,9 +180,9 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
       {/* SCOUTING */}
       {tab === 'SCOUTING' && (
         <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
             {tr('teamPrep.stats.scoutingHeading', { own: ownTeam?.name || tr('teamPrep.stats.ownFallback'), rival: rivalTeam?.name || tr('teamPrep.stats.rivalFallback') })}
-          </h3>
+          </h2>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse tabular-nums">
               <thead>
@@ -261,10 +261,10 @@ export default function StatsView({ workspace, champions }: StatsViewProps) {
           </div>
 
           <div className="p-4 rounded-lg border border-lo-border bg-[#060f19]">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold mb-3 flex items-center gap-1.5">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-lo-gold mb-3 flex items-center gap-1.5">
               <BarChart3 className="w-3.5 h-3.5" />
               {tr('teamPrep.stats.presenceHeading')}
-            </h3>
+            </h2>
             {matchSummary.byChampion.length === 0 ? (
               <p className="text-xs text-lo-silver py-6 text-center">
                 {tr('teamPrep.stats.noChampsInHistory')}

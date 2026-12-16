@@ -302,7 +302,7 @@ export default function CounterpickLabModal({
                     >
                       <img
                         src={getChampIconUrl(c.id)}
-                        alt={c.name}
+                        alt=""
                         referrerPolicy="no-referrer"
                         onError={(e) => handleChampIconError(e, c.id)}
                         className="w-5 h-5 rounded"
@@ -364,7 +364,7 @@ export default function CounterpickLabModal({
                       </span>
                       <img
                         src={getChampIconUrl(cand.champion.id)}
-                        alt={cand.champion.name}
+                        alt=""
                         referrerPolicy="no-referrer"
                         onError={(e) => handleChampIconError(e, cand.champion.id)}
                         className="w-10 h-10 rounded-lg border border-lo-gold/30 shrink-0"
@@ -404,7 +404,7 @@ export default function CounterpickLabModal({
                     <div className="flex items-center gap-3">
                       <img
                         src={getChampIconUrl(activeCandidate.champion.id)}
-                        alt={activeCandidate.champion.name}
+                        alt=""
                         referrerPolicy="no-referrer"
                         onError={(e) => handleChampIconError(e, activeCandidate.champion.id)}
                         className="w-12 h-12 rounded-xl border border-lo-gold/40"

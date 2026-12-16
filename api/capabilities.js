@@ -24,7 +24,7 @@ function buildContentSecurityPolicy(isProduction = process.env.NODE_ENV === "pro
     "object-src 'none'",
     "form-action 'self'",
     `frame-ancestors ${frameAncestors}`,
-    "script-src 'self' 'unsafe-inline'",
+    "script-src 'self'",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https://ddragon.leagueoflegends.com https://*.googleusercontent.com",

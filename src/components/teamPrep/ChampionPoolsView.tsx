@@ -759,7 +759,7 @@ export default function ChampionPoolsView({
                   >
                     <img
                       src={getChampIconUrl(c.id)}
-                      alt={c.name}
+                      alt=""
                       referrerPolicy="no-referrer"
                       onError={(e) => handleChampIconError(e, c.id)}
                       className="w-6 h-6 rounded object-cover shrink-0"
@@ -776,9 +776,9 @@ export default function ChampionPoolsView({
             <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                 <div>
-                  <h3 className="text-sm font-bold text-lo-beige">
+                  <h2 className="text-sm font-bold text-lo-beige">
                     {selectedPlayer.position} · {selectedPlayer.displayName.trim() || t('teamPrep.pools.unnamedPlayer')}
-                  </h3>
+                  </h2>
                   <div className="text-[11px] font-mono text-lo-silver">
                     {selectedPlayer.riotAccount?.gameName
                       ? `${selectedPlayer.riotAccount.gameName}#${selectedPlayer.riotAccount.tagLine} (${regionLabel(selectedPlayer.riotAccount.region)}) · ${t('teamPrep.pools.accountStatus')}: ${selectedPlayer.riotAccount.status}`
@@ -1045,7 +1045,7 @@ export default function ChampionPoolsView({
                               <div className="flex items-center gap-2">
                                 <img
                                   src={getChampIconUrl(entry.championId)}
-                                  alt={champNameOf(entry.championId)}
+                                  alt=""
                                   referrerPolicy="no-referrer"
                                   onError={(e) => handleChampIconError(e, entry.championId)}
                                   className="w-7 h-7 rounded object-cover"
@@ -1183,7 +1183,7 @@ export default function ChampionPoolsView({
                       >
                         <img
                           src={getChampIconUrl(h.championId)}
-                          alt={champNameOf(h.championId)}
+                          alt=""
                           referrerPolicy="no-referrer"
                           onError={(e) => handleChampIconError(e, h.championId)}
                           className="w-5 h-5 rounded object-cover"
@@ -1218,9 +1218,9 @@ export default function ChampionPoolsView({
       {subView === 'TEAM' && selectedTeam && (
         <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
               {t("teamPrep.pools.teamPool", { tag: selectedTeam.tag, name: selectedTeam.name })}
-            </h3>
+            </h2>
             <span className="text-[11px] font-mono text-lo-silver tabular-nums">
               {t("teamPrep.pools.uniqueChamps", { n: teamPoolRows.length })}
             </span>
@@ -1248,7 +1248,7 @@ export default function ChampionPoolsView({
                       <td className="py-2 pr-3 font-medium text-lo-beige flex items-center gap-2">
                         <img
                           src={getChampIconUrl(row.championId)}
-                          alt={champNameOf(row.championId)}
+                          alt=""
                           referrerPolicy="no-referrer"
                           onError={(e) => handleChampIconError(e, row.championId)}
                           className="w-6 h-6 rounded object-cover"
@@ -1363,9 +1363,9 @@ export default function ChampionPoolsView({
         <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
                 {t("teamPrep.pools.scoutCompare")}
-              </h3>
+              </h2>
               <p className="text-[11px] text-lo-silver">
                 {ownTeam ? ownTeam.name : t('teamPrep.pools.noOwnTeam')} vs{' '}
                 {rivalTeam ? rivalTeam.name : t('teamPrep.pools.noRivalTeam')}

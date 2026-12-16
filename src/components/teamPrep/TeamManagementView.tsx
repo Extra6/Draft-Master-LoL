@@ -124,9 +124,9 @@ export default function TeamManagementView({
         {/* Lista de equipos + crear */}
         <div className="lg:col-span-4 space-y-4">
           <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
               {tr('teamPrep.team.registeredTeams', { n: workspace.teams.length })}
-            </h3>
+            </h2>
             <div className="space-y-1.5">
               {workspace.teams.map((team) => {
                 const isSelected = selectedTeam?.id === team.id;
@@ -171,9 +171,9 @@ export default function TeamManagementView({
             onSubmit={handleCreateTeam}
             className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3"
           >
-            <h3 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-lo-beige">
               {tr('teamPrep.team.newTeamHeading')}
-            </h3>
+            </h2>
             <div className="space-y-2 text-xs">
               <input
                 type="text"

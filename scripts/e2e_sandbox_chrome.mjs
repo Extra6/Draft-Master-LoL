@@ -63,6 +63,12 @@ const ev = async expr => {
   return r.result?.result?.value;
 };
 
+// Espera al menos `min` ms y luego a que el DOM deje de mutar 150 ms (tope 3 s): reemplaza los sleeps fijos.
+const settle = async (min = 250) => {
+  await sleep(min);
+  await ev(`new Promise(res => { let t = setTimeout(done, 150); const cap = setTimeout(done, 800); const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(done, 150); }); mo.observe(document.documentElement, { subtree: true, childList: true, characterData: false }); function done() { mo.disconnect(); clearTimeout(t); clearTimeout(cap); res(true); } })`);
+};
+
 const shot = async name => {
   const r = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(`/tmp/e2e/${name}.png`, Buffer.from(r.result.data, 'base64'));
@@ -72,7 +78,7 @@ const waitFor = async (expr, ms = 25000) => {
   const t = Date.now();
   while (Date.now() - t < ms) {
     if (await ev(expr)) return true;
-    await sleep(250);
+    await settle(250);
   }
   return false;
 };
@@ -102,6 +108,9 @@ try {
 
   await send('Runtime.enable');
   await send('Page.enable');
+  // El service worker (PWA) se actualiza tras cada build y recarga la página a mitad de la prueba: se lo ignora para que la corrida sea determinista.
+  await send('Network.enable');
+  await send('Network.setBypassServiceWorker', { bypass: true });
   // Detecta claves de traducción sin resolver visibles en pantalla (p. ej. "profile.role.ADC") en cualquier pantalla visitada.
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `setInterval(() => { try { const m = document.body && document.body.innerText.match(/\\b(?:profile|hist|md|lm|board|nav|drawer|vod|mix|coachp|teamPrep|labs|settings|app|mc|hub|common)\\.[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)*\\b/); if (m && !window.__rk) { window.__rk = 1; console.error('CLAVE i18n SIN RESOLVER visible: ' + m[0]); } } catch (e) {} }, 600);` });
   // Aislamiento: el perfil de Chrome persiste entre ejecuciones; se limpia el origen para que Team Prep arranque vacío.
@@ -122,13 +131,13 @@ try {
     for (let i = 0; i < 32; i++) {
       r = await ev(`(()=>{const e=(${expr});if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();if(b.width===0&&b.height===0)return null;return [b.x+b.width/2,b.y+b.height/2]})()`);
       if (r && typeof r !== 'string') break;
-      await sleep(250);
+      await settle(250);
     }
     if (!r || typeof r === 'string') return false;
     for (const t of ['mousePressed', 'mouseReleased']) {
       await send('Input.dispatchMouseEvent', { type: t, x: r[0], y: r[1], button: 'left', clickCount: 1 });
     }
-    await sleep(220);
+    await settle(220);
     return true;
   };
   const setInput = (selector, val) =>
@@ -145,7 +154,7 @@ try {
   const place = async (side, role, name) => {
     const a = await click(slotExpr(side, role));
     const b = await pickChamp(name);
-    await sleep(350);
+    await settle(350);
     return a && b;
   };
   const slotCardExpr = (side, role, requireSelector) =>
@@ -153,7 +162,7 @@ try {
 
   const clearSlot = async (side, role) => {
     const ok = await click(`(${slotCardExpr(side, role, 'button[title="Limpiar selección"]')})?.querySelector('button[title="Limpiar selección"]')`);
-    await sleep(300);
+    await settle(300);
     return ok;
   };
 
@@ -172,7 +181,7 @@ try {
   await place('BLUE', 'ADC', 'Veigar');
   await waitFor(`!!document.querySelector('#interactions-panel')`, 5000);
   await click(`document.querySelector('#interactions-panel button')`);
-  await sleep(250);
+  await settle(250);
   const ip = await ev(`document.querySelector('#interactions-panel')?.innerText || ''`);
   step(
     '06. Interacción condicionada por trayectoria (Alistar+Veigar) muestra requisitos, trayectoria y advertencia No verificado',
@@ -200,23 +209,23 @@ try {
   step('10. Cambio de rol mueve Poppy TOP -> JUNGLE', roleSwapOk && /POPPY/i.test(poppyInJng));
 
   await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
-  await sleep(300);
+  await settle(300);
   const undoOk = await click(`[...document.querySelectorAll('[data-testid="settings-draft-actions"] button')].find(b=>/Deshacer/i.test(b.textContent))`);
   const poppyBackTop = await settleText(`(${slotExpr('BLUE', 'TOP')})?.innerText || ''`, /POPPY/i);
   step('11. Deshacer revierte el cambio de rol', undoOk && /POPPY/i.test(poppyBackTop));
 
   const banBlueOk = await click(`[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>28&&r.width<64&&r.height>28&&r.height<64&&r.y<150&&r.x>360&&r.x<700})[0]`);
   await pickChamp('Zed');
-  await sleep(300);
+  await settle(300);
   const banRedOk = await click(`[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>28&&r.width<64&&r.height>28&&r.height<64&&r.y<150&&r.x>780&&r.x<1150})[0]`);
   await pickChamp('Syndra');
-  await sleep(300);
+  await settle(300);
   step('12b. Bans Azul y Rojo colocados correctamente', banBlueOk && banRedOk);
   await shot('07_bans_y_roles');
 
   // Autocompletar → draft completo
   await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
-  await sleep(300);
+  await settle(300);
   await click(`[...document.querySelectorAll('[data-testid="settings-draft-actions"] button')].find(b=>/Autocompletar/i.test(b.textContent))`);
   await waitFor(`/Evaluación del Draft|VALOR GLOBAL/i.test(document.body.innerText)`, 20000);
   const t = await text();
@@ -228,11 +237,11 @@ try {
   await click(`[...document.querySelectorAll('button')].filter(b=>b.closest('[role="dialog"], .fixed') && b.querySelector('svg') && !b.textContent.trim())[0]`);
   await waitFor(`!/Evaluación del Draft/i.test(document.body.innerText)`, 4000);
   await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
-  await sleep(300);
+  await settle(300);
   await click(`[...document.querySelectorAll('[data-testid="settings-draft-actions"] button')].find(b=>/Deshacer/i.test(b.textContent))`);
-  await sleep(500);
+  await settle(500);
   await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
-  await sleep(300);
+  await settle(300);
   await click(`[...document.querySelectorAll('[data-testid="settings-draft-actions"] button')].find(b=>/Autocompletar/i.test(b.textContent))`);
   const second = await waitFor(`/Evaluación del Draft|VALOR GLOBAL/i.test(document.body.innerText)`, 20000);
   await shot('08b_completo_segunda_vez');
@@ -240,7 +249,7 @@ try {
 
   // Escenario 15b: el modo práctica abre (sin datos reales muestra el estado vacío con instrucciones; con datos, el reto).
   await click(`[...document.querySelectorAll('button')].find(b=>/Ver Tablero/i.test(b.textContent))`);
-  await sleep(300);
+  await settle(300);
 try {
   if (!(await ev(`!!document.querySelector('[data-testid="open-practice"]')`))) {
     await click(`document.querySelector('[data-testid="settings-trigger-btn"]')`);
@@ -252,11 +261,11 @@ try {
   step('15b. Modo práctica abre (estado vacío o reto)', pr, pr ? '' : (await ev(`document.body.innerText.slice(0,200)`)));
 } catch (e) { step('15b. Modo práctica', false, e.message); }
   await click(`document.querySelector('[data-testid="practice-modal"] button[aria-label="Cerrar"]')`);
-  await sleep(300);
+  await settle(300);
 
   // Escenario 14: Menú secundario discreto -> Team Prep (Draft Prep, Team, Roster, Pools, Match History, Stats, Calendar) -> volver al Sandbox
   await click(`[...document.querySelectorAll('button')].find(b=>/Ver Tablero/i.test(b.textContent))`);
-  await sleep(250);
+  await settle(250);
     const drawerOpened = await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
   await ev(`document.querySelector('[data-testid="nav-draft_prep"]').click()`);
   const draftPrepLoaded = await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]') && /Fearless Draft/i.test(document.body.innerText)`, 5000);
@@ -264,7 +273,7 @@ try {
   // Crear serie Fearless y recorrer las 7 secciones
   await setInput('[data-testid="team-prep-workspace"] input[placeholder^="Nombre de la serie"]', 'Scrim Bo3 Test');
   await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/Crear serie/i.test(b.textContent))`);
-  await sleep(200);
+  await settle(200);
   await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Equipo$/i.test(b.textContent.trim()))`);
   const teamOk = await waitFor(`/Taxonomía de roles y permisos/i.test(document.body.innerText)`, 3000);
   await click(`[...document.querySelectorAll('[data-testid="team-prep-workspace"] button')].find(b=>/^Plantel$/i.test(b.textContent.trim()))`);
@@ -296,9 +305,9 @@ try {
   await place('RED', 'TOP', 'Aatrox');
   // Guardar dos veces el mismo draft en Match History (no debe duplicarse)
   await click(`document.querySelector('[data-testid="sandbox-prep-strip"] button[title^="Guardar el estado actual"]')`);
-  await sleep(300);
+  await settle(300);
   await click(`document.querySelector('[data-testid="sandbox-prep-strip"] button[title^="Guardar el estado actual"]')`);
-  await sleep(300);
+  await settle(300);
 
   // Abrir Draft Prep -> Juego 2 -> Abrir Juego 2 en Sandbox
   await click(`[...document.querySelectorAll('[data-testid="sandbox-prep-strip"] button')].find(b=>/Preparación de Draft/i.test(b.textContent))`);
@@ -310,10 +319,10 @@ try {
 
   // Comprobar bloqueo visual/funcional de Ornn tanto en PICK como en BAN
   await setInput('input[placeholder^="Buscar camp"]', 'Ornn');
-  await sleep(200);
+  await settle(200);
   const ornnDisabledPick = await ev(`(()=>{const img=[...document.querySelectorAll('img')].find(i=>i.alt==='Ornn'&&!i.closest('#decision-center'));return !!img?.closest('.cursor-not-allowed')})()`);
   await click(`[...document.querySelectorAll('div,button')].filter(e=>{const r=e.getBoundingClientRect();return r.width>28&&r.width<64&&r.height>28&&r.height<64&&r.y<150&&r.x>360&&r.x<700})[0]`);
-  await sleep(200);
+  await settle(200);
   const ornnDisabledBan = await ev(`(()=>{const img=[...document.querySelectorAll('img')].find(i=>i.alt==='Ornn'&&!i.closest('#decision-center'));return !!img?.closest('.cursor-not-allowed')})()`);
   await setInput('input[placeholder^="Buscar camp"]', '');
 
@@ -369,7 +378,7 @@ try {
   await shot('15e_lobby_simplificado');
   await openDrawer();
   await ev(`document.querySelector('[data-testid="nav-sandbox"]').click()`);
-  await sleep(400);
+  await settle(400);
 } catch (e) { step('15c. Navegación directa por modos', false, e.message); }
 
 // Escenario 16: un enlace compartido (#d=...) carga el draft en el tablero.
@@ -397,7 +406,7 @@ try {
   const pressEscape = async () => {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    await sleep(250);
+    await settle(250);
   };
     await click(`document.querySelector('[data-testid="nav-group-labs"]')`);
   const drawerFocusIn = await waitFor(`(() => { const m = document.querySelector('[data-testid="nav-group-labs"]').parentElement.querySelector('[role="menu"]'); return !!m && getComputedStyle(m).display !== 'none'; })()`, 3000);
@@ -423,7 +432,7 @@ try {
 try {
   const checkViewportOverflow = async (width, height) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 });
-    await sleep(250);
+    await settle(250);
     return ev(`({ scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth, ok: document.documentElement.scrollWidth <= window.innerWidth + 1 })`);
   };
   const sb1280 = await checkViewportOverflow(1280, 800);
@@ -432,7 +441,7 @@ try {
   await shot('18_sandbox_360px');
 
   await send('Emulation.clearDeviceMetricsOverride');
-  await sleep(200);
+  await settle(200);
     await waitFor(`!!document.querySelector('#secondary-nav-drawer')`, 3000);
   await ev(`document.querySelector('[data-testid="nav-roster"]').click()`);
   await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]')`, 4000);
@@ -462,7 +471,7 @@ try {
   const drawerText = await ev(`document.querySelector('#secondary-nav-drawer')?.innerText || ''`);
   await ev(`document.querySelector('[data-testid="nav-roster"]').click()`);
   await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]')`, 4000);
-  await sleep(300);
+  await settle(300);
   const prepText = await ev(`document.querySelector('[data-testid="team-prep-workspace"]')?.innerText || ''`);
   const hits = [boardText, drawerText, prepText].map((t) => (t.match(leak) || [])[0] || null);
   step('19. Idioma inglés: sin textos en español en tablero, menú ni Team Prep', hits.every((h) => h === null) && prepText.length > 50, `lang=${lang}, hits=${JSON.stringify(hits)}`);
@@ -522,18 +531,18 @@ try {
         await waitFor(`!!document.querySelector('[data-testid="nav-${id}"]')`, 3000);
     await ev(`document.querySelector('[data-testid="nav-${id}"]').click()`);
     await waitFor(`!!document.querySelector('[data-testid="team-prep-workspace"]')`, 4000);
-    await sleep(400);
+    await settle(400);
     const txt = (await ev(`document.querySelector('[data-testid="team-prep-workspace"]')?.innerText || ''`)).replace(seedNames, '');
     found[id] = ((txt.match(leak22) || [])[0] && txt.split('\n').filter((l) => leak22.test(l)).slice(0, 2).join(' | ')) || (txt.length > 30 ? null : 'VACÍO');
   }
   for (const [name, trigger, dialog] of [['cuenta', 'account-trigger-btn', '[role="dialog"]'], ['ajustes', 'settings-trigger-btn', '[role="dialog"]']]) {
     await click(`document.querySelector('[data-testid="${trigger}"]')`);
     await waitFor(`!!document.querySelector('${dialog}')`, 4000);
-    await sleep(300);
+    await settle(300);
     const txt = await ev(`document.querySelector('${dialog}')?.innerText || ''`);
     found[name] = (txt.match(leak22) || [])[0] || (txt.length > 30 ? null : 'VACÍO');
     await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await sleep(300);
+    await settle(300);
   }
   step('22. Inglés en todas las secciones de Team Prep y en los modales de cuenta/ajustes', Object.values(found).every((v) => v === null), JSON.stringify(found));
 } catch (e) { step('22. Inglés en secciones y modales', false, e.message); }
@@ -549,14 +558,14 @@ try {
   await waitFor(`!!document.querySelector('[role="dialog"] [data-testid="cp-enemy-list"]')`, 5000);
   const clickBtn = (txt, scope = '[role="dialog"]') => click(`[...document.querySelectorAll('${scope} button')].find((b) => b.innerText.trim() === ${JSON.stringify(txt)})`);
   await clickBtn('ADC');
-  await sleep(300);
+  await settle(300);
   const nRole = await ev(`document.querySelectorAll('[data-testid="cp-enemy-list"] button').length`);
   await ev(`document.querySelector('[data-testid="cp-only-role"]').click()`);
-  await sleep(200);
+  await settle(200);
   const nAll = await ev(`document.querySelectorAll('[data-testid="cp-enemy-list"] button').length`);
   await ev(`document.querySelector('[data-testid="cp-only-role"]').click()`);
   await click(`[...document.querySelectorAll('[data-testid="cp-enemy-list"] button')].find((b) => b.innerText.includes('Caitlyn'))`);
-  await sleep(500);
+  await settle(500);
   const scores = () => ev(`[...document.querySelectorAll('[data-testid="cp-candidates"] > *')].map((el) => { const m = el.innerText.match(/(\\d+(?:\\.\\d+)?)\\/100/); return { name: el.innerText.split('\\n')[0].trim(), score: m ? Number(m[1]) : null }; })`);
   const base = await scores();
   const sorted = base.every((r, i) => i === 0 || r.score <= base[i - 1].score);
@@ -566,14 +575,14 @@ try {
   // Elegir un solo support (el más habitual): la puntuación debe cambiar
   const firstSupport = await ev(`(() => { const sel = [...document.querySelectorAll('[role="dialog"] select')].find((s) => [...s.options].some((o) => o.value === 'Thresh')); return !!sel; })()`);
   await ev(`(() => { const sel = [...document.querySelectorAll('[role="dialog"] select')].find((s) => [...s.options].some((o) => o.value === 'Thresh')); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(sel, 'Thresh'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-  await sleep(500);
+  await settle(500);
   const withSup = await scores();
   const changed = JSON.stringify(withSup) !== JSON.stringify(base);
   // Cambiar de rol reinicia los compañeros
   await clickBtn('SUPPORT');
-  await sleep(300);
+  await settle(300);
   await clickBtn('ADC');
-  await sleep(300);
+  await settle(300);
   const partnerValues = await ev(`[...document.querySelectorAll('[role="dialog"] select')].filter((s) => [...s.options].some((o) => o.value === 'Thresh')).map((s) => s.value)`);
   const ok = nRole > 20 && nAll > nRole && nAll > 40 && base.length >= 1 && sorted && !topIsMage && hint.length > 10 && firstSupport && changed && partnerValues.every((v) => v === '');
   step('23. Counterpick Lab (ADC vs Caitlyn): orden, sin mago arriba, supports con efecto y reinicio al cambiar de rol', ok, JSON.stringify({ nRole, nAll, top: base.slice(0, 3), sorted, topIsMage, changed, partnerValues }));
@@ -587,12 +596,12 @@ try {
   const setSort = (v) => ev(`(() => { const sel = document.querySelector('[data-testid="grid-sort"]'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(sel, ${JSON.stringify(v)}); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   const before = await names();
   await setSort('META_WINRATE');
-  await sleep(400);
+  await settle(400);
   const wr = await names();
   await setSort('ALPHA');
-  await sleep(300);
+  await settle(300);
   await click(`document.querySelector('[data-testid="grid-sort-dir"]')`);
-  await sleep(300);
+  await settle(300);
   const rev = await names();
   step('24. Grilla del draft: ordenar por winrate y alfabético inverso', wr.length > 0 && wr !== rev && rev !== before, JSON.stringify({ before, wr, rev }));
 } catch (e) { step('24. Orden de grilla', false, e.message); }
@@ -606,7 +615,7 @@ try {
   await waitFor(`!!document.querySelector('[data-champion-id]')`, 8000);
   for (let i = 0; i < 14; i++) {
     await click(`[...document.querySelectorAll('[data-champion-id]')].find((n) => !n.className.includes('cursor-not-allowed'))`);
-    await sleep(250);
+    await settle(250);
   }
   const labels = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('[data-testid="draft-card-label"][data-own-team="0"]')].map((n) => n.textContent.trim()))`));
   const done = await ev(`document.body.innerText.includes('Draft completo') || document.body.innerText.includes('Draft complete')`);

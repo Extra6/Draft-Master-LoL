@@ -558,9 +558,9 @@ export default function RosterView({
       {/* 5 Posiciones + Suplentes */}
       <div className="rounded-lg border border-lo-border bg-[#060f19] overflow-hidden">
         <div className="px-4 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
             {tr('teamPrep.ro.lineupHeading')}
-          </h3>
+          </h2>
           <div className="flex items-center gap-2">
             {opggTeamUrl() && (
               <a
@@ -939,9 +939,9 @@ export default function RosterView({
       {/* Coaching & Staff */}
       <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-lo-gold">
             {tr('teamPrep.ro.staffHeading')}
-          </h3>
+          </h2>
           <span className="text-[11px] font-mono text-lo-silver tabular-nums">
             {tr('teamPrep.ro.staffCount', { n: team.staff.length })}
           </span>

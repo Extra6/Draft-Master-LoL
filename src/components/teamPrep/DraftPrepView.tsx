@@ -203,10 +203,10 @@ export default function DraftPrepView({
             onSubmit={handleCreateSeries}
             className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-3 text-xs"
           >
-            <h3 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-lo-gold flex items-center gap-1.5">
               <Plus className="w-3.5 h-3.5" />
               {tr('teamPrep.dp.newSeriesHeading')}
-            </h3>
+            </h2>
             <input
               type="text"
               aria-label={tr('teamPrep.dp.seriesNamePlaceholder')} placeholder={tr('teamPrep.dp.seriesNamePlaceholder')}
@@ -274,9 +274,9 @@ export default function DraftPrepView({
           </form>
 
           <div className="p-4 rounded-lg border border-lo-border bg-[#060f19] space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-lo-silver">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-lo-silver">
               {tr('teamPrep.dp.savedSeries', { n: workspace.series.length })}
-            </h3>
+            </h2>
             {workspace.series.length === 0 ? (
               <p className="text-xs text-lo-silver/70">
                 {tr('teamPrep.dp.noSeries')}
@@ -344,7 +344,7 @@ export default function DraftPrepView({
                   <div>
                     <div className="flex items-center gap-2">
                       <ClipboardList className="w-4 h-4 text-lo-gold" />
-                      <h3 className="text-sm font-bold text-lo-beige">{activeSeries.title}</h3>
+                      <h2 className="text-sm font-bold text-lo-beige">{activeSeries.title}</h2>
                     </div>
                     <div className="text-[11px] font-mono text-lo-silver mt-0.5">
                       {tr('teamPrep.dp.seriesHeaderLine', { own: ownTeam?.name || tr('teamPrep.dp.ownTeamFallback'), rival: rivalTeam?.name || tr('teamPrep.dp.rivalUnassigned'), bo: activeSeries.bestOf })}
