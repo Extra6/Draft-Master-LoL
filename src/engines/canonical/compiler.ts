@@ -152,6 +152,9 @@ function modelFactsToSources(facts: ModelFact[]): EvidenceSource[] {
     version: f.version,
     ref: f.ref,
     method: f.method,
+    prop: f.prop,
+    factConfidence: f.confidence,
+    factValidation: f.validation,
     rawValue: f.value,
     ...(f.condition ? { condition: f.condition } : {}),
   }));
@@ -246,20 +249,33 @@ function compileAbilitySlot(
   const desc = ddAbility?.description ?? '';
   const slotDiscrepancies = DISCREPANCIES_BY_CHAMP_SLOT.get(`${normId}:${key}`) ?? [];
 
-  const ddSource = (method: string, rawValue?: unknown, condition?: string): EvidenceSource => ({
+  const ddSource = (
+    method: string,
+    rawValue?: unknown,
+    condition?: string,
+    prop?: string,
+    factConfidence?: 'ALTA' | 'MEDIA' | 'BAJA',
+    factValidation?: 'CONFIRMADO_POR_DOS_FUENTES' | 'UNA_FUENTE' | 'NO_VERIFICADO'
+  ): EvidenceSource => ({
     sourceId: 'DATA_DRAGON',
     version: DATA_DRAGON_VERSION,
     ref: ddRef ?? `ddragonAbilityFacts#${normId}.${key}`,
     method,
+    ...(prop ? { prop } : {}),
+    ...(factConfidence ? { factConfidence } : {}),
+    ...(factValidation ? { factValidation } : {}),
     rawValue,
     ...(condition ? { condition } : {}),
   });
 
   const modelSources = model ? modelFactsToSources(model.facts) : [];
-  const baseSources: EvidenceSource[] = [
-    ...(ddAbility ? [ddSource('OFFICIAL_SPELL_RECORD', ddAbility.name)] : []),
-    ...modelSources.slice(0, 6),
-  ];
+  const slotRefFallback: EvidenceSource[] = ddAbility ? [ddSource('OFFICIAL_SPELL_RECORD', ddAbility.name)] : [];
+  const modelFactsMatching = (props: string[]): EvidenceSource[] => {
+    if (!model) return slotRefFallback;
+    const matched = modelFactsToSources(model.facts.filter(f => props.includes(f.prop)));
+    return matched.length > 0 ? matched : slotRefFallback;
+  };
+  const baseSources: EvidenceSource[] = slotRefFallback.length > 0 ? slotRefFallback : modelSources.slice(0, 1);
 
   // Name
   const nameVal = ddAbility?.name ?? model?.name;
@@ -268,7 +284,7 @@ function compileAbilitySlot(
         nameVal,
         ddAbility && model ? 'VERIFIED' : 'PARTIALLY_VERIFIED',
         ddAbility ? 'HIGH' : 'MEDIUM',
-        ddAbility ? [ddSource('OFFICIAL_SPELL_NAME', nameVal)] : modelSources.slice(0, 2)
+        ddAbility ? [ddSource('OFFICIAL_SPELL_NAME', nameVal)] : modelSources.slice(0, 1)
       )
     : unknownField(`Sin registro de nombre para ${normId}:${key}`);
 
@@ -303,15 +319,16 @@ function compileAbilitySlot(
     }
   }
   const deliveryList = [...rawDeliveries];
+  const deliverySources = modelFactsMatching(['DELIVERY', ...ddFacts.filter(f => f.prop.startsWith('DELIVERY_')).map(f => f.prop)]);
   const deliveryKinds: SourcedField<AbilityDeliveryKind[]> =
     deliveryList.length > 0
       ? makeField(
           deliveryList,
           model?.delivery && ddFacts.some(f => f.prop.startsWith('DELIVERY_')) ? 'VERIFIED' : 'PARTIALLY_VERIFIED',
           model?.delivery ? 'MEDIUM' : 'LOW',
-          baseSources
+          deliverySources
         )
-      : unknownField(`Sin tipo de entrega confirmado para ${normId}:${key}`, ddAbility ? [ddSource('OFFICIAL_SPELL_RECORD')] : []);
+      : unknownField(`Sin tipo de entrega confirmado para ${normId}:${key}`, slotRefFallback);
 
   // CC Protection (ability-specific, strictly separated)
   let ccProtKind: CCProtectionKind = 'NONE';
@@ -487,12 +504,11 @@ function compileAbilitySlot(
   const hasBlinkFact = ddFacts.some(f => f.prop === 'BLINKS_SELF');
   const hasDashFact = Boolean(model?.selfDash) || ddFacts.some(f => f.prop === 'DASHES_SELF');
   const isUnstoppableAbility = ccProtKind === 'UNSTOPPABLE_DURING_CAST' || ccProtKind === 'TOTAL_IMMUNITY';
-  const hasTerrainLeapText = TERRAIN_LEAP_RE.test(desc) || prof?.terrainExploiter?.abilityKey === key;
+  const hasTerrainLeapText = TERRAIN_LEAP_RE.test(desc);
   const hasSpeedSurgeText = SPEED_SURGE_RE.test(desc);
 
   if (hasBlinkFact) {
     mobilityKinds.add('BLINK');
-    mobSources.push(ddSource('BLINKS_SELF', true));
   }
   if (hasTerrainLeapText) {
     mobilityKinds.add('TERRAIN_LEAP');
@@ -505,18 +521,20 @@ function compileAbilitySlot(
     // Handles unstoppable travel ultimates like Briar R without conflating stationary casts (Ornn W)
     mobilityKinds.add('UNSTOPPABLE_CHARGE');
     mobSources.push(ddSource('UNSTOPPABLE_TRAVEL_PATTERN', true));
-  } else if (hasDashFact && !hasBlinkFact) {
+  } else if (hasDashFact) {
+    // Preserve DASH alongside BLINK on hybrid abilities (e.g. Ekko E, LeBlanc W, Aurora R)
     mobilityKinds.add('DASH');
   }
   if (hasSpeedSurgeText) {
     mobilityKinds.add('SPEED_SURGE');
     mobSources.push(ddSource('SPEED_SURGE_PATTERN', true));
   }
-  for (const f of ddFacts.filter(f => f.prop === 'DASHES_SELF' || f.prop === 'BLINKS_SELF')) {
-    mobSources.push(ddSource(f.prop, f.value));
-  }
-  if (model?.selfDash && !ddFacts.some(f => f.prop === 'DASHES_SELF')) {
-    mobSources.push(...modelFactsToSources(model.facts.filter(f => f.prop === 'SELFDASH')));
+  if (model) {
+    mobSources.push(...modelFactsToSources(model.facts.filter(f => f.prop === 'DASHES_SELF' || f.prop === 'BLINKS_SELF' || f.prop === 'SELFDASH')));
+  } else {
+    for (const f of ddFacts.filter(f => f.prop === 'DASHES_SELF' || f.prop === 'BLINKS_SELF')) {
+      mobSources.push(ddSource(f.method, f.value, f.condition, f.prop, f.confidence, 'UNA_FUENTE'));
+    }
   }
 
   const mobKindArray = [...mobilityKinds];
@@ -548,7 +566,7 @@ function compileAbilitySlot(
         : unknownField<boolean>(`Sin datos de interrumpibilidad para ${normId}:${key}`),
     crossesTerrain:
       ddAbility || model
-        ? makeField(crossesTerrain, crossesTerrain ? 'PARTIALLY_VERIFIED' : 'PARTIALLY_VERIFIED', 'MEDIUM', mobSources.length > 0 ? mobSources : baseSources)
+        ? makeField(crossesTerrain, 'PARTIALLY_VERIFIED', 'MEDIUM', mobSources.length > 0 ? mobSources : baseSources)
         : unknownField<boolean>(`Sin datos de cruce de terreno para ${normId}:${key}`),
   };
 
@@ -574,58 +592,73 @@ function compileAbilitySlot(
   }
 
   const hasSlotRecord = Boolean(ddAbility || model);
+  const statusSources = modelFactsMatching(['STATUS']);
+  const displaceSources = modelFactsMatching(['DISPLACEMENT', 'DISPLACE_DIRECTION', 'COLLISION_STUN', 'STATUS']);
+  const zoneSources = modelFactsMatching(
+    model?.zone?.interceptsDashes || model?.zone?.crossingStun || model?.zone?.slows || model?.zone?.damages
+      ? ['ZONE', 'INTERCEPTS_DASHES', 'GROUNDS_ZONE', 'ACTS_AS_TERRAIN', 'STATUS', 'DAMAGE']
+      : ['ZONE', 'INTERCEPTS_DASHES', 'GROUNDS_ZONE', 'ACTS_AS_TERRAIN']
+  );
+
   const crowdControlApplied = {
     states: hasSlotRecord
       ? makeField(
           mergedStates,
           ccConflicts.length > 0 ? 'CONFLICTING' : model?.facts.some(f => f.prop === 'STATUS' && f.validation === 'CONFIRMADO_POR_DOS_FUENTES') ? 'VERIFIED' : mergedStates.length > 0 ? 'PARTIALLY_VERIFIED' : 'VERIFIED',
           ccConflicts.length > 0 ? 'LOW' : mergedStates.length > 0 ? 'MEDIUM' : 'HIGH',
-          baseSources,
+          statusSources,
           ccConflicts
         )
       : unknownField<string[]>(`Sin datos de CC aplicado para ${normId}:${key}`),
     appliesKnockup: model
-      ? makeField(Boolean(model.appliesKnockup), 'PARTIALLY_VERIFIED', 'MEDIUM', baseSources)
+      ? makeField(Boolean(model.appliesKnockup), 'PARTIALLY_VERIFIED', 'MEDIUM', statusSources)
       : ddAbility
-      ? makeField(mergedStates.includes('KNOCKUP'), 'PARTIALLY_VERIFIED', 'MEDIUM', baseSources)
+      ? makeField(mergedStates.includes('KNOCKUP'), 'PARTIALLY_VERIFIED', 'MEDIUM', statusSources)
       : unknownField<boolean>(`Sin datos de knockup para ${normId}:${key}`),
     isAreaOfEffect: model
       ? makeField(Boolean(model.aoe), 'PARTIALLY_VERIFIED', 'MEDIUM', baseSources)
       : unknownField<boolean>(`Sin datos de AoE para ${normId}:${key}`),
+    reliable: model
+      ? makeField(Boolean(model.reliable), 'PARTIALLY_VERIFIED', 'MEDIUM', baseSources)
+      : ddAbility
+      ? makeField(false, 'PARTIALLY_VERIFIED', 'MEDIUM', baseSources)
+      : unknownField<boolean>(`Sin datos de fiabilidad para ${normId}:${key}`),
     displacement: model?.displacement
       ? makeField<DisplacementSpec | null>(
           model.displacement,
           model.displacement.direction === 'UNKNOWN' ? 'PARTIALLY_VERIFIED' : 'PARTIALLY_VERIFIED',
           model.displacement.direction === 'UNKNOWN' ? 'LOW' : 'MEDIUM',
-          modelFactsToSources(model.facts.filter(f => f.prop.includes('DISPLACE')))
+          displaceSources
         )
       : ddAbility
       ? makeField<DisplacementSpec | null>(null, 'VERIFIED', 'MEDIUM', baseSources)
       : unknownField<DisplacementSpec | null>(`Sin datos de desplazamiento para ${normId}:${key}`),
     wallStun: hasSlotRecord
-      ? makeField(Boolean(model?.displacement?.wallStun), model ? 'PARTIALLY_VERIFIED' : 'VERIFIED', 'MEDIUM', baseSources)
+      ? makeField(Boolean(model?.displacement?.wallStun), model ? 'PARTIALLY_VERIFIED' : 'VERIFIED', 'MEDIUM', displaceSources)
       : unknownField<boolean>(`Sin datos de wallStun para ${normId}:${key}`),
     groundsTargets: hasSlotRecord
-      ? makeField(Boolean(model?.zone?.groundsTargets), 'VERIFIED', 'HIGH', baseSources)
+      ? makeField(Boolean(model?.zone?.groundsTargets), 'VERIFIED', 'HIGH', zoneSources)
       : unknownField<boolean>(`Sin datos de grounding para ${normId}:${key}`),
     interceptsDashes: hasSlotRecord
-      ? makeField(Boolean(model?.zone?.interceptsDashes), 'VERIFIED', 'HIGH', baseSources)
+      ? makeField(Boolean(model?.zone?.interceptsDashes), 'VERIFIED', 'HIGH', zoneSources)
       : unknownField<boolean>(`Sin datos de anti-dash para ${normId}:${key}`),
   };
 
   // Channeling
+  const chanSources = modelFactsMatching(['CHANNELED', 'CHANNELED_SPELL']);
+  const intChanSources = modelFactsMatching(['INTERRUPTS_CHANNEL', 'INTERRUPTS_TARGET']);
   const channeling = {
     isChanneled: hasSlotRecord
-      ? makeField(Boolean(model?.channeled), 'VERIFIED', 'MEDIUM', baseSources)
+      ? makeField(Boolean(model?.channeled), 'VERIFIED', 'MEDIUM', chanSources)
       : unknownField<boolean>(`Sin datos de canalización para ${normId}:${key}`),
     canBeInterrupted: hasSlotRecord
-      ? makeField(Boolean(model?.channeled?.canBeInterrupted), 'PARTIALLY_VERIFIED', 'MEDIUM', baseSources)
+      ? makeField(Boolean(model?.channeled?.canBeInterrupted), 'PARTIALLY_VERIFIED', 'MEDIUM', chanSources)
       : unknownField<boolean>(`Sin datos de interrupción de canalización para ${normId}:${key}`),
     isDefensiveChannel: hasSlotRecord
-      ? makeField(Boolean(model?.channeled?.isDefensive), 'PARTIALLY_VERIFIED', 'MEDIUM', baseSources)
+      ? makeField(Boolean(model?.channeled?.isDefensive), 'PARTIALLY_VERIFIED', 'MEDIUM', chanSources)
       : unknownField<boolean>(`Sin datos de canalización defensiva para ${normId}:${key}`),
     interruptsEnemyChannel: hasSlotRecord
-      ? makeField(Boolean(model?.interruptsChannel), 'VERIFIED', 'MEDIUM', baseSources)
+      ? makeField(Boolean(model?.interruptsChannel), 'VERIFIED', 'MEDIUM', intChanSources)
       : unknownField<boolean>(`Sin datos de corte de canalización para ${normId}:${key}`),
   };
 
@@ -669,7 +702,7 @@ function compileAbilitySlot(
     ...(model?.hasActivationCondition ? ['HAS_ACTIVATION_CONDITION'] : []),
   ])];
   const activationConditions = hasSlotRecord
-    ? makeField(actCondList, 'PARTIALLY_VERIFIED', 'MEDIUM', baseSources)
+    ? makeField(actCondList, 'PARTIALLY_VERIFIED', 'MEDIUM', modelFactsMatching(['REQUIRES_TARGET_STATE', 'ACTIVATION_CONDITION']))
     : unknownField<string[]>(`Sin datos de condiciones de activación para ${normId}:${key}`);
 
   // Damage on ability
@@ -755,20 +788,20 @@ function compileAbilitySlot(
     damage,
     sustainAndMitigation,
     zone: hasSlotRecord
-      ? makeField<ZoneSpec | null>(model?.zone ?? null, model ? 'PARTIALLY_VERIFIED' : 'VERIFIED', 'MEDIUM', baseSources)
+      ? makeField<ZoneSpec | null>(model?.zone ?? null, model ? 'PARTIALLY_VERIFIED' : 'VERIFIED', 'MEDIUM', zoneSources)
       : unknownField<ZoneSpec | null>(`Sin datos de zona para ${normId}:${key}`),
     specialMechanics: {
       delaysDeath: hasSlotRecord
-        ? makeField<{ savesOnTakedown: boolean } | null>(model?.delaysDeath ?? null, model?.delaysDeath ? 'PARTIALLY_VERIFIED' : 'VERIFIED', 'MEDIUM', baseSources)
+        ? makeField<{ savesOnTakedown: boolean } | null>(model?.delaysDeath ?? null, model?.delaysDeath ? 'PARTIALLY_VERIFIED' : 'VERIFIED', 'MEDIUM', modelFactsMatching(['DELAYSDEATH']))
         : unknownField<{ savesOnTakedown: boolean } | null>(`Sin datos de delaysDeath para ${normId}:${key}`),
       takedownReset: hasSlotRecord
-        ? makeField(Boolean(model?.takedownReset), model ? 'PARTIALLY_VERIFIED' : 'VERIFIED', 'MEDIUM', baseSources)
+        ? makeField(Boolean(model?.takedownReset), model ? 'PARTIALLY_VERIFIED' : 'VERIFIED', 'MEDIUM', modelFactsMatching(['TAKEDOWNRESET']))
         : unknownField<boolean>(`Sin datos de reset para ${normId}:${key}`),
       recastable: hasSlotRecord
-        ? makeField(Boolean(model?.recastable), 'VERIFIED', 'MEDIUM', baseSources)
+        ? makeField(Boolean(model?.recastable), 'VERIFIED', 'MEDIUM', modelFactsMatching(['RECAST']))
         : unknownField<boolean>(`Sin datos de recast para ${normId}:${key}`),
       selfCostOrDamage: ddAbility
-        ? makeField(selfCostFact ? `${selfCostFact.prop}:${selfCostFact.value}` : null, 'VERIFIED', 'MEDIUM', baseSources)
+        ? makeField(selfCostFact ? `${selfCostFact.prop}:${selfCostFact.value}` : null, 'VERIFIED', 'MEDIUM', selfCostFact ? [ddSource(selfCostFact.method, selfCostFact.value, selfCostFact.condition, selfCostFact.prop)] : slotRefFallback)
         : unknownField<string | null>(`Sin datos de autocoste para ${normId}:${key}`),
     },
   };
@@ -1336,6 +1369,14 @@ export function compileCanonicalChampion(championIdOrName: string): CanonicalCha
     verificationSummary: {
       compilerVersion: COMPILER_VERSION,
       dataDragonVersion: DATA_DRAGON_VERSION,
+      versionManifest: {
+        dataDragonVersion: DATA_DRAGON_VERSION,
+        capabilityRegistryVersion: '16.19.1',
+        laneProfilesVersion: '16.19.1',
+        roleProfilesVersion: '26.23',
+        empiricalTargetPatch: '26.23',
+        patchDriftDetected: !DATA_DRAGON_VERSION.startsWith('16.23.'),
+      },
       counts: countVerificationStatuses(core),
     },
   };

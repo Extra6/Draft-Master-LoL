@@ -27,6 +27,9 @@ export interface EvidenceSource {
   version: string;
   ref: string;
   method: string;
+  prop?: string;
+  factConfidence?: 'ALTA' | 'MEDIA' | 'BAJA';
+  factValidation?: 'CONFIRMADO_POR_DOS_FUENTES' | 'UNA_FUENTE' | 'NO_VERIFICADO';
   rawValue?: unknown;
   condition?: string;
 }
@@ -131,6 +134,7 @@ export interface CanonicalAbilityIR {
     states: SourcedField<string[]>;
     appliesKnockup: SourcedField<boolean>;
     isAreaOfEffect: SourcedField<boolean>;
+    reliable: SourcedField<boolean>;
     displacement: SourcedField<DisplacementSpec | null>;
     wallStun: SourcedField<boolean>;
     groundsTargets: SourcedField<boolean>;
@@ -286,6 +290,14 @@ export interface CanonicalChampionIR {
   verificationSummary: {
     compilerVersion: string;
     dataDragonVersion: string;
+    versionManifest: {
+      dataDragonVersion: string;
+      capabilityRegistryVersion: string;
+      laneProfilesVersion: string;
+      roleProfilesVersion: string;
+      empiricalTargetPatch: string;
+      patchDriftDetected: boolean;
+    };
     counts: Record<VerificationStatus, number>;
   };
 }

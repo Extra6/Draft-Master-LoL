@@ -22319,9 +22319,9 @@ function withProEvidence(id, base) {
   return out;
 }
 function getBaseRoleProfile(champIdOrName, tags) {
-  const normKey2 = normalizeChampionKey(champIdOrName);
-  if (CHAMPION_ROLE_PROFILES[normKey2]) {
-    return CHAMPION_ROLE_PROFILES[normKey2];
+  const normKey3 = normalizeChampionKey(champIdOrName);
+  if (CHAMPION_ROLE_PROFILES[normKey3]) {
+    return CHAMPION_ROLE_PROFILES[normKey3];
   }
   const lowerTags = (tags || []).map((t) => t.toLowerCase());
   let fallbackRole = "TOP";
@@ -26761,9 +26761,6 @@ function overlayDataDragon(id, models) {
     }
   }
 }
-function factsOf(m, props) {
-  return m.facts.filter((f) => props.includes(f.prop));
-}
 var mobilityGuardCache = /* @__PURE__ */ new Map();
 function getAbilityMobilityGuardProfile(championId) {
   const normId = norm(championId);
@@ -26800,11 +26797,1308 @@ function getAbilityMobilityGuardProfile(championId) {
   return result;
 }
 
+// src/engines/canonical/compiler.ts
+var COMPILER_VERSION = "2.0.0-m1";
+var ABILITY_KEYS = ["P", "Q", "W", "E", "R"];
+var DD_DATA2 = ddragonAbilityFacts_default;
+var DD_BY_NORM2 = new Map(
+  Object.entries(DD_DATA2.champions || {}).map(([id, c]) => [normKey(id), c])
+);
+var DISCREPANCY_ITEMS = ddragonDiscrepancies_default.items || [];
+var DISCREPANCIES_BY_CHAMP_SLOT = /* @__PURE__ */ new Map();
+for (const item of DISCREPANCY_ITEMS) {
+  const k = `${normKey(item.champion)}:${item.slot}`;
+  const list = DISCREPANCIES_BY_CHAMP_SLOT.get(k) ?? [];
+  list.push(item);
+  DISCREPANCIES_BY_CHAMP_SLOT.set(k, list);
+}
+var PROF_BY_NORM = new Map(
+  Object.entries(ALL_173_ABILITY_PROFILES).map(([id, prof]) => [normKey(id), prof])
+);
+var ROSTER_BY_NORM = new Map(
+  OFFICIAL_173_CHAMPIONS.map((c) => [normKey(c.id), c])
+);
+function normKey(s) {
+  return (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+var SPEED_SURGE_RE = /\b(gains?|grants?|bonus)\b[^.]*\bmove(?:ment)?\s*speed\b/i;
+var TERRAIN_LEAP_RE = /\b(vault|leap|hop|jump|phase|dash(?:es)?\s+over|pass(?:es)?\s+through)\b[^.]*\b(wall|terrain|obstacle|turret)s?\b/i;
+var HEAL_TEXT_RE = /\b(heals?|restor(?:e|es|ing)\s+health|regain(?:s|ing)?\s+health)\b/i;
+var ALLY_TARGET_RE = /\b(ally|allies|allied\s+champions?|friendly\s+champions?|target\s+ally|nearby\s+allies)\b/i;
+var SHIELD_TEXT_RE = /\b(shield(?:s|ed|ing)?|gains?\s+a\s+shield|barrier\s+that\s+absorbs?|absorbs?\s+(?:up\s+to\s+|#?\s*)?(?:magic\s+)?damage)\b/i;
+var PERCENT_MAX_HP_RE = /\b(?:max(?:imum)?|missing|current)\s+health\b[^.]*\bdamage\b|\b%\s*(?:of\s+(?:their|the\s+target'?s)\s+)?(?:max(?:imum)?\s+)?health\b/i;
+var canonicalCache = /* @__PURE__ */ new Map();
+var cacheStats = {
+  size: 0,
+  hits: 0,
+  misses: 0,
+  compilations: 0,
+  lastFullCompileMs: null
+};
+function mapFactConfidence(c) {
+  if (c === "ALTA") return "HIGH";
+  if (c === "MEDIA") return "MEDIUM";
+  if (c === "BAJA") return "LOW";
+  return "NONE";
+}
+function modelFactsToSources(facts) {
+  return facts.map((f) => ({
+    sourceId: f.source === "DATA_DRAGON" ? "DATA_DRAGON" : f.source === "ENRIQUECIMIENTO_MANUAL" ? "CURATED_MODELS" : "ABILITY_PROFILES",
+    version: f.version,
+    ref: f.ref,
+    method: f.method,
+    prop: f.prop,
+    factConfidence: f.confidence,
+    factValidation: f.validation,
+    rawValue: f.value,
+    ...f.condition ? { condition: f.condition } : {}
+  }));
+}
+function unknownField(note, sources = []) {
+  return {
+    value: "UNKNOWN",
+    status: "UNKNOWN",
+    confidence: "NONE",
+    sources,
+    notes: [note]
+  };
+}
+function makeField(value, status, confidence, sources, conflicts, notes) {
+  return {
+    value,
+    status,
+    confidence,
+    sources,
+    ...conflicts && conflicts.length > 0 ? { conflicts } : {},
+    ...notes && notes.length > 0 ? { notes } : {}
+  };
+}
+function compileBoolFromCapAndEvidence(fieldPath, hasCap, capValue, capRef, secondaryValue, secondarySource, resolutionRule, allConflicts) {
+  if (!hasCap && (secondaryValue === null || !secondarySource)) {
+    return unknownField(`Sin evidencia en CAPABILITY_REGISTRY ni fuente secundaria para ${fieldPath}`);
+  }
+  if (!hasCap && secondaryValue !== null && secondarySource) {
+    return makeField(secondaryValue, "PARTIALLY_VERIFIED", "MEDIUM", [secondarySource]);
+  }
+  const capSrc = {
+    sourceId: "CAPABILITY_REGISTRY",
+    version: "16.19.1",
+    ref: capRef,
+    method: "REGISTRY_CAPABILITY",
+    rawValue: capValue
+  };
+  if (secondaryValue === null || !secondarySource) {
+    return makeField(capValue, "PARTIALLY_VERIFIED", "MEDIUM", [capSrc]);
+  }
+  if (capValue === secondaryValue) {
+    return makeField(capValue, "VERIFIED", "HIGH", [capSrc, secondarySource]);
+  }
+  const conflict = {
+    fieldPath,
+    sources: [
+      { sourceId: capSrc.sourceId, ref: capSrc.ref, value: capValue },
+      { sourceId: secondarySource.sourceId, ref: secondarySource.ref, value: secondaryValue }
+    ],
+    resolutionRule
+  };
+  allConflicts.push(conflict);
+  return makeField(
+    secondaryValue,
+    "CONFLICTING",
+    "MEDIUM",
+    [capSrc, secondarySource],
+    [conflict],
+    [resolutionRule]
+  );
+}
+function compileAbilitySlot(normId, key2, ddAbility, model, prof, allConflicts) {
+  const ddRef = ddAbility?.ref ?? null;
+  const ddFacts = ddAbility?.facts ?? [];
+  const desc = ddAbility?.description ?? "";
+  const slotDiscrepancies = DISCREPANCIES_BY_CHAMP_SLOT.get(`${normId}:${key2}`) ?? [];
+  const ddSource = (method, rawValue, condition, prop, factConfidence, factValidation) => ({
+    sourceId: "DATA_DRAGON",
+    version: DATA_DRAGON_VERSION,
+    ref: ddRef ?? `ddragonAbilityFacts#${normId}.${key2}`,
+    method,
+    ...prop ? { prop } : {},
+    ...factConfidence ? { factConfidence } : {},
+    ...factValidation ? { factValidation } : {},
+    rawValue,
+    ...condition ? { condition } : {}
+  });
+  const modelSources = model ? modelFactsToSources(model.facts) : [];
+  const slotRefFallback = ddAbility ? [ddSource("OFFICIAL_SPELL_RECORD", ddAbility.name)] : [];
+  const modelFactsMatching = (props) => {
+    if (!model) return slotRefFallback;
+    const matched = modelFactsToSources(model.facts.filter((f) => props.includes(f.prop)));
+    return matched.length > 0 ? matched : slotRefFallback;
+  };
+  const baseSources = slotRefFallback.length > 0 ? slotRefFallback : modelSources.slice(0, 1);
+  const nameVal = ddAbility?.name ?? model?.name;
+  const name = nameVal ? makeField(
+    nameVal,
+    ddAbility && model ? "VERIFIED" : "PARTIALLY_VERIFIED",
+    ddAbility ? "HIGH" : "MEDIUM",
+    ddAbility ? [ddSource("OFFICIAL_SPELL_NAME", nameVal)] : modelSources.slice(0, 1)
+  ) : unknownField(`Sin registro de nombre para ${normId}:${key2}`);
+  const rangeBurn = ddAbility ? makeField(
+    ddAbility.range ?? ddAbility.rangeBurn ?? null,
+    "VERIFIED",
+    "HIGH",
+    [ddSource("OFFICIAL_RANGE_BURN", ddAbility.rangeBurn ?? ddAbility.range ?? null)]
+  ) : unknownField(`Sin datos de rango para ${normId}:${key2}`);
+  const cooldownBurn = ddAbility ? makeField(
+    ddAbility.cooldown ?? null,
+    "VERIFIED",
+    "HIGH",
+    [ddSource("OFFICIAL_COOLDOWN", ddAbility.cooldown ?? null)]
+  ) : unknownField(`Sin datos de enfriamiento para ${normId}:${key2}`);
+  const rawDeliveries = /* @__PURE__ */ new Set();
+  if (model?.delivery) rawDeliveries.add(model.delivery);
+  for (const dk of model?.deliveryKinds ?? []) {
+    rawDeliveries.add(dk);
+  }
+  for (const df of ddFacts) {
+    if (df.prop.startsWith("DELIVERY_")) {
+      rawDeliveries.add(df.prop.slice(9));
+    }
+  }
+  const deliveryList = [...rawDeliveries];
+  const deliverySources = modelFactsMatching(["DELIVERY", ...ddFacts.filter((f) => f.prop.startsWith("DELIVERY_")).map((f) => f.prop)]);
+  const deliveryKinds = deliveryList.length > 0 ? makeField(
+    deliveryList,
+    model?.delivery && ddFacts.some((f) => f.prop.startsWith("DELIVERY_")) ? "VERIFIED" : "PARTIALLY_VERIFIED",
+    model?.delivery ? "MEDIUM" : "LOW",
+    deliverySources
+  ) : unknownField(`Sin tipo de entrega confirmado para ${normId}:${key2}`, slotRefFallback);
+  let ccProtKind = "NONE";
+  const ccProtSources = [];
+  const ccProtNotes = [];
+  if (prof?.ccImmunity?.abilityKey === key2) {
+    ccProtSources.push({
+      sourceId: "ABILITY_PROFILES",
+      version: "local",
+      ref: `abilityProfilesData#${normId}.ccImmunity(${key2})`,
+      method: "PERFIL_EXISTENTE",
+      rawValue: prof.ccImmunity.type
+    });
+    switch (prof.ccImmunity.type) {
+      case "TOTAL_IMMUNITY":
+        ccProtKind = "TOTAL_IMMUNITY";
+        break;
+      case "SPELL_PARRY":
+        ccProtKind = "SPELL_PARRY";
+        break;
+      case "PASSIVE_ABSORPTION":
+        ccProtKind = "PASSIVE_ABSORPTION";
+        break;
+      case "UNSTOPPABLE_DURING_CAST":
+        ccProtKind = "UNSTOPPABLE_DURING_CAST";
+        break;
+      case "CLEANSE":
+        ccProtKind = "CLEANSE";
+        break;
+    }
+  }
+  if (prof?.spellShield?.abilityKey === key2 || model?.ccGuard?.mode === "SPELL_SHIELD" || ddFacts.some((f) => f.prop === "SPELL_SHIELD")) {
+    if (ccProtKind === "PASSIVE_ABSORPTION") {
+      ccProtNotes.push("Tambi\xE9n posee propiedad SPELL_SHIELD pasiva");
+    } else if (ccProtKind === "NONE") {
+      ccProtKind = "SPELL_SHIELD";
+    }
+    if (prof?.spellShield?.abilityKey === key2) {
+      ccProtSources.push({
+        sourceId: "ABILITY_PROFILES",
+        version: "local",
+        ref: `abilityProfilesData#${normId}.spellShield(${key2})`,
+        method: "PERFIL_EXISTENTE",
+        rawValue: prof.spellShield.shieldType
+      });
+    }
+  }
+  if (ccProtKind === "NONE" && model?.ccGuard) {
+    const modeMap = {
+      PARRY: "SPELL_PARRY",
+      UNSTOPPABLE: "UNSTOPPABLE_DURING_CAST",
+      IMMUNE: "TOTAL_IMMUNITY",
+      SPELL_SHIELD: "SPELL_SHIELD",
+      CLEANSE: "CLEANSE"
+    };
+    ccProtKind = modeMap[model.ccGuard.mode] ?? "NONE";
+  }
+  if (prof?.invulnerability?.abilityKey === key2 || model?.invulnerable || model?.untargetable) {
+    const invType = prof?.invulnerability?.type;
+    const invKind = invType === "DEATH_PREVENTION" ? "DEATH_PREVENTION" : invType === "UNTARGETABLE" || model?.untargetable ? "UNTARGETABILITY" : "INVULNERABILITY";
+    if (ccProtKind === "NONE") {
+      ccProtKind = invKind;
+    } else {
+      ccProtNotes.push(`Tambi\xE9n otorga ${invKind} durante esta habilidad`);
+    }
+    if (prof?.invulnerability?.abilityKey === key2) {
+      ccProtSources.push({
+        sourceId: "ABILITY_PROFILES",
+        version: "local",
+        ref: `abilityProfilesData#${normId}.invulnerability(${key2})`,
+        method: "PERFIL_EXISTENTE",
+        rawValue: prof.invulnerability.type
+      });
+    }
+  }
+  for (const f of model?.facts ?? []) {
+    if (["UNSTOPPABLE", "SPELL_SHIELD", "CLEANSES", "INVULNERABLE", "UNTARGETABLE", "CCGUARD"].includes(f.prop)) {
+      ccProtSources.push(...modelFactsToSources([f]));
+    }
+  }
+  const ccConfirmedByTwoSources = (model?.facts ?? []).some(
+    (f) => ["UNSTOPPABLE", "SPELL_SHIELD", "CLEANSES", "INVULNERABLE", "UNTARGETABLE"].includes(f.prop) && f.validation === "CONFIRMADO_POR_DOS_FUENTES"
+  );
+  const ccProtectionStatus = ccProtKind === "NONE" ? ddAbility ? "VERIFIED" : "UNKNOWN" : ccConfirmedByTwoSources || ccProtSources.length >= 2 ? "VERIFIED" : "PARTIALLY_VERIFIED";
+  const allyDescMatch = ALLY_TARGET_RE.test(desc);
+  const isAllyProtectedByRescue = Boolean(
+    allyDescMatch && (ccProtKind === "SPELL_SHIELD" || ccProtKind === "CLEANSE" || ccProtKind === "INVULNERABILITY" || ccProtKind === "DEATH_PREVENTION" || Boolean(model?.delaysDeath) || prof?.globalIntervention?.abilityKey === key2 && prof.globalIntervention.kind !== "GLOBAL_EXECUTE_CHANNEL")
+  );
+  const ccProtection = {
+    kind: ccProtectionStatus === "UNKNOWN" ? unknownField(`Sin datos para evaluar protecci\xF3n CC en ${normId}:${key2}`) : makeField(
+      ccProtKind,
+      ccProtectionStatus,
+      ccProtectionStatus === "VERIFIED" ? "HIGH" : "MEDIUM",
+      ccProtSources.length > 0 ? ccProtSources : baseSources,
+      void 0,
+      ccProtNotes
+    ),
+    protectsAllies: ddAbility || model ? makeField(
+      isAllyProtectedByRescue,
+      ddAbility ? "PARTIALLY_VERIFIED" : "UNKNOWN",
+      ddAbility ? "MEDIUM" : "NONE",
+      ddAbility ? [ddSource("ALLY_TARGET_PATTERN", isAllyProtectedByRescue)] : baseSources
+    ) : unknownField(`Sin datos de objetivo aliado para ${normId}:${key2}`),
+    windowSeconds: ccProtectionStatus === "UNKNOWN" ? unknownField(`Sin datos de ventana de protecci\xF3n para ${normId}:${key2}`) : model?.ccGuard?.windowSeconds !== void 0 ? makeField(
+      model.ccGuard.windowSeconds,
+      "PARTIALLY_VERIFIED",
+      "MEDIUM",
+      modelFactsToSources(model.facts.filter((f) => f.prop === "CCGUARD"))
+    ) : prof?.invulnerability?.abilityKey === key2 && prof.invulnerability.durationSeconds > 0 ? makeField(
+      prof.invulnerability.durationSeconds,
+      "PARTIALLY_VERIFIED",
+      "MEDIUM",
+      [
+        {
+          sourceId: "ABILITY_PROFILES",
+          version: "local",
+          ref: `abilityProfilesData#${normId}.invulnerability(${key2})`,
+          method: "PERFIL_EXISTENTE",
+          rawValue: prof.invulnerability.durationSeconds
+        }
+      ]
+    ) : makeField(null, ccProtKind === "NONE" ? "VERIFIED" : "PARTIALLY_VERIFIED", "LOW", ccProtSources),
+    returnsStunToSource: ccProtectionStatus === "UNKNOWN" ? unknownField(`Sin datos de retorno de aturdimiento para ${normId}:${key2}`) : makeField(
+      Boolean(model?.ccGuard?.returnsStunToSource),
+      model?.ccGuard ? "PARTIALLY_VERIFIED" : "VERIFIED",
+      model?.ccGuard?.returnsStunToSource ? "MEDIUM" : "HIGH",
+      ccProtSources
+    )
+  };
+  const mobilityKinds = /* @__PURE__ */ new Set();
+  const mobSources = [];
+  const hasBlinkFact = ddFacts.some((f) => f.prop === "BLINKS_SELF");
+  const hasDashFact = Boolean(model?.selfDash) || ddFacts.some((f) => f.prop === "DASHES_SELF");
+  const isUnstoppableAbility = ccProtKind === "UNSTOPPABLE_DURING_CAST" || ccProtKind === "TOTAL_IMMUNITY";
+  const hasTerrainLeapText = TERRAIN_LEAP_RE.test(desc);
+  const hasSpeedSurgeText = SPEED_SURGE_RE.test(desc);
+  if (hasBlinkFact) {
+    mobilityKinds.add("BLINK");
+  }
+  if (hasTerrainLeapText) {
+    mobilityKinds.add("TERRAIN_LEAP");
+    mobSources.push(ddSource("TERRAIN_LEAP_PATTERN", true));
+  }
+  if (hasDashFact && isUnstoppableAbility) {
+    mobilityKinds.add("UNSTOPPABLE_CHARGE");
+    mobSources.push(...ccProtSources);
+  } else if (isUnstoppableAbility && /\b(beelines?|charge|charges|launch(?:es)?)\b/i.test(desc)) {
+    mobilityKinds.add("UNSTOPPABLE_CHARGE");
+    mobSources.push(ddSource("UNSTOPPABLE_TRAVEL_PATTERN", true));
+  } else if (hasDashFact) {
+    mobilityKinds.add("DASH");
+  }
+  if (hasSpeedSurgeText) {
+    mobilityKinds.add("SPEED_SURGE");
+    mobSources.push(ddSource("SPEED_SURGE_PATTERN", true));
+  }
+  if (model) {
+    mobSources.push(...modelFactsToSources(model.facts.filter((f) => f.prop === "DASHES_SELF" || f.prop === "BLINKS_SELF" || f.prop === "SELFDASH")));
+  } else {
+    for (const f of ddFacts.filter((f2) => f2.prop === "DASHES_SELF" || f2.prop === "BLINKS_SELF")) {
+      mobSources.push(ddSource(f.method, f.value, f.condition, f.prop, f.confidence, "UNA_FUENTE"));
+    }
+  }
+  const mobKindArray = [...mobilityKinds];
+  const onlySpeedOrNone = mobKindArray.every((k) => k === "SPEED_SURGE");
+  const hasStoppableMove = mobKindArray.some((k) => k === "DASH" || k === "TERRAIN_LEAP") && !isUnstoppableAbility;
+  const crossesTerrain = mobKindArray.includes("BLINK") || mobKindArray.includes("TERRAIN_LEAP") || mobKindArray.includes("DASH") && /\bterrain|wall\b/i.test(desc);
+  const mobility = {
+    kinds: ddAbility || model ? makeField(
+      mobKindArray,
+      mobKindArray.length === 0 ? "VERIFIED" : hasBlinkFact || ddFacts.some((f) => f.prop === "DASHES_SELF") ? "VERIFIED" : "PARTIALLY_VERIFIED",
+      mobKindArray.length === 0 || hasBlinkFact ? "HIGH" : "MEDIUM",
+      mobSources.length > 0 ? mobSources : baseSources
+    ) : unknownField(`Sin datos de movilidad para ${normId}:${key2}`),
+    interruptibleByAntiDash: ddAbility || model ? makeField(
+      hasStoppableMove && !onlySpeedOrNone,
+      isUnstoppableAbility || hasBlinkFact ? "VERIFIED" : "PARTIALLY_VERIFIED",
+      "MEDIUM",
+      mobSources.length > 0 ? mobSources : baseSources
+    ) : unknownField(`Sin datos de interrumpibilidad para ${normId}:${key2}`),
+    crossesTerrain: ddAbility || model ? makeField(crossesTerrain, "PARTIALLY_VERIFIED", "MEDIUM", mobSources.length > 0 ? mobSources : baseSources) : unknownField(`Sin datos de cruce de terreno para ${normId}:${key2}`)
+  };
+  const ccConflicts = [];
+  const ddStatuses = ddFacts.filter((f) => f.prop === "STATUS" && !f.condition).map((f) => f.value);
+  const modelHardCc = model?.hardCc ?? [];
+  const mergedStates = [.../* @__PURE__ */ new Set([...modelHardCc, ...ddStatuses])];
+  for (const disc of slotDiscrepancies) {
+    if (disc.class === "REQUIERE_VERIFICACION" || disc.class === "DATO_DESACTUALIZADO") {
+      const conflict = {
+        fieldPath: `abilities.${key2}.crowdControlApplied.states`,
+        sources: [
+          { sourceId: "ABILITY_PROFILES", ref: `abilityProfilesData#${normId}.${key2}`, value: disc.state },
+          { sourceId: "DDRAGON_DISCREPANCIES", ref: `ddragonDiscrepancies#${disc.champion}.${disc.slot}`, value: disc.class }
+        ],
+        resolutionRule: `Discrepancia registrada (${disc.class}): ${disc.evidence}`
+      };
+      ccConflicts.push(conflict);
+      allConflicts.push(conflict);
+    }
+  }
+  const hasSlotRecord = Boolean(ddAbility || model);
+  const statusSources = modelFactsMatching(["STATUS"]);
+  const displaceSources = modelFactsMatching(["DISPLACEMENT", "DISPLACE_DIRECTION", "COLLISION_STUN", "STATUS"]);
+  const zoneSources = modelFactsMatching(
+    model?.zone?.interceptsDashes || model?.zone?.crossingStun || model?.zone?.slows || model?.zone?.damages ? ["ZONE", "INTERCEPTS_DASHES", "GROUNDS_ZONE", "ACTS_AS_TERRAIN", "STATUS", "DAMAGE"] : ["ZONE", "INTERCEPTS_DASHES", "GROUNDS_ZONE", "ACTS_AS_TERRAIN"]
+  );
+  const crowdControlApplied = {
+    states: hasSlotRecord ? makeField(
+      mergedStates,
+      ccConflicts.length > 0 ? "CONFLICTING" : model?.facts.some((f) => f.prop === "STATUS" && f.validation === "CONFIRMADO_POR_DOS_FUENTES") ? "VERIFIED" : mergedStates.length > 0 ? "PARTIALLY_VERIFIED" : "VERIFIED",
+      ccConflicts.length > 0 ? "LOW" : mergedStates.length > 0 ? "MEDIUM" : "HIGH",
+      statusSources,
+      ccConflicts
+    ) : unknownField(`Sin datos de CC aplicado para ${normId}:${key2}`),
+    appliesKnockup: model ? makeField(Boolean(model.appliesKnockup), "PARTIALLY_VERIFIED", "MEDIUM", statusSources) : ddAbility ? makeField(mergedStates.includes("KNOCKUP"), "PARTIALLY_VERIFIED", "MEDIUM", statusSources) : unknownField(`Sin datos de knockup para ${normId}:${key2}`),
+    isAreaOfEffect: model ? makeField(Boolean(model.aoe), "PARTIALLY_VERIFIED", "MEDIUM", baseSources) : unknownField(`Sin datos de AoE para ${normId}:${key2}`),
+    reliable: model ? makeField(Boolean(model.reliable), "PARTIALLY_VERIFIED", "MEDIUM", baseSources) : ddAbility ? makeField(false, "PARTIALLY_VERIFIED", "MEDIUM", baseSources) : unknownField(`Sin datos de fiabilidad para ${normId}:${key2}`),
+    displacement: model?.displacement ? makeField(
+      model.displacement,
+      model.displacement.direction === "UNKNOWN" ? "PARTIALLY_VERIFIED" : "PARTIALLY_VERIFIED",
+      model.displacement.direction === "UNKNOWN" ? "LOW" : "MEDIUM",
+      displaceSources
+    ) : ddAbility ? makeField(null, "VERIFIED", "MEDIUM", baseSources) : unknownField(`Sin datos de desplazamiento para ${normId}:${key2}`),
+    wallStun: hasSlotRecord ? makeField(Boolean(model?.displacement?.wallStun), model ? "PARTIALLY_VERIFIED" : "VERIFIED", "MEDIUM", displaceSources) : unknownField(`Sin datos de wallStun para ${normId}:${key2}`),
+    groundsTargets: hasSlotRecord ? makeField(Boolean(model?.zone?.groundsTargets), "VERIFIED", "HIGH", zoneSources) : unknownField(`Sin datos de grounding para ${normId}:${key2}`),
+    interceptsDashes: hasSlotRecord ? makeField(Boolean(model?.zone?.interceptsDashes), "VERIFIED", "HIGH", zoneSources) : unknownField(`Sin datos de anti-dash para ${normId}:${key2}`)
+  };
+  const chanSources = modelFactsMatching(["CHANNELED", "CHANNELED_SPELL"]);
+  const intChanSources = modelFactsMatching(["INTERRUPTS_CHANNEL", "INTERRUPTS_TARGET"]);
+  const channeling = {
+    isChanneled: hasSlotRecord ? makeField(Boolean(model?.channeled), "VERIFIED", "MEDIUM", chanSources) : unknownField(`Sin datos de canalizaci\xF3n para ${normId}:${key2}`),
+    canBeInterrupted: hasSlotRecord ? makeField(Boolean(model?.channeled?.canBeInterrupted), "PARTIALLY_VERIFIED", "MEDIUM", chanSources) : unknownField(`Sin datos de interrupci\xF3n de canalizaci\xF3n para ${normId}:${key2}`),
+    isDefensiveChannel: hasSlotRecord ? makeField(Boolean(model?.channeled?.isDefensive), "PARTIALLY_VERIFIED", "MEDIUM", chanSources) : unknownField(`Sin datos de canalizaci\xF3n defensiva para ${normId}:${key2}`),
+    interruptsEnemyChannel: hasSlotRecord ? makeField(Boolean(model?.interruptsChannel), "VERIFIED", "MEDIUM", intChanSources) : unknownField(`Sin datos de corte de canalizaci\xF3n para ${normId}:${key2}`)
+  };
+  const conditionalEffects = [];
+  if (prof) {
+    for (const r of prof.reactsToStates) {
+      if (r.abilityKey !== key2) continue;
+      conditionalEffects.push({
+        conditionType: r.conditionType,
+        requiredState: String(r.requiredState),
+        resultingEffect: r.resultingEffect,
+        confidence: "MEDIUM",
+        sources: [{ sourceId: "ABILITY_PROFILES", version: "local", ref: `abilityProfilesData#${normId}.reactsToStates(${key2})`, method: "PERFIL_EXISTENTE" }]
+      });
+    }
+    for (const ce of prof.conditionalEffects) {
+      if (ce.abilityKey !== key2) continue;
+      conditionalEffects.push({
+        conditionType: "CONDITIONAL_UPGRADE",
+        requiredState: String(ce.triggerState),
+        resultingEffect: String(ce.upgradedEffect),
+        confidence: "MEDIUM",
+        sources: [{ sourceId: "ABILITY_PROFILES", version: "local", ref: `abilityProfilesData#${normId}.conditionalEffects(${key2})`, method: "PERFIL_EXISTENTE" }]
+      });
+    }
+  }
+  for (const df of ddFacts) {
+    if (df.condition) {
+      conditionalEffects.push({
+        conditionType: "DDRAGON_CONDITION",
+        resultingEffect: `${df.prop}:${df.value}`,
+        confidence: mapFactConfidence(df.confidence),
+        sources: [ddSource(df.method, df.value, df.condition)]
+      });
+    }
+  }
+  const actCondList = [.../* @__PURE__ */ new Set([
+    ...(model?.requiresTargetState ?? []).map((s) => `REQUIRES_TARGET_STATE:${s}`),
+    ...model?.hasActivationCondition ? ["HAS_ACTIVATION_CONDITION"] : []
+  ])];
+  const activationConditions = hasSlotRecord ? makeField(actCondList, "PARTIALLY_VERIFIED", "MEDIUM", modelFactsMatching(["REQUIRES_TARGET_STATE", "ACTIVATION_CONDITION"])) : unknownField(`Sin datos de condiciones de activaci\xF3n para ${normId}:${key2}`);
+  const dmgTypes = [...new Set(ddFacts.filter((f) => f.prop === "DAMAGE").map((f) => f.value))];
+  const dmgSources = ddFacts.filter((f) => f.prop === "DAMAGE").map((f) => ddSource(f.method, f.value));
+  const abilityPercentHp = PERCENT_MAX_HP_RE.test(desc);
+  const damage = {
+    types: ddAbility ? makeField(dmgTypes, "VERIFIED", "HIGH", dmgSources.length ? dmgSources : [ddSource("OFFICIAL_DESCRIPTION", dmgTypes)]) : unknownField(`Sin datos de tipo de da\xF1o para ${normId}:${key2}`),
+    percentMaxHp: ddAbility ? makeField(abilityPercentHp, "PARTIALLY_VERIFIED", "MEDIUM", [ddSource("PERCENT_HP_PATTERN", abilityPercentHp)]) : unknownField(`Sin datos de % vida para ${normId}:${key2}`),
+    trueDamage: ddAbility ? makeField(dmgTypes.includes("TRUE"), "VERIFIED", "HIGH", dmgSources.length ? dmgSources : [ddSource("DAMAGE_TAG_CHECK", dmgTypes.includes("TRUE"))]) : unknownField(`Sin datos de da\xF1o verdadero para ${normId}:${key2}`)
+  };
+  const hasHealText = HEAL_TEXT_RE.test(desc);
+  const hasShieldText = SHIELD_TEXT_RE.test(desc) && ccProtKind !== "SPELL_SHIELD";
+  const isPureSelfHealOrShield = Boolean(ddAbility?.selfCast) || !allyDescMatch;
+  const sustainAndMitigation = {
+    healsSelf: ddAbility ? makeField(hasHealText && isPureSelfHealOrShield, "PARTIALLY_VERIFIED", hasHealText ? "MEDIUM" : "HIGH", [ddSource("HEAL_PATTERN", hasHealText)]) : unknownField(`Sin datos de autocuraci\xF3n para ${normId}:${key2}`),
+    healsAllies: ddAbility ? makeField(hasHealText && allyDescMatch, "PARTIALLY_VERIFIED", hasHealText && allyDescMatch ? "MEDIUM" : "HIGH", [ddSource("ALLY_HEAL_PATTERN", hasHealText && allyDescMatch)]) : unknownField(`Sin datos de curaci\xF3n a aliados para ${normId}:${key2}`),
+    shieldsSelf: ddAbility ? makeField(hasShieldText && isPureSelfHealOrShield, "PARTIALLY_VERIFIED", hasShieldText ? "MEDIUM" : "HIGH", [ddSource("SHIELD_PATTERN", hasShieldText)]) : unknownField(`Sin datos de autoescudo para ${normId}:${key2}`),
+    shieldsAllies: ddAbility ? makeField(
+      (hasShieldText || ccProtKind === "SPELL_SHIELD") && allyDescMatch && (SHIELD_TEXT_RE.test(desc) || prof?.spellShield?.abilityKey === key2 && prof.spellShield.shieldType === "BLACK_SHIELD"),
+      "PARTIALLY_VERIFIED",
+      "MEDIUM",
+      [ddSource("ALLY_SHIELD_PATTERN", allyDescMatch)]
+    ) : unknownField(`Sin datos de escudo a aliados para ${normId}:${key2}`)
+  };
+  let resolvedTargetScope = "UNKNOWN";
+  if (model?.zone?.actsAsTerrain && !dmgTypes.length && mergedStates.length === 0) {
+    resolvedTargetScope = "TERRAIN";
+  } else if (isAllyProtectedByRescue || sustainAndMitigation.healsAllies.value === true || sustainAndMitigation.shieldsAllies.value === true) {
+    resolvedTargetScope = dmgTypes.length > 0 || mergedStates.length > 0 ? "MIXED" : "ALLY";
+  } else if (model?.selfCast && dmgTypes.length === 0 && mergedStates.length === 0 && !model?.zone?.interceptsDashes && !model?.zone?.groundsTargets) {
+    resolvedTargetScope = "SELF";
+  } else if (model?.zone || deliveryList.includes("AREA") || deliveryList.includes("GROUND_AREA") || deliveryList.includes("AURA") || model?.aoe) {
+    resolvedTargetScope = "AREA";
+  } else if (dmgTypes.length > 0 || mergedStates.length > 0 || deliveryList.includes("TARGETED") || deliveryList.includes("PROJECTILE") || deliveryList.includes("SKILLSHOT") || deliveryList.includes("POINT_CLICK")) {
+    resolvedTargetScope = "ENEMY";
+  }
+  const targetScope = resolvedTargetScope === "UNKNOWN" ? unknownField(`Alcance de objetivo no determinado en ${normId}:${key2}`, baseSources) : makeField(
+    resolvedTargetScope,
+    ddAbility ? "PARTIALLY_VERIFIED" : "PARTIALLY_VERIFIED",
+    "MEDIUM",
+    baseSources
+  );
+  const selfCostFact = ddFacts.find((f) => f.prop === "SELF_COST" || f.prop === "SELF_DAMAGE");
+  return {
+    key: key2,
+    name,
+    officialRef: ddRef,
+    targetScope,
+    deliveryKinds,
+    rangeBurn,
+    cooldownBurn,
+    mobility,
+    crowdControlApplied,
+    ccProtection,
+    channeling,
+    conditionalEffects,
+    activationConditions,
+    damage,
+    sustainAndMitigation,
+    zone: hasSlotRecord ? makeField(model?.zone ?? null, model ? "PARTIALLY_VERIFIED" : "VERIFIED", "MEDIUM", zoneSources) : unknownField(`Sin datos de zona para ${normId}:${key2}`),
+    specialMechanics: {
+      delaysDeath: hasSlotRecord ? makeField(model?.delaysDeath ?? null, model?.delaysDeath ? "PARTIALLY_VERIFIED" : "VERIFIED", "MEDIUM", modelFactsMatching(["DELAYSDEATH"])) : unknownField(`Sin datos de delaysDeath para ${normId}:${key2}`),
+      takedownReset: hasSlotRecord ? makeField(Boolean(model?.takedownReset), model ? "PARTIALLY_VERIFIED" : "VERIFIED", "MEDIUM", modelFactsMatching(["TAKEDOWNRESET"])) : unknownField(`Sin datos de reset para ${normId}:${key2}`),
+      recastable: hasSlotRecord ? makeField(Boolean(model?.recastable), "VERIFIED", "MEDIUM", modelFactsMatching(["RECAST"])) : unknownField(`Sin datos de recast para ${normId}:${key2}`),
+      selfCostOrDamage: ddAbility ? makeField(selfCostFact ? `${selfCostFact.prop}:${selfCostFact.value}` : null, "VERIFIED", "MEDIUM", selfCostFact ? [ddSource(selfCostFact.method, selfCostFact.value, selfCostFact.condition, selfCostFact.prop)] : slotRefFallback) : unknownField(`Sin datos de autocoste para ${normId}:${key2}`)
+    }
+  };
+}
+function laneField(val, ref, noteIfMissing) {
+  if (val === void 0) {
+    return unknownField(noteIfMissing, [
+      { sourceId: "LANE_PROFILES", version: "16.19.1", ref, method: "LANE_PROFILE_ABSENT" }
+    ]);
+  }
+  return makeField(val, "PARTIALLY_VERIFIED", "MEDIUM", [
+    { sourceId: "LANE_PROFILES", version: "16.19.1", ref, method: "PRIOR_STRATEGIC_PROFILE", rawValue: val }
+  ]);
+}
+function countVerificationStatuses(ir) {
+  const counts = {
+    VERIFIED: 0,
+    PARTIALLY_VERIFIED: 0,
+    UNKNOWN: 0,
+    CONFLICTING: 0
+  };
+  const visit = (obj) => {
+    if (!obj || typeof obj !== "object") return;
+    if (Array.isArray(obj)) {
+      for (const item of obj) visit(item);
+      return;
+    }
+    const rec = obj;
+    if ("status" in rec && "sources" in rec && "value" in rec && typeof rec.status === "string") {
+      const st = rec.status;
+      if (st in counts) counts[st]++;
+      return;
+    }
+    for (const v of Object.values(rec)) visit(v);
+  };
+  visit(ir);
+  return counts;
+}
+function compileCanonicalChampion(championIdOrName) {
+  const normId = normKey(championIdOrName);
+  const rosterChamp = ROSTER_BY_NORM.get(normId);
+  const ddChamp = DD_BY_NORM2.get(normId);
+  const prof = PROF_BY_NORM.get(normId);
+  const cap2 = CAPABILITY_REGISTRY[normId] ?? DEFAULT_CAPABILITIES;
+  const hasCap = Boolean(CAPABILITY_REGISTRY[normId]);
+  const lane = LANE_PROFILES_REGISTRY[normId];
+  const roleProf = CHAMPION_ROLE_PROFILES[normId];
+  const models = getAbilityModels(normId);
+  const mobGuard = getAbilityMobilityGuardProfile(normId);
+  const allConflicts = [];
+  const championId = rosterChamp?.id ?? ddChamp?.key ?? championIdOrName;
+  const championName3 = rosterChamp?.name ?? ddChamp?.name ?? championIdOrName;
+  const title = ddChamp?.title ?? rosterChamp?.title ?? "";
+  const tags = ddChamp?.tags ?? rosterChamp?.tags ?? [];
+  const resourceType = ddChamp?.partype ? makeField(ddChamp.partype, "VERIFIED", "HIGH", [
+    { sourceId: "DATA_DRAGON", version: DATA_DRAGON_VERSION, ref: ddChamp.ref ?? `ddragon#${championId}`, method: "OFFICIAL_PARTYPE", rawValue: ddChamp.partype }
+  ]) : unknownField(`Sin partype oficial en Data Dragon para ${championId}`);
+  const canonicalRange = CANONICAL_ATTACK_RANGES[normId];
+  const capRange = cap2.attackRange;
+  const rangeConflicts = [];
+  if (hasCap && canonicalRange !== void 0 && canonicalRange !== capRange) {
+    const c = {
+      fieldPath: "attackProfile.baseRange",
+      sources: [
+        { sourceId: "CAPABILITY_REGISTRY", ref: `CANONICAL_ATTACK_RANGES[${normId}]`, value: canonicalRange },
+        { sourceId: "CAPABILITY_REGISTRY", ref: `CAPABILITY_REGISTRY[${normId}].attackRange`, value: capRange }
+      ],
+      resolutionRule: "Se prioriza CANONICAL_ATTACK_RANGES (Data Dragon 16.19.1) preservando el conflicto con attackRange del registro."
+    };
+    rangeConflicts.push(c);
+    allConflicts.push(c);
+  }
+  const baseRangeVal = canonicalRange ?? (hasCap ? capRange : void 0);
+  const earlyRangeVal = cap2.attackProfile?.earlyRange ?? baseRangeVal;
+  const tfRangeVal = cap2.attackProfile?.teamfightRange ?? baseRangeVal;
+  const isMeleeEarlyVal = cap2.attackProfile ? cap2.attackProfile.isMeleeEarly : hasCap ? cap2.isMelee : void 0;
+  const isMeleeTfVal = cap2.attackProfile ? cap2.attackProfile.isMeleeTeamfight : hasCap ? cap2.isMelee : void 0;
+  const capRangeSrc = {
+    sourceId: "CAPABILITY_REGISTRY",
+    version: "16.19.1",
+    ref: `CAPABILITY_REGISTRY[${normId}].attackRange`,
+    method: "CANONICAL_RANGE",
+    rawValue: baseRangeVal
+  };
+  const attackProfile = {
+    baseRange: baseRangeVal !== void 0 ? makeField(baseRangeVal, rangeConflicts.length ? "CONFLICTING" : canonicalRange !== void 0 && hasCap ? "VERIFIED" : "PARTIALLY_VERIFIED", rangeConflicts.length ? "MEDIUM" : "HIGH", [capRangeSrc], rangeConflicts) : unknownField(`Rango base desconocido para ${championId}`),
+    earlyRange: earlyRangeVal !== void 0 ? makeField(earlyRangeVal, "PARTIALLY_VERIFIED", "MEDIUM", [capRangeSrc]) : unknownField(`Rango temprano desconocido para ${championId}`),
+    teamfightRange: tfRangeVal !== void 0 ? makeField(tfRangeVal, "PARTIALLY_VERIFIED", "MEDIUM", [capRangeSrc]) : unknownField(`Rango de pelea grupal desconocido para ${championId}`),
+    isMeleeEarly: isMeleeEarlyVal !== void 0 ? makeField(isMeleeEarlyVal, "PARTIALLY_VERIFIED", "HIGH", [capRangeSrc]) : unknownField(`Clasificaci\xF3n melee temprana desconocida para ${championId}`),
+    isMeleeTeamfight: isMeleeTfVal !== void 0 ? makeField(isMeleeTfVal, "PARTIALLY_VERIFIED", "HIGH", [capRangeSrc]) : unknownField(`Clasificaci\xF3n melee teamfight desconocida para ${championId}`)
+  };
+  const abilities = {};
+  for (const key2 of ABILITY_KEYS) {
+    const ddAb = ddChamp?.abilities.find((a) => a.slot === key2);
+    const model = models.find((m) => m.key === key2);
+    abilities[key2] = compileAbilitySlot(normId, key2, ddAb, model, prof, allConflicts);
+  }
+  const abilityList = ABILITY_KEYS.map((k) => abilities[k]);
+  const mobilityKindsPresent = [...new Set(abilityList.flatMap((a) => a.mobility.kinds.value === "UNKNOWN" ? [] : a.mobility.kinds.value))];
+  const stoppableDashKeys = abilityList.filter((a) => {
+    const ks = a.mobility.kinds.value === "UNKNOWN" ? [] : a.mobility.kinds.value;
+    return (ks.includes("DASH") || ks.includes("TERRAIN_LEAP")) && a.mobility.interruptibleByAntiDash.value === true;
+  }).map((a) => a.key);
+  const unstoppableChargeKeys = abilityList.filter((a) => a.mobility.kinds.value !== "UNKNOWN" && a.mobility.kinds.value.includes("UNSTOPPABLE_CHARGE")).map((a) => a.key);
+  const blinkKeys = abilityList.filter((a) => a.mobility.kinds.value !== "UNKNOWN" && a.mobility.kinds.value.includes("BLINK")).map((a) => a.key);
+  const terrainLeapKeys = abilityList.filter((a) => a.mobility.kinds.value !== "UNKNOWN" && a.mobility.kinds.value.includes("TERRAIN_LEAP")).map((a) => a.key);
+  const speedSurgeKeys = abilityList.filter((a) => a.mobility.kinds.value !== "UNKNOWN" && a.mobility.kinds.value.includes("SPEED_SURGE")).map((a) => a.key);
+  const sustainedCCImmunityKeys = abilityList.filter((a) => a.ccProtection.kind.value === "TOTAL_IMMUNITY").map((a) => a.key);
+  const spellShieldKeys = abilityList.filter((a) => a.ccProtection.kind.value === "SPELL_SHIELD" || a.ccProtection.kind.notes?.some((n) => n.includes("SPELL_SHIELD"))).map((a) => a.key);
+  const cleanseKeys = abilityList.filter((a) => a.ccProtection.kind.value === "CLEANSE").map((a) => a.key);
+  const parryKeys = abilityList.filter((a) => a.ccProtection.kind.value === "SPELL_PARRY").map((a) => a.key);
+  const invulnerabilityKeys = abilityList.filter((a) => a.ccProtection.kind.value === "INVULNERABILITY" || a.ccProtection.kind.notes?.some((n) => n.includes("INVULNERABILITY"))).map((a) => a.key);
+  const untargetabilityKeys = abilityList.filter((a) => a.ccProtection.kind.value === "UNTARGETABILITY" || a.ccProtection.kind.notes?.some((n) => n.includes("UNTARGETABILITY"))).map((a) => a.key);
+  const passiveAbsorptionKeys = abilityList.filter((a) => a.ccProtection.kind.value === "PASSIVE_ABSORPTION").map((a) => a.key);
+  const allyProtectionKeys = abilityList.filter((a) => a.ccProtection.protectsAllies.value === true).map((a) => a.key);
+  const selfOnlyProtectionKeys = abilityList.filter((a) => a.ccProtection.kind.value !== "NONE" && a.ccProtection.kind.value !== "UNKNOWN" && a.ccProtection.protectsAllies.value !== true).map((a) => a.key);
+  const abilityHasDashMove = stoppableDashKeys.length > 0 || unstoppableChargeKeys.length > 0 || terrainLeapKeys.length > 0;
+  const dashConflicts = [];
+  if (hasCap && cap2.mobility.hasDashes !== abilityHasDashMove && !(cap2.mobility.hasLinearCharge && unstoppableChargeKeys.length > 0)) {
+    const c = {
+      fieldPath: "abilityMobilitySummary.hasAnyStoppableDash",
+      sources: [
+        { sourceId: "CAPABILITY_REGISTRY", ref: `CAPABILITY_REGISTRY[${normId}].mobility.hasDashes`, value: cap2.mobility.hasDashes },
+        { sourceId: "ABILITY_MODELS", ref: `abilityModels[${normId}].selfDash`, value: abilityHasDashMove }
+      ],
+      resolutionRule: "Se conserva el conflicto: abilityModels/Data Dragon distinguen dashes por slot mientras CAPABILITY_REGISTRY conserva el flag global."
+    };
+    dashConflicts.push(c);
+    allConflicts.push(c);
+  }
+  const ccImmConflicts = [];
+  const hasAnyCCGuardOrUnstoppable = sustainedCCImmunityKeys.length > 0 || unstoppableChargeKeys.length > 0 || parryKeys.length > 0 || passiveAbsorptionKeys.length > 0 || abilityList.some((a) => a.ccProtection.kind.value === "UNSTOPPABLE_DURING_CAST");
+  if (hasCap && cap2.defensive.hasCCImmunity !== mobGuard.hasSustainedCCImmunity && (cap2.defensive.hasCCImmunity || hasAnyCCGuardOrUnstoppable)) {
+    const c = {
+      fieldPath: "abilityMobilitySummary.hasSustainedCCImmunity",
+      sources: [
+        { sourceId: "CAPABILITY_REGISTRY", ref: `CAPABILITY_REGISTRY[${normId}].defensive.hasCCImmunity`, value: cap2.defensive.hasCCImmunity },
+        {
+          sourceId: "ABILITY_PROFILES",
+          ref: `abilityMobilityGuardProfile[${normId}].hasSustainedCCImmunity`,
+          value: mobGuard.hasSustainedCCImmunity
+        }
+      ],
+      resolutionRule: "hasSustainedCCImmunity refleja \xFAnicamente inmunidad sostenida real (TOTAL_IMMUNITY); guardias puntuales (UNSTOPPABLE_DURING_CAST, PARRY, PASSIVE_ABSORPTION, SPELL_SHIELD) permanecen acotadas a su habilidad."
+    };
+    ccImmConflicts.push(c);
+    allConflicts.push(c);
+  }
+  const mobSummarySources = [
+    { sourceId: "ABILITY_MODELS", version: DATA_DRAGON_VERSION, ref: `abilityModels#${normId}`, method: "ABILITY_MOBILITY_GUARD" },
+    ...hasCap ? [{ sourceId: "CAPABILITY_REGISTRY", version: "16.19.1", ref: `CAPABILITY_REGISTRY[${normId}].mobility`, method: "REGISTRY_CAPABILITY" }] : []
+  ];
+  const hasChampAbilityEvidence = Boolean(ddChamp || models.length > 0 || hasCap);
+  const abilityMobilitySummary = hasChampAbilityEvidence ? {
+    mobilityKindsPresent: makeField(mobilityKindsPresent, ddChamp ? "PARTIALLY_VERIFIED" : "UNKNOWN", ddChamp ? "MEDIUM" : "NONE", mobSummarySources),
+    stoppableDashKeys: makeField(stoppableDashKeys, dashConflicts.length ? "CONFLICTING" : "VERIFIED", dashConflicts.length ? "MEDIUM" : "HIGH", mobSummarySources, dashConflicts),
+    unstoppableChargeKeys: makeField(unstoppableChargeKeys, "VERIFIED", "HIGH", mobSummarySources),
+    blinkKeys: makeField(blinkKeys, "VERIFIED", "HIGH", mobSummarySources),
+    terrainLeapKeys: makeField(terrainLeapKeys, "PARTIALLY_VERIFIED", "MEDIUM", mobSummarySources),
+    speedSurgeKeys: makeField(speedSurgeKeys, "PARTIALLY_VERIFIED", "MEDIUM", mobSummarySources),
+    hasAnyStoppableDash: makeField(
+      mobGuard.hasStoppableDash,
+      dashConflicts.length ? "CONFLICTING" : "VERIFIED",
+      dashConflicts.length ? "MEDIUM" : "HIGH",
+      mobSummarySources,
+      dashConflicts
+    ),
+    hasAllDashesUnstoppable: makeField(mobGuard.hasAllDashesUnstoppable, "VERIFIED", "HIGH", mobSummarySources),
+    hasSustainedCCImmunity: makeField(
+      mobGuard.hasSustainedCCImmunity,
+      ccImmConflicts.length ? "CONFLICTING" : "VERIFIED",
+      "HIGH",
+      mobSummarySources,
+      ccImmConflicts
+    ),
+    sustainedCCImmunityKeys: makeField(sustainedCCImmunityKeys, "VERIFIED", "HIGH", mobSummarySources),
+    spellShieldKeys: makeField(spellShieldKeys, "VERIFIED", "HIGH", mobSummarySources),
+    cleanseKeys: makeField(cleanseKeys, "VERIFIED", "HIGH", mobSummarySources),
+    parryKeys: makeField(parryKeys, "VERIFIED", "HIGH", mobSummarySources),
+    invulnerabilityKeys: makeField(invulnerabilityKeys, "VERIFIED", "HIGH", mobSummarySources),
+    untargetabilityKeys: makeField(untargetabilityKeys, "VERIFIED", "HIGH", mobSummarySources),
+    passiveAbsorptionKeys: makeField(passiveAbsorptionKeys, "VERIFIED", "HIGH", mobSummarySources),
+    allyProtectionKeys: makeField(allyProtectionKeys, "PARTIALLY_VERIFIED", "MEDIUM", mobSummarySources),
+    selfOnlyProtectionKeys: makeField(selfOnlyProtectionKeys, "PARTIALLY_VERIFIED", "MEDIUM", mobSummarySources)
+  } : {
+    mobilityKindsPresent: unknownField(`Sin evidencia de movilidad para ${championId}`),
+    stoppableDashKeys: unknownField(`Sin evidencia de dashes para ${championId}`),
+    unstoppableChargeKeys: unknownField(`Sin evidencia de cargas imparables para ${championId}`),
+    blinkKeys: unknownField(`Sin evidencia de blinks para ${championId}`),
+    terrainLeapKeys: unknownField(`Sin evidencia de saltos de terreno para ${championId}`),
+    speedSurgeKeys: unknownField(`Sin evidencia de velocidad para ${championId}`),
+    hasAnyStoppableDash: unknownField(`Sin evidencia de dash interrumpible para ${championId}`),
+    hasAllDashesUnstoppable: unknownField(`Sin evidencia de dashes imparables para ${championId}`),
+    hasSustainedCCImmunity: unknownField(`Sin evidencia de inmunidad sostenida a CC para ${championId}`),
+    sustainedCCImmunityKeys: unknownField(`Sin evidencia de inmunidad sostenida para ${championId}`),
+    spellShieldKeys: unknownField(`Sin evidencia de escudos de hechizo para ${championId}`),
+    cleanseKeys: unknownField(`Sin evidencia de limpieza para ${championId}`),
+    parryKeys: unknownField(`Sin evidencia de parry para ${championId}`),
+    invulnerabilityKeys: unknownField(`Sin evidencia de invulnerabilidad para ${championId}`),
+    untargetabilityKeys: unknownField(`Sin evidencia de intargetabilidad para ${championId}`),
+    passiveAbsorptionKeys: unknownField(`Sin evidencia de absorci\xF3n pasiva para ${championId}`),
+    allyProtectionKeys: unknownField(`Sin evidencia de protecci\xF3n a aliados para ${championId}`),
+    selfOnlyProtectionKeys: unknownField(`Sin evidencia de autoprotecci\xF3n para ${championId}`)
+  };
+  const allCcStates = new Set(abilityList.flatMap((a) => a.crowdControlApplied.states.value === "UNKNOWN" ? [] : a.crowdControlApplied.states.value));
+  const ccField = (capVal, propName, stateMatch) => {
+    const secSrc = stateMatch && hasChampAbilityEvidence ? { sourceId: "ABILITY_MODELS", version: DATA_DRAGON_VERSION, ref: `abilityModels#${normId}.hardCc`, method: "MODEL_CC_MATCH", rawValue: allCcStates.has(stateMatch) } : null;
+    const secVal = stateMatch && hasChampAbilityEvidence ? allCcStates.has(stateMatch) : null;
+    return compileBoolFromCapAndEvidence(
+      `crowdControlSummary.${propName}`,
+      hasCap,
+      capVal,
+      `CAPABILITY_REGISTRY[${normId}].crowdControl.${propName}`,
+      secVal,
+      secSrc,
+      `Discrepancia en ${propName}: se prioriza evidencia expl\xEDcita de habilidad cuando existe tag oficial; se conservan ambas fuentes.`,
+      allConflicts
+    );
+  };
+  const crowdControlSummary = {
+    knockup: ccField(cap2.crowdControl.hasKnockup, "hasKnockup", "KNOCKUP"),
+    suppression: ccField(cap2.crowdControl.hasSuppression, "hasSuppression", "SUPPRESSION"),
+    silence: ccField(cap2.crowdControl.hasSilence, "hasSilence", "SILENCE"),
+    grounding: ccField(cap2.crowdControl.hasGrounding, "hasGrounding", "GROUND"),
+    hook: ccField(cap2.crowdControl.hasHook, "hasHook"),
+    wallStun: ccField(cap2.crowdControl.hasWallStun, "hasWallStun"),
+    perimeterStun: ccField(Boolean(cap2.crowdControl.hasPerimeterStun), "hasPerimeterStun"),
+    banishToRealm: ccField(Boolean(cap2.crowdControl.hasBanishToRealm), "hasBanishToRealm"),
+    disengagePeel: ccField(Boolean(cap2.crowdControl.hasDisengagePeel), "hasDisengagePeel"),
+    antiDashZone: ccField(Boolean(cap2.crowdControl.createsAntiDashZone), "createsAntiDashZone"),
+    pointAndClickCC: ccField(Boolean(cap2.crowdControl.hasPointAndClickCC), "hasPointAndClickCC"),
+    blind: ccField(Boolean(cap2.crowdControl.hasBlind), "hasBlind", "BLIND"),
+    channelInterrupt: ccField(Boolean(cap2.crowdControl.hasChannelInterrupt), "hasChannelInterrupt")
+  };
+  const ddDealsTrue = abilityList.some((a) => a.damage.trueDamage.value === true);
+  const dealsTrueField = compileBoolFromCapAndEvidence(
+    "damageProfile.dealsTrue",
+    hasCap,
+    cap2.damageProfile.dealsTrue,
+    `CAPABILITY_REGISTRY[${normId}].damageProfile.dealsTrue`,
+    ddChamp ? ddDealsTrue : null,
+    ddChamp ? { sourceId: "DATA_DRAGON", version: DATA_DRAGON_VERSION, ref: ddChamp.ref ?? `ddragon#${championId}`, method: "DAMAGE_TRUE_TAG", rawValue: ddDealsTrue } : null,
+    "CAPABILITY_REGISTRY incluye fuentes pasivas/condicionales o reactivas de da\xF1o verdadero que los tags aislados de hechizos Data Dragon no siempre exponen.",
+    allConflicts
+  );
+  if (dealsTrueField.status === "CONFLICTING") {
+    dealsTrueField.value = cap2.damageProfile.dealsTrue;
+  }
+  const cadenceVal = cap2.offensive.isOnHitHypercarry ? "ON_HIT_HYPERCARRY" : cap2.offensive.isAutoAttackReliant ? "AUTO_ATTACK_SUSTAINED" : cap2.damageProfile.dealsPhysical && cap2.damageProfile.dealsMagic ? "HYBRID" : "SPELL_BURST_OR_ROTATION";
+  const sustainedAntiTankVal = Boolean(
+    !cap2.utility.inflatedResistancesTank && (isMajorTrueDamageThreat(cap2) || cap2.offensive.hasPercentMaxHp && !(cap2.isMelee && cap2.offensive.hasDelayedExecute && !cap2.offensive.isAutoAttackReliant) && (lane?.latePower !== "LOW" || cap2.offensive.isAutoAttackReliant) || cap2.offensive.hasResistanceSteal && lane?.latePower !== "LOW" || cap2.damageProfile.primaryStyle === "MIXED" && cap2.offensive.isOnHitHypercarry && cap2.offensive.isAutoAttackReliant)
+  );
+  const capDmgSrc = {
+    sourceId: "CAPABILITY_REGISTRY",
+    version: "16.19.1",
+    ref: `CAPABILITY_REGISTRY[${normId}].damageProfile`,
+    method: "REGISTRY_CAPABILITY"
+  };
+  const damageProfile = {
+    primaryStyle: hasCap ? makeField(cap2.damageProfile.primaryStyle, "PARTIALLY_VERIFIED", "MEDIUM", [capDmgSrc]) : unknownField(`Sin estilo primario de da\xF1o en CAPABILITY_REGISTRY para ${championId}`),
+    dealsPhysical: hasCap ? makeField(cap2.damageProfile.dealsPhysical, "VERIFIED", "HIGH", [capDmgSrc]) : unknownField(`Sin evidencia de da\xF1o f\xEDsico para ${championId}`),
+    dealsMagic: hasCap ? makeField(cap2.damageProfile.dealsMagic, "VERIFIED", "HIGH", [capDmgSrc]) : unknownField(`Sin evidencia de da\xF1o m\xE1gico para ${championId}`),
+    dealsTrue: dealsTrueField,
+    sourcesByType: hasCap ? makeField(cap2.damageProfile.sources, "PARTIALLY_VERIFIED", "MEDIUM", [capDmgSrc]) : unknownField(`Sin desglose de fuentes de da\xF1o para ${championId}`),
+    cadence: hasCap ? makeField(cadenceVal, "PARTIALLY_VERIFIED", "MEDIUM", [capDmgSrc]) : unknownField(`Sin cadencia de da\xF1o para ${championId}`),
+    percentMaxHp: hasCap ? makeField(cap2.offensive.hasPercentMaxHp, "PARTIALLY_VERIFIED", "MEDIUM", [capDmgSrc]) : unknownField(`Sin evidencia de da\xF1o porcentual a vida para ${championId}`),
+    trueDamageThreat: hasCap ? makeField(isMajorTrueDamageThreat(cap2), "PARTIALLY_VERIFIED", "MEDIUM", [capDmgSrc]) : unknownField(`Sin evidencia de amenaza de da\xF1o verdadero para ${championId}`),
+    resistanceShredOrSteal: hasCap || prof ? makeField(Boolean(cap2.offensive.hasResistanceSteal || prof?.resistanceShred), "PARTIALLY_VERIFIED", "MEDIUM", [capDmgSrc]) : unknownField(`Sin evidencia de reducci\xF3n de resistencias para ${championId}`),
+    shieldBreak: hasCap || prof ? makeField(Boolean(cap2.offensive.hasShieldBreak || prof?.shieldBreak), "VERIFIED", "HIGH", [capDmgSrc]) : unknownField(`Sin evidencia de ruptura de escudos para ${championId}`),
+    delayedExecute: hasCap ? makeField(cap2.offensive.hasDelayedExecute, "PARTIALLY_VERIFIED", "MEDIUM", [capDmgSrc]) : unknownField(`Sin evidencia de ejecuci\xF3n diferida para ${championId}`),
+    sustainedAntiTank: hasCap && lane ? makeField(sustainedAntiTankVal, "PARTIALLY_VERIFIED", "MEDIUM", [capDmgSrc]) : unknownField(`Sin perfil completo para antitanque sostenido de ${championId}`)
+  };
+  const anySelfHeal = abilityList.some((a) => a.sustainAndMitigation.healsSelf.value === true);
+  const anyAllyHeal = abilityList.some((a) => a.sustainAndMitigation.healsAllies.value === true);
+  const anySelfShield = abilityList.some((a) => a.sustainAndMitigation.shieldsSelf.value === true);
+  const anyAllyShield = abilityList.some((a) => a.sustainAndMitigation.shieldsAllies.value === true);
+  const survSrc = {
+    sourceId: "CAPABILITY_REGISTRY",
+    version: "16.19.1",
+    ref: `CAPABILITY_REGISTRY[${normId}].defensive`,
+    method: "REGISTRY_CAPABILITY"
+  };
+  const survivability = {
+    inflatedResistancesTank: hasCap ? makeField(cap2.utility.inflatedResistancesTank, "PARTIALLY_VERIFIED", "MEDIUM", [survSrc]) : unknownField(`Sin evidencia de tanque con resistencias infladas para ${championId}`),
+    lowMobilitySquishy: hasCap ? makeField(cap2.utility.lowMobilitySquishy, "PARTIALLY_VERIFIED", "MEDIUM", [survSrc]) : unknownField(`Sin evidencia de fragilidad e inmovilidad para ${championId}`),
+    selfHealing: ddChamp ? makeField(anySelfHeal, "PARTIALLY_VERIFIED", "MEDIUM", mobSummarySources) : unknownField(`Sin datos de autocuraci\xF3n para ${championId}`),
+    allyHealing: ddChamp ? makeField(anyAllyHeal, "PARTIALLY_VERIFIED", "MEDIUM", mobSummarySources) : unknownField(`Sin datos de curaci\xF3n aliada para ${championId}`),
+    selfShielding: ddChamp ? makeField(anySelfShield || Boolean(cap2.defensive.hasPassiveShield), "PARTIALLY_VERIFIED", "MEDIUM", [survSrc, ...mobSummarySources]) : unknownField(`Sin datos de autoescudo para ${championId}`),
+    allyShielding: ddChamp ? makeField(anyAllyShield, "PARTIALLY_VERIFIED", "MEDIUM", mobSummarySources) : unknownField(`Sin datos de escudo aliado para ${championId}`),
+    passiveShield: hasCap ? makeField(Boolean(cap2.defensive.hasPassiveShield), "PARTIALLY_VERIFIED", "MEDIUM", [survSrc]) : unknownField(`Sin evidencia de escudo pasivo para ${championId}`),
+    basicAttackImmunity: hasCap ? makeField(cap2.defensive.hasBasicAttackImmunity, "PARTIALLY_VERIFIED", "MEDIUM", [survSrc]) : unknownField(`Sin evidencia de inmunidad a b\xE1sicos para ${championId}`),
+    projectileWall: hasCap ? makeField(cap2.defensive.hasProjectileWall, "VERIFIED", "HIGH", [survSrc]) : unknownField(`Sin evidencia de muro de proyectiles para ${championId}`),
+    deathPrevention: hasCap || prof ? makeField(
+      Boolean(
+        cap2.defensive.hasDeathPrevention || prof?.hasDeathDelay || prof?.invulnerability?.type === "DEATH_PREVENTION" || abilityList.some(
+          (a) => a.ccProtection.kind.value === "DEATH_PREVENTION" || a.specialMechanics.delaysDeath.value !== null && a.specialMechanics.delaysDeath.value !== "UNKNOWN"
+        )
+      ),
+      prof?.invulnerability?.type === "DEATH_PREVENTION" || prof?.hasDeathDelay ? "VERIFIED" : "PARTIALLY_VERIFIED",
+      "HIGH",
+      [
+        ...hasCap ? [survSrc] : [],
+        ...prof ? [
+          {
+            sourceId: "ABILITY_PROFILES",
+            version: "local",
+            ref: `abilityProfilesData#${normId}.deathPrevention`,
+            method: "PERFIL_EXISTENTE"
+          }
+        ] : []
+      ]
+    ) : unknownField(`Sin evidencia de prevenci\xF3n de muerte para ${championId}`),
+    allyRescue: hasCap ? makeField(Boolean(cap2.defensive.hasAllyRescue), "PARTIALLY_VERIFIED", "MEDIUM", [survSrc]) : unknownField(`Sin evidencia de rescate aliado para ${championId}`)
+  };
+  const laneRef = `LANE_PROFILES_REGISTRY[${normId}]`;
+  const macroAndTemporal = {
+    profileStatus: lane?.profileStatus ?? "UNKNOWN",
+    effectiveRange: laneField(lane?.effectiveRange, `${laneRef}.effectiveRange`, `Sin rango efectivo en lane profile de ${championId}`),
+    earlyPower: laneField(lane?.earlyPower, `${laneRef}.earlyPower`, `Sin earlyPower en lane profile de ${championId}`),
+    midPower: laneField(lane?.midPower, `${laneRef}.midPower`, `Sin midPower en lane profile de ${championId}`),
+    latePower: laneField(lane?.latePower, `${laneRef}.latePower`, `Sin latePower en lane profile de ${championId}`),
+    scaling: laneField(lane?.scaling, `${laneRef}.scaling`, `Sin scaling en lane profile de ${championId}`),
+    earlyPressure: laneField(lane?.earlyPressure, `${laneRef}.earlyPressure`, `Sin earlyPressure en lane profile de ${championId}`),
+    waveclear: laneField(lane?.waveclear, `${laneRef}.waveclear`, `Sin waveclear en lane profile de ${championId}`),
+    lanePriority: laneField(lane?.lanePriority, `${laneRef}.lanePriority`, `Sin lanePriority en lane profile de ${championId}`),
+    laneSustain: laneField(lane?.laneSustain, `${laneRef}.laneSustain`, `Sin laneSustain en lane profile de ${championId}`),
+    poke: laneField(lane?.poke, `${laneRef}.poke`, `Sin poke en lane profile de ${championId}`),
+    allIn: laneField(lane?.allIn, `${laneRef}.allIn`, `Sin allIn en lane profile de ${championId}`),
+    laneNeutralization: laneField(lane?.laneNeutralization, `${laneRef}.laneNeutralization`, `Sin laneNeutralization en lane profile de ${championId}`),
+    sideLanePressure: laneField(lane?.sideLanePressure, `${laneRef}.sideLanePressure`, `Sin sideLanePressure en lane profile de ${championId}`),
+    roamPressure: laneField(lane?.roamPressure, `${laneRef}.roamPressure`, "roamPressure ausente en todos los perfiles de carril: se preserva UNKNOWN expl\xEDcito."),
+    resourceDependence: laneField(lane?.resourceDependence, `${laneRef}.resourceDependence`, `Sin resourceDependence en lane profile de ${championId}`),
+    cooldownDependence: laneField(lane?.cooldownDependence, `${laneRef}.cooldownDependence`, `Sin cooldownDependence en lane profile de ${championId}`)
+  };
+  const roleSrc = {
+    sourceId: "ROLE_PROFILES",
+    version: "26.23",
+    ref: `CHAMPION_ROLE_PROFILES[${normId}]`,
+    method: "CURATED_ROLE_REGISTRY"
+  };
+  const roles = {
+    primaryRole: roleProf ? makeField(roleProf.primaryRole, "PARTIALLY_VERIFIED", "HIGH", [roleSrc]) : unknownField(`Sin rol primario curado para ${championId}`),
+    plausibleRoles: roleProf ? makeField([...roleProf.plausibleRoles], "PARTIALLY_VERIFIED", "HIGH", [roleSrc]) : unknownField(`Sin roles plausibles curados para ${championId}`),
+    isFlex: roleProf ? makeField(roleProf.isFlex, "PARTIALLY_VERIFIED", "HIGH", [roleSrc]) : unknownField(`Sin estado flex curado para ${championId}`)
+  };
+  const utilSrc = {
+    sourceId: "CAPABILITY_REGISTRY",
+    version: "16.19.1",
+    ref: `CAPABILITY_REGISTRY[${normId}].utility`,
+    method: "REGISTRY_CAPABILITY"
+  };
+  const utility = {
+    createsTerrain: compileBoolFromCapAndEvidence(
+      "utility.createsTerrain",
+      hasCap,
+      cap2.utility.createsTerrain,
+      `CAPABILITY_REGISTRY[${normId}].utility.createsTerrain`,
+      prof ? Boolean(prof.terrainCreator) : null,
+      prof ? { sourceId: "ABILITY_PROFILES", version: "local", ref: `abilityProfilesData#${normId}.terrainCreator`, method: "PERFIL_EXISTENTE", rawValue: Boolean(prof.terrainCreator) } : null,
+      "Se contrasta creador de terreno entre CAPABILITY_REGISTRY y abilityProfilesData.",
+      allConflicts
+    ),
+    createsBrush: prof ? makeField(Boolean(prof.createsBrush), "PARTIALLY_VERIFIED", "MEDIUM", [utilSrc]) : unknownField(`Sin evidencia de creaci\xF3n de maleza para ${championId}`),
+    trueSight: hasCap ? makeField(cap2.utility.hasTrueSight, "PARTIALLY_VERIFIED", "MEDIUM", [utilSrc]) : unknownField(`Sin evidencia de visi\xF3n verdadera para ${championId}`),
+    stealth: hasCap ? makeField(cap2.utility.hasStealth, "PARTIALLY_VERIFIED", "MEDIUM", [utilSrc]) : unknownField(`Sin evidencia de sigilo para ${championId}`),
+    enchanterSteroid: hasCap ? makeField(cap2.utility.hasEnchanterSteroid, "PARTIALLY_VERIFIED", "MEDIUM", [utilSrc]) : unknownField(`Sin evidencia de esteroide de encantador para ${championId}`),
+    requiresAttachedHost: hasCap ? makeField(Boolean(cap2.utility.requiresAttachedHost), "PARTIALLY_VERIFIED", "MEDIUM", [utilSrc]) : unknownField(`Sin evidencia de anfitri\xF3n adjunto para ${championId}`),
+    hasAOEInitiation: hasCap ? makeField(cap2.offensive.hasAOEInitiation, "PARTIALLY_VERIFIED", "MEDIUM", [utilSrc]) : unknownField(`Sin evidencia de iniciaci\xF3n AoE para ${championId}`),
+    hasMajorProjectileUlt: hasCap ? makeField(cap2.offensive.hasMajorProjectileUlt, "PARTIALLY_VERIFIED", "MEDIUM", [utilSrc]) : unknownField(`Sin evidencia de definitiva de proyectil mayor para ${championId}`),
+    hijacksEnemyUlt: prof ? makeField(Boolean(prof.hijacksEnemyUlt), "VERIFIED", "HIGH", [utilSrc]) : unknownField(`Sin evidencia de robo de definitiva para ${championId}`)
+  };
+  const core = {
+    championId,
+    normalizedId: normId,
+    championName: championName3,
+    title,
+    tags,
+    resourceType,
+    attackProfile,
+    abilities,
+    abilityMobilitySummary,
+    crowdControlSummary,
+    damageProfile,
+    survivability,
+    macroAndTemporal,
+    roles,
+    utility,
+    conflicts: allConflicts
+  };
+  return {
+    ...core,
+    verificationSummary: {
+      compilerVersion: COMPILER_VERSION,
+      dataDragonVersion: DATA_DRAGON_VERSION,
+      versionManifest: {
+        dataDragonVersion: DATA_DRAGON_VERSION,
+        capabilityRegistryVersion: "16.19.1",
+        laneProfilesVersion: "16.19.1",
+        roleProfilesVersion: "26.23",
+        empiricalTargetPatch: "26.23",
+        patchDriftDetected: !DATA_DRAGON_VERSION.startsWith("16.23.")
+      },
+      counts: countVerificationStatuses(core)
+    }
+  };
+}
+function getCanonicalChampionIR(championIdOrName) {
+  const k = normKey(championIdOrName);
+  const hit = canonicalCache.get(k);
+  if (hit) {
+    cacheStats.hits++;
+    return hit;
+  }
+  cacheStats.misses++;
+  cacheStats.compilations++;
+  const compiled = compileCanonicalChampion(championIdOrName);
+  canonicalCache.set(k, compiled);
+  cacheStats.size = canonicalCache.size;
+  return compiled;
+}
+
+// src/engines/decision/draftModel.ts
+var norm2 = (id) => (id || "").toLowerCase();
+function resolveRoster(roster) {
+  return roster && roster.length > 0 ? roster : OFFICIAL_173_CHAMPIONS;
+}
+var rosterNameCache = /* @__PURE__ */ new WeakMap();
+function championIndex(roster) {
+  let idx = rosterNameCache.get(roster);
+  if (!idx) {
+    idx = /* @__PURE__ */ new Map();
+    for (const c of roster) {
+      idx.set(norm2(c.id), c);
+      idx.set(norm2(c.name), c);
+    }
+    rosterNameCache.set(roster, idx);
+  }
+  return idx;
+}
+function championName(id, roster) {
+  return championIndex(roster).get(norm2(id))?.name || id;
+}
+function picksOf(draft, side) {
+  return (side === "BLUE" ? draft.bluePicks : draft.redPicks) || [];
+}
+function bansOf(draft, side) {
+  return ((side === "BLUE" ? draft.blueBans : draft.redBans) || []).filter(Boolean);
+}
+function filledPicks(draft, side) {
+  return picksOf(draft, side).filter((p) => Boolean(p?.championId));
+}
+function openRolesOf(draft, side) {
+  const filled = filledPicks(draft, side);
+  if (filled.length >= 5) return [];
+  const confirmed = new Set(
+    filled.filter((p) => p.isAssigned !== false && p.role).map((p) => p.role)
+  );
+  return ALL_ROLES.filter((r) => !confirmed.has(r));
+}
+function resolveSideRoleConstraints(slots) {
+  const filled = (slots || []).filter((p) => Boolean(p?.championId));
+  if (!filled.length) return [];
+  const confirmedRoles = new Set(
+    filled.filter((p) => p.isAssigned !== false && p.role).map((p) => p.role)
+  );
+  const openRoles = ALL_ROLES.filter((r) => !confirmedRoles.has(r));
+  const unconfirmedEntries = filled.map((slot, idx) => ({ slot, idx })).filter(({ slot }) => slot.isAssigned === false);
+  const possibleByIdx = /* @__PURE__ */ new Map();
+  if (unconfirmedEntries.length > 0) {
+    const candidatesPerEntry = unconfirmedEntries.map(({ slot }) => {
+      const prof = getChampionRoleProfile(slot.championId);
+      const raw = slot.typicalRoles?.length ? slot.typicalRoles : prof.plausibleRoles;
+      const inOpen = raw.filter((r) => openRoles.includes(r));
+      return inOpen.length ? inOpen : openRoles;
+    });
+    unconfirmedEntries.forEach(({ idx }) => possibleByIdx.set(idx, /* @__PURE__ */ new Set()));
+    const used = /* @__PURE__ */ new Set();
+    const chosen = new Array(unconfirmedEntries.length);
+    let foundAny = false;
+    const dfs = (pos) => {
+      if (pos === unconfirmedEntries.length) {
+        foundAny = true;
+        for (let i = 0; i < chosen.length; i++) {
+          possibleByIdx.get(unconfirmedEntries[i].idx).add(chosen[i]);
+        }
+        return;
+      }
+      for (const r of candidatesPerEntry[pos]) {
+        if (used.has(r)) continue;
+        used.add(r);
+        chosen[pos] = r;
+        dfs(pos + 1);
+        used.delete(r);
+      }
+    };
+    dfs(0);
+    if (!foundAny) {
+      unconfirmedEntries.forEach(({ idx }, pos) => {
+        const set = possibleByIdx.get(idx);
+        for (const r of candidatesPerEntry[pos]) set.add(r);
+      });
+    }
+  }
+  return filled.map((slot, idx) => {
+    const roleConfirmed = slot.isAssigned !== false;
+    if (roleConfirmed) {
+      const confirmedRole = slot.role || null;
+      return {
+        championId: slot.championId,
+        slotRole: confirmedRole,
+        roleConfirmed: true,
+        possibleRoles: confirmedRole ? [confirmedRole] : [],
+        determinedRole: confirmedRole
+      };
+    }
+    const rawSet = possibleByIdx.get(idx);
+    const possibleRoles = rawSet && rawSet.size > 0 ? ALL_ROLES.filter((r) => rawSet.has(r)) : getChampionRoleProfile(slot.championId).plausibleRoles;
+    return {
+      championId: slot.championId,
+      slotRole: slot.role || null,
+      roleConfirmed: false,
+      possibleRoles,
+      determinedRole: possibleRoles.length === 1 ? possibleRoles[0] : null
+    };
+  });
+}
+function getSideRoleConstraintMap(slots) {
+  const map = /* @__PURE__ */ new Map();
+  for (const item of resolveSideRoleConstraints(slots)) {
+    map.set(norm2(item.championId), item);
+  }
+  return map;
+}
+function takenSet(draft) {
+  const s = /* @__PURE__ */ new Set();
+  for (const side of ["BLUE", "RED"]) {
+    filledPicks(draft, side).forEach((p) => s.add(norm2(p.championId)));
+    bansOf(draft, side).forEach((b) => s.add(norm2(b)));
+  }
+  for (const locked of draft.fearlessLockedIds || []) {
+    if (locked) s.add(norm2(locked));
+  }
+  return s;
+}
+function availableChampions(draft, roster) {
+  const taken = takenSet(draft);
+  return roster.filter((c) => !taken.has(norm2(c.id)) && !taken.has(norm2(c.name)));
+}
+function nextTurn(draft) {
+  const adv = advanceToNextUncompletedTurn(draft);
+  const t = DRAFT_ORDER[adv.turnIndex];
+  if (!t) return null;
+  return { side: t.side, type: t.type, index: adv.turnIndex, label: t.label };
+}
+function getActiveTurn(draft, forced) {
+  if (forced) {
+    return { side: forced.side, type: forced.type, index: -1, label: `${forced.side === "BLUE" ? "Azul" : "Rojo"} \xB7 ${forced.type === "PICK" ? "Pick" : "Ban"}`, forced: true };
+  }
+  const t = nextTurn(draft);
+  return t ? { ...t, forced: false } : null;
+}
+function phaseOf(turnIndex) {
+  if (turnIndex >= DRAFT_ORDER.length) return "COMPLETO";
+  if (turnIndex < 6) return "BANS_1";
+  if (turnIndex < 12) return "PICKS_1";
+  if (turnIndex < 16) return "BANS_2";
+  return "PICKS_2";
+}
+function applyAction(draft, action) {
+  const taken = takenSet(draft);
+  if (!action.championId || taken.has(norm2(action.championId))) return null;
+  if (action.kind === "BAN") {
+    const key3 = action.side === "BLUE" ? "blueBans" : "redBans";
+    const bans = [...draft[key3] || []];
+    const emptyIdx = bans.findIndex((b) => !b);
+    if (emptyIdx >= 0) bans[emptyIdx] = action.championId;
+    else {
+      if (bans.filter(Boolean).length >= 5) return null;
+      bans.push(action.championId);
+    }
+    return advanceToNextUncompletedTurn({ ...draft, [key3]: bans });
+  }
+  if (!action.role) return null;
+  const key2 = action.side === "BLUE" ? "bluePicks" : "redPicks";
+  const slots = picksOf(draft, action.side);
+  const count = slots.filter((s) => Boolean(s?.championId)).length;
+  if (count >= 5) return null;
+  let slotIdx = slots.findIndex((s) => s.role === action.role && !s.championId);
+  let base = [...slots];
+  if (slotIdx < 0) {
+    const occupiedIdx = base.findIndex((s) => s.role === action.role && Boolean(s.championId));
+    if (occupiedIdx >= 0) {
+      const displaced = base[occupiedIdx];
+      if (displaced.isAssigned !== false) {
+        if (!action.displacedRole || action.displacedRole === action.role) return null;
+        const alreadyTakenDest = base.some((s) => s.role === action.displacedRole && Boolean(s.championId));
+        if (alreadyTakenDest) return null;
+        const destEmptyIdx = base.findIndex((s) => !s.championId && s.role === action.displacedRole);
+        if (destEmptyIdx >= 0) {
+          base[destEmptyIdx] = { ...displaced, role: action.displacedRole, isAssigned: true };
+        } else {
+          const fallbackEmptyIdx = base.findIndex((s) => !s.championId);
+          if (fallbackEmptyIdx >= 0) {
+            base[fallbackEmptyIdx] = { ...displaced, role: action.displacedRole, isAssigned: true };
+          } else {
+            base.push({ ...displaced, role: action.displacedRole, isAssigned: true });
+          }
+        }
+        slotIdx = occupiedIdx;
+      } else {
+        const plausible = displaced.typicalRoles?.length ? displaced.typicalRoles : getChampionRoleProfile(displaced.championId).plausibleRoles;
+        let emptyIdx = base.findIndex((s) => !s.championId && s.role && plausible.includes(s.role));
+        if (emptyIdx < 0) emptyIdx = base.findIndex((s) => !s.championId);
+        if (emptyIdx >= 0) {
+          base[emptyIdx] = { ...displaced, role: base[emptyIdx].role, isAssigned: false };
+        } else {
+          const usedRoles = new Set(base.map((s) => s.role).filter((r) => Boolean(r)));
+          const fallbackRole = plausible.find((r) => !usedRoles.has(r)) || ALL_ROLES.find((r) => !usedRoles.has(r));
+          if (!fallbackRole) return null;
+          base.push({ ...displaced, role: fallbackRole, isAssigned: false });
+        }
+        slotIdx = occupiedIdx;
+      }
+    } else {
+      base.push({ championId: null, role: action.role, isAssigned: false });
+      slotIdx = base.length - 1;
+    }
+  }
+  const prof = getChampionRoleProfile(action.championId);
+  const confirmedAfter = new Set(
+    base.filter((s, i) => i !== slotIdx && Boolean(s.championId) && s.isAssigned !== false && Boolean(s.role)).map((s) => s.role)
+  );
+  const openViableCount = prof.plausibleRoles.filter((r) => !confirmedAfter.has(r)).length;
+  const keepAmbiguous = Boolean(action.preserveFlexAmbiguity && prof.isFlex && openViableCount >= 2);
+  const nextSlots = base.map(
+    (s, i) => i === slotIdx ? { ...s, championId: action.championId, isAssigned: !keepAmbiguous, pickNumber: count + 1, typicalRoles: prof.plausibleRoles } : s
+  );
+  return advanceToNextUncompletedTurn({ ...draft, [key2]: nextSlots });
+}
+function countLegalActions(draft, roster, side, type) {
+  const avail = availableChampions(draft, roster).length;
+  if (type === "BAN") return bansOf(draft, side).length >= 5 ? 0 : avail;
+  return avail * openRolesOf(draft, side).length;
+}
+function validateDraft(draft, roster) {
+  const issues = [];
+  const known = championIndex(resolveRoster(roster));
+  const seen = /* @__PURE__ */ new Map();
+  const fearless = new Set((draft.fearlessLockedIds || []).filter(Boolean).map(norm2));
+  const note = (id, where) => {
+    if (!id) return;
+    const k = norm2(id);
+    if (fearless.has(k)) {
+      issues.push(`Campe\xF3n bloqueado por Fearless Draft: ${id} (${where}).`);
+    }
+    if (seen.has(k)) issues.push(`Campe\xF3n repetido: ${id} (${seen.get(k)} y ${where}).`);
+    else seen.set(k, where);
+    if (!known.has(k)) issues.push(`Campe\xF3n desconocido: ${id}.`);
+  };
+  for (const side of ["BLUE", "RED"]) {
+    const label = side === "BLUE" ? "Azul" : "Rojo";
+    const roles = /* @__PURE__ */ new Set();
+    const filled = filledPicks(draft, side);
+    if (filled.length > 5) issues.push(`${label} tiene m\xE1s de 5 picks.`);
+    filled.forEach((p) => {
+      note(p.championId, `pick ${label}`);
+      if (!p.role) issues.push(`Pick sin rol: ${p.championId}.`);
+      else if (roles.has(p.role)) issues.push(`Rol repetido en ${label}: ${p.role}.`);
+      roles.add(p.role);
+    });
+    const bans = bansOf(draft, side);
+    if (bans.length > 5) issues.push(`${label} tiene m\xE1s de 5 bans.`);
+    bans.forEach((b) => note(b, `ban ${label}`));
+  }
+  return issues;
+}
+function draftKey(draft) {
+  const side = (s) => filledPicks(draft, s).map((p) => `${norm2(p.championId)}@${p.role}${p.isAssigned === false ? "?" : ""}`).sort().join(",");
+  const bans = (s) => bansOf(draft, s).map(norm2).sort().join(",");
+  const fl = (draft.fearlessLockedIds || []).filter(Boolean).map(norm2);
+  const flPart = fl.length ? `fl[${[...new Set(fl)].sort().join(",")}]` : "";
+  return `B[${side("BLUE")}]R[${side("RED")}]bb[${bans("BLUE")}]rb[${bans("RED")}]${flPart}`;
+}
+function buildSideState(draft, side, roster) {
+  const enemy = side === "BLUE" ? "RED" : "BLUE";
+  const strategic = computeTeamStrategicState({
+    allyTeam: extractSideParticipants(draft, side),
+    enemyTeam: extractSideParticipants(draft, enemy),
+    side,
+    roster
+  });
+  const filled = filledPicks(draft, side);
+  const constraintMap = getSideRoleConstraintMap(filled);
+  const picks = filled.map((p) => {
+    const prof = getChampionRoleProfile(p.championId);
+    const roleConfirmed = p.isAssigned !== false;
+    const c = constraintMap.get(norm2(p.championId));
+    return {
+      championId: p.championId,
+      role: roleConfirmed ? p.role || "MID" : "UNKNOWN",
+      roleConfirmed,
+      plausibleRoles: !roleConfirmed && c?.possibleRoles.length ? c.possibleRoles : prof.plausibleRoles,
+      determinedRole: roleConfirmed ? p.role || null : c?.determinedRole ?? null,
+      isFlex: prof.isFlex
+    };
+  });
+  return {
+    side,
+    picks,
+    bans: bansOf(draft, side),
+    openRoles: openRolesOf(draft, side),
+    unknownRoleSlots: picks.filter((p) => !p.roleConfirmed).map((p) => p.championId),
+    flexPicks: picks.filter((p) => !p.roleConfirmed && p.plausibleRoles.length > 1).map((p) => ({ championId: p.championId, plausibleRoles: p.plausibleRoles })),
+    strategic,
+    urgentNeeds: strategic.classifiedNeeds.filter((n) => n.urgency === "URGENT").map((n) => n.id),
+    deferrableNeeds: strategic.classifiedNeeds.filter((n) => n.urgency === "DEFERRABLE").map((n) => n.id),
+    threats: strategic.urgentThreats,
+    winConditions: strategic.winConditions
+  };
+}
+function buildCompetitiveState(draft, roster, forcedTurn) {
+  const champs = resolveRoster(roster);
+  const turn = getActiveTurn(draft, forcedTurn);
+  const adv = advanceToNextUncompletedTurn(draft);
+  const taken = takenSet(draft);
+  const sides = {
+    BLUE: buildSideState(draft, "BLUE", champs),
+    RED: buildSideState(draft, "RED", champs)
+  };
+  const known = [];
+  const unknown = [];
+  const currentPlayerSide = draft.playerSide || "BLUE";
+  ["BLUE", "RED"].forEach((s) => {
+    const label = s === "BLUE" ? "Azul" : "Rojo";
+    known.push(`${label}: ${sides[s].picks.length}/5 picks, ${sides[s].bans.length}/5 bans p\xFAblicos.`);
+    if (sides[s].unknownRoleSlots.length) {
+      unknown.push(`${label}: rol sin confirmar para ${sides[s].unknownRoleSlots.map((id) => championName(id, champs)).join(", ")}.`);
+    }
+    const remainingPicks = Math.max(0, 5 - sides[s].picks.length);
+    if (remainingPicks > 0) {
+      const hasExplicitEnemyRoles = picksOf(draft, s).some((p) => Boolean(p.championId) && p.isAssigned !== false);
+      if (sides[s].unknownRoleSlots.length === 0 && (s === currentPlayerSide || hasExplicitEnemyRoles)) {
+        unknown.push(`${label}: picks futuros desconocidos para ${sides[s].openRoles.join(", ")}.`);
+      } else {
+        unknown.push(`${label}: falta revelar ${remainingPicks} pick(s) futuro(s) (asignaci\xF3n de roles a\xFAn abierta).`);
+      }
+    }
+  });
+  const fearlessIds = (draft.fearlessLockedIds || []).filter(Boolean);
+  if (fearlessIds.length) {
+    known.push(`Fearless Draft: ${fearlessIds.length} campe\xF3n(es) bloqueado(s) globalmente (${fearlessIds.map((id) => championName(id, champs)).join(", ")}).`);
+  }
+  unknown.push("Preferencias personales y pools de los jugadores rivales (no se asumen).");
+  return {
+    turn,
+    phase: phaseOf(adv.turnIndex),
+    remainingTurns: DRAFT_ORDER.slice(adv.turnIndex).map((t) => ({ side: t.side, type: t.type, label: t.label })),
+    playerSide: draft.playerSide || "BLUE",
+    availableIds: champs.filter((c) => !taken.has(norm2(c.id)) && !taken.has(norm2(c.name))).map((c) => c.id),
+    unavailableIds: [...taken],
+    sides,
+    knownInformation: known,
+    unknownInformation: unknown,
+    issues: validateDraft(draft, champs),
+    key: draftKey(draft)
+  };
+}
+
 // src/engines/interactions/deriver.ts
 var TIER_WEIGHT = { 1: 1, 2: 0.6, 3: 0.25, 4: 0.05, 5: 0 };
-var nm = (m) => `${m.name} (${m.key})`;
-function mk(rel, a, b, p, relied = []) {
-  const dedupFacts = (arr) => arr.filter((f, i, list) => list.findIndex((x) => x.prop === f.prop && x.value === f.value && x.ref === f.ref && x.source === f.source && x.condition === f.condition) === i);
+var HARD_CC_STATES = /* @__PURE__ */ new Set([
+  "STUN",
+  "ROOT",
+  "SUPPRESSION",
+  "KNOCKUP",
+  "POLYMORPH",
+  "FEAR",
+  "CHARM",
+  "TAUNT",
+  "SLEEP"
+]);
+var ALL_ABILITY_KEYS = ["P", "Q", "W", "E", "R"];
+function canonAbilityLabel(ir, ab) {
+  const raw = ab.name.value !== "UNKNOWN" ? ab.name.value : ir.championName;
+  return `${raw} (${ab.key})`;
+}
+function dedupFacts(arr) {
+  return arr.filter(
+    (f, i, list) => list.findIndex(
+      (x) => x.prop === f.prop && x.value === f.value && x.ref === f.ref && x.source === f.source && x.condition === f.condition
+    ) === i
+  );
+}
+function finalizeInteraction(id, rel, championA, abilityA, championB, abilityB, p, relied = [], reliedFields = []) {
   const reliedFacts = dedupFacts(relied);
   const weak = reliedFacts.filter((f) => f.confidence === "BAJA" && f.condition !== "PENDIENTE_VERIFICACION_DDRAGON");
   const pendingDiscrepancy = reliedFacts.filter((f) => f.validation === "NO_VERIFICADO" && f.source !== "ENRIQUECIMIENTO_MANUAL");
@@ -26820,264 +28114,550 @@ function mk(rel, a, b, p, relied = []) {
   for (const f of weak) limitations.push(`${f.prop} proviene de un patr\xF3n l\xE9xico de la descripci\xF3n (confianza baja)`);
   for (const f of pendingDiscrepancy) limitations.push(`${f.prop}=${f.value} est\xE1 pendiente de verificaci\xF3n cruzada contra Data Dragon (NO_VERIFICADO)`);
   for (const f of manualUnverified) limitations.push(`${f.prop} es anotaci\xF3n manual sin verificaci\xF3n cruzada (NO_VERIFICADO)`);
+  let hasUnknownOrConflictingField = false;
+  for (const entry of reliedFields) {
+    if (entry.field.status === "UNKNOWN" || entry.field.value === "UNKNOWN") {
+      hasUnknownOrConflictingField = true;
+      if (tier < 4) tier = 4;
+      limitations.push(`Campo can\xF3nico ${entry.label} est\xE1 marcado UNKNOWN (no se asume ausencia ni presencia)`);
+    } else if (entry.field.status === "CONFLICTING") {
+      hasUnknownOrConflictingField = true;
+      if (tier < 3) tier = 3;
+      const rules = (entry.field.conflicts ?? []).map((c) => c.resolutionRule).filter(Boolean);
+      limitations.push(
+        rules.length > 0 ? `Conflicto de fuentes en ${entry.label}: ${rules[0]}` : `Conflicto de fuentes registrado en ${entry.label}`
+      );
+    }
+  }
   if (tier === 4) limitations.push("Evidencia incompleta: no demuestra la interacci\xF3n ni la descarta");
   if (tier === 3) limitations.push("Depende del contexto de la partida");
   const ease = 1 / Math.sqrt(p.difficulty);
   const weight = +(TIER_WEIGHT[tier] * (p.importance / 3) * ease).toFixed(3);
   const hasAnyUnverified = reliedFacts.some((f) => f.validation === "NO_VERIFICADO") || reliedFacts.some((f) => f.confidence === "BAJA");
   const hasCrossConfirmed = reliedFacts.some((f) => f.validation === "CONFIRMADO_POR_DOS_FUENTES");
-  const layer = !hasAnyUnverified && hasCrossConfirmed ? "MECANICA_CONFIRMADA" : "INFERENCIA_MECANICA";
+  const layer = !hasAnyUnverified && !hasUnknownOrConflictingField && hasCrossConfirmed ? "MECANICA_CONFIRMADA" : "INFERENCIA_MECANICA";
   const sources = reliedFacts.slice(0, 8);
-  return { id: `${rel}:${a.championId}${a.key}>${b.championId}${b.key}:${p.kind}`, relation: rel, championA: a.championId, abilityA: nm(a), championB: b.championId, abilityB: nm(b), weight, layer, ...p, tier, sources, limitations };
+  return {
+    id,
+    relation: rel,
+    championA,
+    abilityA,
+    championB,
+    abilityB,
+    weight,
+    layer,
+    ...p,
+    tier,
+    sources,
+    limitations
+  };
 }
 var hasCondition = (f) => Boolean(f.condition && f.condition !== "PENDIENTE_VERIFICACION_DDRAGON");
-function allyRules(a, b, out, rej) {
-  if (a.displacement && b.zone?.crossingStun) {
-    const d = a.displacement;
-    const ring = nm(b);
+function evidenceToModelFact(s) {
+  const val = s.rawValue === void 0 ? "true" : typeof s.rawValue === "string" ? s.rawValue : JSON.stringify(s.rawValue);
+  return {
+    prop: s.prop ?? s.method,
+    value: val,
+    source: s.sourceId === "DATA_DRAGON" ? "DATA_DRAGON" : s.sourceId === "CURATED_MODELS" ? "ENRIQUECIMIENTO_MANUAL" : "PERFIL_MECANICO",
+    version: s.version,
+    ref: s.ref,
+    method: s.method,
+    confidence: s.factConfidence ?? "MEDIA",
+    validation: s.factValidation ?? "UNA_FUENTE",
+    ...s.condition ? { condition: s.condition } : {}
+  };
+}
+function factsFromSources(sources, props) {
+  const mapped = sources.map(evidenceToModelFact);
+  if (!props) return mapped;
+  return mapped.filter((f) => props.includes(f.prop));
+}
+function hardCcOf(ab) {
+  if (ab.crowdControlApplied.states.value === "UNKNOWN") return [];
+  return ab.crowdControlApplied.states.value.filter((s) => HARD_CC_STATES.has(s));
+}
+function allStatesOf(ab) {
+  if (ab.crowdControlApplied.states.value === "UNKNOWN") return [];
+  return ab.crowdControlApplied.states.value;
+}
+function requiresTargetStatesOf(ab) {
+  if (ab.activationConditions.value === "UNKNOWN") return [];
+  return ab.activationConditions.value.filter((c) => c.startsWith("REQUIRES_TARGET_STATE:")).map((c) => c.slice("REQUIRES_TARGET_STATE:".length));
+}
+function isProtectedFromDirectStop(prot) {
+  return prot === "UNSTOPPABLE_DURING_CAST" || prot === "TOTAL_IMMUNITY";
+}
+function canonicalAllyRules(irA, a, irB, b, out, rej) {
+  const dispA = a.crowdControlApplied.displacement.value !== "UNKNOWN" ? a.crowdControlApplied.displacement.value : null;
+  const zoneA = a.zone.value !== "UNKNOWN" ? a.zone.value : null;
+  const zoneB = b.zone.value !== "UNKNOWN" ? b.zone.value : null;
+  const hardCcA = hardCcOf(a);
+  const hardCcB = hardCcOf(b);
+  const statesA = allStatesOf(a);
+  const lblA = canonAbilityLabel(irA, a);
+  const lblB = canonAbilityLabel(irB, b);
+  if (dispA && zoneB?.crossingStun) {
     const reliedR1 = [
-      ...factsOf(a, ["DISPLACE_DIRECTION", "DISPLACEMENT", "STATUS"]).filter((f) => !hasCondition(f) && (f.prop !== "STATUS" || f.value === "DISPLACEMENT")),
-      ...factsOf(b, ["ZONE", "STATUS"]).filter((f) => !hasCondition(f) && (f.prop !== "STATUS" || b.hardCc.includes(f.value)))
+      ...factsFromSources(a.crowdControlApplied.displacement.sources, ["DISPLACE_DIRECTION", "DISPLACEMENT", "STATUS"]).filter(
+        (f) => !hasCondition(f) && (f.prop !== "STATUS" || f.value === "DISPLACEMENT")
+      ),
+      ...factsFromSources(
+        [...b.zone.sources, ...b.crowdControlApplied.states.sources],
+        ["ZONE", "STATUS"]
+      ).filter((f) => !hasCondition(f) && (f.prop !== "STATUS" || hardCcB.includes(f.value)))
+    ];
+    const reliedFieldsR1 = [
+      { label: `${a.key}.displacement`, field: a.crowdControlApplied.displacement },
+      { label: `${b.key}.zone`, field: b.zone },
+      { label: `${b.key}.crowdControlApplied.states`, field: b.crowdControlApplied.states }
     ];
     const common = {
       kind: "DESPLAZAMIENTO_A_BORDE",
-      headline: `${nm(a)} puede empujar a un enemigo a trav\xE9s del borde de ${ring}, que aturde al cruzarlo`,
-      window: `El borde existe tras ${b.zone.delayedSeconds ?? "?"}s de retraso y dura ~${b.zone.durationSeconds ?? "?"}s`,
+      headline: `${lblA} puede empujar a un enemigo a trav\xE9s del borde de ${lblB}, que aturde al cruzarlo`,
+      window: `El borde existe tras ${zoneB.delayedSeconds ?? "?"}s de retraso y dura ~${zoneB.durationSeconds ?? "?"}s`,
       importance: 2,
       responses: ["El rival puede evitar el borde si no est\xE1 alineado con la trayectoria", "Una inmunidad a control (escudo de hechizos, inmunidad) anula el aturdimiento"]
     };
-    if (d.direction === "UNKNOWN") {
-      out.push(mk("ALLY", a, b, {
-        ...common,
-        headline: `Hip\xF3tesis: ${nm(a)} podr\xEDa empujar a un enemigo a trav\xE9s del borde de ${ring}, pero faltan datos de direcci\xF3n`,
-        tier: 4,
-        difficulty: 3,
-        chain: [`${nm(a)} desplaza, pero los datos no indican direcci\xF3n ni trayectoria`, `${ring} aturde al cruzar el borde`],
-        preconditions: ["Falta confirmar la direcci\xF3n y distancia del desplazamiento"],
-        executability: { success: "Sin datos", trajectory: "Direcci\xF3n desconocida", collision: "Depende del cruce del borde", immunity: "Bloqueable por inmunidad a CC", avoidability: "Sin datos" }
-      }, reliedR1));
-    } else if (d.direction === "SOURCE_CHOSEN" || d.interruptible) {
-      out.push(mk("ALLY", a, b, {
-        ...common,
-        tier: 3,
-        difficulty: 3,
-        chain: [`${nm(a)} lanza al objetivo en la direcci\xF3n que elige su due\xF1o`, `Si cruza el borde de ${ring}, recibe el aturdimiento`],
-        preconditions: ["Completar el lanzamiento sin ser interrumpido", "Que el borde est\xE9 activo y alineado con la direcci\xF3n elegida"],
-        executability: { success: "No garantizado: depende del cast completo", trajectory: "Elegida por el lanzador, requiere alineaci\xF3n con el borde", collision: "Aturde solo si el cruce ocurre", immunity: "Bloqueable por inmunidad a CC", avoidability: "Evitable interrumpiendo o esquivando el cast" }
-      }, reliedR1));
+    if (dispA.direction === "UNKNOWN") {
+      out.push(
+        finalizeInteraction(
+          `ALLY:${irA.championId}${a.key}>${irB.championId}${b.key}:DESPLAZAMIENTO_A_BORDE`,
+          "ALLY",
+          irA.championId,
+          lblA,
+          irB.championId,
+          lblB,
+          {
+            ...common,
+            headline: `Hip\xF3tesis: ${lblA} podr\xEDa empujar a un enemigo a trav\xE9s del borde de ${lblB}, pero faltan datos de direcci\xF3n`,
+            tier: 4,
+            difficulty: 3,
+            chain: [`${lblA} desplaza, pero los datos no indican direcci\xF3n ni trayectoria`, `${lblB} aturde al cruzar el borde`],
+            preconditions: ["Falta confirmar la direcci\xF3n y distancia del desplazamiento"],
+            executability: { success: "Sin datos", trajectory: "Direcci\xF3n desconocida", collision: "Depende del cruce del borde", immunity: "Bloqueable por inmunidad a CC", avoidability: "Sin datos" }
+          },
+          reliedR1,
+          reliedFieldsR1
+        )
+      );
+    } else if (dispA.direction === "SOURCE_CHOSEN" || dispA.interruptible) {
+      out.push(
+        finalizeInteraction(
+          `ALLY:${irA.championId}${a.key}>${irB.championId}${b.key}:DESPLAZAMIENTO_A_BORDE`,
+          "ALLY",
+          irA.championId,
+          lblA,
+          irB.championId,
+          lblB,
+          {
+            ...common,
+            tier: 3,
+            difficulty: 3,
+            chain: [`${lblA} lanza al objetivo en la direcci\xF3n que elige su due\xF1o`, `Si cruza el borde de ${lblB}, recibe el aturdimiento`],
+            preconditions: ["Completar el lanzamiento sin ser interrumpido", "Que el borde est\xE9 activo y alineado con la direcci\xF3n elegida"],
+            executability: { success: "No garantizado: depende del cast completo", trajectory: "Elegida por el lanzador, requiere alineaci\xF3n con el borde", collision: "Aturde solo si el cruce ocurre", immunity: "Bloqueable por inmunidad a CC", avoidability: "Evitable interrumpiendo o esquivando el cast" }
+          },
+          reliedR1,
+          reliedFieldsR1
+        )
+      );
     } else {
-      const dirTxt = d.direction === "AWAY_FROM_SOURCE" ? "alej\xE1ndolo de quien lo lanza" : "acerc\xE1ndolo a quien lo lanza";
-      const unknownDist = d.distance === "UNKNOWN";
-      out.push(mk("ALLY", a, b, {
-        ...common,
-        tier: unknownDist ? 3 : 2,
-        difficulty: 2,
-        chain: [`${nm(a)} desplaza al objetivo ${dirTxt}`, `Si la l\xEDnea de desplazamiento atraviesa el borde de ${ring}, el objetivo es aturdido`],
-        preconditions: [`El objetivo debe estar dentro o junto al per\xEDmetro con el borde en la l\xEDnea de desplazamiento`, "El borde ya debe estar formado", ...unknownDist ? ["La distancia del desplazamiento no est\xE1 en los datos: no se puede demostrar que alcance el borde"] : []],
-        executability: { success: d.sourceDashesToTarget ? "Requiere llegar al objetivo (dash propio)" : "Requiere impactar al objetivo", trajectory: `Direcci\xF3n ${d.direction === "AWAY_FROM_SOURCE" ? "opuesta al lanzador" : "hacia el lanzador"}: define de qu\xE9 lado debe estar el borde`, collision: "Aturde al cruzar el borde, no por chocar con \xE9l", immunity: "Bloqueable por inmunidad a CC", avoidability: "El rival puede evitarlo saliendo de la l\xEDnea o saltando antes de formarse el borde" }
-      }, reliedR1));
+      const dirTxt = dispA.direction === "AWAY_FROM_SOURCE" ? "alej\xE1ndolo de quien lo lanza" : "acerc\xE1ndolo a quien lo lanza";
+      const unknownDist = dispA.distance === "UNKNOWN";
+      out.push(
+        finalizeInteraction(
+          `ALLY:${irA.championId}${a.key}>${irB.championId}${b.key}:DESPLAZAMIENTO_A_BORDE`,
+          "ALLY",
+          irA.championId,
+          lblA,
+          irB.championId,
+          lblB,
+          {
+            ...common,
+            tier: unknownDist ? 3 : 2,
+            difficulty: 2,
+            chain: [`${lblA} desplaza al objetivo ${dirTxt}`, `Si la l\xEDnea de desplazamiento atraviesa el borde de ${lblB}, el objetivo es aturdido`],
+            preconditions: ["El objetivo debe estar dentro o junto al per\xEDmetro con el borde en la l\xEDnea de desplazamiento", "El borde ya debe estar formado", ...unknownDist ? ["La distancia del desplazamiento no est\xE1 en los datos: no se puede demostrar que alcance el borde"] : []],
+            executability: { success: dispA.sourceDashesToTarget ? "Requiere llegar al objetivo (dash propio)" : "Requiere impactar al objetivo", trajectory: `Direcci\xF3n ${dispA.direction === "AWAY_FROM_SOURCE" ? "opuesta al lanzador" : "hacia el lanzador"}: define de qu\xE9 lado debe estar el borde`, collision: "Aturde al cruzar el borde, no por chocar con \xE9l", immunity: "Bloqueable por inmunidad a CC", avoidability: "El rival puede evitarlo saliendo de la l\xEDnea o saltando antes de formarse el borde" }
+          },
+          reliedR1,
+          reliedFieldsR1
+        )
+      );
     }
   }
-  if (a.displacement?.wallStun && b.zone?.actsAsTerrain) {
+  if (dispA?.wallStun && zoneB?.actsAsTerrain) {
     const reliedR2 = [
-      ...factsOf(a, ["DISPLACEMENT", "DISPLACE_DIRECTION", "COLLISION_STUN", "STATUS"]).filter((f) => !hasCondition(f) && (f.prop !== "STATUS" || f.value === "DISPLACEMENT" || a.hardCc.includes(f.value))),
-      ...factsOf(b, ["ZONE"])
+      ...factsFromSources(a.crowdControlApplied.displacement.sources, ["DISPLACEMENT", "DISPLACE_DIRECTION", "COLLISION_STUN", "STATUS"]).filter(
+        (f) => !hasCondition(f) && (f.prop !== "STATUS" || f.value === "DISPLACEMENT" || hardCcA.includes(f.value))
+      ),
+      ...factsFromSources(b.zone.sources, ["ZONE"])
     ];
-    out.push(mk("ALLY", a, b, {
-      tier: 2,
-      kind: "ESTAMPA_EN_TERRENO",
-      difficulty: 2,
-      importance: 2,
-      headline: `${nm(a)} puede estampar a un enemigo contra ${nm(b)}`,
-      chain: [`${nm(b)} crea un obst\xE1culo que cuenta como terreno`, `${nm(a)} empuja al objetivo contra \xE9l y lo aturde`],
-      preconditions: ["El obst\xE1culo debe estar en la l\xEDnea de desplazamiento detr\xE1s del objetivo", "Debe seguir activo"],
-      responses: ["El rival puede evitar quedar entre la fuente y el obst\xE1culo"],
-      executability: { success: "Requiere alcanzar al objetivo", trajectory: a.displacement.direction === "SOURCE_CHOSEN" ? "Elegida por el lanzador" : "Opuesta al lanzador", collision: "Aturde al chocar con terreno", immunity: "Bloqueable por inmunidad a CC", avoidability: "Parcialmente evitable" }
-    }, reliedR2));
+    out.push(
+      finalizeInteraction(
+        `ALLY:${irA.championId}${a.key}>${irB.championId}${b.key}:ESTAMPA_EN_TERRENO`,
+        "ALLY",
+        irA.championId,
+        lblA,
+        irB.championId,
+        lblB,
+        {
+          tier: 2,
+          kind: "ESTAMPA_EN_TERRENO",
+          difficulty: 2,
+          importance: 2,
+          headline: `${lblA} puede estampar a un enemigo contra ${lblB}`,
+          chain: [`${lblB} crea un obst\xE1culo que cuenta como terreno`, `${lblA} empuja al objetivo contra \xE9l y lo aturde`],
+          preconditions: ["El obst\xE1culo debe estar en la l\xEDnea de desplazamiento detr\xE1s del objetivo", "Debe seguir activo"],
+          responses: ["El rival puede evitar quedar entre la fuente y el obst\xE1culo"],
+          executability: { success: "Requiere alcanzar al objetivo", trajectory: dispA.direction === "SOURCE_CHOSEN" ? "Elegida por el lanzador" : "Opuesta al lanzador", collision: "Aturde al chocar con terreno", immunity: "Bloqueable por inmunidad a CC", avoidability: "Parcialmente evitable" }
+        },
+        reliedR2,
+        [
+          { label: `${a.key}.displacement`, field: a.crowdControlApplied.displacement },
+          { label: `${b.key}.zone`, field: b.zone }
+        ]
+      )
+    );
   }
-  if (a.requiresTargetState?.includes("AIRBORNE") && b.appliesKnockup) {
-    const direct = b.reliable || b.aoe;
+  const reqStatesA = requiresTargetStatesOf(a);
+  const knockupB = b.crowdControlApplied.appliesKnockup.value === true;
+  if (reqStatesA.includes("AIRBORNE") && knockupB) {
+    const bReliable = b.crowdControlApplied.reliable.value === true;
+    const bAoe = b.crowdControlApplied.isAreaOfEffect.value === true;
+    const direct = bReliable || bAoe;
     const reliedR3 = [
-      ...factsOf(a, ["REQUIRES_TARGET_STATE"]),
-      ...factsOf(b, ["STATUS"]).filter((f) => !hasCondition(f) && f.value === "KNOCKUP")
+      ...factsFromSources(a.activationConditions.sources, ["REQUIRES_TARGET_STATE"]),
+      ...factsFromSources(b.crowdControlApplied.states.sources, ["STATUS"]).filter((f) => !hasCondition(f) && f.value === "KNOCKUP")
     ];
-    out.push(mk("ALLY", a, b, {
-      tier: direct ? 1 : 2,
-      kind: "HABILITACION_AEREA",
-      difficulty: direct ? 1 : 2,
-      importance: 3,
-      headline: `${nm(b)} deja al objetivo en el aire, que es la condici\xF3n que ${nm(a)} necesita`,
-      chain: [`${nm(b)} aplica derribo/elevaci\xF3n`, `Con el objetivo en el aire, ${nm(a)} cumple su requisito de activaci\xF3n`],
-      preconditions: direct ? ["Impactar el derribo"] : ["Impactar el derribo, que no es fiable por s\xED solo"],
-      window: "Mientras dure el estado a\xE9reo",
-      responses: ["Inmunidad o cleanse antes de que impacte", "Un objetivo ya inmune a derribo no cumple la condici\xF3n"],
-      executability: { success: direct ? "Directo si el derribo conecta" : "Condicional", trajectory: "No aplica", collision: "No aplica", immunity: "Bloqueable por inmunidad a CC", avoidability: b.aoe ? "Dif\xEDcil de evitar (\xE1rea)" : "Evitable" }
-    }, reliedR3));
+    out.push(
+      finalizeInteraction(
+        `ALLY:${irA.championId}${a.key}>${irB.championId}${b.key}:HABILITACION_AEREA`,
+        "ALLY",
+        irA.championId,
+        lblA,
+        irB.championId,
+        lblB,
+        {
+          tier: direct ? 1 : 2,
+          kind: "HABILITACION_AEREA",
+          difficulty: direct ? 1 : 2,
+          importance: 3,
+          headline: `${lblB} deja al objetivo en el aire, que es la condici\xF3n que ${lblA} necesita`,
+          chain: [`${lblB} aplica derribo/elevaci\xF3n`, `Con el objetivo en el aire, ${lblA} cumple su requisito de activaci\xF3n`],
+          preconditions: direct ? ["Impactar el derribo"] : ["Impactar el derribo, que no es fiable por s\xED solo"],
+          window: "Mientras dure el estado a\xE9reo",
+          responses: ["Inmunidad o cleanse antes de que impacte", "Un objetivo ya inmune a derribo no cumple la condici\xF3n"],
+          executability: { success: direct ? "Directo si el derribo conecta" : "Condicional", trajectory: "No aplica", collision: "No aplica", immunity: "Bloqueable por inmunidad a CC", avoidability: bAoe ? "Dif\xEDcil de evitar (\xE1rea)" : "Evitable" }
+        },
+        reliedR3,
+        [
+          { label: `${a.key}.activationConditions`, field: a.activationConditions },
+          { label: `${b.key}.crowdControlApplied.states`, field: b.crowdControlApplied.states }
+        ]
+      )
+    );
   }
-  if (a.zone && !a.zone.crossingStun && (a.zone.slows || a.zone.damages) && b.zone?.crossingStun) {
+  if (zoneA && !zoneA.crossingStun && (zoneA.slows || zoneA.damages) && zoneB?.crossingStun) {
     const reliedR4 = [
-      ...factsOf(a, ["ZONE", "STATUS"]).filter((f) => f.prop !== "STATUS" || f.value === "SLOW"),
-      ...factsOf(b, ["ZONE", "STATUS"]).filter((f) => !hasCondition(f) && (f.prop !== "STATUS" || b.hardCc.includes(f.value)))
+      ...factsFromSources([...a.zone.sources, ...a.crowdControlApplied.states.sources], ["ZONE", "STATUS"]).filter(
+        (f) => f.prop !== "STATUS" || f.value === "SLOW"
+      ),
+      ...factsFromSources([...b.zone.sources, ...b.crowdControlApplied.states.sources], ["ZONE", "STATUS"]).filter(
+        (f) => !hasCondition(f) && (f.prop !== "STATUS" || hardCcB.includes(f.value))
+      )
     ];
-    out.push(mk("ALLY", a, b, {
-      tier: 3,
-      kind: "ZONA_Y_PERIMETRO",
-      difficulty: 2,
-      importance: 1,
-      headline: `${nm(a)} castiga a quien se queda en el \xE1rea; ${nm(b)} aturda solo al cruzar su borde`,
-      chain: [`${nm(a)} ralentiza/da\xF1a en su zona (no aplica aturdimiento)`, `${nm(b)} aturda \xFAnicamente al cruzar el borde`],
-      preconditions: ["Superposici\xF3n espacial de ambas zonas", "La ralentizaci\xF3n dificulta salir del per\xEDmetro, no lo convierte en aturdimiento"],
-      responses: ["El rival puede salir de la zona antes de que el per\xEDmetro se forme"],
-      executability: { success: "Ninguno de los dos efectos depende del otro", trajectory: "No aplica", collision: "No aplica", immunity: "La ralentizaci\xF3n no es bloqueada por inmunidad a CC duro", avoidability: "Evitable" }
-    }, reliedR4));
-    rej.push(mk("ALLY", a, b, {
-      tier: 5,
-      kind: "ZONA_NO_ATURDE",
-      difficulty: 1,
-      importance: 1,
-      headline: `${nm(a)} no aplica aturdimiento ni convierte la ralentizaci\xF3n en control`,
-      chain: [],
-      preconditions: [],
-      responses: []
-    }, reliedR4));
+    out.push(
+      finalizeInteraction(
+        `ALLY:${irA.championId}${a.key}>${irB.championId}${b.key}:ZONA_Y_PERIMETRO`,
+        "ALLY",
+        irA.championId,
+        lblA,
+        irB.championId,
+        lblB,
+        {
+          tier: 3,
+          kind: "ZONA_Y_PERIMETRO",
+          difficulty: 2,
+          importance: 1,
+          headline: `${lblA} castiga a quien se queda en el \xE1rea; ${lblB} aturda solo al cruzar su borde`,
+          chain: [`${lblA} ralentiza/da\xF1a en su zona (no aplica aturdimiento)`, `${lblB} aturda \xFAnicamente al cruzar el borde`],
+          preconditions: ["Superposici\xF3n espacial de ambas zonas", "La ralentizaci\xF3n dificulta salir del per\xEDmetro, no lo convierte en aturdimiento"],
+          responses: ["El rival puede salir de la zona antes de que el per\xEDmetro se forme"],
+          executability: { success: "Ninguno de los dos efectos depende del otro", trajectory: "No aplica", collision: "No aplica", immunity: "La ralentizaci\xF3n no es bloqueada por inmunidad a CC duro", avoidability: "Evitable" }
+        },
+        reliedR4
+      )
+    );
+    rej.push(
+      finalizeInteraction(
+        `ALLY:${irA.championId}${a.key}>${irB.championId}${b.key}:ZONA_NO_ATURDE`,
+        "ALLY",
+        irA.championId,
+        lblA,
+        irB.championId,
+        lblB,
+        {
+          tier: 5,
+          kind: "ZONA_NO_ATURDE",
+          difficulty: 1,
+          importance: 1,
+          headline: `${lblA} no aplica aturdimiento ni convierte la ralentizaci\xF3n en control`,
+          chain: [],
+          preconditions: [],
+          responses: []
+        },
+        reliedR4
+      )
+    );
   }
-  if (a.delaysDeath?.savesOnTakedown && b.takedownReset && a.championId !== b.championId) {
-    const reliedR6 = [...factsOf(a, ["DELAYSDEATH"]), ...factsOf(b, ["TAKEDOWNRESET"])];
-    out.push(mk("ALLY", a, b, {
-      tier: 3,
-      kind: "SALVACION_POR_BAJA",
-      difficulty: 2,
-      importance: 3,
-      headline: `${nm(a)} retrasa la muerte de ${b.championId}; si ${nm(b)} consigue una baja en la ventana, sobrevive y puede encadenar otra`,
-      chain: [`${nm(a)} retrasa la muerte del aliado durante la ventana`, `${nm(b)} puede asegurar una baja (reinicia su enfriamiento)`, "La baja salva al aliado y habilita seguir peleando"],
-      preconditions: [`${b.championId} debe tener objetivos al alcance durante la ventana`, "Requiere ejecutar la baja antes de que la ventana termine"],
-      responses: ["Enfocar a otro objetivo y dejar morir tras la ventana", "Control o corte de da\xF1o sobre el aliado antes de que consiga la baja", "Mantener objetivos fuera de alcance"],
-      executability: { success: "Depende de que la baja sea alcanzable en la ventana", trajectory: "No aplica", collision: "No aplica", immunity: "Bloqueable", avoidability: "Evitable" }
-    }, reliedR6));
+  const delaysA = a.specialMechanics.delaysDeath.value !== "UNKNOWN" ? a.specialMechanics.delaysDeath.value : null;
+  const resetB = b.specialMechanics.takedownReset.value === true;
+  if (delaysA?.savesOnTakedown && resetB && irA.normalizedId !== irB.normalizedId) {
+    const reliedR6 = [
+      ...factsFromSources(a.specialMechanics.delaysDeath.sources, ["DELAYSDEATH"]),
+      ...factsFromSources(b.specialMechanics.takedownReset.sources, ["TAKEDOWNRESET"])
+    ];
+    out.push(
+      finalizeInteraction(
+        `ALLY:${irA.championId}${a.key}>${irB.championId}${b.key}:SALVACION_POR_BAJA`,
+        "ALLY",
+        irA.championId,
+        lblA,
+        irB.championId,
+        lblB,
+        {
+          tier: 3,
+          kind: "SALVACION_POR_BAJA",
+          difficulty: 2,
+          importance: 3,
+          headline: `${lblA} retrasa la muerte de ${irB.championId}; si ${lblB} consigue una baja en la ventana, sobrevive y puede encadenar otra`,
+          chain: [`${lblA} retrasa la muerte del aliado durante la ventana`, `${lblB} puede asegurar una baja (reinicia su enfriamiento)`, "La baja salva al aliado y habilita seguir peleando"],
+          preconditions: [`${irB.championId} debe tener objetivos al alcance durante la ventana`, "Requiere ejecutar la baja antes de que la ventana termine"],
+          responses: ["Enfocar a otro objetivo y dejar morir tras la ventana", "Control o corte de da\xF1o sobre el aliado antes de que consiga la baja", "Mantener objetivos fuera de alcance"],
+          executability: { success: "Depende de que la baja sea alcanzable en la ventana", trajectory: "No aplica", collision: "No aplica", immunity: "Bloqueable", avoidability: "Evitable" }
+        },
+        reliedR6
+      )
+    );
   }
-  if (a.hardCc.length && b.hardCc.length && a.key !== "P" && b.key !== "P" && !a.zone?.crossingStun && !b.zone?.crossingStun) {
+  if (hardCcA.length && hardCcB.length && a.key !== "P" && b.key !== "P" && !zoneA?.crossingStun && !zoneB?.crossingStun) {
     const reliedR5 = [
-      ...factsOf(a, ["STATUS"]).filter((f) => !hasCondition(f) && a.hardCc.includes(f.value)),
-      ...factsOf(b, ["STATUS"]).filter((f) => !hasCondition(f) && b.hardCc.includes(f.value))
+      ...factsFromSources(a.crowdControlApplied.states.sources, ["STATUS"]).filter((f) => !hasCondition(f) && hardCcA.includes(f.value)),
+      ...factsFromSources(b.crowdControlApplied.states.sources, ["STATUS"]).filter((f) => !hasCondition(f) && hardCcB.includes(f.value))
     ];
-    out.push(mk("ALLY", a, b, {
-      tier: 3,
-      kind: "CADENA_DE_CONTROL",
-      difficulty: 2,
-      importance: 2,
-      headline: `${nm(a)} y ${nm(b)} pueden encadenar control si ambos conectan`,
-      chain: [`${nm(a)} aplica ${a.hardCc.join("/")}`, `${nm(b)} aplica ${b.hardCc.join("/")}`],
-      preconditions: ["Ambos deben conectar en la misma ventana", "Los controles de un mismo tipo pueden no acumularse"],
-      responses: ["Cleanse / inmunidad / evitar el primer control"],
-      executability: { success: "Cada control depende de su propio impacto", trajectory: "No aplica", collision: "No aplica", immunity: "Bloqueable", avoidability: "Evitable" }
-    }, reliedR5));
+    out.push(
+      finalizeInteraction(
+        `ALLY:${irA.championId}${a.key}>${irB.championId}${b.key}:CADENA_DE_CONTROL`,
+        "ALLY",
+        irA.championId,
+        lblA,
+        irB.championId,
+        lblB,
+        {
+          tier: 3,
+          kind: "CADENA_DE_CONTROL",
+          difficulty: 2,
+          importance: 2,
+          headline: `${lblA} y ${lblB} pueden encadenar control si ambos conectan`,
+          chain: [`${lblA} aplica ${hardCcA.join("/")}`, `${lblB} aplica ${hardCcB.join("/")}`],
+          preconditions: ["Ambos deben conectar en la misma ventana", "Los controles de un mismo tipo pueden no acumularse"],
+          responses: ["Cleanse / inmunidad / evitar el primer control"],
+          executability: { success: "Cada control depende de su propio impacto", trajectory: "No aplica", collision: "No aplica", immunity: "Bloqueable", avoidability: "Evitable" }
+        },
+        reliedR5,
+        [
+          { label: `${a.key}.crowdControlApplied.states`, field: a.crowdControlApplied.states },
+          { label: `${b.key}.crowdControlApplied.states`, field: b.crowdControlApplied.states }
+        ]
+      )
+    );
   }
+  void statesA;
 }
-function enemyRules(a, b, out, rej) {
-  if (a.zone?.interceptsDashes && b.selfDash && b.ccGuard?.mode !== "UNSTOPPABLE" && b.ccGuard?.mode !== "IMMUNE") {
-    const effects = a.zone.onIntercept ?? [];
+function canonicalEnemyRules(irA, a, irB, b, out, rej) {
+  const zoneA = a.zone.value !== "UNKNOWN" ? a.zone.value : null;
+  const hardCcA = hardCcOf(a);
+  const hardCcB = hardCcOf(b);
+  const bProt = b.ccProtection.kind.value;
+  const bMobKinds = b.mobility.kinds.value === "UNKNOWN" ? [] : b.mobility.kinds.value;
+  const bHasStoppableDash = b.mobility.interruptibleByAntiDash.value === true && bMobKinds.some((k) => k === "DASH" || k === "TERRAIN_LEAP") && !bMobKinds.includes("UNSTOPPABLE_CHARGE") && !isProtectedFromDirectStop(bProt);
+  const lblA = canonAbilityLabel(irA, a);
+  const lblB = canonAbilityLabel(irB, b);
+  const aInterceptsDashes = a.crowdControlApplied.interceptsDashes.value === true || Boolean(zoneA?.interceptsDashes);
+  if (aInterceptsDashes && bHasStoppableDash) {
+    const effects = zoneA?.onIntercept ?? [];
     const effTxt = effects.length ? `; seg\xFAn los datos oficiales, el intento interceptado produce: ${effects.map((e) => e.replace("STATUS:", "").replace("DAMAGE:", "da\xF1o ").toLowerCase()).join(", ")}` : "; los datos no especifican efectos adicionales";
     const reliedE1 = [
-      ...factsOf(a, ["INTERCEPTS_DASHES", "STATUS", "DAMAGE"]),
-      ...factsOf(b, ["DASHES_SELF", "SELFDASH"])
+      ...factsFromSources([...a.crowdControlApplied.interceptsDashes.sources, ...a.zone.sources], ["INTERCEPTS_DASHES", "STATUS", "DAMAGE"]),
+      ...factsFromSources(b.mobility.kinds.sources, ["DASHES_SELF", "SELFDASH"])
     ];
-    out.push(mk("ENEMY", a, b, {
-      tier: 2,
-      kind: "INTERCEPTACION_DE_DESPLAZAMIENTO",
-      difficulty: 1,
-      importance: 2,
-      headline: `${nm(a)} puede interceptar ${nm(b)} si el desplazamiento ocurre dentro de su zona${effTxt}`,
-      chain: [`${nm(b)} mueve a su due\xF1o (dash)`, `${nm(a)} proyecta una zona que detiene dashes enemigos`, "El desplazamiento se interrumpe", ...effects.map((e) => `Efecto atribuido al intento interceptado: ${e}`)],
-      preconditions: ["El dash debe iniciarse o atravesar la zona mientras est\xE1 activa", `${nm(a)} debe estar disponible`, "Los efectos solo aplican si el dash es realmente detenido"],
-      window: `Mientras la zona de ${nm(a)} est\xE9 activa`,
-      responses: ["Iniciar el dash desde fuera de la zona o esperar a que expire", "Forzar a gastar la habilidad antes", "Usar movilidad no catalogada como dash si existe"],
-      executability: { success: "Condicionado a posici\xF3n y a que el dash entre en la zona", trajectory: "El dash debe atravesar la zona", collision: "No aplica", immunity: "Esta habilidad no posee protecci\xF3n imparable durante el dash", avoidability: "Evitable respetando el \xE1rea" }
-    }, reliedE1));
+    out.push(
+      finalizeInteraction(
+        `ENEMY:${irA.championId}${a.key}>${irB.championId}${b.key}:INTERCEPTACION_DE_DESPLAZAMIENTO`,
+        "ENEMY",
+        irA.championId,
+        lblA,
+        irB.championId,
+        lblB,
+        {
+          tier: 2,
+          kind: "INTERCEPTACION_DE_DESPLAZAMIENTO",
+          difficulty: 1,
+          importance: 2,
+          headline: `${lblA} puede interceptar ${lblB} si el desplazamiento ocurre dentro de su zona${effTxt}`,
+          chain: [`${lblB} mueve a su due\xF1o (dash)`, `${lblA} proyecta una zona que detiene dashes enemigos`, "El desplazamiento se interrumpe", ...effects.map((e) => `Efecto atribuido al intento interceptado: ${e}`)],
+          preconditions: ["El dash debe iniciarse o atravesar la zona mientras est\xE1 activa", `${lblA} debe estar disponible`, "Los efectos solo aplican si el dash es realmente detenido"],
+          window: `Mientras la zona de ${lblA} est\xE9 activa`,
+          responses: ["Iniciar el dash desde fuera de la zona o esperar a que expire", "Forzar a gastar la habilidad antes", "Usar movilidad tipo blink o imparable si el kit dispone de ella"],
+          executability: { success: "Condicionado a posici\xF3n y a que el dash entre en la zona", trajectory: "El dash debe atravesar la zona", collision: "No aplica", immunity: "Esta habilidad no posee protecci\xF3n imparable durante el dash", avoidability: "Evitable respetando el \xE1rea" }
+        },
+        reliedE1,
+        [
+          { label: `${a.key}.crowdControlApplied.interceptsDashes`, field: a.crowdControlApplied.interceptsDashes },
+          { label: `${b.key}.mobility.interruptibleByAntiDash`, field: b.mobility.interruptibleByAntiDash }
+        ]
+      )
+    );
   }
-  if (a.zone?.crossingStun && b.selfDash && b.ccGuard?.mode !== "UNSTOPPABLE" && b.ccGuard?.mode !== "IMMUNE") {
+  if (zoneA?.crossingStun && bHasStoppableDash) {
     const reliedE2 = [
-      ...factsOf(a, ["ZONE", "STATUS"]).filter((f) => !hasCondition(f) && (f.prop !== "STATUS" || a.hardCc.includes(f.value))),
-      ...factsOf(b, ["DASHES_SELF", "SELFDASH"])
+      ...factsFromSources([...a.zone.sources, ...a.crowdControlApplied.states.sources], ["ZONE", "STATUS"]).filter(
+        (f) => !hasCondition(f) && (f.prop !== "STATUS" || hardCcA.includes(f.value))
+      ),
+      ...factsFromSources(b.mobility.kinds.sources, ["DASHES_SELF", "SELFDASH"])
     ];
-    out.push(mk("ENEMY", a, b, {
-      tier: 3,
-      kind: "CASTIGO_DE_CRUCE",
-      difficulty: 2,
-      importance: 1,
-      headline: `${nm(a)} puede castigar un ${nm(b)} cuyo dash cruce el borde`,
-      chain: [`${nm(b)} mueve a su due\xF1o`, `Si cruza el borde de ${nm(a)} queda aturdido`],
-      preconditions: ["El per\xEDmetro debe estar formado y el dash debe cruzarlo"],
-      responses: ["No dashear a trav\xE9s del borde; esperar a que expire"],
-      executability: { success: "Depende de la trayectoria del dash", trajectory: "Cruce del borde", collision: "Aturde al cruzar", immunity: "Bloqueable por inmunidad a CC", avoidability: "Evitable" }
-    }, reliedE2));
+    out.push(
+      finalizeInteraction(
+        `ENEMY:${irA.championId}${a.key}>${irB.championId}${b.key}:CASTIGO_DE_CRUCE`,
+        "ENEMY",
+        irA.championId,
+        lblA,
+        irB.championId,
+        lblB,
+        {
+          tier: 3,
+          kind: "CASTIGO_DE_CRUCE",
+          difficulty: 2,
+          importance: 1,
+          headline: `${lblA} puede castigar un ${lblB} cuyo dash cruce el borde`,
+          chain: [`${lblB} mueve a su due\xF1o`, `Si cruza el borde de ${lblA} queda aturdido`],
+          preconditions: ["El per\xEDmetro debe estar formado y el dash debe cruzarlo"],
+          responses: ["No dashear a trav\xE9s del borde; esperar a que expire"],
+          executability: { success: "Depende de la trayectoria del dash", trajectory: "Cruce del borde", collision: "Aturde al cruzar", immunity: "Bloqueable por inmunidad a CC", avoidability: "Evitable" }
+        },
+        reliedE2,
+        [
+          { label: `${a.key}.zone`, field: a.zone },
+          { label: `${b.key}.mobility.kinds`, field: b.mobility.kinds }
+        ]
+      )
+    );
   }
-  if (a.ccGuard && b.hardCc.length) {
-    const g = a.ccGuard;
+  const aProt = a.ccProtection.kind.value;
+  if (aProt === "SPELL_PARRY" && hardCcB.length) {
+    const winSec = a.ccProtection.windowSeconds.value !== "UNKNOWN" ? a.ccProtection.windowSeconds.value : null;
+    const returnsStun = a.ccProtection.returnsStunToSource.value === true;
     const reliedE3 = [
-      ...factsOf(a, ["CCGUARD", "SPELL_SHIELD", "UNSTOPPABLE"]),
-      ...factsOf(b, ["STATUS"]).filter((f) => !hasCondition(f) && b.hardCc.includes(f.value))
+      ...factsFromSources(a.ccProtection.kind.sources, ["CCGUARD", "SPELL_SHIELD", "UNSTOPPABLE"]),
+      ...factsFromSources(a.ccProtection.windowSeconds.sources, ["CCGUARD"]),
+      ...factsFromSources(b.crowdControlApplied.states.sources, ["STATUS"]).filter((f) => !hasCondition(f) && hardCcB.includes(f.value))
     ];
-    if (g.mode === "PARRY") {
-      out.push(mk("ENEMY", a, b, {
-        tier: 3,
-        kind: "PARADA_DE_CONTROL",
-        difficulty: 3,
-        importance: 2,
-        headline: `${nm(a)} puede bloquear ${nm(b)}${g.returnsStunToSource ? " y devolver aturdimiento" : ""} si acierta la ventana`,
-        chain: [`${nm(a)} abre una ventana de ${g.windowSeconds ?? "?"}s`, `Si ${nm(b)} golpea dentro de la ventana, el control se bloquea`, ...g.returnsStunToSource ? ["La fuente recibe el aturdimiento de vuelta"] : []],
-        preconditions: ["Anticipar el momento del impacto", "Estar al alcance del lanzamiento"],
-        window: `${g.windowSeconds ?? "?"}s`,
-        responses: ["Retrasar el control hasta que termine la ventana", "Usar un control que no sea de impacto \xFAnico"],
-        executability: { success: "Exige timing preciso", trajectory: "No aplica", collision: "No aplica", immunity: "Funciona como inmunidad temporal", avoidability: "Contrajuego por timing" }
-      }, reliedE3));
-    }
+    out.push(
+      finalizeInteraction(
+        `ENEMY:${irA.championId}${a.key}>${irB.championId}${b.key}:PARADA_DE_CONTROL`,
+        "ENEMY",
+        irA.championId,
+        lblA,
+        irB.championId,
+        lblB,
+        {
+          tier: 3,
+          kind: "PARADA_DE_CONTROL",
+          difficulty: 3,
+          importance: 2,
+          headline: `${lblA} puede bloquear ${lblB}${returnsStun ? " y devolver aturdimiento" : ""} si acierta la ventana`,
+          chain: [
+            `${lblA} abre una ventana de ${winSec ?? "?"}s`,
+            `Si ${lblB} golpea dentro de la ventana, el control se bloquea`,
+            ...returnsStun ? ["La fuente recibe el aturdimiento de vuelta"] : []
+          ],
+          preconditions: ["Anticipar el momento del impacto", "Estar al alcance del lanzamiento"],
+          window: `${winSec ?? "?"}s`,
+          responses: ["Retrasar el control hasta que termine la ventana", "Usar un control que no sea de impacto \xFAnico"],
+          executability: { success: "Exige timing preciso", trajectory: "No aplica", collision: "No aplica", immunity: "Funciona como inmunidad temporal acotada a esta habilidad", avoidability: "Contrajuego por timing" }
+        },
+        reliedE3,
+        [
+          { label: `${a.key}.ccProtection.kind`, field: a.ccProtection.kind },
+          { label: `${b.key}.crowdControlApplied.states`, field: b.crowdControlApplied.states }
+        ]
+      )
+    );
   }
-  if (a.interruptsChannel && b.channeled?.canBeInterrupted && b.ccGuard?.mode !== "UNSTOPPABLE" && b.ccGuard?.mode !== "IMMUNE") {
+  if (a.channeling.interruptsEnemyChannel.value === true && b.channeling.isChanneled.value === true && b.channeling.canBeInterrupted.value === true && !isProtectedFromDirectStop(bProt)) {
     const reliedE5 = [
-      ...factsOf(a, ["INTERRUPTS_CHANNEL", "INTERRUPTS_TARGET"]),
-      ...factsOf(b, ["CHANNELED", "CHANNELED_SPELL"])
+      ...factsFromSources(a.channeling.interruptsEnemyChannel.sources, ["INTERRUPTS_CHANNEL", "INTERRUPTS_TARGET"]),
+      ...factsFromSources(b.channeling.isChanneled.sources, ["CHANNELED", "CHANNELED_SPELL"])
     ];
-    out.push(mk("ENEMY", a, b, {
-      tier: 2,
-      kind: "INTERRUPCION_DE_CANALIZACION",
-      difficulty: 1,
-      importance: 3,
-      headline: `${nm(a)} interrumpe directamente la canalizaci\xF3n de ${nm(b)} sin depender de silencio`,
-      chain: [`${nm(b)} inicia su canalizaci\xF3n`, `${nm(a)} aplica corte de canalizaci\xF3n al impactar`, `Se cancela ${nm(b)}`],
-      preconditions: [`${nm(a)} debe estar disponible durante el inicio de la canalizaci\xF3n`],
-      window: "Durante el tiempo de canalizaci\xF3n",
-      responses: ["Esperar a que se gaste la herramienta de interrupci\xF3n o cubrirse con escudo de hechizos"],
-      executability: { success: "Directo al impactar durante la canalizaci\xF3n", trajectory: "No aplica", collision: "No aplica", immunity: "Bloqueable por escudo de hechizos o inmunidad", avoidability: "Contrajuego por secuencia de enfriamientos" }
-    }, reliedE5));
+    out.push(
+      finalizeInteraction(
+        `ENEMY:${irA.championId}${a.key}>${irB.championId}${b.key}:INTERRUPCION_DE_CANALIZACION`,
+        "ENEMY",
+        irA.championId,
+        lblA,
+        irB.championId,
+        lblB,
+        {
+          tier: 2,
+          kind: "INTERRUPCION_DE_CANALIZACION",
+          difficulty: 1,
+          importance: 3,
+          headline: `${lblA} interrumpe directamente la canalizaci\xF3n de ${lblB} sin depender de silencio`,
+          chain: [`${lblB} inicia su canalizaci\xF3n`, `${lblA} aplica corte de canalizaci\xF3n al impactar`, `Se cancela ${lblB}`],
+          preconditions: [`${lblA} debe estar disponible durante el inicio de la canalizaci\xF3n`],
+          window: "Durante el tiempo de canalizaci\xF3n",
+          responses: ["Esperar a que se gaste la herramienta de interrupci\xF3n o cubrirse con escudo de hechizos"],
+          executability: { success: "Directo al impactar durante la canalizaci\xF3n", trajectory: "No aplica", collision: "No aplica", immunity: "Bloqueable por escudo de hechizos o inmunidad", avoidability: "Contrajuego por secuencia de enfriamientos" }
+        },
+        reliedE5,
+        [
+          { label: `${a.key}.channeling.interruptsEnemyChannel`, field: a.channeling.interruptsEnemyChannel },
+          { label: `${b.key}.channeling.canBeInterrupted`, field: b.channeling.canBeInterrupted }
+        ]
+      )
+    );
   }
-  if (a.zone && !a.zone.crossingStun && !a.hardCc.length && (a.zone.slows || a.zone.damages) && b.requiresTargetState?.includes("AIRBORNE")) {
+  const reqStatesB = requiresTargetStatesOf(b);
+  if (zoneA && !zoneA.crossingStun && !hardCcA.length && (zoneA.slows || zoneA.damages) && reqStatesB.includes("AIRBORNE")) {
     const reliedE4 = [
-      ...factsOf(a, ["ZONE", "STATUS"]),
-      ...factsOf(b, ["REQUIRES_TARGET_STATE"])
+      ...factsFromSources([...a.zone.sources, ...a.crowdControlApplied.states.sources], ["ZONE", "STATUS"]),
+      ...factsFromSources(b.activationConditions.sources, ["REQUIRES_TARGET_STATE"])
     ];
-    rej.push(mk("ENEMY", a, b, {
-      tier: 5,
-      kind: "ZONA_NO_HABILITA",
-      difficulty: 1,
-      importance: 1,
-      headline: `${nm(a)} no deja al objetivo en el aire: no habilita ${nm(b)}`,
-      chain: [],
-      preconditions: [],
-      responses: []
-    }, reliedE4));
+    rej.push(
+      finalizeInteraction(
+        `ENEMY:${irA.championId}${a.key}>${irB.championId}${b.key}:ZONA_NO_HABILITA`,
+        "ENEMY",
+        irA.championId,
+        lblA,
+        irB.championId,
+        lblB,
+        {
+          tier: 5,
+          kind: "ZONA_NO_HABILITA",
+          difficulty: 1,
+          importance: 1,
+          headline: `${lblA} no deja al objetivo en el aire: no habilita ${lblB}`,
+          chain: [],
+          preconditions: [],
+          responses: []
+        },
+        reliedE4
+      )
+    );
   }
 }
-var cache2 = /* @__PURE__ */ new Map();
-function evaluateAbilityModelPair(ma, mb, relation) {
-  const out = [], rej = [];
-  for (const a of ma) for (const b of mb) {
-    if (relation === "ALLY") {
-      allyRules(a, b, out, rej);
-      allyRules(b, a, out, rej);
-    } else {
-      enemyRules(a, b, out, rej);
-    }
-  }
+function finalizePairResults(out, rej) {
   const seen = /* @__PURE__ */ new Set();
   const dedup = (arr) => arr.filter((i) => {
     const k = i.kind === "CADENA_DE_CONTROL" ? [i.championA + i.abilityA, i.championB + i.abilityB].sort().join("~") + i.kind : i.id;
@@ -27092,31 +28672,49 @@ function evaluateAbilityModelPair(ma, mb, relation) {
   if (!strong && chains.length) rel.push(chains.sort((x, y) => y.weight - x.weight || x.id.localeCompare(y.id))[0]);
   return { relevant: rel, rejected: dedup(rej) };
 }
+function evaluateCanonicalPair(irA, irB, relation) {
+  const out = [], rej = [];
+  for (const ka of ALL_ABILITY_KEYS) {
+    const a = irA.abilities[ka];
+    for (const kb of ALL_ABILITY_KEYS) {
+      const b = irB.abilities[kb];
+      if (relation === "ALLY") {
+        canonicalAllyRules(irA, a, irB, b, out, rej);
+        canonicalAllyRules(irB, b, irA, a, out, rej);
+      } else {
+        canonicalEnemyRules(irA, a, irB, b, out, rej);
+      }
+    }
+  }
+  return finalizePairResults(out, rej);
+}
+var cache2 = /* @__PURE__ */ new Map();
 function evaluatePair(champA, champB, relation) {
-  const ck = `${relation}:${champA}|${champB}`;
+  const irA = getCanonicalChampionIR(champA);
+  const irB = getCanonicalChampionIR(champB);
+  const ck = `${relation}:${irA.normalizedId}|${irB.normalizedId}`;
   let hit = cache2.get(ck);
   if (!hit) {
-    const ma = getAbilityModels(champA), mb = getAbilityModels(champB);
-    const res = evaluateAbilityModelPair(ma, mb, relation);
+    const res = evaluateCanonicalPair(irA, irB, relation);
     hit = [res.relevant, res.rejected];
     cache2.set(ck, hit);
   }
   return { relevant: hit[0], rejected: hit[1] };
 }
-function scanBoardInteractions(allies, enemies, opts = {}) {
-  const sortedAllies = [...allies].sort((a, b) => a.localeCompare(b));
-  const sortedEnemies = [...enemies].sort((a, b) => a.localeCompare(b));
+function scanCanonicalIRTeams(allies, enemies, opts = {}) {
+  const sortedAllies = [...allies].sort((a, b) => a.championId.localeCompare(b.championId));
+  const sortedEnemies = [...enemies].sort((a, b) => a.championId.localeCompare(b.championId));
   const all = [], rejected = [];
   for (let i = 0; i < sortedAllies.length; i++) for (let j = i + 1; j < sortedAllies.length; j++) {
-    const r = evaluatePair(sortedAllies[i], sortedAllies[j], "ALLY");
+    const r = evaluatePair(sortedAllies[i].championId, sortedAllies[j].championId, "ALLY");
     all.push(...r.relevant);
     rejected.push(...r.rejected);
   }
   for (const x of sortedAllies) for (const y of sortedEnemies) {
-    const r = evaluatePair(x, y, "ENEMY");
+    const r = evaluatePair(x.championId, y.championId, "ENEMY");
     all.push(...r.relevant);
     rejected.push(...r.rejected);
-    const r2 = evaluatePair(y, x, "ENEMY");
+    const r2 = evaluatePair(y.championId, x.championId, "ENEMY");
     all.push(...r2.relevant.map((i) => ({ ...i })));
     rejected.push(...r2.rejected);
   }
@@ -27132,6 +28730,13 @@ function scanBoardInteractions(allies, enemies, opts = {}) {
   });
   const strategicImportance = +((unique[0]?.weight ?? 0) + 0.3 * (unique[1]?.weight ?? 0)).toFixed(3);
   return { relevant: unique.slice(0, opts.max ?? 6), rejected, strategicImportance, totals };
+}
+function scanBoardInteractions(allies, enemies, opts = {}) {
+  return scanCanonicalIRTeams(
+    allies.map((id) => getCanonicalChampionIR(id)),
+    enemies.map((id) => getCanonicalChampionIR(id)),
+    opts
+  );
 }
 
 // src/utils/mechanicalInteractions.ts
@@ -37996,353 +39601,6 @@ function buildDecisionTraceability(ev) {
   };
 }
 
-// src/engines/decision/draftModel.ts
-var norm2 = (id) => (id || "").toLowerCase();
-function resolveRoster(roster) {
-  return roster && roster.length > 0 ? roster : OFFICIAL_173_CHAMPIONS;
-}
-var rosterNameCache = /* @__PURE__ */ new WeakMap();
-function championIndex(roster) {
-  let idx = rosterNameCache.get(roster);
-  if (!idx) {
-    idx = /* @__PURE__ */ new Map();
-    for (const c of roster) {
-      idx.set(norm2(c.id), c);
-      idx.set(norm2(c.name), c);
-    }
-    rosterNameCache.set(roster, idx);
-  }
-  return idx;
-}
-function championName(id, roster) {
-  return championIndex(roster).get(norm2(id))?.name || id;
-}
-function picksOf(draft, side) {
-  return (side === "BLUE" ? draft.bluePicks : draft.redPicks) || [];
-}
-function bansOf(draft, side) {
-  return ((side === "BLUE" ? draft.blueBans : draft.redBans) || []).filter(Boolean);
-}
-function filledPicks(draft, side) {
-  return picksOf(draft, side).filter((p) => Boolean(p?.championId));
-}
-function openRolesOf(draft, side) {
-  const filled = filledPicks(draft, side);
-  if (filled.length >= 5) return [];
-  const confirmed = new Set(
-    filled.filter((p) => p.isAssigned !== false && p.role).map((p) => p.role)
-  );
-  return ALL_ROLES.filter((r) => !confirmed.has(r));
-}
-function resolveSideRoleConstraints(slots) {
-  const filled = (slots || []).filter((p) => Boolean(p?.championId));
-  if (!filled.length) return [];
-  const confirmedRoles = new Set(
-    filled.filter((p) => p.isAssigned !== false && p.role).map((p) => p.role)
-  );
-  const openRoles = ALL_ROLES.filter((r) => !confirmedRoles.has(r));
-  const unconfirmedEntries = filled.map((slot, idx) => ({ slot, idx })).filter(({ slot }) => slot.isAssigned === false);
-  const possibleByIdx = /* @__PURE__ */ new Map();
-  if (unconfirmedEntries.length > 0) {
-    const candidatesPerEntry = unconfirmedEntries.map(({ slot }) => {
-      const prof = getChampionRoleProfile(slot.championId);
-      const raw = slot.typicalRoles?.length ? slot.typicalRoles : prof.plausibleRoles;
-      const inOpen = raw.filter((r) => openRoles.includes(r));
-      return inOpen.length ? inOpen : openRoles;
-    });
-    unconfirmedEntries.forEach(({ idx }) => possibleByIdx.set(idx, /* @__PURE__ */ new Set()));
-    const used = /* @__PURE__ */ new Set();
-    const chosen = new Array(unconfirmedEntries.length);
-    let foundAny = false;
-    const dfs = (pos) => {
-      if (pos === unconfirmedEntries.length) {
-        foundAny = true;
-        for (let i = 0; i < chosen.length; i++) {
-          possibleByIdx.get(unconfirmedEntries[i].idx).add(chosen[i]);
-        }
-        return;
-      }
-      for (const r of candidatesPerEntry[pos]) {
-        if (used.has(r)) continue;
-        used.add(r);
-        chosen[pos] = r;
-        dfs(pos + 1);
-        used.delete(r);
-      }
-    };
-    dfs(0);
-    if (!foundAny) {
-      unconfirmedEntries.forEach(({ idx }, pos) => {
-        const set = possibleByIdx.get(idx);
-        for (const r of candidatesPerEntry[pos]) set.add(r);
-      });
-    }
-  }
-  return filled.map((slot, idx) => {
-    const roleConfirmed = slot.isAssigned !== false;
-    if (roleConfirmed) {
-      const confirmedRole = slot.role || null;
-      return {
-        championId: slot.championId,
-        slotRole: confirmedRole,
-        roleConfirmed: true,
-        possibleRoles: confirmedRole ? [confirmedRole] : [],
-        determinedRole: confirmedRole
-      };
-    }
-    const rawSet = possibleByIdx.get(idx);
-    const possibleRoles = rawSet && rawSet.size > 0 ? ALL_ROLES.filter((r) => rawSet.has(r)) : getChampionRoleProfile(slot.championId).plausibleRoles;
-    return {
-      championId: slot.championId,
-      slotRole: slot.role || null,
-      roleConfirmed: false,
-      possibleRoles,
-      determinedRole: possibleRoles.length === 1 ? possibleRoles[0] : null
-    };
-  });
-}
-function getSideRoleConstraintMap(slots) {
-  const map = /* @__PURE__ */ new Map();
-  for (const item of resolveSideRoleConstraints(slots)) {
-    map.set(norm2(item.championId), item);
-  }
-  return map;
-}
-function takenSet(draft) {
-  const s = /* @__PURE__ */ new Set();
-  for (const side of ["BLUE", "RED"]) {
-    filledPicks(draft, side).forEach((p) => s.add(norm2(p.championId)));
-    bansOf(draft, side).forEach((b) => s.add(norm2(b)));
-  }
-  for (const locked of draft.fearlessLockedIds || []) {
-    if (locked) s.add(norm2(locked));
-  }
-  return s;
-}
-function availableChampions(draft, roster) {
-  const taken = takenSet(draft);
-  return roster.filter((c) => !taken.has(norm2(c.id)) && !taken.has(norm2(c.name)));
-}
-function nextTurn(draft) {
-  const adv = advanceToNextUncompletedTurn(draft);
-  const t = DRAFT_ORDER[adv.turnIndex];
-  if (!t) return null;
-  return { side: t.side, type: t.type, index: adv.turnIndex, label: t.label };
-}
-function getActiveTurn(draft, forced) {
-  if (forced) {
-    return { side: forced.side, type: forced.type, index: -1, label: `${forced.side === "BLUE" ? "Azul" : "Rojo"} \xB7 ${forced.type === "PICK" ? "Pick" : "Ban"}`, forced: true };
-  }
-  const t = nextTurn(draft);
-  return t ? { ...t, forced: false } : null;
-}
-function phaseOf(turnIndex) {
-  if (turnIndex >= DRAFT_ORDER.length) return "COMPLETO";
-  if (turnIndex < 6) return "BANS_1";
-  if (turnIndex < 12) return "PICKS_1";
-  if (turnIndex < 16) return "BANS_2";
-  return "PICKS_2";
-}
-function applyAction(draft, action) {
-  const taken = takenSet(draft);
-  if (!action.championId || taken.has(norm2(action.championId))) return null;
-  if (action.kind === "BAN") {
-    const key3 = action.side === "BLUE" ? "blueBans" : "redBans";
-    const bans = [...draft[key3] || []];
-    const emptyIdx = bans.findIndex((b) => !b);
-    if (emptyIdx >= 0) bans[emptyIdx] = action.championId;
-    else {
-      if (bans.filter(Boolean).length >= 5) return null;
-      bans.push(action.championId);
-    }
-    return advanceToNextUncompletedTurn({ ...draft, [key3]: bans });
-  }
-  if (!action.role) return null;
-  const key2 = action.side === "BLUE" ? "bluePicks" : "redPicks";
-  const slots = picksOf(draft, action.side);
-  const count = slots.filter((s) => Boolean(s?.championId)).length;
-  if (count >= 5) return null;
-  let slotIdx = slots.findIndex((s) => s.role === action.role && !s.championId);
-  let base = [...slots];
-  if (slotIdx < 0) {
-    const occupiedIdx = base.findIndex((s) => s.role === action.role && Boolean(s.championId));
-    if (occupiedIdx >= 0) {
-      const displaced = base[occupiedIdx];
-      if (displaced.isAssigned !== false) {
-        if (!action.displacedRole || action.displacedRole === action.role) return null;
-        const alreadyTakenDest = base.some((s) => s.role === action.displacedRole && Boolean(s.championId));
-        if (alreadyTakenDest) return null;
-        const destEmptyIdx = base.findIndex((s) => !s.championId && s.role === action.displacedRole);
-        if (destEmptyIdx >= 0) {
-          base[destEmptyIdx] = { ...displaced, role: action.displacedRole, isAssigned: true };
-        } else {
-          const fallbackEmptyIdx = base.findIndex((s) => !s.championId);
-          if (fallbackEmptyIdx >= 0) {
-            base[fallbackEmptyIdx] = { ...displaced, role: action.displacedRole, isAssigned: true };
-          } else {
-            base.push({ ...displaced, role: action.displacedRole, isAssigned: true });
-          }
-        }
-        slotIdx = occupiedIdx;
-      } else {
-        const plausible = displaced.typicalRoles?.length ? displaced.typicalRoles : getChampionRoleProfile(displaced.championId).plausibleRoles;
-        let emptyIdx = base.findIndex((s) => !s.championId && s.role && plausible.includes(s.role));
-        if (emptyIdx < 0) emptyIdx = base.findIndex((s) => !s.championId);
-        if (emptyIdx >= 0) {
-          base[emptyIdx] = { ...displaced, role: base[emptyIdx].role, isAssigned: false };
-        } else {
-          const usedRoles = new Set(base.map((s) => s.role).filter((r) => Boolean(r)));
-          const fallbackRole = plausible.find((r) => !usedRoles.has(r)) || ALL_ROLES.find((r) => !usedRoles.has(r));
-          if (!fallbackRole) return null;
-          base.push({ ...displaced, role: fallbackRole, isAssigned: false });
-        }
-        slotIdx = occupiedIdx;
-      }
-    } else {
-      base.push({ championId: null, role: action.role, isAssigned: false });
-      slotIdx = base.length - 1;
-    }
-  }
-  const prof = getChampionRoleProfile(action.championId);
-  const confirmedAfter = new Set(
-    base.filter((s, i) => i !== slotIdx && Boolean(s.championId) && s.isAssigned !== false && Boolean(s.role)).map((s) => s.role)
-  );
-  const openViableCount = prof.plausibleRoles.filter((r) => !confirmedAfter.has(r)).length;
-  const keepAmbiguous = Boolean(action.preserveFlexAmbiguity && prof.isFlex && openViableCount >= 2);
-  const nextSlots = base.map(
-    (s, i) => i === slotIdx ? { ...s, championId: action.championId, isAssigned: !keepAmbiguous, pickNumber: count + 1, typicalRoles: prof.plausibleRoles } : s
-  );
-  return advanceToNextUncompletedTurn({ ...draft, [key2]: nextSlots });
-}
-function countLegalActions(draft, roster, side, type) {
-  const avail = availableChampions(draft, roster).length;
-  if (type === "BAN") return bansOf(draft, side).length >= 5 ? 0 : avail;
-  return avail * openRolesOf(draft, side).length;
-}
-function validateDraft(draft, roster) {
-  const issues = [];
-  const known = championIndex(resolveRoster(roster));
-  const seen = /* @__PURE__ */ new Map();
-  const fearless = new Set((draft.fearlessLockedIds || []).filter(Boolean).map(norm2));
-  const note = (id, where) => {
-    if (!id) return;
-    const k = norm2(id);
-    if (fearless.has(k)) {
-      issues.push(`Campe\xF3n bloqueado por Fearless Draft: ${id} (${where}).`);
-    }
-    if (seen.has(k)) issues.push(`Campe\xF3n repetido: ${id} (${seen.get(k)} y ${where}).`);
-    else seen.set(k, where);
-    if (!known.has(k)) issues.push(`Campe\xF3n desconocido: ${id}.`);
-  };
-  for (const side of ["BLUE", "RED"]) {
-    const label = side === "BLUE" ? "Azul" : "Rojo";
-    const roles = /* @__PURE__ */ new Set();
-    const filled = filledPicks(draft, side);
-    if (filled.length > 5) issues.push(`${label} tiene m\xE1s de 5 picks.`);
-    filled.forEach((p) => {
-      note(p.championId, `pick ${label}`);
-      if (!p.role) issues.push(`Pick sin rol: ${p.championId}.`);
-      else if (roles.has(p.role)) issues.push(`Rol repetido en ${label}: ${p.role}.`);
-      roles.add(p.role);
-    });
-    const bans = bansOf(draft, side);
-    if (bans.length > 5) issues.push(`${label} tiene m\xE1s de 5 bans.`);
-    bans.forEach((b) => note(b, `ban ${label}`));
-  }
-  return issues;
-}
-function draftKey(draft) {
-  const side = (s) => filledPicks(draft, s).map((p) => `${norm2(p.championId)}@${p.role}${p.isAssigned === false ? "?" : ""}`).sort().join(",");
-  const bans = (s) => bansOf(draft, s).map(norm2).sort().join(",");
-  const fl = (draft.fearlessLockedIds || []).filter(Boolean).map(norm2);
-  const flPart = fl.length ? `fl[${[...new Set(fl)].sort().join(",")}]` : "";
-  return `B[${side("BLUE")}]R[${side("RED")}]bb[${bans("BLUE")}]rb[${bans("RED")}]${flPart}`;
-}
-function buildSideState(draft, side, roster) {
-  const enemy = side === "BLUE" ? "RED" : "BLUE";
-  const strategic = computeTeamStrategicState({
-    allyTeam: extractSideParticipants(draft, side),
-    enemyTeam: extractSideParticipants(draft, enemy),
-    side,
-    roster
-  });
-  const filled = filledPicks(draft, side);
-  const constraintMap = getSideRoleConstraintMap(filled);
-  const picks = filled.map((p) => {
-    const prof = getChampionRoleProfile(p.championId);
-    const roleConfirmed = p.isAssigned !== false;
-    const c = constraintMap.get(norm2(p.championId));
-    return {
-      championId: p.championId,
-      role: roleConfirmed ? p.role || "MID" : "UNKNOWN",
-      roleConfirmed,
-      plausibleRoles: !roleConfirmed && c?.possibleRoles.length ? c.possibleRoles : prof.plausibleRoles,
-      determinedRole: roleConfirmed ? p.role || null : c?.determinedRole ?? null,
-      isFlex: prof.isFlex
-    };
-  });
-  return {
-    side,
-    picks,
-    bans: bansOf(draft, side),
-    openRoles: openRolesOf(draft, side),
-    unknownRoleSlots: picks.filter((p) => !p.roleConfirmed).map((p) => p.championId),
-    flexPicks: picks.filter((p) => !p.roleConfirmed && p.plausibleRoles.length > 1).map((p) => ({ championId: p.championId, plausibleRoles: p.plausibleRoles })),
-    strategic,
-    urgentNeeds: strategic.classifiedNeeds.filter((n) => n.urgency === "URGENT").map((n) => n.id),
-    deferrableNeeds: strategic.classifiedNeeds.filter((n) => n.urgency === "DEFERRABLE").map((n) => n.id),
-    threats: strategic.urgentThreats,
-    winConditions: strategic.winConditions
-  };
-}
-function buildCompetitiveState(draft, roster, forcedTurn) {
-  const champs = resolveRoster(roster);
-  const turn = getActiveTurn(draft, forcedTurn);
-  const adv = advanceToNextUncompletedTurn(draft);
-  const taken = takenSet(draft);
-  const sides = {
-    BLUE: buildSideState(draft, "BLUE", champs),
-    RED: buildSideState(draft, "RED", champs)
-  };
-  const known = [];
-  const unknown = [];
-  const currentPlayerSide = draft.playerSide || "BLUE";
-  ["BLUE", "RED"].forEach((s) => {
-    const label = s === "BLUE" ? "Azul" : "Rojo";
-    known.push(`${label}: ${sides[s].picks.length}/5 picks, ${sides[s].bans.length}/5 bans p\xFAblicos.`);
-    if (sides[s].unknownRoleSlots.length) {
-      unknown.push(`${label}: rol sin confirmar para ${sides[s].unknownRoleSlots.map((id) => championName(id, champs)).join(", ")}.`);
-    }
-    const remainingPicks = Math.max(0, 5 - sides[s].picks.length);
-    if (remainingPicks > 0) {
-      const hasExplicitEnemyRoles = picksOf(draft, s).some((p) => Boolean(p.championId) && p.isAssigned !== false);
-      if (sides[s].unknownRoleSlots.length === 0 && (s === currentPlayerSide || hasExplicitEnemyRoles)) {
-        unknown.push(`${label}: picks futuros desconocidos para ${sides[s].openRoles.join(", ")}.`);
-      } else {
-        unknown.push(`${label}: falta revelar ${remainingPicks} pick(s) futuro(s) (asignaci\xF3n de roles a\xFAn abierta).`);
-      }
-    }
-  });
-  const fearlessIds = (draft.fearlessLockedIds || []).filter(Boolean);
-  if (fearlessIds.length) {
-    known.push(`Fearless Draft: ${fearlessIds.length} campe\xF3n(es) bloqueado(s) globalmente (${fearlessIds.map((id) => championName(id, champs)).join(", ")}).`);
-  }
-  unknown.push("Preferencias personales y pools de los jugadores rivales (no se asumen).");
-  return {
-    turn,
-    phase: phaseOf(adv.turnIndex),
-    remainingTurns: DRAFT_ORDER.slice(adv.turnIndex).map((t) => ({ side: t.side, type: t.type, label: t.label })),
-    playerSide: draft.playerSide || "BLUE",
-    availableIds: champs.filter((c) => !taken.has(norm2(c.id)) && !taken.has(norm2(c.name))).map((c) => c.id),
-    unavailableIds: [...taken],
-    sides,
-    knownInformation: known,
-    unknownInformation: unknown,
-    issues: validateDraft(draft, champs),
-    key: draftKey(draft)
-  };
-}
-
 // src/utils/dynamicRoleResolver.ts
 var norm3 = (id) => normalizeChampionKey(id || "");
 function getViableRolesForChampion(champId, tags) {
@@ -38594,7 +39852,7 @@ function ratingToLevel4(rating) {
       return 0;
   }
 }
-var normKey = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+var normKey2 = (s) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 function clampProb(p) {
   return Math.max(0.01, Math.min(0.99, p));
 }
@@ -38671,12 +39929,12 @@ function buildChampIndex(slice) {
   const map = /* @__PURE__ */ new Map();
   if (slice.champions) {
     for (const id of Object.keys(slice.champions)) {
-      map.set(normKey(id), id);
+      map.set(normKey2(id), id);
     }
   }
   if (slice.presence) {
     for (const id of Object.keys(slice.presence)) {
-      const k = normKey(id);
+      const k = normKey2(id);
       if (!map.has(k)) map.set(k, id);
     }
   }
@@ -38688,7 +39946,7 @@ function buildTupleIndex(record) {
   for (const [k, v] of Object.entries(record)) {
     const parts = k.split("|");
     if (parts.length === 3) {
-      map.set(`${parts[0]}|${normKey(parts[1])}|${normKey(parts[2])}`, v);
+      map.set(`${parts[0]}|${normKey2(parts[1])}|${normKey2(parts[2])}`, v);
     }
   }
   return map;
@@ -38754,7 +40012,7 @@ function getActiveEvidenceContextInfo() {
   return cachedContextInfo;
 }
 function resolveChampId(r, id) {
-  return r.champIndex.get(normKey(id)) || id;
+  return r.champIndex.get(normKey2(id)) || id;
 }
 function lookupRoleBaselineWinRate(r, champId, role) {
   if (!r.usable || !r.slice.champions) return { wr: 0.5, n: 0 };
@@ -38769,13 +40027,13 @@ function lookupPairTuple(r, channel, champA, champB) {
   if (!r.usable || r.pairIndex.size === 0) return null;
   const direct = r.slice.pairs?.[`${channel}|${resolveChampId(r, champA)}|${resolveChampId(r, champB)}`];
   if (direct) return direct;
-  return r.pairIndex.get(`${channel}|${normKey(champA)}|${normKey(champB)}`) ?? null;
+  return r.pairIndex.get(`${channel}|${normKey2(champA)}|${normKey2(champB)}`) ?? null;
 }
 function lookupLaneTuple(r, role, champA, champB) {
   if (!r.usable || r.laneIndex.size === 0) return null;
   const direct = r.slice.lane?.[`${role}|${resolveChampId(r, champA)}|${resolveChampId(r, champB)}`];
   if (direct) return direct;
-  return r.laneIndex.get(`${role}|${normKey(champA)}|${normKey(champB)}`) ?? null;
+  return r.laneIndex.get(`${role}|${normKey2(champA)}|${normKey2(champB)}`) ?? null;
 }
 var CHANNEL_ROLES = {
   "ADC+SUPPORT": ["ADC", "SUPPORT"],
@@ -38784,7 +40042,7 @@ var CHANNEL_ROLES = {
   "JUNGLE+SUPPORT": ["JUNGLE", "SUPPORT"]
 };
 function corroboratePairMechanism(channel, champA, champB) {
-  const cKey = `${channel}|${normKey(champA)}|${normKey(champB)}`;
+  const cKey = `${channel}|${normKey2(champA)}|${normKey2(champB)}`;
   const cHit = corroborationCache.get(cKey);
   if (cHit) return cHit;
   const reasons = [];
@@ -38861,7 +40119,7 @@ function corroboratePairMechanism(channel, champA, champB) {
     reasons.push(`Sinergia directa de iniciaci\xF3n en \xE1rea / knockup`);
   }
   const res = { corroborated: reasons.length > 0, reasons: [...new Set(reasons)].slice(0, 3) };
-  corroborationCache.set(`${channel}|${normKey(champA)}|${normKey(champB)}`, res);
+  corroborationCache.set(`${channel}|${normKey2(champA)}|${normKey2(champB)}`, res);
   return res;
 }
 var MIN_SOLOQ_PAIR_GAMES = 20;
@@ -38869,7 +40127,7 @@ var RELIABLE_SOLOQ_PAIR_GAMES = 60;
 var K_PAIR_RESIDUAL = 45;
 function evaluatePairSynergy(channel, champA, champB) {
   const r = resolveSlice();
-  const key2 = `${channel}|${normKey(champA)}|${normKey(champB)}`;
+  const key2 = `${channel}|${normKey2(champA)}|${normKey2(champB)}`;
   const hit = pairEvalCache.get(key2);
   if (hit) return hit;
   const [roleA, roleB] = CHANNEL_ROLES[channel];
@@ -39010,7 +40268,7 @@ function collectTeamPairs(team) {
 }
 function evaluateTeamEmpiricalSynergies(ally, enemy) {
   const r = resolveSlice();
-  const k = `${ally.filter((p) => p.roleConfirmed !== false).map((p) => `${normKey(p.championId)}@${p.role}`).sort().join(",")}|${enemy.filter((p) => p.roleConfirmed !== false).map((p) => `${normKey(p.championId)}@${p.role}`).sort().join(",")}`;
+  const k = `${ally.filter((p) => p.roleConfirmed !== false).map((p) => `${normKey2(p.championId)}@${p.role}`).sort().join(",")}|${enemy.filter((p) => p.roleConfirmed !== false).map((p) => `${normKey2(p.championId)}@${p.role}`).sort().join(",")}`;
   const hit = teamSynergyCache.get(k);
   if (hit) return hit;
   const allyPairs = collectTeamPairs(ally);
@@ -39119,7 +40377,7 @@ function rawSingleDirectionMatchup(r, role, champA, champB) {
 }
 function evaluateEmpiricalMatchup(role, champA, champB) {
   const r = resolveSlice();
-  const key2 = `${role}|${normKey(champA)}|${normKey(champB)}`;
+  const key2 = `${role}|${normKey2(champA)}|${normKey2(champB)}`;
   const hit = matchupEvalCache.get(key2);
   if (hit) return hit;
   const fwd = rawSingleDirectionMatchup(r, role, champA, champB);
@@ -39137,7 +40395,7 @@ var RELIABLE_SOLOQ_PRIORITY_GAMES = 80;
 var K_CHAMP_WR = 50;
 function evaluateChampionDraftPriority(champId, role) {
   const r = resolveSlice();
-  const key2 = `${normKey(champId)}|${role || "*"}`;
+  const key2 = `${normKey2(champId)}|${role || "*"}`;
   const hit = priorityEvalCache.get(key2);
   if (hit) return hit;
   const rid = resolveChampId(r, champId);

@@ -4,6 +4,7 @@
  */
 
 export * from './types';
+export * from './boardTypes';
 export {
   compileCanonicalChampion,
   compileAllCanonicalChampions,
@@ -12,3 +13,9 @@ export {
   getCanonicalCacheStats,
   normKey,
 } from './compiler';
+export {
+  compileDraftBoardIR,
+  isChampionProvenAbsent,
+  isRoleProvenAbsent,
+  isThreatProvenAbsent,
+} from './boardCompiler';
