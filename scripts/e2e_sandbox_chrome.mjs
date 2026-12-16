@@ -690,6 +690,18 @@ try {
   step('26b. Overlay: runas e ítems con varias opciones razonadas', ok && /Jinx|Runas|Runes/.test(txt) && !/ovl\./.test(txt), txt.slice(0, 160).replace(/\n/g, ' | '));
 } catch (e) { step('26b. Overlay build', false, e.message); }
 
+// Escenario 26f: importar runas e ítems al cliente (puente simulado con ?importdemo=1)
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&build=1&importdemo=1` });
+  await waitFor(`document.querySelectorAll('[data-testid="overlay-import-runes"]').length >= 1 && document.querySelectorAll('[data-testid="overlay-import-items"]').length >= 1`, 30000);
+  await click(`document.querySelector('[data-testid="overlay-import-runes"]')`);
+  await click(`document.querySelector('[data-testid="overlay-import-items"]')`);
+  const sent = JSON.parse((await settleText(`JSON.stringify(window.__imports || [])`, /items/, 4000)) || '[]');
+  const runes = sent.find((x) => x[0] === 'runes')?.[1]; const items = sent.find((x) => x[0] === 'items')?.[1];
+  const shown = await ev(`document.querySelector('[data-testid="overlay-import-msg"]')?.innerText || ''`);
+  step('26f. Overlay: importar runas e ítems envía páginas válidas (9 runas, set con campeón)', !!runes && runes.selectedPerkIds?.length === 9 && !!items && items.associatedChampions?.length === 1 && items.blocks?.length >= 1 && shown.length > 0, `${shown}`);
+} catch (e) { step('26f. Importar runas e ítems', false, e.message); }
+
 await send('Emulation.clearDeviceMetricsOverride');
 // Escenario 27: scouting de rivales en el overlay (demo): etiquetas y consejos concretos
 try {

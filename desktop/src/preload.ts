@@ -44,6 +44,7 @@ if (trusted) contextBridge.exposeInMainWorld('draftmasterDesktop', {
     void ipcRenderer.invoke('companion:get').then((r: { live: unknown }) => { if (r.live) cb(r.live); });
     return () => ipcRenderer.removeListener('companion:live', handler);
   },
+  importBuild(kind: 'runes' | 'items', payload: unknown) { return ipcRenderer.invoke('build:import', kind, payload); },
   openHistory() { ipcRenderer.send('app:open-history'); },
   setClickThrough(enabled: boolean) { ipcRenderer.send('overlay:clickthrough', enabled); },
   hide() { ipcRenderer.send('overlay:hide'); },

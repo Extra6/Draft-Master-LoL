@@ -13,6 +13,8 @@ export interface DraftmasterDesktopBridge {
   onGame?: (cb: (g: LiveGame | null) => void) => () => void;
   onPostGame?: (cb: (g: PostGameMatchInput | null) => void) => () => void;
   onLive?: (cb: (g: unknown | null) => void) => () => void;
+  /** Escribe una página de runas o un set de ítems en el cliente de LoL. Solo en versiones nuevas de la app de escritorio. */
+  importBuild?: (kind: 'runes' | 'items', payload: unknown) => Promise<{ ok: true; detail: 'created' | 'updated' } | { ok: false; code: 'INVALID' | 'NO_CLIENT' | 'NO_SLOT' | 'FAILED'; reason?: string }>;
   openHistory?: () => void;
   setClickThrough: (enabled: boolean) => void;
   hide: () => void;

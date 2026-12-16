@@ -3,6 +3,8 @@ import { useTranslation } from '../i18n';
 import type { Role } from '../types';
 import { itemIconUrl, loadItemCatalog, loadRuneCatalog, runeIconUrl, type ItemCatalog, type RuneCatalog } from '../builds/itemCatalog';
 import { getLadderBuild } from '../builds/ladderBuilds';
+import { getDesktopBridge } from './bridge';
+import { buildItemSetPayload, buildRunePagePayload } from './buildImport';
 import { ladderItemAdjustments, ladderVs, loadLadderRelations } from '../utils/ladderRelations';
 import { recommendBuilds, recommendRunes, situationNeeds, teamProfile, type ItemWhy, type WhyCode } from '../builds/draftBuildReasoner';
 import type { TranslationKey } from '../i18n';
@@ -13,6 +15,20 @@ export default function OverlayBuild({ championId, championName, role, allies, e
   const [items, setItems] = useState<ItemCatalog | null>(null);
   const [runes, setRunes] = useState<RuneCatalog | null>(null);
   const [rel, setRel] = useState(false);
+  // Modo demo del navegador (?importdemo=1): simula la importación para poder probar los botones sin la app de escritorio.
+  const bridge = getDesktopBridge() ?? (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('importdemo') === '1'
+    ? { importBuild: async (k: string, p: unknown) => { ((window as unknown as { __imports?: unknown[] }).__imports ??= []).push([k, p]); return { ok: true as const, detail: 'created' as const }; } } : null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const importError = (code: string) => code === 'NO_CLIENT' ? t('ovl.import.err.NO_CLIENT') : code === 'NO_SLOT' ? t('ovl.import.err.NO_SLOT') : code === 'INVALID' ? t('ovl.import.err.INVALID') : t('ovl.import.err.FAILED');
+  const doImport = async (kind: 'runes' | 'items', payload: unknown, assumed = false) => {
+    if (!bridge?.importBuild || !payload) return;
+    setMsg(null);
+    try {
+      const r = await bridge.importBuild(kind as 'runes' | 'items', payload);
+      setMsg(r.ok ? { ok: true, text: t(kind === 'items' ? 'ovl.import.itemsOk' : assumed ? 'ovl.import.runesOkAssumed' : 'ovl.import.runesOk') }
+        : { ok: false, text: importError((r as { code: string }).code) });
+    } catch { setMsg({ ok: false, text: t('ovl.import.err.FAILED') }); }
+  };
   useEffect(() => {
     let on = true;
     loadItemCatalog().then((c) => on && setItems(c)).catch(() => {});
@@ -59,6 +75,10 @@ export default function OverlayBuild({ championId, championName, role, allies, e
                     <div className="text-[10px] text-sky-300">{t(`ovl.focus.${o.focus}` as TranslationKey)}</div>
                     <div className="text-[10px] text-lo-silver leading-snug">{[...o.main, ...o.sub].join(' · ')}{o.secondaryTree ? ` (${o.tree} + ${o.secondaryTree})` : ''}</div>
                     <div className="text-[10px] text-lo-silver/80 leading-snug">{o.why.map(why).join(' · ')}</div>
+                    {bridge?.importBuild && o.pageIds && (
+                      <button type="button" data-testid="overlay-import-runes" onClick={() => { const r = buildRunePagePayload(o.pageIds!, o.shards, championName); void doImport('runes', r.payload, r.shardsAssumed); }}
+                        className="mt-1 px-2 py-0.5 rounded border border-lo-gold/50 text-lo-gold text-[10px] font-bold hover:bg-lo-gold/10">{t('ovl.import.runes')}</button>
+                    )}
                   </div>
                 </div>
               );
@@ -78,8 +98,13 @@ export default function OverlayBuild({ championId, championName, role, allies, e
                 {o.items.some((i) => i.why.some((w) => w.code !== 'popular')) && (
                   <div className="text-[10px] text-lo-silver/80 leading-snug">{o.items.filter((i) => i.why.some((w) => w.code !== 'popular')).slice(0, 3).map((i) => `${i.name}: ${i.why.filter((w) => w.code !== 'popular').map(iWhy).filter(Boolean).join(', ')}`).join(' | ')}</div>
                 )}
+                {bridge?.importBuild && (
+                  <button type="button" data-testid="overlay-import-items" onClick={() => void doImport('items', buildItemSetPayload({ championId, role, title: `${championName} ${role}`, boots: o.boots?.id ?? null, core: o.items.map((i) => i.id) }))}
+                    className="px-2 py-0.5 rounded border border-lo-gold/50 text-lo-gold text-[10px] font-bold hover:bg-lo-gold/10">{t('ovl.import.items')}</button>
+                )}
               </div>
             ))}
+            {msg && <div role="status" data-testid="overlay-import-msg" className={`text-[10px] font-bold ${msg.ok ? 'text-emerald-300' : 'text-red-300'}`}>{msg.text}</div>}
             <div className="text-[9px] text-lo-silver/60">{t('ovl.note')}</div>
           </section>
         </>

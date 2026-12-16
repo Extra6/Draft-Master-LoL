@@ -6,7 +6,8 @@
  * - Descubre puerto y token desde la línea de comandos de LeagueClientUx (o el lockfile).
  * - Solo habla con 127.0.0.1; el certificado autofirmado del cliente se acepta ÚNICAMENTE para ese host.
  * - El token vive solo en memoria: nunca se registra en logs ni se guarda en disco.
- * - Solo lectura: no envía acciones al cliente (no elige, banea ni confirma nada).
+ * - Lectura de estado y, solo cuando el usuario lo pide con un botón, escritura de páginas de runas y sets de ítems (ver buildImportLcu.ts).
+ * - Nunca elige, banea ni confirma nada en la partida.
  */
 import https from 'node:https';
 import fs from 'node:fs';
@@ -99,34 +100,46 @@ export async function discoverCredentials(): Promise<LcuCredentials | null> {
 
 export type LcuFetchResult<T> = { ok: true; status: number; data: T } | { ok: false; status: number };
 
-export function lcuGet<T = unknown>(creds: LcuCredentials, urlPath: string, timeoutMs = 4000): Promise<LcuFetchResult<T>> {
+export type LcuMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+/** Pedido genérico a la API local (solo 127.0.0.1). Con cuerpo, lo envía como JSON. */
+export function lcuRequest<T = unknown>(creds: LcuCredentials, method: LcuMethod, urlPath: string, body?: unknown, timeoutMs = 4000): Promise<LcuFetchResult<T>> {
   return new Promise((resolve) => {
+    const payload = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf8');
     const req = https.request(
       {
         host: '127.0.0.1',
         port: creds.port,
         path: urlPath,
-        method: 'GET',
-        headers: { Authorization: 'Basic ' + Buffer.from(`riot:${creds.token}`).toString('base64'), Accept: 'application/json' },
+        method,
+        headers: {
+          Authorization: 'Basic ' + Buffer.from(`riot:${creds.token}`).toString('base64'), Accept: 'application/json',
+          ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': String(payload.length) } : {}),
+        },
         // Certificado autofirmado de Riot: se acepta solo porque el destino está fijado a 127.0.0.1.
         rejectUnauthorized: false,
         timeout: timeoutMs,
       },
       (res) => {
-        let body = '';
+        let text = '';
         res.setEncoding('utf8');
-        res.on('data', (c) => { body += c; });
+        res.on('data', (c) => { text += c; });
         res.on('end', () => {
           const status = res.statusCode ?? 0;
           if (status < 200 || status >= 300) return resolve({ ok: false, status });
-          try { resolve({ ok: true, status, data: JSON.parse(body) as T }); } catch { resolve({ ok: false, status }); }
+          if (!text.trim()) return resolve({ ok: true, status, data: null as T });
+          try { resolve({ ok: true, status, data: JSON.parse(text) as T }); } catch { resolve({ ok: false, status }); }
         });
       },
     );
     req.on('timeout', () => { req.destroy(); resolve({ ok: false, status: 0 }); });
     req.on('error', () => resolve({ ok: false, status: 0 }));
+    if (payload) req.write(payload);
     req.end();
   });
+}
+
+export function lcuGet<T = unknown>(creds: LcuCredentials, urlPath: string, timeoutMs = 4000): Promise<LcuFetchResult<T>> {
+  return lcuRequest<T>(creds, 'GET', urlPath, undefined, timeoutMs);
 }
 
 /** Live Client Data API del juego en curso (puerto 2999, sin autenticación, solo 127.0.0.1, certificado autofirmado). */

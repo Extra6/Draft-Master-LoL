@@ -89,6 +89,8 @@ export type WhyCode = { code: 'longFights' | 'burst' | 'mobility' | 'tank' | 'po
 export interface RuneOption {
   keystoneId: number; keystone: string; tree: string; secondaryTree: string | null;
   main: string[]; sub: string[]; shards: number[] | null;
+  /** Ids de la página completa (para importarla al cliente): árbol principal, secundario y las 6 runas (4 + 2). */
+  pageIds: { primary: number; secondary: number; main: number[]; sub: number[] } | null;
   games: number; pickRate: number; winRate: number;
   /** Rasgo dominante del encaje (define la etiqueta de la opción). */
   focus: Trait; why: WhyCode[]; score: number;
@@ -128,6 +130,7 @@ export function recommendRunes(b: CompactBuild, runes: RuneCatalog | null, needs
       keystoneId: r.id, keystone: r.info?.name ?? `#${r.id}`, tree: r.tree,
       secondaryTree: r.page ? runes.trees.get(r.page.secondary) ?? null : null,
       main: r.page ? r.page.main.slice(1).map(nm) : [], sub: r.page ? r.page.sub.map(nm) : [], shards,
+      pageIds: r.page ? { primary: r.page.primary, secondary: r.page.secondary, main: [...r.page.main], sub: [...r.page.sub] } : null,
       games: Math.round(r.n), pickRate: Math.round((r.n / b.n) * 1000) / 10, winRate: Math.round((r.w / r.n) * 1000) / 10,
       focus: r.topTrait, why, score,
     };

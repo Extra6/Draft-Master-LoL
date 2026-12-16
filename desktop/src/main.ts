@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { autoUpdater } from 'electron-updater';
 import { setupAutoUpdate, type UpdateState } from './updater';
-import { watchChampSelect, fetchLiveClientData, type LcuStatus } from '../../src/companion/lcuClient';
+import { applyItemSet, applyRunePage, requesterFor } from '../../src/companion/buildImportLcu';
+import { watchChampSelect, fetchLiveClientData, discoverCredentials, type LcuStatus } from '../../src/companion/lcuClient';
 import type { LcuSession } from '../../src/companion/lcuMapper';
 
 const WEB_ROOT = path.join(__dirname, '..', 'web');
@@ -217,6 +218,16 @@ if (!gotLock) { app.quit(); } else {
 
     ipcMain.handle('companion:get', () => ({ session: lastSession, status: lastStatus, profile: lastProfile, game: lastGame, postGame: lastPostGame, live: lastLive }));
     ipcMain.on('app:open-history', () => openHistoryWindow());
+    // Importar runas / ítems al cliente: solo desde nuestras ventanas (origen propio) y con el pedido revalidado antes de escribir.
+    ipcMain.handle('build:import', async (e, kind: unknown, payload: unknown) => {
+      const origin = (() => { try { return new URL(e.senderFrame?.url ?? '').origin; } catch { return ''; } })();
+      if (origin !== new URL(REMOTE_URL).origin && origin !== `http://127.0.0.1:${port}`) return { ok: false, code: 'INVALID', reason: 'origen' };
+      if (kind !== 'runes' && kind !== 'items') return { ok: false, code: 'INVALID', reason: 'tipo' };
+      const creds = await discoverCredentials();
+      if (!creds) return { ok: false, code: 'NO_CLIENT' };
+      const req = requesterFor(creds);
+      return kind === 'runes' ? applyRunePage(req, payload) : applyItemSet(req, payload);
+    });
     ipcMain.on('overlay:clickthrough', (_e, v: unknown) => { setClickThrough(Boolean(v)); refreshTray(); });
     ipcMain.on('overlay:hide', () => overlay?.hide());
     // Panel completo: ventana ancha centrada en la pantalla; al volver se restaura el tamaño y la posición anteriores.
