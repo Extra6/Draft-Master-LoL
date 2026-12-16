@@ -690,6 +690,15 @@ try {
   step('26b. Overlay: runas e ítems con varias opciones razonadas', ok && /Jinx|Runas|Runes/.test(txt) && !/ovl\./.test(txt), txt.slice(0, 160).replace(/\n/g, ' | '));
 } catch (e) { step('26b. Overlay build', false, e.message); }
 
+// Escenario 26g: tarjeta de bienvenida cuando no hay cliente ni draft
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&idle=1` });
+  await waitFor(`!!document.querySelector('[data-testid="overlay-welcome"]')`, 30000);
+  const w = JSON.parse(await ev(`JSON.stringify(['app','client','account'].map(k => document.querySelector('[data-testid="overlay-welcome-' + k + '"]')?.getAttribute('data-done')))`));
+  const txt = await ev(`document.querySelector('[data-testid="overlay-welcome"]')?.innerText || ''`);
+  step('26g. Overlay sin cliente: bienvenida con pasos (app lista, cliente y cuenta pendientes) y atajos', w[0] === 'true' && w[1] === 'false' && w[2] === 'false' && /Ctrl\+Shift\+O/.test(txt), JSON.stringify(w));
+} catch (e) { step('26g. Bienvenida del overlay', false, e.message); }
+
 // Escenario 26f: importar runas e ítems al cliente (puente simulado con ?importdemo=1)
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&build=1&importdemo=1` });

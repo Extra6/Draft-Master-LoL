@@ -268,6 +268,8 @@ export function watchChampSelect(
   onProfile?: (p: LcuProfileRaw) => void,
   onGame?: (g: LiveGame | null) => void,
   onPostGame?: (pg: PostGameMatchInput | null) => void,
+  /** Solo para pruebas: reemplaza el descubrimiento de credenciales y el GET al cliente. */
+  io: { discover: () => Promise<LcuCredentials | null>; get: <T>(c: LcuCredentials, path: string) => Promise<LcuFetchResult<T>> } = { discover: discoverCredentials, get: lcuGet },
 ): ChampSelectWatcher {
   let stopped = false;
   let creds: LcuCredentials | null = null;
@@ -290,7 +292,7 @@ export function watchChampSelect(
     try {
       if (!creds && Date.now() - lastDiscovery > 3000) {
         lastDiscovery = Date.now();
-        creds = await discoverCredentials();
+        creds = await io.discover();
       }
       if (!creds) { setStatus('CLIENT_CLOSED'); if (lastRaw) { lastRaw = ''; onSession(null); } return; }
       // Perfil del jugador: al conectar y luego cada 15 min (nunca bloquea el sondeo de champ select).
@@ -299,7 +301,7 @@ export function watchChampSelect(
         const c = creds;
         void fetchProfileRaw(c).then((p) => { if (p) { lastProfile = Date.now(); onProfile(p); } else lastProfile = Date.now() - 14 * 60 * 1000; }).finally(() => { profileBusy = false; });
       }
-      const r = await lcuGet<LcuSession>(creds, '/lol-champ-select/v1/session');
+      const r = await io.get<LcuSession>(creds, '/lol-champ-select/v1/session');
       if (r.ok) {
         setStatus('CHAMP_SELECT');
         wasInLiveGame = false;
@@ -346,6 +348,8 @@ export function watchChampSelect(
         setStatus('CLIENT_CLOSED');
         if (lastRaw) { lastRaw = ''; onSession(null); }
       }
+    } catch {
+      // Un error inesperado en un ciclo no debe tumbar el proceso principal ni detener el sondeo: se reintenta en el próximo.
     } finally {
       if (!stopped) setTimeout(tick, intervalMs);
     }

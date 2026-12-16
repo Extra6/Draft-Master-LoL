@@ -5,6 +5,7 @@ import { getAllChampions } from '../services/lolService';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
+import { OverlayWelcome } from './OverlayWelcome';
 import ScoutingPanel from './ScoutingPanel';
 import PostGamePanel from './PostGamePanel';
 import MatchupCoachCard from '../matchup/MatchupCoachCard';
@@ -179,11 +180,12 @@ export default function OverlayApp() {
   const demoPost = demo && demoParams.get('postgame') === '1';
   const demoLive = demo && demoParams.get('live') === '1';
   const demoBuild = demo && demoParams.get('build') === '1';
+  const demoIdle = demo && demoParams.get('idle') === '1'; // sin cliente ni draft: muestra la tarjeta de bienvenida
   const champions = useChampions();
   const wide = useWideLayout();
-  const [session, setSession] = useState<LcuSession | null>(demo && !demoPost ? (demoBuild ? DEMO_SESSION_DONE : DEMO_SESSION) : null);
-  const [status, setStatus] = useState<CompanionConnectionStatus>(demo && !demoPost ? 'CHAMP_SELECT' : 'CLIENT_CLOSED');
-  const [profileRaw, setProfileRaw] = useState<LcuProfileRaw | null>(demo ? DEMO_PROFILE_RAW : null);
+  const [session, setSession] = useState<LcuSession | null>(demo && !demoPost && !demoIdle ? (demoBuild ? DEMO_SESSION_DONE : DEMO_SESSION) : null);
+  const [status, setStatus] = useState<CompanionConnectionStatus>(demo && !demoPost && !demoIdle ? 'CHAMP_SELECT' : 'CLIENT_CLOSED');
+  const [profileRaw, setProfileRaw] = useState<LcuProfileRaw | null>(demo && !demoIdle ? DEMO_PROFILE_RAW : null);
   const [game, setGame] = useState<LiveGame | null>(demoScout ? DEMO_LIVE_GAME : null);
   const [postGame, setPostGame] = useState<PostGameMatchInput | null>(demoPost ? DEMO_POST_GAME : null);
   const [lastSavedPostGame, setLastSavedPostGame] = useState<PostGameMatchInput | null>(demoPost ? DEMO_POST_GAME : null);
@@ -368,6 +370,8 @@ export default function OverlayApp() {
               {t('overlay.post.openLast')}
             </button>
           )}
+
+          {!state && !game && !postGame && !live && <OverlayWelcome status={status} hasAccount={!!profileRaw?.puuid} demo={demo} />}
 
           {state && !game && (
             <>

@@ -158,6 +158,10 @@ function openHistoryWindow() {
   historyWindow.on('closed', () => { historyWindow = null; });
 }
 
+// Un error suelto en un sondeo o una consulta no debe cerrar la app ni mostrar el diálogo de error de Electron: se registra y se sigue.
+process.on('unhandledRejection', (e) => console.error('[companion] promesa rechazada sin manejar:', e));
+process.on('uncaughtException', (e) => console.error('[companion] excepción sin capturar:', e));
+
 let updateState: UpdateState = { kind: 'idle' };
 let updater: { check: () => Promise<UpdateState> } | null = null;
 function updateLabel(): string {
