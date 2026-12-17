@@ -226,7 +226,11 @@ const order = pe.map((p, i) => ({ p, y: te[i].blueWon })).sort((a, b) => a.p - b
 for (let b = 0; b < 5; b++) { const seg = order.slice(Math.floor((b * order.length) / 5), Math.floor(((b + 1) * order.length) / 5)); if (!seg.length) continue; rel.push({ lo: seg[0].p, hi: seg[seg.length - 1].p, n: seg.length, pred: seg.reduce((a, x) => a + x.p, 0) / seg.length, real: seg.filter((x) => x.y).length / seg.length }); }
 console.log('  Fiabilidad (quintiles de probabilidad del motor recalibrado: predicha → real): ' + rel.map((x) => `${pct(x.pred)}→${pct(x.real)} (n=${x.n})`).join(' · '));
 console.log('  Regla: solo vale cambiar el motor si el aprendido mejora acierto Y log-loss frente al motor recalibrado por más que el IC95%.');
-const learned = { n: nT, lambda: bestLam, constant: constScore, engine: engScore, roles: rolesScore, learned: learnScore, reliability: rel };
+// Pesos para mostrar una probabilidad honesta en la app: se ajustan sobre las partidas de PRUEBA (sus puntajes de línea/comp. no vieron su resultado).
+const wCal = ridge(te, F_ENGINE, false, 0);
+const calScore = score(probs(wCal, F_ENGINE, te), te);
+console.log(`  PESOS_CALIBRACION [sesgo azul, línea/10, comp/10] = ${JSON.stringify(wCal.map((v) => Number(v.toFixed(4))))} (n=${nT}; log-loss ${calScore.logloss.toFixed(4)} vs constante ${constScore.logloss.toFixed(4)})`);
+const learned = { calibration: { weights: wCal, n: nT, logloss: calScore.logloss }, n: nT, lambda: bestLam, constant: constScore, engine: engScore, roles: rolesScore, learned: learnScore, reliability: rel };
 
 // ---- Motores retadores (solo investigación): ideas simples y distintas, medidas con las mismas partidas de prueba y contra el motor actual.
 import { CHALLENGERS, type DraftLookups } from '../src/research/challengerEngines';
