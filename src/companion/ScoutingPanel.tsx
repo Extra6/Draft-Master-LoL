@@ -55,6 +55,24 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
   }, [game, fetcher]);
 
   const byId = new Map(champions.map((c) => [c.id.toLowerCase(), c]));
+  // Si Riot no responde para nadie, una sola línea con los rivales en vez de 5 tarjetas con el mismo error.
+  const allFailed = game.enemies.length > 0 && game.enemies.every((e) => entries[e.puuid]?.status === 'error');
+  if (allFailed) {
+    return (
+      <div data-testid="overlay-scouting" className="space-y-1.5">
+        <div className="text-[10px] uppercase text-lo-silver/80">{t('overlay.scout.title')}</div>
+        <div className="rounded border border-white/10 bg-white/5 p-1.5 flex items-center gap-2" data-testid="overlay-scout-unavailable">
+          <div className="flex gap-1 shrink-0">
+            {game.enemies.map((e) => {
+              const champ = e.championId ? byId.get(e.championId.toLowerCase()) : undefined;
+              return champ ? <img key={e.puuid} src={champ.image} alt={champ.name} width={22} height={22} className="rounded border border-white/20" draggable={false} /> : <div key={e.puuid} className="w-[22px] h-[22px] rounded bg-white/10" />;
+            })}
+          </div>
+          <div className="text-[10px] text-amber-300 leading-snug">{t('overlay.scout.unavailable')}</div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div data-testid="overlay-scouting" className="space-y-1.5">
       <div className="flex justify-between text-[10px] uppercase text-lo-silver/80">

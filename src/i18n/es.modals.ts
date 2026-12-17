@@ -711,7 +711,7 @@ export const esModalsMessages = {
   'overlay.tag.LOW_SAMPLE': 'Pocos datos',
   'overlay.scout.title': 'Scouting rival',
   'overlay.scout.loading': 'Analizando…',
-  'overlay.scout.unavailable': 'Scouting no disponible (servidor de Riot sin conexión o sin clave)',
+  'overlay.scout.unavailable': 'Scouting no disponible por ahora (sin conexión con Riot)',
   'overlay.scout.record': '{wr}% en {n} partidas',
   'overlay.scout.last5': 'Últimas 5: {w}-{l}',
   'overlay.scout.champ': 'Con el pick: {g} partidas, {wr}%',

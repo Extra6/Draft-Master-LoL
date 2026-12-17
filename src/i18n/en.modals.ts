@@ -711,7 +711,7 @@ export const enModalsMessages = {
   'overlay.tag.LOW_SAMPLE': 'Low sample',
   'overlay.scout.title': 'Enemy scouting',
   'overlay.scout.loading': 'Analyzing…',
-  'overlay.scout.unavailable': 'Scouting unavailable (Riot server offline or no key)',
+  'overlay.scout.unavailable': 'Scouting unavailable for now (no connection to Riot)',
   'overlay.scout.record': '{wr}% over {n} games',
   'overlay.scout.last5': 'Last 5: {w}-{l}',
   'overlay.scout.champ': 'On pick: {g} games, {wr}%',
