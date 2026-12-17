@@ -118,7 +118,7 @@ function createOverlay(): BrowserWindow {
   const win = new BrowserWindow({
     width: saved?.width ?? 480, height: saved?.height ?? Math.min(900, workArea.height - 60), minWidth: 340, minHeight: 360,
     x: saved?.x ?? workArea.x + workArea.width - 500, y: saved?.y ?? workArea.y + 40,
-    show: false, frame: true, resizable: true, alwaysOnTop: true, autoHideMenuBar: true, title: 'Draftmaster Companion',
+    show: false, frame: true, resizable: true, minimizable: true, maximizable: true, closable: true, alwaysOnTop: true, autoHideMenuBar: true, title: 'Draftmaster Companion',
     backgroundColor: '#08101a', icon: nativeImage.createFromPath(ICON_PATH),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: [`--dm-origins=${REMOTE_URL},http://127.0.0.1:${port}`] },
   });
@@ -141,11 +141,13 @@ function createOverlay(): BrowserWindow {
 }
 
 function showOverlay(inactive = true) {
-  if (!overlay) return;
+  if (!overlay || overlay.isDestroyed()) return;
+  // Una ventana minimizada solo la restaura una acción explícita (atajo, bandeja): los avisos automáticos respetan que la minimizaste.
+  if (overlay.isMinimized()) { if (inactive) return; overlay.restore(); }
   if (inactive) overlay.showInactive(); else overlay.show();
   overlay.setAlwaysOnTop(true, 'screen-saver');
 }
-function toggleOverlay() { if (overlay?.isVisible()) overlay.hide(); else showOverlay(false); }
+function toggleOverlay() { if (overlay && !overlay.isDestroyed() && overlay.isVisible() && !overlay.isMinimized()) overlay.hide(); else showOverlay(false); }
 function setClickThrough(v: boolean) {
   clickThrough = v;
   // forward: el overlay sigue recibiendo el movimiento del mouse para reactivar los botones al pasar por encima.
@@ -254,6 +256,8 @@ if (!gotLock) { app.quit(); } else {
     // Panel completo: ventana ancha centrada en la pantalla; al volver se restaura el tamaño y la posición anteriores.
     ipcMain.on('overlay:expand', (_e, expanded: unknown) => {
       if (!overlay || overlay.isDestroyed()) return;
+      if (overlay.isMaximized()) overlay.unmaximize();
+      if (overlay.isMinimized()) overlay.restore();
       const { workArea } = screen.getDisplayMatching(overlay.getBounds());
       if (expanded) {
         narrowBounds = overlay.getBounds();

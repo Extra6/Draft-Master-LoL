@@ -743,6 +743,27 @@ try {
   await send('Emulation.clearDeviceMetricsOverride');
 } catch (e) { step('28b. Sin scroll en partida', false, e.message); }
 
+// Escenario 28c: pre partida (draft, build, bienvenida) y post partida (4 pestañas) entran sin scroll en la ventana (480x820 útiles)
+try {
+  await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 820, deviceScaleFactor: 1, mobile: false });
+  const measure = async () => JSON.parse(await ev(`(() => { const el = document.querySelector('[data-testid="overlay-root"] .overflow-y-auto'); return el ? JSON.stringify({ sh: el.scrollHeight, ch: el.clientHeight }) : 'null'; })()`));
+  const res = {};
+  for (const [name, q, ready] of [['draft', '?overlay=1', 'overlay-picks'], ['build', '?overlay=1&build=1', 'overlay-build'], ['idle', '?overlay=1&idle=1', 'overlay-welcome'], ['postgame', '?overlay=1&postgame=1', 'overlay-postgame']]) {
+    await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/${q}` });
+    await waitFor(`!!document.querySelector('[data-testid="${ready}"]')`, 30000);
+    await settle(600);
+    res[name] = await measure();
+  }
+  for (const tabId of ['phases', 'deaths', 'patterns']) {
+    await click(`document.querySelector('[data-testid="postgame-tab-${tabId}"]')`);
+    await settle(500);
+    res['pg-' + tabId] = await measure();
+  }
+  const bad = Object.entries(res).filter(([, m]) => !m || m.sh > m.ch + 2).map(([k]) => k);
+  step('28c. Pre y post partida entran sin scroll (draft, build, bienvenida, post-partida y sus pestañas)', bad.length === 0, JSON.stringify(res));
+  await send('Emulation.clearDeviceMetricsOverride');
+} catch (e) { step('28c. Sin scroll pre/post partida', false, e.message); }
+
 // Escenario 29: Post-game Analysis en el overlay (demo): resumen por impacto, fases/oro, muertes con consecuencias y patrones recurrentes
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&postgame=1` });
