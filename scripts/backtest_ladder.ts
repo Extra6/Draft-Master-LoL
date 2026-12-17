@@ -228,6 +228,10 @@ console.log('  Fiabilidad (quintiles de probabilidad del motor recalibrado: pred
 console.log('  Regla: solo vale cambiar el motor si el aprendido mejora acierto Y log-loss frente al motor recalibrado por más que el IC95%.');
 const learned = { n: nT, lambda: bestLam, constant: constScore, engine: engScore, roles: rolesScore, learned: learnScore, reliability: rel };
 
+// --dump <archivo> (o DM_BACKTEST_DUMP): predicción por partida, para comparar dos versiones del motor sobre EXACTAMENTE las mismas partidas.
+const dumpOut = arg('dump', process.env.DM_BACKTEST_DUMP || '');
+if (dumpOut) fs.writeFileSync(dumpOut, JSON.stringify(rows.map((r) => ({ id: `${r.t}:${r.keys.join(',')}`, p: r.p, lane: r.lane, comp: r.comp, blueWon: r.blueWon }))));
+
 // --json <archivo>: resumen máquina-legible (lo usa scripts/record_backtest.ts para el historial semanal).
 const jsonOut = arg('json', '');
 if (jsonOut) {

@@ -1,0 +1,47 @@
+name: Comparar dos versiones del motor (mismas partidas)
+
+# Mide el motor de una referencia anterior y el actual sobre exactamente las mismas partidas (caché de refresh-ladder)
+# y hace una prueba pareada. Responde "¿este cambio del motor mejoró o empeoró la precisión?".
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 'Commit o rama del motor anterior'
+        default: 'ef34d3c'
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: nuevo }
+      - uses: actions/checkout@v4
+        with: { path: viejo, ref: "${{ github.event.inputs.base }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Instalar dependencias (nuevo y viejo)
+        run: |
+          (cd nuevo && npm ci --no-audit --no-fund)
+          (cd viejo && npm ci --no-audit --no-fund)
+      - name: Restaurar caché de partidas
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            nuevo/.cache/ladder
+            nuevo/.cache/master
+          key: ladder-compare-${{ github.run_id }}
+          restore-keys: ladder-
+      - name: Compartir la caché con la versión vieja
+        run: mkdir -p viejo/.cache && ln -s "$PWD/nuevo/.cache/ladder" viejo/.cache/ladder && ln -s "$PWD/nuevo/.cache/master" viejo/.cache/master
+      - name: Usar los scripts de medición actuales sobre el código del motor viejo
+        run: cp nuevo/scripts/backtest_ladder.ts nuevo/scripts/record_backtest.ts viejo/scripts/
+      - name: Backtest con el motor viejo
+        working-directory: viejo
+        run: DM_BACKTEST_DUMP="$GITHUB_WORKSPACE/viejo.json" npx tsx scripts/record_backtest.ts --dry-run | tail -3
+      - name: Backtest con el motor nuevo
+        working-directory: nuevo
+        run: DM_BACKTEST_DUMP="$GITHUB_WORKSPACE/nuevo.json" npx tsx scripts/record_backtest.ts --dry-run | tail -3
+      - name: Comparación pareada
+        working-directory: nuevo
+        run: npx tsx scripts/compare_backtests.ts "$GITHUB_WORKSPACE/viejo.json" "$GITHUB_WORKSPACE/nuevo.json"
