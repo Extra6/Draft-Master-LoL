@@ -261,6 +261,7 @@ export default function OverlayApp() {
     try { return getBuilderRecommendationsDeterministic(state.draft, 'BAN', champions, undefined, state.mySide, { maxBanRecs: cfg.bans }).recommendations.slice(0, cfg.bans).map((r) => ({ ...r, baseScore: r.overallScore ?? 50, personal: { comfort: 'KNOWN' as ComfortLevel, bonus: 0, note: '' } })); } catch { return []; }
   }, [state, champions, cfg.bans]);
   const [tab, setTab] = useState<'auto' | 'draft' | 'build'>('auto');
+  const [gameTab, setGameTab] = useState<'lane' | 'scout'>('lane');
   const me = state?.allies.find((a) => a.isMe);
   const buildChamp = me?.championId ?? null;
   const allyIds = state ? state.allies.filter((a) => !a.isMe && a.championId).map((a) => a.championId as string) : [];
@@ -322,11 +323,15 @@ export default function OverlayApp() {
               <div className="flex gap-1" role="tablist">
                 {(['draft', 'build'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-${k}`} aria-selected={(k === 'build') === showBuild} disabled={k === 'build' && !buildChamp} onClick={() => setTab(k)} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase disabled:opacity-30 ${(k === 'build') === showBuild ? 'bg-lo-gold/30 text-white' : 'text-lo-silver'}`}>{t(`ovl.tab.${k}` as TranslationKey)}</button>)}
               </div>
+            ) : game && game.enemies.length > 0 ? (
+              <div className="flex gap-1" role="tablist">
+                {(['lane', 'scout'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-game-${k}`} aria-selected={gameTab === k} onClick={() => setGameTab(k)} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${gameTab === k ? 'bg-lo-gold/30 text-white' : 'text-lo-silver'}`}>{t(k === 'lane' ? 'ovl.tab.lane' : 'ovl.tab.scout')}</button>)}
+              </div>
             ) : <span>{demo ? t('overlay.demo') : statusText}</span>}
             {secondsLeft !== null && state && <span className={`font-mono ${secondsLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-lo-gold'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>}
           </div>
 
-          {game && (() => {
+          {game && (gameTab === 'lane' || game.enemies.length === 0) && (() => {
             const me = game.allies.find((p) => p.puuid === game.myPuuid);
             const opp = me?.role ? game.enemies.find((e) => e.role === me.role) : undefined;
             if (!me?.championId || !me.role || !opp?.championId) return null;
@@ -342,7 +347,7 @@ export default function OverlayApp() {
             );
           })()}
 
-          {game && game.enemies.length > 0 && (
+          {game && game.enemies.length > 0 && gameTab === 'scout' && (
             <ScoutingPanel game={game} champions={champions} demo={demo} fetcher={demo ? async (p) => demoScoutData(p.puuid) : undefined} />
           )}
 

@@ -715,6 +715,8 @@ await send('Emulation.clearDeviceMetricsOverride');
 // Escenario 27: scouting de rivales en el overlay (demo): etiquetas y consejos concretos
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&scout=1` });
+  await waitFor(`!!document.querySelector('[data-testid="overlay-tab-game-scout"]')`, 30000);
+  await click(`document.querySelector('[data-testid="overlay-tab-game-scout"]')`);
   const ok27 = await waitFor(`document.querySelectorAll('[data-testid="overlay-scout-tags"] span').length >= 2`, 30000);
   const txt = await ev(`document.querySelector('[data-testid="overlay-scouting"]')?.innerText || ''`);
   step('27. Scouting: etiquetas (OTP) y consejos accionables por rival', ok27 && /OTP/.test(txt) && /→/.test(txt), txt.slice(0, 160).replace(/\n/g, ' | '));
@@ -722,10 +724,24 @@ try {
 
 // Escenario 28: Matchup Coach en el overlay en partida (demo): tu línea con ventanas de poder
 try {
+  await click(`document.querySelector('[data-testid="overlay-tab-game-lane"]')`);
   const ok28 = await waitFor(`!!document.querySelector('[data-testid="overlay-coach"] [data-testid="coach-windows"]')`, 30000);
   const t28 = await ev(`document.querySelector('[data-testid="overlay-coach"]')?.innerText || ''`);
   step('28. Matchup Coach: ventanas de poder, trades y all-in', ok28 && /Trades/.test(t28) && /All-in/.test(t28) && /\[(Lectura|Dato|Mecánica)\]/i.test(t28), t28.slice(0, 120).replace(/\n/g, ' | '));
 } catch (e) { step('28. Matchup Coach', false, e.message); }
+
+// Escenario 28b: en partida todo entra en la ventana del overlay (480x820 útiles) sin scroll, en cada pestaña
+try {
+  await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 820, deviceScaleFactor: 1, mobile: false });
+  const fit = async (tabId) => {
+    await click(`document.querySelector('[data-testid="${tabId}"]')`);
+    await settle(400);
+    return JSON.parse(await ev(`(() => { const el = document.querySelector('[data-testid="overlay-root"] .overflow-y-auto'); return JSON.stringify({ sh: el.scrollHeight, ch: el.clientHeight }); })()`));
+  };
+  const a = await fit('overlay-tab-game-lane'); const b = await fit('overlay-tab-game-scout');
+  step('28b. En partida entra todo sin scroll (Tu línea y Scouting)', a.sh <= a.ch + 2 && b.sh <= b.ch + 2, JSON.stringify({ lane: a, scout: b }));
+  await send('Emulation.clearDeviceMetricsOverride');
+} catch (e) { step('28b. Sin scroll en partida', false, e.message); }
 
 // Escenario 29: Post-game Analysis en el overlay (demo): resumen por impacto, fases/oro, muertes con consecuencias y patrones recurrentes
 try {

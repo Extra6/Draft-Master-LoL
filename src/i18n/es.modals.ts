@@ -648,6 +648,8 @@ export const esModalsMessages = {
   'ovl.banned.theirs': 'Bans rival',
   'ovl.tab.draft': 'Draft',
   'ovl.tab.build': 'Build',
+  'ovl.tab.lane': 'Tu línea',
+  'ovl.tab.scout': 'Scouting',
   'ovl.focus.burst': 'Daño explosivo',
   'ovl.focus.sustained': 'Duelos y peleas largas',
   'ovl.focus.mobility': 'Movilidad',

@@ -648,6 +648,8 @@ export const enModalsMessages = {
   'ovl.banned.theirs': 'Enemy bans',
   'ovl.tab.draft': 'Draft',
   'ovl.tab.build': 'Build',
+  'ovl.tab.lane': 'Your lane',
+  'ovl.tab.scout': 'Scouting',
   'ovl.focus.burst': 'Burst damage',
   'ovl.focus.sustained': 'Long fights and duels',
   'ovl.focus.mobility': 'Mobility',
