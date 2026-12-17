@@ -7,7 +7,7 @@ on:
     inputs:
       base:
         description: 'Commit o rama del motor anterior'
-        default: 'ef34d3c'
+        default: 'ef34d3cd301ea3743590f1f68e0ad317884458b8'
 
 jobs:
   compare:
