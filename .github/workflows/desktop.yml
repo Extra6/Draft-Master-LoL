@@ -6,6 +6,9 @@ on:
     tags: ['companion-v*']
     paths: ['desktop/**', 'src/companion/**', 'scripts/build_desktop.mjs']
 
+permissions:
+  contents: write # publicar la release con el token automático del workflow (el repo es público)
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -27,13 +30,10 @@ jobs:
         with:
           name: draftmaster-companion-windows
           path: desktop/release/*.exe
-      # Publica instalador + latest.yml en el repo público de releases (de ahí lee la app para auto-actualizarse).
-      # Requiere el secret RELEASES_TOKEN (token con permiso de contenido sobre Extra6/Draftmaster-Releases).
+      # Publica instalador + latest.yml como release de este mismo repo (público); de ahí lee la app para auto-actualizarse.
       - name: Publicar release para la auto-actualización
         if: startsWith(github.ref, 'refs/tags/companion-v')
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then echo "::warning::Falta el secret RELEASES_TOKEN: no se publica la release (el instalador queda como artifact)."; exit 0; fi
-          cd desktop && npx electron-builder --win --publish always
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: cd desktop && npx electron-builder --win --publish always
