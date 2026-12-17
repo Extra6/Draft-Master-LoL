@@ -8,7 +8,24 @@ import type { LiveGame, LivePlayer } from './liveGame';
 
 export type ScoutFetcher = (p: LivePlayer, region: string) => Promise<{ matches: RiotMatchLogEntry[]; masteries: RiotMasteryEntry[] }>;
 
-const REGIONS = new Set(['LA1', 'LA2', 'NA1', 'EUW1', 'EUN1', 'KR', 'BR1', 'JP1']);
+const REGIONS = new Set(['LA1', 'LA2', 'NA1', 'EUW1', 'EUN1', 'KR', 'BR1', 'JP1', 'OC1', 'TR1', 'RU']);
+/** El cliente de LoL informa la región con nombres propios (EUW, NA, LAS…), distintos de los códigos de plataforma de la API de Riot. */
+const REGION_ALIAS: Record<string, string> = { EUW: 'EUW1', EUNE: 'EUN1', NA: 'NA1', BR: 'BR1', JP: 'JP1', OCE: 'OC1', OC: 'OC1', TR: 'TR1', LAN: 'LA1', LAS: 'LA2' };
+export function toPlatformRegion(region: string | null | undefined): string {
+  const r = (region ?? '').trim().toUpperCase();
+  return REGION_ALIAS[r] ?? r;
+}
+export type ScoutFailure = 'config' | 'auth' | 'rate' | 'region' | 'player' | 'network';
+export function classifyScoutError(e: unknown): ScoutFailure {
+  const code = (e as { code?: string } | null)?.code ?? '';
+  const status = (e as { status?: number } | null)?.status ?? 0;
+  if (code === 'RIOT_API_NOT_CONFIGURED') return 'config';
+  if (code === 'RIOT_AUTH_ERROR' || status === 401 || status === 403) return 'auth';
+  if (code === 'RIOT_RATE_LIMITED' || status === 429) return 'rate';
+  if (code === 'RIOT_INVALID_REGION' || code === 'REGION_UNSUPPORTED') return 'region';
+  if (code === 'RIOT_INVALID_PUUID' || code === 'RIOT_NOT_FOUND' || code === 'RIOT_SUMMONER_NOT_IN_REGION' || status === 404) return 'player';
+  return 'network';
+}
 
 const realFetcher: ScoutFetcher = async (p, region) => {
   const r = await syncRiotPlayer({ puuid: p.puuid, region: region as RiotRegion, maxNewMatches: 12 });
@@ -21,7 +38,12 @@ const TAG_KEY: Record<ScoutTag, TranslationKey> = {
 };
 const TAG_COLOR: Partial<Record<ScoutTag, string>> = { ON_FIRE: 'text-emerald-300', COMFORT_PICK: 'text-amber-300', OTP: 'text-amber-300', TILTED: 'text-sky-300', PICK_WEAK: 'text-sky-300', NEW_PICK: 'text-sky-300', DEATHPRONE: 'text-sky-300' };
 
-type Entry = { status: 'loading' } | { status: 'error' } | { status: 'ok'; report: ScoutReport };
+const WHY_KEY: Record<ScoutFailure, TranslationKey> = {
+  config: 'overlay.scout.why.config', auth: 'overlay.scout.why.auth', rate: 'overlay.scout.why.rate',
+  region: 'overlay.scout.why.region', player: 'overlay.scout.why.player', network: 'overlay.scout.why.network',
+};
+
+type Entry = { status: 'loading' } | { status: 'error'; why: ScoutFailure } | { status: 'ok'; report: ScoutReport };
 
 export default function ScoutingPanel({ game, champions, fetcher = realFetcher, demo = false }: { game: LiveGame; champions: Champion[]; fetcher?: ScoutFetcher; demo?: boolean }) {
   const { t } = useTranslation();
@@ -32,8 +54,8 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
     const sig = game.enemies.map((e) => e.puuid).join(',') + '|' + game.region;
     if (doneFor.current === sig) return;
     doneFor.current = sig;
-    const region = game.region ?? '';
-    if (!REGIONS.has(region)) { setEntries(Object.fromEntries(game.enemies.map((e) => [e.puuid, { status: 'error' } as Entry]))); return; }
+    const region = toPlatformRegion(game.region);
+    if (!REGIONS.has(region)) { setEntries(Object.fromEntries(game.enemies.map((e) => [e.puuid, { status: 'error', why: 'region' } as Entry]))); return; }
     setEntries(Object.fromEntries(game.enemies.map((e) => [e.puuid, { status: 'loading' } as Entry])));
     let cancelled = false;
     // De a 2 jugadores para no agotar el límite de la clave de Riot.
@@ -44,8 +66,8 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
           try {
             const { matches, masteries } = await fetcher(p, region);
             if (!cancelled) setEntries((prev) => ({ ...prev, [p.puuid]: { status: 'ok', report: buildScoutReport({ role: p.role, championId: p.championId, matches, masteries }) } }));
-          } catch {
-            if (!cancelled) setEntries((prev) => ({ ...prev, [p.puuid]: { status: 'error' } }));
+          } catch (e) {
+            if (!cancelled) setEntries((prev) => ({ ...prev, [p.puuid]: { status: 'error', why: classifyScoutError(e) } }));
           }
         }
       };
@@ -68,7 +90,7 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
               return champ ? <img key={e.puuid} src={champ.image} alt={champ.name} width={22} height={22} className="rounded border border-white/20" draggable={false} /> : <div key={e.puuid} className="w-[22px] h-[22px] rounded bg-white/10" />;
             })}
           </div>
-          <div className="text-[10px] text-amber-300 leading-snug">{t('overlay.scout.unavailable')}</div>
+          <div className="text-[10px] text-amber-300 leading-snug">{t(WHY_KEY[(entries[game.enemies[0].puuid] as { why: ScoutFailure }).why])}</div>
         </div>
       </div>
     );
@@ -96,7 +118,7 @@ export default function ScoutingPanel({ game, champions, fetcher = realFetcher, 
                   </div>
                 )}
                 {entry?.status === 'loading' && <div className="text-[10px] text-lo-silver">{t('overlay.scout.loading')}</div>}
-                {entry?.status === 'error' && <div className="text-[10px] text-amber-300">{t('overlay.scout.unavailable')}</div>}
+                {entry?.status === 'error' && <div className="text-[10px] text-amber-300">{t(WHY_KEY[entry.why])}</div>}
               </div>
             </div>
             {entry?.status === 'ok' && (
