@@ -103,9 +103,9 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
           return (
             <li key={r.championId} data-testid="overlay-rec" className={`relative overflow-hidden rounded border ${i === 0 ? 'border-lo-gold/60 bg-lo-gold/10' : 'border-white/10 bg-white/5'}`}>
               {cfg.showScores && <span aria-hidden className="absolute left-0 bottom-0 h-0.5 bg-lo-gold/50" style={{ width: `${Math.max(4, Math.min(100, top > 0 ? (score / top) * 100 : 0))}%` }} />}
-              <button type="button" data-testid="overlay-rec-toggle" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.championId)} className="w-full flex items-center gap-2 p-1.5 text-left">
+              <button type="button" data-testid="overlay-rec-toggle" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.championId)} className="w-full flex items-center gap-2 px-1.5 py-1 text-left">
                 <span className="text-lo-gold font-bold w-3 text-center">{i + 1}</span>
-                <ChampIcon champ={c} size={34} />
+                <ChampIcon champ={c} size={30} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0"><span className="font-bold truncate">{c?.name ?? r.championId}</span>
                     {personal && pc && pc.level > 0 && <span className="text-[9px] text-lo-gold shrink-0" title={`${pc.points.toLocaleString()} pts`}>M{pc.level}</span>}
@@ -327,7 +327,7 @@ export default function OverlayApp() {
               <div className="flex gap-1" role="tablist">
                 {(['lane', 'scout'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-game-${k}`} aria-selected={gameTab === k} onClick={() => setGameTab(k)} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${gameTab === k ? 'bg-lo-gold/30 text-white' : 'text-lo-silver'}`}>{t(k === 'lane' ? 'ovl.tab.lane' : 'ovl.tab.scout')}</button>)}
               </div>
-            ) : <span>{demo ? t('overlay.demo') : statusText}</span>}
+            ) : postGame && !game && !state ? <span /> : <span>{demo ? t('overlay.demo') : statusText}</span>}
             {secondsLeft !== null && state && <span className={`font-mono ${secondsLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-lo-gold'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>}
           </div>
 
@@ -340,7 +340,7 @@ export default function OverlayApp() {
             const enemyP = partnerRole ? game.enemies.find((p) => p.role === partnerRole)?.championId : undefined;
             return (
               <div data-testid="overlay-coach">
-                <div className="text-[10px] uppercase text-lo-silver/80 mb-1">{t('overlay.coach.title')}</div>
+                {game.enemies.length === 0 && <div className="text-[10px] uppercase text-lo-silver/80 mb-1">{t('overlay.coach.title')}</div>}
                 <MatchupCoachCard role={me.role} you={me.championId} enemy={opp.championId} allyPartner={ally ?? undefined} enemyPartner={enemyP ?? undefined} compact />
                 <div className="mt-2"><BuildAdvisorCard champion={me.championId} role={me.role} enemies={game.enemies.map((e) => e.championId).filter((x): x is string => !!x)} compact /></div>
               </div>
@@ -379,7 +379,8 @@ export default function OverlayApp() {
 
           {state && !game && (
             <>
-              <div className={`font-bold text-sm ${state.myTurn ? 'text-lo-gold' : 'text-lo-silver'}`} data-testid="overlay-turn">{turnText}</div>
+              <div className={wide ? 'relative' : 'space-y-2'}>
+              <div className={`font-bold text-sm ${state.myTurn ? 'text-lo-gold' : 'text-lo-silver'} ${wide ? 'absolute left-0 top-0' : ''}`} data-testid="overlay-turn">{turnText}</div>
               <div className={`flex items-start gap-2 ${wide ? 'justify-center gap-8' : 'justify-between'}`} data-testid="overlay-teams">
                 <div className="flex gap-1" data-testid="overlay-allies">
                   {ROLE_ORDER.map((role, i) => {
@@ -401,6 +402,7 @@ export default function OverlayApp() {
                       <ChampIcon champ={champ(id)} size={34} /><span className="text-[8px] leading-none text-lo-silver/70">Pick {i + 1}</span>
                     </span>); })}
                 </div>
+              </div>
               </div>
 
               {cfg.showBanned && (state.draft.blueBans.length + state.draft.redBans.length > 0) && (() => {

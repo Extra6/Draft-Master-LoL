@@ -26,7 +26,7 @@ export interface OverlaySettings {
 }
 
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
-  picks: 8, bans: 6, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, compact: false, collapsePicks: false, collapseBans: false,
+  picks: 6, bans: 4, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, compact: false, collapsePicks: false, collapseBans: false,
 };
 
 const KEY = 'dm_overlay_settings_v1';

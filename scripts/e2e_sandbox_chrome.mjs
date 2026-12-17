@@ -759,6 +759,12 @@ try {
     await settle(500);
     res['pg-' + tabId] = await measure();
   }
+  // Panel completo (ventana expandida 1160x720): el dashboard del draft entra sin scroll
+  await send('Emulation.setDeviceMetricsOverride', { width: 1160, height: 720, deviceScaleFactor: 1, mobile: false });
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
+  await waitFor(`!!document.querySelector('[data-testid="dash-focus"], [data-testid="overlay-dashboard"]')`, 30000).catch(() => {});
+  await settle(800);
+  res.wide = await measure();
   const bad = Object.entries(res).filter(([, m]) => !m || m.sh > m.ch + 2).map(([k]) => k);
   step('28c. Pre y post partida entran sin scroll (draft, build, bienvenida, post-partida y sus pestañas)', bad.length === 0, JSON.stringify(res));
   await send('Emulation.clearDeviceMetricsOverride');
