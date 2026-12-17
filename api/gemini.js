@@ -65,6 +65,38 @@ var cachedPolicyResult = null;
 function registerEmpiricalPolicyCacheReset(cb) {
   (cacheResetCallbacks ??= /* @__PURE__ */ new Set()).add(cb);
 }
+function clearEmpiricalPolicyCaches() {
+  cachedPolicyResult = null;
+  for (const cb of cacheResetCallbacks ?? []) {
+    try {
+      cb();
+    } catch {
+    }
+  }
+}
+function setActiveEvidenceSnapshot(snapshot) {
+  activeSnapshotOverride = snapshot;
+  snapshotVersion++;
+  clearEmpiricalPolicyCaches();
+}
+function resetActiveEvidenceSnapshot() {
+  activeSnapshotOverride = null;
+  snapshotVersion++;
+  clearEmpiricalPolicyCaches();
+}
+function withEvidenceSnapshot(snapshot, fn) {
+  const prev = activeSnapshotOverride;
+  activeSnapshotOverride = snapshot;
+  snapshotVersion++;
+  clearEmpiricalPolicyCaches();
+  try {
+    return fn();
+  } finally {
+    activeSnapshotOverride = prev;
+    snapshotVersion++;
+    clearEmpiricalPolicyCaches();
+  }
+}
 function getActiveEvidenceSnapshot() {
   return activeSnapshotOverride;
 }
@@ -304,6 +336,19 @@ function resolveEmpiricalDataPolicy(rawBundledData) {
   cachedPolicyResult = result;
   return result;
 }
+var EmpiricalDataPolicy = {
+  TARGET_PATCH,
+  resolve: resolveEmpiricalDataPolicy,
+  evaluateSlice: evaluateSlicePatchPolicy,
+  isDisabled: isLadderDisabledByEnv,
+  isPatchMatchingTarget,
+  normalizePatchTag,
+  setSnapshot: setActiveEvidenceSnapshot,
+  resetSnapshot: resetActiveEvidenceSnapshot,
+  withSnapshot: withEvidenceSnapshot,
+  getSnapshot: getActiveEvidenceSnapshot,
+  onCacheReset: registerEmpiricalPolicyCacheReset
+};
 
 // src/utils/ladderMeta.ts
 var rawSlice = loadRawBundledOrOverrideLadderData(
@@ -27044,6 +27089,10 @@ function compileAbilitySlot(normId, key2, ddAbility, model, prof, allConflicts, 
         rawValue: prof.invulnerability.type
       });
     }
+  } else if (ccProtKind === "NONE" && /\bstasis\b/i.test(desc)) {
+    ccProtKind = "INVULNERABILITY";
+    ccProtNotes.push("Estasis: tambi\xE9n otorga UNTARGETABILITY durante esta habilidad");
+    ccProtSources.push(ddSource("STASIS_PATTERN", true));
   }
   for (const f of model?.facts ?? []) {
     if (["UNSTOPPABLE", "SPELL_SHIELD", "CLEANSES", "INVULNERABLE", "UNTARGETABLE", "CCGUARD"].includes(f.prop)) {
@@ -27056,7 +27105,7 @@ function compileAbilitySlot(normId, key2, ddAbility, model, prof, allConflicts, 
   const ccProtectionStatus = ccProtKind === "NONE" ? ddAbility ? "VERIFIED" : "UNKNOWN" : ccConfirmedByTwoSources || ccProtSources.length >= 2 ? "VERIFIED" : "PARTIALLY_VERIFIED";
   const allyDescMatch = ALLY_TARGET_RE.test(desc);
   const isAllyProtectedByRescue = Boolean(
-    allyDescMatch && (ccProtKind === "SPELL_SHIELD" || ccProtKind === "CLEANSE" || ccProtKind === "INVULNERABILITY" || ccProtKind === "DEATH_PREVENTION" || Boolean(model?.delaysDeath) || prof?.globalIntervention?.abilityKey === key2 && prof.globalIntervention.kind !== "GLOBAL_EXECUTE_CHANNEL")
+    allyDescMatch && (ccProtKind === "SPELL_SHIELD" || ccProtKind === "CLEANSE" || ccProtKind === "INVULNERABILITY" || ccProtKind === "DEATH_PREVENTION" || Boolean(model?.delaysDeath) || prof?.globalIntervention?.abilityKey === key2 && prof.globalIntervention.kind === "GLOBAL_ALLY_SHIELD")
   );
   const ccProtection = {
     kind: ccProtectionStatus === "UNKNOWN" ? unknownField(`Sin datos para evaluar protecci\xF3n CC en ${normId}:${key2}`) : makeField(
@@ -28107,6 +28156,231 @@ function buildCompetitiveState(draft, roster, forcedTurn) {
 }
 
 // src/engines/canonical/boardCompiler.ts
+var BOARD_IR_VERSION = "2.0.0-m2";
+function buildSideIR(draft, side) {
+  const rawPicks = (side === "BLUE" ? draft.bluePicks : draft.redPicks) || [];
+  const rawBans = (side === "BLUE" ? draft.blueBans : draft.redBans) || [];
+  const filledRaw = rawPicks.filter((s) => Boolean(s?.championId));
+  const constraints = resolveSideRoleConstraints(filledRaw);
+  const constraintByNorm = new Map(constraints.map((c) => [normKey(c.championId), c]));
+  const confirmedRolesSet = /* @__PURE__ */ new Set();
+  for (const p of filledRaw) {
+    if (p.isAssigned !== false && p.role) {
+      confirmedRolesSet.add(p.role);
+    }
+  }
+  const confirmedRoles = ALL_ROLES.filter((r) => confirmedRolesSet.has(r));
+  const openRoles = filledRaw.length >= 5 ? [] : ALL_ROLES.filter((r) => !confirmedRolesSet.has(r));
+  const totalSlots = Math.max(5, rawPicks.length);
+  const slots = [];
+  let confirmedRoleCount = 0;
+  let plausibleRoleHypothesisCount = 0;
+  let unknownSlotCount = 0;
+  let unknownMechanicsCount = 0;
+  let conflictingMechanicsCount = 0;
+  const flexHypotheses = [];
+  for (let i = 0; i < totalSlots; i++) {
+    const raw = rawPicks[i];
+    if (raw && raw.championId) {
+      const champIR = getCanonicalChampionIR(raw.championId);
+      const c = constraintByNorm.get(normKey(raw.championId));
+      const roleConfirmed = raw.isAssigned !== false && Boolean(raw.role);
+      const irPlausible = champIR.roles.plausibleRoles.value !== "UNKNOWN" ? champIR.roles.plausibleRoles.value : [];
+      const plausibleRoles = roleConfirmed ? [raw.role] : c?.possibleRoles.length ? c.possibleRoles : irPlausible;
+      const determinedRole = roleConfirmed ? raw.role : c?.determinedRole ?? null;
+      const isFlex = champIR.roles.isFlex.value !== "UNKNOWN" && champIR.roles.isFlex.value || plausibleRoles.length > 1;
+      if (roleConfirmed) {
+        confirmedRoleCount++;
+      } else {
+        plausibleRoleHypothesisCount++;
+        flexHypotheses.push({
+          championId: champIR.championId,
+          plausibleRoles,
+          determinedRole
+        });
+      }
+      unknownMechanicsCount += champIR.verificationSummary.counts.UNKNOWN;
+      conflictingMechanicsCount += champIR.verificationSummary.counts.CONFLICTING;
+      slots.push({
+        slotIndex: i,
+        occupancy: "FILLED",
+        championId: champIR.championId,
+        champion: champIR,
+        pickNumber: raw.pickNumber ?? null,
+        actor: raw.actor ?? null,
+        roleAssignment: {
+          status: roleConfirmed ? "CONFIRMED" : plausibleRoles.length > 0 ? "PLAUSIBLE_HYPOTHESIS" : "UNKNOWN",
+          confirmedRole: roleConfirmed ? raw.role : null,
+          assignedSlotRole: raw.role ?? null,
+          plausibleRoles,
+          determinedRole,
+          isFlex
+        }
+      });
+    } else {
+      unknownSlotCount++;
+      slots.push({
+        slotIndex: i,
+        occupancy: "EMPTY",
+        championId: null,
+        champion: null,
+        pickNumber: null,
+        actor: null,
+        roleAssignment: {
+          status: "UNKNOWN",
+          confirmedRole: null,
+          assignedSlotRole: raw?.role ?? null,
+          plausibleRoles: [...openRoles],
+          determinedRole: null,
+          isFlex: false
+        }
+      });
+    }
+  }
+  const totalBans = Math.max(5, rawBans.length);
+  const bans = [];
+  for (let i = 0; i < totalBans; i++) {
+    const bId = rawBans[i];
+    if (bId) {
+      const ir = getCanonicalChampionIR(bId);
+      bans.push({
+        banIndex: i,
+        status: "BANNED",
+        championId: ir.championId,
+        champion: ir,
+        actor: draft.banAttributions?.[bId] ?? draft.banAttributions?.[ir.championId] ?? null
+      });
+    } else {
+      bans.push({
+        banIndex: i,
+        status: "EMPTY",
+        championId: null,
+        champion: null,
+        actor: null
+      });
+    }
+  }
+  const filledCount = filledRaw.length;
+  const emptySlotCount = Math.max(0, 5 - filledCount);
+  const unconfirmedRolesCount = slots.filter(
+    (s) => s.occupancy === "FILLED" && s.roleAssignment.status !== "CONFIRMED"
+  ).length;
+  const hasEmptySlots = emptySlotCount > 0;
+  return {
+    side,
+    slots,
+    bans,
+    filledCount,
+    emptySlotCount,
+    confirmedRoles,
+    unconfirmedRolesCount,
+    openRoles,
+    flexHypotheses,
+    emptySlotUncertainty: {
+      hasEmptySlots,
+      emptySlotCount,
+      unrevealedPicksCount: emptySlotCount,
+      canProveChampionAbsent: !hasEmptySlots,
+      canProveRoleAbsent: !hasEmptySlots,
+      canProveThreatAbsent: !hasEmptySlots,
+      explanation: hasEmptySlots ? `${side} mantiene ${emptySlotCount} slot(s) vac\xEDo(s): no se puede descartar ausencia de campeones, roles abiertos ni amenazas futuras.` : `${side} complet\xF3 sus 5 picks: la lista de campeones seleccionados est\xE1 cerrada.`
+    },
+    epistemicSummary: {
+      confirmedRoleCount,
+      plausibleRoleHypothesisCount,
+      unknownSlotCount,
+      unknownMechanicsCount,
+      conflictingMechanicsCount
+    }
+  };
+}
+function summarizeRoleUncertainty(sideIR) {
+  const unresolved = sideIR.slots.filter(
+    (s) => s.occupancy === "FILLED" && s.roleAssignment.status !== "CONFIRMED"
+  );
+  return {
+    unconfirmedCount: unresolved.length,
+    flexCount: sideIR.flexHypotheses.filter((h) => h.plausibleRoles.length > 1).length,
+    openFuturePicks: sideIR.emptySlotCount,
+    unresolvedChampions: unresolved.map((s) => s.championId).filter(Boolean)
+  };
+}
+function compileDraftBoardIR(draft) {
+  const adv = advanceToNextUncompletedTurn(draft);
+  const turn = nextTurn(draft);
+  const phase = phaseOf(adv.turnIndex);
+  const blue = buildSideIR(draft, "BLUE");
+  const red = buildSideIR(draft, "RED");
+  const fearlessLockedIds = (draft.fearlessLockedIds || []).filter(Boolean);
+  const takenNormSet = /* @__PURE__ */ new Set();
+  const takenChampionIds = [];
+  const pushTaken = (id) => {
+    if (!id) return;
+    const k = normKey(id);
+    if (!k || takenNormSet.has(k)) return;
+    takenNormSet.add(k);
+    takenChampionIds.push(id);
+  };
+  for (const s of [...blue.slots, ...red.slots]) pushTaken(s.championId);
+  for (const b of [...blue.bans, ...red.bans]) pushTaken(b.championId);
+  for (const fl of fearlessLockedIds) pushTaken(fl);
+  const playerSide = draft.playerSide || "BLUE";
+  const opponentSide = playerSide === "BLUE" ? "RED" : "BLUE";
+  const opponentIR = opponentSide === "BLUE" ? blue : red;
+  const isComplete = blue.filledCount === 5 && red.filledCount === 5 && phase === "COMPLETO";
+  const isPartialDraft = !isComplete || blue.emptySlotCount > 0 || red.emptySlotCount > 0 || blue.unconfirmedRolesCount > 0 || red.unconfirmedRolesCount > 0;
+  const blueUnc = summarizeRoleUncertainty(blue);
+  const redUnc = summarizeRoleUncertainty(red);
+  const patchDriftDetected = !EmpiricalDataPolicy.isPatchMatchingTarget(DATA_DRAGON_VERSION, TARGET_PATCH);
+  const confirmedFacts = blue.filledCount + red.filledCount + blue.bans.filter((b) => b.status === "BANNED").length + red.bans.filter((b) => b.status === "BANNED").length + blue.epistemicSummary.confirmedRoleCount + red.epistemicSummary.confirmedRoleCount;
+  const plausibleHypotheses = blue.epistemicSummary.plausibleRoleHypothesisCount + red.epistemicSummary.plausibleRoleHypothesisCount;
+  const unknownFields = blue.emptySlotCount + red.emptySlotCount + blue.epistemicSummary.unknownMechanicsCount + red.epistemicSummary.unknownMechanicsCount;
+  const conflictingFields = blue.epistemicSummary.conflictingMechanicsCount + red.epistemicSummary.conflictingMechanicsCount;
+  return {
+    boardVersion: BOARD_IR_VERSION,
+    boardKey: draftKey(draft),
+    turnIndex: adv.turnIndex,
+    phase,
+    nextTurn: turn,
+    remainingTurns: DRAFT_ORDER.slice(adv.turnIndex).map((t, offset) => ({
+      index: adv.turnIndex + offset,
+      side: t.side,
+      type: t.type,
+      label: t.label
+    })),
+    playerSide,
+    isPartialDraft,
+    isComplete,
+    blue,
+    red,
+    fearlessLockedIds,
+    takenChampionIds,
+    timeline: [...draft.timeline || []],
+    uncertainty: {
+      blueRoleUncertainty: blueUnc,
+      redRoleUncertainty: redUnc,
+      opponentSide,
+      opponentFuturePicksCount: opponentIR.emptySlotCount,
+      opponentUnresolvedRolesCount: opponentIR.unconfirmedRolesCount,
+      epistemicTotals: {
+        confirmedFacts,
+        plausibleHypotheses,
+        unknownFields,
+        conflictingFields
+      }
+    },
+    versionGuard: {
+      empiricalTargetPatch: TARGET_PATCH,
+      dataDragonVersion: DATA_DRAGON_VERSION,
+      capabilityRegistryVersion: "16.19.1",
+      roleProfilesVersion: "26.23",
+      empiricalPolicyEnforced: true,
+      patchDriftDetected,
+      incompatibleVersionsSilentMergePrevented: true,
+      guardNote: patchDriftDetected ? `Data Dragon (${DATA_DRAGON_VERSION}) difiere del patch objetivo emp\xEDrico (${TARGET_PATCH}) y CAPABILITY_REGISTRY (16.19.1): la procedencia se mantiene separada por fuente sin fusi\xF3n silenciosa.` : `Fuentes alineadas con el patch objetivo (${TARGET_PATCH}).`
+    }
+  };
+}
 function isRoleProvenAbsent(board, side, role) {
   const sideIR = side === "BLUE" ? board.blue : board.red;
   if (sideIR.emptySlotUncertainty.hasEmptySlots) return false;
@@ -28213,6 +28487,15 @@ function hasAllySpellShield(ir) {
 function hasAllyProtectionAbility(ir) {
   const keys = ir.abilityMobilitySummary.allyProtectionKeys;
   return keys.value !== "UNKNOWN" && keys.value.length > 0;
+}
+function hasAllyDiveRescueAbility(ir) {
+  if (isTrue(ir.survivability.allyRescue)) return true;
+  return ABILITY_SLOTS.some((k) => {
+    const ab = ir.abilities[k];
+    if (!isTrue(ab.ccProtection.protectsAllies)) return false;
+    const kind = ab.ccProtection.kind.value;
+    return kind === "INVULNERABILITY" || kind === "DEATH_PREVENTION" || kind === "SPELL_SHIELD" || ab.specialMechanics.delaysDeath.value !== null && ab.specialMechanics.delaysDeath.value !== "UNKNOWN";
+  });
 }
 function hasInvulnerabilityAbility(ir) {
   const keys = ir.abilityMobilitySummary.invulnerabilityKeys;
@@ -28757,8 +29040,7 @@ function directionalSection2(ctx) {
     );
     const rescuePeeler = enemySquad.find((b) => {
       if (usedPeelers.has(b.championId) || b === targetCarry) return false;
-      const bIR = irOf(b);
-      return isTrue(bIR.survivability.allyRescue) || hasAllyProtectionAbility(bIR);
+      return hasAllyDiveRescueAbility(irOf(b));
     });
     const displacementPeeler = enemySquad.find(
       (b) => isHardPeeler(b) && isTrue(irOf(b).crowdControlSummary.disengagePeel) && !usedPeelers.has(b.championId)
@@ -29067,12 +29349,21 @@ function directionalSection4(ctx) {
     const cadence = aIR.damageProfile.cadence.value;
     return isFalse(aIR.attackProfile.isMeleeBase) && numOr(aIR.attackProfile.baseRange, 0) >= 500 && (cadence === "AUTO_ATTACK_SUSTAINED" || cadence === "ON_HIT_HYPERCARRY" || isTrue(aIR.damageProfile.dealsMagic));
   });
-  const enemyHasRangedCarry = enemySquad.some((b) => {
+  const enemySide = ctx.allySide ? ctx.allySide === "BLUE" ? "RED" : "BLUE" : null;
+  const enemySideIR = ctx.boardIR && enemySide ? enemySide === "BLUE" ? ctx.boardIR.blue : ctx.boardIR.red : null;
+  const enemyHasRangedCarry = enemySideIR ? enemySideIR.slots.some((s) => {
+    if (s.occupancy !== "FILLED" || !s.champion) return false;
+    const bIR = s.champion;
+    if (!isFalse(bIR.attackProfile.isMeleeBase) || numOr(bIR.attackProfile.baseRange, 0) < 500) {
+      return false;
+    }
+    const confirmed = s.roleAssignment.confirmedRole;
+    if (confirmed) return confirmed === "ADC" || confirmed === "MID";
+    return s.roleAssignment.plausibleRoles.some((r) => r === "ADC" || r === "MID");
+  }) : enemySquad.some((b) => {
     const bIR = irOf(b);
     return isFalse(bIR.attackProfile.isMeleeBase) && (b.role === "ADC" || b.role === "MID") && numOr(bIR.attackProfile.baseRange, 0) >= 500;
   });
-  const enemySide = ctx.allySide ? ctx.allySide === "BLUE" ? "RED" : "BLUE" : null;
-  const enemySideIR = ctx.boardIR && enemySide ? enemySide === "BLUE" ? ctx.boardIR.blue : ctx.boardIR.red : null;
   const enemyHasCarrySlotsOpen = enemySideIR ? enemySideIR.emptySlotUncertainty.hasEmptySlots && (!isRoleProvenAbsent(ctx.boardIR, enemySide, "ADC") || !isRoleProvenAbsent(ctx.boardIR, enemySide, "MID")) : enemySquad.length < 5 && (!enemySquad.some((b) => b.role === "ADC") || !enemySquad.some((b) => b.role === "MID") || enemySquad.some((b) => b.role === "UNKNOWN"));
   if (allyRangedCarries.length > 0 && !enemyHasRangedCarry && !enemyHasCarrySlotsOpen) {
     const primaryRanged = allyRangedCarries[0];
@@ -29342,7 +29633,7 @@ function assessCanonicalCarryProtection(hyper, allySquad, enemySquad, irOf) {
   const threats = [];
   const isAllyProtectionProvider = (pIR) => {
     if (isPrimaryCarryKit(pIR)) return false;
-    if (isTrue(pIR.attackProfile.isMeleeBase) && !isTrue(pIR.survivability.inflatedResistancesTank) && !isTrue(pIR.utility.enchanterSteroid) && !isTrue(pIR.survivability.allyRescue) && !hasAllyProtectionAbility(pIR)) {
+    if (isTrue(pIR.attackProfile.isMeleeBase) && !isTrue(pIR.survivability.inflatedResistancesTank) && !isTrue(pIR.utility.enchanterSteroid) && !hasAllyDiveRescueAbility(pIR)) {
       return false;
     }
     return true;
@@ -29351,7 +29642,7 @@ function assessCanonicalCarryProtection(hyper, allySquad, enemySquad, irOf) {
     const zone = allies.filter((p) => isTrue(irOf(p).crowdControlSummary.antiDashZone));
     const hard = allies.filter((p) => {
       const pIR = irOf(p);
-      return !isTrue(pIR.crowdControlSummary.antiDashZone) && isAllyProtectionProvider(pIR) && (isTrue(pIR.crowdControlSummary.disengagePeel) || isTrue(pIR.crowdControlSummary.pointAndClickCC) || isTrue(pIR.crowdControlSummary.suppression) || isTrue(pIR.survivability.allyRescue) || hasAllyProtectionAbility(pIR)) && (divers.length <= 1 || isFalse(pIR.attackProfile.isMeleeBase));
+      return !isTrue(pIR.crowdControlSummary.antiDashZone) && isAllyProtectionProvider(pIR) && (isTrue(pIR.crowdControlSummary.disengagePeel) || isTrue(pIR.crowdControlSummary.pointAndClickCC) || isTrue(pIR.crowdControlSummary.suppression) || hasAllyDiveRescueAbility(pIR)) && (divers.length <= 1 || isFalse(pIR.attackProfile.isMeleeBase));
     });
     const selfCover = hasAnySpellShield(hyperIR) || hasInvulnerabilityAbility(hyperIR) || hasUntargetabilityAbility(hyperIR);
     const coverCount = zone.length > 0 ? divers.length : Math.min(divers.length, hard.length + (selfCover ? 1 : 0));
@@ -29361,7 +29652,7 @@ function assessCanonicalCarryProtection(hyper, allySquad, enemySquad, irOf) {
         ...zone.map(() => "createsAntiDashZone"),
         ...hard.map((p) => {
           const pIR = irOf(p);
-          return isTrue(pIR.survivability.allyRescue) || hasAllyProtectionAbility(pIR) ? "hasAllyRescue" : isTrue(pIR.crowdControlSummary.disengagePeel) ? "hasDisengagePeel" : "hardCC";
+          return hasAllyDiveRescueAbility(pIR) ? "hasAllyRescue" : isTrue(pIR.crowdControlSummary.disengagePeel) ? "hasDisengagePeel" : "hardCC";
         })
       ])
     ];
@@ -29377,7 +29668,7 @@ function assessCanonicalCarryProtection(hyper, allySquad, enemySquad, irOf) {
     const selfCover = hasAnySpellShield(hyperIR) || hasInvulnerabilityAbility(hyperIR) || hasUntargetabilityAbility(hyperIR) || hasBlinkAbility(hyperIR);
     const cov = allies.filter((p) => {
       const pIR = irOf(p);
-      return isAllyProtectionProvider(pIR) && (isTrue(pIR.survivability.projectileWall) || isTrue(pIR.survivability.allyRescue) || hasAllyProtectionAbility(pIR) || isFalse(pIR.attackProfile.isMeleeBase) && (isTrue(pIR.crowdControlSummary.pointAndClickCC) || isTrue(pIR.crowdControlSummary.suppression)));
+      return isAllyProtectionProvider(pIR) && (isTrue(pIR.survivability.projectileWall) || hasAllyDiveRescueAbility(pIR) || isFalse(pIR.attackProfile.isMeleeBase) && (isTrue(pIR.crowdControlSummary.pointAndClickCC) || isTrue(pIR.crowdControlSummary.suppression)));
     });
     const covered = selfCover ? 1 : cov.length ? Math.min(1, cov.length / lockers.length) : 0;
     threats.push({
@@ -29388,7 +29679,7 @@ function assessCanonicalCarryProtection(hyper, allySquad, enemySquad, irOf) {
         ...new Set(
           cov.map((p) => {
             const pIR = irOf(p);
-            return isTrue(pIR.survivability.projectileWall) ? "hasProjectileWall" : isTrue(pIR.survivability.allyRescue) || hasAllyProtectionAbility(pIR) ? "hasAllyRescue" : "rangedHardCC";
+            return isTrue(pIR.survivability.projectileWall) ? "hasProjectileWall" : hasAllyDiveRescueAbility(pIR) ? "hasAllyRescue" : "rangedHardCC";
           })
         )
       ],
@@ -36088,7 +36379,82 @@ function findCommittedSplitPushers(allySquad, enemySquad) {
   }
   return result;
 }
-function evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledger) {
+var COMP_BOARD_CACHE_LIMIT = 2e3;
+var compDraftBoardCache = /* @__PURE__ */ new Map();
+var compParticipantBoardCache = /* @__PURE__ */ new Map();
+function clearCompositionBoardCache() {
+  compDraftBoardCache.clear();
+  compParticipantBoardCache.clear();
+}
+var BOARD_SLOTS_ROLES = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
+function buildSyntheticSlots(team) {
+  const sorted = [...team].sort(
+    (a, b) => (ROLE_CANONICAL_ORDER[a.role] ?? 5) - (ROLE_CANONICAL_ORDER[b.role] ?? 5) || normalizeId6(a.championId).localeCompare(normalizeId6(b.championId))
+  );
+  const slots = BOARD_SLOTS_ROLES.map(() => null);
+  const overflow = [];
+  for (const p of sorted) {
+    const slotObj = {
+      championId: p.championId,
+      role: p.role,
+      isAssigned: p.roleConfirmed !== false
+    };
+    const preferredIdx = BOARD_SLOTS_ROLES.indexOf(p.role);
+    if (preferredIdx >= 0 && slots[preferredIdx] === null) {
+      slots[preferredIdx] = slotObj;
+    } else {
+      const firstEmpty = slots.indexOf(null);
+      if (firstEmpty >= 0) slots[firstEmpty] = slotObj;
+      else overflow.push(slotObj);
+    }
+  }
+  return [
+    ...slots.map((s, idx) => s ?? { championId: null, role: BOARD_SLOTS_ROLES[idx], isAssigned: false }),
+    ...overflow
+  ];
+}
+function teamParticipantCacheKey(team) {
+  return [...team].map((p) => `${normalizeId6(p.championId)}@${p.role}${p.roleConfirmed === false ? "?" : ""}`).sort().join(",");
+}
+function getCachedDraftBoardIR(draft) {
+  const key2 = `${draftKey(draft)}@${draft.turnIndex ?? 0}@${draft.playerSide || "BLUE"}`;
+  const hit = compDraftBoardCache.get(key2);
+  if (hit) return hit;
+  const compiled = compileDraftBoardIR(draft);
+  if (compDraftBoardCache.size >= COMP_BOARD_CACHE_LIMIT) compDraftBoardCache.clear();
+  compDraftBoardCache.set(key2, compiled);
+  return compiled;
+}
+function resolveBoardIRForComposition(input) {
+  if (input.boardIR) {
+    const allySide2 = input.allySide || input.boardIR.playerSide || "BLUE";
+    return { boardIR: input.boardIR, allySide: allySide2 };
+  }
+  if (input.draft) {
+    const allySide2 = input.allySide || input.draft.playerSide || "BLUE";
+    return { boardIR: getCachedDraftBoardIR(input.draft), allySide: allySide2 };
+  }
+  const allySide = input.allySide || "BLUE";
+  const blueTeam = allySide === "BLUE" ? input.allyTeam : input.enemyTeam;
+  const redTeam = allySide === "BLUE" ? input.enemyTeam : input.allyTeam;
+  const key2 = `${allySide}|${teamParticipantCacheKey(blueTeam)}|${teamParticipantCacheKey(redTeam)}`;
+  const hit = compParticipantBoardCache.get(key2);
+  if (hit) return { boardIR: hit, allySide };
+  const isFiveVFive = blueTeam.length >= 5 && redTeam.length >= 5;
+  const syntheticDraft = {
+    bluePicks: buildSyntheticSlots(blueTeam),
+    redPicks: buildSyntheticSlots(redTeam),
+    blueBans: [],
+    redBans: [],
+    turnIndex: isFiveVFive ? 20 : Math.min(19, 6 + blueTeam.length + redTeam.length),
+    playerSide: allySide
+  };
+  const compiled = compileDraftBoardIR(syntheticDraft);
+  if (compParticipantBoardCache.size >= COMP_BOARD_CACHE_LIMIT) compParticipantBoardCache.clear();
+  compParticipantBoardCache.set(key2, compiled);
+  return { boardIR: compiled, allySide };
+}
+function evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledger, boardIR, allySide) {
   if (allySquad.length === 0 || enemySquad.length === 0) {
     return;
   }
@@ -36105,7 +36471,21 @@ function evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledger) 
   const mitigateInitiation = (shift) => Math.round(shift * (1 - rescueMitigation) * 100) / 100;
   const allySquishies = allySquad.filter((a) => a.cap.utility.lowMobilitySquishy || !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank);
   const primaryAllyCarry = allySquishies[0] || allySquad[0];
-  const ctx = { allySquad, enemySquad, ledger, allyCommittedSplitPushers, enemyCommittedSplitPushers, enemySquishies, primaryEnemyCarry, mitigateInitiation, allySquishies, primaryAllyCarry, antiDashCredits: /* @__PURE__ */ new Map() };
+  const ctx = {
+    allySquad,
+    enemySquad,
+    ledger,
+    allyCommittedSplitPushers,
+    enemyCommittedSplitPushers,
+    enemySquishies,
+    primaryEnemyCarry,
+    mitigateInitiation,
+    allySquishies,
+    primaryAllyCarry,
+    antiDashCredits: /* @__PURE__ */ new Map(),
+    boardIR,
+    allySide
+  };
   directionalSection1(ctx);
   directionalSection2(ctx);
   directionalSection3(ctx);
@@ -36256,8 +36636,12 @@ var sortSquadCanonical = (squad) => [...squad].sort(
 function evaluateCompositionValue2(input) {
   const allySquad = sortSquadCanonical(evaluateParticipants(input.allyTeam));
   const enemySquad = sortSquadCanonical(evaluateParticipants(input.enemyTeam));
+  const { boardIR, allySide } = resolveBoardIRForComposition(input);
+  const enemySide = allySide === "BLUE" ? "RED" : "BLUE";
+  const allySideIR = allySide === "BLUE" ? boardIR.blue : boardIR.red;
+  const enemySideIR = enemySide === "BLUE" ? boardIR.blue : boardIR.red;
   const ledgerAB = new CompositionLedger2();
-  evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB);
+  evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB, boardIR, allySide);
   const offRoleCostByLedger = /* @__PURE__ */ new Map();
   const recordRoleEconomyPenalties = (own, opp, ledger, roleEconomy2) => {
     const alreadyPenalizedDamageEconomy = ledger.getAcceptedEvents().some((e) => e.category === "DAMAGE_PROFILE_RESISTANCE" && e.netShift < 0);
@@ -36336,7 +36720,7 @@ function evaluateCompositionValue2(input) {
   const roleEconomy = evaluateRoleAndResourceEconomy2(allySquad);
   recordRoleEconomyPenalties(allySquad, enemySquad, ledgerAB, roleEconomy);
   const ledgerBA = new CompositionLedger2();
-  evaluateDirectionalCompositionAdvantage(enemySquad, allySquad, ledgerBA);
+  evaluateDirectionalCompositionAdvantage(enemySquad, allySquad, ledgerBA, boardIR, enemySide);
   const enemyRoleEconomy = evaluateRoleAndResourceEconomy2(enemySquad);
   recordRoleEconomyPenalties(enemySquad, allySquad, ledgerBA, enemyRoleEconomy);
   const applySystemicStrategicLayer = (own, opp, ledger) => {
@@ -36430,11 +36814,11 @@ function evaluateCompositionValue2(input) {
   const shiftAB = unifiedEff.totalAB + (offRoleCostByLedger.get(ledgerAB) ?? 0);
   const shiftBA = unifiedEff.totalBA + (offRoleCostByLedger.get(ledgerBA) ?? 0);
   let netCausalShift = (shiftAB - shiftBA) / 2;
-  const isDraftComplete = allySquad.length === 5 && enemySquad.length === 5;
-  const knownPicks = allySquad.length;
-  const unknownSlots = Math.max(0, 5 - knownPicks);
-  const knownEnemyPicks = enemySquad.length;
-  const unknownEnemySlots = Math.max(0, 5 - knownEnemyPicks);
+  const knownPicks = allySideIR.filledCount;
+  const unknownSlots = allySideIR.emptySlotCount;
+  const knownEnemyPicks = enemySideIR.filledCount;
+  const unknownEnemySlots = enemySideIR.emptySlotCount;
+  const isDraftComplete = unknownSlots === 0 && unknownEnemySlots === 0;
   const totalKnown = knownPicks + knownEnemyPicks;
   const draftPhase = totalKnown >= 10 ? "COMPLETE" : totalKnown >= 8 ? "LATE" : totalKnown >= 4 ? "MID" : "EARLY";
   const completenessInfo = {
@@ -36563,7 +36947,7 @@ function evaluateCompositionValue2(input) {
   if (confirmedAspects.length === 0 && allySquad.length > 0) {
     confirmedAspects.push(`Selecci\xF3n confirmada: ${allySquad.map((a) => `${a.championId} (${a.role})`).join(", ")}.`);
   }
-  const allyOpenRoles = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"].filter((r) => !allySquad.some((a) => a.role === r));
+  const allyOpenRoles = allySideIR.openRoles;
   const hasRangedCarry = allySquad.some((a) => !a.cap.isMelee && (a.role === "ADC" || a.role === "MID") && a.cap.attackRange >= 500);
   if (!isDraftComplete) {
     if (!hasRangedCarry && (allyOpenRoles.includes("ADC") || allyOpenRoles.includes("MID"))) {
@@ -36595,7 +36979,7 @@ function evaluateCompositionValue2(input) {
   if (trueDmgEnemies.length > 0) {
     conditionalRisks.push(`El da\xF1o verdadero sostenido o de ejecuci\xF3n de ${trueDmgEnemies.join(", ")} elude la mitigaci\xF3n defensiva directa.`);
   }
-  if (enemySquad.length < 5) {
+  if (enemySideIR.emptySlotUncertainty.hasEmptySlots) {
     if (maxHpEnemies.length === 0 && trueDmgEnemies.length === 0) {
       conditionalRisks.push("Un rival que termine incorporando da\xF1o porcentual o verdadero en selecciones futuras podr\xEDa reducir la eficiencia de la primera l\xEDnea.");
     }
@@ -37402,12 +37786,14 @@ function computePickEvolutionDelta(params) {
     compScoreAfter,
     bestAlternativeName,
     bestAlternativeOverall,
-    roster
+    roster,
+    draft,
+    boardIR
   } = params;
   const pickedObj = resolveChampionObj(pickedChampId, roster);
   const pickedName = pickedObj.name || pickedChampId;
-  const compBeforeEval = allyTeamBefore.length > 0 ? evaluateCompositionValue2({ allyTeam: allyTeamBefore, enemyTeam }) : { compositionValue: 50, primaryWinCondition: "UNRESOLVED", realizations: [] };
-  const compAfterEval = evaluateCompositionValue2({ allyTeam: allyTeamAfter, enemyTeam });
+  const compBeforeEval = allyTeamBefore.length > 0 ? evaluateCompositionValue2({ allyTeam: allyTeamBefore, enemyTeam, allySide: side }) : { compositionValue: 50, primaryWinCondition: "UNRESOLVED", realizations: [] };
+  const compAfterEval = evaluateCompositionValue2({ allyTeam: allyTeamAfter, enemyTeam, draft, boardIR, allySide: side });
   const round1 = (n) => Math.round(n * 10) / 10;
   const resolvedCompAfter = typeof compScoreAfter === "number" ? round1(compScoreAfter) : compAfterEval.compositionValue;
   const deltaComp = round1(resolvedCompAfter - compBeforeEval.compositionValue);
@@ -41078,6 +41464,7 @@ function clearPureCaches() {
     blindScoreCache,
     staticScoreCache
   ].forEach((m) => m.clear());
+  clearCompositionBoardCache();
 }
 registerEvidenceCacheReset(clearPureCaches);
 var teamKey = (t) => t.map((p) => `${norm2(p.championId)}@${p.role}${p.roleConfirmed === false ? "?" : ""}`).sort().join(",");
@@ -41306,7 +41693,7 @@ function realizedValue(draft, side) {
     const hit = compCache.get(k);
     if (hit !== void 0) comp = hit;
     else {
-      comp = evaluateCompositionValue2({ allyTeam: ally, enemyTeam: enemy, lightweight: true }).compositionValue;
+      comp = evaluateCompositionValue2({ allyTeam: ally, enemyTeam: enemy, lightweight: true, draft, allySide: side }).compositionValue;
       boundedSet(compCache, k, comp);
     }
   }
@@ -42154,7 +42541,7 @@ function compositionClaims(draft) {
   if (hit) return hit;
   const out = /* @__PURE__ */ new Set();
   if (blue.length && red.length) {
-    const r = evaluateCompositionValue2({ allyTeam: blue, enemyTeam: red, lightweight: true });
+    const r = evaluateCompositionValue2({ allyTeam: blue, enemyTeam: red, lightweight: true, draft, allySide: "BLUE" });
     for (const t of r.trace) {
       if (!t.accepted || !t.netShift) continue;
       const mech = [...t.sourceMechanics || [], ...t.targetMechanics || []];
@@ -54792,7 +55179,8 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
     const allyTeamAfter = [...allyKnown, { championId: champ.id, role: targetSlot }];
     const compRes = evaluateCompositionValue2({
       allyTeam: allyTeamAfter,
-      enemyTeam: enemyKnown
+      enemyTeam: enemyKnown,
+      allySide: side
     });
     const delta = computePickEvolutionDelta({
       allyTeamBefore: allyKnown,
@@ -54931,8 +55319,8 @@ function analyzeCompositionDeterministic(state, allChampions) {
       roleConfirmed: isDraftComplete ? true : p.isAssigned !== false
     };
   });
-  const blueEval = evaluateCompositionValue2({ allyTeam: bluePicked, enemyTeam: redPicked });
-  const redEval = evaluateCompositionValue2({ allyTeam: redPicked, enemyTeam: bluePicked });
+  const blueEval = evaluateCompositionValue2({ allyTeam: bluePicked, enemyTeam: redPicked, draft: isDraftComplete ? void 0 : state, allySide: "BLUE" });
+  const redEval = evaluateCompositionValue2({ allyTeam: redPicked, enemyTeam: bluePicked, draft: isDraftComplete ? void 0 : state, allySide: "RED" });
   const collectSynergies = (team) => {
     const out = [];
     for (let i = 0; i < team.length; i++) {
@@ -55399,8 +55787,8 @@ function generateDraftLearningSummaryDeterministic(history, finalDraftState, all
     roleConfirmed: isFinalCompletedDraft ? true : p.isAssigned !== false
   }));
   const hasBoardPicks = blueTeam.length > 0 || redTeam.length > 0;
-  const blueComp = evaluateCompositionValue2({ allyTeam: blueTeam, enemyTeam: redTeam });
-  const redComp = evaluateCompositionValue2({ allyTeam: redTeam, enemyTeam: blueTeam });
+  const blueComp = evaluateCompositionValue2({ allyTeam: blueTeam, enemyTeam: redTeam, draft: isFinalCompletedDraft ? void 0 : finalDraftState, allySide: "BLUE" });
+  const redComp = evaluateCompositionValue2({ allyTeam: redTeam, enemyTeam: blueTeam, draft: isFinalCompletedDraft ? void 0 : finalDraftState, allySide: "RED" });
   const readTeam = (comp, count) => {
     if (count === 0) {
       return { primary: void 0, label: "sin selecciones suficientes", executable: false, gaps: [], realizableLabels: [] };
