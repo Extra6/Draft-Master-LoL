@@ -4,6 +4,7 @@ import type { Champion, BuilderRecommendation, Role } from '../types';
 import { getAllChampions } from '../services/lolService';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
+import { estimateWinProbability } from '../engines/winProbability';
 import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
 import { OverlayWelcome } from './OverlayWelcome';
 import ScoutingPanel from './ScoutingPanel';
@@ -20,7 +21,7 @@ import { DEMO_LIVE_CLIENT } from './demoHistory';
 import { entryFromRecentGame, historyToRecentGames, loadHistory, recordEntries, toHistoryEntry } from './historyStore';
 import type { LiveGame } from './liveGame';
 import { analyzePostGame, type PostGameAnalysis, type PostGameMatchInput } from './postGame';
-import { DEMO_SESSION, DEMO_SESSION_DONE, DEMO_PROFILE_RAW, DEMO_LIVE_GAME, DEMO_POST_GAME, demoScoutData } from './demoSession';
+import { DEMO_SESSION, DEMO_SESSION_DONE, DEMO_PROFILE_RAW, DEMO_LIVE_GAME, DEMO_LIVE_GAME_FULL, DEMO_POST_GAME, demoScoutData } from './demoSession';
 import { augmentProfileWithHistory, buildPlayerProfile, personalizeRecommendations, EMPTY_PROFILE, type LcuProfileRaw, type PersonalizedRecommendation, type ComfortLevel, type PlayerProfile } from './playerProfile';
 
 const ROLE_ORDER: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
@@ -163,6 +164,7 @@ function SettingsPanel({ cfg, set, hasProfile }: { cfg: OverlaySettings; set: (p
       <Toggle id="set-scores" label={t('ovl.set.scores')} value={cfg.showScores} onChange={(v) => set({ showScores: v })} />
       <Toggle id="set-reasons" label={t('ovl.set.reasons')} value={cfg.showReasons} onChange={(v) => set({ showReasons: v })} />
       <Toggle id="set-banned" label={t('ovl.set.banned')} value={cfg.showBanned} onChange={(v) => set({ showBanned: v })} />
+      {(getDesktopBridge() || new URLSearchParams(window.location.search).get('importdemo') === '1') && <Toggle id="set-auto-import" label={t('ovl.set.autoImport')} value={cfg.autoImport} onChange={(v) => set({ autoImport: v })} />}
       <Toggle id="set-hide-unknown" label={t('ovl.set.hideUnknown')} value={cfg.hideUnknown} onChange={(v) => set({ hideUnknown: v })} />
       <Slider id="set-scale" label={t('ovl.set.scale')} value={cfg.scale} min={85} max={140} step={5} fmt={(v) => `${v}%`} onChange={(v) => set({ scale: v })} />
       <button type="button" data-testid="set-reset" onClick={() => set({ ...DEFAULT_OVERLAY_SETTINGS })} className="text-[10px] text-lo-silver hover:text-lo-gold underline">{t('ovl.set.reset')}</button>
@@ -185,7 +187,7 @@ export default function OverlayApp() {
   const [session, setSession] = useState<LcuSession | null>(demo && !demoPost && !demoIdle ? (demoBuild ? DEMO_SESSION_DONE : DEMO_SESSION) : null);
   const [status, setStatus] = useState<CompanionConnectionStatus>(demo && !demoPost && !demoIdle ? 'CHAMP_SELECT' : 'CLIENT_CLOSED');
   const [profileRaw, setProfileRaw] = useState<LcuProfileRaw | null>(demo && !demoIdle ? DEMO_PROFILE_RAW : null);
-  const [game, setGame] = useState<LiveGame | null>(demoScout ? DEMO_LIVE_GAME : null);
+  const [game, setGame] = useState<LiveGame | null>(demoScout ? (demoParams.get('full') === '1' ? DEMO_LIVE_GAME_FULL : DEMO_LIVE_GAME) : null);
   const [postGame, setPostGame] = useState<PostGameMatchInput | null>(demoPost ? DEMO_POST_GAME : null);
   const [lastSavedPostGame, setLastSavedPostGame] = useState<PostGameMatchInput | null>(demoPost ? DEMO_POST_GAME : null);
   const [recentAnalyses, setRecentAnalyses] = useState<Array<Omit<PostGameAnalysis, 'recurringPatterns'>>>([]);
@@ -331,6 +333,20 @@ export default function OverlayApp() {
             {secondsLeft !== null && state && <span className={`font-mono ${secondsLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-lo-gold'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>}
           </div>
 
+          {game && gameTab === 'lane' && (() => {
+            const pr = estimateWinProbability(game.allies, game.enemies);
+            if (pr === null) return null;
+            const pct = Math.round(pr * 100);
+            return (
+              <div data-testid="overlay-winprob" className="rounded border border-white/10 bg-white/5 px-2 py-1.5 mb-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-[10px] uppercase text-lo-silver/80">{t('ovl.winprob.label')}</span>
+                  <span className={`font-bold text-sm ${pct > 50 ? 'text-emerald-300' : pct < 50 ? 'text-amber-300' : 'text-lo-beige'}`}>{pct} %</span>
+                </div>
+                <div className="text-[10px] text-lo-silver/70 leading-snug">{t('ovl.winprob.note')}</div>
+              </div>
+            );
+          })()}
           {game && (gameTab === 'lane' || game.enemies.length === 0) && (() => {
             const me = game.allies.find((p) => p.puuid === game.myPuuid);
             const opp = me?.role ? game.enemies.find((e) => e.role === me.role) : undefined;
@@ -415,9 +431,9 @@ export default function OverlayApp() {
               })()}
 
               {wide && state.myRole ? (
-                <OverlayDashboard state={state} champ={champ} recs={pickRecs} banRecs={bansOpen ? banRecs : []} profile={profile} personal={profile.hasData} allyIds={allyIds} showBuild={showBuild} />
+                <OverlayDashboard state={state} champ={champ} recs={pickRecs} banRecs={bansOpen ? banRecs : []} profile={profile} personal={profile.hasData} allyIds={allyIds} showBuild={showBuild} autoImport={cfg.autoImport && draftDone} />
               ) : showBuild && buildChamp ? (
-                <OverlayBuild championId={buildChamp} championName={champ(buildChamp)?.name ?? buildChamp} role={state.myRole as Role} allies={allyIds} enemies={state.enemyPickedIds} />
+                <OverlayBuild championId={buildChamp} championName={champ(buildChamp)?.name ?? buildChamp} role={state.myRole as Role} allies={allyIds} enemies={state.enemyPickedIds} autoImport={cfg.autoImport && draftDone} />
               ) : (
                 <>
                   <RecList testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={() => setSettings({ collapsePicks: !cfg.collapsePicks })} />

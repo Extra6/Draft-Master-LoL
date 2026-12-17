@@ -76,6 +76,25 @@ export const DEMO_LIVE_GAME: LiveGame = {
   ],
 };
 
+/** Partida de ejemplo con los 10 campeones y líneas (`?overlay=1&scout=1&full=1`), para ver la probabilidad estimada del draft. */
+export const DEMO_LIVE_GAME_FULL: LiveGame = {
+  phase: 'GameStart', queueId: 420, region: 'LA2', myPuuid: 'demo-me',
+  allies: [
+    { puuid: 'demo-me', name: 'Yo', championId: 'Ekko', role: 'MID' },
+    { puuid: 'demo-a1', name: 'Aliado 1', championId: 'Garen', role: 'TOP' },
+    { puuid: 'demo-a2', name: 'Aliado 2', championId: 'LeeSin', role: 'JUNGLE' },
+    { puuid: 'demo-a3', name: 'Aliado 3', championId: 'Jinx', role: 'ADC' },
+    { puuid: 'demo-a4', name: 'Aliado 4', championId: 'Lulu', role: 'SUPPORT' },
+  ],
+  enemies: [
+    { puuid: 'demo-1', name: 'Rival 1', championId: 'Yasuo', role: 'MID' },
+    { puuid: 'demo-2', name: 'Rival 2', championId: 'Thresh', role: 'SUPPORT' },
+    { puuid: 'demo-3', name: 'Rival 3', championId: 'Darius', role: 'TOP' },
+    { puuid: 'demo-4', name: 'Rival 4', championId: 'Vi', role: 'JUNGLE' },
+    { puuid: 'demo-5', name: 'Rival 5', championId: 'Caitlyn', role: 'ADC' },
+  ],
+};
+
 export function demoScoutData(puuid: string): { matches: RiotMatchLogEntry[]; masteries: RiotMasteryEntry[] } {
   const otp = puuid === 'demo-1';
   const matches: RiotMatchLogEntry[] = Array.from({ length: 12 }, (_, i) => ({

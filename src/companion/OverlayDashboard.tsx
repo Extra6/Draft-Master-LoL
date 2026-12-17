@@ -43,10 +43,10 @@ function VersusBar({ left, right, max = 4, fmt }: { left: number | null; right: 
 
 export interface DashboardProps {
   state: CompanionState; champ: (id: string | null | undefined) => Champion | undefined; recs: PersonalizedRecommendation[]; banRecs: PersonalizedRecommendation[];
-  profile: PlayerProfile; personal: boolean; allyIds: string[]; showBuild: boolean;
+  profile: PlayerProfile; personal: boolean; allyIds: string[]; showBuild: boolean; autoImport?: boolean;
 }
 
-export default function OverlayDashboard({ state, champ, recs, banRecs, profile, personal, allyIds, showBuild }: DashboardProps) {
+export default function OverlayDashboard({ state, champ, recs, banRecs, profile, personal, allyIds, showBuild, autoImport }: DashboardProps) {
   const { t } = useTranslation();
   const [rel, setRel] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
@@ -131,7 +131,7 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
           </div>
         </Panel>
         {showBuild && focusId && role && (
-          <Panel title={t('ovl.tab.build')} testid="dash-build"><OverlayBuild championId={focusId} championName={champ(focusId)?.name ?? focusId} role={role} allies={allyIds} enemies={state.enemyPickedIds} /></Panel>
+          <Panel title={t('ovl.tab.build')} testid="dash-build"><OverlayBuild championId={focusId} championName={champ(focusId)?.name ?? focusId} role={role} allies={allyIds} enemies={state.enemyPickedIds} autoImport={autoImport} /></Panel>
         )}
       </div>
 

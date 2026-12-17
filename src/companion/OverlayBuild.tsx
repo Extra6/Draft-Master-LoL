@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../i18n';
 import type { Role } from '../types';
 import { itemIconUrl, loadItemCatalog, loadRuneCatalog, runeIconUrl, type ItemCatalog, type RuneCatalog } from '../builds/itemCatalog';
@@ -10,7 +10,7 @@ import { recommendBuilds, recommendRunes, situationNeeds, teamProfile, type Item
 import type { TranslationKey } from '../i18n';
 
 /** Runas e ítems de tu campeón una vez cerrado el draft: varias opciones razonadas según tu equipo y el rival. */
-export default function OverlayBuild({ championId, championName, role, allies, enemies }: { championId: string; championName: string; role: Role; allies: string[]; enemies: string[] }) {
+export default function OverlayBuild({ championId, championName, role, allies, enemies, autoImport = false }: { championId: string; championName: string; role: Role; allies: string[]; enemies: string[]; autoImport?: boolean }) {
   const { t } = useTranslation();
   const [items, setItems] = useState<ItemCatalog | null>(null);
   const [runes, setRunes] = useState<RuneCatalog | null>(null);
@@ -50,6 +50,20 @@ export default function OverlayBuild({ championId, championName, role, allies, e
       builds: recommendBuilds(b, items, championId, enemies, { adjustments: adj.map((a) => ({ key: a.key, label: a.label, up: a.up, down: a.down, raw: a.ctx.raw })) }),
     };
   }, [b, runes, items, rel, championId, role, allies, enemies]);
+
+  // Importación automática (opcional, desde Ajustes): al cerrar el draft se envía la primera opción de runas y la primera build al cliente. Reemplaza solo lo propio, así que repetirla es inocua.
+  const autoDone = useRef('');
+  useEffect(() => {
+    if (!autoImport || !bridge?.importBuild || !res) return;
+    const opt = res.runes[0]; const build = res.builds[0];
+    if (!opt?.pageIds || !build) return;
+    const key = `${championId}|${role}|${JSON.stringify(opt.pageIds)}|${[build.boots?.id, ...build.items.map((i) => i.id)].join(',')}`;
+    if (autoDone.current === key) return;
+    autoDone.current = key;
+    const r = buildRunePagePayload(opt.pageIds, opt.shards, championName);
+    void doImport('runes', r.payload, r.shardsAssumed).then(() => doImport('items', buildItemSetPayload({ championId, role, title: `${championName} ${role}`, boots: build.boots?.id ?? null, core: build.items.map((i) => i.id) })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoImport, res, runes, items, championId, role, championName]);
 
   const why = (w: WhyCode) => t(`ovl.why.${w.code}` as TranslationKey, w.params as Record<string, string | number> | undefined);
   const iWhy = (w: ItemWhy) => w.code === 'need' ? t('ovl.itemWhy.need', { need: t(`ovl.need.${w.params?.need}` as TranslationKey) })

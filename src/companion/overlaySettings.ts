@@ -23,10 +23,12 @@ export interface OverlaySettings {
   /** Secciones plegadas. */
   collapsePicks: boolean;
   collapseBans: boolean;
+  /** Al cerrar el draft, envía automáticamente runas e ítems al cliente de LoL (solo app de escritorio). */
+  autoImport: boolean;
 }
 
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
-  picks: 6, bans: 4, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, compact: false, collapsePicks: false, collapseBans: false,
+  picks: 6, bans: 4, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, compact: false, collapsePicks: false, collapseBans: false, autoImport: false,
 };
 
 const KEY = 'dm_overlay_settings_v1';
@@ -50,6 +52,7 @@ export function normalizeOverlaySettings(raw: unknown): OverlaySettings {
     compact: bool(o.compact, d.compact),
     collapsePicks: bool(o.collapsePicks, d.collapsePicks),
     collapseBans: bool(o.collapseBans, d.collapseBans),
+    autoImport: bool(o.autoImport, d.autoImport),
   };
 }
 

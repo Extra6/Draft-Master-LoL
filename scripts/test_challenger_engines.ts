@@ -38,6 +38,15 @@ const all = mk({ strength: (s) => (s < 5 ? 1 : -1), vs: (a, b) => (a < 5 && b >=
 for (const id of ['champ-wr-lane', 'everything', 'logit-sum', 'all-relations']) assert.ok(score(id, all) > 0, id);
 for (const id of ['champ-wr-lane', 'everything', 'logit-sum', 'all-relations']) assert.ok(score(id, mk({ strength: (s) => (s < 5 ? -1 : 1), vs: (a, b) => (a < 5 && b >= 5 ? -2 : a >= 5 && b < 5 ? 2 : null), withAlly: (a, b) => ((a < 5) === (b < 5) ? (a < 5 ? -1 : 1) : null) })) < 0, id); ok('combinados y log-odds: signo coherente con las ventajas');
 
+// Motores por rol: solo miran los slots que dicen mirar.
+const onlySlots = (slots: number[], blueVal: number) => mk({ vs: (a, b) => (slots.includes(a) && slots.includes(b) && ((a < 5 && b === a + 5) || (a >= 5 && b === a - 5)) ? (a < 5 ? blueVal : -blueVal) : null) });
+assert.equal(score('jungle-support', onlySlots([1, 6, 4, 9], 3)), 6); assert.equal(score('jungle-support', onlySlots([0, 5, 2, 7], 3)), 0); ok('selva y soporte: solo cuentan esos dos cruces (ignora top, mid y ADC)');
+const duo = mk({ withAlly: (a, b) => (a === 3 && b === 4 ? 5 : a === 8 && b === 9 ? -5 : null) });
+assert.equal(score('bot-duo', duo), 10); assert.equal(score('bot-duo', mk({ withAlly: (a, b) => (a === 1 && b === 2 ? 9 : null) })), 0); ok('dúo inferior: sinergia ADC+soporte y nada fuera del carril inferior');
+assert.equal(score('mid-jungle', mk({ withAlly: (a, b) => (a === 1 && b === 2 ? 4 : a === 6 && b === 7 ? -4 : null) })), 8); ok('eje mid-selva: sinergia mid+selva de ambos equipos');
+const core = mk({ withAlly: (a, b) => (a !== 0 && b !== 0 && a < 5 && b < 5 ? 2 : a !== 5 && b !== 5 && a >= 5 && b >= 5 ? -2 : a === 0 && b < 5 ? 100 : null) });
+assert.equal(score('teamfight-core', core), 12 * 2 / 2 * 2); ok('núcleo de teamfight: ignora al top (sinergias con top no suman)');
+
 // Simetría: intercambiar los lados invierte el signo.
 const swap = (d: DraftLookups): DraftLookups => { const m = (s: number) => (s < 5 ? s + 5 : s - 5); return { keys, strength: (s) => d.strength(m(s)), vs: (a, b) => d.vs(m(a), m(b)), withAlly: (a, b) => d.withAlly(m(a), m(b)) }; };
 const asym = mk({ strength: (s) => (s * 0.7) % 3 - 1, vs: (a, b) => ((a * 3 + b * 5) % 7) - 3, withAlly: (a, b) => ((a * 2 + b) % 5) - 2 });

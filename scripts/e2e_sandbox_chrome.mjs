@@ -711,6 +711,21 @@ try {
   step('26f. Overlay: importar runas e ítems envía páginas válidas (9 runas, set con campeón)', !!runes && runes.selectedPerkIds?.length === 9 && !!items && items.associatedChampions?.length === 1 && items.blocks?.length >= 1 && shown.length > 0, `${shown}`);
 } catch (e) { step('26f. Importar runas e ítems', false, e.message); }
 
+// Escenario 26h: importación automática al cerrar el draft (opcional): apagada por defecto, activada desde Ajustes
+try {
+  const base = `http://localhost:${process.env.PORT || 3111}/?overlay=1&build=1&importdemo=1`;
+  await send('Page.navigate', { url: base });
+  await waitFor(`document.querySelectorAll('[data-testid="overlay-import-runes"]').length >= 1`, 30000);
+  await settle(1200);
+  const offCount = await ev(`(window.__imports || []).length`);
+  await ev(`localStorage.setItem('dm_overlay_settings_v1', JSON.stringify({ autoImport: true }))`);
+  await send('Page.navigate', { url: base });
+  const ok = await waitFor(`(window.__imports || []).length >= 2`, 30000);
+  const kinds = JSON.parse(await ev(`JSON.stringify((window.__imports || []).map((x) => x[0]))`));
+  await ev(`localStorage.removeItem('dm_overlay_settings_v1')`);
+  step('26h. Auto-importar: apagado por defecto; activado envía runas e ítems al cerrar el draft', offCount === 0 && ok && kinds[0] === 'runes' && kinds.includes('items'), JSON.stringify({ offCount, kinds }));
+} catch (e) { step('26h. Auto-importar', false, e.message); }
+
 await send('Emulation.clearDeviceMetricsOverride');
 // Escenario 27: scouting de rivales en el overlay (demo): etiquetas y consejos concretos
 try {
@@ -769,6 +784,15 @@ try {
   step('28c. Pre y post partida entran sin scroll (draft, build, bienvenida, post-partida y sus pestañas)', bad.length === 0, JSON.stringify(res));
   await send('Emulation.clearDeviceMetricsOverride');
 } catch (e) { step('28c. Sin scroll pre/post partida', false, e.message); }
+
+// Escenario 28d: probabilidad estimada del draft (calibrada, acotada a 40–60 %) con los 10 campeones y líneas conocidos
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&scout=1&full=1` });
+  const okw = await waitFor(`/^\\d{2} %$/.test(document.querySelector('[data-testid="overlay-winprob"] span.font-bold')?.textContent?.trim() || '')`, 30000);
+  const pct = parseInt(await ev(`document.querySelector('[data-testid="overlay-winprob"] span.font-bold')?.textContent || '0'`), 10);
+  const hasNote = await ev(`!!document.querySelector('[data-testid="overlay-winprob"]')?.textContent?.includes('referencia')`);
+  step('28d. Probabilidad estimada del draft visible en "Tu línea" (40–60 %, con aclaración)', okw && pct >= 40 && pct <= 60 && hasNote, `pct=${pct}`);
+} catch (e) { step('28d. Probabilidad del draft', false, e.message); }
 
 // Escenario 29: Post-game Analysis en el overlay (demo): resumen por impacto, fases/oro, muertes con consecuencias y patrones recurrentes
 try {

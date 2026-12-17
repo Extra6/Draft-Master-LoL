@@ -2,6 +2,7 @@
  * Draftmaster Companion — proceso principal de Electron.
  * Lee el champ select del cliente de LoL (solo lectura) y lo muestra en un overlay siempre visible.
  */
+import { pickSavedBounds, shouldPersistBounds, showAction, type Bounds } from './windowState';
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, session } from 'electron';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -16,7 +17,6 @@ const WEB_ROOT = path.join(__dirname, '..', 'web');
 const ICON_PATH = path.join(__dirname, '..', 'assets', 'icon.png');
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 
-interface Bounds { x: number; y: number; width: number; height: number }
 interface Settings { autoShowOverlay: boolean; overlayBounds?: Bounds }
 const loadSettings = (): Settings => {
   try { return { autoShowOverlay: true, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch { return { autoShowOverlay: true }; }
@@ -112,9 +112,7 @@ let narrowBounds: Electron.Rectangle | null = null;
 function createOverlay(): BrowserWindow {
   const { workArea } = screen.getPrimaryDisplay();
   // Recuerda tamaño y posición de la ventana; solo se reutiliza si sigue visible en algún monitor.
-  const sb = loadSettings().overlayBounds;
-  const saved = sb && [sb.x, sb.y, sb.width, sb.height].every(Number.isFinite) && sb.width >= 340 && sb.height >= 360
-    && screen.getAllDisplays().some((d) => sb.x + 80 < d.workArea.x + d.workArea.width && sb.x + sb.width - 80 > d.workArea.x && sb.y >= d.workArea.y - 10 && sb.y + 60 < d.workArea.y + d.workArea.height) ? sb : null;
+  const saved = pickSavedBounds(loadSettings().overlayBounds, screen.getAllDisplays().map((d) => d.workArea));
   const win = new BrowserWindow({
     width: saved?.width ?? 480, height: saved?.height ?? Math.min(900, workArea.height - 60), minWidth: 340, minHeight: 360,
     x: saved?.x ?? workArea.x + workArea.width - 500, y: saved?.y ?? workArea.y + 40,
@@ -131,7 +129,7 @@ function createOverlay(): BrowserWindow {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       // En modo expandido (panel ancho centrado) no se guarda: se conserva el tamaño angosto.
-      if (win.isDestroyed() || win.isMinimized() || win.isMaximized() || win.isFullScreen() || narrowBounds) return;
+      if (win.isDestroyed() || !shouldPersistBounds({ destroyed: false, minimized: win.isMinimized(), maximized: win.isMaximized(), fullScreen: win.isFullScreen(), expanded: !!narrowBounds })) return;
       saveSettings({ ...loadSettings(), overlayBounds: win.getBounds() });
     }, 600);
   };
@@ -143,7 +141,9 @@ function createOverlay(): BrowserWindow {
 function showOverlay(inactive = true) {
   if (!overlay || overlay.isDestroyed()) return;
   // Una ventana minimizada solo la restaura una acción explícita (atajo, bandeja): los avisos automáticos respetan que la minimizaste.
-  if (overlay.isMinimized()) { if (inactive) return; overlay.restore(); }
+  const act = showAction(overlay.isMinimized(), inactive);
+  if (act === 'skip') return;
+  if (act === 'restore') overlay.restore();
   if (inactive) overlay.showInactive(); else overlay.show();
   overlay.setAlwaysOnTop(true, 'screen-saver');
 }
