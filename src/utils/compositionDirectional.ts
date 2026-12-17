@@ -174,6 +174,26 @@ function hasAllyProtectionAbility(ir: CanonicalChampionIR): boolean {
   return keys.value !== 'UNKNOWN' && keys.value.length > 0;
 }
 
+/**
+ * Herramientas reales de rescate frente a dive letal o aislamiento/supresión:
+ * excluye limpiezas puras de CC (p.ej. Milio R CLEANSE), que califican en isCanonicalPeeler
+ * pero no bloquean daño letal de asesinos ni supresión/gancho/destierro.
+ */
+function hasAllyDiveRescueAbility(ir: CanonicalChampionIR): boolean {
+  if (isTrue(ir.survivability.allyRescue)) return true;
+  return ABILITY_SLOTS.some(k => {
+    const ab = ir.abilities[k];
+    if (!isTrue(ab.ccProtection.protectsAllies)) return false;
+    const kind = ab.ccProtection.kind.value;
+    return (
+      kind === 'INVULNERABILITY' ||
+      kind === 'DEATH_PREVENTION' ||
+      kind === 'SPELL_SHIELD' ||
+      (ab.specialMechanics.delaysDeath.value !== null && ab.specialMechanics.delaysDeath.value !== 'UNKNOWN')
+    );
+  });
+}
+
 function hasInvulnerabilityAbility(ir: CanonicalChampionIR): boolean {
   const keys = ir.abilityMobilitySummary.invulnerabilityKeys;
   return keys.value !== 'UNKNOWN' && keys.value.length > 0;
@@ -879,8 +899,7 @@ export function directionalSection2(ctx: DirectionalCtx): void {
     );
     const rescuePeeler = enemySquad.find(b => {
       if (usedPeelers.has(b.championId) || b === targetCarry) return false;
-      const bIR = irOf(b);
-      return isTrue(bIR.survivability.allyRescue) || hasAllyProtectionAbility(bIR);
+      return hasAllyDiveRescueAbility(irOf(b));
     });
     const displacementPeeler = enemySquad.find(
       b => isHardPeeler(b) && isTrue(irOf(b).crowdControlSummary.disengagePeel) && !usedPeelers.has(b.championId)
@@ -1300,17 +1319,29 @@ export function directionalSection4(ctx: DirectionalCtx): void {
         isTrue(aIR.damageProfile.dealsMagic))
     );
   });
-  const enemyHasRangedCarry = enemySquad.some(b => {
-    const bIR = irOf(b);
-    return (
-      isFalse(bIR.attackProfile.isMeleeBase) &&
-      (b.role === 'ADC' || b.role === 'MID') &&
-      numOr(bIR.attackProfile.baseRange, 0) >= 500
-    );
-  });
-
   const enemySide: Side | null = ctx.allySide ? (ctx.allySide === 'BLUE' ? 'RED' : 'BLUE') : null;
   const enemySideIR = ctx.boardIR && enemySide ? (enemySide === 'BLUE' ? ctx.boardIR.blue : ctx.boardIR.red) : null;
+
+  const enemyHasRangedCarry = enemySideIR
+    ? enemySideIR.slots.some(s => {
+        if (s.occupancy !== 'FILLED' || !s.champion) return false;
+        const bIR = s.champion;
+        if (!isFalse(bIR.attackProfile.isMeleeBase) || numOr(bIR.attackProfile.baseRange, 0) < 500) {
+          return false;
+        }
+        const confirmed = s.roleAssignment.confirmedRole;
+        if (confirmed) return confirmed === 'ADC' || confirmed === 'MID';
+        return s.roleAssignment.plausibleRoles.some(r => r === 'ADC' || r === 'MID');
+      })
+    : enemySquad.some(b => {
+        const bIR = irOf(b);
+        return (
+          isFalse(bIR.attackProfile.isMeleeBase) &&
+          (b.role === 'ADC' || b.role === 'MID') &&
+          numOr(bIR.attackProfile.baseRange, 0) >= 500
+        );
+      });
+
   const enemyHasCarrySlotsOpen = enemySideIR
     ? enemySideIR.emptySlotUncertainty.hasEmptySlots &&
       (!isRoleProvenAbsent(ctx.boardIR!, enemySide!, 'ADC') || !isRoleProvenAbsent(ctx.boardIR!, enemySide!, 'MID'))
@@ -1708,8 +1739,7 @@ function assessCanonicalCarryProtection(
       isTrue(pIR.attackProfile.isMeleeBase) &&
       !isTrue(pIR.survivability.inflatedResistancesTank) &&
       !isTrue(pIR.utility.enchanterSteroid) &&
-      !isTrue(pIR.survivability.allyRescue) &&
-      !hasAllyProtectionAbility(pIR)
+      !hasAllyDiveRescueAbility(pIR)
     ) {
       return false;
     }
@@ -1726,8 +1756,7 @@ function assessCanonicalCarryProtection(
         (isTrue(pIR.crowdControlSummary.disengagePeel) ||
           isTrue(pIR.crowdControlSummary.pointAndClickCC) ||
           isTrue(pIR.crowdControlSummary.suppression) ||
-          isTrue(pIR.survivability.allyRescue) ||
-          hasAllyProtectionAbility(pIR)) &&
+          hasAllyDiveRescueAbility(pIR)) &&
         (divers.length <= 1 || isFalse(pIR.attackProfile.isMeleeBase))
       );
     });
@@ -1742,7 +1771,7 @@ function assessCanonicalCarryProtection(
         ...zone.map(() => 'createsAntiDashZone'),
         ...hard.map(p => {
           const pIR = irOf(p);
-          return isTrue(pIR.survivability.allyRescue) || hasAllyProtectionAbility(pIR)
+          return hasAllyDiveRescueAbility(pIR)
             ? 'hasAllyRescue'
             : isTrue(pIR.crowdControlSummary.disengagePeel)
             ? 'hasDisengagePeel'
@@ -1770,8 +1799,7 @@ function assessCanonicalCarryProtection(
       return (
         isAllyProtectionProvider(pIR) &&
         (isTrue(pIR.survivability.projectileWall) ||
-          isTrue(pIR.survivability.allyRescue) ||
-          hasAllyProtectionAbility(pIR) ||
+          hasAllyDiveRescueAbility(pIR) ||
           (isFalse(pIR.attackProfile.isMeleeBase) &&
             (isTrue(pIR.crowdControlSummary.pointAndClickCC) || isTrue(pIR.crowdControlSummary.suppression))))
       );
@@ -1787,7 +1815,7 @@ function assessCanonicalCarryProtection(
             const pIR = irOf(p);
             return isTrue(pIR.survivability.projectileWall)
               ? 'hasProjectileWall'
-              : isTrue(pIR.survivability.allyRescue) || hasAllyProtectionAbility(pIR)
+              : hasAllyDiveRescueAbility(pIR)
               ? 'hasAllyRescue'
               : 'rangedHardCC';
           })
@@ -2151,4 +2179,5 @@ export const __canonicalHelpersForTest = {
   isCanonicalSplitPusher,
   isCanonicalSustainedAntiTank,
   assessCanonicalCarryProtection,
+  hasAllyDiveRescueAbility,
 };

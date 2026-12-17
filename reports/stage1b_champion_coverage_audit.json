@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T21:32:13.641Z",
+  "generatedAt": "2026-12-17T18:50:02.734Z",
   "ddragonVersion": "16.24.1",
   "totalChampions": 173,
   "totalAbilitySlots": 865,
@@ -7004,7 +7004,7 @@
           "isFlex": false,
           "viableTiers": {
             "TOP": "OFF_META_PLAYABLE",
-            "JUNGLE": "NON_VIABLE",
+            "JUNGLE": "STRUCTURALLY_COSTLY",
             "MID": "OFF_META_PLAYABLE",
             "ADC": "PRIMARY_STANDARD",
             "SUPPORT": "OFF_META_PLAYABLE"
@@ -22047,7 +22047,7 @@
           "isFlex": false,
           "viableTiers": {
             "TOP": "PRIMARY_STANDARD",
-            "JUNGLE": "STRUCTURALLY_COSTLY",
+            "JUNGLE": "OFF_META_PLAYABLE",
             "MID": "SITUATIONAL_FLEX",
             "ADC": "NON_VIABLE",
             "SUPPORT": "STRUCTURALLY_COSTLY"
@@ -22589,7 +22589,7 @@
           "isFlex": false,
           "viableTiers": {
             "TOP": "PRIMARY_STANDARD",
-            "JUNGLE": "STRUCTURALLY_COSTLY",
+            "JUNGLE": "OFF_META_PLAYABLE",
             "MID": "OFF_META_PLAYABLE",
             "ADC": "OFF_META_PLAYABLE",
             "SUPPORT": "OFF_META_PLAYABLE"

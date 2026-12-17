@@ -132,7 +132,7 @@ export function computeReplayTurnSnapshot(params: {
     const compAfterScore =
       typeof logEntry?.compositionValue === 'number'
         ? logEntry.compositionValue
-        : evaluateCompositionValue({ allyTeam: allyAfter, enemyTeam: enemyAfter }).compositionValue;
+        : evaluateCompositionValue({ allyTeam: allyAfter, enemyTeam: enemyAfter, draft: boardAtTurn, allySide: activeSide }).compositionValue;
 
     pickDelta = computePickEvolutionDelta({
       allyTeamBefore: allyBefore,
@@ -146,6 +146,7 @@ export function computeReplayTurnSnapshot(params: {
       compScoreAfter: compAfterScore,
       bestAlternativeName: logEntry?.insight?.betterAlternative?.championId,
       roster: allChampions,
+      draft: boardAtTurn,
     });
   }
 

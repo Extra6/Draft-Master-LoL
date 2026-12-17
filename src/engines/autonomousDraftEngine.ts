@@ -883,6 +883,7 @@ export function getBuilderRecommendationsDeterministic(
       const compRes = evaluateCompositionValue({
         allyTeam: allyTeamAfter,
         enemyTeam: enemyKnown,
+        allySide: side,
       });
 
       const delta = computePickEvolutionDelta({
@@ -1076,8 +1077,8 @@ export function analyzeCompositionDeterministic(
       };
     });
 
-  const blueEval = evaluateCompositionValue({ allyTeam: bluePicked, enemyTeam: redPicked });
-  const redEval = evaluateCompositionValue({ allyTeam: redPicked, enemyTeam: bluePicked });
+  const blueEval = evaluateCompositionValue({ allyTeam: bluePicked, enemyTeam: redPicked, draft: isDraftComplete ? undefined : state, allySide: 'BLUE' });
+  const redEval = evaluateCompositionValue({ allyTeam: redPicked, enemyTeam: bluePicked, draft: isDraftComplete ? undefined : state, allySide: 'RED' });
 
   const collectSynergies = (team: TeamCompositionParticipant[]) => {
     const out: any[] = [];
@@ -1732,8 +1733,8 @@ export function generateDraftLearningSummaryDeterministic(
       roleConfirmed: isFinalCompletedDraft ? true : p.isAssigned !== false,
     }));
   const hasBoardPicks = blueTeam.length > 0 || redTeam.length > 0;
-  const blueComp = evaluateCompositionValue({ allyTeam: blueTeam, enemyTeam: redTeam });
-  const redComp = evaluateCompositionValue({ allyTeam: redTeam, enemyTeam: blueTeam });
+  const blueComp = evaluateCompositionValue({ allyTeam: blueTeam, enemyTeam: redTeam, draft: isFinalCompletedDraft ? undefined : finalDraftState, allySide: 'BLUE' });
+  const redComp = evaluateCompositionValue({ allyTeam: redTeam, enemyTeam: blueTeam, draft: isFinalCompletedDraft ? undefined : finalDraftState, allySide: 'RED' });
 
   // Lectura ejecutiva: estructura lograda, ejecutabilidad real, vulnerabilidades decisivas, decisiones y aprendizaje.
   const readTeam = (comp: typeof blueComp, count: number) => {

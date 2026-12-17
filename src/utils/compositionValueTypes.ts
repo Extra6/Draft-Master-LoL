@@ -5,6 +5,8 @@ import type { ChampionCapabilities } from './championCapabilities';
 import type { LaneRating, ChampionLaneProfile } from './championLaneProfiles';
 import type { ScenarioMatrixResult, ConcreteCoachingPlan } from '../engines/composition/scenarioReasoningEngine';
 import type { DraftAuditReport } from '../engines/composition/draftAuditEngine';
+import type { DraftState, Side } from '../types';
+import type { DraftBoardIR } from '../engines/canonical';
 
 export type Role = 'TOP' | 'JUNGLE' | 'MID' | 'ADC' | 'SUPPORT';
 
@@ -32,6 +34,9 @@ export interface CompositionMatchupInput {
   allyTeam: TeamCompositionParticipant[];
   enemyTeam: TeamCompositionParticipant[];
   lightweight?: boolean;
+  boardIR?: DraftBoardIR;
+  draft?: DraftState;
+  allySide?: Side;
 }
 
 export type CompositionVerdict =

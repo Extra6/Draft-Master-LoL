@@ -29,7 +29,7 @@ import { getChampionCapabilities } from '../../utils/championCapabilities';
 import { getAbilityEffectProfile } from '../../utils/abilityEffectProfiles';
 import { getChampionLaneProfile } from '../../utils/championLaneProfiles';
 import { calculateLaneValue } from '../../utils/laneValueEngine';
-import { assessCarryProtection, evaluateCompositionValue, evaluateParticipants, hasHardCcUlt, isMajorTrueDamageThreat, isMeleeTfOf, ratingToLevel, TeamCompositionParticipant, type EvaluatedParticipant } from '../../utils/compositionValueEngine';
+import { assessCarryProtection, clearCompositionBoardCache, evaluateCompositionValue, evaluateParticipants, hasHardCcUlt, isMajorTrueDamageThreat, isMeleeTfOf, ratingToLevel, TeamCompositionParticipant, type EvaluatedParticipant } from '../../utils/compositionValueEngine';
 import { isGeneralizedSplitPusher, isPeelerChampion } from '../../utils/relationshipEngine';
 import { calculateDeterministicBlindPickLaneValue } from '../../utils/draftEvidenceBuilder';
 import { computeTeamStrategicState, extractSideParticipants } from '../strategicStateEngine';
@@ -124,6 +124,7 @@ export function clearPureCaches() {
     structuralPriorityCache, empiricalLaneShiftCache, compShiftCache, holisticBeforeCache, orderingPriorityCache,
     blindScoreCache, staticScoreCache,
   ].forEach(m => m.clear());
+  clearCompositionBoardCache();
 }
 
 registerEvidenceCacheReset(clearPureCaches);
@@ -463,7 +464,7 @@ export function realizedValue(draft: DraftState, side: Side): RealizedValue {
     const hit = compCache.get(k);
     if (hit !== undefined) comp = hit;
     else {
-      comp = evaluateCompositionValue({ allyTeam: ally, enemyTeam: enemy, lightweight: true }).compositionValue;
+      comp = evaluateCompositionValue({ allyTeam: ally, enemyTeam: enemy, lightweight: true, draft, allySide: side }).compositionValue;
       boundedSet(compCache, k, comp);
     }
   }
@@ -1605,7 +1606,7 @@ function compositionClaims(draft: DraftState): Set<string> {
   if (hit) return hit;
   const out = new Set<string>();
   if (blue.length && red.length) {
-    const r = evaluateCompositionValue({ allyTeam: blue, enemyTeam: red, lightweight: true });
+    const r = evaluateCompositionValue({ allyTeam: blue, enemyTeam: red, lightweight: true, draft, allySide: 'BLUE' });
     for (const t of r.trace) {
       if (!t.accepted || !t.netShift) continue;
       const mech = [...(t.sourceMechanics || []), ...(t.targetMechanics || [])];

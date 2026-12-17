@@ -47,6 +47,7 @@ import {
 import { extractSideParticipants } from '../src/engines/strategicStateEngine';
 import { applyAction, availableChampions, getActiveTurn, openRolesOf, resolveRoster } from '../src/engines/decision/draftModel';
 import { recommendDecision } from '../src/engines/decision';
+import { clearPureCaches, realizedValue } from '../src/engines/decision/evaluator';
 import type { DraftState, Role } from '../src/types';
 
 const ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
@@ -624,6 +625,113 @@ check('DraftBoardIR: slots vacíos / roles inciertos nunca prueban ausencia de c
     !partialLedger.getAcceptedEvents().some(e => e.mechanicalEventId.startsWith('RANGED_KITE_PUNISHES_ALL_MELEE_FORMATION_')),
     'Draft parcial con slots vacíos no puede probar ausencia de carry a distancia'
   );
+
+  // Production path: evaluateCompositionValue + realizedValue MUST forward DraftBoardIR (no fallback to enemySquad.length < 5)
+  // Case 1: 5v5 where RED has unconfirmed flex Ezreal (isAssigned=false, role=ADC) -> evaluateParticipants converts role to UNKNOWN,
+  // but forwarded DraftBoardIR preserves Ezreal's plausibleRoles=['ADC','MID'], preventing false RANGED_KITE_PUNISHES_ALL_MELEE_FORMATION.
+  const flexDraft: DraftState = {
+    bluePicks: [
+      { championId: 'Garen', role: 'TOP', isAssigned: true },
+      { championId: 'Sejuani', role: 'JUNGLE', isAssigned: true },
+      { championId: 'Orianna', role: 'MID', isAssigned: true },
+      { championId: 'Jinx', role: 'ADC', isAssigned: true },
+      { championId: 'Lulu', role: 'SUPPORT', isAssigned: true },
+    ],
+    redPicks: [
+      { championId: 'Ornn', role: 'TOP', isAssigned: true },
+      { championId: 'LeeSin', role: 'JUNGLE', isAssigned: true },
+      { championId: 'Zed', role: 'MID', isAssigned: true },
+      { championId: 'Ezreal', role: 'ADC', isAssigned: false },
+      { championId: 'Nautilus', role: 'SUPPORT', isAssigned: true },
+    ],
+    blueBans: [],
+    redBans: [],
+    turnIndex: 20,
+    playerSide: 'BLUE',
+  } as DraftState;
+
+  clearPureCaches();
+  const flexBlue = extractSideParticipants(flexDraft, 'BLUE');
+  const flexRed = extractSideParticipants(flexDraft, 'RED');
+  const prodFlexEval = evaluateCompositionValue({
+    allyTeam: flexBlue,
+    enemyTeam: flexRed,
+    draft: flexDraft,
+    allySide: 'BLUE',
+  });
+  assert.ok(
+    !prodFlexEval.trace.some(t => t.accepted && t.mechanicalEventId.startsWith('RANGED_KITE_PUNISHES_ALL_MELEE_FORMATION_')),
+    'Con DraftBoardIR propagado desde evaluateCompositionValue, Ezreal flex sin rol confirmado cubre carry a distancia y NO dispara all-melee kite'
+  );
+  // Same check without passing explicit draft/boardIR (synthetic boardIR path in compositionValueEngine)
+  const synthFlexEval = evaluateCompositionValue({ allyTeam: flexBlue, enemyTeam: flexRed });
+  assert.ok(
+    !synthFlexEval.trace.some(t => t.accepted && t.mechanicalEventId.startsWith('RANGED_KITE_PUNISHES_ALL_MELEE_FORMATION_')),
+    'Con roleConfirmed=false sin draft explícito, compositionValueEngine sintetiza DraftBoardIR e impide all-melee kite falso'
+  );
+
+  // Also verify via realizedValue(flexDraft, 'BLUE') strictly vs confirmed melee Talon in same slot
+  const meleeDraft = structuredClone(flexDraft);
+  meleeDraft.redPicks[3] = { championId: 'Talon', role: 'ADC', isAssigned: true };
+  const rvFlex = realizedValue(flexDraft, 'BLUE');
+  const rvMelee = realizedValue(meleeDraft, 'BLUE');
+  const meleeEval = evaluateCompositionValue({
+    allyTeam: extractSideParticipants(meleeDraft, 'BLUE'),
+    enemyTeam: extractSideParticipants(meleeDraft, 'RED'),
+    draft: meleeDraft,
+    allySide: 'BLUE',
+  });
+  assert.ok(
+    meleeEval.trace.some(t => t.accepted && t.mechanicalEventId.startsWith('RANGED_KITE_PUNISHES_ALL_MELEE_FORMATION_')),
+    'Con formación all-melee confirmada (Talon ADC), RANGED_KITE_PUNISHES_ALL_MELEE_FORMATION sí debe dispararse'
+  );
+  assert.ok(
+    rvFlex.comp < rvMelee.comp,
+    `realizedValue debe valorar más al equipo rojo con flex Ezreal (${rvFlex.comp}) que con all-melee Talon (${rvMelee.comp})`
+  );
+
+  // Case 2: Partial 5v3 draft via evaluateCompositionValue where RED filled MID/ADC melee (Zed, Yasuo) + 2 open slots (JUNGLE, SUPPORT)
+  const partialOpenSlotsDraft = makeDraft(
+    [
+      ['Garen', 'TOP'],
+      ['Sejuani', 'JUNGLE'],
+      ['Orianna', 'MID'],
+      ['Jinx', 'ADC'],
+      ['Lulu', 'SUPPORT'],
+    ],
+    [
+      ['Ornn', 'TOP'],
+      ['Zed', 'MID'],
+      ['Yasuo', 'ADC'],
+    ],
+    14
+  );
+  const prodPartialEval = evaluateCompositionValue({
+    allyTeam: extractSideParticipants(partialOpenSlotsDraft, 'BLUE'),
+    enemyTeam: extractSideParticipants(partialOpenSlotsDraft, 'RED'),
+    draft: partialOpenSlotsDraft,
+    allySide: 'BLUE',
+  });
+  assert.ok(
+    !prodPartialEval.trace.some(t => t.accepted && t.mechanicalEventId.startsWith('RANGED_KITE_PUNISHES_ALL_MELEE_FORMATION_')),
+    'Con slots vacíos en JUNGLE/SUPPORT, DraftBoardIR prohíbe inferir all-melee en evaluateCompositionValue'
+  );
+});
+
+check('Invariante por habilidad Soraka R / Milio R / Bard R (global heal vs cleanse vs estasis)', () => {
+  const sorakaIR = getCanonicalChampionIR('Soraka');
+  assert.deepEqual(sorakaIR.abilityMobilitySummary.allyProtectionKeys.value, [], 'Soraka R (GLOBAL_TEAM_HEAL) no es rescate/escudo aliado');
+  assert.equal(__canonicalHelpersForTest.hasAllyDiveRescueAbility(sorakaIR), false);
+  assert.equal(sorakaIR.survivability.allyRescue.value, false, 'Soraka R no es rescate de emergencia anti-dive');
+
+  const milioIR = getCanonicalChampionIR('Milio');
+  assert.deepEqual(milioIR.abilityMobilitySummary.allyProtectionKeys.value, ['R'], 'Milio R es cleanse aliado');
+  assert.equal(__canonicalHelpersForTest.isCanonicalPeeler(milioIR), true, 'Milio R califica en isCanonicalPeeler por CLEANSE a aliados');
+  assert.equal(__canonicalHelpersForTest.hasAllyDiveRescueAbility(milioIR), false, 'Milio R CLEANSE no mitiga daño letal de dive ni destierro');
+
+  const bardIR = getCanonicalChampionIR('Bard');
+  assert.equal(bardIR.abilities.R.ccProtection.kind.value, 'INVULNERABILITY', 'Bard R Estasis debe clasificarse como INVULNERABILITY');
+  assert.deepEqual(bardIR.abilityMobilitySummary.invulnerabilityKeys.value, ['R'], 'Bard R debe figurar en invulnerabilityKeys');
 });
 
 check('Invariante UNKNOWN / CONFLICTING sintético vía ctx.canonicalById sin coerción falsa', () => {
@@ -798,10 +906,11 @@ if (isWorkerSubCheck) {
 }
 
 // ---------------------------------------------------------------------------
-// 9. 7 isolated os.tmpdir() consumer mutations (all must be KILLED)
+// 9. 8 isolated os.tmpdir() consumer mutations (all must be KILLED)
 // ---------------------------------------------------------------------------
 interface ConsumerMutant {
   id: string;
+  fileRel?: string;
   description: string;
   find: string;
   replace: string;
@@ -850,6 +959,13 @@ const MUTANTS: ConsumerMutant[] = [
     find: 'return isTrue(bIR.damageProfile.sustainedAntiTank);',
     replace: 'return isTrue(bIR.damageProfile.dealsTrue);',
   },
+  {
+    id: 'M3_8_NO_BOARD_IR_FORWARDING',
+    fileRel: 'src/utils/compositionValueEngine.ts',
+    description: 'Dejar de propagar boardIR hacia DirectionalCtx en compositionValueEngine.ts',
+    find: '    antiDashCredits: new Map<string, number>(),\n    boardIR,\n    allySide,',
+    replace: '    antiDashCredits: new Map<string, number>(),\n    boardIR: undefined,\n    allySide,',
+  },
 ];
 
 function copyDirRecursive(srcDir: string, dstDir: string) {
@@ -865,7 +981,7 @@ function copyDirRecursive(srcDir: string, dstDir: string) {
   }
 }
 
-console.log('\n--- Running 7 Isolated Consumer Mutations (os.tmpdir) ---');
+console.log('\n--- Running 8 Isolated Consumer Mutations (os.tmpdir) ---');
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dm-m3-mut-'));
 try {
   copyDirRecursive(path.resolve('src'), path.join(tmpRoot, 'src'));
@@ -873,14 +989,16 @@ try {
   fs.copyFileSync(path.resolve('tsconfig.json'), path.join(tmpRoot, 'tsconfig.json'));
   fs.symlinkSync(path.resolve('node_modules'), path.join(tmpRoot, 'node_modules'), 'dir');
 
-  const targetRel = path.join('src', 'utils', 'compositionDirectional.ts');
-  const origContent = fs.readFileSync(path.join(tmpRoot, targetRel), 'utf8');
+  const defaultRel = path.join('src', 'utils', 'compositionDirectional.ts');
   let killed = 0;
 
   for (const m of MUTANTS) {
-    assert.ok(origContent.includes(m.find), `No se encontró el patrón del mutante ${m.id}`);
+    const targetRel = m.fileRel ? path.normalize(m.fileRel) : defaultRel;
+    const targetAbs = path.join(tmpRoot, targetRel);
+    const origContent = fs.readFileSync(targetAbs, 'utf8');
+    assert.ok(origContent.includes(m.find), `No se encontró el patrón del mutante ${m.id} en ${targetRel}`);
     const mutated = origContent.replace(m.find, m.replace);
-    fs.writeFileSync(path.join(tmpRoot, targetRel), mutated, 'utf8');
+    fs.writeFileSync(targetAbs, mutated, 'utf8');
     const t0 = performance.now();
     try {
       execFileSync(
@@ -896,10 +1014,10 @@ try {
       const stderrLine = String(err?.stderr ?? '').split('\n').find(l => l.includes('AssertionError') || l.includes('Error')) || 'AssertionError';
       console.log(`✓ KILLED ${m.id} [${dt}ms] — ${m.description}\n    ${stderrLine.trim()}`);
     } finally {
-      fs.writeFileSync(path.join(tmpRoot, targetRel), origContent, 'utf8');
+      fs.writeFileSync(targetAbs, origContent, 'utf8');
     }
   }
-  assert.equal(killed, MUTANTS.length, 'Los 7 mutantes del consumidor deben morir');
+  assert.equal(killed, MUTANTS.length, 'Los 8 mutantes del consumidor deben morir');
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }

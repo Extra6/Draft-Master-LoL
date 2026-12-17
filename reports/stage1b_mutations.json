@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T21:34:03.680Z",
+  "generatedAt": "2026-12-17T18:51:44.183Z",
   "isolatedWorkspaceMode": "OS_TMPDIR_COPY_DELETED_IN_FINALLY",
   "productionRepoUntouched": true,
   "totalMutants": 14,
@@ -13,7 +13,7 @@
       "targetFile": "src/engines/interactions/abilityModels.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: Ezreal:E es blink puro y NO debe marcar selfDash=true",
-      "elapsedMs": 2505
+      "elapsedMs": 2436
     },
     {
       "id": "M2_CLEANSE_TO_IMMUNE",
@@ -21,7 +21,7 @@
       "targetFile": "src/engines/interactions/abilityModels.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: Alistar debe tener ccGuard.mode === CLEANSE",
-      "elapsedMs": 2956
+      "elapsedMs": 2389
     },
     {
       "id": "M3_SHIELD_TO_HEAL",
@@ -29,7 +29,7 @@
       "targetFile": "src/utils/mechanicalInteractions.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: Blitzcrank shield-break no debe disparar counter de escudos contra Soraka sin escudos de kit",
-      "elapsedMs": 2859
+      "elapsedMs": 2315
     },
     {
       "id": "M4_UNSTOPPABLE_GLOBAL",
@@ -37,7 +37,7 @@
       "targetFile": "src/engines/interactions/abilityModels.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: Briar debe conservar UNSTOPPABLE en su habilidad",
-      "elapsedMs": 2724
+      "elapsedMs": 2387
     },
     {
       "id": "M5_ALTERED_RANGE",
@@ -45,7 +45,7 @@
       "targetFile": "src/utils/championCapabilities.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: Azir: CANONICAL_ATTACK_RANGES (150) difiere de CAPABILITY_REGISTRY (550)",
-      "elapsedMs": 2741
+      "elapsedMs": 2319
     },
     {
       "id": "M6_DUPLICATE_INTERACTION",
@@ -53,7 +53,7 @@
       "targetFile": "src/engines/interactions/deriver.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: Doble conteo en scanBoardInteractions: ALLY:Brand~Evelynn:CADENA_DE_CONTROL",
-      "elapsedMs": 2879
+      "elapsedMs": 2403
     },
     {
       "id": "M7_SELF_TO_ALLY_PROTECTION",
@@ -61,7 +61,7 @@
       "targetFile": "src/utils/championCapabilitiesData/capabilities4.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: Sivir autoprotección no debe marcar hasAllyRescue=true",
-      "elapsedMs": 2749
+      "elapsedMs": 2517
     },
     {
       "id": "M8_GLOBAL_UNSTOPPABLE_CONSUMER",
@@ -69,7 +69,7 @@
       "targetFile": "src/utils/compositionDirectional.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: compositionDirectional debe castigar los dashes reales (E/R) de Ornn frente a Poppy W",
-      "elapsedMs": 7724
+      "elapsedMs": 6655
     },
     {
       "id": "M9_CHANNEL_INTERRUPT_TO_SILENCE",
@@ -77,7 +77,7 @@
       "targetFile": "src/engines/interactions/abilityModels.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: Camille:R no debe incluir SILENCE en hardCc",
-      "elapsedMs": 7219
+      "elapsedMs": 6429
     },
     {
       "id": "M10_CONDITIONAL_DISPLACEMENT_UNCONDITIONAL",
@@ -85,7 +85,7 @@
       "targetFile": "src/engines/knowledge/textFacts.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: extractFacts sobre Ornn W no debe emitir STATUS=DISPLACEMENT incondicional",
-      "elapsedMs": 7023
+      "elapsedMs": 7005
     },
     {
       "id": "M11_NAIVE_SELF_DAMAGE_REGEX",
@@ -93,7 +93,7 @@
       "targetFile": "src/engines/knowledge/textFacts.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: extractFacts(Volibear R) no debe emitir SELF_DAMAGE",
-      "elapsedMs": 7084
+      "elapsedMs": 7375
     },
     {
       "id": "M12_DIRECTIONAL_SIGN_FLIP",
@@ -101,7 +101,7 @@
       "targetFile": "src/utils/laneDirectionalShifts.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: getDirectionalAllInShift debe reconocer interrupción de Kassadin Q sobre Katarina R",
-      "elapsedMs": 6834
+      "elapsedMs": 7285
     },
     {
       "id": "M13_DOUBLE_COUNT_REALIZED_BOT_LANE",
@@ -109,7 +109,7 @@
       "targetFile": "src/engines/decision/evaluator.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: realizedValue no debe contar ADC+SUPPORT por separado (lanePairs=5)",
-      "elapsedMs": 2730
+      "elapsedMs": 2650
     },
     {
       "id": "M14_UNCERTAINTY_LOSS_TIER_PROMOTION",
@@ -117,7 +117,7 @@
       "targetFile": "src/engines/interactions/deriver.ts",
       "status": "KILLED",
       "killedBy": "AssertionError [ERR_ASSERTION]: ENEMY:CamilleR>BelvethE:INTERRUPCION_DE_CANALIZACION: evidencia débil/pendiente no puede ser tier 2",
-      "elapsedMs": 3792
+      "elapsedMs": 3436
     }
   ]
 }

@@ -9,6 +9,7 @@
  */
 
 import { Champion, DraftState, Role, Side } from '../types';
+import type { DraftBoardIR } from './canonical';
 import {
   AccessAndControlProfile,
   ClassifiedNeed,
@@ -1032,6 +1033,8 @@ export function computePickEvolutionDelta(params: {
   bestAlternativeName?: string;
   bestAlternativeOverall?: number;
   roster?: Champion[];
+  draft?: DraftState;
+  boardIR?: DraftBoardIR;
 }): CounterfactualImpact {
   const {
     allyTeamBefore,
@@ -1046,6 +1049,8 @@ export function computePickEvolutionDelta(params: {
     bestAlternativeName,
     bestAlternativeOverall,
     roster,
+    draft,
+    boardIR,
   } = params;
 
   const pickedObj = resolveChampionObj(pickedChampId, roster);
@@ -1053,9 +1058,9 @@ export function computePickEvolutionDelta(params: {
 
   const compBeforeEval =
     allyTeamBefore.length > 0
-      ? evaluateCompositionValue({ allyTeam: allyTeamBefore, enemyTeam })
+      ? evaluateCompositionValue({ allyTeam: allyTeamBefore, enemyTeam, allySide: side })
       : { compositionValue: 50, primaryWinCondition: 'UNRESOLVED', realizations: [] as string[] };
-  const compAfterEval = evaluateCompositionValue({ allyTeam: allyTeamAfter, enemyTeam });
+  const compAfterEval = evaluateCompositionValue({ allyTeam: allyTeamAfter, enemyTeam, draft, boardIR, allySide: side });
 
   const round1 = (n: number) => Math.round(n * 10) / 10;
   const resolvedCompAfter = typeof compScoreAfter === 'number' ? round1(compScoreAfter) : compAfterEval.compositionValue;

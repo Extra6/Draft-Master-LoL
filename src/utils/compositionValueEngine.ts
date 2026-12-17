@@ -16,7 +16,11 @@ export { isMajorTrueDamageThreat };
 
 export * from './compositionValueTypes';
 import { evaluateTemporalComparison, analyzeJungleLaneDependencies } from './compositionTemporal';
+import { compileDraftBoardIR, type DraftBoardIR } from '../engines/canonical';
+import { draftKey } from '../engines/decision/draftModel';
+import type { DraftSlot, DraftState, Side } from '../types';
 import type { Role, TeamCompositionParticipant, CompositionMatchupInput, CompositionVerdict, InteractionBreakdown, DraftPhase, WinConditionState, DraftCompletenessInfo, LedgerCategory, MechanicalTraceEvent, CompositionValueAnalysis, CompositionSynergyBreakdown, DamageType, TeamSystemProfile, RoleResourceEconomy } from './compositionValueTypes';
+export type { Role, TeamCompositionParticipant, CompositionMatchupInput, CompositionVerdict, InteractionBreakdown, DraftPhase, WinConditionState, DraftCompletenessInfo, LedgerCategory, MechanicalTraceEvent, CompositionValueAnalysis, CompositionSynergyBreakdown, DamageType, TeamSystemProfile, RoleResourceEconomy };
 
 /**
  * Converts discrete LaneRating to a numeric intensity level (0 to 4).
@@ -619,10 +623,101 @@ function findCommittedSplitPushers(
 // DIRECTIONAL ADVANTAGE EVALUATION (Strictly Causal Mechanics -> Score)
 // -----------------------------------------------------------------------------
 
+const COMP_BOARD_CACHE_LIMIT = 2000;
+const compDraftBoardCache = new Map<string, DraftBoardIR>();
+const compParticipantBoardCache = new Map<string, DraftBoardIR>();
+
+export function clearCompositionBoardCache(): void {
+  compDraftBoardCache.clear();
+  compParticipantBoardCache.clear();
+}
+
+const BOARD_SLOTS_ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
+
+function buildSyntheticSlots(team: TeamCompositionParticipant[]): DraftSlot[] {
+  const sorted = [...team].sort((a, b) =>
+    (ROLE_CANONICAL_ORDER[a.role] ?? 5) - (ROLE_CANONICAL_ORDER[b.role] ?? 5) ||
+    normalizeId(a.championId).localeCompare(normalizeId(b.championId))
+  );
+  const slots: Array<DraftSlot | null> = BOARD_SLOTS_ROLES.map(() => null);
+  const overflow: DraftSlot[] = [];
+
+  for (const p of sorted) {
+    const slotObj: DraftSlot = {
+      championId: p.championId,
+      role: p.role,
+      isAssigned: p.roleConfirmed !== false,
+    };
+    const preferredIdx = BOARD_SLOTS_ROLES.indexOf(p.role);
+    if (preferredIdx >= 0 && slots[preferredIdx] === null) {
+      slots[preferredIdx] = slotObj;
+    } else {
+      const firstEmpty = slots.indexOf(null);
+      if (firstEmpty >= 0) slots[firstEmpty] = slotObj;
+      else overflow.push(slotObj);
+    }
+  }
+
+  return [
+    ...slots.map((s, idx) => s ?? { championId: null, role: BOARD_SLOTS_ROLES[idx], isAssigned: false }),
+    ...overflow,
+  ];
+}
+
+function teamParticipantCacheKey(team: TeamCompositionParticipant[]): string {
+  return [...team]
+    .map(p => `${normalizeId(p.championId)}@${p.role}${p.roleConfirmed === false ? '?' : ''}`)
+    .sort()
+    .join(',');
+}
+
+function getCachedDraftBoardIR(draft: DraftState): DraftBoardIR {
+  const key = `${draftKey(draft)}@${draft.turnIndex ?? 0}@${draft.playerSide || 'BLUE'}`;
+  const hit = compDraftBoardCache.get(key);
+  if (hit) return hit;
+  const compiled = compileDraftBoardIR(draft);
+  if (compDraftBoardCache.size >= COMP_BOARD_CACHE_LIMIT) compDraftBoardCache.clear();
+  compDraftBoardCache.set(key, compiled);
+  return compiled;
+}
+
+function resolveBoardIRForComposition(input: CompositionMatchupInput): { boardIR: DraftBoardIR; allySide: Side } {
+  if (input.boardIR) {
+    const allySide: Side = input.allySide || input.boardIR.playerSide || 'BLUE';
+    return { boardIR: input.boardIR, allySide };
+  }
+  if (input.draft) {
+    const allySide: Side = input.allySide || input.draft.playerSide || 'BLUE';
+    return { boardIR: getCachedDraftBoardIR(input.draft), allySide };
+  }
+  const allySide: Side = input.allySide || 'BLUE';
+  const blueTeam = allySide === 'BLUE' ? input.allyTeam : input.enemyTeam;
+  const redTeam = allySide === 'BLUE' ? input.enemyTeam : input.allyTeam;
+  const key = `${allySide}|${teamParticipantCacheKey(blueTeam)}|${teamParticipantCacheKey(redTeam)}`;
+  const hit = compParticipantBoardCache.get(key);
+  if (hit) return { boardIR: hit, allySide };
+
+  const isFiveVFive = blueTeam.length >= 5 && redTeam.length >= 5;
+  const syntheticDraft: DraftState = {
+    bluePicks: buildSyntheticSlots(blueTeam),
+    redPicks: buildSyntheticSlots(redTeam),
+    blueBans: [],
+    redBans: [],
+    turnIndex: isFiveVFive ? 20 : Math.min(19, 6 + blueTeam.length + redTeam.length),
+    playerSide: allySide,
+  };
+  const compiled = compileDraftBoardIR(syntheticDraft);
+  if (compParticipantBoardCache.size >= COMP_BOARD_CACHE_LIMIT) compParticipantBoardCache.clear();
+  compParticipantBoardCache.set(key, compiled);
+  return { boardIR: compiled, allySide };
+}
+
 export function evaluateDirectionalCompositionAdvantage(
   allySquad: EvaluatedParticipant[],
   enemySquad: EvaluatedParticipant[],
-  ledger: CompositionLedger
+  ledger: CompositionLedger,
+  boardIR?: DraftBoardIR,
+  allySide?: Side
 ): void {
   if (allySquad.length === 0 || enemySquad.length === 0) {
     return;
@@ -649,7 +744,21 @@ export function evaluateDirectionalCompositionAdvantage(
   const allySquishies = allySquad.filter(a => a.cap.utility.lowMobilitySquishy || (!a.cap.isMelee && !a.cap.utility.inflatedResistancesTank));
   const primaryAllyCarry = allySquishies[0] || allySquad[0];
 
-  const ctx: DirectionalCtx = { allySquad, enemySquad, ledger, allyCommittedSplitPushers, enemyCommittedSplitPushers, enemySquishies, primaryEnemyCarry, mitigateInitiation, allySquishies, primaryAllyCarry, antiDashCredits: new Map<string, number>() };
+  const ctx: DirectionalCtx = {
+    allySquad,
+    enemySquad,
+    ledger,
+    allyCommittedSplitPushers,
+    enemyCommittedSplitPushers,
+    enemySquishies,
+    primaryEnemyCarry,
+    mitigateInitiation,
+    allySquishies,
+    primaryAllyCarry,
+    antiDashCredits: new Map<string, number>(),
+    boardIR,
+    allySide,
+  };
   directionalSection1(ctx);
   directionalSection2(ctx);
   directionalSection3(ctx);
@@ -835,10 +944,14 @@ const sortSquadCanonical = (squad: EvaluatedParticipant[]): EvaluatedParticipant
 export function evaluateCompositionValue(input: CompositionMatchupInput): CompositionValueAnalysis {
   const allySquad = sortSquadCanonical(evaluateParticipants(input.allyTeam));
   const enemySquad = sortSquadCanonical(evaluateParticipants(input.enemyTeam));
+  const { boardIR, allySide } = resolveBoardIRForComposition(input);
+  const enemySide: Side = allySide === 'BLUE' ? 'RED' : 'BLUE';
+  const allySideIR = allySide === 'BLUE' ? boardIR.blue : boardIR.red;
+  const enemySideIR = enemySide === 'BLUE' ? boardIR.blue : boardIR.red;
 
   // Direction A -> B
   const ledgerAB = new CompositionLedger();
-  evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB);
+  evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB, boardIR, allySide);
 
   // Evaluate Role and Resource Economy (symmetric; NO automatic positive bonus for unconventional roles)
   const offRoleCostByLedger = new Map<CompositionLedger, number>();
@@ -951,7 +1064,7 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
 
   // Direction B -> A
   const ledgerBA = new CompositionLedger();
-  evaluateDirectionalCompositionAdvantage(enemySquad, allySquad, ledgerBA);
+  evaluateDirectionalCompositionAdvantage(enemySquad, allySquad, ledgerBA, boardIR, enemySide);
 
   const enemyRoleEconomy = evaluateRoleAndResourceEconomy(enemySquad);
   recordRoleEconomyPenalties(enemySquad, allySquad, ledgerBA, enemyRoleEconomy);
@@ -1065,12 +1178,12 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   // Combined symmetric net shift
   let netCausalShift = (shiftAB - shiftBA) / 2.0;
 
-  // Draft Completeness Context:
-  const isDraftComplete = allySquad.length === 5 && enemySquad.length === 5;
-  const knownPicks = allySquad.length;
-  const unknownSlots = Math.max(0, 5 - knownPicks);
-  const knownEnemyPicks = enemySquad.length;
-  const unknownEnemySlots = Math.max(0, 5 - knownEnemyPicks);
+  // Draft Completeness Context (anchored in DraftBoardIR):
+  const knownPicks = allySideIR.filledCount;
+  const unknownSlots = allySideIR.emptySlotCount;
+  const knownEnemyPicks = enemySideIR.filledCount;
+  const unknownEnemySlots = enemySideIR.emptySlotCount;
+  const isDraftComplete = unknownSlots === 0 && unknownEnemySlots === 0;
   const totalKnown = knownPicks + knownEnemyPicks;
   const draftPhase: DraftPhase = totalKnown >= 10 ? 'COMPLETE' : totalKnown >= 8 ? 'LATE' : totalKnown >= 4 ? 'MID' : 'EARLY';
 
@@ -1286,7 +1399,7 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     confirmedAspects.push(`Selección confirmada: ${allySquad.map(a => `${a.championId} (${a.role})`).join(', ')}.`);
   }
 
-  const allyOpenRoles = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'].filter(r => !allySquad.some(a => a.role === r));
+  const allyOpenRoles = allySideIR.openRoles;
   const hasRangedCarry = allySquad.some(a => !a.cap.isMelee && (a.role === 'ADC' || a.role === 'MID') && a.cap.attackRange >= 500);
 
   if (!isDraftComplete) {
@@ -1327,7 +1440,7 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     conditionalRisks.push(`El daño verdadero sostenido o de ejecución de ${trueDmgEnemies.join(', ')} elude la mitigación defensiva directa.`);
   }
 
-  if (enemySquad.length < 5) {
+  if (enemySideIR.emptySlotUncertainty.hasEmptySlots) {
     if (maxHpEnemies.length === 0 && trueDmgEnemies.length === 0) {
       conditionalRisks.push('Un rival que termine incorporando daño porcentual o verdadero en selecciones futuras podría reducir la eficiencia de la primera línea.');
     }

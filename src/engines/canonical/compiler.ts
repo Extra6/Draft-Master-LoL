@@ -410,6 +410,10 @@ function compileAbilitySlot(
         rawValue: prof.invulnerability.type,
       });
     }
+  } else if (ccProtKind === 'NONE' && /\bstasis\b/i.test(desc)) {
+    ccProtKind = 'INVULNERABILITY';
+    ccProtNotes.push('Estasis: también otorga UNTARGETABILITY durante esta habilidad');
+    ccProtSources.push(ddSource('STASIS_PATTERN', true));
   }
   for (const f of model?.facts ?? []) {
     if (['UNSTOPPABLE', 'SPELL_SHIELD', 'CLEANSES', 'INVULNERABLE', 'UNTARGETABLE', 'CCGUARD'].includes(f.prop)) {
@@ -439,7 +443,7 @@ function compileAbilitySlot(
         ccProtKind === 'INVULNERABILITY' ||
         ccProtKind === 'DEATH_PREVENTION' ||
         Boolean(model?.delaysDeath) ||
-        (prof?.globalIntervention?.abilityKey === key && prof.globalIntervention.kind !== 'GLOBAL_EXECUTE_CHANNEL'))
+        (prof?.globalIntervention?.abilityKey === key && prof.globalIntervention.kind === 'GLOBAL_ALLY_SHIELD'))
   );
 
   const ccProtection = {
