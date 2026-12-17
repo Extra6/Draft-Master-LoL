@@ -228,6 +228,42 @@ console.log('  Fiabilidad (quintiles de probabilidad del motor recalibrado: pred
 console.log('  Regla: solo vale cambiar el motor si el aprendido mejora acierto Y log-loss frente al motor recalibrado por más que el IC95%.');
 const learned = { n: nT, lambda: bestLam, constant: constScore, engine: engScore, roles: rolesScore, learned: learnScore, reliability: rel };
 
+// ---- Motores retadores (solo investigación): ideas simples y distintas, medidas con las mismas partidas de prueba y contra el motor actual.
+import { CHALLENGERS, type DraftLookups } from '../src/research/challengerEngines';
+const lookupsFor = (r: LRow): DraftLookups => {
+  const ch = r.keys.map((k) => k.split('|') as [string, string]);
+  const cs = (k: string) => { const e = cnt.get(k) ?? [0, 0]; return ((e[1] + 0.5 * K) / (e[0] + K) - 0.5) * 100; };
+  return {
+    keys: r.keys,
+    strength: (slot) => cs(r.keys[slot]),
+    vs: (a, b) => (relOn ? (() => { const x = ladderVs(ch[a][0], ch[a][1], ch[b][0], ch[b][1]); return x ? shr(x) * 100 : null; })() : null),
+    withAlly: (a, b) => (relOn ? (() => { const x = ladderWith(ch[a][0], ch[a][1], ch[b][0], ch[b][1]); return x ? shr(x) * 100 : null; })() : null),
+  };
+};
+const chal: { id: string; name: string; idea: string; decided: number; forced: number; accDecided: number; accForced: number; vsEngine: { onlyEngine: number; onlyThis: number; z: number } }[] = [];
+if (te.length > 50) {
+  const fallbackBlue = base >= 0.5; // sin información, se apuesta por el lado que más ganó en entrenamiento
+  const engHit = te.map((r) => Math.abs(r.p - 50) > 0.01 ? (r.p > 50) === r.blueWon : (fallbackBlue === r.blueWon));
+  console.log(`\nMotores retadores (solo investigación) en ${te.length} partidas de prueba; sin dato se apuesta por el lado ${fallbackBlue ? 'azul' : 'rojo'} (el que más ganó en entrenamiento):`);
+  for (const e of CHALLENGERS) {
+    if (e.needsRelations && !relOn) continue;
+    const hits = te.map((r) => { const sc = e.score(lookupsFor(r)); return { dec: Math.abs(sc) > 1e-9, hit: Math.abs(sc) > 1e-9 ? (sc > 0) === r.blueWon : fallbackBlue === r.blueWon }; });
+    const dec = hits.filter((h) => h.dec);
+    const accF = hits.filter((h) => h.hit).length / hits.length, accD = dec.length ? dec.filter((h) => h.hit).length / dec.length : 0;
+    let oE = 0, oT = 0; hits.forEach((h, i) => { if (engHit[i] && !h.hit) oE++; else if (!engHit[i] && h.hit) oT++; });
+    const z = oE + oT ? (oT - oE) / Math.sqrt(oE + oT) : 0;
+    chal.push({ id: e.id, name: e.name, idea: e.idea, decided: dec.length, forced: hits.length, accDecided: accD, accForced: accF, vsEngine: { onlyEngine: oE, onlyThis: oT, z } });
+  }
+  const engAcc = engHit.filter(Boolean).length / te.length;
+  console.log(`  ${'Motor'.padEnd(40)} acierto (±IC95)       con predicción   vs motor actual (z pareado)`);
+  console.log(`  ${'Motor actual (referencia)'.padEnd(40)} ${pct(engAcc)} ± ${pct(ci(engAcc))}`);
+  for (const c of [...chal].sort((a, b) => b.accForced - a.accForced)) {
+    const verdict = Math.abs(c.vsEngine.z) < 1.96 ? 'empate estadístico' : c.vsEngine.z > 0 ? 'MEJOR que el actual' : 'PEOR que el actual';
+    console.log(`  ${c.name.padEnd(40)} ${pct(c.accForced)} ± ${pct(ci(c.accForced))}   ${(c.decided / c.forced * 100).toFixed(0).padStart(3)}% decide    z=${c.vsEngine.z.toFixed(2).padStart(5)} ${verdict}`);
+  }
+  console.log('  Ideas: ' + CHALLENGERS.filter((e) => !e.needsRelations || relOn).map((e) => `${e.name}: ${e.idea}`).join(' | '));
+}
+
 // --dump <archivo> (o DM_BACKTEST_DUMP): predicción por partida, para comparar dos versiones del motor sobre EXACTAMENTE las mismas partidas.
 const dumpOut = arg('dump', process.env.DM_BACKTEST_DUMP || '');
 if (dumpOut) fs.writeFileSync(dumpOut, JSON.stringify(rows.map((r) => ({ id: `${r.t}:${r.keys.join(',')}`, p: r.p, lane: r.lane, comp: r.comp, blueWon: r.blueWon }))));
@@ -242,7 +278,7 @@ if (jsonOut) {
     global: { acc: g.acc, n: g.n, ci95: 1.96 * Math.sqrt((g.acc * (1 - g.acc)) / g.n) },
     lanes: { acc: l.acc, n: l.n }, comp: { acc: c.acc, n: c.n }, quartiles: q,
     relations: relRes,
-    learned,
+    learned, challengers: chal,
     refit: { engine: a0, refit: a1, plusStrength: a2, strengthCoef: m2.w[3], strengthCi95: 1.96 * m2.se[3], n: te.length },
     weightMix: [0, 0.1, 0.2, 0.3, 0.4, 0.5].map((wl) => { const ok = (set: typeof rows) => { const d = set.filter((r) => Math.abs(wl * r.lane + (1 - wl) * r.comp - 50) > 1e-6); return d.length ? d.filter((r) => (wl * r.lane + (1 - wl) * r.comp > 50) === r.blueWon).length / d.length : null; }; return { lane: wl, train: ok(tr), test: ok(te) }; }),
     coef: { lane: m1.w[1], laneCi95: 1.96 * m1.se[1], comp: m1.w[2], compCi95: 1.96 * m1.se[2] },
