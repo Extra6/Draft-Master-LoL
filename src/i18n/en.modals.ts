@@ -642,7 +642,6 @@ export const enModalsMessages = {
   'ovl.set.reasons': 'Show reason',
   'ovl.set.banned': 'Show bans already made',
   'ovl.set.hideUnknown': "Hide champions you don't play",
-  'ovl.set.opacity': 'Background opacity',
   'ovl.set.scale': 'Size',
   'ovl.set.reset': 'Reset settings',
   'ovl.banned.mine': 'Your bans',

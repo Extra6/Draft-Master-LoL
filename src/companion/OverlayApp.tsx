@@ -164,7 +164,6 @@ function SettingsPanel({ cfg, set, hasProfile }: { cfg: OverlaySettings; set: (p
       <Toggle id="set-reasons" label={t('ovl.set.reasons')} value={cfg.showReasons} onChange={(v) => set({ showReasons: v })} />
       <Toggle id="set-banned" label={t('ovl.set.banned')} value={cfg.showBanned} onChange={(v) => set({ showBanned: v })} />
       <Toggle id="set-hide-unknown" label={t('ovl.set.hideUnknown')} value={cfg.hideUnknown} onChange={(v) => set({ hideUnknown: v })} />
-      <Slider id="set-opacity" label={t('ovl.set.opacity')} value={cfg.opacity} min={40} max={100} step={5} fmt={(v) => `${v}%`} onChange={(v) => set({ opacity: v })} />
       <Slider id="set-scale" label={t('ovl.set.scale')} value={cfg.scale} min={85} max={140} step={5} fmt={(v) => `${v}%`} onChange={(v) => set({ scale: v })} />
       <button type="button" data-testid="set-reset" onClick={() => set({ ...DEFAULT_OVERLAY_SETTINGS })} className="text-[10px] text-lo-silver hover:text-lo-gold underline">{t('ovl.set.reset')}</button>
     </div>
@@ -290,9 +289,9 @@ export default function OverlayApp() {
   const myPicks = state ? state.draft[state.mySide === 'BLUE' ? 'bluePicks' : 'redPicks'] : [];
 
   return (
-    <main data-testid="overlay-root" className="w-full h-full min-h-screen p-2 text-[12px] text-lo-beige select-none" style={{ zoom: cfg.scale / 100 } as CSSProperties}>
+    <main data-testid="overlay-root" className="w-full h-full min-h-screen text-[12px] text-lo-beige select-none bg-[#08101a]" style={{ zoom: cfg.scale / 100 } as CSSProperties}>
       <h1 className="sr-only">{t('overlay.title')}</h1>
-      <div className="rounded-xl border border-lo-gold/40 backdrop-blur-md shadow-2xl overflow-y-auto" style={{ backgroundColor: `rgba(0,0,0,${cfg.opacity / 100})`, maxHeight: `calc(${100 / (cfg.scale / 100)}vh - 1rem)` }}>
+      <div className="overflow-y-auto" style={{ maxHeight: `${100 / (cfg.scale / 100)}vh` }}>
         <div data-overlay-interactive className="flex items-center justify-between px-3 py-2 bg-white/5 border-b border-white/10" style={{ WebkitAppRegion: 'drag' } as CSSProperties}>
           <div className="flex items-center gap-2">
             <span className={`inline-block w-2 h-2 rounded-full ${status === 'CHAMP_SELECT' ? 'bg-emerald-400' : status === 'IN_CLIENT' ? 'bg-amber-400' : 'bg-red-500'}`} title={demo ? t('overlay.demo') : statusText} data-testid="overlay-dot" />

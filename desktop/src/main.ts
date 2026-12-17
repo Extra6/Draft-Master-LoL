@@ -16,7 +16,8 @@ const WEB_ROOT = path.join(__dirname, '..', 'web');
 const ICON_PATH = path.join(__dirname, '..', 'assets', 'icon.png');
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 
-interface Settings { autoShowOverlay: boolean }
+interface Bounds { x: number; y: number; width: number; height: number }
+interface Settings { autoShowOverlay: boolean; overlayBounds?: Bounds }
 const loadSettings = (): Settings => {
   try { return { autoShowOverlay: true, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch { return { autoShowOverlay: true }; }
 };
@@ -107,18 +108,34 @@ const lockWebContents = (win: BrowserWindow) => {
   win.webContents.on('will-navigate', (e, url) => { if (!origins.some((o) => url === o || url.startsWith(o + '/'))) e.preventDefault(); });
 };
 
+let narrowBounds: Electron.Rectangle | null = null;
 function createOverlay(): BrowserWindow {
   const { workArea } = screen.getPrimaryDisplay();
+  // Recuerda tamaño y posición de la ventana; solo se reutiliza si sigue visible en algún monitor.
+  const sb = loadSettings().overlayBounds;
+  const saved = sb && [sb.x, sb.y, sb.width, sb.height].every(Number.isFinite) && sb.width >= 340 && sb.height >= 360
+    && screen.getAllDisplays().some((d) => sb.x + 80 < d.workArea.x + d.workArea.width && sb.x + sb.width - 80 > d.workArea.x && sb.y >= d.workArea.y - 10 && sb.y + 60 < d.workArea.y + d.workArea.height) ? sb : null;
   const win = new BrowserWindow({
-    width: 480, height: Math.min(900, workArea.height - 60), minWidth: 340, minHeight: 360, x: workArea.x + workArea.width - 500, y: workArea.y + 40,
-    show: false, frame: false, transparent: true, resizable: true, skipTaskbar: true, alwaysOnTop: true,
-    hasShadow: false, backgroundColor: '#00000000', icon: nativeImage.createFromPath(ICON_PATH),
+    width: saved?.width ?? 480, height: saved?.height ?? Math.min(900, workArea.height - 60), minWidth: 340, minHeight: 360,
+    x: saved?.x ?? workArea.x + workArea.width - 500, y: saved?.y ?? workArea.y + 40,
+    show: false, frame: true, resizable: true, alwaysOnTop: true, autoHideMenuBar: true, title: 'Draftmaster Companion',
+    backgroundColor: '#08101a', icon: nativeImage.createFromPath(ICON_PATH),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: [`--dm-origins=${REMOTE_URL},http://127.0.0.1:${port}`] },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true);
   lockWebContents(win);
   loadWeb(win, '#overlay');
+  let saveTimer: NodeJS.Timeout | undefined;
+  const persistBounds = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      // En modo expandido (panel ancho centrado) no se guarda: se conserva el tamaño angosto.
+      if (win.isDestroyed() || win.isMinimized() || win.isMaximized() || win.isFullScreen() || narrowBounds) return;
+      saveSettings({ ...loadSettings(), overlayBounds: win.getBounds() });
+    }, 600);
+  };
+  win.on('moved', persistBounds); win.on('resized', persistBounds);
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   return win;
 }
@@ -183,7 +200,7 @@ function buildTrayMenu() {
     { type: 'separator' },
     { label: 'Mostrar / ocultar overlay (Ctrl+Mayús+O)', click: toggleOverlay },
     { label: 'Clic a través del overlay (Ctrl+Mayús+C)', type: 'checkbox', checked: clickThrough, click: (i) => setClickThrough(i.checked) },
-    { label: 'Mostrar solo al entrar a champ select', type: 'checkbox', checked: settings.autoShowOverlay, click: (i) => { settings.autoShowOverlay = i.checked; saveSettings(settings); } },
+    { label: 'Mostrar solo al entrar a champ select', type: 'checkbox', checked: settings.autoShowOverlay, click: (i) => { settings.autoShowOverlay = i.checked; saveSettings({ ...loadSettings(), autoShowOverlay: i.checked }); } },
     { label: 'Iniciar con Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
     { label: 'Historial de partidas', click: openHistoryWindow },
@@ -235,7 +252,6 @@ if (!gotLock) { app.quit(); } else {
     ipcMain.on('overlay:clickthrough', (_e, v: unknown) => { setClickThrough(Boolean(v)); refreshTray(); });
     ipcMain.on('overlay:hide', () => overlay?.hide());
     // Panel completo: ventana ancha centrada en la pantalla; al volver se restaura el tamaño y la posición anteriores.
-    let narrowBounds: Electron.Rectangle | null = null;
     ipcMain.on('overlay:expand', (_e, expanded: unknown) => {
       if (!overlay || overlay.isDestroyed()) return;
       const { workArea } = screen.getDisplayMatching(overlay.getBounds());
