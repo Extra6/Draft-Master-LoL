@@ -128,7 +128,7 @@ console.log('companion OK');
   assert.deepEqual(personalizeRecommendations(base, empty).map((r) => r.overallScore), [62, 60]);
   // Con perfil: el main sube por encima de un campeón sin práctica con score base algo mayor
   const pr = personalizeRecommendations(base, prof);
-  assert.equal(pr[0].championId, 'Tristana'); assert.equal(pr[0].baseScore, 60); assert.equal(pr[0].overallScore, 68);
+  assert.equal(pr[0].championId, 'Tristana'); assert.equal(pr[0].baseScore, 60); assert.ok(pr[0].overallScore! >= 68 && pr[0].overallScore! <= 69, "main: +8 a +9 según dominio");
   assert.equal(pr[1].personal.comfort, 'NONE'); assert.equal(pr[1].overallScore, 56);
   // Un campeón muy superior no lo tapa un main mediocre: el bono es acotado
   const big = personalizeRecommendations([{ championId: 'Varus', reasoning: '', overallScore: 80 }, { championId: 'Tristana', reasoning: '', overallScore: 60 }], prof);
@@ -424,3 +424,23 @@ console.log('companion matchup coach OK');
 }
 console.log('companion post-game OK');
 
+
+// ---- Bono de comodidad continuo y vista previa del ajuste de maestría
+{
+  const { comfortBonus, masteryPreview, EMPTY_PROFILE, comfortFrom } = await import('../src/companion/playerProfile');
+  const mk = (score: number, o: Partial<import('../src/companion/playerProfile').ChampionComfort> = {}) => ({ championId: 'X', level: 5, points: 20000, daysSincePlayed: 5, recentGames: 2, recentWins: 1, recentWinRate: 0.5, comfort: 'KNOWN' as const, score, ...o });
+  assert.equal(comfortBonus(undefined), -6);
+  assert.equal(comfortBonus(mk(0, { points: 0, recentGames: 0 })), -6);
+  assert.equal(comfortBonus(mk(20)), 0); assert.equal(comfortBonus(mk(40)), 4); assert.equal(comfortBonus(mk(65)), 8);
+  let prev = -99; for (let sc = 0; sc <= 100; sc += 5) { const b = comfortBonus(mk(sc)); assert.ok(b >= prev, `monótono en ${sc}`); prev = b; }
+  assert.ok(comfortBonus(mk(64)) > 7.5 && comfortBonus(mk(64)) < 8, 'sin escalón entre 64 y 65');
+  assert.ok(comfortBonus(mk(80, { daysSincePlayed: 400, recentGames: 0 })) < comfortBonus(mk(80, { daysSincePlayed: 5, recentGames: 0 })), 'el abandono prolongado resta');
+  assert.ok(comfortBonus(mk(80, { daysSincePlayed: 400, recentGames: 0 })) > 0, 'nunca invierte el signo');
+  assert.equal(masteryPreview(EMPTY_PROFILE, 1).best, null);
+  const prof = { ...EMPTY_PROFILE, hasData: true, champions: { A: mk(70, { championId: 'A' }), B: mk(10, { championId: 'B' }) } };
+  assert.deepEqual(masteryPreview(prof, 1), { best: { championId: 'A', bonus: 8.1 }, unknown: -6 });
+  assert.equal(masteryPreview(prof, 0).best!.bonus, 0);
+  assert.equal(masteryPreview(prof, 2).unknown, -12);
+  void comfortFrom;
+  console.log('PASS  maestría: bono continuo, abandono y vista previa');
+}

@@ -757,6 +757,28 @@ try {
   step('26j. Atajos de teclado: 1/2 cambian de pestaña, S abre ajustes y Esc los cierra', scoutOn && laneOn && open && closed, JSON.stringify({ scoutOn, laneOn, open, closed }));
 } catch (e) { step('26j. Atajos', false, e.message); }
 
+// Escenario 26k: ajuste de maestría con presets y vista previa; 26l: aviso de racha de derrotas
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&streakdemo=1` });
+  await waitFor(`!!document.querySelector('[data-testid="overlay-streak"]')`, 30000);
+  const txt = await ev(`document.querySelector('[data-testid="overlay-streak"]')?.innerText || ''`);
+  await click(`document.querySelector('[data-testid="overlay-streak-close"]')`); await settle(300);
+  const gone = await ev(`!document.querySelector('[data-testid="overlay-streak"]')`);
+  step('26l. Aviso de racha: datos de la sesión, descartable', /3 derrotas seguidas/.test(txt) && /2V–3D/.test(txt) && gone, txt.slice(0, 120).replace(/\n/g, ' | '));
+} catch (e) { step('26l. Aviso de racha', false, e.message); }
+try {
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
+  await waitFor(`!!document.querySelector('[data-testid="overlay-tab-game-lane"]') || !!document.querySelector('[data-testid="overlay-settings-toggle"]') || document.body.innerText.length > 50`, 30000);
+  await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }))`); await settle(400);
+  const p1 = await ev(`document.querySelector('[data-testid="set-mastery-preview"]')?.innerText || ''`);
+  await click(`document.querySelector('[data-testid="set-mastery-max"]')`); await settle(300);
+  const p2 = await ev(`document.querySelector('[data-testid="set-mastery-preview"]')?.innerText || ''`);
+  const val = await ev(`document.querySelector('[data-testid="set-mastery"]')?.value`);
+  await click(`document.querySelector('[data-testid="set-mastery-off"]')`); await settle(300);
+  const p3 = await ev(`document.querySelector('[data-testid="set-mastery-preview"]')?.innerText || ''`);
+  step('26k. Maestría: presets, valor del slider y vista previa del efecto', /suma \+\d/.test(p1) && /suma \+1\d/.test(p2) && String(val) === '2' && /no cambia el orden/.test(p3), JSON.stringify({ p1, p2, val, p3 }).slice(0, 260));
+} catch (e) { step('26k. Maestría', false, e.message); }
+
 await send('Emulation.clearDeviceMetricsOverride');
 // Escenario 27: scouting de rivales en el overlay (demo): etiquetas y consejos concretos
 try {

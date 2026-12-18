@@ -134,6 +134,35 @@ export function buildPlayerProfile(raw: LcuProfileRaw | null | undefined, dynami
 
 export const COMFORT_BONUS: Record<ComfortLevel, number> = { MAIN: 8, COMFORT: 4, KNOWN: 0, NONE: -6 };
 
+/**
+ * Bono base (antes de multiplicar por el peso) según el puntaje de comodidad 0-100: continuo, sin escalones entre niveles.
+ * Coincide con los antiguos niveles en sus puntos de anclaje (sin datos −6 · conocido 0 · cómodo +4 · main +8) y suma hasta +9 con dominio total.
+ * Un campeón que no jugás hace mucho pierde parte del bono positivo (la maestría histórica ya no refleja tu forma).
+ */
+export function comfortBonus(c: ChampionComfort | undefined): number {
+  if (!c || (c.points === 0 && c.recentGames === 0)) return COMFORT_BONUS.NONE;
+  const ANCHORS: [number, number][] = [[0, -6], [20, 0], [40, 4], [65, 8], [100, 9]];
+  const x = Math.max(0, Math.min(100, c.score));
+  let b = ANCHORS[ANCHORS.length - 1][1];
+  for (let i = 1; i < ANCHORS.length; i++) {
+    const [x0, y0] = ANCHORS[i - 1]; const [x1, y1] = ANCHORS[i];
+    if (x <= x1) { b = y0 + ((y1 - y0) * (x - x0)) / (x1 - x0); break; }
+  }
+  if (b > 0 && c.daysSincePlayed !== null && c.daysSincePlayed > 90 && c.recentGames === 0) b *= 1 - Math.min(0.4, (c.daysSincePlayed - 90) / 450);
+  return Math.round(b * 10) / 10;
+}
+
+/** Vista previa del efecto del ajuste con los datos reales del jugador: cuánto suman sus mejores campeones y cuánto resta uno sin datos. */
+export function masteryPreview(profile: PlayerProfile, weight: number): { best: { championId: string; bonus: number } | null; unknown: number } {
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  let best: { championId: string; bonus: number } | null = null;
+  if (profile.hasData) for (const c of Object.values(profile.champions)) {
+    const b = comfortBonus(c);
+    if (!best || b > best.bonus) best = { championId: c.championId, bonus: b };
+  }
+  return { best: best ? { championId: best.championId, bonus: r1(best.bonus * weight) } : null, unknown: profile.hasData ? r1(COMFORT_BONUS.NONE * weight) : 0 };
+}
+
 export interface PersonalizedRecommendation extends BuilderRecommendation {
   baseScore: number;
   personal: { comfort: ComfortLevel; bonus: number; note: string };
@@ -157,7 +186,7 @@ export function personalizeRecommendations(recs: BuilderRecommendation[], profil
     const comfort: ComfortLevel = c?.comfort ?? 'NONE';
     const base = typeof r.overallScore === 'number' ? r.overallScore : 50;
     // Sin datos del jugador no se castiga a nadie: el ajuste solo opera si hay perfil.
-    const bonus = profile.hasData ? Math.round(COMFORT_BONUS[comfort] * masteryWeight * 10) / 10 : 0;
+    const bonus = profile.hasData ? Math.round(comfortBonus(c) * masteryWeight * 10) / 10 : 0;
     return { ...r, baseScore: base, overallScore: base + bonus, personal: { comfort, bonus, note: profile.hasData ? noteFor(c, comfort) : '' } };
   });
   return out.sort((a, b) => (b.overallScore ?? 0) - (a.overallScore ?? 0));

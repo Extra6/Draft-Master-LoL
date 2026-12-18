@@ -23,7 +23,8 @@ import { entryFromRecentGame, historyToRecentGames, loadHistory, recordEntries, 
 import type { LiveGame } from './liveGame';
 import { analyzePostGame, type PostGameAnalysis, type PostGameMatchInput } from './postGame';
 import { DEMO_SESSION, DEMO_SESSION_DONE, DEMO_PROFILE_RAW, DEMO_LIVE_GAME, DEMO_LIVE_GAME_FULL, DEMO_POST_GAME, demoScoutData } from './demoSession';
-import { augmentProfileWithHistory, buildPlayerProfile, personalizeRecommendations, EMPTY_PROFILE, type LcuProfileRaw, type PersonalizedRecommendation, type ComfortLevel, type PlayerProfile } from './playerProfile';
+import { sessionStats, shouldShowStreak, type SessionStats } from './sessionStats';
+import { augmentProfileWithHistory, buildPlayerProfile, personalizeRecommendations, masteryPreview, EMPTY_PROFILE, type LcuProfileRaw, type PersonalizedRecommendation, type ComfortLevel, type PlayerProfile } from './playerProfile';
 
 const ROLE_ORDER: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 const ROLE_ES: Record<Role, string> = { TOP: 'TOP', JUNGLE: 'JUNGLA', MID: 'MID', ADC: 'ADC', SUPPORT: 'SUPPORT' };
@@ -160,14 +161,28 @@ function Slider({ label, value, min, max, step = 1, fmt, onChange, id }: { label
   );
 }
 
-function SettingsPanel({ cfg, set, hasProfile, update }: { cfg: OverlaySettings; set: (p: Partial<OverlaySettings>) => void; hasProfile: boolean; update: UpdateApi }) {
+function SettingsPanel({ cfg, set, profile, update }: { cfg: OverlaySettings; set: (p: Partial<OverlaySettings>) => void; profile: PlayerProfile; update: UpdateApi }) {
   const { t } = useTranslation();
+  const hasProfile = profile.hasData;
+  const prev = masteryPreview(profile, cfg.masteryWeight);
+  const sign = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+  const PRESETS: [string, number][] = [['off', 0], ['low', 0.5], ['normal', 1], ['high', 1.5], ['max', 2]];
   return (
     <div data-testid="overlay-settings" className="rounded border border-lo-gold/30 bg-white/5 p-2 space-y-2">
       <Slider id="set-picks" label={t('ovl.set.picks')} value={cfg.picks} min={3} max={20} onChange={(v) => set({ picks: v })} />
       <Slider id="set-bans" label={t('ovl.set.bans')} value={cfg.bans} min={3} max={12} onChange={(v) => set({ bans: v })} />
       <Slider id="set-mastery" label={t('ovl.set.mastery')} value={cfg.masteryWeight} min={0} max={2} step={0.25} fmt={(v) => (v === 0 ? t('ovl.set.masteryOff') : `×${v}`)} onChange={(v) => set({ masteryWeight: v })} />
-      <div className="text-[9px] text-lo-silver/70 -mt-1">{hasProfile ? t('ovl.set.masteryHelp') : t('ovl.set.masteryNoData')}</div>
+      <div className="flex gap-1" role="group" aria-label={t('ovl.set.mastery')}>
+        {PRESETS.map(([k, v]) => (
+          <button key={k} type="button" data-testid={`set-mastery-${k}`} aria-pressed={cfg.masteryWeight === v} onClick={() => set({ masteryWeight: v })}
+            className={`flex-1 px-1 py-0.5 rounded border text-[10px] ${cfg.masteryWeight === v ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver hover:text-white'}`}>{t(`ovl.set.mastery.${k}` as TranslationKey)}</button>
+        ))}
+      </div>
+      <div data-testid="set-mastery-preview" className="text-[9px] text-lo-silver/70 -mt-1">
+        {hasProfile && prev.best
+          ? (cfg.masteryWeight === 0 ? t('ovl.set.masteryOffNote') : t('ovl.set.masteryPreview', { best: sign(prev.best.bonus), none: sign(prev.unknown) }))
+          : t('ovl.set.masteryNoData')}
+      </div>
       <label className="flex items-center justify-between gap-2 text-[11px]"><span>{t('ovl.set.sort')}</span>
         <select data-testid="set-sort" value={cfg.sort} onChange={(e) => set({ sort: e.target.value as OverlaySettings['sort'] })} className="bg-black/60 border border-white/20 rounded px-1 text-[11px]">
           <option value="total">{t('ovl.col.total')}</option><option value="lane">{t('ovl.col.lane')}</option><option value="comp">{t('ovl.col.comp')}</option>
@@ -179,6 +194,7 @@ function SettingsPanel({ cfg, set, hasProfile, update }: { cfg: OverlaySettings;
       <Toggle id="set-reasons" label={t('ovl.set.reasons')} value={cfg.showReasons} onChange={(v) => set({ showReasons: v })} />
       <Toggle id="set-banned" label={t('ovl.set.banned')} value={cfg.showBanned} onChange={(v) => set({ showBanned: v })} />
       {(getDesktopBridge() || new URLSearchParams(window.location.search).get('importdemo') === '1') && <Toggle id="set-auto-import" label={t('ovl.set.autoImport')} value={cfg.autoImport} onChange={(v) => set({ autoImport: v })} />}
+      <Toggle id="set-streak" label={t('ovl.set.streak')} value={cfg.streakAlert} onChange={(v) => set({ streakAlert: v })} />
       <Toggle id="set-hide-unknown" label={t('ovl.set.hideUnknown')} value={cfg.hideUnknown} onChange={(v) => set({ hideUnknown: v })} />
       <Slider id="set-scale" label={t('ovl.set.scale')} value={cfg.scale} min={85} max={140} step={5} fmt={(v) => `${v}%`} onChange={(v) => set({ scale: v })} />
       <button type="button" data-testid="set-reset" onClick={() => set({ ...DEFAULT_OVERLAY_SETTINGS })} className="text-[10px] text-lo-silver hover:text-lo-gold underline">{t('ovl.set.reset')}</button>
@@ -257,6 +273,9 @@ export default function OverlayApp() {
     try { recordEntries(baseProfile.recent.map(entryFromRecentGame).filter((e): e is NonNullable<typeof e> => !!e).map((e) => (profileRaw?.puuid ? { ...e, puuid: profileRaw.puuid } : e))); setHistoryVersion((v) => v + 1); } catch { /* sin almacenamiento */ }
   }, [baseProfile, demo]);
   const profile = useMemo(() => (demo ? baseProfile : augmentProfileWithHistory(baseProfile, historyToRecentGames(loadHistory()))), [baseProfile, demo, historyVersion]);
+  const [streakDismissed, setStreakDismissed] = useState<number | null>(null);
+  const streak = useMemo<SessionStats>(() => (new URLSearchParams(window.location.search).get('streakdemo') === '1'
+    ? { games: 5, wins: 2, losses: 3, lossStreak: 3, hours: 2.4, lastGameAt: 1 } : sessionStats(profile.recent)), [profile]);
   const state: CompanionState | null = useMemo(() => (session ? mapLcuSession(session, keyMap) : null), [session, keyMap]);
   const byId = useMemo(() => new Map(champions.map((c) => [c.id.toLowerCase(), c])), [champions]);
   const champ = (id: string | null | undefined) => (id ? byId.get(id.toLowerCase()) : undefined);
@@ -361,6 +380,15 @@ export default function OverlayApp() {
         </div>
 
         <UpdateBanner api={update} />
+        {cfg.streakAlert && shouldShowStreak(streak, streakDismissed) && (
+          <div role="status" data-testid="overlay-streak" className="px-3 py-1 bg-sky-500/10 border-b border-sky-400/20 text-[10px] text-sky-100 flex items-start justify-between gap-2">
+            <span>
+              <b>{t('ovl.streak.title', { n: streak.lossStreak })}</b> · {t('ovl.streak.session', { w: streak.wins, l: streak.losses, h: streak.hours })}
+              {streak.lossStreak >= 3 && <> {t('ovl.streak.rest')}</>}
+            </span>
+            <button type="button" data-testid="overlay-streak-close" aria-label={t('ovl.streak.dismiss')} onClick={() => setStreakDismissed(streak.lastGameAt)} className="shrink-0 hover:text-white">✕</button>
+          </div>
+        )}
         {champsFailed && champions.length === 0 && (
           <div role="alert" data-testid="overlay-data-error" className="px-3 py-1 bg-amber-500/10 border-b border-amber-400/20 text-[10px] text-amber-200 flex items-center justify-between gap-2">
             <span>{t('ovl.data.error')}</span>
@@ -368,7 +396,7 @@ export default function OverlayApp() {
           </div>
         )}
         <div className="px-3 py-2 space-y-2">
-          {showSettings && <SettingsPanel cfg={cfg} set={setSettings} hasProfile={profile.hasData} update={update} />}
+          {showSettings && <SettingsPanel cfg={cfg} set={setSettings} profile={profile} update={update} />}
           {!(postGame && !game && !state) && (
           <div className="flex items-center justify-between text-[11px] text-lo-silver" data-testid="overlay-status">
             {state && !game ? (
