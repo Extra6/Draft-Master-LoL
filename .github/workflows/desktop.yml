@@ -14,6 +14,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # historial y tags completos para armar las notas de la release
+          fetch-tags: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -45,5 +48,5 @@ jobs:
           VER="${GITHUB_REF_NAME#companion-v}"
           # electron-builder publica en el tag "vX.Y.Z" y en paralelo intenta crear el release dos veces: se crean antes el tag y el release para que solo suba archivos.
           git tag "v$VER" && git push origin "v$VER"
-          gh release create "v$VER" --verify-tag --title "Draftmaster Companion $VER" --notes "Instalador de Windows (sin firmar: SmartScreen puede mostrar un aviso, elegí Más información → Ejecutar de todas formas). La app se actualiza sola desde esta versión."
+          gh release create "v$VER" --verify-tag --title "Draftmaster Companion $VER" --notes "$(node scripts/release_notes.mjs "$GITHUB_REF_NAME")"
           cd desktop && npx electron-builder --win --publish always

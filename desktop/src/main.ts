@@ -3,7 +3,7 @@
  * Lee el champ select del cliente de LoL (solo lectura) y lo muestra en un overlay siempre visible.
  */
 import { pickSavedBounds, shouldPersistBounds, showAction, type Bounds } from './windowState';
-import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, session } from 'electron';
+import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, session, dialog } from 'electron';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,7 +19,7 @@ const WEB_ROOT = path.join(__dirname, '..', 'web');
 const ICON_PATH = path.join(__dirname, '..', 'assets', 'icon.png');
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 
-interface Settings { autoShowOverlay: boolean; overlayBounds?: Bounds; appBounds?: Bounds; historyBounds?: Bounds }
+interface Settings { autoShowOverlay: boolean; welcomed?: boolean; overlayBounds?: Bounds; appBounds?: Bounds; historyBounds?: Bounds }
 const loadSettings = (): Settings => {
   try { return { autoShowOverlay: true, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch { return { autoShowOverlay: true }; }
 };
@@ -33,7 +33,7 @@ const MIME: Record<string, string> = {
 
 /** Sirve la web empaquetada solo en 127.0.0.1 (puerto aleatorio). */
 function startStaticServer(): Promise<number> {
-  const server = http.createServer(createStaticHandler(WEB_ROOT, () => (server.address() as { port: number } | null)?.port ?? -1, MIME));
+  const server: http.Server = http.createServer(createStaticHandler(WEB_ROOT, () => (server.address() as { port: number } | null)?.port ?? -1, MIME));
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
 }
 
@@ -338,6 +338,21 @@ if (!gotLock) { app.quit(); } else {
 
     // Primera vez: se muestra el overlay para que se vea que la app corre (luego solo en champ select).
     if (!app.getLoginItemSettings().wasOpenedAtLogin) { openAppWindow(); showOverlay(false); }
+    // Bienvenida: una sola vez, con lo esencial para empezar (atajos, bandeja y dónde ver la versión).
+    if (!loadSettings().welcomed && !app.getLoginItemSettings().wasOpenedAtLogin) {
+      saveSettings({ ...loadSettings(), welcomed: true });
+      void dialog.showMessageBox({
+        type: 'info', title: 'Bienvenido a Draftmaster Companion', buttons: ['Entendido'], noLink: true,
+        message: `Draftmaster Companion v${app.getVersion()} está funcionando.`,
+        detail: [
+          '• El overlay se abre solo cuando entrás a champ select.',
+          '• Ctrl+Shift+O muestra u oculta el overlay.',
+          '• Ctrl+Shift+C activa el clic a través (el juego recibe los clics).',
+          '• El ícono de la bandeja (junto al reloj) tiene todas las opciones, incluido "Iniciar con Windows".',
+          '• La app se actualiza sola; la versión se ve en ⚙ dentro del overlay.',
+        ].join('\n'),
+      });
+    }
   });
   app.on('window-all-closed', () => { /* queda en la bandeja para que el overlay siga disponible */ });
   app.on('activate', () => { openAppWindow(); });
