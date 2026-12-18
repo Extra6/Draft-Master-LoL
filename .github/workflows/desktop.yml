@@ -19,6 +19,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # El lockfile se genera en Linux y no incluye el binario nativo de rollup para Windows (bug de npm con dependencias opcionales, npm/cli#4828);
+      # sin él, el plugin PWA de vite falla al cerrar el build. Se instala sin tocar package.json ni el lockfile.
+      - name: Binario nativo de rollup para Windows
+        shell: bash
+        run: npm install --no-save --no-package-lock "@rollup/rollup-win32-x64-msvc@$(node -p "require('rollup/package.json').version")"
       - run: node scripts/build_desktop.mjs
       - run: npm --prefix desktop ci
       - name: Versión del instalador = versión del tag (companion-vX.Y.Z)
