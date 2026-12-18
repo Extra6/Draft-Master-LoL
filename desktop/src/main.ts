@@ -8,6 +8,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { autoUpdater } from 'electron-updater';
+import { log, logDir } from './logger';
+import { createStaticHandler, isTrustedSender } from './securityCore';
 import { setupAutoUpdate, type UpdateState } from './updater';
 import { applyItemSet, applyRunePage, requesterFor } from '../../src/companion/buildImportLcu';
 import { watchChampSelect, fetchLiveClientData, discoverCredentials, type LcuStatus } from '../../src/companion/lcuClient';
@@ -31,17 +33,7 @@ const MIME: Record<string, string> = {
 
 /** Sirve la web empaquetada solo en 127.0.0.1 (puerto aleatorio). */
 function startStaticServer(): Promise<number> {
-  const server = http.createServer((req, res) => {
-    const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
-    let file = path.normalize(path.join(WEB_ROOT, urlPath));
-    if (!file.startsWith(WEB_ROOT)) { res.statusCode = 403; return res.end(); }
-    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-      if (urlPath.startsWith('/api/')) { res.statusCode = 404; return res.end(); }
-      file = path.join(WEB_ROOT, 'index.html');
-    }
-    res.setHeader('Content-Type', MIME[path.extname(file).toLowerCase()] || 'application/octet-stream');
-    fs.createReadStream(file).pipe(res);
-  });
+  const server = http.createServer(createStaticHandler(WEB_ROOT, () => (server.address() as { port: number } | null)?.port ?? -1, MIME));
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
 }
 
@@ -103,10 +95,23 @@ async function refreshOverlay(force = false) {
 }
 
 const lockWebContents = (win: BrowserWindow) => {
+  win.webContents.on('render-process-gone', (_e, d) => log('error', 'proceso de la ventana terminó:', d.reason, d.exitCode));
+  win.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => { if (isMainFrame && code !== -3) log('warn', 'falló la carga de la ventana:', code, desc, url); });
   const origins = [REMOTE_URL, `http://127.0.0.1:${port}`];
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!origins.some((o) => url === o || url.startsWith(o + '/'))) e.preventDefault(); });
 };
+
+/** Todo mensaje IPC debe venir de una página de un origen propio (producción de Draftmaster o la copia local); el resto se ignora. */
+const trustedOrigins = () => [new URL(REMOTE_URL).origin, `http://127.0.0.1:${port}`];
+type IpcEvt = Electron.IpcMainEvent | Electron.IpcMainInvokeEvent;
+const fromTrusted = (e: IpcEvt) => isTrustedSender(e.senderFrame?.url, trustedOrigins());
+function onTrusted(channel: string, fn: (e: IpcEvt, ...a: any[]) => void) { // eslint-disable-line @typescript-eslint/no-explicit-any
+  ipcMain.on(channel, (e, ...a) => { if (!fromTrusted(e)) { log('warn', 'IPC rechazado (origen no confiable):', channel); return; } fn(e, ...a); });
+}
+function handleTrusted(channel: string, fn: (e: IpcEvt, ...a: any[]) => unknown) { // eslint-disable-line @typescript-eslint/no-explicit-any
+  ipcMain.handle(channel, (e, ...a) => { if (!fromTrusted(e)) { log('warn', 'IPC rechazado (origen no confiable):', channel); return null; } return fn(e, ...a); });
+}
 
 let narrowBounds: Electron.Rectangle | null = null;
 function createOverlay(): BrowserWindow {
@@ -197,8 +202,8 @@ function openHistoryWindow() {
 }
 
 // Un error suelto en un sondeo o una consulta no debe cerrar la app ni mostrar el diálogo de error de Electron: se registra y se sigue.
-process.on('unhandledRejection', (e) => console.error('[companion] promesa rechazada sin manejar:', e));
-process.on('uncaughtException', (e) => console.error('[companion] excepción sin capturar:', e));
+process.on('unhandledRejection', (e) => { console.error('[companion] promesa rechazada sin manejar:', e); log('error', 'promesa rechazada sin manejar:', e); });
+process.on('uncaughtException', (e) => { console.error('[companion] excepción sin capturar:', e); log('error', 'excepción sin capturar:', e); });
 
 let updateState: UpdateState = { kind: 'idle' };
 let updater: { check: () => Promise<UpdateState> } | null = null;
@@ -220,6 +225,7 @@ function buildTrayMenu() {
     { label: `Draftmaster Companion v${app.getVersion()}`, enabled: false },
     { type: 'separator' },
     { label: 'Abrir Draftmaster', click: openAppWindow },
+    { label: 'Abrir carpeta de registros (para reportar problemas)', click: () => { try { fs.mkdirSync(logDir(), { recursive: true }); } catch { /* ya existe */ } void shell.openPath(logDir()); } },
     { type: 'separator' },
     { label: 'Mostrar / ocultar overlay (Ctrl+Mayús+O)', click: toggleOverlay },
     { label: 'Clic a través del overlay (Ctrl+Mayús+C)', type: 'checkbox', checked: clickThrough, click: (i) => setClickThrough(i.checked) },
@@ -242,6 +248,7 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) { app.quit(); } else {
   app.on('second-instance', () => { openAppWindow(); showOverlay(false); });
   app.whenReady().then(async () => {
+    log('info', `inicio v${app.getVersion()} · ${process.platform} · electron ${process.versions.electron}`);
     // El overlay siempre se abre solo al entrar a champ select: se ignora (y se corrige) cualquier valor viejo guardado en false.
     settings = { ...loadSettings(), autoShowOverlay: true };
     saveSettings(settings);
@@ -255,19 +262,19 @@ if (!gotLock) { app.quit(); } else {
     tray.setToolTip(`Draftmaster Companion v${app.getVersion()}`);
     const refreshTray = () => tray?.setContextMenu(buildTrayMenu());
     refreshTray();
-    updater = setupAutoUpdate({ getWindow: () => BrowserWindow.getAllWindows().find((w) => w !== overlay && !w.isDestroyed()) ?? null, onState: (st) => { updateState = st; refreshTray(); for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('updater:state', st, app.getVersion()); } });
-    ipcMain.handle('updater:get', () => ({ state: updateState, version: app.getVersion() }));
-    ipcMain.on('updater:check', () => { void updater?.check(); });
-    ipcMain.on('updater:install', () => { if (updateState.kind === 'ready') { quitting = true; autoUpdater.quitAndInstall(false, true); } });
+    updater = setupAutoUpdate({ getWindow: () => BrowserWindow.getAllWindows().find((w) => w !== overlay && !w.isDestroyed()) ?? null, onState: (st) => { if (st.kind === 'error') log('warn', 'actualizador:', st); updateState = st; refreshTray(); for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('updater:state', st, app.getVersion()); } });
+    handleTrusted('updater:get', () => ({ state: updateState, version: app.getVersion() }));
+    onTrusted('updater:check', () => { void updater?.check(); });
+    onTrusted('updater:install', () => { if (updateState.kind === 'ready') { quitting = true; autoUpdater.quitAndInstall(false, true); } });
     tray.on('click', openAppWindow);
 
     globalShortcut.register('CommandOrControl+Shift+O', toggleOverlay);
     globalShortcut.register('CommandOrControl+Shift+C', () => { setClickThrough(!clickThrough); refreshTray(); });
 
-    ipcMain.handle('companion:get', () => ({ session: lastSession, status: lastStatus, profile: lastProfile, game: lastGame, postGame: lastPostGame, live: lastLive }));
-    ipcMain.on('app:open-history', () => openHistoryWindow());
+    handleTrusted('companion:get', () => ({ session: lastSession, status: lastStatus, profile: lastProfile, game: lastGame, postGame: lastPostGame, live: lastLive }));
+    onTrusted('app:open-history', () => openHistoryWindow());
     // Importar runas / ítems al cliente: solo desde nuestras ventanas (origen propio) y con el pedido revalidado antes de escribir.
-    ipcMain.handle('build:import', async (e, kind: unknown, payload: unknown) => {
+    handleTrusted('build:import', async (e, kind: unknown, payload: unknown) => {
       const origin = (() => { try { return new URL(e.senderFrame?.url ?? '').origin; } catch { return ''; } })();
       if (origin !== new URL(REMOTE_URL).origin && origin !== `http://127.0.0.1:${port}`) return { ok: false, code: 'INVALID', reason: 'origen' };
       if (kind !== 'runes' && kind !== 'items') return { ok: false, code: 'INVALID', reason: 'tipo' };
@@ -276,10 +283,10 @@ if (!gotLock) { app.quit(); } else {
       const req = requesterFor(creds);
       return kind === 'runes' ? applyRunePage(req, payload) : applyItemSet(req, payload);
     });
-    ipcMain.on('overlay:clickthrough', (_e, v: unknown) => { setClickThrough(Boolean(v)); refreshTray(); });
-    ipcMain.on('overlay:hide', () => overlay?.hide());
+    onTrusted('overlay:clickthrough', (_e, v: unknown) => { setClickThrough(Boolean(v)); refreshTray(); });
+    onTrusted('overlay:hide', () => overlay?.hide());
     // Panel completo: ventana ancha centrada en la pantalla; al volver se restaura el tamaño y la posición anteriores.
-    ipcMain.on('overlay:expand', (_e, expanded: unknown) => {
+    onTrusted('overlay:expand', (_e, expanded: unknown) => {
       if (!overlay || overlay.isDestroyed()) return;
       if (overlay.isMaximized()) overlay.unmaximize();
       if (overlay.isMinimized()) overlay.restore();
@@ -292,7 +299,7 @@ if (!gotLock) { app.quit(); } else {
       else overlay.setSize(480, Math.min(900, workArea.height - 60));
     });
     // Con clic-a-través activo, solo la barra de controles es clicable: el renderer avisa cuándo el mouse está sobre ella.
-    ipcMain.on('overlay:hover', (_e, over: unknown) => { if (clickThrough) overlay?.setIgnoreMouseEvents(!over, { forward: true }); });
+    onTrusted('overlay:hover', (_e, over: unknown) => { if (clickThrough) overlay?.setIgnoreMouseEvents(!over, { forward: true }); });
 
     watchChampSelect(
       (status) => {

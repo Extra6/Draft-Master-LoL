@@ -258,6 +258,12 @@ export type LcuStatus = 'CLIENT_CLOSED' | 'IN_CLIENT' | 'CHAMP_SELECT';
 export interface ChampSelectWatcher { stop: () => void }
 
 /**
+ * Espera entre búsquedas del cliente cuando no está abierto. Cada búsqueda lanza PowerShell (caro), así que con el cliente cerrado
+ * se espacia: 3 s las primeras veces y hasta 15 s después. Al encontrarlo vuelve a 3 s.
+ */
+export const discoveryDelayMs = (failures: number): number => [3000, 3000, 5000, 8000, 12000, 15000][Math.min(Math.max(0, Math.floor(failures)), 5)];
+
+/**
  * Sondea el cliente cada `intervalMs`. Emite el estado de conexión y la sesión de champ select (o null al salir).
  * Re-descubre las credenciales cuando el cliente se reinicia.
  */
@@ -276,6 +282,7 @@ export function watchChampSelect(
   let lastStatus: LcuStatus | null = null;
   let lastRaw = '';
   let lastDiscovery = 0;
+  let discoveryFailures = 0;
   let lastProfile = 0;
   let profileBusy = false;
   let lastGameRaw = '';
@@ -290,9 +297,10 @@ export function watchChampSelect(
   const tick = async () => {
     if (stopped) return;
     try {
-      if (!creds && Date.now() - lastDiscovery > 3000) {
+      if (!creds && Date.now() - lastDiscovery > discoveryDelayMs(discoveryFailures)) {
         lastDiscovery = Date.now();
         creds = await io.discover();
+        discoveryFailures = creds ? 0 : discoveryFailures + 1;
       }
       if (!creds) { setStatus('CLIENT_CLOSED'); if (lastRaw) { lastRaw = ''; onSession(null); } return; }
       // Perfil del jugador: al conectar y luego cada 15 min (nunca bloquea el sondeo de champ select).

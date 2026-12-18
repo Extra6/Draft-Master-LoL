@@ -5,23 +5,25 @@ import { autoUpdater } from 'electron-updater';
 
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 
-export type UpdateState = { kind: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported'; version?: string; percent?: number; message?: string };
+import { nextUpdateState, type UpdateEvent, type UpdateState } from './updateLogic';
+export type { UpdateState };
 
 export function setupAutoUpdate(opts: { getWindow: () => BrowserWindow | null; onState: (s: UpdateState) => void }) {
   let state: UpdateState = { kind: app.isPackaged ? 'idle' : 'unsupported' };
   const set = (s: UpdateState) => { state = s; opts.onState(s); };
+  const apply = (ev: UpdateEvent) => set(nextUpdateState(state, ev));
   if (!app.isPackaged) { opts.onState(state); return { check: async () => state, getState: () => state }; }
 
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true; // si el usuario pospone, se instala al cerrar la app
   autoUpdater.allowPrerelease = false;
-  autoUpdater.on('checking-for-update', () => set({ kind: 'checking' }));
-  autoUpdater.on('update-available', (i) => set({ kind: 'available', version: i.version }));
-  autoUpdater.on('update-not-available', () => set({ kind: 'idle' }));
-  autoUpdater.on('download-progress', (p) => set({ kind: 'downloading', version: state.version, percent: Math.round(p.percent) }));
-  autoUpdater.on('error', (e) => set({ kind: 'error', message: String(e?.message ?? e).slice(0, 200) }));
+  autoUpdater.on('checking-for-update', () => apply({ type: 'checking' }));
+  autoUpdater.on('update-available', (i) => apply({ type: 'available', version: i.version }));
+  autoUpdater.on('update-not-available', () => apply({ type: 'not-available' }));
+  autoUpdater.on('download-progress', (p) => apply({ type: 'progress', percent: p.percent }));
+  autoUpdater.on('error', (e) => apply({ type: 'error', message: e }));
   autoUpdater.on('update-downloaded', async (i) => {
-    set({ kind: 'ready', version: i.version });
+    apply({ type: 'downloaded', version: i.version });
     const win = opts.getWindow();
     const box = {
       type: 'info' as const, buttons: ['Reiniciar y actualizar', 'Más tarde'], defaultId: 0, cancelId: 1,
@@ -33,7 +35,7 @@ export function setupAutoUpdate(opts: { getWindow: () => BrowserWindow | null; o
   });
 
   const check = async () => {
-    try { await autoUpdater.checkForUpdates(); } catch (e) { set({ kind: 'error', message: String((e as Error)?.message ?? e).slice(0, 200) }); }
+    try { await autoUpdater.checkForUpdates(); } catch (e) { apply({ type: 'error', message: e }); }
     return state;
   };
   setTimeout(() => { void check(); }, 20_000);

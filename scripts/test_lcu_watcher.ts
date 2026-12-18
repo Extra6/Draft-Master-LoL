@@ -55,3 +55,10 @@ const DEAD = { ok: false as const, status: 0 };
   console.log(`\n${n} pruebas del sondeo del cliente OK`);
   process.exit(0);
 })();
+
+import { discoveryDelayMs } from '../src/companion/lcuClient';
+assert.equal(discoveryDelayMs(0), 3000);
+assert.equal(discoveryDelayMs(3), 8000);
+assert.equal(discoveryDelayMs(99), 15000, 'tope de 15 s con el cliente cerrado');
+assert.equal(discoveryDelayMs(-1), 3000);
+console.log('PASS  búsqueda del cliente: espaciado progresivo con el cliente cerrado (tope 15 s)');
