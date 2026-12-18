@@ -120,7 +120,7 @@ export function MatchesTab({ entries, champs, onVod, rosterNames, onAnalyze, ana
                   </div>
                 </div>
               )}
-              {a && <span className="text-[10px] text-lo-gold">{a.trajectory}</span>}
+              {a && <span className="text-[10px] text-lo-gold">{t(`hist.traj.${a.trajectory}` as TranslationKey)}</span>}
             </button>
             {isOpen && (
               <div className="border-t border-white/10 p-3 space-y-2 text-xs" data-testid="hist-match-detail">
