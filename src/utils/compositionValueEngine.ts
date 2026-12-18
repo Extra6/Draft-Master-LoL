@@ -1146,7 +1146,10 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
       });
     }
 
-    const holistic = analyzeHolisticInteraction(own, opp);
+    const holistic = analyzeHolisticInteraction(own, opp, {
+      boardIR,
+      allySide: own === allySquad ? allySide : enemySide,
+    });
     for (const he of holistic.events.slice(0, 2)) {
       ledger.record(he);
     }
@@ -1269,7 +1272,10 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
 
   const advantages = ledgerAB.getAdvantages().map(localizeStrategicConsequenceEs);
   const disadvantages = ledgerAB.getDisadvantages().map(localizeStrategicConsequenceEs);
-  const holisticSelf = buildHolisticProfile(allySquad, enemySquad);
+  const holisticSelf = buildHolisticProfile(allySquad, enemySquad, {
+    boardIR,
+    allySide,
+  });
   const { counts, dimensions } = holisticSelf;
   const frontlinersCount = counts.tanks + counts.bruisers;
   const hasRangedCore = allySquad.some(a => !a.cap.isMelee && a.cap.attackRange >= 500);

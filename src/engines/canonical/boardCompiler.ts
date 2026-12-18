@@ -22,7 +22,7 @@ import {
   nextTurn,
   phaseOf,
   resolveSideRoleConstraints,
-} from '../decision/draftModel';
+} from '../decision/draftCoreHelpers';
 import { getCanonicalChampionIR, normKey } from './compiler';
 import type { CanonicalChampionIR } from './types';
 import type {

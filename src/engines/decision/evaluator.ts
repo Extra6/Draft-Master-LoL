@@ -1279,7 +1279,7 @@ export function contextualFitScore(
 
   // 6. Integración holística contra déficits críticos de composición (evita que +WR menor tape huecos letales)
   if (ally.length >= 2) {
-    const hk = `${teamKey(ally)}|${teamKey(enemy)}`;
+    const hk = `${side}|${teamKey(ally)}|${teamKey(enemy)}`;
     let cachedHolistic = holisticBeforeCache.get(hk);
     if (!cachedHolistic) {
       const toEvalP = (arr: typeof allyCaps): EvaluatedParticipant[] =>
@@ -1295,7 +1295,7 @@ export function contextualFitScore(
       const evAlly = toEvalP(allyCaps);
       const evEnemy = toEvalP(enemyCaps);
       cachedHolistic = {
-        before: buildHolisticProfile(evAlly, evEnemy),
+        before: buildHolisticProfile(evAlly, evEnemy, { draft, allySide: side }),
         evAlly,
         evEnemy,
       };
@@ -1303,6 +1303,8 @@ export function contextualFitScore(
     }
     const needFulfill = computePickNeedFulfillmentScore(cachedHolistic.evAlly, cachedHolistic.evEnemy, champId, role, {
       before: cachedHolistic.before,
+      draft,
+      allySide: side,
       cap,
       prof,
     });
@@ -2327,7 +2329,7 @@ export function computeCandidateMetrics(
   const enemySide: Side = action.side === 'BLUE' ? 'RED' : 'BLUE';
   const allyEv = evaluateParticipants(extractSideParticipants(child, action.side));
   const enemyEv = evaluateParticipants(extractSideParticipants(child, enemySide));
-  const holistic = buildHolisticProfile(allyEv, enemyEv);
+  const holistic = buildHolisticProfile(allyEv, enemyEv, { draft: child, allySide: action.side });
   const teamStructuralBalance = Math.round(
     (holistic.dimensions.damageMix +
       holistic.dimensions.frontlineDurability +

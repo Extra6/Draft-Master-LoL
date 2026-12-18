@@ -11,6 +11,7 @@ export {
   getCanonicalChampionIR,
   clearCanonicalCache,
   getCanonicalCacheStats,
+  isMajorTrueDamageThreat,
   normKey,
 } from './compiler';
 export {

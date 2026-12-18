@@ -113,14 +113,20 @@ export function clearWinConditionBoardCache(): void {
   wcDraftBoardCache.clear();
 }
 
-function participantCacheKey(team: readonly TeamCompositionParticipant[]): string {
+type CanonicalParticipantRoleInput = {
+  championId: string;
+  role: Role | 'UNKNOWN';
+  roleConfirmed?: boolean;
+};
+
+function participantCacheKey(team: readonly CanonicalParticipantRoleInput[]): string {
   return [...team]
     .map(p => `${normKey(p.championId)}@${p.role}${p.roleConfirmed === false ? '?' : ''}`)
     .sort()
     .join(',');
 }
 
-function buildSyntheticBoardSlots(team: readonly TeamCompositionParticipant[]): DraftSlot[] {
+function buildSyntheticBoardSlots(team: readonly CanonicalParticipantRoleInput[]): DraftSlot[] {
   const sorted = [...team].sort(
     (a, b) =>
       (ROLE_CANONICAL_ORDER[a.role] ?? 5) - (ROLE_CANONICAL_ORDER[b.role] ?? 5) ||
@@ -130,13 +136,13 @@ function buildSyntheticBoardSlots(team: readonly TeamCompositionParticipant[]): 
   const overflow: DraftSlot[] = [];
 
   for (const p of sorted) {
-    const isConfirmed = p.roleConfirmed !== false && (p.role as string) !== 'UNKNOWN';
+    const isConfirmed = p.roleConfirmed !== false && p.role !== 'UNKNOWN';
     const slotObj: DraftSlot = {
       championId: p.championId,
-      role: (p.role as string) === 'UNKNOWN' ? undefined : p.role,
+      role: p.role === 'UNKNOWN' ? undefined : p.role,
       isAssigned: isConfirmed,
     };
-    const preferredIdx = BOARD_SLOTS_ROLES.indexOf(p.role);
+    const preferredIdx = p.role === 'UNKNOWN' ? -1 : BOARD_SLOTS_ROLES.indexOf(p.role);
     if (isConfirmed && preferredIdx >= 0 && slots[preferredIdx] === null) {
       slots[preferredIdx] = slotObj;
     } else {
@@ -159,8 +165,8 @@ function quickDraftKey(d: DraftState): string {
 }
 
 export function resolveBoardIRForTeamInputs(
-  allyParticipants: readonly TeamCompositionParticipant[],
-  enemyParticipants: readonly TeamCompositionParticipant[],
+  allyParticipants: readonly CanonicalParticipantRoleInput[],
+  enemyParticipants: readonly CanonicalParticipantRoleInput[],
   options?: {
     boardIR?: DraftBoardIR;
     draft?: DraftState;
@@ -778,3 +784,188 @@ export function assessCanonicalCarryProtection<T extends { championId: string }>
     : null;
   return { threats, coverers, coverage };
 }
+
+// -----------------------------------------------------------------------------
+// Shared Strategic-Mechanical Predicates (consumed across M3–M5)
+// -----------------------------------------------------------------------------
+
+export function isMajorTrueDamageThreatFromIR(ir: CanonicalChampionIR): boolean {
+  return isFieldTrue(ir.damageProfile.trueDamageThreat);
+}
+
+export function isSustainedCarryDpsKitFromIR(ir: CanonicalChampionIR): boolean {
+  if (isFieldTrue(ir.survivability.inflatedResistancesTank) || isFieldTrue(ir.utility.enchanterSteroid)) {
+    return false;
+  }
+  const cadence = ir.damageProfile.cadence.value;
+  const tfRange = fieldNumOr(
+    ir.attackProfile.teamfightRange,
+    fieldNumOr(ir.attackProfile.baseRange, 0)
+  );
+  if (isFieldFalse(ir.attackProfile.isMeleeTeamfight)) {
+    if (
+      tfRange >= 500 &&
+      (cadence === 'ON_HIT_HYPERCARRY' || cadence === 'AUTO_ATTACK_SUSTAINED')
+    ) {
+      return true;
+    }
+    const cd = ir.macroAndTemporal.cooldownDependence.value;
+    const late = ir.macroAndTemporal.latePower.value;
+    const scaling = ir.macroAndTemporal.scaling.value;
+    if (isDeployableSustainedZoneMage(ir)) return true;
+    if (cd === 'LOW' && (late === 'VERY_HIGH' || scaling === 'VERY_HIGH')) return true;
+    if (isFieldTrue(ir.utility.createsTerrain) && late === 'VERY_HIGH' && scaling === 'VERY_HIGH') {
+      return true;
+    }
+    return false;
+  }
+  if (isFieldTrue(ir.attackProfile.isMeleeTeamfight)) {
+    return Boolean(
+      (cadence === 'ON_HIT_HYPERCARRY' || cadence === 'AUTO_ATTACK_SUSTAINED') &&
+        (cadence === 'ON_HIT_HYPERCARRY' ||
+          isFieldTrue(ir.damageProfile.percentMaxHp) ||
+          isMajorTrueDamageThreatFromIR(ir))
+    );
+  }
+  return false;
+}
+
+export function isHardDiveThreatFromIR(ir: CanonicalChampionIR): boolean {
+  if (isFieldTrue(ir.survivability.inflatedResistancesTank)) return false;
+  return (
+    dashIntensityOf(ir) === 'HIGH' ||
+    hasBlinkAbility(ir) ||
+    isFieldTrue(ir.abilityMobilitySummary.hasLinearCharge)
+  );
+}
+
+export function isHardEngageToolFromIR(ir: CanonicalChampionIR): boolean {
+  const isSlowDefensiveWarden = Boolean(
+    dashIntensityOf(ir) === 'LOW' &&
+      !isFieldTrue(ir.utility.hasAOEInitiation) &&
+      !isFieldTrue(ir.crowdControlSummary.pointAndClickCC) &&
+      !isFieldTrue(ir.crowdControlSummary.hook) &&
+      (hasAllyDiveRescueAbility(ir) || isFieldTrue(ir.crowdControlSummary.antiDashZone))
+  );
+  if (isSlowDefensiveWarden) return false;
+  return Boolean(
+    (isFieldTrue(ir.attackProfile.isMeleeBase) &&
+      (isFieldTrue(ir.utility.hasAOEInitiation) ||
+        isFieldTrue(ir.crowdControlSummary.knockup) ||
+        isFieldTrue(ir.crowdControlSummary.suppression) ||
+        (isFieldTrue(ir.crowdControlSummary.pointAndClickCC) && hasAnyDashOrChargeMobility(ir)))) ||
+      isFieldTrue(ir.crowdControlSummary.hook) ||
+      (isFieldFalse(ir.attackProfile.isMeleeBase) &&
+        isFieldTrue(ir.utility.hasMajorProjectileUlt) &&
+        hasHardCcUlt(ir))
+  );
+}
+
+export function isDisengageOrPeelToolFromIR(
+  ir: CanonicalChampionIR,
+  roleInfo?: CanonicalParticipantRoleInfo
+): boolean {
+  return Boolean(
+    isFieldTrue(ir.crowdControlSummary.antiDashZone) ||
+      isFieldTrue(ir.crowdControlSummary.grounding) ||
+      hasAllyDiveRescueAbility(ir) ||
+      isCanonicalPeeler(ir) ||
+      (isFieldTrue(ir.crowdControlSummary.disengagePeel) &&
+        (!roleInfo ||
+          roleInfo.isConfirmedOrAllPlausibleIn(['SUPPORT']) ||
+          isFieldTrue(ir.survivability.inflatedResistancesTank) ||
+          isFieldTrue(ir.utility.enchanterSteroid)))
+  );
+}
+
+export function assessCanonicalCarryProtectionWithCapacity<T extends { championId: string }>(
+  hyper: T,
+  allySquad: readonly T[],
+  enemySquad: readonly T[],
+  irOf: (p: T) => CanonicalChampionIR
+): CanonicalCarryProtectionResult & {
+  singleAntiDashVsMultiDive: boolean;
+  cleanseOnlyLimitedVsBurst: boolean;
+  zoneBypassedByBlinkOrUnstoppable: boolean;
+} {
+  const base = assessCanonicalCarryProtection(hyper, allySquad, enemySquad, irOf);
+  let coverage = base.coverage;
+  let singleAntiDashVsMultiDive = false;
+  let cleanseOnlyLimitedVsBurst = false;
+  let zoneBypassedByBlinkOrUnstoppable = false;
+
+  const diveThreat = base.threats.find(t => t.id === 'DIVE');
+  if (diveThreat) {
+    const allyZonePeelers = allySquad.filter(
+      a => a !== hyper && isFieldTrue(irOf(a).crowdControlSummary.antiDashZone)
+    );
+    const allyHardDivePeelers = allySquad.filter(a => {
+      if (a === hyper) return false;
+      const aIR = irOf(a);
+      if (isFieldTrue(aIR.crowdControlSummary.antiDashZone)) return false;
+      return (
+        isCanonicalPeeler(aIR) &&
+        (isFieldTrue(aIR.crowdControlSummary.disengagePeel) ||
+          isFieldTrue(aIR.crowdControlSummary.pointAndClickCC) ||
+          isFieldTrue(aIR.crowdControlSummary.suppression) ||
+          hasAllyDiveRescueAbility(aIR))
+      );
+    });
+
+    if (allyZonePeelers.length > 0 && allyHardDivePeelers.length === 0) {
+      const enemyById = new Map<string, CanonicalChampionIR>();
+      for (const e of enemySquad) {
+        enemyById.set(e.championId, irOf(e));
+      }
+      const bypassingDivers = diveThreat.enemies.filter(enemyId => {
+        const eIR = enemyById.get(enemyId);
+        if (!eIR) return false;
+        return (
+          !hasStoppablePhysicalDash(eIR) &&
+          (hasBlinkAbility(eIR) || hasAllDashesUnstoppable(eIR) || hasSustainedCCImmunity(eIR))
+        );
+      });
+      if (bypassingDivers.length > 0) {
+        zoneBypassedByBlinkOrUnstoppable = true;
+        const stoppableCoveredRatio =
+          (diveThreat.enemies.length - bypassingDivers.length) / diveThreat.enemies.length;
+        coverage = Math.min(coverage ?? stoppableCoveredRatio, stoppableCoveredRatio);
+      }
+    }
+
+    if (
+      diveThreat.enemies.length >= 2 &&
+      allyZonePeelers.length === 1 &&
+      allyHardDivePeelers.length === 0
+    ) {
+      singleAntiDashVsMultiDive = true;
+      coverage = Math.min(coverage ?? 0.45, 0.45);
+    }
+
+    const peelers = allySquad.filter(a => a !== hyper && isCanonicalPeeler(irOf(a)));
+    const cleanseOnlyPeelers = peelers.filter(a => {
+      const aIR = irOf(a);
+      return (
+        hasCleanseAbility(aIR) &&
+        !hasAllyDiveRescueAbility(aIR) &&
+        !isFieldTrue(aIR.crowdControlSummary.antiDashZone)
+      );
+    });
+    if (
+      diveThreat.enemies.length >= 2 &&
+      cleanseOnlyPeelers.length > 0 &&
+      peelers.length === cleanseOnlyPeelers.length
+    ) {
+      cleanseOnlyLimitedVsBurst = true;
+    }
+  }
+
+  return {
+    ...base,
+    coverage,
+    singleAntiDashVsMultiDive,
+    cleanseOnlyLimitedVsBurst,
+    zoneBypassedByBlinkOrUnstoppable,
+  };
+}
+

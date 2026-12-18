@@ -25,7 +25,6 @@ import {
 } from '../../utils/championLaneProfiles';
 import { CHAMPION_ROLE_PROFILES } from '../../utils/championRoles';
 import { getAbilityModels, getAbilityMobilityGuardProfile, DATA_DRAGON_VERSION } from '../interactions/abilityModels';
-import { isMajorTrueDamageThreat } from '../composition/compInteractionEngine';
 import type { AbilityKey, AbilityModel, DisplacementSpec, ModelFact, ZoneSpec } from '../interactions/types';
 import type { Champion, Role } from '../../types';
 import DD_FACTS from '../../data/ddragonAbilityFacts.json';
@@ -1479,4 +1478,25 @@ export function clearCanonicalCache(): void {
 
 export function getCanonicalCacheStats(): CanonicalCacheStats {
   return { ...cacheStats };
+}
+
+/**
+ * Clasificación mecánica intrínseca al kit de un campeón sobre si su daño verdadero
+ * constituye una amenaza sostenida/estructural o de ejecución real frente a daño puntual menor
+ * (p. ej. Ahri Q2, Zoe E, Amumu P). Pertenece a la capa de compilación canónica.
+ */
+export function isMajorTrueDamageThreat(cap: ChampionCapabilities): boolean {
+  if (!cap.offensive.hasTrueDamage) return false;
+  if (cap.damageProfile.primaryStyle === 'TRUE' || cap.damageProfile.primaryStyle === 'MIXED') return true;
+  if (cap.offensive.hasDelayedExecute) return true;
+  if (cap.utility.inflatedResistancesTank) {
+    return Boolean(
+      cap.damageProfile.sources.true.includes('R') ||
+        (cap.offensive.hasPercentMaxHp && cap.damageProfile.primaryStyle === 'PHYSICAL')
+    );
+  }
+  if (!cap.isMelee && !cap.offensive.isAutoAttackReliant && cap.damageProfile.primaryStyle === 'MAGIC') {
+    return Boolean(cap.offensive.hasPercentMaxHp);
+  }
+  return true;
 }
