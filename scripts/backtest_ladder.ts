@@ -184,6 +184,18 @@ const seT = (a: number, n: number) => ` ±${(196 * Math.sqrt((a * (1 - a)) / n))
 const a0 = engNow.filter((r) => (r.p > 50) === r.blueWon).length / engNow.length, a1 = accOn(m1, F_ENGINE, te), a2 = accOn(m2, F_PLUS, te);
 console.log(`  Acierto en la parte de prueba (partidas más nuevas, n=${te.length}):`);
 console.log(`    motor actual tal cual ${pct(a0)}${seT(a0, engNow.length)} · reajustado ${pct(a1)}${seT(a1, te.length)} · reajustado + fuerza de campeón ${pct(a2)}${seT(a2, te.length)}`);
+// Experimento: pesos propios por línea y confianza según el respaldo de datos (¿un solo peso para todas las líneas es lo mejor?).
+{
+  const ROLES = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
+  const conf = (r: typeof rows[number]) => Math.min(1, r.support / 45);
+  const F_LANES: Feat = (r) => [1, (r.comp - 50) / 10, ...r.laneEdge.map((e) => e / 10)];
+  const F_LANES_C: Feat = (r) => [1, (r.comp - 50) / 10, ...r.laneEdge.map((e) => (e / 10) * conf(r))];
+  const F_ONE_C: Feat = (r) => [1, (r.comp - 50) / 10, (r.laneEdge.reduce((a, b) => a + b, 0) / 10) * conf(r)];
+  const mL = logit(tr, F_LANES, false), mLC = logit(tr, F_LANES_C, false), mOC = logit(tr, F_ONE_C, false);
+  console.log('\nExperimento de pesos por línea (coef. por cada 10 puntos de ventaja, ± IC95%):');
+  console.log('  ' + ROLES.map((ro, i) => `${ro} ${z(mL, 2 + i)}`).join(' · ') + `  | composición ${z(mL, 1)}`);
+  console.log(`  Acierto de prueba: motor reajustado ${pct(a1)} · pesos por línea ${pct(accOn(mL, F_LANES, te))} · por línea ponderado por respaldo ${pct(accOn(mLC, F_LANES_C, te))} · un peso ponderado por respaldo ${pct(accOn(mOC, F_ONE_C, te))}  (n=${te.length}, ±${(196 * Math.sqrt(0.25 / te.length)).toFixed(1)})`);
+}
 let relRes: { syn: number; synCi95: number; cnt: number; cntCi95: number; accEngine: number; accRel: number; n: number } | null = null;
 if (relOn) {
   const mS = logit(tr, F_SYN, false), mC = logit(tr, F_CNT, false), mR = logit(tr, F_REL, false);
