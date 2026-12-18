@@ -96,7 +96,7 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
         </Panel>
         <Panel title={t('ovl.dash.recs')} testid="dash-recs">
           <div className="grid grid-cols-5 gap-1">
-            {recs.slice(0, 20).map((r) => (
+            {recs.slice(0, 15).map((r) => (
               <button key={r.championId} type="button" data-testid="dash-rec" aria-pressed={r.championId === focusId} onClick={() => setPicked(r.championId)} title={`${champ(r.championId)?.name ?? r.championId}\n${r.reasoning}`} className={`flex flex-col items-center rounded p-0.5 ${r.championId === focusId ? 'bg-lo-gold/20 ring-1 ring-lo-gold' : 'hover:bg-white/10'}`}>
                 <Icon c={champ(r.championId)} size={38} />
                 <span className="text-[10px] leading-tight tabular-nums"><b className="text-lo-goldtext">{Math.round(r.overallScore ?? r.baseScore)}</b> <span className={col(r.deltaLane ?? null)}>({typeof r.deltaLane === 'number' ? sg(r.deltaLane, 0) : dash})</span></span>
@@ -105,11 +105,6 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
           </div>
           {recs.length === 0 && <p className="text-[11px] text-lo-silver">{t('overlay.rec.loading')}</p>}
         </Panel>
-        {banRecs.length > 0 && (
-          <Panel title={t('ovl.bans')} testid="dash-bans">
-            <div className="flex flex-wrap gap-1">{banRecs.map((r) => <span key={r.championId} className="flex flex-col items-center" title={`${champ(r.championId)?.name ?? r.championId}\n${r.reasoning}`}><Icon c={champ(r.championId)} size={30} /><span className="text-[9px] text-lo-gold font-bold">{Math.round(r.overallScore ?? r.baseScore)}</span></span>)}</div>
-          </Panel>
-        )}
       </div>
 
       {/* Centro */}
@@ -153,6 +148,11 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
             </div>
           )}
         </Panel>
+        {banRecs.length > 0 && (
+          <Panel title={t('ovl.bans')} testid="dash-bans">
+            <div className="flex flex-wrap gap-1">{banRecs.map((r) => <span key={r.championId} className="flex flex-col items-center" title={`${champ(r.championId)?.name ?? r.championId}\n${r.reasoning}`}><Icon c={champ(r.championId)} size={30} /><span className="text-[9px] text-lo-gold font-bold">{Math.round(r.overallScore ?? r.baseScore)}</span></span>)}</div>
+          </Panel>
+        )}
       </div>
     </div>
   );

@@ -291,6 +291,17 @@ export default function OverlayApp() {
   const turnText = !state ? '' : state.myTurn === 'PICK' ? t('overlay.turn.pick') : state.myTurn === 'BAN' ? t('overlay.turn.ban') : t('overlay.turn.wait');
   const myPicks = state ? state.draft[state.mySide === 'BLUE' ? 'bluePicks' : 'redPicks'] : [];
 
+  const bansEl = state && !game && cfg.showBanned && (state.draft.blueBans.length + state.draft.redBans.length > 0) ? (() => {
+    const mine = state.mySide === 'BLUE' ? state.draft.blueBans : state.draft.redBans;
+    const theirs = state.mySide === 'BLUE' ? state.draft.redBans : state.draft.blueBans;
+    const group = (ids: string[], label: string, id: string, cls = '') => (
+      <div className={`flex items-center gap-1 min-w-0 ${cls}`} data-testid={id}><span className="text-[9px] uppercase text-lo-silver/70 shrink-0">{label}</span>
+        <div className="flex flex-wrap gap-0.5">{ids.filter(Boolean).map((b, i) => <span key={`${b}${i}`} title={champ(b)?.name ?? b}><ChampIcon champ={champ(b)} size={22} dim /></span>)}</div></div>);
+    // Panel ancho: los bans van a los costados de la fila de equipos (ahorra una fila entera de alto).
+    if (wide) return <div data-testid="overlay-banned">{group(mine, t('ovl.banned.mine'), 'overlay-banned-mine', 'absolute left-0 top-7')}{group(theirs, t('ovl.banned.theirs'), 'overlay-banned-theirs', 'absolute right-0 top-0')}</div>;
+    return <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1" data-testid="overlay-banned">{group(mine, t('ovl.banned.mine'), 'overlay-banned-mine')}{group(theirs, t('ovl.banned.theirs'), 'overlay-banned-theirs')}</div>;
+  })() : null;
+
   return (
     <main data-testid="overlay-root" className="w-full h-full min-h-screen text-[12px] text-lo-beige select-none bg-[#08101a]" style={{ zoom: cfg.scale / 100 } as CSSProperties}>
       <h1 className="sr-only">{t('overlay.title')}</h1>
@@ -419,16 +430,10 @@ export default function OverlayApp() {
                     </span>); })}
                 </div>
               </div>
+              {wide && bansEl}
               </div>
 
-              {cfg.showBanned && (state.draft.blueBans.length + state.draft.redBans.length > 0) && (() => {
-                const mine = state.mySide === 'BLUE' ? state.draft.blueBans : state.draft.redBans;
-                const theirs = state.mySide === 'BLUE' ? state.draft.redBans : state.draft.blueBans;
-                const group = (ids: string[], label: string, id: string) => (
-                  <div className="flex items-center gap-1 min-w-0" data-testid={id}><span className="text-[9px] uppercase text-lo-silver/70 shrink-0">{label}</span>
-                    <div className="flex flex-wrap gap-0.5">{ids.filter(Boolean).map((b, i) => <span key={`${b}${i}`} title={champ(b)?.name ?? b}><ChampIcon champ={champ(b)} size={22} dim /></span>)}</div></div>);
-                return <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1" data-testid="overlay-banned">{group(mine, t('ovl.banned.mine'), 'overlay-banned-mine')}{group(theirs, t('ovl.banned.theirs'), 'overlay-banned-theirs')}</div>;
-              })()}
+              {!wide && bansEl}
 
               {wide && state.myRole ? (
                 <OverlayDashboard state={state} champ={champ} recs={pickRecs} banRecs={bansOpen ? banRecs : []} profile={profile} personal={profile.hasData} allyIds={allyIds} showBuild={showBuild} autoImport={cfg.autoImport && draftDone} />
