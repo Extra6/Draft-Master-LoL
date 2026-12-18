@@ -649,6 +649,8 @@ export const enModalsMessages = {
   'ovl.tab.draft': 'Draft',
   'ovl.tab.build': 'Build',
   'ovl.set.keys': 'Shortcuts: S settings · Esc close · 1/2 tabs · E full panel',
+  'ovl.data.error': 'Champion data could not be loaded; recommendations are unavailable.',
+  'ovl.data.retry': 'Retry',
   'ovl.update.ready': 'Update {v} ready to install',
   'ovl.update.restart': 'Restart and update',
   'ovl.update.downloading': 'Downloading update {v}… {p} %',

@@ -649,6 +649,8 @@ export const esModalsMessages = {
   'ovl.tab.draft': 'Draft',
   'ovl.tab.build': 'Build',
   'ovl.set.keys': 'Atajos: S ajustes · Esc cerrar · 1/2 pestañas · E panel completo',
+  'ovl.data.error': 'No se pudieron cargar los datos de campeones; las recomendaciones no están disponibles.',
+  'ovl.data.retry': 'Reintentar',
   'ovl.update.ready': 'Actualización {v} lista para instalar',
   'ovl.update.restart': 'Reiniciar y actualizar',
   'ovl.update.downloading': 'Descargando actualización {v}… {p} %',

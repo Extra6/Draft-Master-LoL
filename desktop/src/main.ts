@@ -17,7 +17,7 @@ const WEB_ROOT = path.join(__dirname, '..', 'web');
 const ICON_PATH = path.join(__dirname, '..', 'assets', 'icon.png');
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 
-interface Settings { autoShowOverlay: boolean; overlayBounds?: Bounds }
+interface Settings { autoShowOverlay: boolean; overlayBounds?: Bounds; appBounds?: Bounds; historyBounds?: Bounds }
 const loadSettings = (): Settings => {
   try { return { autoShowOverlay: true, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch { return { autoShowOverlay: true }; }
 };
@@ -156,13 +156,28 @@ function setClickThrough(v: boolean) {
   overlay?.webContents.send('overlay:clickthrough-state', v);
 }
 
+/** Tamaño y posición recordados para las ventanas normales (principal e historial); maximizada se restaura maximizada. */
+function savedBoundsFor(key: 'appBounds' | 'historyBounds', def: { width: number; height: number }): Partial<Electron.BrowserWindowConstructorOptions> {
+  const b = pickSavedBounds(loadSettings()[key], screen.getAllDisplays().map((d) => d.workArea));
+  return b ? { x: b.x, y: b.y, width: b.width, height: b.height } : def;
+}
+function trackBounds(win: BrowserWindow, key: 'appBounds' | 'historyBounds') {
+  let timer: NodeJS.Timeout | undefined;
+  const save = () => { clearTimeout(timer); timer = setTimeout(() => {
+    if (win.isDestroyed() || !shouldPersistBounds({ destroyed: false, minimized: win.isMinimized(), maximized: win.isMaximized(), fullScreen: win.isFullScreen(), expanded: false })) return;
+    saveSettings({ ...loadSettings(), [key]: win.getBounds() });
+  }, 600); };
+  win.on('moved', save); win.on('resized', save);
+}
+
 function openAppWindow() {
   if (appWindow && !appWindow.isDestroyed()) { appWindow.show(); appWindow.focus(); return; }
   appWindow = new BrowserWindow({
-    width: 1280, height: 860, title: `Draftmaster v${app.getVersion()}`, icon: nativeImage.createFromPath(ICON_PATH), autoHideMenuBar: true,
+    ...savedBoundsFor('appBounds', { width: 1280, height: 860 }), minWidth: 800, minHeight: 560, title: `Draftmaster v${app.getVersion()}`, icon: nativeImage.createFromPath(ICON_PATH), autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   appWindow.on('page-title-updated', (e) => e.preventDefault());
+  trackBounds(appWindow, 'appBounds');
   lockWebContents(appWindow);
   loadWeb(appWindow);
   appWindow.on('closed', () => { appWindow = null; });
@@ -171,9 +186,11 @@ function openAppWindow() {
 function openHistoryWindow() {
   if (historyWindow && !historyWindow.isDestroyed()) { historyWindow.show(); historyWindow.focus(); return; }
   historyWindow = new BrowserWindow({
-    width: 1100, height: 820, title: 'Draftmaster · Historial', icon: nativeImage.createFromPath(ICON_PATH), autoHideMenuBar: true,
+    ...savedBoundsFor('historyBounds', { width: 1100, height: 820 }), minWidth: 800, minHeight: 560, title: `Draftmaster v${app.getVersion()} · Historial`, icon: nativeImage.createFromPath(ICON_PATH), autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
+  historyWindow.on('page-title-updated', (e) => e.preventDefault());
+  trackBounds(historyWindow, 'historyBounds');
   lockWebContents(historyWindow);
   loadWeb(historyWindow, '#history');
   historyWindow.on('closed', () => { historyWindow = null; });

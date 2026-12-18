@@ -34,10 +34,21 @@ function useWideLayout(min = 900): boolean {
   return wide;
 }
 
-function useChampions(): Champion[] {
+/** Carga el catálogo de campeones; si falla reintenta solo (5 s, 15 s, 30 s) y luego avisa con un botón para reintentar. */
+function useChampions(): { champs: Champion[]; failed: boolean; retry: () => void } {
   const [champs, setChamps] = useState<Champion[]>([]);
-  useEffect(() => { let on = true; getAllChampions().then((c) => { if (on) setChamps(c); }).catch(() => {}); return () => { on = false; }; }, []);
-  return champs;
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let on = true; let timer: ReturnType<typeof setTimeout> | undefined;
+    getAllChampions().then((c) => { if (on) { setChamps(c); setFailed(c.length === 0); } }).catch(() => {
+      if (!on) return;
+      const delay = [5000, 15000, 30000][attempt];
+      if (delay === undefined) setFailed(true); else timer = setTimeout(() => setAttempt((a) => a + 1), delay);
+    });
+    return () => { on = false; clearTimeout(timer); };
+  }, [attempt]);
+  return { champs, failed, retry: () => { setFailed(false); setAttempt(0); } };
 }
 
 function ChampIcon({ champ, size = 28, dim = false }: { champ?: Champion; size?: number; dim?: boolean }) {
@@ -185,7 +196,7 @@ export default function OverlayApp() {
   const demoLive = demo && demoParams.get('live') === '1';
   const demoBuild = demo && demoParams.get('build') === '1';
   const demoIdle = demo && demoParams.get('idle') === '1'; // sin cliente ni draft: muestra la tarjeta de bienvenida
-  const champions = useChampions();
+  const { champs: champions, failed: champsFailed, retry: retryChamps } = useChampions();
   const wide = useWideLayout();
   const [session, setSession] = useState<LcuSession | null>(demo && !demoPost && !demoIdle ? (demoBuild ? DEMO_SESSION_DONE : DEMO_SESSION) : null);
   const [status, setStatus] = useState<CompanionConnectionStatus>(demo && !demoPost && !demoIdle ? 'CHAMP_SELECT' : 'CLIENT_CLOSED');
@@ -350,6 +361,12 @@ export default function OverlayApp() {
         </div>
 
         <UpdateBanner api={update} />
+        {champsFailed && champions.length === 0 && (
+          <div role="alert" data-testid="overlay-data-error" className="px-3 py-1 bg-amber-500/10 border-b border-amber-400/20 text-[10px] text-amber-200 flex items-center justify-between gap-2">
+            <span>{t('ovl.data.error')}</span>
+            <button type="button" data-testid="overlay-data-retry" onClick={retryChamps} className="px-2 py-0.5 rounded border border-amber-300/40 hover:text-white">{t('ovl.data.retry')}</button>
+          </div>
+        )}
         <div className="px-3 py-2 space-y-2">
           {showSettings && <SettingsPanel cfg={cfg} set={setSettings} hasProfile={profile.hasData} update={update} />}
           {!(postGame && !game && !state) && (
