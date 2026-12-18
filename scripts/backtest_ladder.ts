@@ -54,7 +54,19 @@ function relationFeatures(keys: string[]): { syn: number; cnt: number } {
   for (let i = 0; i < 5; i++) for (let j = 5; j < 10; j++) { cnt += shr(ladderVs(ch[i][0], ch[i][1], ch[j][0], ch[j][1])) - shr(ladderVs(ch[j][0], ch[j][1], ch[i][0], ch[i][1])); nc += 2; }
   return { syn: ns ? (syn / ns) * 100 : 0, cnt: nc ? (cnt / nc) * 100 : 0 }; // puntos porcentuales medios por relación
 }
-const rows: { p: number; blueWon: boolean; lane: number; comp: number; t: number; keys: string[]; syn: number; cnt: number }[] = [];
+/** Ventaja de cada línea (azul − rojo, puntos de winrate contraídos) y cuántas partidas respaldan esos cruces. Solo con datos de entrenamiento (sin fuga). */
+function laneSignal(blue: { championId: string | null; role: string }[], red: { championId: string | null; role: string }[]): { laneEdge: number[]; support: number } {
+  const edges: number[] = []; let games = 0;
+  blue.forEach((b, i) => {
+    const r = red[i];
+    let x: { winRate: number; games: number } | null = null, y: { winRate: number; games: number } | null = null;
+    try { x = ladderVs(b.championId as string, b.role as never, r.championId as string, r.role as never); y = ladderVs(r.championId as string, r.role as never, b.championId as string, b.role as never); } catch { /* sin datos */ }
+    edges.push((shr(x) - shr(y)) * 100);
+    games += (x?.games ?? 0) + (y?.games ?? 0);
+  });
+  return { laneEdge: edges, support: games / 10 };
+}
+const rows: { p: number; blueWon: boolean; lane: number; comp: number; t: number; keys: string[]; syn: number; cnt: number; dur: number; patch: string; laneEdge: number[]; support: number }[] = [];
 let skipped = 0;
 for (let i = 0; i < files.length && rows.length < max; i += step) {
   let m: LadderMatch;
@@ -73,7 +85,7 @@ for (let i = 0; i < files.length && rows.length < max; i += step) {
   const draft = { bluePicks: blue, redPicks: red, blueBans: [], redBans: [], turnIndex: 20, playerSide: 'BLUE' } as unknown as DraftState;
   try {
     const rv = realizedValue(draft, 'BLUE');
-    rows.push({ p: rv.overall, blueWon: Boolean(parts.find((x) => x.teamId === 100)?.win), lane: rv.lane, comp: rv.comp, t: m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0, keys: [...blue, ...red].map((x) => `${x.championId}|${x.role}`), ...(relOn ? relationFeatures([...blue, ...red].map((x) => `${x.championId}|${x.role}`)) : { syn: 0, cnt: 0 }) });
+    rows.push({ p: rv.overall, blueWon: Boolean(parts.find((x) => x.teamId === 100)?.win), lane: rv.lane, comp: rv.comp, t: m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0, keys: [...blue, ...red].map((x) => `${x.championId}|${x.role}`), dur: (m.info?.gameDuration ?? 0) / 60, patch: String(m.info?.gameVersion ?? '').split('.').slice(0, 2).join('.'), ...laneSignal(blue, red), ...(relOn ? relationFeatures([...blue, ...red].map((x) => `${x.championId}|${x.role}`)) : { syn: 0, cnt: 0 }) });
   } catch { skipped++; }
 }
 if (rows.length < 50) { console.error(`Muy pocas partidas evaluables (${rows.length}).`); process.exit(2); }
@@ -97,6 +109,26 @@ for (let q = 0; q < 4; q++) {
   const seg = decided.slice(Math.floor((q * decided.length) / 4), Math.floor(((q + 1) * decided.length) / 4));
   const hit = seg.filter((r) => (r.p > 50) === r.blueWon).length / seg.length;
   console.log(`  Q${q + 1} (|Δ| ${Math.abs(seg[0].p - 50).toFixed(1)}–${Math.abs(seg[seg.length - 1].p - 50).toFixed(1)}): acierto ${pct(hit)} ± ${pct(se(hit, seg.length))}  (n=${seg.length})`);
+}
+
+// ---- Dónde está la señal: el motor cortado por respaldo de datos, duración, parche y línea (para decidir qué datos mejorar primero).
+{
+  const hitOf = (seg: typeof rows) => { const d = seg.filter((r) => Math.abs(r.p - 50) > 0.01); return { n: d.length, a: d.length ? d.filter((r) => (r.p > 50) === r.blueWon).length / d.length : 0 }; };
+  const line = (label: string, seg: typeof rows) => { const h = hitOf(seg); return h.n >= 100 ? `  ${label.padEnd(34)} acierto ${pct(h.a)} ± ${pct(se(h.a, h.n))}  (n=${h.n})` : `  ${label.padEnd(34)} (n=${h.n}, muy pocas)`; };
+  console.log('Dónde está la señal del draft:');
+  const bySupport = [...rows].sort((a, b) => a.support - b.support);
+  [['Respaldo de datos BAJO (tercio)', 0], ['Respaldo MEDIO', 1], ['Respaldo ALTO', 2]].forEach(([l, k]) => console.log(line(`${l}`, bySupport.slice(Math.floor((Number(k) * rows.length) / 3), Math.floor(((Number(k) + 1) * rows.length) / 3)))));
+  console.log(`  (partidas de respaldo por cruce: bajo ≤ ${bySupport[Math.floor(rows.length / 3)].support.toFixed(0)}, alto ≥ ${bySupport[Math.floor((2 * rows.length) / 3)].support.toFixed(0)})`);
+  [['Partidas cortas (< 25 min)', (r: typeof rows[number]) => r.dur < 25], ['Partidas medias (25–32 min)', (r: typeof rows[number]) => r.dur >= 25 && r.dur < 32], ['Partidas largas (≥ 32 min)', (r: typeof rows[number]) => r.dur >= 32]].forEach(([l, f]) => console.log(line(String(l), rows.filter(f as (r: typeof rows[number]) => boolean))));
+  const byPatch = new Map<string, typeof rows>(); rows.forEach((r) => { if (r.patch) byPatch.set(r.patch, [...(byPatch.get(r.patch) ?? []), r]); });
+  if (byPatch.size > 1) [...byPatch.entries()].sort().forEach(([pv, seg]) => console.log(line(`Parche ${pv}`, seg)));
+  ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'].forEach((role, i) => {
+    const d = rows.filter((r) => Math.abs(r.laneEdge[i]) > 0.01); const a = d.filter((r) => (r.laneEdge[i] > 0) === r.blueWon).length / (d.length || 1);
+    console.log(`  Solo la línea ${role.padEnd(8)}          acierto ${pct(a)} ± ${pct(se(a, d.length || 1))}  (n=${d.length})`);
+  });
+  const byTime = [...rows].sort((a, b) => a.t - b.t);
+  const quarters = [0, 1, 2, 3].map((q) => byTime.slice(Math.floor((q * rows.length) / 4), Math.floor(((q + 1) * rows.length) / 4)));
+  console.log(`  Lado azul ganó, por cuarto de la muestra en el tiempo: ${quarters.map((seg) => pct(seg.filter((r) => r.blueWon).length / seg.length)).join(' · ')}`);
 }
 
 // ---- Ajuste logístico con validación honesta: entrena con lo MÁS ANTIGUO (70%) y prueba con lo MÁS NUEVO (30%).

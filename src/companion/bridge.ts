@@ -15,6 +15,10 @@ export interface DraftmasterDesktopBridge {
   onLive?: (cb: (g: unknown | null) => void) => () => void;
   /** Escribe una página de runas o un set de ítems en el cliente de LoL. Solo en versiones nuevas de la app de escritorio. */
   importBuild?: (kind: 'runes' | 'items', payload: unknown) => Promise<{ ok: true; detail: 'created' | 'updated' } | { ok: false; code: 'INVALID' | 'NO_CLIENT' | 'NO_SLOT' | 'FAILED'; reason?: string }>;
+  /** Estado de la auto-actualización (y versión instalada). Solo en versiones nuevas de la app de escritorio. */
+  onUpdate?: (cb: (info: { kind: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported'; version?: string; percent?: number }, installedVersion?: string) => void) => () => void;
+  checkUpdate?: () => void;
+  installUpdate?: () => void;
   openHistory?: () => void;
   setClickThrough: (enabled: boolean) => void;
   hide: () => void;

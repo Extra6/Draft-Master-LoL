@@ -726,6 +726,37 @@ try {
   step('26h. Auto-importar: apagado por defecto; activado envía runas e ítems al cerrar el draft', offCount === 0 && ok && kinds[0] === 'runes' && kinds.includes('items'), JSON.stringify({ offCount, kinds }));
 } catch (e) { step('26h. Auto-importar', false, e.message); }
 
+// Escenario 26i: aviso de actualización en el overlay y versión instalada en Ajustes
+try {
+  const base = `http://localhost:${process.env.PORT || 3111}/?overlay=1`;
+  await send('Page.navigate', { url: `${base}&updatedemo=ready` });
+  const okReady = await waitFor(`!!document.querySelector('[data-testid="overlay-update-install"]')`, 30000);
+  await send('Page.navigate', { url: `${base}&updatedemo=downloading` });
+  const okDl = await waitFor(`(document.querySelector('[data-testid="overlay-update"]')?.textContent || '').includes('42')`, 30000);
+  await click(`document.querySelector('[data-testid="overlay-settings-btn"]')`);
+  const okVer = await waitFor(`(document.querySelector('[data-testid="set-update"]')?.textContent || '').includes('0.2.2')`, 15000);
+  await send('Page.navigate', { url: base });
+  await settle(1000);
+  const none = await ev(`!document.querySelector('[data-testid="overlay-update"]')`);
+  step('26i. Aviso de actualización (lista / descargando), versión en Ajustes y sin aviso por defecto', okReady && okDl && okVer && none, JSON.stringify({ okReady, okDl, okVer, none }));
+} catch (e) { step('26i. Aviso de actualización', false, e.message); }
+
+// Escenario 26j: atajos de teclado del overlay (S ajustes, Esc cierra, 1/2 pestañas)
+try {
+  const key = (k) => ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true }))`);
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&scout=1&full=1` });
+  await waitFor(`!!document.querySelector('[data-testid="overlay-tab-game-scout"]')`, 30000);
+  await key('2'); await settle(400);
+  const scoutOn = await ev(`document.querySelector('[data-testid="overlay-tab-game-scout"]')?.getAttribute('aria-selected') === 'true' && !!document.querySelector('[data-testid="overlay-scouting"]')`);
+  await key('1'); await settle(400);
+  const laneOn = await ev(`document.querySelector('[data-testid="overlay-tab-game-lane"]')?.getAttribute('aria-selected') === 'true' && !!document.querySelector('[data-testid="overlay-winprob"]')`);
+  await key('s'); await settle(300);
+  const open = await ev(`!!document.querySelector('[data-testid="overlay-settings"]')`);
+  await key('Escape'); await settle(300);
+  const closed = await ev(`!document.querySelector('[data-testid="overlay-settings"]')`);
+  step('26j. Atajos de teclado: 1/2 cambian de pestaña, S abre ajustes y Esc los cierra', scoutOn && laneOn && open && closed, JSON.stringify({ scoutOn, laneOn, open, closed }));
+} catch (e) { step('26j. Atajos', false, e.message); }
+
 await send('Emulation.clearDeviceMetricsOverride');
 // Escenario 27: scouting de rivales en el overlay (demo): etiquetas y consejos concretos
 try {

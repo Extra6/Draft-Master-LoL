@@ -233,7 +233,10 @@ if (!gotLock) { app.quit(); } else {
     tray.setToolTip('Draftmaster Companion');
     const refreshTray = () => tray?.setContextMenu(buildTrayMenu());
     refreshTray();
-    updater = setupAutoUpdate({ getWindow: () => BrowserWindow.getAllWindows().find((w) => w !== overlay && !w.isDestroyed()) ?? null, onState: (st) => { updateState = st; refreshTray(); } });
+    updater = setupAutoUpdate({ getWindow: () => BrowserWindow.getAllWindows().find((w) => w !== overlay && !w.isDestroyed()) ?? null, onState: (st) => { updateState = st; refreshTray(); for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('updater:state', st, app.getVersion()); } });
+    ipcMain.handle('updater:get', () => ({ state: updateState, version: app.getVersion() }));
+    ipcMain.on('updater:check', () => { void updater?.check(); });
+    ipcMain.on('updater:install', () => { if (updateState.kind === 'ready') { quitting = true; autoUpdater.quitAndInstall(false, true); } });
     tray.on('click', openAppWindow);
 
     globalShortcut.register('CommandOrControl+Shift+O', toggleOverlay);

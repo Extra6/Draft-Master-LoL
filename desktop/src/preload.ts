@@ -45,6 +45,14 @@ if (trusted) contextBridge.exposeInMainWorld('draftmasterDesktop', {
     return () => ipcRenderer.removeListener('companion:live', handler);
   },
   importBuild(kind: 'runes' | 'items', payload: unknown) { return ipcRenderer.invoke('build:import', kind, payload); },
+  onUpdate(cb: (info: unknown, installedVersion?: string) => void) {
+    const handler = (_: unknown, info: unknown, v?: string) => cb(info, v);
+    ipcRenderer.on('updater:state', handler);
+    void ipcRenderer.invoke('updater:get').then((r: { state: unknown; version: string }) => cb(r.state, r.version));
+    return () => ipcRenderer.removeListener('updater:state', handler);
+  },
+  checkUpdate() { ipcRenderer.send('updater:check'); },
+  installUpdate() { ipcRenderer.send('updater:install'); },
   openHistory() { ipcRenderer.send('app:open-history'); },
   setClickThrough(enabled: boolean) { ipcRenderer.send('overlay:clickthrough', enabled); },
   hide() { ipcRenderer.send('overlay:hide'); },

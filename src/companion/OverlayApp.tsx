@@ -4,6 +4,7 @@ import type { Champion, BuilderRecommendation, Role } from '../types';
 import { getAllChampions } from '../services/lolService';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
+import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
 import { estimateWinProbability } from '../engines/winProbability';
 import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
 import { OverlayWelcome } from './OverlayWelcome';
@@ -148,7 +149,7 @@ function Slider({ label, value, min, max, step = 1, fmt, onChange, id }: { label
   );
 }
 
-function SettingsPanel({ cfg, set, hasProfile }: { cfg: OverlaySettings; set: (p: Partial<OverlaySettings>) => void; hasProfile: boolean }) {
+function SettingsPanel({ cfg, set, hasProfile, update }: { cfg: OverlaySettings; set: (p: Partial<OverlaySettings>) => void; hasProfile: boolean; update: UpdateApi }) {
   const { t } = useTranslation();
   return (
     <div data-testid="overlay-settings" className="rounded border border-lo-gold/30 bg-white/5 p-2 space-y-2">
@@ -160,6 +161,8 @@ function SettingsPanel({ cfg, set, hasProfile }: { cfg: OverlaySettings; set: (p
         <select data-testid="set-sort" value={cfg.sort} onChange={(e) => set({ sort: e.target.value as OverlaySettings['sort'] })} className="bg-black/60 border border-white/20 rounded px-1 text-[11px]">
           <option value="total">{t('ovl.col.total')}</option><option value="lane">{t('ovl.col.lane')}</option><option value="comp">{t('ovl.col.comp')}</option>
         </select></label>
+      <UpdateSettingsRow api={update} />
+      <div className="text-[9px] text-lo-silver/70" data-testid="set-keys">{t('ovl.set.keys')}</div>
       <Toggle id="set-compact" label={t('ovl.set.compact')} value={cfg.compact} onChange={(v) => set({ compact: v })} />
       <Toggle id="set-scores" label={t('ovl.set.scores')} value={cfg.showScores} onChange={(v) => set({ showScores: v })} />
       <Toggle id="set-reasons" label={t('ovl.set.reasons')} value={cfg.showReasons} onChange={(v) => set({ showReasons: v })} />
@@ -263,6 +266,7 @@ export default function OverlayApp() {
     try { return getBuilderRecommendationsDeterministic(state.draft, 'BAN', champions, undefined, state.mySide, { maxBanRecs: cfg.bans }).recommendations.slice(0, cfg.bans).map((r) => ({ ...r, baseScore: r.overallScore ?? 50, personal: { comfort: 'KNOWN' as ComfortLevel, bonus: 0, note: '' } })); } catch { return []; }
   }, [state, champions, cfg.bans]);
   const [tab, setTab] = useState<'auto' | 'draft' | 'build'>('auto');
+  const update = useUpdateState();
   const [gameTab, setGameTab] = useState<'lane' | 'scout'>('lane');
   const me = state?.allies.find((a) => a.isMe);
   const buildChamp = me?.championId ?? null;
@@ -284,6 +288,22 @@ export default function OverlayApp() {
     window.addEventListener('mousemove', move);
     return () => { window.removeEventListener('mousemove', move); bridge.setHover?.(false); };
   }, [clickThrough, bridge]);
+  // Atajos con la ventana enfocada (se ignoran al escribir en un campo o con Ctrl/Alt/Meta): Esc cierra, S ajustes, 1/2 pestañas, E panel completo.
+  const keyActions = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyActions.current = (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const el = e.target as HTMLElement | null;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'escape') { if (showSettings) setShowSettings(false); else if (postGame && !game && !state) setPostGame(null); }
+    else if (k === 's') setShowSettings((v) => !v);
+    else if (k === 'e' && bridge?.setExpanded) bridge.setExpanded(!wide);
+    else if (k === '1' || k === '2') {
+      if (game && game.enemies.length > 0) setGameTab(k === '1' ? 'lane' : 'scout');
+      else if (state && !game) { if (k === '1') setTab('draft'); else if (buildChamp) setTab('build'); }
+    }
+  };
+  useEffect(() => { const h = (e: KeyboardEvent) => keyActions.current(e); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
   const toggleClickThrough = () => { const next = !clickThrough; setClickThrough(next); bridge?.setClickThrough(next); };
   const secondsLeft = state?.timeLeftMs != null ? Math.max(0, Math.round((state.timeLeftMs - (now - receivedAt.current)) / 1000)) : null;
 
@@ -329,8 +349,9 @@ export default function OverlayApp() {
           </div>
         </div>
 
+        <UpdateBanner api={update} />
         <div className="px-3 py-2 space-y-2">
-          {showSettings && <SettingsPanel cfg={cfg} set={setSettings} hasProfile={profile.hasData} />}
+          {showSettings && <SettingsPanel cfg={cfg} set={setSettings} hasProfile={profile.hasData} update={update} />}
           <div className="flex items-center justify-between text-[11px] text-lo-silver" data-testid="overlay-status">
             {state && !game ? (
               <div className="flex gap-1" role="tablist">
