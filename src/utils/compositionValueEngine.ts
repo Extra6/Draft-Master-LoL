@@ -1077,7 +1077,10 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     ledger: CompositionLedger
   ) => {
     if (own.length < 2) return;
-    const wcSys = evaluateWinConditionSystem(own, opp);
+    const wcSys = evaluateWinConditionSystem(own, opp, {
+      boardIR,
+      allySide: own === allySquad ? allySide : enemySide,
+    });
     for (const s of wcSys.synergies.slice(0, 1)) {
       ledger.record({
         mechanicalEventId: s.id,
@@ -1355,8 +1358,8 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   const allyProfileObj = buildPopulatedProfile(input.allyTeam, allySquad);
   const enemyProfileObj = buildPopulatedProfile(input.enemyTeam, enemySquad);
 
-  const allyPlans = identifyTeamWinConditions(allyProfileObj, enemyProfileObj);
-  const enemyPlans = identifyTeamWinConditions(enemyProfileObj, allyProfileObj);
+  const allyPlans = identifyTeamWinConditions(allyProfileObj, enemyProfileObj, { boardIR, allySide });
+  const enemyPlans = identifyTeamWinConditions(enemyProfileObj, allyProfileObj, { boardIR, allySide: enemySide });
   const scenarioMatrix = !input.lightweight && allySquad.length > 0 && enemySquad.length > 0
     ? buildScenarioMatrix(allyProfileObj, enemyProfileObj, allyPlans, enemyPlans)
     : undefined;
@@ -1494,7 +1497,7 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   const clampSub = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
   const jgLaneEvents = allySquad.length >= 2 ? analyzeJungleLaneDependencies(allySquad, enemySquad).events : [];
   const jgLaneShift = jgLaneEvents.reduce((s, e) => s + e.shift, 0);
-  const wcSysSelf = allySquad.length >= 2 ? evaluateWinConditionSystem(allySquad, enemySquad) : { synergies: [], conflicts: [] };
+  const wcSysSelf = allySquad.length >= 2 ? evaluateWinConditionSystem(allySquad, enemySquad, { boardIR, allySide }) : { synergies: [], conflicts: [] };
   const botAdc = allySquad.find(a => a.role === 'ADC');
   const botSup = allySquad.find(a => a.role === 'SUPPORT');
   const laneSynergyBase = botAdc && botSup

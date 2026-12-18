@@ -7,15 +7,33 @@
  */
 
 import {
-  getCanonicalChampionIR,
-  isRoleProvenAbsent,
-  normKey,
-  type CanonicalChampionIR,
-  type DraftBoardIR,
-  type SourcedField,
-} from '../engines/canonical';
+  assessCanonicalCarryProtection,
+  dashIntensityOf,
+  fieldNumOr as numOr,
+  hasAllyDiveRescueAbility,
+  hasAllyProtectionAbility,
+  hasAllySpellShield,
+  hasAnyDashOrChargeMobility,
+  hasAnySpellShield,
+  hasAnyUnstoppableAbility,
+  hasBlinkAbility,
+  hasChanneledUlt,
+  hasHardCcUlt,
+  hasInvulnerabilityAbility,
+  hasStoppablePhysicalDash,
+  hasUntargetabilityAbility,
+  isCanonicalPeeler,
+  isCanonicalSplitPusher,
+  isFieldFalse as isFalse,
+  isFieldTrue as isTrue,
+  isPrimaryCarryKit,
+  laneRatingToLevel as ratingToLevel,
+  resolveCanonicalIRLookup,
+} from '../engines/canonical/queryHelpers';
+import { isRoleProvenAbsent } from '../engines/canonical/boardCompiler';
+import type { CanonicalChampionIR, SourcedField } from '../engines/canonical/types';
+import type { DraftBoardIR } from '../engines/canonical/boardTypes';
 import type { Role, Side } from '../types';
-import type { LaneRating } from './championLaneProfiles';
 import type { CompositionLedger, EvaluatedParticipant } from './compositionValueEngine';
 
 export interface DirectionalCtx {
@@ -41,269 +59,11 @@ export interface DirectionalCtx {
 /** Diminishing marginal shifts when one anti-dash zone threatens multiple separate dash vectors on finite cooldown (~2s). */
 const ANTI_DASH_DECAY_SHIFTS = [-3.5, -1.75, -1.0] as const;
 
-const ABILITY_SLOTS = ['P', 'Q', 'W', 'E', 'R'] as const;
-
-function isTrue(field: SourcedField<boolean> | undefined): boolean {
-  return field !== undefined && field.value === true;
-}
-
-function isFalse(field: SourcedField<boolean> | undefined): boolean {
-  return field !== undefined && field.value === false;
-}
-
-function numOr(field: SourcedField<number> | undefined, fallback: number): number {
-  return field !== undefined && field.value !== 'UNKNOWN' ? field.value : fallback;
-}
-
-function ratingToLevel(rating?: LaneRating | 'UNKNOWN'): number {
-  switch (rating) {
-    case 'VERY_HIGH': return 4;
-    case 'HIGH': return 3;
-    case 'MEDIUM': return 2;
-    case 'LOW': return 1;
-    case 'NONE':
-    case 'UNKNOWN':
-    default: return 0;
-  }
-}
-
 function makeIRLookup(ctx: DirectionalCtx): (p: EvaluatedParticipant) => CanonicalChampionIR {
-  const local = new Map<string, CanonicalChampionIR>();
-  if (ctx.canonicalById) {
-    for (const [k, v] of ctx.canonicalById.entries()) {
-      local.set(normKey(k), v);
-    }
-  }
-  if (ctx.boardIR) {
-    for (const s of [...ctx.boardIR.blue.slots, ...ctx.boardIR.red.slots]) {
-      if (s.champion) {
-        const nk = normKey(s.champion.championId);
-        if (!local.has(nk)) local.set(nk, s.champion);
-      }
-    }
-  }
-  return (p: EvaluatedParticipant): CanonicalChampionIR => {
-    const nk = normKey(p.championId);
-    let ir = local.get(nk);
-    if (!ir) {
-      ir = getCanonicalChampionIR(p.championId);
-      local.set(nk, ir);
-    }
-    return ir;
-  };
+  const lookup = resolveCanonicalIRLookup(ctx.canonicalById, ctx.boardIR);
+  return (p: EvaluatedParticipant): CanonicalChampionIR => lookup(p.championId);
 }
 
-function hasRegistryFalseDashConflict(field: SourcedField<unknown>): boolean {
-  return (
-    field.status === 'CONFLICTING' &&
-    Boolean(
-      field.conflicts?.some(c =>
-        c.sources.some(s => s.sourceId === 'CAPABILITY_REGISTRY' && s.value === false)
-      )
-    )
-  );
-}
-
-/**
- * Verdadero únicamente si el campeón posee al menos un dash físico interrumpible
- * (excluye blinks puros, cargas imparables como Malphite/Sion R, movilidad solo a aliado,
- * y falsos positivos de salto sin dash real como Darius R/Neeko R/Xayah R cuando entran en conflicto).
- */
-function hasStoppablePhysicalDash(ir: CanonicalChampionIR): boolean {
-  const mob = ir.abilityMobilitySummary;
-  if (isTrue(mob.requiresAllyTarget)) return false;
-
-  const stopKeys = mob.stoppableDashKeys;
-  if (stopKeys.value !== 'UNKNOWN' && stopKeys.value.length > 0) {
-    if (stopKeys.status !== 'CONFLICTING' || !hasRegistryFalseDashConflict(stopKeys)) {
-      return true;
-    }
-    return false;
-  }
-
-  // Fallback para kits con dash físico confirmado en registro pero sin tag textual en DD (p.ej. Amumu/Nautilus/Thresh Q)
-  if (
-    stopKeys.status === 'CONFLICTING' &&
-    !hasRegistryFalseDashConflict(stopKeys) &&
-    isTrue(mob.hasAnyStoppableDash)
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function hasAnyDashOrChargeMobility(ir: CanonicalChampionIR): boolean {
-  const mob = ir.abilityMobilitySummary;
-  if (hasStoppablePhysicalDash(ir)) return true;
-  if (isTrue(mob.hasLinearCharge)) return true;
-  return mob.unstoppableChargeKeys.value !== 'UNKNOWN' && mob.unstoppableChargeKeys.value.length > 0;
-}
-
-function hasBlinkAbility(ir: CanonicalChampionIR): boolean {
-  const bk = ir.abilityMobilitySummary.blinkKeys;
-  return bk.value !== 'UNKNOWN' && bk.value.length > 0;
-}
-
-function hasAnyUnstoppableAbility(ir: CanonicalChampionIR): boolean {
-  return ABILITY_SLOTS.some(k => {
-    const ab = ir.abilities[k];
-    const kind = ab.ccProtection.kind.value;
-    const mobKinds = ab.mobility.kinds.value;
-    return (
-      kind === 'UNSTOPPABLE_DURING_CAST' ||
-      kind === 'TOTAL_IMMUNITY' ||
-      (mobKinds !== 'UNKNOWN' && mobKinds.includes('UNSTOPPABLE_CHARGE'))
-    );
-  });
-}
-
-function hasAnySpellShield(ir: CanonicalChampionIR): boolean {
-  const keys = ir.abilityMobilitySummary.spellShieldKeys;
-  return keys.value !== 'UNKNOWN' && keys.value.length > 0;
-}
-
-function hasAllySpellShield(ir: CanonicalChampionIR): boolean {
-  return ABILITY_SLOTS.some(k => {
-    const ab = ir.abilities[k];
-    return ab.ccProtection.kind.value === 'SPELL_SHIELD' && isTrue(ab.ccProtection.protectsAllies);
-  });
-}
-
-function hasAllyProtectionAbility(ir: CanonicalChampionIR): boolean {
-  const keys = ir.abilityMobilitySummary.allyProtectionKeys;
-  return keys.value !== 'UNKNOWN' && keys.value.length > 0;
-}
-
-/**
- * Herramientas reales de rescate frente a dive letal o aislamiento/supresión:
- * excluye limpiezas puras de CC (p.ej. Milio R CLEANSE), que califican en isCanonicalPeeler
- * pero no bloquean daño letal de asesinos ni supresión/gancho/destierro.
- */
-function hasAllyDiveRescueAbility(ir: CanonicalChampionIR): boolean {
-  if (isTrue(ir.survivability.allyRescue)) return true;
-  return ABILITY_SLOTS.some(k => {
-    const ab = ir.abilities[k];
-    if (!isTrue(ab.ccProtection.protectsAllies)) return false;
-    const kind = ab.ccProtection.kind.value;
-    return (
-      kind === 'INVULNERABILITY' ||
-      kind === 'DEATH_PREVENTION' ||
-      kind === 'SPELL_SHIELD' ||
-      (ab.specialMechanics.delaysDeath.value !== null && ab.specialMechanics.delaysDeath.value !== 'UNKNOWN')
-    );
-  });
-}
-
-function hasInvulnerabilityAbility(ir: CanonicalChampionIR): boolean {
-  const keys = ir.abilityMobilitySummary.invulnerabilityKeys;
-  return keys.value !== 'UNKNOWN' && keys.value.length > 0;
-}
-
-function hasUntargetabilityAbility(ir: CanonicalChampionIR): boolean {
-  const keys = ir.abilityMobilitySummary.untargetabilityKeys;
-  return keys.value !== 'UNKNOWN' && keys.value.length > 0;
-}
-
-function hasChanneledUlt(ir: CanonicalChampionIR): boolean {
-  return isTrue(ir.abilities.R.channeling.isChanneled);
-}
-
-function hasHardCcUlt(ir: CanonicalChampionIR): boolean {
-  return isTrue(ir.crowdControlSummary.hardCcUlt);
-}
-
-function dashIntensityOf(ir: CanonicalChampionIR): 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH' | 'UNKNOWN' {
-  return ir.abilityMobilitySummary.dashIntensity.value;
-}
-
-function isPrimaryCarryKit(ir: CanonicalChampionIR): boolean {
-  const isMelee = isTrue(ir.attackProfile.isMeleeBase);
-  const baseRange = numOr(ir.attackProfile.baseRange, 0);
-  const cadence = ir.damageProfile.cadence.value;
-  const enchanter = isTrue(ir.utility.enchanterSteroid);
-  return (
-    cadence === 'ON_HIT_HYPERCARRY' ||
-    (!isMelee && cadence === 'AUTO_ATTACK_SUSTAINED' && baseRange >= 525 && !enchanter)
-  );
-}
-
-/**
- * Evaluador canónico de peeler/protector dedicado usando estrictamente CanonicalChampionIR.
- * Separa autoprotección (Sivir E, Vayne Q) de protección/desenganche real hacia aliados.
- */
-function isCanonicalPeeler(ir: CanonicalChampionIR): boolean {
-  if (isPrimaryCarryKit(ir)) return false;
-
-  const isMelee = isTrue(ir.attackProfile.isMeleeBase);
-  const isTank = isTrue(ir.survivability.inflatedResistancesTank);
-  const enchanter = isTrue(ir.utility.enchanterSteroid);
-  const allyRescue = isTrue(ir.survivability.allyRescue);
-  const allyProt = hasAllyProtectionAbility(ir);
-
-  if (isMelee && !isTank && !enchanter && !allyRescue && !allyProt) {
-    return false;
-  }
-
-  const antiDashZone = isTrue(ir.crowdControlSummary.antiDashZone);
-  const protectiveInvuln = hasInvulnerabilityAbility(ir) && isTank;
-  const protectiveWall = isTrue(ir.survivability.projectileWall) && isTank;
-  const dedicatedDisengage =
-    isTrue(ir.crowdControlSummary.disengagePeel) && (isTank || isFalse(ir.attackProfile.isMeleeBase));
-
-  return (
-    allyRescue ||
-    enchanter ||
-    antiDashZone ||
-    protectiveInvuln ||
-    protectiveWall ||
-    dedicatedDisengage
-  );
-}
-
-/**
- * Evaluador canónico de split-pusher dedicado usando estrictamente CanonicalChampionIR.
- */
-function isCanonicalSplitPusher(ir: CanonicalChampionIR): boolean {
-  if (isTrue(ir.survivability.inflatedResistancesTank)) return false;
-  if (!isTrue(ir.attackProfile.isMeleeBase)) return false;
-
-  const sidePressure = ir.macroAndTemporal.sideLanePressure.value;
-  const isVeryHighSide = sidePressure === 'VERY_HIGH';
-  const isHighSide = sidePressure === 'HIGH';
-  if (!isVeryHighSide && !isHighSide) return false;
-
-  const scaling = ir.macroAndTemporal.scaling.value;
-  const latePower = ir.macroAndTemporal.latePower.value;
-  const isScaling =
-    scaling === 'HIGH' ||
-    scaling === 'VERY_HIGH' ||
-    latePower === 'HIGH' ||
-    latePower === 'VERY_HIGH';
-  if (!isScaling) return false;
-
-  const cadence = ir.damageProfile.cadence.value;
-  const isAutoReliant = cadence === 'AUTO_ATTACK_SUSTAINED' || cadence === 'ON_HIT_HYPERCARRY';
-  const createsTerrain = isTrue(ir.utility.createsTerrain);
-  const dealsTrue = isTrue(ir.damageProfile.dealsTrue);
-  const percentHp = isTrue(ir.damageProfile.percentMaxHp);
-  const hasStructurePressure =
-    isAutoReliant ||
-    createsTerrain ||
-    (isVeryHighSide && (dealsTrue || percentHp));
-  if (!hasStructurePressure) return false;
-
-  const aaImmune = isTrue(ir.survivability.basicAttackImmunity);
-  const deathPrev = isTrue(ir.survivability.deathPrevention);
-  const hasDedicatedSplitMechanics =
-    aaImmune ||
-    deathPrev ||
-    createsTerrain ||
-    (isVeryHighSide && (dealsTrue || percentHp));
-
-  if (isVeryHighSide && hasDedicatedSplitMechanics) return true;
-  if (isHighSide && (aaImmune || deathPrev || createsTerrain)) return true;
-  return false;
-}
 
 export function directionalSection1(ctx: DirectionalCtx): void {
   const { allySquad, enemySquad, ledger, enemySquishies, primaryEnemyCarry, mitigateInitiation, allySquishies } = ctx;
@@ -1698,135 +1458,7 @@ export function directionalSection6(ctx: DirectionalCtx): void {
   }
 }
 
-interface CanonicalCarryThreatCoverage {
-  id: 'DIVE' | 'LOCKDOWN';
-  enemies: string[];
-  coveredBy: string[];
-  tools: string[];
-  coveredFraction: number;
-}
 
-function assessCanonicalCarryProtection(
-  hyper: EvaluatedParticipant,
-  allySquad: EvaluatedParticipant[],
-  enemySquad: EvaluatedParticipant[],
-  irOf: (p: EvaluatedParticipant) => CanonicalChampionIR
-): { threats: CanonicalCarryThreatCoverage[] } {
-  const hyperIR = irOf(hyper);
-  const divers = enemySquad.filter(b => {
-    const bIR = irOf(b);
-    return (
-      isTrue(bIR.attackProfile.isMeleeBase) &&
-      (dashIntensityOf(bIR) === 'HIGH' || hasBlinkAbility(bIR)) &&
-      !isTrue(bIR.survivability.inflatedResistancesTank)
-    );
-  });
-  const lockers = enemySquad.filter(b => {
-    const bIR = irOf(b);
-    return (
-      isTrue(bIR.crowdControlSummary.hook) ||
-      isTrue(bIR.crowdControlSummary.suppression) ||
-      isTrue(bIR.crowdControlSummary.banishToRealm)
-    );
-  });
-
-  const allies = allySquad.filter(p => p !== hyper);
-  const threats: CanonicalCarryThreatCoverage[] = [];
-
-  const isAllyProtectionProvider = (pIR: CanonicalChampionIR): boolean => {
-    if (isPrimaryCarryKit(pIR)) return false;
-    if (
-      isTrue(pIR.attackProfile.isMeleeBase) &&
-      !isTrue(pIR.survivability.inflatedResistancesTank) &&
-      !isTrue(pIR.utility.enchanterSteroid) &&
-      !hasAllyDiveRescueAbility(pIR)
-    ) {
-      return false;
-    }
-    return true;
-  };
-
-  if (divers.length > 0) {
-    const zone = allies.filter(p => isTrue(irOf(p).crowdControlSummary.antiDashZone));
-    const hard = allies.filter(p => {
-      const pIR = irOf(p);
-      return (
-        !isTrue(pIR.crowdControlSummary.antiDashZone) &&
-        isAllyProtectionProvider(pIR) &&
-        (isTrue(pIR.crowdControlSummary.disengagePeel) ||
-          isTrue(pIR.crowdControlSummary.pointAndClickCC) ||
-          isTrue(pIR.crowdControlSummary.suppression) ||
-          hasAllyDiveRescueAbility(pIR)) &&
-        (divers.length <= 1 || isFalse(pIR.attackProfile.isMeleeBase))
-      );
-    });
-    const selfCover =
-      hasAnySpellShield(hyperIR) ||
-      hasInvulnerabilityAbility(hyperIR) ||
-      hasUntargetabilityAbility(hyperIR);
-    const coverCount = zone.length > 0 ? divers.length : Math.min(divers.length, hard.length + (selfCover ? 1 : 0));
-    const coveredBy = (zone.length > 0 ? zone : hard).map(p => p.championId);
-    const tools = [
-      ...new Set([
-        ...zone.map(() => 'createsAntiDashZone'),
-        ...hard.map(p => {
-          const pIR = irOf(p);
-          return hasAllyDiveRescueAbility(pIR)
-            ? 'hasAllyRescue'
-            : isTrue(pIR.crowdControlSummary.disengagePeel)
-            ? 'hasDisengagePeel'
-            : 'hardCC';
-        }),
-      ]),
-    ];
-    threats.push({
-      id: 'DIVE',
-      enemies: divers.map(d => d.championId),
-      coveredBy,
-      tools,
-      coveredFraction: divers.length ? Math.min(1, coverCount / divers.length) : 0,
-    });
-  }
-
-  if (lockers.length > 0) {
-    const selfCover =
-      hasAnySpellShield(hyperIR) ||
-      hasInvulnerabilityAbility(hyperIR) ||
-      hasUntargetabilityAbility(hyperIR) ||
-      hasBlinkAbility(hyperIR);
-    const cov = allies.filter(p => {
-      const pIR = irOf(p);
-      return (
-        isAllyProtectionProvider(pIR) &&
-        (isTrue(pIR.survivability.projectileWall) ||
-          hasAllyDiveRescueAbility(pIR) ||
-          (isFalse(pIR.attackProfile.isMeleeBase) &&
-            (isTrue(pIR.crowdControlSummary.pointAndClickCC) || isTrue(pIR.crowdControlSummary.suppression))))
-      );
-    });
-    const covered = selfCover ? 1 : cov.length ? Math.min(1, cov.length / lockers.length) : 0;
-    threats.push({
-      id: 'LOCKDOWN',
-      enemies: lockers.map(d => d.championId),
-      coveredBy: cov.map(p => p.championId),
-      tools: [
-        ...new Set(
-          cov.map(p => {
-            const pIR = irOf(p);
-            return isTrue(pIR.survivability.projectileWall)
-              ? 'hasProjectileWall'
-              : hasAllyDiveRescueAbility(pIR)
-              ? 'hasAllyRescue'
-              : 'rangedHardCC';
-          })
-        ),
-      ],
-      coveredFraction: covered,
-    });
-  }
-
-  return { threats };
-}
 
 export function directionalSection7(ctx: DirectionalCtx): void {
   const { allySquad, enemySquad, ledger, primaryEnemyCarry } = ctx;

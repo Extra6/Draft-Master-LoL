@@ -46,7 +46,7 @@ export function explain(
           const allyP = extractSideParticipants(afterPick, a.side);
           const enemyP = extractSideParticipants(afterPick, enemySide);
           return {
-            wc: evaluateWinConditionSystem(allyP, enemyP),
+            wc: evaluateWinConditionSystem(allyP, enemyP, { draft: afterPick, allySide: a.side }),
             jg: analyzeJungleLaneDependencies(allyP, enemyP),
             temp: evaluateTemporalComparison(allyP, enemyP),
           };
@@ -218,7 +218,7 @@ export function explain(
       const enemySide: Side = a.side === 'BLUE' ? 'RED' : 'BLUE';
       const allyP = extractSideParticipants(after, a.side);
       const enemyP = extractSideParticipants(after, enemySide);
-      const wcSys = evaluateWinConditionSystem(allyP, enemyP);
+      const wcSys = evaluateWinConditionSystem(allyP, enemyP, { draft: after, allySide: a.side });
       const jgDep = analyzeJungleLaneDependencies(allyP, enemyP);
       const tempCmp = evaluateTemporalComparison(allyP, enemyP);
       const empSyn = evaluateTeamEmpiricalSynergies(allyP, enemyP);

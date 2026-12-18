@@ -925,6 +925,7 @@ const MUTANTS: ConsumerMutant[] = [
   },
   {
     id: 'M3_2_BLINK_AS_DASH',
+    fileRel: 'src/engines/canonical/queryHelpers.ts',
     description: 'Tratar BLINK como dash físico interrumpible en hasStoppablePhysicalDash',
     find: 'function hasStoppablePhysicalDash(ir: CanonicalChampionIR): boolean {\n  const mob = ir.abilityMobilitySummary;',
     replace: 'function hasStoppablePhysicalDash(ir: CanonicalChampionIR): boolean {\n  if (hasBlinkAbility(ir)) return true;\n  const mob = ir.abilityMobilitySummary;',

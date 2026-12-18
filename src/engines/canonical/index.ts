@@ -19,3 +19,5 @@ export {
   isRoleProvenAbsent,
   isThreatProvenAbsent,
 } from './boardCompiler';
+export * from './queryHelpers';
+

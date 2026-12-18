@@ -25,7 +25,7 @@ import {
 } from '../../utils/championLaneProfiles';
 import { CHAMPION_ROLE_PROFILES } from '../../utils/championRoles';
 import { getAbilityModels, getAbilityMobilityGuardProfile, DATA_DRAGON_VERSION } from '../interactions/abilityModels';
-import { isMajorTrueDamageThreat } from '../../utils/compositionValueEngine';
+import { isMajorTrueDamageThreat } from '../composition/compInteractionEngine';
 import type { AbilityKey, AbilityModel, DisplacementSpec, ModelFact, ZoneSpec } from '../interactions/types';
 import type { Champion, Role } from '../../types';
 import DD_FACTS from '../../data/ddragonAbilityFacts.json';

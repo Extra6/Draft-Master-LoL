@@ -915,8 +915,10 @@ export function computeTeamStrategicState(params: {
   enemyTeam: TeamCompositionParticipant[];
   side: Side;
   roster?: Champion[];
+  draft?: DraftState;
+  boardIR?: DraftBoardIR;
 }): TeamStrategicState {
-  const { allyTeam, enemyTeam, side, roster } = params;
+  const { allyTeam, enemyTeam, side, roster, draft, boardIR } = params;
   const allySquad = hydrateTeam(allyTeam, roster);
   const enemySquad = hydrateTeam(enemyTeam, roster);
 
@@ -924,7 +926,7 @@ export function computeTeamStrategicState(params: {
   const openRoles = allySquad.length >= 5 ? [] : ALL_ROLES.filter(r => !filledRoles.has(r));
   const enemyOpenSlotsCount = Math.max(0, 5 - enemySquad.length);
 
-  const wcSystem = evaluateWinConditionSystem(allyTeam, enemyTeam);
+  const wcSystem = evaluateWinConditionSystem(allyTeam, enemyTeam, { draft, boardIR, allySide: side });
   const plans = wcSystem.plans;
   const tempo = buildTempoProfile(allySquad, openRoles);
   const tempComp = evaluateTemporalComparison(allyTeam, enemyTeam);
@@ -1081,6 +1083,8 @@ export function computePickEvolutionDelta(params: {
     enemyTeam,
     side,
     roster,
+    draft,
+    boardIR,
   });
 
   // Needs resolved by this pick
