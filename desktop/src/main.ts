@@ -138,10 +138,10 @@ function createOverlay(): BrowserWindow {
   return win;
 }
 
-function showOverlay(inactive = true) {
+function showOverlay(inactive = true, force = false) {
   if (!overlay || overlay.isDestroyed()) return;
   // Una ventana minimizada solo la restaura una acción explícita (atajo, bandeja): los avisos automáticos respetan que la minimizaste.
-  const act = showAction(overlay.isMinimized(), inactive);
+  const act = force ? (overlay.isMinimized() ? 'restore' : 'show') : showAction(overlay.isMinimized(), inactive);
   if (act === 'skip') return;
   if (act === 'restore') overlay.restore();
   if (inactive) overlay.showInactive(); else overlay.show();
@@ -202,7 +202,6 @@ function buildTrayMenu() {
     { type: 'separator' },
     { label: 'Mostrar / ocultar overlay (Ctrl+Mayús+O)', click: toggleOverlay },
     { label: 'Clic a través del overlay (Ctrl+Mayús+C)', type: 'checkbox', checked: clickThrough, click: (i) => setClickThrough(i.checked) },
-    { label: 'Mostrar solo al entrar a champ select', type: 'checkbox', checked: settings.autoShowOverlay, click: (i) => { settings.autoShowOverlay = i.checked; saveSettings({ ...loadSettings(), autoShowOverlay: i.checked }); } },
     { label: 'Iniciar con Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
     { label: 'Historial de partidas', click: openHistoryWindow },
@@ -220,9 +219,11 @@ function send(channel: string, payload: unknown) {
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) { app.quit(); } else {
-  app.on('second-instance', () => { openAppWindow(); });
+  app.on('second-instance', () => { openAppWindow(); showOverlay(false); });
   app.whenReady().then(async () => {
-    settings = loadSettings();
+    // El overlay siempre se abre solo al entrar a champ select: se ignora (y se corrige) cualquier valor viejo guardado en false.
+    settings = { ...loadSettings(), autoShowOverlay: true };
+    saveSettings(settings);
     // Sin permisos de cámara, ubicación, etc. para ninguna ventana.
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
     port = await startStaticServer();
@@ -281,7 +282,7 @@ if (!gotLock) { app.quit(); } else {
         if (enteredChampSelect && lastPostGame) { lastPostGame = null; send('companion:postgame', null); }
         if (leftChampSelect) void refreshOverlay();
         if (settings.autoShowOverlay) {
-          if (status === 'CHAMP_SELECT') showOverlay(true);
+          if (status === 'CHAMP_SELECT') showOverlay(true, enteredChampSelect);
           else if (!lastGame && !lastPostGame && !firstStatus) overlay?.hide();
         }
         firstStatus = false;
