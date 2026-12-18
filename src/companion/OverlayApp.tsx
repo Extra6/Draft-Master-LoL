@@ -352,6 +352,7 @@ export default function OverlayApp() {
         <UpdateBanner api={update} />
         <div className="px-3 py-2 space-y-2">
           {showSettings && <SettingsPanel cfg={cfg} set={setSettings} hasProfile={profile.hasData} update={update} />}
+          {!(postGame && !game && !state) && (
           <div className="flex items-center justify-between text-[11px] text-lo-silver" data-testid="overlay-status">
             {state && !game ? (
               <div className="flex gap-1" role="tablist">
@@ -361,9 +362,10 @@ export default function OverlayApp() {
               <div className="flex gap-1" role="tablist">
                 {(['lane', 'scout'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-game-${k}`} aria-selected={gameTab === k} onClick={() => setGameTab(k)} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${gameTab === k ? 'bg-lo-gold/30 text-white' : 'text-lo-silver'}`}>{t(k === 'lane' ? 'ovl.tab.lane' : 'ovl.tab.scout')}</button>)}
               </div>
-            ) : postGame && !game && !state ? <span /> : <span>{demo ? t('overlay.demo') : statusText}</span>}
+            ) : <span>{demo ? t('overlay.demo') : statusText}</span>}
             {secondsLeft !== null && state && <span className={`font-mono ${secondsLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-lo-gold'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>}
           </div>
+          )}
 
           {game && gameTab === 'lane' && (() => {
             const pr = estimateWinProbability(game.allies, game.enemies);
