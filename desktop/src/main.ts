@@ -116,11 +116,12 @@ function createOverlay(): BrowserWindow {
   const win = new BrowserWindow({
     width: saved?.width ?? 480, height: saved?.height ?? Math.min(900, workArea.height - 60), minWidth: 340, minHeight: 360,
     x: saved?.x ?? workArea.x + workArea.width - 500, y: saved?.y ?? workArea.y + 40,
-    show: false, frame: true, resizable: true, minimizable: true, maximizable: true, closable: true, alwaysOnTop: true, autoHideMenuBar: true, title: 'Draftmaster Companion',
+    show: false, frame: true, resizable: true, minimizable: true, maximizable: true, closable: true, alwaysOnTop: true, autoHideMenuBar: true, title: `Draftmaster Companion v${app.getVersion()}`,
     backgroundColor: '#08101a', icon: nativeImage.createFromPath(ICON_PATH),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: [`--dm-origins=${REMOTE_URL},http://127.0.0.1:${port}`] },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
+  win.on('page-title-updated', (e) => e.preventDefault()); // el título de la ventana muestra la versión instalada
   win.setVisibleOnAllWorkspaces(true);
   lockWebContents(win);
   loadWeb(win, '#overlay');
@@ -158,9 +159,10 @@ function setClickThrough(v: boolean) {
 function openAppWindow() {
   if (appWindow && !appWindow.isDestroyed()) { appWindow.show(); appWindow.focus(); return; }
   appWindow = new BrowserWindow({
-    width: 1280, height: 860, title: 'Draftmaster', icon: nativeImage.createFromPath(ICON_PATH), autoHideMenuBar: true,
+    width: 1280, height: 860, title: `Draftmaster v${app.getVersion()}`, icon: nativeImage.createFromPath(ICON_PATH), autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
+  appWindow.on('page-title-updated', (e) => e.preventDefault());
   lockWebContents(appWindow);
   loadWeb(appWindow);
   appWindow.on('closed', () => { appWindow = null; });
@@ -198,6 +200,8 @@ function updateLabel(): string {
 
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
+    { label: `Draftmaster Companion v${app.getVersion()}`, enabled: false },
+    { type: 'separator' },
     { label: 'Abrir Draftmaster', click: openAppWindow },
     { type: 'separator' },
     { label: 'Mostrar / ocultar overlay (Ctrl+Mayús+O)', click: toggleOverlay },
@@ -231,7 +235,7 @@ if (!gotLock) { app.quit(); } else {
     overlay = createOverlay();
 
     tray = new Tray(nativeImage.createFromPath(ICON_PATH).resize({ width: 16, height: 16 }));
-    tray.setToolTip('Draftmaster Companion');
+    tray.setToolTip(`Draftmaster Companion v${app.getVersion()}`);
     const refreshTray = () => tray?.setContextMenu(buildTrayMenu());
     refreshTray();
     updater = setupAutoUpdate({ getWindow: () => BrowserWindow.getAllWindows().find((w) => w !== overlay && !w.isDestroyed()) ?? null, onState: (st) => { updateState = st; refreshTray(); for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('updater:state', st, app.getVersion()); } });
@@ -286,7 +290,7 @@ if (!gotLock) { app.quit(); } else {
           else if (!lastGame && !lastPostGame && !firstStatus) overlay?.hide();
         }
         firstStatus = false;
-        tray?.setToolTip(`Draftmaster Companion · ${status === 'CHAMP_SELECT' ? 'champ select' : status === 'IN_CLIENT' ? 'cliente conectado' : 'cliente de LoL cerrado'}`);
+        tray?.setToolTip(`Draftmaster Companion v${app.getVersion()} · ${status === 'CHAMP_SELECT' ? 'champ select' : status === 'IN_CLIENT' ? 'cliente conectado' : 'cliente de LoL cerrado'}`);
       },
       (s) => { lastSession = s; send('companion:session', s); },
       800,
