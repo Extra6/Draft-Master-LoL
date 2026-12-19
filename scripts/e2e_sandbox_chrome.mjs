@@ -779,6 +779,28 @@ try {
   step('26k. Maestría: presets, valor del slider y vista previa del efecto', /suma \+\d/.test(p1) && /suma \+1\d/.test(p2) && String(val) === '2' && /no cambia el orden/.test(p3), JSON.stringify({ p1, p2, val, p3 }).slice(0, 260));
 } catch (e) { step('26k. Maestría', false, e.message); }
 
+// Escenario 26m: modo práctica y respaldo del historial
+try {
+  const pl = (champ, role, ally) => ({ champ, name: champ, ally, role, win: true });
+  const entry = { matchId: 'EUW1_E2E', source: 'lcu', ts: Date.now() - 3600000, queueId: 420, win: true, championId: 'Jinx', role: 'ADC', opponentChampionId: 'Caitlyn', kills: 5, deaths: 2, assists: 7, cs: 200, durationSec: 1800, gold: 12000, damage: 25000, vision: 20, wardsPlaced: 8, controlWards: 2, hasTimeline: false,
+    card: { level: 16, items: [], spells: [4, 7], keystone: null, subStyle: null, kp: 0.6, soloKills: 0, multi: 0, turretTakedowns: 1, damageToObjectives: 0, players: [pl('Garen', 'TOP', true), pl('LeeSin', 'JUNGLE', true), pl('Ahri', 'MID', true), pl('Jinx', 'ADC', true), pl('Lulu', 'SUPPORT', true), pl('Renekton', 'TOP', false), pl('Viego', 'JUNGLE', false), pl('Zed', 'MID', false), pl('Caitlyn', 'ADC', false), pl('Nami', 'SUPPORT', false)] } };
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?history=1#history` });
+  await settle(1500);
+  await ev(`localStorage.setItem('dm_match_history_v1', ${JSON.stringify(JSON.stringify([entry]))}); localStorage.removeItem('dm_matchup_notes_v1'); true`);
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?history=1#history` });
+  await waitFor(`!!document.querySelector('[data-testid="hist-tab-practice"]')`, 30000);
+  await click(`document.querySelector('[data-testid="hist-tab-practice"]')`);
+  await waitFor(`!!document.querySelector('[data-testid="practice-panel"]')`, 30000);
+  const nOpts = await ev(`document.querySelectorAll('[data-testid^="practice-opt-"]').length`);
+  await click(`document.querySelector('[data-testid="practice-opt-Jinx"]')`); await settle(300);
+  const res = await ev(`document.querySelector('[data-testid="practice-result"]')?.innerText || ''`);
+  const sc = await ev(`document.querySelector('[data-testid="practice-score"]')?.innerText || ''`);
+  step('26m. Modo práctica: 4 opciones, corrección contra el motor y marcador', nCheck(nOpts) && /motor/i.test(res) && /1 respondidas/.test(sc), JSON.stringify({ nOpts, res: res.slice(0, 120), sc }));
+  const hasBackup = await ev(`!!document.querySelector('[data-testid="hist-backup-export"]') && !!document.querySelector('[data-testid="hist-backup-import"]')`);
+  step('26n. Respaldo del historial: botones exportar/importar visibles', hasBackup === true, '');
+} catch (e) { step('26m. Modo práctica', false, e.message); }
+function nCheck(n) { return n === 4; }
+
 await send('Emulation.clearDeviceMetricsOverride');
 // Escenario 27: scouting de rivales en el overlay (demo): etiquetas y consejos concretos
 try {

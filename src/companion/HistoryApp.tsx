@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation, type TranslationKey } from '../i18n';
+import PracticePanel from './PracticePanel';
+import { applyBackup, backupFileName, buildBackup, parseBackup } from './backup';
+import { loadNotes, saveNotes } from './matchupNotes';
 import type { Champion } from '../types';
 import { getAllChampions } from '../services/lolService';
-import { aggregateHistory, entryKey, filterHistory, loadHistory, LOCAL_PLAYER, NO_FILTER, recordEntries, type HistoryEntry, type HistoryFilter, type HistoryStats, type QueueFilter } from './historyStore';
+import { aggregateHistory, entryKey, filterHistory, loadHistory, LOCAL_PLAYER, NO_FILTER, recordEntries, saveHistory, type HistoryEntry, type HistoryFilter, type HistoryStats, type QueueFilter } from './historyStore';
 import { analyzeOne, rosterTargets } from './rosterHistorySync';
 import { fetchMatchAnalysis } from '../services/riotClient';
 import { demoHistory } from './demoHistory';
@@ -18,7 +21,7 @@ import { buildCoachReport, goalProgress, loadGoals, makeGoal, saveGoals, type Co
 import { formatTimestamp } from '../vod/vodReview';
 import { VodReviewPanel } from '../vod/VodReviewPanel';
 
-type Tab = 'matches' | 'stats' | 'coach' | 'vod';
+type Tab = 'matches' | 'stats' | 'coach' | 'vod' | 'practice';
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 const fmtDate = (ts: number) => new Date(ts).toLocaleDateString(undefined, { day: '2-digit', month: 'short' });
 
@@ -281,6 +284,21 @@ export default function HistoryApp() {
   const { t } = useTranslation();
   const demo = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1';
   const [entries, setEntries] = useState<HistoryEntry[]>(() => (demo ? demoHistory() : loadHistory()));
+  const [backupMsg, setBackupMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const exportBackup = () => {
+    const blob = new Blob([JSON.stringify(buildBackup(entries, loadNotes()), null, 1)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob); const a = document.createElement('a');
+    a.href = url; a.download = backupFileName(); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    setBackupMsg({ ok: true, text: t('hist.backup.exported', { n: entries.length }) });
+  };
+  const importBackup = async (file: File | undefined) => {
+    if (!file) return;
+    const parsed = parseBackup(await file.text());
+    if (parsed.ok === false) { setBackupMsg({ ok: false, text: t(`hist.backup.err.${parsed.error}` as TranslationKey) }); return; }
+    const r = applyBackup({ history: loadHistory(), notes: loadNotes() }, { history: parsed.history, notes: parsed.notes });
+    saveHistory(r.history); saveNotes(r.notes); setEntries(demo ? r.history : loadHistory());
+    setBackupMsg({ ok: true, text: t('hist.backup.imported', { g: r.addedGames, n: r.addedNotes, s: parsed.skipped }) });
+  };
   const [tab, setTab] = useState<Tab>('matches');
   const [vodMatch, setVodMatch] = useState<string | null>(null);
   const champs = useChampions();
@@ -309,7 +327,7 @@ export default function HistoryApp() {
   const championsInHistory = useMemo(() => [...new Set(entries.map((e) => e.championId).filter((x): x is string => !!x))].sort(), [entries]);
   const sorted = useMemo(() => filterHistory(entries, filter).sort((a, b) => b.ts - a.ts), [entries, filter]);
   const stats = useMemo(() => aggregateHistory(sorted), [sorted]);
-  const tabs: Tab[] = ['matches', 'stats', 'coach', 'vod'];
+  const tabs: Tab[] = ['matches', 'stats', 'coach', 'vod', 'practice'];
   const targetFor = (e: HistoryEntry) => (e.puuid ? targets.find((x) => x.puuid === e.puuid) : undefined);
   const analyze = async (e: HistoryEntry) => {
     const tg = targetFor(e); const k = entryKey(e);
@@ -363,6 +381,13 @@ export default function HistoryApp() {
           </label>
           {(filter.player !== 'ALL' || filter.queue !== 'ALL' || filter.result !== 'ALL' || filter.champion !== 'ALL') && <button type="button" data-testid="hist-filter-clear" className="px-2 py-0.5 rounded border border-white/20 hover:text-lo-gold" onClick={() => setF(NO_FILTER)}>{t('hist.filter.clear')}</button>}
         </div>
+        <div className="flex flex-wrap items-center gap-2 text-[10px] text-lo-silver/80" data-testid="hist-backup">
+          <span>{t('hist.backup.title')}</span>
+          <button type="button" data-testid="hist-backup-export" onClick={exportBackup} className="px-1.5 py-0.5 rounded border border-white/20 hover:text-lo-gold">{t('hist.backup.export')}</button>
+          <label className="px-1.5 py-0.5 rounded border border-white/20 hover:text-lo-gold cursor-pointer">{t('hist.backup.import')}
+            <input type="file" accept="application/json,.json" data-testid="hist-backup-import" className="sr-only" onChange={(e) => { void importBackup(e.target.files?.[0]); e.target.value = ''; }} /></label>
+          {backupMsg && <span role="status" data-testid="hist-backup-msg" className={backupMsg.ok ? 'text-emerald-300' : 'text-red-300'}>{backupMsg.text}</span>}
+        </div>
         {!demo && (
           <div className="flex flex-wrap items-center gap-2 text-[10px] text-lo-silver/80" data-testid="hist-sync-status">
             <span>
@@ -384,6 +409,7 @@ export default function HistoryApp() {
             {tab === 'matches' && <MatchesTab rosterNames={rosterNames} entries={sorted} champs={champs} onVod={(id) => { setVodMatch(id); setTab('vod'); }} demo={demo} onAnalyzed={(d) => { recordEntries([d]); reload(); }} onAnalyze={analyze} analysis={analysis} canAnalyze={(e) => !demo && !!targetFor(e) && e.matchId.includes('_') && !e.matchId.startsWith('LCU_') && !e.matchId.startsWith('EOG_')} />}
             {tab === 'stats' && <StatsTab stats={stats} entries={sorted} champs={champs} />}
             {tab === 'coach' && <CoachTab entries={sorted} />}
+            {tab === 'practice' && <PracticePanel entries={sorted} />}
             {tab === 'vod' && <VodReviewSection entries={sorted} matchId={vodMatch} setMatchId={setVodMatch} demo={demo} />}
           </>
         )}
