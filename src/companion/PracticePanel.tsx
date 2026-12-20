@@ -4,6 +4,7 @@ import { getAllChampions } from '../services/lolService';
 import type { Champion } from '../types';
 import type { HistoryEntry } from './historyStore';
 import { buildQuestion, gradeAnswer, practiceCandidates, type PracticeQuestion } from './practiceDraft';
+import { filterQuestions, loadProgress, progressSummary, recordAnswer, saveProgress, type PracticeFilter, type PracticeMode } from './practiceProgress';
 
 /** Modo práctica: con partidas tuyas ya jugadas, elegís el último pick y se compara con el motor y con lo que hiciste. */
 export default function PracticePanel({ entries }: { entries: HistoryEntry[] }) {
@@ -11,7 +12,8 @@ export default function PracticePanel({ entries }: { entries: HistoryEntry[] }) 
   const [champs, setChamps] = useState<Champion[] | null>(null);
   const [idx, setIdx] = useState(0);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [score, setScore] = useState({ asked: 0, top3: 0, best: 0 });
+  const [progress, setProgress] = useState(loadProgress);
+  const [filter, setFilter] = useState<PracticeFilter>({ role: 'ALL', mode: 'new' });
   useEffect(() => { let on = true; getAllChampions().then((c) => { if (on) setChamps(c); }).catch(() => { if (on) setChamps([]); }); return () => { on = false; }; }, []);
 
   const candidates = useMemo(() => practiceCandidates(entries), [entries]);
@@ -21,6 +23,10 @@ export default function PracticePanel({ entries }: { entries: HistoryEntry[] }) 
     for (const e of candidates) { const q = buildQuestion(e, champs); if (q) out.push(q); if (out.length >= 30) break; }
     return out;
   }, [candidates, champs]);
+  const [asked, setAsked] = useState<string[]>([]);
+  const pool = useMemo(() => filterQuestions(questions, progress, filter), [questions, filter, progress]);
+  const roles = useMemo(() => Array.from(new Set(questions.map((q) => q.myRole))), [questions]);
+  const sum = progressSummary(progress);
   const byId = useMemo(() => new Map((champs ?? []).map((c) => [c.id, c])), [champs]);
   const name = (id: string) => byId.get(id)?.name ?? id;
   const icon = (id: string, size = 32) => { const c = byId.get(id); return c ? <img src={c.image} alt="" width={size} height={size} className="rounded border border-white/20" draggable={false} /> : <span className="inline-block rounded bg-white/10" style={{ width: size, height: size }} />; };
@@ -28,12 +34,15 @@ export default function PracticePanel({ entries }: { entries: HistoryEntry[] }) 
   if (!champs) return <div className="text-xs text-lo-silver" data-testid="practice-loading">{t('practice.loading')}</div>;
   if (questions.length === 0) return <div className="text-xs text-lo-silver space-y-1" data-testid="practice-empty"><div className="font-bold text-lo-gold">{t('practice.title')}</div><div>{t('practice.empty')}</div></div>;
 
-  const q = questions[idx % questions.length];
-  const res = chosen ? gradeAnswer(q, chosen) : null;
+  const setF = (f: Partial<PracticeFilter>) => { setFilter((c) => ({ ...c, ...f })); setChosen(null); setIdx(0); setAsked([]); };
+  // Mientras se responde, la pregunta no cambia aunque el progreso se actualice: se fija por id.
+  const cur = chosen ? questions.find((x) => x.matchId === asked[asked.length - 1]) : undefined;
+  const q = cur ?? pool.find((x) => !asked.includes(x.matchId)) ?? null;
+  const res = chosen && q ? gradeAnswer(q, chosen) : null;
   const answer = (id: string) => {
-    if (chosen) return;
-    const r = gradeAnswer(q, id); setChosen(id);
-    setScore((s) => ({ asked: s.asked + 1, top3: s.top3 + (r.verdict !== 'BELOW' ? 1 : 0), best: s.best + (r.verdict === 'BEST' ? 1 : 0) }));
+    if (chosen || !q) return;
+    const r = gradeAnswer(q, id); setChosen(id); setAsked((a) => [...a, q.matchId]);
+    const next = recordAnswer(progress, q.matchId, r.verdict); setProgress(next); saveProgress(next);
   };
   const next = () => { setChosen(null); setIdx((i) => i + 1); };
 
@@ -41,8 +50,21 @@ export default function PracticePanel({ entries }: { entries: HistoryEntry[] }) 
     <div className="space-y-3 text-xs" data-testid="practice-panel">
       <div className="flex items-center justify-between">
         <div className="font-bold text-lo-gold uppercase">{t('practice.title')}</div>
-        <div className="text-lo-silver/80" data-testid="practice-score">{t('practice.score', { a: score.asked, t: score.top3, b: score.best })}</div>
+        <div className="text-lo-silver/80" data-testid="practice-score">{t('practice.score', { a: sum.answered, t: sum.top3, b: sum.best })}</div>
       </div>
+      <div className="flex flex-wrap items-center gap-1.5 text-[10px]" data-testid="practice-filters">
+        {(['new', 'misses', 'all'] as PracticeMode[]).map((m) => (
+          <button key={m} type="button" data-testid={`practice-mode-${m}`} aria-pressed={filter.mode === m} onClick={() => setF({ mode: m })}
+            className={`px-2 py-0.5 rounded border ${filter.mode === m ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver hover:text-white'}`}>{t(`practice.mode.${m}` as TranslationKey, { n: m === 'misses' ? sum.below : '' })}</button>
+        ))}
+        <span className="text-lo-silver/40">|</span>
+        {(['ALL', ...roles] as const).map((r) => (
+          <button key={r} type="button" data-testid={`practice-role-${r}`} aria-pressed={filter.role === r} onClick={() => setF({ role: r })}
+            className={`px-2 py-0.5 rounded border ${filter.role === r ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver hover:text-white'}`}>{r === 'ALL' ? t('practice.role.all') : r}</button>
+        ))}
+      </div>
+      {!q && <div className="text-lo-silver" data-testid="practice-none">{t(filter.mode === 'misses' ? 'practice.noneMisses' : filter.mode === 'new' ? 'practice.noneNew' : 'practice.noneAll')}</div>}
+      {q && <>
       <div className="text-lo-silver">{t('practice.intro', { role: q.myRole, date: new Date(q.ts).toLocaleDateString() })}</div>
       <div className="grid grid-cols-2 gap-3">
         {([['practice.yourTeam', q.allies], ['practice.enemyTeam', q.enemies]] as const).map(([label, list]) => (
@@ -75,6 +97,7 @@ export default function PracticePanel({ entries }: { entries: HistoryEntry[] }) 
           <button type="button" data-testid="practice-next" onClick={next} className="mt-1 px-2 py-1 rounded border border-lo-gold/50 text-lo-gold text-[11px]">{t('practice.next')}</button>
         </div>
       )}
+      </>}
     </div>
   );
 }

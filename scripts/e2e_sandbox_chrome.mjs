@@ -769,7 +769,9 @@ try {
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
   await waitFor(`!!document.querySelector('[data-testid="overlay-tab-game-lane"]') || !!document.querySelector('[data-testid="overlay-settings-toggle"]') || document.body.innerText.length > 50`, 30000);
-  await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }))`); await settle(400);
+  await waitFor(`!!document.querySelector('[data-testid="overlay-settings-btn"]')`, 30000);
+  await click(`document.querySelector('[data-testid="overlay-settings-btn"]')`);
+  await waitFor(`!!document.querySelector('[data-testid="set-mastery-preview"]')`, 15000); await settle(300);
   const p1 = await ev(`document.querySelector('[data-testid="set-mastery-preview"]')?.innerText || ''`);
   await click(`document.querySelector('[data-testid="set-mastery-max"]')`); await settle(300);
   const p2 = await ev(`document.querySelector('[data-testid="set-mastery-preview"]')?.innerText || ''`);
@@ -786,7 +788,7 @@ try {
     card: { level: 16, items: [], spells: [4, 7], keystone: null, subStyle: null, kp: 0.6, soloKills: 0, multi: 0, turretTakedowns: 1, damageToObjectives: 0, players: [pl('Garen', 'TOP', true), pl('LeeSin', 'JUNGLE', true), pl('Ahri', 'MID', true), pl('Jinx', 'ADC', true), pl('Lulu', 'SUPPORT', true), pl('Renekton', 'TOP', false), pl('Viego', 'JUNGLE', false), pl('Zed', 'MID', false), pl('Caitlyn', 'ADC', false), pl('Nami', 'SUPPORT', false)] } };
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?history=1#history` });
   await settle(1500);
-  await ev(`localStorage.setItem('dm_match_history_v1', ${JSON.stringify(JSON.stringify([entry]))}); localStorage.removeItem('dm_matchup_notes_v1'); true`);
+  await ev(`localStorage.setItem('dm_match_history_v1', ${JSON.stringify(JSON.stringify([entry]))}); localStorage.removeItem('dm_matchup_notes_v1'); localStorage.removeItem('dm_practice_v1'); true`);
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?history=1#history` });
   await waitFor(`!!document.querySelector('[data-testid="hist-tab-practice"]')`, 30000);
   await click(`document.querySelector('[data-testid="hist-tab-practice"]')`);

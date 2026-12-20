@@ -399,19 +399,19 @@ export default function HistoryApp() {
             {sync.state !== 'no-roster' && <button type="button" data-testid="hist-sync-now" className="px-1.5 py-0.5 rounded border border-white/20 hover:text-lo-gold disabled:opacity-50" disabled={sync.state === 'running'} onClick={sync.runNow}>{t('hist.sync.now')}</button>}
           </div>
         )}
-        <div className="flex gap-2 border-b border-white/10">
+        <div className="flex gap-2 border-b border-white/10" role="tablist">
           {tabs.map((k) => (
-            <button key={k} type="button" data-testid={`hist-tab-${k}`} onClick={() => setTab(k)} className={`px-3 py-1.5 text-xs font-bold uppercase ${tab === k ? 'text-lo-gold border-b-2 border-lo-gold' : 'text-lo-silver'}`}>{t(`hist.tab.${k}` as TranslationKey)}</button>
+            <button key={k} type="button" role="tab" aria-selected={tab === k} id={`hist-tab-btn-${k}`} aria-controls="hist-tabpanel" data-testid={`hist-tab-${k}`} onClick={() => setTab(k)} className={`px-3 py-1.5 text-xs font-bold uppercase ${tab === k ? 'text-lo-gold border-b-2 border-lo-gold' : 'text-lo-silver'}`}>{t(`hist.tab.${k}` as TranslationKey)}</button>
           ))}
         </div>
         {entries.length === 0 ? <div className="text-sm text-lo-silver" data-testid="hist-empty">{t('hist.empty')}</div> : sorted.length === 0 ? <div className="text-sm text-lo-silver" data-testid="hist-no-results">{t('hist.noResults')}</div> : (
-          <>
+          <div id="hist-tabpanel" role="tabpanel">
             {tab === 'matches' && <MatchesTab rosterNames={rosterNames} entries={sorted} champs={champs} onVod={(id) => { setVodMatch(id); setTab('vod'); }} demo={demo} onAnalyzed={(d) => { recordEntries([d]); reload(); }} onAnalyze={analyze} analysis={analysis} canAnalyze={(e) => !demo && !!targetFor(e) && e.matchId.includes('_') && !e.matchId.startsWith('LCU_') && !e.matchId.startsWith('EOG_')} />}
             {tab === 'stats' && <StatsTab stats={stats} entries={sorted} champs={champs} />}
             {tab === 'coach' && <CoachTab entries={sorted} />}
             {tab === 'practice' && <PracticePanel entries={sorted} />}
             {tab === 'vod' && <VodReviewSection entries={sorted} matchId={vodMatch} setMatchId={setVodMatch} demo={demo} />}
-          </>
+          </div>
         )}
       </div>
     </div>
