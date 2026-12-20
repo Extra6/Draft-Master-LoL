@@ -28412,6 +28412,13 @@ function hasAllyInvulnerabilityAbility(ir) {
     return ab.ccProtection.kind.value === "INVULNERABILITY" && isFieldTrue(ab.ccProtection.protectsAllies);
   });
 }
+function hasDeathPreventionAbility(ir) {
+  if (isFieldTrue(ir.survivability.deathPrevention)) return true;
+  return ABILITY_SLOTS.some((k) => {
+    const ab = ir.abilities[k];
+    return ab.ccProtection.kind.value === "DEATH_PREVENTION" || ab.specialMechanics.delaysDeath.value !== null && ab.specialMechanics.delaysDeath.value !== "UNKNOWN";
+  });
+}
 function hasAllyDeathPreventionAbility(ir) {
   return ABILITY_SLOTS.some((k) => {
     const ab = ir.abilities[k];
@@ -30041,6 +30048,2052 @@ function directionalSection8(ctx) {
   }
 }
 
+// src/utils/mechanicalInteractions.ts
+var ABILITY_SLOTS2 = ["P", "Q", "W", "E", "R"];
+function asContextObj(context) {
+  return typeof context === "object" ? context : void 0;
+}
+function resolveIR(champId, context) {
+  const ctx = asContextObj(context);
+  if (ctx?.canonicalById) {
+    const exact = ctx.canonicalById.get(champId);
+    if (exact) return exact;
+    const norm4 = champId.toLowerCase().replace(/[^a-z0-9]/g, "");
+    for (const [k, v] of ctx.canonicalById.entries()) {
+      if (k.toLowerCase().replace(/[^a-z0-9]/g, "") === norm4) return v;
+    }
+  }
+  return getCanonicalChampionIR(champId);
+}
+function isUncertainField(field) {
+  if (!field) return true;
+  return field.status === "UNKNOWN" || field.status === "CONFLICTING" || field.value === "UNKNOWN";
+}
+function isRangeCarryKit(ir) {
+  const cad = ir.damageProfile.cadence.value;
+  return cad === "AUTO_ATTACK_SUSTAINED" || cad === "ON_HIT_HYPERCARRY";
+}
+function isTrueOrPctMaxHp(ir) {
+  return isFieldTrue(ir.damageProfile.percentMaxHp) || isFieldTrue(ir.damageProfile.dealsTrue);
+}
+function getBoardParticipantUncertainty(champId, side, context) {
+  const ctx = asContextObj(context);
+  const board = ctx?.boardIR;
+  if (!board) return null;
+  const norm4 = champId.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const sides = side ? [side === "BLUE" ? board.blue : board.red] : [board.blue, board.red];
+  for (const sideIR of sides) {
+    const found = sideIR.slots.find(
+      (s) => s.occupancy === "FILLED" && s.championId && s.championId.toLowerCase().replace(/[^a-z0-9]/g, "") === norm4
+    );
+    if (found) {
+      const roleConfirmed = found.roleAssignment.status === "CONFIRMED";
+      return {
+        roleConfirmed,
+        role: found.roleAssignment.confirmedRole ?? void 0,
+        uncertain: !roleConfirmed,
+        openSlots: sideIR.emptySlotCount
+      };
+    }
+  }
+  return null;
+}
+function resolveEffectiveRoleContext(champA, champB, context) {
+  const ctx = asContextObj(context);
+  if (!ctx?.boardIR) {
+    return { effectiveContext: context, roleUncertain: false, boardNotes: [] };
+  }
+  const infoA = getBoardParticipantUncertainty(champA.id, ctx.sideA, ctx);
+  const infoB = getBoardParticipantUncertainty(champB.id, ctx.sideB, ctx);
+  const boardNotes = [];
+  let roleUncertain = false;
+  const effective = { ...ctx };
+  if (infoA) {
+    if (infoA.roleConfirmed && infoA.role) {
+      effective.roleA = infoA.role;
+    } else if (infoA.uncertain) {
+      delete effective.roleA;
+      roleUncertain = true;
+      boardNotes.push(`Rol de ${champA.name} sin confirmar en DraftBoardIR.`);
+    }
+  }
+  if (infoB) {
+    if (infoB.roleConfirmed && infoB.role) {
+      effective.roleB = infoB.role;
+    } else if (infoB.uncertain) {
+      delete effective.roleB;
+      roleUncertain = true;
+      boardNotes.push(`Rol de ${champB.name} sin confirmar en DraftBoardIR.`);
+    }
+  }
+  if (infoA && infoA.openSlots > 0) {
+    boardNotes.push(`Tablero parcial (${infoA.openSlots} slot(s) abierto(s) en equipo de ${champA.name}): no se descartan amenazas ni roles futuros.`);
+  } else if (infoB && infoB.openSlots > 0) {
+    boardNotes.push(`Tablero parcial (${infoB.openSlots} slot(s) abierto(s) en equipo de ${champB.name}): no se descartan amenazas ni roles futuros.`);
+  }
+  return { effectiveContext: effective, roleUncertain, boardNotes };
+}
+function getAbilityNameFromIR(ir, key2, fallback = "") {
+  const n = ir.abilities[key2]?.name?.value;
+  return n && n !== "UNKNOWN" ? n : fallback || `Habilidad (${key2})`;
+}
+function worstStatus(statuses) {
+  if (statuses.includes("CONFLICTING")) return "CONFLICTING";
+  if (statuses.includes("UNKNOWN")) return "UNKNOWN";
+  if (statuses.includes("PARTIALLY_VERIFIED")) return "PARTIALLY_VERIFIED";
+  return "VERIFIED";
+}
+function statusToConfidence(status, isConditional) {
+  if (status === "UNKNOWN" || status === "CONFLICTING") return "LOW";
+  if (status === "PARTIALLY_VERIFIED" || isConditional) return "MEDIUM";
+  return "HIGH";
+}
+function isNeutralStasisOnly(ir, key2, profile) {
+  const ab = ir.abilities[key2];
+  if (ab.ccProtection.kind.value !== "INVULNERABILITY") return false;
+  if (isFieldTrue(ab.ccProtection.protectsAllies)) return false;
+  const hasUntargetSameKey = ir.abilityMobilitySummary.untargetabilityKeys.value !== "UNKNOWN" && ir.abilityMobilitySummary.untargetabilityKeys.value.includes(key2);
+  const targetScope = ab.targetScope.value;
+  return hasUntargetSameKey && (targetScope === "AREA" || targetScope === "MIXED" || /estasis|stasis|congel/i.test(profile.invulnerability?.description || ""));
+}
+function evaluateAllMechanicalInteractions(champA, champB, context) {
+  if (!champA || !champB || champA.id === champB.id) {
+    return [];
+  }
+  const { effectiveContext, roleUncertain, boardNotes } = resolveEffectiveRoleContext(champA, champB, context);
+  const ctxObj = asContextObj(effectiveContext);
+  const isAlly = effectiveContext === "ALLY" || Boolean(
+    ctxObj && (ctxObj.relationshipType === "ALLY" || ctxObj.sideA && ctxObj.sideB && ctxObj.sideA === ctxObj.sideB)
+  );
+  const isEnemy = effectiveContext === "ENEMY" || Boolean(
+    ctxObj && (ctxObj.relationshipType === "ENEMY" || ctxObj.sideA && ctxObj.sideB && ctxObj.sideA !== ctxObj.sideB)
+  );
+  const irA = resolveIR(champA.id, effectiveContext);
+  const irB = resolveIR(champB.id, effectiveContext);
+  const profileA = getAbilityEffectProfile(champA.id, champA.name);
+  const profileB = getAbilityEffectProfile(champB.id, champB.name);
+  const resolvedCtx = ctxObj ? ctxObj : effectiveContext;
+  const scoreCandidate = (cand) => {
+    const ew = cand.evidenceWeight ?? (cand.confidence === "LOW" ? 0.45 : cand.confidence === "MEDIUM" ? 0.78 : 1);
+    let score = cand.intensity * 100 * ew;
+    if (cand.description.includes("definitiva") || cand.description.includes("supresi\xF3n") || cand.mechanicalClass === "CC_IMMUNITY" || cand.mechanicalClass === "SPELL_SHIELD") {
+      score += 40 * ew;
+    }
+    if ([
+      "MECHANICAL_UPGRADE",
+      "STATE_REACTION",
+      "TERRAIN_COMBO",
+      "CONCUSSIVE_STACKING_SYNERGY",
+      "RANGE_AMPLIFICATION_SYNERGY",
+      "SPELL_SHIELD_COUNTER",
+      "CC_IMMUNITY_COUNTER",
+      "GROUNDING_ANTI_DASH",
+      "PROJECTILE_INTERCEPTION",
+      "TRUE_SIGHT_STEALTH_REVEAL",
+      "RESISTANCE_SHRED_TANK",
+      "PERCENT_TRUE_DAMAGE_COUNTER",
+      "TANK_BUSTING_COUNTER",
+      "INVULNERABILITY_BURST_COUNTER",
+      "SILENCE_CHANNEL_INTERRUPT",
+      "CHANNEL_INTERRUPT",
+      "BASIC_ATTACK_DENIAL",
+      "ANTI_HEAL_COUNTER",
+      "SHIELD_BREAK_COUNTER",
+      "BRUSH_CREATION_LEAP_SYNERGY",
+      "BALL_DELIVERY_SYNERGY",
+      "RAPID_ON_HIT_SYNERGY",
+      "LOVERS_DUO_SYNERGY",
+      "ULTIMATE_STEAL_THREAT"
+    ].includes(cand.interactionType)) {
+      score += 30;
+    }
+    if (!cand.isConditional) {
+      score += 15;
+    }
+    return score;
+  };
+  const results = [];
+  if (!isEnemy) {
+    const allyCandidates = [];
+    const testSynergy = (fn) => {
+      const resAB = fn(champA, profileA, champB, profileB, resolvedCtx);
+      if (resAB) allyCandidates.push(resAB);
+      const resBA = fn(champB, profileB, champA, profileA, resolvedCtx);
+      if (resBA) allyCandidates.push(resBA);
+    };
+    testSynergy(checkBrushSynergy);
+    testSynergy(checkLoversDuoSynergy);
+    testSynergy(checkBallDeliverySynergy);
+    testSynergy(checkRapidAttackBuffSynergy);
+    testSynergy(checkConcussiveStackingSynergy);
+    testSynergy(checkRangeExtensionSynergy);
+    testSynergy(checkTetheredStunSynergy);
+    testSynergy(checkDeathPreventionChainSynergy);
+    testSynergy(checkEnchanterHypercarrySynergy);
+    testSynergy(checkLockAndBurstSynergy);
+    testSynergy(checkConditionalEffectUpgrade);
+    testSynergy(checkStateReactions);
+    testSynergy(checkTerrainCombos);
+    const aoeWombo = checkAOEWomboSynergy(champA, profileA, champB, profileB, resolvedCtx);
+    if (aoeWombo) allyCandidates.push(aoeWombo);
+    const pokeInteraction = checkDualPokeSiege(champA, profileA, champB, profileB);
+    if (pokeInteraction) allyCandidates.push(pokeInteraction);
+    results.push(...allyCandidates);
+  }
+  if (!isAlly) {
+    const enemyCandidates = [];
+    const enemyEvaluators = [
+      checkSpellShieldCounter,
+      checkSilenceChannelInterruption,
+      checkCCImmunityCounter,
+      checkDamageReductionMitigation,
+      checkAntiAttackCounter,
+      checkGroundingAntiDashCounter,
+      checkProjectileInterceptionCounter,
+      checkInvulnerabilityBurstCounter,
+      checkUntargetabilityAccessCounter,
+      checkTrueSightStealthCounter,
+      checkResistanceShredTankCounter,
+      checkTankBustingCounter,
+      checkAntiHealSustainCounter,
+      checkShieldBreakCounter,
+      checkBacklineDiveAccessThreat,
+      checkGlobalInterventionCounter,
+      checkUltimateStealThreat,
+      checkPointAndClickDiveThreat,
+      checkPointAndClickCCSkirmisherThreat,
+      checkSilenceLinearChargeCounter,
+      checkPerimeterStunVsChargeCounter,
+      checkAllyRescueVsSuppressionCounter
+    ];
+    for (const evalFn of enemyEvaluators) {
+      const counterA = evalFn(champA, profileA, champB, profileB, resolvedCtx);
+      if (counterA) enemyCandidates.push(counterA);
+      const counterB = evalFn(champB, profileB, champA, profileA, resolvedCtx);
+      if (counterB) enemyCandidates.push(counterB);
+    }
+    const rangeAdvantage = checkLaneRangeAdvantage(champA, profileA, champB, profileB, resolvedCtx);
+    if (rangeAdvantage) enemyCandidates.push(rangeAdvantage);
+    results.push(...enemyCandidates);
+  }
+  const inferMechanicalClass = (it) => {
+    switch (it) {
+      case "CLEANSE_COUNTER":
+        return "CLEANSE";
+      case "CC_IMMUNITY_COUNTER":
+        return "CC_IMMUNITY";
+      case "UNSTOPPABLE_WINDOW_COUNTER":
+        return "UNSTOPPABLE";
+      case "SPELL_SHIELD_COUNTER":
+        return "SPELL_SHIELD";
+      case "DAMAGE_REDUCTION_MITIGATION":
+        return "DAMAGE_REDUCTION";
+      case "SHIELD_BREAK_COUNTER":
+        return "SHIELD";
+      case "GROUNDING_ANTI_DASH":
+      case "PERIMETER_STUN_VS_CHARGE":
+        return "DASH_BLOCK_GROUNDING";
+      case "SILENCE_CHANNEL_INTERRUPT":
+      case "CHANNEL_INTERRUPT":
+      case "SILENCE_LINEAR_CHARGE":
+        return "CHANNEL_INTERRUPT";
+      case "PROJECTILE_INTERCEPTION":
+        return "PROJECTILE_BLOCK";
+      case "INVULNERABILITY_BURST_COUNTER":
+        return "INVULNERABILITY";
+      case "UNTARGETABILITY_ACCESS":
+        return "UNTARGETABILITY";
+      case "ALLY_RESCUE_VS_SUPPRESSION":
+        return "FORCED_DISPLACEMENT";
+      default:
+        return void 0;
+    }
+  };
+  const hasUnverifiedProfile = profileA.profileCompleteness === "NO_RELIABLE_DATA" || profileB.profileCompleteness === "NO_RELIABLE_DATA" || profileA.dataConfidence === "UNVERIFIED" || profileB.dataConfidence === "UNVERIFIED" || irA.conflicts.length > 0 && irA.verificationSummary.counts.UNKNOWN > 40 || irB.conflicts.length > 0 && irB.verificationSummary.counts.UNKNOWN > 40;
+  const pairStatus = worstStatus([
+    irA.verificationSummary.counts.CONFLICTING > 0 && irA.verificationSummary.counts.UNKNOWN > 0 ? "PARTIALLY_VERIFIED" : "VERIFIED",
+    hasUnverifiedProfile ? "UNKNOWN" : "VERIFIED"
+  ]);
+  const seen = /* @__PURE__ */ new Set();
+  const uniqueResults = [];
+  for (const cand of results) {
+    const key2 = `${cand.interactionType}_${cand.advantagedChampId || ""}_${cand.category}`;
+    if (!seen.has(key2)) {
+      seen.add(key2);
+      if (!cand.sourceVerification) {
+        cand.sourceVerification = hasUnverifiedProfile ? "UNKNOWN" : pairStatus;
+      }
+      if (roleUncertain && cand.category === "MATCHUP") {
+        cand.category = "THREAT";
+        cand.isConditional = true;
+      }
+      if (boardNotes.length > 0) {
+        cand.uncertaintyNotes = [...cand.uncertaintyNotes || [], ...boardNotes];
+      }
+      if (!cand.strategicWeight) {
+        cand.strategicWeight = cand.intensity >= 4 ? "HIGH" : cand.intensity === 3 ? "MODERATE" : "SITUATIONAL";
+      }
+      if (!cand.directness) {
+        cand.directness = cand.category === "MATCHUP" || cand.category === "SYNERGY" ? "DIRECT" : "INDIRECT";
+      }
+      if (!cand.mechanicalClass) {
+        cand.mechanicalClass = inferMechanicalClass(cand.interactionType);
+      }
+      if (!cand.responseAbility && cand.sourceAbility) {
+        cand.responseAbility = cand.sourceAbility;
+      }
+      if (!cand.originAbility && cand.targetCapability) {
+        cand.originAbility = cand.targetCapability;
+      }
+      if (!cand.provenance) {
+        cand.provenance = hasUnverifiedProfile || cand.sourceVerification === "UNKNOWN" || cand.sourceVerification === "CONFLICTING" ? "Engine Inference" : cand.isConditional ? "Engine Inference" : "Verified Mechanical";
+      }
+      if (!cand.confidence) {
+        cand.confidence = hasUnverifiedProfile ? "LOW" : cand.sourceVerification === "CONFLICTING" || cand.sourceVerification === "UNKNOWN" ? statusToConfidence(cand.sourceVerification, cand.isConditional) : cand.isConditional ? "MEDIUM" : "HIGH";
+      }
+      if (cand.evidenceWeight === void 0) {
+        cand.evidenceWeight = cand.confidence === "LOW" ? 0.45 : cand.confidence === "MEDIUM" ? 0.78 : 1;
+      }
+      if (!cand.strategicCategory) {
+        if (cand.category === "SYNERGY") {
+          cand.strategicCategory = cand.isConditional ? "FUNCTIONAL_SYNERGY" : "CONFIRMED_MECHANIC";
+        } else if (cand.category === "MATCHUP") {
+          cand.strategicCategory = cand.intensity >= 4 && !cand.isConditional ? "STRUCTURAL_COUNTER" : "MATCHUP_ADVANTAGE";
+        } else if (cand.category === "THREAT") {
+          cand.strategicCategory = cand.isConditional ? "SITUATIONAL_THREAT" : "STRATEGIC_ADVANTAGE";
+        } else {
+          cand.strategicCategory = "CONFIRMED_MECHANIC";
+        }
+      }
+      if (!cand.strategicRelevance) {
+        cand.strategicRelevance = cand.intensity >= 4 && !cand.isConditional ? "HIGH" : cand.intensity >= 3 ? "MEDIUM" : cand.intensity === 2 ? "LOW" : "TRIVIAL";
+      }
+      if (!cand.functionalImpact) {
+        cand.functionalImpact = cand.neutralizedComponent || cand.targetCapability || cand.description.split(".")[0];
+      }
+      if (!cand.teamfightImpact) {
+        cand.teamfightImpact = cand.category === "SYNERGY" ? "Aumenta coordinaci\xF3n o seguimiento en escaramuzas/peleas 5v5." : cand.directness === "DIRECT" ? "Condiciona intercambios directos en l\xEDnea o duelos." : "Altera ventanas de posicionamiento o entrada en peleas grupales.";
+      }
+      uniqueResults.push(cand);
+    }
+  }
+  uniqueResults.sort((a, b) => {
+    const d = scoreCandidate(b) - scoreCandidate(a);
+    if (d !== 0) return d;
+    if (a.interactionType !== b.interactionType) return a.interactionType.localeCompare(b.interactionType);
+    if ((a.advantagedChampId || "") !== (b.advantagedChampId || "")) {
+      return (a.advantagedChampId || "").localeCompare(b.advantagedChampId || "");
+    }
+    return a.category.localeCompare(b.category);
+  });
+  return uniqueResults;
+}
+var RELIABILITY_PRIORITY = {
+  PERMANENT: 6,
+  ON_HIT: 5,
+  SPAMMABLE: 4,
+  BASIC_ABILITY: 3,
+  CONDITIONAL: 2,
+  ULTIMATE: 1
+};
+function checkConditionalEffectUpgrade(champA, profileA, champB, profileB) {
+  for (const upgrade of profileB.conditionalEffects) {
+    const matchingStates = profileA.appliesStates.filter((app) => {
+      if (app.state === upgrade.triggerState) return true;
+      if (upgrade.triggerState === "IMMOBILIZED" && ["ROOT", "STUN", "KNOCKUP", "SUPPRESSION"].includes(app.state)) {
+        return true;
+      }
+      return false;
+    }).sort((a, b) => (RELIABILITY_PRIORITY[b.reliability] || 0) - (RELIABILITY_PRIORITY[a.reliability] || 0));
+    const applied = matchingStates[0];
+    if (applied) {
+      const verb = applied.source === "BASIC_ATTACK" ? "aplican" : "aplica";
+      const sourceLabel = applied.source === "BASIC_ATTACK" ? `Los ataques b\xE1sicos de ${champA.name} (${applied.abilityName})` : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name}`;
+      const stateNames = {
+        SLOW: "ralentizaci\xF3n (SLOW)",
+        ROOT: "inmovilizaci\xF3n (ROOT)",
+        STUN: "aturdimiento (STUN)",
+        KNOCKUP: "derribo a\xE9reo (KNOCKUP)",
+        DISPLACEMENT: "desplazamiento",
+        SUPPRESSION: "supresi\xF3n (SUPPRESSION)",
+        SILENCE: "silencio (SILENCE)",
+        GROUND: "anclaje (GROUND)",
+        POISON: "veneno (POISON)"
+      };
+      const stateDisplay = stateNames[applied.state] || applied.state.toLowerCase();
+      const isReliableContinuous = applied.reliability === "PERMANENT" || applied.reliability === "SPAMMABLE";
+      const isConditional = applied.reliability === "CONDITIONAL" || applied.reliability === "ULTIMATE" || Boolean(applied.conditionality) || upgrade.reliability === "CONDITIONAL" || upgrade.reliability === "ULTIMATE" || upgrade.triggerState === "SLOW" && !isReliableContinuous;
+      const frequencyDesc = applied.reliability === "PERMANENT" ? "de forma continua" : isConditional ? "de forma condicional o en ventana acotada" : "en combate";
+      const upgradedDisplay = upgrade.upgradedEffect === "ROOT" ? "inmovilizaci\xF3n (ROOT)" : upgrade.upgradedEffect === "STUN" ? "aturdimiento (STUN)" : upgrade.upgradedEffect === "DAMAGE_AMPLIFICATION" ? "da\xF1o m\xE1gico potenciado y reducci\xF3n de enfriamiento" : upgrade.upgradedEffect;
+      const upgradePhrase = isConditional ? `puede potenciar ${upgrade.abilityName} (${upgrade.abilityKey}) de ${champB.name} de ${upgrade.baseEffect} a ${upgradedDisplay} si coincide en la ventana (${upgrade.upgradeDescription})` : `permite que ${upgrade.abilityName} (${upgrade.abilityKey}) de ${champB.name} se intensifique de ${upgrade.baseEffect} a ${upgradedDisplay} (${upgrade.upgradeDescription})`;
+      return {
+        category: "SYNERGY",
+        intensity: isConditional ? 3 : 4,
+        interactionType: "MECHANICAL_UPGRADE",
+        isConditional,
+        conditionalityDescription: isConditional ? `Activaci\xF3n dependiente de ventana o condici\xF3n en ${applied.abilityName} (${applied.abilityKey}) de ${champA.name}.` : void 0,
+        description: `Activaci\xF3n mec\xE1nica de control intensificado: ${sourceLabel} ${verb} ${stateDisplay} ${frequencyDesc} sobre el objetivo; esto ${upgradePhrase}.`
+      };
+    }
+  }
+  return null;
+}
+function checkStateReactions(champA, profileA, champB, profileB, context) {
+  for (const reaction of profileB.reactsToStates) {
+    if (reaction.conditionType === "ALLY_CREATES_TERRAIN") continue;
+    const matchingStates = profileA.appliesStates.filter((app) => {
+      if (reaction.requiredState === "KNOCKUP" && (app.state === "KNOCKUP" || app.state === "DISPLACEMENT")) return true;
+      if (reaction.requiredState === "POISON" && app.state === "POISON") return true;
+      if (reaction.requiredState === "DISPLACEMENT" && (app.state === "DISPLACEMENT" || app.state === "KNOCKUP")) return true;
+      if (reaction.requiredState === "IMMOBILIZED" && ["ROOT", "STUN", "KNOCKUP", "SUPPRESSION"].includes(app.state)) return true;
+      return false;
+    });
+    matchingStates.sort((a, b) => {
+      const aExact = a.state === reaction.requiredState ? 1 : 0;
+      const bExact = b.state === reaction.requiredState ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
+      return (RELIABILITY_PRIORITY[b.reliability] || 0) - (RELIABILITY_PRIORITY[a.reliability] || 0);
+    });
+    const applied = matchingStates[0];
+    if (!applied) continue;
+    if (reaction.conditionType === "TARGET_AIRBORNE" && reaction.abilityKey === "R") {
+      const isDisplacementFallback = applied.state !== "KNOCKUP";
+      const requiresPrep = !isDisplacementFallback && (applied.reliability === "CONDITIONAL" || Boolean(applied.conditionality));
+      const isConditional2 = requiresPrep || isDisplacementFallback;
+      const conditionalityDescription = isConditional2 ? `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} puede proveer suspensi\xF3n a\xE9rea condicionalmente (${isDisplacementFallback ? "solo durante la breve ventana de desplazamiento" : "sujeto a acumulaci\xF3n de cargas/preparaci\xF3n de habilidad"}), no de forma incondicional.` : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} provee derribo a\xE9reo en impacto sin requisitos de acumulaci\xF3n previa.`;
+      const prepNote = isDisplacementFallback ? ` (Aviso de condicionalidad: ${applied.abilityName} genera un desplazamiento breve en vez de suspensi\xF3n vertical, por lo que la ventana de activaci\xF3n es condicional)` : requiresPrep ? ` (Aviso de condicionalidad: ${applied.abilityName} requiere preparaci\xF3n o acumulaci\xF3n previa para proyectar la suspensi\xF3n, por lo que la habilitaci\xF3n es condicional)` : ` (Habilitaci\xF3n directa sin preparaci\xF3n de cargas)`;
+      return {
+        category: "SYNERGY",
+        intensity: isConditional2 ? 4 : reaction.intensity || 5,
+        interactionType: "STATE_REACTION",
+        isConditional: isConditional2,
+        conditionalityDescription,
+        description: `Habilitaci\xF3n mec\xE1nica de definitiva a\xE9rea: El derribo a\xE9reo (${applied.abilityName} [${applied.abilityKey}]) de ${champA.name} puede habilitar la activaci\xF3n de ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name}, prolongando la suspensi\xF3n en el aire y otorgando penetraci\xF3n de armadura.${prepNote}`
+      };
+    }
+    if (reaction.conditionType === "TARGET_POISONED") {
+      const sourceText = applied.source === "BASIC_ATTACK" ? `Los ataques b\xE1sicos de ${champA.name} (${applied.abilityName})` : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name}`;
+      return {
+        category: "SYNERGY",
+        intensity: reaction.intensity || 4,
+        interactionType: "STATE_REACTION",
+        isConditional: applied.reliability === "CONDITIONAL",
+        conditionalityDescription: `${applied.abilityName} aplica veneno para satisfacer el prerrequisito.`,
+        description: `Sinergia de veneno cruzado: ${sourceText} envenena a los objetivos; esto permite a ${champB.name} ejecutar ${reaction.abilityName} (${reaction.abilityKey}) con da\xF1o m\xE1gico potenciado y enfriamiento reducido a 0.75s inmediatamente desde el inicio del combate sin depender de acertar su propia Q o W.`
+      };
+    }
+    if (reaction.conditionType === "ALLY_PROVIDES_DISPLACEMENT") {
+      const irA = resolveIR(champA.id, context);
+      const isHookOrPull = Boolean(
+        isFieldTrue(irA.crowdControlSummary.hook) || applied.description.toLowerCase().includes("hacia") || applied.description.toLowerCase().includes("ancla") || applied.description.toLowerCase().includes("arrastra")
+      );
+      const isVerticalKnockup = applied.state === "KNOCKUP";
+      if (isHookOrPull || isVerticalKnockup) {
+        continue;
+      }
+      return {
+        category: "SYNERGY",
+        intensity: reaction.intensity || 3,
+        interactionType: "STATE_REACTION",
+        isConditional: true,
+        conditionalityDescription: `Desplazamiento forzado sobre \xE1rea condicionado a alineaci\xF3n geom\xE9trica favorable.`,
+        description: `Detonaci\xF3n forzada de trampas: El empuje direccional de ${applied.abilityName} (${applied.abilityKey}) de ${champA.name} puede potencialmente desplazar a un rival hacia ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name} si el \xE1ngulo de impacto alinea la trayectoria con el \xE1rea.`
+      };
+    }
+    const isTrapReaction = reaction.resultingEffect === "HEADSHOT_TRAP_COMBO" || /tramp|trap/i.test(reaction.abilityName) || /tramp|trap/i.test(reaction.description);
+    const isConditional = applied.reliability === "CONDITIONAL" || isTrapReaction;
+    const rawIntensity = reaction.intensity || (isTrapReaction ? 3 : 4);
+    const calibratedIntensity = isConditional ? Math.min(rawIntensity, 3) : rawIntensity;
+    const conditionText = applied.reliability === "CONDITIONAL" ? `puede proveer condicionalmente ${applied.state.toLowerCase()} (sujeto a acumulaci\xF3n de cargas o impacto)` : `aplica ${applied.state.toLowerCase()}`;
+    const trapLimitations = isTrapReaction ? [
+      "Depende de que el objetivo permanezca dentro del radio mientras arma la trampa (arming time).",
+      "Mitigable o evitable mediante Tenacidad, Limpiar (Cleanse), Faj\xEDn (QSS), inmunidad a CC o alcance insuficiente."
+    ] : void 0;
+    return {
+      category: "SYNERGY",
+      intensity: calibratedIntensity,
+      interactionType: "STATE_REACTION",
+      isConditional,
+      limitations: trapLimitations,
+      conditionalityDescription: isTrapReaction ? `${reaction.abilityName} (${reaction.abilityKey}) requiere alcance de colocaci\xF3n y tiempo de armado antes de que expire la inmovilizaci\xF3n (sensible a Tenacidad y Limpiar/QSS).` : isConditional ? `${applied.abilityName} puede proveer ${applied.state} condicionalmente tras cumplir requisitos previos.` : `${applied.abilityName} aplica ${applied.state} directamente.`,
+      description: `Sinergia mec\xE1nica de control de masas: ${applied.abilityName} (${applied.abilityKey}) de ${champA.name} ${conditionText}, facilitando la ejecuci\xF3n condicional de ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name} (${reaction.description}).`
+    };
+  }
+  return null;
+}
+function checkTerrainCombos(champA, profileA, champB, profileB) {
+  if (profileA.terrainCreator && profileB.terrainExploiter) {
+    const creator = profileA.terrainCreator;
+    const exploiter = profileB.terrainExploiter;
+    return {
+      category: "SYNERGY",
+      intensity: 4,
+      interactionType: "TERRAIN_COMBO",
+      description: `Sinergia de terreno artificial y aturdimiento contra muro: ${creator.abilityName} (${creator.abilityKey}) de ${champA.name} genera una colisi\xF3n de terreno artificial que ${exploiter.abilityName} (${exploiter.abilityKey}) de ${champB.name} utiliza para estampar y aturdir a objetivos en campo abierto o zonas de r\xEDo donde normalmente no existen muros naturales.`
+    };
+  }
+  return null;
+}
+function checkDualPokeSiege(champA, profileA, champB, profileB) {
+  const pokeA = profileA.pokeProfile;
+  const pokeB = profileB.pokeProfile;
+  if (pokeA?.hasLongRangePoke && pokeB?.hasLongRangePoke) {
+    const isComplementary = pokeA.damageType === "PHYSICAL" && pokeB.damageType === "MAGIC" || pokeA.damageType === "MAGIC" && pokeB.damageType === "PHYSICAL";
+    const hasSpeedGate = profileA.speedGate || profileB.speedGate;
+    const speedGateChamp = profileA.speedGate ? champA : profileB.speedGate ? champB : null;
+    const speedGateObj = profileA.speedGate || profileB.speedGate;
+    if (pokeA.effectiveRange >= 1300 && pokeB.effectiveRange >= 1300 && (isComplementary || hasSpeedGate)) {
+      let desc = `N\xFAcleo de hostigamiento dual y asedio: ${champA.name} aporta desgaste ${pokeA.damageType === "PHYSICAL" ? "f\xEDsico" : "m\xE1gico"} de largo alcance (${pokeA.primaryAbility}) mientras ${champB.name} aporta proyectiles ${pokeB.damageType === "MAGIC" ? "m\xE1gicos" : "f\xEDsicos"} (${pokeB.primaryAbility}), impidiendo que la l\xEDnea frontal rival itemice una sola resistencia para resistir el asedio en objetivos neutrales.`;
+      if (hasSpeedGate && speedGateChamp && speedGateObj) {
+        desc += ` Adem\xE1s, ${speedGateObj.abilityName} (${speedGateObj.abilityKey}) de ${speedGateChamp.name} potencia la velocidad de rotaci\xF3n y persecuci\xF3n del equipo.`;
+      }
+      return {
+        category: "SYNERGY",
+        intensity: 4,
+        interactionType: "DUAL_POKE_SIEGE",
+        description: desc
+      };
+    }
+  }
+  return null;
+}
+function getEnemyRelationCategory(champA, champB, context, isGlobal = false) {
+  if (isGlobal) {
+    return "THREAT";
+  }
+  if (champA && champB) {
+    return isDirectLaneCombat(champA, champB, context) ? "MATCHUP" : "THREAT";
+  }
+  return "MATCHUP";
+}
+function checkChannelInterruption(champA, profileA, champB, profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  const irChanneledSlot = ABILITY_SLOTS2.find((k) => isFieldTrue(irB.abilities[k]?.channeling.isChanneled));
+  const ultStateSpell = profileB.appliesStates?.find((s) => s.abilityKey === "R");
+  const channeled = profileB.channeledSpell || (irChanneledSlot ? {
+    abilityKey: irChanneledSlot,
+    abilityName: getAbilityNameFromIR(irB, irChanneledSlot, ultStateSpell?.abilityName || "habilidad canalizada"),
+    isUltimate: irChanneledSlot === "R",
+    canBeInterruptedBySilence: !isFieldFalse(irB.abilities[irChanneledSlot].channeling.canBeInterrupted),
+    canBeInterruptedByHardCC: !isFieldFalse(irB.abilities[irChanneledSlot].channeling.canBeInterrupted),
+    isDefensiveChannel: isFieldTrue(irB.abilities[irChanneledSlot].channeling.isDefensiveChannel),
+    description: isFieldTrue(irB.abilities[irChanneledSlot].channeling.isDefensiveChannel) ? "canalizaci\xF3n defensiva continua" : "canalizaci\xF3n continua"
+  } : null);
+  if (!channeled || !channeled.canBeInterruptedBySilence && !channeled.canBeInterruptedByHardCC) return null;
+  const channeledSlotIR = irB.abilities[channeled.abilityKey];
+  const slotProtKind = channeledSlotIR?.ccProtection.kind.value;
+  if (hasSustainedCCImmunity(irB) || slotProtKind === "TOTAL_IMMUNITY" || slotProtKind === "UNSTOPPABLE_DURING_CAST") {
+    return null;
+  }
+  const suppressionState = profileA.appliesStates?.find((s) => s.state === "SUPPRESSION");
+  const silenceState = profileA.appliesStates?.find((s) => s.state === "SILENCE");
+  const channelInterrupt = profileA.interruptsChannel?.[0];
+  const irInterruptSlot = ABILITY_SLOTS2.find((k) => isFieldTrue(irA.abilities[k]?.channeling.interruptsEnemyChannel));
+  const knockupState = profileA.appliesStates?.find((s) => s.state === "KNOCKUP");
+  const displacementState = profileA.appliesStates?.find((s) => s.state === "DISPLACEMENT");
+  const stunState = profileA.appliesStates?.find((s) => s.state === "STUN");
+  const sleepState = profileA.appliesStates?.find((s) => s.state === "SLEEP");
+  const polymorphState = profileA.appliesStates?.find((s) => s.state === "POLYMORPH");
+  let toolDesc = null;
+  let sourceAbility;
+  let isSilenceInterrupt = false;
+  if (suppressionState) {
+    sourceAbility = `${suppressionState.abilityName} (${suppressionState.abilityKey})`;
+    toolDesc = `${sourceAbility} [Supresi\xF3n]`;
+  } else if (silenceState && channeled.canBeInterruptedBySilence) {
+    sourceAbility = `${silenceState.abilityName} (${silenceState.abilityKey})`;
+    toolDesc = `${sourceAbility} [Silencio]`;
+    isSilenceInterrupt = true;
+  } else if (channelInterrupt && channeled.canBeInterruptedByHardCC !== false) {
+    sourceAbility = `${channelInterrupt.abilityName} (${channelInterrupt.abilityKey})`;
+    toolDesc = `${sourceAbility} [Interrupci\xF3n de canalizaciones]`;
+  } else if (irInterruptSlot && channeled.canBeInterruptedByHardCC !== false) {
+    const slotName = getAbilityNameFromIR(irA, irInterruptSlot);
+    sourceAbility = `${slotName} (${irInterruptSlot})`;
+    toolDesc = `${sourceAbility} [Interrupci\xF3n de canalizaciones]`;
+  } else if (knockupState && channeled.canBeInterruptedByHardCC !== false) {
+    sourceAbility = `${knockupState.abilityName} (${knockupState.abilityKey})`;
+    toolDesc = `${sourceAbility} [Derribo a\xE9reo]`;
+  } else if (displacementState && channeled.canBeInterruptedByHardCC !== false) {
+    sourceAbility = `${displacementState.abilityName} (${displacementState.abilityKey})`;
+    toolDesc = `${sourceAbility} [Desplazamiento]`;
+  } else if (stunState && channeled.canBeInterruptedByHardCC !== false) {
+    sourceAbility = `${stunState.abilityName} (${stunState.abilityKey})`;
+    toolDesc = `${sourceAbility} [Aturdimiento]`;
+  } else if (polymorphState && channeled.canBeInterruptedByHardCC !== false) {
+    sourceAbility = `${polymorphState.abilityName} (${polymorphState.abilityKey})`;
+    toolDesc = `${sourceAbility} [Polimorfia]`;
+  } else if (sleepState && channeled.canBeInterruptedByHardCC !== false) {
+    sourceAbility = `${sleepState.abilityName} (${sleepState.abilityKey})`;
+    toolDesc = `${sourceAbility} [Sue\xF1o]`;
+  } else if (isFieldTrue(irA.crowdControlSummary.suppression)) {
+    toolDesc = `Control de supresi\xF3n (${champA.name})`;
+  } else if (isFieldTrue(irA.crowdControlSummary.silence) && channeled.canBeInterruptedBySilence) {
+    toolDesc = `Silencio (${champA.name})`;
+    isSilenceInterrupt = true;
+  } else if (isFieldTrue(irA.crowdControlSummary.channelInterrupt) && channeled.canBeInterruptedByHardCC !== false) {
+    toolDesc = `Interrupci\xF3n de canalizaciones (${champA.name})`;
+  } else if (isFieldTrue(irA.crowdControlSummary.knockup) && channeled.canBeInterruptedByHardCC !== false) {
+    toolDesc = `Derribo a\xE9reo (${champA.name})`;
+  } else if (isFieldTrue(irA.crowdControlSummary.hook) && channeled.canBeInterruptedByHardCC !== false) {
+    toolDesc = `Gancho / Desplazamiento (${champA.name})`;
+  } else if (isFieldTrue(irA.crowdControlSummary.pointAndClickCC) && channeled.canBeInterruptedByHardCC !== false) {
+    toolDesc = `Control de masas directo (${champA.name})`;
+  }
+  if (!toolDesc) return null;
+  const channelName = `${channeled.abilityName} (${channeled.abilityKey})`;
+  const isUlt = channeled.isUltimate;
+  const isDefensiveChannel = Boolean(
+    channeled.isDefensiveChannel || isFieldTrue(channeledSlotIR?.channeling.isDefensiveChannel) || !isUlt && (hasAllyDiveRescueAbility(irB) || /curaci[oó]n|reducci[oó]n de da[ñn]o/i.test(channeled.description || ""))
+  );
+  const isSuppressionChannel = Boolean(
+    profileB.appliesStates?.some((s) => s.abilityKey === channeled.abilityKey && s.state === "SUPPRESSION")
+  );
+  const slotInterruptUncertain = isUncertainField(channeledSlotIR?.channeling.canBeInterrupted) || isUncertainField(channeledSlotIR?.ccProtection.kind);
+  const sourceVerification = worstStatus([
+    channeledSlotIR?.channeling.isChanneled.status ?? "VERIFIED",
+    channeledSlotIR?.ccProtection.kind.status ?? "VERIFIED"
+  ]);
+  const intensity = isUlt ? 4 : 3;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const cancelledOutcome = isDefensiveChannel ? isUlt ? "cortando su curaci\xF3n sostenida en \xE1rea y su herramienta defensiva de desenganche en peleas grupales." : "cortando su canalizaci\xF3n defensiva de curaci\xF3n y mitigaci\xF3n." : isSuppressionChannel ? "liberando de inmediato al objetivo suprimido e interrumpiendo su control decisivo en peleas grupales." : "desarmando su principal condici\xF3n de da\xF1o continuo en peleas grupales.";
+  const impactDesc = isDefensiveChannel ? `Interrupci\xF3n directa de canalizaci\xF3n defensiva: ${toolDesc} de ${champA.name} cancela instant\xE1neamente ${channelName} de ${champB.name}, ${cancelledOutcome}` : isSilenceInterrupt ? `Interrupci\xF3n por silencio de canalizaci\xF3n: ${toolDesc} de ${champA.name} cancela instant\xE1neamente ${channelName} de ${champB.name}, ${cancelledOutcome}` : `Interrupci\xF3n directa de canalizaci\xF3n: ${toolDesc} de ${champA.name} cancela instant\xE1neamente ${channelName} de ${champB.name}, ${cancelledOutcome}`;
+  const counterplayDesc = ` No obstante, ${champB.name} puede demorar el inicio de su canalizaci\xF3n hasta que ${champA.name} gaste sus recursos de interrupci\xF3n en otro objetivo, o buscar posiciones de flanqueo desde la niebla de guerra fuera del alcance de interrupci\xF3n.`;
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity,
+    isConditional: slotInterruptUncertain || void 0,
+    interactionType: "CHANNEL_INTERRUPT",
+    sourceAbility,
+    targetCapability: channelName,
+    sourceVerification,
+    targetScope: channeledSlotIR?.targetScope.value !== "UNKNOWN" ? channeledSlotIR?.targetScope.value : void 0,
+    uncertaintyNotes: slotInterruptUncertain ? [`Estado de interrupci\xF3n/protecci\xF3n de ${channelName} parcialmente no verificado en CanonicalChampionIR.`] : void 0,
+    description: impactDesc + counterplayDesc
+  };
+}
+var checkSilenceChannelInterruption = checkChannelInterruption;
+function checkShieldBreakCounter(champA, profileA, champB, profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const breaker = profileA.shieldBreak || (isFieldTrue(irA.damageProfile.shieldBreak) ? {
+    abilityKey: "Q",
+    abilityName: "Ruptura de escudos",
+    type: "SHATTER",
+    description: "Habilidad especializada que destruye por completo los escudos protectores del objetivo."
+  } : null);
+  if (!breaker) return null;
+  const irB = resolveIR(champB.id, context);
+  const hasKeyShield = Boolean(
+    isFieldTrue(irB.survivability.passiveShield) || isFieldTrue(irB.survivability.selfShielding) || isFieldTrue(irB.survivability.allyShielding) || profileB.appliesStates?.some((s) => s.description.toLowerCase().includes("escudo") || s.description.toLowerCase().includes("shield")) || profileB.conditionalEffects?.some((c) => c.upgradeDescription?.toLowerCase().includes("shield") || c.baseEffect?.toLowerCase().includes("shield"))
+  );
+  if (!hasKeyShield) return null;
+  const intensity = 4;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const toolDesc = `${breaker.abilityName} (${breaker.abilityKey})`;
+  const impactDesc = `Destrucci\xF3n y anulaci\xF3n de escudos: ${toolDesc} de ${champA.name} destruye instant\xE1neamente los escudos defensivos de ${champB.name}, eliminando su principal mecanismo de absorci\xF3n de da\xF1o en intercambios y escaramuzas frontales.`;
+  const counterplayDesc = ` No obstante, ${champB.name} puede demorar la activaci\xF3n de sus recursos de escudo hasta que ${champA.name} consuma su habilidad de ruptura, o coordinar con su equipo para forzar intercambios r\xE1pidos antes de que el efecto sea aplicado.`;
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity,
+    interactionType: "SHIELD_BREAK_COUNTER",
+    sourceAbility: toolDesc,
+    sourceVerification: worstStatus([irA.damageProfile.shieldBreak.status, irB.survivability.passiveShield.status]),
+    description: impactDesc + counterplayDesc
+  };
+}
+function checkBacklineDiveAccessThreat(champA, _profileA, champB, _profileB, context) {
+  if (typeof context === "object" && context?.relationshipType === "ALLY") return null;
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  const dashIntA = dashIntensityOf(irA);
+  const dashIntB = dashIntensityOf(irB);
+  const isVulnerableBacklineCarry = Boolean(
+    isFieldFalse(irB.attackProfile.isMeleeBase) && !isFieldTrue(irB.survivability.inflatedResistancesTank) && (isRangeCarryKit(irB) || fieldNumOr(irB.attackProfile.baseRange, 0) >= 600) && !(hasBlinkAbility(irB) && dashIntB === "HIGH") && (isFieldTrue(irB.survivability.lowMobilitySquishy) || dashIntB === "LOW" || dashIntB === "NONE")
+  );
+  if (!isVulnerableBacklineCarry) return null;
+  const isStealthFlankAssassin = Boolean(
+    isFieldTrue(irA.attackProfile.isMeleeBase) && isFieldTrue(irA.utility.stealth) && (isFieldTrue(irA.damageProfile.delayedExecute) || hasAnyDashOrChargeMobility(irA) || dashIntA === "HIGH")
+  );
+  const isLongRangeTargetedCharge = Boolean(
+    isFieldTrue(irA.attackProfile.isMeleeBase) && isFieldTrue(irA.abilityMobilitySummary.hasLinearCharge) && hasAnySpellShield(irA)
+  );
+  const isShadowBlinkDiveAssassin = Boolean(
+    isFieldTrue(irA.attackProfile.isMeleeBase) && hasBlinkAbility(irA) && isFieldTrue(irA.damageProfile.delayedExecute) && !isFieldTrue(irA.survivability.inflatedResistancesTank)
+  );
+  const isLongRangeInitiationDive = Boolean(
+    isFieldTrue(irA.utility.hasAOEInitiation) && isFieldTrue(irA.crowdControlSummary.knockup) && isFieldTrue(irA.survivability.inflatedResistancesTank) && (hasAnyDashOrChargeMobility(irA) || isFieldTrue(irA.abilityMobilitySummary.hasLinearCharge) || dashIntA === "HIGH")
+  );
+  if (!isStealthFlankAssassin && !isLongRangeTargetedCharge && !isShadowBlinkDiveAssassin && !isLongRangeInitiationDive) {
+    return null;
+  }
+  let diveDesc = "iniciaci\xF3n de choque a larga distancia";
+  if (isStealthFlankAssassin) {
+    diveDesc = "flanqueo en sigilo y r\xE1faga letal";
+  } else if (isLongRangeTargetedCharge) {
+    diveDesc = "embestida global fijada con escudo de hechizos";
+  } else if (isShadowBlinkDiveAssassin) {
+    diveDesc = "incursi\xF3n de sombras y ejecuci\xF3n terminal";
+  }
+  const impactDesc = `Amenaza de acceso directo a retaguardia: La capacidad de ${diveDesc} de ${champA.name} sobrepasa la l\xEDnea defensiva para impactar directamente sobre ${champB.name}, castigando severamente su reducida movilidad defensiva y dependencia de posicionamiento en peleas front-to-back.`;
+  const counterplayDesc = ` No obstante, ${champB.name} puede mantener una posici\xF3n retrasada fuera de la visi\xF3n enemiga hasta que ${champA.name} se comprometa contra otro objetivo, apoyarse en centinelas de control / visi\xF3n defensiva y depender de escudos de salvamento de sus aliados.`;
+  return {
+    category: "THREAT",
+    advantagedChampId: champA.id,
+    intensity: 4,
+    interactionType: "BACKLINE_DIVE_THREAT",
+    description: impactDesc + counterplayDesc
+  };
+}
+function checkGlobalInterventionCounter(champA, profileA, champB, profileB, context) {
+  if (typeof context === "object" && context?.relationshipType === "ALLY") return null;
+  const irA = resolveIR(champA.id, context);
+  const globalExecute = profileA.globalIntervention?.kind === "GLOBAL_EXECUTE_CHANNEL" ? profileA.globalIntervention : null;
+  const globalRescueHeal = profileB.globalIntervention?.kind === "GLOBAL_TEAM_HEAL" ? profileB.globalIntervention : null;
+  if (globalExecute && globalRescueHeal) {
+    const rescueSpell = `${globalRescueHeal.abilityName} (${globalRescueHeal.abilityKey})`;
+    const executeSpell = `${globalExecute.abilityName} (${globalExecute.abilityKey})`;
+    const impactDesc = `Rescate global frente a ejecuci\xF3n en \xE1rea: ${rescueSpell} de ${champB.name} proporciona curaci\xF3n global instant\xE1nea a todo su equipo, contrarrestando el umbral de ejecuci\xF3n de ${executeSpell} de ${champA.name} y salvando simult\xE1neamente a aliados en peligro en todo el mapa.`;
+    const counterplayDesc = ` No obstante, ${champA.name} puede demorar el lanzamiento de ${executeSpell} hasta confirmar que ${globalRescueHeal.abilityName} se encuentre en enfriamiento, o canalizarla tras combates donde el equipo rival haya agotado sus recursos defensivos.`;
+    return {
+      category: "THREAT",
+      advantagedChampId: champB.id,
+      intensity: 4,
+      interactionType: "GLOBAL_INTERVENTION_COUNTER",
+      description: impactDesc + counterplayDesc
+    };
+  }
+  const isSingleTargetDelayedExecute = Boolean(
+    isFieldTrue(irA.damageProfile.delayedExecute) && isFieldTrue(irA.attackProfile.isMeleeBase) && (hasAnyDashOrChargeMobility(irA) || hasBlinkAbility(irA) || dashIntensityOf(irA) === "HIGH")
+  );
+  const globalAllyShield = profileB.globalIntervention?.kind === "GLOBAL_ALLY_SHIELD" ? profileB.globalIntervention : null;
+  if (isSingleTargetDelayedExecute && globalAllyShield) {
+    const shieldSpell = `${globalAllyShield.abilityName} (${globalAllyShield.abilityKey})`;
+    const impactDesc = `Protecci\xF3n global frente a ejecuci\xF3n: ${shieldSpell} de ${champB.name} proyecta un escudo masivo y teletransporte global sobre el objetivo aliado marcado por ${champA.name}, absorbiendo la r\xE1faga de da\xF1o retardada e invalidando la ejecuci\xF3n.`;
+    const counterplayDesc = ` No obstante, ${champA.name} puede aplicar control de masas para interrumpir la canalizaci\xF3n de ${globalAllyShield.abilityName} si ${champB.name} se encuentra en el mismo carril, o cebar su activaci\xF3n antes de comprometer su definitiva.`;
+    return {
+      category: "THREAT",
+      advantagedChampId: champB.id,
+      intensity: 4,
+      interactionType: "GLOBAL_INTERVENTION_COUNTER",
+      description: impactDesc + counterplayDesc
+    };
+  }
+  return null;
+}
+function checkCCImmunityCounter(champA, profileA, champB, profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  let immunity = null;
+  if (profileA.ccImmunity && ["TOTAL_IMMUNITY", "SPELL_PARRY", "PASSIVE_ABSORPTION", "CLEANSE", "UNSTOPPABLE_DURING_CAST"].includes(profileA.ccImmunity.type)) {
+    const abIR = irA.abilities[profileA.ccImmunity.abilityKey];
+    immunity = {
+      ...profileA.ccImmunity,
+      protectsAllies: isFieldTrue(abIR?.ccProtection.protectsAllies),
+      status: abIR?.ccProtection.kind.status ?? "VERIFIED"
+    };
+  } else {
+    const priorityOrder = [
+      "TOTAL_IMMUNITY",
+      "SPELL_PARRY",
+      "PASSIVE_ABSORPTION",
+      "CLEANSE",
+      "UNSTOPPABLE_DURING_CAST"
+    ];
+    for (const kind of priorityOrder) {
+      const slot = ABILITY_SLOTS2.find((k) => irA.abilities[k]?.ccProtection.kind.value === kind);
+      if (slot) {
+        const abIR = irA.abilities[slot];
+        immunity = {
+          abilityKey: slot,
+          abilityName: getAbilityNameFromIR(irA, slot),
+          type: kind,
+          blocksAirborne: kind === "TOTAL_IMMUNITY" || kind === "SPELL_PARRY" || kind === "UNSTOPPABLE_DURING_CAST" || kind === "PASSIVE_ABSORPTION",
+          description: kind === "TOTAL_IMMUNITY" ? "inmunidad total sostenida a control de masas" : kind === "SPELL_PARRY" ? "bloqueo reactivo de hechizo y control de masas" : kind === "CLEANSE" ? "purificaci\xF3n puntual de estados no a\xE9reos" : kind === "PASSIVE_ABSORPTION" ? "absorci\xF3n pasiva de un hechizo/control" : "imparable \xFAnicamente durante la animaci\xF3n de casteo",
+          protectsAllies: isFieldTrue(abIR.ccProtection.protectsAllies),
+          status: abIR.ccProtection.kind.status
+        };
+        break;
+      }
+    }
+  }
+  if (!immunity) return null;
+  if (immunity.type === "PASSIVE_ABSORPTION" && hasAnySpellShield(irA)) {
+    return null;
+  }
+  const excludeAirborne = !immunity.blocksAirborne;
+  const targetAbility = findDecisiveBlockableAbility(profileB, irB, { excludeAirborne });
+  if (!targetAbility) return null;
+  if (immunity.type === "SPELL_PARRY" && targetAbility.state === "SILENCE") {
+    return null;
+  }
+  const toolName = immunity.abilityName;
+  const toolKey = immunity.abilityKey;
+  const toolDesc = immunity.description;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const responseAbility = `${toolName} (${toolKey})`;
+  const originAbility = `${targetAbility.abilityName} (${targetAbility.abilityKey})`;
+  const targetScope = immunity.protectsAllies ? "ALLY" : "SELF";
+  const stoppableDashKeys = irA.abilityMobilitySummary.stoppableDashKeys.value !== "UNKNOWN" ? irA.abilityMobilitySummary.stoppableDashKeys.value : [];
+  const mixedMobilityNote = stoppableDashKeys.length > 0 && !hasAllDashesUnstoppable(irA) && !hasSustainedCCImmunity(irA) ? `Nota de alcance por habilidad: solo ${responseAbility} otorga esta protecci\xF3n; sus dem\xE1s desplazamientos (${stoppableDashKeys.join(", ")}) siguen siendo interrumpibles.` : void 0;
+  const directLaneCombat = isDirectLaneCombat(champA, champB, context);
+  const explicitCrossLane = Boolean(
+    typeof context === "object" && context?.roleA && context?.roleB && !areSameLane(context.roleA, context.roleB)
+  );
+  if (immunity.type === "CLEANSE") {
+    const isStrongNonAirborne = targetAbility.state === "SUPPRESSION" || targetAbility.reliability === "ULTIMATE" || targetAbility.abilityKey === "R";
+    if (!directLaneCombat && (explicitCrossLane || targetAbility.state !== "SUPPRESSION")) {
+      return null;
+    }
+    return {
+      category,
+      advantagedChampId: champA.id,
+      intensity: isStrongNonAirborne ? 3 : 2,
+      isConditional: true,
+      interactionType: "CLEANSE_COUNTER",
+      mechanicalClass: "CLEANSE",
+      sourceAbility: responseAbility,
+      targetCapability: originAbility,
+      responseAbility,
+      originAbility,
+      sourceVerification: immunity.status,
+      targetScope,
+      neutralizedComponent: `Purificaci\xF3n puntual de ${targetAbility.state} activo al activar ${responseAbility}`,
+      limitations: [
+        "CLEANSE no otorga inmunidad frente a controles futuros ni durante el resto de la pelea.",
+        "No bloquea ni interrumpe derribos a\xE9reos (KNOCKUP) ni desplazamientos forzados (DISPLACEMENT).",
+        ...mixedMobilityNote ? [mixedMobilityNote] : []
+      ],
+      provenance: "Verified Mechanical",
+      confidence: statusToConfidence(immunity.status, true),
+      evidenceWeight: 0.78,
+      conditionalityDescription: `${responseAbility} solo limpia el control no a\xE9reo ya aplicado al activarse; requiere timing reactivo y queda expuesta tras el casteo.`,
+      description: `Purificaci\xF3n reactiva (CLEANSE): ${responseAbility} de ${champA.name} elimina de forma puntual el estado ${targetAbility.state} activo de ${originAbility} de ${champB.name} si est\xE1 disponible al recibirlo. Limitaci\xF3n: no otorga inmunidad sostenida a controles posteriores ni bloquea derribos a\xE9reos o desplazamientos forzados.`
+    };
+  }
+  if (immunity.type === "UNSTOPPABLE_DURING_CAST") {
+    if (!directLaneCombat) {
+      return null;
+    }
+    return {
+      category,
+      advantagedChampId: champA.id,
+      intensity: 2,
+      isConditional: true,
+      interactionType: "UNSTOPPABLE_WINDOW_COUNTER",
+      mechanicalClass: "UNSTOPPABLE",
+      sourceAbility: responseAbility,
+      targetCapability: originAbility,
+      responseAbility,
+      originAbility,
+      sourceVerification: immunity.status,
+      targetScope,
+      neutralizedComponent: `Inmunidad a interrupci\xF3n de ${originAbility} \xFAnicamente durante la ventana de casteo/desplazamiento`,
+      limitations: [
+        "La condici\xF3n Imparable solo cubre la animaci\xF3n del lanzamiento; no otorga inmunidad continua tras finalizarla.",
+        ...mixedMobilityNote ? [mixedMobilityNote] : []
+      ],
+      provenance: "Verified Mechanical",
+      confidence: statusToConfidence(immunity.status, true),
+      evidenceWeight: 0.75,
+      conditionalityDescription: `Requiere sincronizar la ventana de lanzamiento de ${responseAbility} exactamente sobre ${originAbility}.`,
+      description: `Ventana imparable (UNSTOPPABLE): ${responseAbility} de ${champA.name} ignora la interrupci\xF3n de ${originAbility} de ${champB.name} \xFAnicamente durante su animaci\xF3n de casteo. No obstante, ${champB.name} puede aplicar su control antes o despu\xE9s de esa ventana breve.${mixedMobilityNote ? ` ${mixedMobilityNote}` : ""}`
+    };
+  }
+  const isDecisiveUlt = targetAbility.reliability === "ULTIMATE" || targetAbility.abilityKey === "R" || targetAbility.state === "SUPPRESSION" || targetAbility.state === "DISPLACEMENT";
+  const intensity = isDecisiveUlt ? 4 : 3;
+  const impactDesc = `Inmunidad frente a control decisivo: ${responseAbility} de ${champA.name} bloquea o anula el impacto de ${originAbility} de ${champB.name} (${toolDesc}), permiti\xE9ndole ignorar su bloqueo en esa ventana.`;
+  const counterplayDesc = ` No obstante, ${champB.name} puede forzar el enfriamiento de ${responseAbility} mediante amenazas previas, kitear su duraci\xF3n, o castigar con da\xF1o directo y terreno s\xF3lido ya que no otorga inmunidad al da\xF1o.`;
+  return {
+    category,
+    strategicCategory: directLaneCombat ? "MATCHUP_ADVANTAGE" : "PARTIAL_COUNTERPLAY",
+    strategicRelevance: directLaneCombat ? "HIGH" : "MEDIUM",
+    advantagedChampId: champA.id,
+    intensity,
+    isConditional: !directLaneCombat,
+    frequency: immunity.abilityKey === "R" ? "ULTIMATE_CD" : "ROTATIONAL",
+    phaseScope: directLaneCombat ? "ALL_PHASES" : "TEAMFIGHT",
+    interactionType: "CC_IMMUNITY_COUNTER",
+    mechanicalClass: "CC_IMMUNITY",
+    sourceAbility: responseAbility,
+    targetCapability: originAbility,
+    responseAbility,
+    originAbility,
+    sourceVerification: immunity.status,
+    targetScope,
+    neutralizedComponent: `Bloqueo puntual del estado ${targetAbility.state} de ${originAbility} durante la ventana activa`,
+    limitations: [
+      ...immunity.blocksAirborne ? [] : ["No bloquea derribos a\xE9reos (KNOCKUP) ni desplazamientos (DISPLACEMENT)."],
+      `No bloquea da\xF1o directo ni terrenos, y depende del enfriamiento de ${responseAbility}.`,
+      ...mixedMobilityNote ? [mixedMobilityNote] : []
+    ],
+    provenance: "Verified Mechanical",
+    confidence: statusToConfidence(immunity.status),
+    evidenceWeight: immunity.status === "UNKNOWN" || immunity.status === "CONFLICTING" ? 0.45 : 1,
+    description: impactDesc + counterplayDesc
+  };
+}
+function checkDamageReductionMitigation(champA, profileA, champB, _profileB, context) {
+  const imm = profileA.ccImmunity;
+  const hasExplicitDamageReduction = Boolean(
+    imm?.description && /reduce.*daño|damage reduction|mitig/i.test(imm.description)
+  );
+  if (!imm || !hasExplicitDamageReduction) return null;
+  const irB = resolveIR(champB.id, context);
+  const directLaneCombat = isDirectLaneCombat(champA, champB, context);
+  const explicitCrossLane = Boolean(
+    typeof context === "object" && context?.roleA && context?.roleB && !areSameLane(context.roleA, context.roleB)
+  );
+  if (!directLaneCombat && (explicitCrossLane || imm.abilityKey !== "R" || !isFieldTrue(irB.damageProfile.delayedExecute))) {
+    return null;
+  }
+  const isBurstOrDpsThreat = Boolean(
+    isFieldTrue(irB.damageProfile.delayedExecute) || isRangeCarryKit(irB) || irB.damageProfile.primaryStyle.value === "PHYSICAL" || irB.damageProfile.primaryStyle.value === "MAGIC"
+  );
+  if (!isBurstOrDpsThreat) return null;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const responseAbility = `${imm.abilityName} (${imm.abilityKey})`;
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 2,
+    isConditional: true,
+    interactionType: "DAMAGE_REDUCTION_MITIGATION",
+    mechanicalClass: "DAMAGE_REDUCTION",
+    sourceAbility: responseAbility,
+    targetCapability: `R\xE1faga o da\xF1o sostenido (${champB.name})`,
+    responseAbility,
+    originAbility: `Da\xF1o directo de ${champB.name}`,
+    neutralizedComponent: "Porcentaje del da\xF1o f\xEDsico/m\xE1gico recibido durante la duraci\xF3n activa",
+    limitations: [
+      "La reducci\xF3n de da\xF1o no bloquea controles de masas futuros, derribos a\xE9reos (KNOCKUP) ni desplazamientos forzados.",
+      "No mitiga da\xF1o verdadero (TRUE DAMAGE)."
+    ],
+    provenance: "Verified Mechanical",
+    confidence: "HIGH",
+    evidenceWeight: 0.9,
+    description: `Mitigaci\xF3n porcentual de da\xF1o: ${responseAbility} de ${champA.name} reduce un porcentaje elevado del da\xF1o entrante de ${champB.name} durante su ventana activa, absorbiendo foco frontal. Limitaci\xF3n: esta mitigaci\xF3n no impide derribos a\xE9reos, desplazamientos ni controles posteriores.`
+  };
+}
+function checkAntiAttackCounter(champA, profileA, champB, _profileB, context) {
+  const irB = resolveIR(champB.id, context);
+  const blindState = profileA.appliesStates?.find((s) => s.state === "BLIND");
+  const antiAttack = profileA.antiAttack || (blindState ? {
+    abilityKey: blindState.abilityKey,
+    abilityName: blindState.abilityName,
+    type: "BLIND",
+    durationSeconds: 2.5,
+    description: blindState.description
+  } : null);
+  if (!antiAttack) return null;
+  const isAAReliant = isRangeCarryKit(irB);
+  if (!isAAReliant) return null;
+  const toolName = antiAttack.abilityName;
+  const toolKey = antiAttack.abilityKey;
+  let typeLabel = "negaci\xF3n de ataques b\xE1sicos";
+  let impactVerb = `anula el 100% del da\xF1o por ataques b\xE1sicos y efectos de impacto de ${champB.name}`;
+  if (antiAttack.type === "BLIND") {
+    typeLabel = "ceguera activa (Blind)";
+    impactVerb = `hace que el 100% de los ataques b\xE1sicos y efectos de impacto de ${champB.name} fallen por completo`;
+  } else if (antiAttack.type === "DODGE") {
+    typeLabel = "postura de evasi\xF3n (Dodge)";
+    impactVerb = `esquiva el 100% de los ataques b\xE1sicos y efectos de impacto entrantes de ${champB.name}`;
+  } else if (antiAttack.type === "AUTO_BLOCK") {
+    typeLabel = "zona de bloqueo de ataques (Auto-Block)";
+    impactVerb = `despliega un \xE1rea que bloquea por completo todos los ataques b\xE1sicos de ${champB.name} dirigidos a aliados en la zona`;
+  } else if (antiAttack.type === "BASIC_ATTACK_IMMUNITY") {
+    typeLabel = "velo de inmunidad a ataques b\xE1sicos";
+    impactVerb = `otorga inmunidad total contra los ataques b\xE1sicos y efectos de impacto de ${champB.name}`;
+  }
+  const isMeleeAA = isFieldTrue(irB.attackProfile.isMeleeBase) && isRangeCarryKit(irB);
+  const isHypercarryMarksman = isFieldFalse(irB.attackProfile.isMeleeBase) && isRangeCarryKit(irB) && (isTrueOrPctMaxHp(irB) || isFieldFalse(irB.damageProfile.dealsMagic) && irB.damageProfile.primaryStyle.value === "PHYSICAL");
+  const isHypercarry = Boolean(isMeleeAA || isHypercarryMarksman);
+  const intensity = isHypercarry ? 4 : 3;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const impactDesc = `Negaci\xF3n de ataques b\xE1sicos: ${toolName} (${toolKey}) de ${champA.name} activa ${typeLabel} y ${impactVerb}, desarmando su principal condici\xF3n de da\xF1o durante los intercambios frontales.`;
+  const counterplayDesc = ` No obstante, ${champB.name} puede retroceder durante los ${antiAttack.durationSeconds}s de vigencia de la habilidad defensiva para evitar malgastar recursos, amagar sus potenciadores de ataque o castigar con da\xF1o m\xE1gico o f\xEDsico de habilidades mientras ${toolName} se encuentra en su prolongado enfriamiento.`;
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity,
+    interactionType: "BASIC_ATTACK_DENIAL",
+    description: impactDesc + counterplayDesc
+  };
+}
+function checkGroundingAntiDashCounter(champA, profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  const groundState = profileA.appliesStates?.find((s) => s.state === "GROUND");
+  const antiDash = profileA.antiDash || (groundState ? {
+    abilityKey: groundState.abilityKey,
+    abilityName: groundState.abilityName,
+    type: "GROUNDING",
+    blocksDashes: true,
+    blocksBlinks: true,
+    description: groundState.description
+  } : null);
+  if (!antiDash) return null;
+  const hasDash = hasAnyDashOrChargeMobility(irB);
+  const hasStoppableDash = hasStoppablePhysicalDash(irB);
+  const hasBlink = hasBlinkAbility(irB);
+  const dashIntensity = dashIntensityOf(irB);
+  const stoppableKeys = irB.abilityMobilitySummary.stoppableDashKeys.value !== "UNKNOWN" ? irB.abilityMobilitySummary.stoppableDashKeys.value : [];
+  const unstoppableKeys = irB.abilityMobilitySummary.unstoppableChargeKeys.value !== "UNKNOWN" ? irB.abilityMobilitySummary.unstoppableChargeKeys.value : [];
+  const blinkKeys = irB.abilityMobilitySummary.blinkKeys.value !== "UNKNOWN" ? irB.abilityMobilitySummary.blinkKeys.value : [];
+  const isGrounding = antiDash.type === "GROUNDING";
+  const isAntiDashZone = antiDash.type === "ANTI_DASH_ZONE";
+  const isDashPunish = antiDash.type === "DASH_PUNISH";
+  const mobilityApplies = isGrounding ? hasDash || hasBlink : isAntiDashZone ? hasStoppableDash : isDashPunish ? hasDash && dashIntensity !== "NONE" : Boolean(antiDash.blocksDashes && hasDash || antiDash.blocksBlinks && hasBlink);
+  if (!mobilityApplies || dashIntensity === "NONE") return null;
+  const toolName = antiDash.abilityName;
+  const toolKey = antiDash.abilityKey;
+  let toolType = "";
+  let impactDesc = "";
+  let counterplayDesc = "";
+  const extraLimitations = [];
+  if (!isGrounding && (unstoppableKeys.length > 0 || blinkKeys.length > 0)) {
+    const bypassParts = [];
+    if (unstoppableKeys.length > 0) bypassParts.push(`cargas imparables (${unstoppableKeys.join(", ")})`);
+    if (blinkKeys.length > 0) bypassParts.push(`destellos/blinks (${blinkKeys.join(", ")})`);
+    extraLimitations.push(
+      `No afecta ${bypassParts.join(" ni ")}${stoppableKeys.length > 0 ? `; aplica solo sobre desplazamientos detenibles (${stoppableKeys.join(", ")})` : ""}.`
+    );
+  }
+  if (isGrounding) {
+    toolType = "anclaje directo (Grounding) que inhabilita el casteo de desplazamientos y destellos";
+    impactDesc = `Anclaje e inhabilitaci\xF3n de movilidad: ${toolName} (${toolKey}) de ${champA.name} aplica ${toolType}, impidiendo que ${champB.name} active sus habilidades de deslizamiento o parpadeo mientras permanezca en la zona.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede salir a pie del \xE1rea afectada o esperar a que ${toolName} expire antes de comprometer sus cargas de movilidad.`;
+  } else if (isAntiDashZone) {
+    toolType = "per\xEDmetro defensivo activo que interrumpe e intercepta embestidas (no bloquea destellos/blinks)";
+    impactDesc = `Interrupci\xF3n perimetral de embestidas: ${toolName} (${toolKey}) de ${champA.name} despliega ${toolType}, deteniendo en seco a ${champB.name} si intenta cruzar el \xE1rea mediante un dash detenible${stoppableKeys.length > 0 ? ` (${stoppableKeys.join(", ")})` : ""}.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede entrar por un \xE1ngulo fuera del per\xEDmetro, usar Flash/blinks/inmunidad a CC o esperar el enfriamiento de ${toolName}.`;
+  } else {
+    const isReactiveField = isDashPunish && /roca|stone|unraveled/i.test(antiDash.description || "");
+    if (isReactiveField) {
+      toolType = "campo reactivo contra deslizamientos (Dash Punish)";
+      impactDesc = `Castigo reactivo contra deslizamientos: ${toolName} (${toolKey}) de ${champA.name} no aplica un anclaje inmovilizador (GROUND) ni impide el casteo, sino que despliega un campo reactivo que detona e inflige da\xF1o condicional y aturdimiento si ${champB.name} ejecuta un deslizamiento que cruce la zona.`;
+      counterplayDesc = ` No obstante, ${champB.name} puede conservar sus herramientas de movilidad, usar destellos instant\xE1neos (blinks) o combatir a pie para no detonar las rocas reactivas.`;
+    } else {
+      const normalizedDetail = (antiDash.description || "castiga el uso de desplazamientos cercanos").replace(/\.$/, "").replace(/^(.)/, (m) => m.toLowerCase());
+      toolType = "castigo reactivo contra deslizamientos";
+      impactDesc = `Castigo reactivo contra deslizamientos: ${toolName} (${toolKey}) de ${champA.name} no aplica un anclaje inmovilizador (GROUND) ni impide el casteo, sino que ${normalizedDetail} cuando ${champB.name} compromete un desplazamiento.`;
+      counterplayDesc = ` No obstante, ${champB.name} puede espaciar sus desplazamientos, usar blinks o esperar a que ${toolName} est\xE9 en enfriamiento antes de entrar.`;
+    }
+    extraLimitations.push("No aplica GROUNDING ni bloquea el lanzamiento de dashes; los desplazamientos imparables ignoran el aturdimiento.");
+  }
+  const isExtreme = dashIntensity === "HIGH";
+  const intensity = isAntiDashZone || isDashPunish ? 3 : isExtreme ? 4 : 3;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const sourceVerification = worstStatus([
+    irA.crowdControlSummary.grounding.status,
+    irB.abilityMobilitySummary.hasAnyStoppableDash.status,
+    irB.abilityMobilitySummary.dashIntensity.status
+  ]);
+  return {
+    category,
+    strategicCategory: isAntiDashZone || isDashPunish ? "PARTIAL_COUNTERPLAY" : isExtreme ? "STRUCTURAL_COUNTER" : "MATCHUP_ADVANTAGE",
+    strategicRelevance: isAntiDashZone || isDashPunish ? "MEDIUM" : isExtreme ? "HIGH" : "MEDIUM",
+    advantagedChampId: champA.id,
+    intensity,
+    isConditional: isAntiDashZone || isDashPunish || !isExtreme,
+    frequency: isAntiDashZone || isDashPunish ? "ROTATIONAL" : void 0,
+    sourceAbility: `${toolName} (${toolKey})`,
+    targetCapability: isGrounding ? "Dashes y blinks enemigos" : "Dashes de entrada enemigos",
+    sourceVerification,
+    limitations: [
+      ...isAntiDashZone ? [
+        "Cobertura parcial: solo intercepta dashes dentro del per\xEDmetro activo (~2s) y posee enfriamiento finito.",
+        "No bloquea destellos (Flash/blinks), habilidades imparables ni aproximaciones a pie desde flancos o \xE1ngulos escalonados."
+      ] : [],
+      ...extraLimitations
+    ].length > 0 ? [
+      ...isAntiDashZone ? [
+        "Cobertura parcial: solo intercepta dashes dentro del per\xEDmetro activo (~2s) y posee enfriamiento finito.",
+        "No bloquea destellos (Flash/blinks), habilidades imparables ni aproximaciones a pie desde flancos o \xE1ngulos escalonados."
+      ] : [],
+      ...extraLimitations
+    ] : void 0,
+    interactionType: "GROUNDING_ANTI_DASH",
+    description: impactDesc + counterplayDesc
+  };
+}
+function checkProjectileInterceptionCounter(champA, profileA, champB, profileB, context) {
+  const wall = profileA.projectileWall;
+  if (!wall) return null;
+  const irB = resolveIR(champB.id, context);
+  const hasMajorProjUlt = isFieldTrue(irB.utility.hasMajorProjectileUlt);
+  const isRangedMarksman = isRangeCarryKit(irB) && isFieldFalse(irB.attackProfile.isMeleeBase);
+  const poke = profileB.pokeProfile;
+  const hasPoke = Boolean(poke?.hasLongRangePoke);
+  if (profileB.abilityDeliveries && profileB.abilityDeliveries.length > 0) {
+    const hasBlockableDelivery = profileB.abilityDeliveries.some((d) => d.isBlockableByProjectileWall);
+    if (!hasBlockableDelivery && !isRangedMarksman && !hasMajorProjUlt) {
+      return null;
+    }
+  }
+  if (!hasMajorProjUlt && !isRangedMarksman && !hasPoke) return null;
+  const toolName = wall.abilityName;
+  const toolKey = wall.abilityKey;
+  const toolType = wall.description;
+  const intensity = hasMajorProjUlt ? 4 : 3;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  let targetDesc = "proyectiles y ataques a distancia";
+  let beamClarification = "";
+  if (hasMajorProjUlt) {
+    targetDesc = `la definitiva de proyectil y recursos de da\xF1o a distancia (${champB.name})`;
+  } else if (hasPoke) {
+    const projDesc = poke?.projectileAbilities || poke?.primaryAbility || "proyectiles de hostigamiento";
+    targetDesc = `los proyectiles de hostigamiento (${projDesc})`;
+    if (poke?.nonProjectileAbilities) {
+      beamClarification = ` (Aviso mec\xE1nico: habilidades de haz o rayo continuo como ${poke.nonProjectileAbilities} no son proyectiles y atraviesan la barrera sin ser bloqueadas).`;
+    }
+  }
+  const formatToolDesc = (d) => {
+    const clean = (d || "").trim().replace(/\.+$/, "");
+    return clean ? clean.charAt(0).toLowerCase() + clean.slice(1) : "";
+  };
+  const impactDesc = `Intercepci\xF3n t\xE1ctica de proyectiles: ${toolName} (${toolKey}) de ${champA.name} act\xFAa como barrera defensiva (${formatToolDesc(toolType)}), con capacidad de bloquear o interceptar ${targetDesc} si estos colisionan con su trayectoria o \xE1rea de cobertura, reduciendo la efectividad del cast frontal en escaramuzas.${beamClarification}`;
+  const counterplayDesc = ` No obstante, la intercepci\xF3n no es absoluta: ${champB.name} puede reposicionarse para buscar \xE1ngulos no cubiertos por la barrera, amagar habilidades clave forzando el extenso enfriamiento de ${toolName} (18-30s), o coordinar con aliados que apliquen da\xF1o cuerpo a cuerpo o habilidades que no sean proyectiles.`;
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity,
+    interactionType: "PROJECTILE_INTERCEPTION",
+    description: impactDesc + counterplayDesc
+  };
+}
+function checkInvulnerabilityBurstCounter(champA, profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  const profileInvuln = profileA.invulnerability && profileA.invulnerability.type !== "UNTARGETABLE" ? profileA.invulnerability : null;
+  const hasIRInvuln = hasInvulnerabilityAbility(irA);
+  const hasIRDeathPrev = hasDeathPreventionAbility(irA);
+  if (!profileInvuln && !hasIRInvuln && !hasIRDeathPrev) return null;
+  if (!isFieldTrue(irB.damageProfile.delayedExecute)) return null;
+  const invKey = profileInvuln?.abilityKey ?? ABILITY_SLOTS2.find(
+    (k) => irA.abilities[k].ccProtection.kind.value === "INVULNERABILITY" || irA.abilities[k].ccProtection.kind.value === "DEATH_PREVENTION"
+  ) ?? null;
+  const toolName = profileInvuln?.abilityName ?? (invKey ? getAbilityNameFromIR(irA, invKey) : "Protecci\xF3n contra da\xF1o letal");
+  const toolKey = invKey ?? "R";
+  const toolType = profileInvuln?.description ?? "protecci\xF3n contra da\xF1o letal o invulnerabilidad";
+  const neutralStasis = invKey ? isNeutralStasisOnly(irA, invKey, profileA) : false;
+  const allyInvuln = hasAllyInvulnerabilityAbility(irA);
+  const allyDeathPrev = hasAllyDeathPreventionAbility(irA);
+  const targetScope = neutralStasis ? "AREA" : allyInvuln || allyDeathPrev ? "ALLY" : "SELF";
+  const intensity = neutralStasis ? 3 : 4;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const durationLabel = profileInvuln?.durationSeconds ? ` (${profileInvuln.durationSeconds}s)` : "";
+  const formatToolDesc = (d) => {
+    const clean = (d || "").trim().replace(/\.+$/, "");
+    return clean ? clean.charAt(0).toLowerCase() + clean.slice(1) : "";
+  };
+  let impactDesc;
+  let limitations;
+  if (neutralStasis) {
+    impactDesc = `Estasis neutral frente a r\xE1faga retardada: ${toolName} (${toolKey}) de ${champA.name} congela en estasis a objetivos en \xE1rea (tanto aliados como enemigos), pudiendo interrumpir temporalmente el remate de ${champB.name} pero sin garantizar un rescate aliado unilateral.`;
+    limitations = ["Estasis neutral en \xE1rea: congela tambi\xE9n a aliados y puede favorecer reposicionamiento enemigo si se sincroniza mal."];
+  } else if (allyInvuln) {
+    impactDesc = `Invulnerabilidad de protecci\xF3n aliada frente a ejecuci\xF3n: ${toolName} (${toolKey}) de ${champA.name} activa invulnerabilidad aplicable a aliados (${formatToolDesc(toolType)}), anulando el da\xF1o letal y el remate de ${champB.name}.`;
+  } else if (allyDeathPrev) {
+    impactDesc = `Prevenci\xF3n/postergaci\xF3n de muerte aliada: ${toolName} (${toolKey}) de ${champA.name} impide la muerte letal de un aliado (${formatToolDesc(toolType)}), contrarrestando la ventana de ejecuci\xF3n de ${champB.name}.`;
+  } else {
+    impactDesc = `Negaci\xF3n reactiva personal de r\xE1faga y ejecuciones: ${toolName} (${toolKey}) de ${champA.name} activa protecci\xF3n defensiva personal (${formatToolDesc(toolType)}), absorbiendo o invalidando el da\xF1o letal y el remate de ${champB.name} sobre s\xED mismo.`;
+    limitations = ["Protecci\xF3n estrictamente personal (SELF): no rescata a aliados frente a la ejecuci\xF3n enemiga."];
+  }
+  const counterplayDesc = ` No obstante, ${champB.name} debe amagar su r\xE1faga terminal o esperar a que la ventana de protecci\xF3n de ${toolName}${durationLabel} finalice antes de comprometer su ejecuci\xF3n definitiva.`;
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity,
+    isConditional: neutralStasis || void 0,
+    interactionType: "INVULNERABILITY_BURST_COUNTER",
+    sourceAbility: `${toolName} (${toolKey})`,
+    targetScope,
+    limitations,
+    sourceVerification: invKey ? irA.abilities[invKey].ccProtection.kind.status : irA.survivability.deathPrevention.status,
+    description: impactDesc + counterplayDesc
+  };
+}
+function checkTrueSightStealthCounter(champA, profileA, champB, profileB, context) {
+  const sight = profileA.trueSight;
+  if (!sight || sight.revealsStealth === false || sight.triggerMode === "PASSIVE_SENSE") return null;
+  const irB = resolveIR(champB.id, context);
+  const hasStealth = isFieldTrue(irB.utility.stealth) || profileB.appliesStates?.some((s) => s.state === "STEALTH");
+  if (!hasStealth) return null;
+  const toolName = sight.abilityName;
+  const toolKey = sight.abilityKey;
+  const toolType = sight.description;
+  const mode = sight.triggerMode;
+  const isGlobal = Boolean(sight.isGlobal) || mode === "GLOBAL_ACTIVE";
+  const isTrapOnly = mode === "PASSIVE_TRAP";
+  const requiresVisibleTarget = Boolean(sight.requiresTargetVisible) || mode === "TARGETED_TETHER";
+  const isSkillshotOrConditional = mode === "SKILLSHOT_HIT" || mode === "PROXIMITY_REVEAL" || isTrapOnly || requiresVisibleTarget;
+  const intensity = isGlobal ? 4 : isTrapOnly ? 2 : 3;
+  const category = getEnemyRelationCategory(champA, champB, context, isGlobal);
+  let impactDesc;
+  let counterplayDesc;
+  let conditionalityDescription;
+  const formatToolDesc = (d) => {
+    const clean = (d || "").trim().replace(/\.+$/, "");
+    return clean ? clean.charAt(0).toLowerCase() + clean.slice(1) : "";
+  };
+  const cleanToolDesc = formatToolDesc(toolType);
+  if (isTrapOnly) {
+    conditionalityDescription = `${toolName} (${toolKey}) solo revela si ${champB.name} pisa una trampa o recibe un proyectil lento; no disipa el sigilo a voluntad.`;
+    impactDesc = `Revelaci\xF3n condicional por trampa/marca: ${toolName} (${toolKey}) de ${champA.name} aporta visi\xF3n condicional (${cleanToolDesc}), pudiendo revelar a ${champB.name} \xFAnicamente si detona la trampa o recibe la marca de Caza.`;
+    counterplayDesc = ` Sin embargo, no anula la invisibilidad proactivamente: ${champB.name} puede evitar las trampas visibles, usar \xE1ngulos limpios para flanquear o esperar a que expire la marca.`;
+  } else if (requiresVisibleTarget) {
+    conditionalityDescription = `${toolName} (${toolKey}) exige fijar a ${champB.name} mientras a\xFAn es visible antes de que entre en sigilo.`;
+    impactDesc = `Revelaci\xF3n reactiva sobre objetivo fijado: ${toolName} (${toolKey}) de ${champA.name} aplica rastreo sobre el objetivo (${cleanToolDesc}), manteniendo visible a ${champB.name} si logra seleccionarlo antes de que active el sigilo.`;
+    counterplayDesc = ` No obstante, ${champB.name} conserva la iniciativa si entra en invisibilidad fuera de alcance o antes de recibir la habilidad.`;
+  } else if (mode === "SKILLSHOT_HIT") {
+    conditionalityDescription = `${toolName} (${toolKey}) exige acertar primero un disparo no teledirigido sobre ${champB.name}.`;
+    impactDesc = `Revelaci\xF3n condicionada a impacto: ${toolName} (${toolKey}) de ${champA.name} proporciona revelaci\xF3n al impactar (${cleanToolDesc}), exponiendo a ${champB.name} durante la ventana si conecta el proyectil.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede esquivar la trayectoria o esperar a que la marca expire (2-4s) antes de re-entrar en combate.`;
+  } else {
+    impactDesc = `Revelaci\xF3n de sigilo y camuflaje: ${toolName} (${toolKey}) de ${champA.name} aporta visi\xF3n verdadera (${cleanToolDesc}), delatando la posici\xF3n invisible de ${champB.name} y dificultando sus rutas de emboscada o escape.`;
+    counterplayDesc = ` No obstante, ${champB.name} puede demorar su activaci\xF3n de sigilo hasta que la ventana de visi\xF3n verdadera expire o buscar \xE1ngulos fuera de su alcance.`;
+  }
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity,
+    isConditional: isSkillshotOrConditional,
+    conditionalityDescription,
+    strategicWeight: isGlobal ? "HIGH" : isTrapOnly ? "SITUATIONAL" : "MODERATE",
+    interactionType: "TRUE_SIGHT_STEALTH_REVEAL",
+    description: impactDesc + counterplayDesc
+  };
+}
+function checkResistanceShredTankCounter(champA, profileA, champB, _profileB, context) {
+  const shred = profileA.resistanceShred;
+  if (!shred) return null;
+  const irB = resolveIR(champB.id, context);
+  const isTank = isFieldTrue(irB.survivability.inflatedResistancesTank);
+  if (!isTank) return null;
+  const toolName = shred.abilityName;
+  const toolKey = shred.abilityKey;
+  const toolType = shred.description;
+  const isSteal = shred.type === "RESISTANCE_STEAL" || shred.shredType === "RESISTANCE_STEAL";
+  const intensity = isSteal ? 4 : 3;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  let shredLabel = "reducci\xF3n de resistencias";
+  if (shred.type === "ARMOR_REDUCTION" || shred.shredType === "ARMOR_SHRED") {
+    shredLabel = "destrucci\xF3n y reducci\xF3n de armadura";
+  } else if (shred.type === "MR_REDUCTION" || shred.shredType === "MR_SHRED") {
+    shredLabel = "reducci\xF3n de resistencia m\xE1gica";
+  } else if (shred.type === "TOTAL_RESISTANCE_REDUCTION" || shred.shredType === "TOTAL_SHRED") {
+    shredLabel = "trituraci\xF3n dual de armadura y resistencia m\xE1gica";
+  } else if (shred.type === "RESISTANCE_STEAL") {
+    shredLabel = "robo directo de estad\xEDsticas defensivas";
+  } else if (shred.type === "ARMOR_PENETRATION") {
+    shredLabel = "penetraci\xF3n porcentual de armadura";
+  } else if (shred.type === "MAGIC_PENETRATION") {
+    shredLabel = "penetraci\xF3n porcentual de resistencia m\xE1gica";
+  }
+  const impactDesc = `Presi\xF3n sobre resistencias acumuladas: ${toolName} (${toolKey}) de ${champA.name} aplica ${shredLabel} (${toolType}), castigando a ${champB.name} si permanece en combate frontal tras activar la habilidad.`;
+  const counterplayDesc = ` No obstante, ${champB.name} puede priorizar vida plana y escudos en lugar de resistencias puras, o desenganchar durante los segundos del drenaje con movilidad y CC para evitar perder estad\xEDsticas en pelea larga.`;
+  return {
+    category,
+    strategicCategory: isSteal ? "STRATEGIC_ADVANTAGE" : "MATCHUP_ADVANTAGE",
+    strategicRelevance: isSteal ? "HIGH" : "MEDIUM",
+    advantagedChampId: champA.id,
+    intensity,
+    isConditional: true,
+    frequency: shred.abilityKey === "R" ? "ULTIMATE_CD" : "ROTATIONAL",
+    phaseScope: "TEAMFIGHT",
+    sourceAbility: `${toolName} (${toolKey})`,
+    targetCapability: "Resistencias acumuladas en primera l\xEDnea",
+    limitations: [
+      shred.abilityKey === "R" ? "Efecto progresivo sobre la duraci\xF3n de la definitiva; pierde valor si el objetivo se desengancha o no arma resistencias puras." : "Requiere contacto o impacto sostenido para reducir resistencias."
+    ],
+    interactionType: "RESISTANCE_SHRED_TANK",
+    description: impactDesc + counterplayDesc
+  };
+}
+function checkTankBustingCounter(champA, profileA, champB, _profileB, context) {
+  const buster = profileA.tankBusting;
+  if (!buster) return null;
+  if (!isDirectLaneCombat(champA, champB, context)) {
+    return null;
+  }
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  const isTank = isFieldTrue(irB.survivability.inflatedResistancesTank);
+  if (!isTank) return null;
+  const toolName = buster.abilityName;
+  const toolKey = buster.abilityKey;
+  const toolType = (buster.description || "").trim().replace(/\.+$/, "");
+  const isTrueDamage = buster.damageType === "TRUE" || buster.mechanism === "TRUE_DAMAGE" || buster.mechanism === "PERCENT_MAX_HP_TRUE_DAMAGE" || buster.mechanism === "FLAT_TRUE_DAMAGE";
+  const isSustainedAntiTank = isFieldTrue(irA.damageProfile.sustainedAntiTank) || isMajorTrueDamageThreatFromIR(irA);
+  const isPctMaxHp = buster.isPercentage || buster.mechanism === "PERCENT_MAX_HP_DAMAGE" || buster.mechanism === "PERCENT_MAX_HP_TRUE_DAMAGE" || buster.mechanism === "PERCENT_MAX_HP_MAGIC_DAMAGE" || buster.mechanism === "PERCENT_MAX_HP_PHYSICAL_DAMAGE" || buster.mechanism === "TANK_BUSTING";
+  const intensity = isSustainedAntiTank || isPctMaxHp ? 4 : 3;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const interactionType = isTrueDamage ? "PERCENT_TRUE_DAMAGE_COUNTER" : "TANK_BUSTING_COUNTER";
+  let damageLabel = "da\xF1o porcentual por vida m\xE1xima";
+  if (isTrueDamage) {
+    damageLabel = isSustainedAntiTank || isPctMaxHp ? "da\xF1o verdadero porcentual/sostenido (que elude armadura y resistencia m\xE1gica)" : "da\xF1o verdadero puntual (no equivale a trituraci\xF3n sostenida de tanques)";
+  } else if (buster.damageType === "MAGIC") {
+    damageLabel = "da\xF1o m\xE1gico porcentual de la vida m\xE1xima";
+  } else if (buster.mechanism === "TANK_BUSTING" || buster.damageType === "MIXED") {
+    damageLabel = "desgaste porcentual acelerado contra objetivos de alta vida";
+  }
+  const impactDesc = `Desgaste antitanke: ${toolName} (${toolKey}) de ${champA.name} inflige ${damageLabel} (${toolType}), desgastando la reserva de vida de ${champB.name} sin depender de reducir sus resistencias.`;
+  const counterplayDesc = ` No obstante, ${champB.name} puede utilizar control de masas para frenar la cadencia de golpes de ${champA.name}, coordinar con asesinos aliados para eliminar a ${champA.name} en emboscadas r\xE1pidas o temporizar escudos defensivos para mitigar el da\xF1o continuado.`;
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity,
+    isConditional: !isSustainedAntiTank && !isPctMaxHp || void 0,
+    interactionType,
+    sourceAbility: `${toolName} (${toolKey})`,
+    sourceVerification: irA.damageProfile.sustainedAntiTank.status,
+    description: impactDesc + counterplayDesc
+  };
+}
+function checkSpellShieldCounter(champA, profileA, champB, profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  const ssKeys = irA.abilityMobilitySummary.spellShieldKeys.value !== "UNKNOWN" ? irA.abilityMobilitySummary.spellShieldKeys.value : [];
+  const irShieldKey = ssKeys[0];
+  const shield = profileA.spellShield || (irShieldKey ? {
+    abilityKey: irShieldKey,
+    abilityName: getAbilityNameFromIR(irA, irShieldKey, "Escudo de Habilidades"),
+    shieldType: hasAllySpellShield(irA) ? "BLACK_SHIELD" : "SPELL_SHIELD",
+    description: hasAllySpellShield(irA) ? "Escudo protector aplicable a aliados que absorbe da\xF1o m\xE1gico y bloquea control de masas." : "Barrera defensiva personal que absorbe o anula una habilidad hostil."
+  } : null);
+  if (!shield) return null;
+  const isAllySpellShield = hasAllySpellShield(irA) || isFieldTrue(irA.abilities[shield.abilityKey]?.ccProtection.protectsAllies);
+  const targetAbility = findDecisiveBlockableAbility(profileB, irB);
+  if (!targetAbility) return null;
+  const shieldDesc = `${shield.abilityName} (${shield.abilityKey})`;
+  const enemySpellDesc = `${targetAbility.abilityName} (${targetAbility.abilityKey})`;
+  const isHookOrDisplacement = targetAbility.state === "DISPLACEMENT";
+  const isDisengageDisplacement = Boolean(
+    isHookOrDisplacement && !isFieldTrue(irB.crowdControlSummary.hook) && (isFieldTrue(irB.crowdControlSummary.disengagePeel) || isFieldTrue(irB.utility.enchanterSteroid) || isFieldTrue(irB.abilities.R?.channeling.isDefensiveChannel))
+  );
+  const ccTypeLabels = {
+    SUPPRESSION: "supresi\xF3n total",
+    CHARM: "provocaci\xF3n/encanto (Charm)",
+    TAUNT: "provocaci\xF3n forzada (Taunt)",
+    FEAR: "miedo/terror (Fear)",
+    SLEEP: "sue\xF1o profundo (Sleep)",
+    DISPLACEMENT: isDisengageDisplacement ? "desplazamiento/desenganche" : "desplazamiento/gancho",
+    STUN: "aturdimiento (Stun)",
+    KNOCKUP: "derribo a\xE9reo (Knockup)",
+    ROOT: "inmovilizaci\xF3n (Root)",
+    SILENCE: "silencio"
+  };
+  const ccLabel = ccTypeLabels[targetAbility.state] || targetAbility.state.toLowerCase();
+  const isUlt = targetAbility.reliability === "ULTIMATE" || targetAbility.abilityKey === "R";
+  const isSuppression = targetAbility.state === "SUPPRESSION";
+  let intensity = 3;
+  let impactHeader = "";
+  const isBlackShield = shield.shieldType === "BLACK_SHIELD";
+  if (isSuppression || isUlt && ["STUN", "KNOCKUP", "CHARM", "TAUNT", "SLEEP"].includes(targetAbility.state)) {
+    intensity = 4;
+    if (isBlackShield) {
+      impactHeader = `Inmunidad reactiva a definitiva de control decisiva: ${shieldDesc} de ${champA.name} otorga absorci\xF3n de da\xF1o m\xE1gico e inmunidad a ${enemySpellDesc} de ${champB.name} (${ccLabel}), negando su principal condici\xF3n de bloqueo y aislamiento mientras el escudo resista.`;
+    } else {
+      impactHeader = `Anulaci\xF3n reactiva de definitiva de control decisiva: ${shieldDesc} de ${champA.name} puede absorber el impacto de ${enemySpellDesc} de ${champB.name} (${ccLabel}), negando completamente su principal condici\xF3n de bloqueo y aislamiento en escaramuzas o batallas grupales.`;
+    }
+  } else if (isDisengageDisplacement) {
+    intensity = isUlt ? 4 : 3;
+    if (isBlackShield) {
+      impactHeader = `Inmunidad a desenganche y reposicionamiento: ${shieldDesc} de ${champA.name} otorga absorci\xF3n de da\xF1o m\xE1gico e inmunidad a ${enemySpellDesc} de ${champB.name} (${ccLabel}), evitando que interrumpa o empuje la entrada mientras el escudo resista.`;
+    } else {
+      impactHeader = `Anulaci\xF3n reactiva de desenganche: ${shieldDesc} de ${champA.name} absorbe ${enemySpellDesc} de ${champB.name} (${ccLabel}), evitando que empuje o reinicie el avance en escaramuzas o peleas grupales.`;
+    }
+  } else if (isHookOrDisplacement) {
+    intensity = 4;
+    if (isBlackShield) {
+      impactHeader = `Inmunidad a iniciaciones y ganchos: ${shieldDesc} de ${champA.name} neutraliza ${enemySpellDesc} de ${champB.name} (${ccLabel}), impidiendo aislamientos o cazadas mortales mientras persista la protecci\xF3n contra estados alterados.`;
+    } else {
+      impactHeader = `Inmunidad reactiva a iniciaciones y ganchos: ${shieldDesc} de ${champA.name} neutraliza ${enemySpellDesc} de ${champB.name} (${ccLabel}), impidiendo que fuerce aislamientos o cazadas mortales en fase de l\xEDneas o rotaciones.`;
+    }
+  } else {
+    intensity = 3;
+    if (isBlackShield) {
+      impactHeader = `Protecci\xF3n reactiva contra control de masas: ${shieldDesc} de ${champA.name} bloquea ${enemySpellDesc} de ${champB.name} (${ccLabel}), desarmando el inicio de su rotaci\xF3n de control mientras el escudo mantenga salud m\xE1gica.`;
+    } else {
+      impactHeader = `Mitigaci\xF3n reactiva de control de masas: ${shieldDesc} de ${champA.name} intercepta ${enemySpellDesc} de ${champB.name} (${ccLabel}), desarmando el inicio de su rotaci\xF3n de control y protegiendo a ${champA.name} durante intercambios directos.`;
+    }
+  }
+  const secondarySpells = [];
+  const seenKeys = /* @__PURE__ */ new Set([targetAbility.abilityKey, "AA"]);
+  if (profileB.appliesStates) {
+    for (const s of profileB.appliesStates) {
+      if (s.abilityKey && !seenKeys.has(s.abilityKey) && s.source !== "BASIC_ATTACK") {
+        seenKeys.add(s.abilityKey);
+        secondarySpells.push({
+          name: s.abilityName,
+          key: s.abilityKey,
+          type: "habilidad con estado alterado"
+        });
+      }
+    }
+  }
+  if (profileB.pokeProfile?.hasLongRangePoke && profileB.pokeProfile.primaryAbility) {
+    const pokeName = profileB.pokeProfile.primaryAbility;
+    if (!secondarySpells.some((sp) => pokeName.includes(sp.name)) && !pokeName.includes(targetAbility.abilityName)) {
+      secondarySpells.push({
+        name: pokeName,
+        key: "POKE",
+        type: "proyectil de hostigamiento a distancia"
+      });
+    }
+  }
+  if (profileB.terrainCreator && profileB.terrainCreator.abilityKey !== targetAbility.abilityKey && !seenKeys.has(profileB.terrainCreator.abilityKey)) {
+    secondarySpells.push({
+      name: profileB.terrainCreator.abilityName,
+      key: profileB.terrainCreator.abilityKey,
+      type: "creaci\xF3n de terreno"
+    });
+  }
+  let counterplayDesc = "";
+  const windowNote = isBlackShield ? "o reposicionarse mientras expira la duraci\xF3n del escudo (5s) o agotar su salud m\xE1gica." : "o amagar su habilidad clave durante la breve ventana de activaci\xF3n (1.5s) del escudo para castigar durante su extenso enfriamiento.";
+  if (secondarySpells.length > 1) {
+    const toolsStr = secondarySpells.map((s) => `${s.name}${s.key !== "POKE" ? ` (${s.key})` : ""}`).join(", ");
+    counterplayDesc = ` No obstante, ${champB.name} cuenta con m\xFAltiples herramientas para desgastar y consumir el escudo anticipadamente (${toolsStr}) antes de comprometer su ${targetAbility.abilityName}, ${windowNote}`;
+  } else if (secondarySpells.length === 1) {
+    const tool = secondarySpells[0];
+    if (tool.key === "POKE") {
+      counterplayDesc = ` No obstante, ${champB.name} puede desgastar o forzar el escudo a distancia con proyectiles de hostigamiento (${tool.name}) antes de comprometer su ${targetAbility.abilityName}, o coordinar con aliados para remover la protecci\xF3n.`;
+    } else {
+      counterplayDesc = ` No obstante, ${champB.name} puede buscar activar el escudo anticipadamente utilizando ${tool.name} (${tool.key}) antes de comprometer su ${targetAbility.abilityName}, ${windowNote}`;
+    }
+  } else {
+    counterplayDesc = ` Dado que en los perfiles mec\xE1nicos no se registran habilidades secundarias de bajo costo o proyectiles de hostigamiento para consumir o cebar el escudo antes de su ${targetAbility.abilityName}, sus oportunidades de iniciaci\xF3n frontal quedan severamente restringidas, oblig\xE1ndolo a buscar \xE1ngulos desde la niebla de guerra, coordinar con aliados para que remuevan la protecci\xF3n o redirigir su control hacia objetivos desprotegidos.`;
+  }
+  if (isBlackShield) {
+    counterplayDesc += ` Adem\xE1s, el Escudo Negro puede ser quebrado mediante suficiente r\xE1faga de da\xF1o m\xE1gico concentrado antes de aplicar controles secundarios (no absorbe da\xF1o f\xEDsico).`;
+  }
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const scopeNote = isAllySpellShield ? "Aplicable a aliados o sobre s\xED mismo (absorbe da\xF1o m\xE1gico y bloquea CC, no da\xF1o f\xEDsico)." : "Protecci\xF3n estrictamente personal (SELF): no puede lanzarse sobre aliados.";
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity,
+    interactionType: "SPELL_SHIELD_COUNTER",
+    sourceAbility: shieldDesc,
+    targetCapability: enemySpellDesc,
+    targetScope: isAllySpellShield ? "ALLY" : "SELF",
+    limitations: [scopeNote],
+    sourceVerification: irA.abilities[shield.abilityKey]?.ccProtection.kind.status ?? irA.abilityMobilitySummary.spellShieldKeys.status,
+    description: impactHeader + counterplayDesc
+  };
+}
+function getAbilityDecisivenessScore(s) {
+  const isUlt = s.reliability === "ULTIMATE" || s.abilityKey === "R";
+  const state = s.state;
+  if (state === "SUPPRESSION") {
+    return isUlt ? 100 : 90;
+  }
+  if (isUlt) {
+    if (["STUN", "KNOCKUP", "CHARM", "TAUNT", "SLEEP"].includes(state)) {
+      return 85;
+    }
+    if (["DISPLACEMENT", "ROOT", "FEAR"].includes(state)) {
+      return 80;
+    }
+    if (state === "SILENCE") {
+      return 60;
+    }
+    return 70;
+  }
+  if (state === "DISPLACEMENT") {
+    return 65;
+  }
+  if (["STUN", "CHARM", "TAUNT", "SLEEP"].includes(state)) {
+    return 60;
+  }
+  if (["ROOT", "FEAR", "KNOCKUP"].includes(state)) {
+    return 55;
+  }
+  if (state === "SILENCE") {
+    return 40;
+  }
+  return 20;
+}
+function findDecisiveBlockableAbility(profile, ir, opts) {
+  if (!profile.appliesStates || profile.appliesStates.length === 0) {
+    return null;
+  }
+  const spellCandidates = profile.appliesStates.filter((s) => {
+    if (s.source === "BASIC_ATTACK" || s.abilityKey === "AA") return false;
+    if (s.state === "SILENCE") return false;
+    if (opts?.excludeAirborne && (s.state === "KNOCKUP" || s.state === "DISPLACEMENT")) {
+      return false;
+    }
+    if (s.state === "ROOT" && s.reliability !== "ULTIMATE" && s.abilityKey !== "R" && ir && isFieldTrue(ir.utility.enchanterSteroid) && !isFieldTrue(ir.crowdControlSummary.hook)) {
+      return false;
+    }
+    return [
+      "SUPPRESSION",
+      "CHARM",
+      "TAUNT",
+      "FEAR",
+      "SLEEP",
+      "DISPLACEMENT",
+      "STUN",
+      "KNOCKUP",
+      "ROOT"
+    ].includes(s.state);
+  });
+  if (spellCandidates.length === 0) return null;
+  const sorted = [...spellCandidates].sort((a, b) => {
+    return getAbilityDecisivenessScore(b) - getAbilityDecisivenessScore(a);
+  });
+  return sorted[0];
+}
+function checkBrushSynergy(champA, profileA, champB, profileB) {
+  if (profileA.createsBrush && profileB.benefitsFromBrush) {
+    return {
+      category: "SYNERGY",
+      intensity: 5,
+      interactionType: "BRUSH_CREATION_LEAP_SYNERGY",
+      description: `Sinergia de maleza artificial: La creaci\xF3n de maleza de ${champA.name} genera arbustos t\xE1cticos en cualquier zona del mapa, permitiendo a ${champB.name} activar continuamente sus saltos pasivos de emboscada sin depender de la vegetaci\xF3n natural del terreno.`
+    };
+  }
+  return null;
+}
+function checkBallDeliverySynergy(champA, profileA, champB, _profileB, context) {
+  if (profileA.isBallDeliveryHost) {
+    const irB = resolveIR(champB.id, context);
+    const isDeliveryDiver = Boolean(
+      isFieldTrue(irB.attackProfile.isMeleeBase) && hasAnyDashOrChargeMobility(irB) && (isFieldTrue(irB.utility.hasAOEInitiation) || isFieldTrue(irB.crowdControlSummary.knockup) || isFieldTrue(irB.abilityMobilitySummary.hasLinearCharge))
+    );
+    if (isDeliveryDiver) {
+      return {
+        category: "SYNERGY",
+        intensity: 5,
+        interactionType: "BALL_DELIVERY_SYNERGY",
+        description: `Portador de esfera e iniciaci\xF3n coordinada: ${champB.name} zambulle hacia la formaci\xF3n enemiga portando la esfera de ${champA.name} (Command: Protect), posicionando Command: Shockwave (R) en el epicentro de la pelea sin tiempo de reacci\xF3n para el rival.`
+      };
+    }
+  }
+  return null;
+}
+function checkRapidAttackBuffSynergy(champA, profileA, champB, profileB) {
+  if (profileA.onHitBuffProvider && profileB.rapidAttackConsumer) {
+    return {
+      category: "SYNERGY",
+      intensity: 5,
+      interactionType: "RAPID_ON_HIT_SYNERGY",
+      description: `Descarga instant\xE1nea de bendici\xF3n al impacto: ${champA.name} otorga potenciaci\xF3n m\xE1gica y ralentizaci\xF3n por impacto; la pasiva de ataques dobles de ${champB.name} consume todas las cargas instant\xE1neamente en un solo intercambio r\xE1pido.`
+    };
+  }
+  return null;
+}
+function checkConcussiveStackingSynergy(champA, profileA, champB, profileB, context) {
+  if (profileA.stackingProcAbility) {
+    const irB = resolveIR(champB.id, context);
+    if (isFieldFalse(irB.attackProfile.isMeleeBase) && isRangeCarryKit(irB)) {
+      const hasContinuousSlow = profileB.appliesStates?.some((s) => s.state === "SLOW");
+      const stickinessNote = hasContinuousSlow ? ` Distinci\xF3n causal: Son exclusivamente los ataques b\xE1sicos de ${champB.name} los que aplican y acumulan marcas pasivas sobre el objetivo; su ralentizaci\xF3n act\xFAa \xFAnicamente como utilidad de espaciado y retenci\xF3n para mantener el rango de autoataque, pero NO genera marcas de forma aut\xF3noma.` : ` Son sus ataques b\xE1sicos los que aplican y acumulan las 4 marcas requeridas para detonar el aturdimiento.`;
+      return {
+        category: "SYNERGY",
+        intensity: 4,
+        interactionType: "CONCUSSIVE_STACKING_SYNERGY",
+        description: `Acumulaci\xF3n remota de marcas pasivas: Los ataques b\xE1sicos a distancia de ${champB.name} aplican y acumulan marcas pasivas de ${champA.name} hasta completar las 4 acumulaciones de aturdimiento.${stickinessNote}`
+      };
+    }
+  }
+  return null;
+}
+function checkRangeExtensionSynergy(champA, profileA, champB, _profileB, context) {
+  if (profileA.grantsBonusRange) {
+    const irB = resolveIR(champB.id, context);
+    if (isRangeCarryKit(irB) && (isFieldTrue(irB.attackProfile.isMeleeBase) || fieldNumOr(irB.attackProfile.baseRange, 999) <= 525)) {
+      return {
+        category: "SYNERGY",
+        intensity: 4,
+        interactionType: "RANGE_EXTENSION_SYNERGY",
+        description: `Ampliaci\xF3n de alcance en escaramuzas: Las fogatas de ${champA.name} incrementan el rango de ataque de ${champB.name}, superando su limitaci\xF3n de corto alcance y permiti\xE9ndole golpear con da\xF1o sostenido desde posiciones seguras.`
+      };
+    }
+  }
+  return null;
+}
+function checkTetheredStunSynergy(champA, profileA, champB, _profileB, context) {
+  if (profileA.tetheredAbilityProxy) {
+    const irB = resolveIR(champB.id, context);
+    if (isFieldTrue(irB.attackProfile.isMeleeBase) && dashIntensityOf(irB) === "HIGH" && (isRangeCarryKit(irB) || isFieldTrue(irB.damageProfile.delayedExecute))) {
+      return {
+        category: "SYNERGY",
+        intensity: 4,
+        interactionType: "TETHERED_DELIVERY_SYNERGY",
+        description: `Aturdimiento anclado en zambullida veloz: El v\xEDnculo protector de ${champA.name} (Bastion) proyecta su aturdimiento canalizado directamente desde la posici\xF3n de ${champB.name} mientras \xE9ste zambulle con m\xE1xima velocidad sobre la retaguardia enemiga.`
+      };
+    }
+  }
+  return null;
+}
+function checkDeathPreventionChainSynergy(champA, _profileA, champB, profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  if (hasDeathPreventionAbility(irA) && profileB.hasDeathDelay) {
+    return {
+      category: "SYNERGY",
+      intensity: 4,
+      interactionType: "DEATH_DELAY_CHAIN_SYNERGY",
+      description: `Cadena de supervivencia e inmunidad terminal: La zona de protecci\xF3n que impide la muerte de ${champA.name} (Lamb's Respite) combinada con el rescate de combate de ${champB.name} (Bailout) otorga ventanas dobles de supervivencia para reiniciar habilidades y revertir peleas desfavorables.`
+    };
+  }
+  return null;
+}
+function checkEnchanterHypercarrySynergy(champA, profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  if (isFieldTrue(irA.utility.enchanterSteroid) && isFieldFalse(irB.attackProfile.isMeleeBase) && isRangeCarryKit(irB)) {
+    const lateB = irB.macroAndTemporal.latePower.value;
+    const scalingB = irB.macroAndTemporal.scaling.value;
+    const earlyB = irB.macroAndTemporal.earlyPower.value;
+    const sustainA = irA.macroAndTemporal.laneSustain.value;
+    const isTrueHypercarry = Boolean(
+      lateB === "VERY_HIGH" && (scalingB === "HIGH" || scalingB === "VERY_HIGH") && earlyB !== "VERY_HIGH" || irB.damageProfile.cadence.value === "ON_HIT_HYPERCARRY" && (lateB === "VERY_HIGH" || lateB === "HIGH" && earlyB !== "VERY_HIGH")
+    );
+    const offensiveBuffs = [];
+    if (profileA.grantsAttackSpeed) {
+      offensiveBuffs.push("la potenciaci\xF3n de velocidad de ataque");
+    }
+    if (profileA.onHitBuffProvider) {
+      offensiveBuffs.push("la potenciaci\xF3n de da\xF1o m\xE1gico al impacto");
+    }
+    if (profileA.grantsBonusRange) {
+      offensiveBuffs.push("la ampliaci\xF3n de rango de ataque");
+    }
+    const defensiveBuffs = [];
+    if (profileA.speedGate) {
+      defensiveBuffs.push("la aceleraci\xF3n de movimiento para kiting");
+    }
+    if (sustainA === "HIGH" || sustainA === "VERY_HIGH") {
+      defensiveBuffs.push("el sostenimiento y curaci\xF3n continua");
+    }
+    if (isFieldTrue(irA.crowdControlSummary.disengagePeel)) {
+      defensiveBuffs.push("las herramientas de disengage y control de espacio");
+    }
+    if (hasAllyDiveRescueAbility(irA)) {
+      defensiveBuffs.push("el rescate directo de aliados");
+    }
+    if (profileA.hasDeathDelay) {
+      defensiveBuffs.push("la postergaci\xF3n de muerte en combate");
+    }
+    if (defensiveBuffs.length === 0 || isFieldTrue(irA.survivability.passiveShield) || isFieldTrue(irA.utility.enchanterSteroid)) {
+      if (!defensiveBuffs.includes("los escudos protectores y mitigaci\xF3n de da\xF1o")) {
+        defensiveBuffs.push("los escudos protectores y mitigaci\xF3n de da\xF1o");
+      }
+    }
+    const hasOffensiveSteroid = offensiveBuffs.length > 0;
+    const targetDesc = isTrueHypercarry ? `al hipercarry de escalado tard\xEDo ${champB.name}` : `al tirador de da\xF1o sostenido ${champB.name}`;
+    if (hasOffensiveSteroid) {
+      const allBenefits = [...offensiveBuffs, ...defensiveBuffs].join(", ");
+      const title = isTrueHypercarry ? "Sinergia de habilitaci\xF3n ofensiva de hipercarry" : "Sinergia de potenciaci\xF3n de da\xF1o sostenido";
+      const intensity = isTrueHypercarry ? 5 : 4;
+      return {
+        category: "SYNERGY",
+        intensity,
+        interactionType: "ENCHANTER_HYPERCARRY_SYNERGY",
+        description: `${title}: ${allBenefits.charAt(0).toUpperCase() + allBenefits.slice(1)} de ${champA.name} potencian la cadencia y protegen ${targetDesc}, maximizando su rendimiento ofensivo en peleas front-to-back.`
+      };
+    } else {
+      const allDefensive = defensiveBuffs.join(", ");
+      const title = isTrueHypercarry ? "Sinergia de protecci\xF3n defensiva para hipercarry" : "Sinergia de protecci\xF3n y preservaci\xF3n defensiva";
+      const intensity = isTrueHypercarry ? 5 : 4;
+      return {
+        category: "SYNERGY",
+        intensity,
+        interactionType: "ENCHANTER_HYPERCARRY_SYNERGY",
+        description: `${title}: ${allDefensive.charAt(0).toUpperCase() + allDefensive.slice(1)} de ${champA.name} blindan y protegen ${targetDesc}, asegurando su supervivencia y permanencia en combate sin depender de esteroides ofensivos directos.`
+      };
+    }
+  }
+  return null;
+}
+function checkLoversDuoSynergy(champA, profileA, champB, profileB) {
+  if (profileA.loversDuoPartner && profileA.loversDuoPartner === champB.id.toLowerCase()) {
+    return {
+      category: "SYNERGY",
+      intensity: 5,
+      interactionType: "LOVERS_DUO_SYNERGY",
+      description: `Sinergia de d\xFAo coordinado: Rakan posee rango de salto extendido hacia Xayah con Battle Dance, facilitando alinear plumas para Bladecaller y permitiendo una retirada conjunta sincronizada con Lover's Leap.`
+    };
+  }
+  return null;
+}
+function checkLockAndBurstSynergy(champA, profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  const isSlowDefensiveWardenA = Boolean(
+    dashIntensityOf(irA) === "LOW" && !isFieldTrue(irA.utility.hasAOEInitiation) && !isFieldTrue(irA.crowdControlSummary.pointAndClickCC) && !isFieldTrue(irA.crowdControlSummary.hook) && (hasAllyDiveRescueAbility(irA) || isFieldTrue(irA.crowdControlSummary.antiDashZone))
+  );
+  const hasReliableSuppressionA = Boolean(
+    isFieldTrue(irA.crowdControlSummary.suppression) && !isSlowDefensiveWardenA && (hasAnyDashOrChargeMobility(irA) || isFieldTrue(irA.abilityMobilitySummary.hasLinearCharge) || isFieldFalse(irA.attackProfile.isMeleeBase) || isFieldTrue(irA.utility.hasAOEInitiation))
+  );
+  const isOffensiveInitiatorA = Boolean(
+    !isFieldTrue(irA.utility.enchanterSteroid) && !isSlowDefensiveWardenA && (hasReliableSuppressionA || isFieldTrue(irA.crowdControlSummary.pointAndClickCC) && (hasAnyDashOrChargeMobility(irA) || isFieldTrue(irA.abilityMobilitySummary.hasLinearCharge) || isFieldTrue(irA.utility.hasAOEInitiation) || isFieldTrue(irA.crowdControlSummary.knockup) || isFieldTrue(irA.crowdControlSummary.wallStun) || isFieldFalse(irA.attackProfile.isMeleeBase)))
+  );
+  const hasAggressiveFollowupMobilityB = Boolean(
+    dashIntensityOf(irB) === "HIGH" || hasBlinkAbility(irB) || isFieldTrue(irB.attackProfile.isMeleeBase) && hasAnyDashOrChargeMobility(irB)
+  );
+  const hasBurstFollowup = Boolean(
+    !isFieldTrue(irB.utility.enchanterSteroid) && !isFieldTrue(irB.survivability.inflatedResistancesTank) && hasAggressiveFollowupMobilityB && (isFieldTrue(irB.damageProfile.delayedExecute) || isFieldTrue(irB.damageProfile.percentMaxHp) || irB.damageProfile.primaryStyle.value === "MAGIC")
+  );
+  if (isOffensiveInitiatorA && hasBurstFollowup) {
+    const lockSpell = profileA.appliesStates?.find(
+      (s) => s.reliability !== "CONDITIONAL" && (s.state === "SUPPRESSION" || s.state === "KNOCKUP" || s.state === "STUN" || s.state === "ROOT")
+    );
+    if (!lockSpell && !hasReliableSuppressionA && !isFieldTrue(irA.crowdControlSummary.pointAndClickCC)) {
+      return null;
+    }
+    const spellLabel = lockSpell ? `${lockSpell.abilityName} (${lockSpell.abilityKey})` : "control de objetivo directo";
+    const controlNoun = lockSpell ? lockSpell.state === "SUPPRESSION" ? "supresi\xF3n directa" : lockSpell.state === "KNOCKUP" ? "derribo y control focalizado" : "control de objetivo directo" : hasReliableSuppressionA ? "supresi\xF3n directa" : isFieldTrue(irA.crowdControlSummary.knockup) ? "derribo y control focalizado" : "control de objetivo directo";
+    return {
+      category: "SYNERGY",
+      intensity: 4,
+      interactionType: "LOCK_AND_BURST_SYNERGY",
+      description: `Iniciaci\xF3n focalizada y seguimiento coordinado: ${spellLabel} de ${champA.name} aporta ${controlNoun} sobre el objetivo prioritario, facilitando que ${champB.name} encadene su movilidad y da\xF1o sin margen de escape.`
+    };
+  }
+  return null;
+}
+function checkUltimateStealThreat(champA, profileA, champB, _profileB, context) {
+  if (!profileA.hijacksEnemyUlt) return null;
+  const irB = resolveIR(champB.id, context);
+  const isGameChangingUlt = Boolean(
+    isFieldTrue(irB.utility.hasAOEInitiation) || isFieldTrue(irB.crowdControlSummary.knockup) && isFieldTrue(irB.survivability.inflatedResistancesTank) || hasSustainedCCImmunity(irB)
+  );
+  if (!isGameChangingUlt) return null;
+  const category = getEnemyRelationCategory(champA, champB, context, true);
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 5,
+    interactionType: "ULTIMATE_STEAL_THREAT",
+    description: `Apropiaci\xF3n de definitiva decisiva: ${champA.name} convierte la mayor herramienta de ${champB.name} en su contra al robar su definitiva de combate y ejecutarla con altos escalados ofensivos, superando o neutralizando su impacto en peleas grupales.`
+  };
+}
+function checkPointAndClickDiveThreat(champA, _profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  const hasHook = isFieldTrue(irA.crowdControlSummary.hook);
+  const hasPointClickDive = Boolean(
+    (isFieldTrue(irA.crowdControlSummary.pointAndClickCC) || isFieldTrue(irA.crowdControlSummary.suppression) || hasHook) && (hasAnyDashOrChargeMobility(irA) || isFieldTrue(irA.abilityMobilitySummary.hasLinearCharge) || hasHook)
+  );
+  const isImmobileMarksman = Boolean(
+    isFieldFalse(irB.attackProfile.isMeleeBase) && isRangeCarryKit(irB) && (isFieldTrue(irB.survivability.lowMobilitySquishy) || dashIntensityOf(irB) === "NONE")
+  );
+  if (!hasPointClickDive || !isImmobileMarksman) return null;
+  const category = getEnemyRelationCategory(champA, champB, context, !isDirectLaneCombat(champA, champB, context));
+  const toolName = hasHook ? "iniciaci\xF3n con gancho directo" : "iniciaci\xF3n y control punto por punto";
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 4,
+    interactionType: "POINT_CLICK_DIVE_THREAT",
+    description: `Iniciaci\xF3n focalizada sobre tirador inm\xF3vil: La ${toolName} de ${champA.name} sobrepasa la primera l\xEDnea para fijar a ${champB.name}, quien carece de herramientas de movilidad r\xE1pida para distanciarse antes de ser alcanzado.`
+  };
+}
+function checkPointAndClickCCSkirmisherThreat(champA, _profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  const hasPointClickCC = isFieldTrue(irA.crowdControlSummary.pointAndClickCC);
+  const isHighMobilitySkirmisher = Boolean(isFieldTrue(irB.attackProfile.isMeleeBase) && dashIntensityOf(irB) === "HIGH");
+  if (!hasPointClickCC || !isHighMobilitySkirmisher) return null;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 4,
+    interactionType: "POINT_CLICK_SKIRMISHER_LOCKDOWN",
+    sourceAbility: `Control de objetivo directo (${champA.name})`,
+    targetCapability: `Movilidad por deslizamientos (${champB.name})`,
+    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
+    phaseScope: "ALL_PHASES",
+    frequency: "ROTATIONAL",
+    strategicWeight: "HIGH",
+    description: `Bloqueo directo de movilidad en intercambios: El control de masas con objetivo directo de ${champA.name} frena en seco las secuencias de deslizamientos de ${champB.name}, asegurando intercambios favorables antes de que pueda reposicionarse.`
+  };
+}
+function checkAntiHealSustainCounter(champA, profileA, champB, _profileB, context) {
+  const antiHeal = profileA.appliesStates?.find((s) => s.state === "ANTI_HEAL");
+  if (!antiHeal) return null;
+  const irB = resolveIR(champB.id, context);
+  const sustainB = irB.macroAndTemporal.laneSustain.value;
+  const hasHeavySustain = Boolean(
+    sustainB === "VERY_HIGH" || sustainB === "HIGH" && !isFieldTrue(irB.survivability.lowMobilitySquishy)
+  );
+  if (!hasHeavySustain) return null;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  const isUltOnly = antiHeal.reliability === "ULTIMATE" || antiHeal.abilityKey === "R";
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: isUltOnly ? 3 : 4,
+    isConditional: true,
+    interactionType: "ANTI_HEAL_COUNTER",
+    sourceAbility: `${antiHeal.abilityName} (${antiHeal.abilityKey})`,
+    targetCapability: "Sostenimiento y curaci\xF3n en combate",
+    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
+    phaseScope: isUltOnly ? "TEAMFIGHT" : "ALL_PHASES",
+    frequency: isUltOnly ? "ULTIMATE_CD" : "ROTATIONAL",
+    avoidability: `${champB.name} puede espaciar sus curaciones o salir del \xE1rea mientras ${antiHeal.abilityName} est\xE9 activa.`,
+    conditionalityDescription: `Aplicado \xFAnicamente al impactar o permanecer dentro de ${antiHeal.abilityName} (${antiHeal.abilityKey}).`,
+    strategicWeight: isUltOnly ? "MODERATE" : "HIGH",
+    sourceVerification: irB.macroAndTemporal.laneSustain.status,
+    description: `Reducci\xF3n nativa de curaci\xF3n: ${antiHeal.abilityName} (${antiHeal.abilityKey}) de ${champA.name} aplica Heridas Graves de forma condicional, mitigando la regeneraci\xF3n y robo de vida de ${champB.name} sin requerir inversi\xF3n temprana de oro. No obstante, ${champB.name} puede salir de la zona o retrasar su curaci\xF3n hasta que el efecto expire.`
+  };
+}
+function checkUntargetabilityAccessCounter(champA, profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  const untargetKeys = irA.abilityMobilitySummary.untargetabilityKeys.value !== "UNKNOWN" ? irA.abilityMobilitySummary.untargetabilityKeys.value : [];
+  const untargetSlot = untargetKeys[0];
+  const untargetable = profileA.invulnerability?.type === "UNTARGETABLE" ? profileA.invulnerability : untargetSlot ? { abilityKey: untargetSlot, abilityName: getAbilityNameFromIR(irA, untargetSlot) } : hasUntargetabilityAbility(irA) ? { abilityKey: "", abilityName: "su ventana defensiva de intargetabilidad" } : null;
+  if (!untargetable) return null;
+  const hasTargetedThreat = Boolean(
+    isFieldTrue(irB.damageProfile.delayedExecute) || isFieldTrue(irB.crowdControlSummary.pointAndClickCC) || isFieldTrue(irB.utility.hasMajorProjectileUlt)
+  );
+  if (!hasTargetedThreat) return null;
+  const abilityLabel = untargetable.abilityKey ? `${untargetable.abilityName} (${untargetable.abilityKey})` : untargetable.abilityName;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 3,
+    isConditional: true,
+    interactionType: "UNTARGETABILITY_ACCESS",
+    sourceAbility: abilityLabel,
+    targetCapability: "Habilidades dirigidas / proyectiles clave / remates retardados",
+    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
+    phaseScope: "ALL_PHASES",
+    frequency: "ROTATIONAL",
+    avoidability: `${champB.name} puede forzar primero la intargetabilidad antes de comprometer su habilidad principal.`,
+    conditionalityDescription: "Depende del reflejo y sincronizaci\xF3n temporal durante el lanzamiento enemigo.",
+    strategicWeight: "MODERATE",
+    targetScope: "SELF",
+    sourceVerification: untargetSlot ? irA.abilities[untargetSlot].ccProtection.kind.status : irA.abilityMobilitySummary.untargetabilityKeys.status,
+    description: `Evasi\xF3n por intargetabilidad: ${abilityLabel} de ${champA.name} permite esquivar proyectiles decisivos, controles dirigidos o detonaciones de ${champB.name} si se sincroniza exactamente con su lanzamiento. No obstante, tras consumir esa ventana defensiva, ${champA.name} queda vulnerable durante el enfriamiento.`
+  };
+}
+function checkSilenceLinearChargeCounter(champA, profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  if (!isFieldTrue(irA.crowdControlSummary.silence) || !isFieldTrue(irB.abilityMobilitySummary.hasLinearCharge)) return null;
+  const silenceState = profileA.appliesStates?.find((s) => s.state === "SILENCE");
+  const category = getEnemyRelationCategory(champA, champB, context);
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 3,
+    isConditional: true,
+    interactionType: "SILENCE_LINEAR_CHARGE",
+    sourceAbility: silenceState ? `${silenceState.abilityName} (${silenceState.abilityKey})` : `Silencio (${champA.name})`,
+    targetCapability: "Embestida / carga lineal",
+    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
+    phaseScope: "SKIRMISH",
+    frequency: "ROTATIONAL",
+    avoidability: "El iniciador puede rodear la zona de silencio o esperar su enfriamiento.",
+    strategicWeight: "MODERATE",
+    description: `Interrupci\xF3n de carga frontal: El silencio de ${champA.name} corta inmediatamente la aceleraci\xF3n y conducci\xF3n de la embestida de ${champB.name}. El iniciador debe rodear la zona de control o esperar a que la habilidad defensiva sea gastada.`
+  };
+}
+function checkPerimeterStunVsChargeCounter(champA, _profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  if (!isFieldTrue(irA.crowdControlSummary.perimeterStun) || !isFieldTrue(irB.abilityMobilitySummary.hasLinearCharge)) return null;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 3,
+    isConditional: true,
+    interactionType: "PERIMETER_STUN_VS_CHARGE",
+    sourceAbility: `Per\xEDmetro de aturdimiento (${champA.name})`,
+    targetCapability: "Embestida lineal",
+    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
+    phaseScope: "TEAMFIGHT",
+    frequency: "ROTATIONAL",
+    avoidability: "Buscar flanqueo o activar inmunidad a desplazamientos (si posee) para cruzar el muro.",
+    strategicWeight: "MODERATE",
+    description: `Barrera perimetral contra embestida: El per\xEDmetro de aturdimiento de ${champA.name} frena en seco las carreras lineales de ${champB.name}. El campe\xF3n de embestida debe buscar \xE1ngulos de flanqueo con visi\xF3n o esperar a que la jaula sea colocada.`
+  };
+}
+function checkAllyRescueVsSuppressionCounter(champA, _profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  if (!hasAllyDiveRescueAbility(irA) || !isFieldTrue(irB.crowdControlSummary.suppression)) return null;
+  const category = getEnemyRelationCategory(champA, champB, context);
+  return {
+    category,
+    advantagedChampId: champA.id,
+    intensity: 4,
+    interactionType: "ALLY_RESCUE_VS_SUPPRESSION",
+    sourceAbility: `Rescate aliado (${champA.name})`,
+    targetCapability: "Supresi\xF3n de objetivo \xFAnico",
+    targetScope: "ALLY",
+    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
+    phaseScope: "ALL_PHASES",
+    frequency: "ROTATIONAL",
+    avoidability: "El supresor debe aislar primero al protector antes de comprometer la supresi\xF3n.",
+    strategicWeight: "HIGH",
+    sourceVerification: irA.survivability.allyRescue.status,
+    description: `Rescate ante control terminal: La habilidad de absorci\xF3n o rescate aliado de ${champA.name} permite extraer o blindar a un compa\xF1ero atrapado por la supresi\xF3n de ${champB.name}, neutralizando el aislamiento. El supresor debe intentar aislar al protector primero.`
+  };
+}
+function checkAOEWomboSynergy(champA, _profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  if (isFieldTrue(irA.utility.hasAOEInitiation) && isFieldTrue(irB.utility.hasAOEInitiation) && champA.id !== champB.id) {
+    return {
+      category: "SYNERGY",
+      intensity: 4,
+      interactionType: "AOE_WOMBO_SYNERGY",
+      sourceAbility: "Iniciaci\xF3n en \xE1rea coordinada",
+      targetCapability: "Cadena de control y da\xF1o en \xE1rea",
+      directness: "DIRECT",
+      phaseScope: "TEAMFIGHT",
+      frequency: "ULTIMATE_CD",
+      strategicWeight: "HIGH",
+      description: `Iniciaci\xF3n y da\xF1o concentrado en \xE1rea: Las capacidades de control e impacto masivo de ${champA.name} y ${champB.name} se complementan en peleas agrupadas para ejecutar una cadena de da\xF1o en \xE1rea coordinada.`
+    };
+  }
+  return null;
+}
+function checkLaneRangeAdvantage(champA, _profileA, champB, _profileB, context) {
+  const irA = resolveIR(champA.id, context);
+  const irB = resolveIR(champB.id, context);
+  const earlyRangeA = fieldNumOr(irA.attackProfile.earlyRange, fieldNumOr(irA.attackProfile.baseRange, 0));
+  const earlyRangeB = fieldNumOr(irB.attackProfile.earlyRange, fieldNumOr(irB.attackProfile.baseRange, 0));
+  const meleeEarlyA = isFieldTrue(irA.attackProfile.isMeleeEarly);
+  const meleeEarlyB = isFieldTrue(irB.attackProfile.isMeleeEarly);
+  if (meleeEarlyA || meleeEarlyB || earlyRangeA === 0 || earlyRangeB === 0) return null;
+  const isDifferentLane = typeof context === "object" && context.roleA && context.roleB && !areSameLane(context.roleA, context.roleB);
+  if (isDifferentLane) return null;
+  const isAttachedOrDependent = Boolean(
+    isFieldTrue(irA.abilityMobilitySummary.requiresAllyTarget) || isFieldTrue(irB.abilityMobilitySummary.requiresAllyTarget)
+  );
+  const roleA = typeof context === "object" ? context.roleA?.toUpperCase() : void 0;
+  const roleB = typeof context === "object" ? context.roleB?.toUpperCase() : void 0;
+  const isDuoCrossRole = roleA === "ADC" && roleB === "SUPPORT" || roleA === "SUPPORT" && roleB === "ADC";
+  if (isAttachedOrDependent || isDuoCrossRole) return null;
+  const higher = earlyRangeA > earlyRangeB ? champA : champB;
+  const lower = earlyRangeA > earlyRangeB ? champB : champA;
+  const higherRange = Math.max(earlyRangeA, earlyRangeB);
+  const lowerRange = Math.min(earlyRangeA, earlyRangeB);
+  const higherIR = earlyRangeA > earlyRangeB ? irA : irB;
+  const lowerIR = earlyRangeA > earlyRangeB ? irB : irA;
+  const rangeDiff = higherRange - lowerRange;
+  if (rangeDiff < 100 || lowerRange > 550 || higher.id === lower.id) return null;
+  const profileLower = getAbilityEffectProfile(lower.id);
+  const lowerTeamfightRange = fieldNumOr(lowerIR.attackProfile.teamfightRange, fieldNumOr(lowerIR.attackProfile.baseRange, 0));
+  const hasLowerDynamicRangeExtension = Boolean(
+    lowerTeamfightRange >= higherRange || profileLower?.grantsBonusRange
+  );
+  if (hasLowerDynamicRangeExtension) return null;
+  if (isFieldTrue(higherIR.crowdControlSummary.blind) || isFieldTrue(lowerIR.crowdControlSummary.blind)) return null;
+  const bothSpellcasters = !isRangeCarryKit(higherIR) && !isRangeCarryKit(lowerIR) && higherIR.damageProfile.primaryStyle.value === "MAGIC" && lowerIR.damageProfile.primaryStyle.value === "MAGIC";
+  const lowerEffRange = lowerIR.macroAndTemporal.effectiveRange.value;
+  const lowerPoke = lowerIR.macroAndTemporal.poke.value;
+  const lowerHasEqualOrGreaterAbilityRange = bothSpellcasters && (lowerEffRange === "LONG" || lowerPoke === "HIGH" || lowerPoke === "VERY_HIGH");
+  if (bothSpellcasters && lowerHasEqualOrGreaterAbilityRange) return null;
+  const higherPoke = higherIR.macroAndTemporal.poke.value;
+  const higherTradesWithBasicAttacks = Boolean(
+    isRangeCarryKit(higherIR) || higherRange >= 650 && higherPoke !== "NONE"
+  );
+  if (!higherTradesWithBasicAttacks) return null;
+  return {
+    category: "MATCHUP",
+    advantagedChampId: higher.id,
+    intensity: 3,
+    interactionType: "RANGE_SPACING_ADVANTAGE",
+    sourceAbility: `Alcance base en l\xEDnea (${higherRange} vs ${lowerRange})`,
+    targetCapability: "Espaciado temprano en l\xEDnea",
+    directness: "DIRECT",
+    phaseScope: "LANE",
+    frequency: "CONSTANT",
+    strategicWeight: "MODERATE",
+    sourceVerification: worstStatus([higherIR.attackProfile.earlyRange.status, lowerIR.attackProfile.earlyRange.status]),
+    description: `Ventaja de rango y presi\xF3n de hostigamiento: El mayor alcance de ataques b\xE1sicos de ${higher.name} (${higherRange}) le permite desgastar y zonear a ${lower.name} (${lowerRange}) en fases tempranas. No obstante, ${lower.name} puede responder con all-in si ${higher.name} gasta sus recursos de desenganche.`
+  };
+}
+
+// src/utils/relationshipEngine.ts
+function areSameLane(roleA, roleB) {
+  if (!roleA || !roleB) return false;
+  const rA = roleA.toUpperCase();
+  const rB = roleB.toUpperCase();
+  if (rA === rB) return true;
+  if ((rA === "ADC" || rA === "SUPPORT" || rA === "BOT") && (rB === "ADC" || rB === "SUPPORT" || rB === "BOT")) {
+    return true;
+  }
+  return false;
+}
+function isDirectLaneCombat(champA, champB, context) {
+  if (typeof context === "object" && context.roleA && context.roleB) {
+    return areSameLane(context.roleA, context.roleB);
+  }
+  const rolesA = getChampRoles(champA);
+  const rolesB = getChampRoles(champB);
+  const sharedRole = rolesA.some((r) => rolesB.includes(r));
+  if (sharedRole) return true;
+  const isBotA = rolesA.includes("ADC") || rolesA.includes("SUPPORT");
+  const isBotB = rolesB.includes("ADC") || rolesB.includes("SUPPORT");
+  if (isBotA && isBotB) return true;
+  return false;
+}
+function hasStructurePressure(champId) {
+  const cap2 = getChampionCapabilities(champId);
+  const lane = getChampionLaneProfile(champId);
+  if (!cap2 || !lane) return false;
+  if (cap2.utility?.inflatedResistancesTank) return false;
+  const isMeleeStructureShredder = cap2.isMelee && cap2.offensive?.isAutoAttackReliant && (lane.sideLanePressure === "HIGH" || lane.sideLanePressure === "VERY_HIGH");
+  const hasStructureSummons = Boolean(cap2.utility?.createsTerrain);
+  const hasIsolatedLethality = Boolean(lane.sideLanePressure === "VERY_HIGH" && (cap2.offensive?.hasTrueDamage || cap2.offensive?.hasPercentMaxHp));
+  return isMeleeStructureShredder || hasStructureSummons || hasIsolatedLethality;
+}
+function isGeneralizedSplitPusher(champId) {
+  const cap2 = getChampionCapabilities(champId);
+  const lane = getChampionLaneProfile(champId);
+  if (!cap2 || !lane) return false;
+  if (cap2.utility?.inflatedResistancesTank) return false;
+  if (!cap2.isMelee) return false;
+  const isVeryHighSide = lane.sideLanePressure === "VERY_HIGH";
+  const isHighSide = lane.sideLanePressure === "HIGH";
+  if (!isVeryHighSide && !isHighSide) return false;
+  const isScaling = lane.scaling === "HIGH" || lane.scaling === "VERY_HIGH" || lane.latePower === "HIGH" || lane.latePower === "VERY_HIGH";
+  if (!isScaling) return false;
+  if (!hasStructurePressure(champId)) return false;
+  const hasDedicatedSplitPusherMechanics = Boolean(
+    cap2.defensive?.hasBasicAttackImmunity || cap2.defensive?.hasDeathPrevention || cap2.utility?.createsTerrain || isVeryHighSide && (cap2.offensive?.hasTrueDamage || cap2.offensive?.hasPercentMaxHp)
+  );
+  if (isVeryHighSide && hasDedicatedSplitPusherMechanics) return true;
+  if (isHighSide && (cap2.defensive?.hasBasicAttackImmunity || cap2.defensive?.hasDeathPrevention || cap2.utility?.createsTerrain)) return true;
+  return false;
+}
+function isPeelerChampion(champId) {
+  const caps = getChampionCapabilities(champId);
+  if (!caps) return false;
+  const isPrimaryCarry = Boolean(
+    caps.offensive?.isOnHitHypercarry || !caps.isMelee && caps.offensive?.isAutoAttackReliant && caps.attackRange >= 525 && !caps.utility?.hasEnchanterSteroid
+  );
+  if (isPrimaryCarry) return false;
+  const isSelfishSkirmisherOrAssassin = Boolean(
+    caps.isMelee && !caps.utility?.inflatedResistancesTank && !caps.utility?.hasEnchanterSteroid && !caps.defensive?.hasAllyRescue
+  );
+  if (isSelfishSkirmisherOrAssassin) return false;
+  const hasAllyRescue = Boolean(caps.defensive?.hasAllyRescue);
+  const hasEnchanterSteroid = Boolean(caps.utility?.hasEnchanterSteroid);
+  const hasAntiDashZone = Boolean(caps.crowdControl?.createsAntiDashZone);
+  const hasProtectiveInvulnerability = Boolean(caps.defensive?.hasInvulnerability && caps.utility?.inflatedResistancesTank);
+  const hasProtectiveInterception = Boolean(caps.defensive?.hasProjectileWall && caps.utility?.inflatedResistancesTank);
+  const hasDedicatedDisengage = Boolean(
+    caps.crowdControl?.hasDisengagePeel && (caps.utility?.inflatedResistancesTank || !caps.isMelee)
+  );
+  return hasAllyRescue || hasEnchanterSteroid || hasAntiDashZone || hasProtectiveInvulnerability || hasProtectiveInterception || hasDedicatedDisengage;
+}
+
 // src/engines/interactions/deriver.ts
 var TIER_WEIGHT = { 1: 1, 2: 0.6, 3: 0.25, 4: 0.05, 5: 0 };
 var HARD_CC_STATES = /* @__PURE__ */ new Set([
@@ -30705,1762 +32758,6 @@ function scanBoardInteractions(allies, enemies, opts = {}) {
     enemies.map((id) => getCanonicalChampionIR(id)),
     opts
   );
-}
-
-// src/utils/mechanicalInteractions.ts
-function evaluateAllMechanicalInteractions(champA, champB, context) {
-  if (!champA || !champB || champA.id === champB.id) {
-    return [];
-  }
-  const isAlly = context === "ALLY" || typeof context === "object" && (context.relationshipType === "ALLY" || context.sideA && context.sideB && context.sideA === context.sideB);
-  const isEnemy = context === "ENEMY" || typeof context === "object" && (context.relationshipType === "ENEMY" || context.sideA && context.sideB && context.sideA !== context.sideB);
-  const profileA = getAbilityEffectProfile(champA.id, champA.name);
-  const profileB = getAbilityEffectProfile(champB.id, champB.name);
-  const scoreCandidate = (cand) => {
-    const ew = cand.evidenceWeight ?? (cand.confidence === "LOW" ? 0.45 : cand.confidence === "MEDIUM" ? 0.78 : 1);
-    let score = cand.intensity * 100 * ew;
-    if (cand.description.includes("definitiva") || cand.description.includes("supresi\xF3n") || cand.mechanicalClass === "CC_IMMUNITY" || cand.mechanicalClass === "SPELL_SHIELD") {
-      score += 40 * ew;
-    }
-    if ([
-      "MECHANICAL_UPGRADE",
-      "STATE_REACTION",
-      "TERRAIN_COMBO",
-      "CONCUSSIVE_STACKING_SYNERGY",
-      "RANGE_AMPLIFICATION_SYNERGY",
-      "SPELL_SHIELD_COUNTER",
-      "CC_IMMUNITY_COUNTER",
-      "GROUNDING_ANTI_DASH",
-      "PROJECTILE_INTERCEPTION",
-      "TRUE_SIGHT_STEALTH_REVEAL",
-      "RESISTANCE_SHRED_TANK",
-      "PERCENT_TRUE_DAMAGE_COUNTER",
-      "TANK_BUSTING_COUNTER",
-      "INVULNERABILITY_BURST_COUNTER",
-      "SILENCE_CHANNEL_INTERRUPT",
-      "CHANNEL_INTERRUPT",
-      "BASIC_ATTACK_DENIAL",
-      "ANTI_HEAL_COUNTER",
-      "SHIELD_BREAK_COUNTER",
-      "BRUSH_CREATION_LEAP_SYNERGY",
-      "BALL_DELIVERY_SYNERGY",
-      "RAPID_ON_HIT_SYNERGY",
-      "LOVERS_DUO_SYNERGY",
-      "ULTIMATE_STEAL_THREAT"
-    ].includes(cand.interactionType)) {
-      score += 30;
-    }
-    if (!cand.isConditional) {
-      score += 15;
-    }
-    return score;
-  };
-  const results = [];
-  if (!isEnemy) {
-    const allyCandidates = [];
-    const testSynergy = (fn) => {
-      const resAB = fn(champA, profileA, champB, profileB);
-      if (resAB) allyCandidates.push(resAB);
-      const resBA = fn(champB, profileB, champA, profileA);
-      if (resBA) allyCandidates.push(resBA);
-    };
-    testSynergy(checkBrushSynergy);
-    testSynergy(checkLoversDuoSynergy);
-    testSynergy(checkBallDeliverySynergy);
-    testSynergy(checkRapidAttackBuffSynergy);
-    testSynergy(checkConcussiveStackingSynergy);
-    testSynergy(checkRangeExtensionSynergy);
-    testSynergy(checkTetheredStunSynergy);
-    testSynergy(checkDeathPreventionChainSynergy);
-    testSynergy(checkEnchanterHypercarrySynergy);
-    testSynergy(checkLockAndBurstSynergy);
-    testSynergy(checkConditionalEffectUpgrade);
-    testSynergy(checkStateReactions);
-    testSynergy(checkTerrainCombos);
-    const aoeWombo = checkAOEWomboSynergy(champA, profileA, champB, profileB);
-    if (aoeWombo) allyCandidates.push(aoeWombo);
-    const pokeInteraction = checkDualPokeSiege(champA, profileA, champB, profileB);
-    if (pokeInteraction) allyCandidates.push(pokeInteraction);
-    results.push(...allyCandidates);
-  }
-  if (!isAlly) {
-    const enemyCandidates = [];
-    const enemyEvaluators = [
-      checkSpellShieldCounter,
-      checkSilenceChannelInterruption,
-      checkCCImmunityCounter,
-      checkDamageReductionMitigation,
-      checkAntiAttackCounter,
-      checkGroundingAntiDashCounter,
-      checkProjectileInterceptionCounter,
-      checkInvulnerabilityBurstCounter,
-      checkUntargetabilityAccessCounter,
-      checkTrueSightStealthCounter,
-      checkResistanceShredTankCounter,
-      checkTankBustingCounter,
-      checkAntiHealSustainCounter,
-      checkShieldBreakCounter,
-      checkBacklineDiveAccessThreat,
-      checkGlobalInterventionCounter,
-      checkUltimateStealThreat,
-      checkPointAndClickDiveThreat,
-      checkPointAndClickCCSkirmisherThreat,
-      checkSilenceLinearChargeCounter,
-      checkPerimeterStunVsChargeCounter,
-      checkAllyRescueVsSuppressionCounter
-    ];
-    for (const evalFn of enemyEvaluators) {
-      const counterA = evalFn(champA, profileA, champB, profileB, context);
-      if (counterA) enemyCandidates.push(counterA);
-      const counterB = evalFn(champB, profileB, champA, profileA, context);
-      if (counterB) enemyCandidates.push(counterB);
-    }
-    const rangeAdvantage = checkLaneRangeAdvantage(champA, profileA, champB, profileB, context);
-    if (rangeAdvantage) enemyCandidates.push(rangeAdvantage);
-    results.push(...enemyCandidates);
-  }
-  const inferMechanicalClass = (it) => {
-    switch (it) {
-      case "CLEANSE_COUNTER":
-        return "CLEANSE";
-      case "CC_IMMUNITY_COUNTER":
-        return "CC_IMMUNITY";
-      case "UNSTOPPABLE_WINDOW_COUNTER":
-        return "UNSTOPPABLE";
-      case "SPELL_SHIELD_COUNTER":
-        return "SPELL_SHIELD";
-      case "DAMAGE_REDUCTION_MITIGATION":
-        return "DAMAGE_REDUCTION";
-      case "SHIELD_BREAK_COUNTER":
-        return "SHIELD";
-      case "GROUNDING_ANTI_DASH":
-      case "PERIMETER_STUN_VS_CHARGE":
-        return "DASH_BLOCK_GROUNDING";
-      case "SILENCE_CHANNEL_INTERRUPT":
-      case "CHANNEL_INTERRUPT":
-      case "SILENCE_LINEAR_CHARGE":
-        return "CHANNEL_INTERRUPT";
-      case "PROJECTILE_INTERCEPTION":
-        return "PROJECTILE_BLOCK";
-      case "INVULNERABILITY_BURST_COUNTER":
-        return "INVULNERABILITY";
-      case "UNTARGETABILITY_ACCESS":
-        return "UNTARGETABILITY";
-      case "ALLY_RESCUE_VS_SUPPRESSION":
-        return "FORCED_DISPLACEMENT";
-      default:
-        return void 0;
-    }
-  };
-  const hasUnverifiedProfile = profileA.profileCompleteness === "NO_RELIABLE_DATA" || profileB.profileCompleteness === "NO_RELIABLE_DATA" || profileA.dataConfidence === "UNVERIFIED" || profileB.dataConfidence === "UNVERIFIED";
-  const seen = /* @__PURE__ */ new Set();
-  const uniqueResults = [];
-  for (const cand of results) {
-    const key2 = `${cand.interactionType}_${cand.advantagedChampId || ""}_${cand.category}`;
-    if (!seen.has(key2)) {
-      seen.add(key2);
-      if (!cand.strategicWeight) {
-        cand.strategicWeight = cand.intensity >= 4 ? "HIGH" : cand.intensity === 3 ? "MODERATE" : "SITUATIONAL";
-      }
-      if (!cand.directness) {
-        cand.directness = cand.category === "MATCHUP" || cand.category === "SYNERGY" ? "DIRECT" : "INDIRECT";
-      }
-      if (!cand.mechanicalClass) {
-        cand.mechanicalClass = inferMechanicalClass(cand.interactionType);
-      }
-      if (!cand.responseAbility && cand.sourceAbility) {
-        cand.responseAbility = cand.sourceAbility;
-      }
-      if (!cand.originAbility && cand.targetCapability) {
-        cand.originAbility = cand.targetCapability;
-      }
-      if (!cand.provenance) {
-        cand.provenance = hasUnverifiedProfile ? "Engine Inference" : cand.isConditional ? "Engine Inference" : "Verified Mechanical";
-      }
-      if (!cand.confidence) {
-        cand.confidence = hasUnverifiedProfile ? "LOW" : cand.isConditional ? "MEDIUM" : "HIGH";
-      }
-      if (cand.evidenceWeight === void 0) {
-        cand.evidenceWeight = cand.confidence === "LOW" ? 0.45 : cand.confidence === "MEDIUM" ? 0.78 : 1;
-      }
-      if (!cand.strategicCategory) {
-        if (cand.category === "SYNERGY") {
-          cand.strategicCategory = cand.isConditional ? "FUNCTIONAL_SYNERGY" : "CONFIRMED_MECHANIC";
-        } else if (cand.category === "MATCHUP") {
-          cand.strategicCategory = cand.intensity >= 4 && !cand.isConditional ? "STRUCTURAL_COUNTER" : "MATCHUP_ADVANTAGE";
-        } else if (cand.category === "THREAT") {
-          cand.strategicCategory = cand.isConditional ? "SITUATIONAL_THREAT" : "STRATEGIC_ADVANTAGE";
-        } else {
-          cand.strategicCategory = "CONFIRMED_MECHANIC";
-        }
-      }
-      if (!cand.strategicRelevance) {
-        cand.strategicRelevance = cand.intensity >= 4 && !cand.isConditional ? "HIGH" : cand.intensity >= 3 ? "MEDIUM" : cand.intensity === 2 ? "LOW" : "TRIVIAL";
-      }
-      if (!cand.functionalImpact) {
-        cand.functionalImpact = cand.neutralizedComponent || cand.targetCapability || cand.description.split(".")[0];
-      }
-      if (!cand.teamfightImpact) {
-        cand.teamfightImpact = cand.category === "SYNERGY" ? "Aumenta coordinaci\xF3n o seguimiento en escaramuzas/peleas 5v5." : cand.directness === "DIRECT" ? "Condiciona intercambios directos en l\xEDnea o duelos." : "Altera ventanas de posicionamiento o entrada en peleas grupales.";
-      }
-      uniqueResults.push(cand);
-    }
-  }
-  uniqueResults.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
-  return uniqueResults;
-}
-var RELIABILITY_PRIORITY = {
-  PERMANENT: 6,
-  ON_HIT: 5,
-  SPAMMABLE: 4,
-  BASIC_ABILITY: 3,
-  CONDITIONAL: 2,
-  ULTIMATE: 1
-};
-function checkConditionalEffectUpgrade(champA, profileA, champB, profileB) {
-  for (const upgrade of profileB.conditionalEffects) {
-    const matchingStates = profileA.appliesStates.filter((app) => {
-      if (app.state === upgrade.triggerState) return true;
-      if (upgrade.triggerState === "IMMOBILIZED" && ["ROOT", "STUN", "KNOCKUP", "SUPPRESSION"].includes(app.state)) {
-        return true;
-      }
-      return false;
-    }).sort((a, b) => (RELIABILITY_PRIORITY[b.reliability] || 0) - (RELIABILITY_PRIORITY[a.reliability] || 0));
-    const applied = matchingStates[0];
-    if (applied) {
-      const verb = applied.source === "BASIC_ATTACK" ? "aplican" : "aplica";
-      const sourceLabel = applied.source === "BASIC_ATTACK" ? `Los ataques b\xE1sicos de ${champA.name} (${applied.abilityName})` : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name}`;
-      const stateNames = {
-        SLOW: "ralentizaci\xF3n (SLOW)",
-        ROOT: "inmovilizaci\xF3n (ROOT)",
-        STUN: "aturdimiento (STUN)",
-        KNOCKUP: "derribo a\xE9reo (KNOCKUP)",
-        DISPLACEMENT: "desplazamiento",
-        SUPPRESSION: "supresi\xF3n (SUPPRESSION)",
-        SILENCE: "silencio (SILENCE)",
-        GROUND: "anclaje (GROUND)",
-        POISON: "veneno (POISON)"
-      };
-      const stateDisplay = stateNames[applied.state] || applied.state.toLowerCase();
-      const isReliableContinuous = applied.reliability === "PERMANENT" || applied.reliability === "SPAMMABLE";
-      const isConditional = applied.reliability === "CONDITIONAL" || applied.reliability === "ULTIMATE" || Boolean(applied.conditionality) || upgrade.reliability === "CONDITIONAL" || upgrade.reliability === "ULTIMATE" || upgrade.triggerState === "SLOW" && !isReliableContinuous;
-      const frequencyDesc = applied.reliability === "PERMANENT" ? "de forma continua" : isConditional ? "de forma condicional o en ventana acotada" : "en combate";
-      const upgradedDisplay = upgrade.upgradedEffect === "ROOT" ? "inmovilizaci\xF3n (ROOT)" : upgrade.upgradedEffect === "STUN" ? "aturdimiento (STUN)" : upgrade.upgradedEffect === "DAMAGE_AMPLIFICATION" ? "da\xF1o m\xE1gico potenciado y reducci\xF3n de enfriamiento" : upgrade.upgradedEffect;
-      const upgradePhrase = isConditional ? `puede potenciar ${upgrade.abilityName} (${upgrade.abilityKey}) de ${champB.name} de ${upgrade.baseEffect} a ${upgradedDisplay} si coincide en la ventana (${upgrade.upgradeDescription})` : `permite que ${upgrade.abilityName} (${upgrade.abilityKey}) de ${champB.name} se intensifique de ${upgrade.baseEffect} a ${upgradedDisplay} (${upgrade.upgradeDescription})`;
-      return {
-        category: "SYNERGY",
-        intensity: isConditional ? 3 : 4,
-        interactionType: "MECHANICAL_UPGRADE",
-        isConditional,
-        conditionalityDescription: isConditional ? `Activaci\xF3n dependiente de ventana o condici\xF3n en ${applied.abilityName} (${applied.abilityKey}) de ${champA.name}.` : void 0,
-        description: `Activaci\xF3n mec\xE1nica de control intensificado: ${sourceLabel} ${verb} ${stateDisplay} ${frequencyDesc} sobre el objetivo; esto ${upgradePhrase}.`
-      };
-    }
-  }
-  return null;
-}
-function checkStateReactions(champA, profileA, champB, profileB) {
-  for (const reaction of profileB.reactsToStates) {
-    if (reaction.conditionType === "ALLY_CREATES_TERRAIN") continue;
-    const matchingStates = profileA.appliesStates.filter((app) => {
-      if (reaction.requiredState === "KNOCKUP" && (app.state === "KNOCKUP" || app.state === "DISPLACEMENT")) return true;
-      if (reaction.requiredState === "POISON" && app.state === "POISON") return true;
-      if (reaction.requiredState === "DISPLACEMENT" && (app.state === "DISPLACEMENT" || app.state === "KNOCKUP")) return true;
-      if (reaction.requiredState === "IMMOBILIZED" && ["ROOT", "STUN", "KNOCKUP", "SUPPRESSION"].includes(app.state)) return true;
-      return false;
-    });
-    matchingStates.sort((a, b) => {
-      const aExact = a.state === reaction.requiredState ? 1 : 0;
-      const bExact = b.state === reaction.requiredState ? 1 : 0;
-      if (aExact !== bExact) return bExact - aExact;
-      return (RELIABILITY_PRIORITY[b.reliability] || 0) - (RELIABILITY_PRIORITY[a.reliability] || 0);
-    });
-    const applied = matchingStates[0];
-    if (!applied) continue;
-    if (reaction.conditionType === "TARGET_AIRBORNE" && reaction.abilityKey === "R") {
-      const isDisplacementFallback = applied.state !== "KNOCKUP";
-      const requiresPrep = !isDisplacementFallback && (applied.reliability === "CONDITIONAL" || Boolean(applied.conditionality));
-      const isConditional2 = requiresPrep || isDisplacementFallback;
-      const conditionalityDescription = isConditional2 ? `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} puede proveer suspensi\xF3n a\xE9rea condicionalmente (${isDisplacementFallback ? "solo durante la breve ventana de desplazamiento" : "sujeto a acumulaci\xF3n de cargas/preparaci\xF3n de habilidad"}), no de forma incondicional.` : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name} provee derribo a\xE9reo en impacto sin requisitos de acumulaci\xF3n previa.`;
-      const prepNote = isDisplacementFallback ? ` (Aviso de condicionalidad: ${applied.abilityName} genera un desplazamiento breve en vez de suspensi\xF3n vertical, por lo que la ventana de activaci\xF3n es condicional)` : requiresPrep ? ` (Aviso de condicionalidad: ${applied.abilityName} requiere preparaci\xF3n o acumulaci\xF3n previa para proyectar la suspensi\xF3n, por lo que la habilitaci\xF3n es condicional)` : ` (Habilitaci\xF3n directa sin preparaci\xF3n de cargas)`;
-      return {
-        category: "SYNERGY",
-        intensity: isConditional2 ? 4 : reaction.intensity || 5,
-        interactionType: "STATE_REACTION",
-        isConditional: isConditional2,
-        conditionalityDescription,
-        description: `Habilitaci\xF3n mec\xE1nica de definitiva a\xE9rea: El derribo a\xE9reo (${applied.abilityName} [${applied.abilityKey}]) de ${champA.name} puede habilitar la activaci\xF3n de ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name}, prolongando la suspensi\xF3n en el aire y otorgando penetraci\xF3n de armadura.${prepNote}`
-      };
-    }
-    if (reaction.conditionType === "TARGET_POISONED") {
-      const sourceText = applied.source === "BASIC_ATTACK" ? `Los ataques b\xE1sicos de ${champA.name} (${applied.abilityName})` : `${applied.abilityName} (${applied.abilityKey}) de ${champA.name}`;
-      return {
-        category: "SYNERGY",
-        intensity: reaction.intensity || 4,
-        interactionType: "STATE_REACTION",
-        isConditional: applied.reliability === "CONDITIONAL",
-        conditionalityDescription: `${applied.abilityName} aplica veneno para satisfacer el prerrequisito.`,
-        description: `Sinergia de veneno cruzado: ${sourceText} envenena a los objetivos; esto permite a ${champB.name} ejecutar ${reaction.abilityName} (${reaction.abilityKey}) con da\xF1o m\xE1gico potenciado y enfriamiento reducido a 0.75s inmediatamente desde el inicio del combate sin depender de acertar su propia Q o W.`
-      };
-    }
-    if (reaction.conditionType === "ALLY_PROVIDES_DISPLACEMENT") {
-      const capsA = getChampionCapabilities(champA.id);
-      const isHookOrPull = Boolean(
-        capsA?.crowdControl?.hasHook || applied.description.toLowerCase().includes("hacia") || applied.description.toLowerCase().includes("ancla") || applied.description.toLowerCase().includes("arrastra")
-      );
-      const isVerticalKnockup = applied.state === "KNOCKUP";
-      if (isHookOrPull || isVerticalKnockup) {
-        continue;
-      }
-      return {
-        category: "SYNERGY",
-        intensity: reaction.intensity || 3,
-        interactionType: "STATE_REACTION",
-        isConditional: true,
-        conditionalityDescription: `Desplazamiento forzado sobre \xE1rea condicionado a alineaci\xF3n geom\xE9trica favorable.`,
-        description: `Detonaci\xF3n forzada de trampas: El empuje direccional de ${applied.abilityName} (${applied.abilityKey}) de ${champA.name} puede potencialmente desplazar a un rival hacia ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name} si el \xE1ngulo de impacto alinea la trayectoria con el \xE1rea.`
-      };
-    }
-    const isTrapReaction = reaction.resultingEffect === "HEADSHOT_TRAP_COMBO" || /tramp|trap/i.test(reaction.abilityName) || /tramp|trap/i.test(reaction.description);
-    const isConditional = applied.reliability === "CONDITIONAL" || isTrapReaction;
-    const rawIntensity = reaction.intensity || (isTrapReaction ? 3 : 4);
-    const calibratedIntensity = isConditional ? Math.min(rawIntensity, 3) : rawIntensity;
-    const conditionText = applied.reliability === "CONDITIONAL" ? `puede proveer condicionalmente ${applied.state.toLowerCase()} (sujeto a acumulaci\xF3n de cargas o impacto)` : `aplica ${applied.state.toLowerCase()}`;
-    const trapLimitations = isTrapReaction ? [
-      "Depende de que el objetivo permanezca dentro del radio mientras arma la trampa (arming time).",
-      "Mitigable o evitable mediante Tenacidad, Limpiar (Cleanse), Faj\xEDn (QSS), inmunidad a CC o alcance insuficiente."
-    ] : void 0;
-    return {
-      category: "SYNERGY",
-      intensity: calibratedIntensity,
-      interactionType: "STATE_REACTION",
-      isConditional,
-      limitations: trapLimitations,
-      conditionalityDescription: isTrapReaction ? `${reaction.abilityName} (${reaction.abilityKey}) requiere alcance de colocaci\xF3n y tiempo de armado antes de que expire la inmovilizaci\xF3n (sensible a Tenacidad y Limpiar/QSS).` : isConditional ? `${applied.abilityName} puede proveer ${applied.state} condicionalmente tras cumplir requisitos previos.` : `${applied.abilityName} aplica ${applied.state} directamente.`,
-      description: `Sinergia mec\xE1nica de control de masas: ${applied.abilityName} (${applied.abilityKey}) de ${champA.name} ${conditionText}, facilitando la ejecuci\xF3n condicional de ${reaction.abilityName} (${reaction.abilityKey}) de ${champB.name} (${reaction.description}).`
-    };
-  }
-  return null;
-}
-function checkTerrainCombos(champA, profileA, champB, profileB) {
-  if (profileA.terrainCreator && profileB.terrainExploiter) {
-    const creator = profileA.terrainCreator;
-    const exploiter = profileB.terrainExploiter;
-    return {
-      category: "SYNERGY",
-      intensity: 4,
-      interactionType: "TERRAIN_COMBO",
-      description: `Sinergia de terreno artificial y aturdimiento contra muro: ${creator.abilityName} (${creator.abilityKey}) de ${champA.name} genera una colisi\xF3n de terreno artificial que ${exploiter.abilityName} (${exploiter.abilityKey}) de ${champB.name} utiliza para estampar y aturdir a objetivos en campo abierto o zonas de r\xEDo donde normalmente no existen muros naturales.`
-    };
-  }
-  return null;
-}
-function checkDualPokeSiege(champA, profileA, champB, profileB) {
-  const pokeA = profileA.pokeProfile;
-  const pokeB = profileB.pokeProfile;
-  if (pokeA?.hasLongRangePoke && pokeB?.hasLongRangePoke) {
-    const isComplementary = pokeA.damageType === "PHYSICAL" && pokeB.damageType === "MAGIC" || pokeA.damageType === "MAGIC" && pokeB.damageType === "PHYSICAL";
-    const hasSpeedGate = profileA.speedGate || profileB.speedGate;
-    const speedGateChamp = profileA.speedGate ? champA : profileB.speedGate ? champB : null;
-    const speedGateObj = profileA.speedGate || profileB.speedGate;
-    if (pokeA.effectiveRange >= 1300 && pokeB.effectiveRange >= 1300 && (isComplementary || hasSpeedGate)) {
-      let desc = `N\xFAcleo de hostigamiento dual y asedio: ${champA.name} aporta desgaste ${pokeA.damageType === "PHYSICAL" ? "f\xEDsico" : "m\xE1gico"} de largo alcance (${pokeA.primaryAbility}) mientras ${champB.name} aporta proyectiles ${pokeB.damageType === "MAGIC" ? "m\xE1gicos" : "f\xEDsicos"} (${pokeB.primaryAbility}), impidiendo que la l\xEDnea frontal rival itemice una sola resistencia para resistir el asedio en objetivos neutrales.`;
-      if (hasSpeedGate && speedGateChamp && speedGateObj) {
-        desc += ` Adem\xE1s, ${speedGateObj.abilityName} (${speedGateObj.abilityKey}) de ${speedGateChamp.name} potencia la velocidad de rotaci\xF3n y persecuci\xF3n del equipo.`;
-      }
-      return {
-        category: "SYNERGY",
-        intensity: 4,
-        interactionType: "DUAL_POKE_SIEGE",
-        description: desc
-      };
-    }
-  }
-  return null;
-}
-function getEnemyRelationCategory(champA, champB, context, isGlobal = false) {
-  if (isGlobal) {
-    return "THREAT";
-  }
-  if (champA && champB) {
-    return isDirectLaneCombat(champA, champB, context) ? "MATCHUP" : "THREAT";
-  }
-  return "MATCHUP";
-}
-function checkChannelInterruption(champA, profileA, champB, profileB, context) {
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  const ultStateSpell = profileB.appliesStates?.find((s) => s.abilityKey === "R");
-  const channeled = profileB.channeledSpell || (capsB?.offensive?.isChanneledUlt ? {
-    abilityKey: "R",
-    abilityName: ultStateSpell?.abilityName || "habilidad definitiva canalizada",
-    isUltimate: true,
-    canBeInterruptedBySilence: true,
-    canBeInterruptedByHardCC: true,
-    isDefensiveChannel: Boolean(capsB?.offensive?.isDefensiveChannelUlt),
-    description: capsB?.offensive?.isDefensiveChannelUlt ? "canalizaci\xF3n defensiva continua" : "canalizaci\xF3n continua de definitiva"
-  } : null);
-  if (!channeled || !channeled.canBeInterruptedBySilence && !channeled.canBeInterruptedByHardCC) return null;
-  if (profileB.ccImmunity?.type === "TOTAL_IMMUNITY" || profileB.ccImmunity?.type === "UNSTOPPABLE_DURING_CAST" && profileB.ccImmunity.abilityKey === channeled.abilityKey) {
-    return null;
-  }
-  const suppressionState = profileA.appliesStates?.find((s) => s.state === "SUPPRESSION");
-  const silenceState = profileA.appliesStates?.find((s) => s.state === "SILENCE");
-  const channelInterrupt = profileA.interruptsChannel?.[0];
-  const knockupState = profileA.appliesStates?.find((s) => s.state === "KNOCKUP");
-  const displacementState = profileA.appliesStates?.find((s) => s.state === "DISPLACEMENT");
-  const stunState = profileA.appliesStates?.find((s) => s.state === "STUN");
-  const sleepState = profileA.appliesStates?.find((s) => s.state === "SLEEP");
-  const polymorphState = profileA.appliesStates?.find((s) => s.state === "POLYMORPH");
-  let toolDesc = null;
-  if (suppressionState) {
-    toolDesc = `${suppressionState.abilityName} (${suppressionState.abilityKey}) [Supresi\xF3n]`;
-  } else if (silenceState) {
-    toolDesc = `${silenceState.abilityName} (${silenceState.abilityKey}) [Silencio]`;
-  } else if (channelInterrupt) {
-    toolDesc = `${channelInterrupt.abilityName} (${channelInterrupt.abilityKey}) [Interrupci\xF3n de canalizaciones]`;
-  } else if (knockupState) {
-    toolDesc = `${knockupState.abilityName} (${knockupState.abilityKey}) [Derribo a\xE9reo]`;
-  } else if (displacementState) {
-    toolDesc = `${displacementState.abilityName} (${displacementState.abilityKey}) [Desplazamiento]`;
-  } else if (stunState) {
-    toolDesc = `${stunState.abilityName} (${stunState.abilityKey}) [Aturdimiento]`;
-  } else if (polymorphState) {
-    toolDesc = `${polymorphState.abilityName} (${polymorphState.abilityKey}) [Polimorfia]`;
-  } else if (sleepState) {
-    toolDesc = `${sleepState.abilityName} (${sleepState.abilityKey}) [Sue\xF1o]`;
-  } else if (capsA?.crowdControl?.hasSuppression) {
-    toolDesc = `Control de supresi\xF3n (${champA.name})`;
-  } else if (capsA?.crowdControl?.hasSilence) {
-    toolDesc = `Silencio (${champA.name})`;
-  } else if (capsA?.crowdControl?.hasChannelInterrupt) {
-    toolDesc = `Interrupci\xF3n de canalizaciones (${champA.name})`;
-  } else if (capsA?.crowdControl?.hasKnockup) {
-    toolDesc = `Derribo a\xE9reo (${champA.name})`;
-  } else if (capsA?.crowdControl?.hasHook) {
-    toolDesc = `Gancho / Desplazamiento (${champA.name})`;
-  } else if (capsA?.crowdControl?.hasPointAndClickCC) {
-    toolDesc = `Control de masas directo (${champA.name})`;
-  }
-  if (!toolDesc) return null;
-  const channelName = `${channeled.abilityName} (${channeled.abilityKey})`;
-  const isUlt = channeled.isUltimate;
-  const isDefensiveChannel = Boolean(
-    channeled.isDefensiveChannel || capsB?.offensive?.isDefensiveChannelUlt || !isUlt && (capsB?.defensive?.hasAllyRescue || /curaci[oó]n|reducci[oó]n de da[ñn]o/i.test(channeled.description || ""))
-  );
-  const isSuppressionChannel = Boolean(
-    profileB.appliesStates?.some((s) => s.abilityKey === channeled.abilityKey && s.state === "SUPPRESSION")
-  );
-  const intensity = isUlt ? 4 : 3;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  const cancelledOutcome = isDefensiveChannel ? isUlt ? "cortando su curaci\xF3n sostenida en \xE1rea y su herramienta defensiva de desenganche en peleas grupales." : "cortando su canalizaci\xF3n defensiva de curaci\xF3n y mitigaci\xF3n." : isSuppressionChannel ? "liberando de inmediato al objetivo suprimido e interrumpiendo su control decisivo en peleas grupales." : "desarmando su principal condici\xF3n de da\xF1o continuo en peleas grupales.";
-  const impactDesc = isDefensiveChannel ? `Interrupci\xF3n directa de canalizaci\xF3n defensiva: ${toolDesc} de ${champA.name} cancela instant\xE1neamente ${channelName} de ${champB.name}, ${cancelledOutcome}` : `Interrupci\xF3n directa de canalizaci\xF3n: ${toolDesc} de ${champA.name} cancela instant\xE1neamente ${channelName} de ${champB.name}, ${cancelledOutcome}`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede demorar el inicio de su canalizaci\xF3n hasta que ${champA.name} gaste sus recursos de interrupci\xF3n en otro objetivo, o buscar posiciones de flanqueo desde la niebla de guerra fuera del alcance de interrupci\xF3n.`;
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity,
-    interactionType: "CHANNEL_INTERRUPT",
-    description: impactDesc + counterplayDesc
-  };
-}
-var checkSilenceChannelInterruption = checkChannelInterruption;
-function checkShieldBreakCounter(champA, profileA, champB, profileB, context) {
-  const capsA = getChampionCapabilities(champA.id);
-  const breaker = profileA.shieldBreak || (capsA?.offensive?.hasShieldBreak ? {
-    abilityKey: "Q",
-    abilityName: "Ruptura de escudos",
-    type: "SHATTER",
-    description: "Habilidad especializada que destruye por completo los escudos protectores del objetivo."
-  } : null);
-  if (!breaker) return null;
-  const capsB = getChampionCapabilities(champB.id);
-  const hasKeyShield = Boolean(
-    capsB?.defensive?.hasPassiveShield || profileB.appliesStates?.some((s) => s.description.toLowerCase().includes("escudo") || s.description.toLowerCase().includes("shield")) || profileB.conditionalEffects?.some((c) => c.upgradeDescription?.toLowerCase().includes("shield") || c.baseEffect?.toLowerCase().includes("shield"))
-  );
-  if (!hasKeyShield) return null;
-  const intensity = 4;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  const toolDesc = `${breaker.abilityName} (${breaker.abilityKey})`;
-  const impactDesc = `Destrucci\xF3n y anulaci\xF3n de escudos: ${toolDesc} de ${champA.name} destruye instant\xE1neamente los escudos defensivos de ${champB.name}, eliminando su principal mecanismo de absorci\xF3n de da\xF1o en intercambios y escaramuzas frontales.`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede demorar la activaci\xF3n de sus recursos de escudo hasta que ${champA.name} consuma su habilidad de ruptura, o coordinar con su equipo para forzar intercambios r\xE1pidos antes de que el efecto sea aplicado.`;
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity,
-    interactionType: "SHIELD_BREAK_COUNTER",
-    description: impactDesc + counterplayDesc
-  };
-}
-function checkBacklineDiveAccessThreat(champA, profileA, champB, profileB, context) {
-  if (typeof context === "object" && context?.relationshipType === "ALLY") return null;
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  if (!capsA || !capsB) return null;
-  const isVulnerableBacklineCarry = Boolean(
-    !capsB.isMelee && !capsB.utility?.inflatedResistancesTank && (capsB.offensive?.isAutoAttackReliant || capsB.offensive?.isOnHitHypercarry || capsB.attackRange >= 600) && !(capsB.mobility?.hasBlinks && capsB.mobility?.dashIntensity === "HIGH") && (capsB.utility?.lowMobilitySquishy || capsB.mobility?.dashIntensity === "LOW" || capsB.mobility?.dashIntensity === "NONE")
-  );
-  if (!isVulnerableBacklineCarry) return null;
-  const isStealthFlankAssassin = Boolean(
-    capsA.isMelee && capsA.utility?.hasStealth && (capsA.offensive?.hasDelayedExecute || capsA.mobility?.hasDashes || capsA.mobility?.dashIntensity === "HIGH")
-  );
-  const isLongRangeTargetedCharge = Boolean(
-    capsA.isMelee && capsA.mobility?.hasLinearCharge && capsA.defensive?.hasSpellShield
-  );
-  const isShadowBlinkDiveAssassin = Boolean(
-    capsA.isMelee && capsA.mobility?.hasBlinks && capsA.offensive?.hasDelayedExecute && !capsA.utility?.inflatedResistancesTank
-  );
-  const isLongRangeInitiationDive = Boolean(
-    capsA.offensive?.hasAOEInitiation && capsA.crowdControl?.hasKnockup && capsA.utility?.inflatedResistancesTank && (capsA.mobility?.hasDashes || capsA.mobility?.hasLinearCharge || capsA.mobility?.dashIntensity === "HIGH")
-  );
-  if (!isStealthFlankAssassin && !isLongRangeTargetedCharge && !isShadowBlinkDiveAssassin && !isLongRangeInitiationDive) {
-    return null;
-  }
-  let diveDesc = "iniciaci\xF3n de choque a larga distancia";
-  if (isStealthFlankAssassin) {
-    diveDesc = "flanqueo en sigilo y r\xE1faga letal";
-  } else if (isLongRangeTargetedCharge) {
-    diveDesc = "embestida global fijada con escudo de hechizos";
-  } else if (isShadowBlinkDiveAssassin) {
-    diveDesc = "incursi\xF3n de sombras y ejecuci\xF3n terminal";
-  }
-  const impactDesc = `Amenaza de acceso directo a retaguardia: La capacidad de ${diveDesc} de ${champA.name} sobrepasa la l\xEDnea defensiva para impactar directamente sobre ${champB.name}, castigando severamente su reducida movilidad defensiva y dependencia de posicionamiento en peleas front-to-back.`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede mantener una posici\xF3n retrasada fuera de la visi\xF3n enemiga hasta que ${champA.name} se comprometa contra otro objetivo, apoyarse en centinelas de control / visi\xF3n defensiva y depender de escudos de salvamento de sus aliados.`;
-  return {
-    category: "THREAT",
-    advantagedChampId: champA.id,
-    intensity: 4,
-    interactionType: "BACKLINE_DIVE_THREAT",
-    description: impactDesc + counterplayDesc
-  };
-}
-function checkGlobalInterventionCounter(champA, profileA, champB, profileB, context) {
-  if (typeof context === "object" && context?.relationshipType === "ALLY") return null;
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  if (!capsA || !capsB) return null;
-  const globalExecute = profileA.globalIntervention?.kind === "GLOBAL_EXECUTE_CHANNEL" ? profileA.globalIntervention : null;
-  const globalRescueHeal = profileB.globalIntervention?.kind === "GLOBAL_TEAM_HEAL" ? profileB.globalIntervention : null;
-  if (globalExecute && globalRescueHeal) {
-    const rescueSpell = `${globalRescueHeal.abilityName} (${globalRescueHeal.abilityKey})`;
-    const executeSpell = `${globalExecute.abilityName} (${globalExecute.abilityKey})`;
-    const impactDesc = `Rescate global frente a ejecuci\xF3n en \xE1rea: ${rescueSpell} de ${champB.name} proporciona curaci\xF3n global instant\xE1nea a todo su equipo, contrarrestando el umbral de ejecuci\xF3n de ${executeSpell} de ${champA.name} y salvando simult\xE1neamente a aliados en peligro en todo el mapa.`;
-    const counterplayDesc = ` No obstante, ${champA.name} puede demorar el lanzamiento de ${executeSpell} hasta confirmar que ${globalRescueHeal.abilityName} se encuentre en enfriamiento, o canalizarla tras combates donde el equipo rival haya agotado sus recursos defensivos.`;
-    return {
-      category: "THREAT",
-      advantagedChampId: champB.id,
-      intensity: 4,
-      interactionType: "GLOBAL_INTERVENTION_COUNTER",
-      description: impactDesc + counterplayDesc
-    };
-  }
-  const isSingleTargetDelayedExecute = Boolean(
-    capsA.offensive?.hasDelayedExecute && capsA.isMelee && (capsA.mobility?.hasDashes || capsA.mobility?.hasBlinks || capsA.mobility?.dashIntensity === "HIGH")
-  );
-  const globalAllyShield = profileB.globalIntervention?.kind === "GLOBAL_ALLY_SHIELD" ? profileB.globalIntervention : null;
-  if (isSingleTargetDelayedExecute && globalAllyShield) {
-    const shieldSpell = `${globalAllyShield.abilityName} (${globalAllyShield.abilityKey})`;
-    const impactDesc = `Protecci\xF3n global frente a ejecuci\xF3n: ${shieldSpell} de ${champB.name} proyecta un escudo masivo y teletransporte global sobre el objetivo aliado marcado por ${champA.name}, absorbiendo la r\xE1faga de da\xF1o retardada e invalidando la ejecuci\xF3n.`;
-    const counterplayDesc = ` No obstante, ${champA.name} puede aplicar control de masas para interrumpir la canalizaci\xF3n de ${globalAllyShield.abilityName} si ${champB.name} se encuentra en el mismo carril, o cebar su activaci\xF3n antes de comprometer su definitiva.`;
-    return {
-      category: "THREAT",
-      advantagedChampId: champB.id,
-      intensity: 4,
-      interactionType: "GLOBAL_INTERVENTION_COUNTER",
-      description: impactDesc + counterplayDesc
-    };
-  }
-  return null;
-}
-function checkCCImmunityCounter(champA, profileA, champB, profileB, context) {
-  const immunity = profileA.ccImmunity;
-  if (!immunity) return null;
-  if (!["TOTAL_IMMUNITY", "SPELL_PARRY", "PASSIVE_ABSORPTION", "CLEANSE", "UNSTOPPABLE_DURING_CAST"].includes(immunity.type)) {
-    return null;
-  }
-  const capsB = getChampionCapabilities(champB.id);
-  const excludeAirborne = !immunity.blocksAirborne;
-  const targetAbility = findDecisiveBlockableAbility(profileB, capsB, { excludeAirborne });
-  if (!targetAbility) return null;
-  if (immunity.type === "SPELL_PARRY" && targetAbility.state === "SILENCE") {
-    return null;
-  }
-  const toolName = immunity.abilityName;
-  const toolKey = immunity.abilityKey;
-  const toolDesc = immunity.description;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  const responseAbility = `${toolName} (${toolKey})`;
-  const originAbility = `${targetAbility.abilityName} (${targetAbility.abilityKey})`;
-  const directLaneCombat = isDirectLaneCombat(champA, champB, context);
-  const explicitCrossLane = Boolean(
-    typeof context === "object" && context?.roleA && context?.roleB && !areSameLane(context.roleA, context.roleB)
-  );
-  if (immunity.type === "CLEANSE") {
-    const isStrongNonAirborne = targetAbility.state === "SUPPRESSION" || targetAbility.reliability === "ULTIMATE" || targetAbility.abilityKey === "R";
-    if (!directLaneCombat && (explicitCrossLane || targetAbility.state !== "SUPPRESSION")) {
-      return null;
-    }
-    return {
-      category,
-      advantagedChampId: champA.id,
-      intensity: isStrongNonAirborne ? 3 : 2,
-      isConditional: true,
-      interactionType: "CLEANSE_COUNTER",
-      mechanicalClass: "CLEANSE",
-      sourceAbility: responseAbility,
-      targetCapability: originAbility,
-      responseAbility,
-      originAbility,
-      neutralizedComponent: `Purificaci\xF3n puntual de ${targetAbility.state} activo al activar ${responseAbility}`,
-      limitations: [
-        "CLEANSE no otorga inmunidad frente a controles futuros ni durante el resto de la pelea.",
-        "No bloquea ni interrumpe derribos a\xE9reos (KNOCKUP) ni desplazamientos forzados (DISPLACEMENT)."
-      ],
-      provenance: "Verified Mechanical",
-      confidence: "MEDIUM",
-      evidenceWeight: 0.78,
-      conditionalityDescription: `${responseAbility} solo limpia el control no a\xE9reo ya aplicado al activarse; requiere timing reactivo y queda expuesta tras el casteo.`,
-      description: `Purificaci\xF3n reactiva (CLEANSE): ${responseAbility} de ${champA.name} elimina de forma puntual el estado ${targetAbility.state} activo de ${originAbility} de ${champB.name} si est\xE1 disponible al recibirlo. Limitaci\xF3n: no otorga inmunidad sostenida a controles posteriores ni bloquea derribos a\xE9reos o desplazamientos forzados.`
-    };
-  }
-  if (immunity.type === "UNSTOPPABLE_DURING_CAST") {
-    if (!directLaneCombat) {
-      return null;
-    }
-    return {
-      category,
-      advantagedChampId: champA.id,
-      intensity: 2,
-      isConditional: true,
-      interactionType: "UNSTOPPABLE_WINDOW_COUNTER",
-      mechanicalClass: "UNSTOPPABLE",
-      sourceAbility: responseAbility,
-      targetCapability: originAbility,
-      responseAbility,
-      originAbility,
-      neutralizedComponent: `Inmunidad a interrupci\xF3n de ${originAbility} \xFAnicamente durante la ventana de casteo/desplazamiento`,
-      limitations: [
-        "La condici\xF3n Imparable solo cubre la animaci\xF3n del lanzamiento; no otorga inmunidad continua tras finalizarla."
-      ],
-      provenance: "Verified Mechanical",
-      confidence: "MEDIUM",
-      evidenceWeight: 0.75,
-      conditionalityDescription: `Requiere sincronizar la ventana de lanzamiento de ${responseAbility} exactamente sobre ${originAbility}.`,
-      description: `Ventana imparable (UNSTOPPABLE): ${responseAbility} de ${champA.name} ignora la interrupci\xF3n de ${originAbility} de ${champB.name} \xFAnicamente durante su animaci\xF3n de casteo. No obstante, ${champB.name} puede aplicar su control antes o despu\xE9s de esa ventana breve.`
-    };
-  }
-  const isDecisiveUlt = targetAbility.reliability === "ULTIMATE" || targetAbility.abilityKey === "R" || targetAbility.state === "SUPPRESSION" || targetAbility.state === "DISPLACEMENT";
-  const intensity = isDecisiveUlt ? 4 : 3;
-  const impactDesc = `Inmunidad frente a control decisivo: ${responseAbility} de ${champA.name} bloquea o anula el impacto de ${originAbility} de ${champB.name} (${toolDesc}), permiti\xE9ndole ignorar su bloqueo en esa ventana.`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede forzar el enfriamiento de ${responseAbility} mediante amenazas previas, kitear su duraci\xF3n, o castigar con da\xF1o directo y terreno s\xF3lido ya que no otorga inmunidad al da\xF1o.`;
-  return {
-    category,
-    strategicCategory: directLaneCombat ? "MATCHUP_ADVANTAGE" : "PARTIAL_COUNTERPLAY",
-    strategicRelevance: directLaneCombat ? "HIGH" : "MEDIUM",
-    advantagedChampId: champA.id,
-    intensity,
-    isConditional: !directLaneCombat,
-    frequency: immunity.abilityKey === "R" ? "ULTIMATE_CD" : "ROTATIONAL",
-    phaseScope: directLaneCombat ? "ALL_PHASES" : "TEAMFIGHT",
-    interactionType: "CC_IMMUNITY_COUNTER",
-    mechanicalClass: "CC_IMMUNITY",
-    sourceAbility: responseAbility,
-    targetCapability: originAbility,
-    responseAbility,
-    originAbility,
-    neutralizedComponent: `Bloqueo puntual del estado ${targetAbility.state} de ${originAbility} durante la ventana activa`,
-    limitations: [
-      ...immunity.blocksAirborne ? [] : ["No bloquea derribos a\xE9reos (KNOCKUP) ni desplazamientos (DISPLACEMENT)."],
-      `No bloquea da\xF1o directo ni terrenos, y depende del enfriamiento de ${responseAbility}.`
-    ],
-    provenance: "Verified Mechanical",
-    confidence: "HIGH",
-    evidenceWeight: 1,
-    description: impactDesc + counterplayDesc
-  };
-}
-function checkDamageReductionMitigation(champA, profileA, champB, _profileB, context) {
-  const imm = profileA.ccImmunity;
-  const hasExplicitDamageReduction = Boolean(
-    imm?.description && /reduce.*daño|damage reduction|mitig/i.test(imm.description)
-  );
-  if (!imm || !hasExplicitDamageReduction) return null;
-  const capsB = getChampionCapabilities(champB.id);
-  const directLaneCombat = isDirectLaneCombat(champA, champB, context);
-  const explicitCrossLane = Boolean(
-    typeof context === "object" && context?.roleA && context?.roleB && !areSameLane(context.roleA, context.roleB)
-  );
-  if (!directLaneCombat && (explicitCrossLane || imm.abilityKey !== "R" || !capsB?.offensive?.hasDelayedExecute)) {
-    return null;
-  }
-  const isBurstOrDpsThreat = Boolean(
-    capsB?.offensive?.hasDelayedExecute || capsB?.offensive?.isAutoAttackReliant || capsB?.offensive?.isOnHitHypercarry || capsB?.damageProfile?.primaryStyle === "PHYSICAL" || capsB?.damageProfile?.primaryStyle === "MAGIC"
-  );
-  if (!isBurstOrDpsThreat) return null;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  const responseAbility = `${imm.abilityName} (${imm.abilityKey})`;
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity: 2,
-    isConditional: true,
-    interactionType: "DAMAGE_REDUCTION_MITIGATION",
-    mechanicalClass: "DAMAGE_REDUCTION",
-    sourceAbility: responseAbility,
-    targetCapability: `R\xE1faga o da\xF1o sostenido (${champB.name})`,
-    responseAbility,
-    originAbility: `Da\xF1o directo de ${champB.name}`,
-    neutralizedComponent: "Porcentaje del da\xF1o f\xEDsico/m\xE1gico recibido durante la duraci\xF3n activa",
-    limitations: [
-      "La reducci\xF3n de da\xF1o no bloquea controles de masas futuros, derribos a\xE9reos (KNOCKUP) ni desplazamientos forzados.",
-      "No mitiga da\xF1o verdadero (TRUE DAMAGE)."
-    ],
-    provenance: "Verified Mechanical",
-    confidence: "HIGH",
-    evidenceWeight: 0.9,
-    description: `Mitigaci\xF3n porcentual de da\xF1o: ${responseAbility} de ${champA.name} reduce un porcentaje elevado del da\xF1o entrante de ${champB.name} durante su ventana activa, absorbiendo foco frontal. Limitaci\xF3n: esta mitigaci\xF3n no impide derribos a\xE9reos, desplazamientos ni controles posteriores.`
-  };
-}
-function checkAntiAttackCounter(champA, profileA, champB, profileB, context) {
-  const capsB = getChampionCapabilities(champB.id);
-  const blindState = profileA.appliesStates?.find((s) => s.state === "BLIND");
-  const antiAttack = profileA.antiAttack || (blindState ? {
-    abilityKey: blindState.abilityKey,
-    abilityName: blindState.abilityName,
-    type: "BLIND",
-    durationSeconds: 2.5,
-    description: blindState.description
-  } : null);
-  if (!antiAttack) return null;
-  const isAAReliant = capsB?.offensive?.isAutoAttackReliant || capsB?.offensive?.isOnHitHypercarry;
-  if (!isAAReliant) return null;
-  const toolName = antiAttack.abilityName;
-  const toolKey = antiAttack.abilityKey;
-  let typeLabel = "negaci\xF3n de ataques b\xE1sicos";
-  let impactVerb = `anula el 100% del da\xF1o por ataques b\xE1sicos y efectos de impacto de ${champB.name}`;
-  if (antiAttack.type === "BLIND") {
-    typeLabel = "ceguera activa (Blind)";
-    impactVerb = `hace que el 100% de los ataques b\xE1sicos y efectos de impacto de ${champB.name} fallen por completo`;
-  } else if (antiAttack.type === "DODGE") {
-    typeLabel = "postura de evasi\xF3n (Dodge)";
-    impactVerb = `esquiva el 100% de los ataques b\xE1sicos y efectos de impacto entrantes de ${champB.name}`;
-  } else if (antiAttack.type === "AUTO_BLOCK") {
-    typeLabel = "zona de bloqueo de ataques (Auto-Block)";
-    impactVerb = `despliega un \xE1rea que bloquea por completo todos los ataques b\xE1sicos de ${champB.name} dirigidos a aliados en la zona`;
-  } else if (antiAttack.type === "BASIC_ATTACK_IMMUNITY") {
-    typeLabel = "velo de inmunidad a ataques b\xE1sicos";
-    impactVerb = `otorga inmunidad total contra los ataques b\xE1sicos y efectos de impacto de ${champB.name}`;
-  }
-  const isMeleeAA = capsB?.isMelee && capsB?.offensive?.isAutoAttackReliant;
-  const isHypercarryMarksman = !capsB?.isMelee && capsB?.offensive?.isAutoAttackReliant && (capsB?.offensive?.hasPercentMaxHp || capsB?.offensive?.hasTrueDamage || capsB?.damageProfile?.dealsMagic === false && capsB?.damageProfile?.primaryStyle === "PHYSICAL");
-  const isHypercarry = Boolean(isMeleeAA || isHypercarryMarksman);
-  const intensity = isHypercarry ? 4 : 3;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  const impactDesc = `Negaci\xF3n de ataques b\xE1sicos: ${toolName} (${toolKey}) de ${champA.name} activa ${typeLabel} y ${impactVerb}, desarmando su principal condici\xF3n de da\xF1o durante los intercambios frontales.`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede retroceder durante los ${antiAttack.durationSeconds}s de vigencia de la habilidad defensiva para evitar malgastar recursos, amagar sus potenciadores de ataque o castigar con da\xF1o m\xE1gico o f\xEDsico de habilidades mientras ${toolName} se encuentra en su prolongado enfriamiento.`;
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity,
-    interactionType: "BASIC_ATTACK_DENIAL",
-    description: impactDesc + counterplayDesc
-  };
-}
-function checkGroundingAntiDashCounter(champA, profileA, champB, profileB, context) {
-  const capsB = getChampionCapabilities(champB.id);
-  const groundState = profileA.appliesStates?.find((s) => s.state === "GROUND");
-  const antiDash = profileA.antiDash || (groundState ? {
-    abilityKey: groundState.abilityKey,
-    abilityName: groundState.abilityName,
-    type: "GROUNDING",
-    blocksDashes: true,
-    blocksBlinks: true,
-    description: groundState.description
-  } : null);
-  if (!antiDash) return null;
-  const blocksRelevantMobility = Boolean(
-    antiDash.blocksDashes && capsB?.mobility?.hasDashes || antiDash.blocksBlinks && capsB?.mobility?.hasBlinks
-  );
-  const dashIntensity = capsB?.mobility?.dashIntensity;
-  if (!blocksRelevantMobility || dashIntensity === "NONE") return null;
-  const toolName = antiDash.abilityName;
-  const toolKey = antiDash.abilityKey;
-  const isGrounding = antiDash.type === "GROUNDING";
-  const isAntiDashZone = antiDash.type === "ANTI_DASH_ZONE";
-  let toolType = "";
-  let impactDesc = "";
-  let counterplayDesc = "";
-  if (isGrounding) {
-    toolType = "anclaje directo (Grounding) que inhabilita el casteo de desplazamientos y destellos";
-    impactDesc = `Anclaje e inhabilitaci\xF3n de movilidad: ${toolName} (${toolKey}) de ${champA.name} aplica ${toolType}, impidiendo que ${champB.name} active sus habilidades de deslizamiento o parpadeo mientras permanezca en la zona.`;
-    counterplayDesc = ` No obstante, ${champB.name} puede salir a pie del \xE1rea afectada o esperar a que ${toolName} expire antes de comprometer sus cargas de movilidad.`;
-  } else if (isAntiDashZone) {
-    toolType = "per\xEDmetro defensivo activo que interrumpe e intercepta embestidas (no bloquea destellos/blinks)";
-    impactDesc = `Interrupci\xF3n perimetral de embestidas: ${toolName} (${toolKey}) de ${champA.name} despliega ${toolType}, deteniendo en seco a ${champB.name} si intenta cruzar el \xE1rea mediante un dash.`;
-    counterplayDesc = ` No obstante, ${champB.name} puede entrar por un \xE1ngulo fuera del per\xEDmetro, usar Flash/inmunidad a CC o esperar el enfriamiento de ${toolName}.`;
-  } else {
-    const isReactiveField = antiDash.type === "DASH_PUNISH" && /roca|stone|unraveled/i.test(antiDash.description || "");
-    if (isReactiveField) {
-      toolType = "campo reactivo contra deslizamientos (Dash Punish)";
-      impactDesc = `Castigo reactivo contra deslizamientos: ${toolName} (${toolKey}) de ${champA.name} no aplica un anclaje inmovilizador (GROUND), sino un campo reactivo que detona e inflige da\xF1o condicional masivo y aturdimiento si ${champB.name} ejecuta un deslizamiento que cruce la zona.`;
-      counterplayDesc = ` No obstante, ${champB.name} puede conservar sus herramientas de movilidad o combatir a pie para no detonar las rocas reactivas.`;
-    } else {
-      const normalizedDetail = (antiDash.description || "castiga el uso de desplazamientos cercanos").replace(/\.$/, "").replace(/^(.)/, (m) => m.toLowerCase());
-      toolType = "castigo reactivo contra deslizamientos";
-      impactDesc = `Castigo reactivo contra deslizamientos: ${toolName} (${toolKey}) de ${champA.name} no aplica un anclaje inmovilizador (GROUND), sino que ${normalizedDetail} cuando ${champB.name} compromete un desplazamiento.`;
-      counterplayDesc = ` No obstante, ${champB.name} puede espaciar sus desplazamientos o esperar a que ${toolName} est\xE9 en enfriamiento antes de entrar.`;
-    }
-  }
-  const isExtreme = dashIntensity === "HIGH";
-  const intensity = isAntiDashZone ? 3 : isExtreme ? 4 : 3;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  return {
-    category,
-    strategicCategory: isAntiDashZone ? "PARTIAL_COUNTERPLAY" : isExtreme ? "STRUCTURAL_COUNTER" : "MATCHUP_ADVANTAGE",
-    strategicRelevance: isAntiDashZone ? "MEDIUM" : isExtreme ? "HIGH" : "MEDIUM",
-    advantagedChampId: champA.id,
-    intensity,
-    isConditional: isAntiDashZone || !isExtreme,
-    frequency: isAntiDashZone ? "ROTATIONAL" : void 0,
-    sourceAbility: `${toolName} (${toolKey})`,
-    targetCapability: antiDash.blocksBlinks ? "Dashes y blinks enemigos" : "Dashes de entrada enemigos",
-    limitations: isAntiDashZone ? [
-      "Cobertura parcial: solo intercepta dashes dentro del per\xEDmetro activo (~2s) y posee enfriamiento finito.",
-      "No bloquea destellos (Flash/blinks), habilidades imparables ni aproximaciones a pie desde flancos o \xE1ngulos escalonados."
-    ] : void 0,
-    interactionType: "GROUNDING_ANTI_DASH",
-    description: impactDesc + counterplayDesc
-  };
-}
-function checkProjectileInterceptionCounter(champA, profileA, champB, profileB, context) {
-  const wall = profileA.projectileWall;
-  if (!wall) return null;
-  const capsB = getChampionCapabilities(champB.id);
-  const hasMajorProjUlt = capsB?.offensive?.hasMajorProjectileUlt;
-  const isRangedMarksman = capsB?.offensive?.isAutoAttackReliant && !capsB?.isMelee;
-  const poke = profileB.pokeProfile;
-  const hasPoke = Boolean(poke?.hasLongRangePoke);
-  if (profileB.abilityDeliveries && profileB.abilityDeliveries.length > 0) {
-    const hasBlockableDelivery = profileB.abilityDeliveries.some((d) => d.isBlockableByProjectileWall);
-    if (!hasBlockableDelivery && !isRangedMarksman && !hasMajorProjUlt) {
-      return null;
-    }
-  }
-  if (!hasMajorProjUlt && !isRangedMarksman && !hasPoke) return null;
-  const toolName = wall.abilityName;
-  const toolKey = wall.abilityKey;
-  const toolType = wall.description;
-  const intensity = hasMajorProjUlt ? 4 : 3;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  let targetDesc = "proyectiles y ataques a distancia";
-  let beamClarification = "";
-  if (hasMajorProjUlt) {
-    targetDesc = `la definitiva de proyectil y recursos de da\xF1o a distancia (${champB.name})`;
-  } else if (hasPoke) {
-    const projDesc = poke?.projectileAbilities || poke?.primaryAbility || "proyectiles de hostigamiento";
-    targetDesc = `los proyectiles de hostigamiento (${projDesc})`;
-    if (poke?.nonProjectileAbilities) {
-      beamClarification = ` (Aviso mec\xE1nico: habilidades de haz o rayo continuo como ${poke.nonProjectileAbilities} no son proyectiles y atraviesan la barrera sin ser bloqueadas).`;
-    }
-  }
-  const formatToolDesc = (d) => {
-    const clean = (d || "").trim().replace(/\.+$/, "");
-    return clean ? clean.charAt(0).toLowerCase() + clean.slice(1) : "";
-  };
-  const impactDesc = `Intercepci\xF3n t\xE1ctica de proyectiles: ${toolName} (${toolKey}) de ${champA.name} act\xFAa como barrera defensiva (${formatToolDesc(toolType)}), con capacidad de bloquear o interceptar ${targetDesc} si estos colisionan con su trayectoria o \xE1rea de cobertura, reduciendo la efectividad del cast frontal en escaramuzas.${beamClarification}`;
-  const counterplayDesc = ` No obstante, la intercepci\xF3n no es absoluta: ${champB.name} puede reposicionarse para buscar \xE1ngulos no cubiertos por la barrera, amagar habilidades clave forzando el extenso enfriamiento de ${toolName} (18-30s), o coordinar con aliados que apliquen da\xF1o cuerpo a cuerpo o habilidades que no sean proyectiles.`;
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity,
-    interactionType: "PROJECTILE_INTERCEPTION",
-    description: impactDesc + counterplayDesc
-  };
-}
-function checkInvulnerabilityBurstCounter(champA, profileA, champB, profileB, context) {
-  const invuln = profileA.invulnerability;
-  if (!invuln) return null;
-  const capsB = getChampionCapabilities(champB.id);
-  const hasExecute = capsB?.offensive?.hasDelayedExecute;
-  if (!hasExecute) return null;
-  const toolName = invuln.abilityName;
-  const toolKey = invuln.abilityKey;
-  const toolType = invuln.description;
-  const intensity = 4;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  const formatToolDesc = (d) => {
-    const clean = (d || "").trim().replace(/\.+$/, "");
-    return clean ? clean.charAt(0).toLowerCase() + clean.slice(1) : "";
-  };
-  const impactDesc = `Negaci\xF3n reactiva de r\xE1faga y ejecuciones: ${toolName} (${toolKey}) de ${champA.name} activa protecci\xF3n defensiva (${formatToolDesc(toolType)}), absorbiendo o invalidando el da\xF1o letal y el remate de ${champB.name}.`;
-  const counterplayDesc = ` No obstante, ${champB.name} debe amagar su r\xE1faga terminal o esperar a que la ventana de protecci\xF3n de ${toolName} (${invuln.durationSeconds}s) finalice antes de comprometer su ejecuci\xF3n definitiva.`;
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity,
-    interactionType: "INVULNERABILITY_BURST_COUNTER",
-    description: impactDesc + counterplayDesc
-  };
-}
-function checkTrueSightStealthCounter(champA, profileA, champB, profileB, context) {
-  const sight = profileA.trueSight;
-  if (!sight || sight.revealsStealth === false || sight.triggerMode === "PASSIVE_SENSE") return null;
-  const capsB = getChampionCapabilities(champB.id);
-  const hasStealth = capsB?.utility?.hasStealth || profileB.appliesStates?.some((s) => s.state === "STEALTH");
-  if (!hasStealth) return null;
-  const toolName = sight.abilityName;
-  const toolKey = sight.abilityKey;
-  const toolType = sight.description;
-  const mode = sight.triggerMode;
-  const isGlobal = Boolean(sight.isGlobal) || mode === "GLOBAL_ACTIVE";
-  const isTrapOnly = mode === "PASSIVE_TRAP";
-  const requiresVisibleTarget = Boolean(sight.requiresTargetVisible) || mode === "TARGETED_TETHER";
-  const isSkillshotOrConditional = mode === "SKILLSHOT_HIT" || mode === "PROXIMITY_REVEAL" || isTrapOnly || requiresVisibleTarget;
-  const intensity = isGlobal ? 4 : isTrapOnly ? 2 : 3;
-  const category = getEnemyRelationCategory(champA, champB, context, isGlobal);
-  let impactDesc;
-  let counterplayDesc;
-  let conditionalityDescription;
-  const formatToolDesc = (d) => {
-    const clean = (d || "").trim().replace(/\.+$/, "");
-    return clean ? clean.charAt(0).toLowerCase() + clean.slice(1) : "";
-  };
-  const cleanToolDesc = formatToolDesc(toolType);
-  if (isTrapOnly) {
-    conditionalityDescription = `${toolName} (${toolKey}) solo revela si ${champB.name} pisa una trampa o recibe un proyectil lento; no disipa el sigilo a voluntad.`;
-    impactDesc = `Revelaci\xF3n condicional por trampa/marca: ${toolName} (${toolKey}) de ${champA.name} aporta visi\xF3n condicional (${cleanToolDesc}), pudiendo revelar a ${champB.name} \xFAnicamente si detona la trampa o recibe la marca de Caza.`;
-    counterplayDesc = ` Sin embargo, no anula la invisibilidad proactivamente: ${champB.name} puede evitar las trampas visibles, usar \xE1ngulos limpios para flanquear o esperar a que expire la marca.`;
-  } else if (requiresVisibleTarget) {
-    conditionalityDescription = `${toolName} (${toolKey}) exige fijar a ${champB.name} mientras a\xFAn es visible antes de que entre en sigilo.`;
-    impactDesc = `Revelaci\xF3n reactiva sobre objetivo fijado: ${toolName} (${toolKey}) de ${champA.name} aplica rastreo sobre el objetivo (${cleanToolDesc}), manteniendo visible a ${champB.name} si logra seleccionarlo antes de que active el sigilo.`;
-    counterplayDesc = ` No obstante, ${champB.name} conserva la iniciativa si entra en invisibilidad fuera de alcance o antes de recibir la habilidad.`;
-  } else if (mode === "SKILLSHOT_HIT") {
-    conditionalityDescription = `${toolName} (${toolKey}) exige acertar primero un disparo no teledirigido sobre ${champB.name}.`;
-    impactDesc = `Revelaci\xF3n condicionada a impacto: ${toolName} (${toolKey}) de ${champA.name} proporciona revelaci\xF3n al impactar (${cleanToolDesc}), exponiendo a ${champB.name} durante la ventana si conecta el proyectil.`;
-    counterplayDesc = ` No obstante, ${champB.name} puede esquivar la trayectoria o esperar a que la marca expire (2-4s) antes de re-entrar en combate.`;
-  } else {
-    impactDesc = `Revelaci\xF3n de sigilo y camuflaje: ${toolName} (${toolKey}) de ${champA.name} aporta visi\xF3n verdadera (${cleanToolDesc}), delatando la posici\xF3n invisible de ${champB.name} y dificultando sus rutas de emboscada o escape.`;
-    counterplayDesc = ` No obstante, ${champB.name} puede demorar su activaci\xF3n de sigilo hasta que la ventana de visi\xF3n verdadera expire o buscar \xE1ngulos fuera de su alcance.`;
-  }
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity,
-    isConditional: isSkillshotOrConditional,
-    conditionalityDescription,
-    strategicWeight: isGlobal ? "HIGH" : isTrapOnly ? "SITUATIONAL" : "MODERATE",
-    interactionType: "TRUE_SIGHT_STEALTH_REVEAL",
-    description: impactDesc + counterplayDesc
-  };
-}
-function checkResistanceShredTankCounter(champA, profileA, champB, profileB, context) {
-  const shred = profileA.resistanceShred;
-  if (!shred) return null;
-  const capsB = getChampionCapabilities(champB.id);
-  const isTank = capsB?.utility?.inflatedResistancesTank;
-  if (!isTank) return null;
-  const toolName = shred.abilityName;
-  const toolKey = shred.abilityKey;
-  const toolType = shred.description;
-  const isSteal = shred.type === "RESISTANCE_STEAL" || shred.shredType === "RESISTANCE_STEAL";
-  const intensity = isSteal ? 4 : 3;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  let shredLabel = "reducci\xF3n de resistencias";
-  if (shred.type === "ARMOR_REDUCTION" || shred.shredType === "ARMOR_SHRED") {
-    shredLabel = "destrucci\xF3n y reducci\xF3n de armadura";
-  } else if (shred.type === "MR_REDUCTION" || shred.shredType === "MR_SHRED") {
-    shredLabel = "reducci\xF3n de resistencia m\xE1gica";
-  } else if (shred.type === "TOTAL_RESISTANCE_REDUCTION" || shred.shredType === "TOTAL_SHRED") {
-    shredLabel = "trituraci\xF3n dual de armadura y resistencia m\xE1gica";
-  } else if (shred.type === "RESISTANCE_STEAL") {
-    shredLabel = "robo directo de estad\xEDsticas defensivas";
-  } else if (shred.type === "ARMOR_PENETRATION") {
-    shredLabel = "penetraci\xF3n porcentual de armadura";
-  } else if (shred.type === "MAGIC_PENETRATION") {
-    shredLabel = "penetraci\xF3n porcentual de resistencia m\xE1gica";
-  }
-  const impactDesc = `Presi\xF3n sobre resistencias acumuladas: ${toolName} (${toolKey}) de ${champA.name} aplica ${shredLabel} (${toolType}), castigando a ${champB.name} si permanece en combate frontal tras activar la habilidad.`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede priorizar vida plana y escudos en lugar de resistencias puras, o desenganchar durante los segundos del drenaje con movilidad y CC para evitar perder estad\xEDsticas en pelea larga.`;
-  return {
-    category,
-    strategicCategory: isSteal ? "STRATEGIC_ADVANTAGE" : "MATCHUP_ADVANTAGE",
-    strategicRelevance: isSteal ? "HIGH" : "MEDIUM",
-    advantagedChampId: champA.id,
-    intensity,
-    isConditional: true,
-    frequency: shred.abilityKey === "R" ? "ULTIMATE_CD" : "ROTATIONAL",
-    phaseScope: "TEAMFIGHT",
-    sourceAbility: `${toolName} (${toolKey})`,
-    targetCapability: "Resistencias acumuladas en primera l\xEDnea",
-    limitations: [
-      shred.abilityKey === "R" ? "Efecto progresivo sobre la duraci\xF3n de la definitiva; pierde valor si el objetivo se desengancha o no arma resistencias puras." : "Requiere contacto o impacto sostenido para reducir resistencias."
-    ],
-    interactionType: "RESISTANCE_SHRED_TANK",
-    description: impactDesc + counterplayDesc
-  };
-}
-function checkTankBustingCounter(champA, profileA, champB, profileB, context) {
-  const buster = profileA.tankBusting;
-  if (!buster) return null;
-  if (!isDirectLaneCombat(champA, champB, context)) {
-    return null;
-  }
-  const capsB = getChampionCapabilities(champB.id);
-  const isTank = capsB?.utility?.inflatedResistancesTank;
-  if (!isTank) return null;
-  const toolName = buster.abilityName;
-  const toolKey = buster.abilityKey;
-  const toolType = (buster.description || "").trim().replace(/\.+$/, "");
-  const isTrueDamage = buster.damageType === "TRUE" || buster.mechanism === "TRUE_DAMAGE" || buster.mechanism === "PERCENT_MAX_HP_TRUE_DAMAGE";
-  const intensity = 4;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  const interactionType = isTrueDamage ? "PERCENT_TRUE_DAMAGE_COUNTER" : "TANK_BUSTING_COUNTER";
-  let damageLabel = "da\xF1o porcentual por vida m\xE1xima";
-  if (isTrueDamage) {
-    damageLabel = "da\xF1o verdadero porcentual de la vida m\xE1xima (que elude armadura y resistencia m\xE1gica)";
-  } else if (buster.damageType === "MAGIC") {
-    damageLabel = "da\xF1o m\xE1gico porcentual de la vida m\xE1xima";
-  } else if (buster.mechanism === "TANK_BUSTING" || buster.damageType === "MIXED") {
-    damageLabel = "desgaste porcentual acelerado contra objetivos de alta vida";
-  }
-  const impactDesc = `Desgaste antitanke: ${toolName} (${toolKey}) de ${champA.name} inflige ${damageLabel} (${toolType}), desgastando velozmente la reserva de vida de ${champB.name} sin depender de reducir sus resistencias.`;
-  const counterplayDesc = ` No obstante, ${champB.name} puede utilizar control de masas para frenar la cadencia de golpes de ${champA.name}, coordinar con asesinos aliados para eliminar a ${champA.name} en emboscadas r\xE1pidas o temporizar escudos defensivos para mitigar el da\xF1o continuado.`;
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity,
-    interactionType,
-    description: impactDesc + counterplayDesc
-  };
-}
-function checkSpellShieldCounter(champA, profileA, champB, profileB, context) {
-  const shield = profileA.spellShield || getFallbackSpellShield(champA);
-  if (!shield) return null;
-  const capsB = getChampionCapabilities(champB.id);
-  const targetAbility = findDecisiveBlockableAbility(profileB, capsB);
-  if (!targetAbility) return null;
-  const shieldDesc = `${shield.abilityName} (${shield.abilityKey})`;
-  const enemySpellDesc = `${targetAbility.abilityName} (${targetAbility.abilityKey})`;
-  const isHookOrDisplacement = targetAbility.state === "DISPLACEMENT";
-  const isDisengageDisplacement = Boolean(
-    isHookOrDisplacement && !capsB?.crowdControl?.hasHook && (capsB?.crowdControl?.hasDisengagePeel || capsB?.utility?.hasEnchanterSteroid || capsB?.offensive?.isDefensiveChannelUlt)
-  );
-  const ccTypeLabels = {
-    SUPPRESSION: "supresi\xF3n total",
-    CHARM: "provocaci\xF3n/encanto (Charm)",
-    TAUNT: "provocaci\xF3n forzada (Taunt)",
-    FEAR: "miedo/terror (Fear)",
-    SLEEP: "sue\xF1o profundo (Sleep)",
-    DISPLACEMENT: isDisengageDisplacement ? "desplazamiento/desenganche" : "desplazamiento/gancho",
-    STUN: "aturdimiento (Stun)",
-    KNOCKUP: "derribo a\xE9reo (Knockup)",
-    ROOT: "inmovilizaci\xF3n (Root)",
-    SILENCE: "silencio"
-  };
-  const ccLabel = ccTypeLabels[targetAbility.state] || targetAbility.state.toLowerCase();
-  const isUlt = targetAbility.reliability === "ULTIMATE" || targetAbility.abilityKey === "R";
-  const isSuppression = targetAbility.state === "SUPPRESSION";
-  let intensity = 3;
-  let impactHeader = "";
-  const isBlackShield = shield.shieldType === "BLACK_SHIELD";
-  if (isSuppression || isUlt && ["STUN", "KNOCKUP", "CHARM", "TAUNT", "SLEEP"].includes(targetAbility.state)) {
-    intensity = 4;
-    if (isBlackShield) {
-      impactHeader = `Inmunidad reactiva a definitiva de control decisiva: ${shieldDesc} de ${champA.name} otorga absorci\xF3n de da\xF1o m\xE1gico e inmunidad a ${enemySpellDesc} de ${champB.name} (${ccLabel}), negando su principal condici\xF3n de bloqueo y aislamiento mientras el escudo resista.`;
-    } else {
-      impactHeader = `Anulaci\xF3n reactiva de definitiva de control decisiva: ${shieldDesc} de ${champA.name} puede absorber el impacto de ${enemySpellDesc} de ${champB.name} (${ccLabel}), negando completamente su principal condici\xF3n de bloqueo y aislamiento en escaramuzas o batallas grupales.`;
-    }
-  } else if (isDisengageDisplacement) {
-    intensity = isUlt ? 4 : 3;
-    if (isBlackShield) {
-      impactHeader = `Inmunidad a desenganche y reposicionamiento: ${shieldDesc} de ${champA.name} otorga absorci\xF3n de da\xF1o m\xE1gico e inmunidad a ${enemySpellDesc} de ${champB.name} (${ccLabel}), evitando que interrumpa o empuje la entrada mientras el escudo resista.`;
-    } else {
-      impactHeader = `Anulaci\xF3n reactiva de desenganche: ${shieldDesc} de ${champA.name} absorbe ${enemySpellDesc} de ${champB.name} (${ccLabel}), evitando que empuje o reinicie el avance en escaramuzas o peleas grupales.`;
-    }
-  } else if (isHookOrDisplacement) {
-    intensity = 4;
-    if (isBlackShield) {
-      impactHeader = `Inmunidad a iniciaciones y ganchos: ${shieldDesc} de ${champA.name} neutraliza ${enemySpellDesc} de ${champB.name} (${ccLabel}), impidiendo aislamientos o cazadas mortales mientras persista la protecci\xF3n contra estados alterados.`;
-    } else {
-      impactHeader = `Inmunidad reactiva a iniciaciones y ganchos: ${shieldDesc} de ${champA.name} neutraliza ${enemySpellDesc} de ${champB.name} (${ccLabel}), impidiendo que fuerce aislamientos o cazadas mortales en fase de l\xEDneas o rotaciones.`;
-    }
-  } else {
-    intensity = 3;
-    if (isBlackShield) {
-      impactHeader = `Protecci\xF3n reactiva contra control de masas: ${shieldDesc} de ${champA.name} bloquea ${enemySpellDesc} de ${champB.name} (${ccLabel}), desarmando el inicio de su rotaci\xF3n de control mientras el escudo mantenga salud m\xE1gica.`;
-    } else {
-      impactHeader = `Mitigaci\xF3n reactiva de control de masas: ${shieldDesc} de ${champA.name} intercepta ${enemySpellDesc} de ${champB.name} (${ccLabel}), desarmando el inicio de su rotaci\xF3n de control y protegiendo a ${champA.name} durante intercambios directos.`;
-    }
-  }
-  const secondarySpells = [];
-  const seenKeys = /* @__PURE__ */ new Set([targetAbility.abilityKey, "AA"]);
-  if (profileB.appliesStates) {
-    for (const s of profileB.appliesStates) {
-      if (s.abilityKey && !seenKeys.has(s.abilityKey) && s.source !== "BASIC_ATTACK") {
-        seenKeys.add(s.abilityKey);
-        secondarySpells.push({
-          name: s.abilityName,
-          key: s.abilityKey,
-          type: "habilidad con estado alterado"
-        });
-      }
-    }
-  }
-  if (profileB.pokeProfile?.hasLongRangePoke && profileB.pokeProfile.primaryAbility) {
-    const pokeName = profileB.pokeProfile.primaryAbility;
-    if (!secondarySpells.some((sp) => pokeName.includes(sp.name)) && !pokeName.includes(targetAbility.abilityName)) {
-      secondarySpells.push({
-        name: pokeName,
-        key: "POKE",
-        type: "proyectil de hostigamiento a distancia"
-      });
-    }
-  }
-  if (profileB.terrainCreator && profileB.terrainCreator.abilityKey !== targetAbility.abilityKey && !seenKeys.has(profileB.terrainCreator.abilityKey)) {
-    secondarySpells.push({
-      name: profileB.terrainCreator.abilityName,
-      key: profileB.terrainCreator.abilityKey,
-      type: "creaci\xF3n de terreno"
-    });
-  }
-  let counterplayDesc = "";
-  const windowNote = isBlackShield ? "o reposicionarse mientras expira la duraci\xF3n del escudo (5s) o agotar su salud m\xE1gica." : "o amagar su habilidad clave durante la breve ventana de activaci\xF3n (1.5s) del escudo para castigar durante su extenso enfriamiento.";
-  if (secondarySpells.length > 1) {
-    const toolsStr = secondarySpells.map((s) => `${s.name}${s.key !== "POKE" ? ` (${s.key})` : ""}`).join(", ");
-    counterplayDesc = ` No obstante, ${champB.name} cuenta con m\xFAltiples herramientas para desgastar y consumir el escudo anticipadamente (${toolsStr}) antes de comprometer su ${targetAbility.abilityName}, ${windowNote}`;
-  } else if (secondarySpells.length === 1) {
-    const tool = secondarySpells[0];
-    if (tool.key === "POKE") {
-      counterplayDesc = ` No obstante, ${champB.name} puede desgastar o forzar el escudo a distancia con proyectiles de hostigamiento (${tool.name}) antes de comprometer su ${targetAbility.abilityName}, o coordinar con aliados para remover la protecci\xF3n.`;
-    } else {
-      counterplayDesc = ` No obstante, ${champB.name} puede buscar activar el escudo anticipadamente utilizando ${tool.name} (${tool.key}) antes de comprometer su ${targetAbility.abilityName}, ${windowNote}`;
-    }
-  } else {
-    counterplayDesc = ` Dado que en los perfiles mec\xE1nicos no se registran habilidades secundarias de bajo costo o proyectiles de hostigamiento para consumir o cebar el escudo antes de su ${targetAbility.abilityName}, sus oportunidades de iniciaci\xF3n frontal quedan severamente restringidas, oblig\xE1ndolo a buscar \xE1ngulos desde la niebla de guerra, coordinar con aliados para que remuevan la protecci\xF3n o redirigir su control hacia objetivos desprotegidos.`;
-  }
-  if (isBlackShield) {
-    counterplayDesc += ` Adem\xE1s, el Escudo Negro puede ser quebrado mediante suficiente r\xE1faga de da\xF1o m\xE1gico concentrado antes de aplicar controles secundarios.`;
-  }
-  const category = getEnemyRelationCategory(champA, champB, context);
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity,
-    interactionType: "SPELL_SHIELD_COUNTER",
-    description: impactHeader + counterplayDesc
-  };
-}
-function getFallbackSpellShield(champ) {
-  try {
-    const caps = getChampionCapabilities(champ.id);
-    if (caps?.defensive?.hasSpellShield) {
-      return {
-        abilityKey: "E",
-        abilityName: "Escudo de Habilidades",
-        shieldType: "SPELL_SHIELD",
-        description: "Barrera defensiva que absorbe o anula habilidades hostiles."
-      };
-    }
-  } catch {
-  }
-  return null;
-}
-function getAbilityDecisivenessScore(s) {
-  const isUlt = s.reliability === "ULTIMATE" || s.abilityKey === "R";
-  const state = s.state;
-  if (state === "SUPPRESSION") {
-    return isUlt ? 100 : 90;
-  }
-  if (isUlt) {
-    if (["STUN", "KNOCKUP", "CHARM", "TAUNT", "SLEEP"].includes(state)) {
-      return 85;
-    }
-    if (["DISPLACEMENT", "ROOT", "FEAR"].includes(state)) {
-      return 80;
-    }
-    if (state === "SILENCE") {
-      return 60;
-    }
-    return 70;
-  }
-  if (state === "DISPLACEMENT") {
-    return 65;
-  }
-  if (["STUN", "CHARM", "TAUNT", "SLEEP"].includes(state)) {
-    return 60;
-  }
-  if (["ROOT", "FEAR", "KNOCKUP"].includes(state)) {
-    return 55;
-  }
-  if (state === "SILENCE") {
-    return 40;
-  }
-  return 20;
-}
-function findDecisiveBlockableAbility(profile, caps, opts) {
-  if (!profile.appliesStates || profile.appliesStates.length === 0) {
-    return null;
-  }
-  const spellCandidates = profile.appliesStates.filter((s) => {
-    if (s.source === "BASIC_ATTACK" || s.abilityKey === "AA") return false;
-    if (s.state === "SILENCE") return false;
-    if (opts?.excludeAirborne && (s.state === "KNOCKUP" || s.state === "DISPLACEMENT")) {
-      return false;
-    }
-    if (s.state === "ROOT" && s.reliability !== "ULTIMATE" && s.abilityKey !== "R" && caps?.utility?.hasEnchanterSteroid && !caps?.crowdControl?.hasHook) {
-      return false;
-    }
-    return [
-      "SUPPRESSION",
-      "CHARM",
-      "TAUNT",
-      "FEAR",
-      "SLEEP",
-      "DISPLACEMENT",
-      "STUN",
-      "KNOCKUP",
-      "ROOT"
-    ].includes(s.state);
-  });
-  if (spellCandidates.length === 0) return null;
-  const sorted = [...spellCandidates].sort((a, b) => {
-    return getAbilityDecisivenessScore(b) - getAbilityDecisivenessScore(a);
-  });
-  return sorted[0];
-}
-function checkBrushSynergy(champA, profileA, champB, profileB) {
-  if (profileA.createsBrush && profileB.benefitsFromBrush) {
-    return {
-      category: "SYNERGY",
-      intensity: 5,
-      interactionType: "BRUSH_CREATION_LEAP_SYNERGY",
-      description: `Sinergia de maleza artificial: La creaci\xF3n de maleza de ${champA.name} genera arbustos t\xE1cticos en cualquier zona del mapa, permitiendo a ${champB.name} activar continuamente sus saltos pasivos de emboscada sin depender de la vegetaci\xF3n natural del terreno.`
-    };
-  }
-  return null;
-}
-function checkBallDeliverySynergy(champA, profileA, champB, profileB) {
-  if (profileA.isBallDeliveryHost) {
-    const capsB = getChampionCapabilities(champB.id);
-    const isDeliveryDiver = Boolean(
-      capsB?.isMelee && capsB?.mobility?.hasDashes && (capsB?.offensive?.hasAOEInitiation || capsB?.crowdControl?.hasKnockup || capsB?.mobility?.hasLinearCharge)
-    );
-    if (isDeliveryDiver) {
-      return {
-        category: "SYNERGY",
-        intensity: 5,
-        interactionType: "BALL_DELIVERY_SYNERGY",
-        description: `Portador de esfera e iniciaci\xF3n coordinada: ${champB.name} zambulle hacia la formaci\xF3n enemiga portando la esfera de ${champA.name} (Command: Protect), posicionando Command: Shockwave (R) en el epicentro de la pelea sin tiempo de reacci\xF3n para el rival.`
-      };
-    }
-  }
-  return null;
-}
-function checkRapidAttackBuffSynergy(champA, profileA, champB, profileB) {
-  if (profileA.onHitBuffProvider && profileB.rapidAttackConsumer) {
-    return {
-      category: "SYNERGY",
-      intensity: 5,
-      interactionType: "RAPID_ON_HIT_SYNERGY",
-      description: `Descarga instant\xE1nea de bendici\xF3n al impacto: ${champA.name} otorga potenciaci\xF3n m\xE1gica y ralentizaci\xF3n por impacto; la pasiva de ataques dobles de ${champB.name} consume todas las cargas instant\xE1neamente en un solo intercambio r\xE1pido.`
-    };
-  }
-  return null;
-}
-function checkConcussiveStackingSynergy(champA, profileA, champB, profileB) {
-  if (profileA.stackingProcAbility) {
-    const capsB = getChampionCapabilities(champB.id);
-    if (!capsB?.isMelee && capsB?.offensive?.isAutoAttackReliant) {
-      const hasContinuousSlow = profileB.appliesStates?.some((s) => s.state === "SLOW");
-      const stickinessNote = hasContinuousSlow ? ` Distinci\xF3n causal: Son exclusivamente los ataques b\xE1sicos de ${champB.name} los que aplican y acumulan marcas pasivas sobre el objetivo; su ralentizaci\xF3n act\xFAa \xFAnicamente como utilidad de espaciado y retenci\xF3n para mantener el rango de autoataque, pero NO genera marcas de forma aut\xF3noma.` : ` Son sus ataques b\xE1sicos los que aplican y acumulan las 4 marcas requeridas para detonar el aturdimiento.`;
-      return {
-        category: "SYNERGY",
-        intensity: 4,
-        interactionType: "CONCUSSIVE_STACKING_SYNERGY",
-        description: `Acumulaci\xF3n remota de marcas pasivas: Los ataques b\xE1sicos a distancia de ${champB.name} aplican y acumulan marcas pasivas de ${champA.name} hasta completar las 4 acumulaciones de aturdimiento.${stickinessNote}`
-      };
-    }
-  }
-  return null;
-}
-function checkRangeExtensionSynergy(champA, profileA, champB, profileB) {
-  if (profileA.grantsBonusRange) {
-    const capsB = getChampionCapabilities(champB.id);
-    if (capsB?.offensive?.isAutoAttackReliant && (capsB?.isMelee || capsB?.attackRange <= 525)) {
-      return {
-        category: "SYNERGY",
-        intensity: 4,
-        interactionType: "RANGE_EXTENSION_SYNERGY",
-        description: `Ampliaci\xF3n de alcance en escaramuzas: Las fogatas de ${champA.name} incrementan el rango de ataque de ${champB.name}, superando su limitaci\xF3n de corto alcance y permiti\xE9ndole golpear con da\xF1o sostenido desde posiciones seguras.`
-      };
-    }
-  }
-  return null;
-}
-function checkTetheredStunSynergy(champA, profileA, champB, profileB) {
-  if (profileA.tetheredAbilityProxy) {
-    const capsB = getChampionCapabilities(champB.id);
-    if (capsB?.isMelee && capsB?.mobility?.dashIntensity === "HIGH" && (capsB?.offensive?.isAutoAttackReliant || capsB?.offensive?.hasDelayedExecute)) {
-      return {
-        category: "SYNERGY",
-        intensity: 4,
-        interactionType: "TETHERED_DELIVERY_SYNERGY",
-        description: `Aturdimiento anclado en zambullida veloz: El v\xEDnculo protector de ${champA.name} (Bastion) proyecta su aturdimiento canalizado directamente desde la posici\xF3n de ${champB.name} mientras \xE9ste zambulle con m\xE1xima velocidad sobre la retaguardia enemiga.`
-      };
-    }
-  }
-  return null;
-}
-function checkDeathPreventionChainSynergy(champA, profileA, champB, profileB) {
-  const capsA = getChampionCapabilities(champA.id);
-  if (capsA?.defensive?.hasDeathPrevention && profileB.hasDeathDelay) {
-    return {
-      category: "SYNERGY",
-      intensity: 4,
-      interactionType: "DEATH_DELAY_CHAIN_SYNERGY",
-      description: `Cadena de supervivencia e inmunidad terminal: La zona de protecci\xF3n que impide la muerte de ${champA.name} (Lamb's Respite) combinada con el rescate de combate de ${champB.name} (Bailout) otorga ventanas dobles de supervivencia para reiniciar habilidades y revertir peleas desfavorables.`
-    };
-  }
-  return null;
-}
-function checkEnchanterHypercarrySynergy(champA, profileA, champB, profileB) {
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  if (capsA?.utility?.hasEnchanterSteroid && !capsB?.isMelee && capsB?.offensive?.isAutoAttackReliant) {
-    const lpA = getChampionLaneProfile(champA.id);
-    const lpB = getChampionLaneProfile(champB.id);
-    const isTrueHypercarry = Boolean(
-      lpB && lpB.latePower === "VERY_HIGH" && (lpB.scaling === "HIGH" || lpB.scaling === "VERY_HIGH") && lpB.earlyPower !== "VERY_HIGH" || capsB.offensive?.isOnHitHypercarry && lpB && (lpB.latePower === "VERY_HIGH" || lpB.latePower === "HIGH" && lpB.earlyPower !== "VERY_HIGH")
-    );
-    const offensiveBuffs = [];
-    if (profileA.grantsAttackSpeed) {
-      offensiveBuffs.push("la potenciaci\xF3n de velocidad de ataque");
-    }
-    if (profileA.onHitBuffProvider) {
-      offensiveBuffs.push("la potenciaci\xF3n de da\xF1o m\xE1gico al impacto");
-    }
-    if (profileA.grantsBonusRange) {
-      offensiveBuffs.push("la ampliaci\xF3n de rango de ataque");
-    }
-    const defensiveBuffs = [];
-    if (profileA.speedGate) {
-      defensiveBuffs.push("la aceleraci\xF3n de movimiento para kiting");
-    }
-    if (lpA?.laneSustain === "HIGH" || lpA?.laneSustain === "VERY_HIGH") {
-      defensiveBuffs.push("el sostenimiento y curaci\xF3n continua");
-    }
-    if (capsA?.crowdControl?.hasDisengagePeel) {
-      defensiveBuffs.push("las herramientas de disengage y control de espacio");
-    }
-    if (capsA?.defensive?.hasAllyRescue) {
-      defensiveBuffs.push("el rescate directo de aliados");
-    }
-    if (profileA.hasDeathDelay) {
-      defensiveBuffs.push("la postergaci\xF3n de muerte en combate");
-    }
-    if (defensiveBuffs.length === 0 || capsA.defensive?.hasPassiveShield || capsA.utility?.hasEnchanterSteroid) {
-      if (!defensiveBuffs.includes("los escudos protectores y mitigaci\xF3n de da\xF1o")) {
-        defensiveBuffs.push("los escudos protectores y mitigaci\xF3n de da\xF1o");
-      }
-    }
-    const hasOffensiveSteroid = offensiveBuffs.length > 0;
-    const targetDesc = isTrueHypercarry ? `al hipercarry de escalado tard\xEDo ${champB.name}` : `al tirador de da\xF1o sostenido ${champB.name}`;
-    if (hasOffensiveSteroid) {
-      const allBenefits = [...offensiveBuffs, ...defensiveBuffs].join(", ");
-      const title = isTrueHypercarry ? "Sinergia de habilitaci\xF3n ofensiva de hipercarry" : "Sinergia de potenciaci\xF3n de da\xF1o sostenido";
-      const intensity = isTrueHypercarry ? 5 : 4;
-      return {
-        category: "SYNERGY",
-        intensity,
-        interactionType: "ENCHANTER_HYPERCARRY_SYNERGY",
-        description: `${title}: ${allBenefits.charAt(0).toUpperCase() + allBenefits.slice(1)} de ${champA.name} potencian la cadencia y protegen ${targetDesc}, maximizando su rendimiento ofensivo en peleas front-to-back.`
-      };
-    } else {
-      const allDefensive = defensiveBuffs.join(", ");
-      const title = isTrueHypercarry ? "Sinergia de protecci\xF3n defensiva para hipercarry" : "Sinergia de protecci\xF3n y preservaci\xF3n defensiva";
-      const intensity = isTrueHypercarry ? 5 : 4;
-      return {
-        category: "SYNERGY",
-        intensity,
-        interactionType: "ENCHANTER_HYPERCARRY_SYNERGY",
-        description: `${title}: ${allDefensive.charAt(0).toUpperCase() + allDefensive.slice(1)} de ${champA.name} blindan y protegen ${targetDesc}, asegurando su supervivencia y permanencia en combate sin depender de esteroides ofensivos directos.`
-      };
-    }
-  }
-  return null;
-}
-function checkLoversDuoSynergy(champA, profileA, champB, profileB) {
-  if (profileA.loversDuoPartner && profileA.loversDuoPartner === champB.id.toLowerCase()) {
-    return {
-      category: "SYNERGY",
-      intensity: 5,
-      interactionType: "LOVERS_DUO_SYNERGY",
-      description: `Sinergia de d\xFAo coordinado: Rakan posee rango de salto extendido hacia Xayah con Battle Dance, facilitando alinear plumas para Bladecaller y permitiendo una retirada conjunta sincronizada con Lover's Leap.`
-    };
-  }
-  return null;
-}
-function checkLockAndBurstSynergy(champA, profileA, champB, profileB) {
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  const isSlowDefensiveWardenA = Boolean(
-    capsA?.mobility?.dashIntensity === "LOW" && !capsA?.offensive?.hasAOEInitiation && !capsA?.crowdControl?.hasPointAndClickCC && !capsA?.crowdControl?.hasHook && (capsA?.defensive?.hasAllyRescue || capsA?.crowdControl?.createsAntiDashZone)
-  );
-  const hasReliableSuppressionA = Boolean(
-    capsA?.crowdControl?.hasSuppression && !isSlowDefensiveWardenA && (capsA?.mobility?.hasDashes || capsA?.mobility?.hasLinearCharge || !capsA?.isMelee || capsA?.offensive?.hasAOEInitiation)
-  );
-  const isOffensiveInitiatorA = Boolean(
-    !capsA?.utility?.hasEnchanterSteroid && !isSlowDefensiveWardenA && (hasReliableSuppressionA || capsA?.crowdControl?.hasPointAndClickCC && (capsA?.mobility?.hasDashes || capsA?.mobility?.hasLinearCharge || capsA?.offensive?.hasAOEInitiation || capsA?.crowdControl?.hasKnockup || capsA?.crowdControl?.hasWallStun || !capsA?.isMelee))
-  );
-  const hasAggressiveFollowupMobilityB = Boolean(
-    capsB?.mobility?.dashIntensity === "HIGH" || capsB?.mobility?.hasBlinks || capsB?.isMelee && capsB?.mobility?.hasDashes
-  );
-  const hasBurstFollowup = Boolean(
-    !capsB?.utility?.hasEnchanterSteroid && !capsB?.utility?.inflatedResistancesTank && hasAggressiveFollowupMobilityB && (capsB?.offensive?.hasDelayedExecute || capsB?.offensive?.hasPercentMaxHp || capsB?.damageProfile?.primaryStyle === "MAGIC")
-  );
-  if (isOffensiveInitiatorA && hasBurstFollowup) {
-    const lockSpell = profileA.appliesStates?.find(
-      (s) => s.reliability !== "CONDITIONAL" && (s.state === "SUPPRESSION" || s.state === "KNOCKUP" || s.state === "STUN" || s.state === "ROOT")
-    );
-    if (!lockSpell && !hasReliableSuppressionA && !capsA?.crowdControl?.hasPointAndClickCC) {
-      return null;
-    }
-    const spellLabel = lockSpell ? `${lockSpell.abilityName} (${lockSpell.abilityKey})` : "control de objetivo directo";
-    const controlNoun = lockSpell ? lockSpell.state === "SUPPRESSION" ? "supresi\xF3n directa" : lockSpell.state === "KNOCKUP" ? "derribo y control focalizado" : "control de objetivo directo" : hasReliableSuppressionA ? "supresi\xF3n directa" : capsA?.crowdControl?.hasKnockup ? "derribo y control focalizado" : "control de objetivo directo";
-    return {
-      category: "SYNERGY",
-      intensity: 4,
-      interactionType: "LOCK_AND_BURST_SYNERGY",
-      description: `Iniciaci\xF3n focalizada y seguimiento coordinado: ${spellLabel} de ${champA.name} aporta ${controlNoun} sobre el objetivo prioritario, facilitando que ${champB.name} encadene su movilidad y da\xF1o sin margen de escape.`
-    };
-  }
-  return null;
-}
-function checkUltimateStealThreat(champA, profileA, champB, profileB, context) {
-  if (!profileA.hijacksEnemyUlt) return null;
-  const capsB = getChampionCapabilities(champB.id);
-  const isGameChangingUlt = Boolean(
-    capsB?.offensive?.hasAOEInitiation || capsB?.crowdControl?.hasKnockup && capsB?.utility?.inflatedResistancesTank || capsB?.defensive?.hasCCImmunity
-  );
-  if (!isGameChangingUlt) return null;
-  const category = getEnemyRelationCategory(champA, champB, context, true);
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity: 5,
-    interactionType: "ULTIMATE_STEAL_THREAT",
-    description: `Apropiaci\xF3n de definitiva decisiva: ${champA.name} convierte la mayor herramienta de ${champB.name} en su contra al robar su definitiva de combate y ejecutarla con altos escalados ofensivos, superando o neutralizando su impacto en peleas grupales.`
-  };
-}
-function checkPointAndClickDiveThreat(champA, profileA, champB, profileB, context) {
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  const hasPointClickDive = Boolean(
-    (capsA?.crowdControl?.hasPointAndClickCC || capsA?.crowdControl?.hasSuppression || capsA?.crowdControl?.hasHook) && (capsA?.mobility?.hasDashes || capsA?.mobility?.hasLinearCharge || capsA?.crowdControl?.hasHook)
-  );
-  const isImmobileMarksman = Boolean(
-    !capsB?.isMelee && capsB?.offensive?.isAutoAttackReliant && (capsB?.utility?.lowMobilitySquishy || capsB?.mobility?.dashIntensity === "NONE")
-  );
-  if (!hasPointClickDive || !isImmobileMarksman) return null;
-  const category = getEnemyRelationCategory(champA, champB, context, !isDirectLaneCombat(champA, champB, context));
-  const toolName = capsA?.crowdControl?.hasHook ? "iniciaci\xF3n con gancho directo" : "iniciaci\xF3n y control punto por punto";
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity: 4,
-    interactionType: "POINT_CLICK_DIVE_THREAT",
-    description: `Iniciaci\xF3n focalizada sobre tirador inm\xF3vil: La ${toolName} de ${champA.name} sobrepasa la primera l\xEDnea para fijar a ${champB.name}, quien carece de herramientas de movilidad r\xE1pida para distanciarse antes de ser alcanzado.`
-  };
-}
-function checkPointAndClickCCSkirmisherThreat(champA, profileA, champB, profileB, context) {
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  const hasPointClickCC = Boolean(capsA?.crowdControl?.hasPointAndClickCC);
-  const isHighMobilitySkirmisher = Boolean(capsB?.isMelee && capsB?.mobility?.dashIntensity === "HIGH");
-  if (!hasPointClickCC || !isHighMobilitySkirmisher) return null;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity: 4,
-    interactionType: "POINT_CLICK_SKIRMISHER_LOCKDOWN",
-    sourceAbility: `Control de objetivo directo (${champA.name})`,
-    targetCapability: `Movilidad por deslizamientos (${champB.name})`,
-    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
-    phaseScope: "ALL_PHASES",
-    frequency: "ROTATIONAL",
-    strategicWeight: "HIGH",
-    description: `Bloqueo directo de movilidad en intercambios: El control de masas con objetivo directo de ${champA.name} frena en seco las secuencias de deslizamientos de ${champB.name}, asegurando intercambios favorables antes de que pueda reposicionarse.`
-  };
-}
-function checkAntiHealSustainCounter(champA, profileA, champB, profileB, context) {
-  const antiHeal = profileA.appliesStates?.find((s) => s.state === "ANTI_HEAL");
-  if (!antiHeal) return null;
-  const lpB = getChampionLaneProfile(champB.id);
-  const capsB = getChampionCapabilities(champB.id);
-  const hasHeavySustain = Boolean(
-    lpB && (lpB.laneSustain === "VERY_HIGH" || lpB.laneSustain === "HIGH" && !capsB.utility?.lowMobilitySquishy)
-  );
-  if (!hasHeavySustain) return null;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  const isUltOnly = antiHeal.reliability === "ULTIMATE" || antiHeal.abilityKey === "R";
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity: isUltOnly ? 3 : 4,
-    isConditional: true,
-    interactionType: "ANTI_HEAL_COUNTER",
-    sourceAbility: `${antiHeal.abilityName} (${antiHeal.abilityKey})`,
-    targetCapability: "Sostenimiento y curaci\xF3n en combate",
-    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
-    phaseScope: isUltOnly ? "TEAMFIGHT" : "ALL_PHASES",
-    frequency: isUltOnly ? "ULTIMATE_CD" : "ROTATIONAL",
-    avoidability: `${champB.name} puede espaciar sus curaciones o salir del \xE1rea mientras ${antiHeal.abilityName} est\xE9 activa.`,
-    conditionalityDescription: `Aplicado \xFAnicamente al impactar o permanecer dentro de ${antiHeal.abilityName} (${antiHeal.abilityKey}).`,
-    strategicWeight: isUltOnly ? "MODERATE" : "HIGH",
-    description: `Reducci\xF3n nativa de curaci\xF3n: ${antiHeal.abilityName} (${antiHeal.abilityKey}) de ${champA.name} aplica Heridas Graves de forma condicional, mitigando la regeneraci\xF3n y robo de vida de ${champB.name} sin requerir inversi\xF3n temprana de oro. No obstante, ${champB.name} puede salir de la zona o retrasar su curaci\xF3n hasta que el efecto expire.`
-  };
-}
-function checkUntargetabilityAccessCounter(champA, profileA, champB, profileB, context) {
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  const modelUntargetable = !profileA.invulnerability && capsA?.defensive?.hasUntargetability ? getAbilityModels(champA.id).find((m) => m.untargetable) : void 0;
-  const untargetable = profileA.invulnerability?.type === "UNTARGETABLE" ? profileA.invulnerability : modelUntargetable ? { abilityKey: modelUntargetable.key, abilityName: modelUntargetable.name } : capsA?.defensive?.hasUntargetability ? {
-    abilityKey: "",
-    abilityName: "su ventana defensiva de intargetabilidad"
-  } : null;
-  if (!untargetable) return null;
-  const hasTargetedThreat = Boolean(
-    capsB?.offensive?.hasDelayedExecute || capsB?.crowdControl?.hasPointAndClickCC || capsB?.offensive?.hasMajorProjectileUlt
-  );
-  if (!hasTargetedThreat) return null;
-  const abilityLabel = untargetable.abilityKey ? `${untargetable.abilityName} (${untargetable.abilityKey})` : untargetable.abilityName;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity: 3,
-    isConditional: true,
-    interactionType: "UNTARGETABILITY_ACCESS",
-    sourceAbility: abilityLabel,
-    targetCapability: "Habilidades dirigidas / proyectiles clave / remates retardados",
-    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
-    phaseScope: "ALL_PHASES",
-    frequency: "ROTATIONAL",
-    avoidability: `${champB.name} puede forzar primero la intargetabilidad antes de comprometer su habilidad principal.`,
-    conditionalityDescription: "Depende del reflejo y sincronizaci\xF3n temporal durante el lanzamiento enemigo.",
-    strategicWeight: "MODERATE",
-    description: `Evasi\xF3n por intargetabilidad: ${abilityLabel} de ${champA.name} permite esquivar proyectiles decisivos, controles dirigidos o detonaciones de ${champB.name} si se sincroniza exactamente con su lanzamiento. No obstante, tras consumir esa ventana defensiva, ${champA.name} queda vulnerable durante el enfriamiento.`
-  };
-}
-function checkSilenceLinearChargeCounter(champA, profileA, champB, _profileB, context) {
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  if (!capsA?.crowdControl?.hasSilence || !capsB?.mobility?.hasLinearCharge) return null;
-  const silenceState = profileA.appliesStates?.find((s) => s.state === "SILENCE");
-  const category = getEnemyRelationCategory(champA, champB, context);
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity: 3,
-    isConditional: true,
-    interactionType: "SILENCE_LINEAR_CHARGE",
-    sourceAbility: silenceState ? `${silenceState.abilityName} (${silenceState.abilityKey})` : `Silencio (${champA.name})`,
-    targetCapability: "Embestida / carga lineal",
-    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
-    phaseScope: "SKIRMISH",
-    frequency: "ROTATIONAL",
-    avoidability: "El iniciador puede rodear la zona de silencio o esperar su enfriamiento.",
-    strategicWeight: "MODERATE",
-    description: `Interrupci\xF3n de carga frontal: El silencio de ${champA.name} corta inmediatamente la aceleraci\xF3n y conducci\xF3n de la embestida de ${champB.name}. El iniciador debe rodear la zona de control o esperar a que la habilidad defensiva sea gastada.`
-  };
-}
-function checkPerimeterStunVsChargeCounter(champA, _profileA, champB, _profileB, context) {
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  if (!capsA?.crowdControl?.hasPerimeterStun || !capsB?.mobility?.hasLinearCharge) return null;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity: 3,
-    isConditional: true,
-    interactionType: "PERIMETER_STUN_VS_CHARGE",
-    sourceAbility: `Per\xEDmetro de aturdimiento (${champA.name})`,
-    targetCapability: "Embestida lineal",
-    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
-    phaseScope: "TEAMFIGHT",
-    frequency: "ROTATIONAL",
-    avoidability: "Buscar flanqueo o activar inmunidad a desplazamientos (si posee) para cruzar el muro.",
-    strategicWeight: "MODERATE",
-    description: `Barrera perimetral contra embestida: El per\xEDmetro de aturdimiento de ${champA.name} frena en seco las carreras lineales de ${champB.name}. El campe\xF3n de embestida debe buscar \xE1ngulos de flanqueo con visi\xF3n o esperar a que la jaula sea colocada.`
-  };
-}
-function checkAllyRescueVsSuppressionCounter(champA, _profileA, champB, _profileB, context) {
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  if (!capsA?.defensive?.hasAllyRescue || !capsB?.crowdControl?.hasSuppression) return null;
-  const category = getEnemyRelationCategory(champA, champB, context);
-  return {
-    category,
-    advantagedChampId: champA.id,
-    intensity: 4,
-    interactionType: "ALLY_RESCUE_VS_SUPPRESSION",
-    sourceAbility: `Rescate aliado (${champA.name})`,
-    targetCapability: "Supresi\xF3n de objetivo \xFAnico",
-    directness: category === "MATCHUP" ? "DIRECT" : "INDIRECT",
-    phaseScope: "ALL_PHASES",
-    frequency: "ROTATIONAL",
-    avoidability: "El supresor debe aislar primero al protector antes de comprometer la supresi\xF3n.",
-    strategicWeight: "HIGH",
-    description: `Rescate ante control terminal: La habilidad de absorci\xF3n o rescate aliado de ${champA.name} permite extraer o blindar a un compa\xF1ero atrapado por la supresi\xF3n de ${champB.name}, neutralizando el aislamiento. El supresor debe intentar aislar al protector primero.`
-  };
-}
-function checkAOEWomboSynergy(champA, _profileA, champB, _profileB) {
-  const capsA = getChampionCapabilities(champA.id);
-  const capsB = getChampionCapabilities(champB.id);
-  if (capsA?.offensive?.hasAOEInitiation && capsB?.offensive?.hasAOEInitiation && champA.id !== champB.id) {
-    return {
-      category: "SYNERGY",
-      intensity: 4,
-      interactionType: "AOE_WOMBO_SYNERGY",
-      sourceAbility: "Iniciaci\xF3n en \xE1rea coordinada",
-      targetCapability: "Cadena de control y da\xF1o en \xE1rea",
-      directness: "DIRECT",
-      phaseScope: "TEAMFIGHT",
-      frequency: "ULTIMATE_CD",
-      strategicWeight: "HIGH",
-      description: `Iniciaci\xF3n y da\xF1o concentrado en \xE1rea: Las capacidades de control e impacto masivo de ${champA.name} y ${champB.name} se complementan en peleas agrupadas para ejecutar una cadena de da\xF1o en \xE1rea coordinada.`
-    };
-  }
-  return null;
-}
-function checkLaneRangeAdvantage(champA, _profileA, champB, _profileB, context) {
-  const capA = getChampionCapabilities(champA.id);
-  const capB = getChampionCapabilities(champB.id);
-  const earlyRangeA = capA.attackProfile ? capA.attackProfile.earlyRange : capA.attackRange;
-  const earlyRangeB = capB.attackProfile ? capB.attackProfile.earlyRange : capB.attackRange;
-  const meleeEarlyA = capA.attackProfile ? capA.attackProfile.isMeleeEarly : capA.isMelee;
-  const meleeEarlyB = capB.attackProfile ? capB.attackProfile.isMeleeEarly : capB.isMelee;
-  if (meleeEarlyA || meleeEarlyB) return null;
-  const isDifferentLane = typeof context === "object" && context.roleA && context.roleB && !areSameLane(context.roleA, context.roleB);
-  if (isDifferentLane) return null;
-  const isAttachedOrDependent = Boolean(capA.mobility?.requiresAllyTarget || capB.mobility?.requiresAllyTarget);
-  const roleA = typeof context === "object" ? context.roleA?.toUpperCase() : void 0;
-  const roleB = typeof context === "object" ? context.roleB?.toUpperCase() : void 0;
-  const isDuoCrossRole = roleA === "ADC" && roleB === "SUPPORT" || roleA === "SUPPORT" && roleB === "ADC";
-  if (isAttachedOrDependent || isDuoCrossRole) return null;
-  const higher = earlyRangeA > earlyRangeB ? champA : champB;
-  const lower = earlyRangeA > earlyRangeB ? champB : champA;
-  const higherRange = Math.max(earlyRangeA, earlyRangeB);
-  const lowerRange = Math.min(earlyRangeA, earlyRangeB);
-  const higherCap = earlyRangeA > earlyRangeB ? capA : capB;
-  const lowerCap = earlyRangeA > earlyRangeB ? capB : capA;
-  const rangeDiff = higherRange - lowerRange;
-  if (rangeDiff < 100 || lowerRange > 550 || higher.id === lower.id) return null;
-  const profileLower = getAbilityEffectProfile(lower.id);
-  const hasLowerDynamicRangeExtension = Boolean(
-    lowerCap.attackProfile && lowerCap.attackProfile.teamfightRange >= higherRange || profileLower?.grantsBonusRange
-  );
-  if (hasLowerDynamicRangeExtension) return null;
-  if (higherCap.crowdControl?.hasBlind || lowerCap.crowdControl?.hasBlind) return null;
-  const higherLane = getChampionLaneProfile(higher.id);
-  const lowerLane = getChampionLaneProfile(lower.id);
-  const bothSpellcasters = !higherCap.offensive?.isAutoAttackReliant && !lowerCap.offensive?.isAutoAttackReliant && higherCap.damageProfile?.primaryStyle === "MAGIC" && lowerCap.damageProfile?.primaryStyle === "MAGIC";
-  const lowerHasEqualOrGreaterAbilityRange = bothSpellcasters && (lowerLane?.effectiveRange === "LONG" || lowerLane?.poke === "HIGH" || lowerLane?.poke === "VERY_HIGH");
-  if (bothSpellcasters && lowerHasEqualOrGreaterAbilityRange) return null;
-  const higherTradesWithBasicAttacks = Boolean(
-    higherCap.offensive?.isAutoAttackReliant || higherRange >= 650 && higherLane?.poke !== "NONE"
-  );
-  if (!higherTradesWithBasicAttacks) return null;
-  return {
-    category: "MATCHUP",
-    advantagedChampId: higher.id,
-    intensity: 3,
-    interactionType: "RANGE_SPACING_ADVANTAGE",
-    sourceAbility: `Alcance base en l\xEDnea (${higherRange} vs ${lowerRange})`,
-    targetCapability: "Espaciado temprano en l\xEDnea",
-    directness: "DIRECT",
-    phaseScope: "LANE",
-    frequency: "CONSTANT",
-    strategicWeight: "MODERATE",
-    description: `Ventaja de rango y presi\xF3n de hostigamiento: El mayor alcance de ataques b\xE1sicos de ${higher.name} (${higherRange}) le permite desgastar y zonear a ${lower.name} (${lowerRange}) en fases tempranas. No obstante, ${lower.name} puede responder con all-in si ${higher.name} gasta sus recursos de desenganche.`
-  };
-}
-
-// src/utils/relationshipEngine.ts
-function areSameLane(roleA, roleB) {
-  if (!roleA || !roleB) return false;
-  const rA = roleA.toUpperCase();
-  const rB = roleB.toUpperCase();
-  if (rA === rB) return true;
-  if ((rA === "ADC" || rA === "SUPPORT" || rA === "BOT") && (rB === "ADC" || rB === "SUPPORT" || rB === "BOT")) {
-    return true;
-  }
-  return false;
-}
-function isDirectLaneCombat(champA, champB, context) {
-  if (typeof context === "object" && context.roleA && context.roleB) {
-    return areSameLane(context.roleA, context.roleB);
-  }
-  const rolesA = getChampRoles(champA);
-  const rolesB = getChampRoles(champB);
-  const sharedRole = rolesA.some((r) => rolesB.includes(r));
-  if (sharedRole) return true;
-  const isBotA = rolesA.includes("ADC") || rolesA.includes("SUPPORT");
-  const isBotB = rolesB.includes("ADC") || rolesB.includes("SUPPORT");
-  if (isBotA && isBotB) return true;
-  return false;
-}
-function hasStructurePressure(champId) {
-  const cap2 = getChampionCapabilities(champId);
-  const lane = getChampionLaneProfile(champId);
-  if (!cap2 || !lane) return false;
-  if (cap2.utility?.inflatedResistancesTank) return false;
-  const isMeleeStructureShredder = cap2.isMelee && cap2.offensive?.isAutoAttackReliant && (lane.sideLanePressure === "HIGH" || lane.sideLanePressure === "VERY_HIGH");
-  const hasStructureSummons = Boolean(cap2.utility?.createsTerrain);
-  const hasIsolatedLethality = Boolean(lane.sideLanePressure === "VERY_HIGH" && (cap2.offensive?.hasTrueDamage || cap2.offensive?.hasPercentMaxHp));
-  return isMeleeStructureShredder || hasStructureSummons || hasIsolatedLethality;
-}
-function isGeneralizedSplitPusher(champId) {
-  const cap2 = getChampionCapabilities(champId);
-  const lane = getChampionLaneProfile(champId);
-  if (!cap2 || !lane) return false;
-  if (cap2.utility?.inflatedResistancesTank) return false;
-  if (!cap2.isMelee) return false;
-  const isVeryHighSide = lane.sideLanePressure === "VERY_HIGH";
-  const isHighSide = lane.sideLanePressure === "HIGH";
-  if (!isVeryHighSide && !isHighSide) return false;
-  const isScaling = lane.scaling === "HIGH" || lane.scaling === "VERY_HIGH" || lane.latePower === "HIGH" || lane.latePower === "VERY_HIGH";
-  if (!isScaling) return false;
-  if (!hasStructurePressure(champId)) return false;
-  const hasDedicatedSplitPusherMechanics = Boolean(
-    cap2.defensive?.hasBasicAttackImmunity || cap2.defensive?.hasDeathPrevention || cap2.utility?.createsTerrain || isVeryHighSide && (cap2.offensive?.hasTrueDamage || cap2.offensive?.hasPercentMaxHp)
-  );
-  if (isVeryHighSide && hasDedicatedSplitPusherMechanics) return true;
-  if (isHighSide && (cap2.defensive?.hasBasicAttackImmunity || cap2.defensive?.hasDeathPrevention || cap2.utility?.createsTerrain)) return true;
-  return false;
-}
-function isPeelerChampion(champId) {
-  const caps = getChampionCapabilities(champId);
-  if (!caps) return false;
-  const isPrimaryCarry = Boolean(
-    caps.offensive?.isOnHitHypercarry || !caps.isMelee && caps.offensive?.isAutoAttackReliant && caps.attackRange >= 525 && !caps.utility?.hasEnchanterSteroid
-  );
-  if (isPrimaryCarry) return false;
-  const isSelfishSkirmisherOrAssassin = Boolean(
-    caps.isMelee && !caps.utility?.inflatedResistancesTank && !caps.utility?.hasEnchanterSteroid && !caps.defensive?.hasAllyRescue
-  );
-  if (isSelfishSkirmisherOrAssassin) return false;
-  const hasAllyRescue = Boolean(caps.defensive?.hasAllyRescue);
-  const hasEnchanterSteroid = Boolean(caps.utility?.hasEnchanterSteroid);
-  const hasAntiDashZone = Boolean(caps.crowdControl?.createsAntiDashZone);
-  const hasProtectiveInvulnerability = Boolean(caps.defensive?.hasInvulnerability && caps.utility?.inflatedResistancesTank);
-  const hasProtectiveInterception = Boolean(caps.defensive?.hasProjectileWall && caps.utility?.inflatedResistancesTank);
-  const hasDedicatedDisengage = Boolean(
-    caps.crowdControl?.hasDisengagePeel && (caps.utility?.inflatedResistancesTank || !caps.isMelee)
-  );
-  return hasAllyRescue || hasEnchanterSteroid || hasAntiDashZone || hasProtectiveInvulnerability || hasProtectiveInterception || hasDedicatedDisengage;
 }
 
 // src/engines/composition/compInteractionEngine.ts
@@ -38339,7 +38636,7 @@ function classifyIncompleteNeeds(allySquad, enemySquad, openRoles, enemyOpenSlot
     }
   };
 }
-function buildEnemyThreatsSummary(allySquad, enemySquad, roster) {
+function buildEnemyThreatsSummary(allySquad, enemySquad, roster, boardIR, enemySide) {
   if (enemySquad.length === 0) return [];
   const threats = [];
   for (const enemy of enemySquad) {
@@ -38359,7 +38656,14 @@ function buildEnemyThreatsSummary(allySquad, enemySquad, roster) {
       const inters = evaluateAllMechanicalInteractions(
         resolveChampionObj(enemy.championId, roster),
         resolveChampionObj(ally.championId, roster),
-        "ENEMY"
+        boardIR && enemySide ? {
+          relationshipType: "ENEMY",
+          sideA: enemySide,
+          sideB: enemySide === "BLUE" ? "RED" : "BLUE",
+          roleA: enemy.roleConfirmed ? enemy.role : void 0,
+          roleB: ally.roleConfirmed ? ally.role : void 0,
+          boardIR
+        } : "ENEMY"
       );
       for (const inter of inters) {
         if (inter.advantagedChampId?.toLowerCase() === enemy.championId.toLowerCase() && inter.intensity >= 3) {
@@ -38434,7 +38738,7 @@ function computeTeamStrategicState(params) {
     enemyOpenSlotsCount,
     accessAndControl
   );
-  const urgentThreats = buildEnemyThreatsSummary(allySquad, enemySquad, roster);
+  const urgentThreats = buildEnemyThreatsSummary(allySquad, enemySquad, roster, boardIR, side === "BLUE" ? "RED" : "BLUE");
   const dealsPhys = allySquad.some((a) => a.cap.damageProfile.primaryStyle === "PHYSICAL");
   const dealsMag = allySquad.some((a) => a.cap.damageProfile.primaryStyle === "MAGIC");
   const dealsMix = allySquad.some((a) => a.cap.damageProfile.primaryStyle === "MIXED" || a.cap.damageProfile.primaryStyle === "TRUE");
