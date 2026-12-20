@@ -28406,14 +28406,22 @@ function hasAllyProtectionAbility(ir) {
   const keys = ir.abilityMobilitySummary.allyProtectionKeys;
   return keys.value !== "UNKNOWN" && keys.value.length > 0;
 }
-function hasAllyDiveRescueAbility(ir) {
-  if (isFieldTrue(ir.survivability.allyRescue)) return true;
+function hasAllyInvulnerabilityAbility(ir) {
+  return ABILITY_SLOTS.some((k) => {
+    const ab = ir.abilities[k];
+    return ab.ccProtection.kind.value === "INVULNERABILITY" && isFieldTrue(ab.ccProtection.protectsAllies);
+  });
+}
+function hasAllyDeathPreventionAbility(ir) {
   return ABILITY_SLOTS.some((k) => {
     const ab = ir.abilities[k];
     if (!isFieldTrue(ab.ccProtection.protectsAllies)) return false;
-    const kind = ab.ccProtection.kind.value;
-    return kind === "INVULNERABILITY" || kind === "DEATH_PREVENTION" || kind === "SPELL_SHIELD" || ab.specialMechanics.delaysDeath.value !== null && ab.specialMechanics.delaysDeath.value !== "UNKNOWN";
+    return ab.ccProtection.kind.value === "DEATH_PREVENTION" || ab.specialMechanics.delaysDeath.value !== null && ab.specialMechanics.delaysDeath.value !== "UNKNOWN";
   });
+}
+function hasAllyDiveRescueAbility(ir) {
+  if (isFieldTrue(ir.survivability.allyRescue)) return true;
+  return hasAllyInvulnerabilityAbility(ir) || hasAllyDeathPreventionAbility(ir);
 }
 function hasInvulnerabilityAbility(ir) {
   const keys = ir.abilityMobilitySummary.invulnerabilityKeys;
@@ -28552,11 +28560,12 @@ function assessCanonicalCarryProtection(hyper, allySquad, enemySquad, irOf) {
     const bIR = irOf(b);
     return isFieldTrue(bIR.crowdControlSummary.hook) || isFieldTrue(bIR.crowdControlSummary.suppression) || isFieldTrue(bIR.crowdControlSummary.banishToRealm);
   });
-  const allies = allySquad.filter((p) => p !== hyper);
+  const allies = allySquad.filter((p) => p !== hyper && p.championId !== hyper.championId);
   const threats = [];
   const isAllyProtectionProvider = (pIR) => {
+    if (hasAllyDiveRescueAbility(pIR)) return true;
     if (isPrimaryCarryKit(pIR)) return false;
-    if (isFieldTrue(pIR.attackProfile.isMeleeBase) && !isFieldTrue(pIR.survivability.inflatedResistancesTank) && !isFieldTrue(pIR.utility.enchanterSteroid) && !hasAllyDiveRescueAbility(pIR)) {
+    if (isFieldTrue(pIR.attackProfile.isMeleeBase) && !isFieldTrue(pIR.survivability.inflatedResistancesTank) && !isFieldTrue(pIR.utility.enchanterSteroid)) {
       return false;
     }
     return true;
@@ -28591,7 +28600,7 @@ function assessCanonicalCarryProtection(hyper, allySquad, enemySquad, irOf) {
     const selfCover = hasAnySpellShield(hyperIR) || hasInvulnerabilityAbility(hyperIR) || hasUntargetabilityAbility(hyperIR) || hasBlinkAbility(hyperIR);
     const cov = allies.filter((p) => {
       const pIR = irOf(p);
-      return isAllyProtectionProvider(pIR) && (isFieldTrue(pIR.survivability.projectileWall) || hasAllyDiveRescueAbility(pIR) || isFieldFalse(pIR.attackProfile.isMeleeBase) && (isFieldTrue(pIR.crowdControlSummary.pointAndClickCC) || isFieldTrue(pIR.crowdControlSummary.suppression)));
+      return isAllyProtectionProvider(pIR) && (isFieldTrue(pIR.survivability.projectileWall) || hasAllyDiveRescueAbility(pIR) || hasAllySpellShield(pIR) || isFieldFalse(pIR.attackProfile.isMeleeBase) && (isFieldTrue(pIR.crowdControlSummary.pointAndClickCC) || isFieldTrue(pIR.crowdControlSummary.suppression)));
     });
     const covered = selfCover ? 1 : cov.length ? Math.min(1, cov.length / lockers.length) : 0;
     threats.push({
@@ -28602,7 +28611,7 @@ function assessCanonicalCarryProtection(hyper, allySquad, enemySquad, irOf) {
         ...new Set(
           cov.map((p) => {
             const pIR = irOf(p);
-            return isFieldTrue(pIR.survivability.projectileWall) ? "hasProjectileWall" : hasAllyDiveRescueAbility(pIR) ? "hasAllyRescue" : "rangedHardCC";
+            return isFieldTrue(pIR.survivability.projectileWall) ? "hasProjectileWall" : hasAllyDiveRescueAbility(pIR) ? "hasAllyRescue" : hasAllySpellShield(pIR) ? "hasAllySpellShield" : "rangedHardCC";
           })
         )
       ],
@@ -28661,9 +28670,9 @@ function isHardEngageToolFromIR(ir) {
     isFieldTrue(ir.attackProfile.isMeleeBase) && (isFieldTrue(ir.utility.hasAOEInitiation) || isFieldTrue(ir.crowdControlSummary.knockup) || isFieldTrue(ir.crowdControlSummary.suppression) || isFieldTrue(ir.crowdControlSummary.pointAndClickCC) && hasAnyDashOrChargeMobility(ir)) || isFieldTrue(ir.crowdControlSummary.hook) || isFieldFalse(ir.attackProfile.isMeleeBase) && isFieldTrue(ir.utility.hasMajorProjectileUlt) && hasHardCcUlt(ir)
   );
 }
-function isDisengageOrPeelToolFromIR(ir, roleInfo) {
+function isTeamDisengageOrPeelToolFromIR(ir, roleInfo) {
   return Boolean(
-    isFieldTrue(ir.crowdControlSummary.antiDashZone) || isFieldTrue(ir.crowdControlSummary.grounding) || hasAllyDiveRescueAbility(ir) || isCanonicalPeeler(ir) || isFieldTrue(ir.crowdControlSummary.disengagePeel) && (!roleInfo || roleInfo.isConfirmedOrAllPlausibleIn(["SUPPORT"]) || isFieldTrue(ir.survivability.inflatedResistancesTank) || isFieldTrue(ir.utility.enchanterSteroid))
+    isFieldTrue(ir.crowdControlSummary.antiDashZone) || isFieldTrue(ir.crowdControlSummary.grounding) || hasAllyDiveRescueAbility(ir) || isCanonicalPeeler(ir) || isFieldTrue(ir.crowdControlSummary.disengagePeel) && (roleInfo.isConfirmedOrAllPlausibleIn(["SUPPORT"]) || isFieldTrue(ir.survivability.inflatedResistancesTank) || isFieldTrue(ir.utility.enchanterSteroid))
   );
 }
 function assessCanonicalCarryProtectionWithCapacity(hyper, allySquad, enemySquad, irOf) {
@@ -32557,7 +32566,7 @@ function buildHolisticProfile(squad, enemySquad = [], ctx) {
     if (isFieldTrue(ir.utility.hasAOEInitiation) && (isFieldTrue(ir.crowdControlSummary.knockup) || isFieldTrue(ir.crowdControlSummary.suppression))) {
       womboSetups++;
     }
-    if (isDisengageOrPeelToolFromIR(ir, roleInfo)) disengageTools++;
+    if (isTeamDisengageOrPeelToolFromIR(ir, roleInfo)) disengageTools++;
     const tfRange = fieldNumOr(
       ir.attackProfile.teamfightRange,
       fieldNumOr(ir.attackProfile.baseRange, 0)
@@ -32897,7 +32906,12 @@ function computePickNeedFulfillmentScore(allySquad, enemySquad, candidateId, rol
   const isMelee = isFieldTrue(ir.attackProfile.isMeleeBase);
   const isFrontline = isTank || isMelee && !isCanonicalPeeler(ir) && !isFieldTrue(ir.utility.enchanterSteroid);
   const isEngage = isHardEngageToolFromIR(ir);
-  const isPeel = isDisengageOrPeelToolFromIR(ir);
+  const candidateRoleInfo = resolveParticipantRoleInfo(
+    { championId: candidateId, role, roleConfirmed: true },
+    void 0,
+    ir
+  );
+  const isPeel = isTeamDisengageOrPeelToolFromIR(ir, candidateRoleInfo);
   const isSustainedDps = isSustainedCarryDpsKitFromIR(ir);
   if (before.counts.physicalMono >= 2 && before.counts.magicMono === 0 && before.counts.mixedOrTrue === 0) {
     if (isMagicSource) {

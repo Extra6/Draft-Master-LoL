@@ -17,6 +17,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 import {
+  assessCanonicalCarryProtection,
   assessCanonicalCarryProtectionWithCapacity,
   clearCanonicalCache,
   clearWinConditionBoardCache,
@@ -25,20 +26,31 @@ import {
   getCanonicalChampionIR,
   getEnemyBypassProfileFromIR,
   hasAllDashesUnstoppable,
+  hasAllyDeathPreventionAbility,
   hasAllyDiveRescueAbility,
+  hasAllyInvulnerabilityAbility,
+  hasAllyProtectionAbility,
+  hasAllySpellShield,
+  hasAnySpellShield,
   hasBlinkAbility,
   hasCleanseAbility,
+  hasDeathPreventionAbility,
+  hasInvulnerabilityAbility,
   hasOffensiveWomboChanneledUlt,
   hasParryAbility,
   hasStoppablePhysicalDash,
   hasSustainedCCImmunity,
+  hasUntargetabilityAbility,
   isCanonicalPeeler,
   isDisengageOrPeelToolFromIR,
   isHardDiveThreatFromIR,
   isHardEngageToolFromIR,
+  isKitSelfOrTeamDisengageFromIR,
   isMajorTrueDamageThreat,
   isMajorTrueDamageThreatFromIR,
   isSustainedCarryDpsKitFromIR,
+  isTeamDisengageOrPeelToolFromIR,
+  resolveParticipantRoleInfo,
   type CanonicalChampionIR,
   type DraftBoardIR,
 } from '../src/engines/canonical';
@@ -54,6 +66,7 @@ import { clearPureCaches, computeCandidateMetrics, contextualFitScore } from '..
 import { applyAction, availableChampions, getActiveTurn, openRolesOf, resolveRoster } from '../src/engines/decision/draftModel';
 import type { DraftState, Role, Side } from '../src/types';
 import { evaluateCompositionValue } from '../src/utils/compositionValueEngine';
+import { identifyTeamWinConditions } from '../src/utils/compositionWinConditions';
 import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
 
 const isWorkerSubCheck = process.argv.includes('--run-assertions-only');
@@ -350,21 +363,41 @@ function runAllAssertions() {
   assert.equal(poppyVsBlinks.zoneBypassedByBlinkOrUnstoppable, true, 'Poppy W no frena blinks de Kassadin/Zed');
   assert.ok((poppyVsBlinks.coverage ?? 1) < 0.5, 'Cobertura de Poppy W solo ante blinks debe caer cerca de 0');
 
-  // (11) Sivir E / Nocturne W / Malzahar P (self spell shield) vs Morgana E / Taric R / Kayle R / Renata W (ally protection)
+  // (11) Sivir E / Nocturne W / Malzahar P (self spell shield) vs Morgana E (ally spell shield, NO dive rescue físico) vs Taric R / Kayle R / Renata W (dive rescue real)
   for (const selfShieldId of ['Sivir', 'Nocturne', 'Malzahar']) {
     const sIR = getCanonicalChampionIR(selfShieldId);
     assert.equal(hasAllyDiveRescueAbility(sIR), false, `${selfShieldId} autoprotección no rescata aliados`);
+    assert.equal(hasAllySpellShield(sIR), false, `${selfShieldId} autoprotección no otorga spell shield a aliados`);
     assert.equal(isCanonicalPeeler(sIR), false, `${selfShieldId} no debe clasificarse como peeler aliado`);
     assert.equal(isDisengageOrPeelToolFromIR(sIR), false, `${selfShieldId} no cuenta como peel de equipo`);
   }
-  for (const allyProtId of ['Morgana', 'Taric', 'Kayle', 'Renata']) {
-    const aIR = getCanonicalChampionIR(allyProtId);
-    assert.equal(hasAllyDiveRescueAbility(aIR), true, `${allyProtId} debe ofrecer protección/rescate aliado real`);
+  const morganaIR = getCanonicalChampionIR('Morgana');
+  assert.equal(hasAllySpellShield(morganaIR), true, 'Morgana E debe reconocerse como ally spell shield');
+  assert.equal(hasAllyProtectionAbility(morganaIR), true, 'Morgana E debe reconocerse como protección aliada general');
+  assert.equal(hasAllyDiveRescueAbility(morganaIR), false, 'Morgana E (SPELL_SHIELD) NO debe clasificarse como dive rescue contra burst físico');
+  assert.equal(hasInvulnerabilityAbility(morganaIR), false, 'Morgana E no es invulnerabilidad');
+  assert.equal(hasAllyDeathPreventionAbility(morganaIR), false, 'Morgana E no es prevención de muerte');
+  assert.equal(hasAnySpellShield(morganaIR), true, 'Morgana E sigue siendo spell shield');
+  for (const allyRescueId of ['Taric', 'Kayle', 'Renata']) {
+    const aIR = getCanonicalChampionIR(allyRescueId);
+    assert.equal(hasAllyDiveRescueAbility(aIR), true, `${allyRescueId} debe conservar rescate real contra daño letal`);
+    assert.equal(hasAllyProtectionAbility(aIR), true, `${allyRescueId} debe conservar protección aliada general`);
   }
+  for (const invId of ['Kayle', 'Taric']) {
+    const iIR = getCanonicalChampionIR(invId);
+    assert.equal(hasAllyInvulnerabilityAbility(iIR), true, `${invId} R debe conservar invulnerabilidad aliada`);
+    assert.equal(hasInvulnerabilityAbility(iIR), true, `${invId} R debe conservar invulnerabilidad`);
+  }
+  assert.equal(hasDeathPreventionAbility(getCanonicalChampionIR('Tryndamere')), true, 'Tryndamere R tiene prevención de muerte propia');
+  assert.equal(hasAllyDeathPreventionAbility(getCanonicalChampionIR('Tryndamere')), false, 'Tryndamere R NO es prevención de muerte aliada');
+  assert.equal(hasAllyDeathPreventionAbility(getCanonicalChampionIR('Zilean')), true, 'Zilean R sí es prevención de muerte aliada');
+  assert.equal(hasAllyDeathPreventionAbility(getCanonicalChampionIR('Renata')), true, 'Renata W sí es prevención/retraso de muerte aliada');
 
   // (12) Milio R (CLEANSE) vs rescate letal ante burst (Taric R / Kayle R / Renata W)
   const milioIR = getCanonicalChampionIR('Milio');
   assert.equal(hasCleanseAbility(milioIR), true, 'Milio R es cleanse');
+  assert.equal(hasDeathPreventionAbility(milioIR), false, 'Milio R no es prevención de muerte');
+  assert.equal(hasAllyDeathPreventionAbility(milioIR), false, 'Milio R no es prevención de muerte aliada');
   assert.equal(hasAllyDiveRescueAbility(milioIR), false, 'Milio R no es rescate de burst/invulnerabilidad letal');
   const milioVsMultiDive = assessCanonicalCarryProtectionWithCapacity(
     jinxCarry,
@@ -400,10 +433,119 @@ function runAllAssertions() {
   );
   assert.equal(taricVsMultiDive.cleanseOnlyLimitedVsBurst, false, 'Taric R sí rescata ante burst letal');
 
-  // (13) Bard R (estasis) no es ally rescue ni cleanse
+  // (13) Bard R (estasis), Soraka R (curación global), Milio R (cleanse) — rutas reales M3/M4/M5
   const bardIR = getCanonicalChampionIR('Bard');
   assert.equal(hasAllyDiveRescueAbility(bardIR), false, 'Bard R estasis no es ally dive rescue');
+  assert.equal(hasAllyInvulnerabilityAbility(bardIR), false, 'Bard R estasis neutral no es invulnerabilidad aliada protectora');
+  assert.equal(hasInvulnerabilityAbility(bardIR), true, 'Bard R sigue reportando invulnerabilidad de estasis');
+  assert.equal(hasUntargetabilityAbility(bardIR), true, 'Bard R sigue reportando untargetability de estasis');
   assert.equal(hasCleanseAbility(bardIR), false, 'Bard R estasis no es cleanse');
+
+  const sorakaIR = getCanonicalChampionIR('Soraka');
+  assert.equal(hasAllyDiveRescueAbility(sorakaIR), false, 'Soraka R curación global no es dive rescue');
+  assert.equal(hasAllySpellShield(sorakaIR), false, 'Soraka R no es spell shield');
+  assert.equal(hasInvulnerabilityAbility(sorakaIR), false, 'Soraka R no es invulnerabilidad');
+  assert.equal(hasAllyProtectionAbility(sorakaIR), false, 'Soraka R no es escudo/inmunidad protectora');
+
+  // Consumidores productivos A–F (M3 compositionDirectional + M4 compositionWinConditions + assessCanonicalCarryProtection)
+  const morgVsPhys = evaluateCompositionValue({
+    allyTeam: teamFromPairs([['Naafiri', 'TOP'], ['Katarina', 'JUNGLE'], ['Kalista', 'MID'], ['Riven', 'ADC'], ['Morgana', 'SUPPORT']]),
+    enemyTeam: teamFromPairs([['Qiyana', 'TOP'], ['Kaisa', 'JUNGLE'], ['Vex', 'MID'], ['Mel', 'ADC'], ['Leona', 'SUPPORT']]),
+  });
+  assert.ok(
+    !morgVsPhys.trace.some(t => t.mechanicalEventId.includes('ALLY_RESCUE_DENIES_DIVE_BURST_Qiyana_VS_Morgana')),
+    'Morgana E NO debe emitir ALLY_RESCUE contra burst físico de Qiyana'
+  );
+  assert.ok(
+    morgVsPhys.trace.some(t => t.mechanicalEventId === 'DIVE_BURSTS_UNPROTECTED_CARRY_Qiyana_ON_Kalista'),
+    'Qiyana físico sí amenaza a Kalista aunque esté Morgana'
+  );
+
+  const morgVsLockTeam = teamFromPairs([['Ornn', 'TOP'], ['Viego', 'JUNGLE'], ['Orianna', 'MID'], ['Jinx', 'ADC'], ['Morgana', 'SUPPORT']]);
+  const lockEnemyTeam = teamFromPairs([['Mordekaiser', 'TOP'], ['LeeSin', 'JUNGLE'], ['Malzahar', 'MID'], ['Caitlyn', 'ADC'], ['Blitzcrank', 'SUPPORT']]);
+  const morgLockEval = evaluateCompositionValue({ allyTeam: morgVsLockTeam, enemyTeam: lockEnemyTeam });
+  assert.ok(
+    morgLockEval.trace.some(t => t.mechanicalEventId.includes('PROTECTED_HYPERCARRY_Jinx_FROM_LOCKDOWN_BY_Morgana')),
+    'Morgana E SÍ protege a Jinx contra lockdown/hook/suppression en compositionDirectional'
+  );
+  assert.ok(
+    !morgLockEval.trace.some(t => t.mechanicalEventId.startsWith('ISOLATION_BYPASSES_PEEL_')),
+    'Morgana E bloquea ISOLATION_BYPASSES_PEEL mediante hasAllySpellShield'
+  );
+  const morgCarryProt = assessCanonicalCarryProtection(
+    morgVsLockTeam[3],
+    morgVsLockTeam,
+    lockEnemyTeam,
+    p => getCanonicalChampionIR(p.championId)
+  );
+  const morgDiveCov = morgCarryProt.threats.find(t => t.id === 'DIVE');
+  const morgLockCov = morgCarryProt.threats.find(t => t.id === 'LOCKDOWN');
+  assert.equal(morgDiveCov?.coveredBy.includes('Morgana') ?? false, false, 'Morgana E NO cubre DIVE físico en assessCanonicalCarryProtection');
+  assert.equal(morgLockCov?.coveredBy.includes('Morgana'), true, 'Morgana E SÍ cubre LOCKDOWN en assessCanonicalCarryProtection');
+  assert.ok(morgLockCov?.tools.includes('hasAllySpellShield'), 'Herramienta de Morgana en LOCKDOWN debe ser hasAllySpellShield');
+
+  // Kayle R y Taric R conservan rescate real contra burst físico de Qiyana en M3 y M4
+  for (const rescueSup of ['Kayle', 'Taric'] as const) {
+    const rescueAlly = teamFromPairs([['Garen', 'TOP'], ['Viego', 'JUNGLE'], ['Orianna', 'MID'], ['Jinx', 'ADC'], [rescueSup, 'SUPPORT']]);
+    const physEnemy = teamFromPairs([['Qiyana', 'TOP'], ['LeeSin', 'JUNGLE'], ['Zed', 'MID'], ['Caitlyn', 'ADC'], ['Leona', 'SUPPORT']]);
+    const rescueEval = evaluateCompositionValue({ allyTeam: rescueAlly, enemyTeam: physEnemy });
+    assert.ok(
+      rescueEval.trace.some(t => t.mechanicalEventId.includes(`ALLY_RESCUE_DENIES_DIVE_BURST_Qiyana_VS_${rescueSup}`)),
+      `${rescueSup} R debe conservar ALLY_RESCUE frente a dive físico de Qiyana`
+    );
+    const singleDiveProt = assessCanonicalCarryProtection(
+      rescueAlly[3],
+      rescueAlly,
+      teamFromPairs([['Qiyana', 'TOP'], ['Sejuani', 'JUNGLE'], ['Viktor', 'MID'], ['Caitlyn', 'ADC'], ['Braum', 'SUPPORT']]),
+      p => getCanonicalChampionIR(p.championId)
+    );
+    assert.equal(
+      singleDiveProt.threats.find(t => t.id === 'DIVE')?.coveredBy.includes(rescueSup),
+      true,
+      `${rescueSup} R debe cubrir DIVE en assessCanonicalCarryProtection`
+    );
+  }
+
+  // M4 Win Conditions: Morgana/Bard no cuentan como anti-dive rescue; Kayle/Taric/Milio/Soraka sí mantienen su rol
+  const wcEnemy = teamFromPairs([['Qiyana', 'TOP'], ['Viego', 'JUNGLE'], ['Viktor', 'MID'], ['Caitlyn', 'ADC'], ['Braum', 'SUPPORT']]);
+  const wcMorg = identifyTeamWinConditions(teamFromPairs([['Garen', 'TOP'], ['JarvanIV', 'JUNGLE'], ['Orianna', 'MID'], ['Jinx', 'ADC'], ['Morgana', 'SUPPORT']]), wcEnemy);
+  const wcBard = identifyTeamWinConditions(teamFromPairs([['Garen', 'TOP'], ['JarvanIV', 'JUNGLE'], ['Orianna', 'MID'], ['Jinx', 'ADC'], ['Bard', 'SUPPORT']]), wcEnemy);
+  const wcKayle = identifyTeamWinConditions(teamFromPairs([['Garen', 'TOP'], ['JarvanIV', 'JUNGLE'], ['Orianna', 'MID'], ['Jinx', 'ADC'], ['Kayle', 'SUPPORT']]), wcEnemy);
+  const wcTaric = identifyTeamWinConditions(teamFromPairs([['Garen', 'TOP'], ['JarvanIV', 'JUNGLE'], ['Orianna', 'MID'], ['Jinx', 'ADC'], ['Taric', 'SUPPORT']]), wcEnemy);
+  assert.ok(!wcMorg.find(w => w.winCondition === 'ANTI_DIVE_PEEL')!.responsibleChampions.includes('Morgana'), 'Morgana no es dive-rescue en ANTI_DIVE_PEEL');
+  assert.ok(!wcBard.find(w => w.winCondition === 'ANTI_DIVE_PEEL')!.responsibleChampions.includes('Bard'), 'Bard no es dive-rescue en ANTI_DIVE_PEEL');
+  assert.ok(wcKayle.find(w => w.winCondition === 'ANTI_DIVE_PEEL')!.responsibleChampions.includes('Kayle'), 'Kayle R conserva ANTI_DIVE_PEEL');
+  assert.ok(wcTaric.find(w => w.winCondition === 'ANTI_DIVE_PEEL')!.responsibleChampions.includes('Taric'), 'Taric R conserva ANTI_DIVE_PEEL');
+
+  // Contrato unificado role-aware de peel/disengage entre buildHolisticProfile y computePickNeedFulfillmentScore
+  const pokeNoPeel = teamFromPairs([['Jayce', 'TOP'], ['Nidalee', 'JUNGLE'], ['Xerath', 'MID'], ['Ezreal', 'ADC']]);
+  const roleSensitiveChecks: Array<[string, Role]> = [
+    ['Caitlyn', 'ADC'],
+    ['Draven', 'ADC'],
+    ['Gragas', 'JUNGLE'],
+    ['Jayce', 'TOP'],
+    ['LeeSin', 'JUNGLE'],
+    ['Quinn', 'TOP'],
+    ['Tristana', 'ADC'],
+    ['Vayne', 'ADC'],
+  ];
+  for (const [cid, r] of roleSensitiveChecks) {
+    const cidIR = getCanonicalChampionIR(cid);
+    const cidRoleInfo = resolveParticipantRoleInfo({ championId: cid, role: r, roleConfirmed: true }, undefined, cidIR);
+    assert.equal(isKitSelfOrTeamDisengageFromIR(cidIR), true, `${cid} conserva desenganche a nivel de kit`);
+    assert.equal(isTeamDisengageOrPeelToolFromIR(cidIR, cidRoleInfo), false, `${cid} en ${r} no es peel dedicado de equipo`);
+    const afterProf = buildHolisticProfile([...pokeNoPeel, { championId: cid, role: r, roleConfirmed: true }], []);
+    const needRes = computePickNeedFulfillmentScore(pokeNoPeel, [], cid, r);
+    assert.equal(
+      needRes.fulfilledCriticalNeeds.some(n => n.includes('Desenganche')),
+      afterProf.counts.disengageTools > 0,
+      `buildHolisticProfile y computePickNeedFulfillmentScore deben coincidir en peel para ${cid}:${r}`
+    );
+  }
+  const luluNeed = computePickNeedFulfillmentScore(pokeNoPeel, [], 'Lulu', 'SUPPORT');
+  const luluAfter = buildHolisticProfile([...pokeNoPeel, { championId: 'Lulu', role: 'SUPPORT', roleConfirmed: true }], []);
+  assert.equal(luluAfter.counts.disengageTools, 1, 'Lulu SUPPORT aporta peel de equipo');
+  assert.equal(luluNeed.fulfilledCriticalNeeds.some(n => n.includes('Desenganche')), true, 'computePickNeedFulfillmentScore reconoce peel de Lulu SUPPORT');
 
   // (14) Interrupción de canalizaciones vs CC immunity
   assert.equal(hasOffensiveWomboChanneledUlt(getCanonicalChampionIR('MissFortune')), true, 'MF R canal ofensivo');
@@ -544,6 +686,27 @@ function runAllAssertions() {
     mismatchInter.events.length,
     0,
     'DraftBoardIR (filledCount < 4) debe gobernar sobre squad ad-hoc'
+  );
+  const mismatchCompEval = evaluateCompositionValue({
+    allyTeam: teamFromPairs([
+      ['Garen', 'TOP'],
+      ['LeeSin', 'JUNGLE'],
+      ['Zed', 'MID'],
+      ['Caitlyn', 'ADC'],
+    ]),
+    enemyTeam: teamFromPairs([
+      ['Darius', 'TOP'],
+      ['Viego', 'JUNGLE'],
+      ['Ahri', 'MID'],
+      ['Jinx', 'ADC'],
+      ['Lulu', 'SUPPORT'],
+    ]),
+    boardIR: mismatchBoard,
+    allySide: 'BLUE',
+  });
+  assert.ok(
+    !mismatchCompEval.trace.some(t => t.mechanicalEventId.startsWith('HOLISTIC_')),
+    'evaluateCompositionValue debe propagar boardIR/allySide para suprimir eventos HOLISTIC_* con filledCount < 4'
   );
 
   // Propagación real por evaluateCompositionValue y decision/evaluator
@@ -803,16 +966,16 @@ const MUTANTS: ProdMutant[] = [
   {
     id: 'M5_5_SELF_SHIELD_AS_ALLY_PROTECTION',
     fileRel: 'src/engines/canonical/queryHelpers.ts',
-    description: 'Tratar autoescudos (Sivir E / Nocturne W / Malzahar P) como protección aliada en hasAllyDiveRescueAbility',
-    find: '  return ABILITY_SLOTS.some(k => {\n    const ab = ir.abilities[k];\n    if (!isFieldTrue(ab.ccProtection.protectsAllies)) return false;',
-    replace: '  return ABILITY_SLOTS.some(k => {\n    const ab = ir.abilities[k];\n    if (false && !isFieldTrue(ab.ccProtection.protectsAllies)) return false;',
+    description: 'Tratar autoescudos (Sivir E / Nocturne W / Malzahar P) como protección aliada en hasAllySpellShield',
+    find: '      (ab.ccProtection.kind.value === \'SPELL_SHIELD\' ||\n        Boolean(ab.ccProtection.kind.notes?.some(n => n.includes(\'SPELL_SHIELD\')))) &&\n      isFieldTrue(ab.ccProtection.protectsAllies)',
+    replace: '      (ab.ccProtection.kind.value === \'SPELL_SHIELD\' ||\n        Boolean(ab.ccProtection.kind.notes?.some(n => n.includes(\'SPELL_SHIELD\'))))',
   },
   {
     id: 'M5_6_CLEANSE_AS_BURST_RESCUE',
     fileRel: 'src/engines/canonical/queryHelpers.ts',
     description: 'Tratar CLEANSE puro (Milio R) como rescate letal ante burst en hasAllyDiveRescueAbility',
-    find: "      kind === 'INVULNERABILITY' ||\n      kind === 'DEATH_PREVENTION' ||\n      kind === 'SPELL_SHIELD' ||",
-    replace: "      kind === 'CLEANSE' ||\n      kind === 'INVULNERABILITY' ||\n      kind === 'DEATH_PREVENTION' ||\n      kind === 'SPELL_SHIELD' ||",
+    find: 'export function hasAllyDiveRescueAbility(ir: CanonicalChampionIR): boolean {\n  if (isFieldTrue(ir.survivability.allyRescue)) return true;\n  return hasAllyInvulnerabilityAbility(ir) || hasAllyDeathPreventionAbility(ir);\n}',
+    replace: 'export function hasAllyDiveRescueAbility(ir: CanonicalChampionIR): boolean {\n  if (isFieldTrue(ir.survivability.allyRescue)) return true;\n  return hasAllyInvulnerabilityAbility(ir) || hasAllyDeathPreventionAbility(ir) || hasCleanseAbility(ir);\n}',
   },
   {
     id: 'M5_7_CHAMP_BURST_AS_OBJECTIVE_SUSTAINED_DPS',
@@ -855,6 +1018,55 @@ const MUTANTS: ProdMutant[] = [
     description: 'Reintroducir dependencia circular runtime compiler.ts -> compInteractionEngine.ts',
     find: "import { CHAMPION_ROLE_PROFILES } from '../../utils/championRoles';",
     replace: "import { CHAMPION_ROLE_PROFILES } from '../../utils/championRoles';\nimport { clearHolisticInteractionCache as _cycleGuard } from '../composition/compInteractionEngine';",
+  },
+  {
+    id: 'M5_13_SPELL_SHIELD_IN_DIVE_RESCUE',
+    fileRel: 'src/engines/canonical/queryHelpers.ts',
+    description: 'Reintroducir hasAllySpellShield dentro de hasAllyDiveRescueAbility (Morgana E como dive rescue)',
+    find: '  return hasAllyInvulnerabilityAbility(ir) || hasAllyDeathPreventionAbility(ir);',
+    replace: '  return hasAllyInvulnerabilityAbility(ir) || hasAllyDeathPreventionAbility(ir) || hasAllySpellShield(ir);',
+  },
+  {
+    id: 'M5_14_MORGANA_E_AS_PHYS_DIVE_COVER',
+    fileRel: 'src/engines/canonical/queryHelpers.ts',
+    description: 'Tratar Morgana E (hasAllySpellShield) como cobertura contra DIVE físico en assessCanonicalCarryProtection',
+    find: '        (isFieldTrue(pIR.crowdControlSummary.disengagePeel) ||\n          isFieldTrue(pIR.crowdControlSummary.pointAndClickCC) ||\n          isFieldTrue(pIR.crowdControlSummary.suppression) ||\n          hasAllyDiveRescueAbility(pIR)) &&',
+    replace: '        (isFieldTrue(pIR.crowdControlSummary.disengagePeel) ||\n          isFieldTrue(pIR.crowdControlSummary.pointAndClickCC) ||\n          isFieldTrue(pIR.crowdControlSummary.suppression) ||\n          hasAllyDiveRescueAbility(pIR) ||\n          hasAllySpellShield(pIR)) &&',
+  },
+  {
+    id: 'M5_15_LOSE_KAYLE_TARIC_ALLY_INVULN',
+    fileRel: 'src/engines/canonical/queryHelpers.ts',
+    description: 'Perder invulnerabilidad aliada de Kayle R y Taric R en hasAllyInvulnerabilityAbility',
+    find: "return ab.ccProtection.kind.value === 'INVULNERABILITY' && isFieldTrue(ab.ccProtection.protectsAllies);",
+    replace: 'return false && isFieldTrue(ab.ccProtection.protectsAllies);',
+  },
+  {
+    id: 'M5_16_LOSE_ALLY_RESCUE_IN_DIVE_PROT',
+    fileRel: 'src/engines/canonical/queryHelpers.ts',
+    description: 'Omitir hasAllyDiveRescueAbility (Taric R / Kayle R) de la cobertura DIVE en assessCanonicalCarryProtection',
+    find: '          isFieldTrue(pIR.crowdControlSummary.suppression) ||\n          hasAllyDiveRescueAbility(pIR)) &&',
+    replace: '          isFieldTrue(pIR.crowdControlSummary.suppression)) &&',
+  },
+  {
+    id: 'M5_17_CLEANSE_AS_DEATH_PREVENTION',
+    fileRel: 'src/engines/canonical/queryHelpers.ts',
+    description: 'Confundir CLEANSE (Milio R) con prevención de muerte aliada en hasAllyDeathPreventionAbility',
+    find: "    if (!isFieldTrue(ab.ccProtection.protectsAllies)) return false;\n    return (\n      ab.ccProtection.kind.value === 'DEATH_PREVENTION' ||",
+    replace: "    if (!isFieldTrue(ab.ccProtection.protectsAllies)) return false;\n    return (\n      ab.ccProtection.kind.value === 'DEATH_PREVENTION' ||\n      ab.ccProtection.kind.value === 'CLEANSE' ||",
+  },
+  {
+    id: 'M5_18_PEEL_CONSUMER_DIVERGENCE',
+    fileRel: 'src/engines/composition/compInteractionEngine.ts',
+    description: 'Divergencia accidental entre consumidores de peel: computePickNeedFulfillmentScore ignora roleInfo',
+    find: '  const isPeel = isTeamDisengageOrPeelToolFromIR(ir, candidateRoleInfo);',
+    replace: '  const isPeel = isTeamDisengageOrPeelToolFromIR(ir, { ...candidateRoleInfo, isConfirmedOrAllPlausibleIn: () => true });',
+  },
+  {
+    id: 'M5_19_NO_BOARD_IR_FORWARDING_COMP_VALUE',
+    fileRel: 'src/utils/compositionValueEngine.ts',
+    description: 'Dejar de propagar boardIR/allySide hacia analyzeHolisticInteraction en compositionValueEngine.ts',
+    find: '    const holistic = analyzeHolisticInteraction(own, opp, {\n      boardIR,\n      allySide: own === allySquad ? allySide : enemySide,\n    });',
+    replace: '    const holistic = analyzeHolisticInteraction(own, opp);',
   },
 ];
 

@@ -387,24 +387,48 @@ export function hasAllyProtectionAbility(ir: CanonicalChampionIR): boolean {
   return keys.value !== 'UNKNOWN' && keys.value.length > 0;
 }
 
-/**
- * Herramientas reales de rescate frente a dive letal o aislamiento/supresión:
- * excluye limpiezas puras de CC (p.ej. Milio R CLEANSE), curaciones globales sin escudo/invulnerabilidad (Soraka R)
- * y estasis neutral/no protectora (Bard R).
- */
-export function hasAllyDiveRescueAbility(ir: CanonicalChampionIR): boolean {
-  if (isFieldTrue(ir.survivability.allyRescue)) return true;
+export function hasAllyInvulnerabilityAbility(ir: CanonicalChampionIR): boolean {
   return ABILITY_SLOTS.some(k => {
     const ab = ir.abilities[k];
-    if (!isFieldTrue(ab.ccProtection.protectsAllies)) return false;
-    const kind = ab.ccProtection.kind.value;
+    return ab.ccProtection.kind.value === 'INVULNERABILITY' && isFieldTrue(ab.ccProtection.protectsAllies);
+  });
+}
+
+export function hasDeathPreventionAbility(ir: CanonicalChampionIR): boolean {
+  if (isFieldTrue(ir.survivability.deathPrevention)) return true;
+  return ABILITY_SLOTS.some(k => {
+    const ab = ir.abilities[k];
     return (
-      kind === 'INVULNERABILITY' ||
-      kind === 'DEATH_PREVENTION' ||
-      kind === 'SPELL_SHIELD' ||
+      ab.ccProtection.kind.value === 'DEATH_PREVENTION' ||
       (ab.specialMechanics.delaysDeath.value !== null && ab.specialMechanics.delaysDeath.value !== 'UNKNOWN')
     );
   });
+}
+
+export function hasAllyDeathPreventionAbility(ir: CanonicalChampionIR): boolean {
+  return ABILITY_SLOTS.some(k => {
+    const ab = ir.abilities[k];
+    if (!isFieldTrue(ab.ccProtection.protectsAllies)) return false;
+    return (
+      ab.ccProtection.kind.value === 'DEATH_PREVENTION' ||
+      (ab.specialMechanics.delaysDeath.value !== null && ab.specialMechanics.delaysDeath.value !== 'UNKNOWN')
+    );
+  });
+}
+
+/**
+ * Herramientas reales de rescate frente a dive letal o prevención de muerte aliada.
+ * Mantiene estrictamente separados:
+ *   - Rescate contra daño letal / prevención de muerte (hasAllyDiveRescueAbility, hasAllyDeathPreventionAbility)
+ *   - Escudo de hechizos aliado (hasAllySpellShield, p.ej. Morgana E: NO previene burst físico)
+ *   - Protección aliada general (hasAllyProtectionAbility)
+ *   - Limpieza de CC (hasCleanseAbility, p.ej. Milio R)
+ *   - Invulnerabilidad (hasInvulnerabilityAbility vs hasAllyInvulnerabilityAbility, excluyendo estasis neutral Bard R)
+ *   - Intargetabilidad (hasUntargetabilityAbility)
+ */
+export function hasAllyDiveRescueAbility(ir: CanonicalChampionIR): boolean {
+  if (isFieldTrue(ir.survivability.allyRescue)) return true;
+  return hasAllyInvulnerabilityAbility(ir) || hasAllyDeathPreventionAbility(ir);
 }
 
 export function hasInvulnerabilityAbility(ir: CanonicalChampionIR): boolean {
@@ -677,16 +701,16 @@ export function assessCanonicalCarryProtection<T extends { championId: string }>
     );
   });
 
-  const allies = allySquad.filter(p => p !== hyper);
+  const allies = allySquad.filter(p => p !== hyper && p.championId !== hyper.championId);
   const threats: CanonicalCarryThreatCoverage[] = [];
 
   const isAllyProtectionProvider = (pIR: CanonicalChampionIR): boolean => {
+    if (hasAllyDiveRescueAbility(pIR)) return true;
     if (isPrimaryCarryKit(pIR)) return false;
     if (
       isFieldTrue(pIR.attackProfile.isMeleeBase) &&
       !isFieldTrue(pIR.survivability.inflatedResistancesTank) &&
-      !isFieldTrue(pIR.utility.enchanterSteroid) &&
-      !hasAllyDiveRescueAbility(pIR)
+      !isFieldTrue(pIR.utility.enchanterSteroid)
     ) {
       return false;
     }
@@ -750,6 +774,7 @@ export function assessCanonicalCarryProtection<T extends { championId: string }>
         isAllyProtectionProvider(pIR) &&
         (isFieldTrue(pIR.survivability.projectileWall) ||
           hasAllyDiveRescueAbility(pIR) ||
+          hasAllySpellShield(pIR) ||
           (isFieldFalse(pIR.attackProfile.isMeleeBase) &&
             (isFieldTrue(pIR.crowdControlSummary.pointAndClickCC) ||
               isFieldTrue(pIR.crowdControlSummary.suppression))))
@@ -768,6 +793,8 @@ export function assessCanonicalCarryProtection<T extends { championId: string }>
               ? 'hasProjectileWall'
               : hasAllyDiveRescueAbility(pIR)
               ? 'hasAllyRescue'
+              : hasAllySpellShield(pIR)
+              ? 'hasAllySpellShield'
               : 'rangedHardCC';
           })
         ),
@@ -861,9 +888,14 @@ export function isHardEngageToolFromIR(ir: CanonicalChampionIR): boolean {
   );
 }
 
-export function isDisengageOrPeelToolFromIR(
+/**
+ * Peel/desenganche DEDICADO DE EQUIPO (contracto consciente de rol):
+ * exige `roleInfo` explícito para evitar que habilidades de auto-escape/kiting de carries
+ * (Caitlyn E, Draven E, Quinn E, Tristana R, Vayne E, Jayce E, LeeSin R) se cuenten como peel de equipo.
+ */
+export function isTeamDisengageOrPeelToolFromIR(
   ir: CanonicalChampionIR,
-  roleInfo?: CanonicalParticipantRoleInfo
+  roleInfo: CanonicalParticipantRoleInfo
 ): boolean {
   return Boolean(
     isFieldTrue(ir.crowdControlSummary.antiDashZone) ||
@@ -871,11 +903,37 @@ export function isDisengageOrPeelToolFromIR(
       hasAllyDiveRescueAbility(ir) ||
       isCanonicalPeeler(ir) ||
       (isFieldTrue(ir.crowdControlSummary.disengagePeel) &&
-        (!roleInfo ||
-          roleInfo.isConfirmedOrAllPlausibleIn(['SUPPORT']) ||
+        (roleInfo.isConfirmedOrAllPlausibleIn(['SUPPORT']) ||
           isFieldTrue(ir.survivability.inflatedResistancesTank) ||
           isFieldTrue(ir.utility.enchanterSteroid)))
   );
+}
+
+/**
+ * Desenganche A NIVEL DE KIT (agnóstico de rol): incluye herramientas de auto-desenganche/self-peel
+ * del propio campeón además del peel de equipo. No usar para cubrir déficits de peel del equipo.
+ */
+export function isKitSelfOrTeamDisengageFromIR(ir: CanonicalChampionIR): boolean {
+  return Boolean(
+    isFieldTrue(ir.crowdControlSummary.antiDashZone) ||
+      isFieldTrue(ir.crowdControlSummary.grounding) ||
+      hasAllyDiveRescueAbility(ir) ||
+      isCanonicalPeeler(ir) ||
+      isFieldTrue(ir.crowdControlSummary.disengagePeel)
+  );
+}
+
+/**
+ * Wrapper de compatibilidad pública: delega al contrato consciente de rol cuando se pasa `roleInfo`,
+ * o explícitamente al contrato agnóstico de rol cuando se omite.
+ */
+export function isDisengageOrPeelToolFromIR(
+  ir: CanonicalChampionIR,
+  roleInfo?: CanonicalParticipantRoleInfo
+): boolean {
+  return roleInfo
+    ? isTeamDisengageOrPeelToolFromIR(ir, roleInfo)
+    : isKitSelfOrTeamDisengageFromIR(ir);
 }
 
 export function assessCanonicalCarryProtectionWithCapacity<T extends { championId: string }>(

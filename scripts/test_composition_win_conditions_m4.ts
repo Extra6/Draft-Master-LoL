@@ -22,6 +22,7 @@ import {
   getCanonicalChampionIR,
   hasAllDashesUnstoppable,
   hasAllyDiveRescueAbility,
+  hasAllySpellShield,
   hasBlinkAbility,
   hasOffensiveWomboChanneledUlt,
   hasStoppablePhysicalDash,
@@ -196,7 +197,9 @@ function runAllAssertions() {
   assert.ok(!zoneVsBlinks.counterEvidence.some(c => c.includes('Lucian')));
 
   // 2c. Escudos de hechizo personales (Sivir E, Nocturne W, Malzahar P) vs aliado (Morgana E)
-  assert.equal(hasAllyDiveRescueAbility(getCanonicalChampionIR('Morgana')), true);
+  assert.equal(hasAllySpellShield(getCanonicalChampionIR('Morgana')), true);
+  assert.equal(hasAllyDiveRescueAbility(getCanonicalChampionIR('Morgana')), false);
+  assert.equal(hasAllySpellShield(getCanonicalChampionIR('Sivir')), false);
   assert.equal(hasAllyDiveRescueAbility(getCanonicalChampionIR('Sivir')), false);
   assert.equal(hasAllyDiveRescueAbility(getCanonicalChampionIR('Nocturne')), false);
   assert.equal(hasAllyDiveRescueAbility(getCanonicalChampionIR('Malzahar')), false);
@@ -489,10 +492,10 @@ function runAllAssertions() {
     'Permutar el orden de participantes no debe cambiar winConditions ni scores'
   );
 
-  // 5b. Metamórfica de habilidad aislada vía canonicalById (activar/desactivar protectsAllies)
+  // 5b. Metamórfica de habilidad aislada vía canonicalById (activar/desactivar protectsAllies en Morgana E frente a LOCKDOWN)
   const morgNormal = identifyTeamWinConditions(
     teamFromPairs([['Garen', 'TOP'], ['Vi', 'JUNGLE'], ['Orianna', 'MID'], ['Jinx', 'ADC'], ['Morgana', 'SUPPORT']]),
-    teamFromPairs([['Zed', 'MID'], ['Camille', 'TOP'], ['LeeSin', 'JUNGLE']])
+    teamFromPairs([['Blitzcrank', 'SUPPORT'], ['Malzahar', 'MID'], ['Mordekaiser', 'TOP']])
   ).find(w => w.winCondition === 'PROTECT_THE_HYPERCARRY')!;
   const noProtectMap = new Map<string, CanonicalChampionIR>();
   const morgNoAlly = structuredClone(getCanonicalChampionIR('Morgana'));
@@ -505,12 +508,12 @@ function runAllAssertions() {
   noProtectMap.set('Morgana', morgNoAlly);
   const morgWithoutAllyE = identifyTeamWinConditions(
     teamFromPairs([['Garen', 'TOP'], ['Vi', 'JUNGLE'], ['Orianna', 'MID'], ['Jinx', 'ADC'], ['Morgana', 'SUPPORT']]),
-    teamFromPairs([['Zed', 'MID'], ['Camille', 'TOP'], ['LeeSin', 'JUNGLE']]),
+    teamFromPairs([['Blitzcrank', 'SUPPORT'], ['Malzahar', 'MID'], ['Mordekaiser', 'TOP']]),
     { canonicalById: noProtectMap }
   ).find(w => w.winCondition === 'PROTECT_THE_HYPERCARRY')!;
   assert.ok(
     morgNormal.score > morgWithoutAllyE.score,
-    `Desactivar protectsAllies en Morgana E debe reducir PROTECT_THE_HYPERCARRY (${morgNormal.score} > ${morgWithoutAllyE.score})`
+    `Desactivar protectsAllies en Morgana E debe reducir PROTECT_THE_HYPERCARRY frente a LOCKDOWN (${morgNormal.score} > ${morgWithoutAllyE.score})`
   );
 
   if (!isWorkerSubCheck) {
@@ -560,16 +563,16 @@ const MUTANTS: ProdMutant[] = [
   {
     id: 'M4_4_SELF_SHIELD_AS_ALLY_RESCUE',
     fileRel: 'src/engines/canonical/queryHelpers.ts',
-    description: 'Ignorar protectsAllies en hasAllyDiveRescueAbility (trata Sivir E como rescate aliado)',
-    find: '  return ABILITY_SLOTS.some(k => {\n    const ab = ir.abilities[k];\n    if (!isFieldTrue(ab.ccProtection.protectsAllies)) return false;',
-    replace: '  return ABILITY_SLOTS.some(k => {\n    const ab = ir.abilities[k];\n    if (false && !isFieldTrue(ab.ccProtection.protectsAllies)) return false;',
+    description: 'Ignorar protectsAllies en hasAllySpellShield (trata Sivir E como escudo de hechizos aliado)',
+    find: '      isFieldTrue(ab.ccProtection.protectsAllies)\n    );\n  });\n}',
+    replace: '      true\n    );\n  });\n}',
   },
   {
     id: 'M4_5_CLEANSE_AS_BURST_RESCUE',
     fileRel: 'src/engines/canonical/queryHelpers.ts',
     description: 'Tratar CLEANSE (Milio R) como invulnerabilidad/rescate letal contra burst en hasAllyDiveRescueAbility',
-    find: "      kind === 'INVULNERABILITY' ||\n      kind === 'DEATH_PREVENTION' ||\n      kind === 'SPELL_SHIELD' ||",
-    replace: "      kind === 'CLEANSE' ||\n      kind === 'INVULNERABILITY' ||\n      kind === 'DEATH_PREVENTION' ||\n      kind === 'SPELL_SHIELD' ||",
+    find: 'export function hasAllyDiveRescueAbility(ir: CanonicalChampionIR): boolean {\n  if (isFieldTrue(ir.survivability.allyRescue)) return true;\n  return hasAllyInvulnerabilityAbility(ir) || hasAllyDeathPreventionAbility(ir);\n}',
+    replace: 'export function hasAllyDiveRescueAbility(ir: CanonicalChampionIR): boolean {\n  if (isFieldTrue(ir.survivability.allyRescue)) return true;\n  return hasAllyInvulnerabilityAbility(ir) || hasAllyDeathPreventionAbility(ir) || hasCleanseAbility(ir);\n}',
   },
   {
     id: 'M4_6_RAW_TRUE_AS_DIVE_THREAT',

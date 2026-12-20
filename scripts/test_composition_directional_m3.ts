@@ -532,7 +532,7 @@ check('Section E: Morgana E / Kayle R / Taric R / Renata W protegen aliados; Siv
     'Morgana E sí puede proteger a Jinx del aislamiento de Mordekaiser'
   );
 
-  // In Section 2, Sivir / Malzahar / Fizz never trigger ALLY_RESCUE_DENIES_DIVE_BURST, whereas Kayle / Taric / Renata / Morgana can
+  // In Section 2, Sivir / Malzahar / Fizz / Morgana never trigger ALLY_RESCUE_DENIES_DIVE_BURST (only Kayle / Taric / Renata / Zilean rescue vs physical dive), while Morgana E protects allies vs LOCKDOWN/hooks
   for (const selfId of ['Sivir', 'Malzahar', 'Fizz']) {
     const ir = getCanonicalChampionIR(selfId);
     assert.deepEqual(ir.abilityMobilitySummary.allyProtectionKeys.value, [], `${selfId} no protege aliados`);
@@ -859,46 +859,49 @@ check('Relaciones metamórficas sobre consumidor real', () => {
   );
   assert.ok(!l2.getAcceptedEvents().some(e => e.mechanicalEventId.startsWith('ANTI_DASH_') && e.mechanicalEventId.includes('Ornn')));
 
-  // MR3: Flipping protectsAllies=false on Morgana E removes ally rescue vs Zed diver
+  // MR3: Flipping protectsAllies=false on Morgana E removes ally LOCKDOWN/isolation protection (while never emitting false dive rescue vs physical burst)
   const morgNoAlly = cloneIR('Morgana');
   morgNoAlly.abilities.E.ccProtection.protectsAllies.value = false;
   morgNoAlly.abilityMobilitySummary.allyProtectionKeys.value = [];
   const lBase = runDirectWithOverrides(
     [
-      ['Garen', 'TOP'],
-      ['Viego', 'JUNGLE'],
-      ['Syndra', 'MID'],
-      ['Jinx', 'ADC'],
-      ['Nautilus', 'SUPPORT'],
-    ],
-    [
-      ['Camille', 'TOP'],
+      ['Poppy', 'TOP'],
       ['Sejuani', 'JUNGLE'],
       ['Orianna', 'MID'],
-      ['Ashe', 'ADC'],
+      ['Jinx', 'ADC'],
       ['Morgana', 'SUPPORT'],
+    ],
+    [
+      ['Mordekaiser', 'TOP'],
+      ['Viego', 'JUNGLE'],
+      ['Syndra', 'MID'],
+      ['Ashe', 'ADC'],
+      ['Nautilus', 'SUPPORT'],
     ],
     new Map()
   );
   const lNoAlly = runDirectWithOverrides(
     [
-      ['Garen', 'TOP'],
-      ['Viego', 'JUNGLE'],
-      ['Syndra', 'MID'],
-      ['Jinx', 'ADC'],
-      ['Nautilus', 'SUPPORT'],
-    ],
-    [
-      ['Camille', 'TOP'],
+      ['Poppy', 'TOP'],
       ['Sejuani', 'JUNGLE'],
       ['Orianna', 'MID'],
-      ['Ashe', 'ADC'],
+      ['Jinx', 'ADC'],
       ['Morgana', 'SUPPORT'],
+    ],
+    [
+      ['Mordekaiser', 'TOP'],
+      ['Viego', 'JUNGLE'],
+      ['Syndra', 'MID'],
+      ['Ashe', 'ADC'],
+      ['Nautilus', 'SUPPORT'],
     ],
     new Map([['Morgana', morgNoAlly]])
   );
-  assert.ok(lBase.getAcceptedEvents().some(e => e.mechanicalEventId.includes('ALLY_RESCUE_DENIES_DIVE_BURST_Viego_VS_Morgana')));
-  assert.ok(!lNoAlly.getAcceptedEvents().some(e => e.mechanicalEventId.includes('ALLY_RESCUE_DENIES_DIVE_BURST_Viego_VS_Morgana')));
+  assert.ok(!lBase.getAcceptedEvents().some(e => e.mechanicalEventId.includes('ALLY_RESCUE_DENIES_DIVE_BURST_Viego_VS_Morgana')));
+  assert.ok(lBase.getAcceptedEvents().some(e => e.mechanicalEventId.startsWith('PROTECTED_HYPERCARRY_Jinx_FROM_LOCKDOWN_BY_Morgana')));
+  assert.ok(!lNoAlly.getAcceptedEvents().some(e => e.mechanicalEventId.startsWith('PROTECTED_HYPERCARRY_Jinx_FROM_LOCKDOWN_BY_Morgana')));
+  assert.ok(!lBase.getAcceptedEvents().some(e => e.mechanicalEventId.startsWith('ISOLATION_BYPASSES_PEEL_Mordekaiser_VS_Jinx')));
+  assert.ok(lNoAlly.getAcceptedEvents().some(e => e.mechanicalEventId.startsWith('ISOLATION_BYPASSES_PEEL_Mordekaiser_VS_Jinx')));
 });
 
 if (isWorkerSubCheck) {

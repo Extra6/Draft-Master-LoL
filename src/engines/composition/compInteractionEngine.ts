@@ -29,12 +29,12 @@ import {
   hasAnyDashOrChargeMobility,
   isCanonicalPeeler,
   isCanonicalSplitPusher,
-  isDisengageOrPeelToolFromIR,
   isFieldFalse,
   isFieldTrue,
   isHardDiveThreatFromIR,
   isHardEngageToolFromIR,
   isSustainedCarryDpsKitFromIR,
+  isTeamDisengageOrPeelToolFromIR,
   laneRatingToLevel,
   resolveBoardIRForTeamInputs,
   resolveCanonicalIRLookup,
@@ -212,7 +212,7 @@ export function buildHolisticProfile(
       womboSetups++;
     }
 
-    if (isDisengageOrPeelToolFromIR(ir, roleInfo)) disengageTools++;
+    if (isTeamDisengageOrPeelToolFromIR(ir, roleInfo)) disengageTools++;
 
     const tfRange = fieldNumOr(
       ir.attackProfile.teamfightRange,
@@ -693,7 +693,12 @@ export function computePickNeedFulfillmentScore(
   const isFrontline =
     isTank || (isMelee && !isCanonicalPeeler(ir) && !isFieldTrue(ir.utility.enchanterSteroid));
   const isEngage = isHardEngageToolFromIR(ir);
-  const isPeel = isDisengageOrPeelToolFromIR(ir);
+  const candidateRoleInfo = resolveParticipantRoleInfo(
+    { championId: candidateId, role, roleConfirmed: true },
+    undefined,
+    ir
+  );
+  const isPeel = isTeamDisengageOrPeelToolFromIR(ir, candidateRoleInfo);
   const isSustainedDps = isSustainedCarryDpsKitFromIR(ir);
 
   // Déficit 1: daño mixto crítico (evitar 4-5 AD o 4-5 AP, y evitar sobrecarga mágica 4+1 sin carry físico)
