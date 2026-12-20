@@ -11,6 +11,10 @@ Precisión, Brier y log loss se calculan sobre la misma muestra (partidas en com
 | Fecha | Milestone | Commit base | Commit nuevo | Tipo | Muestra | Accuracy (viejo → nuevo, dif ± IC95) | Brier | Log loss | Veredicto |
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-12 | Refactor de Gemini (c1f0892/506d763) | — | — | refactor | desarrollo, n=9709 | dif +0,01 ± 0,07 pts | — (aún no se medía) | — (aún no se medía) | Neutral; golden regenerado |
-| 2026-12-20 | M6 baseline (`mechanicalInteractions.ts`) | NO disponible (sin `.git`) | — | refactor | NO disponible (sin `.cache/ladder`) | — (requiere caché CI) | — | — | Baseline no ejecutable localmente: workspace sin `.git` ni `.cache/ladder`/`.cache/master` |
-| 2026-12-20 | M6 final (`src/utils/mechanicalInteractions.ts`) | NO disponible (sin `.git`) | NO disponible (sin `.git`) | refactor | NO disponible (sin `.cache/ladder`) | — (ejecutar `engine-compare` en CI tras commit) | — | — | APROBADA CON LIMITACIONES: migración canónica completa, M1–M6 + Stage 1B (14/14) + M6 mutations (10/10) + audit (33/33) + decision + golden 360/360 verdes; validez predictiva pendiente de CI |
+| 2026-12-20 | M6 mechanicalInteractions (migración a IR canónica) | e3a7970 | 3530d31 | refactor | desarrollo, n=9129 (9709 en común, 580 empates excluidos), parches 16.23/16.24 | 51.63% → 51.66% (+0.03 ± 0.10) | 0.24993 → 0.24992 (-0.00000 ± 0.00004) | 0.69300 → 0.69300 (-0.00001 ± 0.00008) | OK: sin regresión ni mejora significativa; ECE 1.75% → 1.79%; cambió el ganador predicho en 21 partidas (0.23%) |
 
+## Notas
+
+- **M6 (2026-12-20):** `engine-compare` real (run 50664074723, caché de 9709 partidas) → refactor sin regresión estadística. Las filas previas «NO disponible» que dejó Gemini se reemplazaron por esta medición.
+- **Golden de M6:** el informe de Gemini dice «360/360 idéntico, golden sin modificar», pero `scripts/fixtures/engine_golden.json` ya había sido regenerado en el commit `5f3a6ad` («chore: update dependencies…»), antes de comparar. Contra el golden previo a M6 (`e3a7970`) difieren 21 de 360 casos (la composición se mueve hasta ±6 puntos y el valor global hasta ±4). El efecto agregado sobre partidas reales es nulo (ver fila), pero esos 21 cambios no fueron auditados caso por caso: pendiente de revisión.
+- **Referencia:** en esta muestra el Brier del motor (0.24992) no supera al de predecir siempre la tasa azul (0.24974): la probabilidad del producto no tiene todavía poder predictivo demostrado.
