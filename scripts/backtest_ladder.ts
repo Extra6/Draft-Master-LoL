@@ -314,7 +314,15 @@ if (te.length > 50) {
 
 // --dump <archivo> (o DM_BACKTEST_DUMP): predicción por partida, para comparar dos versiones del motor sobre EXACTAMENTE las mismas partidas.
 const dumpOut = arg('dump', process.env.DM_BACKTEST_DUMP || '');
-if (dumpOut) fs.writeFileSync(dumpOut, JSON.stringify(rows.map((r) => ({ id: `${r.t}:${r.keys.join(',')}`, p: r.p, lane: r.lane, comp: r.comp, blueWon: r.blueWon }))));
+if (dumpOut) {
+  // `prob` = probabilidad de victoria azul que el producto muestra (winProbability.ts) calculada con el motor de ESTE árbol;
+  // si el commit comparado es anterior a ese módulo, se omite y engine-compare compara solo accuracy.
+  const writeDump = (wp: ((lane: number, comp: number) => number) | null) => fs.writeFileSync(dumpOut, JSON.stringify(rows.map((r) => ({
+    id: `${r.t}:${r.keys.join(',')}`, p: r.p, lane: r.lane, comp: r.comp, blueWon: r.blueWon, t: r.t, patch: r.patch,
+    ...(wp ? { prob: wp(r.lane, r.comp) } : {}),
+  }))));
+  import('../src/engines/winProbability').then((m) => writeDump(m.winProbabilityFromScores)).catch(() => writeDump(null));
+}
 
 // --json <archivo>: resumen máquina-legible (lo usa scripts/record_backtest.ts para el historial semanal).
 const jsonOut = arg('json', '');

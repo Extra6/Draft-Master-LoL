@@ -8,6 +8,12 @@ on:
       base:
         description: 'Commit o rama del motor anterior'
         default: 'ef34d3cd301ea3743590f1f68e0ad317884458b8'
+      tipo:
+        description: 'refactor (debe preservar métricas) o estrategico (debe mejorar); vacío = solo informar'
+        default: ''
+      milestone:
+        description: 'Nombre de la milestone (para la fila del registro)'
+        default: ''
 
 jobs:
   compare:
@@ -41,4 +47,16 @@ jobs:
       - name: Backtest con el motor nuevo
         run: DM_BACKTEST_DUMP="$GITHUB_WORKSPACE/nuevo.json" npx tsx scripts/record_backtest.ts --dry-run | tail -3
       - name: Comparación pareada
-        run: npx tsx scripts/compare_backtests.ts "$GITHUB_WORKSPACE/viejo.json" "$GITHUB_WORKSPACE/nuevo.json"
+        env:
+          BASE: ${{ github.event.inputs.base }}
+          TIPO: ${{ github.event.inputs.tipo }}
+          MILESTONE: ${{ github.event.inputs.milestone }}
+        run: |
+          set -o pipefail
+          ARGS=(--base "$BASE" --nuevo "$GITHUB_SHA" --milestone "$MILESTONE")
+          if [ -n "$TIPO" ]; then ARGS+=(--tipo "$TIPO"); fi
+          npx tsx scripts/compare_backtests.ts "$GITHUB_WORKSPACE/viejo.json" "$GITHUB_WORKSPACE/nuevo.json" "${ARGS[@]}" | tee comparacion.txt
+      - name: Guardar resultado (para registrarlo en docs/engine-milestones.md)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: engine-compare-resultado, path: comparacion.txt }
