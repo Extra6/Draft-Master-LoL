@@ -65,12 +65,12 @@ export const STAGE_1B_MUTANTS: MutantSpec[] = [
   {
     id: 'M3_SHIELD_TO_HEAL',
     name: 'Tratar curación como escudo en checkShieldBreakCounter',
-    description: 'Reemplaza la detección de escudos reales (hasPassiveShield/SHIELD) en checkShieldBreakCounter por laneSustain HIGH/VERY_HIGH (confunde curación con escudo).',
+    description: 'Reemplaza la detección de escudos reales (passiveShield/selfShielding/allyShielding/SHIELD) en checkShieldBreakCounter por laneSustain HIGH/VERY_HIGH (confunde curación con escudo).',
     targetFile: 'src/utils/mechanicalInteractions.ts',
     apply: (src) => replaceOnce(
       src,
-      `  const hasKeyShield = Boolean(\n    capsB?.defensive?.hasPassiveShield ||\n    profileB.appliesStates?.some(s => s.description.toLowerCase().includes('escudo') || s.description.toLowerCase().includes('shield')) ||\n    profileB.conditionalEffects?.some(c => c.upgradeDescription?.toLowerCase().includes('shield') || c.baseEffect?.toLowerCase().includes('shield'))\n  );`,
-      `  const sustain = getChampionLaneProfile(champB.id)?.laneSustain;\n  const hasKeyShield = sustain === 'HIGH' || sustain === 'VERY_HIGH';`,
+      `  const hasKeyShield = Boolean(\n    isFieldTrue(irB.survivability.passiveShield) ||\n    isFieldTrue(irB.survivability.selfShielding) ||\n    isFieldTrue(irB.survivability.allyShielding) ||\n    profileB.appliesStates?.some(s => s.description.toLowerCase().includes('escudo') || s.description.toLowerCase().includes('shield')) ||\n    profileB.conditionalEffects?.some(c => c.upgradeDescription?.toLowerCase().includes('shield') || c.baseEffect?.toLowerCase().includes('shield'))\n  );`,
+      `  const sustain = irB.macroAndTemporal.laneSustain.value;\n  const hasKeyShield = sustain === 'HIGH' || sustain === 'VERY_HIGH';`,
       'M3_SHIELD_TO_HEAL'
     ),
   },

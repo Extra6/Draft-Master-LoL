@@ -819,7 +819,9 @@ function classifyIncompleteNeeds(
 function buildEnemyThreatsSummary(
   allySquad: HydratedSlot[],
   enemySquad: HydratedSlot[],
-  roster?: Champion[]
+  roster?: Champion[],
+  boardIR?: DraftBoardIR,
+  enemySide?: Side
 ): string[] {
   if (enemySquad.length === 0) return [];
   const threats: string[] = [];
@@ -846,7 +848,16 @@ function buildEnemyThreatsSummary(
       const inters = evaluateAllMechanicalInteractions(
         resolveChampionObj(enemy.championId, roster),
         resolveChampionObj(ally.championId, roster),
-        'ENEMY'
+        boardIR && enemySide
+          ? {
+              relationshipType: 'ENEMY',
+              sideA: enemySide,
+              sideB: enemySide === 'BLUE' ? 'RED' : 'BLUE',
+              roleA: enemy.roleConfirmed ? enemy.role : undefined,
+              roleB: ally.roleConfirmed ? ally.role : undefined,
+              boardIR,
+            }
+          : 'ENEMY'
       );
       for (const inter of inters) {
         if (inter.advantagedChampId?.toLowerCase() === enemy.championId.toLowerCase() && inter.intensity >= 3) {
@@ -949,7 +960,7 @@ export function computeTeamStrategicState(params: {
     accessAndControl
   );
 
-  const urgentThreats = buildEnemyThreatsSummary(allySquad, enemySquad, roster);
+  const urgentThreats = buildEnemyThreatsSummary(allySquad, enemySquad, roster, boardIR, side === 'BLUE' ? 'RED' : 'BLUE');
 
   const dealsPhys = allySquad.some(a => a.cap.damageProfile.primaryStyle === 'PHYSICAL');
   const dealsMag = allySquad.some(a => a.cap.damageProfile.primaryStyle === 'MAGIC');

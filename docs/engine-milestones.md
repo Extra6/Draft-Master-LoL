@@ -11,3 +11,6 @@ Precisión, Brier y log loss se calculan sobre la misma muestra (partidas en com
 | Fecha | Milestone | Commit base | Commit nuevo | Tipo | Muestra | Accuracy (viejo → nuevo, dif ± IC95) | Brier | Log loss | Veredicto |
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-12 | Refactor de Gemini (c1f0892/506d763) | — | — | refactor | desarrollo, n=9709 | dif +0,01 ± 0,07 pts | — (aún no se medía) | — (aún no se medía) | Neutral; golden regenerado |
+| 2026-12-20 | M6 baseline (`mechanicalInteractions.ts`) | NO disponible (sin `.git`) | — | refactor | NO disponible (sin `.cache/ladder`) | — (requiere caché CI) | — | — | Baseline no ejecutable localmente: workspace sin `.git` ni `.cache/ladder`/`.cache/master` |
+| 2026-12-20 | M6 final (`src/utils/mechanicalInteractions.ts`) | NO disponible (sin `.git`) | NO disponible (sin `.git`) | refactor | NO disponible (sin `.cache/ladder`) | — (ejecutar `engine-compare` en CI tras commit) | — | — | APROBADA CON LIMITACIONES: migración canónica completa, M1–M6 + Stage 1B (14/14) + M6 mutations (10/10) + audit (33/33) + decision + golden 360/360 verdes; validez predictiva pendiente de CI |
+
