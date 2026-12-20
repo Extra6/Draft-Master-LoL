@@ -41,7 +41,8 @@
     "desktop:build": "node scripts/build_desktop.mjs",
     "desktop:start": "node scripts/build_desktop.mjs && npm --prefix desktop install && npm --prefix desktop start",
     "desktop:dist": "node scripts/build_desktop.mjs && npm --prefix desktop install && npm --prefix desktop run dist",
-    "patches:changes": "tsx scripts/build_patch_changes.ts"
+    "patches:changes": "tsx scripts/build_patch_changes.ts",
+    "verify": "npx tsx scripts/test_lockfile_guard.ts && npm ci --dry-run --no-audit --no-fund && tsc --noEmit && npx tsx scripts/test_i18n.ts"
   },
   "pkg": {
     "assets": [
