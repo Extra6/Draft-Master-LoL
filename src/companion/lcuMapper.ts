@@ -203,8 +203,6 @@ export function mapLcuSession(
 
   // --- Fase y turno del usuario
   const inProgress = flat.filter((a) => a.isInProgress && !a.completed);
-  const mine = inProgress.find((a) => a.actorCellId === localCell && (a.type === 'ban' || a.type === 'pick'));
-  const myTurn: 'BAN' | 'PICK' | null = mine ? (mine.type === 'ban' ? 'BAN' : 'PICK') : null;
   const rawPhase = typeof session.timer?.phase === 'string' ? session.timer.phase.toUpperCase() : '';
   const phase: CompanionPhase = rawPhase === 'PLANNING' ? 'PLANNING'
     : rawPhase === 'FINALIZATION' ? 'FINALIZATION'
@@ -217,6 +215,10 @@ export function mapLcuSession(
           ? 'PICK'
           : 'PLANNING')
       : 'UNKNOWN';
+  const mine = phase === 'FINALIZATION'
+    ? undefined
+    : inProgress.find((a) => a.actorCellId === localCell && (a.type === 'ban' || a.type === 'pick'));
+  const myTurn: 'BAN' | 'PICK' | null = mine ? (mine.type === 'ban' ? 'BAN' : 'PICK') : null;
 
   const completedCount = flat.filter((a) => a.completed && (a.type === 'ban' || a.type === 'pick')).length;
   const draft: DraftState = {

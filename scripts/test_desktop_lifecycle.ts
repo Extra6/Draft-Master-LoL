@@ -11,7 +11,7 @@ import { watchChampSelect, type LcuCredentials, type LcuFetchResult, type LcuSta
 import type { LcuProfileRaw } from '../src/companion/playerProfile';
 import type { LiveGame } from '../src/companion/liveGame';
 import type { PostGameMatchInput } from '../src/companion/postGame';
-import type { LcuSession } from '../src/companion/lcuMapper';
+import { mapLcuSession, type LcuSession } from '../src/companion/lcuMapper';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const C1: LcuCredentials = { port: 1111, token: 'tok-a' };
@@ -298,6 +298,120 @@ async function main() {
     assert.deepEqual(profiles.map((p) => p.puuid), ['puuid-NEW'], 'no sobrescribe la cuenta nueva con la respuesta vieja');
 
     w.stop();
+  });
+
+  // 5. T6: LCU con campos nulos o faltantes degrada de forma honesta (sin excepciones ni rol inventado)
+  await test('T6: LCU con campos nulos/faltantes degrada honestamente (phase=UNKNOWN, myRole=null)', async () => {
+    const partial = mapLcuSession({
+      localPlayerCellId: undefined,
+      actions: null as never,
+      bans: { myTeamBans: [null as never, -5, 0], theirTeamBans: undefined },
+      myTeam: [{ cellId: 0, championId: 0, assignedPosition: undefined, team: undefined }],
+      theirTeam: [null as never],
+      timer: null as never,
+    });
+    assert.equal(partial.phase, 'UNKNOWN');
+    assert.equal(partial.myRole, null);
+    assert.equal(partial.myTurn, null);
+    assert.deepEqual(partial.draft.blueBans, []);
+    assert.deepEqual(partial.enemyPickedIds, []);
+  });
+
+  // 6. T6: timeouts parciales en perfil/summoner no rompen el sondeo de champ select
+  await test('T6: timeouts parciales en perfil no bloquean ni rompen champ select', async () => {
+    const sessions: Array<LcuSession | null> = [];
+    const profiles: LcuProfileRaw[] = [];
+    const w = watchChampSelect(
+      () => {},
+      (s) => sessions.push(s),
+      10,
+      (p) => profiles.push(p),
+      undefined,
+      undefined,
+      {
+        discover: async () => C1,
+        get: async (_c, url) => {
+          if (url === '/lol-champ-select/v1/session') return { ok: true, status: 200, data: SESSION_A } as LcuFetchResult<never>;
+          if (url === '/lol-champion-mastery/v1/local-player/champion-mastery') {
+            return { ok: true, status: 200, data: makeProfile('puuid-T', 86).mastery } as LcuFetchResult<never>;
+          }
+          // Timeout simulado en match-history y current-summoner
+          return { ok: false, status: 0 } as LcuFetchResult<never>;
+        },
+      },
+    );
+    await sleep(60);
+    w.stop();
+    assert.ok(sessions.some((s) => s?.localPlayerCellId === 0), 'champ select sigue funcionando ante timeouts parciales');
+    assert.equal(profiles.length, 1, 'conserva maestría aunque fallen otros endpoints');
+    assert.equal(profiles[0].puuid, null, 'no inventa puuid si current-summoner falló');
+  });
+
+  // 7. T6: bans de equipos en orden distinto y con isAllyAction ausente
+  await test('T6: bans en orden invertido y sin isAllyAction se atribuyen correctamente y sin duplicados', async () => {
+    const st = mapLcuSession({
+      localPlayerCellId: 0,
+      myTeam: [{ cellId: 0, championId: 0, assignedPosition: 'top', team: 2 }], // lado rojo
+      theirTeam: [{ cellId: 5, championId: 0, assignedPosition: '', team: 1 }], // lado azul
+      bans: { myTeamBans: [238, 0], theirTeamBans: [157] },
+      actions: [[
+        { actorCellId: 5, championId: 51, completed: true, type: 'ban' },
+        { actorCellId: 0, championId: 238, completed: true, type: 'ban' }, // duplicado
+        { actorCellId: 5, championId: 157, completed: true, type: 'ban' }, // duplicado
+      ]],
+    });
+    assert.equal(st.mySide, 'RED');
+    assert.deepEqual(st.draft.redBans, ['Zed'], 'mis bans sin duplicar');
+    assert.deepEqual(st.draft.blueBans, ['Yasuo', 'Caitlyn'], 'bans rivales completos en orden');
+  });
+
+  // 8. T6: pick intent sin confirmar (championId=0) queda separado en intentChampionId
+  await test('T6: pick intent sin lock no ocupa el slot del draft ni oculta el campeón', async () => {
+    const st = mapLcuSession({
+      localPlayerCellId: 3,
+      timer: { phase: 'BAN_PICK', adjustedTimeLeftInPhase: 20000 },
+      myTeam: [{ cellId: 3, championId: 0, championPickIntent: 222, assignedPosition: 'bottom', team: 1 }],
+      theirTeam: [],
+      actions: [[{ actorCellId: 3, championId: 0, completed: false, isInProgress: true, type: 'pick' }]],
+    });
+    assert.equal(st.draft.bluePicks[3].championId, null);
+    assert.equal(st.allies[0].intentChampionId, 'Jinx');
+    assert.equal(st.myTurn, 'PICK');
+  });
+
+  // 9. T6: reconexión durante FINALIZATION limpia cualquier turno stale isInProgress
+  await test('T6: reconexión durante FINALIZATION no muestra turno de PICK/BAN activo', async () => {
+    const sessions: Array<LcuSession | null> = [];
+    const finalSession: LcuSession = {
+      localPlayerCellId: 0,
+      timer: { phase: 'FINALIZATION', adjustedTimeLeftInPhase: 12000 },
+      myTeam: [{ cellId: 0, championId: 86, assignedPosition: 'top', team: 1 }],
+      theirTeam: [{ cellId: 5, championId: 122, assignedPosition: '', team: 2 }],
+      // Acción rezagada marcada isInProgress=true tras reconexión
+      actions: [[{ actorCellId: 0, championId: 86, completed: false, isInProgress: true, type: 'pick' }]],
+    };
+    let creds: LcuCredentials | null = C1;
+    const w = watchChampSelect(
+      () => {},
+      (s) => sessions.push(s),
+      10,
+      undefined,
+      undefined,
+      undefined,
+      {
+        discover: async () => creds,
+        get: async (c) => (creds && c.port === creds.port ? { ok: true, status: 200, data: finalSession } as LcuFetchResult<never> : { ok: false, status: 0 }),
+      },
+    );
+    await sleep(40);
+    creds = C2;
+    await sleep(60);
+    w.stop();
+    const last = sessions.at(-1);
+    assert.ok(last);
+    const mapped = mapLcuSession(last);
+    assert.equal(mapped.phase, 'FINALIZATION');
+    assert.equal(mapped.myTurn, null, 'FINALIZATION nunca debe mostrar turno activo');
   });
 
   console.log(`\ntest_desktop_lifecycle: ${passed}/${passed} checks passed.`);

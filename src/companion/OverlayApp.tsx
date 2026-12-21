@@ -6,7 +6,7 @@ import { ddragonToSeasonPatch, ladderPatchBehind, ladderRole, ladderSummary } fr
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
-import { estimateWinProbability } from '../engines/winProbability';
+import { estimateWinProbability, estimateWinProbabilityWithConfidence } from '../engines/winProbability';
 import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
 import { OverlayWelcome } from './OverlayWelcome';
 import ScoutingPanel from './ScoutingPanel';
@@ -250,6 +250,7 @@ function SettingsPanel({ cfg, set, profile, update }: { cfg: OverlaySettings; se
       <Toggle id="set-banned" label={t('ovl.set.banned')} value={cfg.showBanned} onChange={(v) => set({ showBanned: v })} />
       {(getDesktopBridge() || new URLSearchParams(window.location.search).get('importdemo') === '1') && <Toggle id="set-auto-import" label={t('ovl.set.autoImport')} value={cfg.autoImport} onChange={(v) => set({ autoImport: v })} />}
       <Toggle id="set-streak" label={t('ovl.set.streak')} value={cfg.streakAlert} onChange={(v) => set({ streakAlert: v })} />
+      <Toggle id="set-winprob-range" label={t('ovl.set.winProbRange')} value={cfg.showWinProbRange} onChange={(v) => set({ showWinProbRange: v })} />
       <Toggle id="set-hide-unknown" label={t('ovl.set.hideUnknown')} value={cfg.hideUnknown} onChange={(v) => set({ hideUnknown: v })} />
       <Slider id="set-scale" label={t('ovl.set.scale')} value={cfg.scale} min={85} max={140} step={5} fmt={(v) => `${v}%`} onChange={(v) => set({ scale: v })} />
       <button type="button" data-testid="set-reset" onClick={() => set({ ...DEFAULT_OVERLAY_SETTINGS })} className="text-[10px] text-lo-silver hover:text-lo-gold underline">{t('ovl.set.reset')}</button>
@@ -518,6 +519,27 @@ export default function OverlayApp() {
           )}
 
           {game && gameTab === 'lane' && (() => {
+            if (cfg.showWinProbRange) {
+              const est = estimateWinProbabilityWithConfidence(game.allies, game.enemies, { patchGames: ladderMeta?.games ?? null });
+              if (!est) return null;
+              const pct = Math.round(est.probability * 100);
+              const lo = Math.round(est.range[0] * 100);
+              const hi = Math.round(est.range[1] * 100);
+              return (
+                <div data-testid="overlay-winprob" className="rounded border border-white/10 bg-white/5 px-2 py-1.5 mb-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-[10px] uppercase text-lo-silver/80">{t('ovl.winprob.label')}</span>
+                    <span className={`font-bold text-sm tabular-nums ${pct > 50 ? 'text-emerald-300' : pct < 50 ? 'text-amber-300' : 'text-lo-beige'}`}>
+                      {est.confidence === 'LOW' ? t('ovl.winprob.range', { lo, hi }) : `${pct} %`}
+                    </span>
+                  </div>
+                  {est.confidence === 'LOW' && (
+                    <div data-testid="overlay-winprob-lowconf" className="text-[9px] text-amber-300/90">{t('ovl.winprob.lowConf')}</div>
+                  )}
+                  <div className="text-[10px] text-lo-silver/70 leading-snug">{t('ovl.winprob.note')}</div>
+                </div>
+              );
+            }
             const pr = estimateWinProbability(game.allies, game.enemies);
             if (pr === null) return null;
             const pct = Math.round(pr * 100);

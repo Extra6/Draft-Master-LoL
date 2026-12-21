@@ -22,6 +22,7 @@ import { mapLcuSession } from '../src/companion/lcuMapper';
 import { DEMO_SESSION, DEMO_PROFILE_RAW } from '../src/companion/demoSession';
 import { buildPlayerProfile, personalizeRecommendations, EMPTY_PROFILE } from '../src/companion/playerProfile';
 import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
+import { extractCanonicalBasis } from '../src/engines/causalBasis';
 
 function baseInput(overrides: Partial<ScoreDecompositionInput> = {}): ScoreDecompositionInput {
   const laneValue = overrides.laneValue ?? 70; // +8.0 pts
@@ -206,6 +207,26 @@ function run(): void {
       const ablated = applyPersonalReason(tristana.scoreBreakdown, 0, '');
       assert.ok(ablated && !ablated.causalReasons.some((c) => c.id === 'PERSONAL_MASTERY'));
     }
+  });
+
+  check('T3: etiquetas mecánicas no confunden auto-peel ni muerte propia con peel/rescate de equipo', () => {
+    // 8 falsos positivos previos de "Peel/desenganche"
+    for (const [id, role] of [
+      ['Caitlyn', 'ADC'], ['Draven', 'ADC'], ['Gragas', 'TOP'], ['Jayce', 'TOP'],
+      ['LeeSin', 'JUNGLE'], ['Quinn', 'TOP'], ['Tristana', 'ADC'], ['Vayne', 'TOP'],
+    ] as const) {
+      const basis = extractCanonicalBasis(id, role);
+      assert.ok(!basis.includes('Peel/desenganche'), `${id} (${role}) no debe etiquetarse como Peel/desenganche de equipo: ${basis.join(', ')}`);
+    }
+    // Falso positivo previo de "Rescate aliado" (Tryndamere R es solo propio)
+    assert.ok(!extractCanonicalBasis('Tryndamere', 'TOP').includes('Rescate aliado'), 'Tryndamere no debe etiquetarse como Rescate aliado');
+
+    // Casos verdaderos deben conservar su etiqueta
+    assert.ok(extractCanonicalBasis('Lulu', 'SUPPORT').includes('Peel/desenganche'), 'Lulu SUPPORT conserva Peel/desenganche');
+    assert.ok(extractCanonicalBasis('Janna', 'SUPPORT').includes('Peel/desenganche'), 'Janna SUPPORT conserva Peel/desenganche');
+    assert.ok(extractCanonicalBasis('Poppy', 'SUPPORT').includes('Peel/desenganche'), 'Poppy SUPPORT conserva Peel/desenganche');
+    assert.ok(extractCanonicalBasis('Zilean', 'SUPPORT').includes('Rescate aliado'), 'Zilean SUPPORT conserva Rescate aliado');
+    assert.ok(extractCanonicalBasis('Renata', 'SUPPORT').includes('Rescate aliado'), 'Renata SUPPORT conserva Rescate aliado');
   });
 
   console.log(`\ntest_causal_reasons: ${passed}/${passed} checks passed.`);

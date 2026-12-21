@@ -957,7 +957,7 @@ export function getBuilderRecommendationsDeterministic(
       const sortScore = overall + flexBonus + comfortBonus + urgentResolutionBonus + compDeltaBonus - contradictionPenalty;
       const { scoreBreakdown, causalReasons } = buildRecommendationScoreBreakdown({
         championId: champ.id,
-        canonicalBasis: extractCanonicalBasis(champ.id),
+        canonicalBasis: extractCanonicalBasis(champ.id, targetSlot),
         laneValue: laneRes.laneValue,
         compValue: compRes.compositionValue,
         overallScore: overall,

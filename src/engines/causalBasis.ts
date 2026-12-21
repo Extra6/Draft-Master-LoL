@@ -3,23 +3,40 @@
  * Vive aparte de causalReasons.ts a propósito: importar el compilador canónico desde un módulo que usa playerProfile
  * metía ~3 MB (compilador + datos) en cada función serverless de api/ (cold start). Solo el motor de picks lo importa.
  */
-import { getCanonicalChampionIR, isFieldTrue } from './canonical';
+import {
+  getCanonicalChampionIR,
+  isFieldTrue,
+  isTeamDisengageOrPeelToolFromIR,
+  resolveParticipantRoleInfo,
+} from './canonical';
+import { getChampionRoleProfile } from '../utils/championRoles';
+import type { Role } from '../types';
 
 /**
  * Extrae hechos mecánicos concretos de CanonicalChampionIR para respaldar
  * las explicaciones causales sin inventar texto genérico.
+ *
+ * Usa el contrato consciente de rol (`isTeamDisengageOrPeelToolFromIR`) para no etiquetar
+ * auto-peel de carries (Caitlyn E, Draven E, Quinn E, Tristana R, Vayne E, Jayce E, LeeSin R, Gragas E/R)
+ * como peel/desenganche de equipo, y excluye `deathPrevention` propio (Tryndamere R) de "Rescate aliado".
  */
-export function extractCanonicalBasis(championId: string): string[] {
+export function extractCanonicalBasis(championId: string, role?: Role): string[] {
   const basis: string[] = [];
   try {
     const ir = getCanonicalChampionIR(championId);
+    const effectiveRole = role ?? getChampionRoleProfile(championId).primaryRole;
+    const roleInfo = resolveParticipantRoleInfo(
+      { championId, role: effectiveRole, roleConfirmed: true },
+      undefined,
+      ir,
+    );
     if (isFieldTrue(ir.survivability.inflatedResistancesTank)) basis.push('Frontline tanque');
     if (isFieldTrue(ir.utility.hasAOEInitiation)) basis.push('Iniciación en área');
-    if (isFieldTrue(ir.crowdControlSummary.disengagePeel)) basis.push('Peel/desenganche');
+    if (isTeamDisengageOrPeelToolFromIR(ir, roleInfo)) basis.push('Peel/desenganche');
     if (isFieldTrue(ir.damageProfile.trueDamageThreat) || isFieldTrue(ir.damageProfile.sustainedAntiTank)) {
       basis.push('Anti-tanque');
     }
-    if (isFieldTrue(ir.survivability.allyRescue) || isFieldTrue(ir.survivability.deathPrevention)) {
+    if (isFieldTrue(ir.survivability.allyRescue)) {
       basis.push('Rescate aliado');
     }
     if (ir.damageProfile.primaryStyle.value === 'MAGIC') basis.push('Daño mágico');

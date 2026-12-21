@@ -27,10 +27,12 @@ export interface OverlaySettings {
   autoImport: boolean;
   /** Avisa (solo con datos tuyos) cuando llevás 2 o más derrotas seguidas en la sesión. */
   streakAlert: boolean;
+  /** Muestra la probabilidad de victoria como rango cuando la confianza es baja (apagado por defecto). */
+  showWinProbRange: boolean;
 }
 
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
-  picks: 6, bans: 4, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, compact: false, collapsePicks: false, collapseBans: false, autoImport: false, streakAlert: true,
+  picks: 6, bans: 4, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, compact: false, collapsePicks: false, collapseBans: false, autoImport: false, streakAlert: true, showWinProbRange: false,
 };
 
 const KEY = 'dm_overlay_settings_v1';
@@ -56,6 +58,7 @@ export function normalizeOverlaySettings(raw: unknown): OverlaySettings {
     collapseBans: bool(o.collapseBans, d.collapseBans),
     autoImport: bool(o.autoImport, d.autoImport),
     streakAlert: bool(o.streakAlert, d.streakAlert),
+    showWinProbRange: bool(o.showWinProbRange, d.showWinProbRange),
   };
 }
 
