@@ -436,10 +436,11 @@ export function evaluateRecommender(
 // Rankers: motor real + baselines (a) winrate de rol, (b) azar, (c) popularidad
 // -----------------------------------------------------------------------------
 
-export function makeEngineRanker(roster: Champion[], maxPickRecs = 26): CandidateRanker {
+export function makeEngineRanker(roster: Champion[], maxPickRecs = 26, winrateBlend = 0): CandidateRanker {
   return ({ draft, role, side }) => {
     const out = getBuilderRecommendationsDeterministic(draft, role, roster, undefined, side, {
       maxPickRecs,
+      ...(winrateBlend > 0 ? { winrateBlend } : {}),
     });
     return out.recommendations.map((r) => r.championId);
   };

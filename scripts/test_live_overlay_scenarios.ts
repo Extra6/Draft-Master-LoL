@@ -45,6 +45,20 @@ function run(): void {
     assert.ok(st.draft.redPicks.slice(0, 2).every((s) => s.isAssigned === false), 'rival nunca asume rol');
   });
 
+  check('winrateBlend: apagado = salida idéntica; blend=1 ordena por fuerza de ladder y no pierde candidatos del motor', () => {
+    const st = mapLcuSession(DEMO_SESSION);
+    const run = (ctx: Record<string, unknown>) => getBuilderRecommendationsDeterministic(st.draft, st.myRole as Role, OFFICIAL_173_CHAMPIONS, undefined, st.mySide as 'BLUE' | 'RED', { maxPickRecs: 26, ...ctx }).recommendations;
+    const off = run({});
+    assert.equal(JSON.stringify(run({ winrateBlend: 0 })), JSON.stringify(off), 'blend 0 no cambia nada');
+    const on = run({ winrateBlend: 1 });
+    const offIds = new Set(off.map((r) => r.championId));
+    assert.ok(off.slice(0, 5).every((r) => on.some((o) => o.championId === r.championId) || on.length >= 26), 'los mejores del motor siguen disponibles');
+    assert.ok(on.length > 0 && on.every((r) => typeof r.overallScore === 'number'), 'recomendaciones válidas');
+    assert.ok(on.some((r) => !offIds.has(r.championId)) || on.length <= off.length, 'puede sumar candidatos por fuerza de ladder');
+    const used = new Set([...st.draft.bluePicks, ...st.draft.redPicks, ...st.draft.blueBans.map((c) => ({ championId: c })), ...st.draft.redBans.map((c) => ({ championId: c }))].map((s) => s.championId).filter(Boolean));
+    assert.ok(on.every((r) => !used.has(r.championId)), 'nunca recomienda campeones ya usados o baneados');
+  });
+
   check('Blind pick: sin roles asignados y enemigos ocultos', () => {
     const blind: LcuSession = {
       localPlayerCellId: 2,

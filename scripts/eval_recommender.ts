@@ -280,6 +280,7 @@ function main(): void {
     evaluateRecommender('Baseline (a): Winrate de rol (contraído, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, makeRoleWinrateRanker(baselineStats)),
     evaluateRecommender('Baseline (b): Azar determinista', testEntries, OFFICIAL_173_CHAMPIONS, makeRandomRanker(20261220)),
     evaluateRecommender('Baseline (c): Popularidad en rol', testEntries, OFFICIAL_173_CHAMPIONS, makePopularityRanker(baselineStats)),
+    ...[0.25, 0.5].map((b) => evaluateRecommender(`Motor con mezcla de winrate integrada (winrateBlend=${b})`, testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, b)))),
     ...[0.25, 0.5, 0.75].map((a) => evaluateRecommender(`Híbrido (investigación): ${(a * 100).toFixed(0)}% winrate de rol + ${((1 - a) * 100).toFixed(0)}% motor`, testEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(engineRanker, wrRanker, a))),
   ];
 

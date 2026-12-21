@@ -7,7 +7,7 @@
  * operando de manera idéntica en el navegador y en el servidor Node.
  */
 
-import { ladderRoleTier, ladderRoleField, ladderRoleShare, ladderAvailable, ladderMatchup, ladderChampionStats, ladderPriority, type RoleTier } from '../utils/ladderMeta';
+import { ladderChampionEdge, ladderRoleTier, ladderRoleField, ladderRoleShare, ladderAvailable, ladderMatchup, ladderChampionStats, ladderPriority, type RoleTier } from '../utils/ladderMeta';
 import { proPriority } from '../utils/proMeta';
 import {
   Champion,
@@ -676,6 +676,11 @@ export function getBuilderRecommendationsDeterministic(
     targetEnemyRole?: Role;
     /** Máximo de bans devueltos (por defecto 4). */
     maxBanRecs?: number;
+    /**
+     * EXPERIMENTAL (default apagado): mezcla de rangos entre el puntaje del motor y la fuerza de ladder del campeón en el rol
+     * (winrate contraído, ladderChampionEdge). 0 = solo motor (comportamiento actual). Se mide con scripts/eval_recommender.ts.
+     */
+    winrateBlend?: number;
     /** Máximo de picks devueltos (por defecto 4; el motor evalúa hasta 26 candidatos). */
     maxPickRecs?: number;
   }
@@ -808,7 +813,7 @@ export function getBuilderRecommendationsDeterministic(
   const goalLower = (scenarioContext?.goal || '').toLowerCase();
 
   // Pre-screen across full 173-champ roster incorporating urgent structural needs & goal alignment
-  const preScreenedPool = availablePool
+  const screenedAll = availablePool
     .map(c => {
       const roleAssess = getRoleViabilityAssessment(c.id, targetSlot, c.tags);
       if (roleAssess.tier === 'NON_VIABLE') return null;
@@ -861,8 +866,14 @@ export function getBuilderRecommendationsDeterministic(
       return { champ: c, roleAssess, cap, lp, screenScore };
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x))
-    .sort((a, b) => b.screenScore - a.screenScore)
-    .slice(0, 26);
+    .sort((a, b) => b.screenScore - a.screenScore);
+  const winrateBlend = Math.min(1, Math.max(0, scenarioContext?.winrateBlend ?? 0));
+  const basePool = screenedAll.slice(0, 26);
+  // Con mezcla activa, los 10 campeones viables con mayor fuerza de ladder en el rol que quedaron fuera del pre-screen entran como candidatos.
+  const edgeExtras = winrateBlend > 0
+    ? screenedAll.slice(26).map(x => ({ x, edge: ladderChampionEdge(x.champ.id, targetSlot) ?? 0 })).sort((a, b) => b.edge - a.edge).slice(0, 10).map(e => e.x)
+    : [];
+  const preScreenedPool = [...basePool, ...edgeExtras];
 
   const compBeforeOnce =
     allyKnown.length > 0
@@ -959,6 +970,14 @@ export function getBuilderRecommendationsDeterministic(
       };
     })
     .sort((a, b) => b.sortScore - a.sortScore);
+
+  if (winrateBlend > 0) {
+    const edgeOf = (id: string) => ladderChampionEdge(id, targetSlot) ?? 0;
+    const byEdge = [...scoredCandidates].sort((a, b) => edgeOf(b.champ.id) - edgeOf(a.champ.id));
+    const rankEdge = new Map(byEdge.map((it, i) => [it.champ.id, i + 1]));
+    const blended = new Map(scoredCandidates.map((it, i) => [it.champ.id, winrateBlend * (rankEdge.get(it.champ.id) as number) + (1 - winrateBlend) * (i + 1)]));
+    scoredCandidates.sort((a, b) => (blended.get(a.champ.id) as number) - (blended.get(b.champ.id) as number) || b.sortScore - a.sortScore);
+  }
 
   const validRecs: BuilderRecommendation[] = [];
   const acceptedItems: typeof scoredCandidates = [];

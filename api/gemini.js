@@ -406,6 +406,13 @@ function ladderPriority(id) {
   if (maxPresenceCache.max <= 0) return null;
   return Math.round(1e3 * (e[0] + e[1]) / maxPresenceCache.max) / 10;
 }
+function ladderChampionEdge(id, role) {
+  const data = activeResultData();
+  const c = data.champions?.[id];
+  const n = c?.roles?.[role] ?? 0;
+  if (!c || n < 30) return null;
+  return ((c.roleWins[role] ?? 0) + 20) / (n + 40) - 0.5;
+}
 var fieldCache = /* @__PURE__ */ new Map();
 function ladderRoleField(role, n = 15) {
   const pop = activePopularityData();
@@ -56275,7 +56282,7 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
     baselineState.classifiedNeeds.filter((n) => n.urgency === "URGENT").map((n) => n.id)
   );
   const goalLower = (scenarioContext?.goal || "").toLowerCase();
-  const preScreenedPool = availablePool.map((c) => {
+  const screenedAll = availablePool.map((c) => {
     const roleAssess = getRoleViabilityAssessment(c.id, targetSlot, c.tags);
     if (roleAssess.tier === "NON_VIABLE") return null;
     const cap2 = getChampionCapabilities(c.id);
@@ -56321,7 +56328,11 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
       }
     }
     return { champ: c, roleAssess, cap: cap2, lp, screenScore };
-  }).filter((x) => Boolean(x)).sort((a, b) => b.screenScore - a.screenScore).slice(0, 26);
+  }).filter((x) => Boolean(x)).sort((a, b) => b.screenScore - a.screenScore);
+  const winrateBlend = Math.min(1, Math.max(0, scenarioContext?.winrateBlend ?? 0));
+  const basePool = screenedAll.slice(0, 26);
+  const edgeExtras = winrateBlend > 0 ? screenedAll.slice(26).map((x) => ({ x, edge: ladderChampionEdge(x.champ.id, targetSlot) ?? 0 })).sort((a, b) => b.edge - a.edge).slice(0, 10).map((e) => e.x) : [];
+  const preScreenedPool = [...basePool, ...edgeExtras];
   const compBeforeOnce = allyKnown.length > 0 ? evaluateCompositionValue2({ allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side }) : void 0;
   const scoredCandidates = preScreenedPool.map(({ champ, roleAssess, cap: cap2, lp }) => {
     const laneRes = directOpponent ? calculateLaneValue({
@@ -56403,6 +56414,13 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
       causalReasons
     };
   }).sort((a, b) => b.sortScore - a.sortScore);
+  if (winrateBlend > 0) {
+    const edgeOf = (id) => ladderChampionEdge(id, targetSlot) ?? 0;
+    const byEdge = [...scoredCandidates].sort((a, b) => edgeOf(b.champ.id) - edgeOf(a.champ.id));
+    const rankEdge = new Map(byEdge.map((it, i) => [it.champ.id, i + 1]));
+    const blended = new Map(scoredCandidates.map((it, i) => [it.champ.id, winrateBlend * rankEdge.get(it.champ.id) + (1 - winrateBlend) * (i + 1)]));
+    scoredCandidates.sort((a, b) => blended.get(a.champ.id) - blended.get(b.champ.id) || b.sortScore - a.sortScore);
+  }
   const validRecs = [];
   const acceptedItems = [];
   for (const item of scoredCandidates) {
