@@ -592,6 +592,8 @@ export const esModalsMessages = {
   'ovl.det.covers': "Cubre:",
   'ovl.det.lacks': "Todavía falta:",
   'ovl.det.risk': "Riesgo:",
+  'ovl.wr.chip': "WR {wr}%",
+  'ovl.wr.tip': "Winrate en el rol en ladder alto ({n} partidas). Observacional: no prueba que esta elección gane.",
   'ovl.det.tradeoff': "A cambio:",
   'ovl.det.you': "Vos:",
   'ovl.set.compact': "Vista compacta (solo iconos y puntaje)",

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation, type TranslationKey } from '../i18n';
 import type { Champion, BuilderRecommendation, Role } from '../types';
 import { getAllChampions } from '../services/lolService';
+import { ladderRole } from '../utils/ladderMeta';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
@@ -61,7 +62,7 @@ function ChampIcon({ champ, size = 28, dim = false }: { champ?: Champion; size?:
 const sgn = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n)}`;
 const tone = (n: number) => (n >= 3 ? 'text-emerald-300' : n <= -3 ? 'text-red-300' : 'text-lo-silver');
 
-function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false, collapsed, onToggle, emptyText }: { testid: string; title: string; recs: PersonalizedRecommendation[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean; collapsed: boolean; onToggle: () => void; emptyText?: string }) {
+function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false, collapsed, onToggle, emptyText, role }: { testid: string; title: string; recs: PersonalizedRecommendation[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean; collapsed: boolean; onToggle: () => void; emptyText?: string; role?: Role | null }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<string | null>(null);
   const top = recs.reduce((m, r) => Math.max(m, r.overallScore ?? r.baseScore), 0);
@@ -119,6 +120,7 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
           const pc = profile.champions[r.championId];
           const score = Math.round(r.overallScore ?? r.baseScore);
           const isOpen = open === r.championId;
+          const lr = !isBan && role ? ladderRole(r.championId, role) : null;
           return (
             <li key={r.championId} data-testid="overlay-rec" className={`relative overflow-hidden rounded border ${i === 0 ? 'border-lo-gold/60 bg-lo-gold/10' : 'border-white/10 bg-white/5'}`}>
               {cfg.showScores && <span aria-hidden className="absolute left-0 bottom-0 h-0.5 bg-lo-gold/50" style={{ width: `${Math.max(4, Math.min(100, top > 0 ? (score / top) * 100 : 0))}%` }} />}
@@ -127,6 +129,7 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
                 <ChampIcon champ={c} size={30} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0"><span className="font-bold truncate">{c?.name ?? r.championId}</span>
+                    {lr && <span data-testid="overlay-role-wr" className={`text-[9px] shrink-0 tabular-nums ${lr.winRate >= 0.5 ? 'text-emerald-300' : 'text-red-300'}`} title={t('ovl.wr.tip', { n: lr.games })}>{t('ovl.wr.chip', { wr: (lr.winRate * 100).toFixed(1) })}</span>}
                     {personal && pc && pc.level > 0 && <span className="text-[9px] text-lo-gold shrink-0" title={`${pc.points.toLocaleString()} pts`}>M{pc.level}</span>}
                     {personal && r.personal.comfort !== 'NONE' && <span className="text-[9px] text-sky-300 shrink-0">{t(`overlay.comfort.${r.personal.comfort}` as TranslationKey)}</span>}
                   </div>
@@ -555,7 +558,7 @@ export default function OverlayApp() {
                 <OverlayBuild championId={buildChamp} championName={champ(buildChamp)?.name ?? buildChamp} role={state.myRole as Role} allies={allyIds} enemies={state.enemyPickedIds} autoImport={cfg.autoImport && draftDone} />
               ) : (
                 <>
-                  <RecList testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={() => setSettings({ collapsePicks: !cfg.collapsePicks })} />
+                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={() => setSettings({ collapsePicks: !cfg.collapsePicks })} />
                   {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} emptyText={banRecResult.failed || (champsFailed && champions.length === 0) ? t('ovl.data.error') : undefined} champ={champ} personal={false} hint="" cfg={cfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={() => setSettings({ collapseBans: !cfg.collapseBans })} />}
                 </>
               )}

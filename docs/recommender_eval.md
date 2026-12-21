@@ -22,3 +22,17 @@ Workflow: `recommender-eval.yml`. Corte temporal: los baselines entrenan con el 
 ## Lo que sigue
 - Probar el híbrido sobre pool completo con el motor puntuando todos los candidatos (con presupuesto de latencia) y con un holdout nuevo.
 - `winrateBlend` queda **apagado por defecto** (salida idéntica verificada). No activar hasta que una variante supere al winrate solo con IC.
+
+## Experimento final: motor puntuando todo el pool (n=800, run 50848490044)
+
+Opción opt-in `prescreenSize=173` (default 26): el motor puntúa los 173 campeones (256 ms/pick, 99 % cobertura).
+
+| Ranker | Δpct [IC95] |
+|---|---|
+| Motor, pool completo | +0,32 [−1,24, +1,88] n.s. |
+| Winrate por rol (solo) | +2,24 [+0,64, +3,84] |
+| Híbrido 25 % WR | +0,92 n.s. |
+| Híbrido 50 % WR | +1,57 [+0,08, +3,06] |
+| Híbrido 75 % WR | +2,02 [+0,45, +3,59] |
+
+Conclusión: aun puntuando todo el pool, el score contextual del motor no separa picks ganadores de perdedores; solo el winrate por rol lo hace (efecto pequeño, ~+1,5 a +2 pp). `winrateBlend` y `prescreenSize` siguen apagados por defecto. El overlay muestra el winrate de rol como dato observacional (chip `overlay-role-wr`), sin reordenar.

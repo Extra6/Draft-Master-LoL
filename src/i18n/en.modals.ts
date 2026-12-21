@@ -592,6 +592,8 @@ export const enModalsMessages = {
   'ovl.det.covers': "Covers:",
   'ovl.det.lacks': "Still missing:",
   'ovl.det.risk': "Risk:",
+  'ovl.wr.chip': "WR {wr}%",
+  'ovl.wr.tip': "Role win rate in high-elo ladder ({n} games). Observational: it does not prove this pick wins.",
   'ovl.det.tradeoff': "Trade-off:",
   'ovl.det.you': "You:",
   'ovl.set.compact': "Compact view (icons and score only)",
