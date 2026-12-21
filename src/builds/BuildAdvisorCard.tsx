@@ -3,6 +3,7 @@ import { useTranslation, type TranslationKey } from '../i18n';
 import type { Role } from '../types';
 import { loadItemCatalog, itemIconUrl, type ItemCatalog } from './itemCatalog';
 import { buildAdvice, type ItemNeed } from './buildAdvisor';
+import { resolveBuildSource } from './ladderBuilds';
 
 const PROV_STYLE = { DATA: 'text-emerald-300', READING: 'text-lo-silver' } as const;
 
@@ -19,12 +20,21 @@ export default function BuildAdvisorCard({ champion, role, enemies, catalog: inj
     return () => { on = false; };
   }, [injected]);
   const advice = useMemo(() => (catalog ? buildAdvice(champion, role, enemies, catalog) : null), [catalog, champion, role, enemies.join('|')]);
+  const src = useMemo(() => resolveBuildSource(champion, role), [champion, role]);
   const needKey = (n: ItemNeed) => `build.need.${n}` as TranslationKey;
   return (
     <div data-testid="build-advisor" className="rounded-xl border border-lo-gold/25 bg-black/30 p-3 space-y-2">
       <div className="text-[10px] font-mono uppercase text-lo-gold font-bold">
         {t('build.title')} · {champion}{advice ? ` · ${t('build.patch', { v: advice.patch })}` : ''}
       </div>
+      {src.patchStatus.hasRecentChange && (
+        <div data-testid="build-advisor-patchchange" className="text-[10px] rounded border border-sky-400/35 bg-sky-500/10 text-sky-200 px-1.5 py-0.5">
+          {src.patchStatus.hasBigChange
+            ? t('ovl.build.patchBig', { patches: src.patchStatus.bigPatches.join(', ') })
+            : t('ovl.build.patchChange', { patches: src.patchStatus.changedPatches.join(', ') })}
+          {src.patchStatus.hasOlderPatchData ? ` · ${t('ovl.build.patchOlderData')}` : ''}
+        </div>
+      )}
       {!advice && <div className="text-[11px] text-lo-silver">{failed ? t('build.unavailable') : t('build.loading')}</div>}
       {advice && advice.needs.length === 0 && <div className="text-[11px] text-lo-beige/85">{t('build.noNeeds')}</div>}
       {advice?.needs.map((n) => {

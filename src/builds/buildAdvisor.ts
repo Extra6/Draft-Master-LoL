@@ -36,6 +36,7 @@ const FACTS = (DD as unknown as { champions: FactsMap }).champions;
 
 const HEAL_RE = /\bheals?\b|\bhealing\b|restores? (?:\w+ ){0,4}health|life ?steal|omnivamp|drains? (?:\w+ ){0,3}health/i;
 const SHIELD_RE = /\bshields?\b|\bshielding\b/i;
+const HARD_CC_RE = /\b(?:stuns?|stunned|roots?|rooted|suppress(?:es|ed)?|knock(?:s|ed)?\s*(?:up|airborne|back|aside)|taunts?|taunted|fears?|feared|charms?|charmed|airborne|petrif(?:y|ies|ied)|banish(?:es|ed)?)\b/i;
 
 function factsFor(id: string) {
   const n = normalizeId(id);
@@ -70,8 +71,9 @@ export function enemyTraits(enemyIds: string[]): EnemyTraits {
     const style = cap.damageProfile.primaryStyle;
     if (style === 'PHYSICAL') t.physical++; else if (style === 'MAGIC') t.magic++; else { t.physical += 0.5; t.magic += 0.5; }
     const c = cap.crowdControl;
-    const kinds = [c.hasKnockup, c.hasSuppression, c.hasHook, c.hasWallStun, c.hasPerimeterStun, c.hasBanishToRealm, c.hasSilence].filter(Boolean).length;
-    if (kinds >= 2 || c.hasSuppression) t.hardCc.push(id);
+    const kinds = [c.hasKnockup, c.hasSuppression, c.hasHook, c.hasWallStun, c.hasPerimeterStun, c.hasBanishToRealm, c.hasSilence, c.hasPointAndClickCC].filter(Boolean).length;
+    const textHardCc = text.filter((d) => HARD_CC_RE.test(d)).length;
+    if (kinds >= 2 || c.hasSuppression || (kinds >= 1 && textHardCc >= 1) || textHardCc >= 2) t.hardCc.push(id);
   }
   return t;
 }
@@ -97,6 +99,24 @@ export function classifyItem(it: ItemInfo): ItemClass {
   const completed = it.purchasable && it.onSummonersRift && it.goldTotal >= 2200 && it.into.length === 0
     && !it.tags.includes('Boots') && !it.tags.includes('Consumable') && !it.tags.includes('Trinket') && !it.tags.includes('Jungle');
   return { needs, offense, completed };
+}
+
+/**
+ * Grupo excluyente o de pasiva única no acumulable de un ítem (derivado de su texto oficial DDragon).
+ * Permite evitar recomendaciones imposibles/redundantes (ej. LDR + Mortal Reminder, Maw + Sterak, Sunfire + Hollow Radiance).
+ */
+export function itemExclusiveGroup(it: ItemInfo): string | null {
+  const desc = strip(it.description).toLowerCase();
+  const name = it.name.toLowerCase();
+  if (it.tags.includes('Boots')) return 'BOOTS';
+  if (/\blifeline\b/.test(desc)) return 'LIFELINE';
+  if (/%?\s*armor penetration/.test(desc) && (name.includes('lord dominik') || name.includes('mortal reminder') || name.includes('serylda') || name.includes('terminus') || /last whisper/.test(desc))) return 'ARMOR_PEN_PCT';
+  if (/%?\s*magic penetration/.test(desc) && (name.includes('void staff') || name.includes('cryptbloom') || /\bblight\b/.test(desc))) return 'MAGIC_PEN_PCT';
+  if (/\bmanaflow\b|\bawe\b/.test(desc) || name.includes('archangel') || name.includes('manamune') || name.includes('fimbulwinter') || name.includes('muramana') || name.includes('seraph')) return 'TEAR';
+  if (/\bcleave\b/.test(desc) && (name.includes('hydra') || name.includes('tiamat'))) return 'HYDRA';
+  if (/\bimmolate\b/.test(desc) && (name.includes('sunfire') || name.includes('hollow radiance') || name.includes('bami'))) return 'IMMOLATE';
+  if (/\bspellblade\b/.test(desc)) return 'SPELLBLADE';
+  return null;
 }
 
 const NEED_ORDER: ItemNeed[] = ['ANTI_HEAL', 'ARMOR_PEN', 'MAGIC_PEN', 'ANTI_SHIELD', 'ARMOR', 'MAGIC_RESIST', 'ANTI_CC'];

@@ -12,7 +12,7 @@ import type { Role } from '../types';
 import type { CompactBuild } from '../ladder/builds';
 import { getChampionCapabilities, normalizeId } from '../utils/championCapabilities';
 import type { ItemCatalog, ItemInfo, RuneCatalog, RuneInfo } from './itemCatalog';
-import { classifyItem, computeNeeds, enemyTraits, type ItemNeed } from './buildAdvisor';
+import { classifyItem, computeNeeds, enemyTraits, itemExclusiveGroup, type ItemNeed } from './buildAdvisor';
 import DD from '../data/ddragonAbilityFacts.json';
 
 const FACTS = (DD as unknown as { champions: Record<string, { tags?: string[] }> }).champions;
@@ -54,12 +54,12 @@ const zero = (): Vec => ({ burst: 0, sustained: 0, mobility: 0, durability: 0, p
 export function runeTraits(r: RuneInfo, treeName: string): Vec {
   const t = zero(); const d = r.desc.toLowerCase();
   const hit = (re: RegExp) => (re.test(d) ? 1 : 0);
-  t.mobility += hit(/movement speed|move speed|dash|haste|slow resist|unslow/);
-  t.durability += hit(/\bheal|shield|bonus (?:armor|magic resist|resist)|max(?:imum)? health|permanent|damage reduction|resistances/);
-  t.burst += hit(/separate (?:attacks|abilities)|bonus (?:adaptive )?damage|execute|below \d+% health|burst|cooldown.*reset|take down/);
-  t.sustained += hit(/attack speed|stacks?|empower|in combat|per (?:stack|hit)|each (?:attack|hit)|on-hit/);
-  t.poke += hit(/ranged|at range|from afar|bolt|orb|summon|projectile|ability hit|first ability/);
-  t.utility += hit(/gold|cooldown|item|ally|allies|teammate|cheaper|experience|ignite|slow(?:s|ing)? (?:the )?target|immobiliz/);
+  t.mobility += hit(/movement speed|move speed|\bms\b|dash|haste|slow resist|unslow/);
+  t.durability += hit(/\bheal|shield|\b(?:armor|magic resist)\b|resistances|restoration|max(?:imum)? health|permanent|damage reduction/);
+  t.burst += hit(/separate (?:attacks|abilities)|bonus (?:adaptive |true )?damage|execute|below \d+% health|burst|cooldown.*reset|take down/);
+  t.sustained += hit(/attack speed|stacks?|empower|in combat|per (?:stack|hit)|each (?:attack|hit)|on-hit|burns? them over time|increasing amounts|restore.*(?:mana|energy)/);
+  t.poke += hit(/ranged|at range|from afar|bolt|orb|comet|summon|projectile|ability hit|first ability|damaging a champion with an ability/);
+  t.utility += hit(/gold|free boots|elixir|potion|cooldown|item|ally|allies|teammate|cheaper|experience|ignite|slow(?:s|ing)? (?:the )?target|immobiliz/);
   const n = treeName.toLowerCase();
   const prior = n.includes('domination') ? { burst: 0.6 } : n.includes('precision') ? { sustained: 0.6 } : n.includes('sorcery') ? { poke: 0.4, mobility: 0.3 } : n.includes('resolve') ? { durability: 0.6 } : n.includes('inspiration') ? { utility: 0.5 } : {};
   for (const [k, v] of Object.entries(prior)) t[k as Trait] += v as number;
@@ -156,10 +156,31 @@ export function recommendBuilds(b: CompactBuild, items: ItemCatalog | null, cham
   const ownDamage: BuildOption['ownDamage'] = apShare >= 0.65 ? 'AP' : apShare <= 0.35 ? 'AD' : 'MIX';
   const pi = (r: { id: number; n: number; w: number; it: ItemInfo }, why: ItemWhy[]): PathItem => ({ id: r.id, name: r.it.name, pickRate: Math.round((r.n / b.n) * 1000) / 10, winRate: Math.round((r.w / r.n) * 1000) / 10, why });
   const popular = [...finals].sort((a, c) => c.n - a.n);
-  const std = popular.slice(0, 5).map((r) => pi(r, [{ code: 'popular' }]));
+  const pickUniqueItems = <T extends { id: number }>(list: T[], limit: number, seed: T[] = []): T[] => {
+    const outList: T[] = [...seed];
+    const usedIds = new Set<number>(seed.map((x) => x.id));
+    const usedGroups = new Set<string>();
+    for (const s of seed) {
+      const info = byId.get(String(s.id));
+      const g = info ? itemExclusiveGroup(info) : null;
+      if (g) usedGroups.add(g);
+    }
+    for (const item of list) {
+      if (outList.length >= limit) break;
+      if (usedIds.has(item.id)) continue;
+      const info = byId.get(String(item.id));
+      const g = info ? itemExclusiveGroup(info) : null;
+      if (g && usedGroups.has(g)) continue;
+      usedIds.add(item.id);
+      if (g) usedGroups.add(g);
+      outList.push(item);
+    }
+    return outList;
+  };
+  const std = pickUniqueItems(popular, 5).map((r) => pi(r, [{ code: 'popular' }]));
   const bestBoots = (needArmor: boolean, needMr: boolean) => {
     const sc = (r: (typeof bootsRows)[number]) => shrunk(r.n, r.w) * 100 + Math.log10(r.n / b.n + 0.01) + (needArmor ? (r.it.stats.FlatArmorMod ?? 0) / 10 : 0) + (needMr ? (r.it.stats.FlatSpellBlockMod ?? 0) / 10 : 0);
-    const r = [...bootsRows].filter((x) => x.n / b.n >= 0.05).sort((a, c) => sc(c) - sc(a))[0];
+    const r = [...bootsRows].filter((x) => x.it.purchasable && x.it.onSummonersRift && x.n / b.n >= 0.05).sort((a, c) => sc(c) - sc(a))[0];
     return r ? pi(r, [{ code: 'boots' }]) : null;
   };
   const out: BuildOption[] = [{ key: 'standard', items: std, boots: bestBoots(false, false), summary: [], ownDamage }];
@@ -181,22 +202,31 @@ export function recommendBuilds(b: CompactBuild, items: ItemCatalog | null, cham
     const pool = have.length ? have.map((r) => r.it) : items.items.filter((i) => { const c = classifyItem(i); return c.completed && c.needs.includes(n.need) && (c.offense === 'NONE' || own === 'MIXED' || c.offense === own); }).sort((a, c) => a.goldTotal - c.goldTotal).slice(0, 2);
     for (const it of pool.slice(0, 2)) bump(Number(it.id), n.weight * (have.length ? 1.2 : 0.9), { code: 'need', params: { need: n.need } });
   }
-  const adaptedRows = [...score.entries()].map(([id, v]) => ({ id, ...v, it: byId.get(String(id)) })).filter((x): x is typeof x & { it: ItemInfo } => !!x.it && classifyItem(x.it).completed).sort((a, c) => c.s - a.s).slice(0, 5);
+  const adaptedRanked = [...score.entries()].map(([id, v]) => ({ id, ...v, it: byId.get(String(id)) })).filter((x): x is typeof x & { it: ItemInfo } => !!x.it && classifyItem(x.it).completed).sort((a, c) => c.s - a.s);
+  const adaptedRows = pickUniqueItems(adaptedRanked, 5);
   const adapted = adaptedRows.map((x) => { const r = rows.find((q) => q.id === x.id); return { id: x.id, name: x.it.name, pickRate: r ? Math.round((r.n / b.n) * 1000) / 10 : undefined, winRate: r ? Math.round((r.w / r.n) * 1000) / 10 : undefined, why: x.why.filter((w) => w.code !== 'popular').slice(0, 2) } as PathItem; });
   const needArmor = needs.some((n) => n.need === 'ARMOR'), needMr = needs.some((n) => n.need === 'MAGIC_RESIST');
   const sameSet = adapted.length === std.length && adapted.every((a) => std.some((s) => s.id === a.id));
   const hasReason = adapted.some((a) => a.why.length > 0);
   if (!sameSet && hasReason) out.push({ key: 'adapted', items: adapted, boots: bestBoots(needArmor, needMr), summary: needs.map((n) => n.need), ownDamage });
 
-  // Alternativa: el núcleo de dos ítems con mejor win rate que NO repite el núcleo estándar.
+  // Alternativa: el núcleo de dos ítems con mejor win rate que NO repite el núcleo estándar ni grupos excluyentes.
   const stdTop = new Set(std.slice(0, 2).map((s) => s.id));
   const pairs = (b.pairs ?? []).map((p) => ({ ...p, a: byId.get(String(p.items[0])), c: byId.get(String(p.items[1])) }))
-    .filter((p) => p.a && p.c && classifyItem(p.a).completed && classifyItem(p.c).completed && !p.items.some((i) => stdTop.has(i)) && p.n / b.n >= 0.05)
+    .filter((p) => {
+      if (!p.a || !p.c || !classifyItem(p.a).completed || !classifyItem(p.c).completed) return false;
+      if (p.items.some((i) => stdTop.has(i)) || p.n / b.n < 0.05) return false;
+      const ga = itemExclusiveGroup(p.a), gc = itemExclusiveGroup(p.c);
+      return !(ga && gc && ga === gc);
+    })
     .sort((a, c) => shrunk(c.n, c.w) - shrunk(a.n, a.w));
   const alt = pairs[0];
   if (alt && alt.a && alt.c) {
     const core = [alt.a, alt.c].map((it) => { const r = rows.find((q) => q.id === Number(it.id))!; return pi({ ...r, it }, [{ code: 'altCore', params: { wr: Math.round((alt.w / alt.n) * 1000) / 10 } }]); });
-    const rest = popular.filter((r) => !alt.items.includes(r.id)).slice(0, 3).map((r) => pi(r, [{ code: 'popular' }]));
+    const coreIds = new Set(alt.items);
+    const seedForRest = [alt.a, alt.c].map((it) => ({ id: Number(it.id), n: 0, w: 0, it }));
+    const restPicked = pickUniqueItems(popular.filter((r) => !coreIds.has(r.id)), 5, seedForRest).slice(2);
+    const rest = restPicked.map((r) => pi(r, [{ code: 'popular' }]));
     out.push({ key: 'alt', items: [...core, ...rest], boots: bestBoots(false, false), summary: [], ownDamage });
   }
   return out;

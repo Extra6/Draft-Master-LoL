@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../i18n';
 import type { Role } from '../types';
 import { itemIconUrl, loadItemCatalog, loadRuneCatalog, runeIconUrl, type ItemCatalog, type RuneCatalog } from '../builds/itemCatalog';
-import { getLadderBuild } from '../builds/ladderBuilds';
+import { resolveBuildSource } from '../builds/ladderBuilds';
 import { getDesktopBridge } from './bridge';
 import { buildItemSetPayload, buildRunePagePayload } from './buildImport';
 import { ladderItemAdjustments, ladderVs, loadLadderRelations } from '../utils/ladderRelations';
@@ -36,20 +36,22 @@ export default function OverlayBuild({ championId, championName, role, allies, e
     loadLadderRelations().then(() => on && setRel(true));
     return () => { on = false; };
   }, []);
-  const b = getLadderBuild(championId, role);
+  const source = resolveBuildSource(championId, role);
+  const b = source.build;
+  const effRole = source.sourceRole;
   const res = useMemo(() => {
     if (!b) return null;
     const ap = teamProfile(allies); const en = teamProfile(enemies);
     const needs = situationNeeds(championId, ap, en);
     const mix = (p: typeof en): 'AP' | 'AD' | 'MIX' => (p.ap >= 0.65 ? 'AP' : p.ad >= 0.65 ? 'AD' : 'MIX');
     let laneOpp: string | undefined; let best = 0;
-    if (rel) for (const e of enemies) { const s = ladderVs(championId, role, e, role); if (s && s.raw >= 8 && s.raw > best) { best = s.raw; laneOpp = e; } }
-    const adj = rel ? ladderItemAdjustments(championId, role, { enemies, allies, laneOpponent: laneOpp, enemyMix: en.size >= 3 ? mix(en) : undefined, allyMix: ap.size >= 3 ? mix(ap) : undefined }).filter((a) => a.ctx.raw >= 15) : [];
+    if (rel) for (const e of enemies) { const s = ladderVs(championId, effRole, e, role); if (s && s.raw >= 8 && s.raw > best) { best = s.raw; laneOpp = e; } }
+    const adj = rel ? ladderItemAdjustments(championId, effRole, { enemies, allies, laneOpponent: laneOpp, enemyMix: en.size >= 3 ? mix(en) : undefined, allyMix: ap.size >= 3 ? mix(ap) : undefined }).filter((a) => a.ctx.raw >= 15) : [];
     return {
       runes: recommendRunes(b, runes, needs, 4),
       builds: recommendBuilds(b, items, championId, enemies, { adjustments: adj.map((a) => ({ key: a.key, label: a.label, up: a.up, down: a.down, raw: a.ctx.raw })) }),
     };
-  }, [b, runes, items, rel, championId, role, allies, enemies]);
+  }, [b, runes, items, rel, championId, effRole, role, allies, enemies]);
 
   // Importación automática (opcional, desde Ajustes): al cerrar el draft se envía la primera opción de runas y la primera build al cliente. Reemplaza solo lo propio, así que repetirla es inocua.
   const autoDone = useRef('');
@@ -74,11 +76,29 @@ export default function OverlayBuild({ championId, championName, role, allies, e
   return (
     <div data-testid="overlay-build" className="space-y-3">
       <div className="text-[11px] font-bold text-lo-gold">{championName}</div>
+      {source.isFallbackToPrimary && (
+        <div data-testid="overlay-build-fallback" className="text-[10px] rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1.5 py-0.5">
+          {t('ovl.build.fallback', { role, primary: source.sourceRole, n: source.games })}
+        </div>
+      )}
+      {source.lowSample && (
+        <div data-testid="overlay-build-lowsample" className="text-[10px] rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1.5 py-0.5">
+          {t('ovl.build.lowSample', { n: source.games })}
+        </div>
+      )}
+      {source.patchStatus.hasRecentChange && (
+        <div data-testid="overlay-build-patchchange" className="text-[10px] rounded border border-sky-400/40 bg-sky-500/10 text-sky-200 px-1.5 py-0.5">
+          {source.patchStatus.hasBigChange
+            ? t('ovl.build.patchBig', { patches: source.patchStatus.bigPatches.join(', ') })
+            : t('ovl.build.patchChange', { patches: source.patchStatus.changedPatches.join(', ') })}
+          {source.patchStatus.hasOlderPatchData ? ` · ${t('ovl.build.patchOlderData')}` : ''}
+        </div>
+      )}
       {!b || !res ? <div className="text-lo-silver" data-testid="overlay-build-nodata">{t('ovl.noData')}</div> : (
         <>
           <section data-testid="overlay-runes" className="space-y-1.5">
             <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.runes')}</h3>
-            {res.runes.length === 0 && <div className="text-lo-silver">{runes ? t('ovl.noData') : t('overlay.rec.loading')}</div>}
+            {res.runes.length === 0 && <div className="text-lo-silver">{runes ? t('ovl.build.noRunesFallback', { n: source.games }) : t('overlay.rec.loading')}</div>}
             {res.runes.map((o, i) => {
               const info = runes?.runes.get(o.keystoneId);
               return (
