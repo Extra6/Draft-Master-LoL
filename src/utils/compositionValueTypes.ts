@@ -37,6 +37,8 @@ export interface CompositionMatchupInput {
   boardIR?: DraftBoardIR;
   draft?: DraftState;
   allySide?: Side;
+  /** EXPERIMENTAL (default apagado): suaviza saltos bruscos (curva tanh simétrica + costo de rol atenuado). */
+  smoothComposition?: boolean;
 }
 
 export type CompositionVerdict =

@@ -683,6 +683,16 @@ export function getBuilderRecommendationsDeterministic(
     winrateBlend?: number;
     /** EXPERIMENTAL: cuántos candidatos puntúa el motor (por defecto 26; 173 = todo el pool). Más candidatos = más latencia. */
     prescreenSize?: number;
+    /**
+     * EXPERIMENTAL (default apagado): elimina el doble conteo en `sortScore` (`compDeltaBonus`, `urgentResolutionBonus`,
+     * `contradictionPenalty` apilados sobre `overall`, que ya incluye 0.6×comp). Se mide con `engine-compare` / `eval_recommender`.
+     */
+    noDoubleCount?: boolean;
+    /**
+     * EXPERIMENTAL (default apagado): suaviza saltos bruscos en `compositionValue` (curva tanh simétrica + costo de rol atenuado).
+     * Se mide con `engine-compare` / `eval_recommender`.
+     */
+    smoothComposition?: boolean;
     /** Máximo de picks devueltos (por defecto 4; el motor evalúa hasta 26 candidatos). */
     maxPickRecs?: number;
   }
@@ -878,9 +888,16 @@ export function getBuilderRecommendationsDeterministic(
     : [];
   const preScreenedPool = [...basePool, ...edgeExtras];
 
+  const noDoubleCount = Boolean(scenarioContext?.noDoubleCount);
+  const smoothComposition = Boolean(scenarioContext?.smoothComposition);
+
   const compBeforeOnce =
     allyKnown.length > 0
-      ? evaluateCompositionValue({ allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side })
+      ? evaluateCompositionValue(
+          smoothComposition
+            ? { allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side, smoothComposition: true }
+            : { allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side }
+        )
       : undefined;
 
   const scoredCandidates = preScreenedPool
@@ -901,11 +918,11 @@ export function getBuilderRecommendationsDeterministic(
           })();
 
       const allyTeamAfter = [...allyKnown, { championId: champ.id, role: targetSlot }];
-      const compRes = evaluateCompositionValue({
-        allyTeam: allyTeamAfter,
-        enemyTeam: enemyKnown,
-        allySide: side,
-      });
+      const compRes = evaluateCompositionValue(
+        smoothComposition
+          ? { allyTeam: allyTeamAfter, enemyTeam: enemyKnown, allySide: side, smoothComposition: true }
+          : { allyTeam: allyTeamAfter, enemyTeam: enemyKnown, allySide: side }
+      );
 
       const afterState = computeTeamStrategicState({
         allyTeam: allyTeamAfter,
@@ -933,9 +950,9 @@ export function getBuilderRecommendationsDeterministic(
       const overall = computeOverallValue(laneRes.laneValue, compRes.compositionValue);
       const flexBonus = /flex|ambigu|ocult/i.test(goalLower) && roleAssess.isFlexAmbiguityRelevant ? 8 : 0;
       const comfortBonus = settings?.comfortChampions?.includes(champ.id) ? 3 : 0;
-      const urgentResolutionBonus = delta.resolvedNeeds.length * 3.5;
-      const contradictionPenalty = afterState.identity.contradictions.length * 4;
-      const compDeltaBonus = Math.max(-5, Math.min(8, delta.deltaComp * 0.4));
+      const urgentResolutionBonus = noDoubleCount ? 0 : delta.resolvedNeeds.length * 3.5;
+      const contradictionPenalty = noDoubleCount ? 0 : afterState.identity.contradictions.length * 4;
+      const compDeltaBonus = noDoubleCount ? 0 : Math.max(-5, Math.min(8, delta.deltaComp * 0.4));
 
       const sortScore = overall + flexBonus + comfortBonus + urgentResolutionBonus + compDeltaBonus - contradictionPenalty;
       const { scoreBreakdown, causalReasons } = buildRecommendationScoreBreakdown({

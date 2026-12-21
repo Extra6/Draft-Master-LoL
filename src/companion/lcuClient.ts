@@ -163,40 +163,42 @@ export function fetchLiveClientData(timeoutMs = 1500): Promise<unknown | null> {
   });
 }
 
+type LcuGetFn = <T = unknown>(creds: LcuCredentials, urlPath: string, timeoutMs?: number) => Promise<LcuFetchResult<T>>;
+
 /** Maestría e historial reciente del jugador conectado, tal como los tiene el propio cliente (sin API key de Riot). */
-export async function fetchProfileRaw(creds: LcuCredentials): Promise<LcuProfileRaw | null> {
+export async function fetchProfileRaw(creds: LcuCredentials, get: LcuGetFn = lcuGet): Promise<LcuProfileRaw | null> {
   const [m, h, me] = await Promise.all([
-    lcuGet<LcuMasteryEntry[]>(creds, '/lol-champion-mastery/v1/local-player/champion-mastery', 8000),
-    lcuGet<{ games?: { games?: LcuMatchGame[] } }>(creds, '/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=30', 8000),
-    lcuGet<{ puuid?: string }>(creds, '/lol-summoner/v1/current-summoner'),
+    get<LcuMasteryEntry[]>(creds, '/lol-champion-mastery/v1/local-player/champion-mastery', 8000),
+    get<{ games?: { games?: LcuMatchGame[] } }>(creds, '/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=30', 8000),
+    get<{ puuid?: string }>(creds, '/lol-summoner/v1/current-summoner'),
   ]);
   const mastery = m.ok && Array.isArray(m.data) ? m.data : [];
   const games = h.ok && Array.isArray(h.data?.games?.games) ? (h.data.games!.games as LcuMatchGame[]) : [];
   if (!mastery.length && !games.length) return null;
-  return { mastery, games, puuid: me.ok ? me.data.puuid ?? null : null };
+  return { mastery, games, puuid: me.ok ? me.data?.puuid ?? null : null };
 }
 
 /** Partida en curso (carga o juego) con los rivales ya visibles; null si no hay partida. */
-export async function fetchLiveGame(creds: LcuCredentials, cache: { puuid: string | null; region: string | null }): Promise<LiveGame | null> {
-  const ph = await lcuGet<string>(creds, '/lol-gameflow/v1/gameflow-phase');
+export async function fetchLiveGame(creds: LcuCredentials, cache: { puuid: string | null; region: string | null }, get: LcuGetFn = lcuGet): Promise<LiveGame | null> {
+  const ph = await get<string>(creds, '/lol-gameflow/v1/gameflow-phase');
   if (!ph.ok || !['GameStart', 'InProgress', 'Reconnect'].includes(String(ph.data))) return null;
-  const sess = await lcuGet<GameflowSession>(creds, '/lol-gameflow/v1/session');
+  const sess = await get<GameflowSession>(creds, '/lol-gameflow/v1/session');
   if (!sess.ok) return null;
   if (!cache.puuid) {
-    const me = await lcuGet<{ puuid?: string }>(creds, '/lol-summoner/v1/current-summoner');
-    if (me.ok) cache.puuid = me.data.puuid ?? null;
+    const me = await get<{ puuid?: string }>(creds, '/lol-summoner/v1/current-summoner');
+    if (me.ok) cache.puuid = me.data?.puuid ?? null;
   }
   if (!cache.region) {
-    const rg = await lcuGet<{ region?: string }>(creds, '/riotclient/region-locale');
-    if (rg.ok) cache.region = rg.data.region ?? null;
+    const rg = await get<{ region?: string }>(creds, '/riotclient/region-locale');
+    if (rg.ok) cache.region = rg.data?.region ?? null;
   }
   return normalizeGameflow(sess.data, cache.puuid, cache.region);
 }
 
-async function ensurePuuid(creds: LcuCredentials, cache: { puuid: string | null }): Promise<string | null> {
+async function ensurePuuid(creds: LcuCredentials, cache: { puuid: string | null }, get: LcuGetFn = lcuGet): Promise<string | null> {
   if (!cache.puuid) {
-    const me = await lcuGet<{ puuid?: string }>(creds, '/lol-summoner/v1/current-summoner');
-    if (me.ok) cache.puuid = me.data.puuid ?? null;
+    const me = await get<{ puuid?: string }>(creds, '/lol-summoner/v1/current-summoner');
+    if (me.ok) cache.puuid = me.data?.puuid ?? null;
   }
   return cache.puuid;
 }
@@ -205,11 +207,12 @@ async function fetchFullLcuPostGameById(
   creds: LcuCredentials,
   gameId: number,
   puuid: string | null,
+  get: LcuGetFn = lcuGet,
 ): Promise<PostGameMatchInput | null> {
   if (!Number.isInteger(gameId) || gameId <= 0) return null;
   const [gameRes, tlRes] = await Promise.all([
-    lcuGet<LcuMatchDetailDto>(creds, `/lol-match-history/v1/games/${gameId}`, 6000),
-    lcuGet<RawTimelineDto>(creds, `/lol-match-history/v1/game-timelines/${gameId}`, 6000),
+    get<LcuMatchDetailDto>(creds, `/lol-match-history/v1/games/${gameId}`, 6000),
+    get<RawTimelineDto>(creds, `/lol-match-history/v1/game-timelines/${gameId}`, 6000),
   ]);
   if (!gameRes.ok) return null;
   return normalizeLcuMatchToPostGame(gameRes.data, tlRes.ok ? tlRes.data : null, puuid);
@@ -223,14 +226,15 @@ async function fetchFullLcuPostGameById(
 export async function fetchPostGame(
   creds: LcuCredentials,
   cache: { puuid: string | null; region: string | null },
+  get: LcuGetFn = lcuGet,
 ): Promise<PostGameMatchInput | null> {
-  const ph = await lcuGet<string>(creds, '/lol-gameflow/v1/gameflow-phase');
+  const ph = await get<string>(creds, '/lol-gameflow/v1/gameflow-phase');
   if (!ph.ok || !['PreEndOfGame', 'WaitingForStats', 'EndOfGame'].includes(String(ph.data))) return null;
-  const puuid = await ensurePuuid(creds, cache);
-  const eog = await lcuGet<LcuEogStatsBlock>(creds, '/lol-end-of-game/v1/eog-stats-block', 5000);
+  const puuid = await ensurePuuid(creds, cache, get);
+  const eog = await get<LcuEogStatsBlock>(creds, '/lol-end-of-game/v1/eog-stats-block', 5000);
   const gameId = eog.ok && typeof eog.data?.gameId === 'number' ? eog.data.gameId : 0;
   if (gameId > 0) {
-    const full = await fetchFullLcuPostGameById(creds, gameId, puuid);
+    const full = await fetchFullLcuPostGameById(creds, gameId, puuid, get);
     if (full) return full;
   }
   return eog.ok ? normalizeLcuEogToPostGame(eog.data, puuid) : null;
@@ -240,9 +244,10 @@ export async function fetchPostGame(
 export async function fetchRecentPostGame(
   creds: LcuCredentials,
   cache: { puuid: string | null; region: string | null },
+  get: LcuGetFn = lcuGet,
 ): Promise<PostGameMatchInput | null> {
-  const puuid = await ensurePuuid(creds, cache);
-  const hist = await lcuGet<{ games?: { games?: LcuMatchGame[] } }>(
+  const puuid = await ensurePuuid(creds, cache, get);
+  const hist = await get<{ games?: { games?: LcuMatchGame[] } }>(
     creds,
     '/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=5',
     6000,
@@ -250,7 +255,7 @@ export async function fetchRecentPostGame(
   if (!hist.ok) return null;
   const candidate = (hist.data?.games?.games ?? []).find((g) => (g.gameId ?? 0) > 0 && (g.gameDuration ?? 0) >= 300);
   if (!candidate?.gameId) return null;
-  return fetchFullLcuPostGameById(creds, candidate.gameId, puuid);
+  return fetchFullLcuPostGameById(creds, candidate.gameId, puuid, get);
 }
 
 export type LcuStatus = 'CLIENT_CLOSED' | 'IN_CLIENT' | 'CHAMP_SELECT';
@@ -275,9 +280,10 @@ export function watchChampSelect(
   onGame?: (g: LiveGame | null) => void,
   onPostGame?: (pg: PostGameMatchInput | null) => void,
   /** Solo para pruebas: reemplaza el descubrimiento de credenciales y el GET al cliente. */
-  io: { discover: () => Promise<LcuCredentials | null>; get: <T>(c: LcuCredentials, path: string) => Promise<LcuFetchResult<T>> } = { discover: discoverCredentials, get: lcuGet },
+  io: { discover: () => Promise<LcuCredentials | null>; get: LcuGetFn } = { discover: discoverCredentials, get: lcuGet },
 ): ChampSelectWatcher {
   let stopped = false;
+  let connectionGen = 0;
   let creds: LcuCredentials | null = null;
   let lastStatus: LcuStatus | null = null;
   let lastRaw = '';
@@ -289,10 +295,77 @@ export function watchChampSelect(
   let lastGameCheck = 0;
   let lastPostGameSig = '';
   let lastPostGameCheck = 0;
+  let lastAccountCheck = 0;
+  let lastPuuid: string | null = null;
   let wasInLiveGame = false;
   const gameCache = { puuid: null as string | null, region: null as string | null };
 
   const setStatus = (s: LcuStatus) => { if (s !== lastStatus) { lastStatus = s; onStatus(s); } };
+
+  const clearVolatileState = () => {
+    if (lastRaw) { lastRaw = ''; onSession(null); }
+    if (lastGameRaw) { lastGameRaw = ''; onGame?.(null); }
+    if (lastPostGameSig) { lastPostGameSig = ''; onPostGame?.(null); }
+  };
+
+  const resetConnectionState = () => {
+    connectionGen++;
+    profileBusy = false;
+    lastProfile = 0;
+    lastGameCheck = 0;
+    lastPostGameCheck = 0;
+    lastAccountCheck = 0;
+    wasInLiveGame = false;
+    gameCache.puuid = null;
+    gameCache.region = null;
+    lastPuuid = null;
+    clearVolatileState();
+  };
+
+  const handleAccountPuuid = (puuid: string | null): boolean => {
+    if (!puuid) return false;
+    if (lastPuuid && puuid !== lastPuuid) {
+      // Cambio de cuenta: invalida promesas previas, limpia estado de la cuenta anterior y fuerza recarga de perfil.
+      connectionGen++;
+      profileBusy = false;
+      lastProfile = 0;
+      lastGameCheck = 0;
+      lastPostGameCheck = 0;
+      wasInLiveGame = false;
+      gameCache.puuid = puuid;
+      gameCache.region = null;
+      lastPuuid = puuid;
+      clearVolatileState();
+      return true;
+    }
+    lastPuuid = puuid;
+    gameCache.puuid = puuid;
+    return false;
+  };
+
+  const refreshProfile = (c: LcuCredentials, emitOnSuccess: boolean) => {
+    if (!onProfile || profileBusy) return;
+    profileBusy = true;
+    const gen = connectionGen;
+    void fetchProfileRaw(c, io.get)
+      .then((p) => {
+        if (stopped || gen !== connectionGen) return;
+        if (p) {
+          handleAccountPuuid(p.puuid ?? null);
+          lastProfile = Date.now();
+          if (emitOnSuccess) onProfile(p);
+        } else {
+          lastProfile = Date.now() - 14 * 60 * 1000;
+        }
+      })
+      .catch(() => {
+        if (stopped || gen !== connectionGen) return;
+        lastProfile = Date.now() - 14 * 60 * 1000;
+      })
+      .finally(() => {
+        if (gen === connectionGen) profileBusy = false;
+      });
+  };
 
   const tick = async () => {
     if (stopped) return;
@@ -302,14 +375,14 @@ export function watchChampSelect(
         creds = await io.discover();
         discoveryFailures = creds ? 0 : discoveryFailures + 1;
       }
-      if (!creds) { setStatus('CLIENT_CLOSED'); if (lastRaw) { lastRaw = ''; onSession(null); } return; }
+      if (!creds) { clearVolatileState(); setStatus('CLIENT_CLOSED'); return; }
+      const gen = connectionGen;
       // Perfil del jugador: al conectar y luego cada 15 min (nunca bloquea el sondeo de champ select).
       if (onProfile && !profileBusy && Date.now() - lastProfile > 15 * 60 * 1000) {
-        profileBusy = true;
-        const c = creds;
-        void fetchProfileRaw(c).then((p) => { if (p) { lastProfile = Date.now(); onProfile(p); } else lastProfile = Date.now() - 14 * 60 * 1000; }).finally(() => { profileBusy = false; });
+        refreshProfile(creds, true);
       }
       const r = await io.get<LcuSession>(creds, '/lol-champ-select/v1/session');
+      if (stopped || gen !== connectionGen) return;
       if (r.ok) {
         setStatus('CHAMP_SELECT');
         wasInLiveGame = false;
@@ -318,9 +391,20 @@ export function watchChampSelect(
         if (raw !== lastRaw) { lastRaw = raw; onSession(r.data); }
       } else if (r.status === 404) {
         setStatus('IN_CLIENT');
+        // Detectar cambio de cuenta sin reinicio del cliente solo cuando el consumidor escucha perfil.
+        if (onProfile && lastPuuid && Date.now() - lastAccountCheck > 5000) {
+          lastAccountCheck = Date.now();
+          const me = await io.get<{ puuid?: string }>(creds, '/lol-summoner/v1/current-summoner');
+          if (stopped || gen !== connectionGen) return;
+          if (me.ok && handleAccountPuuid(me.data?.puuid ?? null)) {
+            refreshProfile(creds, true);
+            return;
+          }
+        }
         if ((onGame || onPostGame) && Date.now() - lastGameCheck > 3000) {
           lastGameCheck = Date.now();
-          const g = await fetchLiveGame(creds, gameCache);
+          const g = await fetchLiveGame(creds, gameCache, io.get);
+          if (stopped || gen !== connectionGen) return;
           const raw = g ? JSON.stringify(g) : '';
           if (g) {
             wasInLiveGame = true;
@@ -329,9 +413,11 @@ export function watchChampSelect(
             if (onGame && raw !== lastGameRaw) { lastGameRaw = ''; onGame(null); }
             if (onPostGame && Date.now() - lastPostGameCheck > 3000) {
               lastPostGameCheck = Date.now();
-              let pg = await fetchPostGame(creds, gameCache);
+              let pg = await fetchPostGame(creds, gameCache, io.get);
+              if (stopped || gen !== connectionGen) return;
               if (!pg && wasInLiveGame) {
-                pg = await fetchRecentPostGame(creds, gameCache);
+                pg = await fetchRecentPostGame(creds, gameCache, io.get);
+                if (stopped || gen !== connectionGen) return;
               }
               if (pg) {
                 wasInLiveGame = false;
@@ -340,10 +426,7 @@ export function watchChampSelect(
                   lastPostGameSig = sig;
                   onPostGame(pg);
                   // Al terminar una partida refrescamos perfil reciente para patrones recurrentes.
-                  if (onProfile && !profileBusy) {
-                    profileBusy = true;
-                    void fetchProfileRaw(creds).then((p) => { if (p) { lastProfile = Date.now(); onProfile(p); } }).finally(() => { profileBusy = false; });
-                  }
+                  refreshProfile(creds, true);
                 }
               }
             }
@@ -351,10 +434,11 @@ export function watchChampSelect(
         }
         if (lastRaw) { lastRaw = ''; onSession(null); }
       } else {
-        // Cliente cerrado/reiniciado o token vencido: se vuelve a descubrir.
+        // Cliente cerrado/reiniciado o token vencido: se limpia el estado de la conexión anterior y se vuelve a descubrir.
         creds = null;
+        lastDiscovery = 0;
+        resetConnectionState();
         setStatus('CLIENT_CLOSED');
-        if (lastRaw) { lastRaw = ''; onSession(null); }
       }
     } catch {
       // Un error inesperado en un ciclo no debe tumbar el proceso principal ni detener el sondeo: se reintenta en el próximo.
@@ -363,5 +447,5 @@ export function watchChampSelect(
     }
   };
   void tick();
-  return { stop: () => { stopped = true; } };
+  return { stop: () => { stopped = true; connectionGen++; } };
 }

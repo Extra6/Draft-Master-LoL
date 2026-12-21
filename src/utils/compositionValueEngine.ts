@@ -67,6 +67,17 @@ export function mapShiftToCompositionValue(totalShift: number, saturationThresho
   return Math.max(0, Math.min(100, 50 + shift));
 }
 
+/**
+ * EXPERIMENTAL (solo con `smoothComposition: true`): mapeo impar, continuo y acotado (tanh)
+ * sin codo de saturación ni pendiente abrupta alrededor de 0. Simetría exacta: f(0)=50, f(-x)=100-f(x).
+ */
+export function mapShiftToCompositionValueSmooth(totalShift: number, scale = 50.0): number {
+  if (totalShift === 0) return 50;
+  const dampenedShift = Math.tanh(totalShift / scale) * 50.0;
+  const shift = symmetricRound(dampenedShift);
+  return Math.max(0, Math.min(100, 50 + shift));
+}
+
 const COMP_WIN_CONDITION_LABELS_ES: Record<string, string> = {
   FRONT_TO_BACK_TEAMFIGHT: 'Pelea Agrupada Front-to-Back',
   DIVE_ASSASSINATION: 'Dive Coordinado a Retaguardia',
@@ -1023,7 +1034,9 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     // Costo de rol: un campeón fuera de los roles donde se juega de verdad (según viabilidad de rol, que usa evidencia de
     // ladder Diamante 4+ cuando hay) debilita la composición aunque los counters aislados se vean bien.
     if (own.length === 5) {
-      const ROLE_COST: Record<string, number> = { OFF_META_PLAYABLE: -4, STRUCTURALLY_COSTLY: -6, NON_VIABLE: -8 };
+      const ROLE_COST: Record<string, number> = input.smoothComposition
+        ? { OFF_META_PLAYABLE: -2, STRUCTURALLY_COSTLY: -3.5, NON_VIABLE: -5 }
+        : { OFF_META_PLAYABLE: -4, STRUCTURALLY_COSTLY: -6, NON_VIABLE: -8 };
       for (const p of own) {
         const tier = getRoleViabilityAssessment(p.championId, p.role as Role).tier;
         const cost = ROLE_COST[tier];
@@ -1210,7 +1223,9 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
   }
 
   // Map to symmetric 0..100 scale
-  const compositionValue = mapShiftToCompositionValue(netCausalShift);
+  const compositionValue = input.smoothComposition
+    ? mapShiftToCompositionValueSmooth(netCausalShift)
+    : mapShiftToCompositionValue(netCausalShift);
 
   let verdict: CompositionVerdict = 'NEUTRAL';
   if (compositionValue >= 68) verdict = 'EXTREMELY_FAVORED';

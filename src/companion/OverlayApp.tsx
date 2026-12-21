@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation, type TranslationKey } from '../i18n';
 import type { Champion, BuilderRecommendation, Role } from '../types';
-import { getAllChampions } from '../services/lolService';
-import { ladderRole } from '../utils/ladderMeta';
+import { getAllChampions, getLatestVersion } from '../services/lolService';
+import { ddragonToSeasonPatch, ladderPatchBehind, ladderRole, ladderSummary } from '../utils/ladderMeta';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
@@ -61,15 +61,42 @@ function ChampIcon({ champ, size = 28, dim = false }: { champ?: Champion; size?:
 
 const sgn = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n)}`;
 const tone = (n: number) => (n >= 3 ? 'text-emerald-300' : n <= -3 ? 'text-red-300' : 'text-lo-silver');
+const LADDER_SCARCE_GAMES = 30;
 
-function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false, collapsed, onToggle, emptyText, role }: { testid: string; title: string; recs: PersonalizedRecommendation[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean; collapsed: boolean; onToggle: () => void; emptyText?: string; role?: Role | null }) {
+type LadderRoleInfo = ReturnType<typeof ladderRole>;
+interface LadderNotice { outdated: boolean; ladderPatch: string | null; currentPatch: string | null }
+
+const TurnTimer = memo(function TurnTimer({ timeLeftMs, receivedAt }: { timeLeftMs: number | null; receivedAt: number }) {
+  const { t } = useTranslation();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (timeLeftMs == null) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [timeLeftMs, receivedAt]);
+  if (timeLeftMs == null) return null;
+  const secondsLeft = Math.max(0, Math.round((timeLeftMs - (now - receivedAt)) / 1000));
+  return <span className={`font-mono ${secondsLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-lo-gold'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>;
+});
+
+const RecList = memo(function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false, collapsed, onToggle, emptyText, role, ladderByChamp, ladderNotice }: { testid: string; title: string; recs: PersonalizedRecommendation[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean; collapsed: boolean; onToggle: () => void; emptyText?: string; role?: Role | null; ladderByChamp?: ReadonlyMap<string, LadderRoleInfo>; ladderNotice?: LadderNotice }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<string | null>(null);
-  const top = recs.reduce((m, r) => Math.max(m, r.overallScore ?? r.baseScore), 0);
+  const top = useMemo(() => recs.reduce((m, r) => Math.max(m, r.overallScore ?? r.baseScore), 0), [recs]);
   const heading = (
-    <div className="flex items-baseline justify-between mb-1">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 mb-1">
       <button type="button" data-testid={`${testid}-toggle`} aria-expanded={!collapsed} onClick={onToggle} className="text-[10px] uppercase text-lo-silver/80 hover:text-lo-gold flex items-center gap-1"><span className="inline-block w-2">{collapsed ? '▸' : '▾'}</span>{title}<span className="text-lo-silver/50">({recs.length})</span></button>
-      {hint && !collapsed && <span className="text-[9px] text-amber-300/80">{hint}</span>}
+      {!collapsed && (
+        <div className="flex items-center gap-2 min-w-0">
+          {!isBan && ladderNotice?.outdated && recs.length > 0 && (
+            <span data-testid="overlay-ladder-outdated" className="text-[9px] text-amber-300 tabular-nums shrink-0" title={t('ovl.wr.outdatedTip', { ladder: ladderNotice.ladderPatch ?? '—', current: ladderNotice.currentPatch ?? '—' })}>
+              ⚠ {t('ovl.wr.outdated', { ladder: ladderNotice.ladderPatch ?? '—', current: ladderNotice.currentPatch ?? '—' })}
+            </span>
+          )}
+          {hint && <span className="text-[9px] text-amber-300/80">{hint}</span>}
+        </div>
+      )}
     </div>
   );
   if (collapsed) return <section data-testid={testid}>{heading}</section>;
@@ -120,7 +147,16 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
           const pc = profile.champions[r.championId];
           const score = Math.round(r.overallScore ?? r.baseScore);
           const isOpen = open === r.championId;
-          const lr = !isBan && role ? ladderRole(r.championId, role) : null;
+          const lr = !isBan && role ? (ladderByChamp ? ladderByChamp.get(r.championId) ?? null : ladderRole(r.championId, role)) : null;
+          const isScarce = !!lr && lr.games < LADDER_SCARCE_GAMES;
+          const wrTip = lr
+            ? (isScarce
+                ? t('ovl.wr.scarceTip', { n: lr.games })
+                : t('ovl.wr.tip', { n: lr.games })) +
+              (ladderNotice?.outdated
+                ? ` · ${t('ovl.wr.outdatedTip', { ladder: ladderNotice.ladderPatch ?? '—', current: ladderNotice.currentPatch ?? '—' })}`
+                : '')
+            : '';
           return (
             <li key={r.championId} data-testid="overlay-rec" className={`relative overflow-hidden rounded border ${i === 0 ? 'border-lo-gold/60 bg-lo-gold/10' : 'border-white/10 bg-white/5'}`}>
               {cfg.showScores && <span aria-hidden className="absolute left-0 bottom-0 h-0.5 bg-lo-gold/50" style={{ width: `${Math.max(4, Math.min(100, top > 0 ? (score / top) * 100 : 0))}%` }} />}
@@ -128,8 +164,10 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
                 <span className="text-lo-gold font-bold w-3 text-center">{i + 1}</span>
                 <ChampIcon champ={c} size={30} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 min-w-0"><span className="font-bold truncate">{c?.name ?? r.championId}</span>
-                    {lr && <span data-testid="overlay-role-wr" className={`text-[9px] shrink-0 tabular-nums ${lr.winRate >= 0.5 ? 'text-emerald-300' : 'text-red-300'}`} title={t('ovl.wr.tip', { n: lr.games })}>{t('ovl.wr.chip', { wr: (lr.winRate * 100).toFixed(1) })}</span>}
+                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap"><span className="font-bold truncate">{c?.name ?? r.championId}</span>
+                    {lr && <span data-testid="overlay-role-wr" className={`text-[9px] shrink-0 tabular-nums ${lr.winRate >= 0.5 ? 'text-emerald-300' : 'text-red-300'}`} title={wrTip}>{t('ovl.wr.chip', { wr: (lr.winRate * 100).toFixed(1) })}</span>}
+                    {lr && <span data-testid="overlay-role-n" className={`text-[9px] shrink-0 tabular-nums ${isScarce ? 'text-amber-300' : 'text-lo-silver/70'}`} title={wrTip}>{t('ovl.wr.sample', { n: lr.games })}</span>}
+                    {lr && isScarce && <span data-testid="overlay-role-scarce" className="text-[9px] shrink-0 text-amber-300" title={t('ovl.wr.scarceTip', { n: lr.games })}>⚠ {t('ovl.wr.scarce')}</span>}
                     {personal && pc && pc.level > 0 && <span className="text-[9px] text-lo-gold shrink-0" title={`${pc.points.toLocaleString()} pts`}>M{pc.level}</span>}
                     {personal && r.personal.comfort !== 'NONE' && <span className="text-[9px] text-sky-300 shrink-0">{t(`overlay.comfort.${r.personal.comfort}` as TranslationKey)}</span>}
                   </div>
@@ -166,7 +204,7 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
       </ol>
     </section>
   );
-}
+});
 
 function Toggle({ label, value, onChange, id }: { label: string; value: boolean; onChange: (v: boolean) => void; id: string }) {
   return <label className="flex items-center justify-between gap-2 text-[11px]"><span>{label}</span><input data-testid={id} type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} /></label>;
@@ -244,9 +282,20 @@ export default function OverlayApp() {
   const [clickThrough, setClickThrough] = useState(false);
   const [cfg, setCfg] = useState<OverlaySettings>(() => loadOverlaySettings());
   const [showSettings, setShowSettings] = useState(false);
-  const setSettings = (p: Partial<OverlaySettings>) => setCfg((prev) => { const n = { ...prev, ...p }; saveOverlaySettings(n); return n; });
-  const [now, setNow] = useState(Date.now());
+  const setSettings = useCallback((p: Partial<OverlaySettings>) => setCfg((prev) => { const n = { ...prev, ...p }; saveOverlaySettings(n); return n; }), []);
   const receivedAt = useRef(Date.now());
+  const ladderMeta = useMemo(() => ladderSummary(), []);
+  const [gamePatch, setGamePatch] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    getLatestVersion().then((v) => { if (alive) setGamePatch(ddragonToSeasonPatch(v)); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const ladderNotice = useMemo<LadderNotice>(() => ({
+    outdated: ladderPatchBehind(ladderMeta?.newestPatch ?? null, gamePatch),
+    ladderPatch: ladderMeta?.newestPatch ?? null,
+    currentPatch: gamePatch,
+  }), [ladderMeta?.newestPatch, gamePatch]);
 
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
@@ -275,8 +324,6 @@ export default function OverlayApp() {
     return () => { offS(); offT(); offP(); offG(); offPg(); offL(); };
   }, [bridge]);
 
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(id); }, []);
-
   const keyMap = useMemo(() => {
     const m = new Map<number, string>();
     for (const c of champions) if (c.key && /^\d+$/.test(c.key)) m.set(Number(c.key), c.id);
@@ -291,11 +338,12 @@ export default function OverlayApp() {
   }, [baseProfile, demo]);
   const profile = useMemo(() => (demo ? baseProfile : augmentProfileWithHistory(baseProfile, historyToRecentGames(loadHistory()))), [baseProfile, demo, historyVersion]);
   const [streakDismissed, setStreakDismissed] = useState<number | null>(null);
-  const streak = useMemo<SessionStats>(() => (new URLSearchParams(window.location.search).get('streakdemo') === '1'
-    ? { games: 5, wins: 2, losses: 3, lossStreak: 3, hours: 2.4, lastGameAt: 1 } : sessionStats(profile.recent)), [profile]);
+  const streakDemo = demoParams.get('streakdemo') === '1';
+  const streak = useMemo<SessionStats>(() => (streakDemo
+    ? { games: 5, wins: 2, losses: 3, lossStreak: 3, hours: 2.4, lastGameAt: 1 } : sessionStats(profile.recent)), [profile, streakDemo]);
   const state: CompanionState | null = useMemo(() => (session ? mapLcuSession(session, keyMap) : null), [session, keyMap]);
   const byId = useMemo(() => new Map(champions.map((c) => [c.id.toLowerCase(), c])), [champions]);
-  const champ = (id: string | null | undefined) => (id ? byId.get(id.toLowerCase()) : undefined);
+  const champ = useCallback((id: string | null | undefined) => (id ? byId.get(id.toLowerCase()) : undefined), [byId]);
 
   const draftKey = useMemo(() => companionDraftCacheKey(state), [state]);
   const stateRef = useRef<CompanionState | null>(state);
@@ -330,6 +378,16 @@ export default function OverlayApp() {
     else if (cfg.sort === 'comp') out = [...out].sort((a, b) => (b.deltaComp ?? -99) - (a.deltaComp ?? -99));
     return out.slice(0, wide ? Math.max(cfg.picks, 15) : cfg.picks);
   }, [basePickResult, profile, cfg.masteryWeight, cfg.hideUnknown, cfg.sort, cfg.picks, wide]);
+
+  const ladderByChamp = useMemo(() => {
+    const role = state?.myRole;
+    const m = new Map<string, LadderRoleInfo>();
+    if (!role) return m;
+    for (const r of pickRecs) m.set(r.championId, ladderRole(r.championId, role));
+    return m;
+  }, [pickRecs, state?.myRole]);
+  const toggleCollapsePicks = useCallback(() => setCfg((prev) => { const n = { ...prev, collapsePicks: !prev.collapsePicks }; saveOverlaySettings(n); return n; }), []);
+  const toggleCollapseBans = useCallback(() => setCfg((prev) => { const n = { ...prev, collapseBans: !prev.collapseBans }; saveOverlaySettings(n); return n; }), []);
 
   const banRecResult = useMemo<{ recs: PersonalizedRecommendation[]; failed: boolean }>(() => {
     const st = stateRef.current;
@@ -383,7 +441,6 @@ export default function OverlayApp() {
   };
   useEffect(() => { const h = (e: KeyboardEvent) => keyActions.current(e); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
   const toggleClickThrough = () => { const next = !clickThrough; setClickThrough(next); bridge?.setClickThrough(next); };
-  const secondsLeft = state?.timeLeftMs != null ? Math.max(0, Math.round((state.timeLeftMs - (now - receivedAt.current)) / 1000)) : null;
 
   const statusText = status === 'CHAMP_SELECT' ? t('overlay.status.select') : status === 'IN_CLIENT' ? t('overlay.status.client') : t('overlay.status.closed');
   const turnText = !state ? '' : state.myTurn === 'PICK' ? t('overlay.turn.pick') : state.myTurn === 'BAN' ? t('overlay.turn.ban') : t('overlay.turn.wait');
@@ -456,7 +513,7 @@ export default function OverlayApp() {
                 {(['lane', 'scout'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-game-${k}`} aria-selected={gameTab === k} onClick={() => setGameTab(k)} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${gameTab === k ? 'bg-lo-gold/30 text-white' : 'text-lo-silver'}`}>{t(k === 'lane' ? 'ovl.tab.lane' : 'ovl.tab.scout')}</button>)}
               </div>
             ) : <span>{demo ? t('overlay.demo') : statusText}</span>}
-            {secondsLeft !== null && state && <span className={`font-mono ${secondsLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-lo-gold'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>}
+            {state && <TurnTimer timeLeftMs={state.timeLeftMs} receivedAt={receivedAt.current} />}
           </div>
           )}
 
@@ -558,8 +615,8 @@ export default function OverlayApp() {
                 <OverlayBuild championId={buildChamp} championName={champ(buildChamp)?.name ?? buildChamp} role={state.myRole as Role} allies={allyIds} enemies={state.enemyPickedIds} autoImport={cfg.autoImport && draftDone} />
               ) : (
                 <>
-                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={() => setSettings({ collapsePicks: !cfg.collapsePicks })} />
-                  {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} emptyText={banRecResult.failed || (champsFailed && champions.length === 0) ? t('ovl.data.error') : undefined} champ={champ} personal={false} hint="" cfg={cfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={() => setSettings({ collapseBans: !cfg.collapseBans })} />}
+                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={toggleCollapsePicks} ladderByChamp={ladderByChamp} ladderNotice={ladderNotice} />
+                  {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} emptyText={banRecResult.failed || (champsFailed && champions.length === 0) ? t('ovl.data.error') : undefined} champ={champ} personal={false} hint="" cfg={cfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={toggleCollapseBans} />}
                 </>
               )}
             </>

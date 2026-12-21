@@ -12,9 +12,12 @@ Precisión, Brier y log loss se calculan sobre la misma muestra (partidas en com
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-12 | Refactor de Gemini (c1f0892/506d763) | — | — | refactor | desarrollo, n=9709 | dif +0,01 ± 0,07 pts | — (aún no se medía) | — (aún no se medía) | Neutral; golden regenerado |
 | 2026-12-20 | M6 mechanicalInteractions (migración a IR canónica) | e3a7970 | 3530d31 | refactor | desarrollo, n=9129 (9709 en común, 580 empates excluidos), parches 16.23/16.24 | 51.63% → 51.66% (+0.03 ± 0.10) | 0.24993 → 0.24992 (-0.00000 ± 0.00004) | 0.69300 → 0.69300 (-0.00001 ± 0.00008) | OK: sin regresión ni mejora significativa; ECE 1.75% → 1.79%; cambió el ganador predicho en 21 partidas (0.23%) |
+| pendiente | Opción opt-in `noDoubleCount` (off por defecto) | pendiente de medir | pendiente de medir | estrategico | desarrollo + holdout CI (`engine-compare`, n=9709) y `eval_recommender` (n=800, sin fuga temporal) | pendiente de medir (accuracy ± IC95% y ΔW−L del recomendador) | pendiente de medir (Brier) | pendiente de medir (log loss) | pendiente de medir (no activada por defecto) |
+| pendiente | Opción opt-in `smoothComposition` (off por defecto) | pendiente de medir | pendiente de medir | estrategico | desarrollo + holdout CI (`engine-compare`, n=9709) y `eval_recommender` (n=800, sin fuga temporal) | pendiente de medir (accuracy ± IC95% y ΔW−L del recomendador) | pendiente de medir (Brier) | pendiente de medir (log loss) | pendiente de medir (no activada por defecto) |
 
 ## Notas
 
 - **M6 (2026-12-20):** `engine-compare` real (run 50664074723, caché de 9709 partidas) → refactor sin regresión estadística. Las filas previas «NO disponible» que dejó Gemini se reemplazaron por esta medición.
 - **Golden de M6:** el informe de Gemini dice «360/360 idéntico, golden sin modificar», pero `scripts/fixtures/engine_golden.json` ya había sido regenerado en el commit `5f3a6ad` («chore: update dependencies…»), antes de comparar. Contra el golden previo a M6 (`e3a7970`) difieren 21 de 360 casos (la composición se mueve hasta ±6 puntos y el valor global hasta ±4). El efecto agregado sobre partidas reales es nulo (ver fila), pero revisados en `docs/audit_golden_m6.md`: los 21 provienen de `5f3a6ad` (no de M6), sin regresiones; M6 cambia 0 casos del golden.
 - **Referencia:** en esta muestra el Brier del motor (0.24992) no supera al de predecir siempre la tasa azul (0.24974): la probabilidad del producto no tiene todavía poder predictivo demostrado.
+
