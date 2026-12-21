@@ -1,0 +1,170 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Pruebas unitarias sintéticas de src/research/recommenderEval.ts (Etapa 0).
+ * Verifica la métrica clave Δpct (ganador - perdedor) con un set sintético
+ * donde la verdad de terreno es conocida de antemano.
+ */
+
+import assert from 'node:assert/strict';
+import type { Champion, Role } from '../src/types';
+import {
+  buildMaskedDraft,
+  computeRankAndPercentile,
+  computeTrainingRoleStats,
+  evaluateRecommender,
+  EVAL_ROLES,
+  makePopularityRanker,
+  makeRandomRanker,
+  makeRoleWinrateRanker,
+  type EvalDraftEntry,
+} from '../src/research/recommenderEval';
+
+const STRONG_BY_ROLE: Record<Role, string> = {
+  TOP: 'Malphite',
+  JUNGLE: 'Sejuani',
+  MID: 'Orianna',
+  ADC: 'Jinx',
+  SUPPORT: 'Lulu',
+};
+
+const WEAK_BY_ROLE: Record<Role, string> = {
+  TOP: 'Teemo',
+  JUNGLE: 'Shaco',
+  MID: 'Katarina',
+  ADC: 'Vayne',
+  SUPPORT: 'Sona',
+};
+
+const POOL_BY_ROLE: Record<Role, string[]> = {
+  TOP: ['Malphite', 'Ornn', 'Garen', 'Darius', 'Teemo'],
+  JUNGLE: ['Sejuani', 'LeeSin', 'Viego', 'Elise', 'Shaco'],
+  MID: ['Orianna', 'Ahri', 'Syndra', 'Yasuo', 'Katarina'],
+  ADC: ['Jinx', 'Caitlyn', 'Ezreal', 'Kaisa', 'Vayne'],
+  SUPPORT: ['Lulu', 'Thresh', 'Nautilus', 'Nami', 'Sona'],
+};
+
+const MINI_ROSTER: Champion[] = Object.entries(POOL_BY_ROLE).flatMap(([role, ids]) =>
+  ids.map((id) => ({
+    id,
+    name: id,
+    title: '',
+    tags: role === 'ADC' ? ['Marksman'] : role === 'SUPPORT' ? ['Support'] : ['Fighter'],
+    image: '',
+  }))
+) as Champion[];
+
+function buildSyntheticMatches(count: number): EvalDraftEntry[] {
+  const out: EvalDraftEntry[] = [];
+  for (let i = 0; i < count; i++) {
+    const blueIsWinner = i % 2 === 0;
+    const winnerSlots = EVAL_ROLES.map((role) => ({
+      role,
+      championId: i % 3 === 0 ? STRONG_BY_ROLE[role] : POOL_BY_ROLE[role][1],
+    }));
+    const loserSlots = EVAL_ROLES.map((role) => ({
+      role,
+      championId: i % 3 === 0 ? WEAK_BY_ROLE[role] : POOL_BY_ROLE[role][3],
+    }));
+    out.push({
+      id: `syn_${i}`,
+      blue: blueIsWinner ? winnerSlots : loserSlots,
+      red: blueIsWinner ? loserSlots : winnerSlots,
+      blueBans: ['Zed'],
+      redBans: ['Riven'],
+      blueWon: blueIsWinner,
+      timestampMs: 1_000_000 + i * 1000,
+      patch: i < count / 2 ? '26.23' : '26.24',
+      support: 10 + (i % 3) * 50,
+    });
+  }
+  return out;
+}
+
+function run(): void {
+  let passed = 0;
+  const check = (name: string, fn: () => void) => {
+    fn();
+    passed++;
+    console.log(`  PASS: ${name}`);
+  };
+
+  const matches = buildSyntheticMatches(60);
+
+  check('computeRankAndPercentile exacto y cola no rankeada insesgada', () => {
+    const r1 = computeRankAndPercentile('A', ['A', 'B', 'C', 'D', 'E'], 5);
+    assert.equal(r1.rank, 1);
+    assert.equal(r1.percentile, 1);
+    assert.equal(r1.inRanked, true);
+
+    const rLast = computeRankAndPercentile('E', ['A', 'B', 'C', 'D', 'E'], 5);
+    assert.equal(rLast.rank, 5);
+    assert.equal(rLast.percentile, 0);
+
+    const rTail = computeRankAndPercentile('Z', [], 11);
+    assert.equal(rTail.inRanked, false);
+    assert.equal(rTail.rank, 6);
+    assert.equal(rTail.percentile, 0.5);
+  });
+
+  check('Oráculo perfecto obtiene Δpct(W−L) > 0 con IC95% > 0 y bans excluidos', () => {
+    const oracleRanker = ({ role, availableCandidates }: { role: Role; availableCandidates: string[] }) => {
+      assert.ok(!availableCandidates.includes('Zed'), 'Zed baneado no debe estar disponible');
+      assert.ok(!availableCandidates.includes('Riven'), 'Riven baneada no debe estar disponible');
+      const order = POOL_BY_ROLE[role];
+      return [...availableCandidates].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    };
+
+    const rep = evaluateRecommender('Oráculo', matches, MINI_ROSTER, oracleRanker, { filterViablePool: false });
+    assert.equal(rep.matches, 60);
+    assert.equal(rep.picks, 600);
+    assert.ok(rep.winnerMeanPct > rep.loserMeanPct);
+    assert.ok(rep.winnerMinusLoser.ciLow > 0, `IC95% inferior debe ser > 0, obtenido ${rep.winnerMinusLoser.ciLow}`);
+    assert.equal(rep.byRole.length, 5);
+    assert.equal(rep.byPatch.length, 2);
+    assert.equal(rep.bySupport.length, 3);
+  });
+
+  check('Anti-oráculo obtiene Δpct(W−L) < 0 con IC95% < 0', () => {
+    const antiRanker = ({ role, availableCandidates }: { role: Role; availableCandidates: string[] }) => {
+      const order = [...POOL_BY_ROLE[role]].reverse();
+      return [...availableCandidates].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    };
+    const rep = evaluateRecommender('Anti-oráculo', matches, MINI_ROSTER, antiRanker, { filterViablePool: false });
+    assert.ok(rep.winnerMinusLoser.ciHigh < 0, `IC95% superior debe ser < 0, obtenido ${rep.winnerMinusLoser.ciHigh}`);
+  });
+
+  check('Baseline de winrate de rol aprende la verdad en entrenamiento y supera al azar', () => {
+    const stats = computeTrainingRoleStats(matches.slice(0, 30), 10);
+    const wrRep = evaluateRecommender('WR rol', matches.slice(30), MINI_ROSTER, makeRoleWinrateRanker(stats), { filterViablePool: false });
+    const rndRep = evaluateRecommender('Azar', matches.slice(30), MINI_ROSTER, makeRandomRanker(42), { filterViablePool: false });
+    const popRep = evaluateRecommender('Pop', matches.slice(30), MINI_ROSTER, makePopularityRanker(stats), { filterViablePool: false });
+
+    assert.ok(wrRep.winnerMinusLoser.ciLow > 0, 'WR rol debe separar ganadores de perdedores');
+    assert.ok(Math.abs(rndRep.meanPercentile - 0.5) < 0.1, `Azar debe rondar 50%, obtenido ${rndRep.meanPercentile}`);
+    assert.ok(Math.abs(rndRep.winnerMinusLoser.meanDiff) < 0.1);
+    assert.ok(Number.isFinite(popRep.meanPercentile));
+  });
+
+  check('buildMaskedDraft oculta solo el pick objetivo y preserva los otros 9 + bans', () => {
+    const m = matches[0];
+    const masked = buildMaskedDraft(m, 'BLUE', 'MID');
+    assert.equal(masked.bluePicks.find((s) => s.role === 'MID')?.championId, null);
+    assert.equal(masked.bluePicks.filter((s) => s.championId).length, 4);
+    assert.equal(masked.redPicks.filter((s) => s.championId).length, 5);
+    assert.deepEqual(masked.blueBans, ['Zed']);
+    assert.deepEqual(masked.redBans, ['Riven']);
+  });
+
+  check('Ranker vacío degrada sin sesgo (percentil = 0.5, Δpct = 0)', () => {
+    const rep = evaluateRecommender('Vacío', matches, MINI_ROSTER, () => [], { filterViablePool: false });
+    assert.equal(rep.meanPercentile, 0.5);
+    assert.equal(rep.inRankedRate, 0);
+    assert.equal(rep.winnerMinusLoser.meanDiff, 0);
+  });
+
+  console.log(`\ntest_eval_recommender: ${passed}/${passed} checks passed.`);
+}
+
+run();

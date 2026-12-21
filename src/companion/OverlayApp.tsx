@@ -3,7 +3,7 @@ import { useTranslation, type TranslationKey } from '../i18n';
 import type { Champion, BuilderRecommendation, Role } from '../types';
 import { getAllChampions } from '../services/lolService';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
-import { mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
+import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
 import { estimateWinProbability } from '../engines/winProbability';
 import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
@@ -61,7 +61,7 @@ function ChampIcon({ champ, size = 28, dim = false }: { champ?: Champion; size?:
 const sgn = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n)}`;
 const tone = (n: number) => (n >= 3 ? 'text-emerald-300' : n <= -3 ? 'text-red-300' : 'text-lo-silver');
 
-function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false, collapsed, onToggle }: { testid: string; title: string; recs: PersonalizedRecommendation[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean; collapsed: boolean; onToggle: () => void }) {
+function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false, collapsed, onToggle, emptyText }: { testid: string; title: string; recs: PersonalizedRecommendation[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean; collapsed: boolean; onToggle: () => void; emptyText?: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<string | null>(null);
   const top = recs.reduce((m, r) => Math.max(m, r.overallScore ?? r.baseScore), 0);
@@ -77,7 +77,7 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
       <section data-testid={testid}>
         {heading}
         <ol className="grid grid-cols-4 gap-1" data-testid={testid === 'overlay-picks' ? 'overlay-recs' : undefined}>
-          {recs.length === 0 && <li className="col-span-4 text-lo-silver text-[11px]">{t('overlay.rec.loading')}</li>}
+          {recs.length === 0 && <li className="col-span-4 text-lo-silver text-[11px]">{emptyText ?? t('overlay.rec.loading')}</li>}
           {recs.map((r, i) => {
             const c = champ(r.championId);
             const score = Math.round(r.overallScore ?? r.baseScore);
@@ -108,7 +108,7 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
         </div>
       )}
       <ol className="space-y-1" data-testid={testid === 'overlay-picks' ? 'overlay-recs' : undefined}>
-        {recs.length === 0 && <li className="text-lo-silver text-[11px]">{t('overlay.rec.loading')}</li>}
+        {recs.length === 0 && <li className="text-lo-silver text-[11px]">{emptyText ?? t('overlay.rec.loading')}</li>}
         {recs.map((r, i) => {
           const c = champ(r.championId);
           const line = r.resolvedNeeds?.[0] ? `+ ${r.resolvedNeeds[0]}` : r.reasoning;
@@ -281,21 +281,53 @@ export default function OverlayApp() {
   const byId = useMemo(() => new Map(champions.map((c) => [c.id.toLowerCase(), c])), [champions]);
   const champ = (id: string | null | undefined) => (id ? byId.get(id.toLowerCase()) : undefined);
 
-  // Picks (tu rol) y bans se calculan siempre: ambos usan el draft aliado y lo que el rival fue eligiendo.
-  const pickRecs: PersonalizedRecommendation[] = useMemo(() => {
-    if (!state?.myRole || champions.length === 0) return [];
+  const draftKey = useMemo(() => companionDraftCacheKey(state), [state]);
+  const stateRef = useRef<CompanionState | null>(state);
+  stateRef.current = state;
+  const bansOpen = !!state && (state.myTurn === 'BAN' || state.draft.blueBans.length + state.draft.redBans.length < 10) && state.phase !== 'FINALIZATION';
+
+  // Picks base cacheados por clave semántica del draft (un cambio de timer o hover no recalcula el motor).
+  const basePickResult = useMemo<{ recs: BuilderRecommendation[]; failed: boolean }>(() => {
+    const st = stateRef.current;
+    if (!st?.myRole || champions.length === 0) return { recs: [], failed: false };
     try {
-      let out = personalizeRecommendations(getBuilderRecommendationsDeterministic(state.draft, state.myRole, champions, undefined, state.mySide, { maxPickRecs: 24 }).recommendations, profile, cfg.masteryWeight);
-      if (cfg.hideUnknown && profile.hasData) { const known = out.filter((r) => r.personal.comfort !== 'NONE'); if (known.length >= 3) out = known; }
-      if (cfg.sort === 'lane') out = [...out].sort((a, b) => (b.deltaLane ?? -99) - (a.deltaLane ?? -99));
-      else if (cfg.sort === 'comp') out = [...out].sort((a, b) => (b.deltaComp ?? -99) - (a.deltaComp ?? -99));
-      return out.slice(0, wide ? Math.max(cfg.picks, 15) : cfg.picks);
-    } catch { return []; }
-  }, [state, champions, profile, cfg.masteryWeight, cfg.hideUnknown, cfg.sort, cfg.picks, wide]);
-  const banRecs: PersonalizedRecommendation[] = useMemo(() => {
-    if (!state || champions.length === 0) return [];
-    try { return getBuilderRecommendationsDeterministic(state.draft, 'BAN', champions, undefined, state.mySide, { maxBanRecs: cfg.bans }).recommendations.slice(0, cfg.bans).map((r) => ({ ...r, baseScore: r.overallScore ?? 50, personal: { comfort: 'KNOWN' as ComfortLevel, bonus: 0, note: '' } })); } catch { return []; }
-  }, [state, champions, cfg.bans]);
+      return {
+        recs: getBuilderRecommendationsDeterministic(st.draft, st.myRole, champions, undefined, st.mySide, { maxPickRecs: 24 }).recommendations,
+        failed: false,
+      };
+    } catch {
+      return { recs: [], failed: true };
+    }
+  }, [draftKey, champions]);
+
+  const pickRecs: PersonalizedRecommendation[] = useMemo(() => {
+    if (basePickResult.recs.length === 0) return [];
+    let out: PersonalizedRecommendation[] = profile.hasData
+      ? personalizeRecommendations(basePickResult.recs, profile, cfg.masteryWeight)
+      : basePickResult.recs.map((r) => ({
+          ...r,
+          baseScore: typeof r.overallScore === 'number' ? r.overallScore : 50,
+          personal: { comfort: 'NONE' as ComfortLevel, bonus: 0, note: '' },
+        }));
+    if (cfg.hideUnknown && profile.hasData) { const known = out.filter((r) => r.personal.comfort !== 'NONE'); if (known.length >= 3) out = known; }
+    if (cfg.sort === 'lane') out = [...out].sort((a, b) => (b.deltaLane ?? -99) - (a.deltaLane ?? -99));
+    else if (cfg.sort === 'comp') out = [...out].sort((a, b) => (b.deltaComp ?? -99) - (a.deltaComp ?? -99));
+    return out.slice(0, wide ? Math.max(cfg.picks, 15) : cfg.picks);
+  }, [basePickResult, profile, cfg.masteryWeight, cfg.hideUnknown, cfg.sort, cfg.picks, wide]);
+
+  const banRecResult = useMemo<{ recs: PersonalizedRecommendation[]; failed: boolean }>(() => {
+    const st = stateRef.current;
+    if (!st || !bansOpen || champions.length === 0) return { recs: [], failed: false };
+    try {
+      return {
+        recs: getBuilderRecommendationsDeterministic(st.draft, 'BAN', champions, undefined, st.mySide, { maxBanRecs: cfg.bans }).recommendations.slice(0, cfg.bans).map((r) => ({ ...r, baseScore: r.overallScore ?? 50, personal: { comfort: 'KNOWN' as ComfortLevel, bonus: 0, note: '' } })),
+        failed: false,
+      };
+    } catch {
+      return { recs: [], failed: true };
+    }
+  }, [draftKey, bansOpen, champions, cfg.bans]);
+  const banRecs = banRecResult.recs;
   const [tab, setTab] = useState<'auto' | 'draft' | 'build'>('auto');
   const update = useUpdateState();
   const [gameTab, setGameTab] = useState<'lane' | 'scout'>('lane');
@@ -304,7 +336,6 @@ export default function OverlayApp() {
   const allyIds = state ? state.allies.filter((a) => !a.isMe && a.championId).map((a) => a.championId as string) : [];
   const draftDone = !!state && !!buildChamp && !!state.myRole && (state.phase === 'FINALIZATION' || (state.enemyPickCount >= 5 && state.allies.every((a) => a.championId)));
   const showBuild = !!buildChamp && !!state?.myRole && (tab === 'build' || (tab === 'auto' && draftDone));
-  const bansOpen = !!state && (state.myTurn === 'BAN' || state.draft.blueBans.length + state.draft.redBans.length < 10) && state.phase !== 'FINALIZATION';
 
   // El estado puede cambiar desde la bandeja o el atajo: se sincroniza con la app de escritorio.
   useEffect(() => bridge?.onClickThrough?.((v) => setClickThrough(v)), [bridge]);
@@ -511,8 +542,8 @@ export default function OverlayApp() {
                 <OverlayBuild championId={buildChamp} championName={champ(buildChamp)?.name ?? buildChamp} role={state.myRole as Role} allies={allyIds} enemies={state.enemyPickedIds} autoImport={cfg.autoImport && draftDone} />
               ) : (
                 <>
-                  <RecList testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={() => setSettings({ collapsePicks: !cfg.collapsePicks })} />
-                  {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} champ={champ} personal={false} hint="" cfg={cfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={() => setSettings({ collapseBans: !cfg.collapseBans })} />}
+                  <RecList testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={() => setSettings({ collapsePicks: !cfg.collapsePicks })} />
+                  {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} emptyText={banRecResult.failed || (champsFailed && champions.length === 0) ? t('ovl.data.error') : undefined} champ={champ} personal={false} hint="" cfg={cfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={() => setSettings({ collapseBans: !cfg.collapseBans })} />}
                 </>
               )}
             </>

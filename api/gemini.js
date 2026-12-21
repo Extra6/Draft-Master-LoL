@@ -38803,12 +38803,16 @@ function computePickEvolutionDelta(params) {
     bestAlternativeOverall,
     roster,
     draft,
-    boardIR
+    boardIR,
+    precomputedCompBefore,
+    precomputedCompAfter,
+    precomputedStateBefore,
+    precomputedStateAfter
   } = params;
   const pickedObj = resolveChampionObj(pickedChampId, roster);
   const pickedName = pickedObj.name || pickedChampId;
-  const compBeforeEval = allyTeamBefore.length > 0 ? evaluateCompositionValue2({ allyTeam: allyTeamBefore, enemyTeam, allySide: side }) : { compositionValue: 50, primaryWinCondition: "UNRESOLVED", realizations: [] };
-  const compAfterEval = evaluateCompositionValue2({ allyTeam: allyTeamAfter, enemyTeam, draft, boardIR, allySide: side });
+  const compBeforeEval = precomputedCompBefore ?? (allyTeamBefore.length > 0 ? evaluateCompositionValue2({ allyTeam: allyTeamBefore, enemyTeam, allySide: side }) : { compositionValue: 50, primaryWinCondition: "UNRESOLVED", realizations: [] });
+  const compAfterEval = precomputedCompAfter ?? evaluateCompositionValue2({ allyTeam: allyTeamAfter, enemyTeam, draft, boardIR, allySide: side });
   const round1 = (n) => Math.round(n * 10) / 10;
   const resolvedCompAfter = typeof compScoreAfter === "number" ? round1(compScoreAfter) : compAfterEval.compositionValue;
   const deltaComp = round1(resolvedCompAfter - compBeforeEval.compositionValue);
@@ -38816,13 +38820,13 @@ function computePickEvolutionDelta(params) {
   const overallBefore = allyTeamBefore.length > 0 ? computeOverallValue(50, compBeforeEval.compositionValue) : 50;
   const overallAfter = computeOverallValue(laneScore, resolvedCompAfter);
   const deltaOverall = round1(overallAfter - overallBefore);
-  const stateBefore = computeTeamStrategicState({
+  const stateBefore = precomputedStateBefore ?? computeTeamStrategicState({
     allyTeam: allyTeamBefore,
     enemyTeam,
     side,
     roster
   });
-  const stateAfter = computeTeamStrategicState({
+  const stateAfter = precomputedStateAfter ?? computeTeamStrategicState({
     allyTeam: allyTeamAfter,
     enemyTeam,
     side,
@@ -56182,6 +56186,7 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
     }
     return { champ: c, roleAssess, cap: cap2, lp, screenScore };
   }).filter((x) => Boolean(x)).sort((a, b) => b.screenScore - a.screenScore).slice(0, 26);
+  const compBeforeOnce = allyKnown.length > 0 ? evaluateCompositionValue2({ allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side }) : void 0;
   const scoredCandidates = preScreenedPool.map(({ champ, roleAssess, cap: cap2, lp }) => {
     const laneRes = directOpponent ? calculateLaneValue({
       ally: { championId: champ.id, role: targetSlot },
@@ -56201,6 +56206,12 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
       enemyTeam: enemyKnown,
       allySide: side
     });
+    const afterState = computeTeamStrategicState({
+      allyTeam: allyTeamAfter,
+      enemyTeam: enemyKnown,
+      side,
+      roster: effectiveChampions
+    });
     const delta = computePickEvolutionDelta({
       allyTeamBefore: allyKnown,
       allyTeamAfter,
@@ -56210,13 +56221,11 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
       pickedRole: targetSlot,
       laneScore: laneRes.laneValue,
       compScoreAfter: compRes.compositionValue,
-      roster: effectiveChampions
-    });
-    const afterState = computeTeamStrategicState({
-      allyTeam: allyTeamAfter,
-      enemyTeam: enemyKnown,
-      side,
-      roster: effectiveChampions
+      roster: effectiveChampions,
+      precomputedCompBefore: compBeforeOnce,
+      precomputedCompAfter: compRes,
+      precomputedStateBefore: baselineState,
+      precomputedStateAfter: afterState
     });
     const overall = computeOverallValue(laneRes.laneValue, compRes.compositionValue);
     const flexBonus = /flex|ambigu|ocult/i.test(goalLower) && roleAssess.isFlexAmbiguityRelevant ? 8 : 0;

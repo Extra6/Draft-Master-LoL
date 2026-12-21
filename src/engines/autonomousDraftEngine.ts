@@ -862,6 +862,11 @@ export function getBuilderRecommendationsDeterministic(
     .sort((a, b) => b.screenScore - a.screenScore)
     .slice(0, 26);
 
+  const compBeforeOnce =
+    allyKnown.length > 0
+      ? evaluateCompositionValue({ allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side })
+      : undefined;
+
   const scoredCandidates = preScreenedPool
     .map(({ champ, roleAssess, cap, lp }) => {
       const laneRes = directOpponent
@@ -886,6 +891,13 @@ export function getBuilderRecommendationsDeterministic(
         allySide: side,
       });
 
+      const afterState = computeTeamStrategicState({
+        allyTeam: allyTeamAfter,
+        enemyTeam: enemyKnown,
+        side,
+        roster: effectiveChampions,
+      });
+
       const delta = computePickEvolutionDelta({
         allyTeamBefore: allyKnown,
         allyTeamAfter,
@@ -896,13 +908,10 @@ export function getBuilderRecommendationsDeterministic(
         laneScore: laneRes.laneValue,
         compScoreAfter: compRes.compositionValue,
         roster: effectiveChampions,
-      });
-
-      const afterState = computeTeamStrategicState({
-        allyTeam: allyTeamAfter,
-        enemyTeam: enemyKnown,
-        side,
-        roster: effectiveChampions,
+        precomputedCompBefore: compBeforeOnce,
+        precomputedCompAfter: compRes,
+        precomputedStateBefore: baselineState,
+        precomputedStateAfter: afterState,
       });
 
       const overall = computeOverallValue(laneRes.laneValue, compRes.compositionValue);

@@ -81,31 +81,79 @@ function emptySlots(): DraftSlot[] {
   return ROLES.map((role) => ({ championId: null, role, isAssigned: false }));
 }
 
-export function mapLcuSession(session: LcuSession, dynamicKeyMap?: ReadonlyMap<number, string> | null): CompanionState {
-  const my = session.myTeam ?? [];
-  const their = session.theirTeam ?? [];
-  const localCell = session.localPlayerCellId ?? -1;
-  const mySide: Side = my[0]?.team === 2 ? 'RED' : 'BLUE';
+export function mapLcuSession(
+  session: LcuSession | null | undefined,
+  dynamicKeyMap?: ReadonlyMap<number, string> | null
+): CompanionState {
+  if (!session || typeof session !== 'object') {
+    const empty = emptySlots();
+    return {
+      draft: {
+        bluePicks: empty,
+        redPicks: emptySlots(),
+        blueBans: [],
+        redBans: [],
+        turnIndex: 0,
+        playerSide: 'BLUE',
+      },
+      mySide: 'BLUE',
+      myRole: null,
+      myCellId: -1,
+      phase: 'UNKNOWN',
+      myTurn: null,
+      timeLeftMs: null,
+      allies: [],
+      enemyPickedIds: [],
+      enemyPickCount: 0,
+    };
+  }
 
-  // --- Aliados: cada uno en la ranura de su rol; sin rol asignado, en la primera libre.
+  const my = Array.isArray(session.myTeam) ? session.myTeam.filter((p) => p && typeof p === 'object') : [];
+  const their = Array.isArray(session.theirTeam) ? session.theirTeam.filter((p) => p && typeof p === 'object') : [];
+  const localCell = typeof session.localPlayerCellId === 'number' && Number.isFinite(session.localPlayerCellId)
+    ? session.localPlayerCellId
+    : -1;
+  const myTeamNum = my.find((p) => p.team === 1 || p.team === 2)?.team;
+  const theirTeamNum = their.find((p) => p.team === 1 || p.team === 2)?.team;
+  const mySide: Side = myTeamNum === 2 ? 'RED' : myTeamNum === 1 ? 'BLUE' : theirTeamNum === 1 ? 'RED' : 'BLUE';
+  const myCellIds = new Set<number>(my.map((p) => p.cellId).filter((c) => typeof c === 'number' && Number.isFinite(c)));
+
+  // --- Aliados: cada uno en la ranura de su rol; sin rol asignado o ante rol duplicado en un swap, en la primera libre.
   const allySlots = emptySlots();
+  const occupiedSlotIdx = new Set<number>();
   const allies: CompanionPlayerView[] = [];
-  const unplaced: { champ: string | null }[] = [];
+  const unplaced: { champ: string | null; isMe: boolean; role: Role | null }[] = [];
   for (const p of my) {
     const role = lcuPositionToRole(p.assignedPosition);
     const champ = idOf(p.championId, dynamicKeyMap);
     const intent = idOf(p.championPickIntent, dynamicKeyMap);
-    allies.push({ cellId: p.cellId, championId: champ, intentChampionId: intent, role, isMe: p.cellId === localCell });
+    const isMe = p.cellId === localCell;
+    allies.push({ cellId: p.cellId, championId: champ, intentChampionId: intent, role, isMe });
     if (role) {
       const idx = ROLES.indexOf(role);
-      allySlots[idx] = { championId: champ, role, isAssigned: true, ...(p.cellId === localCell ? { actor: 'USER' as const } : {}) };
+      if (!occupiedSlotIdx.has(idx)) {
+        occupiedSlotIdx.add(idx);
+        allySlots[idx] = { championId: champ, role, isAssigned: true, ...(isMe ? { actor: 'USER' as const } : {}) };
+      } else if (champ) {
+        // Swap temporal o payload duplicado: nunca sobrescribir silenciosamente al otro aliado.
+        unplaced.push({ champ, isMe, role });
+      }
     } else if (champ) {
-      unplaced.push({ champ });
+      unplaced.push({ champ, isMe, role: null });
     }
   }
   for (const u of unplaced) {
-    const free = allySlots.findIndex((s) => !s.championId && !allies.some((a) => a.role === s.role));
-    if (free >= 0) allySlots[free] = { championId: u.champ, role: ROLES[free], isAssigned: false };
+    let free = allySlots.findIndex((s, idx) => !occupiedSlotIdx.has(idx) && !s.championId && !allies.some((a) => a.role === s.role));
+    if (free < 0) free = allySlots.findIndex((s) => !s.championId);
+    if (free >= 0) {
+      occupiedSlotIdx.add(free);
+      allySlots[free] = {
+        championId: u.champ,
+        role: ROLES[free],
+        isAssigned: false,
+        ...(u.isMe ? { actor: 'USER' as const } : {}),
+      };
+    }
   }
 
   // --- Rival: solo se conocen los campeones; el rol nunca se muestra ni se asume (se deduce por jugabilidad).
@@ -115,7 +163,7 @@ export function mapLcuSession(session: LcuSession, dynamicKeyMap?: ReadonlyMap<n
     const champ = idOf(p.championId, dynamicKeyMap);
     if (champ) enemyPickedIds.push(champ);
   }
-  enemyPickedIds.forEach((id, i) => {
+  enemyPickedIds.slice(0, ROLES.length).forEach((id, i) => {
     enemySlots[i] = {
       championId: id,
       role: ROLES[i],
@@ -125,14 +173,26 @@ export function mapLcuSession(session: LcuSession, dynamicKeyMap?: ReadonlyMap<n
     } as DraftSlot;
   });
 
+  // --- Acciones normalizadas de forma defensiva.
+  const flat: LcuAction[] = Array.isArray(session.actions)
+    ? session.actions.flatMap((group) => (Array.isArray(group) ? group : [])).filter((a): a is LcuAction => Boolean(a && typeof a === 'object'))
+    : [];
+
   // --- Bans: del objeto `bans` y de las acciones completadas (la unión es la más robusta).
   const banSet = (mine: boolean): string[] => {
     const out: string[] = [];
-    const fromObj = mine ? session.bans?.myTeamBans : session.bans?.theirTeamBans;
-    for (const k of fromObj ?? []) { const id = idOf(k, dynamicKeyMap); if (id && !out.includes(id)) out.push(id); }
-    for (const a of (session.actions ?? []).flat()) {
+    const bansObj = session.bans && typeof session.bans === 'object' ? session.bans : undefined;
+    const fromObj = mine ? bansObj?.myTeamBans : bansObj?.theirTeamBans;
+    if (Array.isArray(fromObj)) {
+      for (const k of fromObj) {
+        const id = idOf(k, dynamicKeyMap);
+        if (id && !out.includes(id)) out.push(id);
+      }
+    }
+    for (const a of flat) {
       if (a.type !== 'ban' || !a.completed) continue;
-      if (Boolean(a.isAllyAction) !== mine) continue;
+      const isAlly = typeof a.isAllyAction === 'boolean' ? a.isAllyAction : myCellIds.has(a.actorCellId);
+      if (isAlly !== mine) continue;
       const id = idOf(a.championId, dynamicKeyMap);
       if (id && !out.includes(id)) out.push(id);
     }
@@ -142,15 +202,20 @@ export function mapLcuSession(session: LcuSession, dynamicKeyMap?: ReadonlyMap<n
   const theirBans = banSet(false);
 
   // --- Fase y turno del usuario
-  const flat = (session.actions ?? []).flat();
   const inProgress = flat.filter((a) => a.isInProgress && !a.completed);
-  const mine = inProgress.find((a) => a.actorCellId === localCell);
+  const mine = inProgress.find((a) => a.actorCellId === localCell && (a.type === 'ban' || a.type === 'pick'));
   const myTurn: 'BAN' | 'PICK' | null = mine ? (mine.type === 'ban' ? 'BAN' : 'PICK') : null;
-  const rawPhase = (session.timer?.phase || '').toUpperCase();
+  const rawPhase = typeof session.timer?.phase === 'string' ? session.timer.phase.toUpperCase() : '';
   const phase: CompanionPhase = rawPhase === 'PLANNING' ? 'PLANNING'
     : rawPhase === 'FINALIZATION' ? 'FINALIZATION'
     : rawPhase === 'BAN_PICK'
-      ? (inProgress.some((a) => a.type === 'ban') ? 'BAN' : 'PICK')
+      ? (inProgress.some((a) => a.type === 'ban' || a.type === 'ten_bans_reveal')
+          ? 'BAN'
+          : inProgress.some((a) => a.type === 'pick')
+          ? 'PICK'
+          : flat.some((a) => a.completed && a.type === 'pick')
+          ? 'PICK'
+          : 'PLANNING')
       : 'UNKNOWN';
 
   const completedCount = flat.filter((a) => a.completed && (a.type === 'ban' || a.type === 'pick')).length;
@@ -164,6 +229,7 @@ export function mapLcuSession(session: LcuSession, dynamicKeyMap?: ReadonlyMap<n
   };
 
   const me = allies.find((a) => a.isMe);
+  const rawTime = session.timer?.adjustedTimeLeftInPhase;
   return {
     draft,
     mySide,
@@ -171,9 +237,28 @@ export function mapLcuSession(session: LcuSession, dynamicKeyMap?: ReadonlyMap<n
     myCellId: localCell,
     phase,
     myTurn,
-    timeLeftMs: typeof session.timer?.adjustedTimeLeftInPhase === 'number' ? session.timer.adjustedTimeLeftInPhase : null,
+    timeLeftMs: typeof rawTime === 'number' && Number.isFinite(rawTime) ? rawTime : null,
     allies,
     enemyPickedIds,
     enemyPickCount: enemyPickedIds.length,
   };
+}
+
+/**
+ * Clave semántica del draft para evitar recalcular recomendaciones cuando solo cambia
+ * el reloj (`timeLeftMs`), un hover aliado o llega un nuevo objeto idéntico del poll LCU.
+ */
+export function companionDraftCacheKey(state: CompanionState | null | undefined): string {
+  if (!state) return 'empty';
+  const fmtSlot = (s: DraftSlot) => `${s.championId ?? ''}:${s.role ?? ''}:${s.isAssigned ? 1 : 0}`;
+  return [
+    state.mySide,
+    state.myRole ?? '',
+    state.draft.turnIndex,
+    state.draft.bluePicks.map(fmtSlot).join(','),
+    state.draft.redPicks.map(fmtSlot).join(','),
+    state.draft.blueBans.join(','),
+    state.draft.redBans.join(','),
+    (state.draft.fearlessLockedIds ?? []).join(','),
+  ].join('|');
 }

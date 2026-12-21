@@ -1,0 +1,489 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Etapa 0 — Evaluación del recomendador basada en RESULTADOS reales.
+ *
+ * Para cada partida completa y cada uno de los 10 picks (5 azul, 5 rojo):
+ *   - Oculta ese pick y deja visibles los otros 9 picks y todos los bans.
+ *   - Pide al recomendador su ranking de candidatos para ese rol.
+ *   - Calcula rango, percentil [0, 1] (1 = rank #1, 0 = último), top-1/3/5.
+ *
+ * Métrica clave (pareada por partida):
+ *   Δpct = mean_pct(5 picks del equipo GANADOR) − mean_pct(5 picks del equipo PERDEDOR)
+ * con IC95%. Si el recomendador tiene señal real, Δpct > 0 con ciLow > 0.
+ *
+ * Funciones puras y deterministas (sin red, sin I/O).
+ */
+
+import type { Champion, DraftSlot, DraftState, Role, Side } from '../types';
+import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
+import { getRoleViabilityAssessment } from '../utils/championRoles';
+import { pairedDiffCI95, type PairedDiffCI } from './hierarchicalEstimates';
+
+export const EVAL_ROLES: readonly Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const;
+
+export interface EvalDraftSlot {
+  championId: string;
+  role: Role;
+}
+
+export interface EvalDraftEntry {
+  id: string;
+  blue: EvalDraftSlot[];
+  red: EvalDraftSlot[];
+  blueBans: string[];
+  redBans: string[];
+  blueWon: boolean;
+  timestampMs: number;
+  patch: string;
+  support: number;
+}
+
+export type CandidateRanker = (input: {
+  draft: DraftState;
+  role: Role;
+  side: Side;
+  availableCandidates: string[];
+  entry: EvalDraftEntry;
+}) => string[];
+
+export interface SliceMetrics {
+  label: string;
+  picks: number;
+  meanPercentile: number;
+  top1Rate: number;
+  top3Rate: number;
+  top5Rate: number;
+  inRankedRate: number;
+  winnerMeanPct: number;
+  loserMeanPct: number;
+  winnerMinusLoser: PairedDiffCI;
+}
+
+export interface RecommenderEvalReport {
+  name: string;
+  matches: number;
+  picks: number;
+  offMetaPicks: number;
+  meanPercentile: number;
+  meanRank: number;
+  meanPoolSize: number;
+  top1Rate: number;
+  top3Rate: number;
+  top5Rate: number;
+  inRankedRate: number;
+  winnerMeanPct: number;
+  loserMeanPct: number;
+  winnerMinusLoser: PairedDiffCI;
+  byRole: SliceMetrics[];
+  byPatch: SliceMetrics[];
+  bySupport: SliceMetrics[];
+  avgLatencyMs: number;
+}
+
+export interface RoleTrainingStats {
+  /** key = `${championId}|${role}` */
+  entries: Map<string, { games: number; wins: number }>;
+  priorGames: number;
+  priorWinRate: number;
+}
+
+interface PickObservation {
+  matchIdx: number;
+  role: Role;
+  patch: string;
+  support: number;
+  won: boolean;
+  rank: number;
+  poolSize: number;
+  percentile: number;
+  top1: boolean;
+  top3: boolean;
+  top5: boolean;
+  inRanked: boolean;
+}
+
+function norm(s: string): string {
+  return s.trim().toLowerCase();
+}
+
+/** Calcula rango y percentil exactos; para el tail fuera del top-K usa el punto medio (no sesgado). */
+export function computeRankAndPercentile(
+  actualChampionId: string,
+  rankedIds: readonly string[],
+  poolSize: number
+): { rank: number; percentile: number; inRanked: boolean } {
+  const safePool = Math.max(1, poolSize);
+  const target = norm(actualChampionId);
+
+  // Deduplicar conservando primer puesto
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const id of rankedIds) {
+    const k = norm(id);
+    if (!seen.has(k)) {
+      seen.add(k);
+      clean.push(k);
+    }
+  }
+
+  const idx = clean.indexOf(target);
+  if (idx >= 0) {
+    const rank = idx + 1;
+    const percentile = safePool === 1 ? 1 : (safePool - rank) / (safePool - 1);
+    return { rank, percentile, inRanked: true };
+  }
+
+  // No apareció en la lista devuelta (p. ej. fuera del top-26 del pre-screen):
+  // posición media del tramo no rankeado [clean.length + 1, safePool].
+  const tailStart = Math.min(safePool, clean.length + 1);
+  const rank = (tailStart + safePool) / 2;
+  const percentile = safePool === 1 ? 0.5 : Math.max(0, Math.min(1, (safePool - rank) / (safePool - 1)));
+  return { rank, percentile, inRanked: false };
+}
+
+/** Construye estadísticas por (campeón, rol) SOLO con el conjunto de entrenamiento (sin fuga). */
+export function computeTrainingRoleStats(
+  trainEntries: readonly EvalDraftEntry[],
+  priorGames = 40
+): RoleTrainingStats {
+  const entries = new Map<string, { games: number; wins: number }>();
+  let totalGames = 0;
+  let totalWins = 0;
+  for (const e of trainEntries) {
+    for (const s of e.blue) {
+      const k = `${norm(s.championId)}|${s.role}`;
+      const cur = entries.get(k) ?? { games: 0, wins: 0 };
+      cur.games += 1;
+      if (e.blueWon) cur.wins += 1;
+      entries.set(k, cur);
+      totalGames += 1;
+      if (e.blueWon) totalWins += 1;
+    }
+    for (const s of e.red) {
+      const k = `${norm(s.championId)}|${s.role}`;
+      const cur = entries.get(k) ?? { games: 0, wins: 0 };
+      cur.games += 1;
+      if (!e.blueWon) cur.wins += 1;
+      entries.set(k, cur);
+      totalGames += 1;
+      if (!e.blueWon) totalWins += 1;
+    }
+  }
+  return {
+    entries,
+    priorGames: Math.max(1, priorGames),
+    priorWinRate: totalGames > 0 ? totalWins / totalGames : 0.5,
+  };
+}
+
+/** Construye el DraftState con un pick oculto y los otros 9 + bans visibles. */
+export function buildMaskedDraft(
+  entry: EvalDraftEntry,
+  side: Side,
+  maskedRole: Role
+): DraftState {
+  const makeSide = (slots: EvalDraftSlot[], isMaskedSide: boolean): DraftSlot[] =>
+    EVAL_ROLES.map((role) => {
+      const found = slots.find((s) => s.role === role);
+      const masked = isMaskedSide && role === maskedRole;
+      return {
+        championId: masked ? null : found?.championId ?? null,
+        role,
+        isAssigned: !masked && Boolean(found?.championId),
+      };
+    });
+
+  const bluePicks = makeSide(entry.blue, side === 'BLUE');
+  const redPicks = makeSide(entry.red, side === 'RED');
+  const turnIndex = Math.min(19, entry.blueBans.length + entry.redBans.length + 9);
+  return {
+    bluePicks,
+    redPicks,
+    blueBans: [...entry.blueBans],
+    redBans: [...entry.redBans],
+    turnIndex,
+    playerSide: side,
+  };
+}
+
+function summarizeSlice(label: string, obs: readonly PickObservation[]): SliceMetrics {
+  if (obs.length === 0) {
+    return {
+      label,
+      picks: 0,
+      meanPercentile: NaN,
+      top1Rate: NaN,
+      top3Rate: NaN,
+      top5Rate: NaN,
+      inRankedRate: NaN,
+      winnerMeanPct: NaN,
+      loserMeanPct: NaN,
+      winnerMinusLoser: { meanDiff: NaN, se: NaN, ciLow: NaN, ciHigh: NaN, n: 0 },
+    };
+  }
+
+  let sumPct = 0;
+  let top1 = 0;
+  let top3 = 0;
+  let top5 = 0;
+  let inR = 0;
+
+  const winByMatch = new Map<number, number[]>();
+  const loseByMatch = new Map<number, number[]>();
+
+  for (const o of obs) {
+    sumPct += o.percentile;
+    if (o.top1) top1++;
+    if (o.top3) top3++;
+    if (o.top5) top5++;
+    if (o.inRanked) inR++;
+    const map = o.won ? winByMatch : loseByMatch;
+    let arr = map.get(o.matchIdx);
+    if (!arr) {
+      arr = [];
+      map.set(o.matchIdx, arr);
+    }
+    arr.push(o.percentile);
+  }
+
+  const winMeans: number[] = [];
+  const loseMeans: number[] = [];
+  let sumWin = 0;
+  let sumLose = 0;
+  let nWin = 0;
+  let nLose = 0;
+
+  for (const o of obs) {
+    if (o.won) {
+      sumWin += o.percentile;
+      nWin++;
+    } else {
+      sumLose += o.percentile;
+      nLose++;
+    }
+  }
+
+  for (const [mIdx, ws] of winByMatch.entries()) {
+    const ls = loseByMatch.get(mIdx);
+    if (!ls || ls.length === 0 || ws.length === 0) continue;
+    winMeans.push(ws.reduce((a, b) => a + b, 0) / ws.length);
+    loseMeans.push(ls.reduce((a, b) => a + b, 0) / ls.length);
+  }
+
+  // pairedDiffCI95(lossA, lossB) calcula mean(A - B) → pasar (winMeans, loseMeans) da ganador - perdedor.
+  return {
+    label,
+    picks: obs.length,
+    meanPercentile: sumPct / obs.length,
+    top1Rate: top1 / obs.length,
+    top3Rate: top3 / obs.length,
+    top5Rate: top5 / obs.length,
+    inRankedRate: inR / obs.length,
+    winnerMeanPct: nWin > 0 ? sumWin / nWin : NaN,
+    loserMeanPct: nLose > 0 ? sumLose / nLose : NaN,
+    winnerMinusLoser: pairedDiffCI95(winMeans, loseMeans),
+  };
+}
+
+/**
+ * Ejecuta el benchmark completo de un recomendador sobre las partidas dadas.
+ */
+export function evaluateRecommender(
+  name: string,
+  entries: readonly EvalDraftEntry[],
+  roster: readonly Champion[],
+  ranker: CandidateRanker,
+  options: {
+    /** Si se pasa, limita el cálculo de disponibilidad a viables en el rol (además del pick real si es off-meta). */
+    filterViablePool?: boolean;
+  } = {}
+): RecommenderEvalReport {
+  const filterViable = options.filterViablePool ?? true;
+  const obs: PickObservation[] = [];
+  let offMetaPicks = 0;
+  let totalLatencyMs = 0;
+
+  // Precomputar pool viable por rol para no repetir getRoleViabilityAssessment en cada partida.
+  const viableByRole = new Map<Role, string[]>();
+  for (const role of EVAL_ROLES) {
+    viableByRole.set(
+      role,
+      filterViable
+        ? roster.filter((c) => getRoleViabilityAssessment(c.id, role, c.tags).tier !== 'NON_VIABLE').map((c) => c.id)
+        : roster.map((c) => c.id)
+    );
+  }
+
+  for (let mIdx = 0; mIdx < entries.length; mIdx++) {
+    const entry = entries[mIdx];
+    const allBanNorm = new Set([...entry.blueBans, ...entry.redBans].map(norm));
+
+    for (const side of ['BLUE', 'RED'] as const) {
+      const sideSlots = side === 'BLUE' ? entry.blue : entry.red;
+      const sideWon = side === 'BLUE' ? entry.blueWon : !entry.blueWon;
+
+      for (const role of EVAL_ROLES) {
+        const targetSlot = sideSlots.find((s) => s.role === role);
+        if (!targetSlot?.championId) continue;
+
+        const taken = new Set<string>(allBanNorm);
+        for (const s of entry.blue) {
+          if (side === 'BLUE' && s.role === role) continue;
+          if (s.championId) taken.add(norm(s.championId));
+        }
+        for (const s of entry.red) {
+          if (side === 'RED' && s.role === role) continue;
+          if (s.championId) taken.add(norm(s.championId));
+        }
+
+        const basePool = viableByRole.get(role) ?? [];
+        const available = basePool.filter((id) => !taken.has(norm(id)));
+        const actualNorm = norm(targetSlot.championId);
+        if (!available.some((id) => norm(id) === actualNorm)) {
+          available.push(targetSlot.championId);
+          offMetaPicks += 1;
+        }
+
+        const draft = buildMaskedDraft(entry, side, role);
+        const t0 = performance.now();
+        const ranked = ranker({
+          draft,
+          role,
+          side,
+          availableCandidates: available,
+          entry,
+        });
+        totalLatencyMs += performance.now() - t0;
+
+        const { rank, percentile, inRanked } = computeRankAndPercentile(
+          targetSlot.championId,
+          ranked,
+          available.length
+        );
+
+        obs.push({
+          matchIdx: mIdx,
+          role,
+          patch: entry.patch || 'unknown',
+          support: entry.support,
+          won: sideWon,
+          rank,
+          poolSize: available.length,
+          percentile,
+          top1: rank <= 1,
+          top3: rank <= 3,
+          top5: rank <= 5,
+          inRanked,
+        });
+      }
+    }
+  }
+
+  const global = summarizeSlice('ALL', obs);
+  const meanRank = obs.length > 0 ? obs.reduce((s, o) => s + o.rank, 0) / obs.length : NaN;
+  const meanPoolSize = obs.length > 0 ? obs.reduce((s, o) => s + o.poolSize, 0) / obs.length : NaN;
+
+  const byRole = EVAL_ROLES.map((role) =>
+    summarizeSlice(role, obs.filter((o) => o.role === role))
+  );
+
+  const patchSet = [...new Set(obs.map((o) => o.patch))].sort();
+  const byPatch = patchSet.map((p) =>
+    summarizeSlice(p, obs.filter((o) => o.patch === p))
+  );
+
+  // Terciles de respaldo (solo si hay variación)
+  const supports = [...new Set(entries.map((e) => e.support))].sort((a, b) => a - b);
+  let bySupport: SliceMetrics[] = [];
+  if (supports.length >= 3) {
+    const allMatchSup = entries.map((e) => e.support).sort((a, b) => a - b);
+    const t1 = allMatchSup[Math.floor(allMatchSup.length / 3)];
+    const t2 = allMatchSup[Math.floor((2 * allMatchSup.length) / 3)];
+    bySupport = [
+      summarizeSlice(`LOW (≤${t1.toFixed(0)})`, obs.filter((o) => o.support <= t1)),
+      summarizeSlice(`MED (${t1.toFixed(0)}–${t2.toFixed(0)})`, obs.filter((o) => o.support > t1 && o.support < t2)),
+      summarizeSlice(`HIGH (≥${t2.toFixed(0)})`, obs.filter((o) => o.support >= t2)),
+    ];
+  } else {
+    bySupport = [summarizeSlice('ALL (uniforme)', obs)];
+  }
+
+  return {
+    name,
+    matches: entries.length,
+    picks: obs.length,
+    offMetaPicks,
+    meanPercentile: global.meanPercentile,
+    meanRank,
+    meanPoolSize,
+    top1Rate: global.top1Rate,
+    top3Rate: global.top3Rate,
+    top5Rate: global.top5Rate,
+    inRankedRate: global.inRankedRate,
+    winnerMeanPct: global.winnerMeanPct,
+    loserMeanPct: global.loserMeanPct,
+    winnerMinusLoser: global.winnerMinusLoser,
+    byRole,
+    byPatch,
+    bySupport,
+    avgLatencyMs: obs.length > 0 ? totalLatencyMs / obs.length : 0,
+  };
+}
+
+// -----------------------------------------------------------------------------
+// Rankers: motor real + baselines (a) winrate de rol, (b) azar, (c) popularidad
+// -----------------------------------------------------------------------------
+
+export function makeEngineRanker(roster: Champion[], maxPickRecs = 26): CandidateRanker {
+  return ({ draft, role, side }) => {
+    const out = getBuilderRecommendationsDeterministic(draft, role, roster, undefined, side, {
+      maxPickRecs,
+    });
+    return out.recommendations.map((r) => r.championId);
+  };
+}
+
+export function makeRoleWinrateRanker(stats: RoleTrainingStats): CandidateRanker {
+  return ({ role, availableCandidates }) => {
+    const scored = availableCandidates.map((id) => {
+      const e = stats.entries.get(`${norm(id)}|${role}`);
+      const games = e?.games ?? 0;
+      const wins = e?.wins ?? 0;
+      const wr = (wins + stats.priorGames * stats.priorWinRate) / (games + stats.priorGames);
+      return { id, wr, games };
+    });
+    scored.sort((a, b) => (b.wr !== a.wr ? b.wr - a.wr : b.games !== a.games ? b.games - a.games : a.id.localeCompare(b.id)));
+    return scored.map((s) => s.id);
+  };
+}
+
+export function makePopularityRanker(stats: RoleTrainingStats): CandidateRanker {
+  return ({ role, availableCandidates }) => {
+    const scored = availableCandidates.map((id) => ({
+      id,
+      games: stats.entries.get(`${norm(id)}|${role}`)?.games ?? 0,
+    }));
+    scored.sort((a, b) => (b.games !== a.games ? b.games - a.games : a.id.localeCompare(b.id)));
+    return scored.map((s) => s.id);
+  };
+}
+
+function hashSeed(str: string, seed: number): number {
+  let h = seed >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h = Math.imul(h ^ str.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return h;
+}
+
+export function makeRandomRanker(seed = 20261220): CandidateRanker {
+  return ({ role, side, entry, availableCandidates }) => {
+    const base = hashSeed(`${entry.id}|${side}|${role}`, seed);
+    return [...availableCandidates]
+      .map((id) => ({ id, h: hashSeed(id, base) }))
+      .sort((a, b) => (a.h !== b.h ? a.h - b.h : a.id.localeCompare(b.id)))
+      .map((x) => x.id);
+  };
+}

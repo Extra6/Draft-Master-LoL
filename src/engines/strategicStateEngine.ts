@@ -1048,6 +1048,11 @@ export function computePickEvolutionDelta(params: {
   roster?: Champion[];
   draft?: DraftState;
   boardIR?: DraftBoardIR;
+  /** Cachés opcionales (sin cambio de resultado): evitan recomputar estado/comp 26× por recomendación. */
+  precomputedCompBefore?: ReturnType<typeof evaluateCompositionValue>;
+  precomputedCompAfter?: ReturnType<typeof evaluateCompositionValue>;
+  precomputedStateBefore?: ReturnType<typeof computeTeamStrategicState>;
+  precomputedStateAfter?: ReturnType<typeof computeTeamStrategicState>;
 }): CounterfactualImpact {
   const {
     allyTeamBefore,
@@ -1064,16 +1069,23 @@ export function computePickEvolutionDelta(params: {
     roster,
     draft,
     boardIR,
+    precomputedCompBefore,
+    precomputedCompAfter,
+    precomputedStateBefore,
+    precomputedStateAfter,
   } = params;
 
   const pickedObj = resolveChampionObj(pickedChampId, roster);
   const pickedName = pickedObj.name || pickedChampId;
 
   const compBeforeEval =
-    allyTeamBefore.length > 0
+    precomputedCompBefore ??
+    (allyTeamBefore.length > 0
       ? evaluateCompositionValue({ allyTeam: allyTeamBefore, enemyTeam, allySide: side })
-      : { compositionValue: 50, primaryWinCondition: 'UNRESOLVED', realizations: [] as string[] };
-  const compAfterEval = evaluateCompositionValue({ allyTeam: allyTeamAfter, enemyTeam, draft, boardIR, allySide: side });
+      : { compositionValue: 50, primaryWinCondition: 'UNRESOLVED', realizations: [] as string[] });
+  const compAfterEval =
+    precomputedCompAfter ??
+    evaluateCompositionValue({ allyTeam: allyTeamAfter, enemyTeam, draft, boardIR, allySide: side });
 
   const round1 = (n: number) => Math.round(n * 10) / 10;
   const resolvedCompAfter = typeof compScoreAfter === 'number' ? round1(compScoreAfter) : compAfterEval.compositionValue;
@@ -1083,20 +1095,24 @@ export function computePickEvolutionDelta(params: {
   const overallAfter = computeOverallValue(laneScore, resolvedCompAfter);
   const deltaOverall = round1(overallAfter - overallBefore);
 
-  const stateBefore = computeTeamStrategicState({
-    allyTeam: allyTeamBefore,
-    enemyTeam,
-    side,
-    roster,
-  });
-  const stateAfter = computeTeamStrategicState({
-    allyTeam: allyTeamAfter,
-    enemyTeam,
-    side,
-    roster,
-    draft,
-    boardIR,
-  });
+  const stateBefore =
+    precomputedStateBefore ??
+    computeTeamStrategicState({
+      allyTeam: allyTeamBefore,
+      enemyTeam,
+      side,
+      roster,
+    });
+  const stateAfter =
+    precomputedStateAfter ??
+    computeTeamStrategicState({
+      allyTeam: allyTeamAfter,
+      enemyTeam,
+      side,
+      roster,
+      draft,
+      boardIR,
+    });
 
   // Needs resolved by this pick
   const resolvedNeeds: string[] = [];
