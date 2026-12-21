@@ -507,3 +507,33 @@ export function splitTrainTest<T extends { timestampMs: number }>(
   const cutIdx = Math.max(1, Math.floor(sorted.length * opts.trainFrac));
   return { trainEntries: sorted.slice(0, cutIdx), testEntries: sorted.slice(cutIdx).slice(0, opts.maxTest) };
 }
+
+/** Memoiza un ranker por (partida, lado, rol): permite evaluar varias mezclas sin recalcular el motor. */
+export function makeCachedRanker(inner: CandidateRanker): CandidateRanker {
+  const cache = new Map<string, string[]>();
+  return (input) => {
+    const k = `${input.entry.id}|${input.side}|${input.role}`;
+    let v = cache.get(k);
+    if (!v) { v = inner(input); cache.set(k, v); }
+    return v;
+  };
+}
+
+/**
+ * Híbrido de rangos: alpha·rango(winrate de rol) + (1−alpha)·rango(motor). Los candidatos que el motor no devuelve
+ * (fuera de su pre-screen) reciben la posición media del tramo no rankeado. Experimento de investigación: no toca el motor.
+ */
+export function makeHybridRanker(engine: CandidateRanker, winrate: CandidateRanker, alpha: number): CandidateRanker {
+  return (input) => {
+    const pool = input.availableCandidates;
+    const eng = engine(input).map(norm);
+    const wr = winrate(input).map(norm);
+    const posE = new Map(eng.map((id, i) => [id, i + 1]));
+    const posW = new Map(wr.map((id, i) => [id, i + 1]));
+    const tail = (eng.length + 1 + pool.length) / 2;
+    return pool
+      .map((id) => ({ id, score: alpha * (posW.get(norm(id)) ?? pool.length) + (1 - alpha) * (posE.get(norm(id)) ?? tail) }))
+      .sort((a, b) => (a.score !== b.score ? a.score - b.score : a.id.localeCompare(b.id)))
+      .map((x) => x.id);
+  };
+}
