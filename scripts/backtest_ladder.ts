@@ -264,6 +264,32 @@ line('Motor recalibrado (sesgo + líneas + comp.)', engScore);
 line('Solo fuerza de campeón por línea (5 variables)', rolesScore);
 line(`Aprendido: motor + fuerza por línea${relOn ? ' + relaciones' : ''}`, learnScore);
 console.log(`  Mejora de log-loss del aprendido vs motor recalibrado: ${(engScore.logloss - learnScore.logloss).toFixed(4)} (positivo = mejor). Pesos aprendidos: ${wLearn.map((v) => v.toFixed(2)).join(', ')}`);
+// ---- H1/H3 (docs/research_signals.md): features por ATRIBUTOS de equipo (diferencia azul−rojo, ≤ 20 dimensiones) en vez de pares de campeones.
+// Mismo protocolo: entrena con lo viejo, λ elegido solo en validación interna, mide en lo nuevo. Se compara con la constante y el motor recalibrado.
+{
+  const attrOf = new Map<LRow, number[]>();
+  const getAttr = (r: LRow): number[] => { let v = attrOf.get(r); if (!v) { v = draftKeysAttributeFeatures(r.keys).values; attrOf.set(r, v); } return v; };
+  const nAll = ATTRIBUTE_FEATURE_NAMES.length;
+  const F_A14: Feat = (r) => [1, ...getAttr(r).slice(0, 14)];
+  const F_A20: Feat = (r) => [1, ...getAttr(r).slice(0, nAll)];
+  const F_A_ENG: Feat = (r) => [1, (r.lane - 50) / 10, (r.comp - 50) / 10, ...getAttr(r).slice(0, nAll)];
+  const fitPick = (f: Feat) => {
+    const lam = lambdas.map((l) => ({ l, ll: score(probs(ridge(trA, f, false, l), f, trV), trV).logloss })).sort((a, b) => a.ll - b.ll)[0].l;
+    const w = ridge(tr, f, false, lam);
+    return { lam, w, sc: score(probs(w, f, te), te), p: probs(w, f, te) };
+  };
+  console.log(`\nFeatures por atributos (H1/H3; ${nAll} dimensiones, λ elegido en validación interna):`);
+  for (const [name, f] of [['Atributos H1 (14)', F_A14], [`Atributos H1+H3 (${nAll})`, F_A20], ['Motor recalibrado + atributos', F_A_ENG]] as const) {
+    try {
+      const m = fitPick(f);
+      line(`${name} λ=${m.lam}`, m.sc);
+      const dLL = te.map((r, i) => { const y = Number(r.blueWon); const pe2 = Math.min(1 - 1e-9, Math.max(1e-9, probs(wEng, F_ENGINE, te)[i])); const pa = Math.min(1 - 1e-9, Math.max(1e-9, m.p[i])); return -(y * Math.log(pa) + (1 - y) * Math.log(1 - pa)) + (y * Math.log(pe2) + (1 - y) * Math.log(1 - pe2)); });
+      const mu = dLL.reduce((a, v) => a + v, 0) / dLL.length, sdv = Math.sqrt(dLL.reduce((a, v) => a + (v - mu) ** 2, 0) / Math.max(1, dLL.length - 1));
+      console.log(`    log-loss vs motor recalibrado (pareado): ${mu >= 0 ? '+' : ''}${mu.toFixed(5)} ± ${(1.96 * sdv / Math.sqrt(dLL.length)).toFixed(5)} (negativo = mejor que el motor)`);
+      if (name.startsWith('Atributos H1+H3')) console.log('    coeficientes: ' + ['sesgo', ...ATTRIBUTE_FEATURE_NAMES].map((n2, i) => `${n2}=${m.w[i].toFixed(3)}`).join(' · '));
+    } catch (e) { console.log(`  ${name}: no se pudo ajustar (${(e as Error).message})`); }
+  }
+}
 // Fiabilidad del motor recalibrado: probabilidad predicha vs frecuencia real por décimas.
 const pe = probs(wEng, F_ENGINE, te); const rel: { lo: number; hi: number; n: number; pred: number; real: number }[] = [];
 const order = pe.map((p, i) => ({ p, y: te[i].blueWon })).sort((a, b) => a.p - b.p);
@@ -278,6 +304,7 @@ const learned = { calibration: { weights: wCal, n: nT, logloss: calScore.logloss
 
 // ---- Motores retadores (solo investigación): ideas simples y distintas, medidas con las mismas partidas de prueba y contra el motor actual.
 import { CHALLENGERS, type DraftLookups } from '../src/research/challengerEngines';
+import { draftKeysAttributeFeatures, ATTRIBUTE_FEATURE_NAMES } from '../src/research/attributeFeatures';
 const lookupsFor = (r: LRow): DraftLookups => {
   const ch = r.keys.map((k) => k.split('|') as [string, string]);
   const cs = (k: string) => { const e = cnt.get(k) ?? [0, 0]; return ((e[1] + 0.5 * K) / (e[0] + K) - 0.5) * 100; };
