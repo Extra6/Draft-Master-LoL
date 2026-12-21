@@ -1,0 +1,44 @@
+name: Evaluar el recomendador del overlay (picks reales de ganadores vs perdedores)
+
+# Métrica clave: Δ percentil medio de los picks reales de equipos ganadores menos perdedores (pareado por partida, IC95%).
+# Entrena la meta con el 70% más antiguo y prueba con el 30% más nuevo (sin fuga). No escribe nada en el repo.
+on:
+  workflow_dispatch:
+    inputs:
+      max:
+        description: 'Máximo de partidas de prueba (cada una evalúa 10 picks)'
+        default: '500'
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Restaurar caché de partidas
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/ladder
+            .cache/master
+          key: ladder-recommender-${{ github.run_id }}
+          restore-keys: ladder-
+      - name: Meta de entrenamiento (70% más antiguo)
+        run: npx tsx scripts/reprocess_ladder_cache.ts --train-frac 0.7 --out-dir .cache/holdout
+      - name: Evaluar
+        env:
+          MAXM: ${{ github.event.inputs.max }}
+          DM_LADDER_META_FILE: .cache/holdout/ladderMeta.json
+        run: |
+          set -o pipefail
+          npx tsx scripts/eval_recommender.ts --dir .cache/ladder --holdout-dir .cache/holdout --max "$MAXM" --json eval_rec.json | tee eval_recommender.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recommender-eval
+          path: |
+            eval_recommender.txt
+            eval_rec.json
