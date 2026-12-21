@@ -311,6 +311,94 @@
     }
    ],
    "significant": true
+  },
+  {
+   "date": "2026-12-21",
+   "trainMatches": 28339,
+   "testMatches": 12149,
+   "accuracy": 0.5179,
+   "ci95": 0.0091,
+   "laneAccuracy": 0.4988,
+   "compAccuracy": 0.5209,
+   "blueRate": 0.4791,
+   "quartileAccuracy": [
+    0.5087,
+    0.5056,
+    0.5198,
+    0.5376
+   ],
+   "coefLane": -0.025,
+   "coefLaneCi95": 0.099,
+   "coefComp": 0.097,
+   "coefCompCi95": 0.04,
+   "relations": {
+    "coefSyn": 0.049,
+    "coefSynCi95": 0.057,
+    "coefCnt": 0.134,
+    "coefCntCi95": 0.061,
+    "accEngine": 0.518,
+    "accWithRelations": 0.5224,
+    "n": 3645
+   },
+   "refit": {
+    "engine": 0.5017,
+    "refit": 0.518,
+    "plusStrength": 0.5215,
+    "strengthCoef": 0.113,
+    "strengthCi95": 0.047
+   },
+   "weightMix": [
+    {
+     "lane": 0,
+     "train": 0.5273,
+     "test": 0.5061
+    },
+    {
+     "lane": 0.1,
+     "train": 0.5265,
+     "test": 0.5034
+    },
+    {
+     "lane": 0.2,
+     "train": 0.525,
+     "test": 0.504
+    },
+    {
+     "lane": 0.3,
+     "train": 0.5267,
+     "test": 0.507
+    },
+    {
+     "lane": 0.4,
+     "train": 0.5253,
+     "test": 0.5015
+    },
+    {
+     "lane": 0.5,
+     "train": 0.5219,
+     "test": 0.5021
+    }
+   ],
+   "learned": {
+    "n": 3645,
+    "lambda": 1,
+    "constant": {
+     "acc": 0.5160493827160494,
+     "logloss": 0.6927300568549732,
+     "brier": 0.24979139764230363
+    },
+    "engine": {
+     "acc": 0.5179698216735253,
+     "logloss": 0.6927538508961619,
+     "brier": 0.24980363706663064
+    },
+    "learned": {
+     "acc": 0.528395061728395,
+     "logloss": 0.6917891406920263,
+     "brier": 0.24932263607886804
+    }
+   },
+   "significant": true
   }
  ]
 }
