@@ -55659,26 +55659,6 @@ function formatSignedPoints(points) {
   const abs = Math.abs(rounded).toFixed(1);
   return rounded >= 0 ? `+${abs} pts` : `\u2212${abs} pts`;
 }
-function extractCanonicalBasis(championId) {
-  const basis = [];
-  try {
-    const ir = getCanonicalChampionIR(championId);
-    if (isFieldTrue(ir.survivability.inflatedResistancesTank)) basis.push("Frontline tanque");
-    if (isFieldTrue(ir.utility.hasAOEInitiation)) basis.push("Iniciaci\xF3n en \xE1rea");
-    if (isFieldTrue(ir.crowdControlSummary.disengagePeel)) basis.push("Peel/desenganche");
-    if (isFieldTrue(ir.damageProfile.trueDamageThreat) || isFieldTrue(ir.damageProfile.sustainedAntiTank)) {
-      basis.push("Anti-tanque");
-    }
-    if (isFieldTrue(ir.survivability.allyRescue) || isFieldTrue(ir.survivability.deathPrevention)) {
-      basis.push("Rescate aliado");
-    }
-    if (ir.damageProfile.primaryStyle.value === "MAGIC") basis.push("Da\xF1o m\xE1gico");
-    else if (ir.damageProfile.primaryStyle.value === "PHYSICAL") basis.push("Da\xF1o f\xEDsico");
-    else if (ir.damageProfile.primaryStyle.value === "MIXED") basis.push("Da\xF1o mixto");
-  } catch {
-  }
-  return basis.slice(0, 3);
-}
 function labelFor(c) {
   const prefix = formatSignedPoints(c.points);
   const mech = c.canonicalBasis && c.canonicalBasis.length > 0 ? ` [${c.canonicalBasis.join(", ")}]` : "";
@@ -55697,7 +55677,7 @@ function pickTopCausalReasons(components, limit = 3) {
   }));
 }
 function buildRecommendationScoreBreakdown(input) {
-  const basis = extractCanonicalBasis(input.championId);
+  const basis = [...input.canonicalBasis ?? []];
   const lanePoints = round2((input.laneValue - 50) * 0.4);
   const compPoints = round2((input.compValue - 50) * 0.6);
   const components = [];
@@ -55778,6 +55758,28 @@ function buildRecommendationScoreBreakdown(input) {
     },
     causalReasons: pickTopCausalReasons(components, 3)
   };
+}
+
+// src/engines/causalBasis.ts
+function extractCanonicalBasis(championId) {
+  const basis = [];
+  try {
+    const ir = getCanonicalChampionIR(championId);
+    if (isFieldTrue(ir.survivability.inflatedResistancesTank)) basis.push("Frontline tanque");
+    if (isFieldTrue(ir.utility.hasAOEInitiation)) basis.push("Iniciaci\xF3n en \xE1rea");
+    if (isFieldTrue(ir.crowdControlSummary.disengagePeel)) basis.push("Peel/desenganche");
+    if (isFieldTrue(ir.damageProfile.trueDamageThreat) || isFieldTrue(ir.damageProfile.sustainedAntiTank)) {
+      basis.push("Anti-tanque");
+    }
+    if (isFieldTrue(ir.survivability.allyRescue) || isFieldTrue(ir.survivability.deathPrevention)) {
+      basis.push("Rescate aliado");
+    }
+    if (ir.damageProfile.primaryStyle.value === "MAGIC") basis.push("Da\xF1o m\xE1gico");
+    else if (ir.damageProfile.primaryStyle.value === "PHYSICAL") basis.push("Da\xF1o f\xEDsico");
+    else if (ir.damageProfile.primaryStyle.value === "MIXED") basis.push("Da\xF1o mixto");
+  } catch {
+  }
+  return basis.slice(0, 3);
 }
 
 // src/engines/autonomousDraftEngine.ts
@@ -56370,6 +56372,7 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
     const sortScore = overall + flexBonus + comfortBonus + urgentResolutionBonus + compDeltaBonus - contradictionPenalty;
     const { scoreBreakdown, causalReasons } = buildRecommendationScoreBreakdown({
       championId: champ.id,
+      canonicalBasis: extractCanonicalBasis(champ.id),
       laneValue: laneRes.laneValue,
       compValue: compRes.compositionValue,
       overallScore: overall,

@@ -85,6 +85,7 @@ import type { SandboxDecisionContext } from '../teamPrep/types';
 import { recommendDecision } from './decision/decisionEngine';
 import { rankVal } from './decision/decisionHelpers';
 import { buildRecommendationScoreBreakdown } from './causalReasons';
+import { extractCanonicalBasis } from './causalBasis';
 
 const HYPERBOLE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bunstoppable\b(?!\s+(?:Force|Onslaught)\b)/gi, 'difícil de interrumpir'],
@@ -925,6 +926,7 @@ export function getBuilderRecommendationsDeterministic(
       const sortScore = overall + flexBonus + comfortBonus + urgentResolutionBonus + compDeltaBonus - contradictionPenalty;
       const { scoreBreakdown, causalReasons } = buildRecommendationScoreBreakdown({
         championId: champ.id,
+        canonicalBasis: extractCanonicalBasis(champ.id),
         laneValue: laneRes.laneValue,
         compValue: compRes.compositionValue,
         overallScore: overall,
