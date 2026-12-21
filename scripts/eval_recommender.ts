@@ -21,6 +21,7 @@ import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 import { ladderVs, setLadderRelationsForTest } from '../src/utils/ladderRelations';
 import {
   computeTrainingRoleStats,
+  splitTrainTest,
   evaluateRecommender,
   EVAL_ROLES,
   makeEngineRanker,
@@ -42,6 +43,7 @@ const holdoutDir = arg('holdout-dir', '');
 const maxMatches = Math.max(10, Number(arg('max', '400')));
 const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const jsonOut = arg('json', '');
+const CUT_MS: number = holdoutDir ? JSON.parse(fs.readFileSync(path.join(holdoutDir, 'cut.json'), 'utf8')).cutMs : 0;
 const trainFrac = Math.min(0.9, Math.max(0.1, Number(arg('train-frac', '0.7'))));
 
 const POS: Record<string, Role> = {
@@ -78,9 +80,6 @@ function loadFromLadderCache(): { entries: EvalDraftEntry[]; skipped: number; so
   if (minMaster > 0 && !ml.puuids.size) {
     console.warn('AVISO: sin listas Diamante 4+ (.cache/master): no se puede verificar el rango. Se evalúa SIN verificar.');
   }
-  const cutMs: number = holdoutDir
-    ? JSON.parse(fs.readFileSync(path.join(holdoutDir, 'cut.json'), 'utf8')).cutMs
-    : 0;
   if (holdoutDir && fs.existsSync(path.join(holdoutDir, 'ladderRelations.json'))) {
     setLadderRelationsForTest(JSON.parse(fs.readFileSync(path.join(holdoutDir, 'ladderRelations.json'), 'utf8')), null);
   }
@@ -92,11 +91,13 @@ function loadFromLadderCache(): { entries: EvalDraftEntry[]; skipped: number; so
     for (const f of fs.readdirSync(d)) if (f.endsWith('.json')) files.push(path.join(d, f));
   }
   files.sort();
-  const step = Math.max(1, Math.floor(files.length / maxMatches));
+  // Con holdout se leen TODAS las partidas (las anteriores al corte entrenan los baselines, las posteriores se evalúan).
+  const step = holdoutDir ? 1 : Math.max(1, Math.floor(files.length / maxMatches));
+  let testCount = 0;
 
   const entries: EvalDraftEntry[] = [];
   let skipped = 0;
-  for (let i = 0; i < files.length && entries.length < maxMatches; i += step) {
+  for (let i = 0; i < files.length && (holdoutDir ? testCount < maxMatches : entries.length < maxMatches); i += step) {
     let m: LadderMatch & { info?: { teams?: Array<{ teamId?: number; bans?: Array<{ championId?: number }> }> } };
     try {
       m = JSON.parse(fs.readFileSync(files[i], 'utf8'));
@@ -107,7 +108,6 @@ function loadFromLadderCache(): { entries: EvalDraftEntry[]; skipped: number; so
     const parts = m.info?.participants;
     if (minMaster > 0 && ml.puuids.size && masterCount(m, ml.puuids) < minMaster) { skipped++; continue; }
     const ts = m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0;
-    if (cutMs && ts < cutMs) { skipped++; continue; }
     if (!parts || parts.length !== 10 || m.info?.queueId !== 420 || (m.info?.gameDuration ?? 0) < 900) {
       skipped++;
       continue;
@@ -139,6 +139,7 @@ function loadFromLadderCache(): { entries: EvalDraftEntry[]; skipped: number; so
       return out;
     };
 
+    if (ts >= CUT_MS) testCount++;
     entries.push({
       id: path.basename(files[i], '.json'),
       blue: blueClean,
@@ -256,9 +257,8 @@ function main(): void {
   }
 
   // Corte temporal entrenamiento (para baselines sin fuga) / prueba (evaluación).
-  const cutIdx = Math.max(1, Math.floor(entries.length * trainFrac));
-  const trainEntries = holdoutDir ? entries : entries.slice(0, cutIdx);
-  const testEntries = (holdoutDir ? entries : entries.slice(cutIdx)).slice(0, maxMatches);
+  // CON holdout: entrenan los baselines SOLO las partidas anteriores al corte y se evalúan las posteriores (antes se entrenaba con las mismas partidas de prueba: fuga).
+  const { trainEntries, testEntries } = splitTrainTest(entries, { cutMs: holdoutDir ? CUT_MS : 0, trainFrac, maxTest: maxMatches });
   const baselineStats = computeTrainingRoleStats(trainEntries, 40);
 
   if (draftsFile) {

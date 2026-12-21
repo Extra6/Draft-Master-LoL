@@ -9,7 +9,7 @@
 
 import assert from 'node:assert/strict';
 import type { Champion, Role } from '../src/types';
-import {
+import { splitTrainTest,
   buildMaskedDraft,
   computeRankAndPercentile,
   computeTrainingRoleStats,
@@ -162,6 +162,18 @@ function run(): void {
     assert.equal(rep.meanPercentile, 0.5);
     assert.equal(rep.inRankedRate, 0);
     assert.equal(rep.winnerMinusLoser.meanDiff, 0);
+  });
+
+  check('splitTrainTest: sin fuga (train < corte ≤ test) y respeta el máximo de prueba', () => {
+    const es = Array.from({ length: 100 }, (_, i) => ({ id: `e${i}`, timestampMs: 1000 + i }));
+    const h = splitTrainTest(es, { cutMs: 1070, trainFrac: 0.7, maxTest: 20 });
+    assert.equal(h.trainEntries.length, 70);
+    assert.equal(h.testEntries.length, 20);
+    const trainIds = new Set(h.trainEntries.map((e) => e.id));
+    assert.ok(h.testEntries.every((e) => !trainIds.has(e.id) && e.timestampMs >= 1070), 'ninguna partida de prueba entrena un baseline');
+    const f = splitTrainTest([...es].reverse(), { trainFrac: 0.7, maxTest: 1000 });
+    assert.equal(f.trainEntries.length + f.testEntries.length, 100);
+    assert.ok(Math.max(...f.trainEntries.map((e) => e.timestampMs)) < Math.min(...f.testEntries.map((e) => e.timestampMs)));
   });
 
   console.log(`\ntest_eval_recommender: ${passed}/${passed} checks passed.`);

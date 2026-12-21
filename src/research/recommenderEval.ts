@@ -487,3 +487,23 @@ export function makeRandomRanker(seed = 20261220): CandidateRanker {
       .map((x) => x.id);
   };
 }
+
+/**
+ * Separa entrenamiento (para los baselines) y prueba SIN solaparse.
+ * Con `cutMs` (holdout): entrena lo anterior al corte y evalúa lo posterior. Sin él: corte por fracción sobre el orden temporal.
+ * Regla de fuga: ninguna partida evaluada puede haber entrenado a un baseline.
+ */
+export function splitTrainTest<T extends { timestampMs: number }>(
+  entries: readonly T[],
+  opts: { cutMs?: number; trainFrac: number; maxTest: number }
+): { trainEntries: T[]; testEntries: T[] } {
+  const sorted = [...entries].sort((a, b) => a.timestampMs - b.timestampMs);
+  if (opts.cutMs) {
+    return {
+      trainEntries: sorted.filter((e) => e.timestampMs < (opts.cutMs as number)),
+      testEntries: sorted.filter((e) => e.timestampMs >= (opts.cutMs as number)).slice(0, opts.maxTest),
+    };
+  }
+  const cutIdx = Math.max(1, Math.floor(sorted.length * opts.trainFrac));
+  return { trainEntries: sorted.slice(0, cutIdx), testEntries: sorted.slice(cutIdx).slice(0, opts.maxTest) };
+}
