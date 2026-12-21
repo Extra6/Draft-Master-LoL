@@ -56330,8 +56330,9 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
     return { champ: c, roleAssess, cap: cap2, lp, screenScore };
   }).filter((x) => Boolean(x)).sort((a, b) => b.screenScore - a.screenScore);
   const winrateBlend = Math.min(1, Math.max(0, scenarioContext?.winrateBlend ?? 0));
-  const basePool = screenedAll.slice(0, 26);
-  const edgeExtras = winrateBlend > 0 ? screenedAll.slice(26).map((x) => ({ x, edge: ladderChampionEdge(x.champ.id, targetSlot) ?? 0 })).sort((a, b) => b.edge - a.edge).slice(0, 10).map((e) => e.x) : [];
+  const prescreenSize = Math.min(173, Math.max(1, Math.floor(scenarioContext?.prescreenSize ?? 26)));
+  const basePool = screenedAll.slice(0, prescreenSize);
+  const edgeExtras = winrateBlend > 0 ? screenedAll.slice(prescreenSize).map((x) => ({ x, edge: ladderChampionEdge(x.champ.id, targetSlot) ?? 0 })).sort((a, b) => b.edge - a.edge).slice(0, 10).map((e) => e.x) : [];
   const preScreenedPool = [...basePool, ...edgeExtras];
   const compBeforeOnce = allyKnown.length > 0 ? evaluateCompositionValue2({ allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side }) : void 0;
   const scoredCandidates = preScreenedPool.map(({ champ, roleAssess, cap: cap2, lp }) => {
@@ -56424,7 +56425,7 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
   const validRecs = [];
   const acceptedItems = [];
   for (const item of scoredCandidates) {
-    if (validRecs.length >= Math.max(1, Math.min(26, scenarioContext?.maxPickRecs ?? 4))) break;
+    if (validRecs.length >= Math.max(1, Math.min(Math.max(26, prescreenSize), scenarioContext?.maxPickRecs ?? 4))) break;
     const { champ, roleAssess, cap: cap2, lp, laneRes, compRes, delta, afterState, overall } = item;
     const dmg = cap2.damageProfile?.dealsPhysical && cap2.damageProfile?.dealsMagic ? "Hybrid" : cap2.damageProfile?.primaryStyle === "MAGIC" ? "AP" : "AD";
     const resolvedTag = delta.resolvedNeeds.length > 0 ? `Cubre: ${delta.resolvedNeeds.join(", ")}. ` : "";

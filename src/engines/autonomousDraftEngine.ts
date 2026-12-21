@@ -681,6 +681,8 @@ export function getBuilderRecommendationsDeterministic(
      * (winrate contraído, ladderChampionEdge). 0 = solo motor (comportamiento actual). Se mide con scripts/eval_recommender.ts.
      */
     winrateBlend?: number;
+    /** EXPERIMENTAL: cuántos candidatos puntúa el motor (por defecto 26; 173 = todo el pool). Más candidatos = más latencia. */
+    prescreenSize?: number;
     /** Máximo de picks devueltos (por defecto 4; el motor evalúa hasta 26 candidatos). */
     maxPickRecs?: number;
   }
@@ -868,10 +870,11 @@ export function getBuilderRecommendationsDeterministic(
     .filter((x): x is NonNullable<typeof x> => Boolean(x))
     .sort((a, b) => b.screenScore - a.screenScore);
   const winrateBlend = Math.min(1, Math.max(0, scenarioContext?.winrateBlend ?? 0));
-  const basePool = screenedAll.slice(0, 26);
+  const prescreenSize = Math.min(173, Math.max(1, Math.floor(scenarioContext?.prescreenSize ?? 26)));
+  const basePool = screenedAll.slice(0, prescreenSize);
   // Con mezcla activa, los 10 campeones viables con mayor fuerza de ladder en el rol que quedaron fuera del pre-screen entran como candidatos.
   const edgeExtras = winrateBlend > 0
-    ? screenedAll.slice(26).map(x => ({ x, edge: ladderChampionEdge(x.champ.id, targetSlot) ?? 0 })).sort((a, b) => b.edge - a.edge).slice(0, 10).map(e => e.x)
+    ? screenedAll.slice(prescreenSize).map(x => ({ x, edge: ladderChampionEdge(x.champ.id, targetSlot) ?? 0 })).sort((a, b) => b.edge - a.edge).slice(0, 10).map(e => e.x)
     : [];
   const preScreenedPool = [...basePool, ...edgeExtras];
 
@@ -983,7 +986,7 @@ export function getBuilderRecommendationsDeterministic(
   const acceptedItems: typeof scoredCandidates = [];
 
   for (const item of scoredCandidates) {
-    if (validRecs.length >= Math.max(1, Math.min(26, scenarioContext?.maxPickRecs ?? 4))) break;
+    if (validRecs.length >= Math.max(1, Math.min(Math.max(26, prescreenSize), scenarioContext?.maxPickRecs ?? 4))) break;
     const { champ, roleAssess, cap, lp, laneRes, compRes, delta, afterState, overall } = item;
     const dmg =
       cap.damageProfile?.dealsPhysical && cap.damageProfile?.dealsMagic
