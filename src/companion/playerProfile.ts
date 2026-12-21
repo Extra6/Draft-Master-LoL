@@ -7,6 +7,7 @@
  */
 import type { Role, BuilderRecommendation, UserSettings } from '../types';
 import { resolveDraftmasterChampionId } from '../utils/championNumericKeys';
+import { applyPersonalReason } from '../engines/causalReasons';
 
 export interface LcuMasteryEntry { championId: number; championLevel?: number; championPoints?: number; lastPlayTime?: number }
 export interface LcuMatchParticipant {
@@ -187,7 +188,15 @@ export function personalizeRecommendations(recs: BuilderRecommendation[], profil
     const base = typeof r.overallScore === 'number' ? r.overallScore : 50;
     // Sin datos del jugador no se castiga a nadie: el ajuste solo opera si hay perfil.
     const bonus = profile.hasData ? Math.round(comfortBonus(c) * masteryWeight * 10) / 10 : 0;
-    return { ...r, baseScore: base, overallScore: base + bonus, personal: { comfort, bonus, note: profile.hasData ? noteFor(c, comfort) : '' } };
+    const note = profile.hasData ? noteFor(c, comfort) : '';
+    const updated = profile.hasData ? applyPersonalReason(r.scoreBreakdown, bonus, note) : null;
+    return {
+      ...r,
+      baseScore: base,
+      overallScore: base + bonus,
+      ...(updated ? { scoreBreakdown: updated.scoreBreakdown, causalReasons: updated.causalReasons } : {}),
+      personal: { comfort, bonus, note },
+    };
   });
   return out.sort((a, b) => (b.overallScore ?? 0) - (a.overallScore ?? 0));
 }

@@ -84,6 +84,7 @@ import {
 import type { SandboxDecisionContext } from '../teamPrep/types';
 import { recommendDecision } from './decision/decisionEngine';
 import { rankVal } from './decision/decisionHelpers';
+import { buildRecommendationScoreBreakdown } from './causalReasons';
 
 const HYPERBOLE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bunstoppable\b(?!\s+(?:Force|Onslaught)\b)/gi, 'difícil de interrumpir'],
@@ -921,6 +922,25 @@ export function getBuilderRecommendationsDeterministic(
       const contradictionPenalty = afterState.identity.contradictions.length * 4;
       const compDeltaBonus = Math.max(-5, Math.min(8, delta.deltaComp * 0.4));
 
+      const sortScore = overall + flexBonus + comfortBonus + urgentResolutionBonus + compDeltaBonus - contradictionPenalty;
+      const { scoreBreakdown, causalReasons } = buildRecommendationScoreBreakdown({
+        championId: champ.id,
+        laneValue: laneRes.laneValue,
+        compValue: compRes.compositionValue,
+        overallScore: overall,
+        sortScore,
+        directOpponent,
+        laneHighlight: laneRes.advantages[0] || null,
+        resolvedNeeds: delta.resolvedNeeds,
+        contradictions: afterState.identity.contradictions,
+        deltaComp: delta.deltaComp,
+        compDeltaBonus,
+        flexBonus,
+        comfortBonus,
+        urgentResolutionBonus,
+        contradictionPenalty,
+      });
+
       return {
         champ,
         roleAssess,
@@ -931,7 +951,9 @@ export function getBuilderRecommendationsDeterministic(
         delta,
         afterState,
         overall,
-        sortScore: overall + flexBonus + comfortBonus + urgentResolutionBonus + compDeltaBonus - contradictionPenalty,
+        sortScore,
+        scoreBreakdown,
+        causalReasons,
       };
     })
     .sort((a, b) => b.sortScore - a.sortScore);
@@ -989,6 +1011,8 @@ export function getBuilderRecommendationsDeterministic(
       timingCost: afterState.waitingRisk.level !== 'LOW' ? afterState.waitingRisk.reason : undefined,
       marginalTradeOff: sanitizeCompetitiveProse(marginalTradeOff),
       equivalenceNote,
+      causalReasons: item.causalReasons,
+      scoreBreakdown: item.scoreBreakdown,
     };
 
     const matchupGuard = validateCandidateMatchupExplanation(

@@ -111,7 +111,11 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
         {recs.length === 0 && <li className="text-lo-silver text-[11px]">{emptyText ?? t('overlay.rec.loading')}</li>}
         {recs.map((r, i) => {
           const c = champ(r.championId);
-          const line = r.resolvedNeeds?.[0] ? `+ ${r.resolvedNeeds[0]}` : r.reasoning;
+          const line = !isBan && r.causalReasons?.[0]
+            ? r.causalReasons[0].label
+            : r.resolvedNeeds?.[0]
+            ? `+ ${r.resolvedNeeds[0]}`
+            : r.reasoning;
           const pc = profile.champions[r.championId];
           const score = Math.round(r.overallScore ?? r.baseScore);
           const isOpen = open === r.championId;
@@ -136,6 +140,15 @@ function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isB
               </button>
               {isOpen && (
                 <div data-testid="overlay-rec-detail" className="px-2 pb-2 pt-0.5 space-y-1 text-[10px] text-lo-silver border-t border-white/10">
+                  {!isBan && r.causalReasons && r.causalReasons.length > 0 && (
+                    <ul data-testid="overlay-causal-reasons" className="space-y-0.5 pb-1 border-b border-white/5">
+                      {r.causalReasons.map((cr) => (
+                        <li key={cr.id} className={cr.direction === 'POSITIVE' ? 'text-emerald-300' : 'text-red-300'}>
+                          {cr.label}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <p className="text-lo-beige leading-snug">{r.reasoning}</p>
                   {r.resolvedNeeds && r.resolvedNeeds.length > 0 && <p><b className="text-emerald-300">{t('ovl.det.covers')}</b> {r.resolvedNeeds.join(' · ')}</p>}
                   {r.unresolvedWeaknesses && r.unresolvedWeaknesses.length > 0 && <p><b className="text-amber-300">{t('ovl.det.lacks')}</b> {r.unresolvedWeaknesses.join(' · ')}</p>}

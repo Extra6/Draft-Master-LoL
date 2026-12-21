@@ -275,6 +275,10 @@ export interface BuilderRecommendation {
   timingCost?: string;
   marginalTradeOff?: string;
   equivalenceNote?: string;
+  /** Etapa 2: top 2–3 contribuciones reales cuantificadas al puntaje (de CanonicalChampionIR y score). */
+  causalReasons?: import('./engines/causalReasons').CausalReason[];
+  /** Etapa 2: desglose aditivo completo reconciliado con `sortScore`. */
+  scoreBreakdown?: import('./engines/causalReasons').RecommendationScoreBreakdown;
 }
 
 export interface CompositionAnalysis {

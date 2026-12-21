@@ -38813,13 +38813,13 @@ function computePickEvolutionDelta(params) {
   const pickedName = pickedObj.name || pickedChampId;
   const compBeforeEval = precomputedCompBefore ?? (allyTeamBefore.length > 0 ? evaluateCompositionValue2({ allyTeam: allyTeamBefore, enemyTeam, allySide: side }) : { compositionValue: 50, primaryWinCondition: "UNRESOLVED", realizations: [] });
   const compAfterEval = precomputedCompAfter ?? evaluateCompositionValue2({ allyTeam: allyTeamAfter, enemyTeam, draft, boardIR, allySide: side });
-  const round1 = (n) => Math.round(n * 10) / 10;
-  const resolvedCompAfter = typeof compScoreAfter === "number" ? round1(compScoreAfter) : compAfterEval.compositionValue;
-  const deltaComp = round1(resolvedCompAfter - compBeforeEval.compositionValue);
-  const deltaLane = round1(laneScore - 50);
+  const round12 = (n) => Math.round(n * 10) / 10;
+  const resolvedCompAfter = typeof compScoreAfter === "number" ? round12(compScoreAfter) : compAfterEval.compositionValue;
+  const deltaComp = round12(resolvedCompAfter - compBeforeEval.compositionValue);
+  const deltaLane = round12(laneScore - 50);
   const overallBefore = allyTeamBefore.length > 0 ? computeOverallValue(50, compBeforeEval.compositionValue) : 50;
   const overallAfter = computeOverallValue(laneScore, resolvedCompAfter);
-  const deltaOverall = round1(overallAfter - overallBefore);
+  const deltaOverall = round12(overallAfter - overallBefore);
   const stateBefore = precomputedStateBefore ?? computeTeamStrategicState({
     allyTeam: allyTeamBefore,
     enemyTeam,
@@ -38868,8 +38868,8 @@ function computePickEvolutionDelta(params) {
   const highestPriorityNextPick = nextUrgent ? `Priorizar ${nextUrgent.label} en ${nextUrgent.openRolesEligible.join(" / ") || "los pr\xF3ximos turnos"}.` : stateAfter.openRoles.length > 0 ? `Consolidar ${primaryAfter?.labelEs || "el plan principal"} en ${stateAfter.openRoles.join(", ")}.` : "Draft completo: enfocar ejecuci\xF3n en control de oleadas, visi\xF3n y picos de poder.";
   const roleTag = roleConfirmed ? pickedRole : "rol sin confirmar";
   const whatChanged = resolvedNeeds.length > 0 ? `${pickedName} (${roleTag}) resuelve ${resolvedNeeds.join(", ")} (${deltaComp >= 0 ? "+" : ""}${deltaComp} pts comp) y orienta el equipo hacia ${primaryAfter?.labelEs || stateAfter.identity.primaryIdentity}.` : `${pickedName} (${roleTag}) ajusta el perfil colectivo (${deltaComp >= 0 ? "+" : ""}${deltaComp} pts comp) hacia ${stateAfter.identity.primaryIdentity}.`;
-  const altDelta = typeof bestAlternativeOverall === "number" ? round1(bestAlternativeOverall - overallAfter) : null;
-  const alternativeComparison = bestAlternativeName ? altDelta !== null ? `Con ${bestAlternativeName} (${round1(bestAlternativeOverall)}/100) el impacto global habr\xEDa sido ${altDelta >= 0 ? "+" : ""}${altDelta} pts respecto a ${pickedName} (${round1(overallAfter)}/100).` : `Alternativa directa en ese turno: ${bestAlternativeName}.` : void 0;
+  const altDelta = typeof bestAlternativeOverall === "number" ? round12(bestAlternativeOverall - overallAfter) : null;
+  const alternativeComparison = bestAlternativeName ? altDelta !== null ? `Con ${bestAlternativeName} (${round12(bestAlternativeOverall)}/100) el impacto global habr\xEDa sido ${altDelta >= 0 ? "+" : ""}${altDelta} pts respecto a ${pickedName} (${round12(overallAfter)}/100).` : `Alternativa directa en ese turno: ${bestAlternativeName}.` : void 0;
   return {
     whatChanged,
     deltaLane,
@@ -40222,14 +40222,14 @@ function buildDraftEvidencePackage(state, selectedChamp, role, allChampions, goa
     const improves = [];
     const sacrifices = [];
     const supportingEvidence = [...mechEvidenceNotes];
-    const round1 = (n) => Math.round(n * 10) / 10;
-    const laneDiff = round1(candLaneScore - engineLaneValue);
+    const round12 = (n) => Math.round(n * 10) / 10;
+    const laneDiff = round12(candLaneScore - engineLaneValue);
     if (laneDiff > 3) {
       improves.push(`Valor de l\xEDnea superior (+${laneDiff} pts vs ${selectedChamp}) en ${role}.`);
     } else if (laneDiff < -3) {
       sacrifices.push(`Cede estabilidad/presi\xF3n de l\xEDnea (${laneDiff} pts vs ${selectedChamp}).`);
     }
-    const compDiff = round1(candComp.compositionValue - engineCompositionValue);
+    const compDiff = round12(candComp.compositionValue - engineCompositionValue);
     if (compDiff > 3) {
       improves.push(`Mayor encaje estructural 5v5 (+${compDiff} pts de composici\xF3n).`);
     } else if (compDiff < -3) {
@@ -55646,6 +55646,140 @@ function recommendDecision(draft, roster, params) {
   return assemble(outcome, draft, champs, options);
 }
 
+// src/engines/causalReasons.ts
+var ZERO_EPS = 0.05;
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+function formatSignedPoints(points) {
+  const rounded = round1(points);
+  const abs = Math.abs(rounded).toFixed(1);
+  return rounded >= 0 ? `+${abs} pts` : `\u2212${abs} pts`;
+}
+function extractCanonicalBasis(championId) {
+  const basis = [];
+  try {
+    const ir = getCanonicalChampionIR(championId);
+    if (isFieldTrue(ir.survivability.inflatedResistancesTank)) basis.push("Frontline tanque");
+    if (isFieldTrue(ir.utility.hasAOEInitiation)) basis.push("Iniciaci\xF3n en \xE1rea");
+    if (isFieldTrue(ir.crowdControlSummary.disengagePeel)) basis.push("Peel/desenganche");
+    if (isFieldTrue(ir.damageProfile.trueDamageThreat) || isFieldTrue(ir.damageProfile.sustainedAntiTank)) {
+      basis.push("Anti-tanque");
+    }
+    if (isFieldTrue(ir.survivability.allyRescue) || isFieldTrue(ir.survivability.deathPrevention)) {
+      basis.push("Rescate aliado");
+    }
+    if (ir.damageProfile.primaryStyle.value === "MAGIC") basis.push("Da\xF1o m\xE1gico");
+    else if (ir.damageProfile.primaryStyle.value === "PHYSICAL") basis.push("Da\xF1o f\xEDsico");
+    else if (ir.damageProfile.primaryStyle.value === "MIXED") basis.push("Da\xF1o mixto");
+  } catch {
+  }
+  return basis.slice(0, 3);
+}
+function labelFor(c) {
+  const prefix = formatSignedPoints(c.points);
+  const mech = c.canonicalBasis && c.canonicalBasis.length > 0 ? ` [${c.canonicalBasis.join(", ")}]` : "";
+  return `${prefix} \xB7 ${c.evidence}${mech}`;
+}
+function pickTopCausalReasons(components, limit = 3) {
+  return components.filter((c) => Number.isFinite(c.points) && Math.abs(c.points) >= ZERO_EPS).sort((a, b) => {
+    const diff = Math.abs(b.points) - Math.abs(a.points);
+    if (Math.abs(diff) > 1e-9) return diff;
+    return a.id.localeCompare(b.id);
+  }).slice(0, Math.max(1, limit)).map((c) => ({
+    ...c,
+    points: round2(c.points),
+    direction: c.points >= 0 ? "POSITIVE" : "NEGATIVE",
+    label: labelFor(c)
+  }));
+}
+function buildRecommendationScoreBreakdown(input) {
+  const basis = extractCanonicalBasis(input.championId);
+  const lanePoints = round2((input.laneValue - 50) * 0.4);
+  const compPoints = round2((input.compValue - 50) * 0.6);
+  const components = [];
+  if (Math.abs(lanePoints) >= ZERO_EPS) {
+    const oppTxt = input.directOpponent ? ` vs ${input.directOpponent}` : " en blind";
+    const detail = input.laneHighlight ? `: ${input.laneHighlight}` : "";
+    components.push({
+      id: "LANE_VALUE",
+      points: lanePoints,
+      evidence: `L\xEDnea ${Math.round(input.laneValue)}/100${oppTxt}${detail}`
+    });
+  }
+  if (Math.abs(compPoints) >= ZERO_EPS) {
+    components.push({
+      id: "COMP_VALUE",
+      points: compPoints,
+      evidence: `Composici\xF3n ${Math.round(input.compValue)}/100`,
+      canonicalBasis: basis.length > 0 ? basis : void 0
+    });
+  }
+  if (Math.abs(input.urgentResolutionBonus) >= ZERO_EPS && input.resolvedNeeds.length > 0) {
+    components.push({
+      id: "URGENT_NEED_RESOLVED",
+      points: round2(input.urgentResolutionBonus),
+      evidence: `Cubre necesidad urgente: ${input.resolvedNeeds.join(", ")}`,
+      canonicalBasis: basis.length > 0 ? basis : void 0
+    });
+  }
+  if (Math.abs(input.compDeltaBonus) >= ZERO_EPS) {
+    const sign = input.deltaComp >= 0 ? "+" : "";
+    components.push({
+      id: "COMP_DELTA",
+      points: round2(input.compDeltaBonus),
+      evidence: `Impacto marginal de comp (${sign}${round1(input.deltaComp)} \u0394comp \xD7 0.4)`,
+      canonicalBasis: basis.length > 0 ? basis : void 0
+    });
+  }
+  if (Math.abs(input.contradictionPenalty) >= ZERO_EPS && input.contradictions.length > 0) {
+    components.push({
+      id: "CONTRADICTION_PENALTY",
+      points: round2(-Math.abs(input.contradictionPenalty)),
+      evidence: `Contradicci\xF3n estructural: ${input.contradictions[0]}`
+    });
+  }
+  if (Math.abs(input.flexBonus) >= ZERO_EPS) {
+    components.push({
+      id: "FLEX_GOAL",
+      points: round2(input.flexBonus),
+      evidence: "Alineado con objetivo flex / ambig\xFCedad de l\xEDneas"
+    });
+  }
+  if (Math.abs(input.comfortBonus) >= ZERO_EPS) {
+    components.push({
+      id: "COMFORT_SETTING",
+      points: round2(input.comfortBonus),
+      evidence: "Campe\xF3n marcado en confort del jugador"
+    });
+  }
+  const personal = input.personalBonus ?? 0;
+  if (Math.abs(personal) >= ZERO_EPS) {
+    components.push({
+      id: "PERSONAL_MASTERY",
+      points: round2(personal),
+      evidence: input.personalNote ? `Perfil personal: ${input.personalNote}` : "Ajuste por perfil personal"
+    });
+  }
+  const sumComponents = components.reduce((s, c) => s + c.points, 0);
+  const targetTotal = input.sortScore + personal;
+  const roundingDelta = round2(targetTotal - (50 + sumComponents));
+  return {
+    scoreBreakdown: {
+      baseScore: 50,
+      overallScore: input.overallScore,
+      sortScore: round2(targetTotal),
+      roundingDelta,
+      components,
+      reconciledTotal: round2(50 + sumComponents + roundingDelta)
+    },
+    causalReasons: pickTopCausalReasons(components, 3)
+  };
+}
+
 // src/engines/autonomousDraftEngine.ts
 var HYPERBOLE_REPLACEMENTS = [
   [/\bunstoppable\b(?!\s+(?:Force|Onslaught)\b)/gi, "dif\xEDcil de interrumpir"],
@@ -56233,6 +56367,24 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
     const urgentResolutionBonus = delta.resolvedNeeds.length * 3.5;
     const contradictionPenalty = afterState.identity.contradictions.length * 4;
     const compDeltaBonus = Math.max(-5, Math.min(8, delta.deltaComp * 0.4));
+    const sortScore = overall + flexBonus + comfortBonus + urgentResolutionBonus + compDeltaBonus - contradictionPenalty;
+    const { scoreBreakdown, causalReasons } = buildRecommendationScoreBreakdown({
+      championId: champ.id,
+      laneValue: laneRes.laneValue,
+      compValue: compRes.compositionValue,
+      overallScore: overall,
+      sortScore,
+      directOpponent,
+      laneHighlight: laneRes.advantages[0] || null,
+      resolvedNeeds: delta.resolvedNeeds,
+      contradictions: afterState.identity.contradictions,
+      deltaComp: delta.deltaComp,
+      compDeltaBonus,
+      flexBonus,
+      comfortBonus,
+      urgentResolutionBonus,
+      contradictionPenalty
+    });
     return {
       champ,
       roleAssess,
@@ -56243,7 +56395,9 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
       delta,
       afterState,
       overall,
-      sortScore: overall + flexBonus + comfortBonus + urgentResolutionBonus + compDeltaBonus - contradictionPenalty
+      sortScore,
+      scoreBreakdown,
+      causalReasons
     };
   }).sort((a, b) => b.sortScore - a.sortScore);
   const validRecs = [];
@@ -56277,7 +56431,9 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
       enemyResponseRisk: delta.enemyBestResponseNow,
       timingCost: afterState.waitingRisk.level !== "LOW" ? afterState.waitingRisk.reason : void 0,
       marginalTradeOff: sanitizeCompetitiveProse(marginalTradeOff),
-      equivalenceNote
+      equivalenceNote,
+      causalReasons: item.causalReasons,
+      scoreBreakdown: item.scoreBreakdown
     };
     const matchupGuard = validateCandidateMatchupExplanation(
       candidate,
