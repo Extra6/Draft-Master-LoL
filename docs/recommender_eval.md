@@ -48,3 +48,13 @@ Conclusión: aun puntuando todo el pool, el score contextual del motor no separa
 | Winrate de rol | +2,24 [+0,64, +3,84] |
 
 Conclusión: ninguna de las dos opciones cambia el resultado (diferencia ≤0,03 pp, muy por dentro del IC). No hay evidencia para activarlas; siguen OFF. Tampoco empeoran. Su justificación, si la hay, es de coherencia (doble conteo, escalones), no de predicción. Nota: el motor solo tiene señal significativa en ADC (+2,99 [+0,65, +5,32]); en los demás roles el IC cruza 0.
+
+## Señal por componente y por rol (role-signal, run 50977409935, n≈400 por rol, prescreenSize=173)
+
+Δpct (ganador−perdedor) con IC95 pareado. El motor completo (TOTAL_SORT_SCORE) no es significativo en ningún rol: TOP −0,57, JUNGLE −1,16, MID −2,23, ADC −0,53, SUPPORT +2,00 (todos con IC que cruza 0). El +2,99 que se vio en ADC con el top-26 no se sostiene al puntuar el pool completo.
+
+Único componente con IC que no cruza 0: MID COMP_VALUE/COMP_DELTA = −3,78 [−7,25, −0,30] (señal inversa). Con ~30 comparaciones (6 componentes × 5 roles) se espera ~1,5 falsos positivos al 95 %: es una pista a replicar en una muestra aparte, no una conclusión. No se cambió nada por esto.
+
+## engine-research (run 50977413071, 2026-12-22)
+
+Backtest sin fuga: acierto 51,6 % ± 1,0 (n=9709), señal significativa contra 50 %. Ninguna de las 10 variantes de ideas supera al motor actual (varias son "PEOR" por z). Pesos línea/composición: 52,6–53,0 % en prueba para todos los pesos, empate estadístico.
