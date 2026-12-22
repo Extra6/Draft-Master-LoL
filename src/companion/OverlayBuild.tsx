@@ -103,7 +103,7 @@ export default function OverlayBuild({
           : t('ovl.state.SIN_BUILD_FIABLE');
 
   return (
-    <div data-testid="overlay-build" className="space-y-1.5">
+    <div data-testid="overlay-build" className="space-y-1">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-bold text-lo-gold">{championName}</span>
         <span data-testid={`overlay-build-state-${source.state}`} className={`text-[9px] font-mono uppercase rounded border px-1.5 py-0.5 ${stateClass}`}>
@@ -111,17 +111,17 @@ export default function OverlayBuild({
         </span>
       </div>
       {source.isFallbackToPrimary && (
-        <div data-testid="overlay-build-fallback" className="text-[10px] leading-tight rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1.5 py-0.5">
+        <div data-testid="overlay-build-fallback" className="text-[10px] leading-tight rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1.5 py-px">
           {t('ovl.build.fallback', { role, primary: source.sourceRole, n: source.games })}
         </div>
       )}
       {source.state === 'MUESTRA_BAJA' && (
-        <div data-testid="overlay-build-lowsample" className="text-[10px] leading-tight rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1.5 py-0.5">
+        <div data-testid="overlay-build-lowsample" className="text-[10px] leading-tight rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1.5 py-px">
           {t('ovl.build.lowSample', { n: source.games })}
         </div>
       )}
       {source.patchStatus.hasRecentChange && (
-        <div data-testid="overlay-build-patchchange" className="text-[10px] leading-tight rounded border border-sky-400/40 bg-sky-500/10 text-sky-200 px-1.5 py-0.5">
+        <div data-testid="overlay-build-patchchange" className="text-[10px] leading-tight rounded border border-sky-400/40 bg-sky-500/10 text-sky-200 px-1.5 py-px">
           {source.patchStatus.hasBigChange
             ? t('ovl.build.patchBig', { patches: source.patchStatus.bigPatches.join(', ') })
             : t('ovl.build.patchChange', { patches: source.patchStatus.changedPatches.join(', ') })}
