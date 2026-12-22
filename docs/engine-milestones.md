@@ -30,7 +30,7 @@ Precisión, Brier y log loss se calculan sobre la misma muestra (partidas en com
 
 | Opción / ranker (22/12) | Estado | Métrica |
 |---|---|---|
-| `compWeight` (scenarioContext, default undefined = idéntico) | pendiente de medir | eval_recommender n=800: variantes MID=0, MID=0,5, todos=0,5 (replicar la señal inversa de MID COMP_VALUE en muestra aparte) |
-| Rankers cruce directo / sinergia / ambos (solo investigación, sin fuga: estadísticas solo de entrenamiento) | pendiente de medir | eval_recommender n=800: Δpct vs winrate de rol +2,24 [+0,64, +3,84]; limitación: la métrica enmascara 1 pick de un draft completo, el rival de línea casi siempre está visible |
+| `compWeight` (scenarioContext, default undefined = idéntico) | medido (run 51008428975): sin efecto, Δpct +0,73 a +0,75 vs motor +0,76; señal inversa de MID no replicada | n=800, todas n.s. |
+| Rankers cruce directo / sinergia / ambos (solo investigación, sin fuga: estadísticas solo de entrenamiento) | medido: +2,64 / +2,54 / +2,98 vs winrate +2,24; IC solapados, sin evidencia de superar al winrate; pendiente comparación pareada | limitación: la métrica enmascara 1 pick de un draft completo, el rival de línea casi siempre está visible |
 | `recommendMode` en overlay (engine por defecto; hybrid = 50/50; winrate) | disponible, default sin cambios | evidencia: híbridos sobre pool completo +1,57 (50 %) y +2,02 (75 %), winrate +2,24; efecto chico |
 

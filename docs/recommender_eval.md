@@ -69,3 +69,18 @@ Backtest sin fuga: acierto 51,6 % ± 1,0 (n=9709), señal significativa contra 5
 | + flexRolesFromLadder + secundarios (69 pares) | −0,34 [−1,31, +0,63] |
 
 Ninguna mejora al motor; los dos flex lo dejan en cero o ligeramente peor (no significativo). Siguen OFF y no hay evidencia para activarlas. Híbridos: sin cambios respecto de lo ya documentado (50 % sobre pool completo +1,57; 75 % +2,02; top-26 +2,19 a +2,23).
+
+## Ronda 3 (n=800, run 51008428975, 22/12)
+
+| Variante | Δpct [IC95] |
+|---|---|
+| Winrate de rol (referencia) | +2,24 [+0,64, +3,84] |
+| + cruce directo de línea | +2,64 [+0,67, +4,60] |
+| + sinergia con aliados | +2,54 [+0,66, +4,42] |
+| + cruce + sinergia | +2,98 [+0,92, +5,04] |
+| Motor + compWeight MID=0 / MID=0,5 / todos=0,5 | +0,73 / +0,75 / +0,75 (n.s.) |
+
+- `compWeight` no cambia nada medible: la señal inversa de MID COMP_VALUE vista en role-signal no se replica como efecto sobre el ranking final. Se descarta como hipótesis accionable.
+- Cruce y sinergia dan puntos centrales mayores que el winrate solo (+0,3 a +0,7 pp), pero los intervalos se solapan casi por completo: no hay evidencia de que superen al winrate de rol. No se comparó de forma pareada contra el winrate (pendiente).
+- Limitación de la métrica para estos dos rankers: se enmascara 1 pick de un draft completo, así que el rival de línea y los aliados casi siempre están visibles; en un draft real esa información llega al final. El efecto en uso real será menor que el medido.
+- No se conecta ninguno de los dos al producto.
