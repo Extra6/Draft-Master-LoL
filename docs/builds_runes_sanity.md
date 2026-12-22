@@ -67,3 +67,17 @@ Verificación ejecutada localmente con los datos reales del repositorio (`public
 - Pools elegibles con 5 bans + 5 picks: `TOP=162`, `JUNGLE=122`, `MID=162`, `ADC=105`, `SUPPORT=163`.
 - Los 173 campeones son viables en su rol principal.
 - Se mantienen los **69 pares** `ladderRoleViable && !plausibleRoles` (`n ≥ 120`) sin mutar `championRoles.ts` porque afectaría `engine_golden.json` y la predicción de roles rivales.
+
+## Actualización de cierre de huecos secundarios (`docs/rune_gaps.md`, `docs/flex_pairs.md`)
+
+- **Diagnóstico de runas (`diagnose_rune_gaps.ts`):** `48` pares `emptyDespiteGames` (`43` viables + `5` off-meta): **48 Causa A** (muestra repartida, `< 25` en la top keystone), **0 Causa B** (no hay campos sin leer), **0 Causa C** (dato ausente). `115` opciones (en 1 situación) tienen `pageIds: null` por tope top-6 de `b.pages` (`111` aparecen en `b.runes`).
+- **Runas con muestra baja (`lowSampleRunes`):** OFF por defecto en la API; en `OverlayBuild.tsx` se activa mostrando siempre el badge `MUESTRA BAJA n=…` (umbrales `LOW_SAMPLE_RUNE_MIN_GAMES = 8`, `LOW_SAMPLE_RUNE_MIN_SHARE = 0.30`). Rescata **90 pares** en `ladderBuilds.json`; `KogMaw@SUPPORT` (29.1%) no se rescata ni se inventa.
+- **Estados `BuildDataState` (760 pares viables):** `DATOS = 513` (`n≥30`), `MUESTRA_BAJA = 52` (`8≤n<30`), `FALLBACK = 188` (`n<8`, rol principal rotulado), `SIN_BUILD_FIABLE = 7` (`Graves`, `Jayce`, `Kayn`, `Khazix`, `Naafiri`, `Nocturne`, `Talon` en `SUPPORT`: core de letalidad incompatible).
+- **Discrepancia de daño en 10 pares (T5):** `Kennen@ADC (AD)`, `MissFortune@SUPPORT (AP)`, `Nidalee@TOP (bruiser mixto)`, `Shen@TOP/MID/ADC (tanque con Titanic Hydra)`, `TwistedFate@TOP/ADC (AD)`, `Twitch@MID/SUPPORT (AP)`. Se agregó `ladderDamageOverride` (OFF por defecto) en `extractCanonicalBasis` para no alterar `engine_golden.json` ni hardcodear campeones.
+- **Clasificación de 69 flex (`classify_flex_pairs.ts`):** `41 JUGADA_REAL`, `28 FLEX_SECUNDARIO`, `0 RUIDO_O_ESCASA`. Propuesta de parche separada en `docs/flex_pairs.md` (sin aplicar a `championRoles.ts`).
+- **Renders SSR (`test_overlay_build_render.tsx`):** `12/12` OK en `OverlayBuild` y `BuildAdvisorCard`, `0 undefined`, `0 NaN`.
+
+### Qué sigue sin garantizarse
+- Ninguna mejora de winrate ni precisión está medida (`lowSampleRunes` y `ladderDamageOverride` solo mejoran cobertura/etiquetado cuando están activos).
+- `690` opciones en 6 situaciones siguen sin página completa en `b.pages` (degradadas honestamente como `"Datos parciales"`).
+- El motor de picks no lee aún `ladderBuilds` en línea por peso de bundle; `TwistedFate@TOP` seguirá etiquetándose `"Daño mágico"` hasta activar una fuente de daño real por rol detrás de flag y auditoría CI.

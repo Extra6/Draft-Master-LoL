@@ -20,7 +20,11 @@ import type { Role } from '../types';
  * auto-peel de carries (Caitlyn E, Draven E, Quinn E, Tristana R, Vayne E, Jayce E, LeeSin R, Gragas E/R)
  * como peel/desenganche de equipo, y excluye `deathPrevention` propio (Tryndamere R) de "Rescate aliado".
  */
-export function extractCanonicalBasis(championId: string, role?: Role): string[] {
+export function extractCanonicalBasis(
+  championId: string,
+  role?: Role,
+  opts?: { ladderDamageOverride?: 'PHYSICAL' | 'MAGIC' | 'MIXED' },
+): string[] {
   const basis: string[] = [];
   try {
     const ir = getCanonicalChampionIR(championId);
@@ -39,9 +43,10 @@ export function extractCanonicalBasis(championId: string, role?: Role): string[]
     if (isFieldTrue(ir.survivability.allyRescue)) {
       basis.push('Rescate aliado');
     }
-    if (ir.damageProfile.primaryStyle.value === 'MAGIC') basis.push('Daño mágico');
-    else if (ir.damageProfile.primaryStyle.value === 'PHYSICAL') basis.push('Daño físico');
-    else if (ir.damageProfile.primaryStyle.value === 'MIXED') basis.push('Daño mixto');
+    const dmgStyle = opts?.ladderDamageOverride ?? ir.damageProfile.primaryStyle.value;
+    if (dmgStyle === 'MAGIC') basis.push('Daño mágico');
+    else if (dmgStyle === 'PHYSICAL') basis.push('Daño físico');
+    else if (dmgStyle === 'MIXED') basis.push('Daño mixto');
   } catch {
     /* IR faltante: degradar con gracia sin romper */
   }

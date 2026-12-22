@@ -20,12 +20,22 @@ export default function BuildAdvisorCard({ champion, role, enemies, catalog: inj
     return () => { on = false; };
   }, [injected]);
   const advice = useMemo(() => (catalog ? buildAdvice(champion, role, enemies, catalog) : null), [catalog, champion, role, enemies.join('|')]);
-  const src = useMemo(() => resolveBuildSource(champion, role), [champion, role]);
+  const src = useMemo(() => resolveBuildSource(champion, role, undefined, undefined, catalog), [champion, role, catalog]);
+  const stateClass =
+    src.state === 'DATOS' ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200'
+      : src.state === 'SIN_BUILD_FIABLE' ? 'border-rose-400/40 bg-rose-500/10 text-rose-200'
+        : 'border-amber-400/40 bg-amber-500/10 text-amber-200';
+  const stateLabel =
+    src.state === 'DATOS' ? t('ovl.state.DATOS', { n: src.games })
+      : src.state === 'MUESTRA_BAJA' ? t('ovl.state.MUESTRA_BAJA', { n: src.games })
+        : src.state === 'FALLBACK' ? t('ovl.state.FALLBACK', { primary: src.sourceRole, n: src.games })
+          : t('ovl.state.SIN_BUILD_FIABLE');
   const needKey = (n: ItemNeed) => `build.need.${n}` as TranslationKey;
   return (
     <div data-testid="build-advisor" className="rounded-xl border border-lo-gold/25 bg-black/30 p-3 space-y-2">
-      <div className="text-[10px] font-mono uppercase text-lo-gold font-bold">
-        {t('build.title')} · {champion}{advice ? ` · ${t('build.patch', { v: advice.patch })}` : ''}
+      <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase text-lo-gold font-bold">
+        <span>{t('build.title')} · {champion}{advice ? ` · ${t('build.patch', { v: advice.patch })}` : ''}</span>
+        <span data-testid={`build-advisor-state-${src.state}`} className={`text-[9px] rounded border px-1.5 py-0.5 font-normal ${stateClass}`}>{stateLabel}</span>
       </div>
       {src.patchStatus.hasRecentChange && (
         <div data-testid="build-advisor-patchchange" className="text-[10px] rounded border border-sky-400/35 bg-sky-500/10 text-sky-200 px-1.5 py-0.5">

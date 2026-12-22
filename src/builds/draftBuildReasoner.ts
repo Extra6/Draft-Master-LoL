@@ -94,14 +94,41 @@ export interface RuneOption {
   games: number; pickRate: number; winRate: number;
   /** Rasgo dominante del encaje (define la etiqueta de la opción). */
   focus: Trait; why: WhyCode[]; score: number;
+  /** true cuando proviene de la opción opt-in lowSampleRunes (muestra dividida: n_ks < 25, ≥ 8 y ≥ 30%). */
+  lowSample?: boolean;
+  /** true cuando no hay página completa en b.pages (datos parciales; nunca se inventan runas). */
+  partial?: boolean;
 }
+export interface RecommendRunesOptions {
+  /** OFF por defecto: cuando ninguna keystone alcanza 25 partidas, devuelve la más frecuente si cumple n≥8 y share≥30%. */
+  lowSampleRunes?: boolean;
+}
+export const MIN_RUNE_KEYSTONE_GAMES = 25;
+export const MIN_RUNE_KEYSTONE_SHARE = 0.05;
+export const LOW_SAMPLE_RUNE_MIN_GAMES = 8;
+export const LOW_SAMPLE_RUNE_MIN_SHARE = 0.30;
+
 const K = 25;
 const shrunk = (n: number, w: number, k = K) => (w + 0.5 * k) / (n + k);
 
-export function recommendRunes(b: CompactBuild, runes: RuneCatalog | null, needs: Needs, max = 4): RuneOption[] {
+export function recommendRunes(
+  b: CompactBuild,
+  runes: RuneCatalog | null,
+  needs: Needs,
+  max = 4,
+  opts?: RecommendRunesOptions,
+): RuneOption[] {
   if (!runes || b.keystones.length === 0) return [];
   const nm = (id: number) => runes.runes.get(id)?.name ?? `#${id}`;
-  const cands = b.keystones.filter(([, n]) => n >= 25 && n / b.n >= 0.05);
+  let cands = b.keystones.filter(([, n]) => n >= MIN_RUNE_KEYSTONE_GAMES && n / b.n >= MIN_RUNE_KEYSTONE_SHARE);
+  let usedLowSampleFallback = false;
+  if (cands.length === 0 && opts?.lowSampleRunes) {
+    const topKs = [...b.keystones].sort((a, c) => c[1] - a[1])[0];
+    if (topKs && topKs[1] >= LOW_SAMPLE_RUNE_MIN_GAMES && b.n > 0 && topKs[1] / b.n >= LOW_SAMPLE_RUNE_MIN_SHARE) {
+      cands = [topKs];
+      usedLowSampleFallback = true;
+    }
+  }
   if (cands.length === 0) return [];
   const rows = cands.map(([id, n, w]) => {
     const info = runes.runes.get(id); const tree = runes.trees.get(info?.tree ?? 0) ?? '';
@@ -125,8 +152,8 @@ export function recommendRunes(b: CompactBuild, runes: RuneCatalog | null, needs
     const code: Record<Trait, WhyCode['code']> = { sustained: 'longFights', burst: 'burst', mobility: 'mobility', durability: 'tank', poke: 'poke', utility: 'utility' };
     if (r.fit >= meanFit) why.push({ code: code[r.topTrait] });
     why.push({ code: 'evidence', params: { wr: Math.round(((r.w / r.n) || 0) * 1000) / 10, n: Math.round(r.n) } });
-    if (r.n < 40) why.push({ code: 'lowSample' });
-    return {
+    if (r.n < 40 || usedLowSampleFallback) why.push({ code: 'lowSample' });
+    const opt: RuneOption = {
       keystoneId: r.id, keystone: r.info?.name ?? `#${r.id}`, tree: r.tree,
       secondaryTree: r.page ? runes.trees.get(r.page.secondary) ?? null : null,
       main: r.page ? r.page.main.slice(1).map(nm) : [], sub: r.page ? r.page.sub.map(nm) : [], shards,
@@ -134,6 +161,9 @@ export function recommendRunes(b: CompactBuild, runes: RuneCatalog | null, needs
       games: Math.round(r.n), pickRate: Math.round((r.n / b.n) * 1000) / 10, winRate: Math.round((r.w / r.n) * 1000) / 10,
       focus: r.topTrait, why, score,
     };
+    if (usedLowSampleFallback) opt.lowSample = true;
+    if (!r.page) opt.partial = true;
+    return opt;
   });
   return out.sort((a, c) => c.score - a.score).slice(0, max);
 }

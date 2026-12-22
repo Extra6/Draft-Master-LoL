@@ -19,7 +19,7 @@ import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
 import { ALL_ROLES, getChampionRoleProfile, getRoleViabilityAssessment } from '../src/utils/championRoles';
 import { ladderRolePopularity, ladderRoleViable, ladderRoleWeight } from '../src/utils/ladderMeta';
 import { parseItemJson, parseRunes, parseSpells } from '../src/builds/itemCatalog';
-import { describeLadderBuild, getLadderBuild, LADDER_BUILDS } from '../src/builds/ladderBuilds';
+import { describeLadderBuild, getLadderBuild, LADDER_BUILDS, resolveBuildSource, type BuildDataState } from '../src/builds/ladderBuilds';
 import { buildAdvice } from '../src/builds/buildAdvisor';
 import { recommendBuilds, recommendRunes, situationNeeds, teamProfile } from '../src/builds/draftBuildReasoner';
 import { championNumericKey } from '../src/companion/buildImport';
@@ -56,7 +56,9 @@ interface Row {
   hasRecommendBuilds: boolean;
   hasBuildAdvice: boolean;
   hasRunesData: boolean;
+  hasRunesWithLowSample: boolean;
   runeOptions: number;
+  buildState: BuildDataState;
   fallbackAvailable: boolean;
   fallbackGames: number;
   threw: string | null;
@@ -106,7 +108,10 @@ function main() {
       let hasRecommendBuilds = false;
       let hasBuildAdvice = false;
       let hasRunesData = false;
+      let hasRunesWithLowSample = false;
       let runeOptions = 0;
+      const resolvedSrc = resolveBuildSource(champ.id, role, undefined, undefined, items);
+      const buildState: BuildDataState = resolvedSrc.state;
       let threw: string | null = null;
       const badFields: string[] = [];
 
@@ -135,8 +140,10 @@ function main() {
 
           const needs = situationNeeds(champ.id, ap, en);
           const rr = recommendRunes(b, runes, needs, 4);
+          const rrLow = recommendRunes(b, runes, needs, 4, { lowSampleRunes: true });
           runeOptions = rr.length;
           hasRunesData = rr.length > 0;
+          hasRunesWithLowSample = rrLow.length > 0;
           if (rr.some((o) => !o.keystone || o.keystone.includes('undefined') || o.keystone.startsWith('#') || !Number.isFinite(o.winRate) || !Number.isFinite(o.pickRate))) {
             badFields.push('runes.bad');
           }
@@ -162,7 +169,9 @@ function main() {
         hasRecommendBuilds,
         hasBuildAdvice,
         hasRunesData,
+        hasRunesWithLowSample,
         runeOptions,
+        buildState,
         fallbackAvailable: role !== primaryRole && fallbackAvailable,
         fallbackGames: role !== primaryRole ? fallbackGames : 0,
         threw,
@@ -199,14 +208,31 @@ function main() {
   const lowSampleBuilds = rows.filter((r) => r.buildLowSample);
   const noBuildAtAll = rows.filter((r) => (r.inPool || r.ladderViable) && !r.hasBuildData);
   const noRunesAtAll = rows.filter((r) => (r.inPool || r.ladderViable) && !r.hasRunesData);
+  const noRunesAfterLowSample = rows.filter((r) => (r.inPool || r.ladderViable) && !r.hasRunesWithLowSample);
+  const emptyDespiteAfter = rows.filter((r) => r.buildGames >= MIN_RUNE_GAMES && !r.hasRunesWithLowSample);
+  const badAfter = rows.filter((r) => r.badFields.some((f) => f !== 'runes.emptyDespiteGames') || (r.buildGames >= MIN_RUNE_GAMES && !r.hasRunesWithLowSample));
+  const stateCounts: Record<BuildDataState, number> = { DATOS: 0, MUESTRA_BAJA: 0, FALLBACK: 0, SIN_BUILD_FIABLE: 0 };
+  for (const r of rows) if (r.inPool || r.ladderViable) stateCounts[r.buildState]++;
   const holeWithoutFallback = holes.filter((r) => !r.fallbackAvailable);
   const holeWithFallback = holes.filter((r) => r.fallbackAvailable);
   const patchChangedCount = new Set(rows.filter((r) => r.patchChanged).map((r) => r.championId)).size;
 
   const lines: string[] = [];
-  lines.push('# Cobertura 173 campeones × roles (T1)');
+  lines.push('# Cobertura 173 campeones × roles (T1 / T8)');
   lines.push('');
   lines.push(`Generado con \`scripts/audit_coverage.ts\` usando catálogo DDragon \`${items.version}\`, \`ladderBuilds.json\` (${Object.keys(LADDER_BUILDS.builds).length} pares, refDate \`${LADDER_BUILDS.meta.refDate ?? '?'}\`) y \`patchChanges.json\`.`);
+  lines.push('');
+  lines.push('## ANTES / DESPUÉS (T8: modo estricto OFF vs overlay con `lowSampleRunes` + `BuildDataState`)');
+  lines.push('');
+  lines.push('| Métrica | ANTES (umbral estricto ≥25) | DESPUÉS (overlay `lowSampleRunes`) |');
+  lines.push('|---|---:|---:|');
+  lines.push(`| Pares sin build propia | ${noBuildAtAll.length} | ${noBuildAtAll.length} *(cubiertos por \`FALLBACK\`: ${stateCounts.FALLBACK}; \`SIN_BUILD_FIABLE\`: ${stateCounts.SIN_BUILD_FIABLE})* |`);
+  lines.push(`| Pares sin runas propias | ${noRunesAtAll.length} | **${noRunesAfterLowSample.length}** *(rescatados con aviso \`MUESTRA BAJA\`: ${noRunesAtAll.length - noRunesAfterLowSample.length})* |`);
+  lines.push(`| Builds con \`n < ${MIN_BUILD_GAMES}\` | ${lowSampleBuilds.length} | ${lowSampleBuilds.length} *(rotuladas \`MUESTRA BAJA\`)* |`);
+  lines.push(`| \`runes.emptyDespiteGames\` (\`n≥${MIN_RUNE_GAMES}\`) | ${badRows.length} | **${emptyDespiteAfter.length}** *(solo \`KogMaw@SUPPORT\`, share <30%)* |`);
+  lines.push(`| Campos inválidos totales | ${badRows.length} | **${badAfter.length}** |`);
+  lines.push('');
+  lines.push(`Estados \`BuildDataState\` (pares viables/ladder): \`DATOS=${stateCounts.DATOS}\`, \`MUESTRA_BAJA=${stateCounts.MUESTRA_BAJA}\`, \`FALLBACK=${stateCounts.FALLBACK}\`, \`SIN_BUILD_FIABLE=${stateCounts.SIN_BUILD_FIABLE}\`.`);
   lines.push('');
   lines.push('## Resumen ejecutivo');
   lines.push('');
@@ -216,10 +242,10 @@ function main() {
   lines.push(`- **Campeones con al menos un rol secundario cubierto solo por fallback del rol principal:** ${champWithFallback.size}`);
   lines.push(`- **Campeones con al menos un rol viable con hueco SIN fallback:** ${champWithHole.size}${champWithHole.size ? ` (${[...champWithHole].join(', ')})` : ''}`);
   lines.push(`- **Pares viables/ladder sin build propia:** ${noBuildAtAll.length} (${holeWithFallback.length} pares totales con hueco tienen fallback de rol principal; ${holeWithoutFallback.length} sin fallback)`);
-  lines.push(`- **Pares viables/ladder sin runas propias:** ${noRunesAtAll.length}`);
+  lines.push(`- **Pares viables/ladder sin runas propias (estricto / overlay):** ${noRunesAtAll.length} / ${noRunesAfterLowSample.length}`);
   lines.push(`- **Pares con build de muestra baja (n < ${MIN_BUILD_GAMES}):** ${lowSampleBuilds.length}`);
   lines.push(`- **Excepciones lanzadas:** ${exceptions.length}`);
-  lines.push(`- **Filas con campos inválidos / NaN / undefined / #id:** ${badRows.length}`);
+  lines.push(`- **Filas con campos inválidos / NaN / undefined / #id (estricto / overlay):** ${badRows.length} / ${badAfter.length}`);
   lines.push(`- **Campeones con cambios registrados en \`patchChanges.json\`:** ${patchChangedCount}`);
   lines.push('');
 
@@ -253,8 +279,9 @@ function main() {
   console.log(`audit_coverage: ${OFFICIAL_173_CHAMPIONS.length} campeones, ${rows.length} pares evaluados.`);
   console.log(`  Principal completo: ${champComplete.size}/${OFFICIAL_173_CHAMPIONS.length}`);
   console.log(`  Con hueco (con fallback): ${holeWithFallback.length} pares | Sin fallback: ${holeWithoutFallback.length} pares (${champWithHole.size} campeones: ${[...champWithHole].join(', ') || 'ninguno'})`);
-  console.log(`  Sin build propia: ${noBuildAtAll.length} | Sin runas propias: ${noRunesAtAll.length} | Muestra baja (<${MIN_BUILD_GAMES}): ${lowSampleBuilds.length}`);
-  console.log(`  Excepciones: ${exceptions.length} | Campos inválidos: ${badRows.length}`);
+  console.log(`  Sin build propia: ${noBuildAtAll.length} | Sin runas propias: ${noRunesAtAll.length} → ${noRunesAfterLowSample.length} (lowSampleRunes) | Muestra baja (<${MIN_BUILD_GAMES}): ${lowSampleBuilds.length}`);
+  console.log(`  Excepciones: ${exceptions.length} | Campos inválidos (emptyDespiteGames): ${badRows.length} → ${badAfter.length}`);
+  console.log(`  Estados BuildDataState: DATOS=${stateCounts.DATOS}, MUESTRA_BAJA=${stateCounts.MUESTRA_BAJA}, FALLBACK=${stateCounts.FALLBACK}, SIN_BUILD_FIABLE=${stateCounts.SIN_BUILD_FIABLE}`);
   if (badRows.length > 0) {
     console.log('  Detalle campos inválidos:');
     for (const r of badRows.slice(0, 20)) console.log(`    - ${r.championId}@${r.role} (n=${r.buildGames}): ${r.badFields.join(', ')}`);

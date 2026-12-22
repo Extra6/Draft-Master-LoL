@@ -1,6 +1,18 @@
-# Cobertura 173 campeones × roles (T1)
+# Cobertura 173 campeones × roles (T1 / T8)
 
 Generado con `scripts/audit_coverage.ts` usando catálogo DDragon `16.24.1`, `ladderBuilds.json` (601 pares, refDate `2026-12-21`) y `patchChanges.json`.
+
+## ANTES / DESPUÉS (T8: modo estricto OFF vs overlay con `lowSampleRunes` + `BuildDataState`)
+
+| Métrica | ANTES (umbral estricto ≥25) | DESPUÉS (overlay `lowSampleRunes`) |
+|---|---:|---:|
+| Pares sin build propia | 195 | 195 *(cubiertos por `FALLBACK`: 188; `SIN_BUILD_FIABLE`: 7)* |
+| Pares sin runas propias | 275 | **198** *(rescatados con aviso `MUESTRA BAJA`: 77)* |
+| Builds con `n < 30` | 63 | 63 *(rotuladas `MUESTRA BAJA`)* |
+| `runes.emptyDespiteGames` (`n≥25`) | 48 | **1** *(solo `KogMaw@SUPPORT`, share <30%)* |
+| Campos inválidos totales | 48 | **1** |
+
+Estados `BuildDataState` (pares viables/ladder): `DATOS=516`, `MUESTRA_BAJA=52`, `FALLBACK=188`, `SIN_BUILD_FIABLE=7`.
 
 ## Resumen ejecutivo
 
@@ -10,10 +22,10 @@ Generado con `scripts/audit_coverage.ts` usando catálogo DDragon `16.24.1`, `la
 - **Campeones con al menos un rol secundario cubierto solo por fallback del rol principal:** 150
 - **Campeones con al menos un rol viable con hueco SIN fallback:** 0
 - **Pares viables/ladder sin build propia:** 195 (275 pares totales con hueco tienen fallback de rol principal; 0 sin fallback)
-- **Pares viables/ladder sin runas propias:** 275
+- **Pares viables/ladder sin runas propias (estricto / overlay):** 275 / 198
 - **Pares con build de muestra baja (n < 30):** 63
 - **Excepciones lanzadas:** 0
-- **Filas con campos inválidos / NaN / undefined / #id:** 48
+- **Filas con campos inválidos / NaN / undefined / #id (estricto / overlay):** 48 / 1
 - **Campeones con cambios registrados en `patchChanges.json`:** 38
 
 ## Huecos y roles sin datos completos (sin ocultar ninguno)

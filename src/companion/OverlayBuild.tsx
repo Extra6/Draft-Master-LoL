@@ -10,10 +10,28 @@ import { recommendBuilds, recommendRunes, situationNeeds, teamProfile, type Item
 import type { TranslationKey } from '../i18n';
 
 /** Runas e ítems de tu campeón una vez cerrado el draft: varias opciones razonadas según tu equipo y el rival. */
-export default function OverlayBuild({ championId, championName, role, allies, enemies, autoImport = false }: { championId: string; championName: string; role: Role; allies: string[]; enemies: string[]; autoImport?: boolean }) {
+export default function OverlayBuild({
+  championId,
+  championName,
+  role,
+  allies,
+  enemies,
+  autoImport = false,
+  itemsCatalog,
+  runesCatalog,
+}: {
+  championId: string;
+  championName: string;
+  role: Role;
+  allies: string[];
+  enemies: string[];
+  autoImport?: boolean;
+  itemsCatalog?: ItemCatalog;
+  runesCatalog?: RuneCatalog;
+}) {
   const { t } = useTranslation();
-  const [items, setItems] = useState<ItemCatalog | null>(null);
-  const [runes, setRunes] = useState<RuneCatalog | null>(null);
+  const [items, setItems] = useState<ItemCatalog | null>(itemsCatalog ?? null);
+  const [runes, setRunes] = useState<RuneCatalog | null>(runesCatalog ?? null);
   const [rel, setRel] = useState(false);
   // Modo demo del navegador (?importdemo=1): simula la importación para poder probar los botones sin la app de escritorio.
   const bridge = getDesktopBridge() ?? (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('importdemo') === '1'
@@ -31,12 +49,12 @@ export default function OverlayBuild({ championId, championName, role, allies, e
   };
   useEffect(() => {
     let on = true;
-    loadItemCatalog().then((c) => on && setItems(c)).catch(() => {});
-    loadRuneCatalog().then((c) => on && setRunes(c)).catch(() => {});
+    if (!itemsCatalog) loadItemCatalog().then((c) => on && setItems(c)).catch(() => {});
+    if (!runesCatalog) loadRuneCatalog().then((c) => on && setRunes(c)).catch(() => {});
     loadLadderRelations().then(() => on && setRel(true));
     return () => { on = false; };
-  }, []);
-  const source = resolveBuildSource(championId, role);
+  }, [itemsCatalog, runesCatalog]);
+  const source = resolveBuildSource(championId, role, undefined, undefined, items);
   const b = source.build;
   const effRole = source.sourceRole;
   const res = useMemo(() => {
@@ -48,7 +66,8 @@ export default function OverlayBuild({ championId, championName, role, allies, e
     if (rel) for (const e of enemies) { const s = ladderVs(championId, effRole, e, role); if (s && s.raw >= 8 && s.raw > best) { best = s.raw; laneOpp = e; } }
     const adj = rel ? ladderItemAdjustments(championId, effRole, { enemies, allies, laneOpponent: laneOpp, enemyMix: en.size >= 3 ? mix(en) : undefined, allyMix: ap.size >= 3 ? mix(ap) : undefined }).filter((a) => a.ctx.raw >= 15) : [];
     return {
-      runes: recommendRunes(b, runes, needs, 4),
+      // Activamos lowSampleRunes solo aquí donde la UI garantiza mostrar el aviso "MUESTRA BAJA n=…" en cada tarjeta.
+      runes: recommendRunes(b, runes, needs, 4, { lowSampleRunes: true }),
       builds: recommendBuilds(b, items, championId, enemies, { adjustments: adj.map((a) => ({ key: a.key, label: a.label, up: a.up, down: a.down, raw: a.ctx.raw })) }),
     };
   }, [b, runes, items, rel, championId, effRole, role, allies, enemies]);
@@ -73,15 +92,30 @@ export default function OverlayBuild({ championId, championName, role, allies, e
     : w.code === 'altCore' ? t('ovl.itemWhy.altCore', { wr: w.params?.wr as number }) : '';
   const ctxLabel = (k: string) => { const [kind, v] = k.split(':'); return kind === 'ed' ? t('ovl.ctx.ed', { v }) : kind === 'ad' ? t('ovl.ctx.ad', { v }) : kind === 'el' ? t('ovl.ctx.el', { v }) : kind === 'ec' ? t('ovl.ctx.ec', { v }) : t('ovl.ctx.ac', { v }); };
 
+  const stateClass =
+    source.state === 'DATOS' ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200'
+      : source.state === 'SIN_BUILD_FIABLE' ? 'border-rose-400/40 bg-rose-500/10 text-rose-200'
+        : 'border-amber-400/40 bg-amber-500/10 text-amber-200';
+  const stateLabel =
+    source.state === 'DATOS' ? t('ovl.state.DATOS', { n: source.games })
+      : source.state === 'MUESTRA_BAJA' ? t('ovl.state.MUESTRA_BAJA', { n: source.games })
+        : source.state === 'FALLBACK' ? t('ovl.state.FALLBACK', { primary: source.sourceRole, n: source.games })
+          : t('ovl.state.SIN_BUILD_FIABLE');
+
   return (
     <div data-testid="overlay-build" className="space-y-3">
-      <div className="text-[11px] font-bold text-lo-gold">{championName}</div>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-bold text-lo-gold">{championName}</span>
+        <span data-testid={`overlay-build-state-${source.state}`} className={`text-[9px] font-mono uppercase rounded border px-1.5 py-0.5 ${stateClass}`}>
+          {stateLabel}
+        </span>
+      </div>
       {source.isFallbackToPrimary && (
         <div data-testid="overlay-build-fallback" className="text-[10px] rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1.5 py-0.5">
           {t('ovl.build.fallback', { role, primary: source.sourceRole, n: source.games })}
         </div>
       )}
-      {source.lowSample && (
+      {source.state === 'MUESTRA_BAJA' && (
         <div data-testid="overlay-build-lowsample" className="text-[10px] rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1.5 py-0.5">
           {t('ovl.build.lowSample', { n: source.games })}
         </div>
@@ -94,7 +128,13 @@ export default function OverlayBuild({ championId, championName, role, allies, e
           {source.patchStatus.hasOlderPatchData ? ` · ${t('ovl.build.patchOlderData')}` : ''}
         </div>
       )}
-      {!b || !res ? <div className="text-lo-silver" data-testid="overlay-build-nodata">{t('ovl.noData')}</div> : (
+      {!b || !res ? (
+        <div className="text-lo-silver text-[10px]" data-testid="overlay-build-nodata">
+          {source.state === 'SIN_BUILD_FIABLE'
+            ? t((source.incompatibleReason === 'primary_lethality_for_support' ? 'ovl.build.unreliable.primary_lethality_for_support' : 'ovl.build.unreliable.no_ladder_data') as TranslationKey)
+            : t('ovl.noData')}
+        </div>
+      ) : (
         <>
           <section data-testid="overlay-runes" className="space-y-1.5">
             <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.runes')}</h3>
@@ -106,8 +146,14 @@ export default function OverlayBuild({ championId, championName, role, allies, e
                   {info?.icon ? <img src={runeIconUrl(info.icon)} alt="" width={32} height={32} className="shrink-0" draggable={false} /> : <div className="w-8 h-8 shrink-0" />}
                   <div className="min-w-0 flex-1">
                     <div className="flex justify-between gap-2"><span className="font-bold truncate">{o.keystone}</span><span className="text-lo-silver text-[10px] shrink-0">{o.winRate}% · {o.pickRate}%</span></div>
-                    <div className="text-[10px] text-sky-300">{t(`ovl.focus.${o.focus}` as TranslationKey)}</div>
-                    <div className="text-[10px] text-lo-silver leading-snug">{[...o.main, ...o.sub].join(' · ')}{o.secondaryTree ? ` (${o.tree} + ${o.secondaryTree})` : ''}</div>
+                    <div className="flex flex-wrap gap-1 mt-0.5">
+                      <span className="text-[10px] text-sky-300">{t(`ovl.focus.${o.focus}` as TranslationKey)}</span>
+                      {o.lowSample && <span data-testid="overlay-rune-lowsample" className="text-[9px] font-mono rounded border border-amber-400/40 bg-amber-500/10 text-amber-200 px-1">{t('ovl.runes.lowSample', { n: o.games })}</span>}
+                      {o.partial && <span data-testid="overlay-rune-partial" className="text-[9px] rounded border border-white/20 bg-white/5 text-lo-silver px-1">{t('ovl.runes.partial')}</span>}
+                    </div>
+                    {(o.main.length > 0 || o.sub.length > 0) && (
+                      <div className="text-[10px] text-lo-silver leading-snug">{[...o.main, ...o.sub].join(' · ')}{o.secondaryTree ? ` (${o.tree} + ${o.secondaryTree})` : ''}</div>
+                    )}
                     <div className="text-[10px] text-lo-silver/80 leading-snug">{o.why.map(why).join(' · ')}</div>
                     {bridge?.importBuild && o.pageIds && (
                       <button type="button" data-testid="overlay-import-runes" onClick={() => { const r = buildRunePagePayload(o.pageIds!, o.shards, championName); void doImport('runes', r.payload, r.shardsAssumed); }}

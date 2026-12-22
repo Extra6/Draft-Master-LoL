@@ -15,6 +15,8 @@ import { championNumericKey } from '../companion/buildImport';
 import type { PatchChanges } from '../ladder/patchChanges';
 
 export const MIN_BUILD_GAMES = 30;
+export const MIN_LOW_SAMPLE_BUILD_GAMES = 8;
+export type BuildDataState = 'DATOS' | 'MUESTRA_BAJA' | 'FALLBACK' | 'SIN_BUILD_FIABLE';
 export const LADDER_BUILDS = (LB as unknown as { meta: { champRoles: number; patches?: Record<string, number>; refDate?: string }; builds: Record<string, CompactBuild> });
 const PC_DATA = PATCH_CHANGES as unknown as PatchChanges;
 
@@ -56,11 +58,37 @@ export function getChampionPatchStatus(
   return { changedPatches, bigPatches, hasRecentChange, hasBigChange, latestPatch, hasOlderPatchData, confidence };
 }
 
+/** Detecta incompatibilidad clara al reusar la build del rol principal en un rol secundario (p. ej. core letalidad/jungle en SUPPORT). */
+export function isFallbackIncompatible(
+  primaryBuild: CompactBuild | null,
+  requestedRole: Role,
+  primaryRole: Role,
+  items: ItemCatalog | null = null,
+): string | null {
+  if (!primaryBuild || requestedRole === primaryRole) return null;
+  if (!items) return null;
+  const byId = new Map(items.items.map((i) => [i.id, i]));
+  const completed = primaryBuild.items
+    .map(([id, n]) => ({ it: byId.get(String(id)), n }))
+    .filter((x): x is { it: NonNullable<typeof x.it>; n: number } => Boolean(x.it) && classifyItem(x.it!).completed)
+    .slice(0, 5);
+  if (completed.length === 0) return null;
+  const lethalityCore = completed.filter((x) => /lethality/i.test(x.it.description)).length;
+  if (requestedRole === 'SUPPORT' && lethalityCore >= 2) {
+    return 'primary_lethality_for_support';
+  }
+  return null;
+}
+
 export interface ResolvedBuildSource {
   build: CompactBuild | null;
   requestedRole: Role;
   sourceRole: Role;
   isFallbackToPrimary: boolean;
+  /** Estado explícito de calidad/origen de la build según umbrales documentados (T4). */
+  state: BuildDataState;
+  /** Motivo cuando el fallback del rol principal no es fiable para el rol pedido. */
+  incompatibleReason: string | null;
   games: number;
   lowSample: boolean;
   patchStatus: ChampionPatchStatus;
@@ -68,30 +96,65 @@ export interface ResolvedBuildSource {
 
 /**
  * Resuelve la build de ladder para campeón+rol sin inventar datos:
- * si el rol pedido no tiene muestra, cae explícitamente al rol principal y lo rotula.
+ *  - n ≥ 30: DATOS
+ *  - 8 ≤ n < 30: MUESTRA_BAJA
+ *  - n < 8: FALLBACK al rol principal (o SIN_BUILD_FIABLE si es incompatible o tampoco hay datos).
  */
 export function resolveBuildSource(
   championId: string,
   role: Role,
   data: { builds: Record<string, CompactBuild> } = LADDER_BUILDS,
   changes: PatchChanges = PC_DATA,
+  items: ItemCatalog | null = null,
 ): ResolvedBuildSource {
   const direct = getLadderBuild(championId, role, data);
+  const directGames = direct ? Math.round(direct.n) : 0;
   const primaryRole = getChampionRoleProfile(championId).primaryRole;
-  const fallback = !direct && role !== primaryRole ? getLadderBuild(championId, primaryRole, data) : null;
-  const build = direct ?? fallback ?? null;
-  const isFallbackToPrimary = !direct && Boolean(fallback);
-  const sourceRole = isFallbackToPrimary ? primaryRole : role;
-  const games = build ? Math.round(build.n) : 0;
-  const lowSample = Boolean(build && games < MIN_BUILD_GAMES);
+  const useDirect = Boolean(direct && directGames >= MIN_LOW_SAMPLE_BUILD_GAMES);
+
+  if (useDirect && direct) {
+    const lowSample = directGames < MIN_BUILD_GAMES;
+    return {
+      build: direct,
+      requestedRole: role,
+      sourceRole: role,
+      isFallbackToPrimary: false,
+      state: lowSample ? 'MUESTRA_BAJA' : 'DATOS',
+      incompatibleReason: null,
+      games: directGames,
+      lowSample,
+      patchStatus: getChampionPatchStatus(championId, direct, changes),
+    };
+  }
+
+  const fallback = role !== primaryRole ? getLadderBuild(championId, primaryRole, data) : null;
+  const incompatibleReason = fallback ? isFallbackIncompatible(fallback, role, primaryRole, items) : null;
+  if (fallback && !incompatibleReason) {
+    const fbGames = Math.round(fallback.n);
+    return {
+      build: fallback,
+      requestedRole: role,
+      sourceRole: primaryRole,
+      isFallbackToPrimary: true,
+      state: 'FALLBACK',
+      incompatibleReason: null,
+      games: fbGames,
+      lowSample: fbGames < MIN_BUILD_GAMES,
+      patchStatus: getChampionPatchStatus(championId, fallback, changes),
+    };
+  }
+
+  // Sin build fiable: si existe muestra directa (<8), se preserva solo como referencia parcial explícitamente marcada.
   return {
-    build,
+    build: null,
     requestedRole: role,
-    sourceRole,
-    isFallbackToPrimary,
-    games,
-    lowSample,
-    patchStatus: getChampionPatchStatus(championId, build, changes),
+    sourceRole: role,
+    isFallbackToPrimary: false,
+    state: 'SIN_BUILD_FIABLE',
+    incompatibleReason: incompatibleReason ?? 'no_ladder_data',
+    games: directGames,
+    lowSample: directGames > 0,
+    patchStatus: getChampionPatchStatus(championId, direct ?? fallback, changes),
   };
 }
 
