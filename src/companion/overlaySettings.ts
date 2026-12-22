@@ -1,4 +1,5 @@
 /** Ajustes del overlay (se guardan en el equipo; el overlay y la app comparten origen). */
+import { normalizeRecommendMode, type RecommendMode } from './recommendMode';
 export type OverlaySort = 'total' | 'lane' | 'comp';
 export interface OverlaySettings {
   /** Cuántos picks recomendados mostrar. */
@@ -29,10 +30,12 @@ export interface OverlaySettings {
   streakAlert: boolean;
   /** Muestra la probabilidad de victoria como rango cuando la confianza es baja (apagado por defecto). */
   showWinProbRange: boolean;
+  /** Cómo se ordenan los picks recomendados: motor (por defecto), híbrido motor+winrate de rol, o solo winrate de rol. */
+  recommendMode: RecommendMode;
 }
 
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
-  picks: 6, bans: 4, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, compact: false, collapsePicks: false, collapseBans: false, autoImport: false, streakAlert: true, showWinProbRange: false,
+  picks: 6, bans: 4, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, compact: false, collapsePicks: false, collapseBans: false, autoImport: false, streakAlert: true, showWinProbRange: false, recommendMode: 'engine',
 };
 
 const KEY = 'dm_overlay_settings_v1';
@@ -59,6 +62,7 @@ export function normalizeOverlaySettings(raw: unknown): OverlaySettings {
     autoImport: bool(o.autoImport, d.autoImport),
     streakAlert: bool(o.streakAlert, d.streakAlert),
     showWinProbRange: bool(o.showWinProbRange, d.showWinProbRange),
+    recommendMode: normalizeRecommendMode(o.recommendMode),
   };
 }
 

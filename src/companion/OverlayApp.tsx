@@ -3,6 +3,8 @@ import { useTranslation, type TranslationKey } from '../i18n';
 import type { Champion, BuilderRecommendation, Role } from '../types';
 import { getAllChampions, getLatestVersion } from '../services/lolService';
 import { ddragonToSeasonPatch, ladderPatchBehind, ladderRole, ladderSummary } from '../utils/ladderMeta';
+import { buildDiagnosticReport, type DiagnosticInput } from './diagnostics';
+import { modeAlpha, modeEngineOptions, reorderByRoleWinrate } from './recommendMode';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
@@ -216,7 +218,12 @@ function Slider({ label, value, min, max, step = 1, fmt, onChange, id }: { label
   );
 }
 
-function SettingsPanel({ cfg, set, profile, update }: { cfg: OverlaySettings; set: (p: Partial<OverlaySettings>) => void; profile: PlayerProfile; update: UpdateApi }) {
+function SettingsPanel({ cfg, set, profile, update, getDiagnostic }: { cfg: OverlaySettings; set: (p: Partial<OverlaySettings>) => void; profile: PlayerProfile; update: UpdateApi; getDiagnostic: () => DiagnosticInput }) {
+  const [diagMsg, setDiagMsg] = useState<string | null>(null);
+  const copyDiagnostic = async () => {
+    try { await navigator.clipboard.writeText(buildDiagnosticReport(getDiagnostic())); setDiagMsg(t('ovl.set.diag.ok')); }
+    catch { setDiagMsg(t('ovl.set.diag.err')); }
+  };
   const { t } = useTranslation();
   const hasProfile = profile.hasData;
   const prev = masteryPreview(profile, cfg.masteryWeight);
@@ -242,6 +249,11 @@ function SettingsPanel({ cfg, set, profile, update }: { cfg: OverlaySettings; se
         <select data-testid="set-sort" value={cfg.sort} onChange={(e) => set({ sort: e.target.value as OverlaySettings['sort'] })} className="bg-black/60 border border-white/20 rounded px-1 text-[11px]">
           <option value="total">{t('ovl.col.total')}</option><option value="lane">{t('ovl.col.lane')}</option><option value="comp">{t('ovl.col.comp')}</option>
         </select></label>
+      <label className="flex items-center justify-between gap-2 text-[11px]"><span>{t('ovl.set.mode')}</span>
+        <select data-testid="set-mode" value={cfg.recommendMode} onChange={(e) => set({ recommendMode: e.target.value as OverlaySettings['recommendMode'] })} className="bg-black/60 border border-white/20 rounded px-1 text-[11px]">
+          <option value="engine">{t('ovl.set.mode.engine')}</option><option value="hybrid">{t('ovl.set.mode.hybrid')}</option><option value="winrate">{t('ovl.set.mode.winrate')}</option>
+        </select></label>
+      <div data-testid="set-mode-note" className="text-[9px] text-lo-silver/70 -mt-1">{t('ovl.set.mode.note')}</div>
       <UpdateSettingsRow api={update} />
       <div className="text-[9px] text-lo-silver/70" data-testid="set-keys">{t('ovl.set.keys')}</div>
       <Toggle id="set-compact" label={t('ovl.set.compact')} value={cfg.compact} onChange={(v) => set({ compact: v })} />
@@ -253,6 +265,8 @@ function SettingsPanel({ cfg, set, profile, update }: { cfg: OverlaySettings; se
       <Toggle id="set-winprob-range" label={t('ovl.set.winProbRange')} value={cfg.showWinProbRange} onChange={(v) => set({ showWinProbRange: v })} />
       <Toggle id="set-hide-unknown" label={t('ovl.set.hideUnknown')} value={cfg.hideUnknown} onChange={(v) => set({ hideUnknown: v })} />
       <Slider id="set-scale" label={t('ovl.set.scale')} value={cfg.scale} min={85} max={140} step={5} fmt={(v) => `${v}%`} onChange={(v) => set({ scale: v })} />
+      <button type="button" data-testid="set-diagnostic" onClick={() => void copyDiagnostic()} className="text-[10px] text-lo-silver hover:text-lo-gold underline text-left">{t('ovl.set.diag')}</button>
+      {diagMsg && <div role="status" data-testid="set-diagnostic-msg" className="text-[9px] text-lo-silver/80">{diagMsg}</div>}
       <button type="button" data-testid="set-reset" onClick={() => set({ ...DEFAULT_OVERLAY_SETTINGS })} className="text-[10px] text-lo-silver hover:text-lo-gold underline">{t('ovl.set.reset')}</button>
     </div>
   );
@@ -357,13 +371,15 @@ export default function OverlayApp() {
     if (!st?.myRole || champions.length === 0) return { recs: [], failed: false };
     try {
       return {
-        recs: getBuilderRecommendationsDeterministic(st.draft, st.myRole, champions, undefined, st.mySide, { maxPickRecs: 24 }).recommendations,
+        recs: reorderByRoleWinrate(
+          getBuilderRecommendationsDeterministic(st.draft, st.myRole, champions, undefined, st.mySide, modeEngineOptions(cfg.recommendMode)).recommendations,
+          st.myRole, modeAlpha(cfg.recommendMode)),
         failed: false,
       };
     } catch {
       return { recs: [], failed: true };
     }
-  }, [draftKey, champions]);
+  }, [draftKey, champions, cfg.recommendMode]);
 
   const pickRecs: PersonalizedRecommendation[] = useMemo(() => {
     if (basePickResult.recs.length === 0) return [];
@@ -406,6 +422,19 @@ export default function OverlayApp() {
   const [tab, setTab] = useState<'auto' | 'draft' | 'build'>('auto');
   const update = useUpdateState();
   const [gameTab, setGameTab] = useState<'lane' | 'scout'>('lane');
+  const getDiagnostic = useCallback((): DiagnosticInput => {
+    const sm = ladderSummary();
+    const d = stateRef.current?.draft;
+    return {
+      appVersion: update.installedVersion, userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
+      platform: typeof navigator !== 'undefined' ? navigator.platform : null,
+      lcuStatus: status, phase: stateRef.current?.phase ?? null, myRole: stateRef.current?.myRole ?? null, mySide: stateRef.current?.mySide ?? null,
+      update: { kind: update.info.kind, version: (update.info as { version?: string }).version ?? null },
+      ladder: sm ? { mainPatch: sm.mainPatch, games: sm.games, refDate: sm.refDate } : null,
+      gamePatch, settings: cfg,
+      draft: d ? { bluePicks: d.bluePicks.map((x) => x.championId), redPicks: d.redPicks.map((x) => x.championId), blueBans: d.blueBans, redBans: d.redBans } : null,
+    };
+  }, [update.installedVersion, update.info, status, gamePatch, cfg]);
   const me = state?.allies.find((a) => a.isMe);
   const buildChamp = me?.championId ?? null;
   const allyIds = state ? state.allies.filter((a) => !a.isMe && a.championId).map((a) => a.championId as string) : [];
@@ -502,7 +531,7 @@ export default function OverlayApp() {
           </div>
         )}
         <div className="px-3 py-2 space-y-2">
-          {showSettings && <SettingsPanel cfg={cfg} set={setSettings} profile={profile} update={update} />}
+          {showSettings && <SettingsPanel cfg={cfg} set={setSettings} profile={profile} update={update} getDiagnostic={getDiagnostic} />}
           {!(postGame && !game && !state) && (
           <div className="flex items-center justify-between text-[11px] text-lo-silver" data-testid="overlay-status">
             {state && !game ? (
@@ -605,7 +634,7 @@ export default function OverlayApp() {
                 <OverlayBuild championId={buildChamp} championName={champ(buildChamp)?.name ?? buildChamp} role={state.myRole as Role} allies={allyIds} enemies={state.enemyPickedIds} autoImport={cfg.autoImport && draftDone} />
               ) : (
                 <>
-                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={toggleCollapsePicks} ladderByChamp={ladderByChamp} ladderNotice={ladderNotice} />
+                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) + (cfg.recommendMode === 'engine' ? '' : ` · ${t(cfg.recommendMode === 'hybrid' ? 'ovl.mode.badge.hybrid' : 'ovl.mode.badge.winrate')}`) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={toggleCollapsePicks} ladderByChamp={ladderByChamp} ladderNotice={ladderNotice} />
                   {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} emptyText={banRecResult.failed || (champsFailed && champions.length === 0) ? t('ovl.data.error') : undefined} champ={champ} personal={false} hint="" cfg={cfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={toggleCollapseBans} />}
                 </>
               )}

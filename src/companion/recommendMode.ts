@@ -1,0 +1,50 @@
+import type { Role } from '../types';
+import { ladderChampionEdge } from '../utils/ladderMeta';
+
+/**
+ * Modo de recomendación de picks del overlay.
+ * - engine: orden del motor (comportamiento histórico, por defecto).
+ * - hybrid: mezcla 50/50 de la posición del motor y de la posición por winrate de rol (ladder).
+ * - winrate: solo winrate de rol (contraído) entre los candidatos viables.
+ * Evidencia (docs/recommender_eval.md, n=800, split temporal): el motor solo no separa picks ganadores de perdedores;
+ * el winrate de rol sí (Δpct +2,24 [+0,64, +3,84]); los híbridos sobre el pool completo con 50 % y 75 % de winrate: +1,57 y +2,02.
+ */
+export type RecommendMode = 'engine' | 'hybrid' | 'winrate';
+export const RECOMMEND_MODES: readonly RecommendMode[] = ['engine', 'hybrid', 'winrate'];
+
+export function normalizeRecommendMode(v: unknown): RecommendMode {
+  return v === 'hybrid' || v === 'winrate' ? v : 'engine';
+}
+
+/** Peso del winrate en la mezcla (0 = solo motor, 1 = solo winrate). */
+export function modeAlpha(mode: RecommendMode): number {
+  return mode === 'hybrid' ? 0.5 : mode === 'winrate' ? 1 : 0;
+}
+
+/** Con modos distintos de `engine` el motor debe puntuar todo el pool para que el winrate pueda reordenar sin perder candidatos. */
+export function modeEngineOptions(mode: RecommendMode): { maxPickRecs: number; prescreenSize?: number } {
+  return mode === 'engine' ? { maxPickRecs: 24 } : { maxPickRecs: 173, prescreenSize: 173 };
+}
+
+/**
+ * Reordena por mezcla de posiciones (posición del motor vs posición por ventaja de winrate de rol).
+ * Determinista: desempata por el orden original del motor. No agrega ni quita candidatos.
+ * Campeones sin muestra suficiente (edge null) cuentan como ventaja 0: no suben ni bajan por azar.
+ */
+export function reorderByRoleWinrate<T extends { championId: string }>(
+  recs: readonly T[],
+  role: Role,
+  alpha: number,
+  edgeOf: (id: string, role: Role) => number | null = ladderChampionEdge,
+): T[] {
+  if (alpha <= 0 || recs.length < 2) return [...recs];
+  const a = Math.min(1, alpha);
+  // Sin muestra suficiente (edge null) cuenta como ventaja 0: ni sube ni baja por azar.
+  const ranked = recs.map((r, i) => ({ i, e: edgeOf(r.championId, role) ?? 0 }))
+    .sort((x, y) => (y.e !== x.e ? y.e - x.e : x.i - y.i));
+  const posW = new Map<number, number>(ranked.map((x, k) => [x.i, k + 1]));
+  return recs
+    .map((r, i) => ({ r, i, score: a * (posW.get(i) as number) + (1 - a) * (i + 1) }))
+    .sort((x, y) => (x.score !== y.score ? x.score - y.score : x.i - y.i))
+    .map((x) => x.r);
+}

@@ -139,7 +139,7 @@ export default function OverlayBuild({
           <section data-testid="overlay-runes" className="space-y-1.5">
             <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.runes')}</h3>
             {res.runes.length === 0 && <div className="text-lo-silver">{runes ? t('ovl.build.noRunesFallback', { n: source.games }) : t('overlay.rec.loading')}</div>}
-            {res.runes.map((o, i) => {
+            {(() => { const els = res.runes.map((o, i) => {
               const info = runes?.runes.get(o.keystoneId);
               return (
                 <div key={o.keystoneId} data-testid="overlay-rune-option" className={`rounded border p-1.5 flex gap-2 ${i === 0 ? 'border-lo-gold/50 bg-lo-gold/5' : 'border-white/10 bg-white/5'}`}>
@@ -162,12 +162,18 @@ export default function OverlayBuild({
                   </div>
                 </div>
               );
-            })}
+            });
+            return (<>{els[0]}{els.length > 1 && (
+              <details data-testid="overlay-rune-alts" className="rounded border border-white/10 bg-white/5">
+                <summary className="cursor-pointer px-1.5 py-0.5 text-[10px] text-lo-silver">{t('ovl.alts', { n: els.length - 1 })}</summary>
+                <div className="space-y-1.5 p-1">{els.slice(1)}</div>
+              </details>
+            )}</>); })()}
           </section>
           <section data-testid="overlay-items" className="space-y-1.5">
             <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.items')}</h3>
             {res.builds.length === 0 && <div className="text-lo-silver">{items ? t('ovl.noData') : t('overlay.rec.loading')}</div>}
-            {res.builds.map((o) => (
+            {(() => { const els = res.builds.map((o) => (
               <div key={o.key} data-testid="overlay-item-option" className="rounded border border-white/10 bg-white/5 p-1.5 space-y-1">
                 <div className="text-[10px] font-bold text-lo-gold">{t(`ovl.build.${o.key}` as TranslationKey)}{o.summary.length > 0 && <span className="text-lo-silver font-normal"> · {o.summary.slice(0, 3).map((n) => t(`ovl.need.${n}` as TranslationKey)).join(', ')}</span>}</div>
                 <div className="flex flex-wrap gap-1">
@@ -183,7 +189,13 @@ export default function OverlayBuild({
                     className="px-2 py-0.5 rounded border border-lo-gold/50 text-lo-gold text-[10px] font-bold hover:bg-lo-gold/10">{t('ovl.import.items')}</button>
                 )}
               </div>
-            ))}
+            ));
+            return (<>{els[0]}{els.length > 1 && (
+              <details data-testid="overlay-item-alts" className="rounded border border-white/10 bg-white/5">
+                <summary className="cursor-pointer px-1.5 py-0.5 text-[10px] text-lo-silver">{t('ovl.alts', { n: els.length - 1 })}</summary>
+                <div className="space-y-1.5 p-1">{els.slice(1)}</div>
+              </details>
+            )}</>); })()}
             {msg && <div role="status" data-testid="overlay-import-msg" className={`text-[10px] font-bold ${msg.ok ? 'text-emerald-300' : 'text-red-300'}`}>{msg.text}</div>}
             <div className="text-[9px] text-lo-silver/60">{t('ovl.note')}</div>
           </section>
