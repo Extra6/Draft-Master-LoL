@@ -36,3 +36,15 @@ Opción opt-in `prescreenSize=173` (default 26): el motor puntúa los 173 campeo
 | Híbrido 75 % WR | +2,02 [+0,45, +3,59] |
 
 Conclusión: aun puntuando todo el pool, el score contextual del motor no separa picks ganadores de perdedores; solo el winrate por rol lo hace (efecto pequeño, ~+1,5 a +2 pp). `winrateBlend` y `prescreenSize` siguen apagados por defecto. El overlay muestra el winrate de rol como dato observacional (chip `overlay-role-wr`), sin reordenar.
+
+## Opciones opt-in de Gemini (n=800, run 50918995270, parches 16.23/16.24)
+
+| Variante | Δpct [IC95] |
+|---|---|
+| Motor actual | +0,76 [−0,34, +1,85] n.s. |
+| Motor + noDoubleCount | +0,73 [−0,36, +1,82] n.s. |
+| Motor + smoothComposition | +0,75 [−0,34, +1,85] n.s. |
+| Motor + ambas | +0,75 [−0,34, +1,83] n.s. |
+| Winrate de rol | +2,24 [+0,64, +3,84] |
+
+Conclusión: ninguna de las dos opciones cambia el resultado (diferencia ≤0,03 pp, muy por dentro del IC). No hay evidencia para activarlas; siguen OFF. Tampoco empeoran. Su justificación, si la hay, es de coherencia (doble conteo, escalones), no de predicción. Nota: el motor solo tiene señal significativa en ADC (+2,99 [+0,65, +5,32]); en los demás roles el IC cruza 0.
