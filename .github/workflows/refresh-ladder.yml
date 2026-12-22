@@ -23,7 +23,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
       - name: Restaurar caché de partidas y listas Diamante 4+ (reanuda y evita repetir descargas)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             .cache/ladder
@@ -64,7 +64,7 @@ jobs:
         run: npm run timeline:ladder -- --max-fetch 1500 --max-minutes 40
       - name: Guardar caché de partidas
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             .cache/ladder
