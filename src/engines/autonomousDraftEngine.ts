@@ -699,6 +699,12 @@ export function getBuilderRecommendationsDeterministic(
      * EXPERIMENTAL (default apagado, T2): exige CC duro en la definitiva (`hardCcUlt`) o estados duros en R para contar
      * `hasAOEInitiation` en el pre-screen (evita Brand/MissFortune/Rumble/Vladimir/Aurora/Hwei/Samira).
      */
+    /**
+     * EXPERIMENTAL (default undefined = comportamiento actual, bit-idéntico): multiplica el aporte de la composición
+     * (compositionValue y compDeltaBonus) contrayéndolo hacia el valor neutro (50). 1 = actual, 0 = la composición no pesa.
+     * Número = todos los roles; objeto = por rol del pick. Solo para medir en CI (señal inversa observada en MID).
+     */
+    compWeight?: number | Partial<Record<string, number>>;
     strictAoeInitiation?: boolean;
     /**
      * EXPERIMENTAL (default apagado, T2): usa el mapa `ladderDamageLabels` (clave `${champLower}@${role}`)
@@ -1011,12 +1017,17 @@ export function getBuilderRecommendationsDeterministic(
         precomputedStateAfter: afterState,
       });
 
-      const overall = computeOverallValue(laneRes.laneValue, compRes.compositionValue);
+      const cwRaw = scenarioContext?.compWeight;
+      const cw = cwRaw === undefined ? 1 : typeof cwRaw === 'number' ? cwRaw : (cwRaw[String(targetSlot)] ?? 1);
+      const cwOn = Number.isFinite(cw) && cw !== 1;
+      const overall = cwOn
+        ? computeOverallValue(laneRes.laneValue, 50 + (compRes.compositionValue - 50) * Math.max(0, cw))
+        : computeOverallValue(laneRes.laneValue, compRes.compositionValue);
       const flexBonus = /flex|ambigu|ocult/i.test(goalLower) && roleAssess.isFlexAmbiguityRelevant ? 8 : 0;
       const comfortBonus = settings?.comfortChampions?.includes(champ.id) ? 3 : 0;
       const urgentResolutionBonus = noDoubleCount ? 0 : delta.resolvedNeeds.length * 3.5;
       const contradictionPenalty = noDoubleCount ? 0 : afterState.identity.contradictions.length * 4;
-      const compDeltaBonus = noDoubleCount ? 0 : Math.max(-5, Math.min(8, delta.deltaComp * 0.4));
+      const compDeltaBonus = noDoubleCount ? 0 : Math.max(-5, Math.min(8, delta.deltaComp * 0.4)) * (cwOn ? Math.max(0, cw) : 1);
 
       const sortScore = overall + flexBonus + comfortBonus + urgentResolutionBonus + compDeltaBonus - contradictionPenalty;
       const ladderDmgOverride =

@@ -9,7 +9,9 @@
 
 import assert from 'node:assert/strict';
 import type { Champion, Role } from '../src/types';
-import { splitTrainTest,
+import {
+  makeRelationRanker,
+  computePairTrainingStats, splitTrainTest,
   buildMaskedDraft,
   computeRankAndPercentile,
   computeTrainingRoleStats,
@@ -174,6 +176,31 @@ function run(): void {
     const f = splitTrainTest([...es].reverse(), { trainFrac: 0.7, maxTest: 1000 });
     assert.equal(f.trainEntries.length + f.testEntries.length, 100);
     assert.ok(Math.max(...f.trainEntries.map((e) => e.timestampMs)) < Math.min(...f.testEntries.map((e) => e.timestampMs)));
+  });
+
+  check('Rankers de cruce/sinergia: calculados solo con entrenamiento, contraídos, deterministas y sin datos = winrate de rol', () => {
+    const mk = (id: string, blue: [string, string][], red: [string, string][], blueWon: boolean) => ({
+      id, blue: blue.map(([role, championId]) => ({ role: role as never, championId })), red: red.map(([role, championId]) => ({ role: role as never, championId })),
+      blueBans: [], redBans: [], blueWon, timestampMs: Number(id.replace(/\D/g, '')) || 1, patch: '26.24', support: 1,
+    });
+    // Ahri gana siempre contra Zed en MID (40 partidas) y pierde siempre contra Yone (40 partidas)
+    const train = [
+      ...Array.from({ length: 40 }, (_, i) => mk(`t${i}`, [['MID', 'Ahri']], [['MID', 'Zed']], true)),
+      ...Array.from({ length: 40 }, (_, i) => mk(`u${i}`, [['MID', 'Ahri']], [['MID', 'Yone']], false)),
+    ] as never[];
+    const rs = computeTrainingRoleStats(train, 40);
+    const ps = computePairTrainingStats(train);
+    const rk = makeRelationRanker(rs, ps, { lane: true });
+    const draftVs = (opp: string) => ({ bluePicks: [{ championId: null, role: 'MID', isAssigned: false }], redPicks: [{ championId: opp, role: 'MID', isAssigned: true }], blueBans: [], redBans: [], turnIndex: 9, playerSide: 'BLUE' }) as never;
+    const cand = ['Ahri', 'Orianna'];
+    const vsZed = rk({ draft: draftVs('Zed'), role: 'MID', side: 'BLUE', availableCandidates: cand, entry: train[0] });
+    const vsYone = rk({ draft: draftVs('Yone'), role: 'MID', side: 'BLUE', availableCandidates: cand, entry: train[0] });
+    assert.deepEqual(vsZed, ['Ahri', 'Orianna'], 'contra Zed el cruce favorece a Ahri');
+    assert.deepEqual(vsYone, ['Orianna', 'Ahri'], 'contra Yone el cruce la perjudica');
+    assert.deepEqual(rk({ draft: draftVs('Zed'), role: 'MID', side: 'BLUE', availableCandidates: cand, entry: train[0] }), vsZed, 'determinista');
+    const none = rk({ draft: draftVs('Nasus'), role: 'MID', side: 'BLUE', availableCandidates: cand, entry: train[0] });
+    const plain = makeRoleWinrateRanker(rs)({ draft: draftVs('Nasus'), role: 'MID', side: 'BLUE', availableCandidates: cand, entry: train[0] });
+    assert.deepEqual(none, plain, 'sin datos de cruce = winrate de rol');
   });
 
   console.log(`\ntest_eval_recommender: ${passed}/${passed} checks passed.`);

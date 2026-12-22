@@ -436,7 +436,7 @@ export function evaluateRecommender(
 // Rankers: motor real + baselines (a) winrate de rol, (b) azar, (c) popularidad
 // -----------------------------------------------------------------------------
 
-export function makeEngineRanker(roster: Champion[], maxPickRecs = 26, winrateBlend = 0, prescreenSize = 26, flags: { noDoubleCount?: boolean; smoothComposition?: boolean; strictAoeInitiation?: boolean; flexRolesFromLadder?: boolean; flexRolesIncludeSecondary?: boolean } = {}): CandidateRanker {
+export function makeEngineRanker(roster: Champion[], maxPickRecs = 26, winrateBlend = 0, prescreenSize = 26, flags: { noDoubleCount?: boolean; smoothComposition?: boolean; strictAoeInitiation?: boolean; flexRolesFromLadder?: boolean; flexRolesIncludeSecondary?: boolean; compWeight?: number | Partial<Record<string, number>> } = {}): CandidateRanker {
   return ({ draft, role, side }) => {
     const out = getBuilderRecommendationsDeterministic(draft, role, roster, undefined, side, {
       maxPickRecs,
@@ -447,6 +447,7 @@ export function makeEngineRanker(roster: Champion[], maxPickRecs = 26, winrateBl
       ...(flags.strictAoeInitiation ? { strictAoeInitiation: true } : {}),
       ...(flags.flexRolesFromLadder ? { flexRolesFromLadder: true } : {}),
       ...(flags.flexRolesIncludeSecondary ? { flexRolesIncludeSecondary: true } : {}),
+      ...(flags.compWeight !== undefined ? { compWeight: flags.compWeight } : {}),
     });
     return out.recommendations.map((r) => r.championId);
   };
@@ -542,5 +543,85 @@ export function makeHybridRanker(engine: CandidateRanker, winrate: CandidateRank
       .map((id) => ({ id, score: alpha * (posW.get(norm(id)) ?? pool.length) + (1 - alpha) * (posE.get(norm(id)) ?? tail) }))
       .sort((a, b) => (a.score !== b.score ? a.score - b.score : a.id.localeCompare(b.id)))
       .map((x) => x.id);
+  };
+}
+
+// ─── Rankers candidatos (solo investigación; nunca conectados al producto sin medición) ──────────────────────────
+
+export interface PairTrainingStats {
+  /** `${champ}|${role}|${oppChamp}` (rival directo de la misma línea) */
+  lane: Map<string, { games: number; wins: number }>;
+  /** `${champ}|${role}|${allyChamp}|${allyRole}` (duos: ADC–SUPPORT, JUNGLE–MID, JUNGLE–TOP, JUNGLE–SUPPORT) */
+  synergy: Map<string, { games: number; wins: number }>;
+}
+
+const SYNERGY_ROLE_PAIRS: ReadonlyArray<readonly [Role, Role]> = [['ADC', 'SUPPORT'], ['JUNGLE', 'MID'], ['JUNGLE', 'TOP'], ['JUNGLE', 'SUPPORT']];
+
+/** Estadísticas de cruces y duos calculadas SOLO con partidas de entrenamiento (sin fuga hacia las evaluadas). */
+export function computePairTrainingStats(trainEntries: readonly EvalDraftEntry[]): PairTrainingStats {
+  const lane = new Map<string, { games: number; wins: number }>();
+  const synergy = new Map<string, { games: number; wins: number }>();
+  const bump = (m: Map<string, { games: number; wins: number }>, k: string, won: boolean) => {
+    const c = m.get(k) ?? { games: 0, wins: 0 };
+    c.games += 1; if (won) c.wins += 1; m.set(k, c);
+  };
+  for (const e of trainEntries) {
+    for (const role of EVAL_ROLES) {
+      const b = e.blue.find((s) => s.role === role)?.championId;
+      const r = e.red.find((s) => s.role === role)?.championId;
+      if (b && r) { bump(lane, `${norm(b)}|${role}|${norm(r)}`, e.blueWon); bump(lane, `${norm(r)}|${role}|${norm(b)}`, !e.blueWon); }
+    }
+    for (const [teamSlots, won] of [[e.blue, e.blueWon], [e.red, !e.blueWon]] as const) {
+      for (const [ra, rb] of SYNERGY_ROLE_PAIRS) {
+        const a = teamSlots.find((s) => s.role === ra)?.championId;
+        const b = teamSlots.find((s) => s.role === rb)?.championId;
+        if (a && b) { bump(synergy, `${norm(a)}|${ra}|${norm(b)}|${rb}`, won); bump(synergy, `${norm(b)}|${rb}|${norm(a)}|${ra}`, won); }
+      }
+    }
+  }
+  return { lane, synergy };
+}
+
+/**
+ * Winrate de rol contraído + ajuste por cruce directo (si el rival de línea ya está elegido) y/o por sinergia con aliados ya elegidos.
+ * Cada ajuste se contrae hacia el winrate de rol del propio candidato con K explícito; sin datos suma 0 (no inventa).
+ * Limitación de la métrica: la evaluación enmascara 1 pick de un draft completo, así que el rival de línea casi siempre está visible,
+ * algo que en un draft real solo ocurre en las últimas elecciones.
+ */
+export function makeRelationRanker(
+  roleStats: RoleTrainingStats,
+  pairStats: PairTrainingStats,
+  opts: { lane?: boolean; synergy?: boolean; kLane?: number; kSyn?: number } = {},
+): CandidateRanker {
+  const kLane = opts.kLane ?? 30;
+  const kSyn = opts.kSyn ?? 30;
+  const shrunk = (id: string, role: Role) => {
+    const e = roleStats.entries.get(`${norm(id)}|${role}`);
+    return ((e?.wins ?? 0) + roleStats.priorGames * roleStats.priorWinRate) / ((e?.games ?? 0) + roleStats.priorGames);
+  };
+  return ({ draft, role, side, availableCandidates }) => {
+    const mine = side === 'BLUE' ? draft.bluePicks : draft.redPicks;
+    const theirs = side === 'BLUE' ? draft.redPicks : draft.bluePicks;
+    const opp = theirs.find((s) => s.role === role)?.championId ?? null;
+    const allies = mine.filter((s) => s.role !== role && s.championId).map((s) => ({ id: s.championId as string, role: s.role as Role }));
+    const scored = availableCandidates.map((id) => {
+      const base = shrunk(id, role);
+      let adj = 0;
+      if (opts.lane && opp) {
+        const c = pairStats.lane.get(`${norm(id)}|${role}|${norm(opp)}`);
+        if (c && c.games > 0) adj += (c.wins + kLane * base) / (c.games + kLane) - base;
+      }
+      if (opts.synergy) {
+        const parts: number[] = [];
+        for (const a of allies) {
+          const c = pairStats.synergy.get(`${norm(id)}|${role}|${norm(a.id)}|${a.role}`);
+          if (c && c.games > 0) parts.push((c.wins + kSyn * base) / (c.games + kSyn) - base);
+        }
+        if (parts.length > 0) adj += parts.reduce((x, y) => x + y, 0) / parts.length;
+      }
+      return { id, score: base + adj };
+    });
+    scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.id.localeCompare(b.id)));
+    return scored.map((s) => s.id);
   };
 }

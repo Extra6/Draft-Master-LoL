@@ -28,3 +28,9 @@ Precisión, Brier y log loss se calculan sobre la misma muestra (partidas en com
 - **Referencia:** en esta muestra el Brier del motor (0.24992) no supera al de predecir siempre la tasa azul (0.24974): la probabilidad del producto no tiene todavía poder predictivo demostrado.
 - **Builds/runas (T1–T8):** se corrigieron defectos de corrección (botas no comprables, pares excluyentes/no acumulables, detección de `hardCc`, clasificación regex de 12 runas, fallbacks rotulados, detección `SIN_BUILD_FIABLE` para 7 cores letalidad→SUPPORT, y aviso de cambios de parche) sin alterar pesos del motor de picks ni el golden. Ver `docs/coverage_173.md`, `docs/rune_gaps.md`, `docs/flex_pairs.md` y `docs/builds_runes_sanity.md`.
 
+| Opción / ranker (22/12) | Estado | Métrica |
+|---|---|---|
+| `compWeight` (scenarioContext, default undefined = idéntico) | pendiente de medir | eval_recommender n=800: variantes MID=0, MID=0,5, todos=0,5 (replicar la señal inversa de MID COMP_VALUE en muestra aparte) |
+| Rankers cruce directo / sinergia / ambos (solo investigación, sin fuga: estadísticas solo de entrenamiento) | pendiente de medir | eval_recommender n=800: Δpct vs winrate de rol +2,24 [+0,64, +3,84]; limitación: la métrica enmascara 1 pick de un draft completo, el rival de línea casi siempre está visible |
+| `recommendMode` en overlay (engine por defecto; hybrid = 50/50; winrate) | disponible, default sin cambios | evidencia: híbridos sobre pool completo +1,57 (50 %) y +2,02 (75 %), winrate +2,24; efecto chico |
+

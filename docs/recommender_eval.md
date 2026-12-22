@@ -58,3 +58,14 @@ Conclusión: ninguna de las dos opciones cambia el resultado (diferencia ≤0,03
 ## engine-research (run 50977413071, 2026-12-22)
 
 Backtest sin fuga: acierto 51,6 % ± 1,0 (n=9709), señal significativa contra 50 %. Ninguna de las 10 variantes de ideas supera al motor actual (varias son "PEOR" por z). Pesos línea/composición: 52,6–53,0 % en prueba para todos los pesos, empate estadístico.
+
+## Opciones de Gemini, ronda 2 (n=800, run 50984246684)
+
+| Variante | Δpct [IC95] |
+|---|---|
+| Motor actual | +0,76 [−0,34, +1,85] |
+| + strictAoeInitiation | +0,69 [−0,40, +1,79] |
+| + flexRolesFromLadder (41 pares) | −0,08 [−1,06, +0,91] |
+| + flexRolesFromLadder + secundarios (69 pares) | −0,34 [−1,31, +0,63] |
+
+Ninguna mejora al motor; los dos flex lo dejan en cero o ligeramente peor (no significativo). Siguen OFF y no hay evidencia para activarlas. Híbridos: sin cambios respecto de lo ya documentado (50 % sobre pool completo +1,57; 75 % +2,02; top-26 +2,19 a +2,23).
