@@ -865,10 +865,15 @@ try {
 // Escenario 28d: probabilidad estimada del draft (calibrada, acotada a 40–60 %) con los 10 campeones y líneas conocidos
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&scout=1&full=1` });
-  const okw = await waitFor(`/^\\d{2} %$/.test(document.querySelector('[data-testid="overlay-winprob"] span.font-bold')?.textContent?.trim() || '')`, 30000);
-  const pct = parseInt(await ev(`document.querySelector('[data-testid="overlay-winprob"] span.font-bold')?.textContent || '0'`), 10);
+  // Con confianza BAJA el overlay muestra un rango "LL–HH %" (honestidad de la estimación); con otra confianza, un punto "NN %".
+  const okw = await waitFor(`/^\\d{2}(–\\d{2})? %$/.test(document.querySelector('[data-testid="overlay-winprob-value"]')?.textContent?.trim() || '')`, 30000);
+  const txt = await ev(`document.querySelector('[data-testid="overlay-winprob-value"]')?.textContent || ''`);
+  const nums = (String(txt).match(/\d+/g) || []).map(Number);
+  const pct = nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : 0;
+  const inRange = nums.length > 0 && nums.every((n) => n >= 35 && n <= 65);
   const hasNote = await ev(`!!document.querySelector('[data-testid="overlay-winprob"]')?.textContent?.includes('referencia')`);
-  step('28d. Probabilidad estimada del draft visible en "Tu línea" (40–60 %, con aclaración)', okw && pct >= 40 && pct <= 60 && hasNote, `pct=${pct}`);
+  const hasBadge = await ev(`!!document.querySelector('[data-testid="overlay-winprob-indicative"]')`);
+  step('28d. Probabilidad estimada del draft visible en "Tu línea" (punto o rango en 35–65 %, orientativa, con aclaración)', okw && inRange && hasNote && hasBadge, `pct=${pct} txt=${txt}`);
 } catch (e) { step('28d. Probabilidad del draft', false, e.message); }
 
 // Escenario 29: Post-game Analysis en el overlay (demo): resumen por impacto, fases/oro, muertes con consecuencias y patrones recurrentes
