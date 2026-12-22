@@ -3,7 +3,7 @@ import type { LcuProfileRaw } from './playerProfile';
 import type { LiveGame } from './liveGame';
 import type { PostGameMatchInput } from './postGame';
 
-export type CompanionConnectionStatus = 'CLIENT_CLOSED' | 'IN_CLIENT' | 'CHAMP_SELECT';
+export type CompanionConnectionStatus = 'CLIENT_CLOSED' | 'IN_CLIENT' | 'CHAMP_SELECT' | 'DEGRADED_LCU';
 
 /** API que el preload de Electron expone en `window.draftmasterDesktop`. */
 export interface DraftmasterDesktopBridge {
@@ -16,7 +16,7 @@ export interface DraftmasterDesktopBridge {
   /** Escribe una página de runas o un set de ítems en el cliente de LoL. Solo en versiones nuevas de la app de escritorio. */
   importBuild?: (kind: 'runes' | 'items', payload: unknown) => Promise<{ ok: true; detail: 'created' | 'updated' } | { ok: false; code: 'INVALID' | 'NO_CLIENT' | 'NO_SLOT' | 'FAILED'; reason?: string }>;
   /** Estado de la auto-actualización (y versión instalada). Solo en versiones nuevas de la app de escritorio. */
-  onUpdate?: (cb: (info: { kind: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported'; version?: string; percent?: number }, installedVersion?: string) => void) => () => void;
+  onUpdate?: (cb: (info: { kind: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'offline' | 'unsupported'; version?: string; percent?: number; deferred?: boolean }, installedVersion?: string) => void) => () => void;
   checkUpdate?: () => void;
   installUpdate?: () => void;
   openHistory?: () => void;

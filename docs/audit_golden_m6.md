@@ -54,3 +54,41 @@ Fecha: 2026-12-20. Base: `e3a7970` (golden anterior). Comparación reconstruida 
 **Cerrar M6.** El golden actual queda aceptado como referencia: los cambios son consecuencia de una corrección mecánica legítima de `5f3a6ad`, no de M6. Pendiente solo vigilar la magnitud de los casos de ±5 puntos o más (full_59, 102, 129, 232, 254, 281).
 
 **Regla para Gemini:** el código de producción no se mezcla en commits «chore»; cada cambio del motor va en su propio commit y con `engine-compare`.
+
+---
+
+## Auditoría T7 de la deuda pendiente (sin modificar el fixture)
+
+Verificación mecánica contra `src/data/ddragonAbilityFacts.json`, `CanonicalChampionIR` y `assessCanonicalCarryProtection` (sin regenerar `scripts/fixtures/engine_golden.json`).
+
+### Evidencia oficial de habilidades (`ddragonAbilityFacts.json`)
+
+- **Morgana E (`Black Shield`):** absorbe *daño mágico y efectos de control (CC)* — **no** frena daño físico ni burst letal. → `hasAllySpellShield=true`, `hasAllyDiveRescueAbility=false`.
+- **Kayle R (`Divine Judgment`):** vuelve **invulnerable** a un aliado. → `hasAllyDiveRescueAbility=true`.
+- **Kalista R (`Fate's Call`):** teletransporta al aliado *Oathsworn* hacia Kalista (rescate real hacia el aliado; no auto-rescata a Kalista). → `hasAllyDiveRescueAbility=true`.
+- **Tahm Kench R (`Devour`):** devora y escuda a un aliado durante unos segundos. → `hasAllyDiveRescueAbility=true`.
+
+### Los 4 casos indeterminados
+
+| Caso | Draft clave (actual) | Evidencia mecánica | Veredicto |
+|---|---|---|---|
+| `full_20` | BLUE: `Annie/Rumble/Smolder/Quinn/Kayle(SUP)` · RED: `Ashe/TahmKench(JG)/Locke/Ekko/Braum` (`comp=55.16, lane=47.43, overall=52`) | `Kayle` tiene invulnerabilidad aliada real (`LOCKDOWN cov=1.00 by=Annie+Kayle`); `TahmKench` tiene rescate aliado real (`Devour`). Ambos proveedores son válidos. | **Coherente** |
+| `full_226` | BLUE: `Caitlyn/Garen/Urgot/Nilah/Kalista(SUP)` · RED: `Lucian/Kayle(JG)/Zac/MissFortune/Jinx(SUP)` (`comp=58.207, lane=52.743, overall=56`) | `Kalista` provee rescate aliado (`Fate's Call`); `Kayle` provee invulnerabilidad aliada a `Lucian` y `Jinx` (`LOCKDOWN cov=1.00 by=Kayle`). | **Coherente** |
+| `rec_13` | RED BAN (turno 14): BLUE `Shaco/Brand/MissFortune` · RED `Lulu/Kalista/Ziggs` (`best=Orianna, value=43.66, cur=46`) | La diferencia de valor es mínima (`43.68 → 43.72`) y no altera la validez mecánica de `Kalista`/`Lulu`. | **Coherente** (empate técnico) |
+| `rec_28` | RED PICK (turno 8): BLUE `Khazix(TOP)` · RED `Yunara(ADC)` (`best=Brand, value=57.42, cur=49`) | Draft muy temprano (2 picks visibles); cambio por diferencia marginal de valor (`57.07 → 57.47`). **Nota aparte:** `Brand` recibe bonus por `hasAOEInitiation` sin CC duro en R (ver opción OFF `strictAoeInitiation` en T2). | **Coherente** respecto de rescate aliado; **vigilar `Brand`** (`strictAoeInitiation` OFF) |
+
+### Los 6 casos de magnitud ≥ 5 puntos
+
+| Caso | Morgana (lado/rol) | Cambio `comp` (en `5f3a6ad`) | Evidencia mecánica y origen de la magnitud | Veredicto |
+|---|---|---|---|---|
+| `full_59` | RED `SUPPORT` (vs `Zeri/Sett/Swain/Fiora/Ekko`) | `49 → 55` (+6) | Morgana E no frena burst físico de `Fiora` ni dive físico; `RED carry Belveth` mantiene `LOCKDOWN cov=1.00` por `hasAllySpellShield`, pero `DIVE cov=0.00`. | **Coherente** en dirección (magnitud sensible) |
+| `full_102` | BLUE `SUPPORT` (vs `Ivern/Aphelios/Pyke/Katarina/Chogath`) | `76.312 → 70.312` (−6) | BLUE `Fiora` queda `DIVE cov=0.00` frente a `Pyke`/`Katarina`, manteniendo `LOCKDOWN cov=1.00` por `hasAllySpellShield`. | **Coherente** en dirección (magnitud sensible) |
+| `full_129` | BLUE `ADC` (vs `Kled/Rammus/Graves/RekSai/Fiora`) | `64.462 → 58.462` (−6) | BLUE no tiene carry `AUTO_ATTACK_SUSTAINED`; el −6 pts proviene de la heurística global de rescate de equipo cuando Morgana deja de contar como rescate de dive físico. | **Coherente** en dirección; **magnitud alta sin hipercarry** |
+| `full_232` | BLUE `SUPPORT` (vs `Qiyana/Kaisa/Vex/Mel/Leona`) | `43.189 → 33.189` (−10) | `Kalista` no puede auto-rescatarse (`DIVE cov=0.00` vs `Qiyana`/`Kaisa`), y `Morgana` pierde crédito de rescate contra dive físico. La pérdida total de rescate dispara un salto de −10 pts. | **Incoherente en magnitud** (no en signo): un único flip de flag mueve −10 pts |
+| `full_254` | BLUE `ADC` (vs `Jhin/Sylas/MasterYi/Viktor/Senna`) | `52.088 → 47.088` (−5) | `BLUE carry Kaisa` queda `DIVE cov=0.00` vs `Sylas`/`MasterYi` (daño mixto/físico) al quitar `Morgana` de rescate físico. | **Coherente** en dirección (magnitud sensible) |
+| `full_281` | RED `ADC` (vs `Janna/Illaoi/Belveth/Neeko/Riven`) | `48 → 57` (+9) | `BLUE Belveth` tiene `DIVE cov=1.00` por `Janna` (`hasDisengagePeel`); `RED Udyr` queda `DIVE cov=0.00` sin `Morgana` como rescate. | **Incoherente en magnitud** (no en signo): +9 pts por un solo proveedor |
+
+### Propuesta OFF-by-default derivada de T7 (sin modificar el golden)
+
+La clasificación de Morgana E / Kayle R / Kalista R / Tahm Kench R es **mecánicamente coherente** con DDragon. El problema residual en `full_232` (−10 pts), `full_281` (+9 pts) y `full_129` (−6 pts) es la **sensibilidad de escalón** en `compositionDirectional` / `compositionWinConditions` cuando un equipo pasa de 1 proveedor de rescate a 0. Cualquier amortiguación futura debe implementarse detrás de una opción OFF (p. ej. acotar el aporte por proveedor de rescate o extender `smoothComposition`) y medirse en CI con `engine-compare` (n=9709).
+

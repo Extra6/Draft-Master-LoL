@@ -1,0 +1,51 @@
+# Guía de sincronización para asistentes de IA (`CONTRIBUTING-AI.md`)
+
+Objetivo: evitar reversiones accidentales de lockfiles, bundles generados (`api/*.js`) y fixtures dorados entre el workspace de trabajo del asistente y `main`.
+
+## 1. Antes de cada tanda (sincronizar desde `main`)
+
+Copiar desde `main` recién actualizado, en este orden:
+
+1. Manifiestos y lockfiles (solo lectura — **NO modificar**):
+   - `package.json`
+   - `package-lock.json`
+   - `desktop/package.json`
+   - `desktop/package-lock.json`
+2. Bundles serverless generados:
+   - `api/*.js` (o regenerar tras bajar `main` con `npm run build:api`)
+3. Workflows y documentación de estado:
+   - `.github/workflows/*.yml`
+   - `docs/engine-milestones.md`
+   - `docs/recommender_eval.md`
+4. Código fuente (`src/`, `desktop/src/`, `server/`, `scripts/`) y datos (`src/data/*.json`, `public/data/`).
+
+## 2. Qué NO entregar nunca en un diff/PR de IA
+
+- **`package-lock.json`** ni **`desktop/package-lock.json`** (salvo actualización explícita de dependencias pedida por el mantenedor).
+- **`package.json`** ni **`desktop/package.json`** (salvo añadir un script nuevo a la línea `"test"` si se pidió explícitamente).
+- **`api/*.js`** modificados a mano (si se tocó código usado por `server/functions/*.ts`, regenerar con `npm run build:api` y verificar con `node scripts/build_api.mjs --check`; si no se pudo regenerar, indicar qué archivo quedó desactualizado).
+- **`scripts/fixtures/engine_golden.json`** u otros fixtures regenerados sin auditoría caso por caso.
+- Secretos (`.env`, `RIOT_API_KEY`, tokens, URLs con credenciales).
+
+## 3. Verificación previa (una sola corrida)
+
+```bash
+npx tsx scripts/preflight.ts --lock-hashes <archivo-hashes.json>
+```
+
+Generar `<archivo-hashes.json>` desde `main` antes de empezar:
+
+```bash
+node -e "const fs=require('fs'),c=require('crypto');const o={};for(const f of ['package.json','package-lock.json','desktop/package.json','desktop/package-lock.json'])o[f]=c.createHash('sha256').update(fs.readFileSync(f)).digest('hex');console.log(JSON.stringify(o,null,2))" > /tmp/lock-hashes.json
+```
+
+Además, en el repo local del asistente puede no existir `.git` ni `.cache/ladder`. En ese caso:
+- No afirmar diffs literales contra `main` ni mejoras predictivas.
+- Ejecutar los tests con salida literal y dejar `engine-compare` / `eval_recommender` / `analyze_role_signal` para CI.
+- Las advertencias de `protobufjs` en `test_lockfile_guard.ts` sobre un lockfile local viejo se ignoran sin correr `npm update`.
+
+## 4. Convención de commits
+
+- Un commit = un tipo de cambio (`feat`, `fix`, `test`, `docs`, `refactor`, `build`).
+- Nunca mezclar código de producción bajo `chore`.
+- Toda opción que altere puntajes o selección del motor de picks va **OFF por defecto** con salida bit-idéntica cuando está apagada.

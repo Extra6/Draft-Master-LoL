@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { autoUpdater } from 'electron-updater';
 import { log, logDir } from './logger';
+import { redactSecrets, stringifyArg } from './logCore';
 import { createStaticHandler, isTrustedSender } from './securityCore';
 import { setupAutoUpdate, type UpdateState } from './updater';
 import { applyItemSet, applyRunePage, requesterFor } from '../../src/companion/buildImportLcu';
@@ -201,19 +202,22 @@ function openHistoryWindow() {
   historyWindow.on('closed', () => { historyWindow = null; });
 }
 
-// Un error suelto en un sondeo o una consulta no debe cerrar la app ni mostrar el diálogo de error de Electron: se registra y se sigue.
-process.on('unhandledRejection', (e) => { console.error('[companion] promesa rechazada sin manejar:', e); log('error', 'promesa rechazada sin manejar:', e); });
-process.on('uncaughtException', (e) => { console.error('[companion] excepción sin capturar:', e); log('error', 'excepción sin capturar:', e); });
+// Un error suelto en un sondeo o una consulta no debe cerrar la app ni mostrar el diálogo de error de Electron: se registra (sin secretos) y se sigue.
+const safeErr = (e: unknown) => redactSecrets(stringifyArg(e));
+process.on('unhandledRejection', (e) => { console.error('[companion] promesa rechazada sin manejar:', safeErr(e)); log('error', 'promesa rechazada sin manejar:', e); });
+process.on('uncaughtException', (e) => { console.error('[companion] excepción sin capturar:', safeErr(e)); log('error', 'excepción sin capturar:', e); });
 
 let updateState: UpdateState = { kind: 'idle' };
-let updater: { check: () => Promise<UpdateState> } | null = null;
+let updater: { check: () => Promise<UpdateState>; onBusyChanged: (busy: boolean) => void } | null = null;
+const isDraftOrGameActive = () => lastStatus === 'CHAMP_SELECT' || Boolean(lastGame);
 function updateLabel(): string {
   const v = updateState.version ? ` ${updateState.version}` : '';
   switch (updateState.kind) {
     case 'checking': return 'Buscando actualizaciones…';
     case 'available': return `Descargando actualización${v}…`;
     case 'downloading': return `Descargando actualización${v} (${updateState.percent ?? 0} %)`;
-    case 'ready': return `Actualización${v} lista: reiniciar e instalar`;
+    case 'ready': return updateState.deferred ? `Actualización${v} lista (esperando fin de draft/partida)` : `Actualización${v} lista: reiniciar e instalar`;
+    case 'offline': return 'Buscar actualizaciones (sin conexión)';
     case 'error': return 'Buscar actualizaciones (falló la última)';
     case 'unsupported': return `Versión ${app.getVersion()} (modo desarrollo)`;
     default: return `Buscar actualizaciones (v${app.getVersion()})`;
@@ -235,7 +239,7 @@ function buildTrayMenu() {
     { label: 'Abrir Draftmaster', click: openAppWindow },
     { type: 'separator' },
     { label: updateLabel(), enabled: updateState.kind !== 'unsupported' && updateState.kind !== 'checking' && updateState.kind !== 'downloading' && updateState.kind !== 'available',
-      click: () => { if (updateState.kind === 'ready') { quitting = true; autoUpdater.quitAndInstall(false, true); } else void updater?.check(); } },
+      click: () => { if (updateState.kind === 'ready') { if (isDraftOrGameActive()) { log('info', 'actualizador: reinicio pospuesto por draft/partida activa'); return; } quitting = true; autoUpdater.quitAndInstall(false, true); } else void updater?.check(); } },
     { label: 'Salir', click: () => { quitting = true; app.quit(); } },
   ]);
 }
@@ -262,10 +266,24 @@ if (!gotLock) { app.quit(); } else {
     tray.setToolTip(`Draftmaster Companion v${app.getVersion()}`);
     const refreshTray = () => tray?.setContextMenu(buildTrayMenu());
     refreshTray();
-    updater = setupAutoUpdate({ getWindow: () => BrowserWindow.getAllWindows().find((w) => w !== overlay && !w.isDestroyed()) ?? null, onState: (st) => { if (st.kind === 'error') log('warn', 'actualizador:', st); updateState = st; refreshTray(); for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('updater:state', st, app.getVersion()); } });
+    updater = setupAutoUpdate({
+      getWindow: () => BrowserWindow.getAllWindows().find((w) => w !== overlay && !w.isDestroyed()) ?? null,
+      isBusy: isDraftOrGameActive,
+      onState: (st) => {
+        if (st.kind === 'error' || st.kind === 'offline') log('warn', 'actualizador:', st);
+        updateState = st;
+        refreshTray();
+        for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('updater:state', st, app.getVersion());
+      },
+    });
     handleTrusted('updater:get', () => ({ state: updateState, version: app.getVersion() }));
     onTrusted('updater:check', () => { void updater?.check(); });
-    onTrusted('updater:install', () => { if (updateState.kind === 'ready') { quitting = true; autoUpdater.quitAndInstall(false, true); } });
+    onTrusted('updater:install', () => {
+      if (updateState.kind !== 'ready') return;
+      if (isDraftOrGameActive()) { log('info', 'actualizador: instalación IPC pospuesta por draft/partida activa'); return; }
+      quitting = true;
+      autoUpdater.quitAndInstall(false, true);
+    });
     tray.on('click', openAppWindow);
 
     globalShortcut.register('CommandOrControl+Shift+O', toggleOverlay);
@@ -308,18 +326,18 @@ if (!gotLock) { app.quit(); } else {
         lastStatus = status;
         send('companion:status', status);
         if (enteredChampSelect && lastPostGame) { lastPostGame = null; send('companion:postgame', null); }
-        if (leftChampSelect) void refreshOverlay();
+        if (leftChampSelect) { void refreshOverlay(); updater?.onBusyChanged(isDraftOrGameActive()); }
         if (settings.autoShowOverlay) {
           if (status === 'CHAMP_SELECT') showOverlay(true, enteredChampSelect);
           else if (!lastGame && !lastPostGame && !firstStatus) overlay?.hide();
         }
         firstStatus = false;
-        tray?.setToolTip(`Draftmaster Companion v${app.getVersion()} · ${status === 'CHAMP_SELECT' ? 'champ select' : status === 'IN_CLIENT' ? 'cliente conectado' : 'cliente de LoL cerrado'}`);
+        tray?.setToolTip(`Draftmaster Companion v${app.getVersion()} · ${status === 'CHAMP_SELECT' ? 'champ select' : status === 'IN_CLIENT' ? 'cliente conectado' : status === 'DEGRADED_LCU' ? 'cliente en modo degradado' : 'cliente de LoL cerrado'}`);
       },
       (s) => { lastSession = s; send('companion:session', s); },
       800,
       (p) => { lastProfile = p; send('companion:profile', p); },
-      (g) => { lastGame = g; send('companion:game', g); if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT') { if (g) showOverlay(true); else if (!lastPostGame) overlay?.hide(); } },
+      (g) => { lastGame = g; send('companion:game', g); if (!g) updater?.onBusyChanged(isDraftOrGameActive()); if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT') { if (g) showOverlay(true); else if (!lastPostGame) overlay?.hide(); } },
       (pg) => { lastPostGame = pg; send('companion:postgame', pg); if (settings.autoShowOverlay && lastStatus !== 'CHAMP_SELECT' && pg) showOverlay(true); },
     );
 

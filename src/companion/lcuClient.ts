@@ -258,7 +258,17 @@ export async function fetchRecentPostGame(
   return fetchFullLcuPostGameById(creds, candidate.gameId, puuid, get);
 }
 
-export type LcuStatus = 'CLIENT_CLOSED' | 'IN_CLIENT' | 'CHAMP_SELECT';
+export type LcuStatus = 'CLIENT_CLOSED' | 'IN_CLIENT' | 'CHAMP_SELECT' | 'DEGRADED_LCU';
+
+/** Valida la forma mínima esperada de `/lol-champ-select/v1/session` para detectar cambios de versión del LCU sin fallar. */
+export function isValidLcuSessionPayload(data: unknown): data is LcuSession {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  const o = data as Record<string, unknown>;
+  if ('myTeam' in o && o.myTeam !== undefined && !Array.isArray(o.myTeam)) return false;
+  if ('theirTeam' in o && o.theirTeam !== undefined && !Array.isArray(o.theirTeam)) return false;
+  if ('actions' in o && o.actions !== undefined && !Array.isArray(o.actions)) return false;
+  return 'myTeam' in o || 'theirTeam' in o || 'timer' in o;
+}
 
 export interface ChampSelectWatcher { stop: () => void }
 
@@ -384,6 +394,11 @@ export function watchChampSelect(
       const r = await io.get<LcuSession>(creds, '/lol-champ-select/v1/session');
       if (stopped || gen !== connectionGen) return;
       if (r.ok) {
+        if (!isValidLcuSessionPayload(r.data)) {
+          clearVolatileState();
+          setStatus('DEGRADED_LCU');
+          return;
+        }
         setStatus('CHAMP_SELECT');
         wasInLiveGame = false;
         if (lastGameRaw) { lastGameRaw = ''; onGame?.(null); }

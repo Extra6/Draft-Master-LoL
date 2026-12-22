@@ -9,6 +9,7 @@ import { getChampionCapabilities } from './championCapabilities';
 import { getChampionLaneProfile } from './championLaneProfiles';
 import { getAbilityEffectProfile } from './abilityEffectProfiles';
 import { proRoles, proChampion } from './proMeta';
+import { expandPlausibleRolesWithLadder } from './ladderFlexRoles';
 
 export const ALL_ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
@@ -222,6 +223,28 @@ export function getChampionRoleProfile(
 ): ChampionRoleProfile {
   const base = getBaseRoleProfile(champIdOrName, tags);
   return withProEvidence(champIdOrName, base);
+}
+
+/**
+ * Capa opt-in (apagada por defecto): amplía `plausibleRoles` con evidencia de ladder (`JUGADA_REAL` y,
+ * opcionalmente, `FLEX_SECUNDARIO`) sin modificar el registro base ni la salida cuando está apagada.
+ */
+export function getChampionRoleProfileWithLadderFlex(
+  champIdOrName: string,
+  tags?: string[],
+  opts?: { flexRolesFromLadder?: boolean; flexRolesIncludeSecondary?: boolean }
+): ChampionRoleProfile {
+  const base = getChampionRoleProfile(champIdOrName, tags);
+  if (!opts?.flexRolesFromLadder) return base;
+  const expanded = expandPlausibleRolesWithLadder(champIdOrName, base.plausibleRoles, {
+    includeSecondary: Boolean(opts.flexRolesIncludeSecondary),
+  });
+  if (expanded.length === base.plausibleRoles.length) return base;
+  return {
+    primaryRole: base.primaryRole,
+    plausibleRoles: expanded,
+    isFlex: expanded.length >= 2,
+  };
 }
 
 const proProfileCache = new Map<string, ChampionRoleProfile>();

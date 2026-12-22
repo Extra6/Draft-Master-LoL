@@ -38,6 +38,7 @@ import { auditDraftEvaluation, auditCompositionAnalysis } from './composition/dr
 import { OFFICIAL_173_CHAMPIONS } from '../utils/officialChampionsData';
 import {
   getChampionRoleProfile,
+  getChampionRoleProfileWithLadderFlex,
   getRoleViabilityAssessment,
   ALL_ROLES,
   normalizeChampionKey,
@@ -86,6 +87,7 @@ import { recommendDecision } from './decision/decisionEngine';
 import { rankVal } from './decision/decisionHelpers';
 import { buildRecommendationScoreBreakdown } from './causalReasons';
 import { extractCanonicalBasis } from './causalBasis';
+import { getCanonicalChampionIR, isFieldTrue } from './canonical';
 
 const HYPERBOLE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bunstoppable\b(?!\s+(?:Force|Onslaught)\b)/gi, 'difícil de interrumpir'],
@@ -693,6 +695,24 @@ export function getBuilderRecommendationsDeterministic(
      * Se mide con `engine-compare` / `eval_recommender`.
      */
     smoothComposition?: boolean;
+    /**
+     * EXPERIMENTAL (default apagado, T2): exige CC duro en la definitiva (`hardCcUlt`) o estados duros en R para contar
+     * `hasAOEInitiation` en el pre-screen (evita Brand/MissFortune/Rumble/Vladimir/Aurora/Hwei/Samira).
+     */
+    strictAoeInitiation?: boolean;
+    /**
+     * EXPERIMENTAL (default apagado, T2): usa el mapa `ladderDamageLabels` (clave `${champLower}@${role}`)
+     * para sobreescribir la etiqueta de daño en `extractCanonicalBasis` sin inflar el bundle de `api/`.
+     */
+    useLadderDamageLabel?: boolean;
+    /** Mapa `${champLower}@${role} -> 'PHYSICAL' | 'MAGIC' | 'MIXED'` suministrado por cliente/overlay. */
+    ladderDamageLabels?: Readonly<Record<string, 'PHYSICAL' | 'MAGIC' | 'MIXED'>>;
+    /**
+     * EXPERIMENTAL (default apagado, T3): amplía `plausibleRoles` con pares `JUGADA_REAL` de `ladderMeta.json` (docs/flex_pairs.md).
+     */
+    flexRolesFromLadder?: boolean;
+    /** Con `flexRolesFromLadder: true`, incluye también los 28 pares `FLEX_SECUNDARIO`. Default false. */
+    flexRolesIncludeSecondary?: boolean;
     /** Máximo de picks devueltos (por defecto 4; el motor evalúa hasta 26 candidatos). */
     maxPickRecs?: number;
   }
@@ -823,11 +843,55 @@ export function getBuilderRecommendationsDeterministic(
     baselineState.classifiedNeeds.filter(n => n.urgency === 'URGENT').map(n => n.id)
   );
   const goalLower = (scenarioContext?.goal || '').toLowerCase();
+  const strictAoeInitiation = Boolean(scenarioContext?.strictAoeInitiation);
+  const flexRolesFromLadder = Boolean(scenarioContext?.flexRolesFromLadder);
+  const flexRolesIncludeSecondary = Boolean(scenarioContext?.flexRolesIncludeSecondary);
+  const hasEffectiveAoeInitiation = (champId: string, capAoe: boolean): boolean => {
+    if (!capAoe) return false;
+    if (!strictAoeInitiation) return true;
+    try {
+      const ir = getCanonicalChampionIR(champId);
+      if (isFieldTrue(ir.crowdControlSummary.hardCcUlt)) return true;
+      const rStates = ir.abilities.R.crowdControlApplied.states.value;
+      if (rStates === 'UNKNOWN') return false;
+      return rStates.some(
+        (s) =>
+          s === 'STUN' ||
+          s === 'ROOT' ||
+          s === 'KNOCKUP' ||
+          s === 'KNOCKBACK' ||
+          s === 'SUPPRESSION' ||
+          s === 'CHARM' ||
+          s === 'TAUNT' ||
+          s === 'FEAR' ||
+          s === 'SLEEP' ||
+          s === 'DISPLACEMENT'
+      );
+    } catch {
+      return capAoe;
+    }
+  };
 
   // Pre-screen across full 173-champ roster incorporating urgent structural needs & goal alignment
   const screenedAll = availablePool
     .map(c => {
-      const roleAssess = getRoleViabilityAssessment(c.id, targetSlot, c.tags);
+      const baseAssess = getRoleViabilityAssessment(c.id, targetSlot, c.tags);
+      const roleAssess = (() => {
+        if (!flexRolesFromLadder) return baseAssess;
+        const expanded = getChampionRoleProfileWithLadderFlex(c.id, c.tags, {
+          flexRolesFromLadder: true,
+          flexRolesIncludeSecondary,
+        });
+        if (!expanded.plausibleRoles.includes(targetSlot)) return baseAssess;
+        if (baseAssess.tier === 'VIABLE_FLEX' || baseAssess.tier === 'PRIMARY_STANDARD') return baseAssess;
+        return {
+          ...baseAssess,
+          tier: 'VIABLE_FLEX' as const,
+          label: 'Flex viable (ladder)',
+          flexScore: Math.max(baseAssess.flexScore, 82),
+          isFlexAmbiguityRelevant: expanded.plausibleRoles.length >= 2,
+        };
+      })();
       if (roleAssess.tier === 'NON_VIABLE') return null;
 
       const cap = getChampionCapabilities(c.id);
@@ -847,7 +911,7 @@ export function getBuilderRecommendationsDeterministic(
       if (urgentNeedIds.has('FRONTLINE') && cap.utility.inflatedResistancesTank) {
         screenScore += 16;
       }
-      if (urgentNeedIds.has('ENGAGE') && (cap.offensive.hasAOEInitiation || cap.crowdControl.hasHook || cap.crowdControl.hasKnockup)) {
+      if (urgentNeedIds.has('ENGAGE') && (hasEffectiveAoeInitiation(c.id, Boolean(cap.offensive.hasAOEInitiation)) || cap.crowdControl.hasHook || cap.crowdControl.hasKnockup)) {
         screenScore += 14;
       }
       if (urgentNeedIds.has('RANGED_DPS') && !cap.isMelee && cap.attackRange >= 500 && (cap.offensive.isAutoAttackReliant || lp?.waveclear === 'HIGH' || lp?.waveclear === 'VERY_HIGH')) {
@@ -862,7 +926,7 @@ export function getBuilderRecommendationsDeterministic(
       if (/peel|util|protect|disengage/i.test(goalLower) && (cap.crowdControl.hasDisengagePeel || cap.utility.hasEnchanterSteroid || cap.crowdControl.createsAntiDashZone)) {
         screenScore += 14;
       }
-      if (/engage|initiat|wombo/i.test(goalLower) && cap.offensive.hasAOEInitiation) {
+      if (/engage|initiat|wombo/i.test(goalLower) && hasEffectiveAoeInitiation(c.id, Boolean(cap.offensive.hasAOEInitiation))) {
         screenScore += 14;
       }
       if (directOpponent) {
@@ -955,9 +1019,17 @@ export function getBuilderRecommendationsDeterministic(
       const compDeltaBonus = noDoubleCount ? 0 : Math.max(-5, Math.min(8, delta.deltaComp * 0.4));
 
       const sortScore = overall + flexBonus + comfortBonus + urgentResolutionBonus + compDeltaBonus - contradictionPenalty;
+      const ladderDmgOverride =
+        scenarioContext?.useLadderDamageLabel && scenarioContext.ladderDamageLabels
+          ? scenarioContext.ladderDamageLabels[`${champ.id.toLowerCase()}@${targetSlot}`]
+          : undefined;
       const { scoreBreakdown, causalReasons } = buildRecommendationScoreBreakdown({
         championId: champ.id,
-        canonicalBasis: extractCanonicalBasis(champ.id, targetSlot),
+        canonicalBasis: extractCanonicalBasis(
+          champ.id,
+          targetSlot,
+          ladderDmgOverride ? { ladderDamageOverride: ladderDmgOverride } : undefined
+        ),
         laneValue: laneRes.laneValue,
         compValue: compRes.compositionValue,
         overallScore: overall,

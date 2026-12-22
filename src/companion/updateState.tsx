@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from '../i18n';
 import { getDesktopBridge } from './bridge';
 
-export type UpdateKind = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';
-export interface UpdateInfo { kind: UpdateKind; version?: string; percent?: number }
+export type UpdateKind = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'offline' | 'unsupported';
+export interface UpdateInfo { kind: UpdateKind; version?: string; percent?: number; deferred?: boolean }
 export interface UpdateApi { info: UpdateInfo; installedVersion: string | null; check: () => void; install: () => void; supported: boolean }
 
 /** Estado de la auto-actualización de la app de escritorio. `?updatedemo=ready|downloading|idle` simula el estado en el navegador. */
@@ -45,7 +45,7 @@ export function UpdateSettingsRow({ api }: { api: UpdateApi }) {
   if (!api.supported) return null;
   const k = api.info.kind;
   const status = k === 'checking' ? t('ovl.update.checking') : k === 'ready' ? t('ovl.update.ready', { v: api.info.version ?? '' }) : k === 'downloading' ? t('ovl.update.downloading', { v: api.info.version ?? '', p: api.info.percent ?? 0 })
-    : k === 'error' ? t('ovl.update.error') : k === 'unsupported' ? t('ovl.update.unsupported') : t('ovl.update.latest');
+    : k === 'offline' ? t('ovl.update.offline') : k === 'error' ? t('ovl.update.error') : k === 'unsupported' ? t('ovl.update.unsupported') : t('ovl.update.latest');
   return (
     <div data-testid="set-update" className="flex items-center justify-between gap-2 text-[11px]">
       <div className="min-w-0"><div>{t('ovl.update.version')}: <b>{api.installedVersion ?? '–'}</b></div><div className="text-[9px] text-lo-silver/70 truncate" data-testid="set-update-status">{status}</div></div>

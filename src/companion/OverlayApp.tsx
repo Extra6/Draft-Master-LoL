@@ -6,7 +6,7 @@ import { ddragonToSeasonPatch, ladderPatchBehind, ladderRole, ladderSummary } fr
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
-import { estimateWinProbability, estimateWinProbabilityWithConfidence } from '../engines/winProbability';
+import { OverlayWinProbCard } from './OverlayWinProb';
 import { getDesktopBridge, type CompanionConnectionStatus } from './bridge';
 import { OverlayWelcome } from './OverlayWelcome';
 import ScoutingPanel from './ScoutingPanel';
@@ -443,7 +443,7 @@ export default function OverlayApp() {
   useEffect(() => { const h = (e: KeyboardEvent) => keyActions.current(e); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
   const toggleClickThrough = () => { const next = !clickThrough; setClickThrough(next); bridge?.setClickThrough(next); };
 
-  const statusText = status === 'CHAMP_SELECT' ? t('overlay.status.select') : status === 'IN_CLIENT' ? t('overlay.status.client') : t('overlay.status.closed');
+  const statusText = status === 'CHAMP_SELECT' ? t('overlay.status.select') : status === 'IN_CLIENT' ? t('overlay.status.client') : status === 'DEGRADED_LCU' ? t('ovl.welcome.clientDegraded') : t('overlay.status.closed');
   const turnText = !state ? '' : state.myTurn === 'PICK' ? t('overlay.turn.pick') : state.myTurn === 'BAN' ? t('overlay.turn.ban') : t('overlay.turn.wait');
   const myPicks = state ? state.draft[state.mySide === 'BLUE' ? 'bluePicks' : 'redPicks'] : [];
 
@@ -518,41 +518,9 @@ export default function OverlayApp() {
           </div>
           )}
 
-          {game && gameTab === 'lane' && (() => {
-            if (cfg.showWinProbRange) {
-              const est = estimateWinProbabilityWithConfidence(game.allies, game.enemies, { patchGames: ladderMeta?.games ?? null });
-              if (!est) return null;
-              const pct = Math.round(est.probability * 100);
-              const lo = Math.round(est.range[0] * 100);
-              const hi = Math.round(est.range[1] * 100);
-              return (
-                <div data-testid="overlay-winprob" className="rounded border border-white/10 bg-white/5 px-2 py-1.5 mb-2">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-[10px] uppercase text-lo-silver/80">{t('ovl.winprob.label')}</span>
-                    <span className={`font-bold text-sm tabular-nums ${pct > 50 ? 'text-emerald-300' : pct < 50 ? 'text-amber-300' : 'text-lo-beige'}`}>
-                      {est.confidence === 'LOW' ? t('ovl.winprob.range', { lo, hi }) : `${pct} %`}
-                    </span>
-                  </div>
-                  {est.confidence === 'LOW' && (
-                    <div data-testid="overlay-winprob-lowconf" className="text-[9px] text-amber-300/90">{t('ovl.winprob.lowConf')}</div>
-                  )}
-                  <div className="text-[10px] text-lo-silver/70 leading-snug">{t('ovl.winprob.note')}</div>
-                </div>
-              );
-            }
-            const pr = estimateWinProbability(game.allies, game.enemies);
-            if (pr === null) return null;
-            const pct = Math.round(pr * 100);
-            return (
-              <div data-testid="overlay-winprob" className="rounded border border-white/10 bg-white/5 px-2 py-1.5 mb-2">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-[10px] uppercase text-lo-silver/80">{t('ovl.winprob.label')}</span>
-                  <span className={`font-bold text-sm ${pct > 50 ? 'text-emerald-300' : pct < 50 ? 'text-amber-300' : 'text-lo-beige'}`}>{pct} %</span>
-                </div>
-                <div className="text-[10px] text-lo-silver/70 leading-snug">{t('ovl.winprob.note')}</div>
-              </div>
-            );
-          })()}
+          {game && gameTab === 'lane' && (
+            <OverlayWinProbCard allies={game.allies} enemies={game.enemies} patchGames={ladderMeta?.games ?? null} />
+          )}
           {game && (gameTab === 'lane' || game.enemies.length === 0) && (() => {
             const me = game.allies.find((p) => p.puuid === game.myPuuid);
             const opp = me?.role ? game.enemies.find((e) => e.role === me.role) : undefined;

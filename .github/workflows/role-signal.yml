@@ -1,0 +1,44 @@
+name: Analizar señal por rol del recomendador (descomposición por componente)
+
+# Métrica: por cada rol (TOP/JUNGLE/MID/ADC/SUPPORT), Δpct (ganador − perdedor, pareado por partida, IC95%)
+# descompuesto en los componentes reales de scoreBreakdown. No escribe nada en el repo ni hace claims.
+on:
+  workflow_dispatch:
+    inputs:
+      max:
+        description: 'Máximo de partidas de prueba (cada una evalúa 10 picks con prescreenSize=173)'
+        default: '400'
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Restaurar caché de partidas
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/ladder
+            .cache/master
+          key: ladder-role-signal-${{ github.run_id }}
+          restore-keys: ladder-
+      - name: Meta de entrenamiento (70% más antiguo)
+        run: npx tsx scripts/reprocess_ladder_cache.ts --train-frac 0.7 --out-dir .cache/holdout
+      - name: Analizar señal por rol
+        env:
+          MAXM: ${{ github.event.inputs.max }}
+          DM_LADDER_META_FILE: .cache/holdout/ladderMeta.json
+        run: |
+          set -o pipefail
+          npx tsx scripts/analyze_role_signal.ts --dir .cache/ladder --holdout-dir .cache/holdout --max "$MAXM" --json role_signal.json | tee role_signal.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: role-signal
+          path: |
+            role_signal.txt
+            role_signal.json
