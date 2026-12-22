@@ -12,7 +12,7 @@
     "predist": "node -e \"const fs=require('fs');for(const f of ['build/main.cjs','build/preload.cjs','web/index.html'])if(!fs.existsSync(f)){console.error('Falta '+f+'. Ejecutá desde la raíz: npm run desktop:dist');process.exit(1)}\""
   },
   "devDependencies": {
-    "electron": "^45.7.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
   "overrides": {
