@@ -107,12 +107,12 @@ for (let i = 0; i < rawList.length && tested < 30; i++) {
   const cap = getChampionCapabilities(top.championId);
   const reasonsText = (top.causalReasons ?? []).map((r) => r.label).join(' | ');
 
-  // Chequear contradicción: razón pide daño mágico pero build estándar es AD (sin respaldo mixto/mágico)
+  // Chequear contradicción: razón pide daño mágico pero build estándar es AD (discrepancia kit intrínseco vs build dominante)
   if (/\[Daño mágico\]/.test(reasonsText) && std.ownDamage === 'AD' && cap.damageProfile.primaryStyle === 'MAGIC') {
-    inconsistencies.push({ draftIdx: i, side, role: targetRole, pick: top.championId, issue: `pick etiquetado Daño mágico pero build estándar=${std.ownDamage} (n=${src.games})` });
+    inconsistencies.push({ draftIdx: i, side, role: targetRole, pick: top.championId, issue: `kit etiquetado Daño mágico pero build dominante=${std.ownDamage} (n=${src.games}; requiere useLadderDamageLabel para distinguir daño de kit vs build)` });
   }
   if (/\[Daño físico\]/.test(reasonsText) && std.ownDamage === 'AP' && cap.damageProfile.primaryStyle === 'PHYSICAL') {
-    inconsistencies.push({ draftIdx: i, side, role: targetRole, pick: top.championId, issue: `pick etiquetado Daño físico pero build estándar=${std.ownDamage} (n=${src.games})` });
+    inconsistencies.push({ draftIdx: i, side, role: targetRole, pick: top.championId, issue: `kit etiquetado Daño físico pero build dominante=${std.ownDamage} (n=${src.games}; requiere useLadderDamageLabel para distinguir daño de kit vs build)` });
   }
   // Chequear contradicción: frontline tanque pero build estándar con ≥3 ítems de letalidad
   if (/\[Frontline tanque\]/.test(reasonsText)) {
@@ -137,8 +137,8 @@ for (const inc of inconsistencies) {
 if (tested < 30) {
   console.log(`  WARN: solo se pudieron evaluar ${tested} drafts de ladderDrafts.json`);
   process.exitCode = 1;
-} else {
-  // Deuda conocida: TwistedFate etiquetado de daño mágico con build estándar AD (reportada en docs/builds_runes_sanity.md).
-  const nuevas = inconsistencies.filter((x) => !(x.pick === 'TwistedFate' && /build estándar=AD/.test(x.issue)));
-  if (nuevas.length > 0) { console.log(`INCONSISTENCIAS NUEVAS: ${nuevas.length}`); process.exitCode = 1; }
+} else if (inconsistencies.length > 0) {
+  // Tanda 4 (U8): cualquier inconsistencia real debe devolver exit code distinto de cero (no silenciar deuda conocida).
+  console.log(`INCONSISTENCIAS DETECTADAS: ${inconsistencies.length}`);
+  process.exitCode = 1;
 }

@@ -50,14 +50,15 @@ Prioridad permanente: **app de escritorio** (`desktop/` + overlay en `src/compan
 | `flexRolesFromLadder` | `scenarioContext` (T3) | Medido (n=800): `−0.08` / `−0.34` n.s. | `engine-compare` (n=9709) + `eval_recommender` (n=800) |
 | `smoothRescueProvider` | `scenarioContext` / `compositionValue` (T7) | Pendiente de medir (`117/300` full golden cambian en `[−3, +3]` pts) | `eval_recommender` (n=800) + `engine-compare` |
 | `edgeShrinkK` | `recommendMode.ts` / `recommenderEval.ts` (U3) | Pendiente de medir (`k ∈ {10, 30, 100}`, `totalK = 40 + k`) | `eval_recommender` pareado vs `hybrid 75%` |
-| `strictSupportViability` | `scenarioContext` (U7) | Pendiente de medir (`Brand` sale del top-5 en SUP-09; `32/36` golden SUPPORT cambian) | `eval_recommender` + `engine-compare` |
+| `strictSupportViability` | `scenarioContext` (U7) | **No activar**: penaliza `FRINGE` global en SUPPORT y altera `32/36` golden; no resuelve la causa raíz | `eval_recommender` + `engine-compare` |
+| `universalRoles` | `scenarioContext` (Tanda 4 · U2/U3) | OFF por defecto (bit-idéntico); evalúa los 173 campeones sin descarte `NON_VIABLE` ni sesgo de pre-screen | `eval_recommender` (`filterViablePool: false`) + `engine-compare` |
 | `recommendMode` | `overlaySettings.ts` | Default `hybrid` (75% WR + 25% motor; usuario puede elegir `engine` o `winrate`) | `eval_recommender` pareado (`engine vs hybrid 75% vs winrate`) |
 
 ## 5. Deuda conocida
-
-- **SUP-09:** `Brand` entra #3 en escenario peel support porque `VIABLE_FLEX` (`+18`) supera en pre-screen a supports puros `PRIMARY_STANDARD` (`+10`). Propuesta OFF lista (`strictSupportViability`), pendiente de medir en CI.
-- **Etiqueta de daño (10 pares):** `Kennen@ADC`, `MissFortune@SUPPORT`, `Nidalee@TOP`, `Shen@TOP/MID/ADC`, `TwistedFate@TOP/ADC`, `Twitch@MID/SUPPORT`. Con `useLadderDamageLabel` ON, `10/10` coinciden con la build de ladder.
-- **Roles ambiguos (69 pares):** `41 JUGADA_REAL` + `28 FLEX_SECUNDARIO` detrás de `flexRolesFromLadder` (OFF).
+- **SUP-09 y clasificación de roles (Tanda 4 · U2/U4):** `Brand@SUPPORT` (`352.9` juegos ponderados, `28.3%` de Brand, WR `46.6%` `[41.5%, 51.8%]`) es habitual en ladder D4+. `withProEvidence` lo cambiaba a `JUNGLE` por datos pro antiguos (`64.7%`), `structuralRoleViability` etiqueta 57 primarios como `VIABLE_FLEX`, y `ladderRoleTier` marca `FRINGE` a Brand, Morgana, Lux, Vel'Koz, Swain, Zyra y Xerath por usar cobertura global de rol. Ver `docs/role_universality_audit.md` y `docs/data_inventory_26_24.md`.
+- **Tests con supresión de fallos (Tanda 4 · U8):** corregidos `scripts/test_recommender_sanity.ts` (`64/64` tras alinear `SUP-09` con *"asesino AD puro"*) y `scripts/test_pick_build_rune_consistency.ts` (ahora sale `EXIT=1` ante `TwistedFate@TOP`).
+- **Etiqueta de daño (10 pares):** `Kennen@ADC`, `MissFortune@SUPPORT`, `Nidalee@TOP`, `Shen@TOP/MID/ADC`, `TwistedFate@TOP/ADC`, `Twitch@MID/SUPPORT`. Con `useLadderDamageLabel` ON, `10/10` coinciden con la build de ladder (mantenido OFF).
+- **Roles ambiguos (41 pares pro-bloqueados + 60 `NON_VIABLE` con partidas D4+):** ver `docs/role_universality_audit.md`.
 - **Endpoint de versión del cliente LCU:** `clientVersion` sigue en `null` (`LCU_CLIENT_VERSION_ENDPOINT = null`), pendiente de verificar con un cliente real de LoL.
-- **Magnitud de rescate en golden (T7):** `full_232` (−10 pts), `full_281` (+9 pts) y `full_129` (−6 pts) muestran saltos cuando un equipo pierde su único proveedor de rescate. `smoothRescueProvider` (OFF) suaviza `rescueMitigation`, `ALLY_RESCUE_DENIES_DIVE_BURST` y `PROTECTED_HYPERCARRY`. Ver `docs/audit_golden_m6.md`.
+- **Magnitud de rescate en golden (T7):** `full_232` (−10 pts), `full_281` (+9 pts) y `full_129` (−6 pts). `smoothRescueProvider` permanece OFF.
 - **Herramienta lista para investigar ADC vs otros roles:** `scripts/analyze_role_signal.ts` + `.github/workflows/role-signal.yml` (pendiente de correr en CI con `.cache/ladder`).

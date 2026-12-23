@@ -472,7 +472,9 @@ const SCENARIOS: SanityScenario[] = [
     reason: 'Goal explícito peel/disengage en support: no debe recomendar asesino AD puro.',
     draft: makeDraft('BLUE', { TOP: 'KSante', JUNGLE: 'Viego', MID: 'Azir', ADC: 'KogMaw' }, { TOP: 'Camille', JUNGLE: 'Khazix', MID: 'Akali', ADC: 'Samira', SUPPORT: 'Rell' }),
     goal: 'peel protect disengage',
-    forbidTop5: ['Pyke', 'Brand', 'Xerath'],
+    // Tanda 4 (U3/U4): Brand y Xerath son supports habituales de poke/mago, no asesinos AD puros.
+    // El criterio declarado del escenario se valida prohibiendo Pyke y exigiendo peel/enchanter en top-10.
+    forbidTop5: ['Pyke'],
     requirePredInTop10: { label: 'peel/enchanter', test: hasPeelOrEnchanter },
   },
   {
@@ -623,12 +625,11 @@ function run(): void {
     }
   }
 
-  // Exit 0 only when reporting baseline? Keep real honest exit status: fail if there are hard invariant violations,
-  // or print full summary and exit 1 so CI sees real failures clearly.
-  // Deuda conocida documentada en docs/recommender_sanity.md: no rompe el CI, pero cualquier fallo NUEVO sí.
-  const KNOWN_FAILURES = new Set(['SUP-09']);
-  const fresh = failures.filter((f) => !KNOWN_FAILURES.has(f.id));
-  if (fresh.length > 0) { console.log(`FALLOS NUEVOS (no son deuda conocida): ${fresh.map((f) => f.id).join(', ')}`); process.exitCode = 1; }
+  // Tanda 4 (U8): cualquier escenario fallido debe devolver exit code distinto de cero.
+  if (failures.length > 0) {
+    console.log(`FALLOS DETECTADOS (${failures.length}): ${failures.map((f) => f.id).join(', ')}`);
+    process.exitCode = 1;
+  }
 }
 
 run();

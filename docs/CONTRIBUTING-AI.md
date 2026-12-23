@@ -56,3 +56,7 @@ Además, en el repo local del asistente puede no existir `.git` ni `.cache/ladde
 - **Overlay `480×820` sin scroll:** las pantallas de draft, build, bienvenida y post-partida deben entrar en `480×820` con margen `>=24 px` sin scroll vertical (ver escenario `28c`/`28e` en `scripts/e2e_sandbox_chrome.mjs`).
 - **Presupuesto de bundle y datos:** correr `npm run build && npm run check:bundle`. El checker falla si algún chunk JS o JSON de `src/data/` supera `docs/bundle-budget.json` +10%. Para actualizar el presupuesto tras un cambio justificado: `npx tsx scripts/check_bundle_budget.ts --init` (documentar el motivo en el commit).
 
+## 6. Política universal de roles y exit codes honestos (Tanda 4)
+- **Cualquier campeón puede jugar cualquier rol:** no agregar listas prohibidas arbitrarias por campeón ni parches individuales (p. ej. para Brand). Distinguir rol habitual, empíricamente viable, situacional y no demostrado (`classifyUniversalRoleEvidence`), usando intervalos de Wilson al 95%.
+- **Exit codes honestos:** ningún script de test debe ocultar fallos conocidos devolviendo `EXIT=0` (ver `test_recommender_sanity.ts` y `test_pick_build_rune_consistency.ts`).
+

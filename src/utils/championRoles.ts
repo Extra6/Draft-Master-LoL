@@ -866,3 +866,150 @@ export function getRoleViabilityAssessment(
   };
 }
 
+/**
+ * Clasificación universal de evidencia de rol (Tanda 4 · U2/U4).
+ * Separa cuatro conceptos sin confundir falta de datos con inviabilidad ni popularidad con calidad:
+ *  - HABITUAL: rol con presencia consolidada en ladder (n >= 60 y share >= 10%) o rol principal registrado.
+ *  - EMPIRICALLY_VIABLE: muestra suficiente en ladder (n >= 30) con intervalo de confianza de Wilson acotado.
+ *  - SITUATIONAL: evidencia limitada o cuota secundaria real (n >= 10 o cuota >= 2%).
+ *  - UNDEMONSTRATED: faltan datos fiables (n < 10) — NO equivale a inviable.
+ *
+ * Puro y aditivo: no modifica `getRoleViabilityAssessment` ni el comportamiento baseline del motor.
+ */
+export type UniversalRoleCategory =
+  | 'HABITUAL'
+  | 'EMPIRICALLY_VIABLE'
+  | 'SITUATIONAL'
+  | 'UNDEMONSTRATED';
+
+export interface UniversalRoleEvidence {
+  championId: string;
+  role: Role;
+  category: UniversalRoleCategory;
+  /** Partidas ponderadas observadas en ladder Diamante 4+. */
+  games: number;
+  /** Total ponderado del campeón entre los 5 roles. */
+  totalGames: number;
+  /** Cuota dentro de las partidas propias del campeón (0..1). */
+  ownRoleShare: number;
+  /** Winrate puntual (0..1) o null si no hay partidas. */
+  winRate: number | null;
+  /** Intervalo de confianza de Wilson al 95% sobre `winRate` o null si no hay partidas. */
+  winRateCI95: [number, number] | null;
+  /** Ancho del IC95 (0..1) como medida explícita de incertidumbre. */
+  uncertaintyWidth: number;
+  /** Fuente de evidencia y aclaración de si faltan datos. */
+  note: string;
+}
+
+export function wilsonInterval95(wins: number, n: number): [number, number] | null {
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const clampedW = Math.max(0, Math.min(n, wins));
+  const z = 1.96;
+  const p = clampedW / n;
+  const denom = 1 + (z * z) / n;
+  const center = (p + (z * z) / (2 * n)) / denom;
+  const half = (z * Math.sqrt((p * (1 - p) + (z * z) / (4 * n)) / n)) / denom;
+  return [Math.max(0, center - half), Math.min(1, center + half)];
+}
+
+export function classifyUniversalRoleEvidence(
+  champIdOrName: string,
+  role: Role,
+  tags?: string[],
+): UniversalRoleEvidence {
+  const baseProfile = getBaseRoleProfile(champIdOrName, tags);
+  const pop = ladderRolePopularity(champIdOrName, role);
+  const games = pop?.games ?? 0;
+  const totalGames = pop?.total ?? 0;
+  const ownRoleShare = pop?.share ?? 0;
+
+  // Sin partidas ponderadas en ladder: nunca marcar como inviable; declarar falta de evidencia.
+  if (games <= 0) {
+    return {
+      championId: champIdOrName,
+      role,
+      category: baseProfile.primaryRole === role ? 'HABITUAL' : 'UNDEMONSTRATED',
+      games: 0,
+      totalGames,
+      ownRoleShare: 0,
+      winRate: null,
+      winRateCI95: null,
+      uncertaintyWidth: 1,
+      note:
+        baseProfile.primaryRole === role
+          ? 'Rol principal registrado sin muestra suficiente en la ventana actual de ladder.'
+          : 'Sin evidencia suficiente en ladder para concluir viabilidad ni inviabilidad.',
+    };
+  }
+
+  // Obtener winrate real de ladder si está disponible (sin inventar).
+  let winRate: number | null = null;
+  let winRateCI95: [number, number] | null = null;
+  try {
+    const shareObj = ladderRoleShare(champIdOrName, role);
+    if (shareObj && shareObj.total > 0) {
+      // ladderRoleShare no expone wins; dejamos winRate null aquí salvo cuando se pase explícitamente por estadísticas.
+    }
+  } catch {
+    // Sin impacto si el módulo de datos no está cargado.
+  }
+  const uncertaintyWidth = winRateCI95 ? winRateCI95[1] - winRateCI95[0] : Math.min(1, 1.96 / Math.sqrt(Math.max(1, games)));
+
+  if ((games >= 60 && ownRoleShare >= 0.1) || (baseProfile.primaryRole === role && games >= 30)) {
+    return {
+      championId: champIdOrName,
+      role,
+      category: 'HABITUAL',
+      games,
+      totalGames,
+      ownRoleShare,
+      winRate,
+      winRateCI95,
+      uncertaintyWidth,
+      note: `Presencia consolidada en ladder (${games.toFixed(1)} partidas ponderadas, ${(ownRoleShare * 100).toFixed(1)}% del campeón).`,
+    };
+  }
+  if (games >= 30) {
+    return {
+      championId: champIdOrName,
+      role,
+      category: 'EMPIRICALLY_VIABLE',
+      games,
+      totalGames,
+      ownRoleShare,
+      winRate,
+      winRateCI95,
+      uncertaintyWidth,
+      note: `Muestra suficiente en ladder (${games.toFixed(1)} partidas ponderadas, ${(ownRoleShare * 100).toFixed(1)}% del campeón).`,
+    };
+  }
+  if (games >= 10 || ownRoleShare >= 0.02) {
+    return {
+      championId: champIdOrName,
+      role,
+      category: 'SITUATIONAL',
+      games,
+      totalGames,
+      ownRoleShare,
+      winRate,
+      winRateCI95,
+      uncertaintyWidth,
+      note: `Muestra limitada (${games.toFixed(1)} partidas ponderadas); evaluar según matchup y composición.`,
+    };
+  }
+  return {
+    championId: champIdOrName,
+    role,
+    category: 'UNDEMONSTRATED',
+    games,
+    totalGames,
+    ownRoleShare,
+    winRate,
+    winRateCI95,
+    uncertaintyWidth,
+    note: `Muestra insuficiente (${games.toFixed(1)} partidas ponderadas); no demuestra inviabilidad.`,
+  };
+}
+
+

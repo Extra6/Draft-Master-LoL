@@ -38,6 +38,7 @@ Precisión, Brier y log loss se calculan sobre la misma muestra (partidas en com
 | Visibilidad parcial (`revealK` ∈ `{0, 3, 6, 9}`, T3) | pendiente de medir | semilla determinista por partida (`ladderDrafts.json` sin orden real de picks); medir en CI con `.cache/ladder` |
 | `edgeShrinkK` (`recommendMode.ts` / `recommenderEval.ts`, OFF = 0, U3) | pendiente de medir | `k ∈ {10, 30, 100}` (`totalK = 40 + k`, `minGames = 30`); `evaluatePaired` vs `hybrid 75%` en CI |
 | Rankers `hybrid75+lane` y `hybrid75+lane+synergy` (solo eval, U4) | pendiente de medir | `evaluatePaired` vs `hybrid 75%` y `winrate`, barrido `revealK ∈ {0,3,6,9}` y ventanas temporales en CI |
-| `strictSupportViability` (`scenarioContext`, OFF, U7) | pendiente de medir | SUP-09 saca `Brand` del top-5 (`Milio`/`Janna`/`Renata` entran); `32/36` golden SUPPORT cambian top-5 (`avgΔtop1 = −0,53`); medir en `eval_recommender` + `engine-compare` |
+| `strictSupportViability` (`scenarioContext`, OFF, U7) | no activar (Tanda 4 · U4) | SUP-09 saca `Brand` solo penalizando `FRINGE` global en pre-screen (`32/36` golden SUPPORT cambian, `avgΔtop1 = −0,53`); no resuelve la causa raíz |
+| `universalRoles` (`scenarioContext`, OFF, Tanda 4 · U2/U3) | pendiente de medir | OFF bit-idéntico (`360/360` golden intacto); ON evalúa los 173 campeones sin descarte `NON_VIABLE` ni bonos estáticos en pre-screen; `test_role_universality` `8/8` PASS |
 
 
