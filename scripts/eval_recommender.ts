@@ -41,6 +41,16 @@ import {
   type PairedEvalReport,
   type RecommenderEvalReport,
 } from '../src/research/recommenderEval';
+import {
+  DEFAULT_LOGISTIC_FEATURE_CONFIG,
+  computeSealedManifest,
+  evaluateProbabilisticMetrics,
+  makeLogisticRanker,
+  selectLambdaTemporalCV,
+  trainLogisticRecommender,
+  type LogisticFeatureConfig,
+  type ProbabilisticEvalReport,
+} from '../src/research/logisticRecommender';
 
 const arg = (n: string, d: string) => {
   const i = process.argv.indexOf(`--${n}`);
@@ -68,13 +78,10 @@ const [shardIdx, shardCount] = (() => {
 const maxFast = Math.max(maxMatches * shardCount, Number(arg('max-fast', String(maxMatches * shardCount))));
 const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const jsonOut = arg('json', '');
-// --export-picks <archivo.jsonl>: un registro por pick evaluado y por sistema (draft visible, ranking top-5, percentil, resultado).
+// --export-picks <archivo.jsonl>: un registro por pick evaluado y por sistema (tablero visible exacto, bans, top-5, percentil, resultado).
 const exportPicks = arg('export-picks', '');
-if (exportPicks) {
-  const stream = fs.createWriteStream(exportPicks);
-  setPickExporter((r) => { stream.write(JSON.stringify(r) + '\n'); });
-  process.on('exit', () => { setPickExporter(null); stream.end(); });
-}
+// --experimental-logistic: modelo experimental aislado (APAGADO por defecto; cero impacto en producción).
+const experimentalLogistic = process.argv.includes('--experimental-logistic');
 const CUT_MS: number = holdoutDir ? JSON.parse(fs.readFileSync(path.join(holdoutDir, 'cut.json'), 'utf8')).cutMs : 0;
 const trainFrac = Math.min(0.9, Math.max(0.1, Number(arg('train-frac', '0.7'))));
 
@@ -279,7 +286,31 @@ function printReport(r: RecommenderEvalReport): void {
   }
 }
 
+function printProbabilisticReport(r: ProbabilisticEvalReport): void {
+  const db = r.brierDiffVsConstant;
+  const dl = r.logLossDiffVsConstant;
+  console.log(`\n== Métricas PROBABILÍSTICAS [SEPARADAS de Δpct/Top-K]: ${r.name} ==`);
+  console.log(`  n=${r.n} picks (${r.matches} partidas) · tasa positiva=${(r.positiveRate * 100).toFixed(2)}% · revealK=${r.revealK} · orden=${r.pickOrderMode}`);
+  console.log(`  Brier=${r.brier.toFixed(5)} (const=${r.constantBaselineBrier.toFixed(5)}, diff=${db.meanDiff.toFixed(5)} [${db.ciLow.toFixed(5)}, ${db.ciHigh.toFixed(5)}])`);
+  console.log(`  LogLoss=${r.logLoss.toFixed(5)} (const=${r.constantBaselineLogLoss.toFixed(5)}, diff=${dl.meanDiff.toFixed(5)} [${dl.ciLow.toFixed(5)}, ${dl.ciHigh.toFixed(5)}])`);
+  console.log(`  ECE (10 bins)=${r.ece.toFixed(5)}`);
+  const populated = r.bins.filter((b) => b.count > 0);
+  for (const b of populated) {
+    console.log(`    [${b.low.toFixed(1)}, ${b.high.toFixed(1)}) n=${String(b.count).padStart(5)}  pred=${(b.meanPred * 100).toFixed(1)}%  obs=${(b.obsRate * 100).toFixed(1)}%`);
+  }
+  console.log(`  Nota: ${r.note}`);
+}
+
 function main(): void {
+  let exportFd: number | null = null;
+  if (exportPicks) {
+    exportFd = fs.openSync(exportPicks, 'w');
+    const fd = exportFd;
+    setPickExporter((r) => {
+      fs.writeSync(fd, JSON.stringify(r) + '\n');
+    });
+  }
+  try {
   const loaded = draftsFile ? loadFromDraftsJson(draftsFile) : loadFromLadderCache();
   const entries = [...loaded.entries].sort((a, b) => a.timestampMs - b.timestampMs);
 
@@ -388,12 +419,12 @@ function main(): void {
   console.log('\n== Visibilidad parcial (revealK, semilla fija por partida; sin orden real de picks en ladderDrafts.json) ==');
   for (const k of [0, 3, 6, 9]) {
     const rawEngine = makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26);
-    const rWr = evaluateRecommender(`winrate (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrRanker, { revealK: k });
-    const rHyb = evaluateRecommender(`hybrid 75% (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrRanker, 0.75), { revealK: k });
-    const rHybBoth = evaluateRecommender(`hybrid75+lane+syn (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrBothRanker, 0.75), { revealK: k });
+    const rWr = evaluateRecommender(`winrate (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrRanker, { revealK: k, scope: 'partialSweep' });
+    const rHyb = evaluateRecommender(`hybrid 75% (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrRanker, 0.75), { revealK: k, scope: 'partialSweep' });
+    const rHybBoth = evaluateRecommender(`hybrid75+lane+syn (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrBothRanker, 0.75), { revealK: k, scope: 'partialSweep' });
     // Sin motor: se evalúan con todas las partidas del nivel rápido.
-    const rWrLane = evaluateRecommender(`wr+lane (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrLaneRanker, { revealK: k });
-    const rWrBoth = evaluateRecommender(`wr+lane+syn (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrBothRanker, { revealK: k });
+    const rWrLane = evaluateRecommender(`wr+lane (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrLaneRanker, { revealK: k, scope: 'partialSweep' });
+    const rWrBoth = evaluateRecommender(`wr+lane+syn (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrBothRanker, { revealK: k, scope: 'partialSweep' });
     partialSweep.push(rWr, rWrLane, rWrBoth, rHyb, rHybBoth);
     for (const r of [rWr, rWrLane, rWrBoth, rHyb, rHybBoth]) {
       const ci = r.winnerMinusLoser;
@@ -412,12 +443,12 @@ function main(): void {
       kind: w.kind,
       matches: w.entries.length,
       engineMatches: ew.entries.length,
-      hybrid75: evaluateRecommender(`hybrid75 [${ew.label}]`, ew.entries, OFFICIAL_173_CHAMPIONS, hybrid75Ranker).winnerMinusLoser,
-      hybrid75Lane: evaluateRecommender(`hybrid75+lane [${ew.label}]`, ew.entries, OFFICIAL_173_CHAMPIONS, hybrid75LaneRanker).winnerMinusLoser,
-      hybrid75Both: evaluateRecommender(`hybrid75+lane+syn [${ew.label}]`, ew.entries, OFFICIAL_173_CHAMPIONS, hybrid75BothRanker).winnerMinusLoser,
-      winrate: evaluateRecommender(`winrate [${w.label}]`, w.entries, OFFICIAL_173_CHAMPIONS, wrRanker).winnerMinusLoser,
-      wrLane: evaluateRecommender(`wr+lane [${w.label}]`, w.entries, OFFICIAL_173_CHAMPIONS, wrLaneRanker).winnerMinusLoser,
-      wrBoth: evaluateRecommender(`wr+lane+syn [${w.label}]`, w.entries, OFFICIAL_173_CHAMPIONS, wrBothRanker).winnerMinusLoser,
+      hybrid75: evaluateRecommender(`hybrid75 [${ew.label}]`, ew.entries, OFFICIAL_173_CHAMPIONS, hybrid75Ranker, { scope: 'temporalWindow' }).winnerMinusLoser,
+      hybrid75Lane: evaluateRecommender(`hybrid75+lane [${ew.label}]`, ew.entries, OFFICIAL_173_CHAMPIONS, hybrid75LaneRanker, { scope: 'temporalWindow' }).winnerMinusLoser,
+      hybrid75Both: evaluateRecommender(`hybrid75+lane+syn [${ew.label}]`, ew.entries, OFFICIAL_173_CHAMPIONS, hybrid75BothRanker, { scope: 'temporalWindow' }).winnerMinusLoser,
+      winrate: evaluateRecommender(`winrate [${w.label}]`, w.entries, OFFICIAL_173_CHAMPIONS, wrRanker, { scope: 'temporalWindow' }).winnerMinusLoser,
+      wrLane: evaluateRecommender(`wr+lane [${w.label}]`, w.entries, OFFICIAL_173_CHAMPIONS, wrLaneRanker, { scope: 'temporalWindow' }).winnerMinusLoser,
+      wrBoth: evaluateRecommender(`wr+lane+syn [${w.label}]`, w.entries, OFFICIAL_173_CHAMPIONS, wrBothRanker, { scope: 'temporalWindow' }).winnerMinusLoser,
     };
   });
   console.log(`\n== Ventanas temporales / por parche (${windows.length} ventana${windows.length === 1 ? '' : 's'}, tipo=${windows[0]?.kind ?? 'none'}) ==`);
@@ -425,6 +456,82 @@ function main(): void {
     console.log(
       `  ${w.label.padEnd(18)} (n=${w.matches}/motor ${w.engineMatches})  wr=${pp(w.winrate.meanDiff)}  wr+lane=${pp(w.wrLane.meanDiff)}  wr+lane+syn=${pp(w.wrBoth.meanDiff)}  h75=${pp(w.hybrid75.meanDiff)}  h75+lane=${pp(w.hybrid75Lane.meanDiff)}  h75+lane+syn=${pp(w.hybrid75Both.meanDiff)}`
     );
+  }
+
+  let logisticPayload: Record<string, unknown> | undefined;
+  if (experimentalLogistic) {
+    console.log('\n================================================================');
+    console.log('MODELO EXPERIMENTAL: REGRESIÓN LOGÍSTICA L2 (ASOCIACIONAL, OFF)');
+    console.log('================================================================');
+    const testManifest = computeSealedManifest(testEntries);
+    const cv = selectLambdaTemporalCV(trainEntries, DEFAULT_LOGISTIC_FEATURE_CONFIG, [0.1, 1, 10, 100]);
+    console.log(`  Validación interna temporal (solo train) → λ seleccionado=${cv.bestLambda}`);
+    for (const row of cv.results) {
+      console.log(`    λ=${String(row.lambda).padEnd(5)} valLogLoss=${row.valLogLoss.toFixed(5)} valBrier=${row.valBrier.toFixed(5)} valECE=${row.valEce.toFixed(5)} converged=${row.converged}`);
+    }
+    const logModel = trainLogisticRecommender(trainEntries, DEFAULT_LOGISTIC_FEATURE_CONFIG, {
+      lambda: cv.bestLambda,
+      sealedManifestGuard: testManifest,
+    });
+    const logRanker = makeLogisticRanker(logModel);
+    const logReport = evaluateRecommender('Experimental: Regresión logística L2 (asociacional, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, logRanker, { scope: 'experimentalLogistic' });
+    printReport(logReport);
+
+    const logPaired: PairedEvalReport[] = [
+      evaluatePaired('logistic_L2', 'winrate', testEntries, OFFICIAL_173_CHAMPIONS, logRanker, wrRanker),
+      evaluatePaired('logistic_L2', 'wr+lane', testEntries, OFFICIAL_173_CHAMPIONS, logRanker, wrLaneRanker),
+      evaluatePaired('logistic_L2', 'wr+lane+synergy', testEntries, OFFICIAL_173_CHAMPIONS, logRanker, wrBothRanker),
+      evaluatePaired('logistic_L2', 'engine', engineEntries, OFFICIAL_173_CHAMPIONS, logRanker, engineRanker),
+      evaluatePaired('logistic_L2', 'hybrid 75%', engineEntries, OFFICIAL_173_CHAMPIONS, logRanker, hybrid75Ranker),
+    ];
+    console.log('\n== Comparaciones pareadas de Regresión Logística (A − B en Δpct W−L) ==');
+    for (const p of logPaired) {
+      const ci = p.diffAminusB;
+      const v = Number.isFinite(ci.ciLow) && ci.ciLow > 0 ? `${p.nameA} > ${p.nameB} (sig.)` : Number.isFinite(ci.ciHigh) && ci.ciHigh < 0 ? `${p.nameB} > ${p.nameA} (sig.)` : 'no concluyente';
+      console.log(`  ${`${p.nameA} vs ${p.nameB}`.padEnd(38)} A=${pp(p.meanDeltaA)}  B=${pp(p.meanDeltaB)}  diff=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n}) → ${v}`);
+    }
+
+    const logProb = evaluateProbabilisticMetrics('Regresión logística L2 (default)', logModel, testEntries, { revealK: 9 });
+    printProbabilisticReport(logProb);
+
+    const ablationConfigs: Array<[string, LogisticFeatureConfig]> = [
+      ['solo roleWR', { roleWR: true, laneMatchup: false, allySynergy: false, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
+      ['roleWR + lane', { roleWR: true, laneMatchup: true, allySynergy: false, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
+      ['roleWR + synergy', { roleWR: true, laneMatchup: false, allySynergy: true, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
+      ['roleWR + lane + syn', { roleWR: true, laneMatchup: true, allySynergy: true, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
+      ['roleWR + lane + syn + comp', { roleWR: true, laneMatchup: true, allySynergy: true, crossEnemy: false, compFeatures: true, side: false, interactions: false }],
+      ['full (+side +interactions)', { roleWR: true, laneMatchup: true, allySynergy: true, crossEnemy: false, compFeatures: true, side: true, interactions: true }],
+    ];
+    console.log('\n== Ablación fuera de muestra (ranking Δpct y probabilidad por separado) ==');
+    const ablations = ablationConfigs.map(([label, cfg]) => {
+      const m = trainLogisticRecommender(trainEntries, cfg, { lambda: cv.bestLambda, sealedManifestGuard: testManifest });
+      const rk = evaluateRecommender(`abl:${label}`, testEntries, OFFICIAL_173_CHAMPIONS, makeLogisticRanker(m), { scope: 'experimentalAblation' });
+      const pr = evaluateProbabilisticMetrics(`abl:${label}`, m, testEntries, { revealK: 9 });
+      console.log(`  ${label.padEnd(28)} Δpct=${pp(rk.winnerMinusLoser.meanDiff)} [${pp(rk.winnerMinusLoser.ciLow)}, ${pp(rk.winnerMinusLoser.ciHigh)}] | Brier=${pr.brier.toFixed(5)} LogLoss=${pr.logLoss.toFixed(5)} ECE=${pr.ece.toFixed(5)}`);
+      return { label, config: cfg, ranking: rk, probabilistic: pr };
+    });
+
+    logisticPayload = {
+      enabled: true,
+      testManifest,
+      cv,
+      trainSummary: {
+        trainMatchCount: logModel.trainMatchCount,
+        trainRowCount: logModel.trainRowCount,
+        converged: logModel.converged,
+        iterations: logModel.iterations,
+        finalLoss: logModel.finalLoss,
+        lambda: logModel.lambda,
+        featureNames: logModel.featureNames,
+        weights: logModel.weights,
+        bias: logModel.bias,
+        pickOrderMode: logModel.pickOrderMode,
+      },
+      report: logReport,
+      paired: logPaired,
+      probabilistic: logProb,
+      ablations,
+    };
   }
 
   if (jsonOut) {
@@ -443,12 +550,17 @@ function main(): void {
           paired,
           partialSweep,
           temporalSummary,
+          ...(logisticPayload ? { experimentalLogistic: logisticPayload } : {}),
         },
         null,
         2
       )
     );
     console.log(`\nJSON guardado en ${jsonOut}`);
+  }
+  } finally {
+    setPickExporter(null);
+    if (exportFd !== null) fs.closeSync(exportFd);
   }
 }
 

@@ -342,6 +342,20 @@ export interface PickExportRecord {
   /** Picks de los otros 9 visibles en el momento evaluado. */
   visiblePicks: number;
   bans: number;
+  /** Estado visible exacto por rol (el pick oculto siempre es null) para reconstruir el tablero sin fuga. */
+  visibleBlue: Array<{ role: Role; championId: string | null }>;
+  visibleRed: Array<{ role: Role; championId: string | null }>;
+  /** Lista exacta de bans conocidos al momento de evaluar. */
+  blueBans: string[];
+  redBans: string[];
+  /** true si el pick real apareció en la lista devuelta por el ranker (no en la cola no rankeada). */
+  inRanked: boolean;
+  /** Cantidad de otros picks solicitados como visibles (0..9). */
+  revealK: number;
+  /** Indica si la visibilidad parcial fue simulada (Match-V5 no provee orden real) o real. */
+  pickOrderMode: 'simulated' | 'real';
+  /** Etiqueta de alcance para no mezclar corrida completa, barrido revealK y ventanas temporales. */
+  scope: string;
   rank: number;
   poolSize: number;
   percentile: number;
@@ -367,10 +381,17 @@ export function evaluateRecommender(
     filterViablePool?: boolean;
     /** Cantidad de otros picks visibles (0..9). Default: 9 (draft completo menos el pick evaluado). */
     revealK?: number;
+    /** Alcance registrado en el exportador JSONL (default: 'full'). */
+    scope?: string;
+    /** Origen del orden de visibilidad (default: 'simulated'). */
+    pickOrderMode?: 'simulated' | 'real';
   } = {}
 ): RecommenderEvalReport {
   const filterViable = options.filterViablePool ?? true;
   const revealK = options.revealK;
+  const effectiveRevealK = typeof revealK === 'number' && Number.isFinite(revealK) ? Math.max(0, Math.min(9, Math.floor(revealK))) : 9;
+  const exportScope = options.scope ?? 'full';
+  const pickOrderMode = options.pickOrderMode ?? 'simulated';
   const obs: PickObservation[] = [];
   let offMetaPicks = 0;
   let totalLatencyMs = 0;
@@ -434,6 +455,14 @@ export function evaluateRecommender(
             actualChampionId: targetSlot.championId,
             visiblePicks: [...draft.bluePicks, ...draft.redPicks].filter((x) => x.championId).length,
             bans: entry.blueBans.length + entry.redBans.length,
+            visibleBlue: draft.bluePicks.map((s) => ({ role: s.role, championId: s.championId })),
+            visibleRed: draft.redPicks.map((s) => ({ role: s.role, championId: s.championId })),
+            blueBans: [...draft.blueBans],
+            redBans: [...draft.redBans],
+            inRanked,
+            revealK: effectiveRevealK,
+            pickOrderMode,
+            scope: exportScope,
             rank, poolSize: available.length, percentile, top5: ranked.slice(0, 5).map(String), won: sideWon,
           });
         }

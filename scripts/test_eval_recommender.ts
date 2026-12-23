@@ -325,7 +325,7 @@ function run(): void {
     assert.equal(wChrono.reduce((s, w) => s + w.entries.length, 0), singlePatch.length);
   });
 
-  check('Exportador por pick: un registro por pick, no altera las métricas y se puede quitar', () => {
+  check('Exportador por pick: un registro por pick, reconstructible sin fuga, no altera las métricas y se puede quitar', () => {
     const ranker = ({ role, availableCandidates }: { role: Role; availableCandidates: string[] }) => {
       const order = POOL_BY_ROLE[role];
       return [...availableCandidates].sort((a, b) => order.indexOf(a) - order.indexOf(b));
@@ -333,11 +333,25 @@ function run(): void {
     const base = evaluateRecommender('X', matches, MINI_ROSTER, ranker, { filterViablePool: false });
     const recs: PickExportRecord[] = [];
     setPickExporter((r) => recs.push(r));
-    const withExp = evaluateRecommender('X', matches, MINI_ROSTER, ranker, { filterViablePool: false });
+    const withExp = evaluateRecommender('X', matches, MINI_ROSTER, ranker, { filterViablePool: false, scope: 'full', pickOrderMode: 'simulated' });
+    const partialRecs: PickExportRecord[] = [];
+    setPickExporter((r) => partialRecs.push(r));
+    evaluateRecommender('X', matches.slice(0, 2), MINI_ROSTER, ranker, { filterViablePool: false, revealK: 3, scope: 'partialSweep' });
     setPickExporter(null);
     assert.equal(recs.length, withExp.picks);
     assert.deepEqual(withExp.winnerMinusLoser, base.winnerMinusLoser);
-    assert.ok(recs.every((r) => r.ranker === 'X' && r.visiblePicks === 9 && r.top5.length <= 5 && r.percentile >= 0 && r.percentile <= 1));
+    assert.ok(recs.every((r) => {
+      const targetSide = r.side === 'BLUE' ? r.visibleBlue : r.visibleRed;
+      const targetSlot = targetSide.find((s) => s.role === r.role);
+      const visCount = [...r.visibleBlue, ...r.visibleRed].filter((s) => s.championId !== null).length;
+      return r.ranker === 'X' && r.visiblePicks === 9 && visCount === 9 && targetSlot?.championId === null
+        && r.revealK === 9 && r.pickOrderMode === 'simulated' && r.scope === 'full'
+        && typeof r.inRanked === 'boolean' && Array.isArray(r.blueBans) && Array.isArray(r.redBans)
+        && r.top5.length <= 5 && r.percentile >= 0 && r.percentile <= 1;
+    }));
+    assert.ok(partialRecs.every((r) => r.scope === 'partialSweep' && r.revealK === 3 && r.visiblePicks === 3
+      && [...r.visibleBlue, ...r.visibleRed].filter((s) => s.championId !== null).length === 3
+      && (r.side === 'BLUE' ? r.visibleBlue : r.visibleRed).find((s) => s.role === r.role)?.championId === null));
     const n0 = recs.length;
     evaluateRecommender('X', matches, MINI_ROSTER, ranker, { filterViablePool: false });
     assert.equal(recs.length, n0, 'sin exportador no se registra nada');
