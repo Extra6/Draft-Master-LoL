@@ -9,6 +9,34 @@ import { ladderItemAdjustments, ladderVs, loadLadderRelations } from '../utils/l
 import { recommendBuilds, recommendRunes, situationNeeds, teamProfile, type ItemWhy, type WhyCode } from '../builds/draftBuildReasoner';
 import type { TranslationKey } from '../i18n';
 
+import type { ResolvedBuildSource } from '../builds/ladderBuilds';
+
+export interface ProvenanceDescriptor {
+  kind: 'ladder' | 'lowSample' | 'fallback' | 'noData';
+  key: TranslationKey;
+  params: Record<string, string | number>;
+}
+
+/** Procedencia explícita de la build mostrada (derivada de BuildDataState). */
+export function getBuildProvenance(source: Pick<ResolvedBuildSource, 'state' | 'isFallbackToPrimary' | 'sourceRole' | 'games'>): ProvenanceDescriptor {
+  if (source.state === 'SIN_BUILD_FIABLE') return { kind: 'noData', key: 'ovl.prov.noData', params: { n: source.games } };
+  if (source.isFallbackToPrimary || source.state === 'FALLBACK') return { kind: 'fallback', key: 'ovl.prov.fallback', params: { role: source.sourceRole, n: source.games } };
+  if (source.state === 'MUESTRA_BAJA') return { kind: 'lowSample', key: 'ovl.prov.lowSample', params: { n: source.games } };
+  return { kind: 'ladder', key: 'ovl.prov.ladder', params: { n: source.games } };
+}
+
+/** Procedencia explícita de las runas mostradas (derivada de BuildDataState y lowSampleRunes). */
+export function getRuneProvenance(
+  source: Pick<ResolvedBuildSource, 'state' | 'isFallbackToPrimary' | 'sourceRole' | 'games'>,
+  topRune: { lowSample?: boolean; games: number } | undefined,
+): ProvenanceDescriptor {
+  if (source.state === 'SIN_BUILD_FIABLE') return { kind: 'noData', key: 'ovl.prov.noData', params: { n: source.games } };
+  if (source.isFallbackToPrimary || source.state === 'FALLBACK') return { kind: 'fallback', key: 'ovl.prov.fallback', params: { role: source.sourceRole, n: source.games } };
+  if (!topRune) return { kind: 'noData', key: 'ovl.prov.noData', params: { n: source.games } };
+  if (topRune.lowSample) return { kind: 'lowSample', key: 'ovl.prov.lowSample', params: { n: topRune.games } };
+  return { kind: 'ladder', key: 'ovl.prov.ladder', params: { n: source.games } };
+}
+
 /** Runas e ítems de tu campeón una vez cerrado el draft: varias opciones razonadas según tu equipo y el rival. */
 export default function OverlayBuild({
   championId,
@@ -137,7 +165,15 @@ export default function OverlayBuild({
       ) : (
         <>
           <section data-testid="overlay-runes" className="space-y-1.5">
-            <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.runes')}</h3>
+            {(() => {
+              const rp = getRuneProvenance(source, res.runes[0]);
+              return (
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.runes')}</h3>
+                  <span data-testid="overlay-runes-provenance" className={`text-[9px] font-mono ${rp.kind === 'ladder' ? 'text-emerald-300/90' : rp.kind === 'noData' ? 'text-rose-300/90' : 'text-amber-300/90'}`}>{t(rp.key, rp.params)}</span>
+                </div>
+              );
+            })()}
             {res.runes.length === 0 && <div className="text-lo-silver">{runes ? t('ovl.build.noRunesFallback', { n: source.games }) : t('overlay.rec.loading')}</div>}
             {(() => { const els = res.runes.map((o, i) => {
               const info = runes?.runes.get(o.keystoneId);
@@ -171,7 +207,15 @@ export default function OverlayBuild({
             )}</>); })()}
           </section>
           <section data-testid="overlay-items" className="space-y-1.5">
-            <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.items')}</h3>
+            {(() => {
+              const bp = getBuildProvenance(source);
+              return (
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[10px] uppercase text-lo-silver/80">{t('ovl.items')}</h3>
+                  <span data-testid="overlay-items-provenance" className={`text-[9px] font-mono ${bp.kind === 'ladder' ? 'text-emerald-300/90' : bp.kind === 'noData' ? 'text-rose-300/90' : 'text-amber-300/90'}`}>{t(bp.key, bp.params)}</span>
+                </div>
+              );
+            })()}
             {res.builds.length === 0 && <div className="text-lo-silver">{items ? t('ovl.noData') : t('overlay.rec.loading')}</div>}
             {(() => { const els = res.builds.map((o) => (
               <div key={o.key} data-testid="overlay-item-option" className="rounded border border-white/10 bg-white/5 p-1.5 space-y-1">

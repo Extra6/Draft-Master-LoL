@@ -279,6 +279,51 @@ export interface ChampSelectWatcher { stop: () => void }
 export const discoveryDelayMs = (failures: number): number => [3000, 3000, 5000, 8000, 12000, 15000][Math.min(Math.max(0, Math.floor(failures)), 5)];
 
 /**
+ * Consulta read-only de la versión del cliente de LoL (U8).
+ * Endpoint candidato (NO verificado contra un cliente real en este entorno):
+ *   "pendiente de verificar con un cliente real" — por regla de honestidad (R7), en producción NO se llama
+ *   a un endpoint no verificado y devuelve `null` (0 llamadas, 0 fallos, sin inventar datos).
+ * Solo si se inyecta `endpoint` explícitamente (p. ej. pruebas unitarias con respuesta simulada)
+ * consulta usando el mismo mecanismo de auth/timeout (`get`) y valida el resultado de forma segura.
+ */
+export const LCU_CLIENT_VERSION_ENDPOINT: string | null = null;
+
+export function parseClientVersionPayload(data: unknown): string | null {
+  if (typeof data === 'string') {
+    const clean = data.trim().replace(/^"|"$/g, '');
+    return /^\d+\.\d+(?:\.\d+){0,2}$/.test(clean) ? clean.slice(0, 30) : null;
+  }
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const rec = data as Record<string, unknown>;
+    const raw = rec.version ?? rec.gameVersion ?? rec.clientVersion ?? rec.patchline;
+    if (typeof raw === 'string') {
+      const clean = raw.trim();
+      return /^\d+\.\d+(?:\.\d+){0,2}$/.test(clean) ? clean.slice(0, 30) : null;
+    }
+  }
+  return null;
+}
+
+export async function fetchClientVersion(
+  creds: LcuCredentials,
+  get: LcuGetFn = lcuGet,
+  endpoint: string | null = LCU_CLIENT_VERSION_ENDPOINT,
+  timeoutMs = 2000,
+): Promise<string | null> {
+  if (!endpoint) return null;
+  try {
+    const r = await Promise.race([
+      get<unknown>(creds, endpoint),
+      new Promise<LcuFetchResult<unknown>>((resolve) => setTimeout(() => resolve({ ok: false, status: 0 }), timeoutMs)),
+    ]);
+    if (!r.ok) return null;
+    return parseClientVersionPayload(r.data);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Sondea el cliente cada `intervalMs`. Emite el estado de conexión y la sesión de champ select (o null al salir).
  * Re-descubre las credenciales cuando el cliente se reinicia.
  */

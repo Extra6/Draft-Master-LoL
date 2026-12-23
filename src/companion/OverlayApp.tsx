@@ -4,7 +4,7 @@ import type { Champion, BuilderRecommendation, Role } from '../types';
 import { getAllChampions, getLatestVersion } from '../services/lolService';
 import { ddragonToSeasonPatch, ladderPatchBehind, ladderRole, ladderSummary } from '../utils/ladderMeta';
 import { buildDiagnosticReport, type DiagnosticInput } from './diagnostics';
-import { createModePickCache, engineRankDelta, modeAlpha, modeEngineOptions, reorderByRoleWinrate, type RecommendMode } from './recommendMode';
+import { createModePickCache, engineRankDelta, modeAlpha, modeEngineOptions, reorderByRoleWinrate, resolveVisibleRecReason, type RecommendMode } from './recommendMode';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
@@ -142,11 +142,6 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
         {recs.length === 0 && <li className="text-lo-silver text-[11px]">{emptyText ?? t('overlay.rec.loading')}</li>}
         {recs.map((r, i) => {
           const c = champ(r.championId);
-          const line = !isBan && r.causalReasons?.[0]
-            ? r.causalReasons[0].label
-            : r.resolvedNeeds?.[0]
-            ? `+ ${r.resolvedNeeds[0]}`
-            : r.reasoning;
           const pc = profile.champions[r.championId];
           const score = Math.round(r.overallScore ?? r.baseScore);
           const isOpen = open === r.championId;
@@ -163,6 +158,20 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
           const engRank = showModeMeta ? engineRanks?.get(r.championId) : undefined;
           const rankDelta = showModeMeta ? engineRankDelta(i + 1, engRank) : 0;
           const showShift = showModeMeta && Math.abs(rankDelta) >= 3 && typeof engRank === 'number';
+          const line = isBan
+            ? (r.resolvedNeeds?.[0] ? `+ ${r.resolvedNeeds[0]}` : r.reasoning)
+            : resolveVisibleRecReason(
+                {
+                  displayRank: i + 1,
+                  rankDelta,
+                  showModeMeta,
+                  causalReasons: r.causalReasons,
+                  resolvedNeeds: r.resolvedNeeds,
+                  reasoning: r.reasoning,
+                  ladder: lr ? { winRate: lr.winRate, games: lr.games } : null,
+                },
+                (key, params) => t(key as TranslationKey, params),
+              ).text;
           return (
             <li key={r.championId} data-testid="overlay-rec" className={`relative overflow-hidden rounded border ${i === 0 ? 'border-lo-gold/60 bg-lo-gold/10' : 'border-white/10 bg-white/5'}`}>
               {cfg.showScores && <span aria-hidden className="absolute left-0 bottom-0 h-0.5 bg-lo-gold/50" style={{ width: `${Math.max(4, Math.min(100, top > 0 ? (score / top) * 100 : 0))}%` }} />}

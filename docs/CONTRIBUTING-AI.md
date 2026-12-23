@@ -43,6 +43,7 @@ Además, en el repo local del asistente puede no existir `.git` ni `.cache/ladde
 - No afirmar diffs literales contra `main` ni mejoras predictivas.
 - Ejecutar los tests con salida literal y dejar `engine-compare` / `eval_recommender` / `analyze_role_signal` para CI.
 - Las advertencias de `protobufjs` en `test_lockfile_guard.ts` sobre un lockfile local viejo se ignoran sin correr `npm update`.
+- **Cómo detectar una copia local vieja (mirror desincronizado):** si `npx tsx scripts/test_lockfile_guard.ts` falla reportando `protobufjs 7.6.5 < 7.6.6` (o no existe `.git`), la copia de los lockfiles es anterior al merge de seguridad de `main`. **NO** corras `npm install`/`npm update`/`npm audit fix` ni entregues `package-lock.json`, `desktop/package-lock.json` o `desktop/package.json` modificados: reportá literalmente el fallo de `test_lockfile_guard` y dejá los lockfiles de `main` intactos.
 
 ## 4. Convención de commits
 

@@ -565,13 +565,18 @@ export function makeEngineRanker(roster: Champion[], maxPickRecs = 26, winrateBl
   };
 }
 
-export function makeRoleWinrateRanker(stats: RoleTrainingStats): CandidateRanker {
+export function makeRoleWinrateRanker(
+  stats: RoleTrainingStats,
+  opts: { extraShrinkK?: number } = {},
+): CandidateRanker {
+  const extraK = Number.isFinite(opts.extraShrinkK) && (opts.extraShrinkK as number) > 0 ? (opts.extraShrinkK as number) : 0;
+  const effectivePrior = stats.priorGames + extraK;
   return ({ role, availableCandidates }) => {
     const scored = availableCandidates.map((id) => {
       const e = stats.entries.get(`${norm(id)}|${role}`);
       const games = e?.games ?? 0;
       const wins = e?.wins ?? 0;
-      const wr = (wins + stats.priorGames * stats.priorWinRate) / (games + stats.priorGames);
+      const wr = (wins + effectivePrior * stats.priorWinRate) / (games + effectivePrior);
       return { id, wr, games };
     });
     scored.sort((a, b) => (b.wr !== a.wr ? b.wr - a.wr : b.games !== a.games ? b.games - a.games : a.id.localeCompare(b.id)));
@@ -736,4 +741,50 @@ export function makeRelationRanker(
     scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.id.localeCompare(b.id)));
     return scored.map((s) => s.id);
   };
+}
+
+export interface TemporalWindow<T> {
+  label: string;
+  kind: 'patch' | 'chronological';
+  entries: T[];
+}
+
+/**
+ * Agrupa partidas de evaluación en ventanas por parche (si hay ≥2 parches con al menos `minPerPatch` partidas)
+ * o, en su defecto, en hasta `targetWindows` terciles/ventanas cronológicas sin solapamiento.
+ */
+export function buildTemporalWindows<T extends { timestampMs: number; patch: string }>(
+  entries: readonly T[],
+  opts: { targetWindows?: number; minPerWindow?: number } = {},
+): TemporalWindow<T>[] {
+  const targetWindows = Math.max(1, opts.targetWindows ?? 3);
+  const minPerWindow = Math.max(1, opts.minPerWindow ?? 10);
+  if (entries.length === 0) return [];
+
+  const byPatch = new Map<string, T[]>();
+  for (const e of entries) {
+    const key = e.patch || 'unknown';
+    const arr = byPatch.get(key) ?? [];
+    arr.push(e);
+    byPatch.set(key, arr);
+  }
+  const viablePatches = [...byPatch.entries()]
+    .filter(([, arr]) => arr.length >= minPerWindow)
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (viablePatches.length >= 2) {
+    return viablePatches.map(([label, arr]) => ({ label, kind: 'patch', entries: arr }));
+  }
+
+  const sorted = [...entries].sort((a, b) => a.timestampMs - b.timestampMs);
+  const windowCount = Math.min(targetWindows, Math.max(1, Math.floor(sorted.length / minPerWindow)));
+  if (windowCount <= 1) {
+    return [{ label: 'W1 (única ventana)', kind: 'chronological', entries: sorted }];
+  }
+  const windows: TemporalWindow<T>[] = [];
+  for (let i = 0; i < windowCount; i++) {
+    const start = Math.floor((i * sorted.length) / windowCount);
+    const end = i === windowCount - 1 ? sorted.length : Math.floor(((i + 1) * sorted.length) / windowCount);
+    windows.push({ label: `W${i + 1}/${windowCount}`, kind: 'chronological', entries: sorted.slice(start, end) });
+  }
+  return windows;
 }

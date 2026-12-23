@@ -724,6 +724,11 @@ export function getBuilderRecommendationsDeterministic(
     flexRolesFromLadder?: boolean;
     /** Con `flexRolesFromLadder: true`, incluye también los 28 pares `FLEX_SECUNDARIO`. Default false. */
     flexRolesIncludeSecondary?: boolean;
+    /**
+     * EXPERIMENTAL (default apagado, U7): en SUPPORT prioriza `PRIMARY_STANDARD` sobre `VIABLE_FLEX` en el pre-screen
+     * y reduce prioridad de `VIABLE_FLEX` con presencia `FRINGE`/`RARE` en ladder. Bit-idéntico cuando está apagado.
+     */
+    strictSupportViability?: boolean;
     /** Máximo de picks devueltos (por defecto 4; el motor evalúa hasta 26 candidatos). */
     maxPickRecs?: number;
   }
@@ -883,6 +888,7 @@ export function getBuilderRecommendationsDeterministic(
     }
   };
 
+  const strictSupportViability = Boolean(scenarioContext?.strictSupportViability);
   // Pre-screen across full 173-champ roster incorporating urgent structural needs & goal alignment
   const screenedAll = availablePool
     .map(c => {
@@ -909,9 +915,18 @@ export function getBuilderRecommendationsDeterministic(
       const lp = getChampionLaneProfile(c.id);
 
       let screenScore = roleAssess.flexScore;
-      if (roleAssess.tier === 'VIABLE_FLEX') screenScore += 18;
-      else if (roleAssess.tier === 'PRIMARY_STANDARD' || roleAssess.tier === 'SITUATIONAL_FLEX') screenScore += 10;
-      else if (roleAssess.tier === 'STRUCTURALLY_COSTLY') screenScore -= 18;
+      if (strictSupportViability && targetSlot === 'SUPPORT') {
+        if (roleAssess.tier === 'PRIMARY_STANDARD') screenScore += 18;
+        else if (roleAssess.tier === 'VIABLE_FLEX') {
+          const lTier = ladderRoleTier(c.id, 'SUPPORT');
+          screenScore += lTier === 'CORE' ? 10 : -8;
+        } else if (roleAssess.tier === 'SITUATIONAL_FLEX') screenScore += 6;
+        else if (roleAssess.tier === 'STRUCTURALLY_COSTLY') screenScore -= 18;
+      } else {
+        if (roleAssess.tier === 'VIABLE_FLEX') screenScore += 18;
+        else if (roleAssess.tier === 'PRIMARY_STANDARD' || roleAssess.tier === 'SITUATIONAL_FLEX') screenScore += 10;
+        else if (roleAssess.tier === 'STRUCTURALLY_COSTLY') screenScore -= 18;
+      }
 
       if (urgentNeedIds.has('MAGIC_DAMAGE') && (cap.damageProfile.primaryStyle === 'MAGIC' || cap.damageProfile.primaryStyle === 'MIXED')) {
         screenScore += 16;

@@ -6,6 +6,7 @@ import {LanguageProvider} from './i18n';
 import {initClientErrorReporter} from './services/clientErrorReporter';
 import './index.css';
 import {isOverlayRoute, isHistoryRoute} from './companion/bridge';
+import {OverlayErrorBoundary} from './companion/OverlayErrorBoundary';
 
 initClientErrorReporter();
 
@@ -27,9 +28,11 @@ createRoot(document.getElementById('root')!).render(
     <MotionConfig reducedMotion="user">
       <LanguageProvider>
         {isOverlayRoute() ? (
-          <Suspense fallback={null}>
-            <OverlayApp />
-          </Suspense>
+          <OverlayErrorBoundary>
+            <Suspense fallback={null}>
+              <OverlayApp />
+            </Suspense>
+          </OverlayErrorBoundary>
         ) : isHistoryRoute() ? (
           <Suspense fallback={null}>
             <HistoryApp />

@@ -200,6 +200,27 @@ function run(): void {
     assert.equal(onMirror.compositionValue, 50, 'espejo 5v5 = 50 exacto');
   });
 
+  check('U7 strictSupportViability OFF bit-idéntico; ON saca a Brand del top-5 en SUP-09 y es determinista', () => {
+    const roles = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const;
+    const sup9Draft: DraftState = {
+      bluePicks: roles.map((r) => ({ role: r, championId: ({ TOP: 'KSante', JUNGLE: 'Viego', MID: 'Azir', ADC: 'KogMaw' } as Record<string, string>)[r] ?? null, isAssigned: r !== 'SUPPORT' })),
+      redPicks: roles.map((r) => ({ role: r, championId: ({ TOP: 'Camille', JUNGLE: 'Khazix', MID: 'Akali', ADC: 'Samira', SUPPORT: 'Rell' } as Record<string, string>)[r] ?? null, isAssigned: true })),
+      blueBans: [],
+      redBans: [],
+      turnIndex: 9,
+      playerSide: 'BLUE',
+    };
+    const offDef = getBuilderRecommendationsDeterministic(sup9Draft, 'SUPPORT', OFFICIAL_173_CHAMPIONS, undefined, 'BLUE', { goal: 'peel protect disengage', maxPickRecs: 5 });
+    const offExp = getBuilderRecommendationsDeterministic(sup9Draft, 'SUPPORT', OFFICIAL_173_CHAMPIONS, undefined, 'BLUE', { goal: 'peel protect disengage', maxPickRecs: 5, strictSupportViability: false });
+    assert.equal(JSON.stringify(offDef), JSON.stringify(offExp), 'strictSupportViability false debe ser bit-idéntico');
+
+    const on1 = getBuilderRecommendationsDeterministic(sup9Draft, 'SUPPORT', OFFICIAL_173_CHAMPIONS, undefined, 'BLUE', { goal: 'peel protect disengage', maxPickRecs: 5, strictSupportViability: true });
+    const on2 = getBuilderRecommendationsDeterministic(sup9Draft, 'SUPPORT', OFFICIAL_173_CHAMPIONS, undefined, 'BLUE', { goal: 'peel protect disengage', maxPickRecs: 5, strictSupportViability: true });
+    assert.equal(JSON.stringify(on1), JSON.stringify(on2), 'strictSupportViability ON debe ser determinista');
+    assert.ok(!on1.recommendations.some((r) => r.championId === 'Brand'), 'SUP-09 ON no debe incluir Brand en top-5');
+    assert.ok(on1.recommendations.length === 5);
+  });
+
   console.log(`\ntest_engine_optin_flags: ${passed}/${passed} checks passed.`);
 }
 

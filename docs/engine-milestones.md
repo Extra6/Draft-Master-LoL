@@ -36,5 +36,8 @@ Precisión, Brier y log loss se calculan sobre la misma muestra (partidas en com
 | `smoothRescueProvider` (`scenarioContext` / `compositionValue`, off por defecto, T7) | pendiente de medir | `117/300` drafts golden cambian en `[−3, +3]` pts; `full_129`, `full_232`, `full_281` sin cambio (`delta=0`, ver informe T7); medir en `eval_recommender` + `engine-compare` |
 | Comparaciones pareadas (`evaluatePaired`, T3) | pendiente de medir | 5 pares: `winrate vs wr+lane`, `winrate vs wr+synergy`, `winrate vs wr+lane+synergy`, `engine vs hybrid 75%`, `hybrid 75% vs winrate` (`eval_recommender` en CI) |
 | Visibilidad parcial (`revealK` ∈ `{0, 3, 6, 9}`, T3) | pendiente de medir | semilla determinista por partida (`ladderDrafts.json` sin orden real de picks); medir en CI con `.cache/ladder` |
+| `edgeShrinkK` (`recommendMode.ts` / `recommenderEval.ts`, OFF = 0, U3) | pendiente de medir | `k ∈ {10, 30, 100}` (`totalK = 40 + k`, `minGames = 30`); `evaluatePaired` vs `hybrid 75%` en CI |
+| Rankers `hybrid75+lane` y `hybrid75+lane+synergy` (solo eval, U4) | pendiente de medir | `evaluatePaired` vs `hybrid 75%` y `winrate`, barrido `revealK ∈ {0,3,6,9}` y ventanas temporales en CI |
+| `strictSupportViability` (`scenarioContext`, OFF, U7) | pendiente de medir | SUP-09 saca `Brand` del top-5 (`Milio`/`Janna`/`Renata` entran); `32/36` golden SUPPORT cambian top-5 (`avgΔtop1 = −0,53`); medir en `eval_recommender` + `engine-compare` |
 
 

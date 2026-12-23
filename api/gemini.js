@@ -484,27 +484,41 @@ function ladderRoleTier(id, role) {
   }
   return m.get(id) ?? null;
 }
+var topBotPartnerCache = null;
 function ladderTopBotPartner(id, role) {
   const data = activeResultData();
-  let best = null, bestN = 0;
-  const prefix = "ADC+SUPPORT|";
-  for (const [key2, v] of Object.entries(data.pairs ?? {})) {
-    if (!key2.startsWith(prefix)) continue;
-    const [, adc, sup] = key2.split("|");
-    const mine = role === "ADC" ? adc : sup;
-    if (mine !== id || v[0] < 8) continue;
-    if (v[0] > bestN) {
-      bestN = v[0];
-      best = role === "ADC" ? sup : adc;
+  const pairs = data.pairs;
+  if (!pairs) return null;
+  if (!topBotPartnerCache || topBotPartnerCache.src !== pairs) {
+    const adcBest = /* @__PURE__ */ new Map();
+    const supBest = /* @__PURE__ */ new Map();
+    const prefix = "ADC+SUPPORT|";
+    for (const [key2, v] of Object.entries(pairs)) {
+      if (!key2.startsWith(prefix) || v[0] < 8) continue;
+      const firstPipe = prefix.length;
+      const sep = key2.indexOf("|", firstPipe);
+      if (sep < 0) continue;
+      const adc2 = key2.slice(firstPipe, sep);
+      const sup2 = key2.slice(sep + 1);
+      const curA = adcBest.get(adc2);
+      if (!curA || v[0] > curA.n) adcBest.set(adc2, { partner: sup2, n: v[0] });
+      const curS = supBest.get(sup2);
+      if (!curS || v[0] > curS.n) supBest.set(sup2, { partner: adc2, n: v[0] });
     }
+    const adc = /* @__PURE__ */ new Map();
+    const sup = /* @__PURE__ */ new Map();
+    for (const [k, val] of adcBest) adc.set(k, val.partner);
+    for (const [k, val] of supBest) sup.set(k, val.partner);
+    topBotPartnerCache = { src: pairs, adc, sup };
   }
-  return best;
+  return (role === "ADC" ? topBotPartnerCache.adc : topBotPartnerCache.sup).get(id) ?? null;
 }
 registerEmpiricalPolicyCacheReset(() => {
   fieldCache.clear();
   roleTotalsCache = null;
   roleTierCache = null;
   maxPresenceCache = null;
+  topBotPartnerCache = null;
 });
 
 // src/utils/championCapabilitiesData/capabilities1.ts
@@ -56375,6 +56389,7 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
       return capAoe;
     }
   };
+  const strictSupportViability = Boolean(scenarioContext?.strictSupportViability);
   const screenedAll = availablePool.map((c) => {
     const baseAssess = getRoleViabilityAssessment(c.id, targetSlot, c.tags);
     const roleAssess = (() => {
@@ -56397,9 +56412,18 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
     const cap2 = getChampionCapabilities(c.id);
     const lp = getChampionLaneProfile(c.id);
     let screenScore = roleAssess.flexScore;
-    if (roleAssess.tier === "VIABLE_FLEX") screenScore += 18;
-    else if (roleAssess.tier === "PRIMARY_STANDARD" || roleAssess.tier === "SITUATIONAL_FLEX") screenScore += 10;
-    else if (roleAssess.tier === "STRUCTURALLY_COSTLY") screenScore -= 18;
+    if (strictSupportViability && targetSlot === "SUPPORT") {
+      if (roleAssess.tier === "PRIMARY_STANDARD") screenScore += 18;
+      else if (roleAssess.tier === "VIABLE_FLEX") {
+        const lTier = ladderRoleTier(c.id, "SUPPORT");
+        screenScore += lTier === "CORE" ? 10 : -8;
+      } else if (roleAssess.tier === "SITUATIONAL_FLEX") screenScore += 6;
+      else if (roleAssess.tier === "STRUCTURALLY_COSTLY") screenScore -= 18;
+    } else {
+      if (roleAssess.tier === "VIABLE_FLEX") screenScore += 18;
+      else if (roleAssess.tier === "PRIMARY_STANDARD" || roleAssess.tier === "SITUATIONAL_FLEX") screenScore += 10;
+      else if (roleAssess.tier === "STRUCTURALLY_COSTLY") screenScore -= 18;
+    }
     if (urgentNeedIds.has("MAGIC_DAMAGE") && (cap2.damageProfile.primaryStyle === "MAGIC" || cap2.damageProfile.primaryStyle === "MIXED")) {
       screenScore += 16;
     }

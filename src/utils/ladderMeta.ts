@@ -253,22 +253,39 @@ export function ladderRoleTier(id: string, role: string): RoleTier | null {
   return m.get(id) ?? null;
 }
 
+let topBotPartnerCache: { src: unknown; adc: Map<string, string>; sup: Map<string, string> } | null = null;
+
 /**
  * Compañero de línea de bot más frecuente en ladder Diamante 4+ (sobre los pares ADC+SUPPORT).
  * Null si no hay evidencia válida bajo EmpiricalDataPolicy.
  */
 export function ladderTopBotPartner(id: string, role: 'ADC' | 'SUPPORT'): string | null {
   const data = activeResultData();
-  let best: string | null = null, bestN = 0;
-  const prefix = 'ADC+SUPPORT|';
-  for (const [key, v] of Object.entries(data.pairs ?? {})) {
-    if (!key.startsWith(prefix)) continue;
-    const [, adc, sup] = key.split('|');
-    const mine = role === 'ADC' ? adc : sup;
-    if (mine !== id || v[0] < 8) continue;
-    if (v[0] > bestN) { bestN = v[0]; best = role === 'ADC' ? sup : adc; }
+  const pairs = data.pairs;
+  if (!pairs) return null;
+  if (!topBotPartnerCache || topBotPartnerCache.src !== pairs) {
+    const adcBest = new Map<string, { partner: string; n: number }>();
+    const supBest = new Map<string, { partner: string; n: number }>();
+    const prefix = 'ADC+SUPPORT|';
+    for (const [key, v] of Object.entries(pairs)) {
+      if (!key.startsWith(prefix) || v[0] < 8) continue;
+      const firstPipe = prefix.length;
+      const sep = key.indexOf('|', firstPipe);
+      if (sep < 0) continue;
+      const adc = key.slice(firstPipe, sep);
+      const sup = key.slice(sep + 1);
+      const curA = adcBest.get(adc);
+      if (!curA || v[0] > curA.n) adcBest.set(adc, { partner: sup, n: v[0] });
+      const curS = supBest.get(sup);
+      if (!curS || v[0] > curS.n) supBest.set(sup, { partner: adc, n: v[0] });
+    }
+    const adc = new Map<string, string>();
+    const sup = new Map<string, string>();
+    for (const [k, val] of adcBest) adc.set(k, val.partner);
+    for (const [k, val] of supBest) sup.set(k, val.partner);
+    topBotPartnerCache = { src: pairs, adc, sup };
   }
-  return best;
+  return (role === 'ADC' ? topBotPartnerCache.adc : topBotPartnerCache.sup).get(id) ?? null;
 }
 
 registerEmpiricalPolicyCacheReset(() => {
@@ -276,4 +293,5 @@ registerEmpiricalPolicyCacheReset(() => {
   roleTotalsCache = null;
   roleTierCache = null;
   maxPresenceCache = null;
+  topBotPartnerCache = null;
 });

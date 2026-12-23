@@ -1,5 +1,5 @@
 import type { Role } from '../types';
-import { ladderChampionEdge } from '../utils/ladderMeta';
+import { ladderChampionEdge, ladderChampionStats } from '../utils/ladderMeta';
 
 /**
  * Modo de recomendación de picks del overlay.
@@ -28,21 +28,49 @@ export function modeEngineOptions(mode: RecommendMode): { maxPickRecs: number; p
   return mode === 'engine' ? { maxPickRecs: 24 } : { maxPickRecs: 173, prescreenSize: 173 };
 }
 
+/** Constantes base de `ladderChampionEdge` (src/utils/ladderMeta.ts). */
+export const LADDER_EDGE_BASE_K = 40;
+export const LADDER_EDGE_MIN_GAMES = 30;
+
+/**
+ * Contracción Bayesiana adicional (OFF por defecto) derivada de `ladderChampionEdge` (K=40, minGames=30).
+ * - `edgeShrinkK` ausente o `<= 0`: OFF → delega directo a `ladderChampionEdge` (salida bit-idéntica).
+ * - `edgeShrinkK > 0`: usa `K_total = 40 + edgeShrinkK` hacia 0.5 y devuelve null si `games < 30`.
+ */
+export function ladderChampionEdgeWithShrink(
+  id: string,
+  role: Role,
+  edgeShrinkK = 0,
+  statsOf: (id: string, role: string) => { games: number; wins: number; winRate: number } | null = ladderChampionStats,
+): number | null {
+  if (!Number.isFinite(edgeShrinkK) || edgeShrinkK <= 0) return ladderChampionEdge(id, role);
+  const s = statsOf(id, role);
+  if (!s || s.games < LADDER_EDGE_MIN_GAMES) return null;
+  const totalK = LADDER_EDGE_BASE_K + edgeShrinkK;
+  return (s.wins + 0.5 * totalK) / (s.games + totalK) - 0.5;
+}
+
 /**
  * Reordena por mezcla de posiciones (posición del motor vs posición por ventaja de winrate de rol).
  * Determinista: desempata por el orden original del motor. No agrega ni quita candidatos.
  * Campeones sin muestra suficiente (edge null) cuentan como ventaja 0: no suben ni bajan por azar.
+ * `edgeShrinkK` (OFF por defecto = 0) aplica contracción extra hacia 0.5 sin cambiar la salida cuando está apagado.
  */
 export function reorderByRoleWinrate<T extends { championId: string }>(
   recs: readonly T[],
   role: Role,
   alpha: number,
   edgeOf: (id: string, role: Role) => number | null = ladderChampionEdge,
+  edgeShrinkK = 0,
 ): T[] {
   if (alpha <= 0 || recs.length < 2) return [...recs];
   const a = Math.min(1, alpha);
+  const resolveEdge =
+    edgeOf === ladderChampionEdge && Number.isFinite(edgeShrinkK) && edgeShrinkK > 0
+      ? (id: string, r: Role) => ladderChampionEdgeWithShrink(id, r, edgeShrinkK)
+      : edgeOf;
   // Sin muestra suficiente (edge null) cuenta como ventaja 0: ni sube ni baja por azar.
-  const ranked = recs.map((r, i) => ({ i, e: edgeOf(r.championId, role) ?? 0 }))
+  const ranked = recs.map((r, i) => ({ i, e: resolveEdge(r.championId, role) ?? 0 }))
     .sort((x, y) => (y.e !== x.e ? y.e - x.e : x.i - y.i));
   const posW = new Map<number, number>(ranked.map((x, k) => [x.i, k + 1]));
   return recs
@@ -112,5 +140,83 @@ export function createModePickCache<T extends { championId: string }>(
 export function engineRankDelta(displayRank: number, engineRank: number | undefined): number {
   if (typeof engineRank !== 'number' || !Number.isFinite(engineRank) || !Number.isFinite(displayRank)) return 0;
   return engineRank - displayRank;
+}
+
+export interface VisibleReasonInput {
+  displayRank: number;
+  rankDelta: number;
+  showModeMeta: boolean;
+  causalReasons?: ReadonlyArray<{ label: string; direction: 'POSITIVE' | 'NEGATIVE' }>;
+  resolvedNeeds?: readonly string[];
+  reasoning: string;
+  ladder: { winRate: number; games: number } | null;
+}
+
+export interface VisibleReasonResult {
+  kind: 'wr_boost' | 'wr_low_sample' | 'no_sample' | 'engine_down' | 'causal' | 'need' | 'fallback';
+  text: string;
+}
+
+/**
+ * Resuelve la primera línea visible de explicación en `RecList` sin cambiar el orden del modo.
+ * En `hybrid` / `winrate`:
+ *  (a) Si el desplazamiento por winrate es >= 3 puestos, la primera razón menciona el winrate de rol y `n` real.
+ *  (b) En el puesto #1 nunca se muestra una penalización (`NEGATIVE`) sin contexto como primera razón.
+ *  (c) Si la muestra es <30 partidas, la razón lo declara explícitamente.
+ * En `engine` mantiene el comportamiento histórico intacto.
+ */
+export function resolveVisibleRecReason(
+  input: VisibleReasonInput,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): VisibleReasonResult {
+  const { displayRank, rankDelta, showModeMeta, causalReasons, resolvedNeeds, reasoning, ladder } = input;
+  const legacyLine = (): VisibleReasonResult => {
+    if (causalReasons?.[0]) return { kind: 'causal', text: causalReasons[0].label };
+    if (resolvedNeeds?.[0]) return { kind: 'need', text: `+ ${resolvedNeeds[0]}` };
+    return { kind: 'fallback', text: reasoning };
+  };
+  if (!showModeMeta) return legacyLine();
+
+  const isLowSample = !!ladder && ladder.games < LADDER_EDGE_MIN_GAMES;
+  const wrStr = ladder ? (ladder.winRate * 100).toFixed(1) : '0.0';
+  const wrText = (): VisibleReasonResult => {
+    if (!ladder) return { kind: 'no_sample', text: t('ovl.mode.reason.noSample') };
+    if (isLowSample) return { kind: 'wr_low_sample', text: t('ovl.mode.reason.wrLowSample', { wr: wrStr, n: ladder.games }) };
+    return { kind: 'wr_boost', text: t('ovl.mode.reason.wrBoost', { wr: wrStr, n: ladder.games }) };
+  };
+
+  // (a) Desplazamiento grande por winrate (>= 3 puestos)
+  if (rankDelta >= 3) return wrText();
+  if (rankDelta <= -3 && ladder && !isLowSample) {
+    return { kind: 'engine_down', text: t('ovl.mode.reason.engineDown', { wr: wrStr, n: ladder.games }) };
+  }
+  if (rankDelta <= -3 && isLowSample) return wrText();
+
+  // (b) Nunca mostrar una penalización contradictoria como razón #1 del pick #1
+  const firstCausal = causalReasons?.[0];
+  if (displayRank === 1 && firstCausal?.direction === 'NEGATIVE') {
+    const firstPositive = causalReasons?.find((cr) => cr.direction === 'POSITIVE');
+    if (firstPositive) {
+      return {
+        kind: 'causal',
+        text: isLowSample
+          ? `${firstPositive.label} · ${t('ovl.mode.reason.lowSampleSuffix', { n: ladder!.games })}`
+          : firstPositive.label,
+      };
+    }
+    return wrText();
+  }
+
+  // (c) Si la muestra es <30 partidas, siempre hacerlo visible en la primera línea
+  const base = legacyLine();
+  if (isLowSample) {
+    return {
+      kind: base.kind === 'causal' ? 'causal' : 'wr_low_sample',
+      text: base.text
+        ? `${base.text} · ${t('ovl.mode.reason.lowSampleSuffix', { n: ladder!.games })}`
+        : t('ovl.mode.reason.wrLowSample', { wr: wrStr, n: ladder!.games }),
+    };
+  }
+  return base;
 }
 

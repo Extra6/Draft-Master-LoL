@@ -172,4 +172,102 @@ check('modo hybrid compact: etiqueta Motor {s} y sin undefined/NaN', () => {
   assert.ok(!html.includes('undefined') && !html.includes('NaN'));
 });
 
+check('U5 hybrid: desplazamiento >= 3 muestra WR + n, puesto #1 evita penalización negativa y <30 avisa muestra baja', () => {
+  const negRecs: PersonalizedRecommendation[] = [
+    {
+      ...mkRec('Ahri', 72),
+      causalReasons: [{ id: 'LANE_VALUE', points: -3, evidence: 'matchup desfavorable', label: 'Mal contra el rival de línea', direction: 'NEGATIVE' }],
+    } as PersonalizedRecommendation,
+    {
+      ...mkRec('Orianna', 68),
+      causalReasons: [{ id: 'COMP_VALUE', points: 2, evidence: 'control en área', label: 'Aporta control en área', direction: 'POSITIVE' }],
+    } as PersonalizedRecommendation,
+    {
+      ...mkRec('Syndra', 64),
+      causalReasons: [{ id: 'COMP_VALUE', points: 1, evidence: 'daño mágico', label: 'Daño mágico estable', direction: 'POSITIVE' }],
+    } as PersonalizedRecommendation,
+    {
+      ...mkRec('Viktor', 60),
+      causalReasons: [{ id: 'COMP_VALUE', points: 1, evidence: 'escalado', label: 'Buen escalado', direction: 'POSITIVE' }],
+    } as PersonalizedRecommendation,
+  ];
+  const lowSampleMap = new Map([
+    ['Ahri', { winRate: 0.531, games: 412, picks: 412, wins: 219, role: 'MID', champ: 'Ahri', patch: '26.24', scarce: false }],
+    ['Orianna', { winRate: 0.58, games: 19, picks: 19, wins: 11, role: 'MID', champ: 'Orianna', patch: '26.24', scarce: true }],
+    ['Syndra', { winRate: 0.491, games: 280, picks: 280, wins: 137, role: 'MID', champ: 'Syndra', patch: '26.24', scarce: false }],
+    ['Viktor', { winRate: 0.478, games: 190, picks: 190, wins: 91, role: 'MID', champ: 'Viktor', patch: '26.24', scarce: false }],
+  ]);
+  const htmlEs = withLocale('es', () =>
+    renderToStaticMarkup(
+      React.createElement(
+        LanguageProvider,
+        null,
+        React.createElement(RecList, {
+          testid: 'overlay-picks',
+          title: 'PICKS',
+          recs: negRecs,
+          champ: champById,
+          personal: false,
+          hint: '',
+          cfg: { ...DEFAULT_OVERLAY_SETTINGS, compact: false, showScores: true, showReasons: true },
+          profile: EMPTY_PROFILE,
+          collapsed: false,
+          onToggle: () => {},
+          role: 'MID',
+          ladderByChamp: lowSampleMap as never,
+          recommendMode: 'hybrid',
+          engineRanks: ENGINE_RANKS,
+        }),
+      ),
+    ),
+  );
+  // (a) Ahri subió 4 puestos -> primera razón visible menciona WR 53.1% y n=412 partidas
+  assert.ok(htmlEs.includes('Winrate de rol 53.1% (412 partidas en ladder)'), 'Ahri debe mostrar WR y n real');
+  // (b) Ahri (#1) no debe mostrar la penalización negativa en la fila principal
+  const firstRowMatch = htmlEs.match(/data-testid="overlay-rec"[\s\S]*?<\/li>/);
+  assert.ok(firstRowMatch && !firstRowMatch[0].includes('Mal contra el rival de línea'), '#1 no debe mostrar razón negativa');
+  // (c) Orianna tiene n=19 (<30) -> declara muestra baja
+  assert.ok(htmlEs.includes('muestra baja n=19'), 'Orianna (<30) debe declarar muestra baja');
+  assert.ok(!htmlEs.includes('undefined') && !htmlEs.includes('NaN'));
+
+  // Sin desplazamiento >= 3 en #1 con primera razón negativa: elige la primera razón positiva
+  const flatRanks = new Map<string, number>([['Ahri', 1], ['Orianna', 2], ['Syndra', 3], ['Viktor', 4]]);
+  const negFirstPositive = [
+    {
+      ...mkRec('Ahri', 72),
+      causalReasons: [
+        { id: 'LANE_VALUE', points: -3, evidence: 'matchup desfavorable', label: 'Mal contra el rival de línea', direction: 'NEGATIVE' },
+        { id: 'COMP_VALUE', points: 4, evidence: 'iniciación', label: 'Buena iniciación para el equipo', direction: 'POSITIVE' },
+      ],
+    } as PersonalizedRecommendation,
+  ];
+  const htmlEn = withLocale('en', () =>
+    renderToStaticMarkup(
+      React.createElement(
+        LanguageProvider,
+        null,
+        React.createElement(RecList, {
+          testid: 'overlay-picks',
+          title: 'PICKS',
+          recs: negFirstPositive,
+          champ: champById,
+          personal: false,
+          hint: '',
+          cfg: { ...DEFAULT_OVERLAY_SETTINGS, compact: false, showScores: true, showReasons: true },
+          profile: EMPTY_PROFILE,
+          collapsed: false,
+          onToggle: () => {},
+          role: 'MID',
+          ladderByChamp: lowSampleMap as never,
+          recommendMode: 'hybrid',
+          engineRanks: flatRanks,
+        }),
+      ),
+    ),
+  );
+  assert.ok(!htmlEn.includes('Mal contra el rival de línea'), '#1 no debe mostrar penalización como primera razón');
+  assert.ok(htmlEn.includes('Buena iniciación para el equipo'), '#1 debe promover la primera razón positiva');
+  assert.ok(!htmlEn.includes('undefined') && !htmlEn.includes('NaN'));
+});
+
 console.log(`\ntest_overlay_recommend_mode_render: ${passed}/${passed} checks passed.`);

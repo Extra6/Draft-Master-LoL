@@ -291,7 +291,14 @@ async function main() {
       limit: 6,
     });
     assert.equal(counters.length, 6);
-    assert.ok(counters[0].laneValue >= counters[counters.length - 1].laneValue);
+    // findCounterpicksDeterministic ordena deliberadamente por rankScore (laneValue atenuado + evidencia Diamante 4+ - penalización de rol),
+    // no por laneValue crudo (ver test_counterpick_lab.ts).
+    for (let i = 1; i < counters.length; i++) {
+      assert.ok(
+        counters[i - 1].rankScore >= counters[i].rankScore,
+        `rankScore descendente en posición ${i}: ${counters[i - 1].champion.id} (${counters[i - 1].rankScore}) < ${counters[i].champion.id} (${counters[i].rankScore})`
+      );
+    }
 
     const fullBoard = createEmptyBoard();
     fullBoard.blueBans = ['A', 'B', 'C', 'D', 'E'];

@@ -91,3 +91,9 @@ Ninguna mejora al motor; los dos flex lo dejan en cero o ligeramente peor (no si
 - **Visibilidad parcial (`revealK` ∈ `{0, 3, 6, 9}`):** `src/data/ladderDrafts.json` solo almacena `{b:[5], r:[5], w, t}` sin orden real de elecciones. Por eso `buildMaskedDraft` usa una máscara determinista `revealK` con semilla fija (`hashSeed(entry.id|side|role, seed)`) que revela exactamente `k` de los otros 9 picks y nunca revela el pick evaluado, permitiendo medir cuánto depende cada ranker del contexto visible del draft.
 - **Limitación:** el orden sintético no replica el orden real de cola clasificatoria (bans, flex picks, respuesta al pick rival). Las cifras de `revealK` en `ladderDrafts.json` son solo validación de pipeline; las conclusiones requieren correr `eval_recommender` en CI con `.cache/ladder`.
 
+## Contracción adicional y rankers híbridos con relaciones (U3 / U4, solo eval)
+
+- **`edgeShrinkK` (OFF = `0`):** en `src/companion/recommendMode.ts` (`ladderChampionEdgeWithShrink`) y `src/research/recommenderEval.ts` (`makeRoleWinrateRanker(..., { extraShrinkK })`). Derivada de `ladderChampionEdge` (`K=40`, `minGames=30`), aplica `K_total = 40 + k` hacia `0.5`. En `scripts/eval_recommender.ts` se agregan variantes `k ∈ {10, 30, 100}` y `evaluatePaired` contra `hybrid 75%` base.
+- **`hybrid75+lane` y `hybrid75+lane+synergy`:** combinan 75 % rango de `makeRelationRanker` / 25 % rango del motor. Se evalúan de forma pareada contra `hybrid 75%` y contra `winrate`, y se incluyen en el barrido `revealK ∈ {0, 3, 6, 9}`.
+- **Ventanas temporales (`buildTemporalWindows`):** agrupa por parche cuando hay `≥2` parches con `≥10` partidas cada uno, o divide cronológicamente en hasta `3` ventanas no solapadas cuando hay un solo parche. Todo queda pendiente de correr en CI con `.cache/ladder`.
+

@@ -21,8 +21,11 @@ import {
   makePopularityRanker,
   makeRandomRanker,
   makeRoleWinrateRanker,
+  makeHybridRanker,
+  buildTemporalWindows,
   type EvalDraftEntry,
 } from '../src/research/recommenderEval';
+import { ladderChampionEdgeWithShrink } from '../src/companion/recommendMode';
 
 const STRONG_BY_ROLE: Record<Role, string> = {
   TOP: 'Malphite',
@@ -233,6 +236,56 @@ function run(): void {
       assert.equal(visibleCount, k, `revealK=${k} debe mostrar exactamente ${k} picks`);
       assert.equal(d1.redPicks.find((s) => s.role === 'ADC')?.championId, null, `revealK=${k} nunca revela el pick enmascarado`);
     }
+  });
+
+  check('U3 edgeShrink: 3 partidas a 100% WR no supera a 400 partidas a 56% WR (tanto en recomendador como en eval)', () => {
+    // 1) En ladderChampionEdgeWithShrink (minGames=30, totalK = 40 + k)
+    const mockStats = (id: string) =>
+      id === 'Tiny' ? { games: 3, wins: 3, winRate: 1 } : id === 'Solid' ? { games: 400, wins: 224, winRate: 0.56 } : null;
+    for (const k of [10, 30, 100]) {
+      const eTiny = ladderChampionEdgeWithShrink('Tiny', 'MID', k, mockStats) ?? 0;
+      const eSolid = ladderChampionEdgeWithShrink('Solid', 'MID', k, mockStats) ?? 0;
+      assert.equal(ladderChampionEdgeWithShrink('Tiny', 'MID', k, mockStats), null, `k=${k}: Tiny (<30) debe devolver null`);
+      assert.ok(eSolid > eTiny, `k=${k}: Solid (${eSolid}) debe superar a Tiny (${eTiny})`);
+    }
+    // 2) En makeRoleWinrateRanker con extraShrinkK (sin corte minGames)
+    const stats = {
+      entries: new Map([
+        ['tiny|MID', { games: 3, wins: 3 }],
+        ['solid|MID', { games: 400, wins: 224 }],
+      ]),
+      priorGames: 40,
+      priorWinRate: 0.5,
+    };
+    const dummyDraft = { bluePicks: [], redPicks: [], blueBans: [], redBans: [], turnIndex: 0, playerSide: 'BLUE' as const };
+    for (const k of [10, 30, 100]) {
+      const ranked = makeRoleWinrateRanker(stats, { extraShrinkK: k })({
+        draft: dummyDraft, role: 'MID', side: 'BLUE', availableCandidates: ['Tiny', 'Solid'], entry: matches[0],
+      });
+      assert.deepEqual(ranked, ['Solid', 'Tiny'], `extraShrinkK=${k}: 3/3 (100%) no debe superar a 400 (56%)`);
+    }
+  });
+
+  check('U4 hybrid75+relations y buildTemporalWindows funcionan de forma determinista', () => {
+    const rs = computeTrainingRoleStats(matches.slice(0, 30), 40);
+    const ps = computePairTrainingStats(matches.slice(0, 30));
+    const dummyEngine = ({ availableCandidates }: { availableCandidates: string[] }) => [...availableCandidates].reverse();
+    const h75Lane = makeHybridRanker(dummyEngine, makeRelationRanker(rs, ps, { lane: true }), 0.75);
+    const h75Both = makeHybridRanker(dummyEngine, makeRelationRanker(rs, ps, { lane: true, synergy: true }), 0.75);
+    const repLane = evaluateRecommender('h75+lane', matches.slice(30), MINI_ROSTER, h75Lane, { filterViablePool: false, revealK: 6 });
+    const repBoth = evaluateRecommender('h75+lane+syn', matches.slice(30), MINI_ROSTER, h75Both, { filterViablePool: false, revealK: 6 });
+    assert.ok(Number.isFinite(repLane.meanPercentile) && Number.isFinite(repBoth.meanPercentile));
+
+    // Parches suficientes -> separa por parche
+    const wPatch = buildTemporalWindows(matches, { targetWindows: 3, minPerWindow: 10 });
+    assert.equal(wPatch.length, 2);
+    assert.equal(wPatch[0].kind, 'patch');
+    // Un solo parche -> divide en 3 ventanas cronológicas
+    const singlePatch = matches.map((m) => ({ ...m, patch: '26.24' }));
+    const wChrono = buildTemporalWindows(singlePatch, { targetWindows: 3, minPerWindow: 10 });
+    assert.equal(wChrono.length, 3);
+    assert.equal(wChrono[0].kind, 'chronological');
+    assert.equal(wChrono.reduce((s, w) => s + w.entries.length, 0), singlePatch.length);
   });
 
   console.log(`\ntest_eval_recommender: ${passed}/${passed} checks passed.`);

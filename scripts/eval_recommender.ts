@@ -33,6 +33,7 @@ import {
   makeRoleWinrateRanker,
   makeRelationRanker,
   computePairTrainingStats,
+  buildTemporalWindows,
   type EvalDraftEntry,
   type PairedEvalReport,
   type RecommenderEvalReport,
@@ -284,6 +285,13 @@ function main(): void {
   const wrSynRanker = makeRelationRanker(baselineStats, pairStats, { synergy: true });
   const wrBothRanker = makeRelationRanker(baselineStats, pairStats, { lane: true, synergy: true });
   const hybrid75Ranker = makeHybridRanker(engineRanker, wrRanker, 0.75);
+  const hybrid75LaneRanker = makeHybridRanker(engineRanker, wrLaneRanker, 0.75);
+  const hybrid75BothRanker = makeHybridRanker(engineRanker, wrBothRanker, 0.75);
+  const shrinkKs = [10, 30, 100] as const;
+  const hybrid75ShrinkRankers = shrinkKs.map((k) => ({
+    k,
+    ranker: makeHybridRanker(engineRanker, makeRoleWinrateRanker(baselineStats, { extraShrinkK: k }), 0.75),
+  }));
   const fullPoolRanker = makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 173, 0, 173));
   const reports: RecommenderEvalReport[] = [
     evaluateRecommender('Motor actual (getBuilderRecommendationsDeterministic)', testEntries, OFFICIAL_173_CHAMPIONS, engineRanker),
@@ -305,6 +313,9 @@ function main(): void {
     evaluateRecommender('Motor + compWeight todos=0,5 (opt-in)', testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { compWeight: 0.5 }))),
     evaluateRecommender('Motor + ambas opciones (opt-in)', testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { noDoubleCount: true, smoothComposition: true }))),
     ...[0.25, 0.5, 0.75].map((a) => evaluateRecommender(`Híbrido (investigación): ${(a * 100).toFixed(0)}% winrate de rol + ${((1 - a) * 100).toFixed(0)}% motor`, testEntries, OFFICIAL_173_CHAMPIONS, a === 0.75 ? hybrid75Ranker : makeHybridRanker(engineRanker, wrRanker, a))),
+    ...hybrid75ShrinkRankers.map(({ k, ranker }) => evaluateRecommender(`hybrid75 + edgeShrink k=${k} (totalK=${40 + k})`, testEntries, OFFICIAL_173_CHAMPIONS, ranker)),
+    evaluateRecommender('hybrid75+lane (75% wr+cruce / 25% motor)', testEntries, OFFICIAL_173_CHAMPIONS, hybrid75LaneRanker),
+    evaluateRecommender('hybrid75+lane+synergy (75% wr+cruce+sinergia / 25% motor)', testEntries, OFFICIAL_173_CHAMPIONS, hybrid75BothRanker),
     ...[0.25, 0.5, 0.75].map((a) => evaluateRecommender(`Híbrido sobre pool completo: ${(a * 100).toFixed(0)}% winrate de rol + ${((1 - a) * 100).toFixed(0)}% motor (todo el pool)`, testEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(fullPoolRanker, wrRanker, a))),
   ];
 
@@ -317,6 +328,11 @@ function main(): void {
     evaluatePaired('winrate', 'wr+lane+synergy', testEntries, OFFICIAL_173_CHAMPIONS, wrRanker, wrBothRanker),
     evaluatePaired('engine', 'hybrid 75%', testEntries, OFFICIAL_173_CHAMPIONS, engineRanker, hybrid75Ranker),
     evaluatePaired('hybrid 75%', 'winrate', testEntries, OFFICIAL_173_CHAMPIONS, hybrid75Ranker, wrRanker),
+    ...hybrid75ShrinkRankers.map(({ k, ranker }) => evaluatePaired(`hybrid75+shrink(${k})`, 'hybrid 75%', testEntries, OFFICIAL_173_CHAMPIONS, ranker, hybrid75Ranker)),
+    evaluatePaired('hybrid75+lane', 'hybrid 75%', testEntries, OFFICIAL_173_CHAMPIONS, hybrid75LaneRanker, hybrid75Ranker),
+    evaluatePaired('hybrid75+lane', 'winrate', testEntries, OFFICIAL_173_CHAMPIONS, hybrid75LaneRanker, wrRanker),
+    evaluatePaired('hybrid75+lane+synergy', 'hybrid 75%', testEntries, OFFICIAL_173_CHAMPIONS, hybrid75BothRanker, hybrid75Ranker),
+    evaluatePaired('hybrid75+lane+synergy', 'winrate', testEntries, OFFICIAL_173_CHAMPIONS, hybrid75BothRanker, wrRanker),
   ];
   console.log('\n== Comparaciones pareadas por partida (A − B en Δpct W−L) ==');
   for (const p of paired) {
@@ -328,7 +344,7 @@ function main(): void {
         ? `${p.nameB} > ${p.nameA} (sig.)`
         : 'no concluyente';
     console.log(
-      `  ${`${p.nameA} vs ${p.nameB}`.padEnd(32)} A=${pp(p.meanDeltaA)}  B=${pp(p.meanDeltaB)}  diff=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n}) → ${verdict}`
+      `  ${`${p.nameA} vs ${p.nameB}`.padEnd(38)} A=${pp(p.meanDeltaA)}  B=${pp(p.meanDeltaB)}  diff=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n}) → ${verdict}`
     );
   }
 
@@ -340,11 +356,31 @@ function main(): void {
     const rEng = evaluateRecommender(`engine (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, rawEngine, { revealK: k });
     const rWr = evaluateRecommender(`winrate (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrRanker, { revealK: k });
     const rHyb = evaluateRecommender(`hybrid 75% (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrRanker, 0.75), { revealK: k });
-    partialSweep.push(rEng, rWr, rHyb);
-    for (const r of [rEng, rWr, rHyb]) {
+    const rHybLane = evaluateRecommender(`hybrid75+lane (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrLaneRanker, 0.75), { revealK: k });
+    const rHybBoth = evaluateRecommender(`hybrid75+lane+syn (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrBothRanker, 0.75), { revealK: k });
+    partialSweep.push(rEng, rWr, rHyb, rHybLane, rHybBoth);
+    for (const r of [rEng, rWr, rHyb, rHybLane, rHybBoth]) {
       const ci = r.winnerMinusLoser;
-      console.log(`  ${r.name.padEnd(26)} pct=${pct(r.meanPercentile)}  Δ(W−L)=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n})`);
+      console.log(`  ${r.name.padEnd(32)} pct=${pct(r.meanPercentile)}  Δ(W−L)=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n})`);
     }
+  }
+
+  // Evaluación por parche o ventanas temporales (≥3 si los datos lo permiten)
+  const windows = buildTemporalWindows(testEntries, { targetWindows: 3, minPerWindow: 10 });
+  const temporalSummary = windows.map((w) => ({
+    label: w.label,
+    kind: w.kind,
+    matches: w.entries.length,
+    hybrid75: evaluateRecommender(`hybrid75 [${w.label}]`, w.entries, OFFICIAL_173_CHAMPIONS, hybrid75Ranker).winnerMinusLoser,
+    hybrid75Lane: evaluateRecommender(`hybrid75+lane [${w.label}]`, w.entries, OFFICIAL_173_CHAMPIONS, hybrid75LaneRanker).winnerMinusLoser,
+    hybrid75Both: evaluateRecommender(`hybrid75+lane+syn [${w.label}]`, w.entries, OFFICIAL_173_CHAMPIONS, hybrid75BothRanker).winnerMinusLoser,
+    winrate: evaluateRecommender(`winrate [${w.label}]`, w.entries, OFFICIAL_173_CHAMPIONS, wrRanker).winnerMinusLoser,
+  }));
+  console.log(`\n== Ventanas temporales / por parche (${windows.length} ventana${windows.length === 1 ? '' : 's'}, tipo=${windows[0]?.kind ?? 'none'}) ==`);
+  for (const w of temporalSummary) {
+    console.log(
+      `  ${w.label.padEnd(18)} (n=${w.matches})  wr=${pp(w.winrate.meanDiff)}  h75=${pp(w.hybrid75.meanDiff)}  h75+lane=${pp(w.hybrid75Lane.meanDiff)}  h75+lane+syn=${pp(w.hybrid75Both.meanDiff)}`
+    );
   }
 
   if (jsonOut) {
@@ -360,6 +396,7 @@ function main(): void {
           reports,
           paired,
           partialSweep,
+          temporalSummary,
         },
         null,
         2
