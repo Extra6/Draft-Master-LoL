@@ -23,11 +23,13 @@ assert.deepEqual(recs.map((r) => r.championId), ['A', 'B', 'C', 'D', 'E']);
 // 4) sin ningún dato de winrate el orden del motor se conserva (nadie sube por azar)
 assert.deepEqual(reorderByRoleWinrate(recs, role, 0.75, () => null).map((r) => r.championId), ['A', 'B', 'C', 'D', 'E']);
 // 5) ajustes: default 'engine', normalización estricta
-assert.equal(DEFAULT_OVERLAY_SETTINGS.recommendMode, 'engine');
-assert.equal(normalizeOverlaySettings({ recommendMode: 'basura' }).recommendMode, 'engine');
+assert.equal(DEFAULT_OVERLAY_SETTINGS.recommendMode, 'hybrid', 'default: híbrido (única opción con evidencia)');
+assert.equal(normalizeOverlaySettings({ recommendMode: 'basura' }).recommendMode, 'hybrid');
+assert.equal(normalizeOverlaySettings({}).recommendMode, 'hybrid', 'ajustes viejos sin el campo → default');
+assert.equal(normalizeOverlaySettings({ recommendMode: 'engine' }).recommendMode, 'engine', 'el usuario puede elegir el motor puro');
 assert.equal(normalizeOverlaySettings({ recommendMode: 'hybrid' }).recommendMode, 'hybrid');
-assert.equal(normalizeRecommendMode(undefined), 'engine');
-assert.equal(modeAlpha('engine'), 0); assert.equal(modeAlpha('hybrid'), 0.5); assert.equal(modeAlpha('winrate'), 1);
+assert.equal(normalizeRecommendMode(undefined), 'hybrid');
+assert.equal(modeAlpha('engine'), 0); assert.equal(modeAlpha('hybrid'), 0.75); assert.equal(modeAlpha('winrate'), 1);
 assert.deepEqual(modeEngineOptions('engine'), { maxPickRecs: 24 });
 
 // 6) integración real con el motor: engine = idéntico a hoy; híbrido/winrate = mismo conjunto de candidatos viables, sin perder ninguno

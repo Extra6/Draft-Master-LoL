@@ -1,5 +1,5 @@
 /** Ajustes del overlay (se guardan en el equipo; el overlay y la app comparten origen). */
-import { normalizeRecommendMode, type RecommendMode } from './recommendMode';
+import { DEFAULT_RECOMMEND_MODE, normalizeRecommendMode, type RecommendMode } from './recommendMode';
 export type OverlaySort = 'total' | 'lane' | 'comp';
 export interface OverlaySettings {
   /** Cuántos picks recomendados mostrar. */
@@ -35,7 +35,7 @@ export interface OverlaySettings {
 }
 
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
-  picks: 6, bans: 4, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, compact: false, collapsePicks: false, collapseBans: false, autoImport: false, streakAlert: true, showWinProbRange: false, recommendMode: 'engine',
+  picks: 6, bans: 4, masteryWeight: 1, sort: 'total', showScores: true, showReasons: true, showBanned: true, hideUnknown: false, opacity: 85, scale: 100, compact: false, collapsePicks: false, collapseBans: false, autoImport: false, streakAlert: true, showWinProbRange: false, recommendMode: DEFAULT_RECOMMEND_MODE,
 };
 
 const KEY = 'dm_overlay_settings_v1';

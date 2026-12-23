@@ -4,21 +4,23 @@ import { ladderChampionEdge } from '../utils/ladderMeta';
 /**
  * Modo de recomendación de picks del overlay.
  * - engine: orden del motor (comportamiento histórico, por defecto).
- * - hybrid: mezcla 50/50 de la posición del motor y de la posición por winrate de rol (ladder).
+ * - hybrid: mezcla 75 % winrate de rol / 25 % motor de la posición del motor y de la posición por winrate de rol (ladder).
  * - winrate: solo winrate de rol (contraído) entre los candidatos viables.
  * Evidencia (docs/recommender_eval.md, n=800, split temporal): el motor solo no separa picks ganadores de perdedores;
- * el winrate de rol sí (Δpct +2,24 [+0,64, +3,84]); los híbridos sobre el pool completo con 50 % y 75 % de winrate: +1,57 y +2,02.
+ * el winrate de rol sí (Δpct +2,24 [+0,64, +3,84]); los híbridos sobre el pool completo con 50 % y 75 % de winrate: +1,57 [+0,08, +3,06] y +2,02 [+0,45, +3,59].
  */
 export type RecommendMode = 'engine' | 'hybrid' | 'winrate';
 export const RECOMMEND_MODES: readonly RecommendMode[] = ['engine', 'hybrid', 'winrate'];
+/** Por defecto el híbrido: es la única opción con evidencia a favor (n=800, pool completo, 75 % winrate: Δpct +2,02 [+0,45, +3,59] vs motor +0,76 [−0,34, +1,85]). El motor puro sigue disponible en Ajustes. */
+export const DEFAULT_RECOMMEND_MODE: RecommendMode = 'hybrid';
 
 export function normalizeRecommendMode(v: unknown): RecommendMode {
-  return v === 'hybrid' || v === 'winrate' ? v : 'engine';
+  return v === 'engine' || v === 'hybrid' || v === 'winrate' ? v : DEFAULT_RECOMMEND_MODE;
 }
 
 /** Peso del winrate en la mezcla (0 = solo motor, 1 = solo winrate). */
 export function modeAlpha(mode: RecommendMode): number {
-  return mode === 'hybrid' ? 0.5 : mode === 'winrate' ? 1 : 0;
+  return mode === 'hybrid' ? 0.75 : mode === 'winrate' ? 1 : 0;
 }
 
 /** Con modos distintos de `engine` el motor debe puntuar todo el pool para que el winrate pueda reordenar sin perder candidatos. */

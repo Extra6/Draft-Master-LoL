@@ -604,7 +604,7 @@ export const esModalsMessages = {
   'ovl.set.mode.engine': "Motor",
   'ovl.set.mode.hybrid': "Híbrido",
   'ovl.set.mode.winrate': "Solo winrate",
-  'ovl.set.mode.note': "Motor: coherencia con tu draft. Híbrido: lo mezcla con el winrate de rol en ladder. Winrate: solo meta de ladder. En pruebas históricas solo el winrate de rol fue estadísticamente significativo; los efectos son chicos.",
+  'ovl.set.mode.note': "Motor: coherencia con tu draft. Híbrido (recomendado, 75 % winrate de rol / 25 % motor): lo mezcla con el winrate de rol en ladder. Winrate: solo meta de ladder. En pruebas históricas solo el winrate de rol fue estadísticamente significativo; los efectos son chicos.",
   'ovl.mode.badge.hybrid': "Híbrido",
   'ovl.mode.badge.winrate': "Winrate",
   'ovl.set.diag': "Copiar informe de diagnóstico",

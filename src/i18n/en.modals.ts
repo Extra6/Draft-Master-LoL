@@ -604,7 +604,7 @@ export const enModalsMessages = {
   'ovl.set.mode.engine': "Engine",
   'ovl.set.mode.hybrid': "Hybrid",
   'ovl.set.mode.winrate': "Win rate only",
-  'ovl.set.mode.note': "Engine: fits your draft. Hybrid: blends it with role win rate from ladder. Win rate: ladder meta only. In historical tests only role win rate was statistically significant; effects are small.",
+  'ovl.set.mode.note': "Engine: fits your draft. Hybrid (default, 75 % role win rate / 25 % engine): blends it with role win rate from ladder. Win rate: ladder meta only. In historical tests only role win rate was statistically significant; effects are small.",
   'ovl.mode.badge.hybrid': "Hybrid",
   'ovl.mode.badge.winrate': "Win rate",
   'ovl.set.diag': "Copy diagnostic report",
