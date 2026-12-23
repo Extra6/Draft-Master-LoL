@@ -4,7 +4,7 @@ import type { Champion, BuilderRecommendation, Role } from '../types';
 import { getAllChampions, getLatestVersion } from '../services/lolService';
 import { ddragonToSeasonPatch, ladderPatchBehind, ladderRole, ladderSummary } from '../utils/ladderMeta';
 import { buildDiagnosticReport, type DiagnosticInput } from './diagnostics';
-import { createModePickCache, engineRankDelta, modeAlpha, modeEngineOptions, reorderByRoleWinrate, resolveVisibleRecReason, type RecommendMode } from './recommendMode';
+import { createModePickCache, DEFAULT_EDGE_SHRINK_K, engineRankDelta, modeAlpha, modeEngineOptions, reorderByRoleWinrate, resolveVisibleRecReason, type RecommendMode } from './recommendMode';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
@@ -443,7 +443,7 @@ export default function OverlayApp() {
     if (!st?.myRole || champions.length === 0) return { recs: [], engineRanks: new Map(), failed: false };
     const cached = modePickCacheRef.current!.get(draftKey, cfg.recommendMode);
     if (cached.failed) return { recs: [], engineRanks: new Map(), failed: true };
-    const ordered = reorderByRoleWinrate(cached.engineRecs, st.myRole, modeAlpha(cfg.recommendMode));
+    const ordered = reorderByRoleWinrate(cached.engineRecs, st.myRole, modeAlpha(cfg.recommendMode), undefined, DEFAULT_EDGE_SHRINK_K);
     return { recs: ordered, engineRanks: cached.engineRanks, failed: false };
   }, [draftKey, champions, cfg.recommendMode]);
 

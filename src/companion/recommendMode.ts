@@ -29,6 +29,12 @@ export function modeEngineOptions(mode: RecommendMode): { maxPickRecs: number; p
 }
 
 /** Constantes base de `ladderChampionEdge` (src/utils/ladderMeta.ts). */
+/**
+ * Contracción extra del winrate de rol que usan los modos Híbrido y Winrate del overlay.
+ * Medido en CI (corte temporal, 9.600 partidas, run 51346093819): hybrid75 + edgeShrink k=100 supera a hybrid75 sin contracción
+ * por +0,27 pp [+0,18, +0,37] (comparación pareada). Efecto chico pero significativo y sin costo de latencia.
+ */
+export const DEFAULT_EDGE_SHRINK_K = 100;
 export const LADDER_EDGE_BASE_K = 40;
 export const LADDER_EDGE_MIN_GAMES = 30;
 
