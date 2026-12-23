@@ -24,6 +24,8 @@ import {
   makeHybridRanker,
   buildTemporalWindows,
   sampleEvenly,
+  shardEntries,
+  poolPairedDiffCI,
   type EvalDraftEntry,
 } from '../src/research/recommenderEval';
 import { ladderChampionEdgeWithShrink } from '../src/companion/recommendMode';
@@ -108,6 +110,24 @@ function run(): void {
     assert.ok(a[99] > 900 && a[0] === 0, 'cubre todo el rango temporal');
     assert.deepEqual(sampleEvenly(xs, 5000), xs);
     assert.deepEqual(sampleEvenly(xs, 0), []);
+  });
+
+  check('shardEntries: partes disjuntas que cubren todo; poolPairedDiffCI reproduce el IC de la muestra completa', () => {
+    const xs = Array.from({ length: 500 }, (_, i) => i);
+    const parts = [0, 1, 2, 3].map((i) => shardEntries(xs, i, 4));
+    assert.equal(parts.reduce((s, p) => s + p.length, 0), 500);
+    assert.equal(new Set(parts.flat()).size, 500);
+    const ci = (v: number[]) => {
+      const n = v.length, m = v.reduce((a, b) => a + b, 0) / n;
+      const se = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1) / n);
+      return { meanDiff: m, se, ciLow: m - 1.959963984540054 * se, ciHigh: m + 1.959963984540054 * se, n };
+    };
+    const diffs = xs.map((i) => Math.sin(i * 1.7) * 3 + (i % 7) * 0.2);
+    const full = ci(diffs);
+    const pooled = poolPairedDiffCI([0, 1, 2, 3].map((k) => ci(shardEntries(diffs, k, 4))));
+    for (const key of ['meanDiff', 'se', 'ciLow', 'ciHigh'] as const) assert.ok(Math.abs(full[key] - pooled[key]) < 1e-9, key);
+    assert.equal(pooled.n, 500);
+    assert.equal(poolPairedDiffCI([]).n, 0);
   });
 
   check('computeRankAndPercentile exacto y cola no rankeada insesgada', () => {

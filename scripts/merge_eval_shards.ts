@@ -1,0 +1,100 @@
+/**
+ * Fusiona los JSON de varias corridas de eval_recommender.ts hechas con `--shard i/n` (partes DISJUNTAS de partidas del motor).
+ *   npx tsx scripts/merge_eval_shards.ts --out merged.json eval_rec_0.json eval_rec_1.json ...
+ * - Rankers CON motor (motor, híbridos, opciones del motor): se suman las partidas de todos los shards; las diferencias pareadas se
+ *   combinan de forma exacta (poolPairedDiffCI: medias + varianza intra y entre partes).
+ * - Rankers SIN motor (winrate, cruce, sinergia, azar, popularidad): cada shard los evaluó sobre las MISMAS partidas rápidas, así que se
+ *   toman del shard 0 (sumarlos duplicaría la muestra).
+ */
+import fs from 'node:fs';
+import { poolPairedDiffCI } from '../src/research/recommenderEval';
+
+const argv = process.argv.slice(2);
+const oi = argv.indexOf('--out');
+const outFile = oi >= 0 ? argv[oi + 1] : '';
+const files = argv.filter((a, i) => !a.startsWith('--') && i !== oi + 1);
+if (files.length === 0) { console.error('Uso: merge_eval_shards.ts [--out merged.json] shard0.json shard1.json ...'); process.exit(2); }
+
+type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const shards: Json[] = files.map((f) => JSON.parse(fs.readFileSync(f, 'utf8')));
+shards.sort((a, b) => (a.shard?.index ?? 0) - (b.shard?.index ?? 0));
+
+const isFastReport = (n: string) => /^(Baseline \([abc]\)|Candidato: winrate de rol \+ (cruce|sinergia))/.test(n);
+const isFastSweep = (n: string) => /^(winrate|wr\+lane|wr\+lane\+syn) \(revealK/.test(n);
+const isFastPaired = (a: string, b: string) => a === 'winrate' && b.startsWith('wr+');
+
+const wavg = (xs: Array<[number, number]>) => {
+  const w = xs.reduce((s, [, k]) => s + k, 0);
+  return w > 0 ? xs.reduce((s, [v, k]) => s + v * k, 0) / w : NaN;
+};
+
+function mergeReports(lists: Json[][], isFast: (n: string) => boolean): Json[] {
+  const base = lists[0] ?? [];
+  return base.map((r0: Json) => {
+    if (isFast(r0.name)) return r0;
+    const parts = lists.map((l) => l.find((r: Json) => r.name === r0.name)).filter(Boolean) as Json[];
+    const sumP = (k: string) => parts.reduce((s, r) => s + (r[k] ?? 0), 0);
+    const byPicks = (k: string) => wavg(parts.map((r) => [r[k], r.picks] as [number, number]));
+    return {
+      ...r0,
+      matches: sumP('matches'), picks: sumP('picks'), offMetaPicks: sumP('offMetaPicks'),
+      meanPercentile: byPicks('meanPercentile'), meanRank: byPicks('meanRank'), meanPoolSize: byPicks('meanPoolSize'),
+      top1Rate: byPicks('top1Rate'), top3Rate: byPicks('top3Rate'), top5Rate: byPicks('top5Rate'), inRankedRate: byPicks('inRankedRate'),
+      winnerMeanPct: wavg(parts.map((r) => [r.winnerMeanPct, r.matches] as [number, number])),
+      loserMeanPct: wavg(parts.map((r) => [r.loserMeanPct, r.matches] as [number, number])),
+      winnerMinusLoser: poolPairedDiffCI(parts.map((r) => r.winnerMinusLoser)),
+      byRole: r0.byRole, byPatch: r0.byPatch, bySupport: r0.bySupport, // desgloses: solo del shard 0 (no se fusionan)
+      mergedShards: parts.length,
+    };
+  });
+}
+
+const reports = mergeReports(shards.map((s) => s.reports ?? []), isFastReport);
+const partialSweep = mergeReports(shards.map((s) => s.partialSweep ?? []), isFastSweep);
+
+const paired = (shards[0].paired ?? []).map((p0: Json) => {
+  if (isFastPaired(p0.nameA, p0.nameB)) return p0;
+  const parts = shards.map((s) => (s.paired ?? []).find((p: Json) => p.nameA === p0.nameA && p.nameB === p0.nameB)).filter(Boolean) as Json[];
+  return {
+    ...p0,
+    matches: parts.reduce((s, p) => s + p.matches, 0),
+    meanDeltaA: wavg(parts.map((p) => [p.meanDeltaA, p.matches] as [number, number])),
+    meanDeltaB: wavg(parts.map((p) => [p.meanDeltaB, p.matches] as [number, number])),
+    diffAminusB: poolPairedDiffCI(parts.map((p) => p.diffAminusB)),
+    mergedShards: parts.length,
+  };
+});
+
+const temporalSummary = (shards[0].temporalSummary ?? []).map((w0: Json, i: number) => {
+  const parts = shards.map((s) => s.temporalSummary?.[i]).filter(Boolean) as Json[];
+  const pool = (k: string) => poolPairedDiffCI(parts.map((w) => w[k]));
+  return {
+    ...w0,
+    engineMatches: parts.reduce((s, w) => s + (w.engineMatches ?? 0), 0),
+    hybrid75: pool('hybrid75'), hybrid75Lane: pool('hybrid75Lane'), hybrid75Both: pool('hybrid75Both'),
+    // winrate / wrLane / wrBoth: nivel rápido, idéntico en todos los shards → shard 0
+  };
+});
+
+const pp = (v: number) => (Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${(v * 100).toFixed(2)} pp` : 'n/a');
+const ci = (c: Json) => `${pp(c.meanDiff)} [${pp(c.ciLow)}, ${pp(c.ciHigh)}] (n=${c.n})`;
+console.log(`Fusionados ${shards.length} shards (${shards.map((s) => s.shard?.index ?? '?').join(', ')}).`);
+console.log(`Partidas rápidas: ${shards[0].testCount} · partidas del motor (suma): ${shards.reduce((s, x) => s + (x.engineTestCount ?? 0), 0)}`);
+console.log('\n== Δpct(W−L) por ranker ==');
+for (const r of reports) console.log(`  ${String(r.name).padEnd(78)} ${ci(r.winnerMinusLoser)}`);
+console.log('\n== Comparaciones pareadas (A − B) ==');
+for (const p of paired) {
+  const c = p.diffAminusB;
+  const v = c.ciLow > 0 ? `${p.nameA} > ${p.nameB} (sig.)` : c.ciHigh < 0 ? `${p.nameB} > ${p.nameA} (sig.)` : 'no concluyente';
+  console.log(`  ${`${p.nameA} vs ${p.nameB}`.padEnd(44)} diff=${ci(c)} → ${v}`);
+}
+console.log('\n== Visibilidad parcial (revealK) ==');
+for (const r of partialSweep) console.log(`  ${String(r.name).padEnd(34)} ${ci(r.winnerMinusLoser)}`);
+console.log('\n== Ventanas temporales ==');
+for (const w of temporalSummary) {
+  console.log(`  ${String(w.label).padEnd(10)} (n=${w.matches}/motor ${w.engineMatches}) wr=${pp(w.winrate.meanDiff)} wr+lane=${pp(w.wrLane.meanDiff)} wr+lane+syn=${pp(w.wrBoth.meanDiff)} h75=${pp(w.hybrid75.meanDiff)} h75+lane=${pp(w.hybrid75Lane.meanDiff)} h75+lane+syn=${pp(w.hybrid75Both.meanDiff)}`);
+}
+if (outFile) {
+  fs.writeFileSync(outFile, JSON.stringify({ merged: true, shards: shards.length, reports, paired, partialSweep, temporalSummary }, null, 2));
+  console.log(`\nJSON fusionado en ${outFile}`);
+}

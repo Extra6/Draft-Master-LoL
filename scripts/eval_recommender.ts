@@ -23,6 +23,7 @@ import {
   computeTrainingRoleStats,
   splitTrainTest,
   sampleEvenly,
+  shardEntries,
   evaluateRecommender,
   evaluatePaired,
   EVAL_ROLES,
@@ -52,7 +53,16 @@ const maxMatches = Math.max(10, Number(arg('max', '400')));
 // Nivel "rápido": rankers SIN motor (winrate, cruce, sinergia, contracción, azar, popularidad) se evalúan con muchas más partidas,
 // porque cuestan microsegundos por pick. El motor (y los híbridos que lo usan) siguen limitados por --max (cuesta ~100 ms por pick).
 // Por defecto --max-fast = --max (comportamiento idéntico al anterior).
-const maxFast = Math.max(maxMatches, Number(arg('max-fast', String(maxMatches))));
+// Shards del nivel motor: `--shard i/n` reparte maxMatches×n partidas del motor en n partes disjuntas (esta corrida evalúa la parte i).
+// Cada shard evalúa igual TODO el nivel rápido (barato); scripts/merge_eval_shards.ts fusiona los JSON (el nivel rápido se toma una sola vez).
+const [shardIdx, shardCount] = (() => {
+  const m = /^(\d+)\/(\d+)$/.exec(arg('shard', '0/1'));
+  if (!m) { console.error('--shard debe tener la forma i/n (p. ej. 0/4)'); process.exit(2); }
+  const i = Number(m[1]), n = Number(m[2]);
+  if (n < 1 || i >= n) { console.error('--shard fuera de rango'); process.exit(2); }
+  return [i, n] as const;
+})();
+const maxFast = Math.max(maxMatches * shardCount, Number(arg('max-fast', String(maxMatches * shardCount))));
 const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const jsonOut = arg('json', '');
 const CUT_MS: number = holdoutDir ? JSON.parse(fs.readFileSync(path.join(holdoutDir, 'cut.json'), 'utf8')).cutMs : 0;
@@ -272,7 +282,9 @@ function main(): void {
   // CON holdout: entrenan los baselines SOLO las partidas anteriores al corte y se evalúan las posteriores (antes se entrenaba con las mismas partidas de prueba: fuga).
   const { trainEntries, testEntries } = splitTrainTest(entries, { cutMs: holdoutDir ? CUT_MS : 0, trainFrac, maxTest: maxFast });
   // Partidas para el motor: submuestra uniforme y determinista de las del nivel rápido (misma muestra siempre).
-  const engineEntries = maxFast > maxMatches ? sampleEvenly(testEntries, maxMatches) : testEntries;
+  const enginePool = maxFast > maxMatches ? sampleEvenly(testEntries, maxMatches * shardCount) : testEntries;
+  const engineEntries = shardEntries(enginePool, shardIdx, shardCount);
+  if (shardCount > 1) console.log(`Shard ${shardIdx}/${shardCount}: ${engineEntries.length} partidas para el motor (de ${enginePool.length}).`);
   const baselineStats = computeTrainingRoleStats(trainEntries, 40);
 
   if (draftsFile) {
@@ -411,6 +423,7 @@ function main(): void {
           trainCount: trainEntries.length,
           testCount: testEntries.length,
           engineTestCount: engineEntries.length,
+          shard: { index: shardIdx, count: shardCount },
           skipped: loaded.skipped,
           reports,
           paired,

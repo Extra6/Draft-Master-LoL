@@ -1,6 +1,7 @@
 name: Evaluar el recomendador del overlay (picks reales de ganadores vs perdedores)
 
 # Métrica clave: Δ percentil medio de los picks reales de equipos ganadores menos perdedores (pareado por partida, IC95%).
+# Con shards>1 las partidas del motor se reparten en partes disjuntas que corren en paralelo y un job final las fusiona (IC combinado exacto).
 # Entrena la meta con el 70% más antiguo y prueba con el 30% más nuevo (sin fuga). No escribe nada en el repo.
 on:
   # Se re-evalúa solo cada semana, cuando termina el refresco de los lunes (mismos parámetros por defecto que abajo).
@@ -12,15 +13,37 @@ on:
       max:
         description: 'Partidas de prueba para el MOTOR y los híbridos (caro: ~100 ms por pick; 800 ≈ 1h45)'
         default: '800'
+      shards:
+        description: 'Corridas del motor EN PARALELO (cada una evalúa "max" partidas distintas; total del motor = max × shards)'
+        default: '4'
       max_fast:
         description: 'Partidas de prueba para rankers SIN motor (winrate, cruce, sinergia, azar, popularidad): baratos, usar decenas de miles'
         default: '20000'
 
 jobs:
-  evaluate:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+      shards: ${{ steps.m.outputs.shards }}
+    steps:
+      - id: m
+        env:
+          SH: ${{ github.event.inputs.shards || '4' }}
+        run: |
+          n=$(( SH < 1 ? 1 : (SH > 8 ? 8 : SH) ))
+          echo "shards=$n" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(seq 0 $((n-1)) | paste -sd, - | sed 's/^/[/; s/$/]/')" >> "$GITHUB_OUTPUT"
+
+  evaluate:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,18 +59,45 @@ jobs:
           restore-keys: ladder-
       - name: Meta de entrenamiento (70% más antiguo)
         run: npx tsx scripts/reprocess_ladder_cache.ts --train-frac 0.7 --out-dir .cache/holdout
-      - name: Evaluar
+      - name: Evaluar (shard ${{ matrix.shard }} de ${{ needs.plan.outputs.shards }})
         env:
           MAXM: ${{ github.event.inputs.max || '800' }}
           MAXF: ${{ github.event.inputs.max_fast || '20000' }}
+          NSH: ${{ needs.plan.outputs.shards }}
+          SHARD: ${{ matrix.shard }}
           DM_LADDER_META_FILE: .cache/holdout/ladderMeta.json
         run: |
           set -o pipefail
-          npx tsx scripts/eval_recommender.ts --dir .cache/ladder --holdout-dir .cache/holdout --max "$MAXM" --max-fast "$MAXF" --json eval_rec.json | tee eval_recommender.txt
+          npx tsx scripts/eval_recommender.ts --dir .cache/ladder --holdout-dir .cache/holdout --max "$MAXM" --max-fast "$MAXF" --shard "$SHARD/$NSH" --json "eval_rec_$SHARD.json" | tee "eval_recommender_$SHARD.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          name: recommender-eval-shard-${{ matrix.shard }}
+          path: |
+            eval_recommender_${{ matrix.shard }}.txt
+            eval_rec_${{ matrix.shard }}.json
+
+  merge:
+    needs: evaluate
+    if: always() && needs.evaluate.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: recommender-eval-shard-*
+          merge-multiple: true
+          path: shards
+      - name: Fusionar shards
+        run: |
+          set -o pipefail
+          npx tsx scripts/merge_eval_shards.ts --out eval_rec_merged.json shards/eval_rec_*.json | tee eval_recommender_merged.txt
+      - uses: actions/upload-artifact@v4
+        with:
           name: recommender-eval
           path: |
-            eval_recommender.txt
-            eval_rec.json
+            eval_recommender_merged.txt
+            eval_rec_merged.json

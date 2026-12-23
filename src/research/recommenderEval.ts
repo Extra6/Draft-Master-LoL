@@ -642,6 +642,30 @@ export function sampleEvenly<T>(items: readonly T[], n: number): T[] {
   return out;
 }
 
+/** Shard i de n (0-based) por intercalado: partes disjuntas, balanceadas y que cubren todo el período. */
+export function shardEntries<T>(items: readonly T[], shard: number, shards: number): T[] {
+  if (shards <= 1) return [...items];
+  return items.filter((_, idx) => idx % shards === shard);
+}
+
+/**
+ * Fusiona IC95% de diferencias pareadas calculados sobre partes DISJUNTAS de partidas. Es exacto:
+ * combina medias y varianzas (intra + entre partes) y reconstruye se/IC con el mismo z que pairedDiffCI95.
+ */
+export function poolPairedDiffCI(parts: readonly PairedDiffCI[]): PairedDiffCI {
+  const ok = parts.filter((p) => p.n > 0 && Number.isFinite(p.meanDiff));
+  const N = ok.reduce((a, p) => a + p.n, 0);
+  if (N === 0) return { meanDiff: NaN, se: NaN, ciLow: NaN, ciHigh: NaN, n: 0 };
+  const mean = ok.reduce((a, p) => a + p.n * p.meanDiff, 0) / N;
+  if (N < 2) return { meanDiff: mean, se: 0, ciLow: mean, ciHigh: mean, n: N };
+  // suma de cuadrados intra-parte: (n_i − 1)·s_i², con s_i² = se_i²·n_i
+  let ss = 0;
+  for (const p of ok) ss += (p.n > 1 ? (p.n - 1) * p.se * p.se * p.n : 0) + p.n * (p.meanDiff - mean) ** 2;
+  const se = Math.sqrt(ss / (N - 1) / N);
+  const z = 1.959963984540054;
+  return { meanDiff: mean, se, ciLow: mean - z * se, ciHigh: mean + z * se, n: N };
+}
+
 /** Memoiza un ranker por (partida, lado, rol): permite evaluar varias mezclas sin recalcular el motor. */
 export function makeCachedRanker(inner: CandidateRanker): CandidateRanker {
   const cache = new Map<string, string[]>();
