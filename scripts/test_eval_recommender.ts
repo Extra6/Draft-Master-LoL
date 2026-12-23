@@ -29,10 +29,15 @@ import {
   setPickExporter,
   dedupeAndSortChronologically,
   makeCachedRanker,
+  buildCommonObservations,
+  buildEvaluationManifest,
+  assertComparableManifests,
+  evaluateCommonCohort,
   type PickExportRecord,
   type EvalDraftEntry,
 } from '../src/research/recommenderEval';
 import { ladderChampionEdgeWithShrink } from '../src/companion/recommendMode';
+import { proChampion, proLaneMatchup, proPriority, proTopPriority, getProMetaProvenance } from '../src/utils/proMeta';
 
 const STRONG_BY_ROLE: Record<Role, string> = {
   TOP: 'Malphite',
@@ -438,6 +443,107 @@ function run(): void {
         assert.ok(Number.isFinite(s.top10Rate));
         assert.ok(s.top1Rate <= s.top3Rate && s.top3Rate <= s.top5Rate && s.top5Rate <= s.top10Rate);
       }
+    }
+  });
+
+  check('buildEvaluationManifest determinista y assertComparableManifests rechaza muestras/estados/pools/condiciones distintas', () => {
+    const cond = { filterViablePool: false, revealK: 9, pickOrderMode: 'simulated' as const, strictNoHiddenPoolInjection: true };
+    const subset = matches.slice(0, 6);
+    const obsA = buildCommonObservations(subset, MINI_ROSTER, cond);
+    const obsB = buildCommonObservations([...subset].reverse(), MINI_ROSTER, cond);
+    const mA = buildEvaluationManifest(obsA, cond);
+    const mB = buildEvaluationManifest(obsB, cond);
+    assert.equal(mA.matchIdsSha256, mB.matchIdsSha256);
+    assert.equal(mA.observationsSha256, mB.observationsSha256);
+    assert.doesNotThrow(() => assertComparableManifests(mA, mB));
+
+    // Distintos Match IDs
+    const mDiffMatch = buildEvaluationManifest(buildCommonObservations(matches.slice(1, 7), MINI_ROSTER, cond), cond);
+    assert.throws(() => assertComparableManifests(mA, mDiffMatch), /Match IDs distintos/);
+
+    // Distinta cantidad de observaciones
+    const mDiffCount = buildEvaluationManifest(obsA.slice(0, obsA.length - 1), cond);
+    assert.throws(() => assertComparableManifests(mA, mDiffCount), /cantidad de observaciones distinta/);
+
+    // Distinto revealK (condición)
+    const condK6 = { ...cond, revealK: 6 };
+    const mDiffCond = buildEvaluationManifest(buildCommonObservations(subset, MINI_ROSTER, condK6), condK6);
+    assert.throws(() => assertComparableManifests(mA, mDiffCond), /condiciones distintas/);
+
+    // Distinto estado visible / pick oculto (mismos matchIds y cantidad, contenido alterado)
+    const altered = subset.map((e, i) =>
+      i === 0 ? { ...e, blueBans: ['Aatrox'] } : e
+    );
+    const mDiffState = buildEvaluationManifest(buildCommonObservations(altered, MINI_ROSTER, cond), cond);
+    assert.throws(() => assertComparableManifests(mA, mDiffState), /estados visibles|candidatos/);
+
+    // Distinto rol/pool de candidatos (simulado alterando candidatesHash de una observación)
+    const alteredObs = obsA.map((o, i) => (i === 0 ? { ...o, observationHash: '0'.repeat(64) } : o));
+    const mDiffHash = buildEvaluationManifest(alteredObs, cond);
+    assert.throws(() => assertComparableManifests(mA, mDiffHash), /estados visibles|candidatos/);
+  });
+
+  check('evaluateCommonCohort: intersección estricta ante fallos, sin mutación de candidatos y pares sobre misma muestra', () => {
+    const subset = matches.slice(0, 6);
+    const seenPools = new Map<string, string[]>();
+    const mutatingSys = ({ entry, side, role, availableCandidates }: { entry: EvalDraftEntry; side: string; role: Role; availableCandidates: string[] }) => {
+      const k = `${entry.id}|${side}|${role}`;
+      seenPools.set(k, [...availableCandidates]);
+      const copy = [...availableCandidates];
+      // Intenta mutar el arreglo recibido para verificar copia defensiva
+      availableCandidates.reverse();
+      availableCandidates.pop();
+      return copy;
+    };
+    const failingOnOne = ({ entry, side, role, availableCandidates }: { entry: EvalDraftEntry; side: string; role: Role; availableCandidates: string[] }) => {
+      const k = `${entry.id}|${side}|${role}`;
+      assert.deepEqual(availableCandidates, seenPools.get(k), 'todos los sistemas deben recibir exactamente el mismo pool sin mutación');
+      if (entry.id === subset[0].id && side === 'BLUE' && role === 'MID') {
+        throw new Error('fallo simulado');
+      }
+      return [...availableCandidates].reverse();
+    };
+    const oracleSys = ({ role, availableCandidates }: { role: Role; availableCandidates: string[] }) => {
+      const order = POOL_BY_ROLE[role];
+      return [...availableCandidates].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    };
+
+    const coh = evaluateCommonCohort(
+      subset,
+      MINI_ROSTER,
+      [
+        { name: 'mutating', ranker: mutatingSys },
+        { name: 'failing', ranker: failingOnOne },
+        { name: 'oracle', ranker: oracleSys },
+      ],
+      { filterViablePool: false, revealK: 9, strictNoHiddenPoolInjection: true }
+    );
+
+    assert.equal(coh.dropped.length, 1);
+    assert.equal(coh.dropped[0].failedSystem, 'failing');
+    assert.equal(coh.manifest.droppedObservationCount, 1);
+    assert.equal(coh.manifest.observationCount, subset.length * 10 - 1);
+    assert.ok(coh.reports.every((r) => r.picks === coh.manifest.observationCount), 'todos los sistemas deben reportar exactamente el mismo número de picks');
+    assert.equal(coh.paired.length, 3, 'debe generar todos los pares C(3,2)');
+    assert.ok(coh.paired.every((p) => p.matches === subset.length));
+  });
+
+  check('DM_DISABLE_PRO_META=1 desactiva limpiamente proMeta sin alterar el modo por defecto', () => {
+    const prev = process.env.DM_DISABLE_PRO_META;
+    try {
+      delete process.env.DM_DISABLE_PRO_META;
+      assert.equal(getProMetaProvenance().disabled, false);
+      assert.ok(proTopPriority(3).length > 0, 'en modo normal proMeta devuelve prioridades');
+
+      process.env.DM_DISABLE_PRO_META = '1';
+      assert.equal(getProMetaProvenance().disabled, true);
+      assert.equal(proChampion('Rumble'), null);
+      assert.equal(proPriority('Rumble'), null);
+      assert.equal(proLaneMatchup('TOP', 'Rumble', 'Aatrox'), null);
+      assert.deepEqual(proTopPriority(5), []);
+    } finally {
+      if (prev === undefined) delete process.env.DM_DISABLE_PRO_META;
+      else process.env.DM_DISABLE_PRO_META = prev;
     }
   });
 

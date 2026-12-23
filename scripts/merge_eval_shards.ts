@@ -6,6 +6,7 @@
  * - Rankers SIN motor (winrate, cruce, sinergia, azar, popularidad): cada shard los evaluó sobre las MISMAS partidas rápidas, así que se
  *   toman del shard 0 (sumarlos duplicaría la muestra).
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { poolPairedDiffCI } from '../src/research/recommenderEval';
 
@@ -110,6 +111,75 @@ if (shards.some((s) => s.experimentalLogistic?.enabled)) {
   }
 }
 
+let mergedCommonCohort: Json | undefined;
+if (shards.some((s) => s.commonCohort?.manifest)) {
+  if (!shards.every((s) => s.commonCohort?.manifest)) {
+    console.error('ERROR: algunos shards incluyen commonCohort y otros no; no se fusiona.');
+    process.exit(2);
+  }
+  const c0 = shards[0].commonCohort;
+  const cond0 = JSON.stringify(c0.manifest.conditions);
+  const sys0 = JSON.stringify(c0.systemNames);
+  const pro0 = shards[0].metadataAudit?.proMeta?.disabled;
+  const seenMatchIds = new Set<string>();
+  const allMatchIds: string[] = [];
+  let totalObs = 0;
+  let totalDropped = 0;
+  for (const s of shards) {
+    const cc = s.commonCohort;
+    if (JSON.stringify(cc.manifest.conditions) !== cond0) {
+      console.error('ERROR: los shards tienen condiciones de commonCohort distintas; no se fusiona.');
+      process.exit(2);
+    }
+    if (JSON.stringify(cc.systemNames) !== sys0) {
+      console.error('ERROR: los shards evaluaron conjuntos de sistemas distintos en commonCohort; no se fusiona.');
+      process.exit(2);
+    }
+    if (s.metadataAudit?.proMeta?.disabled !== pro0) {
+      console.error('ERROR: los shards mezclan corridas con proMeta habilitado y deshabilitado; no se fusiona.');
+      process.exit(2);
+    }
+    for (const id of cc.manifest.matchIds ?? []) {
+      if (seenMatchIds.has(id)) {
+        console.error(`ERROR: solapamiento de Match ID (${id}) entre shards de commonCohort; no se fusiona.`);
+        process.exit(2);
+      }
+      seenMatchIds.add(id);
+      allMatchIds.push(id);
+    }
+    totalObs += cc.manifest.observationCount ?? 0;
+    totalDropped += cc.manifest.droppedObservationCount ?? 0;
+  }
+  allMatchIds.sort((a, b) => a.localeCompare(b));
+  const combinedMatchIdsSha = crypto.createHash('sha256').update(allMatchIds.join('\n')).digest('hex');
+  const commonReports = mergeReports(shards.map((s) => s.commonCohort.reports ?? []), () => false);
+  const commonPaired = (c0.paired ?? []).map((p0: Json) => {
+    const parts = shards.map((s) => (s.commonCohort.paired ?? []).find((p: Json) => p.nameA === p0.nameA && p.nameB === p0.nameB)).filter(Boolean) as Json[];
+    return {
+      ...p0,
+      matches: parts.reduce((sum, p) => sum + p.matches, 0),
+      meanDeltaA: wavg(parts.map((p) => [p.meanDeltaA, p.matches] as [number, number])),
+      meanDeltaB: wavg(parts.map((p) => [p.meanDeltaB, p.matches] as [number, number])),
+      diffAminusB: poolPairedDiffCI(parts.map((p) => p.diffAminusB)),
+      mergedShards: parts.length,
+    };
+  });
+  mergedCommonCohort = {
+    manifest: {
+      version: 1,
+      conditions: c0.manifest.conditions,
+      matchIds: allMatchIds,
+      matchIdsSha256: combinedMatchIdsSha,
+      observationCount: totalObs,
+      droppedObservationCount: totalDropped,
+      observationsSha256: crypto.createHash('sha256').update(shards.map((s) => s.commonCohort.manifest.observationsSha256).join('\n')).digest('hex'),
+    },
+    systemNames: c0.systemNames,
+    reports: commonReports,
+    paired: commonPaired,
+  };
+}
+
 const pp = (v: number) => (Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${(v * 100).toFixed(2)} pp` : 'n/a');
 const ci = (c: Json) => `${pp(c.meanDiff)} [${pp(c.ciLow)}, ${pp(c.ciHigh)}] (n=${c.n})`;
 console.log(`Fusionados ${shards.length} shards (${shards.map((s) => s.shard?.index ?? '?').join(', ')}).`);
@@ -136,6 +206,15 @@ console.log('\n== Ventanas temporales ==');
 for (const w of temporalSummary) {
   console.log(`  ${String(w.label).padEnd(10)} (n=${w.matches}/motor ${w.engineMatches}) wr=${pp(w.winrate.meanDiff)} wr+lane=${pp(w.wrLane.meanDiff)} wr+lane+syn=${pp(w.wrBoth.meanDiff)} h75=${pp(w.hybrid75.meanDiff)} h75+lane=${pp(w.hybrid75Lane.meanDiff)} h75+lane+syn=${pp(w.hybrid75Both.meanDiff)}`);
 }
+if (mergedCommonCohort) {
+  console.log(`\n== COHORTE COMÚN FUSIONADA (${mergedCommonCohort.systemNames.length} sistemas · n=${mergedCommonCohort.manifest.matchIds.length} partidas · obs=${mergedCommonCohort.manifest.observationCount} · sha256=${mergedCommonCohort.manifest.matchIdsSha256.slice(0, 16)}) ==`);
+  for (const r of mergedCommonCohort.reports) {
+    console.log(`  ${String(r.name).padEnd(14)} Δ=${ci(r.winnerMinusLoser)} | top1=${(r.top1Rate * 100).toFixed(1)}% top3=${(r.top3Rate * 100).toFixed(1)}% top5=${(r.top5Rate * 100).toFixed(1)}% top10=${(r.top10Rate * 100).toFixed(1)}%`);
+  }
+  for (const x of mergedCommonCohort.paired) {
+    console.log(`    ${`${x.nameA} vs ${x.nameB}`.padEnd(28)} diff=${ci(x.diffAminusB)}`);
+  }
+}
 if (mergedLogistic) {
   const p = mergedLogistic.probabilistic;
   console.log('\n== Regresión logística L2 (experimental, ASOCIACIONAL) ==');
@@ -154,6 +233,8 @@ if (outFile) {
         merged: true,
         shards: shards.length,
         supportSource: shards[0].supportSource,
+        ...(shards[0].metadataAudit ? { metadataAudit: shards[0].metadataAudit } : {}),
+        ...(mergedCommonCohort ? { commonCohort: mergedCommonCohort } : {}),
         reports,
         paired,
         partialSweep,

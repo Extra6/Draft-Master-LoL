@@ -19,6 +19,9 @@ import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
 import { masterCount, type LadderMatch } from '../src/ladder/aggregate';
 import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 import { ladderVs, setLadderRelationsForTest } from '../src/utils/ladderRelations';
+import { getProMetaProvenance } from '../src/utils/proMeta';
+import { DATA_DRAGON_VERSION } from '../src/engines/interactions/abilityModels';
+import { TARGET_PATCH } from '../src/engines/evidence/empiricalPolicy';
 import {
   setPickExporter,
   computeTrainingRoleStats,
@@ -27,6 +30,7 @@ import {
   shardEntries,
   evaluateRecommender,
   evaluatePaired,
+  evaluateCommonCohort,
   EVAL_ROLES,
   makeEngineRanker,
   makeCachedRanker,
@@ -41,6 +45,7 @@ import {
   type EvalDraftEntry,
   type PairedEvalReport,
   type RecommenderEvalReport,
+  type NamedRanker,
 } from '../src/research/recommenderEval';
 import {
   DEFAULT_LOGISTIC_FEATURE_CONFIG,
@@ -87,6 +92,9 @@ const exportPicks = arg('export-picks', '');
 const experimentalLogistic = process.argv.includes('--experimental-logistic');
 // --allow-global-meta: solo si se quiere inspeccionar a sabiendas sin DM_LADDER_META_FILE bajo --holdout-dir.
 const allowGlobalMeta = process.argv.includes('--allow-global-meta');
+// --disable-pro-meta: desactiva proMeta.json (Oracle's Elixir) en toda la corrida experimental (OFF por defecto).
+const disableProMeta = process.argv.includes('--disable-pro-meta');
+if (disableProMeta) process.env.DM_DISABLE_PRO_META = '1';
 // --sealed-manifest <archivo.json>: manifiesto externo de partidas selladas (bloquea entrenamiento ante solapamiento).
 const sealedManifestFile = arg('sealed-manifest', '');
 const CUT_MS: number = holdoutDir ? JSON.parse(fs.readFileSync(path.join(holdoutDir, 'cut.json'), 'utf8')).cutMs : 0;
@@ -522,23 +530,25 @@ function main(): void {
   }
 
   let logisticPayload: Record<string, unknown> | undefined;
+  let logRankerForCommon: NamedRanker | null = null;
+  let externalSealedInfo: { manifest?: SealedManifest; matchIds?: string[] } | undefined;
+  const trainManifest = computeSealedManifest(trainEntries);
+  const testManifest = computeSealedManifest(testEntries);
+
   if (experimentalLogistic) {
     console.log('\n================================================================');
     console.log('MODELO EXPERIMENTAL: REGRESIÓN LOGÍSTICA L2 (ASOCIACIONAL, OFF)');
     console.log('================================================================');
-    const testManifest = computeSealedManifest(testEntries);
     const testIds = testEntries.map((e) => e.id);
-    let externalSealed: { manifest?: SealedManifest; matchIds?: string[] } | undefined;
     if (sealedManifestFile) {
-      const parsed = JSON.parse(fs.readFileSync(sealedManifestFile, 'utf8')) as {
+      externalSealedInfo = JSON.parse(fs.readFileSync(sealedManifestFile, 'utf8')) as {
         manifest?: SealedManifest;
         matchIds?: string[];
       };
-      externalSealed = parsed;
     }
-    const sealedGuardIds = new Set<string>([...testIds, ...(externalSealed?.matchIds ?? [])]);
+    const sealedGuardIds = new Set<string>([...testIds, ...(externalSealedInfo?.matchIds ?? [])]);
     const cv = selectLambdaTemporalCV(trainEntries, DEFAULT_LOGISTIC_FEATURE_CONFIG, [0.1, 1, 10, 100], {
-      sealedManifestGuard: externalSealed?.manifest ?? testManifest,
+      sealedManifestGuard: externalSealedInfo?.manifest ?? testManifest,
       sealedMatchIds: sealedGuardIds,
     });
     console.log(`  Validación interna temporal (solo train) → λ seleccionado=${cv.bestLambda}`);
@@ -547,17 +557,19 @@ function main(): void {
     }
     const logModel = trainLogisticRecommender(trainEntries, DEFAULT_LOGISTIC_FEATURE_CONFIG, {
       lambda: cv.bestLambda,
-      sealedManifestGuard: externalSealed?.manifest ?? testManifest,
+      sealedManifestGuard: externalSealedInfo?.manifest ?? testManifest,
       sealedMatchIds: sealedGuardIds,
     });
     const logRanker = makeLogisticRanker(logModel);
-    const logReport = evaluateRecommender('Experimental: Regresión logística L2 (asociacional, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, logRanker, { scope: 'experimentalLogistic' });
+    logRankerForCommon = { name: 'logistic_L2', ranker: logRanker };
+
+    const logReport = evaluateRecommender('Experimental: Regresión logística L2 (nivel rápido testCount)', testEntries, OFFICIAL_173_CHAMPIONS, logRanker, { scope: 'experimentalLogisticFast' });
     printReport(logReport);
 
     const logPartialSweep = [0, 3, 6, 9].map((k) =>
       evaluateRecommender(`logistic_L2 (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, logRanker, { revealK: k, scope: 'experimentalLogisticSweep' })
     );
-    console.log('\n== Visibilidad parcial de Regresión Logística L2 ==');
+    console.log('\n== Visibilidad parcial de Regresión Logística L2 (nivel rápido testCount) ==');
     for (const r of logPartialSweep) {
       const ci = r.winnerMinusLoser;
       console.log(`  ${r.name.padEnd(32)} pct=${pct(r.meanPercentile)}  Δ(W−L)=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n})`);
@@ -570,15 +582,17 @@ function main(): void {
       evaluatePaired('logistic_L2', 'engine', engineEntries, OFFICIAL_173_CHAMPIONS, logRanker, engineRanker),
       evaluatePaired('logistic_L2', 'hybrid 75%', engineEntries, OFFICIAL_173_CHAMPIONS, logRanker, hybrid75Ranker),
     ];
-    console.log('\n== Comparaciones pareadas de Regresión Logística (A − B en Δpct W−L) ==');
+    console.log('\n== Comparaciones pareadas de Regresión Logística (legado: fast vs engine) ==');
     for (const p of logPaired) {
       const ci = p.diffAminusB;
       const v = Number.isFinite(ci.ciLow) && ci.ciLow > 0 ? `${p.nameA} > ${p.nameB} (sig.)` : Number.isFinite(ci.ciHigh) && ci.ciHigh < 0 ? `${p.nameB} > ${p.nameA} (sig.)` : 'no concluyente';
       console.log(`  ${`${p.nameA} vs ${p.nameB}`.padEnd(38)} A=${pp(p.meanDeltaA)}  B=${pp(p.meanDeltaB)}  diff=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n}) → ${v}`);
     }
 
-    const logProb = evaluateProbabilisticMetrics('Regresión logística L2 (default)', logModel, testEntries, { revealK: 9 });
-    printProbabilisticReport(logProb);
+    const logProbFast = evaluateProbabilisticMetrics('Regresión logística L2 (nivel rápido)', logModel, testEntries, { revealK: 9 });
+    const logProbCommon = evaluateProbabilisticMetrics('Regresión logística L2 (cohorte común)', logModel, engineEntries, { revealK: 9 });
+    printProbabilisticReport(logProbCommon);
+    printProbabilisticReport(logProbFast);
 
     const ablationConfigs: Array<[string, LogisticFeatureConfig]> = [
       ['solo roleWR', { roleWR: true, supportFeature: false, laneMatchup: false, allySynergy: false, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
@@ -589,15 +603,15 @@ function main(): void {
       ['roleWR + lane + syn + comp', { roleWR: true, supportFeature: false, laneMatchup: true, allySynergy: true, crossEnemy: false, compFeatures: true, side: false, interactions: false }],
       ['full (+side +interactions)', { roleWR: true, supportFeature: false, laneMatchup: true, allySynergy: true, crossEnemy: false, compFeatures: true, side: true, interactions: true }],
     ];
-    console.log('\n== Ablación fuera de muestra (ranking Δpct y probabilidad por separado) ==');
+    console.log('\n== Ablación fuera de muestra (ranking Δpct y probabilidad por separado, cohorte común) ==');
     const ablations = ablationConfigs.map(([label, cfg]) => {
       const m = trainLogisticRecommender(trainEntries, cfg, {
         lambda: cv.bestLambda,
-        sealedManifestGuard: externalSealed?.manifest ?? testManifest,
+        sealedManifestGuard: externalSealedInfo?.manifest ?? testManifest,
         sealedMatchIds: sealedGuardIds,
       });
-      const rk = evaluateRecommender(`abl:${label}`, testEntries, OFFICIAL_173_CHAMPIONS, makeLogisticRanker(m), { scope: 'experimentalAblation' });
-      const pr = evaluateProbabilisticMetrics(`abl:${label}`, m, testEntries, { revealK: 9 });
+      const rk = evaluateRecommender(`abl:${label}`, engineEntries, OFFICIAL_173_CHAMPIONS, makeLogisticRanker(m), { filterViablePool: false, strictNoHiddenPoolInjection: true, scope: 'experimentalAblationCommon' });
+      const pr = evaluateProbabilisticMetrics(`abl:${label}`, m, engineEntries, { revealK: 9 });
       console.log(`  ${label.padEnd(28)} Δpct=${pp(rk.winnerMinusLoser.meanDiff)} [${pp(rk.winnerMinusLoser.ciLow)}, ${pp(rk.winnerMinusLoser.ciHigh)}] | Brier=${pr.brier.toFixed(5)} LogLoss=${pr.logLoss.toFixed(5)} ECE=${pr.ece.toFixed(5)}`);
       return { label, config: cfg, ranking: rk, probabilistic: pr };
     });
@@ -621,10 +635,103 @@ function main(): void {
       report: logReport,
       partialSweep: logPartialSweep,
       paired: logPaired,
-      probabilistic: logProb,
+      probabilistic: logProbCommon,
+      probabilisticFast: logProbFast,
       ablations,
     };
   }
+
+  // =========================================================================
+  // COMPARACIÓN COMÚN ESTRICTA (mismos Match IDs, estados, roles, lados y pool)
+  // =========================================================================
+  const commonSystems: NamedRanker[] = [
+    { name: 'winrate', ranker: wrRanker },
+    { name: 'wr+lane', ranker: wrLaneRanker },
+    { name: 'wr+lane+syn', ranker: wrBothRanker },
+    { name: 'engine', ranker: engineRanker },
+    { name: 'hybrid 75%', ranker: hybrid75Ranker },
+    ...(logRankerForCommon ? [logRankerForCommon] : []),
+  ];
+  const commonCohort = evaluateCommonCohort(engineEntries, OFFICIAL_173_CHAMPIONS, commonSystems, {
+    filterViablePool: false,
+    revealK: 9,
+    pickOrderMode: 'simulated',
+    strictNoHiddenPoolInjection: true,
+    scope: 'commonCohort',
+  });
+  console.log('\n================================================================');
+  console.log(`COHORTE COMÚN ESTRICTA (${commonSystems.length} sistemas · mismas observaciones exactas)`);
+  console.log('================================================================');
+  console.log(
+    `  matches=${commonCohort.manifest.matchIds.length} · obs=${commonCohort.manifest.observationCount} · dropped=${commonCohort.manifest.droppedObservationCount} · matchIdsSha256=${commonCohort.manifest.matchIdsSha256.slice(0, 16)} · obsSha256=${commonCohort.manifest.observationsSha256.slice(0, 16)}`
+  );
+  console.log(`  condiciones=${JSON.stringify(commonCohort.manifest.conditions)}`);
+  if (commonCohort.dropped.length > 0) {
+    console.log(`  AVISO: ${commonCohort.dropped.length} observaciones excluidas de TODOS los sistemas por fallo en algún sistema.`);
+  }
+  console.log('  Ranking (Δpct W−L y Top-K hit-rate; NO confundir con métricas probabilísticas):');
+  for (const r of commonCohort.reports) {
+    const ci = r.winnerMinusLoser;
+    console.log(
+      `    ${r.name.padEnd(14)} Δ=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n}) | top1=${pct(r.top1Rate)} top3=${pct(r.top3Rate)} top5=${pct(r.top5Rate)} top10=${pct(r.top10Rate)}`
+    );
+  }
+  console.log('  Pares (A − B sobre la misma intersección):');
+  for (const p of commonCohort.paired) {
+    const ci = p.diffAminusB;
+    const v = Number.isFinite(ci.ciLow) && ci.ciLow > 0 ? `${p.nameA} > ${p.nameB} (sig.)` : Number.isFinite(ci.ciHigh) && ci.ciHigh < 0 ? `${p.nameB} > ${p.nameA} (sig.)` : 'no concluyente';
+    console.log(
+      `    ${`${p.nameA} vs ${p.nameB}`.padEnd(28)} diff=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n}) → ${v}`
+    );
+  }
+
+  // Auditoría de metadatos y posibles solapamientos temporales
+  const proProv = getProMetaProvenance();
+  const proEndStr = proProv.dateRange[1];
+  const proEndMs = proEndStr ? Date.parse(`${proEndStr}T23:59:59Z`) : NaN;
+  const minTestTs = testEntries.length > 0 ? testEntries[0].timestampMs : NaN;
+  const proTemporalOverlap =
+    !proProv.disabled && Number.isFinite(proEndMs) && Number.isFinite(minTestTs) && minTestTs <= proEndMs;
+  if (proTemporalOverlap) {
+    console.warn(
+      `\nAVISO DE SOLAPAMIENTO PRO-META: proMeta.json llega hasta ${proEndStr} y hay partidas evaluadas desde ${new Date(minTestTs).toISOString().slice(0, 10)}. Para evaluación histórica limpia usá --disable-pro-meta.`
+    );
+  }
+  let patchChangesMeta: { patches: string[]; changedChampions: number } = { patches: [], changedChampions: 0 };
+  try {
+    const pc = JSON.parse(fs.readFileSync(path.resolve('src/data/patchChanges.json'), 'utf8')) as {
+      patches?: string[];
+      champions?: Record<string, unknown>;
+    };
+    patchChangesMeta = { patches: pc.patches ?? [], changedChampions: Object.keys(pc.champions ?? {}).length };
+  } catch { /* opcional */ }
+
+  const metadataAudit = {
+    proMeta: { ...proProv, temporalOverlapWithTest: proTemporalOverlap },
+    ladderMeta: {
+      envOverride: process.env.DM_LADDER_META_FILE ?? null,
+      allowGlobalMeta,
+    },
+    ladderRelations: { supportSource },
+    canonicalAttributes: {
+      dataDragonVersion: DATA_DRAGON_VERSION,
+      capabilityRegistryVersion: '16.19.1',
+      empiricalTargetPatch: TARGET_PATCH,
+      patchChangesTracked: patchChangesMeta,
+      historicalSnapshotsAvailable: false,
+    },
+    manifests: {
+      trainManifest,
+      testManifest,
+      commonEvalManifest: commonCohort.manifest,
+      sealedManifest: externalSealedInfo?.manifest ?? null,
+    },
+    engineNotes: {
+      productionEnginePrescreenSize: 26,
+      fullPoolVariantIncludedInReports: true,
+      note: 'engine usa su prescreen interno (26) como parte del comportamiento del producto; todos los sistemas reciben el mismo availableCandidates (pool completo sin inyección del pick oculto).',
+    },
+  };
 
   if (jsonOut) {
     fs.writeFileSync(
@@ -641,6 +748,8 @@ function main(): void {
           engineTestCount: engineEntries.length,
           shard: { index: shardIdx, count: shardCount },
           skipped: loaded.skipped,
+          metadataAudit,
+          commonCohort,
           reports,
           paired,
           partialSweep,

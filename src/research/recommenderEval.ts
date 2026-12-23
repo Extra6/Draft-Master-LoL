@@ -16,6 +16,7 @@
  * Funciones puras y deterministas (sin red, sin I/O).
  */
 
+import crypto from 'node:crypto';
 import type { Champion, DraftSlot, DraftState, Role, Side } from '../types';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { getRoleViabilityAssessment } from '../utils/championRoles';
@@ -392,9 +393,12 @@ export function evaluateRecommender(
     scope?: string;
     /** Origen del orden de visibilidad (default: 'simulated'). */
     pickOrderMode?: 'simulated' | 'real';
+    /** Si true, no inyecta el pick oculto en availableCandidates cuando está fuera de pool (evita fuga implícita). */
+    strictNoHiddenPoolInjection?: boolean;
   } = {}
 ): RecommenderEvalReport {
   const filterViable = options.filterViablePool ?? true;
+  const strictNoInject = options.strictNoHiddenPoolInjection ?? false;
   const revealK = options.revealK;
   const effectiveRevealK = typeof revealK === 'number' && Number.isFinite(revealK) ? Math.max(0, Math.min(9, Math.floor(revealK))) : 9;
   const exportScope = options.scope ?? 'full';
@@ -437,8 +441,8 @@ export function evaluateRecommender(
         const available = basePool.filter((id) => !taken.has(norm(id)));
         const actualNorm = norm(targetSlot.championId);
         if (!available.some((id) => norm(id) === actualNorm)) {
-          available.push(targetSlot.championId);
           offMetaPicks += 1;
+          if (!strictNoInject) available.push(targetSlot.championId);
         }
         const t0 = performance.now();
         const ranked = ranker({
@@ -945,3 +949,442 @@ export function buildTemporalWindows<T extends { timestampMs: number; patch: str
   }
   return windows;
 }
+
+// -----------------------------------------------------------------------------
+// Manifiesto común de evaluación e intersección estricta entre sistemas
+// -----------------------------------------------------------------------------
+
+export interface EvaluationConditions {
+  filterViablePool: boolean;
+  revealK: number;
+  pickOrderMode: 'simulated' | 'real';
+  strictNoHiddenPoolInjection: boolean;
+}
+
+export interface CommonObservation {
+  key: string;
+  matchIdx: number;
+  entry: EvalDraftEntry;
+  side: Side;
+  role: Role;
+  actualChampionId: string;
+  won: boolean;
+  draft: DraftState;
+  availableCandidates: readonly string[];
+  visibleStateHash: string;
+  candidatesHash: string;
+  observationHash: string;
+}
+
+export interface EvaluationManifest {
+  version: 1;
+  conditions: EvaluationConditions;
+  matchIds: string[];
+  matchIdsSha256: string;
+  observationCount: number;
+  droppedObservationCount: number;
+  observationsSha256: string;
+  sampleObservationKeys: string[];
+}
+
+export interface DroppedObservationRecord {
+  key: string;
+  matchId: string;
+  side: Side;
+  role: Role;
+  failedSystem: string;
+  reason: string;
+}
+
+export interface NamedRanker {
+  name: string;
+  ranker: CandidateRanker;
+}
+
+export interface CommonCohortReport {
+  manifest: EvaluationManifest;
+  systemNames: string[];
+  dropped: DroppedObservationRecord[];
+  reports: RecommenderEvalReport[];
+  paired: PairedEvalReport[];
+}
+
+function sha256Hex(payload: string): string {
+  return crypto.createHash('sha256').update(payload).digest('hex');
+}
+
+export function buildCommonObservations(
+  entries: readonly EvalDraftEntry[],
+  roster: readonly Champion[],
+  conditions: EvaluationConditions
+): CommonObservation[] {
+  const viableByRole = new Map<Role, string[]>();
+  for (const role of EVAL_ROLES) {
+    viableByRole.set(
+      role,
+      conditions.filterViablePool
+        ? roster.filter((c) => getRoleViabilityAssessment(c.id, role, c.tags).tier !== 'NON_VIABLE').map((c) => c.id)
+        : roster.map((c) => c.id)
+    );
+  }
+
+  const out: CommonObservation[] = [];
+  for (let mIdx = 0; mIdx < entries.length; mIdx++) {
+    const entry = entries[mIdx];
+    const allBanNorm = new Set([...entry.blueBans, ...entry.redBans].map(norm));
+    const sortedBlueBans = [...entry.blueBans].map(norm).sort((a, b) => a.localeCompare(b));
+    const sortedRedBans = [...entry.redBans].map(norm).sort((a, b) => a.localeCompare(b));
+
+    for (const side of ['BLUE', 'RED'] as const) {
+      const sideSlots = side === 'BLUE' ? entry.blue : entry.red;
+      const sideWon = side === 'BLUE' ? entry.blueWon : !entry.blueWon;
+      for (const role of EVAL_ROLES) {
+        const targetSlot = sideSlots.find((s) => s.role === role);
+        if (!targetSlot?.championId) continue;
+
+        const draft = buildMaskedDraft(entry, side, role, conditions.revealK);
+        const taken = new Set<string>(allBanNorm);
+        for (const s of [...draft.bluePicks, ...draft.redPicks]) {
+          if (s.championId) taken.add(norm(s.championId));
+        }
+
+        const basePool = viableByRole.get(role) ?? [];
+        const available = basePool.filter((id) => !taken.has(norm(id)));
+        const actualNorm = norm(targetSlot.championId);
+        if (!available.some((id) => norm(id) === actualNorm) && !conditions.strictNoHiddenPoolInjection) {
+          available.push(targetSlot.championId);
+        }
+        const sortedCandNorm = available.map(norm).sort((a, b) => a.localeCompare(b));
+        const visibleStateJson = JSON.stringify({
+          b: draft.bluePicks.map((s) => [s.role, s.championId ?? null]),
+          r: draft.redPicks.map((s) => [s.role, s.championId ?? null]),
+          bb: sortedBlueBans,
+          rb: sortedRedBans,
+          k: conditions.revealK,
+        });
+        const visibleStateHash = sha256Hex(visibleStateJson);
+        const candidatesHash = sha256Hex(sortedCandNorm.join('\n'));
+        const key = `${entry.id}|${side}|${role}`;
+        const observationHash = sha256Hex(
+          JSON.stringify({
+            key,
+            actual: actualNorm,
+            side,
+            role,
+            vis: visibleStateHash,
+            cand: candidatesHash,
+            cond: conditions,
+          })
+        );
+
+        out.push({
+          key,
+          matchIdx: mIdx,
+          entry,
+          side,
+          role,
+          actualChampionId: targetSlot.championId,
+          won: sideWon,
+          draft,
+          availableCandidates: Object.freeze([...available]),
+          visibleStateHash,
+          candidatesHash,
+          observationHash,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+export function buildEvaluationManifest(
+  observations: readonly CommonObservation[],
+  conditions: EvaluationConditions,
+  droppedObservationCount = 0
+): EvaluationManifest {
+  const matchIds = [...new Set(observations.map((o) => o.entry.id))].sort((a, b) => a.localeCompare(b));
+  const sortedObsHashes = [...observations]
+    .sort((a, b) => a.key.localeCompare(b.key))
+    .map((o) => `${o.key}:${o.observationHash}`);
+  return {
+    version: 1,
+    conditions: { ...conditions },
+    matchIds,
+    matchIdsSha256: sha256Hex(matchIds.join('\n')),
+    observationCount: observations.length,
+    droppedObservationCount,
+    observationsSha256: sha256Hex(sortedObsHashes.join('\n')),
+    sampleObservationKeys: observations.slice(0, 5).map((o) => o.key),
+  };
+}
+
+/**
+ * Rechaza de forma explícita cualquier comparación entre dos manifiestos cuyas partidas,
+ * estados visibles, pools de candidatos, roles, lados o condiciones de evaluación no coincidan.
+ */
+export function assertComparableManifests(a: EvaluationManifest, b: EvaluationManifest): void {
+  const ca = a.conditions;
+  const cb = b.conditions;
+  if (
+    ca.filterViablePool !== cb.filterViablePool ||
+    ca.revealK !== cb.revealK ||
+    ca.pickOrderMode !== cb.pickOrderMode ||
+    ca.strictNoHiddenPoolInjection !== cb.strictNoHiddenPoolInjection
+  ) {
+    throw new Error(
+      `Manifiestos no comparables (condiciones distintas): ${JSON.stringify(ca)} vs ${JSON.stringify(cb)}`
+    );
+  }
+  if (a.matchIdsSha256 !== b.matchIdsSha256) {
+    throw new Error(
+      `Manifiestos no comparables (Match IDs distintos): ${a.matchIds.length} (${a.matchIdsSha256.slice(0, 12)}) vs ${b.matchIds.length} (${b.matchIdsSha256.slice(0, 12)})`
+    );
+  }
+  if (a.observationCount !== b.observationCount) {
+    throw new Error(
+      `Manifiestos no comparables (cantidad de observaciones distinta): ${a.observationCount} vs ${b.observationCount}`
+    );
+  }
+  if (a.observationsSha256 !== b.observationsSha256) {
+    throw new Error(
+      `Manifiestos no comparables (estados visibles, candidatos, roles o lados distintos): ${a.observationsSha256.slice(0, 12)} vs ${b.observationsSha256.slice(0, 12)}`
+    );
+  }
+}
+
+/**
+ * Evalúa N sistemas sobre EXACTAMENTE las mismas observaciones (estado visible, rol, lado y candidatos congelados).
+ * Política de intersección explícita: si un sistema falla al evaluar una observación, se registra en `dropped`
+ * y esa observación se excluye de TODOS los sistemas (nunca se descarta silenciosamente para uno solo).
+ */
+export function evaluateCommonCohort(
+  entries: readonly EvalDraftEntry[],
+  roster: readonly Champion[],
+  systems: readonly NamedRanker[],
+  opts: Partial<EvaluationConditions> & { scope?: string } = {}
+): CommonCohortReport {
+  const conditions: EvaluationConditions = {
+    filterViablePool: opts.filterViablePool ?? false,
+    revealK: typeof opts.revealK === 'number' && Number.isFinite(opts.revealK) ? Math.max(0, Math.min(9, Math.floor(opts.revealK))) : 9,
+    pickOrderMode: opts.pickOrderMode ?? 'simulated',
+    strictNoHiddenPoolInjection: opts.strictNoHiddenPoolInjection ?? true,
+  };
+  const exportScope = opts.scope ?? 'commonCohort';
+
+  const observations = buildCommonObservations(entries, roster, conditions);
+  const dropped: DroppedObservationRecord[] = [];
+  const kept: CommonObservation[] = [];
+
+  // Guardar resultados crudos por sistema solo para las observaciones que TODOS los sistemas completan.
+  const perSysObs = new Map<string, PickObservation[]>();
+  const perSysLatency = new Map<string, number>();
+  for (const sys of systems) {
+    perSysObs.set(sys.name, []);
+    perSysLatency.set(sys.name, 0);
+  }
+
+  for (const obs of observations) {
+    const tempResults = new Map<string, { obs: PickObservation; ranked: string[]; dt: number }>();
+    let failed: { system: string; reason: string } | null = null;
+
+    for (const sys of systems) {
+      const t0 = performance.now();
+      let ranked: string[];
+      try {
+        // Copia defensiva del pool para impedir que un sistema mute availableCandidates de otro.
+        ranked = sys.ranker({
+          draft: obs.draft,
+          role: obs.role,
+          side: obs.side,
+          availableCandidates: [...obs.availableCandidates],
+          entry: obs.entry,
+        });
+        if (!Array.isArray(ranked)) {
+          throw new Error('ranker no devolvió un arreglo');
+        }
+      } catch (err) {
+        failed = { system: sys.name, reason: err instanceof Error ? err.message : String(err) };
+        break;
+      }
+      const dt = performance.now() - t0;
+      const { rank, percentile, inRanked } = computeRankAndPercentile(
+        obs.actualChampionId,
+        ranked,
+        obs.availableCandidates.length
+      );
+      tempResults.set(sys.name, {
+        dt,
+        ranked,
+        obs: {
+          matchIdx: obs.matchIdx,
+          role: obs.role,
+          patch: obs.entry.patch || 'unknown',
+          support: obs.entry.support,
+          won: obs.won,
+          rank,
+          poolSize: obs.availableCandidates.length,
+          percentile,
+          top1: rank <= 1,
+          top3: rank <= 3,
+          top5: rank <= 5,
+          top10: rank <= 10,
+          inRanked,
+        },
+      });
+    }
+
+    if (failed) {
+      dropped.push({
+        key: obs.key,
+        matchId: obs.entry.id,
+        side: obs.side,
+        role: obs.role,
+        failedSystem: failed.system,
+        reason: failed.reason,
+      });
+      continue;
+    }
+
+    kept.push(obs);
+    for (const sys of systems) {
+      const res = tempResults.get(sys.name)!;
+      perSysObs.get(sys.name)!.push(res.obs);
+      perSysLatency.set(sys.name, (perSysLatency.get(sys.name) ?? 0) + res.dt);
+      if (pickExporter) {
+        pickExporter({
+          ranker: sys.name,
+          matchId: obs.entry.id,
+          patch: obs.entry.patch || 'unknown',
+          timestampMs: obs.entry.timestampMs,
+          side: obs.side,
+          role: obs.role,
+          actualChampionId: obs.actualChampionId,
+          visiblePicks: [...obs.draft.bluePicks, ...obs.draft.redPicks].filter((x) => x.championId).length,
+          bans: obs.entry.blueBans.length + obs.entry.redBans.length,
+          visibleBlue: obs.draft.bluePicks.map((s) => ({ role: s.role, championId: s.championId })),
+          visibleRed: obs.draft.redPicks.map((s) => ({ role: s.role, championId: s.championId })),
+          blueBans: [...obs.entry.blueBans],
+          redBans: [...obs.entry.redBans],
+          inRanked: res.obs.inRanked,
+          revealK: conditions.revealK,
+          pickOrderMode: conditions.pickOrderMode,
+          scope: exportScope,
+          rank: res.obs.rank,
+          poolSize: obs.availableCandidates.length,
+          percentile: res.obs.percentile,
+          top5: res.ranked.slice(0, 5).map(String),
+          won: obs.won,
+        });
+      }
+    }
+  }
+
+  const manifest = buildEvaluationManifest(kept, conditions, dropped.length);
+  const uniqueKeptMatchCount = manifest.matchIds.length;
+  const keptMatchIds = new Set(manifest.matchIds);
+  const keptEntries = entries.filter((e) => keptMatchIds.has(e.id));
+
+  // Construir reportes individuales exactamente sobre la intersección común.
+  const reports: RecommenderEvalReport[] = systems.map((sys) => {
+    const sysObs = perSysObs.get(sys.name) ?? [];
+    const global = summarizeSlice('ALL', sysObs);
+    const meanRank = sysObs.length > 0 ? sysObs.reduce((s, o) => s + o.rank, 0) / sysObs.length : NaN;
+    const meanPoolSize = sysObs.length > 0 ? sysObs.reduce((s, o) => s + o.poolSize, 0) / sysObs.length : NaN;
+    const byRole = EVAL_ROLES.map((role) => summarizeSlice(role, sysObs.filter((o) => o.role === role)));
+    const patchSet = [...new Set(sysObs.map((o) => o.patch))].sort();
+    const byPatch = patchSet.map((p) => summarizeSlice(p, sysObs.filter((o) => o.patch === p)));
+    const supports = [...new Set(keptEntries.map((e) => e.support))].sort((a, b) => a - b);
+    let bySupport: SliceMetrics[];
+    if (supports.length >= 3) {
+      const allSup = keptEntries.map((e) => e.support).sort((a, b) => a - b);
+      const t1 = allSup[Math.floor(allSup.length / 3)];
+      const t2 = allSup[Math.floor((2 * allSup.length) / 3)];
+      bySupport = [
+        summarizeSlice(`LOW (≤${t1.toFixed(0)})`, sysObs.filter((o) => o.support <= t1)),
+        summarizeSlice(`MED (${t1.toFixed(0)}–${t2.toFixed(0)})`, sysObs.filter((o) => o.support > t1 && o.support < t2)),
+        summarizeSlice(`HIGH (≥${t2.toFixed(0)})`, sysObs.filter((o) => o.support >= t2)),
+      ];
+    } else {
+      bySupport = [summarizeSlice('ALL (uniforme)', sysObs)];
+    }
+
+    return {
+      name: sys.name,
+      matches: uniqueKeptMatchCount,
+      picks: sysObs.length,
+      offMetaPicks: 0,
+      meanPercentile: global.meanPercentile,
+      meanRank,
+      meanPoolSize,
+      top1Rate: global.top1Rate,
+      top3Rate: global.top3Rate,
+      top5Rate: global.top5Rate,
+      top10Rate: global.top10Rate,
+      inRankedRate: global.inRankedRate,
+      winnerMeanPct: global.winnerMeanPct,
+      loserMeanPct: global.loserMeanPct,
+      winnerMinusLoser: global.winnerMinusLoser,
+      byRole,
+      byPatch,
+      bySupport,
+      avgLatencyMs: sysObs.length > 0 ? (perSysLatency.get(sys.name) ?? 0) / sysObs.length : 0,
+      topKWinRate: [1, 3, 5, 10].map((k) => wilsonTopK(k, sysObs.filter((o) => o.rank <= k))),
+    };
+  });
+
+  // Diferencias pareadas por partida para TODOS los pares (A − B) sobre la misma intersección.
+  const deltasBySys = new Map<string, number[]>();
+  const matchOrder: number[] = [];
+  const matchSeen = new Set<number>();
+  for (const o of kept) {
+    if (!matchSeen.has(o.matchIdx)) {
+      matchSeen.add(o.matchIdx);
+      matchOrder.push(o.matchIdx);
+    }
+  }
+  const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  for (const sys of systems) {
+    const sysObs = perSysObs.get(sys.name) ?? [];
+    const byMatch = new Map<number, { win: number[]; lose: number[] }>();
+    for (const o of sysObs) {
+      let bucket = byMatch.get(o.matchIdx);
+      if (!bucket) { bucket = { win: [], lose: [] }; byMatch.set(o.matchIdx, bucket); }
+      if (o.won) bucket.win.push(o.percentile); else bucket.lose.push(o.percentile);
+    }
+    const ds: number[] = [];
+    for (const mIdx of matchOrder) {
+      const b = byMatch.get(mIdx);
+      if (b && b.win.length > 0 && b.lose.length > 0) ds.push(avg(b.win) - avg(b.lose));
+    }
+    deltasBySys.set(sys.name, ds);
+  }
+
+  const paired: PairedEvalReport[] = [];
+  const meanOf = (xs: number[]) => (xs.length > 0 ? avg(xs) : NaN);
+  for (let i = 0; i < systems.length; i++) {
+    for (let j = i + 1; j < systems.length; j++) {
+      const nameA = systems[i].name;
+      const nameB = systems[j].name;
+      const dA = deltasBySys.get(nameA) ?? [];
+      const dB = deltasBySys.get(nameB) ?? [];
+      paired.push({
+        nameA,
+        nameB,
+        matches: dA.length,
+        meanDeltaA: meanOf(dA),
+        meanDeltaB: meanOf(dB),
+        diffAminusB: pairedDiffCI95(dA, dB),
+        revealK: conditions.revealK,
+      });
+    }
+  }
+
+  return {
+    manifest,
+    systemNames: systems.map((s) => s.name),
+    dropped,
+    reports,
+    paired,
+  };
+}
+

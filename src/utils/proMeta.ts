@@ -18,7 +18,7 @@ interface RawChamp {
   slot: number | null; firstRot: number | null; ban13: number; ban45: number; nw: number; nwBans: number; blue: number | null;
 }
 interface RawMeta {
-  meta: { games: number; weightedGames: number; recency: { halfLifeDays: number; refDate: string }; blueWinRate: number; years: string[]; dateRange: (string | null)[]; leagues: Record<string, number> };
+  meta: { games: number; weightedGames: number; recency: { halfLifeDays: number; refDate: string }; blueWinRate: number; years: string[]; dateRange: (string | null)[]; leagues: Record<string, number>; patches?: number };
   champions: Record<string, RawChamp>;
   botDuo: Record<string, [number, number]>;
   jngMid: Record<string, [number, number]>;
@@ -48,6 +48,36 @@ export interface ProSource {
   window: string;
   label: string;
 }
+export function isProMetaDisabled(): boolean {
+  return typeof process !== 'undefined' && process.env?.DM_DISABLE_PRO_META === '1';
+}
+
+export interface ProMetaProvenance {
+  source: string;
+  games: number;
+  weightedGames: number;
+  dateRange: (string | null)[];
+  refDate: string;
+  halfLifeDays: number;
+  years: string[];
+  patches: number | null;
+  disabled: boolean;
+}
+
+export function getProMetaProvenance(): ProMetaProvenance {
+  return {
+    source: "Oracle's Elixir (competitivo profesional, no SoloQ)",
+    games: DATA.meta.games,
+    weightedGames: DATA.meta.weightedGames,
+    dateRange: [...DATA.meta.dateRange],
+    refDate: DATA.meta.recency.refDate,
+    halfLifeDays: DATA.meta.recency.halfLifeDays,
+    years: [...DATA.meta.years],
+    patches: DATA.meta.patches ?? null,
+    disabled: isProMetaDisabled(),
+  };
+}
+
 export const PRO_SOURCE: ProSource = {
   games: DATA.meta.games,
   window: `${DATA.meta.dateRange[0] ?? '?'} → ${DATA.meta.dateRange[1] ?? '?'}`,
@@ -77,6 +107,7 @@ export interface ProChampion {
 
 const champCache = new Map<string, ProChampion | null>();
 export function proChampion(id: string): ProChampion | null {
+  if (isProMetaDisabled()) return null;
   const k = key(id);
   if (champCache.has(k)) return champCache.get(k)!;
   const rid = resolve(id);
@@ -141,26 +172,31 @@ function fromCounts(c: [number, number] | undefined, min: number, k: number): Pr
 
 /** Matchup directo en su línea: victorias de `a` contra `b` jugando `role`. */
 export function proLaneMatchup(role: Role, a: string, b: string): ProEvidence | null {
+  if (isProMetaDisabled()) return null;
   const ra = resolve(a), rb = resolve(b);
   if (!ra || !rb) return null;
   return fromCounts(DATA.lane[`${role}|${ra}|${rb}`], PRO_MIN_MATCHUP_GAMES, K_WR);
 }
 /** Dúo de bot lane ADC+Support (victorias del dúo). */
 export function proBotDuo(adc: string, sup: string): ProEvidence | null {
+  if (isProMetaDisabled()) return null;
   const ra = resolve(adc), rs = resolve(sup);
   if (!ra || !rs) return null;
   return fromCounts(DATA.botDuo[`${ra}|${rs}`], PRO_MIN_PAIR_GAMES, K_WR);
 }
 export function proJungleMid(jng: string, mid: string): ProEvidence | null {
+  if (isProMetaDisabled()) return null;
   const a = resolve(jng), b = resolve(mid);
   return a && b ? fromCounts(DATA.jngMid[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
 }
 
 export function proTopJungle(top: string, jng: string): ProEvidence | null {
+  if (isProMetaDisabled()) return null;
   const a = resolve(top), b = resolve(jng);
   return a && b ? fromCounts(DATA.topJng[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
 }
 export function proJungleSupport(jng: string, sup: string): ProEvidence | null {
+  if (isProMetaDisabled()) return null;
   const a = resolve(jng), b = resolve(sup);
   return a && b ? fromCounts(DATA.jngSup[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
 }
@@ -176,6 +212,7 @@ export function proFirstRotationBaseline(): number {
 
 /** Distribución (con suavizado) del Support que acompaña a un ADC en competitivo. Null si el ADC tiene poca muestra. */
 export function proSupportGivenAdc(adc: string): { id: string; p: number }[] | null {
+  if (isProMetaDisabled()) return null;
   const ra = resolve(adc);
   const c = ra ? DATA.champions[ra] : null;
   if (!ra || !c || c.nw < PRO_MIN_CHAMP_GAMES * 2) return null;
@@ -201,6 +238,7 @@ export const proBlueWinRate = DATA.meta.blueWinRate;
 
 /** Los `n` campeones de mayor presencia competitiva reciente (con muestra suficiente). */
 export function proTopPriority(n: number): string[] {
+  if (isProMetaDisabled()) return [];
   return Object.keys(DATA.champions)
     .filter(id => proChampion(id)?.reliable)
     .sort((a, b) => (proPriority(b) ?? 0) - (proPriority(a) ?? 0) || a.localeCompare(b))
@@ -219,6 +257,7 @@ export interface ProLanePhase {
 export const PRO_MIN_PHASE_GAMES = 12;
 const K_PHASE = 25; // pseudo-partidas efectivas hacia diferencial 0
 export function proLanePhase(id: string, role: Role): ProLanePhase | null {
+  if (isProMetaDisabled()) return null;
   const cid = resolve(id);
   const row = cid ? (DATA as unknown as { lanePhase?: Record<string, number[]> }).lanePhase?.[`${cid}|${role}`] : undefined;
   if (!row || row[0] < PRO_MIN_PHASE_GAMES) return null;

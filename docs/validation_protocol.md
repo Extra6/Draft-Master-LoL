@@ -1,73 +1,99 @@
-# Protocolo de validación independiente, aislamiento temporal y referencia congelada
+# Protocolo definitivo de validación, comparabilidad y aislamiento temporal
 
 Estado: **vigente desde 2026-12-23**. Complementa `AGENTS.md`, `docs/recommender_eval.md` y `docs/logistic_recommender_spec.md`.
 
 ## 1. Referencia congelada
 
-- Commit de referencia citado históricamente: **`3cc53c5`** (nota: en entornos sin `.git`, este hash **no** puede verificarse localmente y debe verificarse en CI antes de publicar conclusiones).
+- Commit de referencia citado históricamente: **`3cc53c5`** (nota: en entornos sin `.git`, este hash **no** puede verificarse localmente y debe comprobarse en CI antes de publicar conclusiones).
 - Resultados históricos registrados (run `51346093819`, corte `2026-12-04`, 22.479 train / 9.709 test, 9.600 nivel motor):
   - Δpct: winrate de rol `+1,28 [+0,95; +1,62]`; motor completo `+0,14 [−0,17; +0,45]` (n.s.); híbrido 75/25 vs winrate `−0,04` (n.s.); `edgeShrink k=100` sobre híbrido `+0,27 [+0,18; +0,37]`.
   - Predicción de ganador del draft completo (`n=9.709`): accuracy `51,66 %`, Brier `0,24992` vs constante `0,24974`, log loss `0,69300`.
-- **Importante:** ese conjunto de prueba **ya influyó en decisiones de diseño** (`k=100`, mezcla `75/25`). **No es un conjunto sellado.**
+- **Importante:** ese conjunto ya influyó en decisiones de diseño (`k=100`, mezcla `75/25`). **No es un conjunto sellado.**
 
-## 2. Definición operativa del conjunto sellado
+## 2. Comparabilidad estricta: cohorte común y manifiesto SHA-256
 
-> **Regla fundamental:** un conjunto cuyas métricas se revisan semanalmente para decidir cambios, umbrales o features **NO es un conjunto sellado**. Se degrada inmediatamente a *validación de desarrollo*.
+Problema resuelto: previamente, los baselines simples (`winrate`, `wr+lane`, `wr+lane+syn`, `logistic_L2`) se evaluaban sobre `testCount` (`maxFast`), mientras que `engine` y `hybrid 75%` se evaluaban sobre `engineTestCount` (`max × shards`). Además, con `filterViablePool: true`, un pick oculto off-meta se inyectaba individualmente en `availableCandidates`.
+
+Política definitiva implementada en `src/research/recommenderEval.ts` (`evaluateCommonCohort`):
+1. **Observaciones congeladas compartidas:** se construyen una sola vez para `engineEntries` con:
+   - `filterViablePool: false` (los 173 campeones menos picks visibles y bans).
+   - `strictNoHiddenPoolInjection: true` (cero inyección del pick oculto en el pool).
+   - `availableCandidates` copiado defensivamente para cada sistema (ningún ranker puede mutar el pool de otro).
+2. **Intersección explícita:** si algún sistema lanza una excepción o devuelve un valor inválido en una observación, esa observación se registra en `dropped` (`key`, `matchId`, `side`, `role`, `failedSystem`, `reason`) y se excluye de **todos** los sistemas. Nunca se elimina en silencio para uno solo.
+3. **Manifiesto común (`EvaluationManifest`):** registra `conditions`, `matchIds` ordenados, `matchIdsSha256`, `observationCount`, `droppedObservationCount` y `observationsSha256` (sobre hash individual de `key`, pick oculto, lado, rol, estado visible, bans y hash de candidatos elegibles).
+4. **Verificador de comparabilidad (`assertComparableManifests`):** lanza error explícito si dos manifiestos difieren en condiciones, Match IDs, cantidad de observaciones, estados visibles, pools de candidatos, roles o lados.
+5. **Comparación pareada unificada:** todos los pares `A − B` entre los 5 sistemas (o 6 con `--experimental-logistic`) se calculan sobre exactamente la misma intersección común con `pairedDiffCI95`.
+6. **Nota transparente sobre el prescreen del motor:** el motor de producción (`getBuilderRecommendationsDeterministic`) mantiene su comportamiento interno (`maxPickRecs=26`, `prescreenSize=26`). Los candidatos fuera del top 26 quedan en la cola no rankeada sobre el **mismo** `available.length`, con percentil medio insesgado. En paralelo, el reporte conserva `fullPoolRanker` (`prescreenSize=173`) para distinguir efecto de recorte vs efecto de scoring.
+7. **Nivel rápido (`testCount`):** los reportes sobre `testEntries` permanecen como diagnóstico de alta potencia **solo** entre rankers sin motor y **nunca** deben compararse directamente contra `engine` ni `hybrid 75%` de `engineTestCount`.
+
+## 3. Auditoría de `proMeta.json` (prioridades profesionales)
+
+Hechos verificados en el repositorio:
+- **Origen:** `scripts/build_pro_meta.ts` procesa CSV locales de Oracle's Elixir (competitivo profesional, **no SoloQ**) → `src/data/proMeta.json`.
+- **Volumen y ventana:** `30.198` partidas (`weightedGames: 4.677,78`), `69` parches, años `2024–2026`, `dateRange: ["2024-01-01", "2026-11-21"]`, decaimiento exponencial `halfLifeDays: 120`, `refDate: "2026-11-21"`.
+- **Solapamiento temporal real detectado:** `src/data/ladderMeta.json` cubre `["2026-11-10", "2026-12-21"]` (`26.22`: 5.149, `26.23`: 38.250, `26.24`: 40.488). Existe un solapamiento de **11 días (`2026-11-10 → 2026-11-21`)** con el parche `26.22`.
+  - Para evaluaciones históricas que incluyan partidas `<= 2026-11-21`, `proMeta.json` puede introducir **leakage temporal** desde partidas profesionales futuras respecto del draft evaluado.
+  - Para el conjunto sellado futuro (`>= 2026-12-22`, parches `26.25+`), no es futuro en calendario, pero sigue siendo una señal externa que los baselines y la logística no reciben.
+- **Sistemas que lo consumen:** `src/utils/proMeta.ts` es importado por `autonomousDraftEngine.ts` (vía `proPriority`), `decisionEngine.ts`, `evaluator.ts`, `evaluatorFlex.ts`, `candidates.ts`, `rivalModel.ts`, `explain.ts`, `banEvaluationEngine.ts`, `laneValueEngine.ts`, `dynamicRoleResolver.ts`, `championRoles.ts`, `contextualLaneProfile.ts` y `statisticalEvidenceEngine.ts` (único que tenía `disableProPrior`). No lo usan `winrate`, `wr+lane`, `wr+lane+syn` ni `logistic_L2`.
+- **Mitigación segura implementada (sin alterar producción):**
+  - Interruptor opt-in `DM_DISABLE_PRO_META=1` en `src/utils/proMeta.ts` (apagado por defecto; `eval_recommender.ts --disable-pro-meta` y `recommender-eval.yml` input `disable_pro_meta`).
+  - `eval_recommender.ts` audita automáticamente `minTestTs <= proMeta.dateRange[1]` y emite `AVISO DE SOLAPAMIENTO PRO-META` + `metadataAudit.proMeta.temporalOverlapWithTest`.
+  - `merge_eval_shards.ts` prohíbe fusionar shards que mezclen `proMeta` habilitado y deshabilitado.
+- **Diseño futuro recomendado:** versionar `proMeta_<patch>.json` generado únicamente con partidas profesionales estrictamente anteriores al corte temporal de cada experimento.
+
+## 4. Auditoría de atributos históricos (`CanonicalChampionIR`)
+
+Hechos verificados en el repositorio:
+- **`src/data/ddragonAbilityFacts.json`:** snapshot único estático **`16.24.1`** (`173` campeones, `en_US`).
+- **`CAPABILITY_REGISTRY` (`src/utils/championCapabilitiesData/`):** flags manuales estáticos etiquetados **`16.19.1`** en `src/engines/canonical/compiler.ts` y `boardCompiler.ts`.
+- **`TARGET_PATCH` (`src/engines/evidence/empiricalPolicy.ts`):** constante **`26.23`**.
+- **Discrepancias registradas (`src/data/ddragonDiscrepancies.json`, `16.24.1`):** `131` en total (`DIFERENCIA_DE_ALCANCE: 52`, `EFECTO_IMPLICITO_O_CONDICIONAL: 53`, `REQUIERE_VERIFICACION: 14`, `TOOLTIP_INCOMPLETO: 12`).
+- **Cambios de parche registrados (`src/data/patchChanges.json`):** rastrea `38` campeones modificados en `26.19–26.24` (`26.19: 9`, `26.20: 5`, `26.21: 12`, `26.22: 5`, `26.23: 4`, `26.24: 9`), pero **solo lista en qué parche cambió cada campeón**: no almacena kits, habilidades ni estadísticas anteriores al cambio.
+- **Contaminación / desfase actual:** hoy **sí** existe desfase de versión (`CAPABILITY_REGISTRY 16.19.1` vs `TARGET_PATCH 26.23` vs `Data Dragon 16.24.1`) y se usa ese único snapshot para evaluar cualquier partida histórica, sin importar `entry.patch`.
+- **Qué sistemas están expuestos:** el motor determinista (`engine`), `hybrid 75%`, y la regresión logística **cuando `compFeatures: true`** (que es el valor por defecto en `DEFAULT_LOGISTIC_FEATURE_CONFIG`). Los baselines `winrate`, `wr+lane` y `wr+lane+syn` no dependen de `CanonicalChampionIR`.
+- **Solución propuesta (no inventar kits históricos):**
+  1. Para experimentos históricos, incluir en la ablación la variante `compFeatures: false` (evaluación puramente empírica).
+  2. Para evaluaciones futuras, archivar `ddragonAbilityFacts_<patch>.json` y `capabilityRegistry_<patch>.json` al cierre de cada parche junto con su SHA-256 en `metadataAudit`.
+  3. Usar `patchChanges.json` para etiquetar como `patchDrift` los picks de campeones modificados entre `entry.patch` y `DATA_DRAGON_VERSION`.
+
+## 5. Definición operativa del conjunto sellado
+
+> **Regla fundamental:** un conjunto cuyas métricas se revisan semanalmente para decidir cambios **NO es un conjunto sellado**.
 
 | Parámetro | Definición operativa |
 |---|---|
-| **Parches incluidos** | Los próximos **2 parches completos nuevos** posteriores al congelamiento del candidato (no usados en ningún ajuste previo; p. ej. si el congelamiento ocurre en `26.24`, los parches sellados son `26.25` y `26.26`). |
-| **Fecha de inicio** | Primer `gameEndTimestamp` del primer parche sellado posterior al timestamp de congelamiento (`>= 2026-12-22T00:00:00Z` o la fecha exacta del congelamiento registrado). |
-| **Fecha de finalización** | Último `gameEndTimestamp` incluido al alcanzar la cuota objetivo de ambos parches (se cierra antes de consultar métricas). |
-| **Criterios de elegibilidad** | SoloQ (`queueId === 420`), `gameDuration >= 900s`, sin `gameEndedInEarlySurrender`, exactamente 10 participantes con roles únicos válidos (`TOP/JUNGLE/MID/ADC/SUPPORT`), `timestampMs > 0` finito, campeones resueltos, `masterCount >= 6/10` (lista Diamante IV+ capturada al ingestar), sin duplicados por `matchId`. |
-| **Cantidad objetivo** | Mínimo **5.000 partidas** elegibles por parche (**≥ 10.000 partidas** en total distribuidas en al menos 2 parches nuevos) para lograr IC95% estrecho en diferencias pareadas `Δpct`. |
-| **Método de selección** | **100 %** de las partidas elegibles dentro de la ventana temporal `[startMs, endMs]` (sin muestreo por nombre de archivo ni selección manual). Si se acota con `--max-fast`, se ordena primero cronológicamente `(timestampMs, matchId)` y luego se aplica el límite. |
-| **Identificación** | Lista ordenada lexicográficamente de `metadata.matchId` de Riot (ej. `["EUW1_...", "KR_...", "LA2_..."]`). |
-| **Manifiesto inmutable** | Archivo JSON `sealed_manifest.json` con `{ manifest: { count, minTimestampMs, maxTimestampMs, patches, sha256 }, matchIds: [...] }`, donde `sha256` es el hash SHA-256 de `matchIds.join('\n')` calculado con `computeSealedManifest`. |
-| **Guardia automatizada** | Pasar `--sealed-manifest <ruta>` a `scripts/eval_recommender.ts`. `assertNoSealedOverlap` bloquea **tanto** coincidencia de `sha256` **como** solapamiento parcial de **1 sola partida** durante `selectLambdaTemporalCV`, entrenamiento y ablaciones. |
+| **Parches incluidos** | Los próximos **2 parches completos nuevos** posteriores al congelamiento (ej. `26.25` y `26.26`). |
+| **Fecha de inicio / fin** | Primer `gameEndTimestamp` del primer parche sellado hasta el último incluido al cumplir la cuota (cerrado antes de consultar métricas). |
+| **Criterios de elegibilidad** | SoloQ (`queueId === 420`), `gameDuration >= 900s`, sin early surrender, 10 roles únicos válidos, `timestampMs > 0` finito, campeones resueltos, `masterCount >= 6/10`, sin `matchId` duplicados. |
+| **Cantidad objetivo** | Mínimo **5.000 partidas/parche** (**≥ 10.000 total**). |
+| **Selección** | **100 %** de partidas elegibles en orden cronológico `(timestampMs, matchId)`. |
+| **Manifiesto inmutable** | `sealed_manifest.json` con `{ manifest: { count, minTimestampMs, maxTimestampMs, patches, sha256 }, matchIds: [...] }`. |
+| **Guardia automatizada** | `--sealed-manifest <ruta>` + `assertNoSealedOverlap`: rechaza tanto SHA-256 idéntico como solapamiento de **1 sola partida** en CV, entrenamiento y ablaciones. |
 
-### Procedimiento operativo de aislamiento
+Limitación de infraestructura actual: sin almacenamiento separado con IAM dedicado, la protección se apoya en `assertNoSealedOverlap`, obligatoriedad de `DM_LADDER_META_FILE` bajo `--holdout-dir` (exit `2`), y disciplina de ejecución única separada del cron semanal.
 
-1. Antes de recolectar el set sellado, congelar el candidato (código, hiperparámetros, `featureConfig`, `lambda`, y modelo serializado si aplica) y registrar su commit.
-2. Recolectar los 2 parches sellados y generar `sealed_manifest.json` **sin** ejecutar ningún script de tuning sobre ellos.
-3. Guardar el manifiesto SHA-256 fuera del flujo de entrenamiento y verificarlo antes de evaluar.
-4. Ejecutar **una única corrida de evaluación final** sobre el set sellado comparando los 6 sistemas y ablaciones pre-registradas.
-5. **Si tras mirar los resultados se ajusta cualquier cosa**, ese conjunto deja de estar sellado y se requiere una ventana futura nueva.
+## 6. Protocolo definitivo de métricas e integridad
 
-### Limitación de infraestructura actual
+- **Ranking (decisión de pick):** `Δpct (W − L)` con IC95% pareado por partida, `Top-1 / Top-3 / Top-5 / Top-10`, diferencias pareadas `A − B` con IC95% sobre la **cohorte común**, y `topKWinRate` etiquetado explícitamente como **correlación (NO accuracy convencional)**.
+- **Predicción probabilística (separada del ranking):** `Brier Score` (vs constante $p_0$), `Log Loss` (vs $p_0$), `ECE` (10 bins) y tabla de calibración.
+- **Integridad registrada en `metadataAudit`:** `trainManifest`, `testManifest`, `commonEvalManifest` (`matchIdsSha256`, `observationsSha256`, `conditions`), `sealedManifest`, versiones de `proMeta`, `ladderMeta`, `ladderRelations`, `ddragonAbilityFacts`, `capabilityRegistry`, `empiricalTargetPatch` y `patchChanges`.
 
-Hoy no existe almacenamiento separado con control de acceso (permisos IAM / repositorio privado aparte) que impida técnicamente a un desarrollador abrir `.cache/ladder` en CI. Mientras tanto, la protección realista consiste en:
-- `assertNoSealedOverlap` (guardia por `sha256` + `matchId` en `trainLogisticRecommender` y `selectLambdaTemporalCV`).
-- Obligatoriedad de `DM_LADDER_META_FILE` cuando se usa `--holdout-dir` (falla con código 2 en lugar de recurrir a `src/data/ladderMeta.json` global).
-- Disciplina de congelar y evaluar el set sellado en un `workflow_dispatch` explícito y único, distinto del cron semanal.
+## 7. Orden de ejecución en CI (`.github/workflows/recommender-eval.yml`)
 
-## 3. Auditoría de aislamiento temporal por fuente de estadísticas
+### Primera ejecución (línea base e integridad)
+- Parámetros: `experimental_logistic: false`, y opcionalmente `disable_pro_meta: true` para comparación histórica sin señal pro.
+- Verificar en el artefacto fusionado (`eval_rec_merged.json`):
+  1. `supportSource` aislado (no global).
+  2. `metadataAudit.ladderMeta.envOverride` apunta a `.cache/holdout/ladderMeta.json` (`allowGlobalMeta: false`).
+  3. `metadataAudit.proMeta.temporalOverlapWithTest === false` (o `disabled: true`).
+  4. `commonCohort.manifest.droppedObservationCount === 0` (o documentado y justificado).
+  5. Shards sin solapamiento de `matchIds` (validado automáticamente por `merge_eval_shards.ts`).
+- **Compuerta:** si falla cualquiera de estos controles, **NO** ejecutar la segunda etapa.
 
-| Fuente / Feature | De qué partidas se construye | Período | Etapa de uso | ¿Puede contaminarse con val/test? | Mitigación implementada |
-|---|---|---|---|---|---|
-| `roleWR` (logística y baseline WR) | `trainEntries` (`ts < cutMs`) | Solo entrenamiento | Entrenamiento (LOO exacto) e inferencia | **No** | `assertNoSealedOverlap`, `matchId` único exigido para LOO, orden cronológico previo a `maxFast`. |
-| `supportFeature` (`role_wr_log_support`) | `trainEntries` | Solo entrenamiento | Opcional (`false` por defecto) | **No** (riesgo de sesgo por popularidad, no temporal) | Separado de `roleWR` y desactivado por defecto. |
-| `laneMatchup` (logística y `wr+lane`) | `trainEntries` | Solo entrenamiento | Entrenamiento (LOO exacto) e inferencia | **No** | Solo lee rivales **visibles** en `draft`; LOO exacto descuenta la partida en entrenamiento. |
-| `allySynergy` (logística y `wr+lane+syn`) | `trainEntries` | Solo entrenamiento | Entrenamiento (LOO exacto) e inferencia | **No** | Solo lee aliados **visibles** en los 4 pares canónicos; LOO exacto. |
-| `crossEnemy` (opcional, OFF) | `trainEntries` | Solo entrenamiento | Opcional en logística | **No** | LOO exacto; apagada por defecto. |
-| `compFeatures` (`CanonicalChampionIR`) | Metadatos estáticos de habilidades/atributos de campeones | Estático (sin resultados de partidas) | Logística | **No** (verificado: 0 imports de `ladderMeta`/`ladderRelations`/`proMeta` en `src/engines/canonical/` y `src/research/attributeFeatures.ts`) | Riesgo residual menor si un parche futuro reworkea un campeón y se evalúan parches viejos con IR actual. |
-| `bySupport` (`computeMatchSupport`) | `holdoutDir/ladderRelations.json` | Solo entrenamiento cuando existe | Solo corte de reporte (`bySupport`), nunca en rankers | **Antes sí (fallback silencioso a global)** → **Corregido** | Con `--holdout-dir`, si falta `holdoutDir/ladderRelations.json`, llama `setLadderRelationsForTest(null, null)` y desactiva `bySupport` explícitamente. |
-| Motor determinista (`engineRanker`) y `hybrid75` | `DM_LADDER_META_FILE` (`holdoutDir/ladderMeta.json`) + `proMeta.json` estático | Solo entrenamiento si se define env var | Evaluación de motor e híbridos | **Antes sí (fallback a `src/data/ladderMeta.json` si faltaba env var)** → **Mitigado** | `eval_recommender.ts` exige `DM_LADDER_META_FILE` bajo `--holdout-dir` (falla con exit 2 salvo `--allow-global-meta`). **Riesgo residual:** `proMeta.json` es estático y podría solaparse temporalmente si no se filtra. |
-| Contracción y priors (`p0`, `K`) | `p0` de `trainEntries`; `K` fijos pre-registrados (`40/30/30/60`) | Solo entrenamiento / fijos | Entrenamiento e inferencia | **No** | Sin ajuste con el set de test. |
-| Selección de `λ` (`selectLambdaTemporalCV`) | Split cronológico interno dentro de `trainEntries` (75/25) | Solo entrenamiento | Previo al ajuste final | **No** | Propaga `sealedManifestGuard` y `sealedMatchIds` al CV interno. |
-
-## 4. Reglas del modelo aprendido (experimental)
-
-- Permanece **desactivado por defecto** (`--experimental-logistic`) y no reemplaza al motor de producción sin aprobación explícita.
-- Las probabilidades predichas son **asociacionales**, no efectos causales de cambiar el pick.
-- Las métricas de **ranking** (`Δpct` con IC95%, `Top-1/3/5/10`, y `topKWinRate` marcado como correlación) se reportan **siempre separadas** de las métricas **probabilísticas** (`Brier`, `Log Loss`, `ECE`, tabla de calibración).
-
-## 5. Exportador por partida
-
-`scripts/eval_recommender.ts --export-picks <archivo.jsonl>` usa escritura síncrona atómica (`openSync/writeSync/closeSync` en `try/finally`) y guarda por cada pick y sistema: `ranker`, `scope`, `matchId`, `patch`, `timestampMs`, `side`, `role`, `actualChampionId`, `visiblePicks`, `bans`, `visibleBlue`, `visibleRed`, `blueBans`, `redBans`, `inRanked`, `revealK`, `pickOrderMode`, `rank`, `poolSize`, `percentile`, `top5` y `won`. No altera ninguna métrica.
-
-## 6. Pendiente
-
-- Ejecutar evaluación real en CI con `.cache/ladder` y `--experimental-logistic` (solo tras verificar aislamiento de `holdoutDir`).
-- Captura de *snapshots* de rango individual de `league-v4` al momento de ingesta (hoy solo se guarda pertenencia a Diamante IV+).
-- Logs reales de orden de draft (`pickOrder`) para reemplazar `pickOrderMode: 'simulated'`.
+### Segunda ejecución (modelo experimental y ablaciones)
+- Parámetros: `experimental_logistic: true` (mismo `disable_pro_meta` que en la primera ejecución para comparabilidad).
+- Revisa:
+  - `commonCohort` (los **6 sistemas** sobre exactamente las mismas observaciones + todos los pares `A − B` con IC95%).
+  - `experimentalLogistic.probabilistic` (cohorte común) separado de `experimentalLogistic.probabilisticFast` (nivel rápido).
+  - Ablaciones sobre cohorte común, incluyendo `solo roleWR`, `roleWR + support` y variante sin `compFeatures`.
+- El conjunto sellado permanece inaccesible para ajustes de hiperparámetros o features.

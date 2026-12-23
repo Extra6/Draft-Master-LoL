@@ -22057,6 +22057,9 @@ var K_WR = 30;
 var key = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 var champIndex = new Map(Object.keys(DATA.champions).map((id) => [key(id), id]));
 var resolve = (id) => champIndex.get(key(id)) || null;
+function isProMetaDisabled() {
+  return typeof process !== "undefined" && process.env?.DM_DISABLE_PRO_META === "1";
+}
 var PRO_SOURCE = {
   games: DATA.meta.games,
   window: `${DATA.meta.dateRange[0] ?? "?"} \u2192 ${DATA.meta.dateRange[1] ?? "?"}`,
@@ -22064,6 +22067,7 @@ var PRO_SOURCE = {
 };
 var champCache = /* @__PURE__ */ new Map();
 function proChampion(id) {
+  if (isProMetaDisabled()) return null;
   const k = key(id);
   if (champCache.has(k)) return champCache.get(k);
   const rid = resolve(id);
@@ -22110,24 +22114,29 @@ function fromCounts(c, min, k) {
   return { n, winRate: wr, rawWinRate: w / n, edge: wr - 0.5, reliable: n >= min * 3 };
 }
 function proLaneMatchup(role, a, b) {
+  if (isProMetaDisabled()) return null;
   const ra = resolve(a), rb = resolve(b);
   if (!ra || !rb) return null;
   return fromCounts(DATA.lane[`${role}|${ra}|${rb}`], PRO_MIN_MATCHUP_GAMES, K_WR);
 }
 function proBotDuo(adc, sup) {
+  if (isProMetaDisabled()) return null;
   const ra = resolve(adc), rs = resolve(sup);
   if (!ra || !rs) return null;
   return fromCounts(DATA.botDuo[`${ra}|${rs}`], PRO_MIN_PAIR_GAMES, K_WR);
 }
 function proJungleMid(jng, mid) {
+  if (isProMetaDisabled()) return null;
   const a = resolve(jng), b = resolve(mid);
   return a && b ? fromCounts(DATA.jngMid[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
 }
 function proTopJungle(top, jng) {
+  if (isProMetaDisabled()) return null;
   const a = resolve(top), b = resolve(jng);
   return a && b ? fromCounts(DATA.topJng[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
 }
 function proJungleSupport(jng, sup) {
+  if (isProMetaDisabled()) return null;
   const a = resolve(jng), b = resolve(sup);
   return a && b ? fromCounts(DATA.jngSup[`${a}|${b}`], PRO_MIN_PAIR_GAMES, K_WR) : null;
 }
@@ -22139,6 +22148,7 @@ function proFirstRotationBaseline() {
   return meanFirstRot;
 }
 function proSupportGivenAdc(adc) {
+  if (isProMetaDisabled()) return null;
   const ra = resolve(adc);
   const c = ra ? DATA.champions[ra] : null;
   if (!ra || !c || c.nw < PRO_MIN_CHAMP_GAMES * 2) return null;
@@ -22156,11 +22166,13 @@ function proPriority(id) {
 }
 var proBlueWinRate = DATA.meta.blueWinRate;
 function proTopPriority(n) {
+  if (isProMetaDisabled()) return [];
   return Object.keys(DATA.champions).filter((id) => proChampion(id)?.reliable).sort((a, b) => (proPriority(b) ?? 0) - (proPriority(a) ?? 0) || a.localeCompare(b)).slice(0, n);
 }
 var PRO_MIN_PHASE_GAMES = 12;
 var K_PHASE = 25;
 function proLanePhase(id, role) {
+  if (isProMetaDisabled()) return null;
   const cid = resolve(id);
   const row = cid ? DATA.lanePhase?.[`${cid}|${role}`] : void 0;
   if (!row || row[0] < PRO_MIN_PHASE_GAMES) return null;
