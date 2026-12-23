@@ -20,6 +20,7 @@ import { masterCount, type LadderMatch } from '../src/ladder/aggregate';
 import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 import { ladderVs, setLadderRelationsForTest } from '../src/utils/ladderRelations';
 import {
+  setPickExporter,
   computeTrainingRoleStats,
   splitTrainTest,
   sampleEvenly,
@@ -67,6 +68,13 @@ const [shardIdx, shardCount] = (() => {
 const maxFast = Math.max(maxMatches * shardCount, Number(arg('max-fast', String(maxMatches * shardCount))));
 const minMaster = Number(arg('min-master', String(DEFAULT_MIN_MASTER)));
 const jsonOut = arg('json', '');
+// --export-picks <archivo.jsonl>: un registro por pick evaluado y por sistema (draft visible, ranking top-5, percentil, resultado).
+const exportPicks = arg('export-picks', '');
+if (exportPicks) {
+  const stream = fs.createWriteStream(exportPicks);
+  setPickExporter((r) => { stream.write(JSON.stringify(r) + '\n'); });
+  process.on('exit', () => { setPickExporter(null); stream.end(); });
+}
 const CUT_MS: number = holdoutDir ? JSON.parse(fs.readFileSync(path.join(holdoutDir, 'cut.json'), 'utf8')).cutMs : 0;
 const trainFrac = Math.min(0.9, Math.max(0.1, Number(arg('train-frac', '0.7'))));
 

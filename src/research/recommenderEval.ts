@@ -329,6 +329,31 @@ function summarizeSlice(label: string, obs: readonly PickObservation[]): SliceMe
   };
 }
 
+/** Registro por pick evaluado (para auditoría/exportación). No afecta ninguna métrica. */
+export interface PickExportRecord {
+  ranker: string;
+  matchId: string;
+  patch: string;
+  timestampMs: number;
+  side: Side;
+  role: Role;
+  /** Campeón realmente elegido (el que se ocultó). */
+  actualChampionId: string;
+  /** Picks de los otros 9 visibles en el momento evaluado. */
+  visiblePicks: number;
+  bans: number;
+  rank: number;
+  poolSize: number;
+  percentile: number;
+  /** Primeros 5 del ranking del sistema evaluado. */
+  top5: string[];
+  /** El equipo del pick evaluado ganó la partida. */
+  won: boolean;
+}
+let pickExporter: ((r: PickExportRecord) => void) | null = null;
+/** Registra (o quita con null) un exportador global; sin él el costo es nulo. */
+export function setPickExporter(fn: ((r: PickExportRecord) => void) | null): void { pickExporter = fn; }
+
 /**
  * Ejecuta el benchmark completo de un recomendador sobre las partidas dadas.
  */
@@ -403,6 +428,15 @@ export function evaluateRecommender(
           available.length
         );
 
+        if (pickExporter) {
+          pickExporter({
+            ranker: name, matchId: entry.id, patch: entry.patch || 'unknown', timestampMs: entry.timestampMs, side, role,
+            actualChampionId: targetSlot.championId,
+            visiblePicks: [...draft.bluePicks, ...draft.redPicks].filter((x) => x.championId).length,
+            bans: entry.blueBans.length + entry.redBans.length,
+            rank, poolSize: available.length, percentile, top5: ranked.slice(0, 5).map(String), won: sideWon,
+          });
+        }
         obs.push({
           matchIdx: mIdx,
           role,
