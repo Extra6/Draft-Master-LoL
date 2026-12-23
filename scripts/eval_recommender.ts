@@ -112,6 +112,7 @@ const POS: Record<string, Role> = {
 let supportEnabled = true;
 let supportSource = 'bundled_ladderRelations';
 let ladderMetaSha256: string | null = null;
+let ladderRelationsSha256: string | null = null;
 
 function computeMatchSupport(blue: { championId: string; role: Role }[], red: { championId: string; role: Role }[]): number {
   if (!supportEnabled) return 0;
@@ -158,10 +159,12 @@ function validateAndConfigureHoldout(): void {
   const relFile = path.join(holdoutDir, 'ladderRelations.json');
   if (fs.existsSync(relFile)) {
     try {
-      const parsedRel = JSON.parse(fs.readFileSync(relFile, 'utf8')) as Record<string, unknown>;
+      const rawRel = fs.readFileSync(relFile, 'utf8');
+      const parsedRel = JSON.parse(rawRel) as Record<string, unknown>;
       if (!parsedRel || typeof parsedRel !== 'object' || Array.isArray(parsedRel) || !parsedRel.meta || !parsedRel.relations) {
         throw new Error('faltan objetos meta/relations');
       }
+      ladderRelationsSha256 = crypto.createHash('sha256').update(rawRel).digest('hex');
       setLadderRelationsForTest(parsedRel as never, null);
       supportEnabled = true;
       supportSource = `holdout_isolated (${relFile})`;
@@ -763,7 +766,7 @@ function main(): void {
       experimentalLogistic,
       cutMs: holdoutDir ? CUT_MS : 0,
     },
-    ladderRelations: { supportSource },
+    ladderRelations: { supportSource, sha256: ladderRelationsSha256 },
     canonicalAttributes: {
       dataDragonVersion: DATA_DRAGON_VERSION,
       capabilityRegistryVersion: '16.19.1',

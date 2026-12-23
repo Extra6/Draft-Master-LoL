@@ -148,6 +148,7 @@ const refTrainManifestSha = s0.metadataAudit?.manifests?.trainManifest?.sha256 ?
 const refEnvOverride = s0.metadataAudit?.ladderMeta?.envOverride ?? null;
 const refAllowGlobalMeta = s0.metadataAudit?.ladderMeta?.allowGlobalMeta ?? null;
 const refLadderMetaSha = s0.metadataAudit?.ladderMeta?.sha256 ?? null;
+const refLadderRelationsSha = s0.metadataAudit?.ladderRelations?.sha256 ?? null;
 const refProDisabled = s0.metadataAudit?.proMeta?.disabled ?? null;
 const refEvalConfig = s0.metadataAudit?.evalConfig ? JSON.stringify(s0.metadataAudit.evalConfig) : null;
 const refTestCount = s0.testCount ?? null;
@@ -179,6 +180,13 @@ for (const s of shards) {
   if (refLadderMetaSha !== null || lmSha !== null) {
     if (lmSha !== refLadderMetaSha) {
       console.error(`ERROR: ladderMeta.sha256 distinto en shard ${idx} (${lmSha} vs ${refLadderMetaSha}); no se fusiona.`);
+      process.exit(2);
+    }
+  }
+  const lrSha = s.metadataAudit?.ladderRelations?.sha256 ?? null;
+  if (refLadderRelationsSha !== null || lrSha !== null) {
+    if (lrSha !== refLadderRelationsSha) {
+      console.error(`ERROR: ladderRelations.sha256 distinto en shard ${idx} (${lrSha} vs ${refLadderRelationsSha}); no se fusiona.`);
       process.exit(2);
     }
   }

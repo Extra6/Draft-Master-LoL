@@ -123,6 +123,10 @@ function makeShard(overrides: Record<string, unknown> & { index: number; matchId
         allowGlobalMeta: false,
         sha256: 'lm_sha_bbb',
       },
+      ladderRelations: {
+        supportSource: 'holdout_ladderRelations',
+        sha256: 'lr_sha_ccc',
+      },
       proMeta: { disabled: true },
       evalConfig: {
         trainFrac: 0.7,
@@ -391,6 +395,16 @@ const rejectionCases: Array<{ name: string; mutate: (s1: ReturnType<typeof makeS
     name: 'rechaza ladderMeta.sha256 distinto (exit 2)',
     mutate: (s1) => { s1.metadataAudit.ladderMeta.sha256 = 'lm_sha_DIFFERENT'; },
     expectedStderr: /ladderMeta\.sha256/,
+  },
+  {
+    name: 'rechaza ladderRelations.sha256 distinto aunque supportSource sea idéntico (exit 2)',
+    mutate: (s1) => { s1.metadataAudit.ladderRelations.sha256 = 'lr_sha_DIFFERENT'; },
+    expectedStderr: /ladderRelations\.sha256/,
+  },
+  {
+    name: 'rechaza ladderRelations.sha256 ausente en un shard cuando otro lo tiene (exit 2)',
+    mutate: (s1) => { s1.metadataAudit.ladderRelations.sha256 = null as unknown as string; },
+    expectedStderr: /ladderRelations\.sha256/,
   },
   {
     name: 'rechaza proMeta.disabled distinto (exit 2)',
