@@ -10,7 +10,7 @@ import type { AppSection } from "../teamPrep/types";
 const ROLES = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"] as const;
 import { shareUrl, draftSummaryText, renderDraftPng } from "../utils/draftShare";
 import { motion } from "motion/react";
-import { Search, RotateCcw, XCircle, Brain, Sword, Shield, Settings, Star, Shuffle, X, GraduationCap, Cpu, Clock, Link2, Target, Download, Activity, Globe } from "lucide-react";
+import { Search, RotateCcw, XCircle, Brain, Sword, Shield, Settings, Star, Shuffle, X, GraduationCap, Clock, Link2, Target, Download, Activity, Globe } from "lucide-react";
 import { DRAFT_ORDER } from "../types";
 import { getChampIconUrl, handleChampIconError } from "../services/lolService";
 import { useTranslation } from "../i18n";
@@ -29,7 +29,6 @@ export interface SettingsModalProps {
   handleUndo: () => unknown;
   isBuilderMode: boolean;
   isCompetitiveMode: boolean;
-  offlineMode: boolean;
   setAutoBanSearchTerm: (v: string) => void;
   setComfortSearchTerm: (v: string) => void;
   setShareNote: (v: string | null) => void;
@@ -41,14 +40,13 @@ export interface SettingsModalProps {
   showConfig: boolean;
   showLobby: boolean;
   toggleBuilderMode: () => unknown;
-  toggleOfflineMode: () => unknown;
   userSettings: UserSettings;
   canInstallApp?: boolean;
   onInstallApp?: () => void;
   onOpenDiagnostics?: () => void;
 }
 
-export function SettingsModal({ activeSection, autoBanSearchTerm, champions, comfortSearchTerm, draft, draftHistory, enterCompetitiveMode, handleAnalyzeComp, handleAutoFillRandom, handleFetchLearningSummary, handleUndo, isBuilderMode, isCompetitiveMode, offlineMode, setAutoBanSearchTerm, setComfortSearchTerm, setShareNote, setShowConfig, setShowDraftReplay, setShowPractice, setUserSettings, shareNote, showConfig, showLobby, toggleBuilderMode, toggleOfflineMode, userSettings, canInstallApp, onInstallApp, onOpenDiagnostics }: SettingsModalProps) {
+export function SettingsModal({ activeSection, autoBanSearchTerm, champions, comfortSearchTerm, draft, draftHistory, enterCompetitiveMode, handleAnalyzeComp, handleAutoFillRandom, handleFetchLearningSummary, handleUndo, isBuilderMode, isCompetitiveMode, setAutoBanSearchTerm, setComfortSearchTerm, setShareNote, setShowConfig, setShowDraftReplay, setShowPractice, setUserSettings, shareNote, showConfig, showLobby, toggleBuilderMode, userSettings, canInstallApp, onInstallApp, onOpenDiagnostics }: SettingsModalProps) {
   const { locale, setLocale, t } = useTranslation();
   const [textSize, setTextSize] = useState(loadTextSize);
   const modalRef = useRef<HTMLDivElement | null>(null);
@@ -279,30 +277,6 @@ export function SettingsModal({ activeSection, autoBanSearchTerm, champions, com
                     </button>
                   )}
                 </div>
-              </div>
-
-              {/* Autonomous Engine Mode */}
-              <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-[10px] font-bold uppercase tracking-widest text-lo-gold flex items-center gap-2">
-                    <Cpu className="w-3.5 h-3.5" /> {t("settings.engineModeTitle")}
-                  </h3>
-                  <p className="text-[10px] text-lo-silver/70 mt-1">
-                    {offlineMode
-                      ? t("settings.engineOfflineDesc")
-                      : t("settings.engineHybridDesc")}
-                  </p>
-                </div>
-                <button
-                  onClick={toggleOfflineMode}
-                  className={`px-3.5 py-2 rounded-lg text-[10px] font-mono font-bold uppercase border shrink-0 transition-all ${
-                    offlineMode
-                      ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
-                      : "bg-lo-gold/15 border-lo-gold/40 text-lo-gold"
-                  }`}
-                >
-                  {offlineMode ? t("settings.engineOfflineBtn") : t("settings.engineHybridBtn")}
-                </button>
               </div>
 
               {/* Preferred Roles */}

@@ -90,8 +90,9 @@ export function useCloudSync(ctx: CloudSyncContext) {
     saveTacticalHistory(bundle.tacticalHistory);
     setSavedCompositions(bundle.savedCompositions);
     persistSavedComps(bundle.savedCompositions);
-    setOfflineMode(bundle.autonomousOfflineMode);
-    setAutonomousOfflineMode(bundle.autonomousOfflineMode);
+    // El motor es uno solo: ya no existe el modo "solo offline"; se ignora el valor guardado.
+    setOfflineMode(false);
+    setAutonomousOfflineMode(false);
     setCloudRevision(bundle.revision);
     setCloudUpdatedAt(bundle.updatedAt);
     queueMicrotask(() => {

@@ -83,7 +83,6 @@ import {
   learningSummaryLocal,
   simulateAiTurn as simulateAiTurnService,
   generateDraftLearningSummary,
-  isAutonomousOfflineMode,
   setAutonomousOfflineMode,
 } from "./services/geminiService";
 import {
@@ -422,7 +421,9 @@ export default function App() {
   const [showCompBuilderLab, setShowCompBuilderLab] = useState(false);
   const [showDraftReplay, setShowDraftReplay] = useState(false);
   const [showImportMatch, setShowImportMatch] = useState(false);
-  const [offlineMode, setOfflineMode] = useState<boolean>(() => isAutonomousOfflineMode());
+  const [offlineMode, setOfflineMode] = useState<boolean>(false);
+  // Limpia un "solo offline" que hubiera quedado guardado cuando existía el selector.
+  useEffect(() => { setAutonomousOfflineMode(false); }, []);
   const [userSettings, setUserSettings] = useState<UserSettings>({
     preferredRoles: [],
     comfortChampions: [],
@@ -482,12 +483,6 @@ export default function App() {
     teamPrepWorkspace, setTeamPrepWorkspace, tacticalHistory, setTacticalHistory, savedCompositions, setSavedCompositions,
     offlineMode, setOfflineMode, userSettings, setUserSettings,
   });
-
-  function toggleOfflineMode() {
-    const next = !offlineMode;
-    setOfflineMode(next);
-    setAutonomousOfflineMode(next);
-  }
 
   function handleClearTacticalHistory() {
     clearTacticalHistory();
@@ -3661,10 +3656,10 @@ export default function App() {
             activeSection={activeSection} autoBanSearchTerm={autoBanSearchTerm} champions={champions} comfortSearchTerm={comfortSearchTerm}
             draft={draft} draftHistory={draftHistory} enterCompetitiveMode={enterCompetitiveMode} handleAnalyzeComp={handleAnalyzeComp}
             handleAutoFillRandom={handleAutoFillRandom} handleFetchLearningSummary={handleFetchLearningSummary} handleUndo={handleUndo}
-            isBuilderMode={isBuilderMode} isCompetitiveMode={isCompetitiveMode} offlineMode={offlineMode}
+            isBuilderMode={isBuilderMode} isCompetitiveMode={isCompetitiveMode}
             setAutoBanSearchTerm={setAutoBanSearchTerm} setComfortSearchTerm={setComfortSearchTerm} setShareNote={setShareNote}
             setShowConfig={setShowConfig} setShowDraftReplay={setShowDraftReplay} setShowPractice={setShowPractice} setUserSettings={setUserSettings}
-            shareNote={shareNote} showConfig={showConfig} showLobby={showLobby} toggleBuilderMode={toggleBuilderMode} toggleOfflineMode={toggleOfflineMode} userSettings={userSettings}
+            shareNote={shareNote} showConfig={showConfig} showLobby={showLobby} toggleBuilderMode={toggleBuilderMode} userSettings={userSettings}
             canInstallApp={pwa.canInstall}
             onInstallApp={() => void pwa.triggerInstall()}
             onOpenDiagnostics={() => setShowDiagnostics(true)}
