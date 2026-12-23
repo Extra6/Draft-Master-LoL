@@ -50,6 +50,8 @@ export interface CandidateOptions {
   screenExtra?: number;
   teamPrep?: SandboxDecisionContext;
   competitiveMode?: boolean;
+  /** Evaluación universal de roles (Tanda 4B): evita descartes automáticos por rol tradicional. */
+  universalRoles?: boolean;
 }
 
 /**
@@ -110,15 +112,18 @@ export function generateCandidates(
       const rivalNeeds = urgentNeedsOf(draft, rival, ctx.roster);
       const contextualRanked: { id: string; score: number }[] = [];
       const focusTargetRoles = opts.onlyRoles?.length ? opts.onlyRoles : undefined;
+      const useUniversal = Boolean(opts.universalRoles || ctx.universalRoles);
       for (const champ of ctx.roster) {
         if (taken.has(norm(champ.id)) || ids.has(champ.id)) continue;
         let bestQ = 0;
         const scanRoles = focusTargetRoles && focusTargetRoles.some(r => rolesR.includes(r))
-          ? rolesR.filter(r => focusTargetRoles.includes(r) || getRoleViabilityAssessment(champ.id, r, champ.tags).tier !== 'NON_VIABLE')
+          ? rolesR.filter(r => useUniversal || focusTargetRoles.includes(r) || getRoleViabilityAssessment(champ.id, r, champ.tags).tier !== 'NON_VIABLE')
           : rolesR;
         for (const r of scanRoles) {
-          const tier = getRoleViabilityAssessment(champ.id, r, champ.tags).tier;
-          if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
+          if (!useUniversal) {
+            const tier = getRoleViabilityAssessment(champ.id, r, champ.tags).tier;
+            if (tier === 'NON_VIABLE' || tier === 'OFF_META_PLAYABLE' || tier === 'STRUCTURALLY_COSTLY') continue;
+          }
           const q = quickGain(draft, rival, champ.id, r, rivalNeeds);
           if (q > bestQ) bestQ = q;
         }
@@ -228,6 +233,7 @@ export function generateCandidates(
       if (!occupant?.championId) continue;
       const occProf = getChampionRoleProfile(occupant.championId);
       const validDest = allOpen.find(openR => {
+        if (opts.universalRoles || ctx.universalRoles) return true;
         if (!occProf.plausibleRoles.includes(openR)) return false;
         const tier = getRoleViabilityAssessment(occupant.championId!, openR, []).tier;
         return tier !== 'NON_VIABLE' && tier !== 'STRUCTURALLY_COSTLY';
@@ -301,13 +307,14 @@ export function generateCandidates(
         }
       }
     }
+    const useUniversal = Boolean(opts.universalRoles || ctx.universalRoles);
     for (const id of ids) {
-      if (getRoleViabilityAssessment(id, role, []).tier === 'NON_VIABLE' && !restrict) continue;
-      const flex = contextualFlexValuation(draft, side, id, role).bonus;
+      if (!useUniversal && getRoleViabilityAssessment(id, role, []).tier === 'NON_VIABLE' && !restrict) continue;
+      const flex = contextualFlexValuation(draft, side, id, role, useUniversal ? { universalRoles: true } : undefined).bonus;
       const useMastery = Boolean(tp?.masteryAware || opts.competitiveMode);
       const teamFlexBonus =
         tp && side === tp.ownSide
-          ? (evaluateTeamFlexCoverage(draft, side, id, role, tp, opts.competitiveMode)?.bonus ?? 0) * 0.6
+          ? (evaluateTeamFlexCoverage(draft, side, id, role, tp, opts.competitiveMode, useUniversal)?.bonus ?? 0) * 0.6
           : 0;
       const prepNudge =
         tp && side === tp.ownSide

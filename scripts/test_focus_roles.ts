@@ -5,10 +5,9 @@
  */
 import { DraftState, Role } from '../src/types';
 import { recommendDecision } from '../src/engines/decision';
-import { getRoleViabilityAssessment } from '../src/utils/championRoles';
+import { classifyUniversalRoleEvidence, getChampionRoleProfile, getRoleViabilityAssessment } from '../src/utils/championRoles';
 import { openRolesOf } from '../src/engines/decision/draftModel';
 import { proChampion, proRoles } from '../src/utils/proMeta';
-import { getChampionRoleProfile } from '../src/utils/championRoles';
 import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
 
 let failed = 0;
@@ -26,8 +25,9 @@ const partial = (): DraftState => {
   return d;
 };
 
-// Coherencia con los datos pro: un campeón que los profesionales (muestra fuerte) casi nunca juegan en un rol no puede ser viable ahí
-// (caso real: Varus MID y Karma MID, con 0.4% y 0.8% de partidas pro, aparecían como bans de foco MID).
+// Coherencia pro vs SoloQ (Tanda 4B): la ausencia de picks pro (<2%) NO debe bloquear un rol con
+// evidencia sólida en SoloQ Diamante 4+ (≥30 partidas, ≥7% cuota propia, sin evidencia negativa),
+// pero sigue dejando fuera de flex a los roles con <2% pro y sin evidencia suficiente de ladder.
 {
   let checked = 0, violations: string[] = [];
   for (const c of OFFICIAL_173_CHAMPIONS) {
@@ -38,18 +38,26 @@ const partial = (): DraftState => {
       if (role === prim) continue;
       const share = pc.roleShare[role] ?? 0;
       if (share >= 0.02) continue;
+      const ev = classifyUniversalRoleEvidence(c.id, role, c.tags);
+      if (ev.games >= 30 && ev.ownRoleShare >= 0.07 && ev.confidenceTier !== 'NEGATIVE_EVIDENCE') continue;
       checked++;
       const tier = getRoleViabilityAssessment(c.id, role, c.tags).tier;
-      if (tier === 'VIABLE_FLEX' || tier === 'SITUATIONAL_FLEX') violations.push(`${c.id} ${role} (${(share * 100).toFixed(1)}% pro) = ${tier}`);
+      if (tier === 'VIABLE_FLEX' || tier === 'SITUATIONAL_FLEX') violations.push(`${c.id} ${role} (${(share * 100).toFixed(1)}% pro, ${ev.games.toFixed(1)} ladder) = ${tier}`);
     }
   }
-  ok(violations.length === 0, `Ningún campeón con <2% de partidas pro en un rol (muestra fuerte) es flex en ese rol (${checked} casos)${violations.length ? ': ' + violations.slice(0, 8).join('; ') : ''}`);
+  ok(violations.length === 0, `Ningún campeón con <2% pro y sin respaldo sólido en SoloQ es flex (${checked} casos)${violations.length ? ': ' + violations.slice(0, 8).join('; ') : ''}`);
   ok(getRoleViabilityAssessment('Varus', 'MID', []).tier === 'OFF_META_PLAYABLE' && getRoleViabilityAssessment('Karma', 'MID', []).tier === 'OFF_META_PLAYABLE', 'Varus MID y Karma MID quedan fuera de lo viable');
   for (const competitive of [true, false]) {
     const rep = recommendDecision(empty(), undefined, { preset: 'RAPIDO', competitiveMode: competitive, onlyRoles: ['MID'] } as any);
     const names = [rep.best, ...rep.alternatives].filter(Boolean).map((o) => o!.action.championId);
-    const wrong = names.filter((id) => { const r = proRoles(id, 0); const sh = r?.find((x) => x.role === 'MID')?.share; return sh !== undefined && sh < 0.02; });
-    ok(wrong.length === 0, `[${competitive ? 'competitivo' : 'guiado'}] foco MID no recomienda bans que no se juegan en MID: ${wrong.join(',') || 'ok'} (${names.join(',')})`);
+    const wrong = names.filter((id) => {
+      const r = proRoles(id, 0);
+      const sh = r?.find((x) => x.role === 'MID')?.share;
+      if (sh === undefined || sh >= 0.02) return false;
+      const ev = classifyUniversalRoleEvidence(id, 'MID');
+      return !(ev.games >= 30 && ev.ownRoleShare >= 0.07 && ev.confidenceTier !== 'NEGATIVE_EVIDENCE');
+    });
+    ok(wrong.length === 0, `[${competitive ? 'competitivo' : 'guiado'}] foco MID no recomienda bans sin evidencia pro ni SoloQ en MID: ${wrong.join(',') || 'ok'} (${names.join(',')})`);
   }
 }
 

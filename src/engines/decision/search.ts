@@ -152,7 +152,7 @@ export class DecisionSearch {
     public opts: SearchOptions,
     public turn: ActiveTurn
   ) {
-    this.ctx = createEvalContext(roster);
+    this.ctx = createEvalContext(roster, opts.universalRoles ? { universalRoles: true } : undefined);
     this.persp = turn.side;
     this.evalLimit = opts.evalBudget;
   }
@@ -191,6 +191,7 @@ export class DecisionSearch {
         onlyRoles: this.opts.onlyRoles,
         teamPrep: this.opts.teamPrep,
         competitiveMode: this.opts.competitiveMode,
+        universalRoles: this.opts.universalRoles,
       });
       this.movesCache.set(k, m);
     }
@@ -308,6 +309,7 @@ export function* searchSteps(
     screenExtra: opts.restrictChampions?.length ? 0 : (opts.screenExtra ?? 0),
     teamPrep: opts.teamPrep,
     competitiveMode: opts.competitiveMode,
+    universalRoles: opts.universalRoles,
   });
   const legalActions = countLegalActions(draft, champs, side, turn.type);
 

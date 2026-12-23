@@ -59,8 +59,15 @@ export type RoleStanding = 'ESTABLECIDO' | 'FLEX_VIABLE' | 'SITUACIONAL' | 'EXPE
  *  SITUACIONAL  = rol fuera de sus roles plausibles pero con herramientas (tier situacional);
  *  EXPERIMENTAL = fuera de meta jugable; INCOMPATIBLE = estructuralmente costoso o no viable.
  */
-export function roleStanding(champId: string, role: Role): RoleStanding {
+export function roleStanding(champId: string, role: Role, opts?: { universalRoles?: boolean }): RoleStanding {
   const prof = getChampionRoleProfile(champId);
+  if (opts?.universalRoles) {
+    const ev = classifyUniversalRoleEvidence(champId, role);
+    if (ev.category === 'HABITUAL') return prof.primaryRole === role ? 'ESTABLECIDO' : 'FLEX_VIABLE';
+    if (ev.category === 'EMPIRICALLY_VIABLE') return 'FLEX_VIABLE';
+    if (ev.category === 'SITUATIONAL') return 'SITUATIONAL';
+    return 'EXPERIMENTAL';
+  }
   const tier = getRoleViabilityAssessment(champId, role, []).tier;
   if (tier === 'NON_VIABLE' || tier === 'STRUCTURALLY_COSTLY') return 'INCOMPATIBLE';
   if (tier === 'OFF_META_PLAYABLE') return 'EXPERIMENTAL';
@@ -92,11 +99,15 @@ export function contextualFlexValuation(
   draft: DraftState,
   side: Side,
   champId: string,
-  role: Role
+  role: Role,
+  opts?: { universalRoles?: boolean }
 ): ContextualFlexResult {
   const prof = getChampionRoleProfile(champId);
   const viabilityHere = getRoleViabilityAssessment(champId, role, []);
-  if (!prof.isFlex || viabilityHere.tier === 'NON_VIABLE' || viabilityHere.tier === 'STRUCTURALLY_COSTLY') {
+  if (!opts?.universalRoles && (!prof.isFlex || viabilityHere.tier === 'NON_VIABLE' || viabilityHere.tier === 'STRUCTURALLY_COSTLY')) {
+    return { bonus: 0, viableOpenRoles: [], deducible: false, summary: '' };
+  }
+  if (opts?.universalRoles && !prof.isFlex) {
     return { bonus: 0, viableOpenRoles: [], deducible: false, summary: '' };
   }
 
@@ -109,6 +120,7 @@ export function contextualFlexValuation(
 
   const otherViableOpen = prof.plausibleRoles.filter(r => {
     if (r === role || !myOpen.includes(r)) return false;
+    if (opts?.universalRoles) return true;
     const t = getRoleViabilityAssessment(champId, r, []).tier;
     return t === 'PRIMARY_STANDARD' || t === 'VIABLE_FLEX' || t === 'SITUATIONAL_FLEX';
   });
@@ -162,23 +174,25 @@ export function evaluateTeamFlexCoverage(
   champId: string,
   primaryRole: Role,
   teamPrep?: SandboxDecisionContext,
-  competitiveMode = false
+  competitiveMode = false,
+  universalRoles = false
 ): NonNullable<CandidateOutcome['teamFlex']> | null {
   const prof = getChampionRoleProfile(champId);
   const viabilityHere = getRoleViabilityAssessment(champId, primaryRole, []);
-  if (viabilityHere.tier === 'NON_VIABLE' || viabilityHere.tier === 'STRUCTURALLY_COSTLY') {
+  if (!universalRoles && (viabilityHere.tier === 'NON_VIABLE' || viabilityHere.tier === 'STRUCTURALLY_COSTLY')) {
     return null;
   }
 
   const myOpen = openRolesOf(draft, side);
   const otherViableOpen = prof.plausibleRoles.filter(r => {
     if (r === primaryRole || !myOpen.includes(r)) return false;
+    if (universalRoles) return true;
     const t = getRoleViabilityAssessment(champId, r, []).tier;
     return t === 'PRIMARY_STANDARD' || t === 'VIABLE_FLEX' || t === 'SITUATIONAL_FLEX';
   });
   if (otherViableOpen.length === 0) return null;
 
-  const flex = contextualFlexValuation(draft, side, champId, primaryRole);
+  const flex = contextualFlexValuation(draft, side, champId, primaryRole, universalRoles ? { universalRoles: true } : undefined);
   const allViableRoles: Role[] = [primaryRole, ...otherViableOpen];
   const useMastery = Boolean(teamPrep?.masteryAware || competitiveMode);
 
