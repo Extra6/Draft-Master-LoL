@@ -13,13 +13,16 @@ import crypto from 'node:crypto';
 import type { Champion, Role } from '../src/types';
 import {
   DEFAULT_LOGISTIC_FEATURE_CONFIG,
+  assertNoSealedOverlap,
   buildDraftForObservation,
   checkDisjointPartitions,
   computeSealedManifest,
   deserializeLogisticModel,
   evaluateProbabilisticMetrics,
+  getFeatureNames,
   makeLogisticRanker,
   predictCandidateWinProb,
+  rankCandidatesWithDetails,
   selectLambdaTemporalCV,
   serializeLogisticModel,
   trainLogisticRecommender,
@@ -276,6 +279,104 @@ function run(): void {
     assert.equal(recs.length, rep.picks);
     assert.ok(recs.every((r) => r.scope === 'experimentalLogistic' && r.pickOrderMode === 'simulated'));
     assert.ok(Number.isFinite(rep.winnerMinusLoser.meanDiff));
+  });
+
+  check('assertNoSealedOverlap y sealedMatchIds rechazan incluso 1 partida filtrada en train y CV', () => {
+    const sealedIds = new Set(test.map((e) => e.id));
+    const sealedManifest = computeSealedManifest(test);
+    const leakedTrain = [...train, test[0]];
+
+    assert.throws(() => assertNoSealedOverlap(leakedTrain, { sealedManifestGuard: sealedManifest, sealedMatchIds: sealedIds }));
+    assert.throws(() =>
+      trainLogisticRecommender(leakedTrain, MATCHUP_ONLY_CONFIG, {
+        sealedManifestGuard: sealedManifest,
+        sealedMatchIds: sealedIds,
+      })
+    );
+    assert.throws(() =>
+      selectLambdaTemporalCV(leakedTrain, MATCHUP_ONLY_CONFIG, [1, 10], {
+        sealedManifestGuard: sealedManifest,
+        sealedMatchIds: sealedIds,
+      })
+    );
+    assert.doesNotThrow(() => assertNoSealedOverlap(train, { sealedManifestGuard: sealedManifest, sealedMatchIds: sealedIds }));
+  });
+
+  check('trainLogisticRecommender rechaza matchId duplicados (protege leave-one-out exacto)', () => {
+    const dupTrain = [...train, { ...train[0] }];
+    assert.throws(() => trainLogisticRecommender(dupTrain, MATCHUP_ONLY_CONFIG, { lambda: 1 }));
+  });
+
+  check('Invariancia ante mutación de holdout: alterar testEntries no cambia el modelo ni sus predicciones', () => {
+    const modelA = trainLogisticRecommender(train, MATCHUP_ONLY_CONFIG, { lambda: 2 });
+    const draft = buildMaskedDraft(test[0], 'BLUE', 'MID', 6);
+    const pA = predictCandidateWinProb(modelA, draft, 'BLUE', 'MID', 'MidA');
+
+    // Mutar completamente test (solo simulando que un flujo externo nunca contamina train)
+    const mutatedTest = test.map((e) => ({
+      ...e,
+      blueWon: !e.blueWon,
+      blue: e.blue.map((s) => ({ ...s, championId: 'MutatedChamp' })),
+    }));
+    const modelB = trainLogisticRecommender(train, MATCHUP_ONLY_CONFIG, {
+      lambda: 2,
+      sealedMatchIds: mutatedTest.map((e) => e.id),
+    });
+    const pB = predictCandidateWinProb(modelB, draft, 'BLUE', 'MID', 'MidA');
+
+    assert.deepEqual(modelA.weights, modelB.weights);
+    assert.equal(modelA.bias, modelB.bias);
+    assert.equal(pA.prob, pB.prob);
+    assert.equal(pA.logit, pB.logit);
+  });
+
+  check('supportFeature es false por defecto (separado de roleWR puro) y opt-in al activarlo', () => {
+    assert.equal(DEFAULT_LOGISTIC_FEATURE_CONFIG.supportFeature, false);
+    assert.ok(!getFeatureNames(DEFAULT_LOGISTIC_FEATURE_CONFIG).includes('role_wr_log_support'));
+    assert.ok(!getFeatureNames(MATCHUP_ONLY_CONFIG).includes('role_wr_log_support'));
+    assert.ok(getFeatureNames({ ...MATCHUP_ONLY_CONFIG, supportFeature: true }).includes('role_wr_log_support'));
+  });
+
+  check('rankCandidatesWithDetails: orden idéntico a makeLogisticRanker, deduplica y marca lowSupportFallback', () => {
+    const model = trainLogisticRecommender(train.slice(0, 80), MATCHUP_ONLY_CONFIG, { lambda: 1 });
+    const draft = buildMaskedDraft(test[0], 'BLUE', 'MID', 9);
+    const candidates = ['MidA', 'MidB', 'MidA', 'UnseenX'];
+    const details = rankCandidatesWithDetails(model, draft, 'BLUE', 'MID', candidates, 15);
+    const ranked = makeLogisticRanker(model)({ draft, role: 'MID', side: 'BLUE', availableCandidates: candidates, entry: test[0] });
+
+    assert.equal(details.length, 3, 'debe deduplicar MidA');
+    assert.deepEqual(details.map((d) => d.id), ranked);
+    const unseen = details.find((d) => d.id === 'UnseenX')!;
+    assert.equal(unseen.support.roleGames, 0);
+    assert.equal(unseen.lowSupportFallback, true);
+    assert.ok(details.every((d) => d.prob >= 0.01 && d.prob <= 0.99));
+  });
+
+  check('Estabilidad numérica del solver y BCE exacta con señal separable extrema', () => {
+    const sep: EvalDraftEntryWithOrder[] = Array.from({ length: 120 }, (_, i) => {
+      const strongBlue = i % 2 === 0;
+      const blue = EVAL_ROLES.map((role) => ({ role, championId: strongBlue ? POOL[role][0] : POOL[role][3] }));
+      const red = EVAL_ROLES.map((role) => ({ role, championId: strongBlue ? POOL[role][3] : POOL[role][0] }));
+      return {
+        id: `sep_${String(i).padStart(4, '0')}`,
+        blue,
+        red,
+        blueBans: [],
+        redBans: [],
+        blueWon: strongBlue,
+        timestampMs: 1_760_100_000_000 + i * 60_000,
+        patch: '26.24',
+        support: 100,
+      };
+    });
+    const m = trainLogisticRecommender(sep, MATCHUP_ONLY_CONFIG, { lambda: 0.01, maxIter: 60 });
+    assert.ok(Number.isFinite(m.finalLoss) && m.finalLoss >= 0, `loss inválido: ${m.finalLoss}`);
+    assert.ok(m.weights.every(Number.isFinite) && Number.isFinite(m.bias));
+    const draft = buildMaskedDraft(sep[0], 'BLUE', 'MID', 9);
+    const pWin = predictCandidateWinProb(m, draft, 'BLUE', 'MID', POOL.MID[0]);
+    const pLose = predictCandidateWinProb(m, draft, 'BLUE', 'MID', POOL.MID[3]);
+    assert.ok(pWin.prob > pLose.prob);
+    assert.ok(pWin.prob <= 0.99 && pLose.prob >= 0.01);
   });
 
   console.log(`\ntest_logistic_recommender: ${passed}/${passed} checks passed (SOLO verificación sintética, NO validación predictiva real).`);

@@ -39,7 +39,7 @@ function mergeReports(lists: Json[][], isFast: (n: string) => boolean): Json[] {
       ...r0,
       matches: sumP('matches'), picks: sumP('picks'), offMetaPicks: sumP('offMetaPicks'),
       meanPercentile: byPicks('meanPercentile'), meanRank: byPicks('meanRank'), meanPoolSize: byPicks('meanPoolSize'),
-      top1Rate: byPicks('top1Rate'), top3Rate: byPicks('top3Rate'), top5Rate: byPicks('top5Rate'), inRankedRate: byPicks('inRankedRate'),
+      top1Rate: byPicks('top1Rate'), top3Rate: byPicks('top3Rate'), top5Rate: byPicks('top5Rate'), top10Rate: byPicks('top10Rate'), inRankedRate: byPicks('inRankedRate'),
       winnerMeanPct: wavg(parts.map((r) => [r.winnerMeanPct, r.matches] as [number, number])),
       loserMeanPct: wavg(parts.map((r) => [r.loserMeanPct, r.matches] as [number, number])),
       winnerMinusLoser: poolPairedDiffCI(parts.map((r) => r.winnerMinusLoser)),
@@ -83,13 +83,46 @@ const temporalSummary = (shards[0].temporalSummary ?? []).map((w0: Json, i: numb
   };
 });
 
+const isFastLogPaired = (a: string, b: string) => a === 'logistic_L2' && (b === 'winrate' || b.startsWith('wr+'));
+let mergedLogistic: Json | undefined;
+if (shards.some((s) => s.experimentalLogistic?.enabled)) {
+  const l0 = shards[0].experimentalLogistic;
+  if (l0?.enabled) {
+    const manifestHash = l0.testManifest?.sha256;
+    const mismatch = shards.find((s) => s.experimentalLogistic?.testManifest?.sha256 && s.experimentalLogistic.testManifest.sha256 !== manifestHash);
+    if (mismatch) {
+      console.error('ERROR: los shards tienen testManifest.sha256 distintos para experimentalLogistic; no se fusiona.');
+      process.exit(2);
+    }
+    const logPaired = (l0.paired ?? []).map((p0: Json) => {
+      if (isFastLogPaired(p0.nameA, p0.nameB)) return p0;
+      const parts = shards.map((s) => (s.experimentalLogistic?.paired ?? []).find((p: Json) => p.nameA === p0.nameA && p.nameB === p0.nameB)).filter(Boolean) as Json[];
+      return {
+        ...p0,
+        matches: parts.reduce((s, p) => s + p.matches, 0),
+        meanDeltaA: wavg(parts.map((p) => [p.meanDeltaA, p.matches] as [number, number])),
+        meanDeltaB: wavg(parts.map((p) => [p.meanDeltaB, p.matches] as [number, number])),
+        diffAminusB: poolPairedDiffCI(parts.map((p) => p.diffAminusB)),
+        mergedShards: parts.length,
+      };
+    });
+    mergedLogistic = { ...l0, paired: logPaired };
+  }
+}
+
 const pp = (v: number) => (Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${(v * 100).toFixed(2)} pp` : 'n/a');
 const ci = (c: Json) => `${pp(c.meanDiff)} [${pp(c.ciLow)}, ${pp(c.ciHigh)}] (n=${c.n})`;
 console.log(`Fusionados ${shards.length} shards (${shards.map((s) => s.shard?.index ?? '?').join(', ')}).`);
 console.log(`Partidas rápidas: ${shards[0].testCount} · partidas del motor (suma): ${shards.reduce((s, x) => s + (x.engineTestCount ?? 0), 0)}`);
+if (shards[0].supportSource) console.log(`Fuente de soporte (bySupport): ${shards[0].supportSource}`);
 console.log('\n== Δpct(W−L) por ranker ==');
 for (const r of reports) console.log(`  ${String(r.name).padEnd(78)} ${ci(r.winnerMinusLoser)}`);
-console.log('\n== Win rate del equipo según el rango de su pick real (top K) — mismo criterio que el benchmark de winrate.gg ==');
+console.log('\n== Ranking hit-rate (Top-1/3/5/10) ==');
+for (const r of reports) {
+  const fmt = (x: number) => (Number.isFinite(x) ? `${(x * 100).toFixed(1)}%` : 'n/a');
+  console.log(`  ${String(r.name).slice(0, 60).padEnd(60)} top1=${fmt(r.top1Rate)} top3=${fmt(r.top3Rate)} top5=${fmt(r.top5Rate)} top10=${fmt(r.top10Rate)}`);
+}
+console.log('\n== Win rate del equipo según el rango de su pick real (top K) — correlación, NO accuracy ==');
 for (const r of reports) console.log(`  ${String(r.name).slice(0, 60).padEnd(60)} ` + (r.topKWinRate ?? []).map((t: Json) => `top${t.k}=${Number.isFinite(t.winRate) ? (t.winRate * 100).toFixed(1) : 'n/a'}% (n=${t.n})`).join('  '));
 console.log('\n== Comparaciones pareadas (A − B) ==');
 for (const p of paired) {
@@ -103,7 +136,33 @@ console.log('\n== Ventanas temporales ==');
 for (const w of temporalSummary) {
   console.log(`  ${String(w.label).padEnd(10)} (n=${w.matches}/motor ${w.engineMatches}) wr=${pp(w.winrate.meanDiff)} wr+lane=${pp(w.wrLane.meanDiff)} wr+lane+syn=${pp(w.wrBoth.meanDiff)} h75=${pp(w.hybrid75.meanDiff)} h75+lane=${pp(w.hybrid75Lane.meanDiff)} h75+lane+syn=${pp(w.hybrid75Both.meanDiff)}`);
 }
+if (mergedLogistic) {
+  const p = mergedLogistic.probabilistic;
+  console.log('\n== Regresión logística L2 (experimental, ASOCIACIONAL) ==');
+  console.log(`  manifest sha256=${mergedLogistic.testManifest?.sha256 ?? 'n/d'} · λ=${mergedLogistic.trainSummary?.lambda}`);
+  console.log(`  RANKING Δpct(W−L): ${ci(mergedLogistic.report.winnerMinusLoser)}`);
+  for (const x of mergedLogistic.paired ?? []) {
+    console.log(`    ${`${x.nameA} vs ${x.nameB}`.padEnd(38)} diff=${ci(x.diffAminusB)}`);
+  }
+  console.log(`  PROBABILIDAD (separada): Brier=${p.brier.toFixed(5)} (const=${p.constantBaselineBrier.toFixed(5)}) · LogLoss=${p.logLoss.toFixed(5)} (const=${p.constantBaselineLogLoss.toFixed(5)}) · ECE=${p.ece.toFixed(5)}`);
+}
 if (outFile) {
-  fs.writeFileSync(outFile, JSON.stringify({ merged: true, shards: shards.length, reports, paired, partialSweep, temporalSummary }, null, 2));
+  fs.writeFileSync(
+    outFile,
+    JSON.stringify(
+      {
+        merged: true,
+        shards: shards.length,
+        supportSource: shards[0].supportSource,
+        reports,
+        paired,
+        partialSweep,
+        temporalSummary,
+        ...(mergedLogistic ? { experimentalLogistic: mergedLogistic } : {}),
+      },
+      null,
+      2
+    )
+  );
   console.log(`\nJSON fusionado en ${outFile}`);
 }

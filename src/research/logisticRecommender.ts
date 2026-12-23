@@ -50,6 +50,8 @@ export interface EvalDraftEntryWithOrder extends EvalDraftEntry {
 
 export interface LogisticFeatureConfig {
   roleWR: boolean;
+  /** Opcional (default false): separa tamaño muestral de la señal pura de winrate de rol para evitar sesgo por popularidad. */
+  supportFeature?: boolean;
   laneMatchup: boolean;
   allySynergy: boolean;
   crossEnemy: boolean;
@@ -60,6 +62,7 @@ export interface LogisticFeatureConfig {
 
 export const DEFAULT_LOGISTIC_FEATURE_CONFIG: LogisticFeatureConfig = {
   roleWR: true,
+  supportFeature: false,
   laneMatchup: true,
   allySynergy: true,
   crossEnemy: false,
@@ -97,8 +100,10 @@ export interface LogisticTrainOptions {
   tol?: number;
   /** Semilla determinista para visibilidad parcial simulada. */
   seed?: number;
-  /** Manifiesto sellado opcional: si el training set coincide o solapa sus límites exactos se lanza error. */
+  /** Manifiesto sellado opcional: impide entrenar sobre el conjunto sellado (chequeo de hash SHA-256). */
   sealedManifestGuard?: SealedManifest;
+  /** Lista o conjunto opcional de matchIds sellados: bloquea incluso solapamientos parciales de 1 sola partida. */
+  sealedMatchIds?: readonly string[] | ReadonlySet<string>;
 }
 
 export interface LogisticStatsBundle {
@@ -345,6 +350,36 @@ export function checkDisjointPartitions(
   return { disjoint: overlap.length === 0, overlapCount: overlap.length, sampleOverlapIds: overlap.slice(0, 5) };
 }
 
+/** Verifica que `entries` no coincida con el manifiesto sellado ni comparta ningún matchId con `sealedMatchIds`. */
+export function assertNoSealedOverlap(
+  entries: readonly Pick<EvalDraftEntry, 'id' | 'timestampMs' | 'patch'>[],
+  guard?: { sealedManifestGuard?: SealedManifest; sealedMatchIds?: readonly string[] | ReadonlySet<string> }
+): void {
+  if (!guard) return;
+  if (guard.sealedManifestGuard && guard.sealedManifestGuard.count > 0) {
+    const trainManifest = computeSealedManifest(entries);
+    if (trainManifest.sha256 === guard.sealedManifestGuard.sha256) {
+      throw new Error('Barrera de validación violada: el hash SHA-256 coincide con el conjunto sellado.');
+    }
+  }
+  if (guard.sealedMatchIds) {
+    const sealedSet = guard.sealedMatchIds instanceof Set
+      ? guard.sealedMatchIds
+      : new Set<string>(guard.sealedMatchIds as readonly string[]);
+    if (sealedSet.size > 0) {
+      const overlap: string[] = [];
+      for (const e of entries) {
+        if (sealedSet.has(e.id)) overlap.push(e.id);
+      }
+      if (overlap.length > 0) {
+        throw new Error(
+          `Barrera de validación violada: ${overlap.length} partida(s) selladas presentes en entrenamiento (ej. ${overlap.slice(0, 3).join(', ')}).`
+        );
+      }
+    }
+  }
+}
+
 // -----------------------------------------------------------------------------
 // Features y estadísticas antifuga
 // -----------------------------------------------------------------------------
@@ -352,7 +387,10 @@ export function checkDisjointPartitions(
 export function getFeatureNames(config: LogisticFeatureConfig): string[] {
   const names: string[] = [];
   if (config.roleWR) {
-    names.push('role_wr_logit_residual', 'role_wr_log_support');
+    names.push('role_wr_logit_residual');
+  }
+  if (config.supportFeature) {
+    names.push('role_wr_log_support');
   }
   if (config.laneMatchup) {
     names.push('lane_matchup_logit_residual');
@@ -526,7 +564,10 @@ export function extractCandidateFeatures(
 
   const values: number[] = [];
   if (config.roleWR) {
-    values.push(roleRes, roleLogSupport);
+    values.push(roleRes);
+  }
+  if (config.supportFeature) {
+    values.push(roleLogSupport);
   }
   if (config.laneMatchup) {
     values.push(laneRes);
@@ -588,10 +629,10 @@ export function buildDraftForObservation(
   if (entry.pickOrder && entry.pickOrder.length > 0) {
     const idx = entry.pickOrder.findIndex((p) => p.side === side && p.role === role);
     if (idx >= 0) {
-      const prior = entry.pickOrder.slice(0, idx);
+      const prior = entry.pickOrder.slice(0, idx).filter((p) => !(p.side === side && p.role === role));
       const makeSide = (s: Side) =>
         EVAL_ROLES.map((r) => {
-          const found = prior.find((p) => p.side === s && p.role === r);
+          const found = s === side && r === role ? undefined : prior.find((p) => p.side === s && p.role === r);
           return { championId: found?.championId ?? null, role: r, isAssigned: Boolean(found?.championId) };
         });
       return {
@@ -655,8 +696,9 @@ function objectiveLoss(X: number[][], y: number[], theta: number[], lambda: numb
     let z = theta[d];
     const row = X[i];
     for (let j = 0; j < d; j++) z += row[j] * theta[j];
-    const p = clamp(sigmoid(z), 1e-15, 1 - 1e-15);
-    loss += -(y[i] * Math.log(p) + (1 - y[i]) * Math.log(1 - p));
+    // Entropía cruzada binaria numéricamente exacta para todo z ∈ (-∞, +∞):
+    //   -[y*log(σ(z)) + (1-y)*log(1-σ(z))] = max(z, 0) - z*y + log1p(exp(-|z|))
+    loss += Math.max(z, 0) - z * y[i] + Math.log1p(Math.exp(-Math.abs(z)));
   }
   let reg = 0;
   for (let j = 0; j < d; j++) reg += theta[j] * theta[j];
@@ -782,11 +824,16 @@ export function trainLogisticRecommender(
   config: LogisticFeatureConfig = DEFAULT_LOGISTIC_FEATURE_CONFIG,
   options: LogisticTrainOptions = {}
 ): LogisticTrainingArtifacts {
-  if (options.sealedManifestGuard && options.sealedManifestGuard.count > 0) {
-    const trainManifest = computeSealedManifest(trainEntries);
-    if (trainManifest.sha256 === options.sealedManifestGuard.sha256) {
-      throw new Error('Barrera de validación violada: intentando entrenar sobre el conjunto sellado.');
+  assertNoSealedOverlap(trainEntries, {
+    sealedManifestGuard: options.sealedManifestGuard,
+    sealedMatchIds: options.sealedMatchIds,
+  });
+  const seenIds = new Set<string>();
+  for (const e of trainEntries) {
+    if (seenIds.has(e.id)) {
+      throw new Error(`trainLogisticRecommender recibió matchId duplicado (${e.id}): invalida leave-one-out exacto.`);
     }
+    seenIds.add(e.id);
   }
 
   const shrinkage: ShrinkageConfig = {
@@ -922,21 +969,55 @@ export function predictCandidateWinProb(
   };
 }
 
+export interface RankedCandidateDetail {
+  id: string;
+  prob: number;
+  logit: number;
+  support: CandidateSupportInfo;
+  /** true si no hay suficiente muestra directa en rol (n < 15) y la estimación descansa mayormente en el prior. */
+  lowSupportFallback: boolean;
+}
+
+/**
+ * Evalúa y ordena de forma transparente todos los candidatos elegibles bajo exactamente el mismo tablero visible.
+ * No lee picks futuros ni resultados. Deduplica candidatos conservando el primero.
+ */
+export function rankCandidatesWithDetails(
+  artifacts: LogisticTrainingArtifacts,
+  draft: DraftState,
+  side: Side,
+  role: Role,
+  availableCandidates: readonly string[],
+  lowSupportThreshold = 15
+): RankedCandidateDetail[] {
+  const seen = new Set<string>();
+  const scored: RankedCandidateDetail[] = [];
+  for (const id of availableCandidates) {
+    const k = norm(id);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const pred = predictCandidateWinProb(artifacts, draft, side, role, id);
+    scored.push({
+      id,
+      prob: pred.prob,
+      logit: pred.logit,
+      support: pred.support,
+      lowSupportFallback: pred.support.roleGames < lowSupportThreshold,
+    });
+  }
+  scored.sort((a, b) =>
+    b.prob !== a.prob ? b.prob - a.prob : b.support.roleGames !== a.support.roleGames ? b.support.roleGames - a.support.roleGames : a.id.localeCompare(b.id)
+  );
+  return scored;
+}
+
 /**
  * Adapta el modelo logístico a `CandidateRanker`.
  * Importante: ignora `input.entry` completamente para garantizar ausencia de fuga.
  */
 export function makeLogisticRanker(artifacts: LogisticTrainingArtifacts): CandidateRanker {
-  return ({ draft, role, side, availableCandidates }) => {
-    const scored = availableCandidates.map((id) => {
-      const pred = predictCandidateWinProb(artifacts, draft, side, role, id);
-      return { id, prob: pred.prob, roleGames: pred.support.roleGames };
-    });
-    scored.sort((a, b) =>
-      b.prob !== a.prob ? b.prob - a.prob : b.roleGames !== a.roleGames ? b.roleGames - a.roleGames : a.id.localeCompare(b.id)
-    );
-    return scored.map((s) => s.id);
-  };
+  return ({ draft, role, side, availableCandidates }) =>
+    rankCandidatesWithDetails(artifacts, draft, side, role, availableCandidates).map((s) => s.id);
 }
 
 /**
@@ -1042,10 +1123,22 @@ export function selectLambdaTemporalCV(
   trainEntries: readonly EvalDraftEntryWithOrder[],
   config: LogisticFeatureConfig,
   lambdas: readonly number[] = [0.1, 1, 10, 100],
-  options: { innerTrainFrac?: number; revealK?: number; shrinkage?: Partial<ShrinkageConfig> } = {}
+  options: {
+    innerTrainFrac?: number;
+    revealK?: number;
+    shrinkage?: Partial<ShrinkageConfig>;
+    sealedManifestGuard?: SealedManifest;
+    sealedMatchIds?: readonly string[] | ReadonlySet<string>;
+  } = {}
 ): { bestLambda: number; results: Array<{ lambda: number; valLogLoss: number; valBrier: number; valEce: number; converged: boolean }> } {
+  assertNoSealedOverlap(trainEntries, {
+    sealedManifestGuard: options.sealedManifestGuard,
+    sealedMatchIds: options.sealedMatchIds,
+  });
   const frac = clamp(options.innerTrainFrac ?? 0.75, 0.3, 0.9);
-  const sorted = [...trainEntries].sort((a, b) => a.timestampMs - b.timestampMs);
+  const sorted = [...trainEntries].sort((a, b) =>
+    a.timestampMs !== b.timestampMs ? a.timestampMs - b.timestampMs : a.id.localeCompare(b.id)
+  );
   const cut = Math.max(1, Math.min(sorted.length - 1, Math.floor(sorted.length * frac)));
   const innerTrain = sorted.slice(0, cut);
   const innerVal = sorted.slice(cut);
@@ -1056,6 +1149,8 @@ export function selectLambdaTemporalCV(
       lambda,
       shrinkage: options.shrinkage,
       revealKs: [revealK],
+      sealedManifestGuard: options.sealedManifestGuard,
+      sealedMatchIds: options.sealedMatchIds,
     });
     const probRep = evaluateProbabilisticMetrics(`cv_lambda_${lambda}`, model, innerVal, { revealK });
     return {

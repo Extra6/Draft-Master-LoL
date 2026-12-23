@@ -19,6 +19,10 @@ on:
       max_fast:
         description: 'Partidas de prueba para rankers SIN motor (winrate, cruce, sinergia, azar, popularidad): baratos, usar decenas de miles'
         default: '20000'
+      experimental_logistic:
+        description: 'Incluir evaluación experimental de regresión logística L2 y ablaciones (OFF por defecto)'
+        type: boolean
+        default: false
 
 jobs:
   plan:
@@ -63,12 +67,15 @@ jobs:
         env:
           MAXM: ${{ github.event.inputs.max || '800' }}
           MAXF: ${{ github.event.inputs.max_fast || '20000' }}
+          EXP_LOG: ${{ github.event.inputs.experimental_logistic || 'false' }}
           NSH: ${{ needs.plan.outputs.shards }}
           SHARD: ${{ matrix.shard }}
           DM_LADDER_META_FILE: .cache/holdout/ladderMeta.json
         run: |
           set -o pipefail
-          npx tsx scripts/eval_recommender.ts --dir .cache/ladder --holdout-dir .cache/holdout --max "$MAXM" --max-fast "$MAXF" --shard "$SHARD/$NSH" --json "eval_rec_$SHARD.json" | tee "eval_recommender_$SHARD.txt"
+          EXTRA=""
+          if [ "$EXP_LOG" = "true" ]; then EXTRA="--experimental-logistic"; fi
+          npx tsx scripts/eval_recommender.ts --dir .cache/ladder --holdout-dir .cache/holdout --max "$MAXM" --max-fast "$MAXF" --shard "$SHARD/$NSH" $EXTRA --json "eval_rec_$SHARD.json" | tee "eval_recommender_$SHARD.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

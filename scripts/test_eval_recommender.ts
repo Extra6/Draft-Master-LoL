@@ -27,6 +27,8 @@ import {
   shardEntries,
   poolPairedDiffCI,
   setPickExporter,
+  dedupeAndSortChronologically,
+  makeCachedRanker,
   type PickExportRecord,
   type EvalDraftEntry,
 } from '../src/research/recommenderEval';
@@ -355,6 +357,88 @@ function run(): void {
     const n0 = recs.length;
     evaluateRecommender('X', matches, MINI_ROSTER, ranker, { filterViablePool: false });
     assert.equal(recs.length, n0, 'sin exportador no se registra nada');
+  });
+
+  check('dedupeAndSortChronologically: invariante al orden, elimina duplicados y rechaza timestamps inválidos', () => {
+    const raw = [
+      { id: 'm3', timestampMs: 200 },
+      { id: 'm2', timestampMs: 100 },
+      { id: 'm1', timestampMs: 100 },
+      { id: 'm2', timestampMs: 100 },
+      { id: 'bad0', timestampMs: 0 },
+      { id: 'badNeg', timestampMs: -5 },
+      { id: 'badNaN', timestampMs: Number.NaN },
+    ];
+    const forward = dedupeAndSortChronologically(raw, { requirePositiveTimestamp: true });
+    const reversed = dedupeAndSortChronologically([...raw].reverse(), { requirePositiveTimestamp: true });
+    assert.equal(forward.duplicateCount, 1);
+    assert.equal(forward.invalidTimestampCount, 3);
+    assert.deepEqual(forward.entries.map((e) => e.id), ['m1', 'm2', 'm3']);
+    assert.deepEqual(reversed.entries.map((e) => e.id), forward.entries.map((e) => e.id));
+
+    const keepZero = dedupeAndSortChronologically(raw, { requirePositiveTimestamp: false });
+    assert.equal(keepZero.invalidTimestampCount, 1, 'NaN sigue siendo inválido aunque requirePositiveTimestamp=false');
+    assert.equal(keepZero.entries.some((e) => e.id === 'bad0'), true);
+  });
+
+  check('splitTrainTest: tie-break determinista por id cuando timestampMs empata', () => {
+    const tied = [
+      { id: 'c', timestampMs: 500 },
+      { id: 'a', timestampMs: 500 },
+      { id: 'd', timestampMs: 500 },
+      { id: 'b', timestampMs: 500 },
+      { id: 'e', timestampMs: 600 },
+      { id: 'f', timestampMs: 700 },
+    ];
+    const s1 = splitTrainTest(tied, { trainFrac: 0.5, maxTest: 10 });
+    const s2 = splitTrainTest([...tied].reverse(), { trainFrac: 0.5, maxTest: 10 });
+    assert.deepEqual(s1.trainEntries.map((e) => e.id), s2.trainEntries.map((e) => e.id));
+    assert.deepEqual(s1.testEntries.map((e) => e.id), s2.testEntries.map((e) => e.id));
+    assert.deepEqual(s1.trainEntries.map((e) => e.id), ['a', 'b', 'c']);
+    assert.deepEqual(s1.testEntries.map((e) => e.id), ['d', 'e', 'f']);
+  });
+
+  check('makeCachedRanker: reutiliza exactamente el mismo estado visible y no colisiona entre revealK distintos', () => {
+    let calls = 0;
+    const inner = ({ draft, availableCandidates }: { draft: ReturnType<typeof buildMaskedDraft>; availableCandidates: string[] }) => {
+      calls++;
+      const visibleCount = [...draft.bluePicks, ...draft.redPicks].filter((s) => s.championId !== null).length;
+      return visibleCount >= 6 ? [...availableCandidates] : [...availableCandidates].reverse();
+    };
+    const cached = makeCachedRanker(inner);
+    const e = matches[0];
+    const d3 = buildMaskedDraft(e, 'BLUE', 'MID', 3);
+    const d9 = buildMaskedDraft(e, 'BLUE', 'MID', 9);
+    const cands = ['Orianna', 'Ahri', 'Syndra'];
+
+    const r3a = cached({ draft: d3, role: 'MID', side: 'BLUE', availableCandidates: cands, entry: e });
+    const r3b = cached({ draft: d3, role: 'MID', side: 'BLUE', availableCandidates: cands, entry: e });
+    const r9a = cached({ draft: d9, role: 'MID', side: 'BLUE', availableCandidates: cands, entry: e });
+    const r9b = cached({ draft: d9, role: 'MID', side: 'BLUE', availableCandidates: cands, entry: e });
+
+    assert.equal(calls, 2, 'debe evaluar una sola vez cada estado visible distinto');
+    assert.deepEqual(r3a, ['Syndra', 'Ahri', 'Orianna']);
+    assert.deepEqual(r3b, r3a);
+    assert.deepEqual(r9a, ['Orianna', 'Ahri', 'Syndra']);
+    assert.deepEqual(r9b, r9a);
+  });
+
+  check('top10Rate está poblado y cumple monotonicidad top1 <= top3 <= top5 <= top10', () => {
+    const ranker = ({ role, availableCandidates }: { role: Role; availableCandidates: string[] }) => {
+      const order = POOL_BY_ROLE[role];
+      return [...availableCandidates].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    };
+    const rep = evaluateRecommender('OracleTop10', matches, MINI_ROSTER, ranker, { filterViablePool: false });
+    assert.ok(Number.isFinite(rep.top10Rate) && rep.top10Rate >= 0 && rep.top10Rate <= 1);
+    assert.ok(rep.top1Rate <= rep.top3Rate && rep.top3Rate <= rep.top5Rate && rep.top5Rate <= rep.top10Rate);
+    for (const s of [...rep.byRole, ...rep.byPatch, ...rep.bySupport]) {
+      if (s.picks === 0) {
+        assert.ok(Number.isNaN(s.top10Rate));
+      } else {
+        assert.ok(Number.isFinite(s.top10Rate));
+        assert.ok(s.top1Rate <= s.top3Rate && s.top3Rate <= s.top5Rate && s.top5Rate <= s.top10Rate);
+      }
+    }
   });
 
   console.log(`\ntest_eval_recommender: ${passed}/${passed} checks passed.`);

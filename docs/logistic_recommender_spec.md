@@ -29,7 +29,7 @@ Sea $\text{logit}(p) = \ln\frac{\text{clip}(p, \varepsilon, 1-\varepsilon)}{1 - 
 | Grupo | Característica | Definición (solo desde $\mathcal{T}$ y $S_{\text{vis}} \cup \{c\}$) |
 |---|---|---|
 | `roleWR` | `role_wr_logit_residual` | $\text{logit}(\hat{p}_{c,r}) - \text{logit}(p_0)$, con $\hat{p}_{c,r} = \frac{w_{c,r} + K_{\text{role}} p_0}{n_{c,r} + K_{\text{role}}}$ |
-| `roleWR` | `role_wr_log_support` | $\frac{\ln(1 + n_{c,r})}{\ln(1 + n_{c,r}) + 3}$ (confianza muestral acotada en $[0, 1)$, para modular sin extrapolar) |
+| `supportFeature` *(opt-in, default `false`)* | `role_wr_log_support` | $\frac{\ln(1 + n_{c,r})}{\ln(1 + n_{c,r}) + 3}$ (confianza muestral acotada en $[0, 1)$, separada de `roleWR` para evitar confusión entre winrate puro y popularidad/tamaño muestral) |
 | `laneMatchup` | `lane_matchup_logit_residual` | Si el rival directo $(s', r)$ es visible: $\text{logit}\!\left(\frac{w_{c,r,o} + K_{\text{lane}} \hat{p}_{c,r}}{n_{c,r,o} + K_{\text{lane}}}\right) - \text{logit}(\hat{p}_{c,r})$; si no, `0` |
 | `allySynergy` | `ally_synergy_logit_residual` | Media sobre los aliados visibles en los pares relevantes (`ADC-SUP`, `JG-MID`, `TOP-JG`, `JG-SUP`) de $\text{logit}\!\left(\frac{w_{c,r,a} + K_{\text{syn}} \hat{p}_{c,r}}{n_{c,r,a} + K_{\text{syn}}}\right) - \text{logit}(\hat{p}_{c,r})$; si no hay pares visibles o con muestra, `0` |
 | `crossEnemy` | `cross_enemy_logit_residual` | Media sobre enemigos visibles fuera de línea directa de residual de cruce cruzado contraído hacia $\hat{p}_{c,r}$ con $K_{\text{cross}}$ (opcional, apagada por defecto en la configuración base) |
@@ -47,7 +47,7 @@ Notas sobre composición: las features de `compFeatures` se reutilizan de `src/r
 ## 4. Tratamiento de muestras pequeñas y contracción
 
 - Hiperparámetros por defecto: $K_{\text{role}} = 40$, $K_{\text{lane}} = 30$, $K_{\text{syn}} = 30$, $K_{\text{cross}} = 60$.
-- Campeón/rol nunca visto ($n_{c,r} = 0$): `role_wr_logit_residual = 0`, `role_wr_log_support = 0`, residuales de par = `0`. La predicción cae suavemente a la tasa base + atributos canónicos (si están activos) + efecto de lado.
+- Campeón/rol nunca visto ($n_{c,r} = 0$): `role_wr_logit_residual = 0` (y `role_wr_log_support = 0` si `supportFeature: true`), residuales de par = `0`. La predicción cae suavemente a la tasa base + atributos canónicos (si están activos) + efecto de lado.
 - Pares con $n = 1\text{..}3$: la contracción hacia $\hat{p}_{c,r}$ limita automáticamente el ajuste (no puede producir probabilidades extremas como `0.01` o `0.99`).
 - Salida acotada numéricamente mediante `clamp(p, 0.01, 0.99)` y metadata `support` (`roleGames`, `laneGames`, `synergyGames`, `crossGames`) expuesta por cada predicción.
 
@@ -65,9 +65,10 @@ Notas sobre composición: las features de `compFeatures` se reutilizan de `src/r
    - `trainEntries`: partidas anteriores al corte temporal (`timestampMs < cutMs`).
    - **Validación interna temporal** (dentro de `trainEntries`, p. ej. 75% antiguo / 25% reciente): única fuente permitida para elegir $\lambda \in \{0.1, 1, 10, 100\}$ y ejecutar ablaciones.
    - **Conjunto sellado (`sealed`):** partidas de parches nuevos posteriores al congelamiento del candidato.
-2. **Manifiesto inmutable (`computeSealedManifest`):** registra `count`, `minTimestampMs`, `maxTimestampMs`, lista ordenada de `patches` y `sha256` sobre la lista ordenada de `matchId`. Ningún ajuste de hiperparámetros ni de features puede leer un conjunto cuyo manifiesto coincida con el sellado.
+2. **Manifiesto inmutable (`computeSealedManifest` + `assertNoSealedOverlap`):** registra `count`, `minTimestampMs`, `maxTimestampMs`, lista ordenada de `patches` y `sha256` sobre la lista ordenada de `matchId`. Además de rechazar coincidencia exacta de SHA-256, `trainLogisticRecommender` y `selectLambdaTemporalCV` rechazan solapamiento parcial de incluso un solo `matchId` cuando se pasa `sealedMatchIds`, y rechazan `matchId` duplicados dentro de `trainEntries` para preservar el *leave-one-out* exacto.
 3. **Ablación obligatoria:** se evalúan grupos de características de forma aditiva/sustractiva **fuera de muestra**:
    - Solo `roleWR`
+   - `roleWR + supportFeature`
    - `roleWR + laneMatchup`
    - `roleWR + allySynergy`
    - `roleWR + laneMatchup + allySynergy`

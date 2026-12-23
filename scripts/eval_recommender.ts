@@ -37,12 +37,14 @@ import {
   makeRelationRanker,
   computePairTrainingStats,
   buildTemporalWindows,
+  dedupeAndSortChronologically,
   type EvalDraftEntry,
   type PairedEvalReport,
   type RecommenderEvalReport,
 } from '../src/research/recommenderEval';
 import {
   DEFAULT_LOGISTIC_FEATURE_CONFIG,
+  checkDisjointPartitions,
   computeSealedManifest,
   evaluateProbabilisticMetrics,
   makeLogisticRanker,
@@ -50,6 +52,7 @@ import {
   trainLogisticRecommender,
   type LogisticFeatureConfig,
   type ProbabilisticEvalReport,
+  type SealedManifest,
 } from '../src/research/logisticRecommender';
 
 const arg = (n: string, d: string) => {
@@ -82,6 +85,10 @@ const jsonOut = arg('json', '');
 const exportPicks = arg('export-picks', '');
 // --experimental-logistic: modelo experimental aislado (APAGADO por defecto; cero impacto en producción).
 const experimentalLogistic = process.argv.includes('--experimental-logistic');
+// --allow-global-meta: solo si se quiere inspeccionar a sabiendas sin DM_LADDER_META_FILE bajo --holdout-dir.
+const allowGlobalMeta = process.argv.includes('--allow-global-meta');
+// --sealed-manifest <archivo.json>: manifiesto externo de partidas selladas (bloquea entrenamiento ante solapamiento).
+const sealedManifestFile = arg('sealed-manifest', '');
 const CUT_MS: number = holdoutDir ? JSON.parse(fs.readFileSync(path.join(holdoutDir, 'cut.json'), 'utf8')).cutMs : 0;
 const trainFrac = Math.min(0.9, Math.max(0.1, Number(arg('train-frac', '0.7'))));
 
@@ -93,7 +100,11 @@ const POS: Record<string, Role> = {
   UTILITY: 'SUPPORT',
 };
 
+let supportEnabled = true;
+let supportSource = 'bundled_ladderRelations';
+
 function computeMatchSupport(blue: { championId: string; role: Role }[], red: { championId: string; role: Role }[]): number {
+  if (!supportEnabled) return 0;
   let games = 0;
   for (let i = 0; i < 5; i++) {
     const b = blue[i];
@@ -110,7 +121,19 @@ function computeMatchSupport(blue: { championId: string; role: Role }[], red: { 
   return games / 10;
 }
 
-function loadFromLadderCache(): { entries: EvalDraftEntry[]; skipped: number; sourceLabel: string } {
+function loadFromLadderCache(): {
+  entries: EvalDraftEntry[];
+  skipped: number;
+  sourceLabel: string;
+  duplicatesRemoved: number;
+  invalidTimestamps: number;
+} {
+  if (holdoutDir && !process.env.DM_LADDER_META_FILE && !allowGlobalMeta) {
+    console.error(
+      'ERROR DE AISLAMIENTO: con --holdout-dir debés definir DM_LADDER_META_FILE=<holdout>/ladderMeta.json para evitar que el motor use src/data/ladderMeta.json global (o pasar --allow-global-meta explícitamente).'
+    );
+    process.exit(2);
+  }
   if (!fs.existsSync(dir)) {
     console.error(`No existe ${dir}. Corré npm run build:ladder o usá --drafts src/data/ladderDrafts.json para validar el pipeline.`);
     process.exit(1);
@@ -119,24 +142,32 @@ function loadFromLadderCache(): { entries: EvalDraftEntry[]; skipped: number; so
   if (minMaster > 0 && !ml.puuids.size) {
     console.warn('AVISO: sin listas Diamante 4+ (.cache/master): no se puede verificar el rango. Se evalúa SIN verificar.');
   }
-  if (holdoutDir && fs.existsSync(path.join(holdoutDir, 'ladderRelations.json'))) {
-    setLadderRelationsForTest(JSON.parse(fs.readFileSync(path.join(holdoutDir, 'ladderRelations.json'), 'utf8')), null);
+  if (holdoutDir) {
+    const relFile = path.join(holdoutDir, 'ladderRelations.json');
+    if (fs.existsSync(relFile)) {
+      setLadderRelationsForTest(JSON.parse(fs.readFileSync(relFile, 'utf8')), null);
+      supportEnabled = true;
+      supportSource = `holdout_isolated (${relFile})`;
+    } else {
+      // Prohibir fallback silencioso a ladderRelations.json global cuando hay holdout.
+      setLadderRelationsForTest(null, null);
+      supportEnabled = false;
+      supportSource = 'disabled_missing_holdout_relations';
+      console.warn(`AVISO DE AISLAMIENTO: falta ${relFile}. Se desactiva el slice bySupport (sin recurrir a estadísticas globales).`);
+    }
   }
 
   const files: string[] = [];
-  for (const r of fs.readdirSync(dir)) {
+  for (const r of fs.readdirSync(dir).sort()) {
     const d = path.join(dir, r);
     if (!fs.statSync(d).isDirectory()) continue;
-    for (const f of fs.readdirSync(d)) if (f.endsWith('.json')) files.push(path.join(d, f));
+    for (const f of fs.readdirSync(d).sort()) if (f.endsWith('.json')) files.push(path.join(d, f));
   }
-  files.sort();
-  // Con holdout se leen TODAS las partidas (las anteriores al corte entrenan los baselines, las posteriores se evalúan).
-  const step = holdoutDir ? 1 : Math.max(1, Math.floor(files.length / maxFast));
-  let testCount = 0;
-
-  const entries: EvalDraftEntry[] = [];
+  // Leemos TODAS las partidas válidas y ordenamos cronológicamente ANTES de aplicar maxFast,
+  // para que el orden lexicográfico de los archivos nunca determine qué partidas entran al split.
+  const rawEntries: EvalDraftEntry[] = [];
   let skipped = 0;
-  for (let i = 0; i < files.length && (holdoutDir ? testCount < maxFast : entries.length < maxFast); i += step) {
+  for (let i = 0; i < files.length; i++) {
     let m: LadderMatch & { info?: { teams?: Array<{ teamId?: number; bans?: Array<{ championId?: number }> }> } };
     try {
       m = JSON.parse(fs.readFileSync(files[i], 'utf8'));
@@ -147,6 +178,7 @@ function loadFromLadderCache(): { entries: EvalDraftEntry[]; skipped: number; so
     const parts = m.info?.participants;
     if (minMaster > 0 && ml.puuids.size && masterCount(m, ml.puuids) < minMaster) { skipped++; continue; }
     const ts = m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0;
+    if (!Number.isFinite(ts) || ts <= 0) { skipped++; continue; }
     if (!parts || parts.length !== 10 || m.info?.queueId !== 420 || (m.info?.gameDuration ?? 0) < 900) {
       skipped++;
       continue;
@@ -178,9 +210,9 @@ function loadFromLadderCache(): { entries: EvalDraftEntry[]; skipped: number; so
       return out;
     };
 
-    if (ts >= CUT_MS) testCount++;
-    entries.push({
-      id: path.basename(files[i], '.json'),
+    const matchId = m.metadata?.matchId || path.basename(files[i], '.json');
+    rawEntries.push({
+      id: matchId,
       blue: blueClean,
       red: redClean,
       blueBans: bansOfTeam(100),
@@ -192,21 +224,32 @@ function loadFromLadderCache(): { entries: EvalDraftEntry[]; skipped: number; so
     });
   }
 
+  const ordered = dedupeAndSortChronologically(rawEntries, { requirePositiveTimestamp: true });
   return {
-    entries,
+    entries: ordered.entries,
     skipped,
+    duplicatesRemoved: ordered.duplicateCount,
+    invalidTimestamps: ordered.invalidTimestampCount,
     sourceLabel: holdoutDir
       ? `cache ladder (${dir}) con corte temporal holdout (${holdoutDir})`
       : `cache ladder (${dir})`,
   };
 }
 
-function loadFromDraftsJson(filePath: string): { entries: EvalDraftEntry[]; skipped: number; sourceLabel: string } {
+function loadFromDraftsJson(filePath: string): {
+  entries: EvalDraftEntry[];
+  skipped: number;
+  sourceLabel: string;
+  duplicatesRemoved: number;
+  invalidTimestamps: number;
+} {
   const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as {
     meta?: { source?: string };
     drafts: Array<{ b: string[]; r: string[]; w: 'B' | 'R'; t?: number; p?: string }>;
   };
-  const entries: EvalDraftEntry[] = [];
+  supportEnabled = false;
+  supportSource = 'disabled_drafts_json_no_isolated_relations';
+  const rawEntries: EvalDraftEntry[] = [];
   let skipped = 0;
   for (let i = 0; i < raw.drafts.length; i++) {
     const d = raw.drafts[i];
@@ -216,7 +259,7 @@ function loadFromDraftsJson(filePath: string): { entries: EvalDraftEntry[]; skip
     }
     const blue = EVAL_ROLES.map((role, idx) => ({ championId: d.b[idx], role }));
     const red = EVAL_ROLES.map((role, idx) => ({ championId: d.r[idx], role }));
-    entries.push({
+    rawEntries.push({
       id: `draft_${i}`,
       blue,
       red,
@@ -225,12 +268,15 @@ function loadFromDraftsJson(filePath: string): { entries: EvalDraftEntry[]; skip
       blueWon: d.w === 'B',
       timestampMs: d.t ?? i,
       patch: d.p ?? 'bundled',
-      support: computeMatchSupport(blue, red),
+      support: 0,
     });
   }
+  const ordered = dedupeAndSortChronologically(rawEntries);
   return {
-    entries,
+    entries: ordered.entries,
     skipped,
+    duplicatesRemoved: ordered.duplicateCount,
+    invalidTimestamps: ordered.invalidTimestampCount,
     sourceLabel: `${filePath} (SOLO VALIDACIÓN DE PIPELINE — muestra chica, sin bans)`,
   };
 }
@@ -259,7 +305,7 @@ function printReport(r: RecommenderEvalReport): void {
     `  picks=${r.picks} (off-meta=${r.offMetaPicks}) · pool medio=${r.meanPoolSize.toFixed(1)} · en ranking=${pct(r.inRankedRate)} · latencia=${r.avgLatencyMs.toFixed(1)} ms/pick`
   );
   console.log(
-    `  percentil medio=${pct(r.meanPercentile)} · rango medio=${r.meanRank.toFixed(1)} · top1=${pct(r.top1Rate)} · top3=${pct(r.top3Rate)} · top5=${pct(r.top5Rate)}`
+    `  percentil medio=${pct(r.meanPercentile)} · rango medio=${r.meanRank.toFixed(1)} · top1=${pct(r.top1Rate)} · top3=${pct(r.top3Rate)} · top5=${pct(r.top5Rate)} · top10=${pct(r.top10Rate)}`
   );
   console.log(
     `  CLAVE Δpct (ganador − perdedor): ${pp(ci.meanDiff)}  [IC95%: ${pp(ci.ciLow)}, ${pp(ci.ciHigh)}]  (win=${pct(r.winnerMeanPct)} vs lose=${pct(r.loserMeanPct)}, n=${ci.n}) → ${sig}`
@@ -312,10 +358,13 @@ function main(): void {
   }
   try {
   const loaded = draftsFile ? loadFromDraftsJson(draftsFile) : loadFromLadderCache();
-  const entries = [...loaded.entries].sort((a, b) => a.timestampMs - b.timestampMs);
+  const entries = loaded.entries;
 
   console.log(`Fuente: ${loaded.sourceLabel}`);
-  console.log(`Partidas cargadas: ${entries.length} (omitidas: ${loaded.skipped})`);
+  console.log(`Fuente de soporte (bySupport): ${supportSource}`);
+  console.log(
+    `Partidas cargadas (ordenadas cronológicamente y deduplicadas): ${entries.length} (omitidas: ${loaded.skipped}, duplicadas: ${loaded.duplicatesRemoved}, timestamps inválidos: ${loaded.invalidTimestamps})`
+  );
 
   if (entries.length < 10) {
     console.error(`Muy pocas partidas evaluables (${entries.length}).`);
@@ -323,8 +372,20 @@ function main(): void {
   }
 
   // Corte temporal entrenamiento (para baselines sin fuga) / prueba (evaluación).
-  // CON holdout: entrenan los baselines SOLO las partidas anteriores al corte y se evalúan las posteriores (antes se entrenaba con las mismas partidas de prueba: fuga).
   const { trainEntries, testEntries } = splitTrainTest(entries, { cutMs: holdoutDir ? CUT_MS : 0, trainFrac, maxTest: maxFast });
+  const disj = checkDisjointPartitions(trainEntries, testEntries);
+  if (!disj.disjoint) {
+    console.error(`ERROR DE AISLAMIENTO: solapamiento entre train y test (${disj.overlapCount} partidas).`);
+    process.exit(2);
+  }
+  if (trainEntries.length > 0 && testEntries.length > 0) {
+    const maxTrainTs = trainEntries[trainEntries.length - 1].timestampMs;
+    const minTestTs = testEntries[0].timestampMs;
+    if (holdoutDir && maxTrainTs >= minTestTs) {
+      console.error(`ERROR TEMPORAL: max(train.ts)=${maxTrainTs} >= min(test.ts)=${minTestTs}.`);
+      process.exit(2);
+    }
+  }
   // Partidas para el motor: submuestra uniforme y determinista de las del nivel rápido (misma muestra siempre).
   const enginePool = maxFast > maxMatches ? sampleEvenly(testEntries, maxMatches * shardCount) : testEntries;
   const engineEntries = shardEntries(enginePool, shardIdx, shardCount);
@@ -418,10 +479,12 @@ function main(): void {
   const partialSweep: RecommenderEvalReport[] = [];
   console.log('\n== Visibilidad parcial (revealK, semilla fija por partida; sin orden real de picks en ladderDrafts.json) ==');
   for (const k of [0, 3, 6, 9]) {
-    const rawEngine = makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26);
+    // Cacheado seguro por estado visible exacto: evita recomputar el motor 2 veces por revealK
+    // y reutiliza la caché de engineRanker cuando k === 9 (salida bit-idéntica).
+    const cachedEngineForK = k === 9 ? engineRanker : makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26));
     const rWr = evaluateRecommender(`winrate (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrRanker, { revealK: k, scope: 'partialSweep' });
-    const rHyb = evaluateRecommender(`hybrid 75% (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrRanker, 0.75), { revealK: k, scope: 'partialSweep' });
-    const rHybBoth = evaluateRecommender(`hybrid75+lane+syn (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrBothRanker, 0.75), { revealK: k, scope: 'partialSweep' });
+    const rHyb = evaluateRecommender(`hybrid 75% (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(cachedEngineForK, wrRanker, 0.75), { revealK: k, scope: 'partialSweep' });
+    const rHybBoth = evaluateRecommender(`hybrid75+lane+syn (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(cachedEngineForK, wrBothRanker, 0.75), { revealK: k, scope: 'partialSweep' });
     // Sin motor: se evalúan con todas las partidas del nivel rápido.
     const rWrLane = evaluateRecommender(`wr+lane (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrLaneRanker, { revealK: k, scope: 'partialSweep' });
     const rWrBoth = evaluateRecommender(`wr+lane+syn (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrBothRanker, { revealK: k, scope: 'partialSweep' });
@@ -464,18 +527,41 @@ function main(): void {
     console.log('MODELO EXPERIMENTAL: REGRESIÓN LOGÍSTICA L2 (ASOCIACIONAL, OFF)');
     console.log('================================================================');
     const testManifest = computeSealedManifest(testEntries);
-    const cv = selectLambdaTemporalCV(trainEntries, DEFAULT_LOGISTIC_FEATURE_CONFIG, [0.1, 1, 10, 100]);
+    const testIds = testEntries.map((e) => e.id);
+    let externalSealed: { manifest?: SealedManifest; matchIds?: string[] } | undefined;
+    if (sealedManifestFile) {
+      const parsed = JSON.parse(fs.readFileSync(sealedManifestFile, 'utf8')) as {
+        manifest?: SealedManifest;
+        matchIds?: string[];
+      };
+      externalSealed = parsed;
+    }
+    const sealedGuardIds = new Set<string>([...testIds, ...(externalSealed?.matchIds ?? [])]);
+    const cv = selectLambdaTemporalCV(trainEntries, DEFAULT_LOGISTIC_FEATURE_CONFIG, [0.1, 1, 10, 100], {
+      sealedManifestGuard: externalSealed?.manifest ?? testManifest,
+      sealedMatchIds: sealedGuardIds,
+    });
     console.log(`  Validación interna temporal (solo train) → λ seleccionado=${cv.bestLambda}`);
     for (const row of cv.results) {
       console.log(`    λ=${String(row.lambda).padEnd(5)} valLogLoss=${row.valLogLoss.toFixed(5)} valBrier=${row.valBrier.toFixed(5)} valECE=${row.valEce.toFixed(5)} converged=${row.converged}`);
     }
     const logModel = trainLogisticRecommender(trainEntries, DEFAULT_LOGISTIC_FEATURE_CONFIG, {
       lambda: cv.bestLambda,
-      sealedManifestGuard: testManifest,
+      sealedManifestGuard: externalSealed?.manifest ?? testManifest,
+      sealedMatchIds: sealedGuardIds,
     });
     const logRanker = makeLogisticRanker(logModel);
     const logReport = evaluateRecommender('Experimental: Regresión logística L2 (asociacional, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, logRanker, { scope: 'experimentalLogistic' });
     printReport(logReport);
+
+    const logPartialSweep = [0, 3, 6, 9].map((k) =>
+      evaluateRecommender(`logistic_L2 (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, logRanker, { revealK: k, scope: 'experimentalLogisticSweep' })
+    );
+    console.log('\n== Visibilidad parcial de Regresión Logística L2 ==');
+    for (const r of logPartialSweep) {
+      const ci = r.winnerMinusLoser;
+      console.log(`  ${r.name.padEnd(32)} pct=${pct(r.meanPercentile)}  Δ(W−L)=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n})`);
+    }
 
     const logPaired: PairedEvalReport[] = [
       evaluatePaired('logistic_L2', 'winrate', testEntries, OFFICIAL_173_CHAMPIONS, logRanker, wrRanker),
@@ -495,16 +581,21 @@ function main(): void {
     printProbabilisticReport(logProb);
 
     const ablationConfigs: Array<[string, LogisticFeatureConfig]> = [
-      ['solo roleWR', { roleWR: true, laneMatchup: false, allySynergy: false, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
-      ['roleWR + lane', { roleWR: true, laneMatchup: true, allySynergy: false, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
-      ['roleWR + synergy', { roleWR: true, laneMatchup: false, allySynergy: true, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
-      ['roleWR + lane + syn', { roleWR: true, laneMatchup: true, allySynergy: true, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
-      ['roleWR + lane + syn + comp', { roleWR: true, laneMatchup: true, allySynergy: true, crossEnemy: false, compFeatures: true, side: false, interactions: false }],
-      ['full (+side +interactions)', { roleWR: true, laneMatchup: true, allySynergy: true, crossEnemy: false, compFeatures: true, side: true, interactions: true }],
+      ['solo roleWR', { roleWR: true, supportFeature: false, laneMatchup: false, allySynergy: false, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
+      ['roleWR + support', { roleWR: true, supportFeature: true, laneMatchup: false, allySynergy: false, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
+      ['roleWR + lane', { roleWR: true, supportFeature: false, laneMatchup: true, allySynergy: false, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
+      ['roleWR + synergy', { roleWR: true, supportFeature: false, laneMatchup: false, allySynergy: true, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
+      ['roleWR + lane + syn', { roleWR: true, supportFeature: false, laneMatchup: true, allySynergy: true, crossEnemy: false, compFeatures: false, side: false, interactions: false }],
+      ['roleWR + lane + syn + comp', { roleWR: true, supportFeature: false, laneMatchup: true, allySynergy: true, crossEnemy: false, compFeatures: true, side: false, interactions: false }],
+      ['full (+side +interactions)', { roleWR: true, supportFeature: false, laneMatchup: true, allySynergy: true, crossEnemy: false, compFeatures: true, side: true, interactions: true }],
     ];
     console.log('\n== Ablación fuera de muestra (ranking Δpct y probabilidad por separado) ==');
     const ablations = ablationConfigs.map(([label, cfg]) => {
-      const m = trainLogisticRecommender(trainEntries, cfg, { lambda: cv.bestLambda, sealedManifestGuard: testManifest });
+      const m = trainLogisticRecommender(trainEntries, cfg, {
+        lambda: cv.bestLambda,
+        sealedManifestGuard: externalSealed?.manifest ?? testManifest,
+        sealedMatchIds: sealedGuardIds,
+      });
       const rk = evaluateRecommender(`abl:${label}`, testEntries, OFFICIAL_173_CHAMPIONS, makeLogisticRanker(m), { scope: 'experimentalAblation' });
       const pr = evaluateProbabilisticMetrics(`abl:${label}`, m, testEntries, { revealK: 9 });
       console.log(`  ${label.padEnd(28)} Δpct=${pp(rk.winnerMinusLoser.meanDiff)} [${pp(rk.winnerMinusLoser.ciLow)}, ${pp(rk.winnerMinusLoser.ciHigh)}] | Brier=${pr.brier.toFixed(5)} LogLoss=${pr.logLoss.toFixed(5)} ECE=${pr.ece.toFixed(5)}`);
@@ -528,6 +619,7 @@ function main(): void {
         pickOrderMode: logModel.pickOrderMode,
       },
       report: logReport,
+      partialSweep: logPartialSweep,
       paired: logPaired,
       probabilistic: logProb,
       ablations,
@@ -540,7 +632,10 @@ function main(): void {
       JSON.stringify(
         {
           source: loaded.sourceLabel,
+          supportSource,
           totalLoaded: entries.length,
+          duplicatesRemoved: loaded.duplicatesRemoved,
+          invalidTimestamps: loaded.invalidTimestamps,
           trainCount: trainEntries.length,
           testCount: testEntries.length,
           engineTestCount: engineEntries.length,

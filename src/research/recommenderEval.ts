@@ -55,6 +55,7 @@ export interface SliceMetrics {
   top1Rate: number;
   top3Rate: number;
   top5Rate: number;
+  top10Rate: number;
   inRankedRate: number;
   winnerMeanPct: number;
   loserMeanPct: number;
@@ -75,6 +76,7 @@ export interface RecommenderEvalReport {
   top1Rate: number;
   top3Rate: number;
   top5Rate: number;
+  top10Rate: number;
   inRankedRate: number;
   winnerMeanPct: number;
   loserMeanPct: number;
@@ -116,6 +118,7 @@ interface PickObservation {
   top1: boolean;
   top3: boolean;
   top5: boolean;
+  top10: boolean;
   inRanked: boolean;
 }
 
@@ -259,6 +262,7 @@ function summarizeSlice(label: string, obs: readonly PickObservation[]): SliceMe
       top1Rate: NaN,
       top3Rate: NaN,
       top5Rate: NaN,
+      top10Rate: NaN,
       inRankedRate: NaN,
       winnerMeanPct: NaN,
       loserMeanPct: NaN,
@@ -270,6 +274,7 @@ function summarizeSlice(label: string, obs: readonly PickObservation[]): SliceMe
   let top1 = 0;
   let top3 = 0;
   let top5 = 0;
+  let top10 = 0;
   let inR = 0;
 
   const winByMatch = new Map<number, number[]>();
@@ -280,6 +285,7 @@ function summarizeSlice(label: string, obs: readonly PickObservation[]): SliceMe
     if (o.top1) top1++;
     if (o.top3) top3++;
     if (o.top5) top5++;
+    if (o.top10) top10++;
     if (o.inRanked) inR++;
     const map = o.won ? winByMatch : loseByMatch;
     let arr = map.get(o.matchIdx);
@@ -322,6 +328,7 @@ function summarizeSlice(label: string, obs: readonly PickObservation[]): SliceMe
     top1Rate: top1 / obs.length,
     top3Rate: top3 / obs.length,
     top5Rate: top5 / obs.length,
+    top10Rate: top10 / obs.length,
     inRankedRate: inR / obs.length,
     winnerMeanPct: nWin > 0 ? sumWin / nWin : NaN,
     loserMeanPct: nLose > 0 ? sumLose / nLose : NaN,
@@ -478,6 +485,7 @@ export function evaluateRecommender(
           top1: rank <= 1,
           top3: rank <= 3,
           top5: rank <= 5,
+          top10: rank <= 10,
           inRanked,
         });
       }
@@ -524,6 +532,7 @@ export function evaluateRecommender(
     top1Rate: global.top1Rate,
     top3Rate: global.top3Rate,
     top5Rate: global.top5Rate,
+    top10Rate: global.top10Rate,
     inRankedRate: global.inRankedRate,
     winnerMeanPct: global.winnerMeanPct,
     loserMeanPct: global.loserMeanPct,
@@ -691,15 +700,48 @@ export function makeRandomRanker(seed = 20261220): CandidateRanker {
 }
 
 /**
+ * Deduplica por `id`, descarta timestamps inválidos (<= 0 o no finitos) si `requirePositiveTimestamp=true`,
+ * y ordena estrictamente de forma cronológica determinista (`timestampMs`, desempate por `id`).
+ */
+export function dedupeAndSortChronologically<T extends { id: string; timestampMs: number }>(
+  entries: readonly T[],
+  opts: { requirePositiveTimestamp?: boolean } = {}
+): { entries: T[]; duplicateCount: number; invalidTimestampCount: number } {
+  const requirePos = opts.requirePositiveTimestamp ?? false;
+  const seen = new Set<string>();
+  const kept: T[] = [];
+  let duplicateCount = 0;
+  let invalidTimestampCount = 0;
+  for (const e of entries) {
+    if (!Number.isFinite(e.timestampMs) || (requirePos && e.timestampMs <= 0)) {
+      invalidTimestampCount += 1;
+      continue;
+    }
+    if (seen.has(e.id)) {
+      duplicateCount += 1;
+      continue;
+    }
+    seen.add(e.id);
+    kept.push(e);
+  }
+  kept.sort((a, b) => (a.timestampMs !== b.timestampMs ? a.timestampMs - b.timestampMs : a.id.localeCompare(b.id)));
+  return { entries: kept, duplicateCount, invalidTimestampCount };
+}
+
+/**
  * Separa entrenamiento (para los baselines) y prueba SIN solaparse.
  * Con `cutMs` (holdout): entrena lo anterior al corte y evalúa lo posterior. Sin él: corte por fracción sobre el orden temporal.
- * Regla de fuga: ninguna partida evaluada puede haber entrenado a un baseline.
+ * Regla de fuga: ninguna partida evaluada puede haber entrenado a un baseline; desempate determinista por `id` si existe.
  */
-export function splitTrainTest<T extends { timestampMs: number }>(
+export function splitTrainTest<T extends { timestampMs: number; id?: string }>(
   entries: readonly T[],
   opts: { cutMs?: number; trainFrac: number; maxTest: number }
 ): { trainEntries: T[]; testEntries: T[] } {
-  const sorted = [...entries].sort((a, b) => a.timestampMs - b.timestampMs);
+  const sorted = [...entries].sort((a, b) =>
+    a.timestampMs !== b.timestampMs
+      ? a.timestampMs - b.timestampMs
+      : String(a.id ?? '').localeCompare(String(b.id ?? ''))
+  );
   if (opts.cutMs) {
     return {
       trainEntries: sorted.filter((e) => e.timestampMs < (opts.cutMs as number)),
@@ -743,11 +785,16 @@ export function poolPairedDiffCI(parts: readonly PairedDiffCI[]): PairedDiffCI {
   return { meanDiff: mean, se, ciLow: mean - z * se, ciHigh: mean + z * se, n: N };
 }
 
-/** Memoiza un ranker por (partida, lado, rol): permite evaluar varias mezclas sin recalcular el motor. */
+/**
+ * Memoiza un ranker por `(partida, lado, rol, estado visible exacto)` para reutilizar resultados entre mezclas y
+ * entre corridas con idéntica visibilidad (ej. `revealK=9` vs corrida completa) sin colisiones entre distintos `revealK`.
+ */
 export function makeCachedRanker(inner: CandidateRanker): CandidateRanker {
   const cache = new Map<string, string[]>();
   return (input) => {
-    const k = `${input.entry.id}|${input.side}|${input.role}`;
+    const blueKey = input.draft.bluePicks.map((s) => s.championId ?? '').join(',');
+    const redKey = input.draft.redPicks.map((s) => s.championId ?? '').join(',');
+    const k = `${input.entry.id}|${input.side}|${input.role}|B:${blueKey}|R:${redKey}`;
     let v = cache.get(k);
     if (!v) { v = inner(input); cache.set(k, v); }
     return v;
