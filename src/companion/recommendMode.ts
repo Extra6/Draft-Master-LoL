@@ -50,3 +50,67 @@ export function reorderByRoleWinrate<T extends { championId: string }>(
     .sort((x, y) => (x.score !== y.score ? x.score - y.score : x.i - y.i))
     .map((x) => x.r);
 }
+
+/** Calcula el mapa de posición 1-based del motor antes de reordenar por winrate de rol. */
+export function buildEngineRankMap<T extends { championId: string }>(recs: readonly T[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (let i = 0; i < recs.length; i++) {
+    const id = recs[i].championId;
+    if (!m.has(id)) m.set(id, i + 1);
+  }
+  return m;
+}
+
+export type ModePoolTier = 'engine' | 'full';
+export const poolTierForMode = (mode: RecommendMode): ModePoolTier => (mode === 'engine' ? 'engine' : 'full');
+
+export interface ModePickCacheEntry<T extends { championId: string }> {
+  engineRecs: readonly T[];
+  engineRanks: ReadonlyMap<string, number>;
+  failed: boolean;
+}
+
+/**
+ * Caché de un solo draft (por `draftKey`) separada por tier de pool (`engine` 24 vs `full` 173).
+ * Garantiza:
+ * - Cambiar entre `hybrid` y `winrate` reutiliza el pool completo ya puntuado (0 llamadas extra al motor).
+ * - Volver a `engine` recupera exactamente el resultado de `engine` (0 llamadas extra dentro del mismo draft).
+ * - El polling con el mismo `draftKey` nunca vuelve a ejecutar el motor.
+ * - Al cambiar `draftKey`, la caché anterior se descarta por completo (nunca sirve datos viejos).
+ */
+export function createModePickCache<T extends { championId: string }>(
+  compute: (draftKey: string, mode: RecommendMode) => { recs: readonly T[]; failed: boolean },
+) {
+  let cachedDraftKey: string | null = null;
+  let byTier = new Map<ModePoolTier, ModePickCacheEntry<T>>();
+  return {
+    get(draftKey: string, mode: RecommendMode): ModePickCacheEntry<T> {
+      if (draftKey !== cachedDraftKey) {
+        cachedDraftKey = draftKey;
+        byTier = new Map();
+      }
+      const tier = poolTierForMode(mode);
+      const hit = byTier.get(tier);
+      if (hit) return hit;
+      const res = compute(draftKey, mode);
+      const entry: ModePickCacheEntry<T> = {
+        engineRecs: res.recs,
+        engineRanks: buildEngineRankMap(res.recs),
+        failed: res.failed,
+      };
+      if (!res.failed) byTier.set(tier, entry);
+      return entry;
+    },
+    clear(): void {
+      cachedDraftKey = null;
+      byTier = new Map();
+    },
+  };
+}
+
+/** Diferencia de puestos respecto al orden del motor: positivo = subió por winrate, negativo = bajó frente al motor. */
+export function engineRankDelta(displayRank: number, engineRank: number | undefined): number {
+  if (typeof engineRank !== 'number' || !Number.isFinite(engineRank) || !Number.isFinite(displayRank)) return 0;
+  return engineRank - displayRank;
+}
+

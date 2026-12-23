@@ -1,0 +1,175 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Pruebas SSR de coherencia visual por modo de recomendación en RecList (T1).
+ * Verifica:
+ * 1) En modo 'engine' (y omitido) el markup es idéntico al histórico (sin shift ni prefijo "Motor ").
+ * 2) En 'hybrid' / 'winrate' el chip de WR se destaca, el score numérico lleva "Motor {s}"/"Engine {s}"
+ *    y aparecen "↑ por winrate" / "↓ por motor" (con tooltip) cuando el puesto difiere >= 3 del motor.
+ * 3) Sin "undefined" ni "NaN" en ES y EN.
+ */
+
+import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { LanguageProvider, LOCALE_STORAGE_KEY, type SupportedLocale } from '../src/i18n';
+import { RecList } from '../src/companion/OverlayApp';
+import { DEFAULT_OVERLAY_SETTINGS } from '../src/companion/overlaySettings';
+import { EMPTY_PROFILE, type PersonalizedRecommendation } from '../src/companion/playerProfile';
+import type { Champion } from '../src/types';
+
+const CHAMPS: Champion[] = [
+  { id: 'Ahri', name: 'Ahri', title: '', tags: ['Mage'], image: 'ahri.png' },
+  { id: 'Orianna', name: 'Orianna', title: '', tags: ['Mage'], image: 'ori.png' },
+  { id: 'Syndra', name: 'Syndra', title: '', tags: ['Mage'], image: 'syn.png' },
+  { id: 'Viktor', name: 'Viktor', title: '', tags: ['Mage'], image: 'vik.png' },
+] as Champion[];
+
+const champById = (id: string) => CHAMPS.find((c) => c.id === id);
+
+const mkRec = (championId: string, overallScore: number): PersonalizedRecommendation => ({
+  championId,
+  overallScore,
+  baseScore: overallScore,
+  deltaLane: 4,
+  deltaComp: -2,
+  reasoning: 'Razonamiento de prueba',
+  personal: { comfort: 'NONE', bonus: 0, note: '' },
+} as PersonalizedRecommendation);
+
+const RECS = [
+  mkRec('Ahri', 72),    // puesto 1 actual; motor puesto 5 -> delta +4 ("↑ por winrate")
+  mkRec('Orianna', 68), // puesto 2 actual; motor puesto 3 -> delta +1 (sin chip)
+  mkRec('Syndra', 64),  // puesto 3 actual; motor puesto 2 -> delta -1 (sin chip)
+  mkRec('Viktor', 60),  // puesto 4 actual; motor puesto 1 -> delta -3 ("↓ por motor")
+];
+
+const ENGINE_RANKS = new Map<string, number>([
+  ['Viktor', 1],
+  ['Syndra', 2],
+  ['Orianna', 3],
+  ['Ahri', 5],
+]);
+
+const LADDER_BY_CHAMP = new Map([
+  ['Ahri', { winRate: 0.531, games: 412, picks: 412, wins: 219, role: 'MID', champ: 'Ahri', patch: '26.24', scarce: false }],
+  ['Orianna', { winRate: 0.502, games: 310, picks: 310, wins: 156, role: 'MID', champ: 'Orianna', patch: '26.24', scarce: false }],
+  ['Syndra', { winRate: 0.491, games: 280, picks: 280, wins: 137, role: 'MID', champ: 'Syndra', patch: '26.24', scarce: false }],
+  ['Viktor', { winRate: 0.478, games: 190, picks: 190, wins: 91, role: 'MID', champ: 'Viktor', patch: '26.24', scarce: false }],
+]);
+
+function withLocale<T>(locale: SupportedLocale, fn: () => T): T {
+  const prev = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => (k === LOCALE_STORAGE_KEY ? locale : null),
+      setItem: () => {},
+      removeItem: () => {},
+    },
+  };
+  try {
+    return fn();
+  } finally {
+    if (prev === undefined) delete (globalThis as { window?: unknown }).window;
+    else (globalThis as { window?: unknown }).window = prev;
+  }
+}
+
+function renderList(locale: SupportedLocale, extra: Record<string, unknown> = {}): string {
+  return withLocale(locale, () =>
+    renderToStaticMarkup(
+      React.createElement(
+        LanguageProvider,
+        null,
+        React.createElement(RecList, {
+          testid: 'overlay-picks',
+          title: 'PICKS',
+          recs: RECS,
+          champ: champById,
+          personal: false,
+          hint: '',
+          cfg: { ...DEFAULT_OVERLAY_SETTINGS, compact: false, showScores: true, showReasons: true },
+          profile: EMPTY_PROFILE,
+          collapsed: false,
+          onToggle: () => {},
+          role: 'MID',
+          ladderByChamp: LADDER_BY_CHAMP as never,
+          ...extra,
+        }),
+      ),
+    ),
+  );
+}
+
+let passed = 0;
+const check = (name: string, fn: () => void) => {
+  fn();
+  passed++;
+  console.log(`  PASS: ${name}`);
+};
+
+check('modo engine === omitido (markup idéntico, sin indicadores de cambio ni prefijo Motor)', () => {
+  const omitted = renderList('es');
+  const engine = renderList('es', { recommendMode: 'engine', engineRanks: ENGINE_RANKS });
+  assert.equal(engine, omitted);
+  assert.ok(!engine.includes('overlay-mode-shift'));
+  assert.ok(!engine.includes('Motor 72'));
+  assert.ok(!engine.includes('undefined') && !engine.includes('NaN'));
+});
+
+check('modo hybrid ES: destaca WR, muestra Motor {s}, ↑ por winrate y ↓ por motor con tooltip', () => {
+  const html = renderList('es', { recommendMode: 'hybrid', engineRanks: ENGINE_RANKS });
+  assert.ok(html.includes('overlay-role-wr'));
+  assert.ok(html.includes('bg-emerald-500/15'), 'WR >= 50% destacado');
+  assert.ok(html.includes('bg-red-500/15'), 'WR < 50% destacado');
+  assert.ok(html.includes('Motor 72'));
+  assert.ok(html.includes('Motor 60'));
+  assert.ok(html.includes('↑ por winrate'));
+  assert.ok(html.includes('↓ por motor'));
+  assert.ok(html.includes('Subió 4'));
+  assert.ok(html.includes('Bajó 3'));
+  assert.equal((html.match(/data-testid="overlay-mode-shift"/g) ?? []).length, 2, 'solo >= 3 puestos');
+  assert.ok(!html.includes('undefined') && !html.includes('NaN'));
+});
+
+check('modo winrate EN: textos en inglés, sin undefined ni NaN', () => {
+  const html = renderList('en', { recommendMode: 'winrate', engineRanks: ENGINE_RANKS });
+  assert.ok(html.includes('Engine 72'));
+  assert.ok(html.includes('↑ by win rate'));
+  assert.ok(html.includes('↓ by engine'));
+  assert.ok(html.includes('Moved up 4'));
+  assert.ok(html.includes('Moved down 3'));
+  assert.ok(!html.includes('undefined') && !html.includes('NaN'));
+});
+
+check('modo hybrid compact: etiqueta Motor {s} y sin undefined/NaN', () => {
+  const html = withLocale('es', () =>
+    renderToStaticMarkup(
+      React.createElement(
+        LanguageProvider,
+        null,
+        React.createElement(RecList, {
+          testid: 'overlay-picks',
+          title: 'PICKS',
+          recs: RECS,
+          champ: champById,
+          personal: false,
+          hint: '',
+          cfg: { ...DEFAULT_OVERLAY_SETTINGS, compact: true, showScores: true },
+          profile: EMPTY_PROFILE,
+          collapsed: false,
+          onToggle: () => {},
+          role: 'MID',
+          ladderByChamp: LADDER_BY_CHAMP as never,
+          recommendMode: 'hybrid',
+          engineRanks: ENGINE_RANKS,
+        }),
+      ),
+    ),
+  );
+  assert.ok(html.includes('Motor 72'));
+  assert.ok(!html.includes('undefined') && !html.includes('NaN'));
+});
+
+console.log(`\ntest_overlay_recommend_mode_render: ${passed}/${passed} checks passed.`);

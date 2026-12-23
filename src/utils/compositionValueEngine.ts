@@ -728,7 +728,8 @@ export function evaluateDirectionalCompositionAdvantage(
   enemySquad: EvaluatedParticipant[],
   ledger: CompositionLedger,
   boardIR?: DraftBoardIR,
-  allySide?: Side
+  allySide?: Side,
+  smoothRescueProvider?: boolean
 ): void {
   if (allySquad.length === 0 || enemySquad.length === 0) {
     return;
@@ -749,7 +750,10 @@ export function evaluateDirectionalCompositionAdvantage(
     1,
     allySquad.filter(p => p.cap.crowdControl.hasHook || (p.cap.isMelee && p.cap.mobility.dashIntensity === 'HIGH')).length
   );
-  const rescueMitigation = Math.min(0.75, targetRescuers / initiatorCount);
+  const rescueRatio = targetRescuers / initiatorCount;
+  const rescueMitigation = smoothRescueProvider
+    ? 0.75 * (rescueRatio / (rescueRatio + 1))
+    : Math.min(0.75, rescueRatio);
   const mitigateInitiation = (shift: number): number => Math.round(shift * (1 - rescueMitigation) * 100) / 100;
 
   const allySquishies = allySquad.filter(a => a.cap.utility.lowMobilitySquishy || (!a.cap.isMelee && !a.cap.utility.inflatedResistancesTank));
@@ -769,6 +773,7 @@ export function evaluateDirectionalCompositionAdvantage(
     antiDashCredits: new Map<string, number>(),
     boardIR,
     allySide,
+    ...(smoothRescueProvider ? { smoothRescueProvider: true } : {}),
   };
   directionalSection1(ctx);
   directionalSection2(ctx);
@@ -962,7 +967,7 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
 
   // Direction A -> B
   const ledgerAB = new CompositionLedger();
-  evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB, boardIR, allySide);
+  evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB, boardIR, allySide, input.smoothRescueProvider);
 
   // Evaluate Role and Resource Economy (symmetric; NO automatic positive bonus for unconventional roles)
   const offRoleCostByLedger = new Map<CompositionLedger, number>();
@@ -1077,7 +1082,7 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
 
   // Direction B -> A
   const ledgerBA = new CompositionLedger();
-  evaluateDirectionalCompositionAdvantage(enemySquad, allySquad, ledgerBA, boardIR, enemySide);
+  evaluateDirectionalCompositionAdvantage(enemySquad, allySquad, ledgerBA, boardIR, enemySide, input.smoothRescueProvider);
 
   const enemyRoleEconomy = evaluateRoleAndResourceEconomy(enemySquad);
   recordRoleEconomyPenalties(enemySquad, allySquad, ledgerBA, enemyRoleEconomy);

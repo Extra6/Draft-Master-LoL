@@ -1,0 +1,200 @@
+{
+  "note": "Presupuesto inicial redondeado al 5% superior tras npm run build. check_bundle_budget.ts falla si algún artefacto supera presupuesto +10%. Para actualizar tras un cambio justificado: npx tsx scripts/check_bundle_budget.ts --init",
+  "tolerancePct": 10,
+  "jsTotal": {
+    "raw": 16800261,
+    "gzip": 5020472
+  },
+  "jsChunks": {
+    "AccountModal.js": {
+      "raw": 33527,
+      "gzip": 5812
+    },
+    "ClientDiagnosticsModal.js": {
+      "raw": 8015,
+      "gzip": 2110
+    },
+    "CodexModal.js": {
+      "raw": 28113,
+      "gzip": 5565
+    },
+    "CompositionAnalysisPanel.js": {
+      "raw": 43803,
+      "gzip": 7464
+    },
+    "CompositionBuilderLabModal.js": {
+      "raw": 30058,
+      "gzip": 6699
+    },
+    "CounterpickLabModal.js": {
+      "raw": 22188,
+      "gzip": 4865
+    },
+    "DataPage.js": {
+      "raw": 12254,
+      "gzip": 3767
+    },
+    "DecisionCenter.js": {
+      "raw": 30784,
+      "gzip": 7139
+    },
+    "DraftLearningSummaryModal.js": {
+      "raw": 27201,
+      "gzip": 4869
+    },
+    "DraftReplayModal.js": {
+      "raw": 27989,
+      "gzip": 6639
+    },
+    "HistoryApp.js": {
+      "raw": 204883,
+      "gzip": 49313
+    },
+    "ImportMatchModal.js": {
+      "raw": 3469,
+      "gzip": 1269
+    },
+    "LadderMatchupsModal.js": {
+      "raw": 31001,
+      "gzip": 7229
+    },
+    "LegalPage.js": {
+      "raw": 19421,
+      "gzip": 7179
+    },
+    "LobbyOptionsPanel.js": {
+      "raw": 10407,
+      "gzip": 1551
+    },
+    "MatchupCoachCard.js": {
+      "raw": 9469,
+      "gzip": 3257
+    },
+    "MechanicalLabModal.js": {
+      "raw": 23224,
+      "gzip": 5438
+    },
+    "MigrationModal.js": {
+      "raw": 7284,
+      "gzip": 1921
+    },
+    "OverlayApp.js": {
+      "raw": 154448,
+      "gzip": 37559
+    },
+    "PracticeChallengeModal.js": {
+      "raw": 61961,
+      "gzip": 15424
+    },
+    "ProfileView.js": {
+      "raw": 59817,
+      "gzip": 13778
+    },
+    "RosterHistoryBackground.js": {
+      "raw": 113,
+      "gzip": 124
+    },
+    "ScenarioCompleteSummary.js": {
+      "raw": 5959,
+      "gzip": 1692
+    },
+    "ScenarioEvaluationPanel.js": {
+      "raw": 67039,
+      "gzip": 11190
+    },
+    "SettingsModal.js": {
+      "raw": 21104,
+      "gzip": 4378
+    },
+    "TacticalProgressModal.js": {
+      "raw": 31388,
+      "gzip": 7535
+    },
+    "TeamPrepWorkspace.js": {
+      "raw": 235796,
+      "gzip": 46412
+    },
+    "championNumericKeys.js": {
+      "raw": 3506,
+      "gzip": 1960
+    },
+    "data.js": {
+      "raw": 3247772,
+      "gzip": 642836
+    },
+    "draftShare.js": {
+      "raw": 2782,
+      "gzip": 1381
+    },
+    "engine.js": {
+      "raw": 987594,
+      "gzip": 280092
+    },
+    "engines.js": {
+      "raw": 125382,
+      "gzip": 41202
+    },
+    "index.js": {
+      "raw": 583542,
+      "gzip": 167450
+    },
+    "itemCatalog.js": {
+      "raw": 6884,
+      "gzip": 2696
+    },
+    "ladderBuilds.js": {
+      "raw": 1711966,
+      "gzip": 496598
+    },
+    "ladderItemContext.js": {
+      "raw": 3796277,
+      "gzip": 1275897
+    },
+    "ladderRelations.js": {
+      "raw": 3520754,
+      "gzip": 1270914
+    },
+    "ladderTimeline.js": {
+      "raw": 895206,
+      "gzip": 346351
+    },
+    "riotRegions.js": {
+      "raw": 1365,
+      "gzip": 399
+    },
+    "rolldown.js": {
+      "raw": 818,
+      "gzip": 471
+    },
+    "useAccessibleDialog.js": {
+      "raw": 1845,
+      "gzip": 847
+    },
+    "useRosterHistorySync.js": {
+      "raw": 55278,
+      "gzip": 18616
+    },
+    "vendor.js": {
+      "raw": 648592,
+      "gzip": 202601
+    }
+  },
+  "dataFiles": {
+    "src/data/ladderMeta.json": {
+      "raw": 1552473,
+      "gzip": 355183
+    },
+    "src/data/ladderBuilds.json": {
+      "raw": 1687485,
+      "gzip": 486142
+    },
+    "src/data/ladderDrafts.json": {
+      "raw": 53612,
+      "gzip": 11778
+    },
+    "src/data/ladderRelations.json": {
+      "raw": 3520711,
+      "gzip": 1270806
+    }
+  }
+}

@@ -23,6 +23,7 @@ import {
   computeTrainingRoleStats,
   splitTrainTest,
   evaluateRecommender,
+  evaluatePaired,
   EVAL_ROLES,
   makeEngineRanker,
   makeCachedRanker,
@@ -33,6 +34,7 @@ import {
   makeRelationRanker,
   computePairTrainingStats,
   type EvalDraftEntry,
+  type PairedEvalReport,
   type RecommenderEvalReport,
 } from '../src/research/recommenderEval';
 
@@ -278,18 +280,23 @@ function main(): void {
   const engineRanker = makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26));
   const wrRanker = makeRoleWinrateRanker(baselineStats);
   const pairStats = computePairTrainingStats(trainEntries);
+  const wrLaneRanker = makeRelationRanker(baselineStats, pairStats, { lane: true });
+  const wrSynRanker = makeRelationRanker(baselineStats, pairStats, { synergy: true });
+  const wrBothRanker = makeRelationRanker(baselineStats, pairStats, { lane: true, synergy: true });
+  const hybrid75Ranker = makeHybridRanker(engineRanker, wrRanker, 0.75);
   const fullPoolRanker = makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 173, 0, 173));
   const reports: RecommenderEvalReport[] = [
     evaluateRecommender('Motor actual (getBuilderRecommendationsDeterministic)', testEntries, OFFICIAL_173_CHAMPIONS, engineRanker),
-    evaluateRecommender('Baseline (a): Winrate de rol (contraído, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, makeRoleWinrateRanker(baselineStats)),
-    evaluateRecommender('Candidato: winrate de rol + cruce directo de línea (contraído, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, makeRelationRanker(baselineStats, pairStats, { lane: true })),
-    evaluateRecommender('Candidato: winrate de rol + sinergia con aliados (contraído, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, makeRelationRanker(baselineStats, pairStats, { synergy: true })),
-    evaluateRecommender('Candidato: winrate de rol + cruce + sinergia (contraído, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, makeRelationRanker(baselineStats, pairStats, { lane: true, synergy: true })),
+    evaluateRecommender('Baseline (a): Winrate de rol (contraído, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, wrRanker),
+    evaluateRecommender('Candidato: winrate de rol + cruce directo de línea (contraído, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, wrLaneRanker),
+    evaluateRecommender('Candidato: winrate de rol + sinergia con aliados (contraído, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, wrSynRanker),
+    evaluateRecommender('Candidato: winrate de rol + cruce + sinergia (contraído, sin fuga)', testEntries, OFFICIAL_173_CHAMPIONS, wrBothRanker),
     evaluateRecommender('Baseline (b): Azar determinista', testEntries, OFFICIAL_173_CHAMPIONS, makeRandomRanker(20261220)),
     evaluateRecommender('Baseline (c): Popularidad en rol', testEntries, OFFICIAL_173_CHAMPIONS, makePopularityRanker(baselineStats)),
     evaluateRecommender('Motor puntuando TODO el pool (prescreenSize=173)', testEntries, OFFICIAL_173_CHAMPIONS, fullPoolRanker),
     evaluateRecommender('Motor + noDoubleCount (opt-in)', testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { noDoubleCount: true }))),
     evaluateRecommender('Motor + smoothComposition (opt-in)', testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { smoothComposition: true }))),
+    evaluateRecommender('Motor + smoothRescueProvider (opt-in)', testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { smoothRescueProvider: true }))),
     evaluateRecommender('Motor + strictAoeInitiation (opt-in)', testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { strictAoeInitiation: true }))),
     evaluateRecommender('Motor + flexRolesFromLadder (opt-in, 41 pares)', testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { flexRolesFromLadder: true }))),
     evaluateRecommender('Motor + flexRolesFromLadder + secundarios (opt-in, 69 pares)', testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { flexRolesFromLadder: true, flexRolesIncludeSecondary: true }))),
@@ -297,11 +304,48 @@ function main(): void {
     evaluateRecommender('Motor + compWeight MID=0,5 (opt-in)', testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { compWeight: { MID: 0.5 } }))),
     evaluateRecommender('Motor + compWeight todos=0,5 (opt-in)', testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { compWeight: 0.5 }))),
     evaluateRecommender('Motor + ambas opciones (opt-in)', testEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { noDoubleCount: true, smoothComposition: true }))),
-    ...[0.25, 0.5, 0.75].map((a) => evaluateRecommender(`Híbrido (investigación): ${(a * 100).toFixed(0)}% winrate de rol + ${((1 - a) * 100).toFixed(0)}% motor`, testEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(engineRanker, wrRanker, a))),
+    ...[0.25, 0.5, 0.75].map((a) => evaluateRecommender(`Híbrido (investigación): ${(a * 100).toFixed(0)}% winrate de rol + ${((1 - a) * 100).toFixed(0)}% motor`, testEntries, OFFICIAL_173_CHAMPIONS, a === 0.75 ? hybrid75Ranker : makeHybridRanker(engineRanker, wrRanker, a))),
     ...[0.25, 0.5, 0.75].map((a) => evaluateRecommender(`Híbrido sobre pool completo: ${(a * 100).toFixed(0)}% winrate de rol + ${((1 - a) * 100).toFixed(0)}% motor (todo el pool)`, testEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(fullPoolRanker, wrRanker, a))),
   ];
 
   for (const r of reports) printReport(r);
+
+  // Comparaciones pareadas por partida (A − B sobre Δpct ganador − perdedor)
+  const paired: PairedEvalReport[] = [
+    evaluatePaired('winrate', 'wr+lane', testEntries, OFFICIAL_173_CHAMPIONS, wrRanker, wrLaneRanker),
+    evaluatePaired('winrate', 'wr+synergy', testEntries, OFFICIAL_173_CHAMPIONS, wrRanker, wrSynRanker),
+    evaluatePaired('winrate', 'wr+lane+synergy', testEntries, OFFICIAL_173_CHAMPIONS, wrRanker, wrBothRanker),
+    evaluatePaired('engine', 'hybrid 75%', testEntries, OFFICIAL_173_CHAMPIONS, engineRanker, hybrid75Ranker),
+    evaluatePaired('hybrid 75%', 'winrate', testEntries, OFFICIAL_173_CHAMPIONS, hybrid75Ranker, wrRanker),
+  ];
+  console.log('\n== Comparaciones pareadas por partida (A − B en Δpct W−L) ==');
+  for (const p of paired) {
+    const ci = p.diffAminusB;
+    const verdict =
+      Number.isFinite(ci.ciLow) && ci.ciLow > 0
+        ? `${p.nameA} > ${p.nameB} (sig.)`
+        : Number.isFinite(ci.ciHigh) && ci.ciHigh < 0
+        ? `${p.nameB} > ${p.nameA} (sig.)`
+        : 'no concluyente';
+    console.log(
+      `  ${`${p.nameA} vs ${p.nameB}`.padEnd(32)} A=${pp(p.meanDeltaA)}  B=${pp(p.meanDeltaB)}  diff=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n}) → ${verdict}`
+    );
+  }
+
+  // Visibilidad parcial determinista (revealK ∈ {0, 3, 6, 9}; ladderDrafts.json no tiene orden real de picks)
+  const partialSweep: RecommenderEvalReport[] = [];
+  console.log('\n== Visibilidad parcial (revealK, semilla fija por partida; sin orden real de picks en ladderDrafts.json) ==');
+  for (const k of [0, 3, 6, 9]) {
+    const rawEngine = makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26);
+    const rEng = evaluateRecommender(`engine (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, rawEngine, { revealK: k });
+    const rWr = evaluateRecommender(`winrate (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrRanker, { revealK: k });
+    const rHyb = evaluateRecommender(`hybrid 75% (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrRanker, 0.75), { revealK: k });
+    partialSweep.push(rEng, rWr, rHyb);
+    for (const r of [rEng, rWr, rHyb]) {
+      const ci = r.winnerMinusLoser;
+      console.log(`  ${r.name.padEnd(26)} pct=${pct(r.meanPercentile)}  Δ(W−L)=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n})`);
+    }
+  }
 
   if (jsonOut) {
     fs.writeFileSync(
@@ -314,6 +358,8 @@ function main(): void {
           testCount: testEntries.length,
           skipped: loaded.skipped,
           reports,
+          paired,
+          partialSweep,
         },
         null,
         2

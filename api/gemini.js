@@ -29269,11 +29269,17 @@ function directionalSection2(ctx) {
   const irOf = makeIRLookup(ctx);
   const usedPeelers = /* @__PURE__ */ new Set();
   const isHardPeeler = (b) => isCanonicalPeeler(irOf(b));
-  for (const diver of allySquad) {
+  const isFlankDiverPred = (diver) => {
     const diverIR = irOf(diver);
     const diverDmg = diverIR.damageProfile;
-    const isFlankDiver = isFieldTrue(diverIR.attackProfile.isMeleeBase) && (dashIntensityOf(diverIR) === "HIGH" || hasBlinkAbility(diverIR) || isFieldTrue(diverIR.utility.stealth)) && !isFieldTrue(diverIR.survivability.inflatedResistancesTank) && (isFieldTrue(diverDmg.delayedExecute) || isFieldTrue(diverDmg.percentMaxHp) || isFieldTrue(diverDmg.dealsTrue) || diverDmg.cadence.value === "ON_HIT_HYPERCARRY" || isFieldTrue(diverIR.crowdControlSummary.pointAndClickCC));
-    if (!isFlankDiver || allyCommittedSplitPushers.has(diver.championId)) continue;
+    return isFieldTrue(diverIR.attackProfile.isMeleeBase) && (dashIntensityOf(diverIR) === "HIGH" || hasBlinkAbility(diverIR) || isFieldTrue(diverIR.utility.stealth)) && !isFieldTrue(diverIR.survivability.inflatedResistancesTank) && (isFieldTrue(diverDmg.delayedExecute) || isFieldTrue(diverDmg.percentMaxHp) || isFieldTrue(diverDmg.dealsTrue) || diverDmg.cadence.value === "ON_HIT_HYPERCARRY" || isFieldTrue(diverIR.crowdControlSummary.pointAndClickCC));
+  };
+  const smoothDiverCount = ctx.smoothRescueProvider ? Math.max(1, allySquad.filter((d) => isFlankDiverPred(d) && !allyCommittedSplitPushers.has(d.championId)).length) : 1;
+  const smoothRescuerCount = ctx.smoothRescueProvider ? enemySquad.filter((b) => b !== primaryEnemyCarry && hasAllyDiveRescueAbility(irOf(b))).length : 0;
+  const smoothRescueDenyShift = ctx.smoothRescueProvider ? -Math.round(3 * (smoothRescuerCount / smoothDiverCount / (smoothRescuerCount / smoothDiverCount + 1)) * 100) / 100 : -3;
+  for (const diver of allySquad) {
+    const diverIR = irOf(diver);
+    if (!isFlankDiverPred(diver) || allyCommittedSplitPushers.has(diver.championId)) continue;
     const targetCarry = primaryEnemyCarry;
     const targetCarryIR = irOf(targetCarry);
     const antiDashPeeler = enemySquad.find((b) => isFieldTrue(irOf(b).crowdControlSummary.antiDashZone));
@@ -29354,7 +29360,7 @@ function directionalSection2(ctx) {
         counterplay: { available: true, mechanics: ["Force rescue cooldown onto secondary target prior to backline dive"] },
         immediateConsequence: `Enemy ally rescue (${rescuePeeler.championId}) pulls ${targetCarry.championId} into safety as ${diver.championId} commits burst cooldowns`,
         strategicConsequence: `Allied lethal dive burst is negated by enemy ally rescue cooldowns`,
-        netShift: -3
+        netShift: smoothRescueDenyShift
       });
     } else if (displacementPeeler) {
       usedPeelers.add(displacementPeeler.championId);
@@ -29921,7 +29927,7 @@ function directionalSection7(ctx) {
           counterplay: { available: true, mechanics: ["Enemy team must coordinate multi-angle simultaneous dives to deplete protective tools"] },
           immediateConsequence: `Protecci\xF3n concreta de ${hyper.championId} frente a ${t.id === "DIVE" ? "dive" : "bloqueo/pick"} de ${t.enemies.join(", ")}: ${t.coveredBy.join(", ")} (${t.tools.join(", ")})`,
           strategicConsequence: `Allied hypercarry is preserved by dedicated protective layers to output decisive sustained damage`,
-          netShift: +(3.5 * t.coveredFraction / nThreats).toFixed(3)
+          netShift: +(3.5 * (ctx.smoothRescueProvider ? t.coveredFraction / (t.coveredFraction + 1) : t.coveredFraction) / nThreats).toFixed(3)
         });
       }
     }
@@ -37520,7 +37526,7 @@ function resolveBoardIRForComposition(input) {
   compParticipantBoardCache.set(key2, compiled);
   return { boardIR: compiled, allySide };
 }
-function evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledger, boardIR, allySide) {
+function evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledger, boardIR, allySide, smoothRescueProvider) {
   if (allySquad.length === 0 || enemySquad.length === 0) {
     return;
   }
@@ -37533,7 +37539,8 @@ function evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledger, 
     1,
     allySquad.filter((p) => p.cap.crowdControl.hasHook || p.cap.isMelee && p.cap.mobility.dashIntensity === "HIGH").length
   );
-  const rescueMitigation = Math.min(0.75, targetRescuers / initiatorCount);
+  const rescueRatio = targetRescuers / initiatorCount;
+  const rescueMitigation = smoothRescueProvider ? 0.75 * (rescueRatio / (rescueRatio + 1)) : Math.min(0.75, rescueRatio);
   const mitigateInitiation = (shift) => Math.round(shift * (1 - rescueMitigation) * 100) / 100;
   const allySquishies = allySquad.filter((a) => a.cap.utility.lowMobilitySquishy || !a.cap.isMelee && !a.cap.utility.inflatedResistancesTank);
   const primaryAllyCarry = allySquishies[0] || allySquad[0];
@@ -37550,7 +37557,8 @@ function evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledger, 
     primaryAllyCarry,
     antiDashCredits: /* @__PURE__ */ new Map(),
     boardIR,
-    allySide
+    allySide,
+    ...smoothRescueProvider ? { smoothRescueProvider: true } : {}
   };
   directionalSection1(ctx);
   directionalSection2(ctx);
@@ -37707,7 +37715,7 @@ function evaluateCompositionValue2(input) {
   const allySideIR = allySide === "BLUE" ? boardIR.blue : boardIR.red;
   const enemySideIR = enemySide === "BLUE" ? boardIR.blue : boardIR.red;
   const ledgerAB = new CompositionLedger2();
-  evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB, boardIR, allySide);
+  evaluateDirectionalCompositionAdvantage(allySquad, enemySquad, ledgerAB, boardIR, allySide, input.smoothRescueProvider);
   const offRoleCostByLedger = /* @__PURE__ */ new Map();
   const recordRoleEconomyPenalties = (own, opp, ledger, roleEconomy2) => {
     const alreadyPenalizedDamageEconomy = ledger.getAcceptedEvents().some((e) => e.category === "DAMAGE_PROFILE_RESISTANCE" && e.netShift < 0);
@@ -37786,7 +37794,7 @@ function evaluateCompositionValue2(input) {
   const roleEconomy = evaluateRoleAndResourceEconomy(allySquad);
   recordRoleEconomyPenalties(allySquad, enemySquad, ledgerAB, roleEconomy);
   const ledgerBA = new CompositionLedger2();
-  evaluateDirectionalCompositionAdvantage(enemySquad, allySquad, ledgerBA, boardIR, enemySide);
+  evaluateDirectionalCompositionAdvantage(enemySquad, allySquad, ledgerBA, boardIR, enemySide, input.smoothRescueProvider);
   const enemyRoleEconomy = evaluateRoleAndResourceEconomy(enemySquad);
   recordRoleEconomyPenalties(enemySquad, allySquad, ledgerBA, enemyRoleEconomy);
   const applySystemicStrategicLayer = (own, opp, ledger) => {
@@ -56437,9 +56445,12 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
   const preScreenedPool = [...basePool, ...edgeExtras];
   const noDoubleCount = Boolean(scenarioContext?.noDoubleCount);
   const smoothComposition = Boolean(scenarioContext?.smoothComposition);
-  const compBeforeOnce = allyKnown.length > 0 ? evaluateCompositionValue2(
-    smoothComposition ? { allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side, smoothComposition: true } : { allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side }
-  ) : void 0;
+  const smoothRescueProvider = Boolean(scenarioContext?.smoothRescueProvider);
+  const compFlags = smoothComposition || smoothRescueProvider ? {
+    ...smoothComposition ? { smoothComposition: true } : {},
+    ...smoothRescueProvider ? { smoothRescueProvider: true } : {}
+  } : void 0;
+  const compBeforeOnce = allyKnown.length > 0 ? evaluateCompositionValue2({ allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side, ...compFlags }) : void 0;
   const scoredCandidates = preScreenedPool.map(({ champ, roleAssess, cap: cap2, lp }) => {
     const laneRes = directOpponent ? calculateLaneValue({
       ally: { championId: champ.id, role: targetSlot },
@@ -56454,9 +56465,7 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
       };
     })();
     const allyTeamAfter = [...allyKnown, { championId: champ.id, role: targetSlot }];
-    const compRes = evaluateCompositionValue2(
-      smoothComposition ? { allyTeam: allyTeamAfter, enemyTeam: enemyKnown, allySide: side, smoothComposition: true } : { allyTeam: allyTeamAfter, enemyTeam: enemyKnown, allySide: side }
-    );
+    const compRes = evaluateCompositionValue2({ allyTeam: allyTeamAfter, enemyTeam: enemyKnown, allySide: side, ...compFlags });
     const afterState = computeTeamStrategicState({
       allyTeam: allyTeamAfter,
       enemyTeam: enemyKnown,

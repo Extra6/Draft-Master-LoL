@@ -54,6 +54,8 @@ export interface DirectionalCtx {
   canonicalById?: Map<string, CanonicalChampionIR>;
   /** Lado evaluado cuando se pasa boardIR ('BLUE' o 'RED'). */
   allySide?: Side;
+  /** EXPERIMENTAL (default apagado, T7): suaviza escalones de rescate y cobertura con curvas continuas acotadas. */
+  smoothRescueProvider?: boolean;
 }
 
 /** Diminishing marginal shifts when one anti-dash zone threatens multiple separate dash vectors on finite cooldown (~2s). */
@@ -634,11 +636,10 @@ export function directionalSection2(ctx: DirectionalCtx): void {
   // ---------------------------------------------------------------------------
   const usedPeelers = new Set<string>();
   const isHardPeeler = (b: EvaluatedParticipant) => isCanonicalPeeler(irOf(b));
-
-  for (const diver of allySquad) {
+  const isFlankDiverPred = (diver: EvaluatedParticipant) => {
     const diverIR = irOf(diver);
     const diverDmg = diverIR.damageProfile;
-    const isFlankDiver =
+    return (
       isTrue(diverIR.attackProfile.isMeleeBase) &&
       (dashIntensityOf(diverIR) === 'HIGH' || hasBlinkAbility(diverIR) || isTrue(diverIR.utility.stealth)) &&
       !isTrue(diverIR.survivability.inflatedResistancesTank) &&
@@ -646,9 +647,22 @@ export function directionalSection2(ctx: DirectionalCtx): void {
         isTrue(diverDmg.percentMaxHp) ||
         isTrue(diverDmg.dealsTrue) ||
         diverDmg.cadence.value === 'ON_HIT_HYPERCARRY' ||
-        isTrue(diverIR.crowdControlSummary.pointAndClickCC));
+        isTrue(diverIR.crowdControlSummary.pointAndClickCC))
+    );
+  };
+  const smoothDiverCount = ctx.smoothRescueProvider
+    ? Math.max(1, allySquad.filter(d => isFlankDiverPred(d) && !allyCommittedSplitPushers.has(d.championId)).length)
+    : 1;
+  const smoothRescuerCount = ctx.smoothRescueProvider
+    ? enemySquad.filter(b => b !== primaryEnemyCarry && hasAllyDiveRescueAbility(irOf(b))).length
+    : 0;
+  const smoothRescueDenyShift = ctx.smoothRescueProvider
+    ? -Math.round(3.0 * ((smoothRescuerCount / smoothDiverCount) / ((smoothRescuerCount / smoothDiverCount) + 1)) * 100) / 100
+    : -3.0;
 
-    if (!isFlankDiver || allyCommittedSplitPushers.has(diver.championId)) continue;
+  for (const diver of allySquad) {
+    const diverIR = irOf(diver);
+    if (!isFlankDiverPred(diver) || allyCommittedSplitPushers.has(diver.championId)) continue;
 
     const targetCarry = primaryEnemyCarry;
     const targetCarryIR = irOf(targetCarry);
@@ -743,7 +757,7 @@ export function directionalSection2(ctx: DirectionalCtx): void {
         counterplay: { available: true, mechanics: ['Force rescue cooldown onto secondary target prior to backline dive'] },
         immediateConsequence: `Enemy ally rescue (${rescuePeeler.championId}) pulls ${targetCarry.championId} into safety as ${diver.championId} commits burst cooldowns`,
         strategicConsequence: `Allied lethal dive burst is negated by enemy ally rescue cooldowns`,
-        netShift: -3.0,
+        netShift: smoothRescueDenyShift,
       });
     } else if (displacementPeeler) {
       usedPeelers.add(displacementPeeler.championId);
@@ -1545,7 +1559,7 @@ export function directionalSection7(ctx: DirectionalCtx): void {
           counterplay: { available: true, mechanics: ['Enemy team must coordinate multi-angle simultaneous dives to deplete protective tools'] },
           immediateConsequence: `Protección concreta de ${hyper.championId} frente a ${t.id === 'DIVE' ? 'dive' : 'bloqueo/pick'} de ${t.enemies.join(', ')}: ${t.coveredBy.join(', ')} (${t.tools.join(', ')})`,
           strategicConsequence: `Allied hypercarry is preserved by dedicated protective layers to output decisive sustained damage`,
-          netShift: +(3.5 * t.coveredFraction / nThreats).toFixed(3),
+          netShift: +(3.5 * (ctx.smoothRescueProvider ? t.coveredFraction / (t.coveredFraction + 1) : t.coveredFraction) / nThreats).toFixed(3),
         });
       }
     }

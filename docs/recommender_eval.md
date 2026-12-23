@@ -84,3 +84,10 @@ Ninguna mejora al motor; los dos flex lo dejan en cero o ligeramente peor (no si
 - Cruce y sinergia dan puntos centrales mayores que el winrate solo (+0,3 a +0,7 pp), pero los intervalos se solapan casi por completo: no hay evidencia de que superen al winrate de rol. No se comparó de forma pareada contra el winrate (pendiente).
 - Limitación de la métrica para estos dos rankers: se enmascara 1 pick de un draft completo, así que el rival de línea y los aliados casi siempre están visibles; en un draft real esa información llega al final. El efecto en uso real será menor que el medido.
 - No se conecta ninguno de los dos al producto.
+
+## Evaluación pareada y visibilidad parcial (T3)
+
+- **`evaluatePaired(nameA, nameB, ...)`** (`src/research/recommenderEval.ts`): calcula por partida la diferencia pareada `(Δpct_A − Δpct_B)` con IC95% reutilizando `pairedDiffCI95`. `scripts/eval_recommender.ts` reporta 5 comparaciones directas: `winrate vs wr+lane`, `winrate vs wr+synergy`, `winrate vs wr+lane+synergy`, `engine vs hybrid 75%`, y `hybrid 75% vs winrate`.
+- **Visibilidad parcial (`revealK` ∈ `{0, 3, 6, 9}`):** `src/data/ladderDrafts.json` solo almacena `{b:[5], r:[5], w, t}` sin orden real de elecciones. Por eso `buildMaskedDraft` usa una máscara determinista `revealK` con semilla fija (`hashSeed(entry.id|side|role, seed)`) que revela exactamente `k` de los otros 9 picks y nunca revela el pick evaluado, permitiendo medir cuánto depende cada ranker del contexto visible del draft.
+- **Limitación:** el orden sintético no replica el orden real de cola clasificatoria (bans, flex picks, respuesta al pick rival). Las cifras de `revealK` en `ladderDrafts.json` son solo validación de pipeline; las conclusiones requieren correr `eval_recommender` en CI con `.cache/ladder`.
+

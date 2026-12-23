@@ -19,6 +19,10 @@ export interface DiagnosticInput {
   settings?: Partial<OverlaySettings> | null;
   /** Solo ids de campeón (nunca nombres de jugadores). */
   draft?: { bluePicks?: (string | null)[]; redPicks?: (string | null)[]; blueBans?: string[]; redBans?: string[] } | null;
+  /** Versión del cliente de LoL solo si ya la consultó el LCU (null si no se consulta). */
+  clientVersion?: string | null;
+  /** Milisegundos transcurridos desde el último evento de sesión (sin identificadores). */
+  msSinceLastSessionEvent?: number | null;
   recentErrors?: string[];
   generatedAt?: string;
 }
@@ -58,7 +62,17 @@ export function buildDiagnosticReport(input: DiagnosticInput): string {
   const report = {
     generatedAt: input.generatedAt ?? new Date().toISOString(),
     app: { version: pick(input.appVersion, 20), platform: pick(input.platform, 30), userAgent: pick(input.userAgent, 200) },
-    lcu: { status: pick(input.lcuStatus, 30), phase: pick(input.phase, 30), myRole: pick(input.myRole, 10), mySide: pick(input.mySide, 10) },
+    lcu: {
+      status: pick(input.lcuStatus, 30),
+      phase: pick(input.phase, 30),
+      myRole: pick(input.myRole, 10),
+      mySide: pick(input.mySide, 10),
+      clientVersion: pick(input.clientVersion, 30),
+      msSinceLastSessionEvent:
+        typeof input.msSinceLastSessionEvent === 'number' && Number.isFinite(input.msSinceLastSessionEvent) && input.msSinceLastSessionEvent >= 0
+          ? Math.round(input.msSinceLastSessionEvent)
+          : null,
+    },
     update: { kind: pick(input.update?.kind, 20), version: pick(input.update?.version, 20) },
     data: {
       gamePatch: pick(input.gamePatch, 12),

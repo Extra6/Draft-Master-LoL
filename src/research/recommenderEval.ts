@@ -82,6 +82,16 @@ export interface RecommenderEvalReport {
   avgLatencyMs: number;
 }
 
+export interface PairedEvalReport {
+  nameA: string;
+  nameB: string;
+  matches: number;
+  meanDeltaA: number;
+  meanDeltaB: number;
+  diffAminusB: PairedDiffCI;
+  revealK: number;
+}
+
 export interface RoleTrainingStats {
   /** key = `${championId}|${role}` */
   entries: Map<string, { games: number; wins: number }>;
@@ -178,26 +188,53 @@ export function computeTrainingRoleStats(
   };
 }
 
-/** Construye el DraftState con un pick oculto y los otros 9 + bans visibles. */
+/**
+ * Construye el DraftState con un pick oculto.
+ * - Sin `revealK` (o `revealK >= 9`): deja visibles los otros 9 picks (evaluación clásica de draft completo).
+ * - Con `revealK` ∈ [0, 9]: revela de forma DETERMINISTA (semilla fija por `entry.id|side|role`) exactamente `k`
+ *   de los otros 9 picks; el pick enmascarado NUNCA se revela.
+ *
+ * Motivo de usar `revealK` sintético: `src/data/ladderDrafts.json` solo guarda `{b:[5], r:[5], w, t}` sin orden real de picks.
+ */
 export function buildMaskedDraft(
   entry: EvalDraftEntry,
   side: Side,
-  maskedRole: Role
+  maskedRole: Role,
+  revealK?: number,
+  seed = 20261222
 ): DraftState {
-  const makeSide = (slots: EvalDraftSlot[], isMaskedSide: boolean): DraftSlot[] =>
+  let visibleKeys: Set<string> | null = null;
+  if (typeof revealK === 'number' && Number.isFinite(revealK) && revealK < 9) {
+    const k = Math.max(0, Math.min(9, Math.floor(revealK)));
+    const others: Array<{ key: string; h: number }> = [];
+    const base = hashSeed(`${entry.id}|${side}|${maskedRole}`, seed);
+    for (const s of ['BLUE', 'RED'] as const) {
+      for (const role of EVAL_ROLES) {
+        if (s === side && role === maskedRole) continue;
+        const key = `${s}|${role}`;
+        others.push({ key, h: hashSeed(key, base) });
+      }
+    }
+    others.sort((a, b) => (a.h !== b.h ? a.h - b.h : a.key.localeCompare(b.key)));
+    visibleKeys = new Set(others.slice(0, k).map((o) => o.key));
+  }
+
+  const makeSide = (slots: EvalDraftSlot[], sideTag: Side): DraftSlot[] =>
     EVAL_ROLES.map((role) => {
       const found = slots.find((s) => s.role === role);
-      const masked = isMaskedSide && role === maskedRole;
+      const isMaskedTarget = sideTag === side && role === maskedRole;
+      const isHidden = isMaskedTarget || (visibleKeys !== null && !visibleKeys.has(`${sideTag}|${role}`));
       return {
-        championId: masked ? null : found?.championId ?? null,
+        championId: isHidden ? null : found?.championId ?? null,
         role,
-        isAssigned: !masked && Boolean(found?.championId),
+        isAssigned: !isHidden && Boolean(found?.championId),
       };
     });
 
-  const bluePicks = makeSide(entry.blue, side === 'BLUE');
-  const redPicks = makeSide(entry.red, side === 'RED');
-  const turnIndex = Math.min(19, entry.blueBans.length + entry.redBans.length + 9);
+  const bluePicks = makeSide(entry.blue, 'BLUE');
+  const redPicks = makeSide(entry.red, 'RED');
+  const shownPicks = visibleKeys ? visibleKeys.size : 9;
+  const turnIndex = Math.min(19, entry.blueBans.length + entry.redBans.length + shownPicks);
   return {
     bluePicks,
     redPicks,
@@ -298,9 +335,12 @@ export function evaluateRecommender(
   options: {
     /** Si se pasa, limita el cálculo de disponibilidad a viables en el rol (además del pick real si es off-meta). */
     filterViablePool?: boolean;
+    /** Cantidad de otros picks visibles (0..9). Default: 9 (draft completo menos el pick evaluado). */
+    revealK?: number;
   } = {}
 ): RecommenderEvalReport {
   const filterViable = options.filterViablePool ?? true;
+  const revealK = options.revealK;
   const obs: PickObservation[] = [];
   let offMetaPicks = 0;
   let totalLatencyMs = 0;
@@ -329,12 +369,9 @@ export function evaluateRecommender(
         if (!targetSlot?.championId) continue;
 
         const taken = new Set<string>(allBanNorm);
-        for (const s of entry.blue) {
-          if (side === 'BLUE' && s.role === role) continue;
-          if (s.championId) taken.add(norm(s.championId));
-        }
-        for (const s of entry.red) {
-          if (side === 'RED' && s.role === role) continue;
+        const draft = buildMaskedDraft(entry, side, role, revealK);
+        // Solo descontar los campeones realmente visibles en el tablero (sin filtrar picks ocultos).
+        for (const s of [...draft.bluePicks, ...draft.redPicks]) {
           if (s.championId) taken.add(norm(s.championId));
         }
 
@@ -345,8 +382,6 @@ export function evaluateRecommender(
           available.push(targetSlot.championId);
           offMetaPicks += 1;
         }
-
-        const draft = buildMaskedDraft(entry, side, role);
         const t0 = performance.now();
         const ranked = ranker({
           draft,
@@ -432,11 +467,87 @@ export function evaluateRecommender(
   };
 }
 
+/**
+ * Comparación pareada por partida entre dos rankers (A − B) sobre Δpct = (media percentil ganadores − media percentil perdedores).
+ * Reutiliza `pairedDiffCI95` para calcular el intervalo de confianza al 95% de la diferencia pareada por partida.
+ */
+export function evaluatePaired(
+  nameA: string,
+  nameB: string,
+  entries: readonly EvalDraftEntry[],
+  roster: readonly Champion[],
+  rankerA: CandidateRanker,
+  rankerB: CandidateRanker,
+  options: { filterViablePool?: boolean; revealK?: number } = {}
+): PairedEvalReport {
+  const filterViable = options.filterViablePool ?? true;
+  const revealK = options.revealK ?? 9;
+  const viableByRole = new Map<Role, string[]>();
+  for (const role of EVAL_ROLES) {
+    viableByRole.set(
+      role,
+      filterViable
+        ? roster.filter((c) => getRoleViabilityAssessment(c.id, role, c.tags).tier !== 'NON_VIABLE').map((c) => c.id)
+        : roster.map((c) => c.id)
+    );
+  }
+
+  const deltasA: number[] = [];
+  const deltasB: number[] = [];
+
+  for (const entry of entries) {
+    const allBanNorm = new Set([...entry.blueBans, ...entry.redBans].map(norm));
+    const winA: number[] = [];
+    const loseA: number[] = [];
+    const winB: number[] = [];
+    const loseB: number[] = [];
+
+    for (const side of ['BLUE', 'RED'] as const) {
+      const sideSlots = side === 'BLUE' ? entry.blue : entry.red;
+      const sideWon = side === 'BLUE' ? entry.blueWon : !entry.blueWon;
+      for (const role of EVAL_ROLES) {
+        const targetSlot = sideSlots.find((s) => s.role === role);
+        if (!targetSlot?.championId) continue;
+        const draft = buildMaskedDraft(entry, side, role, revealK);
+        const taken = new Set<string>(allBanNorm);
+        for (const s of [...draft.bluePicks, ...draft.redPicks]) {
+          if (s.championId) taken.add(norm(s.championId));
+        }
+        const available = (viableByRole.get(role) ?? []).filter((id) => !taken.has(norm(id)));
+        const actualNorm = norm(targetSlot.championId);
+        if (!available.some((id) => norm(id) === actualNorm)) available.push(targetSlot.championId);
+        const input = { draft, role, side, availableCandidates: available, entry };
+        const pA = computeRankAndPercentile(targetSlot.championId, rankerA(input), available.length).percentile;
+        const pB = computeRankAndPercentile(targetSlot.championId, rankerB(input), available.length).percentile;
+        if (sideWon) { winA.push(pA); winB.push(pB); } else { loseA.push(pA); loseB.push(pB); }
+      }
+    }
+
+    if (winA.length > 0 && loseA.length > 0) {
+      const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+      deltasA.push(avg(winA) - avg(loseA));
+      deltasB.push(avg(winB) - avg(loseB));
+    }
+  }
+
+  const diffAminusB = pairedDiffCI95(deltasA, deltasB);
+  const meanOf = (xs: number[]) => (xs.length > 0 ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
+  return {
+    nameA,
+    nameB,
+    matches: deltasA.length,
+    meanDeltaA: meanOf(deltasA),
+    meanDeltaB: meanOf(deltasB),
+    diffAminusB,
+    revealK,
+  };
+}
+
 // -----------------------------------------------------------------------------
 // Rankers: motor real + baselines (a) winrate de rol, (b) azar, (c) popularidad
 // -----------------------------------------------------------------------------
 
-export function makeEngineRanker(roster: Champion[], maxPickRecs = 26, winrateBlend = 0, prescreenSize = 26, flags: { noDoubleCount?: boolean; smoothComposition?: boolean; strictAoeInitiation?: boolean; flexRolesFromLadder?: boolean; flexRolesIncludeSecondary?: boolean; compWeight?: number | Partial<Record<string, number>> } = {}): CandidateRanker {
+export function makeEngineRanker(roster: Champion[], maxPickRecs = 26, winrateBlend = 0, prescreenSize = 26, flags: { noDoubleCount?: boolean; smoothComposition?: boolean; smoothRescueProvider?: boolean; strictAoeInitiation?: boolean; flexRolesFromLadder?: boolean; flexRolesIncludeSecondary?: boolean; compWeight?: number | Partial<Record<string, number>> } = {}): CandidateRanker {
   return ({ draft, role, side }) => {
     const out = getBuilderRecommendationsDeterministic(draft, role, roster, undefined, side, {
       maxPickRecs,
@@ -444,6 +555,7 @@ export function makeEngineRanker(roster: Champion[], maxPickRecs = 26, winrateBl
       ...(prescreenSize !== 26 ? { prescreenSize } : {}),
       ...(flags.noDoubleCount ? { noDoubleCount: true } : {}),
       ...(flags.smoothComposition ? { smoothComposition: true } : {}),
+      ...(flags.smoothRescueProvider ? { smoothRescueProvider: true } : {}),
       ...(flags.strictAoeInitiation ? { strictAoeInitiation: true } : {}),
       ...(flags.flexRolesFromLadder ? { flexRolesFromLadder: true } : {}),
       ...(flags.flexRolesIncludeSecondary ? { flexRolesIncludeSecondary: true } : {}),

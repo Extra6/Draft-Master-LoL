@@ -49,3 +49,9 @@ Además, en el repo local del asistente puede no existir `.git` ni `.cache/ladde
 - Un commit = un tipo de cambio (`feat`, `fix`, `test`, `docs`, `refactor`, `build`).
 - Nunca mezclar código de producción bajo `chore`.
 - Toda opción que altere puntajes o selección del motor de picks va **OFF por defecto** con salida bit-idéntica cuando está apagada.
+
+## 5. Presupuesto de overlay (R10) y bundle (T8)
+
+- **Overlay `480×820` sin scroll:** las pantallas de draft, build, bienvenida y post-partida deben entrar en `480×820` con margen `>=24 px` sin scroll vertical (ver escenario `28c`/`28e` en `scripts/e2e_sandbox_chrome.mjs`).
+- **Presupuesto de bundle y datos:** correr `npm run build && npm run check:bundle`. El checker falla si algún chunk JS o JSON de `src/data/` supera `docs/bundle-budget.json` +10%. Para actualizar el presupuesto tras un cambio justificado: `npx tsx scripts/check_bundle_budget.ts --init` (documentar el motivo en el commit).
+

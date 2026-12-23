@@ -8,9 +8,19 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { autoUpdater } from 'electron-updater';
-import { log, logDir } from './logger';
-import { redactSecrets, stringifyArg } from './logCore';
+import { log, logDir, readRecentErrors } from './logger';
+import { MAX_RECENT_ERRORS, redactSecrets, stringifyArg } from './logCore';
 import { createStaticHandler, isTrustedSender } from './securityCore';
+import {
+  formatShortcutLabel,
+  isAllowedShortcut,
+  normalizeShortcuts,
+  registerShortcuts,
+  SHORTCUT_ALTERNATIVES,
+  unregisterAllShortcuts,
+  type ShortcutId,
+  type ShortcutRegistrationResult,
+} from './shortcuts';
 import { setupAutoUpdate, type UpdateState } from './updater';
 import { applyItemSet, applyRunePage, requesterFor } from '../../src/companion/buildImportLcu';
 import { watchChampSelect, fetchLiveClientData, discoverCredentials, type LcuStatus } from '../../src/companion/lcuClient';
@@ -20,7 +30,7 @@ const WEB_ROOT = path.join(__dirname, '..', 'web');
 const ICON_PATH = path.join(__dirname, '..', 'assets', 'icon.png');
 const SETTINGS_FILE = () => path.join(app.getPath('userData'), 'settings.json');
 
-interface Settings { autoShowOverlay: boolean; welcomed?: boolean; overlayBounds?: Bounds; appBounds?: Bounds; historyBounds?: Bounds }
+interface Settings { autoShowOverlay: boolean; welcomed?: boolean; overlayBounds?: Bounds; appBounds?: Bounds; historyBounds?: Bounds; shortcuts?: Partial<Record<ShortcutId, string>> }
 const loadSettings = (): Settings => {
   try { return { autoShowOverlay: true, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch { return { autoShowOverlay: true }; }
 };
@@ -231,8 +241,8 @@ function buildTrayMenu() {
     { label: 'Abrir Draftmaster', click: openAppWindow },
     { label: 'Abrir carpeta de registros (para reportar problemas)', click: () => { try { fs.mkdirSync(logDir(), { recursive: true }); } catch { /* ya existe */ } void shell.openPath(logDir()); } },
     { type: 'separator' },
-    { label: 'Mostrar / ocultar overlay (Ctrl+Mayús+O)', click: toggleOverlay },
-    { label: 'Clic a través del overlay (Ctrl+Mayús+C)', type: 'checkbox', checked: clickThrough, click: (i) => setClickThrough(i.checked) },
+    { label: `Mostrar / ocultar overlay (${formatShortcutLabel(normalizeShortcuts(settings.shortcuts).toggle)})`, click: toggleOverlay },
+    { label: `Clic a través del overlay (${formatShortcutLabel(normalizeShortcuts(settings.shortcuts).clickThrough)})`, type: 'checkbox', checked: clickThrough, click: (i) => setClickThrough(i.checked) },
     { label: 'Iniciar con Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
     { label: 'Historial de partidas', click: openHistoryWindow },
@@ -286,8 +296,42 @@ if (!gotLock) { app.quit(); } else {
     });
     tray.on('click', openAppWindow);
 
-    globalShortcut.register('CommandOrControl+Shift+O', toggleOverlay);
-    globalShortcut.register('CommandOrControl+Shift+C', () => { setClickThrough(!clickThrough); refreshTray(); });
+    let shortcutStatus: ShortcutRegistrationResult = { ok: [], failed: [] };
+    const applyShortcuts = (next: Record<ShortcutId, string>) => {
+      unregisterAllShortcuts(globalShortcut);
+      shortcutStatus = registerShortcuts(globalShortcut, [
+        { id: 'toggle', accelerator: next.toggle, handler: toggleOverlay },
+        { id: 'clickThrough', accelerator: next.clickThrough, handler: () => { setClickThrough(!clickThrough); refreshTray(); } },
+      ]);
+      for (const f of shortcutStatus.failed) {
+        log('warn', `atajo global no disponible (${f.id}): ${f.accelerator} (${f.reason})`);
+      }
+      refreshTray();
+      return { wanted: next, ok: shortcutStatus.ok, failed: shortcutStatus.failed, alternatives: SHORTCUT_ALTERNATIVES };
+    };
+    const currentShortcuts = normalizeShortcuts(settings.shortcuts);
+    applyShortcuts(currentShortcuts);
+
+    handleTrusted('diagnostics:recent-errors', (_e, limit: unknown) => {
+      const n = typeof limit === 'number' && Number.isFinite(limit) ? Math.max(0, Math.min(MAX_RECENT_ERRORS, Math.floor(limit))) : MAX_RECENT_ERRORS;
+      return readRecentErrors(n);
+    });
+    handleTrusted('shortcuts:get', () => ({
+      wanted: normalizeShortcuts(settings.shortcuts),
+      ok: shortcutStatus.ok,
+      failed: shortcutStatus.failed,
+      alternatives: SHORTCUT_ALTERNATIVES,
+    }));
+    handleTrusted('shortcuts:set', (_e, id: unknown, accelerator: unknown) => {
+      const cur = normalizeShortcuts(settings.shortcuts);
+      if ((id !== 'toggle' && id !== 'clickThrough') || !isAllowedShortcut(id, accelerator)) {
+        return { wanted: cur, ok: shortcutStatus.ok, failed: shortcutStatus.failed, alternatives: SHORTCUT_ALTERNATIVES };
+      }
+      const next: Record<ShortcutId, string> = { ...cur, [id]: accelerator };
+      settings = { ...loadSettings(), autoShowOverlay: true, shortcuts: next };
+      saveSettings(settings);
+      return applyShortcuts(next);
+    });
 
     handleTrusted('companion:get', () => ({ session: lastSession, status: lastStatus, profile: lastProfile, game: lastGame, postGame: lastPostGame, live: lastLive }));
     onTrusted('app:open-history', () => openHistoryWindow());
@@ -375,5 +419,5 @@ if (!gotLock) { app.quit(); } else {
   app.on('window-all-closed', () => { /* queda en la bandeja para que el overlay siga disponible */ });
   app.on('activate', () => { openAppWindow(); });
   app.on('before-quit', () => { quitting = true; });
-  app.on('will-quit', () => globalShortcut.unregisterAll());
+  app.on('will-quit', () => unregisterAllShortcuts(globalShortcut));
 }

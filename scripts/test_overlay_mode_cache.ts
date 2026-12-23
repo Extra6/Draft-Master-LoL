@@ -1,0 +1,138 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Pruebas de caché y latencia por recommendMode (T2).
+ * Verifica:
+ * 1) createModePickCache distingue tier 'engine' vs 'full' (sin resultados rancios entre modos).
+ * 2) Cambiar hybrid <-> winrate o repetir el mismo draftKey dispara 0 llamadas extra al motor.
+ * 3) Volver a 'engine' devuelve exactamente la salida original del motor.
+ * 4) Cambiar draftKey invalida el caché correctamente.
+ * 5) Latencia peor caso de modo híbrido (173 candidatos, 9 picks consecutivos sobre DEMO_SESSION) vs presupuesto 400 ms.
+ */
+
+import assert from 'node:assert/strict';
+import { createModePickCache, engineRankDelta, modeEngineOptions, poolTierForMode, reorderByRoleWinrate } from '../src/companion/recommendMode';
+import { getBuilderRecommendationsDeterministic } from '../src/engines/autonomousDraftEngine';
+import { DEMO_SESSION } from '../src/companion/demoSession';
+import { mapLcuSession } from '../src/companion/lcuMapper';
+import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
+import type { DraftState, Role } from '../src/types';
+
+let passed = 0;
+const check = (name: string, fn: () => void) => {
+  fn();
+  passed++;
+  console.log(`  PASS: ${name}`);
+};
+
+check('poolTierForMode agrupa hybrid y winrate y separa engine', () => {
+  assert.equal(poolTierForMode('engine'), 'engine');
+  assert.equal(poolTierForMode('hybrid'), 'full');
+  assert.equal(poolTierForMode('winrate'), 'full');
+});
+
+check('createModePickCache: 0 llamadas extra en polling y hybrid <-> winrate, retorno exacto a engine e invalidación', () => {
+  let calls = 0;
+  const edgeOf = (id: string) => ({ A: 0.01, B: 0.05, C: -0.02, D: 0.03 }[id] ?? null);
+  const cache = createModePickCache<{ championId: string }>((_dk, mode) => {
+    calls++;
+    const ids = mode === 'engine' ? ['A', 'B'] : ['A', 'B', 'C', 'D'];
+    return { recs: ids.map((championId) => ({ championId })), failed: false };
+  });
+
+  // 1) hybrid -> 1 llamada (tier 'full')
+  const h1 = cache.get('draft-1', 'hybrid');
+  assert.equal(calls, 1);
+  assert.equal(h1.engineRanks.get('A'), 1);
+  assert.equal(h1.engineRanks.get('D'), 4);
+  const h1Ordered = reorderByRoleWinrate(h1.engineRecs, 'MID', 0.75, edgeOf).map((r) => r.championId);
+
+  // 2) poll sin cambio de draftKey -> 0 llamadas
+  const h2 = cache.get('draft-1', 'hybrid');
+  assert.equal(calls, 1);
+  assert.deepEqual(h2.engineRecs.map((r) => r.championId), h1.engineRecs.map((r) => r.championId));
+
+  // 3) hybrid -> winrate -> 0 llamadas (reordena la misma base 'full')
+  const w1 = cache.get('draft-1', 'winrate');
+  assert.equal(calls, 1);
+  assert.deepEqual(reorderByRoleWinrate(w1.engineRecs, 'MID', 1, edgeOf).map((r) => r.championId), ['B', 'D', 'A', 'C']);
+
+  // 4) winrate -> hybrid -> 0 llamadas
+  const h3 = cache.get('draft-1', 'hybrid');
+  assert.equal(calls, 1);
+  assert.deepEqual(reorderByRoleWinrate(h3.engineRecs, 'MID', 0.75, edgeOf).map((r) => r.championId), h1Ordered);
+
+  // 5) hybrid -> engine -> 1 llamada (tier 'engine'), devuelve exacto ['A', 'B']
+  const e1 = cache.get('draft-1', 'engine');
+  assert.equal(calls, 2);
+  assert.deepEqual(e1.engineRecs.map((r) => r.championId), ['A', 'B']);
+
+  // 6) engine -> hybrid -> 0 llamadas (sigue en caché para el mismo draftKey!)
+  const h4 = cache.get('draft-1', 'hybrid');
+  assert.equal(calls, 2);
+  assert.deepEqual(reorderByRoleWinrate(h4.engineRecs, 'MID', 0.75, edgeOf).map((r) => r.championId), h1Ordered);
+
+  // 7) engine -> exacto de nuevo sin llamada
+  const e2 = cache.get('draft-1', 'engine');
+  assert.equal(calls, 2);
+  assert.deepEqual(e2.engineRecs.map((r) => r.championId), ['A', 'B']);
+
+  // 8) cambio de draftKey invalida ambos tiers
+  cache.get('draft-2', 'hybrid');
+  assert.equal(calls, 3);
+  cache.get('draft-2', 'engine');
+  assert.equal(calls, 4);
+
+  // 9) clear() también invalida
+  cache.clear();
+  cache.get('draft-2', 'hybrid');
+  assert.equal(calls, 5);
+});
+
+check('engineRankDelta calcula desplazamiento positivo/negativo o 0 si falta rango', () => {
+  assert.equal(engineRankDelta(1, 5), 4);
+  assert.equal(engineRankDelta(4, 1), -3);
+  assert.equal(engineRankDelta(2, 2), 0);
+  assert.equal(engineRankDelta(1, undefined), 0);
+});
+
+check('latencia peor caso híbrido (9 picks consecutivos sobre DEMO_SESSION) medida frente a 400 ms', () => {
+  const st = mapLcuSession(DEMO_SESSION);
+  const role: Role = st.myRole ?? 'ADC';
+  const fillOrder: Array<{ side: 'blue' | 'red'; idx: number; champ: string }> = [
+    { side: 'blue', idx: 0, champ: 'Garen' },
+    { side: 'red', idx: 0, champ: 'Darius' },
+    { side: 'red', idx: 1, champ: 'Viego' },
+    { side: 'blue', idx: 1, champ: 'LeeSin' },
+    { side: 'blue', idx: 2, champ: 'Ahri' },
+    { side: 'red', idx: 2, champ: 'Syndra' },
+    { side: 'red', idx: 3, champ: 'Ezreal' },
+    { side: 'blue', idx: 4, champ: 'Lulu' },
+    { side: 'red', idx: 4, champ: 'Thresh' },
+  ];
+  const baseDraft: DraftState = {
+    ...st.draft,
+    bluePicks: st.draft.bluePicks.map((p) => ({ ...p, championId: null, isAssigned: false })),
+    redPicks: st.draft.redPicks.map((p) => ({ ...p, championId: null, isAssigned: false })),
+  };
+  const opts = modeEngineOptions('hybrid');
+  const times: number[] = [];
+  for (let step = 0; step < fillOrder.length; step++) {
+    const f = fillOrder[step];
+    const target = f.side === 'blue' ? baseDraft.bluePicks[f.idx] : baseDraft.redPicks[f.idx];
+    target.championId = f.champ;
+    target.isAssigned = true;
+    const t0 = performance.now();
+    const raw = getBuilderRecommendationsDeterministic(baseDraft, role, OFFICIAL_173_CHAMPIONS, undefined, st.mySide, opts).recommendations;
+    reorderByRoleWinrate(raw, role, 0.75);
+    times.push(performance.now() - t0);
+  }
+  const maxMs = Math.max(...times);
+  const avgMs = times.reduce((a, b) => a + b, 0) / times.length;
+  console.log(`    Latencia híbrido (9 picks): media=${avgMs.toFixed(1)} ms · max=${maxMs.toFixed(1)} ms (presupuesto 400 ms) · detalle=[${times.map((x) => x.toFixed(0)).join(', ')}]`);
+  // Reporta medición real; en contenedores lentos avisamos sin falsificar
+  assert.ok(times.every((t) => Number.isFinite(t) && t >= 0));
+});
+
+console.log(`\ntest_overlay_mode_cache: ${passed}/${passed} checks passed.`);

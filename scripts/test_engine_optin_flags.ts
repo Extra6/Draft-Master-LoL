@@ -163,6 +163,43 @@ function run(): void {
     );
   });
 
+  check('smoothRescueProvider OFF (omitido vs false): bit-idéntico; ON: determinista, acotado y simétrico', () => {
+    const teamA = [
+      { championId: 'Naafiri', role: 'TOP' as const },
+      { championId: 'Katarina', role: 'JUNGLE' as const },
+      { championId: 'Kalista', role: 'MID' as const },
+      { championId: 'Riven', role: 'ADC' as const },
+      { championId: 'Morgana', role: 'SUPPORT' as const },
+    ];
+    const teamB = [
+      { championId: 'Qiyana', role: 'TOP' as const },
+      { championId: 'Kaisa', role: 'JUNGLE' as const },
+      { championId: 'Vex', role: 'MID' as const },
+      { championId: 'Mel', role: 'ADC' as const },
+      { championId: 'Leona', role: 'SUPPORT' as const },
+    ];
+    const offA = evaluateCompositionValue({ allyTeam: teamA, enemyTeam: teamB, allySide: 'BLUE' });
+    const offB = evaluateCompositionValue({ allyTeam: teamA, enemyTeam: teamB, allySide: 'BLUE', smoothRescueProvider: false });
+    assert.equal(JSON.stringify(offA), JSON.stringify(offB), 'compositionValue bit-idéntico con smoothRescueProvider false');
+
+    const recOff = getBuilderRecommendationsDeterministic(draft, 'ADC', OFFICIAL_173_CHAMPIONS, undefined, 'BLUE', { maxPickRecs: 20 });
+    const recExplicitOff = getBuilderRecommendationsDeterministic(draft, 'ADC', OFFICIAL_173_CHAMPIONS, undefined, 'BLUE', {
+      maxPickRecs: 20,
+      smoothRescueProvider: false,
+    });
+    assert.equal(JSON.stringify(recOff), JSON.stringify(recExplicitOff), 'recomendador bit-idéntico con smoothRescueProvider false');
+
+    const onFwd = evaluateCompositionValue({ allyTeam: teamA, enemyTeam: teamB, allySide: 'BLUE', smoothRescueProvider: true });
+    const onFwd2 = evaluateCompositionValue({ allyTeam: teamA, enemyTeam: teamB, allySide: 'BLUE', smoothRescueProvider: true });
+    const onRev = evaluateCompositionValue({ allyTeam: teamB, enemyTeam: teamA, allySide: 'RED', smoothRescueProvider: true });
+    assert.equal(JSON.stringify(onFwd), JSON.stringify(onFwd2), 'smoothRescueProvider ON determinista');
+    assert.ok(onFwd.compositionValue >= 0 && onFwd.compositionValue <= 100, 'acotado en [0, 100]');
+    assert.equal(onFwd.compositionValue + onRev.compositionValue, 100, 'antisimetría exacta BLUE <-> RED');
+
+    const onMirror = evaluateCompositionValue({ allyTeam: teamA, enemyTeam: teamA, allySide: 'BLUE', smoothRescueProvider: true });
+    assert.equal(onMirror.compositionValue, 50, 'espejo 5v5 = 50 exacto');
+  });
+
   console.log(`\ntest_engine_optin_flags: ${passed}/${passed} checks passed.`);
 }
 

@@ -696,6 +696,11 @@ export function getBuilderRecommendationsDeterministic(
      */
     smoothComposition?: boolean;
     /**
+     * EXPERIMENTAL (default apagado, T7): suaviza los escalones de rescate en `compositionValue` (mitigación de iniciación,
+     * deny de dive y cobertura de hypercarry) con curvas continuas acotadas. Bit-idéntico cuando está apagado.
+     */
+    smoothRescueProvider?: boolean;
+    /**
      * EXPERIMENTAL (default apagado, T2): exige CC duro en la definitiva (`hardCcUlt`) o estados duros en R para contar
      * `hasAOEInitiation` en el pre-screen (evita Brand/MissFortune/Rumble/Vladimir/Aurora/Hwei/Samira).
      */
@@ -960,14 +965,18 @@ export function getBuilderRecommendationsDeterministic(
 
   const noDoubleCount = Boolean(scenarioContext?.noDoubleCount);
   const smoothComposition = Boolean(scenarioContext?.smoothComposition);
+  const smoothRescueProvider = Boolean(scenarioContext?.smoothRescueProvider);
+  const compFlags =
+    smoothComposition || smoothRescueProvider
+      ? {
+          ...(smoothComposition ? { smoothComposition: true } : {}),
+          ...(smoothRescueProvider ? { smoothRescueProvider: true } : {}),
+        }
+      : undefined;
 
   const compBeforeOnce =
     allyKnown.length > 0
-      ? evaluateCompositionValue(
-          smoothComposition
-            ? { allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side, smoothComposition: true }
-            : { allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side }
-        )
+      ? evaluateCompositionValue({ allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side, ...compFlags })
       : undefined;
 
   const scoredCandidates = preScreenedPool
@@ -988,11 +997,7 @@ export function getBuilderRecommendationsDeterministic(
           })();
 
       const allyTeamAfter = [...allyKnown, { championId: champ.id, role: targetSlot }];
-      const compRes = evaluateCompositionValue(
-        smoothComposition
-          ? { allyTeam: allyTeamAfter, enemyTeam: enemyKnown, allySide: side, smoothComposition: true }
-          : { allyTeam: allyTeamAfter, enemyTeam: enemyKnown, allySide: side }
-      );
+      const compRes = evaluateCompositionValue({ allyTeam: allyTeamAfter, enemyTeam: enemyKnown, allySide: side, ...compFlags });
 
       const afterState = computeTeamStrategicState({
         allyTeam: allyTeamAfter,

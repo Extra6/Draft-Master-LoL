@@ -876,6 +876,26 @@ try {
   step('28d. Probabilidad estimada del draft visible en "Tu línea" (punto o rango en 35–65 %, orientativa, con aclaración)', okw && inRange && hasNote && hasBadge, `pct=${pct} txt=${txt}`);
 } catch (e) { step('28d. Probabilidad del draft', false, e.message); }
 
+// Escenario 28e: modo híbrido por localStorage — chip de WR visible, etiqueta "Motor {s}" y sin scroll en 480x820
+try {
+  await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 820, deviceScaleFactor: 1, mobile: false });
+  await ev(`localStorage.setItem('dm_overlay_settings_v1', JSON.stringify({ recommendMode: 'hybrid' }))`);
+  await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1` });
+  const ok28e = await waitFor(`document.querySelectorAll('[data-testid="overlay-rec"]').length >= 3 && !!document.querySelector('[data-testid="overlay-score-total"]')`, 30000);
+  const firstScore = await ev(`document.querySelector('[data-testid="overlay-score-total"]')?.textContent || ''`);
+  const hasWr = await ev(`!!document.querySelector('[data-testid="overlay-role-wr"]')`);
+  const metrics = await ev(`(() => { const s = document.querySelector('[data-testid="overlay-root"] > div'); return s ? { sh: s.scrollHeight, ch: s.clientHeight } : null; })()`);
+  const hasMotorLabel = /^(Motor|Engine)\s+-?\d+/.test(String(firstScore).trim());
+  const fits = !!metrics && metrics.sh <= metrics.ch + 2;
+  await ev(`localStorage.removeItem('dm_overlay_settings_v1')`);
+  await send('Emulation.clearDeviceMetricsOverride');
+  step('28e. Modo híbrido coherente (WR visible, etiqueta Motor/Engine y sin scroll en 480x820)', ok28e && hasMotorLabel && hasWr && fits, `score="${firstScore}" wr=${hasWr} metrics=${JSON.stringify(metrics)}`);
+} catch (e) {
+  try { await ev(`localStorage.removeItem('dm_overlay_settings_v1')`); } catch {}
+  try { await send('Emulation.clearDeviceMetricsOverride'); } catch {}
+  step('28e. Modo híbrido coherente', false, e.message);
+}
+
 // Escenario 29: Post-game Analysis en el overlay (demo): resumen por impacto, fases/oro, muertes con consecuencias y patrones recurrentes
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&postgame=1` });

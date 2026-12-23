@@ -15,6 +15,7 @@ import {
   buildMaskedDraft,
   computeRankAndPercentile,
   computeTrainingRoleStats,
+  evaluatePaired,
   evaluateRecommender,
   EVAL_ROLES,
   makePopularityRanker,
@@ -201,6 +202,37 @@ function run(): void {
     const none = rk({ draft: draftVs('Nasus'), role: 'MID', side: 'BLUE', availableCandidates: cand, entry: train[0] });
     const plain = makeRoleWinrateRanker(rs)({ draft: draftVs('Nasus'), role: 'MID', side: 'BLUE', availableCandidates: cand, entry: train[0] });
     assert.deepEqual(none, plain, 'sin datos de cruce = winrate de rol');
+  });
+
+  check('evaluatePaired: par idéntico da diff=0 con IC incluyendo 0; ranker superior da diff > 0', () => {
+    const oracle = ({ role, availableCandidates }: { role: Role; availableCandidates: string[] }) => {
+      const order = POOL_BY_ROLE[role];
+      return [...availableCandidates].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    };
+    const anti = ({ role, availableCandidates }: { role: Role; availableCandidates: string[] }) => {
+      const order = [...POOL_BY_ROLE[role]].reverse();
+      return [...availableCandidates].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    };
+    const same = evaluatePaired('oracle', 'oracle', matches, MINI_ROSTER, oracle, oracle, { filterViablePool: false });
+    assert.equal(same.diffAminusB.meanDiff, 0);
+    assert.ok(same.diffAminusB.ciLow <= 0 && same.diffAminusB.ciHigh >= 0, 'IC debe contener 0');
+    assert.equal(same.matches, matches.length);
+
+    const better = evaluatePaired('oracle', 'anti', matches, MINI_ROSTER, oracle, anti, { filterViablePool: false });
+    assert.ok(better.diffAminusB.meanDiff > 0);
+    assert.ok(better.diffAminusB.ciLow > 0, `oracle debe superar significativamente a anti, obtenido ${better.diffAminusB.ciLow}`);
+  });
+
+  check('revealK: determinista, respeta k en {0, 3, 6, 9} y nunca revela el pick enmascarado', () => {
+    const m = matches[0];
+    for (const k of [0, 3, 6, 9]) {
+      const d1 = buildMaskedDraft(m, 'RED', 'ADC', k);
+      const d2 = buildMaskedDraft(m, 'RED', 'ADC', k);
+      assert.deepEqual(d1, d2, `revealK=${k} debe ser determinista`);
+      const visibleCount = [...d1.bluePicks, ...d1.redPicks].filter((s) => s.championId !== null).length;
+      assert.equal(visibleCount, k, `revealK=${k} debe mostrar exactamente ${k} picks`);
+      assert.equal(d1.redPicks.find((s) => s.role === 'ADC')?.championId, null, `revealK=${k} nunca revela el pick enmascarado`);
+    }
   });
 
   console.log(`\ntest_eval_recommender: ${passed}/${passed} checks passed.`);
