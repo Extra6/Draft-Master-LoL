@@ -41,6 +41,8 @@ export interface CompositionMatchupInput {
   smoothComposition?: boolean;
   /** EXPERIMENTAL (default apagado, T7): suaviza los escalones de rescate (mitigación de iniciación, deny de dive y cobertura de hypercarry) con una curva continua y acotada. */
   smoothRescueProvider?: boolean;
+  /** EXPERIMENTAL (default apagado, Tanda 4B): desactiva el costo fijo por categoría de rol (`ROLE_COST`) cuando se evalúa bajo `universalRoles: true`. */
+  disableRoleCost?: boolean;
 }
 
 export type CompositionVerdict =

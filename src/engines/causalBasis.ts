@@ -52,3 +52,35 @@ export function extractCanonicalBasis(
   }
   return basis.slice(0, 3);
 }
+
+/**
+ * Separa explícitamente el daño intrínseco del kit (`kitDamageStyle`) del daño observado
+ * en la build dominante de ladder (`buildDamageStyle`), sin que la build sobrescriba la identidad mecánica del campeón.
+ * Puro y aditivo (Tanda 4B).
+ */
+export function extractDamageIdentityComparison(
+  championId: string,
+  _role?: Role,
+  buildDamageStyle?: 'PHYSICAL' | 'MAGIC' | 'MIXED',
+): {
+  kitDamageStyle: 'PHYSICAL' | 'MAGIC' | 'MIXED' | 'UNKNOWN';
+  buildDamageStyle: 'PHYSICAL' | 'MAGIC' | 'MIXED' | null;
+  diverges: boolean;
+} {
+  try {
+    const ir = getCanonicalChampionIR(championId);
+    const rawKit = ir.damageProfile.primaryStyle.value;
+    const kitDamageStyle: 'PHYSICAL' | 'MAGIC' | 'MIXED' | 'UNKNOWN' =
+      rawKit === 'PHYSICAL' || rawKit === 'MAGIC' || rawKit === 'MIXED' ? rawKit : 'UNKNOWN';
+    const bStyle = buildDamageStyle ?? null;
+    const diverges =
+      bStyle !== null &&
+      kitDamageStyle !== 'UNKNOWN' &&
+      kitDamageStyle !== 'MIXED' &&
+      bStyle !== 'MIXED' &&
+      kitDamageStyle !== bStyle;
+    return { kitDamageStyle, buildDamageStyle: bStyle, diverges };
+  } catch {
+    return { kitDamageStyle: 'UNKNOWN', buildDamageStyle: buildDamageStyle ?? null, diverges: false };
+  }
+}

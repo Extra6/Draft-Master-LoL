@@ -253,6 +253,32 @@ export function ladderRoleTier(id: string, role: string): RoleTier | null {
   return m.get(id) ?? null;
 }
 
+export type OwnRoleHabituality = 'HABITUAL_OWN_ROLE' | 'SECONDARY_OWN_ROLE' | 'OCCASIONAL_OWN_ROLE' | 'NO_DATA';
+
+/**
+ * Habitualidad de un rol DENTRO de las partidas propias del campeón (Tanda 4B).
+ * Evita confundir volumen global de pick del rol (`ladderRoleTier` 85%/97%) con si un campeón
+ * se juega habitualmente en esa posición (ej. Morgana 70.8% SUPPORT o Brand 28.3% SUPPORT).
+ * Puro y aditivo: no modifica `ladderRoleTier`.
+ */
+export function ladderOwnRoleHabituality(
+  id: string,
+  role: string,
+): { habituality: OwnRoleHabituality; games: number; ownShare: number; globalTier: RoleTier | null } {
+  const pop = ladderRolePopularity(id, role);
+  const globalTier = ladderRoleTier(id, role);
+  if (!pop || pop.games <= 0) {
+    return { habituality: 'NO_DATA', games: 0, ownShare: 0, globalTier };
+  }
+  if (pop.games >= 60 && pop.share >= 0.1) {
+    return { habituality: 'HABITUAL_OWN_ROLE', games: pop.games, ownShare: pop.share, globalTier };
+  }
+  if (pop.games >= 30 || pop.share >= 0.05) {
+    return { habituality: 'SECONDARY_OWN_ROLE', games: pop.games, ownShare: pop.share, globalTier };
+  }
+  return { habituality: 'OCCASIONAL_OWN_ROLE', games: pop.games, ownShare: pop.share, globalTier };
+}
+
 let topBotPartnerCache: { src: unknown; adc: Map<string, string>; sup: Map<string, string> } | null = null;
 
 /**

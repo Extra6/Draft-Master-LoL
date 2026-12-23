@@ -46,3 +46,31 @@ Diferencia entre **daño intrínseco del kit** (`championCapabilities`) y **dañ
 | `Twitch@SUPPORT` | PHYSICAL | MAGIC | 112.1 (132) | Nashor's Tooth, Bloodsong, Dark Seal |
 
 - `useLadderDamageLabel` permanece **OFF por defecto**. El daño físico/mágico de una build no reemplaza el daño intrínseco del kit: conviene exponer ambos por separado en una migración futura validada con `engine-compare`.
+
+## 4. Ampliación de auditoría y remediación (Tanda 4B)
+
+### 4.1 Superficie oculta de restricciones de rol inventariada (no modificada en baseline)
+- `src/engines/decision/candidates.ts` (`lines 117, 121, 233, 305`): filtra `NON_VIABLE`, `OFF_META_PLAYABLE`, `STRUCTURALLY_COSTLY`.
+- `src/engines/decision/evaluatorFlex.ts` (`lines 65, 66, 99, 113, 169, 177`): trata `NON_VIABLE`/`STRUCTURALLY_COSTLY` como `INCOMPATIBLE`.
+- `src/engines/decision/rivalModel.ts` (`lines 242, 252, 261`): filtra `NON_VIABLE`.
+- `src/engines/decision/decisionEngine.ts` (`lines 466, 513`): filtra `NON_VIABLE` (y `OFF_META_PLAYABLE` cuando `competitiveMode` está activo).
+- `src/engines/decision/evaluator.ts` (`lines 191, 632, 694, 722, 782, 800, 1432, 2003, 2085`): 9 sitios de filtrado/penalización.
+- `src/utils/draftEvidenceBuilder.ts` (`lines 955, 959, 1006–1019`): penaliza `ladTier === 'RARE'` con `-15` / `-18` y filtra `NON_VIABLE` / `STRUCTURALLY_COSTLY`.
+- `src/utils/dynamicRoleResolver.ts` (`lines 116, 309, 312, 322, 326`) y `src/engines/strategicReasoningEngine.ts` (`line 139`).
+- `src/engines/autonomousDraftEngine.ts` (`line 1668`): descarta `NON_VIABLE` al predecir asignaciones en simulación.
+
+### 4.2 Conteos verificados sobre 173×5 = 865 pares (`ladderMeta.json`, `26.22–26.24`, 83,887 partidas)
+- `NON_VIABLE` con `games > 0`: **74 pares** (`>= 30` partidas ponderadas: **24 pares**, ej. `Katarina@ADC` 937.1, `Riven@ADC` 351.6, `Ekko@ADC` 285.2, `Olaf@ADC` 155.7, `Irelia@ADC` 144.1, `Yone@ADC` 413.6).
+- `OFF_META_PLAYABLE` con `>= 100` partidas ponderadas: **95 pares** (ej. `Pantheon@TOP` 2310.4, `Sion@JUNGLE` 1836.3, `Ezreal@MID` 1708, `Qiyana@MID` 1463.8, `Pantheon@MID` 917.7, `Annie@SUPPORT` 277.3).
+- `OFF_META_PLAYABLE` con `proGames >= 30`, `proShare < 2%` y `games >= 30` en ladder D4+: **143 pares**.
+- Caso `NEGATIVE_EVIDENCE` real: `Karma@MID` (`200.8` partidas, `3.0%` propia, `39.8%` WR, IC95 Wilson `[33.3%, 46.7%]` — cota superior `< 48%`).
+- Caso alta incertidumbre (NO `NEGATIVE_EVIDENCE`): `Varus@MID` (`93.4` partidas, `3.3%`, `49.1%` WR, IC95 `[39.2%, 59.1%]`).
+
+### 4.3 Remediaciones implementadas (aditivas / OFF por defecto)
+- `src/utils/championRoles.ts`: corregido `classifyUniversalRoleEvidence` para llamar `ladderChampionStats` (antes llamaba `ladderRoleShare` y devolvía siempre `winRate = null` / `winRateCI95 = null`). Añade `confidenceTier` (`STRONG | MODERATE | SCARCE | NONE | NEGATIVE_EVIDENCE`) y `patchProvenance`.
+- `src/utils/ladderMeta.ts`: añadido helper puro `ladderOwnRoleHabituality` que separa habitualidad dentro de las partidas propias del campeón de la etiqueta global `FRINGE`.
+- `src/utils/compositionValueTypes.ts` + `src/utils/compositionValueEngine.ts`: añadida opción OFF por defecto `disableRoleCost?: boolean` que desactiva `ROLE_COST` (`-4/-6/-8`) solo cuando se solicita explícitamente.
+- `src/engines/autonomousDraftEngine.ts`: `universalRoles: true` ahora también propaga `disableRoleCost: true`; además `findCounterpicksDeterministic` acepta `universalRoles?: boolean` (OFF por defecto, bit-idéntico) omitiendo descartes `NON_VIABLE`/`RARE`/sin datos y anulando `roleFitPenalty`.
+- `src/engines/causalBasis.ts`: añadido helper puro `extractDamageIdentityComparison` para distinguir `kitDamageStyle` vs `buildDamageStyle` sin sobrescribir la identidad mecánica del kit.
+- `scripts/test_role_universality.ts`: ampliado a **10/10** checks cubriendo los casos representativos, `NEGATIVE_EVIDENCE`, `disableRoleCost`, `findCounterpicksDeterministic`, `ladderOwnRoleHabituality`, `extractDamageIdentityComparison` y ausencia de hardcodes para Brand.
+

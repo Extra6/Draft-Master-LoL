@@ -991,10 +991,11 @@ export function getBuilderRecommendationsDeterministic(
   const smoothComposition = Boolean(scenarioContext?.smoothComposition);
   const smoothRescueProvider = Boolean(scenarioContext?.smoothRescueProvider);
   const compFlags =
-    smoothComposition || smoothRescueProvider
+    smoothComposition || smoothRescueProvider || universalRoles
       ? {
           ...(smoothComposition ? { smoothComposition: true } : {}),
           ...(smoothRescueProvider ? { smoothRescueProvider: true } : {}),
+          ...(universalRoles ? { disableRoleCost: true } : {}),
         }
       : undefined;
 
@@ -2156,8 +2157,10 @@ export function findCounterpicksDeterministic(params: {
   excludeIds?: string[];
   limit?: number;
   roster?: Champion[];
+  /** EXPERIMENTAL (default apagado, Tanda 4B): no descarta NON_VIABLE/RARE/sin datos ni aplica penalización fija FRINGE. */
+  universalRoles?: boolean;
 }): CounterpickLabCandidate[] {
-  const { role, enemyChampionId, allyBotPartnerId, enemyBotPartnerId, excludeIds = [], limit = 12, roster } = params;
+  const { role, enemyChampionId, allyBotPartnerId, enemyBotPartnerId, excludeIds = [], limit = 12, roster, universalRoles = false } = params;
   const effectiveRoster = roster && roster.length > 0 ? roster : OFFICIAL_173_CHAMPIONS;
   const exclude = new Set(excludeIds.map(e => e.toLowerCase()));
   exclude.add(enemyChampionId.toLowerCase());
@@ -2169,10 +2172,10 @@ export function findCounterpicksDeterministic(params: {
   for (const cand of effectiveRoster) {
     if (exclude.has(cand.id.toLowerCase())) continue;
     const viability = getRoleViabilityAssessment(cand.id, role, cand.tags);
-    if (viability.tier === 'NON_VIABLE') continue;
+    if (!universalRoles && viability.tier === 'NON_VIABLE') continue;
     // Solo campeones con presencia real en ese rol según distribución pura de popularidad; si no hay datos, viabilidad estática.
     const presence = ladderRoleTier(cand.id, role);
-    if (presence === 'RARE' || (presence === null && ladderRoleField(role, 1).length > 0)) continue;
+    if (!universalRoles && (presence === 'RARE' || (presence === null && ladderRoleField(role, 1).length > 0))) continue;
 
     const isBot = role === 'ADC' || role === 'SUPPORT';
     const partnerRole: Role = role === 'ADC' ? 'SUPPORT' : 'ADC';
@@ -2195,7 +2198,7 @@ export function findCounterpicksDeterministic(params: {
 
     // Jugar un campeón en un rol poco habitual cuesta ejecución (runas, objetos, oleadas): marginal −6; si además es <20% de sus partidas −2.
     const ownShare = ladderRoleShare(cand.id, role)?.share;
-    const roleFitPenalty = (presence === 'FRINGE' ? 6 : 0) + (ownShare !== undefined && ownShare < 0.2 ? 2 : 0);
+    const roleFitPenalty = universalRoles ? 0 : (presence === 'FRINGE' ? 6 : 0) + (ownShare !== undefined && ownShare < 0.2 ? 2 : 0);
     // Evidencia empírica Diamante 4+ de este cruce de líneas (la victoria de partida incluye al resto del equipo, pero un cruce con muestra grande pesa más que una regla de kit: tope ±10 con ≥30 partidas, ±6 con 20-29).
     const lm = ladderMatchup(role, cand.id, enemyChamp.id);
     let ladderEv: string | undefined, ladderCost: string | undefined, ladderExtra = 0;

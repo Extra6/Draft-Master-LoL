@@ -37772,7 +37772,7 @@ function evaluateCompositionValue2(input) {
         });
       }
     }
-    if (own.length === 5) {
+    if (own.length === 5 && !input.disableRoleCost) {
       const ROLE_COST = input.smoothComposition ? { OFF_META_PLAYABLE: -2, STRUCTURALLY_COSTLY: -3.5, NON_VIABLE: -5 } : { OFF_META_PLAYABLE: -4, STRUCTURALLY_COSTLY: -6, NON_VIABLE: -8 };
       for (const p of own) {
         const tier = getRoleViabilityAssessment(p.championId, p.role).tier;
@@ -56473,9 +56473,10 @@ function getBuilderRecommendationsDeterministic(state, targetSlot, allChampions,
   const noDoubleCount = Boolean(scenarioContext?.noDoubleCount);
   const smoothComposition = Boolean(scenarioContext?.smoothComposition);
   const smoothRescueProvider = Boolean(scenarioContext?.smoothRescueProvider);
-  const compFlags = smoothComposition || smoothRescueProvider ? {
+  const compFlags = smoothComposition || smoothRescueProvider || universalRoles ? {
     ...smoothComposition ? { smoothComposition: true } : {},
-    ...smoothRescueProvider ? { smoothRescueProvider: true } : {}
+    ...smoothRescueProvider ? { smoothRescueProvider: true } : {},
+    ...universalRoles ? { disableRoleCost: true } : {}
   } : void 0;
   const compBeforeOnce = allyKnown.length > 0 ? evaluateCompositionValue2({ allyTeam: allyKnown, enemyTeam: enemyKnown, allySide: side, ...compFlags }) : void 0;
   const scoredCandidates = preScreenedPool.map(({ champ, roleAssess, cap: cap2, lp }) => {

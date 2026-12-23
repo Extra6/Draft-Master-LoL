@@ -1038,7 +1038,7 @@ export function evaluateCompositionValue(input: CompositionMatchupInput): Compos
     }
     // Costo de rol: un campeón fuera de los roles donde se juega de verdad (según viabilidad de rol, que usa evidencia de
     // ladder Diamante 4+ cuando hay) debilita la composición aunque los counters aislados se vean bien.
-    if (own.length === 5) {
+    if (own.length === 5 && !input.disableRoleCost) {
       const ROLE_COST: Record<string, number> = input.smoothComposition
         ? { OFF_META_PLAYABLE: -2, STRUCTURALLY_COSTLY: -3.5, NON_VIABLE: -5 }
         : { OFF_META_PLAYABLE: -4, STRUCTURALLY_COSTLY: -6, NON_VIABLE: -8 };
