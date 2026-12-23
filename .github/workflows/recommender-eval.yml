@@ -15,7 +15,7 @@ on:
         default: '800'
       shards:
         description: 'Corridas del motor EN PARALELO (cada una evalúa "max" partidas distintas; total del motor = max × shards)'
-        default: '4'
+        default: '12'
       max_fast:
         description: 'Partidas de prueba para rankers SIN motor (winrate, cruce, sinergia, azar, popularidad): baratos, usar decenas de miles'
         default: '20000'
@@ -30,16 +30,16 @@ jobs:
     steps:
       - id: m
         env:
-          SH: ${{ github.event.inputs.shards || '4' }}
+          SH: ${{ github.event.inputs.shards || '12' }}
         run: |
-          n=$(( SH < 1 ? 1 : (SH > 8 ? 8 : SH) ))
+          n=$(( SH < 1 ? 1 : (SH > 16 ? 16 : SH) ))
           echo "shards=$n" >> "$GITHUB_OUTPUT"
           echo "matrix=$(seq 0 $((n-1)) | paste -sd, - | sed 's/^/[/; s/$/]/')" >> "$GITHUB_OUTPUT"
 
   evaluate:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:

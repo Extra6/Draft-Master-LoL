@@ -157,6 +157,9 @@ function run(): void {
     const rep = evaluateRecommender('Oráculo', matches, MINI_ROSTER, oracleRanker, { filterViablePool: false });
     assert.equal(rep.matches, 60);
     assert.equal(rep.picks, 600);
+    assert.deepEqual(rep.topKWinRate.map((t) => t.k), [1, 3, 5, 10]);
+    for (let i = 1; i < rep.topKWinRate.length; i++) assert.ok(rep.topKWinRate[i].n >= rep.topKWinRate[i - 1].n, 'n del top K es no decreciente');
+    for (const t of rep.topKWinRate) if (t.n > 0) assert.ok(t.ciLow <= t.winRate && t.winRate <= t.ciHigh && t.wins <= t.n);
     assert.ok(rep.winnerMeanPct > rep.loserMeanPct);
     assert.ok(rep.winnerMinusLoser.ciLow > 0, `IC95% inferior debe ser > 0, obtenido ${rep.winnerMinusLoser.ciLow}`);
     assert.equal(rep.byRole.length, 5);

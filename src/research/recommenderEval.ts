@@ -61,6 +61,9 @@ export interface SliceMetrics {
   winnerMinusLoser: PairedDiffCI;
 }
 
+/** Win rate del equipo cuyo pick REAL quedó en el top K del ranker (misma definición que el benchmark público de winrate.gg). */
+export interface TopKWinRate { k: number; n: number; wins: number; winRate: number; ciLow: number; ciHigh: number }
+
 export interface RecommenderEvalReport {
   name: string;
   matches: number;
@@ -80,6 +83,8 @@ export interface RecommenderEvalReport {
   byPatch: SliceMetrics[];
   bySupport: SliceMetrics[];
   avgLatencyMs: number;
+  /** Win rate del equipo según el rango del pick real (K = 1, 3, 5, 10) con IC95% de Wilson. Correlación, no causalidad. */
+  topKWinRate: TopKWinRate[];
 }
 
 export interface PairedEvalReport {
@@ -464,7 +469,16 @@ export function evaluateRecommender(
     byPatch,
     bySupport,
     avgLatencyMs: obs.length > 0 ? totalLatencyMs / obs.length : 0,
+    topKWinRate: [1, 3, 5, 10].map((k) => wilsonTopK(k, obs.filter((o) => o.rank <= k))),
   };
+}
+
+function wilsonTopK(k: number, sel: ReadonlyArray<{ won: boolean }>): TopKWinRate {
+  const n = sel.length, wins = sel.filter((o) => o.won).length;
+  if (n === 0) return { k, n: 0, wins: 0, winRate: NaN, ciLow: NaN, ciHigh: NaN };
+  const p = wins / n, z = 1.959963984540054, z2 = z * z;
+  const den = 1 + z2 / n, c = (p + z2 / (2 * n)) / den, h = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / den;
+  return { k, n, wins, winRate: p, ciLow: c - h, ciHigh: c + h };
 }
 
 /**

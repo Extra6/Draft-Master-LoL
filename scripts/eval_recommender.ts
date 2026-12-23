@@ -50,6 +50,8 @@ const dir = arg('dir', '.cache/ladder');
 const draftsFile = arg('drafts', '');
 const holdoutDir = arg('holdout-dir', '');
 const maxMatches = Math.max(10, Number(arg('max', '400')));
+// Barrido de las opciones del motor ya medidas y sin efecto (noDoubleCount, smoothComposition, strictAoe, flexRoles, compWeight): apagado por defecto.
+const optInSweep = process.argv.includes('--opt-in-sweep');
 // Nivel "rápido": rankers SIN motor (winrate, cruce, sinergia, contracción, azar, popularidad) se evalúan con muchas más partidas,
 // porque cuestan microsegundos por pick. El motor (y los híbridos que lo usan) siguen limitados por --max (cuesta ~100 ms por pick).
 // Por defecto --max-fast = --max (comportamiento idéntico al anterior).
@@ -235,6 +237,9 @@ function printReport(r: RecommenderEvalReport): void {
       ? 'SIGNIFICATIVO (−)'
       : 'no concluyente (cruza 0)';
   console.log(`\n== ${r.name} ==`);
+  if (r.topKWinRate?.length) {
+    console.log('  win rate del equipo si su pick real quedó en el top K: ' + r.topKWinRate.map((t) => `top${t.k}=${Number.isFinite(t.winRate) ? (t.winRate * 100).toFixed(1) : 'n/a'}% [${Number.isFinite(t.ciLow) ? (t.ciLow * 100).toFixed(1) : '–'}, ${Number.isFinite(t.ciHigh) ? (t.ciHigh * 100).toFixed(1) : '–'}] (n=${t.n})`).join(' · '));
+  }
   console.log(
     `  picks=${r.picks} (off-meta=${r.offMetaPicks}) · pool medio=${r.meanPoolSize.toFixed(1)} · en ranking=${pct(r.inRankedRate)} · latencia=${r.avgLatencyMs.toFixed(1)} ms/pick`
   );
@@ -321,16 +326,19 @@ function main(): void {
     evaluateRecommender('Baseline (b): Azar determinista', testEntries, OFFICIAL_173_CHAMPIONS, makeRandomRanker(20261220)),
     evaluateRecommender('Baseline (c): Popularidad en rol', testEntries, OFFICIAL_173_CHAMPIONS, makePopularityRanker(baselineStats)),
     evaluateRecommender('Motor puntuando TODO el pool (prescreenSize=173)', engineEntries, OFFICIAL_173_CHAMPIONS, fullPoolRanker),
-    evaluateRecommender('Motor + noDoubleCount (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { noDoubleCount: true }))),
-    evaluateRecommender('Motor + smoothComposition (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { smoothComposition: true }))),
     evaluateRecommender('Motor + smoothRescueProvider (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { smoothRescueProvider: true }))),
-    evaluateRecommender('Motor + strictAoeInitiation (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { strictAoeInitiation: true }))),
-    evaluateRecommender('Motor + flexRolesFromLadder (opt-in, 41 pares)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { flexRolesFromLadder: true }))),
-    evaluateRecommender('Motor + flexRolesFromLadder + secundarios (opt-in, 69 pares)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { flexRolesFromLadder: true, flexRolesIncludeSecondary: true }))),
-    evaluateRecommender('Motor + compWeight MID=0 (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { compWeight: { MID: 0 } }))),
-    evaluateRecommender('Motor + compWeight MID=0,5 (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { compWeight: { MID: 0.5 } }))),
-    evaluateRecommender('Motor + compWeight todos=0,5 (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { compWeight: 0.5 }))),
-    evaluateRecommender('Motor + ambas opciones (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { noDoubleCount: true, smoothComposition: true }))),
+    // Opciones ya medidas (sin efecto, ver docs/recommender_eval.md): solo con --opt-in-sweep para no gastar ~60 % del tiempo del motor.
+    ...(optInSweep ? [
+      evaluateRecommender('Motor + noDoubleCount (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { noDoubleCount: true }))),
+      evaluateRecommender('Motor + smoothComposition (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { smoothComposition: true }))),
+      evaluateRecommender('Motor + strictAoeInitiation (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { strictAoeInitiation: true }))),
+      evaluateRecommender('Motor + flexRolesFromLadder (opt-in, 41 pares)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { flexRolesFromLadder: true }))),
+      evaluateRecommender('Motor + flexRolesFromLadder + secundarios (opt-in, 69 pares)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { flexRolesFromLadder: true, flexRolesIncludeSecondary: true }))),
+      evaluateRecommender('Motor + compWeight MID=0 (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { compWeight: { MID: 0 } }))),
+      evaluateRecommender('Motor + compWeight MID=0,5 (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { compWeight: { MID: 0.5 } }))),
+      evaluateRecommender('Motor + compWeight todos=0,5 (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { compWeight: 0.5 }))),
+      evaluateRecommender('Motor + ambas opciones (opt-in)', engineEntries, OFFICIAL_173_CHAMPIONS, makeCachedRanker(makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26, 0, 26, { noDoubleCount: true, smoothComposition: true }))),
+    ] : []),
     ...[0.25, 0.5, 0.75].map((a) => evaluateRecommender(`Híbrido (investigación): ${(a * 100).toFixed(0)}% winrate de rol + ${((1 - a) * 100).toFixed(0)}% motor`, engineEntries, OFFICIAL_173_CHAMPIONS, a === 0.75 ? hybrid75Ranker : makeHybridRanker(engineRanker, wrRanker, a))),
     ...hybrid75ShrinkRankers.map(({ k, ranker }) => evaluateRecommender(`hybrid75 + edgeShrink k=${k} (totalK=${40 + k})`, engineEntries, OFFICIAL_173_CHAMPIONS, ranker)),
     evaluateRecommender('hybrid75+lane (75% wr+cruce / 25% motor)', engineEntries, OFFICIAL_173_CHAMPIONS, hybrid75LaneRanker),
@@ -372,16 +380,14 @@ function main(): void {
   console.log('\n== Visibilidad parcial (revealK, semilla fija por partida; sin orden real de picks en ladderDrafts.json) ==');
   for (const k of [0, 3, 6, 9]) {
     const rawEngine = makeEngineRanker(OFFICIAL_173_CHAMPIONS, 26);
-    const rEng = evaluateRecommender(`engine (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, rawEngine, { revealK: k });
     const rWr = evaluateRecommender(`winrate (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrRanker, { revealK: k });
     const rHyb = evaluateRecommender(`hybrid 75% (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrRanker, 0.75), { revealK: k });
-    const rHybLane = evaluateRecommender(`hybrid75+lane (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrLaneRanker, 0.75), { revealK: k });
     const rHybBoth = evaluateRecommender(`hybrid75+lane+syn (revealK=${k})`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(rawEngine, wrBothRanker, 0.75), { revealK: k });
     // Sin motor: se evalúan con todas las partidas del nivel rápido.
     const rWrLane = evaluateRecommender(`wr+lane (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrLaneRanker, { revealK: k });
     const rWrBoth = evaluateRecommender(`wr+lane+syn (revealK=${k})`, testEntries, OFFICIAL_173_CHAMPIONS, wrBothRanker, { revealK: k });
-    partialSweep.push(rEng, rWr, rWrLane, rWrBoth, rHyb, rHybLane, rHybBoth);
-    for (const r of [rEng, rWr, rWrLane, rWrBoth, rHyb, rHybLane, rHybBoth]) {
+    partialSweep.push(rWr, rWrLane, rWrBoth, rHyb, rHybBoth);
+    for (const r of [rWr, rWrLane, rWrBoth, rHyb, rHybBoth]) {
       const ci = r.winnerMinusLoser;
       console.log(`  ${r.name.padEnd(32)} pct=${pct(r.meanPercentile)}  Δ(W−L)=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n})`);
     }

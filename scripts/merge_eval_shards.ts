@@ -43,6 +43,13 @@ function mergeReports(lists: Json[][], isFast: (n: string) => boolean): Json[] {
       winnerMeanPct: wavg(parts.map((r) => [r.winnerMeanPct, r.matches] as [number, number])),
       loserMeanPct: wavg(parts.map((r) => [r.loserMeanPct, r.matches] as [number, number])),
       winnerMinusLoser: poolPairedDiffCI(parts.map((r) => r.winnerMinusLoser)),
+      topKWinRate: (r0.topKWinRate ?? []).map((t0: Json) => {
+        const n = parts.reduce((a, r) => a + (r.topKWinRate?.find((t: Json) => t.k === t0.k)?.n ?? 0), 0);
+        const wins = parts.reduce((a, r) => a + (r.topKWinRate?.find((t: Json) => t.k === t0.k)?.wins ?? 0), 0);
+        if (n === 0) return { k: t0.k, n: 0, wins: 0, winRate: NaN, ciLow: NaN, ciHigh: NaN };
+        const p = wins / n, z = 1.959963984540054, z2 = z * z, den = 1 + z2 / n, c = (p + z2 / (2 * n)) / den, h = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / den;
+        return { k: t0.k, n, wins, winRate: p, ciLow: c - h, ciHigh: c + h };
+      }),
       byRole: r0.byRole, byPatch: r0.byPatch, bySupport: r0.bySupport, // desgloses: solo del shard 0 (no se fusionan)
       mergedShards: parts.length,
     };
@@ -82,6 +89,8 @@ console.log(`Fusionados ${shards.length} shards (${shards.map((s) => s.shard?.in
 console.log(`Partidas rápidas: ${shards[0].testCount} · partidas del motor (suma): ${shards.reduce((s, x) => s + (x.engineTestCount ?? 0), 0)}`);
 console.log('\n== Δpct(W−L) por ranker ==');
 for (const r of reports) console.log(`  ${String(r.name).padEnd(78)} ${ci(r.winnerMinusLoser)}`);
+console.log('\n== Win rate del equipo según el rango de su pick real (top K) — mismo criterio que el benchmark de winrate.gg ==');
+for (const r of reports) console.log(`  ${String(r.name).slice(0, 60).padEnd(60)} ` + (r.topKWinRate ?? []).map((t: Json) => `top${t.k}=${Number.isFinite(t.winRate) ? (t.winRate * 100).toFixed(1) : 'n/a'}% (n=${t.n})`).join('  '));
 console.log('\n== Comparaciones pareadas (A − B) ==');
 for (const p of paired) {
   const c = p.diffAminusB;
