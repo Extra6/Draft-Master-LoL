@@ -159,12 +159,12 @@ function validateAndConfigureHoldout(): void {
   const relFile = path.join(holdoutDir, 'ladderRelations.json');
   if (fs.existsSync(relFile)) {
     try {
-      const rawRel = fs.readFileSync(relFile, 'utf8');
-      const parsedRel = JSON.parse(rawRel) as Record<string, unknown>;
+      const rawRelBytes = fs.readFileSync(relFile);
+      const parsedRel = JSON.parse(rawRelBytes.toString('utf8')) as Record<string, unknown>;
       if (!parsedRel || typeof parsedRel !== 'object' || Array.isArray(parsedRel) || !parsedRel.meta || !parsedRel.relations) {
         throw new Error('faltan objetos meta/relations');
       }
-      ladderRelationsSha256 = crypto.createHash('sha256').update(rawRel).digest('hex');
+      ladderRelationsSha256 = crypto.createHash('sha256').update(rawRelBytes).digest('hex');
       setLadderRelationsForTest(parsedRel as never, null);
       supportEnabled = true;
       supportSource = `holdout_isolated (${relFile})`;
@@ -287,6 +287,8 @@ function loadFromDraftsJson(filePath: string): {
     meta?: { source?: string };
     drafts: Array<{ b: string[]; r: string[]; w: 'B' | 'R'; t?: number; p?: string }>;
   };
+  setLadderRelationsForTest(null, null);
+  ladderRelationsSha256 = null;
   supportEnabled = false;
   supportSource = 'disabled_drafts_json_no_isolated_relations';
   const rawEntries: EvalDraftEntry[] = [];
@@ -766,7 +768,7 @@ function main(): void {
       experimentalLogistic,
       cutMs: holdoutDir ? CUT_MS : 0,
     },
-    ladderRelations: { supportSource, sha256: ladderRelationsSha256 },
+    ladderRelations: { supportSource, enabled: supportEnabled, sha256: ladderRelationsSha256 },
     canonicalAttributes: {
       dataDragonVersion: DATA_DRAGON_VERSION,
       capabilityRegistryVersion: '16.19.1',

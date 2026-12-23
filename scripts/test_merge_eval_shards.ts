@@ -2,11 +2,12 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * Pruebas automatizadas de scripts/merge_eval_shards.ts (A1, A2, A3, M3).
+ * Pruebas automatizadas de scripts/merge_eval_shards.ts (A1, A2, A3, M3, ladderRelations.sha256).
  * Invoca el CLI real mediante execFileSync con directorios temporales en os.tmpdir().
  */
 
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -125,6 +126,7 @@ function makeShard(overrides: Record<string, unknown> & { index: number; matchId
       },
       ladderRelations: {
         supportSource: 'holdout_ladderRelations',
+        enabled: true,
         sha256: 'lr_sha_ccc',
       },
       proMeta: { disabled: true },
@@ -322,6 +324,8 @@ check('pondera exactamente byRole, byPatch, bySupport, avgLatencyMs y winnerPick
 
     // Manifiesto honesto: shardObservationManifestsSha256 existe y NO observationsSha256
     assert.ok(typeof res.merged.commonCohort.manifest.shardObservationManifestsSha256 === 'string');
+    assert.equal(res.merged.metadataAudit.ladderRelations.sha256, 'lr_sha_ccc');
+    assert.equal(res.merged.metadataAudit.ladderRelations.enabled, true);
     assert.equal(res.merged.commonCohort.manifest.observationsSha256, undefined);
     assert.match(res.stdout, /top1Rate=/);
     assert.match(res.stdout, /topKWinRate/);
@@ -458,5 +462,93 @@ for (const tc of rejectionCases) {
     });
   });
 }
+
+check('12 shards con igual ladderRelations.sha256 (bytes reales) se fusionan; 1 distinto aborta (exit 2)', () => {
+  withTmpDir((dir) => {
+    const fileA = path.join(dir, 'relA.json');
+    const fileB = path.join(dir, 'relB.json');
+    // Mismo JSON lógico, bytes distintos (espacio final distinto) → SHA-256 distinto
+    fs.writeFileSync(fileA, '{"meta":{"entries":1},"relations":{"a":{}}}');
+    fs.writeFileSync(fileB, '{"meta":{"entries":1},"relations":{"a":{}}} ');
+    const shaA = crypto.createHash('sha256').update(fs.readFileSync(fileA)).digest('hex');
+    const shaB = crypto.createHash('sha256').update(fs.readFileSync(fileB)).digest('hex');
+    assert.notEqual(shaA, shaB);
+    assert.notEqual(shaA, crypto.createHash('sha256').update(fileA).digest('hex'));
+
+    const shardsOk = Array.from({ length: 12 }, (_, i) => {
+      const s = makeShard({ index: i, matchIds: [`M_${i}_1`, `M_${i}_2`], obsHash: `obs_${i}` });
+      s.shard.count = 12;
+      s.metadataAudit.ladderRelations.sha256 = shaA;
+      return s;
+    });
+    const okRes = runMerge(dir, shardsOk);
+    assert.equal(okRes.status, 0, okRes.stderr);
+    assert.equal(okRes.merged.shards, 12);
+    assert.equal(okRes.merged.metadataAudit.ladderRelations.sha256, shaA);
+
+    const shardsBad = shardsOk.map((s, i) => {
+      const copy = JSON.parse(JSON.stringify(s));
+      if (i === 11) copy.metadataAudit.ladderRelations.sha256 = shaB;
+      return copy;
+    });
+    const badRes = runMerge(dir, shardsBad);
+    assert.equal(badRes.status, 2);
+    assert.match(badRes.stderr, /ladderRelations\.sha256/);
+  });
+});
+
+check('archivo ladderRelations.json ausente: estado explícito y consistente entre shards (enabled=false, sha256=null)', () => {
+  withTmpDir((dir) => {
+    const s0 = makeShard({ index: 0, matchIds: ['M1'], obsHash: 'aaa' });
+    const s1 = makeShard({ index: 1, matchIds: ['M2'], obsHash: 'bbb' });
+    for (const s of [s0, s1]) {
+      s.supportSource = 'disabled_missing_holdout_relations';
+      s.metadataAudit.ladderRelations = {
+        supportSource: 'disabled_missing_holdout_relations',
+        enabled: false,
+        sha256: null as unknown as string,
+      };
+    }
+    const res = runMerge(dir, [s0, s1]);
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(res.merged.metadataAudit.ladderRelations.enabled, false);
+    assert.equal(res.merged.metadataAudit.ladderRelations.sha256, null);
+    assert.equal(res.merged.supportSource, 'disabled_missing_holdout_relations');
+
+    // Mezclar enabled=true con enabled=false falla con exit 2
+    s1.metadataAudit.ladderRelations.enabled = true;
+    const mismatch = runMerge(dir, [s0, s1]);
+    assert.equal(mismatch.status, 2);
+    assert.match(mismatch.stderr, /ladderRelations\.enabled/);
+  });
+});
+
+check('archivo holdout/ladderRelations.json inválido aborta eval_recommender.ts (exit 2)', () => {
+  withTmpDir((dir) => {
+    const metaPath = path.join(dir, 'ladderMeta.json');
+    fs.writeFileSync(metaPath, JSON.stringify({ meta: {}, champions: { Orianna: { n: 10, w: 5, roles: {}, roleWins: {} } } }));
+    fs.writeFileSync(path.join(dir, 'cut.json'), JSON.stringify({ cutMs: 1700000000000 }));
+    fs.writeFileSync(path.join(dir, 'ladderRelations.json'), '{invalid json');
+    let exitCode = 0;
+    let stderr = '';
+    try {
+      execFileSync(
+        'npx',
+        ['tsx', 'scripts/eval_recommender.ts', '--holdout-dir', dir, '--dir', path.join(dir, 'no_cache')],
+        {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...process.env, DM_LADDER_META_FILE: metaPath },
+        }
+      );
+    } catch (err: unknown) {
+      const e = err as { status?: number; stderr?: string };
+      exitCode = e.status ?? 1;
+      stderr = e.stderr ?? '';
+    }
+    assert.equal(exitCode, 2, `esperaba exit 2, obtuvo ${exitCode} (stderr=${stderr})`);
+    assert.match(stderr, /ladderRelations\.json inválido/);
+  });
+});
 
 console.log(`\ntest_merge_eval_shards: ${passed}/${passed} checks passed.`);
