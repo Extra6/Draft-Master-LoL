@@ -150,6 +150,9 @@ const refAllowGlobalMeta = s0.metadataAudit?.ladderMeta?.allowGlobalMeta ?? null
 const refLadderMetaSha = s0.metadataAudit?.ladderMeta?.sha256 ?? null;
 const refLadderRelationsSha = s0.metadataAudit?.ladderRelations?.sha256 ?? null;
 const refLadderRelationsEnabled = s0.metadataAudit?.ladderRelations?.enabled ?? null;
+const refHoldoutArtifactSha = s0.metadataAudit?.holdoutArtifact?.manifestSha256 ?? null;
+const refHoldoutArtifactName = s0.metadataAudit?.holdoutArtifact?.artifactName ?? null;
+const refHoldoutRunId = s0.metadataAudit?.holdoutArtifact?.workflowRunId ?? null;
 const refProDisabled = s0.metadataAudit?.proMeta?.disabled ?? null;
 const refEvalConfig = s0.metadataAudit?.evalConfig ? JSON.stringify(s0.metadataAudit.evalConfig) : null;
 const refTestCount = s0.testCount ?? null;
@@ -195,6 +198,27 @@ for (const s of shards) {
   if (refLadderRelationsEnabled !== null || lrEn !== null) {
     if (lrEn !== refLadderRelationsEnabled) {
       console.error(`ERROR: ladderRelations.enabled distinto en shard ${idx} (${lrEn} vs ${refLadderRelationsEnabled}); no se fusiona.`);
+      process.exit(2);
+    }
+  }
+  const haSha = s.metadataAudit?.holdoutArtifact?.manifestSha256 ?? null;
+  if (refHoldoutArtifactSha !== null || haSha !== null) {
+    if (haSha !== refHoldoutArtifactSha) {
+      console.error(`ERROR: holdoutArtifact.manifestSha256 distinto en shard ${idx} (${haSha} vs ${refHoldoutArtifactSha}); no se fusiona.`);
+      process.exit(2);
+    }
+  }
+  const haName = s.metadataAudit?.holdoutArtifact?.artifactName ?? null;
+  if (refHoldoutArtifactName !== null || haName !== null) {
+    if (haName !== refHoldoutArtifactName) {
+      console.error(`ERROR: holdoutArtifact.artifactName distinto en shard ${idx} (${haName} vs ${refHoldoutArtifactName}); no se fusiona.`);
+      process.exit(2);
+    }
+  }
+  const haRun = s.metadataAudit?.holdoutArtifact?.workflowRunId ?? null;
+  if (refHoldoutRunId !== null || haRun !== null) {
+    if (haRun !== refHoldoutRunId) {
+      console.error(`ERROR: holdoutArtifact.workflowRunId distinto en shard ${idx} (${haRun} vs ${refHoldoutRunId}); no se fusiona.`);
       process.exit(2);
     }
   }

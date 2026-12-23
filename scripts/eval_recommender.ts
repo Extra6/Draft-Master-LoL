@@ -111,8 +111,17 @@ const POS: Record<string, Role> = {
 
 let supportEnabled = true;
 let supportSource = 'bundled_ladderRelations';
+const holdoutManifestFile = arg('holdout-manifest', '');
 let ladderMetaSha256: string | null = null;
 let ladderRelationsSha256: string | null = null;
+let holdoutArtifactAudit: {
+  artifactName: string | null;
+  workflowRunId: string | null;
+  refDate: string | null;
+  trainFrac: number | null;
+  manifestSha256: string | null;
+  files: Record<string, { sha256: string; bytes: number }> | null;
+} | null = null;
 
 function computeMatchSupport(blue: { championId: string; role: Role }[], red: { championId: string; role: Role }[]): number {
   if (!supportEnabled) return 0;
@@ -147,10 +156,10 @@ function validateAndConfigureHoldout(): void {
       process.exit(2);
     }
     try {
-      const rawMeta = fs.readFileSync(metaPath, 'utf8');
-      const parsedMeta = JSON.parse(rawMeta);
+      const rawMetaBytes = fs.readFileSync(metaPath);
+      const parsedMeta = JSON.parse(rawMetaBytes.toString('utf8'));
       validateLadderMetaShape(parsedMeta, metaPath);
-      ladderMetaSha256 = crypto.createHash('sha256').update(rawMeta).digest('hex');
+      ladderMetaSha256 = crypto.createHash('sha256').update(rawMetaBytes).digest('hex');
     } catch (err) {
       console.error(`ERROR DE AISLAMIENTO: DM_LADDER_META_FILE inválido (${metaPath}): ${(err as Error).message}`);
       process.exit(2);
@@ -178,6 +187,42 @@ function validateAndConfigureHoldout(): void {
     supportEnabled = false;
     supportSource = 'disabled_missing_holdout_relations';
     console.warn(`AVISO DE AISLAMIENTO: falta ${relFile}. Se desactiva el slice bySupport (sin recurrir a estadísticas globales).`);
+  }
+  if (holdoutManifestFile) {
+    if (!fs.existsSync(holdoutManifestFile)) {
+      console.error(`ERROR DE AISLAMIENTO: --holdout-manifest no existe (${holdoutManifestFile}).`);
+      process.exit(2);
+    }
+    try {
+      const hm = JSON.parse(fs.readFileSync(holdoutManifestFile, 'utf8')) as {
+        artifactName?: string;
+        workflowRunId?: string;
+        refDate?: string | null;
+        trainFrac?: number;
+        manifestSha256?: string;
+        files?: Record<string, { sha256: string; bytes: number }>;
+      };
+      if (!hm || !hm.manifestSha256 || !hm.files) {
+        throw new Error('faltan manifestSha256 o files');
+      }
+      if (ladderMetaSha256 && hm.files['ladderMeta.json']?.sha256 !== ladderMetaSha256) {
+        throw new Error(`ladderMeta.json no coincide con el manifiesto (${ladderMetaSha256} vs ${hm.files['ladderMeta.json']?.sha256})`);
+      }
+      if (ladderRelationsSha256 && hm.files['ladderRelations.json']?.sha256 !== ladderRelationsSha256) {
+        throw new Error(`ladderRelations.json no coincide con el manifiesto (${ladderRelationsSha256} vs ${hm.files['ladderRelations.json']?.sha256})`);
+      }
+      holdoutArtifactAudit = {
+        artifactName: hm.artifactName ?? null,
+        workflowRunId: hm.workflowRunId ?? null,
+        refDate: hm.refDate ?? null,
+        trainFrac: typeof hm.trainFrac === 'number' ? hm.trainFrac : null,
+        manifestSha256: hm.manifestSha256,
+        files: hm.files,
+      };
+    } catch (err) {
+      console.error(`ERROR DE AISLAMIENTO: --holdout-manifest inválido (${holdoutManifestFile}): ${(err as Error).message}`);
+      process.exit(2);
+    }
   }
 }
 
@@ -769,6 +814,7 @@ function main(): void {
       cutMs: holdoutDir ? CUT_MS : 0,
     },
     ladderRelations: { supportSource, enabled: supportEnabled, sha256: ladderRelationsSha256 },
+    ...(holdoutArtifactAudit ? { holdoutArtifact: holdoutArtifactAudit } : {}),
     canonicalAttributes: {
       dataDragonVersion: DATA_DRAGON_VERSION,
       capabilityRegistryVersion: '16.19.1',
