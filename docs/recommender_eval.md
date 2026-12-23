@@ -108,3 +108,31 @@ Subir n con el motor es caro (~100 ms por pick; 800 partidas ≈ 1 h 45 min, cer
 - Los pares que involucran motor/híbridos se comparan sobre la misma submuestra del motor; los pares sin motor, sobre todas las rápidas. Nunca se mezclan muestras distintas dentro de una comparación pareada.
 - Ventanas temporales: hasta 6 con `--max-fast` > `--max`; el motor usa su propia submuestra por ventana.
 - El workflow `recommender-eval` corre solo al terminar el refresco semanal del ladder (lunes) con `max=800`, `max_fast=20000`; también manual con esos inputs.
+
+## Resultado con el set de prueba completo (run 51346093819, 12 shards, 2026-12-23)
+
+Caché: 40.147 partidas crudas del ladder (parches 16.23 y 16.24 en el etiquetado de Riot = 26.23/26.24). Corte temporal: entrenamiento con las 22.479 partidas anteriores al 2026-12-04, prueba con las 9.709 posteriores (motor: 9.600, 12 shards disjuntos). Las "83.887 partidas" de `ladderMeta.json` son agregados de tres parches, no partidas crudas disponibles. Δpct = percentil medio de los picks de ganadores menos el de perdedores (pareado, IC95%).
+
+| Ranker | Δpct (IC95%) |
+|---|---|
+| Motor actual | +0,14 pp [−0,17, +0,45] (no concluyente) |
+| Motor, pool completo | +0,57 pp [+0,12, +1,02] |
+| Winrate de rol | +1,28 pp [+0,95, +1,62] |
+| Winrate + cruce de línea | +1,56 pp [+1,02, +2,11] |
+| Winrate + sinergia | +1,08 pp [+0,57, +1,58] |
+| Winrate + cruce + sinergia | +1,52 pp [+0,95, +2,09] |
+| Híbrido 75 % (top-26) | +1,22 pp [+0,88, +1,57] |
+| Híbrido 75 % + edgeShrink k=100 | +1,50 pp [+1,08, +1,91] |
+| Azar / Popularidad | −0,00 / +0,04 (sin efecto, como se espera) |
+
+Comparaciones pareadas (A − B):
+- Híbrido 75 % vs motor: +1,08 pp [+0,72, +1,45] a favor del híbrido (significativo).
+- Híbrido 75 % vs winrate: −0,04 pp [−0,13, +0,05]: indistinguibles. El motor no aporta nada medible sobre el winrate de rol.
+- edgeShrink sobre híbrido 75 %: k=10 +0,06, k=30 +0,13, k=100 +0,27 pp [+0,18, +0,37] (significativo; k=100 es el valor del overlay).
+- winrate vs +cruce / +sinergia / +ambos: −0,28 [−0,77, +0,21], +0,21, −0,24: no concluyente.
+- Visibilidad parcial: la ventaja de +cruce y +sinergia crece con los picks visibles (k=0: igual al winrate; k=9: +0,27 pp), pero sigue sin ser concluyente.
+- Ventanas por parche: 16.23 (n=8.149) winrate +1,45 pp, +cruce +1,80; 16.24 (n=1.560) winrate +0,41, +cruce +0,32. **El efecto en el parche más nuevo es ~3 veces menor**: la señal del winrate de rol no es estable entre parches.
+
+Win rate del equipo según el rango de su pick real (criterio del benchmark de winrate.gg): top1 entre 46,8 % y 54,6 % según el ranker (n entre 216 y 7.828, IC95% de ±3 a ±7 pp), top10 entre 49,9 % y 51,9 %. Ningún ranker se acerca al 58,7 % que cita ese benchmark; las muestras de top1 son chicas y los intervalos amplios.
+
+Lectura: lo que se puede afirmar es una mejora real pero chica (≈ +1,3 a +1,6 pp de Δpct) sobre azar y popularidad, atribuible al winrate de rol; el motor determinista no la mejora. Un objetivo de 60 % de aciertos no es alcanzable con esta métrica ni con estos datos.
