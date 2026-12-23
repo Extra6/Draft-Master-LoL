@@ -50,12 +50,14 @@ jobs:
     timeout-minutes: 60
     outputs:
       artifact_name: ${{ steps.manifest.outputs.artifact_name }}
+      cache_matched_key: ${{ steps.restore_cache.outputs.cache-matched-key }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
-      - name: Restaurar caché de partidas
+      - id: restore_cache
+        name: Restaurar caché de partidas
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -63,20 +65,34 @@ jobs:
             .cache/master
           key: ladder-recommender-${{ github.run_id }}
           restore-keys: ladder-
+      - name: Verificar clave exacta de caché restaurada
+        env:
+          MATCHED_KEY: ${{ steps.restore_cache.outputs.cache-matched-key }}
+        run: |
+          if [ -z "$MATCHED_KEY" ]; then
+            echo "ERROR DE PROCEDENCIA: no se restauró ninguna caché ladder-* en prepare_holdout." >&2
+            exit 2
+          fi
+          echo "Caché fijada para toda la ejecución: $MATCHED_KEY"
       - name: Generar holdout único (70% más antiguo)
         run: npx tsx scripts/reprocess_ladder_cache.ts --train-frac 0.7 --out-dir .cache/holdout
       - id: manifest
-        name: Generar manifiesto SHA-256 del holdout compartido
+        name: Generar manifiesto SHA-256 del holdout y procedencia de datos
         env:
           ART_NAME: recommender-holdout-${{ github.run_id }}
           RUN_ID: ${{ github.run_id }}
+          CACHE_KEY: ${{ steps.restore_cache.outputs.cache-matched-key }}
         run: |
           echo "artifact_name=$ART_NAME" >> "$GITHUB_OUTPUT"
           npx tsx scripts/holdout_manifest.ts write \
             --dir .cache/holdout \
             --artifact-name "$ART_NAME" \
             --train-frac 0.7 \
-            --run-id "$RUN_ID"
+            --run-id "$RUN_ID" \
+            --ladder-dir .cache/ladder \
+            --master-dir .cache/master \
+            --cache-key "$CACHE_KEY" \
+            --patch-changes src/data/patchChanges.json
       - name: Subir artefacto compartido del holdout
         uses: actions/upload-artifact@v4
         with:
@@ -98,26 +114,41 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
-      - name: Restaurar caché de partidas
+      - id: restore_cache
+        name: Restaurar exactamente la misma caché de prepare_holdout
         uses: actions/cache/restore@v4
         with:
           path: |
             .cache/ladder
             .cache/master
-          key: ladder-recommender-${{ github.run_id }}
-          restore-keys: ladder-
+          key: ${{ needs.prepare_holdout.outputs.cache_matched_key }}
+          fail-on-cache-miss: true
+      - name: Confirmar coincidencia exacta de clave de caché
+        env:
+          EXP_KEY: ${{ needs.prepare_holdout.outputs.cache_matched_key }}
+          GOT_KEY: ${{ steps.restore_cache.outputs.cache-matched-key }}
+        run: |
+          if [ -z "$EXP_KEY" ] || [ "$GOT_KEY" != "$EXP_KEY" ]; then
+            echo "ERROR DE PROCEDENCIA: caché restaurada ($GOT_KEY) != esperada ($EXP_KEY)." >&2
+            exit 2
+          fi
       - name: Descargar holdout compartido
         uses: actions/download-artifact@v4
         with:
           name: ${{ needs.prepare_holdout.outputs.artifact_name }}
           path: .cache/holdout
-      - name: Verificar integridad del holdout compartido
+      - name: Verificar integridad del holdout y procedencia exacta de datos
         run: |
           npx tsx scripts/holdout_manifest.ts verify \
             --dir .cache/holdout \
             --expected-artifact-name "${{ needs.prepare_holdout.outputs.artifact_name }}" \
             --expected-run-id "${{ github.run_id }}" \
-            --expected-train-frac 0.7
+            --expected-train-frac 0.7 \
+            --ladder-dir .cache/ladder \
+            --master-dir .cache/master \
+            --patch-changes src/data/patchChanges.json \
+            --expected-cache-key "${{ needs.prepare_holdout.outputs.cache_matched_key }}" \
+            --require-source-data
       - name: Evaluar (shard ${{ matrix.shard }} de ${{ needs.plan.outputs.shards }})
         env:
           MAXM: ${{ github.event.inputs.max || '800' }}

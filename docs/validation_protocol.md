@@ -87,11 +87,12 @@ Limitación de infraestructura actual: sin almacenamiento separado con IAM dedic
 
 ### Primera ejecución (línea base e integridad)
 - Parámetros por defecto en el workflow: `experimental_logistic: false`, `disable_pro_meta: true`, `max: 800`, `shards: 12`, `max_fast: 20000`.
-- El job previo `prepare_holdout` ejecuta `scripts/reprocess_ladder_cache.ts --train-frac 0.7 --out-dir .cache/holdout` **una sola vez**, genera `.cache/holdout/holdout_manifest.json` (`scripts/holdout_manifest.ts write`) y sube el artefacto `recommender-holdout-<run_id>` (retención 90 días). Los 12 shards descargan y verifican ese mismo artefacto (`holdout_manifest.ts verify` + `--holdout-manifest`) sin regenerar el holdout ni depender del día UTC de inicio.
+- El job previo `prepare_holdout` restaura la caché `ladder-*`, fija su `cache-matched-key` exacto, ejecuta `scripts/reprocess_ladder_cache.ts --train-frac 0.7 --out-dir .cache/holdout` **una sola vez**, genera `.cache/holdout/holdout_manifest.json` (`scripts/holdout_manifest.ts write`, con SHA-256 de bytes de los 3 archivos del holdout **y** de todos los archivos de `.cache/ladder`, `.cache/master` y `src/data/patchChanges.json` en `sourceData`) y sube el artefacto `recommender-holdout-<run_id>` (retención 90 días).
+- Los 12 shards restauran **únicamente** la clave exacta `needs.prepare_holdout.outputs.cache_matched_key` (sin `restore-keys` y con `fail-on-cache-miss: true`), descargan el artefacto compartido y ejecutan `holdout_manifest.ts verify --require-source-data --expected-cache-key ...` recomputando los hashes de bytes de `.cache/ladder`, `.cache/master` y `patchChanges.json` **antes** de evaluar una sola partida.
 - Verificar en el artefacto fusionado (`eval_rec_merged.json`):
   1. `supportSource` aislado (no global) y `metadataAudit.ladderRelations.sha256` coincidente entre shards.
   2. `metadataAudit.ladderMeta.envOverride` apunta a `.cache/holdout/ladderMeta.json` (`allowGlobalMeta: false`) y `metadataAudit.ladderMeta.sha256` coincide entre shards.
-  3. `metadataAudit.holdoutArtifact` (`artifactName`, `workflowRunId`, `manifestSha256`) coincide entre shards.
+  3. `metadataAudit.holdoutArtifact` (`artifactName`, `workflowRunId`, `manifestSha256`) y `metadataAudit.holdoutArtifact.sourceData` (`cacheKey`, `digestSha256`, `ladderSha256`, `masterSha256`, `patchChangesSha256`) coinciden entre shards.
   4. `metadataAudit.proMeta.temporalOverlapWithTest === false` (o `disabled: true`).
   5. `commonCohort.manifest.droppedObservationCount === commonCohort.dropped.length` (idealmente `0`, o cada descarte auditado con su `shardIndex` y motivo).
   6. Shards sin solapamiento de `matchIds` y con `trainManifest.sha256`, `evalConfig`, `testCount` y `commonCohort.manifest.conditions` idénticos (validado automáticamente por `merge_eval_shards.ts`).

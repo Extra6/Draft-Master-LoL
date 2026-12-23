@@ -121,6 +121,19 @@ let holdoutArtifactAudit: {
   trainFrac: number | null;
   manifestSha256: string | null;
   files: Record<string, { sha256: string; bytes: number }> | null;
+  sourceData: {
+    cacheKey: string | null;
+    ladderDir: string;
+    ladderFileCount: number;
+    ladderTotalBytes: number;
+    ladderSha256: string;
+    masterDir: string;
+    masterFileCount: number;
+    masterTotalBytes: number;
+    masterSha256: string;
+    patchChangesSha256: string | null;
+    digestSha256: string;
+  } | null;
 } | null = null;
 
 function computeMatchSupport(blue: { championId: string; role: Role }[], red: { championId: string; role: Role }[]): number {
@@ -201,9 +214,25 @@ function validateAndConfigureHoldout(): void {
         trainFrac?: number;
         manifestSha256?: string;
         files?: Record<string, { sha256: string; bytes: number }>;
+        sourceData?: {
+          cacheKey: string | null;
+          ladderDir: string;
+          ladderFileCount: number;
+          ladderTotalBytes: number;
+          ladderSha256: string;
+          masterDir: string;
+          masterFileCount: number;
+          masterTotalBytes: number;
+          masterSha256: string;
+          patchChangesSha256: string | null;
+          digestSha256: string;
+        } | null;
       };
       if (!hm || !hm.manifestSha256 || !hm.files) {
         throw new Error('faltan manifestSha256 o files');
+      }
+      if (hm.sourceData !== undefined && hm.sourceData !== null && !hm.sourceData.digestSha256) {
+        throw new Error('sourceData carece de digestSha256');
       }
       if (ladderMetaSha256 && hm.files['ladderMeta.json']?.sha256 !== ladderMetaSha256) {
         throw new Error(`ladderMeta.json no coincide con el manifiesto (${ladderMetaSha256} vs ${hm.files['ladderMeta.json']?.sha256})`);
@@ -218,6 +247,7 @@ function validateAndConfigureHoldout(): void {
         trainFrac: typeof hm.trainFrac === 'number' ? hm.trainFrac : null,
         manifestSha256: hm.manifestSha256,
         files: hm.files,
+        sourceData: hm.sourceData ?? null,
       };
     } catch (err) {
       console.error(`ERROR DE AISLAMIENTO: --holdout-manifest inválido (${holdoutManifestFile}): ${(err as Error).message}`);

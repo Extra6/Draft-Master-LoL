@@ -153,6 +153,11 @@ const refLadderRelationsEnabled = s0.metadataAudit?.ladderRelations?.enabled ?? 
 const refHoldoutArtifactSha = s0.metadataAudit?.holdoutArtifact?.manifestSha256 ?? null;
 const refHoldoutArtifactName = s0.metadataAudit?.holdoutArtifact?.artifactName ?? null;
 const refHoldoutRunId = s0.metadataAudit?.holdoutArtifact?.workflowRunId ?? null;
+const refSourceDigest = s0.metadataAudit?.holdoutArtifact?.sourceData?.digestSha256 ?? null;
+const refSourceCacheKey = s0.metadataAudit?.holdoutArtifact?.sourceData?.cacheKey ?? null;
+const refSourceLadderSha = s0.metadataAudit?.holdoutArtifact?.sourceData?.ladderSha256 ?? null;
+const refSourceMasterSha = s0.metadataAudit?.holdoutArtifact?.sourceData?.masterSha256 ?? null;
+const refSourcePatchChangesSha = s0.metadataAudit?.holdoutArtifact?.sourceData?.patchChangesSha256 ?? null;
 const refProDisabled = s0.metadataAudit?.proMeta?.disabled ?? null;
 const refEvalConfig = s0.metadataAudit?.evalConfig ? JSON.stringify(s0.metadataAudit.evalConfig) : null;
 const refTestCount = s0.testCount ?? null;
@@ -219,6 +224,41 @@ for (const s of shards) {
   if (refHoldoutRunId !== null || haRun !== null) {
     if (haRun !== refHoldoutRunId) {
       console.error(`ERROR: holdoutArtifact.workflowRunId distinto en shard ${idx} (${haRun} vs ${refHoldoutRunId}); no se fusiona.`);
+      process.exit(2);
+    }
+  }
+  const sdDigest = s.metadataAudit?.holdoutArtifact?.sourceData?.digestSha256 ?? null;
+  if (refSourceDigest !== null || sdDigest !== null) {
+    if (sdDigest !== refSourceDigest) {
+      console.error(`ERROR: holdoutArtifact.sourceData.digestSha256 distinto en shard ${idx} (${sdDigest} vs ${refSourceDigest}); no se fusiona.`);
+      process.exit(2);
+    }
+  }
+  const sdKey = s.metadataAudit?.holdoutArtifact?.sourceData?.cacheKey ?? null;
+  if (refSourceCacheKey !== null || sdKey !== null) {
+    if (sdKey !== refSourceCacheKey) {
+      console.error(`ERROR: holdoutArtifact.sourceData.cacheKey distinto en shard ${idx} (${sdKey} vs ${refSourceCacheKey}); no se fusiona.`);
+      process.exit(2);
+    }
+  }
+  const sdLadder = s.metadataAudit?.holdoutArtifact?.sourceData?.ladderSha256 ?? null;
+  if (refSourceLadderSha !== null || sdLadder !== null) {
+    if (sdLadder !== refSourceLadderSha) {
+      console.error(`ERROR: holdoutArtifact.sourceData.ladderSha256 distinto en shard ${idx} (${sdLadder} vs ${refSourceLadderSha}); no se fusiona.`);
+      process.exit(2);
+    }
+  }
+  const sdMaster = s.metadataAudit?.holdoutArtifact?.sourceData?.masterSha256 ?? null;
+  if (refSourceMasterSha !== null || sdMaster !== null) {
+    if (sdMaster !== refSourceMasterSha) {
+      console.error(`ERROR: holdoutArtifact.sourceData.masterSha256 distinto en shard ${idx} (${sdMaster} vs ${refSourceMasterSha}); no se fusiona.`);
+      process.exit(2);
+    }
+  }
+  const sdPatch = s.metadataAudit?.holdoutArtifact?.sourceData?.patchChangesSha256 ?? null;
+  if (refSourcePatchChangesSha !== null || sdPatch !== null) {
+    if (sdPatch !== refSourcePatchChangesSha) {
+      console.error(`ERROR: holdoutArtifact.sourceData.patchChangesSha256 distinto en shard ${idx} (${sdPatch} vs ${refSourcePatchChangesSha}); no se fusiona.`);
       process.exit(2);
     }
   }
