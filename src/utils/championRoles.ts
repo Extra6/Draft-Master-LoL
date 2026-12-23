@@ -249,35 +249,19 @@ export function getChampionRoleProfileWithLadderFlex(
 
 const proProfileCache = new Map<string, ChampionRoleProfile>();
 /**
- * Enriquece `plausibleRoles` con tendencias competitivas profesionales (`proMeta.json`)
- * sin que datos pro con muestra débil o contradictorios frente a ladder D4+ sobrescriban `primaryRole`.
- * Cuando ladder está desactivado (`DM_DISABLE_LADDER=1`), conserva el criterio pro histórico para compatibilidad golden;
- * la separación completa sin sobrescritura vive en `getRoleEvidenceBreakdown`. Nunca quita roles.
+ * Ajusta el perfil estructural con evidencia competitiva real (cuota de rol en partidas profesionales, con muestra mínima).
+ * Solo AGREGA roles con cuota relevante y puede cambiar el rol principal si otro rol domina claramente; nunca quita roles.
  */
 function withProEvidence(id: string, base: ChampionRoleProfile): ChampionRoleProfile {
-  // No cachear entre cambios de disponibilidad de ladder: incluir bandera en la clave.
-  const baseLad = ladderRolePopularity(id, base.primaryRole);
-  const k = `${normalizeChampionKey(id)}|${base.primaryRole}|${baseLad ? 'L' : 'N'}`;
+  const k = normalizeChampionKey(id) + '|' + base.primaryRole;
   const hit = proProfileCache.get(k);
   if (hit) return hit;
   const pro = proRoles(id, 0.08);
-  const pc = proChampion(id);
-  const proEff = pc?.effectiveGames ?? 0;
   let out = base;
   if (pro && pro.length) {
     const plausible = [...base.plausibleRoles];
     for (const r of pro) if (!plausible.includes(r.role)) plausible.push(r.role);
-    let primary = base.primaryRole;
-    if (pro[0].share >= 0.6 && pro[0].role !== base.primaryRole) {
-      const proLad = ladderRolePopularity(id, pro[0].role);
-      const ladderContradictsPro = Boolean(
-        baseLad && proLad && (baseLad.games >= 30 && baseLad.games > proLad.games)
-      );
-      const weakProWithLadder = Boolean(baseLad && baseLad.games >= 30 && proEff < 30);
-      if (!ladderContradictsPro && !weakProWithLadder) {
-        primary = pro[0].role;
-      }
-    }
+    const primary = pro[0].share >= 0.6 ? pro[0].role : base.primaryRole;
     const ordered = [primary, ...plausible.filter(r => r !== primary)];
     const strong = pro.filter(r => r.share >= 0.15).length;
     const second = pro[1]?.share ?? 0;
@@ -800,17 +784,8 @@ export function getRoleViabilityAssessment(
     };
   }
 
-  // La ausencia de picks profesionales NO debe bloquear un rol que tiene evidencia real en SoloQ (ladder D4+).
-  // Solo bloquea cuando no existe evidencia real suficiente en ladder ni evidencia pro.
-  const ladderStatsHere = ladderChampionStats(champIdOrName, role);
-  const ladderHasSolidPresence = Boolean(
-    activeLad && activeLad.games >= 30 && activeLad.share >= 0.07
-  );
-  const ladderCI = ladderStatsHere && ladderStatsHere.games >= 30
-    ? wilsonInterval95(ladderStatsHere.wins, ladderStatsHere.games)
-    : null;
-  const ladderNotClearlyNegative = !ladderCI || ladderCI[1] >= 0.48;
-  const blockedByProAbsence = proStrong && proShare !== null && proShare < 0.02 && !(ladderHasSolidPresence && ladderNotClearlyNegative);
+  // Elevación empírica atenuada por tamaño de muestra si ladder/pro demuestran viabilidad real fuera de lista base
+  const blockedByProAbsence = proStrong && proShare !== null && proShare < 0.02;
   if (
     !blockedByProAbsence &&
     (base.tier === 'STRUCTURALLY_COSTLY' || base.tier === 'OFF_META_PLAYABLE') &&
@@ -1098,94 +1073,6 @@ export function classifyUniversalRoleEvidence(
     uncertaintyWidth,
     patchProvenance,
     note: `Muestra insuficiente (${games.toFixed(1)} partidas ponderadas); no demuestra inviabilidad.${wrSuffix}${negSuffix}`,
-  };
-}
-
-export type EvidenceSourceDivergence =
-  | 'NO_CONFLICT'
-  | 'PRO_ABSENT_LADDER_ACTIVE'
-  | 'PRO_ACTIVE_LADDER_SCARCE'
-  | 'PRO_PRIMARY_DIFFERS_FROM_LADDER_TOP';
-
-export interface RoleEvidenceBreakdown {
-  championId: string;
-  role: Role;
-  basePrimaryRole: Role;
-  pro: {
-    share: number | null;
-    effectiveGames: number;
-    reliable: boolean;
-    topProRole: Role | null;
-  };
-  ladder: {
-    games: number;
-    totalGames: number;
-    ownRoleShare: number;
-    winRate: number | null;
-    winRateCI95: [number, number] | null;
-    topLadderRole: Role | null;
-  };
-  universal: UniversalRoleEvidence;
-  divergence: EvidenceSourceDivergence;
-}
-
-/**
- * Separa explícitamente la evidencia profesional (Oracle's Elixir) de la evidencia de SoloQ (ladder D4+)
- * sin que ninguna sobrescriba silenciosamente a la otra. Puro y reutilizable por cualquier capa.
- */
-export function getRoleEvidenceBreakdown(
-  champIdOrName: string,
-  role: Role,
-  tags?: string[],
-): RoleEvidenceBreakdown {
-  const base = getBaseRoleProfile(champIdOrName, tags);
-  const proAll = proRoles(champIdOrName, 0);
-  const pc = proChampion(champIdOrName);
-  const proEffGames = pc?.effectiveGames ?? 0;
-  const proReliable = proEffGames >= 30;
-  const proShareHere = proAll ? (proAll.find(p => p.role === role)?.share ?? 0) : null;
-  const topProRole = proAll && proAll.length > 0 ? proAll[0].role : null;
-
-  const universal = classifyUniversalRoleEvidence(champIdOrName, role, tags);
-  let topLadderRole: Role | null = null;
-  let bestLadGames = 0;
-  for (const r of ALL_ROLES) {
-    const p = ladderRolePopularity(champIdOrName, r);
-    if (p && p.games > bestLadGames) {
-      bestLadGames = p.games;
-      topLadderRole = r;
-    }
-  }
-
-  let divergence: EvidenceSourceDivergence = 'NO_CONFLICT';
-  if (proReliable && proShareHere !== null && proShareHere < 0.02 && universal.games >= 30 && universal.ownRoleShare >= 0.07) {
-    divergence = 'PRO_ABSENT_LADDER_ACTIVE';
-  } else if (proReliable && proShareHere !== null && proShareHere >= 0.15 && universal.games < 10) {
-    divergence = 'PRO_ACTIVE_LADDER_SCARCE';
-  } else if (proReliable && topProRole && topLadderRole && bestLadGames >= 30 && topProRole !== topLadderRole) {
-    divergence = 'PRO_PRIMARY_DIFFERS_FROM_LADDER_TOP';
-  }
-
-  return {
-    championId: champIdOrName,
-    role,
-    basePrimaryRole: base.primaryRole,
-    pro: {
-      share: proShareHere,
-      effectiveGames: Math.round(proEffGames),
-      reliable: proReliable,
-      topProRole,
-    },
-    ladder: {
-      games: universal.games,
-      totalGames: universal.totalGames,
-      ownRoleShare: universal.ownRoleShare,
-      winRate: universal.winRate,
-      winRateCI95: universal.winRateCI95,
-      topLadderRole,
-    },
-    universal,
-    divergence,
   };
 }
 

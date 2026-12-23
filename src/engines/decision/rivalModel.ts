@@ -234,13 +234,12 @@ export function modelRivalReplies(
   const rosterSet = new Set(roster.map(c => norm(c.id)));
   const pool = new Map<string, Candidate>();
   const keyOf = (a: DecisionAction) => `${norm(a.championId)}@${a.role}`;
-  const useUniversal = Boolean(ctx.universalRoles);
-  generateCandidates(ctx, draft, rival, 'PICK', breadth + 8, { teamPrep, universalRoles: useUniversal }).forEach(c => pool.set(keyOf(c.action), c));
+  generateCandidates(ctx, draft, rival, 'PICK', breadth + 8, { teamPrep }).forEach(c => pool.set(keyOf(c.action), c));
   // robos: nuestras mejores opciones que el rival también puede jugar en un rol abierto
   for (const e of tableP.slice(0, 6)) {
     if (taken.has(norm(e.id))) continue;
     for (const r of rolesR) {
-      if (!useUniversal && getRoleViabilityAssessment(e.id, r, []).tier === 'NON_VIABLE') continue;
+      if (getRoleViabilityAssessment(e.id, r, []).tier === 'NON_VIABLE') continue;
       const action: DecisionAction = { kind: 'PICK', side: rival, championId: e.id, role: r };
       if (!pool.has(keyOf(action))) pool.set(keyOf(action), { action, pre: quickGain(draft, rival, e.id, r, needsR) });
     }
@@ -250,7 +249,7 @@ export function modelRivalReplies(
     for (const r of rolesR) {
       for (const sig of teamPrep.rivalTopCandidatesByRole[r].slice(0, 4)) {
         if (!rosterSet.has(norm(sig.championId)) || taken.has(norm(sig.championId))) continue;
-        if (!useUniversal && getRoleViabilityAssessment(sig.championId, r, []).tier === 'NON_VIABLE') continue;
+        if (getRoleViabilityAssessment(sig.championId, r, []).tier === 'NON_VIABLE') continue;
         const action: DecisionAction = { kind: 'PICK', side: rival, championId: sig.championId, role: r };
         if (!pool.has(keyOf(action))) {
           pool.set(keyOf(action), { action, pre: quickGain(draft, rival, sig.championId, r, needsR) });
@@ -258,11 +257,9 @@ export function modelRivalReplies(
       }
     }
   }
-  const alternativesCount = useUniversal
-    ? tableP.length
-    : tableP.filter(
-        e => getRoleViabilityAssessment(e.id, primaryTableRoleOf(e.id) || 'TOP', []).tier !== 'NON_VIABLE'
-      ).length;
+  const alternativesCount = tableP.filter(
+    e => getRoleViabilityAssessment(e.id, primaryTableRoleOf(e.id) || 'TOP', []).tier !== 'NON_VIABLE'
+  ).length;
   const dynamicStealWeight = Math.max(4, Math.min(9, STEAL_WEIGHT + (10 - Math.min(10, alternativesCount)) * 0.3));
 
   const proScale = useRivalScouting && teamPrep ? Math.max(0.2, teamPrep.rivalLineupUncertainty) : 1.0;

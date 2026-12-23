@@ -121,8 +121,6 @@ export interface SearchOptions {
   teamPrep?: SandboxDecisionContext;
   /** Activa modo competitivo en vivo (maestría + cobertura flex multi-jugador del equipo propio). */
   competitiveMode?: boolean;
-  /** Evaluación universal de roles (Tanda 4B): evita descartes automáticos por rol tradicional en todas las capas de decisión. */
-  universalRoles?: boolean;
 }
 
 export type SearchPresetId = 'RAPIDO' | 'EQUILIBRADO' | 'PROFUNDO';
