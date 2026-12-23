@@ -64,6 +64,10 @@ function ChampIcon({ champ, size = 28, dim = false }: { champ?: Champion; size?:
 const sgn = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n)}`;
 const tone = (n: number) => (n >= 3 ? 'text-emerald-300' : n <= -3 ? 'text-red-300' : 'text-lo-silver');
 const LADDER_SCARCE_GAMES = 30;
+/** Puntaje absoluto 0–100 de línea / comp (50 = neutro). Si el motor no lo trae, se reconstruye desde el delta (delta = puntaje − 50). */
+const absScore = (abs: number | undefined, delta: number | undefined): number | null =>
+  typeof abs === 'number' ? abs : typeof delta === 'number' ? Math.round(50 + delta) : null;
+const toneAbs = (v: number | null) => (v == null ? 'text-lo-silver' : tone(v - 50));
 
 type LadderRoleInfo = ReturnType<typeof ladderRole>;
 interface LadderNotice { outdated: boolean; ladderPatch: string | null; currentPatch: string | null }
@@ -118,8 +122,10 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
                 <span className="text-[9px] truncate max-w-full text-lo-silver">{c?.name ?? r.championId}</span>
                 {cfg.showScores && <span data-testid="overlay-score-total" className={showModeMeta ? 'text-[9px] tabular-nums font-bold text-lo-gold leading-none whitespace-nowrap' : 'text-[11px] tabular-nums font-bold text-lo-gold leading-none'}>{showModeMeta ? t('ovl.mode.scoreMotor', { s: score }) : score}</span>}
                 {cfg.showScores && !isBan && <>
-                  <span data-testid="overlay-score-lane" className="hidden">{typeof r.deltaLane === 'number' ? sgn(r.deltaLane) : '–'}</span>
-                  <span data-testid="overlay-score-comp" className="hidden">{typeof r.deltaComp === 'number' ? sgn(r.deltaComp) : '–'}</span>
+                  <span className="text-[9px] leading-none tabular-nums whitespace-nowrap text-lo-silver/80">
+                    {t('ovl.col.laneShort')} <span data-testid="overlay-score-lane" className={toneAbs(absScore(r.laneScore, r.deltaLane))}>{absScore(r.laneScore, r.deltaLane) ?? '–'}</span>
+                    {' · '}{t('ovl.col.compShort')} <span data-testid="overlay-score-comp" className={toneAbs(absScore(r.compScore, r.deltaComp))}>{absScore(r.compScore, r.deltaComp) ?? '–'}</span>
+                  </span>
                 </>}
               </li>
             );
@@ -190,8 +196,8 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
                   {cfg.showReasons && <div className={`text-[10px] text-lo-silver leading-snug ${isOpen ? '' : 'line-clamp-1'}`}>{line}</div>}
                 </div>
                 {cfg.showScores && !isBan && <>
-                  <span data-testid="overlay-score-lane" className={`w-9 text-right tabular-nums text-[11px] ${tone(r.deltaLane ?? 0)}`}>{typeof r.deltaLane === 'number' ? sgn(r.deltaLane) : '–'}</span>
-                  <span data-testid="overlay-score-comp" className={`w-9 text-right tabular-nums text-[11px] ${tone(r.deltaComp ?? 0)}`}>{typeof r.deltaComp === 'number' ? sgn(r.deltaComp) : '–'}</span>
+                  <span data-testid="overlay-score-lane" className={`w-9 text-right tabular-nums text-[11px] ${toneAbs(absScore(r.laneScore, r.deltaLane))}`} title={typeof r.deltaLane === 'number' ? `${t('ovl.tip.lane')} (${sgn(r.deltaLane)})` : undefined}>{absScore(r.laneScore, r.deltaLane) ?? '–'}</span>
+                  <span data-testid="overlay-score-comp" className={`w-9 text-right tabular-nums text-[11px] ${toneAbs(absScore(r.compScore, r.deltaComp))}`} title={typeof r.deltaComp === 'number' ? `${t('ovl.tip.comp')} (${sgn(r.deltaComp)})` : undefined}>{absScore(r.compScore, r.deltaComp) ?? '–'}</span>
                 </>}
                 {cfg.showScores && <span data-testid="overlay-score-total" className={showModeMeta ? 'w-14 text-right tabular-nums text-[10px] whitespace-nowrap font-bold text-lo-gold' : 'w-9 text-right tabular-nums font-bold text-lo-gold'} title={personal && r.personal.bonus ? `${Math.round(r.baseScore)} ${sgn(r.personal.bonus)}` : undefined}>{showModeMeta ? t('ovl.mode.scoreMotor', { s: score }) : score}</span>}
               </button>

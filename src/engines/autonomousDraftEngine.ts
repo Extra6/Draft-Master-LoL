@@ -1156,6 +1156,8 @@ export function getBuilderRecommendationsDeterministic(
         : `Estabilidad a ciegas en ${targetSlot}`,
       synergizesWithWord: compRes.strategicAdvantages[0] || afterState.identity.summary,
       overallScore: overall,
+      laneScore: Math.round(laneRes.laneValue),
+      compScore: Math.round(compRes.compositionValue),
       deltaLane: delta.deltaLane,
       deltaComp: delta.deltaComp,
       deltaOverall: delta.deltaOverall,

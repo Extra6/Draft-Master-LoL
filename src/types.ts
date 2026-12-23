@@ -266,6 +266,10 @@ export interface BuilderRecommendation {
   countersWhat?: string;
   synergizesWithWord?: string;
   overallScore?: number;
+  /** Puntaje absoluto (0–100) de la línea: cruce con el rival directo de esa posición (50 = neutro). */
+  laneScore?: number;
+  /** Puntaje absoluto (0–100) de la composición del equipo con este pick, contando aliados y enemigos ya elegidos (50 = neutro). */
+  compScore?: number;
   deltaLane?: number;
   deltaComp?: number;
   deltaOverall?: number;
