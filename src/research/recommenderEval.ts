@@ -633,6 +633,15 @@ export function splitTrainTest<T extends { timestampMs: number }>(
   return { trainEntries: sorted.slice(0, cutIdx), testEntries: sorted.slice(cutIdx).slice(0, opts.maxTest) };
 }
 
+/** Submuestra uniforme y determinista de n elementos (conserva el orden). n >= largo devuelve todo. */
+export function sampleEvenly<T>(items: readonly T[], n: number): T[] {
+  if (n >= items.length) return [...items];
+  if (n <= 0) return [];
+  const out: T[] = [];
+  for (let i = 0; i < n; i++) out.push(items[Math.floor((i * items.length) / n)]);
+  return out;
+}
+
 /** Memoiza un ranker por (partida, lado, rol): permite evaluar varias mezclas sin recalcular el motor. */
 export function makeCachedRanker(inner: CandidateRanker): CandidateRanker {
   const cache = new Map<string, string[]>();

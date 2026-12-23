@@ -3,14 +3,22 @@ name: Evaluar el recomendador del overlay (picks reales de ganadores vs perdedor
 # Métrica clave: Δ percentil medio de los picks reales de equipos ganadores menos perdedores (pareado por partida, IC95%).
 # Entrena la meta con el 70% más antiguo y prueba con el 30% más nuevo (sin fuga). No escribe nada en el repo.
 on:
+  # Se re-evalúa solo cada semana, cuando termina el refresco de los lunes (mismos parámetros por defecto que abajo).
+  workflow_run:
+    workflows: ['Actualizar datos de ladder']
+    types: [completed]
   workflow_dispatch:
     inputs:
       max:
-        description: 'Máximo de partidas de prueba (cada una evalúa 10 picks)'
-        default: '500'
+        description: 'Partidas de prueba para el MOTOR y los híbridos (caro: ~100 ms por pick; 800 ≈ 1h45)'
+        default: '800'
+      max_fast:
+        description: 'Partidas de prueba para rankers SIN motor (winrate, cruce, sinergia, azar, popularidad): baratos, usar decenas de miles'
+        default: '20000'
 
 jobs:
   evaluate:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -30,11 +38,12 @@ jobs:
         run: npx tsx scripts/reprocess_ladder_cache.ts --train-frac 0.7 --out-dir .cache/holdout
       - name: Evaluar
         env:
-          MAXM: ${{ github.event.inputs.max }}
+          MAXM: ${{ github.event.inputs.max || '800' }}
+          MAXF: ${{ github.event.inputs.max_fast || '20000' }}
           DM_LADDER_META_FILE: .cache/holdout/ladderMeta.json
         run: |
           set -o pipefail
-          npx tsx scripts/eval_recommender.ts --dir .cache/ladder --holdout-dir .cache/holdout --max "$MAXM" --json eval_rec.json | tee eval_recommender.txt
+          npx tsx scripts/eval_recommender.ts --dir .cache/ladder --holdout-dir .cache/holdout --max "$MAXM" --max-fast "$MAXF" --json eval_rec.json | tee eval_recommender.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -23,6 +23,7 @@ import {
   makeRoleWinrateRanker,
   makeHybridRanker,
   buildTemporalWindows,
+  sampleEvenly,
   type EvalDraftEntry,
 } from '../src/research/recommenderEval';
 import { ladderChampionEdgeWithShrink } from '../src/companion/recommendMode';
@@ -97,6 +98,17 @@ function run(): void {
   };
 
   const matches = buildSyntheticMatches(60);
+
+  check('sampleEvenly: determinista, ordenada, sin repetidos y respeta n', () => {
+    const xs = Array.from({ length: 1000 }, (_, i) => i);
+    const a = sampleEvenly(xs, 100);
+    assert.equal(a.length, 100);
+    assert.deepEqual(a, sampleEvenly(xs, 100));
+    assert.ok(a.every((v, i) => i === 0 || v > a[i - 1]));
+    assert.ok(a[99] > 900 && a[0] === 0, 'cubre todo el rango temporal');
+    assert.deepEqual(sampleEvenly(xs, 5000), xs);
+    assert.deepEqual(sampleEvenly(xs, 0), []);
+  });
 
   check('computeRankAndPercentile exacto y cola no rankeada insesgada', () => {
     const r1 = computeRankAndPercentile('A', ['A', 'B', 'C', 'D', 'E'], 5);

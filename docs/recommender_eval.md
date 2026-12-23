@@ -97,10 +97,14 @@ Ninguna mejora al motor; los dos flex lo dejan en cero o ligeramente peor (no si
 - **`hybrid75+lane` y `hybrid75+lane+synergy`:** combinan 75 % rango de `makeRelationRanker` / 25 % rango del motor. Se evalúan de forma pareada contra `hybrid 75%` y contra `winrate`, y se incluyen en el barrido `revealK ∈ {0, 3, 6, 9}`.
 - **Ventanas temporales (`buildTemporalWindows`):** agrupa por parche cuando hay `≥2` parches con `≥10` partidas cada uno, o divide cronológicamente en hasta `3` ventanas no solapadas cuando hay un solo parche. Todo queda pendiente de correr en CI con `.cache/ladder`.
 
-## Ejecución exploratoria sobre `src/data/ladderDrafts.json` (Tanda 4 · muestra chica, NO concluyente)
-- Dataset disponible en este entorno: `400` drafts sin bans ni parche por partida (`280` train / `120` test; timestamps solo de `2026-12-21T11:56Z–14:35Z`).
-- Con `filterViablePool: false` y `revealK = 9`: `roleWR(k=0)` `+2,65` `[−1,90, +7,20]`, `roleWR(k=10)` `+2,64`, `roleWR(k=30)` `+2,63`, `roleWR(k=100)` `+2,62`, `laneOnly` `+4,20` `[−0,74, +9,15]`, `lane+syn` `+3,34` `[−1,82, +8,50]`.
-- Comparación pareada vs `roleWR(k=0)`: todos los IC95% cruzan `0` (`laneOnly`: `+1,55` `[−0,28, +3,39]`; `lane+syn`: `+0,69` `[−1,77, +3,14]`; `edgeShrink`: `−0,01` a `−0,03`).
-- Ventanas cronológicas (`n=40` c/u): `W1/3` `roleWR −0,12` / `lane +3,43` / `lane+syn +2,99`; `W2/3` `+2,21` / `+4,06` / `+3,90`; `W3/3` `+5,86` / `+5,12` / `+3,13`.
-- **Veredicto:** ninguna variante demuestra mejora predictiva estadísticamente significativa; queda pendiente correr en CI con `.cache/ladder`.
 
+
+## Dos niveles de muestra (`--max` y `--max-fast`)
+
+Subir n con el motor es caro (~100 ms por pick; 800 partidas ≈ 1 h 45 min, cerca del límite de 120 min del workflow). Los rankers **sin motor** (winrate de rol, +cruce, +sinergia, contracción, azar, popularidad) cuestan microsegundos, así que se evalúan con muchas más partidas:
+
+- `--max N`: partidas para el motor y los híbridos (los que lo usan). Es una submuestra uniforme y determinista (`sampleEvenly`) del nivel rápido, no las primeras N, para cubrir todo el período de prueba.
+- `--max-fast M` (por defecto = `--max`, comportamiento anterior): partidas para winrate, winrate+cruce, winrate+sinergia, ambos, azar, popularidad, y la variante sin motor del barrido `revealK`. Con ~24 000 partidas de prueba el IC95% baja de ±1,5 pp (n=800) a ~±0,3 pp, que es lo necesario para distinguir winrate de winrate+cruce/sinergia.
+- Los pares que involucran motor/híbridos se comparan sobre la misma submuestra del motor; los pares sin motor, sobre todas las rápidas. Nunca se mezclan muestras distintas dentro de una comparación pareada.
+- Ventanas temporales: hasta 6 con `--max-fast` > `--max`; el motor usa su propia submuestra por ventana.
+- El workflow `recommender-eval` corre solo al terminar el refresco semanal del ladder (lunes) con `max=800`, `max_fast=20000`; también manual con esos inputs.
