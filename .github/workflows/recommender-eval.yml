@@ -76,6 +76,7 @@ jobs:
           NSH: ${{ needs.plan.outputs.shards }}
           SHARD: ${{ matrix.shard }}
           DM_LADDER_META_FILE: .cache/holdout/ladderMeta.json
+          DM_DISABLE_PRO_META: ${{ github.event.inputs.disable_pro_meta == 'true' && '1' || '' }}
         run: |
           set -o pipefail
           EXTRA=""

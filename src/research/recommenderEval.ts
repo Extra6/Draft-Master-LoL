@@ -60,6 +60,8 @@ export interface SliceMetrics {
   inRankedRate: number;
   winnerMeanPct: number;
   loserMeanPct: number;
+  winnerPicks?: number;
+  loserPicks?: number;
   winnerMinusLoser: PairedDiffCI;
 }
 
@@ -81,6 +83,8 @@ export interface RecommenderEvalReport {
   inRankedRate: number;
   winnerMeanPct: number;
   loserMeanPct: number;
+  winnerPicks?: number;
+  loserPicks?: number;
   winnerMinusLoser: PairedDiffCI;
   byRole: SliceMetrics[];
   byPatch: SliceMetrics[];
@@ -267,6 +271,8 @@ function summarizeSlice(label: string, obs: readonly PickObservation[]): SliceMe
       inRankedRate: NaN,
       winnerMeanPct: NaN,
       loserMeanPct: NaN,
+      winnerPicks: 0,
+      loserPicks: 0,
       winnerMinusLoser: { meanDiff: NaN, se: NaN, ciLow: NaN, ciHigh: NaN, n: 0 },
     };
   }
@@ -333,6 +339,8 @@ function summarizeSlice(label: string, obs: readonly PickObservation[]): SliceMe
     inRankedRate: inR / obs.length,
     winnerMeanPct: nWin > 0 ? sumWin / nWin : NaN,
     loserMeanPct: nLose > 0 ? sumLose / nLose : NaN,
+    winnerPicks: nWin,
+    loserPicks: nLose,
     winnerMinusLoser: pairedDiffCI95(winMeans, loseMeans),
   };
 }
@@ -540,6 +548,8 @@ export function evaluateRecommender(
     inRankedRate: global.inRankedRate,
     winnerMeanPct: global.winnerMeanPct,
     loserMeanPct: global.loserMeanPct,
+    winnerPicks: global.winnerPicks,
+    loserPicks: global.loserPicks,
     winnerMinusLoser: global.winnerMinusLoser,
     byRole,
     byPatch,
@@ -1323,6 +1333,8 @@ export function evaluateCommonCohort(
       inRankedRate: global.inRankedRate,
       winnerMeanPct: global.winnerMeanPct,
       loserMeanPct: global.loserMeanPct,
+      winnerPicks: global.winnerPicks,
+      loserPicks: global.loserPicks,
       winnerMinusLoser: global.winnerMinusLoser,
       byRole,
       byPatch,

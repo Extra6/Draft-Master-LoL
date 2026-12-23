@@ -11,6 +11,7 @@
  *   npx tsx scripts/eval_recommender.ts --drafts src/data/ladderDrafts.json --max 40
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Role } from '../src/types';
@@ -21,7 +22,7 @@ import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 import { ladderVs, setLadderRelationsForTest } from '../src/utils/ladderRelations';
 import { getProMetaProvenance } from '../src/utils/proMeta';
 import { DATA_DRAGON_VERSION } from '../src/engines/interactions/abilityModels';
-import { TARGET_PATCH } from '../src/engines/evidence/empiricalPolicy';
+import { TARGET_PATCH, validateLadderMetaShape } from '../src/engines/evidence/empiricalPolicy';
 import {
   setPickExporter,
   computeTrainingRoleStats,
@@ -110,6 +111,7 @@ const POS: Record<string, Role> = {
 
 let supportEnabled = true;
 let supportSource = 'bundled_ladderRelations';
+let ladderMetaSha256: string | null = null;
 
 function computeMatchSupport(blue: { championId: string; role: Role }[], red: { championId: string; role: Role }[]): number {
   if (!supportEnabled) return 0;
@@ -129,6 +131,53 @@ function computeMatchSupport(blue: { championId: string; role: Role }[], red: { 
   return games / 10;
 }
 
+function validateAndConfigureHoldout(): void {
+  if (!holdoutDir) return;
+  if (!process.env.DM_LADDER_META_FILE && !allowGlobalMeta) {
+    console.error(
+      'ERROR DE AISLAMIENTO: con --holdout-dir debés definir DM_LADDER_META_FILE=<holdout>/ladderMeta.json para evitar que el motor use src/data/ladderMeta.json global (o pasar --allow-global-meta explícitamente).'
+    );
+    process.exit(2);
+  }
+  if (process.env.DM_LADDER_META_FILE) {
+    const metaPath = process.env.DM_LADDER_META_FILE;
+    if (!fs.existsSync(metaPath)) {
+      console.error(`ERROR DE AISLAMIENTO: DM_LADDER_META_FILE no existe físicamente (${metaPath}).`);
+      process.exit(2);
+    }
+    try {
+      const rawMeta = fs.readFileSync(metaPath, 'utf8');
+      const parsedMeta = JSON.parse(rawMeta);
+      validateLadderMetaShape(parsedMeta, metaPath);
+      ladderMetaSha256 = crypto.createHash('sha256').update(rawMeta).digest('hex');
+    } catch (err) {
+      console.error(`ERROR DE AISLAMIENTO: DM_LADDER_META_FILE inválido (${metaPath}): ${(err as Error).message}`);
+      process.exit(2);
+    }
+  }
+  const relFile = path.join(holdoutDir, 'ladderRelations.json');
+  if (fs.existsSync(relFile)) {
+    try {
+      const parsedRel = JSON.parse(fs.readFileSync(relFile, 'utf8')) as Record<string, unknown>;
+      if (!parsedRel || typeof parsedRel !== 'object' || Array.isArray(parsedRel) || !parsedRel.meta || !parsedRel.relations) {
+        throw new Error('faltan objetos meta/relations');
+      }
+      setLadderRelationsForTest(parsedRel as never, null);
+      supportEnabled = true;
+      supportSource = `holdout_isolated (${relFile})`;
+    } catch (err) {
+      console.error(`ERROR DE AISLAMIENTO: ${relFile} inválido: ${(err as Error).message}`);
+      process.exit(2);
+    }
+  } else {
+    // Prohibir fallback silencioso a ladderRelations.json global cuando hay holdout.
+    setLadderRelationsForTest(null, null);
+    supportEnabled = false;
+    supportSource = 'disabled_missing_holdout_relations';
+    console.warn(`AVISO DE AISLAMIENTO: falta ${relFile}. Se desactiva el slice bySupport (sin recurrir a estadísticas globales).`);
+  }
+}
+
 function loadFromLadderCache(): {
   entries: EvalDraftEntry[];
   skipped: number;
@@ -136,12 +185,6 @@ function loadFromLadderCache(): {
   duplicatesRemoved: number;
   invalidTimestamps: number;
 } {
-  if (holdoutDir && !process.env.DM_LADDER_META_FILE && !allowGlobalMeta) {
-    console.error(
-      'ERROR DE AISLAMIENTO: con --holdout-dir debés definir DM_LADDER_META_FILE=<holdout>/ladderMeta.json para evitar que el motor use src/data/ladderMeta.json global (o pasar --allow-global-meta explícitamente).'
-    );
-    process.exit(2);
-  }
   if (!fs.existsSync(dir)) {
     console.error(`No existe ${dir}. Corré npm run build:ladder o usá --drafts src/data/ladderDrafts.json para validar el pipeline.`);
     process.exit(1);
@@ -149,20 +192,6 @@ function loadFromLadderCache(): {
   const ml = loadMasterUnion();
   if (minMaster > 0 && !ml.puuids.size) {
     console.warn('AVISO: sin listas Diamante 4+ (.cache/master): no se puede verificar el rango. Se evalúa SIN verificar.');
-  }
-  if (holdoutDir) {
-    const relFile = path.join(holdoutDir, 'ladderRelations.json');
-    if (fs.existsSync(relFile)) {
-      setLadderRelationsForTest(JSON.parse(fs.readFileSync(relFile, 'utf8')), null);
-      supportEnabled = true;
-      supportSource = `holdout_isolated (${relFile})`;
-    } else {
-      // Prohibir fallback silencioso a ladderRelations.json global cuando hay holdout.
-      setLadderRelationsForTest(null, null);
-      supportEnabled = false;
-      supportSource = 'disabled_missing_holdout_relations';
-      console.warn(`AVISO DE AISLAMIENTO: falta ${relFile}. Se desactiva el slice bySupport (sin recurrir a estadísticas globales).`);
-    }
   }
 
   const files: string[] = [];
@@ -365,6 +394,7 @@ function main(): void {
     });
   }
   try {
+  validateAndConfigureHoldout();
   const loaded = draftsFile ? loadFromDraftsJson(draftsFile) : loadFromLadderCache();
   const entries = loaded.entries;
 
@@ -454,6 +484,7 @@ function main(): void {
     ...[0.25, 0.5, 0.75].map((a) => evaluateRecommender(`Híbrido sobre pool completo: ${(a * 100).toFixed(0)}% winrate de rol + ${((1 - a) * 100).toFixed(0)}% motor (todo el pool)`, engineEntries, OFFICIAL_173_CHAMPIONS, makeHybridRanker(fullPoolRanker, wrRanker, a))),
   ];
 
+  console.log('\n[LEGADO / DIAGNÓSTICO SEPARADO — NO mezclar denominadores ni pools con commonCohort]');
   for (const r of reports) printReport(r);
 
   // Comparaciones pareadas por partida (A − B sobre Δpct ganador − perdedor)
@@ -669,11 +700,20 @@ function main(): void {
   if (commonCohort.dropped.length > 0) {
     console.log(`  AVISO: ${commonCohort.dropped.length} observaciones excluidas de TODOS los sistemas por fallo en algún sistema.`);
   }
-  console.log('  Ranking (Δpct W−L y Top-K hit-rate; NO confundir con métricas probabilísticas):');
+  console.log('\n  [A] Métrica principal (Δpct W−L) y topKRate (hit-rate: frecuencia en que el pick real aparece en el top K):');
   for (const r of commonCohort.reports) {
     const ci = r.winnerMinusLoser;
     console.log(
-      `    ${r.name.padEnd(14)} Δ=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n}) | top1=${pct(r.top1Rate)} top3=${pct(r.top3Rate)} top5=${pct(r.top5Rate)} top10=${pct(r.top10Rate)}`
+      `    ${r.name.padEnd(14)} Δ=${pp(ci.meanDiff)} [${pp(ci.ciLow)}, ${pp(ci.ciHigh)}] (n=${ci.n}) | top1Rate=${pct(r.top1Rate)} top3Rate=${pct(r.top3Rate)} top5Rate=${pct(r.top5Rate)} top10Rate=${pct(r.top10Rate)}`
+    );
+  }
+  console.log('  [B] topKWinRate (resultado condicional: winrate de equipos cuyo pick real cayó en el top K; NO es accuracy convencional):');
+  for (const r of commonCohort.reports) {
+    console.log(
+      `    ${r.name.padEnd(14)} ` +
+        (r.topKWinRate ?? [])
+          .map((t) => `top${t.k}WR=${Number.isFinite(t.winRate) ? (t.winRate * 100).toFixed(1) : 'n/a'}% (n=${t.n})`)
+          .join('  ')
     );
   }
   console.log('  Pares (A − B sobre la misma intersección):');
@@ -711,6 +751,17 @@ function main(): void {
     ladderMeta: {
       envOverride: process.env.DM_LADDER_META_FILE ?? null,
       allowGlobalMeta,
+      sha256: ladderMetaSha256,
+    },
+    evalConfig: {
+      trainFrac,
+      maxMatches,
+      maxFast,
+      minMaster,
+      shardCount,
+      disableProMeta,
+      experimentalLogistic,
+      cutMs: holdoutDir ? CUT_MS : 0,
     },
     ladderRelations: { supportSource },
     canonicalAttributes: {

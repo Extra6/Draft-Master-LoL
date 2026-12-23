@@ -138,7 +138,31 @@ let cachedMetaFilePath: string | undefined;
 let cachedMetaFileData: unknown = null;
 
 /**
- * Lee `DM_LADDER_META_FILE=<ruta>` en Node si está definido; si falla o no existe, devuelve `bundledData`.
+ * Valida la estructura mínima esperada de `ladderMeta.json` (objeto con `meta` y `champions` no vacío).
+ */
+export function validateLadderMetaShape(data: unknown, sourceLabel: string): void {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error(`DM_LADDER_META_FILE inválido (${sourceLabel}): se esperaba un objeto JSON.`);
+  }
+  const obj = data as Record<string, unknown>;
+  if (!obj.meta || typeof obj.meta !== 'object' || Array.isArray(obj.meta)) {
+    throw new Error(`DM_LADDER_META_FILE inválido (${sourceLabel}): falta objeto 'meta'.`);
+  }
+  if (!obj.champions || typeof obj.champions !== 'object' || Array.isArray(obj.champions)) {
+    throw new Error(`DM_LADDER_META_FILE inválido (${sourceLabel}): falta objeto 'champions'.`);
+  }
+  if (Object.keys(obj.champions as Record<string, unknown>).length === 0) {
+    throw new Error(`DM_LADDER_META_FILE inválido (${sourceLabel}): 'champions' está vacío.`);
+  }
+}
+
+export function resetLadderMetaFileCacheForTest(): void {
+  cachedMetaFilePath = undefined;
+  cachedMetaFileData = null;
+}
+
+/**
+ * Lee y valida `DM_LADDER_META_FILE=<ruta>` en Node; nunca recurre silenciosamente a `bundledData`.
  */
 export function loadRawBundledOrOverrideLadderData<T>(bundledData: T): T {
   const f = typeof process !== 'undefined' ? process.env?.DM_LADDER_META_FILE : undefined;
@@ -146,18 +170,28 @@ export function loadRawBundledOrOverrideLadderData<T>(bundledData: T): T {
   if (cachedMetaFilePath === f && cachedMetaFileData !== null) {
     return cachedMetaFileData as T;
   }
-  try {
-    const fsm = (process as { getBuiltinModule?: (id: string) => { readFileSync: (p: string, enc: string) => string } }).getBuiltinModule?.('node:fs');
-    if (fsm) {
-      const parsed = JSON.parse(fsm.readFileSync(f, 'utf8'));
-      cachedMetaFilePath = f;
-      cachedMetaFileData = parsed;
-      return parsed as T;
-    }
-  } catch (e) {
-    console.error('DM_LADDER_META_FILE inválido; se usa la ladderMeta incluida.', (e as Error).message);
+  const fsm = (process as {
+    getBuiltinModule?: (id: string) => {
+      existsSync: (p: string) => boolean;
+      readFileSync: (p: string, enc: string) => string;
+    };
+  }).getBuiltinModule?.('node:fs');
+  if (!fsm) {
+    throw new Error(`DM_LADDER_META_FILE definido (${f}) pero node:fs no está disponible; se prohíbe fallback a ladderMeta global.`);
   }
-  return bundledData;
+  if (!fsm.existsSync(f)) {
+    throw new Error(`DM_LADDER_META_FILE no existe físicamente (${f}); se prohíbe fallback a ladderMeta global.`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fsm.readFileSync(f, 'utf8'));
+  } catch (e) {
+    throw new Error(`DM_LADDER_META_FILE contiene JSON corrupto (${f}): ${(e as Error).message}`);
+  }
+  validateLadderMetaShape(parsed, f);
+  cachedMetaFilePath = f;
+  cachedMetaFileData = parsed;
+  return parsed as T;
 }
 
 let activeSnapshotOverride: EvidenceSnapshot | null = null;

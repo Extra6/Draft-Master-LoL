@@ -35,24 +35,44 @@ function isLadderDisabledByEnv() {
 }
 var cachedMetaFilePath;
 var cachedMetaFileData = null;
+function validateLadderMetaShape(data, sourceLabel) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error(`DM_LADDER_META_FILE inv\xE1lido (${sourceLabel}): se esperaba un objeto JSON.`);
+  }
+  const obj = data;
+  if (!obj.meta || typeof obj.meta !== "object" || Array.isArray(obj.meta)) {
+    throw new Error(`DM_LADDER_META_FILE inv\xE1lido (${sourceLabel}): falta objeto 'meta'.`);
+  }
+  if (!obj.champions || typeof obj.champions !== "object" || Array.isArray(obj.champions)) {
+    throw new Error(`DM_LADDER_META_FILE inv\xE1lido (${sourceLabel}): falta objeto 'champions'.`);
+  }
+  if (Object.keys(obj.champions).length === 0) {
+    throw new Error(`DM_LADDER_META_FILE inv\xE1lido (${sourceLabel}): 'champions' est\xE1 vac\xEDo.`);
+  }
+}
 function loadRawBundledOrOverrideLadderData(bundledData) {
   const f = typeof process !== "undefined" ? process.env?.DM_LADDER_META_FILE : void 0;
   if (!f) return bundledData;
   if (cachedMetaFilePath === f && cachedMetaFileData !== null) {
     return cachedMetaFileData;
   }
-  try {
-    const fsm = process.getBuiltinModule?.("node:fs");
-    if (fsm) {
-      const parsed = JSON.parse(fsm.readFileSync(f, "utf8"));
-      cachedMetaFilePath = f;
-      cachedMetaFileData = parsed;
-      return parsed;
-    }
-  } catch (e) {
-    console.error("DM_LADDER_META_FILE inv\xE1lido; se usa la ladderMeta incluida.", e.message);
+  const fsm = process.getBuiltinModule?.("node:fs");
+  if (!fsm) {
+    throw new Error(`DM_LADDER_META_FILE definido (${f}) pero node:fs no est\xE1 disponible; se proh\xEDbe fallback a ladderMeta global.`);
   }
-  return bundledData;
+  if (!fsm.existsSync(f)) {
+    throw new Error(`DM_LADDER_META_FILE no existe f\xEDsicamente (${f}); se proh\xEDbe fallback a ladderMeta global.`);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(fsm.readFileSync(f, "utf8"));
+  } catch (e) {
+    throw new Error(`DM_LADDER_META_FILE contiene JSON corrupto (${f}): ${e.message}`);
+  }
+  validateLadderMetaShape(parsed, f);
+  cachedMetaFilePath = f;
+  cachedMetaFileData = parsed;
+  return parsed;
 }
 var activeSnapshotOverride = null;
 var snapshotVersion = 0;
@@ -22142,6 +22162,7 @@ function proJungleSupport(jng, sup) {
 }
 var meanFirstRot = null;
 function proFirstRotationBaseline() {
+  if (isProMetaDisabled()) return 0.5;
   if (meanFirstRot !== null) return meanFirstRot;
   const xs = Object.keys(DATA.champions).map((id) => proChampion(id)).filter((c) => c && c.reliable && c.effectiveGames >= 15 && c.firstRotationShare !== null).map((c) => c.firstRotationShare);
   meanFirstRot = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0.5;

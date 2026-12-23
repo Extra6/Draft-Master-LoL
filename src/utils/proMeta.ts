@@ -204,6 +204,7 @@ export function proJungleSupport(jng: string, sup: string): ProEvidence | null {
 /** Cuota media de primera rotación entre campeones con muestra: referencia para saber si uno es "seguro a ciegas" en pro. */
 let meanFirstRot: number | null = null;
 export function proFirstRotationBaseline(): number {
+  if (isProMetaDisabled()) return 0.5;
   if (meanFirstRot !== null) return meanFirstRot;
   const xs = Object.keys(DATA.champions).map(id => proChampion(id)).filter(c => c && c.reliable && c.effectiveGames >= 15 && c.firstRotationShare !== null).map(c => c!.firstRotationShare as number);
   meanFirstRot = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0.5;
@@ -235,6 +236,10 @@ export function proPriority(id: string): number | null {
 }
 
 export const proBlueWinRate = DATA.meta.blueWinRate;
+
+export function getProBlueWinRate(): number {
+  return isProMetaDisabled() ? 0.5 : DATA.meta.blueWinRate;
+}
 
 /** Los `n` campeones de mayor presencia competitiva reciente (con muestra suficiente). */
 export function proTopPriority(n: number): string[] {

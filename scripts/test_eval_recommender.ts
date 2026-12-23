@@ -8,6 +8,9 @@
  */
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { Champion, Role } from '../src/types';
 import {
   makeRelationRanker,
@@ -37,7 +40,22 @@ import {
   type EvalDraftEntry,
 } from '../src/research/recommenderEval';
 import { ladderChampionEdgeWithShrink } from '../src/companion/recommendMode';
-import { proChampion, proLaneMatchup, proPriority, proTopPriority, getProMetaProvenance } from '../src/utils/proMeta';
+import {
+  proChampion,
+  proLaneMatchup,
+  proPriority,
+  proTopPriority,
+  proFirstRotationBaseline,
+  getProBlueWinRate,
+  getProMetaProvenance,
+} from '../src/utils/proMeta';
+import {
+  loadRawBundledOrOverrideLadderData,
+  resetLadderMetaFileCacheForTest,
+  validateLadderMetaShape,
+} from '../src/engines/evidence/empiricalPolicy';
+import { getBuilderRecommendationsDeterministic } from '../src/engines/autonomousDraftEngine';
+import { OFFICIAL_173_CHAMPIONS } from '../src/utils/officialChampionsData';
 
 const STRONG_BY_ROLE: Record<Role, string> = {
   TOP: 'Malphite',
@@ -528,22 +546,107 @@ function run(): void {
     assert.ok(coh.paired.every((p) => p.matches === subset.length));
   });
 
-  check('DM_DISABLE_PRO_META=1 desactiva limpiamente proMeta sin alterar el modo por defecto', () => {
+  check('DM_DISABLE_PRO_META=1 desactiva limpiamente proMeta sin alterar el modo por defecto (M1)', () => {
     const prev = process.env.DM_DISABLE_PRO_META;
     try {
       delete process.env.DM_DISABLE_PRO_META;
       assert.equal(getProMetaProvenance().disabled, false);
       assert.ok(proTopPriority(3).length > 0, 'en modo normal proMeta devuelve prioridades');
+      const enabledFirstRot = proFirstRotationBaseline();
+      const enabledBlueWr = getProBlueWinRate();
 
+      // Alternar 1 -> unset -> 1 no debe envenenar ninguna caché
       process.env.DM_DISABLE_PRO_META = '1';
       assert.equal(getProMetaProvenance().disabled, true);
       assert.equal(proChampion('Rumble'), null);
       assert.equal(proPriority('Rumble'), null);
       assert.equal(proLaneMatchup('TOP', 'Rumble', 'Aatrox'), null);
       assert.deepEqual(proTopPriority(5), []);
+      assert.equal(proFirstRotationBaseline(), 0.5);
+      assert.equal(getProBlueWinRate(), 0.5);
+
+      delete process.env.DM_DISABLE_PRO_META;
+      assert.equal(proFirstRotationBaseline(), enabledFirstRot, 'no debe quedar cacheado 0.5 al reactivar proMeta');
+      assert.equal(getProBlueWinRate(), enabledBlueWr);
+
+      process.env.DM_DISABLE_PRO_META = '1';
+      assert.equal(proFirstRotationBaseline(), 0.5);
+      assert.equal(getProBlueWinRate(), 0.5);
+
+      // Integración con el motor determinista (getBuilderRecommendationsDeterministic)
+      const draftState = {
+        bluePicks: [],
+        redPicks: [{ championId: 'Aatrox', role: 'TOP' as Role, isAssigned: true }],
+        blueBans: ['LeeSin'],
+        redBans: ['Orianna'],
+        turnIndex: 1,
+        playerSide: 'BLUE' as const,
+      };
+      const recsDisabledA = getBuilderRecommendationsDeterministic(draftState, 'TOP', OFFICIAL_173_CHAMPIONS, undefined, 'BLUE', { maxPickRecs: 10 }).recommendations;
+      const recsDisabledB = getBuilderRecommendationsDeterministic(draftState, 'TOP', OFFICIAL_173_CHAMPIONS, undefined, 'BLUE', { maxPickRecs: 10 }).recommendations;
+      assert.ok(recsDisabledA.length > 0, 'el motor debe devolver recomendaciones válidas con proMeta desactivado');
+      assert.deepEqual(
+        recsDisabledA.map((r) => r.championId),
+        recsDisabledB.map((r) => r.championId),
+        'la ejecución con DM_DISABLE_PRO_META=1 debe ser determinista'
+      );
+      assert.equal(getProMetaProvenance().disabled, true);
     } finally {
       if (prev === undefined) delete process.env.DM_DISABLE_PRO_META;
       else process.env.DM_DISABLE_PRO_META = prev;
+    }
+  });
+
+  check('C1: loadRawBundledOrOverrideLadderData nunca hace fallback silencioso a bundledData ante archivo inválido', () => {
+    const prev = process.env.DM_LADDER_META_FILE;
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dm-c1-test-'));
+    const sentinel = { meta: { source: 'GLOBAL_SENTINEL' }, champions: { Aatrox: { n: 1 } } };
+    try {
+      resetLadderMetaFileCacheForTest();
+      delete process.env.DM_LADDER_META_FILE;
+      assert.equal(loadRawBundledOrOverrideLadderData(sentinel), sentinel);
+
+      // (a) Archivo inexistente
+      const missingPath = path.join(tmpDir, 'does_not_exist.json');
+      process.env.DM_LADDER_META_FILE = missingPath;
+      resetLadderMetaFileCacheForTest();
+      assert.throws(() => loadRawBundledOrOverrideLadderData(sentinel), /no existe físicamente/);
+
+      // (b) JSON corrupto
+      const corruptPath = path.join(tmpDir, 'corrupt.json');
+      fs.writeFileSync(corruptPath, '{not valid json');
+      process.env.DM_LADDER_META_FILE = corruptPath;
+      resetLadderMetaFileCacheForTest();
+      assert.throws(() => loadRawBundledOrOverrideLadderData(sentinel), /JSON corrupto/);
+
+      // (c) Estructura inválida: objeto vacío y champions vacío
+      const emptyObjPath = path.join(tmpDir, 'empty_obj.json');
+      fs.writeFileSync(emptyObjPath, JSON.stringify({}));
+      process.env.DM_LADDER_META_FILE = emptyObjPath;
+      resetLadderMetaFileCacheForTest();
+      assert.throws(() => loadRawBundledOrOverrideLadderData(sentinel), /falta objeto 'meta'/);
+      assert.throws(() => validateLadderMetaShape([], 'arr'), /se esperaba un objeto/);
+
+      const emptyChampsPath = path.join(tmpDir, 'empty_champs.json');
+      fs.writeFileSync(emptyChampsPath, JSON.stringify({ meta: {}, champions: {} }));
+      process.env.DM_LADDER_META_FILE = emptyChampsPath;
+      resetLadderMetaFileCacheForTest();
+      assert.throws(() => loadRawBundledOrOverrideLadderData(sentinel), /'champions' está vacío/);
+
+      // (d) Archivo válido devuelve el override (no el sentinel global)
+      const validOverride = { meta: { source: 'HOLDOUT_OK' }, champions: { Orianna: { n: 10, w: 5, roles: {}, roleWins: {} } } };
+      const validPath = path.join(tmpDir, 'valid.json');
+      fs.writeFileSync(validPath, JSON.stringify(validOverride));
+      process.env.DM_LADDER_META_FILE = validPath;
+      resetLadderMetaFileCacheForTest();
+      const loaded = loadRawBundledOrOverrideLadderData(sentinel);
+      assert.notEqual(loaded, sentinel);
+      assert.deepEqual(loaded, validOverride);
+    } finally {
+      resetLadderMetaFileCacheForTest();
+      if (prev === undefined) delete process.env.DM_LADDER_META_FILE;
+      else process.env.DM_LADDER_META_FILE = prev;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
