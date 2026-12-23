@@ -18,6 +18,7 @@ import MatchupCoachCard from '../matchup/MatchupCoachCard';
 import BuildAdvisorCard from '../builds/BuildAdvisorCard';
 import InGamePanel from './InGamePanel';
 import OverlayBuild from './OverlayBuild';
+import OverlayVs from './OverlayVs';
 import OverlayDashboard from './OverlayDashboard';
 import { useRosterHistorySync } from './useRosterHistorySync';
 import { loadOverlaySettings, saveOverlaySettings, DEFAULT_OVERLAY_SETTINGS, type OverlaySettings } from './overlaySettings';
@@ -485,7 +486,7 @@ export default function OverlayApp() {
     }
   }, [draftKey, bansOpen, champions, cfg.bans]);
   const banRecs = banRecResult.recs;
-  const [tab, setTab] = useState<'auto' | 'draft' | 'build'>('auto');
+  const [tab, setTab] = useState<'auto' | 'draft' | 'vs' | 'build'>(demoBuild ? 'build' : 'auto');
   const update = useUpdateState();
   const [gameTab, setGameTab] = useState<'lane' | 'scout'>('lane');
   const getDiagnostic = useCallback(async (): Promise<DiagnosticInput> => {
@@ -509,7 +510,10 @@ export default function OverlayApp() {
   const buildChamp = me?.championId ?? null;
   const allyIds = state ? state.allies.filter((a) => !a.isMe && a.championId).map((a) => a.championId as string) : [];
   const draftDone = !!state && !!buildChamp && !!state.myRole && (state.phase === 'FINALIZATION' || (state.enemyPickCount >= 5 && state.allies.every((a) => a.championId)));
-  const showBuild = !!buildChamp && !!state?.myRole && (tab === 'build' || (tab === 'auto' && draftDone));
+  // Con el draft cerrado se muestran primero los cruces (tu equipo vs el rival); la build pasa a ser lo principal cuando empieza la partida.
+  const showBuild = !!buildChamp && !!state?.myRole && tab === 'build';
+  const showVs = !showBuild && !!state && (tab === 'vs' || (tab === 'auto' && draftDone));
+  const activeTab: 'draft' | 'vs' | 'build' = showBuild ? 'build' : showVs ? 'vs' : 'draft';
 
   // El estado puede cambiar desde la bandeja o el atajo: se sincroniza con la app de escritorio.
   useEffect(() => bridge?.onClickThrough?.((v) => setClickThrough(v)), [bridge]);
@@ -536,7 +540,7 @@ export default function OverlayApp() {
     else if (k === 'e' && bridge?.setExpanded) bridge.setExpanded(!wide);
     else if (k === '1' || k === '2') {
       if (game && game.enemies.length > 0) setGameTab(k === '1' ? 'lane' : 'scout');
-      else if (state && !game) { if (k === '1') setTab('draft'); else if (buildChamp) setTab('build'); }
+      else if (state && !game) { if (k === '1') setTab('draft'); else setTab('vs'); }
     }
   };
   useEffect(() => { const h = (e: KeyboardEvent) => keyActions.current(e); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
@@ -606,7 +610,7 @@ export default function OverlayApp() {
           <div className="flex items-center justify-between text-[11px] text-lo-silver" data-testid="overlay-status">
             {state && !game ? (
               <div className="flex gap-1" role="tablist">
-                {(['draft', 'build'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-${k}`} aria-selected={(k === 'build') === showBuild} disabled={k === 'build' && !buildChamp} onClick={() => setTab(k)} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase disabled:opacity-30 ${(k === 'build') === showBuild ? 'bg-lo-gold/30 text-white' : 'text-lo-silver'}`}>{t(`ovl.tab.${k}` as TranslationKey)}</button>)}
+                {(['draft', 'vs', 'build'] as const).map((k) => <button key={k} type="button" role="tab" data-testid={`overlay-tab-${k}`} aria-selected={k === activeTab} disabled={k === 'build' && !buildChamp} onClick={() => setTab(k)} className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase disabled:opacity-30 ${k === activeTab ? 'bg-lo-gold/30 text-white' : 'text-lo-silver'}`}>{t(`ovl.tab.${k}` as TranslationKey)}</button>)}
               </div>
             ) : game && game.enemies.length > 0 ? (
               <div className="flex gap-1" role="tablist">
@@ -699,7 +703,13 @@ export default function OverlayApp() {
               {!wide && bansEl}
 
               {wide && state.myRole ? (
-                <OverlayDashboard state={state} champ={champ} recs={pickRecs} banRecs={bansOpen ? banRecs : []} profile={profile} personal={profile.hasData} allyIds={allyIds} showBuild={showBuild} autoImport={cfg.autoImport && draftDone} />
+                <OverlayDashboard state={state} champ={champ} recs={pickRecs} banRecs={bansOpen ? banRecs : []} profile={profile} personal={profile.hasData} allyIds={allyIds} showBuild={showBuild || (wide && draftDone && tab === 'auto')} autoImport={cfg.autoImport && draftDone} />
+              ) : showVs ? (
+                <OverlayVs
+                  allies={ROLE_ORDER.map((role, i) => { const a = state.allies.find((x) => x.role === role) ?? state.allies[i]; return a?.championId ? { id: a.championId, role, isMe: !!a.isMe } : null; }).filter((x): x is { id: string; role: Role; isMe: boolean } => !!x)}
+                  enemyIds={state.enemyPickedIds.filter(Boolean) as string[]}
+                  champ={champ}
+                />
               ) : showBuild && buildChamp ? (
                 <OverlayBuild championId={buildChamp} championName={champ(buildChamp)?.name ?? buildChamp} role={state.myRole as Role} allies={allyIds} enemies={state.enemyPickedIds} autoImport={cfg.autoImport && draftDone} />
               ) : (
