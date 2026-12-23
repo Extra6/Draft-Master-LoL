@@ -13,6 +13,7 @@ import { poolPairedDiffCI } from '../src/research/recommenderEval';
 const argv = process.argv.slice(2);
 const oi = argv.indexOf('--out');
 const outFile = oi >= 0 ? argv[oi + 1] : '';
+const requireHoldoutProvenance = argv.includes('--require-holdout-provenance');
 const files = argv.filter((a, i) => !a.startsWith('--') && i !== oi + 1);
 if (files.length === 0) {
   console.error('Uso: merge_eval_shards.ts [--out merged.json] shard0.json shard1.json ...');
@@ -164,6 +165,21 @@ const refTestCount = s0.testCount ?? null;
 
 for (const s of shards) {
   const idx = s.shard?.index ?? '?';
+  if (requireHoldoutProvenance) {
+    const missing: string[] = [];
+    if (!s.metadataAudit?.ladderMeta?.sha256) missing.push('ladderMeta.sha256');
+    if (!s.metadataAudit?.holdoutArtifact?.manifestSha256) missing.push('holdoutArtifact.manifestSha256');
+    if (!s.metadataAudit?.holdoutArtifact?.artifactName) missing.push('holdoutArtifact.artifactName');
+    if (!s.metadataAudit?.holdoutArtifact?.workflowRunId) missing.push('holdoutArtifact.workflowRunId');
+    if (!s.metadataAudit?.holdoutArtifact?.sourceData?.digestSha256) missing.push('holdoutArtifact.sourceData.digestSha256');
+    if (!s.metadataAudit?.holdoutArtifact?.sourceData?.cacheKey) missing.push('holdoutArtifact.sourceData.cacheKey');
+    if (!s.metadataAudit?.holdoutArtifact?.sourceData?.ladderSha256) missing.push('holdoutArtifact.sourceData.ladderSha256');
+    if (!s.metadataAudit?.holdoutArtifact?.sourceData?.masterSha256) missing.push('holdoutArtifact.sourceData.masterSha256');
+    if (missing.length > 0) {
+      console.error(`ERROR: metadata de procedencia incompleta en shard ${idx} (faltan: ${missing.join(', ')}); no se fusiona.`);
+      process.exit(2);
+    }
+  }
   if ((s.supportSource ?? null) !== refSupportSource) {
     console.error(`ERROR: supportSource distinto en shard ${idx} (${s.supportSource} vs ${refSupportSource}); no se fusiona.`);
     process.exit(2);

@@ -133,8 +133,14 @@ check('ningún shard regenera el holdout ni usa restore-keys: fijan la clave exa
   assert.match(evalJob, /--master-dir \.cache\/master/);
   assert.match(evalJob, /--holdout-manifest \.cache\/holdout\/holdout_manifest\.json/);
   assert.match(evalJob, /DM_LADDER_META_FILE: \.cache\/holdout\/ladderMeta\.json/);
-  // verify debe ejecutarse ANTES de eval_recommender.ts
-  assert.ok(evalJob.indexOf('holdout_manifest.ts verify') < evalJob.indexOf('eval_recommender.ts'));
+  assert.match(evalJob, /if \[ -z "\$EXP_KEY" \] \|\| \[ "\$GOT_KEY" != "\$EXP_KEY" \]/);
+  assert.match(mergeJob, /merge_eval_shards\.ts --require-holdout-provenance/);
+  // Secuencia estricta: restore -> download -> verify -> eval
+  const iRestore = evalJob.indexOf('actions/cache/restore@v4');
+  const iDownload = evalJob.indexOf('actions/download-artifact@v4');
+  const iVerify = evalJob.indexOf('holdout_manifest.ts verify');
+  const iEval = evalJob.indexOf('eval_recommender.ts');
+  assert.ok(iRestore > 0 && iRestore < iDownload && iDownload < iVerify && iVerify < iEval);
 });
 
 check('inputs del workflow respetan configuración de primera evaluación (max 800, shards 12, max_fast 20000, log OFF, disable_pro_meta ON)', () => {
@@ -347,12 +353,24 @@ check('12 shards en distintos días UTC con la misma procedencia se fusionan OK;
       return p;
     });
     const out = path.join(dir, 'merged.json');
-    const ok = runCli(['scripts/merge_eval_shards.ts', '--out', out, ...shardPaths]);
+    const ok = runCli(['scripts/merge_eval_shards.ts', '--require-holdout-provenance', '--out', out, ...shardPaths]);
     assert.equal(ok.status, 0, ok.stderr);
     const merged = JSON.parse(fs.readFileSync(out, 'utf8'));
     assert.equal(merged.shards, 12);
     assert.equal(merged.metadataAudit.holdoutArtifact.sourceData.digestSha256, hm.sourceData.digestSha256);
     assert.equal(merged.metadataAudit.holdoutArtifact.sourceData.cacheKey, 'ladder-exact-77');
+
+    // Todos los shards sin holdoutArtifact / sourceData → rechazado bajo --require-holdout-provenance (exit 2)
+    const strippedPaths = Array.from({ length: 2 }, (_, i) => {
+      const s = makeMinimalShard(i, `S${i}`, '2026-12-23T23:55:00Z');
+      delete (s.metadataAudit as { holdoutArtifact?: unknown }).holdoutArtifact;
+      const p = path.join(dir, `stripped_${i}.json`);
+      fs.writeFileSync(p, JSON.stringify(s));
+      return p;
+    });
+    const strippedRes = runCli(['scripts/merge_eval_shards.ts', '--require-holdout-provenance', '--out', out, ...strippedPaths]);
+    assert.equal(strippedRes.status, 2);
+    assert.match(strippedRes.stderr, /metadata de procedencia incompleta/);
 
     // Distinto sourceData.digestSha256 en el último shard → exit 2
     const badPath = shardPaths[11];

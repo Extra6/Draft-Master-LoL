@@ -88,9 +88,11 @@ function hashFileBytes(filePath: string): HoldoutFileEntry {
   return { sha256: sha256Hex(bytes), bytes: bytes.length };
 }
 
+const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 export function computeManifestFilesDigest(files: Record<string, HoldoutFileEntry>): string {
   const canonical = Object.keys(files)
-    .sort((a, b) => a.localeCompare(b))
+    .sort(cmpStr)
     .map((k) => `${k}:${files[k].sha256}:${files[k].bytes}`)
     .join('\n');
   return sha256Hex(canonical);
@@ -116,7 +118,7 @@ export function computeSourceDataDigest(input: {
 function listJsonFiles(rootDir: string, recursive: boolean): string[] {
   const out: string[] = [];
   const walk = (cur: string, relPrefix: string) => {
-    const entries = fs.readdirSync(cur, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    const entries = fs.readdirSync(cur, { withFileTypes: true }).sort((a, b) => cmpStr(a.name, b.name));
     for (const ent of entries) {
       const full = path.join(cur, ent.name);
       const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
@@ -128,7 +130,7 @@ function listJsonFiles(rootDir: string, recursive: boolean): string[] {
     }
   };
   walk(rootDir, '');
-  out.sort((a, b) => a.localeCompare(b));
+  out.sort(cmpStr);
   return out;
 }
 
