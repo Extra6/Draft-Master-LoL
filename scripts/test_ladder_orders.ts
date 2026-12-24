@@ -72,4 +72,106 @@ check('ítems que no llegan al inventario final no aparecen', () => {
   assert.ok(!ids.includes(1055));
 });
 
+check('ITEM_UNDO repetido (pociones) y undo de mejora (afterId componente) no duplican compras', () => {
+  const o = extractOrders(raw([
+    ev('ITEM_PURCHASED', 1, { itemId: 2003 }, 2000),
+    ev('ITEM_PURCHASED', 1, { itemId: 2003 }, 3000),
+    ev('ITEM_UNDO', 1, { beforeId: 2003, afterId: 0 }, 4000),
+    ev('ITEM_UNDO', 1, { beforeId: 2003, afterId: 0 }, 5000),
+    ev('ITEM_UNDO', 1, { beforeId: 2003, afterId: 0 }, 6000), // undo extra sin compra previa
+    ev('ITEM_PURCHASED', 1, { itemId: 1001 }, 300000),
+    ev('ITEM_PURCHASED', 1, { itemId: 3047 }, 600000),
+    ev('ITEM_DESTROYED', 1, { itemId: 1001 }, 600000),
+    ev('ITEM_UNDO', 1, { beforeId: 3047, afterId: 1001 }, 601000),
+  ]))!;
+  assert.deepEqual(o[0].b, [[300, 1001]]);
+});
+
+check('ITEM_SOLD: quita venta inicial y restaura si hay ITEM_UNDO de la venta; conserva inicio vendido en late; usa recompra tardía', () => {
+  const o = extractOrders(raw([
+    // Vende Doran's Blade en 0:20 y compra Doran's Shield en 0:22 → solo queda Shield en inicio
+    ev('ITEM_PURCHASED', 1, { itemId: 1055 }, 5000),
+    ev('ITEM_SOLD', 1, { itemId: 1055 }, 20000),
+    ev('ITEM_PURCHASED', 1, { itemId: 1054 }, 22000),
+    // Vende poción en 0:25 y deshace la venta en 0:27 → restaura [6, 2003]
+    ev('ITEM_PURCHASED', 1, { itemId: 2003 }, 6000),
+    ev('ITEM_SOLD', 1, { itemId: 2003 }, 25000),
+    ev('ITEM_UNDO', 1, { beforeId: 0, afterId: 2003 }, 27000),
+    // Ítem de inicio vendido a los 22:00 → sigue contando como inicio
+    ev('ITEM_PURCHASED', 2, { itemId: 1055 }, 4000),
+    ev('ITEM_SOLD', 2, { itemId: 1055 }, 1320000),
+    // Ítem comprado a los 10:00, vendido a los 12:00 y recomprado a los 25:00 → queda minuto 25
+    ev('ITEM_PURCHASED', 2, { itemId: 3047 }, 600000),
+    ev('ITEM_SOLD', 2, { itemId: 3047 }, 720000),
+    ev('ITEM_PURCHASED', 2, { itemId: 3047 }, 1500000),
+  ]))!;
+  assert.deepEqual(o[0].b, [[6, 2003], [22, 1054]]);
+  assert.deepEqual(o[1].b, [[4, 1055], [1500, 3047]]);
+});
+
+check('extractOrders: descarta timestamps negativos', () => {
+  const o = extractOrders(raw([
+    ev('ITEM_PURCHASED', 1, { itemId: 1055 }, -5000),
+    ev('ITEM_PURCHASED', 1, { itemId: 1054 }, 4000),
+  ]))!;
+  assert.deepEqual(o[0].b, [[4, 1054]]);
+});
+
+check('maxOrderOf: ignora dígitos fuera de 1..3 y contempla campeones atípicos (Udyr/Jayce)', () => {
+  assert.equal(maxOrderOf('111112222200000'), null);
+  assert.equal(maxOrderOf('111112222244444'), null); // R no reemplaza E
+  assert.equal(maxOrderOf('111111' + '444444' + '22222' + '3'), null); // Udyr con 6Q/6R/5W/1E
+  assert.equal(maxOrderOf('111111' + '222222' + '333333'), 'QWE'); // Jayce 6Q/6W/6E
+});
+
+check('extractSnapshot: con frameInterval !== 60000 deja marcas en null pero conserva compras y habilidades v2', () => {
+  const frames = [
+    { events: [ev('ITEM_PURCHASED', 3, { itemId: 1055 }, 4000), ev('SKILL_LEVEL_UP', 3, { skillSlot: 1, levelUpType: 'NORMAL' }, 15000)], participantFrames: {} },
+  ];
+  const s = extractSnapshot('Z', { info: { frames, frameInterval: 30000 } } as never)!;
+  assert.ok(s, 'no debe devolver null si hay eventos');
+  assert.equal(s.v, 2);
+  assert.equal(s.s.length, 10);
+  assert.ok(s.s.every((x) => x === null));
+  assert.deepEqual(s.b![2], [[4, 1055]]);
+  assert.equal(s.k![2], '1');
+});
+
+check('addOrders: mapeo correcto por participantId desordenado y partida corta sin marcas tardías', () => {
+  const acc = newOrdersAcc();
+  const base = mk(0, true);
+  // Invertimos el orden de participants manteniendo participantId 1..10
+  base.info!.participants = [...base.info!.participants!].reverse();
+  const ords = extractOrders({ info: { frames: [{ events: [ev('ITEM_PURCHASED', 1, { itemId: 3047 }, 300000)] }] } })!;
+  const used = addOrders(acc, base, ords, resolve);
+  assert.equal(used, 1);
+  assert.ok(acc.has('C1|TOP'));
+  assert.equal(acc.has('C10|SUPPORT'), false);
+});
+
+check('compactOrders: mediana exacta con muestra pequeña par/impar y umbrales independientes por sección', () => {
+  const acc = newOrdersAcc();
+  for (let i = 0; i < ORDERS_MIN_N; i++) {
+    const mins = i < 2 ? [10, 12][i] : 10; // n=20, para i=0..19 -> usamos un ítem raro con c=3 (15%)
+    const item2 = i < 4 ? 6655 : 0; // aparece en 4/20 = 20%
+    const t2 = [8, 10, 12, 20][i] ?? 0; // mediana de [8,10,12,20] = 11
+    const m = mk(i, true);
+    m.info!.participants![0].item0 = 3047;
+    m.info!.participants![0].item1 = item2;
+    const ords = extractOrders(raw([
+      ev('ITEM_PURCHASED', 1, { itemId: 3047 }, mins * 60_000),
+      ...(item2 ? [ev('ITEM_PURCHASED', 1, { itemId: item2 }, t2 * 60_000)] : []),
+      // Solo 19 partidas tienen maxOrder y seq completos → no deben publicarse
+      ...(i < ORDERS_MIN_N - 1 ? [1, 2, 3, 1, 1, 4, 1, 2, 1, 2, 2, 4, 2, 3, 3, 3, 3].map((s, k) => ev('SKILL_LEVEL_UP', 1, { skillSlot: s, levelUpType: 'NORMAL' }, 10000 + k * 1000)) : []),
+    ]))!;
+    addOrders(acc, m, ords, resolve);
+  }
+  const e = compactOrders(acc).orders['C1|TOP'];
+  assert.equal(e.n, ORDERS_MIN_N);
+  assert.equal(e.max, undefined, 'nMax = 19 < ORDERS_MIN_N');
+  assert.equal(e.seq, undefined, 'nSeq = 19 < ORDERS_MIN_N');
+  assert.equal(e.start, undefined, 'sin compras iniciales no se publica start');
+  assert.deepEqual(e.items.find((x) => x.id === 6655), { id: 6655, pct: 20, min: 11 });
+});
+
 console.log(`\ntest_ladder_orders: ${passed}/${passed} checks passed.`);

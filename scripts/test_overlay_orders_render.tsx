@@ -17,4 +17,16 @@ const empty = renderToStaticMarkup(React.createElement(OrdersView, { entry: null
 assert.match(empty, /data-testid="overlay-orders-nodata"/); assert.ok(!/overlay-orders-buy/.test(empty));
 const loading = renderToStaticMarkup(React.createElement(OrdersView, { entry: null, ready: false, items: null }));
 assert.match(loading, /overlay-orders-nodata/);
+const emptyEntry = renderToStaticMarkup(React.createElement(OrdersView, { entry: { n: 20, items: [] }, ready: true, items: null }));
+assert.match(emptyEntry, /data-testid="overlay-orders-nodata"/, 'entrada con n>=20 pero sin ítems ni habilidades debe mostrar aviso');
+const startOnly = renderToStaticMarkup(React.createElement(OrdersView, { entry: { n: 20, start: { ids: [1055, 2003], pct: 80 }, items: [] }, ready: true, items: null }));
+assert.match(startOnly, /data-testid="overlay-orders-buy"/, 'ítems iniciales deben mostrarse aunque no haya ítems finales >=15%');
+assert.ok(!/data-testid="overlay-orders-nodata"/.test(startOnly));
+
+import { vsCell, VS_MIN_RAW } from '../src/companion/OverlayVs';
+import { setLadderRelationsForTest } from '../src/utils/ladderRelations';
+setLadderRelationsForTest({ meta: { entries: 0 }, relations: {} }, null);
+assert.deepEqual(vsCell('Ahri', 'MID', 'Zed'), { winRate: null, raw: 0, scarce: true }, 'sin datos nunca devuelve 50%');
+setLadderRelationsForTest({ meta: { entries: 1 }, relations: { 'Ahri|MID': { E: { MID: [['Zed', VS_MIN_RAW - 1, 10, VS_MIN_RAW - 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]] }, A: {} } } }, null);
+assert.equal(vsCell('Ahri', 'MID', 'Zed').scarce, true, 'bajo VS_MIN_RAW queda atenuado');
 console.log('OverlayOrders render OK');

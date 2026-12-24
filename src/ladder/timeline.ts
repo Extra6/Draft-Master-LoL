@@ -13,16 +13,20 @@ interface Frame { participantFrames?: Record<string, { totalGold?: number; xp?: 
 /** Extrae las marcas de la respuesta cruda de /timeline. Frames de 1 minuto: frames[m] = minuto m. */
 export function extractSnapshot(id: string, raw: { info?: { frames?: Frame[]; frameInterval?: number } } | null): TimelineSnap | null {
   const frames = raw?.info?.frames; const iv = raw?.info?.frameInterval ?? 60000;
-  if (!frames?.length || iv !== 60000) return null;
+  if (!frames?.length) return null;
   const s: (number[] | null)[] = [];
-  for (let p = 1; p <= 10; p++) {
-    const out: number[] = []; let ok = true;
-    for (const m of TIMELINE_MARKS) {
-      const pf = frames[m]?.participantFrames?.[String(p)];
-      if (!pf || pf.totalGold === undefined) { ok = false; break; }
-      out.push(pf.totalGold, pf.xp ?? 0, (pf.minionsKilled ?? 0) + (pf.jungleMinionsKilled ?? 0));
+  if (iv === 60000) {
+    for (let p = 1; p <= 10; p++) {
+      const out: number[] = []; let ok = true;
+      for (const m of TIMELINE_MARKS) {
+        const pf = frames[m]?.participantFrames?.[String(p)];
+        if (!pf || pf.totalGold === undefined) { ok = false; break; }
+        out.push(pf.totalGold, pf.xp ?? 0, (pf.minionsKilled ?? 0) + (pf.jungleMinionsKilled ?? 0));
+      }
+      s.push(ok ? out : null);
     }
-    s.push(ok ? out : null);
+  } else {
+    for (let p = 1; p <= 10; p++) s.push(null);
   }
   const ord = extractOrders(raw as never);
   return ord ? { id, s, v: 2, b: ord.map((o) => o.b), k: ord.map((o) => o.k) } : { id, s, v: 2 };

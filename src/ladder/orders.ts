@@ -15,7 +15,7 @@ export const SKILL_SEQ_LEVELS = 9;
 /** Por participante (índice participantId−1): compras [segundo, itemId] en orden y habilidades subidas ('1'..'4' = Q,W,E,R). */
 export interface ParticipantOrders { b: [number, number][]; k: string }
 
-interface Ev { type?: string; participantId?: number; itemId?: number; beforeId?: number; timestamp?: number; skillSlot?: number; levelUpType?: string }
+interface Ev { type?: string; participantId?: number; itemId?: number; beforeId?: number; afterId?: number; timestamp?: number; skillSlot?: number; levelUpType?: string }
 interface RawTimeline { info?: { frames?: { events?: Ev[] }[] } }
 
 /** Extrae compras y subidas de habilidad de la respuesta cruda de /timeline. Devuelve null si no hay eventos. */
@@ -23,14 +23,34 @@ export function extractOrders(raw: RawTimeline | null | undefined): ParticipantO
   const frames = raw?.info?.frames;
   if (!frames?.length) return null;
   const out: ParticipantOrders[] = Array.from({ length: 10 }, () => ({ b: [], k: '' }));
+  const sold: [number, number][][] = Array.from({ length: 10 }, () => []);
   let seen = 0;
   for (const fr of frames) for (const e of fr.events ?? []) {
     const p = (e.participantId ?? 0) - 1; if (p < 0 || p > 9) continue;
     if (e.type === 'ITEM_PURCHASED' && e.itemId) {
-      const sec = Math.round((e.timestamp ?? 0) / 1000); if (sec > MAX_BUY_SEC) continue;
+      const sec = Math.round((e.timestamp ?? 0) / 1000); if (sec < 0 || sec > MAX_BUY_SEC) continue;
       out[p].b.push([sec, e.itemId]); seen++;
-    } else if (e.type === 'ITEM_UNDO' && e.beforeId) {
-      const b = out[p].b; for (let i = b.length - 1; i >= 0; i--) if (b[i][1] === e.beforeId) { b.splice(i, 1); break; }
+    } else if (e.type === 'ITEM_SOLD' && e.itemId) {
+      const sec = Math.round((e.timestamp ?? 0) / 1000);
+      const b = out[p].b;
+      for (let i = b.length - 1; i >= 0; i--) {
+        if (b[i][1] === e.itemId) {
+          // Solo quitamos ventas dentro de la ventana inicial, o compras hechas después de ella (vender el ítem inicial en late no borra el inicio).
+          if (sec <= START_WINDOW_SEC || b[i][0] > START_WINDOW_SEC) sold[p].push(b.splice(i, 1)[0]);
+          break;
+        }
+      }
+    } else if (e.type === 'ITEM_UNDO') {
+      if (e.beforeId) {
+        const b = out[p].b; for (let i = b.length - 1; i >= 0; i--) if (b[i][1] === e.beforeId) { b.splice(i, 1); break; }
+      } else if (e.afterId) {
+        const sp = sold[p];
+        for (let i = sp.length - 1; i >= 0; i--) if (sp[i][1] === e.afterId) {
+          out[p].b.push(sp.splice(i, 1)[0]);
+          out[p].b.sort((a, b) => a[0] - b[0]);
+          break;
+        }
+      }
     } else if (e.type === 'SKILL_LEVEL_UP' && e.skillSlot && e.skillSlot >= 1 && e.skillSlot <= 4 && (e.levelUpType ?? 'NORMAL') === 'NORMAL') {
       out[p].k += String(e.skillSlot); seen++;
     }
@@ -60,7 +80,7 @@ const LETTER = ['', 'Q', 'W', 'E', 'R'];
 export function maxOrderOf(k: string): string | null {
   const c = [0, 0, 0, 0, 0]; const order: string[] = [];
   for (const ch of k) {
-    const s = Number(ch); if (s === 4) continue;
+    const s = Number(ch); if (s < 1 || s > 3) continue;
     c[s]++; if (c[s] === 5) order.push(LETTER[s]);
   }
   return order.length === 3 ? order.join('') : null;

@@ -26,9 +26,12 @@ export function OrdersView({ entry: e, ready, items }: { entry: OrdersEntry | nu
     ? <img src={itemIconUrl(items.version, String(id))} alt={items.items.find((i) => String(i.id) === String(id))?.name ?? String(id)} title={items.items.find((i) => String(i.id) === String(id))?.name ?? String(id)} width={size} height={size} className="rounded border border-white/20" draggable={false} />
     : <span className="inline-block rounded border border-white/10 bg-white/10" style={{ width: size, height: size }} />;
   if (!e) return <div data-testid="overlay-orders-nodata" className="text-[10px] text-lo-silver/70 rounded border border-white/10 bg-black/30 px-1.5 py-1">{ready ? t('ovl.orders.nodata') : t('ovl.vs.loading')}</div>;
+  const hasBuy = e.items.length > 0 || !!e.start;
+  const hasSkills = !!(e.max || e.seq);
+  if (!hasBuy && !hasSkills) return <div data-testid="overlay-orders-nodata" className="text-[10px] text-lo-silver/70 rounded border border-white/10 bg-black/30 px-1.5 py-1">{t('ovl.orders.nodata')}</div>;
   return (
     <div data-testid="overlay-orders" className="space-y-1.5 rounded border border-white/10 bg-black/30 p-1.5">
-      {e.items.length > 0 && (
+      {hasBuy && (
         <div data-testid="overlay-orders-buy">
           <div className="flex items-baseline justify-between"><span className="text-[11px] font-bold text-lo-gold uppercase">{t('ovl.orders.buy')}</span><span className="text-[9px] text-lo-silver/60">{t('ovl.orders.n', { n: e.n })}</span></div>
           <div className="flex flex-wrap items-start gap-1 mt-0.5">
@@ -41,7 +44,7 @@ export function OrdersView({ entry: e, ready, items }: { entry: OrdersEntry | nu
           </div>
         </div>
       )}
-      {(e.max || e.seq) && (
+      {hasSkills && (
         <div data-testid="overlay-orders-skills">
           <div className="text-[11px] font-bold text-lo-gold uppercase">{t('ovl.orders.skills')}</div>
           {e.max && (
