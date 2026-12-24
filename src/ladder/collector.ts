@@ -61,8 +61,10 @@ export async function collectLadder(o: CollectorOptions): Promise<LadderMatch[]>
   // 1. Jugadores Diamante 4+ (Challenger → Grandmaster → Master), por LP descendente.
   type Entry = { puuid?: string; summonerId?: string; leaguePoints?: number };
   const entries: Entry[] = [];
+  const rankOf = new Map<string, string>(); // puuid → CHALLENGER|GRANDMASTER|MASTER|D1..D4 (al momento de la recolección)
   for (const tier of ['challengerleagues', 'grandmasterleagues', 'masterleagues']) {
     const league = await get<{ entries?: Entry[] }>(`${routing.platformHost}/lol/league/v4/${tier}/by-queue/${QUEUE}`);
+    for (const e of league?.entries ?? []) if (e.puuid) rankOf.set(e.puuid, tier.replace('leagues', '').toUpperCase());
     entries.push(...(league?.entries ?? []).sort((a, b) => (b.leaguePoints ?? 0) - (a.leaguePoints ?? 0)));
   }
   // Diamante IV+ : Diamante I→IV paginado (205 entradas/página), tras Diamante 4+. Tope de páginas por división para acotar el tiempo.
@@ -74,6 +76,7 @@ export async function collectLadder(o: CollectorOptions): Promise<LadderMatch[]>
       if (!Array.isArray(arr) || arr.length === 0) break;
       divEntries.push(...arr);
     }
+    for (const e of divEntries) if (e.puuid) rankOf.set(e.puuid, `D${{ I: 1, II: 2, III: 3, IV: 4 }[div]}`);
     log(`Diamante ${div}: ${divEntries.length} jugadores en ${routing.platform}`);
     entries.push(...divEntries.sort((a, b) => (b.leaguePoints ?? 0) - (a.leaguePoints ?? 0)));
   }
@@ -110,6 +113,7 @@ export async function collectLadder(o: CollectorOptions): Promise<LadderMatch[]>
     if (!m) {
       const fresh = await get<LadderMatch>(`${routing.matchHost}/lol/match/v5/matches/${encodeURIComponent(id)}`);
       if (!fresh) continue;
+      attachRankSnapshot(fresh, rankOf);
       o.cache.put(id, fresh); m = fresh;
       if (out.length % 100 === 0) log(`${out.length}/${Math.min(ids.length, o.maxMatches)} partidas`);
     }
@@ -117,4 +121,15 @@ export async function collectLadder(o: CollectorOptions): Promise<LadderMatch[]>
   }
   log(`listo: ${out.length} partidas, ${calls} llamadas a Riot`);
   return out;
+}
+
+/**
+ * Guarda en la partida el rango (al momento de recolectar, no al jugarse) de los participantes que están en las listas Diamante IV+.
+ * Quien no figura queda fuera del mapa (rango menor o no listado). Devuelve cuántos participantes quedaron con rango.
+ */
+export function attachRankSnapshot(m: LadderMatch & { dmRanks?: Record<string, string> }, rankOf: ReadonlyMap<string, string>): number {
+  const ranks: Record<string, string> = {};
+  for (const p of m.info?.participants ?? []) { const id = p.puuid; const r = id ? rankOf.get(id) : undefined; if (id && r) ranks[id] = r; }
+  if (Object.keys(ranks).length) m.dmRanks = ranks;
+  return Object.keys(ranks).length;
 }

@@ -273,3 +273,14 @@ import { ladderSummary } from '../src/utils/ladderMeta';
   assert.equal(cur.matchup!.points.length, 5);
   console.log('✓ ladder: timeline (oro/exp/CS por minuto de línea)');
 }
+
+// ── attachRankSnapshot: rango individual por partida (al recolectar) ──
+{
+  const { attachRankSnapshot } = await import('../src/ladder/collector');
+  const m = { info: { participants: [{ puuid: 'a' }, { puuid: 'b' }, { puuid: 'c' }, {}] } } as never;
+  const n = attachRankSnapshot(m, new Map([['a', 'D2'], ['c', 'MASTER'], ['zz', 'D1']]));
+  if (n !== 2 || JSON.stringify((m as { dmRanks?: unknown }).dmRanks) !== JSON.stringify({ a: 'D2', c: 'MASTER' })) throw new Error('attachRankSnapshot: rangos incorrectos');
+  const m2 = { info: { participants: [{ puuid: 'q' }] } } as never;
+  if (attachRankSnapshot(m2, new Map()) !== 0 || 'dmRanks' in (m2 as object)) throw new Error('attachRankSnapshot: sin rangos no debe escribir nada');
+  console.log('attachRankSnapshot OK');
+}
