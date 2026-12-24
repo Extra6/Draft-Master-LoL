@@ -15,6 +15,9 @@ Prioridad permanente: **app de escritorio** (`desktop/` + overlay en `src/compan
 - **Counterpick Lab (U2):** `scripts/test_autonomous_evolution.ts` (6/6, incluido ahora en `npm test`) valida el orden descendente deliberado por `rankScore` en `findCounterpicksDeterministic`.
 - **Razones coherentes en modo híbrido/winrate (U5) y procedencia visible (U6):** `resolveVisibleRecReason` en `RecList` (sin filas extra) y `overlay-runes-provenance` / `overlay-items-provenance` verificados sobre los `796` pares y `7` `SIN_BUILD_FIABLE` (`test_overlay_recommend_mode_render.tsx`, `test_build_rune_provenance.tsx`).
 - **Presupuesto de bundle y datos (T8):** `scripts/check_bundle_budget.ts` contra `docs/bundle-budget.json`.
+- **Overlay (2026-12-23):** pestaña «Cruces» (`OverlayVs`, winrate real de cada aliado vs cada enemigo, «–» sin datos; `test_overlay_vs_render.tsx`); en partida la build y el orden de compra/habilidades van primero (`OverlayOrders`, `InGamePanel`; `test_overlay_orders_render.tsx`, e2e 32b); sin datos suficientes (<20 partidas) se muestra un aviso, nunca un orden inventado.
+- **Datos nuevos (pipeline, `test_ladder_orders.ts`, `test_ladder.ts`):** el timeline v2 guarda compras y subidas de habilidad → `src/data/ladderOrders.json` (se llena con el refresco semanal); el caché crudo guarda el rango individual (`dmRanks`) de cada participante al recolectar.
+- **Evaluación:** exportador por pick (`--export-picks`), 12 shards con cohorte común y manifiestos SHA-256, regresión logística experimental L2 (apagada, `test_logistic_recommender.ts`, `test_merge_eval_shards.ts`).
 
 ## 2. Qué está medido (CI, muestra de desarrollo Diamante+, parches 16.23–16.24)
 
@@ -25,6 +28,7 @@ Prioridad permanente: **app de escritorio** (`desktop/` + overlay en `src/compan
   - Por rol, el motor solo es significativo en **ADC** (`+2.99 [+0.65, +5.32]`); TOP `−1.26`, JUNGLE `+1.16`, MID `−0.02`, SUPPORT `+0.91` (todos cruzan 0).
   - `noDoubleCount`: `+0.73 [−0.36, +1.82]` (sin efecto medible).
   - `smoothComposition`: `+0.75 [−0.34, +1.85]` (sin efecto medible; en estabilidad empeora de `20/40` a `25/40`).
+- **Set de prueba completo (run 51346093819, corte temporal 2026-12-04, 22.479 entrenamiento / 9.709 prueba; 9.600 en el nivel del motor):** Δpct winrate de rol `+1.28 [+0.95, +1.62]`; motor completo `+0.14 [−0.17, +0.45]` (n.s.); motor con pool completo `+0.57`; híbrido 75/25 vs winrate `−0.04` (n.s.); contracción `edgeShrink k=100` sobre el híbrido `+0.27 [+0.18, +0.37]` (adoptada en el overlay). Top-K (winrate del equipo cuando su pick real está en el top K): top-1 46,8–54,6 % con IC anchos; top-10 ≈ 50–52 %. En el parche más nuevo la señal es ~3× menor que en el anterior. **El 60 % de acierto no está respaldado por estos datos.** Este conjunto ya influyó en decisiones de diseño (k=100, 75/25): no es independiente; ver `docs/validation_protocol.md` (referencia congelada `3cc53c5`, conjunto sellado = parches nuevos).
 - **Cobertura (`audit_coverage.ts`):** `173/173` campeones completos en rol principal. De `796` pares: `DATOS=516`, `MUESTRA_BAJA=52`, `FALLBACK=188`, `SIN_BUILD_FIABLE=7`; `198` pares sin runas propias (con `lowSampleRunes`); `KogMaw@SUPPORT` único `emptyDespiteGames`.
 
 ## 3. Qué NO está demostrado
