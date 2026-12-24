@@ -3,10 +3,11 @@
  * Una llamada extra por partida: se muestrea (ver scripts/build_ladder_timeline.ts). Los promedios son de partidas reales, sin ponderar por parche.
  */
 import type { LadderMatch, ChampResolver } from './aggregate';
+import { extractOrders } from './orders';
 
 export const TIMELINE_MARKS = [5, 10, 15, 20, 25] as const;
 /** Por participante (índice participantId-1): [oro, exp, cs] × cada marca; null si la partida terminó antes. */
-export interface TimelineSnap { id: string; s: (number[] | null)[] }
+export interface TimelineSnap { id: string; s: (number[] | null)[]; /** Versión del formato: 2 incluye compras y habilidades. */ v?: number; /** Compras [segundo, itemId] por participante. */ b?: [number, number][][]; /** Habilidades subidas por participante ('1'..'4'). */ k?: string[] }
 
 interface Frame { participantFrames?: Record<string, { totalGold?: number; xp?: number; minionsKilled?: number; jungleMinionsKilled?: number }> }
 /** Extrae las marcas de la respuesta cruda de /timeline. Frames de 1 minuto: frames[m] = minuto m. */
@@ -23,7 +24,8 @@ export function extractSnapshot(id: string, raw: { info?: { frames?: Frame[]; fr
     }
     s.push(ok ? out : null);
   }
-  return { id, s };
+  const ord = extractOrders(raw as never);
+  return ord ? { id, s, v: 2, b: ord.map((o) => o.b), k: ord.map((o) => o.k) } : { id, s, v: 2 };
 }
 
 /** [n, wins, adelanteA10_n, adelanteA10_wins, ...3 × marcas sumas de Δ(oro, exp, cs)] */

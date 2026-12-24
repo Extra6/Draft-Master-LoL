@@ -11,6 +11,7 @@ import { getRiotRoutingForRegion } from '../src/teamPrep/riotRegions';
 import { resolveDraftmasterChampionId } from '../src/utils/championNumericKeys';
 import { masterCount, LADDER_MAX_AGE_DAYS, type LadderMatch } from '../src/ladder/aggregate';
 import { addTimeline, compactTimeline, extractSnapshot, newTimelineAcc, TIMELINE_MARKS, type TimelineSnap } from '../src/ladder/timeline';
+import { addOrders, compactOrders, newOrdersAcc, ORDERS_MIN_N } from '../src/ladder/orders';
 import { loadMasterUnion, DEFAULT_MIN_MASTER } from './_masterList';
 
 const arg = (n: string, d: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -41,6 +42,7 @@ async function fetchTimeline(host: string, id: string): Promise<unknown | null> 
 
 const resolve = (p: import('../src/ladder/aggregate').LadderParticipant) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
 const acc = newTimelineAcc();
+const ordAcc = newOrdersAcc(); let ordGames = 0;
 const t0 = Date.now(); let regionIdx = 0;
 for (const region of regions) {
   const deadline = t0 + (maxMinutes * 60_000 * ++regionIdx) / regions.length; // lo que una región no usa pasa a la siguiente
@@ -62,14 +64,25 @@ for (const region of regions) {
     const id = m.metadata!.matchId!; const f = path.join(tdir, `${id}.json`);
     let snap: TimelineSnap | null = null;
     if (fs.existsSync(f)) { try { snap = JSON.parse(fs.readFileSync(f, 'utf8')); have++; } catch { /* se vuelve a bajar */ } }
-    else if (apiKey && routing && fetched < maxFetch && Date.now() < deadline) {
-      snap = extractSnapshot(id, (await fetchTimeline(routing.matchHost, id)) as never); fetched++;
-      fs.writeFileSync(f, JSON.stringify(snap ?? { id, s: [] }));
+    // Sin archivo, o formato viejo (sin compras/habilidades, v<2): se baja de nuevo mientras haya cupo; si no hay, se sigue usando el viejo para la ventaja por línea.
+    if ((!snap || (snap.v ?? 1) < 2) && apiKey && routing && fetched < maxFetch && Date.now() < deadline) {
+      const raw = await fetchTimeline(routing.matchHost, id); fetched++;
+      const fresh = extractSnapshot(id, raw as never);
+      if (fresh) snap = fresh; else if (snap) snap = { ...snap, v: 2 }; // sin timeline nuevo: se marca v2 para no reintentar en cada corrida
+      fs.writeFileSync(f, JSON.stringify(snap ?? { id, s: [], v: 2 }));
       if (fetched % 200 === 0) console.log(`[${region}] ${fetched}/${maxFetch} timelines nuevos`);
     }
+    if (snap?.b && snap.k) { const used2 = addOrders(ordAcc, m, snap.b.map((b, i) => ({ b, k: snap!.k![i] ?? '' })), resolve); if (used2) ordGames++; }
     if (snap?.s?.length && addTimeline(acc, m, snap, resolve)) used++;
   }
   console.log(`[${region}] ${cands.length} partidas válidas · ${have} timelines en caché · ${fetched} nuevos · ${used} usados`);
+}
+{
+  const od = compactOrders(ordAcc); const of = 'src/data/ladderOrders.json', ot = of + '.tmp';
+  if (od.entries) {
+    fs.writeFileSync(ot, JSON.stringify({ meta: { games: ordGames, minN: ORDERS_MIN_N, generatedAt: new Date().toISOString(), note: 'Orden de compra y de habilidades observado en partidas reales de Diamante 4+ (Match-V5 timeline); sin ponderar por parche' }, orders: od.orders })); fs.renameSync(ot, of);
+    console.log(`ladderOrders.json: ${ordGames} partidas · ${od.entries} campeón+rol`);
+  } else console.log(`ladderOrders: ${ordGames} partidas con orden; ningún campeón+rol llega a ${ORDERS_MIN_N} (no se escribe).`);
 }
 if (!apiKey) console.log('(sin RIOT_API_KEY: solo se usaron los timelines ya guardados)');
 const out = compactTimeline(acc);

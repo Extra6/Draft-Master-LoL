@@ -945,8 +945,12 @@ try {
 try {
   await send('Page.navigate', { url: `http://localhost:${process.env.PORT || 3111}/?overlay=1&live=1` });
   const ok32 = await waitFor(`!!document.querySelector('[data-testid="overlay-ingame"] [data-testid="live-tips"]')`, 30000);
+  await ev(`document.querySelector('[data-testid="live-more"]')?.setAttribute('open', '')`);
   const t32 = await ev(`document.querySelector('[data-testid="overlay-ingame"]')?.innerText || ''`);
   step('32. Herramientas en partida: CS/min, objetivos y consejos', ok32 && /CS\/MIN|CS\/min/i.test(t32) && /Drag/i.test(t32) && /\[(Dato|Lectura)\]/i.test(t32), t32.slice(0, 120).replace(/\n/g, ' | '));
+  const ok32b = await ev(`!!document.querySelector('[data-testid="overlay-ingame"] [data-testid="live-build"]') && !!document.querySelector('[data-testid="live-build"] [data-testid="overlay-orders-nodata"], [data-testid="live-build"] [data-testid="overlay-orders"]')`);
+  const first32 = await ev(`(() => { const r = document.querySelector('[data-testid="overlay-ingame"]'); const b = r?.querySelector('[data-testid="live-build"]'); const o = r?.querySelector('[data-testid="live-objectives"]'); return !!b && !!o && !!(b.compareDocumentPosition(o) & Node.DOCUMENT_POSITION_FOLLOWING); })()`);
+  step('32b. En partida: la build y el orden de compra/habilidades van primero (objetivos y consejos quedan debajo)', ok32b && first32, String(ok32b) + '/' + String(first32));
 } catch (e) { step('32. En partida', false, e.message); }
 
 // Escenario 33: con el draft cerrado se puede volver a Picks/Bans con la pestaña; el draft en curso no ofrece Build sin campeón

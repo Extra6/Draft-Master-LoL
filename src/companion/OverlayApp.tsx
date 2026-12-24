@@ -645,7 +645,7 @@ export default function OverlayApp() {
             <ScoutingPanel game={game} champions={champions} demo={demo} fetcher={demo ? async (p) => demoScoutData(p.puuid) : undefined} />
           )}
 
-          {live && <InGamePanel data={live} champions={champions} />}
+          {live && <InGamePanel data={live} champions={champions} role={(game as { me?: { role?: Role | null } } | null)?.me?.role ?? state?.myRole ?? null} />}
 
           {postGame && !game && !state && (
             <PostGamePanel
