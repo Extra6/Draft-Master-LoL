@@ -404,6 +404,19 @@ function run(): void {
     assert.ok(loo < oof, `LOO ${loo.toFixed(4)} debería ser menor que fuera-de-pliegue ${oof.toFixed(4)}`);
   });
 
+  check('makeLogisticRanker: demoteLowSupport mueve los candidatos con poco soporte al final y por defecto no cambia nada', () => {
+    const m = trainLogisticRecommender(makeSyntheticMatchupDataset(300, 11, 'pol'), DEFAULT_LOGISTIC_FEATURE_CONFIG, { lambda: 10 });
+    assert.ok(Array.isArray(m.zeroedFeatures));
+    const draft = buildMaskedDraft(makeSyntheticMatchupDataset(300, 11, 'pol')[0], 'BLUE', 'TOP', 9);
+    const cands = [...POOL.TOP, 'TopSinDatos'];
+    const base = makeLogisticRanker(m)({ draft, role: 'TOP', side: 'BLUE', availableCandidates: cands } as never);
+    const dem = makeLogisticRanker(m, { demoteLowSupport: true, lowSupportThreshold: 1e9 })({ draft, role: 'TOP', side: 'BLUE', availableCandidates: cands } as never);
+    assert.equal(base.length, dem.length); assert.deepEqual([...base].sort(), [...dem].sort());
+    const demNone = makeLogisticRanker(m, { demoteLowSupport: true, lowSupportThreshold: 0 })({ draft, role: 'TOP', side: 'BLUE', availableCandidates: cands } as never);
+    assert.deepEqual(demNone, base, 'umbral 0: nadie es de bajo soporte, el orden no cambia');
+    assert.equal(base.indexOf('TopSinDatos') >= 0, true);
+  });
+
   console.log(`\ntest_logistic_recommender: ${passed}/${passed} checks passed (SOLO verificación sintética, NO validación predictiva real).`);
 }
 

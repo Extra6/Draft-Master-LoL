@@ -678,6 +678,7 @@ function main(): void {
       sealedManifestGuard: externalSealedInfo?.manifest ?? testManifest,
       sealedMatchIds: sealedGuardIds,
     });
+    if (logModel.zeroedFeatures?.length) console.log(`  AVISO: características anuladas por desvío ~0 en el entrenamiento: ${logModel.zeroedFeatures.join(', ')}`);
     const logRanker = makeLogisticRanker(logModel);
     logRankerForCommon = { name: 'logistic_L2', ranker: logRanker };
 

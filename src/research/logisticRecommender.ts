@@ -137,6 +137,8 @@ export interface LogisticTrainingArtifacts {
   finalLoss: number;
   pickOrderMode: PickOrderMode;
   stats: LogisticStatsBundle;
+  /** Características con desvío estándar ~0 en el entrenamiento: quedan anuladas (peso efectivo 0). Se informa para que no pasen inadvertidas. */
+  zeroedFeatures?: string[];
 }
 
 export interface CandidateSupportInfo {
@@ -937,6 +939,7 @@ export function trainLogisticRecommender(
     finalLoss: fit.finalLoss,
     pickOrderMode: options.pickOrderMode ?? (sawRealOrder ? 'real' : 'simulated'),
     stats,
+    zeroedFeatures: featureNames.filter((_, j) => !(stds[j] > 1e-2)),
   };
 }
 
@@ -1024,9 +1027,15 @@ export function rankCandidatesWithDetails(
  * Adapta el modelo logístico a `CandidateRanker`.
  * Importante: ignora `input.entry` completamente para garantizar ausencia de fuga.
  */
-export function makeLogisticRanker(artifacts: LogisticTrainingArtifacts): CandidateRanker {
-  return ({ draft, role, side, availableCandidates }) =>
-    rankCandidatesWithDetails(artifacts, draft, side, role, availableCandidates).map((s) => s.id);
+export function makeLogisticRanker(
+  artifacts: LogisticTrainingArtifacts,
+  options: { /** Apagado por defecto. Si es true, los candidatos con poco soporte directo en el rol van al final (orden relativo estable). */ demoteLowSupport?: boolean; lowSupportThreshold?: number } = {}
+): CandidateRanker {
+  return ({ draft, role, side, availableCandidates }) => {
+    const ranked = rankCandidatesWithDetails(artifacts, draft, side, role, availableCandidates, options.lowSupportThreshold ?? 15);
+    if (!options.demoteLowSupport) return ranked.map((s) => s.id);
+    return [...ranked.filter((s) => !s.lowSupportFallback), ...ranked.filter((s) => s.lowSupportFallback)].map((s) => s.id);
+  };
 }
 
 /**
