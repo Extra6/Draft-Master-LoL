@@ -91,6 +91,10 @@ const jsonOut = arg('json', '');
 const exportPicks = arg('export-picks', '');
 // --experimental-logistic: modelo experimental aislado (APAGADO por defecto; cero impacto en producción).
 const experimentalLogistic = process.argv.includes('--experimental-logistic');
+// Variantes de ENTRENAMIENTO del modelo logístico (por defecto apagadas = diseño original): estadísticas fuera de pliegue en vez de leave-one-out, y filas con distintos picks visibles.
+const logisticOofFolds = Number(arg('logistic-oof-folds', '0')) || 0;
+const logisticRevealKs = arg('logistic-reveal-ks', '').split(',').map((x) => Number(x)).filter((x, i, a) => x >= 0 && x <= 9 && Number.isFinite(x) && a.indexOf(x) === i && arg('logistic-reveal-ks', '') !== '');
+const logisticTrainExtra = { ...(logisticOofFolds >= 2 ? { oofFolds: logisticOofFolds } : {}), ...(logisticRevealKs.length ? { revealKs: logisticRevealKs } : {}) };
 // --allow-global-meta: solo si se quiere inspeccionar a sabiendas sin DM_LADDER_META_FILE bajo --holdout-dir.
 const allowGlobalMeta = process.argv.includes('--allow-global-meta');
 // --disable-pro-meta: desactiva proMeta.json (Oracle's Elixir) en toda la corrida experimental (OFF por defecto).
@@ -659,6 +663,8 @@ function main(): void {
     }
     const sealedGuardIds = new Set<string>([...testIds, ...(externalSealedInfo?.matchIds ?? [])]);
     const cv = selectLambdaTemporalCV(trainEntries, DEFAULT_LOGISTIC_FEATURE_CONFIG, [0.1, 1, 10, 100], {
+      ...(logisticOofFolds >= 2 ? { oofFolds: logisticOofFolds } : {}),
+      ...(logisticRevealKs.length ? { trainRevealKs: logisticRevealKs } : {}),
       sealedManifestGuard: externalSealedInfo?.manifest ?? testManifest,
       sealedMatchIds: sealedGuardIds,
     });
@@ -667,6 +673,7 @@ function main(): void {
       console.log(`    λ=${String(row.lambda).padEnd(5)} valLogLoss=${row.valLogLoss.toFixed(5)} valBrier=${row.valBrier.toFixed(5)} valECE=${row.valEce.toFixed(5)} converged=${row.converged}`);
     }
     const logModel = trainLogisticRecommender(trainEntries, DEFAULT_LOGISTIC_FEATURE_CONFIG, {
+      ...logisticTrainExtra,
       lambda: cv.bestLambda,
       sealedManifestGuard: externalSealedInfo?.manifest ?? testManifest,
       sealedMatchIds: sealedGuardIds,
@@ -717,6 +724,7 @@ function main(): void {
     console.log('\n== Ablación fuera de muestra (ranking Δpct y probabilidad por separado, cohorte común) ==');
     const ablations = ablationConfigs.map(([label, cfg]) => {
       const m = trainLogisticRecommender(trainEntries, cfg, {
+        ...logisticTrainExtra,
         lambda: cv.bestLambda,
         sealedManifestGuard: externalSealedInfo?.manifest ?? testManifest,
         sealedMatchIds: sealedGuardIds,

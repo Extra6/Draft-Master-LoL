@@ -98,6 +98,12 @@ export interface LogisticTrainOptions {
   maxIter?: number;
   /** Tolerancia en norma infinito del gradiente. */
   tol?: number;
+  /**
+   * Codificación de las estadísticas para las FILAS DE ENTRENAMIENTO. Por defecto `undefined` = leave-one-out (comportamiento histórico, sin cambios).
+   * Con `oofFolds >= 2` cada partida usa estadísticas calculadas SIN su pliegue (pliegues por hash del id de partida, nunca se parte una partida):
+   * evita el sesgo del leave-one-out, donde dentro de un mismo campeón la característica queda determinada por la etiqueta y el peso se atenúa.
+   */
+  oofFolds?: number;
   /** Semilla determinista para visibilidad parcial simulada. */
   seed?: number;
   /** Manifiesto sellado opcional: impide entrenar sobre el conjunto sellado (chequeo de hash SHA-256). */
@@ -850,6 +856,9 @@ export function trainLogisticRecommender(
 
   const featureNames = getFeatureNames(config);
   const stats = buildLogisticStats(trainEntries, shrinkage.kRole);
+  const folds = options.oofFolds && options.oofFolds >= 2 ? Math.floor(options.oofFolds) : 0;
+  const foldOf = (id: string): number => { let h = 2166136261; for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h % folds; };
+  const foldStats = folds ? Array.from({ length: folds }, (_, f) => buildLogisticStats(trainEntries.filter((e) => foldOf(e.id) !== f), shrinkage.kRole)) : [];
 
   const rawX: number[][] = [];
   const y: number[] = [];
@@ -866,14 +875,14 @@ export function trainLogisticRecommender(
           const built = buildDraftForObservation(entry, side, role, rk, seed);
           if (built.mode === 'real') sawRealOrder = true;
           const { values } = extractCandidateFeatures(
-            stats,
+            folds ? foldStats[foldOf(entry.id)] : stats,
             config,
             shrinkage,
             built.draft,
             side,
             role,
             target.championId,
-            { won } // leave-one-out exacto para evitar autofuga
+            folds ? undefined : { won } // leave-one-out exacto (por defecto) o estadísticas fuera de pliegue
           );
           rawX.push(values);
           y.push(won ? 1 : 0);
@@ -1126,6 +1135,9 @@ export function selectLambdaTemporalCV(
   options: {
     innerTrainFrac?: number;
     revealK?: number;
+    /** Mismas opciones de entrenamiento que `trainLogisticRecommender` para que λ se elija con la codificación que se usará. */
+    oofFolds?: number;
+    trainRevealKs?: readonly number[];
     shrinkage?: Partial<ShrinkageConfig>;
     sealedManifestGuard?: SealedManifest;
     sealedMatchIds?: readonly string[] | ReadonlySet<string>;
@@ -1148,7 +1160,8 @@ export function selectLambdaTemporalCV(
     const model = trainLogisticRecommender(innerTrain, config, {
       lambda,
       shrinkage: options.shrinkage,
-      revealKs: [revealK],
+      revealKs: options.trainRevealKs?.length ? options.trainRevealKs : [revealK],
+      oofFolds: options.oofFolds,
       sealedManifestGuard: options.sealedManifestGuard,
       sealedMatchIds: options.sealedMatchIds,
     });

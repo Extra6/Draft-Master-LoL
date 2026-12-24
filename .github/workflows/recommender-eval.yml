@@ -23,6 +23,12 @@ on:
         description: 'Incluir evaluación experimental de regresión logística L2 y ablaciones (OFF por defecto)'
         type: boolean
         default: false
+      logistic_oof_folds:
+        description: 'Modelo logístico: estadísticas fuera de pliegue (N pliegues) en lugar de leave-one-out; 0 = diseño original'
+        default: '0'
+      logistic_reveal_ks:
+        description: 'Modelo logístico: picks visibles usados al entrenar, p. ej. 0,3,6,9; vacío = solo 9 (diseño original)'
+        default: ''
       disable_pro_meta:
         description: 'Desactivar proMeta.json (Oracle Elixir) para evitar solapamiento histórico en la evaluación (ON por defecto para la primera evaluación limpia)'
         type: boolean
@@ -154,6 +160,8 @@ jobs:
           MAXM: ${{ github.event.inputs.max || '800' }}
           MAXF: ${{ github.event.inputs.max_fast || '20000' }}
           EXP_LOG: ${{ github.event.inputs.experimental_logistic || 'false' }}
+          LOG_OOF: ${{ github.event.inputs.logistic_oof_folds || '0' }}
+          LOG_KS: ${{ github.event.inputs.logistic_reveal_ks || '' }}
           DIS_PRO: ${{ (github.event.inputs.disable_pro_meta == 'false') && 'false' || 'true' }}
           NSH: ${{ needs.plan.outputs.shards }}
           SHARD: ${{ matrix.shard }}
@@ -164,6 +172,8 @@ jobs:
           EXTRA=""
           if [ "$EXP_LOG" = "true" ]; then EXTRA="$EXTRA --experimental-logistic"; fi
           if [ "$DIS_PRO" = "true" ]; then EXTRA="$EXTRA --disable-pro-meta"; fi
+          if [ "$LOG_OOF" != "0" ]; then EXTRA="$EXTRA --logistic-oof-folds $LOG_OOF"; fi
+          if [ -n "$LOG_KS" ]; then EXTRA="$EXTRA --logistic-reveal-ks $LOG_KS"; fi
           npx tsx scripts/eval_recommender.ts --dir .cache/ladder --holdout-dir .cache/holdout --holdout-manifest .cache/holdout/holdout_manifest.json --max "$MAXM" --max-fast "$MAXF" --shard "$SHARD/$NSH" $EXTRA --json "eval_rec_$SHARD.json" | tee "eval_recommender_$SHARD.txt"
       - uses: actions/upload-artifact@v4
         if: always()

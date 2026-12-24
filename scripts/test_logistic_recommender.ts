@@ -379,6 +379,31 @@ function run(): void {
     assert.ok(pWin.prob <= 0.99 && pLose.prob >= 0.01);
   });
 
+  check('oofFolds: determinista, no altera las estadísticas finales y con ruido puro atenúa menos el peso que leave-one-out (promedio de 6 semillas)', () => {
+    const ROLES5 = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const;
+    const only: LogisticFeatureConfig = { roleWR: true, supportFeature: false, laneMatchup: false, allySynergy: false, crossEnemy: false, compFeatures: false, side: false, interactions: false };
+    const gen = (seed: number): EvalDraftEntryWithOrder[] => {
+      let st = seed; const rnd = () => (st = (st * 1664525 + 1013904223) % 4294967296) / 4294967296;
+      return Array.from({ length: 6000 }, (_, i) => {
+        const team = () => ROLES5.map((role) => ({ championId: `${role}${Math.floor(rnd() * 20)}`, role }));
+        return { id: `n${i}`, blue: team(), red: team(), blueBans: [], redBans: [], blueWon: rnd() < 0.5, timestampMs: i, patch: 'p', support: 1 } as EvalDraftEntryWithOrder;
+      });
+    };
+    let sumLoo = 0, sumOof = 0; const seeds = [7919, 15838, 23757, 31676, 39595, 47514];
+    for (const seed of seeds) {
+      const noise = gen(seed);
+      sumLoo += trainLogisticRecommender(noise, only, { lambda: 1 }).weights[0];
+      sumOof += trainLogisticRecommender(noise, only, { lambda: 1, oofFolds: 5 }).weights[0];
+    }
+    const loo = sumLoo / seeds.length, oof = sumOof / seeds.length;
+    const d = gen(7919).slice(0, 1500);
+    const a = trainLogisticRecommender(d, only, { lambda: 1, oofFolds: 5 }), b = trainLogisticRecommender(d, only, { lambda: 1, oofFolds: 5 });
+    assert.deepEqual(a.weights, b.weights, 'determinista');
+    assert.equal(a.stats.roleStats.priorWinRate, trainLogisticRecommender(d, only, { lambda: 1 }).stats.roleStats.priorWinRate, 'las estadísticas del modelo final son las de todo el entrenamiento');
+    // Ruido puro: el peso ideal es 0. Leave-one-out lo empuja a negativo (dentro de un campeón la etiqueta determina la característica).
+    assert.ok(loo < oof, `LOO ${loo.toFixed(4)} debería ser menor que fuera-de-pliegue ${oof.toFixed(4)}`);
+  });
+
   console.log(`\ntest_logistic_recommender: ${passed}/${passed} checks passed (SOLO verificación sintética, NO validación predictiva real).`);
 }
 
