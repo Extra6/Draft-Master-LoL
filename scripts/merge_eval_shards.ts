@@ -7,6 +7,7 @@
  * - `reports`, `partialSweep`, `temporalSummary` (LEGADO / DIAGNÓSTICO SEPARADO): no mezclar sus denominadores con `commonCohort`.
  */
 import crypto from 'node:crypto';
+import { mergeWinPrediction, summarizeWinPrediction } from '../src/research/winPrediction';
 import fs from 'node:fs';
 import { poolPairedDiffCI } from '../src/research/recommenderEval';
 
@@ -507,6 +508,18 @@ if (mergedLogistic) {
   console.log(`  PROBABILIDAD (separada): Brier=${p.brier.toFixed(5)} (const=${p.constantBaselineBrier.toFixed(5)}) · LogLoss=${p.logLoss.toFixed(5)} (const=${p.constantBaselineLogLoss.toFixed(5)}) · ECE=${p.ece.toFixed(5)}`);
 }
 
+const wpParts = shards.map((x: Json) => x.winPrediction).filter(Boolean);
+let mergedWinPrediction: Json | null = null;
+if (wpParts.length === shards.length && wpParts.length > 0) {
+  const counts = mergeWinPrediction(wpParts.map((x: Json) => x.counts));
+  const trainBlueRate = wpParts.reduce((a: number, x: Json) => a + x.trainBlueRate, 0) / wpParts.length;
+  const w = summarizeWinPrediction(counts, trainBlueRate);
+  mergedWinPrediction = { counts, trainBlueRate, summary: w };
+  console.log('\n== Predicción del ganador con el draft completo (modelo logístico; métrica APARTE del ranking de picks) ==');
+  console.log(`  n=${w.n} · accuracy=${(w.accuracy * 100).toFixed(2)}% [${(w.accCiLow * 100).toFixed(2)}%, ${(w.accCiHigh * 100).toFixed(2)}%] · siempre-el-lado-mayoritario=${(w.majorityAccuracy * 100).toFixed(2)}%`);
+  console.log(`  Brier=${w.brier.toFixed(5)} (const=${w.brierConst.toFixed(5)}) · LogLoss=${w.logLoss.toFixed(5)} (const=${w.logLossConst.toFixed(5)}) · ECE=${w.ece.toFixed(4)}`);
+} else if (wpParts.length) console.log(`\n(predicción del ganador: solo ${wpParts.length}/${shards.length} shards la traen; no se fusiona)`);
+
 if (outFile) {
   fs.writeFileSync(
     outFile,
@@ -517,6 +530,7 @@ if (outFile) {
         supportSource: s0.supportSource,
         ...(s0.metadataAudit ? { metadataAudit: s0.metadataAudit } : {}),
         ...(mergedCommonCohort ? { commonCohort: mergedCommonCohort } : {}),
+        ...(mergedWinPrediction ? { winPrediction: mergedWinPrediction } : {}),
         reports,
         paired,
         partialSweep,

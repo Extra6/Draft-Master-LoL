@@ -23,8 +23,10 @@ import { ladderVs, setLadderRelationsForTest } from '../src/utils/ladderRelation
 import { getProMetaProvenance } from '../src/utils/proMeta';
 import { DATA_DRAGON_VERSION } from '../src/engines/interactions/abilityModels';
 import { TARGET_PATCH, validateLadderMetaShape } from '../src/engines/evidence/empiricalPolicy';
+import { evaluateWinPrediction, summarizeWinPrediction, type WinPredictionCounts } from '../src/research/winPrediction';
 import {
   setPickExporter,
+  buildMaskedDraft,
   computeTrainingRoleStats,
   splitTrainTest,
   sampleEvenly,
@@ -54,6 +56,7 @@ import {
   computeSealedManifest,
   evaluateProbabilisticMetrics,
   makeLogisticRanker,
+  predictCandidateWinProb,
   selectLambdaTemporalCV,
   trainLogisticRecommender,
   type LogisticFeatureConfig,
@@ -646,6 +649,7 @@ function main(): void {
 
   let logisticPayload: Record<string, unknown> | undefined;
   let logRankerForCommon: NamedRanker | null = null;
+let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBaseRate = 0.5;
   let externalSealedInfo: { manifest?: SealedManifest; matchIds?: string[] } | undefined;
   const trainManifest = computeSealedManifest(trainEntries);
   const testManifest = computeSealedManifest(testEntries);
@@ -680,6 +684,15 @@ function main(): void {
     });
     if (logModel.zeroedFeatures?.length) console.log(`  AVISO: características anuladas por desvío ~0 en el entrenamiento: ${logModel.zeroedFeatures.join(', ')}`);
     const logRanker = makeLogisticRanker(logModel);
+    // Predicción del ganador con el draft completo (métrica aparte del ranking de picks).
+    winPredictionCounts = evaluateWinPrediction(engineEntries, (entry, side, role, championId) => {
+      const draft = buildMaskedDraft(entry, side, role, 9);
+      const pr = predictCandidateWinProb(logModel, draft, side, role, championId);
+      return Number.isFinite(pr.prob) ? pr.prob : null;
+    });
+    winPredictionBaseRate = trainEntries.length ? trainEntries.filter((e) => e.blueWon).length / trainEntries.length : 0.5;
+    { const w = summarizeWinPrediction(winPredictionCounts, winPredictionBaseRate);
+      console.log(`\n== Predicción del ganador con el draft completo (modelo logístico, n=${w.n}) ==\n  accuracy=${(w.accuracy * 100).toFixed(2)}% [${(w.accCiLow * 100).toFixed(2)}, ${(w.accCiHigh * 100).toFixed(2)}] · mayoría=${(w.majorityAccuracy * 100).toFixed(2)}% · Brier=${w.brier.toFixed(5)} (const ${w.brierConst.toFixed(5)}) · LogLoss=${w.logLoss.toFixed(5)} (const ${w.logLossConst.toFixed(5)}) · ECE=${w.ece.toFixed(4)}`); }
     logRankerForCommon = { name: 'logistic_L2', ranker: logRanker };
 
     const logReport = evaluateRecommender('Experimental: Regresión logística L2 (nivel rápido testCount)', testEntries, OFFICIAL_173_CHAMPIONS, logRanker, { scope: 'experimentalLogisticFast' });
@@ -896,6 +909,7 @@ function main(): void {
           partialSweep,
           temporalSummary,
           ...(logisticPayload ? { experimentalLogistic: logisticPayload } : {}),
+          ...(winPredictionCounts ? { winPrediction: { counts: winPredictionCounts, trainBlueRate: winPredictionBaseRate } } : {}),
         },
         null,
         2
