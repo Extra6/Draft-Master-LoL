@@ -5,6 +5,7 @@
  * λ de campeones y λ de pares (más fuerte) se eligen por validación temporal DENTRO del entrenamiento. Determinista.
  */
 import type { CandidateRanker, EvalDraftEntry } from './recommenderEval';
+import { computeRecencyWeights } from './bradleyTerry';
 
 const ROLES = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const;
 const sigmoid = (z: number) => 1 / (1 + Math.exp(-z));
@@ -14,7 +15,7 @@ const allyKey = (a: string, b: string) => (a < b ? `a:${a}~${b}` : `a:${b}~${a}`
 const crossKey = (ka: string, kb: string): { key: string; sign: number } => (ka < kb ? { key: `x:${ka}>${kb}`, sign: 1 } : { key: `x:${kb}>${ka}`, sign: -1 });
 
 export interface PairLogisticModel { w: Map<string, number>; gamma: number; lamChamp: number; lamPair: number; trainMatches: number }
-export interface PairLogisticOptions { lamChamp: number; lamPair: number; iterations?: number; learningRate?: number }
+export interface PairLogisticOptions { lamChamp: number; lamPair: number; iterations?: number; learningRate?: number; /** Opcional: pesa más las partidas recientes (vida media en días; media de pesos = 1). Sin esto, pesos uniformes (resultado idéntico al anterior). */ recencyHalfLifeDays?: number }
 
 interface Row { idx: number[]; sign: number[]; y: number }
 
@@ -43,12 +44,14 @@ export function trainPairLogistic(entries: readonly EvalDraftEntry[], opts: Pair
   const P = index.size; const w = new Float64Array(P); let g = 0;
   const lamVec = new Float64Array(P); for (const [k, i] of index) lamVec[i] = k.startsWith('a:') || k.startsWith('x:') ? opts.lamPair : opts.lamChamp;
   const iters = opts.iterations ?? 200, lr = opts.learningRate ?? 0.05; const N = Math.max(1, rows.length);
+  const wt = opts.recencyHalfLifeDays && opts.recencyHalfLifeDays > 0 ? computeRecencyWeights(entries, opts.recencyHalfLifeDays) : null;
   const m = new Float64Array(P + 1), v = new Float64Array(P + 1), grad = new Float64Array(P + 1);
   for (let t = 1; t <= iters; t++) {
     grad.fill(0);
-    for (const r of rows) {
+    for (let ri = 0; ri < rows.length; ri++) {
+      const r = rows[ri];
       let z = g; for (let j = 0; j < r.idx.length; j++) z += r.sign[j] * w[r.idx[j]];
-      const d = sigmoid(z) - r.y; grad[P] += d; for (let j = 0; j < r.idx.length; j++) grad[r.idx[j]] += d * r.sign[j];
+      const d = (sigmoid(z) - r.y) * (wt ? wt[ri] : 1); grad[P] += d; for (let j = 0; j < r.idx.length; j++) grad[r.idx[j]] += d * r.sign[j];
     }
     for (let i = 0; i < P; i++) grad[i] = grad[i] / N + (lamVec[i] / N) * w[i];
     grad[P] /= N;
@@ -74,12 +77,12 @@ export function pairLogLoss(model: PairLogisticModel, entries: readonly EvalDraf
   return rows.length ? s / rows.length : NaN;
 }
 
-export function trainPairLogisticSelect(entries: readonly EvalDraftEntry[], lamChamp: number, lamPairs: readonly number[] = [100, 400, 1600], iterations = 200): { model: PairLogisticModel; table: { lamPair: number; valLogLoss: number }[] } {
+export function trainPairLogisticSelect(entries: readonly EvalDraftEntry[], lamChamp: number, lamPairs: readonly number[] = [100, 400, 1600], iterations = 200, recencyHalfLifeDays?: number): { model: PairLogisticModel; table: { lamPair: number; valLogLoss: number }[] } {
   const sorted = [...entries].sort((a, b) => a.timestampMs - b.timestampMs || a.id.localeCompare(b.id));
   const cut = Math.floor(sorted.length * 0.75); const inner = sorted.slice(0, cut), val = sorted.slice(cut);
-  const table = lamPairs.map((lamPair) => ({ lamPair, valLogLoss: val.length ? pairLogLoss(trainPairLogistic(inner, { lamChamp, lamPair, iterations }), val) : NaN }));
+  const table = lamPairs.map((lamPair) => ({ lamPair, valLogLoss: val.length ? pairLogLoss(trainPairLogistic(inner, { lamChamp, lamPair, iterations, recencyHalfLifeDays }), val) : NaN }));
   const best = table.reduce((a, b) => (b.valLogLoss < a.valLogLoss ? b : a), table[0]);
-  return { model: trainPairLogistic(entries, { lamChamp, lamPair: best.lamPair, iterations }), table };
+  return { model: trainPairLogistic(entries, { lamChamp, lamPair: best.lamPair, iterations, recencyHalfLifeDays }), table };
 }
 
 export interface PairRankerParts { champ: boolean; ally: boolean; cross: boolean }

@@ -24,7 +24,7 @@ import { getProMetaProvenance } from '../src/utils/proMeta';
 import { DATA_DRAGON_VERSION } from '../src/engines/interactions/abilityModels';
 import { TARGET_PATCH, validateLadderMetaShape } from '../src/engines/evidence/empiricalPolicy';
 import { trainBradleyTerrySelectLambda, btStrength, btBlueProb } from '../src/research/bradleyTerry';
-import { buildPlayerChampStats, makePlayerAwareRanker, playerCoverage } from '../src/research/playerHistory';
+import { buildPlayerChampStats, makePlayerAwareRanker, playerCoverage, buildPlayerOverall, fitSkillCoefficients, skillAdjustedBlueProb } from '../src/research/playerHistory';
 import { trainPairLogisticSelect, makePairLogisticRanker, pairBlueProb } from '../src/research/pairLogistic';
 import { allBordaCombos } from '../src/research/rankerCombos';
 import { FEATURE_SUM_FAMILY, makeFeatureSumRanker, makeBordaEnsemble } from '../src/research/featureSumRankers';
@@ -850,6 +850,15 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
       winPredExtra['BT recencia 14d'] = evaluateDirectWinPrediction(engineEntries, (e) => btBlueProb(btRec14.model, e));
       winPredExtra['BT-pairs (fuerza+sinergia+cruces)'] = evaluateDirectWinPrediction(engineEntries, (e) => pairBlueProb(pl.model, e));
       winPredExtra['promedio BT + BT-pairs'] = evaluateDirectWinPrediction(engineEntries, (e) => { const a = btBlueProb(btO.model, e), b = pairBlueProb(pl.model, e); return a === null || b === null ? null : (a + b) / 2; });
+      {
+        const chS = buildPlayerChampStats(trainEntries); const ovS = buildPlayerOverall(trainEntries);
+        if (chS.entriesWithPlayers > 0) {
+          const base = (e: typeof engineEntries[number]) => pairBlueProb(pl.model, e);
+          const a = fitSkillCoefficients(trainEntries, ovS, chS, base);
+          console.log(`  Con historia de jugadores: coeficientes a1(skill global)=${a[0].toFixed(3)} a2(campeón propio)=${a[1].toFixed(3)} (ajustados solo en train, leave-one-out) — TECHO informativo: en partida real no se conoce el historial de los rivales`);
+          winPredExtra['BT-pairs + historia de jugadores (techo informativo)'] = evaluateDirectWinPrediction(engineEntries, (e) => skillAdjustedBlueProb(e, ovS, chS, a, base));
+        }
+      }
       for (const [name, c] of Object.entries(winPredExtra)) { const w = summarizeWinPrediction(c, wpBase); console.log(`  [predicción del ganador · ${name}] n=${w.n} accuracy=${(w.accuracy * 100).toFixed(2)}% · mayoría=${(w.majorityAccuracy * 100).toFixed(2)}% · Brier=${w.brier.toFixed(5)} (const ${w.brierConst.toFixed(5)}) · LogLoss=${w.logLoss.toFixed(5)} (const ${w.logLossConst.toFixed(5)}) · ECE=${w.ece.toFixed(4)}`); }
     }
     console.log(`  BT-pairs: λ_campeón=${pl.model.lamChamp} λ_pares=${pl.model.lamPair} (validación temporal interna solo-train: ${pl.table.map((t) => `${t.lamPair}→${t.valLogLoss.toFixed(5)}`).join(', ')})`);
@@ -869,7 +878,31 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
     allBordaNames = combos.map((c) => c.name);
     extraPickMethods.push(...combos);
     console.log(`  Combinaciones Borda declaradas: ${combos.length} (todos los subconjuntos de ≥2 miembros del pool)`);
+    // Segunda familia declarada: modelos con recencia (BT 14 días ya mostró mejor predicción del ganador). Pool R: L, E, Q, B14, T14, P14 → 57 combinaciones.
+    const btRec7 = trainBradleyTerrySelectLambda(trainEntries, [5, 20, 80, 320], { recencyHalfLifeDays: 7 });
+    const pl14 = trainPairLogisticSelect(trainEntries, btRec14.model.lambda, [100, 400, 1600], 200, 14);
+    console.log(`  BT recencia 7d: λ=${btRec7.model.lambda} · BT-pairs recencia 14d: λ_pares=${pl14.model.lamPair}`);
+    const b14 = (c: string, r: Role) => btStrength(btRec14.model, c, r);
+    extraPickMethods.push({ name: 'BT-rec7: solo fuerza', ranker: makeFeatureSumRanker(fsStatsO, { role: true, lane: false, syn: false, cross: false, roleOverride: (c, r) => btStrength(btRec7.model, c, r) }) });
+    extraPickMethods.push({ name: 'BT-rec14: línea+sinergia+cruce', ranker: makeFeatureSumRanker(fsStatsO, { role: true, lane: true, syn: true, cross: true, roleOverride: b14 }) });
+    extraPickMethods.push({ name: 'BT-pairs-rec14: completo', ranker: makePairLogisticRanker(pl14.model, { champ: true, ally: true, cross: true }) });
+    winPredExtra['BT recencia 7d'] = evaluateDirectWinPrediction(engineEntries, (e) => btBlueProb(btRec7.model, e));
+    winPredExtra['BT-pairs recencia 14d'] = evaluateDirectWinPrediction(engineEntries, (e) => pairBlueProb(pl14.model, e));
+    {
+      const poolR: NamedRanker[] = [
+        { name: 'L', ranker: wrLaneRanker }, { name: 'E', ranker: pairByName('fs: rol+cruce-todos-enemigos') }, { name: 'Q', ranker: pairByName('fs: equipo-vs-equipo (suma por par)') },
+        { name: 'b', ranker: pairByName('BT-rec14: solo fuerza') }, { name: 't', ranker: pairByName('BT-rec14: línea+sinergia+cruce') }, { name: 'p', ranker: pairByName('BT-pairs-rec14: completo') },
+      ];
+      console.log('  Pool R (recencia 14d): L=wr+lane E=fs rol+cruce-todos Q=fs equipo-vs-equipo(suma) b=BT-rec14 fuerza t=BT-rec14+línea+sinergia+cruce p=BT-pairs-rec14');
+      const combosR = allBordaCombos(poolR, 2).map((c) => ({ ...c, name: `R${c.name}` }));
+      extraPickMethods.push(...combosR);
+      console.log(`  Combinaciones Borda pool R: ${combosR.length}`);
+      var allR = combosR.find((c) => c.name === 'RΣ{L+E+Q+b+t+p}')!.ranker; var pRec = poolR[5].ranker;
+    }
     const ps2 = buildPlayerChampStats(trainEntries);
+    if (ps2.entriesWithPlayers > 0) {
+      for (const lam of [3, 6]) { extraPickMethods.push({ name: `personal λ${lam}: BT-pairs-rec14`, ranker: makePlayerAwareRanker(pRec, ps2, lam) }); extraPickMethods.push({ name: `personal λ${lam}: RΣ{todos}`, ranker: makePlayerAwareRanker(allR, ps2, lam) }); }
+    }
     if (ps2.entriesWithPlayers > 0) {
       const allSix = combos.find((c) => c.name === 'Σ{W+L+S+E+Q+B+T+P}')!.ranker;
       const bases: NamedRanker[] = [

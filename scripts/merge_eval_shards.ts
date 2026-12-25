@@ -472,19 +472,27 @@ if (mergedCommonCohort) {
   }
   console.log('  [C] Comparaciones pareadas (A − B sobre exactamente la misma intersección):');
   const pairedAll: Json[] = mergedCommonCohort.paired;
-  const shownC = many ? [...pairedAll].filter((x: Json) => x.diffAminusB && Number.isFinite(x.diffAminusB.meanDiff)).sort((x: Json, y: Json) => Math.abs(y.diffAminusB.meanDiff) - Math.abs(x.diffAminusB.meanDiff)).slice(0, 40) : pairedAll;
-  for (const x of shownC) {
-    console.log(`    ${`${x.nameA} vs ${x.nameB}`.padEnd(28)} diff=${ci(x.diffAminusB)}`);
+  const BASES = ['winrate', 'wr+lane'];
+  const vsBase = (base: string) => pairedAll.filter((x: Json) => x.diffAminusB && Number.isFinite(x.diffAminusB.meanDiff) && (x.nameA === base || x.nameB === base)).map((x: Json) => {
+    const flip = x.nameB === base; const d = x.diffAminusB; // diferencia del otro sistema MENOS la base
+    const other = flip ? x.nameA : x.nameB; return { other, mean: flip ? d.meanDiff : -d.meanDiff, lo: flip ? d.ciLow : -d.ciHigh, hi: flip ? d.ciHigh : -d.ciLow };
+  }).filter((r: Json) => !['engine', 'hybrid 75%', 'winrate', 'wr+lane'].includes(r.other)).sort((u: Json, v: Json) => v.mean - u.mean);
+  const shownC = many ? [] : pairedAll;
+  if (many) for (const base of BASES) {
+    const rows = vsBase(base);
+    console.log(`    — sistemas menos la base «${base}» (${rows.length} comparaciones; mejores 15 y peores 3):`);
+    for (const r of [...rows.slice(0, 15), ...rows.slice(-3)]) console.log(`      ${String(r.other).padEnd(44)} diff=${pp(r.mean)} [${pp(r.lo)}, ${pp(r.hi)}]`);
   }
   // Ajuste por comparaciones múltiples (Holm, α=0,05) sobre TODOS los pares calculados; p aproximado normal con se = ancho IC95 / (2·1,96).
   {
     const erfc = (x: number) => { const z = Math.abs(x); const t = 1 / (1 + 0.5 * z); const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))))); return x >= 0 ? r : 2 - r; };
-    const items = pairedAll.filter((x: Json) => x.diffAminusB && Number.isFinite(x.diffAminusB.meanDiff)).map((x: Json) => {
+    const isConfirm = (x: Json) => (BASES.includes(x.nameA) !== BASES.includes(x.nameB)) && ![x.nameA, x.nameB].some((n: string) => n === 'engine' || n === 'hybrid 75%');
+    const items = pairedAll.filter((x: Json) => isConfirm(x) && x.diffAminusB && Number.isFinite(x.diffAminusB.meanDiff)).map((x: Json) => {
       const d = x.diffAminusB; const se = (d.ciHigh - d.ciLow) / (2 * 1.96); const z = se > 0 ? d.meanDiff / se : 0; return { x, p: erfc(Math.abs(z) / Math.SQRT2) };
     }).sort((u, v) => u.p - v.p);
     const m = items.length; let survive = 0;
     for (let i = 0; i < m; i++) { if (items[i].p <= 0.05 / (m - i)) survive = i + 1; else break; }
-    console.log(`  [C2] Ajuste por comparaciones múltiples (Holm, α=0,05, m=${m} pares): ${survive} diferencia(s) sobreviven.`);
+    console.log(`  [C2] Ajuste por comparaciones múltiples (Holm, α=0,05) sobre la familia confirmatoria = cada sistema vs winrate y vs wr+lane (excluye motor/híbrido), m=${m}: ${survive} diferencia(s) sobreviven.`);
     for (const it of items.slice(0, Math.min(survive, 30))) console.log(`    ✔ ${`${it.x.nameA} vs ${it.x.nameB}`.padEnd(40)} diff=${ci(it.x.diffAminusB)} p≈${it.p.toExponential(2)}`);
     if (survive === 0) console.log('    (ninguna: las diferencias observadas son compatibles con ruido tras corregir por la cantidad de comparaciones)');
   }

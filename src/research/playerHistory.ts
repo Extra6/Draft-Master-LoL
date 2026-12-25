@@ -100,3 +100,64 @@ export function compareWithAndWithoutPlayerHistory(
     awareRankHit: n > 0 ? Math.round((awareHit / n) * 10000) / 10000 : 0,
   };
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Predicción del ganador CON información de jugadores (techo informativo; en partida real solo se conoce parte de esto).
+// z = logit(P_BT) + a1·Σ(skill global azul − rojo) + a2·Σ(residuo propio del campeón azul − rojo); a1,a2 ajustados SOLO con train usando
+// estadísticas leave-one-out (la propia partida no cuenta en el historial del jugador). En test se usa el historial completo de train.
+// ---------------------------------------------------------------------------------------------------------------------------------
+export interface PlayerOverall { cell: Map<string, { g: number; w: number }> }
+const ROLES5 = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const;
+
+export function buildPlayerOverall(train: readonly EvalDraftEntry[]): PlayerOverall {
+  const cell = new Map<string, { g: number; w: number }>();
+  for (const e of train) {
+    if (!e.players) continue;
+    for (const [ps, won] of [[e.players.blue, e.blueWon], [e.players.red, !e.blueWon]] as const) for (const p of ps) { if (!p) continue; const c = cell.get(p) ?? { g: 0, w: 0 }; c.g++; if (won) c.w++; cell.set(p, c); }
+  }
+  return { cell };
+}
+
+const resid = (g: number, w: number, k: number) => (w - 0.5 * g) / (g + k);
+const K_OVERALL = 20, K_CHAMP = 5;
+
+/** Características [skill global, residuo por campeón] (azul − rojo). `loo`: descuenta esta partida del historial (solo para entrenar a1,a2). */
+export function skillFeatures(e: EvalDraftEntry, ov: PlayerOverall, ch: PlayerChampStats, loo: boolean): [number, number] | null {
+  if (!e.players) return null;
+  let f1 = 0, f2 = 0;
+  for (const [slots, ps, sg, won] of [[e.blue, e.players.blue, 1, e.blueWon], [e.red, e.players.red, -1, !e.blueWon]] as const) {
+    for (const role of ROLES5) {
+      const i = slots.findIndex((s) => s.role === role); if (i < 0 || !ps[i]) return null;
+      const o = ov.cell.get(ps[i]) ?? { g: 0, w: 0 }; const og = o.g - (loo ? 1 : 0), ow = o.w - (loo && won ? 1 : 0);
+      f1 += sg * resid(Math.max(0, og), Math.max(0, ow), K_OVERALL);
+      const c = ch.cell.get(`${ps[i]}|${slots[i].championId}|${role}`) ?? { g: 0, w: 0 }; const cg = c.g - (loo ? 1 : 0), cw = c.w - (loo && won ? 1 : 0);
+      f2 += sg * resid(Math.max(0, cg), Math.max(0, cw), K_CHAMP);
+    }
+  }
+  return [f1, f2];
+}
+
+const logit = (p: number) => Math.log(p / (1 - p));
+/** Ajusta a1,a2 con Newton sobre el train (offset = logit P_BT dado). Ridge mínimo para estabilidad. */
+export function fitSkillCoefficients(train: readonly EvalDraftEntry[], ov: PlayerOverall, ch: PlayerChampStats, baseProb: (e: EvalDraftEntry) => number | null): [number, number] {
+  const rows: { f: [number, number]; off: number; y: number }[] = [];
+  for (const e of train) { const f = skillFeatures(e, ov, ch, true); const p = baseProb(e); if (!f || p === null) continue; rows.push({ f, off: logit(Math.min(1 - 1e-6, Math.max(1e-6, p))), y: e.blueWon ? 1 : 0 }); }
+  let a: [number, number] = [0, 0];
+  for (let it = 0; it < 25; it++) {
+    let g0 = 0, g1 = 0, h00 = 1e-3, h01 = 0, h11 = 1e-3;
+    for (const r of rows) {
+      const p = 1 / (1 + Math.exp(-(r.off + a[0] * r.f[0] + a[1] * r.f[1]))); const d = p - r.y, w = p * (1 - p);
+      g0 += d * r.f[0]; g1 += d * r.f[1]; h00 += w * r.f[0] * r.f[0]; h01 += w * r.f[0] * r.f[1]; h11 += w * r.f[1] * r.f[1];
+    }
+    g0 += 1e-3 * a[0]; g1 += 1e-3 * a[1];
+    const det = h00 * h11 - h01 * h01; if (!(Math.abs(det) > 1e-12)) break;
+    const s0 = (h11 * g0 - h01 * g1) / det, s1 = (-h01 * g0 + h00 * g1) / det;
+    a = [a[0] - s0, a[1] - s1]; if (Math.abs(s0) + Math.abs(s1) < 1e-9) break;
+  }
+  return a;
+}
+
+export function skillAdjustedBlueProb(e: EvalDraftEntry, ov: PlayerOverall, ch: PlayerChampStats, a: [number, number], baseProb: (e: EvalDraftEntry) => number | null): number | null {
+  const f = skillFeatures(e, ov, ch, false); const p = baseProb(e); if (!f || p === null) return null;
+  return 1 / (1 + Math.exp(-(logit(Math.min(1 - 1e-6, Math.max(1e-6, p))) + a[0] * f[0] + a[1] * f[1])));
+}

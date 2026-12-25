@@ -48,4 +48,11 @@ check('P(azul) directa: simétrica al intercambiar lados (BT y BT-pairs) y la ev
   assert.equal(c.n, 1000); assert.ok(c.brierSum / c.n < 0.26);
   assert.equal(evaluateDirectWinPrediction(data.slice(0, 5), () => null).n, 0);
 });
+check('recencia: sin opción = idéntico; con opción cambia y es determinista', () => {
+  const sub = data.slice(0, 3000);
+  const a = trainPairLogistic(sub, { lamChamp: 50, lamPair: 50, iterations: 40 }), b = trainPairLogistic(sub, { lamChamp: 50, lamPair: 50, iterations: 40, recencyHalfLifeDays: 0 });
+  assert.equal(a.gamma, b.gamma);
+  const c = trainPairLogistic(sub, { lamChamp: 50, lamPair: 50, iterations: 40, recencyHalfLifeDays: 14 }), d = trainPairLogistic(sub, { lamChamp: 50, lamPair: 50, iterations: 40, recencyHalfLifeDays: 14 });
+  assert.equal(c.gamma, d.gamma); assert.notEqual(c.gamma, a.gamma);
+});
 console.log(`\ntest_pair_logistic_combos: ${passed}/${passed} checks passed (SOLO verificación sintética).`);
