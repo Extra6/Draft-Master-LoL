@@ -24,6 +24,7 @@ import { getProMetaProvenance } from '../src/utils/proMeta';
 import { DATA_DRAGON_VERSION } from '../src/engines/interactions/abilityModels';
 import { TARGET_PATCH, validateLadderMetaShape } from '../src/engines/evidence/empiricalPolicy';
 import { trainBradleyTerrySelectLambda, btStrength } from '../src/research/bradleyTerry';
+import { buildPlayerChampStats, makePlayerAwareRanker, playerCoverage } from '../src/research/playerHistory';
 import { FEATURE_SUM_FAMILY, makeFeatureSumRanker, makeBordaEnsemble } from '../src/research/featureSumRankers';
 import { evaluateWinPrediction, summarizeWinPrediction, type WinPredictionCounts } from '../src/research/winPrediction';
 import {
@@ -321,6 +322,8 @@ function loadFromLadderCache(): {
       skipped++;
       continue;
     }
+    const puuidOf = (team: number) => EVAL_ROLES.map((role) => parts.find((x) => x.teamId === team && POS[(x.teamPosition || '').toUpperCase()] === role)?.puuid ?? '');
+    const bluePuuids = puuidOf(100), redPuuids = puuidOf(200);
     const blueClean = blue as { championId: string; role: Role }[];
     const redClean = red as { championId: string; role: Role }[];
 
@@ -346,6 +349,7 @@ function loadFromLadderCache(): {
       timestampMs: ts,
       patch: String(m.info?.gameVersion ?? '').split('.').slice(0, 2).join('.') || 'unknown',
       support: computeMatchSupport(blueClean, redClean),
+      ...(bluePuuids.every(Boolean) && redPuuids.every(Boolean) ? { players: { blue: bluePuuids, red: redPuuids } } : {}),
     });
   }
 
@@ -805,6 +809,18 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
     ];
     if (logRankerForCommon) combos.push({ name: 'combo: wr+lane & logistic', ranker: makeBordaEnsemble([by('wr+lane'), logRankerForCommon.ranker]) });
     extraPickMethods.push(...combos);
+  }
+  // Personalización: historia propia del jugador con cada campeón (solo train; λ declarados: 0,5 y 1,5).
+  {
+    const ps = buildPlayerChampStats(trainEntries);
+    const cov = playerCoverage(ps, engineEntries, 3);
+    console.log(`\n  Personalización: train con jugadores=${ps.entriesWithPlayers}/${trainEntries.length} · picks reales evaluados con ≥3 partidas propias del campeón: ${cov.covered}/${cov.picks} (${cov.picks ? ((cov.covered / cov.picks) * 100).toFixed(1) : 'n/d'}%)`);
+    if (ps.entriesWithPlayers > 0) {
+      for (const lam of [0.5, 1.5]) {
+        extraPickMethods.push({ name: `personal λ${lam}: wr+lane`, ranker: makePlayerAwareRanker(wrLaneRanker, ps, lam) });
+        extraPickMethods.push({ name: `personal λ${lam}: combo BT+línea`, ranker: makePlayerAwareRanker(extraPickMethods.find((m) => m.name === 'combo: wr+lane & BT+línea')!.ranker, ps, lam) });
+      }
+    }
   }
   const commonSystems: NamedRanker[] = [
     { name: 'winrate', ranker: wrRanker },

@@ -39,6 +39,8 @@ export interface EvalDraftEntry {
   timestampMs: number;
   patch: string;
   support: number;
+  /** puuid de cada jugador, alineado por índice con `blue`/`red` (solo memoria; nunca se imprime). Opcional. */
+  players?: { blue: string[]; red: string[] };
 }
 
 export type CandidateRanker = (input: {
