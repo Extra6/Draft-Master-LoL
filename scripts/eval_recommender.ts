@@ -25,6 +25,7 @@ import { DATA_DRAGON_VERSION } from '../src/engines/interactions/abilityModels';
 import { TARGET_PATCH, validateLadderMetaShape } from '../src/engines/evidence/empiricalPolicy';
 import { trainBradleyTerrySelectLambda, btStrength, btBlueProb } from '../src/research/bradleyTerry';
 import { buildPlayerChampStats, makePlayerAwareRanker, playerCoverage, buildPlayerOverall, fitSkillCoefficients, skillAdjustedBlueProb } from '../src/research/playerHistory';
+import { trainUnifiedVariants, makeUnifiedRanker, unifiedProb, UNIFIED_FEATURE_NAMES, HISTORY_FEATURE_INDEX } from '../src/research/unifiedRecommender';
 import { trainPairLogisticSelect, makePairLogisticRanker, pairBlueProb } from '../src/research/pairLogistic';
 import { allBordaCombos, memoizeRanker } from '../src/research/rankerCombos';
 import { FEATURE_SUM_FAMILY, makeFeatureSumRanker, makeBordaEnsemble } from '../src/research/featureSumRankers';
@@ -884,6 +885,19 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
     allBordaNames = combos.map((c) => c.name);
     extraPickMethods.push(...combos);
     console.log(`  Combinaciones Borda declaradas: ${combos.length} (todos los subconjuntos de ≥2 miembros del pool)`);
+    // MODELO ÚNICO «todo en uno» (pesos aprendidos en conjunto, características fuera de pliegue): hipótesis principal declarada.
+    {
+      const btRecU = trainBradleyTerrySelectLambda(trainEntries, [5, 20, 80, 320], { recencyHalfLifeDays: 14 });
+      const plRecU = trainPairLogisticSelect(trainEntries, btRecU.model.lambda, [100, 400, 1600], 200, 14);
+      const hyper = { lamBT: btO.model.lambda, lamBTRec: btRecU.model.lambda, lamChamp: btO.model.lambda, lamPair: pl.model.lamPair, lamPairRec: plRecU.model.lamPair, recencyDays: 14 };
+      const U = trainUnifiedVariants(trainEntries, hyper, [{ name: 'UNIFICADO (todo en uno, con historia propia)', zero: [] }, { name: 'UNIFICADO sin historia de jugador (usable en partida)', zero: [HISTORY_FEATURE_INDEX] }]);
+      for (const [name, m] of Object.entries(U)) {
+        console.log(`  ${name}: filas=${m.trainRows} λ=${m.lambda} (validación temporal solo-train: ${m.table.map((t) => `${t.lambda}→${t.valLogLoss.toFixed(5)}`).join(', ')})`);
+        console.log(`    pesos estandarizados: ${UNIFIED_FEATURE_NAMES.map((nm, j) => `${nm}=${m.weights[j].toFixed(3)}`).join(' · ')}`);
+        extraPickMethods.push({ name, ranker: makeUnifiedRanker(m) });
+        winPredExtra[`${name} (prob. por pick, draft completo)`] = evaluateWinPrediction(engineEntries, (entry, side, role, championId) => { const pr = unifiedProb(m, buildMaskedDraft(entry, side, role, 9), side, role, championId, entry); return Number.isFinite(pr) ? pr : null; });
+      }
+    }
     // Segunda familia declarada: modelos con recencia (BT 14 días ya mostró mejor predicción del ganador). Pool R: L, E, Q, B14, T14, P14 → 57 combinaciones.
     const btRec7 = trainBradleyTerrySelectLambda(trainEntries, [5, 20, 80, 320], { recencyHalfLifeDays: 7 });
     const pl14 = trainPairLogisticSelect(trainEntries, btRec14.model.lambda, [100, 400, 1600], 200, 14);

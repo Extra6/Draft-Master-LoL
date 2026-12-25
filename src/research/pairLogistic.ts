@@ -123,3 +123,15 @@ export function pairBlueProb(model: PairLogisticModel, e: EvalDraftEntry): numbe
   for (const a of bl) for (const b of rd) { if (a === b) continue; const c = crossKey(a, b); z += c.sign * w(c.key); }
   return sigmoid(z);
 }
+
+/** Componentes (en logit del propio equipo) del candidato `id` en (side, role) dado el draft visible: fuerza individual, sinergia con aliados y cruces con enemigos. */
+export function pairContributionParts(model: PairLogisticModel, draft: { bluePicks: { role: string; championId: string | null }[]; redPicks: { role: string; championId: string | null }[] }, side: 'BLUE' | 'RED', role: string, id: string): { champ: number; ally: number; cross: number } {
+  const mine = side === 'BLUE' ? draft.bluePicks : draft.redPicks; const theirs = side === 'BLUE' ? draft.redPicks : draft.bluePicks;
+  const me = ck(id, role); let ally = 0, cross = 0;
+  for (const s of mine) if (s.championId && s.role !== role) ally += model.w.get(allyKey(me, ck(s.championId, s.role))) ?? 0;
+  for (const s of theirs) {
+    if (!s.championId) continue; const e = ck(s.championId, s.role); if (e === me) continue;
+    const c = side === 'BLUE' ? crossKey(me, e) : crossKey(e, me); const v = (model.w.get(c.key) ?? 0) * c.sign; cross += side === 'BLUE' ? v : -v;
+  }
+  return { champ: model.w.get(me) ?? 0, ally, cross };
+}
