@@ -493,7 +493,7 @@ export default function OverlayApp() {
     const isEvidence = cfg.recommendMode === 'evidence';
     let out: Array<PersonalizedRecommendation & { evidence?: EvidenceScoreBreakdown }> = profile.hasData
       ? personalizeRecommendations(basePickResult.recs, profile, cfg.masteryWeight, {
-          preserveModeOrder: cfg.recommendMode !== 'engine',
+          preserveModeOrder: isEvidence, // fuera del modo experimental 'evidence' se conserva el comportamiento medido/previo (la maestría reordena)
           useResidualBonus: isEvidence,
           maxPersonalBonus: isEvidence ? 2.0 : undefined,
         })
@@ -536,10 +536,10 @@ export default function OverlayApp() {
   const blindByChamp = useMemo(() => {
     const role = state?.myRole;
     const m = new Map<string, BlindPickSafety | null>();
-    if (!role || !relReady || (state?.enemyPickCount ?? 0) > 2) return m;
+    if (cfg.recommendMode !== 'evidence' || !role || !relReady || (state?.enemyPickCount ?? 0) > 2) return m;
     for (const r of pickRecs) m.set(r.championId, computeBlindPickSafety(r.championId, role));
     return m;
-  }, [pickRecs, state?.myRole, state?.enemyPickCount, relReady]);
+  }, [pickRecs, state?.myRole, state?.enemyPickCount, relReady, cfg.recommendMode]);
   const toggleCollapsePicks = useCallback(() => setCfg((prev) => { const n = { ...prev, collapsePicks: !prev.collapsePicks }; saveOverlaySettings(n); return n; }), []);
   const toggleCollapseBans = useCallback(() => setCfg((prev) => { const n = { ...prev, collapseBans: !prev.collapseBans }; saveOverlaySettings(n); return n; }), []);
 
@@ -559,7 +559,8 @@ export default function OverlayApp() {
       const allyTargets = st.allies
         .filter((a) => !a.isMe && (a.championId || a.intentChampionId))
         .map((a) => ({ championId: (a.championId ?? a.intentChampionId) as string, role: a.role }));
-      const impact = rankImpactBans({
+      // Bans por impacto: experimental, solo en modo 'evidence' (sin medición fuera de muestra todavía).
+      const impact = cfg.recommendMode !== 'evidence' ? [] : rankImpactBans({
         championIds: champions.map((c) => c.id),
         excludedIds: excluded,
         myChampionId: meSlot?.championId ?? meSlot?.intentChampionId ?? null,
@@ -590,7 +591,7 @@ export default function OverlayApp() {
     } catch {
       return { recs: [], failed: true };
     }
-  }, [draftKey, bansOpen, champions, cfg.bans, champ, t, relReady]);
+  }, [draftKey, bansOpen, champions, cfg.bans, champ, t, relReady, cfg.recommendMode]);
   const banRecs = banRecResult.recs;
   const [tab, setTab] = useState<'auto' | 'draft' | 'vs' | 'build'>(demoBuild ? 'build' : 'auto');
   const update = useUpdateState();
@@ -799,12 +800,8 @@ export default function OverlayApp() {
                 <div className="flex gap-1" data-testid="overlay-enemies">
                   {Array.from({ length: 5 }, (_, i) => {
                     const id = state.enemyPickedIds[i];
-                    const inf = id ? state.inferredEnemyRoles?.find((x) => x.championId === id) : undefined;
-                    const estTip = inf && inf.confidence >= 0.45
-                      ? ` · ${t('ovl.dash.roleEst', { role: ROLE_ES[inf.bestRole], pct: Math.round(inf.confidence * 100) })}`
-                      : '';
                     return (
-                    <span key={i} className="flex flex-col items-center gap-0.5" title={`${t('overlay.enemyPick', { n: i + 1 })}${estTip}`}>
+                    <span key={i} className="flex flex-col items-center gap-0.5" title={t('overlay.enemyPick', { n: i + 1 })}>
                       <ChampIcon champ={champ(id)} size={34} /><span className="text-[8px] leading-none text-lo-silver/70">Pick {i + 1}</span>
                     </span>); })}
                 </div>
