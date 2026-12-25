@@ -25,8 +25,8 @@ import type { SandboxDecisionContext } from '../teamPrep/types';
 import { sortChamps, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
 import { ladderRole, ladderMatchup } from '../utils/ladderMeta';
 import { loadLadderRelations } from '../utils/ladderRelations';
-import { computeBlindPickSafety } from '../companion/blindPickSafety';
-import { computeEvidenceScore, ladderEvidenceLookup, reorderByEvidence } from '../companion/recommendMode';
+import { computeEvidenceScore, reorderByEvidence } from '../companion/recommendMode';
+import { createSharedEvidenceContext } from '../companion/evidenceContext';
 import { useTranslation, type TranslationKey } from '../i18n';
 
 export interface DecisionSelectionMeta {
@@ -539,9 +539,7 @@ export default function DecisionCenter({
                   const enemiesCtx = oppSide
                     .filter((s) => s.championId)
                     .map((s) => ({ championId: s.championId as string, role: s.isAssigned ? s.role : null }));
-                  const evLookup = ladderEvidenceLookup({
-                    blindScoreOf: (id, r) => (relReady ? computeBlindPickSafety(id, r)?.score ?? null : null),
-                  });
+                  const { lookup: evLookup } = createSharedEvidenceContext({ relReady, useLanePrior: true });
                   const ev = computeEvidenceScore(
                     recId,
                     recRole,
@@ -656,9 +654,7 @@ export default function DecisionCenter({
                 const enemiesCtx = oppSide
                   .filter((s) => s.championId)
                   .map((s) => ({ championId: s.championId as string, role: s.isAssigned ? s.role : null }));
-                const evLookup = ladderEvidenceLookup({
-                  blindScoreOf: (id, r) => (relReady ? computeBlindPickSafety(id, r)?.score ?? null : null),
-                });
+                const { lookup: evLookup } = createSharedEvidenceContext({ relReady, useLanePrior: true });
                 const alpha = decisionMode === 'evidence' ? 1 : 0.75;
                 const altRole = best.action.role;
                 return reorderByEvidence(

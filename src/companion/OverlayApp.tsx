@@ -7,7 +7,9 @@ import { loadLadderRelations } from '../utils/ladderRelations';
 import { loadLadderTimeline } from '../utils/ladderTimeline';
 import { estimateLaneSignal10 } from '../research/laneSignals';
 import { buildDiagnosticReport, type DiagnosticInput } from './diagnostics';
-import { createModePickCache, DEFAULT_EDGE_SHRINK_K, engineRankDelta, ladderEvidenceLookup, modeAlpha, modeEngineOptions, reorderByEvidence, reorderByRoleWinrate, resolveVisibleRecReason, type EvidenceScoreBreakdown, type RecommendMode } from './recommendMode';
+import { createModePickCache, DEFAULT_EDGE_SHRINK_K, engineRankDelta, modeAlpha, modeEngineOptions, reorderByEvidence, reorderByRoleWinrate, resolveVisibleRecReason, type EvidenceScoreBreakdown, type RecommendMode } from './recommendMode';
+import { createSharedEvidenceContext } from './evidenceContext';
+import { btBetaOf, computePickWinProbDelta, getBtArtifact } from '../utils/btArtifact';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
@@ -98,12 +100,20 @@ const tonePts = (n: number) => (n >= 0.5 ? 'text-emerald-300' : n <= -0.5 ? 'tex
 
 export type OverlayRec = PersonalizedRecommendation & { evidence?: EvidenceScoreBreakdown };
 
-export const RecList = memo(function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false, collapsed, onToggle, emptyText, role, ladderByChamp, blindByChamp, ladderNotice, recommendMode, engineRanks, defaultOpenId }: { testid: string; title: string; recs: OverlayRec[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean; collapsed: boolean; onToggle: () => void; emptyText?: string; role?: Role | null; ladderByChamp?: ReadonlyMap<string, LadderRoleInfo>; blindByChamp?: ReadonlyMap<string, BlindPickSafety | null>; ladderNotice?: LadderNotice; recommendMode?: RecommendMode; engineRanks?: ReadonlyMap<string, number>; defaultOpenId?: string }) {
+export const RecList = memo(function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false, collapsed, onToggle, emptyText, role, ladderByChamp, blindByChamp, ladderNotice, recommendMode, engineRanks, defaultOpenId, defaultCompareIds, baseTeamWinProb }: { testid: string; title: string; recs: OverlayRec[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean; collapsed: boolean; onToggle: () => void; emptyText?: string; role?: Role | null; ladderByChamp?: ReadonlyMap<string, LadderRoleInfo>; blindByChamp?: ReadonlyMap<string, BlindPickSafety | null>; ladderNotice?: LadderNotice; recommendMode?: RecommendMode; engineRanks?: ReadonlyMap<string, number>; defaultOpenId?: string; defaultCompareIds?: string[]; baseTeamWinProb?: number | null }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState<string | null>(defaultOpenId ?? null);
+  const [compareIds, setCompareIds] = useState<string[]>(() => (defaultCompareIds ?? []).slice(0, 3));
+  const toggleCompare = useCallback((id: string) => {
+    setCompareIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= 3 ? [...prev.slice(1), id] : [...prev, id]));
+  }, []);
   const top = useMemo(() => recs.reduce((m, r) => Math.max(m, r.overallScore ?? r.baseScore), 0), [recs]);
   const showModeMeta = !isBan && !!recommendMode && recommendMode !== 'engine';
   const isEvidenceMode = !isBan && recommendMode === 'evidence';
+  const compareItems = useMemo(
+    () => (isBan ? [] : compareIds.map((id) => recs.find((r) => r.championId === id)).filter((r): r is OverlayRec => !!r)),
+    [isBan, compareIds, recs],
+  );
   const heading = (
     <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 mb-1">
       <button type="button" data-testid={`${testid}-toggle`} aria-expanded={!collapsed} onClick={onToggle} className="text-[10px] uppercase text-lo-silver/80 hover:text-lo-gold flex items-center gap-1"><span className="inline-block w-2">{collapsed ? '▸' : '▾'}</span>{title}<span className="text-lo-silver/50">({recs.length})</span></button>
@@ -150,6 +160,50 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
   return (
     <section data-testid={testid}>
       {heading}
+      {!isBan && compareItems.length >= 2 && (
+        <div data-testid="overlay-compare-strip" className="mb-1.5 rounded border border-lo-gold/40 bg-black/35 p-1.5 text-[10px]">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="text-[9px] uppercase tracking-wide text-lo-gold font-semibold">{t('ovl.compare.title', { n: compareItems.length })}</span>
+            <button type="button" data-testid="overlay-compare-clear" onClick={() => setCompareIds([])} className="text-[9px] text-lo-silver hover:text-lo-gold underline">{t('ovl.compare.clear')}</button>
+          </div>
+          <div className="grid gap-1" style={{ gridTemplateColumns: `auto repeat(${compareItems.length}, minmax(0, 1fr))` }}>
+            <span />
+            {compareItems.map((item) => {
+              const ci = champ(item.championId);
+              return (
+                <div key={item.championId} className="flex items-center gap-1 min-w-0 font-bold text-lo-beige">
+                  <ChampIcon champ={ci} size={18} />
+                  <span className="truncate">{ci?.name ?? item.championId}</span>
+                </div>
+              );
+            })}
+            <span className="text-lo-silver/70">{t('ovl.compare.wr')}</span>
+            {compareItems.map((item) => {
+              const lri = role ? (ladderByChamp ? ladderByChamp.get(item.championId) ?? null : ladderRole(item.championId, role)) : null;
+              return <span key={item.championId} className="tabular-nums">{lri ? `${(lri.winRate * 100).toFixed(1)}%` : '–'}</span>;
+            })}
+            <span className="text-lo-silver/70">{t('ovl.compare.lane')}</span>
+            {compareItems.map((item) => {
+              const v = item.evidence?.lanePts;
+              return <span key={item.championId} className={`tabular-nums ${typeof v === 'number' ? tonePts(v) : toneAbs(absScore(item.laneScore, item.deltaLane))}`}>{typeof v === 'number' ? fmtPts(v) : (absScore(item.laneScore, item.deltaLane) ?? '–')}</span>;
+            })}
+            <span className="text-lo-silver/70">{t('ovl.compare.cross')}</span>
+            {compareItems.map((item) => {
+              const v = item.evidence ? item.evidence.crossPts + item.evidence.synergyPts : null;
+              return <span key={item.championId} className={`tabular-nums ${typeof v === 'number' ? tonePts(v) : 'text-lo-silver'}`}>{typeof v === 'number' ? fmtPts(v) : '–'}</span>;
+            })}
+            <span className="text-lo-silver/70">{t('ovl.compare.blind')}</span>
+            {compareItems.map((item) => {
+              const bsi = blindByChamp?.get(item.championId) ?? null;
+              return <span key={item.championId} className="tabular-nums truncate">{bsi ? `${bsi.score}/100` : '–'}</span>;
+            })}
+            <span className="text-lo-silver/70">{t('ovl.compare.you')}</span>
+            {compareItems.map((item) => (
+              <span key={item.championId} className={`tabular-nums ${tonePts(item.personal.bonus)}`}>{fmtPts(item.personal.bonus)}</span>
+            ))}
+          </div>
+        </div>
+      )}
       {cfg.showScores && recs.length > 0 && (
         <div className="flex items-center gap-2 px-1.5 text-[9px] uppercase text-lo-silver/60">
           <span className="w-3" /><span className="w-[34px]" /><span className="flex-1" />
@@ -281,6 +335,14 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
                           </div>
                         ))}
                       </div>
+                      {(() => {
+                        const d = computePickWinProbDelta({ baseTeamWinProb, candidateEvidencePts: ev.totalEvidencePts });
+                        return d ? (
+                          <div data-testid="overlay-winprob-delta" className={`text-[9px] tabular-nums font-medium ${tonePts(d.deltaPp)}`}>
+                            {t('ovl.ev.deltaP', { v: fmtPts(d.deltaPp) })}
+                          </div>
+                        ) : null;
+                      })()}
                       <div className="text-[9px] text-lo-silver/70 tabular-nums">{t('ovl.ev.sample', { g: ev.roleGames, p: ev.pairCount })}</div>
                     </div>
                   )}
@@ -311,6 +373,17 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
                   {r.enemyResponseRisk && <p><b className="text-red-300">{t('ovl.det.risk')}</b> {r.enemyResponseRisk}</p>}
                   {r.marginalTradeOff && <p><b className="text-lo-gold">{t('ovl.det.tradeoff')}</b> {r.marginalTradeOff}</p>}
                   {personal && r.personal.note && <p><b className="text-sky-300">{t('ovl.det.you')}</b> {r.personal.note}{r.personal.bonus ? ` (${sgn(r.personal.bonus)})` : ''}</p>}
+                  {showModeMeta && recs.length >= 2 && (
+                    <button
+                      type="button"
+                      data-testid="overlay-compare-toggle"
+                      aria-pressed={compareIds.includes(r.championId)}
+                      onClick={() => toggleCompare(r.championId)}
+                      className={`px-1.5 py-0.5 rounded border text-[9px] ${compareIds.includes(r.championId) ? 'border-lo-gold text-lo-gold bg-lo-gold/10' : 'border-white/15 text-lo-silver hover:text-lo-gold'}`}
+                    >
+                      {t('ovl.compare.toggle')}
+                    </button>
+                  )}
                 </div>
               )}
             </li>
@@ -552,39 +625,35 @@ export default function OverlayApp() {
         const inf = st.inferredEnemyRoles?.find((x) => x.championId === id);
         return { championId: id, role: null, posteriors: inf?.posteriors };
       });
-      const blindMap = new Map<string, BlindPickSafety | null>();
-      const getBlind = (id: string, role: Role): BlindPickSafety | null => {
-        if (!relReady) return null;
-        const k = `${id}@${role}`;
-        if (blindMap.has(k)) return blindMap.get(k) ?? null;
-        const res = computeBlindPickSafety(id, role);
-        blindMap.set(k, res);
-        return res;
-      };
-      const evLookup = ladderEvidenceLookup({
-        blindScoreOf: (id, role) => getBlind(id, role)?.score ?? null,
+      const evCtx = createSharedEvidenceContext({
+        relReady,
+        useLanePrior: tlReady,
+        btArtifact: getBtArtifact(),
       });
       const ordered = reorderByEvidence(
         cached.engineRecs,
         st.myRole,
         1.0,
         { allies: alliesCtx, enemies: enemiesCtx, enemyPickCount: st.enemyPickCount },
-        evLookup,
+        evCtx.lookup,
       );
-      return { recs: ordered, engineRanks: cached.engineRanks, blindMap, failed: false };
+      return { recs: ordered, engineRanks: cached.engineRanks, blindMap: evCtx.blindMap, failed: false };
     }
     const ordered = reorderByRoleWinrate(cached.engineRecs, st.myRole, modeAlpha(cfg.recommendMode), undefined, DEFAULT_EDGE_SHRINK_K);
     return { recs: ordered, engineRanks: cached.engineRanks, blindMap: new Map(), failed: false };
-  }, [draftKey, champions, cfg.recommendMode, relReady]);
+  }, [draftKey, champions, cfg.recommendMode, relReady, tlReady]);
 
   const pickRecs: OverlayRec[] = useMemo(() => {
     if (basePickResult.recs.length === 0) return [];
     const isEvidence = cfg.recommendMode === 'evidence';
+    const myRole = stateRef.current?.myRole ?? null;
     let out: OverlayRec[] = profile.hasData
       ? personalizeRecommendations(basePickResult.recs, profile, cfg.masteryWeight, {
           preserveModeOrder: isEvidence, // fuera del modo experimental 'evidence' se conserva el comportamiento medido/previo (la maestría reordena)
           useResidualBonus: isEvidence,
           maxPersonalBonus: isEvidence ? 2.0 : undefined,
+          role: isEvidence ? myRole : null,
+          baselineWrOf: isEvidence ? (id, r) => ladderRole(id, r)?.winRate ?? null : undefined,
         })
       : basePickResult.recs.map((r) => ({
           ...r,
@@ -652,12 +721,15 @@ export default function OverlayApp() {
         .filter((a) => !a.isMe && (a.championId || a.intentChampionId))
         .map((a) => ({ championId: (a.championId ?? a.intentChampionId) as string, role: a.role }));
       // Bans por impacto: experimental, solo en modo 'evidence' (sin medición fuera de muestra todavía).
+      const artifact = getBtArtifact();
       const impact = cfg.recommendMode !== 'evidence' ? [] : rankImpactBans({
         championIds: champions.map((c) => c.id),
         excludedIds: excluded,
         myChampionId: meSlot?.championId ?? meSlot?.intentChampionId ?? null,
         myRole: st.myRole,
         allies: allyTargets,
+        inferredEnemyRoles: st.inferredEnemyRoles,
+        btBetaOf: artifact ? (id, r) => btBetaOf(id, r, artifact) : undefined,
         limit: cfg.bans,
       });
       if (impact.length >= Math.min(3, cfg.bans)) {
@@ -670,7 +742,9 @@ export default function OverlayApp() {
             baseScore: b.score,
             reasoning: b.reason === 'counter' && b.counterThreatPts !== null
               ? t('ovl.ban.impactCounter', { diff: b.counterThreatPts.toFixed(1), pr: b.pickRate.toFixed(1), role: ROLE_ES[b.topRole] })
-              : t('ovl.ban.impactMeta', { pr: b.pickRate.toFixed(1), wr: (b.winRate * 100).toFixed(1), role: ROLE_ES[b.topRole] }),
+              : b.reason === 'team_counter'
+                ? t('ovl.ban.impactTeamCounter', { pr: b.pickRate.toFixed(1), role: ROLE_ES[b.topRole] })
+                : t('ovl.ban.impactMeta', { pr: b.pickRate.toFixed(1), wr: (b.winRate * 100).toFixed(1), role: ROLE_ES[b.topRole] }),
             personal: { comfort: 'KNOWN' as ComfortLevel, bonus: 0, note: '' },
           } as PersonalizedRecommendation)),
           failed: false,
@@ -904,7 +978,7 @@ export default function OverlayApp() {
               {!wide && bansEl}
 
               {wide && state.myRole ? (
-                <OverlayDashboard state={state} champ={champ} recs={pickRecs} banRecs={bansOpen ? banRecs : []} profile={profile} personal={profile.hasData} allyIds={allyIds} showBuild={showBuild || (wide && draftDone && tab === 'auto')} autoImport={cfg.autoImport && draftDone} />
+                <OverlayDashboard state={state} champ={champ} recs={pickRecs} banRecs={bansOpen ? banRecs : []} profile={profile} personal={profile.hasData} allyIds={allyIds} showBuild={showBuild || (wide && draftDone && tab === 'auto')} autoImport={cfg.autoImport && draftDone} recommendMode={cfg.recommendMode} />
               ) : showVs ? (
                 <OverlayVs
                   allies={ROLE_ORDER.map((role, i) => { const a = state.allies.find((x) => x.role === role) ?? state.allies[i]; return a?.championId ? { id: a.championId, role, isMe: !!a.isMe } : null; }).filter((x): x is { id: string; role: Role; isMe: boolean } => !!x)}

@@ -14,16 +14,18 @@ const MIN_GAMES = 40;
 
 export interface ImpactBanCandidate {
   championId: string;
-  /** Puntaje de impacto total (escala relativa positiva, típicamente 0–100). */
+  /** Relative impact score (0–100). */
   score: number;
-  /** Rol más peligroso del campeón. */
+  /** Most dangerous role for this ban candidate. */
   topRole: Role;
   winRate: number;
   pickRate: number;
-  /** Penalización esperada contra tu pick/hover en puntos WR (negativo = te gana). Null si no aplica. */
+  /** Expected counter penalty vs your pick/hover in WR pts (negative = beats you). Null if N/A. */
   counterThreatPts: number | null;
   games: number;
-  reason: 'counter' | 'meta_impact';
+  reason: 'counter' | 'team_counter' | 'meta_impact';
+  /** Probability [0..1] that the enemy team can still fill `topRole`. */
+  openRoleProb?: number;
 }
 
 export interface ImpactBanOptions {
@@ -31,15 +33,46 @@ export interface ImpactBanOptions {
   excludedIds?: ReadonlySet<string>;
   myChampionId?: string | null;
   myRole?: Role | null;
-  /** Aliados con pick o hover confirmado para cubrir también sus peores counters reales. */
+  /** Ally picks or hovers to also cover severe counters. */
   allies?: ReadonlyArray<{ championId: string; role: Role | null }>;
+  /** Posterior role distributions of already-revealed enemies; used to avoid banning locked roles. */
+  inferredEnemyRoles?: ReadonlyArray<{ posteriors: Readonly<Record<Role, number>> }>;
+  /** Optional deconfounded BT strength (logit units) to replace raw shrunk WR when available. */
+  btBetaOf?: (championId: string, role: Role) => number | null;
   limit?: number;
+}
+
+/**
+ * Computes marginal probability that each role is still open for the enemy team,
+ * given posterior role distributions of already-picked enemies.
+ * Clamped to [0, 1]; when no enemies are revealed, every role returns 1.0.
+ */
+export function openRoleProbabilities(
+  inferredEnemyRoles?: ReadonlyArray<{ posteriors: Readonly<Record<Role, number>> }>,
+): Record<Role, number> {
+  const taken: Record<Role, number> = { TOP: 0, JUNGLE: 0, MID: 0, ADC: 0, SUPPORT: 0 };
+  if (inferredEnemyRoles && inferredEnemyRoles.length > 0) {
+    for (const inf of inferredEnemyRoles) {
+      for (const r of ROLES) {
+        const p = inf.posteriors[r] ?? 0;
+        if (Number.isFinite(p) && p > 0) taken[r] += p;
+      }
+    }
+  }
+  return {
+    TOP: Math.round(Math.max(0, Math.min(1, 1 - taken.TOP)) * 1000) / 1000,
+    JUNGLE: Math.round(Math.max(0, Math.min(1, 1 - taken.JUNGLE)) * 1000) / 1000,
+    MID: Math.round(Math.max(0, Math.min(1, 1 - taken.MID)) * 1000) / 1000,
+    ADC: Math.round(Math.max(0, Math.min(1, 1 - taken.ADC)) * 1000) / 1000,
+    SUPPORT: Math.round(Math.max(0, Math.min(1, 1 - taken.SUPPORT)) * 1000) / 1000,
+  };
 }
 
 export function rankImpactBans(opts: ImpactBanOptions): ImpactBanCandidate[] {
   if (!ladderAvailable()) return [];
   const excluded = opts.excludedIds ?? new Set<string>();
   const limit = Math.max(1, opts.limit ?? 6);
+  const openProb = openRoleProbabilities(opts.inferredEnemyRoles);
   const targets: Array<{ championId: string; role: Role; weight: number }> = [];
   if (opts.myChampionId && opts.myRole) {
     targets.push({ championId: opts.myChampionId, role: opts.myRole, weight: 1.0 });
@@ -63,17 +96,21 @@ export function rankImpactBans(opts: ImpactBanOptions): ImpactBanCandidate[] {
     let totalImpact = 0;
 
     for (const role of ROLES) {
+      const roleOpen = openProb[role];
+      if (roleOpen <= 0.05) continue;
       const s = ladderChampionStats(id, role);
       const pr = ladderRolePickRate(id, role) ?? 0;
       if (!s || s.games < MIN_GAMES || pr < 0.8) continue;
       const shrunkWr = (s.wins + 0.5 * SHRINK_K) / (s.games + SHRINK_K);
-      const adv = Math.max(0, shrunkWr - 0.5);
-      const roleImp = pr * adv; // (% pick) × (ventaja WR)
+      const btB = opts.btBetaOf ? opts.btBetaOf(id, role) : null;
+      const effWr = btB !== null && Number.isFinite(btB) ? 1 / (1 + Math.exp(-btB)) : shrunkWr;
+      const adv = Math.max(0, effWr - 0.5);
+      const roleImp = pr * adv * roleOpen;
       totalImpact += roleImp;
       if (roleImp >= bestRoleImpact) {
         bestRoleImpact = roleImp;
         bestRole = role;
-        bestWr = shrunkWr;
+        bestWr = effWr;
         bestPr = pr;
         bestGames = s.games;
       }
@@ -81,9 +118,12 @@ export function rankImpactBans(opts: ImpactBanOptions): ImpactBanCandidate[] {
 
     if (!bestRole) continue;
     let counterThreatPts: number | null = null;
-    let counterBoost = 0;
+    let myCounterBoost = 0;
+    let teamCounterBoost = 0;
     if (relOk) {
       for (const tgt of targets) {
+        const roleOpen = openProb[tgt.role];
+        if (roleOpen <= 0.05) continue;
         const st = ladderVs(tgt.championId, tgt.role, id, tgt.role);
         if (!st || st.raw < 15) continue;
         const myWrVs = (st.winRate * st.games + 0.5 * 30) / (st.games + 30);
@@ -92,15 +132,23 @@ export function rankImpactBans(opts: ImpactBanOptions): ImpactBanCandidate[] {
           if (tgt.weight === 1.0 && (counterThreatPts === null || diffPts < counterThreatPts)) {
             counterThreatPts = Math.round(diffPts * 10) / 10;
           }
-          // Escalar por cuánto se juega ese rival en el rol para no banear counters rarísimos
           const oppPr = Math.min(20, Math.max(1, ladderRolePickRate(id, tgt.role) ?? 1));
-          counterBoost += (-diffPts / 100) * oppPr * 1.4 * tgt.weight;
+          const boost = (-diffPts / 100) * oppPr * 1.4 * tgt.weight * roleOpen;
+          if (tgt.weight === 1.0) myCounterBoost += boost;
+          else teamCounterBoost += boost;
         }
       }
     }
 
-    const rawImpact = totalImpact + counterBoost;
+    const totalCounterBoost = myCounterBoost + teamCounterBoost;
+    const rawImpact = totalImpact + totalCounterBoost;
     if (rawImpact <= 0.005) continue;
+    const reason: ImpactBanCandidate['reason'] =
+      myCounterBoost > totalImpact * 0.5 && counterThreatPts !== null
+        ? 'counter'
+        : teamCounterBoost > totalImpact * 0.5 && teamCounterBoost >= myCounterBoost
+          ? 'team_counter'
+          : 'meta_impact';
     raw.push({
       championId: id,
       topRole: bestRole,
@@ -108,7 +156,8 @@ export function rankImpactBans(opts: ImpactBanOptions): ImpactBanCandidate[] {
       pickRate: bestPr,
       counterThreatPts,
       games: bestGames,
-      reason: counterBoost > totalImpact * 0.5 && counterThreatPts !== null ? 'counter' : 'meta_impact',
+      reason,
+      openRoleProb: openProb[bestRole],
       rawImpact,
     });
   }
@@ -123,6 +172,8 @@ export function rankImpactBans(opts: ImpactBanOptions): ImpactBanCandidate[] {
     counterThreatPts: x.counterThreatPts,
     games: x.games,
     reason: x.reason,
+    openRoleProb: x.openRoleProb,
     score: Math.round((x.rawImpact / topRaw) * 100),
   }));
 }
+

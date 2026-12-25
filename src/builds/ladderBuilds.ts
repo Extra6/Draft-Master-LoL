@@ -58,6 +58,48 @@ export function getChampionPatchStatus(
   return { changedPatches, bigPatches, hasRecentChange, hasBigChange, latestPatch, hasOlderPatchData, confidence };
 }
 
+/**
+ * Links item balance changes in `patchChanges.json` to champion confidence using real core item
+ * pick rates from `ladderBuilds.json` (items bought in >= `coreShareMin` of games).
+ * Zero hardcoded champion-to-item mappings.
+ */
+export function getItemAdjustedChampionConfidence(
+  championId: string,
+  role: Role,
+  opts: {
+    build?: CompactBuild | null;
+    changes?: PatchChanges;
+    coreShareMin?: number;
+  } = {},
+): { confidence: ChampionPatchStatus['confidence']; affectedCoreItemIds: number[]; baseConfidence: ChampionPatchStatus['confidence'] } {
+  const changes = opts.changes ?? PC_DATA;
+  const build = opts.build !== undefined ? opts.build : getLadderBuild(championId, role);
+  const baseStatus = getChampionPatchStatus(championId, build, changes);
+  const coreShareMin = opts.coreShareMin ?? 0.35;
+  const affectedCoreItemIds: number[] = [];
+
+  if (build && build.n >= MIN_LOW_SAMPLE_BUILD_GAMES && Array.isArray(build.items)) {
+    const buildPatches = Object.keys(build.patches ?? {});
+    const oldestBuildPatchKey = buildPatches.length > 0 ? Math.min(...buildPatches.map(patchNum)) : 0;
+    for (const [itemId, count] of build.items) {
+      if (count / build.n < coreShareMin) continue;
+      const itemChanged = changes.items[String(itemId)];
+      if (!itemChanged || itemChanged.length === 0) continue;
+      const hasNewerChange = oldestBuildPatchKey === 0 || itemChanged.some((p) => patchNum(p) > oldestBuildPatchKey);
+      if (hasNewerChange) affectedCoreItemIds.push(itemId);
+    }
+  }
+
+  let confidence: ChampionPatchStatus['confidence'] = baseStatus.confidence;
+  if (affectedCoreItemIds.length >= 2) {
+    confidence = 'LOW';
+  } else if (affectedCoreItemIds.length === 1) {
+    confidence = baseStatus.confidence === 'NORMAL' ? 'REDUCED' : 'LOW';
+  }
+
+  return { confidence, affectedCoreItemIds, baseConfidence: baseStatus.confidence };
+}
+
 /** Detecta incompatibilidad clara al reusar la build del rol principal en un rol secundario (p. ej. core letalidad/jungle en SUPPORT). */
 export function isFallbackIncompatible(
   primaryBuild: CompactBuild | null,

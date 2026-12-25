@@ -140,3 +140,25 @@ export function rankTierWeight(rank: string | null | undefined): number {
     default: return 1.0;
   }
 }
+
+/**
+ * Estimates a cross-patch drift multiplier (>= 1.0) from recent per-patch win rates.
+ * When a champion swings sharply across consecutive patches, increasing shrinkage K prevents
+ * over-trusting stale or volatile patch estimates. Zero hardcoded champions or patch names.
+ */
+export function computePatchDriftFactor(
+  patchWinRates: ReadonlyArray<{ winRate: number; games: number }>,
+  minGamesPerPatch = 30,
+): number {
+  const valid = patchWinRates.filter(
+    (p) => Number.isFinite(p.winRate) && Number.isFinite(p.games) && p.games >= minGamesPerPatch,
+  );
+  if (valid.length < 2) return 1.0;
+  const mean = valid.reduce((s, p) => s + p.winRate, 0) / valid.length;
+  const variance = valid.reduce((s, p) => s + (p.winRate - mean) ** 2, 0) / (valid.length - 1);
+  const std = Math.sqrt(variance);
+  // Standard deviation above 1.5 percentage points starts raising K smoothly (capped at 2.2x).
+  if (std <= 0.015) return 1.0;
+  return Math.round(Math.min(2.2, 1 + (std - 0.015) * 25) * 100) / 100;
+}
+

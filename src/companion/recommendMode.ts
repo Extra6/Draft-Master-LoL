@@ -1,5 +1,5 @@
 import type { Role } from '../types';
-import { getChampionPatchStatus } from '../builds/ladderBuilds';
+import { getItemAdjustedChampionConfidence } from '../builds/ladderBuilds';
 import { ladderChampionEdge, ladderChampionStats } from '../utils/ladderMeta';
 import { ladderRelationsAvailable, ladderVs, ladderWith } from '../utils/ladderRelations';
 import {
@@ -11,6 +11,8 @@ import {
   safeLogit,
   shrunkPairResidual,
 } from '../utils/empiricalResiduals';
+import { btAllyResidual, btBetaOf, btCrossResidual, type BtArtifact } from '../utils/btArtifact';
+import { priorEnhancedMatchupResidual } from '../research/laneSignals';
 
 /**
  * Modo de recomendación de picks del overlay.
@@ -264,14 +266,51 @@ export interface EvidenceWeights {
   engine: number;
 }
 
+/**
+ * Aligned with Run 6 common-cohort measurements:
+ *  - cross-enemy matchups (`cross`) carry stronger predictive signal than ally synergy alone;
+ *  - ally synergy is down-weighted (still informative for botlane duos via `evidenceWeightsForRoleAndPhase`);
+ *  - heuristic engine score receives minimal weight so it cannot drown empirical evidence.
+ */
 export const DEFAULT_EVIDENCE_WEIGHTS: EvidenceWeights = {
   role: 1.0,
   lane: 0.75,
-  synergy: 0.45,
-  cross: 0.35,
+  synergy: 0.2,
+  cross: 0.65,
   blind: 0.35,
-  engine: 0.25,
+  engine: 0.1,
 };
+
+/**
+ * Role- and phase-adaptive evidence weights (purely parametric; zero hardcoded champion lists).
+ * - Botlane roles (ADC/SUPPORT) retain slightly higher ally synergy weight for 2v2 duo coupling.
+ * - Solo lanes (TOP/MID) emphasize direct lane matchups.
+ * - Jungle shifts weight slightly toward cross-map matchups.
+ * - Draft phase shifts weight smoothly from blind-pick safety early to lane/cross late.
+ */
+export function evidenceWeightsForRoleAndPhase(
+  role: Role,
+  enemyPickCount?: number,
+  base: EvidenceWeights = DEFAULT_EVIDENCE_WEIGHTS,
+): EvidenceWeights {
+  const revealedFrac = typeof enemyPickCount === 'number'
+    ? Math.max(0, Math.min(1, enemyPickCount / 5))
+    : 0.6;
+  const hiddenFrac = 1 - revealedFrac;
+  const isBotDuo = role === 'ADC' || role === 'SUPPORT';
+  const isSoloLane = role === 'TOP' || role === 'MID';
+  const laneRoleMul = isSoloLane ? 1.15 : role === 'JUNGLE' ? 0.9 : 1.0;
+  const crossRoleMul = role === 'JUNGLE' ? 1.2 : isBotDuo ? 0.95 : 1.05;
+  const synRoleMul = isBotDuo ? 1.65 : role === 'JUNGLE' ? 1.15 : 0.75;
+  return {
+    role: base.role,
+    lane: Math.round(base.lane * laneRoleMul * (0.7 + 0.55 * revealedFrac) * 1000) / 1000,
+    cross: Math.round(base.cross * crossRoleMul * (0.65 + 0.55 * revealedFrac) * 1000) / 1000,
+    synergy: Math.round(base.synergy * synRoleMul * 1000) / 1000,
+    blind: Math.round(base.blind * hiddenFrac * 1000) / 1000,
+    engine: base.engine,
+  };
+}
 
 export interface EvidenceLookup {
   roleEdge: (id: string, role: Role) => { edge: number; games: number } | null;
@@ -290,7 +329,7 @@ export function defaultEvidenceLookup(): EvidenceLookup {
       const s = ladderChampionStats(id, role);
       if (!s || s.games < LADDER_EDGE_MIN_GAMES) return null;
       const baseK = LADDER_EDGE_BASE_K + DEFAULT_EDGE_SHRINK_K;
-      const totalK = patchAdjustedShrinkK(baseK, getChampionPatchStatus(id).confidence);
+      const totalK = patchAdjustedShrinkK(baseK, getItemAdjustedChampionConfidence(id, role).confidence);
       const wr = (s.wins + 0.5 * totalK) / (s.games + totalK);
       return { edge: wr - 0.5, games: s.games };
     },
@@ -303,33 +342,67 @@ export function defaultEvidenceLookup(): EvidenceLookup {
  * - Residuos jerárquicos: encoge cada par hacia la expectativa `σ(logit(wrA) ± logit(wrB))`, NO hacia `0.50`.
  */
 export function ladderEvidenceLookup(
-  opts: { pairShrinkK?: number; minPairRaw?: number; blindScoreOf?: (id: string, role: Role) => number | null } = {},
+  opts: {
+    pairShrinkK?: number;
+    minPairRaw?: number;
+    blindScoreOf?: (id: string, role: Role) => number | null;
+    /** Uses continuous @10 lane signals as a low-variance Bayesian prior for sparse matchups (15–80 games). */
+    useLanePrior?: boolean;
+    /** Optional pre-trained Bradley-Terry / PairLogistic artifact for deconfounded strength & pair residuals. */
+    btArtifact?: BtArtifact | null;
+  } = {},
 ): EvidenceLookup {
   const pairK = opts.pairShrinkK ?? 35;
   const minRaw = opts.minPairRaw ?? 15;
+  const useLanePrior = Boolean(opts.useLanePrior);
+  const bt = opts.btArtifact ?? null;
   const shrunkRoleWr = (id: string, role: Role): { wr: number; games: number } | null => {
     const s = ladderChampionStats(id, role);
     if (!s || s.games < LADDER_EDGE_MIN_GAMES) return null;
     const baseK = LADDER_EDGE_BASE_K + DEFAULT_EDGE_SHRINK_K;
-    const totalK = patchAdjustedShrinkK(baseK, getChampionPatchStatus(id).confidence);
+    const totalK = patchAdjustedShrinkK(baseK, getItemAdjustedChampionConfidence(id, role).confidence);
     return { wr: (s.wins + 0.5 * totalK) / (s.games + totalK), games: s.games };
   };
   return {
     roleEdge(id, role) {
       const r = shrunkRoleWr(id, role);
+      const btB = bt ? btBetaOf(id, role, bt) : null;
+      if (btB !== null) {
+        // Blend deconfounded BT strength (mapped logit -> wr delta) when available; retain ladder sample count.
+        const btEdge = 1 / (1 + Math.exp(-btB)) - 0.5;
+        return { edge: btEdge, games: r?.games ?? bt!.meta.trainMatches };
+      }
       return r ? { edge: r.wr - 0.5, games: r.games } : null;
     },
     laneResidualLogit(id, role, enemyId, enemyRole) {
+      if (bt) {
+        const btC = btCrossResidual(id, role, enemyId, enemyRole, bt);
+        if (btC !== null) {
+          const games = ladderRelationsAvailable() ? (ladderVs(id, role, enemyId, enemyRole)?.raw ?? 0) : 0;
+          return { residualLogit: btC, games };
+        }
+      }
       if (!ladderRelationsAvailable()) return null;
       const st = ladderVs(id, role, enemyId, enemyRole);
       if (!st || st.raw < minRaw) return null;
       const myWr = shrunkRoleWr(id, role)?.wr ?? 0.5;
       const oppWr = shrunkRoleWr(enemyId, enemyRole)?.wr ?? 0.5;
       const prior = expectedMatchupWinRate(myWr, oppWr);
+      if (useLanePrior && role === enemyRole && st.raw <= 80) {
+        const pe = priorEnhancedMatchupResidual(id, role, enemyId, st.winRate * st.games, st.games, prior, pairK);
+        return { residualLogit: pe.residualLogit, games: st.raw };
+      }
       const res = shrunkPairResidual(st.winRate * st.games, st.games, prior, pairK);
       return { residualLogit: res.residualLogit, games: st.raw };
     },
     synergyResidualLogit(id, role, allyId, allyRole) {
+      if (bt) {
+        const btA = btAllyResidual(id, role, allyId, allyRole, bt);
+        if (btA !== null) {
+          const games = ladderRelationsAvailable() ? (ladderWith(id, role, allyId, allyRole)?.raw ?? 0) : 0;
+          return { residualLogit: btA, games };
+        }
+      }
       if (!ladderRelationsAvailable()) return null;
       const st = ladderWith(id, role, allyId, allyRole);
       if (!st || st.raw < minRaw) return null;
@@ -343,7 +416,7 @@ export function ladderEvidenceLookup(
       if (!opts.blindScoreOf) return null;
       const sc = opts.blindScoreOf(id, role);
       if (sc === null || !Number.isFinite(sc)) return null;
-      // Escala conservadora: 50 = neutro, 60 (+10) ≈ +0.06 logit (~+1.5 pp WR).
+      // Conservative scaling: 50 = neutral, 60 (+10) ≈ +0.06 logit (~+1.5 pp WR).
       return ((sc - 50) / 10) * 0.06;
     },
   };
@@ -375,19 +448,9 @@ export function computeEvidenceScore(
   weights: Partial<EvidenceWeights> = {},
 ): EvidenceScoreBreakdown {
   const baseW = { ...DEFAULT_EVIDENCE_WEIGHTS, ...weights };
-  const revealedCount = typeof ctx.enemyPickCount === 'number'
-    ? ctx.enemyPickCount
-    : (ctx.enemies?.length ?? 0);
-  const revealedFrac = Math.max(0, Math.min(1, revealedCount / 5));
-  const hiddenFrac = 1 - revealedFrac;
-  const w: EvidenceWeights = {
-    role: baseW.role,
-    lane: baseW.lane * (typeof ctx.enemyPickCount === 'number' ? 0.7 + 0.55 * revealedFrac : 1),
-    cross: baseW.cross * (typeof ctx.enemyPickCount === 'number' ? 0.6 + 0.6 * revealedFrac : 1),
-    synergy: baseW.synergy,
-    blind: baseW.blind * (typeof ctx.enemyPickCount === 'number' ? hiddenFrac : 0),
-    engine: baseW.engine,
-  };
+  const w: EvidenceWeights = typeof ctx.enemyPickCount === 'number'
+    ? evidenceWeightsForRoleAndPhase(role, ctx.enemyPickCount, baseW)
+    : baseW;
 
   const roleData = lookup.roleEdge(championId, role);
   const roleWr = roleData ? 0.5 + roleData.edge : 0.5;

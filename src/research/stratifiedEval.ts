@@ -123,3 +123,44 @@ export function pairedBrierDiffCI(
     ciHigh: Math.round((mean + half) * 100000) / 100000,
   };
 }
+
+/** Groups observations into ADC vs non-ADC roles to track whether role-specific models diverge on bot carry drafts. */
+export function summarizeAdcVsOthers(
+  obs: readonly StratifiedObservation[],
+): { adc: BucketMetrics; nonAdc: BucketMetrics; deltaBrier: number } {
+  const adc: StratifiedObservation[] = [];
+  const nonAdc: StratifiedObservation[] = [];
+  for (const o of obs) {
+    if (o.role === 'ADC') adc.push(o);
+    else nonAdc.push(o);
+  }
+  const adcM = summarizeBucket(adc);
+  const nonAdcM = summarizeBucket(nonAdc);
+  return {
+    adc: adcM,
+    nonAdc: nonAdcM,
+    deltaBrier: Math.round((adcM.brier - nonAdcM.brier) * 100000) / 100000,
+  };
+}
+
+/** Paired comparison of top-half winrate lift (`deltaPct`) between two rankers evaluated on the exact same drafts. */
+export function pairedDeltaPctSummary(
+  obsA: readonly StratifiedObservation[],
+  obsB: readonly StratifiedObservation[],
+): { n: number; deltaPctA: number | null; deltaPctB: number | null; liftDiffPp: number | null; disagreements: number } {
+  const n = Math.min(obsA.length, obsB.length);
+  if (n === 0) return { n: 0, deltaPctA: null, deltaPctB: null, liftDiffPp: null, disagreements: 0 };
+  const aSlice = obsA.slice(0, n);
+  const bSlice = obsB.slice(0, n);
+  let disagreements = 0;
+  for (let i = 0; i < n; i++) {
+    if (typeof aSlice[i].inTopHalf === 'boolean' && typeof bSlice[i].inTopHalf === 'boolean' && aSlice[i].inTopHalf !== bSlice[i].inTopHalf) {
+      disagreements++;
+    }
+  }
+  const deltaPctA = summarizeBucket(aSlice).deltaPct;
+  const deltaPctB = summarizeBucket(bSlice).deltaPct;
+  const liftDiffPp = deltaPctA !== null && deltaPctB !== null ? Math.round((deltaPctB - deltaPctA) * 100) / 100 : null;
+  return { n, deltaPctA, deltaPctB, liftDiffPp, disagreements };
+}
+

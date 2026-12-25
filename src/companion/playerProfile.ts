@@ -20,6 +20,14 @@ export interface LcuProfileRaw { mastery: LcuMasteryEntry[]; games: LcuMatchGame
 
 export type ComfortLevel = 'MAIN' | 'COMFORT' | 'KNOWN' | 'NONE';
 
+export interface RoleChampHistory {
+  games: number;
+  wins: number;
+  winRate: number | null;
+  weightedGames: number;
+  weightedWins: number;
+}
+
 export interface ChampionComfort {
   championId: string;
   level: number;
@@ -31,6 +39,59 @@ export interface ChampionComfort {
   comfort: ComfortLevel;
   /** 0-100 */
   score: number;
+  /** Role-specific recent history with time decay and queue weighting (optional for legacy fixtures). */
+  byRole?: Partial<Record<Role, RoleChampHistory>>;
+}
+
+/** Weight by League queue ID so Ranked games carry more signal than casual modes. Unknown queueId stays neutral (1.0). */
+export function queueWeight(queueId: number | null | undefined): number {
+  if (queueId === null || queueId === undefined) return 1.0;
+  if (queueId === 420 || queueId === 440) return 1.0; // Ranked Solo / Flex
+  if (queueId === 400 || queueId === 430 || queueId === 490) return 0.5; // Normal Draft / Blind / Quickplay
+  return 0.25; // ARAM / rotating modes
+}
+
+const DEFAULT_HISTORY_HALF_LIFE_DAYS = 45;
+
+function accumulateHistoryIntoChampions(
+  champions: Record<string, ChampionComfort>,
+  recent: readonly RecentGame[],
+  now: number,
+  halfLifeDays = DEFAULT_HISTORY_HALF_LIFE_DAYS,
+): void {
+  const touch = (id: string): ChampionComfort => (champions[id] ??= {
+    championId: id, level: 0, points: 0, daysSincePlayed: null, recentGames: 0, recentWins: 0, recentWinRate: null, comfort: 'NONE', score: 0,
+  });
+  for (const g of recent) {
+    if (!g.championId) continue;
+    const c = touch(g.championId);
+    c.recentGames++;
+    if (g.win) c.recentWins++;
+    if (g.role) {
+      const ageDays = g.createdAt ? Math.max(0, (now - g.createdAt) / 86_400_000) : 0;
+      const timeW = halfLifeDays > 0 ? Math.pow(0.5, ageDays / halfLifeDays) : 1;
+      const wt = timeW * queueWeight(g.queueId);
+      const map = (c.byRole ??= {});
+      const entry = (map[g.role] ??= { games: 0, wins: 0, winRate: null, weightedGames: 0, weightedWins: 0 });
+      entry.games++;
+      if (g.win) entry.wins++;
+      entry.weightedGames += wt;
+      if (g.win) entry.weightedWins += wt;
+    }
+  }
+  for (const c of Object.values(champions)) {
+    c.recentWinRate = c.recentGames > 0 ? c.recentWins / c.recentGames : null;
+    if (c.byRole) {
+      for (const e of Object.values(c.byRole)) {
+        if (!e) continue;
+        e.winRate = e.games > 0 ? e.wins / e.games : null;
+        e.weightedGames = Math.round(e.weightedGames * 1000) / 1000;
+        e.weightedWins = Math.round(e.weightedWins * 1000) / 1000;
+      }
+    }
+    const { comfort, score } = comfortFrom(c.level, c.points, c.recentGames, c.recentWinRate);
+    c.comfort = comfort; c.score = score;
+  }
 }
 
 export interface RecentGame {
@@ -120,17 +181,7 @@ export function buildPlayerProfile(raw: LcuProfileRaw | null | undefined, dynami
     c.points = m.championPoints ?? 0;
     c.daysSincePlayed = m.lastPlayTime ? Math.max(0, Math.floor((now - m.lastPlayTime) / 86_400_000)) : null;
   }
-  for (const g of recent) {
-    if (!g.championId) continue;
-    const c = touch(g.championId);
-    c.recentGames++;
-    if (g.win) c.recentWins++;
-  }
-  for (const c of Object.values(champions)) {
-    c.recentWinRate = c.recentGames > 0 ? c.recentWins / c.recentGames : null;
-    const { comfort, score } = comfortFrom(c.level, c.points, c.recentGames, c.recentWinRate);
-    c.comfort = comfort; c.score = score;
-  }
+  accumulateHistoryIntoChampions(champions, recent, now);
 
   const roleCount = new Map<Role, number>();
   for (const g of recent) if (g.role) roleCount.set(g.role, (roleCount.get(g.role) ?? 0) + 1);
@@ -202,23 +253,38 @@ export interface PersonalizeOptions {
   useResidualBonus?: boolean;
   /** Tope absoluto del ajuste personal en puntos equivalentes (default 2.0 cuando `useResidualBonus` es true). */
   maxPersonalBonus?: number;
+  /** Assigned role used to compute role-specific player residual when `useResidualBonus` is enabled. */
+  role?: Role | null;
+  /** Expected baseline win rate (0..1) for the champion in `role` (defaults to 0.50). */
+  baselineWrOf?: (championId: string, role: Role) => number | null;
 }
 
 /**
  * Bono personal expresado en puntos de winrate equivalentes:
- * combina el residuo propio contraído `(W − 0.5·N) / (N + k)` con un micro-prior de comodidad (±0.3 pp).
- * Evita premiar el volumen de maestría cuando el jugador tiene mal winrate con el campeón.
+ * combina el residuo propio contraído `(W − baseline·N) / (N + k)` — preferentemente en el rol asignado
+ * con decaimiento temporal y peso por cola — con un micro-desempate por comodidad (±0.3 pp).
+ * Separa confort de rendimiento: si el residuo propio es negativo (< -0.25 pp), no otorga bono positivo de maestría.
  */
 export function personalPerformanceBonus(
   c: ChampionComfort | undefined,
   k = 10,
   maxBonus = 2.0,
+  roleOpts?: { role?: Role | null; baselineWr?: number | null },
 ): number {
   if (!c || (c.points === 0 && c.recentGames === 0)) return -0.2;
-  const residualPts = c.recentGames > 0
-    ? ((c.recentWins - 0.5 * c.recentGames) / (c.recentGames + k)) * 20
+  const baseline = typeof roleOpts?.baselineWr === 'number' && Number.isFinite(roleOpts.baselineWr)
+    ? Math.min(0.75, Math.max(0.25, roleOpts.baselineWr))
+    : 0.5;
+  const roleEntry = roleOpts?.role ? c.byRole?.[roleOpts.role] : undefined;
+  const useRoleStats = Boolean(roleEntry && roleEntry.weightedGames > 0);
+  const effGames = useRoleStats ? roleEntry!.weightedGames : c.recentGames;
+  const effWins = useRoleStats ? roleEntry!.weightedWins : c.recentWins;
+  const residualPts = effGames > 0
+    ? ((effWins - baseline * effGames) / (effGames + k)) * 20
     : 0;
-  const masteryTie = c.comfort === 'MAIN' ? 0.3 : c.comfort === 'COMFORT' ? 0.15 : c.comfort === 'KNOWN' ? 0 : -0.15;
+  const rawMasteryTie = c.comfort === 'MAIN' ? 0.3 : c.comfort === 'COMFORT' ? 0.15 : c.comfort === 'KNOWN' ? 0 : -0.15;
+  // Never reward raw mastery points when the player's own shrunk residual is clearly negative.
+  const masteryTie = residualPts < -0.25 && rawMasteryTie > 0 ? 0 : rawMasteryTie;
   const raw = residualPts + masteryTie;
   return Math.round(Math.max(-maxBonus, Math.min(maxBonus, raw)) * 100) / 100;
 }
@@ -283,8 +349,10 @@ export function personalizeRecommendations(
     const comfort: ComfortLevel = c?.comfort ?? 'NONE';
     const base = typeof r.overallScore === 'number' ? r.overallScore : 50;
     // Sin datos del jugador no se castiga a nadie: el ajuste solo opera si hay perfil.
+    const role = options?.role ?? null;
+    const baselineWr = role && options?.baselineWrOf ? options.baselineWrOf(r.championId, role) : null;
     const rawBonus = profile.hasData
-      ? (useResidual ? personalPerformanceBonus(c, 10, maxBonus) : comfortBonus(c))
+      ? (useResidual ? personalPerformanceBonus(c, 10, maxBonus, { role, baselineWr }) : comfortBonus(c))
       : 0;
     const bonus = profile.hasData ? Math.round(rawBonus * masteryWeight * 10) / 10 : 0;
     const note = profile.hasData ? noteFor(c, comfort) : '';
@@ -329,18 +397,8 @@ export function augmentProfileWithHistory(profile: PlayerProfile, extra: RecentG
   merged.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
   const recent = merged.slice(0, 40);
   const champions: Record<string, ChampionComfort> = {};
-  for (const [id, c] of Object.entries(profile.champions)) champions[id] = { ...c, recentGames: 0, recentWins: 0, recentWinRate: null };
-  for (const g of recent) {
-    if (!g.championId) continue;
-    const c = (champions[g.championId] ??= { championId: g.championId, level: 0, points: 0, daysSincePlayed: null, recentGames: 0, recentWins: 0, recentWinRate: null, comfort: 'NONE', score: 0 });
-    c.recentGames++;
-    if (g.win) c.recentWins++;
-  }
-  for (const c of Object.values(champions)) {
-    c.recentWinRate = c.recentGames > 0 ? c.recentWins / c.recentGames : null;
-    const { comfort, score } = comfortFrom(c.level, c.points, c.recentGames, c.recentWinRate);
-    c.comfort = comfort; c.score = score;
-  }
+  for (const [id, c] of Object.entries(profile.champions)) champions[id] = { ...c, recentGames: 0, recentWins: 0, recentWinRate: null, byRole: undefined };
+  accumulateHistoryIntoChampions(champions, recent, Date.now());
   const roleCount = new Map<Role, number>();
   for (const g of recent) if (g.role) roleCount.set(g.role, (roleCount.get(g.role) ?? 0) + 1);
   const preferredRoles = [...roleCount.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([r]) => r);

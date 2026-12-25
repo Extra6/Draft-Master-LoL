@@ -1,5 +1,11 @@
 import { useTranslation } from '../i18n';
-import { estimateWinProbabilityWithConfidence, type ProbSlot, type WinProbEstimate } from '../engines/winProbability';
+import {
+  estimateEmpiricalWinProbabilityWithConfidence,
+  estimateWinProbabilityWithConfidence,
+  type ProbSlot,
+  type WinProbEstimate,
+} from '../engines/winProbability';
+import { btTeamWinProbability } from '../utils/btArtifact';
 
 const clampPct = (v: number): number => {
   if (!Number.isFinite(v)) return 50;
@@ -12,6 +18,28 @@ export interface OverlayWinProbProps {
   patchGames?: number | null;
   /** Permite inyectar una estimación en pruebas de render sin recalcular el motor. */
   estimateOverride?: WinProbEstimate | null;
+}
+
+function resolveWinProbEstimate(allies: ProbSlot[], enemies: ProbSlot[], patchGames: number | null): WinProbEstimate | null {
+  const bt = btTeamWinProbability(allies, enemies);
+  if (bt) {
+    const reasons: WinProbEstimate['reasons'] = [];
+    const filled = allies.filter((s) => s.championId).length + enemies.filter((s) => s.championId).length;
+    if (filled < 10) reasons.push('incomplete_draft');
+    if (typeof patchGames === 'number' && patchGames < 500) reasons.push('low_patch_data');
+    if (Math.abs(bt.probability - 0.5) < 0.03) reasons.push('small_edge');
+    const confidence: WinProbEstimate['confidence'] = reasons.length > 0 ? 'LOW' : 'MEDIUM';
+    const half = confidence === 'LOW' ? 0.04 : 0.025;
+    return {
+      probability: bt.probability,
+      confidence,
+      range: [Math.max(0, bt.probability - half), Math.min(1, bt.probability + half)],
+      reasons,
+    };
+  }
+  const emp = estimateEmpiricalWinProbabilityWithConfidence(allies, enemies, { patchGames });
+  if (emp && Number.isFinite(emp.probability)) return emp;
+  return estimateWinProbabilityWithConfidence(allies, enemies, { patchGames });
 }
 
 /**
@@ -56,7 +84,7 @@ export function OverlayWinProbCard({ allies, enemies, patchGames = null, estimat
   const est =
     estimateOverride !== undefined
       ? estimateOverride
-      : estimateWinProbabilityWithConfidence(allies, enemies, { patchGames });
+      : resolveWinProbEstimate(allies, enemies, patchGames);
   if (!est || !Number.isFinite(est.probability)) {
     return (
       <div data-testid="overlay-winprob" data-state="incomplete" className="rounded border border-white/10 bg-white/5 px-2 py-1.5 mb-2">

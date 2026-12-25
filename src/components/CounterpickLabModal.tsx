@@ -21,8 +21,8 @@ import { ALL_ROLES } from '../utils/championRoles';
 import { sortChamps, champsPlayedInRole, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
 import { ladderRolePickRate, ladderMatchup } from '../utils/ladderMeta';
 import { loadLadderRelations } from '../utils/ladderRelations';
-import { computeBlindPickSafety } from '../companion/blindPickSafety';
-import { ladderEvidenceLookup, reorderByEvidence, type EvidenceScoreBreakdown } from '../companion/recommendMode';
+import { reorderByEvidence, type EvidenceScoreBreakdown } from '../companion/recommendMode';
+import { createSharedEvidenceContext } from '../companion/evidenceContext';
 import MatchupCoachCard from '../matchup/MatchupCoachCard';
 import { getChampIconUrl, handleChampIconError } from '../services/lolService';
 import {
@@ -103,9 +103,7 @@ export default function CounterpickLabModal({
   const sortedWithEvidence = useMemo((): Array<{ cand: CounterpickLabCandidate; evidence?: EvidenceScoreBreakdown }> => {
     if (candSort === 'SCORE') return candidates.map((cand) => ({ cand }));
     if (candSort === 'EVIDENCE' || candSort === 'HYBRID') {
-      const lookup = ladderEvidenceLookup({
-        blindScoreOf: (id, r) => (relReady ? computeBlindPickSafety(id, r)?.score ?? null : null),
-      });
+      const { lookup } = createSharedEvidenceContext({ relReady, useLanePrior: true });
       const allies = isBotLane && allyBotPartnerId ? [{ championId: allyBotPartnerId, role: partnerRole }] : [];
       const enemies: Array<{ championId: string; role: Role }> = [{ championId: enemyChampionId, role }];
       if (isBotLane && enemyBotPartnerId) enemies.push({ championId: enemyBotPartnerId, role: partnerRole });

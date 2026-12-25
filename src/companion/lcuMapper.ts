@@ -99,6 +99,13 @@ function emptySlots(): DraftSlot[] {
  * marginalizando exactamente sobre las 5! / (5-k)! asignaciones sin repetición.
  * Usa `ladderRolePopularity` (frecuencias puras, sin winrates) con fallback suave a `getChampionRoleProfile`.
  */
+export interface InferEnemyRolesOptions {
+  /** Optional known/confirmed role per enemy slot index (restricts the permutation sum cleanly). */
+  fixedRoles?: ReadonlyArray<Role | null>;
+  /** Optional empirical pairwise co-occurrence multiplier (>= 0) between two enemy (champion, role) assignments. */
+  pairPrior?: (idA: string, roleA: Role, idB: string, roleB: Role) => number;
+}
+
 export function inferEnemyRoles(
   enemyIds: readonly string[],
   shareOf: (champId: string, role: Role) => number = (id, role) => {
@@ -109,6 +116,7 @@ export function inferEnemyRoles(
     if (prof.plausibleRoles.includes(role)) return 0.25 / Math.max(1, prof.plausibleRoles.length - 1);
     return 0.005;
   },
+  opts?: InferEnemyRolesOptions,
 ): InferredEnemyRole[] {
   const list = enemyIds.filter(Boolean).slice(0, ROLES.length);
   const k = list.length;
@@ -117,6 +125,8 @@ export function inferEnemyRoles(
   const totals: number[][] = Array.from({ length: k }, () => [0, 0, 0, 0, 0]);
   const used = [false, false, false, false, false];
   const cur = new Array<number>(k).fill(0);
+  const fixedRoles = opts?.fixedRoles;
+  const pairPrior = opts?.pairPrior;
   let zSum = 0;
 
   const dfs = (idx: number, prod: number) => {
@@ -125,11 +135,21 @@ export function inferEnemyRoles(
       for (let i = 0; i < k; i++) totals[i][cur[i]] += prod;
       return;
     }
+    const fixed = fixedRoles?.[idx] ?? null;
     for (let r = 0; r < 5; r++) {
       if (used[r]) continue;
+      if (fixed && ROLES[r] !== fixed) continue;
+      let pairMul = 1;
+      if (pairPrior) {
+        const roleB = ROLES[r];
+        for (let prev = 0; prev < idx; prev++) {
+          const pm = pairPrior(list[prev], ROLES[cur[prev]], list[idx], roleB);
+          if (Number.isFinite(pm) && pm >= 0) pairMul *= Math.max(1e-4, pm);
+        }
+      }
       used[r] = true;
       cur[idx] = r;
-      dfs(idx + 1, prod * shares[idx][r]);
+      dfs(idx + 1, prod * shares[idx][r] * pairMul);
       used[r] = false;
     }
   };

@@ -330,6 +330,7 @@ check('modo evidence: muestra delta total, desglose expandido, peor counter blin
   assert.ok(htmlEs.includes('+2.4 pp'));
   assert.ok(htmlEs.includes('-0.8 pp'));
   assert.ok(htmlEs.includes('overlay-evidence-breakdown'));
+  assert.ok(htmlEs.includes('overlay-winprob-delta'));
   assert.ok(htmlEs.includes('Desglose de evidencia'));
   assert.ok(htmlEs.includes('412 partidas en rol'));
   assert.ok(htmlEs.includes('6 cruces/sinergias'));
@@ -350,10 +351,37 @@ check('modo evidence: muestra delta total, desglose expandido, peor counter blin
     defaultOpenId: 'Ahri',
   });
   assert.ok(htmlEn.includes('Evidence breakdown'));
+  assert.ok(htmlEn.includes('overlay-winprob-delta'));
   assert.ok(htmlEn.includes('412 role games'));
   assert.ok(htmlEn.includes('Worst matchup: Syndra (42.1%, n=88)'));
   assert.ok(htmlEn.includes('⚠ Risk'));
   assert.ok(!htmlEn.includes('undefined') && !htmlEn.includes('NaN'));
+
+  // Quick 2-3 pick compare strip renders cleanly when >= 2 picks selected
+  const htmlCmpEs = renderList('es', {
+    recs: evRecs,
+    personal: true,
+    recommendMode: 'evidence',
+    engineRanks: ENGINE_RANKS,
+    blindByChamp: blindMap,
+    defaultCompareIds: ['Ahri', 'Orianna'],
+    defaultOpenId: 'Ahri',
+  });
+  assert.ok(htmlCmpEs.includes('overlay-compare-strip'));
+  assert.ok(htmlCmpEs.includes('Comparación rápida (2/3)'));
+  assert.ok(htmlCmpEs.includes('overlay-compare-toggle'));
+  assert.ok(!htmlCmpEs.includes('undefined') && !htmlCmpEs.includes('NaN'));
+
+  const htmlCmpEn = renderList('en', {
+    recs: evRecs,
+    personal: true,
+    recommendMode: 'evidence',
+    engineRanks: ENGINE_RANKS,
+    blindByChamp: blindMap,
+    defaultCompareIds: ['Ahri', 'Orianna'],
+  });
+  assert.ok(htmlCmpEn.includes('Quick compare (2/3)'));
+  assert.ok(!htmlCmpEn.includes('undefined') && !htmlCmpEn.includes('NaN'));
 
   // En hybrid no aparece ni chip de evidencia ni desglose de evidencia
   const hybridOpen = renderList('es', {
@@ -364,6 +392,7 @@ check('modo evidence: muestra delta total, desglose expandido, peor counter blin
   });
   assert.ok(!hybridOpen.includes('overlay-evidence-total'));
   assert.ok(!hybridOpen.includes('overlay-evidence-breakdown'));
+  assert.ok(!hybridOpen.includes('overlay-winprob-delta'));
   assert.ok(!hybridOpen.includes('overlay-comfort-warning'));
   assert.ok(!hybridOpen.includes('undefined') && !hybridOpen.includes('NaN'));
 });

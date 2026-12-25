@@ -16,7 +16,7 @@ import { loadLadderRelations } from '../utils/ladderRelations';
 import { ladderRole } from '../utils/ladderMeta';
 import { computeBlindPickSafety } from './blindPickSafety';
 import OverlayBuild from './OverlayBuild';
-import type { EvidenceScoreBreakdown } from './recommendMode';
+import type { EvidenceScoreBreakdown, RecommendMode } from './recommendMode';
 
 const sg = (n: number | null, d = 1) => (n === null ? '–' : `${n > 0 ? '+' : ''}${n.toFixed(d)}`);
 const col = (n: number | null) => (n === null ? 'text-lo-silver/60' : n >= 1 ? 'text-emerald-300' : n <= -1 ? 'text-red-300' : 'text-amber-300');
@@ -47,9 +47,10 @@ function VersusBar({ left, right, max = 4, fmt }: { left: number | null; right: 
 export interface DashboardProps {
   state: CompanionState; champ: (id: string | null | undefined) => Champion | undefined; recs: Array<PersonalizedRecommendation & { evidence?: EvidenceScoreBreakdown }>; banRecs: PersonalizedRecommendation[];
   profile: PlayerProfile; personal: boolean; allyIds: string[]; showBuild: boolean; autoImport?: boolean;
+  recommendMode?: RecommendMode;
 }
 
-export default function OverlayDashboard({ state, champ, recs, banRecs, profile, personal, allyIds, showBuild, autoImport }: DashboardProps) {
+export default function OverlayDashboard({ state, champ, recs, banRecs, profile, personal, allyIds, showBuild, autoImport, recommendMode }: DashboardProps) {
   const { t } = useTranslation();
   const [rel, setRel] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
@@ -112,13 +113,30 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
         <Panel title={t('ovl.dash.focus')} testid="dash-focus">
           <div className="flex items-center gap-2 mb-1.5">
             <Icon c={champ(focusId)} size={44} ring="ring-2 ring-lo-gold" />
-            <div className="min-w-0"><div className="font-bold text-sm truncate">{champ(focusId)?.name ?? dash}</div><div className="text-[10px] text-lo-silver">{role ? ROLE_ES[role] : dash}{!picked && !myPickId && me?.intentChampionId ? ` · ${t('ovl.dash.hover')}` : ''}</div></div>
+            <div className="min-w-0">
+              <div className="font-bold text-sm truncate flex items-center gap-1.5">
+                <span className="truncate">{champ(focusId)?.name ?? dash}</span>
+                {recommendMode && recommendMode !== 'engine' && (
+                  <span data-testid="dash-mode-badge" className="text-[9px] font-medium px-1 rounded bg-white/10 text-lo-gold shrink-0">
+                    {t(recommendMode === 'evidence' ? 'ovl.mode.badge.evidence' : recommendMode === 'hybrid' ? 'ovl.mode.badge.hybrid' : 'ovl.mode.badge.winrate')}
+                  </span>
+                )}
+              </div>
+              <div className="text-[10px] text-lo-silver">{role ? ROLE_ES[role] : dash}{!picked && !myPickId && me?.intentChampionId ? ` · ${t('ovl.dash.hover')}` : ''}</div>
+            </div>
             {picked && <button type="button" onClick={() => setPicked(null)} className="ml-auto text-[10px] underline text-lo-silver hover:text-lo-gold">{t('ovl.dash.auto')}</button>}
           </div>
           <div className="grid grid-cols-2 gap-1.5 mb-1.5">
-            <div className="rounded bg-lo-gold/15 border border-lo-gold/40 p-1.5 text-center"><div className="text-[9px] uppercase text-lo-silver">{t('ovl.col.total')}</div><div data-testid="dash-total" className="text-lg font-bold text-lo-goldtext tabular-nums">{focusRec ? Math.round(focusRec.overallScore ?? focusRec.baseScore) : dash}</div></div>
+            <div className="rounded bg-lo-gold/15 border border-lo-gold/40 p-1.5 text-center"><div className="text-[9px] uppercase text-lo-silver">{recommendMode && recommendMode !== 'engine' ? t('ovl.set.mode.engine') : t('ovl.col.total')}</div><div data-testid="dash-total" className="text-lg font-bold text-lo-goldtext tabular-nums">{focusRec ? Math.round(focusRec.overallScore ?? focusRec.baseScore) : dash}</div></div>
             <div className="rounded bg-white/5 border border-white/10 p-1.5 text-center"><div className="text-[9px] uppercase text-lo-silver">{t('ovl.col.lane')} / {t('ovl.col.comp')}</div><div className="text-lg font-bold tabular-nums"><span className={col(focusRec?.deltaLane ?? null)}>{focusRec && typeof focusRec.deltaLane === 'number' ? sg(focusRec.deltaLane, 0) : dash}</span><span className="text-lo-silver/50"> / </span><span className={col(focusRec?.deltaComp ?? null)}>{focusRec && typeof focusRec.deltaComp === 'number' ? sg(focusRec.deltaComp, 0) : dash}</span></div></div>
           </div>
+          {focusRec?.evidence && (
+            <Stat
+              label={t('ovl.dash.evTotal')}
+              value={`${focusRec.evidence.totalEvidencePts > 0 ? '+' : ''}${focusRec.evidence.totalEvidencePts.toFixed(1)} pp`}
+              tone={focusRec.evidence.totalEvidencePts >= 0.5 ? 'text-emerald-300' : focusRec.evidence.totalEvidencePts <= -0.5 ? 'text-red-300' : ''}
+            />
+          )}
           <Stat label={t('ovl.dash.mastery')} value={personal && pc && pc.points > 0 ? `M${pc.level} · ${pc.points >= 1000 ? Math.round(pc.points / 1000) + 'k' : pc.points}` : dash} />
           <Stat label={t('ovl.dash.wr')} value={wr != null ? `${(wr * 100).toFixed(1)}%` : dash} tone={wr != null ? (wr >= 0.52 ? 'text-emerald-300' : wr <= 0.48 ? 'text-red-300' : 'text-amber-300') : ''} />
           <Stat label={t('ovl.dash.edge10')} value={focusRoleMeta?.edge10 != null ? `${focusRoleMeta.edge10 > 0 ? '+' : ''}${Math.round(focusRoleMeta.edge10)}g` : dash} tone={focusRoleMeta?.edge10 != null ? (focusRoleMeta.edge10 >= 100 ? 'text-emerald-300' : focusRoleMeta.edge10 <= -100 ? 'text-red-300' : 'text-amber-300') : ''} />
