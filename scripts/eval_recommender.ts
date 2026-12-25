@@ -495,6 +495,15 @@ function main(): void {
   const loaded = draftsFile ? loadFromDraftsJson(draftsFile) : loadFromLadderCache();
   const entries = loaded.entries;
 
+  // Exporta las partidas (sin puuids) para entrenar el artefacto BT del producto (build_bt_artifact.ts) y termina.
+  const exportEntriesPath = arg('export-entries', '');
+  if (exportEntriesPath) {
+    const slim = entries.map(({ players: _players, ...rest }) => rest);
+    fs.writeFileSync(exportEntriesPath, JSON.stringify(slim));
+    console.log(`Exportadas ${slim.length} partidas a ${exportEntriesPath} (sin identificadores de jugador).`);
+    return;
+  }
+
   console.log(`Fuente: ${loaded.sourceLabel}`);
   console.log(`Fuente de soporte (bySupport): ${supportSource}`);
   console.log(

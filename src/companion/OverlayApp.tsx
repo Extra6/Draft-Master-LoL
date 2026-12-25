@@ -10,6 +10,9 @@ import { buildDiagnosticReport, type DiagnosticInput } from './diagnostics';
 import { createModePickCache, DEFAULT_EDGE_SHRINK_K, engineRankDelta, modeAlpha, modeEngineOptions, reorderByEvidence, reorderByRoleWinrate, resolveVisibleRecReason, type EvidenceScoreBreakdown, type RecommendMode } from './recommendMode';
 import { createSharedEvidenceContext } from './evidenceContext';
 import { btBetaOf, computePickWinProbDelta, getBtArtifact } from '../utils/btArtifact';
+import { loadBtArtifactOnce } from '../utils/btArtifactLoader';
+
+loadBtArtifactOnce();
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
