@@ -32,7 +32,7 @@ function rowsOf(entries: readonly EvalDraftEntry[], index: Map<string, number>, 
     for (const k of bl) push(k, 1); for (const k of rd) push(k, -1);
     for (let i = 0; i < bl.length; i++) for (let j = i + 1; j < bl.length; j++) push(allyKey(bl[i], bl[j]), 1);
     for (let i = 0; i < rd.length; i++) for (let j = i + 1; j < rd.length; j++) push(allyKey(rd[i], rd[j]), -1);
-    for (const a of bl) for (const b of rd) { const c = crossKey(a, b); push(c.key, c.sign); }
+    for (const a of bl) for (const b of rd) { if (a === b) continue; /* espejo (mismo campeón y rol en ambos equipos): simétrico, aporta 0 */ const c = crossKey(a, b); push(c.key, c.sign); }
     rows.push({ idx, sign, y: e.blueWon ? 1 : 0 });
   }
   return rows;
@@ -95,6 +95,7 @@ export function makePairLogisticRanker(model: PairLogisticModel, parts: PairRank
       if (parts.champ) s += model.w.get(me) ?? 0;
       if (parts.ally) for (const a of allies) s += model.w.get(allyKey(me, a)) ?? 0;
       if (parts.cross) for (const e of enemies) {
+        if (e === me) continue;
         // contribución al logit del propio equipo: si soy azul (me vs e) con signo; si soy rojo se invierte
         const c = side === 'BLUE' ? crossKey(me, e) : crossKey(e, me);
         const v = (model.w.get(c.key) ?? 0) * c.sign; s += side === 'BLUE' ? v : -v;
@@ -103,4 +104,19 @@ export function makePairLogisticRanker(model: PairLogisticModel, parts: PairRank
     });
     return scored.sort((a, b) => b.s - a.s || a.id.localeCompare(b.id)).map((x) => x.id);
   };
+}
+
+/** P(gana azul) del modelo de pares con el draft completo (null si falta algún pick). */
+export function pairBlueProb(model: PairLogisticModel, e: EvalDraftEntry): number | null {
+  const bl: string[] = [], rd: string[] = [];
+  for (const role of ROLES) {
+    const b = e.blue.find((x) => x.role === role); const r = e.red.find((x) => x.role === role);
+    if (!b?.championId || !r?.championId) return null;
+    bl.push(ck(b.championId, role)); rd.push(ck(r.championId, role));
+  }
+  let z = model.gamma; const w = (k: string) => model.w.get(k) ?? 0;
+  for (const k of bl) z += w(k); for (const k of rd) z -= w(k);
+  for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) { z += w(allyKey(bl[i], bl[j])); z -= w(allyKey(rd[i], rd[j])); }
+  for (const a of bl) for (const b of rd) { if (a === b) continue; const c = crossKey(a, b); z += c.sign * w(c.key); }
+  return sigmoid(z);
 }

@@ -537,6 +537,20 @@ if (wpParts.length === shards.length && wpParts.length > 0) {
   console.log(`  Brier=${w.brier.toFixed(5)} (const=${w.brierConst.toFixed(5)}) · LogLoss=${w.logLoss.toFixed(5)} (const=${w.logLossConst.toFixed(5)}) · ECE=${w.ece.toFixed(4)}`);
 } else if (wpParts.length) console.log(`\n(predicción del ganador: solo ${wpParts.length}/${shards.length} shards la traen; no se fusiona)`);
 
+{
+  const parts = shards.map((x: Json) => x.winPredictionExtra).filter(Boolean);
+  if (parts.length === shards.length && parts.length > 0) {
+    const names = Object.keys(parts[0].counts);
+    const trainBlueRate = parts.reduce((a: number, x: Json) => a + x.trainBlueRate, 0) / parts.length;
+    console.log('\n== Predicción del ganador con el draft completo: modelos de equipos (BT / BT-pairs; métrica APARTE) ==');
+    for (const nme of names) {
+      const counts = mergeWinPrediction(parts.map((x: Json) => x.counts[nme]));
+      const w = summarizeWinPrediction(counts, trainBlueRate);
+      console.log(`  ${nme.padEnd(36)} n=${w.n} accuracy=${(w.accuracy * 100).toFixed(2)}% [${(w.accCiLow * 100).toFixed(2)}%, ${(w.accCiHigh * 100).toFixed(2)}%] · mayoría=${(w.majorityAccuracy * 100).toFixed(2)}% · Brier=${w.brier.toFixed(5)} (const ${w.brierConst.toFixed(5)}) · LogLoss=${w.logLoss.toFixed(5)} (const ${w.logLossConst.toFixed(5)}) · ECE=${w.ece.toFixed(4)}`);
+    }
+  }
+}
+
 if (outFile) {
   fs.writeFileSync(
     outFile,

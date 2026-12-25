@@ -124,3 +124,10 @@ export function trainBradleyTerrySelectLambda(entries: readonly EvalDraftEntry[]
 
 /** Fuerza β del campeón en el rol (0 = neutral si no se vio en el entrenamiento). */
 export const btStrength = (m: BradleyTerryModel, champ: string, role: string): number => m.beta.get(key(champ, role)) ?? 0;
+
+/** P(gana azul) del modelo con el draft completo (null si falta algún pick). */
+export function btBlueProb(m: BradleyTerryModel, e: EvalDraftEntry): number | null {
+  let z = m.gamma;
+  for (const [slots, sg] of [[e.blue, 1], [e.red, -1]] as const) for (const role of ROLES) { const slot = slots.find((x) => x.role === role); if (!slot?.championId) return null; z += sg * (m.beta.get(key(slot.championId, role)) ?? 0); }
+  return sigmoid(z);
+}

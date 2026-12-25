@@ -48,6 +48,18 @@ export function evaluateWinPrediction(entries: readonly EvalDraftEntry[], pickPr
   }
   return c;
 }
+/** Variante para modelos que dan P(azul) directamente a partir del draft completo (p. ej. Bradley–Terry de equipos). */
+export function evaluateDirectWinPrediction(entries: readonly EvalDraftEntry[], probBlue: (e: EvalDraftEntry) => number | null): WinPredictionCounts {
+  const c = emptyWinPrediction();
+  for (const e of entries) {
+    const raw = probBlue(e); if (raw === null || !Number.isFinite(raw)) continue; const q = clamp(raw);
+    const y = e.blueWon ? 1 : 0;
+    c.n++; c.blueWins += y; c.correct += (q > 0.5) === !!y ? 1 : 0;
+    c.brierSum += (q - y) ** 2; c.logLossSum += -(y * Math.log(q) + (1 - y) * Math.log(1 - q));
+    const b = c.bins[Math.min(9, Math.floor(q * 10))]; b[0]++; b[1] += q; b[2] += y;
+  }
+  return c;
+}
 export function mergeWinPrediction(parts: readonly WinPredictionCounts[]): WinPredictionCounts {
   const t = emptyWinPrediction();
   for (const p of parts) { t.n += p.n; t.correct += p.correct; t.blueWins += p.blueWins; t.brierSum += p.brierSum; t.logLossSum += p.logLossSum; p.bins.forEach((b, i) => { t.bins[i][0] += b[0]; t.bins[i][1] += b[1]; t.bins[i][2] += b[2]; }); }

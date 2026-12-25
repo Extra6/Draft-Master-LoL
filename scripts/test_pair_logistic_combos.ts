@@ -1,7 +1,9 @@
 /** BT-pairs (pares desconfundidos), combinaciones completas y memoización (sintético). */
 import assert from 'node:assert/strict';
-import { makePairLogisticRanker, trainPairLogistic } from '../src/research/pairLogistic';
+import { makePairLogisticRanker, trainPairLogistic, pairBlueProb } from '../src/research/pairLogistic';
 import { allBordaCombos, allSubsets, memoizeRanker } from '../src/research/rankerCombos';
+import { evaluateDirectWinPrediction } from '../src/research/winPrediction';
+import { trainBradleyTerry, btBlueProb } from '../src/research/bradleyTerry';
 import type { EvalDraftEntry, NamedRanker } from '../src/research/recommenderEval';
 let passed = 0; const check = (n: string, f: () => void) => { f(); passed++; console.log(`  PASS: ${n}`); };
 const R = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'] as const;
@@ -33,5 +35,17 @@ check('memoización: calcula una vez por observación y devuelve lo mismo', () =
   const draft = {} as never; const inp = { draft, role: 'TOP', side: 'BLUE', availableCandidates: ['b', 'a'], entry: {} } as never;
   assert.deepEqual(r(inp), ['a', 'b']); assert.deepEqual(r(inp), ['a', 'b']); assert.equal(calls, 1);
   r({ ...(inp as object), draft: {} } as never); assert.equal(calls, 2);
+});
+check('P(azul) directa: simétrica al intercambiar lados (BT y BT-pairs) y la evaluación usa solo la probabilidad', () => {
+  const pm = trainPairLogistic(data.slice(0, 4000), { lamChamp: 50, lamPair: 50, iterations: 60 });
+  const bm = trainBradleyTerry(data.slice(0, 4000), { lambda: 20, iterations: 60 });
+  const e = data[5000]; const sw = { ...e, blue: e.red, red: e.blue, blueWon: !e.blueWon } as EvalDraftEntry;
+  const g0 = pm.gamma; pm.gamma = 0; bm.gamma = 0; // el término de ventaja de lado no es simétrico por construcción
+  assert.ok(Math.abs(pairBlueProb(pm, e)! + pairBlueProb(pm, sw)! - 1) < 1e-9);
+  assert.ok(Math.abs(btBlueProb(bm, e)! + btBlueProb(bm, sw)! - 1) < 1e-9);
+  pm.gamma = g0;
+  const c = evaluateDirectWinPrediction(data.slice(8000, 9000), (x) => pairBlueProb(pm, x));
+  assert.equal(c.n, 1000); assert.ok(c.brierSum / c.n < 0.26);
+  assert.equal(evaluateDirectWinPrediction(data.slice(0, 5), () => null).n, 0);
 });
 console.log(`\ntest_pair_logistic_combos: ${passed}/${passed} checks passed (SOLO verificación sintética).`);

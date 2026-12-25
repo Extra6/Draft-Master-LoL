@@ -23,12 +23,12 @@ import { ladderVs, setLadderRelationsForTest } from '../src/utils/ladderRelation
 import { getProMetaProvenance } from '../src/utils/proMeta';
 import { DATA_DRAGON_VERSION } from '../src/engines/interactions/abilityModels';
 import { TARGET_PATCH, validateLadderMetaShape } from '../src/engines/evidence/empiricalPolicy';
-import { trainBradleyTerrySelectLambda, btStrength } from '../src/research/bradleyTerry';
+import { trainBradleyTerrySelectLambda, btStrength, btBlueProb } from '../src/research/bradleyTerry';
 import { buildPlayerChampStats, makePlayerAwareRanker, playerCoverage } from '../src/research/playerHistory';
-import { trainPairLogisticSelect, makePairLogisticRanker } from '../src/research/pairLogistic';
+import { trainPairLogisticSelect, makePairLogisticRanker, pairBlueProb } from '../src/research/pairLogistic';
 import { allBordaCombos } from '../src/research/rankerCombos';
 import { FEATURE_SUM_FAMILY, makeFeatureSumRanker, makeBordaEnsemble } from '../src/research/featureSumRankers';
-import { evaluateWinPrediction, summarizeWinPrediction, type WinPredictionCounts } from '../src/research/winPrediction';
+import { evaluateWinPrediction, evaluateDirectWinPrediction, summarizeWinPrediction, type WinPredictionCounts } from '../src/research/winPrediction';
 import {
   setPickExporter,
   buildMaskedDraft,
@@ -658,6 +658,7 @@ function main(): void {
 
   let logisticPayload: Record<string, unknown> | undefined;
   let logRankerForCommon: NamedRanker | null = null;
+const winPredExtra: Record<string, WinPredictionCounts> = {};
 let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBaseRate = 0.5;
   let externalSealedInfo: { manifest?: SealedManifest; matchIds?: string[] } | undefined;
   const trainManifest = computeSealedManifest(trainEntries);
@@ -842,6 +843,15 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
     extraPickMethods.push({ name: 'BT-rec14: solo fuerza', ranker: makeFeatureSumRanker(fsStatsO, { role: true, lane: false, syn: false, cross: false, roleOverride: (c, r) => btStrength(btRec14.model, c, r) }) });
     extraPickMethods.push({ name: 'BT-rec28: solo fuerza', ranker: makeFeatureSumRanker(fsStatsO, { role: true, lane: false, syn: false, cross: false, roleOverride: (c, r) => btStrength(btRec28.model, c, r) }) });
     const pl = trainPairLogisticSelect(trainEntries, btO.model.lambda);
+    {
+      // Predicción del ganador con el draft completo (probabilidad directa del modelo de equipos), métrica APARTE del ranking.
+      const wpBase = trainEntries.length ? trainEntries.filter((e) => e.blueWon).length / trainEntries.length : 0.5;
+      winPredExtra['BT (fuerza de campeón)'] = evaluateDirectWinPrediction(engineEntries, (e) => btBlueProb(btO.model, e));
+      winPredExtra['BT recencia 14d'] = evaluateDirectWinPrediction(engineEntries, (e) => btBlueProb(btRec14.model, e));
+      winPredExtra['BT-pairs (fuerza+sinergia+cruces)'] = evaluateDirectWinPrediction(engineEntries, (e) => pairBlueProb(pl.model, e));
+      winPredExtra['promedio BT + BT-pairs'] = evaluateDirectWinPrediction(engineEntries, (e) => { const a = btBlueProb(btO.model, e), b = pairBlueProb(pl.model, e); return a === null || b === null ? null : (a + b) / 2; });
+      for (const [name, c] of Object.entries(winPredExtra)) { const w = summarizeWinPrediction(c, wpBase); console.log(`  [predicción del ganador · ${name}] n=${w.n} accuracy=${(w.accuracy * 100).toFixed(2)}% · mayoría=${(w.majorityAccuracy * 100).toFixed(2)}% · Brier=${w.brier.toFixed(5)} (const ${w.brierConst.toFixed(5)}) · LogLoss=${w.logLoss.toFixed(5)} (const ${w.logLossConst.toFixed(5)}) · ECE=${w.ece.toFixed(4)}`); }
+    }
     console.log(`  BT-pairs: λ_campeón=${pl.model.lamChamp} λ_pares=${pl.model.lamPair} (validación temporal interna solo-train: ${pl.table.map((t) => `${t.lamPair}→${t.valLogLoss.toFixed(5)}`).join(', ')})`);
     extraPickMethods.push({ name: 'BT-pairs: completo (fuerza+sinergia+cruces)', ranker: makePairLogisticRanker(pl.model, { champ: true, ally: true, cross: true }) });
     extraPickMethods.push({ name: 'BT-pairs: fuerza+sinergia', ranker: makePairLogisticRanker(pl.model, { champ: true, ally: true, cross: false }) });
@@ -1008,6 +1018,7 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
           partialSweep,
           temporalSummary,
           ...(logisticPayload ? { experimentalLogistic: logisticPayload } : {}),
+          ...(Object.keys(winPredExtra).length ? { winPredictionExtra: { counts: winPredExtra, trainBlueRate: winPredictionBaseRate || 0.5 } } : {}),
           ...(winPredictionCounts ? { winPrediction: { counts: winPredictionCounts, trainBlueRate: winPredictionBaseRate } } : {}),
         },
         null,
