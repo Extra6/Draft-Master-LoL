@@ -58,3 +58,22 @@ Lecturas honestas:
 - Personalización por historia propia (λ=1,5): única mejora significativa sobre wr+lane (+0,22). 39,9 % de los picks reales tenían ≥3 partidas propias del jugador con ese campeón (3.194/8.000 en el shard). Los top-K rate suben mucho (top1 8,3 % vs 1,3 %) porque los jugadores eligen lo que ya juegan: NO usar top-K como evidencia de calidad.
 - Predicción del ganador con el draft completo (logística): accuracy 51,53 % [50,53, 52,53] vs 51,46 % de siempre-el-lado-mayoritario; Brier 0,24943 vs 0,24993 constante; ECE 0,012. Prácticamente sin señal (el draft solo explica muy poco del resultado).
 - Sin cambios en el overlay ni en el motor por estos resultados; para adoptar algo hace falta reproducir en parches posteriores a 2026-12-21 (protocolo).
+
+## Corrida 6 (2026-12-25, commit 95b1241): 296 sistemas — todas las combinaciones, BT-pairs, recencia, personalización ampliada
+
+Misma cohorte común (9.600 partidas; test ya observado, NO independiente). Pool de 8 miembros (W winrate, L wr+lane, S wr+lane+syn, E fs rol+cruce-todos, Q fs equipo-vs-equipo suma, B BT fuerza, T BT+línea+sinergia+cruce, P BT-pairs) y las 247 combinaciones Borda posibles.
+
+Δpct (W−L), referencias: winrate +1,33 · wr+lane +1,55 · híbrido 75 % +1,28 · motor +0,03:
+- Mejores sistemas: personal λ3 sobre Σ{todos} +2,07 [+1,58, +2,57]; personal λ3 sobre Q +2,03; Σ{E+Q+T+P} +2,00; Σ{Q+T+P} +1,99; personal λ3 sobre P +1,99. Decenas de combinaciones entre +1,9 y +2,0: la «meseta» es ancha, no hay un ganador claro (las diferencias entre ellas son ruido; no se eligió por el test).
+- Peores: BT-pairs solo sinergia −0,03 (la sinergia de aliados aislada no discrimina); solo aliados +0,38; solo enemigos +1,12.
+- Techo medible ≈ +2,0 pp (antes ≈ +1,8). La mejora respecto de winrate (+0,7) proviene de BT-pairs / equipo-vs-equipo / BT+todo, más personalización (+0,05..+0,1 adicional al subir λ).
+- El ajuste Holm de esa corrida mezclaba comparaciones contra el motor (irrelevantes); desde e7c75a2 el merge usa familia confirmatoria (cada sistema vs winrate y vs wr+lane) y tablas por base.
+
+Predicción del ganador con el draft completo (n=9.600; mayoría 51,46 %, Brier constante 0,24993):
+| Modelo | accuracy [IC95] | Brier | LogLoss | ECE |
+|---|---|---|---|---|
+| BT fuerza de campeón | 53,15 % [52,15, 54,14] | 0,24820 | 0,68954 | 0,016 |
+| BT recencia 14 d | 53,70 % [52,70, 54,69] | 0,24821 | 0,68957 | 0,011 |
+| BT-pairs | 53,23 % [52,23, 54,23] | 0,24812 | 0,68938 | 0,017 |
+| promedio BT + BT-pairs | 53,01 % [52,01, 54,01] | 0,24811 | 0,68937 | 0,018 |
+Primer resultado donde la accuracy supera a la mayoría con IC que la excluye (+1,7 a +2,2 pp), con probabilidades razonablemente calibradas. Sigue lejos de «alta precisión»: el draft solo explica muy poco. La recencia (14 d) mejora la accuracy (deriva entre parches).
