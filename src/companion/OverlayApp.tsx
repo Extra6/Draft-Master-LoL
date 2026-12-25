@@ -441,15 +441,6 @@ function SettingsPanel({ cfg, set, profile, update, getDiagnostic }: { cfg: Over
           ? (cfg.masteryWeight === 0 ? t('ovl.set.masteryOffNote') : t('ovl.set.masteryPreview', { best: sign(prev.best.bonus), none: sign(prev.unknown) }))
           : t('ovl.set.masteryNoData')}
       </div>
-      <label className="flex items-center justify-between gap-2 text-[11px]"><span>{t('ovl.set.sort')}</span>
-        <select data-testid="set-sort" value={cfg.sort} onChange={(e) => set({ sort: e.target.value as OverlaySettings['sort'] })} className="bg-black/60 border border-white/20 rounded px-1 text-[11px]">
-          <option value="total">{t('ovl.col.total')}</option><option value="lane">{t('ovl.col.lane')}</option><option value="comp">{t('ovl.col.comp')}</option>
-        </select></label>
-      <label className="flex items-center justify-between gap-2 text-[11px]"><span>{t('ovl.set.mode')}</span>
-        <select data-testid="set-mode" value={cfg.recommendMode} onChange={(e) => set({ recommendMode: e.target.value as OverlaySettings['recommendMode'] })} className="bg-black/60 border border-white/20 rounded px-1 text-[11px]">
-          <option value="engine">{t('ovl.set.mode.engine')}</option><option value="hybrid">{t('ovl.set.mode.hybrid')}</option><option value="winrate">{t('ovl.set.mode.winrate')}</option><option value="evidence">{t('ovl.set.mode.evidence')}</option>
-        </select></label>
-      <div data-testid="set-mode-note" className="text-[9px] text-lo-silver/70 -mt-1">{t('ovl.set.mode.note')}</div>
       <UpdateSettingsRow api={update} />
       {shortcuts && shortcuts.failed.length > 0 && (
         <div data-testid="set-shortcuts-warning" role="status" className="rounded border border-amber-400/30 bg-amber-500/10 p-1.5 space-y-1 text-[10px] text-amber-200">
@@ -482,8 +473,6 @@ function SettingsPanel({ cfg, set, profile, update, getDiagnostic }: { cfg: Over
       <Toggle id="set-banned" label={t('ovl.set.banned')} value={cfg.showBanned} onChange={(v) => set({ showBanned: v })} />
       {(getDesktopBridge() || new URLSearchParams(window.location.search).get('importdemo') === '1') && <Toggle id="set-auto-import" label={t('ovl.set.autoImport')} value={cfg.autoImport} onChange={(v) => set({ autoImport: v })} />}
       <Toggle id="set-streak" label={t('ovl.set.streak')} value={cfg.streakAlert} onChange={(v) => set({ streakAlert: v })} />
-      <Toggle id="set-winprob-range" label={t('ovl.set.winProbRange')} value={cfg.showWinProbRange} onChange={(v) => set({ showWinProbRange: v })} />
-      <Toggle id="set-hide-unknown" label={t('ovl.set.hideUnknown')} value={cfg.hideUnknown} onChange={(v) => set({ hideUnknown: v })} />
       <Slider id="set-scale" label={t('ovl.set.scale')} value={cfg.scale} min={85} max={140} step={5} fmt={(v) => `${v}%`} onChange={(v) => set({ scale: v })} />
       <button type="button" data-testid="set-diagnostic" onClick={() => void copyDiagnostic()} className="text-[10px] text-lo-silver hover:text-lo-gold underline text-left">{t('ovl.set.diag')}</button>
       {diagMsg && <div role="status" data-testid="set-diagnostic-msg" className="text-[9px] text-lo-silver/80">{diagMsg}</div>}
@@ -993,7 +982,7 @@ export default function OverlayApp() {
               ) : (
                 <>
                   {ladderMeta === null && <OverlayEmptyNotice kind="noLadder" />}
-                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) + (cfg.recommendMode === 'engine' ? '' : ` · ${t(cfg.recommendMode === 'hybrid' ? 'ovl.mode.badge.hybrid' : cfg.recommendMode === 'evidence' ? 'ovl.mode.badge.evidence' : 'ovl.mode.badge.winrate')}`) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={toggleCollapsePicks} ladderByChamp={ladderByChamp} blindByChamp={blindByChamp} ladderNotice={ladderNotice} recommendMode={cfg.recommendMode} engineRanks={basePickResult.engineRanks} />
+                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={toggleCollapsePicks} ladderByChamp={ladderByChamp} blindByChamp={blindByChamp} ladderNotice={ladderNotice} recommendMode={cfg.recommendMode} engineRanks={basePickResult.engineRanks} />
                   {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} emptyText={banRecResult.failed || (champsFailed && champions.length === 0) ? t('ovl.data.error') : undefined} champ={champ} personal={false} hint="" cfg={cfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={toggleCollapseBans} />}
                 </>
               )}

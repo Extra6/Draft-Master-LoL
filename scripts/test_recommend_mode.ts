@@ -26,7 +26,9 @@ assert.deepEqual(reorderByRoleWinrate(recs, role, 0.75, () => null).map((r) => r
 assert.equal(DEFAULT_OVERLAY_SETTINGS.recommendMode, 'hybrid', 'default: híbrido (única opción con evidencia)');
 assert.equal(normalizeOverlaySettings({ recommendMode: 'basura' }).recommendMode, 'hybrid');
 assert.equal(normalizeOverlaySettings({}).recommendMode, 'hybrid', 'ajustes viejos sin el campo → default');
-assert.equal(normalizeOverlaySettings({ recommendMode: 'engine' }).recommendMode, 'engine', 'el usuario puede elegir el motor puro');
+assert.equal(normalizeOverlaySettings({ recommendMode: 'engine' }).recommendMode, 'hybrid', 'modelo único: el usuario no puede elegir otro modo');
+assert.equal(normalizeOverlaySettings({ recommendMode: 'evidence', sort: 'lane', hideUnknown: true }).recommendMode, 'hybrid', 'ajustes viejos con modo experimental se ignoran');
+assert.equal(normalizeOverlaySettings({ sort: 'lane', hideUnknown: true, showWinProbRange: true }).sort, 'total');
 assert.equal(normalizeOverlaySettings({ recommendMode: 'hybrid' }).recommendMode, 'hybrid');
 assert.equal(normalizeRecommendMode(undefined), 'hybrid');
 assert.equal(modeAlpha('engine'), 0); assert.equal(modeAlpha('hybrid'), 0.75); assert.equal(modeAlpha('winrate'), 1);

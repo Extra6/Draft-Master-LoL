@@ -116,11 +116,6 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
             <div className="min-w-0">
               <div className="font-bold text-sm truncate flex items-center gap-1.5">
                 <span className="truncate">{champ(focusId)?.name ?? dash}</span>
-                {recommendMode && recommendMode !== 'engine' && (
-                  <span data-testid="dash-mode-badge" className="text-[9px] font-medium px-1 rounded bg-white/10 text-lo-gold shrink-0">
-                    {t(recommendMode === 'evidence' ? 'ovl.mode.badge.evidence' : recommendMode === 'hybrid' ? 'ovl.mode.badge.hybrid' : 'ovl.mode.badge.winrate')}
-                  </span>
-                )}
               </div>
               <div className="text-[10px] text-lo-silver">{role ? ROLE_ES[role] : dash}{!picked && !myPickId && me?.intentChampionId ? ` · ${t('ovl.dash.hover')}` : ''}</div>
             </div>

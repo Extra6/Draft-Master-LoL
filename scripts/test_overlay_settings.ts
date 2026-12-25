@@ -15,8 +15,8 @@ assert.ok(lo.opacity >= 0 && hi.opacity <= 100);
 const bad = norm({ picks: 'a', bans: NaN, masteryWeight: undefined, sort: 'otro', compact: 'si' });
 assert.equal(bad.picks, D.picks); assert.equal(bad.bans, D.bans); assert.equal(bad.sort, D.sort); assert.equal(bad.compact, D.compact);
 // Valores válidos se conservan
-const ok = norm({ picks: 12, sort: 'lane', compact: true, collapseBans: true, showReasons: false });
-assert.equal(ok.picks, 12); assert.equal(ok.sort, 'lane'); assert.equal(ok.compact, true); assert.equal(ok.collapseBans, true); assert.equal(ok.showReasons, false);
+const ok = norm({ picks: 12, compact: true, collapseBans: true, showReasons: false });
+assert.equal(ok.picks, 12); assert.equal(norm({ sort: 'lane' }).sort, 'total'); assert.equal(ok.compact, true); assert.equal(ok.collapseBans, true); assert.equal(ok.showReasons, false);
 // Idempotencia
 assert.deepEqual(norm(ok), ok);
 console.log('PASS  overlay settings (límites, tipos inválidos, idempotencia)');

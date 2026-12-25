@@ -1,5 +1,5 @@
 /** Ajustes del overlay (se guardan en el equipo; el overlay y la app comparten origen). */
-import { DEFAULT_RECOMMEND_MODE, normalizeRecommendMode, type RecommendMode } from './recommendMode';
+import { DEFAULT_RECOMMEND_MODE, type RecommendMode } from './recommendMode';
 export type OverlaySort = 'total' | 'lane' | 'comp';
 export interface OverlaySettings {
   /** Cuántos picks recomendados mostrar. */
@@ -49,11 +49,11 @@ export function normalizeOverlaySettings(raw: unknown): OverlaySettings {
     picks: Math.round(clamp(o.picks, 3, 20, d.picks)),
     bans: Math.round(clamp(o.bans, 3, 12, d.bans)),
     masteryWeight: clamp(o.masteryWeight, 0, 2, d.masteryWeight),
-    sort: o.sort === 'lane' || o.sort === 'comp' ? o.sort : 'total',
+    sort: 'total', // modelo único: sin opciones de orden
     showScores: bool(o.showScores, d.showScores),
     showReasons: bool(o.showReasons, d.showReasons),
     showBanned: bool(o.showBanned, d.showBanned),
-    hideUnknown: bool(o.hideUnknown, d.hideUnknown),
+    hideUnknown: false,
     opacity: Math.round(clamp(o.opacity, 40, 100, d.opacity)),
     scale: Math.round(clamp(o.scale, 85, 140, d.scale)),
     compact: bool(o.compact, d.compact),
@@ -61,8 +61,9 @@ export function normalizeOverlaySettings(raw: unknown): OverlaySettings {
     collapseBans: bool(o.collapseBans, d.collapseBans),
     autoImport: bool(o.autoImport, d.autoImport),
     streakAlert: bool(o.streakAlert, d.streakAlert),
-    showWinProbRange: bool(o.showWinProbRange, d.showWinProbRange),
-    recommendMode: normalizeRecommendMode(o.recommendMode),
+    showWinProbRange: false,
+    // Modelo único (el medido de mayor probabilidad de victoria que está en producción): no es configurable.
+    recommendMode: DEFAULT_RECOMMEND_MODE,
   };
 }
 
