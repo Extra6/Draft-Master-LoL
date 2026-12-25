@@ -24,6 +24,9 @@ import {
 import type { SandboxDecisionContext } from '../teamPrep/types';
 import { sortChamps, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
 import { ladderRole, ladderMatchup } from '../utils/ladderMeta';
+import { loadLadderRelations } from '../utils/ladderRelations';
+import { computeBlindPickSafety } from '../companion/blindPickSafety';
+import { computeEvidenceScore, ladderEvidenceLookup, reorderByEvidence } from '../companion/recommendMode';
 import { useTranslation, type TranslationKey } from '../i18n';
 
 export interface DecisionSelectionMeta {
@@ -99,7 +102,15 @@ export default function DecisionCenter({
   const [compareSort, setCompareSort] = useState<ChampSortKey>('ALPHA');
   const [compareSortDesc, setCompareSortDesc] = useState(true);
   const [copiedBrief, setCopiedBrief] = useState(false);
+  const [decisionMode, setDecisionMode] = useState<'evidence' | 'hybrid' | 'engine'>('engine');
+  const [relReady, setRelReady] = useState(false);
   const token = useRef(0);
+
+  useEffect(() => {
+    let alive = true;
+    loadLadderRelations().then(() => { if (alive) setRelReady(true); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const isAdvisorLiveMode = Boolean(competitiveMode || guidedMode);
 
@@ -308,6 +319,24 @@ export default function DecisionCenter({
           </span>
         )}
         <div className="ml-auto flex items-center gap-1.5">
+          <div className="flex items-center rounded border border-white/15 overflow-hidden shrink-0" data-testid="decision-mode-selector">
+            {([
+              { id: 'evidence', key: 'modals.decision.mode.evidence' },
+              { id: 'hybrid', key: 'modals.decision.mode.hybrid' },
+              { id: 'engine', key: 'modals.decision.mode.engine' },
+            ] as const).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setDecisionMode(m.id)}
+                className={`text-[10px] font-medium px-2 py-1 cursor-pointer whitespace-nowrap transition-colors ${
+                  decisionMode === m.id ? 'bg-lo-gold/20 text-lo-gold' : 'text-lo-silver hover:text-white'
+                }`}
+              >
+                {t(m.key)}
+              </button>
+            ))}
+          </div>
           {isAdvisorLiveMode ? (
             <span
               className="text-[10px] font-mono px-2.5 py-1 rounded border border-emerald-400/30 bg-emerald-500/10 text-emerald-200 whitespace-nowrap shrink-0"
@@ -500,23 +529,55 @@ export default function DecisionCenter({
                   const recId = best.action.championId;
                   const recRole = best.action.role;
                   const lr = ladderRole(recId, recRole);
+                  const allySide = report.turn?.side === 'BLUE' ? draft.bluePicks : draft.redPicks;
                   const oppSide = report.turn?.side === 'BLUE' ? draft.redPicks : draft.bluePicks;
                   const laneOpp = oppSide.find((s) => s.role === recRole && s.isAssigned && s.championId)?.championId;
                   const lm = laneOpp ? ladderMatchup(recRole, recId, laneOpp) : null;
-                  if (!lr && !lm) return null;
+                  const alliesCtx = allySide
+                    .filter((s) => s.championId && s.championId !== recId && s.role)
+                    .map((s) => ({ championId: s.championId as string, role: s.role }));
+                  const enemiesCtx = oppSide
+                    .filter((s) => s.championId)
+                    .map((s) => ({ championId: s.championId as string, role: s.isAssigned ? s.role : null }));
+                  const evLookup = ladderEvidenceLookup({
+                    blindScoreOf: (id, r) => (relReady ? computeBlindPickSafety(id, r)?.score ?? null : null),
+                  });
+                  const ev = computeEvidenceScore(
+                    recId,
+                    recRole,
+                    { allies: alliesCtx, enemies: enemiesCtx, enemyPickCount: enemiesCtx.length },
+                    evLookup,
+                  );
+                  const fmtPt = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`;
+                  const ptCls = (n: number) => (n > 0.15 ? 'text-emerald-300' : n < -0.15 ? 'text-rose-300' : 'text-lo-silver');
                   return (
-                    <div data-testid="decision-empirical-ref" className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-mono tabular-nums">
-                      {lr && (
-                        <span className={`px-1.5 py-0.5 rounded border ${lr.winRate >= 0.51 ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' : lr.winRate <= 0.49 ? 'text-rose-300 border-rose-500/30 bg-rose-500/10' : 'text-lo-silver border-white/15 bg-white/5'}`}>
-                          {t('modals.decision.empiricalWr', { wr: (lr.winRate * 100).toFixed(1), n: Math.round(lr.games) })}
-                        </span>
+                    <>
+                      {(lr || lm) && (
+                        <div data-testid="decision-empirical-ref" className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-mono tabular-nums">
+                          {lr && (
+                            <span className={`px-1.5 py-0.5 rounded border ${lr.winRate >= 0.51 ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' : lr.winRate <= 0.49 ? 'text-rose-300 border-rose-500/30 bg-rose-500/10' : 'text-lo-silver border-white/15 bg-white/5'}`}>
+                              {t('modals.decision.empiricalWr', { wr: (lr.winRate * 100).toFixed(1), n: Math.round(lr.games) })}
+                            </span>
+                          )}
+                          {lm && (
+                            <span className={`px-1.5 py-0.5 rounded border ${lm.winRate >= 0.51 ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' : lm.winRate <= 0.49 ? 'text-rose-300 border-rose-500/30 bg-rose-500/10' : 'text-lo-silver border-white/15 bg-white/5'}`}>
+                              {t('modals.decision.empiricalLane', { wr: (lm.winRate * 100).toFixed(1), n: Math.round(lm.games) })}
+                            </span>
+                          )}
+                        </div>
                       )}
-                      {lm && (
-                        <span className={`px-1.5 py-0.5 rounded border ${lm.winRate >= 0.51 ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' : lm.winRate <= 0.49 ? 'text-rose-300 border-rose-500/30 bg-rose-500/10' : 'text-lo-silver border-white/15 bg-white/5'}`}>
-                          {t('modals.decision.empiricalLane', { wr: (lm.winRate * 100).toFixed(1), n: Math.round(lm.games) })}
-                        </span>
+                      {ev.roleGames > 0 && (
+                        <div data-testid="decision-evidence-breakdown" className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-mono tabular-nums px-2 py-1 rounded border border-white/10 bg-black/25">
+                          <span className="text-lo-silver/80">{t('modals.decision.evBreakdown.title')}:</span>
+                          <span>{t('modals.decision.evBreakdown.role')} <b className={ptCls(ev.rolePts)}>{fmtPt(ev.rolePts)}</b></span>
+                          <span>{t('modals.decision.evBreakdown.lane')} <b className={ptCls(ev.lanePts)}>{fmtPt(ev.lanePts)}</b></span>
+                          <span>{t('modals.decision.evBreakdown.synergy')} <b className={ptCls(ev.synergyPts)}>{fmtPt(ev.synergyPts)}</b></span>
+                          <span>{t('modals.decision.evBreakdown.cross')} <b className={ptCls(ev.crossPts)}>{fmtPt(ev.crossPts)}</b></span>
+                          <span>{t('modals.decision.evBreakdown.blind')} <b className={ptCls(ev.blindPts)}>{fmtPt(ev.blindPts)}</b></span>
+                          <span className="border-l border-white/15 pl-2">{t('modals.decision.evBreakdown.total')} <b className={ptCls(ev.totalEvidencePts)}>{fmtPt(ev.totalEvidencePts)}</b></span>
+                        </div>
                       )}
-                    </div>
+                    </>
                   );
                 })()}
               </div>
@@ -584,11 +645,35 @@ export default function DecisionCenter({
 
             {view.equivalenceNote && <p className="text-[11px] text-cyan-300/95 leading-snug">{view.equivalenceNote}</p>}
 
-            {view.alternatives.length > 0 && (
+            {view.alternatives.length > 0 && (() => {
+              const displayAlts = (() => {
+                if (decisionMode === 'engine' || best.action.kind !== 'PICK' || !best.action.role) return view.alternatives;
+                const allySide = report.turn?.side === 'BLUE' ? draft.bluePicks : draft.redPicks;
+                const oppSide = report.turn?.side === 'BLUE' ? draft.redPicks : draft.bluePicks;
+                const alliesCtx = allySide
+                  .filter((s) => s.championId && s.role)
+                  .map((s) => ({ championId: s.championId as string, role: s.role }));
+                const enemiesCtx = oppSide
+                  .filter((s) => s.championId)
+                  .map((s) => ({ championId: s.championId as string, role: s.isAssigned ? s.role : null }));
+                const evLookup = ladderEvidenceLookup({
+                  blindScoreOf: (id, r) => (relReady ? computeBlindPickSafety(id, r)?.score ?? null : null),
+                });
+                const alpha = decisionMode === 'evidence' ? 1 : 0.75;
+                const altRole = best.action.role;
+                return reorderByEvidence(
+                  view.alternatives.map((a, i) => ({ ...a, overallScore: 100 - i * 4 })),
+                  altRole,
+                  alpha,
+                  { allies: alliesCtx, enemies: enemiesCtx, enemyPickCount: enemiesCtx.length },
+                  evLookup,
+                );
+              })();
+              return (
               <div aria-label={t('modals.decision.alternatives')}>
-                <p className="text-[10.5px] font-semibold text-lo-gold">{view.alternatives.length > 1 ? t('modals.decision.alternatives') : t('modals.decision.alternative')}</p>
+                <p className="text-[10px] font-semibold text-lo-gold">{displayAlts.length > 1 ? t('modals.decision.alternatives') : t('modals.decision.alternative')}</p>
                 <div className="space-y-1">
-                  {view.alternatives.map(a => {
+                  {displayAlts.map(a => {
                     const ch = champOf(a.championId);
                     return (
                       <div key={a.championId + (a.role || '') + (a.displacedRole || '')} className="flex items-center gap-2 text-xs">
@@ -624,7 +709,8 @@ export default function DecisionCenter({
                   })}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             <div>
               <p className="text-[10.5px] font-semibold text-amber-300">{t('modals.decision.risk')}</p>

@@ -103,17 +103,28 @@ export type RelEntry = [string, number, number, number, number, number, number, 
 export interface RelOut { E: Record<string, RelEntry[]>; A: Record<string, RelEntry[]> }
 export const REL_FIELDS = ['champ', 'n', 'w', 'raw', 'k', 'd', 'a', 'gpm', 'xpm', 'cspm', 'dpm', 'vpm', 'goldDiff', 'xpDiff', 'csDiff'] as const;
 
-export function compactRelations(acc: RelAcc, opts: { minRaw?: number; perGroup?: number } = {}): { relations: Record<string, RelOut>; count: number } {
-  const minRaw = opts.minRaw ?? 5, cap = opts.perGroup ?? 30;
-  const relations: Record<string, RelOut> = {}; let count = 0;
+export function compactRelations(acc: RelAcc, opts: { minRaw?: number; compactMinRaw?: number; perGroup?: number } = {}): { relations: Record<string, RelOut>; count: number; compactCount: number } {
+  const minRaw = opts.minRaw ?? 5;
+  const compactMinRaw = opts.compactMinRaw !== undefined ? Math.min(minRaw, Math.max(1, opts.compactMinRaw)) : minRaw;
+  const cap = opts.perGroup ?? 30;
+  const relations: Record<string, RelOut> = {};
+  let count = 0;
+  let compactCount = 0;
   for (const [fk, m] of [...acc.rel.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     const groups = new Map<string, RelEntry[]>();
     for (const [k, v] of m) {
-      if (v[RAW] < minRaw) continue;
+      if (v[RAW] < compactMinRaw) continue;
       const [kind, role, champ] = k.split('|');
-      const mw = v[MW]; const av = (x: number) => (mw > 0 ? r2(x / mw) : 0);
-      const dw = v[DW]; const df = (x: number) => (dw > 0 ? r2(x / dw) : 0);
-      const e: RelEntry = [champ, r4(v[N]), r4(v[W]), v[RAW], av(v[K]), av(v[D]), av(v[A]), Math.round(av(v[GPM]) * 10) / 10, Math.round(av(v[XPM]) * 10) / 10, av(v[CSPM]), Math.round(av(v[DPM])), av(v[VPM]), df(v[GD]), df(v[XD]), df(v[CSD])];
+      let e: RelEntry;
+      if (v[RAW] >= minRaw) {
+        const mw = v[MW]; const av = (x: number) => (mw > 0 ? r2(x / mw) : 0);
+        const dw = v[DW]; const df = (x: number) => (dw > 0 ? r2(x / dw) : 0);
+        e = [champ, r4(v[N]), r4(v[W]), v[RAW], av(v[K]), av(v[D]), av(v[A]), Math.round(av(v[GPM]) * 10) / 10, Math.round(av(v[XPM]) * 10) / 10, av(v[CSPM]), Math.round(av(v[DPM])), av(v[VPM]), df(v[GD]), df(v[XD]), df(v[CSD])];
+      } else {
+        // Entrada compacta para la cola media (raw ∈ [compactMinRaw, minRaw)): preserva n/w/raw para residuos bayesianos.
+        e = [champ, r4(v[N]), r4(v[W]), v[RAW], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        compactCount++;
+      }
       const gk = `${kind}|${role}`; const arr = groups.get(gk) ?? []; arr.push(e); groups.set(gk, arr);
     }
     if (!groups.size) continue;
@@ -127,7 +138,7 @@ export function compactRelations(acc: RelAcc, opts: { minRaw?: number; perGroup?
     }
     relations[fk] = out;
   }
-  return { relations, count };
+  return { relations, count, compactCount };
 }
 
 /** Contexto de ítems: [n, w, raw, [[itemId, n, w], …]]. */

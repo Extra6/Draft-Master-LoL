@@ -117,3 +117,33 @@ export function makeMultiTargetLaneRanker(
       .map((x) => x.id);
   };
 }
+
+/**
+ * Estima el residuo de un duelo de línea usando la señal continua `@10` como prior de baja varianza
+ * cuando la muestra directa `matchupGames` es pequeña (p. ej. 15–80 partidas).
+ * `laneToLogit`: factor conservador que convierte el score `@10` (en cientos de oro equiv.) a log-odds.
+ */
+export function priorEnhancedMatchupResidual(
+  championId: string,
+  role: Role,
+  opponentId: string,
+  matchupWins: number,
+  matchupGames: number,
+  baseExpectedWr = 0.5,
+  k = 30,
+  laneToLogit = 0.04,
+): { residualLogit: number; priorWr: number; laneSignal: LaneSignalEstimate } {
+  const ls = estimateLaneSignal10(championId, role, opponentId);
+  const clampedBase = Math.min(0.95, Math.max(0.05, Number.isFinite(baseExpectedWr) ? baseExpectedWr : 0.5));
+  const baseLogit = Math.log(clampedBase / (1 - clampedBase));
+  const priorLogit = baseLogit + laneToLogit * ls.score;
+  const priorWr = 1 / (1 + Math.exp(-priorLogit));
+  const shrunkWr = (Math.max(0, matchupWins) + k * priorWr) / (Math.max(0, matchupGames) + k);
+  const safeShrunk = Math.min(0.995, Math.max(0.005, shrunkWr));
+  const residualLogit = Math.log(safeShrunk / (1 - safeShrunk)) - baseLogit;
+  return {
+    residualLogit: Math.round(residualLogit * 10000) / 10000,
+    priorWr: Math.round(priorWr * 10000) / 10000,
+    laneSignal: ls,
+  };
+}

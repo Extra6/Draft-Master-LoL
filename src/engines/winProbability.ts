@@ -11,6 +11,7 @@
 import type { DraftState, Role } from '../types';
 import { realizedValue } from './decision/evaluator';
 import { ladderAvailable, ladderChampionStats, ladderMatchup } from '../utils/ladderMeta';
+import { expectedMatchupWinRate, safeLogit, shrunkPairResidual } from '../utils/empiricalResiduals';
 
 export const WIN_PROB_WEIGHTS = { lane: 0.092, comp: 0.1195 } as const;
 export const WIN_PROB_MIN = 0.4;
@@ -115,13 +116,23 @@ export function estimateEmpiricalWinProbabilityWithConfidence(
   let champsUsed = 0;
   let laneUsed = 0;
 
+  const roleWrMap = new Map<string, number>();
+  const getRoleWr = (champId: string, role: Role): number | null => {
+    const k = `${champId}|${role}`;
+    if (roleWrMap.has(k)) return roleWrMap.get(k) ?? null;
+    const st = ladderChampionStats(champId, role);
+    if (!st || st.games < 30) { roleWrMap.set(k, 0.5); return null; }
+    const wr = (st.wins + 0.5 * EMP_ROLE_K) / (st.games + EMP_ROLE_K);
+    roleWrMap.set(k, wr);
+    return wr;
+  };
+
   const sideSum = (slots: ProbSlot[], sign: 1 | -1) => {
     for (const s of slots) {
       if (!s?.championId || !s.role) continue;
-      const st = ladderChampionStats(s.championId, s.role);
-      if (!st || st.games < 30) continue;
-      const wr = (st.wins + 0.5 * EMP_ROLE_K) / (st.games + EMP_ROLE_K);
-      z += sign * logit(wr);
+      const wr = getRoleWr(s.championId, s.role);
+      if (wr === null) continue;
+      z += sign * safeLogit(wr);
       champsUsed++;
     }
   };
@@ -134,9 +145,12 @@ export function estimateEmpiricalWinProbabilityWithConfidence(
     if (!opp?.championId) continue;
     const lm = ladderMatchup(m.role, m.championId, opp.championId);
     if (!lm || lm.games < 15) continue;
-    const shrunk = (lm.winRate * lm.games + 0.5 * EMP_LANE_K) / (lm.games + EMP_LANE_K);
-    // Peso moderado (0.35) porque el matchup ya está parcialmente reflejado en el WR de rol.
-    z += 0.35 * logit(shrunk);
+    const myWr = roleWrMap.get(`${m.championId}|${m.role}`) ?? 0.5;
+    const oppWr = roleWrMap.get(`${opp.championId}|${m.role}`) ?? 0.5;
+    // Residuo antisimétrico respecto al winrate esperado σ(logit(wrA) − logit(wrB)): sin doble conteo de fuerza base.
+    const prior = expectedMatchupWinRate(myWr, oppWr);
+    const res = shrunkPairResidual(lm.winRate * lm.games, lm.games, prior, EMP_LANE_K);
+    z += 0.55 * res.residualLogit;
     laneUsed++;
   }
 

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAccessibleDialog } from '../hooks/useAccessibleDialog';
 import { useTranslation } from '../i18n';
 import type { TranslationKey } from '../i18n/es';
@@ -19,7 +19,10 @@ import {
 import { Champion, Role } from '../types';
 import { ALL_ROLES } from '../utils/championRoles';
 import { sortChamps, champsPlayedInRole, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
-import { ladderRolePickRate, ladderChampionStats, ladderMatchup } from '../utils/ladderMeta';
+import { ladderRolePickRate, ladderMatchup } from '../utils/ladderMeta';
+import { loadLadderRelations } from '../utils/ladderRelations';
+import { computeBlindPickSafety } from '../companion/blindPickSafety';
+import { ladderEvidenceLookup, reorderByEvidence, type EvidenceScoreBreakdown } from '../companion/recommendMode';
 import MatchupCoachCard from '../matchup/MatchupCoachCard';
 import { getChampIconUrl, handleChampIconError } from '../services/lolService';
 import {
@@ -50,7 +53,15 @@ export default function CounterpickLabModal({
   const [onlyRolePlayers, setOnlyRolePlayers] = useState(true);
   const [enemySort, setEnemySort] = useState<ChampSortKey>('META_POPULAR');
   const [enemySortDesc, setEnemySortDesc] = useState(true);
-  const [candSort, setCandSort] = useState<'SCORE' | 'PICKRATE' | 'WINRATE'>('SCORE');
+  const [candSort, setCandSort] = useState<'SCORE' | 'EVIDENCE' | 'HYBRID' | 'PICKRATE' | 'WINRATE'>('SCORE');
+  const [relReady, setRelReady] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let alive = true;
+    loadLadderRelations().then(() => { if (alive) setRelReady(true); }).catch(() => {});
+    return () => { alive = false; };
+  }, [isOpen]);
 
   const modalRef = useRef<HTMLDivElement | null>(null);
   useAccessibleDialog({
@@ -89,13 +100,44 @@ export default function CounterpickLabModal({
     return res;
   }, [role, enemyChampionId, isBotLane, allyBotPartnerId, enemyBotPartnerId]);
 
-  const sortedCandidates = useMemo(() => {
-    if (candSort === 'SCORE') return candidates;
+  const sortedWithEvidence = useMemo((): Array<{ cand: CounterpickLabCandidate; evidence?: EvidenceScoreBreakdown }> => {
+    if (candSort === 'SCORE') return candidates.map((cand) => ({ cand }));
+    if (candSort === 'EVIDENCE' || candSort === 'HYBRID') {
+      const lookup = ladderEvidenceLookup({
+        blindScoreOf: (id, r) => (relReady ? computeBlindPickSafety(id, r)?.score ?? null : null),
+      });
+      const allies = isBotLane && allyBotPartnerId ? [{ championId: allyBotPartnerId, role: partnerRole }] : [];
+      const enemies: Array<{ championId: string; role: Role }> = [{ championId: enemyChampionId, role }];
+      if (isBotLane && enemyBotPartnerId) enemies.push({ championId: enemyBotPartnerId, role: partnerRole });
+      const alpha = candSort === 'EVIDENCE' ? 1 : 0.75;
+      type WrappedCand = { championId: string; overallScore: number; cand: CounterpickLabCandidate };
+      const wrapped: WrappedCand[] = candidates.map((cand) => ({
+        championId: cand.champion.id,
+        overallScore: cand.rankScore,
+        cand,
+      }));
+      return reorderByEvidence<WrappedCand>(
+        wrapped,
+        role,
+        alpha,
+        { allies, enemies, enemyPickCount: enemies.length },
+        lookup,
+      ).map((w) => ({ cand: w.cand, evidence: w.evidence }));
+    }
     const key: ChampSortKey = candSort === 'PICKRATE' ? 'META_POPULAR' : 'META_WINRATE';
     type Wrapped = { id: string; name: string; cand: CounterpickLabCandidate };
     const wrapped: Wrapped[] = candidates.map((c) => ({ id: c.champion.id, name: c.champion.name, cand: c }));
-    return sortChamps<Wrapped>(wrapped, key, true, role).map((w) => w.cand);
-  }, [candidates, candSort, role]);
+    return sortChamps<Wrapped>(wrapped, key, true, role).map((w) => ({ cand: w.cand }));
+  }, [candidates, candSort, role, relReady, isBotLane, allyBotPartnerId, enemyBotPartnerId, enemyChampionId, partnerRole]);
+
+  const sortedCandidates = useMemo(() => sortedWithEvidence.map((x) => x.cand), [sortedWithEvidence]);
+  const evidenceByCand = useMemo(() => {
+    const m = new Map<string, EvidenceScoreBreakdown>();
+    for (const x of sortedWithEvidence) {
+      if (x.evidence) m.set(x.cand.champion.id, x.evidence);
+    }
+    return m;
+  }, [sortedWithEvidence]);
 
   const activeCandidate =
     selectedCandidate && sortedCandidates.some((c) => c.champion.id === selectedCandidate.champion.id)
@@ -325,12 +367,14 @@ export default function CounterpickLabModal({
                 </div>
                 <select
                   value={candSort}
-                  onChange={(e) => setCandSort(e.target.value as 'SCORE' | 'PICKRATE' | 'WINRATE')}
+                  onChange={(e) => setCandSort(e.target.value as 'SCORE' | 'EVIDENCE' | 'HYBRID' | 'PICKRATE' | 'WINRATE')}
                   aria-label={t('labs.cp.candSort')}
                   data-testid="cp-cand-sort"
                   className="bg-black/40 border border-white/15 rounded-lg px-2 py-1 text-[10px] text-lo-beige"
                 >
                   <option value="SCORE">{t('labs.cp.candSort.SCORE')}</option>
+                  <option value="EVIDENCE">{t('labs.cp.candSort.EVIDENCE')}</option>
+                  <option value="HYBRID">{t('labs.cp.candSort.HYBRID')}</option>
                   <option value="PICKRATE">{t('labs.cp.candSort.PICKRATE')}</option>
                   <option value="WINRATE">{t('labs.cp.candSort.WINRATE')}</option>
                 </select>
@@ -384,6 +428,17 @@ export default function CounterpickLabModal({
                             return (
                               <span data-testid="cp-empirical-wr" className={`text-[9px] font-mono px-1.5 py-0.5 rounded border tabular-nums ${cls}`}>
                                 {t('modals.counterpick.empirical', { wr: (lm.winRate * 100).toFixed(1), n: Math.round(lm.games) })}
+                              </span>
+                            );
+                          })()}
+                          {(() => {
+                            const ev = evidenceByCand.get(cand.champion.id);
+                            if (!ev) return null;
+                            const pts = `${ev.totalEvidencePts >= 0 ? '+' : ''}${ev.totalEvidencePts.toFixed(1)}`;
+                            const cls = ev.totalEvidencePts > 0.3 ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' : ev.totalEvidencePts < -0.3 ? 'text-rose-300 border-rose-500/30 bg-rose-500/10' : 'text-lo-silver border-white/15 bg-white/5';
+                            return (
+                              <span data-testid="cp-evidence-pts" className={`text-[9px] font-mono px-1.5 py-0.5 rounded border tabular-nums ${cls}`}>
+                                {t('labs.cp.evPts', { pts })}
                               </span>
                             );
                           })()}

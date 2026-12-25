@@ -4,6 +4,7 @@
  * La clave viaja en el header X-Riot-Token (nunca en la URL) y no se loguea.
  */
 import { getRiotRoutingForRegion } from '../teamPrep/riotRegions';
+import { rankTierWeight } from '../utils/empiricalResiduals';
 import type { LadderMatch } from './aggregate';
 
 export interface CollectorOptions {
@@ -132,4 +133,15 @@ export function attachRankSnapshot(m: LadderMatch & { dmRanks?: Record<string, s
   for (const p of m.info?.participants ?? []) { const id = p.puuid; const r = id ? rankOf.get(id) : undefined; if (id && r) ranks[id] = r; }
   if (Object.keys(ranks).length) m.dmRanks = ranks;
   return Object.keys(ranks).length;
+}
+
+/**
+ * Peso medio de una partida según la jerarquía competitiva (`dmRanks`) de sus participantes.
+ * Sin sesgo regional; devuelve 1.0 si la partida no tiene snapshot de rangos.
+ */
+export function computeMatchRankWeight(m: LadderMatch & { dmRanks?: Record<string, string> }): number {
+  const ranks = m.dmRanks ? Object.values(m.dmRanks) : [];
+  if (!ranks.length) return 1.0;
+  const total = ranks.reduce((s, r) => s + rankTierWeight(r), 0);
+  return Math.round((total / ranks.length) * 1000) / 1000;
 }

@@ -62,11 +62,16 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
   const focusRec = recs.find((r) => r.championId === focusId) ?? null;
   const enemies = state.enemyPickedIds.filter(Boolean);
   const alliesPicked = state.allies.map((a) => ({ id: (a.isMe ? focusId : a.championId ?? a.intentChampionId) ?? '', role: a.role }));
-  const insight = useMemo<FocusInsight | null>(() => (focusId && role && rel ? computeFocusInsight(focusId, role, alliesPicked.filter((a) => !!a.id), enemies) : null),
+  const inferredPosteriors = useMemo(() => {
+    const m = new Map<string, Readonly<Record<Role, number>>>();
+    for (const inf of state.inferredEnemyRoles ?? []) m.set(inf.championId, inf.posteriors);
+    return m;
+  }, [state.inferredEnemyRoles]);
+  const insight = useMemo<FocusInsight | null>(() => (focusId && role && rel ? computeFocusInsight(focusId, role, alliesPicked.filter((a) => !!a.id), enemies, inferredPosteriors) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [focusId, role, rel, state.allies, state.enemyPickedIds]);
+    [focusId, role, rel, state.allies, state.enemyPickedIds, inferredPosteriors]);
   const myIds = alliesPicked.map((a) => a.id).filter(Boolean);
-  const mine = useMemo(() => teamStats(myIds), [myIds.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mine = useMemo(() => teamStats(myIds, alliesPicked), [myIds.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
   const theirs = useMemo(() => teamStats(enemies), [enemies.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
   const coach = useMemo(() => { if (!focusId || !role || !enemyFocus) return null; try { return buildMatchupCoach(role, focusId, enemyFocus); } catch { return null; } }, [focusId, role, enemyFocus]);
   const pc = focusId ? profile.champions[focusId] : undefined;

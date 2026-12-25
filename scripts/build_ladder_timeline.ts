@@ -82,7 +82,13 @@ for (const region of regions) {
       if (fetched % 200 === 0) console.log(`[${region}] ${fetched}/${maxFetch} timelines nuevos`);
     }
     if (snap?.b && snap.k) { const used2 = addOrders(ordAcc, m, snap.b.map((b, i) => ({ b, k: snap!.k![i] ?? '' })), resolve); if (used2) ordGames++; }
-    if (snap?.s?.length && addTimeline(acc, m, snap, resolve)) used++;
+    const gVer = (m.info as { gameVersion?: string } | undefined)?.gameVersion;
+    const gMatch = /^(\d{1,2})\.(\d{1,2})/.exec(String(gVer ?? ''));
+    const seasonPatch = gMatch ? `${Number(gMatch[1]) + 10}.${Number(gMatch[2])}` : null;
+    const endTs = m.info?.gameEndTimestamp ?? m.info?.gameCreation ?? 0;
+    const ageDays = endTs > 0 ? Math.max(0, (Date.now() - endTs) / 86_400_000) : 0;
+    const weight = endTs > 0 ? Math.pow(0.5, ageDays / 21) : 1;
+    if (snap?.s?.length && addTimeline(acc, m, snap, resolve, { weight, patch: seasonPatch })) used++;
   }
   console.log(`[${region}] ${cands.length} partidas válidas · ${have} timelines en caché · ${fetched} nuevos · ${used} usados${transientErrs ? ` · ${transientErrs} errores transitorios` : ''}`);
 }
@@ -96,6 +102,6 @@ for (const region of regions) {
 if (!apiKey) console.log('(sin RIOT_API_KEY: solo se usaron los timelines ya guardados)');
 const out = compactTimeline(acc);
 if (acc.games < 20) { console.error(`Solo ${acc.games} partidas con timeline: no se escribe (mínimo 20).`); process.exit(0); }
-const data = { meta: { games: acc.games, marks: [...TIMELINE_MARKS], generatedAt: new Date().toISOString(), note: 'Promedio sin ponderar por parche; muestra acumulada corrida a corrida' }, lane: out.lane };
+const data = { meta: { games: acc.games, marks: [...TIMELINE_MARKS], patches: acc.patches, halfLifeDays: 21, generatedAt: new Date().toISOString(), note: 'Ventaja de línea ponderada por recencia (vida media 21 días); metadato de parches incluido' }, lane: out.lane };
 const f = 'src/data/ladderTimeline.json', tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(data)); fs.renameSync(tmp, f);
 console.log(`ladderTimeline.json: ${acc.games} partidas · ${out.entries} entradas · ${(fs.statSync(f).size / 1e6).toFixed(2)} MB`);

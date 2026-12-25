@@ -1,26 +1,36 @@
 import type { Role } from '../types';
+import { getChampionPatchStatus } from '../builds/ladderBuilds';
 import { ladderChampionEdge, ladderChampionStats } from '../utils/ladderMeta';
+import { ladderRelationsAvailable, ladderVs, ladderWith } from '../utils/ladderRelations';
+import {
+  expectedMatchupWinRate,
+  expectedSynergyWinRate,
+  logitToWrPts,
+  marginalizedEnemyResidual,
+  patchAdjustedShrinkK,
+  safeLogit,
+  shrunkPairResidual,
+} from '../utils/empiricalResiduals';
 
 /**
  * Modo de recomendación de picks del overlay.
- * - engine: orden del motor (comportamiento histórico, por defecto).
+ * - engine: orden del motor determinista.
  * - hybrid: mezcla 75 % winrate de rol / 25 % motor de la posición del motor y de la posición por winrate de rol (ladder).
  * - winrate: solo winrate de rol (contraído) entre los candidatos viables.
- * Evidencia (docs/recommender_eval.md, n=800, split temporal): el motor solo no separa picks ganadores de perdedores;
- * el winrate de rol sí (Δpct +2,24 [+0,64, +3,84]); los híbridos sobre el pool completo con 50 % y 75 % de winrate: +1,57 [+0,08, +3,06] y +2,02 [+0,45, +3,59].
+ * - evidence: evidencia continua en espacio log-odds (WR de rol + residuos de cruce directo/cruzado con roles inferidos + sinergia + blind-pick).
  */
-export type RecommendMode = 'engine' | 'hybrid' | 'winrate';
-export const RECOMMEND_MODES: readonly RecommendMode[] = ['engine', 'hybrid', 'winrate'];
-/** Por defecto el híbrido: es la única opción con evidencia a favor (n=800, pool completo, 75 % winrate: Δpct +2,02 [+0,45, +3,59] vs motor +0,76 [−0,34, +1,85]). El motor puro sigue disponible en Ajustes. */
+export type RecommendMode = 'engine' | 'hybrid' | 'winrate' | 'evidence';
+export const RECOMMEND_MODES: readonly RecommendMode[] = ['engine', 'hybrid', 'winrate', 'evidence'];
+/** Por defecto el híbrido: es la única opción con evidencia a favor en CI hasta validar `evidence` en parches sellados. */
 export const DEFAULT_RECOMMEND_MODE: RecommendMode = 'hybrid';
 
 export function normalizeRecommendMode(v: unknown): RecommendMode {
-  return v === 'engine' || v === 'hybrid' || v === 'winrate' ? v : DEFAULT_RECOMMEND_MODE;
+  return v === 'engine' || v === 'hybrid' || v === 'winrate' || v === 'evidence' ? v : DEFAULT_RECOMMEND_MODE;
 }
 
-/** Peso del winrate en la mezcla (0 = solo motor, 1 = solo winrate). */
+/** Peso del winrate en la mezcla (0 = solo motor, 1 = solo winrate/evidencia). */
 export function modeAlpha(mode: RecommendMode): number {
-  return mode === 'hybrid' ? 0.75 : mode === 'winrate' ? 1 : 0;
+  return mode === 'hybrid' ? 0.75 : mode === 'winrate' || mode === 'evidence' ? 1 : 0;
 }
 
 /** Con modos distintos de `engine` el motor debe puntuar todo el pool para que el winrate pueda reordenar sin perder candidatos. */
@@ -226,16 +236,17 @@ export function resolveVisibleRecReason(
   return base;
 }
 
-/** Evidencia continua opcional (en puntos de winrate centrados en 0, usando logit) para mezclar señales reales sin depender de rangos ordinales. */
 export interface EvidenceScoreBreakdown {
   /** Ventaja de winrate de rol contraída (puntos WR, p. ej. +1.8). */
   rolePts: number;
-  /** Ajuste por duelo directo de línea (puntos WR). */
+  /** Ajuste residual por duelo directo de línea (puntos WR, descontando WR base). */
   lanePts: number;
-  /** Ajuste por sinergia aliada (puntos WR). */
+  /** Ajuste residual por sinergia aliada (puntos WR, descontando WR base). */
   synergyPts: number;
-  /** Ajuste por cruces contra enemigos de otros roles (puntos WR). */
+  /** Ajuste residual por cruces contra enemigos de otros roles (puntos WR, descontando WR base). */
   crossPts: number;
+  /** Ajuste por seguridad en Blind Pick cuando quedan rivales por revelar (puntos WR). */
+  blindPts: number;
   /** Ventaja total combinada en espacio logit convertida a puntos WR equivalentes. */
   totalEvidencePts: number;
   /** Puntos de soporte del rol (juegos). */
@@ -249,27 +260,28 @@ export interface EvidenceWeights {
   lane: number;
   synergy: number;
   cross: number;
+  blind: number;
   engine: number;
 }
 
 export const DEFAULT_EVIDENCE_WEIGHTS: EvidenceWeights = {
   role: 1.0,
-  lane: 0.7,
+  lane: 0.75,
   synergy: 0.45,
   cross: 0.35,
+  blind: 0.35,
   engine: 0.25,
 };
-
-const safeLogit = (p: number): number => {
-  const c = Math.min(0.995, Math.max(0.005, p));
-  return Math.log(c / (1 - c));
-};
-const logitToWrPts = (z: number): number => (1 / (1 + Math.exp(-z)) - 0.5) * 100;
 
 export interface EvidenceLookup {
   roleEdge: (id: string, role: Role) => { edge: number; games: number } | null;
   laneEdge?: (id: string, role: Role, enemyId: string, enemyRole: Role) => { edge: number; games: number } | null;
   synergyEdge?: (id: string, role: Role, allyId: string, allyRole: Role) => { edge: number; games: number } | null;
+  /** Residuo directo en log-odds ya descontado del winrate base (si existe, evita doble conteo). */
+  laneResidualLogit?: (id: string, role: Role, enemyId: string, enemyRole: Role) => { residualLogit: number; games: number } | null;
+  synergyResidualLogit?: (id: string, role: Role, allyId: string, allyRole: Role) => { residualLogit: number; games: number } | null;
+  /** Seguridad en Blind Pick centrada en 0 en espacio log-odds (positivo = seguro vs el meta del rol). */
+  blindResidualLogit?: (id: string, role: Role) => number | null;
 }
 
 export function defaultEvidenceLookup(): EvidenceLookup {
@@ -277,7 +289,8 @@ export function defaultEvidenceLookup(): EvidenceLookup {
     roleEdge(id, role) {
       const s = ladderChampionStats(id, role);
       if (!s || s.games < LADDER_EDGE_MIN_GAMES) return null;
-      const totalK = LADDER_EDGE_BASE_K + DEFAULT_EDGE_SHRINK_K;
+      const baseK = LADDER_EDGE_BASE_K + DEFAULT_EDGE_SHRINK_K;
+      const totalK = patchAdjustedShrinkK(baseK, getChampionPatchStatus(id).confidence);
       const wr = (s.wins + 0.5 * totalK) / (s.games + totalK);
       return { edge: wr - 0.5, games: s.games };
     },
@@ -285,57 +298,166 @@ export function defaultEvidenceLookup(): EvidenceLookup {
 }
 
 /**
+ * Lookup completo conectado a `ladderMeta.json` + `ladderRelations.json` + `patchChanges.json`.
+ * - Reset dinámico de contracción (`patchAdjustedShrinkK`) para campeones recién buffeados/nerfeados.
+ * - Residuos jerárquicos: encoge cada par hacia la expectativa `σ(logit(wrA) ± logit(wrB))`, NO hacia `0.50`.
+ */
+export function ladderEvidenceLookup(
+  opts: { pairShrinkK?: number; minPairRaw?: number; blindScoreOf?: (id: string, role: Role) => number | null } = {},
+): EvidenceLookup {
+  const pairK = opts.pairShrinkK ?? 35;
+  const minRaw = opts.minPairRaw ?? 15;
+  const shrunkRoleWr = (id: string, role: Role): { wr: number; games: number } | null => {
+    const s = ladderChampionStats(id, role);
+    if (!s || s.games < LADDER_EDGE_MIN_GAMES) return null;
+    const baseK = LADDER_EDGE_BASE_K + DEFAULT_EDGE_SHRINK_K;
+    const totalK = patchAdjustedShrinkK(baseK, getChampionPatchStatus(id).confidence);
+    return { wr: (s.wins + 0.5 * totalK) / (s.games + totalK), games: s.games };
+  };
+  return {
+    roleEdge(id, role) {
+      const r = shrunkRoleWr(id, role);
+      return r ? { edge: r.wr - 0.5, games: r.games } : null;
+    },
+    laneResidualLogit(id, role, enemyId, enemyRole) {
+      if (!ladderRelationsAvailable()) return null;
+      const st = ladderVs(id, role, enemyId, enemyRole);
+      if (!st || st.raw < minRaw) return null;
+      const myWr = shrunkRoleWr(id, role)?.wr ?? 0.5;
+      const oppWr = shrunkRoleWr(enemyId, enemyRole)?.wr ?? 0.5;
+      const prior = expectedMatchupWinRate(myWr, oppWr);
+      const res = shrunkPairResidual(st.winRate * st.games, st.games, prior, pairK);
+      return { residualLogit: res.residualLogit, games: st.raw };
+    },
+    synergyResidualLogit(id, role, allyId, allyRole) {
+      if (!ladderRelationsAvailable()) return null;
+      const st = ladderWith(id, role, allyId, allyRole);
+      if (!st || st.raw < minRaw) return null;
+      const myWr = shrunkRoleWr(id, role)?.wr ?? 0.5;
+      const allyWr = shrunkRoleWr(allyId, allyRole)?.wr ?? 0.5;
+      const prior = expectedSynergyWinRate(myWr, allyWr);
+      const res = shrunkPairResidual(st.winRate * st.games, st.games, prior, pairK);
+      return { residualLogit: res.residualLogit, games: st.raw };
+    },
+    blindResidualLogit(id, role) {
+      if (!opts.blindScoreOf) return null;
+      const sc = opts.blindScoreOf(id, role);
+      if (sc === null || !Number.isFinite(sc)) return null;
+      // Escala conservadora: 50 = neutro, 60 (+10) ≈ +0.06 logit (~+1.5 pp WR).
+      return ((sc - 50) / 10) * 0.06;
+    },
+  };
+}
+
+export interface EvidenceContext {
+  allies?: ReadonlyArray<{ championId: string; role: Role }>;
+  enemies?: ReadonlyArray<{
+    championId: string;
+    role?: Role | null;
+    /** Distribución posterior `P(r | rival)` desde `inferEnemyRoles` para marginalizar cruces. */
+    posteriors?: Readonly<Record<Role, number>>;
+  }>;
+  /** Número de enemigos ya revelados (0..5), usado para ponderación por fase de draft. */
+  enemyPickCount?: number;
+  engineZ?: number;
+}
+
+/**
  * Calcula un puntaje continuo en espacio logit (centrado en 0) para un candidato dado el estado del draft.
  * No usa rangos ordinales: una diferencia de +4 pp pesa el doble que +2 pp.
+ * Cuando hay `posteriors` enemigos, marginaliza exactamente sobre los 5 roles en lugar de descartar el cruce.
  */
 export function computeEvidenceScore(
   championId: string,
   role: Role,
-  ctx: {
-    allies?: ReadonlyArray<{ championId: string; role: Role }>;
-    enemies?: ReadonlyArray<{ championId: string; role?: Role | null }>;
-    engineZ?: number;
-  },
+  ctx: EvidenceContext,
   lookup: EvidenceLookup = defaultEvidenceLookup(),
   weights: Partial<EvidenceWeights> = {},
 ): EvidenceScoreBreakdown {
-  const w = { ...DEFAULT_EVIDENCE_WEIGHTS, ...weights };
+  const baseW = { ...DEFAULT_EVIDENCE_WEIGHTS, ...weights };
+  const revealedCount = typeof ctx.enemyPickCount === 'number'
+    ? ctx.enemyPickCount
+    : (ctx.enemies?.length ?? 0);
+  const revealedFrac = Math.max(0, Math.min(1, revealedCount / 5));
+  const hiddenFrac = 1 - revealedFrac;
+  const w: EvidenceWeights = {
+    role: baseW.role,
+    lane: baseW.lane * (typeof ctx.enemyPickCount === 'number' ? 0.7 + 0.55 * revealedFrac : 1),
+    cross: baseW.cross * (typeof ctx.enemyPickCount === 'number' ? 0.6 + 0.6 * revealedFrac : 1),
+    synergy: baseW.synergy,
+    blind: baseW.blind * (typeof ctx.enemyPickCount === 'number' ? hiddenFrac : 0),
+    engine: baseW.engine,
+  };
+
   const roleData = lookup.roleEdge(championId, role);
   const roleWr = roleData ? 0.5 + roleData.edge : 0.5;
   const roleLogit = roleData ? safeLogit(roleWr) : 0;
+
+  const enemyResidualAtRole = (enemyId: string, enemyRole: Role): { residualLogit: number } | null => {
+    if (lookup.laneResidualLogit) return lookup.laneResidualLogit(championId, role, enemyId, enemyRole);
+    if (lookup.laneEdge) {
+      const l = lookup.laneEdge(championId, role, enemyId, enemyRole);
+      if (l) return { residualLogit: safeLogit(0.5 + l.edge) - roleLogit };
+    }
+    return null;
+  };
 
   let laneSum = 0;
   let laneCount = 0;
   let crossSum = 0;
   let crossCount = 0;
-  if (lookup.laneEdge && ctx.enemies) {
+  if (ctx.enemies) {
     for (const e of ctx.enemies) {
       if (!e.championId) continue;
-      if (e.role && e.role === role) {
-        const l = lookup.laneEdge(championId, role, e.championId, e.role);
-        if (l) {
-          laneSum += safeLogit(0.5 + l.edge) - roleLogit;
-          laneCount++;
+      if (e.role) {
+        const res = enemyResidualAtRole(e.championId, e.role);
+        if (!res) continue;
+        if (e.role === role) { laneSum += res.residualLogit; laneCount++; }
+        else { crossSum += res.residualLogit; crossCount++; }
+      } else if (e.posteriors) {
+        // Marginalización exacta: separa la masa de probabilidad en mi línea vs otros roles.
+        const pSame = e.posteriors[role] ?? 0;
+        if (pSame > 0.05) {
+          const sameRes = enemyResidualAtRole(e.championId, role);
+          if (sameRes) {
+            laneSum += pSame * sameRes.residualLogit;
+            laneCount += pSame;
+          }
+        }
+        const otherPost: Record<Role, number> = {
+          TOP: e.posteriors.TOP ?? 0,
+          JUNGLE: e.posteriors.JUNGLE ?? 0,
+          MID: e.posteriors.MID ?? 0,
+          ADC: e.posteriors.ADC ?? 0,
+          SUPPORT: e.posteriors.SUPPORT ?? 0,
+        };
+        otherPost[role] = 0;
+        const otherRes = marginalizedEnemyResidual(otherPost, (r) => enemyResidualAtRole(e.championId, r));
+        if (otherRes) {
+          const otherMass = Math.max(0, 1 - pSame);
+          if (otherMass > 0.05) {
+            crossSum += otherMass * otherRes.residualLogit;
+            crossCount += otherMass;
+          }
         }
       } else {
-        const c = lookup.laneEdge(championId, role, e.championId, e.role ?? role);
-        if (c) {
-          crossSum += safeLogit(0.5 + c.edge) - roleLogit;
-          crossCount++;
-        }
+        const res = enemyResidualAtRole(e.championId, role);
+        if (res) { crossSum += res.residualLogit; crossCount++; }
       }
     }
   }
 
   let synSum = 0;
   let synCount = 0;
-  if (lookup.synergyEdge && ctx.allies) {
+  if (ctx.allies) {
     for (const a of ctx.allies) {
       if (!a.championId || a.championId === championId || a.role === role) continue;
-      const s = lookup.synergyEdge(championId, role, a.championId, a.role);
-      if (s) {
-        synSum += safeLogit(0.5 + s.edge) - roleLogit;
-        synCount++;
+      if (lookup.synergyResidualLogit) {
+        const s = lookup.synergyResidualLogit(championId, role, a.championId, a.role);
+        if (s) { synSum += s.residualLogit; synCount++; }
+      } else if (lookup.synergyEdge) {
+        const s = lookup.synergyEdge(championId, role, a.championId, a.role);
+        if (s) { synSum += safeLogit(0.5 + s.edge) - roleLogit; synCount++; }
       }
     }
   }
@@ -343,6 +465,7 @@ export function computeEvidenceScore(
   const laneLogit = laneCount > 0 ? laneSum / laneCount : 0;
   const synLogit = synCount > 0 ? synSum / synCount : 0;
   const crossLogit = crossCount > 0 ? crossSum / crossCount : 0;
+  const blindLogit = w.blind > 0 && lookup.blindResidualLogit ? (lookup.blindResidualLogit(championId, role) ?? 0) : 0;
   const engLogit = Number.isFinite(ctx.engineZ) ? (ctx.engineZ as number) : 0;
 
   const totalLogit =
@@ -350,6 +473,7 @@ export function computeEvidenceScore(
     w.lane * laneLogit +
     w.synergy * synLogit +
     w.cross * crossLogit +
+    w.blind * blindLogit +
     w.engine * engLogit;
 
   return {
@@ -357,9 +481,10 @@ export function computeEvidenceScore(
     lanePts: Math.round(logitToWrPts(laneLogit) * 100) / 100,
     synergyPts: Math.round(logitToWrPts(synLogit) * 100) / 100,
     crossPts: Math.round(logitToWrPts(crossLogit) * 100) / 100,
+    blindPts: Math.round(logitToWrPts(blindLogit) * 100) / 100,
     totalEvidencePts: Math.round(logitToWrPts(totalLogit) * 100) / 100,
     roleGames: roleData?.games ?? 0,
-    pairCount: laneCount + synCount + crossCount,
+    pairCount: Math.round(laneCount + synCount + crossCount),
   };
 }
 
@@ -372,10 +497,7 @@ export function reorderByEvidence<T extends { championId: string; overallScore?:
   recs: readonly T[],
   role: Role,
   alpha: number,
-  ctx: {
-    allies?: ReadonlyArray<{ championId: string; role: Role }>;
-    enemies?: ReadonlyArray<{ championId: string; role?: Role | null }>;
-  } = {},
+  ctx: Omit<EvidenceContext, 'engineZ'> = {},
   lookup: EvidenceLookup = defaultEvidenceLookup(),
   weights: Partial<EvidenceWeights> = {},
 ): Array<T & { evidence?: EvidenceScoreBreakdown }> {
@@ -393,6 +515,7 @@ export function reorderByEvidence<T extends { championId: string; overallScore?:
     lane: (weights.lane ?? DEFAULT_EVIDENCE_WEIGHTS.lane) * a,
     synergy: (weights.synergy ?? DEFAULT_EVIDENCE_WEIGHTS.synergy) * a,
     cross: (weights.cross ?? DEFAULT_EVIDENCE_WEIGHTS.cross) * a,
+    blind: (weights.blind ?? DEFAULT_EVIDENCE_WEIGHTS.blind) * a,
     engine: 1,
   };
   return recs
@@ -404,5 +527,6 @@ export function reorderByEvidence<T extends { championId: string; overallScore?:
     .sort((x, y) => (y.total !== x.total ? y.total - x.total : x.i - y.i))
     .map((x) => x.r);
 }
+
 
 

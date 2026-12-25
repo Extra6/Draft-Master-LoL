@@ -36,12 +36,19 @@ export function extractSnapshot(id: string, raw: { info?: { frames?: Frame[]; fr
 type Cell = number[];
 const NM = TIMELINE_MARKS.length;
 const newCell = (): Cell => new Array(4 + 3 * NM).fill(0);
-export interface TimelineAcc { lane: Map<string, { all: Cell; vs: Map<string, Cell> }>; games: number }
-export const newTimelineAcc = (): TimelineAcc => ({ lane: new Map(), games: 0 });
+export interface TimelineAcc { lane: Map<string, { all: Cell; vs: Map<string, Cell> }>; games: number; patches: Record<string, number> }
+export const newTimelineAcc = (): TimelineAcc => ({ lane: new Map(), games: 0, patches: {} });
 
-/** Suma una partida (con su snapshot) a los duelos de la misma línea. Devuelve si aportó. */
-export function addTimeline(acc: TimelineAcc, m: LadderMatch, snap: TimelineSnap, resolve: ChampResolver): boolean {
+/** Suma una partida (con su snapshot) a los duelos de la misma línea. Admite peso opcional por recencia de parche. */
+export function addTimeline(
+  acc: TimelineAcc,
+  m: LadderMatch,
+  snap: TimelineSnap,
+  resolve: ChampResolver,
+  opts: { weight?: number; patch?: string | null } = {},
+): boolean {
   const parts = m.info?.participants; if (!parts || parts.length !== 10) return false;
+  const wt = typeof opts.weight === 'number' && Number.isFinite(opts.weight) && opts.weight > 0 ? opts.weight : 1;
   let used = false;
   const byRole = new Map<string, { champ: string; team?: number; win: boolean; s: number[] }[]>();
   parts.forEach((p, i) => {
@@ -59,19 +66,23 @@ export function addTimeline(acc: TimelineAcc, m: LadderMatch, snap: TimelineSnap
       const e = acc.lane.get(key) ?? { all: newCell(), vs: new Map<string, Cell>() }; acc.lane.set(key, e);
       const v = e.vs.get(b.champ) ?? newCell(); e.vs.set(b.champ, v);
       for (const c of [e.all, v]) {
-        c[0]++; c[1] += a.win ? 1 : 0;
-        if (a.s[3] - b.s[3] > 0) { c[2]++; c[3] += a.win ? 1 : 0; } // índice 3 = oro en el minuto 10
-        for (let k = 0; k < NM; k++) for (let f = 0; f < 3; f++) c[4 + k * 3 + f] += a.s[k * 3 + f] - b.s[k * 3 + f];
+        c[0] += wt; c[1] += a.win ? wt : 0;
+        if (a.s[3] - b.s[3] > 0) { c[2] += wt; c[3] += a.win ? wt : 0; } // índice 3 = oro en el minuto 10
+        for (let k = 0; k < NM; k++) for (let f = 0; f < 3; f++) c[4 + k * 3 + f] += (a.s[k * 3 + f] - b.s[k * 3 + f]) * wt;
       }
     }
     used = true;
   }
-  if (used) acc.games++;
+  if (used) {
+    acc.games++;
+    if (opts.patch) acc.patches[opts.patch] = (acc.patches[opts.patch] ?? 0) + 1;
+  }
   return used;
 }
 
 export type TimelineOut = Record<string, { all: number[]; vs: Record<string, number[]> }>;
-const avg = (c: Cell): number[] => [c[0], c[1], c[2], c[3], ...c.slice(4).map((x) => Math.round((x / c[0]) * 10) / 10)];
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const avg = (c: Cell): number[] => [r2(c[0]), r2(c[1]), r2(c[2]), r2(c[3]), ...c.slice(4).map((x) => Math.round((x / c[0]) * 10) / 10)];
 /** Salida compacta: [n, ganadas, nAdelante10, gananAdelante10, ...Δ promedio (oro, exp, cs) por marca]. */
 export function compactTimeline(acc: TimelineAcc, opts: { minVs?: number; perChamp?: number; minAll?: number } = {}): { lane: TimelineOut; entries: number } {
   const minVs = opts.minVs ?? 4, cap = opts.perChamp ?? 40, minAll = opts.minAll ?? 5;

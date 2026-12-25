@@ -51,3 +51,52 @@ export function makePlayerAwareRanker(base: CandidateRanker, st: PlayerChampStat
     return sc.sort((a, b) => a.s - b.s || a.id.localeCompare(b.id)).map((x) => x.id);
   };
 }
+
+/**
+ * Compara la tasa de victoria de picks recomendados (mitad superior vs inferior) con y sin historia del jugador
+ * sobre un conjunto de evaluación con `entry.players`. Puro y determinista.
+ */
+export function compareWithAndWithoutPlayerHistory(
+  base: CandidateRanker,
+  st: PlayerChampStats,
+  entries: readonly EvalDraftEntry[],
+  lambda = 0.2,
+  minGames = 3,
+): { n: number; covered: number; coverageRate: number; baseRankHit: number; awareRankHit: number } {
+  const aware = makePlayerAwareRanker(base, st, lambda);
+  const cov = playerCoverage(st, entries, minGames);
+  let n = 0;
+  let baseHit = 0;
+  let awareHit = 0;
+  const ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
+  for (const e of entries) {
+    if (!e.players) continue;
+    for (const [slots, side, won] of [[e.blue, 'BLUE', e.blueWon], [e.red, 'RED', !e.blueWon]] as const) {
+      for (const role of ROLES) {
+        const picked = slots.find((s) => s.role === role)?.championId;
+        if (!picked) continue;
+        const pool = [...new Set([picked, ...e.blue.map((s) => s.championId), ...e.red.map((s) => s.championId)])];
+        if (pool.length < 2) continue;
+        const draft = {
+          bluePicks: e.blue.map((s) => ({ championId: s.championId, role: s.role, isAssigned: true })),
+          redPicks: e.red.map((s) => ({ championId: s.championId, role: s.role, isAssigned: true })),
+          blueBans: e.blueBans,
+          redBans: e.redBans,
+        } as never;
+        const bOrder = base({ draft, role, side, availableCandidates: pool, entry: e });
+        const aOrder = aware({ draft, role, side, availableCandidates: pool, entry: e });
+        const half = Math.ceil(pool.length / 2);
+        n++;
+        if ((bOrder.indexOf(picked) < half) === won) baseHit++;
+        if ((aOrder.indexOf(picked) < half) === won) awareHit++;
+      }
+    }
+  }
+  return {
+    n,
+    covered: cov.covered,
+    coverageRate: cov.picks > 0 ? Math.round((cov.covered / cov.picks) * 10000) / 10000 : 0,
+    baseRankHit: n > 0 ? Math.round((baseHit / n) * 10000) / 10000 : 0,
+    awareRankHit: n > 0 ? Math.round((awareHit / n) * 10000) / 10000 : 0,
+  };
+}

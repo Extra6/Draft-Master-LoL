@@ -2,9 +2,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProper
 import { useTranslation, type TranslationKey } from '../i18n';
 import type { Champion, BuilderRecommendation, Role } from '../types';
 import { getAllChampions, getLatestVersion } from '../services/lolService';
-import { ddragonToSeasonPatch, ladderPatchBehind, ladderRole, ladderSummary } from '../utils/ladderMeta';
+import { ladderRole, ladderSummary, ddragonToSeasonPatch, ladderPatchBehind } from '../utils/ladderMeta';
+import { loadLadderRelations } from '../utils/ladderRelations';
+import { loadLadderTimeline } from '../utils/ladderTimeline';
+import { estimateLaneSignal10 } from '../research/laneSignals';
 import { buildDiagnosticReport, type DiagnosticInput } from './diagnostics';
-import { createModePickCache, DEFAULT_EDGE_SHRINK_K, engineRankDelta, modeAlpha, modeEngineOptions, reorderByRoleWinrate, resolveVisibleRecReason, type RecommendMode } from './recommendMode';
+import { createModePickCache, DEFAULT_EDGE_SHRINK_K, engineRankDelta, ladderEvidenceLookup, modeAlpha, modeEngineOptions, reorderByEvidence, reorderByRoleWinrate, resolveVisibleRecReason, type EvidenceScoreBreakdown, type RecommendMode } from './recommendMode';
 import { getBuilderRecommendationsDeterministic } from '../engines/autonomousDraftEngine';
 import { companionDraftCacheKey, mapLcuSession, type CompanionState, type LcuSession } from './lcuMapper';
 import { UpdateBanner, UpdateSettingsRow, useUpdateState, type UpdateApi } from './updateState';
@@ -288,7 +291,7 @@ function SettingsPanel({ cfg, set, profile, update, getDiagnostic }: { cfg: Over
         </select></label>
       <label className="flex items-center justify-between gap-2 text-[11px]"><span>{t('ovl.set.mode')}</span>
         <select data-testid="set-mode" value={cfg.recommendMode} onChange={(e) => set({ recommendMode: e.target.value as OverlaySettings['recommendMode'] })} className="bg-black/60 border border-white/20 rounded px-1 text-[11px]">
-          <option value="engine">{t('ovl.set.mode.engine')}</option><option value="hybrid">{t('ovl.set.mode.hybrid')}</option><option value="winrate">{t('ovl.set.mode.winrate')}</option>
+          <option value="engine">{t('ovl.set.mode.engine')}</option><option value="hybrid">{t('ovl.set.mode.hybrid')}</option><option value="winrate">{t('ovl.set.mode.winrate')}</option><option value="evidence">{t('ovl.set.mode.evidence')}</option>
         </select></label>
       <div data-testid="set-mode-note" className="text-[9px] text-lo-silver/70 -mt-1">{t('ovl.set.mode.note')}</div>
       <UpdateSettingsRow api={update} />
@@ -361,6 +364,14 @@ export default function OverlayApp() {
   const setSettings = useCallback((p: Partial<OverlaySettings>) => setCfg((prev) => { const n = { ...prev, ...p }; saveOverlaySettings(n); return n; }), []);
   const receivedAt = useRef(Date.now());
   const ladderMeta = useMemo(() => ladderSummary(), []);
+  const [relReady, setRelReady] = useState(false);
+  const [tlReady, setTlReady] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    loadLadderRelations().then(() => { if (alive) setRelReady(true); }).catch(() => {});
+    loadLadderTimeline().then(() => { if (alive) setTlReady(true); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
   const [gamePatch, setGamePatch] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -448,20 +459,43 @@ export default function OverlayApp() {
     champsRef.current = champions;
     modePickCacheRef.current.clear();
   }
-  const basePickResult = useMemo<{ recs: BuilderRecommendation[]; engineRanks: ReadonlyMap<string, number>; failed: boolean }>(() => {
+  const basePickResult = useMemo<{ recs: Array<BuilderRecommendation & { evidence?: EvidenceScoreBreakdown }>; engineRanks: ReadonlyMap<string, number>; failed: boolean }>(() => {
     const st = stateRef.current;
     if (!st?.myRole || champions.length === 0) return { recs: [], engineRanks: new Map(), failed: false };
     const cached = modePickCacheRef.current!.get(draftKey, cfg.recommendMode);
     if (cached.failed) return { recs: [], engineRanks: new Map(), failed: true };
+    if (cfg.recommendMode === 'evidence') {
+      const alliesCtx = st.allies
+        .filter((a) => !a.isMe && (a.championId || a.intentChampionId) && a.role)
+        .map((a) => ({ championId: (a.championId ?? a.intentChampionId) as string, role: a.role as Role }));
+      const enemiesCtx = st.enemyPickedIds.filter(Boolean).map((id) => {
+        const inf = st.inferredEnemyRoles?.find((x) => x.championId === id);
+        return { championId: id, role: null, posteriors: inf?.posteriors };
+      });
+      const evLookup = ladderEvidenceLookup({
+        blindScoreOf: (id, role) => (relReady ? (computeBlindPickSafety(id, role)?.score ?? null) : null),
+      });
+      const ordered = reorderByEvidence(
+        cached.engineRecs,
+        st.myRole,
+        1.0,
+        { allies: alliesCtx, enemies: enemiesCtx, enemyPickCount: st.enemyPickCount },
+        evLookup,
+      );
+      return { recs: ordered, engineRanks: cached.engineRanks, failed: false };
+    }
     const ordered = reorderByRoleWinrate(cached.engineRecs, st.myRole, modeAlpha(cfg.recommendMode), undefined, DEFAULT_EDGE_SHRINK_K);
     return { recs: ordered, engineRanks: cached.engineRanks, failed: false };
-  }, [draftKey, champions, cfg.recommendMode]);
+  }, [draftKey, champions, cfg.recommendMode, relReady]);
 
   const pickRecs: PersonalizedRecommendation[] = useMemo(() => {
     if (basePickResult.recs.length === 0) return [];
-    let out: PersonalizedRecommendation[] = profile.hasData
+    const isEvidence = cfg.recommendMode === 'evidence';
+    let out: Array<PersonalizedRecommendation & { evidence?: EvidenceScoreBreakdown }> = profile.hasData
       ? personalizeRecommendations(basePickResult.recs, profile, cfg.masteryWeight, {
           preserveModeOrder: cfg.recommendMode !== 'engine',
+          useResidualBonus: isEvidence,
+          maxPersonalBonus: isEvidence ? 2.0 : undefined,
         })
       : basePickResult.recs.map((r) => ({
           ...r,
@@ -469,10 +503,28 @@ export default function OverlayApp() {
           personal: { comfort: 'NONE' as ComfortLevel, bonus: 0, note: '' },
         }));
     if (cfg.hideUnknown && profile.hasData) { const known = out.filter((r) => r.personal.comfort !== 'NONE'); if (known.length >= 3) out = known; }
-    if (cfg.sort === 'lane') out = [...out].sort((a, b) => (b.deltaLane ?? -99) - (a.deltaLane ?? -99));
-    else if (cfg.sort === 'comp') out = [...out].sort((a, b) => (b.deltaComp ?? -99) - (a.deltaComp ?? -99));
+    const role = stateRef.current?.myRole;
+    if (cfg.sort === 'lane') {
+      out = [...out].sort((a, b) => {
+        if (cfg.recommendMode !== 'engine' && role) {
+          const al = a.evidence?.lanePts ?? (tlReady ? estimateLaneSignal10(a.championId, role).score : (a.deltaLane ?? -99));
+          const bl = b.evidence?.lanePts ?? (tlReady ? estimateLaneSignal10(b.championId, role).score : (b.deltaLane ?? -99));
+          if (bl !== al) return bl - al;
+        }
+        return (b.deltaLane ?? -99) - (a.deltaLane ?? -99);
+      });
+    } else if (cfg.sort === 'comp') {
+      out = [...out].sort((a, b) => {
+        if (cfg.recommendMode !== 'engine') {
+          const ac = (a.evidence?.synergyPts ?? 0) + (a.evidence?.crossPts ?? 0);
+          const bc = (b.evidence?.synergyPts ?? 0) + (b.evidence?.crossPts ?? 0);
+          if (bc !== ac) return bc - ac;
+        }
+        return (b.deltaComp ?? -99) - (a.deltaComp ?? -99);
+      });
+    }
     return out.slice(0, wide ? Math.max(cfg.picks, 15) : cfg.picks);
-  }, [basePickResult, profile, cfg.masteryWeight, cfg.hideUnknown, cfg.sort, cfg.picks, cfg.recommendMode, wide]);
+  }, [basePickResult, profile, cfg.masteryWeight, cfg.hideUnknown, cfg.sort, cfg.picks, cfg.recommendMode, wide, tlReady]);
 
   const ladderByChamp = useMemo(() => {
     const role = state?.myRole;
@@ -484,10 +536,10 @@ export default function OverlayApp() {
   const blindByChamp = useMemo(() => {
     const role = state?.myRole;
     const m = new Map<string, BlindPickSafety | null>();
-    if (!role || (state?.enemyPickCount ?? 0) > 2) return m;
+    if (!role || !relReady || (state?.enemyPickCount ?? 0) > 2) return m;
     for (const r of pickRecs) m.set(r.championId, computeBlindPickSafety(r.championId, role));
     return m;
-  }, [pickRecs, state?.myRole, state?.enemyPickCount]);
+  }, [pickRecs, state?.myRole, state?.enemyPickCount, relReady]);
   const toggleCollapsePicks = useCallback(() => setCfg((prev) => { const n = { ...prev, collapsePicks: !prev.collapsePicks }; saveOverlaySettings(n); return n; }), []);
   const toggleCollapseBans = useCallback(() => setCfg((prev) => { const n = { ...prev, collapseBans: !prev.collapseBans }; saveOverlaySettings(n); return n; }), []);
 
@@ -496,18 +548,23 @@ export default function OverlayApp() {
     if (!st || !bansOpen || champions.length === 0) return { recs: [], failed: false };
     try {
       const meSlot = st.allies.find((a) => a.isMe);
+      const allyIntents = st.allies.map((a) => a.intentChampionId).filter((x): x is string => !!x);
       const excluded = new Set<string>([
         ...st.draft.blueBans,
         ...st.draft.redBans,
         ...st.draft.bluePicks.map((p) => p.championId).filter((x): x is string => !!x),
         ...st.draft.redPicks.map((p) => p.championId).filter((x): x is string => !!x),
-        ...(meSlot?.intentChampionId ? [meSlot.intentChampionId] : []),
+        ...allyIntents,
       ]);
+      const allyTargets = st.allies
+        .filter((a) => !a.isMe && (a.championId || a.intentChampionId))
+        .map((a) => ({ championId: (a.championId ?? a.intentChampionId) as string, role: a.role }));
       const impact = rankImpactBans({
         championIds: champions.map((c) => c.id),
         excludedIds: excluded,
         myChampionId: meSlot?.championId ?? meSlot?.intentChampionId ?? null,
         myRole: st.myRole,
+        allies: allyTargets,
         limit: cfg.bans,
       });
       if (impact.length >= Math.min(3, cfg.bans)) {
@@ -533,7 +590,7 @@ export default function OverlayApp() {
     } catch {
       return { recs: [], failed: true };
     }
-  }, [draftKey, bansOpen, champions, cfg.bans, champ, t]);
+  }, [draftKey, bansOpen, champions, cfg.bans, champ, t, relReady]);
   const banRecs = banRecResult.recs;
   const [tab, setTab] = useState<'auto' | 'draft' | 'vs' | 'build'>(demoBuild ? 'build' : 'auto');
   const update = useUpdateState();
@@ -770,7 +827,7 @@ export default function OverlayApp() {
               ) : (
                 <>
                   {ladderMeta === null && <OverlayEmptyNotice kind="noLadder" />}
-                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) + (cfg.recommendMode === 'engine' ? '' : ` · ${t(cfg.recommendMode === 'hybrid' ? 'ovl.mode.badge.hybrid' : 'ovl.mode.badge.winrate')}`) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={toggleCollapsePicks} ladderByChamp={ladderByChamp} blindByChamp={blindByChamp} ladderNotice={ladderNotice} recommendMode={cfg.recommendMode} engineRanks={basePickResult.engineRanks} />
+                  <RecList role={state.myRole} testid="overlay-picks" title={state.myRole ? t('ovl.picks', { role: ROLE_ES[state.myRole] }) + (cfg.recommendMode === 'engine' ? '' : ` · ${t(cfg.recommendMode === 'hybrid' ? 'ovl.mode.badge.hybrid' : cfg.recommendMode === 'evidence' ? 'ovl.mode.badge.evidence' : 'ovl.mode.badge.winrate')}`) : t('overlay.rec.noRole')} recs={state.myRole ? pickRecs : []} emptyText={!state.myRole ? t('overlay.rec.noRole') : basePickResult.failed ? t('ovl.data.error') : champsFailed && champions.length === 0 ? t('ovl.data.error') : undefined} champ={champ} personal={profile.hasData} hint={state.enemyPickCount < 5 ? t('ovl.pending', { n: 5 - state.enemyPickCount }) : ''} cfg={cfg} profile={profile} collapsed={cfg.collapsePicks} onToggle={toggleCollapsePicks} ladderByChamp={ladderByChamp} blindByChamp={blindByChamp} ladderNotice={ladderNotice} recommendMode={cfg.recommendMode} engineRanks={basePickResult.engineRanks} />
                   {bansOpen && <RecList testid="overlay-bans-recs" title={t('ovl.bans')} recs={banRecs} emptyText={banRecResult.failed || (champsFailed && champions.length === 0) ? t('ovl.data.error') : undefined} champ={champ} personal={false} hint="" cfg={cfg} profile={profile} isBan collapsed={cfg.collapseBans} onToggle={toggleCollapseBans} />}
                 </>
               )}

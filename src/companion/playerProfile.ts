@@ -188,13 +188,78 @@ function noteFor(c: ChampionComfort | undefined, comfort: ComfortLevel): string 
 
 export interface PersonalizeOptions {
   /**
-   * Cuando el ranking entrante ya fue reordenado por otro modo (`hybrid` / `winrate`),
+   * Cuando el ranking entrante ya fue reordenado por otro modo (`hybrid` / `winrate` / `evidence`),
    * no reordena por `overallScore` crudo del motor determinista: ancla el orden a la posición entrante
    * y aplica el bono de comodidad/maestría como ajuste relativo sobre ese orden.
    */
   preserveModeOrder?: boolean;
   /** Separación (en puntos equivalentes de bono) entre posiciones consecutivas al preservar el orden del modo. Default 0.35. */
   modeRankStep?: number;
+  /**
+   * Cuando está activo, usa el residuo real de winrate del jugador (acotado en puntos de WR)
+   * + un micro-desempate por maestría (±0.3 pp), evitando que la maestría cruda desplace decenas de puestos.
+   */
+  useResidualBonus?: boolean;
+  /** Tope absoluto del ajuste personal en puntos equivalentes (default 2.0 cuando `useResidualBonus` es true). */
+  maxPersonalBonus?: number;
+}
+
+/**
+ * Bono personal expresado en puntos de winrate equivalentes:
+ * combina el residuo propio contraído `(W − 0.5·N) / (N + k)` con un micro-prior de comodidad (±0.3 pp).
+ * Evita premiar el volumen de maestría cuando el jugador tiene mal winrate con el campeón.
+ */
+export function personalPerformanceBonus(
+  c: ChampionComfort | undefined,
+  k = 10,
+  maxBonus = 2.0,
+): number {
+  if (!c || (c.points === 0 && c.recentGames === 0)) return -0.2;
+  const residualPts = c.recentGames > 0
+    ? ((c.recentWins - 0.5 * c.recentGames) / (c.recentGames + k)) * 20
+    : 0;
+  const masteryTie = c.comfort === 'MAIN' ? 0.3 : c.comfort === 'COMFORT' ? 0.15 : c.comfort === 'KNOWN' ? 0 : -0.15;
+  const raw = residualPts + masteryTie;
+  return Math.round(Math.max(-maxBonus, Math.min(maxBonus, raw)) * 100) / 100;
+}
+
+/**
+ * Aplica decaimiento exponencial temporal al historial reciente y verifica habitualidad del jugador en un rol.
+ * No inventa historial: si no hay partidas recientes en el perfil devuelve `playsRole: null`.
+ */
+export function filterAndDecayProfile(
+  profile: PlayerProfile,
+  assignedRole: Role | null,
+  halfLifeDays = 45,
+  now = Date.now(),
+): { decayedChampions: Record<string, { weightedGames: number; weightedWins: number; decayedWr: number | null }>; playsRole: boolean | null; roleShare: number | null } {
+  const acc: Record<string, { g: number; w: number }> = {};
+  let roleGames = 0;
+  let totalWithRole = 0;
+  for (const g of profile.recent) {
+    const ageDays = g.createdAt ? Math.max(0, (now - g.createdAt) / 86_400_000) : 0;
+    const wt = halfLifeDays > 0 ? Math.pow(0.5, ageDays / halfLifeDays) : 1;
+    if (g.championId) {
+      const e = (acc[g.championId] ??= { g: 0, w: 0 });
+      e.g += wt;
+      if (g.win) e.w += wt;
+    }
+    if (g.role) {
+      totalWithRole += wt;
+      if (assignedRole && g.role === assignedRole) roleGames += wt;
+    }
+  }
+  const decayedChampions: Record<string, { weightedGames: number; weightedWins: number; decayedWr: number | null }> = {};
+  for (const [id, v] of Object.entries(acc)) {
+    decayedChampions[id] = {
+      weightedGames: Math.round(v.g * 100) / 100,
+      weightedWins: Math.round(v.w * 100) / 100,
+      decayedWr: v.g > 0 ? Math.round((v.w / v.g) * 1000) / 1000 : null,
+    };
+  }
+  const roleShare = assignedRole && totalWithRole > 0 ? Math.round((roleGames / totalWithRole) * 1000) / 1000 : null;
+  const playsRole = roleShare !== null && totalWithRole >= 2 ? roleShare >= 0.15 : null;
+  return { decayedChampions, playsRole, roleShare };
 }
 
 /** Reordena las recomendaciones según lo que el jugador realmente puede ejecutar. Conserva la puntuación base visible. */
@@ -205,6 +270,10 @@ export function personalizeRecommendations(
   options?: PersonalizeOptions,
 ): PersonalizedRecommendation[] {
   const preserve = Boolean(options?.preserveModeOrder);
+  const useResidual = Boolean(options?.useResidualBonus);
+  const maxBonus = typeof options?.maxPersonalBonus === 'number' && Number.isFinite(options.maxPersonalBonus) && options.maxPersonalBonus > 0
+    ? options.maxPersonalBonus
+    : 2.0;
   const rankStep = typeof options?.modeRankStep === 'number' && Number.isFinite(options.modeRankStep) && options.modeRankStep > 0
     ? options.modeRankStep
     : 0.35;
@@ -214,10 +283,15 @@ export function personalizeRecommendations(
     const comfort: ComfortLevel = c?.comfort ?? 'NONE';
     const base = typeof r.overallScore === 'number' ? r.overallScore : 50;
     // Sin datos del jugador no se castiga a nadie: el ajuste solo opera si hay perfil.
-    const bonus = profile.hasData ? Math.round(comfortBonus(c) * masteryWeight * 10) / 10 : 0;
+    const rawBonus = profile.hasData
+      ? (useResidual ? personalPerformanceBonus(c, 10, maxBonus) : comfortBonus(c))
+      : 0;
+    const bonus = profile.hasData ? Math.round(rawBonus * masteryWeight * 10) / 10 : 0;
     const note = profile.hasData ? noteFor(c, comfort) : '';
     const updated = profile.hasData ? applyPersonalReason(r.scoreBreakdown, bonus, note) : null;
-    const sortKey = preserve ? (n - idx) * rankStep + bonus : base + bonus;
+    const sortKey = preserve
+      ? (n - idx) * rankStep + (useResidual ? Math.max(-maxBonus, Math.min(maxBonus, bonus)) : bonus)
+      : base + bonus;
     return {
       idx,
       sortKey,

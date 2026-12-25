@@ -31,6 +31,8 @@ export interface ImpactBanOptions {
   excludedIds?: ReadonlySet<string>;
   myChampionId?: string | null;
   myRole?: Role | null;
+  /** Aliados con pick o hover confirmado para cubrir también sus peores counters reales. */
+  allies?: ReadonlyArray<{ championId: string; role: Role | null }>;
   limit?: number;
 }
 
@@ -38,7 +40,17 @@ export function rankImpactBans(opts: ImpactBanOptions): ImpactBanCandidate[] {
   if (!ladderAvailable()) return [];
   const excluded = opts.excludedIds ?? new Set<string>();
   const limit = Math.max(1, opts.limit ?? 6);
-  const relOk = ladderRelationsAvailable() && !!opts.myChampionId && !!opts.myRole;
+  const targets: Array<{ championId: string; role: Role; weight: number }> = [];
+  if (opts.myChampionId && opts.myRole) {
+    targets.push({ championId: opts.myChampionId, role: opts.myRole, weight: 1.0 });
+  }
+  if (opts.allies) {
+    for (const a of opts.allies) {
+      if (!a.championId || !a.role || a.championId === opts.myChampionId) continue;
+      targets.push({ championId: a.championId, role: a.role, weight: 0.65 });
+    }
+  }
+  const relOk = ladderRelationsAvailable() && targets.length > 0;
   const raw: Array<Omit<ImpactBanCandidate, 'score'> & { rawImpact: number }> = [];
 
   for (const id of opts.championIds) {
@@ -71,15 +83,18 @@ export function rankImpactBans(opts: ImpactBanOptions): ImpactBanCandidate[] {
     let counterThreatPts: number | null = null;
     let counterBoost = 0;
     if (relOk) {
-      const st = ladderVs(opts.myChampionId as string, opts.myRole as Role, id, opts.myRole as Role);
-      if (st && st.raw >= 15) {
+      for (const tgt of targets) {
+        const st = ladderVs(tgt.championId, tgt.role, id, tgt.role);
+        if (!st || st.raw < 15) continue;
         const myWrVs = (st.winRate * st.games + 0.5 * 30) / (st.games + 30);
         const diffPts = (myWrVs - 0.5) * 100;
         if (diffPts < -1.5) {
-          counterThreatPts = Math.round(diffPts * 10) / 10;
+          if (tgt.weight === 1.0 && (counterThreatPts === null || diffPts < counterThreatPts)) {
+            counterThreatPts = Math.round(diffPts * 10) / 10;
+          }
           // Escalar por cuánto se juega ese rival en el rol para no banear counters rarísimos
-          const oppPr = Math.min(20, Math.max(1, ladderRolePickRate(id, opts.myRole as Role) ?? 1));
-          counterBoost = (-diffPts / 100) * oppPr * 1.4;
+          const oppPr = Math.min(20, Math.max(1, ladderRolePickRate(id, tgt.role) ?? 1));
+          counterBoost += (-diffPts / 100) * oppPr * 1.4 * tgt.weight;
         }
       }
     }
