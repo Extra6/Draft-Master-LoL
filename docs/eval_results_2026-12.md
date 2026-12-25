@@ -32,3 +32,29 @@ Lectura: el sesgo del leave-one-out y entrenar solo con 9 picks visibles no limi
 - El motor determinista no es el camino principal de recomendación: no aporta sobre el winrate de rol.
 - Candidatos a producción, a confirmar con parches nuevos: winrate de rol + cruce de línea (con contracción) o la regresión logística; hasta entonces no se reemplaza nada en producción.
 - Nada de esto prueba un porcentaje de acierto de "60 %".
+
+## Corridas 3–5 (2026-12-25): métodos alternativos, combinaciones y personalización
+
+Misma cohorte común (9.600 partidas / 96.000 observaciones, mismo conjunto de test ya observado → NO independiente). Familia de métodos declarada antes de medir; cero ajuste con el test. Con 25 sistemas hay muchas comparaciones: un IC que excluye 0 aislado no es evidencia; solo vale lo que se reproduzca en parches nuevos.
+
+Δpct (W−L), ordenados (referencia: winrate +1,33; wr+lane +1,55; motor +0,03):
+
+| Sistema | Δpct [IC95] | vs winrate | vs wr+lane |
+|---|---|---|---|
+| fs: equipo-vs-equipo (suma por par) | +1,83 [+1,16, +2,51] | +0,51 n.s. | +0,28 n.s. |
+| BT+línea+sinergia+cruce | +1,82 [+1,15, +2,49] | +0,49 n.s. | +0,27 n.s. |
+| combo: wr+lane & equipo-vs-equipo & BT | +1,81 | +0,48 n.s. | +0,25 n.s. |
+| personal λ1,5: wr+lane | +1,77 [+1,21, +2,33] | +0,44 n.s. | **+0,22 [+0,09, +0,34]** |
+| personal λ1,5: combo wr+lane & BT+línea | +1,77 | +0,44 n.s. | +0,22 [+0,07, +0,36] |
+| BT: solo fuerza | +1,60 [+1,17, +2,04] | **+0,28 [+0,11, +0,45]** | +0,05 n.s. |
+| fs: rol+cruce-todos-enemigos | +1,71 | **+0,38 [+0,10, +0,66]** | +0,16 n.s. |
+| fs: solo aliados (sin rol) | +0,38 [−0,27, +1,02] | −0,95 (peor) | −1,18 (peor) |
+| fs: solo enemigos (sin rol) | +1,12 | n.s. | −0,44 (peor) |
+
+Lecturas honestas:
+- Todos los métodos razonables caen entre +1,5 y +1,85 pp; el techo medible con estos datos es ≈ +1,8 pp. Ninguna combinación (Borda) supera a sus mejores miembros.
+- La sinergia de aliados sola casi no discrimina (+0,38); la información útil está en el rol y en el cruce contra todos los enemigos.
+- Bradley–Terry (fuerza desconfundida) mejora al winrate crudo (+0,28, IC excluye 0) y empata con wr+lane.
+- Personalización por historia propia (λ=1,5): única mejora significativa sobre wr+lane (+0,22). 39,9 % de los picks reales tenían ≥3 partidas propias del jugador con ese campeón (3.194/8.000 en el shard). Los top-K rate suben mucho (top1 8,3 % vs 1,3 %) porque los jugadores eligen lo que ya juegan: NO usar top-K como evidencia de calidad.
+- Predicción del ganador con el draft completo (logística): accuracy 51,53 % [50,53, 52,53] vs 51,46 % de siempre-el-lado-mayoritario; Brier 0,24943 vs 0,24993 constante; ECE 0,012. Prácticamente sin señal (el draft solo explica muy poco del resultado).
+- Sin cambios en el overlay ni en el motor por estos resultados; para adoptar algo hace falta reproducir en parches posteriores a 2026-12-21 (protocolo).
