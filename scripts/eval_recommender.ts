@@ -24,7 +24,7 @@ import { getProMetaProvenance } from '../src/utils/proMeta';
 import { DATA_DRAGON_VERSION } from '../src/engines/interactions/abilityModels';
 import { TARGET_PATCH, validateLadderMetaShape } from '../src/engines/evidence/empiricalPolicy';
 import { trainBradleyTerrySelectLambda, btStrength } from '../src/research/bradleyTerry';
-import { FEATURE_SUM_FAMILY, makeFeatureSumRanker } from '../src/research/featureSumRankers';
+import { FEATURE_SUM_FAMILY, makeFeatureSumRanker, makeBordaEnsemble } from '../src/research/featureSumRankers';
 import { evaluateWinPrediction, summarizeWinPrediction, type WinPredictionCounts } from '../src/research/winPrediction';
 import {
   setPickExporter,
@@ -792,6 +792,19 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
     extraPickMethods.push({ name: 'BT: solo fuerza', ranker: makeFeatureSumRanker(fsStats, { role: true, lane: false, syn: false, cross: false, roleOverride: btRole }) });
     extraPickMethods.push({ name: 'BT+línea', ranker: makeFeatureSumRanker(fsStats, { role: true, lane: true, syn: false, cross: false, roleOverride: btRole }) });
     extraPickMethods.push({ name: 'BT+línea+sinergia+cruce', ranker: makeFeatureSumRanker(fsStats, { role: true, lane: true, syn: true, cross: true, roleOverride: btRole }) });
+  }
+  // Combinaciones por votación de rangos (declaradas antes de medir; sin pesos ajustados).
+  {
+    const by = (n: string) => [{ name: 'winrate', ranker: wrRanker }, { name: 'wr+lane', ranker: wrLaneRanker }, { name: 'wr+lane+syn', ranker: wrBothRanker }, ...extraPickMethods].find((m) => m.name === n)!.ranker;
+    const all = [{ name: 'winrate', ranker: wrRanker }, { name: 'wr+lane', ranker: wrLaneRanker }, { name: 'wr+lane+syn', ranker: wrBothRanker }, ...extraPickMethods.slice()];
+    const combos: NamedRanker[] = [
+      { name: 'combo: wr+lane & BT+línea', ranker: makeBordaEnsemble([by('wr+lane'), by('BT+línea')]) },
+      { name: 'combo: wr+lane & equipo-vs-equipo & BT+todo', ranker: makeBordaEnsemble([by('wr+lane'), by('fs: equipo-vs-equipo (promedios)'), by('BT+línea+sinergia+cruce')]) },
+      { name: 'combo: diverso (winrate, wr+lane, BT fuerza, enemigos, aliados)', ranker: makeBordaEnsemble([by('winrate'), by('wr+lane'), by('BT: solo fuerza'), by('fs: solo enemigos (línea+cruce, sin rol)'), by('fs: solo aliados (sinergia, sin rol)')]) },
+      { name: 'combo: todos los de pesos unitarios y BT', ranker: makeBordaEnsemble(all.map((m) => m.ranker)) },
+    ];
+    if (logRankerForCommon) combos.push({ name: 'combo: wr+lane & logistic', ranker: makeBordaEnsemble([by('wr+lane'), logRankerForCommon.ranker]) });
+    extraPickMethods.push(...combos);
   }
   const commonSystems: NamedRanker[] = [
     { name: 'winrate', ranker: wrRanker },

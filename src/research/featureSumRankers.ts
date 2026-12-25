@@ -43,3 +43,18 @@ export const FEATURE_SUM_FAMILY: { name: string; spec: FeatureSumSpec }[] = [
   { name: 'fs: solo enemigos (línea+cruce, sin rol)', spec: { role: false, lane: true, syn: false, cross: true } },
   { name: 'fs: solo aliados (sinergia, sin rol)', spec: { role: false, lane: false, syn: true, cross: false } },
 ];
+
+/**
+ * Conjunto por votación de rangos (Borda): suma de posiciones (menor = mejor) de varios rankers, con desempate por id.
+ * Sin ajustar pesos: cada miembro vota igual (salvo `weights` declarados de antemano).
+ */
+export function makeBordaEnsemble(members: readonly CandidateRanker[], weights?: readonly number[]): CandidateRanker {
+  return (input) => {
+    const score = new Map<string, number>();
+    members.forEach((m, i) => {
+      const w = weights?.[i] ?? 1;
+      m(input).forEach((id, pos) => score.set(id, (score.get(id) ?? 0) + w * pos));
+    });
+    return [...input.availableCandidates].sort((a, b) => (score.get(a) ?? 1e9) - (score.get(b) ?? 1e9) || a.localeCompare(b));
+  };
+}

@@ -1,7 +1,7 @@
 /** Bradley–Terry ridge y rankers de pesos unitarios: corrección del sesgo del winrate crudo y propiedades básicas (datos sintéticos). */
 import assert from 'node:assert/strict';
 import { btStrength, trainBradleyTerry, trainBradleyTerrySelectLambda } from '../src/research/bradleyTerry';
-import { FEATURE_SUM_FAMILY, makeFeatureSumRanker } from '../src/research/featureSumRankers';
+import { FEATURE_SUM_FAMILY, makeFeatureSumRanker, makeBordaEnsemble } from '../src/research/featureSumRankers';
 import { buildLogisticStats } from '../src/research/logisticRecommender';
 import { buildMaskedDraft, type EvalDraftEntry } from '../src/research/recommenderEval';
 
@@ -57,6 +57,15 @@ check('rankers de pesos unitarios: permutación estable; «solo aliados» sin al
   const onlyAllies = makeFeatureSumRanker(stats, FEATURE_SUM_FAMILY.find((x) => x.name.startsWith('fs: solo aliados'))!.spec);
   const empty = buildMaskedDraft(entry, 'BLUE', 'TOP', 0);
   assert.deepEqual(onlyAllies({ draft: empty, role: 'TOP', side: 'BLUE', availableCandidates: ['T3', 'T1', 'T2'], entry } as never), ['T1', 'T2', 'T3'], 'sin información: orden alfabético (empate), no azar');
+});
+
+check('conjunto Borda: un solo miembro conserva su orden; es determinista y devuelve una permutación', () => {
+  const r1 = ({ availableCandidates }: any) => [...availableCandidates].sort().reverse();
+  const r2 = ({ availableCandidates }: any) => [...availableCandidates].sort();
+  const inp = { availableCandidates: ['b', 'a', 'c'] } as never;
+  assert.deepEqual(makeBordaEnsemble([r1])(inp), ['c', 'b', 'a']);
+  assert.deepEqual(makeBordaEnsemble([r1, r2])(inp), ['a', 'b', 'c'], 'empate total → desempate alfabético');
+  assert.deepEqual(makeBordaEnsemble([r1, r2, r1])(inp), ['c', 'b', 'a'], 'mayoría gana');
 });
 
 console.log(`\ntest_bradley_terry: ${passed}/${passed} checks passed (SOLO verificación sintética).`);
