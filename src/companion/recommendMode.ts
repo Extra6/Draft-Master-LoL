@@ -226,3 +226,183 @@ export function resolveVisibleRecReason(
   return base;
 }
 
+/** Evidencia continua opcional (en puntos de winrate centrados en 0, usando logit) para mezclar señales reales sin depender de rangos ordinales. */
+export interface EvidenceScoreBreakdown {
+  /** Ventaja de winrate de rol contraída (puntos WR, p. ej. +1.8). */
+  rolePts: number;
+  /** Ajuste por duelo directo de línea (puntos WR). */
+  lanePts: number;
+  /** Ajuste por sinergia aliada (puntos WR). */
+  synergyPts: number;
+  /** Ajuste por cruces contra enemigos de otros roles (puntos WR). */
+  crossPts: number;
+  /** Ventaja total combinada en espacio logit convertida a puntos WR equivalentes. */
+  totalEvidencePts: number;
+  /** Puntos de soporte del rol (juegos). */
+  roleGames: number;
+  /** Total de pares usados (línea + sinergia + cruces). */
+  pairCount: number;
+}
+
+export interface EvidenceWeights {
+  role: number;
+  lane: number;
+  synergy: number;
+  cross: number;
+  engine: number;
+}
+
+export const DEFAULT_EVIDENCE_WEIGHTS: EvidenceWeights = {
+  role: 1.0,
+  lane: 0.7,
+  synergy: 0.45,
+  cross: 0.35,
+  engine: 0.25,
+};
+
+const safeLogit = (p: number): number => {
+  const c = Math.min(0.995, Math.max(0.005, p));
+  return Math.log(c / (1 - c));
+};
+const logitToWrPts = (z: number): number => (1 / (1 + Math.exp(-z)) - 0.5) * 100;
+
+export interface EvidenceLookup {
+  roleEdge: (id: string, role: Role) => { edge: number; games: number } | null;
+  laneEdge?: (id: string, role: Role, enemyId: string, enemyRole: Role) => { edge: number; games: number } | null;
+  synergyEdge?: (id: string, role: Role, allyId: string, allyRole: Role) => { edge: number; games: number } | null;
+}
+
+export function defaultEvidenceLookup(): EvidenceLookup {
+  return {
+    roleEdge(id, role) {
+      const s = ladderChampionStats(id, role);
+      if (!s || s.games < LADDER_EDGE_MIN_GAMES) return null;
+      const totalK = LADDER_EDGE_BASE_K + DEFAULT_EDGE_SHRINK_K;
+      const wr = (s.wins + 0.5 * totalK) / (s.games + totalK);
+      return { edge: wr - 0.5, games: s.games };
+    },
+  };
+}
+
+/**
+ * Calcula un puntaje continuo en espacio logit (centrado en 0) para un candidato dado el estado del draft.
+ * No usa rangos ordinales: una diferencia de +4 pp pesa el doble que +2 pp.
+ */
+export function computeEvidenceScore(
+  championId: string,
+  role: Role,
+  ctx: {
+    allies?: ReadonlyArray<{ championId: string; role: Role }>;
+    enemies?: ReadonlyArray<{ championId: string; role?: Role | null }>;
+    engineZ?: number;
+  },
+  lookup: EvidenceLookup = defaultEvidenceLookup(),
+  weights: Partial<EvidenceWeights> = {},
+): EvidenceScoreBreakdown {
+  const w = { ...DEFAULT_EVIDENCE_WEIGHTS, ...weights };
+  const roleData = lookup.roleEdge(championId, role);
+  const roleWr = roleData ? 0.5 + roleData.edge : 0.5;
+  const roleLogit = roleData ? safeLogit(roleWr) : 0;
+
+  let laneSum = 0;
+  let laneCount = 0;
+  let crossSum = 0;
+  let crossCount = 0;
+  if (lookup.laneEdge && ctx.enemies) {
+    for (const e of ctx.enemies) {
+      if (!e.championId) continue;
+      if (e.role && e.role === role) {
+        const l = lookup.laneEdge(championId, role, e.championId, e.role);
+        if (l) {
+          laneSum += safeLogit(0.5 + l.edge) - roleLogit;
+          laneCount++;
+        }
+      } else {
+        const c = lookup.laneEdge(championId, role, e.championId, e.role ?? role);
+        if (c) {
+          crossSum += safeLogit(0.5 + c.edge) - roleLogit;
+          crossCount++;
+        }
+      }
+    }
+  }
+
+  let synSum = 0;
+  let synCount = 0;
+  if (lookup.synergyEdge && ctx.allies) {
+    for (const a of ctx.allies) {
+      if (!a.championId || a.championId === championId || a.role === role) continue;
+      const s = lookup.synergyEdge(championId, role, a.championId, a.role);
+      if (s) {
+        synSum += safeLogit(0.5 + s.edge) - roleLogit;
+        synCount++;
+      }
+    }
+  }
+
+  const laneLogit = laneCount > 0 ? laneSum / laneCount : 0;
+  const synLogit = synCount > 0 ? synSum / synCount : 0;
+  const crossLogit = crossCount > 0 ? crossSum / crossCount : 0;
+  const engLogit = Number.isFinite(ctx.engineZ) ? (ctx.engineZ as number) : 0;
+
+  const totalLogit =
+    w.role * roleLogit +
+    w.lane * laneLogit +
+    w.synergy * synLogit +
+    w.cross * crossLogit +
+    w.engine * engLogit;
+
+  return {
+    rolePts: Math.round(logitToWrPts(roleLogit) * 100) / 100,
+    lanePts: Math.round(logitToWrPts(laneLogit) * 100) / 100,
+    synergyPts: Math.round(logitToWrPts(synLogit) * 100) / 100,
+    crossPts: Math.round(logitToWrPts(crossLogit) * 100) / 100,
+    totalEvidencePts: Math.round(logitToWrPts(totalLogit) * 100) / 100,
+    roleGames: roleData?.games ?? 0,
+    pairCount: laneCount + synCount + crossCount,
+  };
+}
+
+/**
+ * Reordena candidatos por evidencia continua (espacio logit) en vez de rangos ordinales.
+ * Normaliza opcionalmente `overallScore` del motor en z-score para evitar que la escala del motor domine.
+ * Determinista: desempata por índice original.
+ */
+export function reorderByEvidence<T extends { championId: string; overallScore?: number }>(
+  recs: readonly T[],
+  role: Role,
+  alpha: number,
+  ctx: {
+    allies?: ReadonlyArray<{ championId: string; role: Role }>;
+    enemies?: ReadonlyArray<{ championId: string; role?: Role | null }>;
+  } = {},
+  lookup: EvidenceLookup = defaultEvidenceLookup(),
+  weights: Partial<EvidenceWeights> = {},
+): Array<T & { evidence?: EvidenceScoreBreakdown }> {
+  if (alpha <= 0 || recs.length < 2) return recs.map((r) => ({ ...r }));
+  const a = Math.min(1, alpha);
+  const scores = recs.map((r) => (typeof r.overallScore === 'number' && Number.isFinite(r.overallScore) ? r.overallScore : 50));
+  const mean = scores.reduce((s, x) => s + x, 0) / scores.length;
+  const variance = scores.reduce((s, x) => s + (x - mean) * (x - mean), 0) / scores.length;
+  const std = Math.sqrt(variance);
+  // Escala conservadora: 1σ del motor equivale a ~0.04 logit (~1 pp WR) para no tapar la evidencia real.
+  const engScale = (1 - a) * 0.04;
+  const mergedWeights: Partial<EvidenceWeights> = {
+    ...weights,
+    role: (weights.role ?? DEFAULT_EVIDENCE_WEIGHTS.role) * a,
+    lane: (weights.lane ?? DEFAULT_EVIDENCE_WEIGHTS.lane) * a,
+    synergy: (weights.synergy ?? DEFAULT_EVIDENCE_WEIGHTS.synergy) * a,
+    cross: (weights.cross ?? DEFAULT_EVIDENCE_WEIGHTS.cross) * a,
+    engine: 1,
+  };
+  return recs
+    .map((r, i) => {
+      const engineZ = std > 1e-6 ? ((scores[i] - mean) / std) * engScale : 0;
+      const evidence = computeEvidenceScore(r.championId, role, { ...ctx, engineZ }, lookup, mergedWeights);
+      return { r: { ...r, evidence }, i, total: evidence.totalEvidencePts };
+    })
+    .sort((x, y) => (y.total !== x.total ? y.total - x.total : x.i - y.i))
+    .map((x) => x.r);
+}
+
+

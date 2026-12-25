@@ -13,6 +13,8 @@ import type { PersonalizedRecommendation, PlayerProfile } from './playerProfile'
 import { computeFocusInsight, teamStats, type FocusInsight, type PairValue } from './overlayInsights';
 import { buildMatchupCoach } from '../matchup/matchupCoach';
 import { loadLadderRelations } from '../utils/ladderRelations';
+import { ladderRole } from '../utils/ladderMeta';
+import { computeBlindPickSafety } from './blindPickSafety';
 import OverlayBuild from './OverlayBuild';
 
 const sg = (n: number | null, d = 1) => (n === null ? '–' : `${n > 0 ? '+' : ''}${n.toFixed(d)}`);
@@ -69,6 +71,15 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
   const coach = useMemo(() => { if (!focusId || !role || !enemyFocus) return null; try { return buildMatchupCoach(role, focusId, enemyFocus); } catch { return null; } }, [focusId, role, enemyFocus]);
   const pc = focusId ? profile.champions[focusId] : undefined;
   const wr = insight?.championWinRate;
+  const focusRoleMeta = useMemo(() => (focusId && role ? ladderRole(focusId, role) : null), [focusId, role]);
+  const blindSafety = useMemo(() => (focusId && role && rel ? computeBlindPickSafety(focusId, role) : null), [focusId, role, rel]);
+  const inferredByEnemy = useMemo(() => {
+    const m = new Map<string, { role: Role; pct: number }>();
+    for (const inf of state.inferredEnemyRoles ?? []) {
+      if (inf.confidence >= 0.4) m.set(inf.championId, { role: inf.bestRole, pct: Math.round(inf.confidence * 100) });
+    }
+    return m;
+  }, [state.inferredEnemyRoles]);
   const dash = '–';
   const ph = (v: number | null) => (v === null ? dash : v.toFixed(1));
   const adv = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
@@ -89,6 +100,8 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
           </div>
           <Stat label={t('ovl.dash.mastery')} value={personal && pc && pc.points > 0 ? `M${pc.level} · ${pc.points >= 1000 ? Math.round(pc.points / 1000) + 'k' : pc.points}` : dash} />
           <Stat label={t('ovl.dash.wr')} value={wr != null ? `${(wr * 100).toFixed(1)}%` : dash} tone={wr != null ? (wr >= 0.52 ? 'text-emerald-300' : wr <= 0.48 ? 'text-red-300' : 'text-amber-300') : ''} />
+          <Stat label={t('ovl.dash.edge10')} value={focusRoleMeta?.edge10 != null ? `${focusRoleMeta.edge10 > 0 ? '+' : ''}${Math.round(focusRoleMeta.edge10)}g` : dash} tone={focusRoleMeta?.edge10 != null ? (focusRoleMeta.edge10 >= 100 ? 'text-emerald-300' : focusRoleMeta.edge10 <= -100 ? 'text-red-300' : 'text-amber-300') : ''} />
+          <Stat label={t('ovl.dash.blindSafety')} value={blindSafety ? `${blindSafety.score}/100` : dash} tone={blindSafety ? (blindSafety.tier === 'SAFE' ? 'text-emerald-300' : blindSafety.tier === 'RISKY' ? 'text-red-300' : 'text-amber-300') : ''} />
           <Stat label={t('ovl.dash.synAvg')} value={sg(insight?.synAvg ?? null)} tone={col(insight?.synAvg ?? null)} />
           <Stat label={t('ovl.dash.cntAvg')} value={sg(insight?.cntAvg ?? null)} tone={col(insight?.cntAvg ?? null)} />
           <Stat label={t('ovl.dash.ad')} value={mine.physical === null ? dash : `${Math.round(mine.physical * 100)}%`} tone={mine.physical !== null && (mine.physical > 0.8 || mine.physical < 0.2) ? 'text-red-300' : ''} />
@@ -111,7 +124,11 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
       <div className="space-y-2 min-w-0">
         <Panel title={t('ovl.dash.laneVs')} testid="dash-lane">
           {enemies.length === 0 ? <p className="text-[11px] text-lo-silver">{t('ovl.dash.noEnemies')}</p> : (
-            <ul className="space-y-1">{insight?.counter.map((c) => <PairRow key={c.id} c={champ(c.id)} me={champ(focusId)} v={c} active={enemyFocus === c.id} onClick={() => setEnemyFocus(enemyFocus === c.id ? null : c.id)} />)}</ul>
+            <ul className="space-y-1">{insight?.counter.map((c) => {
+              const est = inferredByEnemy.get(c.id);
+              const sub = est ? t('ovl.dash.roleEst', { role: ROLE_ES[est.role], pct: est.pct }) : undefined;
+              return <PairRow key={c.id} c={champ(c.id)} me={champ(focusId)} v={c} sub={sub} active={enemyFocus === c.id} onClick={() => setEnemyFocus(enemyFocus === c.id ? null : c.id)} />;
+            })}</ul>
           )}
           <p className="text-[9px] text-lo-silver/60 mt-1">{t('ovl.dash.noRoleNote')}</p>
         </Panel>

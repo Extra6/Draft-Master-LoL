@@ -19,7 +19,7 @@ import {
 import { Champion, Role } from '../types';
 import { ALL_ROLES } from '../utils/championRoles';
 import { sortChamps, champsPlayedInRole, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
-import { ladderRolePickRate, ladderChampionStats } from '../utils/ladderMeta';
+import { ladderRolePickRate, ladderChampionStats, ladderMatchup } from '../utils/ladderMeta';
 import MatchupCoachCard from '../matchup/MatchupCoachCard';
 import { getChampIconUrl, handleChampIconError } from '../services/lolService';
 import {
@@ -370,13 +370,23 @@ export default function CounterpickLabModal({
                         className="w-10 h-10 rounded-lg border border-lo-gold/30 shrink-0"
                       />
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-sm font-bold text-lo-beige truncate">
                             {cand.champion.name}
                           </span>
                           <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-lo-silver">
                             {cand.counterVerdictLabel ?? cand.viabilityTier}
                           </span>
+                          {(() => {
+                            const lm = ladderMatchup(role, cand.champion.id, enemyChampionId);
+                            if (!lm) return null;
+                            const cls = lm.winRate >= 0.52 ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' : lm.winRate <= 0.48 ? 'text-rose-300 border-rose-500/30 bg-rose-500/10' : 'text-lo-silver border-white/15 bg-white/5';
+                            return (
+                              <span data-testid="cp-empirical-wr" className={`text-[9px] font-mono px-1.5 py-0.5 rounded border tabular-nums ${cls}`}>
+                                {t('modals.counterpick.empirical', { wr: (lm.winRate * 100).toFixed(1), n: Math.round(lm.games) })}
+                              </span>
+                            );
+                          })()}
                         </div>
                         <div className="text-[10px] text-lo-silver/75 truncate">
                           {cand.advantages[0] || cand.matchupExplanation}

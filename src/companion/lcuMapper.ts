@@ -9,6 +9,7 @@ import type { DraftSlot, DraftState, Role, Side } from '../types';
 import { DRAFT_ORDER } from '../types';
 import { resolveDraftmasterChampionId } from '../utils/championNumericKeys';
 import { getChampionRoleProfile } from '../utils/championRoles';
+import { ladderRolePopularity } from '../utils/ladderMeta';
 
 export interface LcuAction {
   id?: number;
@@ -46,6 +47,16 @@ export interface CompanionPlayerView {
   isMe: boolean;
 }
 
+export interface InferredEnemyRole {
+  championId: string;
+  /** Rol más probable bajo la distribución marginal de las 5! permutaciones. */
+  bestRole: Role;
+  /** Probabilidad posterior [0, 1] de que el rival juegue `bestRole`. */
+  confidence: number;
+  /** Distribución posterior completa sobre los 5 roles. */
+  posteriors: Record<Role, number>;
+}
+
 export interface CompanionState {
   draft: DraftState;
   mySide: Side;
@@ -59,6 +70,8 @@ export interface CompanionState {
   enemyPickedIds: string[];
   /** Números de pick del rival tal como se muestran: solo "Pick N", sin rol. */
   enemyPickCount: number;
+  /** Inferencia estadística de rol rival (MLE / marginal sobre permutaciones con ladderRolePopularity). Nunca marca `isAssigned: true`. */
+  inferredEnemyRoles?: InferredEnemyRole[];
 }
 
 const ROLES: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
@@ -79,6 +92,60 @@ const idOf = (key: number | undefined | null, dynamicKeyMap?: ReadonlyMap<number
 
 function emptySlots(): DraftSlot[] {
   return ROLES.map((role) => ({ championId: null, role, isAssigned: false }));
+}
+
+/**
+ * Infiere la distribución posterior de roles para los picks rivales conocidos (k ≤ 5)
+ * marginalizando exactamente sobre las 5! / (5-k)! asignaciones sin repetición.
+ * Usa `ladderRolePopularity` (frecuencias puras, sin winrates) con fallback suave a `getChampionRoleProfile`.
+ */
+export function inferEnemyRoles(
+  enemyIds: readonly string[],
+  shareOf: (champId: string, role: Role) => number = (id, role) => {
+    const pop = ladderRolePopularity(id, role);
+    if (pop && pop.total >= 20) return Math.max(0.002, pop.share);
+    const prof = getChampionRoleProfile(id);
+    if (prof.primaryRole === role) return 0.7;
+    if (prof.plausibleRoles.includes(role)) return 0.25 / Math.max(1, prof.plausibleRoles.length - 1);
+    return 0.005;
+  },
+): InferredEnemyRole[] {
+  const list = enemyIds.filter(Boolean).slice(0, ROLES.length);
+  const k = list.length;
+  if (k === 0) return [];
+  const shares = list.map((id) => ROLES.map((r) => Math.max(1e-4, shareOf(id, r))));
+  const totals: number[][] = Array.from({ length: k }, () => [0, 0, 0, 0, 0]);
+  const used = [false, false, false, false, false];
+  const cur = new Array<number>(k).fill(0);
+  let zSum = 0;
+
+  const dfs = (idx: number, prod: number) => {
+    if (idx === k) {
+      zSum += prod;
+      for (let i = 0; i < k; i++) totals[i][cur[i]] += prod;
+      return;
+    }
+    for (let r = 0; r < 5; r++) {
+      if (used[r]) continue;
+      used[r] = true;
+      cur[idx] = r;
+      dfs(idx + 1, prod * shares[idx][r]);
+      used[r] = false;
+    }
+  };
+  dfs(0, 1);
+
+  return list.map((championId, i) => {
+    const posteriors: Record<Role, number> = { TOP: 0, JUNGLE: 0, MID: 0, ADC: 0, SUPPORT: 0 };
+    let bestRole: Role = 'MID';
+    let bestProb = -1;
+    ROLES.forEach((role, rIdx) => {
+      const p = zSum > 0 ? totals[i][rIdx] / zSum : 0.2;
+      posteriors[role] = Math.round(p * 1000) / 1000;
+      if (p > bestProb) { bestProb = p; bestRole = role; }
+    });
+    return { championId, bestRole, confidence: posteriors[bestRole], posteriors };
+  });
 }
 
 export function mapLcuSession(
@@ -232,6 +299,7 @@ export function mapLcuSession(
 
   const me = allies.find((a) => a.isMe);
   const rawTime = session.timer?.adjustedTimeLeftInPhase;
+  const inferredEnemyRoles = inferEnemyRoles(enemyPickedIds);
   return {
     draft,
     mySide,
@@ -243,6 +311,7 @@ export function mapLcuSession(
     allies,
     enemyPickedIds,
     enemyPickCount: enemyPickedIds.length,
+    inferredEnemyRoles,
   };
 }
 

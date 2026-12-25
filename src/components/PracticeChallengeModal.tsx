@@ -8,6 +8,7 @@ import drafts from '../data/ladderDrafts.json';
 import type { CompactDraft } from '../ladder/aggregate';
 import { loadAttempts, recordAttempt, clearAttempts, summarize, type PracticeAttempt } from '../utils/practiceProgress';
 import { buildChallenge, gradeChoice, scoreChoices, ROLES, type Challenge } from '../utils/practiceChallenge';
+import { ladderRole } from '../utils/ladderMeta';
 
 const DATA = (drafts as unknown as { drafts: CompactDraft[] }).drafts;
 const ROLE_KEYS: Record<string, string> = { TOP: 'modals.practice.role.TOP', JUNGLE: 'modals.practice.role.JUNGLE', MID: 'modals.practice.role.MID', ADC: 'modals.practice.role.ADC', SUPPORT: 'modals.practice.role.SUPPORT' };
@@ -122,6 +123,25 @@ const PracticeChallengeModal: React.FC<Props> = ({ isOpen, onClose, champions })
                 <p>{t('modals.practice.result.rank', { rank: grade.yourRank, total: grade.total, value: grade.yourValue.toFixed(1) })}
                   {grade.realRank ? t('modals.practice.result.realRank', { rank: grade.realRank, value: grade.realValue?.toFixed(1) ?? '' }) : null}</p>
                 <p>{t('modals.practice.result.best', { list: grade.top.map((x) => `${name(x.id)} (${x.value.toFixed(1)})`).join(', ') })}</p>
+                {(() => {
+                  const pickLr = picked ? ladderRole(picked, challenge.role) : null;
+                  const realLr = ladderRole(challenge.hiddenId, challenge.role);
+                  if (!pickLr && !realLr) return null;
+                  return (
+                    <div data-testid="practice-empirical-wr" className="flex flex-wrap gap-2 text-[11px] font-mono tabular-nums">
+                      {pickLr && (
+                        <span className="px-2 py-0.5 rounded border border-white/15 bg-white/5 text-lo-beige">
+                          {name(picked)}: {t('modals.decision.empiricalWr', { wr: (pickLr.winRate * 100).toFixed(1), n: Math.round(pickLr.games) })}
+                        </span>
+                      )}
+                      {realLr && !grade.matchedReal && (
+                        <span className="px-2 py-0.5 rounded border border-white/15 bg-white/5 text-lo-silver">
+                          {name(challenge.hiddenId)}: {t('modals.decision.empiricalWr', { wr: (realLr.winRate * 100).toFixed(1), n: Math.round(realLr.games) })}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
                 <p className="text-lo-silver">{t(grade.pickedIsWinner ? 'modals.practice.result.won' : 'modals.practice.result.lost')}</p>
                 <button onClick={next} className="settings-action" data-testid="practice-next">{t('modals.practice.next')}</button>
               </div>

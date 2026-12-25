@@ -86,6 +86,36 @@ export function maxOrderOf(k: string): string | null {
   return order.length === 3 ? order.join('') : null;
 }
 
+/** Trinkets gratuitos / de visión que no deben ensuciar el conjunto de ítems iniciales (IDs de Summoner's Rift). */
+export const TRINKET_ITEM_IDS: ReadonlySet<number> = new Set([1104, 3330, 3340, 3348, 3363, 3364, 3513]);
+
+/** Ítems finales transformados/evolucionados → posibles ítems base comprables cuyo timestamp representa la compra real. */
+export const EVOLVED_ITEM_BASES: Readonly<Record<number, readonly number[]>> = {
+  3040: [3003], // Seraph's Embrace ← Archangel's Staff
+  3042: [3004], // Muramana ← Manamune
+  3121: [3119], // Fimbulwinter ← Winter's Approach
+  3866: [3865], // Runic Compass ← World Atlas
+  3867: [3866, 3865], // Bounty of Worlds ← Runic Compass / World Atlas
+  3869: [3867, 3866, 3865], // Celestial Opposition
+  3870: [3867, 3866, 3865], // Dream Maker
+  3871: [3867, 3866, 3865], // Zaz'Zak's Realmspike
+  3876: [3867, 3866, 3865], // Solstice Sleigh
+  3877: [3867, 3866, 3865], // Bloodsong
+};
+
+/** Busca la primera compra del ítem o, si es un ítem evolucionado sin evento propio, la de su ítem base. */
+export function findFirstPurchase(buys: readonly [number, number][], itemId: number): [number, number] | undefined {
+  const direct = buys.find(([, bid]) => bid === itemId);
+  if (direct) return direct;
+  const bases = EVOLVED_ITEM_BASES[itemId];
+  if (!bases) return undefined;
+  for (const baseId of bases) {
+    const found = buys.find(([, bid]) => bid === baseId);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /** Suma una partida. Devuelve cuántos participantes aportaron. */
 export function addOrders(acc: OrdersAcc, m: LadderMatch, orders: ParticipantOrders[], resolve: ChampResolver): number {
   const parts = m.info?.participants; if (!parts || parts.length !== 10) return 0;
@@ -100,10 +130,10 @@ export function addOrders(acc: OrdersAcc, m: LadderMatch, orders: ParticipantOrd
     c.n++; used++;
     if (o.k.length >= SKILL_SEQ_LEVELS) bump(c.seq, o.k.slice(0, SKILL_SEQ_LEVELS));
     const mo = maxOrderOf(o.k); if (mo) bump(c.maxOrder, mo);
-    const start = o.b.filter(([s]) => s <= START_WINDOW_SEC).map(([, id]) => id).sort((a, b) => a - b);
+    const start = o.b.filter(([s, id]) => s <= START_WINDOW_SEC && !TRINKET_ITEM_IDS.has(id)).map(([, id]) => id).sort((a, b) => a - b);
     if (start.length) bump(c.start, start.join('-'));
     for (const id of new Set(finalItems(p))) {
-      const first = o.b.find(([, bid]) => bid === id); if (!first) continue;
+      const first = findFirstPurchase(o.b, id); if (!first) continue;
       const it = c.items.get(id) ?? { c: 0, mins: [] }; c.items.set(id, it);
       it.c++; it.mins.push(first[0] / 60);
     }

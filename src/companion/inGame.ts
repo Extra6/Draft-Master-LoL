@@ -27,7 +27,7 @@ export const TIMERS = { DRAGON_FIRST: 300, DRAGON_RESPAWN: 300, BARON_FIRST_APPR
 export const CS_TARGET: Record<Role, number | null> = { TOP: 7, MID: 7.5, ADC: 8, JUNGLE: 5.5, SUPPORT: null };
 
 export type Provenance = 'DATA' | 'READING';
-export interface InGameTip { id: string; text: string; provenance: Provenance }
+export interface InGameTip { id: string; text: string; provenance: Provenance; textKey?: string; textParams?: Record<string, string | number> }
 export interface ObjectiveTimer { kind: 'DRAGON' | 'BARON'; status: 'UP' | 'SPAWNS_IN' | 'UNKNOWN_APPROX'; etaSec: number | null; allyTaken: number; enemyTaken: number }
 export interface InGameReport {
   gameTimeSec: number;
@@ -96,25 +96,32 @@ export function analyzeInGame(raw: LiveClientData | null | undefined, opts: { ro
 
   const tips: InGameTip[] = [];
   if (me && csTarget !== null && csPerMin !== null && t >= 360 && csPerMin < csTarget - 1) {
-    tips.push({ id: 'cs', provenance: 'DATA', text: `Vas a ${csPerMin} CS/min (referencia ${csTarget} para ${role}). Prioriza oleadas antes de buscar peleas.` });
+    tips.push({ id: 'cs', provenance: 'DATA', textKey: 'live.tip.cs', textParams: { cs: csPerMin, target: csTarget, role: role ?? '' }, text: `Vas a ${csPerMin} CS/min (referencia ${csTarget} para ${role}). Prioriza oleadas antes de buscar peleas.` });
   }
   if (me && me.deaths >= 4 && me.kills + me.assists < me.deaths) {
-    tips.push({ id: 'deaths', provenance: 'DATA', text: `${me.deaths} muertes con ${me.kills + me.assists} participaciones: juega con visión y cerca del equipo hasta equilibrar.` });
+    tips.push({ id: 'deaths', provenance: 'DATA', textKey: 'live.tip.deaths', textParams: { deaths: me.deaths, kp: me.kills + me.assists }, text: `${me.deaths} muertes con ${me.kills + me.assists} participaciones: juega con visión y cerca del equipo hasta equilibrar.` });
   }
   const killDiff = allyKills - enemyKills;
-  if (myTeam && t >= 600 && killDiff <= -5) tips.push({ id: 'behind', provenance: 'DATA', text: `Equipo ${Math.abs(killDiff)} kills atrás: evita pelear sin visión; defiende oleadas y espera errores.` });
-  if (myTeam && t >= 600 && killDiff >= 5) tips.push({ id: 'ahead', provenance: 'DATA', text: `Equipo ${killDiff} kills adelante: convierte la ventaja en torres y objetivos, no en persecuciones.` });
+  if (myTeam && t >= 600 && killDiff <= -5) tips.push({ id: 'behind', provenance: 'DATA', textKey: 'live.tip.behind', textParams: { diff: Math.abs(killDiff) }, text: `Equipo ${Math.abs(killDiff)} kills atrás: evita pelear sin visión; defiende oleadas y espera errores.` });
+  if (myTeam && t >= 600 && killDiff >= 5) tips.push({ id: 'ahead', provenance: 'DATA', textKey: 'live.tip.ahead', textParams: { diff: killDiff }, text: `Equipo ${killDiff} kills adelante: convierte la ventaja en torres y objetivos, no en persecuciones.` });
   for (const o of objectives) {
     if (o.status === 'SPAWNS_IN' && o.etaSec !== null && o.etaSec <= 60) {
-      tips.push({ id: `soon-${o.kind}`, provenance: 'READING', text: `${o.kind === 'DRAGON' ? 'Dragón' : 'Barón'} aparece en ${o.etaSec}s: prepara visión y llega con prioridad de línea.` });
+      tips.push({ id: `soon-${o.kind}`, provenance: 'READING', textKey: o.kind === 'DRAGON' ? 'live.tip.soonDragon' : 'live.tip.soonBaron', textParams: { sec: o.etaSec }, text: `${o.kind === 'DRAGON' ? 'Dragón' : 'Barón'} aparece en ${o.etaSec}s: prepara visión y llega con prioridad de línea.` });
     }
   }
   if (objectives[0] && Math.max(objectives[0].allyTaken, objectives[0].enemyTaken) === 3) {
-    tips.push({ id: 'soul', provenance: 'READING', text: `${objectives[0].enemyTaken === 3 ? 'El rival' : 'Tu equipo'} lleva 3 dragones: el siguiente puede decidir el alma.` });
+    const enemy = objectives[0].enemyTaken === 3;
+    tips.push({ id: 'soul', provenance: 'READING', textKey: enemy ? 'live.tip.soulEnemy' : 'live.tip.soulAlly', text: `${enemy ? 'El rival' : 'Tu equipo'} lleva 3 dragones: el siguiente puede decidir el alma.` });
   }
   if (me && opts.nextItem) {
     const need = opts.nextItem.goldTotal - me.currentGold;
-    tips.push({ id: 'item', provenance: 'READING', text: need <= 0 ? `Tienes oro para ${opts.nextItem.name}: vuelve a base en cuanto sea seguro.` : `Próximo ítem sugerido: ${opts.nextItem.name} (precio total ${opts.nextItem.goldTotal}; te faltan ${need} de oro, sin descontar componentes).` });
+    tips.push({
+      id: 'item',
+      provenance: 'READING',
+      textKey: need <= 0 ? 'live.tip.itemReady' : 'live.tip.itemNeed',
+      textParams: need <= 0 ? { item: opts.nextItem.name } : { item: opts.nextItem.name, total: opts.nextItem.goldTotal, need },
+      text: need <= 0 ? `Tienes oro para ${opts.nextItem.name}: vuelve a base en cuanto sea seguro.` : `Próximo ítem sugerido: ${opts.nextItem.name} (precio total ${opts.nextItem.goldTotal}; te faltan ${need} de oro, sin descontar componentes).`,
+    });
   }
   return { gameTimeSec: t, me, killDiff, allyKills, enemyKills, objectives, tips };
 }

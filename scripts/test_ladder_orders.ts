@@ -174,4 +174,33 @@ check('compactOrders: mediana exacta con muestra pequeña par/impar y umbrales i
   assert.deepEqual(e.items.find((x) => x.id === 6655), { id: 6655, pct: 20, min: 11 });
 });
 
+check('addOrders: excluye trinkets de ítems iniciales y resuelve compras de ítems evolucionados', () => {
+  const acc = newOrdersAcc();
+  for (let i = 0; i < ORDERS_MIN_N; i++) {
+    const m = mk(i, true);
+    m.info!.participants![0].item0 = 3042; // Muramana (evolución de Manamune 3004)
+    m.info!.participants![0].item1 = 3040; // Seraph's (evolución de Archangel's 3003)
+    m.info!.participants![0].item2 = 3121; // Fimbulwinter (evolución de Winter's Approach 3119)
+    m.info!.participants![0].item3 = 3870; // Dream Maker (evolución de World Atlas 3865)
+    const ords = extractOrders(raw([
+      ev('ITEM_PURCHASED', 1, { itemId: 1055 }, 2000),
+      ev('ITEM_PURCHASED', 1, { itemId: 3340 }, 3000), // Stealth Ward (trinket)
+      ev('ITEM_PURCHASED', 1, { itemId: 3364 }, 4000), // Oracle Lens (trinket)
+      ev('ITEM_PURCHASED', 1, { itemId: 3330 }, 5000), // Scarecrow Effigy (trinket)
+      ev('ITEM_PURCHASED', 1, { itemId: 3865 }, 6000), // World Atlas
+      ev('ITEM_PURCHASED', 1, { itemId: 3004 }, 10 * 60_000), // Manamune
+      ev('ITEM_PURCHASED', 1, { itemId: 3003 }, 14 * 60_000), // Archangel's Staff
+      ev('ITEM_PURCHASED', 1, { itemId: 3119 }, 18 * 60_000), // Winter's Approach
+    ]))!;
+    addOrders(acc, m, ords, resolve);
+  }
+  const e = compactOrders(acc).orders['C1|TOP'];
+  assert.deepEqual(e.start?.ids, [1055, 3865], 'sin trinkets en start');
+  assert.deepEqual(
+    e.items.map((x) => [x.id, x.min]),
+    [[3870, 0.1], [3042, 10], [3040, 14], [3121, 18]],
+    'ítems evolucionados heredan el minuto de compra de su base',
+  );
+});
+
 console.log(`\ntest_ladder_orders: ${passed}/${passed} checks passed.`);

@@ -64,7 +64,7 @@ export async function collectLadder(o: CollectorOptions): Promise<LadderMatch[]>
   const rankOf = new Map<string, string>(); // puuid → CHALLENGER|GRANDMASTER|MASTER|D1..D4 (al momento de la recolección)
   for (const tier of ['challengerleagues', 'grandmasterleagues', 'masterleagues']) {
     const league = await get<{ entries?: Entry[] }>(`${routing.platformHost}/lol/league/v4/${tier}/by-queue/${QUEUE}`);
-    for (const e of league?.entries ?? []) if (e.puuid) rankOf.set(e.puuid, tier.replace('leagues', '').toUpperCase());
+    for (const e of league?.entries ?? []) if (e.puuid && !rankOf.has(e.puuid)) rankOf.set(e.puuid, tier.replace('leagues', '').toUpperCase());
     entries.push(...(league?.entries ?? []).sort((a, b) => (b.leaguePoints ?? 0) - (a.leaguePoints ?? 0)));
   }
   // Diamante IV+ : Diamante I→IV paginado (205 entradas/página), tras Diamante 4+. Tope de páginas por división para acotar el tiempo.
@@ -76,7 +76,7 @@ export async function collectLadder(o: CollectorOptions): Promise<LadderMatch[]>
       if (!Array.isArray(arr) || arr.length === 0) break;
       divEntries.push(...arr);
     }
-    for (const e of divEntries) if (e.puuid) rankOf.set(e.puuid, `D${{ I: 1, II: 2, III: 3, IV: 4 }[div]}`);
+    for (const e of divEntries) if (e.puuid && !rankOf.has(e.puuid)) rankOf.set(e.puuid, `D${{ I: 1, II: 2, III: 3, IV: 4 }[div]}`);
     log(`Diamante ${div}: ${divEntries.length} jugadores en ${routing.platform}`);
     entries.push(...divEntries.sort((a, b) => (b.leaguePoints ?? 0) - (a.leaguePoints ?? 0)));
   }

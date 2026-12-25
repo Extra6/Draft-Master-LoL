@@ -23,6 +23,7 @@ import {
 } from '../engines/decision';
 import type { SandboxDecisionContext } from '../teamPrep/types';
 import { sortChamps, CHAMP_SORT_KEYS, type ChampSortKey } from '../utils/championListSort';
+import { ladderRole, ladderMatchup } from '../utils/ladderMeta';
 import { useTranslation, type TranslationKey } from '../i18n';
 
 export interface DecisionSelectionMeta {
@@ -495,6 +496,29 @@ export default function DecisionCenter({
                   {view.verdict === 'SIN_DIFERENCIA' && <span className="text-cyan-300">{t('modals.decision.verdict.none')}</span>}
                   {bestTiming && best.action.kind === 'PICK' && bestTiming.textKey !== 'modals.decision.timing.neutral' && <span className={bestTiming.cls}> · {t(bestTiming.textKey)}</span>}
                 </p>
+                {best.action.kind === 'PICK' && best.action.role && (() => {
+                  const recId = best.action.championId;
+                  const recRole = best.action.role;
+                  const lr = ladderRole(recId, recRole);
+                  const oppSide = report.turn?.side === 'BLUE' ? draft.redPicks : draft.bluePicks;
+                  const laneOpp = oppSide.find((s) => s.role === recRole && s.isAssigned && s.championId)?.championId;
+                  const lm = laneOpp ? ladderMatchup(recRole, recId, laneOpp) : null;
+                  if (!lr && !lm) return null;
+                  return (
+                    <div data-testid="decision-empirical-ref" className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-mono tabular-nums">
+                      {lr && (
+                        <span className={`px-1.5 py-0.5 rounded border ${lr.winRate >= 0.51 ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' : lr.winRate <= 0.49 ? 'text-rose-300 border-rose-500/30 bg-rose-500/10' : 'text-lo-silver border-white/15 bg-white/5'}`}>
+                          {t('modals.decision.empiricalWr', { wr: (lr.winRate * 100).toFixed(1), n: Math.round(lr.games) })}
+                        </span>
+                      )}
+                      {lm && (
+                        <span className={`px-1.5 py-0.5 rounded border ${lm.winRate >= 0.51 ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10' : lm.winRate <= 0.49 ? 'text-rose-300 border-rose-500/30 bg-rose-500/10' : 'text-lo-silver border-white/15 bg-white/5'}`}>
+                          {t('modals.decision.empiricalLane', { wr: (lm.winRate * 100).toFixed(1), n: Math.round(lm.games) })}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
               <button
                 onClick={() => toggleCompare(best.action.championId)}

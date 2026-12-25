@@ -68,7 +68,7 @@ export default function InGamePanel({ data, champions, role }: { data: LiveClien
       {report.tips.length > 0 && (
         <div data-testid="live-tips">
           <div className="text-[10px] uppercase text-lo-silver/80">{t('live.tips')}</div>
-          {report.tips.map((tip) => <div key={tip.id} className="text-[11px] text-lo-beige/90">• {tip.text} <span className={`text-[9px] uppercase ${PROV[tip.provenance]}`}>[{t(tip.provenance === 'DATA' ? 'coach.prov.DATA' : 'coach.prov.READING')}]</span></div>)}
+          {report.tips.map((tip) => <div key={tip.id} className="text-[11px] text-lo-beige/90">• {tip.textKey ? t(tip.textKey as never, tip.textParams) : tip.text} <span className={`text-[9px] uppercase ${PROV[tip.provenance]}`}>[{t(tip.provenance === 'DATA' ? 'coach.prov.DATA' : 'coach.prov.READING')}]</span></div>)}
         </div>
       )}
       </details>

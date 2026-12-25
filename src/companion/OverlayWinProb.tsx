@@ -1,5 +1,5 @@
 import { useTranslation } from '../i18n';
-import { estimateWinProbabilityWithConfidence, type ProbSlot, type WinProbEstimate } from '../engines/winProbability';
+import { estimateEmpiricalWinProbabilityWithConfidence, type ProbSlot, type WinProbEstimate } from '../engines/winProbability';
 
 const clampPct = (v: number): number => {
   if (!Number.isFinite(v)) return 50;
@@ -56,7 +56,7 @@ export function OverlayWinProbCard({ allies, enemies, patchGames = null, estimat
   const est =
     estimateOverride !== undefined
       ? estimateOverride
-      : estimateWinProbabilityWithConfidence(allies, enemies, { patchGames });
+      : estimateEmpiricalWinProbabilityWithConfidence(allies, enemies, { patchGames });
   if (!est || !Number.isFinite(est.probability)) {
     return (
       <div data-testid="overlay-winprob" data-state="incomplete" className="rounded border border-white/10 bg-white/5 px-2 py-1.5 mb-2">

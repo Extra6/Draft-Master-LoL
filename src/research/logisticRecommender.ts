@@ -15,7 +15,7 @@
  */
 
 import type { DraftState, Role, Side } from '../types';
-import { teamAttributeFeaturesWithDetails } from './attributeFeatures';
+import { ATTRIBUTE_FEATURE_METADATA, teamAttributeFeaturesWithDetails } from './attributeFeatures';
 import {
   brierScore,
   expectedCalibrationError,
@@ -56,6 +56,10 @@ export interface LogisticFeatureConfig {
   allySynergy: boolean;
   crossEnemy: boolean;
   compFeatures: boolean;
+  /** Opcional (default false): usa los 20 atributos canónicos de `attributeFeatures.ts` en lugar del subconjunto de 6. */
+  fullAttributeFeatures?: boolean;
+  /** Opcional (default false): considera los 10 pares posibles de roles aliados para sinergia (no solo los 4 clásicos). */
+  allSynergyPairs?: boolean;
   side: boolean;
   interactions: boolean;
 }
@@ -110,6 +114,8 @@ export interface LogisticTrainOptions {
   sealedManifestGuard?: SealedManifest;
   /** Lista o conjunto opcional de matchIds sellados: bloquea incluso solapamientos parciales de 1 sola partida. */
   sealedMatchIds?: readonly string[] | ReadonlySet<string>;
+  /** Vida media temporal en días para ponderar más las partidas recientes (OFF por defecto). */
+  recencyHalfLifeDays?: number;
 }
 
 export interface LogisticStatsBundle {
@@ -410,14 +416,18 @@ export function getFeatureNames(config: LogisticFeatureConfig): string[] {
     names.push('cross_enemy_logit_residual');
   }
   if (config.compFeatures) {
-    names.push(
-      'comp_diff_hard_engage',
-      'comp_diff_peel_disengage',
-      'comp_diff_frontline_tank',
-      'comp_diff_mixed_dmg_balance',
-      'comp_diff_hard_cc',
-      'comp_diff_early_minus_late'
-    );
+    if (config.fullAttributeFeatures) {
+      for (const m of ATTRIBUTE_FEATURE_METADATA) names.push(`comp_full_${m.name}`);
+    } else {
+      names.push(
+        'comp_diff_hard_engage',
+        'comp_diff_peel_disengage',
+        'comp_diff_frontline_tank',
+        'comp_diff_mixed_dmg_balance',
+        'comp_diff_hard_cc',
+        'comp_diff_early_minus_late'
+      );
+    }
   }
   if (config.side) {
     names.push('is_blue_side');
@@ -527,7 +537,7 @@ export function extractCandidateFeatures(
   let synSum = 0;
   for (const a of mine) {
     if (a.role === role || !a.championId) continue;
-    if (!SYNERGY_SET.has(`${role}|${a.role}`)) continue;
+    if (!config.allSynergyPairs && !SYNERGY_SET.has(`${role}|${a.role}`)) continue;
     const rec = stats.pairStats.synergy.get(`${cNorm}|${role}|${norm(a.championId)}|${a.role}`);
     if (!rec) continue;
     let g = rec.games;
@@ -595,15 +605,21 @@ export function extractCandidateFeatures(
     );
     const det = teamAttributeFeaturesWithDetails(simBlue, simRed);
     const sign = side === 'BLUE' ? 1 : -1;
-    // Índices verificados de ATTRIBUTE_FEATURE_METADATA: 0=hardEngage, 1=peel, 2=frontline, 4=hardCc, 13=late-early.
-    values.push(
-      sign * det.values[0],
-      sign * det.values[1],
-      sign * det.values[2],
-      sign * (det.blue.mixedDamageBalance - det.red.mixedDamageBalance),
-      sign * det.values[4],
-      sign * -det.values[13]
-    );
+    if (config.fullAttributeFeatures) {
+      for (let j = 0; j < ATTRIBUTE_FEATURE_METADATA.length; j++) {
+        values.push(sign * (det.values[j] ?? 0));
+      }
+    } else {
+      // Índices verificados de ATTRIBUTE_FEATURE_METADATA: 0=hardEngage, 1=peel, 2=frontline, 4=hardCc, 13=late-early.
+      values.push(
+        sign * det.values[0],
+        sign * det.values[1],
+        sign * det.values[2],
+        sign * (det.blue.mixedDamageBalance - det.red.mixedDamageBalance),
+        sign * det.values[4],
+        sign * -det.values[13]
+      );
+    }
   }
   if (config.side) {
     values.push(side === 'BLUE' ? 0.5 : -0.5);
@@ -696,21 +712,26 @@ function solveLinearSystem(A: number[][], b: number[]): number[] | null {
   return x;
 }
 
-function objectiveLoss(X: number[][], y: number[], theta: number[], lambda: number): number {
+function objectiveLoss(X: number[][], y: number[], theta: number[], lambda: number, sampleWeights?: readonly number[]): number {
   const n = X.length;
   const d = theta.length - 1;
   let loss = 0;
+  let wSum = 0;
   for (let i = 0; i < n; i++) {
+    const sw = sampleWeights ? sampleWeights[i] : 1;
+    if (sw <= 0) continue;
     let z = theta[d];
     const row = X[i];
     for (let j = 0; j < d; j++) z += row[j] * theta[j];
     // Entropía cruzada binaria numéricamente exacta para todo z ∈ (-∞, +∞):
     //   -[y*log(σ(z)) + (1-y)*log(1-σ(z))] = max(z, 0) - z*y + log1p(exp(-|z|))
-    loss += Math.max(z, 0) - z * y[i] + Math.log1p(Math.exp(-Math.abs(z)));
+    loss += sw * (Math.max(z, 0) - z * y[i] + Math.log1p(Math.exp(-Math.abs(z))));
+    wSum += sw;
   }
+  const denom = Math.max(1e-9, wSum);
   let reg = 0;
   for (let j = 0; j < d; j++) reg += theta[j] * theta[j];
-  return loss / n + (0.5 * lambda * reg) / n;
+  return loss / denom + (0.5 * lambda * reg) / denom;
 }
 
 function fitRegularizedLogistic(
@@ -718,19 +739,22 @@ function fitRegularizedLogistic(
   y: number[],
   lambda: number,
   maxIter: number,
-  tol: number
+  tol: number,
+  sampleWeights?: readonly number[]
 ): { weights: number[]; bias: number; converged: boolean; iterations: number; finalLoss: number } {
   const n = X.length;
   const d = n > 0 ? X[0].length : 0;
   if (n === 0) {
     return { weights: new Array<number>(d).fill(0), bias: 0, converged: true, iterations: 0, finalLoss: NaN };
   }
-  const posRate = clamp(y.reduce((a, b) => a + b, 0) / n, LOGIT_EPS, 1 - LOGIT_EPS);
+  const wSum = sampleWeights ? Math.max(1e-9, sampleWeights.reduce((a, b) => a + Math.max(0, b), 0)) : n;
+  const posNum = sampleWeights ? y.reduce((a, b, i) => a + b * Math.max(0, sampleWeights[i]), 0) : y.reduce((a, b) => a + b, 0);
+  const posRate = clamp(posNum / wSum, LOGIT_EPS, 1 - LOGIT_EPS);
   const theta = new Array<number>(d + 1).fill(0);
   theta[d] = Math.log(posRate / (1 - posRate));
 
   const reg = Math.max(1e-6, lambda);
-  let curLoss = objectiveLoss(X, y, theta, reg);
+  let curLoss = objectiveLoss(X, y, theta, reg, sampleWeights);
   let converged = false;
   let iter = 0;
 
@@ -738,18 +762,20 @@ function fitRegularizedLogistic(
     const grad = new Array<number>(d + 1).fill(0);
     const H: number[][] = Array.from({ length: d + 1 }, () => new Array<number>(d + 1).fill(0));
     for (let j = 0; j < d; j++) {
-      grad[j] = (reg * theta[j]) / n;
-      H[j][j] = reg / n;
+      grad[j] = (reg * theta[j]) / wSum;
+      H[j][j] = reg / wSum;
     }
     H[d][d] = 1e-9; // estabilidad numérica mínima del sesgo
 
     for (let i = 0; i < n; i++) {
+      const sw = sampleWeights ? Math.max(0, sampleWeights[i]) : 1;
+      if (sw <= 0) continue;
       const row = X[i];
       let z = theta[d];
       for (let j = 0; j < d; j++) z += row[j] * theta[j];
       const p = sigmoid(z);
-      const diff = (p - y[i]) / n;
-      const w = Math.max(1e-9, p * (1 - p)) / n;
+      const diff = (sw * (p - y[i])) / wSum;
+      const w = (sw * Math.max(1e-9, p * (1 - p))) / wSum;
 
       for (let j = 0; j < d; j++) {
         const xj = row[j];
@@ -790,7 +816,7 @@ function fitRegularizedLogistic(
     const dirDeriv = grad.reduce((s, g, j) => s + g * delta![j], 0);
     for (let ls = 0; ls < 18; ls++) {
       const cand = theta.map((t, j) => t + step * delta![j]);
-      const candLoss = objectiveLoss(X, y, cand, reg);
+      const candLoss = objectiveLoss(X, y, cand, reg, sampleWeights);
       if (Number.isFinite(candLoss) && candLoss <= curLoss + 1e-4 * step * dirDeriv) {
         nextTheta = cand;
         nextLoss = candLoss;
@@ -864,9 +890,15 @@ export function trainLogisticRecommender(
 
   const rawX: number[][] = [];
   const y: number[] = [];
+  const useRecency = typeof options.recencyHalfLifeDays === 'number' && Number.isFinite(options.recencyHalfLifeDays) && options.recencyHalfLifeDays > 0;
+  const maxTs = useRecency ? trainEntries.reduce((m, e) => Math.max(m, e.timestampMs), -Infinity) : 0;
+  const rowWeights: number[] | undefined = useRecency ? [] : undefined;
   let sawRealOrder = false;
 
   for (const entry of trainEntries) {
+    const entryW = useRecency
+      ? Math.pow(0.5, Math.max(0, (maxTs - entry.timestampMs) / 86_400_000) / (options.recencyHalfLifeDays as number))
+      : 1;
     for (const rk of revealKs) {
       for (const side of ['BLUE', 'RED'] as const) {
         const slots = side === 'BLUE' ? entry.blue : entry.red;
@@ -888,6 +920,7 @@ export function trainLogisticRecommender(
           );
           rawX.push(values);
           y.push(won ? 1 : 0);
+          if (rowWeights) rowWeights.push(entryW);
         }
       }
     }
@@ -918,7 +951,7 @@ export function trainLogisticRecommender(
     row.map((val, j) => (stds[j] > 1e-2 ? clamp((val - means[j]) / stds[j], -5, 5) : 0))
   );
 
-  const fit = fitRegularizedLogistic(stdX, y, lambda, maxIter, tol);
+  const fit = fitRegularizedLogistic(stdX, y, lambda, maxIter, tol, rowWeights);
   const posRate = n > 0 ? y.reduce((a, b) => a + b, 0) / n : 0.5;
 
   return {

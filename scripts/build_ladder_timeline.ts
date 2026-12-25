@@ -26,18 +26,23 @@ if (!regions.length) { console.error('No hay caché de partidas (.cache/ladder).
 const ml = loadMasterUnion(regions);
 const cutoff = Date.now() - LADDER_MAX_AGE_DAYS * 86_400_000;
 
-async function fetchTimeline(host: string, id: string): Promise<unknown | null> {
+export type TimelineFetchResult =
+  | { status: 'ok'; data: unknown }
+  | { status: 'not_found' }
+  | { status: 'transient_error' };
+
+async function fetchTimeline(host: string, id: string): Promise<TimelineFetchResult> {
   for (let a = 0; a < 6; a++) {
     let res: Response;
     try { res = await fetch(`${host}/lol/match/v5/matches/${encodeURIComponent(id)}/timeline`, { headers: { 'X-Riot-Token': apiKey! } }); } catch { await sleep(2000 * (a + 1)); continue; } // corte de red: reintenta
-    if (res.status === 200) return res.json();
+    if (res.status === 200) return { status: 'ok', data: await res.json() };
     if (res.status === 429) { await sleep(Math.min(125, Number(res.headers.get('retry-after')) || 10) * 1000 + 250); continue; }
-    if (res.status === 404) return null;
+    if (res.status === 404) return { status: 'not_found' };
     if (res.status === 401 || res.status === 403) throw new Error(`Riot rechazó la clave (${res.status})`);
     if (res.status >= 500) { await sleep(1500 * (a + 1)); continue; }
-    return null;
+    return { status: 'not_found' };
   }
-  return null;
+  return { status: 'transient_error' };
 }
 
 const resolve = (p: import('../src/ladder/aggregate').LadderParticipant) => resolveDraftmasterChampionId({ numericKey: p.championId, riotChampionName: p.championName });
@@ -59,23 +64,27 @@ for (const region of regions) {
     } catch { /* ilegible */ }
   }
   cands.sort((a, b) => b.t - a.t);
-  let fetched = 0, have = 0, used = 0;
+  let fetched = 0, have = 0, used = 0, transientErrs = 0;
   for (const { m } of cands) {
     const id = m.metadata!.matchId!; const f = path.join(tdir, `${id}.json`);
     let snap: TimelineSnap | null = null;
     if (fs.existsSync(f)) { try { snap = JSON.parse(fs.readFileSync(f, 'utf8')); have++; } catch { /* se vuelve a bajar */ } }
     // Sin archivo, o formato viejo (sin compras/habilidades, v<2): se baja de nuevo mientras haya cupo; si no hay, se sigue usando el viejo para la ventaja por línea.
     if ((!snap || (snap.v ?? 1) < 2) && apiKey && routing && fetched < maxFetch && Date.now() < deadline) {
-      const raw = await fetchTimeline(routing.matchHost, id); fetched++;
-      const fresh = extractSnapshot(id, raw as never);
-      if (fresh) snap = fresh; else if (snap) snap = { ...snap, v: 2 }; // sin timeline nuevo: se marca v2 para no reintentar en cada corrida
-      fs.writeFileSync(f, JSON.stringify(snap ?? { id, s: [], v: 2 }));
+      const res = await fetchTimeline(routing.matchHost, id); fetched++;
+      if (res.status === 'transient_error') {
+        transientErrs++; // no marcamos v2 para reintentar en la próxima corrida
+      } else {
+        const fresh = res.status === 'ok' ? extractSnapshot(id, res.data as never) : null;
+        if (fresh) snap = fresh; else if (snap) snap = { ...snap, v: 2 }; // sin timeline nuevo: se marca v2 para no reintentar en cada corrida
+        fs.writeFileSync(f, JSON.stringify(snap ?? { id, s: [], v: 2 }));
+      }
       if (fetched % 200 === 0) console.log(`[${region}] ${fetched}/${maxFetch} timelines nuevos`);
     }
     if (snap?.b && snap.k) { const used2 = addOrders(ordAcc, m, snap.b.map((b, i) => ({ b, k: snap!.k![i] ?? '' })), resolve); if (used2) ordGames++; }
     if (snap?.s?.length && addTimeline(acc, m, snap, resolve)) used++;
   }
-  console.log(`[${region}] ${cands.length} partidas válidas · ${have} timelines en caché · ${fetched} nuevos · ${used} usados`);
+  console.log(`[${region}] ${cands.length} partidas válidas · ${have} timelines en caché · ${fetched} nuevos · ${used} usados${transientErrs ? ` · ${transientErrs} errores transitorios` : ''}`);
 }
 {
   const od = compactOrders(ordAcc); const of = 'src/data/ladderOrders.json', ot = of + '.tmp';

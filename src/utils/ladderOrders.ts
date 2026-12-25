@@ -7,7 +7,7 @@ let DATA: Raw | null = null; let loading: Promise<void> | null = null;
 
 export function loadLadderOrders(): Promise<void> {
   if (isLadderDisabledByEnv()) return Promise.resolve();
-  if (!loading) loading = import('../data/ladderOrders.json').then((m) => { DATA = (m as { default: Raw }).default ?? (m as unknown as Raw); }).catch(() => { DATA = null; });
+  if (!loading) loading = import('../data/ladderOrders.json').then((m) => { DATA = (m as { default: Raw }).default ?? (m as unknown as Raw); }).catch(() => { DATA = null; loading = null; });
   return loading;
 }
 export function setLadderOrdersForTest(d: Raw | null) { DATA = d; loading = Promise.resolve(); }

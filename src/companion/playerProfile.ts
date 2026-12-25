@@ -68,13 +68,19 @@ export function laneToRole(lane?: string, role?: string): Role | null {
   return null;
 }
 
+export const RECENT_WR_SHRINK_K = 6;
+
 export function comfortFrom(level: number, points: number, recentGames: number, recentWinRate: number | null): { comfort: ComfortLevel; score: number } {
-  // Dominio histórico (puntos/nivel) + práctica reciente (partidas y resultados).
+  // Dominio histórico (puntos/nivel) + práctica reciente (partidas y resultados contraídos hacia 50%).
   let score = 0;
   score += Math.min(45, Math.sqrt(Math.max(0, points) / 100_000) * 45);
   score += Math.min(10, Math.max(0, level - 3) * 2.5);
   score += Math.min(30, recentGames * 7.5);
-  if (recentGames >= 3 && recentWinRate !== null) score += Math.max(-10, Math.min(15, (recentWinRate - 0.5) * 60));
+  if (recentGames > 0 && recentWinRate !== null) {
+    const wins = recentWinRate * recentGames;
+    const shrunkWr = (wins + 0.5 * RECENT_WR_SHRINK_K) / (recentGames + RECENT_WR_SHRINK_K);
+    score += Math.max(-10, Math.min(15, (shrunkWr - 0.5) * 60));
+  }
   score = Math.round(Math.max(0, Math.min(100, score)));
   const comfort: ComfortLevel = score >= 65 ? 'MAIN' : score >= 40 ? 'COMFORT' : (points >= 8_000 || recentGames >= 1) ? 'KNOWN' : 'NONE';
   return { comfort, score };
@@ -180,9 +186,30 @@ function noteFor(c: ChampionComfort | undefined, comfort: ComfortLevel): string 
   return parts.join(' · ');
 }
 
+export interface PersonalizeOptions {
+  /**
+   * Cuando el ranking entrante ya fue reordenado por otro modo (`hybrid` / `winrate`),
+   * no reordena por `overallScore` crudo del motor determinista: ancla el orden a la posición entrante
+   * y aplica el bono de comodidad/maestría como ajuste relativo sobre ese orden.
+   */
+  preserveModeOrder?: boolean;
+  /** Separación (en puntos equivalentes de bono) entre posiciones consecutivas al preservar el orden del modo. Default 0.35. */
+  modeRankStep?: number;
+}
+
 /** Reordena las recomendaciones según lo que el jugador realmente puede ejecutar. Conserva la puntuación base visible. */
-export function personalizeRecommendations(recs: BuilderRecommendation[], profile: PlayerProfile, masteryWeight = 1): PersonalizedRecommendation[] {
-  const out = recs.map((r) => {
+export function personalizeRecommendations(
+  recs: BuilderRecommendation[],
+  profile: PlayerProfile,
+  masteryWeight = 1,
+  options?: PersonalizeOptions,
+): PersonalizedRecommendation[] {
+  const preserve = Boolean(options?.preserveModeOrder);
+  const rankStep = typeof options?.modeRankStep === 'number' && Number.isFinite(options.modeRankStep) && options.modeRankStep > 0
+    ? options.modeRankStep
+    : 0.35;
+  const n = recs.length;
+  const out = recs.map((r, idx) => {
     const c = profile.champions[r.championId];
     const comfort: ComfortLevel = c?.comfort ?? 'NONE';
     const base = typeof r.overallScore === 'number' ? r.overallScore : 50;
@@ -190,15 +217,22 @@ export function personalizeRecommendations(recs: BuilderRecommendation[], profil
     const bonus = profile.hasData ? Math.round(comfortBonus(c) * masteryWeight * 10) / 10 : 0;
     const note = profile.hasData ? noteFor(c, comfort) : '';
     const updated = profile.hasData ? applyPersonalReason(r.scoreBreakdown, bonus, note) : null;
+    const sortKey = preserve ? (n - idx) * rankStep + bonus : base + bonus;
     return {
-      ...r,
-      baseScore: base,
-      overallScore: base + bonus,
-      ...(updated ? { scoreBreakdown: updated.scoreBreakdown, causalReasons: updated.causalReasons } : {}),
-      personal: { comfort, bonus, note },
+      idx,
+      sortKey,
+      rec: {
+        ...r,
+        baseScore: base,
+        overallScore: base + bonus,
+        ...(updated ? { scoreBreakdown: updated.scoreBreakdown, causalReasons: updated.causalReasons } : {}),
+        personal: { comfort, bonus, note },
+      },
     };
   });
-  return out.sort((a, b) => (b.overallScore ?? 0) - (a.overallScore ?? 0));
+  return out
+    .sort((a, b) => (b.sortKey !== a.sortKey ? b.sortKey - a.sortKey : a.idx - b.idx))
+    .map((x) => x.rec);
 }
 
 /** Preferencias que el motor ya entiende (comfortChampions suma +3 en los builders y se usa para los bans de comodidad). */

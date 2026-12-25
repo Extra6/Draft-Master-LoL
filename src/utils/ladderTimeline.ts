@@ -20,7 +20,7 @@ function activeTimelineData(): Raw | null {
 
 export function loadLadderTimeline(): Promise<void> {
   if (isLadderDisabledByEnv()) return Promise.resolve();
-  if (!loading) loading = import('../data/ladderTimeline.json').then((m) => { DATA = (m as { default: Raw }).default ?? (m as unknown as Raw); }).catch(() => { DATA = null; });
+  if (!loading) loading = import('../data/ladderTimeline.json').then((m) => { DATA = (m as { default: Raw }).default ?? (m as unknown as Raw); }).catch(() => { DATA = null; loading = null; });
   return loading;
 }
 export function setLadderTimelineForTest(d: Raw | null) { DATA = d; loading = Promise.resolve(); }

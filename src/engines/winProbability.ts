@@ -10,6 +10,7 @@
  */
 import type { DraftState, Role } from '../types';
 import { realizedValue } from './decision/evaluator';
+import { ladderAvailable, ladderChampionStats, ladderMatchup } from '../utils/ladderMeta';
 
 export const WIN_PROB_WEIGHTS = { lane: 0.092, comp: 0.1195 } as const;
 export const WIN_PROB_MIN = 0.4;
@@ -80,3 +81,96 @@ export function estimateWinProbabilityWithConfidence(
     reasons,
   };
 }
+
+export interface EmpiricalWinProbEstimate extends WinProbEstimate {
+  source: 'empirical_ladder' | 'deterministic_fallback';
+  /** Diferencia de evidencia en log-odds (positivo = favorece a tu equipo). */
+  logitEdge: number;
+  /** Cantidad de campeones con datos reales usados en el cálculo. */
+  championsWithData: number;
+  /** Cantidad de duelos directos de línea con muestra suficiente. */
+  laneMatchupsUsed: number;
+}
+
+const EMP_ROLE_K = 140; // misma contracción probada en CI (40 base + 100 extra)
+const EMP_LANE_K = 40;
+const logit = (p: number) => Math.log(Math.min(0.99, Math.max(0.01, p)) / (1 - Math.min(0.99, Math.max(0.01, p))));
+
+/**
+ * Estimación empírica calibrada en log-odds a partir de winrates de rol contraídos y cruces directos de ladder.
+ * Antisimétrica: P(tú) + P(rival) = 1. Limitada honestamente a [0.40, 0.60] mientras no se demuestre calibración fuera de muestra más amplia.
+ */
+export function estimateEmpiricalWinProbabilityWithConfidence(
+  mine: ProbSlot[],
+  theirs: ProbSlot[],
+  options?: WinProbOptions & { patchGames?: number | null },
+): EmpiricalWinProbEstimate | null {
+  if (!ladderAvailable()) {
+    const fb = estimateWinProbabilityWithConfidence(mine, theirs, options);
+    if (!fb) return null;
+    return { ...fb, source: 'deterministic_fallback', logitEdge: logit(fb.probability), championsWithData: 0, laneMatchupsUsed: 0 };
+  }
+
+  let z = 0;
+  let champsUsed = 0;
+  let laneUsed = 0;
+
+  const sideSum = (slots: ProbSlot[], sign: 1 | -1) => {
+    for (const s of slots) {
+      if (!s?.championId || !s.role) continue;
+      const st = ladderChampionStats(s.championId, s.role);
+      if (!st || st.games < 30) continue;
+      const wr = (st.wins + 0.5 * EMP_ROLE_K) / (st.games + EMP_ROLE_K);
+      z += sign * logit(wr);
+      champsUsed++;
+    }
+  };
+  sideSum(mine, 1);
+  sideSum(theirs, -1);
+
+  for (const m of mine) {
+    if (!m?.championId || !m.role) continue;
+    const opp = theirs.find((e) => e?.role === m.role && e.championId);
+    if (!opp?.championId) continue;
+    const lm = ladderMatchup(m.role, m.championId, opp.championId);
+    if (!lm || lm.games < 15) continue;
+    const shrunk = (lm.winRate * lm.games + 0.5 * EMP_LANE_K) / (lm.games + EMP_LANE_K);
+    // Peso moderado (0.35) porque el matchup ya está parcialmente reflejado en el WR de rol.
+    z += 0.35 * logit(shrunk);
+    laneUsed++;
+  }
+
+  if (champsUsed < 6) {
+    const fb = estimateWinProbabilityWithConfidence(mine, theirs, options);
+    if (!fb) return null;
+    return { ...fb, source: 'deterministic_fallback', logitEdge: logit(fb.probability), championsWithData: champsUsed, laneMatchupsUsed: laneUsed };
+  }
+
+  // Escala conservadora hacia 50% (factor 0.55) para evitar sobreconfianza en draft.
+  const scaledZ = z * 0.55;
+  const rawP = 1 / (1 + Math.exp(-scaledZ));
+  let p = Math.min(WIN_PROB_MAX, Math.max(WIN_PROB_MIN, rawP));
+  if (options?.shrink) {
+    const s = Math.min(1, Math.max(0, Number.isFinite(options.shrink) ? options.shrink : 0));
+    p = 0.5 + (p - 0.5) * (1 - s);
+  }
+
+  const reasons: WinProbEstimate['reasons'] = [];
+  const filled = mine.filter((s) => s?.championId).length + theirs.filter((s) => s?.championId).length;
+  if (filled < 10) reasons.push('incomplete_draft');
+  if (typeof options?.patchGames === 'number' && options.patchGames < 500) reasons.push('low_patch_data');
+  if (Math.abs(p - 0.5) < 0.03) reasons.push('small_edge');
+  const confidence: WinProbConfidence = reasons.length > 0 ? 'LOW' : 'MEDIUM';
+  const half = confidence === 'LOW' ? 0.04 : 0.025;
+  return {
+    probability: p,
+    confidence,
+    range: [Math.max(0, p - half), Math.min(1, p + half)],
+    reasons,
+    source: 'empirical_ladder',
+    logitEdge: Math.round(scaledZ * 1000) / 1000,
+    championsWithData: champsUsed,
+    laneMatchupsUsed: laneUsed,
+  };
+}
+
