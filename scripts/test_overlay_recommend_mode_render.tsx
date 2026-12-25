@@ -270,4 +270,103 @@ check('U5 hybrid: desplazamiento >= 3 muestra WR + n, puesto #1 evita penalizaci
   assert.ok(!htmlEn.includes('undefined') && !htmlEn.includes('NaN'));
 });
 
+check('modo evidence: muestra delta total, desglose expandido, peor counter blind y advertencia de pick cómodo', () => {
+  const evRecs = [
+    {
+      ...mkRec('Ahri', 72),
+      personal: { comfort: 'MAIN' as const, bonus: 1.5, note: 'Tu pick principal' },
+      evidence: {
+        rolePts: 1.4,
+        lanePts: -2.1,
+        synergyPts: 0.9,
+        crossPts: 0.4,
+        blindPts: -0.6,
+        totalEvidencePts: 2.4,
+        roleGames: 412,
+        pairCount: 6,
+      },
+    },
+    {
+      ...mkRec('Orianna', 68),
+      personal: { comfort: 'NONE' as const, bonus: 0, note: '' },
+      evidence: {
+        rolePts: 0.2,
+        lanePts: -2.5,
+        synergyPts: 0.0,
+        crossPts: 0.0,
+        blindPts: 0.0,
+        totalEvidencePts: -0.8,
+        roleGames: 310,
+        pairCount: 2,
+      },
+    },
+  ];
+  const blindMap = new Map([
+    ['Ahri', {
+      score: 40,
+      expectedWr: 0.476,
+      matchupsUsed: 12,
+      tier: 'RISKY' as const,
+      worstCounter: { enemyId: 'Syndra', winRate: 0.421, games: 88, pickRate: 7.5 },
+    }],
+    ['Orianna', {
+      score: 58,
+      expectedWr: 0.514,
+      matchupsUsed: 14,
+      tier: 'SAFE' as const,
+      worstCounter: { enemyId: 'Viktor', winRate: 0.489, games: 45, pickRate: 4.1 },
+    }],
+  ]);
+
+  const htmlEs = renderList('es', {
+    recs: evRecs,
+    personal: true,
+    recommendMode: 'evidence',
+    engineRanks: ENGINE_RANKS,
+    blindByChamp: blindMap,
+    defaultOpenId: 'Ahri',
+  });
+  assert.ok(htmlEs.includes('overlay-evidence-total'));
+  assert.ok(htmlEs.includes('+2.4 pp'));
+  assert.ok(htmlEs.includes('-0.8 pp'));
+  assert.ok(htmlEs.includes('overlay-evidence-breakdown'));
+  assert.ok(htmlEs.includes('Desglose de evidencia'));
+  assert.ok(htmlEs.includes('412 partidas en rol'));
+  assert.ok(htmlEs.includes('6 cruces/sinergias'));
+  assert.ok(htmlEs.includes('overlay-blind-detail'));
+  assert.ok(htmlEs.includes('Syndra (42.1%, n=88)'));
+  // Solo Ahri (MAIN + lanePts -2.1 + RISKY blind) dispara advertencia; Orianna (NONE) no
+  assert.equal((htmlEs.match(/data-testid="overlay-comfort-warning"/g) ?? []).length, 1);
+  assert.ok(htmlEs.includes('overlay-comfort-warning-detail'));
+  assert.ok(htmlEs.includes('⚠ Riesgo'));
+  assert.ok(!htmlEs.includes('undefined') && !htmlEs.includes('NaN'));
+
+  const htmlEn = renderList('en', {
+    recs: evRecs,
+    personal: true,
+    recommendMode: 'evidence',
+    engineRanks: ENGINE_RANKS,
+    blindByChamp: blindMap,
+    defaultOpenId: 'Ahri',
+  });
+  assert.ok(htmlEn.includes('Evidence breakdown'));
+  assert.ok(htmlEn.includes('412 role games'));
+  assert.ok(htmlEn.includes('Worst matchup: Syndra (42.1%, n=88)'));
+  assert.ok(htmlEn.includes('⚠ Risk'));
+  assert.ok(!htmlEn.includes('undefined') && !htmlEn.includes('NaN'));
+
+  // En hybrid no aparece ni chip de evidencia ni desglose de evidencia
+  const hybridOpen = renderList('es', {
+    recs: [mkRec('Ahri', 72)],
+    recommendMode: 'hybrid',
+    engineRanks: ENGINE_RANKS,
+    defaultOpenId: 'Ahri',
+  });
+  assert.ok(!hybridOpen.includes('overlay-evidence-total'));
+  assert.ok(!hybridOpen.includes('overlay-evidence-breakdown'));
+  assert.ok(!hybridOpen.includes('overlay-comfort-warning'));
+  assert.ok(!hybridOpen.includes('undefined') && !hybridOpen.includes('NaN'));
+});
+
 console.log(`\ntest_overlay_recommend_mode_render: ${passed}/${passed} checks passed.`);
+

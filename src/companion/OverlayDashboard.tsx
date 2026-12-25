@@ -10,12 +10,13 @@ import { useTranslation } from '../i18n';
 import type { Champion, Role } from '../types';
 import type { CompanionState } from './lcuMapper';
 import type { PersonalizedRecommendation, PlayerProfile } from './playerProfile';
-import { computeFocusInsight, teamStats, type FocusInsight, type PairValue } from './overlayInsights';
+import { computeFocusInsight, evaluateComfortCounterWarning, teamStats, type FocusInsight, type PairValue } from './overlayInsights';
 import { buildMatchupCoach } from '../matchup/matchupCoach';
 import { loadLadderRelations } from '../utils/ladderRelations';
 import { ladderRole } from '../utils/ladderMeta';
 import { computeBlindPickSafety } from './blindPickSafety';
 import OverlayBuild from './OverlayBuild';
+import type { EvidenceScoreBreakdown } from './recommendMode';
 
 const sg = (n: number | null, d = 1) => (n === null ? '–' : `${n > 0 ? '+' : ''}${n.toFixed(d)}`);
 const col = (n: number | null) => (n === null ? 'text-lo-silver/60' : n >= 1 ? 'text-emerald-300' : n <= -1 ? 'text-red-300' : 'text-amber-300');
@@ -44,7 +45,7 @@ function VersusBar({ left, right, max = 4, fmt }: { left: number | null; right: 
 }
 
 export interface DashboardProps {
-  state: CompanionState; champ: (id: string | null | undefined) => Champion | undefined; recs: PersonalizedRecommendation[]; banRecs: PersonalizedRecommendation[];
+  state: CompanionState; champ: (id: string | null | undefined) => Champion | undefined; recs: Array<PersonalizedRecommendation & { evidence?: EvidenceScoreBreakdown }>; banRecs: PersonalizedRecommendation[];
   profile: PlayerProfile; personal: boolean; allyIds: string[]; showBuild: boolean; autoImport?: boolean;
 }
 
@@ -78,6 +79,21 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
   const wr = insight?.championWinRate;
   const focusRoleMeta = useMemo(() => (focusId && role ? ladderRole(focusId, role) : null), [focusId, role]);
   const blindSafety = useMemo(() => (focusId && role && rel ? computeBlindPickSafety(focusId, role) : null), [focusId, role, rel]);
+  const focusComfortWarn = useMemo(() => (personal && focusRec
+    ? evaluateComfortCounterWarning({
+        comfort: focusRec.personal.comfort,
+        evidenceLanePts: focusRec.evidence?.lanePts ?? null,
+        laneScore: focusRec.laneScore ?? null,
+        deltaLane: focusRec.deltaLane ?? null,
+        blindSafety,
+      })
+    : null), [personal, focusRec, blindSafety]);
+  const focusWorstLabel = blindSafety?.worstCounter
+    ? `${champ(blindSafety.worstCounter.enemyId)?.name ?? blindSafety.worstCounter.enemyId} ${(blindSafety.worstCounter.winRate * 100).toFixed(1)}%`
+    : '–';
+  const focusLaneWarnValue = focusComfortWarn
+    ? (focusComfortWarn.lanePts !== null ? `${focusComfortWarn.lanePts > 0 ? '+' : ''}${focusComfortWarn.lanePts.toFixed(1)} pp` : focusComfortWarn.laneScore !== null ? `${Math.round(focusComfortWarn.laneScore)}/100` : focusComfortWarn.deltaLane !== null ? sg(focusComfortWarn.deltaLane, 0) : '–')
+    : '';
   const inferredByEnemy = useMemo(() => {
     const m = new Map<string, { role: Role; pct: number }>();
     for (const inf of state.inferredEnemyRoles ?? []) {
@@ -107,6 +123,23 @@ export default function OverlayDashboard({ state, champ, recs, banRecs, profile,
           <Stat label={t('ovl.dash.wr')} value={wr != null ? `${(wr * 100).toFixed(1)}%` : dash} tone={wr != null ? (wr >= 0.52 ? 'text-emerald-300' : wr <= 0.48 ? 'text-red-300' : 'text-amber-300') : ''} />
           <Stat label={t('ovl.dash.edge10')} value={focusRoleMeta?.edge10 != null ? `${focusRoleMeta.edge10 > 0 ? '+' : ''}${Math.round(focusRoleMeta.edge10)}g` : dash} tone={focusRoleMeta?.edge10 != null ? (focusRoleMeta.edge10 >= 100 ? 'text-emerald-300' : focusRoleMeta.edge10 <= -100 ? 'text-red-300' : 'text-amber-300') : ''} />
           <Stat label={t('ovl.dash.blindSafety')} value={blindSafety ? `${blindSafety.score}/100` : dash} tone={blindSafety ? (blindSafety.tier === 'SAFE' ? 'text-emerald-300' : blindSafety.tier === 'RISKY' ? 'text-red-300' : 'text-amber-300') : ''} />
+          {blindSafety?.worstCounter && (
+            <div data-testid="dash-blind-worst" className="flex items-baseline justify-between gap-2 text-[10px]">
+              <span className="text-lo-silver/80">{t('ovl.dash.blindWorst')}</span>
+              <span className={`tabular-nums ${blindSafety.worstCounter.winRate < 0.48 ? 'text-red-300' : 'text-amber-300'}`}>
+                {champ(blindSafety.worstCounter.enemyId)?.name ?? blindSafety.worstCounter.enemyId} {(blindSafety.worstCounter.winRate * 100).toFixed(1)}% (n={blindSafety.worstCounter.games})
+              </span>
+            </div>
+          )}
+          {focusComfortWarn && (
+            <div data-testid="dash-comfort-warning" className="my-1 rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-1 text-[10px] text-amber-200 leading-snug">
+              {focusComfortWarn.reason === 'both'
+                ? t('ovl.comfort.warn.both', { v: focusLaneWarnValue, score: focusComfortWarn.blindScore ?? '–', worst: focusWorstLabel })
+                : focusComfortWarn.reason === 'blind'
+                  ? t('ovl.comfort.warn.blind', { score: focusComfortWarn.blindScore ?? '–', worst: focusWorstLabel })
+                  : t('ovl.comfort.warn.lane', { v: focusLaneWarnValue })}
+            </div>
+          )}
           <Stat label={t('ovl.dash.synAvg')} value={sg(insight?.synAvg ?? null)} tone={col(insight?.synAvg ?? null)} />
           <Stat label={t('ovl.dash.cntAvg')} value={sg(insight?.cntAvg ?? null)} tone={col(insight?.cntAvg ?? null)} />
           <Stat label={t('ovl.dash.ad')} value={mine.physical === null ? dash : `${Math.round(mine.physical * 100)}%`} tone={mine.physical !== null && (mine.physical > 0.8 || mine.physical < 0.2) ? 'text-red-300' : ''} />

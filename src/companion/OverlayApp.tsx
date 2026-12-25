@@ -34,6 +34,7 @@ import { DEMO_SESSION, DEMO_SESSION_DONE, DEMO_PROFILE_RAW, DEMO_LIVE_GAME, DEMO
 import { sessionStats, shouldShowStreak, type SessionStats } from './sessionStats';
 import { augmentProfileWithHistory, buildPlayerProfile, personalizeRecommendations, masteryPreview, EMPTY_PROFILE, type LcuProfileRaw, type PersonalizedRecommendation, type ComfortLevel, type PlayerProfile } from './playerProfile';
 import { computeBlindPickSafety, type BlindPickSafety } from './blindPickSafety';
+import { evaluateComfortCounterWarning } from './overlayInsights';
 import { rankImpactBans } from './impactBans';
 
 const ROLE_ORDER: Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
@@ -92,11 +93,17 @@ const TurnTimer = memo(function TurnTimer({ timeLeftMs, receivedAt }: { timeLeft
   return <span className={`font-mono ${secondsLeft <= 5 ? 'text-red-400 animate-pulse' : 'text-lo-gold'}`}>{t('overlay.seconds', { s: secondsLeft })}</span>;
 });
 
-export const RecList = memo(function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false, collapsed, onToggle, emptyText, role, ladderByChamp, blindByChamp, ladderNotice, recommendMode, engineRanks }: { testid: string; title: string; recs: PersonalizedRecommendation[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean; collapsed: boolean; onToggle: () => void; emptyText?: string; role?: Role | null; ladderByChamp?: ReadonlyMap<string, LadderRoleInfo>; blindByChamp?: ReadonlyMap<string, BlindPickSafety | null>; ladderNotice?: LadderNotice; recommendMode?: RecommendMode; engineRanks?: ReadonlyMap<string, number> }) {
+const fmtPts = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)}`;
+const tonePts = (n: number) => (n >= 0.5 ? 'text-emerald-300' : n <= -0.5 ? 'text-red-300' : 'text-lo-silver');
+
+export type OverlayRec = PersonalizedRecommendation & { evidence?: EvidenceScoreBreakdown };
+
+export const RecList = memo(function RecList({ testid, title, recs, champ, personal, hint, cfg, profile, isBan = false, collapsed, onToggle, emptyText, role, ladderByChamp, blindByChamp, ladderNotice, recommendMode, engineRanks, defaultOpenId }: { testid: string; title: string; recs: OverlayRec[]; champ: (id: string) => Champion | undefined; personal: boolean; hint: string; cfg: OverlaySettings; profile: PlayerProfile; isBan?: boolean; collapsed: boolean; onToggle: () => void; emptyText?: string; role?: Role | null; ladderByChamp?: ReadonlyMap<string, LadderRoleInfo>; blindByChamp?: ReadonlyMap<string, BlindPickSafety | null>; ladderNotice?: LadderNotice; recommendMode?: RecommendMode; engineRanks?: ReadonlyMap<string, number>; defaultOpenId?: string }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(defaultOpenId ?? null);
   const top = useMemo(() => recs.reduce((m, r) => Math.max(m, r.overallScore ?? r.baseScore), 0), [recs]);
   const showModeMeta = !isBan && !!recommendMode && recommendMode !== 'engine';
+  const isEvidenceMode = !isBan && recommendMode === 'evidence';
   const heading = (
     <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 mb-1">
       <button type="button" data-testid={`${testid}-toggle`} aria-expanded={!collapsed} onClick={onToggle} className="text-[10px] uppercase text-lo-silver/80 hover:text-lo-gold flex items-center gap-1"><span className="inline-block w-2">{collapsed ? '▸' : '▾'}</span>{title}<span className="text-lo-silver/50">({recs.length})</span></button>
@@ -184,6 +191,33 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
                 },
                 (key, params) => t(key as TranslationKey, params),
               ).text;
+          const bs = !isBan ? blindByChamp?.get(r.championId) ?? null : null;
+          const worstLabel = bs?.worstCounter ? `${champ(bs.worstCounter.enemyId)?.name ?? bs.worstCounter.enemyId} ${(bs.worstCounter.winRate * 100).toFixed(1)}%` : '–';
+          const comfortWarn = !isBan && personal
+            ? evaluateComfortCounterWarning({
+                comfort: r.personal.comfort,
+                evidenceLanePts: r.evidence?.lanePts ?? null,
+                laneScore: r.laneScore ?? null,
+                deltaLane: r.deltaLane ?? null,
+                blindSafety: bs,
+              })
+            : null;
+          const laneWarnValue = comfortWarn
+            ? (comfortWarn.lanePts !== null ? `${fmtPts(comfortWarn.lanePts)} pp` : comfortWarn.laneScore !== null ? `${Math.round(comfortWarn.laneScore)}/100` : comfortWarn.deltaLane !== null ? sgn(comfortWarn.deltaLane) : '–')
+            : '';
+          const comfortWarnText = comfortWarn
+            ? comfortWarn.reason === 'both'
+              ? t('ovl.comfort.warn.both', { v: laneWarnValue, score: comfortWarn.blindScore ?? '–', worst: worstLabel })
+              : comfortWarn.reason === 'blind'
+                ? t('ovl.comfort.warn.blind', { score: comfortWarn.blindScore ?? '–', worst: worstLabel })
+                : t('ovl.comfort.warn.lane', { v: laneWarnValue })
+            : '';
+          const comfortChipKey = comfortWarn?.reason === 'both'
+            ? 'ovl.comfort.warn.chipBoth'
+            : comfortWarn?.reason === 'blind'
+              ? 'ovl.comfort.warn.chipBlind'
+              : 'ovl.comfort.warn.chip';
+          const ev = !isBan ? r.evidence : undefined;
           return (
             <li key={r.championId} data-testid="overlay-rec" className={`relative overflow-hidden rounded border ${i === 0 ? 'border-lo-gold/60 bg-lo-gold/10' : 'border-white/10 bg-white/5'}`}>
               {cfg.showScores && <span aria-hidden className="absolute left-0 bottom-0 h-0.5 bg-lo-gold/50" style={{ width: `${Math.max(4, Math.min(100, top > 0 ? (score / top) * 100 : 0))}%` }} />}
@@ -193,18 +227,26 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0 flex-wrap"><span className="font-bold truncate">{c?.name ?? r.championId}</span>
                     {lr && <span data-testid="overlay-role-wr" className={showModeMeta ? `text-[9px] shrink-0 tabular-nums font-bold px-1 rounded ${lr.winRate >= 0.5 ? 'text-emerald-200 bg-emerald-500/15' : 'text-red-200 bg-red-500/15'}` : `text-[9px] shrink-0 tabular-nums ${lr.winRate >= 0.5 ? 'text-emerald-300' : 'text-red-300'}`} title={wrTip}>{t('ovl.wr.chip', { wr: (lr.winRate * 100).toFixed(1) })}</span>}
+                    {isEvidenceMode && ev && (
+                      <span data-testid="overlay-evidence-total" className={`text-[9px] shrink-0 tabular-nums font-bold px-1 rounded ${ev.totalEvidencePts >= 0 ? 'text-emerald-200 bg-emerald-500/15' : 'text-red-200 bg-red-500/15'}`} title={t('ovl.ev.totalTip', { v: fmtPts(ev.totalEvidencePts) })}>
+                        {t('ovl.ev.totalChip', { v: fmtPts(ev.totalEvidencePts) })}
+                      </span>
+                    )}
                     {showShift && <span data-testid="overlay-mode-shift" className={`text-[9px] shrink-0 font-medium ${rankDelta > 0 ? 'text-emerald-300' : 'text-amber-300'}`} title={t(rankDelta > 0 ? 'ovl.mode.shift.upTip' : 'ovl.mode.shift.downTip', { d: Math.abs(rankDelta), engine: engRank, shown: i + 1 })}>{t(rankDelta > 0 ? 'ovl.mode.shift.up' : 'ovl.mode.shift.down')}</span>}
                     {lr && <span data-testid="overlay-role-n" className={`text-[9px] shrink-0 tabular-nums ${isScarce ? 'text-amber-300' : 'text-lo-silver/70'}`} title={wrTip}>{t('ovl.wr.sample', { n: lr.games })}</span>}
                     {lr && isScarce && <span data-testid="overlay-role-scarce" className="text-[9px] shrink-0 text-amber-300" title={t('ovl.wr.scarceTip', { n: lr.games })}>⚠ {t('ovl.wr.scarce')}</span>}
-                    {!isBan && blindByChamp?.get(r.championId) && (() => {
-                      const bs = blindByChamp.get(r.championId)!;
-                      const worstLabel = bs.worstCounter ? `${champ(bs.worstCounter.enemyId)?.name ?? bs.worstCounter.enemyId} ${(bs.worstCounter.winRate * 100).toFixed(1)}%` : '–';
+                    {bs && (() => {
                       const cls = bs.tier === 'SAFE' ? 'text-emerald-300 bg-emerald-500/10' : bs.tier === 'RISKY' ? 'text-rose-300 bg-rose-500/10' : 'text-lo-silver bg-white/5';
                       const key = bs.tier === 'SAFE' ? 'ovl.blind.safe' : bs.tier === 'RISKY' ? 'ovl.blind.risky' : 'ovl.blind.neutral';
                       return <span data-testid="overlay-blind-chip" className={`text-[9px] shrink-0 px-1 rounded ${cls}`} title={t('ovl.blind.tip', { score: bs.score, wr: (bs.expectedWr * 100).toFixed(1), n: bs.matchupsUsed, worst: worstLabel })}>{t(key as TranslationKey)}</span>;
                     })()}
                     {personal && pc && pc.level > 0 && <span className="text-[9px] text-lo-gold shrink-0" title={`${pc.points.toLocaleString()} pts`}>M{pc.level}</span>}
                     {personal && r.personal.comfort !== 'NONE' && <span className="text-[9px] text-sky-300 shrink-0">{t(`overlay.comfort.${r.personal.comfort}` as TranslationKey)}</span>}
+                    {comfortWarn && (
+                      <span data-testid="overlay-comfort-warning" className="text-[9px] shrink-0 px-1 rounded text-amber-200 bg-amber-500/15 border border-amber-400/30 font-medium" title={comfortWarnText}>
+                        {t(comfortChipKey as TranslationKey)}
+                      </span>
+                    )}
                   </div>
                   {cfg.showReasons && <div className={`text-[10px] text-lo-silver leading-snug ${isOpen ? '' : 'line-clamp-1'}`}>{line}</div>}
                 </div>
@@ -215,7 +257,45 @@ export const RecList = memo(function RecList({ testid, title, recs, champ, perso
                 {cfg.showScores && <span data-testid="overlay-score-total" className={showModeMeta ? 'w-14 text-right tabular-nums text-[10px] whitespace-nowrap font-bold text-lo-gold' : 'w-9 text-right tabular-nums font-bold text-lo-gold'} title={personal && r.personal.bonus ? `${Math.round(r.baseScore)} ${sgn(r.personal.bonus)}` : undefined}>{showModeMeta ? t('ovl.mode.scoreMotor', { s: score }) : score}</span>}
               </button>
               {isOpen && (
-                <div data-testid="overlay-rec-detail" className="px-2 pb-2 pt-0.5 space-y-1 text-[10px] text-lo-silver border-t border-white/10">
+                <div data-testid="overlay-rec-detail" className="px-2 pb-2 pt-1 space-y-1.5 text-[10px] text-lo-silver border-t border-white/10">
+                  {comfortWarn && (
+                    <div data-testid="overlay-comfort-warning-detail" className="rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-1 text-amber-200 leading-snug">
+                      {comfortWarnText}
+                    </div>
+                  )}
+                  {ev && (
+                    <div data-testid="overlay-evidence-breakdown" className="rounded border border-white/10 bg-black/25 p-1.5 space-y-1">
+                      <div className="text-[9px] uppercase tracking-wide text-lo-gold/90 font-semibold">{t('modals.decision.evBreakdown.title')}</div>
+                      <div className="grid grid-cols-6 gap-1 text-center tabular-nums">
+                        {([
+                          ['modals.decision.evBreakdown.role', ev.rolePts],
+                          ['modals.decision.evBreakdown.lane', ev.lanePts],
+                          ['modals.decision.evBreakdown.synergy', ev.synergyPts],
+                          ['modals.decision.evBreakdown.cross', ev.crossPts],
+                          ['modals.decision.evBreakdown.blind', ev.blindPts],
+                          ['modals.decision.evBreakdown.total', ev.totalEvidencePts],
+                        ] as const).map(([labelKey, val], idx) => (
+                          <div key={labelKey} className={`rounded px-0.5 py-0.5 ${idx === 5 ? 'bg-white/10 font-bold' : 'bg-white/5'}`}>
+                            <div className="text-[8px] text-lo-silver/70 truncate">{t(labelKey as TranslationKey)}</div>
+                            <div className={tonePts(val)}>{fmtPts(val)}</div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="text-[9px] text-lo-silver/70 tabular-nums">{t('ovl.ev.sample', { g: ev.roleGames, p: ev.pairCount })}</div>
+                    </div>
+                  )}
+                  {bs && (
+                    <div data-testid="overlay-blind-detail" className="rounded border border-white/10 bg-black/20 px-1.5 py-1 space-y-0.5 tabular-nums">
+                      <div className={bs.tier === 'SAFE' ? 'text-emerald-300 font-medium' : bs.tier === 'RISKY' ? 'text-rose-300 font-medium' : 'text-lo-silver font-medium'}>
+                        {t('ovl.blind.detail', { score: bs.score, wr: (bs.expectedWr * 100).toFixed(1), n: bs.matchupsUsed })}
+                      </div>
+                      <div className="text-[9px] text-lo-silver/80">
+                        {bs.worstCounter
+                          ? t('ovl.blind.worst', { name: champ(bs.worstCounter.enemyId)?.name ?? bs.worstCounter.enemyId, wr: (bs.worstCounter.winRate * 100).toFixed(1), n: bs.worstCounter.games })
+                          : t('ovl.blind.noWorst')}
+                      </div>
+                    </div>
+                  )}
                   {!isBan && r.causalReasons && r.causalReasons.length > 0 && (
                     <ul data-testid="overlay-causal-reasons" className="space-y-0.5 pb-1 border-b border-white/5">
                       {r.causalReasons.map((cr) => (
@@ -459,11 +539,11 @@ export default function OverlayApp() {
     champsRef.current = champions;
     modePickCacheRef.current.clear();
   }
-  const basePickResult = useMemo<{ recs: Array<BuilderRecommendation & { evidence?: EvidenceScoreBreakdown }>; engineRanks: ReadonlyMap<string, number>; failed: boolean }>(() => {
+  const basePickResult = useMemo<{ recs: Array<BuilderRecommendation & { evidence?: EvidenceScoreBreakdown }>; engineRanks: ReadonlyMap<string, number>; blindMap: ReadonlyMap<string, BlindPickSafety | null>; failed: boolean }>(() => {
     const st = stateRef.current;
-    if (!st?.myRole || champions.length === 0) return { recs: [], engineRanks: new Map(), failed: false };
+    if (!st?.myRole || champions.length === 0) return { recs: [], engineRanks: new Map(), blindMap: new Map(), failed: false };
     const cached = modePickCacheRef.current!.get(draftKey, cfg.recommendMode);
-    if (cached.failed) return { recs: [], engineRanks: new Map(), failed: true };
+    if (cached.failed) return { recs: [], engineRanks: new Map(), blindMap: new Map(), failed: true };
     if (cfg.recommendMode === 'evidence') {
       const alliesCtx = st.allies
         .filter((a) => !a.isMe && (a.championId || a.intentChampionId) && a.role)
@@ -472,8 +552,17 @@ export default function OverlayApp() {
         const inf = st.inferredEnemyRoles?.find((x) => x.championId === id);
         return { championId: id, role: null, posteriors: inf?.posteriors };
       });
+      const blindMap = new Map<string, BlindPickSafety | null>();
+      const getBlind = (id: string, role: Role): BlindPickSafety | null => {
+        if (!relReady) return null;
+        const k = `${id}@${role}`;
+        if (blindMap.has(k)) return blindMap.get(k) ?? null;
+        const res = computeBlindPickSafety(id, role);
+        blindMap.set(k, res);
+        return res;
+      };
       const evLookup = ladderEvidenceLookup({
-        blindScoreOf: (id, role) => (relReady ? (computeBlindPickSafety(id, role)?.score ?? null) : null),
+        blindScoreOf: (id, role) => getBlind(id, role)?.score ?? null,
       });
       const ordered = reorderByEvidence(
         cached.engineRecs,
@@ -482,16 +571,16 @@ export default function OverlayApp() {
         { allies: alliesCtx, enemies: enemiesCtx, enemyPickCount: st.enemyPickCount },
         evLookup,
       );
-      return { recs: ordered, engineRanks: cached.engineRanks, failed: false };
+      return { recs: ordered, engineRanks: cached.engineRanks, blindMap, failed: false };
     }
     const ordered = reorderByRoleWinrate(cached.engineRecs, st.myRole, modeAlpha(cfg.recommendMode), undefined, DEFAULT_EDGE_SHRINK_K);
-    return { recs: ordered, engineRanks: cached.engineRanks, failed: false };
+    return { recs: ordered, engineRanks: cached.engineRanks, blindMap: new Map(), failed: false };
   }, [draftKey, champions, cfg.recommendMode, relReady]);
 
-  const pickRecs: PersonalizedRecommendation[] = useMemo(() => {
+  const pickRecs: OverlayRec[] = useMemo(() => {
     if (basePickResult.recs.length === 0) return [];
     const isEvidence = cfg.recommendMode === 'evidence';
-    let out: Array<PersonalizedRecommendation & { evidence?: EvidenceScoreBreakdown }> = profile.hasData
+    let out: OverlayRec[] = profile.hasData
       ? personalizeRecommendations(basePickResult.recs, profile, cfg.masteryWeight, {
           preserveModeOrder: isEvidence, // fuera del modo experimental 'evidence' se conserva el comportamiento medido/previo (la maestría reordena)
           useResidualBonus: isEvidence,
@@ -537,9 +626,12 @@ export default function OverlayApp() {
     const role = state?.myRole;
     const m = new Map<string, BlindPickSafety | null>();
     if (cfg.recommendMode !== 'evidence' || !role || !relReady || (state?.enemyPickCount ?? 0) > 2) return m;
-    for (const r of pickRecs) m.set(r.championId, computeBlindPickSafety(r.championId, role));
+    for (const r of pickRecs) {
+      const k = `${r.championId}@${role}`;
+      m.set(r.championId, basePickResult.blindMap.has(k) ? basePickResult.blindMap.get(k) ?? null : computeBlindPickSafety(r.championId, role));
+    }
     return m;
-  }, [pickRecs, state?.myRole, state?.enemyPickCount, relReady, cfg.recommendMode]);
+  }, [pickRecs, basePickResult.blindMap, state?.myRole, state?.enemyPickCount, relReady, cfg.recommendMode]);
   const toggleCollapsePicks = useCallback(() => setCfg((prev) => { const n = { ...prev, collapsePicks: !prev.collapsePicks }; saveOverlaySettings(n); return n; }), []);
   const toggleCollapseBans = useCallback(() => setCfg((prev) => { const n = { ...prev, collapseBans: !prev.collapseBans }; saveOverlaySettings(n); return n; }), []);
 

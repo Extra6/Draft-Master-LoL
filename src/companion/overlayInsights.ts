@@ -116,3 +116,68 @@ export function teamStats(
   }
   return { early: phase('earlyPower'), mid: phase('midPower'), late: phase('latePower'), physical: phys + mag > 0 ? phys / (phys + mag) : null, frontline: front };
 }
+
+export type ComfortWarningReason = 'lane' | 'blind' | 'both';
+
+export interface ComfortCounterWarning {
+  reason: ComfortWarningReason;
+  lanePts: number | null;
+  laneScore: number | null;
+  deltaLane: number | null;
+  blindScore: number | null;
+  worstCounterId: string | null;
+  worstCounterWr: number | null;
+}
+
+/**
+ * Flags MAIN/COMFORT picks when real matchup or blind-pick data signals significant counter risk.
+ * Pure display insight — never alters recommendation ordering.
+ */
+export function evaluateComfortCounterWarning(input: {
+  comfort: 'NONE' | 'KNOWN' | 'COMFORT' | 'MAIN';
+  evidenceLanePts?: number | null;
+  laneScore?: number | null;
+  deltaLane?: number | null;
+  blindSafety?: {
+    tier: 'SAFE' | 'NEUTRAL' | 'RISKY';
+    score: number;
+    worstCounter: { enemyId: string; winRate: number } | null;
+  } | null;
+}): ComfortCounterWarning | null {
+  if (input.comfort !== 'MAIN' && input.comfort !== 'COMFORT') return null;
+
+  const lanePts = typeof input.evidenceLanePts === 'number' && Number.isFinite(input.evidenceLanePts)
+    ? input.evidenceLanePts
+    : null;
+  const laneScore = typeof input.laneScore === 'number' && Number.isFinite(input.laneScore)
+    ? input.laneScore
+    : null;
+  const deltaLane = typeof input.deltaLane === 'number' && Number.isFinite(input.deltaLane)
+    ? input.deltaLane
+    : null;
+
+  const toughLane =
+    lanePts !== null
+      ? lanePts <= -1.5
+      : laneScore !== null
+        ? laneScore <= 42
+        : deltaLane !== null
+          ? deltaLane <= -8
+          : false;
+
+  const riskyBlind = input.blindSafety?.tier === 'RISKY';
+
+  if (!toughLane && !riskyBlind) return null;
+
+  const reason: ComfortWarningReason = toughLane && riskyBlind ? 'both' : riskyBlind ? 'blind' : 'lane';
+  return {
+    reason,
+    lanePts,
+    laneScore,
+    deltaLane,
+    blindScore: input.blindSafety?.score ?? null,
+    worstCounterId: input.blindSafety?.worstCounter?.enemyId ?? null,
+    worstCounterWr: input.blindSafety?.worstCounter?.winRate ?? null,
+  };
+}
+
