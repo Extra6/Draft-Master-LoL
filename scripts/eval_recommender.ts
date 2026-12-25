@@ -23,6 +23,8 @@ import { ladderVs, setLadderRelationsForTest } from '../src/utils/ladderRelation
 import { getProMetaProvenance } from '../src/utils/proMeta';
 import { DATA_DRAGON_VERSION } from '../src/engines/interactions/abilityModels';
 import { TARGET_PATCH, validateLadderMetaShape } from '../src/engines/evidence/empiricalPolicy';
+import { trainBradleyTerrySelectLambda, btStrength } from '../src/research/bradleyTerry';
+import { FEATURE_SUM_FAMILY, makeFeatureSumRanker } from '../src/research/featureSumRankers';
 import { evaluateWinPrediction, summarizeWinPrediction, type WinPredictionCounts } from '../src/research/winPrediction';
 import {
   setPickExporter,
@@ -55,6 +57,7 @@ import {
   checkDisjointPartitions,
   computeSealedManifest,
   evaluateProbabilisticMetrics,
+  buildLogisticStats,
   makeLogisticRanker,
   predictCandidateWinProb,
   selectLambdaTemporalCV,
@@ -777,6 +780,19 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
   // =========================================================================
   // COMPARACIÓN COMÚN ESTRICTA (mismos Match IDs, estados, roles, lados y pool)
   // =========================================================================
+  // Métodos alternativos de ranking (declarados antes de medir; solo entrenamiento, sin ajustar nada con el test):
+  // familia de sumas de pesos unitarios + Bradley–Terry (fuerza de campeón desconfundida de aliados/enemigos).
+  const extraPickMethods: NamedRanker[] = [];
+  {
+    const fsStats = buildLogisticStats(trainEntries);
+    for (const f of FEATURE_SUM_FAMILY) extraPickMethods.push({ name: f.name, ranker: makeFeatureSumRanker(fsStats, f.spec) });
+    const bt = trainBradleyTerrySelectLambda(trainEntries);
+    console.log(`\n  Bradley–Terry: λ=${bt.model.lambda} (validación temporal interna solo-train: ${bt.table.map((t) => `${t.lambda}→${t.valLogLoss.toFixed(5)}`).join(', ')})`);
+    const btRole = (c: string, r: Role) => btStrength(bt.model, c, r);
+    extraPickMethods.push({ name: 'BT: solo fuerza', ranker: makeFeatureSumRanker(fsStats, { role: true, lane: false, syn: false, cross: false, roleOverride: btRole }) });
+    extraPickMethods.push({ name: 'BT+línea', ranker: makeFeatureSumRanker(fsStats, { role: true, lane: true, syn: false, cross: false, roleOverride: btRole }) });
+    extraPickMethods.push({ name: 'BT+línea+sinergia+cruce', ranker: makeFeatureSumRanker(fsStats, { role: true, lane: true, syn: true, cross: true, roleOverride: btRole }) });
+  }
   const commonSystems: NamedRanker[] = [
     { name: 'winrate', ranker: wrRanker },
     { name: 'wr+lane', ranker: wrLaneRanker },
@@ -784,6 +800,7 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
     { name: 'engine', ranker: engineRanker },
     { name: 'hybrid 75%', ranker: hybrid75Ranker },
     ...(logRankerForCommon ? [logRankerForCommon] : []),
+    ...extraPickMethods,
   ];
   const commonCohort = evaluateCommonCohort(engineEntries, OFFICIAL_173_CHAMPIONS, commonSystems, {
     filterViablePool: false,
@@ -819,7 +836,10 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
     );
   }
   console.log('  Pares (A − B sobre la misma intersección):');
-  for (const p of commonCohort.paired) {
+  const BASE_NAMES = new Set(['winrate', 'wr+lane']);
+  const extraNames = new Set(extraPickMethods.map((m) => m.name));
+  console.log(`  (con ${commonSystems.length} sistemas hay ${commonCohort.paired.length} pares; se imprimen los pares contra winrate/wr+lane y los clásicos. Comparaciones múltiples: un IC que excluye 0 entre muchos pares NO es evidencia por sí solo; vale lo que se reproduzca en parches nuevos.)`);
+  for (const p of commonCohort.paired.filter((q) => !(extraNames.has(q.nameA) && extraNames.has(q.nameB)) && (BASE_NAMES.has(q.nameA) || BASE_NAMES.has(q.nameB) || !(extraNames.has(q.nameA) || extraNames.has(q.nameB))))) {
     const ci = p.diffAminusB;
     const v = Number.isFinite(ci.ciLow) && ci.ciLow > 0 ? `${p.nameA} > ${p.nameB} (sig.)` : Number.isFinite(ci.ciHigh) && ci.ciHigh < 0 ? `${p.nameB} > ${p.nameA} (sig.)` : 'no concluyente';
     console.log(
