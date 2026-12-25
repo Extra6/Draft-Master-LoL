@@ -87,25 +87,154 @@ export function trainPairLogisticSelect(entries: readonly EvalDraftEntry[], lamC
 
 export interface PairRankerParts { champ: boolean; ally: boolean; cross: boolean }
 
+const ROLE_TO_IDX: Record<string, number> = { TOP: 0, JUNGLE: 1, MID: 2, ADC: 3, SUPPORT: 4 };
+const MAX_LOWER_CACHE = 4096;
+const _lowerCache = new Map<string, string>();
+function lowerCached(s: string): string {
+  const hit = _lowerCache.get(s);
+  if (hit !== undefined) return hit;
+  const v = s.toLowerCase();
+  if (_lowerCache.size < MAX_LOWER_CACHE) _lowerCache.set(s, v);
+  return v;
+}
+
 /** Ranker: contribución del candidato al logit de SU equipo = β + sinergias con aliados visibles + cruces con enemigos visibles (según `parts`). */
 export function makePairLogisticRanker(model: PairLogisticModel, parts: PairRankerParts = { champ: true, ally: true, cross: true }): CandidateRanker {
+  const champIdx = new Map<string, number>();
+  const getIdx = (cLower: string): number => {
+    let i = champIdx.get(cLower);
+    if (i === undefined) {
+      i = champIdx.size;
+      champIdx.set(cLower, i);
+    }
+    return i;
+  };
+
+  // Pass 1: discover all champions referenced in model.w
+  for (const k of model.w.keys()) {
+    if (k.startsWith('a:')) {
+      if (!parts.ally) continue;
+      const rest = k.slice(2);
+      const sep = rest.indexOf('~');
+      if (sep < 0) continue;
+      const p1 = rest.slice(0, sep), p2 = rest.slice(sep + 1);
+      const b1 = p1.lastIndexOf('|'), b2 = p2.lastIndexOf('|');
+      if (b1 >= 0) getIdx(p1.slice(0, b1));
+      if (b2 >= 0) getIdx(p2.slice(0, b2));
+    } else if (k.startsWith('x:')) {
+      if (!parts.cross) continue;
+      const rest = k.slice(2);
+      const sep = rest.indexOf('>');
+      if (sep < 0) continue;
+      const p1 = rest.slice(0, sep), p2 = rest.slice(sep + 1);
+      const b1 = p1.lastIndexOf('|'), b2 = p2.lastIndexOf('|');
+      if (b1 >= 0) getIdx(p1.slice(0, b1));
+      if (b2 >= 0) getIdx(p2.slice(0, b2));
+    } else if (parts.champ) {
+      const b = k.lastIndexOf('|');
+      if (b >= 0) getIdx(k.slice(0, b));
+    }
+  }
+
+  const C = champIdx.size;
+  const baseByRole = Array.from({ length: 5 }, () => new Float64Array(C));
+  const allyAdj = new Map<string, Float64Array>();
+  const crossAdj = new Map<string, Float64Array>();
+
+  const addVec = (map: Map<string, Float64Array>, key: string, targetIdx: number, delta: number) => {
+    let arr = map.get(key);
+    if (!arr) {
+      arr = new Float64Array(C);
+      map.set(key, arr);
+    }
+    arr[targetIdx] += delta;
+  };
+
+  // Pass 2: populate typed adjacency vectors.
+  // For x:${p1}>${p2} (by construction p1 < p2):
+  //   - candidate me = p1 facing enemy e = p2 contributes +w on BOTH blue and red sides
+  //   - candidate me = p2 facing enemy e = p1 contributes -w on BOTH blue and red sides
+  for (const [k, v] of model.w) {
+    if (v === 0) continue;
+    if (k.startsWith('a:')) {
+      if (!parts.ally) continue;
+      const rest = k.slice(2);
+      const sep = rest.indexOf('~');
+      if (sep < 0) continue;
+      const p1 = rest.slice(0, sep), p2 = rest.slice(sep + 1);
+      const b1 = p1.lastIndexOf('|'), b2 = p2.lastIndexOf('|');
+      if (b1 < 0 || b2 < 0) continue;
+      const c1 = p1.slice(0, b1), r1 = p1.slice(b1 + 1);
+      const c2 = p2.slice(0, b2), r2 = p2.slice(b2 + 1);
+      const i1 = champIdx.get(c1), i2 = champIdx.get(c2);
+      if (i1 !== undefined) addVec(allyAdj, `${p2}|${r1}`, i1, v);
+      if (i2 !== undefined) addVec(allyAdj, `${p1}|${r2}`, i2, v);
+    } else if (k.startsWith('x:')) {
+      if (!parts.cross) continue;
+      const rest = k.slice(2);
+      const sep = rest.indexOf('>');
+      if (sep < 0) continue;
+      const p1 = rest.slice(0, sep), p2 = rest.slice(sep + 1);
+      const b1 = p1.lastIndexOf('|'), b2 = p2.lastIndexOf('|');
+      if (b1 < 0 || b2 < 0) continue;
+      const c1 = p1.slice(0, b1), r1 = p1.slice(b1 + 1);
+      const c2 = p2.slice(0, b2), r2 = p2.slice(b2 + 1);
+      const i1 = champIdx.get(c1), i2 = champIdx.get(c2);
+      if (i1 !== undefined) addVec(crossAdj, `${p2}|${r1}`, i1, v);
+      if (i2 !== undefined) addVec(crossAdj, `${p1}|${r2}`, i2, -v);
+    } else if (parts.champ) {
+      const b = k.lastIndexOf('|');
+      if (b < 0) continue;
+      const ri = ROLE_TO_IDX[k.slice(b + 1)];
+      const ci = champIdx.get(k.slice(0, b));
+      if (ri !== undefined && ci !== undefined) baseByRole[ri][ci] = v;
+    }
+  }
+
+  const scores = new Float64Array(C);
+
   return ({ draft, role, side, availableCandidates }) => {
-    const mine = side === 'BLUE' ? draft.bluePicks : draft.redPicks; const theirs = side === 'BLUE' ? draft.redPicks : draft.bluePicks;
-    const allies = mine.filter((s) => s.championId && s.role !== role).map((s) => ck(s.championId, s.role));
-    const enemies = theirs.filter((s) => s.championId).map((s) => ck(s.championId, s.role));
-    const scored = availableCandidates.map((id) => {
-      const me = ck(id, role); let s = 0;
-      if (parts.champ) s += model.w.get(me) ?? 0;
-      if (parts.ally) for (const a of allies) s += model.w.get(allyKey(me, a)) ?? 0;
-      if (parts.cross) for (const e of enemies) {
-        if (e === me) continue;
-        // contribución al logit del propio equipo: si soy azul (me vs e) con signo; si soy rojo se invierte
-        const c = side === 'BLUE' ? crossKey(me, e) : crossKey(e, me);
-        const v = (model.w.get(c.key) ?? 0) * c.sign; s += side === 'BLUE' ? v : -v;
+    const ri = ROLE_TO_IDX[role];
+    if (parts.champ && ri !== undefined) {
+      scores.set(baseByRole[ri]);
+    } else {
+      scores.fill(0);
+    }
+
+    if (parts.ally) {
+      const mine = side === 'BLUE' ? draft.bluePicks : draft.redPicks;
+      for (let i = 0; i < mine.length; i++) {
+        const s = mine[i];
+        if (!s.championId || s.role === role) continue;
+        const vec = allyAdj.get(`${lowerCached(s.championId)}|${s.role}|${role}`);
+        if (vec) {
+          for (let j = 0; j < C; j++) scores[j] += vec[j];
+        }
       }
-      return { id, s };
-    });
-    return scored.sort((a, b) => b.s - a.s || a.id.localeCompare(b.id)).map((x) => x.id);
+    }
+
+    if (parts.cross) {
+      const theirs = side === 'BLUE' ? draft.redPicks : draft.bluePicks;
+      for (let i = 0; i < theirs.length; i++) {
+        const s = theirs[i];
+        if (!s.championId) continue;
+        const vec = crossAdj.get(`${lowerCached(s.championId)}|${s.role}|${role}`);
+        if (vec) {
+          for (let j = 0; j < C; j++) scores[j] += vec[j];
+        }
+      }
+    }
+
+    const scored = new Array<{ id: string; s: number }>(availableCandidates.length);
+    for (let i = 0; i < availableCandidates.length; i++) {
+      const id = availableCandidates[i];
+      const ci = champIdx.get(lowerCached(id));
+      scored[i] = { id, s: ci !== undefined ? scores[ci] : 0 };
+    }
+    scored.sort((a, b) => b.s - a.s || a.id.localeCompare(b.id));
+    const out = new Array<string>(scored.length);
+    for (let i = 0; i < scored.length; i++) out[i] = scored[i].id;
+    return out;
   };
 }
 

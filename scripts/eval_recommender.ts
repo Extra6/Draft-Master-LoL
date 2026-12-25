@@ -26,7 +26,7 @@ import { TARGET_PATCH, validateLadderMetaShape } from '../src/engines/evidence/e
 import { trainBradleyTerrySelectLambda, btStrength, btBlueProb } from '../src/research/bradleyTerry';
 import { buildPlayerChampStats, makePlayerAwareRanker, playerCoverage, buildPlayerOverall, fitSkillCoefficients, skillAdjustedBlueProb } from '../src/research/playerHistory';
 import { trainPairLogisticSelect, makePairLogisticRanker, pairBlueProb } from '../src/research/pairLogistic';
-import { allBordaCombos } from '../src/research/rankerCombos';
+import { allBordaCombos, memoizeRanker } from '../src/research/rankerCombos';
 import { FEATURE_SUM_FAMILY, makeFeatureSumRanker, makeBordaEnsemble } from '../src/research/featureSumRankers';
 import { evaluateWinPrediction, evaluateDirectWinPrediction, summarizeWinPrediction, type WinPredictionCounts } from '../src/research/winPrediction';
 import {
@@ -867,10 +867,16 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
     extraPickMethods.push({ name: 'BT-pairs: fuerza+cruces', ranker: makePairLogisticRanker(pl.model, { champ: true, ally: false, cross: true }) });
     extraPickMethods.push({ name: 'BT-pairs: solo sinergia', ranker: makePairLogisticRanker(pl.model, { champ: false, ally: true, cross: false }) });
     extraPickMethods.push({ name: 'BT-pairs: solo cruces', ranker: makePairLogisticRanker(pl.model, { champ: false, ally: false, cross: true }) });
+    const memoShared = new Map<NamedRanker['ranker'], NamedRanker['ranker']>();
+    const shareMemo = (r: NamedRanker['ranker']): NamedRanker['ranker'] => {
+      let m = memoShared.get(r);
+      if (!m) { m = memoizeRanker(r); memoShared.set(r, m); }
+      return m;
+    };
     const pool: NamedRanker[] = [
-      { name: 'W', ranker: wrRanker }, { name: 'L', ranker: wrLaneRanker }, { name: 'S', ranker: wrBothRanker },
-      { name: 'E', ranker: pairByName('fs: rol+cruce-todos-enemigos') }, { name: 'Q', ranker: pairByName('fs: equipo-vs-equipo (suma por par)') },
-      { name: 'B', ranker: pairByName('BT: solo fuerza') }, { name: 'T', ranker: pairByName('BT+línea+sinergia+cruce') }, { name: 'P', ranker: pairByName('BT-pairs: completo (fuerza+sinergia+cruces)') },
+      { name: 'W', ranker: shareMemo(wrRanker) }, { name: 'L', ranker: shareMemo(wrLaneRanker) }, { name: 'S', ranker: shareMemo(wrBothRanker) },
+      { name: 'E', ranker: shareMemo(pairByName('fs: rol+cruce-todos-enemigos')) }, { name: 'Q', ranker: shareMemo(pairByName('fs: equipo-vs-equipo (suma por par)')) },
+      { name: 'B', ranker: shareMemo(pairByName('BT: solo fuerza')) }, { name: 'T', ranker: shareMemo(pairByName('BT+línea+sinergia+cruce')) }, { name: 'P', ranker: shareMemo(pairByName('BT-pairs: completo (fuerza+sinergia+cruces)')) },
     ];
     POOL_LEGEND.push('W=winrate L=wr+lane S=wr+lane+syn E=fs rol+cruce-todos Q=fs equipo-vs-equipo(suma) B=BT fuerza T=BT+línea+sinergia+cruce P=BT-pairs completo');
     console.log(`  Pool de combinaciones: ${POOL_LEGEND[0]}`);
@@ -890,8 +896,8 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
     winPredExtra['BT-pairs recencia 14d'] = evaluateDirectWinPrediction(engineEntries, (e) => pairBlueProb(pl14.model, e));
     {
       const poolR: NamedRanker[] = [
-        { name: 'L', ranker: wrLaneRanker }, { name: 'E', ranker: pairByName('fs: rol+cruce-todos-enemigos') }, { name: 'Q', ranker: pairByName('fs: equipo-vs-equipo (suma por par)') },
-        { name: 'b', ranker: pairByName('BT-rec14: solo fuerza') }, { name: 't', ranker: pairByName('BT-rec14: línea+sinergia+cruce') }, { name: 'p', ranker: pairByName('BT-pairs-rec14: completo') },
+        { name: 'L', ranker: shareMemo(wrLaneRanker) }, { name: 'E', ranker: shareMemo(pairByName('fs: rol+cruce-todos-enemigos')) }, { name: 'Q', ranker: shareMemo(pairByName('fs: equipo-vs-equipo (suma por par)')) },
+        { name: 'b', ranker: shareMemo(pairByName('BT-rec14: solo fuerza')) }, { name: 't', ranker: shareMemo(pairByName('BT-rec14: línea+sinergia+cruce')) }, { name: 'p', ranker: shareMemo(pairByName('BT-pairs-rec14: completo')) },
       ];
       console.log('  Pool R (recencia 14d): L=wr+lane E=fs rol+cruce-todos Q=fs equipo-vs-equipo(suma) b=BT-rec14 fuerza t=BT-rec14+línea+sinergia+cruce p=BT-pairs-rec14');
       const combosR = allBordaCombos(poolR, 2).map((c) => ({ ...c, name: `R${c.name}` }));
@@ -909,13 +915,18 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
         { name: 'P', ranker: pool[7].ranker }, { name: 'Q', ranker: pool[4].ranker }, { name: 'T', ranker: pool[6].ranker }, { name: 'B', ranker: pool[5].ranker }, { name: 'Σ{todos}', ranker: allSix },
       ];
       for (const b of bases) for (const lam of [1.5, 3, 6]) extraPickMethods.push({ name: `personal λ${lam}: ${b.name}`, ranker: makePlayerAwareRanker(b.ranker, ps2, lam) });
-      for (const lam of [3, 6]) extraPickMethods.push({ name: `personal λ${lam}: wr+lane`, ranker: makePlayerAwareRanker(wrLaneRanker, ps2, lam) });
+      for (const lam of [3, 6]) extraPickMethods.push({ name: `personal λ${lam}: wr+lane`, ranker: makePlayerAwareRanker(shareMemo(wrLaneRanker), ps2, lam) });
     }
+    for (let i = 0; i < extraPickMethods.length; i++) {
+      const shared = memoShared.get(extraPickMethods[i].ranker);
+      if (shared) extraPickMethods[i] = { ...extraPickMethods[i], ranker: shared };
+    }
+    var shareCommonMemo = shareMemo;
   }
   const commonSystems: NamedRanker[] = [
-    { name: 'winrate', ranker: wrRanker },
-    { name: 'wr+lane', ranker: wrLaneRanker },
-    { name: 'wr+lane+syn', ranker: wrBothRanker },
+    { name: 'winrate', ranker: shareCommonMemo(wrRanker) },
+    { name: 'wr+lane', ranker: shareCommonMemo(wrLaneRanker) },
+    { name: 'wr+lane+syn', ranker: shareCommonMemo(wrBothRanker) },
     { name: 'engine', ranker: engineRanker },
     { name: 'hybrid 75%', ranker: hybrid75Ranker },
     ...(logRankerForCommon ? [logRankerForCommon] : []),

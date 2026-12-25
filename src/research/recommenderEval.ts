@@ -129,8 +129,16 @@ interface PickObservation {
   inRanked: boolean;
 }
 
+const MAX_NORM_CACHE = 4096;
+const _normCache = new Map<string, string>();
+const _seenRankNorm = new Set<string>();
+
 function norm(s: string): string {
-  return s.trim().toLowerCase();
+  const hit = _normCache.get(s);
+  if (hit !== undefined) return hit;
+  const v = s.trim().toLowerCase();
+  if (_normCache.size < MAX_NORM_CACHE) _normCache.set(s, v);
+  return v;
 }
 
 /** Calcula rango y percentil exactos; para el tail fuera del top-K usa el punto medio (no sesgado). */
@@ -142,27 +150,22 @@ export function computeRankAndPercentile(
   const safePool = Math.max(1, poolSize);
   const target = norm(actualChampionId);
 
-  // Deduplicar conservando primer puesto
-  const seen = new Set<string>();
-  const clean: string[] = [];
-  for (const id of rankedIds) {
-    const k = norm(id);
-    if (!seen.has(k)) {
-      seen.add(k);
-      clean.push(k);
+  // Deduplicar conservando primer puesto sin allocar Set/array por llamada; sale apenas encuentra target.
+  _seenRankNorm.clear();
+  for (let i = 0; i < rankedIds.length; i++) {
+    const k = norm(rankedIds[i]);
+    if (_seenRankNorm.has(k)) continue;
+    if (k === target) {
+      const rank = _seenRankNorm.size + 1;
+      const percentile = safePool === 1 ? 1 : (safePool - rank) / (safePool - 1);
+      return { rank, percentile, inRanked: true };
     }
-  }
-
-  const idx = clean.indexOf(target);
-  if (idx >= 0) {
-    const rank = idx + 1;
-    const percentile = safePool === 1 ? 1 : (safePool - rank) / (safePool - 1);
-    return { rank, percentile, inRanked: true };
+    _seenRankNorm.add(k);
   }
 
   // No apareció en la lista devuelta (p. ej. fuera del top-26 del pre-screen):
   // posición media del tramo no rankeado [clean.length + 1, safePool].
-  const tailStart = Math.min(safePool, clean.length + 1);
+  const tailStart = Math.min(safePool, _seenRankNorm.size + 1);
   const rank = (tailStart + safePool) / 2;
   const percentile = safePool === 1 ? 0.5 : Math.max(0, Math.min(1, (safePool - rank) / (safePool - 1)));
   return { rank, percentile, inRanked: false };
@@ -1198,32 +1201,52 @@ export function evaluateCommonCohort(
   for (const obs of observations) {
     const tempResults = new Map<string, { obs: PickObservation; ranked: string[]; dt: number }>();
     let failed: { system: string; reason: string } | null = null;
-
-    for (const sys of systems) {
-      const t0 = performance.now();
-      let ranked: string[];
-      try {
-        // Copia defensiva del pool para impedir que un sistema mute availableCandidates de otro.
-        ranked = sys.ranker({
+    const baseInput = !pickExporter
+      ? {
           draft: obs.draft,
           role: obs.role,
           side: obs.side,
           availableCandidates: [...obs.availableCandidates],
           entry: obs.entry,
-        });
-        if (!Array.isArray(ranked)) {
-          throw new Error('ranker no devolvió un arreglo');
+        }
+      : null;
+
+    for (const sys of systems) {
+      const t0 = performance.now();
+      let ranked: string[] = [];
+      let rankInfo: { rank: number; percentile: number; inRanked: boolean };
+      const fastRankFn = !pickExporter
+        ? (sys.ranker as { rankActual?: (input: { draft: DraftState; role: Role; side: Side; availableCandidates: string[]; entry: EvalDraftEntry }, actualChampionId: string) => { rank: number; percentile: number; inRanked: boolean } }).rankActual
+        : undefined;
+      let dt: number;
+      try {
+        if (fastRankFn && baseInput) {
+          rankInfo = fastRankFn(baseInput, obs.actualChampionId);
+          dt = performance.now() - t0;
+        } else {
+          // Copia defensiva del pool para impedir que un sistema mute availableCandidates de otro.
+          ranked = sys.ranker({
+            draft: obs.draft,
+            role: obs.role,
+            side: obs.side,
+            availableCandidates: [...obs.availableCandidates],
+            entry: obs.entry,
+          });
+          if (!Array.isArray(ranked)) {
+            throw new Error('ranker no devolvió un arreglo');
+          }
+          dt = performance.now() - t0;
+          rankInfo = computeRankAndPercentile(
+            obs.actualChampionId,
+            ranked,
+            obs.availableCandidates.length
+          );
         }
       } catch (err) {
         failed = { system: sys.name, reason: err instanceof Error ? err.message : String(err) };
         break;
       }
-      const dt = performance.now() - t0;
-      const { rank, percentile, inRanked } = computeRankAndPercentile(
-        obs.actualChampionId,
-        ranked,
-        obs.availableCandidates.length
-      );
+      const { rank, percentile, inRanked } = rankInfo;
       tempResults.set(sys.name, {
         dt,
         ranked,
