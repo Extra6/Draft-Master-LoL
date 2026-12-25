@@ -454,22 +454,39 @@ if (s0.supportSource) console.log(`Fuente de soporte (bySupport): ${s0.supportSo
 
 if (mergedCommonCohort) {
   console.log(`\n== COHORTE COMÚN FUSIONADA [FUENTE PRINCIPAL COMPARATIVA] (${mergedCommonCohort.systemNames.length} sistemas · n=${mergedCommonCohort.manifest.matchIds.length} partidas · obs=${mergedCommonCohort.manifest.observationCount} · dropped=${mergedCommonCohort.manifest.droppedObservationCount} · matchIdsSha256=${mergedCommonCohort.manifest.matchIdsSha256.slice(0, 16)}) ==`);
-  console.log('  [A] Métrica principal (Δpct W−L) y topKRate (hit-rate: frecuencia en que el pick real aparece en las primeras K recomendaciones):');
-  for (const r of mergedCommonCohort.reports) {
+  const many = mergedCommonCohort.reports.length > 40;
+  const sortedReports = [...mergedCommonCohort.reports].sort((x: Json, y: Json) => (y.winnerMinusLoser?.meanDiff ?? -1e9) - (x.winnerMinusLoser?.meanDiff ?? -1e9));
+  console.log(`  [A] Métrica principal (Δpct W−L) y topKRate (hit-rate: frecuencia en que el pick real aparece en las primeras K recomendaciones)${many ? ` — ordenado por Δ; se muestran los 40 mejores de ${sortedReports.length} y los 5 peores` : ''}:`);
+  const shownA = many ? [...sortedReports.slice(0, 40), ...sortedReports.slice(-5)] : mergedCommonCohort.reports;
+  for (const r of shownA) {
     console.log(
       `    ${String(r.name).padEnd(14)} Δ=${ci(r.winnerMinusLoser)} | top1Rate=${pct(r.top1Rate)} top3Rate=${pct(r.top3Rate)} top5Rate=${pct(r.top5Rate)} top10Rate=${pct(r.top10Rate)}`
     );
   }
   console.log('  [B] topKWinRate (resultado condicional: winrate de equipos cuyo pick real cayó en el top K; NO es accuracy convencional):');
-  for (const r of mergedCommonCohort.reports) {
+  for (const r of (many ? sortedReports.slice(0, 10) : mergedCommonCohort.reports)) {
     console.log(
       `    ${String(r.name).padEnd(14)} ` +
         (r.topKWinRate ?? []).map((t: Json) => `top${t.k}WR=${pct(t.winRate)} (n=${t.n})`).join('  ')
     );
   }
   console.log('  [C] Comparaciones pareadas (A − B sobre exactamente la misma intersección):');
-  for (const x of mergedCommonCohort.paired) {
+  const pairedAll: Json[] = mergedCommonCohort.paired;
+  const shownC = many ? [...pairedAll].filter((x: Json) => x.diffAminusB && Number.isFinite(x.diffAminusB.meanDiff)).sort((x: Json, y: Json) => Math.abs(y.diffAminusB.meanDiff) - Math.abs(x.diffAminusB.meanDiff)).slice(0, 40) : pairedAll;
+  for (const x of shownC) {
     console.log(`    ${`${x.nameA} vs ${x.nameB}`.padEnd(28)} diff=${ci(x.diffAminusB)}`);
+  }
+  // Ajuste por comparaciones múltiples (Holm, α=0,05) sobre TODOS los pares calculados; p aproximado normal con se = ancho IC95 / (2·1,96).
+  {
+    const erfc = (x: number) => { const z = Math.abs(x); const t = 1 / (1 + 0.5 * z); const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))))); return x >= 0 ? r : 2 - r; };
+    const items = pairedAll.filter((x: Json) => x.diffAminusB && Number.isFinite(x.diffAminusB.meanDiff)).map((x: Json) => {
+      const d = x.diffAminusB; const se = (d.ciHigh - d.ciLow) / (2 * 1.96); const z = se > 0 ? d.meanDiff / se : 0; return { x, p: erfc(Math.abs(z) / Math.SQRT2) };
+    }).sort((u, v) => u.p - v.p);
+    const m = items.length; let survive = 0;
+    for (let i = 0; i < m; i++) { if (items[i].p <= 0.05 / (m - i)) survive = i + 1; else break; }
+    console.log(`  [C2] Ajuste por comparaciones múltiples (Holm, α=0,05, m=${m} pares): ${survive} diferencia(s) sobreviven.`);
+    for (const it of items.slice(0, Math.min(survive, 30))) console.log(`    ✔ ${`${it.x.nameA} vs ${it.x.nameB}`.padEnd(40)} diff=${ci(it.x.diffAminusB)} p≈${it.p.toExponential(2)}`);
+    if (survive === 0) console.log('    (ninguna: las diferencias observadas son compatibles con ruido tras corregir por la cantidad de comparaciones)');
   }
 }
 

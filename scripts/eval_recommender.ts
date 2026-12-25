@@ -25,6 +25,8 @@ import { DATA_DRAGON_VERSION } from '../src/engines/interactions/abilityModels';
 import { TARGET_PATCH, validateLadderMetaShape } from '../src/engines/evidence/empiricalPolicy';
 import { trainBradleyTerrySelectLambda, btStrength } from '../src/research/bradleyTerry';
 import { buildPlayerChampStats, makePlayerAwareRanker, playerCoverage } from '../src/research/playerHistory';
+import { trainPairLogisticSelect, makePairLogisticRanker } from '../src/research/pairLogistic';
+import { allBordaCombos } from '../src/research/rankerCombos';
 import { FEATURE_SUM_FAMILY, makeFeatureSumRanker, makeBordaEnsemble } from '../src/research/featureSumRankers';
 import { evaluateWinPrediction, summarizeWinPrediction, type WinPredictionCounts } from '../src/research/winPrediction';
 import {
@@ -787,10 +789,11 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
   // Métodos alternativos de ranking (declarados antes de medir; solo entrenamiento, sin ajustar nada con el test):
   // familia de sumas de pesos unitarios + Bradley–Terry (fuerza de campeón desconfundida de aliados/enemigos).
   const extraPickMethods: NamedRanker[] = [];
+  let fsStatsO!: ReturnType<typeof buildLogisticStats>; let btO!: ReturnType<typeof trainBradleyTerrySelectLambda>;
   {
-    const fsStats = buildLogisticStats(trainEntries);
+    const fsStats = buildLogisticStats(trainEntries); fsStatsO = fsStats;
     for (const f of FEATURE_SUM_FAMILY) extraPickMethods.push({ name: f.name, ranker: makeFeatureSumRanker(fsStats, f.spec) });
-    const bt = trainBradleyTerrySelectLambda(trainEntries);
+    const bt = trainBradleyTerrySelectLambda(trainEntries); btO = bt;
     console.log(`\n  Bradley–Terry: λ=${bt.model.lambda} (validación temporal interna solo-train: ${bt.table.map((t) => `${t.lambda}→${t.valLogLoss.toFixed(5)}`).join(', ')})`);
     const btRole = (c: string, r: Role) => btStrength(bt.model, c, r);
     extraPickMethods.push({ name: 'BT: solo fuerza', ranker: makeFeatureSumRanker(fsStats, { role: true, lane: false, syn: false, cross: false, roleOverride: btRole }) });
@@ -822,6 +825,50 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
       }
     }
   }
+  // =========================================================================
+  // ESPACIO COMPLETO DE COMBINACIONES + MODELOS NUEVOS (declarado antes de medir; todo entrenado solo con train).
+  // Modelos nuevos: BT con ponderación por recencia (vida media 14 y 28 días) y regresión logística de equipos con pares (BT-pairs: fuerza + sinergia de
+  // aliados + cruces aliado↔enemigo, pares descontando la fuerza individual) y sus ablaciones por componente.
+  // Pool (8 miembros, códigos): W winrate · L wr+lane · S wr+lane+syn · E fs rol+cruce-todos · Q fs equipo-vs-equipo (suma) · B BT fuerza · T BT+línea+sinergia+cruce · P BT-pairs completo.
+  // Combinaciones: TODOS los subconjuntos de ≥2 miembros por votación de rangos (Borda, voto igual). Personalización sobre bases declaradas con λ ∈ {1,5; 3; 6}.
+  // Con cientos de sistemas: las comparaciones se ajustan por comparaciones múltiples (Holm) en el merge; un IC suelto NO es evidencia.
+  const pairByName = (n: string) => extraPickMethods.find((m) => m.name === n)!.ranker;
+  const POOL_LEGEND: string[] = [];
+  let allBordaNames: string[] = [];
+  {
+    const btRec14 = trainBradleyTerrySelectLambda(trainEntries, [5, 20, 80, 320], { recencyHalfLifeDays: 14 });
+    const btRec28 = trainBradleyTerrySelectLambda(trainEntries, [5, 20, 80, 320], { recencyHalfLifeDays: 28 });
+    console.log(`  BT recencia 14d: λ=${btRec14.model.lambda} · 28d: λ=${btRec28.model.lambda}`);
+    extraPickMethods.push({ name: 'BT-rec14: solo fuerza', ranker: makeFeatureSumRanker(fsStatsO, { role: true, lane: false, syn: false, cross: false, roleOverride: (c, r) => btStrength(btRec14.model, c, r) }) });
+    extraPickMethods.push({ name: 'BT-rec28: solo fuerza', ranker: makeFeatureSumRanker(fsStatsO, { role: true, lane: false, syn: false, cross: false, roleOverride: (c, r) => btStrength(btRec28.model, c, r) }) });
+    const pl = trainPairLogisticSelect(trainEntries, btO.model.lambda);
+    console.log(`  BT-pairs: λ_campeón=${pl.model.lamChamp} λ_pares=${pl.model.lamPair} (validación temporal interna solo-train: ${pl.table.map((t) => `${t.lamPair}→${t.valLogLoss.toFixed(5)}`).join(', ')})`);
+    extraPickMethods.push({ name: 'BT-pairs: completo (fuerza+sinergia+cruces)', ranker: makePairLogisticRanker(pl.model, { champ: true, ally: true, cross: true }) });
+    extraPickMethods.push({ name: 'BT-pairs: fuerza+sinergia', ranker: makePairLogisticRanker(pl.model, { champ: true, ally: true, cross: false }) });
+    extraPickMethods.push({ name: 'BT-pairs: fuerza+cruces', ranker: makePairLogisticRanker(pl.model, { champ: true, ally: false, cross: true }) });
+    extraPickMethods.push({ name: 'BT-pairs: solo sinergia', ranker: makePairLogisticRanker(pl.model, { champ: false, ally: true, cross: false }) });
+    extraPickMethods.push({ name: 'BT-pairs: solo cruces', ranker: makePairLogisticRanker(pl.model, { champ: false, ally: false, cross: true }) });
+    const pool: NamedRanker[] = [
+      { name: 'W', ranker: wrRanker }, { name: 'L', ranker: wrLaneRanker }, { name: 'S', ranker: wrBothRanker },
+      { name: 'E', ranker: pairByName('fs: rol+cruce-todos-enemigos') }, { name: 'Q', ranker: pairByName('fs: equipo-vs-equipo (suma por par)') },
+      { name: 'B', ranker: pairByName('BT: solo fuerza') }, { name: 'T', ranker: pairByName('BT+línea+sinergia+cruce') }, { name: 'P', ranker: pairByName('BT-pairs: completo (fuerza+sinergia+cruces)') },
+    ];
+    POOL_LEGEND.push('W=winrate L=wr+lane S=wr+lane+syn E=fs rol+cruce-todos Q=fs equipo-vs-equipo(suma) B=BT fuerza T=BT+línea+sinergia+cruce P=BT-pairs completo');
+    console.log(`  Pool de combinaciones: ${POOL_LEGEND[0]}`);
+    const combos = allBordaCombos(pool, 2);
+    allBordaNames = combos.map((c) => c.name);
+    extraPickMethods.push(...combos);
+    console.log(`  Combinaciones Borda declaradas: ${combos.length} (todos los subconjuntos de ≥2 miembros del pool)`);
+    const ps2 = buildPlayerChampStats(trainEntries);
+    if (ps2.entriesWithPlayers > 0) {
+      const allSix = combos.find((c) => c.name === 'Σ{W+L+S+E+Q+B+T+P}')!.ranker;
+      const bases: NamedRanker[] = [
+        { name: 'P', ranker: pool[7].ranker }, { name: 'Q', ranker: pool[4].ranker }, { name: 'T', ranker: pool[6].ranker }, { name: 'B', ranker: pool[5].ranker }, { name: 'Σ{todos}', ranker: allSix },
+      ];
+      for (const b of bases) for (const lam of [1.5, 3, 6]) extraPickMethods.push({ name: `personal λ${lam}: ${b.name}`, ranker: makePlayerAwareRanker(b.ranker, ps2, lam) });
+      for (const lam of [3, 6]) extraPickMethods.push({ name: `personal λ${lam}: wr+lane`, ranker: makePlayerAwareRanker(wrLaneRanker, ps2, lam) });
+    }
+  }
   const commonSystems: NamedRanker[] = [
     { name: 'winrate', ranker: wrRanker },
     { name: 'wr+lane', ranker: wrLaneRanker },
@@ -837,7 +884,10 @@ let winPredictionCounts: WinPredictionCounts | null = null; let winPredictionBas
     pickOrderMode: 'simulated',
     strictNoHiddenPoolInjection: true,
     scope: 'commonCohort',
+    // Solo pares contra las líneas base (con ~300 sistemas, todos-contra-todos no es viable ni informativo).
+    pairFilter: (a, b) => ['winrate', 'wr+lane', 'hybrid 75%', 'engine'].includes(a) || ['winrate', 'wr+lane', 'hybrid 75%', 'engine'].includes(b),
   });
+  void allBordaNames;
   console.log('\n================================================================');
   console.log(`COHORTE COMÚN ESTRICTA (${commonSystems.length} sistemas · mismas observaciones exactas)`);
   console.log('================================================================');

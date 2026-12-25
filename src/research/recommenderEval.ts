@@ -1173,7 +1173,7 @@ export function evaluateCommonCohort(
   entries: readonly EvalDraftEntry[],
   roster: readonly Champion[],
   systems: readonly NamedRanker[],
-  opts: Partial<EvaluationConditions> & { scope?: string } = {}
+  opts: Partial<EvaluationConditions> & { scope?: string; /** Si se da, solo se calculan los pares (A,B) para los que devuelve true (con cientos de sistemas, todos-contra-todos no es viable). */ pairFilter?: (nameA: string, nameB: string) => boolean } = {}
 ): CommonCohortReport {
   const conditions: EvaluationConditions = {
     filterViablePool: opts.filterViablePool ?? false,
@@ -1379,6 +1379,7 @@ export function evaluateCommonCohort(
     for (let j = i + 1; j < systems.length; j++) {
       const nameA = systems[i].name;
       const nameB = systems[j].name;
+      if (opts.pairFilter && !opts.pairFilter(nameA, nameB)) continue;
       const dA = deltasBySys.get(nameA) ?? [];
       const dB = deltasBySys.get(nameB) ?? [];
       paired.push({
